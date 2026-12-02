@@ -20,9 +20,11 @@ class SpacePiratesAudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private sfxGain: GainNode | null = null;
+  private sfxDuckGain: GainNode | null = null;
   private musicGain: GainNode | null = null;
   private musicDuckGain: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
+  private voiceDuckActive = false;
 
   // BGM buffer cache & active looping nodes
   private bgmBuffers: Partial<Record<SPBgmTrack, AudioBuffer>> = {};
@@ -82,11 +84,14 @@ class SpacePiratesAudioEngine {
       compressor.release.value = 0.15;
 
       const sfx = ctx.createGain();
+      const sfxDuck = ctx.createGain();
+      sfxDuck.gain.value = 1.0;
       const music = ctx.createGain();
       const duck = ctx.createGain();
       duck.gain.value = 1.0;
 
-      sfx.connect(compressor);
+      sfx.connect(sfxDuck);
+      sfxDuck.connect(compressor);
       compressor.connect(master);
 
       duck.connect(music);
@@ -96,6 +101,7 @@ class SpacePiratesAudioEngine {
 
       this.masterGain = master;
       this.sfxGain = sfx;
+      this.sfxDuckGain = sfxDuck;
       this.musicGain = music;
       this.musicDuckGain = duck;
 
@@ -180,7 +186,7 @@ class SpacePiratesAudioEngine {
   }
 
   private duckMusic(depth: number, holdSec: number, releaseSec = 0.8): void {
-    if (!this.ctx || !this.musicDuckGain) return;
+    if (!this.ctx || !this.musicDuckGain || this.voiceDuckActive) return;
     const now = this.ctx.currentTime;
     const g = this.musicDuckGain.gain;
     g.cancelScheduledValues(now);
@@ -188,6 +194,37 @@ class SpacePiratesAudioEngine {
     g.linearRampToValueAtTime(clamp(depth, 0.2, 1), now + 0.08);
     g.setValueAtTime(clamp(depth, 0.2, 1), now + 0.08 + holdSec);
     g.linearRampToValueAtTime(1.0, now + 0.08 + holdSec + releaseSec);
+  }
+
+  /**
+   * Returns the shared WebAudio context & master gain for narrative voice routing.
+   */
+  public getAudioRouting(): { ctx: AudioContext; masterGain: GainNode; noiseBuffer: AudioBuffer | null } | null {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain) return null;
+    return { ctx, masterGain: this.masterGain, noiseBuffer: this.noiseBuffer };
+  }
+
+  /**
+   * Smoothly ducks combat SFX and BGM while narrative voice lines or comms barks are playing.
+   */
+  public setVoiceDucking(active: boolean, sfxDepth = 0.38, musicDepth = 0.26): void {
+    this.voiceDuckActive = active;
+    if (!this.ctx || !this.musicDuckGain || !this.sfxDuckGain) return;
+    const now = this.ctx.currentTime;
+    const mGain = this.musicDuckGain.gain;
+    const sGain = this.sfxDuckGain.gain;
+    mGain.cancelScheduledValues(now);
+    sGain.cancelScheduledValues(now);
+    mGain.setValueAtTime(mGain.value, now);
+    sGain.setValueAtTime(sGain.value, now);
+    if (active) {
+      mGain.linearRampToValueAtTime(clamp(musicDepth, 0.1, 1), now + 0.08);
+      sGain.linearRampToValueAtTime(clamp(sfxDepth, 0.15, 1), now + 0.08);
+    } else {
+      mGain.linearRampToValueAtTime(1.0, now + 0.35);
+      sGain.linearRampToValueAtTime(1.0, now + 0.35);
+    }
   }
 
   // ============================================================================

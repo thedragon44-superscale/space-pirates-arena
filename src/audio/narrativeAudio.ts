@@ -1,0 +1,239 @@
+// src/audio/narrativeAudio.ts
+// Dual-Mode Narrative Audio & Ducking Controller:
+// - Plays .ogg / .opus (plus .mp3/.wav) voice lines via WebAudio
+// - Optional tactical radio bandpass + squelch open/close filter for Comms-HUD
+// - Auto-ducks combat SFX & BGM via spAudio.setVoiceDucking while speaking
+// - Drives Comms-HUD dismissal from actual clip duration, or radio-chirp + reading-timer fallback
+import { useSettingsStore } from '../config/settingsStore';
+import { spAudio } from './spacePiratesAudio';
+
+export interface PlayVoiceOptions {
+  audioPath?: string;
+  dialogueText: string;
+  fallbackDurationMs?: number;
+  radioFilter?: boolean;
+  onComplete?: () => void;
+}
+
+export interface VoicePlaybackHandle {
+  cancel: () => void;
+  estimatedDurationMs: number;
+}
+
+function estimateReadingDurationMs(text: string, fallbackMs?: number): number {
+  if (fallbackMs && fallbackMs >= 1500) return fallbackMs;
+  const words = text.trim().split(/\s+/).filter(Boolean).length;
+  return Math.max(2600, Math.min(7500, 1800 + words * 270));
+}
+
+class NarrativeAudioController {
+  private bufferCache = new Map<string, AudioBuffer | null>();
+  private activeSource: AudioBufferSourceNode | null = null;
+  private activeTimerId: number | null = null;
+  private playbackSeq = 0;
+
+  private clearActive(releaseDuck = true): void {
+    if (this.activeTimerId !== null) {
+      window.clearTimeout(this.activeTimerId);
+      this.activeTimerId = null;
+    }
+    if (this.activeSource) {
+      try {
+        this.activeSource.onended = null;
+        this.activeSource.stop();
+      } catch {
+        // already stopped
+      }
+      this.activeSource = null;
+    }
+    if (releaseDuck) {
+      spAudio.setVoiceDucking(false);
+    }
+  }
+
+  public stop(): void {
+    this.playbackSeq++;
+    this.clearActive(true);
+  }
+
+  private playSquelchChirp(
+    ctx: AudioContext,
+    dest: AudioNode,
+    noiseBuffer: AudioBuffer | null,
+    kind: 'open' | 'close'
+  ): void {
+    const { audioMuted, sfxVolume } = useSettingsStore.getState();
+    if (audioMuted || (sfxVolume ?? 0.7) <= 0.01) return;
+    if (ctx.state !== 'running') return;
+
+    const now = ctx.currentTime;
+    const vol = Math.min(1, sfxVolume ?? 0.7);
+
+    // Crisp dual-tone tactical comms chirp
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'triangle';
+    if (kind === 'open') {
+      osc.frequency.setValueAtTime(920, now);
+      osc.frequency.setValueAtTime(1320, now + 0.045);
+    } else {
+      osc.frequency.setValueAtTime(1080, now);
+      osc.frequency.setValueAtTime(680, now + 0.04);
+    }
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(0.08 * vol, now + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.11);
+    osc.connect(g);
+    g.connect(dest);
+    osc.start(now);
+    osc.stop(now + 0.12);
+
+    // Subtle filtered radio static burst
+    if (noiseBuffer) {
+      const noise = ctx.createBufferSource();
+      noise.buffer = noiseBuffer;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 1800;
+      bp.Q.value = 2.2;
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(0.035 * vol, now);
+      ng.gain.exponentialRampToValueAtTime(0.0001, now + 0.075);
+      noise.connect(bp);
+      bp.connect(ng);
+      ng.connect(dest);
+      noise.start(now);
+      noise.stop(now + 0.085);
+    }
+  }
+
+  private async loadVoiceBuffer(ctx: AudioContext, url: string): Promise<AudioBuffer | null> {
+    if (this.bufferCache.has(url)) {
+      return this.bufferCache.get(url) ?? null;
+    }
+    try {
+      const res = await fetch(url);
+      if (!res.ok) {
+        this.bufferCache.set(url, null);
+        return null;
+      }
+      const arr = await res.arrayBuffer();
+      const decoded = await ctx.decodeAudioData(arr.slice(0));
+      this.bufferCache.set(url, decoded);
+      return decoded;
+    } catch {
+      this.bufferCache.set(url, null);
+      return null;
+    }
+  }
+
+  /**
+   * Plays a voice clip (if available) with automatic SFX/BGM ducking and optional radio bandpass filter.
+   * Falls back seamlessly to a radio-chirp + reading timer when audioPath is empty or missing.
+   */
+  public playVoiceLine(opts: PlayVoiceOptions): VoicePlaybackHandle {
+    const seq = ++this.playbackSeq;
+    this.clearActive(false);
+
+    const fallbackMs = estimateReadingDurationMs(opts.dialogueText, opts.fallbackDurationMs);
+    const trimmedPath = (opts.audioPath || '').trim();
+    const { audioMuted } = useSettingsStore.getState();
+
+    spAudio.unlock();
+    const routing = spAudio.getAudioRouting();
+    spAudio.setVoiceDucking(true);
+
+    const finish = () => {
+      if (this.playbackSeq !== seq) return;
+      if (routing && opts.radioFilter) {
+        this.playSquelchChirp(routing.ctx, routing.masterGain, routing.noiseBuffer, 'close');
+      }
+      this.clearActive(true);
+      opts.onComplete?.();
+    };
+
+    const startFallbackTimer = (ms: number) => {
+      if (this.playbackSeq !== seq) return;
+      if (routing) {
+        this.playSquelchChirp(routing.ctx, routing.masterGain, routing.noiseBuffer, 'open');
+      }
+      this.activeTimerId = window.setTimeout(finish, ms);
+    };
+
+    if (!trimmedPath || !routing || audioMuted) {
+      startFallbackTimer(fallbackMs);
+      return {
+        estimatedDurationMs: fallbackMs,
+        cancel: () => {
+          if (this.playbackSeq === seq) {
+            this.playbackSeq++;
+            this.clearActive(true);
+          }
+        },
+      };
+    }
+
+    // Attempt to fetch and decode .ogg / .opus voice clip
+    void (async () => {
+      const { ctx, masterGain, noiseBuffer } = routing;
+      const buf = await this.loadVoiceBuffer(ctx, trimmedPath);
+      if (this.playbackSeq !== seq) return;
+
+      if (!buf || ctx.state !== 'running') {
+        startFallbackTimer(fallbackMs);
+        return;
+      }
+
+      if (opts.radioFilter) {
+        this.playSquelchChirp(ctx, masterGain, noiseBuffer, 'open');
+      }
+
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+
+      const voiceGain = ctx.createGain();
+      voiceGain.gain.value = 1.05;
+
+      if (opts.radioFilter) {
+        const hp = ctx.createBiquadFilter();
+        hp.type = 'highpass';
+        hp.frequency.value = 320;
+        const lp = ctx.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.value = 3300;
+        const midBoost = ctx.createBiquadFilter();
+        midBoost.type = 'peaking';
+        midBoost.frequency.value = 1550;
+        midBoost.gain.value = 3.5;
+
+        src.connect(hp);
+        hp.connect(lp);
+        lp.connect(midBoost);
+        midBoost.connect(voiceGain);
+      } else {
+        src.connect(voiceGain);
+      }
+      voiceGain.connect(masterGain);
+
+      this.activeSource = src;
+      src.onended = () => {
+        if (this.playbackSeq !== seq) return;
+        // Brief 450ms visual tail after clip ends before dismissing HUD
+        this.activeTimerId = window.setTimeout(finish, 450);
+      };
+      src.start(ctx.currentTime + (opts.radioFilter ? 0.05 : 0));
+    })();
+
+    return {
+      estimatedDurationMs: fallbackMs,
+      cancel: () => {
+        if (this.playbackSeq === seq) {
+          this.playbackSeq++;
+          this.clearActive(true);
+        }
+      },
+    };
+  }
+}
+
+export const narrativeAudio = new NarrativeAudioController();

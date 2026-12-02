@@ -26,6 +26,7 @@ export interface ArenaDeployDeckProps {
   mySeat: SPASeatSnapshot | null;
   config: SPAConfigSnapshot | null;
   activeLoadout: SPAPlayerLoadout | null;
+  allowedUnitClassIds?: string[];
   onDeployUnit: (unitClass: string) => void;
   onDeploySquad: (compId: number) => void;
   onOpenRules: () => void;
@@ -41,6 +42,7 @@ export const ArenaDeployDeck: React.FC<ArenaDeployDeckProps> = ({
   mySeat,
   config,
   activeLoadout,
+  allowedUnitClassIds,
   onDeployUnit,
   onDeploySquad,
   onOpenRules,
@@ -64,17 +66,21 @@ export const ArenaDeployDeck: React.FC<ArenaDeployDeckProps> = ({
   const shipCap = hud.maxActiveUnitsPerSeat || 40;
   const atShipCap = shipCount >= shipCap;
 
-  // All enabled non-base Arena units: Harvesters first, then 1W -> 5W (tie-break by cost, then name)
+  // All enabled non-base Arena units (filtered to allowedUnitClassIds in Campaign mode): Harvesters first, then 1W -> 5W
   const deployableUnits = useMemo<SPAUnitConfig[]>(() => {
+    const allowedSet =
+      allowedUnitClassIds && allowedUnitClassIds.length > 0
+        ? new Set(allowedUnitClassIds)
+        : null;
     return Object.values(config?.units || {})
-      .filter((u) => u.isEnabled && !u.isBase)
+      .filter((u) => u.isEnabled && !u.isBase && (!allowedSet || allowedSet.has(u.unitClass)))
       .sort((a, b) => {
         if (a.isHarvester !== b.isHarvester) return a.isHarvester ? -1 : 1;
         if (a.weightClass !== b.weightClass) return a.weightClass - b.weightClass;
         if (a.resourceCost !== b.resourceCost) return a.resourceCost - b.resourceCost;
         return a.unitClass.localeCompare(b.unitClass);
       });
-  }, [config?.units]);
+  }, [config?.units, allowedUnitClassIds]);
 
   // Squad hotkeys (Q/W/E/R) + Individual unit hotkeys (1–9)
   useEffect(() => {

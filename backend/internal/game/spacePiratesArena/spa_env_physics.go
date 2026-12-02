@@ -9,8 +9,14 @@ import (
 // ApplyDamage routes incoming damage to either a single unified pool (Corner Base) or directional quadrants (ships).
 // Returns true if the unit is destroyed by this hit.
 func ApplyDamage(u *Unit, sourcePos Vec2, damage float64, currentTick uint64) bool {
+	destroyed, _ := ApplyDamageDetailed(u, sourcePos, damage, currentTick)
+	return destroyed
+}
+
+// ApplyDamageDetailed routes incoming damage and also reports whether a directional quadrant shield broke on this hit.
+func ApplyDamageDetailed(u *Unit, sourcePos Vec2, damage float64, currentTick uint64) (destroyed bool, quadrantShieldBroken bool) {
 	if u == nil || u.IsDestroyed || damage <= 0 {
-		return false
+		return false, false
 	}
 	u.LastDamagedTick = currentTick
 
@@ -20,7 +26,7 @@ func ApplyDamage(u *Unit, sourcePos Vec2, damage float64, currentTick uint64) bo
 		if u.UnifiedShield > 0 {
 			if u.UnifiedShield >= remaining {
 				u.UnifiedShield -= remaining
-				return false
+				return false, false
 			}
 			remaining -= u.UnifiedShield
 			u.UnifiedShield = 0
@@ -29,9 +35,9 @@ func ApplyDamage(u *Unit, sourcePos Vec2, damage float64, currentTick uint64) bo
 		if u.UnifiedHull <= 0 {
 			u.UnifiedHull = 0
 			u.IsDestroyed = true
-			return true
+			return true, false
 		}
-		return false
+		return false, false
 	}
 
 	// Standard 4-Quadrant Shield + Hull Pool for mobile ships
@@ -50,20 +56,21 @@ func ApplyDamage(u *Unit, sourcePos Vec2, damage float64, currentTick uint64) bo
 
 	remaining := damage
 	if *shieldPtr > 0 {
-		if *shieldPtr >= remaining {
+		if *shieldPtr > remaining {
 			*shieldPtr -= remaining
-			return false
+			return false, false
 		}
 		remaining -= *shieldPtr
 		*shieldPtr = 0
+		quadrantShieldBroken = true
 	}
 	*hullPtr -= remaining
 	if *hullPtr <= 0 {
 		*hullPtr = 0
 		u.IsDestroyed = true
-		return true
+		return true, quadrantShieldBroken
 	}
-	return false
+	return false, quadrantShieldBroken
 }
 
 // StepUnitEnvPhysics applies shared envphysics hazards, nebula stealth, gravity, and collisions to an Arena unit.

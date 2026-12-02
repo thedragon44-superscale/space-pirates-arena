@@ -1,0 +1,244 @@
+// src/services/campaignService.ts
+// Player-runtime Campaign & Dual-Mode Narrative API client (no admin CRUD endpoints).
+import { getApiBaseUrl } from '../config';
+import { SPAPlayerLoadout } from './spaService';
+import { getAuthHeaders } from './walletService';
+
+export const SEMANTIC_TRIGGER_META = [
+  {
+    key: 'first_5w_deployed',
+    label: 'First 5W Deployed',
+    description: 'Fires once when the first 5-weight capital hull launches in a match.',
+  },
+  {
+    key: 'harvester_wiped',
+    label: 'Harvester Wiped',
+    description: 'Fires when a mining barge, plasma skimmer, or grav-extractor is destroyed.',
+  },
+  {
+    key: 'flagship_hull_critical',
+    label: 'Flagship / Citadel Critical',
+    description: 'Fires when a corner command base or command ship hull drops below 35%.',
+  },
+  {
+    key: 'quadrant_shield_broken',
+    label: 'Quadrant Shield Broken',
+    description: 'Fires when a ship directional shield quadrant shatters from >0 to 0.',
+  },
+  {
+    key: 'docking_under_fire',
+    label: 'Docking Under Fire',
+    description: 'Fires when a returning harvester is attacked near its base offload zone.',
+  },
+  {
+    key: 'match_timer_milestone',
+    label: 'Match Timer Milestone',
+    description: 'Fires at match elapsed pacing checkpoints (1:00, 2:30, 4:00).',
+  },
+] as const;
+
+export type SemanticTriggerKey = (typeof SEMANTIC_TRIGGER_META)[number]['key'];
+
+export interface NarrativeExpression {
+  id: number;
+  characterId: number;
+  expressionTag: string;
+  spritePath: string;
+}
+
+export interface NarrativeCharacter {
+  id: number;
+  slug: string;
+  name: string;
+  factionId: number | null;
+  frameStyle: string;
+  voiceProfile: string;
+  portraitBasePath: string;
+  expressions: NarrativeExpression[];
+}
+
+export interface CutsceneStageCue {
+  mood?: string;
+  radioFilter?: boolean;
+  screenShake?: boolean;
+  emphasis?: string;
+  backdropOverride?: string;
+}
+
+export interface CutsceneBeat {
+  id: number;
+  cutsceneId: number;
+  beatOrder: number;
+  leftCharacterId: number | null;
+  leftExpression: string;
+  rightCharacterId: number | null;
+  rightExpression: string;
+  activeSide: 'left' | 'right';
+  dialogueText: string;
+  audioPath: string;
+  stageCueJson: CutsceneStageCue | Record<string, unknown>;
+}
+
+export interface Cutscene {
+  id: number;
+  slug: string;
+  title: string;
+  defaultBackdropPath: string;
+  musicTrack: string;
+  beats: CutsceneBeat[];
+}
+
+export interface TelemetryBark {
+  id: number;
+  commanderId: number | null;
+  factionId: number | null;
+  triggerKey: string;
+  expressionTag: string;
+  lineText: string;
+  audioPath: string;
+  priority: number;
+  cooldownSec: number;
+  oncePerMatch: boolean;
+}
+
+export interface MissionOverrides {
+  aiDifficulty?: 'recruit' | 'tactician' | 'corsair';
+  startingResource?: number;
+  maxResourceMeter?: number;
+  matchTimeLimitSec?: number;
+  enableCapitalVictory?: boolean;
+  enableBaseDestructionVictory?: boolean;
+  passiveCapitalPerSec?: number;
+}
+
+export interface CampaignMission {
+  id: number;
+  campaignId: number;
+  missionOrder: number;
+  title: string;
+  briefingText: string;
+  mapId: number | null;
+  rulesetId: number | null;
+  enemyCommanderId: number | null;
+  preCutsceneId: number | null;
+  postCutsceneId: number | null;
+  allowedUnitClassIds: string[];
+  rewardUnitClassIds: string[];
+  missionOverridesJson: MissionOverrides | Record<string, unknown>;
+}
+
+export interface Campaign {
+  id: number;
+  slug: string;
+  title: string;
+  description: string;
+  isOpenBeta: boolean;
+  missions: CampaignMission[];
+}
+
+export interface PlayerMissionProgress {
+  playerId: number;
+  missionId: number;
+  completedAt: string;
+  bestScoreJson: MissionBestScore | Record<string, unknown>;
+}
+
+export interface PlayerUnlockedClass {
+  playerId: number;
+  unitClassId: string;
+  unlockedAt: string;
+  sourceMissionId: number | null;
+}
+
+export interface MissionBestScore {
+  elapsedSec: number;
+  kills: number;
+  losses: number;
+  totalHarvested: number;
+  totalStolen: number;
+  winReason: string;
+}
+
+export interface CompleteMissionResult {
+  missionId: number;
+  victory: boolean;
+  alreadyCompleted: boolean;
+  newlyUnlockedClasses: string[];
+  allUnlockedClasses: string[];
+  score: MissionBestScore;
+}
+
+export interface CampaignRuntimeSnapshot {
+  campaigns: Campaign[];
+  characters: NarrativeCharacter[];
+  cutscenes: Cutscene[];
+  progress: PlayerMissionProgress[];
+  unlockedClasses: PlayerUnlockedClass[];
+}
+
+export interface LaunchCampaignMissionResponse {
+  success: boolean;
+  roomId: string;
+  mode: 'pve';
+  missionId: number;
+  allowedUnitClassIds: string[];
+}
+
+async function readError(res: Response, fallback: string): Promise<string> {
+  try {
+    const text = await res.text();
+    return text.trim() || `${fallback} (HTTP ${res.status})`;
+  } catch {
+    return `${fallback} (HTTP ${res.status})`;
+  }
+}
+
+export async function fetchCampaignRuntime(): Promise<CampaignRuntimeSnapshot> {
+  const res = await fetch(`${getApiBaseUrl()}/api/campaign/runtime`, {
+    headers: getAuthHeaders(),
+  });
+  if (!res.ok) {
+    throw new Error(await readError(res, 'Failed to load campaign runtime'));
+  }
+  const data = (await res.json()) as CampaignRuntimeSnapshot;
+  return {
+    campaigns: Array.isArray(data.campaigns) ? data.campaigns : [],
+    characters: Array.isArray(data.characters) ? data.characters : [],
+    cutscenes: Array.isArray(data.cutscenes) ? data.cutscenes : [],
+    progress: Array.isArray(data.progress) ? data.progress : [],
+    unlockedClasses: Array.isArray(data.unlockedClasses) ? data.unlockedClasses : [],
+  };
+}
+
+export async function launchCampaignMission(
+  missionId: number,
+  loadout?: SPAPlayerLoadout | null,
+  testMode = false
+): Promise<LaunchCampaignMissionResponse> {
+  const res = await fetch(`${getApiBaseUrl()}/api/campaign/missions/launch`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({
+      missionId,
+      loadout: loadout || undefined,
+      testMode,
+    }),
+  });
+  if (!res.ok) {
+    throw new Error(await readError(res, 'Failed to launch campaign mission'));
+  }
+  return (await res.json()) as LaunchCampaignMissionResponse;
+}
+
+export async function fetchCampaignRoomResult(
+  roomId: string
+): Promise<{ ready: boolean; result: CompleteMissionResult | null }> {
+  const res = await fetch(
+    `${getApiBaseUrl()}/api/campaign/rooms/result?roomId=${encodeURIComponent(roomId)}`,
+    { headers: getAuthHeaders() }
+  );
+  if (!res.ok) {
+    throw new Error(await readError(res, 'Failed to fetch campaign mission result'));
+  }
+  return (await res.json()) as { ready: boolean; result: CompleteMissionResult | null };
+}

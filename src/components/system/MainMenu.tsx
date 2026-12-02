@@ -1,14 +1,14 @@
 // src/components/system/MainMenu.tsx
 // Standalone Space Pirate's Arena Command Bridge hub.
 import React from 'react';
-import { AppView } from '../../App';
+import { AppView, MapBuilderTab } from '../../App';
 import { useSettingsStore } from '../../config/settingsStore';
 import { useServerConfig } from '../../hooks/useServerConfig';
 import { PlayerSession } from '../../services/walletService';
-import { MapBuilderTab } from '../mapBuilder/UniversalMapBuilder';
 import { MenuSpaceBackdrop } from '../common/MenuSpaceBackdrop';
 import {
   IconArrowRight,
+  IconBook,
   IconCpu,
   IconCrown,
   IconLogout,
@@ -37,6 +37,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   const resolutionScale = useSettingsStore((s) => s.resolutionScale);
   const { apiBaseUrl } = useServerConfig();
   const isAdmin = player.role === 'house_admin';
+  const showStudioTools = __ENABLE_ADMIN_TOOLS__ && isAdmin;
 
   return (
     <div className="fixed inset-0 w-screen h-screen overflow-hidden bg-[#050811] text-slate-100 flex flex-col select-none">
@@ -197,80 +198,156 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             </div>
           </section>
 
-          {/* TOOLS & CONFIGURATION DOCK */}
+          {/* PRIMARY PLAYABLE MODES & STUDIO TOOLS DOCK */}
           <section
             className={`grid grid-cols-1 gap-4 ${
-              isAdmin ? 'md:grid-cols-3' : 'md:grid-cols-2'
+              showStudioTools ? 'md:grid-cols-2 lg:grid-cols-4' : 'md:grid-cols-2'
             }`}
           >
-            {/* Universal Map Builder (Direct launch + quick tab shortcuts) */}
-            <div
-              role="button"
-              tabIndex={0}
-              onClick={() => onOpenMapBuilder('composer')}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  onOpenMapBuilder('composer');
-                }
-              }}
-              className="group relative overflow-hidden text-left glass-panel rounded-2xl p-5 flex flex-col justify-between gap-4 cursor-pointer transition-all duration-250 hover:-translate-y-0.5 hover:border-sky-400/45 hover:bg-[#0d1428]/82 hover:shadow-[0_18px_44px_-12px_rgba(56,189,248,0.2)]"
+            {/* 5-Mission Open Beta Campaign */}
+            <button
+              type="button"
+              onClick={() => onNavigate('campaign-mode')}
+              className="group relative overflow-hidden text-left glass-panel border-emerald-400/35 rounded-2xl p-5 flex flex-col justify-between gap-4 cursor-pointer transition-all duration-250 hover:-translate-y-0.5 hover:border-emerald-400/65 hover:bg-[#0b1a1c]/82 hover:shadow-[0_18px_44px_-12px_rgba(52,211,153,0.22)]"
             >
-              <div className="pointer-events-none absolute top-0 left-0 right-0 h-[1px] bg-gradient-to-r from-sky-400/60 via-indigo-400/25 to-transparent opacity-70 group-hover:opacity-100 transition-opacity" />
+              <div className="pointer-events-none absolute top-0 left-0 right-0 h-[1px] bg-gradient-to-r from-emerald-400/70 via-cyan-400/30 to-transparent opacity-80 group-hover:opacity-100 transition-opacity" />
 
               <div className="flex items-start justify-between gap-3">
-                <div className="w-10 h-10 rounded-xl bg-sky-500/12 border border-sky-400/30 text-sky-300 flex items-center justify-center shrink-0">
-                  <IconOrbit size={20} />
+                <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-400/40 text-emerald-300 flex items-center justify-center shrink-0">
+                  <IconBook size={20} />
                 </div>
-                <div className="relative w-12 h-12 flex items-center justify-center">
-                  <div className="absolute inset-0 rounded-full border border-sky-400/25 group-hover:scale-110 transition-transform duration-500" />
-                  <div className="absolute inset-2 rounded-full border border-dashed border-indigo-300/35" />
-                  <div className="w-3.5 h-3.5 rounded-full bg-gradient-to-br from-sky-300 to-indigo-500 shadow-[0_0_14px_rgba(56,189,248,0.65)]" />
-                </div>
+                <span className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/40 text-emerald-300 text-[9px] font-mono font-bold uppercase tracking-wider">
+                  5-Mission Beta
+                </span>
               </div>
 
               <div>
-                <div className="text-[10px] font-mono uppercase tracking-[0.16em] text-sky-300/85 mb-1">
-                  2-Tab Authoring Studio
+                <div className="text-[10px] font-mono uppercase tracking-[0.16em] text-emerald-300/85 mb-1">
+                  Story &amp; Fleet Unlocks
                 </div>
                 <h3 className="font-display text-xl font-bold uppercase tracking-[0.06em] text-white">
-                  Universal Map Builder
+                  Campaign Mode
                 </h3>
                 <p className="text-xs text-slate-400 leading-relaxed mt-1.5">
-                  Design multi-part celestial object blueprints with orbital moons and compose
-                  PostgreSQL-backed Arena battle sectors.
+                  Battle through 5 curated Open Beta sectors with full-stage briefings, live
+                  battle comms, and persistent ship class unlocks.
                 </p>
               </div>
 
-              <div className="pt-3 border-t border-white/[0.07] flex items-center justify-between gap-2 text-xs font-display font-bold uppercase tracking-[0.1em]">
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onOpenMapBuilder('blueprints');
-                    }}
-                    className="px-2 py-1 rounded-md bg-amber-500/14 hover:bg-amber-500/26 border border-amber-400/35 text-amber-300 text-[10px] font-mono uppercase cursor-pointer transition"
-                  >
-                    Blueprints
-                  </button>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onOpenMapBuilder('composer');
-                    }}
-                    className="px-2 py-1 rounded-md bg-sky-500/14 hover:bg-sky-500/26 border border-sky-400/35 text-sky-200 text-[10px] font-mono uppercase cursor-pointer transition"
-                  >
-                    Composer
-                  </button>
-                </div>
-                <IconArrowRight size={15} className="text-sky-300 transition-transform group-hover:translate-x-1" />
+              <div className="pt-3 border-t border-white/[0.07] flex items-center justify-between text-xs font-display font-bold uppercase tracking-[0.12em] text-emerald-300">
+                <span>Launch Campaign</span>
+                <IconArrowRight size={15} className="transition-transform group-hover:translate-x-1" />
               </div>
-            </div>
+            </button>
 
-            {/* SPA Admin Config (house_admin only) */}
-            {isAdmin && (
+            {/* Universal Map Builder (Studio Compile Only) */}
+            {__ENABLE_ADMIN_TOOLS__ && (
+              <div
+                role="button"
+                tabIndex={0}
+                onClick={() => onOpenMapBuilder('composer')}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onOpenMapBuilder('composer');
+                  }
+                }}
+                className="group relative overflow-hidden text-left glass-panel rounded-2xl p-5 flex flex-col justify-between gap-4 cursor-pointer transition-all duration-250 hover:-translate-y-0.5 hover:border-sky-400/45 hover:bg-[#0d1428]/82 hover:shadow-[0_18px_44px_-12px_rgba(56,189,248,0.2)]"
+              >
+                <div className="pointer-events-none absolute top-0 left-0 right-0 h-[1px] bg-gradient-to-r from-sky-400/60 via-indigo-400/25 to-transparent opacity-70 group-hover:opacity-100 transition-opacity" />
+
+                <div className="flex items-start justify-between gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-sky-500/12 border border-sky-400/30 text-sky-300 flex items-center justify-center shrink-0">
+                    <IconOrbit size={20} />
+                  </div>
+                  <div className="relative w-12 h-12 flex items-center justify-center">
+                    <div className="absolute inset-0 rounded-full border border-sky-400/25 group-hover:scale-110 transition-transform duration-500" />
+                    <div className="absolute inset-2 rounded-full border border-dashed border-indigo-300/35" />
+                    <div className="w-3.5 h-3.5 rounded-full bg-gradient-to-br from-sky-300 to-indigo-500 shadow-[0_0_14px_rgba(56,189,248,0.65)]" />
+                  </div>
+                </div>
+
+                <div>
+                  <div className="text-[10px] font-mono uppercase tracking-[0.16em] text-sky-300/85 mb-1">
+                    2-Tab Authoring Studio
+                  </div>
+                  <h3 className="font-display text-xl font-bold uppercase tracking-[0.06em] text-white">
+                    Universal Map Builder
+                  </h3>
+                  <p className="text-xs text-slate-400 leading-relaxed mt-1.5">
+                    Design multi-part celestial object blueprints with orbital moons and compose
+                    PostgreSQL-backed Arena battle sectors.
+                  </p>
+                </div>
+
+                <div className="pt-3 border-t border-white/[0.07] flex items-center justify-between gap-2 text-xs font-display font-bold uppercase tracking-[0.1em]">
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onOpenMapBuilder('blueprints');
+                      }}
+                      className="px-2 py-1 rounded-md bg-amber-500/14 hover:bg-amber-500/26 border border-amber-400/35 text-amber-300 text-[10px] font-mono uppercase cursor-pointer transition"
+                    >
+                      Blueprints
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onOpenMapBuilder('composer');
+                      }}
+                      className="px-2 py-1 rounded-md bg-sky-500/14 hover:bg-sky-500/26 border border-sky-400/35 text-sky-200 text-[10px] font-mono uppercase cursor-pointer transition"
+                    >
+                      Composer
+                    </button>
+                  </div>
+                  <IconArrowRight size={15} className="text-sky-300 transition-transform group-hover:translate-x-1" />
+                </div>
+              </div>
+            )}
+
+            {/* Campaign & Narrative Builder (Admin Compile Only) */}
+            {showStudioTools && (
+              <button
+                type="button"
+                onClick={() => onNavigate('campaign-builder')}
+                className="group relative overflow-hidden text-left glass-panel border-purple-400/35 rounded-2xl p-5 flex flex-col justify-between gap-4 cursor-pointer transition-all duration-250 hover:-translate-y-0.5 hover:border-purple-400/65 hover:bg-[#191024]/82 hover:shadow-[0_18px_44px_-12px_rgba(168,85,247,0.22)]"
+              >
+                <div className="pointer-events-none absolute top-0 left-0 right-0 h-[1px] bg-gradient-to-r from-purple-400/70 via-amber-400/25 to-transparent opacity-75 group-hover:opacity-100 transition-opacity" />
+
+                <div className="flex items-start justify-between gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-purple-500/15 border border-purple-400/40 text-purple-300 flex items-center justify-center shrink-0">
+                    <IconBook size={20} />
+                  </div>
+                  <span className="px-2 py-0.5 rounded bg-purple-500/15 border border-purple-400/40 text-purple-200 text-[9px] font-mono font-bold uppercase tracking-wider">
+                    Studio Admin
+                  </span>
+                </div>
+
+                <div>
+                  <div className="text-[10px] font-mono uppercase tracking-[0.16em] text-purple-300/85 mb-1">
+                    4-Panel Narrative Studio
+                  </div>
+                  <h3 className="font-display text-xl font-bold uppercase tracking-[0.06em] text-purple-100">
+                    Campaign Builder
+                  </h3>
+                  <p className="text-xs text-slate-400 leading-relaxed mt-1.5">
+                    Author cast portraits, sequence live-preview cutscenes, tune semantic bark
+                    matrices, and assemble Open Beta missions.
+                  </p>
+                </div>
+
+                <div className="pt-3 border-t border-white/[0.07] flex items-center justify-between text-xs font-display font-bold uppercase tracking-[0.12em] text-purple-300">
+                  <span>Open Studio</span>
+                  <IconArrowRight size={15} className="transition-transform group-hover:translate-x-1" />
+                </div>
+              </button>
+            )}
+
+            {/* SPA Admin Config (Admin Compile + house_admin only) */}
+            {showStudioTools && (
               <button
                 type="button"
                 onClick={() => onNavigate('spa-admin')}

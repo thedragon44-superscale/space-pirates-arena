@@ -5,28 +5,41 @@ import process from "node:process";
 const host = process.env.TAURI_DEV_HOST;
 
 // https://vite.dev/config/
-export default defineConfig(() => ({
-  plugins: [react()],
+export default defineConfig(({ command }) => {
+  // Admin authoring tools (Campaign Builder, Map Builder, SPA Admin) are included in dev
+  // and explicit admin builds (VITE_ENABLE_ADMIN_TOOLS=true), and stripped from player builds.
+  const rawAdminFlag = process.env.VITE_ENABLE_ADMIN_TOOLS;
+  const enableAdminTools =
+    rawAdminFlag !== undefined
+      ? rawAdminFlag === "true" || rawAdminFlag === "1"
+      : command === "serve";
 
-  // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
-  //
-  // 1. prevent Vite from obscuring rust errors
-  clearScreen: false,
-  // 2. tauri expects a fixed port, fail if that port is not available
-  server: {
-    port: 1420,
-    strictPort: true,
-    host: host || false,
-    hmr: host
-      ? {
-          protocol: "ws",
-          host,
-          port: 1421,
-        }
-      : undefined,
-    watch: {
-      // 3. tell Vite to ignore watching `src-tauri`
-      ignored: ["**/src-tauri/**"],
+  return {
+    plugins: [react()],
+    define: {
+      __ENABLE_ADMIN_TOOLS__: JSON.stringify(enableAdminTools),
     },
-  },
-}));
+
+    // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
+    //
+    // 1. prevent Vite from obscuring rust errors
+    clearScreen: false,
+    // 2. tauri expects a fixed port, fail if that port is not available
+    server: {
+      port: 1420,
+      strictPort: true,
+      host: host || false,
+      hmr: host
+        ? {
+            protocol: "ws",
+            host,
+            port: 1421,
+          }
+        : undefined,
+      watch: {
+        // 3. tell Vite to ignore watching `src-tauri`
+        ignored: ["**/src-tauri/**"],
+      },
+    },
+  };
+});

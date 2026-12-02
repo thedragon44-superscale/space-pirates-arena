@@ -1,0 +1,668 @@
+package api
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+
+	"space-pirates-arena-server/internal/db"
+	"space-pirates-arena-server/internal/game/spacePiratesArena"
+	"space-pirates-arena-server/internal/models"
+)
+
+// requireAdminAuthoring gates campaign/cutscene/bark CRUD behind BOTH house_admin auth
+// and the server-side ENABLE_ADMIN_AUTHORING flag so player builds/deployments cannot mutate narrative state.
+func requireAdminAuthoring(w http.ResponseWriter, r *http.Request) bool {
+	flag := strings.ToLower(strings.TrimSpace(os.Getenv("ENABLE_ADMIN_AUTHORING")))
+	if flag == "false" || flag == "0" || flag == "no" || flag == "off" {
+		http.Error(w, "Forbidden: campaign authoring is disabled on this server", http.StatusForbidden)
+		return false
+	}
+	if _, ok := requireHouseAdmin(w, r); !ok {
+		return false
+	}
+	return true
+}
+
+// ============================================================================
+// PLAYER CAMPAIGN RUNTIME ENDPOINTS
+// ============================================================================
+
+// GetCampaignRuntimeHandler serves GET /api/campaign/runtime.
+// Returns campaigns/missions, cast characters, cutscenes, and the authenticated player's progress & unlocks.
+func GetCampaignRuntimeHandler(w http.ResponseWriter, r *http.Request) {
+	enableCORS(w)
+	if r.Method == "OPTIONS" {
+		return
+	}
+	if r.Method != "GET" {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	claims, ok := requireAuthClaims(w, r)
+	if !ok {
+		return
+	}
+	if !db.CampaignCache.Loaded {
+		if err := db.LoadCampaignCache(); err != nil {
+			http.Error(w, "Campaign tables not initialized (run migration 003 & 004): "+err.Error(), http.StatusServiceUnavailable)
+			return
+		}
+	}
+
+	snap := db.SnapshotCampaignAdmin()
+	progress, unlocks, err := db.GetPlayerCampaignProgress(claims.PlayerID)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	resp := models.CampaignRuntimeSnapshot{
+		Campaigns:       snap.Campaigns,
+		Characters:      snap.Characters,
+		Cutscenes:       snap.Cutscenes,
+		Progress:        progress,
+		UnlockedClasses: unlocks,
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(resp)
+}
+
+// LaunchCampaignMissionHandler serves POST /api/campaign/missions/launch.
+// Validates curated squad classes against allowed_unit_class_ids_json and spawns a live campaign ArenaRoom.
+func LaunchCampaignMissionHandler(w http.ResponseWriter, r *http.Request) {
+	enableCORS(w)
+	if r.Method == "OPTIONS" {
+		return
+	}
+	if r.Method != "POST" {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	claims, ok := requireAuthClaims(w, r)
+	if !ok {
+		return
+	}
+	if !db.SPACache.Loaded {
+		http.Error(w, "Space Pirate's Arena config not loaded", http.StatusServiceUnavailable)
+		return
+	}
+	if !db.CampaignCache.Loaded {
+		if err := db.LoadCampaignCache(); err != nil {
+			http.Error(w, "Campaign config not loaded: "+err.Error(), http.StatusServiceUnavailable)
+			return
+		}
+	}
+
+	var req struct {
+		MissionID int                      `json:"missionId"`
+		Loadout   *models.SPAPlayerLoadout `json:"loadout,omitempty"`
+		TestMode  bool                     `json:"testMode,omitempty"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.MissionID <= 0 {
+		http.Error(w, "Valid missionId is required", http.StatusBadRequest)
+		return
+	}
+
+	mission, found := db.GetCampaignMissionByID(req.MissionID)
+	if !found {
+		http.Error(w, "Campaign mission not found", http.StatusNotFound)
+		return
+	}
+
+	// Enforce sequential mission progression unless admin testMode is requested
+	if req.TestMode {
+		if !requireAdminAuthoring(w, r) {
+			return
+		}
+	} else if mission.MissionOrder > 1 {
+		progress, _, err := db.GetPlayerCampaignProgress(claims.PlayerID)
+		if err == nil {
+			completed := make(map[int]bool, len(progress))
+			for _, p := range progress {
+				completed[p.MissionID] = true
+			}
+			// Check whether the previous mission in the same campaign is completed
+			snap := db.SnapshotCampaignAdmin()
+			for _, camp := range snap.Campaigns {
+				if camp.ID != mission.CampaignID {
+					continue
+				}
+				for _, prev := range camp.Missions {
+					if prev.MissionOrder == mission.MissionOrder-1 && !completed[prev.ID] {
+						// Allow house_admin to play any mission directly for QA
+						if db.VerifyHouseAdmin(claims.PlayerID) != nil {
+							http.Error(w, "Complete the previous campaign mission first", http.StatusForbidden)
+							return
+						}
+					}
+				}
+			}
+		}
+	}
+
+	// Strict squad validation against allowed_unit_class_ids_json
+	if req.Loadout != nil && len(mission.AllowedUnitClassIDs) > 0 {
+		allowed := make(map[string]bool, len(mission.AllowedUnitClassIDs))
+		for _, cls := range mission.AllowedUnitClassIDs {
+			allowed[cls] = true
+		}
+		for _, sq := range req.Loadout.Squads {
+			for _, cls := range sq.Units {
+				if !allowed[cls] {
+					http.Error(w, "Loadout contains unit class not allowed in this mission: "+cls, http.StatusBadRequest)
+					return
+				}
+			}
+		}
+		for _, cls := range req.Loadout.IndividualUnits {
+			if !allowed[cls] {
+				http.Error(w, "Individual roster contains unit class not allowed in this mission: "+cls, http.StatusBadRequest)
+				return
+			}
+		}
+	}
+
+	roomID := spacePiratesArena.NewRoomCode("cmp")
+	spacePiratesArena.CreateCampaignRoom(roomID, claims.PlayerID, mission, req.Loadout)
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"success":             true,
+		"roomId":              roomID,
+		"mode":                "pve",
+		"missionId":           mission.ID,
+		"allowedUnitClassIds": mission.AllowedUnitClassIDs,
+	})
+}
+
+// GetCampaignRoomResultHandler serves GET /api/campaign/rooms/result?roomId=...
+// Returns the authoritative mission completion & newly unlocked classes once recorded.
+func GetCampaignRoomResultHandler(w http.ResponseWriter, r *http.Request) {
+	enableCORS(w)
+	if r.Method == "OPTIONS" {
+		return
+	}
+	if r.Method != "GET" {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	claims, ok := requireAuthClaims(w, r)
+	if !ok {
+		return
+	}
+	roomID := strings.TrimSpace(r.URL.Query().Get("roomId"))
+	if roomID == "" {
+		http.Error(w, "roomId is required", http.StatusBadRequest)
+		return
+	}
+
+	res, ready := spacePiratesArena.GetCampaignRoomResult(roomID, claims.PlayerID)
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"ready":  ready,
+		"result": res,
+	})
+}
+
+// ============================================================================
+// ADMIN CAMPAIGN BUILDER ENDPOINTS (GATED BEHIND ADMIN AUTH + AUTHORING FLAG)
+// ============================================================================
+
+// AdminCampaignSnapshotHandler serves GET /api/admin/campaign/snapshot.
+func AdminCampaignSnapshotHandler(w http.ResponseWriter, r *http.Request) {
+	enableCORS(w)
+	if r.Method == "OPTIONS" {
+		return
+	}
+	if r.Method != "GET" {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !requireAdminAuthoring(w, r) {
+		return
+	}
+	if !db.CampaignCache.Loaded {
+		if err := db.LoadCampaignCache(); err != nil {
+			http.Error(w, "Campaign tables not initialized: "+err.Error(), http.StatusServiceUnavailable)
+			return
+		}
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(db.SnapshotCampaignAdmin())
+}
+
+// AdminCampaignCharacterHandler serves POST / DELETE /api/admin/campaign/character.
+func AdminCampaignCharacterHandler(w http.ResponseWriter, r *http.Request) {
+	enableCORS(w)
+	if r.Method == "OPTIONS" {
+		return
+	}
+	if !requireAdminAuthoring(w, r) {
+		return
+	}
+	switch r.Method {
+	case "POST":
+		var req models.NarrativeCharacter
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, "Invalid JSON payload", http.StatusBadRequest)
+			return
+		}
+		id, err := db.UpsertNarrativeCharacter(&req)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]interface{}{
+			"success":  true,
+			"id":       id,
+			"snapshot": db.SnapshotCampaignAdmin(),
+		})
+	case "DELETE":
+		id, err := strconv.Atoi(r.URL.Query().Get("id"))
+		if err != nil || id <= 0 {
+			http.Error(w, "Valid id required", http.StatusBadRequest)
+			return
+		}
+		if err := db.DeleteNarrativeCharacter(id); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]interface{}{
+			"success":  true,
+			"snapshot": db.SnapshotCampaignAdmin(),
+		})
+	default:
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+	}
+}
+
+// AdminCampaignExpressionHandler serves POST / DELETE /api/admin/campaign/expression.
+func AdminCampaignExpressionHandler(w http.ResponseWriter, r *http.Request) {
+	enableCORS(w)
+	if r.Method == "OPTIONS" {
+		return
+	}
+	if !requireAdminAuthoring(w, r) {
+		return
+	}
+	switch r.Method {
+	case "POST":
+		var req models.NarrativeExpression
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, "Invalid JSON payload", http.StatusBadRequest)
+			return
+		}
+		id, err := db.UpsertNarrativeExpression(&req)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]interface{}{
+			"success":  true,
+			"id":       id,
+			"snapshot": db.SnapshotCampaignAdmin(),
+		})
+	case "DELETE":
+		id, err := strconv.Atoi(r.URL.Query().Get("id"))
+		if err != nil || id <= 0 {
+			http.Error(w, "Valid id required", http.StatusBadRequest)
+			return
+		}
+		if err := db.DeleteNarrativeExpression(id); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]interface{}{
+			"success":  true,
+			"snapshot": db.SnapshotCampaignAdmin(),
+		})
+	default:
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+	}
+}
+
+// AdminCampaignCutsceneHandler serves POST / DELETE /api/admin/campaign/cutscene.
+func AdminCampaignCutsceneHandler(w http.ResponseWriter, r *http.Request) {
+	enableCORS(w)
+	if r.Method == "OPTIONS" {
+		return
+	}
+	if !requireAdminAuthoring(w, r) {
+		return
+	}
+	switch r.Method {
+	case "POST":
+		var req models.Cutscene
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, "Invalid JSON payload", http.StatusBadRequest)
+			return
+		}
+		id, err := db.UpsertCutsceneWithBeats(&req)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]interface{}{
+			"success":  true,
+			"id":       id,
+			"snapshot": db.SnapshotCampaignAdmin(),
+		})
+	case "DELETE":
+		id, err := strconv.Atoi(r.URL.Query().Get("id"))
+		if err != nil || id <= 0 {
+			http.Error(w, "Valid id required", http.StatusBadRequest)
+			return
+		}
+		if err := db.DeleteCutscene(id); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]interface{}{
+			"success":  true,
+			"snapshot": db.SnapshotCampaignAdmin(),
+		})
+	default:
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+	}
+}
+
+// AdminCampaignBarkHandler serves POST / DELETE /api/admin/campaign/bark.
+func AdminCampaignBarkHandler(w http.ResponseWriter, r *http.Request) {
+	enableCORS(w)
+	if r.Method == "OPTIONS" {
+		return
+	}
+	if !requireAdminAuthoring(w, r) {
+		return
+	}
+	switch r.Method {
+	case "POST":
+		var req models.TelemetryBark
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, "Invalid JSON payload", http.StatusBadRequest)
+			return
+		}
+		id, err := db.UpsertTelemetryBark(&req)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]interface{}{
+			"success":  true,
+			"id":       id,
+			"snapshot": db.SnapshotCampaignAdmin(),
+		})
+	case "DELETE":
+		id, err := strconv.Atoi(r.URL.Query().Get("id"))
+		if err != nil || id <= 0 {
+			http.Error(w, "Valid id required", http.StatusBadRequest)
+			return
+		}
+		if err := db.DeleteTelemetryBark(id); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]interface{}{
+			"success":  true,
+			"snapshot": db.SnapshotCampaignAdmin(),
+		})
+	default:
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+	}
+}
+
+// AdminCampaignHandler serves POST / DELETE /api/admin/campaign/campaign.
+func AdminCampaignHandler(w http.ResponseWriter, r *http.Request) {
+	enableCORS(w)
+	if r.Method == "OPTIONS" {
+		return
+	}
+	if !requireAdminAuthoring(w, r) {
+		return
+	}
+	switch r.Method {
+	case "POST":
+		var req models.Campaign
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, "Invalid JSON payload", http.StatusBadRequest)
+			return
+		}
+		id, err := db.UpsertCampaign(&req)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]interface{}{
+			"success":  true,
+			"id":       id,
+			"snapshot": db.SnapshotCampaignAdmin(),
+		})
+	case "DELETE":
+		id, err := strconv.Atoi(r.URL.Query().Get("id"))
+		if err != nil || id <= 0 {
+			http.Error(w, "Valid id required", http.StatusBadRequest)
+			return
+		}
+		if err := db.DeleteCampaign(id); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]interface{}{
+			"success":  true,
+			"snapshot": db.SnapshotCampaignAdmin(),
+		})
+	default:
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+	}
+}
+
+// AdminCampaignMissionHandler serves POST / DELETE /api/admin/campaign/mission.
+func AdminCampaignMissionHandler(w http.ResponseWriter, r *http.Request) {
+	enableCORS(w)
+	if r.Method == "OPTIONS" {
+		return
+	}
+	if !requireAdminAuthoring(w, r) {
+		return
+	}
+	switch r.Method {
+	case "POST":
+		var req models.CampaignMission
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, "Invalid JSON payload", http.StatusBadRequest)
+			return
+		}
+		id, err := db.UpsertCampaignMission(&req)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]interface{}{
+			"success":  true,
+			"id":       id,
+			"snapshot": db.SnapshotCampaignAdmin(),
+		})
+	case "DELETE":
+		id, err := strconv.Atoi(r.URL.Query().Get("id"))
+		if err != nil || id <= 0 {
+			http.Error(w, "Valid id required", http.StatusBadRequest)
+			return
+		}
+		if err := db.DeleteCampaignMission(id); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]interface{}{
+			"success":  true,
+			"snapshot": db.SnapshotCampaignAdmin(),
+		})
+	default:
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+	}
+}
+
+func resolvePublicDir() string {
+	if custom := strings.TrimSpace(os.Getenv("STUDIO_PUBLIC_DIR")); custom != "" {
+		return custom
+	}
+	// Works whether server is started from repo root or backend/
+	for _, cand := range []string{"public", "../public"} {
+		if st, err := os.Stat(cand); err == nil && st.IsDir() {
+			return cand
+		}
+	}
+	return "../public"
+}
+
+func sanitizeRelSegment(raw string) string {
+	raw = strings.TrimSpace(strings.ToLower(raw))
+	var sb strings.Builder
+	for _, ch := range raw {
+		if (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '-' || ch == '_' {
+			sb.WriteRune(ch)
+		}
+	}
+	return sb.String()
+}
+
+// AdminCampaignMediaHandler serves GET (list portraits & voice audio) and POST (upload studio asset).
+func AdminCampaignMediaHandler(w http.ResponseWriter, r *http.Request) {
+	enableCORS(w)
+	if r.Method == "OPTIONS" {
+		return
+	}
+	if !requireAdminAuthoring(w, r) {
+		return
+	}
+
+	pubDir := resolvePublicDir()
+
+	switch r.Method {
+	case "GET":
+		portraits := make([]string, 0)
+		audioFiles := make([]string, 0)
+
+		walkMedia := func(subDir string, allowedExts map[string]bool, out *[]string) {
+			root := filepath.Join(pubDir, subDir)
+			_ = filepath.Walk(root, func(p string, info os.FileInfo, err error) error {
+				if err != nil || info == nil || info.IsDir() {
+					return nil
+				}
+				ext := strings.ToLower(filepath.Ext(info.Name()))
+				if !allowedExts[ext] {
+					return nil
+				}
+				rel, rErr := filepath.Rel(pubDir, p)
+				if rErr == nil {
+					*out = append(*out, "/"+filepath.ToSlash(rel))
+				}
+				return nil
+			})
+			sort.Strings(*out)
+		}
+
+		walkMedia("portraits", map[string]bool{".svg": true, ".png": true, ".webp": true, ".jpg": true, ".jpeg": true}, &portraits)
+		walkMedia("audio", map[string]bool{".ogg": true, ".opus": true, ".mp3": true, ".wav": true}, &audioFiles)
+
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]interface{}{
+			"portraits":  portraits,
+			"audioFiles": audioFiles,
+		})
+
+	case "POST":
+		var req struct {
+			Kind     string `json:"kind"`     // "portrait" | "audio"
+			Subdir   string `json:"subdir"`   // e.g. character slug
+			Filename string `json:"filename"` // e.g. "alert.png" or "m1_beat1.opus"
+			DataB64  string `json:"dataBase64"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, "Invalid JSON payload", http.StatusBadRequest)
+			return
+		}
+		ext := strings.ToLower(filepath.Ext(strings.TrimSpace(req.Filename)))
+		base := sanitizeRelSegment(strings.TrimSuffix(filepath.Base(req.Filename), filepath.Ext(req.Filename)))
+		if base == "" {
+			http.Error(w, "Invalid filename", http.StatusBadRequest)
+			return
+		}
+		var relDir string
+		switch req.Kind {
+		case "portrait":
+			if ext != ".png" && ext != ".webp" && ext != ".svg" && ext != ".jpg" && ext != ".jpeg" {
+				http.Error(w, "Unsupported portrait format", http.StatusBadRequest)
+				return
+			}
+			slug := sanitizeRelSegment(req.Subdir)
+			if slug == "" {
+				slug = "custom"
+			}
+			relDir = filepath.Join("portraits", slug)
+		case "audio":
+			if ext != ".ogg" && ext != ".opus" && ext != ".mp3" && ext != ".wav" {
+				http.Error(w, "Unsupported audio format (.ogg, .opus, .mp3, .wav allowed)", http.StatusBadRequest)
+				return
+			}
+			slug := sanitizeRelSegment(req.Subdir)
+			if slug != "" {
+				relDir = filepath.Join("audio", "voice", slug)
+			} else {
+				relDir = filepath.Join("audio", "voice")
+			}
+		default:
+			http.Error(w, "kind must be portrait or audio", http.StatusBadRequest)
+			return
+		}
+
+		// Strip optional data URL prefix
+		rawB64 := req.DataB64
+		if idx := strings.Index(rawB64, ","); idx >= 0 {
+			rawB64 = rawB64[idx+1:]
+		}
+		decoded, err := base64.StdEncoding.DecodeString(rawB64)
+		if err != nil || len(decoded) == 0 || len(decoded) > 8*1024*1024 {
+			http.Error(w, "Invalid or oversized base64 payload (max 8MB)", http.StatusBadRequest)
+			return
+		}
+
+		destDir := filepath.Join(pubDir, relDir)
+		if err := os.MkdirAll(destDir, 0o755); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		destPath := filepath.Join(destDir, base+ext)
+		if err := os.WriteFile(destPath, decoded, 0o644); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		webPath := "/" + filepath.ToSlash(filepath.Join(relDir, base+ext))
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]interface{}{
+			"success": true,
+			"path":    webPath,
+		})
+
+	default:
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+	}
+}

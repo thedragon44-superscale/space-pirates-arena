@@ -1,24 +1,61 @@
 // src/App.tsx
 // Standalone Space Pirate's Arena Desktop / Web Client Entry
-import { useState, useEffect } from 'react';
+// Admin authoring tools (Campaign Builder, Map Builder, SPA Admin) are strictly gated behind
+// compile-time __ENABLE_ADMIN_TOOLS__ so player builds tree-shake and exclude them completely.
+import React, { Suspense, useEffect, useState } from 'react';
 import { LoginScreen } from './components/system/LoginScreen';
 import { MainMenu } from './components/system/MainMenu';
 import { DeveloperSettingsDashboard } from './components/system/DeveloperSettingsDashboard';
-import { SPAAdminDashboard } from './components/admin/SPAAdminDashboard';
 import { SpacePiratesArenaView } from './components/spacePiratesArena/SpacePiratesArenaView';
-import { MapBuilderTab, UniversalMapBuilder } from './components/mapBuilder/UniversalMapBuilder';
+import { CampaignModeView } from './components/campaign/CampaignModeView';
+import type { MapBuilderTab } from './components/mapBuilder/UniversalMapBuilder';
 import { fetchCurrentPlayer, PlayerSession, setAuthToken } from './services/walletService';
 import { refreshUnitTemplates } from './hooks/useUnitTemplates';
+
+export type { MapBuilderTab };
 
 export type AppView =
   | 'login'
   | 'main-menu'
+  | 'campaign-mode'
   | 'space-pirates-arena'
   | 'spa-admin'
+  | 'campaign-builder'
   | 'developer-settings'
   | 'universal-map-builder';
 
 type ArenaOverlay = null | 'universal-map-builder' | 'spa-admin' | 'developer-settings';
+
+// Compile-time guarded lazy studio tools — eliminated from player release builds
+const LazySPAAdminDashboard = __ENABLE_ADMIN_TOOLS__
+  ? React.lazy(() =>
+      import('./components/admin/SPAAdminDashboard').then((m) => ({
+        default: m.SPAAdminDashboard,
+      }))
+    )
+  : null;
+
+const LazyCampaignBuilderStudio = __ENABLE_ADMIN_TOOLS__
+  ? React.lazy(() =>
+      import('./components/admin/campaign/CampaignBuilderStudio').then((m) => ({
+        default: m.CampaignBuilderStudio,
+      }))
+    )
+  : null;
+
+const LazyUniversalMapBuilder = __ENABLE_ADMIN_TOOLS__
+  ? React.lazy(() =>
+      import('./components/mapBuilder/UniversalMapBuilder').then((m) => ({
+        default: m.UniversalMapBuilder,
+      }))
+    )
+  : null;
+
+const StudioFallback = (
+  <div className="fixed inset-0 bg-[#050811] text-amber-300 font-mono text-sm flex items-center justify-center">
+    Loading Studio Workbench...
+  </div>
+);
 
 export default function App() {
   const [player, setPlayer] = useState<PlayerSession | null>(null);
@@ -26,6 +63,7 @@ export default function App() {
   const [mapBuilderInitialTab, setMapBuilderInitialTab] = useState<MapBuilderTab>('composer');
   const [arenaOverlay, setArenaOverlay] = useState<ArenaOverlay>(null);
   const [arenaRefreshNonce, setArenaRefreshNonce] = useState<number>(0);
+  const [testMissionId, setTestMissionId] = useState<number | null>(null);
 
   useEffect(() => {
     const savedUser = localStorage.getItem('spacetactics_user');
@@ -85,6 +123,7 @@ export default function App() {
     setAuthToken(user.token || null);
     setPlayer(user);
     setArenaOverlay(null);
+    setTestMissionId(null);
     setView('main-menu');
   };
 
@@ -93,10 +132,12 @@ export default function App() {
     setAuthToken(null);
     setPlayer(null);
     setArenaOverlay(null);
+    setTestMissionId(null);
     setView('login');
   };
 
   const openMapBuilder = (tab: MapBuilderTab = 'composer') => {
+    if (!__ENABLE_ADMIN_TOOLS__) return;
     setMapBuilderInitialTab(tab);
     setView('universal-map-builder');
   };
@@ -118,6 +159,7 @@ export default function App() {
         player={player}
         onNavigate={(next) => {
           setArenaOverlay(null);
+          setTestMissionId(null);
           setView(next);
         }}
         onOpenMapBuilder={openMapBuilder}
@@ -126,16 +168,44 @@ export default function App() {
     );
   }
 
+  if (view === 'campaign-mode') {
+    return (
+      <CampaignModeView
+        player={player}
+        initialTestMissionId={testMissionId}
+        onExitToMenu={() => {
+          const wasTest = testMissionId !== null;
+          setTestMissionId(null);
+          setView(wasTest && __ENABLE_ADMIN_TOOLS__ ? 'campaign-builder' : 'main-menu');
+        }}
+      />
+    );
+  }
+
   if (view === 'developer-settings') {
     return <DeveloperSettingsDashboard onNavigateHome={() => setView('main-menu')} />;
   }
 
-  if (view === 'spa-admin') {
+  if (__ENABLE_ADMIN_TOOLS__ && view === 'spa-admin' && LazySPAAdminDashboard) {
     return (
-      <SPAAdminDashboard
-        player={player}
-        onBackToMenu={() => setView('main-menu')}
-      />
+      <Suspense fallback={StudioFallback}>
+        <LazySPAAdminDashboard player={player} onBackToMenu={() => setView('main-menu')} />
+      </Suspense>
+    );
+  }
+
+  if (__ENABLE_ADMIN_TOOLS__ && view === 'campaign-builder' && LazyCampaignBuilderStudio) {
+    return (
+      <Suspense fallback={StudioFallback}>
+        <LazyCampaignBuilderStudio
+          player={player}
+          onExit={() => setView('main-menu')}
+          onLaunchTestMission={(missionId) => {
+            setTestMissionId(missionId);
+            setView('campaign-mode');
+          }}
+        />
+      </Suspense>
     );
   }
 
@@ -151,31 +221,43 @@ export default function App() {
               setArenaOverlay(null);
               setView('main-menu');
             }}
-            onOpenMapBuilder={() => {
-              setMapBuilderInitialTab('composer');
-              setArenaOverlay('universal-map-builder');
-            }}
+            onOpenMapBuilder={
+              __ENABLE_ADMIN_TOOLS__
+                ? () => {
+                    setMapBuilderInitialTab('composer');
+                    setArenaOverlay('universal-map-builder');
+                  }
+                : undefined
+            }
             onOpenAdmin={
-              player.role === 'house_admin' ? () => setArenaOverlay('spa-admin') : undefined
+              __ENABLE_ADMIN_TOOLS__ && player.role === 'house_admin'
+                ? () => setArenaOverlay('spa-admin')
+                : undefined
             }
             onOpenSettings={() => setArenaOverlay('developer-settings')}
           />
         </div>
 
-        {arenaOverlay === 'universal-map-builder' && (
-          <UniversalMapBuilder
-            initialTab={mapBuilderInitialTab}
-            onExit={() => closeArenaOverlay(true)}
-            onMapsChanged={() => setArenaRefreshNonce((n) => n + 1)}
-          />
-        )}
+        {__ENABLE_ADMIN_TOOLS__ &&
+          arenaOverlay === 'universal-map-builder' &&
+          LazyUniversalMapBuilder && (
+            <Suspense fallback={StudioFallback}>
+              <LazyUniversalMapBuilder
+                initialTab={mapBuilderInitialTab}
+                onExit={() => closeArenaOverlay(true)}
+                onMapsChanged={() => setArenaRefreshNonce((n) => n + 1)}
+              />
+            </Suspense>
+          )}
 
-        {arenaOverlay === 'spa-admin' && (
-          <SPAAdminDashboard
-            player={player}
-            backLabel="Arena Lobby"
-            onBackToMenu={() => closeArenaOverlay(true)}
-          />
+        {__ENABLE_ADMIN_TOOLS__ && arenaOverlay === 'spa-admin' && LazySPAAdminDashboard && (
+          <Suspense fallback={StudioFallback}>
+            <LazySPAAdminDashboard
+              player={player}
+              backLabel="Arena Lobby"
+              onBackToMenu={() => closeArenaOverlay(true)}
+            />
+          </Suspense>
         )}
 
         {arenaOverlay === 'developer-settings' && (
@@ -185,14 +267,26 @@ export default function App() {
     );
   }
 
-  if (view === 'universal-map-builder') {
+  if (__ENABLE_ADMIN_TOOLS__ && view === 'universal-map-builder' && LazyUniversalMapBuilder) {
     return (
-      <UniversalMapBuilder
-        initialTab={mapBuilderInitialTab}
-        onExit={() => setView('main-menu')}
-      />
+      <Suspense fallback={StudioFallback}>
+        <LazyUniversalMapBuilder
+          initialTab={mapBuilderInitialTab}
+          onExit={() => setView('main-menu')}
+        />
+      </Suspense>
     );
   }
 
-  return null;
+  return (
+    <MainMenu
+      player={player}
+      onNavigate={(next) => {
+        setArenaOverlay(null);
+        setView(next);
+      }}
+      onOpenMapBuilder={openMapBuilder}
+      onLogout={handleLogout}
+    />
+  );
 }

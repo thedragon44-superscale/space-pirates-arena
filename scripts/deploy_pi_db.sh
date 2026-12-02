@@ -63,9 +63,11 @@ fi
 echo "🗄️  [2/6] Creating clean database '${TARGET_DB}' owned by '${PGUSER}'..."
 ${PSQL_BASE} -d postgres -c "CREATE DATABASE ${TARGET_DB} OWNER ${PGUSER};"
 
-echo "📐 [3/6] Applying clean 16-table schema and merged seed data..."
+echo "📐 [3/6] Applying schema, merged seed data, and campaign narrative migrations..."
 ${PSQL_BASE} -d "${TARGET_DB}" -v ON_ERROR_STOP=1 -f "${REPO_ROOT}/backend/migrations/001_spa_schema.sql"
 ${PSQL_BASE} -d "${TARGET_DB}" -v ON_ERROR_STOP=1 -f "${REPO_ROOT}/backend/migrations/002_spa_seed_merged.sql"
+${PSQL_BASE} -d "${TARGET_DB}" -v ON_ERROR_STOP=1 -f "${REPO_ROOT}/backend/migrations/003_campaign_narrative_schema.sql"
+${PSQL_BASE} -d "${TARGET_DB}" -v ON_ERROR_STOP=1 -f "${REPO_ROOT}/backend/migrations/004_campaign_beta_seed.sql"
 
 if [[ "${HAS_LEGACY}" -eq 1 ]]; then
   echo "🔄 [4/6] Importing any extra players & SPA loadouts from legacy '${LEGACY_DB}'..."

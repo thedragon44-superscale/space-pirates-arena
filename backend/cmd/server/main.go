@@ -26,6 +26,9 @@ func main() {
 	if err := db.LoadLoreAICache(); err != nil {
 		log.Printf("⚠️ Failed to load Lore & AI Commander cache: %v", err)
 	}
+	if err := db.LoadCampaignCache(); err != nil {
+		log.Printf("⚠️ Failed to load Campaign & Narrative cache: %v", err)
+	}
 
 	// --- WEBSOCKET ROUTE ---
 
@@ -47,6 +50,23 @@ func main() {
 	http.HandleFunc("/api/arena/sp/rooms", api.ListSPARoomsHandler)
 	http.HandleFunc("/api/arena/sp/rooms/create", api.CreateSPARoomHandler)
 	http.HandleFunc("/api/arena/sp/lore-ai", api.SPALoreAISnapshotHandler)
+
+	// --- CAMPAIGN & NARRATIVE RUNTIME ROUTES ---
+
+	http.HandleFunc("/api/campaign/runtime", api.GetCampaignRuntimeHandler)
+	http.HandleFunc("/api/campaign/missions/launch", api.LaunchCampaignMissionHandler)
+	http.HandleFunc("/api/campaign/rooms/result", api.GetCampaignRoomResultHandler)
+
+	// --- CAMPAIGN BUILDER ADMIN ROUTES (GATED: HOUSE_ADMIN + AUTHORING FLAG) ---
+
+	http.HandleFunc("/api/admin/campaign/snapshot", api.AdminCampaignSnapshotHandler)
+	http.HandleFunc("/api/admin/campaign/character", api.AdminCampaignCharacterHandler)
+	http.HandleFunc("/api/admin/campaign/expression", api.AdminCampaignExpressionHandler)
+	http.HandleFunc("/api/admin/campaign/cutscene", api.AdminCampaignCutsceneHandler)
+	http.HandleFunc("/api/admin/campaign/bark", api.AdminCampaignBarkHandler)
+	http.HandleFunc("/api/admin/campaign/campaign", api.AdminCampaignHandler)
+	http.HandleFunc("/api/admin/campaign/mission", api.AdminCampaignMissionHandler)
+	http.HandleFunc("/api/admin/campaign/media", api.AdminCampaignMediaHandler)
 
 	// --- SPACE PIRATE'S ARENA ADMIN ROUTES (HOUSE_ADMIN ONLY) ---
 

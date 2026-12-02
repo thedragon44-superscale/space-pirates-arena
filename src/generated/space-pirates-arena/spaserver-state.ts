@@ -5,6 +5,7 @@ import * as flatbuffers from 'flatbuffers';
 import { MatchPhase } from '../space-pirates-arena/match-phase';
 import { SPAArenaEvent } from '../space-pirates-arena/spaarena-event';
 import { SPACargoDrop } from '../space-pirates-arena/spacargo-drop';
+import { SPACommsEvent } from '../space-pirates-arena/spacomms-event';
 import { SPACryoCloud } from '../space-pirates-arena/spacryo-cloud';
 import { SPAEnvObject } from '../space-pirates-arena/spaenv-object';
 import { SPAProjectile } from '../space-pirates-arena/spaprojectile';
@@ -195,8 +196,23 @@ cornerBaseMargin():number {
   return offset ? this.bb!.readFloat32(this.bb_pos + offset) : 0.0;
 }
 
+commsEvents(index: number, obj?:SPACommsEvent):SPACommsEvent|null {
+  const offset = this.bb!.__offset(this.bb_pos, 54);
+  return offset ? (obj || new SPACommsEvent()).__init(this.bb!.__indirect(this.bb!.__vector(this.bb_pos + offset) + index * 4), this.bb!) : null;
+}
+
+commsEventsLength():number {
+  const offset = this.bb!.__offset(this.bb_pos, 54);
+  return offset ? this.bb!.__vector_len(this.bb_pos + offset) : 0;
+}
+
+campaignMissionId():number {
+  const offset = this.bb!.__offset(this.bb_pos, 56);
+  return offset ? this.bb!.readInt32(this.bb_pos + offset) : 0;
+}
+
 static startSPAServerState(builder:flatbuffers.Builder) {
-  builder.startObject(25);
+  builder.startObject(27);
 }
 
 static addTick(builder:flatbuffers.Builder, tick:bigint) {
@@ -383,6 +399,26 @@ static addCornerBaseMargin(builder:flatbuffers.Builder, cornerBaseMargin:number)
   builder.addFieldFloat32(24, cornerBaseMargin, 0.0);
 }
 
+static addCommsEvents(builder:flatbuffers.Builder, commsEventsOffset:flatbuffers.Offset) {
+  builder.addFieldOffset(25, commsEventsOffset, 0);
+}
+
+static createCommsEventsVector(builder:flatbuffers.Builder, data:flatbuffers.Offset[]):flatbuffers.Offset {
+  builder.startVector(4, data.length, 4);
+  for (let i = data.length - 1; i >= 0; i--) {
+    builder.addOffset(data[i]!);
+  }
+  return builder.endVector();
+}
+
+static startCommsEventsVector(builder:flatbuffers.Builder, numElems:number) {
+  builder.startVector(4, numElems, 4);
+}
+
+static addCampaignMissionId(builder:flatbuffers.Builder, campaignMissionId:number) {
+  builder.addFieldInt32(26, campaignMissionId, 0);
+}
+
 static endSPAServerState(builder:flatbuffers.Builder):flatbuffers.Offset {
   const offset = builder.endObject();
   return offset;
@@ -396,7 +432,7 @@ static finishSizePrefixedSPAServerStateBuffer(builder:flatbuffers.Builder, offse
   builder.finish(offset, undefined, true);
 }
 
-static createSPAServerState(builder:flatbuffers.Builder, tick:bigint, roomIdOffset:flatbuffers.Offset, matchModeOffset:flatbuffers.Offset, phase:MatchPhase, countdownTicks:number, elapsedTicks:bigint, winnerSeatIndex:number, winReason:WinReason, arenaWidth:number, arenaHeight:number, maxResourceMeter:number, maxActiveUnitsPerSeat:number, unitsOffset:flatbuffers.Offset, projectilesOffset:flatbuffers.Offset, cryoCloudsOffset:flatbuffers.Offset, cargoDropsOffset:flatbuffers.Offset, seatsOffset:flatbuffers.Offset, eventsOffset:flatbuffers.Offset, envObjectsOffset:flatbuffers.Offset, mapId:number, matchTimeRemainingSec:number, hostSeatIndex:number, roundNumber:number, allowInstantRematch:boolean, cornerBaseMargin:number):flatbuffers.Offset {
+static createSPAServerState(builder:flatbuffers.Builder, tick:bigint, roomIdOffset:flatbuffers.Offset, matchModeOffset:flatbuffers.Offset, phase:MatchPhase, countdownTicks:number, elapsedTicks:bigint, winnerSeatIndex:number, winReason:WinReason, arenaWidth:number, arenaHeight:number, maxResourceMeter:number, maxActiveUnitsPerSeat:number, unitsOffset:flatbuffers.Offset, projectilesOffset:flatbuffers.Offset, cryoCloudsOffset:flatbuffers.Offset, cargoDropsOffset:flatbuffers.Offset, seatsOffset:flatbuffers.Offset, eventsOffset:flatbuffers.Offset, envObjectsOffset:flatbuffers.Offset, mapId:number, matchTimeRemainingSec:number, hostSeatIndex:number, roundNumber:number, allowInstantRematch:boolean, cornerBaseMargin:number, commsEventsOffset:flatbuffers.Offset, campaignMissionId:number):flatbuffers.Offset {
   SPAServerState.startSPAServerState(builder);
   SPAServerState.addTick(builder, tick);
   SPAServerState.addRoomId(builder, roomIdOffset);
@@ -423,6 +459,8 @@ static createSPAServerState(builder:flatbuffers.Builder, tick:bigint, roomIdOffs
   SPAServerState.addRoundNumber(builder, roundNumber);
   SPAServerState.addAllowInstantRematch(builder, allowInstantRematch);
   SPAServerState.addCornerBaseMargin(builder, cornerBaseMargin);
+  SPAServerState.addCommsEvents(builder, commsEventsOffset);
+  SPAServerState.addCampaignMissionId(builder, campaignMissionId);
   return SPAServerState.endSPAServerState(builder);
 }
 }

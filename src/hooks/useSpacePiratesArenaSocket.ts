@@ -5,6 +5,7 @@ import { getAuthToken } from '../services/walletService';
 import {
   AIDifficulty,
   MatchPhase,
+  SPACommsEventSnapshot,
   SPASeatSnapshot,
   SPAServerStateSnapshot,
   SeatKind,
@@ -44,6 +45,7 @@ export interface SPAHudState {
   roundNumber: number;
   allowInstantRematch: boolean;
   cornerBaseMargin: number;
+  campaignMissionId: number;
   seats: SPASeatSnapshot[];
 }
 
@@ -66,6 +68,7 @@ const INITIAL_HUD: SPAHudState = {
   roundNumber: 0,
   allowInstantRematch: true,
   cornerBaseMargin: 175,
+  campaignMissionId: 0,
   seats: [],
 };
 
@@ -105,6 +108,7 @@ export interface UseSpacePiratesArenaSocketResult {
   latestStateRef: React.MutableRefObject<SPAServerStateSnapshot | null>;
   consumeLatestSnapshot: () => SPAServerStateSnapshot | null;
   hud: SPAHudState;
+  latestCommsEvent: SPACommsEventSnapshot | null;
   mySeat: SPASeatSnapshot | null;
   isHost: boolean;
   joinSeat: (playerId: number, seatIndex?: number, loadoutSlot?: number) => void;
@@ -138,17 +142,38 @@ export function useSpacePiratesArenaSocket(
   const lastHudSnapshotRef = useRef<SPAHudState>(INITIAL_HUD);
   const hudDirtyRef = useRef<boolean>(false);
   const urgentTimerRef = useRef<number | null>(null);
+  const seenCommsIdsRef = useRef<Set<number>>(new Set());
   const roomIdRef = useRef<string>(roomId);
   roomIdRef.current = roomId;
 
   const [status, setStatus] = useState<SPAConnectionStatus>(
     roomId ? 'connecting' : 'idle'
   );
+  const [latestCommsEvent, setLatestCommsEvent] = useState<SPACommsEventSnapshot | null>(null);
   const [hud, setHud] = useState<SPAHudState>({
     ...INITIAL_HUD,
     roomId,
     matchMode,
   });
+
+  const dispatchNewComms = useCallback((decoded: SPAServerStateSnapshot) => {
+    if (!decoded.commsEvents || decoded.commsEvents.length === 0) return;
+    let picked: SPACommsEventSnapshot | null = null;
+    for (const ev of decoded.commsEvents) {
+      if (ev.eventId > 0 && !seenCommsIdsRef.current.has(ev.eventId)) {
+        seenCommsIdsRef.current.add(ev.eventId);
+        if (!picked || ev.priority >= picked.priority) {
+          picked = ev;
+        }
+      }
+    }
+    if (seenCommsIdsRef.current.size > 256) {
+      seenCommsIdsRef.current.clear();
+    }
+    if (picked) {
+      setLatestCommsEvent(picked);
+    }
+  }, []);
 
   const syncHudFromDecoded = useCallback(
     (decoded: SPAServerStateSnapshot, force = false) => {
@@ -189,6 +214,7 @@ export function useSpacePiratesArenaSocket(
         roundNumber: decoded.roundNumber,
         allowInstantRematch: decoded.allowInstantRematch,
         cornerBaseMargin: decoded.cornerBaseMargin,
+        campaignMissionId: decoded.campaignMissionId,
         seats: decoded.seats,
       };
       lastHudSyncMsRef.current = now;
@@ -207,6 +233,7 @@ export function useSpacePiratesArenaSocket(
     if (!decoded) return latestStateRef.current;
 
     latestStateRef.current = decoded;
+    dispatchNewComms(decoded);
 
     const prev = lastHudSnapshotRef.current;
     const urgentChange =
@@ -242,6 +269,8 @@ export function useSpacePiratesArenaSocket(
     let reconnectTimer: number | null = null;
     pendingBufferRef.current = null;
     latestStateRef.current = null;
+    seenCommsIdsRef.current.clear();
+    setLatestCommsEvent(null);
     hudDirtyRef.current = false;
     lastHudSyncMsRef.current = 0;
 
@@ -254,6 +283,7 @@ export function useSpacePiratesArenaSocket(
         const decoded = decodeSPAServerState(buf);
         if (decoded) {
           latestStateRef.current = decoded;
+          dispatchNewComms(decoded);
           syncHudFromDecoded(decoded, true);
           return;
         }
@@ -429,6 +459,7 @@ export function useSpacePiratesArenaSocket(
     latestStateRef,
     consumeLatestSnapshot,
     hud,
+    latestCommsEvent,
     mySeat,
     isHost,
     joinSeat,

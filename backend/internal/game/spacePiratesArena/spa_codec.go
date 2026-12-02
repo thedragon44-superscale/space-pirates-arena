@@ -37,6 +37,8 @@ type ServerStateSnapshot struct {
 	Projectiles           []*Projectile
 	Seats                 [MaxSeats]Seat
 	Events                []ArenaEvent
+	CommsEvents           []CommsEvent
+	CampaignMissionID     int
 }
 
 // DecodedClientAction is the parsed Go representation of an upstream SPAClientAction message.
@@ -65,6 +67,7 @@ type Codec struct {
 	envCompOffsets []flatbuffers.UOffsetT
 	seatOffsets    [MaxSeats]flatbuffers.UOffsetT
 	eventOffsets   []flatbuffers.UOffsetT
+	commsOffsets   []flatbuffers.UOffsetT
 }
 
 func NewCodec() *Codec {
@@ -77,6 +80,7 @@ func NewCodec() *Codec {
 		envObjOffsets:  make([]flatbuffers.UOffsetT, 0, 16),
 		envCompOffsets: make([]flatbuffers.UOffsetT, 0, 16),
 		eventOffsets:   make([]flatbuffers.UOffsetT, 0, 16),
+		commsOffsets:   make([]flatbuffers.UOffsetT, 0, 8),
 	}
 }
 
@@ -364,6 +368,40 @@ func (c *Codec) EncodeServerState(snap ServerStateSnapshot) []byte {
 	}
 	eventsVec := b.EndVector(len(c.eventOffsets))
 
+	// 5b. Comms Events (Mid-Battle Narrative Barks)
+	c.commsOffsets = c.commsOffsets[:0]
+	for _, ce := range snap.CommsEvents {
+		trigOff := b.CreateString(ce.TriggerKey)
+		exprOff := b.CreateString(ce.ExpressionTag)
+		textOff := b.CreateString(ce.DialogueText)
+		audioOff := b.CreateString(ce.AudioPath)
+		nameOff := b.CreateString(ce.CharacterName)
+		frameOff := b.CreateString(ce.FrameStyle)
+		portOff := b.CreateString(ce.PortraitPath)
+		sideOff := b.CreateString(ce.Side)
+
+		SpacePiratesArena.SPACommsEventStart(b)
+		SpacePiratesArena.SPACommsEventAddEventId(b, ce.EventID)
+		SpacePiratesArena.SPACommsEventAddTriggerKey(b, trigOff)
+		SpacePiratesArena.SPACommsEventAddCharacterId(b, ce.CharacterID)
+		SpacePiratesArena.SPACommsEventAddExpressionTag(b, exprOff)
+		SpacePiratesArena.SPACommsEventAddDialogueText(b, textOff)
+		SpacePiratesArena.SPACommsEventAddAudioPath(b, audioOff)
+		SpacePiratesArena.SPACommsEventAddPriority(b, ce.Priority)
+		SpacePiratesArena.SPACommsEventAddDurationMs(b, ce.DurationMs)
+		SpacePiratesArena.SPACommsEventAddCharacterName(b, nameOff)
+		SpacePiratesArena.SPACommsEventAddFrameStyle(b, frameOff)
+		SpacePiratesArena.SPACommsEventAddPortraitPath(b, portOff)
+		SpacePiratesArena.SPACommsEventAddSide(b, sideOff)
+		c.commsOffsets = append(c.commsOffsets, SpacePiratesArena.SPACommsEventEnd(b))
+	}
+
+	SpacePiratesArena.SPAServerStateStartCommsEventsVector(b, len(c.commsOffsets))
+	for i := len(c.commsOffsets) - 1; i >= 0; i-- {
+		b.PrependUOffsetT(c.commsOffsets[i])
+	}
+	commsVec := b.EndVector(len(c.commsOffsets))
+
 	// 6. Root SPAServerState
 	roomIDOff := b.CreateString(snap.RoomID)
 	modeOff := b.CreateString(snap.MatchMode)
@@ -394,6 +432,8 @@ func (c *Codec) EncodeServerState(snap ServerStateSnapshot) []byte {
 	SpacePiratesArena.SPAServerStateAddRoundNumber(b, snap.RoundNumber)
 	SpacePiratesArena.SPAServerStateAddAllowInstantRematch(b, snap.AllowInstantRematch)
 	SpacePiratesArena.SPAServerStateAddCornerBaseMargin(b, snap.CornerBaseMargin)
+	SpacePiratesArena.SPAServerStateAddCommsEvents(b, commsVec)
+	SpacePiratesArena.SPAServerStateAddCampaignMissionId(b, int32(snap.CampaignMissionID))
 	root := SpacePiratesArena.SPAServerStateEnd(b)
 	b.Finish(root)
 

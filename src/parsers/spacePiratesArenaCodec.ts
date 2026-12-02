@@ -14,6 +14,7 @@ import { Shields } from '../generated/space-pirates-arena/shields';
 import { SPAArenaEvent } from '../generated/space-pirates-arena/spaarena-event';
 import { SPACargoDrop } from '../generated/space-pirates-arena/spacargo-drop';
 import { SPAClientAction } from '../generated/space-pirates-arena/spaclient-action';
+import { SPACommsEvent } from '../generated/space-pirates-arena/spacomms-event';
 import { SPACryoCloud } from '../generated/space-pirates-arena/spacryo-cloud';
 import { SPAEnvComponent } from '../generated/space-pirates-arena/spaenv-component';
 import { SPAEnvObject } from '../generated/space-pirates-arena/spaenv-object';
@@ -180,6 +181,21 @@ export interface SPAArenaEventSnapshot {
   label: string;
 }
 
+export interface SPACommsEventSnapshot {
+  eventId: number;
+  triggerKey: string;
+  characterId: number;
+  expressionTag: string;
+  dialogueText: string;
+  audioPath: string;
+  priority: number;
+  durationMs: number;
+  characterName: string;
+  frameStyle: string;
+  portraitPath: string;
+  side: 'ally' | 'enemy' | string;
+}
+
 export interface SPAServerStateSnapshot {
   tick: number;
   roomId: string;
@@ -199,12 +215,14 @@ export interface SPAServerStateSnapshot {
   roundNumber: number;
   allowInstantRematch: boolean;
   cornerBaseMargin: number;
+  campaignMissionId: number;
   units: SPAUnitSnapshot[];
   projectiles: SPAProjectileSnapshot[];
   cryoClouds: SPACryoCloudSnapshot[];
   cargoDrops: SPACargoDropSnapshot[];
   seats: SPASeatSnapshot[];
   events: SPAArenaEventSnapshot[];
+  commsEvents: SPACommsEventSnapshot[];
   envObjects: SPAEnvObjectSnapshot[];
 }
 
@@ -232,6 +250,7 @@ const _envObj = new SPAEnvObject();
 const _envComp = new SPAEnvComponent();
 const _seat = new SPASeatState();
 const _event = new SPAArenaEvent();
+const _comms = new SPACommsEvent();
 const _pos = new Vec2();
 const _vel = new Vec2();
 const _shields = new Shields();
@@ -410,6 +429,27 @@ export function decodeSPAServerState(
       };
     }
 
+    // 6b. Comms Events (Mid-Battle Narrative Barks)
+    const commsLen = state.commsEventsLength();
+    const commsEvents: SPACommsEventSnapshot[] = new Array(commsLen);
+    for (let i = 0; i < commsLen; i++) {
+      const ce = state.commsEvents(i, _comms)!;
+      commsEvents[i] = {
+        eventId: Number(ce.eventId()),
+        triggerKey: ce.triggerKey() || '',
+        characterId: ce.characterId(),
+        expressionTag: ce.expressionTag() || 'neutral',
+        dialogueText: ce.dialogueText() || '',
+        audioPath: ce.audioPath() || '',
+        priority: ce.priority(),
+        durationMs: ce.durationMs() || 4000,
+        characterName: ce.characterName() || '',
+        frameStyle: ce.frameStyle() || 'corsair',
+        portraitPath: ce.portraitPath() || '',
+        side: ce.side() || 'ally',
+      };
+    }
+
     // 7. Universal EnvObjects & nested EnvComponents
     const envLen = state.envObjectsLength();
     const envObjects: SPAEnvObjectSnapshot[] = new Array(envLen);
@@ -474,12 +514,14 @@ export function decodeSPAServerState(
       roundNumber: state.roundNumber(),
       allowInstantRematch: state.allowInstantRematch(),
       cornerBaseMargin: state.cornerBaseMargin() || 175,
+      campaignMissionId: state.campaignMissionId() || 0,
       units,
       projectiles,
       cryoClouds,
       cargoDrops,
       seats,
       events,
+      commsEvents,
       envObjects,
     };
   } catch (err) {

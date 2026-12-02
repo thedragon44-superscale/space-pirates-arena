@@ -11,6 +11,7 @@ export { MatchPhase } from './space-pirates-arena/match-phase';
 export { ResourceType } from './space-pirates-arena/resource-type';
 export { SPAArenaEvent } from './space-pirates-arena/spaarena-event';
 export { SPACargoDrop } from './space-pirates-arena/spacargo-drop';
+export { SPACommsEvent } from './space-pirates-arena/spacomms-event';
 export { SPACryoCloud } from './space-pirates-arena/spacryo-cloud';
 export { SPAEnvComponent } from './space-pirates-arena/spaenv-component';
 export { SPAEnvObject } from './space-pirates-arena/spaenv-object';

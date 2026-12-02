@@ -381,8 +381,40 @@ func (rcv *SPAServerState) MutateCornerBaseMargin(n float32) bool {
 	return rcv._tab.MutateFloat32Slot(52, n)
 }
 
+func (rcv *SPAServerState) CommsEvents(obj *SPACommsEvent, j int) bool {
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(54))
+	if o != 0 {
+		x := rcv._tab.Vector(o)
+		x += flatbuffers.UOffsetT(j) * 4
+		x = rcv._tab.Indirect(x)
+		obj.Init(rcv._tab.Bytes, x)
+		return true
+	}
+	return false
+}
+
+func (rcv *SPAServerState) CommsEventsLength() int {
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(54))
+	if o != 0 {
+		return rcv._tab.VectorLen(o)
+	}
+	return 0
+}
+
+func (rcv *SPAServerState) CampaignMissionId() int32 {
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(56))
+	if o != 0 {
+		return rcv._tab.GetInt32(o + rcv._tab.Pos)
+	}
+	return 0
+}
+
+func (rcv *SPAServerState) MutateCampaignMissionId(n int32) bool {
+	return rcv._tab.MutateInt32Slot(56, n)
+}
+
 func SPAServerStateStart(builder *flatbuffers.Builder) {
-	builder.StartObject(25)
+	builder.StartObject(27)
 }
 func SPAServerStateAddTick(builder *flatbuffers.Builder, tick uint64) {
 	builder.PrependUint64Slot(0, tick, 0)
@@ -479,6 +511,15 @@ func SPAServerStateAddAllowInstantRematch(builder *flatbuffers.Builder, allowIns
 }
 func SPAServerStateAddCornerBaseMargin(builder *flatbuffers.Builder, cornerBaseMargin float32) {
 	builder.PrependFloat32Slot(24, cornerBaseMargin, 0.0)
+}
+func SPAServerStateAddCommsEvents(builder *flatbuffers.Builder, commsEvents flatbuffers.UOffsetT) {
+	builder.PrependUOffsetTSlot(25, flatbuffers.UOffsetT(commsEvents), 0)
+}
+func SPAServerStateStartCommsEventsVector(builder *flatbuffers.Builder, numElems int) flatbuffers.UOffsetT {
+	return builder.StartVector(4, numElems, 4)
+}
+func SPAServerStateAddCampaignMissionId(builder *flatbuffers.Builder, campaignMissionId int32) {
+	builder.PrependInt32Slot(26, campaignMissionId, 0)
 }
 func SPAServerStateEnd(builder *flatbuffers.Builder) flatbuffers.UOffsetT {
 	return builder.EndObject()

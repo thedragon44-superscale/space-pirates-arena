@@ -35,6 +35,7 @@ import { ArenaDeployDeck } from './ArenaDeployDeck';
 import { ArenaLobbyView } from './ArenaLobbyView';
 import { ArenaSeatsHUD } from './ArenaSeatsHUD';
 import { ARENA_SEAT_COLORS, ArenaViewport } from './ArenaViewport';
+import { CommsHudOverlay } from '../campaign/CommsHudOverlay';
 
 const LAST_MAP_STORAGE_KEY = 'spa_last_arena_map_id';
 
@@ -159,6 +160,7 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
     latestStateRef,
     consumeLatestSnapshot,
     hud,
+    latestCommsEvent,
     mySeat,
     isHost,
     joinSeat,
@@ -513,6 +515,11 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
           myPlayerId={player.id}
           maxActiveUnitsPerSeat={hud.maxActiveUnitsPerSeat}
         />
+
+        {/* Non-blocking Live Combat Comms-HUD (never steals focus or blocks WebGL) */}
+        {hud.phase === MatchPhase.Active && (
+          <CommsHudOverlay incomingEvent={latestCommsEvent} bottomOffsetPx={deckHeight} />
+        )}
 
         {/* Countdown Overlay */}
         {hud.phase === MatchPhase.Countdown && (

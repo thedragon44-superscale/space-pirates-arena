@@ -1,0 +1,152 @@
+// src/components/campaign/CommsHudOverlay.tsx
+// Non-Blocking Dual-Mode Narrative Overlay (Mode 2: Live Combat Comms-HUD):
+// - Corner portrait + dialogue card triggered by FlatBuffers SPACommsEvent
+// - Strictly pointer-events-none and non-focusable: NEVER steals keyboard/mouse focus
+//   from squad hotkeys (Q/W/E/R, 1-9) or the live WebGL2 arena canvas!
+// - Audio ducking + clip-duration (or radio-chirp + reading-timer) auto-dismissal via narrativeAudio
+import React, { useEffect, useRef, useState } from 'react';
+import { narrativeAudio } from '../../audio/narrativeAudio';
+import { SPACommsEventSnapshot } from '../../parsers/spacePiratesArenaCodec';
+import { getFactionTheme } from './factionStyles';
+
+export interface CommsHudOverlayProps {
+  incomingEvent: SPACommsEventSnapshot | null;
+  bottomOffsetPx?: number;
+}
+
+export const CommsHudOverlay: React.FC<CommsHudOverlayProps> = ({
+  incomingEvent,
+  bottomOffsetPx = 164,
+}) => {
+  const [activeEvent, setActiveEvent] = useState<SPACommsEventSnapshot | null>(null);
+  const [visibleChars, setVisibleChars] = useState<number>(0);
+  const activePriorityRef = useRef<number>(-999);
+  const cancelPlaybackRef = useRef<(() => void) | null>(null);
+  const lastHandledIdRef = useRef<number>(0);
+
+  useEffect(() => {
+    if (!incomingEvent || incomingEvent.eventId === lastHandledIdRef.current) return;
+    // Allow higher-or-equal priority events to preempt active low-priority chatter
+    if (activeEvent && incomingEvent.priority < activePriorityRef.current) {
+      return;
+    }
+
+    lastHandledIdRef.current = incomingEvent.eventId;
+    activePriorityRef.current = incomingEvent.priority;
+    cancelPlaybackRef.current?.();
+
+    setActiveEvent(incomingEvent);
+    setVisibleChars(0);
+
+    const handle = narrativeAudio.playVoiceLine({
+      audioPath: incomingEvent.audioPath,
+      dialogueText: incomingEvent.dialogueText,
+      fallbackDurationMs: incomingEvent.durationMs,
+      radioFilter: true,
+      onComplete: () => {
+        setActiveEvent((cur) => (cur?.eventId === incomingEvent.eventId ? null : cur));
+        activePriorityRef.current = -999;
+      },
+    });
+    cancelPlaybackRef.current = handle.cancel;
+  }, [incomingEvent, activeEvent]);
+
+  // Crisp rapid typewriter reveal for non-blocking comms card
+  useEffect(() => {
+    if (!activeEvent) return;
+    const total = activeEvent.dialogueText.length;
+    if (total === 0) return;
+
+    const start = performance.now();
+    let raf = 0;
+    const step = (now: number) => {
+      const next = Math.min(total, Math.floor(((now - start) / 1000) * 75));
+      setVisibleChars(next);
+      if (next < total) {
+        raf = window.requestAnimationFrame(step);
+      }
+    };
+    raf = window.requestAnimationFrame(step);
+    return () => window.cancelAnimationFrame(raf);
+  }, [activeEvent]);
+
+  // Ensure audio ducking releases cleanly on unmount
+  useEffect(() => {
+    return () => {
+      cancelPlaybackRef.current?.();
+      narrativeAudio.stop();
+    };
+  }, []);
+
+  if (!activeEvent) return null;
+
+  const theme = getFactionTheme(activeEvent.frameStyle);
+  const isEnemy = activeEvent.side === 'enemy';
+
+  return (
+    <div
+      aria-live="polite"
+      tabIndex={-1}
+      className={`pointer-events-none fixed z-30 max-w-md w-[calc(100vw-2rem)] transition-all duration-300 select-none ${
+        isEnemy ? 'right-4' : 'left-4'
+      }`}
+      style={{ bottom: Math.max(16, bottomOffsetPx + 14) }}
+    >
+      <div
+        className={`relative rounded-xl bg-[#060b17]/90 backdrop-blur-md border-2 ${theme.borderClass} overflow-hidden shadow-2xl animate-menu-in`}
+        style={{ boxShadow: theme.glowStyle }}
+      >
+        <div className={`h-0.5 w-full bg-gradient-to-r ${theme.barGradient}`} />
+
+        <div className={`flex items-stretch gap-3 p-2.5 ${isEnemy ? 'flex-row-reverse text-right' : ''}`}>
+          {/* Portrait Thumbnail */}
+          <div className={`relative w-16 h-20 rounded-lg overflow-hidden border shrink-0 bg-[#040814] ${theme.borderClass}`}>
+            {activeEvent.portraitPath ? (
+              <img
+                src={activeEvent.portraitPath}
+                alt={activeEvent.characterName}
+                className={`w-full h-full object-cover ${isEnemy ? '-scale-x-100' : ''}`}
+                draggable={false}
+              />
+            ) : (
+              <div className="w-full h-full flex items-center justify-center text-[10px] font-mono text-slate-400">
+                COMMS
+              </div>
+            )}
+            <span
+              className="absolute bottom-0.5 right-0.5 w-2 h-2 rounded-full animate-pulse"
+              style={{ backgroundColor: theme.accentHex }}
+            />
+          </div>
+
+          {/* Dialogue Copy */}
+          <div className="flex-1 min-w-0 flex flex-col justify-between py-0.5">
+            <div className={`flex items-center gap-1.5 ${isEnemy ? 'justify-end' : 'justify-start'}`}>
+              <span className={`font-display text-xs font-extrabold uppercase tracking-wider truncate ${theme.nameClass}`}>
+                {activeEvent.characterName || (isEnemy ? 'Hostile Commander' : 'Fleet XO')}
+              </span>
+              <span className={`px-1.5 py-0.25 rounded border text-[9px] font-mono uppercase shrink-0 ${theme.badgeClass}`}>
+                {isEnemy ? 'HOSTILE' : 'ALLY'}
+              </span>
+            </div>
+
+            <p className="text-xs text-slate-100 leading-snug font-sans mt-1">
+              {activeEvent.dialogueText.slice(0, visibleChars)}
+            </p>
+
+            <div className={`mt-1.5 flex items-center gap-2 text-[9px] font-mono text-slate-400 ${isEnemy ? 'justify-end' : 'justify-start'}`}>
+              <span className="inline-flex items-end gap-0.5 h-2.5">
+                <span className="w-0.5 h-2 rounded-full animate-pulse" style={{ backgroundColor: theme.accentHex }} />
+                <span className="w-0.5 h-2.5 rounded-full animate-pulse" style={{ backgroundColor: theme.accentHex, animationDelay: '120ms' }} />
+                <span className="w-0.5 h-1.5 rounded-full animate-pulse" style={{ backgroundColor: theme.accentHex, animationDelay: '240ms' }} />
+              </span>
+              <span className="uppercase tracking-wider">
+                {activeEvent.triggerKey.replace(/_/g, ' ')}
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

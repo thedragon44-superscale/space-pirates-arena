@@ -1,0 +1,196 @@
+package models
+
+import (
+	"encoding/json"
+	"time"
+)
+
+// Semantic telemetry hook keys emitted by the authoritative 60Hz simulation loop.
+const (
+	TriggerFirst5WDeployed      = "first_5w_deployed"
+	TriggerHarvesterWiped       = "harvester_wiped"
+	TriggerFlagshipHullCritical = "flagship_hull_critical"
+	TriggerQuadrantShieldBroken = "quadrant_shield_broken"
+	TriggerDockingUnderFire     = "docking_under_fire"
+	TriggerMatchTimerMilestone  = "match_timer_milestone"
+)
+
+// AllSemanticTriggers enumerates the supported semantic combat hooks in canonical order.
+var AllSemanticTriggers = []string{
+	TriggerFirst5WDeployed,
+	TriggerHarvesterWiped,
+	TriggerFlagshipHullCritical,
+	TriggerQuadrantShieldBroken,
+	TriggerDockingUnderFire,
+	TriggerMatchTimerMilestone,
+}
+
+// NarrativeExpression mirrors a row in public.narrative_expressions.
+type NarrativeExpression struct {
+	ID            int       `json:"id"`
+	CharacterID   int       `json:"characterId"`
+	ExpressionTag string    `json:"expressionTag"`
+	SpritePath    string    `json:"spritePath"`
+	CreatedAt     time.Time `json:"createdAt,omitempty"`
+}
+
+// NarrativeCharacter mirrors a row in public.narrative_characters with its expressions hydrated.
+type NarrativeCharacter struct {
+	ID               int                   `json:"id"`
+	Slug             string                `json:"slug"`
+	Name             string                `json:"name"`
+	FactionID        *int                  `json:"factionId"`
+	FrameStyle       string                `json:"frameStyle"`
+	VoiceProfile     string                `json:"voiceProfile"`
+	PortraitBasePath string                `json:"portraitBasePath"`
+	Expressions      []NarrativeExpression `json:"expressions"`
+	CreatedAt        time.Time             `json:"createdAt,omitempty"`
+	UpdatedAt        time.Time             `json:"updatedAt,omitempty"`
+}
+
+// CutsceneBeat mirrors a row in public.cutscene_beats.
+type CutsceneBeat struct {
+	ID               int             `json:"id"`
+	CutsceneID       int             `json:"cutsceneId"`
+	BeatOrder        int             `json:"beatOrder"`
+	LeftCharacterID  *int            `json:"leftCharacterId"`
+	LeftExpression   string          `json:"leftExpression"`
+	RightCharacterID *int            `json:"rightCharacterId"`
+	RightExpression  string          `json:"rightExpression"`
+	ActiveSide       string          `json:"activeSide"` // "left" | "right"
+	DialogueText     string          `json:"dialogueText"`
+	AudioPath        string          `json:"audioPath"`
+	StageCueJSON     json.RawMessage `json:"stageCueJson"`
+}
+
+// Cutscene mirrors a row in public.cutscenes with ordered beats hydrated.
+type Cutscene struct {
+	ID                  int            `json:"id"`
+	Slug                string         `json:"slug"`
+	Title               string         `json:"title"`
+	DefaultBackdropPath string         `json:"defaultBackdropPath"`
+	MusicTrack          string         `json:"musicTrack"`
+	Beats               []CutsceneBeat `json:"beats"`
+	CreatedAt           time.Time      `json:"createdAt,omitempty"`
+	UpdatedAt           time.Time      `json:"updatedAt,omitempty"`
+}
+
+// TelemetryBark mirrors a row in public.telemetry_barks.
+type TelemetryBark struct {
+	ID            int       `json:"id"`
+	CommanderID   *int      `json:"commanderId"`
+	FactionID     *int      `json:"factionId"`
+	TriggerKey    string    `json:"triggerKey"`
+	ExpressionTag string    `json:"expressionTag"`
+	LineText      string    `json:"lineText"`
+	AudioPath     string    `json:"audioPath"`
+	Priority      int16     `json:"priority"`
+	CooldownSec   int       `json:"cooldownSec"`
+	OncePerMatch  bool      `json:"oncePerMatch"`
+	CreatedAt     time.Time `json:"createdAt,omitempty"`
+	UpdatedAt     time.Time `json:"updatedAt,omitempty"`
+}
+
+// MissionOverrides holds typed optional per-mission gameplay overrides parsed from mission_overrides_json.
+type MissionOverrides struct {
+	AIDifficulty                 string `json:"aiDifficulty,omitempty"` // "recruit" | "tactician" | "corsair"
+	StartingResource             *int32 `json:"startingResource,omitempty"`
+	MaxResourceMeter             *int32 `json:"maxResourceMeter,omitempty"`
+	MatchTimeLimitSec            *int   `json:"matchTimeLimitSec,omitempty"`
+	EnableCapitalVictory         *bool  `json:"enableCapitalVictory,omitempty"`
+	EnableBaseDestructionVictory *bool  `json:"enableBaseDestructionVictory,omitempty"`
+	PassiveCapitalPerSec         *int32 `json:"passiveCapitalPerSec,omitempty"`
+}
+
+// CampaignMission mirrors a row in public.campaign_missions.
+type CampaignMission struct {
+	ID                     int             `json:"id"`
+	CampaignID             int             `json:"campaignId"`
+	MissionOrder           int             `json:"missionOrder"`
+	Title                  string          `json:"title"`
+	BriefingText           string          `json:"briefingText"`
+	MapID                  *int            `json:"mapId"`
+	RulesetID              *int            `json:"rulesetId"`
+	EnemyCommanderID       *int            `json:"enemyCommanderId"`
+	PreCutsceneID          *int            `json:"preCutsceneId"`
+	PostCutsceneID         *int            `json:"postCutsceneId"`
+	AllowedUnitClassIDs    []string        `json:"allowedUnitClassIds"`
+	RewardUnitClassIDs     []string        `json:"rewardUnitClassIds"`
+	MissionOverridesJSON   json.RawMessage `json:"missionOverridesJson"`
+	CreatedAt              time.Time       `json:"createdAt,omitempty"`
+	UpdatedAt              time.Time       `json:"updatedAt,omitempty"`
+}
+
+// ParseOverrides parses MissionOverridesJSON into a typed MissionOverrides struct.
+func (m CampaignMission) ParseOverrides() MissionOverrides {
+	var ov MissionOverrides
+	if len(m.MissionOverridesJSON) > 0 {
+		_ = json.Unmarshal(m.MissionOverridesJSON, &ov)
+	}
+	return ov
+}
+
+// Campaign mirrors a row in public.campaigns with ordered missions hydrated.
+type Campaign struct {
+	ID          int               `json:"id"`
+	Slug        string            `json:"slug"`
+	Title       string            `json:"title"`
+	Description string            `json:"description"`
+	IsOpenBeta  bool              `json:"isOpenBeta"`
+	Missions    []CampaignMission `json:"missions"`
+	CreatedAt   time.Time         `json:"createdAt,omitempty"`
+	UpdatedAt   time.Time         `json:"updatedAt,omitempty"`
+}
+
+// PlayerMissionProgress mirrors a row in public.player_mission_progress.
+type PlayerMissionProgress struct {
+	PlayerID      int             `json:"playerId"`
+	MissionID     int             `json:"missionId"`
+	CompletedAt   time.Time       `json:"completedAt"`
+	BestScoreJSON json.RawMessage `json:"bestScoreJson"`
+}
+
+// PlayerUnlockedClass mirrors a row in public.player_unlocked_classes.
+type PlayerUnlockedClass struct {
+	PlayerID        int       `json:"playerId"`
+	UnitClassID     string    `json:"unitClassId"`
+	UnlockedAt      time.Time `json:"unlockedAt"`
+	SourceMissionID *int      `json:"sourceMissionId"`
+}
+
+// MissionBestScore records summary combat metrics for a campaign victory.
+type MissionBestScore struct {
+	ElapsedSec     int    `json:"elapsedSec"`
+	Kills          int    `json:"kills"`
+	Losses         int    `json:"losses"`
+	TotalHarvested int    `json:"totalHarvested"`
+	TotalStolen    int    `json:"totalStolen"`
+	WinReason      string `json:"winReason"`
+}
+
+// CompleteMissionResult is returned when a player clears a campaign mission.
+type CompleteMissionResult struct {
+	MissionID            int              `json:"missionId"`
+	Victory              bool             `json:"victory"`
+	AlreadyCompleted     bool             `json:"alreadyCompleted"`
+	NewlyUnlockedClasses []string         `json:"newlyUnlockedClasses"`
+	AllUnlockedClasses   []string         `json:"allUnlockedClasses"`
+	Score                MissionBestScore `json:"score"`
+}
+
+// CampaignRuntimeSnapshot bundles player-visible campaign definitions, cutscenes, cast, and progress.
+type CampaignRuntimeSnapshot struct {
+	Campaigns       []Campaign              `json:"campaigns"`
+	Characters      []NarrativeCharacter    `json:"characters"`
+	Cutscenes       []Cutscene              `json:"cutscenes"`
+	Progress        []PlayerMissionProgress `json:"progress"`
+	UnlockedClasses []PlayerUnlockedClass   `json:"unlockedClasses"`
+}
+
+// CampaignAdminSnapshot bundles all narrative & campaign authoring tables for the studio builder.
+type CampaignAdminSnapshot struct {
+	Campaigns  []Campaign           `json:"campaigns"`
+	Characters []NarrativeCharacter `json:"characters"`
+	Cutscenes  []Cutscene           `json:"cutscenes"`
+	Barks      []TelemetryBark      `json:"barks"`
+}

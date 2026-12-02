@@ -6,8 +6,11 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
+    "build:player": "VITE_ENABLE_ADMIN_TOOLS=false tsc && VITE_ENABLE_ADMIN_TOOLS=false vite build",
+    "build:admin": "VITE_ENABLE_ADMIN_TOOLS=true tsc && VITE_ENABLE_ADMIN_TOOLS=true vite build",
     "preview": "vite preview",
     "flatc:ts": "flatc --ts -o src/generated schemas/space_pirates_arena.fbs",
+    "flatc:go": "flatc --go -o backend/internal/generated schemas/space_pirates_arena.fbs",
     "tauri": "tauri",
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build"

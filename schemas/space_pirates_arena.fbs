@@ -257,6 +257,21 @@ table SPAArenaEvent {
   label: string;
 }
 
+table SPACommsEvent {
+  event_id: ulong;
+  trigger_key: string;
+  character_id: int;
+  expression_tag: string;
+  dialogue_text: string;
+  audio_path: string;
+  priority: short;
+  duration_ms: uint;
+  character_name: string;
+  frame_style: string;
+  portrait_path: string;
+  side: string;
+}
+
 table SPAServerState {
   tick: ulong;
   room_id: string;
@@ -285,6 +300,8 @@ table SPAServerState {
   round_number: ushort;
   allow_instant_rematch: bool;
   corner_base_margin: float;
+  comms_events: [SPACommsEvent];
+  campaign_mission_id: int;
 }
 
 // --- UPSTREAM: CLIENT ACTIONS (Binary WebSocket Messages) ---

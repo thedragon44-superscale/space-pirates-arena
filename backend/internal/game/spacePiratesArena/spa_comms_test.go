@@ -1,0 +1,195 @@
+package spacePiratesArena
+
+import (
+	"testing"
+
+	SpacePiratesArena "space-pirates-arena-server/internal/generated/SpacePiratesArena"
+	"space-pirates-arena-server/internal/models"
+
+	flatbuffers "github.com/google/flatbuffers/go"
+)
+
+func intPtr(v int) *int { return &v }
+
+func sampleBarkArbiter() *BarkArbiter {
+	chars := []models.NarrativeCharacter{
+		{
+			ID: 1, Slug: "mara_vey", Name: "Capt. Mara Vey", FrameStyle: "corsair",
+			Expressions: []models.NarrativeExpression{
+				{CharacterID: 1, ExpressionTag: "neutral", SpritePath: "/portraits/mara_vey/neutral.svg"},
+				{CharacterID: 1, ExpressionTag: "alert", SpritePath: "/portraits/mara_vey/alert.svg"},
+				{CharacterID: 1, ExpressionTag: "determined", SpritePath: "/portraits/mara_vey/determined.svg"},
+			},
+		},
+		{
+			ID: 2, Slug: "elena_vance", Name: "LTJG. Elena Vance", FactionID: intPtr(1), FrameStyle: "iun",
+			Expressions: []models.NarrativeExpression{
+				{CharacterID: 2, ExpressionTag: "alert", SpritePath: "/portraits/elena_vance/alert.svg"},
+				{CharacterID: 2, ExpressionTag: "smirk", SpritePath: "/portraits/elena_vance/smirk.svg"},
+			},
+		},
+	}
+	commanders := []models.SPAAICommander{
+		{CommanderID: 1, Name: "Elena Vance", NationID: 1, IsEnabled: true},
+	}
+	barks := []models.TelemetryBark{
+		{ID: 1, TriggerKey: models.TriggerFirst5WDeployed, ExpressionTag: "determined", LineText: "Heavy 5W launched!", Priority: 85, CooldownSec: 30, OncePerMatch: true},
+		{ID: 2, TriggerKey: models.TriggerHarvesterWiped, ExpressionTag: "alert", LineText: "Harvester lost!", Priority: 75, CooldownSec: 20, OncePerMatch: false},
+		{ID: 3, TriggerKey: models.TriggerFlagshipHullCritical, ExpressionTag: "alert", LineText: "Citadel critical!", Priority: 95, CooldownSec: 20, OncePerMatch: true},
+		{ID: 4, TriggerKey: models.TriggerQuadrantShieldBroken, ExpressionTag: "determined", LineText: "Shield arc shattered!", Priority: 65, CooldownSec: 15, OncePerMatch: false},
+		{ID: 5, TriggerKey: models.TriggerDockingUnderFire, ExpressionTag: "alert", LineText: "Docking under fire!", Priority: 72, CooldownSec: 15, OncePerMatch: false},
+		{ID: 6, TriggerKey: models.TriggerMatchTimerMilestone, ExpressionTag: "neutral", LineText: "Minute milestone reached.", Priority: 50, CooldownSec: 30, OncePerMatch: false},
+		{ID: 7, CommanderID: intPtr(1), FactionID: intPtr(1), TriggerKey: models.TriggerHarvesterWiped, ExpressionTag: "smirk", LineText: "Confiscating your cargo.", AudioPath: "/audio/voice/elena_harv.ogg", Priority: 80, CooldownSec: 20, OncePerMatch: false},
+	}
+	return NewBarkArbiter(barks, chars, commanders)
+}
+
+func TestBarkArbiterCooldownsPriorityAndOncePerMatch(t *testing.T) {
+	arb := sampleBarkArbiter()
+
+	// 1. Trigger once_per_match bark
+	ev, ok := arb.Evaluate(models.TriggerFirst5WDeployed, 1, 1, true, 100)
+	if !ok || ev.CharacterID != 1 || ev.PortraitPath != "/portraits/mara_vey/determined.svg" {
+		t.Fatalf("expected Mara Vey bark for first_5w_deployed, got ok=%v ev=%+v", ok, ev)
+	}
+
+	// 2. Same once_per_match bark must never fire again in the same match
+	if _, ok2 := arb.Evaluate(models.TriggerFirst5WDeployed, 1, 1, true, 10000); ok2 {
+		t.Fatal("once_per_match bark should not fire a second time")
+	}
+
+	// 3. Lower priority bark inside global cooldown window (6s = 360 ticks) should be blocked
+	if _, ok3 := arb.Evaluate(models.TriggerMatchTimerMilestone, 1, 1, true, 200); ok3 {
+		t.Fatal("lower-priority bark should be suppressed during global cooldown")
+	}
+
+	// 4. Higher priority (>= +15 over 85? Wait: 95 is +10, so blocked until cooldown passes)
+	// Test after global cooldown passes (tick 600)
+	evEnemy, ok4 := arb.Evaluate(models.TriggerHarvesterWiped, 1, 1, false, 600)
+	if !ok4 || evEnemy.CharacterID != 2 || evEnemy.Side != "enemy" || evEnemy.AudioPath != "/audio/voice/elena_harv.ogg" {
+		t.Fatalf("expected Elena Vance enemy bark, got ok=%v ev=%+v", ok4, evEnemy)
+	}
+
+	// 5. Same bark within its 20s cooldown must be blocked
+	if _, ok5 := arb.Evaluate(models.TriggerHarvesterWiped, 1, 1, false, 1200); ok5 {
+		t.Fatal("bark should respect per-bark cooldown_sec")
+	}
+}
+
+func TestCampaignAllowedUnitsEnforcementAndVictoryResult(t *testing.T) {
+	r := newStartedRoom(t)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.campaignMissionID = 1
+	r.campaignMission = &models.CampaignMission{
+		ID:                  1,
+		Title:               "Border Skirmish",
+		AllowedUnitClassIDs: []string{"mining_barge", "viper_interceptor"},
+		RewardUnitClassIDs:  []string{"plasma_skimmer", "command_escort"},
+	}
+	r.campaignAllowedUnits = map[string]bool{
+		"mining_barge":      true,
+		"viper_interceptor": true,
+	}
+
+	// Allowed unit deploys fine
+	if !r.deployIndividualUnitLocked(0, "viper_interceptor") {
+		t.Fatal("expected allowed unit viper_interceptor to deploy")
+	}
+	// Disallowed unit (torpedo_bomber) must be rejected for human seat
+	if r.deployIndividualUnitLocked(0, "torpedo_bomber") {
+		t.Fatal("disallowed unit torpedo_bomber must be blocked in campaign mission")
+	}
+
+	// Squad containing disallowed unit must be rejected
+	r.seats[0].Loadout.Squads = append(r.seats[0].Loadout.Squads, models.SPASquadComp{
+		ID: 2, Name: "Illegal Siege", Formation: "wedge", Doctrine: "assault_base",
+		Units: []string{"torpedo_bomber", "viper_interceptor"},
+	})
+	if r.deploySquadLocked(0, 2) {
+		t.Fatal("squad with disallowed unit class must be rejected")
+	}
+
+	// Trigger victory and verify in-memory completion result records reward unlocks
+	r.finishMatchLocked(0, SpacePiratesArena.WinReasonLastCommanderStanding)
+	if r.campaignResult == nil || !r.campaignResult.Victory {
+		t.Fatalf("expected campaignResult to be populated on human victory, got %+v", r.campaignResult)
+	}
+	if len(r.campaignResult.NewlyUnlockedClasses) != 2 {
+		t.Fatalf("expected 2 unlocked reward classes, got %+v", r.campaignResult.NewlyUnlockedClasses)
+	}
+}
+
+func TestSemanticTelemetryHooksAndFlatBuffersRoundTrip(t *testing.T) {
+	r := newStartedRoom(t)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.barkArbiter = sampleBarkArbiter()
+	r.campaignMissionID = 3
+	r.seats[3].AICommanderID = 1
+
+	// Hook 1: first_5w_deployed
+	r.tick = 100
+	r.spawnUnitLocked(0, "torpedo_bomber", Vec2{X: 300, Y: 300}, 0, 0, false, "", "", 0)
+	if !r.first5WDeployed || len(r.commsEvents) != 1 || r.commsEvents[0].TriggerKey != models.TriggerFirst5WDeployed {
+		t.Fatalf("expected first_5w_deployed comms event, got %+v", r.commsEvents)
+	}
+
+	// Hook 2: quadrant_shield_broken via ApplyDamageDetailed
+	r.tick = 600
+	ship := r.spawnUnitLocked(3, "viper_interceptor", Vec2{X: 1200, Y: 700}, 0, 0, false, "", "", 0)
+	_, broke := ApplyDamageDetailed(ship, Vec2{X: 1500, Y: 700}, ship.ShieldBase+5, r.tick)
+	if !broke {
+		t.Fatal("expected quadrant shield break")
+	}
+	r.emitSemanticTelemetryLocked(models.TriggerQuadrantShieldBroken, ship.SeatIndex, true)
+
+	// Hook 3: harvester_wiped via cleanupDestroyedLocked
+	r.tick = 1200
+	harv := r.spawnUnitLocked(0, "mining_barge", Vec2{X: 600, Y: 600}, 0, 0, false, "", "", 0)
+	harv.IsDestroyed = true
+	harv.LastAttackerSeat = 3
+	r.cleanupDestroyedLocked()
+
+	// Hook 4: docking_under_fire
+	r.tick = 1800
+	dockHarv := r.spawnUnitLocked(0, "mining_barge", SeatSpawnPoints(r.world.ArenaWidth, r.world.ArenaHeight)[0], 0, 0, false, "", "", 0)
+	dockHarv.AIState = "RETURN"
+	dockHarv.LastAttackedTick = r.tick - 10
+	r.checkDockingUnderFireTelemetryLocked()
+
+	// Hook 5: flagship_hull_critical
+	r.tick = 2400
+	base0 := r.units[r.seats[0].BaseUnitID]
+	base0.UnifiedShield = 0
+	base0.UnifiedHull = base0.HullBase * 0.25
+	r.checkFlagshipCriticalTelemetryLocked(base0)
+
+	// Hook 6: match_timer_milestone
+	r.tick = r.matchStartTick + 65*TickRateHz
+	r.checkMatchTimerMilestoneTelemetryLocked()
+
+	// Encode SPAServerState via FlatBuffers and verify SPACommsEvent round-trip
+	r.commsEvents[len(r.commsEvents)-1].ExpiresAtTick = r.tick + 30
+	payload := r.encodeLocked()
+	state := SpacePiratesArena.GetRootAsSPAServerState(payload, 0)
+	if got := int(state.CampaignMissionId()); got != 3 {
+		t.Fatalf("expected campaign_mission_id=3, got %d", got)
+	}
+	if state.CommsEventsLength() == 0 {
+		t.Fatal("expected non-empty comms_events in FlatBuffers SPAServerState")
+	}
+	var fbEv SpacePiratesArena.SPACommsEvent
+	if !state.CommsEvents(&fbEv, state.CommsEventsLength()-1) {
+		t.Fatal("failed to read SPACommsEvent from vector")
+	}
+	if string(fbEv.TriggerKey()) != models.TriggerMatchTimerMilestone {
+		t.Fatalf("expected last comms event trigger %q, got %q", models.TriggerMatchTimerMilestone, string(fbEv.TriggerKey()))
+	}
+	if fbEv.DurationMs() < 3000 {
+		t.Fatalf("expected realistic duration_ms >= 3000, got %d", fbEv.DurationMs())
+	}
+	_ = flatbuffers.NewBuilder(1)
+}
