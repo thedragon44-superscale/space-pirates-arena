@@ -13,6 +13,27 @@ export function resolveEffectiveDpr(explicitDpr?: number): number {
   return nativeDpr;
 }
 
+export const MATCH_DIALOGUE_STORAGE_KEY = 'match_dialogue_enabled';
+
+function readInitialMatchDialogueEnabled(): boolean {
+  try {
+    const raw = window.localStorage.getItem(MATCH_DIALOGUE_STORAGE_KEY);
+    if (raw === 'false' || raw === '0') return false;
+    if (raw === 'true' || raw === '1') return true;
+  } catch {
+    // ignore storage errors
+  }
+  return true;
+}
+
+function persistMatchDialogueEnabled(enabled: boolean): void {
+  try {
+    window.localStorage.setItem(MATCH_DIALOGUE_STORAGE_KEY, enabled ? 'true' : 'false');
+  } catch {
+    // ignore storage errors
+  }
+}
+
 interface DeveloperSettings {
   rendererMode: RendererMode;       // Ultra WebGL2 (normal-mapped shaders) vs Standard Canvas2D
   resolutionScale: ResolutionScale; // DPR cap: 1x (fastest), 1.5x (crisp balanced), native (up to 2x)
@@ -23,6 +44,7 @@ interface DeveloperSettings {
   audioMuted: boolean;              // Master mute for game SFX & music
   sfxVolume: number;                // 0.0 .. 1.0 combat & UI sound effects volume
   musicVolume: number;              // 0.0 .. 1.0 background music volume
+  matchDialogueEnabled: boolean;    // Persisted match_dialogue_enabled toggle for live Comms-HUD & voice barks
   renderDelay: number;              // Replaces hardcoded 35ms interpolation lag
   debugCollisions: boolean;         // Toggle bounding box wireframes
   debugRadarRanges: boolean;        // Toggle sensor and aggro circles
@@ -44,7 +66,8 @@ const DEFAULT_SETTINGS = {
   audioMuted: false,
   sfxVolume: 0.7,
   musicVolume: 0.35,
-  renderDelay: 35,
+  matchDialogueEnabled: readInitialMatchDialogueEnabled(),
+  renderDelay: 40,
   debugCollisions: false,
   debugRadarRanges: false,
   particleDensityMultiplier: 1.0,
@@ -56,8 +79,16 @@ export const useSettingsStore = create<DeveloperSettings>()(
   persist(
     (set) => ({
       ...DEFAULT_SETTINGS,
-      setSetting: (key, value) => set({ [key]: value }),
-      resetToDefaults: () => set(DEFAULT_SETTINGS),
+      setSetting: (key, value) => {
+        if (key === 'matchDialogueEnabled') {
+          persistMatchDialogueEnabled(Boolean(value));
+        }
+        set({ [key]: value });
+      },
+      resetToDefaults: () => {
+        persistMatchDialogueEnabled(true);
+        set({ ...DEFAULT_SETTINGS, matchDialogueEnabled: true });
+      },
     }),
     {
       name: 'space-tactics-dev-settings',

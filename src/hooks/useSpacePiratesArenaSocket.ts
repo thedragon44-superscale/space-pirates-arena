@@ -72,7 +72,10 @@ const INITIAL_HUD: SPAHudState = {
   seats: [],
 };
 
-function seatsChangedSignificantly(
+// Structural seat changes (lobby/elimination/commander/character/baseAlive) that deserve immediate HUD sync.
+// High-frequency combat telemetry (resourceCurrent, inTransitCargo, activeUnitCount, kills, base HP)
+// intentionally stays on the throttled ~180ms HUD cadence to prevent 60Hz React re-renders!
+function seatsChangedStructurally(
   prev: SPASeatSnapshot[],
   next: SPASeatSnapshot[]
 ): boolean {
@@ -84,18 +87,38 @@ function seatsChangedSignificantly(
       a.kind !== b.kind ||
       a.occupied !== b.occupied ||
       a.playerId !== b.playerId ||
-      a.aiDifficulty !== b.aiDifficulty ||
       a.aiPresetKey !== b.aiPresetKey ||
       a.aiCommanderId !== b.aiCommanderId ||
+      a.characterId !== b.characterId ||
       a.username !== b.username ||
       a.loadoutSlot !== b.loadoutSlot ||
-      a.resourceCurrent !== b.resourceCurrent ||
-      a.inTransitCargo !== b.inTransitCargo ||
       a.baseAlive !== b.baseAlive ||
       a.eliminated !== b.eliminated ||
-      a.activeUnitCount !== b.activeUnitCount ||
-      a.kills !== b.kills ||
       a.seriesWins !== b.seriesWins
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function seatsTelemetryChanged(
+  prev: SPASeatSnapshot[],
+  next: SPASeatSnapshot[]
+): boolean {
+  if (prev.length !== next.length) return true;
+  for (let i = 0; i < next.length; i++) {
+    const a = prev[i];
+    const b = next[i];
+    if (
+      a.resourceCurrent !== b.resourceCurrent ||
+      a.inTransitCargo !== b.inTransitCargo ||
+      a.activeUnitCount !== b.activeUnitCount ||
+      a.activeHarvesterCount !== b.activeHarvesterCount ||
+      a.kills !== b.kills ||
+      a.losses !== b.losses ||
+      Math.round(a.baseShield) !== Math.round(b.baseShield) ||
+      Math.round(a.baseHull) !== Math.round(b.baseHull)
     ) {
       return true;
     }
@@ -118,7 +141,8 @@ export interface UseSpacePiratesArenaSocketResult {
     seatKind: SeatKind,
     aiDifficulty?: AIDifficulty,
     aiPresetKey?: string,
-    aiCommanderId?: number
+    aiCommanderId?: number,
+    characterId?: number
   ) => void;
   setMap: (mapId: number) => void;
   selectLoadout: (loadoutSlot: number) => void;
@@ -185,12 +209,23 @@ export function useSpacePiratesArenaSocket(
         prev.mapId !== decoded.mapId ||
         prev.hostSeatIndex !== decoded.hostSeatIndex ||
         prev.roundNumber !== decoded.roundNumber ||
-        Math.ceil(prev.countdownTicks / 60) !== Math.ceil(decoded.countdownTicks / 60) ||
-        Math.ceil(prev.matchTimeRemainingSec) !== Math.ceil(decoded.matchTimeRemainingSec) ||
-        seatsChangedSignificantly(prev.seats, decoded.seats);
+        (decoded.phase === MatchPhase.Countdown &&
+          Math.ceil(prev.countdownTicks / 60) !== Math.ceil(decoded.countdownTicks / 60)) ||
+        seatsChangedStructurally(prev.seats, decoded.seats);
 
-      if (!force && !urgentChange && now - lastHudSyncMsRef.current < 150) {
+      if (!force && !urgentChange && now - lastHudSyncMsRef.current < 180) {
         hudDirtyRef.current = true;
+        return;
+      }
+
+      if (
+        !force &&
+        !urgentChange &&
+        Math.floor(prev.elapsedTicks / 60) === Math.floor(decoded.elapsedTicks / 60) &&
+        Math.ceil(prev.matchTimeRemainingSec) === Math.ceil(decoded.matchTimeRemainingSec) &&
+        !seatsTelemetryChanged(prev.seats, decoded.seats)
+      ) {
+        hudDirtyRef.current = false;
         return;
       }
 
@@ -240,8 +275,11 @@ export function useSpacePiratesArenaSocket(
       prev.phase !== decoded.phase ||
       prev.winnerSeatIndex !== decoded.winnerSeatIndex ||
       prev.mapId !== decoded.mapId ||
-      Math.ceil(prev.matchTimeRemainingSec) !== Math.ceil(decoded.matchTimeRemainingSec) ||
-      seatsChangedSignificantly(prev.seats, decoded.seats);
+      prev.hostSeatIndex !== decoded.hostSeatIndex ||
+      prev.roundNumber !== decoded.roundNumber ||
+      (decoded.phase === MatchPhase.Countdown &&
+        Math.ceil(prev.countdownTicks / 60) !== Math.ceil(decoded.countdownTicks / 60)) ||
+      seatsChangedStructurally(prev.seats, decoded.seats);
 
     if (urgentChange) {
       if (urgentTimerRef.current === null) {
@@ -257,7 +295,7 @@ export function useSpacePiratesArenaSocket(
     }
 
     return decoded;
-  }, [syncHudFromDecoded]);
+  }, [dispatchNewComms, syncHudFromDecoded]);
 
   useEffect(() => {
     if (!roomId) {
@@ -291,7 +329,7 @@ export function useSpacePiratesArenaSocket(
       if (hudDirtyRef.current && latestStateRef.current) {
         syncHudFromDecoded(latestStateRef.current, false);
       }
-    }, 150);
+    }, 180);
 
     const connect = () => {
       if (closedByCleanup) return;
@@ -387,10 +425,18 @@ export function useSpacePiratesArenaSocket(
       seatKind: SeatKind,
       aiDifficulty: AIDifficulty = AIDifficulty.Tactician,
       aiPresetKey = '',
-      aiCommanderId = 0
+      aiCommanderId = 0,
+      characterId = 0
     ) => {
       sendBinary(
-        encodeSPAConfigureSeat(seatIndex, seatKind, aiDifficulty, aiPresetKey, aiCommanderId)
+        encodeSPAConfigureSeat(
+          seatIndex,
+          seatKind,
+          aiDifficulty,
+          aiPresetKey,
+          aiCommanderId,
+          characterId
+        )
       );
     },
     [sendBinary]
@@ -452,7 +498,11 @@ export function useSpacePiratesArenaSocket(
     hud.seats.find((s) => s.occupied && s.kind === SeatKind.Human) || null;
   const authoritativeHostIdx =
     hud.hostSeatIndex >= 0 ? hud.hostSeatIndex : firstHumanSeat?.seatIndex ?? -1;
-  const isHost = !!(mySeat && authoritativeHostIdx >= 0 && mySeat.seatIndex === authoritativeHostIdx);
+  // In All-Bot lobbies (authoritativeHostIdx < 0), any connected observer can manage/launch/rematch the room.
+  const isHost =
+    authoritativeHostIdx < 0
+      ? status === 'connected'
+      : Boolean(mySeat && mySeat.seatIndex === authoritativeHostIdx);
 
   return {
     status,

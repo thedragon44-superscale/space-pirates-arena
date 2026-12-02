@@ -202,3 +202,46 @@ func TestSemanticTelemetryHooksAndFlatBuffersRoundTrip(t *testing.T) {
 	}
 	_ = flatbuffers.NewBuilder(1)
 }
+
+func TestHumanSeatCharacterIdentityCommsAttribution(t *testing.T) {
+	r := newStartedRoom(t)
+	human := &arenaClient{authPlayerID: 1, authUsername: "tester"}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.barkArbiter = sampleBarkArbiter()
+	r.seatConn[0] = human
+	r.phase = SpacePiratesArena.MatchPhaseLobby
+
+	// Assign Character ID 2 (LTJG. Elena Vance) to Human Seat 0 (North)
+	r.handleConfigureSeatLocked(human, DecodedClientAction{
+		Action:      SpacePiratesArena.ClientActionTypeConfigureSeat,
+		SeatIndex:   0,
+		SeatKind:    SpacePiratesArena.SeatKindHuman,
+		CharacterID: 2,
+	})
+	if r.seats[0].CharacterID != 2 || !r.seats[0].Occupied || r.seats[0].Kind != SpacePiratesArena.SeatKindHuman {
+		t.Fatalf("expected human seat 0 to keep occupancy and store characterId=2, got %+v", r.seats[0])
+	}
+
+	// Start match and trigger an ally event for human seat 0; comms must recognize human's chosen character!
+	r.startMatchLocked()
+	r.tick = 400
+	r.emitSemanticTelemetryLocked(models.TriggerHarvesterWiped, 0, true)
+	if len(r.commsEvents) != 1 {
+		t.Fatalf("expected 1 comms event, got %d", len(r.commsEvents))
+	}
+	ev := r.commsEvents[0]
+	if ev.CharacterID != 2 || ev.CharacterName != "LTJG. Elena Vance" || ev.Side != "ally" {
+		t.Fatalf("expected human's chosen character (Elena Vance, side=ally) on comms event, got %+v", ev)
+	}
+
+	// Verify SPASeatState FlatBuffers round-trip preserves character_id
+	payload := r.encodeLocked()
+	st := SpacePiratesArena.GetRootAsSPAServerState(payload, 0)
+	var fbSeat SpacePiratesArena.SPASeatState
+	st.Seats(&fbSeat, 0)
+	if fbSeat.CharacterId() != 2 {
+		t.Fatalf("expected FlatBuffers SPASeatState.CharacterId()=2, got %d", fbSeat.CharacterId())
+	}
+}

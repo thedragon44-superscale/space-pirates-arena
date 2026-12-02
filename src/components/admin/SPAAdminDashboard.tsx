@@ -1215,7 +1215,7 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                       </label>
 
                       <label className="flex flex-col gap-1">
-                        <span className="font-mono uppercase text-slate-400">Base Corner Inset</span>
+                        <span className="font-mono uppercase text-slate-400">Cardinal Base Inset</span>
                         <input
                           type="number"
                           min="80"

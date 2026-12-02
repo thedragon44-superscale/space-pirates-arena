@@ -68,17 +68,18 @@ func StepUnit(u *UnitState, world *World) {
 		for _, c := range obj.Components {
 			dx := u.Pos.X - c.Pos.X
 			dy := u.Pos.Y - c.Pos.Y
-			dist := math.Hypot(dx, dy)
+			distSq := dx*dx + dy*dy
 
 			switch c.Kind {
 			case "gas_core":
-				if dist < c.Radius+shipR*0.5 {
+				lim := c.Radius + shipR*0.5
+				if distSq < lim*lim {
 					u.InstantKill = true
 					return
 				}
 
 			case "gas_deep":
-				if dist < c.Radius && dist >= c.InnerRadius {
+				if distSq < c.Radius*c.Radius && distSq >= c.InnerRadius*c.InnerRadius {
 					if obj.Physics.RadarOpaque {
 						u.IsStealthed = true
 					}
@@ -92,12 +93,13 @@ func StepUnit(u *UnitState, world *World) {
 				// No pre-contact movement drag; gravity is driven solely by GravityStrength > 0.
 
 			case "nebula_blob":
-				if dist < c.Radius && obj.Physics.RadarOpaque {
+				if distSq < c.Radius*c.Radius && obj.Physics.RadarOpaque {
 					u.IsStealthed = true
 				}
 
 			case "comet_core":
-				if dist < c.Radius+shipR {
+				lim := c.Radius + shipR
+				if distSq < lim*lim {
 					applyCometImpact(u, obj)
 					if u.InstantKill {
 						return
@@ -109,7 +111,8 @@ func StepUnit(u *UnitState, world *World) {
 					continue
 				}
 				minDist := c.Radius + shipR
-				if dist < minDist && dist > 0.01 {
+				if distSq < minDist*minDist && distSq > 1e-4 {
+					dist := math.Sqrt(distSq)
 					nx := dx / dist
 					ny := dy / dist
 					overlap := minDist - dist

@@ -1,7 +1,6 @@
 package spacePiratesArena
 
 import (
-	"fmt"
 	"math"
 
 	"space-pirates-arena-server/internal/game/envphysics"
@@ -33,8 +32,10 @@ func StepAI(
 	currentTick uint64,
 	onDelivery HarvestDeliveryCallback,
 ) {
-	// Pre-index Corner Bases, Pre-Configured Squad Leaders, Battalion Anchors & Passive Rally Emitters
+	// Pre-index Bases, Squad Leaders, Battalion Anchors, Passive Rally Emitters & per-seat contiguous unit slices
 	var bases [MaxSeats]*Unit
+	var unitsBySeat [MaxSeats][]*Unit
+	allUnits := make([]*Unit, 0, len(units))
 	type squadKey struct {
 		seat    int8
 		squadID int32
@@ -47,6 +48,8 @@ func StepAI(
 		if u == nil || u.IsDestroyed || u.SeatIndex < 0 || int(u.SeatIndex) >= MaxSeats {
 			continue
 		}
+		allUnits = append(allUnits, u)
+		unitsBySeat[u.SeatIndex] = append(unitsBySeat[u.SeatIndex], u)
 		if u.IsBase {
 			bases[u.SeatIndex] = u
 		}
@@ -62,8 +65,11 @@ func StepAI(
 		}
 	}
 
-	// Passive shield-regen rally aura (Corner Base, Aegis Wall, Battalion Command Ship)
+	// Pre-normalize tuning and cardinal spawn points ONCE per tick
 	tuning := models.NormalizeSPATuningConfig(ruleset.Tuning)
+	spawns := SeatSpawnPointsWithMargin(world.ArenaWidth, world.ArenaHeight, tuning.CornerBaseMargin)
+
+	// Passive shield-regen rally aura (Command Base, Aegis Wall, Battalion Command Ship)
 	shipRallyPerTick := tuning.RallyAuraRegenPerSec / TickRateHz
 	baseRallyPerTick := tuning.BaseRallyRegenPerSec / TickRateHz
 	for _, src := range rallySources {
@@ -74,11 +80,14 @@ func StepAI(
 		if regenPerTick <= 0 {
 			continue
 		}
-		for _, ally := range units {
-			if ally == nil || ally.IsDestroyed || ally.ID == src.ID || ally.SeatIndex != src.SeatIndex || ally.IsBase {
+		rSq := src.RallyAuraRadius * src.RallyAuraRadius
+		for _, ally := range unitsBySeat[src.SeatIndex] {
+			if ally.ID == src.ID || ally.IsBase {
 				continue
 			}
-			if math.Hypot(ally.Pos.X-src.Pos.X, ally.Pos.Y-src.Pos.Y) <= src.RallyAuraRadius {
+			dx := ally.Pos.X - src.Pos.X
+			dy := ally.Pos.Y - src.Pos.Y
+			if dx*dx+dy*dy <= rSq {
 				ally.Shields.Front = math.Min(ally.ShieldBase, ally.Shields.Front+regenPerTick)
 				ally.Shields.Rear = math.Min(ally.ShieldBase, ally.Shields.Rear+regenPerTick)
 				ally.Shields.Port = math.Min(ally.ShieldBase, ally.Shields.Port+regenPerTick)
@@ -88,25 +97,22 @@ func StepAI(
 	}
 
 	// Step each living unit
-	for _, u := range units {
-		if u == nil || u.IsDestroyed || u.SeatIndex < 0 || int(u.SeatIndex) >= MaxSeats {
-			continue
-		}
+	for _, u := range allUnits {
 		if u.IsBase {
-			stepBaseAI(u, units, world, ruleset, currentTick)
+			stepBaseAI(u, &unitsBySeat, world, ruleset, currentTick)
 			continue
 		}
 		if u.IsHarvester {
-			stepHarvesterAI(u, bases[u.SeatIndex], world, detachedObjects, ruleset, resources, onDelivery)
+			stepHarvesterAIWithTuning(u, bases[u.SeatIndex], spawns[u.SeatIndex], world, detachedObjects, ruleset, tuning, resources, onDelivery)
 			continue
 		}
 		leader := squadLeaders[squadKey{seat: u.SeatIndex, squadID: u.SquadID}]
 		anchor := battalionAnchors[squadKey{seat: u.SeatIndex, squadID: u.BattalionID}]
 		if isRepairUnit(u) {
-			stepRepairUnitAI(u, bases[u.SeatIndex], leader, units, world, ruleset)
+			stepRepairUnitAI(u, bases[u.SeatIndex], spawns[u.SeatIndex], leader, units, &unitsBySeat, world, ruleset, tuning)
 			continue
 		}
-		stepCombatUnitAI(u, leader, anchor, bases, units, seats, world, ruleset, currentTick)
+		stepCombatUnitAI(u, leader, anchor, bases, units, &unitsBySeat, seats, world, tuning, currentTick)
 	}
 }
 
@@ -134,7 +140,7 @@ func unitEnvSpeedScale(u *Unit, world *WorldState, tuning models.SPATuningConfig
 // 1. CORNER COMMAND BASE (UNIFIED SHIELD REGEN + POINT-DEFENSE TURRET)
 // ============================================================================
 
-func stepBaseAI(u *Unit, units map[string]*Unit, world *WorldState, ruleset models.SPARuleset, currentTick uint64) {
+func stepBaseAI(u *Unit, unitsBySeat *[MaxSeats][]*Unit, world *WorldState, ruleset models.SPARuleset, currentTick uint64) {
 	u.Vel = Vec2{}
 	u.IsFiring = false
 
@@ -158,17 +164,22 @@ func stepBaseAI(u *Unit, units map[string]*Unit, world *WorldState, ruleset mode
 	if ruleset.BaseSafeZoneRadius > bestDist {
 		bestDist = ruleset.BaseSafeZoneRadius
 	}
-	for _, other := range units {
-		if other == nil || other.IsDestroyed || other.SeatIndex == u.SeatIndex || other.IsBase {
+	bestDistSq := bestDist * bestDist
+	for seatIdx := int8(0); seatIdx < MaxSeats; seatIdx++ {
+		if seatIdx == u.SeatIndex {
 			continue
 		}
-		if other.IsStealthed {
-			continue
-		}
-		d := math.Hypot(other.Pos.X-u.Pos.X, other.Pos.Y-u.Pos.Y)
-		if d <= bestDist && world.HasLineOfSight(u.Pos, other.Pos) {
-			bestDist = d
-			target = other
+		for _, other := range unitsBySeat[seatIdx] {
+			if other.IsBase || other.IsStealthed {
+				continue
+			}
+			dx := other.Pos.X - u.Pos.X
+			dy := other.Pos.Y - u.Pos.Y
+			dSq := dx*dx + dy*dy
+			if dSq <= bestDistSq && world.HasLineOfSight(u.Pos, other.Pos) {
+				bestDistSq = dSq
+				target = other
+			}
 		}
 	}
 
@@ -198,8 +209,23 @@ func stepHarvesterAI(
 	resources map[string]models.SPAResource,
 	onDelivery HarvestDeliveryCallback,
 ) {
-	u.IsFiring = false
 	tuning := models.NormalizeSPATuningConfig(ruleset.Tuning)
+	spawn := SeatSpawnPointsWithMargin(world.ArenaWidth, world.ArenaHeight, tuning.CornerBaseMargin)[u.SeatIndex]
+	stepHarvesterAIWithTuning(u, homeBase, spawn, world, detachedObjects, ruleset, tuning, resources, onDelivery)
+}
+
+func stepHarvesterAIWithTuning(
+	u *Unit,
+	homeBase *Unit,
+	homeSpawn Vec2,
+	world *WorldState,
+	detachedObjects map[uint32]bool,
+	ruleset models.SPARuleset,
+	tuning models.SPATuningConfig,
+	resources map[string]models.SPAResource,
+	onDelivery HarvestDeliveryCallback,
+) {
+	u.IsFiring = false
 	effSpeed := u.Speed * unitEnvSpeedScale(u, world, tuning)
 
 	if evade, urgent := ComputeHazardAvoidanceVector(u, world); urgent {
@@ -210,7 +236,7 @@ func stepHarvesterAI(
 		return
 	}
 
-	homePos := SeatSpawnPointsWithMargin(world.ArenaWidth, world.ArenaHeight, tuning.CornerBaseMargin)[u.SeatIndex]
+	homePos := homeSpawn
 	if homeBase != nil && !homeBase.IsDestroyed {
 		homePos = homeBase.Pos
 	}
@@ -407,13 +433,15 @@ func stepHarvesterAI(
 func stepRepairUnitAI(
 	u *Unit,
 	homeBase *Unit,
+	homeSpawn Vec2,
 	squadLeader *Unit,
 	units map[string]*Unit,
+	unitsBySeat *[MaxSeats][]*Unit,
 	world *WorldState,
 	ruleset models.SPARuleset,
+	tuning models.SPATuningConfig,
 ) {
 	u.IsFiring = false
-	tuning := models.NormalizeSPATuningConfig(ruleset.Tuning)
 	effSpeed := u.Speed * unitEnvSpeedScale(u, world, tuning)
 
 	if u.RepairSupplyMax <= 0 {
@@ -422,7 +450,7 @@ func stepRepairUnitAI(
 	}
 
 	// Self-defense target for decoupled point-defense while healing or returning
-	nearbyHostile := findOpportunisticInRangeTarget(u, units, world)
+	nearbyHostile := findOpportunisticInRangeTarget(u, unitsBySeat, world)
 
 	// Urgent hazard avoidance
 	if evade, urgent := ComputeHazardAvoidanceVector(u, world); urgent {
@@ -437,7 +465,7 @@ func stepRepairUnitAI(
 		return
 	}
 
-	homePos := SeatSpawnPointsWithMargin(world.ArenaWidth, world.ArenaHeight, tuning.CornerBaseMargin)[u.SeatIndex]
+	homePos := homeSpawn
 	if homeBase != nil && !homeBase.IsDestroyed {
 		homePos = homeBase.Pos
 	}
@@ -452,7 +480,7 @@ func stepRepairUnitAI(
 		u.RepairTargetID = ""
 		distHome := math.Hypot(homePos.X-u.Pos.X, homePos.Y-u.Pos.Y)
 		if distHome <= offloadRadius {
-			// Recharge repair bay at Corner Base (~2.0s full refill)
+			// Recharge repair bay at Command Base (~2.0s full refill)
 			u.Vel.X *= 0.80
 			u.Vel.Y *= 0.80
 			aimNoseAndFire(u, nearbyHostile, world)
@@ -471,7 +499,7 @@ func stepRepairUnitAI(
 	}
 
 	// Pick or keep the most damaged friendly mobile ship
-	patient := findMostDamagedAlly(u, units)
+	patient := findMostDamagedAlly(u, units, unitsBySeat[u.SeatIndex])
 	if patient == nil {
 		u.RepairTargetID = ""
 		// Proactively top off at base if below 50% supply and nobody needs healing right now
@@ -488,7 +516,7 @@ func stepRepairUnitAI(
 			clampUnitPos(u, world)
 			return
 		}
-		if vip := findMostValuableFriendlyHarvester(u, units); vip != nil {
+		if vip := findMostValuableFriendlyHarvester(u, unitsBySeat[u.SeatIndex]); vip != nil {
 			u.AIState = "ESCORT"
 			aiming := aimNoseAndFire(u, nearbyHostile, world)
 			moveTowardsPointDecoupled(u, vip.Pos, effSpeed*0.92, 110.0, !aiming, world)
@@ -546,7 +574,7 @@ func unitMissingVitals(u *Unit) (missingShield float64, missingHull float64) {
 	return missingShield, missingHull
 }
 
-func findMostDamagedAlly(healer *Unit, units map[string]*Unit) *Unit {
+func findMostDamagedAlly(healer *Unit, units map[string]*Unit, allies []*Unit) *Unit {
 	// Stick to current patient until topped off if still damaged and alive
 	if healer.RepairTargetID != "" {
 		if cur, ok := units[healer.RepairTargetID]; ok && cur != nil && !cur.IsDestroyed && cur.SeatIndex == healer.SeatIndex {
@@ -559,8 +587,8 @@ func findMostDamagedAlly(healer *Unit, units map[string]*Unit) *Unit {
 
 	var best *Unit
 	bestScore := -1e18
-	for _, ally := range units {
-		if ally == nil || ally.IsDestroyed || ally.ID == healer.ID || ally.SeatIndex != healer.SeatIndex || ally.IsBase {
+	for _, ally := range allies {
+		if ally.ID == healer.ID || ally.IsBase {
 			continue
 		}
 		ms, mh := unitMissingVitals(ally)
@@ -572,7 +600,9 @@ func findMostDamagedAlly(healer *Unit, units map[string]*Unit) *Unit {
 		if totalMax > 0 {
 			dmgRatio = (ms + mh) / totalMax
 		}
-		d := math.Hypot(ally.Pos.X-healer.Pos.X, ally.Pos.Y-healer.Pos.Y)
+		dx := ally.Pos.X - healer.Pos.X
+		dy := ally.Pos.Y - healer.Pos.Y
+		d := math.Sqrt(dx*dx + dy*dy)
 		score := dmgRatio*1200.0 + mh*2.5 - d*0.45
 		if ally.IsHarvester && ally.CargoHeld > 0 {
 			score += 220.0
@@ -626,13 +656,13 @@ func stepCombatUnitAI(
 	battalionAnchor *Unit,
 	bases [MaxSeats]*Unit,
 	units map[string]*Unit,
+	unitsBySeat *[MaxSeats][]*Unit,
 	seats *[MaxSeats]Seat,
 	world *WorldState,
-	ruleset models.SPARuleset,
+	tuning models.SPATuningConfig,
 	currentTick uint64,
 ) {
 	u.IsFiring = false
-	tuning := models.NormalizeSPATuningConfig(ruleset.Tuning)
 	effSpeed := u.Speed * unitEnvSpeedScale(u, world, tuning)
 
 	// Universal retaliation: any combat ship hit recently fights back at its attacker
@@ -643,7 +673,7 @@ func stepCombatUnitAI(
 		evadeCourse := math.Atan2(evade.Y, evade.X)
 		aimTarget := retal
 		if aimTarget == nil {
-			aimTarget = findOpportunisticInRangeTarget(u, units, world)
+			aimTarget = findOpportunisticInRangeTarget(u, unitsBySeat, world)
 		}
 		aiming := aimNoseAndFire(u, aimTarget, world)
 		if !aiming {
@@ -664,17 +694,39 @@ func stepCombatUnitAI(
 
 	if retal != nil {
 		u.AIState = "RETALIATE"
-		dRetal := math.Hypot(retal.Pos.X-u.Pos.X, retal.Pos.Y-u.Pos.Y)
+		dx := retal.Pos.X - u.Pos.X
+		dy := retal.Pos.Y - u.Pos.Y
+		dRetal := math.Sqrt(dx*dx + dy*dy)
 		engageTargetWithLOS(u, retal, dRetal, effSpeed, world)
 		clampUnitPos(u, world)
 		return
 	}
 
-	target := selectHostileTarget(u, behavior, bases, units, seats, world)
+	// Staggered target selection cache (~10Hz per unit, immediate invalidation on death)
+	var target *Unit
+	if u.CachedTargetID != "" && currentTick < u.NextTargetEvalTick {
+		if cand, ok := units[u.CachedTargetID]; ok && cand != nil && !cand.IsDestroyed && cand.SeatIndex != u.SeatIndex && cand.SeatIndex >= 0 {
+			target = cand
+		}
+	}
+	if target == nil {
+		target = selectHostileTarget(u, behavior, bases, unitsBySeat, seats, world)
+		if target != nil {
+			u.CachedTargetID = target.ID
+		} else {
+			u.CachedTargetID = ""
+		}
+		// Spread target re-scans across ticks so full fleets never spike simultaneously
+		stagger := uint64(0)
+		if len(u.ID) > 0 {
+			stagger = uint64(u.ID[len(u.ID)-1]) % 6
+		}
+		u.NextTargetEvalTick = currentTick + 6 + stagger
+	}
 
 	// Escort Harvesters / Escort Interceptor protocol: stay near friendly harvesters and peel threats
 	if behavior == "escort_harvesters" || behavior == "escort_interceptor" {
-		vip := findMostValuableFriendlyHarvester(u, units)
+		vip := findMostValuableFriendlyHarvester(u, unitsBySeat[u.SeatIndex])
 		if vip != nil {
 			distVIP := math.Hypot(vip.Pos.X-u.Pos.X, vip.Pos.Y-u.Pos.Y)
 			if target == nil || math.Hypot(target.Pos.X-vip.Pos.X, target.Pos.Y-vip.Pos.Y) > 460.0 {
@@ -703,7 +755,7 @@ func stepCombatUnitAI(
 			u.AIState = "FORM"
 			opp := target
 			if opp == nil {
-				opp = findOpportunisticInRangeTarget(u, units, world)
+				opp = findOpportunisticInRangeTarget(u, unitsBySeat, world)
 			}
 			aiming := aimNoseAndFire(u, opp, world)
 			moveTowardsPointDecoupled(u, formPt, effSpeed*1.05, 20.0, !aiming, world)
@@ -716,7 +768,7 @@ func stepCombatUnitAI(
 			u.AIState = "BATTALION"
 			opp := target
 			if opp == nil {
-				opp = findOpportunisticInRangeTarget(u, units, world)
+				opp = findOpportunisticInRangeTarget(u, unitsBySeat, world)
 			}
 			aiming := aimNoseAndFire(u, opp, world)
 			moveTowardsPointDecoupled(u, battalionAnchor.Pos, effSpeed, 80.0, !aiming, world)
@@ -733,13 +785,15 @@ func stepCombatUnitAI(
 	}
 
 	// Opportunistic in-range fire while closing on a distant objective
-	dist := math.Hypot(target.Pos.X-u.Pos.X, target.Pos.Y-u.Pos.Y)
+	dx := target.Pos.X - u.Pos.X
+	dy := target.Pos.Y - u.Pos.Y
+	dist := math.Sqrt(dx*dx + dy*dy)
 	engageThreshold := u.ProjectileRange * 1.15
 	if engageThreshold <= 0 {
 		engageThreshold = 480.0
 	}
 	if dist > engageThreshold {
-		if opp := findOpportunisticInRangeTarget(u, units, world); opp != nil && opp.ID != target.ID {
+		if opp := findOpportunisticInRangeTarget(u, unitsBySeat, world); opp != nil && opp.ID != target.ID {
 			u.AIState = "ENGAGE"
 			aiming := aimNoseAndFire(u, opp, world)
 			moveTowardsPointDecoupled(u, target.Pos, effSpeed, u.OptimalRange*0.8, !aiming, world)
@@ -777,105 +831,123 @@ func selectHostileTarget(
 	u *Unit,
 	behavior string,
 	bases [MaxSeats]*Unit,
-	units map[string]*Unit,
+	unitsBySeat *[MaxSeats][]*Unit,
 	seats *[MaxSeats]Seat,
 	world *WorldState,
 ) *Unit {
 	var best *Unit
 	bestScore := math.MaxFloat64
 	myBase := bases[u.SeatIndex]
+	hasMyBase := myBase != nil && !myBase.IsDestroyed
 
-	for _, other := range units {
-		if other == nil || other.IsDestroyed || other.SeatIndex == u.SeatIndex || other.SeatIndex < 0 {
+	for seatIdx := int8(0); seatIdx < MaxSeats; seatIdx++ {
+		if seatIdx == u.SeatIndex {
 			continue
 		}
+		rivalSeat := &seats[seatIdx]
+		rivalNearGoal := rivalSeat.ResourceMax > 0 && float64(rivalSeat.ResourceCurrent) >= float64(rivalSeat.ResourceMax)*0.72
+		seatUnits := unitsBySeat[seatIdx]
 
-		d := math.Hypot(other.Pos.X-u.Pos.X, other.Pos.Y-u.Pos.Y)
-		score := d
+		for _, other := range seatUnits {
+			dx := other.Pos.X - u.Pos.X
+			dy := other.Pos.Y - u.Pos.Y
+			d := math.Sqrt(dx*dx + dy*dy)
+			score := d
 
-		// Close-to-flush stealth rule: prefer exposed targets at comparable distance,
-		// but still pursue stealthed targets inward instead of ignoring them
-		if other.IsStealthed && !canAcquireStealthed(u, other) {
-			score += 170.0
-		}
+			// Close-to-flush stealth rule: prefer exposed targets at comparable distance,
+			// but still pursue stealthed targets inward instead of ignoring them
+			if other.IsStealthed && !canAcquireStealthed(u, other) {
+				score += 170.0
+			}
 
-		// Race-to-victory awareness: prioritize disrupting a rival near the resource goal
-		rivalSeat := &seats[other.SeatIndex]
-		if rivalSeat.ResourceMax > 0 && float64(rivalSeat.ResourceCurrent) >= float64(rivalSeat.ResourceMax)*0.72 {
-			score -= 220.0
-		}
+			// Race-to-victory awareness: prioritize disrupting a rival near the resource goal
+			if rivalNearGoal {
+				score -= 220.0
+			}
 
-		// Urgent defense of own Corner Base
-		if myBase != nil && !myBase.IsDestroyed && !other.IsBase {
-			if math.Hypot(other.Pos.X-myBase.Pos.X, other.Pos.Y-myBase.Pos.Y) < 420.0 {
-				score -= 360.0
+			// Urgent defense of own Command Base
+			if hasMyBase && !other.IsBase {
+				bdx := other.Pos.X - myBase.Pos.X
+				bdy := other.Pos.Y - myBase.Pos.Y
+				if bdx*bdx+bdy*bdy < 420.0*420.0 {
+					score -= 360.0
+				}
 			}
-		}
 
-		switch behavior {
-		case "raid_harvesters", "harvester_hunter":
-			if other.IsHarvester {
-				score -= 560.0 + float64(other.CargoHeld)*1.5
-			} else if other.IsBase {
-				score += 420.0
-			}
-		case "assault_base":
-			if other.IsBase {
-				score -= 640.0
-			} else if d > 360.0 {
-				score += 180.0
-			}
-		case "heavy_bounty_striker":
-			if other.IsBase {
-				score -= 320.0
-			} else if other.UnitType == "grav_extractor" || other.WeightClass >= 4 {
-				score -= 420.0
-			} else if other.IsHarvester {
-				score -= 260.0
-			}
-		case "escort_harvesters", "escort_interceptor":
-			if other.IsBase {
-				score += 600.0
-			} else if !other.IsHarvester {
-				score -= 180.0
-			}
-		case "cryo_support":
-			clusterBonus := 0.0
-			for _, nearby := range units {
-				if nearby != nil && !nearby.IsDestroyed && nearby.SeatIndex != u.SeatIndex && nearby.ID != other.ID {
-					if math.Hypot(nearby.Pos.X-other.Pos.X, nearby.Pos.Y-other.Pos.Y) < 160.0 {
+			switch behavior {
+			case "raid_harvesters", "harvester_hunter":
+				if other.IsHarvester {
+					score -= 560.0 + float64(other.CargoHeld)*1.5
+				} else if other.IsBase {
+					score += 420.0
+				}
+			case "assault_base":
+				if other.IsBase {
+					score -= 640.0
+				} else if d > 360.0 {
+					score += 180.0
+				}
+			case "heavy_bounty_striker":
+				if other.IsBase {
+					score -= 320.0
+				} else if other.UnitType == "grav_extractor" || other.WeightClass >= 4 {
+					score -= 420.0
+				} else if other.IsHarvester {
+					score -= 260.0
+				}
+			case "escort_harvesters", "escort_interceptor":
+				if other.IsBase {
+					score += 600.0
+				} else if !other.IsHarvester {
+					score -= 180.0
+				}
+			case "cryo_support":
+				clusterBonus := 0.0
+				const clusterRSq = 160.0 * 160.0
+				for _, nearby := range seatUnits {
+					if nearby.ID == other.ID {
+						continue
+					}
+					ndx := nearby.Pos.X - other.Pos.X
+					ndy := nearby.Pos.Y - other.Pos.Y
+					if ndx*ndx+ndy*ndy < clusterRSq {
 						clusterBonus += 140.0
 					}
 				}
+				score -= clusterBonus
+				if other.IsHarvester && other.CargoHeld > 0 {
+					score -= 320.0
+				}
+			case "standoff_sniper":
+				if other.WeightClass >= 4 || other.IsHarvester {
+					score -= 260.0
+				}
+			case "nearest_threat":
+				if other.IsBase {
+					score += 240.0
+				}
+			default: // skirmish_seek, bounty_flagship, battalion_anchor
+				if other.IsHarvester && other.CargoHeld > 0 {
+					score -= 220.0
+				}
+				if other.IsBase {
+					score += 220.0
+				}
 			}
-			score -= clusterBonus
-			if other.IsHarvester && other.CargoHeld > 0 {
-				score -= 320.0
-			}
-		case "standoff_sniper":
-			if other.WeightClass >= 4 || other.IsHarvester {
-				score -= 260.0
-			}
-		case "nearest_threat":
-			if other.IsBase {
-				score += 240.0
-			}
-		default: // skirmish_seek, bounty_flagship, battalion_anchor
-			if other.IsHarvester && other.CargoHeld > 0 {
-				score -= 220.0
-			}
-			if other.IsBase {
-				score += 220.0
-			}
-		}
 
-		if !world.HasLineOfSight(u.Pos, other.Pos) {
-			score += 95.0
-		}
+			// Short-circuit expensive LOS raycast if candidate cannot beat bestScore even with clear LOS
+			if score >= bestScore {
+				continue
+			}
 
-		if score < bestScore {
-			bestScore = score
-			best = other
+			if !world.HasLineOfSight(u.Pos, other.Pos) {
+				score += 95.0
+			}
+
+			if score < bestScore {
+				bestScore = score
+				best = other
+			}
 		}
 	}
 
@@ -1159,7 +1231,7 @@ func riftCloseEngagementRange(shooter, target *Unit) float64 {
 	return UnitHitboxRadius(shooter) + UnitHitboxRadius(target) + 38.0
 }
 
-func findOpportunisticInRangeTarget(u *Unit, units map[string]*Unit, world *WorldState) *Unit {
+func findOpportunisticInRangeTarget(u *Unit, unitsBySeat *[MaxSeats][]*Unit, world *WorldState) *Unit {
 	if !u.CanFire {
 		return nil
 	}
@@ -1169,34 +1241,41 @@ func findOpportunisticInRangeTarget(u *Unit, units map[string]*Unit, world *Worl
 	}
 	var best *Unit
 	bestScore := -1e18
-	for _, cand := range units {
-		if cand == nil || cand.IsDestroyed || cand.SeatIndex == u.SeatIndex || cand.SeatIndex < 0 {
+	for seatIdx := int8(0); seatIdx < MaxSeats; seatIdx++ {
+		if seatIdx == u.SeatIndex {
 			continue
 		}
-		effRange := baseRange * 0.95
-		if cand.IsStealthed {
-			effRange = baseRange * 0.5
-		}
-		d := math.Hypot(cand.Pos.X-u.Pos.X, cand.Pos.Y-u.Pos.Y)
-		if d > effRange+UnitHitboxRadius(cand) {
-			continue
-		}
-		if _, _, inRift := findCoveringRiftField(cand.Pos, world); inRift {
-			if d > riftCloseEngagementRange(u, cand)+28.0 {
+		for _, cand := range unitsBySeat[seatIdx] {
+			effRange := baseRange * 0.95
+			if cand.IsStealthed {
+				effRange = baseRange * 0.5
+			}
+			maxR := effRange + UnitHitboxRadius(cand)
+			dx := cand.Pos.X - u.Pos.X
+			dy := cand.Pos.Y - u.Pos.Y
+			dSq := dx*dx + dy*dy
+			if dSq > maxR*maxR {
 				continue
 			}
-		}
-		if !world.HasLineOfSight(u.Pos, cand.Pos) {
-			continue
-		}
-		score := -d
-		if cand.IsHarvester && cand.CargoHeld > 0 {
-			score += 320.0
-		}
-		if cand.IsBase {
-			score -= 200.0
-		}
-		if score > bestScore {
+			d := math.Sqrt(dSq)
+			score := -d
+			if cand.IsHarvester && cand.CargoHeld > 0 {
+				score += 320.0
+			}
+			if cand.IsBase {
+				score -= 200.0
+			}
+			if score <= bestScore {
+				continue
+			}
+			if _, _, inRift := findCoveringRiftField(cand.Pos, world); inRift {
+				if d > riftCloseEngagementRange(u, cand)+28.0 {
+					continue
+				}
+			}
+			if !world.HasLineOfSight(u.Pos, cand.Pos) {
+				continue
+			}
 			bestScore = score
 			best = cand
 		}
@@ -1204,14 +1283,16 @@ func findOpportunisticInRangeTarget(u *Unit, units map[string]*Unit, world *Worl
 	return best
 }
 
-func findMostValuableFriendlyHarvester(u *Unit, units map[string]*Unit) *Unit {
+func findMostValuableFriendlyHarvester(u *Unit, allies []*Unit) *Unit {
 	var best *Unit
 	bestScore := -1.0
-	for _, ally := range units {
-		if ally == nil || ally.IsDestroyed || ally.SeatIndex != u.SeatIndex || !ally.IsHarvester {
+	for _, ally := range allies {
+		if !ally.IsHarvester {
 			continue
 		}
-		score := float64(ally.CargoHeld)*2.0 + 100.0 - math.Hypot(ally.Pos.X-u.Pos.X, ally.Pos.Y-u.Pos.Y)*0.08
+		dx := ally.Pos.X - u.Pos.X
+		dy := ally.Pos.Y - u.Pos.Y
+		score := float64(ally.CargoHeld)*2.0 + 100.0 - math.Sqrt(dx*dx+dy*dy)*0.08
 		if score > bestScore {
 			bestScore = score
 			best = ally
@@ -1393,5 +1474,5 @@ func averageShieldRatio(u *Unit) float64 {
 }
 
 func formatSeatLabel(seatIdx int8) string {
-	return fmt.Sprintf("seat-%d", seatIdx)
+	return "seat-" + CardinalSeatKey(seatIdx)
 }

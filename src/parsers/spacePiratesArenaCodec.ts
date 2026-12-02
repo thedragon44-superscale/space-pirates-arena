@@ -2,6 +2,7 @@
 import * as flatbuffersNS from 'flatbuffers';
 import { AIDifficulty } from '../generated/space-pirates-arena/aidifficulty';
 import { ArenaEventKind } from '../generated/space-pirates-arena/arena-event-kind';
+import { CardinalSeat } from '../generated/space-pirates-arena/cardinal-seat';
 import { ClientActionType } from '../generated/space-pirates-arena/client-action-type';
 import { EliminationReason } from '../generated/space-pirates-arena/elimination-reason';
 import { EnvComponentKind } from '../generated/space-pirates-arena/env-component-kind';
@@ -28,6 +29,7 @@ import { WinReason } from '../generated/space-pirates-arena/win-reason';
 export {
   AIDifficulty,
   ArenaEventKind,
+  CardinalSeat,
   ClientActionType,
   EliminationReason,
   EnvComponentKind,
@@ -168,6 +170,7 @@ export interface SPASeatSnapshot {
   losses: number;
   aiCommanderId: number;
   seriesWins: number;
+  characterId: number;
 }
 
 export interface SPAArenaEventSnapshot {
@@ -239,6 +242,7 @@ export interface SPAClientActionParams {
   compId?: number;
   mapId?: number;
   aiCommanderId?: number;
+  characterId?: number;
 }
 
 // Reusable FlatBuffers accessor objects (zero per-frame wrapper allocations at 60Hz)
@@ -408,6 +412,7 @@ export function decodeSPAServerState(
         losses: s.losses(),
         aiCommanderId: s.aiCommanderId(),
         seriesWins: s.seriesWins(),
+        characterId: s.characterId(),
       };
     }
 
@@ -575,6 +580,9 @@ export function encodeSPAClientAction(
   if (params.aiCommanderId !== undefined) {
     SPAClientAction.addAiCommanderId(builder, params.aiCommanderId);
   }
+  if (params.characterId !== undefined) {
+    SPAClientAction.addCharacterId(builder, params.characterId);
+  }
 
   const root = SPAClientAction.endSPAClientAction(builder);
   builder.finish(root);
@@ -605,7 +613,8 @@ export function encodeSPAConfigureSeat(
   seatKind: SeatKind,
   aiDifficulty: AIDifficulty = AIDifficulty.Tactician,
   aiPresetKey = '',
-  aiCommanderId = 0
+  aiCommanderId = 0,
+  characterId = 0
 ): Uint8Array<ArrayBuffer> {
   return encodeSPAClientAction({
     action: ClientActionType.ConfigureSeat,
@@ -614,6 +623,7 @@ export function encodeSPAConfigureSeat(
     aiDifficulty,
     aiPresetKey,
     aiCommanderId,
+    characterId,
   });
 }
 

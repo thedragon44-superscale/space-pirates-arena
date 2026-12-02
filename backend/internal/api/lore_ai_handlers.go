@@ -24,6 +24,11 @@ func SPALoreAISnapshotHandler(w http.ResponseWriter, r *http.Request) {
 
 	includeDisabled := strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("includeDisabled")), "true")
 	snap := db.SnapshotLoreAI(!includeDisabled)
+	if db.CampaignCache.Loaded {
+		snap.Characters = db.SnapshotCampaignAdmin().Characters
+	} else {
+		snap.Characters = []models.NarrativeCharacter{}
+	}
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(snap)

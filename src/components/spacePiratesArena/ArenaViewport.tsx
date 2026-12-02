@@ -1,5 +1,10 @@
 // src/components/spacePiratesArena/ArenaViewport.tsx
 import React, { useEffect, useMemo, useRef } from 'react';
+import {
+  ARENA_SEAT_COLORS,
+  CARDINAL_SEATS,
+  getCardinalSpawnPoints,
+} from '../../config/arenaSeats';
 import { useSettingsStore } from '../../config/settingsStore';
 import {
   ArenaEventKind,
@@ -28,14 +33,9 @@ import type {
   ViewportRenderer,
 } from '../../renderer/viewportRenderer';
 
-export const ARENA_SEAT_COLORS = [
-  '#22d3ee', // Seat 0 (NW): Cyan
-  '#34d399', // Seat 1 (NE): Emerald
-  '#fbbf24', // Seat 2 (SW): Amber
-  '#c084fc', // Seat 3 (SE): Violet
-] as const;
+export { ARENA_SEAT_COLORS };
 
-const SEAT_PLUME_COLORS: readonly GlowColor[] = ['cyan', 'emerald', 'amber', 'violet'];
+const SEAT_PLUME_COLORS: readonly GlowColor[] = CARDINAL_SEATS.map((s) => s.plumeColor);
 
 export interface ArenaViewportProps {
   latestStateRef: React.MutableRefObject<SPAServerStateSnapshot | null>;
@@ -128,6 +128,8 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
     let destroyed = false;
     let rafId = 0;
     let lastErrLogMs = 0;
+    let lastEnvSyncTick = -1;
+    let lastEnvColorRef: Record<number, string> | null = null;
 
     unitHistoryRef.current = [];
     lastSnapTickRef.current = -1;
@@ -166,26 +168,21 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
           activePopupsRef.current = [];
         }
 
-        // 1. 4 Corner Base Beacons (uses DB-configured corner_base_margin)
+        // 1. 4 Cardinal Base Beacons (North, South, East, West — uses DB-configured inset margin)
         const margin = snap && snap.cornerBaseMargin >= 80 ? snap.cornerBaseMargin : 175;
-        const cornerDefs = [
-          { x: margin, y: margin, label: 'NW' },
-          { x: arenaW - margin, y: margin, label: 'NE' },
-          { x: margin, y: arenaH - margin, label: 'SW' },
-          { x: arenaW - margin, y: arenaH - margin, label: 'SE' },
-        ];
+        const cardinalSpawns = getCardinalSpawnPoints(arenaW, arenaH, margin);
         const beacons: RenderBeacon[] = [];
-        for (let idx = 0; idx < 4; idx++) {
-          const c = cornerDefs[idx];
+        for (let idx = 0; idx < cardinalSpawns.length; idx++) {
+          const sp = cardinalSpawns[idx];
           const seat = snap?.seats[idx];
           const occupied = !!seat?.occupied;
           beacons.push({
-            x: c.x,
-            y: c.y,
+            x: sp.x,
+            y: sp.y,
             radius: 78,
-            color: seat?.eliminated ? '#475569' : ARENA_SEAT_COLORS[idx],
+            color: seat?.eliminated ? '#475569' : sp.seat.color,
             occupied: occupied && !seat?.eliminated,
-            label: occupied && seat?.username ? seat.username : `${c.label} BAY`,
+            label: occupied && seat?.username ? seat.username : `${sp.seat.shortLabel} BAY`,
           });
         }
 
@@ -196,8 +193,12 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
         const floatingTexts: RenderFloatingText[] = [];
 
         if (snap) {
-          // 2. Universal Environment Objects
-          renderer.setEnvObjects(snap.envObjects, resColorMap);
+          // 2. Universal Environment Objects (only sync into GPU cache when snapshot tick or resource colors change)
+          if (snap.tick !== lastEnvSyncTick || resColorMap !== lastEnvColorRef) {
+            lastEnvSyncTick = snap.tick;
+            lastEnvColorRef = resColorMap;
+            renderer.setEnvObjects(snap.envObjects, resColorMap);
+          }
 
           // 3. Stealable Cargo Drops (rendered as glowing resource pods + amount label)
           for (let i = 0; i < snap.cargoDrops.length; i++) {

@@ -32,6 +32,13 @@ enum SeatKind : ubyte {
   AI = 2
 }
 
+enum CardinalSeat : ubyte {
+  North = 0,
+  South = 1,
+  East = 2,
+  West = 3
+}
+
 enum AIDifficulty : ubyte {
   Recruit = 0,
   Tactician = 1,
@@ -211,7 +218,7 @@ table SPAEnvObject {
 }
 
 table SPASeatState {
-  seat_index: byte;           // 0 = NW, 1 = NE, 2 = SW, 3 = SE
+  seat_index: byte;           // 0 = north, 1 = south, 2 = east, 3 = west
   kind: SeatKind;
   occupied: bool;
   player_id: int;
@@ -244,6 +251,7 @@ table SPASeatState {
   losses: ushort;
   ai_commander_id: int;
   series_wins: ushort;
+  character_id: int;
 }
 
 table SPAArenaEvent {
@@ -319,6 +327,7 @@ table SPAClientAction {
   comp_id: ubyte;
   map_id: int;
   ai_commander_id: int;
+  character_id: int;
 }
 
 root_type SPAServerState;

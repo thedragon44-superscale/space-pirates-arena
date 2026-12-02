@@ -157,8 +157,20 @@ func (rcv *SPAClientAction) MutateAiCommanderId(n int32) bool {
 	return rcv._tab.MutateInt32Slot(24, n)
 }
 
+func (rcv *SPAClientAction) CharacterId() int32 {
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(26))
+	if o != 0 {
+		return rcv._tab.GetInt32(o + rcv._tab.Pos)
+	}
+	return 0
+}
+
+func (rcv *SPAClientAction) MutateCharacterId(n int32) bool {
+	return rcv._tab.MutateInt32Slot(26, n)
+}
+
 func SPAClientActionStart(builder *flatbuffers.Builder) {
-	builder.StartObject(11)
+	builder.StartObject(12)
 }
 func SPAClientActionAddAction(builder *flatbuffers.Builder, action ClientActionType) {
 	builder.PrependByteSlot(0, byte(action), 0)
@@ -192,6 +204,9 @@ func SPAClientActionAddMapId(builder *flatbuffers.Builder, mapId int32) {
 }
 func SPAClientActionAddAiCommanderId(builder *flatbuffers.Builder, aiCommanderId int32) {
 	builder.PrependInt32Slot(10, aiCommanderId, 0)
+}
+func SPAClientActionAddCharacterId(builder *flatbuffers.Builder, characterId int32) {
+	builder.PrependInt32Slot(11, characterId, 0)
 }
 func SPAClientActionEnd(builder *flatbuffers.Builder) flatbuffers.UOffsetT {
 	return builder.EndObject()

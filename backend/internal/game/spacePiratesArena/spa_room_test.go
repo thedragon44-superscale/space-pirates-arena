@@ -439,3 +439,101 @@ func TestHarvesterSpecialtyAndNonSpecialtyFallback(t *testing.T) {
 		t.Fatalf("expected non-specialty grav_extractor (%d) to harvest slower than specialty mining_barge (%d)", grav.CargoHeld, barge.CargoHeld)
 	}
 }
+
+func TestCardinalSeatSpawnPointsAndAllBotLobbyLifecycle(t *testing.T) {
+	spawns := SeatSpawnPointsWithMargin(2800, 1400, 175)
+	// 0=north, 1=south, 2=east, 3=west
+	if spawns[0] != (Vec2{X: 1400, Y: 175}) {
+		t.Fatalf("expected North spawn at (1400, 175), got %+v", spawns[0])
+	}
+	if spawns[1] != (Vec2{X: 1400, Y: 1225}) {
+		t.Fatalf("expected South spawn at (1400, 1225), got %+v", spawns[1])
+	}
+	if spawns[2] != (Vec2{X: 2625, Y: 700}) {
+		t.Fatalf("expected East spawn at (2625, 700), got %+v", spawns[2])
+	}
+	if spawns[3] != (Vec2{X: 175, Y: 700}) {
+		t.Fatalf("expected West spawn at (175, 700), got %+v", spawns[3])
+	}
+	if CardinalSeatKey(0) != "north" || CardinalSeatKey(1) != "south" || CardinalSeatKey(2) != "east" || CardinalSeatKey(3) != "west" {
+		t.Fatalf("unexpected cardinal seat keys")
+	}
+
+	// All-bot lobby: observer client with no human seat can configure all 4 cardinal seats as AI and start/rematch
+	r := NewArenaRoom("all-bot-room", "pve", testConfig())
+	observer := &arenaClient{authPlayerID: 99, authUsername: "observer"}
+	r.mu.Lock()
+	r.clients[observer] = true
+	for i := int8(0); i < MaxSeats; i++ {
+		r.handleConfigureSeatLocked(observer, DecodedClientAction{
+			Action:   SpacePiratesArena.ClientActionTypeConfigureSeat,
+			SeatIndex: i,
+			SeatKind: SpacePiratesArena.SeatKindAI,
+		})
+	}
+	if r.hostSeat != -1 {
+		t.Fatalf("expected hostSeat=-1 in all-bot lobby, got %d", r.hostSeat)
+	}
+	if !r.canControlRoomLocked(observer) {
+		t.Fatal("observer must be allowed to control all-bot room when no humans are seated")
+	}
+	r.startMatchLocked()
+	if r.phase != SpacePiratesArena.MatchPhaseActive {
+		t.Fatalf("expected all-bot match to enter Active phase, got %v", r.phase)
+	}
+	for i := 0; i < MaxSeats; i++ {
+		if !r.seats[i].BaseAlive || r.seats[i].Kind != SpacePiratesArena.SeatKindAI {
+			t.Fatalf("expected AI cardinal seat %d to have active base", i)
+		}
+		base := r.units[r.seats[i].BaseUnitID]
+		if base == nil || base.Pos != spawns[i] {
+			t.Fatalf("seat %d base expected at %+v, got %+v", i, spawns[i], base)
+		}
+	}
+
+	// Verify no global difficulty override alters a configured commander's deploy profile
+	r.seats[0].AIDifficulty = SpacePiratesArena.AIDifficultyRecruit
+	r.seats[0].AIDeployProfile = &models.AIDeployProfile{
+		DeployTempo:         "wave_hoarder",
+		OpeningDoctrine:     "early_raider",
+		MinHarvesters:       2,
+		MaxHarvesters:       4,
+		DecisionIntervalSec: 1.25,
+	}
+	eff := r.effectiveDeployProfile(&r.seats[0])
+	if eff.DecisionIntervalSec != 1.25 {
+		t.Fatalf("expected exact commander DecisionIntervalSec 1.25 without difficulty override, got %.3f", eff.DecisionIntervalSec)
+	}
+	r.mu.Unlock()
+}
+
+func BenchmarkFullFleet4AI60HzTick(b *testing.B) {
+	cfg := testConfig()
+	r := NewArenaRoom("bench-room", "pve", cfg)
+	r.mu.Lock()
+	for i := int8(0); i < MaxSeats; i++ {
+		r.configureAISeatWithCharacterLocked(i, "", 0, 0)
+	}
+	r.startMatchLocked()
+	// Populate 120 active ships + harvesters + 120 projectiles + 12 env objects (full-fleet combat)
+	for s := int8(0); s < MaxSeats; s++ {
+		for k := 0; k < 25; k++ {
+			r.spawnUnitLocked(s, "viper_interceptor", Vec2{X: 400 + float64(s)*500 + float64(k%5)*30, Y: 300 + float64(k/5)*40}, 0, 0, false, "", "skirmish_seek", 0)
+		}
+		for k := 0; k < 5; k++ {
+			r.spawnUnitLocked(s, "mining_barge", Vec2{X: 600 + float64(s)*400, Y: 500 + float64(k*45)}, 0, 0, false, "", "harvester_gather_return", 0)
+		}
+	}
+	r.mu.Unlock()
+
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		r.mu.Lock()
+		r.tick++
+		detached := r.world.Step()
+		r.stepActiveLocked(detached)
+		r.pruneEventsLocked()
+		_ = r.encodeLocked()
+		r.mu.Unlock()
+	}
+}

@@ -132,7 +132,7 @@ export const NewMapModal: React.FC<NewMapModalProps> = ({
               </div>
               <p className="text-xs text-slate-400 leading-relaxed max-w-md">
                 Arena maps automatically match the authoritative Space Pirate&apos;s Arena ruleset
-                dimensions with 4-corner base safe-zone guides. Custom dimensions are disabled.
+                dimensions with 4 cardinal (N / S / E / W) base safe-zone guides. Custom dimensions are disabled.
               </p>
             </div>
 

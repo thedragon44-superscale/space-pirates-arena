@@ -84,8 +84,13 @@ aiCommanderId():number {
   return offset ? this.bb!.readInt32(this.bb_pos + offset) : 0;
 }
 
+characterId():number {
+  const offset = this.bb!.__offset(this.bb_pos, 26);
+  return offset ? this.bb!.readInt32(this.bb_pos + offset) : 0;
+}
+
 static startSPAClientAction(builder:flatbuffers.Builder) {
-  builder.startObject(11);
+  builder.startObject(12);
 }
 
 static addAction(builder:flatbuffers.Builder, action:ClientActionType) {
@@ -132,12 +137,16 @@ static addAiCommanderId(builder:flatbuffers.Builder, aiCommanderId:number) {
   builder.addFieldInt32(10, aiCommanderId, 0);
 }
 
+static addCharacterId(builder:flatbuffers.Builder, characterId:number) {
+  builder.addFieldInt32(11, characterId, 0);
+}
+
 static endSPAClientAction(builder:flatbuffers.Builder):flatbuffers.Offset {
   const offset = builder.endObject();
   return offset;
 }
 
-static createSPAClientAction(builder:flatbuffers.Builder, action:ClientActionType, playerId:number, seatIndex:number, seatKind:SeatKind, aiDifficulty:AIDifficulty, aiPresetKeyOffset:flatbuffers.Offset, loadoutSlot:number, unitTypeOffset:flatbuffers.Offset, compId:number, mapId:number, aiCommanderId:number):flatbuffers.Offset {
+static createSPAClientAction(builder:flatbuffers.Builder, action:ClientActionType, playerId:number, seatIndex:number, seatKind:SeatKind, aiDifficulty:AIDifficulty, aiPresetKeyOffset:flatbuffers.Offset, loadoutSlot:number, unitTypeOffset:flatbuffers.Offset, compId:number, mapId:number, aiCommanderId:number, characterId:number):flatbuffers.Offset {
   SPAClientAction.startSPAClientAction(builder);
   SPAClientAction.addAction(builder, action);
   SPAClientAction.addPlayerId(builder, playerId);
@@ -150,6 +159,7 @@ static createSPAClientAction(builder:flatbuffers.Builder, action:ClientActionTyp
   SPAClientAction.addCompId(builder, compId);
   SPAClientAction.addMapId(builder, mapId);
   SPAClientAction.addAiCommanderId(builder, aiCommanderId);
+  SPAClientAction.addCharacterId(builder, characterId);
   return SPAClientAction.endSPAClientAction(builder);
 }
 }

@@ -5,6 +5,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { narrativeAudio } from '../../audio/narrativeAudio';
 import { spAudio } from '../../audio/spacePiratesAudio';
+import { useSettingsStore } from '../../config/settingsStore';
 import { useSpacePiratesArenaSocket } from '../../hooks/useSpacePiratesArenaSocket';
 import { MatchPhase } from '../../parsers/spacePiratesArenaCodec';
 import {
@@ -82,6 +83,8 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
   const [rulesModalOpen, setRulesModalOpen] = useState<boolean>(false);
   const [pauseMenuOpen, setPauseMenuOpen] = useState<boolean>(false);
   const [deckHeight, setDeckHeight] = useState<number>(152);
+  const matchDialogueEnabled = useSettingsStore((s) => s.matchDialogueEnabled);
+  const setSetting = useSettingsStore((s) => s.setSetting);
 
   const deckWrapRef = useRef<HTMLDivElement | null>(null);
   const autoJoinedRoomRef = useRef<string>('');
@@ -491,9 +494,9 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
             Campaign M0{currentMission.missionOrder} · {currentMission.title}
           </div>
 
-          {/* Non-blocking Comms-HUD driven by FlatBuffers SPACommsEvent */}
+          {/* Non-blocking Comms-HUD in top-center slot below the Mission Pill */}
           {hud.phase === MatchPhase.Active && (
-            <CommsHudOverlay incomingEvent={latestCommsEvent} bottomOffsetPx={deckHeight} />
+            <CommsHudOverlay incomingEvent={latestCommsEvent} topOffsetPx={44} />
           )}
 
           {/* Countdown / Connecting Overlay */}
@@ -570,6 +573,20 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
                 <h3 className="font-display text-xl font-bold uppercase text-white">
                   {currentMission.title}
                 </h3>
+                <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-[#040814]/75 border border-white/[0.08] text-xs font-mono">
+                  <span className="text-slate-300 uppercase text-[10px]">Match Dialogue</span>
+                  <button
+                    type="button"
+                    onClick={() => setSetting('matchDialogueEnabled', !matchDialogueEnabled)}
+                    className={`px-2.5 py-0.5 rounded border text-[10px] uppercase cursor-pointer ${
+                      matchDialogueEnabled
+                        ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+                        : 'bg-slate-800 border-white/15 text-slate-400'
+                    }`}
+                  >
+                    {matchDialogueEnabled ? 'On' : 'Off'}
+                  </button>
+                </div>
                 <button
                   type="button"
                   onClick={() => setPauseMenuOpen(false)}

@@ -41,6 +41,7 @@ type Seat struct {
 	AIDifficulty        SpacePiratesArena.AIDifficulty
 	AIPresetKey         string
 	AICommanderID       int
+	CharacterID         int
 	AIDeployProfile     *models.AIDeployProfile
 	AISquadCursor       int
 	LoadoutSlot         uint8
@@ -143,9 +144,11 @@ type Unit struct {
 	HarvestRatePerSec int32
 	CarryingStolen    bool
 
-	// Movement steering memory
-	FlankSide      int8
-	FlankHoldTicks int
+	// Movement steering & AI target selection cache
+	FlankSide          int8
+	FlankHoldTicks     int
+	CachedTargetID     string
+	NextTargetEvalTick uint64
 }
 
 type Projectile struct {
@@ -213,21 +216,64 @@ type AsteroidNode struct {
 	ResourceType SpacePiratesArena.ResourceType
 }
 
-// SeatSpawnPoints returns the 4 corner bay coordinates for Corner Bases and fleet launches.
+// CardinalSeatMeta describes one data-driven cardinal arena bay (North, South, East, West).
+type CardinalSeatMeta struct {
+	SeatIndex  int8
+	Enum       SpacePiratesArena.CardinalSeat
+	Key        string
+	ShortLabel string
+	Label      string
+}
+
+// CardinalSeats defines the canonical 4 cardinal seats in index order (0=north, 1=south, 2=east, 3=west).
+var CardinalSeats = [MaxSeats]CardinalSeatMeta{
+	{SeatIndex: 0, Enum: SpacePiratesArena.CardinalSeatNorth, Key: "north", ShortLabel: "N", Label: "North"},
+	{SeatIndex: 1, Enum: SpacePiratesArena.CardinalSeatSouth, Key: "south", ShortLabel: "S", Label: "South"},
+	{SeatIndex: 2, Enum: SpacePiratesArena.CardinalSeatEast, Key: "east", ShortLabel: "E", Label: "East"},
+	{SeatIndex: 3, Enum: SpacePiratesArena.CardinalSeatWest, Key: "west", ShortLabel: "W", Label: "West"},
+}
+
+// CardinalSeatKey returns the lowercase canonical key ("north", "south", "east", "west") for seatIdx.
+func CardinalSeatKey(seatIdx int8) string {
+	if seatIdx >= 0 && int(seatIdx) < MaxSeats {
+		return CardinalSeats[seatIdx].Key
+	}
+	return "unknown"
+}
+
+// CardinalSeatLabel returns the display label ("North", "South", "East", "West") for seatIdx.
+func CardinalSeatLabel(seatIdx int8) string {
+	if seatIdx >= 0 && int(seatIdx) < MaxSeats {
+		return CardinalSeats[seatIdx].Label
+	}
+	return "Unknown"
+}
+
+// SeatSpawnPoints returns the 4 cardinal bay coordinates (N, S, E, W) for Command Bases and fleet launches.
 func SeatSpawnPoints(arenaW, arenaH float64) [MaxSeats]Vec2 {
 	return SeatSpawnPointsWithMargin(arenaW, arenaH, 175.0)
 }
 
-// SeatSpawnPointsWithMargin returns the 4 corner bay coordinates using a DB-configured inset margin.
+// SeatSpawnPointsWithMargin returns the 4 cardinal bay coordinates (North, South, East, West) using a DB-configured inset margin.
 func SeatSpawnPointsWithMargin(arenaW, arenaH, margin float64) [MaxSeats]Vec2 {
 	if margin < 80.0 {
 		margin = 175.0
 	}
+	maxMarginX := arenaW * 0.35
+	maxMarginY := arenaH * 0.35
+	mx := margin
+	my := margin
+	if maxMarginX > 0 && mx > maxMarginX {
+		mx = maxMarginX
+	}
+	if maxMarginY > 0 && my > maxMarginY {
+		my = maxMarginY
+	}
 	return [MaxSeats]Vec2{
-		{X: margin, Y: margin},                  // Seat 0: NW (Cyan)
-		{X: arenaW - margin, Y: margin},         // Seat 1: NE (Emerald)
-		{X: margin, Y: arenaH - margin},         // Seat 2: SW (Amber)
-		{X: arenaW - margin, Y: arenaH - margin}, // Seat 3: SE (Violet)
+		{X: arenaW * 0.5, Y: my},          // Seat 0: North (Cyan)
+		{X: arenaW * 0.5, Y: arenaH - my}, // Seat 1: South (Emerald)
+		{X: arenaW - mx, Y: arenaH * 0.5}, // Seat 2: East (Amber)
+		{X: mx, Y: arenaH * 0.5},          // Seat 3: West (Violet)
 	}
 }
 

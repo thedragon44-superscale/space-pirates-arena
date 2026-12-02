@@ -42,6 +42,7 @@ type BarkArbiter struct {
 	charsBySlug     map[string]models.NarrativeCharacter
 	charsByFaction  map[int]models.NarrativeCharacter
 	cmdToCharID     map[int]int
+	charToCmdID     map[int]int
 	cmdToFactionID  map[int]int
 	defaultAllyChar *models.NarrativeCharacter
 
@@ -65,6 +66,7 @@ func NewBarkArbiter(
 		charsBySlug:       make(map[string]models.NarrativeCharacter, len(characters)),
 		charsByFaction:    make(map[int]models.NarrativeCharacter, len(characters)),
 		cmdToCharID:       make(map[int]int, len(commanders)),
+		charToCmdID:       make(map[int]int, len(characters)),
 		cmdToFactionID:    make(map[int]int, len(commanders)),
 		lastCommanderTick: make(map[int]uint64),
 		lastBarkTick:      make(map[int]uint64),
@@ -94,11 +96,17 @@ func NewBarkArbiter(
 		cmdSlug := strings.ReplaceAll(cmdNorm, " ", "_")
 		if ch, ok := a.charsBySlug[cmdSlug]; ok {
 			a.cmdToCharID[cmd.CommanderID] = ch.ID
+			if _, exists := a.charToCmdID[ch.ID]; !exists {
+				a.charToCmdID[ch.ID] = cmd.CommanderID
+			}
 			continue
 		}
 		for _, ch := range characters {
 			if strings.Contains(strings.ToLower(ch.Name), cmdNorm) {
 				a.cmdToCharID[cmd.CommanderID] = ch.ID
+				if _, exists := a.charToCmdID[ch.ID]; !exists {
+					a.charToCmdID[ch.ID] = cmd.CommanderID
+				}
 				break
 			}
 		}
@@ -119,6 +127,22 @@ func (a *BarkArbiter) Reset() {
 	a.firedOnce = make(map[int]bool)
 }
 
+// ResolveCharacterIDForCommander returns the NarrativeCharacter ID linked to commanderID, or 0 if unmapped.
+func (a *BarkArbiter) ResolveCharacterIDForCommander(commanderID int) int {
+	if a == nil || commanderID <= 0 {
+		return 0
+	}
+	return a.cmdToCharID[commanderID]
+}
+
+// ResolveCommanderIDForCharacter returns the AI Commander ID linked to characterID, or 0 if unmapped.
+func (a *BarkArbiter) ResolveCommanderIDForCharacter(characterID int) int {
+	if a == nil || characterID <= 0 {
+		return 0
+	}
+	return a.charToCmdID[characterID]
+}
+
 // Evaluate filters candidate barks for triggerKey + commander/faction, enforces priority,
 // once_per_match, and global/per-commander/per-bark cooldowns, and returns a CommsEvent if selected.
 func (a *BarkArbiter) Evaluate(
@@ -128,20 +152,47 @@ func (a *BarkArbiter) Evaluate(
 	preferAlly bool,
 	currentTick uint64,
 ) (CommsEvent, bool) {
+	return a.EvaluateForIdentity(triggerKey, commanderID, 0, factionID, preferAlly, currentTick)
+}
+
+// EvaluateForIdentity evaluates barks recognizing an explicit characterID (including a human seat's
+// chosen character identity from the roster) alongside optional commander/faction specificity.
+func (a *BarkArbiter) EvaluateForIdentity(
+	triggerKey string,
+	commanderID int,
+	characterID int,
+	factionID int,
+	preferAlly bool,
+	currentTick uint64,
+) (CommsEvent, bool) {
 	if a == nil || len(a.barks) == 0 || triggerKey == "" {
 		return CommsEvent{}, false
 	}
 
+	var explicitChar *models.NarrativeCharacter
+	if characterID > 0 {
+		if found, ok := a.charsByID[characterID]; ok {
+			cp := found
+			explicitChar = &cp
+			if commanderID <= 0 {
+				commanderID = a.charToCmdID[characterID]
+			}
+			if factionID <= 0 && cp.FactionID != nil {
+				factionID = *cp.FactionID
+			}
+		}
+	}
 	if factionID <= 0 && commanderID > 0 {
 		factionID = a.cmdToFactionID[commanderID]
 	}
 
-	// Gather eligible candidates matching trigger_key & commander/faction scope
+	// Gather eligible candidates matching trigger_key & commander/faction/character scope
 	type scoredCand struct {
 		bark        models.TelemetryBark
-		specificity int // 3 = exact commander, 2 = faction match, 1 = generic/ally XO
+		specificity int // 3 = exact commander/character match, 2 = faction match, 1 = generic/ally XO
 	}
 	candidates := make([]scoredCand, 0, 8)
+	hasExplicitIdentity := explicitChar != nil
 
 	for _, bk := range a.barks {
 		if bk.TriggerKey != triggerKey {
@@ -158,8 +209,16 @@ func (a *BarkArbiter) Evaluate(
 
 		spec := 0
 		if preferAlly {
-			if bk.CommanderID == nil && bk.FactionID == nil {
+			if hasExplicitIdentity && commanderID > 0 && bk.CommanderID != nil && *bk.CommanderID == commanderID {
 				spec = 3
+			} else if hasExplicitIdentity && factionID > 0 && bk.CommanderID == nil && bk.FactionID != nil && *bk.FactionID == factionID {
+				spec = 2
+			} else if bk.CommanderID == nil && bk.FactionID == nil {
+				if hasExplicitIdentity {
+					spec = 1
+				} else {
+					spec = 3
+				}
 			} else {
 				continue
 			}
@@ -208,12 +267,14 @@ func (a *BarkArbiter) Evaluate(
 		}
 	}
 
-	// Per-commander cooldown enforcement (0 = ally XO channel)
+	// Per-commander cooldown enforcement (0 = ally XO channel, negative characterID for human-only characters)
 	chanKey := 0
 	if chosen.CommanderID != nil {
 		chanKey = *chosen.CommanderID
 	} else if !preferAlly && commanderID > 0 {
 		chanKey = commanderID
+	} else if preferAlly && characterID > 0 {
+		chanKey = -characterID
 	}
 	if lastCmdTick, ok := a.lastCommanderTick[chanKey]; ok && currentTick < lastCmdTick+defaultCommanderCommsCD {
 		if chosen.Priority < a.lastGlobalPriority+20 {
@@ -233,33 +294,47 @@ func (a *BarkArbiter) Evaluate(
 	// Resolve character metadata (name, frame_style, expression portrait sprite)
 	side := "ally"
 	var ch *models.NarrativeCharacter
-	if chosen.CommanderID != nil {
-		side = "enemy"
-		if cid, ok := a.cmdToCharID[*chosen.CommanderID]; ok {
-			if found, ok2 := a.charsByID[cid]; ok2 {
-				cp := found
-				ch = &cp
-			}
-		}
-	} else if !preferAlly && commanderID > 0 && chosen.FactionID != nil {
-		side = "enemy"
-		if cid, ok := a.cmdToCharID[commanderID]; ok {
-			if found, ok2 := a.charsByID[cid]; ok2 {
-				cp := found
-				ch = &cp
-			}
-		}
-	}
-	if ch == nil && chosen.FactionID != nil {
-		side = "enemy"
-		if found, ok := a.charsByFaction[*chosen.FactionID]; ok {
-			cp := found
-			ch = &cp
-		}
-	}
-	if ch == nil && a.defaultAllyChar != nil {
+	if preferAlly {
 		side = "ally"
-		ch = a.defaultAllyChar
+		if explicitChar != nil {
+			ch = explicitChar
+		}
+		if ch == nil && a.defaultAllyChar != nil {
+			ch = a.defaultAllyChar
+		}
+	} else {
+		if chosen.CommanderID != nil {
+			side = "enemy"
+			if cid, ok := a.cmdToCharID[*chosen.CommanderID]; ok {
+				if found, ok2 := a.charsByID[cid]; ok2 {
+					cp := found
+					ch = &cp
+				}
+			}
+		} else if commanderID > 0 && chosen.FactionID != nil {
+			side = "enemy"
+			if cid, ok := a.cmdToCharID[commanderID]; ok {
+				if found, ok2 := a.charsByID[cid]; ok2 {
+					cp := found
+					ch = &cp
+				}
+			}
+		}
+		if ch == nil && explicitChar != nil {
+			side = "enemy"
+			ch = explicitChar
+		}
+		if ch == nil && chosen.FactionID != nil {
+			side = "enemy"
+			if found, ok := a.charsByFaction[*chosen.FactionID]; ok {
+				cp := found
+				ch = &cp
+			}
+		}
+		if ch == nil && a.defaultAllyChar != nil {
+			side = "ally"
+			ch = a.defaultAllyChar
+		}
 	}
 
 	ev := CommsEvent{
@@ -393,15 +468,15 @@ func CreateCampaignRoom(
 		room.campaignCustomLoadout = &sanitized
 	}
 
-	// Pre-configure 1v1 campaign arena seats: Seat 0 (Human), Seat 1 & 2 (Closed), Seat 3 (Mission Enemy Commander)
-	room.seats[1] = Seat{SeatIndex: 1, Kind: SpacePiratesArena.SeatKindClosed}
+	// Pre-configure 1v1 campaign arena seats on opposite cardinal bays:
+	// Seat 0 (North = Human), Seat 1 (South = Mission Enemy Commander), Seats 2 & 3 (East/West = Closed)
 	room.seats[2] = Seat{SeatIndex: 2, Kind: SpacePiratesArena.SeatKindClosed}
+	room.seats[3] = Seat{SeatIndex: 3, Kind: SpacePiratesArena.SeatKindClosed}
 	enemyCmdID := 0
 	if mission.EnemyCommanderID != nil {
 		enemyCmdID = *mission.EnemyCommanderID
 	}
-	diff := parseAIDifficultyString(ov.AIDifficulty)
-	room.configureAISeatLocked(3, diff, "", enemyCmdID)
+	room.configureAISeatLocked(1, SpacePiratesArena.AIDifficultyTactician, "", enemyCmdID)
 	room.mu.Unlock()
 
 	roomsMu.Lock()

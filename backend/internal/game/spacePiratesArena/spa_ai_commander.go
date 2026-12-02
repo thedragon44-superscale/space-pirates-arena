@@ -9,42 +9,13 @@ import (
 	"space-pirates-arena-server/internal/models"
 )
 
-// effectiveDeployProfile returns the seat's authored AI Commander DeployProfile,
-// scaled by DB-configured AIDifficulty interval multipliers, or synthesizes a balanced fallback.
+// effectiveDeployProfile returns the seat's authored AI Commander DeployProfile directly,
+// governed strictly by the character's configured deploy/commander tuning (no global difficulty override).
 func (r *ArenaRoom) effectiveDeployProfile(seat *Seat) models.AIDeployProfile {
-	tuning := models.NormalizeSPATuningConfig(r.config.Ruleset.Tuning)
-	diffMult := tuning.TacticianIntervalMult
-	switch seat.AIDifficulty {
-	case SpacePiratesArena.AIDifficultyRecruit:
-		diffMult = tuning.RecruitIntervalMult
-	case SpacePiratesArena.AIDifficultyCorsair:
-		diffMult = tuning.CorsairIntervalMult
-	}
 	if seat.AIDeployProfile != nil {
-		prof := models.NormalizeAIDeployProfile(*seat.AIDeployProfile)
-		prof.DecisionIntervalSec = math.Max(0.25, math.Min(15.0, prof.DecisionIntervalSec*diffMult))
-		return prof
+		return models.NormalizeAIDeployProfile(*seat.AIDeployProfile)
 	}
-	prof := models.DefaultAIDeployProfile()
-	switch seat.AIDifficulty {
-	case SpacePiratesArena.AIDifficultyRecruit:
-		prof.DecisionIntervalSec = 2.3 * diffMult
-		prof.MinHarvesters = 1
-		prof.MaxHarvesters = 2
-		prof.DeployTempo = "swarm_stream"
-	case SpacePiratesArena.AIDifficultyCorsair:
-		prof.DecisionIntervalSec = 0.85 * diffMult
-		prof.MinHarvesters = 2
-		prof.MaxHarvesters = 4
-		prof.DeployTempo = "adaptive"
-		prof.LeaderSuppressionPct = 65
-	default: // Tactician
-		prof.DecisionIntervalSec = 1.4 * diffMult
-		prof.MinHarvesters = 2
-		prof.MaxHarvesters = 3
-		prof.DeployTempo = "adaptive"
-	}
-	return models.NormalizeAIDeployProfile(prof)
+	return models.DefaultAIDeployProfile()
 }
 
 // stepAICommanders executes strategic deployment decisions for all AI-controlled seats.

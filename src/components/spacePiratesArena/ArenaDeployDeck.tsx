@@ -1,5 +1,6 @@
 // src/components/spacePiratesArena/ArenaDeployDeck.tsx
-import React, { useEffect, useMemo } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
+import { ARENA_SEAT_COLORS } from '../../config/arenaSeats';
 import { useSettingsStore } from '../../config/settingsStore';
 import {
   SPAConnectionStatus,
@@ -18,7 +19,6 @@ import {
   getUnitSpriteUrl,
 } from '../../utils/unitFormatting';
 import { IconBook, IconShield, IconSliders } from '../common/TacticalIcons';
-import { ARENA_SEAT_COLORS } from './ArenaViewport';
 
 export interface ArenaDeployDeckProps {
   status: SPAConnectionStatus;
@@ -36,7 +36,7 @@ export interface ArenaDeployDeckProps {
 const SQUAD_SLOTS = [1, 2, 3, 4] as const;
 const SQUAD_KEYS = ['Q', 'W', 'E', 'R'] as const;
 
-export const ArenaDeployDeck: React.FC<ArenaDeployDeckProps> = ({
+export const ArenaDeployDeck: React.FC<ArenaDeployDeckProps> = React.memo(({
   status,
   hud,
   mySeat,
@@ -49,6 +49,7 @@ export const ArenaDeployDeck: React.FC<ArenaDeployDeckProps> = ({
   onOpenMenu,
 }) => {
   const audioMuted = useSettingsStore((s) => s.audioMuted);
+  const matchDialogueEnabled = useSettingsStore((s) => s.matchDialogueEnabled);
   const setSetting = useSettingsStore((s) => s.setSetting);
 
   const seatColor = mySeat ? ARENA_SEAT_COLORS[mySeat.seatIndex] || '#22d3ee' : '#64748b';
@@ -82,34 +83,57 @@ export const ArenaDeployDeck: React.FC<ArenaDeployDeckProps> = ({
       });
   }, [config?.units, allowedUnitClassIds]);
 
+  // Keep latest combat values in a ref so window keydown listener is never re-bound on capital ticks
+  const hotkeyRef = useRef({
+    canCommand,
+    activeLoadout,
+    deployableUnits,
+    resCurrent,
+    shipCount,
+    shipCap,
+    onDeploySquad,
+    onDeployUnit,
+  });
+  hotkeyRef.current = {
+    canCommand,
+    activeLoadout,
+    deployableUnits,
+    resCurrent,
+    shipCount,
+    shipCap,
+    onDeploySquad,
+    onDeployUnit,
+  };
+
   // Squad hotkeys (Q/W/E/R) + Individual unit hotkeys (1–9)
   useEffect(() => {
-    if (!canCommand) return;
     const onKeyDown = (e: KeyboardEvent) => {
+      const st = hotkeyRef.current;
+      if (!st.canCommand) return;
       const target = e.target as HTMLElement | null;
       if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
 
       const upper = e.key.toUpperCase();
       const sqIdx = SQUAD_KEYS.indexOf(upper as (typeof SQUAD_KEYS)[number]);
-      if (sqIdx >= 0 && activeLoadout) {
+      if (sqIdx >= 0 && st.activeLoadout) {
         const slotNum = SQUAD_SLOTS[sqIdx];
-        const sq = activeLoadout.squads.find((s) => s.id === slotNum);
-        if (sq) onDeploySquad(sq.id);
+        const sq = st.activeLoadout.squads.find((s) => s.id === slotNum);
+        if (sq) st.onDeploySquad(sq.id);
         return;
       }
 
       if (e.key >= '1' && e.key <= '9') {
         const unitIdx = Number(e.key) - 1;
-        const unit = deployableUnits[unitIdx];
-        if (unit && resCurrent >= unit.resourceCost && shipCount + 1 <= shipCap) {
-          onDeployUnit(unit.unitClass);
+        const unit = st.deployableUnits[unitIdx];
+        if (unit && st.resCurrent >= unit.resourceCost && st.shipCount + 1 <= st.shipCap) {
+          st.onDeployUnit(unit.unitClass);
         }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [canCommand, activeLoadout, deployableUnits, resCurrent, shipCount, shipCap, onDeploySquad, onDeployUnit]);
+  }, []);
 
   const hasTimeLimit = hud.matchTimeRemainingSec >= 0;
   const displaySec = hasTimeLimit
@@ -121,7 +145,7 @@ export const ArenaDeployDeck: React.FC<ArenaDeployDeckProps> = ({
   const timerUrgent = hasTimeLimit && displaySec <= 30;
 
   return (
-    <div className="relative w-full shrink-0 bg-[#070b15]/94 backdrop-blur-xl border-t border-white/[0.09] px-4 py-2 text-slate-100 select-none z-30 shadow-[0_-12px_36px_rgba(0,0,0,0.55)]">
+    <div className="relative w-full shrink-0 bg-[#070b15]/96 border-t border-white/[0.09] px-4 py-2 text-slate-100 select-none z-30 shadow-[0_-12px_36px_rgba(0,0,0,0.55)]">
       <div className="pointer-events-none absolute top-0 left-0 right-0 h-[1px] bg-gradient-to-r from-cyan-400/35 via-amber-400/40 to-cyan-400/35" />
 
       {/* Pinned Top Status Bar */}
@@ -159,33 +183,58 @@ export const ArenaDeployDeck: React.FC<ArenaDeployDeckProps> = ({
           </span>
         </div>
 
-        <div className="flex-1 max-w-xl flex items-center gap-2.5">
-          <span className="text-[10px] font-mono font-bold uppercase tracking-[0.14em] text-amber-300 shrink-0">
-            Victory Meter
-          </span>
-          <div className="flex-1 h-2.5 rounded-full bg-[#040814] border border-white/10 overflow-hidden p-[1px]">
-            <div
-              className="h-full rounded-full transition-all duration-150"
-              style={{
-                width: `${resPct}%`,
-                background:
-                  resPct >= 75
-                    ? 'linear-gradient(90deg, #facc15, #f97316)'
-                    : `linear-gradient(90deg, ${seatColor}, #38bdf8)`,
-              }}
-            />
+        {mySeat ? (
+          <div className="flex-1 max-w-xl flex items-center gap-2.5">
+            <span className="text-[10px] font-mono font-bold uppercase tracking-[0.14em] text-amber-300 shrink-0">
+              Victory Meter
+            </span>
+            <div className="flex-1 h-2.5 rounded-full bg-[#040814] border border-white/10 overflow-hidden p-[1px]">
+              <div
+                className="h-full rounded-full transition-all duration-150"
+                style={{
+                  width: `${resPct}%`,
+                  background:
+                    resPct >= 75
+                      ? 'linear-gradient(90deg, #facc15, #f97316)'
+                      : `linear-gradient(90deg, ${seatColor}, #38bdf8)`,
+                }}
+              />
+            </div>
+            <span className="text-xs font-mono font-bold text-amber-300 shrink-0 min-w-[132px] text-right">
+              ${resCurrent.toLocaleString()} / ${resMax.toLocaleString()}
+              {mySeat.inTransitCargo > 0 && (
+                <span className="text-emerald-300 ml-1">
+                  (+${mySeat.inTransitCargo.toLocaleString()})
+                </span>
+              )}
+            </span>
           </div>
-          <span className="text-xs font-mono font-bold text-amber-300 shrink-0 min-w-[132px] text-right">
-            ${resCurrent.toLocaleString()} / ${resMax.toLocaleString()}
-            {mySeat && mySeat.inTransitCargo > 0 && (
-              <span className="text-emerald-300 ml-1">
-                (+${mySeat.inTransitCargo.toLocaleString()})
-              </span>
-            )}
-          </span>
-        </div>
+        ) : (
+          <div className="flex-1 max-w-xl flex items-center justify-center">
+            <span className="px-3 py-0.5 rounded-full bg-violet-500/15 border border-violet-400/40 text-violet-200 text-[10px] font-mono font-bold uppercase tracking-[0.16em]">
+              Observer Mode · All-Bot Showcase
+            </span>
+          </div>
+        )}
 
         <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setSetting('matchDialogueEnabled', !matchDialogueEnabled)}
+            title={
+              matchDialogueEnabled
+                ? 'Disable Mid-Battle Dialogue & Comms Voice'
+                : 'Enable Mid-Battle Dialogue & Comms Voice'
+            }
+            className={`px-2 py-1 rounded-lg border text-[10px] font-mono font-semibold uppercase cursor-pointer transition ${
+              matchDialogueEnabled
+                ? 'bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-400/40 text-emerald-200'
+                : 'bg-slate-800/80 hover:bg-slate-700/80 border-white/15 text-slate-400'
+            }`}
+          >
+            {matchDialogueEnabled ? 'Comms On' : 'Comms Off'}
+          </button>
+
           <button
             type="button"
             onClick={() => setSetting('audioMuted', !audioMuted)}
@@ -344,4 +393,4 @@ export const ArenaDeployDeck: React.FC<ArenaDeployDeckProps> = ({
       </div>
     </div>
   );
-};
+});

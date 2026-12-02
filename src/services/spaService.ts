@@ -1,5 +1,6 @@
 // src/services/spaService.ts
 import { getApiBaseUrl } from '../config';
+import type { NarrativeCharacter } from './campaignService';
 import { getAuthHeaders } from './walletService';
 
 export interface SPUnitTemplateSummary {
@@ -686,6 +687,7 @@ export interface LoreAISnapshot {
   navies: LoreNavy[];
   ranks: LoreNavalRank[];
   commanders: SPAAICommander[];
+  characters?: NarrativeCharacter[];
 }
 
 export function defaultAIDeployProfile(): AIDeployProfile {
@@ -716,6 +718,7 @@ export async function fetchSPALoreAI(includeDisabled = false): Promise<LoreAISna
     navies: Array.isArray(data.navies) ? data.navies : [],
     ranks: Array.isArray(data.ranks) ? data.ranks : [],
     commanders: Array.isArray(data.commanders) ? data.commanders : [],
+    characters: Array.isArray(data.characters) ? data.characters : [],
   };
 }
 

@@ -1,6 +1,7 @@
 // src/components/spacePiratesArena/ArenaLobbyView.tsx
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { CARDINAL_SEATS } from '../../config/arenaSeats';
 import { useSettingsStore } from '../../config/settingsStore';
 import {
   SPAConnectionStatus,
@@ -11,6 +12,7 @@ import {
   SPASeatSnapshot,
   SeatKind,
 } from '../../parsers/spacePiratesArenaCodec';
+import type { NarrativeCharacter } from '../../services/campaignService';
 import { MapDefinition } from '../../services/mapService';
 import {
   LoreAISnapshot,
@@ -20,8 +22,7 @@ import {
   SPARoomSummary,
   fetchSPARooms,
 } from '../../services/spaService';
-import { ARENA_SEAT_COLORS } from './ArenaViewport';
-import { ArenaDockingCard } from './ArenaDockingCard';
+import { resolveNarrativeMediaUrl } from '../../utils/mediaUrl';
 import {
   IconBook,
   IconCheck,
@@ -30,6 +31,7 @@ import {
   IconMap,
   IconRefresh,
 } from '../common/TacticalIcons';
+import { ArenaDockingCard } from './ArenaDockingCard';
 
 export interface ArenaLobbyViewProps {
   playerId: number;
@@ -54,7 +56,8 @@ export interface ArenaLobbyViewProps {
     kind: SeatKind,
     difficulty?: AIDifficulty,
     presetKey?: string,
-    aiCommanderId?: number
+    aiCommanderId?: number,
+    characterId?: number
   ) => void;
   onSetMap?: (mapId: number) => void;
   onOpenMapPicker?: () => void;
@@ -66,12 +69,42 @@ export interface ArenaLobbyViewProps {
   onExitToMenu: () => void;
 }
 
-const SEAT_CORNERS = ['NW · Seat 1', 'NE · Seat 2', 'SW · Seat 3', 'SE · Seat 4'];
-const AI_DIFFICULTY_OPTIONS: Array<{ val: AIDifficulty; label: string }> = [
-  { val: AIDifficulty.Recruit, label: 'Recruit' },
-  { val: AIDifficulty.Tactician, label: 'Tactician' },
-  { val: AIDifficulty.Corsair, label: 'Corsair' },
-];
+interface RosterCharacterOption {
+  key: string;
+  displayName: string;
+  subtitle: string;
+  bio: string;
+  accentColor: string;
+  portraitUrl: string;
+  characterId: number;
+  commanderId: number;
+  commander: SPAAICommander | null;
+}
+
+function getCharacterPortraitUrl(ch: NarrativeCharacter | null | undefined): string {
+  if (!ch) return '';
+  const neutral = ch.expressions?.find(
+    (e) => e.expressionTag.toLowerCase() === 'neutral' && e.spritePath
+  );
+  if (neutral?.spritePath) return resolveNarrativeMediaUrl(neutral.spritePath);
+  const first = ch.expressions?.find((e) => Boolean(e.spritePath));
+  if (first?.spritePath) return resolveNarrativeMediaUrl(first.spritePath);
+  if (ch.portraitBasePath) {
+    return resolveNarrativeMediaUrl(`${ch.portraitBasePath.replace(/\/+$/, '')}/neutral.svg`);
+  }
+  return '';
+}
+
+function matchCharacterForCommander(
+  cmd: SPAAICommander,
+  characters: NarrativeCharacter[]
+): NarrativeCharacter | null {
+  const norm = cmd.name.trim().toLowerCase();
+  const slug = norm.replace(/\s+/g, '_');
+  const bySlug = characters.find((c) => c.slug.toLowerCase() === slug);
+  if (bySlug) return bySlug;
+  return characters.find((c) => c.name.toLowerCase().includes(norm)) || null;
+}
 
 export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
   playerId,
@@ -100,13 +133,14 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
   onStartMatch,
   onExitToMenu,
 }) => {
-  const [commanderPickerSeatIdx, setCommanderPickerSeatIdx] = useState<number | null>(null);
+  const [characterPickerSeatIdx, setCharacterPickerSeatIdx] = useState<number | null>(null);
   const [roomBrowserOpen, setRoomBrowserOpen] = useState<boolean>(false);
   const [openRooms, setOpenRooms] = useState<SPARoomSummary[]>([]);
   const [loadingRooms, setLoadingRooms] = useState<boolean>(false);
   const [roomBusy, setRoomBusy] = useState<boolean>(false);
 
   const audioMuted = useSettingsStore((s) => s.audioMuted);
+  const matchDialogueEnabled = useSettingsStore((s) => s.matchDialogueEnabled);
   const setSetting = useSettingsStore((s) => s.setSetting);
 
   const loadOpenRooms = useCallback(async () => {
@@ -132,16 +166,21 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
   }, [roomBrowserOpen, loadOpenRooms]);
 
   useEffect(() => {
-    if (commanderPickerSeatIdx === null) return;
+    if (characterPickerSeatIdx === null) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setCommanderPickerSeatIdx(null);
+      if (e.key === 'Escape') setCharacterPickerSeatIdx(null);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [commanderPickerSeatIdx]);
+  }, [characterPickerSeatIdx]);
 
   const enabledCommanders = useMemo<SPAAICommander[]>(
     () => (loreAI?.commanders || []).filter((c) => c.isEnabled),
+    [loreAI]
+  );
+
+  const narrativeCharacters = useMemo<NarrativeCharacter[]>(
+    () => loreAI?.characters || [],
     [loreAI]
   );
 
@@ -150,6 +189,65 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
     for (const c of enabledCommanders) map.set(c.commanderId, c);
     return map;
   }, [enabledCommanders]);
+
+  const characterById = useMemo(() => {
+    const map = new Map<number, NarrativeCharacter>();
+    for (const c of narrativeCharacters) map.set(c.id, c);
+    return map;
+  }, [narrativeCharacters]);
+
+  const aiRosterOptions = useMemo<RosterCharacterOption[]>(() => {
+    return enabledCommanders.map((cmd) => {
+      const matchedChar = matchCharacterForCommander(cmd, narrativeCharacters);
+      return {
+        key: `cmd-${cmd.commanderId}`,
+        displayName: `${cmd.rankAbbr ? `${cmd.rankAbbr} ` : ''}${cmd.name}`,
+        subtitle: [cmd.navyName || 'Independent Fleet', cmd.nationName, cmd.planetName]
+          .filter(Boolean)
+          .join(' · '),
+        bio: cmd.bio || '',
+        accentColor: cmd.navyAccentColor || '#38bdf8',
+        portraitUrl: getCharacterPortraitUrl(matchedChar),
+        characterId: matchedChar?.id ?? 0,
+        commanderId: cmd.commanderId,
+        commander: cmd,
+      };
+    });
+  }, [enabledCommanders, narrativeCharacters]);
+
+  // Human character roster includes cast characters (e.g., Capt. Mara Vey) plus all naval commanders
+  const humanRosterOptions = useMemo<RosterCharacterOption[]>(() => {
+    const out: RosterCharacterOption[] = [];
+    const linkedCharIds = new Set<number>();
+
+    // Lead with narrative-only cast characters (like protagonist Capt. Mara Vey)
+    for (const ch of narrativeCharacters) {
+      const matchedCmd = enabledCommanders.find(
+        (cmd) => matchCharacterForCommander(cmd, [ch]) !== null
+      );
+      if (!matchedCmd) {
+        linkedCharIds.add(ch.id);
+        out.push({
+          key: `char-${ch.id}`,
+          displayName: ch.name,
+          subtitle: `${ch.frameStyle.toUpperCase()} · Narrative Cast`,
+          bio: 'Assigned as your commander persona for live match dialogue & comms.',
+          accentColor: '#22d3ee',
+          portraitUrl: getCharacterPortraitUrl(ch),
+          characterId: ch.id,
+          commanderId: 0,
+          commander: null,
+        });
+      }
+    }
+
+    for (const opt of aiRosterOptions) {
+      if (opt.characterId > 0) linkedCharIds.add(opt.characterId);
+      out.push(opt);
+    }
+
+    return out;
+  }, [narrativeCharacters, enabledCommanders, aiRosterOptions]);
 
   const selectedMap = useMemo(
     () => arenaMaps.find((m) => m.id === hud.mapId) || null,
@@ -164,10 +262,11 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
     (s) => s.kind === SeatKind.AI && s.aiCommanderId <= 0
   );
   const hasAnyHumanSeated = hud.seats.some((s) => s.occupied && s.kind === SeatKind.Human);
+  const isAllBotLobby = !hasAnyHumanSeated && readySeatCount > 0;
   const canManageSeats = isHost || !hasAnyHumanSeated;
   const minPlayers = Math.max(1, config.ruleset.minPlayersToStart || 2);
   const canStart =
-    isHost &&
+    canManageSeats &&
     hasValidArenaMap &&
     !hasUnassignedAI &&
     readySeatCount >= minPlayers &&
@@ -176,18 +275,21 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
   const startBlockers = useMemo<string[]>(() => {
     const reasons: string[] = [];
     if (status !== 'connected') reasons.push('Connecting to Arena server');
-    if (!mySeat) reasons.push('Take a seat');
-    else if (!isHost) reasons.push('Waiting for Host');
+    if (!canManageSeats) reasons.push('Waiting for Host');
     if (!hasValidArenaMap) reasons.push('Choose an Arena map');
-    if (hasUnassignedAI) reasons.push('Assign AI Commander to every AI seat');
+    if (hasUnassignedAI) reasons.push('Assign commander to every AI seat');
     if (readySeatCount < minPlayers) {
       reasons.push(`Need at least ${minPlayers} ready commanders (${readySeatCount}/${minPlayers})`);
     }
     return reasons;
-  }, [status, mySeat, isHost, hasValidArenaMap, hasUnassignedAI, readySeatCount, minPlayers]);
+  }, [status, canManageSeats, hasValidArenaMap, hasUnassignedAI, readySeatCount, minPlayers]);
 
   const pickerSeat =
-    commanderPickerSeatIdx !== null ? hud.seats[commanderPickerSeatIdx] || null : null;
+    characterPickerSeatIdx !== null ? hud.seats[characterPickerSeatIdx] || null : null;
+  const pickerSeatMeta =
+    characterPickerSeatIdx !== null ? CARDINAL_SEATS[characterPickerSeatIdx] || null : null;
+  const pickerIsHuman = Boolean(pickerSeat?.occupied && pickerSeat.kind === SeatKind.Human);
+  const pickerOptions = pickerIsHuman ? humanRosterOptions : aiRosterOptions;
 
   return (
     <div className="fixed inset-0 w-screen h-screen bg-[#050811] text-slate-100 flex flex-col overflow-hidden select-none">
@@ -237,6 +339,19 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
 
           <button
             type="button"
+            onClick={() => setSetting('matchDialogueEnabled', !matchDialogueEnabled)}
+            title="Toggle Mid-Battle Comms Dialogue & Voice"
+            className={`px-3 py-2 rounded-xl border text-xs font-mono uppercase cursor-pointer transition ${
+              matchDialogueEnabled
+                ? 'bg-emerald-500/14 hover:bg-emerald-500/24 border-emerald-400/40 text-emerald-200'
+                : 'bg-white/[0.04] hover:bg-white/[0.09] border-white/10 text-slate-400'
+            }`}
+          >
+            {matchDialogueEnabled ? 'Comms On' : 'Comms Off'}
+          </button>
+
+          <button
+            type="button"
             onClick={() => setSetting('audioMuted', !audioMuted)}
             className={`px-3 py-2 rounded-xl border text-xs font-mono uppercase cursor-pointer transition ${
               audioMuted
@@ -259,7 +374,7 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
 
       <main className="flex-1 min-h-0 overflow-y-auto p-6">
         <div className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* Left Card: 4-Corner Seat Setup */}
+          {/* Left Card: Cardinal Seat Setup (North, South, East, West) */}
           <div className="lg:col-span-5 p-5 rounded-2xl bg-white/[0.03] border border-white/[0.08] flex flex-col justify-between gap-5">
             <div>
               <div className="flex items-center justify-between mb-4">
@@ -271,8 +386,15 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
                     {roomId || 'Connecting...'}
                   </h2>
                 </div>
-                <div className="text-xs font-mono text-slate-300">
-                  Seats Ready: <strong className="text-cyan-300">{readySeatCount}</strong> / 4
+                <div className="flex flex-col items-end gap-1">
+                  <div className="text-xs font-mono text-slate-300">
+                    Seats Ready: <strong className="text-cyan-300">{readySeatCount}</strong> / 4
+                  </div>
+                  {isAllBotLobby && (
+                    <span className="px-2 py-0.5 rounded bg-violet-500/20 border border-violet-400/45 text-violet-200 text-[9px] font-mono font-bold uppercase tracking-wider">
+                      All-Bot Match
+                    </span>
+                  )}
                 </div>
               </div>
 
@@ -327,41 +449,76 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
                 )}
               </div>
 
+              <div className="text-[10px] font-mono uppercase tracking-wider text-slate-400 mb-2">
+                Cardinal Bays (N / S / E / W) · Click any seat card to pick a character
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                {SEAT_CORNERS.map((label, idx) => {
+                {CARDINAL_SEATS.map((seatMeta) => {
+                  const idx = seatMeta.index;
                   const seat = hud.seats[idx];
-                  const color = ARENA_SEAT_COLORS[idx];
+                  const color = seatMeta.color;
                   const isMe =
                     !!seat?.occupied &&
                     seat.kind === SeatKind.Human &&
                     seat.playerId === playerId;
-                  const canConfigure =
-                    canManageSeats && !(seat?.occupied && seat.kind === SeatKind.Human);
-                  const canClear =
-                    canManageSeats && !isMe && (!!seat?.occupied || seat?.kind === SeatKind.Closed);
+                  const canConfigureMode = canManageSeats;
+                  const canOpenCharacterPicker = Boolean(
+                    seat && (isMe || (canManageSeats && !(seat.occupied && seat.kind === SeatKind.Human && !isMe)))
+                  );
+
                   const assignedCmd =
-                    seat?.kind === SeatKind.AI && seat.aiCommanderId > 0
+                    seat && seat.aiCommanderId > 0
                       ? commanderById.get(seat.aiCommanderId) || null
                       : null;
+                  const assignedChar =
+                    (seat && seat.characterId > 0 ? characterById.get(seat.characterId) : null) ||
+                    (assignedCmd ? matchCharacterForCommander(assignedCmd, narrativeCharacters) : null);
+                  const portraitUrl = getCharacterPortraitUrl(assignedChar);
+
                   const isUnassignedAI = seat?.kind === SeatKind.AI && seat.aiCommanderId <= 0;
                   const isSeatReady = !!seat?.occupied && !isUnassignedAI;
 
+                  const assignedPersonaLabel = assignedChar
+                    ? assignedChar.name
+                    : assignedCmd
+                    ? `${assignedCmd.rankAbbr ? `${assignedCmd.rankAbbr} ` : ''}${assignedCmd.name}`
+                    : null;
+
                   return (
                     <div
-                      key={idx}
-                      className="p-4 rounded-xl bg-[#070c18]/90 border flex flex-col gap-3"
+                      key={seatMeta.key}
+                      role={canOpenCharacterPicker ? 'button' : undefined}
+                      tabIndex={canOpenCharacterPicker ? 0 : undefined}
+                      onClick={() => {
+                        if (canOpenCharacterPicker) {
+                          setCharacterPickerSeatIdx(idx);
+                        }
+                      }}
+                      onKeyDown={(e) => {
+                        if (canOpenCharacterPicker && (e.key === 'Enter' || e.key === ' ')) {
+                          e.preventDefault();
+                          setCharacterPickerSeatIdx(idx);
+                        }
+                      }}
+                      className={`p-3.5 rounded-xl bg-[#070c18]/90 border flex flex-col gap-2.5 transition ${
+                        canOpenCharacterPicker
+                          ? 'cursor-pointer hover:bg-[#0b1326] hover:border-cyan-300/75'
+                          : ''
+                      }`}
                       style={{
                         borderColor: isSeatReady
                           ? `${color}88`
                           : isUnassignedAI
-                          ? 'rgba(251,191,36,0.4)'
+                          ? 'rgba(251,191,36,0.45)'
                           : 'rgba(255,255,255,0.09)',
                       }}
                     >
-                      <div className="flex items-center justify-between">
+                      {/* Cardinal Header */}
+                      <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
                           <span
-                            className="w-2.5 h-2.5 rounded-full"
+                            className="w-5 h-5 rounded-md flex items-center justify-center text-[10px] font-mono font-extrabold text-slate-950 shrink-0"
                             style={{
                               backgroundColor: isSeatReady
                                 ? color
@@ -369,9 +526,11 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
                                 ? '#f59e0b'
                                 : '#475569',
                             }}
-                          />
-                          <span className="font-mono text-xs font-bold uppercase text-slate-300">
-                            {label}
+                          >
+                            {seatMeta.shortLabel}
+                          </span>
+                          <span className="font-mono text-xs font-bold uppercase text-slate-200">
+                            {seatMeta.label}
                           </span>
                         </div>
                         {isMe && (
@@ -382,61 +541,106 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
                             YOU{isHost ? ' · HOST' : ''}
                           </span>
                         )}
+                        {!isMe && seat?.kind === SeatKind.AI && (
+                          <span className="px-1.5 py-0.5 rounded bg-slate-700/80 text-slate-200 text-[9px] font-mono font-bold uppercase">
+                            AI
+                          </span>
+                        )}
                       </div>
 
+                      {/* Character Identity / Commander Preview (One-Click Picker Target) */}
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-11 h-12 rounded-lg overflow-hidden border border-white/10 bg-[#040814] shrink-0 flex items-center justify-center">
+                          {portraitUrl ? (
+                            <img
+                              src={portraitUrl}
+                              alt={assignedPersonaLabel || seatMeta.label}
+                              className="w-full h-full object-cover object-top"
+                              draggable={false}
+                            />
+                          ) : (
+                            <span
+                              className="text-[10px] font-mono font-bold uppercase"
+                              style={{ color: isSeatReady ? color : '#64748b' }}
+                            >
+                              {seatMeta.shortLabel}
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="min-w-0 flex-1">
+                          <div
+                            className={`text-sm font-display font-bold truncate ${
+                              isUnassignedAI ? 'text-amber-300' : 'text-white'
+                            }`}
+                          >
+                            {seat?.kind === SeatKind.AI
+                              ? assignedCmd
+                                ? `${assignedCmd.rankAbbr ? `${assignedCmd.rankAbbr} ` : ''}${
+                                    assignedCmd.name
+                                  }`
+                                : seat.aiCommanderId > 0
+                                ? seat.username
+                                : 'Click to Pick Commander'
+                              : seat?.occupied
+                              ? seat.username
+                              : seat?.kind === SeatKind.Human
+                              ? 'Open Human Bay'
+                              : 'Closed Bay'}
+                          </div>
+
+                          <div className="text-[10px] font-mono truncate mt-0.5">
+                            {seat?.kind === SeatKind.Human && seat.occupied ? (
+                              assignedPersonaLabel ? (
+                                <span className="text-cyan-300">
+                                  Persona: {assignedPersonaLabel}
+                                </span>
+                              ) : (
+                                <span className="text-slate-400">
+                                  {isMe ? 'Click card to choose character' : 'Default Corsair XO'}
+                                </span>
+                              )
+                            ) : seat?.kind === SeatKind.AI && assignedCmd ? (
+                              <span className="text-amber-300">
+                                {assignedCmd.navyName || 'Independent'} ·{' '}
+                                {assignedCmd.deployProfile?.openingDoctrine || 'balanced'}
+                              </span>
+                            ) : canOpenCharacterPicker ? (
+                              <span className="text-slate-400">Click card to assign bot</span>
+                            ) : (
+                              <span className="text-slate-500">—</span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Quick Action Buttons (stopPropagation so card click stays clean) */}
                       <div
-                        className={`text-sm font-display font-bold truncate ${
-                          isUnassignedAI ? 'text-amber-300' : 'text-white'
-                        }`}
+                        className="flex flex-col gap-1.5 pt-2 border-t border-white/[0.07]"
+                        onClick={(e) => e.stopPropagation()}
                       >
-                        {seat?.kind === SeatKind.AI
-                          ? assignedCmd
-                            ? `${assignedCmd.rankAbbr ? `${assignedCmd.rankAbbr} ` : ''}${
-                                assignedCmd.name
-                              }`
-                            : seat.aiCommanderId > 0
-                            ? seat.username
-                            : 'No AI Commander Selected'
-                          : seat?.occupied
-                          ? seat.username
-                          : seat?.kind === SeatKind.Human
-                          ? 'Open Human Slot'
-                          : 'Closed Corner'}
-                      </div>
+                        {!mySeat && seat && !seat.occupied && seat.kind === SeatKind.Human && (
+                          <button
+                            type="button"
+                            onClick={() => onJoinSeat(idx)}
+                            className="w-full px-3 py-1.5 rounded-lg font-display text-xs font-bold uppercase text-slate-950 cursor-pointer"
+                            style={{ backgroundColor: color }}
+                          >
+                            Take {seatMeta.label} Seat
+                          </button>
+                        )}
 
-                      {!mySeat && seat && !seat.occupied && seat.kind === SeatKind.Human && (
-                        <button
-                          type="button"
-                          onClick={() => onJoinSeat(idx)}
-                          className="px-3 py-1.5 rounded-lg font-display text-xs font-bold uppercase text-slate-950 cursor-pointer"
-                          style={{ backgroundColor: color }}
-                        >
-                          Take Seat
-                        </button>
-                      )}
+                        {isMe && (
+                          <button
+                            type="button"
+                            onClick={onLeaveSeat}
+                            className="w-full px-3 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/40 text-rose-200 font-display text-[11px] font-bold uppercase tracking-wider cursor-pointer transition"
+                          >
+                            Leave Seat (Spectate)
+                          </button>
+                        )}
 
-                      {isMe && (
-                        <button
-                          type="button"
-                          onClick={onLeaveSeat}
-                          className="px-3 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/40 text-rose-200 font-display text-xs font-bold uppercase tracking-wider cursor-pointer transition"
-                        >
-                          Leave Seat
-                        </button>
-                      )}
-
-                      {canClear && (
-                        <button
-                          type="button"
-                          onClick={() => onConfigureSeat(idx, SeatKind.Human)}
-                          className="px-3 py-1.5 rounded-lg bg-slate-800/80 hover:bg-rose-500/20 border border-white/10 hover:border-rose-400/40 text-slate-300 hover:text-rose-200 font-display text-xs font-bold uppercase tracking-wider cursor-pointer transition"
-                        >
-                          Clear Seat
-                        </button>
-                      )}
-
-                      {canConfigure && seat && (
-                        <div className="flex flex-col gap-2 pt-2 border-t border-white/[0.07]">
+                        {canConfigureMode && seat && (
                           <div className="grid grid-cols-3 gap-1">
                             {(
                               [
@@ -448,109 +652,33 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
                               <button
                                 key={opt.l}
                                 type="button"
-                                onClick={() =>
+                                onClick={() => {
+                                  if (opt.k === SeatKind.AI && seat.aiCommanderId <= 0) {
+                                    // Immediately open character picker for one-step AI assignment
+                                    setCharacterPickerSeatIdx(idx);
+                                    return;
+                                  }
                                   onConfigureSeat(
                                     idx,
                                     opt.k,
                                     undefined,
                                     '',
-                                    opt.k === SeatKind.AI ? seat.aiCommanderId : 0
-                                  )
-                                }
-                                className={`py-1 rounded text-[10px] font-mono font-bold uppercase cursor-pointer border ${
+                                    opt.k === SeatKind.AI ? seat.aiCommanderId : 0,
+                                    opt.k === SeatKind.AI ? seat.characterId : 0
+                                  );
+                                }}
+                                className={`py-1 rounded text-[10px] font-mono font-bold uppercase cursor-pointer border transition ${
                                   seat.kind === opt.k
                                     ? 'bg-cyan-500/25 border-cyan-400 text-cyan-200'
-                                    : 'bg-white/[0.03] border-white/10 text-slate-400'
+                                    : 'bg-white/[0.03] border-white/10 text-slate-400 hover:text-slate-200'
                                 }`}
                               >
                                 {opt.l}
                               </button>
                             ))}
                           </div>
-
-                          {seat.kind === SeatKind.AI && (
-                            <div className="flex flex-col gap-1.5">
-                              {/* DB-scaled AI Difficulty selector */}
-                              <div className="grid grid-cols-3 gap-1">
-                                {AI_DIFFICULTY_OPTIONS.map((opt) => (
-                                  <button
-                                    key={opt.label}
-                                    type="button"
-                                    onClick={() =>
-                                      onConfigureSeat(
-                                        idx,
-                                        SeatKind.AI,
-                                        opt.val,
-                                        seat.aiPresetKey,
-                                        seat.aiCommanderId
-                                      )
-                                    }
-                                    className={`py-0.5 rounded text-[9px] font-mono uppercase cursor-pointer border ${
-                                      seat.aiDifficulty === opt.val
-                                        ? 'bg-amber-500/25 border-amber-400/70 text-amber-200 font-bold'
-                                        : 'bg-white/[0.02] border-white/[0.08] text-slate-400 hover:text-slate-200'
-                                    }`}
-                                  >
-                                    {opt.label}
-                                  </button>
-                                ))}
-                              </div>
-
-                              {assignedCmd ? (
-                                <div className="p-2 rounded-lg bg-[#040814]/80 border border-cyan-400/30 flex items-center justify-between gap-2">
-                                  <div className="min-w-0">
-                                    <div className="text-[11px] font-display font-bold uppercase text-white truncate">
-                                      {assignedCmd.rankAbbr ? `${assignedCmd.rankAbbr} ` : ''}
-                                      {assignedCmd.name}
-                                    </div>
-                                    <div className="text-[9px] font-mono text-amber-300 truncate">
-                                      {assignedCmd.navyName || 'Unassigned Navy'}
-                                      {assignedCmd.planetName
-                                        ? ` · ${assignedCmd.planetName}`
-                                        : ''}
-                                    </div>
-                                  </div>
-                                  <div className="flex items-center gap-1 shrink-0">
-                                    <button
-                                      type="button"
-                                      onClick={() => setCommanderPickerSeatIdx(idx)}
-                                      className="px-2 py-1 rounded bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/45 text-cyan-200 text-[9px] font-mono font-bold uppercase cursor-pointer"
-                                    >
-                                      Swap
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        onConfigureSeat(idx, SeatKind.AI, undefined, '', 0)
-                                      }
-                                      className="px-1.5 py-1 rounded bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-slate-400 text-[9px] font-mono uppercase cursor-pointer"
-                                      title="Clear AI Commander"
-                                    >
-                                      ✕
-                                    </button>
-                                  </div>
-                                </div>
-                              ) : (
-                                <>
-                                  <button
-                                    type="button"
-                                    onClick={() => setCommanderPickerSeatIdx(idx)}
-                                    className="w-full py-1.5 px-2.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/45 text-amber-200 font-display text-[11px] font-bold uppercase tracking-wider cursor-pointer transition"
-                                  >
-                                    Choose AI Commander
-                                  </button>
-                                  {enabledCommanders.length === 0 && (
-                                    <div className="text-[10px] font-mono text-slate-400 text-center">
-                                      No AI commanders seeded yet
-                                    </div>
-                                  )}
-                                </>
-                              )}
-                            </div>
-                          )}
-
-                        </div>
-                      )}
+                        )}
+                      </div>
                     </div>
                   );
                 })}
@@ -581,7 +709,11 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
                   onClick={onStartMatch}
                   className="px-6 py-3 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 hover:brightness-110 disabled:opacity-35 text-slate-950 font-display text-sm font-bold uppercase tracking-[0.14em] cursor-pointer transition shrink-0"
                 >
-                  {isHost ? 'Launch Arena Match' : 'Waiting for Host...'}
+                  {!canManageSeats
+                    ? 'Waiting for Host...'
+                    : isAllBotLobby
+                    ? 'Launch AI Match'
+                    : 'Launch Arena Match'}
                 </button>
               </div>
             </div>
@@ -601,12 +733,13 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
         </div>
       </main>
 
-      {/* AI Naval Commander Picker Modal */}
-      {commanderPickerSeatIdx !== null &&
+      {/* One-Click Character / Commander Roster Picker Modal (Supports both Human & AI Seats) */}
+      {characterPickerSeatIdx !== null &&
         pickerSeat &&
+        pickerSeatMeta &&
         createPortal(
           <div
-            onClick={() => setCommanderPickerSeatIdx(null)}
+            onClick={() => setCharacterPickerSeatIdx(null)}
             className="fixed inset-0 z-50 bg-[#03060d]/82 backdrop-blur-md flex items-center justify-center p-4 select-none"
           >
             <div
@@ -615,102 +748,152 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
             >
               <div className="shrink-0 px-5 py-3.5 bg-[#070b15]/92 border-b border-white/[0.08] flex items-center justify-between gap-3">
                 <div>
-                  <span className="text-[10px] font-mono uppercase tracking-[0.16em] text-amber-300 block">
-                    {SEAT_CORNERS[commanderPickerSeatIdx]} · Lore Naval Roster
+                  <span
+                    className="text-[10px] font-mono uppercase tracking-[0.16em] block font-bold"
+                    style={{ color: pickerSeatMeta.color }}
+                  >
+                    {pickerSeatMeta.label} Bay ({pickerSeatMeta.shortLabel}) ·{' '}
+                    {pickerIsHuman ? 'Human Character Identity' : 'AI Commander Roster'}
                   </span>
                   <h3 className="font-display text-lg font-bold uppercase tracking-wider text-white">
-                    Select AI Naval Commander
+                    {pickerIsHuman
+                      ? 'Choose Your Character Persona'
+                      : `Assign ${pickerSeatMeta.label} AI Commander`}
                   </h3>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setCommanderPickerSeatIdx(null)}
-                  aria-label="Close Commander Picker"
-                  className="p-1.5 rounded-lg bg-white/[0.05] hover:bg-rose-500/25 border border-white/10 text-slate-300 hover:text-rose-100 cursor-pointer transition"
-                >
-                  <IconClose size={14} />
-                </button>
+                <div className="flex items-center gap-2">
+                  {pickerIsHuman && (pickerSeat.characterId > 0 || pickerSeat.aiCommanderId > 0) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onConfigureSeat(characterPickerSeatIdx, SeatKind.Human, undefined, '', 0, 0);
+                        setCharacterPickerSeatIdx(null);
+                      }}
+                      className="px-2.5 py-1.5 rounded-lg bg-white/[0.05] hover:bg-rose-500/20 border border-white/10 text-slate-300 hover:text-rose-200 text-[10px] font-mono uppercase cursor-pointer transition"
+                    >
+                      Clear Persona
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setCharacterPickerSeatIdx(null)}
+                    aria-label="Close Character Picker"
+                    className="p-1.5 rounded-lg bg-white/[0.05] hover:bg-rose-500/25 border border-white/10 text-slate-300 hover:text-rose-100 cursor-pointer transition"
+                  >
+                    <IconClose size={14} />
+                  </button>
+                </div>
               </div>
 
               <div className="flex-1 min-h-0 overflow-y-auto casino-scroll casino-scroll-panel p-5">
-                {enabledCommanders.length === 0 ? (
+                {pickerOptions.length === 0 ? (
                   <div className="py-12 px-4 text-center rounded-xl bg-[#070c18]/75 border border-white/[0.08]">
                     <div className="font-display text-sm font-bold uppercase tracking-wider text-amber-300">
-                      No AI Naval Commanders Available
+                      No Roster Characters Available
                     </div>
                     <p className="text-xs font-mono text-slate-400 mt-1.5 max-w-md mx-auto">
-                      Seed or create enabled AI Naval Commanders in Admin &rarr; Canon Lore &amp; AI
-                      to assign them to AI seats.
+                      Seed or create enabled commanders/characters in Admin &rarr; Canon Lore &amp; AI
+                      or Campaign Builder to assign them here.
                     </p>
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {enabledCommanders.map((cmd) => {
-                      const isSelected = pickerSeat.aiCommanderId === cmd.commanderId;
-                      const squadCount = (cmd.squads || []).filter((s) => s.units.length >= 2).length;
-                      const accent = cmd.navyAccentColor || '#38bdf8';
+                    {pickerOptions.map((opt) => {
+                      const isSelected = pickerIsHuman
+                        ? (opt.characterId > 0 && pickerSeat.characterId === opt.characterId) ||
+                          (opt.commanderId > 0 && pickerSeat.aiCommanderId === opt.commanderId)
+                        : pickerSeat.kind === SeatKind.AI &&
+                          opt.commanderId > 0 &&
+                          pickerSeat.aiCommanderId === opt.commanderId;
+                      const squadCount = opt.commander
+                        ? (opt.commander.squads || []).filter((s) => s.units.length >= 2).length
+                        : 0;
+                      const prof = opt.commander?.deployProfile;
 
                       return (
                         <button
-                          key={cmd.commanderId}
+                          key={opt.key}
                           type="button"
                           onClick={() => {
                             onConfigureSeat(
-                              commanderPickerSeatIdx,
-                              SeatKind.AI,
-                              pickerSeat.aiDifficulty,
+                              characterPickerSeatIdx,
+                              pickerIsHuman ? SeatKind.Human : SeatKind.AI,
+                              undefined,
                               '',
-                              cmd.commanderId
+                              opt.commanderId,
+                              opt.characterId
                             );
-                            setCommanderPickerSeatIdx(null);
+                            setCharacterPickerSeatIdx(null);
                           }}
-                          className={`text-left p-4 rounded-xl border transition flex flex-col justify-between gap-2.5 cursor-pointer ${
+                          className={`text-left p-3.5 rounded-xl border transition flex flex-col justify-between gap-2.5 cursor-pointer ${
                             isSelected
                               ? 'bg-cyan-500/14 border-cyan-400 shadow-[0_0_24px_rgba(34,211,238,0.18)]'
                               : 'bg-[#070c18]/85 border-white/[0.08] hover:border-amber-400/60'
                           }`}
                         >
-                          <div>
-                            <div className="flex items-center justify-between gap-2 mb-1">
-                              <span
-                                className="text-[10px] font-mono font-bold uppercase"
-                                style={{ color: accent }}
-                              >
-                                {cmd.rankTitle || 'Commander'}
-                              </span>
-                              {isSelected && (
-                                <span className="inline-flex items-center gap-1 text-[9px] font-mono font-bold text-cyan-300">
-                                  <IconCheck size={11} /> ASSIGNED
+                          <div className="flex items-start gap-3">
+                            <div className="w-12 h-14 rounded-lg overflow-hidden border border-white/15 bg-[#040814] shrink-0 flex items-center justify-center">
+                              {opt.portraitUrl ? (
+                                <img
+                                  src={opt.portraitUrl}
+                                  alt={opt.displayName}
+                                  className="w-full h-full object-cover object-top"
+                                  draggable={false}
+                                />
+                              ) : (
+                                <span
+                                  className="text-xs font-display font-bold uppercase"
+                                  style={{ color: opt.accentColor }}
+                                >
+                                  {opt.displayName.slice(0, 2)}
                                 </span>
                               )}
                             </div>
-                            <div className="font-display text-base font-bold uppercase text-white">
-                              {cmd.rankAbbr ? `${cmd.rankAbbr} ` : ''}
-                              {cmd.name}
-                              {cmd.callsign ? (
-                                <span className="ml-1.5 text-xs font-mono text-amber-300">
-                                  &ldquo;{cmd.callsign}&rdquo;
+
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center justify-between gap-2 mb-0.5">
+                                <span
+                                  className="text-[10px] font-mono font-bold uppercase truncate"
+                                  style={{ color: opt.accentColor }}
+                                >
+                                  {opt.commander?.rankTitle || 'Roster Character'}
                                 </span>
-                              ) : null}
+                                {isSelected && (
+                                  <span className="inline-flex items-center gap-1 text-[9px] font-mono font-bold text-cyan-300 shrink-0">
+                                    <IconCheck size={11} /> SELECTED
+                                  </span>
+                                )}
+                              </div>
+                              <div className="font-display text-base font-bold uppercase text-white truncate">
+                                {opt.displayName}
+                                {opt.commander?.callsign ? (
+                                  <span className="ml-1.5 text-[11px] font-mono text-amber-300">
+                                    &ldquo;{opt.commander.callsign}&rdquo;
+                                  </span>
+                                ) : null}
+                              </div>
+                              <div className="text-[10px] font-mono text-slate-300 mt-0.5 truncate">
+                                {opt.subtitle}
+                              </div>
+                              {opt.bio && (
+                                <p className="text-xs text-slate-400 mt-1 line-clamp-2 leading-relaxed">
+                                  {opt.bio}
+                                </p>
+                              )}
                             </div>
-                            <div className="text-[11px] font-mono text-slate-300 mt-0.5">
-                              {cmd.navyName || 'Independent Fleet'}
-                              {cmd.nationName ? ` · ${cmd.nationName}` : ''}
-                              {cmd.planetName ? ` (${cmd.planetName})` : ''}
-                            </div>
-                            {cmd.bio && (
-                              <p className="text-xs text-slate-400 mt-1.5 line-clamp-2 leading-relaxed">
-                                {cmd.bio}
-                              </p>
-                            )}
                           </div>
 
-                          <div className="pt-2 border-t border-white/[0.07] flex items-center justify-between text-[10px] font-mono text-slate-400">
-                            <span>{squadCount} Docked Squads</span>
-                            <span className="text-cyan-300 uppercase">
-                              {cmd.deployProfile?.openingDoctrine || 'balanced'}
-                            </span>
-                          </div>
+                          {prof && (
+                            <div className="pt-2 border-t border-white/[0.07] flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono text-slate-400">
+                              <span>
+                                {squadCount} Squads · {prof.minHarvesters}–{prof.maxHarvesters} Harv
+                              </span>
+                              <span className="text-cyan-300 uppercase">
+                                {prof.openingDoctrine} · {prof.deployTempo} ·{' '}
+                                {prof.decisionIntervalSec}s
+                              </span>
+                            </div>
+                          )}
                         </button>
                       );
                     })}
@@ -779,10 +962,10 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
                       className="p-3.5 rounded-xl bg-cyan-500/12 hover:bg-cyan-500/22 border border-cyan-400/40 text-left cursor-pointer transition"
                     >
                       <div className="font-display text-sm font-bold uppercase text-cyan-200">
-                        New Solo / PvE Room
+                        New Solo / PvE / All-Bot Room
                       </div>
                       <div className="text-[11px] text-slate-400 mt-0.5">
-                        Private room with instant rematch &amp; custom AI Naval Commanders.
+                        Private room with instant rematch, custom AI commanders &amp; AI-vs-AI showcases.
                       </div>
                     </button>
 

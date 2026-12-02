@@ -1,11 +1,13 @@
 // src/components/campaign/CommsHudOverlay.tsx
 // Non-Blocking Dual-Mode Narrative Overlay (Mode 2: Live Combat Comms-HUD):
-// - Corner portrait + dialogue card triggered by FlatBuffers SPACommsEvent
-// - Strictly pointer-events-none and non-focusable: NEVER steals keyboard/mouse focus
-//   from squad hotkeys (Q/W/E/R, 1-9) or the live WebGL2 arena canvas!
-// - Audio ducking + clip-duration (or radio-chirp + reading-timer) auto-dismissal via narrativeAudio
+// - Positioned in a dedicated top-center banner/card slot with explicit horizontal clearance
+//   from all commander/fleet status panels and completely clear of the bottom 4x5 squad dock.
+// - Respects persisted match_dialogue_enabled: when disabled, immediately suppresses popup
+//   rendering, voice/chirp playback, and audio ducking without blocking WebGL gameplay.
+// - Strictly pointer-events-none and non-focusable: NEVER steals keyboard/mouse focus.
 import React, { useEffect, useRef, useState } from 'react';
 import { narrativeAudio } from '../../audio/narrativeAudio';
+import { useSettingsStore } from '../../config/settingsStore';
 import { SPACommsEventSnapshot } from '../../parsers/spacePiratesArenaCodec';
 import { resolveNarrativeMediaUrl } from '../../utils/mediaUrl';
 import {
@@ -16,21 +18,42 @@ import {
 
 export interface CommsHudOverlayProps {
   incomingEvent: SPACommsEventSnapshot | null;
-  bottomOffsetPx?: number;
+  topOffsetPx?: number;
+  bottomOffsetPx?: number; // kept optional for caller compatibility
 }
 
 export const CommsHudOverlay: React.FC<CommsHudOverlayProps> = ({
   incomingEvent,
-  bottomOffsetPx = 164,
+  topOffsetPx = 12,
 }) => {
+  const matchDialogueEnabled = useSettingsStore((s) => s.matchDialogueEnabled);
   const [activeEvent, setActiveEvent] = useState<SPACommsEventSnapshot | null>(null);
   const [visibleChars, setVisibleChars] = useState<number>(0);
   const activePriorityRef = useRef<number>(-999);
   const cancelPlaybackRef = useRef<(() => void) | null>(null);
   const lastHandledIdRef = useRef<number>(0);
 
+  // Immediately silence & dismiss Comms-HUD when match_dialogue_enabled is toggled off
+  useEffect(() => {
+    if (!matchDialogueEnabled) {
+      cancelPlaybackRef.current?.();
+      cancelPlaybackRef.current = null;
+      narrativeAudio.stop();
+      activePriorityRef.current = -999;
+      setActiveEvent(null);
+      setVisibleChars(0);
+    }
+  }, [matchDialogueEnabled]);
+
   useEffect(() => {
     if (!incomingEvent || incomingEvent.eventId === lastHandledIdRef.current) return;
+
+    // Mark seen even while muted/disabled so toggling dialogue back on doesn't replay stale lines
+    if (!matchDialogueEnabled) {
+      lastHandledIdRef.current = incomingEvent.eventId;
+      return;
+    }
+
     // Allow higher-or-equal priority events to preempt active low-priority chatter
     if (activeEvent && incomingEvent.priority < activePriorityRef.current) {
       return;
@@ -54,11 +77,11 @@ export const CommsHudOverlay: React.FC<CommsHudOverlayProps> = ({
       },
     });
     cancelPlaybackRef.current = handle.cancel;
-  }, [incomingEvent, activeEvent]);
+  }, [incomingEvent, activeEvent, matchDialogueEnabled]);
 
-  // Crisp rapid typewriter reveal for non-blocking comms card
+  // Crisp rapid typewriter reveal for non-blocking comms banner
   useEffect(() => {
-    if (!activeEvent) return;
+    if (!activeEvent || !matchDialogueEnabled) return;
     const total = activeEvent.dialogueText.length;
     if (total === 0) return;
 
@@ -73,7 +96,7 @@ export const CommsHudOverlay: React.FC<CommsHudOverlayProps> = ({
     };
     raf = window.requestAnimationFrame(step);
     return () => window.cancelAnimationFrame(raf);
-  }, [activeEvent]);
+  }, [activeEvent, matchDialogueEnabled]);
 
   // Ensure audio ducking releases cleanly on unmount
   useEffect(() => {
@@ -83,7 +106,7 @@ export const CommsHudOverlay: React.FC<CommsHudOverlayProps> = ({
     };
   }, []);
 
-  if (!activeEvent) return null;
+  if (!matchDialogueEnabled || !activeEvent) return null;
 
   const theme = getFactionTheme(activeEvent.frameStyle);
   const isEnemy = activeEvent.side === 'enemy';
@@ -93,20 +116,20 @@ export const CommsHudOverlay: React.FC<CommsHudOverlayProps> = ({
     <div
       aria-live="polite"
       tabIndex={-1}
-      className={`pointer-events-none fixed z-30 max-w-md w-[calc(100vw-2rem)] transition-all duration-300 select-none ${
-        isEnemy ? 'right-4' : 'left-4'
-      }`}
-      style={{ bottom: Math.max(16, bottomOffsetPx + 14) }}
+      className="pointer-events-none fixed left-1/2 -translate-x-1/2 z-30 w-[min(28rem,calc(100vw-2rem))] lg:w-[min(28rem,calc(100vw-36rem))] min-w-[260px] select-none"
+      style={{ top: Math.max(8, topOffsetPx) }}
     >
       <div
-        className={`relative rounded-xl bg-[#060b17]/90 backdrop-blur-md border-2 ${theme.borderClass} overflow-hidden shadow-2xl animate-menu-in`}
+        className={`relative rounded-xl bg-[#060b17]/95 border-2 ${theme.borderClass} overflow-hidden shadow-2xl animate-menu-in`}
         style={{ boxShadow: theme.glowStyle }}
       >
         <div className={`h-0.5 w-full bg-gradient-to-r ${theme.barGradient}`} />
 
         <div className={`flex items-stretch gap-3 p-2.5 ${isEnemy ? 'flex-row-reverse text-right' : ''}`}>
           {/* Portrait Thumbnail */}
-          <div className={`relative w-16 h-20 rounded-lg overflow-hidden border shrink-0 bg-[#040814] ${theme.borderClass}`}>
+          <div
+            className={`relative w-14 h-16 rounded-lg overflow-hidden border shrink-0 bg-[#040814] ${theme.borderClass}`}
+          >
             {activeEvent.portraitPath ? (
               <img
                 src={resolveNarrativeMediaUrl(activeEvent.portraitPath)}
@@ -129,23 +152,40 @@ export const CommsHudOverlay: React.FC<CommsHudOverlayProps> = ({
           {/* Dialogue Copy */}
           <div className="flex-1 min-w-0 flex flex-col justify-between py-0.5">
             <div className={`flex items-center gap-1.5 ${isEnemy ? 'justify-end' : 'justify-start'}`}>
-              <span className={`font-display text-xs font-extrabold uppercase tracking-wider truncate ${theme.nameClass}`}>
+              <span
+                className={`font-display text-xs font-extrabold uppercase tracking-wider truncate ${theme.nameClass}`}
+              >
                 {activeEvent.characterName || (isEnemy ? 'Hostile Commander' : 'Fleet XO')}
               </span>
-              <span className={`px-1.5 py-0.25 rounded border text-[9px] font-mono uppercase shrink-0 ${theme.badgeClass}`}>
+              <span
+                className={`px-1.5 py-0.25 rounded border text-[9px] font-mono uppercase shrink-0 ${theme.badgeClass}`}
+              >
                 {isEnemy ? 'HOSTILE' : 'ALLY'}
               </span>
             </div>
 
-            <p className="text-xs text-slate-100 leading-snug font-sans mt-1">
+            <p className="text-xs text-slate-100 leading-snug font-sans mt-0.5 line-clamp-2">
               {activeEvent.dialogueText.slice(0, visibleChars)}
             </p>
 
-            <div className={`mt-1.5 flex items-center gap-2 text-[9px] font-mono text-slate-400 ${isEnemy ? 'justify-end' : 'justify-start'}`}>
+            <div
+              className={`mt-1 flex items-center gap-2 text-[9px] font-mono text-slate-400 ${
+                isEnemy ? 'justify-end' : 'justify-start'
+              }`}
+            >
               <span className="inline-flex items-end gap-0.5 h-2.5">
-                <span className="w-0.5 h-2 rounded-full animate-pulse" style={{ backgroundColor: theme.accentHex }} />
-                <span className="w-0.5 h-2.5 rounded-full animate-pulse" style={{ backgroundColor: theme.accentHex, animationDelay: '120ms' }} />
-                <span className="w-0.5 h-1.5 rounded-full animate-pulse" style={{ backgroundColor: theme.accentHex, animationDelay: '240ms' }} />
+                <span
+                  className="w-0.5 h-2 rounded-full animate-pulse"
+                  style={{ backgroundColor: theme.accentHex }}
+                />
+                <span
+                  className="w-0.5 h-2.5 rounded-full animate-pulse"
+                  style={{ backgroundColor: theme.accentHex, animationDelay: '120ms' }}
+                />
+                <span
+                  className="w-0.5 h-1.5 rounded-full animate-pulse"
+                  style={{ backgroundColor: theme.accentHex, animationDelay: '240ms' }}
+                />
               </span>
               <span className="uppercase tracking-wider">
                 {activeEvent.triggerKey.replace(/_/g, ' ')}

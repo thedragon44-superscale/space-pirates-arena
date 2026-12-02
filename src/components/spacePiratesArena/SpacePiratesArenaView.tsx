@@ -95,6 +95,7 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
   const audioMuted = useSettingsStore((s) => s.audioMuted);
   const sfxVolume = useSettingsStore((s) => s.sfxVolume);
   const musicVolume = useSettingsStore((s) => s.musicVolume);
+  const matchDialogueEnabled = useSettingsStore((s) => s.matchDialogueEnabled);
   const setSetting = useSettingsStore((s) => s.setSetting);
 
   // Bootstrap Arena config, player Arena loadouts, Arena maps, Lore AI Commanders, and an initial PvE room
@@ -516,9 +517,9 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
           maxActiveUnitsPerSeat={hud.maxActiveUnitsPerSeat}
         />
 
-        {/* Non-blocking Live Combat Comms-HUD (never steals focus or blocks WebGL) */}
+        {/* Non-blocking Live Combat Comms-HUD (top-center dedicated slot, clear of all HUD panels & squad dock) */}
         {hud.phase === MatchPhase.Active && (
-          <CommsHudOverlay incomingEvent={latestCommsEvent} bottomOffsetPx={deckHeight} />
+          <CommsHudOverlay incomingEvent={latestCommsEvent} topOffsetPx={12} />
         )}
 
         {/* Countdown Overlay */}
@@ -776,8 +777,22 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
                   </button>
                 </div>
 
-                {/* Audio Quick Controls */}
+                {/* Audio & Comms Quick Controls */}
                 <div className="p-3 rounded-xl bg-[#040814]/70 border border-white/[0.07] flex flex-col gap-2 text-xs font-mono">
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-300 uppercase text-[10px]">Match Dialogue</span>
+                    <button
+                      type="button"
+                      onClick={() => setSetting('matchDialogueEnabled', !matchDialogueEnabled)}
+                      className={`px-2.5 py-0.5 rounded border text-[10px] uppercase cursor-pointer ${
+                        matchDialogueEnabled
+                          ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+                          : 'bg-slate-800 border-white/15 text-slate-400'
+                      }`}
+                    >
+                      {matchDialogueEnabled ? 'On' : 'Off'}
+                    </button>
+                  </div>
                   <div className="flex items-center justify-between">
                     <span className="text-slate-300 uppercase text-[10px]">Audio</span>
                     <button

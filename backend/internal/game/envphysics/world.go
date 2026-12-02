@@ -882,13 +882,16 @@ func (w *World) HasLineOfSight(a, b Vec2) bool {
 }
 
 func segmentIntersectsCircle(a Vec2, dx, dy, lenSq float64, center Vec2, radius float64) bool {
+	if radius <= 0 {
+		return false
+	}
 	t := ((center.X-a.X)*dx + (center.Y-a.Y)*dy) / lenSq
 	if t < 0 {
 		t = 0
 	} else if t > 1 {
 		t = 1
 	}
-	cx := a.X + t*dx
-	cy := a.Y + t*dy
-	return math.Hypot(center.X-cx, center.Y-cy) < radius
+	ox := center.X - (a.X + t*dx)
+	oy := center.Y - (a.Y + t*dy)
+	return ox*ox+oy*oy < radius*radius
 }

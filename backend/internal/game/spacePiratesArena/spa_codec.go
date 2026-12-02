@@ -54,6 +54,7 @@ type DecodedClientAction struct {
 	CompID        uint8
 	MapID         int
 	AICommanderID int
+	CharacterID   int
 }
 
 // Codec reuses a FlatBuffers builder and scratch offset slices to keep 60Hz encoding low-allocation.
@@ -301,7 +302,7 @@ func (c *Codec) EncodeServerState(snap ServerStateSnapshot) []byte {
 	}
 	envObjsVec := b.EndVector(len(c.envObjOffsets))
 
-	// 4. Seats (4 corner seats)
+	// 4. Seats (4 cardinal seats: North, South, East, West)
 	for i := 0; i < MaxSeats; i++ {
 		s := snap.Seats[i]
 		userOff := b.CreateString(s.Username)
@@ -337,6 +338,7 @@ func (c *Codec) EncodeServerState(snap ServerStateSnapshot) []byte {
 		SpacePiratesArena.SPASeatStateAddLosses(b, s.Losses)
 		SpacePiratesArena.SPASeatStateAddAiCommanderId(b, int32(s.AICommanderID))
 		SpacePiratesArena.SPASeatStateAddSeriesWins(b, s.SeriesWins)
+		SpacePiratesArena.SPASeatStateAddCharacterId(b, int32(s.CharacterID))
 		c.seatOffsets[i] = SpacePiratesArena.SPASeatStateEnd(b)
 	}
 
@@ -492,6 +494,7 @@ func DecodeClientAction(payload []byte) (DecodedClientAction, error) {
 			CompID:        msg.CompId(),
 			MapID:         int(msg.MapId()),
 			AICommanderID: int(msg.AiCommanderId()),
+			CharacterID:   int(msg.CharacterId()),
 		}
 	}()
 

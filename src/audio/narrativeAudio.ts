@@ -133,12 +133,21 @@ class NarrativeAudioController {
    * Falls back seamlessly to a radio-chirp + reading timer when audioPath is empty or missing.
    */
   public playVoiceLine(opts: PlayVoiceOptions): VoicePlaybackHandle {
+    const { audioMuted, matchDialogueEnabled } = useSettingsStore.getState();
+    // When match dialogue is disabled, suppress live radio comms playback, chirps, and ducking immediately.
+    if (opts.radioFilter && !matchDialogueEnabled) {
+      this.stop();
+      return {
+        estimatedDurationMs: 0,
+        cancel: () => {},
+      };
+    }
+
     const seq = ++this.playbackSeq;
     this.clearActive(false);
 
     const fallbackMs = estimateReadingDurationMs(opts.dialogueText, opts.fallbackDurationMs);
     const trimmedPath = resolveNarrativeMediaUrl(opts.audioPath);
-    const { audioMuted } = useSettingsStore.getState();
 
     spAudio.unlock();
     const routing = spAudio.getAudioRouting();

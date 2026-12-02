@@ -140,7 +140,8 @@ func ApplyProjectileEnvPhysicsSwept(prevPos Vec2, p *Projectile, world *WorldSta
 	return blocked, hitT, Vec2{X: hitPos.X, Y: hitPos.Y}
 }
 
-// ComputeHazardAvoidanceVector steers Arena ships away from lethal Gas Giant Cores, Comets, and heavy rocks.
+// ComputeHazardAvoidanceVector steers Arena ships away from lethal Gas Giant Cores, Comets, and Rift Cores.
+// Uses object-type filtering and broad-phase squared-distance culling to stay O(1) for non-hazard objects.
 func ComputeHazardAvoidanceVector(u *Unit, world *WorldState) (Vec2, bool) {
 	if u == nil || world == nil || world.Env == nil {
 		return Vec2{}, false
@@ -148,45 +149,57 @@ func ComputeHazardAvoidanceVector(u *Unit, world *WorldState) (Vec2, bool) {
 	var ax, ay float64
 	urgent := false
 	for _, obj := range world.Env.Objects {
+		if obj.ObjectType != "gas_giant" && obj.ObjectType != "comet" && obj.ObjectType != "singularity_rift" {
+			continue
+		}
+		broadR := obj.BoundingRadius + 120.0
+		odx := u.Pos.X - obj.Center.X
+		ody := u.Pos.Y - obj.Center.Y
+		if odx*odx+ody*ody > broadR*broadR {
+			continue
+		}
 		for i := range obj.Components {
 			c := obj.Components[i]
-			dx := u.Pos.X - c.Pos.X
-			dy := u.Pos.Y - c.Pos.Y
-			dist := math.Hypot(dx, dy)
-			if dist < 0.01 {
-				dx, dy, dist = 1, 0, 1
-			}
+			var safe, mult float64
+			isGasDeep := false
 			switch c.Kind {
 			case "gas_core", "comet_core":
-				safe := c.Radius + 105.0
-				if dist < safe {
-					weight := (safe - dist) / safe
-					ax += (dx / dist) * weight * 3.0
-					ay += (dy / dist) * weight * 3.0
-					urgent = true
-				}
+				safe = c.Radius + 105.0
+				mult = 3.0
 			case "gas_deep":
-				if u.UnitType != "plasma_skimmer" {
-					safe := c.Radius + 45.0
-					if dist < safe {
-						weight := (safe - dist) / safe
-						ax += (dx / dist) * weight * 1.5
-						ay += (dy / dist) * weight * 1.5
-						if dist < c.Radius {
-							urgent = true
-						}
-					}
+				if u.UnitType == "plasma_skimmer" {
+					continue
 				}
+				safe = c.Radius + 45.0
+				mult = 1.5
+				isGasDeep = true
 			case "rift_core":
-				if u.UnitType != "grav_extractor" {
-					safe := c.Radius + 70.0
-					if dist < safe {
-						weight := (safe - dist) / safe
-						ax += (dx / dist) * weight * 2.0
-						ay += (dy / dist) * weight * 2.0
-						urgent = true
-					}
+				if u.UnitType == "grav_extractor" {
+					continue
 				}
+				safe = c.Radius + 70.0
+				mult = 2.0
+			default:
+				continue
+			}
+
+			dx := u.Pos.X - c.Pos.X
+			dy := u.Pos.Y - c.Pos.Y
+			distSq := dx*dx + dy*dy
+			if distSq >= safe*safe {
+				continue
+			}
+			var dist float64
+			if distSq < 1e-4 {
+				dx, dy, dist = 1, 0, 1
+			} else {
+				dist = math.Sqrt(distSq)
+			}
+			weight := (safe - dist) / safe
+			ax += (dx / dist) * weight * mult
+			ay += (dy / dist) * weight * mult
+			if !isGasDeep || dist < c.Radius {
+				urgent = true
 			}
 		}
 	}

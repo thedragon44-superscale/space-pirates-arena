@@ -1,5 +1,6 @@
 // src/components/mapBuilder/composer/MapComposerCanvas.tsx
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { getCardinalSpawnPoints } from '../../../config/arenaSeats';
 import { EnvBlueprint } from '../../../services/envService';
 import { MapType } from '../../../services/mapService';
 import {
@@ -350,32 +351,27 @@ export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
         ctx.lineWidth = 2 / scale;
         ctx.strokeRect(0, 0, arenaW, arenaH);
 
-        // 4-Corner Base / Bay Safe-Zone Guides for Arena Maps
+        // 4-Cardinal Base / Bay Safe-Zone Guides (North, South, East, West) for Arena Maps
         if (mapType === 'arena') {
-          const inset = Math.min(140, arenaW * 0.12, arenaH * 0.16);
+          const inset = Math.min(175, arenaW * 0.14, arenaH * 0.18);
           const safeR = 135;
-          const corners = [
-            { x: inset, y: inset, label: 'NW · SEAT 1', color: '#38bdf8' },
-            { x: arenaW - inset, y: inset, label: 'NE · SEAT 2', color: '#34d399' },
-            { x: inset, y: arenaH - inset, label: 'SW · SEAT 3', color: '#fbbf24' },
-            { x: arenaW - inset, y: arenaH - inset, label: 'SE · SEAT 4', color: '#fb7185' },
-          ];
-          for (const c of corners) {
+          const cardinalGuides = getCardinalSpawnPoints(arenaW, arenaH, inset);
+          for (const g of cardinalGuides) {
             ctx.save();
-            ctx.fillStyle = `${c.color}12`;
-            ctx.strokeStyle = `${c.color}66`;
+            ctx.fillStyle = `${g.seat.color}12`;
+            ctx.strokeStyle = `${g.seat.color}66`;
             ctx.lineWidth = 1.5 / scale;
             ctx.setLineDash([6 / scale, 5 / scale]);
             ctx.beginPath();
-            ctx.arc(c.x, c.y, safeR, 0, Math.PI * 2);
+            ctx.arc(g.x, g.y, safeR, 0, Math.PI * 2);
             ctx.fill();
             ctx.stroke();
             ctx.setLineDash([]);
 
-            ctx.fillStyle = `${c.color}cc`;
+            ctx.fillStyle = `${g.seat.color}cc`;
             ctx.font = `700 ${11 / scale}px ui-monospace, monospace`;
             ctx.textAlign = 'center';
-            ctx.fillText(c.label, c.x, c.y + 4 / scale);
+            ctx.fillText(`${g.seat.shortLabel} · ${g.seat.label.toUpperCase()}`, g.x, g.y + 4 / scale);
             ctx.restore();
           }
         }

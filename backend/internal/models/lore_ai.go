@@ -160,11 +160,12 @@ func (c SPAAICommander) DisplayLabel() string {
 	return c.Name
 }
 
-// LoreAISnapshot bundles the complete lore hierarchy and AI commanders for Lobby & Admin clients.
+// LoreAISnapshot bundles the complete lore hierarchy, AI commanders, and narrative character roster for Lobby & Admin clients.
 type LoreAISnapshot struct {
-	Planets    []LorePlanet    `json:"planets"`
-	Nations    []LoreNation    `json:"nations"`
-	Navies     []LoreNavy      `json:"navies"`
-	Ranks      []LoreNavalRank `json:"ranks"`
-	Commanders []SPAAICommander `json:"commanders"`
+	Planets    []LorePlanet         `json:"planets"`
+	Nations    []LoreNation         `json:"nations"`
+	Navies     []LoreNavy           `json:"navies"`
+	Ranks      []LoreNavalRank      `json:"ranks"`
+	Commanders []SPAAICommander     `json:"commanders"`
+	Characters []NarrativeCharacter `json:"characters"`
 }

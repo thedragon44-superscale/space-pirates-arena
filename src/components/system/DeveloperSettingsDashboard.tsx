@@ -78,6 +78,7 @@ export const DeveloperSettingsDashboard: React.FC<DeveloperSettingsProps> = ({ o
     bloomIntensity,
     spaceDistortion,
     cameraShakeEnabled,
+    matchDialogueEnabled,
     renderDelay,
     debugCollisions,
     debugRadarRanges,
@@ -255,6 +256,14 @@ export const DeveloperSettingsDashboard: React.FC<DeveloperSettingsProps> = ({ o
                   accent="cyan"
                 />
               </div>
+
+              <ToggleSwitchRow
+                title="Match Dialogue & Comms-HUD"
+                description="Show mid-battle commander radio popups and play voice/chirp clips (match_dialogue_enabled)."
+                checked={matchDialogueEnabled}
+                onChange={(v) => setSetting('matchDialogueEnabled', v)}
+                accent="cyan"
+              />
             </div>
           </section>
 

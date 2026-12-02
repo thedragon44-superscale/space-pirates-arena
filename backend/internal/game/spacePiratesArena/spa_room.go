@@ -195,14 +195,17 @@ type ArenaRoom struct {
 	roundNumber          uint16
 	mapChangedInFinished bool
 
-	units       map[string]*Unit
-	projectiles []*Projectile
-	events      []ArenaEvent
-	commsEvents []CommsEvent
-	nextUnitSeq uint64
-	nextProjSeq uint64
-	nextEventID uint64
-	nextCommsID uint64
+	units              map[string]*Unit
+	projectiles        []*Projectile
+	events             []ArenaEvent
+	commsEvents        []CommsEvent
+	sepScratch         []*Unit
+	unitsBySeatScratch [MaxSeats][]*Unit
+	stateDirty         bool
+	nextUnitSeq        uint64
+	nextProjSeq        uint64
+	nextEventID        uint64
+	nextCommsID        uint64
 
 	// Campaign Mission & Dual-Mode Narrative Engine state
 	campaignMission       *models.CampaignMission
@@ -309,6 +312,7 @@ func (r *ArenaRoom) HandleWS(w http.ResponseWriter, req *http.Request) {
 
 	r.mu.Lock()
 	r.clients[client] = true
+	r.stateDirty = true
 	r.mu.Unlock()
 	go client.writePump()
 
@@ -369,12 +373,14 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 		loadout := r.resolvePlayerLoadout(client.authPlayerID, act.LoadoutSlot)
 		r.mu.Lock()
 		r.handleJoinSeatLocked(client, act.SeatIndex, act.LoadoutSlot, loadout)
+		r.stateDirty = true
 		r.mu.Unlock()
 
 	case SpacePiratesArena.ClientActionTypeLeaveSeat:
 		r.mu.Lock()
 		if idx := r.findSeatByClientLocked(client); idx >= 0 {
 			r.vacateSeatLocked(idx, "leave_seat")
+			r.stateDirty = true
 		}
 		r.mu.Unlock()
 
@@ -387,19 +393,25 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 		if idx := r.findSeatByClientLocked(client); idx >= 0 &&
 			(r.phase == SpacePiratesArena.MatchPhaseLobby || r.phase == SpacePiratesArena.MatchPhaseFinished) {
 			r.applyLoadoutLocked(idx, act.LoadoutSlot, loadout)
+			r.stateDirty = true
 		}
 		r.mu.Unlock()
 
 	case SpacePiratesArena.ClientActionTypeConfigureSeat:
 		r.mu.Lock()
-		if (r.isHostLocked(client) || r.hostSeat < 0) && r.phase == SpacePiratesArena.MatchPhaseLobby {
-			r.handleConfigureSeatLocked(act)
+		if r.phase == SpacePiratesArena.MatchPhaseLobby {
+			myIdx := r.findSeatByClientLocked(client)
+			isSelfHumanCharPick := myIdx >= 0 && myIdx == act.SeatIndex && act.SeatKind == SpacePiratesArena.SeatKindHuman
+			if r.canControlRoomLocked(client) || isSelfHumanCharPick {
+				r.handleConfigureSeatLocked(client, act)
+				r.stateDirty = true
+			}
 		}
 		r.mu.Unlock()
 
 	case SpacePiratesArena.ClientActionTypeSetMap:
 		r.mu.Lock()
-		canChange := (r.isHostLocked(client) || r.hostSeat < 0) &&
+		canChange := r.canControlRoomLocked(client) &&
 			(r.phase == SpacePiratesArena.MatchPhaseLobby || r.phase == SpacePiratesArena.MatchPhaseFinished)
 		rs := r.config.Ruleset
 		resCopy := r.config.Resources
@@ -414,27 +426,30 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 			newWorld = NewWorldState(rs.ArenaWidth, rs.ArenaHeight, rs.TargetClusterCount, resCopy)
 		}
 		r.mu.Lock()
-		if (r.isHostLocked(client) || r.hostSeat < 0) &&
+		if r.canControlRoomLocked(client) &&
 			(r.phase == SpacePiratesArena.MatchPhaseLobby || r.phase == SpacePiratesArena.MatchPhaseFinished) {
 			r.mapID = act.MapID
 			r.world = newWorld
 			if r.phase == SpacePiratesArena.MatchPhaseFinished {
 				r.mapChangedInFinished = true
 			}
+			r.stateDirty = true
 		}
 		r.mu.Unlock()
 
 	case SpacePiratesArena.ClientActionTypeStartMatch:
 		r.mu.Lock()
-		if r.isHostLocked(client) {
+		if r.canControlRoomLocked(client) {
 			r.startMatchLocked()
+			r.stateDirty = true
 		}
 		r.mu.Unlock()
 
 	case SpacePiratesArena.ClientActionTypeResetMatch:
 		r.mu.Lock()
-		if r.isHostLocked(client) && r.phase != SpacePiratesArena.MatchPhaseLobby {
+		if r.canControlRoomLocked(client) && r.phase != SpacePiratesArena.MatchPhaseLobby {
 			r.resetToLobbyLocked()
+			r.stateDirty = true
 		}
 		r.mu.Unlock()
 
@@ -444,21 +459,27 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 	case SpacePiratesArena.ClientActionTypeDeployUnit:
 		r.mu.Lock()
 		if idx := r.findSeatByClientLocked(client); idx >= 0 {
-			r.deployIndividualUnitLocked(idx, act.UnitType)
+			if r.deployIndividualUnitLocked(idx, act.UnitType) {
+				r.stateDirty = true
+			}
 		}
 		r.mu.Unlock()
 
 	case SpacePiratesArena.ClientActionTypeDeploySquad:
 		r.mu.Lock()
 		if idx := r.findSeatByClientLocked(client); idx >= 0 {
-			r.deploySquadLocked(idx, int(act.CompID))
+			if r.deploySquadLocked(idx, int(act.CompID)) {
+				r.stateDirty = true
+			}
 		}
 		r.mu.Unlock()
 
 	case SpacePiratesArena.ClientActionTypeDeployBattalion:
 		r.mu.Lock()
 		if idx := r.findSeatByClientLocked(client); idx >= 0 {
-			r.deployBattalionLocked(idx, int(act.CompID))
+			if r.deployBattalionLocked(idx, int(act.CompID)) {
+				r.stateDirty = true
+			}
 		}
 		r.mu.Unlock()
 	}
@@ -487,6 +508,12 @@ func (r *ArenaRoom) findSeatByClientLocked(client *arenaClient) int8 {
 
 func (r *ArenaRoom) isHostLocked(client *arenaClient) bool {
 	return r.hostSeat >= 0 && r.seatConn[r.hostSeat] == client
+}
+
+// canControlRoomLocked returns true for the seated host, or for any connected lobby/observer client
+// when no human player occupies a seat (enabling All-Bot lobbies and AI-vs-AI showcases).
+func (r *ArenaRoom) canControlRoomLocked(client *arenaClient) bool {
+	return r.isHostLocked(client) || r.hostSeat < 0
 }
 
 func (r *ArenaRoom) handleJoinSeatLocked(client *arenaClient, preferred int8, slot uint8, loadout models.SPAPlayerLoadout) {
@@ -614,22 +641,39 @@ func (r *ArenaRoom) sanitizeLoadoutForCampaignLocked(loadout models.SPAPlayerLoa
 	return clean
 }
 
-func (r *ArenaRoom) handleConfigureSeatLocked(act DecodedClientAction) {
+func (r *ArenaRoom) handleConfigureSeatLocked(client *arenaClient, act DecodedClientAction) {
 	idx := act.SeatIndex
-	if idx < 0 || idx >= MaxSeats || idx == r.hostSeat {
+	if idx < 0 || idx >= MaxSeats {
 		return
 	}
 	s := &r.seats[idx]
 	if s.Occupied && s.Kind == SpacePiratesArena.SeatKindHuman {
-		if act.SeatKind != SpacePiratesArena.SeatKindHuman {
-			return // clear the human seat first before switching it to AI/Closed
+		if act.SeatKind == SpacePiratesArena.SeatKindHuman {
+			// Assign or clear chosen roster character identity for this human seat
+			if act.CharacterID > 0 || act.AICommanderID > 0 {
+				r.assignHumanCharacterLocked(idx, act.CharacterID, act.AICommanderID)
+				return
+			}
+			if r.seatConn[idx] == client {
+				// Human seat owner clearing their own character selection
+				s.CharacterID = 0
+				s.AICommanderID = 0
+				return
+			}
+			// Host clearing another human player's seat
+			r.vacateSeatLocked(idx, "cleared")
+			return
 		}
-		r.vacateSeatLocked(idx, "cleared")
-		return
+		// Switching an occupied human seat to AI or Closed (supported for all-bot lobby setup)
+		if !r.canControlRoomLocked(client) {
+			return
+		}
+		r.vacateSeatLocked(idx, "switched_kind")
 	}
+
 	switch act.SeatKind {
 	case SpacePiratesArena.SeatKindAI:
-		r.configureAISeatLocked(idx, act.AIDifficulty, act.AIPresetKey, act.AICommanderID)
+		r.configureAISeatWithCharacterLocked(idx, act.AIPresetKey, act.AICommanderID, act.CharacterID)
 	case SpacePiratesArena.SeatKindHuman:
 		r.seats[idx] = Seat{SeatIndex: idx, Kind: SpacePiratesArena.SeatKindHuman}
 		r.seatConn[idx] = nil
@@ -639,16 +683,48 @@ func (r *ArenaRoom) handleConfigureSeatLocked(act DecodedClientAction) {
 	}
 }
 
+func (r *ArenaRoom) assignHumanCharacterLocked(idx int8, characterID int, commanderID int) {
+	if idx < 0 || idx >= MaxSeats {
+		return
+	}
+	s := &r.seats[idx]
+	if !s.Occupied || s.Kind != SpacePiratesArena.SeatKindHuman {
+		return
+	}
+	resolvedCharID := characterID
+	resolvedCmdID := commanderID
+	if r.barkArbiter != nil {
+		if resolvedCharID <= 0 && resolvedCmdID > 0 {
+			resolvedCharID = r.barkArbiter.ResolveCharacterIDForCommander(resolvedCmdID)
+		}
+		if resolvedCmdID <= 0 && resolvedCharID > 0 {
+			resolvedCmdID = r.barkArbiter.ResolveCommanderIDForCharacter(resolvedCharID)
+		}
+	}
+	s.CharacterID = resolvedCharID
+	s.AICommanderID = resolvedCmdID
+}
+
 func (r *ArenaRoom) configureAISeatLocked(idx int8, diff SpacePiratesArena.AIDifficulty, presetKey string, commanderID int) {
+	_ = diff // Bot behavior is governed strictly by each commander's configured deploy profile
+	r.configureAISeatWithCharacterLocked(idx, presetKey, commanderID, 0)
+}
+
+func (r *ArenaRoom) configureAISeatWithCharacterLocked(idx int8, presetKey string, commanderID int, characterID int) {
 	if commanderID > 0 {
 		if cmd, ok := db.GetSPAAICommander(commanderID); ok && cmd.IsEnabled {
 			prof := models.NormalizeAIDeployProfile(cmd.DeployProfile)
+			resolvedCharID := characterID
+			if resolvedCharID <= 0 && r.barkArbiter != nil {
+				resolvedCharID = r.barkArbiter.ResolveCharacterIDForCommander(cmd.CommanderID)
+			}
 			s := Seat{
 				SeatIndex:       idx,
 				Kind:            SpacePiratesArena.SeatKindAI,
 				Occupied:        true,
-				AIDifficulty:    diff,
+				AIDifficulty:    SpacePiratesArena.AIDifficultyTactician,
 				AICommanderID:   cmd.CommanderID,
+				CharacterID:     resolvedCharID,
 				AIDeployProfile: &prof,
 				Username:        cmd.DisplayLabel(),
 			}
@@ -690,7 +766,8 @@ func (r *ArenaRoom) configureAISeatLocked(idx int8, diff SpacePiratesArena.AIDif
 		SeatIndex:    idx,
 		Kind:         SpacePiratesArena.SeatKindAI,
 		Occupied:     true,
-		AIDifficulty: diff,
+		AIDifficulty: SpacePiratesArena.AIDifficultyTactician,
+		CharacterID:  characterID,
 	}
 	var loadout models.SPAPlayerLoadout
 	if preset != nil {
@@ -826,7 +903,7 @@ func (r *ArenaRoom) beginRoundLocked(countdownSec int) bool {
 // DB reads (config snapshot, loadouts, map hydration) run outside r.mu to keep the 60Hz tick non-blocking.
 func (r *ArenaRoom) handleRematch(client *arenaClient) {
 	r.mu.Lock()
-	if !r.isHostLocked(client) {
+	if !r.canControlRoomLocked(client) {
 		r.mu.Unlock()
 		return
 	}
@@ -940,9 +1017,10 @@ func (r *ArenaRoom) handleRematch(client *arenaClient) {
 	// 5. Commit rematch atomically under room lock
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if !r.isHostLocked(client) {
+	if !r.canControlRoomLocked(client) {
 		return
 	}
+	r.stateDirty = true
 	r.config = nextCfg
 	r.mapID = nextMapID
 	r.world = freshWorld
@@ -1267,6 +1345,7 @@ func (r *ArenaRoom) stepTick() {
 	r.mu.Lock()
 	r.tick++
 
+	prevPhase := r.phase
 	detached := r.world.Step()
 
 	switch r.phase {
@@ -1280,9 +1359,37 @@ func (r *ArenaRoom) stepTick() {
 		r.stepActiveLocked(detached)
 	}
 
+	if r.phase != prevPhase {
+		r.stateDirty = true
+	}
+
 	r.pruneEventsLocked()
+
+	// Skip FlatBuffers encoding completely when no clients are connected.
+	// Throttle steady-state broadcasts to 30Hz in Active/Countdown and 10Hz in Lobby/Finished,
+	// while flushing immediately on stateDirty (actions, phase changes, comms/arena events).
+	clientCount := len(r.clients)
+	if clientCount == 0 {
+		r.stateDirty = false
+		r.mu.Unlock()
+		return
+	}
+	shouldBroadcast := r.stateDirty
+	if !shouldBroadcast {
+		if r.phase == SpacePiratesArena.MatchPhaseActive || r.phase == SpacePiratesArena.MatchPhaseCountdown {
+			shouldBroadcast = r.tick%2 == 0
+		} else {
+			shouldBroadcast = r.tick%6 == 0
+		}
+	}
+	if !shouldBroadcast {
+		r.mu.Unlock()
+		return
+	}
+	r.stateDirty = false
+
 	payload := r.encodeLocked()
-	clients := make([]*arenaClient, 0, len(r.clients))
+	clients := make([]*arenaClient, 0, clientCount)
 	for c := range r.clients {
 		clients = append(clients, c)
 	}
@@ -1447,14 +1554,23 @@ func (r *ArenaRoom) onHarvestDeliveredLocked(seatIdx int8, amount int32, stolen 
 
 // resolveSeparationLocked gently pushes overlapping mobile ships apart (bases are immovable anchors).
 func (r *ArenaRoom) resolveSeparationLocked() {
-	list := make([]*Unit, 0, len(r.units))
+	list := r.sepScratch[:0]
+	for s := 0; s < MaxSeats; s++ {
+		r.unitsBySeatScratch[s] = r.unitsBySeatScratch[s][:0]
+	}
 	for _, u := range r.units {
 		if !u.IsDestroyed {
 			list = append(list, u)
+			if u.SeatIndex >= 0 && int(u.SeatIndex) < MaxSeats {
+				r.unitsBySeatScratch[u.SeatIndex] = append(r.unitsBySeatScratch[u.SeatIndex], u)
+			}
 		}
 	}
+	r.sepScratch = list
+
 	for i := 0; i < len(list); i++ {
 		a := list[i]
+		radA := UnitHitboxRadius(a)
 		for j := i + 1; j < len(list); j++ {
 			b := list[j]
 			if a.IsBase && b.IsBase {
@@ -1462,7 +1578,10 @@ func (r *ArenaRoom) resolveSeparationLocked() {
 			}
 			dx := b.Pos.X - a.Pos.X
 			dy := b.Pos.Y - a.Pos.Y
-			minD := (UnitHitboxRadius(a) + UnitHitboxRadius(b)) * 0.8
+			minD := (radA + UnitHitboxRadius(b)) * 0.8
+			if math.Abs(dx) >= minD || math.Abs(dy) >= minD {
+				continue
+			}
 			d2 := dx*dx + dy*dy
 			if d2 >= minD*minD || d2 < 1e-6 {
 				continue
@@ -1543,32 +1662,48 @@ func (r *ArenaRoom) stepProjectilesLocked() {
 		}
 
 		hit := false
-		for _, t := range r.units {
-			if t.IsDestroyed || t.SeatIndex == p.SeatIndex {
+		minX, maxX := p.PrevPos.X, p.Pos.X
+		if minX > maxX {
+			minX, maxX = maxX, minX
+		}
+		minY, maxY := p.PrevPos.Y, p.Pos.Y
+		if minY > maxY {
+			minY, maxY = maxY, minY
+		}
+		for seatIdx := int8(0); seatIdx < MaxSeats && !hit; seatIdx++ {
+			if seatIdx == p.SeatIndex {
 				continue
 			}
-			rad := UnitHitboxRadius(t)
-			if segmentPointDist(p.PrevPos, p.Pos, t.Pos) > rad {
-				continue
-			}
-			if p.ProjType == "cryo" {
-				r.detonateCryoLocked(p, t.Pos)
-			}
-			t.LastAttackerID = p.ShooterUnitID
-			t.LastAttackerSeat = p.SeatIndex
-			t.LastAttackedTick = r.tick
-			if t.IsBase {
-				if r.tick > t.LastDamagedTick+3*TickRateHz {
-					r.pushEventLocked(SpacePiratesArena.ArenaEventKindBaseUnderAttack, p.SeatIndex, t.SeatIndex, t.Pos, 0, SpacePiratesArena.ResourceTypeNone, "BASE UNDER ATTACK")
+			for _, t := range r.unitsBySeatScratch[seatIdx] {
+				if t.IsDestroyed {
+					continue
 				}
+				rad := UnitHitboxRadius(t)
+				if t.Pos.X+rad < minX || t.Pos.X-rad > maxX || t.Pos.Y+rad < minY || t.Pos.Y-rad > maxY {
+					continue
+				}
+				if segmentPointDistSq(p.PrevPos, p.Pos, t.Pos) > rad*rad {
+					continue
+				}
+				if p.ProjType == "cryo" {
+					r.detonateCryoLocked(p, t.Pos)
+				}
+				t.LastAttackerID = p.ShooterUnitID
+				t.LastAttackerSeat = p.SeatIndex
+				t.LastAttackedTick = r.tick
+				if t.IsBase {
+					if r.tick > t.LastDamagedTick+3*TickRateHz {
+						r.pushEventLocked(SpacePiratesArena.ArenaEventKindBaseUnderAttack, p.SeatIndex, t.SeatIndex, t.Pos, 0, SpacePiratesArena.ResourceTypeNone, "BASE UNDER ATTACK")
+					}
+				}
+				_, shieldBroken := ApplyDamageDetailed(t, p.PrevPos, p.Damage, r.tick)
+				if shieldBroken && !t.IsBase {
+					r.emitSemanticTelemetryLocked(models.TriggerQuadrantShieldBroken, t.SeatIndex, t.SeatIndex != p.SeatIndex && r.seats[p.SeatIndex].Kind == SpacePiratesArena.SeatKindHuman)
+				}
+				r.checkFlagshipCriticalTelemetryLocked(t)
+				hit = true
+				break
 			}
-			_, shieldBroken := ApplyDamageDetailed(t, p.PrevPos, p.Damage, r.tick)
-			if shieldBroken && !t.IsBase {
-				r.emitSemanticTelemetryLocked(models.TriggerQuadrantShieldBroken, t.SeatIndex, t.SeatIndex != p.SeatIndex && r.seats[p.SeatIndex].Kind == SpacePiratesArena.SeatKindHuman)
-			}
-			r.checkFlagshipCriticalTelemetryLocked(t)
-			hit = true
-			break
 		}
 		if hit {
 			continue
@@ -1594,23 +1729,34 @@ func (r *ArenaRoom) detonateCryoLocked(p *Projectile, pos Vec2) {
 }
 
 func (r *ArenaRoom) stepCryoDamageLocked() {
+	if len(r.world.CryoClouds) == 0 {
+		return
+	}
 	tuning := models.NormalizeSPATuningConfig(r.config.Ruleset.Tuning)
 	for _, cl := range r.world.CryoClouds {
 		if cl.DamagePerTick <= 0 {
 			continue
 		}
-		for _, u := range r.units {
-			if u.IsDestroyed || u.SeatIndex == cl.SeatIndex {
+		rSq := cl.Radius * cl.Radius
+		for seatIdx := int8(0); seatIdx < MaxSeats; seatIdx++ {
+			if seatIdx == cl.SeatIndex {
 				continue
 			}
-			if math.Hypot(u.Pos.X-cl.Pos.X, u.Pos.Y-cl.Pos.Y) <= cl.Radius {
-				dmg := cl.DamagePerTick
-				if u.IsBase {
-					dmg *= tuning.CryoBaseDamageMult
+			for _, u := range r.unitsBySeatScratch[seatIdx] {
+				if u.IsDestroyed {
+					continue
 				}
-				u.LastAttackerSeat = cl.SeatIndex
-				ApplyDamage(u, cl.Pos, dmg, r.tick)
-				r.checkFlagshipCriticalTelemetryLocked(u)
+				dx := u.Pos.X - cl.Pos.X
+				dy := u.Pos.Y - cl.Pos.Y
+				if dx*dx+dy*dy <= rSq {
+					dmg := cl.DamagePerTick
+					if u.IsBase {
+						dmg *= tuning.CryoBaseDamageMult
+					}
+					u.LastAttackerSeat = cl.SeatIndex
+					ApplyDamage(u, cl.Pos, dmg, r.tick)
+					r.checkFlagshipCriticalTelemetryLocked(u)
+				}
 			}
 		}
 	}
@@ -1833,13 +1979,25 @@ func (r *ArenaRoom) pruneEventsLocked() {
 
 // --- SEMANTIC TELEMETRY HOOKS & SERVER-SIDE BARK ARBITER ---
 
-func (r *ArenaRoom) primaryEnemyCommanderLocked() int {
-	for i := 0; i < MaxSeats; i++ {
-		if r.seats[i].Occupied && r.seats[i].Kind == SpacePiratesArena.SeatKindAI && r.seats[i].AICommanderID > 0 {
-			return r.seats[i].AICommanderID
+func (r *ArenaRoom) primaryHumanSeatLocked() int8 {
+	if r.hostSeat >= 0 && int(r.hostSeat) < MaxSeats && r.seats[r.hostSeat].Occupied && r.seats[r.hostSeat].Kind == SpacePiratesArena.SeatKindHuman {
+		return r.hostSeat
+	}
+	for i := int8(0); i < MaxSeats; i++ {
+		if r.seats[i].Occupied && r.seats[i].Kind == SpacePiratesArena.SeatKindHuman {
+			return i
 		}
 	}
-	return 0
+	return -1
+}
+
+func (r *ArenaRoom) primaryEnemyCommanderLocked() (int, int) {
+	for i := 0; i < MaxSeats; i++ {
+		if r.seats[i].Occupied && r.seats[i].Kind == SpacePiratesArena.SeatKindAI && (r.seats[i].AICommanderID > 0 || r.seats[i].CharacterID > 0) {
+			return r.seats[i].AICommanderID, r.seats[i].CharacterID
+		}
+	}
+	return 0, 0
 }
 
 func (r *ArenaRoom) emitSemanticTelemetryLocked(triggerKey string, subjectSeat int8, preferAlly bool) {
@@ -1847,17 +2005,38 @@ func (r *ArenaRoom) emitSemanticTelemetryLocked(triggerKey string, subjectSeat i
 		return
 	}
 	cmdID := 0
-	if subjectSeat >= 0 && int(subjectSeat) < MaxSeats && r.seats[subjectSeat].Kind == SpacePiratesArena.SeatKindAI {
-		cmdID = r.seats[subjectSeat].AICommanderID
-	}
-	if cmdID <= 0 {
-		cmdID = r.primaryEnemyCommanderLocked()
+	charID := 0
+	humanIdx := r.primaryHumanSeatLocked()
+
+	if preferAlly {
+		allySeat := subjectSeat
+		if allySeat < 0 || int(allySeat) >= MaxSeats || r.seats[allySeat].Kind != SpacePiratesArena.SeatKindHuman {
+			allySeat = humanIdx
+		}
+		if allySeat >= 0 && int(allySeat) < MaxSeats && r.seats[allySeat].Occupied {
+			cmdID = r.seats[allySeat].AICommanderID
+			charID = r.seats[allySeat].CharacterID
+		} else {
+			// All-bot showcase match: fall back to an active AI commander
+			preferAlly = false
+		}
 	}
 
-	ev, ok := r.barkArbiter.Evaluate(triggerKey, cmdID, 0, preferAlly, r.tick)
+	if !preferAlly {
+		if subjectSeat >= 0 && int(subjectSeat) < MaxSeats && r.seats[subjectSeat].Kind == SpacePiratesArena.SeatKindAI {
+			cmdID = r.seats[subjectSeat].AICommanderID
+			charID = r.seats[subjectSeat].CharacterID
+		}
+		if cmdID <= 0 && charID <= 0 {
+			cmdID, charID = r.primaryEnemyCommanderLocked()
+		}
+	}
+
+	ev, ok := r.barkArbiter.EvaluateForIdentity(triggerKey, cmdID, charID, 0, preferAlly, r.tick)
 	if !ok && preferAlly {
-		// Fallback to enemy commander commentary if no ally XO bark is eligible
-		ev, ok = r.barkArbiter.Evaluate(triggerKey, cmdID, 0, false, r.tick)
+		// Fallback to enemy commander commentary if no ally bark is eligible
+		enemyCmdID, enemyCharID := r.primaryEnemyCommanderLocked()
+		ev, ok = r.barkArbiter.EvaluateForIdentity(triggerKey, enemyCmdID, enemyCharID, 0, false, r.tick)
 	}
 	if !ok {
 		return
@@ -1866,6 +2045,7 @@ func (r *ArenaRoom) emitSemanticTelemetryLocked(triggerKey string, subjectSeat i
 	ev.EventID = r.nextCommsID
 	ev.ExpiresAtTick = r.tick + commsEventTTLTicks
 	r.commsEvents = append(r.commsEvents, ev)
+	r.stateDirty = true
 }
 
 func (r *ArenaRoom) checkFlagshipCriticalTelemetryLocked(u *Unit) {
@@ -1988,15 +2168,18 @@ func (r *ArenaRoom) encodeLocked() []byte {
 	})
 }
 
-func segmentPointDist(a, b, p Vec2) float64 {
+func segmentPointDistSq(a, b, p Vec2) float64 {
 	abx, aby := b.X-a.X, b.Y-a.Y
 	l2 := abx*abx + aby*aby
 	if l2 < 1e-9 {
-		return math.Hypot(p.X-a.X, p.Y-a.Y)
+		dx, dy := p.X-a.X, p.Y-a.Y
+		return dx*dx + dy*dy
 	}
 	t := ((p.X-a.X)*abx + (p.Y-a.Y)*aby) / l2
 	t = clampFloat(t, 0, 1)
-	return math.Hypot(p.X-(a.X+abx*t), p.Y-(a.Y+aby*t))
+	dx := p.X - (a.X + abx*t)
+	dy := p.Y - (a.Y + aby*t)
+	return dx*dx + dy*dy
 }
 
 // NewRoomCode generates a short random PvP room code (e.g. "pvp-7k3q").

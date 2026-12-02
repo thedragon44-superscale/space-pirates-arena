@@ -240,10 +240,12 @@ export class WebGL2Renderer implements ViewportRenderer {
   // EnvObject GPU cache (baked once on map load via shared Canvas2D baker, then mipmapped on GPU)
   private envObjects: readonly RenderableEnvObject[] = [];
   private lastEnvColorMap: Record<number, string> | null = null;
+  private lastEnvColorSig = '';
   private lastEnvBakeDpr = 1;
   private envGpuCache = new Map<number, GpuEnvCacheEntry>();
   private envActiveIds = new Set<number>();
   private envParentById = new Map<number, RenderableEnvObject>();
+  private sortedUnitsScratch: RenderUnit[] = [];
 
   // Shared zero-GC combat VFX pool, post-processing & reusable uniform arrays
   private vfxEngine = new VfxEngine();
@@ -589,6 +591,7 @@ export class WebGL2Renderer implements ViewportRenderer {
       return;
     }
 
+    const colorMapChanged = colorByResourceEnum !== this.lastEnvColorMap;
     this.envObjects = envObjects;
     this.lastEnvColorMap = colorByResourceEnum;
     this.lastEnvBakeDpr = bakeDpr;
@@ -605,7 +608,10 @@ export class WebGL2Renderer implements ViewportRenderer {
       return;
     }
 
-    const colorSig = serializeColorMap(colorByResourceEnum);
+    if (colorMapChanged || !this.lastEnvColorSig) {
+      this.lastEnvColorSig = serializeColorMap(colorByResourceEnum);
+    }
+    const colorSig = this.lastEnvColorSig;
 
     for (let i = 0; i < envObjects.length; i++) {
       const obj = envObjects[i];
@@ -1417,9 +1423,9 @@ export class WebGL2Renderer implements ViewportRenderer {
     gl.uniform1f(this.litLoc.specStrength, 0.92);
     gl.uniform1f(this.litLoc.rimStrength, 0.48);
 
-    let lastDiff: WebGLTexture | null = null;
-    let lastNorm: WebGLTexture | null = null;
-
+    // Filter visible units into scratch list & sort by unitType to minimize WebGL2 texture binds
+    const visible = this.sortedUnitsScratch;
+    visible.length = 0;
     for (let i = 0; i < units.length; i++) {
       const u = units[i];
       const pad = Math.max(u.size, 120);
@@ -1431,6 +1437,18 @@ export class WebGL2Renderer implements ViewportRenderer {
       ) {
         continue;
       }
+      visible.push(u);
+    }
+    if (visible.length === 0) return;
+    if (visible.length > 2) {
+      visible.sort((a, b) => (a.unitType < b.unitType ? -1 : a.unitType > b.unitType ? 1 : 0));
+    }
+
+    let lastDiff: WebGLTexture | null = null;
+    let lastNorm: WebGLTexture | null = null;
+
+    for (let i = 0; i < visible.length; i++) {
+      const u = visible[i];
 
       const diffTex = this.getUnitDiffuseTexture(gl, u.unitType);
       if (!diffTex) continue;
@@ -2014,7 +2032,6 @@ export class WebGL2Renderer implements ViewportRenderer {
       }
 
       if (u.ring) {
-        ctx.save();
         if (u.ring.fillColor && (u.ring.fillAlpha ?? 0) > 0) {
           ctx.globalAlpha = u.ring.fillAlpha!;
           ctx.fillStyle = u.ring.fillColor;
@@ -2029,7 +2046,8 @@ export class WebGL2Renderer implements ViewportRenderer {
         ctx.beginPath();
         ctx.arc(u.x, u.y, u.ring.radius, 0, Math.PI * 2);
         ctx.stroke();
-        ctx.restore();
+        if (u.ring.dashed) ctx.setLineDash([]);
+        ctx.globalAlpha = 1;
       }
 
       if (u.stealthRingRadius) {
