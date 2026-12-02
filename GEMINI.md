@@ -5,8 +5,8 @@
 - **Zero Mock Data / Zero Hardcoding:** Never stub fake balances, fake players, or hardcoded unit stats/rules. All configs live in PostgreSQL (`sp_rulesets`, `sp_unit_configs`, `sp_resources`, `sp_cluster_variants`) and load into thread-safe in-memory caches (`db.SPCache`).
 - **Pure FlatBuffers Over WebSockets:** No JSON-over-WebSocket hybrids for 60Hz rooms. Each game mode gets its own dedicated, self-contained schema (`schemas/<mode>.fbs`) so `schemas/game_state.fbs` never bloats.
 - **Integer Cents Only:** All currency values (`balance_cents`, `base_cost_cents`, `payout_cents`, `delta_cents`) must be `int64` / `BIGINT` cents. Never use floats for money.
-- **Protect the 60Hz Tick:** Never run synchronous PostgreSQL queries inside the 16ms physics loop. Read from in-memory caches and dispatch wallet/ledger updates asynchronously using row-locked atomic transactions (`SELECT ... FOR UPDATE`).
-- **Strict Mode Isolation:** Keep each game mode self-contained in `backend/internal/game/<mode>/` and `src/components/casino/<mode>/`.
+- **Protect the 60Hz Tick:** Never run synchronous PostgreSQL queries inside the 16ms physics loop.  (`SELECT ... FOR UPDATE`).
+- **Strict Mode Isolation:** Keep each game mode self-contained 
 - **Idempotent Migrations:** All DB schema changes go into numbered files in `backend/migrations/` using `IF NOT EXISTS` and `ON CONFLICT DO NOTHING`.
 
 ---

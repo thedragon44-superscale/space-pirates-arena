@@ -133,7 +133,10 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
   onStartMatch,
   onExitToMenu,
 }) => {
-  const [characterPickerSeatIdx, setCharacterPickerSeatIdx] = useState<number | null>(null);
+  const [characterPickerTarget, setCharacterPickerTarget] = useState<{
+    seatIndex: number;
+    targetKind: 'human' | 'ai';
+  } | null>(null);
   const [roomBrowserOpen, setRoomBrowserOpen] = useState<boolean>(false);
   const [openRooms, setOpenRooms] = useState<SPARoomSummary[]>([]);
   const [loadingRooms, setLoadingRooms] = useState<boolean>(false);
@@ -166,13 +169,13 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
   }, [roomBrowserOpen, loadOpenRooms]);
 
   useEffect(() => {
-    if (characterPickerSeatIdx === null) return;
+    if (characterPickerTarget === null) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setCharacterPickerSeatIdx(null);
+      if (e.key === 'Escape') setCharacterPickerTarget(null);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [characterPickerSeatIdx]);
+  }, [characterPickerTarget]);
 
   const enabledCommanders = useMemo<SPAAICommander[]>(
     () => (loreAI?.commanders || []).filter((c) => c.isEnabled),
@@ -284,11 +287,12 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
     return reasons;
   }, [status, canManageSeats, hasValidArenaMap, hasUnassignedAI, readySeatCount, minPlayers]);
 
+  const characterPickerSeatIdx = characterPickerTarget?.seatIndex ?? null;
   const pickerSeat =
     characterPickerSeatIdx !== null ? hud.seats[characterPickerSeatIdx] || null : null;
   const pickerSeatMeta =
     characterPickerSeatIdx !== null ? CARDINAL_SEATS[characterPickerSeatIdx] || null : null;
-  const pickerIsHuman = Boolean(pickerSeat?.occupied && pickerSeat.kind === SeatKind.Human);
+  const pickerIsHuman = characterPickerTarget?.targetKind === 'human';
   const pickerOptions = pickerIsHuman ? humanRosterOptions : aiRosterOptions;
 
   return (
@@ -491,14 +495,18 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
                       role={canOpenCharacterPicker ? 'button' : undefined}
                       tabIndex={canOpenCharacterPicker ? 0 : undefined}
                       onClick={() => {
-                        if (canOpenCharacterPicker) {
-                          setCharacterPickerSeatIdx(idx);
+                        if (canOpenCharacterPicker && seat) {
+                          const targetKind =
+                            seat.occupied && seat.kind === SeatKind.Human ? 'human' : 'ai';
+                          setCharacterPickerTarget({ seatIndex: idx, targetKind });
                         }
                       }}
                       onKeyDown={(e) => {
-                        if (canOpenCharacterPicker && (e.key === 'Enter' || e.key === ' ')) {
+                        if (canOpenCharacterPicker && seat && (e.key === 'Enter' || e.key === ' ')) {
                           e.preventDefault();
-                          setCharacterPickerSeatIdx(idx);
+                          const targetKind =
+                            seat.occupied && seat.kind === SeatKind.Human ? 'human' : 'ai';
+                          setCharacterPickerTarget({ seatIndex: idx, targetKind });
                         }
                       }}
                       className={`p-3.5 rounded-xl bg-[#070c18]/90 border flex flex-col gap-2.5 transition ${
@@ -653,19 +661,16 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
                                 key={opt.l}
                                 type="button"
                                 onClick={() => {
-                                  if (opt.k === SeatKind.AI && seat.aiCommanderId <= 0) {
-                                    // Immediately open character picker for one-step AI assignment
-                                    setCharacterPickerSeatIdx(idx);
+                                  if (opt.k === SeatKind.AI) {
+                                    // Clicking AI Bot on any seat (including your own Human seat) opens AI picker directly
+                                    if (seat.kind !== SeatKind.AI || seat.aiCommanderId <= 0) {
+                                      setCharacterPickerTarget({ seatIndex: idx, targetKind: 'ai' });
+                                      return;
+                                    }
                                     return;
                                   }
-                                  onConfigureSeat(
-                                    idx,
-                                    opt.k,
-                                    undefined,
-                                    '',
-                                    opt.k === SeatKind.AI ? seat.aiCommanderId : 0,
-                                    opt.k === SeatKind.AI ? seat.characterId : 0
-                                  );
+                                  if (seat.kind === opt.k) return;
+                                  onConfigureSeat(idx, opt.k, undefined, '', 0, 0);
                                 }}
                                 className={`py-1 rounded text-[10px] font-mono font-bold uppercase cursor-pointer border transition ${
                                   seat.kind === opt.k
@@ -739,7 +744,7 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
         pickerSeatMeta &&
         createPortal(
           <div
-            onClick={() => setCharacterPickerSeatIdx(null)}
+            onClick={() => setCharacterPickerTarget(null)}
             className="fixed inset-0 z-50 bg-[#03060d]/82 backdrop-blur-md flex items-center justify-center p-4 select-none"
           >
             <div
@@ -767,7 +772,7 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
                       type="button"
                       onClick={() => {
                         onConfigureSeat(characterPickerSeatIdx, SeatKind.Human, undefined, '', 0, 0);
-                        setCharacterPickerSeatIdx(null);
+                        setCharacterPickerTarget(null);
                       }}
                       className="px-2.5 py-1.5 rounded-lg bg-white/[0.05] hover:bg-rose-500/20 border border-white/10 text-slate-300 hover:text-rose-200 text-[10px] font-mono uppercase cursor-pointer transition"
                     >
@@ -776,7 +781,7 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
                   )}
                   <button
                     type="button"
-                    onClick={() => setCharacterPickerSeatIdx(null)}
+                    onClick={() => setCharacterPickerTarget(null)}
                     aria-label="Close Character Picker"
                     className="p-1.5 rounded-lg bg-white/[0.05] hover:bg-rose-500/25 border border-white/10 text-slate-300 hover:text-rose-100 cursor-pointer transition"
                   >
@@ -823,7 +828,7 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
                               opt.commanderId,
                               opt.characterId
                             );
-                            setCharacterPickerSeatIdx(null);
+                            setCharacterPickerTarget(null);
                           }}
                           className={`text-left p-3.5 rounded-xl border transition flex flex-col justify-between gap-2.5 cursor-pointer ${
                             isSelected
