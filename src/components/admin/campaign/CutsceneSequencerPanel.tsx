@@ -3,8 +3,10 @@
 // Edit ordered beats, speaker side, expressions, dialogue, audio, and stage cues
 // with LIVE PREVIEW powered by the real FullStageCutsceneOverlay.
 import React, { useEffect, useState } from 'react';
+import { narrativeAudio } from '../../../audio/narrativeAudio';
 import {
   CampaignAdminSnapshot,
+  NarrativeAssetCategory,
   StudioMediaListing,
   adminDeleteCutscene,
   adminSaveCutscene,
@@ -12,6 +14,7 @@ import {
 import { Cutscene, CutsceneBeat } from '../../../services/campaignService';
 import { FullStageCutsceneOverlay } from '../../campaign/FullStageCutsceneOverlay';
 import { IconPlus, IconTrash } from '../../common/TacticalIcons';
+import { MediaPickerModal } from './MediaPickerModal';
 
 export interface CutsceneSequencerPanelProps {
   snapshot: CampaignAdminSnapshot;
@@ -36,6 +39,13 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
   const [draft, setDraft] = useState<Cutscene | null>(null);
   const [cueTextByIdx, setCueTextByIdx] = useState<Record<number, string>>({});
   const [previewOpen, setPreviewOpen] = useState<boolean>(false);
+  const [pickerTarget, setPickerTarget] = useState<
+    | null
+    | { kind: 'backdrop' }
+    | { kind: 'music' }
+    | { kind: 'beat-audio'; beatIdx: number }
+    | { kind: 'beat-backdrop'; beatIdx: number }
+  >(null);
   const [busy, setBusy] = useState<boolean>(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -293,7 +303,7 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
                     className={inputCls}
                   />
                 </label>
-                <label className="flex flex-col gap-1 sm:col-span-2">
+                <label className="flex flex-col gap-1 sm:col-span-3">
                   <span className="text-[10px] font-mono uppercase text-slate-400">Title</span>
                   <input
                     value={draft.title}
@@ -301,13 +311,14 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
                     className={inputCls}
                   />
                 </label>
-                <label className="flex flex-col gap-1">
-                  <span className="text-[10px] font-mono uppercase text-slate-400">Backdrop / Music</span>
+                <label className="flex flex-col gap-1 sm:col-span-2">
+                  <span className="text-[10px] font-mono uppercase text-slate-400">Default Backdrop</span>
                   <div className="flex gap-1.5">
                     <input
                       list="backdrop-presets"
                       value={draft.defaultBackdropPath}
                       onChange={(e) => setDraft({ ...draft, defaultBackdropPath: e.target.value })}
+                      placeholder="nebula_cyan or /assets/narrative/backdrops/..."
                       className={`${inputCls} flex-1 min-w-0`}
                     />
                     <datalist id="backdrop-presets">
@@ -315,14 +326,36 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
                         <option key={b} value={b} />
                       ))}
                     </datalist>
-                    <select
+                    <button
+                      type="button"
+                      onClick={() => setPickerTarget({ kind: 'backdrop' })}
+                      className="px-2.5 h-8 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/50 text-cyan-200 text-[10px] font-mono font-bold uppercase shrink-0 cursor-pointer"
+                    >
+                      Choose Backdrop
+                    </button>
+                  </div>
+                </label>
+                <label className="flex flex-col gap-1 sm:col-span-2">
+                  <span className="text-[10px] font-mono uppercase text-slate-400">Cutscene Music Track</span>
+                  <div className="flex gap-1.5">
+                    <input
+                      list="music-presets"
                       value={draft.musicTrack}
                       onChange={(e) => setDraft({ ...draft, musicTrack: e.target.value })}
-                      className={`${inputCls} w-20`}
+                      placeholder="pit, boss, or /assets/narrative/music/..."
+                      className={`${inputCls} flex-1 min-w-0`}
+                    />
+                    <datalist id="music-presets">
+                      <option value="pit" />
+                      <option value="boss" />
+                    </datalist>
+                    <button
+                      type="button"
+                      onClick={() => setPickerTarget({ kind: 'music' })}
+                      className="px-2.5 h-8 rounded-lg bg-purple-500/20 hover:bg-purple-500/30 border border-purple-400/50 text-purple-200 text-[10px] font-mono font-bold uppercase shrink-0 cursor-pointer"
                     >
-                      <option value="pit">pit</option>
-                      <option value="boss">boss</option>
-                    </select>
+                      Choose Music Track
+                    </button>
                   </div>
                 </label>
               </div>
@@ -463,21 +496,57 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
                     />
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      <input
-                        list="studio-audio-list"
-                        value={beat.audioPath}
-                        onChange={(e) => updateBeat(idx, { audioPath: e.target.value })}
-                        placeholder="Optional audio path (/audio/voice/line.ogg)"
-                        className={inputCls}
-                      />
-                      <input
-                        value={cueTextByIdx[idx] ?? '{}'}
-                        onChange={(e) =>
-                          setCueTextByIdx((prev) => ({ ...prev, [idx]: e.target.value }))
-                        }
-                        placeholder='Stage cue JSON (e.g. {"radioFilter":true,"screenShake":true})'
-                        className={`${inputCls} font-mono`}
-                      />
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          list="studio-audio-list"
+                          value={beat.audioPath}
+                          onChange={(e) => updateBeat(idx, { audioPath: e.target.value })}
+                          placeholder="Optional voice clip (/assets/narrative/voice/...)"
+                          className={`${inputCls} flex-1 min-w-0`}
+                        />
+                        {beat.audioPath && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              narrativeAudio.playVoiceLine({
+                                audioPath: beat.audioPath,
+                                dialogueText: beat.dialogueText,
+                                radioFilter: false,
+                              })
+                            }
+                            title="Play voice clip"
+                            className="px-2 h-8 rounded-lg bg-emerald-500/20 border border-emerald-400/45 text-emerald-200 text-[10px] font-mono cursor-pointer shrink-0"
+                          >
+                            ▶
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setPickerTarget({ kind: 'beat-audio', beatIdx: idx })}
+                          className="px-2.5 h-8 rounded-lg bg-purple-500/20 hover:bg-purple-500/30 border border-purple-400/45 text-purple-200 text-[10px] font-mono font-bold uppercase cursor-pointer shrink-0"
+                        >
+                          Assign Voice Clip
+                        </button>
+                      </div>
+
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          value={cueTextByIdx[idx] ?? '{}'}
+                          onChange={(e) =>
+                            setCueTextByIdx((prev) => ({ ...prev, [idx]: e.target.value }))
+                          }
+                          placeholder='Stage cue JSON (e.g. {"radioFilter":true,"screenShake":true})'
+                          className={`${inputCls} font-mono flex-1 min-w-0`}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setPickerTarget({ kind: 'beat-backdrop', beatIdx: idx })}
+                          title="Assign per-beat backdropOverride"
+                          className="px-2.5 h-8 rounded-lg bg-cyan-500/18 hover:bg-cyan-500/28 border border-cyan-400/45 text-cyan-200 text-[10px] font-mono font-bold uppercase cursor-pointer shrink-0"
+                        >
+                          Beat Backdrop
+                        </button>
+                      </div>
                     </div>
                   </div>
                 ))}
@@ -516,6 +585,57 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
           onComplete={() => setPreviewOpen(false)}
         />
       )}
+
+      {/* Integrated Media Picker Modal for Backdrops, Music, and Beat Voice Clips */}
+      <MediaPickerModal
+        open={pickerTarget !== null}
+        initialCategory={
+          pickerTarget?.kind === 'music'
+            ? ('music' as NarrativeAssetCategory)
+            : pickerTarget?.kind === 'beat-audio'
+            ? ('voice' as NarrativeAssetCategory)
+            : ('backdrop' as NarrativeAssetCategory)
+        }
+        title={
+          pickerTarget?.kind === 'music'
+            ? 'Choose Cutscene Music Track'
+            : pickerTarget?.kind === 'beat-audio'
+            ? `Assign Voice Clip to Beat #${pickerTarget.beatIdx + 1}`
+            : pickerTarget?.kind === 'beat-backdrop'
+            ? `Choose Backdrop Override for Beat #${pickerTarget.beatIdx + 1}`
+            : 'Choose Cutscene Backdrop'
+        }
+        currentValue={
+          pickerTarget?.kind === 'backdrop'
+            ? draft?.defaultBackdropPath
+            : pickerTarget?.kind === 'music'
+            ? draft?.musicTrack
+            : pickerTarget?.kind === 'beat-audio'
+            ? draft?.beats[pickerTarget.beatIdx]?.audioPath
+            : undefined
+        }
+        onSelect={(asset) => {
+          if (!pickerTarget || !draft) return;
+          if (pickerTarget.kind === 'backdrop') {
+            setDraft({ ...draft, defaultBackdropPath: asset.filePath });
+          } else if (pickerTarget.kind === 'music') {
+            setDraft({ ...draft, musicTrack: asset.filePath });
+          } else if (pickerTarget.kind === 'beat-audio') {
+            updateBeat(pickerTarget.beatIdx, { audioPath: asset.filePath });
+          } else if (pickerTarget.kind === 'beat-backdrop') {
+            const idx = pickerTarget.beatIdx;
+            let parsed: Record<string, unknown> = {};
+            try {
+              parsed = JSON.parse(cueTextByIdx[idx] || '{}');
+            } catch {
+              parsed = {};
+            }
+            parsed.backdropOverride = asset.filePath;
+            setCueTextByIdx((prev) => ({ ...prev, [idx]: JSON.stringify(parsed) }));
+          }
+        }}
+        onClose={() => setPickerTarget(null)}
+      />
     </div>
   );
 };

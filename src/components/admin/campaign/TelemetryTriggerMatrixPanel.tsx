@@ -3,6 +3,7 @@
 // Map the 6 semantic combat hooks to telemetry_barks pools, tune cooldowns/priorities,
 // and test live Comms-HUD popups using the real CommsHudOverlay!
 import React, { useMemo, useState } from 'react';
+import { narrativeAudio } from '../../../audio/narrativeAudio';
 import { SPACommsEventSnapshot } from '../../../parsers/spacePiratesArenaCodec';
 import {
   CampaignAdminSnapshot,
@@ -19,6 +20,7 @@ import { LoreNation, SPAAICommander } from '../../../services/spaService';
 import { CommsHudOverlay } from '../../campaign/CommsHudOverlay';
 import { resolvePortraitPath } from '../../campaign/factionStyles';
 import { IconPlus, IconTrash } from '../../common/TacticalIcons';
+import { MediaPickerModal } from './MediaPickerModal';
 
 export interface TelemetryTriggerMatrixPanelProps {
   snapshot: CampaignAdminSnapshot;
@@ -38,6 +40,7 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
   const [selectedTrigger, setSelectedTrigger] = useState<string>(SEMANTIC_TRIGGER_META[0].key);
   const [filterCommander, setFilterCommander] = useState<string>('all');
   const [editingBark, setEditingBark] = useState<TelemetryBark | null>(null);
+  const [barkAudioPickerOpen, setBarkAudioPickerOpen] = useState<boolean>(false);
   const [testEvent, setTestEvent] = useState<SPACommsEventSnapshot | null>(null);
   const [testSeq, setTestSeq] = useState<number>(1);
   const [busy, setBusy] = useState<boolean>(false);
@@ -341,14 +344,39 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
 
             <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 items-end">
               <label className="sm:col-span-2 flex flex-col gap-1">
-                <span className="text-[10px] font-mono uppercase text-slate-400">Voice Audio (.ogg / .opus)</span>
-                <input
-                  list="bark-audio-list"
-                  value={editingBark.audioPath}
-                  onChange={(e) => setEditingBark({ ...editingBark, audioPath: e.target.value })}
-                  placeholder="/audio/voice/bark.ogg"
-                  className={inputCls}
-                />
+                <span className="text-[10px] font-mono uppercase text-slate-400">Voice Audio (.ogg / .opus / .wav / .mp3)</span>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    list="bark-audio-list"
+                    value={editingBark.audioPath}
+                    onChange={(e) => setEditingBark({ ...editingBark, audioPath: e.target.value })}
+                    placeholder="/assets/narrative/voice/bark.ogg"
+                    className={`${inputCls} flex-1 min-w-0`}
+                  />
+                  {editingBark.audioPath && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        narrativeAudio.playVoiceLine({
+                          audioPath: editingBark.audioPath,
+                          dialogueText: editingBark.lineText,
+                          radioFilter: true,
+                        })
+                      }
+                      title="Audition bark clip"
+                      className="px-2 h-8 rounded-lg bg-emerald-500/20 border border-emerald-400/45 text-emerald-200 text-[10px] font-mono cursor-pointer shrink-0"
+                    >
+                      ▶
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setBarkAudioPickerOpen(true)}
+                    className="px-2.5 h-8 rounded-lg bg-purple-500/20 hover:bg-purple-500/30 border border-purple-400/50 text-purple-200 text-[10px] font-mono font-bold uppercase cursor-pointer shrink-0"
+                  >
+                    Assign Bark Audio
+                  </button>
+                </div>
                 <datalist id="bark-audio-list">
                   {media.audioFiles.map((f) => (
                     <option key={f} value={f} />
@@ -417,6 +445,22 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
                 </div>
 
                 <div className="flex items-center gap-1.5 shrink-0">
+                  {bk.audioPath && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        narrativeAudio.playVoiceLine({
+                          audioPath: bk.audioPath,
+                          dialogueText: bk.lineText,
+                          radioFilter: true,
+                        })
+                      }
+                      title={`Audition ${bk.audioPath}`}
+                      className="px-2 py-1 rounded-lg bg-purple-500/18 hover:bg-purple-500/28 border border-purple-400/45 text-purple-200 text-[10px] font-mono cursor-pointer"
+                    >
+                      ▶ Audio
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => triggerLiveHudTest(bk)}
@@ -454,6 +498,18 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
 
       {/* Live non-blocking Comms-HUD Preview */}
       <CommsHudOverlay incomingEvent={testEvent} bottomOffsetPx={20} />
+
+      {/* Voice Clip Media Picker */}
+      <MediaPickerModal
+        open={barkAudioPickerOpen}
+        initialCategory="voice"
+        title="Assign Bark Voice Clip"
+        currentValue={editingBark?.audioPath}
+        onSelect={(asset) => {
+          setEditingBark((prev) => (prev ? { ...prev, audioPath: asset.filePath } : prev));
+        }}
+        onClose={() => setBarkAudioPickerOpen(false)}
+      />
     </div>
   );
 };

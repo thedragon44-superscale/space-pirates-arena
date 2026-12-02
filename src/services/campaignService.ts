@@ -109,6 +109,7 @@ export interface MissionOverrides {
   enableCapitalVictory?: boolean;
   enableBaseDestructionVictory?: boolean;
   passiveCapitalPerSec?: number;
+  battleMusicTrack?: string;
 }
 
 export interface CampaignMission {

@@ -5,12 +5,14 @@
 // - Faction frame styling, stage cues (shake/flash), typewriter text, click/Space advance, and Skip
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { narrativeAudio } from '../../audio/narrativeAudio';
+import { spAudio } from '../../audio/spacePiratesAudio';
 import {
   Cutscene,
   CutsceneBeat,
   CutsceneStageCue,
   NarrativeCharacter,
 } from '../../services/campaignService';
+import { isMediaUrlPath, resolveNarrativeMediaUrl } from '../../utils/mediaUrl';
 import {
   getFactionTheme,
   resolveBackdropStyle,
@@ -119,6 +121,17 @@ export const FullStageCutsceneOverlay: React.FC<FullStageCutsceneOverlayProps> =
     };
   }, [beatIdx, currentBeat, stageCue.radioFilter]);
 
+  // Play cutscene background music track while overlay is mounted
+  useEffect(() => {
+    const track = (cutscene.musicTrack || '').trim();
+    if (track) {
+      spAudio.startBGM(track);
+    }
+    return () => {
+      spAudio.stopBGM();
+    };
+  }, [cutscene.musicTrack]);
+
   // Cleanup audio on unmount
   useEffect(() => {
     return () => {
@@ -186,8 +199,8 @@ export const FullStageCutsceneOverlay: React.FC<FullStageCutsceneOverlayProps> =
   const rightTheme = getFactionTheme(rightChar?.frameStyle);
 
   const backdropVal = stageCue.backdropOverride || cutscene.defaultBackdropPath;
-  const isImageBackdrop =
-    backdropVal.startsWith('/') || backdropVal.startsWith('http://') || backdropVal.startsWith('https://');
+  const isImageBackdrop = isMediaUrlPath(backdropVal);
+  const resolvedBackdropImg = isImageBackdrop ? resolveNarrativeMediaUrl(backdropVal) : '';
 
   return (
     <div
@@ -198,11 +211,11 @@ export const FullStageCutsceneOverlay: React.FC<FullStageCutsceneOverlayProps> =
       }}
     >
       {/* Optional custom image backdrop */}
-      {isImageBackdrop && (
+      {isImageBackdrop && resolvedBackdropImg && (
         <img
-          src={backdropVal}
+          src={resolvedBackdropImg}
           alt=""
-          className="pointer-events-none absolute inset-0 w-full h-full object-cover opacity-35"
+          className="pointer-events-none absolute inset-0 w-full h-full object-cover opacity-55"
         />
       )}
 

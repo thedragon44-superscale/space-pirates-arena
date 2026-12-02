@@ -1,0 +1,174 @@
+package api
+
+import (
+	"encoding/binary"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func buildMinimalWAV(sampleRate uint32, channels uint16, bitsPerSample uint16, durationSec int) []byte {
+	byteRate := sampleRate * uint32(channels) * uint32(bitsPerSample/8)
+	dataLen := byteRate * uint32(durationSec)
+	buf := make([]byte, 44+dataLen)
+	copy(buf[0:4], "RIFF")
+	binary.LittleEndian.PutUint32(buf[4:8], 36+dataLen)
+	copy(buf[8:12], "WAVE")
+	copy(buf[12:16], "fmt ")
+	binary.LittleEndian.PutUint32(buf[16:20], 16)
+	binary.LittleEndian.PutUint16(buf[20:22], 1) // PCM
+	binary.LittleEndian.PutUint16(buf[22:24], channels)
+	binary.LittleEndian.PutUint32(buf[24:28], sampleRate)
+	binary.LittleEndian.PutUint32(buf[28:32], byteRate)
+	binary.LittleEndian.PutUint16(buf[32:34], channels*(bitsPerSample/8))
+	binary.LittleEndian.PutUint16(buf[34:36], bitsPerSample)
+	copy(buf[36:40], "data")
+	binary.LittleEndian.PutUint32(buf[40:44], dataLen)
+	return buf
+}
+
+func buildMinimalOpusOgg(granuleSamples uint64, preSkip uint16) []byte {
+	// Page 1: OpusHead (19 bytes)
+	opusHead := make([]byte, 19)
+	copy(opusHead[0:8], "OpusHead")
+	opusHead[8] = 1  // version
+	opusHead[9] = 1  // channels
+	binary.LittleEndian.PutUint16(opusHead[10:12], preSkip)
+	binary.LittleEndian.PutUint32(opusHead[12:16], 48000)
+
+	makePage := func(granule uint64, payload []byte) []byte {
+		hdr := make([]byte, 27+1+len(payload))
+		copy(hdr[0:4], "OggS")
+		binary.LittleEndian.PutUint64(hdr[6:14], granule)
+		hdr[26] = 1
+		hdr[27] = byte(len(payload))
+		copy(hdr[28:], payload)
+		return hdr
+	}
+
+	p1 := makePage(0, opusHead)
+	p2 := makePage(granuleSamples, []byte{0x01, 0x02, 0x03, 0x04})
+	return append(p1, p2...)
+}
+
+func TestValidateNarrativeFileMagic(t *testing.T) {
+	png := []byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13}
+	webp := []byte("RIFF\x20\x00\x00\x00WEBPxxxx")
+	jpg := []byte{0xFF, 0xD8, 0xFF, 0xE0, 0, 16, 'J', 'F', 'I', 'F', 0, 1}
+	ogg := buildMinimalOpusOgg(96000, 0)
+	wav := buildMinimalWAV(44100, 1, 16, 1)
+
+	if mime, err := validateNarrativeFileMagic("portrait", ".png", png); err != nil || mime != "image/png" {
+		t.Fatalf("expected valid PNG portrait, got mime=%q err=%v", mime, err)
+	}
+	if mime, err := validateNarrativeFileMagic("backdrop", ".webp", webp); err != nil || mime != "image/webp" {
+		t.Fatalf("expected valid WebP backdrop, got mime=%q err=%v", mime, err)
+	}
+	if mime, err := validateNarrativeFileMagic("backdrop", ".jpg", jpg); err != nil || mime != "image/jpeg" {
+		t.Fatalf("expected valid JPEG backdrop, got mime=%q err=%v", mime, err)
+	}
+	if mime, err := validateNarrativeFileMagic("voice", ".opus", ogg); err != nil || mime != "audio/opus" {
+		t.Fatalf("expected valid Opus voice, got mime=%q err=%v", mime, err)
+	}
+	if mime, err := validateNarrativeFileMagic("voice", ".wav", wav); err != nil || mime != "audio/wav" {
+		t.Fatalf("expected valid WAV voice, got mime=%q err=%v", mime, err)
+	}
+
+	// Spoofed magic bytes must fail
+	if _, err := validateNarrativeFileMagic("portrait", ".png", webp); err == nil {
+		t.Fatal("expected spoofed PNG with WebP bytes to be rejected")
+	}
+	// Disallowed category/format combo (jpg not allowed for portrait, wav not allowed for music)
+	if _, err := validateNarrativeFileMagic("portrait", ".jpg", jpg); err == nil {
+		t.Fatal("expected .jpg portrait to be rejected")
+	}
+	if _, err := validateNarrativeFileMagic("music", ".wav", wav); err == nil {
+		t.Fatal("expected .wav music to be rejected")
+	}
+}
+
+func TestExtractAudioDurationMs(t *testing.T) {
+	wav := buildMinimalWAV(44100, 1, 16, 2)
+	if dur := extractAudioDurationMs(".wav", wav); dur == nil || *dur != 2000 {
+		t.Fatalf("expected WAV duration 2000ms, got %v", dur)
+	}
+
+	// 144000 samples @ 48000 Hz minus 0 preSkip = 3000ms
+	ogg := buildMinimalOpusOgg(144000, 0)
+	if dur := extractAudioDurationMs(".opus", ogg); dur == nil || *dur != 3000 {
+		t.Fatalf("expected Opus duration 3000ms, got %v", dur)
+	}
+}
+
+func TestStaticNarrativeAssetsHandlerRangesAndTraversal(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("NARRATIVE_ASSETS_DIR", tmp)
+
+	voiceDir := filepath.Join(tmp, "voice")
+	if err := os.MkdirAll(voiceDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sample := buildMinimalOpusOgg(96000, 0)
+	if err := os.WriteFile(filepath.Join(voiceDir, "clip.ogg"), sample, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Range request must return 206 Partial Content with Accept-Ranges: bytes & audio/ogg
+	req := httptest.NewRequest(http.MethodGet, "/assets/narrative/voice/clip.ogg", nil)
+	req.Header.Set("Range", "bytes=0-15")
+	rec := httptest.NewRecorder()
+	NarrativeAssetsStaticHandler(rec, req)
+
+	if rec.Code != http.StatusPartialContent {
+		t.Fatalf("expected 206 Partial Content, got %d", rec.Code)
+	}
+	if rec.Header().Get("Accept-Ranges") != "bytes" {
+		t.Fatalf("expected Accept-Ranges: bytes, got %q", rec.Header().Get("Accept-Ranges"))
+	}
+	if rec.Header().Get("Content-Type") != "audio/ogg" {
+		t.Fatalf("expected Content-Type audio/ogg, got %q", rec.Header().Get("Content-Type"))
+	}
+	if rec.Body.Len() != 16 {
+		t.Fatalf("expected 16 bytes for range 0-15, got %d", rec.Body.Len())
+	}
+
+	// 2. Path traversal must be rejected
+	reqBad := httptest.NewRequest(http.MethodGet, "/assets/narrative/../../etc/passwd", nil)
+	recBad := httptest.NewRecorder()
+	NarrativeAssetsStaticHandler(recBad, reqBad)
+	if recBad.Code != http.StatusBadRequest && recBad.Code != http.StatusForbidden {
+		t.Fatalf("expected traversal rejection (400/403), got %d", recBad.Code)
+	}
+}
+
+func TestAdminNarrativeAssetRoutesBlockedInPlayerMode(t *testing.T) {
+	// 1. Unauthenticated request blocked (401)
+	t.Setenv("ENABLE_ADMIN_AUTHORING", "true")
+	req1 := httptest.NewRequest(http.MethodGet, "/api/admin/narrative/assets", nil)
+	rec1 := httptest.NewRecorder()
+	AdminListNarrativeAssetsHandler(rec1, req1)
+	if rec1.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 Unauthorized without token, got %d", rec1.Code)
+	}
+
+	// 2. Player-mode server flag ENABLE_ADMIN_AUTHORING=false blocks all admin narrative endpoints (403)
+	t.Setenv("ENABLE_ADMIN_AUTHORING", "false")
+	for _, tc := range []struct {
+		method  string
+		path    string
+		handler http.HandlerFunc
+	}{
+		{http.MethodGet, "/api/admin/narrative/assets", AdminListNarrativeAssetsHandler},
+		{http.MethodPost, "/api/admin/narrative/assets/upload", AdminUploadNarrativeAssetHandler},
+		{http.MethodDelete, "/api/admin/narrative/assets/1", AdminNarrativeAssetByIDHandler},
+	} {
+		req := httptest.NewRequest(tc.method, tc.path, nil)
+		rec := httptest.NewRecorder()
+		tc.handler(rec, req)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("%s %s: expected 403 Forbidden when ENABLE_ADMIN_AUTHORING=false, got %d", tc.method, tc.path, rec.Code)
+		}
+	}
+}

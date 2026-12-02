@@ -7,6 +7,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { narrativeAudio } from '../../audio/narrativeAudio';
 import { SPACommsEventSnapshot } from '../../parsers/spacePiratesArenaCodec';
+import { resolveNarrativeMediaUrl } from '../../utils/mediaUrl';
 import { getFactionTheme } from './factionStyles';
 
 export interface CommsHudOverlayProps {
@@ -103,7 +104,7 @@ export const CommsHudOverlay: React.FC<CommsHudOverlayProps> = ({
           <div className={`relative w-16 h-20 rounded-lg overflow-hidden border shrink-0 bg-[#040814] ${theme.borderClass}`}>
             {activeEvent.portraitPath ? (
               <img
-                src={activeEvent.portraitPath}
+                src={resolveNarrativeMediaUrl(activeEvent.portraitPath)}
                 alt={activeEvent.characterName}
                 className={`w-full h-full object-cover ${isEnemy ? '-scale-x-100' : ''}`}
                 draggable={false}

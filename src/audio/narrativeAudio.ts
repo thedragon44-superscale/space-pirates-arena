@@ -5,6 +5,7 @@
 // - Auto-ducks combat SFX & BGM via spAudio.setVoiceDucking while speaking
 // - Drives Comms-HUD dismissal from actual clip duration, or radio-chirp + reading-timer fallback
 import { useSettingsStore } from '../config/settingsStore';
+import { resolveNarrativeMediaUrl } from '../utils/mediaUrl';
 import { spAudio } from './spacePiratesAudio';
 
 export interface PlayVoiceOptions {
@@ -136,7 +137,7 @@ class NarrativeAudioController {
     this.clearActive(false);
 
     const fallbackMs = estimateReadingDurationMs(opts.dialogueText, opts.fallbackDurationMs);
-    const trimmedPath = (opts.audioPath || '').trim();
+    const trimmedPath = resolveNarrativeMediaUrl(opts.audioPath);
     const { audioMuted } = useSettingsStore.getState();
 
     spAudio.unlock();

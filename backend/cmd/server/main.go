@@ -68,6 +68,13 @@ func main() {
 	http.HandleFunc("/api/admin/campaign/mission", api.AdminCampaignMissionHandler)
 	http.HandleFunc("/api/admin/campaign/media", api.AdminCampaignMediaHandler)
 
+	// --- NARRATIVE MEDIA REGISTRY & STATIC ASSET SERVER ---
+
+	http.HandleFunc("/assets/narrative/", api.NarrativeAssetsStaticHandler)
+	http.HandleFunc("/api/admin/narrative/assets/upload", api.AdminUploadNarrativeAssetHandler)
+	http.HandleFunc("/api/admin/narrative/assets", api.AdminListNarrativeAssetsHandler)
+	http.HandleFunc("/api/admin/narrative/assets/", api.AdminNarrativeAssetByIDHandler)
+
 	// --- SPACE PIRATE'S ARENA ADMIN ROUTES (HOUSE_ADMIN ONLY) ---
 
 	http.HandleFunc("/api/admin/arena/sp/config", api.AdminGetSPAConfigHandler)

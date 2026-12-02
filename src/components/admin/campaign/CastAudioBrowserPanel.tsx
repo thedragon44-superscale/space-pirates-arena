@@ -1,21 +1,25 @@
 // src/components/admin/campaign/CastAudioBrowserPanel.tsx
 // Panel 1 of Admin Campaign Builder: Cast & Audio Browser
 // Manage narrative_characters, narrative_expressions, portrait uploads, and .ogg/.opus voice clips.
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { narrativeAudio } from '../../../audio/narrativeAudio';
 import {
   CampaignAdminSnapshot,
+  NarrativeAsset,
   StudioMediaListing,
   adminDeleteCharacter,
   adminDeleteExpression,
+  adminListNarrativeAssets,
   adminSaveCharacter,
   adminSaveExpression,
-  adminUploadCampaignMedia,
 } from '../../../services/campaignAdminService';
 import { NarrativeCharacter } from '../../../services/campaignService';
 import { LoreNation } from '../../../services/spaService';
+import { resolveNarrativeMediaUrl } from '../../../utils/mediaUrl';
 import { FACTION_FRAME_THEMES, getFactionTheme, resolvePortraitPath } from '../../campaign/factionStyles';
 import { IconPlus, IconTrash } from '../../common/TacticalIcons';
+import { AssetDropzone } from './AssetDropzone';
+import { MediaPickerModal } from './MediaPickerModal';
 
 export interface CastAudioBrowserPanelProps {
   snapshot: CampaignAdminSnapshot;
@@ -61,6 +65,21 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
   // New expression fields
   const [exprTag, setExprTag] = useState<string>('neutral');
   const [exprPath, setExprPath] = useState<string>('');
+  const [pickerOpen, setPickerOpen] = useState<'portrait' | 'voice' | null>(null);
+  const [voiceAssets, setVoiceAssets] = useState<NarrativeAsset[]>([]);
+
+  const loadVoiceAssets = useCallback(async () => {
+    try {
+      const list = await adminListNarrativeAssets('voice');
+      setVoiceAssets(list);
+    } catch {
+      // non-fatal if migration 005 hasn't run yet
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadVoiceAssets();
+  }, [loadVoiceAssets]);
 
   const selectCharacter = (c: NarrativeCharacter | null) => {
     if (!c) {
@@ -137,37 +156,6 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
       setMsg(`Saved expression "${exprTag.trim()}".`);
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Failed to save expression');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleFileUpload = async (
-    kind: 'portrait' | 'audio',
-    file: File | undefined,
-    onPath?: (p: string) => void
-  ) => {
-    if (!file) return;
-    setBusy(true);
-    setErr(null);
-    try {
-      const dataBase64 = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result || ''));
-        reader.onerror = () => reject(new Error('Failed to read file'));
-        reader.readAsDataURL(file);
-      });
-      const res = await adminUploadCampaignMedia({
-        kind,
-        subdir: selectedChar?.slug || slug || 'custom',
-        filename: file.name,
-        dataBase64,
-      });
-      onPath?.(res.path);
-      onMediaRefresh();
-      setMsg(`Uploaded ${kind} -> ${res.path}`);
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : `Failed to upload ${kind}`);
     } finally {
       setBusy(false);
     }
@@ -333,7 +321,11 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
                 >
                   <div className="aspect-[5/6] rounded-lg overflow-hidden bg-black/40 border border-white/5">
                     {ex.spritePath && (
-                      <img src={ex.spritePath} alt={ex.expressionTag} className="w-full h-full object-cover" />
+                      <img
+                        src={resolveNarrativeMediaUrl(ex.spritePath)}
+                        alt={ex.expressionTag}
+                        className="w-full h-full object-cover"
+                      />
                     )}
                   </div>
                   <div className="flex items-center justify-between gap-1">
@@ -372,7 +364,7 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
                   list="studio-portraits-list"
                   value={exprPath}
                   onChange={(e) => setExprPath(e.target.value)}
-                  placeholder="/portraits/mara_vey/alert.svg"
+                  placeholder="/assets/narrative/portraits/..."
                   className={inputCls}
                 />
                 <datalist id="studio-portraits-list">
@@ -381,15 +373,13 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
                   ))}
                 </datalist>
               </label>
-              <label className="sm:col-span-2 flex flex-col gap-1">
-                <span className="text-[10px] font-mono uppercase text-slate-400">Upload PNG/SVG</span>
-                <input
-                  type="file"
-                  accept=".png,.webp,.svg,.jpg,.jpeg"
-                  onChange={(e) => handleFileUpload('portrait', e.target.files?.[0], setExprPath)}
-                  className="text-[10px] text-slate-300 file:mr-1 file:px-2 file:py-1 file:rounded file:border-0 file:bg-white/10 file:text-slate-200 cursor-pointer"
-                />
-              </label>
+              <button
+                type="button"
+                onClick={() => setPickerOpen('portrait')}
+                className="sm:col-span-2 h-8 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/50 text-cyan-200 font-display text-[11px] font-bold uppercase cursor-pointer"
+              >
+                Choose Portrait
+              </button>
               <button
                 type="button"
                 disabled={busy || !exprTag.trim() || !exprPath.trim()}
@@ -399,6 +389,21 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
                 Upsert Expr
               </button>
             </div>
+
+            <div className="pt-2 border-t border-white/[0.06]">
+              <AssetDropzone
+                category="portrait"
+                compact
+                defaultTags={selectedChar ? [selectedChar.slug, selectedChar.frameStyle] : []}
+                onUploaded={(uploaded) => {
+                  if (uploaded[0]) {
+                    setExprPath(uploaded[0].filePath);
+                    setMsg(`Uploaded portrait "${uploaded[0].label}" — click Upsert Expr to assign.`);
+                  }
+                  onMediaRefresh();
+                }}
+              />
+            </div>
           </section>
         )}
 
@@ -407,24 +412,77 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] pb-2">
             <div>
               <h3 className="font-display text-sm font-bold uppercase tracking-wider text-purple-300">
-                Voice &amp; Audio Asset Browser ({media.audioFiles.length} clips)
+                Voice &amp; Audio Registry ({voiceAssets.length} uploaded · {media.audioFiles.length} bundled)
               </h3>
               <p className="text-[10px] font-mono text-slate-400">
-                Upload .ogg / .opus voice files to public/audio/voice/ and audition with live radio filter.
+                Batch drop .ogg / .opus / .wav / .mp3 voice clips and audition clean or with tactical radio squelch.
               </p>
             </div>
-            <label className="px-3 py-1.5 rounded-lg bg-purple-500/20 hover:bg-purple-500/30 border border-purple-400/45 text-purple-200 text-[10px] font-mono font-bold uppercase cursor-pointer">
-              + Upload .ogg / .opus
-              <input
-                type="file"
-                accept=".ogg,.opus,.mp3,.wav"
-                className="hidden"
-                onChange={(e) => handleFileUpload('audio', e.target.files?.[0])}
-              />
-            </label>
+            <button
+              type="button"
+              onClick={() => setPickerOpen('voice')}
+              className="px-3 py-1.5 rounded-lg bg-purple-500/20 hover:bg-purple-500/30 border border-purple-400/45 text-purple-200 text-[10px] font-mono font-bold uppercase cursor-pointer"
+            >
+              Open Media Library
+            </button>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-44 overflow-y-auto pr-1">
+          <AssetDropzone
+            category="voice"
+            compact
+            defaultTags={selectedChar ? [selectedChar.slug, selectedChar.frameStyle] : []}
+            onUploaded={(uploaded) => {
+              void loadVoiceAssets();
+              onMediaRefresh();
+              setMsg(`Uploaded ${uploaded.length} voice clip(s) to narrative registry.`);
+            }}
+          />
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-48 overflow-y-auto pr-1">
+            {voiceAssets.map((asset) => (
+              <div
+                key={`reg-${asset.id}`}
+                className="px-3 py-2 rounded-lg bg-[#040814]/85 border border-purple-400/25 flex items-center justify-between gap-2"
+              >
+                <div className="min-w-0">
+                  <div className="font-display text-xs font-bold text-white truncate">
+                    {asset.label}
+                  </div>
+                  <div className="font-mono text-[10px] text-slate-400 truncate">
+                    {asset.durationMs ? `${(asset.durationMs / 1000).toFixed(1)}s · ` : ''}
+                    {asset.filePath}
+                  </div>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      narrativeAudio.playVoiceLine({
+                        audioPath: asset.filePath,
+                        dialogueText: asset.label,
+                        radioFilter: false,
+                      })
+                    }
+                    className="px-2 py-0.5 rounded bg-cyan-500/20 border border-cyan-400/40 text-cyan-200 text-[10px] font-mono cursor-pointer"
+                  >
+                    Clean
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      narrativeAudio.playVoiceLine({
+                        audioPath: asset.filePath,
+                        dialogueText: asset.label,
+                        radioFilter: true,
+                      })
+                    }
+                    className="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-amber-200 text-[10px] font-mono cursor-pointer"
+                  >
+                    Radio
+                  </button>
+                </div>
+              </div>
+            ))}
             {media.audioFiles.map((file) => (
               <div
                 key={file}
@@ -464,6 +522,27 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
           </div>
         </section>
       </div>
+
+      <MediaPickerModal
+        open={pickerOpen !== null}
+        initialCategory={pickerOpen || 'portrait'}
+        title={pickerOpen === 'portrait' ? 'Choose Character Portrait Sprite' : 'Browse Voice Clips'}
+        currentValue={pickerOpen === 'portrait' ? exprPath : undefined}
+        onSelect={(asset) => {
+          if (pickerOpen === 'portrait') {
+            setExprPath(asset.filePath);
+            setMsg(`Selected portrait "${asset.label}" — click Upsert Expr to save.`);
+          } else {
+            narrativeAudio.playVoiceLine({
+              audioPath: asset.filePath,
+              dialogueText: asset.label,
+              radioFilter: true,
+            });
+          }
+          void loadVoiceAssets();
+        }}
+        onClose={() => setPickerOpen(null)}
+      />
     </div>
   );
 };

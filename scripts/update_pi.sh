@@ -54,6 +54,7 @@ fi
 echo "📐 [2/5] Applying additive Campaign & Narrative migrations (non-destructive)..."
 psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -f "${BACKEND_DIR}/migrations/003_campaign_narrative_schema.sql"
 psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -f "${BACKEND_DIR}/migrations/004_campaign_beta_seed.sql"
+psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -f "${BACKEND_DIR}/migrations/005_narrative_assets.sql"
 
 echo "🧪 [3/5] Running Go tests & compiling backend/server..."
 cd "${BACKEND_DIR}"

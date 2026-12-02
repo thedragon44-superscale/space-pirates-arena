@@ -100,6 +100,7 @@ type MissionOverrides struct {
 	EnableCapitalVictory         *bool  `json:"enableCapitalVictory,omitempty"`
 	EnableBaseDestructionVictory *bool  `json:"enableBaseDestructionVictory,omitempty"`
 	PassiveCapitalPerSec         *int32 `json:"passiveCapitalPerSec,omitempty"`
+	BattleMusicTrack             string `json:"battleMusicTrack,omitempty"`
 }
 
 // CampaignMission mirrors a row in public.campaign_missions.
@@ -193,4 +194,25 @@ type CampaignAdminSnapshot struct {
 	Characters []NarrativeCharacter `json:"characters"`
 	Cutscenes  []Cutscene           `json:"cutscenes"`
 	Barks      []TelemetryBark      `json:"barks"`
+}
+
+// NarrativeAsset mirrors a row in public.narrative_assets.
+type NarrativeAsset struct {
+	ID            int       `json:"id"`
+	Category      string    `json:"category"` // "portrait" | "backdrop" | "voice" | "music"
+	Label         string    `json:"label"`
+	Slug          string    `json:"slug"`
+	FilePath      string    `json:"filePath"`
+	MimeType      string    `json:"mimeType"`
+	FileSizeBytes int64     `json:"fileSizeBytes"`
+	DurationMs    *int      `json:"durationMs"`
+	Tags          []string  `json:"tags"`
+	CreatedAt     time.Time `json:"createdAt"`
+}
+
+// NarrativeAssetReference describes one narrative DB row currently referencing an asset file_path.
+type NarrativeAssetReference struct {
+	Table string `json:"table"`
+	ID    int    `json:"id"`
+	Label string `json:"label"`
 }

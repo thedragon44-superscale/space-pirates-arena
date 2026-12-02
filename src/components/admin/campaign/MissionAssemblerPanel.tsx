@@ -18,6 +18,7 @@ import {
 } from '../../../services/spaService';
 import { formatUnitClassName } from '../../../utils/unitFormatting';
 import { IconArrowRight, IconPlus, IconTrash } from '../../common/TacticalIcons';
+import { MediaPickerModal } from './MediaPickerModal';
 
 export interface MissionAssemblerPanelProps {
   snapshot: CampaignAdminSnapshot;
@@ -51,6 +52,7 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
   );
   const [draft, setDraft] = useState<CampaignMission | null>(null);
   const [overridesText, setOverridesText] = useState<string>('{}');
+  const [musicPickerOpen, setMusicPickerOpen] = useState<boolean>(false);
   const [busy, setBusy] = useState<boolean>(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -152,6 +154,30 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
     } finally {
       setBusy(false);
     }
+  };
+
+  const currentBattleMusicTrack = useMemo(() => {
+    try {
+      const parsed = JSON.parse(overridesText || '{}') as { battleMusicTrack?: string };
+      return typeof parsed.battleMusicTrack === 'string' ? parsed.battleMusicTrack : '';
+    } catch {
+      return '';
+    }
+  }, [overridesText]);
+
+  const setBattleMusicTrack = (trackPath: string) => {
+    let parsed: Record<string, unknown> = {};
+    try {
+      parsed = JSON.parse(overridesText || '{}');
+    } catch {
+      parsed = {};
+    }
+    if (trackPath.trim()) {
+      parsed.battleMusicTrack = trackPath.trim();
+    } else {
+      delete parsed.battleMusicTrack;
+    }
+    setOverridesText(JSON.stringify(parsed, null, 2));
   };
 
   const handleToggleBetaFlag = async () => {
@@ -448,6 +474,25 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
                     ))}
                   </select>
                 </label>
+
+                <label className="flex flex-col gap-1">
+                  <span className="text-[10px] font-mono uppercase text-purple-300">Battle Music Track</span>
+                  <div className="flex gap-1.5">
+                    <input
+                      value={currentBattleMusicTrack}
+                      onChange={(e) => setBattleMusicTrack(e.target.value)}
+                      placeholder="Default (pit/boss) or /assets/narrative/music/..."
+                      className={`${inputCls} flex-1 min-w-0`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setMusicPickerOpen(true)}
+                      className="px-2.5 h-8 rounded-lg bg-purple-500/20 hover:bg-purple-500/30 border border-purple-400/50 text-purple-200 text-[10px] font-mono font-bold uppercase cursor-pointer shrink-0"
+                    >
+                      Pick Track
+                    </button>
+                  </div>
+                </label>
               </div>
             </section>
 
@@ -523,6 +568,15 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
           </div>
         )}
       </div>
+
+      <MediaPickerModal
+        open={musicPickerOpen}
+        initialCategory="music"
+        title="Choose Mission Battle Music Track"
+        currentValue={currentBattleMusicTrack}
+        onSelect={(asset) => setBattleMusicTrack(asset.filePath)}
+        onClose={() => setMusicPickerOpen(false)}
+      />
     </div>
   );
 };

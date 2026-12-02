@@ -1,5 +1,6 @@
 // src/components/campaign/factionStyles.ts
 import { NarrativeCharacter } from '../../services/campaignService';
+import { resolveNarrativeMediaUrl } from '../../utils/mediaUrl';
 
 export interface FactionFrameTheme {
   id: string;
@@ -79,14 +80,18 @@ export function resolvePortraitPath(
   const exact = character.expressions.find(
     (e) => e.expressionTag.toLowerCase().trim() === want && e.spritePath
   );
-  if (exact) return exact.spritePath;
+  if (exact) return resolveNarrativeMediaUrl(exact.spritePath);
   const neutral = character.expressions.find(
     (e) => e.expressionTag.toLowerCase().trim() === 'neutral' && e.spritePath
   );
-  if (neutral) return neutral.spritePath;
-  if (character.expressions[0]?.spritePath) return character.expressions[0].spritePath;
+  if (neutral) return resolveNarrativeMediaUrl(neutral.spritePath);
+  if (character.expressions[0]?.spritePath) {
+    return resolveNarrativeMediaUrl(character.expressions[0].spritePath);
+  }
   if (character.portraitBasePath) {
-    return `${character.portraitBasePath.replace(/\/$/, '')}/${want || 'neutral'}.svg`;
+    return resolveNarrativeMediaUrl(
+      `${character.portraitBasePath.replace(/\/$/, '')}/${want || 'neutral'}.svg`
+    );
   }
   return '';
 }

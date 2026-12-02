@@ -227,7 +227,11 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
     prevPhaseRef.current = hud.phase;
 
     if (hud.phase === MatchPhase.Active && prev !== MatchPhase.Active) {
-      spAudio.startBGM(currentMission && currentMission.missionOrder >= 4 ? 'boss' : 'pit');
+      const ov = (currentMission?.missionOverridesJson || {}) as { battleMusicTrack?: string };
+      const customTrack = typeof ov.battleMusicTrack === 'string' ? ov.battleMusicTrack.trim() : '';
+      spAudio.startBGM(
+        customTrack || (currentMission && currentMission.missionOrder >= 4 ? 'boss' : 'pit')
+      );
     } else if (hud.phase === MatchPhase.Finished && prev !== MatchPhase.Finished) {
       spAudio.stopBGM();
       narrativeAudio.stop();

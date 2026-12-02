@@ -199,3 +199,151 @@ export async function adminDeleteMission(
   if (!res.ok) throw new Error(await readAdminErr(res, 'Failed to delete mission'));
   return await res.json();
 }
+
+// ============================================================================
+// NARRATIVE MEDIA REGISTRY (/api/admin/narrative/assets/*)
+// ============================================================================
+
+export type NarrativeAssetCategory = 'portrait' | 'backdrop' | 'voice' | 'music';
+
+export interface NarrativeAsset {
+  id: number;
+  category: NarrativeAssetCategory;
+  label: string;
+  slug: string;
+  filePath: string;
+  mimeType: string;
+  fileSizeBytes: number;
+  durationMs: number | null;
+  tags: string[];
+  createdAt: string;
+}
+
+export interface NarrativeAssetReference {
+  table: string;
+  id: number;
+  label: string;
+}
+
+export interface DeleteNarrativeAssetResult {
+  success?: boolean;
+  id?: number;
+  conflict?: boolean;
+  message?: string;
+  references?: NarrativeAssetReference[];
+}
+
+export async function adminListNarrativeAssets(
+  category?: NarrativeAssetCategory | 'all',
+  q?: string
+): Promise<NarrativeAsset[]> {
+  const params = new URLSearchParams();
+  if (category && category !== 'all') params.set('category', category);
+  if (q && q.trim()) params.set('q', q.trim());
+  const qs = params.toString() ? `?${params.toString()}` : '';
+  const res = await fetch(`${getApiBaseUrl()}/api/admin/narrative/assets${qs}`, {
+    headers: getAuthHeaders(),
+  });
+  if (!res.ok) throw new Error(await readAdminErr(res, 'Failed to list narrative assets'));
+  const data = (await res.json()) as { assets?: NarrativeAsset[] };
+  return Array.isArray(data.assets) ? data.assets : [];
+}
+
+async function probeAudioDurationMs(file: File): Promise<number | null> {
+  if (!file.type.startsWith('audio/') && !/\.(ogg|opus|wav|mp3)$/i.test(file.name)) {
+    return null;
+  }
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return null;
+    const ctx = new AudioCtx();
+    try {
+      const buf = await file.arrayBuffer();
+      const decoded = await ctx.decodeAudioData(buf.slice(0));
+      const ms = Math.round(decoded.duration * 1000);
+      return ms > 0 ? ms : null;
+    } finally {
+      await ctx.close().catch(() => {});
+    }
+  } catch {
+    return null;
+  }
+}
+
+export async function adminUploadNarrativeAsset(opts: {
+  file: File;
+  category: NarrativeAssetCategory;
+  label?: string;
+  tags?: string[];
+  onProgress?: (pct: number) => void;
+}): Promise<NarrativeAsset> {
+  const form = new FormData();
+  form.append('file', opts.file);
+  form.append('category', opts.category);
+  if (opts.label && opts.label.trim()) {
+    form.append('label', opts.label.trim());
+  }
+  if (opts.tags && opts.tags.length > 0) {
+    form.append('tags', JSON.stringify(opts.tags));
+  }
+  if (opts.category === 'voice' || opts.category === 'music') {
+    const probed = await probeAudioDurationMs(opts.file);
+    if (probed) {
+      form.append('durationMs', String(probed));
+    }
+  }
+
+  return await new Promise<NarrativeAsset>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `${getApiBaseUrl()}/api/admin/narrative/assets/upload`);
+
+    const authHeaders = getAuthHeaders();
+    for (const [k, v] of Object.entries(authHeaders)) {
+      xhr.setRequestHeader(k, v);
+    }
+
+    xhr.upload.onprogress = (ev) => {
+      if (ev.lengthComputable && opts.onProgress) {
+        opts.onProgress(Math.min(100, Math.round((ev.loaded / ev.total) * 100)));
+      }
+    };
+
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        try {
+          resolve(JSON.parse(xhr.responseText) as NarrativeAsset);
+        } catch {
+          reject(new Error('Invalid JSON response from asset upload'));
+        }
+      } else {
+        reject(new Error(xhr.responseText.trim() || `Upload failed (HTTP ${xhr.status})`));
+      }
+    };
+    xhr.onerror = () => reject(new Error('Network error while uploading narrative asset'));
+    xhr.send(form);
+  });
+}
+
+export async function adminDeleteNarrativeAsset(
+  id: number,
+  force = false
+): Promise<DeleteNarrativeAssetResult> {
+  const qs = force ? '?force=true' : '';
+  const res = await fetch(
+    `${getApiBaseUrl()}/api/admin/narrative/assets/${encodeURIComponent(id)}${qs}`,
+    {
+      method: 'DELETE',
+      headers: getAuthHeaders(),
+    }
+  );
+  if (res.status === 409) {
+    return (await res.json()) as DeleteNarrativeAssetResult;
+  }
+  if (!res.ok) {
+    throw new Error(await readAdminErr(res, 'Failed to delete narrative asset'));
+  }
+  return (await res.json()) as DeleteNarrativeAssetResult;
+}
+

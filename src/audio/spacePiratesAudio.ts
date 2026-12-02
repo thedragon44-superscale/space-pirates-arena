@@ -2,6 +2,7 @@
 // Real-time WebAudio SFX synthesizer + gapless dual-track crossfading CC0 BGM engine
 // for Space Pirates Pit. Zero external audio dependencies; respects persisted settingsStore volumes.
 import { useSettingsStore } from '../config/settingsStore';
+import { resolveNarrativeMediaUrl } from '../utils/mediaUrl';
 
 export type SPBgmTrack = 'pit' | 'boss';
 
@@ -28,9 +29,10 @@ class SpacePiratesAudioEngine {
 
   // BGM buffer cache & active looping nodes
   private bgmBuffers: Partial<Record<SPBgmTrack, AudioBuffer>> = {};
+  private customBgmBuffers = new Map<string, AudioBuffer>();
   private bgmLoading: Partial<Record<SPBgmTrack, Promise<AudioBuffer | null>>> = {};
-  private activeTrack: SPBgmTrack | null = null;
-  private desiredTrack: SPBgmTrack | null = null;
+  private activeTrack: string | null = null;
+  private desiredTrack: string | null = null;
   private bgmSessionActive = false;
   private currentBgmSource: AudioBufferSourceNode | null = null;
   private currentBgmGain: GainNode | null = null;
@@ -130,14 +132,14 @@ class SpacePiratesAudioEngine {
         .then(() => {
           this.syncVolumes();
           if (this.bgmSessionActive && this.desiredTrack && this.activeTrack !== this.desiredTrack) {
-            void this.transitionBGM(this.desiredTrack);
+            void this.transitionAnyBGM(this.desiredTrack);
           }
         })
         .catch(() => {
           // Ignore if browser still requires another gesture
         });
     } else if (this.bgmSessionActive && this.desiredTrack && !this.currentBgmSource) {
-      void this.transitionBGM(this.desiredTrack);
+      void this.transitionAnyBGM(this.desiredTrack);
     }
   }
 
@@ -260,32 +262,55 @@ class SpacePiratesAudioEngine {
     return result;
   }
 
-  public startBGM(track: SPBgmTrack = 'pit'): void {
+  public startBGM(track: SPBgmTrack | string = 'pit'): void {
+    const target = (track || 'pit').trim() || 'pit';
     this.bgmSessionActive = true;
-    this.desiredTrack = track;
+    this.desiredTrack = target;
     const ctx = this.ensureContext();
     if (!ctx) return;
 
-    // Preload both Pit and Boss tracks so Boss crossfade is instant with zero hitch
-    void this.loadBgmBuffer('pit');
-    void this.loadBgmBuffer('boss');
+    // Preload built-in tracks when using built-in keys
+    if (target === 'pit' || target === 'boss') {
+      void this.loadBgmBuffer('pit');
+      void this.loadBgmBuffer('boss');
+    }
 
     if (ctx.state === 'running') {
-      void this.transitionBGM(track);
+      void this.transitionAnyBGM(target);
     }
   }
 
-  public setBGMTrack(track: SPBgmTrack): void {
+  public setBGMTrack(track: SPBgmTrack | string): void {
     if (!this.bgmSessionActive) return;
-    this.desiredTrack = track;
-    if (this.activeTrack === track && this.currentBgmSource) return;
+    const target = (track || 'pit').trim() || 'pit';
+    this.desiredTrack = target;
+    if (this.activeTrack === target && this.currentBgmSource) return;
     if (this.ctx && this.ctx.state === 'running') {
-      void this.transitionBGM(track);
+      void this.transitionAnyBGM(target);
     }
   }
 
-  private async transitionBGM(track: SPBgmTrack): Promise<void> {
-    const buffer = await this.loadBgmBuffer(track);
+  private async loadCustomBgmBuffer(url: string): Promise<AudioBuffer | null> {
+    if (this.customBgmBuffers.has(url)) return this.customBgmBuffers.get(url)!;
+    const ctx = this.ensureContext();
+    if (!ctx) return null;
+    try {
+      const res = await fetch(resolveNarrativeMediaUrl(url));
+      if (!res.ok) return null;
+      const arr = await res.arrayBuffer();
+      const decoded = await ctx.decodeAudioData(arr.slice(0));
+      this.customBgmBuffers.set(url, decoded);
+      return decoded;
+    } catch {
+      return null;
+    }
+  }
+
+  private async transitionAnyBGM(track: string): Promise<void> {
+    const buffer =
+      track === 'pit' || track === 'boss'
+        ? await this.loadBgmBuffer(track)
+        : await this.loadCustomBgmBuffer(track);
     if (!buffer || !this.bgmSessionActive || this.desiredTrack !== track) return;
     if (!this.ctx || !this.musicDuckGain || this.ctx.state !== 'running') return;
     if (this.activeTrack === track && this.currentBgmSource) return;
@@ -293,7 +318,6 @@ class SpacePiratesAudioEngine {
     const ctx = this.ctx;
     const now = ctx.currentTime;
 
-    // Fade out previous track cleanly
     if (this.currentBgmSource && this.currentBgmGain) {
       const oldSrc = this.currentBgmSource;
       const oldGain = this.currentBgmGain;
