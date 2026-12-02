@@ -1,0 +1,510 @@
+// src/components/spacePiratesArena/ArenaViewport.tsx
+import React, { useEffect, useMemo, useRef } from 'react';
+import { useSettingsStore } from '../../config/settingsStore';
+import {
+  ArenaEventKind,
+  MatchPhase,
+  ResourceType,
+  SPAServerStateSnapshot,
+  SPAUnitSnapshot,
+} from '../../parsers/spacePiratesArenaCodec';
+import { SPAResource } from '../../services/spaService';
+import { createViewportRenderer } from '../../renderer/createRenderer';
+import {
+  InterpolationSnapshot,
+  getInterpolatedUnits,
+} from '../../renderer/interpolation';
+import { getUnitSpriteSize } from '../../renderer/spriteRegistry';
+import type { GlowColor } from '../../renderer/vfxSprites';
+import type {
+  RenderBeacon,
+  RenderCryoCloud,
+  RenderFloatingText,
+  RenderLegacyRock,
+  RenderProjectile,
+  RenderUnit,
+  RenderUnitLabel,
+  ViewportFrameState,
+  ViewportRenderer,
+} from '../../renderer/viewportRenderer';
+
+export const ARENA_SEAT_COLORS = [
+  '#22d3ee', // Seat 0 (NW): Cyan
+  '#34d399', // Seat 1 (NE): Emerald
+  '#fbbf24', // Seat 2 (SW): Amber
+  '#c084fc', // Seat 3 (SE): Violet
+] as const;
+
+const SEAT_PLUME_COLORS: readonly GlowColor[] = ['cyan', 'emerald', 'amber', 'violet'];
+
+export interface ArenaViewportProps {
+  latestStateRef: React.MutableRefObject<SPAServerStateSnapshot | null>;
+  consumeLatestSnapshot?: () => SPAServerStateSnapshot | null;
+  resources: Record<string, SPAResource>;
+  bottomInsetPx?: number;
+}
+
+interface FloatingArenaPopup {
+  eventId: number;
+  x: number;
+  y: number;
+  text: string;
+  color: string;
+  fontSize: number;
+  durationMs: number;
+  bornMs: number;
+}
+
+function getArenaSpriteSize(u: SPAUnitSnapshot): number {
+  if (u.isBase) return 118;
+  switch (u.unitType) {
+    case 'viper_interceptor':
+      return 46;
+    case 'assault_gunship':
+    case 'lancer_corvette':
+      return 56;
+    case 'cryo_flak':
+    case 'command_escort':
+    case 'mining_barge':
+    case 'plasma_skimmer':
+      return 62;
+    case 'grav_extractor':
+    case 'torpedo_bomber':
+      return 72;
+    case 'battalion_command_ship':
+    case 'flagship':
+      return 90;
+    default:
+      return getUnitSpriteSize(u.unitType);
+  }
+}
+
+export const ArenaViewport: React.FC<ArenaViewportProps> = ({
+  latestStateRef,
+  consumeLatestSnapshot,
+  resources,
+  bottomInsetPx = 0,
+}) => {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const seenEventIdsRef = useRef<Set<number>>(new Set());
+  const activePopupsRef = useRef<FloatingArenaPopup[]>([]);
+  const unitHistoryRef = useRef<InterpolationSnapshot<SPAUnitSnapshot>[]>([]);
+  const lastSnapTickRef = useRef<number>(-1);
+  const lastRoundRef = useRef<number>(-1);
+  const lastSnapTimeRef = useRef<number>(0);
+  const bottomInsetRef = useRef<number>(bottomInsetPx);
+  const rendererMode = useSettingsStore((s) => s.rendererMode);
+  const resolutionScale = useSettingsStore((s) => s.resolutionScale);
+
+  useEffect(() => {
+    bottomInsetRef.current = bottomInsetPx;
+  }, [bottomInsetPx]);
+
+  const colorByResourceEnum = useMemo(() => {
+    const map: Record<number, string> = {
+      [ResourceType.Metal]: '#94a3b8',
+      [ResourceType.Ore]: '#d97706',
+      [ResourceType.Isotope]: '#22c55e',
+      [ResourceType.PlasmaGas]: '#a855f7',
+      [ResourceType.GravitonCore]: '#38bdf8',
+    };
+    for (const r of Object.values(resources)) {
+      map[r.enumCode] = r.colorHex;
+    }
+    return map;
+  }, [resources]);
+
+  const colorMapRef = useRef(colorByResourceEnum);
+  useEffect(() => {
+    colorMapRef.current = colorByResourceEnum;
+  }, [colorByResourceEnum]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const container = containerRef.current;
+    if (!canvas || !container) return;
+
+    let destroyed = false;
+    let rafId = 0;
+    let lastErrLogMs = 0;
+
+    unitHistoryRef.current = [];
+    lastSnapTickRef.current = -1;
+    lastSnapTimeRef.current = performance.now();
+
+    const renderer: ViewportRenderer = createViewportRenderer();
+    renderer.init(canvas, { backgroundColor: '#050811' });
+
+    const syncSize = () => {
+      if (destroyed) return;
+      const r = container.getBoundingClientRect();
+      renderer.resize(Math.max(320, Math.floor(r.width)), Math.max(240, Math.floor(r.height)));
+    };
+    syncSize();
+    const resizeObserver = new ResizeObserver(syncSize);
+    resizeObserver.observe(container);
+
+    const renderLoop = () => {
+      if (destroyed) return;
+      rafId = requestAnimationFrame(renderLoop);
+
+      try {
+        const now = performance.now();
+        const snap = consumeLatestSnapshot ? consumeLatestSnapshot() : latestStateRef.current;
+        const arenaW = snap && snap.arenaWidth > 0 ? snap.arenaWidth : 2600;
+        const arenaH = snap && snap.arenaHeight > 0 ? snap.arenaHeight : 1600;
+        const resColorMap = colorMapRef.current;
+
+        // Clear transient popups & interpolation history when a new rematch round starts
+        if (snap && snap.roundNumber !== lastRoundRef.current) {
+          lastRoundRef.current = snap.roundNumber;
+          seenEventIdsRef.current.clear();
+          activePopupsRef.current = [];
+          unitHistoryRef.current = [];
+        } else if (snap && snap.phase === MatchPhase.Countdown && activePopupsRef.current.length > 0) {
+          activePopupsRef.current = [];
+        }
+
+        // 1. 4 Corner Base Beacons (uses DB-configured corner_base_margin)
+        const margin = snap && snap.cornerBaseMargin >= 80 ? snap.cornerBaseMargin : 175;
+        const cornerDefs = [
+          { x: margin, y: margin, label: 'NW' },
+          { x: arenaW - margin, y: margin, label: 'NE' },
+          { x: margin, y: arenaH - margin, label: 'SW' },
+          { x: arenaW - margin, y: arenaH - margin, label: 'SE' },
+        ];
+        const beacons: RenderBeacon[] = [];
+        for (let idx = 0; idx < 4; idx++) {
+          const c = cornerDefs[idx];
+          const seat = snap?.seats[idx];
+          const occupied = !!seat?.occupied;
+          beacons.push({
+            x: c.x,
+            y: c.y,
+            radius: 78,
+            color: seat?.eliminated ? '#475569' : ARENA_SEAT_COLORS[idx],
+            occupied: occupied && !seat?.eliminated,
+            label: occupied && seat?.username ? seat.username : `${c.label} BAY`,
+          });
+        }
+
+        const legacyRocks: RenderLegacyRock[] = [];
+        const cryoClouds: RenderCryoCloud[] = [];
+        const projectiles: RenderProjectile[] = [];
+        const units: RenderUnit[] = [];
+        const floatingTexts: RenderFloatingText[] = [];
+
+        if (snap) {
+          // 2. Universal Environment Objects
+          renderer.setEnvObjects(snap.envObjects, resColorMap);
+
+          // 3. Stealable Cargo Drops (rendered as glowing resource pods + amount label)
+          for (let i = 0; i < snap.cargoDrops.length; i++) {
+            const drop = snap.cargoDrops[i];
+            const color = resColorMap[drop.resourceType] || '#fbbf24';
+            const secLeft = Math.ceil(drop.remainingTicks / 60);
+            legacyRocks.push({
+              id: 900000 + drop.id,
+              x: drop.pos.x,
+              y: drop.pos.y,
+              radius: 22,
+              isNode: true,
+              color,
+            });
+            floatingTexts.push({
+              text: `CARGO $${drop.amount} (${secLeft}s)`,
+              x: drop.pos.x,
+              y: drop.pos.y - 30,
+              color: '#fde047',
+              fontSize: 13,
+              alpha: 0.95,
+            });
+          }
+
+          // 4. Cryo Clouds
+          for (let i = 0; i < snap.cryoClouds.length; i++) {
+            const cl = snap.cryoClouds[i];
+            const ratio =
+              cl.maxTicks > 0 ? Math.max(0, Math.min(1, cl.remainingTicks / cl.maxTicks)) : 0.5;
+            cryoClouds.push({
+              id: cl.id,
+              x: cl.pos.x,
+              y: cl.pos.y,
+              radius: cl.radius,
+              ratio,
+            });
+          }
+
+          // Tick arrival tracking for smooth projectile extrapolation
+          const isNewTick = snap.tick !== lastSnapTickRef.current;
+          if (isNewTick) {
+            if (snap.tick < lastSnapTickRef.current) {
+              unitHistoryRef.current = [];
+            }
+            lastSnapTickRef.current = snap.tick;
+            lastSnapTimeRef.current = now;
+            unitHistoryRef.current.push({ timestamp: now, units: snap.units });
+            if (unitHistoryRef.current.length > 10) {
+              unitHistoryRef.current.shift();
+            }
+          }
+          const sinceSnapTicks = Math.min(2.5, Math.max(0, (now - lastSnapTimeRef.current) * 0.06));
+
+          // 5. Projectiles
+          for (let i = 0; i < snap.projectiles.length; i++) {
+            const p = snap.projectiles[i];
+            const color = ARENA_SEAT_COLORS[p.seatIndex] ?? '#38bdf8';
+            const kind: RenderProjectile['kind'] =
+              p.projType === 'cryo'
+                ? 'cryo'
+                : p.projType === 'torpedo'
+                ? 'torpedo'
+                : p.projType === 'railgun'
+                ? 'railgun'
+                : 'laser';
+            projectiles.push({
+              x: p.pos.x + p.vel.x * sinceSnapTicks,
+              y: p.pos.y + p.vel.y * sinceSnapTicks,
+              vx: p.vel.x,
+              vy: p.vel.y,
+              kind,
+              color,
+              radius: kind === 'torpedo' ? 4.2 : 3.2,
+            });
+          }
+
+          // 6. Units (Corner Bases + Mobile Ships)
+          const renderUnits =
+            unitHistoryRef.current.length > 0
+              ? getInterpolatedUnits(unitHistoryRef.current, now)
+              : snap.units;
+
+          for (let i = 0; i < renderUnits.length; i++) {
+            const u = renderUnits[i];
+            const seatColor = ARENA_SEAT_COLORS[u.seatIndex] ?? '#38bdf8';
+            const size = getArenaSpriteSize(u);
+            const halfR = size * 0.48;
+            const labels: RenderUnitLabel[] = [];
+
+            if (u.isBase) {
+              const hpPct =
+                u.hullBase > 0 ? Math.max(0, Math.round((u.unifiedHull / u.hullBase) * 100)) : 0;
+              const shPct =
+                u.shieldBase > 0
+                  ? Math.max(0, Math.round((u.unifiedShield / u.shieldBase) * 100))
+                  : 0;
+              labels.push({
+                text: `BASE · SH ${shPct}% · HP ${hpPct}%`,
+                yOffset: -halfR - 18,
+                color: seatColor,
+                fontSize: 13,
+                bold: true,
+              });
+            } else if (u.isHarvester && u.cargoHeld > 0) {
+              labels.push({
+                text: u.carryingStolen ? `★ $${u.cargoHeld}` : `$${u.cargoHeld}`,
+                yOffset: -halfR - 12,
+                color: u.carryingStolen ? '#fde047' : '#e2e8f0',
+                fontSize: 12,
+                bold: true,
+              });
+            } else if (u.isCommandShip) {
+              labels.push({
+                text: 'CMD',
+                yOffset: -halfR - 12,
+                color: '#fde047',
+                fontSize: 11,
+                bold: true,
+              });
+            }
+
+            const shieldRatio = u.unifiedVitals
+              ? u.shieldBase > 0
+                ? Math.max(0, Math.min(1, u.unifiedShield / u.shieldBase))
+                : -1
+              : u.shieldBase > 0
+              ? Math.max(
+                  0,
+                  Math.min(
+                    1,
+                    ((u.shields.front + u.shields.rear + u.shields.port + u.shields.starboard) *
+                      0.25) /
+                      u.shieldBase
+                  )
+                )
+              : -1;
+
+            const isCapitalMuzzle =
+              u.isBase ||
+              u.isCommandShip ||
+              u.unitType === 'flagship' ||
+              u.unitType === 'torpedo_bomber';
+            const unitSpd = Math.hypot(u.vel.x, u.vel.y);
+            const cargoRatio =
+              u.cargoCapacity > 0 ? Math.max(0, Math.min(1, u.cargoHeld / u.cargoCapacity)) : 0;
+
+            units.push({
+              id: u.id,
+              unitType: u.isBase ? 'flagship' : u.unitType,
+              x: u.pos.x,
+              y: u.pos.y,
+              vx: u.vel.x,
+              vy: u.vel.y,
+              faction: 'player',
+              isFiring: u.isFiring,
+              shieldRatio,
+              angle: u.angle,
+              size,
+              alpha: u.isStealthed ? 0.45 : 1,
+              fallbackColor: seatColor,
+              ring: {
+                radius: halfR + (u.isBase ? 12 : u.isSquadLeader ? 7 : 4),
+                strokeColor: u.carryingStolen ? '#fde047' : seatColor,
+                strokeAlpha: u.isStealthed ? 0.25 : u.isBase ? 0.85 : 0.65,
+                lineWidth: u.isBase ? 3 : u.isSquadLeader ? 2.2 : 1.6,
+              },
+              stealthRingRadius: u.isStealthed ? halfR + 10 : undefined,
+              thrustScale: u.isBase ? 0 : 2.3,
+              plumeColor: SEAT_PLUME_COLORS[u.seatIndex] ?? 'cyan',
+              thrustFlames: !u.isBase && (u.isCommandShip || u.unitType === 'flagship') && unitSpd > 0.35,
+              flagshipMuzzleFlash: u.isFiring && isCapitalMuzzle,
+              muzzleFlashDot: u.isFiring && !isCapitalMuzzle,
+              harvester: u.isHarvester
+                ? {
+                    ringRadius: halfR + 11,
+                    cargoRatio,
+                    cargoColor: u.carryingStolen
+                      ? '#fde047'
+                      : resColorMap[u.resourceType] || '#fbbf24',
+                    isHarvesting: u.aiState === 'HARVEST',
+                    beamColor: resColorMap[u.resourceType] || '#38bdf8',
+                    beamLength: 44,
+                  }
+                : undefined,
+              labels: labels.length > 0 ? labels : undefined,
+            });
+          }
+
+          // 7. Floating Arena Events
+          for (let i = 0; i < snap.events.length; i++) {
+            const ev = snap.events[i];
+            if (!seenEventIdsRef.current.has(ev.eventId)) {
+              seenEventIdsRef.current.add(ev.eventId);
+              const isBig =
+                ev.kind === ArenaEventKind.CargoStolen ||
+                ev.kind === ArenaEventKind.SeatEliminated ||
+                ev.kind === ArenaEventKind.ResourceMilestone;
+              const color =
+                ev.kind === ArenaEventKind.CargoStolen
+                  ? '#fde047'
+                  : ev.kind === ArenaEventKind.SeatEliminated ||
+                    ev.kind === ArenaEventKind.BaseUnderAttack
+                  ? '#fb7185'
+                  : ev.kind === ArenaEventKind.CargoDropped
+                  ? '#fb923c'
+                  : ARENA_SEAT_COLORS[ev.seatIndex] ?? '#4ade80';
+
+              activePopupsRef.current.push({
+                eventId: ev.eventId,
+                x: ev.pos.x,
+                y: ev.pos.y,
+                text: ev.label || (ev.amount > 0 ? `+$${ev.amount}` : ''),
+                color,
+                fontSize: isBig ? 24 : 18,
+                durationMs: isBig ? 2000 : 1300,
+                bornMs: now,
+              });
+              if (seenEventIdsRef.current.size > 400) {
+                const first = seenEventIdsRef.current.values().next().value;
+                if (first !== undefined) seenEventIdsRef.current.delete(first);
+              }
+            }
+          }
+
+          const surviving: FloatingArenaPopup[] = [];
+          for (let i = 0; i < activePopupsRef.current.length; i++) {
+            const pop = activePopupsRef.current[i];
+            const age = now - pop.bornMs;
+            if (age >= pop.durationMs) continue;
+            surviving.push(pop);
+            const t = age / pop.durationMs;
+            floatingTexts.push({
+              text: pop.text,
+              x: pop.x,
+              y: pop.y - 18 - t * 70,
+              color: pop.color,
+              fontSize: pop.fontSize,
+              alpha: t < 0.7 ? 1 : Math.max(0, 1 - (t - 0.7) / 0.3),
+            });
+          }
+          activePopupsRef.current = surviving;
+        } else {
+          renderer.setEnvObjects([], resColorMap);
+        }
+
+        const frame: ViewportFrameState = {
+          now,
+          worldWidth: arenaW,
+          worldHeight: arenaH,
+          backgroundColor: '#050811',
+          backdrop: {
+            kind: 'grid',
+            spacing: 250,
+            lineColor: 'rgba(0, 243, 255, 0.042)',
+            borderColor: 'rgba(34, 211, 238, 0.55)',
+            borderWidth: 4,
+          },
+          beacons,
+          legacyRocks,
+          cryoClouds,
+          units,
+          projectiles,
+          floatingTexts,
+        };
+
+        renderer.render(frame, {
+          mode: 'fit',
+          arenaWidth: arenaW,
+          arenaHeight: arenaH,
+          padding: {
+            top: 8,
+            right: 8,
+            bottom: bottomInsetRef.current + 8,
+            left: 8,
+          },
+        });
+      } catch (err) {
+        const errNow = performance.now();
+        if (errNow - lastErrLogMs > 2000) {
+          lastErrLogMs = errNow;
+          console.error('[SPA VIEWPORT] Render tick error:', err);
+        }
+      }
+    };
+
+    rafId = requestAnimationFrame(renderLoop);
+
+    return () => {
+      destroyed = true;
+      cancelAnimationFrame(rafId);
+      resizeObserver.disconnect();
+      renderer.destroy();
+    };
+  }, [latestStateRef, consumeLatestSnapshot, rendererMode, resolutionScale]);
+
+  return (
+    <div
+      ref={containerRef}
+      className="relative flex-1 w-full h-full overflow-hidden bg-slate-950 select-none"
+      onContextMenu={(e) => e.preventDefault()}
+    >
+      <canvas
+        key={rendererMode}
+        ref={canvasRef}
+        onContextMenu={(e) => e.preventDefault()}
+        className="block w-full h-full cursor-crosshair"
+      />
+    </div>
+  );
+};

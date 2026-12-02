@@ -1,0 +1,240 @@
+package spacePiratesArena
+
+import (
+	"math"
+
+	"space-pirates-arena-server/internal/game/envphysics"
+	SpacePiratesArena "space-pirates-arena-server/internal/generated/SpacePiratesArena"
+	"space-pirates-arena-server/internal/models"
+)
+
+// WorldState wraps the shared dynamic envphysics.World for Space Pirate's Arena alongside Cryo clouds and stealable CargoDrops.
+type WorldState struct {
+	ArenaWidth  float64
+	ArenaHeight float64
+	Env         *envphysics.World
+	CryoClouds  []*CryoCloud
+	CargoDrops  []*CargoDrop
+	nextCloudID uint32
+	nextDropID  uint32
+}
+
+func NewWorldState(arenaW, arenaH float64, targetClusterCount int, resources map[string]models.SPAResource) *WorldState {
+	envWorld := envphysics.NewProceduralArenaWorld(
+		arenaW,
+		arenaH,
+		targetClusterCount,
+		resources,
+	)
+	return &WorldState{
+		ArenaWidth:  envWorld.ArenaWidth,
+		ArenaHeight: envWorld.ArenaHeight,
+		Env:         envWorld,
+		CryoClouds:  make([]*CryoCloud, 0, 16),
+		CargoDrops:  make([]*CargoDrop, 0, 24),
+	}
+}
+
+// NewWorldStateForArenaMap builds a two-layer Arena world for mapID:
+// permanent authored landmarks (map_env_placements) + strict per-map floating pool (map_env_spawn_pool).
+func NewWorldStateForArenaMap(mapID int, fallbackW, fallbackH float64, resources map[string]models.SPAResource) *WorldState {
+	envWorld := envphysics.NewArenaMapWorld(mapID, fallbackW, fallbackH, resources)
+	return &WorldState{
+		ArenaWidth:  envWorld.ArenaWidth,
+		ArenaHeight: envWorld.ArenaHeight,
+		Env:         envWorld,
+		CryoClouds:  make([]*CryoCloud, 0, 16),
+		CargoDrops:  make([]*CargoDrop, 0, 24),
+	}
+}
+
+// Step advances drifting celestial objects, decays Cryo clouds, and expires unclaimed CargoDrops.
+func (w *WorldState) Step() map[uint32]bool {
+	var detached map[uint32]bool
+	if w.Env != nil {
+		detached = w.Env.StepDynamic()
+	}
+
+	activeClouds := w.CryoClouds[:0]
+	for _, cloud := range w.CryoClouds {
+		if cloud.RemainingTicks > 1 {
+			cloud.RemainingTicks--
+			activeClouds = append(activeClouds, cloud)
+		}
+	}
+	w.CryoClouds = activeClouds
+
+	activeDrops := w.CargoDrops[:0]
+	for _, drop := range w.CargoDrops {
+		if drop.Amount <= 0 {
+			continue
+		}
+		if drop.RemainingTicks > 1 {
+			drop.RemainingTicks--
+			activeDrops = append(activeDrops, drop)
+		}
+	}
+	w.CargoDrops = activeDrops
+
+	return detached
+}
+
+func (w *WorldState) FindNodeByID(nodeID uint32) (*AsteroidNode, bool) {
+	if w.Env == nil {
+		return nil, false
+	}
+	c, inBounds := w.Env.FindComponentByID(nodeID)
+	if c == nil {
+		return nil, false
+	}
+	return &AsteroidNode{
+		ID:           c.ID,
+		ClusterID:    c.ObjectID,
+		Pos:          Vec2{X: c.Pos.X, Y: c.Pos.Y},
+		Vel:          Vec2{X: c.Vel.X, Y: c.Vel.Y},
+		Radius:       c.Radius,
+		IsNode:       c.IsNode,
+		ResourceKey:  c.ResourceKey,
+		ResourceType: SpacePiratesArena.ResourceType(c.ResourceEnumCode),
+	}, inBounds
+}
+
+func (w *WorldState) FindNearestResourceNode(pos Vec2, harvesterClass string) (*AsteroidNode, bool) {
+	if w.Env == nil {
+		return nil, false
+	}
+	c, ok := w.Env.FindNearestResourceNode(envphysics.Vec2{X: pos.X, Y: pos.Y}, harvesterClass)
+	if !ok || c == nil {
+		return nil, false
+	}
+	return &AsteroidNode{
+		ID:           c.ID,
+		ClusterID:    c.ObjectID,
+		Pos:          Vec2{X: c.Pos.X, Y: c.Pos.Y},
+		Vel:          Vec2{X: c.Vel.X, Y: c.Vel.Y},
+		Radius:       c.Radius,
+		IsNode:       c.IsNode,
+		ResourceKey:  c.ResourceKey,
+		ResourceType: SpacePiratesArena.ResourceType(c.ResourceEnumCode),
+	}, true
+}
+
+func (w *WorldState) HasLineOfSight(a, b Vec2) bool {
+	if w.Env == nil {
+		return true
+	}
+	return w.Env.HasLineOfSight(envphysics.Vec2{X: a.X, Y: a.Y}, envphysics.Vec2{X: b.X, Y: b.Y})
+}
+
+// --- STEALABLE CARGO DROPS ---
+
+func (w *WorldState) SpawnCargoDrop(
+	pos Vec2,
+	amount int32,
+	resourceKey string,
+	resourceType SpacePiratesArena.ResourceType,
+	originalSeat int8,
+	ttlTicks int,
+) *CargoDrop {
+	if amount <= 0 {
+		return nil
+	}
+	if ttlTicks <= 0 {
+		ttlTicks = 45 * TickRateHz
+	}
+	if ttlTicks > 65535 {
+		ttlTicks = 65535
+	}
+	w.nextDropID++
+	drop := &CargoDrop{
+		ID:                w.nextDropID,
+		Pos:               Vec2{X: clampFloat(pos.X, 40, w.ArenaWidth-40), Y: clampFloat(pos.Y, 40, w.ArenaHeight-40)},
+		Amount:            amount,
+		ResourceKey:       resourceKey,
+		ResourceType:      resourceType,
+		OriginalSeatIndex: originalSeat,
+		RemainingTicks:    uint16(ttlTicks),
+		MaxTicks:          uint16(ttlTicks),
+	}
+	w.CargoDrops = append(w.CargoDrops, drop)
+	return drop
+}
+
+func (w *WorldState) FindCargoDropByID(id uint32) *CargoDrop {
+	for _, d := range w.CargoDrops {
+		if d.ID == id && d.Amount > 0 {
+			return d
+		}
+	}
+	return nil
+}
+
+func (w *WorldState) FindNearestCargoDrop(pos Vec2, maxDist float64) *CargoDrop {
+	var best *CargoDrop
+	bestScore := math.MaxFloat64
+	for _, d := range w.CargoDrops {
+		if d.Amount <= 0 {
+			continue
+		}
+		dist := math.Hypot(d.Pos.X-pos.X, d.Pos.Y-pos.Y)
+		if maxDist > 0 && dist > maxDist {
+			continue
+		}
+		// Favor richer crates slightly over closer tiny scraps
+		score := dist - float64(d.Amount)*0.6
+		if score < bestScore {
+			bestScore = score
+			best = d
+		}
+	}
+	return best
+}
+
+// --- CRYO FLAK CLOUDS ---
+
+func (w *WorldState) SpawnCryoCloud(ownerID string, seatIdx int8, pos Vec2, radius float64, durationTicks int, slowFactor float64, totalDamage float64) {
+	if durationTicks <= 0 {
+		durationTicks = 330
+	}
+	if radius <= 0 {
+		radius = 90.0
+	}
+	w.nextCloudID++
+	w.CryoClouds = append(w.CryoClouds, &CryoCloud{
+		ID:             w.nextCloudID,
+		OwnerID:        ownerID,
+		SeatIndex:      seatIdx,
+		Pos:            pos,
+		Radius:         radius,
+		RemainingTicks: uint16(durationTicks),
+		MaxTicks:       uint16(durationTicks),
+		SlowFactor:     slowFactor,
+		DamagePerTick:  totalDamage / float64(durationTicks),
+	})
+}
+
+func (w *WorldState) CryoSpeedMultiplier(pos Vec2, unitSeat int8) float64 {
+	return w.CryoSpeedMultiplierWithFloor(pos, unitSeat, 0.25)
+}
+
+func (w *WorldState) CryoSpeedMultiplierWithFloor(pos Vec2, unitSeat int8, minFloor float64) float64 {
+	if minFloor <= 0 || minFloor > 0.95 {
+		minFloor = 0.25
+	}
+	scale := 1.0
+	for _, cloud := range w.CryoClouds {
+		if cloud.SeatIndex == unitSeat {
+			continue // Friendly cryo clouds don't slow own ships
+		}
+		if math.Hypot(pos.X-cloud.Pos.X, pos.Y-cloud.Pos.Y) <= cloud.Radius {
+			s := 1.0 - cloud.SlowFactor
+			if s < scale {
+				scale = s
+			}
+		}
+	}
+	if scale < minFloor {
+		scale = minFloor
+	}
+	return scale
+}

@@ -1,0 +1,628 @@
+package db
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"strings"
+	"sync"
+
+	"space-pirates-arena-server/internal/models"
+)
+
+// LoreAIConfigCache holds thread-safe in-memory canon lore and AI Naval Commanders
+// hydrated from PostgreSQL for zero-query 60Hz rooms and instant Lobby/Admin reads.
+type LoreAIConfigCache struct {
+	Mu             sync.RWMutex
+	Loaded         bool
+	Planets        []models.LorePlanet
+	Nations        []models.LoreNation
+	Navies         []models.LoreNavy
+	Ranks          []models.LoreNavalRank
+	Commanders     []models.SPAAICommander // All commanders (for Admin)
+	CommanderByID  map[int]models.SPAAICommander
+}
+
+var LoreAICache = &LoreAIConfigCache{
+	Planets:       make([]models.LorePlanet, 0),
+	Nations:       make([]models.LoreNation, 0),
+	Navies:        make([]models.LoreNavy, 0),
+	Ranks:         make([]models.LoreNavalRank, 0),
+	Commanders:    make([]models.SPAAICommander, 0),
+	CommanderByID: make(map[int]models.SPAAICommander),
+}
+
+func slugifyLoreKey(name string) string {
+	s := strings.ToLower(strings.TrimSpace(name))
+	var b strings.Builder
+	prevUnderscore := false
+	for _, r := range s {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+			prevUnderscore = false
+		} else if !prevUnderscore && b.Len() > 0 {
+			b.WriteByte('_')
+			prevUnderscore = true
+		}
+	}
+	res := strings.Trim(b.String(), "_")
+	if res == "" {
+		return "lore_entry"
+	}
+	return res
+}
+
+// LoadLoreAICache hydrates Planets, Nations, Navies, Naval Ranks, and AI Commanders into LoreAICache.
+func LoadLoreAICache() error {
+	if Conn == nil {
+		return errors.New("database connection is nil")
+	}
+
+	// 1. Planets
+	pRows, err := Conn.Query(`
+		SELECT planet_id, planet_key, name, description, accent_color, created_at
+		FROM lore_planets
+		ORDER BY planet_id ASC
+	`)
+	if err != nil {
+		return fmt.Errorf("load lore_planets: %w", err)
+	}
+	defer pRows.Close()
+
+	planets := make([]models.LorePlanet, 0)
+	for pRows.Next() {
+		var p models.LorePlanet
+		if err := pRows.Scan(&p.PlanetID, &p.PlanetKey, &p.Name, &p.Description, &p.AccentColor, &p.CreatedAt); err != nil {
+			return fmt.Errorf("scan lore_planets: %w", err)
+		}
+		planets = append(planets, p)
+	}
+
+	// 2. Nations
+	nRows, err := Conn.Query(`
+		SELECT nation_id, planet_id, nation_key, name, description, accent_color, created_at
+		FROM lore_nations
+		ORDER BY planet_id ASC, nation_id ASC
+	`)
+	if err != nil {
+		return fmt.Errorf("load lore_nations: %w", err)
+	}
+	defer nRows.Close()
+
+	nations := make([]models.LoreNation, 0)
+	for nRows.Next() {
+		var n models.LoreNation
+		if err := nRows.Scan(&n.NationID, &n.PlanetID, &n.NationKey, &n.Name, &n.Description, &n.AccentColor, &n.CreatedAt); err != nil {
+			return fmt.Errorf("scan lore_nations: %w", err)
+		}
+		nations = append(nations, n)
+	}
+
+	// 3. Navies
+	nvRows, err := Conn.Query(`
+		SELECT navy_id, nation_id, navy_key, name, doctrine_summary, accent_color, created_at
+		FROM lore_navies
+		ORDER BY nation_id ASC, navy_id ASC
+	`)
+	if err != nil {
+		return fmt.Errorf("load lore_navies: %w", err)
+	}
+	defer nvRows.Close()
+
+	navies := make([]models.LoreNavy, 0)
+	for nvRows.Next() {
+		var nv models.LoreNavy
+		if err := nvRows.Scan(&nv.NavyID, &nv.NationID, &nv.NavyKey, &nv.Name, &nv.DoctrineSummary, &nv.AccentColor, &nv.CreatedAt); err != nil {
+			return fmt.Errorf("scan lore_navies: %w", err)
+		}
+		navies = append(navies, nv)
+	}
+
+	// 4. Naval Ranks
+	rRows, err := Conn.Query(`
+		SELECT rank_id, rank_order, title, abbreviation
+		FROM lore_naval_ranks
+		ORDER BY rank_order ASC
+	`)
+	if err != nil {
+		return fmt.Errorf("load lore_naval_ranks: %w", err)
+	}
+	defer rRows.Close()
+
+	ranks := make([]models.LoreNavalRank, 0)
+	for rRows.Next() {
+		var r models.LoreNavalRank
+		if err := rRows.Scan(&r.RankID, &r.RankOrder, &r.Title, &r.Abbreviation); err != nil {
+			return fmt.Errorf("scan lore_naval_ranks: %w", err)
+		}
+		ranks = append(ranks, r)
+	}
+
+	// 5. AI Naval Commanders (joined with Rank, Navy, Nation, Planet)
+	cRows, err := Conn.Query(`
+		SELECT
+			c.commander_id, c.navy_id, c.rank_id, c.name, c.callsign, c.bio,
+			c.individual_units, c.squads, c.deploy_profile, c.is_enabled,
+			c.created_at, c.updated_at,
+			r.rank_order, r.title, r.abbreviation,
+			nv.name, nv.accent_color,
+			n.nation_id, n.name,
+			p.planet_id, p.name
+		FROM spa_ai_commanders c
+		JOIN lore_naval_ranks r ON r.rank_id = c.rank_id
+		JOIN lore_navies nv ON nv.navy_id = c.navy_id
+		JOIN lore_nations n ON n.nation_id = nv.nation_id
+		JOIN lore_planets p ON p.planet_id = n.planet_id
+		ORDER BY p.planet_id ASC, nv.navy_id ASC, r.rank_order DESC, c.commander_id ASC
+	`)
+	if err != nil {
+		return fmt.Errorf("load spa_ai_commanders: %w", err)
+	}
+	defer cRows.Close()
+
+	commanders := make([]models.SPAAICommander, 0)
+	cmdByID := make(map[int]models.SPAAICommander)
+	for cRows.Next() {
+		var c models.SPAAICommander
+		var indivRaw, squadsRaw, profileRaw []byte
+		if err := cRows.Scan(
+			&c.CommanderID, &c.NavyID, &c.RankID, &c.Name, &c.Callsign, &c.Bio,
+			&indivRaw, &squadsRaw, &profileRaw, &c.IsEnabled,
+			&c.CreatedAt, &c.UpdatedAt,
+			&c.RankOrder, &c.RankTitle, &c.RankAbbr,
+			&c.NavyName, &c.NavyAccentColor,
+			&c.NationID, &c.NationName,
+			&c.PlanetID, &c.PlanetName,
+		); err != nil {
+			return fmt.Errorf("scan spa_ai_commanders: %w", err)
+		}
+		c.IndividualUnits = make([]string, 0)
+		c.Squads = make([]models.SPASquadComp, 0)
+		_ = json.Unmarshal(indivRaw, &c.IndividualUnits)
+		_ = json.Unmarshal(squadsRaw, &c.Squads)
+		c.DeployProfile = models.DefaultAIDeployProfile()
+		_ = json.Unmarshal(profileRaw, &c.DeployProfile)
+		c.DeployProfile = models.NormalizeAIDeployProfile(c.DeployProfile)
+
+		commanders = append(commanders, c)
+		cmdByID[c.CommanderID] = c
+	}
+
+	LoreAICache.Mu.Lock()
+	LoreAICache.Loaded = true
+	LoreAICache.Planets = planets
+	LoreAICache.Nations = nations
+	LoreAICache.Navies = navies
+	LoreAICache.Ranks = ranks
+	LoreAICache.Commanders = commanders
+	LoreAICache.CommanderByID = cmdByID
+	LoreAICache.Mu.Unlock()
+
+	log.Printf("🎖️ Loaded LoreAICache: %d planets, %d nations, %d navies, %d ranks, %d AI commanders",
+		len(planets), len(nations), len(navies), len(ranks), len(commanders))
+	return nil
+}
+
+func cloneCommander(c models.SPAAICommander) models.SPAAICommander {
+	cp := c
+	cp.IndividualUnits = append([]string(nil), c.IndividualUnits...)
+	cp.Squads = make([]models.SPASquadComp, len(c.Squads))
+	for i, sq := range c.Squads {
+		sqCopy := sq
+		sqCopy.Units = append([]string(nil), sq.Units...)
+		cp.Squads[i] = sqCopy
+	}
+	return cp
+}
+
+// SnapshotLoreAI returns a deep-copied LoreAISnapshot for Lobby or Admin clients.
+func SnapshotLoreAI(onlyEnabledCommanders bool) models.LoreAISnapshot {
+	LoreAICache.Mu.RLock()
+	defer LoreAICache.Mu.RUnlock()
+
+	cmds := make([]models.SPAAICommander, 0, len(LoreAICache.Commanders))
+	for _, c := range LoreAICache.Commanders {
+		if onlyEnabledCommanders && !c.IsEnabled {
+			continue
+		}
+		cmds = append(cmds, cloneCommander(c))
+	}
+
+	return models.LoreAISnapshot{
+		Planets:    append([]models.LorePlanet(nil), LoreAICache.Planets...),
+		Nations:    append([]models.LoreNation(nil), LoreAICache.Nations...),
+		Navies:     append([]models.LoreNavy(nil), LoreAICache.Navies...),
+		Ranks:      append([]models.LoreNavalRank(nil), LoreAICache.Ranks...),
+		Commanders: cmds,
+	}
+}
+
+// GetSPAAICommander returns a deep copy of a single AI Naval Commander from LoreAICache.
+func GetSPAAICommander(commanderID int) (models.SPAAICommander, bool) {
+	LoreAICache.Mu.RLock()
+	defer LoreAICache.Mu.RUnlock()
+
+	c, ok := LoreAICache.CommanderByID[commanderID]
+	if !ok {
+		return models.SPAAICommander{}, false
+	}
+	return cloneCommander(c), true
+}
+
+// CommanderToLoadout converts an SPAAICommander's Squad Docker configuration into an SPAPlayerLoadout.
+func CommanderToLoadout(c models.SPAAICommander) models.SPAPlayerLoadout {
+	cp := cloneCommander(c)
+	return models.SPAPlayerLoadout{
+		SlotIndex:       0,
+		Name:            cp.DisplayLabel(),
+		IndividualUnits: cp.IndividualUnits,
+		Squads:          cp.Squads,
+		Battalions:      nil,
+	}
+}
+
+// --- LORE CRUD: PLANETS, NATIONS, NAVIES, RANKS ---
+
+func UpsertLorePlanet(p *models.LorePlanet) (int, error) {
+	if Conn == nil {
+		return 0, errors.New("database connection is nil")
+	}
+	p.Name = strings.TrimSpace(p.Name)
+	if p.Name == "" {
+		return 0, errors.New("planet name is required")
+	}
+	p.PlanetKey = strings.TrimSpace(p.PlanetKey)
+	if p.PlanetKey == "" {
+		p.PlanetKey = slugifyLoreKey(p.Name)
+	}
+	p.AccentColor = strings.TrimSpace(p.AccentColor)
+	if p.AccentColor == "" {
+		p.AccentColor = "#38bdf8"
+	}
+
+	var id int
+	var err error
+	if p.PlanetID > 0 {
+		err = Conn.QueryRow(`
+			UPDATE lore_planets
+			SET planet_key = $1, name = $2, description = $3, accent_color = $4
+			WHERE planet_id = $5
+			RETURNING planet_id
+		`, p.PlanetKey, p.Name, strings.TrimSpace(p.Description), p.AccentColor, p.PlanetID).Scan(&id)
+	} else {
+		err = Conn.QueryRow(`
+			INSERT INTO lore_planets (planet_key, name, description, accent_color)
+			VALUES ($1, $2, $3, $4)
+			RETURNING planet_id
+		`, p.PlanetKey, p.Name, strings.TrimSpace(p.Description), p.AccentColor).Scan(&id)
+	}
+	if err != nil {
+		return 0, err
+	}
+	_ = LoadLoreAICache()
+	return id, nil
+}
+
+func DeleteLorePlanet(planetID int) error {
+	if Conn == nil {
+		return errors.New("database connection is nil")
+	}
+	_, err := Conn.Exec(`DELETE FROM lore_planets WHERE planet_id = $1`, planetID)
+	if err != nil {
+		return err
+	}
+	_ = LoadLoreAICache()
+	return nil
+}
+
+func UpsertLoreNation(n *models.LoreNation) (int, error) {
+	if Conn == nil {
+		return 0, errors.New("database connection is nil")
+	}
+	if n.PlanetID <= 0 {
+		return 0, errors.New("planetId is required")
+	}
+	n.Name = strings.TrimSpace(n.Name)
+	if n.Name == "" {
+		return 0, errors.New("nation name is required")
+	}
+	n.NationKey = strings.TrimSpace(n.NationKey)
+	if n.NationKey == "" {
+		n.NationKey = slugifyLoreKey(n.Name)
+	}
+	n.AccentColor = strings.TrimSpace(n.AccentColor)
+	if n.AccentColor == "" {
+		n.AccentColor = "#38bdf8"
+	}
+
+	var id int
+	var err error
+	if n.NationID > 0 {
+		err = Conn.QueryRow(`
+			UPDATE lore_nations
+			SET planet_id = $1, nation_key = $2, name = $3, description = $4, accent_color = $5
+			WHERE nation_id = $6
+			RETURNING nation_id
+		`, n.PlanetID, n.NationKey, n.Name, strings.TrimSpace(n.Description), n.AccentColor, n.NationID).Scan(&id)
+	} else {
+		err = Conn.QueryRow(`
+			INSERT INTO lore_nations (planet_id, nation_key, name, description, accent_color)
+			VALUES ($1, $2, $3, $4, $5)
+			RETURNING nation_id
+		`, n.PlanetID, n.NationKey, n.Name, strings.TrimSpace(n.Description), n.AccentColor).Scan(&id)
+	}
+	if err != nil {
+		return 0, err
+	}
+	_ = LoadLoreAICache()
+	return id, nil
+}
+
+func DeleteLoreNation(nationID int) error {
+	if Conn == nil {
+		return errors.New("database connection is nil")
+	}
+	_, err := Conn.Exec(`DELETE FROM lore_nations WHERE nation_id = $1`, nationID)
+	if err != nil {
+		return err
+	}
+	_ = LoadLoreAICache()
+	return nil
+}
+
+func UpsertLoreNavy(nv *models.LoreNavy) (int, error) {
+	if Conn == nil {
+		return 0, errors.New("database connection is nil")
+	}
+	if nv.NationID <= 0 {
+		return 0, errors.New("nationId is required")
+	}
+	nv.Name = strings.TrimSpace(nv.Name)
+	if nv.Name == "" {
+		return 0, errors.New("navy name is required")
+	}
+	nv.NavyKey = strings.TrimSpace(nv.NavyKey)
+	if nv.NavyKey == "" {
+		nv.NavyKey = slugifyLoreKey(nv.Name)
+	}
+	nv.AccentColor = strings.TrimSpace(nv.AccentColor)
+	if nv.AccentColor == "" {
+		nv.AccentColor = "#38bdf8"
+	}
+
+	var id int
+	var err error
+	if nv.NavyID > 0 {
+		err = Conn.QueryRow(`
+			UPDATE lore_navies
+			SET nation_id = $1, navy_key = $2, name = $3, doctrine_summary = $4, accent_color = $5
+			WHERE navy_id = $6
+			RETURNING navy_id
+		`, nv.NationID, nv.NavyKey, nv.Name, strings.TrimSpace(nv.DoctrineSummary), nv.AccentColor, nv.NavyID).Scan(&id)
+	} else {
+		err = Conn.QueryRow(`
+			INSERT INTO lore_navies (nation_id, navy_key, name, doctrine_summary, accent_color)
+			VALUES ($1, $2, $3, $4, $5)
+			RETURNING navy_id
+		`, nv.NationID, nv.NavyKey, nv.Name, strings.TrimSpace(nv.DoctrineSummary), nv.AccentColor).Scan(&id)
+	}
+	if err != nil {
+		return 0, err
+	}
+	_ = LoadLoreAICache()
+	return id, nil
+}
+
+func DeleteLoreNavy(navyID int) error {
+	if Conn == nil {
+		return errors.New("database connection is nil")
+	}
+	_, err := Conn.Exec(`DELETE FROM lore_navies WHERE navy_id = $1`, navyID)
+	if err != nil {
+		return err
+	}
+	_ = LoadLoreAICache()
+	return nil
+}
+
+func UpsertLoreNavalRank(r *models.LoreNavalRank) (int, error) {
+	if Conn == nil {
+		return 0, errors.New("database connection is nil")
+	}
+	if r.RankOrder < 1 {
+		return 0, errors.New("rankOrder must be >= 1")
+	}
+	r.Title = strings.TrimSpace(r.Title)
+	r.Abbreviation = strings.TrimSpace(r.Abbreviation)
+	if r.Title == "" || r.Abbreviation == "" {
+		return 0, errors.New("rank title and abbreviation are required")
+	}
+
+	var id int
+	var err error
+	if r.RankID > 0 {
+		err = Conn.QueryRow(`
+			UPDATE lore_naval_ranks
+			SET rank_order = $1, title = $2, abbreviation = $3
+			WHERE rank_id = $4
+			RETURNING rank_id
+		`, r.RankOrder, r.Title, r.Abbreviation, r.RankID).Scan(&id)
+	} else {
+		err = Conn.QueryRow(`
+			INSERT INTO lore_naval_ranks (rank_order, title, abbreviation)
+			VALUES ($1, $2, $3)
+			RETURNING rank_id
+		`, r.RankOrder, r.Title, r.Abbreviation).Scan(&id)
+	}
+	if err != nil {
+		return 0, err
+	}
+	_ = LoadLoreAICache()
+	return id, nil
+}
+
+func DeleteLoreNavalRank(rankID int) error {
+	if Conn == nil {
+		return errors.New("database connection is nil")
+	}
+	_, err := Conn.Exec(`DELETE FROM lore_naval_ranks WHERE rank_id = $1`, rankID)
+	if err != nil {
+		return err
+	}
+	_ = LoadLoreAICache()
+	return nil
+}
+
+// --- AI NAVAL COMMANDERS CRUD ---
+
+func validateAndNormalizeAICommander(c *models.SPAAICommander) error {
+	if c.NavyID <= 0 {
+		return errors.New("navyId is required")
+	}
+	if c.RankID <= 0 {
+		return errors.New("rankId is required")
+	}
+	c.Name = strings.TrimSpace(c.Name)
+	if c.Name == "" {
+		return errors.New("commander name is required")
+	}
+	if len(c.Name) > 80 {
+		c.Name = c.Name[:80]
+	}
+	c.Callsign = strings.TrimSpace(c.Callsign)
+	c.Bio = strings.TrimSpace(c.Bio)
+
+	snap := SnapshotSPAConfig()
+
+	// Validate individual units (up to 14 unique enabled non-base classes; at least 1 harvester if non-empty)
+	seen := make(map[string]bool)
+	cleanedIndiv := make([]string, 0, len(c.IndividualUnits))
+	for _, cls := range c.IndividualUnits {
+		cls = strings.TrimSpace(cls)
+		if cls == "" || seen[cls] {
+			continue
+		}
+		cfg, ok := snap.Units[cls]
+		if !ok || !cfg.IsEnabled || cfg.IsBase {
+			return fmt.Errorf("unknown or disabled unit class %q", cls)
+		}
+		seen[cls] = true
+		cleanedIndiv = append(cleanedIndiv, cls)
+	}
+	if len(cleanedIndiv) == 0 {
+		return errors.New("commander must have at least one individual unit configured")
+	}
+	c.IndividualUnits = cleanedIndiv
+
+	// Validate up to 4 Squad Comps (2..5 ships each)
+	if len(c.Squads) > 4 {
+		return errors.New("maximum 4 squads allowed per AI commander")
+	}
+	validFormations := map[string]bool{"wedge": true, "line": true, "flank": true, "guard": true}
+	validDoctrines := map[string]bool{
+		"skirmish_seek": true, "raid_harvesters": true, "escort_harvesters": true, "assault_base": true,
+	}
+	cleanedSquads := make([]models.SPASquadComp, 0, len(c.Squads))
+	usedSquadIDs := make(map[int]bool, len(c.Squads))
+	for idx, sq := range c.Squads {
+		if len(sq.Units) < 2 || len(sq.Units) > 5 {
+			return fmt.Errorf("squad %d must contain between 2 and 5 ships", idx+1)
+		}
+		if sq.ID < 1 || sq.ID > 4 || usedSquadIDs[sq.ID] {
+			for candidate := 1; candidate <= 4; candidate++ {
+				if !usedSquadIDs[candidate] {
+					sq.ID = candidate
+					break
+				}
+			}
+		}
+		usedSquadIDs[sq.ID] = true
+		sq.Name = strings.TrimSpace(sq.Name)
+		if sq.Name == "" {
+			sq.Name = fmt.Sprintf("Squad %d", sq.ID)
+		}
+		if !validFormations[sq.Formation] {
+			sq.Formation = "wedge"
+		}
+		if !validDoctrines[sq.Doctrine] {
+			sq.Doctrine = "skirmish_seek"
+		}
+		if sq.LeaderSlot < 0 || sq.LeaderSlot >= len(sq.Units) {
+			sq.LeaderSlot = 0
+		}
+		if _, ok := ComputeSPASquadCost(sq, snap.Units, snap.Ruleset.SquadCostMultiplier); !ok {
+			return fmt.Errorf("squad %d contains an invalid or disabled unit class", sq.ID)
+		}
+		cleanedSquads = append(cleanedSquads, sq)
+	}
+	c.Squads = cleanedSquads
+	c.DeployProfile = models.NormalizeAIDeployProfile(c.DeployProfile)
+	return nil
+}
+
+func UpsertSPAAICommander(c *models.SPAAICommander) (int, error) {
+	if Conn == nil {
+		return 0, errors.New("database connection is nil")
+	}
+	if err := validateAndNormalizeAICommander(c); err != nil {
+		return 0, err
+	}
+
+	indivJSON, err := json.Marshal(c.IndividualUnits)
+	if err != nil {
+		return 0, err
+	}
+	squadsJSON, err := json.Marshal(c.Squads)
+	if err != nil {
+		return 0, err
+	}
+	profileJSON, err := json.Marshal(c.DeployProfile)
+	if err != nil {
+		return 0, err
+	}
+
+	var id int
+	if c.CommanderID > 0 {
+		err = Conn.QueryRow(`
+			UPDATE spa_ai_commanders
+			SET navy_id = $1, rank_id = $2, name = $3, callsign = $4, bio = $5,
+			    individual_units = $6, squads = $7, deploy_profile = $8,
+			    is_enabled = $9, updated_at = NOW()
+			WHERE commander_id = $10
+			RETURNING commander_id
+		`,
+			c.NavyID, c.RankID, c.Name, c.Callsign, c.Bio,
+			indivJSON, squadsJSON, profileJSON,
+			c.IsEnabled, c.CommanderID,
+		).Scan(&id)
+	} else {
+		err = Conn.QueryRow(`
+			INSERT INTO spa_ai_commanders (
+				navy_id, rank_id, name, callsign, bio,
+				individual_units, squads, deploy_profile, is_enabled, updated_at
+			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,NOW())
+			RETURNING commander_id
+		`,
+			c.NavyID, c.RankID, c.Name, c.Callsign, c.Bio,
+			indivJSON, squadsJSON, profileJSON, c.IsEnabled,
+		).Scan(&id)
+	}
+	if err != nil {
+		return 0, err
+	}
+	_ = LoadLoreAICache()
+	return id, nil
+}
+
+func DeleteSPAAICommander(commanderID int) error {
+	if Conn == nil {
+		return errors.New("database connection is nil")
+	}
+	_, err := Conn.Exec(`DELETE FROM spa_ai_commanders WHERE commander_id = $1`, commanderID)
+	if err != nil {
+		return err
+	}
+	_ = LoadLoreAICache()
+	return nil
+}

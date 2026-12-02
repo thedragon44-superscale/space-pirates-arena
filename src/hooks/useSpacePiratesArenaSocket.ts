@@ -1,0 +1,446 @@
+// src/hooks/useSpacePiratesArenaSocket.ts
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { getWsBaseUrl } from '../config';
+import { getAuthToken } from '../services/walletService';
+import {
+  AIDifficulty,
+  MatchPhase,
+  SPASeatSnapshot,
+  SPAServerStateSnapshot,
+  SeatKind,
+  WinReason,
+  decodeSPAServerState,
+  encodeSPAConfigureSeat,
+  encodeSPADeployBattalion,
+  encodeSPADeploySquad,
+  encodeSPADeployUnit,
+  encodeSPAJoinSeat,
+  encodeSPALeaveSeat,
+  encodeSPARematch,
+  encodeSPAResetMatch,
+  encodeSPASelectLoadout,
+  encodeSPASetMap,
+  encodeSPAStartMatch,
+} from '../parsers/spacePiratesArenaCodec';
+
+export type SPAConnectionStatus = 'idle' | 'connecting' | 'connected' | 'disconnected' | 'error';
+
+export interface SPAHudState {
+  tick: number;
+  roomId: string;
+  matchMode: string;
+  phase: MatchPhase;
+  countdownTicks: number;
+  elapsedTicks: number;
+  winnerSeatIndex: number;
+  winReason: WinReason;
+  arenaWidth: number;
+  arenaHeight: number;
+  maxResourceMeter: number;
+  maxActiveUnitsPerSeat: number;
+  mapId: number;
+  matchTimeRemainingSec: number;
+  hostSeatIndex: number;
+  roundNumber: number;
+  allowInstantRematch: boolean;
+  cornerBaseMargin: number;
+  seats: SPASeatSnapshot[];
+}
+
+const INITIAL_HUD: SPAHudState = {
+  tick: 0,
+  roomId: '',
+  matchMode: 'pve',
+  phase: MatchPhase.Lobby,
+  countdownTicks: 0,
+  elapsedTicks: 0,
+  winnerSeatIndex: -1,
+  winReason: WinReason.None,
+  arenaWidth: 2600,
+  arenaHeight: 1600,
+  maxResourceMeter: 5000,
+  maxActiveUnitsPerSeat: 40,
+  mapId: 0,
+  matchTimeRemainingSec: -1,
+  hostSeatIndex: -1,
+  roundNumber: 0,
+  allowInstantRematch: true,
+  cornerBaseMargin: 175,
+  seats: [],
+};
+
+function seatsChangedSignificantly(
+  prev: SPASeatSnapshot[],
+  next: SPASeatSnapshot[]
+): boolean {
+  if (prev.length !== next.length) return true;
+  for (let i = 0; i < next.length; i++) {
+    const a = prev[i];
+    const b = next[i];
+    if (
+      a.kind !== b.kind ||
+      a.occupied !== b.occupied ||
+      a.playerId !== b.playerId ||
+      a.aiDifficulty !== b.aiDifficulty ||
+      a.aiPresetKey !== b.aiPresetKey ||
+      a.aiCommanderId !== b.aiCommanderId ||
+      a.username !== b.username ||
+      a.loadoutSlot !== b.loadoutSlot ||
+      a.resourceCurrent !== b.resourceCurrent ||
+      a.inTransitCargo !== b.inTransitCargo ||
+      a.baseAlive !== b.baseAlive ||
+      a.eliminated !== b.eliminated ||
+      a.activeUnitCount !== b.activeUnitCount ||
+      a.kills !== b.kills ||
+      a.seriesWins !== b.seriesWins
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export interface UseSpacePiratesArenaSocketResult {
+  status: SPAConnectionStatus;
+  latestStateRef: React.MutableRefObject<SPAServerStateSnapshot | null>;
+  consumeLatestSnapshot: () => SPAServerStateSnapshot | null;
+  hud: SPAHudState;
+  mySeat: SPASeatSnapshot | null;
+  isHost: boolean;
+  joinSeat: (playerId: number, seatIndex?: number, loadoutSlot?: number) => void;
+  leaveSeat: () => void;
+  configureSeat: (
+    seatIndex: number,
+    seatKind: SeatKind,
+    aiDifficulty?: AIDifficulty,
+    aiPresetKey?: string,
+    aiCommanderId?: number
+  ) => void;
+  setMap: (mapId: number) => void;
+  selectLoadout: (loadoutSlot: number) => void;
+  startMatch: () => void;
+  resetMatch: () => void;
+  rematch: () => void;
+  deployUnit: (unitType: string) => void;
+  deploySquad: (compId: number) => void;
+  deployBattalion: (compId: number) => void;
+}
+
+export function useSpacePiratesArenaSocket(
+  roomId: string,
+  matchMode: 'pve' | 'pvp',
+  playerId: number
+): UseSpacePiratesArenaSocketResult {
+  const wsRef = useRef<WebSocket | null>(null);
+  const pendingBufferRef = useRef<ArrayBuffer | null>(null);
+  const latestStateRef = useRef<SPAServerStateSnapshot | null>(null);
+  const lastHudSyncMsRef = useRef<number>(0);
+  const lastHudSnapshotRef = useRef<SPAHudState>(INITIAL_HUD);
+  const hudDirtyRef = useRef<boolean>(false);
+  const urgentTimerRef = useRef<number | null>(null);
+  const roomIdRef = useRef<string>(roomId);
+  roomIdRef.current = roomId;
+
+  const [status, setStatus] = useState<SPAConnectionStatus>(
+    roomId ? 'connecting' : 'idle'
+  );
+  const [hud, setHud] = useState<SPAHudState>({
+    ...INITIAL_HUD,
+    roomId,
+    matchMode,
+  });
+
+  const syncHudFromDecoded = useCallback(
+    (decoded: SPAServerStateSnapshot, force = false) => {
+      const now = performance.now();
+      const prev = lastHudSnapshotRef.current;
+      const urgentChange =
+        prev.phase !== decoded.phase ||
+        prev.winnerSeatIndex !== decoded.winnerSeatIndex ||
+        prev.mapId !== decoded.mapId ||
+        prev.hostSeatIndex !== decoded.hostSeatIndex ||
+        prev.roundNumber !== decoded.roundNumber ||
+        Math.ceil(prev.countdownTicks / 60) !== Math.ceil(decoded.countdownTicks / 60) ||
+        Math.ceil(prev.matchTimeRemainingSec) !== Math.ceil(decoded.matchTimeRemainingSec) ||
+        seatsChangedSignificantly(prev.seats, decoded.seats);
+
+      if (!force && !urgentChange && now - lastHudSyncMsRef.current < 150) {
+        hudDirtyRef.current = true;
+        return;
+      }
+
+      hudDirtyRef.current = false;
+      const nextHud: SPAHudState = {
+        tick: decoded.tick,
+        roomId: decoded.roomId || roomIdRef.current,
+        matchMode: decoded.matchMode,
+        phase: decoded.phase,
+        countdownTicks: decoded.countdownTicks,
+        elapsedTicks: decoded.elapsedTicks,
+        winnerSeatIndex: decoded.winnerSeatIndex,
+        winReason: decoded.winReason,
+        arenaWidth: decoded.arenaWidth,
+        arenaHeight: decoded.arenaHeight,
+        maxResourceMeter: decoded.maxResourceMeter,
+        maxActiveUnitsPerSeat: decoded.maxActiveUnitsPerSeat,
+        mapId: decoded.mapId,
+        matchTimeRemainingSec: decoded.matchTimeRemainingSec,
+        hostSeatIndex: decoded.hostSeatIndex,
+        roundNumber: decoded.roundNumber,
+        allowInstantRematch: decoded.allowInstantRematch,
+        cornerBaseMargin: decoded.cornerBaseMargin,
+        seats: decoded.seats,
+      };
+      lastHudSyncMsRef.current = now;
+      lastHudSnapshotRef.current = nextHud;
+      setHud(nextHud);
+    },
+    []
+  );
+
+  const consumeLatestSnapshot = useCallback((): SPAServerStateSnapshot | null => {
+    const buf = pendingBufferRef.current;
+    if (!buf) return latestStateRef.current;
+    pendingBufferRef.current = null;
+
+    const decoded = decodeSPAServerState(buf);
+    if (!decoded) return latestStateRef.current;
+
+    latestStateRef.current = decoded;
+
+    const prev = lastHudSnapshotRef.current;
+    const urgentChange =
+      prev.phase !== decoded.phase ||
+      prev.winnerSeatIndex !== decoded.winnerSeatIndex ||
+      prev.mapId !== decoded.mapId ||
+      Math.ceil(prev.matchTimeRemainingSec) !== Math.ceil(decoded.matchTimeRemainingSec) ||
+      seatsChangedSignificantly(prev.seats, decoded.seats);
+
+    if (urgentChange) {
+      if (urgentTimerRef.current === null) {
+        urgentTimerRef.current = window.setTimeout(() => {
+          urgentTimerRef.current = null;
+          if (latestStateRef.current) {
+            syncHudFromDecoded(latestStateRef.current, true);
+          }
+        }, 0);
+      }
+    } else {
+      hudDirtyRef.current = true;
+    }
+
+    return decoded;
+  }, [syncHudFromDecoded]);
+
+  useEffect(() => {
+    if (!roomId) {
+      setStatus('idle');
+      return;
+    }
+
+    let closedByCleanup = false;
+    let reconnectTimer: number | null = null;
+    pendingBufferRef.current = null;
+    latestStateRef.current = null;
+    hudDirtyRef.current = false;
+    lastHudSyncMsRef.current = 0;
+
+    // Low-frequency HUD sync & fallback decoder during Lobby/Finished when viewport isn't ticking
+    const hudIntervalId = window.setInterval(() => {
+      if (closedByCleanup) return;
+      if (pendingBufferRef.current) {
+        const buf = pendingBufferRef.current;
+        pendingBufferRef.current = null;
+        const decoded = decodeSPAServerState(buf);
+        if (decoded) {
+          latestStateRef.current = decoded;
+          syncHudFromDecoded(decoded, true);
+          return;
+        }
+      }
+      if (hudDirtyRef.current && latestStateRef.current) {
+        syncHudFromDecoded(latestStateRef.current, false);
+      }
+    }, 150);
+
+    const connect = () => {
+      if (closedByCleanup) return;
+      setStatus('connecting');
+
+      const token = getAuthToken();
+      const tokenQS = token ? `&token=${encodeURIComponent(token)}` : '';
+      const url = `${getWsBaseUrl()}/ws/arena/space-pirates?roomId=${encodeURIComponent(
+        roomId
+      )}&mode=${encodeURIComponent(matchMode)}${tokenQS}`;
+
+      const ws = new WebSocket(url);
+      ws.binaryType = 'arraybuffer';
+      wsRef.current = ws;
+
+      ws.onopen = () => {
+        if (closedByCleanup || wsRef.current !== ws) {
+          ws.close();
+          return;
+        }
+        setStatus('connected');
+      };
+
+      ws.onmessage = (event: MessageEvent) => {
+        if (closedByCleanup || wsRef.current !== ws) return;
+        if (!(event.data instanceof ArrayBuffer)) return;
+        // O(1) latest-frame coalescing; decoded once per render tick by consumeLatestSnapshot()
+        pendingBufferRef.current = event.data;
+      };
+
+      ws.onerror = () => {
+        if (!closedByCleanup && wsRef.current === ws) {
+          setStatus('error');
+        }
+      };
+
+      ws.onclose = () => {
+        if (wsRef.current === ws) {
+          wsRef.current = null;
+        }
+        if (!closedByCleanup) {
+          setStatus('disconnected');
+          reconnectTimer = window.setTimeout(connect, 2000);
+        }
+      };
+    };
+
+    connect();
+
+    return () => {
+      closedByCleanup = true;
+      pendingBufferRef.current = null;
+      window.clearInterval(hudIntervalId);
+      if (urgentTimerRef.current !== null) {
+        window.clearTimeout(urgentTimerRef.current);
+        urgentTimerRef.current = null;
+      }
+      if (reconnectTimer !== null) {
+        window.clearTimeout(reconnectTimer);
+      }
+      if (wsRef.current) {
+        try {
+          wsRef.current.close();
+        } catch {
+          // ignore close errors during unmount
+        }
+        wsRef.current = null;
+      }
+    };
+  }, [roomId, matchMode, syncHudFromDecoded]);
+
+  const sendBinary = useCallback((payload: Uint8Array<ArrayBuffer>) => {
+    const ws = wsRef.current;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(payload);
+    }
+  }, []);
+
+  const joinSeat = useCallback(
+    (pid: number, seatIndex = -1, loadoutSlot = 0) => {
+      sendBinary(encodeSPAJoinSeat(pid, seatIndex, loadoutSlot));
+    },
+    [sendBinary]
+  );
+
+  const leaveSeat = useCallback(() => {
+    sendBinary(encodeSPALeaveSeat());
+  }, [sendBinary]);
+
+  const configureSeat = useCallback(
+    (
+      seatIndex: number,
+      seatKind: SeatKind,
+      aiDifficulty: AIDifficulty = AIDifficulty.Tactician,
+      aiPresetKey = '',
+      aiCommanderId = 0
+    ) => {
+      sendBinary(
+        encodeSPAConfigureSeat(seatIndex, seatKind, aiDifficulty, aiPresetKey, aiCommanderId)
+      );
+    },
+    [sendBinary]
+  );
+
+  const setMap = useCallback(
+    (mapId: number) => {
+      sendBinary(encodeSPASetMap(mapId));
+    },
+    [sendBinary]
+  );
+
+  const selectLoadout = useCallback(
+    (loadoutSlot: number) => {
+      sendBinary(encodeSPASelectLoadout(loadoutSlot));
+    },
+    [sendBinary]
+  );
+
+  const startMatch = useCallback(() => {
+    sendBinary(encodeSPAStartMatch());
+  }, [sendBinary]);
+
+  const resetMatch = useCallback(() => {
+    sendBinary(encodeSPAResetMatch());
+  }, [sendBinary]);
+
+  const rematch = useCallback(() => {
+    sendBinary(encodeSPARematch());
+  }, [sendBinary]);
+
+  const deployUnit = useCallback(
+    (unitType: string) => {
+      sendBinary(encodeSPADeployUnit(unitType));
+    },
+    [sendBinary]
+  );
+
+  const deploySquad = useCallback(
+    (compId: number) => {
+      sendBinary(encodeSPADeploySquad(compId));
+    },
+    [sendBinary]
+  );
+
+  const deployBattalion = useCallback(
+    (compId: number) => {
+      sendBinary(encodeSPADeployBattalion(compId));
+    },
+    [sendBinary]
+  );
+
+  const mySeat =
+    hud.seats.find(
+      (s) => s.occupied && s.kind === SeatKind.Human && s.playerId === playerId
+    ) || null;
+
+  const firstHumanSeat =
+    hud.seats.find((s) => s.occupied && s.kind === SeatKind.Human) || null;
+  const authoritativeHostIdx =
+    hud.hostSeatIndex >= 0 ? hud.hostSeatIndex : firstHumanSeat?.seatIndex ?? -1;
+  const isHost = !!(mySeat && authoritativeHostIdx >= 0 && mySeat.seatIndex === authoritativeHostIdx);
+
+  return {
+    status,
+    latestStateRef,
+    consumeLatestSnapshot,
+    hud,
+    mySeat,
+    isHost,
+    joinSeat,
+    leaveSeat,
+    configureSeat,
+    setMap,
+    selectLoadout,
+    startMatch,
+    resetMatch,
+    rematch,
+    deployUnit,
+    deploySquad,
+    deployBattalion,
+  };
+}

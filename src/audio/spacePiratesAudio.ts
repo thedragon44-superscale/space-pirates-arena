@@ -1,0 +1,900 @@
+// src/audio/spacePiratesAudio.ts
+// Real-time WebAudio SFX synthesizer + gapless dual-track crossfading CC0 BGM engine
+// for Space Pirates Pit. Zero external audio dependencies; respects persisted settingsStore volumes.
+import { useSettingsStore } from '../config/settingsStore';
+
+export type SPBgmTrack = 'pit' | 'boss';
+
+const BGM_SOURCES: Record<SPBgmTrack, readonly string[]> = {
+  pit: ['/audio/music/pit-theme.ogg', '/audio/music/pit-theme.mp3'],
+  boss: ['/audio/music/boss-theme.ogg', '/audio/music/boss-theme.mp3'],
+};
+
+const BGM_CROSSFADE_SEC = 1.2;
+
+function clamp(v: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, v));
+}
+
+class SpacePiratesAudioEngine {
+  private ctx: AudioContext | null = null;
+  private masterGain: GainNode | null = null;
+  private sfxGain: GainNode | null = null;
+  private musicGain: GainNode | null = null;
+  private musicDuckGain: GainNode | null = null;
+  private noiseBuffer: AudioBuffer | null = null;
+
+  // BGM buffer cache & active looping nodes
+  private bgmBuffers: Partial<Record<SPBgmTrack, AudioBuffer>> = {};
+  private bgmLoading: Partial<Record<SPBgmTrack, Promise<AudioBuffer | null>>> = {};
+  private activeTrack: SPBgmTrack | null = null;
+  private desiredTrack: SPBgmTrack | null = null;
+  private bgmSessionActive = false;
+  private currentBgmSource: AudioBufferSourceNode | null = null;
+  private currentBgmGain: GainNode | null = null;
+
+  // Per-event rate-limiting timestamps (ms) to keep hectic 4-player fights crisp & never muddy
+  private lastTriggerMs = new Map<string, number>();
+
+  private unlockListenerBound = false;
+  private storeUnsubscribe: (() => void) | null = null;
+
+  constructor() {
+    this.bindSettingsSubscription();
+    this.bindUnlockListeners();
+  }
+
+  private bindSettingsSubscription(): void {
+    if (this.storeUnsubscribe || typeof window === 'undefined') return;
+    this.storeUnsubscribe = useSettingsStore.subscribe(() => {
+      this.syncVolumes();
+    });
+  }
+
+  private bindUnlockListeners(): void {
+    if (this.unlockListenerBound || typeof window === 'undefined') return;
+    this.unlockListenerBound = true;
+
+    const handleUserGesture = () => {
+      this.unlock();
+    };
+    window.addEventListener('pointerdown', handleUserGesture, { passive: true });
+    window.addEventListener('keydown', handleUserGesture, { passive: true });
+  }
+
+  private ensureContext(): AudioContext | null {
+    if (typeof window === 'undefined') return null;
+    if (!this.ctx) {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return null;
+
+      const ctx = new AudioCtx();
+      this.ctx = ctx;
+
+      const master = ctx.createGain();
+      const compressor = ctx.createDynamicsCompressor();
+      compressor.threshold.value = -14;
+      compressor.knee.value = 18;
+      compressor.ratio.value = 6;
+      compressor.attack.value = 0.003;
+      compressor.release.value = 0.15;
+
+      const sfx = ctx.createGain();
+      const music = ctx.createGain();
+      const duck = ctx.createGain();
+      duck.gain.value = 1.0;
+
+      sfx.connect(compressor);
+      compressor.connect(master);
+
+      duck.connect(music);
+      music.connect(master);
+
+      master.connect(ctx.destination);
+
+      this.masterGain = master;
+      this.sfxGain = sfx;
+      this.musicGain = music;
+      this.musicDuckGain = duck;
+
+      this.noiseBuffer = this.createNoiseBuffer(ctx, 1.6);
+      this.syncVolumes();
+    }
+    return this.ctx;
+  }
+
+  private createNoiseBuffer(ctx: AudioContext, durationSec: number): AudioBuffer {
+    const length = Math.max(1, Math.floor(ctx.sampleRate * durationSec));
+    const buf = ctx.createBuffer(1, length, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < length; i++) {
+      data[i] = Math.random() * 2 - 1;
+    }
+    return buf;
+  }
+
+  public unlock(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    if (ctx.state === 'suspended') {
+      ctx
+        .resume()
+        .then(() => {
+          this.syncVolumes();
+          if (this.bgmSessionActive && this.desiredTrack && this.activeTrack !== this.desiredTrack) {
+            void this.transitionBGM(this.desiredTrack);
+          }
+        })
+        .catch(() => {
+          // Ignore if browser still requires another gesture
+        });
+    } else if (this.bgmSessionActive && this.desiredTrack && !this.currentBgmSource) {
+      void this.transitionBGM(this.desiredTrack);
+    }
+  }
+
+  public syncVolumes(): void {
+    if (!this.ctx || !this.masterGain || !this.sfxGain || !this.musicGain) return;
+    const { audioMuted, sfxVolume, musicVolume } = useSettingsStore.getState();
+    const now = this.ctx.currentTime;
+    const masterVal = audioMuted ? 0 : 1;
+    this.masterGain.gain.setTargetAtTime(masterVal, now, 0.02);
+    this.sfxGain.gain.setTargetAtTime(clamp(sfxVolume ?? 0.7, 0, 1), now, 0.02);
+    this.musicGain.gain.setTargetAtTime(clamp(musicVolume ?? 0.35, 0, 1) * 0.65, now, 0.03);
+  }
+
+  private canPlaySfx(key: string, minGapMs: number): AudioContext | null {
+    const { audioMuted, sfxVolume } = useSettingsStore.getState();
+    if (audioMuted || (sfxVolume ?? 0.7) <= 0.001) return null;
+
+    const ctx = this.ensureContext();
+    if (!ctx || ctx.state !== 'running') return null;
+
+    if (minGapMs > 0) {
+      const nowMs = performance.now();
+      const prev = this.lastTriggerMs.get(key) ?? 0;
+      if (nowMs - prev < minGapMs) return null;
+      this.lastTriggerMs.set(key, nowMs);
+    }
+    return ctx;
+  }
+
+  private connectToSfx(ctx: AudioContext, node: AudioNode, x?: number, arenaW?: number): void {
+    if (!this.sfxGain) return;
+    if (
+      x !== undefined &&
+      arenaW !== undefined &&
+      arenaW > 0 &&
+      typeof ctx.createStereoPanner === 'function'
+    ) {
+      const pan = clamp(((x / arenaW) * 2 - 1) * 0.65, -0.7, 0.7);
+      const panner = ctx.createStereoPanner();
+      panner.pan.value = pan;
+      node.connect(panner);
+      panner.connect(this.sfxGain);
+      return;
+    }
+    node.connect(this.sfxGain);
+  }
+
+  private duckMusic(depth: number, holdSec: number, releaseSec = 0.8): void {
+    if (!this.ctx || !this.musicDuckGain) return;
+    const now = this.ctx.currentTime;
+    const g = this.musicDuckGain.gain;
+    g.cancelScheduledValues(now);
+    g.setValueAtTime(g.value, now);
+    g.linearRampToValueAtTime(clamp(depth, 0.2, 1), now + 0.08);
+    g.setValueAtTime(clamp(depth, 0.2, 1), now + 0.08 + holdSec);
+    g.linearRampToValueAtTime(1.0, now + 0.08 + holdSec + releaseSec);
+  }
+
+  // ============================================================================
+  // OPEN-SOURCE BACKGROUND MUSIC (GAPLESS DUAL-TRACK CROSSFADING LOOPER)
+  // ============================================================================
+
+  private async loadBgmBuffer(track: SPBgmTrack): Promise<AudioBuffer | null> {
+    if (this.bgmBuffers[track]) return this.bgmBuffers[track]!;
+    if (this.bgmLoading[track]) return this.bgmLoading[track]!;
+
+    const promise = (async () => {
+      const ctx = this.ensureContext();
+      if (!ctx) return null;
+
+      for (const url of BGM_SOURCES[track]) {
+        try {
+          const res = await fetch(url);
+          if (!res.ok) continue;
+          const arrayBuf = await res.arrayBuffer();
+          const decoded = await ctx.decodeAudioData(arrayBuf.slice(0));
+          this.bgmBuffers[track] = decoded;
+          return decoded;
+        } catch {
+          // Try next codec fallback (e.g. .ogg -> .mp3 on Safari)
+        }
+      }
+      return null;
+    })();
+
+    this.bgmLoading[track] = promise;
+    const result = await promise;
+    delete this.bgmLoading[track];
+    return result;
+  }
+
+  public startBGM(track: SPBgmTrack = 'pit'): void {
+    this.bgmSessionActive = true;
+    this.desiredTrack = track;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    // Preload both Pit and Boss tracks so Boss crossfade is instant with zero hitch
+    void this.loadBgmBuffer('pit');
+    void this.loadBgmBuffer('boss');
+
+    if (ctx.state === 'running') {
+      void this.transitionBGM(track);
+    }
+  }
+
+  public setBGMTrack(track: SPBgmTrack): void {
+    if (!this.bgmSessionActive) return;
+    this.desiredTrack = track;
+    if (this.activeTrack === track && this.currentBgmSource) return;
+    if (this.ctx && this.ctx.state === 'running') {
+      void this.transitionBGM(track);
+    }
+  }
+
+  private async transitionBGM(track: SPBgmTrack): Promise<void> {
+    const buffer = await this.loadBgmBuffer(track);
+    if (!buffer || !this.bgmSessionActive || this.desiredTrack !== track) return;
+    if (!this.ctx || !this.musicDuckGain || this.ctx.state !== 'running') return;
+    if (this.activeTrack === track && this.currentBgmSource) return;
+
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+
+    // Fade out previous track cleanly
+    if (this.currentBgmSource && this.currentBgmGain) {
+      const oldSrc = this.currentBgmSource;
+      const oldGain = this.currentBgmGain;
+      oldGain.gain.cancelScheduledValues(now);
+      oldGain.gain.setValueAtTime(oldGain.gain.value, now);
+      oldGain.gain.linearRampToValueAtTime(0.0001, now + BGM_CROSSFADE_SEC);
+      try {
+        oldSrc.stop(now + BGM_CROSSFADE_SEC + 0.05);
+      } catch {
+        // Already stopped
+      }
+    }
+
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    src.loop = true;
+
+    const trackGain = ctx.createGain();
+    trackGain.gain.setValueAtTime(0.0001, now);
+    trackGain.gain.linearRampToValueAtTime(1.0, now + BGM_CROSSFADE_SEC);
+
+    src.connect(trackGain);
+    trackGain.connect(this.musicDuckGain);
+    src.start(now);
+
+    this.currentBgmSource = src;
+    this.currentBgmGain = trackGain;
+    this.activeTrack = track;
+  }
+
+  public stopBGM(): void {
+    this.bgmSessionActive = false;
+    this.desiredTrack = null;
+    this.activeTrack = null;
+
+    if (this.currentBgmSource && this.currentBgmGain && this.ctx) {
+      const now = this.ctx.currentTime;
+      const oldSrc = this.currentBgmSource;
+      const oldGain = this.currentBgmGain;
+      oldGain.gain.cancelScheduledValues(now);
+      oldGain.gain.setValueAtTime(oldGain.gain.value, now);
+      oldGain.gain.linearRampToValueAtTime(0.0001, now + 0.35);
+      try {
+        oldSrc.stop(now + 0.4);
+      } catch {
+        // Already stopped
+      }
+    }
+    this.currentBgmSource = null;
+    this.currentBgmGain = null;
+  }
+
+  // ============================================================================
+  // 1. UI & TABLE ACTION SFX
+  // ============================================================================
+
+  public playSeatJoin(): void {
+    const ctx = this.canPlaySfx('seat_join', 120);
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const notes = [523.25, 659.25, 783.99, 1046.5];
+    notes.forEach((freq, i) => {
+      const t = now + i * 0.055;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = i === notes.length - 1 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.linearRampToValueAtTime(0.14, t + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.24);
+      osc.connect(gain);
+      this.connectToSfx(ctx, gain);
+      osc.start(t);
+      osc.stop(t + 0.26);
+    });
+  }
+
+  public playSeatLeave(): void {
+    const ctx = this.canPlaySfx('seat_leave', 120);
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const filter = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(340, now);
+    osc.frequency.exponentialRampToValueAtTime(110, now + 0.28);
+
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(900, now);
+    filter.frequency.exponentialRampToValueAtTime(220, now + 0.28);
+
+    gain.gain.setValueAtTime(0.11, now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.3);
+
+    osc.connect(filter);
+    filter.connect(gain);
+    this.connectToSfx(ctx, gain);
+    osc.start(now);
+    osc.stop(now + 0.32);
+  }
+
+  public playBetChange(multiplier: number): void {
+    const ctx = this.canPlaySfx('bet_change', 40);
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const tier = clamp(Math.log2(Math.max(1, multiplier)), 0, 5);
+    const baseFreq = 480 + tier * 115;
+
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(baseFreq, now);
+    osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.42, now + 0.065);
+
+    gain.gain.setValueAtTime(0.12, now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.085);
+
+    osc.connect(gain);
+    this.connectToSfx(ctx, gain);
+    osc.start(now);
+    osc.stop(now + 0.095);
+  }
+
+  public playDeployUnit(weightClass: number, multiplier: number): void {
+    const ctx = this.canPlaySfx('deploy_unit', 55);
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const w = clamp(weightClass, 1, 5);
+
+    // 1. Sub-bass warp impulse scaled by hull weight (1W crisp -> 5W heavy capital thump)
+    const sub = ctx.createOscillator();
+    const subGain = ctx.createGain();
+    sub.type = 'sine';
+    const startHz = 210 - w * 24;
+    const endHz = Math.max(36, 92 - w * 11);
+    const dur = 0.14 + w * 0.035;
+    sub.frequency.setValueAtTime(startHz, now);
+    sub.frequency.exponentialRampToValueAtTime(endHz, now + dur);
+
+    subGain.gain.setValueAtTime(0.16 + w * 0.025, now);
+    subGain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+    sub.connect(subGain);
+    this.connectToSfx(ctx, subGain);
+    sub.start(now);
+    sub.stop(now + dur + 0.02);
+
+    // 2. Bay launch thruster whoosh
+    if (this.noiseBuffer) {
+      const noise = ctx.createBufferSource();
+      noise.buffer = this.noiseBuffer;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.Q.value = 1.8;
+      bp.frequency.setValueAtTime(260, now);
+      bp.frequency.exponentialRampToValueAtTime(1100 - w * 90, now + dur * 0.85);
+
+      const nGain = ctx.createGain();
+      nGain.gain.setValueAtTime(0.001, now);
+      nGain.gain.linearRampToValueAtTime(0.1, now + 0.025);
+      nGain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+      noise.connect(bp);
+      bp.connect(nGain);
+      this.connectToSfx(ctx, nGain);
+      noise.start(now);
+      noise.stop(now + dur + 0.02);
+    }
+
+    // 3. High-roller harmonic shimmer for 5x+ wagers
+    if (multiplier >= 5) {
+      const chim = ctx.createOscillator();
+      const cGain = ctx.createGain();
+      chim.type = 'triangle';
+      const pitch = multiplier >= 25 ? 1174.66 : multiplier >= 10 ? 987.77 : 880;
+      chim.frequency.setValueAtTime(pitch, now + 0.02);
+      chim.frequency.exponentialRampToValueAtTime(pitch * 1.25, now + 0.17);
+      cGain.gain.setValueAtTime(0.075, now + 0.02);
+      cGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.19);
+      chim.connect(cGain);
+      this.connectToSfx(ctx, cGain);
+      chim.start(now + 0.02);
+      chim.stop(now + 0.21);
+    }
+  }
+
+  // ============================================================================
+  // 2. WEAPON & COMBAT SFX
+  // ============================================================================
+
+  public playWeaponLaser(
+    x: number,
+    arenaW: number,
+    betMultiplier: number,
+    isHouse: boolean
+  ): void {
+    const ctx = this.canPlaySfx(isHouse ? 'weapon_laser_house' : 'weapon_laser', isHouse ? 65 : 38);
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const jitter = 0.92 + Math.random() * 0.16;
+    const multScale = isHouse ? 0.72 : 1 + Math.min(0.28, Math.log2(Math.max(1, betMultiplier)) * 0.06);
+
+    const osc = ctx.createOscillator();
+    const filter = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+
+    osc.type = isHouse ? 'sawtooth' : 'triangle';
+    const startHz = (isHouse ? 640 : 980) * jitter * (betMultiplier >= 10 ? 0.88 : 1);
+    const endHz = (isHouse ? 190 : 270) * jitter;
+    osc.frequency.setValueAtTime(startHz, now);
+    osc.frequency.exponentialRampToValueAtTime(endHz, now + 0.085);
+
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(isHouse ? 1500 : 2800, now);
+
+    gain.gain.setValueAtTime(0.085 * multScale, now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.095);
+
+    osc.connect(filter);
+    filter.connect(gain);
+    this.connectToSfx(ctx, gain, x, arenaW);
+    osc.start(now);
+    osc.stop(now + 0.105);
+  }
+
+  public playWeaponTorpedo(x: number, arenaW: number, betMultiplier: number): void {
+    const ctx = this.canPlaySfx('weapon_torpedo', 70);
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const boost = 1 + Math.min(0.25, Math.log2(Math.max(1, betMultiplier)) * 0.05);
+
+    // Launch tube thump
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(175, now);
+    osc.frequency.exponentialRampToValueAtTime(48, now + 0.18);
+    gain.gain.setValueAtTime(0.15 * boost, now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.19);
+    osc.connect(gain);
+    this.connectToSfx(ctx, gain, x, arenaW);
+    osc.start(now);
+    osc.stop(now + 0.21);
+
+    // Thruster hiss
+    if (this.noiseBuffer) {
+      const noise = ctx.createBufferSource();
+      noise.buffer = this.noiseBuffer;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(1400, now);
+      bp.frequency.exponentialRampToValueAtTime(520, now + 0.16);
+      const nGain = ctx.createGain();
+      nGain.gain.setValueAtTime(0.075 * boost, now);
+      nGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.17);
+      noise.connect(bp);
+      bp.connect(nGain);
+      this.connectToSfx(ctx, nGain, x, arenaW);
+      noise.start(now);
+      noise.stop(now + 0.19);
+    }
+  }
+
+  public playWeaponRailgun(x: number, arenaW: number, isBoss: boolean): void {
+    const ctx = this.canPlaySfx('weapon_railgun', 85);
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const scale = isBoss ? 1.25 : 1.0;
+
+    // High-energy magnetic crack
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(isBoss ? 1150 : 1550, now);
+    osc.frequency.exponentialRampToValueAtTime(isBoss ? 72 : 115, now + 0.22);
+
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(3400, now);
+    lp.frequency.exponentialRampToValueAtTime(420, now + 0.22);
+
+    gain.gain.setValueAtTime(0.14 * scale, now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.24);
+
+    osc.connect(lp);
+    lp.connect(gain);
+    this.connectToSfx(ctx, gain, x, arenaW);
+    osc.start(now);
+    osc.stop(now + 0.26);
+
+    // Sub punch
+    const sub = ctx.createOscillator();
+    const sGain = ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(125, now);
+    sub.frequency.exponentialRampToValueAtTime(38, now + 0.2);
+    sGain.gain.setValueAtTime(0.16 * scale, now);
+    sGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.21);
+    sub.connect(sGain);
+    this.connectToSfx(ctx, sGain, x, arenaW);
+    sub.start(now);
+    sub.stop(now + 0.23);
+  }
+
+  public playWeaponCryoLaunch(x: number, arenaW: number): void {
+    const ctx = this.canPlaySfx('weapon_cryo', 80);
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(490, now);
+    osc.frequency.exponentialRampToValueAtTime(185, now + 0.14);
+    gain.gain.setValueAtTime(0.12, now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.15);
+    osc.connect(gain);
+    this.connectToSfx(ctx, gain, x, arenaW);
+    osc.start(now);
+    osc.stop(now + 0.16);
+
+    const glint = ctx.createOscillator();
+    const gGain = ctx.createGain();
+    glint.type = 'triangle';
+    glint.frequency.setValueAtTime(1760, now);
+    glint.frequency.exponentialRampToValueAtTime(2200, now + 0.08);
+    gGain.gain.setValueAtTime(0.045, now);
+    gGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.09);
+    glint.connect(gGain);
+    this.connectToSfx(ctx, gGain, x, arenaW);
+    glint.start(now);
+    glint.stop(now + 0.1);
+  }
+
+  public playCryoDetonate(x: number, arenaW: number): void {
+    const ctx = this.canPlaySfx('cryo_detonate', 75);
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    // Frosted burst noise
+    if (this.noiseBuffer) {
+      const noise = ctx.createBufferSource();
+      noise.buffer = this.noiseBuffer;
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'bandpass';
+      hp.Q.value = 2.4;
+      hp.frequency.setValueAtTime(3600, now);
+      hp.frequency.exponentialRampToValueAtTime(900, now + 0.36);
+
+      const nGain = ctx.createGain();
+      nGain.gain.setValueAtTime(0.14, now);
+      nGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.38);
+
+      noise.connect(hp);
+      hp.connect(nGain);
+      this.connectToSfx(ctx, nGain, x, arenaW);
+      noise.start(now);
+      noise.stop(now + 0.4);
+    }
+
+    // Crystalline frost shimmer chord
+    [1318.5, 1975.5, 2637.0].forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + idx * 0.015);
+      osc.frequency.exponentialRampToValueAtTime(freq * 0.88, now + 0.42);
+      gain.gain.setValueAtTime(0.055, now + idx * 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.44);
+      osc.connect(gain);
+      this.connectToSfx(ctx, gain, x, arenaW);
+      osc.start(now + idx * 0.015);
+      osc.stop(now + 0.46);
+    });
+  }
+
+  public playShieldHit(x: number, arenaW: number): void {
+    const ctx = this.canPlaySfx('shield_hit', 110);
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const jitter = 0.9 + Math.random() * 0.25;
+
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(1480 * jitter, now);
+    osc.frequency.exponentialRampToValueAtTime(840 * jitter, now + 0.065);
+
+    gain.gain.setValueAtTime(0.05, now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.07);
+
+    osc.connect(gain);
+    this.connectToSfx(ctx, gain, x, arenaW);
+    osc.start(now);
+    osc.stop(now + 0.08);
+  }
+
+  // ============================================================================
+  // 3. EXPLOSIONS & CASINO PAYOUT SFX
+  // ============================================================================
+
+  public playShipExplode(
+    x: number,
+    arenaW: number,
+    size: number,
+    isHouse: boolean,
+    isBoss: boolean
+  ): void {
+    const ctx = this.canPlaySfx('ship_explode', isBoss ? 0 : 60);
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const scale = isBoss ? 1.85 : clamp(size / 58, 0.7, 1.45);
+    const dur = 0.26 * scale;
+    const vol = isBoss ? 0.3 : isHouse ? 0.16 * Math.min(1.3, scale) : 0.095;
+
+    // Low-pass filtered explosion roar
+    if (this.noiseBuffer) {
+      const noise = ctx.createBufferSource();
+      noise.buffer = this.noiseBuffer;
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(isBoss ? 1400 : 1100, now);
+      lp.frequency.exponentialRampToValueAtTime(110, now + dur);
+
+      const nGain = ctx.createGain();
+      nGain.gain.setValueAtTime(vol, now);
+      nGain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+      noise.connect(lp);
+      lp.connect(nGain);
+      this.connectToSfx(ctx, nGain, x, arenaW);
+      noise.start(now);
+      noise.stop(now + dur + 0.03);
+    }
+
+    // Sub-bass shockwave boom
+    const sub = ctx.createOscillator();
+    const sGain = ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(isBoss ? 115 : 135, now);
+    sub.frequency.exponentialRampToValueAtTime(isBoss ? 26 : 36, now + dur * 0.9);
+    sGain.gain.setValueAtTime(vol * 1.15, now);
+    sGain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+    sub.connect(sGain);
+    this.connectToSfx(ctx, sGain, x, arenaW);
+    sub.start(now);
+    sub.stop(now + dur + 0.03);
+  }
+
+  public playPayoutWin(
+    payoutCents: number,
+    multiplier: number,
+    isOwnSeat: boolean,
+    x: number,
+    arenaW: number
+  ): void {
+    const ctx = this.canPlaySfx(isOwnSeat ? 'payout_own' : 'payout_other', isOwnSeat ? 0 : 95);
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    if (!isOwnSeat) {
+      // Subtle ambient coin ping for table-mates' kills
+      const notes = [880, 1174.66];
+      notes.forEach((f, i) => {
+        const t = now + i * 0.045;
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(f, t);
+        g.gain.setValueAtTime(0.042, t);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
+        osc.connect(g);
+        this.connectToSfx(ctx, g, x, arenaW);
+        osc.start(t);
+        osc.stop(t + 0.16);
+      });
+      return;
+    }
+
+    const isBigWin = payoutCents >= 250 || multiplier >= 10;
+    const notes = isBigWin
+      ? [523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98, 2093.0]
+      : [659.25, 830.61, 987.77, 1318.5];
+    const spacing = isBigWin ? 0.05 : 0.048;
+
+    notes.forEach((freq, i) => {
+      const t = now + i * spacing;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = i % 2 === 0 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(freq, t);
+
+      const peak = isBigWin ? 0.16 : 0.13;
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.linearRampToValueAtTime(peak, t + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + (isBigWin ? 0.34 : 0.22));
+
+      osc.connect(gain);
+      this.connectToSfx(ctx, gain);
+      osc.start(t);
+      osc.stop(t + (isBigWin ? 0.36 : 0.24));
+    });
+  }
+
+  // ============================================================================
+  // 4. BOSS EVENT LIFECYCLE SFX
+  // ============================================================================
+
+  public playBossSpawn(): void {
+    const ctx = this.canPlaySfx('boss_spawn', 800);
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this.duckMusic(0.45, 1.3, 0.9);
+
+    // Deep sci-fi warning klaxon (2 ominous horn blasts)
+    [0, 0.42].forEach((offset) => {
+      const t = now + offset;
+      [110, 164.81].forEach((freq) => {
+        const osc = ctx.createOscillator();
+        const lp = ctx.createBiquadFilter();
+        const gain = ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(freq, t);
+        osc.frequency.linearRampToValueAtTime(freq * 0.94, t + 0.32);
+
+        lp.type = 'lowpass';
+        lp.frequency.setValueAtTime(720, t);
+        lp.frequency.exponentialRampToValueAtTime(260, t + 0.32);
+
+        gain.gain.setValueAtTime(0.001, t);
+        gain.gain.linearRampToValueAtTime(0.14, t + 0.03);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.36);
+
+        osc.connect(lp);
+        lp.connect(gain);
+        this.connectToSfx(ctx, gain);
+        osc.start(t);
+        osc.stop(t + 0.38);
+      });
+    });
+
+    // Cinematic sub-bass warp-in drop
+    const sub = ctx.createOscillator();
+    const sGain = ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(98, now + 0.15);
+    sub.frequency.exponentialRampToValueAtTime(28, now + 1.05);
+    sGain.gain.setValueAtTime(0.24, now + 0.15);
+    sGain.gain.exponentialRampToValueAtTime(0.0001, now + 1.1);
+    sub.connect(sGain);
+    this.connectToSfx(ctx, sGain);
+    sub.start(now + 0.15);
+    sub.stop(now + 1.15);
+  }
+
+  public playBossCountdownTick(secondsLeft: number): void {
+    const ctx = this.canPlaySfx('boss_tick', 750);
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const urgent = secondsLeft <= 5;
+    const freq = urgent ? 1174.66 : 880;
+    const pulses = urgent ? [0, 0.11] : [0];
+
+    pulses.forEach((offset) => {
+      const t = now + offset;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(urgent ? 0.09 : 0.055, t);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.08);
+      osc.connect(gain);
+      this.connectToSfx(ctx, gain);
+      osc.start(t);
+      osc.stop(t + 0.09);
+    });
+  }
+
+  public playBossJackpot(isOwnSeat: boolean): void {
+    const ctx = this.canPlaySfx('boss_jackpot', 500);
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this.duckMusic(0.38, 1.8, 1.0);
+
+    // Triumphant arcade jackpot fanfare (C5 - E5 - G5 - C6 - E6 - G6 + shimmering chord)
+    const melody = [523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98, 2093.0];
+    const peak = isOwnSeat ? 0.18 : 0.12;
+    melody.forEach((freq, i) => {
+      const t = now + 0.08 + i * 0.075;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = i >= melody.length - 2 ? 'sawtooth' : 'triangle';
+
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(3200, t);
+
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.linearRampToValueAtTime(peak, t + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + (i === melody.length - 1 ? 0.95 : 0.35));
+
+      osc.connect(lp);
+      lp.connect(gain);
+      this.connectToSfx(ctx, gain);
+      osc.start(t);
+      osc.stop(t + (i === melody.length - 1 ? 1.0 : 0.38));
+    });
+  }
+
+  public playBossEscaped(): void {
+    const ctx = this.canPlaySfx('boss_escaped', 500);
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this.duckMusic(0.6, 0.7, 0.6);
+
+    const osc = ctx.createOscillator();
+    const lp = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(360, now);
+    osc.frequency.exponentialRampToValueAtTime(52, now + 0.75);
+
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(1100, now);
+    lp.frequency.exponentialRampToValueAtTime(160, now + 0.75);
+
+    gain.gain.setValueAtTime(0.15, now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.78);
+
+    osc.connect(lp);
+    lp.connect(gain);
+    this.connectToSfx(ctx, gain);
+    osc.start(now);
+    osc.stop(now + 0.82);
+  }
+}
+
+export const spAudio = new SpacePiratesAudioEngine();

@@ -1,0 +1,306 @@
+// schemas/space_pirates_arena.fbs
+namespace SpacePiratesArena;
+
+// --- ENUMS ---
+
+enum ResourceType : ubyte {
+  None = 0,
+  Metal = 1,
+  Ore = 2,
+  Isotope = 3,
+  PlasmaGas = 4,
+  GravitonCore = 5
+}
+
+enum MatchPhase : ubyte {
+  Lobby = 0,
+  Countdown = 1,
+  Active = 2,
+  Finished = 3
+}
+
+enum WinReason : ubyte {
+  None = 0,
+  ResourceGoalReached = 1,
+  LastCommanderStanding = 2,
+  TimeLimitReached = 3
+}
+
+enum SeatKind : ubyte {
+  Closed = 0,
+  Human = 1,
+  AI = 2
+}
+
+enum AIDifficulty : ubyte {
+  Recruit = 0,
+  Tactician = 1,
+  Corsair = 2
+}
+
+enum EliminationReason : ubyte {
+  None = 0,
+  BaseDestroyed = 1,
+  BankruptNoUnits = 2,
+  Forfeit = 3
+}
+
+enum ClientActionType : ubyte {
+  None = 0,
+  JoinSeat = 1,
+  LeaveSeat = 2,
+  ConfigureSeat = 3,
+  SelectLoadout = 4,
+  StartMatch = 5,
+  DeployUnit = 6,
+  DeploySquad = 7,
+  DeployBattalion = 8,
+  ResetMatch = 9,
+  SetMap = 10,
+  Rematch = 11
+}
+
+enum ArenaEventKind : ubyte {
+  None = 0,
+  CargoDelivered = 1,
+  CargoStolen = 2,
+  CargoDropped = 3,
+  SeatEliminated = 4,
+  BaseUnderAttack = 5,
+  ResourceMilestone = 6
+}
+
+enum EnvObjectType : ubyte {
+  Unknown = 0,
+  MajorWorld = 1,
+  MineralPlanetoid = 2,
+  GasGiant = 3,
+  NebulaField = 4,
+  SingularityRift = 5,
+  Moon = 6,
+  AsteroidBelt = 7,
+  AsteroidCluster = 8,
+  Comet = 9
+}
+
+enum EnvComponentKind : ubyte {
+  SolidRock = 0,
+  ResourceNode = 1,
+  SolidCore = 2,
+  CaveMouth = 3,
+  CraterNode = 4,
+  GasCore = 5,
+  GasDeep = 6,
+  GasOuter = 7,
+  NebulaBlob = 8,
+  RiftCore = 9,
+  RiftField = 10,
+  CometCore = 11
+}
+
+// --- SHARED STRUCTS ---
+
+struct Vec2 {
+  x: float;
+  y: float;
+}
+
+struct Shields {
+  front: float;
+  rear: float;
+  port: float;
+  starboard: float;
+}
+
+struct Hull {
+  front: float;
+  rear: float;
+  port: float;
+  starboard: float;
+}
+
+// --- DOWNSTREAM: SERVER STATE (60Hz Binary Broadcast) ---
+
+table SPAUnit {
+  id: string;
+  unit_type: string;
+  owner_id: string;
+  seat_index: byte = -1;
+
+  is_base: bool;
+  unified_vitals: bool;       // true for Corner Command Base (single unified shield & hull pool)
+  is_harvester: bool;
+  is_command_ship: bool;
+
+  pos: Vec2;
+  vel: Vec2;
+  angle: float;
+
+  shields: Shields;
+  hull: Hull;
+  unified_shield: float;
+  unified_hull: float;
+  shield_base: float;
+  hull_base: float;
+
+  is_firing: bool;
+  is_stealthed: bool;
+  is_squad_leader: bool;
+  squad_id: int;
+  battalion_id: int;
+  ai_state: string;
+
+  resource_type: ResourceType;
+  cargo_held: int;
+  cargo_capacity: int;
+  carrying_stolen: bool;
+}
+
+table SPAProjectile {
+  id: string;
+  owner_id: string;
+  seat_index: byte = -1;
+  proj_type: string;
+  pos: Vec2;
+  vel: Vec2;
+}
+
+table SPACryoCloud {
+  id: uint;
+  owner_id: string;
+  seat_index: byte = -1;
+  pos: Vec2;
+  radius: float;
+  remaining_ticks: ushort;
+  max_ticks: ushort;
+}
+
+table SPACargoDrop {
+  id: uint;
+  pos: Vec2;
+  amount: int;
+  resource_type: ResourceType;
+  original_seat_index: byte = -1;
+  remaining_ticks: ushort;
+  max_ticks: ushort;
+}
+
+table SPAEnvComponent {
+  id: uint;
+  kind: EnvComponentKind;
+  pos: Vec2;
+  vel: Vec2;
+  radius: float;
+  inner_radius: float;
+  is_node: bool;
+  resource_type: ResourceType;
+  color_hex: string;
+}
+
+table SPAEnvObject {
+  id: uint;
+  blueprint_id: int;
+  object_type: EnvObjectType;
+  pos: Vec2;
+  vel: Vec2;
+  angle: float;
+  bounding_radius: float;
+  parent_object_id: uint;
+  orbit_radius: float;
+  components: [SPAEnvComponent];
+}
+
+table SPASeatState {
+  seat_index: byte;           // 0 = NW, 1 = NE, 2 = SW, 3 = SE
+  kind: SeatKind;
+  occupied: bool;
+  player_id: int;
+  username: string;
+  ai_difficulty: AIDifficulty;
+  ai_preset_key: string;
+  loadout_slot: ubyte;
+  loadout_name: string;
+
+  resource_current: int;
+  resource_max: int;
+  in_transit_cargo: int;
+
+  base_shield: float;
+  base_shield_max: float;
+  base_hull: float;
+  base_hull_max: float;
+  base_alive: bool;
+
+  eliminated: bool;
+  elimination_reason: EliminationReason;
+
+  active_unit_count: ushort;
+  active_harvester_count: ushort;
+  min_deploy_cost: int;
+
+  total_harvested: int;
+  total_stolen: int;
+  kills: ushort;
+  losses: ushort;
+  ai_commander_id: int;
+  series_wins: ushort;
+}
+
+table SPAArenaEvent {
+  event_id: ulong;
+  kind: ArenaEventKind;
+  seat_index: byte = -1;
+  target_seat_index: byte = -1;
+  pos: Vec2;
+  amount: int;
+  resource_type: ResourceType;
+  label: string;
+}
+
+table SPAServerState {
+  tick: ulong;
+  room_id: string;
+  match_mode: string;         // "pve" or "pvp"
+  phase: MatchPhase;
+  countdown_ticks: ushort;
+  elapsed_ticks: ulong;
+  winner_seat_index: byte = -1;
+  win_reason: WinReason;
+
+  arena_width: float;
+  arena_height: float;
+  max_resource_meter: int;
+  max_active_units_per_seat: ushort;
+
+  units: [SPAUnit];
+  projectiles: [SPAProjectile];
+  cryo_clouds: [SPACryoCloud];
+  cargo_drops: [SPACargoDrop];
+  seats: [SPASeatState];
+  events: [SPAArenaEvent];
+  env_objects: [SPAEnvObject];
+  map_id: int;
+  match_time_remaining_sec: float;
+  host_seat_index: byte = -1;
+  round_number: ushort;
+  allow_instant_rematch: bool;
+  corner_base_margin: float;
+}
+
+// --- UPSTREAM: CLIENT ACTIONS (Binary WebSocket Messages) ---
+
+table SPAClientAction {
+  action: ClientActionType;
+  player_id: int;
+  seat_index: byte = -1;
+  seat_kind: SeatKind;
+  ai_difficulty: AIDifficulty;
+  ai_preset_key: string;
+  loadout_slot: ubyte;
+  unit_type: string;
+  comp_id: ubyte;
+  map_id: int;
+  ai_commander_id: int;
+}
+
+root_type SPAServerState;

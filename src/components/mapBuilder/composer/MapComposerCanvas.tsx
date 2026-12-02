@@ -1,0 +1,761 @@
+// src/components/mapBuilder/composer/MapComposerCanvas.tsx
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { EnvBlueprint } from '../../../services/envService';
+import { MapType } from '../../../services/mapService';
+import {
+  RenderableEnvObject,
+  blueprintToRenderableEnvObject,
+  drawEnvLayer,
+} from '../../../utils/envRenderer';
+import { IconLayers, IconMap, IconPlus, IconSliders } from '../../common/TacticalIcons';
+import { EditorPlacement, MAP_TYPE_META } from './composerTypes';
+
+export interface MapComposerCanvasProps {
+  hasActiveMap: boolean;
+  editingMapId: number | null;
+  mapType: MapType;
+  mapName: string;
+  arenaW: number;
+  arenaH: number;
+  savedMapCount: number;
+  placements: EditorPlacement[];
+  bpById: Map<number, EnvBlueprint>;
+  brushBlueprintId: number | null;
+  selectedIdx: number | null;
+  saving: boolean;
+  dirty: boolean;
+  propertiesOpen: boolean;
+  objectsModalOpen: boolean;
+  boundsRef: React.RefObject<HTMLDivElement | null>;
+  onSelectIdx: (idx: number | null) => void;
+  onPlaceAt: (posX: number, posY: number) => number | null;
+  onAddObject: () => void;
+  onPatchPlacement: (idx: number, patch: Partial<EditorPlacement>) => void;
+  onRemovePlacement: (idx: number) => void;
+  onOpenNewModal: () => void;
+  onOpenLibraryModal: () => void;
+  onToggleProperties: () => void;
+  onToggleObjectsModal: () => void;
+  onSaveMap: () => void;
+  children?: React.ReactNode;
+}
+
+const MIN_ZOOM = 0.5;
+const MAX_ZOOM = 6.0;
+
+export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
+  hasActiveMap,
+  editingMapId,
+  mapType,
+  mapName,
+  arenaW,
+  arenaH,
+  savedMapCount,
+  placements,
+  bpById,
+  brushBlueprintId,
+  selectedIdx,
+  saving,
+  dirty,
+  propertiesOpen,
+  objectsModalOpen,
+  boundsRef,
+  onSelectIdx,
+  onPlaceAt,
+  onAddObject,
+  onPatchPlacement,
+  onRemovePlacement,
+  onOpenNewModal,
+  onOpenLibraryModal,
+  onToggleProperties,
+  onToggleObjectsModal,
+  onSaveMap,
+  children,
+}) => {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  const [canvasSize, setCanvasSize] = useState({ width: 1024, height: 640 });
+  const [zoom, setZoom] = useState<number>(1.0);
+  const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [spaceDown, setSpaceDown] = useState<boolean>(false);
+  const [previewMotion, setPreviewMotion] = useState<boolean>(false);
+  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
+
+  const draggingIdxRef = useRef<number | null>(null);
+  const dragOffsetRef = useRef({ x: 0, y: 0 });
+  const panningRef = useRef<{
+    startClientX: number;
+    startClientY: number;
+    originX: number;
+    originY: number;
+  } | null>(null);
+  const previewTickRef = useRef<number>(0);
+
+  // Sync canvas dimensions to full workspace bounds
+  useEffect(() => {
+    const el = boundsRef.current;
+    if (!el) return;
+    const sync = () => {
+      const r = el.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) {
+        setCanvasSize({ width: Math.floor(r.width), height: Math.floor(r.height) });
+      }
+    };
+    sync();
+    const ro = new ResizeObserver(sync);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [boundsRef]);
+
+  // Reset camera & motion preview when switching maps or dimensions dramatically
+  useEffect(() => {
+    setPreviewMotion(false);
+    setZoom(1.0);
+    setPan({ x: 0, y: 0 });
+  }, [editingMapId, hasActiveMap]);
+
+  // Keyboard shortcuts: Space pan + Delete selected placement
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+
+      if (e.code === 'Space') {
+        e.preventDefault();
+        setSpaceDown(true);
+        return;
+      }
+
+      if (!hasActiveMap || previewMotion || selectedIdx === null) return;
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        e.preventDefault();
+        onRemovePlacement(selectedIdx);
+      }
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code === 'Space') setSpaceDown(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+    };
+  }, [hasActiveMap, previewMotion, selectedIdx, onRemovePlacement]);
+
+  const getTransform = useCallback(() => {
+    const pad = 32;
+    const safeW = Math.max(400, arenaW);
+    const safeH = Math.max(400, arenaH);
+    const fitScale = Math.min(
+      (canvasSize.width - pad * 2) / safeW,
+      (canvasSize.height - pad * 2) / safeH
+    );
+    const scale = fitScale * zoom;
+    const ox = (canvasSize.width - safeW * scale) / 2 + pan.x;
+    const oy = (canvasSize.height - safeH * scale) / 2 + pan.y;
+    return { scale, ox, oy };
+  }, [canvasSize.width, canvasSize.height, arenaW, arenaH, zoom, pan.x, pan.y]);
+
+  const screenToWorld = useCallback(
+    (clientX: number, clientY: number) => {
+      const canvas = canvasRef.current;
+      if (!canvas) return { x: 0, y: 0 };
+      const rect = canvas.getBoundingClientRect();
+      const { scale, ox, oy } = getTransform();
+      return {
+        x: (clientX - rect.left - ox) / scale,
+        y: (clientY - rect.top - oy) / scale,
+      };
+    },
+    [getTransform]
+  );
+
+  const hitTestPlacement = useCallback(
+    (wx: number, wy: number): number | null => {
+      const { scale } = getTransform();
+      const minScreenHitWorld = 16 / Math.max(0.001, scale);
+      for (let i = placements.length - 1; i >= 0; i--) {
+        const p = placements[i];
+        const bp = bpById.get(p.blueprintId);
+        const r = Math.max(minScreenHitWorld, (bp?.boundingRadius || 80) * p.scale * 0.85);
+        if (Math.hypot(wx - p.posX, wy - p.posY) <= r) return i;
+      }
+      return null;
+    },
+    [placements, bpById, getTransform]
+  );
+
+  const handleMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    // Middle-click or Space+left-click pans the viewport
+    if (e.button === 1 || (e.button === 0 && spaceDown)) {
+      e.preventDefault();
+      panningRef.current = {
+        startClientX: e.clientX,
+        startClientY: e.clientY,
+        originX: pan.x,
+        originY: pan.y,
+      };
+      return;
+    }
+
+    if (!hasActiveMap || previewMotion) return;
+    const w = screenToWorld(e.clientX, e.clientY);
+
+    if (e.button === 2) {
+      const hit = hitTestPlacement(w.x, w.y);
+      if (hit !== null) {
+        onRemovePlacement(hit);
+      }
+      return;
+    }
+    if (e.button !== 0) return;
+
+    const hit = hitTestPlacement(w.x, w.y);
+    if (hit !== null) {
+      draggingIdxRef.current = hit;
+      dragOffsetRef.current = { x: w.x - placements[hit].posX, y: w.y - placements[hit].posY };
+      onSelectIdx(hit);
+    } else if (
+      brushBlueprintId !== null &&
+      w.x >= 0 &&
+      w.x <= arenaW &&
+      w.y >= 0 &&
+      w.y <= arenaH
+    ) {
+      const clampedX = Math.max(40, Math.min(arenaW - 40, Math.round(w.x)));
+      const clampedY = Math.max(40, Math.min(arenaH - 40, Math.round(w.y)));
+      const newIdx = onPlaceAt(clampedX, clampedY);
+      if (newIdx !== null) {
+        draggingIdxRef.current = newIdx;
+        dragOffsetRef.current = { x: 0, y: 0 };
+      }
+    }
+  };
+
+  const handleMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    if (panningRef.current) {
+      const st = panningRef.current;
+      setPan({
+        x: Math.round(st.originX + (e.clientX - st.startClientX)),
+        y: Math.round(st.originY + (e.clientY - st.startClientY)),
+      });
+      return;
+    }
+
+    if (!hasActiveMap || previewMotion) return;
+    const w = screenToWorld(e.clientX, e.clientY);
+
+    if (draggingIdxRef.current !== null) {
+      const idx = draggingIdxRef.current;
+      onPatchPlacement(idx, {
+        posX: Math.max(20, Math.min(arenaW - 20, Math.round(w.x - dragOffsetRef.current.x))),
+        posY: Math.max(20, Math.min(arenaH - 20, Math.round(w.y - dragOffsetRef.current.y))),
+      });
+      return;
+    }
+
+    setHoveredIdx(hitTestPlacement(w.x, w.y));
+  };
+
+  const handleMouseUp = () => {
+    panningRef.current = null;
+    draggingIdxRef.current = null;
+  };
+
+  const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
+    e.preventDefault();
+    if (!hasActiveMap || previewMotion) return;
+    const w = screenToWorld(e.clientX, e.clientY);
+    const hovered = hitTestPlacement(w.x, w.y);
+    if (hovered !== null && placements[hovered]) {
+      const delta = e.deltaY < 0 ? 0.08 : -0.08;
+      const nextScale = Math.max(
+        0.2,
+        Math.min(4.0, Number((placements[hovered].scale + delta).toFixed(2)))
+      );
+      onPatchPlacement(hovered, { scale: nextScale });
+      if (selectedIdx !== hovered) onSelectIdx(hovered);
+    } else {
+      setZoom((z) =>
+        Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Number((z * (e.deltaY < 0 ? 1.15 : 0.87)).toFixed(2))))
+      );
+    }
+  };
+
+  // Render Arena Canvas using shared envRenderer.ts
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    let rafId = 0;
+
+    const render = (now: number) => {
+      const dpr = window.devicePixelRatio || 1;
+      if (canvas.width !== canvasSize.width * dpr || canvas.height !== canvasSize.height * dpr) {
+        canvas.width = canvasSize.width * dpr;
+        canvas.height = canvasSize.height * dpr;
+      }
+
+      if (previewMotion) previewTickRef.current++;
+      else previewTickRef.current = 0;
+      const tick = previewTickRef.current;
+
+      ctx.save();
+      ctx.scale(dpr, dpr);
+      ctx.fillStyle = '#03060c';
+      ctx.fillRect(0, 0, canvasSize.width, canvasSize.height);
+
+      if (hasActiveMap) {
+        const { scale, ox, oy } = getTransform();
+
+        ctx.save();
+        ctx.translate(ox, oy);
+        ctx.scale(scale, scale);
+
+        ctx.fillStyle = '#070d1a';
+        ctx.fillRect(0, 0, arenaW, arenaH);
+
+        // Arena Grid
+        const step = arenaW > 5000 ? 1000 : 200;
+        ctx.strokeStyle = 'rgba(56,189,248,0.08)';
+        ctx.lineWidth = 1 / scale;
+        for (let gx = step; gx < arenaW; gx += step) {
+          ctx.beginPath();
+          ctx.moveTo(gx, 0);
+          ctx.lineTo(gx, arenaH);
+          ctx.stroke();
+        }
+        for (let gy = step; gy < arenaH; gy += step) {
+          ctx.beginPath();
+          ctx.moveTo(0, gy);
+          ctx.lineTo(arenaW, gy);
+          ctx.stroke();
+        }
+
+        // Center Crosshair
+        ctx.strokeStyle = 'rgba(56,189,248,0.18)';
+        ctx.beginPath();
+        ctx.moveTo(arenaW / 2, 0);
+        ctx.lineTo(arenaW / 2, arenaH);
+        ctx.moveTo(0, arenaH / 2);
+        ctx.lineTo(arenaW, arenaH / 2);
+        ctx.stroke();
+
+        // Arena Boundary
+        ctx.strokeStyle =
+          mapType === 'arena' ? 'rgba(251,191,36,0.55)' : 'rgba(56,189,248,0.48)';
+        ctx.lineWidth = 2 / scale;
+        ctx.strokeRect(0, 0, arenaW, arenaH);
+
+        // 4-Corner Base / Bay Safe-Zone Guides for Arena Maps
+        if (mapType === 'arena') {
+          const inset = Math.min(140, arenaW * 0.12, arenaH * 0.16);
+          const safeR = 135;
+          const corners = [
+            { x: inset, y: inset, label: 'NW · SEAT 1', color: '#38bdf8' },
+            { x: arenaW - inset, y: inset, label: 'NE · SEAT 2', color: '#34d399' },
+            { x: inset, y: arenaH - inset, label: 'SW · SEAT 3', color: '#fbbf24' },
+            { x: arenaW - inset, y: arenaH - inset, label: 'SE · SEAT 4', color: '#fb7185' },
+          ];
+          for (const c of corners) {
+            ctx.save();
+            ctx.fillStyle = `${c.color}12`;
+            ctx.strokeStyle = `${c.color}66`;
+            ctx.lineWidth = 1.5 / scale;
+            ctx.setLineDash([6 / scale, 5 / scale]);
+            ctx.beginPath();
+            ctx.arc(c.x, c.y, safeR, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            ctx.fillStyle = `${c.color}cc`;
+            ctx.font = `700 ${11 / scale}px ui-monospace, monospace`;
+            ctx.textAlign = 'center';
+            ctx.fillText(c.label, c.x, c.y + 4 / scale);
+            ctx.restore();
+          }
+        }
+
+        // Resolve preview world coordinates (including parent-child orbital moons)
+        const keyToId = new Map<string, number>();
+        placements.forEach((p, idx) => keyToId.set(p.localKey, idx + 1));
+
+        const posByKey = new Map<string, { x: number; y: number }>();
+        for (const p of placements) {
+          if (!p.parentKey) {
+            let x = p.posX + p.velX * tick;
+            let y = p.posY + p.velY * tick;
+            if (previewMotion) {
+              x = ((x % arenaW) + arenaW) % arenaW;
+              y = ((y % arenaH) + arenaH) % arenaH;
+            }
+            posByKey.set(p.localKey, { x, y });
+          }
+        }
+        for (const p of placements) {
+          if (p.parentKey) {
+            const parentPos = posByKey.get(p.parentKey);
+            if (parentPos && p.orbitRadius > 0) {
+              const ang = p.angle + tick * (p.orbitSpeed || 0.005);
+              posByKey.set(p.localKey, {
+                x: parentPos.x + Math.cos(ang) * p.orbitRadius,
+                y: parentPos.y + Math.sin(ang) * p.orbitRadius,
+              });
+            } else {
+              posByKey.set(p.localKey, { x: p.posX, y: p.posY });
+            }
+          }
+        }
+
+        // Build shared RenderableEnvObjects
+        const renderables: RenderableEnvObject[] = [];
+        placements.forEach((p, idx) => {
+          const bp = bpById.get(p.blueprintId);
+          if (!bp) return;
+          const pos = posByKey.get(p.localKey) || { x: p.posX, y: p.posY };
+          const spin = previewMotion ? bp.motionProfile.spin_rate * tick : 0;
+          const parentObjId = p.parentKey ? keyToId.get(p.parentKey) ?? 0 : 0;
+          renderables.push(
+            blueprintToRenderableEnvObject({
+              id: idx + 1,
+              blueprint: bp,
+              posX: pos.x,
+              posY: pos.y,
+              scale: p.scale,
+              angle: p.angle + spin,
+              velX: p.velX,
+              velY: p.velY,
+              parentObjectId: parentObjId,
+              orbitRadius: p.orbitRadius,
+            })
+          );
+        });
+
+        // Draw identical soft + solid celestial layers via shared envRenderer.ts
+        drawEnvLayer(ctx, renderables, 'soft', now, arenaW, arenaH);
+        drawEnvLayer(ctx, renderables, 'solid', now, arenaW, arenaH);
+
+        // Draw orbital guide rings, selection highlight halos & #N labels
+        placements.forEach((p, idx) => {
+          const bp = bpById.get(p.blueprintId);
+          const pos = posByKey.get(p.localKey) || { x: p.posX, y: p.posY };
+          const isSel = idx === selectedIdx;
+          const isHov = idx === hoveredIdx;
+          const br = (bp?.boundingRadius || 80) * p.scale;
+
+          if (p.parentKey && p.orbitRadius > 0) {
+            const parentPos = posByKey.get(p.parentKey);
+            if (parentPos) {
+              ctx.save();
+              ctx.strokeStyle = isSel ? 'rgba(251, 191, 36, 0.65)' : 'rgba(251, 191, 36, 0.28)';
+              ctx.lineWidth = (isSel ? 1.8 : 1.1) / scale;
+              ctx.setLineDash([6 / scale, 5 / scale]);
+              ctx.beginPath();
+              ctx.arc(parentPos.x, parentPos.y, p.orbitRadius, 0, Math.PI * 2);
+              ctx.stroke();
+              ctx.setLineDash([]);
+              ctx.restore();
+            }
+          }
+
+          if (isSel || isHov) {
+            ctx.save();
+            ctx.strokeStyle = isSel ? '#38bdf8' : 'rgba(226, 232, 240, 0.45)';
+            ctx.lineWidth = (isSel ? 2.5 : 1.5) / scale;
+            ctx.setLineDash([7 / scale, 4 / scale]);
+            ctx.beginPath();
+            ctx.arc(pos.x, pos.y, br + (isSel ? 8 / scale : 4 / scale), 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.restore();
+          }
+
+          ctx.fillStyle = isSel ? '#7dd3fc' : '#cbd5e1';
+          ctx.font = `${isSel ? 800 : 700} ${11 / scale}px ui-monospace, monospace`;
+          ctx.textAlign = 'center';
+          ctx.fillText(
+            `#${idx + 1} ${bp?.name || `BP #${p.blueprintId}`}`,
+            pos.x,
+            pos.y + br + 16 / scale
+          );
+        });
+
+        ctx.restore();
+      } else {
+        // Subtle background grid when no map is open
+        ctx.strokeStyle = 'rgba(148,163,184,0.05)';
+        ctx.lineWidth = 1;
+        for (let gx = 0; gx < canvasSize.width; gx += 48) {
+          ctx.beginPath();
+          ctx.moveTo(gx, 0);
+          ctx.lineTo(gx, canvasSize.height);
+          ctx.stroke();
+        }
+        for (let gy = 0; gy < canvasSize.height; gy += 48) {
+          ctx.beginPath();
+          ctx.moveTo(0, gy);
+          ctx.lineTo(canvasSize.width, gy);
+          ctx.stroke();
+        }
+      }
+
+      ctx.restore();
+
+      if (previewMotion && hasActiveMap) {
+        rafId = requestAnimationFrame(render);
+      }
+    };
+
+    render(performance.now());
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId);
+    };
+  }, [
+    hasActiveMap,
+    mapType,
+    canvasSize,
+    arenaW,
+    arenaH,
+    placements,
+    bpById,
+    selectedIdx,
+    hoveredIdx,
+    previewMotion,
+    getTransform,
+  ]);
+
+  const brushBp = brushBlueprintId !== null ? bpById.get(brushBlueprintId) ?? null : null;
+
+  return (
+    <div className="relative flex flex-col flex-1 min-h-0 w-full bg-[#03060c] select-none overflow-hidden font-mono">
+      {/* Unified Canvas-First Top Toolbar */}
+      <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 bg-[#070b15]/92 backdrop-blur-xl border-b border-white/[0.08] text-xs text-slate-300 z-20">
+        {/* Left: New Map, Load Map, Active Map Identity & Save */}
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
+          <button
+            type="button"
+            onClick={onOpenNewModal}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-gradient-to-r from-cyan-400 to-sky-400 hover:from-cyan-300 hover:to-sky-300 text-slate-950 font-display text-xs font-bold uppercase tracking-[0.1em] cursor-pointer transition shadow-md shrink-0"
+          >
+            <IconPlus size={13} />
+            <span>New Map</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenLibraryModal}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.11] border border-white/10 text-slate-200 text-[11px] font-semibold cursor-pointer transition shrink-0"
+          >
+            <IconMap size={13} />
+            <span>Load ({savedMapCount})</span>
+          </button>
+
+          {hasActiveMap && (
+            <>
+              <div className="h-4 w-px bg-white/10 mx-0.5 hidden sm:block" />
+
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="font-display text-sm font-bold text-white truncate max-w-[200px]">
+                  {mapName || 'Untitled Sector'}
+                </span>
+                <span
+                  className="px-1.5 py-0.5 rounded bg-[#040814]/90 border border-white/10 text-[9px] font-bold uppercase shrink-0"
+                  style={{ color: MAP_TYPE_META[mapType].accent }}
+                >
+                  {MAP_TYPE_META[mapType].short}
+                </span>
+                <span className="px-1.5 py-0.5 rounded bg-[#040814]/90 border border-white/10 text-[9px] font-bold text-cyan-300 shrink-0">
+                  {editingMapId ? `#${editingMapId}` : 'DRAFT'}
+                </span>
+                <span className="text-[10px] text-slate-400 hidden lg:inline shrink-0">
+                  {arenaW}×{arenaH} · {placements.length} placed
+                </span>
+              </div>
+
+              <button
+                type="button"
+                disabled={saving || !mapName.trim()}
+                onClick={onSaveMap}
+                className={`px-2.5 py-1 rounded-lg font-display text-xs font-bold uppercase tracking-[0.09em] transition cursor-pointer disabled:opacity-40 shrink-0 ${
+                  dirty
+                    ? 'bg-cyan-400 hover:bg-cyan-300 text-slate-950 shadow-[0_0_12px_rgba(34,211,238,0.28)]'
+                    : 'bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-slate-200'
+                }`}
+              >
+                {saving ? 'Saving...' : dirty ? 'Save*' : 'Save'}
+              </button>
+            </>
+          )}
+        </div>
+
+        {/* Right: Object Placement, Floating Modal Toggles, Zoom & Preview */}
+        {hasActiveMap && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              disabled={previewMotion || brushBlueprintId === null}
+              onClick={onAddObject}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/28 border border-cyan-400/45 text-cyan-200 font-semibold text-[11px] cursor-pointer disabled:opacity-40 transition"
+              title={brushBp ? `Place ${brushBp.name} on the arena` : 'Select a blueprint first'}
+            >
+              <IconPlus size={12} />
+              <span>Add Object</span>
+            </button>
+
+            <div className="h-4 w-px bg-white/10 mx-0.5" />
+
+            <button
+              type="button"
+              onClick={onToggleProperties}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer transition ${
+                propertiesOpen
+                  ? 'bg-cyan-500/20 border-cyan-400/65 text-cyan-200'
+                  : 'bg-white/[0.04] hover:bg-white/[0.09] border-white/10 text-slate-300'
+              }`}
+              title="Toggle Map Properties modal"
+            >
+              <IconSliders size={12} />
+              <span>Map Properties</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onToggleObjectsModal}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer transition ${
+                objectsModalOpen
+                  ? 'bg-amber-500/20 border-amber-400/65 text-amber-200'
+                  : 'bg-white/[0.04] hover:bg-white/[0.09] border-white/10 text-slate-300'
+              }`}
+              title="Toggle Map Objects modal"
+            >
+              <IconLayers size={12} />
+              <span>Map Objects</span>
+            </button>
+
+            <div className="h-4 w-px bg-white/10 mx-0.5 hidden md:block" />
+
+            {/* Zoom Controls */}
+            <button
+              type="button"
+              onClick={() => setZoom((z) => Math.max(MIN_ZOOM, Number((z - 0.25).toFixed(2))))}
+              className="px-2 py-1 rounded-lg bg-slate-800/80 hover:bg-slate-700 border border-white/10 cursor-pointer"
+              title="Zoom out"
+            >
+              -
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setZoom(1.0);
+                setPan({ x: 0, y: 0 });
+              }}
+              className="px-2 py-1 rounded-lg bg-slate-800/80 hover:bg-slate-700 border border-white/10 cursor-pointer text-[11px]"
+              title="Reset zoom and center arena"
+            >
+              {zoom === 1 && pan.x === 0 && pan.y === 0 ? 'Fit' : `${Math.round(zoom * 100)}%`}
+            </button>
+            <button
+              type="button"
+              onClick={() => setZoom((z) => Math.min(MAX_ZOOM, Number((z + 0.25).toFixed(2))))}
+              className="px-2 py-1 rounded-lg bg-slate-800/80 hover:bg-slate-700 border border-white/10 cursor-pointer"
+              title="Zoom in"
+            >
+              +
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setPreviewMotion((v) => !v)}
+              className={`px-2.5 py-1 rounded-lg font-bold border text-[11px] cursor-pointer transition ${
+                previewMotion
+                  ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300'
+                  : 'bg-slate-800/80 border-white/10 text-slate-200'
+              }`}
+            >
+              {previewMotion ? 'Stop Motion' : 'Preview Orbits & Drift'}
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Full-Bleed Arena Canvas & Floating Modal Bounds */}
+      <div ref={boundsRef} className="relative flex-1 min-h-0 w-full overflow-hidden">
+        <canvas
+          ref={canvasRef}
+          style={{ width: canvasSize.width, height: canvasSize.height }}
+          className={`block ${
+            spaceDown
+              ? 'cursor-grab active:cursor-grabbing'
+              : !hasActiveMap || previewMotion
+              ? 'cursor-default'
+              : hoveredIdx !== null
+              ? 'cursor-grab'
+              : 'cursor-crosshair'
+          }`}
+          onMouseDown={handleMouseDown}
+          onMouseMove={handleMouseMove}
+          onMouseUp={handleMouseUp}
+          onMouseLeave={handleMouseUp}
+          onWheel={handleWheel}
+          onContextMenu={(e) => e.preventDefault()}
+        />
+
+        {/* Empty Canvas Prompt when no map is currently loaded */}
+        {!hasActiveMap && (
+          <div className="absolute inset-0 flex items-center justify-center p-6 pointer-events-none">
+            <div className="pointer-events-auto max-w-md w-full glass-panel-elevated tactical-corners rounded-2xl p-6 text-center flex flex-col items-center gap-3.5 animate-menu-in">
+              <div className="w-12 h-12 rounded-2xl bg-cyan-500/14 border border-cyan-400/35 text-cyan-300 flex items-center justify-center">
+                <IconMap size={24} />
+              </div>
+              <div>
+                <h3 className="font-display text-xl font-bold uppercase tracking-[0.09em] text-white">
+                  Sector Map Canvas
+                </h3>
+                <p className="text-xs font-sans text-slate-400 mt-1">
+                  Pick a new map preset or load an existing saved sector from PostgreSQL to start
+                  placing celestial objects.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center justify-center gap-2 pt-1 w-full">
+                <button
+                  type="button"
+                  onClick={onOpenNewModal}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-cyan-400 to-sky-400 hover:from-cyan-300 hover:to-sky-300 text-slate-950 font-display text-xs font-bold uppercase tracking-[0.1em] cursor-pointer transition shadow-lg"
+                >
+                  <IconPlus size={14} />
+                  <span>New Map Preset</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onOpenLibraryModal}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/12 text-slate-200 text-xs font-semibold cursor-pointer transition"
+                >
+                  <IconMap size={14} />
+                  <span>Load Saved ({savedMapCount})</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Draggable Map Properties & Map Objects Modals */}
+        {children}
+
+        {/* Hint bar */}
+        {hasActiveMap && (
+          <div className="pointer-events-none absolute bottom-3 left-3 px-2.5 py-1.5 rounded-lg bg-[#040814]/85 border border-white/[0.08] text-[11px] text-slate-400 z-10">
+            {previewMotion
+              ? 'Live arena preview: orbital moons, spin & drift trajectories'
+              : brushBp
+              ? `Click arena to place "${brushBp.name}" · Drag to move · Scroll object to scale or empty space to zoom · Space/Middle-drag to pan · Right-click or Del to remove`
+              : 'Create an object blueprint in Tab 1 first to place objects on this map'}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

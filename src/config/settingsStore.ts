@@ -1,0 +1,66 @@
+// src/config/settingsStore.ts
+import { create } from 'zustand';
+import { persist } from 'zustand/middleware';
+
+export type RendererMode = 'webgl2' | 'canvas2d';
+export type ResolutionScale = '1x' | '1.5x' | 'native';
+
+export function resolveEffectiveDpr(explicitDpr?: number): number {
+  const nativeDpr = Math.min(Math.max(1, explicitDpr ?? window.devicePixelRatio ?? 1), 2);
+  const scale = useSettingsStore.getState().resolutionScale ?? '1.5x';
+  if (scale === '1x') return 1;
+  if (scale === '1.5x') return Math.min(nativeDpr, 1.5);
+  return nativeDpr;
+}
+
+interface DeveloperSettings {
+  rendererMode: RendererMode;       // Ultra WebGL2 (normal-mapped shaders) vs Standard Canvas2D
+  resolutionScale: ResolutionScale; // DPR cap: 1x (fastest), 1.5x (crisp balanced), native (up to 2x)
+  dynamicLighting: boolean;         // Real-time weapon/explosion point lights in WebGL2
+  bloomIntensity: number;           // Dual-Kawase HDR Bloom strength (0.0 Off .. 1.5)
+  spaceDistortion: boolean;         // Singularity Rift gravitational lensing & explosion shockwave ripples
+  cameraShakeEnabled: boolean;      // Proximity-weighted camera micro-shake on nearby explosions
+  audioMuted: boolean;              // Master mute for game SFX & music
+  sfxVolume: number;                // 0.0 .. 1.0 combat & UI sound effects volume
+  musicVolume: number;              // 0.0 .. 1.0 background music volume
+  renderDelay: number;              // Replaces hardcoded 35ms interpolation lag
+  debugCollisions: boolean;         // Toggle bounding box wireframes
+  debugRadarRanges: boolean;        // Toggle sensor and aggro circles
+  particleDensityMultiplier: number;// Scale explosion/exhaust particles
+  aiUpdateIntervalTicks: number;    // Simulation frequency tuning
+  netSimulatedLatency: number;      // Test network lag locally
+  
+  setSetting: <K extends keyof DeveloperSettings>(key: K, value: DeveloperSettings[K]) => void;
+  resetToDefaults: () => void;
+}
+
+const DEFAULT_SETTINGS = {
+  rendererMode: 'webgl2' as RendererMode,
+  resolutionScale: '1.5x' as ResolutionScale,
+  dynamicLighting: true,
+  bloomIntensity: 0.65,
+  spaceDistortion: true,
+  cameraShakeEnabled: true,
+  audioMuted: false,
+  sfxVolume: 0.7,
+  musicVolume: 0.35,
+  renderDelay: 35,
+  debugCollisions: false,
+  debugRadarRanges: false,
+  particleDensityMultiplier: 1.0,
+  aiUpdateIntervalTicks: 1,
+  netSimulatedLatency: 0,
+};
+
+export const useSettingsStore = create<DeveloperSettings>()(
+  persist(
+    (set) => ({
+      ...DEFAULT_SETTINGS,
+      setSetting: (key, value) => set({ [key]: value }),
+      resetToDefaults: () => set(DEFAULT_SETTINGS),
+    }),
+    {
+      name: 'space-tactics-dev-settings',
+    }
+  )
+);

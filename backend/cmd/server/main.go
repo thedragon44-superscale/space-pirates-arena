@@ -1,0 +1,95 @@
+package main
+
+import (
+	"log"
+	"net/http"
+	"os"
+	"strings"
+
+	"space-pirates-arena-server/internal/api"
+	"space-pirates-arena-server/internal/auth"
+	"space-pirates-arena-server/internal/db"
+	"space-pirates-arena-server/internal/game/spacePiratesArena"
+)
+
+func main() {
+	db.LoadDotEnv()
+	auth.InitSecret()
+	db.InitDB()
+
+	if err := db.LoadEnvCache(); err != nil {
+		log.Printf("⚠️ Failed to load Environment Blueprint cache: %v", err)
+	}
+	if err := db.LoadSPAConfigCache(); err != nil {
+		log.Printf("⚠️ Failed to load Space Pirate's Arena config cache: %v", err)
+	}
+	if err := db.LoadLoreAICache(); err != nil {
+		log.Printf("⚠️ Failed to load Lore & AI Commander cache: %v", err)
+	}
+
+	// --- WEBSOCKET ROUTE ---
+
+	// Dedicated pure-FlatBuffers WebSocket route for Space Pirate's Arena (PvE/PvP 2-4 seats)
+	http.HandleFunc("/ws/arena/space-pirates", spacePiratesArena.HandleArenaWS)
+
+	// --- AUTH & PLAYER SESSION ROUTES ---
+
+	http.HandleFunc("/api/login", api.LoginHandler)
+	http.HandleFunc("/api/register", api.RegisterHandler)
+	http.HandleFunc("/api/me", api.GetMeHandler)
+	http.HandleFunc("/api/admin/players", api.AdminListPlayersHandler)
+
+	// --- SPACE PIRATE'S ARENA ROUTES ---
+
+	http.HandleFunc("/api/arena/sp/config", api.GetSPAConfigHandler)
+	http.HandleFunc("/api/arena/sp/loadouts", api.GetSPALoadoutsHandler)
+	http.HandleFunc("/api/arena/sp/loadouts/save", api.SaveSPALoadoutHandler)
+	http.HandleFunc("/api/arena/sp/rooms", api.ListSPARoomsHandler)
+	http.HandleFunc("/api/arena/sp/rooms/create", api.CreateSPARoomHandler)
+	http.HandleFunc("/api/arena/sp/lore-ai", api.SPALoreAISnapshotHandler)
+
+	// --- SPACE PIRATE'S ARENA ADMIN ROUTES (HOUSE_ADMIN ONLY) ---
+
+	http.HandleFunc("/api/admin/arena/sp/config", api.AdminGetSPAConfigHandler)
+	http.HandleFunc("/api/admin/arena/sp/ruleset", api.AdminUpdateSPARulesetHandler)
+	http.HandleFunc("/api/admin/arena/sp/ruleset/activate", api.AdminActivateSPARulesetHandler)
+	http.HandleFunc("/api/admin/arena/sp/resource", api.AdminUpdateSPAResourceHandler)
+	http.HandleFunc("/api/admin/arena/sp/unit", api.AdminSPAUnitHandler)
+	http.HandleFunc("/api/admin/arena/sp/preset", api.AdminSPAAIPresetHandler)
+	http.HandleFunc("/api/admin/arena/sp/map-pool", api.MapEnvSpawnPoolHandler)
+	http.HandleFunc("/api/admin/arena/sp/map-floating", api.UpdateMapFloatingSettingsHandler)
+	http.HandleFunc("/api/admin/arena/sp/lore/planet", api.AdminLorePlanetHandler)
+	http.HandleFunc("/api/admin/arena/sp/lore/nation", api.AdminLoreNationHandler)
+	http.HandleFunc("/api/admin/arena/sp/lore/navy", api.AdminLoreNavyHandler)
+	http.HandleFunc("/api/admin/arena/sp/lore/rank", api.AdminLoreNavalRankHandler)
+	http.HandleFunc("/api/admin/arena/sp/commanders", api.AdminSPAAICommanderHandler)
+
+	// --- ENVIRONMENT BLUEPRINT & ARENA MAP ROUTES ---
+
+	http.HandleFunc("/api/env/blueprints", api.EnvBlueprintsHandler)
+	http.HandleFunc("/api/env/placements", api.EnvPlacementsHandler)
+	http.HandleFunc("/api/maps", api.UniversalMapsHandler)
+	http.HandleFunc("/api/map-detail", api.UniversalMapDetailHandler)
+
+	// --- MASTER UNIT TEMPLATES (Used by SPA Admin Units Editor) ---
+
+	http.HandleFunc("/api/templates", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "POST" {
+			api.SaveTemplateHandler(w, r)
+		} else {
+			api.GetTemplatesHandler(w, r)
+		}
+	})
+
+	listenAddr := strings.TrimSpace(os.Getenv("SERVER_ADDR"))
+	if listenAddr == "" {
+		port := strings.TrimSpace(os.Getenv("PORT"))
+		if port == "" {
+			port = "8080"
+		}
+		listenAddr = ":" + strings.TrimPrefix(port, ":")
+	}
+
+	log.Printf("🏴‍☠️ Space Pirate's Arena Server running on %s", listenAddr)
+	log.Fatal(http.ListenAndServe(listenAddr, nil))
+}

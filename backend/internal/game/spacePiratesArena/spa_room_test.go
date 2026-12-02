@@ -1,0 +1,441 @@
+package spacePiratesArena
+
+import (
+	"math"
+	"testing"
+
+	"space-pirates-arena-server/internal/game/envphysics"
+	SpacePiratesArena "space-pirates-arena-server/internal/generated/SpacePiratesArena"
+	"space-pirates-arena-server/internal/models"
+)
+
+func testConfig() models.SPAConfigSnapshot {
+	units := map[string]models.SPAUnitConfig{
+		"corner_base": {
+			UnitClass: "corner_base", WeightClass: 10, IsBase: true, UnifiedVitals: true, IsCommandShip: true,
+			AIBehavior: "base_point_defense", ProjType: "laser", CanFire: true,
+			ShieldBase: 12000, HullBase: 18000, TurnRate: 0.06,
+			DamagePerShot: 36, MaxCooldown: 18, ProjectileSpeed: 22, ProjectileRange: 360, OptimalRange: 340, IsEnabled: true,
+		},
+		"viper_interceptor": {
+			UnitClass: "viper_interceptor", WeightClass: 1, ResourceCost: 50,
+			AIBehavior: "skirmish_seek", ProjType: "laser", CanFire: true,
+			ShieldBase: 70, HullBase: 65, Speed: 3.85, TurnRate: 0.14,
+			DamagePerShot: 15, MaxCooldown: 10, ProjectileSpeed: 22, ProjectileRange: 360, OptimalRange: 230, IsEnabled: true,
+		},
+		"mining_barge": {
+			UnitClass: "mining_barge", WeightClass: 2, ResourceCost: 85, IsHarvester: true,
+			CargoCapacity: 220, HarvestRatePerSec: 32,
+			AIBehavior: "harvester_gather_return", ProjType: "laser",
+			ShieldBase: 165, HullBase: 200, Speed: 2.15, TurnRate: 0.085, MaxCooldown: 60, IsEnabled: true,
+		},
+		"torpedo_bomber": {
+			UnitClass: "torpedo_bomber", WeightClass: 5, ResourceCost: 255,
+			AIBehavior: "assault_base", ProjType: "torpedo", CanFire: true,
+			ShieldBase: 360, HullBase: 420, Speed: 1.75, TurnRate: 0.06,
+			DamagePerShot: 165, MaxCooldown: 52, ProjectileSpeed: 13.5, ProjectileRange: 560, OptimalRange: 430, IsEnabled: true,
+		},
+	}
+	loadout := models.SPAAIPreset{
+		PresetKey: "starter_balanced", DisplayName: "Test Starter", IsStarterDefault: true, IsEnabled: true,
+		IndividualUnits: []string{"mining_barge", "viper_interceptor", "torpedo_bomber"},
+		Squads: []models.SPASquadComp{
+			{ID: 1, Name: "Vipers", Formation: "wedge", Doctrine: "raid_harvesters", Units: []string{"viper_interceptor", "viper_interceptor", "viper_interceptor"}},
+		},
+	}
+	return models.SPAConfigSnapshot{
+		Ruleset: models.SPARuleset{
+			ArenaWidth: 2800, ArenaHeight: 1400, TargetClusterCount: 1,
+			StartingResource: 1000, MaxResourceMeter: 5000, MaxActiveUnitsPerSeat: 40,
+			CargoDropTTLSec: 45, BaseOffloadRadius: 135,
+			SquadCostMultiplier: 1, BattalionCostMultiplier: 1,
+			DeployCooldownTicks: 0, CountdownSec: 0,
+			BaseShieldRegenPerSec: 65, BaseRegenDelaySec: 6,
+			EnableCapitalVictory: true, EnableBaseDestructionVictory: true, EnableBankruptcyElimination: true,
+			CargoDropPct: 1.0, MinPlayersToStart: 2, BasePointDefenseEnabled: true,
+			AllowInstantRematch: true, RematchCountdownSec: 0, RematchMapMode: "same",
+			Tuning: models.DefaultSPATuningConfig(),
+		},
+		Units:     units,
+		Resources: map[string]models.SPAResource{},
+		AIPresets: []models.SPAAIPreset{loadout},
+	}
+}
+
+// newStartedRoom builds a 2-seat PvE room (seat 0 = human slot filled manually, seat 3 = AI) and starts it.
+func newStartedRoom(t *testing.T) *ArenaRoom {
+	t.Helper()
+	r := NewArenaRoom("test-room", "pve", testConfig())
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	s := &r.seats[0]
+	s.Occupied = true
+	s.Kind = SpacePiratesArena.SeatKindHuman
+	s.PlayerID = 1
+	s.Username = "tester"
+	r.applyLoadoutLocked(0, 0, models.SPAPlayerLoadout{
+		IndividualUnits: []string{"mining_barge", "viper_interceptor", "torpedo_bomber"},
+		Squads:          testConfig().AIPresets[0].Squads,
+	})
+	r.configureAISeatLocked(3, SpacePiratesArena.AIDifficultyTactician, "", 0)
+	r.hostSeat = 0
+	r.startMatchLocked()
+	if r.phase != SpacePiratesArena.MatchPhaseActive {
+		t.Fatalf("expected Active phase after start with 0s countdown, got %v", r.phase)
+	}
+	return r
+}
+
+func TestStartingResourcesAndUnifiedBase(t *testing.T) {
+	r := newStartedRoom(t)
+	for _, idx := range []int{0, 3} {
+		s := r.seats[idx]
+		if s.ResourceCurrent != 1000 || s.ResourceMax != 5000 {
+			t.Fatalf("seat %d: expected 1000/5000, got %d/%d", idx, s.ResourceCurrent, s.ResourceMax)
+		}
+		base := r.units[s.BaseUnitID]
+		if base == nil || !base.IsBase || !base.UnifiedVitals {
+			t.Fatalf("seat %d: expected unified-vitals Corner Base", idx)
+		}
+		if base.UnifiedShield != 12000 || base.UnifiedHull != 18000 {
+			t.Fatalf("seat %d: unexpected base vitals %.0f/%.0f", idx, base.UnifiedShield, base.UnifiedHull)
+		}
+	}
+	if r.seats[1].Kind != SpacePiratesArena.SeatKindClosed {
+		t.Fatalf("unused seat 1 should be Closed")
+	}
+}
+
+func TestDeployCostDeductionAndShipCap(t *testing.T) {
+	r := newStartedRoom(t)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if !r.deployIndividualUnitLocked(0, "viper_interceptor") {
+		t.Fatal("expected viper deploy to succeed")
+	}
+	if got := r.seats[0].ResourceCurrent; got != 950 {
+		t.Fatalf("expected 950 after 50-cost viper, got %d", got)
+	}
+	if !r.deploySquadLocked(0, 1) {
+		t.Fatal("expected squad deploy to succeed")
+	}
+	if got := r.seats[0].ResourceCurrent; got != 800 {
+		t.Fatalf("expected 800 after 150-cost squad, got %d", got)
+	}
+	if r.deployIndividualUnitLocked(0, "corner_base") {
+		t.Fatal("corner_base must never be deployable")
+	}
+
+	// Fill to the 40-ship cap with plenty of resource
+	r.seats[0].ResourceCurrent = 4900
+	for i := 0; i < 60; i++ {
+		r.deployIndividualUnitLocked(0, "viper_interceptor")
+	}
+	ships, _ := r.countSeatUnits(0)
+	if ships != 40 {
+		t.Fatalf("expected ship cap of 40, got %d", ships)
+	}
+
+	// Insufficient resource rejects deploy
+	r2 := newStartedRoom(t)
+	r2.mu.Lock()
+	r2.seats[0].ResourceCurrent = 40
+	if r2.deployIndividualUnitLocked(0, "viper_interceptor") {
+		t.Fatal("deploy should fail when resource < cost")
+	}
+	r2.mu.Unlock()
+}
+
+func TestUnifiedBaseDamageIgnoresAngle(t *testing.T) {
+	r := newStartedRoom(t)
+	base := r.units[r.seats[0].BaseUnitID]
+	for _, ang := range []float64{0, math.Pi / 2, math.Pi, -math.Pi / 2} {
+		src := Vec2{X: base.Pos.X + math.Cos(ang)*200, Y: base.Pos.Y + math.Sin(ang)*200}
+		ApplyDamage(base, src, 1000, 1)
+	}
+	if base.UnifiedShield != 8000 {
+		t.Fatalf("expected unified shield 8000 after 4x1000 hits from all angles, got %.0f", base.UnifiedShield)
+	}
+	// Overflow from shield into hull
+	ApplyDamage(base, base.Pos, 9000, 2)
+	if base.UnifiedShield != 0 || base.UnifiedHull != 17000 {
+		t.Fatalf("expected shield 0 / hull 17000 after overflow, got %.0f / %.0f", base.UnifiedShield, base.UnifiedHull)
+	}
+}
+
+func TestHarvestDeliveryAndResourceVictory(t *testing.T) {
+	r := newStartedRoom(t)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.onHarvestDeliveredLocked(0, 220, false, SpacePiratesArena.ResourceTypeMetal, Vec2{})
+	if r.seats[0].ResourceCurrent != 1220 || r.seats[0].TotalHarvested != 220 {
+		t.Fatalf("unexpected delivery result: %d / %d", r.seats[0].ResourceCurrent, r.seats[0].TotalHarvested)
+	}
+	r.seats[0].ResourceCurrent = 4900
+	r.onHarvestDeliveredLocked(0, 300, false, SpacePiratesArena.ResourceTypeOre, Vec2{})
+	if r.seats[0].ResourceCurrent != 5000 {
+		t.Fatalf("meter should clamp at 5000, got %d", r.seats[0].ResourceCurrent)
+	}
+	if r.phase != SpacePiratesArena.MatchPhaseFinished || r.winnerSeat != 0 || r.winReason != SpacePiratesArena.WinReasonResourceGoalReached {
+		t.Fatalf("expected resource victory for seat 0, got phase=%v winner=%d reason=%v", r.phase, r.winnerSeat, r.winReason)
+	}
+}
+
+func TestCargoDropAndEnemyTheft(t *testing.T) {
+	r := newStartedRoom(t)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	// Seat 3 harvester full of cargo is destroyed mid-field
+	spot := Vec2{X: 1400, Y: 700}
+	victim := r.spawnUnitLocked(3, "mining_barge", spot, 0, 0, false, "", "", 0)
+	victim.CargoHeld = 180
+	victim.ResourceKey = "ore"
+	victim.ResourceType = SpacePiratesArena.ResourceTypeOre
+	victim.IsDestroyed = true
+	victim.LastAttackerSeat = 0
+	r.cleanupDestroyedLocked()
+
+	if len(r.world.CargoDrops) != 1 || r.world.CargoDrops[0].Amount != 180 {
+		t.Fatalf("expected one 180 cargo drop, got %+v", r.world.CargoDrops)
+	}
+	if r.seats[0].Kills != 1 || r.seats[3].Losses != 1 {
+		t.Fatalf("expected kill/loss credit, got kills=%d losses=%d", r.seats[0].Kills, r.seats[3].Losses)
+	}
+
+	// Seat 0 harvester scoops it up
+	thief := r.spawnUnitLocked(0, "mining_barge", Vec2{X: spot.X + 10, Y: spot.Y}, 0, 0, false, "", "", 0)
+	base0 := r.units[r.seats[0].BaseUnitID]
+	stepHarvesterAI(thief, base0, r.world, nil, r.config.Ruleset, r.config.Resources, r.onHarvestDeliveredLocked)
+	if thief.CargoHeld != 180 || !thief.CarryingStolen {
+		t.Fatalf("expected thief to hold 180 stolen cargo, got %d stolen=%v", thief.CargoHeld, thief.CarryingStolen)
+	}
+
+	// Fly it home and deliver
+	thief.Pos = Vec2{X: base0.Pos.X + 40, Y: base0.Pos.Y}
+	before := r.seats[0].ResourceCurrent
+	stepHarvesterAI(thief, base0, r.world, nil, r.config.Ruleset, r.config.Resources, r.onHarvestDeliveredLocked)
+	if r.seats[0].ResourceCurrent != before+180 || r.seats[0].TotalStolen != 180 {
+		t.Fatalf("expected +180 stolen delivery, got res=%d stolen=%d", r.seats[0].ResourceCurrent, r.seats[0].TotalStolen)
+	}
+	if thief.CargoHeld != 0 || thief.CarryingStolen {
+		t.Fatal("thief cargo should be emptied after delivery")
+	}
+}
+
+func TestEliminationByBaseDestroyed(t *testing.T) {
+	r := newStartedRoom(t)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	base3 := r.units[r.seats[3].BaseUnitID]
+	ApplyDamage(base3, base3.Pos, 1e9, r.tick)
+	base3.LastAttackerSeat = 0
+	r.cleanupDestroyedLocked()
+	r.checkEliminationsAndVictoryLocked()
+
+	if !r.seats[3].Eliminated || r.seats[3].EliminationReason != SpacePiratesArena.EliminationReasonBaseDestroyed {
+		t.Fatalf("seat 3 should be eliminated by BaseDestroyed")
+	}
+	if r.phase != SpacePiratesArena.MatchPhaseFinished || r.winnerSeat != 0 || r.winReason != SpacePiratesArena.WinReasonLastCommanderStanding {
+		t.Fatalf("expected last-standing victory for seat 0")
+	}
+}
+
+func TestEliminationByBankruptcy(t *testing.T) {
+	r := newStartedRoom(t)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	// Seat 3 has no ships and can't afford its cheapest option
+	r.seats[3].ResourceCurrent = r.seats[3].MinDeployCost - 1
+	r.checkEliminationsAndVictoryLocked()
+	if !r.seats[3].Eliminated || r.seats[3].EliminationReason != SpacePiratesArena.EliminationReasonBankruptNoUnits {
+		t.Fatalf("seat 3 should be eliminated by BankruptNoUnits (min cost %d)", r.seats[3].MinDeployCost)
+	}
+	if r.winnerSeat != 0 {
+		t.Fatalf("expected seat 0 to win, got %d", r.winnerSeat)
+	}
+
+	// A broke seat with a living ship is NOT eliminated
+	r2 := newStartedRoom(t)
+	r2.mu.Lock()
+	r2.spawnUnitLocked(3, "viper_interceptor", Vec2{X: 2000, Y: 1000}, 0, 0, false, "", "", 0)
+	r2.seats[3].ResourceCurrent = 0
+	r2.checkEliminationsAndVictoryLocked()
+	if r2.seats[3].Eliminated {
+		t.Fatal("seat with a living ship must not be bankrupt-eliminated")
+	}
+	r2.mu.Unlock()
+}
+
+func TestCodecRoundTrip(t *testing.T) {
+	r := newStartedRoom(t)
+	r.mu.Lock()
+	r.deployIndividualUnitLocked(0, "mining_barge")
+	payload := r.encodeLocked()
+	r.mu.Unlock()
+
+	st := SpacePiratesArena.GetRootAsSPAServerState(payload, 0)
+	if st.MaxResourceMeter() != 5000 || st.MaxActiveUnitsPerSeat() != 40 {
+		t.Fatalf("unexpected header values %d / %d", st.MaxResourceMeter(), st.MaxActiveUnitsPerSeat())
+	}
+	if st.SeatsLength() != MaxSeats {
+		t.Fatalf("expected %d seats, got %d", MaxSeats, st.SeatsLength())
+	}
+	var seat SpacePiratesArena.SPASeatState
+	st.Seats(&seat, 0)
+	if seat.ResourceCurrent() != 915 || seat.ActiveHarvesterCount() != 1 || !seat.BaseAlive() {
+		t.Fatalf("unexpected seat 0 telemetry: res=%d harv=%d alive=%v", seat.ResourceCurrent(), seat.ActiveHarvesterCount(), seat.BaseAlive())
+	}
+	if seat.BaseHullMax() != 18000 {
+		t.Fatalf("expected base hull max 18000, got %.0f", seat.BaseHullMax())
+	}
+
+	// Upstream action round trip
+	b := flatbuffersBuilderForTest()
+	key := b.CreateString("")
+	unit := b.CreateString("viper_interceptor")
+	SpacePiratesArena.SPAClientActionStart(b)
+	SpacePiratesArena.SPAClientActionAddAction(b, SpacePiratesArena.ClientActionTypeDeployUnit)
+	SpacePiratesArena.SPAClientActionAddAiPresetKey(b, key)
+	SpacePiratesArena.SPAClientActionAddUnitType(b, unit)
+	SpacePiratesArena.SPAClientActionAddCompId(b, 2)
+	b.Finish(SpacePiratesArena.SPAClientActionEnd(b))
+	act, err := DecodeClientAction(b.FinishedBytes())
+	if err != nil {
+		t.Fatalf("decode failed: %v", err)
+	}
+	if act.Action != SpacePiratesArena.ClientActionTypeDeployUnit || act.UnitType != "viper_interceptor" || act.CompID != 2 {
+		t.Fatalf("unexpected decoded action %+v", act)
+	}
+}
+
+func TestHostRematchInPlace(t *testing.T) {
+	r := newStartedRoom(t)
+	host := &arenaClient{authPlayerID: 1, authUsername: "tester"}
+	nonHost := &arenaClient{authPlayerID: 2, authUsername: "guest"}
+
+	r.mu.Lock()
+	r.seatConn[0] = host
+	r.seats[0].Kills = 7
+	r.seats[0].TotalHarvested = 4200
+	r.finishMatchLocked(0, SpacePiratesArena.WinReasonResourceGoalReached)
+	if r.phase != SpacePiratesArena.MatchPhaseFinished || r.seats[0].SeriesWins != 1 {
+		t.Fatalf("expected Finished phase and 1 series win, got phase=%v wins=%d", r.phase, r.seats[0].SeriesWins)
+	}
+	r.mu.Unlock()
+
+	// Non-host cannot trigger rematch
+	r.handleRematch(nonHost)
+	r.mu.Lock()
+	if r.phase != SpacePiratesArena.MatchPhaseFinished {
+		t.Fatalf("non-host should not be able to trigger rematch, phase=%v", r.phase)
+	}
+	r.mu.Unlock()
+
+	// Host triggers instant rematch directly into Round 2 Active without touching Lobby
+	r.handleRematch(host)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.phase != SpacePiratesArena.MatchPhaseActive {
+		t.Fatalf("expected Active phase after rematch (0s countdown), got %v", r.phase)
+	}
+	if r.roundNumber != 2 {
+		t.Fatalf("expected roundNumber 2, got %d", r.roundNumber)
+	}
+	if r.seats[0].SeriesWins != 1 {
+		t.Fatalf("expected SeriesWins preserved across rematch, got %d", r.seats[0].SeriesWins)
+	}
+	if r.seats[0].ResourceCurrent != 1000 || r.seats[0].Kills != 0 || r.seats[0].TotalHarvested != 0 {
+		t.Fatalf("expected round stats reset: res=%d kills=%d harv=%d", r.seats[0].ResourceCurrent, r.seats[0].Kills, r.seats[0].TotalHarvested)
+	}
+	if !r.seats[0].BaseAlive || !r.seats[3].BaseAlive {
+		t.Fatalf("expected both corner bases alive on rematch")
+	}
+	payload := r.encodeLocked()
+	st := SpacePiratesArena.GetRootAsSPAServerState(payload, 0)
+	if st.HostSeatIndex() != 0 || st.RoundNumber() != 2 || !st.AllowInstantRematch() {
+		t.Fatalf("unexpected encoded rematch header: host=%d round=%d allow=%v", st.HostSeatIndex(), st.RoundNumber(), st.AllowInstantRematch())
+	}
+}
+
+func TestHarvesterSpecialtyAndNonSpecialtyFallback(t *testing.T) {
+	cfg := testConfig()
+	cfg.Units["grav_extractor"] = models.SPAUnitConfig{
+		UnitClass: "grav_extractor", WeightClass: 2, ResourceCost: 110, IsHarvester: true,
+		CargoCapacity: 220, HarvestRatePerSec: 32,
+		AIBehavior: "harvester_gather_return", ProjType: "laser",
+		ShieldBase: 165, HullBase: 200, Speed: 2.15, TurnRate: 0.085, MaxCooldown: 60, IsEnabled: true,
+	}
+	cfg.Resources = map[string]models.SPAResource{
+		"ore": {
+			ResourceKey: "ore", EnumCode: 1, DisplayName: "Raw Ore", Tier: "common",
+			AllowedObjectTypes: []string{"asteroid_belt", "asteroid_cluster"},
+			HarvesterUnitClass: "mining_barge", YieldPerSec: 32, MaxCargoValue: 220, SpawnWeight: 50,
+		},
+		"graviton_core": {
+			ResourceKey: "graviton_core", EnumCode: 5, DisplayName: "Graviton Core", Tier: "rare",
+			AllowedObjectTypes: []string{"singularity_rift"},
+			HarvesterUnitClass: "grav_extractor", YieldPerSec: 44, MaxCargoValue: 520, SpawnWeight: 15,
+		},
+	}
+
+	r := NewArenaRoom("harv-room", "pve", cfg)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.seats[0].Occupied = true
+	r.seats[0].Kind = SpacePiratesArena.SeatKindHuman
+	r.seats[0].PlayerID = 1
+	r.seats[0].Username = "tester"
+	r.applyLoadoutLocked(0, 0, models.SPAPlayerLoadout{
+		IndividualUnits: []string{"mining_barge", "grav_extractor"},
+	})
+	r.configureAISeatLocked(3, SpacePiratesArena.AIDifficultyTactician, "", 0)
+	r.hostSeat = 0
+	r.startMatchLocked()
+
+	// Inject an asteroid_belt node (ore) inside arena bounds — NO graviton_core node exists.
+	r.world.Env.Objects = []*envphysics.ActiveEnvObject{
+		{
+			ID:         1,
+			ObjectType: "asteroid_belt",
+			Center:     envphysics.Vec2{X: 700, Y: 700},
+			Components: []*envphysics.EnvComponent{
+				{
+					ID:               10,
+					ObjectID:         1,
+					Kind:             "solid_rock",
+					Pos:              envphysics.Vec2{X: 700, Y: 700},
+					Radius:           20,
+					IsNode:           true,
+					ResourceKey:      "ore",
+					ResourceEnumCode: 1,
+				},
+			},
+		},
+	}
+
+	// Spawn a mining_barge and a grav_extractor right next to the ore node and step AI for 30 ticks.
+	base := r.units[r.seats[0].BaseUnitID]
+	barge := r.spawnUnitLocked(0, "mining_barge", Vec2{X: 745, Y: 700}, 0, 0, false, "", "", 0)
+	grav := r.spawnUnitLocked(0, "grav_extractor", Vec2{X: 700, Y: 745}, 0, 0, false, "", "", 0)
+
+	for i := 0; i < 30; i++ {
+		stepHarvesterAI(barge, base, r.world, nil, r.config.Ruleset, r.config.Resources, nil)
+		stepHarvesterAI(grav, base, r.world, nil, r.config.Ruleset, r.config.Resources, nil)
+	}
+
+	if barge.CargoHeld <= 0 {
+		t.Fatalf("expected mining_barge to harvest ore from asteroid_belt, got CargoHeld=%d state=%s", barge.CargoHeld, barge.AIState)
+	}
+	if grav.CargoHeld <= 0 {
+		t.Fatalf("expected grav_extractor to fall back to non-specialty ore node instead of PATROL, got CargoHeld=%d state=%s", grav.CargoHeld, grav.AIState)
+	}
+	// Non-specialty harvester should collect noticeably less than specialty harvester (0.65x multiplier)
+	if grav.CargoHeld >= barge.CargoHeld {
+		t.Fatalf("expected non-specialty grav_extractor (%d) to harvest slower than specialty mining_barge (%d)", grav.CargoHeld, barge.CargoHeld)
+	}
+}

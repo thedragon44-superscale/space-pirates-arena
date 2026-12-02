@@ -1,0 +1,218 @@
+package spacePiratesArena
+
+import (
+	"math"
+
+	"space-pirates-arena-server/internal/game/envphysics"
+)
+
+// ApplyDamage routes incoming damage to either a single unified pool (Corner Base) or directional quadrants (ships).
+// Returns true if the unit is destroyed by this hit.
+func ApplyDamage(u *Unit, sourcePos Vec2, damage float64, currentTick uint64) bool {
+	if u == nil || u.IsDestroyed || damage <= 0 {
+		return false
+	}
+	u.LastDamagedTick = currentTick
+
+	// Unified Shield + Unified Hull Pool (Corner Command Base — NO Quadrants)
+	if u.UnifiedVitals {
+		remaining := damage
+		if u.UnifiedShield > 0 {
+			if u.UnifiedShield >= remaining {
+				u.UnifiedShield -= remaining
+				return false
+			}
+			remaining -= u.UnifiedShield
+			u.UnifiedShield = 0
+		}
+		u.UnifiedHull -= remaining
+		if u.UnifiedHull <= 0 {
+			u.UnifiedHull = 0
+			u.IsDestroyed = true
+			return true
+		}
+		return false
+	}
+
+	// Standard 4-Quadrant Shield + Hull Pool for mobile ships
+	relAngle := normalizeAngle(math.Atan2(sourcePos.Y-u.Pos.Y, sourcePos.X-u.Pos.X) - u.Angle)
+	var shieldPtr, hullPtr *float64
+	switch {
+	case relAngle >= -math.Pi/4 && relAngle <= math.Pi/4:
+		shieldPtr, hullPtr = &u.Shields.Front, &u.Hull.Front
+	case relAngle > math.Pi/4 && relAngle < 3*math.Pi/4:
+		shieldPtr, hullPtr = &u.Shields.Starboard, &u.Hull.Starboard
+	case relAngle < -math.Pi/4 && relAngle > -3*math.Pi/4:
+		shieldPtr, hullPtr = &u.Shields.Port, &u.Hull.Port
+	default:
+		shieldPtr, hullPtr = &u.Shields.Rear, &u.Hull.Rear
+	}
+
+	remaining := damage
+	if *shieldPtr > 0 {
+		if *shieldPtr >= remaining {
+			*shieldPtr -= remaining
+			return false
+		}
+		remaining -= *shieldPtr
+		*shieldPtr = 0
+	}
+	*hullPtr -= remaining
+	if *hullPtr <= 0 {
+		*hullPtr = 0
+		u.IsDestroyed = true
+		return true
+	}
+	return false
+}
+
+// StepUnitEnvPhysics applies shared envphysics hazards, nebula stealth, gravity, and collisions to an Arena unit.
+func StepUnitEnvPhysics(u *Unit, world *WorldState, currentTick uint64) bool {
+	if u == nil || u.IsDestroyed || world == nil || world.Env == nil {
+		return false
+	}
+	if u.IsBase {
+		// Stationary Corner Command Base is immune to drifting hazards and knockback.
+		u.EnvDragScale = 1.0
+		u.EnvAccel = Vec2{}
+		u.IsStealthed = false
+		return false
+	}
+
+	st := envphysics.UnitState{
+		UnitType:    u.UnitType,
+		WeightClass: u.WeightClass,
+		Pos:         envphysics.Vec2{X: u.Pos.X, Y: u.Pos.Y},
+		Vel:         envphysics.Vec2{X: u.Vel.X, Y: u.Vel.Y},
+		Radius:      UnitHitboxRadius(u),
+	}
+	envphysics.StepUnit(&st, world.Env)
+
+	u.Pos.X = st.Pos.X
+	u.Pos.Y = st.Pos.Y
+	u.Vel.X = st.Vel.X
+	u.Vel.Y = st.Vel.Y
+	u.IsStealthed = st.IsStealthed
+	u.EnvDragScale = st.DragScale
+	u.EnvAccel = Vec2{X: st.Accel.X, Y: st.Accel.Y}
+
+	if st.InstantKill {
+		u.IsDestroyed = true
+		return true
+	}
+	if st.ShieldDrain > 0 {
+		u.Shields.Front = math.Max(0, u.Shields.Front-st.ShieldDrain)
+		u.Shields.Rear = math.Max(0, u.Shields.Rear-st.ShieldDrain*0.5)
+		u.Shields.Port = math.Max(0, u.Shields.Port-st.ShieldDrain*0.5)
+		u.Shields.Starboard = math.Max(0, u.Shields.Starboard-st.ShieldDrain*0.5)
+		u.LastDamagedTick = currentTick
+	}
+	if st.DamageAmount > 0 {
+		if ApplyDamage(u, Vec2{X: st.DamageSource.X, Y: st.DamageSource.Y}, st.DamageAmount, currentTick) {
+			return true
+		}
+	}
+	return false
+}
+
+// ApplyProjectileEnvPhysicsSwept handles continuous swept obstacle blocking and Singularity Rift refraction.
+func ApplyProjectileEnvPhysicsSwept(prevPos Vec2, p *Projectile, world *WorldState) (bool, float64, Vec2) {
+	if p == nil || world == nil || world.Env == nil {
+		return false, 1.0, Vec2{}
+	}
+	vel := envphysics.Vec2{X: p.Vel.X, Y: p.Vel.Y}
+	blocked, hitT, hitPos := envphysics.StepProjectileSwept(
+		envphysics.Vec2{X: prevPos.X, Y: prevPos.Y},
+		envphysics.Vec2{X: p.Pos.X, Y: p.Pos.Y},
+		&vel,
+		&p.RefractedBy,
+		world.Env,
+	)
+	p.Vel.X = vel.X
+	p.Vel.Y = vel.Y
+	return blocked, hitT, Vec2{X: hitPos.X, Y: hitPos.Y}
+}
+
+// ComputeHazardAvoidanceVector steers Arena ships away from lethal Gas Giant Cores, Comets, and heavy rocks.
+func ComputeHazardAvoidanceVector(u *Unit, world *WorldState) (Vec2, bool) {
+	if u == nil || world == nil || world.Env == nil {
+		return Vec2{}, false
+	}
+	var ax, ay float64
+	urgent := false
+	for _, obj := range world.Env.Objects {
+		for i := range obj.Components {
+			c := obj.Components[i]
+			dx := u.Pos.X - c.Pos.X
+			dy := u.Pos.Y - c.Pos.Y
+			dist := math.Hypot(dx, dy)
+			if dist < 0.01 {
+				dx, dy, dist = 1, 0, 1
+			}
+			switch c.Kind {
+			case "gas_core", "comet_core":
+				safe := c.Radius + 105.0
+				if dist < safe {
+					weight := (safe - dist) / safe
+					ax += (dx / dist) * weight * 3.0
+					ay += (dy / dist) * weight * 3.0
+					urgent = true
+				}
+			case "gas_deep":
+				if u.UnitType != "plasma_skimmer" {
+					safe := c.Radius + 45.0
+					if dist < safe {
+						weight := (safe - dist) / safe
+						ax += (dx / dist) * weight * 1.5
+						ay += (dy / dist) * weight * 1.5
+						if dist < c.Radius {
+							urgent = true
+						}
+					}
+				}
+			case "rift_core":
+				if u.UnitType != "grav_extractor" {
+					safe := c.Radius + 70.0
+					if dist < safe {
+						weight := (safe - dist) / safe
+						ax += (dx / dist) * weight * 2.0
+						ay += (dy / dist) * weight * 2.0
+						urgent = true
+					}
+				}
+			}
+		}
+	}
+	return Vec2{X: ax, Y: ay}, urgent
+}
+
+func normalizeAngle(a float64) float64 {
+	for a > math.Pi {
+		a -= 2 * math.Pi
+	}
+	for a < -math.Pi {
+		a += 2 * math.Pi
+	}
+	return a
+}
+
+func rotateTowards(current, target, maxStep float64) float64 {
+	diff := normalizeAngle(target - current)
+	if math.Abs(diff) <= maxStep {
+		return target
+	}
+	if diff > 0 {
+		return normalizeAngle(current + maxStep)
+	}
+	return normalizeAngle(current - maxStep)
+}
+
+func clampFloat(v, lo, hi float64) float64 {
+	if v < lo {
+		return lo
+	}
+	if v > hi {
+		return hi
+	}
+	return v
+}
