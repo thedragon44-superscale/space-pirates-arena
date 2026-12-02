@@ -39,11 +39,24 @@ export const SEMANTIC_TRIGGER_META = [
 
 export type SemanticTriggerKey = (typeof SEMANTIC_TRIGGER_META)[number]['key'];
 
+export interface SpriteFraming {
+  scale: number;
+  offsetX: number;
+  offsetY: number;
+  flipX: boolean;
+}
+
+export interface ExpressionFramingConfig {
+  stage?: Partial<SpriteFraming>;
+  comms?: Partial<SpriteFraming>;
+}
+
 export interface NarrativeExpression {
   id: number;
   characterId: number;
   expressionTag: string;
   spritePath: string;
+  framingJson?: ExpressionFramingConfig;
 }
 
 export interface NarrativeCharacter {
@@ -63,6 +76,8 @@ export interface CutsceneStageCue {
   screenShake?: boolean;
   emphasis?: string;
   backdropOverride?: string;
+  leftFraming?: Partial<SpriteFraming>;
+  rightFraming?: Partial<SpriteFraming>;
 }
 
 export interface CutsceneBeat {

@@ -19,6 +19,7 @@ import {
 import { LoreNation, SPAAICommander } from '../../../services/spaService';
 import { CommsHudOverlay } from '../../campaign/CommsHudOverlay';
 import { resolvePortraitPath } from '../../campaign/factionStyles';
+import { GlassSelect, GlassSelectOption } from '../../common/GlassSelect';
 import { IconPlus, IconTrash } from '../../common/TacticalIcons';
 import { MediaPickerModal } from './MediaPickerModal';
 
@@ -86,6 +87,15 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
 
   const triggerLiveHudTest = (bk: TelemetryBark) => {
     const ch = resolveCharacterForBark(bk);
+    const wantTag = (bk.expressionTag || 'neutral').toLowerCase().trim();
+    const matchedExpr =
+      ch?.expressions.find((e) => e.expressionTag.toLowerCase().trim() === wantTag) ||
+      ch?.expressions.find((e) => e.expressionTag.toLowerCase().trim() === 'neutral') ||
+      ch?.expressions[0];
+    const framingJson =
+      matchedExpr?.framingJson && Object.keys(matchedExpr.framingJson).length > 0
+        ? JSON.stringify(matchedExpr.framingJson)
+        : '';
     const nextId = testSeq + 1;
     setTestSeq(nextId);
     setTestEvent({
@@ -101,6 +111,7 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
       frameStyle: ch?.frameStyle || 'corsair',
       portraitPath: resolvePortraitPath(ch, bk.expressionTag),
       side: bk.commanderId || bk.factionId ? 'enemy' : 'ally',
+      framingJson,
     });
   };
 
@@ -155,6 +166,40 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
       setBusy(false);
     }
   };
+
+  const speakerFilterOptions = useMemo<GlassSelectOption[]>(() => {
+    return [
+      { value: 'all', label: 'All Speakers', dotColor: '#38bdf8' },
+      { value: 'ally', label: 'Ally XO (Global)', dotColor: '#34d399' },
+      ...commanders.map((c) => ({
+        value: String(c.commanderId),
+        label: `${c.rankAbbr ? `${c.rankAbbr}. ` : ''}${c.name}`,
+        dotColor: c.navyAccentColor || '#fbbf24',
+      })),
+    ];
+  }, [commanders]);
+
+  const barkCommanderOptions = useMemo<GlassSelectOption[]>(() => {
+    return [
+      { value: '', label: 'Ally XO / Global', dotColor: '#34d399' },
+      ...commanders.map((c) => ({
+        value: String(c.commanderId),
+        label: `${c.rankAbbr ? `${c.rankAbbr}. ` : ''}${c.name}`,
+        dotColor: c.navyAccentColor || '#fbbf24',
+      })),
+    ];
+  }, [commanders]);
+
+  const barkFactionOptions = useMemo<GlassSelectOption[]>(() => {
+    return [
+      { value: '', label: 'None / Match Commander', dotColor: '#64748b' },
+      ...nations.map((n) => ({
+        value: String(n.nationId),
+        label: n.name,
+        dotColor: n.accentColor || '#38bdf8',
+      })),
+    ];
+  }, [nations]);
 
   const inputCls =
     'h-8 px-2.5 rounded-lg bg-[#040814]/90 border border-white/10 focus:border-cyan-400/60 focus:outline-none text-xs text-slate-100';
@@ -212,20 +257,15 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
             <h3 className="font-display text-sm font-bold uppercase tracking-wider text-cyan-300">
               Bark Pool: {selectedTrigger}
             </h3>
-            <select
-              value={filterCommander}
-              onChange={(e) => setFilterCommander(e.target.value)}
-              className={inputCls}
-            >
-              <option value="all">All Speakers</option>
-              <option value="ally">Ally XO (Global)</option>
-              {commanders.map((c) => (
-                <option key={c.commanderId} value={c.commanderId}>
-                  {c.rankAbbr ? `${c.rankAbbr}. ` : ''}
-                  {c.name}
-                </option>
-              ))}
-            </select>
+            <div className="w-52">
+              <GlassSelect
+                value={filterCommander}
+                options={speakerFilterOptions}
+                onChange={setFilterCommander}
+                accent="cyan"
+                className="w-full"
+              />
+            </div>
           </div>
 
           <button
@@ -271,48 +311,37 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-6 gap-2.5">
-              <label className="sm:col-span-2 flex flex-col gap-1">
+              <div className="sm:col-span-2 flex flex-col gap-1">
                 <span className="text-[10px] font-mono uppercase text-slate-400">Commander (empty = Ally XO)</span>
-                <select
-                  value={editingBark.commanderId ?? ''}
-                  onChange={(e) =>
+                <GlassSelect
+                  value={editingBark.commanderId ? String(editingBark.commanderId) : ''}
+                  options={barkCommanderOptions}
+                  onChange={(val) =>
                     setEditingBark({
                       ...editingBark,
-                      commanderId: e.target.value ? Number(e.target.value) : null,
+                      commanderId: val ? Number(val) : null,
                     })
                   }
-                  className={inputCls}
-                >
-                  <option value="">Ally XO / Global</option>
-                  {commanders.map((c) => (
-                    <option key={c.commanderId} value={c.commanderId}>
-                      {c.rankAbbr ? `${c.rankAbbr}. ` : ''}
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  accent="cyan"
+                  className="w-full"
+                />
+              </div>
 
-              <label className="sm:col-span-2 flex flex-col gap-1">
+              <div className="sm:col-span-2 flex flex-col gap-1">
                 <span className="text-[10px] font-mono uppercase text-slate-400">Faction Override</span>
-                <select
-                  value={editingBark.factionId ?? ''}
-                  onChange={(e) =>
+                <GlassSelect
+                  value={editingBark.factionId ? String(editingBark.factionId) : ''}
+                  options={barkFactionOptions}
+                  onChange={(val) =>
                     setEditingBark({
                       ...editingBark,
-                      factionId: e.target.value ? Number(e.target.value) : null,
+                      factionId: val ? Number(val) : null,
                     })
                   }
-                  className={inputCls}
-                >
-                  <option value="">None / Match Commander</option>
-                  {nations.map((n) => (
-                    <option key={n.nationId} value={n.nationId}>
-                      {n.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  accent="amber"
+                  className="w-full"
+                />
+              </div>
 
               <label className="flex flex-col gap-1">
                 <span className="text-[10px] font-mono uppercase text-slate-400">Expression</span>

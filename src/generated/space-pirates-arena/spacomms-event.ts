@@ -96,8 +96,15 @@ side(optionalEncoding?:any):string|Uint8Array|null {
   return offset ? this.bb!.__string(this.bb_pos + offset, optionalEncoding) : null;
 }
 
+framingJson():string|null
+framingJson(optionalEncoding:flatbuffers.Encoding):string|Uint8Array|null
+framingJson(optionalEncoding?:any):string|Uint8Array|null {
+  const offset = this.bb!.__offset(this.bb_pos, 28);
+  return offset ? this.bb!.__string(this.bb_pos + offset, optionalEncoding) : null;
+}
+
 static startSPACommsEvent(builder:flatbuffers.Builder) {
-  builder.startObject(12);
+  builder.startObject(13);
 }
 
 static addEventId(builder:flatbuffers.Builder, eventId:bigint) {
@@ -148,12 +155,16 @@ static addSide(builder:flatbuffers.Builder, sideOffset:flatbuffers.Offset) {
   builder.addFieldOffset(11, sideOffset, 0);
 }
 
+static addFramingJson(builder:flatbuffers.Builder, framingJsonOffset:flatbuffers.Offset) {
+  builder.addFieldOffset(12, framingJsonOffset, 0);
+}
+
 static endSPACommsEvent(builder:flatbuffers.Builder):flatbuffers.Offset {
   const offset = builder.endObject();
   return offset;
 }
 
-static createSPACommsEvent(builder:flatbuffers.Builder, eventId:bigint, triggerKeyOffset:flatbuffers.Offset, characterId:number, expressionTagOffset:flatbuffers.Offset, dialogueTextOffset:flatbuffers.Offset, audioPathOffset:flatbuffers.Offset, priority:number, durationMs:number, characterNameOffset:flatbuffers.Offset, frameStyleOffset:flatbuffers.Offset, portraitPathOffset:flatbuffers.Offset, sideOffset:flatbuffers.Offset):flatbuffers.Offset {
+static createSPACommsEvent(builder:flatbuffers.Builder, eventId:bigint, triggerKeyOffset:flatbuffers.Offset, characterId:number, expressionTagOffset:flatbuffers.Offset, dialogueTextOffset:flatbuffers.Offset, audioPathOffset:flatbuffers.Offset, priority:number, durationMs:number, characterNameOffset:flatbuffers.Offset, frameStyleOffset:flatbuffers.Offset, portraitPathOffset:flatbuffers.Offset, sideOffset:flatbuffers.Offset, framingJsonOffset:flatbuffers.Offset):flatbuffers.Offset {
   SPACommsEvent.startSPACommsEvent(builder);
   SPACommsEvent.addEventId(builder, eventId);
   SPACommsEvent.addTriggerKey(builder, triggerKeyOffset);
@@ -167,6 +178,7 @@ static createSPACommsEvent(builder:flatbuffers.Builder, eventId:bigint, triggerK
   SPACommsEvent.addFrameStyle(builder, frameStyleOffset);
   SPACommsEvent.addPortraitPath(builder, portraitPathOffset);
   SPACommsEvent.addSide(builder, sideOffset);
+  SPACommsEvent.addFramingJson(builder, framingJsonOffset);
   return SPACommsEvent.endSPACommsEvent(builder);
 }
 }

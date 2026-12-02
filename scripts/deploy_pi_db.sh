@@ -69,6 +69,7 @@ ${PSQL_BASE} -d "${TARGET_DB}" -v ON_ERROR_STOP=1 -f "${REPO_ROOT}/backend/migra
 ${PSQL_BASE} -d "${TARGET_DB}" -v ON_ERROR_STOP=1 -f "${REPO_ROOT}/backend/migrations/003_campaign_narrative_schema.sql"
 ${PSQL_BASE} -d "${TARGET_DB}" -v ON_ERROR_STOP=1 -f "${REPO_ROOT}/backend/migrations/004_campaign_beta_seed.sql"
 ${PSQL_BASE} -d "${TARGET_DB}" -v ON_ERROR_STOP=1 -f "${REPO_ROOT}/backend/migrations/005_narrative_assets.sql"
+${PSQL_BASE} -d "${TARGET_DB}" -v ON_ERROR_STOP=1 -f "${REPO_ROOT}/backend/migrations/006_expression_framing.sql"
 
 if [[ "${HAS_LEGACY}" -eq 1 ]]; then
   echo "🔄 [4/6] Importing any extra players & SPA loadouts from legacy '${LEGACY_DB}'..."

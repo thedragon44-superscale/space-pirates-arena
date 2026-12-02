@@ -17,6 +17,7 @@ import {
   SPAUnitConfig,
 } from '../../../services/spaService';
 import { formatUnitClassName } from '../../../utils/unitFormatting';
+import { GlassSelect, GlassSelectOption } from '../../common/GlassSelect';
 import { IconArrowRight, IconPlus, IconTrash } from '../../common/TacticalIcons';
 import { MediaPickerModal } from './MediaPickerModal';
 
@@ -200,6 +201,60 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
     }
   };
 
+  const campaignOptions = useMemo<GlassSelectOption[]>(() => {
+    return snapshot.campaigns.map((c) => ({
+      value: String(c.id),
+      label: c.title,
+      badge: c.isOpenBeta ? 'Open Beta' : undefined,
+      dotColor: c.isOpenBeta ? '#34d399' : '#94a3b8',
+    }));
+  }, [snapshot.campaigns]);
+
+  const mapOptions = useMemo<GlassSelectOption[]>(() => {
+    return [
+      { value: '', label: 'Default Sector', dotColor: '#64748b' },
+      ...maps.map((m) => ({
+        value: String(m.id),
+        label: `#${m.id} · ${m.name}`,
+        dotColor: '#38bdf8',
+      })),
+    ];
+  }, [maps]);
+
+  const rulesetOptions = useMemo<GlassSelectOption[]>(() => {
+    return [
+      { value: '', label: 'Active Ruleset', dotColor: '#64748b' },
+      ...rulesets.map((rs) => ({
+        value: String(rs.rulesetId),
+        label: `#${rs.rulesetId} · ${rs.name}`,
+        dotColor: rs.isActive ? '#34d399' : '#fbbf24',
+      })),
+    ];
+  }, [rulesets]);
+
+  const commanderOptions = useMemo<GlassSelectOption[]>(() => {
+    return [
+      { value: '', label: 'Default AI', dotColor: '#64748b' },
+      ...commanders.map((c) => ({
+        value: String(c.commanderId),
+        label: `${c.rankAbbr ? `${c.rankAbbr}. ` : ''}${c.name}`,
+        sublabel: c.navyName || 'AI Commander',
+        dotColor: c.navyAccentColor || '#fbbf24',
+      })),
+    ];
+  }, [commanders]);
+
+  const cutsceneOptions = useMemo<GlassSelectOption[]>(() => {
+    return [
+      { value: '', label: 'None', dotColor: '#64748b' },
+      ...snapshot.cutscenes.map((cs) => ({
+        value: String(cs.id),
+        label: `#${cs.id} · ${cs.title}`,
+        dotColor: '#a855f7',
+      })),
+    ];
+  }, [snapshot.cutscenes]);
+
   const inputCls =
     'h-8 px-2.5 rounded-lg bg-[#040814]/90 border border-white/10 focus:border-amber-400/60 focus:outline-none text-xs text-slate-100';
 
@@ -208,26 +263,24 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
       {/* Left: Campaign & 5-Mission List */}
       <div className="lg:col-span-4 glass-panel rounded-2xl p-4 flex flex-col gap-3">
         <div className="flex items-center justify-between gap-2 border-b border-white/[0.08] pb-2">
-          <select
-            value={selectedCampaign?.id || ''}
-            onChange={(e) => {
-              const cid = Number(e.target.value);
-              setSelectedCampaignId(cid);
-              const camp = snapshot.campaigns.find((c) => c.id === cid);
-              setSelectedMissionId(camp?.missions[0]?.id || 0);
-            }}
-            className={`${inputCls} flex-1`}
-          >
-            {snapshot.campaigns.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.title} {c.isOpenBeta ? '(Open Beta)' : ''}
-              </option>
-            ))}
-          </select>
+          <div className="flex-1 min-w-0">
+            <GlassSelect
+              value={selectedCampaign ? String(selectedCampaign.id) : ''}
+              options={campaignOptions}
+              onChange={(val) => {
+                const cid = Number(val);
+                setSelectedCampaignId(cid);
+                const camp = snapshot.campaigns.find((c) => c.id === cid);
+                setSelectedMissionId(camp?.missions[0]?.id || 0);
+              }}
+              accent="amber"
+              className="w-full"
+            />
+          </div>
           <button
             type="button"
             onClick={startNewMission}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-500/20 border border-emerald-400/45 text-emerald-200 text-[10px] font-mono font-bold uppercase cursor-pointer"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-500/20 border border-emerald-400/45 text-emerald-200 text-[10px] font-mono font-bold uppercase cursor-pointer shrink-0"
           >
             <IconPlus size={11} /> Mission
           </button>
@@ -375,105 +428,66 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
               </label>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <label className="flex flex-col gap-1">
+                <div className="flex flex-col gap-1">
                   <span className="text-[10px] font-mono uppercase text-slate-400">Arena Map</span>
-                  <select
-                    value={draft.mapId ?? ''}
-                    onChange={(e) =>
-                      setDraft({ ...draft, mapId: e.target.value ? Number(e.target.value) : null })
-                    }
-                    className={inputCls}
-                  >
-                    <option value="">Default Sector</option>
-                    {maps.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        #{m.id} · {m.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                  <GlassSelect
+                    value={draft.mapId ? String(draft.mapId) : ''}
+                    options={mapOptions}
+                    onChange={(val) => setDraft({ ...draft, mapId: val ? Number(val) : null })}
+                    accent="sky"
+                    className="w-full"
+                  />
+                </div>
 
-                <label className="flex flex-col gap-1">
+                <div className="flex flex-col gap-1">
                   <span className="text-[10px] font-mono uppercase text-slate-400">Ruleset Profile</span>
-                  <select
-                    value={draft.rulesetId ?? ''}
-                    onChange={(e) =>
-                      setDraft({ ...draft, rulesetId: e.target.value ? Number(e.target.value) : null })
-                    }
-                    className={inputCls}
-                  >
-                    <option value="">Active Ruleset</option>
-                    {rulesets.map((rs) => (
-                      <option key={rs.rulesetId} value={rs.rulesetId}>
-                        #{rs.rulesetId} · {rs.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                  <GlassSelect
+                    value={draft.rulesetId ? String(draft.rulesetId) : ''}
+                    options={rulesetOptions}
+                    onChange={(val) => setDraft({ ...draft, rulesetId: val ? Number(val) : null })}
+                    accent="emerald"
+                    className="w-full"
+                  />
+                </div>
 
-                <label className="flex flex-col gap-1">
+                <div className="flex flex-col gap-1">
                   <span className="text-[10px] font-mono uppercase text-slate-400">Enemy AI Commander</span>
-                  <select
-                    value={draft.enemyCommanderId ?? ''}
-                    onChange={(e) =>
-                      setDraft({
-                        ...draft,
-                        enemyCommanderId: e.target.value ? Number(e.target.value) : null,
-                      })
+                  <GlassSelect
+                    value={draft.enemyCommanderId ? String(draft.enemyCommanderId) : ''}
+                    options={commanderOptions}
+                    onChange={(val) =>
+                      setDraft({ ...draft, enemyCommanderId: val ? Number(val) : null })
                     }
-                    className={inputCls}
-                  >
-                    <option value="">Default AI</option>
-                    {commanders.map((c) => (
-                      <option key={c.commanderId} value={c.commanderId}>
-                        {c.rankAbbr ? `${c.rankAbbr}. ` : ''}
-                        {c.name} ({c.navyName || 'AI'})
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                    accent="amber"
+                    className="w-full"
+                  />
+                </div>
 
-                <label className="flex flex-col gap-1">
+                <div className="flex flex-col gap-1">
                   <span className="text-[10px] font-mono uppercase text-slate-400">Pre-Match Cutscene</span>
-                  <select
-                    value={draft.preCutsceneId ?? ''}
-                    onChange={(e) =>
-                      setDraft({
-                        ...draft,
-                        preCutsceneId: e.target.value ? Number(e.target.value) : null,
-                      })
+                  <GlassSelect
+                    value={draft.preCutsceneId ? String(draft.preCutsceneId) : ''}
+                    options={cutsceneOptions}
+                    onChange={(val) =>
+                      setDraft({ ...draft, preCutsceneId: val ? Number(val) : null })
                     }
-                    className={inputCls}
-                  >
-                    <option value="">None</option>
-                    {snapshot.cutscenes.map((cs) => (
-                      <option key={cs.id} value={cs.id}>
-                        #{cs.id} · {cs.title}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                    accent="cyan"
+                    className="w-full"
+                  />
+                </div>
 
-                <label className="flex flex-col gap-1">
+                <div className="flex flex-col gap-1">
                   <span className="text-[10px] font-mono uppercase text-slate-400">Post-Victory Cutscene</span>
-                  <select
-                    value={draft.postCutsceneId ?? ''}
-                    onChange={(e) =>
-                      setDraft({
-                        ...draft,
-                        postCutsceneId: e.target.value ? Number(e.target.value) : null,
-                      })
+                  <GlassSelect
+                    value={draft.postCutsceneId ? String(draft.postCutsceneId) : ''}
+                    options={cutsceneOptions}
+                    onChange={(val) =>
+                      setDraft({ ...draft, postCutsceneId: val ? Number(val) : null })
                     }
-                    className={inputCls}
-                  >
-                    <option value="">None</option>
-                    {snapshot.cutscenes.map((cs) => (
-                      <option key={cs.id} value={cs.id}>
-                        #{cs.id} · {cs.title}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                    accent="cyan"
+                    className="w-full"
+                  />
+                </div>
 
                 <label className="flex flex-col gap-1">
                   <span className="text-[10px] font-mono uppercase text-purple-300">Battle Music Track</span>

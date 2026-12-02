@@ -270,6 +270,7 @@ table SPACommsEvent {
   frame_style: string;
   portrait_path: string;
   side: string;
+  framing_json: string;
 }
 
 table SPAServerState {

@@ -13,10 +13,23 @@ import {
   adminSaveCharacter,
   adminSaveExpression,
 } from '../../../services/campaignAdminService';
-import { NarrativeCharacter } from '../../../services/campaignService';
+import {
+  ExpressionFramingConfig,
+  NarrativeCharacter,
+  NarrativeExpression,
+  SpriteFraming,
+} from '../../../services/campaignService';
 import { LoreNation } from '../../../services/spaService';
 import { resolveNarrativeMediaUrl } from '../../../utils/mediaUrl';
-import { FACTION_FRAME_THEMES, getFactionTheme, resolvePortraitPath } from '../../campaign/factionStyles';
+import {
+  FACTION_FRAME_THEMES,
+  buildSpriteTransformStyle,
+  defaultSpriteFraming,
+  getFactionTheme,
+  mergeSpriteFraming,
+  resolvePortraitPath,
+} from '../../campaign/factionStyles';
+import { GlassSelect, GlassSelectOption } from '../../common/GlassSelect';
 import { IconPlus, IconTrash } from '../../common/TacticalIcons';
 import { AssetDropzone } from './AssetDropzone';
 import { MediaPickerModal } from './MediaPickerModal';
@@ -62,9 +75,26 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
     selectedChar?.portraitBasePath || ''
   );
 
-  // New expression fields
-  const [exprTag, setExprTag] = useState<string>('neutral');
-  const [exprPath, setExprPath] = useState<string>('');
+  // Expression editor fields (including per-sprite framing for Full-Stage & Comms-HUD)
+  const [exprTag, setExprTag] = useState<string>(
+    selectedChar?.expressions[0]?.expressionTag || 'neutral'
+  );
+  const [exprPath, setExprPath] = useState<string>(
+    selectedChar?.expressions[0]?.spritePath || ''
+  );
+  const [stageFraming, setStageFraming] = useState<SpriteFraming>(() =>
+    mergeSpriteFraming(
+      defaultSpriteFraming(false),
+      selectedChar?.expressions[0]?.framingJson?.stage
+    )
+  );
+  const [commsFraming, setCommsFraming] = useState<SpriteFraming>(() =>
+    mergeSpriteFraming(
+      defaultSpriteFraming(false),
+      selectedChar?.expressions[0]?.framingJson?.comms
+    )
+  );
+  const [framingTab, setFramingTab] = useState<'comms' | 'stage'>('comms');
   const [pickerOpen, setPickerOpen] = useState<'portrait' | 'voice' | null>(null);
   const [voiceAssets, setVoiceAssets] = useState<NarrativeAsset[]>([]);
 
@@ -81,6 +111,21 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
     void loadVoiceAssets();
   }, [loadVoiceAssets]);
 
+  const loadExpressionIntoEditor = (ex: NarrativeExpression | null) => {
+    if (!ex) {
+      setExprTag('neutral');
+      setExprPath('');
+      setStageFraming(defaultSpriteFraming(false));
+      setCommsFraming(defaultSpriteFraming(false));
+      return;
+    }
+    setExprTag(ex.expressionTag);
+    setExprPath(ex.spritePath);
+    const cfg = (ex.framingJson || {}) as ExpressionFramingConfig;
+    setStageFraming(mergeSpriteFraming(defaultSpriteFraming(false), cfg.stage));
+    setCommsFraming(mergeSpriteFraming(defaultSpriteFraming(false), cfg.comms));
+  };
+
   const selectCharacter = (c: NarrativeCharacter | null) => {
     if (!c) {
       setSelectedCharId(0);
@@ -90,6 +135,7 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
       setFrameStyle('corsair');
       setVoiceProfile('standard_radio');
       setPortraitBasePath('/portraits/');
+      loadExpressionIntoEditor(null);
       return;
     }
     setSelectedCharId(c.id);
@@ -99,6 +145,7 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
     setFrameStyle(c.frameStyle || 'corsair');
     setVoiceProfile(c.voiceProfile || 'standard_radio');
     setPortraitBasePath(c.portraitBasePath || '');
+    loadExpressionIntoEditor(c.expressions[0] || null);
     setMsg(null);
     setErr(null);
   };
@@ -151,15 +198,70 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
         characterId: selectedChar.id,
         expressionTag: exprTag.trim().toLowerCase(),
         spritePath: exprPath.trim(),
+        framingJson: {
+          stage: {
+            scale: Number(stageFraming.scale.toFixed(2)),
+            offsetX: Math.round(stageFraming.offsetX),
+            offsetY: Math.round(stageFraming.offsetY),
+            flipX: Boolean(stageFraming.flipX),
+          },
+          comms: {
+            scale: Number(commsFraming.scale.toFixed(2)),
+            offsetX: Math.round(commsFraming.offsetX),
+            offsetY: Math.round(commsFraming.offsetY),
+            flipX: Boolean(commsFraming.flipX),
+          },
+        },
       });
       onSnapshotUpdated(res.snapshot);
-      setMsg(`Saved expression "${exprTag.trim()}".`);
+      setMsg(`Saved expression "${exprTag.trim()}" with Stage & Comms-HUD framing.`);
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Failed to save expression');
     } finally {
       setBusy(false);
     }
   };
+
+  const activeFraming = framingTab === 'comms' ? commsFraming : stageFraming;
+  const setActiveFraming = (patch: Partial<SpriteFraming>) => {
+    if (framingTab === 'comms') {
+      setCommsFraming((prev) => ({ ...prev, ...patch }));
+    } else {
+      setStageFraming((prev) => ({ ...prev, ...patch }));
+    }
+  };
+
+  const hasCustomFraming = (cfg?: ExpressionFramingConfig): boolean => {
+    if (!cfg) return false;
+    const check = (f?: Partial<SpriteFraming>) =>
+      Boolean(
+        f &&
+          ((typeof f.scale === 'number' && Math.abs(f.scale - 1) > 0.01) ||
+            (typeof f.offsetX === 'number' && Math.abs(f.offsetX) > 0) ||
+            (typeof f.offsetY === 'number' && Math.abs(f.offsetY) > 0) ||
+            Boolean(f.flipX))
+      );
+    return check(cfg.stage) || check(cfg.comms);
+  };
+
+  const factionOptions = useMemo<GlassSelectOption[]>(() => {
+    return [
+      { value: '', label: 'Free Corsair / Neutral', dotColor: '#34d399' },
+      ...nations.map((n) => ({
+        value: String(n.nationId),
+        label: n.name,
+        dotColor: n.accentColor || '#38bdf8',
+      })),
+    ];
+  }, [nations]);
+
+  const frameStyleOptions = useMemo<GlassSelectOption[]>(() => {
+    return FRAME_STYLES.map((st) => ({
+      value: st,
+      label: `${FACTION_FRAME_THEMES[st].label} (${st})`,
+      dotColor: FACTION_FRAME_THEMES[st].accentHex,
+    }));
+  }, []);
 
   const inputCls =
     'h-8 px-2.5 rounded-lg bg-[#040814]/90 border border-white/10 focus:border-amber-400/60 focus:outline-none text-xs text-slate-100';
@@ -264,27 +366,26 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
               <span className="text-[10px] font-mono uppercase text-slate-400">Display Name</span>
               <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Capt. Mara Vey" className={inputCls} />
             </label>
-            <label className="flex flex-col gap-1">
+            <div className="flex flex-col gap-1">
               <span className="text-[10px] font-mono uppercase text-slate-400">Faction (Lore Nation)</span>
-              <select value={factionId} onChange={(e) => setFactionId(e.target.value)} className={inputCls}>
-                <option value="">Free Corsair / Neutral</option>
-                {nations.map((n) => (
-                  <option key={n.nationId} value={n.nationId}>
-                    {n.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="flex flex-col gap-1">
+              <GlassSelect
+                value={factionId}
+                options={factionOptions}
+                onChange={setFactionId}
+                accent="amber"
+                className="w-full"
+              />
+            </div>
+            <div className="flex flex-col gap-1">
               <span className="text-[10px] font-mono uppercase text-slate-400">Frame Style</span>
-              <select value={frameStyle} onChange={(e) => setFrameStyle(e.target.value)} className={inputCls}>
-                {FRAME_STYLES.map((st) => (
-                  <option key={st} value={st}>
-                    {FACTION_FRAME_THEMES[st].label} ({st})
-                  </option>
-                ))}
-              </select>
-            </label>
+              <GlassSelect
+                value={frameStyle}
+                options={frameStyleOptions}
+                onChange={setFrameStyle}
+                accent="amber"
+                className="w-full"
+              />
+            </div>
             <label className="flex flex-col gap-1">
               <span className="text-[10px] font-mono uppercase text-slate-400">Voice Profile</span>
               <input
@@ -314,38 +415,59 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
             </h3>
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              {selectedChar.expressions.map((ex) => (
-                <div
-                  key={ex.id}
-                  className="rounded-xl border border-white/10 bg-[#040814]/80 p-2 flex flex-col gap-1.5"
-                >
-                  <div className="aspect-[5/6] rounded-lg overflow-hidden bg-black/40 border border-white/5">
-                    {ex.spritePath && (
-                      <img
-                        src={resolveNarrativeMediaUrl(ex.spritePath)}
-                        alt={ex.expressionTag}
-                        className="w-full h-full object-cover"
-                      />
-                    )}
+              {selectedChar.expressions.map((ex) => {
+                const isEditing =
+                  ex.expressionTag.toLowerCase().trim() === exprTag.toLowerCase().trim();
+                const thumbFraming = mergeSpriteFraming(
+                  defaultSpriteFraming(false),
+                  ex.framingJson?.stage
+                );
+                const framed = hasCustomFraming(ex.framingJson);
+                return (
+                  <div
+                    key={ex.id}
+                    onClick={() => loadExpressionIntoEditor(ex)}
+                    className={`rounded-xl border p-2 flex flex-col gap-1.5 cursor-pointer transition ${
+                      isEditing
+                        ? 'bg-emerald-500/12 border-emerald-400/70'
+                        : 'bg-[#040814]/80 border-white/10 hover:border-white/25'
+                    }`}
+                  >
+                    <div className="relative aspect-[5/6] rounded-lg overflow-hidden bg-black/40 border border-white/5">
+                      {ex.spritePath && (
+                        <img
+                          src={resolveNarrativeMediaUrl(ex.spritePath)}
+                          alt={ex.expressionTag}
+                          style={buildSpriteTransformStyle(thumbFraming)}
+                          className="w-full h-full object-cover object-top"
+                        />
+                      )}
+                      {framed && (
+                        <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-black/75 border border-cyan-400/50 text-[8px] font-mono font-bold uppercase text-cyan-200">
+                          Framed
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="font-mono text-[11px] font-bold text-cyan-200 uppercase truncate">
+                        {ex.expressionTag}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={async (e) => {
+                          e.stopPropagation();
+                          const res = await adminDeleteExpression(ex.id);
+                          onSnapshotUpdated(res.snapshot);
+                        }}
+                        className="text-rose-300 hover:text-rose-200 cursor-pointer"
+                        title="Delete expression"
+                      >
+                        <IconTrash size={11} />
+                      </button>
+                    </div>
                   </div>
-                  <div className="flex items-center justify-between gap-1">
-                    <span className="font-mono text-[11px] font-bold text-cyan-200 uppercase truncate">
-                      {ex.expressionTag}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        const res = await adminDeleteExpression(ex.id);
-                        onSnapshotUpdated(res.snapshot);
-                      }}
-                      className="text-rose-300 hover:text-rose-200 cursor-pointer"
-                      title="Delete expression"
-                    >
-                      <IconTrash size={11} />
-                    </button>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
 
             <div className="pt-2 border-t border-white/[0.07] grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
@@ -386,8 +508,236 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
                 onClick={handleAddExpression}
                 className="sm:col-span-2 h-8 rounded-lg bg-emerald-400 hover:bg-emerald-300 disabled:opacity-40 text-slate-950 font-display text-xs font-bold uppercase cursor-pointer"
               >
-                Upsert Expr
+                Save Expr
               </button>
+            </div>
+
+            {/* Interactive Per-Sprite Framing Editor (Comms-HUD Corner Crop + Full-Stage Default) */}
+            <div className="rounded-xl border border-cyan-400/25 bg-[#040917]/90 p-3 flex flex-col gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] pb-2">
+                <div>
+                  <div className="font-display text-xs font-bold uppercase tracking-wider text-cyan-200">
+                    Sprite Framing · &quot;{exprTag || 'neutral'}&quot;
+                  </div>
+                  <div className="text-[10px] font-mono text-slate-400">
+                    Frame head-and-shoulders for the compact Comms-HUD corner box or full-body default for cutscenes using the same sprite file.
+                  </div>
+                </div>
+                <div className="inline-flex rounded-lg overflow-hidden border border-white/15 text-[10px] font-mono">
+                  <button
+                    type="button"
+                    onClick={() => setFramingTab('comms')}
+                    className={`px-2.5 py-1 uppercase cursor-pointer ${
+                      framingTab === 'comms'
+                        ? 'bg-emerald-400 text-slate-950 font-bold'
+                        : 'bg-white/5 text-slate-300'
+                    }`}
+                  >
+                    Comms-HUD Crop
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFramingTab('stage')}
+                    className={`px-2.5 py-1 uppercase cursor-pointer ${
+                      framingTab === 'stage'
+                        ? 'bg-cyan-400 text-slate-950 font-bold'
+                        : 'bg-white/5 text-slate-300'
+                    }`}
+                  >
+                    Full-Stage Default
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
+                {/* Live Side-by-Side Previews */}
+                <div className="md:col-span-5 flex items-end justify-center gap-3 p-2.5 rounded-xl bg-black/40 border border-white/10">
+                  {/* Comms-HUD Corner Window Mockup */}
+                  <button
+                    type="button"
+                    onClick={() => setFramingTab('comms')}
+                    className={`flex flex-col items-center gap-1 p-1.5 rounded-lg border transition cursor-pointer ${
+                      framingTab === 'comms'
+                        ? 'border-emerald-400/80 bg-emerald-500/10'
+                        : 'border-white/10 bg-white/[0.02] hover:border-white/25'
+                    }`}
+                  >
+                    <div
+                      className={`w-16 h-20 rounded-lg overflow-hidden border bg-[#060c1a] ${
+                        getFactionTheme(frameStyle).borderClass
+                      }`}
+                    >
+                      {exprPath ? (
+                        <img
+                          src={resolveNarrativeMediaUrl(exprPath)}
+                          alt="Comms-HUD framing preview"
+                          style={buildSpriteTransformStyle(commsFraming)}
+                          className="w-full h-full object-cover object-top"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center text-[9px] font-mono text-slate-500">
+                          HUD
+                        </div>
+                      )}
+                    </div>
+                    <span className="text-[9px] font-mono uppercase text-emerald-200">
+                      Comms-HUD
+                    </span>
+                  </button>
+
+                  {/* Full-Stage Cutscene Frame Mockup */}
+                  <button
+                    type="button"
+                    onClick={() => setFramingTab('stage')}
+                    className={`flex flex-col items-center gap-1 p-1.5 rounded-lg border transition cursor-pointer ${
+                      framingTab === 'stage'
+                        ? 'border-cyan-400/80 bg-cyan-500/10'
+                        : 'border-white/10 bg-white/[0.02] hover:border-white/25'
+                    }`}
+                  >
+                    <div
+                      className={`w-28 h-36 rounded-lg overflow-hidden border bg-[#060c1a] ${
+                        getFactionTheme(frameStyle).borderClass
+                      }`}
+                    >
+                      {exprPath ? (
+                        <img
+                          src={resolveNarrativeMediaUrl(exprPath)}
+                          alt="Full-Stage framing preview"
+                          style={buildSpriteTransformStyle(stageFraming)}
+                          className="w-full h-full object-cover object-top"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center text-[9px] font-mono text-slate-500">
+                          STAGE
+                        </div>
+                      )}
+                    </div>
+                    <span className="text-[9px] font-mono uppercase text-cyan-200">
+                      Full-Stage
+                    </span>
+                  </button>
+                </div>
+
+                {/* Sliders + Presets */}
+                <div className="md:col-span-7 flex flex-col gap-2">
+                  <label className="flex flex-col gap-0.5">
+                    <div className="flex justify-between text-[10px] font-mono text-slate-300">
+                      <span>Scale (Zoom)</span>
+                      <span className="text-cyan-300">{activeFraming.scale.toFixed(2)}x</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.5}
+                      max={3.0}
+                      step={0.05}
+                      value={activeFraming.scale}
+                      onChange={(e) => setActiveFraming({ scale: Number(e.target.value) })}
+                      className="w-full accent-cyan-400 cursor-pointer"
+                    />
+                  </label>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <label className="flex flex-col gap-0.5">
+                      <div className="flex justify-between text-[10px] font-mono text-slate-300">
+                        <span>X Offset</span>
+                        <span className="text-cyan-300">{Math.round(activeFraming.offsetX)}%</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={-100}
+                        max={100}
+                        step={1}
+                        value={Math.round(activeFraming.offsetX)}
+                        onChange={(e) => setActiveFraming({ offsetX: Number(e.target.value) })}
+                        className="w-full accent-cyan-400 cursor-pointer"
+                      />
+                    </label>
+
+                    <label className="flex flex-col gap-0.5">
+                      <div className="flex justify-between text-[10px] font-mono text-slate-300">
+                        <span>Y Offset</span>
+                        <span className="text-cyan-300">{Math.round(activeFraming.offsetY)}%</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={-100}
+                        max={100}
+                        step={1}
+                        value={Math.round(activeFraming.offsetY)}
+                        onChange={(e) => setActiveFraming({ offsetY: Number(e.target.value) })}
+                        className="w-full accent-cyan-400 cursor-pointer"
+                      />
+                    </label>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setActiveFraming({ flipX: !activeFraming.flipX })}
+                      className={`px-2.5 py-1 rounded-lg border text-[10px] font-mono font-bold uppercase cursor-pointer ${
+                        activeFraming.flipX
+                          ? 'bg-amber-400/20 border-amber-400/65 text-amber-200'
+                          : 'bg-white/5 border-white/15 text-slate-300 hover:bg-white/10'
+                      }`}
+                    >
+                      ⇄ Flip {activeFraming.flipX ? 'ON' : 'OFF'}
+                    </button>
+
+                    {framingTab === 'comms' ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setActiveFraming({ scale: 1.9, offsetX: 0, offsetY: 34 })
+                          }
+                          className="px-2 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/40 text-emerald-200 text-[10px] font-mono cursor-pointer"
+                        >
+                          Full-Body → Headshot
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setActiveFraming({ scale: 1.35, offsetX: 0, offsetY: 16 })
+                          }
+                          className="px-2 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/15 text-slate-200 text-[10px] font-mono cursor-pointer"
+                        >
+                          Chest Bust
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setActiveFraming({ scale: 1.15, offsetX: 0, offsetY: 8 })
+                          }
+                          className="px-2 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/40 text-cyan-200 text-[10px] font-mono cursor-pointer"
+                        >
+                          3/4 Standing
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setActiveFraming({ scale: 1.45, offsetX: 0, offsetY: 22 })
+                          }
+                          className="px-2 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/15 text-slate-200 text-[10px] font-mono cursor-pointer"
+                        >
+                          Dramatic Close-Up
+                        </button>
+                      </>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => setActiveFraming(defaultSpriteFraming(false))}
+                      className="px-2 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/15 text-slate-400 text-[10px] font-mono cursor-pointer"
+                    >
+                      Reset
+                    </button>
+                  </div>
+                </div>
+              </div>
             </div>
 
             <div className="pt-2 border-t border-white/[0.06]">

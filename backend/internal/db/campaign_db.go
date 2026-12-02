@@ -69,7 +69,7 @@ func LoadCampaignCache() error {
 
 	// 2. Expressions
 	exprRows, err := Conn.Query(`
-		SELECT id, character_id, expression_tag, sprite_path, created_at
+		SELECT id, character_id, expression_tag, sprite_path, COALESCE(framing_json, '{}'::jsonb), created_at
 		FROM narrative_expressions
 		ORDER BY character_id ASC, expression_tag ASC
 	`)
@@ -80,9 +80,14 @@ func LoadCampaignCache() error {
 
 	for exprRows.Next() {
 		var e models.NarrativeExpression
-		if err := exprRows.Scan(&e.ID, &e.CharacterID, &e.ExpressionTag, &e.SpritePath, &e.CreatedAt); err != nil {
+		var framingRaw []byte
+		if err := exprRows.Scan(&e.ID, &e.CharacterID, &e.ExpressionTag, &e.SpritePath, &framingRaw, &e.CreatedAt); err != nil {
 			return fmt.Errorf("scan narrative_expressions: %w", err)
 		}
+		if len(framingRaw) == 0 {
+			framingRaw = []byte("{}")
+		}
+		e.FramingJSON = json.RawMessage(append([]byte(nil), framingRaw...))
 		if idx, ok := charIdxByID[e.CharacterID]; ok {
 			chars[idx].Expressions = append(chars[idx].Expressions, e)
 		}
@@ -575,14 +580,19 @@ func UpsertNarrativeExpression(e *models.NarrativeExpression) (int, error) {
 	if e.CharacterID <= 0 || e.ExpressionTag == "" {
 		return 0, errors.New("characterId and expressionTag are required")
 	}
+	framingStr := string(e.FramingJSON)
+	if strings.TrimSpace(framingStr) == "" || !json.Valid([]byte(framingStr)) {
+		framingStr = "{}"
+	}
 	var id int
 	err := Conn.QueryRow(`
-		INSERT INTO narrative_expressions (character_id, expression_tag, sprite_path)
-		VALUES ($1, $2, $3)
+		INSERT INTO narrative_expressions (character_id, expression_tag, sprite_path, framing_json)
+		VALUES ($1, $2, $3, $4::jsonb)
 		ON CONFLICT (character_id, expression_tag) DO UPDATE SET
-			sprite_path = EXCLUDED.sprite_path
+			sprite_path = EXCLUDED.sprite_path,
+			framing_json = EXCLUDED.framing_json
 		RETURNING id
-	`, e.CharacterID, e.ExpressionTag, strings.TrimSpace(e.SpritePath)).Scan(&id)
+	`, e.CharacterID, e.ExpressionTag, strings.TrimSpace(e.SpritePath), framingStr).Scan(&id)
 	if err != nil {
 		return 0, err
 	}

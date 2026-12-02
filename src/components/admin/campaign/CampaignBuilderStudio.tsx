@@ -43,7 +43,7 @@ export const CampaignBuilderStudio: React.FC<CampaignBuilderStudioProps> = ({
   onExit,
   onLaunchTestMission,
 }) => {
-  const [panel, setPanel] = useState<BuilderPanel>('missions');
+  const [panel, setPanel] = useState<BuilderPanel>('cast');
   const [snapshot, setSnapshot] = useState<CampaignAdminSnapshot | null>(null);
   const [media, setMedia] = useState<StudioMediaListing>({ portraits: [], audioFiles: [] });
   const [spaConfig, setSpaConfig] = useState<SPAAdminConfigResponse | null>(null);

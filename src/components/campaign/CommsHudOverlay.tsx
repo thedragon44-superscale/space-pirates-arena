@@ -8,7 +8,11 @@ import React, { useEffect, useRef, useState } from 'react';
 import { narrativeAudio } from '../../audio/narrativeAudio';
 import { SPACommsEventSnapshot } from '../../parsers/spacePiratesArenaCodec';
 import { resolveNarrativeMediaUrl } from '../../utils/mediaUrl';
-import { getFactionTheme } from './factionStyles';
+import {
+  buildSpriteTransformStyle,
+  getFactionTheme,
+  parseCommsFramingJson,
+} from './factionStyles';
 
 export interface CommsHudOverlayProps {
   incomingEvent: SPACommsEventSnapshot | null;
@@ -83,6 +87,7 @@ export const CommsHudOverlay: React.FC<CommsHudOverlayProps> = ({
 
   const theme = getFactionTheme(activeEvent.frameStyle);
   const isEnemy = activeEvent.side === 'enemy';
+  const portraitFraming = parseCommsFramingJson(activeEvent.framingJson, isEnemy);
 
   return (
     <div
@@ -106,7 +111,8 @@ export const CommsHudOverlay: React.FC<CommsHudOverlayProps> = ({
               <img
                 src={resolveNarrativeMediaUrl(activeEvent.portraitPath)}
                 alt={activeEvent.characterName}
-                className={`w-full h-full object-cover ${isEnemy ? '-scale-x-100' : ''}`}
+                className="w-full h-full object-cover object-top"
+                style={buildSpriteTransformStyle(portraitFraming)}
                 draggable={false}
               />
             ) : (

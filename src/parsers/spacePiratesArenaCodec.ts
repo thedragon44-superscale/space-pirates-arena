@@ -194,6 +194,7 @@ export interface SPACommsEventSnapshot {
   frameStyle: string;
   portraitPath: string;
   side: 'ally' | 'enemy' | string;
+  framingJson?: string;
 }
 
 export interface SPAServerStateSnapshot {
@@ -447,6 +448,7 @@ export function decodeSPAServerState(
         frameStyle: ce.frameStyle() || 'corsair',
         portraitPath: ce.portraitPath() || '',
         side: ce.side() || 'ally',
+        framingJson: ce.framingJson() || '',
       };
     }
 

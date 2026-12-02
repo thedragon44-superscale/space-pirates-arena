@@ -2,7 +2,7 @@
 // Panel 2 of Admin Campaign Builder: Cutscene Sequencer
 // Edit ordered beats, speaker side, expressions, dialogue, audio, and stage cues
 // with LIVE PREVIEW powered by the real FullStageCutsceneOverlay.
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { narrativeAudio } from '../../../audio/narrativeAudio';
 import {
   CampaignAdminSnapshot,
@@ -11,8 +11,14 @@ import {
   adminDeleteCutscene,
   adminSaveCutscene,
 } from '../../../services/campaignAdminService';
-import { Cutscene, CutsceneBeat } from '../../../services/campaignService';
+import { Cutscene, CutsceneBeat, CutsceneStageCue, SpriteFraming } from '../../../services/campaignService';
 import { FullStageCutsceneOverlay } from '../../campaign/FullStageCutsceneOverlay';
+import {
+  getFactionTheme,
+  mergeSpriteFraming,
+  resolveExpressionFraming,
+} from '../../campaign/factionStyles';
+import { GlassSelect, GlassSelectOption } from '../../common/GlassSelect';
 import { IconPlus, IconTrash } from '../../common/TacticalIcons';
 import { MediaPickerModal } from './MediaPickerModal';
 
@@ -39,6 +45,7 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
   const [draft, setDraft] = useState<Cutscene | null>(null);
   const [cueTextByIdx, setCueTextByIdx] = useState<Record<number, string>>({});
   const [previewOpen, setPreviewOpen] = useState<boolean>(false);
+  const [previewStartBeatIdx, setPreviewStartBeatIdx] = useState<number>(0);
   const [pickerTarget, setPickerTarget] = useState<
     | null
     | { kind: 'backdrop' }
@@ -93,6 +100,65 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
     setCueTextByIdx({ 0: '{}' });
     setMsg(null);
     setErr(null);
+  };
+
+  const parseCueObject = (raw?: string): CutsceneStageCue => {
+    try {
+      const parsed = JSON.parse(raw || '{}');
+      return parsed && typeof parsed === 'object' ? (parsed as CutsceneStageCue) : {};
+    } catch {
+      return {};
+    }
+  };
+
+  const updateBeatFraming = (beatIdx: number, side: 'left' | 'right', framing: SpriteFraming) => {
+    const key = side === 'left' ? 'leftFraming' : 'rightFraming';
+    const nextCue: CutsceneStageCue = {
+      ...parseCueObject(cueTextByIdx[beatIdx]),
+      [key]: {
+        scale: Number(framing.scale.toFixed(2)),
+        offsetX: Math.round(framing.offsetX),
+        offsetY: Math.round(framing.offsetY),
+        flipX: Boolean(framing.flipX),
+      },
+    };
+    const serialized = JSON.stringify(nextCue);
+    setCueTextByIdx((prev) => ({ ...prev, [beatIdx]: serialized }));
+    setDraft((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        beats: prev.beats.map((b, i) => (i === beatIdx ? { ...b, stageCueJson: nextCue } : b)),
+      };
+    });
+  };
+
+  const toggleBeatFlip = (beatIdx: number, side: 'left' | 'right') => {
+    if (!draft) return;
+    const beat = draft.beats[beatIdx];
+    if (!beat) return;
+    const charId = side === 'left' ? beat.leftCharacterId : beat.rightCharacterId;
+    const exprTag = side === 'left' ? beat.leftExpression : beat.rightExpression;
+    const ch = snapshot.characters.find((c) => c.id === charId) || null;
+    const cue = parseCueObject(cueTextByIdx[beatIdx]);
+    const current = mergeSpriteFraming(
+      resolveExpressionFraming(ch, exprTag, 'stage', side === 'right'),
+      side === 'left' ? cue.leftFraming : cue.rightFraming
+    );
+    updateBeatFraming(beatIdx, side, { ...current, flipX: !current.flipX });
+  };
+
+  const formatFramingSummary = (cue: CutsceneStageCue): string | null => {
+    const parts: string[] = [];
+    if (cue.leftFraming) {
+      const f = cue.leftFraming;
+      parts.push(`L ${f.scale ?? 1}x${f.flipX ? ' ⇄' : ''}`);
+    }
+    if (cue.rightFraming) {
+      const f = cue.rightFraming;
+      parts.push(`R ${f.scale ?? 1}x${f.flipX ? ' ⇄' : ''}`);
+    }
+    return parts.length > 0 ? parts.join(' · ') : null;
   };
 
   const updateBeat = (idx: number, patch: Partial<CutsceneBeat>) => {
@@ -198,6 +264,28 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
     }
   };
 
+  const leftCharOptions = useMemo<GlassSelectOption[]>(() => {
+    return [
+      { value: '', label: 'Left: (None)', dotColor: '#64748b' },
+      ...snapshot.characters.map((c) => ({
+        value: String(c.id),
+        label: `L: ${c.name}`,
+        dotColor: getFactionTheme(c.frameStyle).accentHex,
+      })),
+    ];
+  }, [snapshot.characters]);
+
+  const rightCharOptions = useMemo<GlassSelectOption[]>(() => {
+    return [
+      { value: '', label: 'Right: (None)', dotColor: '#64748b' },
+      ...snapshot.characters.map((c) => ({
+        value: String(c.id),
+        label: `R: ${c.name}`,
+        dotColor: getFactionTheme(c.frameStyle).accentHex,
+      })),
+    ];
+  }, [snapshot.characters]);
+
   const inputCls =
     'h-8 px-2.5 rounded-lg bg-[#040814]/90 border border-white/10 focus:border-cyan-400/60 focus:outline-none text-xs text-slate-100';
 
@@ -268,7 +356,10 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => setPreviewOpen(true)}
+                    onClick={() => {
+                      setPreviewStartBeatIdx(0);
+                      setPreviewOpen(true);
+                    }}
                     className="px-3.5 py-1.5 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-display text-xs font-extrabold uppercase tracking-wider cursor-pointer"
                   >
                     ▶ Live Preview
@@ -413,7 +504,59 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-1">
+                      <div className="flex flex-wrap items-center gap-1">
+                        {(() => {
+                          const cueObj = parseCueObject(cueTextByIdx[idx]);
+                          const summary = formatFramingSummary(cueObj);
+                          return (
+                            <>
+                              {summary && (
+                                <span className="px-1.5 py-0.5 rounded bg-cyan-500/12 border border-cyan-400/35 text-cyan-200 text-[9px] font-mono">
+                                  {summary}
+                                </span>
+                              )}
+                              {beat.leftCharacterId && (
+                                <button
+                                  type="button"
+                                  onClick={() => toggleBeatFlip(idx, 'left')}
+                                  title="Flip Left Sprite Horizontally"
+                                  className={`px-1.5 py-0.5 rounded border text-[10px] font-mono cursor-pointer ${
+                                    cueObj.leftFraming?.flipX
+                                      ? 'bg-emerald-500/20 border-emerald-400/55 text-emerald-200'
+                                      : 'bg-white/5 border-white/15 text-slate-300 hover:bg-white/10'
+                                  }`}
+                                >
+                                  L ⇄
+                                </button>
+                              )}
+                              {beat.rightCharacterId && (
+                                <button
+                                  type="button"
+                                  onClick={() => toggleBeatFlip(idx, 'right')}
+                                  title="Flip Right Sprite Horizontally"
+                                  className={`px-1.5 py-0.5 rounded border text-[10px] font-mono cursor-pointer ${
+                                    cueObj.rightFraming?.flipX === false
+                                      ? 'bg-cyan-500/20 border-cyan-400/55 text-cyan-200'
+                                      : 'bg-white/5 border-white/15 text-slate-300 hover:bg-white/10'
+                                  }`}
+                                >
+                                  R ⇄
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setPreviewStartBeatIdx(idx);
+                                  setPreviewOpen(true);
+                                }}
+                                title="Open Live Preview at this beat with interactive Scale / X-Y Offset / Flip sliders"
+                                className="px-2 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 text-[10px] font-mono font-bold uppercase cursor-pointer"
+                              >
+                                Frame Beat
+                              </button>
+                            </>
+                          );
+                        })()}
                         <button
                           type="button"
                           disabled={idx === 0}
@@ -440,45 +583,35 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
-                      <select
-                        value={beat.leftCharacterId ?? ''}
-                        onChange={(e) =>
+                    <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 items-center">
+                      <GlassSelect
+                        value={beat.leftCharacterId ? String(beat.leftCharacterId) : ''}
+                        options={leftCharOptions}
+                        onChange={(val) =>
                           updateBeat(idx, {
-                            leftCharacterId: e.target.value ? Number(e.target.value) : null,
+                            leftCharacterId: val ? Number(val) : null,
                           })
                         }
-                        className={inputCls}
-                      >
-                        <option value="">Left: (None)</option>
-                        {snapshot.characters.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            L: {c.name}
-                          </option>
-                        ))}
-                      </select>
+                        accent="emerald"
+                        className="w-full"
+                      />
                       <input
                         value={beat.leftExpression}
                         onChange={(e) => updateBeat(idx, { leftExpression: e.target.value })}
                         placeholder="Left expr (neutral)"
                         className={inputCls}
                       />
-                      <select
-                        value={beat.rightCharacterId ?? ''}
-                        onChange={(e) =>
+                      <GlassSelect
+                        value={beat.rightCharacterId ? String(beat.rightCharacterId) : ''}
+                        options={rightCharOptions}
+                        onChange={(val) =>
                           updateBeat(idx, {
-                            rightCharacterId: e.target.value ? Number(e.target.value) : null,
+                            rightCharacterId: val ? Number(val) : null,
                           })
                         }
-                        className={inputCls}
-                      >
-                        <option value="">Right: (None)</option>
-                        {snapshot.characters.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            R: {c.name}
-                          </option>
-                        ))}
-                      </select>
+                        accent="cyan"
+                        className="w-full"
+                      />
                       <input
                         value={beat.rightExpression}
                         onChange={(e) => updateBeat(idx, { rightExpression: e.target.value })}
@@ -570,18 +703,15 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
         <FullStageCutsceneOverlay
           cutscene={{
             ...draft,
-            beats: draft.beats.map((b, i) => {
-              let cue: Record<string, unknown> = {};
-              try {
-                cue = JSON.parse(cueTextByIdx[i] || '{}');
-              } catch {
-                cue = {};
-              }
-              return { ...b, stageCueJson: cue };
-            }),
+            beats: draft.beats.map((b, i) => ({
+              ...b,
+              stageCueJson: parseCueObject(cueTextByIdx[i]),
+            })),
           }}
           characters={snapshot.characters}
           previewBadge="LIVE STUDIO PREVIEW"
+          initialBeatIdx={previewStartBeatIdx}
+          onUpdateBeatFraming={updateBeatFraming}
           onComplete={() => setPreviewOpen(false)}
         />
       )}

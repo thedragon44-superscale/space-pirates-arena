@@ -1,6 +1,7 @@
 package spacePiratesArena
 
 import (
+	"encoding/json"
 	"testing"
 
 	SpacePiratesArena "space-pirates-arena-server/internal/generated/SpacePiratesArena"
@@ -16,7 +17,12 @@ func sampleBarkArbiter() *BarkArbiter {
 		{
 			ID: 1, Slug: "mara_vey", Name: "Capt. Mara Vey", FrameStyle: "corsair",
 			Expressions: []models.NarrativeExpression{
-				{CharacterID: 1, ExpressionTag: "neutral", SpritePath: "/portraits/mara_vey/neutral.svg"},
+				{
+					CharacterID:   1,
+					ExpressionTag: "neutral",
+					SpritePath:    "/portraits/mara_vey/neutral.svg",
+					FramingJSON:   json.RawMessage(`{"comms":{"scale":1.85,"offsetX":0,"offsetY":32,"flipX":false}}`),
+				},
 				{CharacterID: 1, ExpressionTag: "alert", SpritePath: "/portraits/mara_vey/alert.svg"},
 				{CharacterID: 1, ExpressionTag: "determined", SpritePath: "/portraits/mara_vey/determined.svg"},
 			},
@@ -190,6 +196,9 @@ func TestSemanticTelemetryHooksAndFlatBuffersRoundTrip(t *testing.T) {
 	}
 	if fbEv.DurationMs() < 3000 {
 		t.Fatalf("expected realistic duration_ms >= 3000, got %d", fbEv.DurationMs())
+	}
+	if got := string(fbEv.FramingJson()); got != `{"comms":{"scale":1.85,"offsetX":0,"offsetY":32,"flipX":false}}` {
+		t.Fatalf("expected framing_json round-trip on SPACommsEvent, got %q", got)
 	}
 	_ = flatbuffers.NewBuilder(1)
 }

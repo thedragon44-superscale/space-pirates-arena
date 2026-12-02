@@ -30,6 +30,7 @@ type CommsEvent struct {
 	FrameStyle    string
 	PortraitPath  string
 	Side          string // "ally" | "enemy"
+	FramingJSON   string
 	ExpiresAtTick uint64
 }
 
@@ -275,36 +276,37 @@ func (a *BarkArbiter) Evaluate(
 		ev.CharacterID = int32(ch.ID)
 		ev.CharacterName = ch.Name
 		ev.FrameStyle = ch.FrameStyle
-		ev.PortraitPath = resolveCharacterPortrait(*ch, chosen.ExpressionTag)
+		ev.PortraitPath, ev.FramingJSON = resolveCharacterPortraitAndFraming(*ch, chosen.ExpressionTag)
 	}
 	return ev, true
 }
 
-func resolveCharacterPortrait(ch models.NarrativeCharacter, exprTag string) string {
+func resolveCharacterPortraitAndFraming(ch models.NarrativeCharacter, exprTag string) (string, string) {
 	want := strings.ToLower(strings.TrimSpace(exprTag))
-	var neutralPath string
-	for _, e := range ch.Expressions {
+	var neutralExpr *models.NarrativeExpression
+	for i := range ch.Expressions {
+		e := &ch.Expressions[i]
 		tag := strings.ToLower(strings.TrimSpace(e.ExpressionTag))
 		if tag == want && e.SpritePath != "" {
-			return e.SpritePath
+			return e.SpritePath, string(e.FramingJSON)
 		}
 		if tag == "neutral" && e.SpritePath != "" {
-			neutralPath = e.SpritePath
+			neutralExpr = e
 		}
 	}
-	if neutralPath != "" {
-		return neutralPath
+	if neutralExpr != nil {
+		return neutralExpr.SpritePath, string(neutralExpr.FramingJSON)
 	}
 	if len(ch.Expressions) > 0 && ch.Expressions[0].SpritePath != "" {
-		return ch.Expressions[0].SpritePath
+		return ch.Expressions[0].SpritePath, string(ch.Expressions[0].FramingJSON)
 	}
 	if ch.PortraitBasePath != "" {
 		if want == "" {
 			want = "neutral"
 		}
-		return strings.TrimRight(ch.PortraitBasePath, "/") + "/" + want + ".svg"
+		return strings.TrimRight(ch.PortraitBasePath, "/") + "/" + want + ".svg", ""
 	}
-	return ""
+	return "", ""
 }
 
 func estimateCommsDurationMs(text string) uint32 {

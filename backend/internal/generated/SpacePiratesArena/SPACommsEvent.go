@@ -145,8 +145,16 @@ func (rcv *SPACommsEvent) Side() []byte {
 	return nil
 }
 
+func (rcv *SPACommsEvent) FramingJson() []byte {
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(28))
+	if o != 0 {
+		return rcv._tab.ByteVector(o + rcv._tab.Pos)
+	}
+	return nil
+}
+
 func SPACommsEventStart(builder *flatbuffers.Builder) {
-	builder.StartObject(12)
+	builder.StartObject(13)
 }
 func SPACommsEventAddEventId(builder *flatbuffers.Builder, eventId uint64) {
 	builder.PrependUint64Slot(0, eventId, 0)
@@ -183,6 +191,9 @@ func SPACommsEventAddPortraitPath(builder *flatbuffers.Builder, portraitPath fla
 }
 func SPACommsEventAddSide(builder *flatbuffers.Builder, side flatbuffers.UOffsetT) {
 	builder.PrependUOffsetTSlot(11, flatbuffers.UOffsetT(side), 0)
+}
+func SPACommsEventAddFramingJson(builder *flatbuffers.Builder, framingJson flatbuffers.UOffsetT) {
+	builder.PrependUOffsetTSlot(12, flatbuffers.UOffsetT(framingJson), 0)
 }
 func SPACommsEventEnd(builder *flatbuffers.Builder) flatbuffers.UOffsetT {
 	return builder.EndObject()

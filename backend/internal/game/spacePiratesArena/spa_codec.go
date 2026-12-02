@@ -379,6 +379,7 @@ func (c *Codec) EncodeServerState(snap ServerStateSnapshot) []byte {
 		frameOff := b.CreateString(ce.FrameStyle)
 		portOff := b.CreateString(ce.PortraitPath)
 		sideOff := b.CreateString(ce.Side)
+		framingOff := b.CreateString(ce.FramingJSON)
 
 		SpacePiratesArena.SPACommsEventStart(b)
 		SpacePiratesArena.SPACommsEventAddEventId(b, ce.EventID)
@@ -393,6 +394,7 @@ func (c *Codec) EncodeServerState(snap ServerStateSnapshot) []byte {
 		SpacePiratesArena.SPACommsEventAddFrameStyle(b, frameOff)
 		SpacePiratesArena.SPACommsEventAddPortraitPath(b, portOff)
 		SpacePiratesArena.SPACommsEventAddSide(b, sideOff)
+		SpacePiratesArena.SPACommsEventAddFramingJson(b, framingOff)
 		c.commsOffsets = append(c.commsOffsets, SpacePiratesArena.SPACommsEventEnd(b))
 	}
 

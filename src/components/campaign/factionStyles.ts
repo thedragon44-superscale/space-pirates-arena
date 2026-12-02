@@ -1,5 +1,10 @@
 // src/components/campaign/factionStyles.ts
-import { NarrativeCharacter } from '../../services/campaignService';
+import type React from 'react';
+import {
+  ExpressionFramingConfig,
+  NarrativeCharacter,
+  SpriteFraming,
+} from '../../services/campaignService';
 import { resolveNarrativeMediaUrl } from '../../utils/mediaUrl';
 
 export interface FactionFrameTheme {
@@ -94,6 +99,82 @@ export function resolvePortraitPath(
     );
   }
   return '';
+}
+
+export function defaultSpriteFraming(defaultFlipX = false): SpriteFraming {
+  return {
+    scale: 1,
+    offsetX: 0,
+    offsetY: 0,
+    flipX: defaultFlipX,
+  };
+}
+
+export function mergeSpriteFraming(
+  base: SpriteFraming,
+  override?: Partial<SpriteFraming> | null
+): SpriteFraming {
+  if (!override) return base;
+  return {
+    scale:
+      typeof override.scale === 'number' && Number.isFinite(override.scale)
+        ? Math.max(0.4, Math.min(3.5, override.scale))
+        : base.scale,
+    offsetX:
+      typeof override.offsetX === 'number' && Number.isFinite(override.offsetX)
+        ? Math.max(-100, Math.min(100, override.offsetX))
+        : base.offsetX,
+    offsetY:
+      typeof override.offsetY === 'number' && Number.isFinite(override.offsetY)
+        ? Math.max(-100, Math.min(100, override.offsetY))
+        : base.offsetY,
+    flipX: typeof override.flipX === 'boolean' ? override.flipX : base.flipX,
+  };
+}
+
+export function resolveExpressionFraming(
+  character: NarrativeCharacter | null | undefined,
+  expressionTag: string | null | undefined,
+  mode: 'stage' | 'comms',
+  defaultFlipX = false
+): SpriteFraming {
+  const base = defaultSpriteFraming(defaultFlipX);
+  if (!character) return base;
+  const want = (expressionTag || 'neutral').toLowerCase().trim();
+  const expr =
+    character.expressions.find((e) => e.expressionTag.toLowerCase().trim() === want) ||
+    character.expressions.find((e) => e.expressionTag.toLowerCase().trim() === 'neutral') ||
+    character.expressions[0];
+  const cfg = expr?.framingJson as ExpressionFramingConfig | undefined;
+  return mergeSpriteFraming(base, cfg?.[mode]);
+}
+
+export function parseCommsFramingJson(
+  rawJson: string | undefined,
+  defaultFlipX = false
+): SpriteFraming {
+  const base = defaultSpriteFraming(defaultFlipX);
+  if (!rawJson || !rawJson.trim()) return base;
+  try {
+    const parsed = JSON.parse(rawJson) as ExpressionFramingConfig & Partial<SpriteFraming>;
+    if (parsed.comms) {
+      return mergeSpriteFraming(base, parsed.comms);
+    }
+    return mergeSpriteFraming(base, parsed);
+  } catch {
+    return base;
+  }
+}
+
+export function buildSpriteTransformStyle(framing: SpriteFraming): React.CSSProperties {
+  const scale = Number.isFinite(framing.scale) ? framing.scale : 1;
+  const ox = Number.isFinite(framing.offsetX) ? framing.offsetX : 0;
+  const oy = Number.isFinite(framing.offsetY) ? framing.offsetY : 0;
+  const flip = framing.flipX ? -1 : 1;
+  return {
+    transform: `translate(${ox}%, ${oy}%) scale(${flip * scale}, ${scale})`,
+    transformOrigin: 'center center',
+  };
 }
 
 export function resolveBackdropStyle(backdropPath?: string | null): string {

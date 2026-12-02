@@ -27,11 +27,12 @@ var AllSemanticTriggers = []string{
 
 // NarrativeExpression mirrors a row in public.narrative_expressions.
 type NarrativeExpression struct {
-	ID            int       `json:"id"`
-	CharacterID   int       `json:"characterId"`
-	ExpressionTag string    `json:"expressionTag"`
-	SpritePath    string    `json:"spritePath"`
-	CreatedAt     time.Time `json:"createdAt,omitempty"`
+	ID            int             `json:"id"`
+	CharacterID   int             `json:"characterId"`
+	ExpressionTag string          `json:"expressionTag"`
+	SpritePath    string          `json:"spritePath"`
+	FramingJSON   json.RawMessage `json:"framingJson"`
+	CreatedAt     time.Time       `json:"createdAt,omitempty"`
 }
 
 // NarrativeCharacter mirrors a row in public.narrative_characters with its expressions hydrated.

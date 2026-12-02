@@ -11,11 +11,16 @@ import {
   CutsceneBeat,
   CutsceneStageCue,
   NarrativeCharacter,
+  SpriteFraming,
 } from '../../services/campaignService';
 import { isMediaUrlPath, resolveNarrativeMediaUrl } from '../../utils/mediaUrl';
 import {
+  buildSpriteTransformStyle,
+  defaultSpriteFraming,
   getFactionTheme,
+  mergeSpriteFraming,
   resolveBackdropStyle,
+  resolveExpressionFraming,
   resolvePortraitPath,
 } from './factionStyles';
 
@@ -24,6 +29,8 @@ export interface FullStageCutsceneOverlayProps {
   characters: NarrativeCharacter[];
   onComplete: () => void;
   previewBadge?: string;
+  initialBeatIdx?: number;
+  onUpdateBeatFraming?: (beatIdx: number, side: 'left' | 'right', framing: SpriteFraming) => void;
 }
 
 const TYPEWRITER_CHARS_PER_SEC = 58;
@@ -33,6 +40,8 @@ export const FullStageCutsceneOverlay: React.FC<FullStageCutsceneOverlayProps> =
   characters,
   onComplete,
   previewBadge,
+  initialBeatIdx = 0,
+  onUpdateBeatFraming,
 }) => {
   const orderedBeats = useMemo<CutsceneBeat[]>(
     () => [...(cutscene.beats || [])].sort((a, b) => a.beatOrder - b.beatOrder),
@@ -45,9 +54,13 @@ export const FullStageCutsceneOverlay: React.FC<FullStageCutsceneOverlayProps> =
     return map;
   }, [characters]);
 
-  const [beatIdx, setBeatIdx] = useState<number>(0);
+  const [beatIdx, setBeatIdx] = useState<number>(() =>
+    Math.max(0, Math.min(initialBeatIdx, Math.max(0, orderedBeats.length - 1)))
+  );
   const [revealedCount, setRevealedCount] = useState<number>(0);
   const [shaking, setShaking] = useState<boolean>(false);
+  const [framingDockOpen, setFramingDockOpen] = useState<boolean>(Boolean(onUpdateBeatFraming));
+  const [framingTargetSide, setFramingTargetSide] = useState<'left' | 'right'>('left');
   const playbackCancelRef = useRef<(() => void) | null>(null);
 
   const currentBeat = orderedBeats[beatIdx] || null;
@@ -61,9 +74,9 @@ export const FullStageCutsceneOverlay: React.FC<FullStageCutsceneOverlayProps> =
 
   // Reset if cutscene changes
   useEffect(() => {
-    setBeatIdx(0);
+    setBeatIdx(Math.max(0, Math.min(initialBeatIdx, Math.max(0, orderedBeats.length - 1))));
     setRevealedCount(0);
-  }, [cutscene.id]);
+  }, [cutscene.id, initialBeatIdx, orderedBeats.length]);
 
   // If cutscene has zero beats, auto-complete cleanly
   useEffect(() => {
@@ -72,11 +85,15 @@ export const FullStageCutsceneOverlay: React.FC<FullStageCutsceneOverlayProps> =
     }
   }, [orderedBeats.length, onComplete]);
 
-  // Typewriter reveal animation per beat
+  const beatAudioPath = currentBeat?.audioPath || '';
+  const hasScreenShake = Boolean(stageCue.screenShake);
+  const hasRadioFilter = Boolean(stageCue.radioFilter);
+
+  // Typewriter reveal animation per beat (keyed on beatIdx + fullText so live framing slider drags never restart typing)
   useEffect(() => {
     if (!currentBeat) return;
     setRevealedCount(0);
-    const total = currentBeat.dialogueText.length;
+    const total = fullText.length;
     if (total === 0) return;
 
     const startMs = performance.now();
@@ -91,35 +108,33 @@ export const FullStageCutsceneOverlay: React.FC<FullStageCutsceneOverlayProps> =
     };
     rafId = window.requestAnimationFrame(step);
     return () => window.cancelAnimationFrame(rafId);
-  }, [beatIdx, currentBeat]);
+  }, [beatIdx, fullText]);
 
-  // Trigger stage cues + audio voice line on beat entry
+  // Trigger screen shake stage cue on beat entry
   useEffect(() => {
-    if (!currentBeat) return;
-    playbackCancelRef.current?.();
-
-    if (stageCue.screenShake) {
+    if (hasScreenShake) {
       setShaking(true);
       const t = window.setTimeout(() => setShaking(false), 420);
       return () => window.clearTimeout(t);
     }
     setShaking(false);
     return undefined;
-  }, [beatIdx, currentBeat, stageCue.screenShake]);
+  }, [beatIdx, hasScreenShake]);
 
+  // Trigger audio voice line on beat entry (does not restart when dragging framing sliders)
   useEffect(() => {
-    if (!currentBeat) return;
+    if (!fullText && !beatAudioPath) return;
     playbackCancelRef.current?.();
     const handle = narrativeAudio.playVoiceLine({
-      audioPath: currentBeat.audioPath,
-      dialogueText: currentBeat.dialogueText,
-      radioFilter: Boolean(stageCue.radioFilter),
+      audioPath: beatAudioPath,
+      dialogueText: fullText,
+      radioFilter: hasRadioFilter,
     });
     playbackCancelRef.current = handle.cancel;
     return () => {
       handle.cancel();
     };
-  }, [beatIdx, currentBeat, stageCue.radioFilter]);
+  }, [beatIdx, beatAudioPath, fullText, hasRadioFilter]);
 
   // Play cutscene background music track while overlay is mounted
   useEffect(() => {
@@ -198,6 +213,24 @@ export const FullStageCutsceneOverlay: React.FC<FullStageCutsceneOverlayProps> =
   const leftTheme = getFactionTheme(leftChar?.frameStyle);
   const rightTheme = getFactionTheme(rightChar?.frameStyle);
 
+  const leftFraming = mergeSpriteFraming(
+    resolveExpressionFraming(leftChar, currentBeat.leftExpression, 'stage', false),
+    stageCue.leftFraming
+  );
+  const rightFraming = mergeSpriteFraming(
+    resolveExpressionFraming(rightChar, currentBeat.rightExpression, 'stage', true),
+    stageCue.rightFraming
+  );
+  const activeEditFraming = framingTargetSide === 'right' ? rightFraming : leftFraming;
+
+  const patchActiveFraming = (patch: Partial<SpriteFraming>) => {
+    if (!onUpdateBeatFraming) return;
+    onUpdateBeatFraming(beatIdx, framingTargetSide, {
+      ...activeEditFraming,
+      ...patch,
+    });
+  };
+
   const backdropVal = stageCue.backdropOverride || cutscene.defaultBackdropPath;
   const isImageBackdrop = isMediaUrlPath(backdropVal);
   const resolvedBackdropImg = isImageBackdrop ? resolveNarrativeMediaUrl(backdropVal) : '';
@@ -247,14 +280,180 @@ export const FullStageCutsceneOverlay: React.FC<FullStageCutsceneOverlayProps> =
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={handleSkip}
-          className="px-4 py-1.5 rounded-lg bg-white/[0.08] hover:bg-white/[0.16] border border-white/15 text-xs font-mono font-bold uppercase tracking-wider text-slate-200 transition cursor-pointer"
-        >
-          Skip [Esc]
-        </button>
+        <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+          {onUpdateBeatFraming && (
+            <>
+              <button
+                type="button"
+                disabled={beatIdx <= 0}
+                onClick={() => setBeatIdx((b) => Math.max(0, b - 1))}
+                className="px-2.5 py-1.5 rounded-lg bg-white/[0.08] hover:bg-white/[0.16] disabled:opacity-35 border border-white/15 text-[11px] font-mono uppercase text-slate-200 cursor-pointer"
+              >
+                ◀ Beat
+              </button>
+              <button
+                type="button"
+                disabled={beatIdx >= orderedBeats.length - 1}
+                onClick={() => setBeatIdx((b) => Math.min(orderedBeats.length - 1, b + 1))}
+                className="px-2.5 py-1.5 rounded-lg bg-white/[0.08] hover:bg-white/[0.16] disabled:opacity-35 border border-white/15 text-[11px] font-mono uppercase text-slate-200 cursor-pointer"
+              >
+                Beat ▶
+              </button>
+              <button
+                type="button"
+                onClick={() => setFramingDockOpen((v) => !v)}
+                className={`px-3 py-1.5 rounded-lg border text-[11px] font-mono font-bold uppercase cursor-pointer transition ${
+                  framingDockOpen
+                    ? 'bg-amber-400 border-amber-300 text-slate-950'
+                    : 'bg-amber-500/20 border-amber-400/50 text-amber-200'
+                }`}
+              >
+                {framingDockOpen ? 'Hide Framing' : 'Sprite Framing'}
+              </button>
+            </>
+          )}
+          <button
+            type="button"
+            onClick={handleSkip}
+            className="px-4 py-1.5 rounded-lg bg-white/[0.08] hover:bg-white/[0.16] border border-white/15 text-xs font-mono font-bold uppercase tracking-wider text-slate-200 transition cursor-pointer"
+          >
+            Skip [Esc]
+          </button>
+        </div>
       </header>
+
+      {/* Studio Live Preview Floating Sprite Framing Controls */}
+      {onUpdateBeatFraming && framingDockOpen && (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="fixed top-20 right-6 z-[90] w-72 rounded-2xl bg-[#070c1a]/94 backdrop-blur-xl border-2 border-amber-400/55 p-3.5 shadow-2xl flex flex-col gap-2.5 cursor-default"
+        >
+          <div className="flex items-center justify-between border-b border-white/10 pb-2">
+            <span className="font-display text-xs font-bold uppercase tracking-wider text-amber-300">
+              Beat #{beatIdx + 1} Sprite Framing
+            </span>
+            <div className="inline-flex rounded-lg overflow-hidden border border-white/15 text-[10px] font-mono">
+              <button
+                type="button"
+                onClick={() => setFramingTargetSide('left')}
+                className={`px-2 py-0.5 uppercase cursor-pointer ${
+                  framingTargetSide === 'left'
+                    ? 'bg-emerald-400 text-slate-950 font-bold'
+                    : 'bg-white/5 text-slate-400'
+                }`}
+              >
+                Left
+              </button>
+              <button
+                type="button"
+                onClick={() => setFramingTargetSide('right')}
+                className={`px-2 py-0.5 uppercase cursor-pointer ${
+                  framingTargetSide === 'right'
+                    ? 'bg-cyan-400 text-slate-950 font-bold'
+                    : 'bg-white/5 text-slate-400'
+                }`}
+              >
+                Right
+              </button>
+            </div>
+          </div>
+
+          <label className="flex flex-col gap-1 text-[10px] font-mono text-slate-300">
+            <div className="flex justify-between">
+              <span>Scale</span>
+              <span className="text-cyan-300 font-bold">{activeEditFraming.scale.toFixed(2)}×</span>
+            </div>
+            <input
+              type="range"
+              min={0.5}
+              max={3.0}
+              step={0.05}
+              value={activeEditFraming.scale}
+              onChange={(e) => patchActiveFraming({ scale: Number(e.target.value) })}
+              className="w-full accent-amber-400 cursor-pointer"
+            />
+          </label>
+
+          <label className="flex flex-col gap-1 text-[10px] font-mono text-slate-300">
+            <div className="flex justify-between">
+              <span>X Offset</span>
+              <span className="text-cyan-300 font-bold">{Math.round(activeEditFraming.offsetX)}%</span>
+            </div>
+            <input
+              type="range"
+              min={-100}
+              max={100}
+              step={1}
+              value={activeEditFraming.offsetX}
+              onChange={(e) => patchActiveFraming({ offsetX: Number(e.target.value) })}
+              className="w-full accent-cyan-400 cursor-pointer"
+            />
+          </label>
+
+          <label className="flex flex-col gap-1 text-[10px] font-mono text-slate-300">
+            <div className="flex justify-between">
+              <span>Y Offset</span>
+              <span className="text-cyan-300 font-bold">{Math.round(activeEditFraming.offsetY)}%</span>
+            </div>
+            <input
+              type="range"
+              min={-100}
+              max={100}
+              step={1}
+              value={activeEditFraming.offsetY}
+              onChange={(e) => patchActiveFraming({ offsetY: Number(e.target.value) })}
+              className="w-full accent-cyan-400 cursor-pointer"
+            />
+          </label>
+
+          <div className="flex items-center justify-between gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => patchActiveFraming({ flipX: !activeEditFraming.flipX })}
+              className={`flex-1 py-1.5 rounded-lg border text-[10px] font-mono font-bold uppercase cursor-pointer transition ${
+                activeEditFraming.flipX
+                  ? 'bg-emerald-500/25 border-emerald-400/60 text-emerald-200'
+                  : 'bg-white/5 border-white/15 text-slate-300'
+              }`}
+            >
+              ⇄ Flip Horizontal: {activeEditFraming.flipX ? 'ON' : 'OFF'}
+            </button>
+          </div>
+
+          <div className="grid grid-cols-4 gap-1 pt-1 border-t border-white/10 text-[9px] font-mono">
+            <button
+              type="button"
+              onClick={() => patchActiveFraming({ scale: 1.0, offsetX: 0, offsetY: 0 })}
+              className="py-1 rounded bg-white/5 hover:bg-white/12 text-slate-200 cursor-pointer"
+            >
+              Bust
+            </button>
+            <button
+              type="button"
+              onClick={() => patchActiveFraming({ scale: 1.25, offsetX: 0, offsetY: 12 })}
+              className="py-1 rounded bg-white/5 hover:bg-white/12 text-slate-200 cursor-pointer"
+            >
+              3/4
+            </button>
+            <button
+              type="button"
+              onClick={() => patchActiveFraming({ scale: 1.75, offsetX: 0, offsetY: 28 })}
+              className="py-1 rounded bg-white/5 hover:bg-white/12 text-slate-200 cursor-pointer"
+            >
+              Close
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                patchActiveFraming(defaultSpriteFraming(framingTargetSide === 'right'))
+              }
+              className="py-1 rounded bg-rose-500/15 hover:bg-rose-500/25 text-rose-200 cursor-pointer"
+            >
+              Reset
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Center Dual-Portrait Stage */}
       <div
@@ -280,18 +479,21 @@ export const FullStageCutsceneOverlay: React.FC<FullStageCutsceneOverlayProps> =
                   }}
                 >
                   <div className={`h-1 w-full bg-gradient-to-r ${leftTheme.barGradient}`} />
-                  {leftPortrait ? (
-                    <img
-                      src={leftPortrait}
-                      alt={leftChar.name}
-                      className="w-full aspect-[5/6] object-cover block"
-                      draggable={false}
-                    />
-                  ) : (
-                    <div className="w-full aspect-[5/6] flex items-center justify-center text-slate-500 font-mono text-xs">
-                      {leftChar.name}
-                    </div>
-                  )}
+                  <div className="w-full aspect-[5/6] overflow-hidden bg-[#040814]">
+                    {leftPortrait ? (
+                      <img
+                        src={leftPortrait}
+                        alt={leftChar.name}
+                        className="w-full h-full object-cover object-top block"
+                        style={buildSpriteTransformStyle(leftFraming)}
+                        draggable={false}
+                      />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center text-slate-500 font-mono text-xs">
+                        {leftChar.name}
+                      </div>
+                    )}
+                  </div>
                   <div className="px-3 py-2 bg-[#050914]/92 border-t border-white/10 flex items-center justify-between gap-2">
                     <span className={`font-display text-sm font-bold uppercase tracking-wide truncate ${leftTheme.nameClass}`}>
                       {leftChar.name}
@@ -322,18 +524,21 @@ export const FullStageCutsceneOverlay: React.FC<FullStageCutsceneOverlayProps> =
                   }}
                 >
                   <div className={`h-1 w-full bg-gradient-to-l ${rightTheme.barGradient}`} />
-                  {rightPortrait ? (
-                    <img
-                      src={rightPortrait}
-                      alt={rightChar.name}
-                      className="w-full aspect-[5/6] object-cover block -scale-x-100"
-                      draggable={false}
-                    />
-                  ) : (
-                    <div className="w-full aspect-[5/6] flex items-center justify-center text-slate-500 font-mono text-xs">
-                      {rightChar.name}
-                    </div>
-                  )}
+                  <div className="w-full aspect-[5/6] overflow-hidden bg-[#040814]">
+                    {rightPortrait ? (
+                      <img
+                        src={rightPortrait}
+                        alt={rightChar.name}
+                        className="w-full h-full object-cover object-top block"
+                        style={buildSpriteTransformStyle(rightFraming)}
+                        draggable={false}
+                      />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center text-slate-500 font-mono text-xs">
+                        {rightChar.name}
+                      </div>
+                    )}
+                  </div>
                   <div className="px-3 py-2 bg-[#050914]/92 border-t border-white/10 flex items-center justify-between gap-2">
                     <span className={`font-display text-sm font-bold uppercase tracking-wide truncate ${rightTheme.nameClass}`}>
                       {rightChar.name}
