@@ -15,6 +15,8 @@ export interface EditorPlacement {
   parentKey: string | null;
   orbitRadius: number;
   orbitSpeed: number;
+  /** Assigned seat index (0..3) when this placement is a 'command_base' preset */
+  seatIndex?: number;
 }
 
 export interface TheatrePreset {

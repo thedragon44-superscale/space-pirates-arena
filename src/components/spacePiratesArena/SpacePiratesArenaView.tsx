@@ -8,6 +8,7 @@ import {
   MatchPhase,
   SPASeatSnapshot,
   SeatKind,
+  SkirmishMode,
   WinReason,
 } from '../../parsers/spacePiratesArenaCodec';
 import { MapDefinition, fetchMaps } from '../../services/mapService';
@@ -31,9 +32,8 @@ import {
   IconRefresh,
   IconSliders,
 } from '../common/TacticalIcons';
-import { ArenaDeployDeck } from './ArenaDeployDeck';
+import { ArenaBottomBar } from './ArenaBottomBar';
 import { ArenaLobbyView } from './ArenaLobbyView';
-import { ArenaSeatsHUD } from './ArenaSeatsHUD';
 import { ARENA_SEAT_COLORS, ArenaViewport } from './ArenaViewport';
 import { CommsHudOverlay } from '../campaign/CommsHudOverlay';
 
@@ -83,8 +83,6 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
 
   const [roomId, setRoomId] = useState<string>('');
   const [matchMode, setMatchMode] = useState<'pve' | 'pvp'>('pve');
-  const [deckHeight, setDeckHeight] = useState<number>(152);
-  const deckWrapRef = useRef<HTMLDivElement | null>(null);
 
   const autoSeatedRoomRef = useRef<string>('');
   const autoMappedRoomRef = useRef<string>('');
@@ -168,6 +166,7 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
     leaveSeat,
     configureSeat,
     setMap,
+    setSkirmishMode,
     selectLoadout,
     startMatch,
     resetMatch,
@@ -301,19 +300,6 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [hud.phase, rulesModalOpen]);
 
-  useEffect(() => {
-    const el = deckWrapRef.current;
-    if (!el) return;
-    const sync = () => {
-      const h = Math.ceil(el.getBoundingClientRect().height);
-      if (h > 0) setDeckHeight(h);
-    };
-    sync();
-    const ro = new ResizeObserver(sync);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [hud.phase]);
-
   const activeLoadout = useMemo<SPAPlayerLoadout | null>(() => {
     return loadouts.find((l) => l.slotIndex === selectedLoadoutSlot) || starterDefault || null;
   }, [selectedLoadoutSlot, loadouts, starterDefault]);
@@ -439,6 +425,7 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
           }}
           onConfigureSeat={configureSeat}
           onSetMap={handleSetMap}
+          onSetSkirmishMode={setSkirmishMode}
           onOpenMapPicker={() => setMapPickerOpen(true)}
           onOpenRules={() => setRulesModalOpen(true)}
           onOpenAdmin={onOpenAdmin}
@@ -486,10 +473,7 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
 
   return (
     <div className="fixed inset-0 w-screen h-screen bg-slate-950 overflow-hidden select-none flex flex-col">
-      {/* Dedicated Top Bar Slot (Section 2 Unified HUD mounts seat strip & utility controls here) */}
-      <div className="shrink-0 z-30" />
-
-      {/* Full-Bleed Playable Arena Canvas (fills 100% of remaining height below top bar) */}
+      {/* Full-Bleed Playable Arena Canvas (100% unobstructed above the unified bottom bar) */}
       <div className="relative flex-1 min-h-0 w-full">
         <div className="absolute inset-0">
           <ArenaViewport
@@ -500,20 +484,11 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
         </div>
 
         {/* Playable Arena Overlay */}
-        <div
-          className="pointer-events-none absolute inset-x-0 top-0 z-20"
-          style={{ bottom: deckHeight }}
-        >
-        <ArenaSeatsHUD
-          seats={hud.seats}
-          myPlayerId={player.id}
-          maxActiveUnitsPerSeat={hud.maxActiveUnitsPerSeat}
-        />
-
-        {/* Non-blocking Live Combat Comms-HUD (top-center dedicated slot, clear of all HUD panels & squad dock) */}
-        {hud.phase === MatchPhase.Active && (
-          <CommsHudOverlay incomingEvent={latestCommsEvent} topOffsetPx={12} />
-        )}
+        <div className="pointer-events-none absolute inset-0 z-20">
+          {/* Non-blocking Live Combat Comms-HUD (top-center) */}
+          {hud.phase === MatchPhase.Active && (
+            <CommsHudOverlay incomingEvent={latestCommsEvent} topOffsetPx={12} />
+          )}
 
         {/* Countdown Overlay */}
         {hud.phase === MatchPhase.Countdown && (
@@ -931,24 +906,36 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
             </div>
           )}
         </div>
+
+        {onOpenAdmin && hud.phase === MatchPhase.Finished && (
+          <button
+            type="button"
+            onClick={onOpenAdmin}
+            title="Quick-tweak DB balance before triggering Rematch"
+            className="absolute top-3 right-3 z-40 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500/18 hover:bg-amber-500/28 border border-amber-400/50 text-amber-200 text-xs font-mono font-bold uppercase cursor-pointer transition"
+          >
+            <IconCrown size={12} />
+            <span>Live Balance</span>
+          </button>
+        )}
       </div>
 
-      {/* Bottom Command Deck */}
-      <div ref={deckWrapRef} className="absolute inset-x-0 bottom-0 z-30">
-        <ArenaDeployDeck
-          status={status}
-          hud={hud}
-          mySeat={mySeat}
-          config={config}
-          activeLoadout={activeLoadout}
-          onDeploySquad={handleDeploySquadWithAudio}
-          onOpenRules={() => setRulesModalOpen(true)}
-          onOpenMenu={() => {
-            setConfirmExitMenu(false);
-            setMatchMenuOpen(true);
-          }}
-        />
-      </div>
+      {/* Unified Bottom Strip: Command Card (Left) | Active Seat Cards (Center) | Utility Cluster (Right) */}
+      <ArenaBottomBar
+        status={status}
+        hud={hud}
+        myPlayerId={player.id}
+        mySeat={mySeat}
+        config={config}
+        activeLoadout={activeLoadout}
+        showFlagshipNav={hud.skirmishMode === SkirmishMode.FlagshipBattle}
+        onDeploySquad={handleDeploySquadWithAudio}
+        onOpenRules={() => setRulesModalOpen(true)}
+        onOpenMenu={() => {
+          setConfirmExitMenu(false);
+          setMatchMenuOpen(true);
+        }}
+      />
 
       {/* Host Map Picker during Finished screen */}
       {mapPickerOpen && (
@@ -974,18 +961,6 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
         onClose={() => setRulesModalOpen(false)}
         config={rulesPreviewConfig}
       />
-
-      {onOpenAdmin && hud.phase === MatchPhase.Finished && (
-        <button
-          type="button"
-          onClick={onOpenAdmin}
-          title="Quick-tweak DB balance before triggering Rematch"
-          className="fixed top-4 right-4 z-40 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500/18 hover:bg-amber-500/28 border border-amber-400/50 text-amber-200 text-xs font-mono font-bold uppercase cursor-pointer transition"
-        >
-          <IconCrown size={12} />
-          <span>Live Balance</span>
-        </button>
-      )}
     </div>
   );
 };

@@ -187,7 +187,7 @@ func (w *World) hydratePermanentPlacements(
 ) {
 	placementIDToObj := make(map[int]*ActiveEnvObject, len(detail.Placements))
 
-	// Pass 1: Instantiate every placed blueprint as permanent
+	// Pass 1: Instantiate every placed blueprint as permanent (skip command_base — spawned as authoritative Base/Flagship Unit)
 	for _, hp := range detail.Placements {
 		var bp models.EnvBlueprint
 		if hp.Blueprint != nil {
@@ -195,6 +195,9 @@ func (w *World) hydratePermanentPlacements(
 		} else if cached, ok := bpMap[hp.BlueprintID]; ok {
 			bp = cached
 		} else {
+			continue
+		}
+		if bp.ObjectType == "command_base" {
 			continue
 		}
 
@@ -367,7 +370,7 @@ func (w *World) collectActivePoolCandidates(transientOnly bool) ([]poolCandidate
 				continue
 			}
 			bp, ok := bpMap[e.BlueprintID]
-			if !ok || !bp.IsEnabled || len(bp.Components) == 0 {
+			if !ok || !bp.IsEnabled || bp.ObjectType == "command_base" || len(bp.Components) == 0 {
 				continue
 			}
 			isTransient := bp.MotionProfile.Mode == "transient_transit" || bp.ObjectType == "comet"
@@ -392,7 +395,7 @@ func (w *World) collectActivePoolCandidates(transientOnly bool) ([]poolCandidate
 	// Procedural fallback mode: spawn from enabled env_blueprints
 	out := make([]poolCandidate, 0, len(bpMap))
 	for _, bp := range bpMap {
-		if !bp.IsEnabled || len(bp.Components) == 0 {
+		if !bp.IsEnabled || bp.ObjectType == "command_base" || len(bp.Components) == 0 {
 			continue
 		}
 		isTransient := bp.MotionProfile.Mode == "transient_transit" || bp.ObjectType == "comet"

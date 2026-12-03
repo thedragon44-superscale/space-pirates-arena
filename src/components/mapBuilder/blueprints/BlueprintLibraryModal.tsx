@@ -45,14 +45,19 @@ export const BlueprintLibraryModal: React.FC<BlueprintLibraryModalProps> = ({
   const [filterType, setFilterType] = useState<'all' | EnvObjectType>('all');
   const [query, setQuery] = useState<string>('');
 
+  const editableBlueprints = useMemo(
+    () => blueprints.filter((b) => b.objectType !== 'command_base'),
+    [blueprints]
+  );
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return blueprints.filter((b) => {
+    return editableBlueprints.filter((b) => {
       if (filterType !== 'all' && b.objectType !== filterType) return false;
       if (q && !b.name.toLowerCase().includes(q)) return false;
       return true;
     });
-  }, [blueprints, filterType, query]);
+  }, [editableBlueprints, filterType, query]);
 
   if (!isOpen) return null;
 

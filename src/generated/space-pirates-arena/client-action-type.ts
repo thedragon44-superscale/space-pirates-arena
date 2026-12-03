@@ -12,5 +12,6 @@ export enum ClientActionType {
   DeployBattalion = 8,
   ResetMatch = 9,
   SetMap = 10,
-  Rematch = 11
+  Rematch = 11,
+  SetSkirmishMode = 12
 }

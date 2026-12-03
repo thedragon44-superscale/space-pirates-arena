@@ -169,8 +169,20 @@ func (rcv *SPAClientAction) MutateCharacterId(n int32) bool {
 	return rcv._tab.MutateInt32Slot(26, n)
 }
 
+func (rcv *SPAClientAction) SkirmishMode() SkirmishMode {
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(28))
+	if o != 0 {
+		return SkirmishMode(rcv._tab.GetByte(o + rcv._tab.Pos))
+	}
+	return 0
+}
+
+func (rcv *SPAClientAction) MutateSkirmishMode(n SkirmishMode) bool {
+	return rcv._tab.MutateByteSlot(28, byte(n))
+}
+
 func SPAClientActionStart(builder *flatbuffers.Builder) {
-	builder.StartObject(12)
+	builder.StartObject(13)
 }
 func SPAClientActionAddAction(builder *flatbuffers.Builder, action ClientActionType) {
 	builder.PrependByteSlot(0, byte(action), 0)
@@ -207,6 +219,9 @@ func SPAClientActionAddAiCommanderId(builder *flatbuffers.Builder, aiCommanderId
 }
 func SPAClientActionAddCharacterId(builder *flatbuffers.Builder, characterId int32) {
 	builder.PrependInt32Slot(11, characterId, 0)
+}
+func SPAClientActionAddSkirmishMode(builder *flatbuffers.Builder, skirmishMode SkirmishMode) {
+	builder.PrependByteSlot(12, byte(skirmishMode), 0)
 }
 func SPAClientActionEnd(builder *flatbuffers.Builder) flatbuffers.UOffsetT {
 	return builder.EndObject()

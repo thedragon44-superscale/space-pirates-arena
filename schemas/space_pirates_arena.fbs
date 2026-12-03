@@ -19,6 +19,11 @@ enum MatchPhase : ubyte {
   Finished = 3
 }
 
+enum SkirmishMode : ubyte {
+  BaseDefense = 0,
+  FlagshipBattle = 1
+}
+
 enum WinReason : ubyte {
   None = 0,
   ResourceGoalReached = 1,
@@ -64,7 +69,8 @@ enum ClientActionType : ubyte {
   DeployBattalion = 8,
   ResetMatch = 9,
   SetMap = 10,
-  Rematch = 11
+  Rematch = 11,
+  SetSkirmishMode = 12
 }
 
 enum ArenaEventKind : ubyte {
@@ -161,6 +167,7 @@ table SPAUnit {
   cargo_held: int;
   cargo_capacity: int;
   carrying_stolen: bool;
+  visual_preset: string;
 }
 
 table SPAProjectile {
@@ -253,6 +260,8 @@ table SPASeatState {
   series_wins: ushort;
   character_id: int;
   anchor_pos: Vec2;
+  anchor_available: bool;
+  base_visual_preset: string;
 }
 
 table SPAArenaEvent {
@@ -312,6 +321,7 @@ table SPAServerState {
   corner_base_margin: float;
   comms_events: [SPACommsEvent];
   campaign_mission_id: int;
+  skirmish_mode: SkirmishMode;
 }
 
 // --- UPSTREAM: CLIENT ACTIONS (Binary WebSocket Messages) ---
@@ -329,6 +339,7 @@ table SPAClientAction {
   map_id: int;
   ai_commander_id: int;
   character_id: int;
+  skirmish_mode: SkirmishMode;
 }
 
 root_type SPAServerState;

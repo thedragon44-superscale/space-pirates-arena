@@ -21,6 +21,7 @@ import {
   serializeColorMap,
 } from '../canvas2dRenderer';
 import { buildSeamlessNebulaTile } from '../spaceBackdrop';
+import { drawCommandBasePreset } from '../commandBasePresets';
 import {
   getUnitHitboxRadius,
   getUnitNormalImage,
@@ -1387,6 +1388,9 @@ export class WebGL2Renderer implements ViewportRenderer {
 
     for (let i = 0; i < units.length; i++) {
       const u = units[i];
+      if (u.baseVisualPreset) {
+        continue;
+      }
       const pad = Math.max(u.size, 120);
       if (
         u.x + pad < bounds.minX ||
@@ -1465,6 +1469,9 @@ export class WebGL2Renderer implements ViewportRenderer {
     visible.length = 0;
     for (let i = 0; i < units.length; i++) {
       const u = units[i];
+      if (u.baseVisualPreset) {
+        continue;
+      }
       const pad = Math.max(u.size, 120);
       if (
         u.x + pad < bounds.minX ||
@@ -2092,6 +2099,20 @@ export class WebGL2Renderer implements ViewportRenderer {
         ctx.stroke();
         if (u.ring.dashed) ctx.setLineDash([]);
         ctx.globalAlpha = 1;
+      }
+
+      if (u.baseVisualPreset) {
+        drawCommandBasePreset(
+          ctx,
+          u.baseVisualPreset,
+          u.x,
+          u.y,
+          u.size * 0.48,
+          u.fallbackColor,
+          frame.now,
+          u.shieldRatio ?? 1,
+          u.angle
+        );
       }
 
       if (u.stealthRingRadius) {

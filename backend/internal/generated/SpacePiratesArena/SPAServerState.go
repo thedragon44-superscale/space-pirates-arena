@@ -413,8 +413,20 @@ func (rcv *SPAServerState) MutateCampaignMissionId(n int32) bool {
 	return rcv._tab.MutateInt32Slot(56, n)
 }
 
+func (rcv *SPAServerState) SkirmishMode() SkirmishMode {
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(58))
+	if o != 0 {
+		return SkirmishMode(rcv._tab.GetByte(o + rcv._tab.Pos))
+	}
+	return 0
+}
+
+func (rcv *SPAServerState) MutateSkirmishMode(n SkirmishMode) bool {
+	return rcv._tab.MutateByteSlot(58, byte(n))
+}
+
 func SPAServerStateStart(builder *flatbuffers.Builder) {
-	builder.StartObject(27)
+	builder.StartObject(28)
 }
 func SPAServerStateAddTick(builder *flatbuffers.Builder, tick uint64) {
 	builder.PrependUint64Slot(0, tick, 0)
@@ -520,6 +532,9 @@ func SPAServerStateStartCommsEventsVector(builder *flatbuffers.Builder, numElems
 }
 func SPAServerStateAddCampaignMissionId(builder *flatbuffers.Builder, campaignMissionId int32) {
 	builder.PrependInt32Slot(26, campaignMissionId, 0)
+}
+func SPAServerStateAddSkirmishMode(builder *flatbuffers.Builder, skirmishMode SkirmishMode) {
+	builder.PrependByteSlot(27, byte(skirmishMode), 0)
 }
 func SPAServerStateEnd(builder *flatbuffers.Builder) flatbuffers.UOffsetT {
 	return builder.EndObject()

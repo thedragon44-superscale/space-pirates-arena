@@ -77,6 +77,33 @@ func (w *WorldState) SeatAnchor(seatIdx int8, margin float64) Vec2 {
 	return anchors[seatIdx]
 }
 
+// AvailableSeatMask returns which seats (0..MaxSeats-1) exist on the current map.
+// When a map has authored map_seat_anchors / command_base placements, ONLY those seats are available.
+// Unauthored legacy maps (0 anchors) fall back to all 4 widescreen corner seats.
+func (w *WorldState) AvailableSeatMask() [MaxSeats]bool {
+	if w != nil && w.Env != nil && len(w.Env.SeatAnchors) > 0 {
+		var mask [MaxSeats]bool
+		for seatIdx := range w.Env.SeatAnchors {
+			if seatIdx >= 0 && seatIdx < MaxSeats {
+				mask[seatIdx] = true
+			}
+		}
+		return mask
+	}
+	return [MaxSeats]bool{true, true, true, true}
+}
+
+// SeatVisualPreset returns the purely aesthetic Command Base visual_preset key assigned to seatIdx.
+func (w *WorldState) SeatVisualPreset(seatIdx int8) string {
+	if w == nil || w.Env == nil || seatIdx < 0 || int(seatIdx) >= MaxSeats {
+		return ""
+	}
+	if a, ok := w.Env.SeatAnchors[int(seatIdx)]; ok {
+		return a.BaseVisualPreset
+	}
+	return ""
+}
+
 // Step advances drifting celestial objects, decays Cryo clouds, and expires unclaimed CargoDrops.
 func (w *WorldState) Step() map[uint32]bool {
 	var detached map[uint32]bool

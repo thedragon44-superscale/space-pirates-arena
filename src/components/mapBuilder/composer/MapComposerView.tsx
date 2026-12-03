@@ -162,20 +162,29 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
       const idToKey = new Map<number, string>();
       list.forEach((p, idx) => idToKey.set(p.placementId, `p_${p.placementId}_${idx}`));
 
-      const mapped: EditorPlacement[] = list.map((p, idx) => ({
-        localKey: idToKey.get(p.placementId) || `p_${idx}`,
-        placementId: p.placementId,
-        blueprintId: p.blueprintId,
-        posX: p.posX,
-        posY: p.posY,
-        scale: p.scale || 1,
-        angle: p.angle || 0,
-        velX: p.velX || 0,
-        velY: p.velY || 0,
-        parentKey: p.parentPlacementId ? idToKey.get(p.parentPlacementId) || null : null,
-        orbitRadius: p.orbitRadius || 0,
-        orbitSpeed: p.orbitSpeed || 0,
-      }));
+      const mapped: EditorPlacement[] = list.map((p, idx) => {
+        const ov = p.overrides as Record<string, unknown> | undefined;
+        const rawSeat = ov?.seatIndex ?? ov?.seat_index;
+        const seatIndex =
+          typeof rawSeat === 'number' && Number.isInteger(rawSeat) && rawSeat >= 0 && rawSeat < 4
+            ? rawSeat
+            : undefined;
+        return {
+          localKey: idToKey.get(p.placementId) || `p_${idx}`,
+          placementId: p.placementId,
+          blueprintId: p.blueprintId,
+          posX: p.posX,
+          posY: p.posY,
+          scale: p.scale || 1,
+          angle: p.angle || 0,
+          velX: p.velX || 0,
+          velY: p.velY || 0,
+          parentKey: p.parentPlacementId ? idToKey.get(p.parentPlacementId) || null : null,
+          orbitRadius: p.orbitRadius || 0,
+          orbitSpeed: p.orbitSpeed || 0,
+          seatIndex,
+        };
+      });
       setPlacements(mapped);
       setSelectedIdx(mapped.length > 0 ? 0 : null);
       setPropertiesOpen(true);
@@ -201,6 +210,30 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
   const handlePlaceAt = useCallback(
     (posX: number, posY: number): number | null => {
       if (brushBlueprintId === null) return null;
+      const bp = bpById.get(brushBlueprintId);
+      let assignedSeat: number | undefined = undefined;
+      if (bp?.objectType === 'command_base') {
+        const usedSeats = new Set<number>();
+        for (const p of placements) {
+          const pbp = bpById.get(p.blueprintId);
+          if (pbp?.objectType === 'command_base' && p.seatIndex !== undefined) {
+            usedSeats.add(p.seatIndex);
+          }
+        }
+        let nextSeat = -1;
+        for (let s = 0; s < 4; s++) {
+          if (!usedSeats.has(s)) {
+            nextSeat = s;
+            break;
+          }
+        }
+        if (nextSeat < 0) {
+          setErrorMsg('Maximum 4 Command Bases (Seats 1–4) allowed per map.');
+          return null;
+        }
+        assignedSeat = nextSeat;
+      }
+
       const newIndex = placements.length;
       const created: EditorPlacement = {
         localKey: `new_${Date.now().toString(36)}_${newIndex}`,
@@ -215,15 +248,17 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
         parentKey: null,
         orbitRadius: 0,
         orbitSpeed: 0,
+        seatIndex: assignedSeat,
       };
       setPlacements((prev) => [...prev, created]);
       setSelectedIdx(newIndex);
       setDirty(true);
+      setErrorMsg(null);
       setStatusMsg(null);
       if (objectsModalOpen) bringToFront('objects');
       return newIndex;
     },
-    [brushBlueprintId, placements.length, objectsModalOpen, bringToFront]
+    [brushBlueprintId, bpById, placements, objectsModalOpen, bringToFront]
   );
 
   const handleAddObject = useCallback(() => {
@@ -234,11 +269,31 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
     handlePlaceAt(pt.posX, pt.posY);
   }, [brushBlueprintId, bpById, arenaW, arenaH, placements, handlePlaceAt]);
 
-  const handlePatchPlacement = useCallback((idx: number, patch: Partial<EditorPlacement>) => {
-    setPlacements((prev) => prev.map((p, i) => (i === idx ? { ...p, ...patch } : p)));
-    setDirty(true);
-    setStatusMsg(null);
-  }, []);
+  const handlePatchPlacement = useCallback(
+    (idx: number, patch: Partial<EditorPlacement>) => {
+      setPlacements((prev) => {
+        const current = prev[idx];
+        if (!current) return prev;
+        // If reassigning a command_base seatIndex, cleanly swap with any base occupying the target seat
+        if (patch.seatIndex !== undefined && patch.seatIndex !== current.seatIndex) {
+          const targetSeat = patch.seatIndex;
+          const prevSeat = current.seatIndex;
+          return prev.map((p, i) => {
+            if (i === idx) return { ...p, ...patch };
+            const pbp = bpById.get(p.blueprintId);
+            if (pbp?.objectType === 'command_base' && p.seatIndex === targetSeat) {
+              return { ...p, seatIndex: prevSeat };
+            }
+            return p;
+          });
+        }
+        return prev.map((p, i) => (i === idx ? { ...p, ...patch } : p));
+      });
+      setDirty(true);
+      setStatusMsg(null);
+    },
+    [bpById]
+  );
 
   const handleRemovePlacement = useCallback((idx: number) => {
     setPlacements((prev) => {
@@ -287,6 +342,7 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
           parentIndex: parentIdx,
           orbitRadius: p.orbitRadius,
           orbitSpeed: p.orbitSpeed,
+          overrides: p.seatIndex !== undefined ? { seatIndex: p.seatIndex } : undefined,
         };
       });
 

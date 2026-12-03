@@ -104,6 +104,7 @@ type Unit struct {
 	SlotOffset    int
 	AIState       string
 	AIBehavior    string
+	VisualPreset  string // Strictly aesthetic preset key for Command Bases (zero gameplay impact)
 
 	// Combat
 	Cooldown         int

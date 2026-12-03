@@ -169,8 +169,15 @@ carryingStolen():boolean {
   return offset ? !!this.bb!.readInt8(this.bb_pos + offset) : false;
 }
 
+visualPreset():string|null
+visualPreset(optionalEncoding:flatbuffers.Encoding):string|Uint8Array|null
+visualPreset(optionalEncoding?:any):string|Uint8Array|null {
+  const offset = this.bb!.__offset(this.bb_pos, 58);
+  return offset ? this.bb!.__string(this.bb_pos + offset, optionalEncoding) : null;
+}
+
 static startSPAUnit(builder:flatbuffers.Builder) {
-  builder.startObject(27);
+  builder.startObject(28);
 }
 
 static addId(builder:flatbuffers.Builder, idOffset:flatbuffers.Offset) {
@@ -279,6 +286,10 @@ static addCargoCapacity(builder:flatbuffers.Builder, cargoCapacity:number) {
 
 static addCarryingStolen(builder:flatbuffers.Builder, carryingStolen:boolean) {
   builder.addFieldInt8(26, +carryingStolen, +false);
+}
+
+static addVisualPreset(builder:flatbuffers.Builder, visualPresetOffset:flatbuffers.Offset) {
+  builder.addFieldOffset(27, visualPresetOffset, 0);
 }
 
 static endSPAUnit(builder:flatbuffers.Builder):flatbuffers.Offset {

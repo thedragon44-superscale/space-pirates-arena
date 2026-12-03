@@ -15,6 +15,8 @@ export interface MapSeatAnchor {
   posX: number;
   posY: number;
   rotationDeg: number;
+  baseVisualPreset?: string;
+  blueprintId?: number;
 }
 
 export interface MapDefinition {
@@ -28,6 +30,7 @@ export interface MapDefinition {
   maxFloatingObjects?: number;
   floatSpawnIntervalSec?: number;
   placementCount?: number;
+  baseCount?: number;
   updatedAt?: string;
   placements?: HydratedMapPlacement[];
   seatAnchors?: MapSeatAnchor[];

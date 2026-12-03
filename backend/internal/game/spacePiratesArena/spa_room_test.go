@@ -635,6 +635,124 @@ func TestPerMapSeatAnchorsAndFlatBuffersRoundTrip(t *testing.T) {
 	}
 }
 
+func TestSkirmishModesAndMapDrivenSeatCountEnforcement(t *testing.T) {
+	cfg := testConfig()
+	cfg.Units["flagship"] = models.SPAUnitConfig{
+		UnitClass:       "flagship",
+		DisplayName:     "Command Flagship",
+		WeightClass:     9,
+		IsBase:          true,
+		UnifiedVitals:   true,
+		IsCommandShip:   true,
+		AIBehavior:      "flagship_hold",
+		ProjType:        "laser",
+		CanFire:         true,
+		ShieldBase:      10000,
+		HullBase:        14000,
+		Speed:           1.65,
+		TurnRate:        0.045,
+		DamagePerShot:   55,
+		MaxCooldown:     16,
+		ProjectileSpeed: 24,
+		ProjectileRange: 460,
+		OptimalRange:    360,
+		RallyAuraRadius: 320,
+		IsEnabled:       true,
+	}
+
+	r := NewArenaRoom("skirmish-room", "pve", cfg)
+	r.mu.Lock()
+	// 2-base duel map: only seats 0 and 1 have placed bases
+	r.world.Env.SeatAnchors = map[int]models.MapSeatAnchor{
+		0: {SeatIndex: 0, PosX: 400, PosY: 900, BaseVisualPreset: "singularity_gate"},
+		1: {SeatIndex: 1, PosX: 2800, PosY: 900, BaseVisualPreset: "coriolis_ring"},
+	}
+	r.enforceMapSeatMaskLocked()
+
+	observer := &arenaClient{authPlayerID: 77, authUsername: "host"}
+	r.clients[observer] = true
+
+	// Attempting to configure unavailable seat 2 must be rejected
+	r.handleConfigureSeatLocked(observer, DecodedClientAction{
+		Action:    SpacePiratesArena.ClientActionTypeConfigureSeat,
+		SeatIndex: 2,
+		SeatKind:  SpacePiratesArena.SeatKindAI,
+	})
+	if r.seats[2].Occupied || r.seats[2].Kind != SpacePiratesArena.SeatKindClosed {
+		r.mu.Unlock()
+		t.Fatalf("expected seat 2 to remain closed on 2-base map, got %+v", r.seats[2])
+	}
+
+	// Configure the 2 available seats and launch Base Defense
+	r.handleConfigureSeatLocked(observer, DecodedClientAction{
+		Action:    SpacePiratesArena.ClientActionTypeConfigureSeat,
+		SeatIndex: 0,
+		SeatKind:  SpacePiratesArena.SeatKindAI,
+	})
+	r.handleConfigureSeatLocked(observer, DecodedClientAction{
+		Action:    SpacePiratesArena.ClientActionTypeConfigureSeat,
+		SeatIndex: 1,
+		SeatKind:  SpacePiratesArena.SeatKindAI,
+	})
+	r.startMatchLocked()
+
+	base0 := r.units[r.seats[0].BaseUnitID]
+	base1 := r.units[r.seats[1].BaseUnitID]
+	if base0 == nil || base0.UnitType != "corner_base" || base0.VisualPreset != "singularity_gate" {
+		r.mu.Unlock()
+		t.Fatalf("expected seat 0 corner_base with singularity_gate preset, got %+v", base0)
+	}
+	if base1 == nil || base1.UnitType != "corner_base" || base1.VisualPreset != "coriolis_ring" {
+		r.mu.Unlock()
+		t.Fatalf("expected seat 1 corner_base with coriolis_ring preset, got %+v", base1)
+	}
+	if UnitHitboxRadius(base0) != UnitHitboxRadius(base1) || base0.HullBase != base1.HullBase {
+		r.mu.Unlock()
+		t.Fatalf("all 10 command base presets must have identical hitbox & vitals")
+	}
+
+	// Verify FlatBuffers round-trip of anchor_available, base_visual_preset, unit.visual_preset
+	rawBD := r.encodeLocked()
+	stBD := SpacePiratesArena.GetRootAsSPAServerState(rawBD, 0)
+	if stBD.SkirmishMode() != SpacePiratesArena.SkirmishModeBaseDefense {
+		r.mu.Unlock()
+		t.Fatalf("expected SkirmishModeBaseDefense, got %v", stBD.SkirmishMode())
+	}
+	var fbSeat0, fbSeat2 SpacePiratesArena.SPASeatState
+	stBD.Seats(&fbSeat0, 0)
+	stBD.Seats(&fbSeat2, 2)
+	if !fbSeat0.AnchorAvailable() || fbSeat2.AnchorAvailable() {
+		r.mu.Unlock()
+		t.Fatalf("expected seat 0 available=true and seat 2 available=false")
+	}
+	if string(fbSeat0.BaseVisualPreset()) != "singularity_gate" {
+		r.mu.Unlock()
+		t.Fatalf("expected seat 0 base_visual_preset=singularity_gate, got %q", string(fbSeat0.BaseVisualPreset()))
+	}
+
+	// Reset to Lobby, switch to Flagship Battle, and verify mobile flagships spawn at anchors
+	r.resetToLobbyLocked()
+	r.skirmishMode = SpacePiratesArena.SkirmishModeFlagshipBattle
+	r.startMatchLocked()
+
+	flag0 := r.units[r.seats[0].BaseUnitID]
+	if flag0 == nil || flag0.UnitType != "flagship" || !flag0.IsBase || flag0.Speed <= 0 || flag0.VisualPreset != "" {
+		r.mu.Unlock()
+		t.Fatalf("expected mobile flagship unit at anchor, got %+v", flag0)
+	}
+	if flag0.Pos != (Vec2{X: 400, Y: 900}) {
+		r.mu.Unlock()
+		t.Fatalf("expected flagship to spawn at map anchor (400,900), got %+v", flag0.Pos)
+	}
+	rawFB := r.encodeLocked()
+	r.mu.Unlock()
+
+	stFB := SpacePiratesArena.GetRootAsSPAServerState(rawFB, 0)
+	if stFB.SkirmishMode() != SpacePiratesArena.SkirmishModeFlagshipBattle {
+		t.Fatalf("expected SkirmishModeFlagshipBattle, got %v", stFB.SkirmishMode())
+	}
+}
+
 func BenchmarkFullFleet4AI60HzTick(b *testing.B) {
 	cfg := testConfig()
 	r := NewArenaRoom("bench-room", "pve", cfg)

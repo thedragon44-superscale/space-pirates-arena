@@ -292,6 +292,7 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
             const halfR = size * 0.48;
             const labels: RenderUnitLabel[] = [];
 
+            const isMobileFlagship = u.isBase && u.unitType === 'flagship';
             if (u.isBase) {
               const hpPct =
                 u.hullBase > 0 ? Math.max(0, Math.round((u.unifiedHull / u.hullBase) * 100)) : 0;
@@ -300,7 +301,7 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
                   ? Math.max(0, Math.round((u.unifiedShield / u.shieldBase) * 100))
                   : 0;
               labels.push({
-                text: `BASE · SH ${shPct}% · HP ${hpPct}%`,
+                text: `${isMobileFlagship ? 'FLAGSHIP' : 'BASE'} · SH ${shPct}% · HP ${hpPct}%`,
                 yOffset: -halfR - 18,
                 color: seatColor,
                 fontSize: 13,
@@ -363,6 +364,8 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
               size,
               alpha: u.isStealthed ? 0.45 : 1,
               fallbackColor: seatColor,
+              baseVisualPreset:
+                u.isBase && !isMobileFlagship ? u.visualPreset || 'dread_sphere' : undefined,
               ring: {
                 radius: halfR + (u.isBase ? 12 : u.isSquadLeader ? 7 : 4),
                 strokeColor: u.carryingStolen ? '#fde047' : seatColor,
@@ -370,9 +373,12 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
                 lineWidth: u.isBase ? 3 : u.isSquadLeader ? 2.2 : 1.6,
               },
               stealthRingRadius: u.isStealthed ? halfR + 10 : undefined,
-              thrustScale: u.isBase ? 0 : 2.3,
+              thrustScale: u.isBase && !isMobileFlagship ? 0 : 2.3,
               plumeColor: SEAT_PLUME_COLORS[u.seatIndex] ?? 'cyan',
-              thrustFlames: !u.isBase && (u.isCommandShip || u.unitType === 'flagship') && unitSpd > 0.35,
+              thrustFlames:
+                (!u.isBase || isMobileFlagship) &&
+                (u.isCommandShip || u.unitType === 'flagship') &&
+                unitSpd > 0.25,
               flagshipMuzzleFlash: u.isFiring && isCapitalMuzzle,
               muzzleFlashDot: u.isFiring && !isCapitalMuzzle,
               harvester: u.isHarvester

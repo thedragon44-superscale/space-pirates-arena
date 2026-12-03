@@ -195,6 +195,8 @@ export interface RenderUnit {
   size: number;
   alpha?: number;
   fallbackColor: string;
+  /** Strictly aesthetic Command Base procedural preset key (skips ship PNG when set). */
+  baseVisualPreset?: string;
   ring?: RenderUnitRing;
   stealthRingRadius?: number;
   hitbox?: boolean;

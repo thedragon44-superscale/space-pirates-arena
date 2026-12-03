@@ -18,6 +18,7 @@ import {
   preloadUnitSprites,
 } from './spriteRegistry';
 import { SpaceBackdropRenderer } from './spaceBackdrop';
+import { drawCommandBasePreset } from './commandBasePresets';
 import { VfxEngine } from './vfxEngine';
 import { GlowColor, getGlowSprite, getPlumeSprite, resolveGlowColor } from './vfxSprites';
 import {
@@ -1040,26 +1041,40 @@ export class Canvas2DRenderer implements ViewportRenderer {
         }
       }
 
-      // 7. Mipmapped Unit PNG Sprite (or vector triangle fallback while image loads)
-      const img = getUnitSpriteMip(u.unitType, u.size * pixelScale);
-      ctx.save();
-      ctx.translate(u.x, u.y);
-      ctx.globalAlpha = u.alpha ?? 1;
-      if (img) {
-        ctx.rotate(u.angle + getUnitRotationOffset(u.unitType));
-        ctx.drawImage(img, -half, -half, u.size, u.size);
+      // 7. Procedural Command Base Preset OR Mipmapped Unit PNG Sprite
+      if (u.baseVisualPreset) {
+        drawCommandBasePreset(
+          ctx,
+          u.baseVisualPreset,
+          u.x,
+          u.y,
+          u.size * 0.48,
+          u.fallbackColor,
+          now,
+          u.shieldRatio ?? 1,
+          u.angle
+        );
       } else {
-        ctx.rotate(u.angle);
-        const r = Math.max(12, half * 0.65);
-        ctx.fillStyle = u.fallbackColor;
-        ctx.beginPath();
-        ctx.moveTo(r, 0);
-        ctx.lineTo(-r * 0.7, r * 0.6);
-        ctx.lineTo(-r * 0.7, -r * 0.6);
-        ctx.closePath();
-        ctx.fill();
+        const img = getUnitSpriteMip(u.unitType, u.size * pixelScale);
+        ctx.save();
+        ctx.translate(u.x, u.y);
+        ctx.globalAlpha = u.alpha ?? 1;
+        if (img) {
+          ctx.rotate(u.angle + getUnitRotationOffset(u.unitType));
+          ctx.drawImage(img, -half, -half, u.size, u.size);
+        } else {
+          ctx.rotate(u.angle);
+          const r = Math.max(12, half * 0.65);
+          ctx.fillStyle = u.fallbackColor;
+          ctx.beginPath();
+          ctx.moveTo(r, 0);
+          ctx.lineTo(-r * 0.7, r * 0.6);
+          ctx.lineTo(-r * 0.7, -r * 0.6);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.restore();
       }
-      ctx.restore();
 
       // 8. Front combat & harvester overlays
       if (u.flagshipMuzzleFlash) {

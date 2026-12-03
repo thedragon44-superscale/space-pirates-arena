@@ -173,10 +173,11 @@ func (c *arenaClient) writePump() {
 
 // ArenaRoom is the authoritative 60Hz game server for one Space Pirate's Arena match.
 type ArenaRoom struct {
-	roomID    string
-	matchMode string
-	mapID     int
-	config    models.SPAConfigSnapshot
+	roomID       string
+	matchMode    string
+	skirmishMode SpacePiratesArena.SkirmishMode
+	mapID        int
+	config       models.SPAConfigSnapshot
 
 	mu       sync.Mutex
 	tick     uint64
@@ -430,10 +431,22 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 			(r.phase == SpacePiratesArena.MatchPhaseLobby || r.phase == SpacePiratesArena.MatchPhaseFinished) {
 			r.mapID = act.MapID
 			r.world = newWorld
+			r.enforceMapSeatMaskLocked()
 			if r.phase == SpacePiratesArena.MatchPhaseFinished {
 				r.mapChangedInFinished = true
 			}
 			r.stateDirty = true
+		}
+		r.mu.Unlock()
+
+	case SpacePiratesArena.ClientActionTypeSetSkirmishMode:
+		r.mu.Lock()
+		if r.phase == SpacePiratesArena.MatchPhaseLobby && r.canControlRoomLocked(client) {
+			if act.SkirmishMode == SpacePiratesArena.SkirmishModeBaseDefense ||
+				act.SkirmishMode == SpacePiratesArena.SkirmishModeFlagshipBattle {
+				r.skirmishMode = act.SkirmishMode
+				r.stateDirty = true
+			}
 		}
 		r.mu.Unlock()
 
@@ -520,7 +533,11 @@ func (r *ArenaRoom) handleJoinSeatLocked(client *arenaClient, preferred int8, sl
 	}
 
 	target := int8(-1)
+	seatMask := r.world.AvailableSeatMask()
 	isOpenHuman := func(i int8) bool {
+		if i < 0 || int(i) >= MaxSeats || !seatMask[i] {
+			return false
+		}
 		s := &r.seats[i]
 		return !s.Occupied && s.Kind == SpacePiratesArena.SeatKindHuman
 	}
@@ -636,6 +653,9 @@ func (r *ArenaRoom) handleConfigureSeatLocked(client *arenaClient, act DecodedCl
 	if idx < 0 || idx >= MaxSeats {
 		return
 	}
+	if !r.world.AvailableSeatMask()[idx] {
+		return
+	}
 	s := &r.seats[idx]
 	if s.Occupied && s.Kind == SpacePiratesArena.SeatKindHuman {
 		if act.SeatKind == SpacePiratesArena.SeatKindHuman {
@@ -670,6 +690,24 @@ func (r *ArenaRoom) handleConfigureSeatLocked(client *arenaClient, act DecodedCl
 	default:
 		r.seats[idx] = Seat{SeatIndex: idx, Kind: SpacePiratesArena.SeatKindClosed}
 		r.seatConn[idx] = nil
+	}
+}
+
+// enforceMapSeatMaskLocked strictly aligns lobby seats with the selected map's placed bases/anchors.
+// Seats without an anchor on the map are vacated and closed; newly available seats open for assignment.
+func (r *ArenaRoom) enforceMapSeatMaskLocked() {
+	mask := r.world.AvailableSeatMask()
+	for i := 0; i < MaxSeats; i++ {
+		if !mask[i] {
+			if r.seats[i].Occupied {
+				r.vacateSeatLocked(int8(i), "map_seat_unavailable")
+			}
+			r.seats[i] = Seat{SeatIndex: int8(i), Kind: SpacePiratesArena.SeatKindClosed}
+			r.seatConn[i] = nil
+		} else if r.phase == SpacePiratesArena.MatchPhaseLobby && !r.seats[i].Occupied && r.seats[i].Kind == SpacePiratesArena.SeatKindClosed {
+			r.seats[i] = Seat{SeatIndex: int8(i), Kind: SpacePiratesArena.SeatKindHuman}
+			r.seatConn[i] = nil
+		}
 	}
 }
 
@@ -850,9 +888,10 @@ func (r *ArenaRoom) beginRoundLocked(countdownSec int) bool {
 
 	for i := 0; i < MaxSeats; i++ {
 		s := &r.seats[i]
-		if !s.Occupied {
-			// Unfilled open seats are closed for this match
+		if !s.Occupied || !r.world.AvailableSeatMask()[i] {
+			// Unfilled or unavailable map seats are closed for this match
 			s.Kind = SpacePiratesArena.SeatKindClosed
+			s.Occupied = false
 			s.Eliminated = false
 			s.BaseAlive = false
 			s.BaseUnitID = ""
@@ -871,7 +910,19 @@ func (r *ArenaRoom) beginRoundLocked(countdownSec int) bool {
 		s.Milestone75Sent, s.Milestone90Sent = false, false
 		s.NextAIDecision = 0
 
-		if base := r.spawnUnitLocked(int8(i), "corner_base", spawns[i], 0, 0, false, "", "", 0); base != nil {
+		baseClass := "corner_base"
+		basePreset := r.world.SeatVisualPreset(int8(i))
+		if r.skirmishMode == SpacePiratesArena.SkirmishModeFlagshipBattle {
+			if _, ok := r.config.Units["flagship"]; ok {
+				baseClass = "flagship"
+			}
+			basePreset = ""
+		}
+		if base := r.spawnUnitLocked(int8(i), baseClass, spawns[i], 0, 0, false, "", "", 0); base != nil {
+			base.IsBase = true
+			base.UnifiedVitals = true
+			base.IsCommandShip = true
+			base.VisualPreset = basePreset
 			s.BaseUnitID = base.ID
 			s.BaseAlive = true
 		}
@@ -1233,11 +1284,18 @@ func (r *ArenaRoom) nextRuntimeGroupID() int32 {
 	return int32(r.nextUnitSeq%2000000000) + 1
 }
 
-// launchPointLocked fans a deployment out of the seat's Corner Base toward arena center.
+// launchPointLocked fans a deployment out of the seat's live Base/Flagship toward arena center.
 func (r *ArenaRoom) launchPointLocked(seatIdx int8, i, n int) Vec2 {
 	tuning := models.NormalizeSPATuningConfig(r.config.Ruleset.Tuning)
 	spawns := r.world.ResolveSeatAnchors(tuning.CornerBaseMargin)
 	base := spawns[seatIdx]
+	if seatIdx >= 0 && int(seatIdx) < MaxSeats {
+		if baseID := r.seats[seatIdx].BaseUnitID; baseID != "" {
+			if u := r.units[baseID]; u != nil && !u.IsDestroyed {
+				base = u.Pos
+			}
+		}
+	}
 	cx, cy := r.world.ArenaWidth*0.5, r.world.ArenaHeight*0.5
 	heading := math.Atan2(cy-base.Y, cx-base.X)
 	spread := 0.0
@@ -2161,6 +2219,7 @@ func (r *ArenaRoom) encodeLocked() []byte {
 		Events:                r.events,
 		CommsEvents:           r.commsEvents,
 		CampaignMissionID:     r.campaignMissionID,
+		SkirmishMode:          r.skirmishMode,
 	})
 }
 

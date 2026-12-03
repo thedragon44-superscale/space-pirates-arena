@@ -11,6 +11,7 @@ import {
   AIDifficulty,
   SPASeatSnapshot,
   SeatKind,
+  SkirmishMode,
 } from '../../parsers/spacePiratesArenaCodec';
 import type { NarrativeCharacter } from '../../services/campaignService';
 import { MapDefinition } from '../../services/mapService';
@@ -60,6 +61,7 @@ export interface ArenaLobbyViewProps {
     characterId?: number
   ) => void;
   onSetMap?: (mapId: number) => void;
+  onSetSkirmishMode?: (mode: SkirmishMode) => void;
   onOpenMapPicker?: () => void;
   onOpenRules?: () => void;
   onOpenAdmin?: () => void;
@@ -125,6 +127,7 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
   onJoinSeat,
   onLeaveSeat,
   onConfigureSeat,
+  onSetSkirmishMode,
   onOpenMapPicker,
   onOpenRules,
   onOpenAdmin,
@@ -425,10 +428,16 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
                       </div>
                       <div className="text-[10px] font-mono text-slate-400">
                         {Math.round(selectedMap.width)}×{Math.round(selectedMap.height)} ·{' '}
+                        <strong className="text-cyan-300">
+                          {selectedMap.baseCount && selectedMap.baseCount > 0
+                            ? `${selectedMap.baseCount} Placed Base${selectedMap.baseCount === 1 ? '' : 's'}`
+                            : 'Default 4-Corner Anchors'}
+                        </strong>{' '}
+                        ·{' '}
                         <strong className="text-amber-300">
                           {selectedMap.placementCount ?? 0}
                         </strong>{' '}
-                        Landmarks · Max{' '}
+                        Objects · Max{' '}
                         <strong className="text-sky-300">
                           {selectedMap.maxFloatingObjects ?? 0}
                         </strong>{' '}
@@ -453,12 +462,61 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
                 )}
               </div>
 
-              <div className="text-[10px] font-mono uppercase tracking-wider text-slate-400 mb-2">
-                Cardinal Bays (N / S / E / W) · Click any seat card to pick a character
+              {/* Skirmish Mode Selector (Base Defense vs Flagship Battle) */}
+              <div className="mb-4 p-2.5 rounded-xl bg-[#040814]/80 border border-white/[0.08] flex flex-wrap items-center justify-between gap-2.5">
+                <div className="flex flex-col">
+                  <span className="text-[9px] font-mono uppercase tracking-[0.16em] text-slate-400">
+                    Skirmish Mode
+                  </span>
+                  <span className="text-[11px] font-sans text-slate-300">
+                    {hud.skirmishMode === SkirmishMode.FlagshipBattle
+                      ? 'Mobile Flagships spawn at each map anchor instead of stationary bases.'
+                      : 'Stationary Command Bases hold each seat anchor with unified shields & hull.'}
+                  </span>
+                </div>
+                <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-950/90 border border-white/10 shrink-0">
+                  <button
+                    type="button"
+                    disabled={!canManageSeats}
+                    onClick={() => onSetSkirmishMode?.(SkirmishMode.BaseDefense)}
+                    className={`px-3 py-1.5 rounded-md text-[10px] font-mono font-bold uppercase tracking-wider transition cursor-pointer disabled:cursor-not-allowed ${
+                      hud.skirmishMode === SkirmishMode.BaseDefense
+                        ? 'bg-cyan-400 text-slate-950 shadow-[0_0_14px_rgba(34,211,238,0.4)]'
+                        : 'text-slate-400 hover:text-slate-100'
+                    }`}
+                  >
+                    Base Defense
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!canManageSeats}
+                    onClick={() => onSetSkirmishMode?.(SkirmishMode.FlagshipBattle)}
+                    className={`px-3 py-1.5 rounded-md text-[10px] font-mono font-bold uppercase tracking-wider transition cursor-pointer disabled:cursor-not-allowed ${
+                      hud.skirmishMode === SkirmishMode.FlagshipBattle
+                        ? 'bg-amber-400 text-slate-950 shadow-[0_0_14px_rgba(251,191,36,0.4)]'
+                        : 'text-slate-400 hover:text-slate-100'
+                    }`}
+                  >
+                    Flagship Battle
+                  </button>
+                </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                {CARDINAL_SEATS.map((seatMeta) => {
+              {(() => {
+                const availableSeatMetas = CARDINAL_SEATS.filter((seatMeta) => {
+                  const s = hud.seats[seatMeta.index];
+                  return !s || s.anchorAvailable;
+                });
+                return (
+                  <>
+                    <div className="text-[10px] font-mono uppercase tracking-wider text-slate-400 mb-2">
+                      Commander Seats ({availableSeatMetas.length} Map Slot
+                      {availableSeatMetas.length === 1 ? '' : 's'}) · Click any seat card to pick a
+                      character
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                      {availableSeatMetas.map((seatMeta) => {
                   const idx = seatMeta.index;
                   const seat = hud.seats[idx];
                   const color = seatMeta.color;
@@ -688,6 +746,9 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
                   );
                 })}
               </div>
+                  </>
+                );
+              })()}
             </div>
 
             <div className="pt-4 border-t border-white/[0.08] flex flex-col gap-2.5">

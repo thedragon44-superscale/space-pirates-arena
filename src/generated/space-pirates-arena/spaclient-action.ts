@@ -5,6 +5,7 @@ import * as flatbuffers from 'flatbuffers';
 import { AIDifficulty } from '../space-pirates-arena/aidifficulty';
 import { ClientActionType } from '../space-pirates-arena/client-action-type';
 import { SeatKind } from '../space-pirates-arena/seat-kind';
+import { SkirmishMode } from '../space-pirates-arena/skirmish-mode';
 
 
 export class SPAClientAction {
@@ -89,8 +90,13 @@ characterId():number {
   return offset ? this.bb!.readInt32(this.bb_pos + offset) : 0;
 }
 
+skirmishMode():SkirmishMode {
+  const offset = this.bb!.__offset(this.bb_pos, 28);
+  return offset ? this.bb!.readUint8(this.bb_pos + offset) : SkirmishMode.BaseDefense;
+}
+
 static startSPAClientAction(builder:flatbuffers.Builder) {
-  builder.startObject(12);
+  builder.startObject(13);
 }
 
 static addAction(builder:flatbuffers.Builder, action:ClientActionType) {
@@ -141,12 +147,16 @@ static addCharacterId(builder:flatbuffers.Builder, characterId:number) {
   builder.addFieldInt32(11, characterId, 0);
 }
 
+static addSkirmishMode(builder:flatbuffers.Builder, skirmishMode:SkirmishMode) {
+  builder.addFieldInt8(12, skirmishMode, SkirmishMode.BaseDefense);
+}
+
 static endSPAClientAction(builder:flatbuffers.Builder):flatbuffers.Offset {
   const offset = builder.endObject();
   return offset;
 }
 
-static createSPAClientAction(builder:flatbuffers.Builder, action:ClientActionType, playerId:number, seatIndex:number, seatKind:SeatKind, aiDifficulty:AIDifficulty, aiPresetKeyOffset:flatbuffers.Offset, loadoutSlot:number, unitTypeOffset:flatbuffers.Offset, compId:number, mapId:number, aiCommanderId:number, characterId:number):flatbuffers.Offset {
+static createSPAClientAction(builder:flatbuffers.Builder, action:ClientActionType, playerId:number, seatIndex:number, seatKind:SeatKind, aiDifficulty:AIDifficulty, aiPresetKeyOffset:flatbuffers.Offset, loadoutSlot:number, unitTypeOffset:flatbuffers.Offset, compId:number, mapId:number, aiCommanderId:number, characterId:number, skirmishMode:SkirmishMode):flatbuffers.Offset {
   SPAClientAction.startSPAClientAction(builder);
   SPAClientAction.addAction(builder, action);
   SPAClientAction.addPlayerId(builder, playerId);
@@ -160,6 +170,7 @@ static createSPAClientAction(builder:flatbuffers.Builder, action:ClientActionTyp
   SPAClientAction.addMapId(builder, mapId);
   SPAClientAction.addAiCommanderId(builder, aiCommanderId);
   SPAClientAction.addCharacterId(builder, characterId);
+  SPAClientAction.addSkirmishMode(builder, skirmishMode);
   return SPAClientAction.endSPAClientAction(builder);
 }
 }

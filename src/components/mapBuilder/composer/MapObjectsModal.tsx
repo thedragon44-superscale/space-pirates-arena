@@ -1,5 +1,6 @@
 // src/components/mapBuilder/composer/MapObjectsModal.tsx
 import React, { useMemo } from 'react';
+import { ARENA_SEAT_COLORS } from '../../../config/arenaSeats';
 import { ENV_OBJECT_TYPE_META, EnvBlueprint } from '../../../services/envService';
 import { FloatingWindow } from '../../common/FloatingWindow';
 import { GlassSelect, GlassSelectOption } from '../../common/GlassSelect';
@@ -59,12 +60,20 @@ export const MapObjectsModal: React.FC<MapObjectsModalProps> = ({
     return placements.map((p, idx) => {
       const bp = bpById.get(p.blueprintId);
       const meta = bp ? ENV_OBJECT_TYPE_META[bp.objectType] : null;
+      const isBase = bp?.objectType === 'command_base';
+      const seatColor =
+        isBase && p.seatIndex !== undefined ? ARENA_SEAT_COLORS[p.seatIndex] : undefined;
       return {
         value: String(idx),
         label: `#${idx + 1} · ${bp?.name || `BP #${p.blueprintId}`}`,
-        dotColor: meta?.color || '#38bdf8',
-        badge: p.parentKey ? 'ORBIT' : meta?.short,
-        badgeColor: p.parentKey ? '#fbbf24' : meta?.color,
+        dotColor: seatColor || meta?.color || '#38bdf8',
+        badge:
+          isBase && p.seatIndex !== undefined
+            ? `S${p.seatIndex + 1}`
+            : p.parentKey
+            ? 'ORBIT'
+            : meta?.short,
+        badgeColor: seatColor || (p.parentKey ? '#fbbf24' : meta?.color),
         meta: `(${Math.round(p.posX)},${Math.round(p.posY)})`,
       };
     });
@@ -246,135 +255,187 @@ export const MapObjectsModal: React.FC<MapObjectsModalProps> = ({
                 </label>
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
-                <label className="flex flex-col gap-1">
-                  <span className="text-[10px] text-slate-500">Proportional Scale</span>
-                  <input
-                    type="number"
-                    step="0.05"
-                    min="0.2"
-                    max="4.0"
-                    value={selected.scale}
-                    onChange={(e) =>
-                      onPatchPlacement(selectedIdx, {
-                        scale: Math.max(0.2, Math.min(4.0, Number(e.target.value) || 1)),
-                      })
-                    }
-                    className={`${inputClass} text-sky-300`}
-                  />
-                </label>
-                <label className="flex flex-col gap-1">
-                  <span className="text-[10px] text-slate-500">Angle (rad)</span>
-                  <input
-                    type="number"
-                    step="0.1"
-                    value={Number(selected.angle.toFixed(2))}
-                    onChange={(e) =>
-                      onPatchPlacement(selectedIdx, { angle: Number(e.target.value) || 0 })
-                    }
-                    className={inputClass}
-                  />
-                </label>
-              </div>
+              {selectedBp?.objectType === 'command_base' ? (
+                <div className="flex flex-col gap-2.5">
+                  <div className="flex flex-col gap-1">
+                    <span className="text-[10px] font-bold uppercase text-cyan-300">
+                      Assigned Commander Seat
+                    </span>
+                    <GlassSelect
+                      value={String(selected.seatIndex ?? 0)}
+                      options={[0, 1, 2, 3].map((sIdx) => ({
+                        value: String(sIdx),
+                        label: `Seat ${sIdx + 1} (S${sIdx + 1})`,
+                        dotColor: ARENA_SEAT_COLORS[sIdx],
+                        badge: `S${sIdx + 1}`,
+                        badgeColor: ARENA_SEAT_COLORS[sIdx],
+                      }))}
+                      onChange={(val) => {
+                        const sIdx = Number(val);
+                        if (Number.isInteger(sIdx) && sIdx >= 0 && sIdx < 4) {
+                          onPatchPlacement(selectedIdx, { seatIndex: sIdx });
+                        }
+                      }}
+                      accent="cyan"
+                      size="sm"
+                      className="w-full"
+                      title="Assign which player/commander seat owns this Command Base"
+                    />
+                  </div>
 
-              <div className="grid grid-cols-2 gap-2">
-                <label className="flex flex-col gap-1">
-                  <span className="text-[10px] text-slate-500">Drift Vel X</span>
-                  <input
-                    type="number"
-                    step="0.1"
-                    value={selected.velX}
-                    onChange={(e) =>
-                      onPatchPlacement(selectedIdx, { velX: Number(e.target.value) || 0 })
-                    }
-                    className={inputClass}
-                  />
-                </label>
-                <label className="flex flex-col gap-1">
-                  <span className="text-[10px] text-slate-500">Drift Vel Y</span>
-                  <input
-                    type="number"
-                    step="0.1"
-                    value={selected.velY}
-                    onChange={(e) =>
-                      onPatchPlacement(selectedIdx, { velY: Number(e.target.value) || 0 })
-                    }
-                    className={inputClass}
-                  />
-                </label>
-              </div>
+                  <label className="flex flex-col gap-1">
+                    <span className="text-[10px] text-slate-500">Orientation Angle (rad)</span>
+                    <input
+                      type="number"
+                      step="0.1"
+                      value={Number(selected.angle.toFixed(2))}
+                      onChange={(e) =>
+                        onPatchPlacement(selectedIdx, { angle: Number(e.target.value) || 0 })
+                      }
+                      className={inputClass}
+                    />
+                  </label>
 
-              {/* Orbital Parent Link */}
-              <div className="pt-2.5 border-t border-white/[0.08] flex flex-col gap-2">
-                <span className="text-[10px] uppercase font-bold text-amber-300">
-                  Orbital Moon Link
-                </span>
-                <GlassSelect
-                  value={selected.parentKey || ''}
-                  options={[
-                    { value: '', label: 'Independent (No Parent)' },
-                    ...placements
-                      .map((other, oIdx) => {
-                        if (oIdx === selectedIdx) return null;
-                        const obp = bpById.get(other.blueprintId);
-                        const ometa = obp ? ENV_OBJECT_TYPE_META[obp.objectType] : null;
-                        return {
-                          value: other.localKey,
-                          label: `Orbit #${oIdx + 1}: ${obp?.name || `BP #${other.blueprintId}`}`,
-                          dotColor: ometa?.color,
-                          badge: ometa?.short,
-                          badgeColor: ometa?.color,
-                        };
-                      })
-                      .filter((opt): opt is NonNullable<typeof opt> => opt !== null),
-                  ]}
-                  onChange={(val) => {
-                    const key = val || null;
-                    onPatchPlacement(selectedIdx, {
-                      parentKey: key,
-                      orbitRadius: key ? Math.max(120, selected.orbitRadius || 220) : 0,
-                      orbitSpeed: key ? selected.orbitSpeed || 0.005 : 0,
-                    });
-                  }}
-                  accent="amber"
-                  size="sm"
-                  className="w-full"
-                  title="Attach to orbital parent placement"
-                />
-
-                {selected.parentKey && (
+                  <div className="p-2 rounded-lg bg-cyan-500/8 border border-cyan-400/20 text-[10px] font-sans text-slate-300 leading-relaxed">
+                    <strong className="text-cyan-200">Locked Aesthetic Preset:</strong> Uniform
+                    hitbox, vitals &amp; offload radius in Base Defense. Also defines the spawn
+                    anchor for <strong className="text-amber-200">Flagship Battle</strong>.
+                  </div>
+                </div>
+              ) : (
+                <>
                   <div className="grid grid-cols-2 gap-2">
                     <label className="flex flex-col gap-1">
-                      <span className="text-[10px] text-slate-500">Orbit R</span>
+                      <span className="text-[10px] text-slate-500">Proportional Scale</span>
                       <input
                         type="number"
-                        min="60"
-                        value={selected.orbitRadius}
+                        step="0.05"
+                        min="0.2"
+                        max="4.0"
+                        value={selected.scale}
                         onChange={(e) =>
                           onPatchPlacement(selectedIdx, {
-                            orbitRadius: Math.max(60, Number(e.target.value) || 200),
+                            scale: Math.max(0.2, Math.min(4.0, Number(e.target.value) || 1)),
                           })
                         }
-                        className={inputClass}
+                        className={`${inputClass} text-sky-300`}
                       />
                     </label>
                     <label className="flex flex-col gap-1">
-                      <span className="text-[10px] text-slate-500">Orbit Spd</span>
+                      <span className="text-[10px] text-slate-500">Angle (rad)</span>
                       <input
                         type="number"
-                        step="0.001"
-                        value={selected.orbitSpeed}
+                        step="0.1"
+                        value={Number(selected.angle.toFixed(2))}
                         onChange={(e) =>
-                          onPatchPlacement(selectedIdx, {
-                            orbitSpeed: Number(e.target.value) || 0,
-                          })
+                          onPatchPlacement(selectedIdx, { angle: Number(e.target.value) || 0 })
                         }
                         className={inputClass}
                       />
                     </label>
                   </div>
-                )}
-              </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <label className="flex flex-col gap-1">
+                      <span className="text-[10px] text-slate-500">Drift Vel X</span>
+                      <input
+                        type="number"
+                        step="0.1"
+                        value={selected.velX}
+                        onChange={(e) =>
+                          onPatchPlacement(selectedIdx, { velX: Number(e.target.value) || 0 })
+                        }
+                        className={inputClass}
+                      />
+                    </label>
+                    <label className="flex flex-col gap-1">
+                      <span className="text-[10px] text-slate-500">Drift Vel Y</span>
+                      <input
+                        type="number"
+                        step="0.1"
+                        value={selected.velY}
+                        onChange={(e) =>
+                          onPatchPlacement(selectedIdx, { velY: Number(e.target.value) || 0 })
+                        }
+                        className={inputClass}
+                      />
+                    </label>
+                  </div>
+
+                  {/* Orbital Parent Link */}
+                  <div className="pt-2.5 border-t border-white/[0.08] flex flex-col gap-2">
+                    <span className="text-[10px] uppercase font-bold text-amber-300">
+                      Orbital Moon Link
+                    </span>
+                    <GlassSelect
+                      value={selected.parentKey || ''}
+                      options={[
+                        { value: '', label: 'Independent (No Parent)' },
+                        ...placements
+                          .map((other, oIdx) => {
+                            if (oIdx === selectedIdx) return null;
+                            const obp = bpById.get(other.blueprintId);
+                            if (obp?.objectType === 'command_base') return null;
+                            const ometa = obp ? ENV_OBJECT_TYPE_META[obp.objectType] : null;
+                            return {
+                              value: other.localKey,
+                              label: `Orbit #${oIdx + 1}: ${obp?.name || `BP #${other.blueprintId}`}`,
+                              dotColor: ometa?.color,
+                              badge: ometa?.short,
+                              badgeColor: ometa?.color,
+                            };
+                          })
+                          .filter((opt): opt is NonNullable<typeof opt> => opt !== null),
+                      ]}
+                      onChange={(val) => {
+                        const key = val || null;
+                        onPatchPlacement(selectedIdx, {
+                          parentKey: key,
+                          orbitRadius: key ? Math.max(120, selected.orbitRadius || 220) : 0,
+                          orbitSpeed: key ? selected.orbitSpeed || 0.005 : 0,
+                        });
+                      }}
+                      accent="amber"
+                      size="sm"
+                      className="w-full"
+                      title="Attach to orbital parent placement"
+                    />
+
+                    {selected.parentKey && (
+                      <div className="grid grid-cols-2 gap-2">
+                        <label className="flex flex-col gap-1">
+                          <span className="text-[10px] text-slate-500">Orbit R</span>
+                          <input
+                            type="number"
+                            min="60"
+                            value={selected.orbitRadius}
+                            onChange={(e) =>
+                              onPatchPlacement(selectedIdx, {
+                                orbitRadius: Math.max(60, Number(e.target.value) || 200),
+                              })
+                            }
+                            className={inputClass}
+                          />
+                        </label>
+                        <label className="flex flex-col gap-1">
+                          <span className="text-[10px] text-slate-500">Orbit Spd</span>
+                          <input
+                            type="number"
+                            step="0.001"
+                            value={selected.orbitSpeed}
+                            onChange={(e) =>
+                              onPatchPlacement(selectedIdx, {
+                                orbitSpeed: Number(e.target.value) || 0,
+                              })
+                            }
+                            className={inputClass}
+                          />
+                        </label>
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
             </>
           )}
         </div>

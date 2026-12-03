@@ -39,6 +39,7 @@ type ServerStateSnapshot struct {
 	Events                []ArenaEvent
 	CommsEvents           []CommsEvent
 	CampaignMissionID     int
+	SkirmishMode          SpacePiratesArena.SkirmishMode
 }
 
 // DecodedClientAction is the parsed Go representation of an upstream SPAClientAction message.
@@ -55,6 +56,7 @@ type DecodedClientAction struct {
 	MapID         int
 	AICommanderID int
 	CharacterID   int
+	SkirmishMode  SpacePiratesArena.SkirmishMode
 }
 
 // Codec reuses a FlatBuffers builder and scratch offset slices to keep 60Hz encoding low-allocation.
@@ -123,6 +125,7 @@ func (c *Codec) EncodeServerState(snap ServerStateSnapshot) []byte {
 		unitTypeOff := b.CreateString(u.UnitType)
 		ownerOff := b.CreateString(u.OwnerID)
 		aiStateOff := b.CreateString(u.AIState)
+		visualPresetOff := b.CreateString(u.VisualPreset)
 
 		SpacePiratesArena.SPAUnitStart(b)
 		SpacePiratesArena.SPAUnitAddId(b, idOff)
@@ -164,6 +167,7 @@ func (c *Codec) EncodeServerState(snap ServerStateSnapshot) []byte {
 		SpacePiratesArena.SPAUnitAddCargoHeld(b, u.CargoHeld)
 		SpacePiratesArena.SPAUnitAddCargoCapacity(b, u.CargoCapacity)
 		SpacePiratesArena.SPAUnitAddCarryingStolen(b, u.CarryingStolen)
+		SpacePiratesArena.SPAUnitAddVisualPreset(b, visualPresetOff)
 		c.unitOffsets = append(c.unitOffsets, SpacePiratesArena.SPAUnitEnd(b))
 	}
 
@@ -302,16 +306,18 @@ func (c *Codec) EncodeServerState(snap ServerStateSnapshot) []byte {
 	}
 	envObjsVec := b.EndVector(len(c.envObjOffsets))
 
-	// 4. Seats (authoritative map-driven anchor coordinates)
+	// 4. Seats (authoritative map-driven anchor coordinates & seat availability)
 	anchors := snap.World.ResolveSeatAnchors(float64(snap.CornerBaseMargin))
 	if snap.World == nil {
 		anchors = DefaultWidescreenCornerAnchors(float64(arenaW), float64(arenaH), float64(snap.CornerBaseMargin))
 	}
+	seatMask := snap.World.AvailableSeatMask()
 	for i := 0; i < MaxSeats; i++ {
 		s := snap.Seats[i]
 		userOff := b.CreateString(s.Username)
 		presetOff := b.CreateString(s.AIPresetKey)
 		loadoutOff := b.CreateString(s.Loadout.Name)
+		basePresetOff := b.CreateString(snap.World.SeatVisualPreset(int8(i)))
 
 		SpacePiratesArena.SPASeatStateStart(b)
 		SpacePiratesArena.SPASeatStateAddSeatIndex(b, int8(i))
@@ -347,6 +353,8 @@ func (c *Codec) EncodeServerState(snap ServerStateSnapshot) []byte {
 			b,
 			SpacePiratesArena.CreateVec2(b, float32(anchors[i].X), float32(anchors[i].Y)),
 		)
+		SpacePiratesArena.SPASeatStateAddAnchorAvailable(b, seatMask[i])
+		SpacePiratesArena.SPASeatStateAddBaseVisualPreset(b, basePresetOff)
 		c.seatOffsets[i] = SpacePiratesArena.SPASeatStateEnd(b)
 	}
 
@@ -446,6 +454,7 @@ func (c *Codec) EncodeServerState(snap ServerStateSnapshot) []byte {
 	SpacePiratesArena.SPAServerStateAddCornerBaseMargin(b, snap.CornerBaseMargin)
 	SpacePiratesArena.SPAServerStateAddCommsEvents(b, commsVec)
 	SpacePiratesArena.SPAServerStateAddCampaignMissionId(b, int32(snap.CampaignMissionID))
+	SpacePiratesArena.SPAServerStateAddSkirmishMode(b, snap.SkirmishMode)
 	root := SpacePiratesArena.SPAServerStateEnd(b)
 	b.Finish(root)
 
@@ -484,7 +493,8 @@ func DecodeClientAction(payload []byte) (DecodedClientAction, error) {
 			SpacePiratesArena.ClientActionTypeDeployBattalion,
 			SpacePiratesArena.ClientActionTypeResetMatch,
 			SpacePiratesArena.ClientActionTypeSetMap,
-			SpacePiratesArena.ClientActionTypeRematch:
+			SpacePiratesArena.ClientActionTypeRematch,
+			SpacePiratesArena.ClientActionTypeSetSkirmishMode:
 		default:
 			parseErr = fmt.Errorf("%w: %d", ErrUnknownClientAction, act)
 			return
@@ -503,6 +513,7 @@ func DecodeClientAction(payload []byte) (DecodedClientAction, error) {
 			MapID:         int(msg.MapId()),
 			AICommanderID: int(msg.AiCommanderId()),
 			CharacterID:   int(msg.CharacterId()),
+			SkirmishMode:  msg.SkirmishMode(),
 		}
 	}()
 

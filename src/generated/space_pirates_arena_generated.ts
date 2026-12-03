@@ -21,5 +21,6 @@ export { SPAServerState } from './space-pirates-arena/spaserver-state';
 export { SPAUnit } from './space-pirates-arena/spaunit';
 export { SeatKind } from './space-pirates-arena/seat-kind';
 export { Shields } from './space-pirates-arena/shields';
+export { SkirmishMode } from './space-pirates-arena/skirmish-mode';
 export { Vec2 } from './space-pirates-arena/vec2';
 export { WinReason } from './space-pirates-arena/win-reason';

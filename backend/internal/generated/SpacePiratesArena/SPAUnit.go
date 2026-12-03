@@ -345,8 +345,16 @@ func (rcv *SPAUnit) MutateCarryingStolen(n bool) bool {
 	return rcv._tab.MutateBoolSlot(56, n)
 }
 
+func (rcv *SPAUnit) VisualPreset() []byte {
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(58))
+	if o != 0 {
+		return rcv._tab.ByteVector(o + rcv._tab.Pos)
+	}
+	return nil
+}
+
 func SPAUnitStart(builder *flatbuffers.Builder) {
-	builder.StartObject(27)
+	builder.StartObject(28)
 }
 func SPAUnitAddId(builder *flatbuffers.Builder, id flatbuffers.UOffsetT) {
 	builder.PrependUOffsetTSlot(0, flatbuffers.UOffsetT(id), 0)
@@ -428,6 +436,9 @@ func SPAUnitAddCargoCapacity(builder *flatbuffers.Builder, cargoCapacity int32) 
 }
 func SPAUnitAddCarryingStolen(builder *flatbuffers.Builder, carryingStolen bool) {
 	builder.PrependBoolSlot(26, carryingStolen, false)
+}
+func SPAUnitAddVisualPreset(builder *flatbuffers.Builder, visualPreset flatbuffers.UOffsetT) {
+	builder.PrependUOffsetTSlot(27, flatbuffers.UOffsetT(visualPreset), 0)
 }
 func SPAUnitEnd(builder *flatbuffers.Builder) flatbuffers.UOffsetT {
 	return builder.EndObject()

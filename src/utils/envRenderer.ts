@@ -74,6 +74,7 @@ const OBJECT_TYPE_STRING_TO_CODE: Record<EnvObjectTypeStr, number> = {
   asteroid_belt: ENV_OBJECT_TYPE.AsteroidBelt,
   asteroid_cluster: ENV_OBJECT_TYPE.AsteroidCluster,
   comet: ENV_OBJECT_TYPE.Comet,
+  command_base: ENV_OBJECT_TYPE.Unknown,
 };
 
 const COMP_KIND_STRING_TO_CODE: Record<EnvComponentKindStr, number> = {

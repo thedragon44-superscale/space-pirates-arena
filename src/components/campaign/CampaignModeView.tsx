@@ -38,8 +38,7 @@ import {
   IconRefresh,
   IconShield,
 } from '../common/TacticalIcons';
-import { ArenaDeployDeck } from '../spacePiratesArena/ArenaDeployDeck';
-import { ArenaSeatsHUD } from '../spacePiratesArena/ArenaSeatsHUD';
+import { ArenaBottomBar } from '../spacePiratesArena/ArenaBottomBar';
 import { ArenaViewport } from '../spacePiratesArena/ArenaViewport';
 import { CommsHudOverlay } from './CommsHudOverlay';
 import { CuratedLoadoutOverlay } from './CuratedLoadoutOverlay';
@@ -82,11 +81,9 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
   const [defeatOverlayOpen, setDefeatOverlayOpen] = useState<boolean>(false);
   const [rulesModalOpen, setRulesModalOpen] = useState<boolean>(false);
   const [pauseMenuOpen, setPauseMenuOpen] = useState<boolean>(false);
-  const [deckHeight, setDeckHeight] = useState<number>(152);
   const matchDialogueEnabled = useSettingsStore((s) => s.matchDialogueEnabled);
   const setSetting = useSettingsStore((s) => s.setSetting);
 
-  const deckWrapRef = useRef<HTMLDivElement | null>(null);
   const autoJoinedRoomRef = useRef<string>('');
   const autoStartedRoomRef = useRef<string>('');
   const prevPhaseRef = useRef<MatchPhase>(MatchPhase.Lobby);
@@ -283,20 +280,6 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
     }
   }, [stage, hud.phase, hud.winnerSeatIndex, mySeat, currentMission, roomId, cutsceneById, leaveSeat]);
 
-  // Measure bottom deploy deck height
-  useEffect(() => {
-    const el = deckWrapRef.current;
-    if (!el) return;
-    const sync = () => {
-      const h = Math.ceil(el.getBoundingClientRect().height);
-      if (h > 0) setDeckHeight(h);
-    };
-    sync();
-    const ro = new ResizeObserver(sync);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [stage, hud.phase]);
-
   // Esc menu during live campaign match
   useEffect(() => {
     if (stage !== 'live-match') return;
@@ -457,10 +440,7 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
     const countdownSec = Math.ceil(hud.countdownTicks / 60);
     return (
       <div className="fixed inset-0 w-screen h-screen bg-slate-950 overflow-hidden select-none flex flex-col">
-        {/* Dedicated Top Bar Slot (Section 2 Unified HUD mounts seat strip & utility controls here) */}
-        <div className="shrink-0 z-30" />
-
-        {/* Live 60Hz Direct WebGL Arena Canvas — fills 100% of remaining height below top bar */}
+        {/* Live 60Hz Direct WebGL Arena Canvas — 100% unobstructed above the unified bottom bar */}
         <div className="relative flex-1 min-h-0 w-full">
           <div className="absolute inset-0">
             <ArenaViewport
@@ -471,25 +451,11 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
           </div>
 
           {/* Non-Blocking Combat Overlays */}
-          <div
-            className="pointer-events-none absolute inset-x-0 top-0 z-20"
-            style={{ bottom: deckHeight }}
-          >
-          <ArenaSeatsHUD
-            seats={hud.seats}
-            myPlayerId={player.id}
-            maxActiveUnitsPerSeat={hud.maxActiveUnitsPerSeat}
-          />
-
-          {/* Mission Pill */}
-          <div className="absolute top-3 left-1/2 -translate-x-1/2 px-4 py-1 rounded-full bg-[#070b18]/85 border border-emerald-400/40 text-[10px] font-mono uppercase tracking-[0.16em] text-emerald-200 shadow-lg">
-            Campaign M0{currentMission.missionOrder} · {currentMission.title}
-          </div>
-
-          {/* Non-blocking Comms-HUD in top-center slot below the Mission Pill */}
-          {hud.phase === MatchPhase.Active && (
-            <CommsHudOverlay incomingEvent={latestCommsEvent} topOffsetPx={44} />
-          )}
+          <div className="pointer-events-none absolute inset-0 z-20">
+            {/* Non-blocking Comms-HUD in top-center */}
+            {hud.phase === MatchPhase.Active && (
+              <CommsHudOverlay incomingEvent={latestCommsEvent} topOffsetPx={12} />
+            )}
 
           {/* Countdown / Connecting Overlay */}
           {(hud.phase === MatchPhase.Lobby || hud.phase === MatchPhase.Countdown) && (
@@ -620,19 +586,19 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
           </div>
         </div>
 
-        {/* Bottom Deploy Deck restricted to mission.allowedUnitClassIds */}
-        <div ref={deckWrapRef} className="fixed inset-x-0 bottom-0 z-30">
-          <ArenaDeployDeck
-            status={status}
-            hud={hud}
-            mySeat={mySeat}
-            config={config}
-            activeLoadout={activeLoadout}
-            onDeploySquad={handleDeploySquadWithAudio}
-            onOpenRules={() => setRulesModalOpen(true)}
-            onOpenMenu={() => setPauseMenuOpen((prev) => !prev)}
-          />
-        </div>
+        {/* Unified Bottom Strip: Command Card (Left) | Active Seat Cards (Center) | Campaign Utility Cluster (Right) */}
+        <ArenaBottomBar
+          status={status}
+          hud={hud}
+          myPlayerId={player.id}
+          mySeat={mySeat}
+          config={config}
+          activeLoadout={activeLoadout}
+          missionLabel={`M0${currentMission.missionOrder} · ${currentMission.title}`}
+          onDeploySquad={handleDeploySquadWithAudio}
+          onOpenRules={() => setRulesModalOpen(true)}
+          onOpenMenu={() => setPauseMenuOpen((prev) => !prev)}
+        />
 
         <SpacePiratesArenaRulesModal
           open={rulesModalOpen}

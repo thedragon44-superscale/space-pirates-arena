@@ -12,6 +12,7 @@ import { MatchPhase } from '../generated/space-pirates-arena/match-phase';
 import { ResourceType } from '../generated/space-pirates-arena/resource-type';
 import { SeatKind } from '../generated/space-pirates-arena/seat-kind';
 import { Shields } from '../generated/space-pirates-arena/shields';
+import { SkirmishMode } from '../generated/space-pirates-arena/skirmish-mode';
 import { SPAArenaEvent } from '../generated/space-pirates-arena/spaarena-event';
 import { SPACargoDrop } from '../generated/space-pirates-arena/spacargo-drop';
 import { SPAClientAction } from '../generated/space-pirates-arena/spaclient-action';
@@ -37,6 +38,7 @@ export {
   MatchPhase,
   ResourceType,
   SeatKind,
+  SkirmishMode,
   WinReason,
 };
 
@@ -85,6 +87,7 @@ export interface SPAUnitSnapshot {
   cargoHeld: number;
   cargoCapacity: number;
   carryingStolen: boolean;
+  visualPreset: string;
 }
 
 export interface SPAProjectileSnapshot {
@@ -172,6 +175,8 @@ export interface SPASeatSnapshot {
   seriesWins: number;
   characterId: number;
   anchorPos: SPAVec2;
+  anchorAvailable: boolean;
+  baseVisualPreset: string;
 }
 
 export interface SPAArenaEventSnapshot {
@@ -221,6 +226,7 @@ export interface SPAServerStateSnapshot {
   allowInstantRematch: boolean;
   cornerBaseMargin: number;
   campaignMissionId: number;
+  skirmishMode: SkirmishMode;
   units: SPAUnitSnapshot[];
   projectiles: SPAProjectileSnapshot[];
   cryoClouds: SPACryoCloudSnapshot[];
@@ -244,6 +250,7 @@ export interface SPAClientActionParams {
   mapId?: number;
   aiCommanderId?: number;
   characterId?: number;
+  skirmishMode?: SkirmishMode;
 }
 
 // Reusable FlatBuffers accessor objects (zero per-frame wrapper allocations at 60Hz)
@@ -322,6 +329,7 @@ export function decodeSPAServerState(
         cargoHeld: u.cargoHeld(),
         cargoCapacity: u.cargoCapacity(),
         carryingStolen: u.carryingStolen(),
+        visualPreset: u.visualPreset() || '',
       };
     }
 
@@ -416,6 +424,8 @@ export function decodeSPAServerState(
         seriesWins: s.seriesWins(),
         characterId: s.characterId(),
         anchorPos: { x: anchor ? anchor.x() : 0, y: anchor ? anchor.y() : 0 },
+        anchorAvailable: s.anchorAvailable(),
+        baseVisualPreset: s.baseVisualPreset() || '',
       };
     }
 
@@ -525,6 +535,7 @@ export function decodeSPAServerState(
       allowInstantRematch: state.allowInstantRematch(),
       cornerBaseMargin: state.cornerBaseMargin() || 175,
       campaignMissionId: state.campaignMissionId() || 0,
+      skirmishMode: state.skirmishMode(),
       units,
       projectiles,
       cryoClouds,
@@ -586,6 +597,9 @@ export function encodeSPAClientAction(
   if (params.characterId !== undefined) {
     SPAClientAction.addCharacterId(builder, params.characterId);
   }
+  if (params.skirmishMode !== undefined) {
+    SPAClientAction.addSkirmishMode(builder, params.skirmishMode);
+  }
 
   const root = SPAClientAction.endSPAClientAction(builder);
   builder.finish(root);
@@ -634,6 +648,15 @@ export function encodeSPASetMap(mapId: number): Uint8Array<ArrayBuffer> {
   return encodeSPAClientAction({
     action: ClientActionType.SetMap,
     mapId,
+  });
+}
+
+export function encodeSPASetSkirmishMode(
+  skirmishMode: SkirmishMode
+): Uint8Array<ArrayBuffer> {
+  return encodeSPAClientAction({
+    action: ClientActionType.SetSkirmishMode,
+    skirmishMode,
   });
 }
 

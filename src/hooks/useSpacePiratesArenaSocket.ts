@@ -9,6 +9,7 @@ import {
   SPASeatSnapshot,
   SPAServerStateSnapshot,
   SeatKind,
+  SkirmishMode,
   WinReason,
   decodeSPAServerState,
   encodeSPAConfigureSeat,
@@ -21,6 +22,7 @@ import {
   encodeSPAResetMatch,
   encodeSPASelectLoadout,
   encodeSPASetMap,
+  encodeSPASetSkirmishMode,
   encodeSPAStartMatch,
 } from '../parsers/spacePiratesArenaCodec';
 
@@ -46,6 +48,7 @@ export interface SPAHudState {
   allowInstantRematch: boolean;
   cornerBaseMargin: number;
   campaignMissionId: number;
+  skirmishMode: SkirmishMode;
   seats: SPASeatSnapshot[];
 }
 
@@ -69,6 +72,7 @@ const INITIAL_HUD: SPAHudState = {
   allowInstantRematch: true,
   cornerBaseMargin: 175,
   campaignMissionId: 0,
+  skirmishMode: SkirmishMode.BaseDefense,
   seats: [],
 };
 
@@ -94,7 +98,9 @@ function seatsChangedStructurally(
       a.loadoutSlot !== b.loadoutSlot ||
       a.baseAlive !== b.baseAlive ||
       a.eliminated !== b.eliminated ||
-      a.seriesWins !== b.seriesWins
+      a.seriesWins !== b.seriesWins ||
+      a.anchorAvailable !== b.anchorAvailable ||
+      a.baseVisualPreset !== b.baseVisualPreset
     ) {
       return true;
     }
@@ -145,6 +151,7 @@ export interface UseSpacePiratesArenaSocketResult {
     characterId?: number
   ) => void;
   setMap: (mapId: number) => void;
+  setSkirmishMode: (mode: SkirmishMode) => void;
   selectLoadout: (loadoutSlot: number) => void;
   startMatch: () => void;
   resetMatch: () => void;
@@ -250,6 +257,7 @@ export function useSpacePiratesArenaSocket(
         allowInstantRematch: decoded.allowInstantRematch,
         cornerBaseMargin: decoded.cornerBaseMargin,
         campaignMissionId: decoded.campaignMissionId,
+        skirmishMode: decoded.skirmishMode,
         seats: decoded.seats,
       };
       lastHudSyncMsRef.current = now;
@@ -275,6 +283,7 @@ export function useSpacePiratesArenaSocket(
       prev.phase !== decoded.phase ||
       prev.winnerSeatIndex !== decoded.winnerSeatIndex ||
       prev.mapId !== decoded.mapId ||
+      prev.skirmishMode !== decoded.skirmishMode ||
       prev.hostSeatIndex !== decoded.hostSeatIndex ||
       prev.roundNumber !== decoded.roundNumber ||
       (decoded.phase === MatchPhase.Countdown &&
@@ -449,6 +458,13 @@ export function useSpacePiratesArenaSocket(
     [sendBinary]
   );
 
+  const setSkirmishMode = useCallback(
+    (mode: SkirmishMode) => {
+      sendBinary(encodeSPASetSkirmishMode(mode));
+    },
+    [sendBinary]
+  );
+
   const selectLoadout = useCallback(
     (loadoutSlot: number) => {
       sendBinary(encodeSPASelectLoadout(loadoutSlot));
@@ -516,6 +532,7 @@ export function useSpacePiratesArenaSocket(
     leaveSeat,
     configureSeat,
     setMap,
+    setSkirmishMode,
     selectLoadout,
     startMatch,
     resetMatch,

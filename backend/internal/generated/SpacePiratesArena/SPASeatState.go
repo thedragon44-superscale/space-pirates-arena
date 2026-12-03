@@ -382,8 +382,28 @@ func (rcv *SPASeatState) AnchorPos(obj *Vec2) *Vec2 {
 	return nil
 }
 
+func (rcv *SPASeatState) AnchorAvailable() bool {
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(64))
+	if o != 0 {
+		return rcv._tab.GetBool(o + rcv._tab.Pos)
+	}
+	return false
+}
+
+func (rcv *SPASeatState) MutateAnchorAvailable(n bool) bool {
+	return rcv._tab.MutateBoolSlot(64, n)
+}
+
+func (rcv *SPASeatState) BaseVisualPreset() []byte {
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(66))
+	if o != 0 {
+		return rcv._tab.ByteVector(o + rcv._tab.Pos)
+	}
+	return nil
+}
+
 func SPASeatStateStart(builder *flatbuffers.Builder) {
-	builder.StartObject(30)
+	builder.StartObject(32)
 }
 func SPASeatStateAddSeatIndex(builder *flatbuffers.Builder, seatIndex int8) {
 	builder.PrependInt8Slot(0, seatIndex, 0)
@@ -474,6 +494,12 @@ func SPASeatStateAddCharacterId(builder *flatbuffers.Builder, characterId int32)
 }
 func SPASeatStateAddAnchorPos(builder *flatbuffers.Builder, anchorPos flatbuffers.UOffsetT) {
 	builder.PrependStructSlot(29, flatbuffers.UOffsetT(anchorPos), 0)
+}
+func SPASeatStateAddAnchorAvailable(builder *flatbuffers.Builder, anchorAvailable bool) {
+	builder.PrependBoolSlot(30, anchorAvailable, false)
+}
+func SPASeatStateAddBaseVisualPreset(builder *flatbuffers.Builder, baseVisualPreset flatbuffers.UOffsetT) {
+	builder.PrependUOffsetTSlot(31, flatbuffers.UOffsetT(baseVisualPreset), 0)
 }
 func SPASeatStateEnd(builder *flatbuffers.Builder) flatbuffers.UOffsetT {
 	return builder.EndObject()

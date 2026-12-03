@@ -14,7 +14,8 @@ export type EnvObjectType =
   | 'moon'
   | 'asteroid_belt'
   | 'asteroid_cluster'
-  | 'comet';
+  | 'comet'
+  | 'command_base';
 
 export type EnvComponentKind =
   | 'solid_rock'
@@ -97,6 +98,7 @@ export interface EnvBlueprint {
   blueprintId: number;
   name: string;
   objectType: EnvObjectType;
+  visualPreset?: string;
   components: EnvComponentSpec[];
   orbitingChildren: OrbitingChildSpec[];
   physicsProfile: EnvPhysicsProfile;
@@ -135,6 +137,7 @@ export const ENV_OBJECT_TYPE_META: Record<
   gas_giant: { label: 'Gas Giant', short: 'Gas Giant', color: '#c084fc' },
   moon: { label: 'Moon', short: 'Moon', color: '#cbd5e1' },
   comet: { label: 'Comet', short: 'Comet', color: '#7dd3fc' },
+  command_base: { label: 'Command Base', short: 'Base', color: '#22d3ee' },
 };
 
 export function computeEnvBoundingRadius(

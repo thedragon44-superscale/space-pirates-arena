@@ -1,6 +1,7 @@
 // src/components/mapBuilder/composer/MapComposerCanvas.tsx
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { getCardinalSpawnPoints } from '../../../config/arenaSeats';
+import { ARENA_SEAT_COLORS, getDefaultCornerAnchors } from '../../../config/arenaSeats';
+import { drawCommandBasePreset } from '../../../renderer/commandBasePresets';
 import { EnvBlueprint } from '../../../services/envService';
 import { MapType } from '../../../services/mapService';
 import {
@@ -351,15 +352,20 @@ export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
         ctx.lineWidth = 2 / scale;
         ctx.strokeRect(0, 0, arenaW, arenaH);
 
-        // 4-Cardinal Base / Bay Safe-Zone Guides (North, South, East, West) for Arena Maps
-        if (mapType === 'arena') {
+        const hasPlacedCommandBases = placements.some(
+          (p) => bpById.get(p.blueprintId)?.objectType === 'command_base'
+        );
+
+        // Fallback 4-Corner Anchor Guides ONLY when no Command Bases are placed yet
+        if (mapType === 'arena' && !hasPlacedCommandBases) {
           const inset = Math.min(175, arenaW * 0.14, arenaH * 0.18);
           const safeR = 135;
-          const cardinalGuides = getCardinalSpawnPoints(arenaW, arenaH, inset);
-          for (const g of cardinalGuides) {
+          const cornerGuides = getDefaultCornerAnchors(arenaW, arenaH, inset);
+          for (let gIdx = 0; gIdx < cornerGuides.length; gIdx++) {
+            const g = cornerGuides[gIdx];
             ctx.save();
-            ctx.fillStyle = `${g.seat.color}12`;
-            ctx.strokeStyle = `${g.seat.color}66`;
+            ctx.fillStyle = `${g.seat.color}0d`;
+            ctx.strokeStyle = `${g.seat.color}44`;
             ctx.lineWidth = 1.5 / scale;
             ctx.setLineDash([6 / scale, 5 / scale]);
             ctx.beginPath();
@@ -368,10 +374,10 @@ export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
             ctx.stroke();
             ctx.setLineDash([]);
 
-            ctx.fillStyle = `${g.seat.color}cc`;
+            ctx.fillStyle = `${g.seat.color}aa`;
             ctx.font = `700 ${11 / scale}px ui-monospace, monospace`;
             ctx.textAlign = 'center';
-            ctx.fillText(`${g.seat.shortLabel} · ${g.seat.label.toUpperCase()}`, g.x, g.y + 4 / scale);
+            ctx.fillText(`DEFAULT S${gIdx + 1}`, g.x, g.y + 4 / scale);
             ctx.restore();
           }
         }
@@ -407,11 +413,11 @@ export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
           }
         }
 
-        // Build shared RenderableEnvObjects
+        // Build shared RenderableEnvObjects (skip command_base — drawn with procedural base presets)
         const renderables: RenderableEnvObject[] = [];
         placements.forEach((p, idx) => {
           const bp = bpById.get(p.blueprintId);
-          if (!bp) return;
+          if (!bp || bp.objectType === 'command_base') return;
           const pos = posByKey.get(p.localKey) || { x: p.posX, y: p.posY };
           const spin = previewMotion ? bp.motionProfile.spin_rate * tick : 0;
           const parentObjId = p.parentKey ? keyToId.get(p.parentKey) ?? 0 : 0;
@@ -434,6 +440,46 @@ export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
         // Draw identical soft + solid celestial layers via shared envRenderer.ts
         drawEnvLayer(ctx, renderables, 'soft', now, arenaW, arenaH);
         drawEnvLayer(ctx, renderables, 'solid', now, arenaW, arenaH);
+
+        // Draw placed Command Base aesthetic presets + seat-colored offload safe-zone rings
+        placements.forEach((p) => {
+          const bp = bpById.get(p.blueprintId);
+          if (!bp || bp.objectType !== 'command_base') return;
+          const pos = posByKey.get(p.localKey) || { x: p.posX, y: p.posY };
+          const seatIdx = p.seatIndex ?? 0;
+          const seatColor = ARENA_SEAT_COLORS[seatIdx] ?? '#22d3ee';
+
+          ctx.save();
+          ctx.fillStyle = `${seatColor}10`;
+          ctx.strokeStyle = `${seatColor}66`;
+          ctx.lineWidth = 1.5 / scale;
+          ctx.setLineDash([6 / scale, 5 / scale]);
+          ctx.beginPath();
+          ctx.arc(pos.x, pos.y, 135, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.restore();
+
+          drawCommandBasePreset(
+            ctx,
+            bp.visualPreset || 'dread_sphere',
+            pos.x,
+            pos.y,
+            56,
+            seatColor,
+            now,
+            1,
+            p.angle
+          );
+
+          ctx.save();
+          ctx.fillStyle = seatColor;
+          ctx.font = `700 ${11 / scale}px ui-monospace, monospace`;
+          ctx.textAlign = 'center';
+          ctx.fillText(`S${seatIdx + 1} · ${bp.name.toUpperCase()}`, pos.x, pos.y - 70);
+          ctx.restore();
+        });
 
         // Draw orbital guide rings, selection highlight halos & #N labels
         placements.forEach((p, idx) => {

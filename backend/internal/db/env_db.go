@@ -109,7 +109,7 @@ func LoadEnvCache() error {
 
 // GetAllEnvBlueprints fetches all blueprints from PostgreSQL.
 func GetAllEnvBlueprints(includeDisabled bool) ([]models.EnvBlueprint, error) {
-	query := `SELECT blueprint_id, name, object_type, components, orbiting_children,
+	query := `SELECT blueprint_id, name, object_type, COALESCE(visual_preset, ''), components, orbiting_children,
 	                 physics_profile, motion_profile, bounding_radius, is_enabled
 	          FROM env_blueprints`
 	if !includeDisabled {
@@ -128,7 +128,7 @@ func GetAllEnvBlueprints(includeDisabled bool) ([]models.EnvBlueprint, error) {
 		var bp models.EnvBlueprint
 		var compRaw, childRaw, physRaw, motRaw []byte
 		if err := rows.Scan(
-			&bp.BlueprintID, &bp.Name, &bp.ObjectType,
+			&bp.BlueprintID, &bp.Name, &bp.ObjectType, &bp.VisualPreset,
 			&compRaw, &childRaw, &physRaw, &motRaw,
 			&bp.BoundingRadius, &bp.IsEnabled,
 		); err != nil {
@@ -159,6 +159,17 @@ func GetAllEnvBlueprints(includeDisabled bool) ([]models.EnvBlueprint, error) {
 
 // UpsertEnvBlueprint inserts or updates a blueprint in env_blueprints and refreshes EnvCache.
 func UpsertEnvBlueprint(bp *models.EnvBlueprint) (int, error) {
+	if bp.ObjectType == "command_base" {
+		return 0, fmt.Errorf("command_base presets are locked and non-customizable")
+	}
+	if bp.BlueprintID > 0 {
+		EnvCache.Mu.RLock()
+		existing, ok := EnvCache.Blueprints[bp.BlueprintID]
+		EnvCache.Mu.RUnlock()
+		if ok && existing.ObjectType == "command_base" {
+			return 0, fmt.Errorf("command_base presets are locked and non-customizable")
+		}
+	}
 	if bp.Components == nil {
 		bp.Components = make([]models.EnvComponentSpec, 0)
 	}
@@ -232,6 +243,12 @@ func UpsertEnvBlueprint(bp *models.EnvBlueprint) (int, error) {
 
 // DeleteEnvBlueprint removes a blueprint by ID and refreshes EnvCache.
 func DeleteEnvBlueprint(blueprintID int) error {
+	EnvCache.Mu.RLock()
+	existing, ok := EnvCache.Blueprints[blueprintID]
+	EnvCache.Mu.RUnlock()
+	if ok && existing.ObjectType == "command_base" {
+		return fmt.Errorf("command_base presets are locked and cannot be deleted")
+	}
 	_, err := Conn.Exec(`DELETE FROM env_blueprints WHERE blueprint_id = $1`, blueprintID)
 	if err != nil {
 		return err
@@ -463,6 +480,7 @@ func ListUniversalMaps(mapType string) ([]models.UniversalMapSummary, error) {
 	                 COALESCE(m.map_type, 'arena'), m.width, m.height,
 	                 COALESCE(m.max_floating_objects, 6), COALESCE(m.float_spawn_interval_sec, 4.0),
 	                 COUNT(p.placement_id)::int AS placement_count,
+	                 COALESCE((SELECT COUNT(*) FROM map_seat_anchors a WHERE a.map_id = m.map_id), 0)::int AS base_count,
 	                 COALESCE(m.updated_at, NOW())
 	          FROM maps m
 	          LEFT JOIN map_env_placements p ON p.map_id = m.map_id`
@@ -487,7 +505,7 @@ func ListUniversalMaps(mapType string) ([]models.UniversalMapSummary, error) {
 		if err := rows.Scan(
 			&m.ID, &m.MapKey, &m.Name, &m.Description, &m.MapType, &m.Width, &m.Height,
 			&m.MaxFloatingObjects, &m.FloatSpawnIntervalSec,
-			&m.PlacementCount, &m.UpdatedAt,
+			&m.PlacementCount, &m.BaseCount, &m.UpdatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -545,6 +563,7 @@ func GetUniversalMapDetail(mapID int) (*models.UniversalMapDetail, error) {
 		log.Printf("⚠️ env_db: GetMapSeatAnchors(map=%d) fallback to defaults: %v", mapID, err)
 	} else {
 		detail.SeatAnchors = anchors
+		detail.BaseCount = len(anchors)
 	}
 	return &detail, nil
 }
@@ -555,7 +574,8 @@ func GetMapSeatAnchors(mapID int) ([]models.MapSeatAnchor, error) {
 		return nil, nil
 	}
 	rows, err := Conn.Query(
-		`SELECT anchor_id, map_id, seat_index, pos_x, pos_y, rotation_deg
+		`SELECT anchor_id, map_id, seat_index, pos_x, pos_y, rotation_deg,
+		        COALESCE(base_visual_preset, ''), blueprint_id
 		 FROM map_seat_anchors
 		 WHERE map_id = $1
 		 ORDER BY seat_index ASC`,
@@ -569,12 +589,47 @@ func GetMapSeatAnchors(mapID int) ([]models.MapSeatAnchor, error) {
 	anchors := make([]models.MapSeatAnchor, 0, 4)
 	for rows.Next() {
 		var a models.MapSeatAnchor
-		if err := rows.Scan(&a.AnchorID, &a.MapID, &a.SeatIndex, &a.PosX, &a.PosY, &a.RotationDeg); err != nil {
+		var bpID sql.NullInt64
+		if err := rows.Scan(
+			&a.AnchorID, &a.MapID, &a.SeatIndex, &a.PosX, &a.PosY, &a.RotationDeg,
+			&a.BaseVisualPreset, &bpID,
+		); err != nil {
 			return nil, err
+		}
+		if bpID.Valid {
+			v := int(bpID.Int64)
+			a.BlueprintID = &v
 		}
 		anchors = append(anchors, a)
 	}
 	return anchors, rows.Err()
+}
+
+// extractSeatIndexFromOverrides parses seatIndex / seat_index from placement overrides JSON.
+func extractSeatIndexFromOverrides(raw json.RawMessage) (int, bool) {
+	if len(raw) == 0 {
+		return 0, false
+	}
+	var m map[string]interface{}
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return 0, false
+	}
+	for _, key := range []string{"seatIndex", "seat_index"} {
+		if v, ok := m[key]; ok {
+			switch n := v.(type) {
+			case float64:
+				idx := int(n)
+				if idx >= 0 && idx < 4 {
+					return idx, true
+				}
+			case int:
+				if n >= 0 && n < 4 {
+					return n, true
+				}
+			}
+		}
+	}
+	return 0, false
 }
 
 // SaveUniversalMap atomically creates/updates a map and replaces its map_env_placements with 2-pass parent resolution.
@@ -694,20 +749,78 @@ func SaveUniversalMap(req models.SaveUniversalMapRequest) (*models.UniversalMapD
 		}
 	}
 
-	if req.SeatAnchors != nil {
+	// Derive seat anchors from placed command_base blueprints (or explicit req.SeatAnchors)
+	EnvCache.Mu.RLock()
+	bpSnap := EnvCache.Blueprints
+	EnvCache.Mu.RUnlock()
+
+	derivedAnchors := make([]models.MapSeatAnchor, 0, 4)
+	usedSeats := make(map[int]bool, 4)
+	for i := range req.Placements {
+		p := &req.Placements[i]
+		bp, ok := bpSnap[p.BlueprintID]
+		if !ok || bp.ObjectType != "command_base" {
+			continue
+		}
+		seatIdx, hasSeat := extractSeatIndexFromOverrides(p.Overrides)
+		if !hasSeat || usedSeats[seatIdx] {
+			seatIdx = -1
+			for cand := 0; cand < 4; cand++ {
+				if !usedSeats[cand] {
+					seatIdx = cand
+					break
+				}
+			}
+			if seatIdx < 0 {
+				continue
+			}
+		}
+		usedSeats[seatIdx] = true
+		bpID := bp.BlueprintID
+		derivedAnchors = append(derivedAnchors, models.MapSeatAnchor{
+			MapID:            mapID,
+			SeatIndex:        seatIdx,
+			PosX:             p.PosX,
+			PosY:             p.PosY,
+			RotationDeg:      p.Angle * 180.0 / math.Pi,
+			BaseVisualPreset: bp.VisualPreset,
+			BlueprintID:      &bpID,
+		})
+	}
+
+	var anchorsToSave []models.MapSeatAnchor
+	syncAnchors := false
+	if len(derivedAnchors) > 0 {
+		anchorsToSave = derivedAnchors
+		syncAnchors = true
+	} else if req.SeatAnchors != nil {
+		anchorsToSave = req.SeatAnchors
+		syncAnchors = true
+	} else {
+		// Saving placements with zero command_base objects clears stale command_base anchors
+		syncAnchors = true
+		anchorsToSave = nil
+	}
+
+	if syncAnchors {
 		if _, err := tx.Exec(`DELETE FROM map_seat_anchors WHERE map_id = $1`, mapID); err != nil {
 			return nil, err
 		}
-		for _, a := range req.SeatAnchors {
+		for _, a := range anchorsToSave {
 			if a.SeatIndex < 0 || a.SeatIndex >= 4 {
 				continue
 			}
 			if _, err := tx.Exec(
-				`INSERT INTO map_seat_anchors (map_id, seat_index, pos_x, pos_y, rotation_deg)
-				 VALUES ($1, $2, $3, $4, $5)
+				`INSERT INTO map_seat_anchors (
+					map_id, seat_index, pos_x, pos_y, rotation_deg, base_visual_preset, blueprint_id
+				) VALUES ($1, $2, $3, $4, $5, $6, $7)
 				 ON CONFLICT (map_id, seat_index) DO UPDATE
-				 SET pos_x = EXCLUDED.pos_x, pos_y = EXCLUDED.pos_y, rotation_deg = EXCLUDED.rotation_deg`,
-				mapID, a.SeatIndex, a.PosX, a.PosY, a.RotationDeg,
+				 SET pos_x = EXCLUDED.pos_x,
+				     pos_y = EXCLUDED.pos_y,
+				     rotation_deg = EXCLUDED.rotation_deg,
+				     base_visual_preset = EXCLUDED.base_visual_preset,
+				     blueprint_id = EXCLUDED.blueprint_id`,
+				mapID, a.SeatIndex, a.PosX, a.PosY, a.RotationDeg, a.BaseVisualPreset, a.BlueprintID,
 			); err != nil {
 				return nil, err
 			}

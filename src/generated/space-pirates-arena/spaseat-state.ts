@@ -182,8 +182,20 @@ anchorPos(obj?:Vec2):Vec2|null {
   return offset ? (obj || new Vec2()).__init(this.bb_pos + offset, this.bb!) : null;
 }
 
+anchorAvailable():boolean {
+  const offset = this.bb!.__offset(this.bb_pos, 64);
+  return offset ? !!this.bb!.readInt8(this.bb_pos + offset) : false;
+}
+
+baseVisualPreset():string|null
+baseVisualPreset(optionalEncoding:flatbuffers.Encoding):string|Uint8Array|null
+baseVisualPreset(optionalEncoding?:any):string|Uint8Array|null {
+  const offset = this.bb!.__offset(this.bb_pos, 66);
+  return offset ? this.bb!.__string(this.bb_pos + offset, optionalEncoding) : null;
+}
+
 static startSPASeatState(builder:flatbuffers.Builder) {
-  builder.startObject(30);
+  builder.startObject(32);
 }
 
 static addSeatIndex(builder:flatbuffers.Builder, seatIndex:number) {
@@ -304,6 +316,14 @@ static addCharacterId(builder:flatbuffers.Builder, characterId:number) {
 
 static addAnchorPos(builder:flatbuffers.Builder, anchorPosOffset:flatbuffers.Offset) {
   builder.addFieldStruct(29, anchorPosOffset, 0);
+}
+
+static addAnchorAvailable(builder:flatbuffers.Builder, anchorAvailable:boolean) {
+  builder.addFieldInt8(30, +anchorAvailable, +false);
+}
+
+static addBaseVisualPreset(builder:flatbuffers.Builder, baseVisualPresetOffset:flatbuffers.Offset) {
+  builder.addFieldOffset(31, baseVisualPresetOffset, 0);
 }
 
 static endSPASeatState(builder:flatbuffers.Builder):flatbuffers.Offset {

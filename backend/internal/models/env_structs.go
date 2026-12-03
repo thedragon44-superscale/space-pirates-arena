@@ -75,6 +75,7 @@ type EnvBlueprint struct {
 	BlueprintID      int                 `json:"blueprintId"`
 	Name             string              `json:"name"`
 	ObjectType       string              `json:"objectType"`
+	VisualPreset     string              `json:"visualPreset,omitempty"`
 	Components       []EnvComponentSpec  `json:"components"`
 	OrbitingChildren []OrbitingChildSpec `json:"orbitingChildren"`
 	PhysicsProfile   EnvPhysicsProfile   `json:"physicsProfile"`
@@ -148,17 +149,20 @@ type UniversalMapSummary struct {
 	MaxFloatingObjects    int       `json:"maxFloatingObjects"`
 	FloatSpawnIntervalSec float64   `json:"floatSpawnIntervalSec"`
 	PlacementCount        int       `json:"placementCount"`
+	BaseCount             int       `json:"baseCount"`
 	UpdatedAt             time.Time `json:"updatedAt"`
 }
 
 // MapSeatAnchor defines an authored per-map base/flagship anchor coordinate for a seat (0..3).
 type MapSeatAnchor struct {
-	AnchorID    int     `json:"anchorId,omitempty"`
-	MapID       int     `json:"mapId,omitempty"`
-	SeatIndex   int     `json:"seatIndex"`
-	PosX        float64 `json:"posX"`
-	PosY        float64 `json:"posY"`
-	RotationDeg float64 `json:"rotationDeg"`
+	AnchorID         int     `json:"anchorId,omitempty"`
+	MapID            int     `json:"mapId,omitempty"`
+	SeatIndex        int     `json:"seatIndex"`
+	PosX             float64 `json:"posX"`
+	PosY             float64 `json:"posY"`
+	RotationDeg      float64 `json:"rotationDeg"`
+	BaseVisualPreset string  `json:"baseVisualPreset,omitempty"`
+	BlueprintID      *int    `json:"blueprintId,omitempty"`
 }
 
 // UniversalMapDetail is returned by GET /api/map-detail?id=<id> with hydrated blueprint placements.

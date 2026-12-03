@@ -64,7 +64,9 @@ const RESOURCE_TIER_OPTIONS: GlassSelectOption[] = [
   { value: 'rare', label: 'Rare', dotColor: '#ec4899' },
 ];
 
-const ALL_ENV_TYPES = Object.keys(ENV_OBJECT_TYPE_META) as EnvObjectType[];
+const ALL_ENV_TYPES = (Object.keys(ENV_OBJECT_TYPE_META) as EnvObjectType[]).filter(
+  (t) => t !== 'command_base'
+);
 
 export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
   player,
