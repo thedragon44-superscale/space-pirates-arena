@@ -5,6 +5,7 @@ import * as flatbuffers from 'flatbuffers';
 import { AIDifficulty } from '../space-pirates-arena/aidifficulty';
 import { EliminationReason } from '../space-pirates-arena/elimination-reason';
 import { SeatKind } from '../space-pirates-arena/seat-kind';
+import { Vec2 } from '../space-pirates-arena/vec2';
 
 
 export class SPASeatState {
@@ -176,8 +177,13 @@ characterId():number {
   return offset ? this.bb!.readInt32(this.bb_pos + offset) : 0;
 }
 
+anchorPos(obj?:Vec2):Vec2|null {
+  const offset = this.bb!.__offset(this.bb_pos, 62);
+  return offset ? (obj || new Vec2()).__init(this.bb_pos + offset, this.bb!) : null;
+}
+
 static startSPASeatState(builder:flatbuffers.Builder) {
-  builder.startObject(29);
+  builder.startObject(30);
 }
 
 static addSeatIndex(builder:flatbuffers.Builder, seatIndex:number) {
@@ -296,42 +302,13 @@ static addCharacterId(builder:flatbuffers.Builder, characterId:number) {
   builder.addFieldInt32(28, characterId, 0);
 }
 
+static addAnchorPos(builder:flatbuffers.Builder, anchorPosOffset:flatbuffers.Offset) {
+  builder.addFieldStruct(29, anchorPosOffset, 0);
+}
+
 static endSPASeatState(builder:flatbuffers.Builder):flatbuffers.Offset {
   const offset = builder.endObject();
   return offset;
 }
 
-static createSPASeatState(builder:flatbuffers.Builder, seatIndex:number, kind:SeatKind, occupied:boolean, playerId:number, usernameOffset:flatbuffers.Offset, aiDifficulty:AIDifficulty, aiPresetKeyOffset:flatbuffers.Offset, loadoutSlot:number, loadoutNameOffset:flatbuffers.Offset, resourceCurrent:number, resourceMax:number, inTransitCargo:number, baseShield:number, baseShieldMax:number, baseHull:number, baseHullMax:number, baseAlive:boolean, eliminated:boolean, eliminationReason:EliminationReason, activeUnitCount:number, activeHarvesterCount:number, minDeployCost:number, totalHarvested:number, totalStolen:number, kills:number, losses:number, aiCommanderId:number, seriesWins:number, characterId:number):flatbuffers.Offset {
-  SPASeatState.startSPASeatState(builder);
-  SPASeatState.addSeatIndex(builder, seatIndex);
-  SPASeatState.addKind(builder, kind);
-  SPASeatState.addOccupied(builder, occupied);
-  SPASeatState.addPlayerId(builder, playerId);
-  SPASeatState.addUsername(builder, usernameOffset);
-  SPASeatState.addAiDifficulty(builder, aiDifficulty);
-  SPASeatState.addAiPresetKey(builder, aiPresetKeyOffset);
-  SPASeatState.addLoadoutSlot(builder, loadoutSlot);
-  SPASeatState.addLoadoutName(builder, loadoutNameOffset);
-  SPASeatState.addResourceCurrent(builder, resourceCurrent);
-  SPASeatState.addResourceMax(builder, resourceMax);
-  SPASeatState.addInTransitCargo(builder, inTransitCargo);
-  SPASeatState.addBaseShield(builder, baseShield);
-  SPASeatState.addBaseShieldMax(builder, baseShieldMax);
-  SPASeatState.addBaseHull(builder, baseHull);
-  SPASeatState.addBaseHullMax(builder, baseHullMax);
-  SPASeatState.addBaseAlive(builder, baseAlive);
-  SPASeatState.addEliminated(builder, eliminated);
-  SPASeatState.addEliminationReason(builder, eliminationReason);
-  SPASeatState.addActiveUnitCount(builder, activeUnitCount);
-  SPASeatState.addActiveHarvesterCount(builder, activeHarvesterCount);
-  SPASeatState.addMinDeployCost(builder, minDeployCost);
-  SPASeatState.addTotalHarvested(builder, totalHarvested);
-  SPASeatState.addTotalStolen(builder, totalStolen);
-  SPASeatState.addKills(builder, kills);
-  SPASeatState.addLosses(builder, losses);
-  SPASeatState.addAiCommanderId(builder, aiCommanderId);
-  SPASeatState.addSeriesWins(builder, seriesWins);
-  SPASeatState.addCharacterId(builder, characterId);
-  return SPASeatState.endSPASeatState(builder);
-}
 }

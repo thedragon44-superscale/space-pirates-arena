@@ -65,9 +65,9 @@ func StepAI(
 		}
 	}
 
-	// Pre-normalize tuning and cardinal spawn points ONCE per tick
+	// Pre-normalize tuning and map-driven seat anchors ONCE per tick
 	tuning := models.NormalizeSPATuningConfig(ruleset.Tuning)
-	spawns := SeatSpawnPointsWithMargin(world.ArenaWidth, world.ArenaHeight, tuning.CornerBaseMargin)
+	spawns := world.ResolveSeatAnchors(tuning.CornerBaseMargin)
 
 	// Passive shield-regen rally aura (Command Base, Aegis Wall, Battalion Command Ship)
 	shipRallyPerTick := tuning.RallyAuraRegenPerSec / TickRateHz
@@ -210,7 +210,7 @@ func stepHarvesterAI(
 	onDelivery HarvestDeliveryCallback,
 ) {
 	tuning := models.NormalizeSPATuningConfig(ruleset.Tuning)
-	spawn := SeatSpawnPointsWithMargin(world.ArenaWidth, world.ArenaHeight, tuning.CornerBaseMargin)[u.SeatIndex]
+	spawn := world.SeatAnchor(u.SeatIndex, tuning.CornerBaseMargin)
 	stepHarvesterAIWithTuning(u, homeBase, spawn, world, detachedObjects, ruleset, tuning, resources, onDelivery)
 }
 

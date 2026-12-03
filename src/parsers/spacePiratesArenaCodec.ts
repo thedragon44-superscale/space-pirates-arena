@@ -171,6 +171,7 @@ export interface SPASeatSnapshot {
   aiCommanderId: number;
   seriesWins: number;
   characterId: number;
+  anchorPos: SPAVec2;
 }
 
 export interface SPAArenaEventSnapshot {
@@ -383,6 +384,7 @@ export function decodeSPAServerState(
     const seats: SPASeatSnapshot[] = new Array(seatsLen);
     for (let i = 0; i < seatsLen; i++) {
       const s = state.seats(i, _seat)!;
+      const anchor = s.anchorPos(_pos);
       seats[i] = {
         seatIndex: s.seatIndex(),
         kind: s.kind(),
@@ -413,6 +415,7 @@ export function decodeSPAServerState(
         aiCommanderId: s.aiCommanderId(),
         seriesWins: s.seriesWins(),
         characterId: s.characterId(),
+        anchorPos: { x: anchor ? anchor.x() : 0, y: anchor ? anchor.y() : 0 },
       };
     }
 

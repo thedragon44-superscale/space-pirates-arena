@@ -48,6 +48,35 @@ func NewWorldStateForArenaMap(mapID int, fallbackW, fallbackH float64, resources
 	}
 }
 
+// ResolveSeatAnchors returns authoritative per-seat base/flagship anchor coordinates.
+// Any per-map anchors loaded from map_seat_anchors override the balanced widescreen corner defaults.
+func (w *WorldState) ResolveSeatAnchors(margin float64) [MaxSeats]Vec2 {
+	if w == nil {
+		return DefaultWidescreenCornerAnchors(3200.0, 1800.0, margin)
+	}
+	anchors := DefaultWidescreenCornerAnchors(w.ArenaWidth, w.ArenaHeight, margin)
+	if w.Env != nil && len(w.Env.SeatAnchors) > 0 {
+		for seatIdx, a := range w.Env.SeatAnchors {
+			if seatIdx < 0 || seatIdx >= MaxSeats {
+				continue
+			}
+			px := math.Max(0, math.Min(w.ArenaWidth, a.PosX))
+			py := math.Max(0, math.Min(w.ArenaHeight, a.PosY))
+			anchors[seatIdx] = Vec2{X: px, Y: py}
+		}
+	}
+	return anchors
+}
+
+// SeatAnchor returns the authoritative anchor coordinate for a single seat index.
+func (w *WorldState) SeatAnchor(seatIdx int8, margin float64) Vec2 {
+	anchors := w.ResolveSeatAnchors(margin)
+	if seatIdx < 0 || int(seatIdx) >= MaxSeats {
+		return anchors[0]
+	}
+	return anchors[seatIdx]
+}
+
 // Step advances drifting celestial objects, decays Cryo clouds, and expires unclaimed CargoDrops.
 func (w *WorldState) Step() map[uint32]bool {
 	var detached map[uint32]bool

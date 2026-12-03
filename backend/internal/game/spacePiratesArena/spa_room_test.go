@@ -481,13 +481,14 @@ func TestCardinalSeatSpawnPointsAndAllBotLobbyLifecycle(t *testing.T) {
 	if r.phase != SpacePiratesArena.MatchPhaseActive {
 		t.Fatalf("expected all-bot match to enter Active phase, got %v", r.phase)
 	}
+	resolvedAnchors := r.world.ResolveSeatAnchors(175)
 	for i := 0; i < MaxSeats; i++ {
 		if !r.seats[i].BaseAlive || r.seats[i].Kind != SpacePiratesArena.SeatKindAI {
-			t.Fatalf("expected AI cardinal seat %d to have active base", i)
+			t.Fatalf("expected AI seat %d to have active base", i)
 		}
 		base := r.units[r.seats[i].BaseUnitID]
-		if base == nil || base.Pos != spawns[i] {
-			t.Fatalf("seat %d base expected at %+v, got %+v", i, spawns[i], base)
+		if base == nil || base.Pos != resolvedAnchors[i] {
+			t.Fatalf("seat %d base expected at %+v, got %+v", i, resolvedAnchors[i], base)
 		}
 	}
 
@@ -581,6 +582,57 @@ func TestSquadOnlyDeploymentEightSquadsAndOpeningSequence(t *testing.T) {
 		t.Fatalf("expected AI opening step 1 to deploy Squad 1 (+2 vipers), got ships=%d harvs=%d idx=%d", aiShips, aiHarvs, r.seats[3].AIOpeningIndex)
 	}
 	r.mu.Unlock()
+}
+
+func TestPerMapSeatAnchorsAndFlatBuffersRoundTrip(t *testing.T) {
+	defaults := DefaultWidescreenCornerAnchors(3200, 1800, 175)
+	if defaults[0] != (Vec2{X: 175, Y: 175}) ||
+		defaults[1] != (Vec2{X: 3025, Y: 1625}) ||
+		defaults[2] != (Vec2{X: 3025, Y: 175}) ||
+		defaults[3] != (Vec2{X: 175, Y: 1625}) {
+		t.Fatalf("unexpected default widescreen corner anchors: %+v", defaults)
+	}
+
+	r := NewArenaRoom("anchor-room", "pve", testConfig())
+	r.mu.Lock()
+	r.world.ArenaWidth = 3200
+	r.world.ArenaHeight = 1800
+	r.world.Env.ArenaWidth = 3200
+	r.world.Env.ArenaHeight = 1800
+	r.world.Env.SeatAnchors = map[int]models.MapSeatAnchor{
+		0: {SeatIndex: 0, PosX: 520, PosY: 410, RotationDeg: 45},
+		1: {SeatIndex: 1, PosX: 2680, PosY: 1390, RotationDeg: 225},
+	}
+	r.configureAISeatWithCharacterLocked(0, "", 0, 0)
+	r.configureAISeatWithCharacterLocked(1, "", 0, 0)
+	r.startMatchLocked()
+
+	base0 := r.units[r.seats[0].BaseUnitID]
+	base1 := r.units[r.seats[1].BaseUnitID]
+	if base0 == nil || base0.Pos != (Vec2{X: 520, Y: 410}) {
+		r.mu.Unlock()
+		t.Fatalf("expected seat 0 base at custom anchor (520,410), got %+v", base0)
+	}
+	if base1 == nil || base1.Pos != (Vec2{X: 2680, Y: 1390}) {
+		r.mu.Unlock()
+		t.Fatalf("expected seat 1 base at custom anchor (2680,1390), got %+v", base1)
+	}
+
+	payload := r.encodeLocked()
+	r.mu.Unlock()
+
+	state := SpacePiratesArena.GetRootAsSPAServerState(payload, 0)
+	var seat0, seat1 SpacePiratesArena.SPASeatState
+	state.Seats(&seat0, 0)
+	state.Seats(&seat1, 1)
+	a0 := seat0.AnchorPos(nil)
+	a1 := seat1.AnchorPos(nil)
+	if a0 == nil || a0.X() != 520 || a0.Y() != 410 {
+		t.Fatalf("expected FlatBuffers seat 0 anchor_pos=(520,410), got %+v", a0)
+	}
+	if a1 == nil || a1.X() != 2680 || a1.Y() != 1390 {
+		t.Fatalf("expected FlatBuffers seat 1 anchor_pos=(2680,1390), got %+v", a1)
+	}
 }
 
 func BenchmarkFullFleet4AI60HzTick(b *testing.B) {

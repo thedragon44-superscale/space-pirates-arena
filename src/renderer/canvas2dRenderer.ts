@@ -554,9 +554,13 @@ export class Canvas2DRenderer implements ViewportRenderer {
 
     if (clipWorld) {
       ctx.restore();
-      if (frame.backdrop?.kind === 'grid') {
+      if (
+        frame.backdrop?.kind === 'grid' &&
+        frame.backdrop.borderColor &&
+        (frame.backdrop.borderWidth ?? 4) > 0
+      ) {
         ctx.save();
-        ctx.strokeStyle = frame.backdrop.borderColor || 'rgba(168, 85, 247, 0.92)';
+        ctx.strokeStyle = frame.backdrop.borderColor;
         ctx.lineWidth = Math.max(1.5, 2.25 / Math.max(0.15, scale));
         ctx.strokeRect(0, 0, frame.worldWidth, frame.worldHeight);
         ctx.restore();
@@ -590,27 +594,33 @@ export class Canvas2DRenderer implements ViewportRenderer {
   ): void {
     if (backdrop.kind === 'grid') {
       const spacing = Math.max(50, backdrop.spacing);
-      const startX = Math.max(0, Math.floor(bounds.minX / spacing) * spacing);
-      const endX = Math.min(worldW, Math.ceil(bounds.maxX / spacing) * spacing);
-      const startY = Math.max(0, Math.floor(bounds.minY / spacing) * spacing);
-      const endY = Math.min(worldH, Math.ceil(bounds.maxY / spacing) * spacing);
+      const minX = backdrop.infiniteGrid ? bounds.minX : Math.max(0, bounds.minX);
+      const maxX = backdrop.infiniteGrid ? bounds.maxX : Math.min(worldW, bounds.maxX);
+      const minY = backdrop.infiniteGrid ? bounds.minY : Math.max(0, bounds.minY);
+      const maxY = backdrop.infiniteGrid ? bounds.maxY : Math.min(worldH, bounds.maxY);
+      const startX = Math.floor(minX / spacing) * spacing;
+      const endX = Math.ceil(maxX / spacing) * spacing;
+      const startY = Math.floor(minY / spacing) * spacing;
+      const endY = Math.ceil(maxY / spacing) * spacing;
 
       ctx.strokeStyle = backdrop.lineColor;
       ctx.lineWidth = 1;
       ctx.beginPath();
       for (let gx = startX; gx <= endX; gx += spacing) {
-        ctx.moveTo(gx, Math.max(0, bounds.minY));
-        ctx.lineTo(gx, Math.min(worldH, bounds.maxY));
+        ctx.moveTo(gx, minY);
+        ctx.lineTo(gx, maxY);
       }
       for (let gy = startY; gy <= endY; gy += spacing) {
-        ctx.moveTo(Math.max(0, bounds.minX), gy);
-        ctx.lineTo(Math.min(worldW, bounds.maxX), gy);
+        ctx.moveTo(minX, gy);
+        ctx.lineTo(maxX, gy);
       }
       ctx.stroke();
 
-      ctx.strokeStyle = backdrop.borderColor;
-      ctx.lineWidth = backdrop.borderWidth ?? 4;
-      ctx.strokeRect(0, 0, worldW, worldH);
+      if (backdrop.borderColor && (backdrop.borderWidth ?? 4) > 0) {
+        ctx.strokeStyle = backdrop.borderColor;
+        ctx.lineWidth = backdrop.borderWidth ?? 4;
+        ctx.strokeRect(0, 0, worldW, worldH);
+      }
       return;
     }
 

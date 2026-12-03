@@ -539,7 +539,42 @@ func GetUniversalMapDetail(mapID int) (*models.UniversalMapDetail, error) {
 	}
 	detail.Placements = hydrated
 	detail.PlacementCount = len(hydrated)
+
+	anchors, err := GetMapSeatAnchors(mapID)
+	if err != nil {
+		log.Printf("⚠️ env_db: GetMapSeatAnchors(map=%d) fallback to defaults: %v", mapID, err)
+	} else {
+		detail.SeatAnchors = anchors
+	}
 	return &detail, nil
+}
+
+// GetMapSeatAnchors loads per-map base/flagship seat anchors ordered by seat_index.
+func GetMapSeatAnchors(mapID int) ([]models.MapSeatAnchor, error) {
+	if Conn == nil || mapID <= 0 {
+		return nil, nil
+	}
+	rows, err := Conn.Query(
+		`SELECT anchor_id, map_id, seat_index, pos_x, pos_y, rotation_deg
+		 FROM map_seat_anchors
+		 WHERE map_id = $1
+		 ORDER BY seat_index ASC`,
+		mapID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	anchors := make([]models.MapSeatAnchor, 0, 4)
+	for rows.Next() {
+		var a models.MapSeatAnchor
+		if err := rows.Scan(&a.AnchorID, &a.MapID, &a.SeatIndex, &a.PosX, &a.PosY, &a.RotationDeg); err != nil {
+			return nil, err
+		}
+		anchors = append(anchors, a)
+	}
+	return anchors, rows.Err()
 }
 
 // SaveUniversalMap atomically creates/updates a map and replaces its map_env_placements with 2-pass parent resolution.
@@ -655,6 +690,26 @@ func SaveUniversalMap(req models.SaveUniversalMapRequest) (*models.UniversalMapD
 				); err != nil {
 					return nil, err
 				}
+			}
+		}
+	}
+
+	if req.SeatAnchors != nil {
+		if _, err := tx.Exec(`DELETE FROM map_seat_anchors WHERE map_id = $1`, mapID); err != nil {
+			return nil, err
+		}
+		for _, a := range req.SeatAnchors {
+			if a.SeatIndex < 0 || a.SeatIndex >= 4 {
+				continue
+			}
+			if _, err := tx.Exec(
+				`INSERT INTO map_seat_anchors (map_id, seat_index, pos_x, pos_y, rotation_deg)
+				 VALUES ($1, $2, $3, $4, $5)
+				 ON CONFLICT (map_id, seat_index) DO UPDATE
+				 SET pos_x = EXCLUDED.pos_x, pos_y = EXCLUDED.pos_y, rotation_deg = EXCLUDED.rotation_deg`,
+				mapID, a.SeatIndex, a.PosX, a.PosY, a.RotationDeg,
+			); err != nil {
+				return nil, err
 			}
 		}
 	}

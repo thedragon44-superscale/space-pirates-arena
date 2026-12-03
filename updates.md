@@ -65,3 +65,6 @@
 
 ## Starting Instruction for CLI
 Acknowledge these rules briefly and begin **Section 1: Viewport and Geometry** ONLY by asking your UI and viewport specification questions. Do not write code or discuss Sections 2–5 yet.
+
+## psql -h 127.0.0.1 -U gameadmin -d space_pirates_arena -v ON_ERROR_STOP=1 -f backend/migrations/009_widescreen_arena_maps.sql
+

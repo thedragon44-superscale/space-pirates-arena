@@ -161,7 +161,7 @@ func TestSemanticTelemetryHooksAndFlatBuffersRoundTrip(t *testing.T) {
 
 	// Hook 4: docking_under_fire
 	r.tick = 1800
-	dockHarv := r.spawnUnitLocked(0, "mining_barge", SeatSpawnPoints(r.world.ArenaWidth, r.world.ArenaHeight)[0], 0, 0, false, "", "", 0)
+	dockHarv := r.spawnUnitLocked(0, "mining_barge", r.world.SeatAnchor(0, 175), 0, 0, false, "", "", 0)
 	dockHarv.AIState = "RETURN"
 	dockHarv.LastAttackedTick = r.tick - 10
 	r.checkDockingUnderFireTelemetryLocked()

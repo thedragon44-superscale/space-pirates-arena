@@ -51,8 +51,8 @@ export function computeCameraTransform(
   viewHeight: number
 ): CameraTransform {
   if (camera.mode === 'fit') {
-    const arenaW = camera.arenaWidth > 0 ? camera.arenaWidth : 2800;
-    const arenaH = camera.arenaHeight > 0 ? camera.arenaHeight : 1400;
+    const arenaW = camera.arenaWidth > 0 ? camera.arenaWidth : 3200;
+    const arenaH = camera.arenaHeight > 0 ? camera.arenaHeight : 1800;
     const padTop = Math.max(0, camera.padding?.top ?? 0);
     const padRight = Math.max(0, camera.padding?.right ?? 0);
     const padBottom = Math.max(0, camera.padding?.bottom ?? 0);

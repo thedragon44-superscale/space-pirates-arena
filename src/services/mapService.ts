@@ -8,6 +8,15 @@ export interface HydratedMapPlacement extends MapEnvPlacement {
 
 export type MapType = 'arena' | 'theatre';
 
+export interface MapSeatAnchor {
+  anchorId?: number;
+  mapId?: number;
+  seatIndex: number;
+  posX: number;
+  posY: number;
+  rotationDeg: number;
+}
+
 export interface MapDefinition {
   id: number;
   mapKey: string;
@@ -21,6 +30,7 @@ export interface MapDefinition {
   placementCount?: number;
   updatedAt?: string;
   placements?: HydratedMapPlacement[];
+  seatAnchors?: MapSeatAnchor[];
 }
 
 export interface SaveUniversalMapPayload {
@@ -33,6 +43,7 @@ export interface SaveUniversalMapPayload {
   maxFloatingObjects?: number;
   floatSpawnIntervalSec?: number;
   placements: MapEnvPlacement[];
+  seatAnchors?: MapSeatAnchor[];
 }
 
 async function readErr(res: Response, fallback: string): Promise<string> {

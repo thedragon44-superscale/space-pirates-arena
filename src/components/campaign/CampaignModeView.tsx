@@ -456,22 +456,25 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
   if (stage === 'live-match' && currentMission) {
     const countdownSec = Math.ceil(hud.countdownTicks / 60);
     return (
-      <div className="fixed inset-0 w-screen h-screen bg-slate-950 overflow-hidden select-none">
-        {/* Live 60Hz Direct WebGL Arena Canvas — never blocked or paused by Comms-HUD */}
-        <div className="absolute inset-0">
-          <ArenaViewport
-            latestStateRef={latestStateRef}
-            consumeLatestSnapshot={consumeLatestSnapshot}
-            resources={config.resources}
-            bottomInsetPx={deckHeight}
-          />
-        </div>
+      <div className="fixed inset-0 w-screen h-screen bg-slate-950 overflow-hidden select-none flex flex-col">
+        {/* Dedicated Top Bar Slot (Section 2 Unified HUD mounts seat strip & utility controls here) */}
+        <div className="shrink-0 z-30" />
 
-        {/* Non-Blocking Combat Overlays */}
-        <div
-          className="pointer-events-none absolute inset-x-0 top-0 z-20"
-          style={{ bottom: deckHeight }}
-        >
+        {/* Live 60Hz Direct WebGL Arena Canvas — fills 100% of remaining height below top bar */}
+        <div className="relative flex-1 min-h-0 w-full">
+          <div className="absolute inset-0">
+            <ArenaViewport
+              latestStateRef={latestStateRef}
+              consumeLatestSnapshot={consumeLatestSnapshot}
+              resources={config.resources}
+            />
+          </div>
+
+          {/* Non-Blocking Combat Overlays */}
+          <div
+            className="pointer-events-none absolute inset-x-0 top-0 z-20"
+            style={{ bottom: deckHeight }}
+          >
           <ArenaSeatsHUD
             seats={hud.seats}
             myPlayerId={player.id}
@@ -614,6 +617,7 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
               </div>
             </div>
           )}
+          </div>
         </div>
 
         {/* Bottom Deploy Deck restricted to mission.allowedUnitClassIds */}

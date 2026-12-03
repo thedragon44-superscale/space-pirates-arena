@@ -252,6 +252,7 @@ table SPASeatState {
   ai_commander_id: int;
   series_wins: ushort;
   character_id: int;
+  anchor_pos: Vec2;
 }
 
 table SPAArenaEvent {

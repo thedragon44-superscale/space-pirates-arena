@@ -33,6 +33,7 @@ type World struct {
 	floatSpawnCooldown   int
 	mapPoolEntries       []models.MapEnvSpawnPoolEntry
 	allowedTypesByResKey map[string][]string
+	SeatAnchors          map[int]models.MapSeatAnchor
 }
 
 func buildResourceSnapshot(spaResources map[string]models.SPAResource) (map[string]models.SPAResource, map[string][]string) {
@@ -155,6 +156,14 @@ func NewArenaMapWorld(
 				intervalSec = 4.0
 			}
 			w.floatSpawnInterval = int(math.Round(intervalSec * float64(TickRateHz)))
+			if len(detail.SeatAnchors) > 0 {
+				w.SeatAnchors = make(map[int]models.MapSeatAnchor, len(detail.SeatAnchors))
+				for _, a := range detail.SeatAnchors {
+					if a.SeatIndex >= 0 && a.SeatIndex < 4 {
+						w.SeatAnchors[a.SeatIndex] = a
+					}
+				}
+			}
 			w.hydratePermanentPlacements(detail, bpSnap, resSnap)
 		}
 	}

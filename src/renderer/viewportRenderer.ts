@@ -22,8 +22,10 @@ export type RenderBackdrop =
       kind: 'grid';
       spacing: number;
       lineColor: string;
-      borderColor: string;
+      borderColor?: string;
       borderWidth?: number;
+      /** When true, extend the faint tactical grid edge-to-edge across the entire visible canvas. */
+      infiniteGrid?: boolean;
     }
   | {
       kind: 'arena';

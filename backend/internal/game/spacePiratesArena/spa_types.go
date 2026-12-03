@@ -279,6 +279,36 @@ func SeatSpawnPointsWithMargin(arenaW, arenaH, margin float64) [MaxSeats]Vec2 {
 	}
 }
 
+// DefaultWidescreenCornerAnchors returns balanced 4-corner widescreen anchor coordinates
+// (Seat 0: NW, Seat 1: SE, Seat 2: NE, Seat 3: SW) used when a map has no custom map_seat_anchors.
+func DefaultWidescreenCornerAnchors(arenaW, arenaH, margin float64) [MaxSeats]Vec2 {
+	if arenaW <= 0 {
+		arenaW = 3200.0
+	}
+	if arenaH <= 0 {
+		arenaH = 1800.0
+	}
+	if margin < 80.0 {
+		margin = 175.0
+	}
+	maxMarginX := arenaW * 0.35
+	maxMarginY := arenaH * 0.35
+	mx := margin
+	my := margin
+	if maxMarginX > 0 && mx > maxMarginX {
+		mx = maxMarginX
+	}
+	if maxMarginY > 0 && my > maxMarginY {
+		my = maxMarginY
+	}
+	return [MaxSeats]Vec2{
+		{X: mx, Y: my},                   // Seat 0: NW
+		{X: arenaW - mx, Y: arenaH - my}, // Seat 1: SE (opposite Seat 0 for 1v1 symmetry)
+		{X: arenaW - mx, Y: my},          // Seat 2: NE
+		{X: mx, Y: arenaH - my},          // Seat 3: SW
+	}
+}
+
 // UnitHitboxRadius returns the authoritative collision radius for a unit (larger for Corner Base).
 func UnitHitboxRadius(u *Unit) float64 {
 	if u == nil {

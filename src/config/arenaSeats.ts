@@ -91,3 +91,26 @@ export function getCardinalSpawnPoints(
     { seat: CARDINAL_SEATS[3], x: mx, y: arenaH * 0.5 },          // West
   ];
 }
+
+/**
+ * Balanced 4-corner widescreen anchor fallback matching backend DefaultWidescreenCornerAnchors
+ * (Seat 0: NW, Seat 1: SE, Seat 2: NE, Seat 3: SW).
+ */
+export function getDefaultCornerAnchors(
+  arenaW: number,
+  arenaH: number,
+  rawMargin = 175
+): CardinalSpawnPoint[] {
+  const w = arenaW > 0 ? arenaW : 3200;
+  const h = arenaH > 0 ? arenaH : 1800;
+  const margin = rawMargin >= 80 ? rawMargin : 175;
+  const mx = Math.min(margin, w * 0.35);
+  const my = Math.min(margin, h * 0.35);
+
+  return [
+    { seat: CARDINAL_SEATS[0], x: mx, y: my },           // Seat 0: NW
+    { seat: CARDINAL_SEATS[1], x: w - mx, y: h - my },   // Seat 1: SE
+    { seat: CARDINAL_SEATS[2], x: w - mx, y: my },       // Seat 2: NE
+    { seat: CARDINAL_SEATS[3], x: mx, y: h - my },       // Seat 3: SW
+  ];
+}

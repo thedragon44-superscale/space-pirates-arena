@@ -485,21 +485,25 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
   const countdownSec = Math.ceil(hud.countdownTicks / 60);
 
   return (
-    <div className="fixed inset-0 w-screen h-screen bg-slate-950 overflow-hidden select-none">
-      <div className="absolute inset-0">
-        <ArenaViewport
-          latestStateRef={latestStateRef}
-          consumeLatestSnapshot={consumeLatestSnapshot}
-          resources={config.resources}
-          bottomInsetPx={deckHeight}
-        />
-      </div>
+    <div className="fixed inset-0 w-screen h-screen bg-slate-950 overflow-hidden select-none flex flex-col">
+      {/* Dedicated Top Bar Slot (Section 2 Unified HUD mounts seat strip & utility controls here) */}
+      <div className="shrink-0 z-30" />
 
-      {/* Playable Arena Overlay */}
-      <div
-        className="pointer-events-none absolute inset-x-0 top-0 z-20"
-        style={{ bottom: deckHeight }}
-      >
+      {/* Full-Bleed Playable Arena Canvas (fills 100% of remaining height below top bar) */}
+      <div className="relative flex-1 min-h-0 w-full">
+        <div className="absolute inset-0">
+          <ArenaViewport
+            latestStateRef={latestStateRef}
+            consumeLatestSnapshot={consumeLatestSnapshot}
+            resources={config.resources}
+          />
+        </div>
+
+        {/* Playable Arena Overlay */}
+        <div
+          className="pointer-events-none absolute inset-x-0 top-0 z-20"
+          style={{ bottom: deckHeight }}
+        >
         <ArenaSeatsHUD
           seats={hud.seats}
           myPlayerId={player.id}
@@ -926,6 +930,7 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
               </div>
             </div>
           )}
+        </div>
       </div>
 
       {/* Bottom Command Deck */}

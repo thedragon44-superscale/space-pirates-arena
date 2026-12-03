@@ -832,7 +832,7 @@ func (r *ArenaRoom) beginRoundLocked(countdownSec int) bool {
 	if active < minPlayers {
 		return false
 	}
-	spawns := SeatSpawnPointsWithMargin(r.world.ArenaWidth, r.world.ArenaHeight, tuning.CornerBaseMargin)
+	spawns := r.world.ResolveSeatAnchors(tuning.CornerBaseMargin)
 	r.units = make(map[string]*Unit, 128)
 	r.projectiles = r.projectiles[:0]
 	r.world.CargoDrops = r.world.CargoDrops[:0]
@@ -1236,7 +1236,7 @@ func (r *ArenaRoom) nextRuntimeGroupID() int32 {
 // launchPointLocked fans a deployment out of the seat's Corner Base toward arena center.
 func (r *ArenaRoom) launchPointLocked(seatIdx int8, i, n int) Vec2 {
 	tuning := models.NormalizeSPATuningConfig(r.config.Ruleset.Tuning)
-	spawns := SeatSpawnPointsWithMargin(r.world.ArenaWidth, r.world.ArenaHeight, tuning.CornerBaseMargin)
+	spawns := r.world.ResolveSeatAnchors(tuning.CornerBaseMargin)
 	base := spawns[seatIdx]
 	cx, cy := r.world.ArenaWidth*0.5, r.world.ArenaHeight*0.5
 	heading := math.Atan2(cy-base.Y, cx-base.X)
@@ -1858,7 +1858,7 @@ func (r *ArenaRoom) eliminateSeatLocked(seatIdx int8, reason SpacePiratesArena.E
 	}
 	if basePos == (Vec2{}) {
 		tuning := models.NormalizeSPATuningConfig(r.config.Ruleset.Tuning)
-		basePos = SeatSpawnPointsWithMargin(r.world.ArenaWidth, r.world.ArenaHeight, tuning.CornerBaseMargin)[seatIdx]
+		basePos = r.world.SeatAnchor(seatIdx, tuning.CornerBaseMargin)
 	}
 	label := "ELIMINATED"
 	switch reason {
@@ -2072,7 +2072,7 @@ func (r *ArenaRoom) checkDockingUnderFireTelemetryLocked() {
 		return
 	}
 	tuning := models.NormalizeSPATuningConfig(r.config.Ruleset.Tuning)
-	spawns := SeatSpawnPointsWithMargin(r.world.ArenaWidth, r.world.ArenaHeight, tuning.CornerBaseMargin)
+	spawns := r.world.ResolveSeatAnchors(tuning.CornerBaseMargin)
 	offloadR := r.config.Ruleset.BaseOffloadRadius
 	if offloadR <= 0 {
 		offloadR = 135.0

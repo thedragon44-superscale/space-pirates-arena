@@ -41,33 +41,38 @@ void main() {
   vec4 neb = texture(u_nebulaTex, nebUv);
   vec3 color = u_bgColor + neb.rgb * neb.a;
 
-  // 2. Anti-aliased tactical sector grid + glowing arena boundary
+  // 2. Anti-aliased tactical sector grid + optional glowing arena boundary
   if (u_gridParams.w > 0.5) {
     float spacing = max(50.0, u_gridParams.x);
     float worldW = u_gridParams.y;
     float worldH = u_gridParams.z;
     vec2 worldPos = (screenPx - u_viewSize * 0.5) / zoom + camPos;
 
-    if (worldPos.x >= 0.0 && worldPos.x <= worldW && worldPos.y >= 0.0 && worldPos.y <= worldH) {
+    bool drawGridHere =
+      u_gridParams.w > 1.5 ||
+      (worldPos.x >= 0.0 && worldPos.x <= worldW && worldPos.y >= 0.0 && worldPos.y <= worldH);
+    if (drawGridHere) {
       vec2 g = abs(fract(worldPos / spacing - 0.5) - 0.5) * spacing * zoom;
       float lineDist = min(g.x, g.y);
       float gridMask = 1.0 - smoothstep(0.45, 1.25, lineDist);
       color += u_gridColor.rgb * (gridMask * u_gridColor.a);
     }
 
-    vec2 dMin = abs(worldPos);
-    vec2 dMax = abs(worldPos - vec2(worldW, worldH));
-    float pad = 14.0 / zoom;
-    float borderPx = 9999.0;
-    if (worldPos.y >= -pad && worldPos.y <= worldH + pad) {
-      borderPx = min(borderPx, min(dMin.x, dMax.x) * zoom);
+    if (u_borderColor.a > 0.001) {
+      vec2 dMin = abs(worldPos);
+      vec2 dMax = abs(worldPos - vec2(worldW, worldH));
+      float pad = 14.0 / zoom;
+      float borderPx = 9999.0;
+      if (worldPos.y >= -pad && worldPos.y <= worldH + pad) {
+        borderPx = min(borderPx, min(dMin.x, dMax.x) * zoom);
+      }
+      if (worldPos.x >= -pad && worldPos.x <= worldW + pad) {
+        borderPx = min(borderPx, min(dMin.y, dMax.y) * zoom);
+      }
+      float coreBorder = 1.0 - smoothstep(1.2, 2.8, borderPx);
+      float glowBorder = exp(-borderPx * 0.18) * 0.4 * u_borderColor.a;
+      color += u_borderColor.rgb * (coreBorder * u_borderColor.a + glowBorder);
     }
-    if (worldPos.x >= -pad && worldPos.x <= worldW + pad) {
-      borderPx = min(borderPx, min(dMin.y, dMax.y) * zoom);
-    }
-    float coreBorder = 1.0 - smoothstep(1.2, 2.8, borderPx);
-    float glowBorder = exp(-borderPx * 0.18) * 0.4;
-    color += u_borderColor.rgb * (coreBorder * u_borderColor.a + glowBorder);
   }
 
   outColor = vec4(color, 1.0);

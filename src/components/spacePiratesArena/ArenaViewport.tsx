@@ -3,7 +3,7 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import {
   ARENA_SEAT_COLORS,
   CARDINAL_SEATS,
-  getCardinalSpawnPoints,
+  getDefaultCornerAnchors,
 } from '../../config/arenaSeats';
 import { useSettingsStore } from '../../config/settingsStore';
 import {
@@ -12,6 +12,7 @@ import {
   ResourceType,
   SPAServerStateSnapshot,
   SPAUnitSnapshot,
+  SeatKind,
 } from '../../parsers/spacePiratesArenaCodec';
 import { SPAResource } from '../../services/spaService';
 import { createViewportRenderer } from '../../renderer/createRenderer';
@@ -41,7 +42,6 @@ export interface ArenaViewportProps {
   latestStateRef: React.MutableRefObject<SPAServerStateSnapshot | null>;
   consumeLatestSnapshot?: () => SPAServerStateSnapshot | null;
   resources: Record<string, SPAResource>;
-  bottomInsetPx?: number;
 }
 
 interface FloatingArenaPopup {
@@ -83,7 +83,6 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
   latestStateRef,
   consumeLatestSnapshot,
   resources,
-  bottomInsetPx = 0,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -93,13 +92,8 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
   const lastSnapTickRef = useRef<number>(-1);
   const lastRoundRef = useRef<number>(-1);
   const lastSnapTimeRef = useRef<number>(0);
-  const bottomInsetRef = useRef<number>(bottomInsetPx);
   const rendererMode = useSettingsStore((s) => s.rendererMode);
   const resolutionScale = useSettingsStore((s) => s.resolutionScale);
-
-  useEffect(() => {
-    bottomInsetRef.current = bottomInsetPx;
-  }, [bottomInsetPx]);
 
   const colorByResourceEnum = useMemo(() => {
     const map: Record<number, string> = {
@@ -168,22 +162,32 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
           activePopupsRef.current = [];
         }
 
-        // 1. 4 Cardinal Base Beacons (North, South, East, West — uses DB-configured inset margin)
+        // 1. Authoritative Map-Driven Seat Anchor Beacons (active/configured seats only)
         const margin = snap && snap.cornerBaseMargin >= 80 ? snap.cornerBaseMargin : 175;
-        const cardinalSpawns = getCardinalSpawnPoints(arenaW, arenaH, margin);
+        const defaultAnchors = getDefaultCornerAnchors(arenaW, arenaH, margin);
         const beacons: RenderBeacon[] = [];
-        for (let idx = 0; idx < cardinalSpawns.length; idx++) {
-          const sp = cardinalSpawns[idx];
-          const seat = snap?.seats[idx];
-          const occupied = !!seat?.occupied;
-          beacons.push({
-            x: sp.x,
-            y: sp.y,
-            radius: 78,
-            color: seat?.eliminated ? '#475569' : sp.seat.color,
-            occupied: occupied && !seat?.eliminated,
-            label: occupied && seat?.username ? seat.username : `${sp.seat.shortLabel} BAY`,
-          });
+        if (snap) {
+          for (let idx = 0; idx < snap.seats.length; idx++) {
+            const seat = snap.seats[idx];
+            if (!seat || seat.kind === SeatKind.Closed || (!seat.occupied && !seat.eliminated)) {
+              continue;
+            }
+            const seatIdx = seat.seatIndex >= 0 ? seat.seatIndex : idx;
+            const fallback = defaultAnchors[seatIdx] ?? defaultAnchors[0];
+            const hasAuthoritativeAnchor =
+              seat.anchorPos && (seat.anchorPos.x > 0 || seat.anchorPos.y > 0);
+            const ax = hasAuthoritativeAnchor ? seat.anchorPos.x : fallback.x;
+            const ay = hasAuthoritativeAnchor ? seat.anchorPos.y : fallback.y;
+            const seatColor = ARENA_SEAT_COLORS[seatIdx] ?? '#38bdf8';
+            beacons.push({
+              x: ax,
+              y: ay,
+              radius: 78,
+              color: seat.eliminated ? '#475569' : seatColor,
+              occupied: seat.occupied && !seat.eliminated,
+              label: seat.username || `SEAT ${seatIdx + 1}`,
+            });
+          }
         }
 
         const legacyRocks: RenderLegacyRock[] = [];
@@ -449,13 +453,13 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
           worldWidth: arenaW,
           worldHeight: arenaH,
           backgroundColor: '#050811',
-          clipToWorldBounds: true,
+          clipToWorldBounds: false,
           backdrop: {
             kind: 'grid',
             spacing: 250,
             lineColor: 'rgba(0, 243, 255, 0.042)',
-            borderColor: 'rgba(168, 85, 247, 0.92)',
-            borderWidth: 4,
+            borderWidth: 0,
+            infiniteGrid: true,
           },
           beacons,
           legacyRocks,
@@ -470,10 +474,10 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
           arenaWidth: arenaW,
           arenaHeight: arenaH,
           padding: {
-            top: 8,
-            right: 8,
-            bottom: bottomInsetRef.current + 8,
-            left: 8,
+            top: 0,
+            right: 0,
+            bottom: 0,
+            left: 0,
           },
         });
       } catch (err) {

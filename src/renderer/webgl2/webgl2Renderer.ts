@@ -727,19 +727,25 @@ export class WebGL2Renderer implements ViewportRenderer {
       gl.uniform3f(this.backdropLoc.bgColor, bg[0], bg[1], bg[2]);
 
       if (frame.backdrop?.kind === 'grid') {
+        const showBorder =
+          Boolean(frame.backdrop.borderColor) && (frame.backdrop.borderWidth ?? 4) > 0;
         gl.uniform4f(
           this.backdropLoc.gridParams,
           frame.backdrop.spacing,
           frame.worldWidth,
           frame.worldHeight,
-          1.0
+          frame.backdrop.infiniteGrid ? 2.0 : 1.0
         );
         gl.uniform4f(this.backdropLoc.gridColor, 0.0, 0.95, 1.0, 0.055);
-        gl.uniform4f(this.backdropLoc.borderColor, 0.66, 0.33, 0.97, 0.9);
+        if (showBorder) {
+          gl.uniform4f(this.backdropLoc.borderColor, 0.66, 0.33, 0.97, 0.9);
+        } else {
+          gl.uniform4f(this.backdropLoc.borderColor, 0.0, 0.0, 0.0, 0.0);
+        }
       } else {
         gl.uniform4f(this.backdropLoc.gridParams, 500, frame.worldWidth, frame.worldHeight, 0.0);
         gl.uniform4f(this.backdropLoc.gridColor, 0, 0, 0, 0);
-        gl.uniform4f(this.backdropLoc.borderColor, 0.22, 0.74, 0.97, 0.8);
+        gl.uniform4f(this.backdropLoc.borderColor, 0.0, 0.0, 0.0, 0.0);
       }
       gl.drawArrays(gl.TRIANGLES, 0, 6);
     }
@@ -2248,15 +2254,18 @@ export class WebGL2Renderer implements ViewportRenderer {
 
     if (frame.clipToWorldBounds && frame.worldWidth > 0 && frame.worldHeight > 0) {
       ctx.restore();
-      // Draw crisp unclipped purple boundary frame cleanly enclosing the clipped arena bounds.
-      ctx.save();
-      ctx.strokeStyle =
-        frame.backdrop?.kind === 'grid' && frame.backdrop.borderColor
-          ? frame.backdrop.borderColor
-          : 'rgba(168, 85, 247, 0.92)';
-      ctx.lineWidth = Math.max(1.5, 2.25 / Math.max(0.15, scale));
-      ctx.strokeRect(0, 0, frame.worldWidth, frame.worldHeight);
-      ctx.restore();
+      if (
+        frame.backdrop?.kind === 'grid' &&
+        frame.backdrop.borderColor &&
+        (frame.backdrop.borderWidth ?? 4) > 0
+      ) {
+        // Draw crisp unclipped boundary frame cleanly enclosing the clipped arena bounds.
+        ctx.save();
+        ctx.strokeStyle = frame.backdrop.borderColor;
+        ctx.lineWidth = Math.max(1.5, 2.25 / Math.max(0.15, scale));
+        ctx.strokeRect(0, 0, frame.worldWidth, frame.worldHeight);
+        ctx.restore();
+      }
     }
 
     ctx.restore();

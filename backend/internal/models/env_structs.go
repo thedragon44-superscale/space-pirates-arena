@@ -151,10 +151,21 @@ type UniversalMapSummary struct {
 	UpdatedAt             time.Time `json:"updatedAt"`
 }
 
+// MapSeatAnchor defines an authored per-map base/flagship anchor coordinate for a seat (0..3).
+type MapSeatAnchor struct {
+	AnchorID    int     `json:"anchorId,omitempty"`
+	MapID       int     `json:"mapId,omitempty"`
+	SeatIndex   int     `json:"seatIndex"`
+	PosX        float64 `json:"posX"`
+	PosY        float64 `json:"posY"`
+	RotationDeg float64 `json:"rotationDeg"`
+}
+
 // UniversalMapDetail is returned by GET /api/map-detail?id=<id> with hydrated blueprint placements.
 type UniversalMapDetail struct {
 	UniversalMapSummary
-	Placements []HydratedMapPlacement `json:"placements"`
+	Placements  []HydratedMapPlacement `json:"placements"`
+	SeatAnchors []MapSeatAnchor        `json:"seatAnchors,omitempty"`
 }
 
 // SaveUniversalMapRequest is the atomic payload for POST /api/maps.
@@ -169,4 +180,5 @@ type SaveUniversalMapRequest struct {
 	MaxFloatingObjects    *int              `json:"maxFloatingObjects,omitempty"`
 	FloatSpawnIntervalSec *float64          `json:"floatSpawnIntervalSec,omitempty"`
 	Placements            []MapEnvPlacement `json:"placements"`
+	SeatAnchors           []MapSeatAnchor   `json:"seatAnchors,omitempty"`
 }

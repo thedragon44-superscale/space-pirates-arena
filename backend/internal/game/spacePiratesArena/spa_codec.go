@@ -302,7 +302,11 @@ func (c *Codec) EncodeServerState(snap ServerStateSnapshot) []byte {
 	}
 	envObjsVec := b.EndVector(len(c.envObjOffsets))
 
-	// 4. Seats (4 cardinal seats: North, South, East, West)
+	// 4. Seats (authoritative map-driven anchor coordinates)
+	anchors := snap.World.ResolveSeatAnchors(float64(snap.CornerBaseMargin))
+	if snap.World == nil {
+		anchors = DefaultWidescreenCornerAnchors(float64(arenaW), float64(arenaH), float64(snap.CornerBaseMargin))
+	}
 	for i := 0; i < MaxSeats; i++ {
 		s := snap.Seats[i]
 		userOff := b.CreateString(s.Username)
@@ -339,6 +343,10 @@ func (c *Codec) EncodeServerState(snap ServerStateSnapshot) []byte {
 		SpacePiratesArena.SPASeatStateAddAiCommanderId(b, int32(s.AICommanderID))
 		SpacePiratesArena.SPASeatStateAddSeriesWins(b, s.SeriesWins)
 		SpacePiratesArena.SPASeatStateAddCharacterId(b, int32(s.CharacterID))
+		SpacePiratesArena.SPASeatStateAddAnchorPos(
+			b,
+			SpacePiratesArena.CreateVec2(b, float32(anchors[i].X), float32(anchors[i].Y)),
+		)
 		c.seatOffsets[i] = SpacePiratesArena.SPASeatStateEnd(b)
 	}
 
