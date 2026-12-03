@@ -97,6 +97,12 @@ export const ArenaCommandCard: React.FC<ArenaCommandCardProps> = React.memo(
       !!mySeat &&
       !mySeat.eliminated &&
       mySeat.baseAlive;
+    const canNavCommand =
+      status === 'connected' &&
+      (hud.phase === MatchPhase.Active || hud.phase === MatchPhase.Countdown) &&
+      !!mySeat &&
+      !mySeat.eliminated &&
+      mySeat.baseAlive;
 
     const resCurrent = mySeat?.resourceCurrent ?? 0;
     const shipCount = mySeat?.activeUnitCount ?? 0;
@@ -106,6 +112,7 @@ export const ArenaCommandCard: React.FC<ArenaCommandCardProps> = React.memo(
     // Keep latest combat values in a ref so window keydown listener never re-binds on 60Hz ticks
     const hotkeyRef = useRef({
       canCommand,
+      canNavCommand,
       activeLoadout,
       config,
       resCurrent,
@@ -117,6 +124,7 @@ export const ArenaCommandCard: React.FC<ArenaCommandCardProps> = React.memo(
     });
     hotkeyRef.current = {
       canCommand,
+      canNavCommand,
       activeLoadout,
       config,
       resCurrent,
@@ -131,12 +139,11 @@ export const ArenaCommandCard: React.FC<ArenaCommandCardProps> = React.memo(
     useEffect(() => {
       const onKeyDown = (e: KeyboardEvent) => {
         const st = hotkeyRef.current;
-        if (!st.canCommand) return;
         const target = e.target as HTMLElement | null;
         if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
         if (e.ctrlKey || e.metaKey || e.altKey) return;
 
-        if (st.showFlagshipNav && st.onSelectFlagshipNav) {
+        if (st.canNavCommand && st.showFlagshipNav && st.onSelectFlagshipNav) {
           const lower = e.key.toLowerCase();
           if (lower === 'q') {
             st.onSelectFlagshipNav(FlagshipNavMode.Hold);
@@ -156,7 +163,7 @@ export const ArenaCommandCard: React.FC<ArenaCommandCardProps> = React.memo(
           }
         }
 
-        if (!st.activeLoadout) return;
+        if (!st.canCommand || !st.activeLoadout) return;
         if (e.key >= '1' && e.key <= '8') {
           const slotNum = Number(e.key);
           const sq = st.activeLoadout.squads.find((s) => s.id === slotNum);
@@ -318,7 +325,7 @@ export const ArenaCommandCard: React.FC<ArenaCommandCardProps> = React.memo(
                   <button
                     key={opt.mode}
                     type="button"
-                    disabled={!canCommand}
+                    disabled={!canNavCommand}
                     onClick={() => onSelectFlagshipNav?.(opt.mode)}
                     title={`${opt.label}: ${opt.description}`}
                     className={`${rowHeightClass} px-1.5 rounded-md border flex items-center justify-between gap-1 font-mono text-[10px] font-bold uppercase tracking-wider transition cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
