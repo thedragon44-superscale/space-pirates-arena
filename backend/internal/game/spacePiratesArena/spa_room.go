@@ -485,6 +485,23 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 	case SpacePiratesArena.ClientActionTypeDeployBattalion:
 		// Legacy battalion action disabled — Battalions I & II are deployed via their 8 squad slots (1..8).
 		return
+
+	case SpacePiratesArena.ClientActionTypeSetFlagshipNav:
+		r.mu.Lock()
+		if r.skirmishMode == SpacePiratesArena.SkirmishModeFlagshipBattle &&
+			(r.phase == SpacePiratesArena.MatchPhaseActive || r.phase == SpacePiratesArena.MatchPhaseCountdown) {
+			if idx := r.findSeatByClientLocked(client); idx >= 0 && !r.seats[idx].Eliminated && r.seats[idx].BaseAlive {
+				mode := act.FlagshipNavMode
+				if mode == SpacePiratesArena.FlagshipNavModeHold ||
+					mode == SpacePiratesArena.FlagshipNavModeAdvance ||
+					mode == SpacePiratesArena.FlagshipNavModeSupport ||
+					mode == SpacePiratesArena.FlagshipNavModeEvade {
+					r.seats[idx].FlagshipNavMode = mode
+					r.stateDirty = true
+				}
+			}
+		}
+		r.mu.Unlock()
 	}
 }
 
@@ -905,6 +922,7 @@ func (r *ArenaRoom) beginRoundLocked(countdownSec int) bool {
 		s.AISquadReadyTick = [8]uint64{}
 		s.Eliminated = false
 		s.EliminationReason = SpacePiratesArena.EliminationReasonNone
+		s.FlagshipNavMode = SpacePiratesArena.FlagshipNavModeHold
 		s.TotalHarvested, s.TotalStolen, s.Kills, s.Losses = 0, 0, 0, 0
 		s.DeployCooldown = 0
 		s.Milestone75Sent, s.Milestone90Sent = false, false
@@ -1284,29 +1302,58 @@ func (r *ArenaRoom) nextRuntimeGroupID() int32 {
 	return int32(r.nextUnitSeq%2000000000) + 1
 }
 
-// launchPointLocked fans a deployment out of the seat's live Base/Flagship toward arena center.
+// launchPointLocked fans a deployment out of the seat's live Base/Flagship with safe obstacle & bounds clearance.
 func (r *ArenaRoom) launchPointLocked(seatIdx int8, i, n int) Vec2 {
 	tuning := models.NormalizeSPATuningConfig(r.config.Ruleset.Tuning)
 	spawns := r.world.ResolveSeatAnchors(tuning.CornerBaseMargin)
 	base := spawns[seatIdx]
+	cx, cy := r.world.ArenaWidth*0.5, r.world.ArenaHeight*0.5
+	heading := math.Atan2(cy-base.Y, cx-base.X)
 	if seatIdx >= 0 && int(seatIdx) < MaxSeats {
 		if baseID := r.seats[seatIdx].BaseUnitID; baseID != "" {
 			if u := r.units[baseID]; u != nil && !u.IsDestroyed {
 				base = u.Pos
+				if u.Speed > 0 {
+					heading = u.Angle
+				} else {
+					heading = math.Atan2(cy-base.Y, cx-base.X)
+				}
 			}
 		}
 	}
-	cx, cy := r.world.ArenaWidth*0.5, r.world.ArenaHeight*0.5
-	heading := math.Atan2(cy-base.Y, cx-base.X)
 	spread := 0.0
 	if n > 1 {
 		spread = (float64(i) - float64(n-1)/2.0) * 0.32
 	}
 	dist := 95.0 + float64(i%2)*22.0
-	return Vec2{
-		X: base.X + math.Cos(heading+spread)*dist,
-		Y: base.Y + math.Sin(heading+spread)*dist,
+	px := clampFloat(base.X+math.Cos(heading+spread)*dist, 60, r.world.ArenaWidth-60)
+	py := clampFloat(base.Y+math.Sin(heading+spread)*dist, 60, r.world.ArenaHeight-60)
+
+	// Nudge spawn point clear of any overlapping solid celestial object
+	if r.world != nil && r.world.Env != nil {
+		for _, obj := range r.world.Env.Objects {
+			if obj == nil || obj.Physics.ProjectileBehavior != "block" {
+				continue
+			}
+			for _, c := range obj.Components {
+				if c == nil || c.Radius <= 0 {
+					continue
+				}
+				minDist := c.Radius + 28.0
+				dx := px - c.Pos.X
+				dy := py - c.Pos.Y
+				d := math.Hypot(dx, dy)
+				if d < minDist {
+					if d < 0.01 {
+						dx, dy, d = math.Cos(heading), math.Sin(heading), 1.0
+					}
+					px = clampFloat(c.Pos.X+(dx/d)*minDist, 60, r.world.ArenaWidth-60)
+					py = clampFloat(c.Pos.Y+(dy/d)*minDist, 60, r.world.ArenaHeight-60)
+				}
+			}
+		}
 	}
+	return Vec2{X: px, Y: py}
 }
 
 func (r *ArenaRoom) spawnUnitLocked(

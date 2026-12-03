@@ -54,6 +54,7 @@ type Seat struct {
 	MinDeployCost       int32
 	BaseUnitID          string
 	BaseAlive           bool
+	FlagshipNavMode     SpacePiratesArena.FlagshipNavMode
 	Eliminated          bool
 	EliminationReason   SpacePiratesArena.EliminationReason
 	DeployCooldown      int

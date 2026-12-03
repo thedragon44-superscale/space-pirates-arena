@@ -8,6 +8,7 @@ import {
 import { useSettingsStore } from '../../config/settingsStore';
 import {
   ArenaEventKind,
+  FlagshipNavMode,
   MatchPhase,
   ResourceType,
   SPAServerStateSnapshot,
@@ -300,8 +301,21 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
                 u.shieldBase > 0
                   ? Math.max(0, Math.round((u.unifiedShield / u.shieldBase) * 100))
                   : 0;
+              let baseTitle = 'BASE';
+              if (isMobileFlagship) {
+                const seatNav = snap.seats[u.seatIndex]?.flagshipNavMode;
+                const navTag =
+                  seatNav === FlagshipNavMode.Advance
+                    ? 'ADV'
+                    : seatNav === FlagshipNavMode.Support
+                    ? 'SUP'
+                    : seatNav === FlagshipNavMode.Evade
+                    ? 'EVD'
+                    : 'HOLD';
+                baseTitle = `FLAGSHIP [${navTag}]`;
+              }
               labels.push({
-                text: `${isMobileFlagship ? 'FLAGSHIP' : 'BASE'} · SH ${shPct}% · HP ${hpPct}%`,
+                text: `${baseTitle} · SH ${shPct}% · HP ${hpPct}%`,
                 yOffset: -halfR - 18,
                 color: seatColor,
                 fontSize: 13,

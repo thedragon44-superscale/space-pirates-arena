@@ -1,6 +1,6 @@
 // src/components/mapBuilder/composer/MapLibraryModal.tsx
 import React, { useMemo, useState } from 'react';
-import { MapDefinition, MapType } from '../../../services/mapService';
+import { MapDefinition } from '../../../services/mapService';
 import { IconClose, IconMap, IconPlus, IconTrash } from '../../common/TacticalIcons';
 import { MAP_TYPE_META } from './composerTypes';
 
@@ -15,10 +15,6 @@ export interface MapLibraryModalProps {
   onClose: () => void;
 }
 
-function resolveMapType(m: MapDefinition): MapType {
-  return m.mapType === 'arena' ? 'arena' : 'theatre';
-}
-
 export const MapLibraryModal: React.FC<MapLibraryModalProps> = ({
   isOpen,
   maps,
@@ -29,23 +25,11 @@ export const MapLibraryModal: React.FC<MapLibraryModalProps> = ({
   onOpenNewModal,
   onClose,
 }) => {
-  const [filterType, setFilterType] = useState<'all' | MapType>('all');
   const [query, setQuery] = useState<string>('');
-
-  const { arenaCount, theatreCount } = useMemo(() => {
-    let arena = 0;
-    let theatre = 0;
-    for (const m of maps) {
-      if (resolveMapType(m) === 'arena') arena++;
-      else theatre++;
-    }
-    return { arenaCount: arena, theatreCount: theatre };
-  }, [maps]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return maps.filter((m) => {
-      if (filterType !== 'all' && resolveMapType(m) !== filterType) return false;
       if (
         q &&
         !m.name.toLowerCase().includes(q) &&
@@ -55,7 +39,7 @@ export const MapLibraryModal: React.FC<MapLibraryModalProps> = ({
       }
       return true;
     });
-  }, [maps, filterType, query]);
+  }, [maps, query]);
 
   if (!isOpen) return null;
 
@@ -76,11 +60,10 @@ export const MapLibraryModal: React.FC<MapLibraryModalProps> = ({
             </div>
             <div>
               <h2 className="font-display text-lg font-bold uppercase tracking-[0.08em] text-white leading-none">
-                Saved Maps
+                Saved Arena Maps
               </h2>
               <p className="text-[11px] font-mono text-slate-400 mt-1">
-                {maps.length} map{maps.length === 1 ? '' : 's'} in PostgreSQL · {arenaCount} Arena ·{' '}
-                {theatreCount} Theatre
+                {maps.length} arena map{maps.length === 1 ? '' : 's'} in PostgreSQL
               </p>
             </div>
           </div>
@@ -112,43 +95,6 @@ export const MapLibraryModal: React.FC<MapLibraryModalProps> = ({
           </div>
         </div>
 
-        {/* Map Type Filter Bar */}
-        <div className="shrink-0 px-5 py-2.5 border-b border-white/[0.07] bg-[#040814]/45 flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => setFilterType('all')}
-            className={`px-2.5 py-1 rounded-md text-[10px] font-mono font-bold uppercase cursor-pointer transition ${
-              filterType === 'all'
-                ? 'bg-sky-400 text-slate-950'
-                : 'bg-white/[0.04] text-slate-400 hover:text-slate-100'
-            }`}
-          >
-            All ({maps.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setFilterType('arena')}
-            className={`px-2.5 py-1 rounded-md text-[10px] font-mono font-bold uppercase cursor-pointer transition ${
-              filterType === 'arena'
-                ? 'bg-amber-400 text-slate-950'
-                : 'bg-white/[0.04] text-slate-400 hover:text-amber-200'
-            }`}
-          >
-            Arena ({arenaCount})
-          </button>
-          <button
-            type="button"
-            onClick={() => setFilterType('theatre')}
-            className={`px-2.5 py-1 rounded-md text-[10px] font-mono font-bold uppercase cursor-pointer transition ${
-              filterType === 'theatre'
-                ? 'bg-cyan-400 text-slate-950'
-                : 'bg-white/[0.04] text-slate-400 hover:text-cyan-200'
-            }`}
-          >
-            Theatre ({theatreCount})
-          </button>
-        </div>
-
         {/* Map Cards Grid */}
         <div className="flex-1 min-h-0 overflow-y-auto menu-scroll p-5">
           {loading ? (
@@ -170,9 +116,7 @@ export const MapLibraryModal: React.FC<MapLibraryModalProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               {filtered.map((m) => {
                 const isSelected = activeMapId !== null && m.id === activeMapId;
-                const mType = resolveMapType(m);
-                const meta = MAP_TYPE_META[mType];
-                const isArena = mType === 'arena';
+                const meta = MAP_TYPE_META.arena;
 
                 return (
                   <div
@@ -180,9 +124,7 @@ export const MapLibraryModal: React.FC<MapLibraryModalProps> = ({
                     onClick={() => onSelectMap(m.id)}
                     className={`p-3.5 rounded-xl border cursor-pointer transition flex flex-col justify-between gap-2.5 ${
                       isSelected
-                        ? isArena
-                          ? 'bg-amber-500/14 border-amber-400/75 shadow-[0_0_18px_rgba(251,191,36,0.16)]'
-                          : 'bg-cyan-500/14 border-cyan-400/75 shadow-[0_0_18px_rgba(34,211,238,0.16)]'
+                        ? 'bg-amber-500/14 border-amber-400/75 shadow-[0_0_18px_rgba(251,191,36,0.16)]'
                         : 'bg-white/[0.025] border-white/[0.08] hover:border-white/25 hover:bg-white/[0.055]'
                     }`}
                     style={{ borderLeftColor: meta.accent, borderLeftWidth: 3 }}
@@ -197,7 +139,7 @@ export const MapLibraryModal: React.FC<MapLibraryModalProps> = ({
                             className="px-1.5 py-0.5 rounded bg-[#040814]/90 border border-white/10 text-[9px] font-mono font-bold uppercase"
                             style={{ color: meta.accent }}
                           >
-                            {meta.short}
+                            {m.baseCount && m.baseCount > 0 ? `${m.baseCount} BASES` : meta.short}
                           </span>
                           <span className="text-[10px] font-mono text-slate-500">#{m.id}</span>
                         </div>
@@ -227,11 +169,7 @@ export const MapLibraryModal: React.FC<MapLibraryModalProps> = ({
                       <button
                         type="button"
                         onClick={() => onSelectMap(m.id)}
-                        className={`flex-1 py-1 rounded-lg border text-[10px] font-semibold cursor-pointer transition ${
-                          isArena
-                            ? 'bg-amber-500/15 hover:bg-amber-500/28 border-amber-400/35 text-amber-200'
-                            : 'bg-cyan-500/15 hover:bg-cyan-500/28 border-cyan-400/35 text-cyan-200'
-                        }`}
+                        className="flex-1 py-1 rounded-lg border text-[10px] font-semibold cursor-pointer transition bg-amber-500/15 hover:bg-amber-500/28 border-amber-400/35 text-amber-200"
                       >
                         Open
                       </button>

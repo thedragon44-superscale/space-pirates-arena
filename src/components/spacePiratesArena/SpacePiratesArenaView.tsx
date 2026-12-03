@@ -5,6 +5,7 @@ import { useSettingsStore } from '../../config/settingsStore';
 import { useSpacePiratesArenaSocket } from '../../hooks/useSpacePiratesArenaSocket';
 import {
   EliminationReason,
+  FlagshipNavMode,
   MatchPhase,
   SPASeatSnapshot,
   SeatKind,
@@ -167,6 +168,7 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
     configureSeat,
     setMap,
     setSkirmishMode,
+    setFlagshipNav,
     selectLoadout,
     startMatch,
     resetMatch,
@@ -929,6 +931,8 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
         config={config}
         activeLoadout={activeLoadout}
         showFlagshipNav={hud.skirmishMode === SkirmishMode.FlagshipBattle}
+        flagshipNavMode={mySeat?.flagshipNavMode ?? FlagshipNavMode.Hold}
+        onSelectFlagshipNav={setFlagshipNav}
         onDeploySquad={handleDeploySquadWithAudio}
         onOpenRules={() => setRulesModalOpen(true)}
         onOpenMenu={() => {

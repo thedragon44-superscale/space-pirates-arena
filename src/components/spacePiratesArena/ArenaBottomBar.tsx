@@ -62,7 +62,7 @@ export const ArenaBottomBar: React.FC<ArenaBottomBarProps> = React.memo(
     onOpenRules,
     onOpenMenu,
     showFlagshipNav = false,
-    flagshipNavMode = 'HOLD',
+    flagshipNavMode = FlagshipNavMode.Hold,
     onSelectFlagshipNav,
   }) => {
     const audioMuted = useSettingsStore((s) => s.audioMuted);

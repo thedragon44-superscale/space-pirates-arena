@@ -4,6 +4,7 @@ import * as flatbuffers from 'flatbuffers';
 
 import { AIDifficulty } from '../space-pirates-arena/aidifficulty';
 import { EliminationReason } from '../space-pirates-arena/elimination-reason';
+import { FlagshipNavMode } from '../space-pirates-arena/flagship-nav-mode';
 import { SeatKind } from '../space-pirates-arena/seat-kind';
 import { Vec2 } from '../space-pirates-arena/vec2';
 
@@ -194,8 +195,13 @@ baseVisualPreset(optionalEncoding?:any):string|Uint8Array|null {
   return offset ? this.bb!.__string(this.bb_pos + offset, optionalEncoding) : null;
 }
 
+flagshipNavMode():FlagshipNavMode {
+  const offset = this.bb!.__offset(this.bb_pos, 68);
+  return offset ? this.bb!.readUint8(this.bb_pos + offset) : FlagshipNavMode.Hold;
+}
+
 static startSPASeatState(builder:flatbuffers.Builder) {
-  builder.startObject(32);
+  builder.startObject(33);
 }
 
 static addSeatIndex(builder:flatbuffers.Builder, seatIndex:number) {
@@ -324,6 +330,10 @@ static addAnchorAvailable(builder:flatbuffers.Builder, anchorAvailable:boolean) 
 
 static addBaseVisualPreset(builder:flatbuffers.Builder, baseVisualPresetOffset:flatbuffers.Offset) {
   builder.addFieldOffset(31, baseVisualPresetOffset, 0);
+}
+
+static addFlagshipNavMode(builder:flatbuffers.Builder, flagshipNavMode:FlagshipNavMode) {
+  builder.addFieldInt8(32, flagshipNavMode, FlagshipNavMode.Hold);
 }
 
 static endSPASeatState(builder:flatbuffers.Builder):flatbuffers.Offset {

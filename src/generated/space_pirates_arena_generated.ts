@@ -6,6 +6,7 @@ export { ClientActionType } from './space-pirates-arena/client-action-type';
 export { EliminationReason } from './space-pirates-arena/elimination-reason';
 export { EnvComponentKind } from './space-pirates-arena/env-component-kind';
 export { EnvObjectType } from './space-pirates-arena/env-object-type';
+export { FlagshipNavMode } from './space-pirates-arena/flagship-nav-mode';
 export { Hull } from './space-pirates-arena/hull';
 export { MatchPhase } from './space-pirates-arena/match-phase';
 export { ResourceType } from './space-pirates-arena/resource-type';

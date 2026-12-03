@@ -5,7 +5,11 @@ import {
   SPAConnectionStatus,
   SPAHudState,
 } from '../../hooks/useSpacePiratesArenaSocket';
-import { MatchPhase, SPASeatSnapshot } from '../../parsers/spacePiratesArenaCodec';
+import {
+  FlagshipNavMode,
+  MatchPhase,
+  SPASeatSnapshot,
+} from '../../parsers/spacePiratesArenaCodec';
 import {
   SPAConfigSnapshot,
   SPAPlayerLoadout,
@@ -17,39 +21,44 @@ import {
   SQUAD_COLORS,
 } from '../../utils/groupingColors';
 
-export type FlagshipNavMode = 'HOLD' | 'ADVANCE' | 'ORBIT' | 'RETREAT';
+export { FlagshipNavMode };
 
 interface FlagshipNavOption {
   mode: FlagshipNavMode;
   label: string;
+  hotkey: string;
   accentHex: string;
   description: string;
 }
 
 const FLAGSHIP_NAV_OPTIONS: readonly FlagshipNavOption[] = [
   {
-    mode: 'HOLD',
+    mode: FlagshipNavMode.Hold,
     label: 'HOLD',
+    hotkey: 'Q',
     accentHex: '#38bdf8',
-    description: 'Anchor position and orient weapons toward threats',
+    description: '[Q] Anchor position and orient weapons toward threats in range',
   },
   {
-    mode: 'ADVANCE',
+    mode: FlagshipNavMode.Advance,
     label: 'ADVANCE',
+    hotkey: 'W',
     accentHex: '#f97316',
-    description: 'Push toward enemy objective to optimal engagement range',
+    description: '[W] Push toward enemy flagship to optimal engagement range',
   },
   {
-    mode: 'ORBIT',
-    label: 'ORBIT',
-    accentHex: '#a855f7',
-    description: 'Orbit / Kite at optimal weapon range with lateral movement',
-  },
-  {
-    mode: 'RETREAT',
-    label: 'RETREAT',
+    mode: FlagshipNavMode.Support,
+    label: 'SUPPORT',
+    hotkey: 'E',
     accentHex: '#34d399',
-    description: 'Withdraw toward friendly space to regenerate shields and regroup',
+    description: '[E] Escort harvesters (or nearest friendly combat ship) with shield rally aura',
+  },
+  {
+    mode: FlagshipNavMode.Evade,
+    label: 'EVADE',
+    hotkey: 'R',
+    accentHex: '#c084fc',
+    description: '[R] Hide behind projectile-blocking cover or evade threats to regen shields',
   },
 ];
 
@@ -77,7 +86,7 @@ export const ArenaCommandCard: React.FC<ArenaCommandCardProps> = React.memo(
     activeLoadout,
     onDeploySquad,
     showFlagshipNav = false,
-    flagshipNavMode = 'HOLD',
+    flagshipNavMode = FlagshipNavMode.Hold,
     onSelectFlagshipNav,
     embedded = false,
   }) => {
@@ -103,6 +112,8 @@ export const ArenaCommandCard: React.FC<ArenaCommandCardProps> = React.memo(
       shipCount,
       shipCap,
       onDeploySquad,
+      showFlagshipNav,
+      onSelectFlagshipNav,
     });
     hotkeyRef.current = {
       canCommand,
@@ -112,17 +123,40 @@ export const ArenaCommandCard: React.FC<ArenaCommandCardProps> = React.memo(
       shipCount,
       shipCap,
       onDeploySquad,
+      showFlagshipNav,
+      onSelectFlagshipNav,
     };
 
-    // Squad-only hotkeys: 1–4 (Battalion I) and 5–8 (Battalion II)
+    // Squad hotkeys (1–8) + Flagship Nav hotkeys (Q/W/E/R in Flagship Battle)
     useEffect(() => {
       const onKeyDown = (e: KeyboardEvent) => {
         const st = hotkeyRef.current;
-        if (!st.canCommand || !st.activeLoadout) return;
+        if (!st.canCommand) return;
         const target = e.target as HTMLElement | null;
         if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
         if (e.ctrlKey || e.metaKey || e.altKey) return;
 
+        if (st.showFlagshipNav && st.onSelectFlagshipNav) {
+          const lower = e.key.toLowerCase();
+          if (lower === 'q') {
+            st.onSelectFlagshipNav(FlagshipNavMode.Hold);
+            return;
+          }
+          if (lower === 'w') {
+            st.onSelectFlagshipNav(FlagshipNavMode.Advance);
+            return;
+          }
+          if (lower === 'e') {
+            st.onSelectFlagshipNav(FlagshipNavMode.Support);
+            return;
+          }
+          if (lower === 'r') {
+            st.onSelectFlagshipNav(FlagshipNavMode.Evade);
+            return;
+          }
+        }
+
+        if (!st.activeLoadout) return;
         if (e.key >= '1' && e.key <= '8') {
           const slotNum = Number(e.key);
           const sq = st.activeLoadout.squads.find((s) => s.id === slotNum);
@@ -277,7 +311,7 @@ export const ArenaCommandCard: React.FC<ArenaCommandCardProps> = React.memo(
           </div>
 
           {showFlagshipNav && (
-            <div className="flex flex-col gap-1 w-[86px] pl-1.5 border-l border-white/[0.1]">
+            <div className="flex flex-col gap-1 w-[94px] pl-1.5 border-l border-white/[0.1]">
               {FLAGSHIP_NAV_OPTIONS.map((opt) => {
                 const active = flagshipNavMode === opt.mode;
                 return (
@@ -287,7 +321,7 @@ export const ArenaCommandCard: React.FC<ArenaCommandCardProps> = React.memo(
                     disabled={!canCommand}
                     onClick={() => onSelectFlagshipNav?.(opt.mode)}
                     title={`${opt.label}: ${opt.description}`}
-                    className={`${rowHeightClass} px-2 rounded-md border flex items-center justify-between gap-1.5 font-mono text-[10px] font-bold uppercase tracking-wider transition cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
+                    className={`${rowHeightClass} px-1.5 rounded-md border flex items-center justify-between gap-1 font-mono text-[10px] font-bold uppercase tracking-wider transition cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
                       active
                         ? 'text-white'
                         : 'bg-white/[0.04] hover:bg-white/[0.09] border-white/[0.1] text-slate-300'
@@ -303,12 +337,15 @@ export const ArenaCommandCard: React.FC<ArenaCommandCardProps> = React.memo(
                     }
                   >
                     <span className="truncate">{opt.label}</span>
-                    <span
-                      className="w-1.5 h-1.5 rounded-full shrink-0"
-                      style={{
-                        backgroundColor: active ? opt.accentHex : 'rgba(148,163,184,0.35)',
-                      }}
-                    />
+                    <span className="flex items-center gap-1 shrink-0">
+                      <span className="text-[8px] font-mono text-slate-400">{opt.hotkey}</span>
+                      <span
+                        className="w-1.5 h-1.5 rounded-full shrink-0"
+                        style={{
+                          backgroundColor: active ? opt.accentHex : 'rgba(148,163,184,0.35)',
+                        }}
+                      />
+                    </span>
                   </button>
                 );
               })}

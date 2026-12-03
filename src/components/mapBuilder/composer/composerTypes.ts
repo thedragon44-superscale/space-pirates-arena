@@ -19,16 +19,6 @@ export interface EditorPlacement {
   seatIndex?: number;
 }
 
-export interface TheatrePreset {
-  key: string;
-  label: string;
-  badge: string;
-  description: string;
-  w: number;
-  h: number;
-  accent: string;
-}
-
 export interface MapTypeMeta {
   label: string;
   short: string;
@@ -42,47 +32,17 @@ export const MAP_TYPE_META: Record<MapType, MapTypeMeta> = {
     label: 'Arena Map',
     short: 'ARENA',
     accent: '#fbbf24',
-    description: 'Fixed to the Space Pirate’s Arena viewport for Space Pirates Casino & SPA.',
-    modesLabel: "Space Pirates Casino & Space Pirate's Arena",
+    description: 'Locked to the authoritative Space Pirate’s Arena widescreen viewport.',
+    modesLabel: "Space Pirate's Arena",
   },
   theatre: {
-    label: 'Theatre Map',
-    short: 'THEATRE',
-    accent: '#22d3ee',
-    description: 'Custom or preset sector dimensions for 20v20 Team Deathmatch & Sandbox.',
-    modesLabel: '20v20 TDM & Unit Testing Sandbox',
+    label: 'Arena Map',
+    short: 'ARENA',
+    accent: '#fbbf24',
+    description: 'Locked to the authoritative Space Pirate’s Arena widescreen viewport.',
+    modesLabel: "Space Pirate's Arena",
   },
 };
-
-export const THEATRE_PRESETS: TheatrePreset[] = [
-  {
-    key: 'tactical',
-    label: 'Tactical Sector',
-    badge: '2400×1600',
-    description: 'Compact close-quarters sector ideal for tight cover fights and unit testing.',
-    w: 2400,
-    h: 1600,
-    accent: '#38bdf8',
-  },
-  {
-    key: 'skirmish',
-    label: 'Skirmish Sector',
-    badge: '6000×6000',
-    description: 'Balanced mid-scale sector with room for clusters, nebulae, and flanking lanes.',
-    w: 6000,
-    h: 6000,
-    accent: '#fbbf24',
-  },
-  {
-    key: 'battle',
-    label: 'Full Battle Sector',
-    badge: '12000×12000',
-    description: 'Expansive 20v20 fleet engagement space built for major worlds and orbital systems.',
-    w: 12000,
-    h: 12000,
-    accent: '#a855f7',
-  },
-];
 
 /** Finds a clean non-overlapping position near the arena center along a golden-angle spiral. */
 export function findNextMapSpawnPoint(

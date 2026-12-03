@@ -55,8 +55,9 @@ type DecodedClientAction struct {
 	CompID        uint8
 	MapID         int
 	AICommanderID int
-	CharacterID   int
-	SkirmishMode  SpacePiratesArena.SkirmishMode
+	CharacterID     int
+	SkirmishMode    SpacePiratesArena.SkirmishMode
+	FlagshipNavMode SpacePiratesArena.FlagshipNavMode
 }
 
 // Codec reuses a FlatBuffers builder and scratch offset slices to keep 60Hz encoding low-allocation.
@@ -355,6 +356,7 @@ func (c *Codec) EncodeServerState(snap ServerStateSnapshot) []byte {
 		)
 		SpacePiratesArena.SPASeatStateAddAnchorAvailable(b, seatMask[i])
 		SpacePiratesArena.SPASeatStateAddBaseVisualPreset(b, basePresetOff)
+		SpacePiratesArena.SPASeatStateAddFlagshipNavMode(b, s.FlagshipNavMode)
 		c.seatOffsets[i] = SpacePiratesArena.SPASeatStateEnd(b)
 	}
 
@@ -494,26 +496,28 @@ func DecodeClientAction(payload []byte) (DecodedClientAction, error) {
 			SpacePiratesArena.ClientActionTypeResetMatch,
 			SpacePiratesArena.ClientActionTypeSetMap,
 			SpacePiratesArena.ClientActionTypeRematch,
-			SpacePiratesArena.ClientActionTypeSetSkirmishMode:
+			SpacePiratesArena.ClientActionTypeSetSkirmishMode,
+			SpacePiratesArena.ClientActionTypeSetFlagshipNav:
 		default:
 			parseErr = fmt.Errorf("%w: %d", ErrUnknownClientAction, act)
 			return
 		}
 
 		decoded = DecodedClientAction{
-			Action:        act,
-			PlayerID:      int(msg.PlayerId()),
-			SeatIndex:     msg.SeatIndex(),
-			SeatKind:      msg.SeatKind(),
-			AIDifficulty:  msg.AiDifficulty(),
-			AIPresetKey:   string(msg.AiPresetKey()),
-			LoadoutSlot:   msg.LoadoutSlot(),
-			UnitType:      string(msg.UnitType()),
-			CompID:        msg.CompId(),
-			MapID:         int(msg.MapId()),
-			AICommanderID: int(msg.AiCommanderId()),
-			CharacterID:   int(msg.CharacterId()),
-			SkirmishMode:  msg.SkirmishMode(),
+			Action:          act,
+			PlayerID:        int(msg.PlayerId()),
+			SeatIndex:       msg.SeatIndex(),
+			SeatKind:        msg.SeatKind(),
+			AIDifficulty:    msg.AiDifficulty(),
+			AIPresetKey:     string(msg.AiPresetKey()),
+			LoadoutSlot:     msg.LoadoutSlot(),
+			UnitType:        string(msg.UnitType()),
+			CompID:          msg.CompId(),
+			MapID:           int(msg.MapId()),
+			AICommanderID:   int(msg.AiCommanderId()),
+			CharacterID:     int(msg.CharacterId()),
+			SkirmishMode:    msg.SkirmishMode(),
+			FlagshipNavMode: msg.FlagshipNavMode(),
 		}
 	}()
 

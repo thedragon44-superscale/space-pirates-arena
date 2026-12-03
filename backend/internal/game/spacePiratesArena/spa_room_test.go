@@ -753,6 +753,136 @@ func TestSkirmishModesAndMapDrivenSeatCountEnforcement(t *testing.T) {
 	}
 }
 
+func TestFlagshipNavModesSupportEvadeCoverAndLiveDeployment(t *testing.T) {
+	cfg := testConfig()
+	cfg.Units["flagship"] = models.SPAUnitConfig{
+		UnitClass: "flagship", DisplayName: "Command Flagship", WeightClass: 9,
+		IsBase: true, UnifiedVitals: true, IsCommandShip: true,
+		AIBehavior: "flagship_hold", ProjType: "laser", CanFire: true,
+		ShieldBase: 10000, HullBase: 14000, Speed: 2.2, TurnRate: 0.12,
+		DamagePerShot: 55, MaxCooldown: 16, ProjectileSpeed: 24, ProjectileRange: 460, OptimalRange: 340,
+		RallyAuraRadius: 320, IsEnabled: true,
+	}
+
+	r := NewArenaRoom("flagship-nav-room", "pve", cfg)
+	r.mu.Lock()
+	r.skirmishMode = SpacePiratesArena.SkirmishModeFlagshipBattle
+	r.world.Env.Objects = nil // clean deterministic test arena
+	r.world.Env.SeatAnchors = map[int]models.MapSeatAnchor{
+		0: {SeatIndex: 0, PosX: 600, PosY: 900},
+		1: {SeatIndex: 1, PosX: 2400, PosY: 900},
+	}
+	r.enforceMapSeatMaskLocked()
+
+	human := &arenaClient{authPlayerID: 10, authUsername: "captain"}
+	r.clients[human] = true
+	r.handleJoinSeatLocked(human, 0, 1, models.SPAPlayerLoadout{Name: "Test"})
+	r.configureAISeatWithCharacterLocked(1, "", 0, 0)
+	r.startMatchLocked()
+
+	flag0 := r.units[r.seats[0].BaseUnitID]
+	flag1 := r.units[r.seats[1].BaseUnitID]
+	if flag0 == nil || flag1 == nil {
+		r.mu.Unlock()
+		t.Fatal("expected both flagships to spawn")
+	}
+
+	// 1. Default nav mode is HOLD (stays anchored)
+	if r.seats[0].FlagshipNavMode != SpacePiratesArena.FlagshipNavModeHold {
+		r.mu.Unlock()
+		t.Fatalf("expected default nav Hold, got %v", r.seats[0].FlagshipNavMode)
+	}
+	startPos := flag0.Pos
+	r.mu.Unlock()
+
+	// 2. Send SetFlagshipNav(Advance) via handleAction and step simulation -> moves closer to enemy flagship
+	r.handleAction(human, DecodedClientAction{
+		Action:          SpacePiratesArena.ClientActionTypeSetFlagshipNav,
+		FlagshipNavMode: SpacePiratesArena.FlagshipNavModeAdvance,
+	})
+	r.mu.Lock()
+	if r.seats[0].FlagshipNavMode != SpacePiratesArena.FlagshipNavModeAdvance {
+		r.mu.Unlock()
+		t.Fatalf("expected Advance nav mode, got %v", r.seats[0].FlagshipNavMode)
+	}
+	for step := 0; step < 60; step++ {
+		r.tick++
+		r.stepActiveLocked(nil)
+	}
+	if flag0.Pos.X <= startPos.X+30 {
+		r.mu.Unlock()
+		t.Fatalf("expected ADVANCE flagship to push toward enemy flagship (startX=%.1f, nowX=%.1f)", startPos.X, flag0.Pos.X)
+	}
+
+	// Verify dynamic unit deployment spawns near the flagship's LIVE moved coordinates
+	launchPt := r.launchPointLocked(0, 0, 1)
+	if math.Hypot(launchPt.X-flag0.Pos.X, launchPt.Y-flag0.Pos.Y) > 150 {
+		r.mu.Unlock()
+		t.Fatalf("expected deployment launch point near live flagship pos %+v, got %+v", flag0.Pos, launchPt)
+	}
+
+	// 3. SUPPORT steers toward friendly harvester (prioritizing over combat ship)
+	flag0.Pos = Vec2{X: 1200, Y: 900}
+	flag0.Vel = Vec2{}
+	flag0.Angle = -math.Pi / 2
+	harv := r.spawnUnitLocked(0, "mining_barge", Vec2{X: 1200, Y: 400}, 0, 0, false, "", "", 0)
+	_ = r.spawnUnitLocked(0, "viper_interceptor", Vec2{X: 1200, Y: 1400}, 0, 0, false, "", "", 0)
+	r.seats[0].FlagshipNavMode = SpacePiratesArena.FlagshipNavModeSupport
+	beforeHarvDist := math.Hypot(flag0.Pos.X-harv.Pos.X, flag0.Pos.Y-harv.Pos.Y)
+	for step := 0; step < 45; step++ {
+		harv.Pos = Vec2{X: 1200, Y: 400} // hold harvester steady during steering assertion
+		r.tick++
+		r.stepActiveLocked(nil)
+	}
+	afterHarvDist := math.Hypot(flag0.Pos.X-harv.Pos.X, flag0.Pos.Y-harv.Pos.Y)
+	if afterHarvDist >= beforeHarvDist-20 {
+		r.mu.Unlock()
+		t.Fatalf("expected SUPPORT to steer toward friendly harvester (before=%.1f, after=%.1f)", beforeHarvDist, afterHarvDist)
+	}
+
+	// 4. EVADE seeks shadow cover behind a projectile-blocking obstacle
+	rockObj := &envphysics.ActiveEnvObject{
+		ID:             9001,
+		IsPermanent:    true,
+		ObjectType:     "mineral_planetoid",
+		Center:         envphysics.Vec2{X: 1100, Y: 900},
+		BoundingRadius: 90,
+		Physics:        models.EnvPhysicsProfile{ProjectileBehavior: "block"},
+		Components: []*envphysics.EnvComponent{
+			{ID: 9002, ObjectID: 9001, Kind: "solid_core", Pos: envphysics.Vec2{X: 1100, Y: 900}, Radius: 90},
+		},
+	}
+	r.world.Env.Objects = []*envphysics.ActiveEnvObject{rockObj}
+	flag0.Pos = Vec2{X: 1100, Y: 720}
+	flag0.Vel = Vec2{}
+	flag1.Pos = Vec2{X: 1550, Y: 900}
+	coverPt, ok := findProjectileBlockingCoverPoint(flag0, flag1.Pos, r.world)
+	if !ok {
+		r.mu.Unlock()
+		t.Fatal("expected findProjectileBlockingCoverPoint to locate cover behind projectile-blocking obstacle")
+	}
+	if coverPt.X >= rockObj.Center.X {
+		r.mu.Unlock()
+		t.Fatalf("expected cover point on opposite (west) side of rock from east threat, got %+v", coverPt)
+	}
+	if r.world.HasLineOfSight(coverPt, flag1.Pos) {
+		r.mu.Unlock()
+		t.Fatalf("expected cover point %+v to block line of sight from threat %+v", coverPt, flag1.Pos)
+	}
+
+	// Verify FlatBuffers round-trip of flagship_nav_mode
+	r.seats[0].FlagshipNavMode = SpacePiratesArena.FlagshipNavModeEvade
+	payload := r.encodeLocked()
+	r.mu.Unlock()
+
+	st := SpacePiratesArena.GetRootAsSPAServerState(payload, 0)
+	var fbSeat0 SpacePiratesArena.SPASeatState
+	st.Seats(&fbSeat0, 0)
+	if fbSeat0.FlagshipNavMode() != SpacePiratesArena.FlagshipNavModeEvade {
+		t.Fatalf("expected FlatBuffers seat 0 flagship_nav_mode=Evade, got %v", fbSeat0.FlagshipNavMode())
+	}
+}
+
 func BenchmarkFullFleet4AI60HzTick(b *testing.B) {
 	cfg := testConfig()
 	r := NewArenaRoom("bench-room", "pve", cfg)

@@ -25,7 +25,7 @@ export const UniversalMapBuilder: React.FC<UniversalMapBuilderProps> = ({
 
   useEffect(() => {
     let mounted = true;
-    fetchMaps()
+    fetchMaps('arena')
       .then((list) => {
         if (mounted && Array.isArray(list)) {
           setMapCount(list.length);

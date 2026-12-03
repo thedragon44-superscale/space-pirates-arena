@@ -24,6 +24,13 @@ enum SkirmishMode : ubyte {
   FlagshipBattle = 1
 }
 
+enum FlagshipNavMode : ubyte {
+  Hold = 0,
+  Advance = 1,
+  Support = 2,
+  Evade = 3
+}
+
 enum WinReason : ubyte {
   None = 0,
   ResourceGoalReached = 1,
@@ -70,7 +77,8 @@ enum ClientActionType : ubyte {
   ResetMatch = 9,
   SetMap = 10,
   Rematch = 11,
-  SetSkirmishMode = 12
+  SetSkirmishMode = 12,
+  SetFlagshipNav = 13
 }
 
 enum ArenaEventKind : ubyte {
@@ -262,6 +270,7 @@ table SPASeatState {
   anchor_pos: Vec2;
   anchor_available: bool;
   base_visual_preset: string;
+  flagship_nav_mode: FlagshipNavMode;
 }
 
 table SPAArenaEvent {
@@ -340,6 +349,7 @@ table SPAClientAction {
   ai_commander_id: int;
   character_id: int;
   skirmish_mode: SkirmishMode;
+  flagship_nav_mode: FlagshipNavMode;
 }
 
 root_type SPAServerState;

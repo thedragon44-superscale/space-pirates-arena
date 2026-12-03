@@ -4,6 +4,7 @@ import { getWsBaseUrl } from '../config';
 import { getAuthToken } from '../services/walletService';
 import {
   AIDifficulty,
+  FlagshipNavMode,
   MatchPhase,
   SPACommsEventSnapshot,
   SPASeatSnapshot,
@@ -21,6 +22,7 @@ import {
   encodeSPARematch,
   encodeSPAResetMatch,
   encodeSPASelectLoadout,
+  encodeSPASetFlagshipNav,
   encodeSPASetMap,
   encodeSPASetSkirmishMode,
   encodeSPAStartMatch,
@@ -100,7 +102,8 @@ function seatsChangedStructurally(
       a.eliminated !== b.eliminated ||
       a.seriesWins !== b.seriesWins ||
       a.anchorAvailable !== b.anchorAvailable ||
-      a.baseVisualPreset !== b.baseVisualPreset
+      a.baseVisualPreset !== b.baseVisualPreset ||
+      a.flagshipNavMode !== b.flagshipNavMode
     ) {
       return true;
     }
@@ -152,6 +155,7 @@ export interface UseSpacePiratesArenaSocketResult {
   ) => void;
   setMap: (mapId: number) => void;
   setSkirmishMode: (mode: SkirmishMode) => void;
+  setFlagshipNav: (mode: FlagshipNavMode) => void;
   selectLoadout: (loadoutSlot: number) => void;
   startMatch: () => void;
   resetMatch: () => void;
@@ -465,6 +469,13 @@ export function useSpacePiratesArenaSocket(
     [sendBinary]
   );
 
+  const setFlagshipNav = useCallback(
+    (mode: FlagshipNavMode) => {
+      sendBinary(encodeSPASetFlagshipNav(mode));
+    },
+    [sendBinary]
+  );
+
   const selectLoadout = useCallback(
     (loadoutSlot: number) => {
       sendBinary(encodeSPASelectLoadout(loadoutSlot));
@@ -533,6 +544,7 @@ export function useSpacePiratesArenaSocket(
     configureSeat,
     setMap,
     setSkirmishMode,
+    setFlagshipNav,
     selectLoadout,
     startMatch,
     resetMatch,

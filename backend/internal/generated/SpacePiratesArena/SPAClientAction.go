@@ -181,8 +181,20 @@ func (rcv *SPAClientAction) MutateSkirmishMode(n SkirmishMode) bool {
 	return rcv._tab.MutateByteSlot(28, byte(n))
 }
 
+func (rcv *SPAClientAction) FlagshipNavMode() FlagshipNavMode {
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(30))
+	if o != 0 {
+		return FlagshipNavMode(rcv._tab.GetByte(o + rcv._tab.Pos))
+	}
+	return 0
+}
+
+func (rcv *SPAClientAction) MutateFlagshipNavMode(n FlagshipNavMode) bool {
+	return rcv._tab.MutateByteSlot(30, byte(n))
+}
+
 func SPAClientActionStart(builder *flatbuffers.Builder) {
-	builder.StartObject(13)
+	builder.StartObject(14)
 }
 func SPAClientActionAddAction(builder *flatbuffers.Builder, action ClientActionType) {
 	builder.PrependByteSlot(0, byte(action), 0)
@@ -222,6 +234,9 @@ func SPAClientActionAddCharacterId(builder *flatbuffers.Builder, characterId int
 }
 func SPAClientActionAddSkirmishMode(builder *flatbuffers.Builder, skirmishMode SkirmishMode) {
 	builder.PrependByteSlot(12, byte(skirmishMode), 0)
+}
+func SPAClientActionAddFlagshipNavMode(builder *flatbuffers.Builder, flagshipNavMode FlagshipNavMode) {
+	builder.PrependByteSlot(13, byte(flagshipNavMode), 0)
 }
 func SPAClientActionEnd(builder *flatbuffers.Builder) flatbuffers.UOffsetT {
 	return builder.EndObject()

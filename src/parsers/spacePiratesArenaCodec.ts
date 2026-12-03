@@ -7,6 +7,7 @@ import { ClientActionType } from '../generated/space-pirates-arena/client-action
 import { EliminationReason } from '../generated/space-pirates-arena/elimination-reason';
 import { EnvComponentKind } from '../generated/space-pirates-arena/env-component-kind';
 import { EnvObjectType } from '../generated/space-pirates-arena/env-object-type';
+import { FlagshipNavMode } from '../generated/space-pirates-arena/flagship-nav-mode';
 import { Hull } from '../generated/space-pirates-arena/hull';
 import { MatchPhase } from '../generated/space-pirates-arena/match-phase';
 import { ResourceType } from '../generated/space-pirates-arena/resource-type';
@@ -35,6 +36,7 @@ export {
   EliminationReason,
   EnvComponentKind,
   EnvObjectType,
+  FlagshipNavMode,
   MatchPhase,
   ResourceType,
   SeatKind,
@@ -177,6 +179,7 @@ export interface SPASeatSnapshot {
   anchorPos: SPAVec2;
   anchorAvailable: boolean;
   baseVisualPreset: string;
+  flagshipNavMode: FlagshipNavMode;
 }
 
 export interface SPAArenaEventSnapshot {
@@ -251,6 +254,7 @@ export interface SPAClientActionParams {
   aiCommanderId?: number;
   characterId?: number;
   skirmishMode?: SkirmishMode;
+  flagshipNavMode?: FlagshipNavMode;
 }
 
 // Reusable FlatBuffers accessor objects (zero per-frame wrapper allocations at 60Hz)
@@ -426,6 +430,7 @@ export function decodeSPAServerState(
         anchorPos: { x: anchor ? anchor.x() : 0, y: anchor ? anchor.y() : 0 },
         anchorAvailable: s.anchorAvailable(),
         baseVisualPreset: s.baseVisualPreset() || '',
+        flagshipNavMode: s.flagshipNavMode(),
       };
     }
 
@@ -600,6 +605,9 @@ export function encodeSPAClientAction(
   if (params.skirmishMode !== undefined) {
     SPAClientAction.addSkirmishMode(builder, params.skirmishMode);
   }
+  if (params.flagshipNavMode !== undefined) {
+    SPAClientAction.addFlagshipNavMode(builder, params.flagshipNavMode);
+  }
 
   const root = SPAClientAction.endSPAClientAction(builder);
   builder.finish(root);
@@ -657,6 +665,15 @@ export function encodeSPASetSkirmishMode(
   return encodeSPAClientAction({
     action: ClientActionType.SetSkirmishMode,
     skirmishMode,
+  });
+}
+
+export function encodeSPASetFlagshipNav(
+  flagshipNavMode: FlagshipNavMode
+): Uint8Array<ArrayBuffer> {
+  return encodeSPAClientAction({
+    action: ClientActionType.SetFlagshipNav,
+    flagshipNavMode,
   });
 }
 

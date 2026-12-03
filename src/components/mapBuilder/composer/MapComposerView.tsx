@@ -18,7 +18,6 @@ import { MapComposerCanvas } from './MapComposerCanvas';
 import { MapLibraryModal } from './MapLibraryModal';
 import { MapObjectsModal } from './MapObjectsModal';
 import { MapPropertiesModal } from './MapPropertiesModal';
-import { NewMapModal } from './NewMapModal';
 import { EditorPlacement, findNextMapSpawnPoint } from './composerTypes';
 
 export interface MapComposerViewProps {
@@ -40,23 +39,22 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
   const [blueprints, setBlueprints] = useState<EnvBlueprint[]>([]);
   const [brushBlueprintId, setBrushBlueprintId] = useState<number | null>(null);
 
-  // Authoritative fixed square SPA viewport dimensions (hydrated from /api/arena/sp/config)
-  const [spaArenaWidth, setSpaArenaWidth] = useState<number>(2400);
-  const [spaArenaHeight, setSpaArenaHeight] = useState<number>(2400);
+  // Authoritative locked widescreen SPA viewport dimensions (hydrated from /api/arena/sp/config)
+  const [spaArenaWidth, setSpaArenaWidth] = useState<number>(3200);
+  const [spaArenaHeight, setSpaArenaHeight] = useState<number>(1800);
 
-  // Active map draft (starts inactive with New Map presets modal open immediately)
-  const [hasActiveMap, setHasActiveMap] = useState<boolean>(false);
+  // Active Arena map draft — opens directly into the live Map Builder viewport
+  const [hasActiveMap, setHasActiveMap] = useState<boolean>(true);
   const [editingMapId, setEditingMapId] = useState<number | null>(null);
-  const [mapType, setMapType] = useState<MapType>('theatre');
-  const [mapName, setMapName] = useState<string>('New Sector');
+  const [mapType] = useState<MapType>('arena');
+  const [mapName, setMapName] = useState<string>('New Arena Map');
   const [mapDescription, setMapDescription] = useState<string>('');
-  const [arenaW, setArenaW] = useState<number>(12000);
-  const [arenaH, setArenaH] = useState<number>(12000);
+  const [arenaW, setArenaW] = useState<number>(3200);
+  const [arenaH, setArenaH] = useState<number>(1800);
   const [placements, setPlacements] = useState<EditorPlacement[]>([]);
   const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
 
   // Modal visibility & focus stacking
-  const [newMapModalOpen, setNewMapModalOpen] = useState<boolean>(true);
   const [libraryModalOpen, setLibraryModalOpen] = useState<boolean>(false);
   const [propertiesOpen, setPropertiesOpen] = useState<boolean>(true);
   const [objectsModalOpen, setObjectsModalOpen] = useState<boolean>(true);
@@ -87,7 +85,7 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
     setLoading(true);
     try {
       const [mapList, bpList, spaCfg] = await Promise.all([
-        fetchMaps(),
+        fetchMaps('arena'),
         fetchEnvBlueprints(),
         fetchSPAConfig().catch(() => null),
       ]);
@@ -96,10 +94,13 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
       setMaps(safeMaps);
       setBlueprints(safeBps);
       onMapCountChange?.(safeMaps.length);
-      if (spaCfg?.ruleset?.arenaWidth) {
-        const sq = Math.max(800, Math.round(spaCfg.ruleset.arenaWidth));
-        setSpaArenaWidth(sq);
-        setSpaArenaHeight(sq);
+      if (spaCfg?.ruleset) {
+        const nextW = Math.max(1200, Math.round(spaCfg.ruleset.arenaWidth || 3200));
+        const nextH = Math.max(800, Math.round(spaCfg.ruleset.arenaHeight || 1800));
+        setSpaArenaWidth(nextW);
+        setSpaArenaHeight(nextH);
+        setArenaW(nextW);
+        setArenaH(nextH);
       }
       setBrushBlueprintId((prev) =>
         prev !== null && safeBps.some((b) => b.blueprintId === prev)
@@ -118,45 +119,41 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
   }, [refreshAll, blueprintRevision]);
 
   const handleCreateNewMap = useCallback(
-    (type: MapType, width: number, height: number, defaultName = 'New Sector') => {
-      const isArena = type === 'arena';
+    (defaultName = 'New Arena Map') => {
       setHasActiveMap(true);
       setEditingMapId(null);
-      setMapType(type);
       setMapName(defaultName);
       setMapDescription('');
-      setArenaW(isArena ? spaArenaWidth : Math.max(800, width));
-      setArenaH(isArena ? spaArenaHeight : Math.max(800, height));
+      setArenaW(spaArenaWidth);
+      setArenaH(spaArenaHeight);
       setPlacements([]);
       setSelectedIdx(null);
-      setNewMapModalOpen(false);
       setLibraryModalOpen(false);
       setPropertiesOpen(true);
       setObjectsModalOpen(true);
-      setDirty(true);
+      setDirty(false);
       setStatusMsg(null);
       setErrorMsg(null);
     },
     [spaArenaWidth, spaArenaHeight]
   );
 
-  const loadMapIntoEditor = useCallback(async (mapId: number) => {
-    setErrorMsg(null);
-    setStatusMsg(null);
-    try {
-      const detail = await fetchMapDetail(mapId);
-      if (!detail) {
-        setErrorMsg(`Map #${mapId} could not be loaded.`);
-        return;
-      }
-      const resolvedType: MapType = detail.mapType === 'arena' ? 'arena' : 'theatre';
-      setHasActiveMap(true);
-      setEditingMapId(detail.id);
-      setMapType(resolvedType);
-      setMapName(detail.name || `Map #${detail.id}`);
-      setMapDescription(detail.description || '');
-      setArenaW(detail.width > 0 ? detail.width : 12000);
-      setArenaH(detail.height > 0 ? detail.height : 12000);
+  const loadMapIntoEditor = useCallback(
+    async (mapId: number) => {
+      setErrorMsg(null);
+      setStatusMsg(null);
+      try {
+        const detail = await fetchMapDetail(mapId);
+        if (!detail) {
+          setErrorMsg(`Map #${mapId} could not be loaded.`);
+          return;
+        }
+        setHasActiveMap(true);
+        setEditingMapId(detail.id);
+        setMapName(detail.name || `Map #${detail.id}`);
+        setMapDescription(detail.description || '');
+        setArenaW(spaArenaWidth);
+        setArenaH(spaArenaHeight);
 
       const list = detail.placements || [];
       const idToKey = new Map<number, string>();
@@ -190,12 +187,11 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
       setPropertiesOpen(true);
       setObjectsModalOpen(true);
       setLibraryModalOpen(false);
-      setNewMapModalOpen(false);
       setDirty(false);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to load map detail');
     }
-  }, []);
+  }, [spaArenaWidth, spaArenaHeight]);
 
   const handleSelectIdx = useCallback(
     (idx: number | null) => {
@@ -350,14 +346,14 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
         id: editingMapId,
         name: trimmedName,
         description: mapDescription.trim(),
-        mapType,
-        width: mapType === 'arena' ? spaArenaWidth : Math.max(400, arenaW),
-        height: mapType === 'arena' ? spaArenaHeight : Math.max(400, arenaH),
+        mapType: 'arena',
+        width: spaArenaWidth,
+        height: spaArenaHeight,
         placements: payloadPlacements,
       });
 
       const savedId = res.map.id;
-      const updatedMaps = await fetchMaps();
+      const updatedMaps = await fetchMaps('arena');
       setMaps(updatedMaps);
       onMapCountChange?.(updatedMaps.length);
       await loadMapIntoEditor(savedId);
@@ -378,14 +374,18 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
     setStatusMsg(null);
     try {
       await deleteUniversalMap(targetMapId);
-      const updatedMaps = await fetchMaps();
+      const updatedMaps = await fetchMaps('arena');
       setMaps(updatedMaps);
       onMapCountChange?.(updatedMaps.length);
       onMapsChanged?.();
 
       if (editingMapId === targetMapId) {
-        setHasActiveMap(false);
+        setHasActiveMap(true);
         setEditingMapId(null);
+        setMapName('New Arena Map');
+        setMapDescription('');
+        setArenaW(spaArenaWidth);
+        setArenaH(spaArenaHeight);
         setPlacements([]);
         setSelectedIdx(null);
         setDirty(false);
@@ -422,14 +422,8 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
         onAddObject={handleAddObject}
         onPatchPlacement={handlePatchPlacement}
         onRemovePlacement={handleRemovePlacement}
-        onOpenNewModal={() => {
-          setLibraryModalOpen(false);
-          setNewMapModalOpen(true);
-        }}
-        onOpenLibraryModal={() => {
-          setNewMapModalOpen(false);
-          setLibraryModalOpen(true);
-        }}
+        onOpenNewModal={() => handleCreateNewMap()}
+        onOpenLibraryModal={() => setLibraryModalOpen(true)}
         onToggleProperties={() => {
           setPropertiesOpen((prev) => {
             const next = !prev;
@@ -475,13 +469,6 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
               setDirty(true);
               setStatusMsg(null);
             }}
-            onChangeArenaSize={(w, h) => {
-              if (mapType === 'arena') return;
-              setArenaW(w);
-              setArenaH(h);
-              setDirty(true);
-              setStatusMsg(null);
-            }}
             onSave={handleSaveMap}
             onDelete={() => {
               if (editingMapId !== null) handleDeleteMap(editingMapId);
@@ -511,20 +498,6 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
         )}
       </MapComposerCanvas>
 
-      {/* New Map Preset Picker Modal (Opens immediately on entering Tab 2) */}
-      <NewMapModal
-        isOpen={newMapModalOpen}
-        savedCount={maps.length}
-        spaArenaWidth={spaArenaWidth}
-        spaArenaHeight={spaArenaHeight}
-        onCreateMap={handleCreateNewMap}
-        onOpenLibrary={() => {
-          setNewMapModalOpen(false);
-          setLibraryModalOpen(true);
-        }}
-        onClose={() => setNewMapModalOpen(false)}
-      />
-
       {/* On-Demand Saved Maps Library Modal */}
       <MapLibraryModal
         isOpen={libraryModalOpen}
@@ -533,10 +506,7 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
         loading={loading}
         onSelectMap={loadMapIntoEditor}
         onDeleteMap={handleDeleteMap}
-        onOpenNewModal={() => {
-          setLibraryModalOpen(false);
-          setNewMapModalOpen(true);
-        }}
+        onOpenNewModal={() => handleCreateNewMap()}
         onClose={() => setLibraryModalOpen(false)}
       />
     </div>

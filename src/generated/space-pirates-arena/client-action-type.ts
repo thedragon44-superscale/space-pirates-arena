@@ -13,5 +13,6 @@ export enum ClientActionType {
   ResetMatch = 9,
   SetMap = 10,
   Rematch = 11,
-  SetSkirmishMode = 12
+  SetSkirmishMode = 12,
+  SetFlagshipNav = 13
 }

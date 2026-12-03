@@ -99,7 +99,15 @@ func StepAI(
 	// Step each living unit
 	for _, u := range allUnits {
 		if u.IsBase {
-			stepBaseAI(u, &unitsBySeat, world, ruleset, currentTick)
+			if u.Speed > 0 {
+				var navMode SpacePiratesArena.FlagshipNavMode
+				if u.SeatIndex >= 0 && int(u.SeatIndex) < MaxSeats {
+					navMode = seats[u.SeatIndex].FlagshipNavMode
+				}
+				stepFlagshipAI(u, navMode, spawns[u.SeatIndex], &unitsBySeat, world, ruleset, tuning, currentTick)
+			} else {
+				stepBaseAI(u, &unitsBySeat, world, ruleset, currentTick)
+			}
 			continue
 		}
 		if u.IsHarvester {
@@ -194,6 +202,310 @@ func stepBaseAI(u *Unit, unitsBySeat *[MaxSeats][]*Unit, world *WorldState, rule
 	if angleDiffAbs(u.Angle, aimAngle) < 0.22 {
 		u.IsFiring = true
 	}
+}
+
+// ============================================================================
+// 1b. MOBILE FLAGSHIP AI (HOLD / ADVANCE / SUPPORT / EVADE)
+// ============================================================================
+
+func stepFlagshipAI(
+	u *Unit,
+	navMode SpacePiratesArena.FlagshipNavMode,
+	homeAnchor Vec2,
+	unitsBySeat *[MaxSeats][]*Unit,
+	world *WorldState,
+	ruleset models.SPARuleset,
+	tuning models.SPATuningConfig,
+	currentTick uint64,
+) {
+	u.IsFiring = false
+
+	// Unified shield regeneration (shared data-driven ruleset cadence)
+	delayTicks := uint64(math.Round(ruleset.BaseRegenDelaySec * TickRateHz))
+	if u.UnifiedVitals && u.UnifiedShield < u.ShieldBase && ruleset.BaseShieldRegenPerSec > 0 {
+		if currentTick >= u.LastDamagedTick+delayTicks {
+			u.UnifiedShield = math.Min(u.ShieldBase, u.UnifiedShield+ruleset.BaseShieldRegenPerSec/TickRateHz)
+		}
+	}
+
+	effSpeed := u.Speed * unitEnvSpeedScale(u, world, tuning)
+	turnRate := math.Max(0.03, u.TurnRate)
+	weaponRange := u.ProjectileRange
+	if weaponRange <= 0 {
+		weaponRange = baseAggroRange
+	}
+	optRange := u.OptimalRange
+	if optRange <= 0 {
+		optRange = weaponRange * 0.78
+	}
+
+	// Find best fire target in weapon range (can target both enemy flagships & enemy ships)
+	var fireTarget *Unit
+	bestFireScore := math.MaxFloat64
+	weaponRangeSq := weaponRange * weaponRange
+
+	// Also track nearest enemy flagship & nearest enemy unit overall for ADVANCE / EVADE
+	var nearestEnemyFlagship *Unit
+	bestEnemyFlagDistSq := math.MaxFloat64
+	var nearestEnemy *Unit
+	bestEnemyDistSq := math.MaxFloat64
+
+	for seatIdx := int8(0); seatIdx < MaxSeats; seatIdx++ {
+		if seatIdx == u.SeatIndex {
+			continue
+		}
+		for _, other := range unitsBySeat[seatIdx] {
+			if other == nil || other.IsDestroyed || other.IsStealthed {
+				continue
+			}
+			dx := other.Pos.X - u.Pos.X
+			dy := other.Pos.Y - u.Pos.Y
+			dSq := dx*dx + dy*dy
+
+			if other.IsBase && dSq < bestEnemyFlagDistSq {
+				bestEnemyFlagDistSq = dSq
+				nearestEnemyFlagship = other
+			}
+			if dSq < bestEnemyDistSq {
+				bestEnemyDistSq = dSq
+				nearestEnemy = other
+			}
+			if u.CanFire && dSq <= weaponRangeSq && world.HasLineOfSight(u.Pos, other.Pos) {
+				score := dSq
+				if other.IsBase {
+					score *= 0.82 // slight preference for enemy flagship in range
+				}
+				if score < bestFireScore {
+					bestFireScore = score
+					fireTarget = other
+				}
+			}
+		}
+	}
+
+	aimAngle := u.Angle
+	if fireTarget != nil {
+		aimAngle, _, _ = computeInterceptAim(u, fireTarget)
+	}
+
+	brakeAndAim := func(fireArc float64) {
+		u.Vel.X *= 0.85
+		u.Vel.Y *= 0.85
+		if math.Hypot(u.Vel.X, u.Vel.Y) < 0.05 {
+			u.Vel = Vec2{}
+		}
+		clampUnitPos(u, world)
+		if fireTarget != nil {
+			u.Angle = rotateTowards(u.Angle, aimAngle, turnRate*1.35)
+			if u.CanFire && angleDiffAbs(u.Angle, aimAngle) < fireArc {
+				u.IsFiring = true
+			}
+		}
+	}
+
+	steerToPoint := func(dest Vec2, fireArc float64) {
+		desired := math.Atan2(dest.Y-u.Pos.Y, dest.X-u.Pos.X)
+		if evade, urgent := ComputeHazardAvoidanceVector(u, world); urgent {
+			desired = math.Atan2(evade.Y, evade.X)
+		} else {
+			desired = steerAroundSolidObstacles(u, desired, world)
+		}
+		u.Angle = rotateTowards(u.Angle, desired, turnRate)
+		moveShip(u, effSpeed, world)
+		if fireTarget != nil && u.CanFire && angleDiffAbs(u.Angle, aimAngle) < fireArc {
+			u.IsFiring = true
+		}
+	}
+
+	switch navMode {
+	case SpacePiratesArena.FlagshipNavModeAdvance:
+		u.AIState = "ADVANCE"
+		advTarget := nearestEnemyFlagship
+		if advTarget == nil {
+			advTarget = nearestEnemy
+		}
+		if advTarget == nil {
+			brakeAndAim(0.32)
+			return
+		}
+		dist := math.Hypot(advTarget.Pos.X-u.Pos.X, advTarget.Pos.Y-u.Pos.Y)
+		if dist > optRange {
+			steerToPoint(advTarget.Pos, 0.38)
+		} else {
+			// Hold optimal engagement range and bring guns to bear
+			if fireTarget == nil {
+				fireTarget = advTarget
+				aimAngle, _, _ = computeInterceptAim(u, advTarget)
+			}
+			brakeAndAim(0.34)
+		}
+
+	case SpacePiratesArena.FlagshipNavModeSupport:
+		u.AIState = "SUPPORT"
+		// Priority 1: Friendly harvesters (under fire > carrying cargo > nearest)
+		// Fallback: Nearest friendly combat ship
+		var bestHarv *Unit
+		bestHarvScore := math.MaxFloat64
+		var nearestCombat *Unit
+		bestCombatDistSq := math.MaxFloat64
+
+		for _, ally := range unitsBySeat[u.SeatIndex] {
+			if ally == nil || ally.IsDestroyed || ally.ID == u.ID || ally.IsBase {
+				continue
+			}
+			dx := ally.Pos.X - u.Pos.X
+			dy := ally.Pos.Y - u.Pos.Y
+			dSq := dx*dx + dy*dy
+			if ally.IsHarvester {
+				score := math.Sqrt(dSq)
+				if ally.LastAttackedTick > 0 && currentTick <= ally.LastAttackedTick+3*TickRateHz {
+					score -= 800.0
+				}
+				if ally.CargoHeld > 0 {
+					score -= 220.0
+				}
+				if score < bestHarvScore {
+					bestHarvScore = score
+					bestHarv = ally
+				}
+			} else if dSq < bestCombatDistSq {
+				bestCombatDistSq = dSq
+				nearestCombat = ally
+			}
+		}
+
+		escortTarget := bestHarv
+		if escortTarget == nil {
+			escortTarget = nearestCombat
+		}
+		if escortTarget == nil {
+			brakeAndAim(0.32)
+			return
+		}
+
+		escortDist := math.Max(110.0, u.RallyAuraRadius*0.42)
+		dist := math.Hypot(escortTarget.Pos.X-u.Pos.X, escortTarget.Pos.Y-u.Pos.Y)
+		if dist > escortDist {
+			steerToPoint(escortTarget.Pos, 0.42)
+		} else {
+			brakeAndAim(0.36)
+		}
+
+	case SpacePiratesArena.FlagshipNavModeEvade:
+		u.AIState = "EVADE"
+		threat := nearestEnemy
+		if threat == nil {
+			threat = nearestEnemyFlagship
+		}
+
+		// Priority 1: Hide behind a nearby projectile-blocking map object (break line of sight from threat)
+		if threat != nil {
+			if coverPt, found := findProjectileBlockingCoverPoint(u, threat.Pos, world); found {
+				coverDist := math.Hypot(coverPt.X-u.Pos.X, coverPt.Y-u.Pos.Y)
+				if coverDist > 44.0 {
+					steerToPoint(coverPt, 0.48)
+					return
+				}
+				if !world.HasLineOfSight(u.Pos, threat.Pos) {
+					// Safely hidden behind projectile-blocking cover — hold pocket to regen shields
+					brakeAndAim(0.42)
+					return
+				}
+			}
+
+			// Fallback: Evade away from threat blended with safe return bias toward home anchor
+			awayX := u.Pos.X - threat.Pos.X
+			awayY := u.Pos.Y - threat.Pos.Y
+			awayLen := math.Hypot(awayX, awayY)
+			if awayLen < 1e-3 {
+				awayX, awayY, awayLen = 1, 0, 1
+			}
+			awayX /= awayLen
+			awayY /= awayLen
+
+			homeX := homeAnchor.X - u.Pos.X
+			homeY := homeAnchor.Y - u.Pos.Y
+			homeLen := math.Hypot(homeX, homeY)
+			if homeLen > 1e-3 {
+				homeX /= homeLen
+				homeY /= homeLen
+			}
+			dest := Vec2{
+				X: clampFloat(u.Pos.X+(awayX*0.75+homeX*0.25)*320.0, 130, world.ArenaWidth-130),
+				Y: clampFloat(u.Pos.Y+(awayY*0.75+homeY*0.25)*320.0, 130, world.ArenaHeight-130),
+			}
+			steerToPoint(dest, 0.48)
+			return
+		}
+
+		// No active enemy threats — return gently toward home anchor
+		if math.Hypot(homeAnchor.X-u.Pos.X, homeAnchor.Y-u.Pos.Y) > 80 {
+			steerToPoint(homeAnchor, 0.35)
+		} else {
+			brakeAndAim(0.32)
+		}
+
+	default:
+		// HOLD: anchor position, orient weapons toward threats in range
+		u.AIState = "HOLD"
+		brakeAndAim(0.30)
+	}
+}
+
+// findProjectileBlockingCoverPoint locates the best tactical shadow spot behind a
+// projectile-blocking map object (object sits directly between threatPos and flagship).
+func findProjectileBlockingCoverPoint(u *Unit, threatPos Vec2, world *WorldState) (Vec2, bool) {
+	if world == nil || world.Env == nil || len(world.Env.Objects) == 0 {
+		return Vec2{}, false
+	}
+
+	shipR := UnitHitboxRadius(u)
+	var bestPt Vec2
+	bestScore := math.MaxFloat64
+	found := false
+
+	for _, obj := range world.Env.Objects {
+		if obj == nil || obj.Physics.ProjectileBehavior != "block" || len(obj.Components) == 0 {
+			continue
+		}
+		if obj.BoundingRadius < 32.0 {
+			continue
+		}
+
+		// Shadow vector pointing from threat through obstacle center to the shielded side
+		dx := obj.Center.X - threatPos.X
+		dy := obj.Center.Y - threatPos.Y
+		dThreatToObj := math.Hypot(dx, dy)
+		if dThreatToObj < 1e-3 {
+			continue
+		}
+		ux, uy := dx/dThreatToObj, dy/dThreatToObj
+		coverOffset := obj.BoundingRadius + shipR + 44.0
+		coverPt := Vec2{
+			X: clampFloat(obj.Center.X+ux*coverOffset, 90, world.ArenaWidth-90),
+			Y: clampFloat(obj.Center.Y+uy*coverOffset, 90, world.ArenaHeight-90),
+		}
+
+		// Ensure the clamped cover spot actually breaks line of sight from threatPos
+		if world.HasLineOfSight(coverPt, threatPos) {
+			continue
+		}
+
+		travelDist := math.Hypot(coverPt.X-u.Pos.X, coverPt.Y-u.Pos.Y)
+		if travelDist > 1250.0 {
+			continue
+		}
+		// Prefer closer cover spots that are not directly on top of the threat
+		dCoverToThreat := math.Hypot(coverPt.X-threatPos.X, coverPt.Y-threatPos.Y)
+		score := travelDist - math.Min(350.0, dCoverToThreat*0.25)
+		if score < bestScore {
+			bestScore = score
+			bestPt = coverPt
+			found = true
+		}
+	}
+
+	return bestPt, found
 }
 
 // ============================================================================
