@@ -1,6 +1,11 @@
 // src/components/spacePiratesArena/ArenaDockingCard.tsx
 import React, { useEffect, useMemo, useState } from 'react';
-import { SQUAD_COLORS } from '../../utils/groupingColors';
+import {
+  ALL_SQUAD_IDS,
+  BATTALION_1_SQUAD_IDS,
+  BATTALION_2_SQUAD_IDS,
+  SQUAD_COLORS,
+} from '../../utils/groupingColors';
 import { GlassSelect, GlassSelectOption } from '../common/GlassSelect';
 import {
   SPAConfigSnapshot,
@@ -22,7 +27,6 @@ export interface ArenaDockingCardProps {
   onSaved: (saved: SPAPlayerLoadout) => void;
 }
 
-const FORMATION_SQUAD_IDS = [1, 2, 3, 4] as const;
 const FORMATION_SLOTS = [0, 1, 2, 3, 4] as const;
 
 const FORMATION_OPTIONS: GlassSelectOption[] = [
@@ -49,6 +53,7 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = ({
 }) => {
   const editSlot = selectedSlot >= 1 && selectedSlot <= 5 ? selectedSlot : 1;
 
+  const [activeBattalion, setActiveBattalion] = useState<1 | 2>(1);
   const [pickerTarget, setPickerTarget] = useState<{ squadId: number; slotIdx: number } | null>(
     null
   );
@@ -79,14 +84,29 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = ({
     return harv?.unitClass || 'mining_barge';
   }, [deployableUnits]);
 
-  // Hydrate 4 squad docking bays when selected slot changes (blank if unsaved)
+  const visibleSquadIds =
+    activeBattalion === 1 ? BATTALION_1_SQUAD_IDS : BATTALION_2_SQUAD_IDS;
+
+  const battalionCounts = useMemo(() => {
+    let b1 = 0;
+    let b2 = 0;
+    for (const id of BATTALION_1_SQUAD_IDS) {
+      if ((squadsById[id]?.units.length ?? 0) > 0) b1++;
+    }
+    for (const id of BATTALION_2_SQUAD_IDS) {
+      if ((squadsById[id]?.units.length ?? 0) > 0) b2++;
+    }
+    return { b1, b2 };
+  }, [squadsById]);
+
+  // Hydrate all 8 squad docking bays (Battalion I: 1–4, Battalion II: 5–8) when selected slot changes
   useEffect(() => {
     const existing = loadouts.find((l) => l.slotIndex === editSlot);
 
     setName(existing ? existing.name : `Arena Loadout ${editSlot}`);
 
     const nextSquads: Record<number, SPASquadComp> = {};
-    for (const sqId of FORMATION_SQUAD_IDS) {
+    for (const sqId of ALL_SQUAD_IDS) {
       const found = (existing?.squads || []).find((s) => s.id === sqId);
       nextSquads[sqId] = found
         ? { ...found, units: [...found.units] }
@@ -185,7 +205,7 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = ({
       config.aiPresets[0];
     if (!starter) return;
     const nextSquads: Record<number, SPASquadComp> = {};
-    for (const sqId of FORMATION_SQUAD_IDS) {
+    for (const sqId of ALL_SQUAD_IDS) {
       const found = (starter.squads || []).find((s) => s.id === sqId);
       nextSquads[sqId] = found
         ? { ...found, units: [...found.units] }
@@ -200,7 +220,7 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = ({
     }
     setSquadsById(nextSquads);
     setDirty(true);
-    setStatusMsg({ kind: 'ok', text: 'Loaded starter squads — click Save to persist.' });
+    setStatusMsg({ kind: 'ok', text: 'Loaded starter battalions — click Save to persist.' });
   };
 
   const requestSlotSwitch = (slot: number) => {
@@ -215,16 +235,31 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = ({
   const handleSave = async () => {
     setStatusMsg(null);
 
-    // Only persist squads with 2..5 ships (matching backend validation)
-    const validSquads = FORMATION_SQUAD_IDS.map((id) => squadsById[id])
-      .filter((sq): sq is SPASquadComp => !!sq && sq.units.length >= 2)
-      .map((sq, idx) => ({
+    // Persist squads with 1..5 ships, preserving exact slot IDs (1..4 = Battalion I, 5..8 = Battalion II)
+    const validSquads = ALL_SQUAD_IDS.map((id) => squadsById[id])
+      .filter((sq): sq is SPASquadComp => !!sq && sq.units.length >= 1)
+      .map((sq) => ({
         ...sq,
-        id: idx + 1,
-        name: sq.name.trim() || `Squad ${idx + 1}`,
+        name: sq.name.trim() || `Squad ${sq.id}`,
       }));
 
-    // Auto-build 1..8 individualUnits from docked squads (always keeping at least 1 harvester)
+    if (validSquads.length === 0) {
+      setStatusMsg({ kind: 'err', text: 'Dock at least 1 squad (1–5 ships) before saving.' });
+      return;
+    }
+
+    const hasHarvester = validSquads.some((sq) =>
+      sq.units.some((cls) => Boolean(config.units[cls]?.isHarvester))
+    );
+    if (!hasHarvester) {
+      setStatusMsg({
+        kind: 'err',
+        text: 'Include at least 1 harvester ship in any squad (Battalion I or II) so you can mine.',
+      });
+      return;
+    }
+
+    // Derive legacy individualUnits metadata for DB compatibility
     const indivSet = new Set<string>([defaultHarvester]);
     for (const sq of validSquads) {
       for (const cls of sq.units) {
@@ -244,7 +279,10 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = ({
       onSaved(res.loadout);
       setDirty(false);
       setPendingSlotSwitch(null);
-      setStatusMsg({ kind: 'ok', text: `Slot 0${editSlot} saved as active match loadout` });
+      setStatusMsg({
+        kind: 'ok',
+        text: `Slot 0${editSlot} saved (${validSquads.length}/8 squads across 2 battalions)`,
+      });
     } catch (err) {
       setStatusMsg({
         kind: 'err',
@@ -273,7 +311,7 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = ({
               </span>
             </div>
             <p className="text-[9px] font-bold text-amber-400 tracking-wider uppercase">
-              Arena Loadout · 4 Squads × 5 Units
+              2 Battalions × 4 Squads (Hotkeys 1–8 · 1–5 Ships/Squad)
             </p>
           </div>
         </div>
@@ -379,19 +417,50 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = ({
         </div>
       )}
 
-      {/* Squad Docking Bays (4 Squads × 5 Units) */}
-      <div className="flex flex-col gap-2 p-3 bg-[#161922] rounded-xl border-2 border-slate-800 shadow-[0_0_15px_rgba(0,0,0,0.5)]">
-        <div className="flex justify-between items-center border-b border-slate-800 pb-1.5">
-          <span className="text-[10px] font-black uppercase tracking-wider text-white">
-            Squad Docking Bays
-          </span>
+      {/* Squad Docking Bays (Active Battalion: 4 Squads × 5 Units) */}
+      <div
+        className={`flex flex-col gap-2 p-3 bg-[#161922] rounded-xl border-2 shadow-[0_0_15px_rgba(0,0,0,0.5)] transition-colors ${
+          activeBattalion === 2 ? 'border-black ring-1 ring-white/15' : 'border-slate-800'
+        }`}
+      >
+        <div className="flex flex-wrap justify-between items-center gap-2 border-b border-slate-800 pb-2">
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setActiveBattalion(1)}
+              className={`px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider border transition cursor-pointer flex items-center gap-1.5 ${
+                activeBattalion === 1
+                  ? 'bg-amber-400/20 border-amber-400 text-amber-200 shadow-[0_0_12px_rgba(251,191,36,0.18)]'
+                  : 'bg-[#0f1115] border-slate-800 text-slate-400 hover:text-white'
+              }`}
+            >
+              <span>Battalion I · Keys 1–4</span>
+              <span className="px-1 rounded bg-black/40 text-[9px] font-mono">
+                {battalionCounts.b1}/4
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveBattalion(2)}
+              className={`px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider border-2 transition cursor-pointer flex items-center gap-1.5 ${
+                activeBattalion === 2
+                  ? 'bg-slate-200/15 border-black ring-1 ring-white/45 text-white shadow-[0_0_12px_rgba(0,0,0,0.65)]'
+                  : 'bg-[#0f1115] border-black/80 ring-1 ring-slate-700/60 text-slate-400 hover:text-white'
+              }`}
+            >
+              <span>Battalion II · Keys 5–8</span>
+              <span className="px-1 rounded bg-black/60 text-[9px] font-mono">
+                {battalionCounts.b2}/4
+              </span>
+            </button>
+          </div>
           <span className="text-[8px] font-bold text-slate-400">
-            Click empty slots to dock units
+            {activeBattalion === 2 ? 'Black-Bordered Battalion · ' : ''}Click empty slots to dock
           </span>
         </div>
 
         <div className="grid grid-cols-1 gap-2">
-          {FORMATION_SQUAD_IDS.map((sqId) => {
+          {visibleSquadIds.map((sqId) => {
             const sqStyle = SQUAD_COLORS[sqId];
             const sq = squadsById[sqId];
             const squadUnits = sq?.units || [];
@@ -402,13 +471,19 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = ({
             return (
               <div
                 key={sqId}
-                className="p-2 rounded-lg border border-slate-800/80 flex flex-col gap-1.5 transition-all"
-                style={{ backgroundColor: sqStyle.hex + '10' }}
+                className={`p-2 rounded-lg flex flex-col gap-1.5 transition-all ${
+                  sqStyle.hasBlackBorder
+                    ? 'border-2 border-black ring-1 ring-white/15'
+                    : 'border border-slate-800/80'
+                }`}
+                style={{ backgroundColor: sqStyle.hex + '14' }}
               >
                 <div className="flex flex-wrap justify-between items-center gap-1.5">
                   <div className="flex items-center gap-1.5 min-w-0">
                     <div
-                      className="w-2.5 h-2.5 rounded-full shrink-0"
+                      className={`w-3.5 h-3.5 rounded-full shrink-0 ${
+                        sqStyle.hasBlackBorder ? 'border-2 border-black ring-1 ring-white/40' : ''
+                      }`}
                       style={{ backgroundColor: sqStyle.hex }}
                     />
                     <span

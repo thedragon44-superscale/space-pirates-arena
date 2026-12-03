@@ -56,6 +56,8 @@ psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -f "${BACKEND_DIR}/migrations/003_camp
 psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -f "${BACKEND_DIR}/migrations/004_campaign_beta_seed.sql"
 psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -f "${BACKEND_DIR}/migrations/005_narrative_assets.sql"
 psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -f "${BACKEND_DIR}/migrations/006_expression_framing.sql"
+psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -f "${BACKEND_DIR}/migrations/007_square_arena_maps.sql"
+psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -f "${BACKEND_DIR}/migrations/008_squad_only_ai_commanders.sql"
 
 echo "🧪 [3/5] Running Go tests & compiling backend/server..."
 cd "${BACKEND_DIR}"

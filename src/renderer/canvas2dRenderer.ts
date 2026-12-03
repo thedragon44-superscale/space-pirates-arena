@@ -443,7 +443,10 @@ export class Canvas2DRenderer implements ViewportRenderer {
     const camX = (w * 0.5 - offsetX) / scale;
     const camY = (h * 0.5 - offsetY) / scale;
 
-    if (frame.backdrop?.kind === 'grid') {
+    const clipWorld =
+      Boolean(frame.clipToWorldBounds) && frame.worldWidth > 0 && frame.worldHeight > 0;
+
+    if (!clipWorld && frame.backdrop?.kind === 'grid') {
       this.spaceBackdrop.draw(ctx, w, h, camX, camY, frame.now);
     }
 
@@ -454,6 +457,21 @@ export class Canvas2DRenderer implements ViewportRenderer {
     ctx.save();
     ctx.translate(offsetX + shake.x, offsetY + shake.y);
     ctx.scale(scale, scale);
+
+    if (clipWorld) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 0, frame.worldWidth, frame.worldHeight);
+      ctx.clip();
+
+      if (frame.backdrop?.kind === 'grid') {
+        // Draw deep-space starfield/nebula inside the clipped arena bounds only
+        ctx.save();
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        this.spaceBackdrop.draw(ctx, w, h, camX, camY, frame.now);
+        ctx.restore();
+      }
+    }
 
     // 3. Backdrop (cached offscreen arena or culled sector grid)
     if (frame.backdrop) {
@@ -532,6 +550,17 @@ export class Canvas2DRenderer implements ViewportRenderer {
     // 13. Floating payout/event texts
     if (frame.floatingTexts && frame.floatingTexts.length > 0) {
       this.drawFloatingTexts(ctx, frame.floatingTexts);
+    }
+
+    if (clipWorld) {
+      ctx.restore();
+      if (frame.backdrop?.kind === 'grid') {
+        ctx.save();
+        ctx.strokeStyle = frame.backdrop.borderColor || 'rgba(168, 85, 247, 0.92)';
+        ctx.lineWidth = Math.max(1.5, 2.25 / Math.max(0.15, scale));
+        ctx.strokeRect(0, 0, frame.worldWidth, frame.worldHeight);
+        ctx.restore();
+      }
     }
 
     ctx.restore();

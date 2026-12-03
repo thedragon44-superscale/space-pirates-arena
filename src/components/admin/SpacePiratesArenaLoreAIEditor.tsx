@@ -24,8 +24,14 @@ import {
   computeSPASquadCost,
   defaultAIDeployProfile,
   fetchSPALoreAI,
+  normalizeAIDeployProfile,
 } from '../../services/spaService';
-import { SQUAD_COLORS } from '../../utils/groupingColors';
+import {
+  ALL_SQUAD_IDS,
+  BATTALION_1_SQUAD_IDS,
+  BATTALION_2_SQUAD_IDS,
+  SQUAD_COLORS,
+} from '../../utils/groupingColors';
 import { GlassSelect, GlassSelectOption } from '../common/GlassSelect';
 import { IconPlus, IconTrash } from '../common/TacticalIcons';
 
@@ -37,7 +43,6 @@ export interface SpacePiratesArenaLoreAIEditorProps {
 
 type EditorTab = 'commanders' | 'lore';
 
-const FORMATION_SQUAD_IDS = [1, 2, 3, 4] as const;
 const FORMATION_SLOTS = [0, 1, 2, 3, 4] as const;
 
 const FORMATION_OPTIONS: GlassSelectOption[] = [
@@ -74,7 +79,7 @@ const ROTATION_OPTIONS: GlassSelectOption[] = [
 
 function makeBlankSquads(): Record<number, SPASquadComp> {
   const out: Record<number, SPASquadComp> = {};
-  for (const id of FORMATION_SQUAD_IDS) {
+  for (const id of ALL_SQUAD_IDS) {
     out[id] = {
       id,
       name: `Squad ${id}`,
@@ -115,6 +120,7 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
   const [cmdEnabled, setCmdEnabled] = useState<boolean>(true);
   const [cmdProfile, setCmdProfile] = useState<AIDeployProfile>(defaultAIDeployProfile());
   const [squadsById, setSquadsById] = useState<Record<number, SPASquadComp>>(makeBlankSquads());
+  const [activeBattalion, setActiveBattalion] = useState<1 | 2>(1);
   const [pickerTarget, setPickerTarget] = useState<{ squadId: number; slotIdx: number } | null>(
     null
   );
@@ -194,10 +200,10 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
       setCmdNavyId(cmd.navyId);
       setCmdRankId(cmd.rankId);
       setCmdEnabled(cmd.isEnabled);
-      setCmdProfile({ ...defaultAIDeployProfile(), ...(cmd.deployProfile || {}) });
+      setCmdProfile(normalizeAIDeployProfile(cmd.deployProfile));
 
       const nextSquads = makeBlankSquads();
-      for (const sqId of FORMATION_SQUAD_IDS) {
+      for (const sqId of ALL_SQUAD_IDS) {
         const found = (cmd.squads || []).find((s) => s.id === sqId);
         if (found) {
           nextSquads[sqId] = { ...found, units: [...found.units] };
@@ -291,6 +297,68 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
     [snapshot.nations]
   );
 
+  const visibleSquadIds =
+    activeBattalion === 1 ? BATTALION_1_SQUAD_IDS : BATTALION_2_SQUAD_IDS;
+
+  const battalionCounts = useMemo(() => {
+    let b1 = 0;
+    let b2 = 0;
+    for (const id of BATTALION_1_SQUAD_IDS) {
+      if ((squadsById[id]?.units.length ?? 0) > 0) b1++;
+    }
+    for (const id of BATTALION_2_SQUAD_IDS) {
+      if ((squadsById[id]?.units.length ?? 0) > 0) b2++;
+    }
+    return { b1, b2 };
+  }, [squadsById]);
+
+  const roleSquadOptions = useMemo<GlassSelectOption[]>(() => {
+    const opts: GlassSelectOption[] = [{ value: '0', label: 'Auto (By Role)', dotColor: '#94a3b8' }];
+    for (const id of ALL_SQUAD_IDS) {
+      const sq = squadsById[id];
+      const count = sq?.units.length ?? 0;
+      const col = SQUAD_COLORS[id] || SQUAD_COLORS[0];
+      opts.push({
+        value: String(id),
+        label: `[${id}] ${sq?.name || `Squad ${id}`}${count > 0 ? ` (${count})` : ' · Empty'}`,
+        dotColor: col.hex,
+      });
+    }
+    return opts;
+  }, [squadsById]);
+
+  const handleSetSquadWeight = (sqId: number, weight: number) => {
+    const clamped = Math.max(0, Math.min(100, Math.floor(weight)));
+    setCmdProfile((p) => {
+      const next = [...p.squadWeights];
+      next[sqId - 1] = clamped;
+      return { ...p, squadWeights: next };
+    });
+  };
+
+  const handleSetSquadCooldown = (sqId: number, cdSec: number) => {
+    const clamped = Math.max(0, Math.min(60, cdSec));
+    setCmdProfile((p) => {
+      const next = [...p.squadCooldownsSec];
+      next[sqId - 1] = clamped;
+      return { ...p, squadCooldownsSec: next };
+    });
+  };
+
+  const handleAppendOpeningSquad = (sqId: number) => {
+    setCmdProfile((p) => {
+      if (p.openingSequence.length >= 6) return p;
+      return { ...p, openingSequence: [...p.openingSequence, sqId] };
+    });
+  };
+
+  const handleRemoveOpeningStep = (idx: number) => {
+    setCmdProfile((p) => ({
+      ...p,
+      openingSequence: p.openingSequence.filter((_, i) => i !== idx),
+    }));
+  };
+
   // Squad docking handlers (mirrors ArenaDockingCard.tsx)
   const handleUpdateSquadMeta = (
     squadId: number,
@@ -350,13 +418,18 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
       return;
     }
 
-    const validSquads = FORMATION_SQUAD_IDS.map((id) => squadsById[id])
-      .filter((sq): sq is SPASquadComp => !!sq && sq.units.length >= 2)
+    const validSquads = ALL_SQUAD_IDS.map((id) => squadsById[id])
+      .filter((sq): sq is SPASquadComp => !!sq && sq.units.length >= 1)
       .map((sq) => ({
         ...sq,
         id: sq.id,
         name: sq.name.trim() || `Squad ${sq.id}`,
       }));
+
+    if (validSquads.length === 0) {
+      setErrorMsg('Dock at least 1 squad (1–5 ships) for this AI commander.');
+      return;
+    }
 
     const indivSet = new Set<string>();
     for (const sq of validSquads) {
@@ -364,8 +437,7 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
         indivSet.add(cls);
       }
     }
-    const hasHarvester = Array.from(indivSet).some((cls) => units[cls]?.isHarvester);
-    if (!hasHarvester && defaultHarvester) {
+    if (indivSet.size === 0 && defaultHarvester) {
       indivSet.add(defaultHarvester);
     }
 
@@ -668,11 +740,18 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
             </label>
           </div>
 
-          {/* AI Deploy Profile Levers */}
-          <div className="rounded-xl bg-[#040814]/55 border border-white/[0.08] p-3 flex flex-col gap-2">
-            <span className="text-[10px] font-display font-bold uppercase tracking-wider text-cyan-300">
-              AI Strategic Deploy Profile
-            </span>
+          {/* Expanded AI Strategic Deploy Profile (Squad-Only) */}
+          <div className="rounded-xl bg-[#040814]/55 border border-white/[0.08] p-3 flex flex-col gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] pb-1.5">
+              <span className="text-[10px] font-display font-bold uppercase tracking-wider text-cyan-300">
+                AI Strategic Deploy Profile (Squad-Only Macro Brain)
+              </span>
+              <span className="text-[9px] font-mono text-slate-400">
+                All actions deploy configured squads from Battalions I &amp; II (1–8)
+              </span>
+            </div>
+
+            {/* Row 1: Core Tempo, Opening, Rotation & Economy Pacing */}
             <div className="flex flex-wrap items-end gap-2 text-[9px]">
               <div className="flex flex-col gap-0.5">
                 <span className="font-mono uppercase text-slate-400">Deploy Tempo</span>
@@ -689,7 +768,7 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
               </div>
 
               <div className="flex flex-col gap-0.5">
-                <span className="font-mono uppercase text-slate-400">Opening (45s)</span>
+                <span className="font-mono uppercase text-slate-400">Opening Style</span>
                 <GlassSelect
                   value={cmdProfile.openingDoctrine}
                   options={OPENING_OPTIONS}
@@ -715,6 +794,51 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
                   className="w-36"
                 />
               </div>
+
+              <label className="flex flex-col gap-0.5" title="Seconds between AI macro decisions">
+                <span className="font-mono uppercase text-slate-400">Cadence (s)</span>
+                <input
+                  type="number"
+                  min="0.25"
+                  max="15"
+                  step="0.25"
+                  value={cmdProfile.decisionIntervalSec}
+                  onChange={(e) => {
+                    const n = Number(e.target.value);
+                    setCmdProfile((p) => ({
+                      ...p,
+                      decisionIntervalSec: Number.isFinite(n)
+                        ? Math.min(15, Math.max(0.25, n))
+                        : 2.0,
+                    }));
+                  }}
+                  className={`${inputCls} w-16`}
+                />
+              </label>
+
+              <label
+                className="flex flex-col gap-0.5"
+                title="Opening phase duration in seconds (0 = ruleset default)"
+              >
+                <span className="font-mono uppercase text-slate-400">Open Win (s)</span>
+                <input
+                  type="number"
+                  min="0"
+                  max="180"
+                  step="5"
+                  value={cmdProfile.openingWindowSec}
+                  onChange={(e) => {
+                    const n = Number(e.target.value);
+                    setCmdProfile((p) => ({
+                      ...p,
+                      openingWindowSec: Number.isFinite(n)
+                        ? Math.min(180, Math.max(0, Math.floor(n)))
+                        : 0,
+                    }));
+                  }}
+                  className={`${inputCls} w-16`}
+                />
+              </label>
 
               <label className="flex flex-col gap-0.5">
                 <span className="font-mono uppercase text-emerald-300">Min Harv</span>
@@ -755,7 +879,7 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
                 />
               </label>
 
-              <label className="flex flex-col gap-0.5">
+              <label className="flex flex-col gap-0.5" title="Minimum $ held back for economy/harvester recovery">
                 <span className="font-mono uppercase text-amber-300">Reserve ($)</span>
                 <input
                   type="number"
@@ -773,7 +897,76 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
                 />
               </label>
 
-              <label className="flex flex-col gap-0.5">
+              <label
+                className="flex flex-col gap-0.5"
+                title="For Wave Hoarder tempo: save until this war chest ($) before burst-deploying squads (0 = auto)"
+              >
+                <span className="font-mono uppercase text-amber-300">Wave Goal ($)</span>
+                <input
+                  type="number"
+                  min="0"
+                  step="50"
+                  value={cmdProfile.waveTargetDollars}
+                  onChange={(e) => {
+                    const n = Number(e.target.value);
+                    setCmdProfile((p) => ({
+                      ...p,
+                      waveTargetDollars: Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 0,
+                    }));
+                  }}
+                  className={`${inputCls} w-20 text-amber-300`}
+                />
+              </label>
+
+              <label
+                className="flex flex-col gap-0.5"
+                title="Target % of Max Fleet Cap before stopping normal recruitment (25–100%)"
+              >
+                <span className="font-mono uppercase text-cyan-300">Fleet Cap (%)</span>
+                <input
+                  type="number"
+                  min="25"
+                  max="100"
+                  step="5"
+                  value={cmdProfile.fleetCapTargetPct}
+                  onChange={(e) => {
+                    const n = Number(e.target.value);
+                    setCmdProfile((p) => ({
+                      ...p,
+                      fleetCapTargetPct: Number.isFinite(n)
+                        ? Math.min(100, Math.max(25, Math.floor(n)))
+                        : 100,
+                    }));
+                  }}
+                  className={`${inputCls} w-16`}
+                />
+              </label>
+
+              <label
+                className="flex flex-col gap-0.5"
+                title="Stop spending and race to win at this % of Victory Meter (0 = ruleset default, 100 = never hold)"
+              >
+                <span className="font-mono uppercase text-cyan-300">Clinch Hold (%)</span>
+                <input
+                  type="number"
+                  min="0"
+                  max="100"
+                  step="5"
+                  value={cmdProfile.capitalClinchHoldPct}
+                  onChange={(e) => {
+                    const n = Number(e.target.value);
+                    setCmdProfile((p) => ({
+                      ...p,
+                      capitalClinchHoldPct: Number.isFinite(n)
+                        ? Math.min(100, Math.max(0, Math.floor(n)))
+                        : 0,
+                    }));
+                  }}
+                  className={`${inputCls} w-16`}
+                />
+              </label>
+
+              <label className="flex flex-col gap-0.5" title="Base HP % below which Defense Squad overrides queue">
                 <span className="font-mono uppercase text-slate-400">Base Def (%)</span>
                 <input
                   type="number"
@@ -793,7 +986,7 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
                 />
               </label>
 
-              <label className="flex flex-col gap-0.5">
+              <label className="flex flex-col gap-0.5" title="Rival win-meter % that triggers Raid/Siege focus">
                 <span className="font-mono uppercase text-slate-400">Leader Supp (%)</span>
                 <input
                   type="number"
@@ -812,70 +1005,205 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
                   className={`${inputCls} w-16`}
                 />
               </label>
+            </div>
 
-              <label className="flex flex-col gap-0.5">
-                <span className="font-mono uppercase text-slate-400">Cadence (s)</span>
-                <input
-                  type="number"
-                  min="0.25"
-                  max="15"
-                  step="0.25"
-                  value={cmdProfile.decisionIntervalSec}
-                  onChange={(e) => {
-                    const n = Number(e.target.value);
-                    setCmdProfile((p) => ({
-                      ...p,
-                      decisionIntervalSec: Number.isFinite(n)
-                        ? Math.min(15, Math.max(0.25, n))
-                        : 2.0,
-                    }));
-                  }}
-                  className={`${inputCls} w-16`}
-                />
-              </label>
-
-              <label className="inline-flex items-center gap-1.5 h-7 px-2 rounded-md bg-[#040814]/90 border border-white/10 text-[10px] font-mono text-slate-200 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={cmdProfile.cargoStealPriority}
-                  onChange={(e) =>
-                    setCmdProfile((p) => ({ ...p, cargoStealPriority: e.target.checked }))
+            {/* Row 2: Role-to-Squad Bindings */}
+            <div className="pt-2 border-t border-white/[0.06] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-[9px]">
+              <div className="flex flex-col gap-0.5">
+                <span className="font-mono uppercase text-emerald-300">Economy / Harvester Squad</span>
+                <GlassSelect
+                  value={String(cmdProfile.economySquadId || 0)}
+                  options={roleSquadOptions}
+                  onChange={(val) =>
+                    setCmdProfile((p) => ({ ...p, economySquadId: Number(val) || 0 }))
                   }
-                  className="accent-amber-400 cursor-pointer"
+                  accent="emerald"
+                  size="xs"
                 />
-                <span>Steal Cargo</span>
-              </label>
+              </div>
+              <div className="flex flex-col gap-0.5">
+                <span className="font-mono uppercase text-cyan-300">Emergency Defense Squad</span>
+                <GlassSelect
+                  value={String(cmdProfile.defenseSquadId || 0)}
+                  options={roleSquadOptions}
+                  onChange={(val) =>
+                    setCmdProfile((p) => ({ ...p, defenseSquadId: Number(val) || 0 }))
+                  }
+                  accent="cyan"
+                  size="xs"
+                />
+              </div>
+              <div className="flex flex-col gap-0.5">
+                <span className="font-mono uppercase text-rose-300">Leader-Raid Squad</span>
+                <GlassSelect
+                  value={String(cmdProfile.raidSquadId || 0)}
+                  options={roleSquadOptions}
+                  onChange={(val) =>
+                    setCmdProfile((p) => ({ ...p, raidSquadId: Number(val) || 0 }))
+                  }
+                  accent="amber"
+                  size="xs"
+                />
+              </div>
+              <div className="flex flex-col gap-0.5">
+                <span className="font-mono uppercase text-amber-300">Heavy Push / Siege Squad</span>
+                <GlassSelect
+                  value={String(cmdProfile.siegeSquadId || 0)}
+                  options={roleSquadOptions}
+                  onChange={(val) =>
+                    setCmdProfile((p) => ({ ...p, siegeSquadId: Number(val) || 0 }))
+                  }
+                  accent="amber"
+                  size="xs"
+                />
+              </div>
+            </div>
+
+            {/* Row 3: Scripted Opening Build Sequence */}
+            <div className="pt-2 border-t border-white/[0.06] flex flex-col gap-1.5 text-[9px] font-mono">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="uppercase font-bold text-amber-300">
+                    Opening Build Sequence (Optional · Max 6 Steps)
+                  </span>
+                  <span className="ml-2 text-slate-400">
+                    Exact squad order deployed at match start before reactive mid-game logic begins.
+                  </span>
+                </div>
+                {cmdProfile.openingSequence.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setCmdProfile((p) => ({ ...p, openingSequence: [] }))}
+                    className="px-2 py-0.5 rounded bg-rose-500/15 hover:bg-rose-500/30 border border-rose-400/30 text-rose-300 uppercase cursor-pointer"
+                  >
+                    Clear Queue
+                  </button>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-slate-500 uppercase">Add:</span>
+                {ALL_SQUAD_IDS.map((sqId) => {
+                  const col = SQUAD_COLORS[sqId] || SQUAD_COLORS[0];
+                  const hasUnits = (squadsById[sqId]?.units.length ?? 0) > 0;
+                  return (
+                    <button
+                      key={sqId}
+                      type="button"
+                      disabled={!hasUnits || cmdProfile.openingSequence.length >= 6}
+                      onClick={() => handleAppendOpeningSquad(sqId)}
+                      title={
+                        hasUnits
+                          ? `Append Squad ${sqId} (${squadsById[sqId]?.name}) to opening build`
+                          : `Squad ${sqId} is empty`
+                      }
+                      className={`px-2 py-0.5 rounded font-bold text-slate-950 transition cursor-pointer disabled:opacity-25 disabled:cursor-not-allowed ${
+                        col.hasBlackBorder ? 'border-2 border-black ring-1 ring-white/40' : ''
+                      }`}
+                      style={{ backgroundColor: col.hex }}
+                    >
+                      +S{sqId}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5 min-h-[26px] px-2 py-1 rounded bg-[#070b15] border border-white/[0.06]">
+                {cmdProfile.openingSequence.length === 0 ? (
+                  <span className="text-slate-500 italic">
+                    No scripted opening — bot starts immediately with reactive mid-game logic.
+                  </span>
+                ) : (
+                  cmdProfile.openingSequence.map((sqId, idx) => {
+                    const col = SQUAD_COLORS[sqId] || SQUAD_COLORS[0];
+                    return (
+                      <React.Fragment key={`${sqId}-${idx}`}>
+                        {idx > 0 && <span className="text-slate-600">→</span>}
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveOpeningStep(idx)}
+                          title="Click to remove this opening step"
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-slate-950 font-extrabold cursor-pointer hover:brightness-110 ${
+                            col.hasBlackBorder ? 'border-2 border-black ring-1 ring-white/40' : ''
+                          }`}
+                          style={{ backgroundColor: col.hex }}
+                        >
+                          <span>
+                            #{idx + 1}: S{sqId}
+                          </span>
+                          <span className="opacity-70">×</span>
+                        </button>
+                      </React.Fragment>
+                    );
+                  })
+                )}
+              </div>
             </div>
           </div>
 
-          {/* AI Commander Fleet Docking Bays (4 Squads × 5 Units) */}
-          <div className="flex flex-col gap-2 p-3 bg-[#161922] rounded-xl border border-amber-500/35">
-            <div className="flex justify-between items-center border-b border-slate-800 pb-1.5">
-              <span className="text-[10px] font-mono font-black uppercase tracking-wider text-amber-300">
-                AI Commander Squad Docking Bays (4 Squads × 5 Units)
-              </span>
+          {/* AI Commander Fleet Docking Bays (2 Battalions × 4 Squads × 5 Units) */}
+          <div
+            className={`flex flex-col gap-2 p-3 bg-[#161922] rounded-xl border-2 transition-colors ${
+              activeBattalion === 2 ? 'border-black ring-1 ring-white/15' : 'border-amber-500/35'
+            }`}
+          >
+            <div className="flex flex-wrap justify-between items-center gap-2 border-b border-slate-800 pb-2">
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setActiveBattalion(1)}
+                  className={`px-2.5 py-1 rounded-lg text-[10px] font-mono font-black uppercase tracking-wider border transition cursor-pointer flex items-center gap-1.5 ${
+                    activeBattalion === 1
+                      ? 'bg-amber-400/20 border-amber-400 text-amber-200'
+                      : 'bg-[#0f1115] border-slate-800 text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <span>Battalion I · Squads 1–4</span>
+                  <span className="px-1 rounded bg-black/40 text-[9px]">{battalionCounts.b1}/4</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveBattalion(2)}
+                  className={`px-2.5 py-1 rounded-lg text-[10px] font-mono font-black uppercase tracking-wider border-2 transition cursor-pointer flex items-center gap-1.5 ${
+                    activeBattalion === 2
+                      ? 'bg-slate-200/15 border-black ring-1 ring-white/45 text-white'
+                      : 'bg-[#0f1115] border-black/80 ring-1 ring-slate-700/60 text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <span>Battalion II · Squads 5–8</span>
+                  <span className="px-1 rounded bg-black/60 text-[9px]">{battalionCounts.b2}/4</span>
+                </button>
+              </div>
               <span className="text-[9px] font-mono text-slate-400">
-                Click + Dock to assign ships
+                1–5 ships/squad · Weight (0–100) &amp; Cooldown (s) per squad
               </span>
             </div>
 
             <div className="grid grid-cols-1 gap-2">
-              {FORMATION_SQUAD_IDS.map((sqId) => {
+              {visibleSquadIds.map((sqId) => {
                 const sqStyle = SQUAD_COLORS[sqId];
                 const sq = squadsById[sqId];
                 const squadUnits = sq?.units || [];
                 const cost = sq ? computeSPASquadCost(sq, units, squadCostMultiplier) : 0;
+                const sqWeight = cmdProfile.squadWeights[sqId - 1] ?? 25;
+                const sqCooldown = cmdProfile.squadCooldownsSec[sqId - 1] ?? 0;
 
                 return (
                   <div
                     key={sqId}
-                    className="p-2 rounded-lg border border-slate-800/80 flex flex-col gap-1.5"
-                    style={{ backgroundColor: sqStyle.hex + '10' }}
+                    className={`p-2 rounded-lg flex flex-col gap-1.5 ${
+                      sqStyle.hasBlackBorder
+                        ? 'border-2 border-black ring-1 ring-white/15'
+                        : 'border border-slate-800/80'
+                    }`}
+                    style={{ backgroundColor: sqStyle.hex + '14' }}
                   >
                     <div className="flex flex-wrap justify-between items-center gap-1.5">
                       <div className="flex items-center gap-1.5 min-w-0">
                         <div
-                          className="w-2.5 h-2.5 rounded-full shrink-0"
+                          className={`w-3.5 h-3.5 rounded-full shrink-0 ${
+                            sqStyle.hasBlackBorder ? 'border-2 border-black ring-1 ring-white/40' : ''
+                          }`}
                           style={{ backgroundColor: sqStyle.hex }}
                         />
                         <span
@@ -915,6 +1243,37 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
                           align="right"
                           className="w-36"
                         />
+                        <label
+                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#0f1115]/90 border border-slate-800 text-slate-300"
+                          title="Relative rotation priority weight (0 = only via Opening Sequence or Role Binding)"
+                        >
+                          <span className="text-slate-500">WT</span>
+                          <input
+                            type="number"
+                            min="0"
+                            max="100"
+                            step="5"
+                            value={sqWeight}
+                            onChange={(e) => handleSetSquadWeight(sqId, Number(e.target.value) || 0)}
+                            className="w-10 bg-transparent text-cyan-300 text-right focus:outline-none"
+                          />
+                        </label>
+                        <label
+                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#0f1115]/90 border border-slate-800 text-slate-300"
+                          title="Optional per-squad cooldown in seconds (0–60)"
+                        >
+                          <span className="text-slate-500">CD</span>
+                          <input
+                            type="number"
+                            min="0"
+                            max="60"
+                            step="1"
+                            value={sqCooldown}
+                            onChange={(e) => handleSetSquadCooldown(sqId, Number(e.target.value) || 0)}
+                            className="w-9 bg-transparent text-amber-300 text-right focus:outline-none"
+                          />
+                          <span className="text-slate-500">s</span>
+                        </label>
                         {cost > 0 && <span className="text-amber-300">${cost}</span>}
                         <span className="text-slate-400">
                           {squadUnits.length}/{FORMATION_SLOTS.length}

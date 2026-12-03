@@ -457,13 +457,8 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 		r.handleRematch(client)
 
 	case SpacePiratesArena.ClientActionTypeDeployUnit:
-		r.mu.Lock()
-		if idx := r.findSeatByClientLocked(client); idx >= 0 {
-			if r.deployIndividualUnitLocked(idx, act.UnitType) {
-				r.stateDirty = true
-			}
-		}
-		r.mu.Unlock()
+		// Individual unit deployment is disabled — players and bots deploy strictly via configured squads (1..8).
+		return
 
 	case SpacePiratesArena.ClientActionTypeDeploySquad:
 		r.mu.Lock()
@@ -475,20 +470,15 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 		r.mu.Unlock()
 
 	case SpacePiratesArena.ClientActionTypeDeployBattalion:
-		r.mu.Lock()
-		if idx := r.findSeatByClientLocked(client); idx >= 0 {
-			if r.deployBattalionLocked(idx, int(act.CompID)) {
-				r.stateDirty = true
-			}
-		}
-		r.mu.Unlock()
+		// Legacy battalion action disabled — Battalions I & II are deployed via their 8 squad slots (1..8).
+		return
 	}
 }
 
 // resolvePlayerLoadout loads a saved Arena Garage slot (1..5) or falls back to the DB starter preset.
 func (r *ArenaRoom) resolvePlayerLoadout(playerID int, slot uint8) models.SPAPlayerLoadout {
 	if slot >= 1 && slot <= 5 {
-		if l, err := db.GetPlayerSPALoadoutSlot(playerID, int(slot)); err == nil && l != nil && len(l.IndividualUnits) > 0 {
+		if l, err := db.GetPlayerSPALoadoutSlot(playerID, int(slot)); err == nil && l != nil && len(l.Squads) > 0 {
 			return *l
 		} else if err != nil {
 			log.Printf("⚠️ Arena[%s] loadout fetch failed for player %d slot %d: %v", r.roomID, playerID, slot, err)
@@ -872,6 +862,8 @@ func (r *ArenaRoom) beginRoundLocked(countdownSec int) bool {
 		s.ResourceMax = rs.MaxResourceMeter
 		s.PassiveCapitalAccum = 0
 		s.AISquadCursor = 0
+		s.AIOpeningIndex = 0
+		s.AISquadReadyTick = [8]uint64{}
 		s.Eliminated = false
 		s.EliminationReason = SpacePiratesArena.EliminationReasonNone
 		s.TotalHarvested, s.TotalStolen, s.Kills, s.Losses = 0, 0, 0, 0
@@ -1140,7 +1132,7 @@ func (r *ArenaRoom) deploySquadLocked(seatIdx int8, squadID int) bool {
 			break
 		}
 	}
-	if sq == nil {
+	if sq == nil || len(sq.Units) == 0 {
 		return false
 	}
 	for _, cls := range sq.Units {
@@ -1160,9 +1152,13 @@ func (r *ArenaRoom) deploySquadLocked(seatIdx int8, squadID int) bool {
 	s.ResourceCurrent -= cost
 	s.DeployCooldown = r.config.Ruleset.DeployCooldownTicks
 	runtimeSquadID := r.nextRuntimeGroupID()
+	leaderIdx := sq.LeaderSlot
+	if leaderIdx < 0 || leaderIdx >= len(sq.Units) {
+		leaderIdx = 0
+	}
 	slot := 1
 	for i, cls := range sq.Units {
-		isLeader := i == sq.LeaderSlot
+		isLeader := i == leaderIdx
 		offset := 0
 		if !isLeader {
 			offset = slot

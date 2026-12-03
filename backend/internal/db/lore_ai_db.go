@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"sort"
 	"strings"
 	"sync"
 
@@ -495,29 +496,12 @@ func validateAndNormalizeAICommander(c *models.SPAAICommander) error {
 
 	snap := SnapshotSPAConfig()
 
-	// Validate individual units (up to 14 unique enabled non-base classes; at least 1 harvester if non-empty)
-	seen := make(map[string]bool)
-	cleanedIndiv := make([]string, 0, len(c.IndividualUnits))
-	for _, cls := range c.IndividualUnits {
-		cls = strings.TrimSpace(cls)
-		if cls == "" || seen[cls] {
-			continue
-		}
-		cfg, ok := snap.Units[cls]
-		if !ok || !cfg.IsEnabled || cfg.IsBase {
-			return fmt.Errorf("unknown or disabled unit class %q", cls)
-		}
-		seen[cls] = true
-		cleanedIndiv = append(cleanedIndiv, cls)
+	// Validate 1..8 Squad Comps across Battalion I (1..4) and Battalion II (5..8), 1..5 ships each
+	if len(c.Squads) == 0 {
+		return errors.New("commander must have at least one squad configured")
 	}
-	if len(cleanedIndiv) == 0 {
-		return errors.New("commander must have at least one individual unit configured")
-	}
-	c.IndividualUnits = cleanedIndiv
-
-	// Validate up to 4 Squad Comps (2..5 ships each)
-	if len(c.Squads) > 4 {
-		return errors.New("maximum 4 squads allowed per AI commander")
+	if len(c.Squads) > 8 {
+		return errors.New("maximum 8 squads allowed per AI commander")
 	}
 	validFormations := map[string]bool{"wedge": true, "line": true, "flank": true, "guard": true}
 	validDoctrines := map[string]bool{
@@ -525,12 +509,15 @@ func validateAndNormalizeAICommander(c *models.SPAAICommander) error {
 	}
 	cleanedSquads := make([]models.SPASquadComp, 0, len(c.Squads))
 	usedSquadIDs := make(map[int]bool, len(c.Squads))
+	seenUnits := make(map[string]bool)
+	derivedIndiv := make([]string, 0, 14)
+
 	for idx, sq := range c.Squads {
-		if len(sq.Units) < 2 || len(sq.Units) > 5 {
-			return fmt.Errorf("squad %d must contain between 2 and 5 ships", idx+1)
+		if len(sq.Units) < 1 || len(sq.Units) > 5 {
+			return fmt.Errorf("squad %d must contain between 1 and 5 ships", idx+1)
 		}
-		if sq.ID < 1 || sq.ID > 4 || usedSquadIDs[sq.ID] {
-			for candidate := 1; candidate <= 4; candidate++ {
+		if sq.ID < 1 || sq.ID > 8 || usedSquadIDs[sq.ID] {
+			for candidate := 1; candidate <= 8; candidate++ {
 				if !usedSquadIDs[candidate] {
 					sq.ID = candidate
 					break
@@ -551,12 +538,24 @@ func validateAndNormalizeAICommander(c *models.SPAAICommander) error {
 		if sq.LeaderSlot < 0 || sq.LeaderSlot >= len(sq.Units) {
 			sq.LeaderSlot = 0
 		}
+		for _, cls := range sq.Units {
+			cfg, ok := snap.Units[cls]
+			if !ok || !cfg.IsEnabled || cfg.IsBase {
+				return fmt.Errorf("squad %d contains an invalid or disabled unit class %q", sq.ID, cls)
+			}
+			if !seenUnits[cls] && len(derivedIndiv) < 14 {
+				seenUnits[cls] = true
+				derivedIndiv = append(derivedIndiv, cls)
+			}
+		}
 		if _, ok := ComputeSPASquadCost(sq, snap.Units, snap.Ruleset.SquadCostMultiplier); !ok {
 			return fmt.Errorf("squad %d contains an invalid or disabled unit class", sq.ID)
 		}
 		cleanedSquads = append(cleanedSquads, sq)
 	}
+	sort.Slice(cleanedSquads, func(i, j int) bool { return cleanedSquads[i].ID < cleanedSquads[j].ID })
 	c.Squads = cleanedSquads
+	c.IndividualUnits = derivedIndiv
 	c.DeployProfile = models.NormalizeAIDeployProfile(c.DeployProfile)
 	return nil
 }

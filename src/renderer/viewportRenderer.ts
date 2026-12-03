@@ -256,6 +256,8 @@ export interface ViewportFrameState {
   worldWidth: number;
   worldHeight: number;
   backgroundColor: string;
+  /** When true, strictly clip background, objects, units, VFX, and 2D overlays to [0..worldWidth, 0..worldHeight]. */
+  clipToWorldBounds?: boolean;
   backdrop?: RenderBackdrop;
   beacons?: readonly RenderBeacon[];
   legacyRocks?: readonly RenderLegacyRock[];

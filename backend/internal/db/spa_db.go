@@ -343,23 +343,11 @@ func ComputeSPABattalionCost(bt models.SPABattalionComp, units map[string]models
 	return int32(math.Round(float64(sum) * mult)), true
 }
 
-// ComputeLoadoutMinDeployCost finds the cheapest deployable individual unit, squad, or battalion in a loadout.
+// ComputeLoadoutMinDeployCost finds the cheapest deployable squad in a loadout (squad-only mode).
 func ComputeLoadoutMinDeployCost(loadout models.SPAPlayerLoadout, snap models.SPAConfigSnapshot) int32 {
 	var minCost int32 = math.MaxInt32
-	for _, cls := range loadout.IndividualUnits {
-		if cfg, ok := snap.Units[cls]; ok && cfg.IsEnabled && !cfg.IsBase && cfg.ResourceCost > 0 {
-			if cfg.ResourceCost < minCost {
-				minCost = cfg.ResourceCost
-			}
-		}
-	}
 	for _, sq := range loadout.Squads {
 		if c, ok := ComputeSPASquadCost(sq, snap.Units, snap.Ruleset.SquadCostMultiplier); ok && c > 0 && c < minCost {
-			minCost = c
-		}
-	}
-	for _, bt := range loadout.Battalions {
-		if c, ok := ComputeSPABattalionCost(bt, snap.Units, snap.Ruleset.BattalionCostMultiplier); ok && c > 0 && c < minCost {
 			minCost = c
 		}
 	}
@@ -399,20 +387,35 @@ func StarterDefaultLoadout(snap models.SPAConfigSnapshot) models.SPAPlayerLoadou
 		return PresetToLoadout(snap.AIPresets[0])
 	}
 	// Ultimate DB-derived fallback using whatever enabled units exist
-	var indiv []string
+	var harvClass, combatClass string
 	for cls, cfg := range snap.Units {
-		if cfg.IsEnabled && !cfg.IsBase {
-			indiv = append(indiv, cls)
+		if !cfg.IsEnabled || cfg.IsBase {
+			continue
+		}
+		if cfg.IsHarvester && harvClass == "" {
+			harvClass = cls
+		} else if !cfg.IsHarvester && combatClass == "" {
+			combatClass = cls
 		}
 	}
-	sort.Strings(indiv)
-	if len(indiv) > 8 {
-		indiv = indiv[:8]
+	var fallbackSquads []models.SPASquadComp
+	if harvClass != "" {
+		u := []string{harvClass}
+		if combatClass != "" {
+			u = append(u, combatClass)
+		}
+		fallbackSquads = append(fallbackSquads, models.SPASquadComp{
+			ID: 1, Name: "Harvest Convoy", Formation: "guard", Doctrine: "escort_harvesters", LeaderSlot: 0, Units: u,
+		})
+	} else if combatClass != "" {
+		fallbackSquads = append(fallbackSquads, models.SPASquadComp{
+			ID: 1, Name: "Vanguard Wing", Formation: "wedge", Doctrine: "skirmish_seek", LeaderSlot: 0, Units: []string{combatClass, combatClass},
+		})
 	}
 	return models.SPAPlayerLoadout{
-		SlotIndex:       1,
-		Name:            "Default Arena Fleet",
-		IndividualUnits: indiv,
+		SlotIndex: 1,
+		Name:      "Default Arena Fleet",
+		Squads:    fallbackSquads,
 	}
 }
 
@@ -497,47 +500,34 @@ func ValidateAndNormalizeSPALoadout(req *models.SaveSPALoadoutRequest) error {
 		req.Name = req.Name[:80]
 	}
 
-	// 1. Validate Individual Units (1..8 unique enabled non-base units, >= 1 harvester)
-	seen := make(map[string]bool)
-	cleanedIndiv := make([]string, 0, len(req.IndividualUnits))
-	hasHarvester := false
-	for _, cls := range req.IndividualUnits {
-		cls = strings.TrimSpace(cls)
-		if cls == "" || seen[cls] {
-			continue
-		}
-		cfg, ok := snap.Units[cls]
-		if !ok || !cfg.IsEnabled || cfg.IsBase {
-			return fmt.Errorf("%w: unknown or disabled unit class %q", ErrInvalidSPALoadout, cls)
-		}
-		seen[cls] = true
-		cleanedIndiv = append(cleanedIndiv, cls)
-		if cfg.IsHarvester {
-			hasHarvester = true
-		}
-	}
-	if len(cleanedIndiv) == 0 || len(cleanedIndiv) > 8 {
-		return fmt.Errorf("%w: individualUnits must contain 1 to 8 unique unit classes", ErrInvalidSPALoadout)
-	}
-	if !hasHarvester {
-		return fmt.Errorf("%w: individualUnits must include at least one harvester class", ErrInvalidSPALoadout)
-	}
-	req.IndividualUnits = cleanedIndiv
-
-	// 2. Validate Squad Comps (0..4 squads, 2..5 units each, cost < max_resource_meter)
-	if len(req.Squads) > 4 {
-		return fmt.Errorf("%w: maximum 4 squad comps allowed", ErrInvalidSPALoadout)
+	// 1. Validate Squad Comps (1..8 squads across Battalion I [1..4] and Battalion II [5..8], 1..5 ships each)
+	if len(req.Squads) == 0 || len(req.Squads) > 8 {
+		return fmt.Errorf("%w: must configure between 1 and 8 squad comps", ErrInvalidSPALoadout)
 	}
 	validFormations := map[string]bool{"wedge": true, "line": true, "flank": true, "guard": true}
 	validDoctrines := map[string]bool{
 		"skirmish_seek": true, "raid_harvesters": true, "escort_harvesters": true, "assault_base": true,
 	}
 	cleanedSquads := make([]models.SPASquadComp, 0, len(req.Squads))
+	usedSquadIDs := make(map[int]bool, len(req.Squads))
+	seenUnits := make(map[string]bool)
+	derivedIndiv := make([]string, 0, 8)
+	hasHarvester := false
+
 	for idx, sq := range req.Squads {
-		if len(sq.Units) < 2 || len(sq.Units) > 5 {
-			return fmt.Errorf("%w: squad %d must have between 2 and 5 ships", ErrInvalidSPALoadout, idx+1)
+		if len(sq.Units) < 1 || len(sq.Units) > 5 {
+			return fmt.Errorf("%w: squad %d must have between 1 and 5 ships", ErrInvalidSPALoadout, idx+1)
 		}
-		sq.ID = idx + 1
+		// Preserve exact slot ID (1..8) so Battalion I (1..4) and Battalion II (5..8) stay aligned
+		if sq.ID < 1 || sq.ID > 8 || usedSquadIDs[sq.ID] {
+			for candidate := 1; candidate <= 8; candidate++ {
+				if !usedSquadIDs[candidate] {
+					sq.ID = candidate
+					break
+				}
+			}
+		}
+		usedSquadIDs[sq.ID] = true
 		sq.Name = strings.TrimSpace(sq.Name)
 		if sq.Name == "" {
 			sq.Name = fmt.Sprintf("Squad %d", sq.ID)
@@ -551,6 +541,19 @@ func ValidateAndNormalizeSPALoadout(req *models.SaveSPALoadoutRequest) error {
 		if sq.LeaderSlot < 0 || sq.LeaderSlot >= len(sq.Units) {
 			sq.LeaderSlot = 0
 		}
+		for _, cls := range sq.Units {
+			cfg, ok := snap.Units[cls]
+			if !ok || !cfg.IsEnabled || cfg.IsBase {
+				return fmt.Errorf("%w: squad %d contains invalid or disabled unit class %q", ErrInvalidSPALoadout, sq.ID, cls)
+			}
+			if cfg.IsHarvester {
+				hasHarvester = true
+			}
+			if !seenUnits[cls] && len(derivedIndiv) < 8 {
+				seenUnits[cls] = true
+				derivedIndiv = append(derivedIndiv, cls)
+			}
+		}
 		cost, ok := ComputeSPASquadCost(sq, snap.Units, snap.Ruleset.SquadCostMultiplier)
 		if !ok {
 			return fmt.Errorf("%w: squad %d contains an invalid unit class", ErrInvalidSPALoadout, sq.ID)
@@ -560,40 +563,13 @@ func ValidateAndNormalizeSPALoadout(req *models.SaveSPALoadoutRequest) error {
 		}
 		cleanedSquads = append(cleanedSquads, sq)
 	}
+	if !hasHarvester {
+		return fmt.Errorf("%w: at least one squad must include a harvester unit", ErrInvalidSPALoadout)
+	}
+	sort.Slice(cleanedSquads, func(i, j int) bool { return cleanedSquads[i].ID < cleanedSquads[j].ID })
 	req.Squads = cleanedSquads
-
-	// 3. Validate Battalion Comps (0..2 battalions, 1 command/anchor + 2..6 escorts, cost < max_resource_meter)
-	if len(req.Battalions) > 2 {
-		return fmt.Errorf("%w: maximum 2 battalion comps allowed", ErrInvalidSPALoadout)
-	}
-	validStances := map[string]bool{"vanguard": true, "siege": true, "defensive": true}
-	cleanedBattalions := make([]models.SPABattalionComp, 0, len(req.Battalions))
-	for idx, bt := range req.Battalions {
-		bt.ID = idx + 1
-		bt.Name = strings.TrimSpace(bt.Name)
-		if bt.Name == "" {
-			bt.Name = fmt.Sprintf("Battalion %d", bt.ID)
-		}
-		if !validStances[bt.Stance] {
-			bt.Stance = "vanguard"
-		}
-		bt.CommandUnit = strings.TrimSpace(bt.CommandUnit)
-		if bt.CommandUnit == "" {
-			bt.CommandUnit = "battalion_command_ship"
-		}
-		if len(bt.Units) < 2 || len(bt.Units) > 6 {
-			return fmt.Errorf("%w: battalion %d must have between 2 and 6 escort ships", ErrInvalidSPALoadout, bt.ID)
-		}
-		cost, ok := ComputeSPABattalionCost(bt, snap.Units, snap.Ruleset.BattalionCostMultiplier)
-		if !ok {
-			return fmt.Errorf("%w: battalion %d contains an invalid unit class", ErrInvalidSPALoadout, bt.ID)
-		}
-		if snap.Ruleset.MaxResourceMeter > 0 && cost >= snap.Ruleset.MaxResourceMeter {
-			return fmt.Errorf("%w: battalion %q costs %d which must be below max meter %d", ErrInvalidSPALoadout, bt.Name, cost, snap.Ruleset.MaxResourceMeter)
-		}
-		cleanedBattalions = append(cleanedBattalions, bt)
-	}
-	req.Battalions = cleanedBattalions
+	req.IndividualUnits = derivedIndiv
+	req.Battalions = []models.SPABattalionComp{}
 
 	return nil
 }
@@ -699,10 +675,14 @@ func SnapshotAllSPARulesets() []models.SPARuleset {
 
 func normalizeSPARuleset(rs *models.SPARuleset) {
 	if rs.ArenaWidth < 1200 {
-		rs.ArenaWidth = 2800.0
+		rs.ArenaWidth = 2400.0
 	}
-	if rs.ArenaHeight < 800 {
-		rs.ArenaHeight = 1400.0
+	if rs.ArenaHeight < 1200 {
+		rs.ArenaHeight = rs.ArenaWidth
+	}
+	// Keep Space Pirate's Arena square for balanced N/S/E/W cardinal bays
+	if rs.ArenaHeight != rs.ArenaWidth {
+		rs.ArenaHeight = rs.ArenaWidth
 	}
 	if rs.TargetClusterCount < 1 {
 		rs.TargetClusterCount = 1

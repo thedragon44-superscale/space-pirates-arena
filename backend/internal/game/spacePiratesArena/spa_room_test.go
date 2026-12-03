@@ -45,7 +45,7 @@ func testConfig() models.SPAConfigSnapshot {
 	}
 	return models.SPAConfigSnapshot{
 		Ruleset: models.SPARuleset{
-			ArenaWidth: 2800, ArenaHeight: 1400, TargetClusterCount: 1,
+			ArenaWidth: 2400, ArenaHeight: 2400, TargetClusterCount: 1,
 			StartingResource: 1000, MaxResourceMeter: 5000, MaxActiveUnitsPerSeat: 40,
 			CargoDropTTLSec: 45, BaseOffloadRadius: 135,
 			SquadCostMultiplier: 1, BattalionCostMultiplier: 1,
@@ -441,19 +441,19 @@ func TestHarvesterSpecialtyAndNonSpecialtyFallback(t *testing.T) {
 }
 
 func TestCardinalSeatSpawnPointsAndAllBotLobbyLifecycle(t *testing.T) {
-	spawns := SeatSpawnPointsWithMargin(2800, 1400, 175)
-	// 0=north, 1=south, 2=east, 3=west
-	if spawns[0] != (Vec2{X: 1400, Y: 175}) {
-		t.Fatalf("expected North spawn at (1400, 175), got %+v", spawns[0])
+	spawns := SeatSpawnPointsWithMargin(2400, 2400, 175)
+	// 0=north, 1=south, 2=east, 3=west (equidistant on 2400x2400 square)
+	if spawns[0] != (Vec2{X: 1200, Y: 175}) {
+		t.Fatalf("expected North spawn at (1200, 175), got %+v", spawns[0])
 	}
-	if spawns[1] != (Vec2{X: 1400, Y: 1225}) {
-		t.Fatalf("expected South spawn at (1400, 1225), got %+v", spawns[1])
+	if spawns[1] != (Vec2{X: 1200, Y: 2225}) {
+		t.Fatalf("expected South spawn at (1200, 2225), got %+v", spawns[1])
 	}
-	if spawns[2] != (Vec2{X: 2625, Y: 700}) {
-		t.Fatalf("expected East spawn at (2625, 700), got %+v", spawns[2])
+	if spawns[2] != (Vec2{X: 2225, Y: 1200}) {
+		t.Fatalf("expected East spawn at (2225, 1200), got %+v", spawns[2])
 	}
-	if spawns[3] != (Vec2{X: 175, Y: 700}) {
-		t.Fatalf("expected West spawn at (175, 700), got %+v", spawns[3])
+	if spawns[3] != (Vec2{X: 175, Y: 1200}) {
+		t.Fatalf("expected West spawn at (175, 1200), got %+v", spawns[3])
 	}
 	if CardinalSeatKey(0) != "north" || CardinalSeatKey(1) != "south" || CardinalSeatKey(2) != "east" || CardinalSeatKey(3) != "west" {
 		t.Fatalf("unexpected cardinal seat keys")
@@ -503,6 +503,82 @@ func TestCardinalSeatSpawnPointsAndAllBotLobbyLifecycle(t *testing.T) {
 	eff := r.effectiveDeployProfile(&r.seats[0])
 	if eff.DecisionIntervalSec != 1.25 {
 		t.Fatalf("expected exact commander DecisionIntervalSec 1.25 without difficulty override, got %.3f", eff.DecisionIntervalSec)
+	}
+	r.mu.Unlock()
+}
+
+func TestSquadOnlyDeploymentEightSquadsAndOpeningSequence(t *testing.T) {
+	r := newStartedRoom(t)
+	human := &arenaClient{authPlayerID: 1, authUsername: "tester"}
+	r.mu.Lock()
+	r.seatConn[0] = human
+	r.clients[human] = true
+	// Equip seat 0 with a Battalion II squad (ID 5, 1-ship solo harvester squad)
+	r.seats[0].Loadout.Squads = append(r.seats[0].Loadout.Squads, models.SPASquadComp{
+		ID: 5, Name: "Beta Miner", Formation: "guard", Doctrine: "escort_harvesters", Units: []string{"mining_barge"},
+	})
+	startCap := r.seats[0].ResourceCurrent
+	r.mu.Unlock()
+
+	// 1. Individual unit deploy action must be ignored (squad-only mode)
+	r.handleAction(human, DecodedClientAction{
+		Action:   SpacePiratesArena.ClientActionTypeDeployUnit,
+		UnitType: "viper_interceptor",
+	})
+	r.mu.Lock()
+	ships, _ := r.countSeatUnits(0)
+	if ships != 0 || r.seats[0].ResourceCurrent != startCap {
+		r.mu.Unlock()
+		t.Fatalf("expected individual unit deploy to be blocked, got ships=%d cap=%d", ships, r.seats[0].ResourceCurrent)
+	}
+	r.mu.Unlock()
+
+	// 2. Squad 5 (Battalion II, single-ship squad) must deploy cleanly via ClientActionTypeDeploySquad
+	r.handleAction(human, DecodedClientAction{
+		Action: SpacePiratesArena.ClientActionTypeDeploySquad,
+		CompID: 5,
+	})
+	r.mu.Lock()
+	ships, harvs := r.countSeatUnits(0)
+	if ships != 1 || harvs != 1 || r.seats[0].ResourceCurrent != startCap-85 {
+		r.mu.Unlock()
+		t.Fatalf("expected Battalion II squad 5 deploy to spawn 1 mining_barge (-$85), got ships=%d harvs=%d cap=%d", ships, harvs, r.seats[0].ResourceCurrent)
+	}
+
+	// 3. AI Opening Build Sequence + Per-Squad Cooldown on Seat 3
+	r.seats[3].Loadout.Squads = []models.SPASquadComp{
+		{ID: 1, Name: "Viper Wing", Formation: "wedge", Doctrine: "raid_harvesters", Units: []string{"viper_interceptor", "viper_interceptor"}},
+		{ID: 5, Name: "Harvest Convoy", Formation: "guard", Doctrine: "escort_harvesters", Units: []string{"mining_barge"}},
+	}
+	prof := models.DefaultAIDeployProfile()
+	prof.OpeningSequence = []int{5, 1}
+	prof.OpeningWindowSec = 60
+	prof.SquadCooldownsSec[4] = 10.0 // Squad 5 has 10s cooldown
+	prof.DecisionIntervalSec = 0.5
+	r.seats[3].AIDeployProfile = &prof
+	r.seats[3].AIOpeningIndex = 0
+	r.seats[3].AISquadReadyTick = [8]uint64{}
+	r.seats[3].NextAIDecision = 0
+
+	// First decision must deploy Squad 5 (1 harvester)
+	r.stepAICommanders()
+	aiShips, aiHarvs := r.countSeatUnits(3)
+	if aiShips != 1 || aiHarvs != 1 || r.seats[3].AIOpeningIndex != 1 {
+		r.mu.Unlock()
+		t.Fatalf("expected AI opening step 0 to deploy Squad 5 (1 harv), got ships=%d harvs=%d idx=%d", aiShips, aiHarvs, r.seats[3].AIOpeningIndex)
+	}
+	if r.seats[3].AISquadReadyTick[4] <= r.tick {
+		r.mu.Unlock()
+		t.Fatalf("expected Squad 5 cooldown readyTick > %d, got %d", r.tick, r.seats[3].AISquadReadyTick[4])
+	}
+
+	// Second decision must deploy Squad 1 (2 vipers)
+	r.tick += 60
+	r.stepAICommanders()
+	aiShips, aiHarvs = r.countSeatUnits(3)
+	if aiShips != 3 || aiHarvs != 1 || r.seats[3].AIOpeningIndex != 2 {
+		r.mu.Unlock()
+		t.Fatalf("expected AI opening step 1 to deploy Squad 1 (+2 vipers), got ships=%d harvs=%d idx=%d", aiShips, aiHarvs, r.seats[3].AIOpeningIndex)
 	}
 	r.mu.Unlock()
 }

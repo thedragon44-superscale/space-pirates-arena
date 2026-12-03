@@ -11,7 +11,12 @@ import {
   SPAUnitConfig,
   computeSPASquadCost,
 } from '../../services/spaService';
-import { SQUAD_COLORS } from '../../utils/groupingColors';
+import {
+  ALL_SQUAD_IDS,
+  BATTALION_1_SQUAD_IDS,
+  BATTALION_2_SQUAD_IDS,
+  SQUAD_COLORS,
+} from '../../utils/groupingColors';
 import { formatUnitClassName, getUnitSpriteUrl } from '../../utils/unitFormatting';
 import { GlassSelect, GlassSelectOption } from '../common/GlassSelect';
 import { IconArrowRight, IconShield } from '../common/TacticalIcons';
@@ -25,7 +30,6 @@ export interface CuratedLoadoutOverlayProps {
   onLaunch: (loadout: SPAPlayerLoadout) => void;
 }
 
-const SQUAD_IDS = [1, 2, 3, 4] as const;
 const SLOT_INDICES = [0, 1, 2, 3, 4] as const;
 
 const FORMATION_OPTIONS: GlassSelectOption[] = [
@@ -116,6 +120,38 @@ function buildDefaultCuratedSquads(allowedUnits: SPAUnitConfig[]): Record<number
       leaderSlot: 0,
       units: s4,
     },
+    5: {
+      id: 5,
+      name: 'Reserve Convoy',
+      formation: 'guard',
+      doctrine: 'escort_harvesters',
+      leaderSlot: 0,
+      units: [],
+    },
+    6: {
+      id: 6,
+      name: 'Flank Interceptors',
+      formation: 'flank',
+      doctrine: 'raid_harvesters',
+      leaderSlot: 0,
+      units: [],
+    },
+    7: {
+      id: 7,
+      name: 'Support Wing',
+      formation: 'line',
+      doctrine: 'skirmish_seek',
+      leaderSlot: 0,
+      units: [],
+    },
+    8: {
+      id: 8,
+      name: 'Heavy Strike',
+      formation: 'wedge',
+      doctrine: 'assault_base',
+      leaderSlot: 0,
+      units: [],
+    },
   };
 }
 
@@ -151,7 +187,10 @@ export const CuratedLoadoutOverlay: React.FC<CuratedLoadoutOverlayProps> = ({
   const [squadsById, setSquadsById] = useState<Record<number, SPASquadComp>>(() =>
     buildDefaultCuratedSquads(allowedUnits)
   );
+  const [activeBattalion, setActiveBattalion] = useState<1 | 2>(1);
   const [activeSquadId, setActiveSquadId] = useState<number>(1);
+  const visibleSquadIds =
+    activeBattalion === 1 ? BATTALION_1_SQUAD_IDS : BATTALION_2_SQUAD_IDS;
 
   const handleAddUnit = (unitClass: string) => {
     setSquadsById((prev) => {
@@ -179,12 +218,11 @@ export const CuratedLoadoutOverlay: React.FC<CuratedLoadoutOverlayProps> = ({
   };
 
   const handleLaunch = () => {
-    const validSquads = SQUAD_IDS.map((id) => squadsById[id])
-      .filter((sq): sq is SPASquadComp => Boolean(sq && sq.units.length >= 2))
-      .map((sq, idx) => ({
+    const validSquads = ALL_SQUAD_IDS.map((id) => squadsById[id])
+      .filter((sq): sq is SPASquadComp => Boolean(sq && sq.units.length >= 1))
+      .map((sq) => ({
         ...sq,
-        id: idx + 1,
-        name: sq.name.trim() || `Squad ${idx + 1}`,
+        name: sq.name.trim() || `Squad ${sq.id}`,
       }));
 
     const individualUnits = allowedUnits.slice(0, 8).map((u) => u.unitClass);
@@ -250,18 +288,50 @@ export const CuratedLoadoutOverlay: React.FC<CuratedLoadoutOverlayProps> = ({
       {/* Body: Left 4x5 Squad Bays + Right Allowed & Locked Mission Roster */}
       <main className="flex-1 min-h-0 overflow-y-auto p-6">
         <div className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-6">
-          {/* Left: 4 Squad Bays x 5 Slots */}
+          {/* Left: Active Battalion (4 Squad Bays x 5 Slots) */}
           <div className="lg:col-span-7 flex flex-col gap-3.5">
-            <div className="text-xs font-mono text-slate-400">
-              Select a Squad Bay (Q/W/E/R in battle), then click ships on the right to dock up to 5 hulls per squad.
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveBattalion(1);
+                    setActiveSquadId(1);
+                  }}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-display font-bold uppercase tracking-wider border transition cursor-pointer ${
+                    activeBattalion === 1
+                      ? 'bg-amber-400/20 border-amber-400 text-amber-200'
+                      : 'bg-white/[0.04] border-white/10 text-slate-400 hover:text-white'
+                  }`}
+                >
+                  Battalion I · Keys 1–4
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveBattalion(2);
+                    setActiveSquadId(5);
+                  }}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-display font-bold uppercase tracking-wider border-2 transition cursor-pointer ${
+                    activeBattalion === 2
+                      ? 'bg-slate-200/15 border-black ring-1 ring-white/45 text-white'
+                      : 'bg-white/[0.04] border-black/80 ring-1 ring-white/15 text-slate-400 hover:text-white'
+                  }`}
+                >
+                  Battalion II · Keys 5–8
+                </button>
+              </div>
+              <div className="text-xs font-mono text-slate-400">
+                Select a Squad Bay (1–8 in battle), then click ships on the right (1–5 hulls/squad).
+              </div>
             </div>
 
-            {SQUAD_IDS.map((sqId) => {
+            {visibleSquadIds.map((sqId) => {
               const sq = squadsById[sqId];
               const color = SQUAD_COLORS[sqId] || SQUAD_COLORS[0];
               const isSelected = activeSquadId === sqId;
               const cost = computeSPASquadCost(sq, config.units, config.ruleset.squadCostMultiplier);
-              const hotkey = ['Q', 'W', 'E', 'R'][sqId - 1];
+              const hotkey = String(sqId);
 
               return (
                 <div
@@ -270,13 +340,17 @@ export const CuratedLoadoutOverlay: React.FC<CuratedLoadoutOverlayProps> = ({
                   className={`rounded-2xl p-4 border-2 transition cursor-pointer ${
                     isSelected
                       ? 'bg-[#0b1326]/92 border-cyan-400/75 shadow-[0_0_24px_rgba(34,211,238,0.16)]'
+                      : color.hasBlackBorder
+                      ? 'bg-white/[0.03] border-black ring-1 ring-white/15 hover:ring-white/30'
                       : 'bg-white/[0.03] border-white/[0.08] hover:border-white/20'
                   }`}
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                     <div className="flex items-center gap-2">
                       <span
-                        className="px-2 py-0.5 rounded font-mono text-xs font-extrabold text-slate-950"
+                        className={`px-2 py-0.5 rounded font-mono text-xs font-extrabold text-slate-950 ${
+                          color.hasBlackBorder ? 'border-2 border-black ring-1 ring-white/40' : ''
+                        }`}
                         style={{ backgroundColor: color.hex }}
                       >
                         {hotkey}

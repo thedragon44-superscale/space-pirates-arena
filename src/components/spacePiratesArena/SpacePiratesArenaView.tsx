@@ -172,7 +172,6 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
     startMatch,
     resetMatch,
     rematch,
-    deployUnit,
     deploySquad,
   } = useSpacePiratesArenaSocket(roomId, matchMode, player.id);
 
@@ -340,16 +339,6 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
       setMatchMode(mode);
     },
     [leaveSeat]
-  );
-
-  const handleDeployUnitWithAudio = useCallback(
-    (unitClass: string) => {
-      spAudio.unlock();
-      const wt = config?.units[unitClass]?.weightClass ?? 2;
-      spAudio.playDeployUnit(wt, 1);
-      deployUnit(unitClass);
-    },
-    [config?.units, deployUnit]
   );
 
   const handleDeploySquadWithAudio = useCallback(
@@ -947,7 +936,6 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
           mySeat={mySeat}
           config={config}
           activeLoadout={activeLoadout}
-          onDeployUnit={handleDeployUnitWithAudio}
           onDeploySquad={handleDeploySquadWithAudio}
           onOpenRules={() => setRulesModalOpen(true)}
           onOpenMenu={() => {

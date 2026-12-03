@@ -192,7 +192,6 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
     joinSeat,
     leaveSeat,
     startMatch,
-    deployUnit,
     deploySquad,
   } = useSpacePiratesArenaSocket(stage === 'live-match' ? roomId : '', 'pve', player.id);
 
@@ -344,16 +343,6 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
       setLaunching(false);
     }
   };
-
-  const handleDeployUnitWithAudio = useCallback(
-    (unitClass: string) => {
-      spAudio.unlock();
-      const wt = config?.units[unitClass]?.weightClass ?? 2;
-      spAudio.playDeployUnit(wt, 1);
-      deployUnit(unitClass);
-    },
-    [config?.units, deployUnit]
-  );
 
   const handleDeploySquadWithAudio = useCallback(
     (compId: number) => {
@@ -635,8 +624,6 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
             mySeat={mySeat}
             config={config}
             activeLoadout={activeLoadout}
-            allowedUnitClassIds={currentMission.allowedUnitClassIds}
-            onDeployUnit={handleDeployUnitWithAudio}
             onDeploySquad={handleDeploySquadWithAudio}
             onOpenRules={() => setRulesModalOpen(true)}
             onOpenMenu={() => setPauseMenuOpen((prev) => !prev)}

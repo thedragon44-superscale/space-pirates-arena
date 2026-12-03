@@ -40,9 +40,9 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
   const [blueprints, setBlueprints] = useState<EnvBlueprint[]>([]);
   const [brushBlueprintId, setBrushBlueprintId] = useState<number | null>(null);
 
-  // Authoritative fixed SPA viewport dimensions (hydrated from /api/arena/sp/config)
+  // Authoritative fixed square SPA viewport dimensions (hydrated from /api/arena/sp/config)
   const [spaArenaWidth, setSpaArenaWidth] = useState<number>(2400);
-  const [spaArenaHeight, setSpaArenaHeight] = useState<number>(1350);
+  const [spaArenaHeight, setSpaArenaHeight] = useState<number>(2400);
 
   // Active map draft (starts inactive with New Map presets modal open immediately)
   const [hasActiveMap, setHasActiveMap] = useState<boolean>(false);
@@ -96,9 +96,10 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
       setMaps(safeMaps);
       setBlueprints(safeBps);
       onMapCountChange?.(safeMaps.length);
-      if (spaCfg?.ruleset?.arenaWidth && spaCfg?.ruleset?.arenaHeight) {
-        setSpaArenaWidth(Math.round(spaCfg.ruleset.arenaWidth));
-        setSpaArenaHeight(Math.round(spaCfg.ruleset.arenaHeight));
+      if (spaCfg?.ruleset?.arenaWidth) {
+        const sq = Math.max(800, Math.round(spaCfg.ruleset.arenaWidth));
+        setSpaArenaWidth(sq);
+        setSpaArenaHeight(sq);
       }
       setBrushBlueprintId((prev) =>
         prev !== null && safeBps.some((b) => b.blueprintId === prev)

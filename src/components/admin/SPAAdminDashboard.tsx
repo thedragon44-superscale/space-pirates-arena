@@ -35,7 +35,6 @@ import {
 } from '../common/TacticalIcons';
 import { SpacePiratesArenaLoreAIEditor } from './SpacePiratesArenaLoreAIEditor';
 import { SpacePiratesArenaMapPoolPanel } from './SpacePiratesArenaMapPoolPanel';
-import { SpacePiratesArenaPresetsEditor } from './SpacePiratesArenaPresetsEditor';
 import { SpacePiratesArenaRulesModal } from './SpacePiratesArenaRulesModal';
 import { SpacePiratesArenaUnitsEditor } from './SpacePiratesArenaUnitsEditor';
 
@@ -45,7 +44,7 @@ export interface SPAAdminDashboardProps {
   onBackToMenu: () => void;
 }
 
-type AdminTab = 'rulesets' | 'resources' | 'units' | 'spawn-pools' | 'lore-ai' | 'presets';
+type AdminTab = 'rulesets' | 'resources' | 'units' | 'spawn-pools' | 'lore-ai';
 
 const TIEBREAKER_OPTIONS: GlassSelectOption[] = [
   { value: 'highest_capital', label: 'Highest Capital ($)', dotColor: '#34d399' },
@@ -361,12 +360,6 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
       id: 'lore-ai',
       label: 'Lore & AI Commanders',
       icon: <IconCrown size={13} />,
-    },
-    {
-      id: 'presets',
-      label: 'Starter & AI Presets',
-      count: spaAdminConfig?.aiPresets.length,
-      icon: <IconBook size={13} />,
     },
   ];
 
@@ -1526,18 +1519,6 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                     units={spaAdminConfig.units}
                     squadCostMultiplier={spaAdminConfig.ruleset.squadCostMultiplier}
                     onChanged={() => void refreshConfig()}
-                  />
-                </section>
-              )}
-
-              {/* TAB 6: STARTER & AI FALLBACK PRESETS */}
-              {activeTab === 'presets' && (
-                <section className="glass-panel rounded-2xl p-4">
-                  <SpacePiratesArenaPresetsEditor
-                    presets={spaAdminConfig.aiPresets}
-                    units={spaAdminConfig.units}
-                    squadCostMultiplier={spaAdminConfig.ruleset.squadCostMultiplier}
-                    onConfigChanged={refreshConfig}
                   />
                 </section>
               )}

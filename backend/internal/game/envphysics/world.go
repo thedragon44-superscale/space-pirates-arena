@@ -49,19 +49,19 @@ func buildResourceSnapshot(spaResources map[string]models.SPAResource) (map[stri
 	return resSnap, allowedTypes
 }
 
-// NewProceduralArenaWorld creates a procedural Space Pirate's Arena world hydrated from
+// NewProceduralArenaWorld creates a square procedural Space Pirate's Arena world hydrated from
 // enabled env_blueprints (used when no authored arena map is selected).
 func NewProceduralArenaWorld(
 	arenaW, arenaH float64,
 	targetClusterCount int,
 	spaResources map[string]models.SPAResource,
 ) *World {
-	if arenaW <= 0 {
-		arenaW = 2800.0
+	size := math.Max(arenaW, arenaH)
+	if size <= 0 {
+		size = 2400.0
 	}
-	if arenaH <= 0 {
-		arenaH = 1400.0
-	}
+	arenaW = size
+	arenaH = size
 	if targetClusterCount <= 0 {
 		targetClusterCount = 6
 	}
@@ -101,12 +101,12 @@ func NewArenaMapWorld(
 	fallbackW, fallbackH float64,
 	spaResources map[string]models.SPAResource,
 ) *World {
-	if fallbackW <= 0 {
-		fallbackW = 2800.0
+	fallbackSize := math.Max(fallbackW, fallbackH)
+	if fallbackSize <= 0 {
+		fallbackSize = 2400.0
 	}
-	if fallbackH <= 0 {
-		fallbackH = 1400.0
-	}
+	fallbackW = fallbackSize
+	fallbackH = fallbackSize
 
 	resSnap, allowedTypes := buildResourceSnapshot(spaResources)
 
@@ -140,11 +140,34 @@ func NewArenaMapWorld(
 		if err != nil {
 			log.Printf("⚠️ envphysics: failed to load Arena map #%d: %v", mapID, err)
 		} else {
-			if detail.Width > 0 {
-				w.ArenaWidth = detail.Width
+			origW := detail.Width
+			origH := detail.Height
+			squareSize := fallbackSize
+			if origW > 0 && origH > 0 {
+				if origW == origH {
+					squareSize = origW
+				} else {
+					squareSize = 2400.0
+				}
+			} else if origW > 0 {
+				squareSize = origW
+			} else if origH > 0 {
+				squareSize = origH
 			}
-			if detail.Height > 0 {
-				w.ArenaHeight = detail.Height
+			w.ArenaWidth = squareSize
+			w.ArenaHeight = squareSize
+			// If an un-migrated rectangular map is loaded, proportionally rescale placements into the square
+			if origW > 0 && origH > 0 && origW != origH {
+				scaleX := squareSize / origW
+				scaleY := squareSize / origH
+				rescaled := *detail
+				rescaled.Placements = make([]models.HydratedMapPlacement, len(detail.Placements))
+				for i, p := range detail.Placements {
+					p.PosX = math.Round(p.PosX * scaleX)
+					p.PosY = math.Round(p.PosY * scaleY)
+					rescaled.Placements[i] = p
+				}
+				detail = &rescaled
 			}
 			w.maxFloatingObjects = detail.MaxFloatingObjects
 			if w.maxFloatingObjects < 0 {

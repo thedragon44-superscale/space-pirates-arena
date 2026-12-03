@@ -677,20 +677,47 @@ export class WebGL2Renderer implements ViewportRenderer {
 
     const usePostProcess =
       this.postProcess.isReady() && (bloomIntensity > 0.005 || distortCount > 0);
+    const pxW = Math.round(w * this.dpr);
+    const pxH = Math.round(h * this.dpr);
     if (usePostProcess) {
       this.postProcess.beginScene(gl);
     } else {
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      gl.viewport(0, 0, Math.round(w * this.dpr), Math.round(h * this.dpr));
+      gl.viewport(0, 0, pxW, pxH);
     }
 
     gl.disable(gl.DEPTH_TEST);
+
+    const bg = parseHexRGB(frame.backgroundColor || this.defaultBackground);
+    let scissorRect: { x: number; y: number; w: number; h: number } | null = null;
+    if (frame.clipToWorldBounds && frame.worldWidth > 0 && frame.worldHeight > 0) {
+      const effOffX = offsetX + shake.x;
+      const effOffY = offsetY + shake.y;
+      const x0 = Math.max(0, Math.min(pxW, Math.round(effOffX * this.dpr)));
+      const x1 = Math.max(0, Math.min(pxW, Math.round((effOffX + frame.worldWidth * scale) * this.dpr)));
+      const topPx = Math.round(effOffY * this.dpr);
+      const botPx = Math.round((effOffY + frame.worldHeight * scale) * this.dpr);
+      const y0 = Math.max(0, Math.min(pxH, pxH - botPx));
+      const y1 = Math.max(0, Math.min(pxH, pxH - topPx));
+      scissorRect = {
+        x: x0,
+        y: y0,
+        w: Math.max(0, x1 - x0),
+        h: Math.max(0, y1 - y0),
+      };
+      gl.disable(gl.SCISSOR_TEST);
+      gl.clearColor(bg[0], bg[1], bg[2], 1.0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.enable(gl.SCISSOR_TEST);
+      gl.scissor(scissorRect.x, scissorRect.y, scissorRect.w, scissorRect.h);
+    } else {
+      gl.disable(gl.SCISSOR_TEST);
+    }
 
     // --- PASS 1: Ultra-Fast Backdrop (1 nebula texture lookup + crisp grid/border) ---
     gl.bindVertexArray(this.quadVAO);
     gl.disable(gl.BLEND);
     if (this.backdropProg && this.nebulaTex) {
-      const bg = parseHexRGB(frame.backgroundColor || this.defaultBackground);
       gl.useProgram(this.backdropProg);
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, this.nebulaTex);
@@ -809,8 +836,12 @@ export class WebGL2Renderer implements ViewportRenderer {
         bloomIntensity,
         this.distortPosRadBuf,
         this.distortParamsBuf,
-        distortCount
+        distortCount,
+        scissorRect,
+        bg
       );
+    } else if (scissorRect) {
+      gl.disable(gl.SCISSOR_TEST);
     }
 
     // --- PASS 6: Crisp 2D Tactical Overlay (Labels, Bars, Rings, Shield Arcs, Orbit Dashes) ---
@@ -1915,6 +1946,13 @@ export class WebGL2Renderer implements ViewportRenderer {
     ctx.translate(offsetX, offsetY);
     ctx.scale(scale, scale);
 
+    if (frame.clipToWorldBounds && frame.worldWidth > 0 && frame.worldHeight > 0) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 0, frame.worldWidth, frame.worldHeight);
+      ctx.clip();
+    }
+
     for (let i = 0; i < this.envObjects.length; i++) {
       const obj = this.envObjects[i];
       if (obj.parentObjectId > 0 && obj.orbitRadius > 0) {
@@ -2206,6 +2244,19 @@ export class WebGL2Renderer implements ViewportRenderer {
 
     if (frame.floatingTexts && frame.floatingTexts.length > 0) {
       this.drawFloatingTexts2D(ctx, frame.floatingTexts);
+    }
+
+    if (frame.clipToWorldBounds && frame.worldWidth > 0 && frame.worldHeight > 0) {
+      ctx.restore();
+      // Draw crisp unclipped purple boundary frame cleanly enclosing the clipped arena bounds.
+      ctx.save();
+      ctx.strokeStyle =
+        frame.backdrop?.kind === 'grid' && frame.backdrop.borderColor
+          ? frame.backdrop.borderColor
+          : 'rgba(168, 85, 247, 0.92)';
+      ctx.lineWidth = Math.max(1.5, 2.25 / Math.max(0.15, scale));
+      ctx.strokeRect(0, 0, frame.worldWidth, frame.worldHeight);
+      ctx.restore();
     }
 
     ctx.restore();

@@ -645,14 +645,24 @@ export interface LoreNavalRank {
 export interface AIDeployProfile {
   deployTempo: AIDeployTempo;
   openingDoctrine: AIOpeningDoctrine;
+  openingSequence: number[];
+  openingWindowSec: number;
   minHarvesters: number;
   maxHarvesters: number;
   emergencyReserveDollars: number;
+  waveTargetDollars: number;
+  fleetCapTargetPct: number;
+  capitalClinchHoldPct: number;
   baseDefenseTriggerPct: number;
   leaderSuppressionPct: number;
-  cargoStealPriority: boolean;
   squadRotation: AISquadRotation;
   decisionIntervalSec: number;
+  economySquadId: number;
+  defenseSquadId: number;
+  raidSquadId: number;
+  siegeSquadId: number;
+  squadWeights: number[];
+  squadCooldownsSec: number[];
 }
 
 export interface SPAAICommander {
@@ -694,14 +704,54 @@ export function defaultAIDeployProfile(): AIDeployProfile {
   return {
     deployTempo: 'adaptive',
     openingDoctrine: 'balanced',
+    openingSequence: [],
+    openingWindowSec: 0,
     minHarvesters: 1,
     maxHarvesters: 3,
     emergencyReserveDollars: 150,
+    waveTargetDollars: 0,
+    fleetCapTargetPct: 100,
+    capitalClinchHoldPct: 0,
     baseDefenseTriggerPct: 70,
     leaderSuppressionPct: 70,
-    cargoStealPriority: true,
     squadRotation: 'situational',
     decisionIntervalSec: 2.0,
+    economySquadId: 0,
+    defenseSquadId: 0,
+    raidSquadId: 0,
+    siegeSquadId: 0,
+    squadWeights: [25, 25, 25, 25, 25, 25, 25, 25],
+    squadCooldownsSec: [0, 0, 0, 0, 0, 0, 0, 0],
+  };
+}
+
+export function normalizeAIDeployProfile(raw?: Partial<AIDeployProfile> | null): AIDeployProfile {
+  const def = defaultAIDeployProfile();
+  const merged = { ...def, ...(raw || {}) };
+  const weights = Array.isArray(raw?.squadWeights)
+    ? Array.from({ length: 8 }, (_, i) => {
+        const v = Number(raw?.squadWeights?.[i]);
+        return Number.isFinite(v) ? Math.max(0, Math.min(100, Math.round(v))) : 25;
+      })
+    : [...def.squadWeights];
+  const cooldowns = Array.isArray(raw?.squadCooldownsSec)
+    ? Array.from({ length: 8 }, (_, i) => {
+        const v = Number(raw?.squadCooldownsSec?.[i]);
+        return Number.isFinite(v) ? Math.max(0, Math.min(60, v)) : 0;
+      })
+    : [...def.squadCooldownsSec];
+  const openingSeq = Array.isArray(raw?.openingSequence)
+    ? raw.openingSequence
+        .map((n) => Math.floor(Number(n)))
+        .filter((n) => n >= 1 && n <= 8)
+        .slice(0, 6)
+    : [];
+  return {
+    ...merged,
+    openingSequence: openingSeq,
+    fleetCapTargetPct: merged.fleetCapTargetPct > 0 ? merged.fleetCapTargetPct : 100,
+    squadWeights: weights.some((w) => w > 0) ? weights : [...def.squadWeights],
+    squadCooldownsSec: cooldowns,
   };
 }
 

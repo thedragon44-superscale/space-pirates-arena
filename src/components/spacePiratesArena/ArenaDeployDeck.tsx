@@ -1,5 +1,5 @@
 // src/components/spacePiratesArena/ArenaDeployDeck.tsx
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { ARENA_SEAT_COLORS } from '../../config/arenaSeats';
 import { useSettingsStore } from '../../config/settingsStore';
 import {
@@ -10,14 +10,14 @@ import { MatchPhase, SPASeatSnapshot } from '../../parsers/spacePiratesArenaCode
 import {
   SPAConfigSnapshot,
   SPAPlayerLoadout,
-  SPAUnitConfig,
   computeSPASquadCost,
 } from '../../services/spaService';
-import { SQUAD_COLORS } from '../../utils/groupingColors';
 import {
-  formatUnitClassName,
-  getUnitSpriteUrl,
-} from '../../utils/unitFormatting';
+  BATTALION_1_SQUAD_IDS,
+  BATTALION_2_SQUAD_IDS,
+  SQUAD_COLORS,
+} from '../../utils/groupingColors';
+import { getUnitSpriteUrl } from '../../utils/unitFormatting';
 import { IconBook, IconShield, IconSliders } from '../common/TacticalIcons';
 
 export interface ArenaDeployDeckProps {
@@ -26,15 +26,10 @@ export interface ArenaDeployDeckProps {
   mySeat: SPASeatSnapshot | null;
   config: SPAConfigSnapshot | null;
   activeLoadout: SPAPlayerLoadout | null;
-  allowedUnitClassIds?: string[];
-  onDeployUnit: (unitClass: string) => void;
   onDeploySquad: (compId: number) => void;
   onOpenRules: () => void;
   onOpenMenu: () => void;
 }
-
-const SQUAD_SLOTS = [1, 2, 3, 4] as const;
-const SQUAD_KEYS = ['Q', 'W', 'E', 'R'] as const;
 
 export const ArenaDeployDeck: React.FC<ArenaDeployDeckProps> = React.memo(({
   status,
@@ -42,8 +37,6 @@ export const ArenaDeployDeck: React.FC<ArenaDeployDeckProps> = React.memo(({
   mySeat,
   config,
   activeLoadout,
-  allowedUnitClassIds,
-  onDeployUnit,
   onDeploySquad,
   onOpenRules,
   onOpenMenu,
@@ -67,67 +60,44 @@ export const ArenaDeployDeck: React.FC<ArenaDeployDeckProps> = React.memo(({
   const shipCap = hud.maxActiveUnitsPerSeat || 40;
   const atShipCap = shipCount >= shipCap;
 
-  // All enabled non-base Arena units (filtered to allowedUnitClassIds in Campaign mode): Harvesters first, then 1W -> 5W
-  const deployableUnits = useMemo<SPAUnitConfig[]>(() => {
-    const allowedSet =
-      allowedUnitClassIds && allowedUnitClassIds.length > 0
-        ? new Set(allowedUnitClassIds)
-        : null;
-    return Object.values(config?.units || {})
-      .filter((u) => u.isEnabled && !u.isBase && (!allowedSet || allowedSet.has(u.unitClass)))
-      .sort((a, b) => {
-        if (a.isHarvester !== b.isHarvester) return a.isHarvester ? -1 : 1;
-        if (a.weightClass !== b.weightClass) return a.weightClass - b.weightClass;
-        if (a.resourceCost !== b.resourceCost) return a.resourceCost - b.resourceCost;
-        return a.unitClass.localeCompare(b.unitClass);
-      });
-  }, [config?.units, allowedUnitClassIds]);
-
   // Keep latest combat values in a ref so window keydown listener is never re-bound on capital ticks
   const hotkeyRef = useRef({
     canCommand,
     activeLoadout,
-    deployableUnits,
+    config,
     resCurrent,
     shipCount,
     shipCap,
     onDeploySquad,
-    onDeployUnit,
   });
   hotkeyRef.current = {
     canCommand,
     activeLoadout,
-    deployableUnits,
+    config,
     resCurrent,
     shipCount,
     shipCap,
     onDeploySquad,
-    onDeployUnit,
   };
 
-  // Squad hotkeys (Q/W/E/R) + Individual unit hotkeys (1–9)
+  // Squad-only hotkeys: 1–4 (Battalion I) and 5–8 (Battalion II)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const st = hotkeyRef.current;
-      if (!st.canCommand) return;
+      if (!st.canCommand || !st.activeLoadout) return;
       const target = e.target as HTMLElement | null;
       if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
 
-      const upper = e.key.toUpperCase();
-      const sqIdx = SQUAD_KEYS.indexOf(upper as (typeof SQUAD_KEYS)[number]);
-      if (sqIdx >= 0 && st.activeLoadout) {
-        const slotNum = SQUAD_SLOTS[sqIdx];
+      if (e.key >= '1' && e.key <= '8') {
+        const slotNum = Number(e.key);
         const sq = st.activeLoadout.squads.find((s) => s.id === slotNum);
-        if (sq) st.onDeploySquad(sq.id);
-        return;
-      }
-
-      if (e.key >= '1' && e.key <= '9') {
-        const unitIdx = Number(e.key) - 1;
-        const unit = st.deployableUnits[unitIdx];
-        if (unit && st.resCurrent >= unit.resourceCost && st.shipCount + 1 <= st.shipCap) {
-          st.onDeployUnit(unit.unitClass);
+        if (!sq || sq.units.length === 0) return;
+        const cost = st.config
+          ? computeSPASquadCost(sq, st.config.units, st.config.ruleset.squadCostMultiplier)
+          : 0;
+        if (cost > 0 && st.resCurrent >= cost && st.shipCount + sq.units.length <= st.shipCap) {
+          st.onDeploySquad(sq.id);
         }
       }
     };
@@ -144,12 +114,126 @@ export const ArenaDeployDeck: React.FC<ArenaDeployDeckProps> = React.memo(({
   const timerStr = `${mins}:${secs < 10 ? `0${secs}` : secs}`;
   const timerUrgent = hasTimeLimit && displaySec <= 30;
 
+  const renderSquadStack = (slotIds: readonly number[], battalionLabel: string, isBlackBordered: boolean) => (
+    <div className="flex-1 min-w-0 flex flex-col gap-1">
+      <div className="flex items-center justify-between px-1">
+        <span className="text-[9px] font-mono font-bold uppercase tracking-[0.14em] text-slate-400">
+          {battalionLabel}
+        </span>
+        <span className="text-[8px] font-mono uppercase text-slate-500">
+          {isBlackBordered ? 'Keys 5–8' : 'Keys 1–4'}
+        </span>
+      </div>
+      {slotIds.map((slotNum) => {
+        const sq = activeLoadout?.squads.find((s) => s.id === slotNum);
+        const color = SQUAD_COLORS[slotNum] || SQUAD_COLORS[0];
+
+        if (!sq || sq.units.length === 0) {
+          return (
+            <div
+              key={slotNum}
+              className={`h-8 px-2.5 rounded-lg bg-white/[0.02] opacity-40 flex items-center justify-between gap-2 text-[10px] font-mono ${
+                isBlackBordered
+                  ? 'border-2 border-black ring-1 ring-white/10'
+                  : 'border border-dashed border-white/[0.09]'
+              }`}
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <span
+                  className={`w-5 h-5 rounded flex items-center justify-center text-[10px] font-extrabold text-slate-950 shrink-0 ${
+                    isBlackBordered ? 'border-2 border-black ring-1 ring-white/30' : ''
+                  }`}
+                  style={{ backgroundColor: `${color.hex}66` }}
+                >
+                  {slotNum}
+                </span>
+                <span className="text-slate-500 truncate">Squad {slotNum} · Empty</span>
+              </div>
+              <span className="text-slate-600">—</span>
+            </div>
+          );
+        }
+
+        const cost = config
+          ? computeSPASquadCost(sq, config.units, config.ruleset.squadCostMultiplier)
+          : 0;
+        const capBlocked = shipCount + sq.units.length > shipCap;
+        const affordable = canCommand && cost > 0 && resCurrent >= cost && !capBlocked;
+
+        return (
+          <button
+            key={slotNum}
+            type="button"
+            disabled={!affordable}
+            onClick={() => onDeploySquad(sq.id)}
+            title={`[Key ${slotNum}] ${sq.name} (${sq.units.length} ships · ${sq.formation} · ${sq.doctrine}) — $${cost}${
+              capBlocked ? ' [Fleet Cap Reached]' : ''
+            }`}
+            className={`h-8 px-2.5 rounded-lg flex items-center justify-between gap-2 transition cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed hover:brightness-125 ${
+              isBlackBordered
+                ? 'border-2 border-black ring-1'
+                : 'border'
+            }`}
+            style={{
+              backgroundColor: `${color.hex}22`,
+              borderColor: isBlackBordered
+                ? '#000000'
+                : affordable
+                ? `${color.hex}cc`
+                : `${color.hex}44`,
+              boxShadow: isBlackBordered
+                ? `inset 0 0 0 1px ${affordable ? color.hex : `${color.hex}55`}`
+                : undefined,
+            }}
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <span
+                className={`w-5 h-5 rounded flex items-center justify-center text-[10px] font-mono font-extrabold text-slate-950 shrink-0 ${
+                  isBlackBordered ? 'border-2 border-black ring-1 ring-white/45' : ''
+                }`}
+                style={{ backgroundColor: color.hex }}
+              >
+                {slotNum}
+              </span>
+              <span className="font-display text-xs font-bold uppercase tracking-wide text-white truncate">
+                {sq.name}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              {/* Compact squad ship roster silhouettes */}
+              <div className="hidden sm:flex items-center gap-0.5">
+                {sq.units.map((cls, i) => {
+                  const sprite = getUnitSpriteUrl(cls);
+                  return sprite ? (
+                    <img
+                      key={`${cls}-${i}`}
+                      src={sprite}
+                      alt={cls}
+                      className="w-4 h-4 object-contain opacity-90"
+                      draggable={false}
+                    />
+                  ) : (
+                    <IconShield key={`${cls}-${i}`} size={11} className="text-cyan-300" />
+                  );
+                })}
+              </div>
+              <span className="font-mono text-[11px] font-bold text-amber-300 min-w-[44px] text-right">
+                ${cost}
+              </span>
+            </div>
+          </button>
+        );
+      })}
+    </div>
+  );
+
   return (
     <div className="relative w-full shrink-0 bg-[#070b15]/96 border-t border-white/[0.09] px-4 py-2 text-slate-100 select-none z-30 shadow-[0_-12px_36px_rgba(0,0,0,0.55)]">
       <div className="pointer-events-none absolute top-0 left-0 right-0 h-[1px] bg-gradient-to-r from-cyan-400/35 via-amber-400/40 to-cyan-400/35" />
 
       {/* Pinned Top Status Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-2">
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-1.5">
         <div className="flex items-center gap-2.5 text-[11px] font-mono">
           <span
             className={`inline-block w-2 h-2 rounded-full ${
@@ -270,127 +354,13 @@ export const ArenaDeployDeck: React.FC<ArenaDeployDeckProps> = React.memo(({
         </div>
       </div>
 
-      {/* Main Deck: 4 Vertical Squad Pills (Left) + Compact Unit Squares Grid (Right) */}
-      <div className="flex items-stretch gap-3">
-        {/* Left: 4 Layered Squad Pills */}
-        <div className="w-52 shrink-0 flex flex-col justify-between gap-1">
-          {SQUAD_SLOTS.map((slotNum, idx) => {
-            const sq = activeLoadout?.squads.find((s) => s.id === slotNum);
-            const color = SQUAD_COLORS[slotNum] || SQUAD_COLORS[0];
-            const hotkey = SQUAD_KEYS[idx];
-
-            if (!sq) {
-              return (
-                <div
-                  key={slotNum}
-                  className="h-7 px-2.5 rounded-full border border-dashed border-white/[0.09] bg-white/[0.02] opacity-40 flex items-center justify-between gap-2 text-[10px] font-mono"
-                >
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <span className="px-1 rounded bg-white/10 text-[9px] font-bold text-slate-400">
-                      {hotkey}
-                    </span>
-                    <span className="text-slate-500 truncate">Squad {slotNum}</span>
-                  </div>
-                  <span className="text-slate-600">—</span>
-                </div>
-              );
-            }
-
-            const cost = config
-              ? computeSPASquadCost(sq, config.units, config.ruleset.squadCostMultiplier)
-              : 0;
-            const capBlocked = shipCount + sq.units.length > shipCap;
-            const affordable = canCommand && cost > 0 && resCurrent >= cost && !capBlocked;
-
-            return (
-              <button
-                key={slotNum}
-                type="button"
-                disabled={!affordable}
-                onClick={() => onDeploySquad(sq.id)}
-                title={`${sq.name} (${sq.units.length} ships · ${sq.formation} · ${sq.doctrine}) — $${cost}${
-                  capBlocked ? ' [Fleet Cap Reached]' : ''
-                }`}
-                className="h-7 px-2.5 rounded-full border flex items-center justify-between gap-2 transition cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed hover:brightness-125"
-                style={{
-                  backgroundColor: `${color.hex}24`,
-                  borderColor: affordable ? `${color.hex}bb` : `${color.hex}44`,
-                }}
-              >
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <span
-                    className="px-1 rounded text-[9px] font-mono font-bold text-slate-950 shrink-0"
-                    style={{ backgroundColor: color.hex }}
-                  >
-                    {hotkey}
-                  </span>
-                  <span className="font-display text-[11px] font-bold uppercase tracking-wide text-white truncate">
-                    {sq.name}
-                  </span>
-                </div>
-                <span className="font-mono text-[10px] font-bold text-amber-300 shrink-0">
-                  ${cost}
-                </span>
-              </button>
-            );
-          })}
+      {/* Main Squad-Only Deck: Two 4-Stacks Side-by-Side (Battalion I [1–4] | Battalion II [5–8]) */}
+      {mySeat && (
+        <div className="max-w-4xl mx-auto grid grid-cols-2 gap-3">
+          {renderSquadStack(BATTALION_1_SQUAD_IDS, 'Battalion I', false)}
+          {renderSquadStack(BATTALION_2_SQUAD_IDS, 'Battalion II', true)}
         </div>
-
-        {/* Right: Compact 2-Row Grid of All Enabled Arena Units (1–9 Hotkeys) */}
-        <div className="flex-1 min-w-0 overflow-x-auto casino-scroll">
-          <div className="grid grid-rows-2 grid-flow-col auto-cols-[minmax(82px,1fr)] gap-1.5 h-full">
-            {deployableUnits.map((cfg, idx) => {
-              const cost = cfg.resourceCost;
-              const capBlocked = shipCount + 1 > shipCap;
-              const affordable = canCommand && resCurrent >= cost && !capBlocked;
-              const sprite = getUnitSpriteUrl(cfg.unitClass);
-              const label = cfg.displayName || formatUnitClassName(cfg.unitClass);
-              const accentHex = cfg.isHarvester ? '#34d399' : seatColor;
-              const hotkeyLabel = idx < 9 ? String(idx + 1) : null;
-
-              return (
-                <button
-                  key={cfg.unitClass}
-                  type="button"
-                  disabled={!affordable}
-                  onClick={() => onDeployUnit(cfg.unitClass)}
-                  title={`${label} (${cfg.weightClass}W · ${cfg.roleTag}) — $${cost} · HP ${cfg.shieldBase}/${cfg.hullBase}${
-                    hotkeyLabel ? ` [Key ${hotkeyLabel}]` : ''
-                  }${capBlocked ? ' [Fleet Cap Reached]' : ''}`}
-                  className="relative h-[60px] px-1.5 py-1 rounded-lg border bg-white/[0.03] hover:bg-white/[0.09] disabled:opacity-35 disabled:cursor-not-allowed flex flex-col items-center justify-between transition cursor-pointer"
-                  style={{
-                    borderColor: affordable ? `${accentHex}77` : 'rgba(255,255,255,0.08)',
-                  }}
-                >
-                  {hotkeyLabel && (
-                    <span className="absolute top-0.5 left-1 text-[8px] font-mono font-bold text-slate-400">
-                      {hotkeyLabel}
-                    </span>
-                  )}
-                  <div className="w-6 h-6 flex items-center justify-center shrink-0">
-                    {sprite ? (
-                      <img
-                        src={sprite}
-                        alt={label}
-                        className="w-6 h-6 object-contain"
-                        draggable={false}
-                      />
-                    ) : (
-                      <IconShield size={14} className="text-cyan-300" />
-                    )}
-                  </div>
-                  <span className="font-display text-[9px] font-bold uppercase tracking-tight text-slate-100 leading-none truncate w-full text-center">
-                    {label}
-                  </span>
-                  <span className="font-mono text-[9px] font-bold leading-none text-amber-300">
-                    ${cost}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      </div>
+      )}
     </div>
   );
 });

@@ -170,7 +170,9 @@ export class PostProcessPipeline {
     bloomIntensity: number,
     distortPosRad: Float32Array,
     distortParams: Float32Array,
-    distortCount: number
+    distortCount: number,
+    scissor?: { x: number; y: number; w: number; h: number } | null,
+    clearRgb?: [number, number, number]
   ): void {
     if (
       !this.ready ||
@@ -185,6 +187,7 @@ export class PostProcessPipeline {
       return;
     }
 
+    gl.disable(gl.SCISSOR_TEST);
     gl.bindVertexArray(quadVAO);
     gl.disable(gl.BLEND);
     gl.activeTexture(gl.TEXTURE0);
@@ -256,6 +259,16 @@ export class PostProcessPipeline {
     // 2. Final Composite to Screen (Distortion Refraction + Bloom + Soft Filmic Tone Mapping)
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, this.pixelW, this.pixelH);
+    if (scissor) {
+      gl.disable(gl.SCISSOR_TEST);
+      const r = clearRgb ? clearRgb[0] : 0.02;
+      const g = clearRgb ? clearRgb[1] : 0.031;
+      const b = clearRgb ? clearRgb[2] : 0.067;
+      gl.clearColor(r, g, b, 1.0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.enable(gl.SCISSOR_TEST);
+      gl.scissor(scissor.x, scissor.y, scissor.w, scissor.h);
+    }
     gl.useProgram(this.compositeProg);
 
     gl.activeTexture(gl.TEXTURE0);
@@ -275,6 +288,9 @@ export class PostProcessPipeline {
     }
 
     gl.drawArrays(gl.TRIANGLES, 0, 6);
+    if (scissor) {
+      gl.disable(gl.SCISSOR_TEST);
+    }
     gl.bindVertexArray(null);
   }
 

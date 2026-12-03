@@ -30,8 +30,8 @@ export const NewMapModal: React.FC<NewMapModalProps> = ({
   if (!isOpen) return null;
 
   const isArena = selectedType === 'arena';
-  const safeSpaW = Math.max(800, Math.round(spaArenaWidth || 2400));
-  const safeSpaH = Math.max(600, Math.round(spaArenaHeight || 1350));
+  const safeSpaW = Math.max(800, Math.round(spaArenaWidth || spaArenaHeight || 2400));
+  const safeSpaH = safeSpaW;
 
   return (
     <div
