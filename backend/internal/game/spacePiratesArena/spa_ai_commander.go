@@ -18,7 +18,28 @@ func (r *ArenaRoom) effectiveDeployProfile(seat *Seat) models.AIDeployProfile {
 	return models.DefaultAIDeployProfile()
 }
 
-// stepAICommanders executes strategic squad-only deployment decisions for all AI-controlled seats.
+func (r *ArenaRoom) effectiveFlagshipNavConfig(seat *Seat) models.AIFlagshipNavConfig {
+	if seat.AIFlagshipNavConfig != nil {
+		return models.NormalizeAIFlagshipNavConfig(*seat.AIFlagshipNavConfig)
+	}
+	return models.DefaultAIFlagshipNavConfig()
+}
+
+func parseFlagshipNavMode(raw string) SpacePiratesArena.FlagshipNavMode {
+	switch raw {
+	case "advance":
+		return SpacePiratesArena.FlagshipNavModeAdvance
+	case "support":
+		return SpacePiratesArena.FlagshipNavModeSupport
+	case "evade":
+		return SpacePiratesArena.FlagshipNavModeEvade
+	default:
+		return SpacePiratesArena.FlagshipNavModeHold
+	}
+}
+
+// stepAICommanders executes strategic squad-only deployment decisions and Flagship Battle
+// telemetry-driven nav transitions for all AI-controlled seats.
 // 100% fair economy: AI commanders spend strictly from seat.ResourceCurrent and respect MaxActiveUnitsPerSeat.
 func (r *ArenaRoom) stepAICommanders() {
 	for i := 0; i < MaxSeats; i++ {
@@ -26,6 +47,12 @@ func (r *ArenaRoom) stepAICommanders() {
 		if !seat.Occupied || seat.Kind != SpacePiratesArena.SeatKindAI || seat.Eliminated {
 			continue
 		}
+
+		// Evaluate Flagship Battle telemetry triggers on per-commander cadence (with immediate emergency EVADE)
+		if r.skirmishMode == SpacePiratesArena.SkirmishModeFlagshipBattle && seat.BaseAlive {
+			r.stepAIFlagshipNavLocked(int8(i), seat)
+		}
+
 		if r.tick < seat.NextAIDecision || seat.DeployCooldown > 0 {
 			continue
 		}
@@ -38,6 +65,164 @@ func (r *ArenaRoom) stepAICommanders() {
 		seat.NextAIDecision = r.tick + interval
 
 		r.decideAIDeploy(int8(i), profile)
+	}
+}
+
+// stepAIFlagshipNavLocked evaluates live match telemetry against an AI Commander's
+// configured AIFlagshipNavConfig to transition deterministically between HOLD / ADVANCE / SUPPORT / EVADE.
+func (r *ArenaRoom) stepAIFlagshipNavLocked(seatIdx int8, seat *Seat) {
+	flagship := r.units[seat.BaseUnitID]
+	if flagship == nil || flagship.IsDestroyed || flagship.Speed <= 0 {
+		return
+	}
+
+	cfg := r.effectiveFlagshipNavConfig(seat)
+	evalTicks := uint64(math.Round(cfg.EvalIntervalSec * TickRateHz))
+	if evalTicks < 15 {
+		evalTicks = 15
+	}
+
+	shieldPct := 100.0
+	if flagship.ShieldBase > 0 {
+		shieldPct = (flagship.UnifiedShield / flagship.ShieldBase) * 100.0
+	}
+	hullPct := 100.0
+	if flagship.HullBase > 0 {
+		hullPct = (flagship.UnifiedHull / flagship.HullBase) * 100.0
+	}
+
+	evadeTriggered := (cfg.EvadeShieldPct > 0 && shieldPct <= float64(cfg.EvadeShieldPct)) ||
+		(cfg.EvadeHullPct > 0 && hullPct <= float64(cfg.EvadeHullPct))
+
+	// Emergency EVADE interrupts immediately on critical vitals regardless of cadence or hold cooldown
+	if evadeTriggered && seat.FlagshipNavMode != SpacePiratesArena.FlagshipNavModeEvade {
+		seat.FlagshipNavMode = SpacePiratesArena.FlagshipNavModeEvade
+		seat.NavStanceSinceTick = r.tick
+		seat.NextNavEvalTick = r.tick + evalTicks
+		r.stateDirty = true
+		return
+	}
+
+	if r.tick < seat.NextNavEvalTick {
+		return
+	}
+	seat.NextNavEvalTick = r.tick + evalTicks
+
+	// EVADE hysteresis: stay in EVADE until shields recover to reengage threshold (and hull is above critical)
+	if seat.FlagshipNavMode == SpacePiratesArena.FlagshipNavModeEvade {
+		hullRecovered := cfg.EvadeHullPct == 0 || hullPct > float64(cfg.EvadeHullPct)
+		if shieldPct < float64(cfg.ReengageShieldPct) || !hullRecovered {
+			return
+		}
+	}
+
+	// Respect minHoldSec hysteresis for non-emergency stance switches
+	minHoldTicks := uint64(math.Round(cfg.MinHoldSec * TickRateHz))
+	if r.tick < seat.NavStanceSinceTick+minHoldTicks {
+		return
+	}
+
+	// Gather live battle telemetry in a single allocation-free pass over r.units
+	escortRadius := math.Max(420.0, flagship.RallyAuraRadius*1.4)
+	escortRadiusSq := escortRadius * escortRadius
+	weaponRange := flagship.ProjectileRange
+	if weaponRange <= 0 {
+		weaponRange = baseAggroRange
+	}
+	weaponRangeSq := weaponRange * weaponRange
+
+	harvesterUnderFire := false
+	hasAnyFriendlyUnit := false
+	nearbyFriendlyEscorts := 0
+	myFleetPower := 0.0
+	enemyFleetPower := 0.0
+	hasEnemyFlagship := false
+	minEnemyFlagshipHullPct := 100.0
+	enemyInRange := false
+
+	for _, u := range r.units {
+		if u == nil || u.IsDestroyed {
+			continue
+		}
+		if u.SeatIndex == seatIdx {
+			if u.IsBase {
+				continue
+			}
+			hasAnyFriendlyUnit = true
+			if u.IsHarvester {
+				if u.LastAttackedTick > 0 && r.tick <= u.LastAttackedTick+3*TickRateHz {
+					harvesterUnderFire = true
+				}
+				continue
+			}
+			w := float64(u.WeightClass)
+			if w < 1 {
+				w = 1
+			}
+			myFleetPower += w
+			dx := u.Pos.X - flagship.Pos.X
+			dy := u.Pos.Y - flagship.Pos.Y
+			if dx*dx+dy*dy <= escortRadiusSq {
+				nearbyFriendlyEscorts++
+			}
+		} else {
+			if u.IsStealthed {
+				continue
+			}
+			dx := u.Pos.X - flagship.Pos.X
+			dy := u.Pos.Y - flagship.Pos.Y
+			if dx*dx+dy*dy <= weaponRangeSq {
+				enemyInRange = true
+			}
+			if u.IsBase {
+				hasEnemyFlagship = true
+				if u.HullBase > 0 {
+					eh := (u.UnifiedHull / u.HullBase) * 100.0
+					if eh < minEnemyFlagshipHullPct {
+						minEnemyFlagshipHullPct = eh
+					}
+				}
+				continue
+			}
+			if !u.IsHarvester {
+				w := float64(u.WeightClass)
+				if w < 1 {
+					w = 1
+				}
+				enemyFleetPower += w
+			}
+		}
+	}
+
+	fleetPowerRatio := myFleetPower
+	if enemyFleetPower > 0 {
+		fleetPowerRatio = myFleetPower / enemyFleetPower
+	}
+	var matchElapsedSec int
+	if r.tick > r.matchStartTick {
+		matchElapsedSec = int((r.tick - r.matchStartTick) / TickRateHz)
+	}
+
+	// Deterministic priority evaluation: EVADE -> SUPPORT -> ADVANCE -> HOLD Guard -> Default
+	desired := parseFlagshipNavMode(cfg.DefaultStance)
+	switch {
+	case evadeTriggered:
+		desired = SpacePiratesArena.FlagshipNavModeEvade
+	case (cfg.SupportHarvesterUnderFire && harvesterUnderFire) ||
+		(cfg.SupportMinFriendlyEscorts > 0 && hasAnyFriendlyUnit && nearbyFriendlyEscorts < cfg.SupportMinFriendlyEscorts):
+		desired = SpacePiratesArena.FlagshipNavModeSupport
+	case (cfg.AdvanceEnemyFlagshipHullPct > 0 && hasEnemyFlagship && minEnemyFlagshipHullPct <= float64(cfg.AdvanceEnemyFlagshipHullPct)) ||
+		(cfg.AdvanceFleetPowerRatio > 0 && myFleetPower > 0 && fleetPowerRatio >= cfg.AdvanceFleetPowerRatio) ||
+		(cfg.AdvanceAfterMatchSec > 0 && matchElapsedSec >= cfg.AdvanceAfterMatchSec):
+		desired = SpacePiratesArena.FlagshipNavModeAdvance
+	case cfg.HoldWhenEnemyInRange && enemyInRange:
+		desired = SpacePiratesArena.FlagshipNavModeHold
+	}
+
+	if desired != seat.FlagshipNavMode {
+		seat.FlagshipNavMode = desired
+		seat.NavStanceSinceTick = r.tick
+		r.stateDirty = true
 	}
 }
 

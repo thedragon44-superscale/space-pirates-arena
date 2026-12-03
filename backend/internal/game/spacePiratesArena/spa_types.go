@@ -43,9 +43,12 @@ type Seat struct {
 	AICommanderID       int
 	CharacterID         int
 	AIDeployProfile     *models.AIDeployProfile
+	AIFlagshipNavConfig *models.AIFlagshipNavConfig
 	AISquadCursor       int
 	AIOpeningIndex      int
 	AISquadReadyTick    [8]uint64
+	NextNavEvalTick     uint64
+	NavStanceSinceTick  uint64
 	LoadoutSlot         uint8
 	Loadout             models.SPAPlayerLoadout
 	ResourceCurrent     int32

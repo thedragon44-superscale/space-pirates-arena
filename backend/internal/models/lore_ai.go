@@ -210,18 +210,120 @@ func NormalizeAIDeployProfile(p AIDeployProfile) AIDeployProfile {
 	return p
 }
 
+// AIFlagshipNavConfig defines data-driven telemetry triggers for an AI Commander's Flagship Battle nav stance
+// ("hold", "advance", "support", "evade").
+type AIFlagshipNavConfig struct {
+	DefaultStance               string  `json:"defaultStance"`               // "hold", "advance", "support", "evade"
+	EvalIntervalSec             float64 `json:"evalIntervalSec"`             // Evaluation cadence in seconds (0.25..10.0)
+	MinHoldSec                  float64 `json:"minHoldSec"`                  // Minimum hold time before non-emergency stance switch (0.5..15.0)
+	EvadeShieldPct              int     `json:"evadeShieldPct"`              // Enter EVADE when flagship shield % <= this (0 = disabled, 0..95)
+	EvadeHullPct                int     `json:"evadeHullPct"`                // Enter EVADE when flagship hull % <= this (0 = disabled, 0..95)
+	ReengageShieldPct           int     `json:"reengageShieldPct"`           // Hysteresis: remain in EVADE until shield % >= this (10..100)
+	SupportHarvesterUnderFire   bool    `json:"supportHarvesterUnderFire"`   // Switch to SUPPORT when a friendly harvester takes fire
+	SupportMinFriendlyEscorts   int     `json:"supportMinFriendlyEscorts"`   // Switch to SUPPORT when nearby friendly escorts < N (0 = disabled, 0..10)
+	AdvanceFleetPowerRatio      float64 `json:"advanceFleetPowerRatio"`      // Push ADVANCE when friendly/enemy fleet power ratio >= X (0 = disabled, 0..3.0)
+	AdvanceEnemyFlagshipHullPct int     `json:"advanceEnemyFlagshipHullPct"` // Push ADVANCE when enemy flagship hull % <= X (0 = disabled, 0..100)
+	AdvanceAfterMatchSec        int     `json:"advanceAfterMatchSec"`        // Timed aggression: push ADVANCE once elapsed sec >= N (0 = disabled, 0..600)
+	HoldWhenEnemyInRange        bool    `json:"holdWhenEnemyInRange"`        // Anchor in HOLD when enemy is in weapon range & no higher rule overrides
+}
+
+// DefaultAIFlagshipNavConfig returns a balanced Flagship Battle telemetry trigger profile.
+func DefaultAIFlagshipNavConfig() AIFlagshipNavConfig {
+	return AIFlagshipNavConfig{
+		DefaultStance:               "hold",
+		EvalIntervalSec:             0.5,
+		MinHoldSec:                  2.5,
+		EvadeShieldPct:              25,
+		EvadeHullPct:                60,
+		ReengageShieldPct:           65,
+		SupportHarvesterUnderFire:   true,
+		SupportMinFriendlyEscorts:   1,
+		AdvanceFleetPowerRatio:      1.15,
+		AdvanceEnemyFlagshipHullPct: 45,
+		AdvanceAfterMatchSec:        120,
+		HoldWhenEnemyInRange:        true,
+	}
+}
+
+// NormalizeAIFlagshipNavConfig clamps and fills defaults on an AIFlagshipNavConfig.
+func NormalizeAIFlagshipNavConfig(cfg AIFlagshipNavConfig) AIFlagshipNavConfig {
+	def := DefaultAIFlagshipNavConfig()
+	switch cfg.DefaultStance {
+	case "hold", "advance", "support", "evade":
+	default:
+		cfg.DefaultStance = def.DefaultStance
+	}
+	if cfg.EvalIntervalSec <= 0 {
+		cfg.EvalIntervalSec = def.EvalIntervalSec
+	} else if cfg.EvalIntervalSec < 0.25 {
+		cfg.EvalIntervalSec = 0.25
+	} else if cfg.EvalIntervalSec > 10.0 {
+		cfg.EvalIntervalSec = 10.0
+	}
+	if cfg.MinHoldSec <= 0 {
+		cfg.MinHoldSec = def.MinHoldSec
+	} else if cfg.MinHoldSec < 0.5 {
+		cfg.MinHoldSec = 0.5
+	} else if cfg.MinHoldSec > 15.0 {
+		cfg.MinHoldSec = 15.0
+	}
+	if cfg.EvadeShieldPct < 0 {
+		cfg.EvadeShieldPct = 0
+	} else if cfg.EvadeShieldPct > 95 {
+		cfg.EvadeShieldPct = 95
+	}
+	if cfg.EvadeHullPct < 0 {
+		cfg.EvadeHullPct = 0
+	} else if cfg.EvadeHullPct > 95 {
+		cfg.EvadeHullPct = 95
+	}
+	if cfg.ReengageShieldPct < 10 {
+		cfg.ReengageShieldPct = def.ReengageShieldPct
+	} else if cfg.ReengageShieldPct > 100 {
+		cfg.ReengageShieldPct = 100
+	}
+	if cfg.EvadeShieldPct > 0 && cfg.ReengageShieldPct < cfg.EvadeShieldPct+10 {
+		cfg.ReengageShieldPct = cfg.EvadeShieldPct + 10
+		if cfg.ReengageShieldPct > 100 {
+			cfg.ReengageShieldPct = 100
+		}
+	}
+	if cfg.SupportMinFriendlyEscorts < 0 {
+		cfg.SupportMinFriendlyEscorts = 0
+	} else if cfg.SupportMinFriendlyEscorts > 10 {
+		cfg.SupportMinFriendlyEscorts = 10
+	}
+	if cfg.AdvanceFleetPowerRatio < 0 {
+		cfg.AdvanceFleetPowerRatio = 0
+	} else if cfg.AdvanceFleetPowerRatio > 3.0 {
+		cfg.AdvanceFleetPowerRatio = 3.0
+	}
+	if cfg.AdvanceEnemyFlagshipHullPct < 0 {
+		cfg.AdvanceEnemyFlagshipHullPct = 0
+	} else if cfg.AdvanceEnemyFlagshipHullPct > 100 {
+		cfg.AdvanceEnemyFlagshipHullPct = 100
+	}
+	if cfg.AdvanceAfterMatchSec < 0 {
+		cfg.AdvanceAfterMatchSec = 0
+	} else if cfg.AdvanceAfterMatchSec > 600 {
+		cfg.AdvanceAfterMatchSec = 600
+	}
+	return cfg
+}
+
 // SPAAICommander mirrors a named AI Naval Commander in spa_ai_commanders with hydrated lore labels.
 type SPAAICommander struct {
-	CommanderID     int             `json:"commanderId"`
-	NavyID          int             `json:"navyId"`
-	RankID          int             `json:"rankId"`
-	Name            string          `json:"name"`
-	Callsign        string          `json:"callsign"`
-	Bio             string          `json:"bio"`
-	IndividualUnits []string        `json:"individualUnits"`
-	Squads          []SPASquadComp  `json:"squads"`
-	DeployProfile   AIDeployProfile `json:"deployProfile"`
-	IsEnabled       bool            `json:"isEnabled"`
+	CommanderID       int                 `json:"commanderId"`
+	NavyID            int                 `json:"navyId"`
+	RankID            int                 `json:"rankId"`
+	Name              string              `json:"name"`
+	Callsign          string              `json:"callsign"`
+	Bio               string              `json:"bio"`
+	IndividualUnits   []string            `json:"individualUnits"`
+	Squads            []SPASquadComp      `json:"squads"`
+	DeployProfile     AIDeployProfile     `json:"deployProfile"`
+	FlagshipNavConfig AIFlagshipNavConfig `json:"flagshipNavConfig"`
+	IsEnabled         bool                `json:"isEnabled"`
 	CreatedAt       time.Time       `json:"createdAt"`
 	UpdatedAt       time.Time       `json:"updatedAt"`
 

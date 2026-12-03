@@ -883,6 +883,104 @@ func TestFlagshipNavModesSupportEvadeCoverAndLiveDeployment(t *testing.T) {
 	}
 }
 
+func TestAICommanderFlagshipNavTelemetryTriggers(t *testing.T) {
+	cfg := testConfig()
+	cfg.Units["flagship"] = models.SPAUnitConfig{
+		UnitClass: "flagship", DisplayName: "Command Flagship", WeightClass: 9,
+		IsBase: true, UnifiedVitals: true, IsCommandShip: true,
+		AIBehavior: "flagship_hold", ProjType: "laser", CanFire: true,
+		ShieldBase: 10000, HullBase: 14000, Speed: 1.8, TurnRate: 0.08,
+		DamagePerShot: 55, MaxCooldown: 16, ProjectileSpeed: 24, ProjectileRange: 460, OptimalRange: 340,
+		RallyAuraRadius: 320, IsEnabled: true,
+	}
+
+	r := NewArenaRoom("ai-nav-telemetry-room", "pve", cfg)
+	r.mu.Lock()
+	r.skirmishMode = SpacePiratesArena.SkirmishModeFlagshipBattle
+	r.world.Env.Objects = nil
+	r.configureAISeatWithCharacterLocked(0, "", 0, 0)
+	r.configureAISeatWithCharacterLocked(1, "", 0, 0)
+
+	navCfg := models.AIFlagshipNavConfig{
+		DefaultStance:               "hold",
+		EvalIntervalSec:             0.5,
+		MinHoldSec:                  1.0,
+		EvadeShieldPct:              30,
+		EvadeHullPct:                50,
+		ReengageShieldPct:           70,
+		SupportHarvesterUnderFire:   true,
+		SupportMinFriendlyEscorts:   0,
+		AdvanceFleetPowerRatio:      1.2,
+		AdvanceEnemyFlagshipHullPct: 40,
+		AdvanceAfterMatchSec:        90,
+		HoldWhenEnemyInRange:        true,
+	}
+	r.seats[0].AIFlagshipNavConfig = &navCfg
+	r.startMatchLocked()
+
+	flag0 := r.units[r.seats[0].BaseUnitID]
+	flag1 := r.units[r.seats[1].BaseUnitID]
+	if flag0 == nil || flag1 == nil {
+		r.mu.Unlock()
+		t.Fatal("expected both AI flagships to spawn")
+	}
+
+	// 1. Starts in configured DefaultStance (Hold)
+	if r.seats[0].FlagshipNavMode != SpacePiratesArena.FlagshipNavModeHold {
+		r.mu.Unlock()
+		t.Fatalf("expected initial Hold stance, got %v", r.seats[0].FlagshipNavMode)
+	}
+
+	// 2. Emergency EVADE interrupts immediately when shield <= 30% (even before evalIntervalSec)
+	r.tick = 10
+	flag0.UnifiedShield = 2500 // 25% <= 30%
+	r.stepAIFlagshipNavLocked(0, &r.seats[0])
+	if r.seats[0].FlagshipNavMode != SpacePiratesArena.FlagshipNavModeEvade {
+		r.mu.Unlock()
+		t.Fatalf("expected immediate emergency EVADE at 25%% shield, got %v", r.seats[0].FlagshipNavMode)
+	}
+
+	// 3. EVADE hysteresis keeps flagship in EVADE at 55% shield (< ReengageShieldPct 70%)
+	r.tick = 200
+	flag0.UnifiedShield = 5500 // 55%
+	r.stepAIFlagshipNavLocked(0, &r.seats[0])
+	if r.seats[0].FlagshipNavMode != SpacePiratesArena.FlagshipNavModeEvade {
+		r.mu.Unlock()
+		t.Fatalf("expected hysteresis to keep EVADE at 55%% shield (< 70%%), got %v", r.seats[0].FlagshipNavMode)
+	}
+
+	// 4. Shield recovers >= 70% + friendly harvester under fire -> switches to SUPPORT
+	harv := r.spawnUnitLocked(0, "mining_barge", Vec2{X: 900, Y: 900}, 0, 0, false, "", "", 0)
+	r.tick = 400
+	flag0.UnifiedShield = 8000 // 80% >= 70%
+	harv.LastAttackedTick = r.tick - 10
+	r.stepAIFlagshipNavLocked(0, &r.seats[0])
+	if r.seats[0].FlagshipNavMode != SpacePiratesArena.FlagshipNavModeSupport {
+		r.mu.Unlock()
+		t.Fatalf("expected SUPPORT when harvester is under fire, got %v", r.seats[0].FlagshipNavMode)
+	}
+
+	// 5. Harvester safe + enemy flagship hull <= 40% -> switches to ADVANCE after minHoldSec
+	harv.LastAttackedTick = 0
+	flag1.UnifiedHull = flag1.HullBase * 0.35 // 35% <= 40%
+	r.tick = 600
+	r.stepAIFlagshipNavLocked(0, &r.seats[0])
+	if r.seats[0].FlagshipNavMode != SpacePiratesArena.FlagshipNavModeAdvance {
+		r.mu.Unlock()
+		t.Fatalf("expected ADVANCE when enemy flagship hull <= 40%%, got %v", r.seats[0].FlagshipNavMode)
+	}
+
+	// 6. Configurable evalIntervalSec gates non-emergency re-evaluation until NextNavEvalTick
+	flag1.UnifiedHull = flag1.HullBase // 100%
+	r.tick = 605                       // < NextNavEvalTick (600 + 30)
+	r.stepAIFlagshipNavLocked(0, &r.seats[0])
+	if r.seats[0].FlagshipNavMode != SpacePiratesArena.FlagshipNavModeAdvance {
+		r.mu.Unlock()
+		t.Fatalf("expected evalIntervalSec cadence to defer re-eval until tick 630, got %v", r.seats[0].FlagshipNavMode)
+	}
+	r.mu.Unlock()
+}
+
 func BenchmarkFullFleet4AI60HzTick(b *testing.B) {
 	cfg := testConfig()
 	r := NewArenaRoom("bench-room", "pve", cfg)

@@ -759,19 +759,21 @@ func (r *ArenaRoom) configureAISeatWithCharacterLocked(idx int8, presetKey strin
 	if commanderID > 0 {
 		if cmd, ok := db.GetSPAAICommander(commanderID); ok && cmd.IsEnabled {
 			prof := models.NormalizeAIDeployProfile(cmd.DeployProfile)
+			navCfg := models.NormalizeAIFlagshipNavConfig(cmd.FlagshipNavConfig)
 			resolvedCharID := characterID
 			if resolvedCharID <= 0 && r.barkArbiter != nil {
 				resolvedCharID = r.barkArbiter.ResolveCharacterIDForCommander(cmd.CommanderID)
 			}
 			s := Seat{
-				SeatIndex:       idx,
-				Kind:            SpacePiratesArena.SeatKindAI,
-				Occupied:        true,
-				AIDifficulty:    SpacePiratesArena.AIDifficultyTactician,
-				AICommanderID:   cmd.CommanderID,
-				CharacterID:     resolvedCharID,
-				AIDeployProfile: &prof,
-				Username:        cmd.DisplayLabel(),
+				SeatIndex:           idx,
+				Kind:                SpacePiratesArena.SeatKindAI,
+				Occupied:            true,
+				AIDifficulty:        SpacePiratesArena.AIDifficultyTactician,
+				AICommanderID:       cmd.CommanderID,
+				CharacterID:         resolvedCharID,
+				AIDeployProfile:     &prof,
+				AIFlagshipNavConfig: &navCfg,
+				Username:            cmd.DisplayLabel(),
 			}
 			loadout := db.CommanderToLoadout(cmd)
 			r.seats[idx] = s
@@ -923,6 +925,11 @@ func (r *ArenaRoom) beginRoundLocked(countdownSec int) bool {
 		s.Eliminated = false
 		s.EliminationReason = SpacePiratesArena.EliminationReasonNone
 		s.FlagshipNavMode = SpacePiratesArena.FlagshipNavModeHold
+		if r.skirmishMode == SpacePiratesArena.SkirmishModeFlagshipBattle && s.Kind == SpacePiratesArena.SeatKindAI {
+			s.FlagshipNavMode = parseFlagshipNavMode(r.effectiveFlagshipNavConfig(s).DefaultStance)
+		}
+		s.NextNavEvalTick = 0
+		s.NavStanceSinceTick = r.tick
 		s.TotalHarvested, s.TotalStolen, s.Kills, s.Losses = 0, 0, 0, 0
 		s.DeployCooldown = 0
 		s.Milestone75Sent, s.Milestone90Sent = false, false
@@ -1096,7 +1103,9 @@ func (r *ArenaRoom) handleRematch(client *arenaClient) {
 			r.applyLoadoutLocked(rs.idx, rs.slot, rs.loadout)
 		} else if rs.hasCmd && s.Kind == SpacePiratesArena.SeatKindAI {
 			prof := models.NormalizeAIDeployProfile(rs.cmd.DeployProfile)
+			navCfg := models.NormalizeAIFlagshipNavConfig(rs.cmd.FlagshipNavConfig)
 			s.AIDeployProfile = &prof
+			s.AIFlagshipNavConfig = &navCfg
 			s.Username = rs.cmd.DisplayLabel()
 			r.applyLoadoutLocked(rs.idx, 0, db.CommanderToLoadout(rs.cmd))
 		}

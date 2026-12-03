@@ -665,6 +665,23 @@ export interface AIDeployProfile {
   squadCooldownsSec: number[];
 }
 
+export type AIFlagshipNavStance = 'hold' | 'advance' | 'support' | 'evade';
+
+export interface AIFlagshipNavConfig {
+  defaultStance: AIFlagshipNavStance;
+  evalIntervalSec: number;
+  minHoldSec: number;
+  evadeShieldPct: number;
+  evadeHullPct: number;
+  reengageShieldPct: number;
+  supportHarvesterUnderFire: boolean;
+  supportMinFriendlyEscorts: number;
+  advanceFleetPowerRatio: number;
+  advanceEnemyFlagshipHullPct: number;
+  advanceAfterMatchSec: number;
+  holdWhenEnemyInRange: boolean;
+}
+
 export interface SPAAICommander {
   commanderId: number;
   navyId: number;
@@ -675,6 +692,7 @@ export interface SPAAICommander {
   individualUnits: string[];
   squads: SPASquadComp[];
   deployProfile: AIDeployProfile;
+  flagshipNavConfig?: AIFlagshipNavConfig;
   isEnabled: boolean;
   createdAt?: string;
   updatedAt?: string;
@@ -754,6 +772,139 @@ export function normalizeAIDeployProfile(raw?: Partial<AIDeployProfile> | null):
     squadCooldownsSec: cooldowns,
   };
 }
+
+export function defaultAIFlagshipNavConfig(): AIFlagshipNavConfig {
+  return {
+    defaultStance: 'hold',
+    evalIntervalSec: 0.5,
+    minHoldSec: 2.5,
+    evadeShieldPct: 25,
+    evadeHullPct: 60,
+    reengageShieldPct: 65,
+    supportHarvesterUnderFire: true,
+    supportMinFriendlyEscorts: 1,
+    advanceFleetPowerRatio: 1.15,
+    advanceEnemyFlagshipHullPct: 45,
+    advanceAfterMatchSec: 120,
+    holdWhenEnemyInRange: true,
+  };
+}
+
+export function normalizeAIFlagshipNavConfig(
+  raw?: Partial<AIFlagshipNavConfig> | null
+): AIFlagshipNavConfig {
+  const def = defaultAIFlagshipNavConfig();
+  const merged = { ...def, ...(raw || {}) };
+  const validStances: AIFlagshipNavStance[] = ['hold', 'advance', 'support', 'evade'];
+  const defaultStance = validStances.includes(merged.defaultStance)
+    ? merged.defaultStance
+    : def.defaultStance;
+  const evalIntervalSec = Number.isFinite(Number(merged.evalIntervalSec))
+    ? Math.max(0.25, Math.min(10, Number(merged.evalIntervalSec)))
+    : def.evalIntervalSec;
+  const minHoldSec = Number.isFinite(Number(merged.minHoldSec))
+    ? Math.max(0.5, Math.min(15, Number(merged.minHoldSec)))
+    : def.minHoldSec;
+  const evadeShieldPct = Number.isFinite(Number(merged.evadeShieldPct))
+    ? Math.max(0, Math.min(95, Math.round(Number(merged.evadeShieldPct))))
+    : def.evadeShieldPct;
+  const evadeHullPct = Number.isFinite(Number(merged.evadeHullPct))
+    ? Math.max(0, Math.min(95, Math.round(Number(merged.evadeHullPct))))
+    : def.evadeHullPct;
+  let reengageShieldPct = Number.isFinite(Number(merged.reengageShieldPct))
+    ? Math.max(10, Math.min(100, Math.round(Number(merged.reengageShieldPct))))
+    : def.reengageShieldPct;
+  if (evadeShieldPct > 0 && reengageShieldPct < evadeShieldPct + 10) {
+    reengageShieldPct = Math.min(100, evadeShieldPct + 10);
+  }
+  return {
+    defaultStance,
+    evalIntervalSec,
+    minHoldSec,
+    evadeShieldPct,
+    evadeHullPct,
+    reengageShieldPct,
+    supportHarvesterUnderFire: Boolean(merged.supportHarvesterUnderFire),
+    supportMinFriendlyEscorts: Math.max(
+      0,
+      Math.min(10, Math.round(Number(merged.supportMinFriendlyEscorts) || 0))
+    ),
+    advanceFleetPowerRatio: Math.max(
+      0,
+      Math.min(3, Number(merged.advanceFleetPowerRatio) || 0)
+    ),
+    advanceEnemyFlagshipHullPct: Math.max(
+      0,
+      Math.min(100, Math.round(Number(merged.advanceEnemyFlagshipHullPct) || 0))
+    ),
+    advanceAfterMatchSec: Math.max(
+      0,
+      Math.min(600, Math.round(Number(merged.advanceAfterMatchSec) || 0))
+    ),
+    holdWhenEnemyInRange: Boolean(merged.holdWhenEnemyInRange),
+  };
+}
+
+export const AI_FLAGSHIP_NAV_ARCHETYPES: Record<
+  string,
+  { label: string; config: AIFlagshipNavConfig }
+> = {
+  brawler: {
+    label: 'Aggressive Brawler',
+    config: {
+      defaultStance: 'advance',
+      evalIntervalSec: 0.4,
+      minHoldSec: 2.0,
+      evadeShieldPct: 20,
+      evadeHullPct: 45,
+      reengageShieldPct: 55,
+      supportHarvesterUnderFire: false,
+      supportMinFriendlyEscorts: 0,
+      advanceFleetPowerRatio: 0.95,
+      advanceEnemyFlagshipHullPct: 60,
+      advanceAfterMatchSec: 45,
+      holdWhenEnemyInRange: false,
+    },
+  },
+  guardian: {
+    label: 'Harvester Guardian',
+    config: {
+      defaultStance: 'support',
+      evalIntervalSec: 0.5,
+      minHoldSec: 2.5,
+      evadeShieldPct: 30,
+      evadeHullPct: 65,
+      reengageShieldPct: 70,
+      supportHarvesterUnderFire: true,
+      supportMinFriendlyEscorts: 2,
+      advanceFleetPowerRatio: 1.35,
+      advanceEnemyFlagshipHullPct: 40,
+      advanceAfterMatchSec: 150,
+      holdWhenEnemyInRange: true,
+    },
+  },
+  skirmisher: {
+    label: 'Cautious Skirmisher',
+    config: {
+      defaultStance: 'hold',
+      evalIntervalSec: 0.35,
+      minHoldSec: 2.0,
+      evadeShieldPct: 40,
+      evadeHullPct: 75,
+      reengageShieldPct: 80,
+      supportHarvesterUnderFire: true,
+      supportMinFriendlyEscorts: 2,
+      advanceFleetPowerRatio: 1.5,
+      advanceEnemyFlagshipHullPct: 35,
+      advanceAfterMatchSec: 180,
+      holdWhenEnemyInRange: true,
+    },
+  },
+  admiral: {
+    label: 'Balanced Admiral',
+    config: defaultAIFlagshipNavConfig(),
+  },
+};
 
 export async function fetchSPALoreAI(includeDisabled = false): Promise<LoreAISnapshot> {
   const qs = includeDisabled ? '?includeDisabled=true' : '';

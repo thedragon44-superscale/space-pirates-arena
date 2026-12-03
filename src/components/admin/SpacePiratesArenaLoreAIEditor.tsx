@@ -1,8 +1,11 @@
 // src/components/casino/admin/SpacePiratesArenaLoreAIEditor.tsx
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  AI_FLAGSHIP_NAV_ARCHETYPES,
   AIDeployProfile,
   AIDeployTempo,
+  AIFlagshipNavConfig,
+  AIFlagshipNavStance,
   AIOpeningDoctrine,
   AISquadRotation,
   LoreAISnapshot,
@@ -23,8 +26,10 @@ import {
   adminSaveSPAAICommander,
   computeSPASquadCost,
   defaultAIDeployProfile,
+  defaultAIFlagshipNavConfig,
   fetchSPALoreAI,
   normalizeAIDeployProfile,
+  normalizeAIFlagshipNavConfig,
 } from '../../services/spaService';
 import {
   ALL_SQUAD_IDS,
@@ -119,6 +124,9 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
   const [cmdRankId, setCmdRankId] = useState<number>(0);
   const [cmdEnabled, setCmdEnabled] = useState<boolean>(true);
   const [cmdProfile, setCmdProfile] = useState<AIDeployProfile>(defaultAIDeployProfile());
+  const [cmdFlagshipNav, setCmdFlagshipNav] = useState<AIFlagshipNavConfig>(
+    defaultAIFlagshipNavConfig()
+  );
   const [squadsById, setSquadsById] = useState<Record<number, SPASquadComp>>(makeBlankSquads());
   const [activeBattalion, setActiveBattalion] = useState<1 | 2>(1);
   const [pickerTarget, setPickerTarget] = useState<{ squadId: number; slotIdx: number } | null>(
@@ -189,6 +197,7 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
         setCmdRankId(snap.ranks[0]?.rankId || 0);
         setCmdEnabled(true);
         setCmdProfile(defaultAIDeployProfile());
+        setCmdFlagshipNav(defaultAIFlagshipNavConfig());
         setSquadsById(makeBlankSquads());
         return;
       }
@@ -201,6 +210,7 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
       setCmdRankId(cmd.rankId);
       setCmdEnabled(cmd.isEnabled);
       setCmdProfile(normalizeAIDeployProfile(cmd.deployProfile));
+      setCmdFlagshipNav(normalizeAIFlagshipNavConfig(cmd.flagshipNavConfig));
 
       const nextSquads = makeBlankSquads();
       for (const sqId of ALL_SQUAD_IDS) {
@@ -455,6 +465,7 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
         individualUnits: Array.from(indivSet),
         squads: validSquads,
         deployProfile: cmdProfile,
+        flagshipNavConfig: cmdFlagshipNav,
         isEnabled: cmdEnabled,
       });
       setSnapshot(res.snapshot);
@@ -1137,6 +1148,291 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
                     );
                   })
                 )}
+              </div>
+            </div>
+          </div>
+
+          {/* Flagship Battle · AI Nav Telemetry Triggers */}
+          <div className="p-3 bg-[#101521] rounded-xl border border-cyan-500/25 flex flex-col gap-2.5 text-[10px] font-mono">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] pb-2">
+              <div>
+                <div className="text-[11px] font-bold uppercase tracking-wider text-cyan-300">
+                  Flagship Battle · Nav Telemetry Triggers (HOLD / ADVANCE / SUPPORT / EVADE)
+                </div>
+                <div className="text-[9px] text-slate-400 mt-0.5">
+                  Priority order: EVADE (immediate survival) → SUPPORT (harvesters/escorts) →
+                  ADVANCE (offense) → HOLD Guard → Default Stance.
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-1">
+                <span className="text-[9px] text-slate-500 uppercase mr-0.5">Preset:</span>
+                {Object.entries(AI_FLAGSHIP_NAV_ARCHETYPES).map(([key, item]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setCmdFlagshipNav({ ...item.config })}
+                    className="px-2 py-0.5 rounded bg-cyan-500/12 hover:bg-cyan-500/25 border border-cyan-400/35 text-cyan-200 text-[9px] font-bold uppercase cursor-pointer transition"
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Row 1: Default Stance, Nav Eval Cadence, Min Hold Hysteresis, HOLD Guard */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <label className="flex flex-col gap-1">
+                <span className="text-[9px] uppercase text-slate-400">Default Stance</span>
+                <GlassSelect
+                  value={cmdFlagshipNav.defaultStance}
+                  onChange={(val) =>
+                    setCmdFlagshipNav((c) => ({
+                      ...c,
+                      defaultStance: val as AIFlagshipNavStance,
+                    }))
+                  }
+                  options={[
+                    { value: 'hold', label: 'HOLD', dotColor: '#38bdf8' },
+                    { value: 'advance', label: 'ADVANCE', dotColor: '#f97316' },
+                    { value: 'support', label: 'SUPPORT', dotColor: '#34d399' },
+                    { value: 'evade', label: 'EVADE', dotColor: '#c084fc' },
+                  ]}
+                  size="sm"
+                  accent="cyan"
+                />
+              </label>
+
+              <label
+                className="flex flex-col gap-1"
+                title="How often (seconds) this AI evaluates Flagship nav telemetry (0.25–10s). Emergency EVADE interrupts immediately."
+              >
+                <span className="text-[9px] uppercase text-cyan-300">Nav Eval Cadence (s)</span>
+                <input
+                  type="number"
+                  min={0.25}
+                  max={10}
+                  step={0.05}
+                  value={cmdFlagshipNav.evalIntervalSec}
+                  onChange={(e) =>
+                    setCmdFlagshipNav((c) => ({
+                      ...c,
+                      evalIntervalSec: Math.max(0.25, Math.min(10, Number(e.target.value) || 0.5)),
+                    }))
+                  }
+                  className="px-2 py-1 rounded bg-[#070b15] border border-white/10 text-cyan-200"
+                />
+              </label>
+
+              <label
+                className="flex flex-col gap-1"
+                title="Minimum seconds to hold a stance before switching (prevents flapping; emergency EVADE bypasses)"
+              >
+                <span className="text-[9px] uppercase text-slate-400">Min Hold Cooldown (s)</span>
+                <input
+                  type="number"
+                  min={0.5}
+                  max={15}
+                  step={0.5}
+                  value={cmdFlagshipNav.minHoldSec}
+                  onChange={(e) =>
+                    setCmdFlagshipNav((c) => ({
+                      ...c,
+                      minHoldSec: Math.max(0.5, Math.min(15, Number(e.target.value) || 2.5)),
+                    }))
+                  }
+                  className="px-2 py-1 rounded bg-[#070b15] border border-white/10 text-slate-200"
+                />
+              </label>
+
+              <label className="flex items-center gap-2 pt-4 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={cmdFlagshipNav.holdWhenEnemyInRange}
+                  onChange={(e) =>
+                    setCmdFlagshipNav((c) => ({
+                      ...c,
+                      holdWhenEnemyInRange: e.target.checked,
+                    }))
+                  }
+                  className="accent-sky-400"
+                />
+                <span className="text-[9px] uppercase text-sky-300">
+                  HOLD When Enemy In Range
+                </span>
+              </label>
+            </div>
+
+            {/* Row 2: EVADE (Survival) & SUPPORT (Harvesters / Escorts) */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 pt-1 border-t border-white/[0.06]">
+              <div className="p-2 rounded-lg bg-violet-500/[0.06] border border-violet-400/25 flex flex-col gap-1.5">
+                <div className="text-[9px] font-bold uppercase tracking-wider text-violet-300">
+                  1. EVADE Triggers (Cover / Shield Regen)
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  <label className="flex flex-col gap-0.5" title="Enter EVADE when Shield % <= value (0 = off)">
+                    <span className="text-[8px] text-slate-400">Shield ≤ %</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={95}
+                      value={cmdFlagshipNav.evadeShieldPct}
+                      onChange={(e) =>
+                        setCmdFlagshipNav((c) => ({
+                          ...c,
+                          evadeShieldPct: Math.max(0, Math.min(95, Number(e.target.value) || 0)),
+                        }))
+                      }
+                      className="px-1.5 py-1 rounded bg-[#070b15] border border-white/10 text-violet-200"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-0.5" title="Enter EVADE when Hull % <= value (0 = off)">
+                    <span className="text-[8px] text-slate-400">Hull ≤ %</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={95}
+                      value={cmdFlagshipNav.evadeHullPct}
+                      onChange={(e) =>
+                        setCmdFlagshipNav((c) => ({
+                          ...c,
+                          evadeHullPct: Math.max(0, Math.min(95, Number(e.target.value) || 0)),
+                        }))
+                      }
+                      className="px-1.5 py-1 rounded bg-[#070b15] border border-white/10 text-violet-200"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-0.5" title="Stay in EVADE until Shield % >= value">
+                    <span className="text-[8px] text-slate-400">Re-engage SH ≥ %</span>
+                    <input
+                      type="number"
+                      min={10}
+                      max={100}
+                      value={cmdFlagshipNav.reengageShieldPct}
+                      onChange={(e) =>
+                        setCmdFlagshipNav((c) => ({
+                          ...c,
+                          reengageShieldPct: Math.max(10, Math.min(100, Number(e.target.value) || 65)),
+                        }))
+                      }
+                      className="px-1.5 py-1 rounded bg-[#070b15] border border-white/10 text-emerald-200"
+                    />
+                  </label>
+                </div>
+              </div>
+
+              <div className="p-2 rounded-lg bg-emerald-500/[0.06] border border-emerald-400/25 flex flex-col gap-1.5">
+                <div className="text-[9px] font-bold uppercase tracking-wider text-emerald-300">
+                  2. SUPPORT Triggers (Harvesters &amp; Escorts)
+                </div>
+                <div className="grid grid-cols-2 gap-2 items-center">
+                  <label className="flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={cmdFlagshipNav.supportHarvesterUnderFire}
+                      onChange={(e) =>
+                        setCmdFlagshipNav((c) => ({
+                          ...c,
+                          supportHarvesterUnderFire: e.target.checked,
+                        }))
+                      }
+                      className="accent-emerald-400"
+                    />
+                    <span className="text-[9px] text-slate-200">Harvester Under Fire</span>
+                  </label>
+                  <label
+                    className="flex flex-col gap-0.5"
+                    title="Switch to SUPPORT when nearby friendly combat escorts < N (0 = disabled)"
+                  >
+                    <span className="text-[8px] text-slate-400">Nearby Escorts &lt; N (0=off)</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={10}
+                      value={cmdFlagshipNav.supportMinFriendlyEscorts}
+                      onChange={(e) =>
+                        setCmdFlagshipNav((c) => ({
+                          ...c,
+                          supportMinFriendlyEscorts: Math.max(
+                            0,
+                            Math.min(10, Number(e.target.value) || 0)
+                          ),
+                        }))
+                      }
+                      className="px-1.5 py-1 rounded bg-[#070b15] border border-white/10 text-emerald-200"
+                    />
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            {/* Row 3: ADVANCE (Offense) */}
+            <div className="p-2 rounded-lg bg-amber-500/[0.06] border border-amber-400/25 flex flex-col gap-1.5">
+              <div className="text-[9px] font-bold uppercase tracking-wider text-amber-300">
+                3. ADVANCE Triggers (Offensive Push)
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                <label
+                  className="flex flex-col gap-0.5"
+                  title="Push ADVANCE when friendly/enemy combat fleet weight ratio >= value (0 = off)"
+                >
+                  <span className="text-[8px] text-slate-400">Fleet Power Ratio ≥ (0=off)</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={3}
+                    step={0.05}
+                    value={cmdFlagshipNav.advanceFleetPowerRatio}
+                    onChange={(e) =>
+                      setCmdFlagshipNav((c) => ({
+                        ...c,
+                        advanceFleetPowerRatio: Math.max(0, Math.min(3, Number(e.target.value) || 0)),
+                      }))
+                    }
+                    className="px-1.5 py-1 rounded bg-[#070b15] border border-white/10 text-amber-200"
+                  />
+                </label>
+                <label
+                  className="flex flex-col gap-0.5"
+                  title="Push ADVANCE to finish when enemy flagship hull % <= value (0 = off)"
+                >
+                  <span className="text-[8px] text-slate-400">Enemy Flagship Hull ≤ % (0=off)</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={cmdFlagshipNav.advanceEnemyFlagshipHullPct}
+                    onChange={(e) =>
+                      setCmdFlagshipNav((c) => ({
+                        ...c,
+                        advanceEnemyFlagshipHullPct: Math.max(
+                          0,
+                          Math.min(100, Number(e.target.value) || 0)
+                        ),
+                      }))
+                    }
+                    className="px-1.5 py-1 rounded bg-[#070b15] border border-white/10 text-amber-200"
+                  />
+                </label>
+                <label
+                  className="flex flex-col gap-0.5"
+                  title="Push ADVANCE once match elapsed seconds >= value (0 = off)"
+                >
+                  <span className="text-[8px] text-slate-400">Match Elapsed ≥ Sec (0=off)</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={600}
+                    step={15}
+                    value={cmdFlagshipNav.advanceAfterMatchSec}
+                    onChange={(e) =>
+                      setCmdFlagshipNav((c) => ({
+                        ...c,
+                        advanceAfterMatchSec: Math.max(0, Math.min(600, Number(e.target.value) || 0)),
+                      }))
+                    }
+                    className="px-1.5 py-1 rounded bg-[#070b15] border border-white/10 text-amber-200"
+                  />
+                </label>
               </div>
             </div>
           </div>

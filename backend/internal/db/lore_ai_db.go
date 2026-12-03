@@ -144,7 +144,7 @@ func LoadLoreAICache() error {
 	cRows, err := Conn.Query(`
 		SELECT
 			c.commander_id, c.navy_id, c.rank_id, c.name, c.callsign, c.bio,
-			c.individual_units, c.squads, c.deploy_profile, c.is_enabled,
+			c.individual_units, c.squads, c.deploy_profile, COALESCE(c.flagship_nav_config, '{}'::jsonb), c.is_enabled,
 			c.created_at, c.updated_at,
 			r.rank_order, r.title, r.abbreviation,
 			nv.name, nv.accent_color,
@@ -166,10 +166,10 @@ func LoadLoreAICache() error {
 	cmdByID := make(map[int]models.SPAAICommander)
 	for cRows.Next() {
 		var c models.SPAAICommander
-		var indivRaw, squadsRaw, profileRaw []byte
+		var indivRaw, squadsRaw, profileRaw, navRaw []byte
 		if err := cRows.Scan(
 			&c.CommanderID, &c.NavyID, &c.RankID, &c.Name, &c.Callsign, &c.Bio,
-			&indivRaw, &squadsRaw, &profileRaw, &c.IsEnabled,
+			&indivRaw, &squadsRaw, &profileRaw, &navRaw, &c.IsEnabled,
 			&c.CreatedAt, &c.UpdatedAt,
 			&c.RankOrder, &c.RankTitle, &c.RankAbbr,
 			&c.NavyName, &c.NavyAccentColor,
@@ -185,6 +185,9 @@ func LoadLoreAICache() error {
 		c.DeployProfile = models.DefaultAIDeployProfile()
 		_ = json.Unmarshal(profileRaw, &c.DeployProfile)
 		c.DeployProfile = models.NormalizeAIDeployProfile(c.DeployProfile)
+		c.FlagshipNavConfig = models.DefaultAIFlagshipNavConfig()
+		_ = json.Unmarshal(navRaw, &c.FlagshipNavConfig)
+		c.FlagshipNavConfig = models.NormalizeAIFlagshipNavConfig(c.FlagshipNavConfig)
 
 		commanders = append(commanders, c)
 		cmdByID[c.CommanderID] = c
@@ -557,6 +560,7 @@ func validateAndNormalizeAICommander(c *models.SPAAICommander) error {
 	c.Squads = cleanedSquads
 	c.IndividualUnits = derivedIndiv
 	c.DeployProfile = models.NormalizeAIDeployProfile(c.DeployProfile)
+	c.FlagshipNavConfig = models.NormalizeAIFlagshipNavConfig(c.FlagshipNavConfig)
 	return nil
 }
 
@@ -580,6 +584,10 @@ func UpsertSPAAICommander(c *models.SPAAICommander) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	navJSON, err := json.Marshal(c.FlagshipNavConfig)
+	if err != nil {
+		return 0, err
+	}
 
 	var id int
 	if c.CommanderID > 0 {
@@ -587,24 +595,24 @@ func UpsertSPAAICommander(c *models.SPAAICommander) (int, error) {
 			UPDATE spa_ai_commanders
 			SET navy_id = $1, rank_id = $2, name = $3, callsign = $4, bio = $5,
 			    individual_units = $6, squads = $7, deploy_profile = $8,
-			    is_enabled = $9, updated_at = NOW()
-			WHERE commander_id = $10
+			    flagship_nav_config = $9, is_enabled = $10, updated_at = NOW()
+			WHERE commander_id = $11
 			RETURNING commander_id
 		`,
 			c.NavyID, c.RankID, c.Name, c.Callsign, c.Bio,
-			indivJSON, squadsJSON, profileJSON,
+			indivJSON, squadsJSON, profileJSON, navJSON,
 			c.IsEnabled, c.CommanderID,
 		).Scan(&id)
 	} else {
 		err = Conn.QueryRow(`
 			INSERT INTO spa_ai_commanders (
 				navy_id, rank_id, name, callsign, bio,
-				individual_units, squads, deploy_profile, is_enabled, updated_at
-			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,NOW())
+				individual_units, squads, deploy_profile, flagship_nav_config, is_enabled, updated_at
+			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,NOW())
 			RETURNING commander_id
 		`,
 			c.NavyID, c.RankID, c.Name, c.Callsign, c.Bio,
-			indivJSON, squadsJSON, profileJSON, c.IsEnabled,
+			indivJSON, squadsJSON, profileJSON, navJSON, c.IsEnabled,
 		).Scan(&id)
 	}
 	if err != nil {
