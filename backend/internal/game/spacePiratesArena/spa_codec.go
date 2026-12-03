@@ -204,7 +204,7 @@ func (c *Codec) EncodeServerState(snap ServerStateSnapshot) []byte {
 	c.dropOffsets = c.dropOffsets[:0]
 	c.envObjOffsets = c.envObjOffsets[:0]
 
-	var arenaW, arenaH float32 = 2400.0, 2400.0
+	var arenaW, arenaH float32 = 3200.0, 1800.0
 	if snap.World != nil {
 		arenaW = float32(snap.World.ArenaWidth)
 		arenaH = float32(snap.World.ArenaHeight)

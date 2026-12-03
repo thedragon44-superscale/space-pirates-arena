@@ -562,10 +562,10 @@ func SaveUniversalMap(req models.SaveUniversalMapRequest) (*models.UniversalMapD
 	}
 
 	if req.Width <= 0 {
-		req.Width = 2800
+		req.Width = 3200
 	}
 	if req.Height <= 0 {
-		req.Height = 1400
+		req.Height = 1800
 	}
 
 	tx, err := Conn.Begin()

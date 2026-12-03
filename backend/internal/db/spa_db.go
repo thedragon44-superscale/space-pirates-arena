@@ -675,14 +675,10 @@ func SnapshotAllSPARulesets() []models.SPARuleset {
 
 func normalizeSPARuleset(rs *models.SPARuleset) {
 	if rs.ArenaWidth < 1200 {
-		rs.ArenaWidth = 2400.0
+		rs.ArenaWidth = 3200.0
 	}
-	if rs.ArenaHeight < 1200 {
-		rs.ArenaHeight = rs.ArenaWidth
-	}
-	// Keep Space Pirate's Arena square for balanced N/S/E/W cardinal bays
-	if rs.ArenaHeight != rs.ArenaWidth {
-		rs.ArenaHeight = rs.ArenaWidth
+	if rs.ArenaHeight < 800 {
+		rs.ArenaHeight = 1800.0
 	}
 	if rs.TargetClusterCount < 1 {
 		rs.TargetClusterCount = 1

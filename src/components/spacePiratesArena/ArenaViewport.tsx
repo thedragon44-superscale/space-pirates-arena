@@ -154,8 +154,8 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
       try {
         const now = performance.now();
         const snap = consumeLatestSnapshot ? consumeLatestSnapshot() : latestStateRef.current;
-        const arenaW = snap && snap.arenaWidth > 0 ? snap.arenaWidth : 2400;
-        const arenaH = snap && snap.arenaHeight > 0 ? snap.arenaHeight : 2400;
+        const arenaW = snap && snap.arenaWidth > 0 ? snap.arenaWidth : 3200;
+        const arenaH = snap && snap.arenaHeight > 0 ? snap.arenaHeight : 1800;
         const resColorMap = colorMapRef.current;
 
         // Clear transient popups & interpolation history when a new rematch round starts
