@@ -1,5 +1,6 @@
 // src/components/spacePiratesArena/ArenaCommandCard.tsx
-import React, { useEffect, useRef } from 'react';
+import React from 'react';
+import { Anchor, Navigation, Shield, Swords } from 'lucide-react';
 import { ARENA_SEAT_COLORS } from '../../config/arenaSeats';
 import {
   SPAConnectionStatus,
@@ -13,6 +14,7 @@ import {
 import {
   SPAConfigSnapshot,
   SPAPlayerLoadout,
+  SPASquadComp,
   computeSPASquadCost,
 } from '../../services/spaService';
 import {
@@ -20,6 +22,16 @@ import {
   BATTALION_2_SQUAD_IDS,
   SQUAD_COLORS,
 } from '../../utils/groupingColors';
+import { formatUnitClassName } from '../../utils/unitFormatting';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from '@/components/ui/tooltip';
 
 export { FlagshipNavMode };
 
@@ -29,6 +41,7 @@ interface FlagshipNavOption {
   hotkey: string;
   accentHex: string;
   description: string;
+  Icon: React.ComponentType<{ className?: string }>;
 }
 
 const FLAGSHIP_NAV_OPTIONS: readonly FlagshipNavOption[] = [
@@ -37,30 +50,85 @@ const FLAGSHIP_NAV_OPTIONS: readonly FlagshipNavOption[] = [
     label: 'HOLD',
     hotkey: 'Q',
     accentHex: '#38bdf8',
-    description: '[Q] Anchor position and orient weapons toward threats in range',
+    description: 'Anchor position and orient weapons toward threats in range',
+    Icon: Anchor,
   },
   {
     mode: FlagshipNavMode.Advance,
     label: 'ADVANCE',
     hotkey: 'W',
     accentHex: '#f97316',
-    description: '[W] Push toward enemy flagship to optimal engagement range',
+    description: 'Push toward enemy flagship to optimal engagement range',
+    Icon: Swords,
   },
   {
     mode: FlagshipNavMode.Support,
     label: 'SUPPORT',
     hotkey: 'E',
     accentHex: '#34d399',
-    description: '[E] Escort harvesters (or nearest friendly combat ship) with shield rally aura',
+    description: 'Escort harvesters (or nearest friendly combat ship) with shield rally aura',
+    Icon: Shield,
   },
   {
     mode: FlagshipNavMode.Evade,
     label: 'EVADE',
     hotkey: 'R',
     accentHex: '#c084fc',
-    description: '[R] Hide behind projectile-blocking cover or evade threats to regen shields',
+    description: 'Hide behind projectile-blocking cover or evade threats to regen shields',
+    Icon: Navigation,
   },
 ];
+
+function formatTagLabel(raw: string): string {
+  return raw
+    .split('_')
+    .map((part) => (part ? part.charAt(0).toUpperCase() + part.slice(1) : ''))
+    .join(' ');
+}
+
+interface SquadTelemetry {
+  composition: Array<{ name: string; count: number }>;
+  totalShield: number;
+  totalHull: number;
+  totalDps: number;
+  harvesterCount: number;
+}
+
+function computeSquadTelemetry(
+  sq: SPASquadComp,
+  config: SPAConfigSnapshot | null
+): SquadTelemetry {
+  const counts = new Map<string, number>();
+  let totalShield = 0;
+  let totalHull = 0;
+  let totalDps = 0;
+  let harvesterCount = 0;
+
+  for (const unitClass of sq.units) {
+    const unitCfg = config?.units[unitClass];
+    const displayName = unitCfg?.displayName || formatUnitClassName(unitClass);
+    counts.set(displayName, (counts.get(displayName) ?? 0) + 1);
+
+    if (unitCfg) {
+      totalShield += unitCfg.shieldBase;
+      totalHull += unitCfg.hullBase;
+      if (unitCfg.canFire && unitCfg.maxCooldown > 0 && unitCfg.damagePerShot > 0) {
+        totalDps += (unitCfg.damagePerShot * 60) / unitCfg.maxCooldown;
+      }
+      if (unitCfg.isHarvester) {
+        harvesterCount += 1;
+      }
+    }
+  }
+
+  return {
+    composition: Array.from(counts.entries()).map(([name, count]) => ({ name, count })),
+    totalShield: Math.round(totalShield),
+    totalHull: Math.round(totalHull),
+    totalDps: Math.round(totalDps),
+    harvesterCount,
+  };
+}
 
 export interface ArenaCommandCardProps {
   status: SPAConnectionStatus;
@@ -109,77 +177,6 @@ export const ArenaCommandCard: React.FC<ArenaCommandCardProps> = React.memo(
     const shipCap = hud.maxActiveUnitsPerSeat || 40;
     const atShipCap = shipCount >= shipCap;
 
-    // Keep latest combat values in a ref so window keydown listener never re-binds on 60Hz ticks
-    const hotkeyRef = useRef({
-      canCommand,
-      canNavCommand,
-      activeLoadout,
-      config,
-      resCurrent,
-      shipCount,
-      shipCap,
-      onDeploySquad,
-      showFlagshipNav,
-      onSelectFlagshipNav,
-    });
-    hotkeyRef.current = {
-      canCommand,
-      canNavCommand,
-      activeLoadout,
-      config,
-      resCurrent,
-      shipCount,
-      shipCap,
-      onDeploySquad,
-      showFlagshipNav,
-      onSelectFlagshipNav,
-    };
-
-    // Squad hotkeys (1–8) + Flagship Nav hotkeys (Q/W/E/R in Flagship Battle)
-    useEffect(() => {
-      const onKeyDown = (e: KeyboardEvent) => {
-        const st = hotkeyRef.current;
-        const target = e.target as HTMLElement | null;
-        if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
-        if (e.ctrlKey || e.metaKey || e.altKey) return;
-
-        if (st.canNavCommand && st.showFlagshipNav && st.onSelectFlagshipNav) {
-          const lower = e.key.toLowerCase();
-          if (lower === 'q') {
-            st.onSelectFlagshipNav(FlagshipNavMode.Hold);
-            return;
-          }
-          if (lower === 'w') {
-            st.onSelectFlagshipNav(FlagshipNavMode.Advance);
-            return;
-          }
-          if (lower === 'e') {
-            st.onSelectFlagshipNav(FlagshipNavMode.Support);
-            return;
-          }
-          if (lower === 'r') {
-            st.onSelectFlagshipNav(FlagshipNavMode.Evade);
-            return;
-          }
-        }
-
-        if (!st.canCommand || !st.activeLoadout) return;
-        if (e.key >= '1' && e.key <= '8') {
-          const slotNum = Number(e.key);
-          const sq = st.activeLoadout.squads.find((s) => s.id === slotNum);
-          if (!sq || sq.units.length === 0) return;
-          const cost = st.config
-            ? computeSPASquadCost(sq, st.config.units, st.config.ruleset.squadCostMultiplier)
-            : 0;
-          if (cost > 0 && st.resCurrent >= cost && st.shipCount + sq.units.length <= st.shipCap) {
-            st.onDeploySquad(sq.id);
-          }
-        }
-      };
-      window.addEventListener('keydown', onKeyDown);
-      return () => window.removeEventListener('keydown', onKeyDown);
-    }, []);
-
     if (!mySeat) {
       return null;
     }
@@ -196,7 +193,7 @@ export const ArenaCommandCard: React.FC<ArenaCommandCardProps> = React.memo(
             return (
               <div
                 key={slotNum}
-                className={`${rowHeightClass} px-1.5 rounded-md bg-white/[0.02] opacity-35 flex items-center justify-between gap-1 text-[9px] font-mono ${
+                className={`${rowHeightClass} px-1.5 rounded-none bg-white/[0.02] opacity-35 flex items-center justify-between gap-1 text-[9px] font-mono ${
                   isBlackBordered
                     ? 'border-2 border-black ring-1 ring-white/10'
                     : 'border border-dashed border-white/[0.09]'
@@ -204,7 +201,7 @@ export const ArenaCommandCard: React.FC<ArenaCommandCardProps> = React.memo(
               >
                 <div className="flex items-center gap-1 min-w-0">
                   <span
-                    className={`w-4 h-4 rounded flex items-center justify-center text-[9px] font-extrabold text-slate-950 shrink-0 ${
+                    className={`w-4 h-4 rounded-none flex items-center justify-center text-[9px] font-extrabold text-slate-950 shrink-0 ${
                       isBlackBordered ? 'border border-black ring-1 ring-white/25' : ''
                     }`}
                     style={{ backgroundColor: `${color.hex}66` }}
@@ -222,61 +219,151 @@ export const ArenaCommandCard: React.FC<ArenaCommandCardProps> = React.memo(
             ? computeSPASquadCost(sq, config.units, config.ruleset.squadCostMultiplier)
             : 0;
           const capBlocked = shipCount + sq.units.length > shipCap;
+          const fundsShortfall = Math.max(0, cost - resCurrent);
           const affordable = canCommand && cost > 0 && resCurrent >= cost && !capBlocked;
+          const telemetry = computeSquadTelemetry(sq, config);
 
           return (
-            <button
-              key={slotNum}
-              type="button"
-              disabled={!affordable}
-              onClick={() => onDeploySquad(sq.id)}
-              title={`[Key ${slotNum}] ${sq.name} (${sq.units.length} ships · ${sq.formation} · ${sq.doctrine}) — $${cost}${
-                capBlocked ? ' [Fleet Cap Reached]' : ''
-              }`}
-              className={`${rowHeightClass} px-1.5 rounded-md flex items-center justify-between gap-1.5 transition cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed hover:brightness-125 ${
-                isBlackBordered ? 'border-2 border-black' : 'border'
-              }`}
-              style={{
-                backgroundColor: `${color.hex}22`,
-                borderColor: isBlackBordered
-                  ? '#000000'
-                  : affordable
-                  ? `${color.hex}cc`
-                  : `${color.hex}44`,
-                boxShadow: isBlackBordered
-                  ? `inset 0 0 0 1px ${affordable ? color.hex : `${color.hex}55`}`
-                  : undefined,
-              }}
-            >
-              <div className="flex items-center gap-1.5 min-w-0 flex-1">
-                <span
-                  className={`w-4 h-4 rounded flex items-center justify-center text-[9px] font-mono font-extrabold text-slate-950 shrink-0 ${
-                    isBlackBordered ? 'border border-black ring-1 ring-white/45' : ''
+            <Tooltip key={slotNum}>
+              <TooltipTrigger render={<span className="block w-full" />}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={!affordable}
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    onDeploySquad(sq.id);
+                  }}
+                  className={`${rowHeightClass} w-full px-1.5 rounded-none justify-between gap-1.5 transition cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed hover:brightness-125 ${
+                    isBlackBordered ? 'border-2 border-black' : 'border'
                   }`}
-                  style={{ backgroundColor: color.hex }}
+                  style={{
+                    backgroundColor: `${color.hex}22`,
+                    borderColor: isBlackBordered
+                      ? '#000000'
+                      : affordable
+                      ? `${color.hex}cc`
+                      : `${color.hex}44`,
+                    boxShadow: isBlackBordered
+                      ? `inset 0 0 0 1px ${affordable ? color.hex : `${color.hex}55`}`
+                      : undefined,
+                  }}
                 >
-                  {slotNum}
-                </span>
-                <span className="font-display text-[11px] font-bold uppercase tracking-tight text-white truncate leading-none">
-                  {sq.name}
-                </span>
-              </div>
+                  <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                    <span
+                      className={`w-4 h-4 rounded-none flex items-center justify-center text-[9px] font-mono font-extrabold text-slate-950 shrink-0 ${
+                        isBlackBordered ? 'border border-black ring-1 ring-white/45' : ''
+                      }`}
+                      style={{ backgroundColor: color.hex }}
+                    >
+                      {slotNum}
+                    </span>
+                    <span className="font-display text-[11px] font-bold uppercase tracking-tight text-white truncate leading-none">
+                      {sq.name}
+                    </span>
+                  </div>
 
-              <span className="font-mono text-[10px] font-bold text-amber-300 tabular-nums shrink-0 text-right">
-                ${cost}
-              </span>
-            </button>
+                  <span className="font-mono text-[10px] font-bold text-amber-300 tabular-nums shrink-0 text-right">
+                    ${cost}
+                  </span>
+                </Button>
+              </TooltipTrigger>
+
+              <TooltipContent side="top" align="start" className="w-60 p-2.5 font-mono text-[10px]">
+                <div className="flex flex-col gap-1.5">
+                  {/* Header: Name + Hotkey + Cost */}
+                  <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-1">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <Badge
+                        variant="default"
+                        className="h-4 px-1 py-0 text-[9px] font-extrabold text-slate-950 border-0"
+                        style={{ backgroundColor: color.hex }}
+                      >
+                        KEY {slotNum}
+                      </Badge>
+                      <span className="font-display text-xs font-bold uppercase tracking-wide text-white truncate">
+                        {sq.name}
+                      </span>
+                    </div>
+                    <span className="font-bold text-amber-300 tabular-nums shrink-0">${cost}</span>
+                  </div>
+
+                  {/* Formation & Doctrine */}
+                  <div className="flex items-center justify-between text-[9px] text-slate-400">
+                    <span>
+                      Form: <strong className="text-slate-200">{formatTagLabel(sq.formation)}</strong>
+                    </span>
+                    <span>
+                      Doc: <strong className="text-cyan-300">{formatTagLabel(sq.doctrine)}</strong>
+                    </span>
+                  </div>
+
+                  {/* Unit Roster */}
+                  <div className="flex flex-wrap gap-1 pt-0.5">
+                    {telemetry.composition.map((entry) => (
+                      <Badge
+                        key={entry.name}
+                        variant="outline"
+                        className="h-4 px-1.5 py-0 bg-white/[0.04] border-white/12 text-slate-200 text-[9px] font-semibold normal-case tracking-normal"
+                      >
+                        {entry.count}× {entry.name}
+                      </Badge>
+                    ))}
+                  </div>
+
+                  {/* Full Live Telemetry Summary (from PostgreSQL config.units) */}
+                  <div className="grid grid-cols-3 gap-1 border-t border-white/10 pt-1.5 text-[9px] tabular-nums">
+                    <div>
+                      <div className="text-slate-500 uppercase text-[8px]">Shield</div>
+                      <div className="text-sky-300 font-bold">
+                        {telemetry.totalShield.toLocaleString()}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-slate-500 uppercase text-[8px]">Hull</div>
+                      <div className="text-emerald-300 font-bold">
+                        {telemetry.totalHull.toLocaleString()}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-slate-500 uppercase text-[8px]">Squad DPS</div>
+                      <div className="text-orange-300 font-bold">
+                        {telemetry.totalDps.toLocaleString()}/s
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Deploy Readiness / Lock Reason */}
+                  <div className="border-t border-white/10 pt-1 text-[9px] flex items-center justify-between">
+                    <span className="text-slate-400">
+                      Ships: +{sq.units.length} ({shipCount + sq.units.length}/{shipCap})
+                    </span>
+                    {capBlocked ? (
+                      <span className="text-rose-400 font-bold uppercase">Cap Blocked</span>
+                    ) : fundsShortfall > 0 ? (
+                      <span className="text-amber-400 font-bold tabular-nums">
+                        Need +${fundsShortfall.toLocaleString()}
+                      </span>
+                    ) : !canCommand ? (
+                      <span className="text-slate-400 uppercase">Standby</span>
+                    ) : (
+                      <span className="text-emerald-300 font-bold uppercase">Ready</span>
+                    )}
+                  </div>
+                </div>
+              </TooltipContent>
+            </Tooltip>
           );
         })}
       </div>
     );
 
-    return (
+    const cardBody = (
       <div
         className={
           embedded
             ? 'pointer-events-auto relative shrink-0 text-slate-100 select-none'
-            : 'pointer-events-auto relative rounded-xl bg-[#070b15]/90 backdrop-blur-md border border-white/[0.12] p-1.5 text-slate-100 select-none shadow-[0_12px_32px_rgba(0,0,0,0.65)]'
+            : 'pointer-events-auto relative rounded-none bg-[#070b15]/96 border border-white/[0.12] p-1.5 text-slate-100 select-none shadow-[0_12px_32px_rgba(0,0,0,0.65)]'
         }
         style={
           embedded
@@ -310,7 +397,7 @@ export const ArenaCommandCard: React.FC<ArenaCommandCardProps> = React.memo(
           </div>
         </div>
 
-        {/* Main Body: Left (4x2 Battalions) + Right (4x1 Flagship Nav Selector) */}
+        {/* Main Body: Left (4x2 Battalions) + Right (4x1 Icon-Only Flagship Nav ToggleGroup) */}
         <div className="flex items-stretch gap-1.5">
           <div className="flex items-stretch gap-1">
             {renderSquadColumn(BATTALION_1_SQUAD_IDS, false)}
@@ -318,48 +405,101 @@ export const ArenaCommandCard: React.FC<ArenaCommandCardProps> = React.memo(
           </div>
 
           {showFlagshipNav && (
-            <div className="flex flex-col gap-1 w-[94px] pl-1.5 border-l border-white/[0.1]">
+            <ToggleGroup
+              orientation="vertical"
+              multiple={false}
+              disabled={!canNavCommand}
+              spacing={1}
+              value={[String(flagshipNavMode)]}
+              onValueChange={(nextValues) => {
+                if (nextValues.length === 0) return;
+                const nextMode = Number(nextValues[0]) as FlagshipNavMode;
+                if (!Number.isNaN(nextMode)) {
+                  onSelectFlagshipNav?.(nextMode);
+                }
+              }}
+              aria-label="Flagship Navigation Doctrine"
+              className="flex flex-col gap-1 w-[46px] pl-1.5 border-l border-white/[0.1]"
+            >
               {FLAGSHIP_NAV_OPTIONS.map((opt) => {
                 const active = flagshipNavMode === opt.mode;
+                const IconComp = opt.Icon;
                 return (
-                  <button
-                    key={opt.mode}
-                    type="button"
-                    disabled={!canNavCommand}
-                    onClick={() => onSelectFlagshipNav?.(opt.mode)}
-                    title={`${opt.label}: ${opt.description}`}
-                    className={`${rowHeightClass} px-1.5 rounded-md border flex items-center justify-between gap-1 font-mono text-[10px] font-bold uppercase tracking-wider transition cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
-                      active
-                        ? 'text-white'
-                        : 'bg-white/[0.04] hover:bg-white/[0.09] border-white/[0.1] text-slate-300'
-                    }`}
-                    style={
-                      active
-                        ? {
-                            backgroundColor: `${opt.accentHex}2e`,
-                            borderColor: `${opt.accentHex}d9`,
-                            boxShadow: `0 0 12px ${opt.accentHex}38`,
+                  <Tooltip key={opt.mode}>
+                    <TooltipTrigger
+                      render={
+                        <ToggleGroupItem
+                          value={String(opt.mode)}
+                          variant="outline"
+                          aria-label={`${opt.label} [${opt.hotkey}]`}
+                          onClick={(e) => {
+                            e.currentTarget.blur();
+                          }}
+                          className={`${rowHeightClass} w-full min-w-0 px-1 rounded-none border flex items-center justify-between gap-1 font-mono transition cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
+                            active
+                              ? 'text-white'
+                              : 'bg-white/[0.04] hover:bg-white/[0.09] border-white/[0.12] text-slate-300 hover:text-white'
+                          }`}
+                          style={
+                            active
+                              ? {
+                                  backgroundColor: `${opt.accentHex}2e`,
+                                  borderColor: `${opt.accentHex}d9`,
+                                  color: '#ffffff',
+                                  boxShadow: `0 0 12px ${opt.accentHex}38`,
+                                }
+                              : undefined
                           }
-                        : undefined
-                    }
-                  >
-                    <span className="truncate">{opt.label}</span>
-                    <span className="flex items-center gap-1 shrink-0">
-                      <span className="text-[8px] font-mono text-slate-400">{opt.hotkey}</span>
-                      <span
-                        className="w-1.5 h-1.5 rounded-full shrink-0"
-                        style={{
-                          backgroundColor: active ? opt.accentHex : 'rgba(148,163,184,0.35)',
-                        }}
+                        />
+                      }
+                    >
+                      <IconComp
+                        className="size-3.5 shrink-0"
                       />
-                    </span>
-                  </button>
+                      <span
+                        className="text-[8px] font-mono font-bold leading-none shrink-0"
+                        style={{
+                          color: active ? opt.accentHex : 'rgba(148,163,184,0.75)',
+                        }}
+                      >
+                        {opt.hotkey}
+                      </span>
+                    </TooltipTrigger>
+
+                    <TooltipContent side="top" align="end" className="w-56 p-2 font-mono text-[10px]">
+                      <div className="flex flex-col gap-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span
+                            className="font-display text-xs font-bold uppercase tracking-wider"
+                            style={{ color: opt.accentHex }}
+                          >
+                            {opt.label}
+                          </span>
+                          <Badge
+                            variant="outline"
+                            className="h-4 px-1 py-0 text-[9px] border-white/20 text-slate-200"
+                          >
+                            KEY {opt.hotkey}
+                          </Badge>
+                        </div>
+                        <p className="text-[10px] leading-snug text-slate-300 font-sans">
+                          {opt.description}
+                        </p>
+                      </div>
+                    </TooltipContent>
+                  </Tooltip>
                 );
               })}
-            </div>
+            </ToggleGroup>
           )}
         </div>
       </div>
     );
+
+    if (embedded) {
+      return cardBody;
+    }
+
+    return <TooltipProvider delay={150}>{cardBody}</TooltipProvider>;
   }
 );

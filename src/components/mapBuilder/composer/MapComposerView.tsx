@@ -1,5 +1,6 @@
 // src/components/mapBuilder/composer/MapComposerView.tsx
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigationGuard } from '../../../config/shellStore';
 import {
   EnvBlueprint,
   MapEnvPlacement,
@@ -65,6 +66,10 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
   const [dirty, setDirty] = useState<boolean>(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useNavigationGuard('map-composer', () =>
+    dirty ? `You have unsaved Map Composer changes ("${mapName}").` : null
+  );
 
   const bpById = useMemo(() => {
     const m = new Map<number, EnvBlueprint>();

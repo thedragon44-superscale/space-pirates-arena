@@ -137,20 +137,30 @@ type UpdateMapFloatingSettingsRequest struct {
 	FloatSpawnIntervalSec float64 `json:"floatSpawnIntervalSec"`
 }
 
+// MapResourceShare describes a single resource's expected spawn share on a map preview.
+type MapResourceShare struct {
+	ResourceKey  string `json:"resourceKey"`
+	ColorHex     string `json:"colorHex"`
+	SpawnPercent int    `json:"spawnPercent"`
+}
+
 // UniversalMapSummary is returned by GET /api/maps for the Map Picker & Universal Map Builder.
 type UniversalMapSummary struct {
-	ID                    int       `json:"id"`
-	MapKey                string    `json:"mapKey"`
-	Name                  string    `json:"name"`
-	Description           string    `json:"description"`
-	MapType               string    `json:"mapType"` // "arena"
-	Width                 float64   `json:"width"`
-	Height                float64   `json:"height"`
-	MaxFloatingObjects    int       `json:"maxFloatingObjects"`
-	FloatSpawnIntervalSec float64   `json:"floatSpawnIntervalSec"`
-	PlacementCount        int       `json:"placementCount"`
-	BaseCount             int       `json:"baseCount"`
-	UpdatedAt             time.Time `json:"updatedAt"`
+	ID                    int                    `json:"id"`
+	MapKey                string                 `json:"mapKey"`
+	Name                  string                 `json:"name"`
+	Description           string                 `json:"description"`
+	MapType               string                 `json:"mapType"` // "arena"
+	Width                 float64                `json:"width"`
+	Height                float64                `json:"height"`
+	MaxFloatingObjects    int                    `json:"maxFloatingObjects"`
+	FloatSpawnIntervalSec float64                `json:"floatSpawnIntervalSec"`
+	PlacementCount        int                    `json:"placementCount"`
+	BaseCount             int                    `json:"baseCount"`
+	UpdatedAt             time.Time              `json:"updatedAt"`
+	Placements            []HydratedMapPlacement `json:"placements,omitempty"`
+	SeatAnchors           []MapSeatAnchor        `json:"seatAnchors,omitempty"`
+	ResourceProfile       []MapResourceShare     `json:"resourceProfile,omitempty"`
 }
 
 // MapSeatAnchor defines an authored per-map base/flagship anchor coordinate for a seat (0..3).
@@ -168,8 +178,6 @@ type MapSeatAnchor struct {
 // UniversalMapDetail is returned by GET /api/map-detail?id=<id> with hydrated blueprint placements.
 type UniversalMapDetail struct {
 	UniversalMapSummary
-	Placements  []HydratedMapPlacement `json:"placements"`
-	SeatAnchors []MapSeatAnchor        `json:"seatAnchors,omitempty"`
 }
 
 // SaveUniversalMapRequest is the atomic payload for POST /api/maps.

@@ -1,5 +1,18 @@
 // src/components/mapBuilder/blueprints/BlueprintCanvas.tsx
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Crosshair,
+  Layers,
+  Play,
+  Plus,
+  Save,
+  SlidersHorizontal,
+  Square,
+  X,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
+import { useHotkeys } from 'react-hotkeys-hook';
 import { SPAResource } from '../../../services/spaService';
 import {
   ENV_OBJECT_TYPE_META,
@@ -9,9 +22,18 @@ import {
   OrbitingChildSpec,
   computeEnvBoundingRadius,
 } from '../../../services/envService';
+import { cn } from '@/lib/utils';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/components/ui/tooltip';
 import { FloatingWindow } from '../../common/FloatingWindow';
-import { GlassSelect } from '../../common/GlassSelect';
-import { IconLayers, IconOrbit, IconPlus, IconSliders } from '../../common/TacticalIcons';
+import { MapBuilderSelect } from '../MapBuilderSelect';
 import { COMPONENT_KIND_META, createComponentByKind } from './componentMeta';
 
 export interface BlueprintCanvasProps {
@@ -272,38 +294,46 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
     };
   }, [previewMotion, blueprint]);
 
-  // Keyboard shortcuts: Delete selected part + Spacebar pan mode
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+  // Keyboard shortcuts: Spacebar hold-to-pan (split keydown/keyup hooks so react-hotkeys-hook fires both)
+  // + Delete/Backspace to remove the selected blueprint component
+  useHotkeys(
+    'space',
+    (e) => {
+      if (!e.repeat) setSpaceDown(true);
+    },
+    {
+      preventDefault: true,
+      keydown: true,
+      keyup: false,
+    }
+  );
 
-      if (e.code === 'Space') {
-        e.preventDefault();
-        setSpaceDown(true);
-        return;
-      }
+  useHotkeys(
+    'space',
+    () => setSpaceDown(false),
+    {
+      keydown: false,
+      keyup: true,
+      enableOnFormTags: true,
+    }
+  );
 
-      if (!blueprint || previewMotion || testShotMode || selectedIndex === null) return;
-      if (e.key === 'Delete' || e.key === 'Backspace') {
-        e.preventDefault();
-        if (blueprint.components.length <= 1) return;
-        onChangeComponents(blueprint.components.filter((_, i) => i !== selectedIndex));
-        onSelectIndex(null);
-      }
-    };
-    const onKeyUp = (e: KeyboardEvent) => {
-      if (e.code === 'Space') {
-        setSpaceDown(false);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('keyup', onKeyUp);
-    return () => {
-      window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('keyup', onKeyUp);
-    };
-  }, [blueprint, previewMotion, testShotMode, selectedIndex, onChangeComponents, onSelectIndex]);
+  const canDeleteSelectedComponent = Boolean(
+    blueprint && !previewMotion && !testShotMode && selectedIndex !== null && blueprint.components.length > 1
+  );
+  useHotkeys(
+    'delete, backspace',
+    () => {
+      if (!blueprint || selectedIndex === null || blueprint.components.length <= 1) return;
+      onChangeComponents(blueprint.components.filter((_, i) => i !== selectedIndex));
+      onSelectIndex(null);
+    },
+    {
+      enabled: canDeleteSelectedComponent,
+      preventDefault: true,
+      ignoreEventWhen: (e) => e.repeat,
+    }
+  );
 
   const screenToLocal = useCallback(
     (clientX: number, clientY: number): RayPoint => {
@@ -845,26 +875,29 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
   return (
     <div className="relative flex flex-col flex-1 min-h-0 w-full bg-[#060a12] select-none overflow-hidden font-mono">
       {/* Unified Canvas-First Top Toolbar */}
-      <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 bg-[#070b15]/92 backdrop-blur-xl border-b border-white/[0.08] text-xs text-slate-300 z-20">
+      <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 bg-[#070b15]/96 border-b border-white/[0.08] text-xs text-slate-300 z-20">
         {/* Left: Primary Blueprint Actions & Active Object Identity */}
         <div className="flex flex-wrap items-center gap-2 min-w-0">
-          <button
+          <Button
             type="button"
+            size="sm"
             onClick={onOpenNewModal}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-gradient-to-r from-amber-400 to-orange-400 hover:from-amber-300 hover:to-orange-300 text-slate-950 font-display text-xs font-bold uppercase tracking-[0.1em] cursor-pointer transition shadow-md shrink-0"
+            className="h-7 px-3 bg-amber-400 hover:bg-amber-300 text-slate-950 font-display text-xs font-bold uppercase tracking-[0.1em] cursor-pointer shrink-0"
           >
-            <IconPlus size={13} />
+            <Plus className="size-3.5" />
             <span>New Celestial Blueprint</span>
-          </button>
+          </Button>
 
-          <button
+          <Button
             type="button"
+            size="sm"
+            variant="outline"
             onClick={onOpenLibraryModal}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.11] border border-white/10 text-slate-200 text-[11px] font-semibold cursor-pointer transition shrink-0"
+            className="h-7 px-2.5 bg-white/[0.05] hover:bg-white/[0.11] border-white/12 text-slate-200 font-mono text-[11px] font-semibold cursor-pointer shrink-0"
           >
-            <IconLayers size={13} />
+            <Layers className="size-3.5" />
             <span>Load ({allBlueprints.length})</span>
-          </button>
+          </Button>
 
           {blueprint && meta && (
             <>
@@ -872,36 +905,41 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
 
               <div className="flex items-center gap-2 min-w-0">
                 <span
-                  className="w-2 h-2 rounded-full shrink-0"
+                  className="size-2 rounded-none shrink-0"
                   style={{ backgroundColor: meta.color }}
                 />
                 <span className="font-display text-sm font-bold text-white truncate max-w-[200px]">
                   {blueprint.name || 'Untitled Blueprint'}
                 </span>
-                <span
-                  className="px-1.5 py-0.5 rounded bg-[#040814]/90 border border-white/10 text-[9px] font-bold uppercase shrink-0"
+                <Badge
+                  variant="outline"
+                  className="h-4 px-1.5 py-0 text-[9px] font-mono font-bold uppercase bg-[#040814]/90 border-white/12 shrink-0"
                   style={{ color: meta.color }}
                 >
                   {meta.short}
-                </span>
-                <span className="text-[10px] text-slate-400 hidden lg:inline shrink-0">
+                </Badge>
+                <span className="text-[10px] text-slate-400 hidden lg:inline shrink-0 tabular-nums">
                   {blueprint.components.length} parts
                   {nodeCount > 0 ? ` · ${nodeCount} nodes` : ''} · R:{boundingRadius}px
                 </span>
               </div>
 
-              <button
+              <Button
                 type="button"
+                size="sm"
+                variant={dirty ? 'default' : 'outline'}
                 disabled={saving || !blueprint.name.trim() || blueprint.components.length === 0}
                 onClick={onSave}
-                className={`px-2.5 py-1 rounded-lg font-display text-xs font-bold uppercase tracking-[0.09em] transition cursor-pointer disabled:opacity-40 shrink-0 ${
+                className={cn(
+                  'h-7 px-2.5 font-display text-xs font-bold uppercase tracking-[0.09em] cursor-pointer shrink-0',
                   dirty
-                    ? 'bg-cyan-400 hover:bg-cyan-300 text-slate-950 shadow-[0_0_12px_rgba(34,211,238,0.28)]'
-                    : 'bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-slate-200'
-                }`}
+                    ? 'bg-cyan-400 hover:bg-cyan-300 text-slate-950'
+                    : 'bg-white/[0.06] hover:bg-white/[0.12] border-white/12 text-slate-200'
+                )}
               >
-                {saving ? 'Saving...' : dirty ? 'Save*' : 'Save'}
-              </button>
+                <Save className="size-3" />
+                <span>{saving ? 'Saving...' : dirty ? 'Save*' : 'Save'}</span>
+              </Button>
             </>
           )}
         </div>
@@ -909,146 +947,211 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
         {/* Right: Building Controls, Floating Modal Toggles & Viewport Tools */}
         {blueprint && (
           <div className="flex flex-wrap items-center gap-1.5">
-            <button
+            <Button
               type="button"
+              size="sm"
+              variant="outline"
               disabled={previewMotion}
               onClick={onAddComponent}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/28 border border-sky-400/45 text-sky-200 font-semibold text-[11px] cursor-pointer disabled:opacity-40 transition"
+              className="h-7 px-2.5 bg-sky-500/15 hover:bg-sky-500/28 border-sky-400/45 text-sky-200 font-mono font-semibold text-[11px] cursor-pointer"
               title={`Add ${placementMeta.label} to this map object (unlimited)`}
             >
-              <IconPlus size={12} />
+              <Plus className="size-3" />
               <span>Add Component</span>
-            </button>
+            </Button>
 
             <div className="h-4 w-px bg-white/10 mx-0.5" />
 
             {/* Floating Modal Toggles */}
-            <button
+            <Button
               type="button"
+              size="sm"
+              variant="outline"
               onClick={onToggleProperties}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer transition ${
+              className={cn(
+                'h-7 px-2.5 font-mono text-[11px] font-semibold cursor-pointer',
                 propertiesOpen
-                  ? 'bg-sky-500/20 border-sky-400/65 text-sky-200'
-                  : 'bg-white/[0.04] hover:bg-white/[0.09] border-white/10 text-slate-300'
-              }`}
-              title="Toggle Map Object Properties modal"
+                  ? 'bg-sky-500/20 border-sky-400/65 text-sky-200 hover:bg-sky-500/30'
+                  : 'bg-white/[0.04] hover:bg-white/[0.09] border-white/12 text-slate-300'
+              )}
+              title="Toggle Map Object Properties window"
             >
-              <IconSliders size={12} />
+              <SlidersHorizontal className="size-3" />
               <span>Properties</span>
-            </button>
+            </Button>
 
-            <button
+            <Button
               type="button"
+              size="sm"
+              variant="outline"
               onClick={onToggleComponentsModal}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer transition ${
+              className={cn(
+                'h-7 px-2.5 font-mono text-[11px] font-semibold cursor-pointer',
                 componentsModalOpen
-                  ? 'bg-amber-500/20 border-amber-400/65 text-amber-200'
-                  : 'bg-white/[0.04] hover:bg-white/[0.09] border-white/10 text-slate-300'
-              }`}
-              title="Toggle Components modal"
+                  ? 'bg-amber-500/20 border-amber-400/65 text-amber-200 hover:bg-amber-500/30'
+                  : 'bg-white/[0.04] hover:bg-white/[0.09] border-white/12 text-slate-300'
+              )}
+              title="Toggle Components window"
             >
               <span>Components</span>
-            </button>
+            </Button>
 
             {canAttachMoons && (
-              <button
+              <Button
                 type="button"
+                size="sm"
+                variant="outline"
                 onClick={onToggleMoonsModal}
-                className={`px-2 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer transition ${
+                className={cn(
+                  'h-7 px-2.5 font-mono text-[11px] font-semibold cursor-pointer',
                   moonsModalOpen
-                    ? 'bg-amber-500/20 border-amber-400/65 text-amber-200'
-                    : 'bg-white/[0.04] hover:bg-white/[0.09] border-white/10 text-slate-300'
-                }`}
+                    ? 'bg-amber-500/20 border-amber-400/65 text-amber-200 hover:bg-amber-500/30'
+                    : 'bg-white/[0.04] hover:bg-white/[0.09] border-white/12 text-slate-300'
+                )}
               >
                 Moons ({blueprint.orbitingChildren.length})
-              </button>
+              </Button>
             )}
 
             <div className="h-4 w-px bg-white/10 mx-0.5 hidden md:block" />
 
             {/* Zoom Controls */}
-            <button
-              type="button"
-              onClick={() => setZoom((z) => Math.max(MIN_ZOOM, Number((z - 0.15).toFixed(2))))}
-              className="px-2 py-1 rounded-lg bg-slate-800/80 hover:bg-slate-700 border border-white/10 cursor-pointer"
-              title="Zoom out"
-            >
-              -
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setZoom(1.0);
-                setPan({ x: 0, y: 0 });
-              }}
-              className="px-2 py-1 rounded-lg bg-slate-800/80 hover:bg-slate-700 border border-white/10 cursor-pointer text-[11px]"
-              title="Reset zoom and pan"
-            >
-              {Math.round(zoom * 100)}%
-            </button>
-            <button
-              type="button"
-              onClick={() => setZoom((z) => Math.min(MAX_ZOOM, Number((z + 0.15).toFixed(2))))}
-              className="px-2 py-1 rounded-lg bg-slate-800/80 hover:bg-slate-700 border border-white/10 cursor-pointer"
-              title="Zoom in"
-            >
-              +
-            </button>
+            <div className="inline-flex items-center">
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      type="button"
+                      size="icon-xs"
+                      variant="outline"
+                      onClick={() =>
+                        setZoom((z) => Math.max(MIN_ZOOM, Number((z - 0.15).toFixed(2))))
+                      }
+                      aria-label="Zoom out"
+                      className="h-7 w-7 bg-[#040814]/90 hover:bg-white/10 border-white/12 text-slate-200 cursor-pointer"
+                    />
+                  }
+                >
+                  <ZoomOut className="size-3.5" />
+                </TooltipTrigger>
+                <TooltipContent side="bottom" className="font-mono text-[10px]">
+                  Zoom Out
+                </TooltipContent>
+              </Tooltip>
+
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        setZoom(1.0);
+                        setPan({ x: 0, y: 0 });
+                      }}
+                      className="h-7 px-2 -mx-px bg-[#040814]/90 hover:bg-white/10 border-white/12 text-slate-200 font-mono text-[11px] tabular-nums cursor-pointer"
+                    />
+                  }
+                >
+                  {Math.round(zoom * 100)}%
+                </TooltipTrigger>
+                <TooltipContent side="bottom" className="font-mono text-[10px]">
+                  Reset Zoom &amp; Pan
+                </TooltipContent>
+              </Tooltip>
+
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      type="button"
+                      size="icon-xs"
+                      variant="outline"
+                      onClick={() =>
+                        setZoom((z) => Math.min(MAX_ZOOM, Number((z + 0.15).toFixed(2))))
+                      }
+                      aria-label="Zoom in"
+                      className="h-7 w-7 bg-[#040814]/90 hover:bg-white/10 border-white/12 text-slate-200 cursor-pointer"
+                    />
+                  }
+                >
+                  <ZoomIn className="size-3.5" />
+                </TooltipTrigger>
+                <TooltipContent side="bottom" className="font-mono text-[10px]">
+                  Zoom In
+                </TooltipContent>
+              </Tooltip>
+            </div>
 
             {/* Visual Helpers & Simulation Toggles */}
-            <button
+            <Button
               type="button"
+              size="sm"
+              variant="outline"
               onClick={() => setShowShipGhost((v) => !v)}
-              className={`px-2 py-1 rounded-lg border text-[11px] cursor-pointer transition ${
+              className={cn(
+                'h-7 px-2 font-mono text-[11px] cursor-pointer',
                 showShipGhost
-                  ? 'bg-sky-500/20 border-sky-400/60 text-sky-300'
-                  : 'bg-slate-800/80 border-white/10 text-slate-400'
-              }`}
+                  ? 'bg-sky-500/20 border-sky-400/60 text-sky-300 hover:bg-sky-500/30'
+                  : 'bg-[#040814]/90 border-white/12 text-slate-400 hover:text-slate-200'
+              )}
             >
               Scale Ghost
-            </button>
+            </Button>
 
-            <button
+            <Button
               type="button"
+              size="sm"
+              variant="outline"
               onClick={() => setShowCorridorOverlay((v) => !v)}
-              className={`px-2 py-1 rounded-lg border text-[11px] cursor-pointer transition ${
+              className={cn(
+                'h-7 px-2 font-mono text-[11px] cursor-pointer',
                 showCorridorOverlay
-                  ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-300'
-                  : 'bg-slate-800/80 border-white/10 text-slate-400'
-              }`}
+                  ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-300 hover:bg-emerald-500/30'
+                  : 'bg-[#040814]/90 border-white/12 text-slate-400 hover:text-slate-200'
+              )}
             >
               1W/2W Gaps
-            </button>
+            </Button>
 
-            <button
+            <Button
               type="button"
+              size="sm"
+              variant="outline"
               onClick={() => {
                 setTestShotMode((v) => !v);
                 setPreviewMotion(false);
               }}
-              className={`px-2.5 py-1 rounded-lg font-bold border text-[11px] cursor-pointer transition ${
+              className={cn(
+                'h-7 px-2.5 font-mono font-bold text-[11px] cursor-pointer',
                 testShotMode
-                  ? 'bg-rose-500/20 border-rose-400 text-rose-300'
-                  : 'bg-slate-800/80 border-white/10 text-slate-200'
-              }`}
+                  ? 'bg-rose-500/20 border-rose-400 text-rose-300 hover:bg-rose-500/30'
+                  : 'bg-[#040814]/90 border-white/12 text-slate-200 hover:bg-white/10'
+              )}
             >
-              {testShotMode ? 'Exit Shot' : 'Test Shot'}
-            </button>
+              <Crosshair className="size-3" />
+              <span>{testShotMode ? 'Exit Shot' : 'Test Shot'}</span>
+            </Button>
 
-            <button
+            <Button
               type="button"
+              size="sm"
+              variant="outline"
               onClick={() => {
                 setPreviewMotion((v) => !v);
                 setTestShotMode(false);
               }}
-              className={`px-2.5 py-1 rounded-lg font-bold border text-[11px] cursor-pointer transition ${
+              className={cn(
+                'h-7 px-2.5 font-mono font-bold text-[11px] cursor-pointer',
                 previewMotion
-                  ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300'
-                  : 'bg-slate-800/80 border-white/10 text-slate-200'
-              }`}
+                  ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300 hover:bg-emerald-500/30'
+                  : 'bg-[#040814]/90 border-white/12 text-slate-200 hover:bg-white/10'
+              )}
             >
-              {previewMotion ? 'Stop Motion' : 'Preview'}
-            </button>
+              {previewMotion ? <Square className="size-3" /> : <Play className="size-3" />}
+              <span>{previewMotion ? 'Stop Motion' : 'Preview'}</span>
+            </Button>
           </div>
         )}
       </div>
@@ -1077,44 +1180,6 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
           onContextMenu={(e) => e.preventDefault()}
         />
 
-        {/* Empty Canvas Prompt when no blueprint is currently loaded */}
-        {!blueprint && (
-          <div className="absolute inset-0 flex items-center justify-center p-6 pointer-events-none">
-            <div className="pointer-events-auto max-w-md w-full glass-panel-elevated tactical-corners tactical-corners-amber rounded-2xl p-6 text-center flex flex-col items-center gap-3.5 animate-menu-in">
-              <div className="w-12 h-12 rounded-2xl bg-amber-500/14 border border-amber-400/35 text-amber-300 flex items-center justify-center">
-                <IconOrbit size={24} />
-              </div>
-              <div>
-                <h3 className="font-display text-xl font-bold uppercase tracking-[0.09em] text-white">
-                  Celestial Blueprint Canvas
-                </h3>
-                <p className="text-xs font-sans text-slate-400 mt-1">
-                  Start by creating a new celestial blueprint or load an existing saved object to
-                  edit on the canvas.
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center justify-center gap-2 pt-1 w-full">
-                <button
-                  type="button"
-                  onClick={onOpenNewModal}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-amber-400 to-orange-400 hover:from-amber-300 hover:to-orange-300 text-slate-950 font-display text-xs font-bold uppercase tracking-[0.1em] cursor-pointer transition shadow-lg"
-                >
-                  <IconPlus size={14} />
-                  <span>New Celestial Blueprint</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={onOpenLibraryModal}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/12 text-slate-200 text-xs font-semibold cursor-pointer transition"
-                >
-                  <IconLayers size={14} />
-                  <span>Load Saved ({allBlueprints.length})</span>
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-
         {/* Draggable Orbiting Moons FloatingWindow */}
         {blueprint && canAttachMoons && (
           <FloatingWindow
@@ -1133,8 +1198,9 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
             widthClass="w-80"
             maxHeightClass="max-h-[calc(100%-64px)]"
             footer={
-              <button
+              <Button
                 type="button"
+                size="sm"
                 disabled={moonBlueprints.length === 0}
                 onClick={() => {
                   const first = moonBlueprints[0];
@@ -1150,10 +1216,11 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
                     },
                   ]);
                 }}
-                className="w-full py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 disabled:opacity-40 text-slate-950 font-display font-bold text-xs uppercase tracking-[0.1em] cursor-pointer transition"
+                className="w-full h-7 bg-amber-400 hover:bg-amber-300 text-slate-950 font-display font-bold text-xs uppercase tracking-[0.1em] cursor-pointer"
               >
-                + Attach Moon
-              </button>
+                <Plus className="size-3.5" />
+                <span>Attach Moon</span>
+              </Button>
             }
           >
             <div className="p-3 flex flex-col gap-2 text-xs">
@@ -1167,43 +1234,47 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
                 blueprint.orbitingChildren.map((ch, idx) => (
                   <div
                     key={idx}
-                    className="p-2.5 rounded-xl bg-[#040814]/80 border border-white/[0.08] flex flex-col gap-2"
+                    className="p-2.5 rounded-none bg-[#040814]/88 border border-white/10 flex flex-col gap-2"
                   >
                     <div className="flex items-center justify-between gap-1.5">
-                      <GlassSelect
-                        value={String(ch.child_blueprint_id)}
-                        options={moonBlueprints.map((m) => ({
-                          value: String(m.blueprintId),
-                          label: m.name,
-                          meta: `R:${Math.round(m.boundingRadius)}`,
-                        }))}
-                        onChange={(val) => {
-                          const next = blueprint.orbitingChildren.map((x, i) =>
-                            i === idx ? { ...x, child_blueprint_id: Number(val) } : x
-                          );
-                          onChangeOrbitingChildren(next);
-                        }}
-                        accent="amber"
-                        size="xs"
-                        className="flex-1 min-w-0"
-                        title="Select orbiting moon blueprint"
-                      />
-                      <button
+                      <div className="flex-1 min-w-0">
+                        <MapBuilderSelect
+                          value={String(ch.child_blueprint_id)}
+                          options={moonBlueprints.map((m) => ({
+                            value: String(m.blueprintId),
+                            label: m.name,
+                            meta: `R:${Math.round(m.boundingRadius)}`,
+                          }))}
+                          onValueChange={(val) => {
+                            const next = blueprint.orbitingChildren.map((x, i) =>
+                              i === idx ? { ...x, child_blueprint_id: Number(val) } : x
+                            );
+                            onChangeOrbitingChildren(next);
+                          }}
+                          ariaLabel="Select Orbiting Moon Blueprint"
+                          title="Select orbiting moon blueprint"
+                          triggerClassName="h-7 text-[11px] border-amber-400/35"
+                        />
+                      </div>
+                      <Button
                         type="button"
+                        size="icon-xs"
+                        variant="outline"
                         onClick={() =>
                           onChangeOrbitingChildren(
                             blueprint.orbitingChildren.filter((_, i) => i !== idx)
                           )
                         }
-                        className="px-1.5 py-0.5 rounded bg-rose-500/20 hover:bg-rose-500/35 text-rose-300 text-[10px] cursor-pointer"
+                        aria-label="Detach orbiting moon"
+                        className="h-7 w-7 bg-rose-500/15 hover:bg-rose-500/30 border-rose-400/30 text-rose-300 cursor-pointer shrink-0"
                       >
-                        ×
-                      </button>
+                        <X className="size-3" />
+                      </Button>
                     </div>
                     <div className="grid grid-cols-3 gap-1.5 text-[10px]">
-                      <label className="flex flex-col gap-0.5">
-                        <span className="text-slate-500">Orbit R</span>
-                        <input
+                      <div className="flex flex-col gap-0.5">
+                        <Label className="text-[9px] font-mono text-slate-500">Orbit R</Label>
+                        <Input
                           type="number"
                           value={ch.orbit_radius}
                           onChange={(e) => {
@@ -1214,14 +1285,14 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
                             );
                             onChangeOrbitingChildren(next);
                           }}
-                          className="w-full bg-slate-900 border border-white/10 rounded px-1.5 py-0.5 text-slate-100"
+                          className="h-6 px-1.5 bg-[#040814] border-white/12 text-[11px] font-mono text-slate-100 tabular-nums"
                         />
-                      </label>
-                      <label className="flex flex-col gap-0.5">
-                        <span className="text-slate-500">Speed</span>
-                        <input
+                      </div>
+                      <div className="flex flex-col gap-0.5">
+                        <Label className="text-[9px] font-mono text-slate-500">Speed</Label>
+                        <Input
                           type="number"
-                          step="0.001"
+                          step={0.001}
                           value={ch.orbit_speed}
                           onChange={(e) => {
                             const next = blueprint.orbitingChildren.map((x, i) =>
@@ -1229,14 +1300,14 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
                             );
                             onChangeOrbitingChildren(next);
                           }}
-                          className="w-full bg-slate-900 border border-white/10 rounded px-1.5 py-0.5 text-slate-100"
+                          className="h-6 px-1.5 bg-[#040814] border-white/12 text-[11px] font-mono text-slate-100 tabular-nums"
                         />
-                      </label>
-                      <label className="flex flex-col gap-0.5">
-                        <span className="text-slate-500">Scale</span>
-                        <input
+                      </div>
+                      <div className="flex flex-col gap-0.5">
+                        <Label className="text-[9px] font-mono text-slate-500">Scale</Label>
+                        <Input
                           type="number"
-                          step="0.05"
+                          step={0.05}
                           value={ch.scale}
                           onChange={(e) => {
                             const next = blueprint.orbitingChildren.map((x, i) =>
@@ -1246,9 +1317,9 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
                             );
                             onChangeOrbitingChildren(next);
                           }}
-                          className="w-full bg-slate-900 border border-white/10 rounded px-1.5 py-0.5 text-slate-100"
+                          className="h-6 px-1.5 bg-[#040814] border-white/12 text-[11px] font-mono text-slate-100 tabular-nums"
                         />
-                      </label>
+                      </div>
                     </div>
                   </div>
                 ))
@@ -1262,7 +1333,7 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
 
         {/* Hint bar */}
         {blueprint && (
-          <div className="pointer-events-none absolute bottom-3 left-3 px-2.5 py-1.5 rounded-lg bg-[#040814]/85 border border-white/[0.08] text-[11px] text-slate-400 z-10">
+          <div className="pointer-events-none absolute bottom-3 left-3 px-2.5 py-1.5 rounded-none bg-[#040814]/92 border border-white/12 text-[11px] text-slate-400 z-10">
             {testShotMode
               ? 'Test Shot Mode: Click & drag from outside the object to trace cover blocking or Rift refraction'
               : previewMotion

@@ -1,5 +1,17 @@
 // src/components/mapBuilder/composer/MapComposerCanvas.tsx
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  Layers,
+  Map as MapIcon,
+  Play,
+  Plus,
+  Save,
+  SlidersHorizontal,
+  Square,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
+import { useHotkeys } from 'react-hotkeys-hook';
 import { ARENA_SEAT_COLORS, getDefaultCornerAnchors } from '../../../config/arenaSeats';
 import { drawCommandBasePreset } from '../../../renderer/commandBasePresets';
 import { EnvBlueprint } from '../../../services/envService';
@@ -9,7 +21,14 @@ import {
   blueprintToRenderableEnvObject,
   drawEnvLayer,
 } from '../../../utils/envRenderer';
-import { IconLayers, IconMap, IconPlus, IconSliders } from '../../common/TacticalIcons';
+import { cn } from '@/lib/utils';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/components/ui/tooltip';
 import { EditorPlacement, MAP_TYPE_META } from './composerTypes';
 
 export interface MapComposerCanvasProps {
@@ -116,34 +135,42 @@ export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
     setPan({ x: 0, y: 0 });
   }, [editingMapId, hasActiveMap]);
 
-  // Keyboard shortcuts: Space pan + Delete selected placement
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+  // Keyboard shortcuts: Space hold-to-pan (split keydown/keyup hooks) + Delete/Backspace selected placement
+  useHotkeys(
+    'space',
+    (e) => {
+      if (!e.repeat) setSpaceDown(true);
+    },
+    {
+      preventDefault: true,
+      keydown: true,
+      keyup: false,
+    }
+  );
 
-      if (e.code === 'Space') {
-        e.preventDefault();
-        setSpaceDown(true);
-        return;
-      }
+  useHotkeys(
+    'space',
+    () => setSpaceDown(false),
+    {
+      keydown: false,
+      keyup: true,
+      enableOnFormTags: true,
+    }
+  );
 
-      if (!hasActiveMap || previewMotion || selectedIdx === null) return;
-      if (e.key === 'Delete' || e.key === 'Backspace') {
-        e.preventDefault();
-        onRemovePlacement(selectedIdx);
-      }
-    };
-    const onKeyUp = (e: KeyboardEvent) => {
-      if (e.code === 'Space') setSpaceDown(false);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('keyup', onKeyUp);
-    return () => {
-      window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('keyup', onKeyUp);
-    };
-  }, [hasActiveMap, previewMotion, selectedIdx, onRemovePlacement]);
+  const canDeleteSelectedPlacement = Boolean(hasActiveMap && !previewMotion && selectedIdx !== null);
+  useHotkeys(
+    'delete, backspace',
+    () => {
+      if (selectedIdx === null) return;
+      onRemovePlacement(selectedIdx);
+    },
+    {
+      enabled: canDeleteSelectedPlacement,
+      preventDefault: true,
+      ignoreEventWhen: (e) => e.repeat,
+    }
+  );
 
   const getTransform = useCallback(() => {
     const pad = 32;
@@ -575,26 +602,29 @@ export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
   return (
     <div className="relative flex flex-col flex-1 min-h-0 w-full bg-[#03060c] select-none overflow-hidden font-mono">
       {/* Unified Canvas-First Top Toolbar */}
-      <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 bg-[#070b15]/92 backdrop-blur-xl border-b border-white/[0.08] text-xs text-slate-300 z-20">
+      <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 bg-[#070b15]/96 border-b border-white/[0.08] text-xs text-slate-300 z-20">
         {/* Left: New Map, Load Map, Active Map Identity & Save */}
         <div className="flex flex-wrap items-center gap-2 min-w-0">
-          <button
+          <Button
             type="button"
+            size="sm"
             onClick={onOpenNewModal}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-gradient-to-r from-cyan-400 to-sky-400 hover:from-cyan-300 hover:to-sky-300 text-slate-950 font-display text-xs font-bold uppercase tracking-[0.1em] cursor-pointer transition shadow-md shrink-0"
+            className="h-7 px-3 bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-display text-xs font-bold uppercase tracking-[0.1em] cursor-pointer shrink-0"
           >
-            <IconPlus size={13} />
+            <Plus className="size-3.5" />
             <span>New Map</span>
-          </button>
+          </Button>
 
-          <button
+          <Button
             type="button"
+            size="sm"
+            variant="outline"
             onClick={onOpenLibraryModal}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.11] border border-white/10 text-slate-200 text-[11px] font-semibold cursor-pointer transition shrink-0"
+            className="h-7 px-2.5 bg-white/[0.05] hover:bg-white/[0.11] border-white/12 text-slate-200 font-mono text-[11px] font-semibold cursor-pointer shrink-0"
           >
-            <IconMap size={13} />
+            <MapIcon className="size-3.5" />
             <span>Load ({savedMapCount})</span>
-          </button>
+          </Button>
 
           {hasActiveMap && (
             <>
@@ -604,32 +634,40 @@ export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
                 <span className="font-display text-sm font-bold text-white truncate max-w-[200px]">
                   {mapName || 'Untitled Sector'}
                 </span>
-                <span
-                  className="px-1.5 py-0.5 rounded bg-[#040814]/90 border border-white/10 text-[9px] font-bold uppercase shrink-0"
+                <Badge
+                  variant="outline"
+                  className="h-4 px-1.5 py-0 text-[9px] font-mono font-bold uppercase bg-[#040814]/90 border-white/12 shrink-0"
                   style={{ color: MAP_TYPE_META[mapType].accent }}
                 >
                   {MAP_TYPE_META[mapType].short}
-                </span>
-                <span className="px-1.5 py-0.5 rounded bg-[#040814]/90 border border-white/10 text-[9px] font-bold text-cyan-300 shrink-0">
+                </Badge>
+                <Badge
+                  variant="outline"
+                  className="h-4 px-1.5 py-0 text-[9px] font-mono font-bold bg-[#040814]/90 border-white/12 text-cyan-300 shrink-0 tabular-nums"
+                >
                   {editingMapId ? `#${editingMapId}` : 'DRAFT'}
-                </span>
-                <span className="text-[10px] text-slate-400 hidden lg:inline shrink-0">
+                </Badge>
+                <span className="text-[10px] text-slate-400 hidden lg:inline shrink-0 tabular-nums">
                   {arenaW}×{arenaH} · {placements.length} placed
                 </span>
               </div>
 
-              <button
+              <Button
                 type="button"
+                size="sm"
+                variant={dirty ? 'default' : 'outline'}
                 disabled={saving || !mapName.trim()}
                 onClick={onSaveMap}
-                className={`px-2.5 py-1 rounded-lg font-display text-xs font-bold uppercase tracking-[0.09em] transition cursor-pointer disabled:opacity-40 shrink-0 ${
+                className={cn(
+                  'h-7 px-2.5 font-display text-xs font-bold uppercase tracking-[0.09em] cursor-pointer shrink-0',
                   dirty
-                    ? 'bg-cyan-400 hover:bg-cyan-300 text-slate-950 shadow-[0_0_12px_rgba(34,211,238,0.28)]'
-                    : 'bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-slate-200'
-                }`}
+                    ? 'bg-cyan-400 hover:bg-cyan-300 text-slate-950'
+                    : 'bg-white/[0.06] hover:bg-white/[0.12] border-white/12 text-slate-200'
+                )}
               >
-                {saving ? 'Saving...' : dirty ? 'Save*' : 'Save'}
-              </button>
+                <Save className="size-3" />
+                <span>{saving ? 'Saving...' : dirty ? 'Save*' : 'Save'}</span>
+              </Button>
             </>
           )}
         </div>
@@ -637,89 +675,141 @@ export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
         {/* Right: Object Placement, Floating Modal Toggles, Zoom & Preview */}
         {hasActiveMap && (
           <div className="flex flex-wrap items-center gap-1.5">
-            <button
+            <Button
               type="button"
+              size="sm"
+              variant="outline"
               disabled={previewMotion || brushBlueprintId === null}
               onClick={onAddObject}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/28 border border-cyan-400/45 text-cyan-200 font-semibold text-[11px] cursor-pointer disabled:opacity-40 transition"
+              className="h-7 px-2.5 bg-cyan-500/15 hover:bg-cyan-500/28 border-cyan-400/45 text-cyan-200 font-mono font-semibold text-[11px] cursor-pointer"
               title={brushBp ? `Place ${brushBp.name} on the arena` : 'Select a blueprint first'}
             >
-              <IconPlus size={12} />
+              <Plus className="size-3" />
               <span>Add Object</span>
-            </button>
+            </Button>
 
             <div className="h-4 w-px bg-white/10 mx-0.5" />
 
-            <button
+            <Button
               type="button"
+              size="sm"
+              variant="outline"
               onClick={onToggleProperties}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer transition ${
+              className={cn(
+                'h-7 px-2.5 font-mono text-[11px] font-semibold cursor-pointer',
                 propertiesOpen
-                  ? 'bg-cyan-500/20 border-cyan-400/65 text-cyan-200'
-                  : 'bg-white/[0.04] hover:bg-white/[0.09] border-white/10 text-slate-300'
-              }`}
-              title="Toggle Map Properties modal"
+                  ? 'bg-cyan-500/20 border-cyan-400/65 text-cyan-200 hover:bg-cyan-500/30'
+                  : 'bg-white/[0.04] hover:bg-white/[0.09] border-white/12 text-slate-300'
+              )}
+              title="Toggle Map Properties window"
             >
-              <IconSliders size={12} />
+              <SlidersHorizontal className="size-3" />
               <span>Map Properties</span>
-            </button>
+            </Button>
 
-            <button
+            <Button
               type="button"
+              size="sm"
+              variant="outline"
               onClick={onToggleObjectsModal}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer transition ${
+              className={cn(
+                'h-7 px-2.5 font-mono text-[11px] font-semibold cursor-pointer',
                 objectsModalOpen
-                  ? 'bg-amber-500/20 border-amber-400/65 text-amber-200'
-                  : 'bg-white/[0.04] hover:bg-white/[0.09] border-white/10 text-slate-300'
-              }`}
-              title="Toggle Map Objects modal"
+                  ? 'bg-amber-500/20 border-amber-400/65 text-amber-200 hover:bg-amber-500/30'
+                  : 'bg-white/[0.04] hover:bg-white/[0.09] border-white/12 text-slate-300'
+              )}
+              title="Toggle Map Objects window"
             >
-              <IconLayers size={12} />
+              <Layers className="size-3" />
               <span>Map Objects</span>
-            </button>
+            </Button>
 
             <div className="h-4 w-px bg-white/10 mx-0.5 hidden md:block" />
 
             {/* Zoom Controls */}
-            <button
-              type="button"
-              onClick={() => setZoom((z) => Math.max(MIN_ZOOM, Number((z - 0.25).toFixed(2))))}
-              className="px-2 py-1 rounded-lg bg-slate-800/80 hover:bg-slate-700 border border-white/10 cursor-pointer"
-              title="Zoom out"
-            >
-              -
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setZoom(1.0);
-                setPan({ x: 0, y: 0 });
-              }}
-              className="px-2 py-1 rounded-lg bg-slate-800/80 hover:bg-slate-700 border border-white/10 cursor-pointer text-[11px]"
-              title="Reset zoom and center arena"
-            >
-              {zoom === 1 && pan.x === 0 && pan.y === 0 ? 'Fit' : `${Math.round(zoom * 100)}%`}
-            </button>
-            <button
-              type="button"
-              onClick={() => setZoom((z) => Math.min(MAX_ZOOM, Number((z + 0.25).toFixed(2))))}
-              className="px-2 py-1 rounded-lg bg-slate-800/80 hover:bg-slate-700 border border-white/10 cursor-pointer"
-              title="Zoom in"
-            >
-              +
-            </button>
+            <div className="inline-flex items-center">
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      type="button"
+                      size="icon-xs"
+                      variant="outline"
+                      onClick={() =>
+                        setZoom((z) => Math.max(MIN_ZOOM, Number((z - 0.25).toFixed(2))))
+                      }
+                      aria-label="Zoom out"
+                      className="h-7 w-7 bg-[#040814]/90 hover:bg-white/10 border-white/12 text-slate-200 cursor-pointer"
+                    />
+                  }
+                >
+                  <ZoomOut className="size-3.5" />
+                </TooltipTrigger>
+                <TooltipContent side="bottom" className="font-mono text-[10px]">
+                  Zoom Out
+                </TooltipContent>
+              </Tooltip>
 
-            <button
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        setZoom(1.0);
+                        setPan({ x: 0, y: 0 });
+                      }}
+                      className="h-7 px-2 -mx-px bg-[#040814]/90 hover:bg-white/10 border-white/12 text-slate-200 font-mono text-[11px] tabular-nums cursor-pointer"
+                    />
+                  }
+                >
+                  {zoom === 1 && pan.x === 0 && pan.y === 0 ? 'Fit' : `${Math.round(zoom * 100)}%`}
+                </TooltipTrigger>
+                <TooltipContent side="bottom" className="font-mono text-[10px]">
+                  Reset Zoom &amp; Center Arena
+                </TooltipContent>
+              </Tooltip>
+
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      type="button"
+                      size="icon-xs"
+                      variant="outline"
+                      onClick={() =>
+                        setZoom((z) => Math.min(MAX_ZOOM, Number((z + 0.25).toFixed(2))))
+                      }
+                      aria-label="Zoom in"
+                      className="h-7 w-7 bg-[#040814]/90 hover:bg-white/10 border-white/12 text-slate-200 cursor-pointer"
+                    />
+                  }
+                >
+                  <ZoomIn className="size-3.5" />
+                </TooltipTrigger>
+                <TooltipContent side="bottom" className="font-mono text-[10px]">
+                  Zoom In
+                </TooltipContent>
+              </Tooltip>
+            </div>
+
+            <Button
               type="button"
+              size="sm"
+              variant="outline"
               onClick={() => setPreviewMotion((v) => !v)}
-              className={`px-2.5 py-1 rounded-lg font-bold border text-[11px] cursor-pointer transition ${
+              className={cn(
+                'h-7 px-2.5 font-mono font-bold text-[11px] cursor-pointer',
                 previewMotion
-                  ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300'
-                  : 'bg-slate-800/80 border-white/10 text-slate-200'
-              }`}
+                  ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300 hover:bg-emerald-500/30'
+                  : 'bg-[#040814]/90 border-white/12 text-slate-200 hover:bg-white/10'
+              )}
             >
-              {previewMotion ? 'Stop Motion' : 'Preview Orbits & Drift'}
-            </button>
+              {previewMotion ? <Square className="size-3" /> : <Play className="size-3" />}
+              <span>{previewMotion ? 'Stop Motion' : 'Preview Orbits & Drift'}</span>
+            </Button>
           </div>
         )}
       </div>
@@ -749,9 +839,9 @@ export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
         {/* Empty Canvas Prompt when no map is currently loaded */}
         {!hasActiveMap && (
           <div className="absolute inset-0 flex items-center justify-center p-6 pointer-events-none">
-            <div className="pointer-events-auto max-w-md w-full glass-panel-elevated tactical-corners rounded-2xl p-6 text-center flex flex-col items-center gap-3.5 animate-menu-in">
-              <div className="w-12 h-12 rounded-2xl bg-cyan-500/14 border border-cyan-400/35 text-cyan-300 flex items-center justify-center">
-                <IconMap size={24} />
+            <div className="pointer-events-auto max-w-md w-full bg-[#070c18]/96 border border-cyan-400/35 rounded-none p-6 text-center flex flex-col items-center gap-3.5 shadow-2xl">
+              <div className="size-12 rounded-none bg-cyan-500/15 border border-cyan-400/40 text-cyan-300 flex items-center justify-center">
+                <MapIcon className="size-6" />
               </div>
               <div>
                 <h3 className="font-display text-xl font-bold uppercase tracking-[0.09em] text-white">
@@ -763,22 +853,25 @@ export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
                 </p>
               </div>
               <div className="flex flex-wrap items-center justify-center gap-2 pt-1 w-full">
-                <button
+                <Button
                   type="button"
+                  size="sm"
                   onClick={onOpenNewModal}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-cyan-400 to-sky-400 hover:from-cyan-300 hover:to-sky-300 text-slate-950 font-display text-xs font-bold uppercase tracking-[0.1em] cursor-pointer transition shadow-lg"
+                  className="h-8 px-4 bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-display text-xs font-bold uppercase tracking-[0.1em] cursor-pointer"
                 >
-                  <IconPlus size={14} />
+                  <Plus className="size-3.5" />
                   <span>New Map Preset</span>
-                </button>
-                <button
+                </Button>
+                <Button
                   type="button"
+                  size="sm"
+                  variant="outline"
                   onClick={onOpenLibraryModal}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/12 text-slate-200 text-xs font-semibold cursor-pointer transition"
+                  className="h-8 px-3.5 bg-white/[0.06] hover:bg-white/[0.12] border-white/12 text-slate-200 font-mono text-xs font-semibold cursor-pointer"
                 >
-                  <IconMap size={14} />
+                  <MapIcon className="size-3.5" />
                   <span>Load Saved ({savedMapCount})</span>
-                </button>
+                </Button>
               </div>
             </div>
           </div>
@@ -789,7 +882,7 @@ export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
 
         {/* Hint bar */}
         {hasActiveMap && (
-          <div className="pointer-events-none absolute bottom-3 left-3 px-2.5 py-1.5 rounded-lg bg-[#040814]/85 border border-white/[0.08] text-[11px] text-slate-400 z-10">
+          <div className="pointer-events-none absolute bottom-3 left-3 px-2.5 py-1.5 rounded-none bg-[#040814]/92 border border-white/12 text-[11px] text-slate-400 z-10">
             {previewMotion
               ? 'Live arena preview: orbital moons, spin & drift trajectories'
               : brushBp

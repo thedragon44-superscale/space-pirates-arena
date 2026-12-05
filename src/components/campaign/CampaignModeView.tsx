@@ -6,6 +6,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { narrativeAudio } from '../../audio/narrativeAudio';
 import { spAudio } from '../../audio/spacePiratesAudio';
 import { useSettingsStore } from '../../config/settingsStore';
+import { useHideGlobalNav, useSubmodeTag } from '../../config/shellStore';
 import { useSpacePiratesArenaSocket } from '../../hooks/useSpacePiratesArenaSocket';
 import { MatchPhase } from '../../parsers/spacePiratesArenaCodec';
 import {
@@ -26,19 +27,39 @@ import {
   fetchSPALoreAI,
 } from '../../services/spaService';
 import { PlayerSession } from '../../services/walletService';
-import { formatUnitClassName } from '../../utils/unitFormatting';
-import { SpacePiratesArenaRulesModal } from '../admin/SpacePiratesArenaRulesModal';
-import { MenuHeader } from '../common/MenuHeader';
-import { MenuSpaceBackdrop } from '../common/MenuSpaceBackdrop';
 import {
-  IconArrowRight,
-  IconCheck,
-  IconCrown,
-  IconMap,
-  IconRefresh,
-  IconShield,
-} from '../common/TacticalIcons';
+  ArrowRight,
+  Check,
+  Crown,
+  Lock,
+  Map as MapIcon,
+  RotateCcw,
+  Shield,
+  Star,
+} from 'lucide-react';
+import { formatUnitClassName, getUnitSpriteUrl } from '../../utils/unitFormatting';
+import { SpacePiratesArenaRulesModal } from '../admin/SpacePiratesArenaRulesModal';
+import { MenuSpaceBackdrop } from '../common/MenuSpaceBackdrop';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Label } from '@/components/ui/label';
+import { ScrollArea } from '@/components/ui/scroll-area';
+import { Switch } from '@/components/ui/switch';
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from '@/components/ui/tooltip';
 import { ArenaBottomBar } from '../spacePiratesArena/ArenaBottomBar';
+import { ArenaHotkeys } from '../spacePiratesArena/ArenaHotkeys';
 import { ArenaViewport } from '../spacePiratesArena/ArenaViewport';
 import { CommsHudOverlay } from './CommsHudOverlay';
 import { CuratedLoadoutOverlay } from './CuratedLoadoutOverlay';
@@ -148,6 +169,13 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
     if (!currentMission) return null;
     return orderedMissions.find((m) => m.missionOrder === currentMission.missionOrder + 1) || null;
   }, [currentMission, orderedMissions]);
+
+  useHideGlobalNav(stage === 'live-match');
+  useSubmodeTag(
+    stage === 'curated-loadout' && currentMission
+      ? `Campaign · M0${currentMission.missionOrder} Loadout`
+      : 'Campaign'
+  );
 
   const beginMissionFlow = useCallback(
     (mission: CampaignMission) => {
@@ -280,20 +308,9 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
     }
   }, [stage, hud.phase, hud.winnerSeatIndex, mySeat, currentMission, roomId, cutsceneById, leaveSeat]);
 
-  // Esc menu during live campaign match
-  useEffect(() => {
-    if (stage !== 'live-match') return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      if (rulesModalOpen) {
-        setRulesModalOpen(false);
-        return;
-      }
-      setPauseMenuOpen((prev) => !prev);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [stage, rulesModalOpen]);
+  const handleTogglePauseMenu = useCallback(() => {
+    setPauseMenuOpen((prev) => !prev);
+  }, []);
 
   // Cleanup audio on unmount
   useEffect(() => {
@@ -338,7 +355,7 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
 
   if (loading) {
     return (
-      <div className="fixed inset-0 bg-[#050811] text-cyan-300 font-mono text-sm flex items-center justify-center">
+      <div className="relative h-full w-full bg-[#050811] text-cyan-300 font-mono text-sm flex items-center justify-center">
         Loading Open Beta Campaign...
       </div>
     );
@@ -346,25 +363,28 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
 
   if (error || !runtime || !config) {
     return (
-      <div className="fixed inset-0 bg-[#050811] text-slate-100 flex flex-col items-center justify-center gap-4 p-6">
+      <div className="relative h-full w-full bg-[#050811] text-slate-100 flex flex-col items-center justify-center gap-4 p-6">
         <div className="text-rose-300 font-mono text-sm max-w-lg text-center">
           {error || 'Campaign data unavailable. Ensure PostgreSQL migrations 003 & 004 have been applied.'}
         </div>
         <div className="flex gap-2">
-          <button
+          <Button
             type="button"
+            variant="outline"
             onClick={loadAll}
-            className="px-4 py-2 rounded-xl bg-cyan-500/20 border border-cyan-400/45 text-cyan-200 text-xs font-mono uppercase cursor-pointer"
+            className="bg-cyan-500/20 hover:bg-cyan-500/30 border-cyan-400/45 text-cyan-200 font-mono text-xs uppercase cursor-pointer"
           >
-            Retry
-          </button>
-          <button
+            <RotateCcw className="size-3.5" />
+            <span>Retry</span>
+          </Button>
+          <Button
             type="button"
+            variant="outline"
             onClick={onExitToMenu}
-            className="px-4 py-2 rounded-xl bg-white/10 border border-white/15 text-xs font-mono uppercase cursor-pointer"
+            className="bg-white/10 hover:bg-white/15 border-white/15 text-slate-200 font-mono text-xs uppercase cursor-pointer"
           >
             Command Bridge
-          </button>
+          </Button>
         </div>
       </div>
     );
@@ -460,11 +480,11 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
           {/* Countdown / Connecting Overlay */}
           {(hud.phase === MatchPhase.Lobby || hud.phase === MatchPhase.Countdown) && (
             <div className="absolute inset-0 flex items-center justify-center">
-              <div className="px-10 py-6 rounded-3xl bg-[#070b15]/88 backdrop-blur-md border-2 border-emerald-400/70 text-center shadow-[0_0_50px_rgba(52,211,153,0.3)]">
+              <div className="px-10 py-6 rounded-none bg-[#070b15]/94 border border-emerald-400/70 text-center shadow-[0_0_40px_rgba(52,211,153,0.28)]">
                 <div className="text-xs font-mono uppercase tracking-[0.22em] text-emerald-300">
                   Mission 0{currentMission.missionOrder} · {currentMission.title}
                 </div>
-                <div className="font-display text-5xl font-extrabold text-white mt-1">
+                <div className="font-display text-5xl font-extrabold text-white mt-1 tabular-nums">
                   {hud.phase === MatchPhase.Countdown ? countdownSec : 'SYNCING'}
                 </div>
               </div>
@@ -473,8 +493,8 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
 
           {/* Defeat Overlay */}
           {defeatOverlayOpen && (
-            <div className="pointer-events-auto absolute inset-0 bg-[#040712]/82 backdrop-blur-md flex items-center justify-center p-4 z-40">
-              <div className="w-full max-w-md glass-panel-elevated rounded-2xl border-2 border-rose-400/50 p-6 text-center flex flex-col gap-4">
+            <div className="pointer-events-auto absolute inset-0 bg-[#040712]/84 flex items-center justify-center p-4 z-40">
+              <div className="w-full max-w-md bg-[#070c18] rounded-none border border-rose-400/55 p-6 text-center shadow-[0_24px_64px_rgba(0,0,0,0.85)] flex flex-col gap-4 animate-menu-in">
                 <div className="text-[10px] font-mono uppercase tracking-[0.2em] text-rose-300">
                   Mission 0{currentMission.missionOrder} Failed
                 </div>
@@ -485,75 +505,86 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
                   Adjust your curated 4×5 squad formations or re-engage immediately.
                 </p>
                 <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
-                  <button
+                  <Button
                     type="button"
+                    size="lg"
                     onClick={() => {
                       leaveSeat();
                       setRoomId('');
                       setDefeatOverlayOpen(false);
                       setStage('curated-loadout');
                     }}
-                    className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-400 to-cyan-400 text-slate-950 font-display text-xs font-extrabold uppercase tracking-wider cursor-pointer"
+                    className="h-10 px-5 bg-gradient-to-r from-emerald-400 to-cyan-400 hover:brightness-110 text-slate-950 font-display text-xs font-extrabold uppercase tracking-wider cursor-pointer"
                   >
-                    <IconRefresh size={13} />
+                    <RotateCcw className="size-3.5" />
                     <span>Refit &amp; Retry</span>
-                  </button>
-                  <button
+                  </Button>
+                  <Button
                     type="button"
+                    variant="outline"
+                    size="lg"
                     onClick={() => {
                       leaveSeat();
                       setRoomId('');
                       setDefeatOverlayOpen(false);
                       setStage('mission-select');
                     }}
-                    className="px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-display font-bold uppercase text-slate-200 cursor-pointer"
+                    className="h-10 px-4 bg-white/10 hover:bg-white/15 border-white/15 text-xs font-display font-bold uppercase text-slate-200 cursor-pointer"
                   >
                     Mission Select
-                  </button>
+                  </Button>
                 </div>
               </div>
             </div>
           )}
 
-          {/* Esc Pause Menu */}
-          {pauseMenuOpen && !defeatOverlayOpen && (
-            <div
-              onClick={() => setPauseMenuOpen(false)}
-              className="pointer-events-auto absolute inset-0 bg-[#03060d]/72 backdrop-blur-sm flex items-center justify-center p-4 z-40"
-            >
-              <div
-                onClick={(e) => e.stopPropagation()}
-                className="w-full max-w-sm glass-panel-elevated rounded-2xl p-6 flex flex-col gap-3"
-              >
-                <div className="text-[10px] font-mono uppercase tracking-[0.18em] text-cyan-300">
+          {/* In-Mission Pause Menu (<Dialog>) */}
+          <Dialog
+            open={pauseMenuOpen && !defeatOverlayOpen && !rulesModalOpen}
+            onOpenChange={setPauseMenuOpen}
+          >
+            <DialogContent className="sm:max-w-sm border-white/15 bg-[#070c18] p-6 gap-3.5">
+              <DialogHeader className="border-b border-white/[0.08] pb-3 pr-8">
+                <DialogDescription className="text-[10px] font-mono uppercase tracking-[0.18em] text-cyan-300">
                   Mission 0{currentMission.missionOrder}
-                </div>
-                <h3 className="font-display text-xl font-bold uppercase text-white">
+                </DialogDescription>
+                <DialogTitle className="font-display text-xl font-bold uppercase text-white">
                   {currentMission.title}
-                </h3>
-                <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-[#040814]/75 border border-white/[0.08] text-xs font-mono">
-                  <span className="text-slate-300 uppercase text-[10px]">Match Dialogue</span>
-                  <button
-                    type="button"
-                    onClick={() => setSetting('matchDialogueEnabled', !matchDialogueEnabled)}
-                    className={`px-2.5 py-0.5 rounded border text-[10px] uppercase cursor-pointer ${
-                      matchDialogueEnabled
-                        ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
-                        : 'bg-slate-800 border-white/15 text-slate-400'
-                    }`}
-                  >
+                </DialogTitle>
+              </DialogHeader>
+
+              <div className="flex items-center justify-between px-3 py-2.5 rounded-none bg-[#040814]/85 border border-white/[0.08] text-xs font-mono">
+                <Label
+                  htmlFor="campaign-pause-dialogue"
+                  className="text-slate-300 uppercase text-[10px] tracking-wider cursor-pointer"
+                >
+                  Match Dialogue
+                </Label>
+                <div className="flex items-center gap-2">
+                  <span className="text-[10px] uppercase text-slate-400">
                     {matchDialogueEnabled ? 'On' : 'Off'}
-                  </button>
+                  </span>
+                  <Switch
+                    id="campaign-pause-dialogue"
+                    checked={matchDialogueEnabled}
+                    onCheckedChange={(checked) => setSetting('matchDialogueEnabled', checked)}
+                  />
                 </div>
-                <button
+              </div>
+
+              <div className="flex flex-col gap-2">
+                <Button
                   type="button"
+                  size="lg"
                   onClick={() => setPauseMenuOpen(false)}
-                  className="w-full py-2.5 rounded-xl bg-cyan-400 text-slate-950 font-display text-xs font-extrabold uppercase tracking-wider cursor-pointer"
+                  className="w-full h-10 bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-display text-xs font-extrabold uppercase tracking-wider cursor-pointer"
                 >
                   Resume Combat
-                </button>
-                <button
+                </Button>
+                <Button
                   type="button"
+                  variant="outline"
+                  size="lg"
                   onClick={() => {
                     spAudio.stopBGM();
                     narrativeAudio.stop();
@@ -562,12 +593,14 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
                     setPauseMenuOpen(false);
                     setStage('curated-loadout');
                   }}
-                  className="w-full py-2.5 rounded-xl bg-amber-500/15 border border-amber-400/40 text-amber-200 font-display text-xs font-bold uppercase tracking-wider cursor-pointer"
+                  className="w-full h-9 bg-amber-500/15 hover:bg-amber-500/25 border-amber-400/40 text-amber-200 hover:text-amber-100 font-display text-xs font-bold uppercase tracking-wider cursor-pointer"
                 >
                   Abort &amp; Refit Loadout
-                </button>
-                <button
+                </Button>
+                <Button
                   type="button"
+                  variant="outline"
+                  size="lg"
                   onClick={() => {
                     spAudio.stopBGM();
                     narrativeAudio.stop();
@@ -576,15 +609,30 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
                     setPauseMenuOpen(false);
                     setStage('mission-select');
                   }}
-                  className="w-full py-2.5 rounded-xl bg-white/[0.07] border border-white/15 text-slate-200 font-display text-xs font-bold uppercase tracking-wider cursor-pointer"
+                  className="w-full h-9 bg-white/[0.07] hover:bg-white/[0.14] border-white/15 text-slate-200 hover:text-white font-display text-xs font-bold uppercase tracking-wider cursor-pointer"
                 >
                   Return to Campaign Map
-                </button>
+                </Button>
               </div>
-            </div>
-          )}
+            </DialogContent>
+          </Dialog>
           </div>
         </div>
+
+        {/* Dedicated Match Hotkeys Controller (auto-unmounts when leaving live-match stage) */}
+        <ArenaHotkeys
+          status={status}
+          hud={hud}
+          mySeat={mySeat}
+          config={config}
+          activeLoadout={activeLoadout}
+          isPaused={pauseMenuOpen}
+          isModalOpen={rulesModalOpen || defeatOverlayOpen}
+          isLobbyOpen={false}
+          onDeploySquad={handleDeploySquadWithAudio}
+          onToggleMenu={handleTogglePauseMenu}
+          escapeManagedByDialog
+        />
 
         {/* Unified Bottom Strip: Command Card (Left) | Active Seat Cards (Center) | Campaign Utility Cluster (Right) */}
         <ArenaBottomBar
@@ -614,128 +662,241 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
   const isAdmin = player.role === 'house_admin';
 
   return (
-    <div className="fixed inset-0 w-screen h-screen bg-[#050811] text-slate-100 flex flex-col overflow-hidden select-none">
-      <MenuSpaceBackdrop accentTint="cyan" />
+    <TooltipProvider delay={150}>
+      <div className="relative h-full w-full bg-[#050811] text-slate-100 flex flex-col overflow-hidden select-none">
+        <MenuSpaceBackdrop accentTint="cyan" />
 
-      <MenuHeader
-        title={activeCampaign?.title || 'Open Beta Campaign'}
-        subtitle={
-          activeCampaign?.description ||
-          '5-Mission Tactical Progression · Dual-Mode Narrative Engine'
-        }
-        accent="cyan"
-        icon={<IconCrown size={18} />}
-        backLabel="Command Bridge"
-        onBack={onExitToMenu}
-        compact
-        rightSlot={
-          <div className="flex items-center gap-2">
-            <span className="px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-400/35 text-emerald-200 text-[11px] font-mono">
-              Cleared: <strong>{completedMissionIds.size}</strong> / {orderedMissions.length}
+        {/* Compact Campaign Progress Sub-Bar */}
+        <div className="relative z-10 h-10 shrink-0 px-4 sm:px-6 bg-[#070b15]/92 border-b border-white/[0.08] flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 min-w-0">
+            <Crown className="size-3.5 text-cyan-300 shrink-0" />
+            <span className="font-display text-sm font-bold uppercase tracking-[0.1em] text-white truncate">
+              {activeCampaign?.title || 'Open Beta Campaign'}
             </span>
-            <span className="px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-400/35 text-amber-200 text-[11px] font-mono">
-              Unlocks: <strong>{unlockedCount}</strong>
+            <span className="hidden md:inline text-slate-600 font-mono text-xs">·</span>
+            <span className="hidden md:inline text-[11px] font-mono text-slate-400 truncate">
+              {activeCampaign?.description ||
+                '5-Mission Tactical Progression · Dual-Mode Narrative Engine'}
             </span>
           </div>
-        }
-      />
 
-      <main className="relative z-10 flex-1 min-h-0 overflow-y-auto p-6">
-        <div className="max-w-6xl mx-auto flex flex-col gap-4 animate-menu-in">
-          {orderedMissions.map((m) => {
-            const completed = completedMissionIds.has(m.id);
-            const prevMission = orderedMissions.find((x) => x.missionOrder === m.missionOrder - 1);
-            const unlocked =
-              isAdmin || m.missionOrder === 1 || !prevMission || completedMissionIds.has(prevMission.id);
-            const mapMeta = arenaMaps.find((mp) => mp.id === m.mapId) || null;
-            const enemyCmd =
-              loreAI?.commanders.find((c) => c.commanderId === m.enemyCommanderId) || null;
-
-            return (
-              <div
-                key={m.id}
-                className={`rounded-2xl p-5 border-2 transition ${
-                  unlocked
-                    ? completed
-                      ? 'bg-[#081320]/88 border-emerald-400/45 hover:border-emerald-300/75'
-                      : 'bg-[#091224]/92 border-cyan-400/50 hover:border-cyan-300/80 shadow-[0_12px_36px_rgba(34,211,238,0.12)]'
-                    : 'bg-white/[0.02] border-white/[0.06] opacity-55'
-                }`}
-              >
-                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                  <div className="flex-1 min-w-0">
-                    <div className="flex flex-wrap items-center gap-2 mb-1">
-                      <span className="px-2 py-0.5 rounded bg-cyan-500/20 border border-cyan-400/45 text-cyan-200 text-[10px] font-mono font-bold uppercase">
-                        Mission 0{m.missionOrder}
-                      </span>
-                      {completed && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/45 text-emerald-200 text-[10px] font-mono font-bold uppercase">
-                          <IconCheck size={10} /> Completed
-                        </span>
-                      )}
-                      {!unlocked && (
-                        <span className="px-2 py-0.5 rounded bg-slate-800 border border-white/10 text-slate-400 text-[10px] font-mono uppercase">
-                          Locked · Clear Mission 0{m.missionOrder - 1}
-                        </span>
-                      )}
-                      {mapMeta && (
-                        <span className="inline-flex items-center gap-1 text-[10px] font-mono text-slate-400">
-                          <IconMap size={11} className="text-sky-300" />
-                          {mapMeta.name}
-                        </span>
-                      )}
-                      {enemyCmd && (
-                        <span className="text-[10px] font-mono text-amber-300">
-                          vs {enemyCmd.rankAbbr ? `${enemyCmd.rankAbbr}. ` : ''}
-                          {enemyCmd.name}
-                        </span>
-                      )}
-                    </div>
-
-                    <h3 className="font-display text-xl font-bold uppercase tracking-wide text-white">
-                      {m.title}
-                    </h3>
-                    <p className="text-xs text-slate-300/90 leading-relaxed mt-1 max-w-3xl">
-                      {m.briefingText}
-                    </p>
-
-                    <div className="mt-3 flex flex-wrap items-center gap-2 text-[10px] font-mono">
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white/[0.04] border border-white/10 text-slate-300">
-                        <IconShield size={11} className="text-cyan-300" />
-                        Allowed Hulls: {m.allowedUnitClassIds.length}
-                      </span>
-                      {m.rewardUnitClassIds.map((cls) => (
-                        <span
-                          key={cls}
-                          className="px-2 py-0.5 rounded bg-amber-500/14 border border-amber-400/40 text-amber-200"
-                        >
-                          ★ Unlocks: {config.units[cls]?.displayName || formatUnitClassName(cls)}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="shrink-0 flex items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={!unlocked}
-                      onClick={() => beginMissionFlow(m)}
-                      className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-xl font-display text-xs font-extrabold uppercase tracking-[0.12em] transition cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
-                        completed
-                          ? 'bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-200'
-                          : 'bg-gradient-to-r from-emerald-400 to-cyan-400 hover:brightness-110 text-slate-950 shadow-[0_8px_24px_rgba(52,211,153,0.28)]'
-                      }`}
-                    >
-                      <span>{completed ? 'Replay Mission' : 'Launch Mission'}</span>
-                      <IconArrowRight size={14} />
-                    </button>
-                  </div>
-                </div>
-              </div>
-            );
-          })}
+          <div className="flex items-center gap-2 shrink-0">
+            <Badge
+              variant="outline"
+              className="h-6 px-2.5 bg-emerald-500/15 border-emerald-400/35 text-emerald-200 text-[11px] font-mono normal-case"
+            >
+              Cleared: <strong className="ml-1">{completedMissionIds.size}</strong> /{' '}
+              {orderedMissions.length}
+            </Badge>
+            <Badge
+              variant="outline"
+              className="h-6 px-2.5 bg-amber-500/15 border-amber-400/35 text-amber-200 text-[11px] font-mono normal-case"
+            >
+              Unlocks: <strong className="ml-1">{unlockedCount}</strong>
+            </Badge>
+          </div>
         </div>
-      </main>
-    </div>
+
+        <ScrollArea className="relative z-10 flex-1 min-h-0">
+          <main className="p-6">
+            <div className="max-w-6xl mx-auto flex flex-col gap-4 animate-menu-in">
+              {orderedMissions.map((m) => {
+                const completed = completedMissionIds.has(m.id);
+                const prevMission = orderedMissions.find((x) => x.missionOrder === m.missionOrder - 1);
+                const unlocked =
+                  isAdmin || m.missionOrder === 1 || !prevMission || completedMissionIds.has(prevMission.id);
+                const mapMeta = arenaMaps.find((mp) => mp.id === m.mapId) || null;
+                const enemyCmd =
+                  loreAI?.commanders.find((c) => c.commanderId === m.enemyCommanderId) || null;
+
+                return (
+                  <div
+                    key={m.id}
+                    className={`rounded-none p-5 border transition ${
+                      unlocked
+                        ? completed
+                          ? 'bg-[#081320]/92 border-emerald-400/45 hover:border-emerald-300/75'
+                          : 'bg-[#091224]/94 border-cyan-400/50 hover:border-cyan-300/80 shadow-[0_12px_36px_rgba(34,211,238,0.12)]'
+                        : 'bg-white/[0.02] border-white/[0.08] opacity-55'
+                    }`}
+                  >
+                    <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                      <div className="flex-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2 mb-1.5">
+                          <Badge
+                            variant="outline"
+                            className="bg-cyan-500/20 border-cyan-400/45 text-cyan-200 text-[10px] font-bold"
+                          >
+                            Mission 0{m.missionOrder}
+                          </Badge>
+                          {completed && (
+                            <Badge
+                              variant="outline"
+                              className="bg-emerald-500/20 border-emerald-400/45 text-emerald-200 text-[10px] font-bold"
+                            >
+                              <Check className="size-2.5" />
+                              <span>Completed</span>
+                            </Badge>
+                          )}
+                          {!unlocked && (
+                            <Badge
+                              variant="outline"
+                              className="bg-slate-900 border-white/12 text-slate-400 text-[10px]"
+                            >
+                              <Lock className="size-2.5" />
+                              <span>Locked · Clear Mission 0{m.missionOrder - 1}</span>
+                            </Badge>
+                          )}
+                          {mapMeta && (
+                            <span className="inline-flex items-center gap-1 text-[10px] font-mono text-slate-400">
+                              <MapIcon className="size-3 text-sky-300" />
+                              {mapMeta.name}
+                            </span>
+                          )}
+                          {enemyCmd && (
+                            <span className="text-[10px] font-mono text-amber-300">
+                              vs {enemyCmd.rankAbbr ? `${enemyCmd.rankAbbr}. ` : ''}
+                              {enemyCmd.name}
+                            </span>
+                          )}
+                        </div>
+
+                        <h3 className="font-display text-xl font-bold uppercase tracking-wide text-white">
+                          {m.title}
+                        </h3>
+                        <p className="text-xs text-slate-300/90 leading-relaxed mt-1 max-w-3xl">
+                          {m.briefingText}
+                        </p>
+
+                        <div className="mt-3 flex flex-wrap items-center gap-2 text-[10px] font-mono">
+                          <Badge
+                            variant="outline"
+                            className="bg-white/[0.04] border-white/12 text-slate-300 text-[10px] normal-case"
+                          >
+                            <Shield className="size-3 text-cyan-300" />
+                            <span>Allowed Hulls: {m.allowedUnitClassIds.length}</span>
+                          </Badge>
+                          {m.rewardUnitClassIds.map((cls) => {
+                            const unitCfg = config.units[cls];
+                            const spriteUrl = getUnitSpriteUrl(cls);
+                            const label = unitCfg?.displayName || formatUnitClassName(cls);
+                            const dps =
+                              unitCfg && unitCfg.canFire && unitCfg.maxCooldown > 0
+                                ? Math.round((unitCfg.damagePerShot * 60) / unitCfg.maxCooldown)
+                                : 0;
+
+                            if (!unitCfg) {
+                              return (
+                                <Badge
+                                  key={cls}
+                                  variant="outline"
+                                  className="bg-amber-500/14 border-amber-400/40 text-amber-200 text-[10px] normal-case"
+                                >
+                                  <Star className="size-2.5" />
+                                  <span>Unlocks: {label}</span>
+                                </Badge>
+                              );
+                            }
+
+                            return (
+                              <Tooltip key={cls}>
+                                <TooltipTrigger
+                                  render={
+                                    <Badge
+                                      variant="outline"
+                                      className="bg-amber-500/14 border-amber-400/40 text-amber-200 text-[10px] normal-case cursor-default"
+                                    />
+                                  }
+                                >
+                                  <Star className="size-2.5" />
+                                  <span>Unlocks: {label}</span>
+                                </TooltipTrigger>
+                                <TooltipContent side="top" className="w-56 p-2.5 font-mono text-[10px]">
+                                  <div className="flex flex-col gap-1.5">
+                                    <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-1">
+                                      <div className="flex items-center gap-1.5 min-w-0">
+                                        {spriteUrl && (
+                                          <img
+                                            src={spriteUrl}
+                                            alt={label}
+                                            className="size-6 object-contain shrink-0"
+                                            draggable={false}
+                                          />
+                                        )}
+                                        <div className="min-w-0">
+                                          <div className="font-display text-xs font-bold uppercase text-white truncate">
+                                            {label}
+                                          </div>
+                                          <div className="text-[8px] uppercase text-slate-400">
+                                            {unitCfg.roleTag || 'Combat Craft'} · {unitCfg.weightClass}W
+                                          </div>
+                                        </div>
+                                      </div>
+                                      <span className="font-bold text-amber-300 tabular-nums">
+                                        ${unitCfg.resourceCost}
+                                      </span>
+                                    </div>
+                                    <div className="grid grid-cols-3 gap-1.5 text-[9px] tabular-nums">
+                                      <div>
+                                        <div className="text-slate-500 uppercase text-[8px]">Shield</div>
+                                        <div className="text-sky-300 font-bold">
+                                          {Math.round(unitCfg.shieldBase)}
+                                        </div>
+                                      </div>
+                                      <div>
+                                        <div className="text-slate-500 uppercase text-[8px]">Hull</div>
+                                        <div className="text-emerald-300 font-bold">
+                                          {Math.round(unitCfg.hullBase)}
+                                        </div>
+                                      </div>
+                                      <div>
+                                        <div className="text-slate-500 uppercase text-[8px]">DPS</div>
+                                        <div className="text-orange-300 font-bold">
+                                          {dps > 0 ? `${dps}/s` : '—'}
+                                        </div>
+                                      </div>
+                                    </div>
+                                    <div className="flex items-center justify-between border-t border-white/10 pt-1 text-[9px] text-slate-400 tabular-nums">
+                                      <span>
+                                        Spd: <strong className="text-slate-200">{Math.round(unitCfg.speed)}</strong>
+                                      </span>
+                                      <span>
+                                        Rng: <strong className="text-cyan-300">{Math.round(unitCfg.projectileRange)}px</strong>
+                                      </span>
+                                    </div>
+                                  </div>
+                                </TooltipContent>
+                              </Tooltip>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div className="shrink-0 flex items-center gap-2">
+                        <Button
+                          type="button"
+                          size="lg"
+                          variant={completed ? 'outline' : 'default'}
+                          disabled={!unlocked}
+                          onClick={() => beginMissionFlow(m)}
+                          className={`h-10 px-5 font-display text-xs font-extrabold uppercase tracking-[0.12em] cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
+                            completed
+                              ? 'bg-emerald-500/20 hover:bg-emerald-500/30 border-emerald-400/50 text-emerald-200 hover:text-emerald-100'
+                              : 'bg-gradient-to-r from-emerald-400 to-cyan-400 hover:brightness-110 text-slate-950 shadow-[0_8px_24px_rgba(52,211,153,0.28)]'
+                          }`}
+                        >
+                          <span>{completed ? 'Replay Mission' : 'Launch Mission'}</span>
+                          <ArrowRight className="size-3.5" />
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </main>
+        </ScrollArea>
+      </div>
+    </TooltipProvider>
   );
 };

@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"log"
 	"math"
+	"sort"
 	"strconv"
 	"sync"
 	"time"
 
+	"github.com/lib/pq"
 	"space-pirates-arena-server/internal/models"
 )
 
@@ -473,9 +475,236 @@ func UpdateMapFloatingSettings(mapID int, maxFloating int, intervalSec float64) 
 	return err
 }
 
+// --- MAP RESOURCE PROFILE AGGREGATION ---
+
+var canonicalResourceOrder = map[string]int{
+	"metal":         1,
+	"ore":           2,
+	"isotope":       3,
+	"plasma_gas":    4,
+	"graviton_core": 5,
+}
+
+func resourceSortRank(key string, res map[string]models.SPAResource) int {
+	if rank, ok := canonicalResourceOrder[key]; ok {
+		return rank
+	}
+	if r, ok := res[key]; ok && r.TierRank > 0 {
+		return 100 + r.TierRank
+	}
+	return 999
+}
+
+func isResAllowedOnObjectType(r models.SPAResource, objectType string) bool {
+	if objectType == "" || len(r.AllowedObjectTypes) == 0 {
+		return true
+	}
+	for _, t := range r.AllowedObjectTypes {
+		if t == objectType {
+			return true
+		}
+	}
+	return false
+}
+
+func accumulateBlueprintResourceWeights(
+	bp models.EnvBlueprint,
+	multiplier float64,
+	bpByID map[int]models.EnvBlueprint,
+	resources map[string]models.SPAResource,
+	weights map[string]float64,
+	includeOrbitingChildren bool,
+	depth int,
+) {
+	if multiplier <= 0 || depth > 2 {
+		return
+	}
+
+	for _, spec := range bp.Components {
+		if !spec.IsNode {
+			continue
+		}
+		if spec.PinnedResource != nil && *spec.PinnedResource != "" {
+			if r, ok := resources[*spec.PinnedResource]; ok && isResAllowedOnObjectType(r, bp.ObjectType) {
+				weights[r.ResourceKey] += multiplier
+				continue
+			}
+		}
+
+		tierFilter := ""
+		if spec.SlotTier != nil && *spec.SlotTier != "" && *spec.SlotTier != "any" {
+			tierFilter = *spec.SlotTier
+		}
+
+		collectCandidates := func(applyTier bool) ([]models.SPAResource, int) {
+			cands := make([]models.SPAResource, 0, len(resources))
+			totalW := 0
+			for _, r := range resources {
+				if r.SpawnWeight <= 0 || !isResAllowedOnObjectType(r, bp.ObjectType) {
+					continue
+				}
+				if applyTier && tierFilter != "" && r.Tier != tierFilter {
+					continue
+				}
+				cands = append(cands, r)
+				totalW += r.SpawnWeight
+			}
+			return cands, totalW
+		}
+
+		cands, totalW := collectCandidates(true)
+		if len(cands) == 0 && tierFilter != "" {
+			cands, totalW = collectCandidates(false)
+		}
+		if totalW > 0 {
+			for _, c := range cands {
+				weights[c.ResourceKey] += multiplier * (float64(c.SpawnWeight) / float64(totalW))
+			}
+		}
+	}
+
+	if includeOrbitingChildren {
+		for _, ch := range bp.OrbitingChildren {
+			if childBP, ok := bpByID[ch.ChildBlueprintID]; ok {
+				accumulateBlueprintResourceWeights(childBP, multiplier, bpByID, resources, weights, true, depth+1)
+			}
+		}
+	}
+}
+
+// ComputeMapResourceProfile aggregates static placements and enabled floating spawn pool entries
+// into normalized integer spawn percentages summing to 100%.
+func ComputeMapResourceProfile(
+	placements []models.HydratedMapPlacement,
+	poolEntries []models.MapEnvSpawnPoolEntry,
+	maxFloatingObjects int,
+	bpByID map[int]models.EnvBlueprint,
+	resources map[string]models.SPAResource,
+) []models.MapResourceShare {
+	if len(resources) == 0 {
+		return nil
+	}
+
+	weights := make(map[string]float64)
+
+	// 1. Static placements (each placed moon already has its own row)
+	for _, p := range placements {
+		if p.Blueprint != nil {
+			accumulateBlueprintResourceWeights(*p.Blueprint, 1.0, bpByID, resources, weights, false, 0)
+		}
+	}
+
+	// 2. Enabled floating spawn pool entries weighted by spawnWeight scaled to maxFloatingObjects
+	if maxFloatingObjects > 0 && len(poolEntries) > 0 {
+		totalPoolW := 0
+		for _, e := range poolEntries {
+			if e.IsEnabled && e.SpawnWeight > 0 {
+				if e.Blueprint != nil {
+					totalPoolW += e.SpawnWeight
+				} else if _, ok := bpByID[e.BlueprintID]; ok {
+					totalPoolW += e.SpawnWeight
+				}
+			}
+		}
+		if totalPoolW > 0 {
+			for _, e := range poolEntries {
+				if !e.IsEnabled || e.SpawnWeight <= 0 {
+					continue
+				}
+				var bp models.EnvBlueprint
+				if e.Blueprint != nil {
+					bp = *e.Blueprint
+				} else if found, ok := bpByID[e.BlueprintID]; ok {
+					bp = found
+				} else {
+					continue
+				}
+				entryMult := float64(maxFloatingObjects) * (float64(e.SpawnWeight) / float64(totalPoolW))
+				accumulateBlueprintResourceWeights(bp, entryMult, bpByID, resources, weights, true, 0)
+			}
+		}
+	}
+
+	totalWeight := 0.0
+	for _, w := range weights {
+		if w > 0 {
+			totalWeight += w
+		}
+	}
+	if totalWeight <= 0 {
+		return nil
+	}
+
+	type shareItem struct {
+		key      string
+		colorHex string
+		pct      int
+		rem      float64
+		rank     int
+	}
+
+	items := make([]shareItem, 0, len(weights))
+	floorSum := 0
+	for key, w := range weights {
+		if w <= 0 {
+			continue
+		}
+		exact := (w / totalWeight) * 100.0
+		fl := int(math.Floor(exact))
+		floorSum += fl
+		colorHex := "#94a3b8"
+		if r, ok := resources[key]; ok && r.ColorHex != "" {
+			colorHex = r.ColorHex
+		}
+		items = append(items, shareItem{
+			key:      key,
+			colorHex: colorHex,
+			pct:      fl,
+			rem:      exact - float64(fl),
+			rank:     resourceSortRank(key, resources),
+		})
+	}
+
+	// Largest-remainder distribution so integer percentages always sum to 100
+	remaining := 100 - floorSum
+	if remaining > 0 {
+		sort.Slice(items, func(i, j int) bool {
+			if items[i].rem != items[j].rem {
+				return items[i].rem > items[j].rem
+			}
+			if items[i].rank != items[j].rank {
+				return items[i].rank < items[j].rank
+			}
+			return items[i].key < items[j].key
+		})
+		for i := 0; i < remaining && i < len(items); i++ {
+			items[i].pct++
+		}
+	}
+
+	// Filter to spawnPercent > 0 and sort consistently (metal, ore, isotope, plasma_gas, graviton_core)
+	out := make([]models.MapResourceShare, 0, len(items))
+	sort.Slice(items, func(i, j int) bool {
+		if items[i].rank != items[j].rank {
+			return items[i].rank < items[j].rank
+		}
+		return items[i].key < items[j].key
+	})
+	for _, it := range items {
+		if it.pct > 0 {
+			out = append(out, models.MapResourceShare{
+				ResourceKey:  it.key,
+				ColorHex:     it.colorHex,
+				SpawnPercent: it.pct,
+			})
+		}
+	}
+	return out
+}
+
 // --- UNIFIED MAPS & HYDRATED PLACEMENTS CRUD ---
 
-func ListUniversalMaps(mapType string) ([]models.UniversalMapSummary, error) {
+func ListUniversalMaps(mapType string, includePreview bool) ([]models.UniversalMapSummary, error) {
 	query := `SELECT m.map_id, m.map_key, m.map_name, COALESCE(m.description, ''),
 	                 COALESCE(m.map_type, 'arena'), m.width, m.height,
 	                 COALESCE(m.max_floating_objects, 6), COALESCE(m.float_spawn_interval_sec, 4.0),
@@ -511,6 +740,120 @@ func ListUniversalMaps(mapType string) ([]models.UniversalMapSummary, error) {
 		}
 		list = append(list, m)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	if !includePreview || len(list) == 0 {
+		return list, nil
+	}
+
+	mapIDs := make([]int64, len(list))
+	for i, m := range list {
+		mapIDs[i] = int64(m.ID)
+	}
+
+	// Snapshot EnvCache + SPACache once under read locks
+	EnvCache.Mu.RLock()
+	bpMap := make(map[int]models.EnvBlueprint, len(EnvCache.Blueprints))
+	for k, v := range EnvCache.Blueprints {
+		bpMap[k] = v
+	}
+	spawnPools := make(map[int][]models.MapEnvSpawnPoolEntry, len(EnvCache.MapSpawnPools))
+	for k, v := range EnvCache.MapSpawnPools {
+		spawnPools[k] = v
+	}
+	EnvCache.Mu.RUnlock()
+
+	SPACache.Mu.RLock()
+	resources := make(map[string]models.SPAResource, len(SPACache.Resources))
+	for k, v := range SPACache.Resources {
+		resources[k] = v
+	}
+	SPACache.Mu.RUnlock()
+
+	// Batch-load placements for all listed maps in 1 query
+	placementsByMap := make(map[int][]models.HydratedMapPlacement, len(list))
+	pRows, err := Conn.Query(
+		`SELECT placement_id, map_id, blueprint_id, pos_x, pos_y, scale, angle,
+		        vel_x, vel_y, parent_placement_id, orbit_radius, orbit_speed, overrides
+		 FROM map_env_placements
+		 WHERE map_id = ANY($1)
+		 ORDER BY map_id ASC, placement_id ASC`,
+		pq.Array(mapIDs),
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer pRows.Close()
+
+	for pRows.Next() {
+		var p models.MapEnvPlacement
+		var ov []byte
+		if err := pRows.Scan(
+			&p.PlacementID, &p.MapID, &p.BlueprintID, &p.PosX, &p.PosY, &p.Scale, &p.Angle,
+			&p.VelX, &p.VelY, &p.ParentPlacementID, &p.OrbitRadius, &p.OrbitSpeed, &ov,
+		); err != nil {
+			return nil, err
+		}
+		if len(ov) > 0 {
+			p.Overrides = json.RawMessage(ov)
+		}
+		hp := models.HydratedMapPlacement{MapEnvPlacement: p}
+		if bp, ok := bpMap[p.BlueprintID]; ok {
+			bpCopy := bp
+			hp.Blueprint = &bpCopy
+		}
+		placementsByMap[p.MapID] = append(placementsByMap[p.MapID], hp)
+	}
+	if err := pRows.Err(); err != nil {
+		return nil, err
+	}
+
+	// Batch-load seat anchors for all listed maps in 1 query
+	anchorsByMap := make(map[int][]models.MapSeatAnchor, len(list))
+	aRows, err := Conn.Query(
+		`SELECT anchor_id, map_id, seat_index, pos_x, pos_y, rotation_deg,
+		        COALESCE(base_visual_preset, ''), blueprint_id
+		 FROM map_seat_anchors
+		 WHERE map_id = ANY($1)
+		 ORDER BY map_id ASC, seat_index ASC`,
+		pq.Array(mapIDs),
+	)
+	if err != nil {
+		log.Printf("⚠️ env_db: batch map_seat_anchors query warning: %v", err)
+	} else {
+		defer aRows.Close()
+		for aRows.Next() {
+			var a models.MapSeatAnchor
+			var bpID sql.NullInt64
+			if err := aRows.Scan(
+				&a.AnchorID, &a.MapID, &a.SeatIndex, &a.PosX, &a.PosY, &a.RotationDeg,
+				&a.BaseVisualPreset, &bpID,
+			); err != nil {
+				return nil, err
+			}
+			if bpID.Valid {
+				v := int(bpID.Int64)
+				a.BlueprintID = &v
+			}
+			anchorsByMap[a.MapID] = append(anchorsByMap[a.MapID], a)
+		}
+	}
+
+	for i := range list {
+		id := list[i].ID
+		list[i].Placements = placementsByMap[id]
+		list[i].SeatAnchors = anchorsByMap[id]
+		list[i].ResourceProfile = ComputeMapResourceProfile(
+			list[i].Placements,
+			spawnPools[id],
+			list[i].MaxFloatingObjects,
+			bpMap,
+			resources,
+		)
+	}
+
 	return list, nil
 }
 
@@ -544,7 +887,15 @@ func GetUniversalMapDetail(mapID int) (*models.UniversalMapDetail, error) {
 
 	EnvCache.Mu.RLock()
 	bpMap := EnvCache.Blueprints
+	poolEntries := EnvCache.MapSpawnPools[mapID]
 	EnvCache.Mu.RUnlock()
+
+	SPACache.Mu.RLock()
+	resources := make(map[string]models.SPAResource, len(SPACache.Resources))
+	for k, v := range SPACache.Resources {
+		resources[k] = v
+	}
+	SPACache.Mu.RUnlock()
 
 	hydrated := make([]models.HydratedMapPlacement, 0, len(rawPlacements))
 	for _, p := range rawPlacements {
@@ -557,6 +908,13 @@ func GetUniversalMapDetail(mapID int) (*models.UniversalMapDetail, error) {
 	}
 	detail.Placements = hydrated
 	detail.PlacementCount = len(hydrated)
+	detail.ResourceProfile = ComputeMapResourceProfile(
+		hydrated,
+		poolEntries,
+		detail.MaxFloatingObjects,
+		bpMap,
+		resources,
+	)
 
 	anchors, err := GetMapSeatAnchors(mapID)
 	if err != nil {

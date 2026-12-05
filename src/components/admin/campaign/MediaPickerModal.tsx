@@ -3,7 +3,17 @@
 // (thumbnails + dimensions + file size), inline HTML5 audio auditioning with progress scrubbers,
 // integrated batch <AssetDropzone />, reference-conflict delete guard, and one-click assignment.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import {
+  AlertTriangle,
+  Check,
+  Pause,
+  Play,
+  Plus,
+  RefreshCw,
+  Search,
+  Trash2,
+  X,
+} from 'lucide-react';
 import {
   NarrativeAsset,
   NarrativeAssetCategory,
@@ -12,7 +22,25 @@ import {
   adminListNarrativeAssets,
 } from '../../../services/campaignAdminService';
 import { resolveNarrativeMediaUrl } from '../../../utils/mediaUrl';
-import { IconCheck, IconClose, IconRefresh, IconTrash } from '../../common/TacticalIcons';
+import { cn } from '@/lib/utils';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { ScrollArea } from '@/components/ui/scroll-area';
+import { Slider } from '@/components/ui/slider';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/components/ui/tooltip';
 import { AssetDropzone } from './AssetDropzone';
 
 export interface MediaPickerModalProps {
@@ -74,6 +102,16 @@ export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
   const [audioCurrentSec, setAudioCurrentSec] = useState<number>(0);
   const [audioDurationSec, setAudioDurationSec] = useState<number>(0);
 
+  const stopAudio = useCallback(() => {
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current.currentTime = 0;
+    }
+    setPlayingId(null);
+    setAudioCurrentSec(0);
+    setAudioDurationSec(0);
+  }, []);
+
   useEffect(() => {
     if (open) {
       setCategory(initialCategory);
@@ -106,25 +144,6 @@ export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
     }, 120);
     return () => window.clearTimeout(t);
   }, [open, loadAssets]);
-
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
-
-  const stopAudio = useCallback(() => {
-    if (audioRef.current) {
-      audioRef.current.pause();
-      audioRef.current.currentTime = 0;
-    }
-    setPlayingId(null);
-    setAudioCurrentSec(0);
-    setAudioDurationSec(0);
-  }, []);
 
   const togglePlayAudio = (asset: NarrativeAsset) => {
     if (!audioRef.current) {
@@ -183,105 +202,120 @@ export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
     }
   };
 
-  if (!open) return null;
-
   const isImageCategory = category === 'backdrop' || category === 'portrait';
 
-  return createPortal(
-    <div
-      onClick={() => {
-        stopAudio();
-        onClose();
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) {
+          stopAudio();
+          onClose();
+        }
       }}
-      className="fixed inset-0 z-[95] bg-[#03060f]/82 backdrop-blur-md flex items-center justify-center p-4 select-none"
     >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-5xl max-h-[88vh] glass-panel-elevated tactical-corners rounded-2xl border-2 border-cyan-400/45 flex flex-col overflow-hidden shadow-2xl animate-menu-in"
-      >
+      <DialogContent className="sm:max-w-5xl max-h-[88vh] flex flex-col border-cyan-400/45 bg-[#070c18] p-0 gap-0 overflow-hidden select-none">
         {/* Header */}
-        <header className="shrink-0 px-5 py-3.5 bg-[#070b18]/95 border-b border-white/[0.08] flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <div className="text-[10px] font-mono uppercase tracking-[0.2em] text-cyan-300">
-              Narrative Media Registry
+        <DialogHeader className="shrink-0 px-5 py-3.5 bg-[#040814]/95 border-b border-white/[0.08] pr-12">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <DialogDescription className="text-[10px] font-mono uppercase tracking-[0.2em] text-cyan-300">
+                Narrative Media Registry
+              </DialogDescription>
+              <DialogTitle className="font-display text-lg font-bold uppercase tracking-wider text-white">
+                {title || 'Select or Upload Media Asset'}
+              </DialogTitle>
             </div>
-            <h3 className="font-display text-lg font-bold uppercase tracking-wider text-white">
-              {title || 'Select or Upload Media Asset'}
-            </h3>
-          </div>
 
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setShowUpload((v) => !v)}
-              className={`px-3 py-1.5 rounded-lg border text-xs font-display font-bold uppercase tracking-wider cursor-pointer transition ${
-                showUpload
-                  ? 'bg-emerald-400 border-emerald-300 text-slate-950'
-                  : 'bg-emerald-500/18 hover:bg-emerald-500/28 border-emerald-400/50 text-emerald-200'
-              }`}
-            >
-              {showUpload ? 'Hide Uploader' : '+ Upload New'}
-            </button>
-            <button
-              type="button"
-              onClick={() => void loadAssets()}
-              className="p-2 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-slate-300 cursor-pointer"
-              title="Refresh assets"
-            >
-              <IconRefresh size={13} className={loading ? 'animate-spin' : ''} />
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                stopAudio();
-                onClose();
-              }}
-              className="p-2 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-slate-300 cursor-pointer"
-              title="Close [Esc]"
-            >
-              <IconClose size={14} />
-            </button>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant={showUpload ? 'default' : 'outline'}
+                onClick={() => setShowUpload((v) => !v)}
+                className={cn(
+                  'h-8 px-3 font-display text-xs font-bold uppercase tracking-wider cursor-pointer',
+                  showUpload
+                    ? 'bg-emerald-400 hover:bg-emerald-300 text-slate-950'
+                    : 'bg-emerald-500/18 hover:bg-emerald-500/28 border-emerald-400/50 text-emerald-200'
+                )}
+              >
+                <Plus className="size-3.5" />
+                <span>{showUpload ? 'Hide Uploader' : 'Upload New'}</span>
+              </Button>
+
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      type="button"
+                      size="icon-sm"
+                      variant="outline"
+                      onClick={() => void loadAssets()}
+                      aria-label="Refresh assets"
+                      className="bg-white/[0.05] hover:bg-white/[0.12] border-white/12 text-slate-300 cursor-pointer"
+                    />
+                  }
+                >
+                  <RefreshCw className={cn('size-3.5', loading && 'animate-spin')} />
+                </TooltipTrigger>
+                <TooltipContent side="bottom" className="font-mono text-[10px]">
+                  Refresh Assets
+                </TooltipContent>
+              </Tooltip>
+            </div>
           </div>
-        </header>
+        </DialogHeader>
 
         {/* Filter Tabs & Search Bar */}
-        <div className="shrink-0 px-5 py-3 bg-[#060a16]/90 border-b border-white/[0.08] flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-1.5">
-            {TABS.map((t) => {
-              const active = category === t.id;
-              return (
-                <button
+        <div className="shrink-0 px-5 py-2.5 bg-[#050914] border-b border-white/[0.08] flex flex-wrap items-center justify-between gap-3">
+          <Tabs
+            value={category}
+            onValueChange={(val) => {
+              stopAudio();
+              setCategory(val as NarrativeAssetCategory);
+              setDeleteConflict(null);
+            }}
+          >
+            <TabsList className="h-8 bg-[#040814] border border-white/12 p-0.5 gap-0.5">
+              {TABS.map((t) => (
+                <TabsTrigger
                   key={t.id}
-                  type="button"
-                  onClick={() => {
-                    stopAudio();
-                    setCategory(t.id);
-                    setDeleteConflict(null);
-                  }}
-                  className={`px-3 py-1.5 rounded-lg font-display text-xs font-bold uppercase tracking-wider border transition cursor-pointer ${
-                    active
-                      ? 'bg-cyan-400/20 border-cyan-400/75 text-cyan-200'
-                      : 'bg-white/[0.03] border-white/10 text-slate-400 hover:text-white'
-                  }`}
+                  value={t.id}
+                  className="px-3 font-display text-xs font-bold uppercase tracking-wider text-slate-400 data-active:bg-cyan-400/20 data-active:text-cyan-200 cursor-pointer"
                 >
                   {t.label}
-                </button>
-              );
-            })}
-          </div>
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </Tabs>
 
-          <input
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search label, slug, or tags..."
-            className="h-8 w-full sm:w-72 px-3 rounded-lg bg-[#040814] border border-white/15 focus:border-cyan-400/65 focus:outline-none text-xs text-slate-100"
-          />
+          <div className="relative flex items-center w-full sm:w-72">
+            <Search className="pointer-events-none absolute left-2.5 size-3.5 text-slate-500" />
+            <Input
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search label, slug, or tags..."
+              aria-label="Search narrative media assets"
+              className="h-8 pl-8 pr-7 bg-[#040814] border-white/12 focus-visible:border-cyan-400/70 text-xs text-slate-100"
+            />
+            {query && (
+              <button
+                type="button"
+                aria-label="Clear search"
+                onClick={() => setQuery('')}
+                className="absolute right-2 size-4 flex items-center justify-center text-slate-500 hover:text-slate-200 cursor-pointer"
+              >
+                <X className="size-3" />
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Collapsible Batch Upload Dropzone */}
         {showUpload && (
-          <div className="shrink-0 px-5 py-3 bg-[#080f20]/90 border-b border-white/[0.08]">
+          <div className="shrink-0 px-5 py-3 bg-[#080f20] border-b border-white/[0.08]">
             <AssetDropzone
               category={category}
               compact
@@ -294,248 +328,90 @@ export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
 
         {/* Reference Conflict Warning Banner */}
         {deleteConflict && (
-          <div className="shrink-0 mx-5 mt-3 p-3.5 rounded-xl bg-amber-500/14 border border-amber-400/55 flex flex-col gap-2">
+          <div className="shrink-0 mx-5 mt-3 p-3.5 rounded-none bg-amber-500/14 border border-amber-400/55 flex flex-col gap-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-mono font-bold text-amber-200">
-                ⚠ {deleteConflict.message}
+              <span className="inline-flex items-center gap-1.5 text-xs font-mono font-bold text-amber-200">
+                <AlertTriangle className="size-3.5 shrink-0" />
+                <span>{deleteConflict.message}</span>
               </span>
               <div className="flex items-center gap-2">
-                <button
+                <Button
                   type="button"
+                  size="xs"
                   onClick={() => void handleDelete(deleteConflict.asset, true)}
-                  className="px-3 py-1 rounded-lg bg-rose-500 hover:bg-rose-400 text-white text-[10px] font-mono font-bold uppercase cursor-pointer"
+                  className="bg-rose-500 hover:bg-rose-400 text-white font-mono text-[10px] font-bold uppercase cursor-pointer"
                 >
                   Force Delete
-                </button>
-                <button
+                </Button>
+                <Button
                   type="button"
+                  size="xs"
+                  variant="outline"
                   onClick={() => setDeleteConflict(null)}
-                  className="px-2.5 py-1 rounded-lg bg-white/10 text-slate-200 text-[10px] font-mono uppercase cursor-pointer"
+                  className="bg-white/10 border-white/15 text-slate-200 font-mono text-[10px] uppercase cursor-pointer"
                 >
                   Cancel
-                </button>
+                </Button>
               </div>
             </div>
             <div className="flex flex-wrap gap-1.5 text-[10px] font-mono text-amber-100/90">
               {deleteConflict.references.map((r, idx) => (
-                <span key={idx} className="px-2 py-0.5 rounded bg-black/40 border border-amber-400/30">
+                <Badge
+                  key={idx}
+                  variant="outline"
+                  className="h-5 px-2 bg-black/40 border-amber-400/30 text-amber-100 normal-case"
+                >
                   {r.table} #{r.id}: {r.label}
-                </span>
+                </Badge>
               ))}
             </div>
           </div>
         )}
 
         {error && (
-          <div className="shrink-0 mx-5 mt-3 p-2.5 rounded-xl bg-rose-500/15 border border-rose-400/45 text-rose-200 text-xs font-mono">
+          <div className="shrink-0 mx-5 mt-3 p-2.5 rounded-none bg-rose-500/15 border border-rose-400/45 text-rose-200 text-xs font-mono">
             {error}
           </div>
         )}
 
         {/* Main Asset Grid / Audio List */}
-        <div className="flex-1 min-h-0 overflow-y-auto p-5 casino-scroll">
-          {loading && assets.length === 0 ? (
-            <div className="py-14 text-center text-xs font-mono text-slate-400">
-              Loading {category} registry...
-            </div>
-          ) : assets.length === 0 ? (
-            <div className="py-12 flex flex-col items-center justify-center gap-3 text-center">
-              <div className="text-xs font-mono text-slate-400">
-                No {category} assets found{query ? ` matching "${query}"` : ''}.
+        <ScrollArea className="flex-1 min-h-0 max-h-[60vh]">
+          <div className="p-5">
+            {loading && assets.length === 0 ? (
+              <div className="py-14 text-center text-xs font-mono text-slate-400">
+                Loading {category} registry...
               </div>
-              <button
-                type="button"
-                onClick={() => setShowUpload(true)}
-                className="px-4 py-2 rounded-xl bg-emerald-400 text-slate-950 font-display text-xs font-extrabold uppercase tracking-wider cursor-pointer"
-              >
-                Upload {category} Assets
-              </button>
-            </div>
-          ) : isImageCategory ? (
-            /* VISUAL IMAGE GRID (Backdrops & Portraits) */
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3.5">
-              {assets.map((asset) => {
-                const selected = currentValue === asset.filePath;
-                const url = resolveNarrativeMediaUrl(asset.filePath);
-                return (
-                  <div
-                    key={asset.id}
-                    className={`group rounded-xl overflow-hidden border-2 bg-[#050a18] flex flex-col transition ${
-                      selected
-                        ? 'border-emerald-400 shadow-[0_0_20px_rgba(52,211,153,0.22)]'
-                        : 'border-white/10 hover:border-cyan-400/60'
-                    }`}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => {
-                        stopAudio();
-                        onSelect(asset);
-                        onClose();
-                      }}
-                      className={`relative w-full overflow-hidden bg-black/50 cursor-pointer ${
-                        category === 'backdrop' ? 'aspect-video' : 'aspect-[5/6]'
-                      }`}
+            ) : assets.length === 0 ? (
+              <div className="py-12 flex flex-col items-center justify-center gap-3 text-center">
+                <div className="text-xs font-mono text-slate-400">
+                  No {category} assets found{query ? ` matching "${query}"` : ''}.
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => setShowUpload(true)}
+                  className="bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-display text-xs font-extrabold uppercase tracking-wider cursor-pointer"
+                >
+                  <Plus className="size-3.5" />
+                  <span>Upload {category} Assets</span>
+                </Button>
+              </div>
+            ) : isImageCategory ? (
+              /* VISUAL IMAGE GRID (Backdrops & Portraits) */
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3.5">
+                {assets.map((asset) => {
+                  const selected = currentValue === asset.filePath;
+                  const url = resolveNarrativeMediaUrl(asset.filePath);
+                  return (
+                    <div
+                      key={asset.id}
+                      className={cn(
+                        'group rounded-none overflow-hidden border-2 bg-[#050a18] flex flex-col transition-colors',
+                        selected
+                          ? 'border-emerald-400 shadow-[0_0_20px_rgba(52,211,153,0.22)]'
+                          : 'border-white/10 hover:border-cyan-400/60'
+                      )}
                     >
-                      <img
-                        src={url}
-                        alt={asset.label}
-                        onLoad={(e) => {
-                          const img = e.currentTarget;
-                          if (img.naturalWidth > 0) {
-                            setDimsById((prev) => ({
-                              ...prev,
-                              [asset.id]: `${img.naturalWidth}×${img.naturalHeight}`,
-                            }));
-                          }
-                        }}
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                      />
-                      {selected && (
-                        <span className="absolute top-2 left-2 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500 text-slate-950 text-[9px] font-mono font-bold uppercase">
-                          <IconCheck size={10} /> Assigned
-                        </span>
-                      )}
-                    </button>
-
-                    <div className="p-2.5 flex flex-col gap-1.5">
-                      <div className="font-display text-xs font-bold uppercase text-white truncate">
-                        {asset.label}
-                      </div>
-                      <div className="flex items-center justify-between text-[10px] font-mono text-slate-400">
-                        <span>{dimsById[asset.id] || asset.mimeType.replace('image/', '')}</span>
-                        <span>{formatBytes(asset.fileSizeBytes)}</span>
-                      </div>
-                      {asset.tags.length > 0 && (
-                        <div className="flex flex-wrap gap-1">
-                          {asset.tags.slice(0, 3).map((tag) => (
-                            <span
-                              key={tag}
-                              className="px-1.5 py-0.25 rounded bg-white/5 text-[9px] font-mono text-cyan-300"
-                            >
-                              #{tag}
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                      <div className="pt-1.5 border-t border-white/[0.07] flex items-center justify-between gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            stopAudio();
-                            onSelect(asset);
-                            onClose();
-                          }}
-                          className="flex-1 py-1 rounded-lg bg-cyan-400/20 hover:bg-cyan-400/35 border border-cyan-400/45 text-cyan-100 text-[10px] font-display font-bold uppercase cursor-pointer"
-                        >
-                          Assign
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void handleDelete(asset)}
-                          title="Delete asset"
-                          className="p-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/35 text-rose-300 cursor-pointer"
-                        >
-                          <IconTrash size={11} />
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          ) : (
-            /* AUDIO LIST (Voice Clips & Music) */
-            <div className="flex flex-col gap-2.5">
-              {assets.map((asset) => {
-                const selected = currentValue === asset.filePath;
-                const isPlaying = playingId === asset.id;
-                const durSec =
-                  isPlaying && audioDurationSec > 0
-                    ? audioDurationSec
-                    : asset.durationMs
-                    ? asset.durationMs / 1000
-                    : 0;
-
-                return (
-                  <div
-                    key={asset.id}
-                    className={`p-3 rounded-xl border-2 bg-[#050a18] flex flex-col sm:flex-row sm:items-center gap-3 transition ${
-                      selected
-                        ? 'border-emerald-400 shadow-[0_0_16px_rgba(52,211,153,0.18)]'
-                        : 'border-white/10 hover:border-cyan-400/45'
-                    }`}
-                  >
-                    {/* Play / Pause Button */}
-                    <button
-                      type="button"
-                      onClick={() => togglePlayAudio(asset)}
-                      className={`w-10 h-10 rounded-xl border flex items-center justify-center font-mono text-sm font-bold shrink-0 cursor-pointer transition ${
-                        isPlaying
-                          ? 'bg-emerald-400 border-emerald-300 text-slate-950'
-                          : 'bg-cyan-500/15 hover:bg-cyan-500/28 border-cyan-400/45 text-cyan-200'
-                      }`}
-                      title={isPlaying ? 'Pause' : 'Play'}
-                    >
-                      {isPlaying ? '❚❚' : '▶'}
-                    </button>
-
-                    {/* Label + Scrubber + Meta */}
-                    <div className="flex-1 min-w-0 flex flex-col gap-1">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span className="font-display text-sm font-bold uppercase text-white truncate">
-                            {asset.label}
-                          </span>
-                          <span className="text-[10px] font-mono text-cyan-300">
-                            {formatDurationMs(
-                              isPlaying && audioDurationSec > 0
-                                ? Math.round(audioDurationSec * 1000)
-                                : asset.durationMs
-                            )}
-                          </span>
-                          <span className="text-[10px] font-mono text-slate-500">
-                            {formatBytes(asset.fileSizeBytes)}
-                          </span>
-                        </div>
-                        <span className="text-[10px] font-mono text-slate-500 truncate max-w-[260px]">
-                          {asset.filePath}
-                        </span>
-                      </div>
-
-                      {/* Audio Progress Scrubber */}
-                      <div className="flex items-center gap-2">
-                        <span className="text-[10px] font-mono text-slate-400 w-9">
-                          {isPlaying ? formatDurationMs(Math.round(audioCurrentSec * 1000)) : '0:00.0'}
-                        </span>
-                        <input
-                          type="range"
-                          min={0}
-                          max={Math.max(0.1, durSec || 1)}
-                          step={0.05}
-                          value={isPlaying ? Math.min(audioCurrentSec, durSec || 1) : 0}
-                          disabled={!isPlaying}
-                          onChange={(e) => handleSeek(asset, Number(e.target.value))}
-                          className="flex-1 accent-emerald-400 h-1.5 cursor-pointer disabled:opacity-40"
-                        />
-                      </div>
-
-                      {asset.tags.length > 0 && (
-                        <div className="flex flex-wrap gap-1">
-                          {asset.tags.map((tag) => (
-                            <span
-                              key={tag}
-                              className="px-1.5 py-0.25 rounded bg-white/5 text-[9px] font-mono text-purple-300"
-                            >
-                              #{tag}
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Assign & Delete Actions */}
-                    <div className="flex items-center gap-1.5 shrink-0">
                       <button
                         type="button"
                         onClick={() => {
@@ -543,27 +419,247 @@ export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
                           onSelect(asset);
                           onClose();
                         }}
-                        className="px-3.5 py-1.5 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-display text-xs font-extrabold uppercase tracking-wider cursor-pointer"
+                        className={cn(
+                          'relative w-full overflow-hidden bg-black/50 cursor-pointer',
+                          category === 'backdrop' ? 'aspect-video' : 'aspect-[5/6]'
+                        )}
                       >
-                        {selected ? 'Assigned' : 'Assign'}
+                        <img
+                          src={url}
+                          alt={asset.label}
+                          onLoad={(e) => {
+                            const img = e.currentTarget;
+                            if (img.naturalWidth > 0) {
+                              setDimsById((prev) => ({
+                                ...prev,
+                                [asset.id]: `${img.naturalWidth}×${img.naturalHeight}`,
+                              }));
+                            }
+                          }}
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                        />
+                        {selected && (
+                          <Badge className="absolute top-2 left-2 h-5 px-2 bg-emerald-500 text-slate-950 text-[9px] font-mono font-bold uppercase gap-1">
+                            <Check className="size-2.5" />
+                            <span>Assigned</span>
+                          </Badge>
+                        )}
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleDelete(asset)}
-                        title="Delete audio asset"
-                        className="p-2 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/35 text-rose-300 cursor-pointer"
-                      >
-                        <IconTrash size={12} />
-                      </button>
+
+                      <div className="p-2.5 flex flex-col gap-1.5">
+                        <div className="font-display text-xs font-bold uppercase text-white truncate">
+                          {asset.label}
+                        </div>
+                        <div className="flex items-center justify-between text-[10px] font-mono text-slate-400 tabular-nums">
+                          <span>{dimsById[asset.id] || asset.mimeType.replace('image/', '')}</span>
+                          <span>{formatBytes(asset.fileSizeBytes)}</span>
+                        </div>
+                        {asset.tags.length > 0 && (
+                          <div className="flex flex-wrap gap-1">
+                            {asset.tags.slice(0, 3).map((tag) => (
+                              <Badge
+                                key={tag}
+                                variant="outline"
+                                className="h-4 px-1.5 py-0 bg-white/[0.04] border-white/10 text-[9px] font-mono text-cyan-300 normal-case"
+                              >
+                                #{tag}
+                              </Badge>
+                            ))}
+                          </div>
+                        )}
+                        <div className="pt-1.5 border-t border-white/[0.08] flex items-center justify-between gap-1.5">
+                          <Button
+                            type="button"
+                            size="xs"
+                            variant="outline"
+                            onClick={() => {
+                              stopAudio();
+                              onSelect(asset);
+                              onClose();
+                            }}
+                            className="flex-1 bg-cyan-400/20 hover:bg-cyan-400/35 border-cyan-400/45 text-cyan-100 font-display text-[10px] font-bold uppercase cursor-pointer"
+                          >
+                            Assign
+                          </Button>
+                          <Tooltip>
+                            <TooltipTrigger
+                              render={
+                                <Button
+                                  type="button"
+                                  size="icon-xs"
+                                  variant="outline"
+                                  onClick={() => void handleDelete(asset)}
+                                  aria-label={`Delete ${asset.label}`}
+                                  className="bg-rose-500/15 hover:bg-rose-500/28 border-rose-400/35 text-rose-300 cursor-pointer"
+                                />
+                              }
+                            >
+                              <Trash2 className="size-3" />
+                            </TooltipTrigger>
+                            <TooltipContent side="top" className="font-mono text-[10px]">
+                              Delete Asset
+                            </TooltipContent>
+                          </Tooltip>
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      </div>
-    </div>,
-    document.body
+                  );
+                })}
+              </div>
+            ) : (
+              /* AUDIO LIST (Voice Clips & Music) */
+              <div className="flex flex-col gap-2.5">
+                {assets.map((asset) => {
+                  const selected = currentValue === asset.filePath;
+                  const isPlaying = playingId === asset.id;
+                  const durSec =
+                    isPlaying && audioDurationSec > 0
+                      ? audioDurationSec
+                      : asset.durationMs
+                      ? asset.durationMs / 1000
+                      : 0;
+                  const maxTicks = Math.max(1, Math.round((durSec || 1) * 20));
+                  const valTicks = isPlaying
+                    ? Math.min(maxTicks, Math.round(audioCurrentSec * 20))
+                    : 0;
+
+                  return (
+                    <div
+                      key={asset.id}
+                      className={cn(
+                        'p-3 rounded-none border-2 bg-[#050a18] flex flex-col sm:flex-row sm:items-center gap-3 transition-colors',
+                        selected
+                          ? 'border-emerald-400 shadow-[0_0_16px_rgba(52,211,153,0.18)]'
+                          : 'border-white/10 hover:border-cyan-400/45'
+                      )}
+                    >
+                      {/* Play / Pause Button */}
+                      <Tooltip>
+                        <TooltipTrigger
+                          render={
+                            <Button
+                              type="button"
+                              size="icon"
+                              variant={isPlaying ? 'default' : 'outline'}
+                              onClick={() => togglePlayAudio(asset)}
+                              aria-label={isPlaying ? `Pause ${asset.label}` : `Play ${asset.label}`}
+                              className={cn(
+                                'size-9 shrink-0 cursor-pointer',
+                                isPlaying
+                                  ? 'bg-emerald-400 hover:bg-emerald-300 text-slate-950'
+                                  : 'bg-cyan-500/15 hover:bg-cyan-500/28 border-cyan-400/45 text-cyan-200'
+                              )}
+                            />
+                          }
+                        >
+                          {isPlaying ? <Pause className="size-4" /> : <Play className="size-4" />}
+                        </TooltipTrigger>
+                        <TooltipContent side="top" className="font-mono text-[10px]">
+                          {isPlaying ? 'Pause' : 'Play'}
+                        </TooltipContent>
+                      </Tooltip>
+
+                      {/* Label + Scrubber + Meta */}
+                      <div className="flex-1 min-w-0 flex flex-col gap-1.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="font-display text-sm font-bold uppercase text-white truncate">
+                              {asset.label}
+                            </span>
+                            <span className="text-[10px] font-mono text-cyan-300 tabular-nums">
+                              {formatDurationMs(
+                                isPlaying && audioDurationSec > 0
+                                  ? Math.round(audioDurationSec * 1000)
+                                  : asset.durationMs
+                              )}
+                            </span>
+                            <span className="text-[10px] font-mono text-slate-500 tabular-nums">
+                              {formatBytes(asset.fileSizeBytes)}
+                            </span>
+                          </div>
+                          <span className="text-[10px] font-mono text-slate-500 truncate max-w-[260px]">
+                            {asset.filePath}
+                          </span>
+                        </div>
+
+                        {/* Audio Progress Scrubber */}
+                        <div className="flex items-center gap-2.5">
+                          <span className="text-[10px] font-mono text-slate-400 w-10 tabular-nums">
+                            {isPlaying
+                              ? formatDurationMs(Math.round(audioCurrentSec * 1000))
+                              : '0:00.0'}
+                          </span>
+                          <Slider
+                            min={0}
+                            max={maxTicks}
+                            step={1}
+                            value={[valTicks]}
+                            disabled={!isPlaying}
+                            onValueChange={(val) => {
+                              const n = Array.isArray(val) ? val[0] : val;
+                              handleSeek(asset, n / 20);
+                            }}
+                            className="flex-1"
+                          />
+                        </div>
+
+                        {asset.tags.length > 0 && (
+                          <div className="flex flex-wrap gap-1">
+                            {asset.tags.map((tag) => (
+                              <Badge
+                                key={tag}
+                                variant="outline"
+                                className="h-4 px-1.5 py-0 bg-white/[0.04] border-white/10 text-[9px] font-mono text-purple-300 normal-case"
+                              >
+                                #{tag}
+                              </Badge>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Assign & Delete Actions */}
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <Button
+                          type="button"
+                          size="sm"
+                          onClick={() => {
+                            stopAudio();
+                            onSelect(asset);
+                            onClose();
+                          }}
+                          className="h-8 px-3.5 bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-display text-xs font-extrabold uppercase tracking-wider cursor-pointer"
+                        >
+                          {selected ? 'Assigned' : 'Assign'}
+                        </Button>
+                        <Tooltip>
+                          <TooltipTrigger
+                            render={
+                              <Button
+                                type="button"
+                                size="icon-sm"
+                                variant="outline"
+                                onClick={() => void handleDelete(asset)}
+                                aria-label={`Delete ${asset.label}`}
+                                className="bg-rose-500/15 hover:bg-rose-500/28 border-rose-400/35 text-rose-300 cursor-pointer"
+                              />
+                            }
+                          >
+                            <Trash2 className="size-3.5" />
+                          </TooltipTrigger>
+                          <TooltipContent side="top" className="font-mono text-[10px]">
+                            Delete Audio Asset
+                          </TooltipContent>
+                        </Tooltip>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </ScrollArea>
+      </DialogContent>
+    </Dialog>
   );
 };

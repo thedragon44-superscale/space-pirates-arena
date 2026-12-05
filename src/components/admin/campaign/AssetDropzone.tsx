@@ -1,11 +1,15 @@
 // src/components/admin/campaign/AssetDropzone.tsx
 // Admin-only drag-and-drop & click-to-browse batch media uploader scoped to a NarrativeAssetCategory.
 import React, { useRef, useState } from 'react';
+import { Check, UploadCloud, X } from 'lucide-react';
 import {
   NarrativeAsset,
   NarrativeAssetCategory,
   adminUploadNarrativeAsset,
 } from '../../../services/campaignAdminService';
+import { cn } from '@/lib/utils';
+import { Input } from '@/components/ui/input';
+import { ScrollArea } from '@/components/ui/scroll-area';
 
 export interface AssetDropzoneProps {
   category: NarrativeAssetCategory;
@@ -155,13 +159,13 @@ export const AssetDropzone: React.FC<AssetDropzoneProps> = ({
           }
         }}
         onClick={() => inputRef.current?.click()}
-        className={`rounded-xl border-2 border-dashed transition cursor-pointer flex flex-col items-center justify-center text-center ${
-          compact ? 'px-3 py-3' : 'px-5 py-5'
-        } ${
+        className={cn(
+          'rounded-none border-2 border-dashed transition-colors cursor-pointer flex flex-col items-center justify-center text-center gap-1',
+          compact ? 'px-3 py-3' : 'px-5 py-5',
           dragging
             ? 'bg-emerald-500/15 border-emerald-400 shadow-[0_0_24px_rgba(52,211,153,0.2)]'
-            : 'bg-[#040814]/80 border-white/15 hover:border-cyan-400/55 hover:bg-[#081024]/85'
-        }`}
+            : 'bg-[#040814]/88 border-white/15 hover:border-cyan-400/55 hover:bg-[#081024]/90'
+        )}
       >
         <input
           ref={inputRef}
@@ -175,6 +179,7 @@ export const AssetDropzone: React.FC<AssetDropzoneProps> = ({
             }
           }}
         />
+        <UploadCloud className={cn('size-5', dragging ? 'text-emerald-300' : 'text-cyan-300')} />
         <div className="font-display text-xs font-bold uppercase tracking-wider text-cyan-200">
           {busy
             ? `Uploading ${spec.title}...`
@@ -182,58 +187,69 @@ export const AssetDropzone: React.FC<AssetDropzoneProps> = ({
             ? `Release to Upload ${spec.title}`
             : `Drop ${spec.title} Here or Click to Browse`}
         </div>
-        <div className="text-[10px] font-mono text-slate-400 mt-0.5">{spec.hint}</div>
+        <div className="text-[10px] font-mono text-slate-400">{spec.hint}</div>
       </div>
 
       {/* Optional Label & Tags Metadata Row */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-        <input
+        <Input
           type="text"
           value={labelOverride}
           onChange={(e) => setLabelOverride(e.target.value)}
           placeholder="Optional label (auto-fills from filename on batch drop)"
-          className="h-7 px-2.5 rounded-lg bg-[#040814]/90 border border-white/10 focus:border-cyan-400/60 focus:outline-none text-[11px] text-slate-200"
+          aria-label="Optional upload label"
+          className="h-7 px-2.5 bg-[#040814]/95 border-white/12 focus-visible:border-cyan-400/70 text-[11px] text-slate-200"
         />
-        <input
+        <Input
           type="text"
           value={tagsInput}
           onChange={(e) => setTagsInput(e.target.value)}
           placeholder="Optional tags (comma-separated, e.g. vesper, boss, briefing)"
-          className="h-7 px-2.5 rounded-lg bg-[#040814]/90 border border-white/10 focus:border-cyan-400/60 focus:outline-none text-[11px] font-mono text-slate-200"
+          aria-label="Optional upload tags"
+          className="h-7 px-2.5 bg-[#040814]/95 border-white/12 focus-visible:border-cyan-400/70 text-[11px] font-mono text-slate-200"
         />
       </div>
 
       {/* Batch Upload Progress List */}
       {queue.length > 0 && (
-        <div className="flex flex-col gap-1.5 max-h-36 overflow-y-auto pr-1">
-          {queue.map((item) => (
-            <div
-              key={item.id}
-              className="px-2.5 py-1.5 rounded-lg bg-[#050a18] border border-white/10 flex flex-col gap-1"
-            >
-              <div className="flex items-center justify-between gap-2 text-[10px] font-mono">
-                <span className="text-slate-200 truncate">{item.filename}</span>
-                {item.status === 'done' ? (
-                  <span className="text-emerald-300 font-bold shrink-0">✓ Uploaded</span>
-                ) : item.status === 'error' ? (
-                  <span className="text-rose-300 truncate max-w-[220px]" title={item.error}>
-                    ✕ {item.error}
-                  </span>
-                ) : (
-                  <span className="text-cyan-300 shrink-0">{item.progress}%</span>
+        <ScrollArea className="max-h-36 pr-1">
+          <div className="flex flex-col gap-1.5">
+            {queue.map((item) => (
+              <div
+                key={item.id}
+                className="px-2.5 py-1.5 rounded-none bg-[#050a18] border border-white/12 flex flex-col gap-1"
+              >
+                <div className="flex items-center justify-between gap-2 text-[10px] font-mono">
+                  <span className="text-slate-200 truncate">{item.filename}</span>
+                  {item.status === 'done' ? (
+                    <span className="inline-flex items-center gap-1 text-emerald-300 font-bold shrink-0">
+                      <Check className="size-3" />
+                      <span>Uploaded</span>
+                    </span>
+                  ) : item.status === 'error' ? (
+                    <span
+                      className="inline-flex items-center gap-1 text-rose-300 truncate max-w-[220px]"
+                      title={item.error}
+                    >
+                      <X className="size-3 shrink-0" />
+                      <span className="truncate">{item.error}</span>
+                    </span>
+                  ) : (
+                    <span className="text-cyan-300 tabular-nums shrink-0">{item.progress}%</span>
+                  )}
+                </div>
+                {item.status === 'uploading' && (
+                  <div className="h-1 w-full rounded-none bg-white/10 overflow-hidden">
+                    <div
+                      className="h-full bg-emerald-400 transition-all"
+                      style={{ width: `${item.progress}%` }}
+                    />
+                  </div>
                 )}
               </div>
-              {item.status === 'uploading' && (
-                <div className="h-1 w-full rounded-full bg-white/10 overflow-hidden">
-                  <div
-                    className="h-full bg-gradient-to-r from-emerald-400 to-cyan-400 transition-all"
-                    style={{ width: `${item.progress}%` }}
-                  />
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+        </ScrollArea>
       )}
     </div>
   );

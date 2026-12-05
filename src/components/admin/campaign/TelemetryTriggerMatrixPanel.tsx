@@ -2,7 +2,8 @@
 // Panel 3 of Admin Campaign Builder: Telemetry Trigger Matrix
 // Map the 6 semantic combat hooks to telemetry_barks pools, tune cooldowns/priorities,
 // and test live Comms-HUD popups using the real CommsHudOverlay!
-import React, { useMemo, useState } from 'react';
+import React, { useId, useMemo, useState } from 'react';
+import { Pencil, Play, Plus, Radio, Save, Trash2, Volume2 } from 'lucide-react';
 import { narrativeAudio } from '../../../audio/narrativeAudio';
 import { SPACommsEventSnapshot } from '../../../parsers/spacePiratesArenaCodec';
 import {
@@ -17,10 +18,21 @@ import {
   TelemetryBark,
 } from '../../../services/campaignService';
 import { LoreNation, SPAAICommander } from '../../../services/spaService';
+import { cn } from '@/lib/utils';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Switch } from '@/components/ui/switch';
+import { Textarea } from '@/components/ui/textarea';
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/components/ui/tooltip';
 import { CommsHudOverlay } from '../../campaign/CommsHudOverlay';
 import { resolvePortraitPath } from '../../campaign/factionStyles';
-import { GlassSelect, GlassSelectOption } from '../../common/GlassSelect';
-import { IconPlus, IconTrash } from '../../common/TacticalIcons';
+import { CampaignSelect, CampaignSelectItem } from './CampaignSelect';
 import { MediaPickerModal } from './MediaPickerModal';
 
 export interface TelemetryTriggerMatrixPanelProps {
@@ -31,6 +43,9 @@ export interface TelemetryTriggerMatrixPanelProps {
   onSnapshotUpdated: (next: CampaignAdminSnapshot) => void;
 }
 
+const ALLY_XO_SENTINEL = '__ally_xo__';
+const NO_FACTION_SENTINEL = '__no_faction__';
+
 export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelProps> = ({
   snapshot,
   media,
@@ -38,6 +53,7 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
   nations,
   onSnapshotUpdated,
 }) => {
+  const oncePerMatchId = useId();
   const [selectedTrigger, setSelectedTrigger] = useState<string>(SEMANTIC_TRIGGER_META[0].key);
   const [filterCommander, setFilterCommander] = useState<string>('all');
   const [editingBark, setEditingBark] = useState<TelemetryBark | null>(null);
@@ -118,7 +134,8 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
   const openNewBark = () => {
     setEditingBark({
       id: 0,
-      commanderId: filterCommander !== 'all' && filterCommander !== 'ally' ? Number(filterCommander) : null,
+      commanderId:
+        filterCommander !== 'all' && filterCommander !== 'ally' ? Number(filterCommander) : null,
       factionId: null,
       triggerKey: selectedTrigger,
       expressionTag: 'alert',
@@ -167,7 +184,7 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
     }
   };
 
-  const speakerFilterOptions = useMemo<GlassSelectOption[]>(() => {
+  const speakerFilterOptions = useMemo<CampaignSelectItem[]>(() => {
     return [
       { value: 'all', label: 'All Speakers', dotColor: '#38bdf8' },
       { value: 'ally', label: 'Ally XO (Global)', dotColor: '#34d399' },
@@ -179,9 +196,9 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
     ];
   }, [commanders]);
 
-  const barkCommanderOptions = useMemo<GlassSelectOption[]>(() => {
+  const barkCommanderOptions = useMemo<CampaignSelectItem[]>(() => {
     return [
-      { value: '', label: 'Ally XO / Global', dotColor: '#34d399' },
+      { value: ALLY_XO_SENTINEL, label: 'Ally XO / Global', dotColor: '#34d399' },
       ...commanders.map((c) => ({
         value: String(c.commanderId),
         label: `${c.rankAbbr ? `${c.rankAbbr}. ` : ''}${c.name}`,
@@ -190,9 +207,9 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
     ];
   }, [commanders]);
 
-  const barkFactionOptions = useMemo<GlassSelectOption[]>(() => {
+  const barkFactionOptions = useMemo<CampaignSelectItem[]>(() => {
     return [
-      { value: '', label: 'None / Match Commander', dotColor: '#64748b' },
+      { value: NO_FACTION_SENTINEL, label: 'None / Match Commander', dotColor: '#64748b' },
       ...nations.map((n) => ({
         value: String(n.nationId),
         label: n.name,
@@ -202,7 +219,7 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
   }, [nations]);
 
   const inputCls =
-    'h-8 px-2.5 rounded-lg bg-[#040814]/90 border border-white/10 focus:border-cyan-400/60 focus:outline-none text-xs text-slate-100';
+    'h-8 px-2.5 bg-[#040814]/95 border-white/12 focus-visible:border-cyan-400/70 text-xs text-slate-100';
 
   return (
     <div className="flex flex-col gap-4">
@@ -218,19 +235,23 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
                 setSelectedTrigger(t.key);
                 setEditingBark(null);
               }}
-              className={`p-3 rounded-xl border text-left transition cursor-pointer ${
+              className={cn(
+                'p-3 rounded-none border text-left transition-colors cursor-pointer',
                 active
                   ? 'bg-amber-500/14 border-amber-400/75 shadow-[0_0_20px_rgba(251,191,36,0.14)]'
-                  : 'bg-white/[0.02] border-white/[0.08] hover:bg-white/[0.06]'
-              }`}
+                  : 'bg-[#070c18]/90 border-white/10 hover:border-white/25 hover:bg-[#0a1224]'
+              )}
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="font-display text-xs font-bold uppercase tracking-wider text-white">
                   {t.label}
                 </span>
-                <span className="px-2 py-0.5 rounded bg-black/40 text-[10px] font-mono text-cyan-300">
+                <Badge
+                  variant="outline"
+                  className="h-4 px-1.5 py-0 text-[9px] font-mono bg-black/40 border-white/12 text-cyan-300 tabular-nums"
+                >
                   {countByTrigger[t.key] || 0} barks
-                </span>
+                </Badge>
               </div>
               <div className="text-[10px] font-mono text-amber-300/80 mt-0.5">{t.key}</div>
               <p className="text-[11px] text-slate-400 mt-1 leading-snug">{t.description}</p>
@@ -240,200 +261,248 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
       </section>
 
       {err && (
-        <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-400/45 text-rose-200 text-xs font-mono">
+        <div className="p-3 rounded-none bg-rose-500/15 border border-rose-400/45 text-rose-200 text-xs font-mono">
           {err}
         </div>
       )}
       {msg && (
-        <div className="p-3 rounded-xl bg-emerald-500/15 border border-emerald-400/45 text-emerald-200 text-xs font-mono">
+        <div className="p-3 rounded-none bg-emerald-500/15 border border-emerald-400/45 text-emerald-200 text-xs font-mono">
           {msg}
         </div>
       )}
 
       {/* Bark Pool Table & Filter Bar */}
-      <section className="glass-panel rounded-2xl p-4 flex flex-col gap-3">
+      <section className="bg-[#070c18]/92 border border-white/12 rounded-none p-4 flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] pb-2.5">
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
             <h3 className="font-display text-sm font-bold uppercase tracking-wider text-cyan-300">
               Bark Pool: {selectedTrigger}
             </h3>
-            <div className="w-52">
-              <GlassSelect
+            <div className="w-56">
+              <CampaignSelect
                 value={filterCommander}
                 options={speakerFilterOptions}
-                onChange={setFilterCommander}
-                accent="cyan"
-                className="w-full"
+                onValueChange={setFilterCommander}
+                ariaLabel="Filter Barks by Speaker"
+                triggerClassName="border-cyan-400/35"
               />
             </div>
           </div>
 
-          <button
+          <Button
             type="button"
+            size="sm"
             onClick={openNewBark}
-            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-display text-xs font-extrabold uppercase tracking-wider cursor-pointer"
+            className="h-8 px-3 bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-display text-xs font-extrabold uppercase tracking-wider cursor-pointer"
           >
-            <IconPlus size={12} /> Add Bark
-          </button>
+            <Plus className="size-3.5" />
+            <span>Add Bark</span>
+          </Button>
         </div>
 
         {/* Inline Bark Editor */}
         {editingBark && (
-          <div className="p-4 rounded-xl bg-[#070d1e]/95 border-2 border-cyan-400/50 flex flex-col gap-3">
-            <div className="flex items-center justify-between">
+          <div className="p-4 rounded-none bg-[#050a18] border-2 border-cyan-400/50 flex flex-col gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-display text-xs font-bold uppercase tracking-wider text-cyan-300">
                 {editingBark.id > 0 ? `Editing Bark #${editingBark.id}` : 'Create New Telemetry Bark'}
               </span>
               <div className="flex items-center gap-2">
-                <button
+                <Button
                   type="button"
+                  size="xs"
+                  variant="outline"
                   onClick={() => triggerLiveHudTest(editingBark)}
-                  className="px-3 py-1 rounded-lg bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 text-[10px] font-mono font-bold uppercase cursor-pointer"
+                  className="bg-emerald-500/20 hover:bg-emerald-500/30 border-emerald-400/50 text-emerald-200 font-mono text-[10px] font-bold uppercase cursor-pointer"
                 >
-                  📡 Test Comms-HUD
-                </button>
-                <button
+                  <Radio className="size-3" />
+                  <span>Test Comms-HUD</span>
+                </Button>
+                <Button
                   type="button"
+                  size="xs"
                   disabled={busy}
                   onClick={handleSaveBark}
-                  className="px-3.5 py-1 rounded-lg bg-amber-400 text-slate-950 font-display text-xs font-extrabold uppercase cursor-pointer"
+                  className="px-3 bg-amber-400 hover:bg-amber-300 text-slate-950 font-display text-xs font-extrabold uppercase cursor-pointer"
                 >
-                  Save Bark
-                </button>
-                <button
+                  <Save className="size-3" />
+                  <span>Save Bark</span>
+                </Button>
+                <Button
                   type="button"
+                  size="xs"
+                  variant="outline"
                   onClick={() => setEditingBark(null)}
-                  className="px-2.5 py-1 rounded-lg bg-white/10 text-xs font-mono text-slate-300 cursor-pointer"
+                  className="bg-white/10 border-white/15 font-mono text-[10px] text-slate-300 cursor-pointer"
                 >
                   Cancel
-                </button>
+                </Button>
               </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-6 gap-2.5">
               <div className="sm:col-span-2 flex flex-col gap-1">
-                <span className="text-[10px] font-mono uppercase text-slate-400">Commander (empty = Ally XO)</span>
-                <GlassSelect
-                  value={editingBark.commanderId ? String(editingBark.commanderId) : ''}
+                <Label className="text-[10px] font-mono uppercase text-slate-400">
+                  Commander (empty = Ally XO)
+                </Label>
+                <CampaignSelect
+                  value={editingBark.commanderId ? String(editingBark.commanderId) : ALLY_XO_SENTINEL}
                   options={barkCommanderOptions}
-                  onChange={(val) =>
+                  onValueChange={(val) =>
                     setEditingBark({
                       ...editingBark,
-                      commanderId: val ? Number(val) : null,
+                      commanderId: val === ALLY_XO_SENTINEL ? null : Number(val),
                     })
                   }
-                  accent="cyan"
-                  className="w-full"
+                  ariaLabel="Bark Speaker Commander"
+                  triggerClassName="border-cyan-400/35"
                 />
               </div>
 
               <div className="sm:col-span-2 flex flex-col gap-1">
-                <span className="text-[10px] font-mono uppercase text-slate-400">Faction Override</span>
-                <GlassSelect
-                  value={editingBark.factionId ? String(editingBark.factionId) : ''}
+                <Label className="text-[10px] font-mono uppercase text-slate-400">
+                  Faction Override
+                </Label>
+                <CampaignSelect
+                  value={editingBark.factionId ? String(editingBark.factionId) : NO_FACTION_SENTINEL}
                   options={barkFactionOptions}
-                  onChange={(val) =>
+                  onValueChange={(val) =>
                     setEditingBark({
                       ...editingBark,
-                      factionId: val ? Number(val) : null,
+                      factionId: val === NO_FACTION_SENTINEL ? null : Number(val),
                     })
                   }
-                  accent="amber"
-                  className="w-full"
+                  ariaLabel="Bark Faction Override"
+                  triggerClassName="border-amber-400/35"
                 />
               </div>
 
-              <label className="flex flex-col gap-1">
-                <span className="text-[10px] font-mono uppercase text-slate-400">Expression</span>
-                <input
+              <div className="flex flex-col gap-1">
+                <Label className="text-[10px] font-mono uppercase text-slate-400">Expression</Label>
+                <Input
                   value={editingBark.expressionTag}
-                  onChange={(e) => setEditingBark({ ...editingBark, expressionTag: e.target.value })}
-                  className={inputCls}
+                  onChange={(e) =>
+                    setEditingBark({ ...editingBark, expressionTag: e.target.value })
+                  }
+                  className={cn(inputCls, 'font-mono')}
                 />
-              </label>
+              </div>
 
-              <label className="flex flex-col gap-1">
-                <span className="text-[10px] font-mono uppercase text-slate-400">Priority</span>
-                <input
+              <div className="flex flex-col gap-1">
+                <Label className="text-[10px] font-mono uppercase text-slate-400">Priority</Label>
+                <Input
                   type="number"
                   value={editingBark.priority}
-                  onChange={(e) => setEditingBark({ ...editingBark, priority: Number(e.target.value) || 0 })}
-                  className={inputCls}
+                  onChange={(e) =>
+                    setEditingBark({ ...editingBark, priority: Number(e.target.value) || 0 })
+                  }
+                  className={cn(inputCls, 'font-mono tabular-nums')}
                 />
-              </label>
+              </div>
             </div>
 
-            <textarea
+            <Textarea
               rows={2}
               value={editingBark.lineText}
               onChange={(e) => setEditingBark({ ...editingBark, lineText: e.target.value })}
               placeholder="Mid-battle radio line..."
-              className="w-full p-2.5 rounded-lg bg-[#040814] border border-white/10 focus:border-cyan-400/60 focus:outline-none text-xs text-slate-100"
+              className="min-h-0 p-2.5 bg-[#040814] border-white/12 focus-visible:border-cyan-400/70 text-xs text-slate-100"
             />
 
             <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 items-end">
-              <label className="sm:col-span-2 flex flex-col gap-1">
-                <span className="text-[10px] font-mono uppercase text-slate-400">Voice Audio (.ogg / .opus / .wav / .mp3)</span>
+              <div className="sm:col-span-2 flex flex-col gap-1">
+                <Label className="text-[10px] font-mono uppercase text-slate-400">
+                  Voice Audio (.ogg / .opus / .wav / .mp3)
+                </Label>
                 <div className="flex items-center gap-1.5">
-                  <input
+                  <Input
                     list="bark-audio-list"
                     value={editingBark.audioPath}
-                    onChange={(e) => setEditingBark({ ...editingBark, audioPath: e.target.value })}
+                    onChange={(e) =>
+                      setEditingBark({ ...editingBark, audioPath: e.target.value })
+                    }
                     placeholder="/assets/narrative/voice/bark.ogg"
-                    className={`${inputCls} flex-1 min-w-0`}
+                    className={cn(inputCls, 'font-mono flex-1 min-w-0')}
                   />
                   {editingBark.audioPath && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        narrativeAudio.playVoiceLine({
-                          audioPath: editingBark.audioPath,
-                          dialogueText: editingBark.lineText,
-                          radioFilter: true,
-                        })
-                      }
-                      title="Audition bark clip"
-                      className="px-2 h-8 rounded-lg bg-emerald-500/20 border border-emerald-400/45 text-emerald-200 text-[10px] font-mono cursor-pointer shrink-0"
-                    >
-                      ▶
-                    </button>
+                    <Tooltip>
+                      <TooltipTrigger
+                        render={
+                          <Button
+                            type="button"
+                            size="icon-sm"
+                            variant="outline"
+                            onClick={() =>
+                              narrativeAudio.playVoiceLine({
+                                audioPath: editingBark.audioPath,
+                                dialogueText: editingBark.lineText,
+                                radioFilter: true,
+                              })
+                            }
+                            aria-label="Audition bark clip"
+                            className="bg-emerald-500/20 hover:bg-emerald-500/30 border-emerald-400/45 text-emerald-200 cursor-pointer shrink-0"
+                          />
+                        }
+                      >
+                        <Play className="size-3" />
+                      </TooltipTrigger>
+                      <TooltipContent side="top" className="font-mono text-[10px]">
+                        Audition Bark Clip
+                      </TooltipContent>
+                    </Tooltip>
                   )}
-                  <button
+                  <Button
                     type="button"
+                    size="sm"
+                    variant="outline"
                     onClick={() => setBarkAudioPickerOpen(true)}
-                    className="px-2.5 h-8 rounded-lg bg-purple-500/20 hover:bg-purple-500/30 border border-purple-400/50 text-purple-200 text-[10px] font-mono font-bold uppercase cursor-pointer shrink-0"
+                    className="h-8 px-2.5 bg-purple-500/20 hover:bg-purple-500/30 border-purple-400/50 text-purple-200 font-mono text-[10px] font-bold uppercase cursor-pointer shrink-0"
                   >
-                    Assign Bark Audio
-                  </button>
+                    <Volume2 className="size-3" />
+                    <span>Audio</span>
+                  </Button>
                 </div>
                 <datalist id="bark-audio-list">
                   {media.audioFiles.map((f) => (
                     <option key={f} value={f} />
                   ))}
                 </datalist>
-              </label>
+              </div>
 
-              <label className="flex flex-col gap-1">
-                <span className="text-[10px] font-mono uppercase text-slate-400">Cooldown (sec)</span>
-                <input
+              <div className="flex flex-col gap-1">
+                <Label className="text-[10px] font-mono uppercase text-slate-400">
+                  Cooldown (sec)
+                </Label>
+                <Input
                   type="number"
                   min={0}
                   value={editingBark.cooldownSec}
                   onChange={(e) =>
-                    setEditingBark({ ...editingBark, cooldownSec: Math.max(0, Number(e.target.value) || 0) })
+                    setEditingBark({
+                      ...editingBark,
+                      cooldownSec: Math.max(0, Number(e.target.value) || 0),
+                    })
                   }
-                  className={inputCls}
+                  className={cn(inputCls, 'font-mono tabular-nums')}
                 />
-              </label>
+              </div>
 
-              <label className="flex items-center gap-2 h-8 px-3 rounded-lg bg-[#040814]/80 border border-white/10 text-xs font-mono text-slate-200 cursor-pointer">
-                <input
-                  type="checkbox"
+              <div className="flex items-center justify-between gap-2 h-8 px-3 rounded-none bg-[#040814]/95 border border-white/12">
+                <Label
+                  htmlFor={oncePerMatchId}
+                  className="text-xs font-mono text-slate-200 cursor-pointer"
+                >
+                  Once / Match
+                </Label>
+                <Switch
+                  id={oncePerMatchId}
+                  size="sm"
                   checked={editingBark.oncePerMatch}
-                  onChange={(e) => setEditingBark({ ...editingBark, oncePerMatch: e.target.checked })}
+                  onCheckedChange={(checked) =>
+                    setEditingBark({ ...editingBark, oncePerMatch: checked })
+                  }
                 />
-                <span>Once / Match</span>
-              </label>
+              </div>
             </div>
           </div>
         )}
@@ -445,29 +514,39 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
             return (
               <div
                 key={bk.id}
-                className="p-3 rounded-xl bg-[#040814]/80 border border-white/[0.08] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                className="p-3 rounded-none bg-[#040814]/88 border border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
               >
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono">
-                    <span
-                      className={`px-1.5 py-0.5 rounded border font-bold uppercase ${
+                    <Badge
+                      variant="outline"
+                      className={cn(
+                        'h-4 px-1.5 py-0 text-[9px] font-mono font-bold uppercase',
                         cmd
                           ? 'bg-amber-500/15 border-amber-400/40 text-amber-200'
                           : 'bg-emerald-500/15 border-emerald-400/40 text-emerald-200'
-                      }`}
+                      )}
                     >
-                      {cmd ? `${cmd.rankAbbr ? `${cmd.rankAbbr}. ` : ''}${cmd.name}` : 'Ally XO (Mara Vey)'}
-                    </span>
-                    <span className="px-1.5 py-0.5 rounded bg-white/5 text-cyan-300 uppercase">
+                      {cmd
+                        ? `${cmd.rankAbbr ? `${cmd.rankAbbr}. ` : ''}${cmd.name}`
+                        : 'Ally XO (Mara Vey)'}
+                    </Badge>
+                    <Badge
+                      variant="outline"
+                      className="h-4 px-1.5 py-0 text-[9px] font-mono bg-white/[0.04] border-white/12 text-cyan-300 uppercase"
+                    >
                       {bk.expressionTag}
-                    </span>
-                    <span className="text-slate-400">PRI {bk.priority}</span>
+                    </Badge>
+                    <span className="text-slate-400 tabular-nums">PRI {bk.priority}</span>
                     <span className="text-slate-600">·</span>
-                    <span className="text-slate-400">CD {bk.cooldownSec}s</span>
+                    <span className="text-slate-400 tabular-nums">CD {bk.cooldownSec}s</span>
                     {bk.oncePerMatch && (
-                      <span className="px-1.5 py-0.5 rounded bg-purple-500/15 border border-purple-400/35 text-purple-200">
+                      <Badge
+                        variant="outline"
+                        className="h-4 px-1.5 py-0 text-[9px] font-mono bg-purple-500/15 border-purple-400/35 text-purple-200"
+                      >
                         ONCE
-                      </span>
+                      </Badge>
                     )}
                   </div>
                   <p className="text-xs text-slate-100 mt-1">{bk.lineText}</p>
@@ -475,8 +554,10 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
 
                 <div className="flex items-center gap-1.5 shrink-0">
                   {bk.audioPath && (
-                    <button
+                    <Button
                       type="button"
+                      size="xs"
+                      variant="outline"
                       onClick={() =>
                         narrativeAudio.playVoiceLine({
                           audioPath: bk.audioPath,
@@ -485,33 +566,52 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
                         })
                       }
                       title={`Audition ${bk.audioPath}`}
-                      className="px-2 py-1 rounded-lg bg-purple-500/18 hover:bg-purple-500/28 border border-purple-400/45 text-purple-200 text-[10px] font-mono cursor-pointer"
+                      className="bg-purple-500/18 hover:bg-purple-500/28 border-purple-400/45 text-purple-200 font-mono text-[10px] cursor-pointer"
                     >
-                      ▶ Audio
-                    </button>
+                      <Play className="size-2.5" />
+                      <span>Audio</span>
+                    </Button>
                   )}
-                  <button
+                  <Button
                     type="button"
+                    size="xs"
+                    variant="outline"
                     onClick={() => triggerLiveHudTest(bk)}
-                    className="px-2.5 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/40 text-emerald-200 text-[10px] font-mono font-bold uppercase cursor-pointer"
+                    className="bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-400/40 text-emerald-200 font-mono text-[10px] font-bold uppercase cursor-pointer"
                   >
-                    📡 Live Test
-                  </button>
-                  <button
+                    <Radio className="size-3" />
+                    <span>Live Test</span>
+                  </Button>
+                  <Button
                     type="button"
+                    size="xs"
+                    variant="outline"
                     onClick={() => setEditingBark({ ...bk })}
-                    className="px-2.5 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/40 text-cyan-200 text-[10px] font-mono uppercase cursor-pointer"
+                    className="bg-cyan-500/15 hover:bg-cyan-500/25 border-cyan-400/40 text-cyan-200 font-mono text-[10px] uppercase cursor-pointer"
                   >
-                    Edit
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => handleDeleteBark(bk.id)}
-                    className="p-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/35 text-rose-300 cursor-pointer"
-                  >
-                    <IconTrash size={11} />
-                  </button>
+                    <Pencil className="size-2.5" />
+                    <span>Edit</span>
+                  </Button>
+                  <Tooltip>
+                    <TooltipTrigger
+                      render={
+                        <Button
+                          type="button"
+                          size="icon-xs"
+                          variant="outline"
+                          disabled={busy}
+                          onClick={() => handleDeleteBark(bk.id)}
+                          aria-label={`Delete bark ${bk.id}`}
+                          className="bg-rose-500/15 hover:bg-rose-500/25 border-rose-400/35 text-rose-300 cursor-pointer"
+                        />
+                      }
+                    >
+                      <Trash2 className="size-3" />
+                    </TooltipTrigger>
+                    <TooltipContent side="top" className="font-mono text-[10px]">
+                      Delete Bark
+                    </TooltipContent>
+                  </Tooltip>
                 </div>
               </div>
             );

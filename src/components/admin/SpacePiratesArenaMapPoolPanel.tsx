@@ -1,5 +1,8 @@
-// src/components/casino/admin/SpacePiratesArenaMapPoolPanel.tsx
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+// src/components/admin/SpacePiratesArenaMapPoolPanel.tsx
+// Sharp per-map floating celestial spawn pool editor for Space Pirate's Arena.
+// Powered by Base UI primitives + lucide-react + universal `?` Config Help & Search Highlights.
+import React, { useCallback, useEffect, useId, useMemo, useState } from 'react';
+import { Plus, Save, Trash2 } from 'lucide-react';
 import {
   ENV_OBJECT_TYPE_META,
   EnvBlueprint,
@@ -11,12 +14,232 @@ import {
   updateMapFloatingSettings,
 } from '../../services/envService';
 import { MapDefinition, fetchMaps } from '../../services/mapService';
-import { GlassSelect, GlassSelectOption } from '../common/GlassSelect';
-import { IconPlus, IconTrash } from '../common/TacticalIcons';
+import { cn } from '@/lib/utils';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+} from '@/components/ui/select';
+import { Switch } from '@/components/ui/switch';
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/components/ui/tooltip';
+import {
+  ConfigHelpTrigger,
+  useConfigFieldHighlight,
+  useVariableInfoStore,
+} from '../common/VariableInfoModal';
 
 export interface SpacePiratesArenaMapPoolPanelProps {
   onChanged?: () => void;
 }
+
+interface PoolSelectOpt {
+  value: string;
+  label: string;
+  dotColor?: string;
+  badge?: string;
+}
+
+const PER_ENTRY_POOL_FIELDS = new Set([
+  'pool.spawnWeight',
+  'pool.maxConcurrent',
+  'pool.scaleOverride',
+  'pool.speedMin',
+  'pool.speedMax',
+  'pool.wraps',
+  'pool.isEnabled',
+]);
+
+interface SharpPoolSelectProps {
+  value: string;
+  options: readonly PoolSelectOpt[];
+  onValueChange: (val: string) => void;
+  ariaLabel: string;
+  placeholder?: string;
+  triggerClassName?: string;
+}
+
+const SharpPoolSelect: React.FC<SharpPoolSelectProps> = ({
+  value,
+  options,
+  onValueChange,
+  ariaLabel,
+  placeholder = 'Select...',
+  triggerClassName,
+}) => {
+  const activeOpt = options.find((o) => o.value === value);
+  return (
+    <Select
+      value={value}
+      onValueChange={(val) => {
+        if (val) onValueChange(val);
+      }}
+    >
+      <SelectTrigger
+        size="sm"
+        aria-label={ariaLabel}
+        className={cn(
+          'h-7 w-full px-2 text-[11px] font-mono bg-[#040814]/95 border-white/12 text-slate-100 hover:border-sky-400/50',
+          triggerClassName
+        )}
+      >
+        <span className="flex items-center gap-1.5 min-w-0 truncate">
+          {activeOpt?.dotColor && (
+            <span
+              className="size-1.5 rounded-none shrink-0"
+              style={{ backgroundColor: activeOpt.dotColor }}
+            />
+          )}
+          <span className="truncate">{activeOpt?.label ?? (value || placeholder)}</span>
+          {activeOpt?.badge && (
+            <span className="px-1 bg-white/[0.06] border border-white/10 text-[9px] text-slate-300 shrink-0">
+              {activeOpt.badge}
+            </span>
+          )}
+        </span>
+      </SelectTrigger>
+      <SelectContent align="start">
+        {options.map((opt) => (
+          <SelectItem key={opt.value} value={opt.value} className="font-mono text-[11px]">
+            {opt.dotColor && (
+              <span
+                className="size-1.5 rounded-none shrink-0"
+                style={{ backgroundColor: opt.dotColor }}
+              />
+            )}
+            <span className="truncate">{opt.label}</span>
+            {opt.badge && (
+              <span className="ml-auto pl-2 px-1 bg-white/[0.06] border border-white/10 text-[9px] text-slate-300 shrink-0">
+                {opt.badge}
+              </span>
+            )}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+};
+
+interface PoolFieldBoxProps {
+  fieldId: string;
+  label: string;
+  labelClassName?: string;
+  className?: string;
+  children: React.ReactNode;
+}
+
+const PoolFieldBox: React.FC<PoolFieldBoxProps> = ({
+  fieldId,
+  label,
+  labelClassName = 'text-slate-400',
+  className,
+  children,
+}) => {
+  const { highlightClass } = useConfigFieldHighlight(fieldId);
+  return (
+    <div
+      data-config-field={fieldId}
+      className={cn('flex flex-col gap-1 p-1 -m-1 transition-all', highlightClass, className)}
+    >
+      <div className="flex items-center justify-between gap-1">
+        <Label className={cn('font-mono text-[9px] uppercase tracking-wide', labelClassName)}>
+          {label}
+        </Label>
+        <ConfigHelpTrigger fieldKey={fieldId} />
+      </div>
+      {children}
+    </div>
+  );
+};
+
+interface PoolInlineCellProps {
+  fieldId: string;
+  isFirstRow: boolean;
+  label: string;
+  title: string;
+  children: React.ReactNode;
+}
+
+const PoolInlineCell: React.FC<PoolInlineCellProps> = ({
+  fieldId,
+  isFirstRow,
+  label,
+  title,
+  children,
+}) => {
+  const { highlightClass } = useConfigFieldHighlight(isFirstRow ? fieldId : '__inactive__');
+  return (
+    <div
+      data-config-field={isFirstRow ? fieldId : undefined}
+      title={title}
+      className={cn(
+        'inline-flex items-center gap-1 p-0.5 transition-all',
+        isFirstRow && highlightClass
+      )}
+    >
+      <span className="inline-flex items-center gap-0.5 text-slate-400">
+        <span>{label}</span>
+        {isFirstRow && <ConfigHelpTrigger fieldKey={fieldId} />}
+      </span>
+      {children}
+    </div>
+  );
+};
+
+interface PoolSwitchCellProps {
+  isFirstRow: boolean;
+  checked: boolean;
+  disabled: boolean;
+  entryName: string;
+  onCheckedChange: (checked: boolean) => void;
+}
+
+const PoolSwitchCell: React.FC<PoolSwitchCellProps> = ({
+  isFirstRow,
+  checked,
+  disabled,
+  entryName,
+  onCheckedChange,
+}) => {
+  const id = useId();
+  const { highlightClass } = useConfigFieldHighlight(isFirstRow ? 'pool.isEnabled' : '__inactive__');
+  return (
+    <div
+      data-config-field={isFirstRow ? 'pool.isEnabled' : undefined}
+      className={cn(
+        'inline-flex items-center gap-1.5 h-7 px-2 bg-[#040814]/95 border border-white/12 transition-all',
+        isFirstRow && highlightClass
+      )}
+    >
+      <Switch
+        id={id}
+        size="sm"
+        checked={checked}
+        disabled={disabled}
+        aria-label={`Toggle ${entryName} in spawn pool`}
+        onCheckedChange={onCheckedChange}
+      />
+      <Label
+        htmlFor={id}
+        className={cn(
+          'font-mono text-[10px] uppercase cursor-pointer',
+          checked ? 'text-cyan-300' : 'text-slate-500'
+        )}
+      >
+        {checked ? 'On' : 'Off'}
+      </Label>
+      {isFirstRow && <ConfigHelpTrigger fieldKey="pool.isEnabled" />}
+    </div>
+  );
+};
 
 export const SpacePiratesArenaMapPoolPanel: React.FC<SpacePiratesArenaMapPoolPanelProps> = ({
   onChanged,
@@ -32,6 +255,8 @@ export const SpacePiratesArenaMapPoolPanel: React.FC<SpacePiratesArenaMapPoolPan
   const [busy, setBusy] = useState<boolean>(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const highlightedFieldId = useVariableInfoStore((s) => s.highlightedFieldId);
 
   const loadBase = useCallback(async () => {
     try {
@@ -78,7 +303,7 @@ export const SpacePiratesArenaMapPoolPanel: React.FC<SpacePiratesArenaMapPoolPan
     loadPool(selectedMapId);
   }, [selectedMapId, maps, loadPool]);
 
-  const mapOptions = useMemo<GlassSelectOption[]>(
+  const mapOptions = useMemo<PoolSelectOpt[]>(
     () =>
       maps.map((m) => ({
         value: String(m.id),
@@ -88,7 +313,7 @@ export const SpacePiratesArenaMapPoolPanel: React.FC<SpacePiratesArenaMapPoolPan
     [maps]
   );
 
-  const blueprintOptions = useMemo<GlassSelectOption[]>(
+  const blueprintOptions = useMemo<PoolSelectOpt[]>(
     () =>
       blueprints.map((bp) => ({
         value: String(bp.blueprintId),
@@ -104,6 +329,13 @@ export const SpacePiratesArenaMapPoolPanel: React.FC<SpacePiratesArenaMapPoolPan
     for (const bp of blueprints) map.set(bp.blueprintId, bp);
     return map;
   }, [blueprints]);
+
+  const totalEnabledWeight = useMemo(() => {
+    return poolEntries.reduce(
+      (sum, entry) => sum + (entry.isEnabled ? Math.max(0, entry.spawnWeight) : 0),
+      0
+    );
+  }, [poolEntries]);
 
   const handleSaveFloatingSettings = async () => {
     if (selectedMapId <= 0) return;
@@ -205,11 +437,15 @@ export const SpacePiratesArenaMapPoolPanel: React.FC<SpacePiratesArenaMapPoolPan
   };
 
   const numCls =
-    'h-7 px-1.5 rounded-md bg-[#040814]/90 border border-white/10 focus:border-sky-400/60 focus:outline-none text-slate-100 font-mono text-[11px]';
+    'h-7 px-1.5 bg-[#040814]/95 border-white/12 focus-visible:border-sky-400/70 text-slate-100 font-mono text-[11px] tabular-nums';
+
+  const highlightEmptyPool =
+    poolEntries.length === 0 &&
+    Boolean(highlightedFieldId && PER_ENTRY_POOL_FIELDS.has(highlightedFieldId));
 
   if (maps.length === 0) {
     return (
-      <div className="py-8 text-center text-xs font-mono text-slate-400">
+      <div className="py-8 text-center text-xs font-mono text-slate-400 bg-[#040814]/70 border border-white/[0.08]">
         No Arena maps found. Create an Arena map in the Universal Map Builder first.
       </div>
     );
@@ -217,117 +453,188 @@ export const SpacePiratesArenaMapPoolPanel: React.FC<SpacePiratesArenaMapPoolPan
 
   return (
     <div className="flex flex-col gap-3">
-      {/* Map Selector + Floating Cap/Interval */}
-      <div className="rounded-xl bg-[#040814]/60 border border-white/[0.08] p-3 flex flex-wrap items-end gap-3">
-        <div className="flex flex-col gap-0.5 min-w-[220px] flex-1">
-          <span className="text-[9px] font-mono uppercase text-sky-300">Arena Map</span>
-          <GlassSelect
+      {/* 4.1 Map Selector + Floating Cap/Interval */}
+      <div className="rounded-none bg-[#040814]/88 border border-white/12 p-3.5 flex flex-wrap items-end gap-3">
+        <div className="flex flex-col gap-1 min-w-[240px] flex-1">
+          <Label className="font-mono text-[9px] uppercase tracking-wide text-sky-300">
+            Arena Map
+          </Label>
+          <SharpPoolSelect
             value={String(selectedMapId)}
             options={mapOptions}
-            onChange={(val) => setSelectedMapId(Number(val))}
-            accent="cyan"
-            size="sm"
-            className="w-full"
+            onValueChange={(val) => setSelectedMapId(Number(val))}
+            ariaLabel="Select Arena Map"
+            triggerClassName="border-sky-400/35 text-sky-100"
           />
         </div>
 
-        <label className="flex flex-col gap-0.5 text-[9px]">
-          <span className="font-mono uppercase text-amber-300">Max Floaters</span>
-          <input
+        <PoolFieldBox
+          fieldId="pool.maxFloatingObjects"
+          label="Max Floaters"
+          labelClassName="text-amber-300"
+        >
+          <Input
             type="number"
-            min="0"
-            max="30"
+            min={0}
+            max={30}
             value={maxFloat}
             onChange={(e) => setMaxFloat(Math.max(0, Math.floor(Number(e.target.value) || 0)))}
-            className={`${numCls} w-20 text-amber-300 font-bold`}
+            className={cn(numCls, 'w-22 text-amber-300 font-bold')}
           />
-        </label>
+        </PoolFieldBox>
 
-        <label className="flex flex-col gap-0.5 text-[9px]">
-          <span className="font-mono uppercase text-slate-400">Spawn Interval (s)</span>
-          <input
+        <PoolFieldBox
+          fieldId="pool.floatSpawnIntervalSec"
+          label="Spawn Interval (s)"
+          labelClassName="text-slate-300"
+        >
+          <Input
             type="number"
-            min="1"
-            max="300"
+            min={1}
+            max={300}
             value={spawnIntervalSec}
             onChange={(e) =>
               setSpawnIntervalSec(Math.max(1, Math.floor(Number(e.target.value) || 1)))
             }
-            className={`${numCls} w-24`}
+            className={cn(numCls, 'w-26')}
           />
-        </label>
+        </PoolFieldBox>
 
-        <button
+        <Button
           type="button"
+          size="sm"
           disabled={busy}
           onClick={handleSaveFloatingSettings}
-          className="h-7 px-3 rounded-md bg-sky-400 hover:bg-sky-300 disabled:opacity-40 text-slate-950 font-display text-[11px] font-bold uppercase tracking-wider cursor-pointer transition"
+          className="h-7 px-3.5 bg-sky-400 hover:bg-sky-300 text-slate-950 font-display text-[11px] font-bold uppercase tracking-wider cursor-pointer shrink-0"
         >
-          Save Cap
-        </button>
+          <Save className="size-3.5" />
+          <span>Save Cap</span>
+        </Button>
       </div>
 
       {/* Add Blueprint to Map Pool */}
-      <div className="flex flex-wrap items-center gap-2">
-        <GlassSelect
-          value={String(selectedBpId)}
-          options={blueprintOptions}
-          onChange={(val) => setSelectedBpId(Number(val))}
-          accent="cyan"
-          size="sm"
-          className="w-60"
-        />
-        <button
+      <div className="flex flex-wrap items-end gap-2.5 pb-2 border-b border-white/[0.08]">
+        <PoolFieldBox
+          fieldId="pool.blueprintId"
+          label="Celestial Blueprint"
+          labelClassName="text-cyan-300"
+          className="w-64"
+        >
+          <SharpPoolSelect
+            value={String(selectedBpId)}
+            options={blueprintOptions}
+            onValueChange={(val) => setSelectedBpId(Number(val))}
+            ariaLabel="Select Celestial Blueprint"
+            placeholder="Select blueprint..."
+            triggerClassName="border-cyan-400/35 text-cyan-100"
+          />
+        </PoolFieldBox>
+
+        <Button
           type="button"
+          size="sm"
           disabled={busy || selectedBpId <= 0}
           onClick={handleAddEntry}
-          className="inline-flex items-center gap-1 h-7 px-3 rounded-md bg-cyan-400 hover:bg-cyan-300 disabled:opacity-40 text-slate-950 font-display text-[11px] font-bold uppercase tracking-wider cursor-pointer transition"
+          className="h-7 px-3 bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-display text-[11px] font-bold uppercase tracking-wider cursor-pointer shrink-0"
         >
-          <IconPlus size={11} />
+          <Plus className="size-3.5" />
           <span>Add to Map Pool</span>
-        </button>
+        </Button>
 
-        {errorMsg && <span className="text-[10px] font-mono text-rose-300 ml-auto">{errorMsg}</span>}
-        {!errorMsg && statusMsg && (
-          <span className="text-[10px] font-mono text-emerald-300 ml-auto">{statusMsg}</span>
-        )}
+        <div className="ml-auto flex items-center gap-2 text-[11px] font-mono">
+          {errorMsg && <span className="text-rose-300">{errorMsg}</span>}
+          {!errorMsg && statusMsg && <span className="text-emerald-300">{statusMsg}</span>}
+          <Badge
+            variant="outline"
+            className="h-5 px-2 text-[9px] bg-white/[0.04] border-white/12 text-slate-300"
+          >
+            {poolEntries.length} Pool Entr{poolEntries.length === 1 ? 'y' : 'ies'}
+          </Badge>
+        </div>
       </div>
 
-      {/* Strict Per-Map Pool Table */}
+      {/* 4.2 Strict Per-Map Pool Table */}
       <div className="flex flex-col gap-1.5">
         {poolEntries.length === 0 ? (
-          <div className="py-6 text-center rounded-xl border border-dashed border-white/10 text-xs font-mono text-slate-500">
-            No floating objects configured for this map. Only permanent landmarks will appear.
+          <div
+            data-config-field={highlightEmptyPool ? highlightedFieldId ?? undefined : undefined}
+            className={cn(
+              'py-7 px-4 text-center rounded-none border border-dashed border-white/12 bg-[#040814]/65 text-xs font-mono text-slate-400 transition-all',
+              highlightEmptyPool &&
+                'ring-2 ring-cyan-400 bg-cyan-500/12 border-cyan-400/60 shadow-[0_0_20px_rgba(34,211,238,0.28)] text-cyan-200'
+            )}
+          >
+            <div>
+              No floating objects configured for this map. Only permanent landmarks will appear.
+            </div>
+            {highlightEmptyPool && (
+              <div className="mt-1.5 text-[10px] text-cyan-300">
+                Per-blueprint pool tuning controls appear here once a blueprint is added above.
+              </div>
+            )}
           </div>
         ) : (
-          poolEntries.map((entry) => {
+          poolEntries.map((entry, rowIdx) => {
+            const isFirstRow = rowIdx === 0;
             const bp = entry.blueprint || bpById.get(entry.blueprintId);
             const meta = bp ? ENV_OBJECT_TYPE_META[bp.objectType] : null;
+            const entryName = bp?.name || `Blueprint #${entry.blueprintId}`;
+            const sharePct =
+              entry.isEnabled && totalEnabledWeight > 0
+                ? Math.round((entry.spawnWeight / totalEnabledWeight) * 100)
+                : 0;
+
             return (
               <div
                 key={entry.poolId}
-                className="px-3 py-2 rounded-lg bg-white/[0.025] border border-white/[0.08] flex flex-wrap items-center justify-between gap-2 text-xs"
+                className={cn(
+                  'px-3 py-2 rounded-none border flex flex-wrap items-center justify-between gap-2 text-xs transition-colors',
+                  entry.isEnabled
+                    ? 'bg-[#050a16]/90 border-white/[0.1] hover:border-white/[0.18]'
+                    : 'bg-[#040814]/55 border-white/[0.06] opacity-70'
+                )}
               >
                 <div className="flex items-center gap-2 min-w-0">
                   <span
-                    className="w-2.5 h-2.5 rounded-full shrink-0"
+                    className="size-2.5 rounded-none shrink-0"
                     style={{ backgroundColor: meta?.color || '#94a3b8' }}
                   />
-                  <span className="font-semibold text-white truncate">
-                    {bp?.name || `Blueprint #${entry.blueprintId}`}
-                  </span>
-                  <span className="text-[9px] font-mono uppercase text-slate-400">
+                  <span className="font-semibold text-white truncate">{entryName}</span>
+                  <Badge
+                    variant="outline"
+                    className="h-4 px-1.5 py-0 text-[9px] font-mono bg-white/[0.04] border-white/12 text-slate-300 shrink-0"
+                  >
                     {meta?.short || 'Object'}
-                  </span>
+                  </Badge>
+                  {entry.isEnabled ? (
+                    <Badge
+                      variant="outline"
+                      className="h-4 px-1.5 py-0 text-[9px] font-mono bg-sky-500/15 border-sky-400/35 text-sky-300 tabular-nums shrink-0"
+                    >
+                      {sharePct}%
+                    </Badge>
+                  ) : (
+                    <Badge
+                      variant="outline"
+                      className="h-4 px-1.5 py-0 text-[9px] font-mono bg-white/[0.03] border-white/10 text-slate-500 shrink-0"
+                    >
+                      OFF
+                    </Badge>
+                  )}
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 font-mono text-[10px]">
-                  <label className="inline-flex items-center gap-1" title="Weighted spawn chance">
-                    <span className="text-slate-400">Wt</span>
-                    <input
+                  <PoolInlineCell
+                    fieldId="pool.spawnWeight"
+                    isFirstRow={isFirstRow}
+                    label="Wt"
+                    title="Weighted spawn chance"
+                  >
+                    <Input
+                      key={`${entry.poolId}-wt-${entry.spawnWeight}`}
                       type="number"
-                      min="1"
-                      max="500"
+                      min={1}
+                      max={500}
                       defaultValue={entry.spawnWeight}
                       onBlur={(e) => {
                         const val = Math.max(1, Math.floor(Number(e.target.value) || 1));
@@ -335,16 +642,21 @@ export const SpacePiratesArenaMapPoolPanel: React.FC<SpacePiratesArenaMapPoolPan
                           handleUpdateEntry(entry, { spawnWeight: val });
                         }
                       }}
-                      className={`${numCls} w-14`}
+                      className={cn(numCls, 'w-14')}
                     />
-                  </label>
+                  </PoolInlineCell>
 
-                  <label className="inline-flex items-center gap-1" title="Max concurrent instances">
-                    <span className="text-slate-400">Max</span>
-                    <input
+                  <PoolInlineCell
+                    fieldId="pool.maxConcurrent"
+                    isFirstRow={isFirstRow}
+                    label="Max"
+                    title="Max concurrent instances"
+                  >
+                    <Input
+                      key={`${entry.poolId}-max-${entry.maxConcurrent}`}
                       type="number"
-                      min="1"
-                      max="20"
+                      min={1}
+                      max={20}
                       defaultValue={entry.maxConcurrent}
                       onBlur={(e) => {
                         const val = Math.max(1, Math.floor(Number(e.target.value) || 1));
@@ -352,17 +664,22 @@ export const SpacePiratesArenaMapPoolPanel: React.FC<SpacePiratesArenaMapPoolPan
                           handleUpdateEntry(entry, { maxConcurrent: val });
                         }
                       }}
-                      className={`${numCls} w-14`}
+                      className={cn(numCls, 'w-14')}
                     />
-                  </label>
+                  </PoolInlineCell>
 
-                  <label className="inline-flex items-center gap-1" title="Scale override (blank = blueprint default)">
-                    <span className="text-slate-400">Scale</span>
-                    <input
+                  <PoolInlineCell
+                    fieldId="pool.scaleOverride"
+                    isFirstRow={isFirstRow}
+                    label="Scale"
+                    title="Scale override (blank = blueprint default)"
+                  >
+                    <Input
+                      key={`${entry.poolId}-sc-${entry.scaleOverride ?? 'auto'}`}
                       type="number"
-                      min="0.2"
-                      max="3"
-                      step="0.05"
+                      min={0.2}
+                      max={3}
+                      step={0.05}
                       placeholder="auto"
                       defaultValue={entry.scaleOverride ?? ''}
                       onBlur={(e) => {
@@ -372,17 +689,22 @@ export const SpacePiratesArenaMapPoolPanel: React.FC<SpacePiratesArenaMapPoolPan
                           handleUpdateEntry(entry, { scaleOverride: val });
                         }
                       }}
-                      className={`${numCls} w-16`}
+                      className={cn(numCls, 'w-16')}
                     />
-                  </label>
+                  </PoolInlineCell>
 
-                  <label className="inline-flex items-center gap-1" title="Min drift speed override">
-                    <span className="text-slate-400">SpdMin</span>
-                    <input
+                  <PoolInlineCell
+                    fieldId="pool.speedMin"
+                    isFirstRow={isFirstRow}
+                    label="SpdMin"
+                    title="Min drift speed override"
+                  >
+                    <Input
+                      key={`${entry.poolId}-smin-${entry.speedMin ?? 'auto'}`}
                       type="number"
-                      min="0"
-                      max="20"
-                      step="0.1"
+                      min={0}
+                      max={20}
+                      step={0.1}
                       placeholder="auto"
                       defaultValue={entry.speedMin ?? ''}
                       onBlur={(e) => {
@@ -392,17 +714,22 @@ export const SpacePiratesArenaMapPoolPanel: React.FC<SpacePiratesArenaMapPoolPan
                           handleUpdateEntry(entry, { speedMin: val });
                         }
                       }}
-                      className={`${numCls} w-16`}
+                      className={cn(numCls, 'w-16')}
                     />
-                  </label>
+                  </PoolInlineCell>
 
-                  <label className="inline-flex items-center gap-1" title="Max drift speed override">
-                    <span className="text-slate-400">SpdMax</span>
-                    <input
+                  <PoolInlineCell
+                    fieldId="pool.speedMax"
+                    isFirstRow={isFirstRow}
+                    label="SpdMax"
+                    title="Max drift speed override"
+                  >
+                    <Input
+                      key={`${entry.poolId}-smax-${entry.speedMax ?? 'auto'}`}
                       type="number"
-                      min="0"
-                      max="20"
-                      step="0.1"
+                      min={0}
+                      max={20}
+                      step={0.1}
                       placeholder="auto"
                       defaultValue={entry.speedMax ?? ''}
                       onBlur={(e) => {
@@ -412,16 +739,21 @@ export const SpacePiratesArenaMapPoolPanel: React.FC<SpacePiratesArenaMapPoolPan
                           handleUpdateEntry(entry, { speedMax: val });
                         }
                       }}
-                      className={`${numCls} w-16`}
+                      className={cn(numCls, 'w-16')}
                     />
-                  </label>
+                  </PoolInlineCell>
 
-                  <label className="inline-flex items-center gap-1" title="Min screen wraps before despawn">
-                    <span className="text-slate-400">Wraps</span>
-                    <input
+                  <PoolInlineCell
+                    fieldId="pool.wraps"
+                    isFirstRow={isFirstRow}
+                    label="Wraps"
+                    title="Min–max screen wraps before despawn"
+                  >
+                    <Input
+                      key={`${entry.poolId}-wmin-${entry.minWraps ?? 'auto'}`}
                       type="number"
-                      min="0"
-                      max="20"
+                      min={0}
+                      max={20}
                       placeholder="min"
                       defaultValue={entry.minWraps ?? ''}
                       onBlur={(e) => {
@@ -431,13 +763,14 @@ export const SpacePiratesArenaMapPoolPanel: React.FC<SpacePiratesArenaMapPoolPan
                           handleUpdateEntry(entry, { minWraps: val });
                         }
                       }}
-                      className={`${numCls} w-12`}
+                      className={cn(numCls, 'w-12')}
                     />
                     <span className="text-slate-600">–</span>
-                    <input
+                    <Input
+                      key={`${entry.poolId}-wmax-${entry.maxWraps ?? 'auto'}`}
                       type="number"
-                      min="0"
-                      max="20"
+                      min={0}
+                      max={20}
                       placeholder="max"
                       defaultValue={entry.maxWraps ?? ''}
                       onBlur={(e) => {
@@ -447,29 +780,40 @@ export const SpacePiratesArenaMapPoolPanel: React.FC<SpacePiratesArenaMapPoolPan
                           handleUpdateEntry(entry, { maxWraps: val });
                         }
                       }}
-                      className={`${numCls} w-12`}
+                      className={cn(numCls, 'w-12')}
                     />
-                  </label>
+                  </PoolInlineCell>
 
-                  <label className="inline-flex items-center gap-1 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={entry.isEnabled}
-                      onChange={(e) => handleUpdateEntry(entry, { isEnabled: e.target.checked })}
-                      className="accent-cyan-400 cursor-pointer"
-                    />
-                    <span className="text-slate-300">On</span>
-                  </label>
-
-                  <button
-                    type="button"
+                  <PoolSwitchCell
+                    isFirstRow={isFirstRow}
+                    checked={entry.isEnabled}
                     disabled={busy}
-                    onClick={() => handleDeleteEntry(entry.poolId)}
-                    title="Remove from map pool"
-                    className="p-1.5 rounded bg-rose-500/10 hover:bg-rose-500/25 border border-rose-400/30 text-rose-300 cursor-pointer transition"
-                  >
-                    <IconTrash size={11} />
-                  </button>
+                    entryName={entryName}
+                    onCheckedChange={(checked) =>
+                      handleUpdateEntry(entry, { isEnabled: checked })
+                    }
+                  />
+
+                  <Tooltip>
+                    <TooltipTrigger
+                      render={
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="icon-xs"
+                          disabled={busy}
+                          onClick={() => handleDeleteEntry(entry.poolId)}
+                          aria-label={`Remove ${entryName} from map pool`}
+                          className="h-7 w-7 bg-rose-500/10 hover:bg-rose-500/25 border-rose-400/30 text-rose-300 cursor-pointer"
+                        />
+                      }
+                    >
+                      <Trash2 className="size-3" />
+                    </TooltipTrigger>
+                    <TooltipContent side="top" className="font-mono text-[10px]">
+                      Remove from map pool
+                    </TooltipContent>
+                  </Tooltip>
                 </div>
               </div>
             );

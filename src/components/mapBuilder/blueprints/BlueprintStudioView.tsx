@@ -1,5 +1,7 @@
 // src/components/mapBuilder/blueprints/BlueprintStudioView.tsx
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { TooltipProvider } from '@/components/ui/tooltip';
+import { useNavigationGuard } from '../../../config/shellStore';
 import { SPAResource, fetchSPAConfig } from '../../../services/spaService';
 import {
   EnvBlueprint,
@@ -17,7 +19,6 @@ import { BlueprintCanvas } from './BlueprintCanvas';
 import { BlueprintLibraryModal } from './BlueprintLibraryModal';
 import { ComponentsModal } from './ComponentsModal';
 import { MapObjectPropertiesModal } from './MapObjectPropertiesModal';
-import { NewBlueprintModal } from './NewBlueprintModal';
 import {
   createComponentByKind,
   defaultPlacementKindForArchetype,
@@ -45,6 +46,15 @@ function cloneBlueprint(bp: EnvBlueprint): EnvBlueprint {
   };
 }
 
+function createEmptyDraft(objectType: EnvObjectType = 'asteroid_cluster'): EnvBlueprint {
+  const fresh = createBlankBlueprint(objectType);
+  return {
+    ...fresh,
+    components: [],
+    boundingRadius: computeEnvBoundingRadius({ components: [], orbitingChildren: [] }),
+  };
+}
+
 export const BlueprintStudioView: React.FC<BlueprintStudioViewProps> = ({
   embedded = false,
   onBlueprintsChanged,
@@ -54,12 +64,15 @@ export const BlueprintStudioView: React.FC<BlueprintStudioViewProps> = ({
   const [blueprints, setBlueprints] = useState<EnvBlueprint[]>([]);
   const [resources, setResources] = useState<Record<string, SPAResource>>({});
 
-  // Start with no blueprint active and open the archetype picker immediately
-  const [draft, setDraft] = useState<EnvBlueprint | null>(null);
+  // Open directly into an empty live blueprint draft on the canvas
+  const [draft, setDraft] = useState<EnvBlueprint | null>(() =>
+    createEmptyDraft('asteroid_cluster')
+  );
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
-  const [placementKind, setPlacementKind] = useState<EnvComponentKind>('solid_rock');
+  const [placementKind, setPlacementKind] = useState<EnvComponentKind>(
+    defaultPlacementKindForArchetype('asteroid_cluster')
+  );
 
-  const [archetypePickerOpen, setArchetypePickerOpen] = useState<boolean>(true);
   const [libraryModalOpen, setLibraryModalOpen] = useState<boolean>(false);
 
   // Both Map Object Properties and Components are open by default
@@ -77,6 +90,10 @@ export const BlueprintStudioView: React.FC<BlueprintStudioViewProps> = ({
   const [dirty, setDirty] = useState<boolean>(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  useNavigationGuard('blueprint-studio', () =>
+    dirty ? `You have unsaved Object Blueprint changes${draft?.name ? ` ("${draft.name}")` : ''}.` : null
+  );
 
   const bringToFront = useCallback((key: FloatingWindowKey) => {
     setWindowOrder((prev) => {
@@ -126,23 +143,21 @@ export const BlueprintStudioView: React.FC<BlueprintStudioViewProps> = ({
     setPropertiesOpen(true);
     setMoonsModalOpen(false);
     setLibraryModalOpen(false);
-    setArchetypePickerOpen(false);
     setDirty(false);
     setStatusMessage(null);
     setErrorMessage(null);
   };
 
-  const handleCreateNew = (objectType: EnvObjectType) => {
-    const fresh = createBlankBlueprint(objectType);
+  const handleCreateNew = (objectType: EnvObjectType = 'asteroid_cluster') => {
+    const fresh = createEmptyDraft(objectType);
     setDraft(fresh);
     setPlacementKind(defaultPlacementKindForArchetype(objectType));
     setSelectedIndex(null);
     setComponentsModalOpen(true);
     setPropertiesOpen(true);
     setMoonsModalOpen(false);
-    setArchetypePickerOpen(false);
     setLibraryModalOpen(false);
-    setDirty(true);
+    setDirty(false);
     setStatusMessage(null);
     setErrorMessage(null);
   };
@@ -161,7 +176,6 @@ export const BlueprintStudioView: React.FC<BlueprintStudioViewProps> = ({
     setPropertiesOpen(true);
     setMoonsModalOpen(false);
     setLibraryModalOpen(false);
-    setArchetypePickerOpen(false);
     setDirty(true);
     setStatusMessage('Duplicated into unsaved draft.');
     setErrorMessage(null);
@@ -198,6 +212,21 @@ export const BlueprintStudioView: React.FC<BlueprintStudioViewProps> = ({
 
   const handleChangeOrbitingChildren = useCallback(
     (orbitingChildren: OrbitingChildSpec[]) => handleChangeBlueprint({ orbitingChildren }),
+    [handleChangeBlueprint]
+  );
+
+  const handleChangeObjectType = useCallback(
+    (objectType: EnvObjectType) => {
+      handleChangeBlueprint({ objectType });
+      setPlacementKind(defaultPlacementKindForArchetype(objectType));
+      const moonCapable =
+        objectType === 'major_world' ||
+        objectType === 'gas_giant' ||
+        objectType === 'mineral_planetoid';
+      if (!moonCapable) {
+        setMoonsModalOpen(false);
+      }
+    },
     [handleChangeBlueprint]
   );
 
@@ -260,7 +289,8 @@ export const BlueprintStudioView: React.FC<BlueprintStudioViewProps> = ({
       await deleteEnvBlueprint(target.blueprintId);
       setStatusMessage(`Deleted "${target.name}" and refreshed EnvCache.`);
       if (draft && draft.blueprintId === target.blueprintId) {
-        setDraft(null);
+        setDraft(createEmptyDraft('asteroid_cluster'));
+        setPlacementKind(defaultPlacementKindForArchetype('asteroid_cluster'));
         setSelectedIndex(null);
         setMoonsModalOpen(false);
         setDirty(false);
@@ -274,12 +304,12 @@ export const BlueprintStudioView: React.FC<BlueprintStudioViewProps> = ({
     }
   };
 
-  return (
+  const content = (
     <div
       className={
         embedded
           ? 'flex-1 min-h-0 w-full flex flex-col bg-[#060a12] overflow-hidden relative'
-          : 'fixed inset-0 w-screen h-screen flex flex-col bg-[#060a12] overflow-hidden'
+          : 'relative h-full w-full flex flex-col bg-[#060a12] overflow-hidden'
       }
     >
       <BlueprintCanvas
@@ -299,14 +329,8 @@ export const BlueprintStudioView: React.FC<BlueprintStudioViewProps> = ({
         onAddComponent={handleAddComponent}
         onChangeComponents={handleChangeComponents}
         onChangeOrbitingChildren={handleChangeOrbitingChildren}
-        onOpenNewModal={() => {
-          setLibraryModalOpen(false);
-          setArchetypePickerOpen(true);
-        }}
-        onOpenLibraryModal={() => {
-          setArchetypePickerOpen(false);
-          setLibraryModalOpen(true);
-        }}
+        onOpenNewModal={() => handleCreateNew()}
+        onOpenLibraryModal={() => setLibraryModalOpen(true)}
         onToggleProperties={() => {
           setPropertiesOpen((prev) => {
             const next = !prev;
@@ -346,6 +370,7 @@ export const BlueprintStudioView: React.FC<BlueprintStudioViewProps> = ({
             statusMessage={statusMessage}
             errorMessage={errorMessage}
             onChangeBlueprint={handleChangeBlueprint}
+            onChangeObjectType={handleChangeObjectType}
             onSave={handleSave}
             onDelete={() => handleDelete(draft)}
           />
@@ -372,18 +397,6 @@ export const BlueprintStudioView: React.FC<BlueprintStudioViewProps> = ({
         )}
       </BlueprintCanvas>
 
-      {/* New Celestial Blueprint Archetype Picker Modal */}
-      <NewBlueprintModal
-        isOpen={archetypePickerOpen}
-        savedCount={blueprints.length}
-        onSelectArchetype={handleCreateNew}
-        onOpenLibrary={() => {
-          setArchetypePickerOpen(false);
-          setLibraryModalOpen(true);
-        }}
-        onClose={() => setArchetypePickerOpen(false)}
-      />
-
       {/* On-Demand Saved Blueprints Browser Modal */}
       <BlueprintLibraryModal
         isOpen={libraryModalOpen}
@@ -393,12 +406,11 @@ export const BlueprintStudioView: React.FC<BlueprintStudioViewProps> = ({
         onSelect={handleSelectBlueprint}
         onDuplicate={handleDuplicate}
         onDelete={handleDelete}
-        onOpenNewPicker={() => {
-          setLibraryModalOpen(false);
-          setArchetypePickerOpen(true);
-        }}
+        onOpenNewPicker={() => handleCreateNew()}
         onClose={() => setLibraryModalOpen(false)}
       />
     </div>
   );
+
+  return embedded ? content : <TooltipProvider>{content}</TooltipProvider>;
 };

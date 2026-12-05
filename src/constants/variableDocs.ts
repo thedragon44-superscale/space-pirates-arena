@@ -1,428 +1,1684 @@
+// src/constants/variableDocs.ts
+// Authoritative SPA Admin Configuration Reference Dictionary (synced 1:1 with src/context_docs/config_reference.md).
+// Powers inline `?` tooltips, the universal VariableInfoModal, and the Admin Console Search Engine.
+
+export type AdminConfigTab = 'rulesets' | 'resources' | 'units' | 'spawn-pools' | 'lore-ai';
+
 export interface VariableDoc {
-  title: string;
-  category: string;
-  effect: string;
-  manifestation: string;
+  /** Unique lookup ID (prefixed when a DB key appears in multiple tabs) */
+  id: string;
+  /** Exact frontend / PostgreSQL field key */
+  key: string;
+  /** Displayed UI label */
+  label: string;
+  /** Parent SPA Admin tab */
+  tab: AdminConfigTab;
+  /** Human-readable tab display name */
+  tabLabel: string;
+  /** Section heading within the tab */
+  section: string;
+  /** Valid type, range, step, or enum options */
+  range: string;
+  /** Live gameplay impact description */
+  impact: string;
+  /** Optional extra search aliases */
+  keywords?: string[];
 }
 
-export const VARIABLE_DOCS: Record<string, VariableDoc> = {
-  // --- 1. Core Identification & Spatial Awareness ---
-  weightClass: {
-    title: "Weight Class",
-    category: "Core Identification",
-    effect: "Sets the tactical footprint and fleet allocation weight of the unit (1W = Light, 2W = Support/Harvester, 3W = Medium, 4W = Heavy, 5W = Capital).",
-    manifestation: "Determines how many slots a unit consumes in a loadout/squad and dictates its geometric icon representation on the tactical radar."
-  },
-  visionRange: {
-    title: "Vision Range",
-    category: "Core Identification",
-    effect: "Baseline visual detection radius for direct line-of-sight tracking.",
-    manifestation: "Controls the physical distance at which a unit can independently see and identify enemy targets without external radar telemetry."
-  },
-  sensorRange: {
-    title: "Sensor Range",
-    category: "Core Identification",
-    effect: "Data-driven circular radar broadcast bubble radius.",
-    manifestation: "Renders an illuminated sensor bubble on the tactical radar, exposing enemy signatures and environmental structures through the Fog of War for the entire fleet."
-  },
-  aggroRange: {
-    title: "Aggro Range",
-    category: "Core Identification",
-    effect: "Autonomous threat engagement threshold distance.",
-    manifestation: "Dictates how far away an unassigned or patrolling unit will scan before auto-acquiring an approaching enemy as an active combat target."
-  },
-  aggroThreatWeight: {
-    title: "Aggro Threat Weight",
-    category: "Core Identification",
-    effect: "Priority multiplier used by the target selection algorithm.",
-    manifestation: "Higher values cause the unit to prioritize high-dps or capital threats over the nearest target; lower values cause it to focus strictly on proximity."
-  },
-  retreatMoraleThreshold: {
-    title: "Retreat Morale Threshold",
-    category: "Core Identification",
-    effect: "Integrity percentage circuit-breaker trigger (e.g., 0.25 = 25% health).",
-    manifestation: "When total hull/shield health drops below this ratio, the unit immediately breaks combat routines, disables weapons, and boosts back toward the nearest active port or command ship."
-  },
-  squadCohesionLeashRange: {
-    title: "Squad Cohesion Leash Range",
-    category: "Core Identification",
-    effect: "Maximum allowable distance from the designated Squad Leader.",
-    manifestation: "Subordinates that drift beyond this radius abort independent target chasing and vector directly back toward the squad anchor to reform ranks."
-  },
-
-  // --- 2. Vitals, Health & Directional Shield Systems ---
-  shieldBase: {
-    title: "Shield Base",
-    category: "Vitals & Shields",
-    effect: "Baseline hit-point pool for shield generators.",
-    manifestation: "Sets maximum capacity for energy shield protection (applied per quadrant if quadrant shielding is active)."
-  },
-  hullBase: {
-    title: "Hull Base",
-    category: "Vitals & Shields",
-    effect: "Physical structural integrity pool.",
-    manifestation: "Baseline armor health before destruction; taking hull damage triggers critical subsystem failures or destruction."
-  },
-  quadrantShieldingEnabled: {
-    title: "Quadrant Shielding Enabled",
-    category: "Vitals & Shields",
-    effect: "Enables 4-way directional energy shielding (Front, Rear, Port, Starboard).",
-    manifestation: "Forces incoming fire to hit specific directional shield faces based on impact angle rather than a single unified pool."
-  },
-  quadrantShieldPoolsEnabled: {
-    title: "Quadrant Shield Pools Enabled",
-    category: "Vitals & Shields",
-    effect: "Toggles independent HP pools for each shield quadrant.",
-    manifestation: "When enabled, depleting the Front shield leaves Port/Starboard/Rear shields intact, requiring tactical angling of the ship."
-  },
-  quadrantHullPoolsEnabled: {
-    title: "Quadrant Hull Pools Enabled",
-    category: "Vitals & Shields",
-    effect: "Toggles independent HP pools for physical hull quadrants.",
-    manifestation: "Allows targeted structural damage (e.g., rear hull damage compromising main thrusters)."
-  },
-  shieldRegenRate: {
-    title: "Shield Regen Rate",
-    category: "Vitals & Shields",
-    effect: "Passive energy shield recovery speed.",
-    manifestation: "Dictates how quickly depleted shield pools recharge once out of combat."
-  },
-  shieldRechargeDelayTicks: {
-    title: "Shield Recharge Delay Ticks",
-    category: "Vitals & Shields",
-    effect: "Cooldown delay following shield damage.",
-    manifestation: "The exact number of ticks (1 tick = 16ms) a ship must refrain from taking damage before shield regeneration activates."
-  },
-  directionalShieldArc: {
-    title: "Directional Shield Arc",
-    category: "Vitals & Shields",
-    effect: "Firing arc coverage for specialized projected shields (e.g., Aegis Wall).",
-    manifestation: "Defines the total angle protected by a forward-projected directional shield barrier."
-  },
-  armorMitigation: {
-    title: "Armor Mitigation",
-    category: "Vitals & Shields",
-    effect: "Flat damage reduction applied to incoming hits against raw hull.",
-    manifestation: "High values allow armored brawlers to completely shrug off light rapid-fire laser hits once shields are down."
-  },
-  armorHardnessRating: {
-    title: "Armor Hardness Rating",
-    category: "Vitals & Shields",
-    effect: "Determines resistance against shield-penetrating or high-caliber armor-piercing rounds.",
-    manifestation: "Mitigates heavy kinetic or railgun impacts based on weapon penetration factors."
-  },
-  ablativePlatingDurability: {
-    title: "Ablative Plating Durability",
-    category: "Vitals & Shields",
-    effect: "Single-use ablative outer layer health.",
-    manifestation: "Absorbs initial explosive or thermal shock damage before standard hull mitigation calculations apply."
-  },
-
-  // --- 3. Movement, Speed & Flight Dynamics ---
-  speed: {
-    title: "Max Speed",
-    category: "Movement & Physics",
-    effect: "Maximum forward cruising velocity.",
-    manifestation: "Controls top speed when traversing open space."
-  },
-  strafingSpeed: {
-    title: "Strafing Speed",
-    category: "Movement & Physics",
-    effect: "Maximum lateral (sideways) thruster speed.",
-    manifestation: "Allows agile fighters to execute circular strafing runs while keeping weapons locked on target."
-  },
-  turnRate: {
-    title: "Turn Rate",
-    category: "Movement & Physics",
-    effect: "Angular hull rotation speed.",
-    manifestation: "Low values make capital ships turn slowly; high values give light interceptors instant pivot capability."
-  },
-  angularVelocity: {
-    title: "Angular Velocity",
-    category: "Movement & Physics",
-    effect: "Rotational acceleration speed.",
-    manifestation: "Smooths out rotational starting and stopping, giving heavy ships visible rotational mass."
-  },
-  lateralThrustPower: {
-    title: "Lateral Thrust Power",
-    category: "Movement & Physics",
-    effect: "Responsiveness of side dodges and evasive maneuvers.",
-    manifestation: "Dictates how quickly a unit can sidestep incoming slow-moving projectiles (like plasma torpedoes)."
-  },
-  reverseThrustPower: {
-    title: "Reverse Thrust Power",
-    category: "Movement & Physics",
-    effect: "Rear braking and reverse flight speed.",
-    manifestation: "Used by standoff snipers (like Lancer Corvettes) to backpedal away from approaching enemies while firing."
-  },
-  driftCoefficient: {
-    title: "Drift Coefficient",
-    category: "Movement & Physics",
-    effect: "Newtonian spatial momentum retention.",
-    manifestation: "Higher values cause ships to slide and drift when cutting thrusters; lower values result in immediate, tight braking."
-  },
-  accelerationCurve: {
-    title: "Acceleration Curve",
-    category: "Movement & Physics",
-    effect: "Ramping function from dead stop to max speed.",
-    manifestation: "Dictates whether a ship has instant burst acceleration or slow, heavy momentum buildup."
-  },
-  brakingThrustPower: {
-    title: "Braking Thrust Power",
-    category: "Movement & Physics",
-    effect: "Active counter-thrust multiplier for direction reversals and axis stabilization.",
-    manifestation: "Controls how quickly the ship snaps from forward to reverse (W->S) or cancels forward momentum when switching into a lateral strafe (W->A/D)."
-  },
-  inertialDamping: {
-    title: "Inertial Damping",
-    category: "Movement & Physics",
-    effect: "Active inertial dampener stop strength when all movement keys are released.",
-    manifestation: "Determines how smoothly and quickly the ship settles to a complete halt after releasing thrust keys (set to 0 for pure Newtonian coasting)."
-  },
-
-  // --- 4. Combat Output, Ordnance & Ballistics ---
-  dps: {
-    title: "Damage Per Second (DPS)",
-    category: "Combat & Ballistics",
-    effect: "Baseline damage output applied per weapon cycle or beam raycast tick.",
-    manifestation: "Primary calculation factor for shield and hull subtraction."
-  },
-  maxCooldown: {
-    title: "Max Cooldown",
-    category: "Combat & Ballistics",
-    effect: "Mandatory delay between firing cycles.",
-    manifestation: "Controls fire rate (e.g., 5 ticks = rapid Gatling fire; 60 ticks = slow heavy artillery cannon)."
-  },
-  projectileRange: {
-    title: "Projectile Range",
-    category: "Combat & Ballistics",
-    effect: "Maximum travel distance of emitted ordnance before expiration.",
-    manifestation: "Defines bullet/missile despawn boundaries."
-  },
-  projectileSpeed: {
-    title: "Projectile Speed",
-    category: "Combat & Ballistics",
-    effect: "Forward speed of fired projectiles.",
-    manifestation: "Dictates required target leading; fast projectiles hit instantly, while slow projectiles can be dodged."
-  },
-  optimalRange: {
-    title: "Optimal Range",
-    category: "Combat & Ballistics",
-    effect: "Ideal engagement standoff distance for combat AI logic.",
-    manifestation: "AI state machines endeavor to maintain this exact distance from their target while attacking."
-  },
-  maxRange: {
-    title: "Max Range",
-    category: "Combat & Ballistics",
-    effect: "Absolute maximum weapon reach before damage falloff or weapon disengagement.",
-    manifestation: "The outer boundary of target firing eligibility."
-  },
-  engagementRangeCap: {
-    title: "Engagement Range Cap",
-    category: "Combat & Ballistics",
-    effect: "Hard limit on target acquisition for auto-turrets and subordinate units.",
-    manifestation: "Prevents ships from pursuing targets beyond their assigned operational zone."
-  },
-  ammoCapacity: {
-    title: "Ammo Capacity",
-    category: "Combat & Ballistics",
-    effect: "Maximum internal reserve for ballistic or missile weapons.",
-    manifestation: "Limits continuous combat duration; once depleted, ships must break off to seek a Supply Tender."
-  },
-  initialOrdnanceCapacity: {
-    title: "Initial Ordnance Capacity",
-    category: "Combat & Ballistics",
-    effect: "Starting ammunition pool upon initial spawn/deployment.",
-    manifestation: "Controls initial deployment readiness for heavy torpedo or mine assets."
-  },
-  turretTraverseSpeed: {
-    title: "Turret Traverse Speed",
-    category: "Combat & Ballistics",
-    effect: "Rotation speed of independent weapon turrets relative to hull facing.",
-    manifestation: "Controls how quickly turrets track fast-moving interceptors crossing their firing arc."
-  },
-  weaponDispersionBloom: {
-    title: "Weapon Dispersion Bloom",
-    category: "Combat & Ballistics",
-    effect: "Inaccuracy cone for continuous or rapid fire.",
-    manifestation: "Spreads projectiles randomly within a cone, reducing effective accuracy at long range."
-  },
-  projectileTrackingCapability: {
-    title: "Projectile Tracking Capability",
-    category: "Combat & Ballistics",
-    effect: "Homing capability for guided missiles and smart torpedoes.",
-    manifestation: "Higher values allow missiles to track agile targets through evasive maneuvers."
-  },
-  shieldPenetrationFactor: {
-    title: "Shield Penetration Factor",
-    category: "Combat & Ballistics",
-    effect: "Percentage of damage that bypasses active energy shields directly to the hull.",
-    manifestation: "Allows specialized weapons (like phase railguns or cryo-flak) to deal direct structural damage through intact shields."
-  },
-  sustainedFireLimitSeconds: {
-    title: "Sustained Fire Limit (Seconds)",
-    category: "Combat & Ballistics",
-    effect: "Continuous firing duration before weapon overheating occurs.",
-    manifestation: "Forces weapons into temporary cooldown after prolonged continuous fire."
-  },
-  barrelCoolingDurationSeconds: {
-    title: "Barrel Cooling Duration (Seconds)",
-    category: "Combat & Ballistics",
-    effect: "Recovery time required after weapon thermal lock.",
-    manifestation: "The exact duration weapons remain offline after overheating."
-  },
-  burstSalvoCooldown: {
-    title: "Burst Salvo Cooldown",
-    category: "Combat & Ballistics",
-    effect: "Inter-salvo pause for burst-fire weapons.",
-    manifestation: "Pause duration between multi-shot volleys (e.g., 3-round burst -> pause -> 3-round burst)."
-  },
-  beamRaycastDuration: {
-    title: "Beam Raycast Duration",
-    category: "Combat & Ballistics",
-    effect: "Active beam sweep duration for continuous laser weapons (e.g., Flagship Piercing Core Beam).",
-    manifestation: "Controls how long a continuous beam raycast remains active while cutting across targets."
-  },
-  maxThermalCapacity: {
-    title: "Max Thermal Capacity",
-    category: "Combat & Ballistics",
-    effect: "Total thermal threshold before heat-seeking penalty or auto-shutdown.",
-    manifestation: "Heat budget for high-energy weapons or thruster boosts."
-  },
-  thermalDissipationRate: {
-    title: "Thermal Dissipation Rate",
-    category: "Combat & Ballistics",
-    effect: "Passive heat venting speed.",
-    manifestation: "Dictates how quickly thermal buildup cools when weapons/boosters are idle."
-  },
-  powerGridAllocationWeight: {
-    title: "Power Grid Allocation Weight",
-    category: "Combat & Ballistics",
-    effect: "Energy routing distribution between Systems, Shields, and Engines.",
-    manifestation: "Modifies subsystem performance based on power distribution settings."
-  },
-
-  // --- 5. Stealth, Radar & Electronic Warfare ---
-  radarCrossSection: {
-    title: "Radar Cross Section (RCS)",
-    category: "Stealth & Radar",
-    effect: "Physical signature profile exposed to enemy radar sensors.",
-    manifestation: "Large capital ships are visible from farther away; small stealth craft remain hidden until close."
-  },
-  sensorResolutionTier: {
-    title: "Sensor Resolution Tier",
-    category: "Stealth & Radar",
-    effect: "Sensor quality level for cutting through jamming or detecting stealth signatures.",
-    manifestation: "Determines whether a unit can detect cloaked Phantom Transports or penetrate Specter Jammer fields."
-  },
-  jammingSusceptibility: {
-    title: "Jamming Susceptibility",
-    category: "Stealth & Radar",
-    effect: "Vulnerability to Electronic Warfare (EW) interference.",
-    manifestation: "Higher values increase target lock-on times and dispersion when operating inside active jamming zones."
-  },
-  targetLockTime: {
-    title: "Target Lock Time",
-    category: "Stealth & Radar",
-    effect: "Required tracking duration before firing guided ordnance or heavy weapons.",
-    manifestation: "Delay before missile lock or heavy railgun firing clearance is granted."
-  },
-  radarImmunityActive: {
-    title: "Radar Immunity Active",
-    category: "Stealth & Radar",
-    effect: "Complete active radar cloaking (e.g., Phantom Transport).",
-    manifestation: "Removes unit signature entirely from enemy tactical radar, making it visible only via direct visual range."
-  },
-  shieldGatedStealthThreshold: {
-    title: "Shield Gated Stealth Threshold",
-    category: "Stealth & Radar",
-    effect: "Shield level requirement for maintaining active cloaking.",
-    manifestation: "Cloaking breaks automatically if shields drop below this threshold."
-  },
-  decloakOnActionFlag: {
-    title: "Decloak On Action Flag",
-    category: "Stealth & Radar",
-    effect: "Automatic decloak upon taking offensive action.",
-    manifestation: "Firing weapons or dropping mines instantly breaks stealth cover."
-  },
-  stealthRecoveryDelaySeconds: {
-    title: "Stealth Recovery Delay (Seconds)",
-    category: "Stealth & Radar",
-    effect: "Silence duration required before re-entering stealth cover.",
-    manifestation: "The time a unit must refrain from firing or taking damage before cloaking reactivates."
-  },
-
-  // --- 6. Logistics, Special Systems & Environmental Operations ---
-  resourceHarvestingType: {
-    title: "Resource Harvesting Type",
-    category: "Logistics & Special",
-    effect: "Identifies resource collection capability (1=Ore, 2=Metal, 3=Gas, 4=Volatile, 5=Crystals, 6=Isotopes).",
-    manifestation: "Dictates which celestial nodes or nebulas an industrial harvester can extract."
-  },
-  requiresReconTelemetry: {
-    title: "Requires Recon Telemetry",
-    category: "Logistics & Special",
-    effect: "Mandatory requirement for external radar telemetry.",
-    manifestation: "Units with this flag cannot target enemies or locate resource nodes in the Fog of War without an active Recon Probe or Fleet Array broadcast."
-  },
-  requiresAnchorDrone: {
-    title: "Requires Anchor Drone",
-    category: "Logistics & Special",
-    effect: "Requirement for a physical Recon anchor to initiate deployment.",
-    manifestation: "Used by static assets (like Defensive Gun Emplacements or Relay Warp Frigates) that must latch onto a Recon Probe position."
-  },
-  requiresReconAnchor: {
-    title: "Requires Recon Anchor",
-    category: "Logistics & Special",
-    effect: "Secondary validation flag for stationary asset placement.",
-    manifestation: "Restricts deployment unless anchored near designated landmarks or scout telemetry nodes."
-  },
-  portDockingBayStatus: {
-    title: "Port Docking Bay Status",
-    category: "Logistics & Special",
-    effect: "Active status of Port repair/resupply hangar bays.",
-    manifestation: "Allows damaged or depleted light craft to physically dock for repairs and reloading."
-  },
-  starboardDeploymentBayStatus: {
-    title: "Starboard Deployment Bay Status",
-    category: "Logistics & Special",
-    effect: "Active status of Starboard drone/interceptor deployment bays.",
-    manifestation: "Enables continuous automated launching of reserve strike craft or defense drones."
-  },
-  salvageableUponDestruction: {
-    title: "Salvageable Upon Destruction",
-    category: "Logistics & Special",
-    effect: "Debris field creation flag upon ship destruction.",
-    manifestation: "Destroying this ship leaves behind a harvestable wreck field for resource collection."
-  },
-  cryoGasRadius: {
-    title: "Cryo Gas Radius",
-    category: "Logistics & Special",
-    effect: "Area-of-Effect (AOE) footprint for cryogenic flak detonations.",
-    manifestation: "Defines the explosion radius laced with slowing, shield-bypassing cryo gas."
-  },
-  cryoEffectDuration: {
-    title: "Cryo Effect Duration",
-    category: "Logistics & Special",
-    effect: "Linger duration of deployed cryogenic gas clouds.",
-    manifestation: "Time the cloud remains active on the map, slowing thrusters and increasing weapon cooldowns for units inside."
-  },
-  gravitonVortexDuration: {
-    title: "Graviton Vortex Duration",
-    category: "Logistics & Special",
-    effect: "Duration of graviton mine implosion vortices.",
-    manifestation: "Time a spatial vortex pulls nearby ships inward and forces cloaked units onto radar."
-  },
-  warpCanisterCapacity: {
-    title: "Warp Canister Capacity",
-    category: "Logistics & Special",
-    effect: "Reserve capacity for tactical warp folds (e.g., Relay Warp Frigate).",
-    manifestation: "Limits total tactical warp jumps or reserve deployments before requiring resupply."
-  },
-  emergencyWarpEvacuationTarget: {
-    title: "Emergency Warp Evacuation Target",
-    category: "Logistics & Special",
-    effect: "Designates unit as a valid target for emergency squad warp recalls.",
-    manifestation: "Allows fleeing squadmates to warp directly to this vessel's coordinates when executing emergency retreats."
-  }
+export const ADMIN_CONFIG_TAB_LABELS: Record<AdminConfigTab, string> = {
+  rulesets: 'Rulesets & Tuning',
+  resources: 'Resources',
+  units: 'Units Roster',
+  'spawn-pools': 'Map Spawn Pools',
+  'lore-ai': 'Lore & AI Commanders',
 };
+
+export const SPA_CONFIG_DOCS: readonly VariableDoc[] = [
+  // =========================================================================
+  // TAB 1: RULESETS & TUNING (SPAAdminDashboard)
+  // =========================================================================
+  // 1.0 Profile Management
+  {
+    id: 'rulesetId',
+    key: 'rulesetId',
+    label: 'Ruleset Profile',
+    tab: 'rulesets',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
+    section: '1.0 Profile Management',
+    range: 'Selector (spa_rulesets)',
+    impact: 'Switches which saved spa_rulesets profile you are editing.',
+    keywords: ['profile', 'preset', 'switch'],
+  },
+  {
+    id: 'name',
+    key: 'name',
+    label: 'Profile Name',
+    tab: 'rulesets',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
+    section: '1.0 Profile Management',
+    range: 'Text (max 96 chars)',
+    impact: 'Display name for the ruleset shown in the Admin header and Field Manual.',
+  },
+  {
+    id: 'isActive',
+    key: 'isActive',
+    label: 'Set Active / Live Active Profile',
+    tab: 'rulesets',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
+    section: '1.0 Profile Management',
+    range: 'Boolean',
+    impact:
+      'Marks which ruleset profile is loaded by the server for new Arena matches. Only inactive profiles can be deleted.',
+  },
+
+  // 1.1 Economy, Pacing, Victory Conditions & Corner Base
+  {
+    id: 'startingResource',
+    key: 'startingResource',
+    label: 'Start Capital ($)',
+    tab: 'rulesets',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
+    section: '1.1 Economy, Pacing & Victory',
+    range: 'Integer (>= 50, step 50)',
+    impact:
+      'Initial dollar capital each commander begins the match with for deploying opening harvesters or combat squads.',
+    keywords: ['money', 'credits', 'opening', 'economy'],
+  },
+  {
+    id: 'maxResourceMeter',
+    key: 'maxResourceMeter',
+    label: 'Victory Goal ($)',
+    tab: 'rulesets',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
+    section: '1.1 Economy, Pacing & Victory',
+    range: 'Integer (>= 500, step 100)',
+    impact: 'Dollar capital threshold required to win via Capital Goal Victory.',
+    keywords: ['win', 'goal', 'capital', 'target'],
+  },
+  {
+    id: 'passiveCapitalPerSec',
+    key: 'passiveCapitalPerSec',
+    label: 'Passive $/sec',
+    tab: 'rulesets',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
+    section: '1.1 Economy, Pacing & Victory',
+    range: 'Integer (>= 0)',
+    impact:
+      'Automatic dollar income dripped to every commander each second regardless of harvesting. Prevents full economic lockouts when set > 0.',
+    keywords: ['income', 'drip', 'passive', 'economy'],
+  },
+  {
+    id: 'maxActiveUnitsPerSeat',
+    key: 'maxActiveUnitsPerSeat',
+    label: 'Max Ships / Seat',
+    tab: 'rulesets',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
+    section: '1.1 Economy, Pacing & Victory',
+    range: 'Integer (1–120)',
+    impact:
+      'Hard population cap on simultaneous active ships per commander. Blocks new deployments once reached.',
+    keywords: ['pop cap', 'fleet cap', 'limit'],
+  },
+  {
+    id: 'squadCostMultiplier',
+    key: 'squadCostMultiplier',
+    label: 'Squad Cost Mult',
+    tab: 'rulesets',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
+    section: '1.1 Economy, Pacing & Victory',
+    range: 'Float (0.25–3.00, step 0.05)',
+    impact:
+      'Multiplier applied to the combined ship cost when deploying a pre-configured squad (< 1.0 discounts squads; > 1.0 taxes them).',
+  },
+  {
+    id: 'battalionCostMultiplier',
+    key: 'battalionCostMultiplier',
+    label: 'Battalion Mult',
+    tab: 'rulesets',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
+    section: '1.1 Economy, Pacing & Victory',
+    range: 'Float (0.25–3.00, step 0.05)',
+    impact: 'Multiplier applied to the total cost when deploying a full battalion wave.',
+  },
+  {
+    id: 'deployCooldownTicks',
+    key: 'deployCooldownTicks',
+    label: 'Deploy CD (ticks)',
+    tab: 'rulesets',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
+    section: '1.1 Economy, Pacing & Victory',
+    range: 'Integer (0–120)',
+    impact:
+      'Minimum simulation ticks (60 ticks = 1s) a commander must wait between consecutive unit/squad deployments.',
+    keywords: ['cooldown', 'spawn rate'],
+  },
+  {
+    id: 'countdownSec',
+    key: 'countdownSec',
+    label: 'Start Countdown (s)',
+    tab: 'rulesets',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
+    section: '1.1 Economy, Pacing & Victory',
+    range: 'Integer (0–30)',
+    impact: 'Pre-match countdown timer before ships can launch and combat begins.',
+  },
+  {
+    id: 'matchTimeLimitSec',
+    key: 'matchTimeLimitSec',
+    label: 'Time Limit (s, 0=∞)',
+    tab: 'rulesets',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
+    section: '1.1 Economy, Pacing & Victory',
+    range: 'Integer (>= 0, step 30)',
+    impact:
+      'Maximum match duration in seconds. Set 0 for unlimited time; when exceeded, tiebreakerMode decides the winner.',
+    keywords: ['timer', 'duration', 'clock'],
+  },
+  {
+    id: 'tiebreakerMode',
+    key: 'tiebreakerMode',
+    label: 'Tiebreaker',
+    tab: 'rulesets',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
+    section: '1.1 Economy, Pacing & Victory',
+    range: 'highest_capital | highest_base_hp | sudden_death',
+    impact:
+      'Determines how a match resolves when matchTimeLimitSec expires: richest commander wins, healthiest base wins, or sudden death begins.',
+  },
+  {
+    id: 'minPlayersToStart',
+    key: 'minPlayersToStart',
+    label: 'Min Players',
+    tab: 'rulesets',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
+    section: '1.1 Economy, Pacing & Victory',
+    range: 'Integer (1–4)',
+    impact: 'Minimum number of seated players/Soldiers required before a lobby can launch a match.',
+  },
+  {
+    id: 'targetClusterCount',
+    key: 'targetClusterCount',
+    label: 'Fallback Clusters',
+    tab: 'rulesets',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
+    section: '1.1 Economy, Pacing & Victory',
+    range: 'Integer (1–25)',
+    impact:
+      'Target number of drifting resource/celestial clusters spawned when a map does not define a custom floating spawn pool.',
+  },
+  {
+    id: 'cargoDropPct',
+    key: 'cargoDropPct',
+    label: 'Cargo Drop % (0–1)',
+    tab: 'rulesets',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
+    section: '1.1 Economy, Pacing & Victory',
+    range: 'Float (0.00–1.00, step 0.05)',
+    impact:
+      "Fraction of a destroyed harvester's carried cargo value that spills into space as stealable floating cargo pods.",
+    keywords: ['loot', 'steal', 'pod'],
+  },
+  {
+    id: 'cargoDropTtlSec',
+    key: 'cargoDropTtlSec',
+    label: 'Cargo TTL (s)',
+    tab: 'rulesets',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
+    section: '1.1 Economy, Pacing & Victory',
+    range: 'Number (>= 5, step 5)',
+    impact: 'Time-to-live in seconds before uncollected dropped cargo pods despawn.',
+  },
+  {
+    id: 'fullCargoOffloadBonusPct',
+    key: 'fullCargoOffloadBonusPct',
+    label: 'Full Load Bonus',
+    tab: 'rulesets',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
+    section: '1.1 Economy, Pacing & Victory',
+    range: 'Float (0.00–2.00, step 0.05)',
+    impact:
+      'Bonus payout multiplier awarded when a harvester returns to base with 100% full cargo (e.g., 0.15 = +15% bonus dollars).',
+  },
+  {
+    id: 'baseOffloadRadius',
+    key: 'baseOffloadRadius',
+    label: 'Offload Rad (px)',
+    tab: 'rulesets',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
+    section: '1.1 Economy, Pacing & Victory',
+    range: 'Number (>= 40, step 5)',
+    impact:
+      "Distance in pixels from a commander's base within which harvesters automatically deposit cargo into capital.",
+  },
+  {
+    id: 'baseSafeZoneRadius',
+    key: 'baseSafeZoneRadius',
+    label: 'Safe Zone (px)',
+    tab: 'rulesets',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
+    section: '1.1 Economy, Pacing & Victory',
+    range: 'Number (>= 0, step 15)',
+    impact:
+      'Protective perimeter around each base where spawning/returning ships receive safe-zone protection (set 0 to disable).',
+  },
+  {
+    id: 'baseShieldRegenPerSec',
+    key: 'baseShieldRegenPerSec',
+    label: 'Base Regen/s',
+    tab: 'rulesets',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
+    section: '1.1 Economy, Pacing & Victory',
+    range: 'Number (>= 0, step 5)',
+    impact: 'Shield points regenerated per second by a Command Base once out of combat.',
+  },
+  {
+    id: 'baseRegenDelaySec',
+    key: 'baseRegenDelaySec',
+    label: 'Regen Delay (s)',
+    tab: 'rulesets',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
+    section: '1.1 Economy, Pacing & Victory',
+    range: 'Number (>= 0, step 0.5)',
+    impact:
+      'Seconds a Command Base must avoid taking damage before baseShieldRegenPerSec kicks in.',
+  },
+  {
+    id: 'enableCapitalVictory',
+    key: 'enableCapitalVictory',
+    label: 'Capital Goal Victory',
+    tab: 'rulesets',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
+    section: '1.1 Economy, Pacing & Victory',
+    range: 'Boolean',
+    impact: 'Enables winning the match immediately upon reaching maxResourceMeter ($).',
+  },
+  {
+    id: 'enableBaseDestructionVictory',
+    key: 'enableBaseDestructionVictory',
+    label: 'Base Destruction Elim',
+    tab: 'rulesets',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
+    section: '1.1 Economy, Pacing & Victory',
+    range: 'Boolean',
+    impact:
+      'Eliminates any commander whose Command Base is destroyed; last surviving base wins.',
+  },
+  {
+    id: 'enableBankruptcyElimination',
+    key: 'enableBankruptcyElimination',
+    label: 'Bankruptcy Elim',
+    tab: 'rulesets',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
+    section: '1.1 Economy, Pacing & Victory',
+    range: 'Boolean',
+    impact:
+      'Eliminates commanders who run out of both active ships and sufficient capital to recover.',
+  },
+  {
+    id: 'basePointDefenseEnabled',
+    key: 'basePointDefenseEnabled',
+    label: 'Base Point-Defense',
+    tab: 'rulesets',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
+    section: '1.1 Economy, Pacing & Victory',
+    range: 'Boolean',
+    impact:
+      'Allows Command Bases to fire their configured point-defense weapons at nearby hostile ships.',
+  },
+
+  // 1.2 Rematch Loop & Lobby Defaults
+  {
+    id: 'defaultArenaMapId',
+    key: 'defaultArenaMapId',
+    label: 'Default Arena Map',
+    tab: 'rulesets',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
+    section: '1.2 Rematch Loop & Lobby Defaults',
+    range: 'Map Selector (0 = Manual)',
+    impact:
+      'Pre-selected Arena map when a new lobby opens. 0 leaves map selection manual in the lobby.',
+  },
+  {
+    id: 'rematchMapMode',
+    key: 'rematchMapMode',
+    label: 'Rematch Map Behavior',
+    tab: 'rulesets',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
+    section: '1.2 Rematch Loop & Lobby Defaults',
+    range: 'same | rotate_arena | random_arena',
+    impact:
+      'Controls map selection on rematch: keep the current map, cycle through Arena maps in order, or pick a random Arena map.',
+  },
+  {
+    id: 'rematchCountdownSec',
+    key: 'rematchCountdownSec',
+    label: 'Rematch Countdown (s)',
+    tab: 'rulesets',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
+    section: '1.2 Rematch Loop & Lobby Defaults',
+    range: 'Integer (0–15)',
+    impact: 'Delay in seconds before an accepted rematch launches.',
+  },
+  {
+    id: 'allowInstantRematch',
+    key: 'allowInstantRematch',
+    label: 'Allow Instant Rematch',
+    tab: 'rulesets',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
+    section: '1.2 Rematch Loop & Lobby Defaults',
+    range: 'Boolean',
+    impact:
+      'Enables players to immediately rematch from the post-game screen without returning to the lobby.',
+  },
+  {
+    id: 'reloadConfigOnRematch',
+    key: 'reloadConfigOnRematch',
+    label: 'Reload Live DB Config on Rematch',
+    tab: 'rulesets',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
+    section: '1.2 Rematch Loop & Lobby Defaults',
+    range: 'Boolean',
+    impact:
+      'Re-fetches the active PostgreSQL ruleset, unit stats, and resources when starting a rematch so live admin tweaks take effect without recreating the room.',
+  },
+
+  // 1.3 Simulation, Support, Cryo & AI Scaling Tuning (tuning JSONB)
+  {
+    id: 'nonSpecialtyHarvestMult',
+    key: 'nonSpecialtyHarvestMult',
+    label: 'Off-Spec Harv Mult',
+    tab: 'rulesets',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
+    section: '1.3 Simulation, Support, Cryo & AI Tuning',
+    range: 'Float (0.10–2.00, step 0.05)',
+    impact:
+      'Harvest speed multiplier when a harvester mines a resource that does not match its harvesterUnitClass specialty (e.g., 0.65 = 65% efficiency).',
+    keywords: ['mining', 'harvester', 'penalty'],
+  },
+  {
+    id: 'cargoPickupRadius',
+    key: 'cargoPickupRadius',
+    label: 'Cargo Pickup Rad',
+    tab: 'rulesets',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
+    section: '1.3 Simulation, Support, Cryo & AI Tuning',
+    range: 'Number (15–200, step 2)',
+    impact: 'Distance in pixels at which a ship scoops up floating dropped cargo pods.',
+  },
+  {
+    id: 'cargoSeekRange',
+    key: 'cargoSeekRange',
+    label: 'Cargo Seek Range',
+    tab: 'rulesets',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
+    section: '1.3 Simulation, Support, Cryo & AI Tuning',
+    range: 'Number (100–4000, step 50)',
+    impact:
+      'Detection radius in pixels within which autonomous harvesters/ships divert to grab dropped cargo pods.',
+  },
+  {
+    id: 'harvesterRetreatShieldPct',
+    key: 'harvesterRetreatShieldPct',
+    label: 'Harv Retreat Shld%',
+    tab: 'rulesets',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
+    section: '1.3 Simulation, Support, Cryo & AI Tuning',
+    range: 'Float (0.00–0.95, step 0.05)',
+    impact:
+      'Shield ratio threshold below which harvesters abort mining and retreat toward their Command Base (0 disables early retreat).',
+  },
+  {
+    id: 'rallyAuraRegenPerSec',
+    key: 'rallyAuraRegenPerSec',
+    label: 'Ship Rally Shld/s',
+    tab: 'rulesets',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
+    section: '1.3 Simulation, Support, Cryo & AI Tuning',
+    range: 'Number (0–200)',
+    impact:
+      "Bonus shield regeneration per second granted to friendly ships inside a Command Ship's rallyAuraRadius.",
+  },
+  {
+    id: 'baseRallyRegenPerSec',
+    key: 'baseRallyRegenPerSec',
+    label: 'Base Rally Shld/s',
+    tab: 'rulesets',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
+    section: '1.3 Simulation, Support, Cryo & AI Tuning',
+    range: 'Number (0–200)',
+    impact:
+      "Bonus shield regeneration per second granted to friendly ships inside their Command Base's rallyAuraRadius.",
+  },
+  {
+    id: 'repairSupplyMax',
+    key: 'repairSupplyMax',
+    label: 'Repair Supply Max',
+    tab: 'rulesets',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
+    section: '1.3 Simulation, Support, Cryo & AI Tuning',
+    range: 'Number (50–5000, step 50)',
+    impact:
+      'Total healing pool carried by an Aegis Repair ship before it must return to base to resupply.',
+    keywords: ['aegis', 'heal', 'support'],
+  },
+  {
+    id: 'cryoDamageMult',
+    key: 'cryoDamageMult',
+    label: 'Cryo Cloud Dmg×',
+    tab: 'rulesets',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
+    section: '1.3 Simulation, Support, Cryo & AI Tuning',
+    range: 'Float (0.1–5.0, step 0.1)',
+    impact: 'Damage multiplier applied to ships caught inside a Cryo AoE cloud.',
+  },
+  {
+    id: 'cryoBaseDamageMult',
+    key: 'cryoBaseDamageMult',
+    label: 'Cryo vs Base Dmg×',
+    tab: 'rulesets',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
+    section: '1.3 Simulation, Support, Cryo & AI Tuning',
+    range: 'Float (0.00–2.00, step 0.05)',
+    impact:
+      'Multiplier scaling Cryo AoE damage specifically against Command Bases (set 0 to make bases immune to Cryo cloud damage).',
+  },
+  {
+    id: 'cryoMinSpeedFloor',
+    key: 'cryoMinSpeedFloor',
+    label: 'Cryo Min Speed',
+    tab: 'rulesets',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
+    section: '1.3 Simulation, Support, Cryo & AI Tuning',
+    range: 'Float (0.05–0.95, step 0.05)',
+    impact:
+      'Lowest fraction of normal movement speed a ship can be slowed down to by stacking Cryo effects (prevents total immobilization).',
+  },
+  {
+    id: 'squadLeashRadius',
+    key: 'squadLeashRadius',
+    label: 'Squad Leash (px)',
+    tab: 'rulesets',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
+    section: '1.3 Simulation, Support, Cryo & AI Tuning',
+    range: 'Number (60–800, step 10)',
+    impact:
+      'Maximum distance in pixels squad wingmen can stray from their squad leader before steering back into formation.',
+  },
+  {
+    id: 'cornerBaseMargin',
+    key: 'cornerBaseMargin',
+    label: 'Base Anchor Inset',
+    tab: 'rulesets',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
+    section: '1.3 Simulation, Support, Cryo & AI Tuning',
+    range: 'Number (80–420, step 5)',
+    impact:
+      'Distance in pixels that fallback corner Command Bases are inset from the arena boundary walls.',
+  },
+  {
+    id: 'openingWindowSec',
+    key: 'openingWindowSec',
+    label: 'AI Opening (s)',
+    tab: 'rulesets',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
+    section: '1.3 Simulation, Support, Cryo & AI Tuning',
+    range: 'Integer (0–300, step 5)',
+    impact:
+      'Default duration (seconds) of the early-game opening phase for AI commanders whose profile sets openingWindowSec = 0.',
+  },
+  {
+    id: 'capitalClinchHoldPct',
+    key: 'capitalClinchHoldPct',
+    label: 'AI Clinch Hold %',
+    tab: 'rulesets',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
+    section: '1.3 Simulation, Support, Cryo & AI Tuning',
+    range: 'Float (0.50–1.00, step 0.05)',
+    impact:
+      'Default fraction of maxResourceMeter at which AI commanders stop spending capital and hold to clinch a Capital Goal Victory.',
+  },
+  {
+    id: 'recruitIntervalMult',
+    key: 'recruitIntervalMult',
+    label: 'Recruit Pace×',
+    tab: 'rulesets',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
+    section: '1.3 Simulation, Support, Cryo & AI Tuning',
+    range: 'Float (0.30–3.00, step 0.05)',
+    impact:
+      'Global decision-interval multiplier for Recruit-tier AI (> 1.0 slows decisions; < 1.0 speeds them up).',
+  },
+  {
+    id: 'tacticianIntervalMult',
+    key: 'tacticianIntervalMult',
+    label: 'Tactician Pace×',
+    tab: 'rulesets',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
+    section: '1.3 Simulation, Support, Cryo & AI Tuning',
+    range: 'Float (0.30–3.00, step 0.05)',
+    impact:
+      'Global decision-interval multiplier for Tactician-tier AI (1.0 = baseline commander cadence).',
+  },
+  {
+    id: 'corsairIntervalMult',
+    key: 'corsairIntervalMult',
+    label: 'Corsair Pace×',
+    tab: 'rulesets',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
+    section: '1.3 Simulation, Support, Cryo & AI Tuning',
+    range: 'Float (0.30–3.00, step 0.05)',
+    impact:
+      'Global decision-interval multiplier for Corsair-tier AI (< 1.0 makes commanders react and deploy faster).',
+  },
+
+  // =========================================================================
+  // TAB 2: RESOURCES (SPAAdminDashboard)
+  // =========================================================================
+  {
+    id: 'res.colorHex',
+    key: 'colorHex',
+    label: 'Color',
+    tab: 'resources',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.resources,
+    section: '2.0 Dollar Resource Tiers',
+    range: 'Hex Color',
+    impact:
+      "Visual tint and glow color used for this resource's nodes, indicators, and Field Manual badge.",
+  },
+  {
+    id: 'res.displayName',
+    key: 'displayName',
+    label: 'Display Name',
+    tab: 'resources',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.resources,
+    section: '2.0 Dollar Resource Tiers',
+    range: 'Text',
+    impact: 'Player-facing name of the resource tier.',
+  },
+  {
+    id: 'res.tier',
+    key: 'tier',
+    label: 'Rarity Tier',
+    tab: 'resources',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.resources,
+    section: '2.0 Dollar Resource Tiers',
+    range: 'common | mid | rare',
+    impact: 'Rarity classification shown in UI badges and used to group resource value tiers.',
+  },
+  {
+    id: 'res.tierRank',
+    key: 'tierRank',
+    label: 'Rank (1–5)',
+    tab: 'resources',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.resources,
+    section: '2.0 Dollar Resource Tiers',
+    range: 'Integer (1–5)',
+    impact:
+      'Numeric hierarchy rank determining sort order and relative economic tier (1 = lowest, 5 = highest).',
+  },
+  {
+    id: 'res.dollarValuePerUnit',
+    key: 'dollarValuePerUnit',
+    label: '$/Unit',
+    tab: 'resources',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.resources,
+    section: '2.0 Dollar Resource Tiers',
+    range: 'Integer (>= 1)',
+    impact: 'Dollar value earned for each unit of this resource harvested and offloaded.',
+  },
+  {
+    id: 'res.yieldPerSec',
+    key: 'yieldPerSec',
+    label: 'Yield/s',
+    tab: 'resources',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.resources,
+    section: '2.0 Dollar Resource Tiers',
+    range: 'Integer (>= 1)',
+    impact:
+      'Base extraction rate in units per second before harvester and specialty multipliers are applied.',
+  },
+  {
+    id: 'res.maxCargoValue',
+    key: 'maxCargoValue',
+    label: 'Max Cargo ($)',
+    tab: 'resources',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.resources,
+    section: '2.0 Dollar Resource Tiers',
+    range: 'Integer (>= 10, step 10)',
+    impact:
+      'Maximum dollar value of this resource that can be extracted/packed per full cargo load.',
+  },
+  {
+    id: 'res.spawnWeight',
+    key: 'spawnWeight',
+    label: 'Spawn Wt',
+    tab: 'resources',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.resources,
+    section: '2.0 Dollar Resource Tiers',
+    range: 'Integer (1–500)',
+    impact:
+      'Relative probability weight when the arena rolls which resource type spawns on an eligible celestial object.',
+  },
+  {
+    id: 'res.harvesterUnitClass',
+    key: 'harvesterUnitClass',
+    label: 'Specialty Harvester',
+    tab: 'resources',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.resources,
+    section: '2.0 Dollar Resource Tiers',
+    range: 'Harvester Unit Selector',
+    impact:
+      'Designates which harvester hull mines this resource at 100% speed; all other harvesters suffer nonSpecialtyHarvestMult.',
+  },
+  {
+    id: 'res.allowedObjectTypes',
+    key: 'allowedObjectTypes',
+    label: 'Allowed Celestial Archetypes',
+    tab: 'resources',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.resources,
+    section: '2.0 Dollar Resource Tiers',
+    range: 'Multi-toggle (EnvObjectType[])',
+    impact:
+      'Restricts which celestial object types (asteroids, nebulae, etc.) are allowed to host this resource tier.',
+  },
+
+  // =========================================================================
+  // TAB 3: UNITS ROSTER (SpacePiratesArenaUnitsEditor)
+  // =========================================================================
+  // 3.1 Identity, Availability & Role Flags
+  {
+    id: 'units.isEnabled',
+    key: 'isEnabled',
+    label: 'Available Toggle',
+    tab: 'units',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.units,
+    section: '3.1 Identity, Availability & Role Flags',
+    range: 'Boolean',
+    impact:
+      'Controls whether this hull can be drafted and deployed in new Arena rooms (disabled for Bases).',
+  },
+  {
+    id: 'units.displayName',
+    key: 'displayName',
+    label: 'Display Name',
+    tab: 'units',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.units,
+    section: '3.1 Identity, Availability & Role Flags',
+    range: 'Text (max 64 chars)',
+    impact: 'Name displayed in the Docking Bay, HUD, and Field Manual.',
+  },
+  {
+    id: 'units.roleTag',
+    key: 'roleTag',
+    label: 'Role Tag',
+    tab: 'units',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.units,
+    section: '3.1 Identity, Availability & Role Flags',
+    range: 'Text (max 48 chars)',
+    impact: 'Short tactical role label (e.g., Harvester, Field Support, Combat) shown in unit cards.',
+  },
+  {
+    id: 'units.isHarvester',
+    key: 'isHarvester',
+    label: 'Harvester',
+    tab: 'units',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.units,
+    section: '3.1 Identity, Availability & Role Flags',
+    range: 'Boolean',
+    impact:
+      'Flags the unit as an economic harvester, enabling cargo capacity, mining loops, and harvester-targeting AI interactions.',
+  },
+  {
+    id: 'units.isCommandShip',
+    key: 'isCommandShip',
+    label: 'Command Ship',
+    tab: 'units',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.units,
+    section: '3.1 Identity, Availability & Role Flags',
+    range: 'Boolean',
+    impact:
+      'Flags the unit as a command vessel capable of projecting fleet rally/support auras and leading formations.',
+  },
+  {
+    id: 'units.unifiedVitals',
+    key: 'unifiedVitals',
+    label: 'Unified Vitals',
+    tab: 'units',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.units,
+    section: '3.1 Identity, Availability & Role Flags',
+    range: 'Boolean',
+    impact:
+      'Combines shield and hull behavior into a unified citadel/flagship vital pool rather than standard directional ship vitals.',
+  },
+
+  // 3.2 Economy, Role & Autonomous AI
+  {
+    id: 'units.resourceCost',
+    key: 'resourceCost',
+    label: 'Cost ($)',
+    tab: 'units',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.units,
+    section: '3.2 Economy, Role & Autonomous AI',
+    range: 'Integer (>= 0, step 5)',
+    impact: 'Dollar capital required to deploy one instance of this ship (hidden for Command Bases).',
+  },
+  {
+    id: 'units.weightClass',
+    key: 'weightClass',
+    label: 'Weight',
+    tab: 'units',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.units,
+    section: '3.2 Economy, Role & Autonomous AI',
+    range: 'Integer (1–10)',
+    impact:
+      'Hull size/power tier (1W–10W). Influences roster sorting, collision/mass feel, and AI fleet power ratio calculations.',
+  },
+  {
+    id: 'units.aiBehavior',
+    key: 'aiBehavior',
+    label: 'AI Behavior',
+    tab: 'units',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.units,
+    section: '3.2 Economy, Role & Autonomous AI',
+    range: 'SPA_AI_BEHAVIORS Selector',
+    impact:
+      'Autonomous tactical protocol executed when this ship is deployed individually (e.g., harvester_gather_return, aegis_repair, cryo_support, skirmish_seek).',
+  },
+  {
+    id: 'units.rallyAuraRadius',
+    key: 'rallyAuraRadius',
+    label: 'Aura / Heal Rad',
+    tab: 'units',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.units,
+    section: '3.2 Economy, Role & Autonomous AI',
+    range: 'Number (0–600, step 10)',
+    impact:
+      'Radius in pixels for this unit’s support effect: acts as Repair Beam range for aegis_repair units, or Shield Rally Aura radius for Command Ships and Bases.',
+  },
+  {
+    id: 'units.maxAmmo',
+    key: 'maxAmmo',
+    label: 'Max Ammo',
+    tab: 'units',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.units,
+    section: '3.2 Economy, Role & Autonomous AI',
+    range: 'Integer (>= -1)',
+    impact: 'Total shots a ship can fire before running dry (-1 = unlimited ammunition).',
+  },
+
+  // 3.3 Vitals, Movement & Harvester Logistics
+  {
+    id: 'units.shieldBase',
+    key: 'shieldBase',
+    label: 'Shield',
+    tab: 'units',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.units,
+    section: '3.3 Vitals, Movement & Harvester Logistics',
+    range: 'Number (>= 0, step 10)',
+    impact: 'Maximum starting shield hit points (absorbs incoming damage before hull).',
+  },
+  {
+    id: 'units.hullBase',
+    key: 'hullBase',
+    label: 'Hull',
+    tab: 'units',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.units,
+    section: '3.3 Vitals, Movement & Harvester Logistics',
+    range: 'Number (>= 1, step 10)',
+    impact:
+      'Maximum structural hit points. Reaching 0 destroys the ship (or eliminates the seat if it is a Command Base).',
+  },
+  {
+    id: 'units.speed',
+    key: 'speed',
+    label: 'Speed',
+    tab: 'units',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.units,
+    section: '3.3 Vitals, Movement & Harvester Logistics',
+    range: 'Float (0–12, step 0.1)',
+    impact: 'Maximum forward thrust speed of the ship (hidden for stationary Command Bases).',
+  },
+  {
+    id: 'units.turnRate',
+    key: 'turnRate',
+    label: 'Turn',
+    tab: 'units',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.units,
+    section: '3.3 Vitals, Movement & Harvester Logistics',
+    range: 'Float (0.01–0.80, step 0.01)',
+    impact:
+      'Angular turning agility in radians per tick; higher values let ships pivot and track targets faster.',
+  },
+  {
+    id: 'units.cargoCapacity',
+    key: 'cargoCapacity',
+    label: 'Cargo Cap',
+    tab: 'units',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.units,
+    section: '3.3 Vitals, Movement & Harvester Logistics',
+    range: 'Integer (>= 0, step 10)',
+    impact:
+      '(Harvesters only) Maximum dollar/cargo value this harvester can carry before returning to base to offload.',
+  },
+  {
+    id: 'units.harvestRatePerSec',
+    key: 'harvestRatePerSec',
+    label: 'Harvest/s',
+    tab: 'units',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.units,
+    section: '3.3 Vitals, Movement & Harvester Logistics',
+    range: 'Integer (>= 0, step 2)',
+    impact: '(Harvesters only) Extraction rate per second when mining an active resource node.',
+  },
+
+  // 3.4 Weapons, Ballistics & Cryo AoE
+  {
+    id: 'units.canFire',
+    key: 'canFire',
+    label: 'Can Fire',
+    tab: 'units',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.units,
+    section: '3.4 Weapons, Ballistics & Cryo AoE',
+    range: 'Boolean',
+    impact:
+      "Enables or disables the ship's weapon systems. Turning off automatically sets projType to none.",
+  },
+  {
+    id: 'units.projType',
+    key: 'projType',
+    label: 'Projectile',
+    tab: 'units',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.units,
+    section: '3.4 Weapons, Ballistics & Cryo AoE',
+    range: 'laser | rotary | ion | railgun | torpedo | cryo | none',
+    impact:
+      'Weapon archetype determining projectile visuals, flight characteristics, and special effects (such as Cryo AoE clouds).',
+  },
+  {
+    id: 'units.damagePerShot',
+    key: 'damagePerShot',
+    label: 'Dmg/Shot',
+    tab: 'units',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.units,
+    section: '3.4 Weapons, Ballistics & Cryo AoE',
+    range: 'Number (>= 0)',
+    impact: 'Base damage dealt by each projectile hit.',
+  },
+  {
+    id: 'units.maxCooldown',
+    key: 'maxCooldown',
+    label: 'Cooldown',
+    tab: 'units',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.units,
+    section: '3.4 Weapons, Ballistics & Cryo AoE',
+    range: 'Integer (>= 1)',
+    impact:
+      'Reload delay in simulation ticks between shots (60Hz). Lower values increase rate of fire and DPS.',
+  },
+  {
+    id: 'units.projectileSpeed',
+    key: 'projectileSpeed',
+    label: 'Proj Spd',
+    tab: 'units',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.units,
+    section: '3.4 Weapons, Ballistics & Cryo AoE',
+    range: 'Number (1–100)',
+    impact: 'Travel speed of fired projectiles; faster shots are harder for agile ships to evade.',
+  },
+  {
+    id: 'units.projectileRange',
+    key: 'projectileRange',
+    label: 'Range',
+    tab: 'units',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.units,
+    section: '3.4 Weapons, Ballistics & Cryo AoE',
+    range: 'Number (100–2000, step 20)',
+    impact:
+      "Maximum distance in pixels a projectile travels before expiring and the weapon's outer firing range.",
+  },
+  {
+    id: 'units.optimalRange',
+    key: 'optimalRange',
+    label: 'Opt Rng',
+    tab: 'units',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.units,
+    section: '3.4 Weapons, Ballistics & Cryo AoE',
+    range: 'Number (50–2000, step 20)',
+    impact:
+      'Preferred engagement distance in pixels that combat AI tries to maintain while kiting or orbiting a target.',
+  },
+  {
+    id: 'units.cryoRadius',
+    key: 'cryoRadius',
+    label: 'Cryo Rad',
+    tab: 'units',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.units,
+    section: '3.4 Weapons, Ballistics & Cryo AoE',
+    range: 'Number (10–400, step 5)',
+    impact: '(Cryo weapons only) Blast/cloud radius in pixels of the Cryo slowing field.',
+  },
+  {
+    id: 'units.cryoDurationSeconds',
+    key: 'cryoDurationSeconds',
+    label: 'Dur (s)',
+    tab: 'units',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.units,
+    section: '3.4 Weapons, Ballistics & Cryo AoE',
+    range: 'Float (0.5–30.0, step 0.5)',
+    impact:
+      '(Cryo weapons only) How long the Cryo cloud lingers in space applying slow and damage.',
+  },
+  {
+    id: 'units.cryoSlowFactor',
+    key: 'cryoSlowFactor',
+    label: 'Slow',
+    tab: 'units',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.units,
+    section: '3.4 Weapons, Ballistics & Cryo AoE',
+    range: 'Float (0.10–0.95, step 0.05)',
+    impact:
+      'Speed reduction factor applied to enemy ships inside the Cryo cloud (clamped by cryoMinSpeedFloor).',
+  },
+
+  // =========================================================================
+  // TAB 4: MAP SPAWN POOLS (SpacePiratesArenaMapPoolPanel)
+  // =========================================================================
+  {
+    id: 'pool.maxFloatingObjects',
+    key: 'maxFloatingObjects',
+    label: 'Max Floaters',
+    tab: 'spawn-pools',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['spawn-pools'],
+    section: '4.1 Map-Level Floating Settings',
+    range: 'Integer (0–30)',
+    impact:
+      'Maximum number of drifting environmental objects allowed on this Arena map simultaneously (0 = static landmarks only).',
+  },
+  {
+    id: 'pool.floatSpawnIntervalSec',
+    key: 'floatSpawnIntervalSec',
+    label: 'Spawn Interval (s)',
+    tab: 'spawn-pools',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['spawn-pools'],
+    section: '4.1 Map-Level Floating Settings',
+    range: 'Integer (1–300)',
+    impact:
+      'Seconds between server attempts to spawn a new floating object when below maxFloatingObjects.',
+  },
+  {
+    id: 'pool.blueprintId',
+    key: 'blueprintId',
+    label: 'Blueprint',
+    tab: 'spawn-pools',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['spawn-pools'],
+    section: '4.2 Per-Blueprint Pool Entry Settings',
+    range: 'Env Blueprint Selector',
+    impact:
+      'The environmental object blueprint (asteroid, nebula, rift, etc.) eligible to drift across this map.',
+  },
+  {
+    id: 'pool.spawnWeight',
+    key: 'spawnWeight',
+    label: 'Wt',
+    tab: 'spawn-pools',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['spawn-pools'],
+    section: '4.2 Per-Blueprint Pool Entry Settings',
+    range: 'Integer (1–500)',
+    impact:
+      'Relative weighted chance this blueprint is chosen when the map spawns a new floater.',
+  },
+  {
+    id: 'pool.maxConcurrent',
+    key: 'maxConcurrent',
+    label: 'Max',
+    tab: 'spawn-pools',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['spawn-pools'],
+    section: '4.2 Per-Blueprint Pool Entry Settings',
+    range: 'Integer (1–20)',
+    impact:
+      'Cap on how many simultaneous copies of this specific blueprint can exist on the map at once.',
+  },
+  {
+    id: 'pool.scaleOverride',
+    key: 'scaleOverride',
+    label: 'Scale',
+    tab: 'spawn-pools',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['spawn-pools'],
+    section: '4.2 Per-Blueprint Pool Entry Settings',
+    range: 'Float (0.20–3.00 or blank)',
+    impact:
+      "Overrides the blueprint's default physical size/collision scale for this map. Leave blank (auto) to use blueprint default.",
+  },
+  {
+    id: 'pool.speedMin',
+    key: 'speedMin',
+    label: 'SpdMin',
+    tab: 'spawn-pools',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['spawn-pools'],
+    section: '4.2 Per-Blueprint Pool Entry Settings',
+    range: 'Float (0–20 or blank)',
+    impact:
+      'Overrides the minimum drift velocity for spawned instances. Leave blank (auto) for blueprint default.',
+  },
+  {
+    id: 'pool.speedMax',
+    key: 'speedMax',
+    label: 'SpdMax',
+    tab: 'spawn-pools',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['spawn-pools'],
+    section: '4.2 Per-Blueprint Pool Entry Settings',
+    range: 'Float (0–20 or blank)',
+    impact:
+      'Overrides the maximum drift velocity for spawned instances. Leave blank (auto) for blueprint default.',
+  },
+  {
+    id: 'pool.wraps',
+    key: 'minWraps / maxWraps',
+    label: 'Wraps (min – max)',
+    tab: 'spawn-pools',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['spawn-pools'],
+    section: '4.2 Per-Blueprint Pool Entry Settings',
+    range: 'Integer (0–20 or blank)',
+    impact:
+      'Minimum and maximum number of times a drifting object wraps across arena edges before despawning.',
+  },
+  {
+    id: 'pool.isEnabled',
+    key: 'isEnabled',
+    label: 'On',
+    tab: 'spawn-pools',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['spawn-pools'],
+    section: '4.2 Per-Blueprint Pool Entry Settings',
+    range: 'Boolean',
+    impact:
+      "Temporarily enables or disables this blueprint in the map's spawn pool without deleting its tuning row.",
+  },
+
+  // =========================================================================
+  // TAB 5: LORE & AI COMMANDERS (SpacePiratesArenaLoreAIEditor)
+  // =========================================================================
+  // 5.1 AI Commander Identity & Lore
+  {
+    id: 'lore.isEnabled',
+    key: 'isEnabled',
+    label: 'Enabled',
+    tab: 'lore-ai',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['lore-ai'],
+    section: '5.1 AI Commander Identity & Lore',
+    range: 'Boolean',
+    impact:
+      'Determines whether this Soldier / Commander appears as a selectable opponent in Arena lobbies.',
+  },
+  {
+    id: 'lore.name',
+    key: 'name',
+    label: 'Commander Name',
+    tab: 'lore-ai',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['lore-ai'],
+    section: '5.1 AI Commander Identity & Lore',
+    range: 'Text',
+    impact: 'In-game display name of the naval commander.',
+  },
+  {
+    id: 'lore.callsign',
+    key: 'callsign',
+    label: 'Callsign',
+    tab: 'lore-ai',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['lore-ai'],
+    section: '5.1 AI Commander Identity & Lore',
+    range: 'Text',
+    impact: "Tactical callsign shown alongside the commander's profile and comms identity.",
+  },
+  {
+    id: 'lore.navyId',
+    key: 'navyId',
+    label: 'Navy',
+    tab: 'lore-ai',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['lore-ai'],
+    section: '5.1 AI Commander Identity & Lore',
+    range: 'Navy Selector',
+    impact:
+      'Assigns the commander to a canon Navy, inheriting its accent color and faction identity.',
+  },
+  {
+    id: 'lore.rankId',
+    key: 'rankId',
+    label: 'Naval Rank',
+    tab: 'lore-ai',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['lore-ai'],
+    section: '5.1 AI Commander Identity & Lore',
+    range: 'Rank Selector',
+    impact:
+      "Assigns the commander's rank title and abbreviation prefix (e.g., Adm.) shown in lobbies and matches.",
+  },
+  {
+    id: 'lore.bio',
+    key: 'bio',
+    label: 'Lore Bio / Tactical Notes',
+    tab: 'lore-ai',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['lore-ai'],
+    section: '5.1 AI Commander Identity & Lore',
+    range: 'Text',
+    impact: 'Short flavor biography or doctrine summary shown in Soldier selection tooltips.',
+  },
+
+  // 5.2 AI Strategic Deploy Profile (deployProfile)
+  {
+    id: 'lore.deployTempo',
+    key: 'deployTempo',
+    label: 'Deploy Tempo',
+    tab: 'lore-ai',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['lore-ai'],
+    section: '5.2 AI Strategic Deploy Profile',
+    range: 'adaptive | swarm_stream | wave_hoarder',
+    impact:
+      'Governs spending cadence: adaptive reacts dynamically, swarm_stream spends continuously as soon as squads are affordable, and wave_hoarder saves up to waveTargetDollars before burst-deploying.',
+  },
+  {
+    id: 'lore.openingDoctrine',
+    key: 'openingDoctrine',
+    label: 'Opening Style',
+    tab: 'lore-ai',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['lore-ai'],
+    section: '5.2 AI Strategic Deploy Profile',
+    range: 'balanced | eco_boom | early_raider',
+    impact:
+      'Shapes early-game priorities during the opening window: balanced mix, heavy harvester scaling, or immediate combat pressure.',
+  },
+  {
+    id: 'lore.squadRotation',
+    key: 'squadRotation',
+    label: 'Squad Rotation',
+    tab: 'lore-ai',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['lore-ai'],
+    section: '5.2 AI Strategic Deploy Profile',
+    range: 'situational | sequential | weighted_random',
+    impact:
+      'How the commander chooses its next combat squad: react to battlefield threats, cycle through squads in order, or roll probabilistically using squadWeights.',
+  },
+  {
+    id: 'lore.decisionIntervalSec',
+    key: 'decisionIntervalSec',
+    label: 'Cadence (s)',
+    tab: 'lore-ai',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['lore-ai'],
+    section: '5.2 AI Strategic Deploy Profile',
+    range: 'Float (0.25–15.00, step 0.25)',
+    impact:
+      'Base seconds between AI macro evaluations (further scaled by ruleset difficulty pace multipliers).',
+  },
+  {
+    id: 'lore.openingWindowSec',
+    key: 'openingWindowSec',
+    label: 'Open Win (s)',
+    tab: 'lore-ai',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['lore-ai'],
+    section: '5.2 AI Strategic Deploy Profile',
+    range: 'Integer (0–180, step 5)',
+    impact:
+      "Overrides how long this commander stays in its opening phase (0 falls back to the ruleset's openingWindowSec).",
+  },
+  {
+    id: 'lore.minHarvesters',
+    key: 'minHarvesters',
+    label: 'Min Harv',
+    tab: 'lore-ai',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['lore-ai'],
+    section: '5.2 AI Strategic Deploy Profile',
+    range: 'Integer (0–8)',
+    impact: 'Minimum active harvesters the AI tries to maintain before prioritizing combat spending.',
+  },
+  {
+    id: 'lore.maxHarvesters',
+    key: 'maxHarvesters',
+    label: 'Max Harv',
+    tab: 'lore-ai',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['lore-ai'],
+    section: '5.2 AI Strategic Deploy Profile',
+    range: 'Integer (0–12, >= minHarvesters)',
+    impact:
+      'Upper cap on active harvesters this AI will field so it does not over-invest in economy.',
+  },
+  {
+    id: 'lore.emergencyReserveDollars',
+    key: 'emergencyReserveDollars',
+    label: 'Reserve ($)',
+    tab: 'lore-ai',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['lore-ai'],
+    section: '5.2 AI Strategic Deploy Profile',
+    range: 'Integer (>= 0, step 25)',
+    impact:
+      'Dollar buffer held back from routine combat purchases to guarantee emergency harvester or defense recovery.',
+  },
+  {
+    id: 'lore.waveTargetDollars',
+    key: 'waveTargetDollars',
+    label: 'Wave Goal ($)',
+    tab: 'lore-ai',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['lore-ai'],
+    section: '5.2 AI Strategic Deploy Profile',
+    range: 'Integer (>= 0, step 50)',
+    impact:
+      'For wave_hoarder tempo: war chest target ($) the AI saves before launching a multi-squad burst (0 = auto).',
+  },
+  {
+    id: 'lore.fleetCapTargetPct',
+    key: 'fleetCapTargetPct',
+    label: 'Fleet Cap (%)',
+    tab: 'lore-ai',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['lore-ai'],
+    section: '5.2 AI Strategic Deploy Profile',
+    range: 'Integer (25–100, step 5)',
+    impact:
+      'Percentage of maxActiveUnitsPerSeat at which the AI stops routine recruitment to bank capital toward victory.',
+  },
+  {
+    id: 'lore.capitalClinchHoldPct',
+    key: 'capitalClinchHoldPct',
+    label: 'Clinch Hold (%)',
+    tab: 'lore-ai',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['lore-ai'],
+    section: '5.2 AI Strategic Deploy Profile',
+    range: 'Integer (0–100, step 5)',
+    impact:
+      'Percentage of maxResourceMeter at which this commander stops spending to clinch Capital Victory (0 = ruleset default, 100 = never hold).',
+  },
+  {
+    id: 'lore.baseDefenseTriggerPct',
+    key: 'baseDefenseTriggerPct',
+    label: 'Base Def (%)',
+    tab: 'lore-ai',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['lore-ai'],
+    section: '5.2 AI Strategic Deploy Profile',
+    range: 'Integer (0–100)',
+    impact:
+      'Command Base HP percentage below which the commander overrides its normal queue to deploy defenseSquadId.',
+  },
+  {
+    id: 'lore.leaderSuppressionPct',
+    key: 'leaderSuppressionPct',
+    label: 'Leader Supp (%)',
+    tab: 'lore-ai',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['lore-ai'],
+    section: '5.2 AI Strategic Deploy Profile',
+    range: 'Integer (0–100)',
+    impact:
+      'Rival victory-meter percentage that triggers the commander to focus raidSquadId or siegeSquadId against the match leader.',
+  },
+  {
+    id: 'lore.economySquadId',
+    key: 'economySquadId',
+    label: 'Economy / Harvester Squad',
+    tab: 'lore-ai',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['lore-ai'],
+    section: '5.2 AI Strategic Deploy Profile',
+    range: 'Squad 1–8 or 0 (Auto)',
+    impact:
+      'Pins a specific docked squad to deploy when the commander needs more harvesters (0 auto-picks by unit roles).',
+  },
+  {
+    id: 'lore.defenseSquadId',
+    key: 'defenseSquadId',
+    label: 'Emergency Defense Squad',
+    tab: 'lore-ai',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['lore-ai'],
+    section: '5.2 AI Strategic Deploy Profile',
+    range: 'Squad 1–8 or 0 (Auto)',
+    impact:
+      "Pins a specific squad to deploy when the commander's base drops below baseDefenseTriggerPct.",
+  },
+  {
+    id: 'lore.raidSquadId',
+    key: 'raidSquadId',
+    label: 'Leader-Raid Squad',
+    tab: 'lore-ai',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['lore-ai'],
+    section: '5.2 AI Strategic Deploy Profile',
+    range: 'Squad 1–8 or 0 (Auto)',
+    impact:
+      'Pins a specific squad for harassing enemy harvesters or suppressing the match leader.',
+  },
+  {
+    id: 'lore.siegeSquadId',
+    key: 'siegeSquadId',
+    label: 'Heavy Push / Siege Squad',
+    tab: 'lore-ai',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['lore-ai'],
+    section: '5.2 AI Strategic Deploy Profile',
+    range: 'Squad 1–8 or 0 (Auto)',
+    impact:
+      'Pins a specific heavy assault squad for pushing enemy bases or flagships.',
+  },
+  {
+    id: 'lore.openingSequence',
+    key: 'openingSequence',
+    label: 'Opening Build Sequence',
+    tab: 'lore-ai',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['lore-ai'],
+    section: '5.2 AI Strategic Deploy Profile',
+    range: 'Ordered list of up to 6 Squad IDs',
+    impact:
+      'Optional scripted build order executed verbatim at match start before reactive mid-game AI logic takes over.',
+  },
+
+  // 5.3 Flagship Battle · Nav Telemetry Triggers (flagshipNavConfig)
+  {
+    id: 'nav.defaultStance',
+    key: 'defaultStance',
+    label: 'Default Stance',
+    tab: 'lore-ai',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['lore-ai'],
+    section: '5.3 Flagship Nav Telemetry Triggers',
+    range: 'hold | advance | support | evade',
+    impact:
+      'Fallback Flagship navigation protocol used when no higher-priority telemetry trigger is active (Priority: EVADE -> SUPPORT -> ADVANCE -> HOLD Guard -> Default).',
+  },
+  {
+    id: 'nav.evalIntervalSec',
+    key: 'evalIntervalSec',
+    label: 'Nav Eval Cadence (s)',
+    tab: 'lore-ai',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['lore-ai'],
+    section: '5.3 Flagship Nav Telemetry Triggers',
+    range: 'Float (0.25–10.00, step 0.05)',
+    impact:
+      'How often (in seconds) the AI re-evaluates Flagship telemetry. Emergency EVADE can interrupt immediately.',
+  },
+  {
+    id: 'nav.minHoldSec',
+    key: 'minHoldSec',
+    label: 'Min Hold Cooldown (s)',
+    tab: 'lore-ai',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['lore-ai'],
+    section: '5.3 Flagship Nav Telemetry Triggers',
+    range: 'Float (0.5–15.0, step 0.5)',
+    impact:
+      'Hysteresis cooldown in seconds a Flagship must remain in a stance before switching (prevents rapid flapping; emergency EVADE bypasses).',
+  },
+  {
+    id: 'nav.holdWhenEnemyInRange',
+    key: 'holdWhenEnemyInRange',
+    label: 'HOLD When Enemy In Range',
+    tab: 'lore-ai',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['lore-ai'],
+    section: '5.3 Flagship Nav Telemetry Triggers',
+    range: 'Boolean',
+    impact:
+      'Locks the Flagship into HOLD stance to maximize steady fire whenever an enemy target is already within weapon range.',
+  },
+  {
+    id: 'nav.evadeShieldPct',
+    key: 'evadeShieldPct',
+    label: 'Shield <= %',
+    tab: 'lore-ai',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['lore-ai'],
+    section: '5.3 Flagship Nav Telemetry Triggers',
+    range: 'Integer (0–95)',
+    impact:
+      '(EVADE Trigger) Switches Flagship into EVADE (seek cover / regen) when its shield percentage drops to or below this value (0 = off).',
+  },
+  {
+    id: 'nav.evadeHullPct',
+    key: 'evadeHullPct',
+    label: 'Hull <= %',
+    tab: 'lore-ai',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['lore-ai'],
+    section: '5.3 Flagship Nav Telemetry Triggers',
+    range: 'Integer (0–95)',
+    impact:
+      '(EVADE Trigger) Switches Flagship into EVADE when its hull percentage drops to or below this value (0 = off).',
+  },
+  {
+    id: 'nav.reengageShieldPct',
+    key: 'reengageShieldPct',
+    label: 'Re-engage SH >= %',
+    tab: 'lore-ai',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['lore-ai'],
+    section: '5.3 Flagship Nav Telemetry Triggers',
+    range: 'Integer (10–100)',
+    impact:
+      '(EVADE Exit) Keeps the Flagship in EVADE until shields regenerate back up to at least this percentage.',
+  },
+  {
+    id: 'nav.supportHarvesterUnderFire',
+    key: 'supportHarvesterUnderFire',
+    label: 'Harvester Under Fire',
+    tab: 'lore-ai',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['lore-ai'],
+    section: '5.3 Flagship Nav Telemetry Triggers',
+    range: 'Boolean',
+    impact:
+      '(SUPPORT Trigger) Moves Flagship into SUPPORT stance to shield/assist friendly harvesters taking enemy fire.',
+  },
+  {
+    id: 'nav.supportMinFriendlyEscorts',
+    key: 'supportMinFriendlyEscorts',
+    label: 'Nearby Escorts < N (0=off)',
+    tab: 'lore-ai',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['lore-ai'],
+    section: '5.3 Flagship Nav Telemetry Triggers',
+    range: 'Integer (0–10)',
+    impact:
+      '(SUPPORT Trigger) Switches to SUPPORT when fewer than N friendly combat escorts are near the Flagship (0 = disabled).',
+  },
+  {
+    id: 'nav.advanceFleetPowerRatio',
+    key: 'advanceFleetPowerRatio',
+    label: 'Fleet Power Ratio >= (0=off)',
+    tab: 'lore-ai',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['lore-ai'],
+    section: '5.3 Flagship Nav Telemetry Triggers',
+    range: 'Float (0.00–3.00, step 0.05)',
+    impact:
+      '(ADVANCE Trigger) Pushes Flagship into ADVANCE when friendly-to-enemy combat fleet weight ratio meets or exceeds this value (0 = off).',
+  },
+  {
+    id: 'nav.advanceEnemyFlagshipHullPct',
+    key: 'advanceEnemyFlagshipHullPct',
+    label: 'Enemy Flagship Hull <= % (0=off)',
+    tab: 'lore-ai',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['lore-ai'],
+    section: '5.3 Flagship Nav Telemetry Triggers',
+    range: 'Integer (0–100)',
+    impact:
+      "(ADVANCE Trigger) Pushes Flagship aggressively to finish the match when the rival Flagship's hull drops to or below this percentage (0 = off).",
+  },
+  {
+    id: 'nav.advanceAfterMatchSec',
+    key: 'advanceAfterMatchSec',
+    label: 'Match Elapsed >= Sec (0=off)',
+    tab: 'lore-ai',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['lore-ai'],
+    section: '5.3 Flagship Nav Telemetry Triggers',
+    range: 'Integer (0–600, step 15)',
+    impact:
+      '(ADVANCE Trigger) Forces an offensive ADVANCE push once match duration reaches this many seconds (0 = off).',
+  },
+
+  // 5.4 AI Commander Fleet Docking Bays (Battalions I & II · Squads 1–8)
+  {
+    id: 'lore.squads.name',
+    key: 'squads[].name',
+    label: 'Squad Name',
+    tab: 'lore-ai',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['lore-ai'],
+    section: '5.4 AI Fleet Docking Bays',
+    range: 'Text (max 32 chars)',
+    impact: "Custom label for each of the commander's 8 squad bays.",
+  },
+  {
+    id: 'lore.squads.formation',
+    key: 'squads[].formation',
+    label: 'Formation',
+    tab: 'lore-ai',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['lore-ai'],
+    section: '5.4 AI Fleet Docking Bays',
+    range: 'wedge | line | flank | guard',
+    impact:
+      'Geometric flight formation wingmen maintain relative to the squad leader (wedge spearhead, line broadside, flank spread, guard protective screen).',
+  },
+  {
+    id: 'lore.squads.doctrine',
+    key: 'squads[].doctrine',
+    label: 'Doctrine',
+    tab: 'lore-ai',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['lore-ai'],
+    section: '5.4 AI Fleet Docking Bays',
+    range: 'skirmish_seek | raid_harvesters | escort_harvesters | assault_base',
+    impact: 'Primary tactical objective the squad pursues after launching.',
+  },
+  {
+    id: 'lore.squadWeights',
+    key: 'squadWeights[i]',
+    label: 'WT',
+    tab: 'lore-ai',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['lore-ai'],
+    section: '5.4 AI Fleet Docking Bays',
+    range: 'Integer (0–100, step 5)',
+    impact:
+      'Relative selection weight during weighted_random rotation. Set 0 to restrict a squad to only openingSequence or explicit Role Bindings.',
+  },
+  {
+    id: 'lore.squadCooldownsSec',
+    key: 'squadCooldownsSec[i]',
+    label: 'CD (s)',
+    tab: 'lore-ai',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['lore-ai'],
+    section: '5.4 AI Fleet Docking Bays',
+    range: 'Integer (0–60)',
+    impact:
+      'Optional per-squad cooldown in seconds preventing the commander from spamming the same squad back-to-back.',
+  },
+  {
+    id: 'lore.squads.units',
+    key: 'squads[].units',
+    label: 'Docked Ships (1–5)',
+    tab: 'lore-ai',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['lore-ai'],
+    section: '5.4 AI Fleet Docking Bays',
+    range: 'Unit Class Array (1–5)',
+    impact:
+      'The 1 to 5 ships spawned together when this squad deploys; total cost equals the sum of ship costs × squadCostMultiplier.',
+  },
+  {
+    id: 'lore.squads.leaderSlot',
+    key: 'squads[].leaderSlot',
+    label: 'LDR / SET',
+    tab: 'lore-ai',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['lore-ai'],
+    section: '5.4 AI Fleet Docking Bays',
+    range: 'Slot Index (0–4)',
+    impact:
+      'Designates which ship acts as the formation anchor that wingmen leash to (squadLeashRadius).',
+  },
+
+  // 5.5 Canon Lore Hierarchy
+  {
+    id: 'lore.planets',
+    key: 'planets (name, accentColor, description)',
+    label: 'Planets',
+    tab: 'lore-ai',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['lore-ai'],
+    section: '5.5 Canon Lore Hierarchy',
+    range: 'Entity Table',
+    impact: 'Top-level world-building tier; groups Nations and provides UI color theming.',
+  },
+  {
+    id: 'lore.nations',
+    key: 'nations (planetId, name, accentColor, description)',
+    label: 'Nations',
+    tab: 'lore-ai',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['lore-ai'],
+    section: '5.5 Canon Lore Hierarchy',
+    range: 'Entity Table',
+    impact: 'Mid-level political factions belonging to a Planet; groups Navies.',
+  },
+  {
+    id: 'lore.navies',
+    key: 'navies (nationId, name, accentColor, doctrineSummary)',
+    label: 'Navies',
+    tab: 'lore-ai',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['lore-ai'],
+    section: '5.5 Canon Lore Hierarchy',
+    range: 'Entity Table',
+    impact:
+      'Military branches assigned to Commanders; supplies badge color, fleet label, and doctrine flavor text.',
+  },
+  {
+    id: 'lore.ranks',
+    key: 'ranks (rankOrder, title, abbreviation)',
+    label: 'Naval Ranks',
+    tab: 'lore-ai',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['lore-ai'],
+    section: '5.5 Canon Lore Hierarchy',
+    range: 'Entity Table',
+    impact:
+      "Hierarchy of officer ranks; rankOrder sorts seniority and abbreviation prefixes the commander's name in lobbies and battle HUDs.",
+  },
+];
+
+export const VARIABLE_DOCS: Record<string, VariableDoc> = Object.fromEntries(
+  SPA_CONFIG_DOCS.map((doc) => [doc.id, doc])
+);
+
+export function getVariableDoc(idOrKey: string): VariableDoc | null {
+  if (VARIABLE_DOCS[idOrKey]) return VARIABLE_DOCS[idOrKey];
+  return SPA_CONFIG_DOCS.find((d) => d.key === idOrKey) || null;
+}
+
+/**
+ * Instant ranked search engine across all SPA Admin configuration variables.
+ * Scores exact key/label hits highest, followed by prefix, substring, and impact matches.
+ */
+export function searchVariableDocs(
+  query: string,
+  tabFilter: AdminConfigTab | 'all' = 'all'
+): VariableDoc[] {
+  const pool =
+    tabFilter === 'all'
+      ? SPA_CONFIG_DOCS
+      : SPA_CONFIG_DOCS.filter((doc) => doc.tab === tabFilter);
+
+  const trimmed = query.trim().toLowerCase();
+  if (!trimmed) return [...pool];
+
+  const tokens = trimmed.split(/\s+/).filter(Boolean);
+  const scored: Array<{ doc: VariableDoc; score: number }> = [];
+
+  for (const doc of pool) {
+    const keyLow = doc.key.toLowerCase();
+    const labelLow = doc.label.toLowerCase();
+    const sectionLow = doc.section.toLowerCase();
+    const tabLow = doc.tabLabel.toLowerCase();
+    const rangeLow = doc.range.toLowerCase();
+    const impactLow = doc.impact.toLowerCase();
+    const keywordsLow = (doc.keywords || []).join(' ').toLowerCase();
+    const combined = `${keyLow} ${labelLow} ${sectionLow} ${tabLow} ${rangeLow} ${impactLow} ${keywordsLow}`;
+
+    // Every whitespace token must appear somewhere in the variable's metadata
+    let allMatch = true;
+    let score = 0;
+
+    for (const tok of tokens) {
+      if (!combined.includes(tok)) {
+        allMatch = false;
+        break;
+      }
+      if (keyLow === tok || labelLow === tok) score += 100;
+      else if (keyLow.startsWith(tok) || labelLow.startsWith(tok)) score += 60;
+      else if (labelLow.includes(tok)) score += 40;
+      else if (keyLow.includes(tok)) score += 35;
+      else if (keywordsLow.includes(tok)) score += 25;
+      else if (sectionLow.includes(tok) || tabLow.includes(tok)) score += 15;
+      else if (rangeLow.includes(tok)) score += 10;
+      else score += 5;
+    }
+
+    if (allMatch) {
+      scored.push({ doc, score });
+    }
+  }
+
+  scored.sort((a, b) => b.score - a.score || a.doc.label.localeCompare(b.doc.label));
+  return scored.map((s) => s.doc);
+}

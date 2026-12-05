@@ -19,6 +19,12 @@ export interface MapSeatAnchor {
   blueprintId?: number;
 }
 
+export interface MapResourceShare {
+  resourceKey: string;
+  colorHex: string;
+  spawnPercent: number;
+}
+
 export interface MapDefinition {
   id: number;
   mapKey: string;
@@ -34,6 +40,7 @@ export interface MapDefinition {
   updatedAt?: string;
   placements?: HydratedMapPlacement[];
   seatAnchors?: MapSeatAnchor[];
+  resourceProfile?: MapResourceShare[];
 }
 
 export interface SaveUniversalMapPayload {
@@ -58,9 +65,15 @@ async function readErr(res: Response, fallback: string): Promise<string> {
   }
 }
 
-export async function fetchMaps(mapType?: MapType): Promise<MapDefinition[]> {
+export async function fetchMaps(
+  mapType?: MapType,
+  includePreview = false
+): Promise<MapDefinition[]> {
   try {
-    const qs = mapType ? `?mapType=${encodeURIComponent(mapType)}` : '';
+    const params = new URLSearchParams();
+    if (mapType) params.set('mapType', mapType);
+    if (includePreview) params.set('includePreview', 'true');
+    const qs = params.toString() ? `?${params.toString()}` : '';
     const response = await fetch(`${getApiBaseUrl()}/api/maps${qs}`);
     if (!response.ok) throw new Error('Failed to fetch maps');
     const data = await response.json();

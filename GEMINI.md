@@ -19,7 +19,18 @@
 - **Token-Conscious Roadmap Updates:** Only check off `[x]` items in `space_pirates_design.md` if it can be done cheaply (e.g., a small targeted edit or batched at the end of a phase). Do not rewrite large markdown files just to flip a single checkbox.
 - **Clean Edits:** When showing code or updating existing files, keep placements unambiguous (full drop-in files or exact targeted diffs).
 
-## 4. Tell me token usage for every step
+## 4. Post-step workflow
+**Tell me token usage** for every step.
+**signify when you are actually finished** with an entire step. 
+
+## Execution Rules for CLI Agent
+1. **Discovery First:** Before modifying any file, scan `src/` (`find src -maxdepth 4`) to map the exact filenames for the Arena HUD, Lobby, Comms overlays, and Admin panels.
+2. **One File / Component Group Per Step:** Do not rewrite multiple views in one pass. Present the exact target file and proposed component replacements before editing.
+3. **Preserve Performance & Architecture:**
+   * Do **not** alter WebGL rendering pipelines, FlatBuffers decoding, or Zustand telemetry subscriptions.
+   * Keep `z-index` layering clean so Base UI Portals (`Tooltip`, `Select`, `Dialog`, `Popover`) always render above the WebGL `<canvas>`.
+   * Gate `react-hotkeys-hook` match shortcuts whenever a `shadcn/ui` `<Dialog>` is open.
+4. **Verify Build:** Run `npm run build` (and verify both player and admin flags if admin files are touched) after each migration step to ensure zero TypeScript or Vite bundling errors.
 ---
 
 ## 4. Common Local Commands

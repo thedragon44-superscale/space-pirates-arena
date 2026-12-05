@@ -131,7 +131,8 @@ func UniversalMapsHandler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Invalid mapType (must be 'arena' or 'theatre')", http.StatusBadRequest)
 			return
 		}
-		list, err := db.ListUniversalMaps(mapType)
+		includePreview := strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("includePreview")), "true")
+		list, err := db.ListUniversalMaps(mapType, includePreview)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return

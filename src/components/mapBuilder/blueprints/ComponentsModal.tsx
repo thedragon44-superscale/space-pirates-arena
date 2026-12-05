@@ -1,10 +1,16 @@
 // src/components/mapBuilder/blueprints/ComponentsModal.tsx
-import React, { useMemo } from 'react';
+import React, { useId, useMemo } from 'react';
+import { Plus, Trash2 } from 'lucide-react';
 import { ClusterSlotTier, EnvComponentKind, EnvComponentSpec } from '../../../services/envService';
 import { SPAResource } from '../../../services/spaService';
+import { cn } from '@/lib/utils';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Switch } from '@/components/ui/switch';
 import { FloatingWindow } from '../../common/FloatingWindow';
-import { GlassSelect, GlassSelectOption } from '../../common/GlassSelect';
-import { IconPlus, IconTrash } from '../../common/TacticalIcons';
+import { MapBuilderSelect, MapBuilderSelectItem } from '../MapBuilderSelect';
 import { COMPONENT_KIND_META, PLACEMENT_COMPONENT_OPTIONS } from './componentMeta';
 
 const TIER_COLORS: Record<string, string> = {
@@ -14,12 +20,14 @@ const TIER_COLORS: Record<string, string> = {
   any: '#facc15',
 };
 
-const SLOT_TIER_OPTIONS: GlassSelectOption[] = [
+const SLOT_TIER_OPTIONS: readonly MapBuilderSelectItem[] = [
   { value: 'common', label: 'Common', dotColor: TIER_COLORS.common },
   { value: 'mid', label: 'Mid', dotColor: TIER_COLORS.mid },
   { value: 'rare', label: 'Rare', dotColor: TIER_COLORS.rare },
   { value: 'any', label: 'Any', dotColor: TIER_COLORS.any },
 ];
+
+const ROLL_TIER_SENTINEL = '__roll_tier__';
 
 export interface ComponentsModalProps {
   isOpen: boolean;
@@ -54,15 +62,29 @@ export const ComponentsModal: React.FC<ComponentsModalProps> = ({
   onPatchComponent,
   onDeleteComponent,
 }) => {
+  const resourceSlotId = useId();
+
   const resourceList = useMemo(
     () => Object.values(resources).sort((a, b) => a.enumCode - b.enumCode),
     [resources]
   );
 
+  const pinnedResourceOptions = useMemo<MapBuilderSelectItem[]>(
+    () => [
+      { value: ROLL_TIER_SENTINEL, label: 'Roll Tier' },
+      ...resourceList.map((r) => ({
+        value: r.resourceKey,
+        label: r.displayName,
+        dotColor: r.colorHex,
+      })),
+    ],
+    [resourceList]
+  );
+
   const selected = selectedIndex !== null ? components[selectedIndex] ?? null : null;
   const nodeCount = useMemo(() => components.filter((c) => c.is_node).length, [components]);
 
-  const activeComponentOptions = useMemo<GlassSelectOption[]>(() => {
+  const activeComponentOptions = useMemo<MapBuilderSelectItem[]>(() => {
     return components.map((c, idx) => {
       const meta = COMPONENT_KIND_META[c.kind] || COMPONENT_KIND_META.solid_rock;
       const nodeColor =
@@ -83,7 +105,7 @@ export const ComponentsModal: React.FC<ComponentsModalProps> = ({
     });
   }, [components, resources]);
 
-  const selectedKindOptions = useMemo<GlassSelectOption[]>(() => {
+  const selectedKindOptions = useMemo<MapBuilderSelectItem[]>(() => {
     if (selected?.kind === 'resource_node') {
       const legacy = COMPONENT_KIND_META.resource_node;
       return [
@@ -109,7 +131,7 @@ export const ComponentsModal: React.FC<ComponentsModalProps> = ({
       : placementMeta.defaultColor;
 
   const inputClass =
-    'w-full px-2 py-1 rounded-lg bg-[#040814]/85 border border-white/10 focus:border-sky-400/60 focus:outline-none text-slate-100 font-mono text-xs transition';
+    'h-7 w-full px-2 bg-[#040814]/95 border-white/12 focus-visible:border-sky-400/70 text-slate-100 font-mono text-xs tabular-nums';
 
   const num = (raw: string, fallback: number): number => {
     const v = Number(raw);
@@ -126,19 +148,21 @@ export const ComponentsModal: React.FC<ComponentsModalProps> = ({
       }`}
       badge={
         selected?.is_node ? (
-          <span
-            className="px-1.5 py-0.5 rounded bg-[#040814]/90 border border-white/10 text-[9px] font-mono font-bold uppercase shrink-0"
+          <Badge
+            variant="outline"
+            className="h-4 px-1.5 py-0 text-[9px] font-mono font-bold uppercase bg-[#040814]/90 border-white/12 shrink-0"
             style={{ color: accentColor }}
           >
             Resource Node
-          </span>
+          </Badge>
         ) : (
-          <span
-            className="px-1.5 py-0.5 rounded bg-[#040814]/90 border border-white/10 text-[9px] font-mono font-bold uppercase shrink-0"
+          <Badge
+            variant="outline"
+            className="h-4 px-1.5 py-0 text-[9px] font-mono font-bold uppercase bg-[#040814]/90 border-white/12 shrink-0"
             style={{ color: placementMeta.defaultColor }}
           >
             {placementMeta.short}
-          </span>
+          </Badge>
         )
       }
       accentColor={accentColor}
@@ -153,14 +177,16 @@ export const ComponentsModal: React.FC<ComponentsModalProps> = ({
       maxHeightClass="max-h-[calc(100%-32px)]"
       footer={
         canDelete && selectedIndex !== null ? (
-          <button
+          <Button
             type="button"
+            size="sm"
+            variant="outline"
             onClick={onDeleteComponent}
-            className="w-full inline-flex items-center justify-center gap-1.5 py-1.5 rounded-lg bg-rose-500/12 hover:bg-rose-500/25 border border-rose-500/35 text-rose-300 font-mono font-bold text-[11px] uppercase tracking-wider cursor-pointer transition"
+            className="w-full bg-rose-500/12 hover:bg-rose-500/25 border-rose-500/35 text-rose-300 font-mono font-bold text-[11px] uppercase tracking-wider cursor-pointer"
           >
-            <IconTrash size={12} />
+            <Trash2 className="size-3.5" />
             <span>Delete Component #{selectedIndex + 1}</span>
-          </button>
+          </Button>
         ) : undefined
       }
     >
@@ -168,40 +194,43 @@ export const ComponentsModal: React.FC<ComponentsModalProps> = ({
         {/* Section 1: Click-to-Place Brush */}
         <div className="flex flex-col gap-1.5">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">
+            <Label className="text-[10px] font-mono uppercase tracking-wider text-slate-400 font-bold">
               Placement Type
-            </span>
+            </Label>
             <span className="text-[9px] text-slate-500">Click canvas to place</span>
           </div>
 
           <div className="flex items-center gap-1.5">
-            <GlassSelect
-              value={placementKind}
-              options={PLACEMENT_COMPONENT_OPTIONS}
-              onChange={(val) => onChangePlacementKind(val as EnvComponentKind)}
-              accent="sky"
-              size="sm"
-              className="flex-1 min-w-0"
-              title="Component type used for click-to-place and Add Component"
-            />
-            <button
+            <div className="flex-1 min-w-0">
+              <MapBuilderSelect
+                value={placementKind}
+                options={PLACEMENT_COMPONENT_OPTIONS}
+                onValueChange={(val) => onChangePlacementKind(val as EnvComponentKind)}
+                ariaLabel="Placement Component Type"
+                title="Component type used for click-to-place and Add Component"
+                triggerClassName="border-sky-400/35"
+              />
+            </div>
+            <Button
               type="button"
+              size="sm"
+              variant="outline"
               onClick={onAddComponent}
-              className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg bg-sky-500/18 hover:bg-sky-500/30 border border-sky-400/45 text-sky-200 font-display text-[11px] font-bold uppercase tracking-[0.06em] cursor-pointer transition shrink-0"
+              className="h-8 px-2.5 bg-sky-500/18 hover:bg-sky-500/30 border-sky-400/45 text-sky-200 font-display text-[11px] font-bold uppercase tracking-[0.06em] cursor-pointer shrink-0"
               title={`Add ${placementMeta.label} to map object`}
             >
-              <IconPlus size={12} />
+              <Plus className="size-3.5" />
               <span>Add</span>
-            </button>
+            </Button>
           </div>
         </div>
 
         {/* Section 2: Active Components Dropdown (Synced with Canvas Highlight) */}
         <div className="flex flex-col gap-1.5 pt-3 border-t border-white/[0.08]">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">
+            <Label className="text-[10px] font-mono uppercase tracking-wider text-slate-400 font-bold">
               Active Components ({components.length})
-            </span>
+            </Label>
             {selectedIndex !== null && (
               <button
                 type="button"
@@ -213,30 +242,30 @@ export const ComponentsModal: React.FC<ComponentsModalProps> = ({
             )}
           </div>
 
-          <GlassSelect
+          <MapBuilderSelect
             value={selectedIndex !== null ? String(selectedIndex) : ''}
             options={activeComponentOptions}
-            onChange={(val) => {
+            onValueChange={(val) => {
               const idx = Number(val);
               if (Number.isInteger(idx) && idx >= 0 && idx < components.length) {
                 onSelectIndex(idx);
               }
             }}
+            ariaLabel="Select Active Component"
             placeholder="Select an active component..."
             emptyText="No components placed yet"
-            accent="cyan"
-            size="sm"
-            className="w-full"
             title="Select an active component in this map object"
+            triggerClassName="border-cyan-400/35"
           />
         </div>
 
         {/* Section 3: Selected Component Inspector */}
         <div className="pt-3 border-t border-white/[0.08] flex flex-col gap-3">
           {!selected || selectedIndex === null ? (
-            <div className="p-3 rounded-xl glass-recessed text-[11px] font-sans text-slate-400 leading-relaxed">
-              Select a component from <span className="text-slate-200 font-semibold">Active Components</span>{' '}
-              above or click one on the canvas to edit its type, position, size, or toggle{' '}
+            <div className="p-3 rounded-none bg-[#040814]/85 border border-white/[0.08] text-[11px] font-sans text-slate-400 leading-relaxed">
+              Select a component from{' '}
+              <span className="text-slate-200 font-semibold">Active Components</span> above or click
+              one on the canvas to edit its type, position, size, or toggle{' '}
               <span className="text-amber-300 font-semibold">Resource Slot</span>.
             </div>
           ) : (
@@ -245,33 +274,34 @@ export const ComponentsModal: React.FC<ComponentsModalProps> = ({
                 <span className="text-[10px] uppercase tracking-wider text-sky-300 font-bold">
                   Selected Component #{selectedIndex + 1}
                 </span>
-                <span className="text-[10px] text-slate-500">
+                <span className="text-[10px] text-slate-500 tabular-nums">
                   ({selected.dx}, {selected.dy}) · R={selected.radius}px
                 </span>
               </div>
 
               {/* Selected Component Type */}
               <div className="flex flex-col gap-1">
-                <span className="text-[10px] text-slate-500 uppercase">Component Type</span>
-                <GlassSelect
+                <Label className="text-[10px] font-mono text-slate-500 uppercase">
+                  Component Type
+                </Label>
+                <MapBuilderSelect
                   value={selected.kind}
                   options={selectedKindOptions}
-                  onChange={(val) => onPatchComponent({ kind: val as EnvComponentKind })}
-                  accent="sky"
-                  size="sm"
-                  className="w-full"
+                  onValueChange={(val) => onPatchComponent({ kind: val as EnvComponentKind })}
+                  ariaLabel="Selected Component Type"
                   title="Change this component's type"
+                  triggerClassName="border-sky-400/35"
                 />
               </div>
 
               {/* Position & Radius */}
               <div className="grid grid-cols-3 gap-2">
-                <label className="flex flex-col gap-1">
-                  <span className="text-[10px] text-slate-500">Offset X</span>
-                  <input
+                <div className="flex flex-col gap-1">
+                  <Label className="text-[10px] font-mono text-slate-500">Offset X</Label>
+                  <Input
                     type="number"
-                    min="-2400"
-                    max="2400"
+                    min={-2400}
+                    max={2400}
                     value={selected.dx}
                     onChange={(e) =>
                       onPatchComponent({
@@ -283,13 +313,13 @@ export const ComponentsModal: React.FC<ComponentsModalProps> = ({
                     }
                     className={inputClass}
                   />
-                </label>
-                <label className="flex flex-col gap-1">
-                  <span className="text-[10px] text-slate-500">Offset Y</span>
-                  <input
+                </div>
+                <div className="flex flex-col gap-1">
+                  <Label className="text-[10px] font-mono text-slate-500">Offset Y</Label>
+                  <Input
                     type="number"
-                    min="-2400"
-                    max="2400"
+                    min={-2400}
+                    max={2400}
                     value={selected.dy}
                     onChange={(e) =>
                       onPatchComponent({
@@ -301,13 +331,13 @@ export const ComponentsModal: React.FC<ComponentsModalProps> = ({
                     }
                     className={inputClass}
                   />
-                </label>
-                <label className="flex flex-col gap-1">
-                  <span className="text-[10px] text-slate-500">Radius (px)</span>
-                  <input
+                </div>
+                <div className="flex flex-col gap-1">
+                  <Label className="text-[10px] font-mono text-slate-500">Radius (px)</Label>
+                  <Input
                     type="number"
-                    min="12"
-                    max="320"
+                    min={12}
+                    max={320}
                     value={selected.radius}
                     onChange={(e) =>
                       onPatchComponent({
@@ -319,75 +349,80 @@ export const ComponentsModal: React.FC<ComponentsModalProps> = ({
                     }
                     className={inputClass}
                   />
-                </label>
+                </div>
               </div>
 
-              {/* Resource Slot Checkbox -> Determines Resource Node */}
+              {/* Resource Slot Switch -> Determines Resource Node */}
               <div
-                className={`flex items-center justify-between px-2.5 py-2 rounded-lg border transition ${
+                className={cn(
+                  'flex items-center justify-between px-2.5 py-2 rounded-none border transition-colors',
                   selected.is_node
-                    ? 'bg-amber-500/10 border-amber-400/35'
-                    : 'bg-[#040814]/70 border-white/[0.08]'
-                }`}
+                    ? 'bg-amber-500/10 border-amber-400/40'
+                    : 'bg-[#040814]/85 border-white/10'
+                )}
               >
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
+                <div className="flex items-center gap-2">
+                  <Switch
+                    id={resourceSlotId}
+                    size="sm"
                     checked={selected.is_node}
-                    onChange={(e) =>
+                    onCheckedChange={(checked) =>
                       onPatchComponent({
-                        is_node: e.target.checked,
-                        slot_tier: e.target.checked ? selected.slot_tier || 'common' : null,
-                        pinned_resource: e.target.checked ? selected.pinned_resource : null,
+                        is_node: checked,
+                        slot_tier: checked ? selected.slot_tier || 'common' : null,
+                        pinned_resource: checked ? selected.pinned_resource : null,
                       })
                     }
-                    className="accent-amber-400 w-4 h-4 cursor-pointer"
                   />
-                  <span className="text-[11px] font-bold text-slate-100">Resource Slot</span>
-                </label>
-                <span
-                  className={`text-[10px] font-bold uppercase ${
-                    selected.is_node ? 'text-amber-300' : 'text-slate-500'
-                  }`}
+                  <Label
+                    htmlFor={resourceSlotId}
+                    className="text-[11px] font-mono font-bold text-slate-100 cursor-pointer"
+                  >
+                    Resource Slot
+                  </Label>
+                </div>
+                <Badge
+                  variant="outline"
+                  className={cn(
+                    'h-4 px-1.5 py-0 text-[9px] font-mono font-bold uppercase',
+                    selected.is_node
+                      ? 'bg-amber-500/15 border-amber-400/40 text-amber-300'
+                      : 'bg-white/[0.04] border-white/10 text-slate-500'
+                  )}
                 >
                   {selected.is_node ? 'Resource Node' : 'Standard'}
-                </span>
+                </Badge>
               </div>
 
               {/* Resource Node Settings */}
               {selected.is_node && (
                 <div className="grid grid-cols-2 gap-2">
                   <div className="flex flex-col gap-1">
-                    <span className="text-[10px] text-slate-500">Slot Tier</span>
-                    <GlassSelect
+                    <Label className="text-[10px] font-mono text-slate-500">Slot Tier</Label>
+                    <MapBuilderSelect
                       value={selected.slot_tier || 'any'}
                       options={SLOT_TIER_OPTIONS}
-                      onChange={(val) => onPatchComponent({ slot_tier: val as ClusterSlotTier })}
-                      accent="amber"
-                      size="sm"
-                      className="w-full"
+                      onValueChange={(val) => onPatchComponent({ slot_tier: val as ClusterSlotTier })}
+                      ariaLabel="Resource Slot Tier"
                       title="Resource slot tier"
+                      triggerClassName="border-amber-400/35"
                     />
                   </div>
 
                   <div className="flex flex-col gap-1">
-                    <span className="text-[10px] text-slate-500">Pinned Resource</span>
-                    <GlassSelect
-                      value={selected.pinned_resource || ''}
-                      options={[
-                        { value: '', label: 'Roll Tier' },
-                        ...resourceList.map((r) => ({
-                          value: r.resourceKey,
-                          label: r.displayName,
-                          dotColor: r.colorHex,
-                        })),
-                      ]}
-                      onChange={(val) => onPatchComponent({ pinned_resource: val || null })}
-                      accent="emerald"
-                      size="sm"
-                      className="w-full"
-                      align="right"
+                    <Label className="text-[10px] font-mono text-slate-500">Pinned Resource</Label>
+                    <MapBuilderSelect
+                      value={selected.pinned_resource || ROLL_TIER_SENTINEL}
+                      options={pinnedResourceOptions}
+                      onValueChange={(val) =>
+                        onPatchComponent({
+                          pinned_resource: val === ROLL_TIER_SENTINEL ? null : val,
+                        })
+                      }
+                      ariaLabel="Pinned Resource Override"
                       title="Pinned resource override"
+                      align="end"
+                      triggerClassName="border-emerald-400/35"
                     />
                   </div>
                 </div>

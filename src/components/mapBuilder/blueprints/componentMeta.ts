@@ -4,7 +4,13 @@ import {
   EnvComponentSpec,
   EnvObjectType,
 } from '../../../services/envService';
-import { GlassSelectOption } from '../../common/GlassSelect';
+export interface MapBuilderSelectOption {
+  value: string;
+  label: string;
+  dotColor?: string;
+  badge?: string;
+  meta?: string;
+}
 
 export interface ComponentKindMeta {
   label: string;
@@ -117,7 +123,7 @@ export const PLACEMENT_COMPONENT_KINDS: EnvComponentKind[] = [
   'comet_core',
 ];
 
-export const PLACEMENT_COMPONENT_OPTIONS: GlassSelectOption[] = PLACEMENT_COMPONENT_KINDS.map(
+export const PLACEMENT_COMPONENT_OPTIONS: MapBuilderSelectOption[] = PLACEMENT_COMPONENT_KINDS.map(
   (kind) => {
     const meta = COMPONENT_KIND_META[kind];
     return {

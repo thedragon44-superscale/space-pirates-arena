@@ -3,6 +3,19 @@
 // Edit ordered beats, speaker side, expressions, dialogue, audio, and stage cues
 // with LIVE PREVIEW powered by the real FullStageCutsceneOverlay.
 import React, { useEffect, useMemo, useState } from 'react';
+import {
+  ArrowDown,
+  ArrowUp,
+  FlipHorizontal2,
+  Image as ImageIcon,
+  Music,
+  Play,
+  Plus,
+  Save,
+  SlidersHorizontal,
+  Trash2,
+  Volume2,
+} from 'lucide-react';
 import { narrativeAudio } from '../../../audio/narrativeAudio';
 import {
   CampaignAdminSnapshot,
@@ -11,15 +24,32 @@ import {
   adminDeleteCutscene,
   adminSaveCutscene,
 } from '../../../services/campaignAdminService';
-import { Cutscene, CutsceneBeat, CutsceneStageCue, SpriteFraming } from '../../../services/campaignService';
+import {
+  Cutscene,
+  CutsceneBeat,
+  CutsceneStageCue,
+  SpriteFraming,
+} from '../../../services/campaignService';
+import { cn } from '@/lib/utils';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { ScrollArea } from '@/components/ui/scroll-area';
+import { Textarea } from '@/components/ui/textarea';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/components/ui/tooltip';
 import { FullStageCutsceneOverlay } from '../../campaign/FullStageCutsceneOverlay';
 import {
   getFactionTheme,
   mergeSpriteFraming,
   resolveExpressionFraming,
 } from '../../campaign/factionStyles';
-import { GlassSelect, GlassSelectOption } from '../../common/GlassSelect';
-import { IconPlus, IconTrash } from '../../common/TacticalIcons';
+import { CampaignSelect, CampaignSelectItem } from './CampaignSelect';
 import { MediaPickerModal } from './MediaPickerModal';
 
 export interface CutsceneSequencerPanelProps {
@@ -35,6 +65,8 @@ const BACKDROP_PRESETS = [
   'nebula_gold',
   'nebula_crimson',
 ];
+
+const NO_CHAR_SENTINEL = '__none__';
 
 export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
   snapshot,
@@ -209,7 +241,9 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
 
   const removeBeat = (idx: number) => {
     if (!draft) return;
-    const next = draft.beats.filter((_, i) => i !== idx).map((b, i) => ({ ...b, beatOrder: i + 1 }));
+    const next = draft.beats
+      .filter((_, i) => i !== idx)
+      .map((b, i) => ({ ...b, beatOrder: i + 1 }));
     setDraft({ ...draft, beats: next });
     const cues: Record<number, string> = {};
     next.forEach((b, i) => {
@@ -264,9 +298,9 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
     }
   };
 
-  const leftCharOptions = useMemo<GlassSelectOption[]>(() => {
+  const leftCharOptions = useMemo<CampaignSelectItem[]>(() => {
     return [
-      { value: '', label: 'Left: (None)', dotColor: '#64748b' },
+      { value: NO_CHAR_SENTINEL, label: 'Left: (None)', dotColor: '#64748b' },
       ...snapshot.characters.map((c) => ({
         value: String(c.id),
         label: `L: ${c.name}`,
@@ -275,9 +309,9 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
     ];
   }, [snapshot.characters]);
 
-  const rightCharOptions = useMemo<GlassSelectOption[]>(() => {
+  const rightCharOptions = useMemo<CampaignSelectItem[]>(() => {
     return [
-      { value: '', label: 'Right: (None)', dotColor: '#64748b' },
+      { value: NO_CHAR_SENTINEL, label: 'Right: (None)', dotColor: '#64748b' },
       ...snapshot.characters.map((c) => ({
         value: String(c.id),
         label: `R: ${c.name}`,
@@ -287,402 +321,491 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
   }, [snapshot.characters]);
 
   const inputCls =
-    'h-8 px-2.5 rounded-lg bg-[#040814]/90 border border-white/10 focus:border-cyan-400/60 focus:outline-none text-xs text-slate-100';
+    'h-8 px-2.5 bg-[#040814]/95 border-white/12 focus-visible:border-cyan-400/70 text-xs text-slate-100';
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
       {/* Left: Cutscene List */}
-      <div className="lg:col-span-3 glass-panel rounded-2xl p-4 flex flex-col gap-3">
+      <div className="lg:col-span-3 bg-[#070c18]/92 border border-white/12 rounded-none p-4 flex flex-col gap-3">
         <div className="flex items-center justify-between border-b border-white/[0.08] pb-2">
           <h3 className="font-display text-sm font-bold uppercase tracking-wider text-amber-300">
             Cutscenes ({snapshot.cutscenes.length})
           </h3>
-          <button
+          <Button
             type="button"
+            size="xs"
+            variant="outline"
             onClick={startNewCutscene}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/20 border border-emerald-400/45 text-emerald-200 text-[10px] font-mono font-bold uppercase cursor-pointer"
+            className="bg-emerald-500/20 hover:bg-emerald-500/30 border-emerald-400/45 text-emerald-200 font-mono text-[10px] font-bold uppercase cursor-pointer"
           >
-            <IconPlus size={11} /> New
-          </button>
+            <Plus className="size-3" />
+            <span>New</span>
+          </Button>
         </div>
 
-        <div className="flex flex-col gap-1.5 max-h-[560px] overflow-y-auto pr-1">
-          {snapshot.cutscenes.map((cs) => (
-            <button
-              key={cs.id}
-              type="button"
-              onClick={() => {
-                setSelectedId(cs.id);
-                setMsg(null);
-                setErr(null);
-              }}
-              className={`p-2.5 rounded-xl border text-left transition cursor-pointer ${
-                cs.id === selectedId
-                  ? 'bg-cyan-500/14 border-cyan-400/70'
-                  : 'bg-white/[0.02] border-white/[0.08] hover:bg-white/[0.06]'
-              }`}
-            >
-              <div className="font-display text-xs font-bold uppercase text-white truncate">
-                {cs.title}
-              </div>
-              <div className="text-[10px] font-mono text-slate-400 truncate mt-0.5">
-                {cs.slug} · {cs.beats.length} beats
-              </div>
-            </button>
-          ))}
-        </div>
+        <ScrollArea className="max-h-[560px] pr-1">
+          <div className="flex flex-col gap-1.5">
+            {snapshot.cutscenes.map((cs) => (
+              <button
+                key={cs.id}
+                type="button"
+                onClick={() => {
+                  setSelectedId(cs.id);
+                  setMsg(null);
+                  setErr(null);
+                }}
+                className={cn(
+                  'p-2.5 rounded-none border text-left transition-colors cursor-pointer',
+                  cs.id === selectedId
+                    ? 'bg-cyan-500/14 border-cyan-400/70'
+                    : 'bg-[#040814]/80 border-white/[0.08] hover:border-white/20 hover:bg-white/[0.04]'
+                )}
+              >
+                <div className="font-display text-xs font-bold uppercase text-white truncate">
+                  {cs.title}
+                </div>
+                <div className="text-[10px] font-mono text-slate-400 truncate mt-0.5 tabular-nums">
+                  {cs.slug} · {cs.beats.length} beats
+                </div>
+              </button>
+            ))}
+          </div>
+        </ScrollArea>
       </div>
 
       {/* Right: Sequencer Editor */}
       <div className="lg:col-span-9 flex flex-col gap-4">
         {err && (
-          <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-400/45 text-rose-200 text-xs font-mono">
+          <div className="p-3 rounded-none bg-rose-500/15 border border-rose-400/45 text-rose-200 text-xs font-mono">
             {err}
           </div>
         )}
         {msg && (
-          <div className="p-3 rounded-xl bg-emerald-500/15 border border-emerald-400/45 text-emerald-200 text-xs font-mono">
+          <div className="p-3 rounded-none bg-emerald-500/15 border border-emerald-400/45 text-emerald-200 text-xs font-mono">
             {msg}
           </div>
         )}
 
         {draft ? (
           <>
-            <section className="glass-panel rounded-2xl p-4 flex flex-col gap-3">
+            <section className="bg-[#070c18]/92 border border-white/12 rounded-none p-4 flex flex-col gap-3">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] pb-2">
                 <h3 className="font-display text-sm font-bold uppercase tracking-wider text-cyan-300">
                   Cutscene Metadata &amp; Live Stage Preview
                 </h3>
                 <div className="flex flex-wrap items-center gap-2">
-                  <button
+                  <Button
                     type="button"
+                    size="sm"
                     onClick={() => {
                       setPreviewStartBeatIdx(0);
                       setPreviewOpen(true);
                     }}
-                    className="px-3.5 py-1.5 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-display text-xs font-extrabold uppercase tracking-wider cursor-pointer"
+                    className="h-8 px-3.5 bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-display text-xs font-extrabold uppercase tracking-wider cursor-pointer"
                   >
-                    ▶ Live Preview
-                  </button>
-                  <button
+                    <Play className="size-3.5" />
+                    <span>Live Preview</span>
+                  </Button>
+                  <Button
                     type="button"
+                    size="sm"
                     disabled={busy}
                     onClick={handleSave}
-                    className="px-4 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-display text-xs font-extrabold uppercase tracking-wider cursor-pointer"
+                    className="h-8 px-4 bg-amber-400 hover:bg-amber-300 text-slate-950 font-display text-xs font-extrabold uppercase tracking-wider cursor-pointer"
                   >
-                    Save Cutscene
-                  </button>
+                    <Save className="size-3.5" />
+                    <span>Save Cutscene</span>
+                  </Button>
                   {draft.id > 0 && (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={handleDelete}
-                      className="px-2.5 py-1.5 rounded-lg bg-rose-500/15 border border-rose-400/40 text-rose-300 text-xs cursor-pointer"
-                    >
-                      <IconTrash size={13} />
-                    </button>
+                    <Tooltip>
+                      <TooltipTrigger
+                        render={
+                          <Button
+                            type="button"
+                            size="icon-sm"
+                            variant="outline"
+                            disabled={busy}
+                            onClick={handleDelete}
+                            aria-label="Delete cutscene"
+                            className="bg-rose-500/15 hover:bg-rose-500/25 border-rose-400/40 text-rose-300 cursor-pointer"
+                          />
+                        }
+                      >
+                        <Trash2 className="size-3.5" />
+                      </TooltipTrigger>
+                      <TooltipContent side="top" className="font-mono text-[10px]">
+                        Delete Cutscene
+                      </TooltipContent>
+                    </Tooltip>
                   )}
                 </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-                <label className="flex flex-col gap-1">
-                  <span className="text-[10px] font-mono uppercase text-slate-400">Slug</span>
-                  <input
+                <div className="flex flex-col gap-1">
+                  <Label className="text-[10px] font-mono uppercase text-slate-400">Slug</Label>
+                  <Input
                     value={draft.slug}
                     onChange={(e) => setDraft({ ...draft, slug: e.target.value })}
-                    className={inputCls}
+                    className={cn(inputCls, 'font-mono')}
                   />
-                </label>
-                <label className="flex flex-col gap-1 sm:col-span-3">
-                  <span className="text-[10px] font-mono uppercase text-slate-400">Title</span>
-                  <input
+                </div>
+                <div className="flex flex-col gap-1 sm:col-span-3">
+                  <Label className="text-[10px] font-mono uppercase text-slate-400">Title</Label>
+                  <Input
                     value={draft.title}
                     onChange={(e) => setDraft({ ...draft, title: e.target.value })}
                     className={inputCls}
                   />
-                </label>
-                <label className="flex flex-col gap-1 sm:col-span-2">
-                  <span className="text-[10px] font-mono uppercase text-slate-400">Default Backdrop</span>
+                </div>
+                <div className="flex flex-col gap-1 sm:col-span-2">
+                  <Label className="text-[10px] font-mono uppercase text-slate-400">
+                    Default Backdrop
+                  </Label>
                   <div className="flex gap-1.5">
-                    <input
+                    <Input
                       list="backdrop-presets"
                       value={draft.defaultBackdropPath}
                       onChange={(e) => setDraft({ ...draft, defaultBackdropPath: e.target.value })}
                       placeholder="nebula_cyan or /assets/narrative/backdrops/..."
-                      className={`${inputCls} flex-1 min-w-0`}
+                      className={cn(inputCls, 'font-mono flex-1 min-w-0')}
                     />
                     <datalist id="backdrop-presets">
                       {BACKDROP_PRESETS.map((b) => (
                         <option key={b} value={b} />
                       ))}
                     </datalist>
-                    <button
+                    <Button
                       type="button"
+                      size="sm"
+                      variant="outline"
                       onClick={() => setPickerTarget({ kind: 'backdrop' })}
-                      className="px-2.5 h-8 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/50 text-cyan-200 text-[10px] font-mono font-bold uppercase shrink-0 cursor-pointer"
+                      className="h-8 px-2.5 bg-cyan-500/20 hover:bg-cyan-500/30 border-cyan-400/50 text-cyan-200 font-mono text-[10px] font-bold uppercase shrink-0 cursor-pointer"
                     >
-                      Choose Backdrop
-                    </button>
+                      <ImageIcon className="size-3" />
+                      <span>Backdrop</span>
+                    </Button>
                   </div>
-                </label>
-                <label className="flex flex-col gap-1 sm:col-span-2">
-                  <span className="text-[10px] font-mono uppercase text-slate-400">Cutscene Music Track</span>
+                </div>
+                <div className="flex flex-col gap-1 sm:col-span-2">
+                  <Label className="text-[10px] font-mono uppercase text-slate-400">
+                    Cutscene Music Track
+                  </Label>
                   <div className="flex gap-1.5">
-                    <input
+                    <Input
                       list="music-presets"
                       value={draft.musicTrack}
                       onChange={(e) => setDraft({ ...draft, musicTrack: e.target.value })}
                       placeholder="pit, boss, or /assets/narrative/music/..."
-                      className={`${inputCls} flex-1 min-w-0`}
+                      className={cn(inputCls, 'font-mono flex-1 min-w-0')}
                     />
                     <datalist id="music-presets">
                       <option value="pit" />
                       <option value="boss" />
                     </datalist>
-                    <button
+                    <Button
                       type="button"
+                      size="sm"
+                      variant="outline"
                       onClick={() => setPickerTarget({ kind: 'music' })}
-                      className="px-2.5 h-8 rounded-lg bg-purple-500/20 hover:bg-purple-500/30 border border-purple-400/50 text-purple-200 text-[10px] font-mono font-bold uppercase shrink-0 cursor-pointer"
+                      className="h-8 px-2.5 bg-purple-500/20 hover:bg-purple-500/30 border-purple-400/50 text-purple-200 font-mono text-[10px] font-bold uppercase shrink-0 cursor-pointer"
                     >
-                      Choose Music Track
-                    </button>
+                      <Music className="size-3" />
+                      <span>Music</span>
+                    </Button>
                   </div>
-                </label>
+                </div>
               </div>
             </section>
 
             {/* Ordered Beats */}
-            <section className="glass-panel rounded-2xl p-4 flex flex-col gap-3">
+            <section className="bg-[#070c18]/92 border border-white/12 rounded-none p-4 flex flex-col gap-3">
               <div className="flex items-center justify-between border-b border-white/[0.08] pb-2">
                 <h3 className="font-display text-sm font-bold uppercase tracking-wider text-amber-300">
                   Ordered Dialogue Beats ({draft.beats.length})
                 </h3>
-                <button
+                <Button
                   type="button"
+                  size="xs"
+                  variant="outline"
                   onClick={addBeat}
-                  className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-cyan-500/20 border border-cyan-400/45 text-cyan-200 text-[10px] font-mono font-bold uppercase cursor-pointer"
+                  className="bg-cyan-500/20 hover:bg-cyan-500/30 border-cyan-400/45 text-cyan-200 font-mono text-[10px] font-bold uppercase cursor-pointer"
                 >
-                  <IconPlus size={11} /> Add Beat
-                </button>
+                  <Plus className="size-3" />
+                  <span>Add Beat</span>
+                </Button>
               </div>
 
               <div className="flex flex-col gap-3">
-                {draft.beats.map((beat, idx) => (
-                  <div
-                    key={idx}
-                    className="p-3.5 rounded-xl bg-[#040814]/85 border border-white/10 flex flex-col gap-2.5"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <span className="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/45 text-amber-200 text-[10px] font-mono font-bold">
-                          BEAT #{idx + 1}
-                        </span>
-                        <div className="inline-flex rounded-lg overflow-hidden border border-white/15 text-[10px] font-mono">
-                          <button
-                            type="button"
-                            onClick={() => updateBeat(idx, { activeSide: 'left' })}
-                            className={`px-2.5 py-0.5 uppercase cursor-pointer ${
-                              beat.activeSide === 'left'
-                                ? 'bg-emerald-400 text-slate-950 font-bold'
-                                : 'bg-white/5 text-slate-400'
-                            }`}
+                {draft.beats.map((beat, idx) => {
+                  const cueObj = parseCueObject(cueTextByIdx[idx]);
+                  const summary = formatFramingSummary(cueObj);
+                  return (
+                    <div
+                      key={idx}
+                      className="p-3.5 rounded-none bg-[#040814]/88 border border-white/12 flex flex-col gap-2.5"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <Badge
+                            variant="outline"
+                            className="h-5 px-2 bg-amber-500/20 border-amber-400/45 text-amber-200 text-[10px] font-mono font-bold tabular-nums"
                           >
-                            Left Speaks
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => updateBeat(idx, { activeSide: 'right' })}
-                            className={`px-2.5 py-0.5 uppercase cursor-pointer ${
-                              beat.activeSide === 'right'
-                                ? 'bg-cyan-400 text-slate-950 font-bold'
-                                : 'bg-white/5 text-slate-400'
-                            }`}
+                            BEAT #{idx + 1}
+                          </Badge>
+
+                          <ToggleGroup
+                            multiple={false}
+                            value={[beat.activeSide]}
+                            onValueChange={(next) => {
+                              if (next.length === 0) return;
+                              updateBeat(idx, { activeSide: next[0] as 'left' | 'right' });
+                            }}
+                            className="bg-[#050a18] border border-white/15 p-0.5 gap-0.5"
                           >
-                            Right Speaks
-                          </button>
+                            <ToggleGroupItem
+                              value="left"
+                              className="h-5 px-2 font-mono text-[10px] uppercase text-slate-400 data-[pressed]:bg-emerald-400 data-[pressed]:text-slate-950 font-bold cursor-pointer"
+                            >
+                              Left Speaks
+                            </ToggleGroupItem>
+                            <ToggleGroupItem
+                              value="right"
+                              className="h-5 px-2 font-mono text-[10px] uppercase text-slate-400 data-[pressed]:bg-cyan-400 data-[pressed]:text-slate-950 font-bold cursor-pointer"
+                            >
+                              Right Speaks
+                            </ToggleGroupItem>
+                          </ToggleGroup>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1">
+                          {summary && (
+                            <Badge
+                              variant="outline"
+                              className="h-5 px-1.5 bg-cyan-500/12 border-cyan-400/35 text-cyan-200 text-[9px] font-mono"
+                            >
+                              {summary}
+                            </Badge>
+                          )}
+                          {beat.leftCharacterId && (
+                            <Tooltip>
+                              <TooltipTrigger
+                                render={
+                                  <Button
+                                    type="button"
+                                    size="xs"
+                                    variant="outline"
+                                    onClick={() => toggleBeatFlip(idx, 'left')}
+                                    className={cn(
+                                      'h-6 px-1.5 font-mono text-[10px] cursor-pointer',
+                                      cueObj.leftFraming?.flipX
+                                        ? 'bg-emerald-500/20 border-emerald-400/55 text-emerald-200'
+                                        : 'bg-white/5 border-white/15 text-slate-300 hover:bg-white/10'
+                                    )}
+                                  />
+                                }
+                              >
+                                <span>L</span>
+                                <FlipHorizontal2 className="size-2.5" />
+                              </TooltipTrigger>
+                              <TooltipContent side="top" className="font-mono text-[10px]">
+                                Flip Left Sprite Horizontally
+                              </TooltipContent>
+                            </Tooltip>
+                          )}
+                          {beat.rightCharacterId && (
+                            <Tooltip>
+                              <TooltipTrigger
+                                render={
+                                  <Button
+                                    type="button"
+                                    size="xs"
+                                    variant="outline"
+                                    onClick={() => toggleBeatFlip(idx, 'right')}
+                                    className={cn(
+                                      'h-6 px-1.5 font-mono text-[10px] cursor-pointer',
+                                      cueObj.rightFraming?.flipX === false
+                                        ? 'bg-cyan-500/20 border-cyan-400/55 text-cyan-200'
+                                        : 'bg-white/5 border-white/15 text-slate-300 hover:bg-white/10'
+                                    )}
+                                  />
+                                }
+                              >
+                                <span>R</span>
+                                <FlipHorizontal2 className="size-2.5" />
+                              </TooltipTrigger>
+                              <TooltipContent side="top" className="font-mono text-[10px]">
+                                Flip Right Sprite Horizontally
+                              </TooltipContent>
+                            </Tooltip>
+                          )}
+                          <Button
+                            type="button"
+                            size="xs"
+                            variant="outline"
+                            onClick={() => {
+                              setPreviewStartBeatIdx(idx);
+                              setPreviewOpen(true);
+                            }}
+                            title="Open Live Preview at this beat with interactive Scale / X-Y Offset / Flip sliders"
+                            className="h-6 px-2 bg-amber-500/20 hover:bg-amber-500/30 border-amber-400/50 text-amber-200 font-mono text-[10px] font-bold uppercase cursor-pointer"
+                          >
+                            <SlidersHorizontal className="size-2.5" />
+                            <span>Frame Beat</span>
+                          </Button>
+                          <Button
+                            type="button"
+                            size="icon-xs"
+                            variant="outline"
+                            disabled={idx === 0}
+                            onClick={() => moveBeat(idx, -1)}
+                            aria-label={`Move beat ${idx + 1} up`}
+                            className="bg-white/[0.06] border-white/12 text-slate-200 cursor-pointer"
+                          >
+                            <ArrowUp className="size-3" />
+                          </Button>
+                          <Button
+                            type="button"
+                            size="icon-xs"
+                            variant="outline"
+                            disabled={idx === draft.beats.length - 1}
+                            onClick={() => moveBeat(idx, 1)}
+                            aria-label={`Move beat ${idx + 1} down`}
+                            className="bg-white/[0.06] border-white/12 text-slate-200 cursor-pointer"
+                          >
+                            <ArrowDown className="size-3" />
+                          </Button>
+                          <Button
+                            type="button"
+                            size="icon-xs"
+                            variant="outline"
+                            onClick={() => removeBeat(idx)}
+                            aria-label={`Remove beat ${idx + 1}`}
+                            className="bg-rose-500/15 hover:bg-rose-500/28 border-rose-400/35 text-rose-300 cursor-pointer"
+                          >
+                            <Trash2 className="size-3" />
+                          </Button>
                         </div>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-1">
-                        {(() => {
-                          const cueObj = parseCueObject(cueTextByIdx[idx]);
-                          const summary = formatFramingSummary(cueObj);
-                          return (
-                            <>
-                              {summary && (
-                                <span className="px-1.5 py-0.5 rounded bg-cyan-500/12 border border-cyan-400/35 text-cyan-200 text-[9px] font-mono">
-                                  {summary}
-                                </span>
-                              )}
-                              {beat.leftCharacterId && (
-                                <button
-                                  type="button"
-                                  onClick={() => toggleBeatFlip(idx, 'left')}
-                                  title="Flip Left Sprite Horizontally"
-                                  className={`px-1.5 py-0.5 rounded border text-[10px] font-mono cursor-pointer ${
-                                    cueObj.leftFraming?.flipX
-                                      ? 'bg-emerald-500/20 border-emerald-400/55 text-emerald-200'
-                                      : 'bg-white/5 border-white/15 text-slate-300 hover:bg-white/10'
-                                  }`}
-                                >
-                                  L ⇄
-                                </button>
-                              )}
-                              {beat.rightCharacterId && (
-                                <button
-                                  type="button"
-                                  onClick={() => toggleBeatFlip(idx, 'right')}
-                                  title="Flip Right Sprite Horizontally"
-                                  className={`px-1.5 py-0.5 rounded border text-[10px] font-mono cursor-pointer ${
-                                    cueObj.rightFraming?.flipX === false
-                                      ? 'bg-cyan-500/20 border-cyan-400/55 text-cyan-200'
-                                      : 'bg-white/5 border-white/15 text-slate-300 hover:bg-white/10'
-                                  }`}
-                                >
-                                  R ⇄
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setPreviewStartBeatIdx(idx);
-                                  setPreviewOpen(true);
-                                }}
-                                title="Open Live Preview at this beat with interactive Scale / X-Y Offset / Flip sliders"
-                                className="px-2 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 text-[10px] font-mono font-bold uppercase cursor-pointer"
-                              >
-                                Frame Beat
-                              </button>
-                            </>
-                          );
-                        })()}
-                        <button
-                          type="button"
-                          disabled={idx === 0}
-                          onClick={() => moveBeat(idx, -1)}
-                          className="px-2 py-0.5 rounded bg-white/10 disabled:opacity-30 text-[10px] font-mono cursor-pointer"
-                        >
-                          ↑
-                        </button>
-                        <button
-                          type="button"
-                          disabled={idx === draft.beats.length - 1}
-                          onClick={() => moveBeat(idx, 1)}
-                          className="px-2 py-0.5 rounded bg-white/10 disabled:opacity-30 text-[10px] font-mono cursor-pointer"
-                        >
-                          ↓
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => removeBeat(idx)}
-                          className="px-2 py-0.5 rounded bg-rose-500/15 text-rose-300 text-[10px] cursor-pointer"
-                        >
-                          <IconTrash size={11} />
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 items-center">
-                      <GlassSelect
-                        value={beat.leftCharacterId ? String(beat.leftCharacterId) : ''}
-                        options={leftCharOptions}
-                        onChange={(val) =>
-                          updateBeat(idx, {
-                            leftCharacterId: val ? Number(val) : null,
-                          })
-                        }
-                        accent="emerald"
-                        className="w-full"
-                      />
-                      <input
-                        value={beat.leftExpression}
-                        onChange={(e) => updateBeat(idx, { leftExpression: e.target.value })}
-                        placeholder="Left expr (neutral)"
-                        className={inputCls}
-                      />
-                      <GlassSelect
-                        value={beat.rightCharacterId ? String(beat.rightCharacterId) : ''}
-                        options={rightCharOptions}
-                        onChange={(val) =>
-                          updateBeat(idx, {
-                            rightCharacterId: val ? Number(val) : null,
-                          })
-                        }
-                        accent="cyan"
-                        className="w-full"
-                      />
-                      <input
-                        value={beat.rightExpression}
-                        onChange={(e) => updateBeat(idx, { rightExpression: e.target.value })}
-                        placeholder="Right expr (neutral)"
-                        className={inputCls}
-                      />
-                    </div>
-
-                    <textarea
-                      rows={2}
-                      value={beat.dialogueText}
-                      onChange={(e) => updateBeat(idx, { dialogueText: e.target.value })}
-                      placeholder="Dialogue text..."
-                      className="w-full p-2.5 rounded-lg bg-[#050a18] border border-white/10 focus:border-cyan-400/60 focus:outline-none text-xs text-slate-100"
-                    />
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      <div className="flex items-center gap-1.5">
-                        <input
-                          list="studio-audio-list"
-                          value={beat.audioPath}
-                          onChange={(e) => updateBeat(idx, { audioPath: e.target.value })}
-                          placeholder="Optional voice clip (/assets/narrative/voice/...)"
-                          className={`${inputCls} flex-1 min-w-0`}
-                        />
-                        {beat.audioPath && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              narrativeAudio.playVoiceLine({
-                                audioPath: beat.audioPath,
-                                dialogueText: beat.dialogueText,
-                                radioFilter: false,
-                              })
-                            }
-                            title="Play voice clip"
-                            className="px-2 h-8 rounded-lg bg-emerald-500/20 border border-emerald-400/45 text-emerald-200 text-[10px] font-mono cursor-pointer shrink-0"
-                          >
-                            ▶
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => setPickerTarget({ kind: 'beat-audio', beatIdx: idx })}
-                          className="px-2.5 h-8 rounded-lg bg-purple-500/20 hover:bg-purple-500/30 border border-purple-400/45 text-purple-200 text-[10px] font-mono font-bold uppercase cursor-pointer shrink-0"
-                        >
-                          Assign Voice Clip
-                        </button>
-                      </div>
-
-                      <div className="flex items-center gap-1.5">
-                        <input
-                          value={cueTextByIdx[idx] ?? '{}'}
-                          onChange={(e) =>
-                            setCueTextByIdx((prev) => ({ ...prev, [idx]: e.target.value }))
+                      <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 items-center">
+                        <CampaignSelect
+                          value={beat.leftCharacterId ? String(beat.leftCharacterId) : NO_CHAR_SENTINEL}
+                          options={leftCharOptions}
+                          onValueChange={(val) =>
+                            updateBeat(idx, {
+                              leftCharacterId: val === NO_CHAR_SENTINEL ? null : Number(val),
+                            })
                           }
-                          placeholder='Stage cue JSON (e.g. {"radioFilter":true,"screenShake":true})'
-                          className={`${inputCls} font-mono flex-1 min-w-0`}
+                          ariaLabel={`Beat ${idx + 1} Left Character`}
+                          triggerClassName="border-emerald-400/35"
                         />
-                        <button
-                          type="button"
-                          onClick={() => setPickerTarget({ kind: 'beat-backdrop', beatIdx: idx })}
-                          title="Assign per-beat backdropOverride"
-                          className="px-2.5 h-8 rounded-lg bg-cyan-500/18 hover:bg-cyan-500/28 border border-cyan-400/45 text-cyan-200 text-[10px] font-mono font-bold uppercase cursor-pointer shrink-0"
-                        >
-                          Beat Backdrop
-                        </button>
+                        <Input
+                          value={beat.leftExpression}
+                          onChange={(e) => updateBeat(idx, { leftExpression: e.target.value })}
+                          placeholder="Left expr (neutral)"
+                          className={cn(inputCls, 'font-mono')}
+                        />
+                        <CampaignSelect
+                          value={beat.rightCharacterId ? String(beat.rightCharacterId) : NO_CHAR_SENTINEL}
+                          options={rightCharOptions}
+                          onValueChange={(val) =>
+                            updateBeat(idx, {
+                              rightCharacterId: val === NO_CHAR_SENTINEL ? null : Number(val),
+                            })
+                          }
+                          ariaLabel={`Beat ${idx + 1} Right Character`}
+                          triggerClassName="border-cyan-400/35"
+                        />
+                        <Input
+                          value={beat.rightExpression}
+                          onChange={(e) => updateBeat(idx, { rightExpression: e.target.value })}
+                          placeholder="Right expr (neutral)"
+                          className={cn(inputCls, 'font-mono')}
+                        />
+                      </div>
+
+                      <Textarea
+                        rows={2}
+                        value={beat.dialogueText}
+                        onChange={(e) => updateBeat(idx, { dialogueText: e.target.value })}
+                        placeholder="Dialogue text..."
+                        className="min-h-0 p-2.5 bg-[#050a18] border-white/12 focus-visible:border-cyan-400/70 text-xs text-slate-100"
+                      />
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <div className="flex items-center gap-1.5">
+                          <Input
+                            list="studio-audio-list"
+                            value={beat.audioPath}
+                            onChange={(e) => updateBeat(idx, { audioPath: e.target.value })}
+                            placeholder="Optional voice clip (/assets/narrative/voice/...)"
+                            className={cn(inputCls, 'font-mono flex-1 min-w-0')}
+                          />
+                          {beat.audioPath && (
+                            <Tooltip>
+                              <TooltipTrigger
+                                render={
+                                  <Button
+                                    type="button"
+                                    size="icon-sm"
+                                    variant="outline"
+                                    onClick={() =>
+                                      narrativeAudio.playVoiceLine({
+                                        audioPath: beat.audioPath,
+                                        dialogueText: beat.dialogueText,
+                                        radioFilter: false,
+                                      })
+                                    }
+                                    aria-label="Play voice clip"
+                                    className="bg-emerald-500/20 hover:bg-emerald-500/30 border-emerald-400/45 text-emerald-200 cursor-pointer shrink-0"
+                                  />
+                                }
+                              >
+                                <Play className="size-3" />
+                              </TooltipTrigger>
+                              <TooltipContent side="top" className="font-mono text-[10px]">
+                                Play Voice Clip
+                              </TooltipContent>
+                            </Tooltip>
+                          )}
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => setPickerTarget({ kind: 'beat-audio', beatIdx: idx })}
+                            className="h-8 px-2.5 bg-purple-500/20 hover:bg-purple-500/30 border-purple-400/45 text-purple-200 font-mono text-[10px] font-bold uppercase cursor-pointer shrink-0"
+                          >
+                            <Volume2 className="size-3" />
+                            <span>Voice</span>
+                          </Button>
+                        </div>
+
+                        <div className="flex items-center gap-1.5">
+                          <Input
+                            value={cueTextByIdx[idx] ?? '{}'}
+                            onChange={(e) =>
+                              setCueTextByIdx((prev) => ({ ...prev, [idx]: e.target.value }))
+                            }
+                            placeholder='Stage cue JSON (e.g. {"radioFilter":true,"screenShake":true})'
+                            className={cn(inputCls, 'font-mono flex-1 min-w-0')}
+                          />
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => setPickerTarget({ kind: 'beat-backdrop', beatIdx: idx })}
+                            title="Assign per-beat backdropOverride"
+                            className="h-8 px-2.5 bg-cyan-500/18 hover:bg-cyan-500/28 border-cyan-400/45 text-cyan-200 font-mono text-[10px] font-bold uppercase cursor-pointer shrink-0"
+                          >
+                            <ImageIcon className="size-3" />
+                            <span>Backdrop</span>
+                          </Button>
+                        </div>
                       </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
               <datalist id="studio-audio-list">
                 {media.audioFiles.map((f) => (
@@ -692,7 +815,7 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
             </section>
           </>
         ) : (
-          <div className="glass-panel rounded-2xl p-10 text-center text-xs font-mono text-slate-400">
+          <div className="bg-[#070c18]/92 border border-white/12 rounded-none p-10 text-center text-xs font-mono text-slate-400">
             Select a cutscene or click + New to start sequencing.
           </div>
         )}

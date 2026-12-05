@@ -1,15 +1,18 @@
 // src/components/common/MapPickerModal.tsx
 import React, { useEffect, useState } from 'react';
+import { ArrowLeft, ArrowRight, Check, Map as MapIcon, Orbit, RefreshCw } from 'lucide-react';
 import { MapDefinition, fetchMaps } from '../../services/mapService';
-import { MenuHeader } from './MenuHeader';
-import { MenuSpaceBackdrop } from './MenuSpaceBackdrop';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { ScrollArea } from '@/components/ui/scroll-area';
+import { TooltipProvider } from '@/components/ui/tooltip';
 import {
-  IconArrowRight,
-  IconCheck,
-  IconMap,
-  IconOrbit,
-  IconRefresh,
-} from './TacticalIcons';
+  MapPreviewCanvas,
+  MapResourceProfileStrip,
+  formatResourceName,
+  getResourceDotColor,
+} from './MapPreviewCanvas';
+import { MenuSpaceBackdrop } from './MenuSpaceBackdrop';
 
 export interface MapPickerModalProps {
   mode: 'sandbox' | 'tdm' | 'arena';
@@ -43,7 +46,7 @@ export const MapPickerModal: React.FC<MapPickerModalProps> = ({
 
   const loadMaps = () => {
     setLoading(true);
-    fetchMaps(isArena ? 'arena' : 'theatre')
+    fetchMaps(isArena ? 'arena' : 'theatre', true)
       .then((data) => {
         setMaps(data);
         if (data.length > 0) {
@@ -64,64 +67,90 @@ export const MapPickerModal: React.FC<MapPickerModalProps> = ({
   }, [isArena]);
 
   const selectedMap = maps.find((m) => m.id === selectedMapId) || null;
+  const selectedSeatCount = selectedMap
+    ? selectedMap.seatAnchors?.length ?? selectedMap.baseCount ?? 0
+    : 0;
+  const selectedSupportsBaseDef = Boolean(selectedMap && (selectedMap.baseCount ?? 0) > 0);
+  const selectedResources = (selectedMap?.resourceProfile || []).filter((r) => r.spawnPercent > 0);
 
   return (
-    <div className="fixed inset-0 w-screen h-screen bg-[#050811] text-slate-100 flex flex-col overflow-hidden select-none">
-      <MenuSpaceBackdrop accentTint={isCyanAccent ? 'cyan' : 'amber'} />
+    <TooltipProvider delay={150}>
+      <div className="fixed inset-0 z-40 w-screen h-screen bg-[#050811] text-slate-100 flex flex-col overflow-hidden select-none">
+        <MenuSpaceBackdrop accentTint={isCyanAccent ? 'cyan' : 'amber'} />
 
-      <MenuHeader
-        title={
-          isArena
-            ? "Space Pirate's Arena"
-            : isTdm
-            ? '20v20 Team Deathmatch'
-            : 'Unit Testing Sandbox'
-        }
-        subtitle={
-          subtitle ||
-          (isArena
-            ? 'Select Arena Map · Permanent Landmarks & Per-Map Floating Pools'
-            : isTdm
-            ? 'Select Theatre Map · PostgreSQL Universal Maps'
-            : 'Select Theatre Map · 60Hz Tactical Laboratory')
-        }
-        accent={isCyanAccent ? 'cyan' : 'amber'}
-        icon={<IconMap size={18} />}
-        backLabel={
-          backLabel || (isArena ? 'Arena Lobby' : isTdm ? 'Unit Selection' : 'Command Bridge')
-        }
-        onBack={onBack}
-        rightSlot={
-          <>
-            <button
+        {/* Inline Modal Header */}
+        <header className="relative z-20 shrink-0 px-5 py-3 bg-[#070b15]/96 border-b border-white/[0.1] shadow-[0_8px_24px_rgba(0,0,0,0.45)] flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <Button
               type="button"
+              variant="outline"
+              size="sm"
+              onClick={onBack}
+              className="bg-white/[0.04] hover:bg-white/[0.1] border-white/[0.12] hover:border-white/25 text-slate-200 hover:text-white text-xs font-semibold tracking-wide cursor-pointer shrink-0"
+            >
+              <ArrowLeft className="size-3.5 text-slate-400" />
+              <span>
+                {backLabel || (isArena ? 'Arena Lobby' : isTdm ? 'Unit Selection' : 'Command Bridge')}
+              </span>
+            </Button>
+            <div className="h-6 w-[1px] bg-white/[0.09] shrink-0 hidden sm:block" />
+            <div
+              className={`size-8 rounded-none border flex items-center justify-center shrink-0 ${
+                isCyanAccent
+                  ? 'bg-cyan-500/12 border-cyan-400/35 text-cyan-300'
+                  : 'bg-amber-500/12 border-amber-400/35 text-amber-300'
+              }`}
+            >
+              <MapIcon className="size-4" />
+            </div>
+            <div className="min-w-0">
+              <h1 className="font-display text-base sm:text-lg font-bold uppercase tracking-[0.1em] text-white leading-none truncate">
+                {isArena
+                  ? "Space Pirate's Arena"
+                  : isTdm
+                  ? '20v20 Team Deathmatch'
+                  : 'Unit Testing Sandbox'}
+              </h1>
+              <p className="text-[11px] font-mono text-slate-400 tracking-wide mt-1 truncate">
+                {subtitle ||
+                  (isArena
+                    ? 'Select Arena Map · Permanent Landmarks & Per-Map Floating Pools'
+                    : isTdm
+                    ? 'Select Theatre Map · PostgreSQL Universal Maps'
+                    : 'Select Theatre Map · 60Hz Tactical Laboratory')}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
               onClick={loadMaps}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.1] text-slate-300 hover:text-white text-xs font-semibold cursor-pointer transition"
+              className="bg-white/[0.04] hover:bg-white/[0.1] border-white/[0.12] text-slate-300 hover:text-white text-xs font-semibold cursor-pointer"
             >
-              <IconRefresh size={13} className={loading ? 'animate-spin' : ''} />
+              <RefreshCw className={`size-3.5 ${loading ? 'animate-spin' : ''}`} />
               <span>Refresh</span>
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
+              variant="outline"
+              size="sm"
               onClick={onOpenMapBuilder}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-sky-500/14 hover:bg-sky-500/24 border border-sky-400/40 text-sky-300 text-xs font-semibold cursor-pointer transition"
+              className="bg-sky-500/14 hover:bg-sky-500/24 border-sky-400/40 text-sky-300 hover:text-sky-200 text-xs font-semibold cursor-pointer"
             >
-              <IconOrbit size={14} />
+              <Orbit className="size-3.5" />
               <span>Open Map Builder</span>
-            </button>
-          </>
-        }
-      />
+            </Button>
+          </div>
+        </header>
 
-      {/* Body */}
-      <div className="relative z-10 flex-1 flex items-center justify-center p-6 overflow-hidden">
-        <div
-          className={`w-full max-w-5xl glass-panel-elevated tactical-corners ${
-            isCyanAccent ? '' : 'tactical-corners-amber'
-          } rounded-2xl p-6 sm:p-7 flex flex-col justify-between max-h-[84vh] animate-menu-in`}
-        >
-          <div className="min-h-0 flex flex-col">
-            <div className="flex flex-wrap items-end justify-between gap-2 mb-5">
+        {/* Locked-Geometry Modal Frame */}
+        <div className="relative z-10 flex-1 min-h-0 flex items-center justify-center p-4 sm:p-6 overflow-hidden">
+          <div className="w-[min(1040px,92vw)] h-[min(720px,84vh)] bg-[#070c18]/96 border border-white/15 rounded-none shadow-[0_24px_64px_rgba(0,0,0,0.85)] flex flex-col overflow-hidden animate-menu-in">
+            {/* Pinned Card Area Header */}
+            <div className="shrink-0 px-6 pt-5 pb-4 border-b border-white/[0.08] flex flex-wrap items-end justify-between gap-2">
               <div>
                 <div
                   className={`text-[10px] font-mono uppercase tracking-[0.18em] mb-1 ${
@@ -133,185 +162,234 @@ export const MapPickerModal: React.FC<MapPickerModalProps> = ({
                 <h2 className="font-display text-2xl font-bold uppercase tracking-[0.08em] text-white leading-none">
                   Choose {mapKindLabel} Sector
                 </h2>
-                <p className="text-xs text-slate-400 mt-1.5">
-                  Select a saved {mapKindLabel} map from PostgreSQL to hydrate the live 60Hz environment.
-                </p>
               </div>
-              <span className="px-2.5 py-1 rounded-lg glass-recessed text-[11px] font-mono text-slate-300">
+              <Badge
+                variant="outline"
+                className="h-6 px-2.5 bg-[#040814]/90 border-white/12 text-[11px] font-mono text-slate-300 normal-case"
+              >
                 {maps.length} {mapKindLabel}
                 {maps.length === 1 ? '' : 's'} Available
-              </span>
+              </Badge>
             </div>
 
-            {loading ? (
-              <div className="py-16 text-center text-xs font-mono text-slate-400">
-                Loading saved {mapKindLabel} maps from PostgreSQL...
-              </div>
-            ) : maps.length === 0 ? (
-              <div className="py-12 px-6 rounded-xl glass-recessed border border-dashed border-white/15 text-center flex flex-col items-center gap-3">
-                <div className="w-12 h-12 rounded-xl bg-amber-500/12 border border-amber-400/35 text-amber-300 flex items-center justify-center">
-                  <IconOrbit size={22} />
-                </div>
-                <div className="font-display text-lg font-bold uppercase tracking-wider text-amber-300">
-                  No Saved {mapKindLabel} Maps Available
-                </div>
-                <p className="text-xs text-slate-400 max-w-md leading-relaxed">
-                  Maps are 100% data-driven — create and save at least one{' '}
-                  <span className="text-cyan-300 font-semibold">{mapKindLabel}</span> map in the{' '}
-                  <span className="text-sky-300 font-semibold">Universal Map Builder</span> before
-                  launching{' '}
-                  {isArena
-                    ? "Space Pirate's Arena"
-                    : isTdm
-                    ? '20v20 Team Deathmatch'
-                    : 'Unit Testing Sandbox'}
-                  .
-                </p>
-                <button
-                  type="button"
-                  onClick={onOpenMapBuilder}
-                  className="mt-2 inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-sky-400 to-cyan-400 hover:from-sky-300 hover:to-cyan-300 text-slate-950 font-display text-sm font-bold uppercase tracking-[0.12em] cursor-pointer transition shadow-lg"
-                >
-                  <span>Open Universal Map Builder</span>
-                  <IconArrowRight size={15} />
-                </button>
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 overflow-y-auto menu-scroll pr-1 pb-2 max-h-[50vh]">
-                {maps.map((m) => {
-                  const isSelected = selectedMapId === m.id;
-                  const dims = `${Math.round(m.width)} × ${Math.round(m.height)}`;
-                  const objCount = m.placementCount ?? 0;
-                  const ratio = m.height > 0 ? Math.max(0.65, Math.min(1.8, m.width / m.height)) : 1;
-
-                  return (
-                    <button
-                      key={m.id}
+            {/* Internal Scrolling Map Grid Body */}
+            <ScrollArea className="flex-1 min-h-0">
+              <div className="p-5 pr-4">
+                {loading ? (
+                  <div className="h-[420px] flex items-center justify-center text-xs font-mono text-slate-400">
+                    Loading saved {mapKindLabel} maps &amp; scale previews from PostgreSQL...
+                  </div>
+                ) : maps.length === 0 ? (
+                  <div className="h-[420px] px-6 rounded-none bg-[#040814]/85 border border-dashed border-white/15 text-center flex flex-col items-center justify-center gap-3">
+                    <div className="size-12 rounded-none bg-amber-500/12 border border-amber-400/35 text-amber-300 flex items-center justify-center">
+                      <Orbit className="size-5" />
+                    </div>
+                    <div className="font-display text-lg font-bold uppercase tracking-wider text-amber-300">
+                      No Saved {mapKindLabel} Maps Available
+                    </div>
+                    <p className="text-xs text-slate-400 max-w-md leading-relaxed">
+                      Maps are 100% data-driven — create and save at least one{' '}
+                      <span className="text-cyan-300 font-semibold">{mapKindLabel}</span> map in the{' '}
+                      <span className="text-sky-300 font-semibold">Universal Map Builder</span> before
+                      launching{' '}
+                      {isArena
+                        ? "Space Pirate's Arena"
+                        : isTdm
+                        ? '20v20 Team Deathmatch'
+                        : 'Unit Testing Sandbox'}
+                      .
+                    </p>
+                    <Button
                       type="button"
-                      onClick={() => setSelectedMapId(m.id)}
-                      className={`group text-left p-4 rounded-xl border cursor-pointer transition-all flex flex-col justify-between min-h-[168px] ${
-                        isSelected
-                          ? isCyanAccent
-                            ? 'bg-cyan-500/[0.11] border-cyan-400/80 shadow-[0_0_28px_rgba(34,211,238,0.18)]'
-                            : 'bg-amber-500/[0.11] border-amber-400/80 shadow-[0_0_28px_rgba(251,191,36,0.18)]'
-                          : 'bg-[#080d1a]/75 border-white/[0.08] hover:border-white/25 hover:bg-[#0c1427]/85'
-                      }`}
+                      size="lg"
+                      onClick={onOpenMapBuilder}
+                      className="mt-2 h-10 px-5 bg-gradient-to-r from-sky-400 to-cyan-400 hover:brightness-110 text-slate-950 font-display text-sm font-bold uppercase tracking-[0.12em] cursor-pointer shadow-lg"
                     >
-                      <div>
-                        <div className="flex items-center justify-between text-[10px] font-mono mb-2.5">
-                          <span
-                            className={`px-2 py-0.5 rounded font-bold ${
-                              isCyanAccent
-                                ? 'bg-cyan-500/15 text-cyan-300 border border-cyan-400/30'
-                                : 'bg-amber-500/15 text-amber-300 border border-amber-400/30'
-                            }`}
-                          >
-                            {isArena ? 'ARENA' : 'THEATRE'} #{m.id}
+                      <span>Open Universal Map Builder</span>
+                      <ArrowRight className="size-4" />
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 pr-2">
+                    {maps.map((m) => {
+                      const isSelected = selectedMapId === m.id;
+                      const staticCount = m.placementCount ?? 0;
+                      const floatCount = m.maxFloatingObjects ?? 0;
+                      const seatCount = m.seatAnchors?.length ?? m.baseCount ?? 0;
+                      const supportsBaseDefense = (m.baseCount ?? 0) > 0;
+
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => setSelectedMapId(m.id)}
+                          className={`group relative h-48 w-full text-left rounded-none overflow-hidden border cursor-pointer transition-all ${
+                            isSelected
+                              ? isCyanAccent
+                                ? 'border-cyan-400/90 ring-1 ring-cyan-400/45 shadow-[0_0_24px_rgba(34,211,238,0.22)]'
+                                : 'border-amber-400/90 ring-1 ring-amber-400/45 shadow-[0_0_24px_rgba(251,191,36,0.22)]'
+                              : 'border-white/[0.12] hover:border-white/30'
+                          }`}
+                        >
+                          {/* Scale-Model Static Canvas Background */}
+                          <MapPreviewCanvas map={m} className="absolute inset-0" paddingPx={12} />
+
+                          {/* Readability Scrim */}
+                          <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#040814]/80 via-[#040814]/20 to-[#040814]/92" />
+
+                          {/* Left-Edge Vertical Resource Profile Strip */}
+                          <MapResourceProfileStrip profile={m.resourceProfile} />
+
+                          {/* Top Overlay Strip: Mode Compatibility & Faction Seats */}
+                          <div className="relative z-10 flex items-center justify-between gap-1.5 px-2.5 pt-2">
+                            <Badge
+                              variant="outline"
+                              className={
+                                supportsBaseDefense
+                                  ? 'h-4.5 px-1.5 bg-[#040814]/85 border-cyan-400/40 text-cyan-200 text-[9px] font-mono font-bold uppercase'
+                                  : 'h-4.5 px-1.5 bg-[#040814]/85 border-amber-400/40 text-amber-200 text-[9px] font-mono font-bold uppercase'
+                              }
+                            >
+                              {supportsBaseDefense ? 'Flagship · Base Def' : 'Flagship'}
+                            </Badge>
+
+                            <div className="flex items-center gap-1 shrink-0">
+                              {seatCount > 0 && (
+                                <Badge
+                                  variant="outline"
+                                  className="h-4.5 px-1.5 bg-[#040814]/85 border-white/20 text-slate-100 text-[9px] font-mono font-bold tabular-nums"
+                                >
+                                  {seatCount}P
+                                </Badge>
+                              )}
+                              {isSelected && (
+                                <span
+                                  className={`size-4.5 inline-flex items-center justify-center ${
+                                    isCyanAccent
+                                      ? 'bg-cyan-400 text-slate-950'
+                                      : 'bg-amber-400 text-slate-950'
+                                  }`}
+                                >
+                                  <Check className="size-3 stroke-[3]" />
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          {/* Bottom Overlay Strip: Map Name + Static vs. Floating Split */}
+                          <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 px-2.5 pb-2 pt-4 pl-10">
+                            <div className="font-display text-base font-bold uppercase tracking-wide text-white truncate leading-tight">
+                              {m.name}
+                            </div>
+                            <div className="mt-0.5 text-[10px] font-mono text-slate-300/90 tabular-nums">
+                              <strong className="text-cyan-300">{staticCount}</strong> Static ·{' '}
+                              <strong className="text-amber-300">{floatCount}</strong> Float
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </ScrollArea>
+
+            {/* Pinned Selected Map Telemetry Footer */}
+            <div className="shrink-0 px-6 py-3.5 bg-[#040814]/95 border-t border-white/[0.1] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="min-w-0 flex-1 flex flex-col gap-1">
+                {selectedMap ? (
+                  <>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="size-2 rounded-none bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)] shrink-0" />
+                      <span className="font-display text-sm font-bold uppercase tracking-wider text-white truncate">
+                        {selectedMap.name}
+                      </span>
+                      <span className="text-[10px] font-mono text-slate-500">
+                        #{selectedMap.id}
+                      </span>
+                      <span className="text-slate-600 font-mono text-[10px]">·</span>
+                      <span className="text-[10px] font-mono text-cyan-300 uppercase">
+                        {selectedSupportsBaseDef ? 'Flagship & Base Defense' : 'Flagship Only'}
+                      </span>
+                      {selectedSeatCount > 0 && (
+                        <>
+                          <span className="text-slate-600 font-mono text-[10px]">·</span>
+                          <span className="text-[10px] font-mono text-slate-300 tabular-nums">
+                            {selectedSeatCount} Seats
                           </span>
-                          <span className="text-slate-400">{dims}</span>
-                        </div>
+                        </>
+                      )}
+                    </div>
 
-                        {/* Subtle Aspect-Ratio Tactical Sector Preview */}
-                        <div className="h-14 mb-3 rounded-lg glass-recessed flex items-center justify-center overflow-hidden relative">
-                          <div
-                            className="absolute inset-0 opacity-20"
-                            style={{
-                              backgroundImage:
-                                'linear-gradient(to right, rgba(148,163,184,0.4) 1px, transparent 1px), linear-gradient(to bottom, rgba(148,163,184,0.4) 1px, transparent 1px)',
-                              backgroundSize: '14px 14px',
-                            }}
-                          />
-                          <div
-                            className={`relative rounded border ${
-                              isSelected
-                                ? isCyanAccent
-                                  ? 'border-cyan-400/75 bg-cyan-400/10'
-                                  : 'border-amber-400/75 bg-amber-400/10'
-                                : 'border-white/20 bg-white/[0.03]'
-                            }`}
-                            style={{
-                              height: 30,
-                              width: Math.round(30 * ratio),
-                            }}
-                          />
-                        </div>
+                    <p className="text-xs text-slate-400 leading-snug line-clamp-2">
+                      {selectedMap.description ||
+                        'Universal blueprint battle sector hydrated from PostgreSQL.'}
+                    </p>
 
-                        <div className="font-display text-lg font-bold uppercase tracking-wide text-white truncate">
-                          {m.name}
-                        </div>
-                        <p className="text-xs text-slate-400 mt-0.5 line-clamp-2 leading-relaxed">
-                          {m.description || 'Universal blueprint theatre sector'}
-                        </p>
-                      </div>
-
-                      <div className="mt-3 pt-2.5 border-t border-white/[0.07] flex items-center justify-between text-[11px] font-mono text-slate-400">
-                        <span>
-                          {objCount} object{objCount === 1 ? '' : 's'}
-                        </span>
-                        {isSelected && (
-                          <span
-                            className={`inline-flex items-center gap-1 font-bold ${
-                              isCyanAccent ? 'text-cyan-300' : 'text-amber-300'
-                            }`}
-                          >
-                            <IconCheck size={12} />
-                            SELECTED
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] font-mono text-slate-400 tabular-nums">
+                      <span>
+                        <strong className="text-cyan-300">{selectedMap.placementCount ?? 0}</strong>{' '}
+                        Static ·{' '}
+                        <strong className="text-amber-300">
+                          {selectedMap.maxFloatingObjects ?? 0}
+                        </strong>{' '}
+                        Float
+                        {(selectedMap.floatSpawnIntervalSec ?? 0) > 0 && (
+                          <span className="text-slate-500">
+                            {' '}
+                            (every {selectedMap.floatSpawnIntervalSec}s)
                           </span>
                         )}
-                      </div>
-                    </button>
-                  );
-                })}
+                      </span>
+
+                      {selectedResources.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-slate-600">|</span>
+                          {selectedResources.map((r) => (
+                            <span
+                              key={r.resourceKey}
+                              className="inline-flex items-center gap-1 text-slate-300"
+                            >
+                              <span
+                                className="size-2 rounded-full inline-block shrink-0"
+                                style={{ backgroundColor: getResourceDotColor(r) }}
+                              />
+                              <span>{formatResourceName(r.resourceKey)}</span>
+                              <strong className="text-white">{r.spawnPercent}%</strong>
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </>
+                ) : (
+                  <div className="flex items-center gap-2 text-xs font-mono text-amber-300 font-semibold">
+                    <span className="size-2 rounded-none bg-amber-400" />
+                    <span>CREATE AN {mapKindLabel.toUpperCase()} MAP TO CONTINUE</span>
+                  </div>
+                )}
               </div>
-            )}
-          </div>
 
-          {/* Footer Action */}
-          <div className="pt-4 mt-5 border-t border-white/[0.08] flex flex-wrap items-center justify-between gap-3">
-            <div className="text-xs font-mono text-slate-400 flex items-center gap-2">
-              <span
-                className={`w-2 h-2 rounded-full ${
-                  selectedMap ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]' : 'bg-amber-400'
+              <Button
+                type="button"
+                size="lg"
+                disabled={selectedMapId === null}
+                onClick={() => {
+                  if (selectedMapId !== null) onLaunch(selectedMapId);
+                }}
+                className={`h-10 px-7 font-display text-sm font-bold uppercase tracking-[0.14em] shadow-lg cursor-pointer shrink-0 disabled:opacity-35 disabled:cursor-not-allowed ${
+                  isCyanAccent
+                    ? 'bg-gradient-to-r from-cyan-400 to-sky-500 hover:brightness-110 text-slate-950 shadow-cyan-500/20'
+                    : 'bg-gradient-to-r from-amber-400 to-orange-500 hover:brightness-110 text-slate-950 shadow-amber-500/20'
                 }`}
-              />
-              {selectedMap ? (
-                <span>
-                  READY:{' '}
-                  <strong className="text-emerald-300">
-                    {selectedMap.name} (#{selectedMap.id})
-                  </strong>
-                </span>
-              ) : (
-                <span className="text-amber-300 font-semibold">
-                  CREATE AN {mapKindLabel.toUpperCase()} MAP TO CONTINUE
-                </span>
-              )}
+              >
+                <span>{isArena ? 'Select Map' : `Launch ${mapKindLabel}`}</span>
+                <ArrowRight className="size-4" />
+              </Button>
             </div>
-
-            <button
-              type="button"
-              disabled={selectedMapId === null}
-              onClick={() => {
-                if (selectedMapId !== null) onLaunch(selectedMapId);
-              }}
-              className={`inline-flex items-center gap-2 px-7 py-3 rounded-xl font-display text-sm font-bold uppercase tracking-[0.14em] transition-all shadow-lg cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed active:scale-[0.99] ${
-                isCyanAccent
-                  ? 'bg-gradient-to-r from-emerald-400 to-cyan-400 hover:from-emerald-300 hover:to-cyan-300 text-slate-950 shadow-cyan-500/25'
-                  : 'bg-gradient-to-r from-amber-400 to-orange-400 hover:from-amber-300 hover:to-orange-300 text-slate-950 shadow-amber-500/25'
-              }`}
-            >
-              <span>
-                {isArena
-                  ? 'Select Arena Map'
-                  : isTdm
-                  ? 'Deploy 20v20 Skirmish Match'
-                  : 'Launch Unit Testing Sandbox'}
-              </span>
-              <IconArrowRight size={15} />
-            </button>
           </div>
         </div>
       </div>
-    </div>
+    </TooltipProvider>
   );
 };

@@ -2,6 +2,17 @@
 // Panel 1 of Admin Campaign Builder: Cast & Audio Browser
 // Manage narrative_characters, narrative_expressions, portrait uploads, and .ogg/.opus voice clips.
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  FlipHorizontal2,
+  FolderOpen,
+  Image as ImageIcon,
+  Plus,
+  Radio,
+  RotateCcw,
+  Save,
+  Trash2,
+  Volume2,
+} from 'lucide-react';
 import { narrativeAudio } from '../../../audio/narrativeAudio';
 import {
   CampaignAdminSnapshot,
@@ -21,6 +32,19 @@ import {
 } from '../../../services/campaignService';
 import { LoreNation } from '../../../services/spaService';
 import { resolveNarrativeMediaUrl } from '../../../utils/mediaUrl';
+import { cn } from '@/lib/utils';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { ScrollArea } from '@/components/ui/scroll-area';
+import { Slider } from '@/components/ui/slider';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/components/ui/tooltip';
 import {
   FACTION_FRAME_THEMES,
   buildSpriteTransformStyle,
@@ -29,9 +53,8 @@ import {
   mergeSpriteFraming,
   resolvePortraitPath,
 } from '../../campaign/factionStyles';
-import { GlassSelect, GlassSelectOption } from '../../common/GlassSelect';
-import { IconPlus, IconTrash } from '../../common/TacticalIcons';
 import { AssetDropzone } from './AssetDropzone';
+import { CampaignSelect, CampaignSelectItem } from './CampaignSelect';
 import { MediaPickerModal } from './MediaPickerModal';
 
 export interface CastAudioBrowserPanelProps {
@@ -43,6 +66,7 @@ export interface CastAudioBrowserPanelProps {
 }
 
 const FRAME_STYLES = Object.keys(FACTION_FRAME_THEMES);
+const NEUTRAL_FACTION_SENTINEL = '__neutral__';
 
 export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
   snapshot,
@@ -244,9 +268,9 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
     return check(cfg.stage) || check(cfg.comms);
   };
 
-  const factionOptions = useMemo<GlassSelectOption[]>(() => {
+  const factionOptions = useMemo<CampaignSelectItem[]>(() => {
     return [
-      { value: '', label: 'Free Corsair / Neutral', dotColor: '#34d399' },
+      { value: NEUTRAL_FACTION_SENTINEL, label: 'Free Corsair / Neutral', dotColor: '#34d399' },
       ...nations.map((n) => ({
         value: String(n.nationId),
         label: n.name,
@@ -255,7 +279,7 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
     ];
   }, [nations]);
 
-  const frameStyleOptions = useMemo<GlassSelectOption[]>(() => {
+  const frameStyleOptions = useMemo<CampaignSelectItem[]>(() => {
     return FRAME_STYLES.map((st) => ({
       value: st,
       label: `${FACTION_FRAME_THEMES[st].label} (${st})`,
@@ -264,152 +288,180 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
   }, []);
 
   const inputCls =
-    'h-8 px-2.5 rounded-lg bg-[#040814]/90 border border-white/10 focus:border-amber-400/60 focus:outline-none text-xs text-slate-100';
+    'h-8 px-2.5 bg-[#040814]/95 border-white/12 focus-visible:border-amber-400/70 text-xs text-slate-100';
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
       {/* Left: Cast Roster */}
-      <div className="lg:col-span-4 glass-panel rounded-2xl p-4 flex flex-col gap-3">
+      <div className="lg:col-span-4 bg-[#070c18]/92 border border-white/12 rounded-none p-4 flex flex-col gap-3">
         <div className="flex items-center justify-between border-b border-white/[0.08] pb-2">
           <h3 className="font-display text-sm font-bold uppercase tracking-wider text-amber-300">
             Narrative Cast ({snapshot.characters.length})
           </h3>
-          <button
+          <Button
             type="button"
+            size="xs"
+            variant="outline"
             onClick={() => selectCharacter(null)}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/45 text-emerald-200 text-[10px] font-mono font-bold uppercase cursor-pointer"
+            className="bg-emerald-500/20 hover:bg-emerald-500/30 border-emerald-400/45 text-emerald-200 font-mono text-[10px] font-bold uppercase cursor-pointer"
           >
-            <IconPlus size={11} /> New
-          </button>
+            <Plus className="size-3" />
+            <span>New</span>
+          </Button>
         </div>
 
-        <div className="flex flex-col gap-2 max-h-[520px] overflow-y-auto pr-1">
-          {snapshot.characters.map((c) => {
-            const theme = getFactionTheme(c.frameStyle);
-            const active = c.id === selectedCharId;
-            const thumb = resolvePortraitPath(c, 'neutral');
-            return (
-              <button
-                key={c.id}
-                type="button"
-                onClick={() => selectCharacter(c)}
-                className={`p-2.5 rounded-xl border text-left flex items-center gap-3 transition cursor-pointer ${
-                  active
-                    ? 'bg-amber-500/14 border-amber-400/70'
-                    : 'bg-white/[0.02] border-white/[0.08] hover:bg-white/[0.06]'
-                }`}
-              >
-                <div className={`w-11 h-12 rounded-lg overflow-hidden border shrink-0 bg-[#040814] ${theme.borderClass}`}>
-                  {thumb && <img src={thumb} alt={c.name} className="w-full h-full object-cover" />}
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="font-display text-sm font-bold uppercase text-white truncate">
-                    {c.name}
+        <ScrollArea className="max-h-[540px] pr-1">
+          <div className="flex flex-col gap-2">
+            {snapshot.characters.map((c) => {
+              const theme = getFactionTheme(c.frameStyle);
+              const active = c.id === selectedCharId;
+              const thumb = resolvePortraitPath(c, 'neutral');
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => selectCharacter(c)}
+                  className={cn(
+                    'p-2.5 rounded-none border text-left flex items-center gap-3 transition-colors cursor-pointer',
+                    active
+                      ? 'bg-amber-500/14 border-amber-400/70'
+                      : 'bg-[#040814]/80 border-white/[0.08] hover:border-white/20 hover:bg-white/[0.04]'
+                  )}
+                >
+                  <div
+                    className={cn(
+                      'w-11 h-12 rounded-none overflow-hidden border shrink-0 bg-[#040814]',
+                      theme.borderClass
+                    )}
+                  >
+                    {thumb && <img src={thumb} alt={c.name} className="w-full h-full object-cover" />}
                   </div>
-                  <div className="text-[10px] font-mono text-slate-400 truncate">
-                    {c.slug} · {theme.label} · {c.expressions.length} expr
+                  <div className="min-w-0 flex-1">
+                    <div className="font-display text-sm font-bold uppercase text-white truncate">
+                      {c.name}
+                    </div>
+                    <div className="text-[10px] font-mono text-slate-400 truncate">
+                      {c.slug} · {theme.label} · {c.expressions.length} expr
+                    </div>
                   </div>
-                </div>
-              </button>
-            );
-          })}
-        </div>
+                </button>
+              );
+            })}
+          </div>
+        </ScrollArea>
       </div>
 
       {/* Right: Character & Expressions Editor + Audio Browser */}
       <div className="lg:col-span-8 flex flex-col gap-4">
         {err && (
-          <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-400/45 text-rose-200 text-xs font-mono">
+          <div className="p-3 rounded-none bg-rose-500/15 border border-rose-400/45 text-rose-200 text-xs font-mono">
             {err}
           </div>
         )}
         {msg && (
-          <div className="p-3 rounded-xl bg-emerald-500/15 border border-emerald-400/45 text-emerald-200 text-xs font-mono">
+          <div className="p-3 rounded-none bg-emerald-500/15 border border-emerald-400/45 text-emerald-200 text-xs font-mono">
             {msg}
           </div>
         )}
 
         {/* Character Form */}
-        <section className="glass-panel rounded-2xl p-4 flex flex-col gap-3">
+        <section className="bg-[#070c18]/92 border border-white/12 rounded-none p-4 flex flex-col gap-3">
           <div className="flex items-center justify-between border-b border-white/[0.08] pb-2">
             <h3 className="font-display text-sm font-bold uppercase tracking-wider text-cyan-300">
               {selectedCharId > 0 ? `Edit Character #${selectedCharId}` : 'Create New Character'}
             </h3>
             <div className="flex items-center gap-2">
               {selectedCharId > 0 && (
-                <button
+                <Button
                   type="button"
+                  size="xs"
+                  variant="outline"
                   disabled={busy}
                   onClick={() => handleDeleteCharacter(selectedCharId)}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/40 text-rose-300 text-[10px] font-mono uppercase cursor-pointer"
+                  className="bg-rose-500/15 hover:bg-rose-500/25 border-rose-400/40 text-rose-300 font-mono text-[10px] uppercase cursor-pointer"
                 >
-                  <IconTrash size={11} /> Delete
-                </button>
+                  <Trash2 className="size-3" />
+                  <span>Delete</span>
+                </Button>
               )}
-              <button
+              <Button
                 type="button"
+                size="sm"
                 disabled={busy}
                 onClick={handleSaveCharacter}
-                className="px-4 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-display text-xs font-extrabold uppercase tracking-wider cursor-pointer"
+                className="h-8 px-4 bg-amber-400 hover:bg-amber-300 text-slate-950 font-display text-xs font-extrabold uppercase tracking-wider cursor-pointer"
               >
-                Save Character
-              </button>
+                <Save className="size-3.5" />
+                <span>Save Character</span>
+              </Button>
             </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <label className="flex flex-col gap-1">
-              <span className="text-[10px] font-mono uppercase text-slate-400">Slug</span>
-              <input value={slug} onChange={(e) => setSlug(e.target.value)} placeholder="mara_vey" className={inputCls} />
-            </label>
-            <label className="flex flex-col gap-1">
-              <span className="text-[10px] font-mono uppercase text-slate-400">Display Name</span>
-              <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Capt. Mara Vey" className={inputCls} />
-            </label>
             <div className="flex flex-col gap-1">
-              <span className="text-[10px] font-mono uppercase text-slate-400">Faction (Lore Nation)</span>
-              <GlassSelect
-                value={factionId}
-                options={factionOptions}
-                onChange={setFactionId}
-                accent="amber"
-                className="w-full"
+              <Label className="text-[10px] font-mono uppercase text-slate-400">Slug</Label>
+              <Input
+                value={slug}
+                onChange={(e) => setSlug(e.target.value)}
+                placeholder="mara_vey"
+                className={cn(inputCls, 'font-mono')}
               />
             </div>
             <div className="flex flex-col gap-1">
-              <span className="text-[10px] font-mono uppercase text-slate-400">Frame Style</span>
-              <GlassSelect
+              <Label className="text-[10px] font-mono uppercase text-slate-400">Display Name</Label>
+              <Input
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Capt. Mara Vey"
+                className={inputCls}
+              />
+            </div>
+            <div className="flex flex-col gap-1">
+              <Label className="text-[10px] font-mono uppercase text-slate-400">
+                Faction (Lore Nation)
+              </Label>
+              <CampaignSelect
+                value={factionId || NEUTRAL_FACTION_SENTINEL}
+                options={factionOptions}
+                onValueChange={(val) => setFactionId(val === NEUTRAL_FACTION_SENTINEL ? '' : val)}
+                ariaLabel="Character Faction"
+              />
+            </div>
+            <div className="flex flex-col gap-1">
+              <Label className="text-[10px] font-mono uppercase text-slate-400">Frame Style</Label>
+              <CampaignSelect
                 value={frameStyle}
                 options={frameStyleOptions}
-                onChange={setFrameStyle}
-                accent="amber"
-                className="w-full"
+                onValueChange={setFrameStyle}
+                ariaLabel="Character Frame Style"
               />
             </div>
-            <label className="flex flex-col gap-1">
-              <span className="text-[10px] font-mono uppercase text-slate-400">Voice Profile</span>
-              <input
+            <div className="flex flex-col gap-1">
+              <Label className="text-[10px] font-mono uppercase text-slate-400">Voice Profile</Label>
+              <Input
                 value={voiceProfile}
                 onChange={(e) => setVoiceProfile(e.target.value)}
                 placeholder="tactical_xo_calm"
-                className={inputCls}
+                className={cn(inputCls, 'font-mono')}
               />
-            </label>
-            <label className="flex flex-col gap-1">
-              <span className="text-[10px] font-mono uppercase text-slate-400">Portrait Base Path</span>
-              <input
+            </div>
+            <div className="flex flex-col gap-1">
+              <Label className="text-[10px] font-mono uppercase text-slate-400">
+                Portrait Base Path
+              </Label>
+              <Input
                 value={portraitBasePath}
                 onChange={(e) => setPortraitBasePath(e.target.value)}
                 placeholder="/portraits/mara_vey"
-                className={inputCls}
+                className={cn(inputCls, 'font-mono')}
               />
-            </label>
+            </div>
           </div>
         </section>
 
         {/* Expression Sprites */}
         {selectedChar && (
-          <section className="glass-panel rounded-2xl p-4 flex flex-col gap-3">
+          <section className="bg-[#070c18]/92 border border-white/12 rounded-none p-4 flex flex-col gap-3">
             <h3 className="font-display text-sm font-bold uppercase tracking-wider text-emerald-300 border-b border-white/[0.08] pb-2">
               Expression Sprites ({selectedChar.expressions.length})
             </h3>
@@ -427,13 +479,14 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
                   <div
                     key={ex.id}
                     onClick={() => loadExpressionIntoEditor(ex)}
-                    className={`rounded-xl border p-2 flex flex-col gap-1.5 cursor-pointer transition ${
+                    className={cn(
+                      'rounded-none border p-2 flex flex-col gap-1.5 cursor-pointer transition-colors',
                       isEditing
-                        ? 'bg-emerald-500/12 border-emerald-400/70'
-                        : 'bg-[#040814]/80 border-white/10 hover:border-white/25'
-                    }`}
+                        ? 'bg-emerald-500/12 border-emerald-400/75'
+                        : 'bg-[#040814]/88 border-white/10 hover:border-white/25'
+                    )}
                   >
-                    <div className="relative aspect-[5/6] rounded-lg overflow-hidden bg-black/40 border border-white/5">
+                    <div className="relative aspect-[5/6] rounded-none overflow-hidden bg-black/40 border border-white/5">
                       {ex.spritePath && (
                         <img
                           src={resolveNarrativeMediaUrl(ex.spritePath)}
@@ -443,129 +496,150 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
                         />
                       )}
                       {framed && (
-                        <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-black/75 border border-cyan-400/50 text-[8px] font-mono font-bold uppercase text-cyan-200">
+                        <Badge
+                          variant="outline"
+                          className="absolute top-1 left-1 h-4 px-1.5 py-0 bg-black/80 border-cyan-400/50 text-[8px] font-mono font-bold uppercase text-cyan-200"
+                        >
                           Framed
-                        </span>
+                        </Badge>
                       )}
                     </div>
                     <div className="flex items-center justify-between gap-1">
                       <span className="font-mono text-[11px] font-bold text-cyan-200 uppercase truncate">
                         {ex.expressionTag}
                       </span>
-                      <button
-                        type="button"
-                        onClick={async (e) => {
-                          e.stopPropagation();
-                          const res = await adminDeleteExpression(ex.id);
-                          onSnapshotUpdated(res.snapshot);
-                        }}
-                        className="text-rose-300 hover:text-rose-200 cursor-pointer"
-                        title="Delete expression"
-                      >
-                        <IconTrash size={11} />
-                      </button>
+                      <Tooltip>
+                        <TooltipTrigger
+                          render={
+                            <Button
+                              type="button"
+                              size="icon-xs"
+                              variant="ghost"
+                              onClick={async (e) => {
+                                e.stopPropagation();
+                                const res = await adminDeleteExpression(ex.id);
+                                onSnapshotUpdated(res.snapshot);
+                              }}
+                              aria-label={`Delete expression ${ex.expressionTag}`}
+                              className="size-5 text-rose-300 hover:text-rose-200 hover:bg-rose-500/20 cursor-pointer"
+                            />
+                          }
+                        >
+                          <Trash2 className="size-3" />
+                        </TooltipTrigger>
+                        <TooltipContent side="top" className="font-mono text-[10px]">
+                          Delete Expression
+                        </TooltipContent>
+                      </Tooltip>
                     </div>
                   </div>
                 );
               })}
             </div>
 
-            <div className="pt-2 border-t border-white/[0.07] grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
-              <label className="sm:col-span-3 flex flex-col gap-1">
-                <span className="text-[10px] font-mono uppercase text-slate-400">Expression Tag</span>
-                <input
+            <div className="pt-2 border-t border-white/[0.08] grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
+              <div className="sm:col-span-3 flex flex-col gap-1">
+                <Label className="text-[10px] font-mono uppercase text-slate-400">
+                  Expression Tag
+                </Label>
+                <Input
                   value={exprTag}
                   onChange={(e) => setExprTag(e.target.value)}
                   placeholder="neutral / alert / smirk"
-                  className={inputCls}
+                  className={cn(inputCls, 'font-mono')}
                 />
-              </label>
-              <label className="sm:col-span-5 flex flex-col gap-1">
-                <span className="text-[10px] font-mono uppercase text-slate-400">Sprite Path</span>
-                <input
+              </div>
+              <div className="sm:col-span-5 flex flex-col gap-1">
+                <Label className="text-[10px] font-mono uppercase text-slate-400">
+                  Sprite Path
+                </Label>
+                <Input
                   list="studio-portraits-list"
                   value={exprPath}
                   onChange={(e) => setExprPath(e.target.value)}
                   placeholder="/assets/narrative/portraits/..."
-                  className={inputCls}
+                  className={cn(inputCls, 'font-mono')}
                 />
                 <datalist id="studio-portraits-list">
                   {media.portraits.map((p) => (
                     <option key={p} value={p} />
                   ))}
                 </datalist>
-              </label>
-              <button
+              </div>
+              <Button
                 type="button"
+                size="sm"
+                variant="outline"
                 onClick={() => setPickerOpen('portrait')}
-                className="sm:col-span-2 h-8 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/50 text-cyan-200 font-display text-[11px] font-bold uppercase cursor-pointer"
+                className="sm:col-span-2 h-8 bg-cyan-500/20 hover:bg-cyan-500/30 border-cyan-400/50 text-cyan-200 font-display text-[11px] font-bold uppercase cursor-pointer"
               >
-                Choose Portrait
-              </button>
-              <button
+                <ImageIcon className="size-3" />
+                <span>Portrait</span>
+              </Button>
+              <Button
                 type="button"
+                size="sm"
                 disabled={busy || !exprTag.trim() || !exprPath.trim()}
                 onClick={handleAddExpression}
-                className="sm:col-span-2 h-8 rounded-lg bg-emerald-400 hover:bg-emerald-300 disabled:opacity-40 text-slate-950 font-display text-xs font-bold uppercase cursor-pointer"
+                className="sm:col-span-2 h-8 bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-display text-xs font-bold uppercase cursor-pointer"
               >
-                Save Expr
-              </button>
+                <Save className="size-3" />
+                <span>Save Expr</span>
+              </Button>
             </div>
 
             {/* Interactive Per-Sprite Framing Editor (Comms-HUD Corner Crop + Full-Stage Default) */}
-            <div className="rounded-xl border border-cyan-400/25 bg-[#040917]/90 p-3 flex flex-col gap-3">
+            <div className="rounded-none border border-cyan-400/30 bg-[#040917] p-3.5 flex flex-col gap-3">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] pb-2">
                 <div>
                   <div className="font-display text-xs font-bold uppercase tracking-wider text-cyan-200">
                     Sprite Framing · &quot;{exprTag || 'neutral'}&quot;
                   </div>
                   <div className="text-[10px] font-mono text-slate-400">
-                    Frame head-and-shoulders for the compact Comms-HUD corner box or full-body default for cutscenes using the same sprite file.
+                    Frame head-and-shoulders for the compact Comms-HUD corner box or full-body
+                    default for cutscenes using the same sprite file.
                   </div>
                 </div>
-                <div className="inline-flex rounded-lg overflow-hidden border border-white/15 text-[10px] font-mono">
-                  <button
-                    type="button"
-                    onClick={() => setFramingTab('comms')}
-                    className={`px-2.5 py-1 uppercase cursor-pointer ${
-                      framingTab === 'comms'
-                        ? 'bg-emerald-400 text-slate-950 font-bold'
-                        : 'bg-white/5 text-slate-300'
-                    }`}
-                  >
-                    Comms-HUD Crop
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setFramingTab('stage')}
-                    className={`px-2.5 py-1 uppercase cursor-pointer ${
-                      framingTab === 'stage'
-                        ? 'bg-cyan-400 text-slate-950 font-bold'
-                        : 'bg-white/5 text-slate-300'
-                    }`}
-                  >
-                    Full-Stage Default
-                  </button>
-                </div>
+                <Tabs
+                  value={framingTab}
+                  onValueChange={(v) => setFramingTab(v as 'comms' | 'stage')}
+                >
+                  <TabsList className="h-7 bg-[#040814] border border-white/15 p-0.5 gap-0.5">
+                    <TabsTrigger
+                      value="comms"
+                      className="px-2.5 font-mono text-[10px] uppercase text-slate-300 data-active:bg-emerald-400 data-active:text-slate-950 font-bold cursor-pointer"
+                    >
+                      Comms-HUD Crop
+                    </TabsTrigger>
+                    <TabsTrigger
+                      value="stage"
+                      className="px-2.5 font-mono text-[10px] uppercase text-slate-300 data-active:bg-cyan-400 data-active:text-slate-950 font-bold cursor-pointer"
+                    >
+                      Full-Stage Default
+                    </TabsTrigger>
+                  </TabsList>
+                </Tabs>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
                 {/* Live Side-by-Side Previews */}
-                <div className="md:col-span-5 flex items-end justify-center gap-3 p-2.5 rounded-xl bg-black/40 border border-white/10">
+                <div className="md:col-span-5 flex items-end justify-center gap-3 p-2.5 rounded-none bg-black/45 border border-white/10">
                   {/* Comms-HUD Corner Window Mockup */}
                   <button
                     type="button"
                     onClick={() => setFramingTab('comms')}
-                    className={`flex flex-col items-center gap-1 p-1.5 rounded-lg border transition cursor-pointer ${
+                    className={cn(
+                      'flex flex-col items-center gap-1 p-1.5 rounded-none border transition-colors cursor-pointer',
                       framingTab === 'comms'
                         ? 'border-emerald-400/80 bg-emerald-500/10'
                         : 'border-white/10 bg-white/[0.02] hover:border-white/25'
-                    }`}
+                    )}
                   >
                     <div
-                      className={`w-16 h-20 rounded-lg overflow-hidden border bg-[#060c1a] ${
+                      className={cn(
+                        'w-16 h-20 rounded-none overflow-hidden border bg-[#060c1a]',
                         getFactionTheme(frameStyle).borderClass
-                      }`}
+                      )}
                     >
                       {exprPath ? (
                         <img
@@ -589,16 +663,18 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
                   <button
                     type="button"
                     onClick={() => setFramingTab('stage')}
-                    className={`flex flex-col items-center gap-1 p-1.5 rounded-lg border transition cursor-pointer ${
+                    className={cn(
+                      'flex flex-col items-center gap-1 p-1.5 rounded-none border transition-colors cursor-pointer',
                       framingTab === 'stage'
                         ? 'border-cyan-400/80 bg-cyan-500/10'
                         : 'border-white/10 bg-white/[0.02] hover:border-white/25'
-                    }`}
+                    )}
                   >
                     <div
-                      className={`w-28 h-36 rounded-lg overflow-hidden border bg-[#060c1a] ${
+                      className={cn(
+                        'w-28 h-36 rounded-none overflow-hidden border bg-[#060c1a]',
                         getFactionTheme(frameStyle).borderClass
-                      }`}
+                      )}
                     >
                       {exprPath ? (
                         <img
@@ -620,127 +696,151 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
                 </div>
 
                 {/* Sliders + Presets */}
-                <div className="md:col-span-7 flex flex-col gap-2">
-                  <label className="flex flex-col gap-0.5">
+                <div className="md:col-span-7 flex flex-col gap-3">
+                  <div className="flex flex-col gap-1.5">
                     <div className="flex justify-between text-[10px] font-mono text-slate-300">
                       <span>Scale (Zoom)</span>
-                      <span className="text-cyan-300">{activeFraming.scale.toFixed(2)}x</span>
+                      <span className="text-cyan-300 tabular-nums">
+                        {activeFraming.scale.toFixed(2)}x
+                      </span>
                     </div>
-                    <input
-                      type="range"
-                      min={0.5}
-                      max={3.0}
-                      step={0.05}
-                      value={activeFraming.scale}
-                      onChange={(e) => setActiveFraming({ scale: Number(e.target.value) })}
-                      className="w-full accent-cyan-400 cursor-pointer"
+                    <Slider
+                      min={50}
+                      max={300}
+                      step={5}
+                      value={[Math.round(activeFraming.scale * 100)]}
+                      onValueChange={(val) => {
+                        const n = Array.isArray(val) ? val[0] : val;
+                        setActiveFraming({ scale: n / 100 });
+                      }}
                     />
-                  </label>
+                  </div>
 
-                  <div className="grid grid-cols-2 gap-2">
-                    <label className="flex flex-col gap-0.5">
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="flex flex-col gap-1.5">
                       <div className="flex justify-between text-[10px] font-mono text-slate-300">
                         <span>X Offset</span>
-                        <span className="text-cyan-300">{Math.round(activeFraming.offsetX)}%</span>
+                        <span className="text-cyan-300 tabular-nums">
+                          {Math.round(activeFraming.offsetX)}%
+                        </span>
                       </div>
-                      <input
-                        type="range"
+                      <Slider
                         min={-100}
                         max={100}
                         step={1}
-                        value={Math.round(activeFraming.offsetX)}
-                        onChange={(e) => setActiveFraming({ offsetX: Number(e.target.value) })}
-                        className="w-full accent-cyan-400 cursor-pointer"
+                        value={[Math.round(activeFraming.offsetX)]}
+                        onValueChange={(val) => {
+                          const n = Array.isArray(val) ? val[0] : val;
+                          setActiveFraming({ offsetX: n });
+                        }}
                       />
-                    </label>
+                    </div>
 
-                    <label className="flex flex-col gap-0.5">
+                    <div className="flex flex-col gap-1.5">
                       <div className="flex justify-between text-[10px] font-mono text-slate-300">
                         <span>Y Offset</span>
-                        <span className="text-cyan-300">{Math.round(activeFraming.offsetY)}%</span>
+                        <span className="text-cyan-300 tabular-nums">
+                          {Math.round(activeFraming.offsetY)}%
+                        </span>
                       </div>
-                      <input
-                        type="range"
+                      <Slider
                         min={-100}
                         max={100}
                         step={1}
-                        value={Math.round(activeFraming.offsetY)}
-                        onChange={(e) => setActiveFraming({ offsetY: Number(e.target.value) })}
-                        className="w-full accent-cyan-400 cursor-pointer"
+                        value={[Math.round(activeFraming.offsetY)]}
+                        onValueChange={(val) => {
+                          const n = Array.isArray(val) ? val[0] : val;
+                          setActiveFraming({ offsetY: n });
+                        }}
                       />
-                    </label>
+                    </div>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                    <button
+                    <Button
                       type="button"
+                      size="xs"
+                      variant="outline"
                       onClick={() => setActiveFraming({ flipX: !activeFraming.flipX })}
-                      className={`px-2.5 py-1 rounded-lg border text-[10px] font-mono font-bold uppercase cursor-pointer ${
+                      className={cn(
+                        'font-mono text-[10px] font-bold uppercase cursor-pointer',
                         activeFraming.flipX
-                          ? 'bg-amber-400/20 border-amber-400/65 text-amber-200'
+                          ? 'bg-amber-400/20 border-amber-400/65 text-amber-200 hover:bg-amber-400/30'
                           : 'bg-white/5 border-white/15 text-slate-300 hover:bg-white/10'
-                      }`}
+                      )}
                     >
-                      ⇄ Flip {activeFraming.flipX ? 'ON' : 'OFF'}
-                    </button>
+                      <FlipHorizontal2 className="size-3" />
+                      <span>Flip {activeFraming.flipX ? 'ON' : 'OFF'}</span>
+                    </Button>
 
                     {framingTab === 'comms' ? (
                       <>
-                        <button
+                        <Button
                           type="button"
+                          size="xs"
+                          variant="outline"
                           onClick={() =>
                             setActiveFraming({ scale: 1.9, offsetX: 0, offsetY: 34 })
                           }
-                          className="px-2 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/40 text-emerald-200 text-[10px] font-mono cursor-pointer"
+                          className="bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-400/40 text-emerald-200 font-mono text-[10px] cursor-pointer"
                         >
                           Full-Body → Headshot
-                        </button>
-                        <button
+                        </Button>
+                        <Button
                           type="button"
+                          size="xs"
+                          variant="outline"
                           onClick={() =>
                             setActiveFraming({ scale: 1.35, offsetX: 0, offsetY: 16 })
                           }
-                          className="px-2 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/15 text-slate-200 text-[10px] font-mono cursor-pointer"
+                          className="bg-white/5 hover:bg-white/10 border-white/15 text-slate-200 font-mono text-[10px] cursor-pointer"
                         >
                           Chest Bust
-                        </button>
+                        </Button>
                       </>
                     ) : (
                       <>
-                        <button
+                        <Button
                           type="button"
+                          size="xs"
+                          variant="outline"
                           onClick={() =>
                             setActiveFraming({ scale: 1.15, offsetX: 0, offsetY: 8 })
                           }
-                          className="px-2 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/40 text-cyan-200 text-[10px] font-mono cursor-pointer"
+                          className="bg-cyan-500/15 hover:bg-cyan-500/25 border-cyan-400/40 text-cyan-200 font-mono text-[10px] cursor-pointer"
                         >
                           3/4 Standing
-                        </button>
-                        <button
+                        </Button>
+                        <Button
                           type="button"
+                          size="xs"
+                          variant="outline"
                           onClick={() =>
                             setActiveFraming({ scale: 1.45, offsetX: 0, offsetY: 22 })
                           }
-                          className="px-2 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/15 text-slate-200 text-[10px] font-mono cursor-pointer"
+                          className="bg-white/5 hover:bg-white/10 border-white/15 text-slate-200 font-mono text-[10px] cursor-pointer"
                         >
                           Dramatic Close-Up
-                        </button>
+                        </Button>
                       </>
                     )}
 
-                    <button
+                    <Button
                       type="button"
+                      size="xs"
+                      variant="outline"
                       onClick={() => setActiveFraming(defaultSpriteFraming(false))}
-                      className="px-2 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/15 text-slate-400 text-[10px] font-mono cursor-pointer"
+                      className="bg-white/5 hover:bg-white/10 border-white/15 text-slate-400 font-mono text-[10px] cursor-pointer"
                     >
-                      Reset
-                    </button>
+                      <RotateCcw className="size-3" />
+                      <span>Reset</span>
+                    </Button>
                   </div>
                 </div>
               </div>
             </div>
 
-            <div className="pt-2 border-t border-white/[0.06]">
+            <div className="pt-2 border-t border-white/[0.08]">
               <AssetDropzone
                 category="portrait"
                 compact
@@ -748,7 +848,7 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
                 onUploaded={(uploaded) => {
                   if (uploaded[0]) {
                     setExprPath(uploaded[0].filePath);
-                    setMsg(`Uploaded portrait "${uploaded[0].label}" — click Upsert Expr to assign.`);
+                    setMsg(`Uploaded portrait "${uploaded[0].label}" — click Save Expr to assign.`);
                   }
                   onMediaRefresh();
                 }}
@@ -758,23 +858,28 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
         )}
 
         {/* Voice Audio Library (.ogg / .opus) */}
-        <section className="glass-panel rounded-2xl p-4 flex flex-col gap-3">
+        <section className="bg-[#070c18]/92 border border-white/12 rounded-none p-4 flex flex-col gap-3">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] pb-2">
             <div>
               <h3 className="font-display text-sm font-bold uppercase tracking-wider text-purple-300">
-                Voice &amp; Audio Registry ({voiceAssets.length} uploaded · {media.audioFiles.length} bundled)
+                Voice &amp; Audio Registry ({voiceAssets.length} uploaded · {media.audioFiles.length}{' '}
+                bundled)
               </h3>
               <p className="text-[10px] font-mono text-slate-400">
-                Batch drop .ogg / .opus / .wav / .mp3 voice clips and audition clean or with tactical radio squelch.
+                Batch drop .ogg / .opus / .wav / .mp3 voice clips and audition clean or with
+                tactical radio squelch.
               </p>
             </div>
-            <button
+            <Button
               type="button"
+              size="xs"
+              variant="outline"
               onClick={() => setPickerOpen('voice')}
-              className="px-3 py-1.5 rounded-lg bg-purple-500/20 hover:bg-purple-500/30 border border-purple-400/45 text-purple-200 text-[10px] font-mono font-bold uppercase cursor-pointer"
+              className="bg-purple-500/20 hover:bg-purple-500/30 border-purple-400/45 text-purple-200 font-mono text-[10px] font-bold uppercase cursor-pointer"
             >
-              Open Media Library
-            </button>
+              <FolderOpen className="size-3" />
+              <span>Open Media Library</span>
+            </Button>
           </div>
 
           <AssetDropzone
@@ -788,100 +893,116 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
             }}
           />
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-48 overflow-y-auto pr-1">
-            {voiceAssets.map((asset) => (
-              <div
-                key={`reg-${asset.id}`}
-                className="px-3 py-2 rounded-lg bg-[#040814]/85 border border-purple-400/25 flex items-center justify-between gap-2"
-              >
-                <div className="min-w-0">
-                  <div className="font-display text-xs font-bold text-white truncate">
-                    {asset.label}
+          <ScrollArea className="max-h-52 pr-1">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {voiceAssets.map((asset) => (
+                <div
+                  key={`reg-${asset.id}`}
+                  className="px-3 py-2 rounded-none bg-[#040814]/88 border border-purple-400/25 flex items-center justify-between gap-2"
+                >
+                  <div className="min-w-0">
+                    <div className="font-display text-xs font-bold text-white truncate">
+                      {asset.label}
+                    </div>
+                    <div className="font-mono text-[10px] text-slate-400 truncate">
+                      {asset.durationMs ? `${(asset.durationMs / 1000).toFixed(1)}s · ` : ''}
+                      {asset.filePath}
+                    </div>
                   </div>
-                  <div className="font-mono text-[10px] text-slate-400 truncate">
-                    {asset.durationMs ? `${(asset.durationMs / 1000).toFixed(1)}s · ` : ''}
-                    {asset.filePath}
+                  <div className="flex items-center gap-1 shrink-0">
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="outline"
+                      onClick={() =>
+                        narrativeAudio.playVoiceLine({
+                          audioPath: asset.filePath,
+                          dialogueText: asset.label,
+                          radioFilter: false,
+                        })
+                      }
+                      className="h-6 px-2 bg-cyan-500/18 hover:bg-cyan-500/30 border-cyan-400/40 text-cyan-200 font-mono text-[10px] cursor-pointer"
+                    >
+                      <Volume2 className="size-2.5" />
+                      <span>Clean</span>
+                    </Button>
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="outline"
+                      onClick={() =>
+                        narrativeAudio.playVoiceLine({
+                          audioPath: asset.filePath,
+                          dialogueText: asset.label,
+                          radioFilter: true,
+                        })
+                      }
+                      className="h-6 px-2 bg-amber-500/18 hover:bg-amber-500/30 border-amber-400/40 text-amber-200 font-mono text-[10px] cursor-pointer"
+                    >
+                      <Radio className="size-2.5" />
+                      <span>Radio</span>
+                    </Button>
                   </div>
                 </div>
-                <div className="flex items-center gap-1 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      narrativeAudio.playVoiceLine({
-                        audioPath: asset.filePath,
-                        dialogueText: asset.label,
-                        radioFilter: false,
-                      })
-                    }
-                    className="px-2 py-0.5 rounded bg-cyan-500/20 border border-cyan-400/40 text-cyan-200 text-[10px] font-mono cursor-pointer"
-                  >
-                    Clean
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      narrativeAudio.playVoiceLine({
-                        audioPath: asset.filePath,
-                        dialogueText: asset.label,
-                        radioFilter: true,
-                      })
-                    }
-                    className="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-amber-200 text-[10px] font-mono cursor-pointer"
-                  >
-                    Radio
-                  </button>
+              ))}
+              {media.audioFiles.map((file) => (
+                <div
+                  key={file}
+                  className="px-3 py-2 rounded-none bg-[#040814]/85 border border-white/10 flex items-center justify-between gap-2"
+                >
+                  <span className="font-mono text-[11px] text-slate-200 truncate">{file}</span>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="outline"
+                      onClick={() =>
+                        narrativeAudio.playVoiceLine({
+                          audioPath: file,
+                          dialogueText: file,
+                          radioFilter: false,
+                        })
+                      }
+                      className="h-6 px-2 bg-cyan-500/18 hover:bg-cyan-500/30 border-cyan-400/40 text-cyan-200 font-mono text-[10px] cursor-pointer"
+                    >
+                      <Volume2 className="size-2.5" />
+                      <span>Clean</span>
+                    </Button>
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="outline"
+                      onClick={() =>
+                        narrativeAudio.playVoiceLine({
+                          audioPath: file,
+                          dialogueText: file,
+                          radioFilter: true,
+                        })
+                      }
+                      className="h-6 px-2 bg-amber-500/18 hover:bg-amber-500/30 border-amber-400/40 text-amber-200 font-mono text-[10px] cursor-pointer"
+                    >
+                      <Radio className="size-2.5" />
+                      <span>Radio</span>
+                    </Button>
+                  </div>
                 </div>
-              </div>
-            ))}
-            {media.audioFiles.map((file) => (
-              <div
-                key={file}
-                className="px-3 py-2 rounded-lg bg-[#040814]/80 border border-white/10 flex items-center justify-between gap-2"
-              >
-                <span className="font-mono text-[11px] text-slate-200 truncate">{file}</span>
-                <div className="flex items-center gap-1 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      narrativeAudio.playVoiceLine({
-                        audioPath: file,
-                        dialogueText: file,
-                        radioFilter: false,
-                      })
-                    }
-                    className="px-2 py-0.5 rounded bg-cyan-500/20 border border-cyan-400/40 text-cyan-200 text-[10px] font-mono cursor-pointer"
-                  >
-                    Clean
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      narrativeAudio.playVoiceLine({
-                        audioPath: file,
-                        dialogueText: file,
-                        radioFilter: true,
-                      })
-                    }
-                    className="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-amber-200 text-[10px] font-mono cursor-pointer"
-                  >
-                    Radio
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          </ScrollArea>
         </section>
       </div>
 
       <MediaPickerModal
         open={pickerOpen !== null}
         initialCategory={pickerOpen || 'portrait'}
-        title={pickerOpen === 'portrait' ? 'Choose Character Portrait Sprite' : 'Browse Voice Clips'}
+        title={
+          pickerOpen === 'portrait' ? 'Choose Character Portrait Sprite' : 'Browse Voice Clips'
+        }
         currentValue={pickerOpen === 'portrait' ? exprPath : undefined}
         onSelect={(asset) => {
           if (pickerOpen === 'portrait') {
             setExprPath(asset.filePath);
-            setMsg(`Selected portrait "${asset.label}" — click Upsert Expr to save.`);
+            setMsg(`Selected portrait "${asset.label}" — click Save Expr to save.`);
           } else {
             narrativeAudio.playVoiceLine({
               audioPath: asset.filePath,

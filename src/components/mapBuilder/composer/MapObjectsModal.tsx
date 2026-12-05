@@ -1,11 +1,18 @@
 // src/components/mapBuilder/composer/MapObjectsModal.tsx
 import React, { useMemo } from 'react';
+import { Plus, Trash2 } from 'lucide-react';
 import { ARENA_SEAT_COLORS } from '../../../config/arenaSeats';
 import { ENV_OBJECT_TYPE_META, EnvBlueprint } from '../../../services/envService';
+import { cn } from '@/lib/utils';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { FloatingWindow } from '../../common/FloatingWindow';
-import { GlassSelect, GlassSelectOption } from '../../common/GlassSelect';
-import { IconPlus, IconTrash } from '../../common/TacticalIcons';
+import { MapBuilderSelect, MapBuilderSelectItem } from '../MapBuilderSelect';
 import { EditorPlacement } from './composerTypes';
+
+const NO_PARENT_SENTINEL = '__independent__';
 
 export interface MapObjectsModalProps {
   isOpen: boolean;
@@ -42,7 +49,7 @@ export const MapObjectsModal: React.FC<MapObjectsModalProps> = ({
   onPatchPlacement,
   onRemovePlacement,
 }) => {
-  const blueprintOptions = useMemo<GlassSelectOption[]>(() => {
+  const blueprintOptions = useMemo<MapBuilderSelectItem[]>(() => {
     return blueprints.map((bp) => {
       const meta = ENV_OBJECT_TYPE_META[bp.objectType];
       return {
@@ -56,7 +63,7 @@ export const MapObjectsModal: React.FC<MapObjectsModalProps> = ({
     });
   }, [blueprints]);
 
-  const placedObjectOptions = useMemo<GlassSelectOption[]>(() => {
+  const placedObjectOptions = useMemo<MapBuilderSelectItem[]>(() => {
     return placements.map((p, idx) => {
       const bp = bpById.get(p.blueprintId);
       const meta = bp ? ENV_OBJECT_TYPE_META[bp.objectType] : null;
@@ -79,6 +86,18 @@ export const MapObjectsModal: React.FC<MapObjectsModalProps> = ({
     });
   }, [placements, bpById]);
 
+  const seatOptions = useMemo<MapBuilderSelectItem[]>(
+    () =>
+      [0, 1, 2, 3].map((sIdx) => ({
+        value: String(sIdx),
+        label: `Seat ${sIdx + 1} (S${sIdx + 1})`,
+        dotColor: ARENA_SEAT_COLORS[sIdx],
+        badge: `S${sIdx + 1}`,
+        badgeColor: ARENA_SEAT_COLORS[sIdx],
+      })),
+    []
+  );
+
   const selected = selectedIdx !== null ? placements[selectedIdx] ?? null : null;
   const selectedBp = selected ? bpById.get(selected.blueprintId) ?? null : null;
   const selectedMeta = selectedBp ? ENV_OBJECT_TYPE_META[selectedBp.objectType] : null;
@@ -86,10 +105,30 @@ export const MapObjectsModal: React.FC<MapObjectsModalProps> = ({
   const brushBp = brushBlueprintId !== null ? bpById.get(brushBlueprintId) ?? null : null;
   const brushMeta = brushBp ? ENV_OBJECT_TYPE_META[brushBp.objectType] : null;
 
+  const parentOptions = useMemo<MapBuilderSelectItem[]>(() => {
+    const opts: MapBuilderSelectItem[] = [
+      { value: NO_PARENT_SENTINEL, label: 'Independent (No Parent)' },
+    ];
+    placements.forEach((other, oIdx) => {
+      if (oIdx === selectedIdx) return;
+      const obp = bpById.get(other.blueprintId);
+      if (obp?.objectType === 'command_base') return;
+      const ometa = obp ? ENV_OBJECT_TYPE_META[obp.objectType] : null;
+      opts.push({
+        value: other.localKey,
+        label: `Orbit #${oIdx + 1}: ${obp?.name || `BP #${other.blueprintId}`}`,
+        dotColor: ometa?.color,
+        badge: ometa?.short,
+        badgeColor: ometa?.color,
+      });
+    });
+    return opts;
+  }, [placements, selectedIdx, bpById]);
+
   const accentColor = selectedMeta?.color || brushMeta?.color || '#38bdf8';
 
   const inputClass =
-    'w-full px-2 py-1 rounded-lg bg-[#040814]/85 border border-white/10 focus:border-cyan-400/60 focus:outline-none text-slate-100 font-mono text-xs transition';
+    'h-7 w-full px-2 bg-[#040814]/95 border-white/12 focus-visible:border-cyan-400/70 text-slate-100 font-mono text-xs tabular-nums';
 
   return (
     <FloatingWindow
@@ -97,19 +136,21 @@ export const MapObjectsModal: React.FC<MapObjectsModalProps> = ({
       subtitle={`${placements.length} placed on arena`}
       badge={
         selectedMeta ? (
-          <span
-            className="px-1.5 py-0.5 rounded bg-[#040814]/90 border border-white/10 text-[9px] font-mono font-bold uppercase shrink-0"
+          <Badge
+            variant="outline"
+            className="h-4 px-1.5 py-0 text-[9px] font-mono font-bold uppercase bg-[#040814]/90 border-white/12 shrink-0"
             style={{ color: selectedMeta.color }}
           >
             {selectedMeta.short}
-          </span>
+          </Badge>
         ) : brushMeta ? (
-          <span
-            className="px-1.5 py-0.5 rounded bg-[#040814]/90 border border-white/10 text-[9px] font-mono font-bold uppercase shrink-0"
+          <Badge
+            variant="outline"
+            className="h-4 px-1.5 py-0 text-[9px] font-mono font-bold uppercase bg-[#040814]/90 border-white/12 shrink-0"
             style={{ color: brushMeta.color }}
           >
             {brushMeta.short}
-          </span>
+          </Badge>
         ) : undefined
       }
       accentColor={accentColor}
@@ -124,14 +165,16 @@ export const MapObjectsModal: React.FC<MapObjectsModalProps> = ({
       maxHeightClass="max-h-[calc(100%-32px)]"
       footer={
         selected && selectedIdx !== null ? (
-          <button
+          <Button
             type="button"
+            size="sm"
+            variant="outline"
             onClick={() => onRemovePlacement(selectedIdx)}
-            className="w-full inline-flex items-center justify-center gap-1.5 py-1.5 rounded-lg bg-rose-500/12 hover:bg-rose-500/25 border border-rose-500/35 text-rose-300 font-mono font-bold text-[11px] uppercase tracking-wider cursor-pointer transition"
+            className="w-full bg-rose-500/12 hover:bg-rose-500/25 border-rose-500/35 text-rose-300 font-mono font-bold text-[11px] uppercase tracking-wider cursor-pointer"
           >
-            <IconTrash size={12} />
+            <Trash2 className="size-3.5" />
             <span>Remove Object #{selectedIdx + 1}</span>
-          </button>
+          </Button>
         ) : undefined
       }
     >
@@ -139,44 +182,47 @@ export const MapObjectsModal: React.FC<MapObjectsModalProps> = ({
         {/* Section 1: Placement Blueprint Brush */}
         <div className="flex flex-col gap-1.5">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">
+            <Label className="text-[10px] font-mono uppercase tracking-wider text-slate-400 font-bold">
               Placement Blueprint
-            </span>
+            </Label>
             <span className="text-[9px] text-slate-500">Click arena to place</span>
           </div>
 
           <div className="flex items-center gap-1.5">
-            <GlassSelect
-              value={brushBlueprintId !== null ? String(brushBlueprintId) : ''}
-              options={blueprintOptions}
-              onChange={(val) => onChangeBrushBlueprintId(Number(val))}
-              placeholder="Choose blueprint..."
-              emptyText="No blueprints yet — create one in Tab 1"
-              disabled={blueprints.length === 0}
-              accent="amber"
-              size="sm"
-              className="flex-1 min-w-0"
-              title="Object blueprint used for click-to-place and Add Object"
-            />
-            <button
+            <div className="flex-1 min-w-0">
+              <MapBuilderSelect
+                value={brushBlueprintId !== null ? String(brushBlueprintId) : ''}
+                options={blueprintOptions}
+                onValueChange={(val) => onChangeBrushBlueprintId(Number(val))}
+                ariaLabel="Placement Blueprint"
+                placeholder="Choose blueprint..."
+                emptyText="No blueprints yet — create one in Tab 1"
+                disabled={blueprints.length === 0}
+                title="Object blueprint used for click-to-place and Add Object"
+                triggerClassName="border-amber-400/35"
+              />
+            </div>
+            <Button
               type="button"
+              size="sm"
+              variant="outline"
               disabled={brushBlueprintId === null}
               onClick={onAddObject}
-              className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg bg-cyan-500/18 hover:bg-cyan-500/30 border border-cyan-400/45 text-cyan-200 font-display text-[11px] font-bold uppercase tracking-[0.06em] cursor-pointer disabled:opacity-40 transition shrink-0"
+              className="h-8 px-2.5 bg-cyan-500/18 hover:bg-cyan-500/30 border-cyan-400/45 text-cyan-200 font-display text-[11px] font-bold uppercase tracking-[0.06em] cursor-pointer shrink-0"
               title={brushBp ? `Place ${brushBp.name} on arena` : 'Select a blueprint first'}
             >
-              <IconPlus size={12} />
+              <Plus className="size-3.5" />
               <span>Add</span>
-            </button>
+            </Button>
           </div>
         </div>
 
         {/* Section 2: Placed Objects Dropdown (Two-Way Canvas Sync) */}
         <div className="flex flex-col gap-1.5 pt-3 border-t border-white/[0.08]">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">
+            <Label className="text-[10px] font-mono uppercase tracking-wider text-slate-400 font-bold">
               Placed Objects ({placements.length})
-            </span>
+            </Label>
             {selectedIdx !== null && (
               <button
                 type="button"
@@ -188,31 +234,31 @@ export const MapObjectsModal: React.FC<MapObjectsModalProps> = ({
             )}
           </div>
 
-          <GlassSelect
+          <MapBuilderSelect
             value={selectedIdx !== null ? String(selectedIdx) : ''}
             options={placedObjectOptions}
-            onChange={(val) => {
+            onValueChange={(val) => {
               const idx = Number(val);
               if (Number.isInteger(idx) && idx >= 0 && idx < placements.length) {
                 onSelectIdx(idx);
               }
             }}
+            ariaLabel="Select Placed Map Object"
             placeholder="Select a placed object..."
             emptyText="No objects placed on this map yet"
-            accent="cyan"
-            size="sm"
-            className="w-full"
             title="Select a placed object on the map"
+            triggerClassName="border-cyan-400/35"
           />
         </div>
 
         {/* Section 3: Selected Placement Inspector */}
         <div className="pt-3 border-t border-white/[0.08] flex flex-col gap-3">
           {!selected || selectedIdx === null ? (
-            <div className="p-3 rounded-xl glass-recessed text-[11px] font-sans text-slate-400 leading-relaxed">
-              Select a placed object from <span className="text-slate-200 font-semibold">Placed Objects</span>{' '}
-              above or click one on the arena canvas to adjust its coordinates, scale, drift, or
-              orbital parent link.
+            <div className="p-3 rounded-none bg-[#040814]/85 border border-white/[0.08] text-[11px] font-sans text-slate-400 leading-relaxed">
+              Select a placed object from{' '}
+              <span className="text-slate-200 font-semibold">Placed Objects</span> above or click
+              one on the arena canvas to adjust its coordinates, scale, drift, or orbital parent
+              link.
             </div>
           ) : (
             <>
@@ -231,9 +277,9 @@ export const MapObjectsModal: React.FC<MapObjectsModalProps> = ({
               </div>
 
               <div className="grid grid-cols-2 gap-2">
-                <label className="flex flex-col gap-1">
-                  <span className="text-[10px] text-slate-500">Pos X</span>
-                  <input
+                <div className="flex flex-col gap-1">
+                  <Label className="text-[10px] font-mono text-slate-500">Pos X</Label>
+                  <Input
                     type="number"
                     value={Math.round(selected.posX)}
                     onChange={(e) =>
@@ -241,10 +287,10 @@ export const MapObjectsModal: React.FC<MapObjectsModalProps> = ({
                     }
                     className={inputClass}
                   />
-                </label>
-                <label className="flex flex-col gap-1">
-                  <span className="text-[10px] text-slate-500">Pos Y</span>
-                  <input
+                </div>
+                <div className="flex flex-col gap-1">
+                  <Label className="text-[10px] font-mono text-slate-500">Pos Y</Label>
+                  <Input
                     type="number"
                     value={Math.round(selected.posY)}
                     onChange={(e) =>
@@ -252,51 +298,46 @@ export const MapObjectsModal: React.FC<MapObjectsModalProps> = ({
                     }
                     className={inputClass}
                   />
-                </label>
+                </div>
               </div>
 
               {selectedBp?.objectType === 'command_base' ? (
                 <div className="flex flex-col gap-2.5">
                   <div className="flex flex-col gap-1">
-                    <span className="text-[10px] font-bold uppercase text-cyan-300">
+                    <Label className="text-[10px] font-mono font-bold uppercase text-cyan-300">
                       Assigned Commander Seat
-                    </span>
-                    <GlassSelect
+                    </Label>
+                    <MapBuilderSelect
                       value={String(selected.seatIndex ?? 0)}
-                      options={[0, 1, 2, 3].map((sIdx) => ({
-                        value: String(sIdx),
-                        label: `Seat ${sIdx + 1} (S${sIdx + 1})`,
-                        dotColor: ARENA_SEAT_COLORS[sIdx],
-                        badge: `S${sIdx + 1}`,
-                        badgeColor: ARENA_SEAT_COLORS[sIdx],
-                      }))}
-                      onChange={(val) => {
+                      options={seatOptions}
+                      onValueChange={(val) => {
                         const sIdx = Number(val);
                         if (Number.isInteger(sIdx) && sIdx >= 0 && sIdx < 4) {
                           onPatchPlacement(selectedIdx, { seatIndex: sIdx });
                         }
                       }}
-                      accent="cyan"
-                      size="sm"
-                      className="w-full"
+                      ariaLabel="Assigned Commander Seat"
                       title="Assign which player/commander seat owns this Command Base"
+                      triggerClassName="border-cyan-400/35"
                     />
                   </div>
 
-                  <label className="flex flex-col gap-1">
-                    <span className="text-[10px] text-slate-500">Orientation Angle (rad)</span>
-                    <input
+                  <div className="flex flex-col gap-1">
+                    <Label className="text-[10px] font-mono text-slate-500">
+                      Orientation Angle (rad)
+                    </Label>
+                    <Input
                       type="number"
-                      step="0.1"
+                      step={0.1}
                       value={Number(selected.angle.toFixed(2))}
                       onChange={(e) =>
                         onPatchPlacement(selectedIdx, { angle: Number(e.target.value) || 0 })
                       }
                       className={inputClass}
                     />
-                  </label>
+                  </div>
 
-                  <div className="p-2 rounded-lg bg-cyan-500/8 border border-cyan-400/20 text-[10px] font-sans text-slate-300 leading-relaxed">
+                  <div className="p-2.5 rounded-none bg-cyan-500/8 border border-cyan-400/25 text-[10px] font-sans text-slate-300 leading-relaxed">
                     <strong className="text-cyan-200">Locked Aesthetic Preset:</strong> Uniform
                     hitbox, vitals &amp; offload radius in Base Defense. Also defines the spawn
                     anchor for <strong className="text-amber-200">Flagship Battle</strong>.
@@ -305,109 +346,93 @@ export const MapObjectsModal: React.FC<MapObjectsModalProps> = ({
               ) : (
                 <>
                   <div className="grid grid-cols-2 gap-2">
-                    <label className="flex flex-col gap-1">
-                      <span className="text-[10px] text-slate-500">Proportional Scale</span>
-                      <input
+                    <div className="flex flex-col gap-1">
+                      <Label className="text-[10px] font-mono text-slate-500">
+                        Proportional Scale
+                      </Label>
+                      <Input
                         type="number"
-                        step="0.05"
-                        min="0.2"
-                        max="4.0"
+                        step={0.05}
+                        min={0.2}
+                        max={4.0}
                         value={selected.scale}
                         onChange={(e) =>
                           onPatchPlacement(selectedIdx, {
                             scale: Math.max(0.2, Math.min(4.0, Number(e.target.value) || 1)),
                           })
                         }
-                        className={`${inputClass} text-sky-300`}
+                        className={cn(inputClass, 'text-sky-300')}
                       />
-                    </label>
-                    <label className="flex flex-col gap-1">
-                      <span className="text-[10px] text-slate-500">Angle (rad)</span>
-                      <input
+                    </div>
+                    <div className="flex flex-col gap-1">
+                      <Label className="text-[10px] font-mono text-slate-500">Angle (rad)</Label>
+                      <Input
                         type="number"
-                        step="0.1"
+                        step={0.1}
                         value={Number(selected.angle.toFixed(2))}
                         onChange={(e) =>
                           onPatchPlacement(selectedIdx, { angle: Number(e.target.value) || 0 })
                         }
                         className={inputClass}
                       />
-                    </label>
+                    </div>
                   </div>
 
                   <div className="grid grid-cols-2 gap-2">
-                    <label className="flex flex-col gap-1">
-                      <span className="text-[10px] text-slate-500">Drift Vel X</span>
-                      <input
+                    <div className="flex flex-col gap-1">
+                      <Label className="text-[10px] font-mono text-slate-500">Drift Vel X</Label>
+                      <Input
                         type="number"
-                        step="0.1"
+                        step={0.1}
                         value={selected.velX}
                         onChange={(e) =>
                           onPatchPlacement(selectedIdx, { velX: Number(e.target.value) || 0 })
                         }
                         className={inputClass}
                       />
-                    </label>
-                    <label className="flex flex-col gap-1">
-                      <span className="text-[10px] text-slate-500">Drift Vel Y</span>
-                      <input
+                    </div>
+                    <div className="flex flex-col gap-1">
+                      <Label className="text-[10px] font-mono text-slate-500">Drift Vel Y</Label>
+                      <Input
                         type="number"
-                        step="0.1"
+                        step={0.1}
                         value={selected.velY}
                         onChange={(e) =>
                           onPatchPlacement(selectedIdx, { velY: Number(e.target.value) || 0 })
                         }
                         className={inputClass}
                       />
-                    </label>
+                    </div>
                   </div>
 
                   {/* Orbital Parent Link */}
                   <div className="pt-2.5 border-t border-white/[0.08] flex flex-col gap-2">
-                    <span className="text-[10px] uppercase font-bold text-amber-300">
+                    <Label className="text-[10px] font-mono uppercase font-bold text-amber-300">
                       Orbital Moon Link
-                    </span>
-                    <GlassSelect
-                      value={selected.parentKey || ''}
-                      options={[
-                        { value: '', label: 'Independent (No Parent)' },
-                        ...placements
-                          .map((other, oIdx) => {
-                            if (oIdx === selectedIdx) return null;
-                            const obp = bpById.get(other.blueprintId);
-                            if (obp?.objectType === 'command_base') return null;
-                            const ometa = obp ? ENV_OBJECT_TYPE_META[obp.objectType] : null;
-                            return {
-                              value: other.localKey,
-                              label: `Orbit #${oIdx + 1}: ${obp?.name || `BP #${other.blueprintId}`}`,
-                              dotColor: ometa?.color,
-                              badge: ometa?.short,
-                              badgeColor: ometa?.color,
-                            };
-                          })
-                          .filter((opt): opt is NonNullable<typeof opt> => opt !== null),
-                      ]}
-                      onChange={(val) => {
-                        const key = val || null;
+                    </Label>
+                    <MapBuilderSelect
+                      value={selected.parentKey || NO_PARENT_SENTINEL}
+                      options={parentOptions}
+                      onValueChange={(val) => {
+                        const key = val === NO_PARENT_SENTINEL ? null : val;
                         onPatchPlacement(selectedIdx, {
                           parentKey: key,
                           orbitRadius: key ? Math.max(120, selected.orbitRadius || 220) : 0,
                           orbitSpeed: key ? selected.orbitSpeed || 0.005 : 0,
                         });
                       }}
-                      accent="amber"
-                      size="sm"
-                      className="w-full"
+                      ariaLabel="Orbital Parent Placement"
                       title="Attach to orbital parent placement"
+                      triggerClassName="border-amber-400/35"
                     />
 
                     {selected.parentKey && (
                       <div className="grid grid-cols-2 gap-2">
-                        <label className="flex flex-col gap-1">
-                          <span className="text-[10px] text-slate-500">Orbit R</span>
-                          <input
+                        <div className="flex flex-col gap-1">
+                          <Label className="text-[10px] font-mono text-slate-500">Orbit R</Label>
+                          <Input
                             type="number"
-                            min="60"
+                            min={60}
                             value={selected.orbitRadius}
                             onChange={(e) =>
                               onPatchPlacement(selectedIdx, {
@@ -416,12 +441,12 @@ export const MapObjectsModal: React.FC<MapObjectsModalProps> = ({
                             }
                             className={inputClass}
                           />
-                        </label>
-                        <label className="flex flex-col gap-1">
-                          <span className="text-[10px] text-slate-500">Orbit Spd</span>
-                          <input
+                        </div>
+                        <div className="flex flex-col gap-1">
+                          <Label className="text-[10px] font-mono text-slate-500">Orbit Spd</Label>
+                          <Input
                             type="number"
-                            step="0.001"
+                            step={0.001}
                             value={selected.orbitSpeed}
                             onChange={(e) =>
                               onPatchPlacement(selectedIdx, {
@@ -430,7 +455,7 @@ export const MapObjectsModal: React.FC<MapObjectsModalProps> = ({
                             }
                             className={inputClass}
                           />
-                        </label>
+                        </div>
                       </div>
                     )}
                   </div>

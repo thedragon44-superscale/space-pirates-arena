@@ -4,8 +4,21 @@
 // - Left & Right character portraits with active-speaker highlight vs listener dim/desaturation
 // - Faction frame styling, stage cues (shake/flash), typewriter text, click/Space advance, and Skip
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  FlipHorizontal2,
+  Radio,
+  SkipForward,
+  SlidersHorizontal,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
+import { useHotkeys } from 'react-hotkeys-hook';
 import { narrativeAudio } from '../../audio/narrativeAudio';
 import { spAudio } from '../../audio/spacePiratesAudio';
+import { useSettingsStore } from '../../config/settingsStore';
+import { useHideGlobalNav } from '../../config/shellStore';
 import {
   Cutscene,
   CutsceneBeat,
@@ -14,6 +27,18 @@ import {
   SpriteFraming,
 } from '../../services/campaignService';
 import { isMediaUrlPath, resolveNarrativeMediaUrl } from '../../utils/mediaUrl';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Label } from '@/components/ui/label';
+import { Slider } from '@/components/ui/slider';
+import { Switch } from '@/components/ui/switch';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from '@/components/ui/tooltip';
 import {
   buildSpriteTransformStyle,
   defaultSpriteFraming,
@@ -43,6 +68,8 @@ export const FullStageCutsceneOverlay: React.FC<FullStageCutsceneOverlayProps> =
   initialBeatIdx = 0,
   onUpdateBeatFraming,
 }) => {
+  useHideGlobalNav(true);
+
   const orderedBeats = useMemo<CutsceneBeat[]>(
     () => [...(cutscene.beats || [])].sort((a, b) => a.beatOrder - b.beatOrder),
     [cutscene.beats]
@@ -62,6 +89,8 @@ export const FullStageCutsceneOverlay: React.FC<FullStageCutsceneOverlayProps> =
   const [framingDockOpen, setFramingDockOpen] = useState<boolean>(Boolean(onUpdateBeatFraming));
   const [framingTargetSide, setFramingTargetSide] = useState<'left' | 'right'>('left');
   const playbackCancelRef = useRef<(() => void) | null>(null);
+  const audioMuted = useSettingsStore((s) => s.audioMuted);
+  const setSetting = useSettingsStore((s) => s.setSetting);
 
   const currentBeat = orderedBeats[beatIdx] || null;
   const fullText = currentBeat?.dialogueText || '';
@@ -182,23 +211,34 @@ export const FullStageCutsceneOverlay: React.FC<FullStageCutsceneOverlayProps> =
     [onComplete]
   );
 
-  // Keyboard controls: Space / Enter advances, Escape skips
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === ' ' || e.key === 'Enter') {
-        e.preventDefault();
-        e.stopPropagation();
-        handleAdvance();
-      } else if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        narrativeAudio.stop();
-        onComplete();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [handleAdvance, onComplete]);
+  // Keyboard controls: Space / Enter advances, Escape skips (capture phase prevents underlying listeners)
+  useHotkeys(
+    'space, enter',
+    (e) => {
+      e.stopPropagation();
+      handleAdvance();
+    },
+    {
+      preventDefault: true,
+      eventListenerOptions: { capture: true },
+      ignoreEventWhen: (e) => e.repeat,
+    }
+  );
+
+  useHotkeys(
+    'escape',
+    (e) => {
+      e.stopPropagation();
+      narrativeAudio.stop();
+      onComplete();
+    },
+    {
+      preventDefault: true,
+      enableOnFormTags: true,
+      eventListenerOptions: { capture: true },
+      ignoreEventWhen: (e) => e.repeat,
+    }
+  );
 
   if (!currentBeat) return null;
 
@@ -236,387 +276,501 @@ export const FullStageCutsceneOverlay: React.FC<FullStageCutsceneOverlayProps> =
   const resolvedBackdropImg = isImageBackdrop ? resolveNarrativeMediaUrl(backdropVal) : '';
 
   return (
-    <div
-      onClick={handleAdvance}
-      className="fixed inset-0 z-[80] flex flex-col justify-between overflow-hidden select-none cursor-pointer"
-      style={{
-        background: isImageBackdrop ? '#050811' : resolveBackdropStyle(backdropVal),
-      }}
-    >
-      {/* Optional custom image backdrop */}
-      {isImageBackdrop && resolvedBackdropImg && (
-        <img
-          src={resolvedBackdropImg}
-          alt=""
-          className="pointer-events-none absolute inset-0 w-full h-full object-cover opacity-55"
-        />
-      )}
-
-      {/* Dimmed vignette & subtle tactical scanlines */}
-      <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#03060f] via-[#040814]/55 to-[#03060f]/80" />
+    <TooltipProvider delay={150}>
       <div
-        className="pointer-events-none absolute inset-0 opacity-[0.07]"
+        onClick={handleAdvance}
+        className="fixed inset-0 z-[80] flex flex-col justify-between overflow-hidden select-none cursor-pointer"
         style={{
-          backgroundImage:
-            'repeating-linear-gradient(0deg, rgba(255,255,255,0.4) 0px, rgba(255,255,255,0.4) 1px, transparent 1px, transparent 4px)',
+          background: isImageBackdrop ? '#050811' : resolveBackdropStyle(backdropVal),
         }}
-      />
-
-      {/* Top Cutscene Header Bar */}
-      <header className="relative z-10 px-6 py-4 flex items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          {previewBadge && (
-            <span className="px-2.5 py-1 rounded-md bg-amber-500/20 border border-amber-400/50 text-amber-200 text-[10px] font-mono font-bold uppercase tracking-wider">
-              {previewBadge}
-            </span>
-          )}
-          <div>
-            <div className="text-[10px] font-mono uppercase tracking-[0.22em] text-cyan-300/85">
-              Tactical Transmission · Beat {beatIdx + 1} / {orderedBeats.length}
-            </div>
-            <h2 className="font-display text-lg sm:text-xl font-bold uppercase tracking-wider text-white">
-              {cutscene.title}
-            </h2>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
-          {onUpdateBeatFraming && (
-            <>
-              <button
-                type="button"
-                disabled={beatIdx <= 0}
-                onClick={() => setBeatIdx((b) => Math.max(0, b - 1))}
-                className="px-2.5 py-1.5 rounded-lg bg-white/[0.08] hover:bg-white/[0.16] disabled:opacity-35 border border-white/15 text-[11px] font-mono uppercase text-slate-200 cursor-pointer"
-              >
-                ◀ Beat
-              </button>
-              <button
-                type="button"
-                disabled={beatIdx >= orderedBeats.length - 1}
-                onClick={() => setBeatIdx((b) => Math.min(orderedBeats.length - 1, b + 1))}
-                className="px-2.5 py-1.5 rounded-lg bg-white/[0.08] hover:bg-white/[0.16] disabled:opacity-35 border border-white/15 text-[11px] font-mono uppercase text-slate-200 cursor-pointer"
-              >
-                Beat ▶
-              </button>
-              <button
-                type="button"
-                onClick={() => setFramingDockOpen((v) => !v)}
-                className={`px-3 py-1.5 rounded-lg border text-[11px] font-mono font-bold uppercase cursor-pointer transition ${
-                  framingDockOpen
-                    ? 'bg-amber-400 border-amber-300 text-slate-950'
-                    : 'bg-amber-500/20 border-amber-400/50 text-amber-200'
-                }`}
-              >
-                {framingDockOpen ? 'Hide Framing' : 'Sprite Framing'}
-              </button>
-            </>
-          )}
-          <button
-            type="button"
-            onClick={handleSkip}
-            className="px-4 py-1.5 rounded-lg bg-white/[0.08] hover:bg-white/[0.16] border border-white/15 text-xs font-mono font-bold uppercase tracking-wider text-slate-200 transition cursor-pointer"
-          >
-            Skip [Esc]
-          </button>
-        </div>
-      </header>
-
-      {/* Studio Live Preview Floating Sprite Framing Controls */}
-      {onUpdateBeatFraming && framingDockOpen && (
-        <div
-          onClick={(e) => e.stopPropagation()}
-          className="fixed top-20 right-6 z-[90] w-72 rounded-2xl bg-[#070c1a]/94 backdrop-blur-xl border-2 border-amber-400/55 p-3.5 shadow-2xl flex flex-col gap-2.5 cursor-default"
-        >
-          <div className="flex items-center justify-between border-b border-white/10 pb-2">
-            <span className="font-display text-xs font-bold uppercase tracking-wider text-amber-300">
-              Beat #{beatIdx + 1} Sprite Framing
-            </span>
-            <div className="inline-flex rounded-lg overflow-hidden border border-white/15 text-[10px] font-mono">
-              <button
-                type="button"
-                onClick={() => setFramingTargetSide('left')}
-                className={`px-2 py-0.5 uppercase cursor-pointer ${
-                  framingTargetSide === 'left'
-                    ? 'bg-emerald-400 text-slate-950 font-bold'
-                    : 'bg-white/5 text-slate-400'
-                }`}
-              >
-                Left
-              </button>
-              <button
-                type="button"
-                onClick={() => setFramingTargetSide('right')}
-                className={`px-2 py-0.5 uppercase cursor-pointer ${
-                  framingTargetSide === 'right'
-                    ? 'bg-cyan-400 text-slate-950 font-bold'
-                    : 'bg-white/5 text-slate-400'
-                }`}
-              >
-                Right
-              </button>
-            </div>
-          </div>
-
-          <label className="flex flex-col gap-1 text-[10px] font-mono text-slate-300">
-            <div className="flex justify-between">
-              <span>Scale</span>
-              <span className="text-cyan-300 font-bold">{activeEditFraming.scale.toFixed(2)}×</span>
-            </div>
-            <input
-              type="range"
-              min={0.5}
-              max={3.0}
-              step={0.05}
-              value={activeEditFraming.scale}
-              onChange={(e) => patchActiveFraming({ scale: Number(e.target.value) })}
-              className="w-full accent-amber-400 cursor-pointer"
-            />
-          </label>
-
-          <label className="flex flex-col gap-1 text-[10px] font-mono text-slate-300">
-            <div className="flex justify-between">
-              <span>X Offset</span>
-              <span className="text-cyan-300 font-bold">{Math.round(activeEditFraming.offsetX)}%</span>
-            </div>
-            <input
-              type="range"
-              min={-100}
-              max={100}
-              step={1}
-              value={activeEditFraming.offsetX}
-              onChange={(e) => patchActiveFraming({ offsetX: Number(e.target.value) })}
-              className="w-full accent-cyan-400 cursor-pointer"
-            />
-          </label>
-
-          <label className="flex flex-col gap-1 text-[10px] font-mono text-slate-300">
-            <div className="flex justify-between">
-              <span>Y Offset</span>
-              <span className="text-cyan-300 font-bold">{Math.round(activeEditFraming.offsetY)}%</span>
-            </div>
-            <input
-              type="range"
-              min={-100}
-              max={100}
-              step={1}
-              value={activeEditFraming.offsetY}
-              onChange={(e) => patchActiveFraming({ offsetY: Number(e.target.value) })}
-              className="w-full accent-cyan-400 cursor-pointer"
-            />
-          </label>
-
-          <div className="flex items-center justify-between gap-2 pt-1">
-            <button
-              type="button"
-              onClick={() => patchActiveFraming({ flipX: !activeEditFraming.flipX })}
-              className={`flex-1 py-1.5 rounded-lg border text-[10px] font-mono font-bold uppercase cursor-pointer transition ${
-                activeEditFraming.flipX
-                  ? 'bg-emerald-500/25 border-emerald-400/60 text-emerald-200'
-                  : 'bg-white/5 border-white/15 text-slate-300'
-              }`}
-            >
-              ⇄ Flip Horizontal: {activeEditFraming.flipX ? 'ON' : 'OFF'}
-            </button>
-          </div>
-
-          <div className="grid grid-cols-4 gap-1 pt-1 border-t border-white/10 text-[9px] font-mono">
-            <button
-              type="button"
-              onClick={() => patchActiveFraming({ scale: 1.0, offsetX: 0, offsetY: 0 })}
-              className="py-1 rounded bg-white/5 hover:bg-white/12 text-slate-200 cursor-pointer"
-            >
-              Bust
-            </button>
-            <button
-              type="button"
-              onClick={() => patchActiveFraming({ scale: 1.25, offsetX: 0, offsetY: 12 })}
-              className="py-1 rounded bg-white/5 hover:bg-white/12 text-slate-200 cursor-pointer"
-            >
-              3/4
-            </button>
-            <button
-              type="button"
-              onClick={() => patchActiveFraming({ scale: 1.75, offsetX: 0, offsetY: 28 })}
-              className="py-1 rounded bg-white/5 hover:bg-white/12 text-slate-200 cursor-pointer"
-            >
-              Close
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                patchActiveFraming(defaultSpriteFraming(framingTargetSide === 'right'))
-              }
-              className="py-1 rounded bg-rose-500/15 hover:bg-rose-500/25 text-rose-200 cursor-pointer"
-            >
-              Reset
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Center Dual-Portrait Stage */}
-      <div
-        className={`relative z-10 flex-1 flex items-end justify-center px-6 sm:px-14 pb-4 transition-transform duration-150 ${
-          shaking ? 'translate-x-1 -translate-y-0.5' : ''
-        }`}
       >
-        <div className="w-full max-w-5xl grid grid-cols-2 gap-8 sm:gap-16 items-end">
-          {/* LEFT STAGE SLOT */}
-          <div className="flex flex-col items-start">
-            {leftChar && (
-              <div
-                className={`relative w-52 sm:w-68 transition-all duration-300 ${
-                  activeSide === 'left'
-                    ? 'scale-105 opacity-100 brightness-105 saturate-110 -translate-y-2'
-                    : 'scale-95 opacity-55 brightness-50 saturate-50 translate-y-2'
-                }`}
-              >
-                <div
-                  className={`relative rounded-2xl overflow-hidden border-2 bg-[#070d1c]/90 ${leftTheme.borderClass}`}
-                  style={{
-                    boxShadow: activeSide === 'left' ? leftTheme.glowStyle : 'none',
-                  }}
-                >
-                  <div className={`h-1 w-full bg-gradient-to-r ${leftTheme.barGradient}`} />
-                  <div className="w-full aspect-[5/6] overflow-hidden bg-[#040814]">
-                    {leftPortrait ? (
-                      <img
-                        src={leftPortrait}
-                        alt={leftChar.name}
-                        className="w-full h-full object-cover object-top block"
-                        style={buildSpriteTransformStyle(leftFraming)}
-                        draggable={false}
-                      />
-                    ) : (
-                      <div className="w-full h-full flex items-center justify-center text-slate-500 font-mono text-xs">
-                        {leftChar.name}
-                      </div>
-                    )}
-                  </div>
-                  <div className="px-3 py-2 bg-[#050914]/92 border-t border-white/10 flex items-center justify-between gap-2">
-                    <span className={`font-display text-sm font-bold uppercase tracking-wide truncate ${leftTheme.nameClass}`}>
-                      {leftChar.name}
-                    </span>
-                    <span className={`px-1.5 py-0.5 rounded border text-[9px] font-mono uppercase ${leftTheme.badgeClass}`}>
-                      {currentBeat.leftExpression || 'neutral'}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
+        {/* Optional custom image backdrop */}
+        {isImageBackdrop && resolvedBackdropImg && (
+          <img
+            src={resolvedBackdropImg}
+            alt=""
+            className="pointer-events-none absolute inset-0 w-full h-full object-cover opacity-55"
+          />
+        )}
 
-          {/* RIGHT STAGE SLOT */}
-          <div className="flex flex-col items-end">
-            {rightChar && (
-              <div
-                className={`relative w-52 sm:w-68 transition-all duration-300 ${
-                  activeSide === 'right'
-                    ? 'scale-105 opacity-100 brightness-105 saturate-110 -translate-y-2'
-                    : 'scale-95 opacity-55 brightness-50 saturate-50 translate-y-2'
-                }`}
-              >
-                <div
-                  className={`relative rounded-2xl overflow-hidden border-2 bg-[#070d1c]/90 ${rightTheme.borderClass}`}
-                  style={{
-                    boxShadow: activeSide === 'right' ? rightTheme.glowStyle : 'none',
-                  }}
-                >
-                  <div className={`h-1 w-full bg-gradient-to-l ${rightTheme.barGradient}`} />
-                  <div className="w-full aspect-[5/6] overflow-hidden bg-[#040814]">
-                    {rightPortrait ? (
-                      <img
-                        src={rightPortrait}
-                        alt={rightChar.name}
-                        className="w-full h-full object-cover object-top block"
-                        style={buildSpriteTransformStyle(rightFraming)}
-                        draggable={false}
-                      />
-                    ) : (
-                      <div className="w-full h-full flex items-center justify-center text-slate-500 font-mono text-xs">
-                        {rightChar.name}
-                      </div>
-                    )}
-                  </div>
-                  <div className="px-3 py-2 bg-[#050914]/92 border-t border-white/10 flex items-center justify-between gap-2">
-                    <span className={`font-display text-sm font-bold uppercase tracking-wide truncate ${rightTheme.nameClass}`}>
-                      {rightChar.name}
-                    </span>
-                    <span className={`px-1.5 py-0.5 rounded border text-[9px] font-mono uppercase ${rightTheme.badgeClass}`}>
-                      {currentBeat.rightExpression || 'neutral'}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* Bottom Dialogue Box */}
-      <footer className="relative z-10 px-6 pb-7 pt-2">
+        {/* Dimmed vignette & subtle tactical scanlines */}
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#03060f] via-[#040814]/55 to-[#03060f]/80" />
         <div
-          className={`max-w-5xl mx-auto rounded-2xl bg-[#070b18]/94 backdrop-blur-xl border-2 ${activeTheme.borderClass} p-5 sm:p-6 shadow-2xl`}
-          style={{ boxShadow: activeTheme.glowStyle }}
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
-            <div className="flex items-center gap-2.5">
-              <span
-                className="w-2.5 h-2.5 rounded-full animate-pulse"
-                style={{ backgroundColor: activeTheme.accentHex }}
-              />
-              <span className={`font-display text-base sm:text-lg font-extrabold uppercase tracking-[0.12em] ${activeTheme.nameClass}`}>
-                {activeChar?.name || 'Command Relay'}
+          className="pointer-events-none absolute inset-0 opacity-[0.07]"
+          style={{
+            backgroundImage:
+              'repeating-linear-gradient(0deg, rgba(255,255,255,0.4) 0px, rgba(255,255,255,0.4) 1px, transparent 1px, transparent 4px)',
+          }}
+        />
+
+        {/* Top Cutscene Header Bar */}
+        <header className="relative z-10 px-6 py-4 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            {previewBadge && (
+              <Badge
+                variant="outline"
+                className="h-6 px-2.5 bg-amber-500/20 border-amber-400/50 text-amber-200 text-[10px] font-bold"
+              >
+                {previewBadge}
+              </Badge>
+            )}
+            <div>
+              <div className="text-[10px] font-mono uppercase tracking-[0.22em] text-cyan-300/85 tabular-nums">
+                Tactical Transmission · Beat {beatIdx + 1} / {orderedBeats.length}
+              </div>
+              <h2 className="font-display text-lg sm:text-xl font-bold uppercase tracking-wider text-white">
+                {cutscene.title}
+              </h2>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+            {onUpdateBeatFraming && (
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={beatIdx <= 0}
+                  onClick={() => setBeatIdx((b) => Math.max(0, b - 1))}
+                  className="bg-white/[0.08] hover:bg-white/[0.16] border-white/15 text-[11px] font-mono uppercase text-slate-200 cursor-pointer"
+                >
+                  <ChevronLeft className="size-3.5" />
+                  <span>Beat</span>
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={beatIdx >= orderedBeats.length - 1}
+                  onClick={() => setBeatIdx((b) => Math.min(orderedBeats.length - 1, b + 1))}
+                  className="bg-white/[0.08] hover:bg-white/[0.16] border-white/15 text-[11px] font-mono uppercase text-slate-200 cursor-pointer"
+                >
+                  <span>Beat</span>
+                  <ChevronRight className="size-3.5" />
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setFramingDockOpen((v) => !v)}
+                  className={`text-[11px] font-mono font-bold uppercase cursor-pointer ${
+                    framingDockOpen
+                      ? 'bg-amber-400 hover:bg-amber-300 border-amber-300 text-slate-950 hover:text-slate-950'
+                      : 'bg-amber-500/20 hover:bg-amber-500/30 border-amber-400/50 text-amber-200 hover:text-amber-100'
+                  }`}
+                >
+                  <SlidersHorizontal className="size-3.5" />
+                  <span>{framingDockOpen ? 'Hide Framing' : 'Sprite Framing'}</span>
+                </Button>
+              </>
+            )}
+
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon-sm"
+                    aria-label={audioMuted ? 'Unmute Cutscene Audio' : 'Mute Cutscene Audio'}
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      const nextMuted = !audioMuted;
+                      setSetting('audioMuted', nextMuted);
+                      if (nextMuted) {
+                        narrativeAudio.stop();
+                      }
+                    }}
+                    className={
+                      audioMuted
+                        ? 'bg-rose-500/18 hover:bg-rose-500/28 border-rose-400/50 text-rose-200 hover:text-rose-100 cursor-pointer'
+                        : 'bg-white/[0.08] hover:bg-white/[0.16] border-white/15 text-slate-200 hover:text-white cursor-pointer'
+                    }
+                  />
+                }
+              >
+                {audioMuted ? (
+                  <VolumeX className="size-3.5" />
+                ) : (
+                  <Volume2 className="size-3.5" />
+                )}
+              </TooltipTrigger>
+              <TooltipContent side="bottom" className="font-mono text-[10px]">
+                {audioMuted ? 'Audio: MUTED — Click to unmute' : 'Audio: ON — Click to mute'}
+              </TooltipContent>
+            </Tooltip>
+
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleSkip}
+              className="px-3.5 bg-white/[0.08] hover:bg-white/[0.16] border-white/15 text-xs font-mono font-bold uppercase tracking-wider text-slate-200 hover:text-white cursor-pointer"
+            >
+              <SkipForward className="size-3.5" />
+              <span>Skip [Esc]</span>
+            </Button>
+          </div>
+        </header>
+
+        {/* Studio Live Preview Floating Sprite Framing Controls */}
+        {onUpdateBeatFraming && framingDockOpen && (
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="fixed top-20 right-6 z-[90] w-72 rounded-none bg-[#070c1a]/96 border border-amber-400/55 p-3.5 shadow-[0_20px_50px_rgba(0,0,0,0.85)] flex flex-col gap-3 cursor-default"
+          >
+            <div className="flex items-center justify-between border-b border-white/10 pb-2">
+              <span className="font-display text-xs font-bold uppercase tracking-wider text-amber-300">
+                Beat #{beatIdx + 1} Sprite Framing
               </span>
-              <span className={`px-2 py-0.5 rounded border text-[10px] font-mono uppercase ${activeTheme.badgeClass}`}>
-                {activeTheme.label}
-              </span>
-              {stageCue.radioFilter && (
-                <span className="px-2 py-0.5 rounded bg-cyan-500/15 border border-cyan-400/35 text-cyan-200 text-[10px] font-mono uppercase">
-                  Subspace Comms
+              <ToggleGroup
+                multiple={false}
+                value={[framingTargetSide]}
+                onValueChange={(nextValues) => {
+                  if (nextValues.length === 0) return;
+                  const side = nextValues[0];
+                  if (side === 'left' || side === 'right') {
+                    setFramingTargetSide(side);
+                  }
+                }}
+                aria-label="Sprite Framing Side"
+                className="border border-white/15 bg-black/40 p-0.5"
+              >
+                <ToggleGroupItem
+                  value="left"
+                  size="xs"
+                  className="h-5 px-2 text-[9px] font-mono uppercase text-slate-400 hover:text-white data-pressed:bg-emerald-400 data-pressed:text-slate-950 data-pressed:font-bold"
+                >
+                  Left
+                </ToggleGroupItem>
+                <ToggleGroupItem
+                  value="right"
+                  size="xs"
+                  className="h-5 px-2 text-[9px] font-mono uppercase text-slate-400 hover:text-white data-pressed:bg-cyan-400 data-pressed:text-slate-950 data-pressed:font-bold"
+                >
+                  Right
+                </ToggleGroupItem>
+              </ToggleGroup>
+            </div>
+
+            <div className="flex flex-col gap-1.5 text-[10px] font-mono text-slate-300">
+              <div className="flex justify-between">
+                <Label className="text-[10px] font-mono text-slate-300">Scale</Label>
+                <span className="text-cyan-300 font-bold tabular-nums">
+                  {activeEditFraming.scale.toFixed(2)}×
                 </span>
+              </div>
+              <Slider
+                aria-label="Sprite Scale"
+                min={50}
+                max={300}
+                step={5}
+                value={Math.round(activeEditFraming.scale * 100)}
+                onValueChange={(val) => {
+                  const pct = Array.isArray(val) ? val[0] : val;
+                  patchActiveFraming({ scale: Number((pct / 100).toFixed(2)) });
+                }}
+              />
+            </div>
+
+            <div className="flex flex-col gap-1.5 text-[10px] font-mono text-slate-300">
+              <div className="flex justify-between">
+                <Label className="text-[10px] font-mono text-slate-300">X Offset</Label>
+                <span className="text-cyan-300 font-bold tabular-nums">
+                  {Math.round(activeEditFraming.offsetX)}%
+                </span>
+              </div>
+              <Slider
+                aria-label="Sprite X Offset"
+                min={-100}
+                max={100}
+                step={1}
+                value={Math.round(activeEditFraming.offsetX)}
+                onValueChange={(val) => {
+                  const next = Array.isArray(val) ? val[0] : val;
+                  patchActiveFraming({ offsetX: next });
+                }}
+              />
+            </div>
+
+            <div className="flex flex-col gap-1.5 text-[10px] font-mono text-slate-300">
+              <div className="flex justify-between">
+                <Label className="text-[10px] font-mono text-slate-300">Y Offset</Label>
+                <span className="text-cyan-300 font-bold tabular-nums">
+                  {Math.round(activeEditFraming.offsetY)}%
+                </span>
+              </div>
+              <Slider
+                aria-label="Sprite Y Offset"
+                min={-100}
+                max={100}
+                step={1}
+                value={Math.round(activeEditFraming.offsetY)}
+                onValueChange={(val) => {
+                  const next = Array.isArray(val) ? val[0] : val;
+                  patchActiveFraming({ offsetY: next });
+                }}
+              />
+            </div>
+
+            <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/10">
+              <Label
+                htmlFor="cutscene-framing-flipx"
+                className="text-[10px] font-mono uppercase text-slate-300 cursor-pointer"
+              >
+                <FlipHorizontal2 className="size-3 text-cyan-300" />
+                <span>Flip Horizontal</span>
+              </Label>
+              <Switch
+                id="cutscene-framing-flipx"
+                size="sm"
+                checked={activeEditFraming.flipX}
+                onCheckedChange={(checked) => patchActiveFraming({ flipX: checked })}
+              />
+            </div>
+
+            <div className="grid grid-cols-4 gap-1 pt-1 border-t border-white/10">
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                onClick={() => patchActiveFraming({ scale: 1.0, offsetX: 0, offsetY: 0 })}
+                className="h-6 px-1 bg-white/5 hover:bg-white/12 border-white/12 text-[9px] font-mono text-slate-200 cursor-pointer"
+              >
+                Bust
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                onClick={() => patchActiveFraming({ scale: 1.25, offsetX: 0, offsetY: 12 })}
+                className="h-6 px-1 bg-white/5 hover:bg-white/12 border-white/12 text-[9px] font-mono text-slate-200 cursor-pointer"
+              >
+                3/4
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                onClick={() => patchActiveFraming({ scale: 1.75, offsetX: 0, offsetY: 28 })}
+                className="h-6 px-1 bg-white/5 hover:bg-white/12 border-white/12 text-[9px] font-mono text-slate-200 cursor-pointer"
+              >
+                Close
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                size="xs"
+                onClick={() =>
+                  patchActiveFraming(defaultSpriteFraming(framingTargetSide === 'right'))
+                }
+                className="h-6 px-1 border border-rose-500/35 bg-rose-500/15 hover:bg-rose-500/25 text-[9px] font-mono text-rose-200 cursor-pointer"
+              >
+                Reset
+              </Button>
+            </div>
+          </div>
+        )}
+
+        {/* Center Dual-Portrait Stage */}
+        <div
+          className={`relative z-10 flex-1 flex items-end justify-center px-6 sm:px-14 pb-4 transition-transform duration-150 ${
+            shaking ? 'translate-x-1 -translate-y-0.5' : ''
+          }`}
+        >
+          <div className="w-full max-w-5xl grid grid-cols-2 gap-8 sm:gap-16 items-end">
+            {/* LEFT STAGE SLOT */}
+            <div className="flex flex-col items-start">
+              {leftChar && (
+                <div
+                  className={`relative w-52 sm:w-68 transition-[transform,opacity,filter] duration-300 ${
+                    activeSide === 'left'
+                      ? 'scale-105 opacity-100 brightness-105 saturate-110 -translate-y-2'
+                      : 'scale-95 opacity-55 brightness-50 saturate-50 translate-y-2'
+                  }`}
+                >
+                  <div
+                    className={`relative rounded-none overflow-hidden border-2 bg-[#070d1c]/94 ${leftTheme.borderClass}`}
+                    style={{
+                      boxShadow: activeSide === 'left' ? leftTheme.glowStyle : 'none',
+                    }}
+                  >
+                    <div className={`h-1 w-full bg-gradient-to-r ${leftTheme.barGradient}`} />
+                    <div className="w-full aspect-[5/6] overflow-hidden bg-[#040814]">
+                      {leftPortrait ? (
+                        <img
+                          src={leftPortrait}
+                          alt={leftChar.name}
+                          className="w-full h-full object-cover object-top block"
+                          style={buildSpriteTransformStyle(leftFraming)}
+                          draggable={false}
+                        />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center text-slate-500 font-mono text-xs">
+                          {leftChar.name}
+                        </div>
+                      )}
+                    </div>
+                    <div className="px-3 py-2 bg-[#050914]/95 border-t border-white/10 flex items-center justify-between gap-2">
+                      <span
+                        className={`font-display text-sm font-bold uppercase tracking-wide truncate ${leftTheme.nameClass}`}
+                      >
+                        {leftChar.name}
+                      </span>
+                      <Badge
+                        variant="outline"
+                        className={`h-4 px-1.5 py-0 text-[9px] ${leftTheme.badgeClass}`}
+                      >
+                        {currentBeat.leftExpression || 'neutral'}
+                      </Badge>
+                    </div>
+                  </div>
+                </div>
               )}
             </div>
 
-            {/* Beat progress dots */}
-            <div className="flex items-center gap-1.5">
-              {orderedBeats.map((b, i) => (
-                <span
-                  key={b.id || i}
-                  className={`h-1.5 rounded-full transition-all ${
-                    i === beatIdx
-                      ? 'w-5 bg-cyan-300'
-                      : i < beatIdx
-                      ? 'w-2 bg-emerald-400/70'
-                      : 'w-2 bg-white/20'
+            {/* RIGHT STAGE SLOT */}
+            <div className="flex flex-col items-end">
+              {rightChar && (
+                <div
+                  className={`relative w-52 sm:w-68 transition-[transform,opacity,filter] duration-300 ${
+                    activeSide === 'right'
+                      ? 'scale-105 opacity-100 brightness-105 saturate-110 -translate-y-2'
+                      : 'scale-95 opacity-55 brightness-50 saturate-50 translate-y-2'
                   }`}
-                />
-              ))}
+                >
+                  <div
+                    className={`relative rounded-none overflow-hidden border-2 bg-[#070d1c]/94 ${rightTheme.borderClass}`}
+                    style={{
+                      boxShadow: activeSide === 'right' ? rightTheme.glowStyle : 'none',
+                    }}
+                  >
+                    <div className={`h-1 w-full bg-gradient-to-l ${rightTheme.barGradient}`} />
+                    <div className="w-full aspect-[5/6] overflow-hidden bg-[#040814]">
+                      {rightPortrait ? (
+                        <img
+                          src={rightPortrait}
+                          alt={rightChar.name}
+                          className="w-full h-full object-cover object-top block"
+                          style={buildSpriteTransformStyle(rightFraming)}
+                          draggable={false}
+                        />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center text-slate-500 font-mono text-xs">
+                          {rightChar.name}
+                        </div>
+                      )}
+                    </div>
+                    <div className="px-3 py-2 bg-[#050914]/95 border-t border-white/10 flex items-center justify-between gap-2">
+                      <span
+                        className={`font-display text-sm font-bold uppercase tracking-wide truncate ${rightTheme.nameClass}`}
+                      >
+                        {rightChar.name}
+                      </span>
+                      <Badge
+                        variant="outline"
+                        className={`h-4 px-1.5 py-0 text-[9px] ${rightTheme.badgeClass}`}
+                      >
+                        {currentBeat.rightExpression || 'neutral'}
+                      </Badge>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
-
-          <p className="min-h-[3.5rem] text-sm sm:text-base text-slate-100 leading-relaxed font-sans tracking-wide">
-            {fullText.slice(0, revealedCount)}
-            {!isTypingDone && (
-              <span className="inline-block w-2 h-4 ml-0.5 align-middle bg-cyan-300 animate-pulse" />
-            )}
-          </p>
-
-          <div className="mt-3 pt-2.5 border-t border-white/[0.08] flex items-center justify-between text-[11px] font-mono text-slate-400">
-            <span>
-              {currentBeat.audioPath ? '🔊 Voice Active' : '📡 Tactical Text Feed'}
-            </span>
-            <span className="text-cyan-300 font-bold uppercase tracking-wider">
-              {!isTypingDone
-                ? 'Click / Space to Complete'
-                : beatIdx + 1 < orderedBeats.length
-                ? 'Click / Space for Next ▶'
-                : 'Click / Space to Continue ▶'}
-            </span>
-          </div>
         </div>
-      </footer>
-    </div>
+
+        {/* Bottom Dialogue Box */}
+        <footer className="relative z-10 px-6 pb-7 pt-2">
+          <div
+            className={`max-w-5xl mx-auto rounded-none bg-[#070b18]/96 border-2 ${activeTheme.borderClass} p-5 sm:p-6 shadow-2xl`}
+            style={{ boxShadow: activeTheme.glowStyle }}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+              <div className="flex items-center gap-2.5">
+                <span
+                  className="size-2.5 rounded-none animate-pulse shrink-0"
+                  style={{ backgroundColor: activeTheme.accentHex }}
+                />
+                <span
+                  className={`font-display text-base sm:text-lg font-extrabold uppercase tracking-[0.12em] ${activeTheme.nameClass}`}
+                >
+                  {activeChar?.name || 'Command Relay'}
+                </span>
+                <Badge
+                  variant="outline"
+                  className={`h-5 px-2 text-[10px] ${activeTheme.badgeClass}`}
+                >
+                  {activeTheme.label}
+                </Badge>
+                {stageCue.radioFilter && (
+                  <Badge
+                    variant="outline"
+                    className="h-5 px-2 bg-cyan-500/15 border-cyan-400/35 text-cyan-200 text-[10px]"
+                  >
+                    Subspace Comms
+                  </Badge>
+                )}
+              </div>
+
+              {/* Beat progress bars */}
+              <div className="flex items-center gap-1.5">
+                {orderedBeats.map((b, i) => (
+                  <span
+                    key={b.id || i}
+                    className={`h-1.5 rounded-none transition-all ${
+                      i === beatIdx
+                        ? 'w-5 bg-cyan-300'
+                        : i < beatIdx
+                        ? 'w-2 bg-emerald-400/70'
+                        : 'w-2 bg-white/20'
+                    }`}
+                  />
+                ))}
+              </div>
+            </div>
+
+            <p className="min-h-[3.5rem] text-sm sm:text-base text-slate-100 leading-relaxed font-sans tracking-wide">
+              {fullText.slice(0, revealedCount)}
+              {!isTypingDone && (
+                <span className="inline-block w-2 h-4 ml-0.5 align-middle bg-cyan-300 animate-pulse" />
+              )}
+            </p>
+
+            <div className="mt-3 pt-2.5 border-t border-white/[0.08] flex items-center justify-between text-[11px] font-mono text-slate-400">
+              <span className="inline-flex items-center gap-1.5">
+                {currentBeat.audioPath ? (
+                  <>
+                    {audioMuted ? (
+                      <VolumeX className="size-3.5 text-rose-300" />
+                    ) : (
+                      <Volume2 className="size-3.5 text-emerald-300" />
+                    )}
+                    <span>{audioMuted ? 'Voice Muted' : 'Voice Active'}</span>
+                  </>
+                ) : (
+                  <>
+                    <Radio className="size-3.5 text-cyan-300" />
+                    <span>Tactical Text Feed</span>
+                  </>
+                )}
+              </span>
+              <span className="inline-flex items-center gap-1 text-cyan-300 font-bold uppercase tracking-wider">
+                <span>
+                  {!isTypingDone
+                    ? 'Click / Space to Complete'
+                    : beatIdx + 1 < orderedBeats.length
+                    ? 'Click / Space for Next'
+                    : 'Click / Space to Continue'}
+                </span>
+                {isTypingDone && <ChevronRight className="size-3.5" />}
+              </span>
+            </div>
+          </div>
+        </footer>
+      </div>
+    </TooltipProvider>
   );
 };

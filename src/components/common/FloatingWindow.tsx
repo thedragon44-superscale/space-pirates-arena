@@ -1,6 +1,13 @@
 // src/components/common/FloatingWindow.tsx
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { IconClose } from './TacticalIcons';
+import { GripVertical, X } from 'lucide-react';
+import { cn } from '@/lib/utils';
+import { Button } from '@/components/ui/button';
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/components/ui/tooltip';
 
 export type FloatingWindowAnchor = 'top-right' | 'top-left' | 'bottom-right' | 'bottom-left';
 
@@ -176,7 +183,11 @@ export const FloatingWindow: React.FC<FloatingWindowProps> = ({
       }}
       onWheel={(e) => e.stopPropagation()}
       onContextMenu={(e) => e.stopPropagation()}
-      className={`absolute ${widthClass} ${maxHeightClass} flex flex-col rounded-2xl glass-panel-elevated border border-white/[0.12] shadow-[0_22px_54px_rgba(0,0,0,0.78)] text-slate-200 overflow-hidden select-none`}
+      className={cn(
+        'absolute flex flex-col rounded-none bg-[#070c18]/96 border border-white/15 shadow-[0_22px_54px_rgba(0,0,0,0.82)] text-slate-200 overflow-hidden select-none',
+        widthClass,
+        maxHeightClass
+      )}
     >
       {/* Draggable Header Bar */}
       <div
@@ -184,20 +195,12 @@ export const FloatingWindow: React.FC<FloatingWindowProps> = ({
         onPointerMove={handleHeaderPointerMove}
         onPointerUp={handleHeaderPointerUp}
         onPointerCancel={handleHeaderPointerUp}
-        className="shrink-0 px-3.5 py-2.5 bg-white/[0.03] border-b border-white/[0.08] flex items-center justify-between gap-2 cursor-grab active:cursor-grabbing"
-        style={{ borderTop: `2px solid ${accentColor}88` }}
+        className="shrink-0 px-3 py-2 bg-[#040814]/95 border-b border-white/[0.08] flex items-center justify-between gap-2 cursor-grab active:cursor-grabbing"
+        style={{ borderTop: `2px solid ${accentColor}` }}
         title="Drag to move window"
       >
-        <div className="flex items-center gap-2 min-w-0">
-          {/* Subtle drag grip dots */}
-          <div className="grid grid-cols-2 gap-[3px] opacity-40 shrink-0" aria-hidden="true">
-            <span className="w-1 h-1 rounded-full bg-slate-300" />
-            <span className="w-1 h-1 rounded-full bg-slate-300" />
-            <span className="w-1 h-1 rounded-full bg-slate-300" />
-            <span className="w-1 h-1 rounded-full bg-slate-300" />
-            <span className="w-1 h-1 rounded-full bg-slate-300" />
-            <span className="w-1 h-1 rounded-full bg-slate-300" />
-          </div>
+        <div className="flex items-center gap-1.5 min-w-0">
+          <GripVertical className="size-3.5 text-slate-500 shrink-0" aria-hidden="true" />
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 min-w-0">
               <h3 className="font-display text-sm font-bold uppercase tracking-[0.09em] text-white leading-none truncate">
@@ -211,23 +214,33 @@ export const FloatingWindow: React.FC<FloatingWindowProps> = ({
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={onClose}
-          title={`Close ${title}`}
-          aria-label={`Close ${title}`}
-          className="p-1 rounded-lg bg-white/[0.05] hover:bg-rose-500/25 border border-white/10 hover:border-rose-400/40 text-slate-300 hover:text-rose-200 transition cursor-pointer shrink-0"
-        >
-          <IconClose size={13} />
-        </button>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                type="button"
+                variant="outline"
+                size="icon-xs"
+                onClick={onClose}
+                aria-label={`Close ${title}`}
+                className="bg-white/[0.04] hover:bg-rose-500/25 border-white/12 hover:border-rose-400/45 text-slate-300 hover:text-rose-200 cursor-pointer shrink-0"
+              />
+            }
+          >
+            <X className="size-3" />
+          </TooltipTrigger>
+          <TooltipContent side="left" className="font-mono text-[10px]">
+            Close {title}
+          </TooltipContent>
+        </Tooltip>
       </div>
 
-      {/* Scrollable Body */}
+      {/* Scrollable Body (native overflow-y-auto preserves accurate offsetHeight for anchored auto-sizing) */}
       <div className="flex-1 min-h-0 overflow-y-auto menu-scroll">{children}</div>
 
       {/* Optional Pinned Footer */}
       {footer && (
-        <div className="shrink-0 px-3.5 py-2.5 border-t border-white/[0.08] bg-[#040814]/85">
+        <div className="shrink-0 px-3.5 py-2.5 border-t border-white/[0.08] bg-[#040814]/95">
           {footer}
         </div>
       )}

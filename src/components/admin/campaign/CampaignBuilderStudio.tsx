@@ -2,6 +2,8 @@
 // Internal Studio 4-Panel Campaign Builder (strictly gated behind __ENABLE_ADMIN_TOOLS__ + house_admin).
 // Panels: 1. Cast & Audio Browser | 2. Cutscene Sequencer | 3. Telemetry Trigger Matrix | 4. Mission Assembler
 import React, { useCallback, useEffect, useState } from 'react';
+import { BookOpen, Crown, Layers, RefreshCw, SlidersHorizontal } from 'lucide-react';
+import { useSubmodeTag } from '../../../config/shellStore';
 import {
   CampaignAdminSnapshot,
   StudioMediaListing,
@@ -16,15 +18,12 @@ import {
   fetchSPALoreAI,
 } from '../../../services/spaService';
 import { PlayerSession } from '../../../services/walletService';
-import { MenuHeader } from '../../common/MenuHeader';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { ScrollArea } from '@/components/ui/scroll-area';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { TooltipProvider } from '@/components/ui/tooltip';
 import { MenuSpaceBackdrop } from '../../common/MenuSpaceBackdrop';
-import {
-  IconBook,
-  IconCrown,
-  IconLayers,
-  IconRefresh,
-  IconSliders,
-} from '../../common/TacticalIcons';
 import { CastAudioBrowserPanel } from './CastAudioBrowserPanel';
 import { CutsceneSequencerPanel } from './CutsceneSequencerPanel';
 import { MissionAssemblerPanel } from './MissionAssemblerPanel';
@@ -38,12 +37,20 @@ export interface CampaignBuilderStudioProps {
 
 type BuilderPanel = 'cast' | 'cutscenes' | 'barks' | 'missions';
 
+const PANEL_SUBMODE_LABELS: Record<BuilderPanel, string> = {
+  cast: 'Cast',
+  cutscenes: 'Cutscenes',
+  barks: 'Barks',
+  missions: 'Missions',
+};
+
 export const CampaignBuilderStudio: React.FC<CampaignBuilderStudioProps> = ({
   player,
   onExit,
   onLaunchTestMission,
 }) => {
   const [panel, setPanel] = useState<BuilderPanel>('cast');
+  useSubmodeTag(`Campaign Studio · ${PANEL_SUBMODE_LABELS[panel]}`);
   const [snapshot, setSnapshot] = useState<CampaignAdminSnapshot | null>(null);
   const [media, setMedia] = useState<StudioMediaListing>({ portraits: [], audioFiles: [] });
   const [spaConfig, setSpaConfig] = useState<SPAAdminConfigResponse | null>(null);
@@ -88,17 +95,18 @@ export const CampaignBuilderStudio: React.FC<CampaignBuilderStudioProps> = ({
 
   if (!isAdmin) {
     return (
-      <div className="fixed inset-0 bg-[#050811] text-slate-100 flex flex-col items-center justify-center gap-4 p-6">
+      <div className="relative h-full w-full bg-[#050811] text-slate-100 flex flex-col items-center justify-center gap-4 p-6">
         <div className="text-rose-300 font-display text-xl font-bold uppercase">
           Studio Admin Access Required
         </div>
-        <button
+        <Button
           type="button"
+          variant="outline"
           onClick={onExit}
-          className="px-4 py-2 rounded-xl bg-white/10 border border-white/15 text-xs font-mono uppercase cursor-pointer"
+          className="bg-white/[0.08] border-white/15 font-mono text-xs uppercase cursor-pointer"
         >
           Command Bridge
-        </button>
+        </Button>
       </div>
     );
   }
@@ -108,139 +116,133 @@ export const CampaignBuilderStudio: React.FC<CampaignBuilderStudioProps> = ({
       id: 'cast',
       label: '1. Cast & Audio Browser',
       count: snapshot?.characters.length,
-      icon: <IconCrown size={13} />,
+      icon: <Crown className="size-3.5" />,
     },
     {
       id: 'cutscenes',
       label: '2. Cutscene Sequencer',
       count: snapshot?.cutscenes.length,
-      icon: <IconBook size={13} />,
+      icon: <BookOpen className="size-3.5" />,
     },
     {
       id: 'barks',
       label: '3. Telemetry Trigger Matrix',
       count: snapshot?.barks.length,
-      icon: <IconSliders size={13} />,
+      icon: <SlidersHorizontal className="size-3.5" />,
     },
     {
       id: 'missions',
       label: '4. Mission Assembler',
       count: snapshot?.campaigns.reduce((sum, c) => sum + c.missions.length, 0),
-      icon: <IconLayers size={13} />,
+      icon: <Layers className="size-3.5" />,
     },
   ];
 
   return (
-    <div className="fixed inset-0 w-screen h-screen bg-[#050811] text-slate-100 flex flex-col overflow-hidden select-none">
-      <MenuSpaceBackdrop accentTint="amber" />
+    <TooltipProvider>
+      <div className="relative h-full w-full bg-[#050811] text-slate-100 flex flex-col overflow-hidden select-none">
+        <MenuSpaceBackdrop accentTint="amber" />
 
-      <MenuHeader
-        title="Campaign & Narrative Builder"
-        subtitle="Internal Studio Tool · Dual-Mode Cutscenes, Telemetry Barks & 5-Mission Open Beta"
-        accent="amber"
-        icon={<IconBook size={18} />}
-        backLabel="Command Bridge"
-        onBack={onExit}
-        compact
-        rightSlot={
-          <button
-            type="button"
-            onClick={refreshAll}
-            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/15 text-xs font-semibold text-slate-200 cursor-pointer"
-          >
-            <IconRefresh size={12} className={loading ? 'animate-spin' : ''} />
-            <span>Refresh</span>
-          </button>
-        }
-      />
+        {/* Combined 4-Panel Studio Tab & Action Bar */}
+        <div className="relative z-10 shrink-0 px-5 py-2 bg-[#070b15]/94 border-b border-white/[0.08]">
+          <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
+            <Tabs value={panel} onValueChange={(v) => setPanel(v as BuilderPanel)}>
+              <TabsList className="h-auto min-h-9 flex-wrap bg-[#040814]/95 border border-white/12 p-0.5 gap-1">
+                {tabs.map((t) => (
+                  <TabsTrigger
+                    key={t.id}
+                    value={t.id}
+                    className="h-8 px-3.5 font-display text-xs font-bold uppercase tracking-[0.09em] text-slate-400 hover:text-slate-100 data-active:bg-amber-400/20 data-active:text-amber-200 cursor-pointer gap-1.5"
+                  >
+                    {t.icon}
+                    <span>{t.label}</span>
+                    {t.count !== undefined && (
+                      <Badge
+                        variant="outline"
+                        className="h-4 px-1.5 py-0 text-[9px] font-mono bg-black/35 border-white/15 text-slate-300 tabular-nums"
+                      >
+                        {t.count}
+                      </Badge>
+                    )}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            </Tabs>
 
-      {/* 4-Panel Tab Bar */}
-      <div className="relative z-10 shrink-0 px-5 pt-3 pb-2 bg-[#070b15]/80 border-b border-white/[0.08]">
-        <div className="max-w-7xl mx-auto flex flex-wrap items-center gap-2">
-          {tabs.map((t) => {
-            const active = panel === t.id;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setPanel(t.id)}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl font-display text-xs font-bold uppercase tracking-[0.09em] border transition cursor-pointer ${
-                  active
-                    ? 'bg-amber-400/18 border-amber-400/75 text-amber-200 shadow-[0_0_18px_rgba(251,191,36,0.16)]'
-                    : 'bg-white/[0.03] border-white/[0.08] text-slate-400 hover:text-slate-100 hover:bg-white/[0.06]'
-                }`}
-              >
-                {t.icon}
-                <span>{t.label}</span>
-                {t.count !== undefined && (
-                  <span className="px-1.5 py-0.25 rounded bg-black/35 text-[10px] font-mono text-slate-300">
-                    {t.count}
-                  </span>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={refreshAll}
+              className="h-8 px-3 bg-white/[0.05] hover:bg-white/[0.1] border-white/15 text-xs font-semibold text-slate-200 cursor-pointer shrink-0"
+            >
+              <RefreshCw className={`size-3.5 ${loading ? 'animate-spin' : ''}`} />
+              <span>Refresh</span>
+            </Button>
+          </div>
+        </div>
+
+        {/* Panel Viewport */}
+        <ScrollArea className="relative z-10 flex-1 min-h-0">
+          <main className="max-w-7xl mx-auto w-full px-5 py-5 flex flex-col gap-4">
+            {error && (
+              <div className="p-3 rounded-none bg-rose-500/15 border border-rose-400/45 text-rose-200 text-xs font-mono">
+                {error}
+              </div>
+            )}
+
+            {!snapshot ? (
+              <div className="py-16 text-center text-xs font-mono text-slate-400">
+                {loading
+                  ? 'Loading Campaign & Narrative PostgreSQL tables...'
+                  : 'No campaign data loaded.'}
+              </div>
+            ) : (
+              <>
+                {panel === 'cast' && (
+                  <CastAudioBrowserPanel
+                    snapshot={snapshot}
+                    media={media}
+                    nations={loreAI?.nations || []}
+                    onSnapshotUpdated={setSnapshot}
+                    onMediaRefresh={refreshMedia}
+                  />
                 )}
-              </button>
-            );
-          })}
-        </div>
+
+                {panel === 'cutscenes' && (
+                  <CutsceneSequencerPanel
+                    snapshot={snapshot}
+                    media={media}
+                    onSnapshotUpdated={setSnapshot}
+                  />
+                )}
+
+                {panel === 'barks' && (
+                  <TelemetryTriggerMatrixPanel
+                    snapshot={snapshot}
+                    media={media}
+                    commanders={loreAI?.commanders || []}
+                    nations={loreAI?.nations || []}
+                    onSnapshotUpdated={setSnapshot}
+                  />
+                )}
+
+                {panel === 'missions' && (
+                  <MissionAssemblerPanel
+                    snapshot={snapshot}
+                    maps={maps}
+                    rulesets={spaConfig?.rulesets || []}
+                    units={spaConfig?.units || {}}
+                    commanders={loreAI?.commanders || []}
+                    onSnapshotUpdated={setSnapshot}
+                    onLaunchTestMission={onLaunchTestMission}
+                  />
+                )}
+              </>
+            )}
+          </main>
+        </ScrollArea>
       </div>
-
-      {/* Panel Viewport */}
-      <main className="relative z-10 flex-1 min-h-0 overflow-y-auto casino-scroll">
-        <div className="max-w-7xl mx-auto w-full px-5 py-5 flex flex-col gap-4 animate-menu-in">
-          {error && (
-            <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-400/45 text-rose-200 text-xs font-mono">
-              {error}
-            </div>
-          )}
-
-          {!snapshot ? (
-            <div className="py-16 text-center text-xs font-mono text-slate-400">
-              {loading ? 'Loading Campaign & Narrative PostgreSQL tables...' : 'No campaign data loaded.'}
-            </div>
-          ) : (
-            <>
-              {panel === 'cast' && (
-                <CastAudioBrowserPanel
-                  snapshot={snapshot}
-                  media={media}
-                  nations={loreAI?.nations || []}
-                  onSnapshotUpdated={setSnapshot}
-                  onMediaRefresh={refreshMedia}
-                />
-              )}
-
-              {panel === 'cutscenes' && (
-                <CutsceneSequencerPanel
-                  snapshot={snapshot}
-                  media={media}
-                  onSnapshotUpdated={setSnapshot}
-                />
-              )}
-
-              {panel === 'barks' && (
-                <TelemetryTriggerMatrixPanel
-                  snapshot={snapshot}
-                  media={media}
-                  commanders={loreAI?.commanders || []}
-                  nations={loreAI?.nations || []}
-                  onSnapshotUpdated={setSnapshot}
-                />
-              )}
-
-              {panel === 'missions' && (
-                <MissionAssemblerPanel
-                  snapshot={snapshot}
-                  maps={maps}
-                  rulesets={spaConfig?.rulesets || []}
-                  units={spaConfig?.units || {}}
-                  commanders={loreAI?.commanders || []}
-                  onSnapshotUpdated={setSnapshot}
-                  onLaunchTestMission={onLaunchTestMission}
-                />
-              )}
-            </>
-          )}
-        </div>
-      </main>
-    </div>
+    </TooltipProvider>
   );
 };
