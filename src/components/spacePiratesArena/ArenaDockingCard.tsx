@@ -1,5 +1,5 @@
 // src/components/spacePiratesArena/ArenaDockingCard.tsx
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Anchor, Plus, RotateCcw, Save, Star, Trash2, X } from 'lucide-react';
 import { useNavigationGuard } from '../../config/shellStore';
 import {
@@ -52,12 +52,23 @@ export interface ArenaDockingCardProps {
   onSaved: (saved: SPAPlayerLoadout) => void;
 }
 
+const LOADOUT_SLOTS = [1, 2, 3, 4, 5] as const;
 const FORMATION_SLOTS = [0, 1, 2, 3, 4] as const;
 
 interface TacticalOption<T extends string> {
   value: T;
   label: string;
   dotColor: string;
+}
+
+interface SlotDraft {
+  name: string;
+  squadsById: Record<number, SPASquadComp>;
+}
+
+interface PickerTarget {
+  squadId: number;
+  replaceSlotIdx: number | null;
 }
 
 const FORMATION_OPTIONS: readonly TacticalOption<SPASquadFormation>[] = [
@@ -77,6 +88,40 @@ const DOCTRINE_OPTIONS: readonly TacticalOption<SPASquadDoctrine>[] = [
 function computeUnitDps(unit: SPAUnitConfig): number {
   if (!unit.canFire || unit.maxCooldown <= 0 || unit.damagePerShot <= 0) return 0;
   return Math.round((unit.damagePerShot * 60) / unit.maxCooldown);
+}
+
+function buildSquadsMap(squads?: SPASquadComp[]): Record<number, SPASquadComp> {
+  const nextSquads: Record<number, SPASquadComp> = {};
+  for (const sqId of ALL_SQUAD_IDS) {
+    const found = (squads || []).find((s) => s.id === sqId);
+    nextSquads[sqId] = found
+      ? { ...found, units: [...found.units] }
+      : {
+          id: sqId,
+          name: `Squad ${sqId}`,
+          formation: 'wedge',
+          doctrine: 'skirmish_seek',
+          leaderSlot: 0,
+          units: [],
+        };
+  }
+  return nextSquads;
+}
+
+function buildDraftFromLoadout(slot: number, existing?: SPAPlayerLoadout): SlotDraft {
+  return {
+    name: existing ? existing.name : `Arena Loadout ${slot}`,
+    squadsById: buildSquadsMap(existing?.squads),
+  };
+}
+
+function buildAllSlotDrafts(loadouts: SPAPlayerLoadout[]): Record<number, SlotDraft> {
+  const out: Record<number, SlotDraft> = {};
+  for (const slot of LOADOUT_SLOTS) {
+    const existing = loadouts.find((l) => l.slotIndex === slot);
+    out[slot] = buildDraftFromLoadout(slot, existing);
+  }
+  return out;
 }
 
 const UnitTelemetryTooltipBody: React.FC<{ unit: SPAUnitConfig }> = ({ unit }) => {
@@ -154,30 +199,97 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = ({
   const editSlot = selectedSlot >= 1 && selectedSlot <= 5 ? selectedSlot : 1;
 
   const [activeBattalion, setActiveBattalion] = useState<1 | 2>(1);
-  const [pickerTarget, setPickerTarget] = useState<{ squadId: number; slotIdx: number } | null>(
-    null
+  const [pickerTarget, setPickerTarget] = useState<PickerTarget | null>(null);
+  const [draftsBySlot, setDraftsBySlot] = useState<Record<number, SlotDraft>>(() =>
+    buildAllSlotDrafts(loadouts)
   );
-  const [name, setName] = useState<string>(`Arena Loadout ${editSlot}`);
-  const [squadsById, setSquadsById] = useState<Record<number, SPASquadComp>>({});
-  const [dirty, setDirty] = useState<boolean>(false);
-  const [pendingSlotSwitch, setPendingSlotSwitch] = useState<number | null>(null);
+  const [dirtySlots, setDirtySlots] = useState<Set<number>>(() => new Set());
   const [saving, setSaving] = useState<boolean>(false);
   const [statusMsg, setStatusMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
 
-  useNavigationGuard('arena-docking', () =>
-    dirty ? `You have unsaved changes in Fleet Docking Slot 0${editSlot}.` : null
-  );
+  const dirtySlotsRef = useRef<Set<number>>(new Set());
+  const statusTimerRef = useRef<number | null>(null);
+
+  const showStatus = (next: { kind: 'ok' | 'err'; text: string } | null, autoDismissMs = 3600) => {
+    if (statusTimerRef.current !== null) {
+      window.clearTimeout(statusTimerRef.current);
+      statusTimerRef.current = null;
+    }
+    setStatusMsg(next);
+    if (next && autoDismissMs > 0) {
+      statusTimerRef.current = window.setTimeout(() => {
+        setStatusMsg(null);
+        statusTimerRef.current = null;
+      }, autoDismissMs);
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      if (statusTimerRef.current !== null) {
+        window.clearTimeout(statusTimerRef.current);
+      }
+    };
+  }, []);
+
+  const markSlotDirty = (slot: number) => {
+    if (dirtySlotsRef.current.has(slot)) return;
+    const next = new Set(dirtySlotsRef.current);
+    next.add(slot);
+    dirtySlotsRef.current = next;
+    setDirtySlots(next);
+  };
+
+  const clearDirtySlots = (slots: number[]) => {
+    const next = new Set(dirtySlotsRef.current);
+    for (const s of slots) next.delete(s);
+    dirtySlotsRef.current = next;
+    setDirtySlots(next);
+  };
+
+  const hasAnyDirty = dirtySlots.size > 0;
+
+  useNavigationGuard('arena-docking', () => {
+    if (dirtySlots.size === 0) return null;
+    const labels = Array.from(dirtySlots)
+      .sort((a, b) => a - b)
+      .map((s) => `0${s}`)
+      .join(', ');
+    return `You have unsaved changes in Fleet Docking Slot${dirtySlots.size > 1 ? 's' : ''} ${labels}.`;
+  });
+
+  // Hydrate clean slots whenever `loadouts` updates without overwriting any dirty draft
+  useEffect(() => {
+    setDraftsBySlot((prev) => {
+      const next: Record<number, SlotDraft> = { ...prev };
+      for (const slot of LOADOUT_SLOTS) {
+        if (dirtySlotsRef.current.has(slot)) continue;
+        const existing = loadouts.find((l) => l.slotIndex === slot);
+        next[slot] = buildDraftFromLoadout(slot, existing);
+      }
+      return next;
+    });
+  }, [loadouts]);
+
+  const activeDraft = draftsBySlot[editSlot] ?? buildDraftFromLoadout(editSlot);
+  const { name, squadsById } = activeDraft;
+
+  const updateActiveDraft = (updater: (prev: SlotDraft) => SlotDraft) => {
+    markSlotDirty(editSlot);
+    setDraftsBySlot((prev) => {
+      const current = prev[editSlot] ?? buildDraftFromLoadout(editSlot);
+      return {
+        ...prev,
+        [editSlot]: updater(current),
+      };
+    });
+  };
 
   const deployableUnits = useMemo<SPAUnitConfig[]>(() => {
     return Object.values(config.units)
       .filter((u) => u.isEnabled && !u.isBase)
       .sort((a, b) => a.weightClass - b.weightClass || a.resourceCost - b.resourceCost);
   }, [config.units]);
-
-  const defaultHarvester = useMemo(() => {
-    const harv = deployableUnits.find((u) => u.isHarvester);
-    return harv?.unitClass || 'mining_barge';
-  }, [deployableUnits]);
 
   const visibleSquadIds =
     activeBattalion === 1 ? BATTALION_1_SQUAD_IDS : BATTALION_2_SQUAD_IDS;
@@ -194,73 +306,78 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = ({
     return { b1, b2 };
   }, [squadsById]);
 
-  // Hydrate all 8 squad docking bays (Battalion I: 1–4, Battalion II: 5–8) when selected slot changes
-  useEffect(() => {
-    const existing = loadouts.find((l) => l.slotIndex === editSlot);
-
-    setName(existing ? existing.name : `Arena Loadout ${editSlot}`);
-
-    const nextSquads: Record<number, SPASquadComp> = {};
-    for (const sqId of ALL_SQUAD_IDS) {
-      const found = (existing?.squads || []).find((s) => s.id === sqId);
-      nextSquads[sqId] = found
-        ? { ...found, units: [...found.units] }
-        : {
-            id: sqId,
-            name: `Squad ${sqId}`,
-            formation: 'wedge',
-            doctrine: 'skirmish_seek',
-            leaderSlot: 0,
-            units: [],
-          };
-    }
-    setSquadsById(nextSquads);
-    setDirty(false);
-    setPendingSlotSwitch(null);
-    setStatusMsg(null);
-  }, [editSlot, loadouts]);
-
   const handleUpdateSquadMeta = (
     squadId: number,
     patch: Partial<Pick<SPASquadComp, 'name' | 'formation' | 'doctrine'>>
   ) => {
-    setDirty(true);
-    setSquadsById((prev) => {
-      const sq = prev[squadId];
-      if (!sq) return prev;
+    updateActiveDraft((draft) => {
+      const sq = draft.squadsById[squadId];
+      if (!sq) return draft;
       return {
-        ...prev,
-        [squadId]: { ...sq, ...patch },
+        ...draft,
+        squadsById: {
+          ...draft.squadsById,
+          [squadId]: { ...sq, ...patch },
+        },
       };
     });
   };
 
   const handleDockUnit = (unitClass: string) => {
     if (!pickerTarget) return;
-    const { squadId } = pickerTarget;
-    setDirty(true);
-    let becameFull = false;
-    setSquadsById((prev) => {
-      const sq = prev[squadId];
-      if (!sq || sq.units.length >= 5) return prev;
-      const nextUnits = [...sq.units, unitClass];
-      if (nextUnits.length >= 5) becameFull = true;
+    const { squadId, replaceSlotIdx } = pickerTarget;
+    const currentUnits = squadsById[squadId]?.units || [];
+
+    if (replaceSlotIdx !== null && replaceSlotIdx >= 0 && replaceSlotIdx < currentUnits.length) {
+      updateActiveDraft((draft) => {
+        const sq = draft.squadsById[squadId];
+        if (!sq || replaceSlotIdx >= sq.units.length) return draft;
+        const nextUnits = [...sq.units];
+        nextUnits[replaceSlotIdx] = unitClass;
+        return {
+          ...draft,
+          squadsById: {
+            ...draft.squadsById,
+            [squadId]: { ...sq, units: nextUnits },
+          },
+        };
+      });
+
+      // Auto-close only if all 5 slots are full; otherwise switch to rapid-fill mode for remaining empty slots
+      if (currentUnits.length >= 5) {
+        setPickerTarget(null);
+      } else {
+        setPickerTarget({ squadId, replaceSlotIdx: null });
+      }
+      return;
+    }
+
+    if (currentUnits.length >= 5) {
+      setPickerTarget(null);
+      return;
+    }
+
+    updateActiveDraft((draft) => {
+      const sq = draft.squadsById[squadId];
+      if (!sq || sq.units.length >= 5) return draft;
       return {
-        ...prev,
-        [squadId]: { ...sq, units: nextUnits },
+        ...draft,
+        squadsById: {
+          ...draft.squadsById,
+          [squadId]: { ...sq, units: [...sq.units, unitClass] },
+        },
       };
     });
-    // Stay open for rapid multi-ship docking until squad is full
-    if (becameFull) {
+
+    if (currentUnits.length + 1 >= 5) {
       setPickerTarget(null);
     }
   };
 
   const handleUndockSquadUnit = (squadId: number, slotIdx: number) => {
-    setDirty(true);
-    setSquadsById((prev) => {
-      const sq = prev[squadId];
-      if (!sq) return prev;
+    updateActiveDraft((draft) => {
+      const sq = draft.squadsById[squadId];
+      if (!sq) return draft;
       const nextUnits = sq.units.filter((_, i) => i !== slotIdx);
       const nextLeader =
         sq.leaderSlot === slotIdx
@@ -269,27 +386,40 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = ({
           ? sq.leaderSlot - 1
           : sq.leaderSlot;
       return {
-        ...prev,
-        [squadId]: { ...sq, units: nextUnits, leaderSlot: Math.max(0, nextLeader) },
+        ...draft,
+        squadsById: {
+          ...draft.squadsById,
+          [squadId]: { ...sq, units: nextUnits, leaderSlot: Math.max(0, nextLeader) },
+        },
       };
     });
   };
 
   const handleSetSquadLeader = (squadId: number, slotIdx: number) => {
-    setDirty(true);
-    setSquadsById((prev) => {
-      const sq = prev[squadId];
-      if (!sq) return prev;
-      return { ...prev, [squadId]: { ...sq, leaderSlot: slotIdx } };
+    updateActiveDraft((draft) => {
+      const sq = draft.squadsById[squadId];
+      if (!sq) return draft;
+      return {
+        ...draft,
+        squadsById: {
+          ...draft.squadsById,
+          [squadId]: { ...sq, leaderSlot: slotIdx },
+        },
+      };
     });
   };
 
   const handleClearSquad = (squadId: number) => {
-    setDirty(true);
-    setSquadsById((prev) => {
-      const sq = prev[squadId];
-      if (!sq) return prev;
-      return { ...prev, [squadId]: { ...sq, units: [], leaderSlot: 0 } };
+    updateActiveDraft((draft) => {
+      const sq = draft.squadsById[squadId];
+      if (!sq) return draft;
+      return {
+        ...draft,
+        squadsById: {
+          ...draft.squadsById,
+          [squadId]: { ...sq, units: [], leaderSlot: 0 },
+        },
+      };
     });
   };
 
@@ -299,99 +429,125 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = ({
       config.aiPresets.find((p) => p.isStarterDefault) ||
       config.aiPresets[0];
     if (!starter) return;
-    const nextSquads: Record<number, SPASquadComp> = {};
-    for (const sqId of ALL_SQUAD_IDS) {
-      const found = (starter.squads || []).find((s) => s.id === sqId);
-      nextSquads[sqId] = found
-        ? { ...found, units: [...found.units] }
-        : {
-            id: sqId,
-            name: `Squad ${sqId}`,
-            formation: 'wedge',
-            doctrine: 'skirmish_seek',
-            leaderSlot: 0,
-            units: [],
-          };
-    }
-    setSquadsById(nextSquads);
-    setDirty(true);
-    setStatusMsg({ kind: 'ok', text: 'Loaded starter battalions — click Save to persist.' });
-  };
-
-  const requestSlotSwitch = (slot: number) => {
-    if (slot === editSlot) return;
-    if (dirty) {
-      setPendingSlotSwitch(slot);
-      return;
-    }
-    onSelectSlot(slot);
+    updateActiveDraft((draft) => ({
+      ...draft,
+      squadsById: buildSquadsMap(starter.squads),
+    }));
+    showStatus({ kind: 'ok', text: `Loaded starter into Slot 0${editSlot} — click Save to persist.` });
   };
 
   const handleSave = async () => {
-    setStatusMsg(null);
+    showStatus(null);
 
-    // Persist squads with 1..5 ships, preserving exact slot IDs (1..4 = Battalion I, 5..8 = Battalion II)
-    const validSquads = ALL_SQUAD_IDS.map((id) => squadsById[id])
-      .filter((sq): sq is SPASquadComp => !!sq && sq.units.length >= 1)
-      .map((sq) => ({
-        ...sq,
-        name: sq.name.trim() || `Squad ${sq.id}`,
-      }));
+    // Save all dirty slots as one batch (or the current slot if none are dirty).
+    // Order `editSlot` last so parent `onSaved` finishes on the currently viewed slot.
+    const rawTargets =
+      dirtySlotsRef.current.size > 0
+        ? Array.from(dirtySlotsRef.current).sort((a, b) => a - b)
+        : [editSlot];
+    const targetSlots = [
+      ...rawTargets.filter((s) => s !== editSlot),
+      ...(rawTargets.includes(editSlot) ? [editSlot] : []),
+    ];
 
-    if (validSquads.length === 0) {
-      setStatusMsg({ kind: 'err', text: 'Dock at least 1 squad (1–5 ships) before saving.' });
-      return;
-    }
+    // Pre-flight validation across the entire batch before sending any requests
+    const payloads: Array<{
+      slot: number;
+      name: string;
+      individualUnits: string[];
+      squads: SPASquadComp[];
+    }> = [];
 
-    const hasHarvester = validSquads.some((sq) =>
-      sq.units.some((cls) => Boolean(config.units[cls]?.isHarvester))
-    );
-    if (!hasHarvester) {
-      setStatusMsg({
-        kind: 'err',
-        text: 'Include at least 1 harvester ship in any squad (Battalion I or II) so you can mine.',
-      });
-      return;
-    }
+    for (const slot of targetSlots) {
+      const draft = draftsBySlot[slot] ?? buildDraftFromLoadout(slot);
+      const validSquads = ALL_SQUAD_IDS.map((id) => draft.squadsById[id])
+        .filter((sq): sq is SPASquadComp => !!sq && sq.units.length >= 1)
+        .map((sq) => ({
+          ...sq,
+          name: sq.name.trim() || `Squad ${sq.id}`,
+        }));
 
-    // Derive legacy individualUnits metadata for DB compatibility
-    const indivSet = new Set<string>([defaultHarvester]);
-    for (const sq of validSquads) {
-      for (const cls of sq.units) {
-        if (indivSet.size < 8) indivSet.add(cls);
+      if (validSquads.length === 0) {
+        if (slot !== editSlot) onSelectSlot(slot);
+        showStatus(
+          {
+            kind: 'err',
+            text: `Slot 0${slot}: Dock at least 1 squad (1–5 ships) before saving.`,
+          },
+          5000
+        );
+        return;
       }
+
+      const indivSet = new Set<string>();
+      for (const sq of validSquads) {
+        for (const cls of sq.units) {
+          if (indivSet.size < 8) indivSet.add(cls);
+        }
+      }
+
+      payloads.push({
+        slot,
+        name: draft.name.trim() || `Arena Loadout ${slot}`,
+        individualUnits: Array.from(indivSet),
+        squads: validSquads,
+      });
     }
 
     setSaving(true);
+    const savedSlots: number[] = [];
     try {
-      const res = await saveSPALoadout({
-        slotIndex: editSlot,
-        name: name.trim() || `Arena Loadout ${editSlot}`,
-        individualUnits: Array.from(indivSet),
-        squads: validSquads,
-        battalions: [],
-      });
-      onSaved(res.loadout);
-      setDirty(false);
-      setPendingSlotSwitch(null);
-      setStatusMsg({
-        kind: 'ok',
-        text: `Slot 0${editSlot} saved (${validSquads.length}/8 squads across 2 battalions)`,
-      });
+      const savedResults: SPAPlayerLoadout[] = [];
+      for (const p of payloads) {
+        const res = await saveSPALoadout({
+          slotIndex: p.slot,
+          name: p.name,
+          individualUnits: p.individualUnits,
+          squads: p.squads,
+          battalions: [],
+        });
+        savedSlots.push(p.slot);
+        savedResults.push(res.loadout);
+      }
+
+      // Clear dirty flags before notifying parent so re-hydration stays in sync
+      clearDirtySlots(savedSlots);
+      for (const saved of savedResults) {
+        onSaved(saved);
+      }
+
+      const label =
+        savedSlots.length === 1
+          ? `Slot 0${savedSlots[0]} saved`
+          : `Saved ${savedSlots.length} loadouts (Slots ${savedSlots
+              .sort((a, b) => a - b)
+              .map((s) => `0${s}`)
+              .join(', ')})`;
+      showStatus({ kind: 'ok', text: label });
     } catch (err) {
-      setStatusMsg({
-        kind: 'err',
-        text: err instanceof Error ? err.message : 'Save failed',
-      });
+      if (savedSlots.length > 0) {
+        clearDirtySlots(savedSlots);
+      }
+      showStatus(
+        {
+          kind: 'err',
+          text: err instanceof Error ? err.message : 'Save failed',
+        },
+        5000
+      );
     } finally {
       setSaving(false);
     }
   };
 
   const pickerSquadUnits = pickerTarget ? squadsById[pickerTarget.squadId]?.units || [] : [];
+  const replacingUnitClass =
+    pickerTarget && pickerTarget.replaceSlotIdx !== null
+      ? pickerSquadUnits[pickerTarget.replaceSlotIdx] ?? null
+      : null;
 
   return (
-    <div className="bg-[#070c18]/94 border border-amber-500/40 rounded-none p-3.5 flex flex-col gap-2.5 shadow-[0_16px_42px_rgba(0,0,0,0.65)] font-mono select-none">
+    <div className="relative bg-[#070c18]/94 border border-amber-500/40 rounded-none p-3.5 flex flex-col gap-2.5 shadow-[0_16px_42px_rgba(0,0,0,0.65)] font-mono select-none">
       {/* Compact Header & Inline Battalion Toggle (I / II) */}
       <div className="flex flex-wrap justify-between items-center gap-2 border-b border-white/[0.08] pb-2">
         <div className="flex items-center gap-2">
@@ -402,7 +558,7 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = ({
             Fleet Dock
           </h2>
 
-          {/* Compact Inline Battalion Toggle (I / II) */}
+          {/* Compact Inline Battalion Toggle (I / II) — uniform 1px border, ring cue for II */}
           <ToggleGroup
             multiple={false}
             spacing={1}
@@ -424,7 +580,7 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = ({
                     value="1"
                     variant="outline"
                     size="xs"
-                    className="h-6 min-w-6 px-2 text-[10px] font-black uppercase bg-[#040814] border-white/15 text-slate-400 hover:text-white data-pressed:bg-amber-400/20 data-pressed:border-amber-400 data-pressed:text-amber-200 cursor-pointer"
+                    className="h-6 w-7 px-0 text-[10px] font-black uppercase bg-[#040814] border border-white/15 text-slate-400 hover:text-white data-pressed:bg-amber-400/20 data-pressed:border-amber-400 data-pressed:text-amber-200 cursor-pointer"
                   />
                 }
               >
@@ -442,7 +598,7 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = ({
                     value="2"
                     variant="outline"
                     size="xs"
-                    className="h-6 min-w-6 px-2 text-[10px] font-black uppercase bg-[#040814] border-2 border-black ring-1 ring-slate-700/70 text-slate-400 hover:text-white data-pressed:bg-slate-200/15 data-pressed:border-black data-pressed:ring-white/50 data-pressed:text-white cursor-pointer"
+                    className="h-6 w-7 px-0 text-[10px] font-black uppercase bg-[#040814] border border-black ring-1 ring-slate-700/70 text-slate-400 hover:text-white data-pressed:bg-slate-200/15 data-pressed:border-black data-pressed:ring-white/50 data-pressed:text-white cursor-pointer"
                   />
                 }
               >
@@ -461,8 +617,8 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = ({
             maxLength={60}
             value={name}
             onChange={(e) => {
-              setName(e.target.value);
-              setDirty(true);
+              const nextName = e.target.value;
+              updateActiveDraft((draft) => ({ ...draft, name: nextName }));
             }}
             placeholder={`Arena Loadout ${editSlot}`}
             aria-label="Loadout Name"
@@ -476,15 +632,17 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = ({
             onValueChange={(nextValues) => {
               if (nextValues.length === 0) return;
               const slot = Number(nextValues[0]);
-              if (Number.isInteger(slot) && slot >= 1 && slot <= 5) {
-                requestSlotSwitch(slot);
+              if (Number.isInteger(slot) && slot >= 1 && slot <= 5 && slot !== editSlot) {
+                setPickerTarget(null);
+                onSelectSlot(slot);
               }
             }}
             aria-label="Loadout Slot"
             className="gap-1"
           >
-            {[1, 2, 3, 4, 5].map((slot) => {
+            {LOADOUT_SLOTS.map((slot) => {
               const saved = loadouts.find((l) => l.slotIndex === slot);
+              const isSlotDirty = dirtySlots.has(slot);
               return (
                 <Tooltip key={slot}>
                   <TooltipTrigger
@@ -493,15 +651,24 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = ({
                         value={String(slot)}
                         variant="outline"
                         size="xs"
-                        className="h-6 px-1.5 text-[9px] font-black uppercase bg-[#040814] border-white/12 text-slate-400 hover:text-white data-pressed:bg-cyan-500/20 data-pressed:border-cyan-400 data-pressed:text-cyan-200 cursor-pointer"
+                        className={`relative h-6 w-8 px-0 text-[9px] font-black uppercase bg-[#040814] border text-slate-400 hover:text-white data-pressed:bg-cyan-500/20 data-pressed:border-cyan-400 data-pressed:text-cyan-200 cursor-pointer ${
+                          isSlotDirty ? 'border-amber-400/70 text-amber-200' : 'border-white/12'
+                        }`}
                       />
                     }
                   >
-                    0{slot}
-                    {saved ? '●' : ''}
+                    <span>0{slot}</span>
+                    {(isSlotDirty || saved) && (
+                      <span
+                        className={`absolute top-0.5 right-0.5 size-1 rounded-none ${
+                          isSlotDirty ? 'bg-amber-400' : 'bg-cyan-400/75'
+                        }`}
+                      />
+                    )}
                   </TooltipTrigger>
                   <TooltipContent side="top" className="font-mono text-[10px]">
-                    {saved ? saved.name : `Slot 0${slot} (Empty)`}
+                    {draftsBySlot[slot]?.name || saved?.name || `Slot 0${slot} (Empty)`}
+                    {isSlotDirty ? ' · Unsaved' : ''}
                   </TooltipContent>
                 </Tooltip>
               );
@@ -518,83 +685,76 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = ({
                     size="icon-xs"
                     aria-label="Load Starter Preset"
                     onClick={handleLoadStarter}
-                    className="size-6 bg-white/[0.05] hover:bg-white/[0.12] border-white/15 text-slate-300 hover:text-white cursor-pointer"
+                    className="size-6 bg-white/[0.05] hover:bg-white/[0.12] border-white/15 text-slate-300 hover:text-white cursor-pointer shrink-0"
                   />
                 }
               >
                 <RotateCcw className="size-3" />
               </TooltipTrigger>
               <TooltipContent side="top" className="font-mono text-[10px]">
-                Populate squads from Starter Default preset
+                Populate current slot from Starter Default preset
               </TooltipContent>
             </Tooltip>
           )}
 
-          <Button
-            type="button"
-            size="xs"
-            disabled={saving}
-            onClick={handleSave}
-            className={`h-6 px-2.5 font-black text-[10px] uppercase cursor-pointer ${
-              dirty
-                ? 'bg-amber-400 hover:bg-amber-300 text-slate-950 shadow-[0_0_14px_rgba(251,191,36,0.35)]'
-                : 'bg-amber-400/80 hover:bg-amber-300 text-slate-950'
-            }`}
-          >
-            <Save className="size-3" />
-            <span>{saving ? 'Saving...' : dirty ? 'Save*' : 'Save'}</span>
-          </Button>
+          {/* Fixed-width Save button — saves all dirty loadouts in one batch */}
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  type="button"
+                  size="xs"
+                  disabled={saving}
+                  onClick={handleSave}
+                  className={`h-6 w-[74px] px-0 justify-center font-black text-[10px] uppercase cursor-pointer shrink-0 ${
+                    hasAnyDirty
+                      ? 'bg-amber-400 hover:bg-amber-300 text-slate-950 shadow-[0_0_14px_rgba(251,191,36,0.35)]'
+                      : 'bg-amber-400/80 hover:bg-amber-300 text-slate-950'
+                  }`}
+                />
+              }
+            >
+              <Save className="size-3 shrink-0" />
+              <span>{saving ? 'Saving' : hasAnyDirty ? 'Save*' : 'Save'}</span>
+            </TooltipTrigger>
+            <TooltipContent side="top" className="font-mono text-[10px]">
+              {hasAnyDirty
+                ? `Save all modified loadouts (${dirtySlots.size} slot${dirtySlots.size > 1 ? 's' : ''})`
+                : `Save Slot 0${editSlot}`}
+            </TooltipContent>
+          </Tooltip>
         </div>
       </div>
 
-      {pendingSlotSwitch !== null && (
-        <div className="px-3 py-2 rounded-none bg-amber-500/15 border border-amber-400/50 flex flex-wrap items-center justify-between gap-2 text-[10px]">
-          <span className="text-amber-200 font-bold">
-            Unsaved changes in Slot 0{editSlot}. Discard and switch to Slot 0{pendingSlotSwitch}?
-          </span>
-          <div className="flex items-center gap-1.5">
-            <Button
-              type="button"
-              variant="outline"
-              size="xs"
-              onClick={() => setPendingSlotSwitch(null)}
-              className="h-5 px-2 bg-white/10 border-white/15 text-[10px] text-slate-200 cursor-pointer"
-            >
-              Stay
-            </Button>
-            <Button
-              type="button"
-              size="xs"
-              onClick={() => {
-                const target = pendingSlotSwitch;
-                setPendingSlotSwitch(null);
-                setDirty(false);
-                onSelectSlot(target);
-              }}
-              className="h-5 px-2.5 bg-rose-500 hover:bg-rose-400 text-white text-[10px] font-bold uppercase cursor-pointer"
-            >
-              Discard &amp; Switch
-            </Button>
-          </div>
-        </div>
-      )}
-
+      {/* Zero-Shift Status Overlay Toast */}
       {statusMsg && (
         <div
-          className={`px-2.5 py-1 rounded-none text-[10px] font-bold border ${
+          role="status"
+          className={`pointer-events-auto absolute top-11 right-3.5 z-30 max-w-[calc(100%-1.75rem)] px-2.5 py-1 rounded-none text-[10px] font-bold border shadow-[0_8px_24px_rgba(0,0,0,0.85)] backdrop-blur-sm flex items-center gap-2 ${
             statusMsg.kind === 'ok'
-              ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300'
-              : 'bg-rose-500/15 border-rose-400/40 text-rose-300'
+              ? 'bg-[#061812]/95 border-emerald-400/50 text-emerald-300'
+              : 'bg-[#1d080c]/95 border-rose-400/50 text-rose-300'
           }`}
         >
-          {statusMsg.text}
+          <span className="truncate">{statusMsg.text}</span>
+          <button
+            type="button"
+            aria-label="Dismiss status"
+            onClick={() => showStatus(null)}
+            className="text-current opacity-70 hover:opacity-100 cursor-pointer shrink-0"
+          >
+            <X className="size-3" />
+          </button>
         </div>
       )}
 
-      {/* Squad Docking Bays (Active Battalion: 4 Squads × 5 Units) */}
+      {/* Squad Docking Bays (Active Battalion: 4 Squads × 5 True-Square Units) */}
+      {/* Uniform 1px border across both battalions; Battalion II uses ring so dimensions stay locked */}
       <div
-        className={`flex flex-col gap-2 p-2.5 bg-[#040814]/90 rounded-none border-2 shadow-[0_0_15px_rgba(0,0,0,0.5)] transition-colors ${
-          activeBattalion === 2 ? 'border-black ring-1 ring-white/20' : 'border-white/[0.09]'
+        className={`flex flex-col gap-2 p-2.5 bg-[#040814]/90 rounded-none border shadow-[0_0_15px_rgba(0,0,0,0.5)] transition-colors ${
+          activeBattalion === 2
+            ? 'border-black ring-2 ring-black/90 outline outline-1 outline-white/20'
+            : 'border-white/[0.09]'
         }`}
       >
         <div className="grid grid-cols-1 gap-2">
@@ -617,10 +777,10 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = ({
             return (
               <div
                 key={sqId}
-                className={`group/squad relative bg-[#070c18]/92 pl-3 pr-2 py-2 rounded-none flex flex-col gap-1.5 transition-all ${
+                className={`group/squad relative bg-[#070c18]/92 pl-3 pr-2.5 py-2 rounded-none border flex items-stretch justify-between gap-3 transition-colors ${
                   sqStyle.hasBlackBorder
-                    ? 'border-2 border-black ring-1 ring-white/15'
-                    : 'border border-white/[0.09]'
+                    ? 'border-black ring-1 ring-white/15'
+                    : 'border-white/[0.09]'
                 }`}
               >
                 {/* Left-Edge Squad Accent Bar */}
@@ -629,30 +789,180 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = ({
                   style={{ backgroundColor: sqStyle.hex }}
                 />
 
-                <div className="flex flex-wrap justify-between items-center gap-1.5">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    {/* Merged Solid Hotkey Chip */}
+                {/* Left Column: Hotkey + Ghost Name over 5 True-Square Sprite Docks */}
+                <div className="flex flex-col gap-1.5 min-w-0">
+                  <div className="flex items-center gap-1.5 h-6">
                     <span
-                      className={`h-5 min-w-5 px-1 inline-flex items-center justify-center text-[10px] font-black leading-none shrink-0 ${chipTextClass} ${
-                        sqStyle.hasBlackBorder ? 'border-2 border-black ring-1 ring-white/35' : ''
+                      className={`size-5 inline-flex items-center justify-center text-[10px] font-black leading-none shrink-0 border ${chipTextClass} ${
+                        sqStyle.hasBlackBorder
+                          ? 'border-black ring-1 ring-white/35'
+                          : 'border-transparent'
                       }`}
                       style={{ backgroundColor: sqStyle.hex }}
                     >
                       {sqId}
                     </span>
 
-                    {/* Ghost Squad Name Input */}
                     <Input
                       type="text"
                       maxLength={32}
                       value={sq?.name ?? `Squad ${sqId}`}
                       onChange={(e) => handleUpdateSquadMeta(sqId, { name: e.target.value })}
                       aria-label={`Squad ${sqId} Label`}
-                      className="h-6 px-1.5 py-0.5 bg-transparent border-transparent hover:bg-[#040814]/80 hover:border-white/12 focus-visible:bg-[#040814] focus-visible:border-cyan-400/50 text-[11px] font-bold text-white w-28 sm:w-32 transition-colors"
+                      className="h-6 px-1.5 py-0.5 bg-transparent border-transparent hover:bg-[#040814]/80 hover:border-white/12 focus-visible:bg-[#040814] focus-visible:border-cyan-400/50 text-[11px] font-bold text-white w-36 transition-colors"
                     />
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-1.5 text-[9px] font-bold uppercase">
+                  {/* 5-Ship True-Square Sprite-Only Docking Strip (52×52px) */}
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {FORMATION_SLOTS.map((slotIdx) => {
+                      const unitClass = squadUnits[slotIdx];
+                      const cfg = unitClass ? config.units[unitClass] : null;
+                      const isLeader = (sq?.leaderSlot ?? 0) === slotIdx;
+
+                      if (unitClass && cfg) {
+                        const spriteUrl = getUnitSpriteUrl(unitClass);
+                        return (
+                          <Tooltip key={slotIdx}>
+                            <TooltipTrigger
+                              render={
+                                <div
+                                  role="button"
+                                  tabIndex={0}
+                                  aria-label={`Replace ${cfg.displayName} in Squad ${sqId} slot ${slotIdx + 1}`}
+                                  onClick={() =>
+                                    setPickerTarget({ squadId: sqId, replaceSlotIdx: slotIdx })
+                                  }
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter' || e.key === ' ') {
+                                      e.preventDefault();
+                                      setPickerTarget({ squadId: sqId, replaceSlotIdx: slotIdx });
+                                    }
+                                  }}
+                                  className="group/slot relative size-[52px] shrink-0 overflow-hidden bg-[#040814]/95 border rounded-none flex items-center justify-center shadow-sm cursor-pointer transition-colors hover:bg-[#0a1326]"
+                                  style={{ borderColor: sqStyle.hex }}
+                                />
+                              }
+                            >
+                              {/* Subtle squad-tinted radial floor glow */}
+                              <div
+                                className="pointer-events-none absolute inset-0 opacity-20 group-hover/slot:opacity-35 transition-opacity"
+                                style={{
+                                  background: `radial-gradient(circle at center, ${sqStyle.hex} 0%, transparent 72%)`,
+                                }}
+                              />
+
+                              {spriteUrl ? (
+                                <img
+                                  src={spriteUrl}
+                                  alt={cfg.displayName}
+                                  className="relative z-[1] w-[88%] h-[88%] object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)] transition-transform duration-150 group-hover/slot:scale-110"
+                                  draggable={false}
+                                />
+                              ) : (
+                                <span className="relative z-[1] font-display text-xs font-extrabold uppercase tracking-wider text-slate-300">
+                                  {cfg.displayName.slice(0, 3)}
+                                </span>
+                              )}
+
+                              {/* Top-Left: Squad Leader Toggle */}
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleSetSquadLeader(sqId, slotIdx);
+                                }}
+                                aria-label={isLeader ? 'Squad Leader' : 'Set as Squad Leader'}
+                                className={`absolute top-0.5 left-0.5 z-10 size-3.5 rounded-none flex items-center justify-center transition-all cursor-pointer ${
+                                  isLeader
+                                    ? 'opacity-100 bg-amber-400 text-slate-950 shadow-sm'
+                                    : 'opacity-0 group-hover/slot:opacity-100 focus-visible:opacity-100 bg-slate-900/90 border border-white/10 text-slate-400 hover:text-amber-300'
+                                }`}
+                              >
+                                <Star
+                                  className="size-2.5"
+                                  fill={isLeader ? 'currentColor' : 'none'}
+                                />
+                              </button>
+
+                              {/* Top-Right: Hover/Focus Revealed Undock Button */}
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleUndockSquadUnit(sqId, slotIdx);
+                                }}
+                                aria-label={`Undock ${cfg.displayName}`}
+                                className="absolute top-0.5 right-0.5 z-10 size-3.5 rounded-none flex items-center justify-center bg-slate-900/90 border border-white/10 hover:bg-rose-500/90 hover:border-rose-400 text-slate-400 hover:text-white opacity-0 group-hover/slot:opacity-100 focus-visible:opacity-100 transition-all cursor-pointer"
+                              >
+                                <X className="size-2.5" />
+                              </button>
+                            </TooltipTrigger>
+                            <TooltipContent side="top" className="w-56 p-2.5">
+                              <UnitTelemetryTooltipBody unit={cfg} />
+                            </TooltipContent>
+                          </Tooltip>
+                        );
+                      }
+
+                      return (
+                        <button
+                          key={slotIdx}
+                          type="button"
+                          aria-label={`Dock unit into Squad ${sqId} slot ${slotIdx + 1}`}
+                          onClick={() =>
+                            setPickerTarget({ squadId: sqId, replaceSlotIdx: null })
+                          }
+                          className="relative size-[52px] shrink-0 overflow-hidden bg-[#040814]/55 border border-dashed border-white/12 rounded-none flex items-center justify-center text-slate-600 hover:border-cyan-400/75 hover:text-cyan-300 hover:bg-cyan-500/10 transition-colors cursor-pointer"
+                        >
+                          <Plus className="size-4" />
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Right Column: Fixed-Track Cost + Trash over Formation + Doctrine */}
+                <div className="flex flex-col justify-between items-end shrink-0">
+                  {/* Top Row: Fixed-Width Cost ($0 muted when empty) + Reserved Trash Slot */}
+                  <div className="flex items-center gap-1.5 h-6">
+                    <span
+                      className={`w-14 text-right text-[11px] font-bold tabular-nums shrink-0 ${
+                        cost > 0 ? 'text-amber-300' : 'text-slate-600'
+                      }`}
+                    >
+                      ${cost.toLocaleString()}
+                    </span>
+
+                    <Tooltip>
+                      <TooltipTrigger
+                        render={
+                          <Button
+                            type="button"
+                            variant="destructive"
+                            size="icon-xs"
+                            disabled={squadUnits.length === 0}
+                            tabIndex={squadUnits.length > 0 ? 0 : -1}
+                            aria-label={`Clear Squad ${sqId}`}
+                            onClick={() => handleClearSquad(sqId)}
+                            className={`size-5 shrink-0 border border-rose-500/35 bg-rose-500/15 hover:bg-rose-500/30 text-rose-300 transition-opacity ${
+                              squadUnits.length > 0
+                                ? 'opacity-0 group-hover/squad:opacity-100 focus-visible:opacity-100 cursor-pointer'
+                                : 'invisible pointer-events-none'
+                            }`}
+                          />
+                        }
+                      >
+                        <Trash2 className="size-2.5" />
+                      </TooltipTrigger>
+                      <TooltipContent side="top" className="font-mono text-[10px]">
+                        Clear Squad [{sqId}]
+                      </TooltipContent>
+                    </Tooltip>
+                  </div>
+
+                  {/* Bottom Row: Formation & Doctrine Fixed-Width Selects */}
+                  <div className="flex items-center gap-1.5 h-[52px]">
                     <Select
                       value={currentFormation.value}
                       onValueChange={(val) => {
@@ -666,7 +976,7 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = ({
                       <SelectTrigger
                         size="sm"
                         aria-label={`Squad ${sqId} Formation`}
-                        className="h-6 w-[88px] px-1.5 text-[9px] font-mono font-bold uppercase bg-[#040814]/95 border-amber-400/35 text-amber-200 hover:border-amber-400/70"
+                        className="h-7 w-[88px] px-1.5 text-[9px] font-mono font-bold uppercase bg-[#040814]/95 border-amber-400/35 text-amber-200 hover:border-amber-400/70 shrink-0"
                       >
                         <span className="flex items-center gap-1.5 min-w-0 truncate">
                           <span
@@ -706,7 +1016,7 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = ({
                       <SelectTrigger
                         size="sm"
                         aria-label={`Squad ${sqId} Doctrine`}
-                        className="h-6 w-[132px] px-1.5 text-[9px] font-mono font-bold uppercase bg-[#040814]/95 border-cyan-400/35 text-cyan-200 hover:border-cyan-400/70"
+                        className="h-7 w-[132px] px-1.5 text-[9px] font-mono font-bold uppercase bg-[#040814]/95 border-cyan-400/35 text-cyan-200 hover:border-cyan-400/70 shrink-0"
                       >
                         <span className="flex items-center gap-1.5 min-w-0 truncate">
                           <span
@@ -732,118 +1042,7 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = ({
                         ))}
                       </SelectContent>
                     </Select>
-
-                    {cost > 0 && (
-                      <span className="text-[10px] text-amber-300 tabular-nums px-0.5">
-                        ${cost}
-                      </span>
-                    )}
-
-                    {squadUnits.length > 0 && (
-                      <Tooltip>
-                        <TooltipTrigger
-                          render={
-                            <Button
-                              type="button"
-                              variant="destructive"
-                              size="icon-xs"
-                              aria-label={`Clear Squad ${sqId}`}
-                              onClick={() => handleClearSquad(sqId)}
-                              className="size-5 border border-rose-500/35 bg-rose-500/15 hover:bg-rose-500/30 text-rose-300 opacity-0 group-hover/squad:opacity-100 focus-visible:opacity-100 transition-opacity cursor-pointer"
-                            />
-                          }
-                        >
-                          <Trash2 className="size-2.5" />
-                        </TooltipTrigger>
-                        <TooltipContent side="top" className="font-mono text-[10px]">
-                          Clear Squad [{sqId}]
-                        </TooltipContent>
-                      </Tooltip>
-                    )}
                   </div>
-                </div>
-
-                {/* 5-Ship Locked-Geometry Sprite-Only Docking Strip */}
-                <div className="grid grid-cols-5 gap-1.5">
-                  {FORMATION_SLOTS.map((slotIdx) => {
-                    const unitClass = squadUnits[slotIdx];
-                    const cfg = unitClass ? config.units[unitClass] : null;
-                    const isLeader = (sq?.leaderSlot ?? 0) === slotIdx;
-
-                    if (unitClass && cfg) {
-                      const spriteUrl = getUnitSpriteUrl(unitClass);
-                      return (
-                        <Tooltip key={slotIdx}>
-                          <TooltipTrigger
-                            render={
-                              <div
-                                className="group/slot relative h-14 w-full overflow-hidden bg-[#040814]/95 border rounded-none flex items-center justify-center shadow-sm"
-                                style={{ borderColor: sqStyle.hex }}
-                              />
-                            }
-                          >
-                            {spriteUrl ? (
-                              <img
-                                src={spriteUrl}
-                                alt={cfg.displayName}
-                                className="size-10 object-contain transition-transform duration-150 group-hover/slot:scale-110"
-                                draggable={false}
-                              />
-                            ) : (
-                              <span className="font-display text-xs font-extrabold uppercase tracking-wider text-slate-300">
-                                {cfg.displayName.slice(0, 3)}
-                              </span>
-                            )}
-
-                            {/* Top-Left: Squad Leader Toggle (Always visible when leader, hover/focus revealed otherwise) */}
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleSetSquadLeader(sqId, slotIdx);
-                              }}
-                              aria-label={isLeader ? 'Squad Leader' : 'Set as Squad Leader'}
-                              className={`absolute top-0.5 left-0.5 z-10 size-4 rounded-none flex items-center justify-center transition-all cursor-pointer ${
-                                isLeader
-                                  ? 'opacity-100 bg-amber-400 text-slate-950 shadow-sm'
-                                  : 'opacity-0 group-hover/slot:opacity-100 focus-visible:opacity-100 bg-slate-900/90 border border-white/10 text-slate-400 hover:text-amber-300'
-                              }`}
-                            >
-                              <Star className="size-2.5" fill={isLeader ? 'currentColor' : 'none'} />
-                            </button>
-
-                            {/* Top-Right: Hover/Focus Revealed Undock Button */}
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleUndockSquadUnit(sqId, slotIdx);
-                              }}
-                              aria-label={`Undock ${cfg.displayName}`}
-                              className="absolute top-0.5 right-0.5 z-10 size-4 rounded-none flex items-center justify-center bg-slate-900/90 border border-white/10 hover:bg-rose-500/90 hover:border-rose-400 text-slate-400 hover:text-white opacity-0 group-hover/slot:opacity-100 focus-visible:opacity-100 transition-all cursor-pointer"
-                            >
-                              <X className="size-2.5" />
-                            </button>
-                          </TooltipTrigger>
-                          <TooltipContent side="top" className="w-56 p-2.5">
-                            <UnitTelemetryTooltipBody unit={cfg} />
-                          </TooltipContent>
-                        </Tooltip>
-                      );
-                    }
-
-                    return (
-                      <button
-                        key={slotIdx}
-                        type="button"
-                        aria-label={`Dock unit into Squad ${sqId} slot ${slotIdx + 1}`}
-                        onClick={() => setPickerTarget({ squadId: sqId, slotIdx })}
-                        className="relative h-14 w-full overflow-hidden bg-[#040814]/55 border border-dashed border-white/12 rounded-none flex items-center justify-center text-slate-600 hover:border-cyan-400/75 hover:text-cyan-300 hover:bg-cyan-500/10 transition-colors cursor-pointer"
-                      >
-                        <Plus className="size-4" />
-                      </button>
-                    );
-                  })}
                 </div>
               </div>
             );
@@ -851,7 +1050,7 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = ({
         </div>
       </div>
 
-      {/* Rapid Dock 2-Column Unit Picker (<Dialog>) */}
+      {/* Rapid Dock / Replace Unit Picker (<Dialog>) — Inline Telemetry Cards (No Tooltips) */}
       <Dialog
         open={pickerTarget !== null}
         onOpenChange={(open) => {
@@ -860,13 +1059,15 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = ({
       >
         <DialogContent
           showCloseButton={false}
-          className="sm:max-w-lg border-cyan-400/60 bg-[#070c18] p-0 gap-0 overflow-hidden"
+          className="sm:max-w-2xl border-cyan-400/60 bg-[#070c18] p-0 gap-0 overflow-hidden"
         >
           <DialogHeader className="px-4 py-3 bg-[#040814]/95 border-b border-white/[0.08]">
             <div className="flex items-center justify-between gap-2">
               <div>
                 <DialogDescription className="text-[9px] font-mono uppercase tracking-[0.16em] text-cyan-300">
-                  Rapid Dock · Click ships to fill squad
+                  {pickerTarget?.replaceSlotIdx !== null && pickerTarget?.replaceSlotIdx !== undefined
+                    ? `Replace Slot #${pickerTarget.replaceSlotIdx + 1} · Click a ship to swap`
+                    : 'Rapid Dock · Click ships to fill squad'}
                 </DialogDescription>
                 <DialogTitle className="font-display text-base font-bold uppercase tracking-wider text-white">
                   Squad [{pickerTarget?.squadId ?? 1}] ({pickerSquadUnits.length}/5)
@@ -884,66 +1085,113 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = ({
             </div>
           </DialogHeader>
 
-          <ScrollArea className="max-h-[58vh]">
-            <div className="grid grid-cols-2 gap-1.5 p-3">
+          <ScrollArea className="max-h-[62vh]">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 p-3">
               {deployableUnits.map((unit) => {
                 const spriteUrl = getUnitSpriteUrl(unit.unitClass);
-                return (
-                  <Tooltip key={unit.unitClass}>
-                    <TooltipTrigger
-                      render={
-                        <button
-                          type="button"
-                          onClick={() => handleDockUnit(unit.unitClass)}
-                          className="w-full bg-[#040814]/90 border border-white/[0.1] hover:border-cyan-400 hover:bg-[#0a1326] rounded-none p-2 flex items-center gap-2.5 text-left transition cursor-pointer"
-                        />
-                      }
-                    >
-                      <div className="size-9 rounded-none bg-[#070c18] border border-white/[0.08] flex items-center justify-center shrink-0">
-                        {spriteUrl ? (
-                          <img
-                            src={spriteUrl}
-                            alt={unit.displayName}
-                            className="size-7 object-contain"
-                            draggable={false}
-                          />
-                        ) : (
-                          <span className="text-[9px] font-mono font-bold text-slate-500 uppercase">
-                            {unit.displayName.slice(0, 2)}
-                          </span>
-                        )}
-                      </div>
+                const dps = computeUnitDps(unit);
+                const isCurrentReplacement = replacingUnitClass === unit.unitClass;
 
-                      <div className="min-w-0 flex-1">
-                        <div className="font-display text-xs font-bold uppercase text-white truncate leading-tight">
-                          {unit.displayName}
+                return (
+                  <button
+                    key={unit.unitClass}
+                    type="button"
+                    onClick={() => handleDockUnit(unit.unitClass)}
+                    className={`w-full bg-[#040814]/92 border rounded-none p-2.5 flex flex-col gap-2 text-left font-mono transition cursor-pointer ${
+                      isCurrentReplacement
+                        ? 'border-amber-400/75 bg-amber-500/[0.07] hover:border-amber-300'
+                        : 'border-white/[0.1] hover:border-cyan-400 hover:bg-[#0a1326]'
+                    }`}
+                  >
+                    {/* Top Row: Sprite, Name, Role/Weight, Cost */}
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <div className="size-9 rounded-none bg-[#070c18] border border-white/[0.08] flex items-center justify-center shrink-0">
+                          {spriteUrl ? (
+                            <img
+                              src={spriteUrl}
+                              alt={unit.displayName}
+                              className="size-7 object-contain"
+                              draggable={false}
+                            />
+                          ) : (
+                            <span className="text-[9px] font-bold text-slate-500 uppercase">
+                              {unit.displayName.slice(0, 2)}
+                            </span>
+                          )}
                         </div>
-                        <div className="flex items-center justify-between gap-1 mt-1 font-mono text-[9px] tabular-nums">
-                          <div className="flex items-center gap-1">
-                            <Badge
-                              variant="outline"
-                              className="h-3.5 px-1 py-0 bg-white/[0.04] border-white/12 text-slate-300 text-[8px]"
-                            >
-                              {unit.weightClass}W
-                            </Badge>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-display text-xs font-bold uppercase text-white truncate leading-tight">
+                              {unit.displayName}
+                            </span>
+                            {isCurrentReplacement && (
+                              <Badge
+                                variant="outline"
+                                className="h-3.5 px-1 py-0 bg-amber-500/15 border-amber-400/45 text-amber-300 text-[7px] shrink-0"
+                              >
+                                CURRENT
+                              </Badge>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1 mt-0.5 text-[9px] uppercase text-slate-400 truncate">
+                            <span className="truncate">
+                              {unit.roleTag || 'Combat Craft'} · {unit.weightClass}W
+                            </span>
                             {unit.isHarvester && (
                               <Badge
                                 variant="outline"
-                                className="h-3.5 px-1 py-0 bg-emerald-500/15 border-emerald-400/40 text-emerald-300 text-[8px]"
+                                className="h-3.5 px-1 py-0 bg-emerald-500/15 border-emerald-400/40 text-emerald-300 text-[8px] shrink-0"
                               >
                                 HARV
                               </Badge>
                             )}
                           </div>
-                          <span className="font-bold text-amber-300">${unit.resourceCost}</span>
                         </div>
                       </div>
-                    </TooltipTrigger>
+                      <span className="text-xs font-bold text-amber-300 tabular-nums shrink-0">
+                        ${unit.resourceCost}
+                      </span>
+                    </div>
 
-                    <TooltipContent side="top" className="w-56 p-2.5">
-                      <UnitTelemetryTooltipBody unit={unit} />
-                    </TooltipContent>
-                  </Tooltip>
+                    {/* Middle Row: Shield / Hull / DPS */}
+                    <div className="grid grid-cols-3 gap-1.5 border-t border-white/[0.07] pt-1.5 text-[10px] tabular-nums">
+                      <div>
+                        <div className="text-slate-500 uppercase text-[8px]">Shield</div>
+                        <div className="text-sky-300 font-bold">{Math.round(unit.shieldBase)}</div>
+                      </div>
+                      <div>
+                        <div className="text-slate-500 uppercase text-[8px]">Hull</div>
+                        <div className="text-emerald-300 font-bold">{Math.round(unit.hullBase)}</div>
+                      </div>
+                      <div>
+                        <div className="text-slate-500 uppercase text-[8px]">DPS</div>
+                        <div className="text-orange-300 font-bold">
+                          {dps > 0 ? `${dps}/s` : '—'}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Bottom Row: Speed & Cargo/Range */}
+                    <div className="flex items-center justify-between gap-2 border-t border-white/[0.07] pt-1 text-[9px] text-slate-400 tabular-nums">
+                      <span>
+                        Spd: <strong className="text-slate-200">{Math.round(unit.speed)}</strong>
+                      </span>
+                      {unit.isHarvester ? (
+                        <span>
+                          Cargo: <strong className="text-amber-300">${unit.cargoCapacity}</strong> ·{' '}
+                          <strong className="text-emerald-300">{unit.harvestRatePerSec}/s</strong>
+                        </span>
+                      ) : (
+                        <span>
+                          Rng:{' '}
+                          <strong className="text-cyan-300">
+                            {Math.round(unit.projectileRange)}px
+                          </strong>
+                        </span>
+                      )}
+                    </div>
+                  </button>
                 );
               })}
             </div>

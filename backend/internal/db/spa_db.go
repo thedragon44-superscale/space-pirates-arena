@@ -512,7 +512,6 @@ func ValidateAndNormalizeSPALoadout(req *models.SaveSPALoadoutRequest) error {
 	usedSquadIDs := make(map[int]bool, len(req.Squads))
 	seenUnits := make(map[string]bool)
 	derivedIndiv := make([]string, 0, 8)
-	hasHarvester := false
 
 	for idx, sq := range req.Squads {
 		if len(sq.Units) < 1 || len(sq.Units) > 5 {
@@ -546,9 +545,7 @@ func ValidateAndNormalizeSPALoadout(req *models.SaveSPALoadoutRequest) error {
 			if !ok || !cfg.IsEnabled || cfg.IsBase {
 				return fmt.Errorf("%w: squad %d contains invalid or disabled unit class %q", ErrInvalidSPALoadout, sq.ID, cls)
 			}
-			if cfg.IsHarvester {
-				hasHarvester = true
-			}
+			
 			if !seenUnits[cls] && len(derivedIndiv) < 8 {
 				seenUnits[cls] = true
 				derivedIndiv = append(derivedIndiv, cls)
@@ -563,9 +560,7 @@ func ValidateAndNormalizeSPALoadout(req *models.SaveSPALoadoutRequest) error {
 		}
 		cleanedSquads = append(cleanedSquads, sq)
 	}
-	if !hasHarvester {
-		return fmt.Errorf("%w: at least one squad must include a harvester unit", ErrInvalidSPALoadout)
-	}
+	
 	sort.Slice(cleanedSquads, func(i, j int) bool { return cleanedSquads[i].ID < cleanedSquads[j].ID })
 	req.Squads = cleanedSquads
 	req.IndividualUnits = derivedIndiv
