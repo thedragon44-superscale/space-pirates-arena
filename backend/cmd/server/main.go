@@ -9,6 +9,7 @@ import (
 	"space-pirates-arena-server/internal/api"
 	"space-pirates-arena-server/internal/auth"
 	"space-pirates-arena-server/internal/db"
+	"space-pirates-arena-server/internal/diagnostics"
 	"space-pirates-arena-server/internal/game/spacePiratesArena"
 )
 
@@ -98,6 +99,11 @@ func main() {
 	http.HandleFunc("/api/maps", api.UniversalMapsHandler)
 	http.HandleFunc("/api/map-detail", api.UniversalMapDetailHandler)
 
+	// --- DIAGNOSTICS & TELEMETRY ROUTES ---
+
+	http.HandleFunc("/api/diagnostics/ping", api.DiagnosticsPingHandler)
+	http.HandleFunc("/api/diagnostics/telemetry", api.AdminDiagnosticsTelemetryHandler)
+
 	// --- MASTER UNIT TEMPLATES (Used by SPA Admin Units Editor) ---
 
 	http.HandleFunc("/api/templates", func(w http.ResponseWriter, r *http.Request) {
@@ -118,5 +124,5 @@ func main() {
 	}
 
 	log.Printf("🏴‍☠️ Space Pirate's Arena Server running on %s", listenAddr)
-	log.Fatal(http.ListenAndServe(listenAddr, nil))
+	log.Fatal(http.ListenAndServe(listenAddr, diagnostics.InstrumentHTTP(http.DefaultServeMux)))
 }

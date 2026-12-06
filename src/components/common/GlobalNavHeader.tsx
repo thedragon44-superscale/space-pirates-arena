@@ -2,6 +2,7 @@
 // Unified fixed-height shell navigation bar shared across all non-match viewports.
 import React from 'react';
 import {
+  Activity,
   BookOpen,
   Crown,
   HelpCircle,
@@ -10,6 +11,7 @@ import {
   Swords,
 } from 'lucide-react';
 import spaIcon from '../../assets/spa_icon.png';
+import { useDiagnosticsModalStore } from '../../services/diagnosticsCollector';
 import type { PlayerSession } from '../../services/walletService';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
@@ -48,6 +50,8 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
   onLogout,
 }) => {
   const openConfigHelp = useVariableInfoStore((s) => s.openSearch);
+  const diagnosticsOpen = useDiagnosticsModalStore((s) => s.open);
+  const toggleDiagnostics = useDiagnosticsModalStore((s) => s.toggleModal);
   const isAdmin = player.role === 'house_admin';
 
   return (
@@ -150,6 +154,32 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
               </Badge>
             )}
           </div>
+
+          {/* Live Diagnostic Telemetry Floating Window */}
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon-sm"
+                  aria-label="Diagnostic Telemetry"
+                  onClick={toggleDiagnostics}
+                  className={cn(
+                    'size-7 cursor-pointer',
+                    diagnosticsOpen
+                      ? 'bg-cyan-500/22 hover:bg-cyan-500/30 border-cyan-400/60 text-cyan-200 shadow-[0_0_12px_rgba(34,211,238,0.2)]'
+                      : 'bg-white/[0.04] hover:bg-cyan-500/18 border-white/[0.12] hover:border-cyan-400/45 text-slate-300 hover:text-cyan-200'
+                  )}
+                />
+              }
+            >
+              <Activity className="size-3.5" />
+            </TooltipTrigger>
+            <TooltipContent side="bottom" className="font-mono text-[10px]">
+              {diagnosticsOpen ? 'Hide Diagnostic Telemetry' : 'Live Diagnostic Telemetry'}
+            </TooltipContent>
+          </Tooltip>
 
           {/* Developer Tuning / Settings */}
           <Tooltip>

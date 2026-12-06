@@ -1,6 +1,7 @@
 // src/components/spacePiratesArena/ArenaBottomBar.tsx
 import React from 'react';
 import {
+  Activity,
   BookOpen,
   Clock,
   Menu,
@@ -11,6 +12,7 @@ import {
 } from 'lucide-react';
 import { ARENA_SEAT_COLORS } from '../../config/arenaSeats';
 import { useSettingsStore } from '../../config/settingsStore';
+import { useDiagnosticsModalStore } from '../../services/diagnosticsCollector';
 import {
   SPAConnectionStatus,
   SPAHudState,
@@ -84,6 +86,8 @@ export const ArenaBottomBar: React.FC<ArenaBottomBarProps> = React.memo(
     const audioMuted = useSettingsStore((s) => s.audioMuted);
     const matchDialogueEnabled = useSettingsStore((s) => s.matchDialogueEnabled);
     const setSetting = useSettingsStore((s) => s.setSetting);
+    const diagnosticsOpen = useDiagnosticsModalStore((s) => s.open);
+    const toggleDiagnostics = useDiagnosticsModalStore((s) => s.toggleModal);
 
     const hasTimeLimit = hud.matchTimeRemainingSec >= 0;
     const displaySec = hasTimeLimit
@@ -477,6 +481,33 @@ export const ArenaBottomBar: React.FC<ArenaBottomBarProps> = React.memo(
                   </TooltipTrigger>
                   <TooltipContent side="top" className="font-mono text-[10px]">
                     {audioMuted ? 'Audio: MUTED — Click to unmute' : 'Audio: ON — Click to mute'}
+                  </TooltipContent>
+                </Tooltip>
+
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="icon-sm"
+                        aria-label="Toggle Live Diagnostic Telemetry"
+                        onClick={(e) => {
+                          e.currentTarget.blur();
+                          toggleDiagnostics();
+                        }}
+                        className={
+                          diagnosticsOpen
+                            ? 'bg-cyan-500/25 hover:bg-cyan-500/35 border-cyan-400/65 text-cyan-100 shadow-[0_0_12px_rgba(34,211,238,0.22)]'
+                            : 'bg-white/[0.05] hover:bg-cyan-500/18 border-white/15 hover:border-cyan-400/45 text-slate-300 hover:text-cyan-200'
+                        }
+                      />
+                    }
+                  >
+                    <Activity className="size-3.5" />
+                  </TooltipTrigger>
+                  <TooltipContent side="top" className="font-mono text-[10px]">
+                    {diagnosticsOpen ? 'Hide Diagnostic Telemetry' : 'Live Diagnostic Telemetry'}
                   </TooltipContent>
                 </Tooltip>
 

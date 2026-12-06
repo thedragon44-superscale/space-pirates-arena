@@ -2,7 +2,7 @@
 // Standalone Space Pirate's Arena Desktop / Web Client Entry
 // Admin authoring tools (Campaign Builder, Map Builder, SPA Admin) are strictly gated behind
 // compile-time __ENABLE_ADMIN_TOOLS__ so player builds tree-shake and exclude them completely.
-import React, { Suspense, useCallback, useEffect, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
@@ -13,6 +13,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { DiagnosticsTelemetryModal } from './components/common/DiagnosticsTelemetryModal';
 import { GlobalNavHeader, type GlobalNavMode } from './components/common/GlobalNavHeader';
 import { VariableInfoModal } from './components/common/VariableInfoModal';
 import { LoginScreen } from './components/system/LoginScreen';
@@ -76,6 +77,7 @@ interface PendingNavConfirm {
 }
 
 export default function App() {
+  const shellContainerRef = useRef<HTMLDivElement | null>(null);
   const [player, setPlayer] = useState<PlayerSession | null>(null);
   const [view, setView] = useState<AppView>('login');
   const [mapBuilderInitialTab, setMapBuilderInitialTab] = useState<MapBuilderTab>('composer');
@@ -302,7 +304,12 @@ export default function App() {
     }
 
     if (view === 'developer-settings') {
-      return <DeveloperSettingsDashboard onNavigateHome={() => setView('main-menu')} />;
+      return (
+        <DeveloperSettingsDashboard
+          isAdmin={player.role === 'house_admin'}
+          onNavigateHome={() => setView('main-menu')}
+        />
+      );
     }
 
     if (__ENABLE_ADMIN_TOOLS__ && view === 'spa-admin' && LazySPAAdminDashboard) {
@@ -380,7 +387,10 @@ export default function App() {
           )}
 
           {arenaOverlay === 'developer-settings' && (
-            <DeveloperSettingsDashboard onNavigateHome={() => closeArenaOverlay(false)} />
+            <DeveloperSettingsDashboard
+              isAdmin={player.role === 'house_admin'}
+              onNavigateHome={() => closeArenaOverlay(false)}
+            />
           )}
         </>
       );
@@ -411,7 +421,10 @@ export default function App() {
   };
 
   return (
-    <div className="h-screen w-screen flex flex-col overflow-hidden bg-[#050811] text-slate-100">
+    <div
+      ref={shellContainerRef}
+      className="relative h-screen w-screen flex flex-col overflow-hidden bg-[#050811] text-slate-100"
+    >
       {showGlobalNav && (
         <GlobalNavHeader
           player={player}
@@ -432,6 +445,12 @@ export default function App() {
       <VariableInfoModal
         activeAdminTab={activeAdminTab}
         onNavigateTab={onNavigateAdminTab ?? undefined}
+      />
+
+      {/* Shell-level non-blocking Floating Diagnostic Telemetry Window */}
+      <DiagnosticsTelemetryModal
+        boundsRef={shellContainerRef}
+        isAdmin={player.role === 'house_admin'}
       />
 
       {/* Unsaved-Changes Navigation Guard Confirmation Dialog */}

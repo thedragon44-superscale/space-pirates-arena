@@ -16,6 +16,10 @@ import {
   SeatKind,
 } from '../../parsers/spacePiratesArenaCodec';
 import { SPAResource } from '../../services/spaService';
+import {
+  recordArenaViewportMount,
+  recordArenaViewportRender,
+} from '../../services/diagnosticsCollector';
 import { createViewportRenderer } from '../../renderer/createRenderer';
 import {
   InterpolationSnapshot,
@@ -132,6 +136,7 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
 
     const renderer: ViewportRenderer = createViewportRenderer();
     renderer.init(canvas, { backgroundColor: '#050811' });
+    recordArenaViewportMount(1);
 
     const syncSize = () => {
       if (destroyed) return;
@@ -500,6 +505,7 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
             left: 0,
           },
         });
+        recordArenaViewportRender(performance.now() - now);
       } catch (err) {
         const errNow = performance.now();
         if (errNow - lastErrLogMs > 2000) {
@@ -513,6 +519,7 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
 
     return () => {
       destroyed = true;
+      recordArenaViewportMount(-1);
       cancelAnimationFrame(rafId);
       resizeObserver.disconnect();
       renderer.destroy();

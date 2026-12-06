@@ -110,7 +110,7 @@ export const MapResourceProfileStrip: React.FC<MapResourceProfileStripProps> = (
                 />
               }
             >
-              {share.spawnPercent}%
+              {Math.round(share.spawnPercent)}
             </TooltipTrigger>
             <TooltipContent side="right" className="font-mono text-[10px]">
               <span className="inline-flex items-center gap-1.5">
@@ -287,11 +287,14 @@ export const MapPreviewCanvas: React.FC<MapPreviewCanvasProps> = ({
       ctx.save();
       ctx.translate(anchor.posX, anchor.posY);
 
-      // Translucent halo
-      ctx.fillStyle = `${color}2b`;
+      // Translucent halo (globalAlpha works with any valid CSS color format)
+      ctx.save();
+      ctx.globalAlpha = 0.17;
+      ctx.fillStyle = color;
       ctx.beginPath();
       ctx.arc(0, 0, outerR, 0, Math.PI * 2);
       ctx.fill();
+      ctx.restore();
 
       // Crisp anchor ring
       ctx.strokeStyle = color;

@@ -1,6 +1,11 @@
 // src/hooks/useSpacePiratesArenaSocket.ts
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getWsBaseUrl } from '../config';
+import {
+  recordWsDecodedTick,
+  recordWsMessage,
+  recordWsStatus,
+} from '../services/diagnosticsCollector';
 import { getAuthToken } from '../services/walletService';
 import {
   AIDifficulty,
@@ -279,6 +284,7 @@ export function useSpacePiratesArenaSocket(
     const decoded = decodeSPAServerState(buf);
     if (!decoded) return latestStateRef.current;
 
+    recordWsDecodedTick(decoded.tick);
     latestStateRef.current = decoded;
     dispatchNewComms(decoded);
 
@@ -313,6 +319,7 @@ export function useSpacePiratesArenaSocket(
   useEffect(() => {
     if (!roomId) {
       setStatus('idle');
+      recordWsStatus('idle', '');
       return;
     }
 
@@ -333,6 +340,7 @@ export function useSpacePiratesArenaSocket(
         pendingBufferRef.current = null;
         const decoded = decodeSPAServerState(buf);
         if (decoded) {
+          recordWsDecodedTick(decoded.tick);
           latestStateRef.current = decoded;
           dispatchNewComms(decoded);
           syncHudFromDecoded(decoded, true);
@@ -347,6 +355,7 @@ export function useSpacePiratesArenaSocket(
     const connect = () => {
       if (closedByCleanup) return;
       setStatus('connecting');
+      recordWsStatus('connecting', roomId);
 
       const token = getAuthToken();
       const tokenQS = token ? `&token=${encodeURIComponent(token)}` : '';
@@ -364,18 +373,22 @@ export function useSpacePiratesArenaSocket(
           return;
         }
         setStatus('connected');
+        recordWsStatus('connected', roomId);
       };
 
       ws.onmessage = (event: MessageEvent) => {
         if (closedByCleanup || wsRef.current !== ws) return;
         if (!(event.data instanceof ArrayBuffer)) return;
         // O(1) latest-frame coalescing; decoded once per render tick by consumeLatestSnapshot()
+        const overwrittenPrev = pendingBufferRef.current !== null;
         pendingBufferRef.current = event.data;
+        recordWsMessage(event.data.byteLength, overwrittenPrev);
       };
 
       ws.onerror = () => {
         if (!closedByCleanup && wsRef.current === ws) {
           setStatus('error');
+          recordWsStatus('error', roomId);
         }
       };
 
@@ -385,6 +398,7 @@ export function useSpacePiratesArenaSocket(
         }
         if (!closedByCleanup) {
           setStatus('disconnected');
+          recordWsStatus('disconnected', roomId);
           reconnectTimer = window.setTimeout(connect, 2000);
         }
       };
@@ -394,6 +408,7 @@ export function useSpacePiratesArenaSocket(
 
     return () => {
       closedByCleanup = true;
+      recordWsStatus('idle', '');
       pendingBufferRef.current = null;
       window.clearInterval(hudIntervalId);
       if (urgentTimerRef.current !== null) {

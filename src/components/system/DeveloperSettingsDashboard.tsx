@@ -1,9 +1,10 @@
 // src/components/system/DeveloperSettingsDashboard.tsx
 import React, { useId } from 'react';
-import { RefreshCw, SlidersHorizontal } from 'lucide-react';
+import { Activity, RefreshCw, SlidersHorizontal } from 'lucide-react';
 import { useSettingsStore } from '../../config/settingsStore';
 import { useSubmodeTag } from '../../config/shellStore';
 import { probeWebGL2Support } from '../../renderer/webgl2/glUtils';
+import { useDiagnosticsModalStore } from '../../services/diagnosticsCollector';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
@@ -13,9 +14,11 @@ import { Switch } from '@/components/ui/switch';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { MenuSpaceBackdrop } from '../common/MenuSpaceBackdrop';
+import { DiagnosticsTelemetryPanel } from './DiagnosticsTelemetryPanel';
 import { ServerEndpointPicker } from './ServerEndpointPicker';
 
 interface DeveloperSettingsProps {
+  isAdmin?: boolean;
   onNavigateHome?: () => void;
 }
 
@@ -53,8 +56,14 @@ const ToggleSwitchRow: React.FC<ToggleSwitchRowProps> = ({
   );
 };
 
-export const DeveloperSettingsDashboard: React.FC<DeveloperSettingsProps> = () => {
+export const DeveloperSettingsDashboard: React.FC<DeveloperSettingsProps> = ({
+  isAdmin = false,
+}) => {
   useSubmodeTag('Developer Tuning');
+
+  const diagnosticsModalOpen = useDiagnosticsModalStore((s) => s.open);
+  const openDiagnosticsModal = useDiagnosticsModalStore((s) => s.openModal);
+  const closeDiagnosticsModal = useDiagnosticsModalStore((s) => s.closeModal);
 
   const {
     rendererMode,
@@ -105,6 +114,51 @@ export const DeveloperSettingsDashboard: React.FC<DeveloperSettingsProps> = () =
         <ScrollArea className="relative z-10 flex-1 min-h-0">
           <main className="p-6">
             <div className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-2 gap-5 animate-menu-in">
+              {/* Full-Width Live Diagnostic Telemetry Card */}
+              <section className="lg:col-span-2 bg-[#070c18]/94 border border-cyan-400/30 rounded-none p-5 flex flex-col gap-4 shadow-[0_18px_48px_rgba(0,0,0,0.6)]">
+                <div className="border-b border-white/[0.08] pb-3 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="font-display text-lg font-bold uppercase tracking-[0.08em] text-cyan-300 leading-none flex items-center gap-2">
+                      <Activity className="size-4 text-cyan-300" />
+                      <span>Live Diagnostic Telemetry</span>
+                    </h2>
+                    <p className="text-xs text-slate-400 mt-1">
+                      Real-time UI hover/main-thread health, Cloudflare Tunnel RTT &amp; API
+                      waterfall, Match WS stream, and Raspberry Pi 5 server vitals.
+                    </p>
+                  </div>
+                  <Badge
+                    variant="outline"
+                    className="h-5 px-2 text-[10px] font-mono bg-cyan-500/12 border-cyan-400/40 text-cyan-200 shrink-0"
+                  >
+                    {isAdmin ? 'Admin Full Telemetry' : 'Client + Ping Telemetry'}
+                  </Badge>
+                </div>
+
+                {diagnosticsModalOpen ? (
+                  <div className="flex flex-wrap items-center justify-between gap-3 bg-[#040814]/88 border border-cyan-400/25 px-4 py-3 text-xs font-mono text-slate-300">
+                    <span>
+                      Floating Diagnostic Telemetry Window is currently active (embedded polling
+                      paused to prevent duplicate requests).
+                    </span>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="xs"
+                      onClick={closeDiagnosticsModal}
+                      className="bg-white/[0.04] hover:bg-white/[0.1] border-white/15 text-slate-200 cursor-pointer shrink-0"
+                    >
+                      Dock Back Here
+                    </Button>
+                  </div>
+                ) : (
+                  <DiagnosticsTelemetryPanel
+                    isAdmin={isAdmin}
+                    onOpenFloatingModal={openDiagnosticsModal}
+                  />
+                )}
+              </section>
+
               {/* Card 0: Graphics & Rendering Engine */}
               <section className="bg-[#070c18]/94 border border-white/15 rounded-none p-5 flex flex-col gap-4 shadow-[0_18px_48px_rgba(0,0,0,0.6)]">
                 <div className="border-b border-white/[0.08] pb-3 flex items-center justify-between gap-2">

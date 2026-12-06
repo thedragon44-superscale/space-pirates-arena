@@ -11,10 +11,12 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"space-pirates-arena-server/internal/auth"
 	"space-pirates-arena-server/internal/db"
+	"space-pirates-arena-server/internal/diagnostics"
 	SpacePiratesArena "space-pirates-arena-server/internal/generated/SpacePiratesArena"
 	"space-pirates-arena-server/internal/models"
 
@@ -31,6 +33,93 @@ var (
 	roomsMu     sync.Mutex
 	activeRooms = make(map[string]*ArenaRoom)
 )
+
+func init() {
+	diagnostics.RegisterRoomMetricsProvider(SnapshotRoomMetrics)
+}
+
+func phaseLabel(p SpacePiratesArena.MatchPhase) string {
+	switch p {
+	case SpacePiratesArena.MatchPhaseLobby:
+		return "lobby"
+	case SpacePiratesArena.MatchPhaseCountdown:
+		return "countdown"
+	case SpacePiratesArena.MatchPhaseActive:
+		return "active"
+	case SpacePiratesArena.MatchPhaseFinished:
+		return "finished"
+	default:
+		return "unknown"
+	}
+}
+
+// SnapshotRoomMetrics returns live tick, simulation, encoding, payload, and drop stats for all active rooms.
+func SnapshotRoomMetrics() []diagnostics.RoomMetricsSnapshot {
+	roomsMu.Lock()
+	rooms := make([]*ArenaRoom, 0, len(activeRooms))
+	for _, r := range activeRooms {
+		rooms = append(rooms, r)
+	}
+	roomsMu.Unlock()
+
+	now := time.Now()
+	out := make([]diagnostics.RoomMetricsSnapshot, 0, len(rooms))
+	for _, r := range rooms {
+		r.mu.Lock()
+		p := &r.perf
+		effHz := p.effectiveTickHz
+		bcHz := p.broadcastHz
+		avgTickMs := p.avgTickMs
+		maxTickMs := p.maxTickMs
+		avgSimMs := p.avgSimMs
+		maxSimMs := p.maxSimMs
+		avgEncMs := p.avgEncodeMs
+		maxEncMs := p.maxEncodeMs
+
+		// Before the first 2s window completes, compute live figures from the current window.
+		if effHz == 0 && p.windowTicks > 0 && !p.windowStart.IsZero() {
+			elapsed := now.Sub(p.windowStart).Seconds()
+			if elapsed > 0.05 {
+				effHz = float64(p.windowTicks) / elapsed
+				bcHz = float64(p.windowBroadcasts) / elapsed
+			}
+			avgTickMs = float64(p.tickTotalNs) / float64(p.windowTicks) / 1e6
+			maxTickMs = float64(p.tickMaxNs) / 1e6
+			avgSimMs = float64(p.simTotalNs) / float64(p.windowTicks) / 1e6
+			maxSimMs = float64(p.simMaxNs) / 1e6
+			if p.encodeCount > 0 {
+				avgEncMs = float64(p.encodeTotalNs) / float64(p.encodeCount) / 1e6
+				maxEncMs = float64(p.encodeMaxNs) / 1e6
+			}
+		}
+
+		snap := diagnostics.RoomMetricsSnapshot{
+			RoomID:           r.roomID,
+			MatchMode:        r.matchMode,
+			Phase:            phaseLabel(r.phase),
+			Clients:          len(r.clients),
+			Units:            len(r.units),
+			Projectiles:      len(r.projectiles),
+			Tick:             r.tick,
+			EffectiveTickHz:  math.Round(effHz*10) / 10,
+			AvgTickMs:        math.Round(avgTickMs*100) / 100,
+			MaxTickMs:        math.Round(maxTickMs*100) / 100,
+			AvgSimMs:         math.Round(avgSimMs*100) / 100,
+			MaxSimMs:         math.Round(maxSimMs*100) / 100,
+			AvgEncodeMs:      math.Round(avgEncMs*100) / 100,
+			MaxEncodeMs:      math.Round(maxEncMs*100) / 100,
+			TickOverruns:     p.tickOverruns,
+			LastPayloadBytes: p.lastPayloadBytes,
+			MaxPayloadBytes:  p.maxPayloadBytes,
+			BroadcastHz:      math.Round(bcHz*10) / 10,
+			DroppedFrames:    r.droppedFrames.Load(),
+		}
+		r.mu.Unlock()
+		out = append(out, snap)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].RoomID < out[j].RoomID })
+	return out
+}
 
 func sanitizeRoomID(raw string) string {
 	raw = strings.TrimSpace(strings.ToLower(raw))
@@ -130,23 +219,28 @@ type arenaClient struct {
 	closed       bool
 }
 
-func (c *arenaClient) enqueue(payload []byte) {
+func (c *arenaClient) enqueue(payload []byte) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.closed {
-		return
+		return false
 	}
 	select {
 	case c.send <- payload:
+		return false
 	default:
+		dropped := false
 		select {
 		case <-c.send:
+			dropped = true
 		default:
 		}
 		select {
 		case c.send <- payload:
 		default:
+			dropped = true
 		}
+		return dropped
 	}
 }
 
@@ -170,6 +264,90 @@ func (c *arenaClient) writePump() {
 }
 
 // --- ROOM ---
+
+type roomPerfStats struct {
+	windowStart      time.Time
+	windowTicks      uint64
+	windowBroadcasts uint64
+	tickTotalNs      int64
+	tickMaxNs        int64
+	simTotalNs       int64
+	simMaxNs         int64
+	encodeTotalNs    int64
+	encodeMaxNs      int64
+	encodeCount      uint64
+	lastPayloadBytes int
+	maxPayloadBytes  int
+
+	effectiveTickHz float64
+	broadcastHz     float64
+	avgTickMs       float64
+	maxTickMs       float64
+	avgSimMs        float64
+	maxSimMs        float64
+	avgEncodeMs     float64
+	maxEncodeMs     float64
+	tickOverruns    uint64
+}
+
+func (p *roomPerfStats) recordTickLocked(now time.Time, tickNs, simNs, encodeNs int64, broadcasted bool, payloadBytes int) {
+	if p.windowStart.IsZero() {
+		p.windowStart = now
+	}
+	p.windowTicks++
+	p.tickTotalNs += tickNs
+	if tickNs > p.tickMaxNs {
+		p.tickMaxNs = tickNs
+	}
+	if tickNs > 16_667_000 { // > 16.67ms 60Hz tick budget
+		p.tickOverruns++
+	}
+	p.simTotalNs += simNs
+	if simNs > p.simMaxNs {
+		p.simMaxNs = simNs
+	}
+	if broadcasted {
+		p.windowBroadcasts++
+		p.encodeCount++
+		p.encodeTotalNs += encodeNs
+		if encodeNs > p.encodeMaxNs {
+			p.encodeMaxNs = encodeNs
+		}
+		p.lastPayloadBytes = payloadBytes
+		if payloadBytes > p.maxPayloadBytes {
+			p.maxPayloadBytes = payloadBytes
+		}
+	}
+
+	elapsed := now.Sub(p.windowStart).Seconds()
+	if elapsed >= 2.0 {
+		p.effectiveTickHz = float64(p.windowTicks) / elapsed
+		p.broadcastHz = float64(p.windowBroadcasts) / elapsed
+		if p.windowTicks > 0 {
+			p.avgTickMs = float64(p.tickTotalNs) / float64(p.windowTicks) / 1e6
+			p.maxTickMs = float64(p.tickMaxNs) / 1e6
+			p.avgSimMs = float64(p.simTotalNs) / float64(p.windowTicks) / 1e6
+			p.maxSimMs = float64(p.simMaxNs) / 1e6
+		}
+		if p.encodeCount > 0 {
+			p.avgEncodeMs = float64(p.encodeTotalNs) / float64(p.encodeCount) / 1e6
+			p.maxEncodeMs = float64(p.encodeMaxNs) / 1e6
+		} else {
+			p.avgEncodeMs = 0
+			p.maxEncodeMs = 0
+		}
+		p.windowStart = now
+		p.windowTicks = 0
+		p.windowBroadcasts = 0
+		p.tickTotalNs = 0
+		p.tickMaxNs = 0
+		p.simTotalNs = 0
+		p.simMaxNs = 0
+		p.encodeTotalNs = 0
+		p.encodeMaxNs = 0
+		p.encodeCount = 0
+	}
+}
 
 // ArenaRoom is the authoritative 60Hz game server for one Space Pirate's Arena match.
 type ArenaRoom struct {
@@ -220,9 +398,11 @@ type ArenaRoom struct {
 	flagshipCritSent      [MaxSeats]bool
 	timerMilestoneIdx     int
 
-	stopCh   chan struct{}
-	stopped  bool
-	stopOnce sync.Once
+	stopCh        chan struct{}
+	stopped       bool
+	stopOnce      sync.Once
+	perf          roomPerfStats
+	droppedFrames atomic.Uint64
 }
 
 // NewArenaRoom constructs an ArenaRoom with an immutable config snapshot (never re-queries PostgreSQL during ticks).
@@ -1452,10 +1632,12 @@ func (r *ArenaRoom) spawnUnitLocked(
 // --- 60Hz TICK ---
 
 func (r *ArenaRoom) stepTick() {
+	tickStart := time.Now()
 	r.mu.Lock()
 	r.tick++
 
 	prevPhase := r.phase
+	simStart := time.Now()
 	detached := r.world.Step()
 
 	switch r.phase {
@@ -1474,6 +1656,7 @@ func (r *ArenaRoom) stepTick() {
 	}
 
 	r.pruneEventsLocked()
+	simDurNs := time.Since(simStart).Nanoseconds()
 
 	// Skip FlatBuffers encoding completely when no clients are connected.
 	// Throttle steady-state broadcasts to 30Hz in Active/Countdown and 10Hz in Lobby/Finished,
@@ -1481,6 +1664,8 @@ func (r *ArenaRoom) stepTick() {
 	clientCount := len(r.clients)
 	if clientCount == 0 {
 		r.stateDirty = false
+		now := time.Now()
+		r.perf.recordTickLocked(now, now.Sub(tickStart).Nanoseconds(), simDurNs, 0, false, 0)
 		r.mu.Unlock()
 		return
 	}
@@ -1493,20 +1678,28 @@ func (r *ArenaRoom) stepTick() {
 		}
 	}
 	if !shouldBroadcast {
+		now := time.Now()
+		r.perf.recordTickLocked(now, now.Sub(tickStart).Nanoseconds(), simDurNs, 0, false, 0)
 		r.mu.Unlock()
 		return
 	}
 	r.stateDirty = false
 
+	encStart := time.Now()
 	payload := r.encodeLocked()
+	encDurNs := time.Since(encStart).Nanoseconds()
 	clients := make([]*arenaClient, 0, clientCount)
 	for c := range r.clients {
 		clients = append(clients, c)
 	}
+	now := time.Now()
+	r.perf.recordTickLocked(now, now.Sub(tickStart).Nanoseconds(), simDurNs, encDurNs, true, len(payload))
 	r.mu.Unlock()
 
 	for _, c := range clients {
-		c.enqueue(payload)
+		if c.enqueue(payload) {
+			r.droppedFrames.Add(1)
+		}
 	}
 }
 

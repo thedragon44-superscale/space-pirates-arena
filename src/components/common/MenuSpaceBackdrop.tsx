@@ -3,6 +3,10 @@
 // Reuses SpaceBackdropRenderer (nebula + 3-layer spectral stars) with zero WebGL2 context overhead.
 import React, { useEffect, useRef } from 'react';
 import { SpaceBackdropRenderer } from '../../renderer/spaceBackdrop';
+import {
+  recordMenuBackdropDraw,
+  recordMenuBackdropMount,
+} from '../../services/diagnosticsCollector';
 
 export type MenuBackdropTint = 'cyan' | 'amber' | 'sky' | 'neutral';
 
@@ -38,6 +42,7 @@ export const MenuSpaceBackdrop: React.FC<MenuSpaceBackdropProps> = ({
 
     const backdrop = new SpaceBackdropRenderer();
     const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    recordMenuBackdropMount(1);
 
     let width = 1;
     let height = 1;
@@ -65,10 +70,12 @@ export const MenuSpaceBackdrop: React.FC<MenuSpaceBackdropProps> = ({
     };
 
     const drawFrame = (now: number) => {
+      const drawStart = performance.now();
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.fillStyle = '#050811';
       ctx.fillRect(0, 0, width, height);
       backdrop.draw(ctx, width, height, camX + curMouseX, camY + curMouseY, now);
+      recordMenuBackdropDraw(performance.now() - drawStart);
     };
 
     const onMouseMove = (e: MouseEvent) => {
@@ -85,6 +92,7 @@ export const MenuSpaceBackdrop: React.FC<MenuSpaceBackdropProps> = ({
       drawFrame(performance.now());
       return () => {
         destroyed = true;
+        recordMenuBackdropMount(-1);
         window.removeEventListener('resize', syncSize);
         backdrop.destroy();
       };
@@ -120,6 +128,7 @@ export const MenuSpaceBackdrop: React.FC<MenuSpaceBackdropProps> = ({
 
     return () => {
       destroyed = true;
+      recordMenuBackdropMount(-1);
       cancelAnimationFrame(rafId);
       window.removeEventListener('resize', syncSize);
       window.removeEventListener('mousemove', onMouseMove);

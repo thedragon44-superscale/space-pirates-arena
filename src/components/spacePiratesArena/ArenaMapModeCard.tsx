@@ -150,7 +150,7 @@ export const ArenaMapModeCard: React.FC<ArenaMapModeCardProps> = ({
           <SelectTrigger
             size="sm"
             aria-label="Skirmish Mode"
-            className="h-7 w-40 px-2 text-[11px] font-mono font-bold uppercase bg-[#040814]/95 border-white/15 text-slate-100 hover:border-cyan-400/55 disabled:opacity-65 cursor-pointer"
+            className="h-7 w-40 px-2 text-[11px] font-mono font-bold uppercase bg-[#040814]/95 border-white/15 text-slate-100 hover:border-cyan-400/55 disabled:opacity-65 cursor-pointer disabled:cursor-not-allowed"
           >
             <span className="flex items-center gap-1.5 min-w-0 truncate">
               <span
@@ -198,23 +198,43 @@ export const ArenaMapModeCard: React.FC<ArenaMapModeCardProps> = ({
           {/* Left Edge: Vertical Resource Profile Strip */}
           <MapResourceProfileStrip profile={selectedMap.resourceProfile} compact />
 
-          {/* Top-Left Overlay: Faction Seats Badge */}
-          <div className="relative z-10 flex items-center justify-between gap-2 px-2.5 pt-2">
-            {seatCount > 0 ? (
-              <Badge
-                variant="outline"
-                className="h-4.5 px-1.5 bg-[#040814]/85 border-cyan-400/40 text-cyan-200 text-[9px] font-mono font-bold tabular-nums"
-              >
-                {seatCount}P
-              </Badge>
-            ) : (
-              <span />
-            )}
-          </div>
+          {/* Top-Right Overlay: Incompatibility Pill & Faction Seats Badge (Top-Left kept clear for Resource Strip) */}
+          {(isIncompatibleMap || seatCount > 0) && (
+            <div className="pointer-events-none absolute top-2 right-2.5 z-10 flex items-center gap-1">
+              {isIncompatibleMap && compat.reason && (
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <span
+                        tabIndex={0}
+                        aria-label={compat.reason}
+                        className="pointer-events-auto h-4.5 px-1.5 inline-flex items-center gap-1 bg-[#1d080c]/92 border border-rose-400/65 text-rose-200 text-[9px] font-mono font-bold uppercase cursor-help"
+                      />
+                    }
+                  >
+                    <AlertTriangle className="size-2.5 text-rose-300 shrink-0" />
+                    <span>Incompatible</span>
+                  </TooltipTrigger>
+                  <TooltipContent side="bottom" className="max-w-64 font-mono text-[10px]">
+                    {compat.reason}
+                  </TooltipContent>
+                </Tooltip>
+              )}
+
+              {seatCount > 0 && (
+                <Badge
+                  variant="outline"
+                  className="h-4.5 px-1.5 bg-[#040814]/88 border-cyan-400/40 text-cyan-200 text-[9px] font-mono font-bold tabular-nums"
+                >
+                  {seatCount}P
+                </Badge>
+              )}
+            </div>
+          )}
 
           {/* Bottom Overlay: Map Name + Static/Float Split (Left) & Change Map CTA (Right) */}
           <div
-            className={`absolute inset-x-0 bottom-0 z-10 flex items-end justify-between gap-2 px-2.5 pb-2 pt-4 ${
+            className={`pointer-events-none absolute inset-x-0 bottom-0 z-10 flex items-end justify-between gap-2 px-2.5 pb-2 pt-4 ${
               hasResourceDots ? 'pl-9' : ''
             }`}
           >
@@ -234,7 +254,7 @@ export const ArenaMapModeCard: React.FC<ArenaMapModeCardProps> = ({
                 variant="outline"
                 size="xs"
                 onClick={onOpenMapPicker}
-                className="h-6 px-2.5 bg-[#040814]/90 hover:bg-cyan-500/25 border-cyan-400/50 text-cyan-200 hover:text-cyan-100 font-display text-[11px] font-bold uppercase tracking-wider cursor-pointer shrink-0"
+                className="pointer-events-auto h-6 px-2.5 bg-[#040814]/90 hover:bg-cyan-500/25 border-cyan-400/50 text-cyan-200 hover:text-cyan-100 font-display text-[11px] font-bold uppercase tracking-wider cursor-pointer shrink-0"
               >
                 Change Map
               </Button>
@@ -260,25 +280,6 @@ export const ArenaMapModeCard: React.FC<ArenaMapModeCardProps> = ({
             </Button>
           )}
         </div>
-      )}
-
-      {/* Inline Incompatibility Warning Bar (Never auto-switches map) */}
-      {isIncompatibleMap && compat.reason && (
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <div className="px-2.5 py-1.5 rounded-none bg-rose-500/14 border border-rose-400/45 flex items-center gap-2 text-[10px] font-mono font-semibold text-rose-200 cursor-help" />
-            }
-          >
-            <AlertTriangle className="size-3.5 text-rose-300 shrink-0" />
-            <span className="truncate">
-              Incompatible with {activeModeOpt.label}
-            </span>
-          </TooltipTrigger>
-          <TooltipContent side="bottom" className="max-w-64 font-mono text-[10px]">
-            {compat.reason}
-          </TooltipContent>
-        </Tooltip>
       )}
     </section>
   );

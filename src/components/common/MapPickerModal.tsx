@@ -1,6 +1,15 @@
 // src/components/common/MapPickerModal.tsx
-import React, { useEffect, useState } from 'react';
-import { ArrowLeft, ArrowRight, Check, Map as MapIcon, Orbit, RefreshCw } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  Map as MapIcon,
+  Orbit,
+  RefreshCw,
+  X,
+} from 'lucide-react';
 import { MapDefinition, fetchMaps } from '../../services/mapService';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -15,7 +24,8 @@ import {
 import { MenuSpaceBackdrop } from './MenuSpaceBackdrop';
 
 export interface MapPickerModalProps {
-  mode: 'sandbox' | 'tdm' | 'arena';
+  /** Optional for backwards compatibility with callers; picker is Arena-only. */
+  mode?: 'arena';
   initialMapId?: number;
   subtitle?: string;
   backLabel?: string;
@@ -25,7 +35,6 @@ export interface MapPickerModalProps {
 }
 
 export const MapPickerModal: React.FC<MapPickerModalProps> = ({
-  mode,
   initialMapId,
   subtitle,
   backLabel,
@@ -38,16 +47,20 @@ export const MapPickerModal: React.FC<MapPickerModalProps> = ({
     initialMapId && initialMapId > 0 ? initialMapId : null
   );
   const [loading, setLoading] = useState<boolean>(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
-  const isArena = mode === 'arena';
-  const isTdm = mode === 'tdm';
-  const isCyanAccent = isTdm || isArena;
-  const mapKindLabel = isArena ? 'Arena' : 'Theatre';
+  const requestSeqRef = useRef<number>(0);
+  const onBackRef = useRef(onBack);
+  onBackRef.current = onBack;
 
-  const loadMaps = () => {
+  const loadMaps = useCallback(() => {
+    const seq = ++requestSeqRef.current;
     setLoading(true);
-    fetchMaps(isArena ? 'arena' : 'theatre', true)
+    setLoadError(null);
+
+    fetchMaps('arena', true)
       .then((data) => {
+        if (requestSeqRef.current !== seq) return;
         setMaps(data);
         if (data.length > 0) {
           setSelectedMapId((prev) => {
@@ -59,12 +72,34 @@ export const MapPickerModal: React.FC<MapPickerModalProps> = ({
           setSelectedMapId(null);
         }
       })
-      .finally(() => setLoading(false));
-  };
+      .catch((err) => {
+        if (requestSeqRef.current !== seq) return;
+        setLoadError(err instanceof Error ? err.message : 'Failed to load Arena maps.');
+      })
+      .finally(() => {
+        if (requestSeqRef.current === seq) {
+          setLoading(false);
+        }
+      });
+  }, [initialMapId]);
 
   useEffect(() => {
     loadMaps();
-  }, [isArena]);
+    return () => {
+      requestSeqRef.current++;
+    };
+  }, [loadMaps]);
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onBackRef.current();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
 
   const selectedMap = maps.find((m) => m.id === selectedMapId) || null;
   const selectedSeatCount = selectedMap
@@ -76,9 +111,9 @@ export const MapPickerModal: React.FC<MapPickerModalProps> = ({
   return (
     <TooltipProvider delay={150}>
       <div className="fixed inset-0 z-40 w-screen h-screen bg-[#050811] text-slate-100 flex flex-col overflow-hidden select-none">
-        <MenuSpaceBackdrop accentTint={isCyanAccent ? 'cyan' : 'amber'} />
+        <MenuSpaceBackdrop accentTint="cyan" />
 
-        {/* Inline Modal Header */}
+        {/* Top Modal Header Bar */}
         <header className="relative z-20 shrink-0 px-5 py-3 bg-[#070b15]/96 border-b border-white/[0.1] shadow-[0_8px_24px_rgba(0,0,0,0.45)] flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <Button
@@ -89,35 +124,18 @@ export const MapPickerModal: React.FC<MapPickerModalProps> = ({
               className="bg-white/[0.04] hover:bg-white/[0.1] border-white/[0.12] hover:border-white/25 text-slate-200 hover:text-white text-xs font-semibold tracking-wide cursor-pointer shrink-0"
             >
               <ArrowLeft className="size-3.5 text-slate-400" />
-              <span>
-                {backLabel || (isArena ? 'Arena Lobby' : isTdm ? 'Unit Selection' : 'Command Bridge')}
-              </span>
+              <span>{backLabel || 'Arena Lobby'}</span>
             </Button>
             <div className="h-6 w-[1px] bg-white/[0.09] shrink-0 hidden sm:block" />
-            <div
-              className={`size-8 rounded-none border flex items-center justify-center shrink-0 ${
-                isCyanAccent
-                  ? 'bg-cyan-500/12 border-cyan-400/35 text-cyan-300'
-                  : 'bg-amber-500/12 border-amber-400/35 text-amber-300'
-              }`}
-            >
+            <div className="size-8 rounded-none border bg-cyan-500/12 border-cyan-400/35 text-cyan-300 flex items-center justify-center shrink-0">
               <MapIcon className="size-4" />
             </div>
             <div className="min-w-0">
               <h1 className="font-display text-base sm:text-lg font-bold uppercase tracking-[0.1em] text-white leading-none truncate">
-                {isArena
-                  ? "Space Pirate's Arena"
-                  : isTdm
-                  ? '20v20 Team Deathmatch'
-                  : 'Unit Testing Sandbox'}
+                Space Pirate&apos;s Arena
               </h1>
               <p className="text-[11px] font-mono text-slate-400 tracking-wide mt-1 truncate">
-                {subtitle ||
-                  (isArena
-                    ? 'Select Arena Map · Permanent Landmarks & Per-Map Floating Pools'
-                    : isTdm
-                    ? 'Select Theatre Map · PostgreSQL Universal Maps'
-                    : 'Select Theatre Map · 60Hz Tactical Laboratory')}
+                {subtitle || 'Select Arena Map · Permanent Landmarks & Per-Map Floating Pools'}
               </p>
             </div>
           </div>
@@ -127,8 +145,9 @@ export const MapPickerModal: React.FC<MapPickerModalProps> = ({
               type="button"
               variant="outline"
               size="sm"
+              disabled={loading}
               onClick={loadMaps}
-              className="bg-white/[0.04] hover:bg-white/[0.1] border-white/[0.12] text-slate-300 hover:text-white text-xs font-semibold cursor-pointer"
+              className="bg-white/[0.04] hover:bg-white/[0.1] border-white/[0.12] text-slate-300 hover:text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
             >
               <RefreshCw className={`size-3.5 ${loading ? 'animate-spin' : ''}`} />
               <span>Refresh</span>
@@ -146,30 +165,48 @@ export const MapPickerModal: React.FC<MapPickerModalProps> = ({
           </div>
         </header>
 
-        {/* Locked-Geometry Modal Frame */}
-        <div className="relative z-10 flex-1 min-h-0 flex items-center justify-center p-4 sm:p-6 overflow-hidden">
-          <div className="w-[min(1040px,92vw)] h-[min(720px,84vh)] bg-[#070c18]/96 border border-white/15 rounded-none shadow-[0_24px_64px_rgba(0,0,0,0.85)] flex flex-col overflow-hidden animate-menu-in">
+        {/* Backdrop Click-to-Close Container */}
+        <div
+          onClick={onBack}
+          className="relative z-10 flex-1 min-h-0 flex items-center justify-center p-4 sm:p-6 overflow-hidden cursor-pointer"
+        >
+          {/* Locked-Geometry Modal Frame */}
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Choose Arena Sector"
+            onClick={(e) => e.stopPropagation()}
+            className="w-[min(1040px,92vw)] h-[min(720px,84vh)] bg-[#070c18]/96 border border-white/15 rounded-none shadow-[0_24px_64px_rgba(0,0,0,0.85)] flex flex-col overflow-hidden animate-menu-in cursor-default"
+          >
             {/* Pinned Card Area Header */}
-            <div className="shrink-0 px-6 pt-5 pb-4 border-b border-white/[0.08] flex flex-wrap items-end justify-between gap-2">
+            <div className="shrink-0 px-6 pt-5 pb-4 border-b border-white/[0.08] flex flex-wrap items-start justify-between gap-2">
               <div>
-                <div
-                  className={`text-[10px] font-mono uppercase tracking-[0.18em] mb-1 ${
-                    isCyanAccent ? 'text-cyan-300' : 'text-amber-300'
-                  }`}
-                >
-                  Operational {mapKindLabel} Selection
+                <div className="text-[10px] font-mono uppercase tracking-[0.18em] mb-1 text-cyan-300">
+                  Operational Arena Selection
                 </div>
                 <h2 className="font-display text-2xl font-bold uppercase tracking-[0.08em] text-white leading-none">
-                  Choose {mapKindLabel} Sector
+                  Choose Arena Sector
                 </h2>
               </div>
-              <Badge
-                variant="outline"
-                className="h-6 px-2.5 bg-[#040814]/90 border-white/12 text-[11px] font-mono text-slate-300 normal-case"
-              >
-                {maps.length} {mapKindLabel}
-                {maps.length === 1 ? '' : 's'} Available
-              </Badge>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <Badge
+                  variant="outline"
+                  className="h-7 px-2.5 bg-[#040814]/90 border-white/12 text-[11px] font-mono text-slate-300 normal-case"
+                >
+                  {maps.length} Arena{maps.length === 1 ? '' : 's'} Available
+                </Badge>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon-sm"
+                  aria-label="Close Arena map picker"
+                  onClick={onBack}
+                  className="size-7 bg-white/[0.04] hover:bg-rose-500/20 border-white/[0.12] hover:border-rose-400/50 text-slate-400 hover:text-rose-200 cursor-pointer"
+                >
+                  <X className="size-4" />
+                </Button>
+              </div>
             </div>
 
             {/* Internal Scrolling Map Grid Body */}
@@ -177,7 +214,29 @@ export const MapPickerModal: React.FC<MapPickerModalProps> = ({
               <div className="p-5 pr-4">
                 {loading ? (
                   <div className="h-[420px] flex items-center justify-center text-xs font-mono text-slate-400">
-                    Loading saved {mapKindLabel} maps &amp; scale previews from PostgreSQL...
+                    Loading saved Arena maps &amp; scale previews from PostgreSQL...
+                  </div>
+                ) : loadError ? (
+                  <div className="h-[420px] px-6 rounded-none bg-[#040814]/85 border border-dashed border-rose-400/35 text-center flex flex-col items-center justify-center gap-3">
+                    <div className="size-12 rounded-none bg-rose-500/12 border border-rose-400/35 text-rose-300 flex items-center justify-center">
+                      <AlertTriangle className="size-5" />
+                    </div>
+                    <div className="font-display text-lg font-bold uppercase tracking-wider text-rose-300">
+                      Failed to Load Arena Maps
+                    </div>
+                    <p className="text-xs font-mono text-slate-400 max-w-md leading-relaxed">
+                      {loadError}
+                    </p>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={loadMaps}
+                      className="mt-1 bg-rose-500/15 hover:bg-rose-500/25 border-rose-400/45 text-rose-200 font-mono text-xs uppercase cursor-pointer"
+                    >
+                      <RefreshCw className="size-3.5" />
+                      <span>Retry</span>
+                    </Button>
                   </div>
                 ) : maps.length === 0 ? (
                   <div className="h-[420px] px-6 rounded-none bg-[#040814]/85 border border-dashed border-white/15 text-center flex flex-col items-center justify-center gap-3">
@@ -185,19 +244,13 @@ export const MapPickerModal: React.FC<MapPickerModalProps> = ({
                       <Orbit className="size-5" />
                     </div>
                     <div className="font-display text-lg font-bold uppercase tracking-wider text-amber-300">
-                      No Saved {mapKindLabel} Maps Available
+                      No Saved Arena Maps Available
                     </div>
                     <p className="text-xs text-slate-400 max-w-md leading-relaxed">
                       Maps are 100% data-driven — create and save at least one{' '}
-                      <span className="text-cyan-300 font-semibold">{mapKindLabel}</span> map in the{' '}
-                      <span className="text-sky-300 font-semibold">Universal Map Builder</span> before
-                      launching{' '}
-                      {isArena
-                        ? "Space Pirate's Arena"
-                        : isTdm
-                        ? '20v20 Team Deathmatch'
-                        : 'Unit Testing Sandbox'}
-                      .
+                      <span className="text-cyan-300 font-semibold">Arena</span> map in the{' '}
+                      <span className="text-sky-300 font-semibold">Universal Map Builder</span>{' '}
+                      before launching Space Pirate&apos;s Arena.
                     </p>
                     <Button
                       type="button"
@@ -225,9 +278,7 @@ export const MapPickerModal: React.FC<MapPickerModalProps> = ({
                           onClick={() => setSelectedMapId(m.id)}
                           className={`group relative h-48 w-full text-left rounded-none overflow-hidden border cursor-pointer transition-all ${
                             isSelected
-                              ? isCyanAccent
-                                ? 'border-cyan-400/90 ring-1 ring-cyan-400/45 shadow-[0_0_24px_rgba(34,211,238,0.22)]'
-                                : 'border-amber-400/90 ring-1 ring-amber-400/45 shadow-[0_0_24px_rgba(251,191,36,0.22)]'
+                              ? 'border-cyan-400/90 ring-1 ring-cyan-400/45 shadow-[0_0_24px_rgba(34,211,238,0.22)]'
                               : 'border-white/[0.12] hover:border-white/30'
                           }`}
                         >
@@ -240,44 +291,38 @@ export const MapPickerModal: React.FC<MapPickerModalProps> = ({
                           {/* Left-Edge Vertical Resource Profile Strip */}
                           <MapResourceProfileStrip profile={m.resourceProfile} />
 
-                          {/* Top Overlay Strip: Mode Compatibility & Faction Seats */}
-                          <div className="relative z-10 flex items-center justify-between gap-1.5 px-2.5 pt-2">
+                          {/* Top-Right Overlay: Mode Compatibility & Faction Seats (Top-Left kept clear for Resource Strip) */}
+                          <div className="pointer-events-none absolute top-2 right-2.5 z-10 flex items-center justify-end gap-1">
                             <Badge
                               variant="outline"
                               className={
                                 supportsBaseDefense
-                                  ? 'h-4.5 px-1.5 bg-[#040814]/85 border-cyan-400/40 text-cyan-200 text-[9px] font-mono font-bold uppercase'
-                                  : 'h-4.5 px-1.5 bg-[#040814]/85 border-amber-400/40 text-amber-200 text-[9px] font-mono font-bold uppercase'
+                                  ? 'h-4.5 px-1.5 bg-[#040814]/88 border-cyan-400/40 text-cyan-200 text-[9px] font-mono font-bold uppercase'
+                                  : 'h-4.5 px-1.5 bg-[#040814]/88 border-amber-400/40 text-amber-200 text-[9px] font-mono font-bold uppercase'
                               }
                             >
                               {supportsBaseDefense ? 'Flagship · Base Def' : 'Flagship'}
                             </Badge>
 
-                            <div className="flex items-center gap-1 shrink-0">
-                              {seatCount > 0 && (
-                                <Badge
-                                  variant="outline"
-                                  className="h-4.5 px-1.5 bg-[#040814]/85 border-white/20 text-slate-100 text-[9px] font-mono font-bold tabular-nums"
-                                >
-                                  {seatCount}P
-                                </Badge>
-                              )}
-                              {isSelected && (
-                                <span
-                                  className={`size-4.5 inline-flex items-center justify-center ${
-                                    isCyanAccent
-                                      ? 'bg-cyan-400 text-slate-950'
-                                      : 'bg-amber-400 text-slate-950'
-                                  }`}
-                                >
-                                  <Check className="size-3 stroke-[3]" />
-                                </span>
-                              )}
-                            </div>
+                            {seatCount > 0 && (
+                              <Badge
+                                variant="outline"
+                                className="h-4.5 px-1.5 bg-[#040814]/88 border-white/20 text-slate-100 text-[9px] font-mono font-bold tabular-nums"
+                              >
+                                {seatCount}P
+                              </Badge>
+                            )}
                           </div>
 
-                          {/* Bottom Overlay Strip: Map Name + Static vs. Floating Split */}
-                          <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 px-2.5 pb-2 pt-4 pl-10">
+                          {/* Bottom-Right Overlay: Selected Check Indicator */}
+                          {isSelected && (
+                            <span className="pointer-events-none absolute right-2.5 bottom-2 z-10 size-5 inline-flex items-center justify-center bg-cyan-400 text-slate-950 shadow-[0_0_10px_rgba(34,211,238,0.5)]">
+                              <Check className="size-3.5 stroke-[3]" />
+                            </span>
+                          )}
+
+                          {/* Bottom-Left Overlay: Map Name + Static vs. Floating Split */}
+                          <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 pl-10 pr-10 pb-2 pt-4">
                             <div className="font-display text-base font-bold uppercase tracking-wide text-white truncate leading-tight">
                               {m.name}
                             </div>
@@ -365,7 +410,7 @@ export const MapPickerModal: React.FC<MapPickerModalProps> = ({
                 ) : (
                   <div className="flex items-center gap-2 text-xs font-mono text-amber-300 font-semibold">
                     <span className="size-2 rounded-none bg-amber-400" />
-                    <span>CREATE AN {mapKindLabel.toUpperCase()} MAP TO CONTINUE</span>
+                    <span>CREATE AN ARENA MAP TO CONTINUE</span>
                   </div>
                 )}
               </div>
@@ -377,13 +422,9 @@ export const MapPickerModal: React.FC<MapPickerModalProps> = ({
                 onClick={() => {
                   if (selectedMapId !== null) onLaunch(selectedMapId);
                 }}
-                className={`h-10 px-7 font-display text-sm font-bold uppercase tracking-[0.14em] shadow-lg cursor-pointer shrink-0 disabled:opacity-35 disabled:cursor-not-allowed ${
-                  isCyanAccent
-                    ? 'bg-gradient-to-r from-cyan-400 to-sky-500 hover:brightness-110 text-slate-950 shadow-cyan-500/20'
-                    : 'bg-gradient-to-r from-amber-400 to-orange-500 hover:brightness-110 text-slate-950 shadow-amber-500/20'
-                }`}
+                className="h-10 px-7 font-display text-sm font-bold uppercase tracking-[0.14em] shadow-lg cursor-pointer shrink-0 disabled:opacity-35 disabled:cursor-not-allowed bg-gradient-to-r from-cyan-400 to-sky-500 hover:brightness-110 text-slate-950 shadow-cyan-500/20"
               >
-                <span>{isArena ? 'Select Map' : `Launch ${mapKindLabel}`}</span>
+                <span>Select Map</span>
                 <ArrowRight className="size-4" />
               </Button>
             </div>
