@@ -87,6 +87,17 @@ export async function fetchMaps(
     if (cached && now - cached.fetchedAt < MAPS_CACHE_TTL_MS) {
       return cached.data;
     }
+    if (!includePreview) {
+      const previewKey = `${apiBase}|${mapType || 'all'}|1`;
+      const previewCached = mapsCache.get(previewKey);
+      if (previewCached && now - previewCached.fetchedAt < MAPS_CACHE_TTL_MS) {
+        return previewCached.data;
+      }
+      const previewInFlight = mapsInFlight.get(previewKey);
+      if (previewInFlight) {
+        return previewInFlight;
+      }
+    }
     const existing = mapsInFlight.get(cacheKey);
     if (existing) {
       return existing;

@@ -56,7 +56,7 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
 
   return (
     <TooltipProvider delay={150}>
-      <header className="relative z-30 h-11 shrink-0 bg-[#070b15]/96 border-b border-white/[0.1] shadow-[0_6px_20px_rgba(0,0,0,0.45)] px-3 sm:px-4 flex items-center justify-between gap-3 select-none">
+      <header className="relative z-30 h-11 shrink-0 bg-[#070b15] border-b border-white/[0.1] shadow-sm px-3 sm:px-4 flex items-center justify-between gap-3 select-none">
         {/* Subtle top-edge tactical accent hairline */}
         <div className="pointer-events-none absolute top-0 left-0 right-0 h-[1px] bg-gradient-to-r from-emerald-400/50 via-cyan-400/30 to-amber-400/35" />
 
@@ -75,7 +75,7 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
               <img
                 src={spaIcon}
                 alt="Space Pirate's Arena"
-                className="size-5 object-contain drop-shadow-[0_0_6px_rgba(52,211,153,0.55)] shrink-0"
+                className="size-5 object-contain shrink-0"
                 draggable={false}
               />
               <span className="font-display text-sm font-bold uppercase tracking-[0.12em] text-white group-hover:text-cyan-200 transition-colors hidden sm:inline whitespace-nowrap">

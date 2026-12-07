@@ -421,8 +421,11 @@ export function recordMenuBackdropDraw(durationMs: number): void {
 }
 
 export function recordArenaViewportMount(delta: 1 | -1): void {
+  const prev = arenaViewportMounts;
   arenaViewportMounts = Math.max(0, arenaViewportMounts + delta);
-  if (arenaViewportMounts === 0) {
+  // Reset draw-time samples when entering a fresh match, but preserve them on unmount
+  // so post-match diagnostic exports retain combat WebGL2/2D render timings until cleared.
+  if (prev === 0 && arenaViewportMounts > 0) {
     arenaViewportRenderRing.clear();
   }
 }

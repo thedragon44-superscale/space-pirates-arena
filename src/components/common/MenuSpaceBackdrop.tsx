@@ -17,15 +17,30 @@ export interface MenuSpaceBackdropProps {
   driftSpeed?: number;
 }
 
-const TINT_OVERLAYS: Record<MenuBackdropTint, string> = {
-  cyan:
-    'radial-gradient(ellipse 75% 60% at 20% 15%, rgba(34, 211, 238, 0.11), transparent 65%), radial-gradient(ellipse 65% 55% at 82% 85%, rgba(56, 189, 248, 0.08), transparent 65%)',
-  amber:
-    'radial-gradient(ellipse 75% 60% at 18% 18%, rgba(251, 191, 36, 0.11), transparent 65%), radial-gradient(ellipse 65% 55% at 85% 80%, rgba(34, 211, 238, 0.08), transparent 65%)',
-  sky:
-    'radial-gradient(ellipse 75% 60% at 22% 16%, rgba(56, 189, 248, 0.11), transparent 65%), radial-gradient(ellipse 65% 55% at 80% 82%, rgba(129, 140, 248, 0.09), transparent 65%)',
-  neutral:
-    'radial-gradient(ellipse 70% 55% at 50% 10%, rgba(56, 189, 248, 0.07), transparent 65%), radial-gradient(ellipse 60% 50% at 80% 90%, rgba(148, 163, 184, 0.05), transparent 65%)',
+interface TintStop {
+  cx: number;
+  cy: number;
+  rScale: number;
+  color: string;
+}
+
+const TINT_SPECS: Record<MenuBackdropTint, readonly [TintStop, TintStop]> = {
+  cyan: [
+    { cx: 0.2, cy: 0.15, rScale: 0.55, color: 'rgba(34, 211, 238, 0.11)' },
+    { cx: 0.82, cy: 0.85, rScale: 0.5, color: 'rgba(56, 189, 248, 0.08)' },
+  ],
+  amber: [
+    { cx: 0.18, cy: 0.18, rScale: 0.55, color: 'rgba(251, 191, 36, 0.11)' },
+    { cx: 0.85, cy: 0.8, rScale: 0.5, color: 'rgba(34, 211, 238, 0.08)' },
+  ],
+  sky: [
+    { cx: 0.22, cy: 0.16, rScale: 0.55, color: 'rgba(56, 189, 248, 0.11)' },
+    { cx: 0.8, cy: 0.82, rScale: 0.5, color: 'rgba(129, 140, 248, 0.09)' },
+  ],
+  neutral: [
+    { cx: 0.5, cy: 0.1, rScale: 0.5, color: 'rgba(56, 189, 248, 0.07)' },
+    { cx: 0.8, cy: 0.9, rScale: 0.45, color: 'rgba(148, 163, 184, 0.05)' },
+  ],
 };
 
 export const MenuSpaceBackdrop: React.FC<MenuSpaceBackdropProps> = ({
@@ -67,6 +82,55 @@ export const MenuSpaceBackdrop: React.FC<MenuSpaceBackdropProps> = ({
       ctx.fillStyle = '#050811';
       ctx.fillRect(0, 0, width, height);
       backdrop.draw(ctx, width, height, camX + curMouseX, camY + curMouseY, now);
+
+      // Bake atmospheric tint wash, tactical sector grid, and vignette directly into the 2D canvas
+      // to avoid stacking 3 full-viewport translucent DOM compositor layers on WebKitGTK.
+      const maxDim = Math.max(width, height);
+      const stops = TINT_SPECS[accentTint];
+      for (let i = 0; i < stops.length; i++) {
+        const s = stops[i];
+        const grad = ctx.createRadialGradient(
+          width * s.cx,
+          height * s.cy,
+          0,
+          width * s.cx,
+          height * s.cy,
+          maxDim * s.rScale
+        );
+        grad.addColorStop(0, s.color);
+        grad.addColorStop(1, 'rgba(5, 8, 17, 0)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, width, height);
+      }
+
+      if (showGrid) {
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.028)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        for (let x = 64; x < width; x += 64) {
+          ctx.moveTo(x + 0.5, 0);
+          ctx.lineTo(x + 0.5, height);
+        }
+        for (let y = 64; y < height; y += 64) {
+          ctx.moveTo(0, y + 0.5);
+          ctx.lineTo(width, y + 0.5);
+        }
+        ctx.stroke();
+      }
+
+      const vig = ctx.createRadialGradient(
+        width * 0.5,
+        height * 0.5,
+        maxDim * 0.25,
+        width * 0.5,
+        height * 0.5,
+        maxDim * 0.72
+      );
+      vig.addColorStop(0, 'rgba(3, 6, 13, 0)');
+      vig.addColorStop(1, 'rgba(3, 6, 13, 0.72)');
+      ctx.fillStyle = vig;
+      ctx.fillRect(0, 0, width, height);
+
       recordMenuBackdropDraw(performance.now() - drawStart);
     };
 
@@ -146,7 +210,7 @@ export const MenuSpaceBackdrop: React.FC<MenuSpaceBackdropProps> = ({
       window.removeEventListener('mousemove', onMouseMove);
       backdrop.destroy();
     };
-  }, [driftSpeed, animatedMenuBackdrop]);
+  }, [driftSpeed, animatedMenuBackdrop, accentTint, showGrid]);
 
   return (
     <div
@@ -154,33 +218,6 @@ export const MenuSpaceBackdrop: React.FC<MenuSpaceBackdropProps> = ({
       style={{ contain: 'strict' }}
     >
       <canvas ref={canvasRef} className="block w-full h-full" />
-
-      {/* Subtle thematic nebula atmospheric wash */}
-      <div
-        className="absolute inset-0"
-        style={{ backgroundImage: TINT_OVERLAYS[accentTint] }}
-      />
-
-      {/* Hairline tactical sector grid */}
-      {showGrid && (
-        <div
-          className="absolute inset-0 opacity-[0.035]"
-          style={{
-            backgroundImage:
-              'linear-gradient(to right, rgba(148, 163, 184, 0.8) 1px, transparent 1px), linear-gradient(to bottom, rgba(148, 163, 184, 0.8) 1px, transparent 1px)',
-            backgroundSize: '64px 64px',
-          }}
-        />
-      )}
-
-      {/* Subtle cinematic vignette so glass panels read cleanly */}
-      <div
-        className="absolute inset-0"
-        style={{
-          background:
-            'radial-gradient(ellipse at center, transparent 42%, rgba(3, 6, 13, 0.72) 100%)',
-        }}
-      />
     </div>
   );
 };

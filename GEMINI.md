@@ -1,43 +1,82 @@
 # GEMINI.md — Fleet's Mercy
 
-
-## 2. Hard Architectural Rules (Non-Negotiable)
+## 1. Hard Architectural Rules (Non-Negotiable)
 - **Zero Mock Data / Zero Hardcoding:** Never stub fake balances, fake players, or hardcoded unit stats/rules. All configs live in PostgreSQL (`sp_rulesets`, `sp_unit_configs`, `sp_resources`, `sp_cluster_variants`) and load into thread-safe in-memory caches (`db.SPCache`).
 - **Pure FlatBuffers Over WebSockets:** No JSON-over-WebSocket hybrids for 60Hz rooms. Each game mode gets its own dedicated, self-contained schema (`schemas/<mode>.fbs`) so `schemas/game_state.fbs` never bloats.
 - **Integer Cents Only:** All currency values (`balance_cents`, `base_cost_cents`, `payout_cents`, `delta_cents`) must be `int64` / `BIGINT` cents. Never use floats for money.
-- **Protect the 60Hz Tick:** Never run synchronous PostgreSQL queries inside the 16ms physics loop.  (`SELECT ... FOR UPDATE`).
-- **Strict Mode Isolation:** Keep each game mode self-contained 
+- **Protect the 60Hz Tick:** Never run synchronous PostgreSQL queries (including `SELECT ... FOR UPDATE`) inside the 16ms physics loop.
+- **Strict Mode Isolation:** Keep each game mode self-contained.
 - **Idempotent Migrations:** All DB schema changes go into numbered files in `backend/migrations/` using `IF NOT EXISTS` and `ON CONFLICT DO NOTHING`.
+- **Frontend Performance & UI Boundaries:**
+  - Do **not** alter WebGL rendering pipelines, FlatBuffers decoding, or Zustand telemetry subscriptions.
+  - Keep `z-index` layering clean so Base UI Portals (`Tooltip`, `Select`, `Dialog`, `Popover`) always render above the WebGL `<canvas>`.
+  - Gate `react-hotkeys-hook` match shortcuts whenever a `shadcn/ui` `<Dialog>` is open.
 
 ---
 
-## 3. Workflow & Interaction Rules
-- **Discuss In Depth Before Editing:** Always explain the proposed changes, design trade-offs, affected files, and edge cases *in depth* and wait for explicit user confirmation before writing or modifying any files.
-- **Micro-Step Execution:** Work strictly one micro-step / file at a time following the active design roadmap. Do not jump ahead.
-- **Safe Local Verification:** You may run safe, read-only/local verification commands (`go build`, `flatc`, `tsc --noEmit`) after edits, **provided you narrate what you are running and report the output clearly**.
-- **Forbidden Actions (Require Explicit Request):** Never run `git push`, SSH commands, or destructive SQL (`DROP`, `TRUNCATE`, `DELETE` on prod data) on your own.
-- **Token-Conscious Roadmap Updates:** Only check off `[x]` items in `space_pirates_design.md` if it can be done cheaply (e.g., a small targeted edit or batched at the end of a phase). Do not rewrite large markdown files just to flip a single checkbox.
-- **Clean Edits:** When showing code or updating existing files, keep placements unambiguous (full drop-in files or exact targeted diffs).
+## 2. Token-Saving & Output Rules
+- **Be Concise:** No preamble, no filler, no repeating unchanged code. Keep explanations tight and technical.
+- **Scoped Reads Only:** Read only the exact file(s) needed for the current step—avoid recursive directory dumps or reading `node_modules` / lockfiles. If exact frontend paths for Arena HUD, Lobby, Comms overlays, or Admin panels are unknown, run a single scoped `find src -maxdepth 4` first.
+- **Targeted Edits:** Use surgical diffs for existing files; only output full drop-in files when creating them for the first time.
+- **No Unnecessary Roadmap Rewrites:** Only check off `[x]` items in `space_pirates_design.md` via small targeted edits or batched at the end of a phase. Never rewrite large markdown files to flip a single checkbox.
 
-## 4. Post-step workflow
-**Tell me token usage** for every step.
-**signify when you are actually finished** with an entire step. 
-
-## Execution Rules for CLI Agent
-1. **Discovery First:** Before modifying any file, scan `src/` (`find src -maxdepth 4`) to map the exact filenames for the Arena HUD, Lobby, Comms overlays, and Admin panels.
-2. **One File / Component Group Per Step:** Do not rewrite multiple views in one pass. Present the exact target file and proposed component replacements before editing.
-3. **Preserve Performance & Architecture:**
-   * Do **not** alter WebGL rendering pipelines, FlatBuffers decoding, or Zustand telemetry subscriptions.
-   * Keep `z-index` layering clean so Base UI Portals (`Tooltip`, `Select`, `Dialog`, `Popover`) always render above the WebGL `<canvas>`.
-   * Gate `react-hotkeys-hook` match shortcuts whenever a `shadcn/ui` `<Dialog>` is open.
-4. **Verify Build:** Run `npm run build` (and verify both player and admin flags if admin files are touched) after each migration step to ensure zero TypeScript or Vite bundling errors.
 ---
 
-## 4. Common Local Commands
+## 3. Workflow & Execution Rules
+- **Plan Before Editing:** Briefly state the affected file(s), key design trade-offs, and edge cases, then wait for explicit user confirmation before writing or modifying code.
+- **One Micro-Step Per Turn:** Work strictly one file or tightly coupled component group at a time following the active design roadmap. Do not jump ahead.
+- **Safe Local Verification:** Run scoped local checks after edits, state what you are running, and report only pass/fail plus any error lines—do not paste verbose build logs.
+- **Forbidden Actions (Require Explicit Request):** Never run `git push`, SSH commands, `cloudflared` changes, or destructive SQL (`DROP`, `TRUNCATE`, `DELETE` on prod data).
+
+---
+
+## 4. CLI Execution & Command Discipline
+
+### User-Executed Commands (DO NOT RUN AUTONOMOUSLY)
+Never execute the following via the shell tool. Output the exact command(s) in a single code block for the user to run in a separate terminal and wait for confirmation before proceeding:
+- **Package & dependency management:** `npm install`, `npm ci`, `go get`, `go mod init`, `go mod tidy`
+- **Directory scaffolding & boilerplate:** `mkdir -p`, template generators, `shadcn` CLI init/add commands
+- **Git operations:** `git status`, `git add`, `git commit`, `git push`, `git checkout`
+- **Long-running processes:** dev servers (`npm run dev`, `go run`), database daemons, or Cloudflare Tunnels
+
+### CLI-Permitted Verification Commands (Quiet & Scoped Only)
+You may run fast, targeted verification commands **only** when validating code you just edited:
+- Scoped Go builds: `cd backend && go build ./cmd/server`
+- Scoped Go tests: `cd backend && go test ./internal/<pkg>/...`
+- FlatBuffers schema checks: `flatc` verification on modified `schemas/<mode>.fbs`
+- Frontend type & bundle checks: `npx tsc --noEmit` and `npm run build` (verify both player and admin flags whenever admin files are touched)
+
+**Output Cap Rule:** Always pass quiet flags (`-q`, `--silent`) or pipe potentially verbose output through `| tail -n 30` so terminal logs do not bloat the context window.
+
+### Turn Discipline
+- Batch related user-executed commands into a single instruction block rather than triggering one-command-per-turn round trips.
+- Wait for explicit user confirmation after proposing file structures or shell commands before writing code.
+
+---
+
+## 5. Post-Step Checklist
+- Report **token usage** for the step.
+- Explicitly state **`STEP COMPLETE`** when the entire step and its verification pass.
+
+---
+
+## Commands for pi-remote access
+**Not For You. The commands for pi-remote access are written here for my use**
 ```bash
+ssh pi-remote
+sudo systemctl daemon-reload
+sudo systemctl restart space-pirates-arena
+sudo systemctl status space-pirates-arena
+systemctl list-units --type=service --state=running
 
+## 6. Common Local Commands
+```bash
 # Verify Go server builds cleanly
 cd backend && go build ./cmd/server
 
 # Verify frontend TypeScript types
 npx tsc --noEmit
+
+# Verify frontend production build
+npm run build
+```

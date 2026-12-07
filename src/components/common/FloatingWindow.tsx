@@ -176,6 +176,7 @@ export const FloatingWindow: React.FC<FloatingWindowProps> = ({
         top: pos ? `${pos.y}px` : undefined,
         zIndex,
         visibility: pos ? 'visible' : 'hidden',
+        contain: 'layout paint style',
       }}
       onMouseDown={(e) => {
         e.stopPropagation();
@@ -184,7 +185,7 @@ export const FloatingWindow: React.FC<FloatingWindowProps> = ({
       onWheel={(e) => e.stopPropagation()}
       onContextMenu={(e) => e.stopPropagation()}
       className={cn(
-        'absolute flex flex-col rounded-none bg-[#070c18]/96 border border-white/15 shadow-lg text-slate-200 overflow-hidden select-none',
+        'absolute flex flex-col rounded-none bg-[#070c18] border border-white/15 shadow-lg text-slate-200 overflow-hidden select-none',
         widthClass,
         maxHeightClass
       )}
@@ -195,7 +196,7 @@ export const FloatingWindow: React.FC<FloatingWindowProps> = ({
         onPointerMove={handleHeaderPointerMove}
         onPointerUp={handleHeaderPointerUp}
         onPointerCancel={handleHeaderPointerUp}
-        className="shrink-0 px-3 py-2 bg-[#040814]/95 border-b border-white/[0.08] flex items-center justify-between gap-2 cursor-grab active:cursor-grabbing"
+        className="shrink-0 px-3 py-2 bg-[#040814] border-b border-white/[0.08] flex items-center justify-between gap-2 cursor-grab active:cursor-grabbing"
         style={{ borderTop: `2px solid ${accentColor}` }}
         title="Drag to move window"
       >
@@ -240,7 +241,7 @@ export const FloatingWindow: React.FC<FloatingWindowProps> = ({
 
       {/* Optional Pinned Footer */}
       {footer && (
-        <div className="shrink-0 px-3.5 py-2.5 border-t border-white/[0.08] bg-[#040814]/95">
+        <div className="shrink-0 px-3.5 py-2.5 border-t border-white/[0.08] bg-[#040814]">
           {footer}
         </div>
       )}

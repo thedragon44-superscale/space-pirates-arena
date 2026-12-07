@@ -56,7 +56,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                     onNavigate('space-pirates-arena');
                   }
                 }}
-                className="group relative overflow-hidden bg-[#070c18]/94 border border-white/15 rounded-none p-6 sm:p-8 cursor-pointer transition-all duration-300 hover:border-emerald-400/60 hover:shadow-[0_24px_64px_-12px_rgba(52,211,153,0.22)] focus:outline-none focus:ring-2 focus:ring-emerald-400/50"
+                className="group relative overflow-hidden bg-[#070c18] border border-white/15 rounded-none p-6 sm:p-8 cursor-pointer transition-colors duration-200 hover:border-emerald-400/60 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-emerald-400/50"
               >
                 {/* Atmospheric Hero Glow */}
                 <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_65%_85%_at_85%_50%,rgba(52,211,153,0.14),transparent_65%),radial-gradient(ellipse_50%_70%_at_15%_15%,rgba(34,211,238,0.1),transparent_60%)] transition-opacity duration-300 group-hover:opacity-100 opacity-85" />
@@ -77,7 +77,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                         variant="outline"
                         className="h-5 px-2.5 bg-cyan-500/12 border-cyan-400/35 text-cyan-300 text-[10px] font-bold tracking-[0.12em]"
                       >
-                        <span className="size-1.5 rounded-none bg-cyan-400 animate-pulse" />
+                        <span className="size-1.5 rounded-none bg-cyan-400" />
                         <span>60Hz Authoritative FlatBuffers</span>
                       </Badge>
                     </div>
@@ -94,7 +94,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-3 pt-1">
-                      <span className="inline-flex items-center gap-2 px-5 py-2.5 rounded-none bg-gradient-to-r from-emerald-400 to-cyan-400 group-hover:brightness-110 text-slate-950 font-display text-sm font-bold uppercase tracking-[0.14em] shadow-[0_8px_28px_rgba(52,211,153,0.3)] transition-all group-hover:translate-x-0.5">
+                      <span className="inline-flex items-center gap-2 px-5 py-2.5 rounded-none bg-gradient-to-r from-emerald-400 to-cyan-400 group-hover:brightness-110 text-slate-950 font-display text-sm font-bold uppercase tracking-[0.14em] shadow-sm transition-transform group-hover:translate-x-0.5">
                         <span>Enter Arena Lobby</span>
                         <ArrowRight className="size-4" />
                       </span>
@@ -119,18 +119,18 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                       src={viperImg}
                       alt=""
                       aria-hidden="true"
-                      className="absolute left-6 sm:left-10 top-5 w-14 h-14 object-contain rotate-[-35deg] opacity-85 drop-shadow-[0_0_14px_rgba(34,211,238,0.45)] transition-transform duration-500 group-hover:-translate-x-1.5 group-hover:-translate-y-1"
+                      className="absolute left-6 sm:left-10 top-5 w-14 h-14 object-contain rotate-[-35deg] opacity-85 transition-transform duration-300 group-hover:-translate-x-1.5 group-hover:-translate-y-1"
                     />
                     <img
                       src={flagshipImg}
                       alt="Space Pirate's Arena Command Ship"
-                      className="relative z-10 w-36 sm:w-44 h-36 sm:h-44 object-contain rotate-[62deg] animate-ship-float drop-shadow-[0_0_28px_rgba(52,211,153,0.35)] transition-transform duration-500 group-hover:scale-105"
+                      className="relative z-10 w-36 sm:w-44 h-36 sm:h-44 object-contain rotate-[62deg] transition-transform duration-300 group-hover:scale-105"
                     />
                     <img
                       src={lancerImg}
                       alt=""
                       aria-hidden="true"
-                      className="absolute right-6 sm:right-10 bottom-4 w-13 h-13 object-contain rotate-[-22deg] opacity-80 drop-shadow-[0_0_14px_rgba(52,211,153,0.4)] transition-transform duration-500 group-hover:translate-x-1.5 group-hover:translate-y-1"
+                      className="absolute right-6 sm:right-10 bottom-4 w-13 h-13 object-contain rotate-[-22deg] opacity-80 transition-transform duration-300 group-hover:translate-x-1.5 group-hover:translate-y-1"
                     />
                   </div>
                 </div>
@@ -146,7 +146,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                 <button
                   type="button"
                   onClick={() => onNavigate('campaign-mode')}
-                  className="group relative overflow-hidden text-left bg-[#070c18]/92 border border-emerald-400/35 rounded-none p-5 flex flex-col justify-between gap-4 cursor-pointer transition-all duration-200 hover:-translate-y-0.5 hover:border-emerald-400/70 hover:bg-[#0b1a1c]/92 hover:shadow-[0_18px_44px_-12px_rgba(52,211,153,0.22)]"
+                  className="group relative overflow-hidden text-left bg-[#070c18] border border-emerald-400/35 rounded-none p-5 flex flex-col justify-between gap-4 cursor-pointer transition-colors duration-200 hover:-translate-y-0.5 hover:border-emerald-400/70 hover:bg-[#0b1a1c] hover:shadow-md"
                 >
                   <div className="pointer-events-none absolute top-0 left-0 right-0 h-[1px] bg-gradient-to-r from-emerald-400/70 via-cyan-400/30 to-transparent opacity-80 group-hover:opacity-100 transition-opacity" />
 
@@ -193,7 +193,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                         onOpenMapBuilder('composer');
                       }
                     }}
-                    className="group relative overflow-hidden text-left bg-[#070c18]/92 border border-white/[0.12] rounded-none p-5 flex flex-col justify-between gap-4 cursor-pointer transition-all duration-200 hover:-translate-y-0.5 hover:border-sky-400/55 hover:bg-[#0d1428]/94 hover:shadow-[0_18px_44px_-12px_rgba(56,189,248,0.2)]"
+                    className="group relative overflow-hidden text-left bg-[#070c18] border border-white/[0.12] rounded-none p-5 flex flex-col justify-between gap-4 cursor-pointer transition-colors duration-200 hover:-translate-y-0.5 hover:border-sky-400/55 hover:bg-[#0d1428] hover:shadow-md"
                   >
                     <div className="pointer-events-none absolute top-0 left-0 right-0 h-[1px] bg-gradient-to-r from-sky-400/60 via-indigo-400/25 to-transparent opacity-70 group-hover:opacity-100 transition-opacity" />
 
@@ -258,7 +258,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                   <button
                     type="button"
                     onClick={() => onNavigate('campaign-builder')}
-                    className="group relative overflow-hidden text-left bg-[#070c18]/92 border border-purple-400/35 rounded-none p-5 flex flex-col justify-between gap-4 cursor-pointer transition-all duration-200 hover:-translate-y-0.5 hover:border-purple-400/70 hover:bg-[#191024]/92 hover:shadow-[0_18px_44px_-12px_rgba(168,85,247,0.22)]"
+                    className="group relative overflow-hidden text-left bg-[#070c18] border border-purple-400/35 rounded-none p-5 flex flex-col justify-between gap-4 cursor-pointer transition-colors duration-200 hover:-translate-y-0.5 hover:border-purple-400/70 hover:bg-[#191024] hover:shadow-md"
                   >
                     <div className="pointer-events-none absolute top-0 left-0 right-0 h-[1px] bg-gradient-to-r from-purple-400/70 via-amber-400/25 to-transparent opacity-75 group-hover:opacity-100 transition-opacity" />
 
@@ -299,7 +299,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                   <button
                     type="button"
                     onClick={() => onNavigate('spa-admin')}
-                    className="group relative overflow-hidden text-left bg-[#070c18]/92 border border-amber-400/35 rounded-none p-5 flex flex-col justify-between gap-4 cursor-pointer transition-all duration-200 hover:-translate-y-0.5 hover:border-amber-400/65 hover:bg-[#1a1410]/92 hover:shadow-[0_18px_44px_-12px_rgba(251,191,36,0.22)]"
+                    className="group relative overflow-hidden text-left bg-[#070c18] border border-amber-400/35 rounded-none p-5 flex flex-col justify-between gap-4 cursor-pointer transition-colors duration-200 hover:-translate-y-0.5 hover:border-amber-400/65 hover:bg-[#1a1410] hover:shadow-md"
                   >
                     <div className="pointer-events-none absolute top-0 left-0 right-0 h-[1px] bg-gradient-to-r from-amber-400/65 via-orange-400/25 to-transparent opacity-75 group-hover:opacity-100 transition-opacity" />
 
@@ -339,7 +339,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                 <button
                   type="button"
                   onClick={() => onNavigate('developer-settings')}
-                  className="group relative overflow-hidden text-left bg-[#070c18]/92 border border-white/[0.12] rounded-none p-5 flex flex-col justify-between gap-4 cursor-pointer transition-all duration-200 hover:-translate-y-0.5 hover:border-cyan-400/55 hover:bg-[#0d1824]/94 hover:shadow-[0_18px_44px_-12px_rgba(34,211,238,0.18)]"
+                  className="group relative overflow-hidden text-left bg-[#070c18] border border-white/[0.12] rounded-none p-5 flex flex-col justify-between gap-4 cursor-pointer transition-colors duration-200 hover:-translate-y-0.5 hover:border-cyan-400/55 hover:bg-[#0d1824] hover:shadow-md"
                 >
                   <div className="pointer-events-none absolute top-0 left-0 right-0 h-[1px] bg-gradient-to-r from-cyan-400/60 via-emerald-400/25 to-transparent opacity-70 group-hover:opacity-100 transition-opacity" />
 

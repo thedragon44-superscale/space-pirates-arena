@@ -2,7 +2,7 @@
 // Sharp AI Naval Commander Studio & Canon Lore Hierarchy orchestrator.
 // Powered by Base UI primitives + lucide-react + universal `?` Config Help & Search Highlights.
 import React, { useCallback, useEffect, useId, useMemo, useState } from 'react';
-import { Crown, Plus, Save, Trash2, X } from 'lucide-react';
+import { Save, Trash2, X } from 'lucide-react';
 import {
   AI_FLAGSHIP_NAV_ARCHETYPES,
   AIDeployProfile,
@@ -14,45 +14,27 @@ import {
   LoreAISnapshot,
   SPAAICommander,
   SPASquadComp,
-  SPASquadDoctrine,
-  SPASquadFormation,
   SPAUnitConfig,
   adminDeleteSPAAICommander,
   adminSaveSPAAICommander,
-  computeSPASquadCost,
   defaultAIDeployProfile,
   defaultAIFlagshipNavConfig,
   fetchSPALoreAI,
   normalizeAIDeployProfile,
   normalizeAIFlagshipNavConfig,
 } from '../../services/spaService';
-import {
-  ALL_SQUAD_IDS,
-  BATTALION_1_SQUAD_IDS,
-  BATTALION_2_SQUAD_IDS,
-  SQUAD_COLORS,
-} from '../../utils/groupingColors';
-import { getUnitSpriteUrl } from '../../utils/unitFormatting';
+import { ALL_SQUAD_IDS, SQUAD_COLORS } from '../../utils/groupingColors';
 import { cn } from '@/lib/utils';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { ScrollArea } from '@/components/ui/scroll-area';
 import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from '@/components/ui/tooltip';
+  FleetDockCard,
+  FleetDockSquadBindings,
+  buildSquadsMap,
+} from '../common/FleetDockCard';
 import {
   ConfigHelpTrigger,
   useConfigFieldHighlight,
@@ -72,28 +54,12 @@ export interface SpacePiratesArenaLoreAIEditorProps {
 
 type EditorTab = 'commanders' | 'lore';
 
-const FORMATION_SLOTS = [0, 1, 2, 3, 4] as const;
-
 const LORE_HIERARCHY_FIELDS = new Set([
   'lore.planets',
   'lore.nations',
   'lore.navies',
   'lore.ranks',
 ]);
-
-const FORMATION_OPTIONS: readonly LoreSelectOpt[] = [
-  { value: 'wedge', label: 'Wedge', dotColor: '#fbbf24' },
-  { value: 'line', label: 'Line', dotColor: '#38bdf8' },
-  { value: 'flank', label: 'Flank', dotColor: '#a855f7' },
-  { value: 'guard', label: 'Guard', dotColor: '#34d399' },
-];
-
-const DOCTRINE_OPTIONS: readonly LoreSelectOpt[] = [
-  { value: 'skirmish_seek', label: 'Skirmish Seek', dotColor: '#22d3ee' },
-  { value: 'raid_harvesters', label: 'Raid Harvesters', dotColor: '#fb7185' },
-  { value: 'escort_harvesters', label: 'Escort Harvesters', dotColor: '#34d399' },
-  { value: 'assault_base', label: 'Assault Base', dotColor: '#f97316' },
-];
 
 const TEMPO_OPTIONS: readonly LoreSelectOpt[] = [
   { value: 'adaptive', label: 'Adaptive', dotColor: '#38bdf8' },
@@ -119,26 +85,6 @@ const NAV_STANCE_OPTIONS: readonly LoreSelectOpt[] = [
   { value: 'support', label: 'SUPPORT', dotColor: '#34d399' },
   { value: 'evade', label: 'EVADE', dotColor: '#c084fc' },
 ];
-
-function makeBlankSquads(): Record<number, SPASquadComp> {
-  const out: Record<number, SPASquadComp> = {};
-  for (const id of ALL_SQUAD_IDS) {
-    out[id] = {
-      id,
-      name: `Squad ${id}`,
-      formation: 'wedge',
-      doctrine: 'skirmish_seek',
-      leaderSlot: 0,
-      units: [],
-    };
-  }
-  return out;
-}
-
-function computeUnitDps(unit: SPAUnitConfig): number {
-  if (!unit.canFire || unit.maxCooldown <= 0 || unit.damagePerShot <= 0) return 0;
-  return Math.round((unit.damagePerShot * 60) / unit.maxCooldown);
-}
 
 interface LoreFieldBoxProps {
   fieldId: string;
@@ -215,45 +161,6 @@ const LoreSwitchBox: React.FC<LoreSwitchBoxProps> = ({
   );
 };
 
-const UnitTelemetryTooltipBody: React.FC<{ unit: SPAUnitConfig }> = ({ unit }) => {
-  const dps = computeUnitDps(unit);
-  return (
-    <div className="w-52 p-2 font-mono text-[10px] flex flex-col gap-1">
-      <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-1">
-        <span className="font-display text-xs font-bold uppercase text-white truncate">
-          {unit.displayName}
-        </span>
-        <span className="text-amber-300 font-bold shrink-0">${unit.resourceCost}</span>
-      </div>
-      <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 text-[9px]">
-        <span className="text-slate-400">Weight:</span>
-        <span className="text-right text-slate-200">{unit.weightClass}W</span>
-        <span className="text-slate-400">Shield / Hull:</span>
-        <span className="text-right text-cyan-300">
-          {unit.shieldBase} / {unit.hullBase}
-        </span>
-        <span className="text-slate-400">DPS:</span>
-        <span className="text-right text-rose-300">{dps > 0 ? dps : '—'}</span>
-        <span className="text-slate-400">Speed:</span>
-        <span className="text-right text-slate-200">{unit.speed}</span>
-        {unit.isHarvester ? (
-          <>
-            <span className="text-slate-400">Cargo / Rate:</span>
-            <span className="text-right text-emerald-300">
-              {unit.cargoCapacity} · {unit.harvestRatePerSec}/s
-            </span>
-          </>
-        ) : (
-          <>
-            <span className="text-slate-400">Range:</span>
-            <span className="text-right text-sky-300">{unit.projectileRange}px</span>
-          </>
-        )}
-      </div>
-    </div>
-  );
-};
-
 export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEditorProps> = ({
   units,
   squadCostMultiplier,
@@ -284,10 +191,8 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
   const [cmdFlagshipNav, setCmdFlagshipNav] = useState<AIFlagshipNavConfig>(
     defaultAIFlagshipNavConfig()
   );
-  const [squadsById, setSquadsById] = useState<Record<number, SPASquadComp>>(makeBlankSquads());
-  const [activeBattalion, setActiveBattalion] = useState<1 | 2>(1);
-  const [pickerTarget, setPickerTarget] = useState<{ squadId: number; slotIdx: number } | null>(
-    null
+  const [squadsById, setSquadsById] = useState<Record<number, SPASquadComp>>(() =>
+    buildSquadsMap()
   );
 
   // Search Engine Highlight subscriptions for container & first-squad fields
@@ -351,7 +256,7 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
         setCmdEnabled(true);
         setCmdProfile(defaultAIDeployProfile());
         setCmdFlagshipNav(defaultAIFlagshipNavConfig());
-        setSquadsById(makeBlankSquads());
+        setSquadsById(buildSquadsMap());
         return;
       }
 
@@ -364,15 +269,7 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
       setCmdEnabled(cmd.isEnabled);
       setCmdProfile(normalizeAIDeployProfile(cmd.deployProfile));
       setCmdFlagshipNav(normalizeAIFlagshipNavConfig(cmd.flagshipNavConfig));
-
-      const nextSquads = makeBlankSquads();
-      for (const sqId of ALL_SQUAD_IDS) {
-        const found = (cmd.squads || []).find((s) => s.id === sqId);
-        if (found) {
-          nextSquads[sqId] = { ...found, units: [...found.units] };
-        }
-      }
-      setSquadsById(nextSquads);
+      setSquadsById(buildSquadsMap(cmd.squads));
     },
     []
   );
@@ -434,21 +331,6 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
     [snapshot.ranks]
   );
 
-  const visibleSquadIds =
-    activeBattalion === 1 ? BATTALION_1_SQUAD_IDS : BATTALION_2_SQUAD_IDS;
-
-  const battalionCounts = useMemo(() => {
-    let b1 = 0;
-    let b2 = 0;
-    for (const id of BATTALION_1_SQUAD_IDS) {
-      if ((squadsById[id]?.units.length ?? 0) > 0) b1++;
-    }
-    for (const id of BATTALION_2_SQUAD_IDS) {
-      if ((squadsById[id]?.units.length ?? 0) > 0) b2++;
-    }
-    return { b1, b2 };
-  }, [squadsById]);
-
   const roleSquadOptions = useMemo<LoreSelectOpt[]>(() => {
     const opts: LoreSelectOpt[] = [{ value: '0', label: 'Auto (By Role)', dotColor: '#94a3b8' }];
     for (const id of ALL_SQUAD_IDS) {
@@ -496,53 +378,18 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
     }));
   };
 
-  const handleUpdateSquadMeta = (
-    squadId: number,
-    patch: Partial<Pick<SPASquadComp, 'name' | 'formation' | 'doctrine'>>
-  ) => {
-    setSquadsById((prev) => {
-      const sq = prev[squadId];
-      if (!sq) return prev;
-      return { ...prev, [squadId]: { ...sq, ...patch } };
-    });
-  };
-
-  const handleDockUnit = (unitClass: string) => {
-    if (!pickerTarget) return;
-    const { squadId } = pickerTarget;
-    setSquadsById((prev) => {
-      const sq = prev[squadId];
-      if (!sq || sq.units.length >= 5) return prev;
-      return { ...prev, [squadId]: { ...sq, units: [...sq.units, unitClass] } };
-    });
-    setPickerTarget(null);
-  };
-
-  const handleUndockSquadUnit = (squadId: number, slotIdx: number) => {
-    setSquadsById((prev) => {
-      const sq = prev[squadId];
-      if (!sq) return prev;
-      const nextUnits = sq.units.filter((_, i) => i !== slotIdx);
-      const nextLeader =
-        sq.leaderSlot === slotIdx
-          ? 0
-          : sq.leaderSlot > slotIdx
-          ? sq.leaderSlot - 1
-          : sq.leaderSlot;
-      return {
-        ...prev,
-        [squadId]: { ...sq, units: nextUnits, leaderSlot: Math.max(0, nextLeader) },
-      };
-    });
-  };
-
-  const handleSetSquadLeader = (squadId: number, slotIdx: number) => {
-    setSquadsById((prev) => {
-      const sq = prev[squadId];
-      if (!sq) return prev;
-      return { ...prev, [squadId]: { ...sq, leaderSlot: slotIdx } };
-    });
-  };
+  const handleUpdateSquad = useCallback(
+    (squadId: number, updater: (sq: SPASquadComp) => SPASquadComp) => {
+      setSquadsById((prev) => {
+        const sq = prev[squadId];
+        if (!sq) return prev;
+        const nextSq = updater(sq);
+        if (nextSq === sq) return prev;
+        return { ...prev, [squadId]: nextSq };
+      });
+    },
+    []
+  );
 
   const handleSaveCommander = async () => {
     if (!cmdName.trim()) {
@@ -1517,336 +1364,119 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
             </div>
           </div>
 
-          {/* 5.4 AI Commander Fleet Docking Bays (2 Battalions × 4 Squads × 5 Units) */}
-          <div
-            className={cn(
-              'flex flex-col gap-2.5 p-3.5 bg-[#080d1a] rounded-none border-2 transition-colors',
-              activeBattalion === 2
-                ? 'border-black ring-1 ring-white/20'
-                : 'border-amber-500/40'
-            )}
-          >
-            <div className="flex flex-wrap justify-between items-center gap-2 border-b border-white/[0.08] pb-2">
-              <Tabs
-                value={String(activeBattalion)}
-                onValueChange={(val) => setActiveBattalion(Number(val) === 2 ? 2 : 1)}
-              >
-                <TabsList className="h-8 bg-[#040814] border border-white/12 p-0.5 gap-0.5">
-                  <TabsTrigger
-                    value="1"
-                    className="px-2.5 font-mono text-[10px] font-bold uppercase tracking-wider text-slate-400 data-active:bg-amber-400/20 data-active:text-amber-200 cursor-pointer gap-1.5"
-                  >
-                    <span>Battalion I · Squads 1–4</span>
-                    <Badge
-                      variant="outline"
-                      className="h-4 px-1 py-0 text-[9px] bg-black/40 border-white/15 text-inherit"
-                    >
-                      {battalionCounts.b1}/4
-                    </Badge>
-                  </TabsTrigger>
-                  <TabsTrigger
-                    value="2"
-                    className="px-2.5 font-mono text-[10px] font-bold uppercase tracking-wider text-slate-400 data-active:bg-slate-200/15 data-active:text-white cursor-pointer gap-1.5"
-                  >
-                    <span>Battalion II · Squads 5–8</span>
-                    <Badge
-                      variant="outline"
-                      className="h-4 px-1 py-0 text-[9px] bg-black/50 border-white/20 text-inherit"
-                    >
-                      {battalionCounts.b2}/4
-                    </Badge>
-                  </TabsTrigger>
-                </TabsList>
-              </Tabs>
-
+          {/* 5.4 AI Commander Fleet Docking Bays (Global FleetDockCard) */}
+          <FleetDockCard
+            units={units}
+            squadCostMultiplier={squadCostMultiplier}
+            squadsById={squadsById}
+            onUpdateSquad={handleUpdateSquad}
+            deployableUnits={deployableUnits}
+            resetKey={selectedCmdId}
+            headerRight={
               <span className="text-[10px] font-mono text-slate-400">
                 1–5 ships/squad · Weight (0–100) &amp; Cooldown (s) per squad
               </span>
-            </div>
-
-            <div className="grid grid-cols-1 gap-2">
-              {visibleSquadIds.map((sqId, sqIdx) => {
-                const isFirstSquad = sqIdx === 0;
-                const sqStyle = SQUAD_COLORS[sqId];
-                const sq = squadsById[sqId];
-                const squadUnits = sq?.units || [];
-                const cost = sq ? computeSPASquadCost(sq, units, squadCostMultiplier) : 0;
-                const sqWeight = cmdProfile.squadWeights[sqId - 1] ?? 25;
-                const sqCooldown = cmdProfile.squadCooldownsSec[sqId - 1] ?? 0;
-
-                return (
+            }
+            getSquadFieldBindings={({ isFirstVisible }): FleetDockSquadBindings | undefined =>
+              isFirstVisible
+                ? {
+                    name: {
+                      fieldId: 'lore.squads.name',
+                      highlightClass: sqNameHighlight,
+                      helpTrigger: <ConfigHelpTrigger fieldKey="lore.squads.name" />,
+                    },
+                    formation: {
+                      fieldId: 'lore.squads.formation',
+                      highlightClass: sqFormHighlight,
+                      helpTrigger: <ConfigHelpTrigger fieldKey="lore.squads.formation" />,
+                    },
+                    doctrine: {
+                      fieldId: 'lore.squads.doctrine',
+                      highlightClass: sqDocHighlight,
+                      helpTrigger: <ConfigHelpTrigger fieldKey="lore.squads.doctrine" />,
+                    },
+                    units: {
+                      fieldId: 'lore.squads.units',
+                      highlightClass: sqUnitsHighlight,
+                    },
+                    leaderSlot: {
+                      fieldId: 'lore.squads.leaderSlot',
+                      highlightClass: sqLeaderHighlight,
+                    },
+                  }
+                : undefined
+            }
+            renderSquadTopRightExtras={({ squadId, isFirstVisible }) => {
+              const sqWeight = cmdProfile.squadWeights[squadId - 1] ?? 25;
+              const sqCooldown = cmdProfile.squadCooldownsSec[squadId - 1] ?? 0;
+              return (
+                <>
                   <div
-                    key={sqId}
+                    data-config-field={isFirstVisible ? 'lore.squadWeights' : undefined}
+                    title="Relative rotation priority weight (0 = only via Opening Sequence or Role Binding)"
                     className={cn(
-                      'p-2.5 rounded-none flex flex-col gap-2',
-                      sqStyle.hasBlackBorder
-                        ? 'border-2 border-black ring-1 ring-white/20'
-                        : 'border border-white/10'
+                      'inline-flex items-center gap-1 px-1.5 h-6 bg-[#040814]/95 border border-white/12 text-[9px] font-mono font-bold uppercase text-slate-300 transition-all',
+                      isFirstVisible && sqWeightHighlight
                     )}
-                    style={{ backgroundColor: sqStyle.hex + '14' }}
                   >
-                    <div className="flex flex-wrap justify-between items-center gap-2">
-                      <div
-                        data-config-field={isFirstSquad ? 'lore.squads.name' : undefined}
-                        className={cn(
-                          'flex items-center gap-1.5 min-w-0 p-0.5 transition-all',
-                          isFirstSquad && sqNameHighlight
-                        )}
-                      >
-                        <div
-                          className={cn(
-                            'size-3 rounded-none shrink-0',
-                            sqStyle.hasBlackBorder && 'border-2 border-black ring-1 ring-white/40'
-                          )}
-                          style={{ backgroundColor: sqStyle.hex }}
-                        />
-                        <span
-                          className="text-[10px] font-mono font-black uppercase shrink-0"
-                          style={{ color: sqStyle.hex }}
-                        >
-                          [{sqId}]
-                        </span>
-                        <Input
-                          type="text"
-                          maxLength={32}
-                          value={sq?.name ?? `Squad ${sqId}`}
-                          onChange={(e) => handleUpdateSquadMeta(sqId, { name: e.target.value })}
-                          aria-label={`Squad ${sqId} Name`}
-                          className="h-6 px-1.5 bg-[#040814]/90 border-white/12 focus-visible:border-cyan-400 text-[10px] font-mono font-bold text-white w-32"
-                        />
-                        {isFirstSquad && <ConfigHelpTrigger fieldKey="lore.squads.name" />}
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-1.5 text-[9px] font-mono font-bold uppercase">
-                        <div
-                          data-config-field={isFirstSquad ? 'lore.squads.formation' : undefined}
-                          className={cn(
-                            'inline-flex items-center gap-1 p-0.5 transition-all',
-                            isFirstSquad && sqFormHighlight
-                          )}
-                        >
-                          <div className="w-26">
-                            <SharpLoreSelect
-                              value={sq?.formation ?? 'wedge'}
-                              options={FORMATION_OPTIONS}
-                              onValueChange={(val) =>
-                                handleUpdateSquadMeta(sqId, {
-                                  formation: val as SPASquadFormation,
-                                })
-                              }
-                              ariaLabel={`Squad ${sqId} Formation`}
-                              triggerClassName="h-6 text-[10px] border-amber-400/30"
-                            />
-                          </div>
-                          {isFirstSquad && <ConfigHelpTrigger fieldKey="lore.squads.formation" />}
-                        </div>
-
-                        <div
-                          data-config-field={isFirstSquad ? 'lore.squads.doctrine' : undefined}
-                          className={cn(
-                            'inline-flex items-center gap-1 p-0.5 transition-all',
-                            isFirstSquad && sqDocHighlight
-                          )}
-                        >
-                          <div className="w-36">
-                            <SharpLoreSelect
-                              value={sq?.doctrine ?? 'skirmish_seek'}
-                              options={DOCTRINE_OPTIONS}
-                              onValueChange={(val) =>
-                                handleUpdateSquadMeta(sqId, {
-                                  doctrine: val as SPASquadDoctrine,
-                                })
-                              }
-                              ariaLabel={`Squad ${sqId} Doctrine`}
-                              align="end"
-                              triggerClassName="h-6 text-[10px] border-cyan-400/30"
-                            />
-                          </div>
-                          {isFirstSquad && <ConfigHelpTrigger fieldKey="lore.squads.doctrine" />}
-                        </div>
-
-                        <div
-                          data-config-field={isFirstSquad ? 'lore.squadWeights' : undefined}
-                          title="Relative rotation priority weight (0 = only via Opening Sequence or Role Binding)"
-                          className={cn(
-                            'inline-flex items-center gap-1 px-1.5 h-6 bg-[#040814]/95 border border-white/12 text-slate-300 transition-all',
-                            isFirstSquad && sqWeightHighlight
-                          )}
-                        >
-                          <span className="text-slate-500">WT</span>
-                          <input
-                            type="number"
-                            min={0}
-                            max={100}
-                            step={5}
-                            value={sqWeight}
-                            onChange={(e) =>
-                              handleSetSquadWeight(sqId, Number(e.target.value) || 0)
-                            }
-                            aria-label={`Squad ${sqId} Weight`}
-                            className="w-10 bg-transparent text-cyan-300 text-right tabular-nums focus:outline-none"
-                          />
-                          {isFirstSquad && <ConfigHelpTrigger fieldKey="lore.squadWeights" />}
-                        </div>
-
-                        <div
-                          data-config-field={isFirstSquad ? 'lore.squadCooldownsSec' : undefined}
-                          title="Optional per-squad cooldown in seconds (0–60)"
-                          className={cn(
-                            'inline-flex items-center gap-1 px-1.5 h-6 bg-[#040814]/95 border border-white/12 text-slate-300 transition-all',
-                            isFirstSquad && sqCdHighlight
-                          )}
-                        >
-                          <span className="text-slate-500">CD</span>
-                          <input
-                            type="number"
-                            min={0}
-                            max={60}
-                            step={1}
-                            value={sqCooldown}
-                            onChange={(e) =>
-                              handleSetSquadCooldown(sqId, Number(e.target.value) || 0)
-                            }
-                            aria-label={`Squad ${sqId} Cooldown`}
-                            className="w-9 bg-transparent text-amber-300 text-right tabular-nums focus:outline-none"
-                          />
-                          <span className="text-slate-500">s</span>
-                          {isFirstSquad && <ConfigHelpTrigger fieldKey="lore.squadCooldownsSec" />}
-                        </div>
-
-                        {cost > 0 && (
-                          <Badge
-                            variant="outline"
-                            className="h-5 px-1.5 text-[9px] bg-amber-500/12 border-amber-400/35 text-amber-300 tabular-nums"
-                          >
-                            ${cost}
-                          </Badge>
-                        )}
-                        <span className="text-slate-400 tabular-nums">
-                          {squadUnits.length}/{FORMATION_SLOTS.length}
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* 5-Slot Ship Grid */}
-                    <div
-                      data-config-field={isFirstSquad ? 'lore.squads.units' : undefined}
-                      className={cn(
-                        'grid grid-cols-2 sm:grid-cols-5 gap-1.5 p-0.5 transition-all',
-                        isFirstSquad && sqUnitsHighlight
-                      )}
-                    >
-                      {FORMATION_SLOTS.map((slotIdx) => {
-                        const unitClass = squadUnits[slotIdx];
-                        const cfg = unitClass ? units[unitClass] : null;
-                        const isLeader = (sq?.leaderSlot ?? 0) === slotIdx;
-                        const isFirstLeaderBtn = isFirstSquad && slotIdx === 0;
-                        const sprite = unitClass ? getUnitSpriteUrl(unitClass) : null;
-
-                        if (unitClass && cfg) {
-                          return (
-                            <Tooltip key={slotIdx}>
-                              <TooltipTrigger
-                                render={
-                                  <div
-                                    className="bg-[#050914] border rounded-none p-1.5 flex flex-col justify-between gap-1"
-                                    style={{ borderColor: sqStyle.hex }}
-                                  />
-                                }
-                              >
-                                <div className="flex justify-between items-center gap-1">
-                                  <div className="flex items-center gap-1 min-w-0">
-                                    {sprite && (
-                                      <img
-                                        src={sprite}
-                                        alt={cfg.displayName}
-                                        className="size-4 object-contain shrink-0"
-                                      />
-                                    )}
-                                    <span className="text-[9px] font-mono font-bold truncate text-white">
-                                      {cfg.displayName}
-                                    </span>
-                                  </div>
-                                  <div className="flex items-center gap-0.5 shrink-0">
-                                    <button
-                                      type="button"
-                                      data-config-field={
-                                        isFirstLeaderBtn ? 'lore.squads.leaderSlot' : undefined
-                                      }
-                                      onClick={() => handleSetSquadLeader(sqId, slotIdx)}
-                                      className={cn(
-                                        'inline-flex items-center gap-0.5 text-[8px] font-mono font-black px-1 py-0.5 rounded-none cursor-pointer transition',
-                                        isLeader
-                                          ? 'bg-amber-400 text-slate-950'
-                                          : 'bg-white/[0.08] text-slate-400 hover:text-white',
-                                        isFirstLeaderBtn && sqLeaderHighlight
-                                      )}
-                                      title="Designate Squad Leader"
-                                    >
-                                      {isLeader && <Crown className="size-2.5" />}
-                                      <span>{isLeader ? 'LDR' : 'SET'}</span>
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => handleUndockSquadUnit(sqId, slotIdx)}
-                                      aria-label={`Undock ${cfg.displayName}`}
-                                      className="inline-flex items-center justify-center size-4 bg-rose-500/20 hover:bg-rose-500 text-rose-300 hover:text-white rounded-none cursor-pointer transition"
-                                    >
-                                      <X className="size-2.5" />
-                                    </button>
-                                  </div>
-                                </div>
-                                <div className="flex items-center justify-between text-[8px] font-mono">
-                                  <span className="text-slate-400">{cfg.weightClass}W</span>
-                                  <span className="text-amber-300 font-bold tabular-nums">
-                                    ${cfg.resourceCost}
-                                  </span>
-                                </div>
-                              </TooltipTrigger>
-                              <TooltipContent side="top" className="p-0">
-                                <UnitTelemetryTooltipBody unit={cfg} />
-                              </TooltipContent>
-                            </Tooltip>
-                          );
-                        }
-
-                        return (
-                          <button
-                            key={slotIdx}
-                            type="button"
-                            data-config-field={
-                              isFirstLeaderBtn ? 'lore.squads.leaderSlot' : undefined
-                            }
-                            onClick={() => setPickerTarget({ squadId: sqId, slotIdx })}
-                            className={cn(
-                              'bg-[#040814]/65 border border-dashed border-white/15 rounded-none p-1.5 text-[9px] font-mono font-bold text-slate-500 hover:border-cyan-400 hover:text-cyan-300 flex items-center justify-center gap-1 min-h-[42px] cursor-pointer transition-colors',
-                              isFirstLeaderBtn && sqLeaderHighlight
-                            )}
-                          >
-                            <Plus className="size-3" />
-                            <span>Dock</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    {isFirstSquad && (
-                      <div className="flex items-center justify-end gap-3 text-[9px] font-mono text-slate-500">
-                        <span className="inline-flex items-center gap-1">
-                          <span>Docked Ships</span>
-                          <ConfigHelpTrigger fieldKey="lore.squads.units" />
-                        </span>
-                        <span className="inline-flex items-center gap-1">
-                          <span>Leader Slot</span>
-                          <ConfigHelpTrigger fieldKey="lore.squads.leaderSlot" />
-                        </span>
-                      </div>
-                    )}
+                    <span className="text-slate-500">WT</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      step={5}
+                      value={sqWeight}
+                      onChange={(e) =>
+                        handleSetSquadWeight(squadId, Number(e.target.value) || 0)
+                      }
+                      aria-label={`Squad ${squadId} Weight`}
+                      className="w-9 bg-transparent text-cyan-300 text-right tabular-nums focus:outline-none"
+                    />
+                    {isFirstVisible && <ConfigHelpTrigger fieldKey="lore.squadWeights" />}
                   </div>
-                );
-              })}
-            </div>
-          </div>
+
+                  <div
+                    data-config-field={isFirstVisible ? 'lore.squadCooldownsSec' : undefined}
+                    title="Optional per-squad cooldown in seconds (0–60)"
+                    className={cn(
+                      'inline-flex items-center gap-1 px-1.5 h-6 bg-[#040814]/95 border border-white/12 text-[9px] font-mono font-bold uppercase text-slate-300 transition-all',
+                      isFirstVisible && sqCdHighlight
+                    )}
+                  >
+                    <span className="text-slate-500">CD</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={60}
+                      step={1}
+                      value={sqCooldown}
+                      onChange={(e) =>
+                        handleSetSquadCooldown(squadId, Number(e.target.value) || 0)
+                      }
+                      aria-label={`Squad ${squadId} Cooldown`}
+                      className="w-8 bg-transparent text-amber-300 text-right tabular-nums focus:outline-none"
+                    />
+                    <span className="text-slate-500">s</span>
+                    {isFirstVisible && <ConfigHelpTrigger fieldKey="lore.squadCooldownsSec" />}
+                  </div>
+                </>
+              );
+            }}
+            renderSquadFooter={({ isFirstVisible }) =>
+              isFirstVisible ? (
+                <div className="flex items-center justify-end gap-3 text-[9px] font-mono text-slate-500">
+                  <span className="inline-flex items-center gap-1">
+                    <span>Docked Ships</span>
+                    <ConfigHelpTrigger fieldKey="lore.squads.units" />
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <span>Leader Slot</span>
+                    <ConfigHelpTrigger fieldKey="lore.squads.leaderSlot" />
+                  </span>
+                </div>
+              ) : null
+            }
+          />
         </div>
       )}
 
@@ -1865,87 +1495,6 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
           onError={setErrorMsg}
         />
       )}
-
-      {/* Rapid Dock Picker Dialog (2-Column Grid with Ship Sprites & Live Telemetry) */}
-      <Dialog
-        open={Boolean(pickerTarget)}
-        onOpenChange={(nextOpen) => {
-          if (!nextOpen) setPickerTarget(null);
-        }}
-      >
-        <DialogContent className="sm:max-w-lg max-h-[82vh] flex flex-col border-cyan-400/45 bg-[#070c18] p-0 gap-0 overflow-hidden select-none">
-          <DialogHeader className="shrink-0 px-4 py-3 bg-[#040814]/95 border-b border-white/[0.08] pr-10">
-            <DialogDescription className="text-[9px] font-mono uppercase tracking-[0.16em] text-cyan-300">
-              AI Commander Fleet Docking
-            </DialogDescription>
-            <DialogTitle className="font-display text-base font-bold uppercase tracking-wider text-white">
-              {pickerTarget
-                ? `Dock Ship into Squad [${pickerTarget.squadId}] · ${
-                    squadsById[pickerTarget.squadId]?.name || `Squad ${pickerTarget.squadId}`
-                  }`
-                : 'Dock Ship'}
-            </DialogTitle>
-          </DialogHeader>
-
-          <ScrollArea className="max-h-[58vh]">
-            <div className="p-3.5 grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-              {deployableUnits.map((unit) => {
-                const sprite = getUnitSpriteUrl(unit.unitClass);
-                return (
-                  <Tooltip key={unit.unitClass}>
-                    <TooltipTrigger
-                      render={
-                        <button
-                          type="button"
-                          onClick={() => handleDockUnit(unit.unitClass)}
-                          className="w-full bg-[#050a16] border border-white/10 hover:border-cyan-400 hover:bg-cyan-500/10 rounded-none px-2.5 py-2 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer"
-                        />
-                      }
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        {sprite && (
-                          <img
-                            src={sprite}
-                            alt={unit.displayName}
-                            className="size-6 object-contain shrink-0"
-                          />
-                        )}
-                        <div className="min-w-0">
-                          <div className="text-[11px] font-mono font-bold text-white truncate">
-                            {unit.displayName}
-                          </div>
-                          <div className="flex items-center gap-1 mt-0.5">
-                            <Badge
-                              variant="outline"
-                              className="h-4 px-1 py-0 text-[8px] font-mono bg-white/[0.04] border-white/12 text-slate-300"
-                            >
-                              {unit.weightClass}W
-                            </Badge>
-                            {unit.isHarvester && (
-                              <Badge
-                                variant="outline"
-                                className="h-4 px-1 py-0 text-[8px] font-mono bg-emerald-500/15 border-emerald-400/40 text-emerald-300"
-                              >
-                                HARV
-                              </Badge>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                      <span className="text-[11px] font-mono font-bold text-amber-300 tabular-nums shrink-0">
-                        ${unit.resourceCost}
-                      </span>
-                    </TooltipTrigger>
-                    <TooltipContent side="top" className="p-0">
-                      <UnitTelemetryTooltipBody unit={unit} />
-                    </TooltipContent>
-                  </Tooltip>
-                );
-              })}
-            </div>
-          </ScrollArea>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 };

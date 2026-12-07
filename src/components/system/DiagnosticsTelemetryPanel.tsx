@@ -197,12 +197,16 @@ export const DiagnosticsTelemetryPanel: React.FC<DiagnosticsTelemetryPanelProps>
     ? 'muted'
     : metricTone(ping.rttMs.p95, 80, 180);
 
+  const wsGapWarn = mt.arenaViewportMounted
+    ? ws.arrivalGapMs.p95 > renderDelay + 20
+    : ws.arrivalGapMs.p95 > 160;
+
   const wsTone: HealthTone =
     ws.status === 'idle'
       ? 'muted'
       : ws.status === 'error' || ws.status === 'disconnected'
       ? 'bad'
-      : ws.arrivalGapMs.p95 > renderDelay + 20 || (ws.effectiveServerTickHz > 0 && ws.effectiveServerTickHz < 55)
+      : wsGapWarn || (ws.effectiveServerTickHz > 0 && ws.effectiveServerTickHz < 55)
       ? 'warn'
       : 'good';
 
@@ -221,7 +225,9 @@ export const DiagnosticsTelemetryPanel: React.FC<DiagnosticsTelemetryPanelProps>
     : 'good';
 
   const headroomMs =
-    ws.arrivalGapMs.count > 0 ? Math.round((renderDelay - ws.arrivalGapMs.p95) * 10) / 10 : null;
+    mt.arenaViewportMounted && ws.arrivalGapMs.count > 0
+      ? Math.round((renderDelay - ws.arrivalGapMs.p95) * 10) / 10
+      : null;
 
   return (
     <div className={cn('flex flex-col gap-3', compact ? 'p-3' : '')}>
