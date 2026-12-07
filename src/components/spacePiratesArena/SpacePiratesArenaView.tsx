@@ -158,9 +158,9 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
     if (refreshNonce <= 0) return;
     let active = true;
     Promise.all([
-      fetchSPAConfig(),
-      fetchMaps('arena', true),
-      fetchSPALoreAI(false).catch(() => null),
+      fetchSPAConfig(true),
+      fetchMaps('arena', true, true),
+      fetchSPALoreAI(false, true).catch(() => null),
     ])
       .then(([cfg, maps, lore]) => {
         if (!active) return;
@@ -264,7 +264,7 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
   useEffect(() => {
     if (hud.roundNumber > 1 && hud.roundNumber !== prevRoundRef.current) {
       prevRoundRef.current = hud.roundNumber;
-      fetchSPAConfig()
+      fetchSPAConfig(true)
         .then((cfg) => setConfig(cfg))
         .catch(() => {});
     } else if (hud.roundNumber <= 1) {
@@ -351,6 +351,54 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
     [deploySquad]
   );
 
+  const handleSelectLoadoutSlot = useCallback(
+    (slot: number) => {
+      setSelectedLoadoutSlot(slot);
+      selectLoadout(slot);
+    },
+    [selectLoadout]
+  );
+
+  const handleLoadoutSaved = useCallback(
+    (saved: SPAPlayerLoadout) => {
+      setLoadouts((prev) => {
+        const next = prev.filter((l) => l.slotIndex !== saved.slotIndex);
+        return [...next, saved].sort((a, b) => a.slotIndex - b.slotIndex);
+      });
+      setSelectedLoadoutSlot(saved.slotIndex);
+      selectLoadout(saved.slotIndex);
+    },
+    [selectLoadout]
+  );
+
+  const handleJoinSeat = useCallback(
+    (idx: number) => {
+      spAudio.unlock();
+      spAudio.playSeatJoin();
+      joinSeat(player.id, idx, selectedLoadoutSlot);
+    },
+    [joinSeat, player.id, selectedLoadoutSlot]
+  );
+
+  const handleLeaveSeat = useCallback(() => {
+    spAudio.playSeatLeave();
+    leaveSeat();
+  }, [leaveSeat]);
+
+  const handleOpenMapPicker = useCallback(() => setMapPickerOpen(true), []);
+  const handleOpenRules = useCallback(() => setRulesModalOpen(true), []);
+  const handleCloseRules = useCallback(() => setRulesModalOpen(false), []);
+
+  const handleStartMatch = useCallback(() => {
+    spAudio.unlock();
+    startMatch();
+  }, [startMatch]);
+
+  const handleExitLobbyToMenu = useCallback(() => {
+    leaveSeat();
+    onExitToMenu();
+  }, [leaveSeat, onExitToMenu]);
+
   const rankedSeats = useMemo<SPASeatSnapshot[]>(() => {
     const active = hud.seats.filter(
       (s) => s.kind !== SeatKind.Closed && (s.occupied || s.eliminated || s.totalHarvested > 0 || s.kills > 0)
@@ -411,49 +459,26 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
           arenaMaps={arenaMaps}
           loreAI={loreAI}
           selectedLoadoutSlot={selectedLoadoutSlot}
-          onSelectLoadoutSlot={(slot) => {
-            setSelectedLoadoutSlot(slot);
-            selectLoadout(slot);
-          }}
-          onLoadoutSaved={(saved) => {
-            setLoadouts((prev) => {
-              const next = prev.filter((l) => l.slotIndex !== saved.slotIndex);
-              return [...next, saved].sort((a, b) => a.slotIndex - b.slotIndex);
-            });
-            setSelectedLoadoutSlot(saved.slotIndex);
-            selectLoadout(saved.slotIndex);
-          }}
+          onSelectLoadoutSlot={handleSelectLoadoutSlot}
+          onLoadoutSaved={handleLoadoutSaved}
           roomId={roomId}
           matchMode={matchMode}
           status={status}
           hud={hud}
           mySeat={mySeat}
           isHost={isHost}
-          onJoinSeat={(idx) => {
-            spAudio.unlock();
-            spAudio.playSeatJoin();
-            joinSeat(player.id, idx, selectedLoadoutSlot);
-          }}
-          onLeaveSeat={() => {
-            spAudio.playSeatLeave();
-            leaveSeat();
-          }}
+          onJoinSeat={handleJoinSeat}
+          onLeaveSeat={handleLeaveSeat}
           onConfigureSeat={configureSeat}
           onSetMap={handleSetMap}
           onSetSkirmishMode={setSkirmishMode}
-          onOpenMapPicker={() => setMapPickerOpen(true)}
-          onOpenRules={() => setRulesModalOpen(true)}
+          onOpenMapPicker={handleOpenMapPicker}
+          onOpenRules={handleOpenRules}
           onOpenAdmin={onOpenAdmin}
           onCreateRoom={handleCreateRoom}
           onJoinRoom={handleJoinExistingRoom}
-          onStartMatch={() => {
-            spAudio.unlock();
-            startMatch();
-          }}
-          onExitToMenu={() => {
-            leaveSeat();
-            onExitToMenu();
-          }}
+          onStartMatch={handleStartMatch}
+          onExitToMenu={handleExitLobbyToMenu}
         />
 
         {mapPickerOpen && (
@@ -474,11 +499,13 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
           />
         )}
 
-        <SpacePiratesArenaRulesModal
-          open={rulesModalOpen}
-          onClose={() => setRulesModalOpen(false)}
-          config={rulesPreviewConfig}
-        />
+        {rulesModalOpen && (
+          <SpacePiratesArenaRulesModal
+            open={rulesModalOpen}
+            onClose={handleCloseRules}
+            config={rulesPreviewConfig}
+          />
+        )}
       </>
     );
   }

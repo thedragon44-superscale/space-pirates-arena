@@ -282,21 +282,64 @@ async function readError(res: Response, fallback: string): Promise<string> {
   }
 }
 
+// --- IN-MEMORY CACHE & IN-FLIGHT DEDUPLICATION FOR SEMI-STATIC ARENA PAYLOADS ---
+
+const SPA_CACHE_TTL_MS = 5 * 60 * 1000;
+
+let spaConfigCache: { apiBase: string; fetchedAt: number; data: SPAConfigSnapshot } | null = null;
+let spaConfigInFlight: { apiBase: string; promise: Promise<SPAConfigSnapshot> } | null = null;
+
+const loreAICache = new Map<string, { fetchedAt: number; data: LoreAISnapshot }>();
+const loreAIInFlight = new Map<string, Promise<LoreAISnapshot>>();
+
+export function invalidateSPAConfigCache(): void {
+  spaConfigCache = null;
+}
+
+export function invalidateSPALoreAICache(): void {
+  loreAICache.clear();
+}
+
 // --- REST API CALLS ---
 
-export async function fetchSPAConfig(): Promise<SPAConfigSnapshot> {
-  const res = await fetch(`${getApiBaseUrl()}/api/arena/sp/config`);
-  if (!res.ok) {
-    throw new Error(await readError(res, "Failed to load Space Pirate's Arena config"));
+export async function fetchSPAConfig(forceRefresh = false): Promise<SPAConfigSnapshot> {
+  const apiBase = getApiBaseUrl();
+  const now = Date.now();
+  if (
+    !forceRefresh &&
+    spaConfigCache &&
+    spaConfigCache.apiBase === apiBase &&
+    now - spaConfigCache.fetchedAt < SPA_CACHE_TTL_MS
+  ) {
+    return spaConfigCache.data;
   }
-  const data = (await res.json()) as SPAConfigSnapshot;
-  return {
-    ...data,
-    ruleset: hydrateRulesetDefaults(data.ruleset),
-    units: data.units || {},
-    resources: data.resources || {},
-    aiPresets: Array.isArray(data.aiPresets) ? data.aiPresets : [],
-  };
+  if (!forceRefresh && spaConfigInFlight && spaConfigInFlight.apiBase === apiBase) {
+    return spaConfigInFlight.promise;
+  }
+
+  const promise = (async () => {
+    const res = await fetch(`${apiBase}/api/arena/sp/config`);
+    if (!res.ok) {
+      throw new Error(await readError(res, "Failed to load Space Pirate's Arena config"));
+    }
+    const data = (await res.json()) as SPAConfigSnapshot;
+    const normalized: SPAConfigSnapshot = {
+      ...data,
+      ruleset: hydrateRulesetDefaults(data.ruleset),
+      units: data.units || {},
+      resources: data.resources || {},
+      aiPresets: Array.isArray(data.aiPresets) ? data.aiPresets : [],
+    };
+    spaConfigCache = { apiBase, fetchedAt: Date.now(), data: normalized };
+    return normalized;
+  })().finally(() => {
+    if (spaConfigInFlight?.promise === promise) {
+      spaConfigInFlight = null;
+    }
+  });
+
+  spaConfigInFlight = { apiBase, promise };
+  return promise;
 }
 
 export async function fetchSPALoadouts(): Promise<SPALoadoutsResponse> {
@@ -495,6 +538,7 @@ export async function adminUpdateSPARuleset(
   if (!res.ok) {
     throw new Error(await readError(res, 'Failed to update Arena ruleset'));
   }
+  invalidateSPAConfigCache();
   return (await res.json()) as { success: boolean; ruleset: SPARuleset; rulesets?: SPARuleset[] };
 }
 
@@ -509,6 +553,7 @@ export async function adminActivateSPARuleset(
   if (!res.ok) {
     throw new Error(await readError(res, 'Failed to activate Arena ruleset'));
   }
+  invalidateSPAConfigCache();
   return (await res.json()) as { success: boolean; ruleset: SPARuleset; rulesets: SPARuleset[] };
 }
 
@@ -525,6 +570,7 @@ export async function adminDeleteSPARuleset(
   if (!res.ok) {
     throw new Error(await readError(res, 'Failed to delete Arena ruleset'));
   }
+  invalidateSPAConfigCache();
   return (await res.json()) as { success: boolean; rulesets: SPARuleset[] };
 }
 
@@ -539,6 +585,7 @@ export async function adminSaveSPAAIPreset(
   if (!res.ok) {
     throw new Error(await readError(res, 'Failed to save AI/Starter preset'));
   }
+  invalidateSPAConfigCache();
   return (await res.json()) as { success: boolean; preset: SPAAIPreset; aiPresets: SPAAIPreset[] };
 }
 
@@ -555,6 +602,7 @@ export async function adminDeleteSPAAIPreset(
   if (!res.ok) {
     throw new Error(await readError(res, 'Failed to delete AI/Starter preset'));
   }
+  invalidateSPAConfigCache();
   return (await res.json()) as { success: boolean; aiPresets: SPAAIPreset[] };
 }
 
@@ -569,6 +617,7 @@ export async function adminUpdateSPAResource(
   if (!res.ok) {
     throw new Error(await readError(res, 'Failed to update Arena resource'));
   }
+  invalidateSPAConfigCache();
   return (await res.json()) as { success: boolean; resource: SPAResource };
 }
 
@@ -583,6 +632,7 @@ export async function adminSaveSPAUnit(
   if (!res.ok) {
     throw new Error(await readError(res, 'Failed to save Arena unit'));
   }
+  invalidateSPAConfigCache();
   return (await res.json()) as { success: boolean; unit: SPAUnitConfig };
 }
 
@@ -597,6 +647,7 @@ export async function adminDeleteSPAUnit(unitClass: string): Promise<{ success: 
   if (!res.ok) {
     throw new Error(await readError(res, 'Failed to remove Arena unit'));
   }
+  invalidateSPAConfigCache();
   return (await res.json()) as { success: boolean };
 }
 
@@ -906,21 +957,50 @@ export const AI_FLAGSHIP_NAV_ARCHETYPES: Record<
   },
 };
 
-export async function fetchSPALoreAI(includeDisabled = false): Promise<LoreAISnapshot> {
-  const qs = includeDisabled ? '?includeDisabled=true' : '';
-  const res = await fetch(`${getApiBaseUrl()}/api/arena/sp/lore-ai${qs}`);
-  if (!res.ok) {
-    throw new Error(await readError(res, 'Failed to load Lore & AI Commanders'));
+export async function fetchSPALoreAI(
+  includeDisabled = false,
+  forceRefresh = false
+): Promise<LoreAISnapshot> {
+  const apiBase = getApiBaseUrl();
+  const cacheKey = `${apiBase}|${includeDisabled ? 'all' : 'enabled'}`;
+  const now = Date.now();
+
+  if (!forceRefresh) {
+    const cached = loreAICache.get(cacheKey);
+    if (cached && now - cached.fetchedAt < SPA_CACHE_TTL_MS) {
+      return cached.data;
+    }
+    const existing = loreAIInFlight.get(cacheKey);
+    if (existing) {
+      return existing;
+    }
   }
-  const data = (await res.json()) as LoreAISnapshot;
-  return {
-    planets: Array.isArray(data.planets) ? data.planets : [],
-    nations: Array.isArray(data.nations) ? data.nations : [],
-    navies: Array.isArray(data.navies) ? data.navies : [],
-    ranks: Array.isArray(data.ranks) ? data.ranks : [],
-    commanders: Array.isArray(data.commanders) ? data.commanders : [],
-    characters: Array.isArray(data.characters) ? data.characters : [],
-  };
+
+  const qs = includeDisabled ? '?includeDisabled=true' : '';
+  const promise = (async () => {
+    const res = await fetch(`${apiBase}/api/arena/sp/lore-ai${qs}`);
+    if (!res.ok) {
+      throw new Error(await readError(res, 'Failed to load Lore & AI Commanders'));
+    }
+    const data = (await res.json()) as LoreAISnapshot;
+    const normalized: LoreAISnapshot = {
+      planets: Array.isArray(data.planets) ? data.planets : [],
+      nations: Array.isArray(data.nations) ? data.nations : [],
+      navies: Array.isArray(data.navies) ? data.navies : [],
+      ranks: Array.isArray(data.ranks) ? data.ranks : [],
+      commanders: Array.isArray(data.commanders) ? data.commanders : [],
+      characters: Array.isArray(data.characters) ? data.characters : [],
+    };
+    loreAICache.set(cacheKey, { fetchedAt: Date.now(), data: normalized });
+    return normalized;
+  })().finally(() => {
+    if (loreAIInFlight.get(cacheKey) === promise) {
+      loreAIInFlight.delete(cacheKey);
+    }
+  });
+
+  loreAIInFlight.set(cacheKey, promise);
+  return promise;
 }
 
 export async function adminSaveLorePlanet(
@@ -932,6 +1012,7 @@ export async function adminSaveLorePlanet(
     body: JSON.stringify(planet),
   });
   if (!res.ok) throw new Error(await readError(res, 'Failed to save planet'));
+  invalidateSPALoreAICache();
   return await res.json();
 }
 
@@ -943,6 +1024,7 @@ export async function adminDeleteLorePlanet(
     { method: 'DELETE', headers: getAuthHeaders() }
   );
   if (!res.ok) throw new Error(await readError(res, 'Failed to delete planet'));
+  invalidateSPALoreAICache();
   return await res.json();
 }
 
@@ -955,6 +1037,7 @@ export async function adminSaveLoreNation(
     body: JSON.stringify(nation),
   });
   if (!res.ok) throw new Error(await readError(res, 'Failed to save nation'));
+  invalidateSPALoreAICache();
   return await res.json();
 }
 
@@ -966,6 +1049,7 @@ export async function adminDeleteLoreNation(
     { method: 'DELETE', headers: getAuthHeaders() }
   );
   if (!res.ok) throw new Error(await readError(res, 'Failed to delete nation'));
+  invalidateSPALoreAICache();
   return await res.json();
 }
 
@@ -978,6 +1062,7 @@ export async function adminSaveLoreNavy(
     body: JSON.stringify(navy),
   });
   if (!res.ok) throw new Error(await readError(res, 'Failed to save navy'));
+  invalidateSPALoreAICache();
   return await res.json();
 }
 
@@ -989,6 +1074,7 @@ export async function adminDeleteLoreNavy(
     { method: 'DELETE', headers: getAuthHeaders() }
   );
   if (!res.ok) throw new Error(await readError(res, 'Failed to delete navy'));
+  invalidateSPALoreAICache();
   return await res.json();
 }
 
@@ -1001,6 +1087,7 @@ export async function adminSaveLoreNavalRank(
     body: JSON.stringify(rank),
   });
   if (!res.ok) throw new Error(await readError(res, 'Failed to save naval rank'));
+  invalidateSPALoreAICache();
   return await res.json();
 }
 
@@ -1012,6 +1099,7 @@ export async function adminDeleteLoreNavalRank(
     { method: 'DELETE', headers: getAuthHeaders() }
   );
   if (!res.ok) throw new Error(await readError(res, 'Failed to delete naval rank'));
+  invalidateSPALoreAICache();
   return await res.json();
 }
 
@@ -1024,6 +1112,7 @@ export async function adminSaveSPAAICommander(
     body: JSON.stringify(commander),
   });
   if (!res.ok) throw new Error(await readError(res, 'Failed to save AI commander'));
+  invalidateSPALoreAICache();
   return await res.json();
 }
 
@@ -1035,5 +1124,6 @@ export async function adminDeleteSPAAICommander(
     { method: 'DELETE', headers: getAuthHeaders() }
   );
   if (!res.ok) throw new Error(await readError(res, 'Failed to delete AI commander'));
+  invalidateSPALoreAICache();
   return await res.json();
 }

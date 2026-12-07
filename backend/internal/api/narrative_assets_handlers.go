@@ -321,6 +321,7 @@ func NarrativeAssetsStaticHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS")
 	w.Header().Set("Access-Control-Allow-Headers", "Range, Content-Type")
 	w.Header().Set("Access-Control-Expose-Headers", "Accept-Ranges, Content-Length, Content-Range")
+	w.Header().Set("Access-Control-Max-Age", "86400")
 	if r.Method == "OPTIONS" {
 		return
 	}

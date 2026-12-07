@@ -53,12 +53,13 @@ export const MapPickerModal: React.FC<MapPickerModalProps> = ({
   const onBackRef = useRef(onBack);
   onBackRef.current = onBack;
 
-  const loadMaps = useCallback(() => {
-    const seq = ++requestSeqRef.current;
-    setLoading(true);
-    setLoadError(null);
+  const loadMaps = useCallback(
+    (forceRefresh = false) => {
+      const seq = ++requestSeqRef.current;
+      setLoading(true);
+      setLoadError(null);
 
-    fetchMaps('arena', true)
+      fetchMaps('arena', true, forceRefresh)
       .then((data) => {
         if (requestSeqRef.current !== seq) return;
         setMaps(data);
@@ -146,7 +147,7 @@ export const MapPickerModal: React.FC<MapPickerModalProps> = ({
               variant="outline"
               size="sm"
               disabled={loading}
-              onClick={loadMaps}
+              onClick={() => loadMaps(true)}
               className="bg-white/[0.04] hover:bg-white/[0.1] border-white/[0.12] text-slate-300 hover:text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
             >
               <RefreshCw className={`size-3.5 ${loading ? 'animate-spin' : ''}`} />
@@ -231,7 +232,7 @@ export const MapPickerModal: React.FC<MapPickerModalProps> = ({
                       type="button"
                       variant="outline"
                       size="sm"
-                      onClick={loadMaps}
+                      onClick={() => loadMaps(true)}
                       className="mt-1 bg-rose-500/15 hover:bg-rose-500/25 border-rose-400/45 text-rose-200 font-mono text-xs uppercase cursor-pointer"
                     >
                       <RefreshCw className="size-3.5" />

@@ -98,11 +98,13 @@ function seatsChangedStructurally(
       a.kind !== b.kind ||
       a.occupied !== b.occupied ||
       a.playerId !== b.playerId ||
+      a.aiDifficulty !== b.aiDifficulty ||
       a.aiPresetKey !== b.aiPresetKey ||
       a.aiCommanderId !== b.aiCommanderId ||
       a.characterId !== b.characterId ||
       a.username !== b.username ||
       a.loadoutSlot !== b.loadoutSlot ||
+      a.loadoutName !== b.loadoutName ||
       a.baseAlive !== b.baseAlive ||
       a.eliminated !== b.eliminated ||
       a.seriesWins !== b.seriesWins ||
@@ -180,6 +182,7 @@ export function useSpacePiratesArenaSocket(
   const latestStateRef = useRef<SPAServerStateSnapshot | null>(null);
   const lastHudSyncMsRef = useRef<number>(0);
   const lastHudSnapshotRef = useRef<SPAHudState>(INITIAL_HUD);
+  const lastViewportConsumeMsRef = useRef<number>(0);
   const hudDirtyRef = useRef<boolean>(false);
   const urgentTimerRef = useRef<number | null>(null);
   const seenCommsIdsRef = useRef<Set<number>>(new Set());
@@ -219,12 +222,18 @@ export function useSpacePiratesArenaSocket(
     (decoded: SPAServerStateSnapshot, force = false) => {
       const now = performance.now();
       const prev = lastHudSnapshotRef.current;
+      const resolvedRoomId = decoded.roomId || roomIdRef.current;
       const urgentChange =
+        prev.roomId !== resolvedRoomId ||
         prev.phase !== decoded.phase ||
         prev.winnerSeatIndex !== decoded.winnerSeatIndex ||
         prev.mapId !== decoded.mapId ||
+        prev.skirmishMode !== decoded.skirmishMode ||
         prev.hostSeatIndex !== decoded.hostSeatIndex ||
         prev.roundNumber !== decoded.roundNumber ||
+        prev.campaignMissionId !== decoded.campaignMissionId ||
+        prev.arenaWidth !== decoded.arenaWidth ||
+        prev.arenaHeight !== decoded.arenaHeight ||
         (decoded.phase === MatchPhase.Countdown &&
           Math.ceil(prev.countdownTicks / 60) !== Math.ceil(decoded.countdownTicks / 60)) ||
         seatsChangedStructurally(prev.seats, decoded.seats);
@@ -277,6 +286,7 @@ export function useSpacePiratesArenaSocket(
   );
 
   const consumeLatestSnapshot = useCallback((): SPAServerStateSnapshot | null => {
+    lastViewportConsumeMsRef.current = performance.now();
     const buf = pendingBufferRef.current;
     if (!buf) return latestStateRef.current;
     pendingBufferRef.current = null;
@@ -331,8 +341,9 @@ export function useSpacePiratesArenaSocket(
     setLatestCommsEvent(null);
     hudDirtyRef.current = false;
     lastHudSyncMsRef.current = 0;
+    lastViewportConsumeMsRef.current = 0;
 
-    // Low-frequency HUD sync & fallback decoder during Lobby/Finished when viewport isn't ticking
+    // Low-frequency HUD sync & fallback decoder (never forces re-renders when state is unchanged)
     const hudIntervalId = window.setInterval(() => {
       if (closedByCleanup) return;
       if (pendingBufferRef.current) {
@@ -343,7 +354,7 @@ export function useSpacePiratesArenaSocket(
           recordWsDecodedTick(decoded.tick);
           latestStateRef.current = decoded;
           dispatchNewComms(decoded);
-          syncHudFromDecoded(decoded, true);
+          syncHudFromDecoded(decoded, false);
           return;
         }
       }
@@ -379,10 +390,32 @@ export function useSpacePiratesArenaSocket(
       ws.onmessage = (event: MessageEvent) => {
         if (closedByCleanup || wsRef.current !== ws) return;
         if (!(event.data instanceof ArrayBuffer)) return;
-        // O(1) latest-frame coalescing; decoded once per render tick by consumeLatestSnapshot()
+        const now = performance.now();
+        const viewportActive =
+          lastViewportConsumeMsRef.current > 0 &&
+          now - lastViewportConsumeMsRef.current <= 250;
+
+        if (viewportActive) {
+          // O(1) latest-frame coalescing while ArenaViewport is ticking at 60Hz
+          const overwrittenPrev = pendingBufferRef.current !== null;
+          pendingBufferRef.current = event.data;
+          recordWsMessage(event.data.byteLength, overwrittenPrev);
+          return;
+        }
+
+        // In Lobby (viewport unmounted), decode lightweight 10Hz snapshots immediately
+        // so frames don't coalesce behind the 180ms timer, and only trigger React state updates on real diffs.
         const overwrittenPrev = pendingBufferRef.current !== null;
-        pendingBufferRef.current = event.data;
+        pendingBufferRef.current = null;
         recordWsMessage(event.data.byteLength, overwrittenPrev);
+
+        const decoded = decodeSPAServerState(event.data);
+        if (decoded) {
+          recordWsDecodedTick(decoded.tick);
+          latestStateRef.current = decoded;
+          dispatchNewComms(decoded);
+          syncHudFromDecoded(decoded, false);
+        }
       };
 
       ws.onerror = () => {
@@ -427,7 +460,7 @@ export function useSpacePiratesArenaSocket(
         wsRef.current = null;
       }
     };
-  }, [roomId, matchMode, syncHudFromDecoded]);
+  }, [roomId, matchMode, dispatchNewComms, syncHudFromDecoded]);
 
   const sendBinary = useCallback((payload: Uint8Array<ArrayBuffer>) => {
     const ws = wsRef.current;

@@ -75,7 +75,7 @@ export interface ArenaMapModeCardProps {
   onOpenMapPicker?: () => void;
 }
 
-export const ArenaMapModeCard: React.FC<ArenaMapModeCardProps> = ({
+export const ArenaMapModeCard: React.FC<ArenaMapModeCardProps> = React.memo(({
   selectedMap,
   skirmishMode,
   mapSeatCount,
@@ -283,4 +283,5 @@ export const ArenaMapModeCard: React.FC<ArenaMapModeCardProps> = ({
       )}
     </section>
   );
-};
+});
+ArenaMapModeCard.displayName = 'ArenaMapModeCard';

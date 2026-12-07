@@ -65,23 +65,58 @@ async function readErr(res: Response, fallback: string): Promise<string> {
   }
 }
 
+const MAPS_CACHE_TTL_MS = 5 * 60 * 1000;
+const mapsCache = new Map<string, { fetchedAt: number; data: MapDefinition[] }>();
+const mapsInFlight = new Map<string, Promise<MapDefinition[]>>();
+
+export function invalidateMapsCache(): void {
+  mapsCache.clear();
+}
+
 export async function fetchMaps(
   mapType?: MapType,
-  includePreview = false
+  includePreview = false,
+  forceRefresh = false
 ): Promise<MapDefinition[]> {
-  try {
-    const params = new URLSearchParams();
-    if (mapType) params.set('mapType', mapType);
-    if (includePreview) params.set('includePreview', 'true');
-    const qs = params.toString() ? `?${params.toString()}` : '';
-    const response = await fetch(`${getApiBaseUrl()}/api/maps${qs}`);
-    if (!response.ok) throw new Error('Failed to fetch maps');
-    const data = await response.json();
-    return Array.isArray(data) ? (data as MapDefinition[]) : [];
-  } catch (err) {
-    console.error('Error fetching maps:', err);
-    return [];
+  const apiBase = getApiBaseUrl();
+  const cacheKey = `${apiBase}|${mapType || 'all'}|${includePreview ? '1' : '0'}`;
+  const now = Date.now();
+
+  if (!forceRefresh) {
+    const cached = mapsCache.get(cacheKey);
+    if (cached && now - cached.fetchedAt < MAPS_CACHE_TTL_MS) {
+      return cached.data;
+    }
+    const existing = mapsInFlight.get(cacheKey);
+    if (existing) {
+      return existing;
+    }
   }
+
+  const promise = (async (): Promise<MapDefinition[]> => {
+    try {
+      const params = new URLSearchParams();
+      if (mapType) params.set('mapType', mapType);
+      if (includePreview) params.set('includePreview', 'true');
+      const qs = params.toString() ? `?${params.toString()}` : '';
+      const response = await fetch(`${apiBase}/api/maps${qs}`);
+      if (!response.ok) throw new Error('Failed to fetch maps');
+      const data = await response.json();
+      const list = Array.isArray(data) ? (data as MapDefinition[]) : [];
+      mapsCache.set(cacheKey, { fetchedAt: Date.now(), data: list });
+      return list;
+    } catch (err) {
+      console.error('Error fetching maps:', err);
+      return [];
+    }
+  })().finally(() => {
+    if (mapsInFlight.get(cacheKey) === promise) {
+      mapsInFlight.delete(cacheKey);
+    }
+  });
+
+  mapsInFlight.set(cacheKey, promise);
+  return promise;
 }
 
 export async function fetchMapDetail(mapId: number): Promise<MapDefinition | null> {
@@ -106,6 +141,7 @@ export async function saveUniversalMap(
   if (!response.ok) {
     throw new Error(await readErr(response, 'Failed to save map'));
   }
+  invalidateMapsCache();
   return await response.json();
 }
 
@@ -116,5 +152,6 @@ export async function deleteUniversalMap(mapId: number): Promise<{ success: bool
   if (!response.ok) {
     throw new Error(await readErr(response, 'Failed to delete map'));
   }
+  invalidateMapsCache();
   return await response.json();
 }

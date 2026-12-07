@@ -72,6 +72,7 @@ export const DeveloperSettingsDashboard: React.FC<DeveloperSettingsProps> = ({
     bloomIntensity,
     spaceDistortion,
     cameraShakeEnabled,
+    animatedMenuBackdrop,
     matchDialogueEnabled,
     renderDelay,
     debugCollisions,
@@ -316,6 +317,13 @@ export const DeveloperSettingsDashboard: React.FC<DeveloperSettingsProps> = ({
                       onChange={(v) => setSetting('cameraShakeEnabled', v)}
                     />
                   </div>
+
+                  <ToggleSwitchRow
+                    title="Animated Menu Starfield Backdrop"
+                    description="Continuously animate the 2D menu starfield. Keep OFF (static crisp starfield) for 60 FPS menu hover responsiveness on Linux/WebKitGTK."
+                    checked={animatedMenuBackdrop}
+                    onChange={(v) => setSetting('animatedMenuBackdrop', v)}
+                  />
 
                   <ToggleSwitchRow
                     title="Match Dialogue & Comms-HUD"

@@ -2,6 +2,7 @@
 // Lightweight 2D deep-space parallax backdrop for menu screens.
 // Reuses SpaceBackdropRenderer (nebula + 3-layer spectral stars) with zero WebGL2 context overhead.
 import React, { useEffect, useRef } from 'react';
+import { useSettingsStore } from '../../config/settingsStore';
 import { SpaceBackdropRenderer } from '../../renderer/spaceBackdrop';
 import {
   recordMenuBackdropDraw,
@@ -33,6 +34,7 @@ export const MenuSpaceBackdrop: React.FC<MenuSpaceBackdropProps> = ({
   driftSpeed = 11,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const animatedMenuBackdrop = useSettingsStore((s) => s.animatedMenuBackdrop);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -42,6 +44,7 @@ export const MenuSpaceBackdrop: React.FC<MenuSpaceBackdropProps> = ({
 
     const backdrop = new SpaceBackdropRenderer();
     const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const shouldAnimate = animatedMenuBackdrop && !reducedMotion;
     recordMenuBackdropMount(1);
 
     let width = 1;
@@ -58,17 +61,6 @@ export const MenuSpaceBackdrop: React.FC<MenuSpaceBackdropProps> = ({
     let curMouseX = 0;
     let curMouseY = 0;
 
-    const syncSize = () => {
-      if (destroyed) return;
-      width = Math.max(1, window.innerWidth);
-      height = Math.max(1, window.innerHeight);
-      dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-      canvas.width = Math.floor(width * dpr);
-      canvas.height = Math.floor(height * dpr);
-      canvas.style.width = `${width}px`;
-      canvas.style.height = `${height}px`;
-    };
-
     const drawFrame = (now: number) => {
       const drawStart = performance.now();
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -76,6 +68,21 @@ export const MenuSpaceBackdrop: React.FC<MenuSpaceBackdropProps> = ({
       ctx.fillRect(0, 0, width, height);
       backdrop.draw(ctx, width, height, camX + curMouseX, camY + curMouseY, now);
       recordMenuBackdropDraw(performance.now() - drawStart);
+    };
+
+    const syncSize = () => {
+      if (destroyed) return;
+      width = Math.max(1, window.innerWidth);
+      height = Math.max(1, window.innerHeight);
+      // Use crisp capped DPR when static; cap to 1x when animating continuously to protect WebKitGTK compositor
+      dpr = shouldAnimate ? 1 : Math.min(window.devicePixelRatio || 1, 1.5);
+      canvas.width = Math.floor(width * dpr);
+      canvas.height = Math.floor(height * dpr);
+      canvas.style.width = `${width}px`;
+      canvas.style.height = `${height}px`;
+      if (!shouldAnimate) {
+        drawFrame(performance.now());
+      }
     };
 
     const onMouseMove = (e: MouseEvent) => {
@@ -88,8 +95,7 @@ export const MenuSpaceBackdrop: React.FC<MenuSpaceBackdropProps> = ({
     syncSize();
     window.addEventListener('resize', syncSize);
 
-    if (reducedMotion) {
-      drawFrame(performance.now());
+    if (!shouldAnimate) {
       return () => {
         destroyed = true;
         recordMenuBackdropMount(-1);
@@ -101,6 +107,8 @@ export const MenuSpaceBackdrop: React.FC<MenuSpaceBackdropProps> = ({
     window.addEventListener('mousemove', onMouseMove, { passive: true });
 
     let lastTime = performance.now();
+    let lastDrawTime = 0;
+    const ANIM_FRAME_INTERVAL_MS = 1000 / 30; // Cap optional menu animation to 30Hz
 
     const loop = (now: number) => {
       if (destroyed) return;
@@ -110,6 +118,10 @@ export const MenuSpaceBackdrop: React.FC<MenuSpaceBackdropProps> = ({
         lastTime = now;
         return;
       }
+      if (now - lastDrawTime < ANIM_FRAME_INTERVAL_MS) {
+        return;
+      }
+      lastDrawTime = now;
 
       const dt = Math.min(Math.max((now - lastTime) / 1000, 0.001), 0.1);
       lastTime = now;
@@ -134,10 +146,13 @@ export const MenuSpaceBackdrop: React.FC<MenuSpaceBackdropProps> = ({
       window.removeEventListener('mousemove', onMouseMove);
       backdrop.destroy();
     };
-  }, [driftSpeed]);
+  }, [driftSpeed, animatedMenuBackdrop]);
 
   return (
-    <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden bg-[#050811]">
+    <div
+      className="pointer-events-none fixed inset-0 z-0 overflow-hidden bg-[#050811]"
+      style={{ contain: 'strict' }}
+    >
       <canvas ref={canvasRef} className="block w-full h-full" />
 
       {/* Subtle thematic nebula atmospheric wash */}

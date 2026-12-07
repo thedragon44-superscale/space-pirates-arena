@@ -148,7 +148,7 @@ const SoldierTelemetryTooltipBody: React.FC<SoldierTelemetryTooltipBodyProps> = 
   );
 };
 
-export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = ({
+export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.memo(({
   playerId,
   loreAI,
   mapSeats,
@@ -651,15 +651,16 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = ({
             </div>
           </DialogHeader>
 
-          {pickerCandidates.length === 0 ? (
-            <div className="py-10 px-4 text-center text-xs font-mono text-slate-400">
-              No enabled Soldiers found. Seed or enable commanders in Admin &rarr; Canon Lore
-              &amp; AI.
-            </div>
-          ) : (
-            <ScrollArea className="max-h-[58vh]">
-              <div className="grid grid-cols-4 sm:grid-cols-5 gap-2 p-3">
-                {pickerCandidates.map((opt) => {
+          {pickerSeatIndex !== null && (
+            pickerCandidates.length === 0 ? (
+              <div className="py-10 px-4 text-center text-xs font-mono text-slate-400">
+                No enabled Soldiers found. Seed or enable commanders in Admin &rarr; Canon Lore
+                &amp; AI.
+              </div>
+            ) : (
+              <ScrollArea className="max-h-[58vh]">
+                <div className="grid grid-cols-4 sm:grid-cols-5 gap-2 p-3">
+                  {pickerCandidates.map((opt) => {
                   const claimingSeats = availableSeats.filter((s) => {
                     if (s.kind === SeatKind.Closed) return false;
                     if (s.kind === SeatKind.Human && s.occupied) {
@@ -766,11 +767,13 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = ({
                     </Tooltip>
                   );
                 })}
-              </div>
-            </ScrollArea>
+                </div>
+              </ScrollArea>
+            )
           )}
         </DialogContent>
       </Dialog>
     </section>
   );
-};
+});
+ArenaSeatRosterCard.displayName = 'ArenaSeatRosterCard';

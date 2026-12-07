@@ -41,6 +41,7 @@ interface DeveloperSettings {
   bloomIntensity: number;           // Dual-Kawase HDR Bloom strength (0.0 Off .. 1.5)
   spaceDistortion: boolean;         // Singularity Rift gravitational lensing & explosion shockwave ripples
   cameraShakeEnabled: boolean;      // Proximity-weighted camera micro-shake on nearby explosions
+  animatedMenuBackdrop: boolean;    // Continuous 2D starfield animation on menus (off = static crisp starfield for 60 FPS UI)
   audioMuted: boolean;              // Master mute for game SFX & music
   sfxVolume: number;                // 0.0 .. 1.0 combat & UI sound effects volume
   musicVolume: number;              // 0.0 .. 1.0 background music volume
@@ -63,6 +64,7 @@ const DEFAULT_SETTINGS = {
   bloomIntensity: 0.65,
   spaceDistortion: true,
   cameraShakeEnabled: true,
+  animatedMenuBackdrop: false,
   audioMuted: false,
   sfxVolume: 0.7,
   musicVolume: 0.35,

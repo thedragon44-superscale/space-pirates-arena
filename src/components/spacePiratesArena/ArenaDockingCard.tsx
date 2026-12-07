@@ -188,7 +188,7 @@ const UnitTelemetryTooltipBody: React.FC<{ unit: SPAUnitConfig }> = ({ unit }) =
   );
 };
 
-export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = ({
+export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = React.memo(({
   config,
   loadouts,
   starterDefault,
@@ -547,7 +547,7 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = ({
       : null;
 
   return (
-    <div className="relative bg-[#070c18]/94 border border-amber-500/40 rounded-none p-3.5 flex flex-col gap-2.5 shadow-[0_16px_42px_rgba(0,0,0,0.65)] font-mono select-none">
+    <div className="relative bg-[#070c18]/94 border border-amber-500/40 rounded-none p-3.5 flex flex-col gap-2.5 shadow-md font-mono select-none">
       {/* Compact Header & Inline Battalion Toggle (I / II) */}
       <div className="flex flex-wrap justify-between items-center gap-2 border-b border-white/[0.08] pb-2">
         <div className="flex items-center gap-2">
@@ -730,7 +730,7 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = ({
       {statusMsg && (
         <div
           role="status"
-          className={`pointer-events-auto absolute top-11 right-3.5 z-30 max-w-[calc(100%-1.75rem)] px-2.5 py-1 rounded-none text-[10px] font-bold border shadow-[0_8px_24px_rgba(0,0,0,0.85)] backdrop-blur-sm flex items-center gap-2 ${
+          className={`pointer-events-auto absolute top-11 right-3.5 z-30 max-w-[calc(100%-1.75rem)] px-2.5 py-1 rounded-none text-[10px] font-bold border shadow-md flex items-center gap-2 ${
             statusMsg.kind === 'ok'
               ? 'bg-[#061812]/95 border-emerald-400/50 text-emerald-300'
               : 'bg-[#1d080c]/95 border-rose-400/50 text-rose-300'
@@ -751,7 +751,7 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = ({
       {/* Squad Docking Bays (Active Battalion: 4 Squads × 5 True-Square Units) */}
       {/* Uniform 1px border across both battalions; Battalion II uses ring so dimensions stay locked */}
       <div
-        className={`flex flex-col gap-2 p-2.5 bg-[#040814]/90 rounded-none border shadow-[0_0_15px_rgba(0,0,0,0.5)] transition-colors ${
+        className={`flex flex-col gap-2 p-2.5 bg-[#040814]/90 rounded-none border shadow-sm transition-colors ${
           activeBattalion === 2
             ? 'border-black ring-2 ring-black/90 outline outline-1 outline-white/20'
             : 'border-white/[0.09]'
@@ -856,7 +856,7 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = ({
                                 <img
                                   src={spriteUrl}
                                   alt={cfg.displayName}
-                                  className="relative z-[1] w-[88%] h-[88%] object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)] transition-transform duration-150 group-hover/slot:scale-110"
+                                  className="relative z-[1] w-[88%] h-[88%] object-contain transition-transform duration-150 group-hover/slot:scale-110"
                                   draggable={false}
                                 />
                               ) : (
@@ -1085,9 +1085,10 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = ({
             </div>
           </DialogHeader>
 
-          <ScrollArea className="max-h-[62vh]">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 p-3">
-              {deployableUnits.map((unit) => {
+          {pickerTarget !== null && (
+            <ScrollArea className="max-h-[62vh]">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 p-3">
+                {deployableUnits.map((unit) => {
                 const spriteUrl = getUnitSpriteUrl(unit.unitClass);
                 const dps = computeUnitDps(unit);
                 const isCurrentReplacement = replacingUnitClass === unit.unitClass;
@@ -1194,10 +1195,12 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = ({
                   </button>
                 );
               })}
-            </div>
-          </ScrollArea>
+              </div>
+            </ScrollArea>
+          )}
         </DialogContent>
       </Dialog>
     </div>
   );
-};
+});
+ArenaDockingCard.displayName = 'ArenaDockingCard';

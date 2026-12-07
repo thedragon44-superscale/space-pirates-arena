@@ -24,7 +24,7 @@ import { CampaignModeView } from './components/campaign/CampaignModeView';
 import type { MapBuilderTab } from './components/mapBuilder/UniversalMapBuilder';
 import { useShellStore } from './config/shellStore';
 import { fetchCurrentPlayer, PlayerSession, setAuthToken } from './services/walletService';
-import { refreshUnitTemplates } from './hooks/useUnitTemplates';
+import { ensureUnitTemplatesLoaded } from './hooks/useUnitTemplates';
 
 export type { MapBuilderTab };
 
@@ -120,8 +120,14 @@ export default function App() {
               role: profile.role,
               token: restored.token,
             };
-            localStorage.setItem('spacetactics_user', JSON.stringify(synced));
-            setPlayer(synced);
+            if (
+              synced.id !== restored.id ||
+              synced.username !== restored.username ||
+              synced.role !== restored.role
+            ) {
+              localStorage.setItem('spacetactics_user', JSON.stringify(synced));
+              setPlayer(synced);
+            }
           })
           .catch((err: Error & { status?: number }) => {
             if (err?.status === 401 || err?.status === 403) {
@@ -138,12 +144,13 @@ export default function App() {
     }
   }, []);
 
-  // Pre-warm shared PostgreSQL unit templates once logged in
+  // Pre-warm shared PostgreSQL unit templates once per signed-in session
+  const signedInPlayerId = player?.id ?? null;
   useEffect(() => {
-    if (player) {
-      refreshUnitTemplates();
+    if (signedInPlayerId !== null) {
+      void ensureUnitTemplatesLoaded();
     }
-  }, [player]);
+  }, [signedInPlayerId]);
 
   const handleLoginSuccess = (user: PlayerSession) => {
     setAuthToken(user.token || null);

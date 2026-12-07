@@ -20,6 +20,7 @@ let snapshot: TemplateStoreSnapshot = {
 };
 
 let fetchInFlight: Promise<void> | null = null;
+let loadedApiBaseUrl: string | null = null;
 
 // Direct ref-style accessor for 60fps canvas render loops without React re-renders
 export const liveTemplatesRef: { current: TemplateMap } = { current: {} };
@@ -113,10 +114,16 @@ function normalizeTemplate(t: any): UnitConfigConfigPayload {
   };
 }
 
+export async function ensureUnitTemplatesLoaded(): Promise<void> {
+  if (snapshot.isLoaded && loadedApiBaseUrl === getApiBaseUrl()) return;
+  return refreshUnitTemplates();
+}
+
 export async function refreshUnitTemplates(): Promise<void> {
   if (fetchInFlight) return fetchInFlight;
 
-  fetchInFlight = fetch(`${getApiBaseUrl()}/api/templates`)
+  const apiBase = getApiBaseUrl();
+  fetchInFlight = fetch(`${apiBase}/api/templates`)
     .then((res) => res.json())
     .then((data) => {
       if (!data) return;
@@ -130,6 +137,7 @@ export async function refreshUnitTemplates(): Promise<void> {
         originalTemplates: JSON.parse(JSON.stringify(normalized)),
         isLoaded: true,
       };
+      loadedApiBaseUrl = apiBase;
       emitChange();
     })
     .catch((err) => {

@@ -184,7 +184,7 @@ export const FloatingWindow: React.FC<FloatingWindowProps> = ({
       onWheel={(e) => e.stopPropagation()}
       onContextMenu={(e) => e.stopPropagation()}
       className={cn(
-        'absolute flex flex-col rounded-none bg-[#070c18]/96 border border-white/15 shadow-[0_22px_54px_rgba(0,0,0,0.82)] text-slate-200 overflow-hidden select-none',
+        'absolute flex flex-col rounded-none bg-[#070c18]/96 border border-white/15 shadow-lg text-slate-200 overflow-hidden select-none',
         widthClass,
         maxHeightClass
       )}

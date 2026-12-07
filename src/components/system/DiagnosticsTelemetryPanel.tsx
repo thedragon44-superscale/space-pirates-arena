@@ -231,7 +231,7 @@ export const DiagnosticsTelemetryPanel: React.FC<DiagnosticsTelemetryPanelProps>
           <span
             className={cn(
               'size-2 shrink-0',
-              paused ? 'bg-slate-500' : 'bg-emerald-400 animate-pulse'
+              paused ? 'bg-slate-500' : 'bg-emerald-400'
             )}
           />
           <span className="text-[10px] font-mono text-slate-300 truncate">
@@ -266,7 +266,7 @@ export const DiagnosticsTelemetryPanel: React.FC<DiagnosticsTelemetryPanelProps>
             onClick={() => void runBackendPoll()}
             className="h-6 px-2 text-[10px] font-mono bg-white/[0.04] hover:bg-white/[0.1] border-white/15 text-slate-200 cursor-pointer"
           >
-            <RefreshCw className={cn('size-3', pollingNow && 'animate-spin')} />
+            <RefreshCw className={cn('size-3', pollingNow && 'opacity-50')} />
             <span>Poll</span>
           </Button>
           <Button

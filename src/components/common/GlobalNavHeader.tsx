@@ -10,7 +10,7 @@ import {
   SlidersHorizontal,
   Swords,
 } from 'lucide-react';
-import spaIcon from '../../assets/spa_icon.png';
+import spaIcon from '../../assets/spa_icon_128.png';
 import { useDiagnosticsModalStore } from '../../services/diagnosticsCollector';
 import type { PlayerSession } from '../../services/walletService';
 import { cn } from '@/lib/utils';
