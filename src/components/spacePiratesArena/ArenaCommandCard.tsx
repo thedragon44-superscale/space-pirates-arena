@@ -67,6 +67,8 @@ export interface ArenaCommandCardProps {
   config: SPAConfigSnapshot | null;
   activeLoadout: SPAPlayerLoadout | null;
   onDeploySquad: (compId: number) => void;
+  /** Slot ID (1..8) currently pulsing from an immediate local deploy click/hotkey */
+  recentDeploySlot?: number | null;
   /** Flagship Battle 4x1 nav column (hidden when not in Flagship Battle) */
   showFlagshipNav?: boolean;
   flagshipNavMode?: FlagshipNavMode;
@@ -83,6 +85,7 @@ export const ArenaCommandCard: React.FC<ArenaCommandCardProps> = React.memo(
     config,
     activeLoadout,
     onDeploySquad,
+    recentDeploySlot = null,
     showFlagshipNav = false,
     flagshipNavMode = FlagshipNavMode.Hold,
     onSelectFlagshipNav,
@@ -148,27 +151,36 @@ export const ArenaCommandCard: React.FC<ArenaCommandCardProps> = React.memo(
             : 0;
           const capBlocked = shipCount + sq.units.length > shipCap;
           const affordable = canCommand && cost > 0 && resCurrent >= cost && !capBlocked;
+          const justDeployed = recentDeploySlot === slotNum;
 
           return (
             <Button
               key={slotNum}
               type="button"
               variant="outline"
-              disabled={!affordable}
+              disabled={!affordable && !justDeployed}
               aria-label={`Deploy ${sq.name} ($${cost})`}
               onClick={(e) => {
                 e.currentTarget.blur();
-                onDeploySquad(sq.id);
+                if (affordable) {
+                  onDeploySquad(sq.id);
+                }
               }}
-              className={`${rowHeightClass} w-full px-1.5 rounded-none border justify-between gap-1.5 transition cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed hover:brightness-125`}
+              className={`${rowHeightClass} w-full px-1.5 rounded-none border justify-between gap-1.5 transition cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed hover:brightness-125 ${
+                justDeployed ? 'brightness-150 scale-[0.97]' : ''
+              }`}
               style={{
-                backgroundColor: `${color.hex}22`,
-                borderColor: isBlackBordered
+                backgroundColor: justDeployed ? `${color.hex}55` : `${color.hex}22`,
+                borderColor: justDeployed
+                  ? '#ffffff'
+                  : isBlackBordered
                   ? '#000000'
                   : affordable
                   ? `${color.hex}cc`
                   : `${color.hex}44`,
-                boxShadow: isBlackBordered
+                boxShadow: justDeployed
+                  ? `0 0 12px ${color.hex}cc, inset 0 0 0 1px #ffffff`
+                  : isBlackBordered
                   ? `inset 0 0 0 1px ${affordable ? color.hex : `${color.hex}55`}`
                   : undefined,
               }}

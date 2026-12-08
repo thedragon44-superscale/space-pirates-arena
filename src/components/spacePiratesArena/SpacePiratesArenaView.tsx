@@ -101,6 +101,8 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
   const [matchMenuOpen, setMatchMenuOpen] = useState<boolean>(false);
   const [confirmExitMenu, setConfirmExitMenu] = useState<boolean>(false);
   const [selectedLoadoutSlot, setSelectedLoadoutSlot] = useState<number>(1);
+  const [recentDeploySlot, setRecentDeploySlot] = useState<number | null>(null);
+  const deployPulseTimerRef = useRef<number | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const [roomId, setRoomId] = useState<string>('');
@@ -307,6 +309,9 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
   useEffect(() => {
     return () => {
       spAudio.stopBGM();
+      if (deployPulseTimerRef.current !== null) {
+        window.clearTimeout(deployPulseTimerRef.current);
+      }
     };
   }, []);
 
@@ -346,6 +351,14 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
     (compId: number) => {
       spAudio.unlock();
       spAudio.playDeployUnit(4, 1);
+      setRecentDeploySlot(compId);
+      if (deployPulseTimerRef.current !== null) {
+        window.clearTimeout(deployPulseTimerRef.current);
+      }
+      deployPulseTimerRef.current = window.setTimeout(() => {
+        deployPulseTimerRef.current = null;
+        setRecentDeploySlot(null);
+      }, 220);
       deploySquad(compId);
     },
     [deploySquad]
@@ -1045,6 +1058,7 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
         status={status}
         hud={hud}
         mySeat={mySeat}
+        latestStateRef={latestStateRef}
         config={config}
         activeLoadout={activeLoadout}
         isPaused={matchMenuOpen}
@@ -1069,6 +1083,7 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
         flagshipNavMode={mySeat?.flagshipNavMode ?? FlagshipNavMode.Hold}
         onSelectFlagshipNav={setFlagshipNav}
         onDeploySquad={handleDeploySquadWithAudio}
+        recentDeploySlot={recentDeploySlot}
         onOpenRules={() => setRulesModalOpen(true)}
         onOpenMenu={() => {
           setConfirmExitMenu(false);

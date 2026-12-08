@@ -46,6 +46,7 @@ export interface ArenaBottomBarProps {
   activeLoadout: SPAPlayerLoadout | null;
   missionLabel?: string;
   onDeploySquad: (compId: number) => void;
+  recentDeploySlot?: number | null;
   onOpenRules: () => void;
   onOpenMenu: () => void;
   /** Flagship Battle 4x1 nav column props (hidden when not in Flagship Battle) */
@@ -77,6 +78,7 @@ export const ArenaBottomBar: React.FC<ArenaBottomBarProps> = React.memo(
     activeLoadout,
     missionLabel,
     onDeploySquad,
+    recentDeploySlot = null,
     onOpenRules,
     onOpenMenu,
     showFlagshipNav = false,
@@ -122,6 +124,7 @@ export const ArenaBottomBar: React.FC<ArenaBottomBarProps> = React.memo(
                   config={config}
                   activeLoadout={activeLoadout}
                   onDeploySquad={onDeploySquad}
+                  recentDeploySlot={recentDeploySlot}
                   showFlagshipNav={showFlagshipNav}
                   flagshipNavMode={flagshipNavMode}
                   onSelectFlagshipNav={onSelectFlagshipNav}

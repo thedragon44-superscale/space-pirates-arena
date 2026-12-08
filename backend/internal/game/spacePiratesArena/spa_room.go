@@ -17,6 +17,7 @@ import (
 	"space-pirates-arena-server/internal/auth"
 	"space-pirates-arena-server/internal/db"
 	"space-pirates-arena-server/internal/diagnostics"
+	"space-pirates-arena-server/internal/game/envphysics"
 	SpacePiratesArena "space-pirates-arena-server/internal/generated/SpacePiratesArena"
 	"space-pirates-arena-server/internal/models"
 
@@ -211,54 +212,98 @@ func HandleArenaWS(w http.ResponseWriter, req *http.Request) {
 // --- CLIENT ---
 
 type arenaClient struct {
-	conn         *websocket.Conn
-	authPlayerID int
-	authUsername string
-	mu           sync.Mutex
-	send         chan []byte
-	closed       bool
+	conn            *websocket.Conn
+	authPlayerID    int
+	authUsername    string
+	mu              sync.Mutex
+	pendingFull     []byte // Full Sync or critical env-mutation frame (never overwritten by routine Delta)
+	pendingDelta    []byte // Latest routine Delta frame (O(1) drop-oldest coalescing)
+	notify          chan struct{}
+	closed          bool
+	syncedStaticVer uint64 // Guarded by ArenaRoom.mu
 }
 
-func (c *arenaClient) enqueue(payload []byte) bool {
+// enqueue delivers payload to the client's non-blocking send slots.
+// Full Sync frames supersede any stale queued frames and are never overwritten by routine Delta frames.
+// If an env-mutation Delta arrives while a prior Full/env-mutation frame is still unsent, needsResync=true
+// signals the room to send a fresh Full Sync on the next broadcast so the slow client never drifts.
+func (c *arenaClient) enqueue(payload []byte, isFull bool, hasEnvMutation bool) (dropped bool, needsResync bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.closed {
-		return false
+		return false, false
 	}
-	select {
-	case c.send <- payload:
-		return false
-	default:
-		dropped := false
-		select {
-		case <-c.send:
-			dropped = true
-		default:
-		}
-		select {
-		case c.send <- payload:
-		default:
+	if isFull {
+		if c.pendingFull != nil || c.pendingDelta != nil {
 			dropped = true
 		}
-		return dropped
+		c.pendingFull = payload
+		c.pendingDelta = nil
+	} else if hasEnvMutation {
+		if c.pendingFull == nil {
+			if c.pendingDelta != nil {
+				dropped = true
+			}
+			c.pendingFull = payload
+			c.pendingDelta = nil
+		} else {
+			dropped = true
+			needsResync = true
+		}
+	} else {
+		if c.pendingDelta != nil {
+			dropped = true
+		}
+		c.pendingDelta = payload
 	}
+	if c.notify != nil {
+		select {
+		case c.notify <- struct{}{}:
+		default:
+		}
+	}
+	return dropped, needsResync
+}
+
+func (c *arenaClient) popNextPayload() ([]byte, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.pendingFull != nil {
+		p := c.pendingFull
+		c.pendingFull = nil
+		return p, true
+	}
+	if c.pendingDelta != nil {
+		p := c.pendingDelta
+		c.pendingDelta = nil
+		return p, true
+	}
+	return nil, false
 }
 
 func (c *arenaClient) closeSend() {
 	c.mu.Lock()
 	if !c.closed {
 		c.closed = true
-		close(c.send)
+		if c.notify != nil {
+			close(c.notify)
+		}
 	}
 	c.mu.Unlock()
 }
 
 func (c *arenaClient) writePump() {
 	defer c.conn.Close()
-	for payload := range c.send {
-		_ = c.conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
-		if err := c.conn.WriteMessage(websocket.BinaryMessage, payload); err != nil {
-			return
+	for range c.notify {
+		for {
+			payload, ok := c.popNextPayload()
+			if !ok {
+				break
+			}
+			_ = c.conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
+			if err := c.conn.WriteMessage(websocket.BinaryMessage, payload); err != nil {
+				return
+			}
 		}
 	}
 }
@@ -378,10 +423,15 @@ type ArenaRoom struct {
 	projectiles        []*Projectile
 	events             []ArenaEvent
 	commsEvents        []CommsEvent
-	sepScratch         []*Unit
-	unitsBySeatScratch [MaxSeats][]*Unit
-	stateDirty         bool
-	nextUnitSeq        uint64
+	sepScratch          []*Unit
+	unitsBySeatScratch  [MaxSeats][]*Unit
+	stateDirty          bool
+	staticVersion       uint64
+	unitTypeTable       []string
+	unitTypeIndex       map[string]uint16
+	ticksSinceBroadcast int
+	broadcastEnvIDs     map[uint32]bool
+	nextUnitSeq         uint64
 	nextProjSeq        uint64
 	nextEventID        uint64
 	nextCommsID        uint64
@@ -424,22 +474,119 @@ func NewArenaRoom(roomID, matchMode string, cfg models.SPAConfigSnapshot) *Arena
 		arbiter = NewBarkArbiter(campSnap.Barks, campSnap.Characters, loreSnap.Commanders)
 	}
 	r := &ArenaRoom{
-		roomID:      roomID,
-		matchMode:   matchMode,
-		mapID:       initialMapID,
-		config:      cfg,
-		world:       world,
-		codec:       NewCodec(),
-		clients:     make(map[*arenaClient]bool),
-		hostSeat:    -1,
-		phase:       SpacePiratesArena.MatchPhaseLobby,
-		winnerSeat:  -1,
-		units:       make(map[string]*Unit, 128),
-		barkArbiter: arbiter,
-		stopCh:      make(chan struct{}),
+		roomID:          roomID,
+		matchMode:       matchMode,
+		mapID:           initialMapID,
+		config:          cfg,
+		world:           world,
+		codec:           NewCodec(),
+		clients:         make(map[*arenaClient]bool),
+		hostSeat:        -1,
+		phase:           SpacePiratesArena.MatchPhaseLobby,
+		winnerSeat:      -1,
+		units:           make(map[string]*Unit, 128),
+		staticVersion:   1,
+		broadcastEnvIDs: make(map[uint32]bool, 24),
+		barkArbiter:     arbiter,
+		stopCh:          make(chan struct{}),
 	}
+	r.rebuildUnitTypeTableLocked()
 	r.resetSeatsLocked()
 	return r
+}
+
+func (r *ArenaRoom) rebuildUnitTypeTableLocked() {
+	keys := make([]string, 0, len(r.config.Units)+2)
+	seen := make(map[string]bool, len(r.config.Units)+2)
+	for cls := range r.config.Units {
+		if cls != "" && !seen[cls] {
+			seen[cls] = true
+			keys = append(keys, cls)
+		}
+	}
+	sort.Strings(keys)
+	r.unitTypeTable = keys
+	r.unitTypeIndex = make(map[string]uint16, len(keys))
+	for i, cls := range keys {
+		r.unitTypeIndex[cls] = uint16(i)
+	}
+}
+
+func (r *ArenaRoom) ensureUnitTypeIndexedLocked(unitClass string) {
+	if unitClass == "" {
+		return
+	}
+	if r.unitTypeIndex == nil {
+		r.rebuildUnitTypeTableLocked()
+	}
+	if _, ok := r.unitTypeIndex[unitClass]; ok {
+		return
+	}
+	r.unitTypeIndex[unitClass] = uint16(len(r.unitTypeTable))
+	r.unitTypeTable = append(r.unitTypeTable, unitClass)
+	r.markStaticDirtyLocked()
+}
+
+func (r *ArenaRoom) markStaticDirtyLocked() {
+	r.staticVersion++
+	r.stateDirty = true
+	clear(r.broadcastEnvIDs)
+}
+
+func (r *ArenaRoom) activeBroadcastDividerLocked() int {
+	hz := models.NormalizeSPATuningConfig(r.config.Ruleset.Tuning).BroadcastHz
+	if hz <= 0 {
+		hz = 20
+	}
+	div := int(math.Round(float64(TickRateHz) / float64(hz)))
+	if div < 2 {
+		div = 2
+	} else if div > 6 {
+		div = 6
+	}
+	return div
+}
+
+func (r *ArenaRoom) syncEnvIDsForFullLocked() {
+	clear(r.broadcastEnvIDs)
+	if r.world == nil || r.world.Env == nil {
+		return
+	}
+	for _, obj := range r.world.Env.Objects {
+		if obj != nil {
+			r.broadcastEnvIDs[obj.ID] = true
+		}
+	}
+}
+
+func (r *ArenaRoom) diffEnvObjectsLocked() (newObjs []*envphysics.ActiveEnvObject, removedIDs []uint32) {
+	if r.world == nil || r.world.Env == nil {
+		if len(r.broadcastEnvIDs) > 0 {
+			for id := range r.broadcastEnvIDs {
+				removedIDs = append(removedIDs, id)
+			}
+			clear(r.broadcastEnvIDs)
+		}
+		return nil, removedIDs
+	}
+	present := make(map[uint32]bool, len(r.world.Env.Objects))
+	for _, obj := range r.world.Env.Objects {
+		if obj == nil {
+			continue
+		}
+		present[obj.ID] = true
+		if !r.broadcastEnvIDs[obj.ID] {
+			newObjs = append(newObjs, obj)
+			r.broadcastEnvIDs[obj.ID] = true
+		}
+	}
+	for id := range r.broadcastEnvIDs {
+		if !present[id] {
+			removedIDs = append(removedIDs, id)
+			delete(r.broadcastEnvIDs, id)
+		}
+	}
+	return newObjs, removedIDs
 }
 
 func (r *ArenaRoom) resetSeatsLocked() {
@@ -488,7 +635,7 @@ func (r *ArenaRoom) HandleWS(w http.ResponseWriter, req *http.Request) {
 		conn:         conn,
 		authPlayerID: authPlayerID,
 		authUsername: authUsername,
-		send:         make(chan []byte, clientSendQueueSize),
+		notify:       make(chan struct{}, 1),
 	}
 
 	r.mu.Lock()
@@ -503,6 +650,7 @@ func (r *ArenaRoom) HandleWS(w http.ResponseWriter, req *http.Request) {
 		delete(r.clients, client)
 		if seatIdx := r.findSeatByClientLocked(client); seatIdx >= 0 {
 			r.vacateSeatLocked(seatIdx, "disconnect")
+			r.markStaticDirtyLocked()
 		}
 		humans := 0
 		for i := 0; i < MaxSeats; i++ {
@@ -554,14 +702,14 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 		loadout := r.resolvePlayerLoadout(client.authPlayerID, act.LoadoutSlot)
 		r.mu.Lock()
 		r.handleJoinSeatLocked(client, act.SeatIndex, act.LoadoutSlot, loadout)
-		r.stateDirty = true
+		r.markStaticDirtyLocked()
 		r.mu.Unlock()
 
 	case SpacePiratesArena.ClientActionTypeLeaveSeat:
 		r.mu.Lock()
 		if idx := r.findSeatByClientLocked(client); idx >= 0 {
 			r.vacateSeatLocked(idx, "leave_seat")
-			r.stateDirty = true
+			r.markStaticDirtyLocked()
 		}
 		r.mu.Unlock()
 
@@ -574,7 +722,7 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 		if idx := r.findSeatByClientLocked(client); idx >= 0 &&
 			(r.phase == SpacePiratesArena.MatchPhaseLobby || r.phase == SpacePiratesArena.MatchPhaseFinished) {
 			r.applyLoadoutLocked(idx, act.LoadoutSlot, loadout)
-			r.stateDirty = true
+			r.markStaticDirtyLocked()
 		}
 		r.mu.Unlock()
 
@@ -585,7 +733,7 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 			isSelfHumanCharPick := myIdx >= 0 && myIdx == act.SeatIndex && act.SeatKind == SpacePiratesArena.SeatKindHuman
 			if r.canControlRoomLocked(client) || isSelfHumanCharPick {
 				r.handleConfigureSeatLocked(client, act)
-				r.stateDirty = true
+				r.markStaticDirtyLocked()
 			}
 		}
 		r.mu.Unlock()
@@ -615,7 +763,7 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 			if r.phase == SpacePiratesArena.MatchPhaseFinished {
 				r.mapChangedInFinished = true
 			}
-			r.stateDirty = true
+			r.markStaticDirtyLocked()
 		}
 		r.mu.Unlock()
 
@@ -625,7 +773,7 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 			if act.SkirmishMode == SpacePiratesArena.SkirmishModeBaseDefense ||
 				act.SkirmishMode == SpacePiratesArena.SkirmishModeFlagshipBattle {
 				r.skirmishMode = act.SkirmishMode
-				r.stateDirty = true
+				r.markStaticDirtyLocked()
 			}
 		}
 		r.mu.Unlock()
@@ -634,7 +782,7 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 		r.mu.Lock()
 		if r.canControlRoomLocked(client) {
 			r.startMatchLocked()
-			r.stateDirty = true
+			r.markStaticDirtyLocked()
 		}
 		r.mu.Unlock()
 
@@ -642,7 +790,7 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 		r.mu.Lock()
 		if r.canControlRoomLocked(client) && r.phase != SpacePiratesArena.MatchPhaseLobby {
 			r.resetToLobbyLocked()
-			r.stateDirty = true
+			r.markStaticDirtyLocked()
 		}
 		r.mu.Unlock()
 
@@ -1268,11 +1416,12 @@ func (r *ArenaRoom) handleRematch(client *arenaClient) {
 	if !r.canControlRoomLocked(client) {
 		return
 	}
-	r.stateDirty = true
 	r.config = nextCfg
+	r.rebuildUnitTypeTableLocked()
 	r.mapID = nextMapID
 	r.world = freshWorld
 	r.mapChangedInFinished = false
+	r.markStaticDirtyLocked()
 
 	for _, rs := range refreshed {
 		s := &r.seats[rs.idx]
@@ -1559,11 +1708,13 @@ func (r *ArenaRoom) spawnUnitLocked(
 		return nil
 	}
 	r.nextUnitSeq++
+	r.ensureUnitTypeIndexedLocked(unitClass)
 	cx, cy := r.world.ArenaWidth*0.5, r.world.ArenaHeight*0.5
 	if doctrine == "" {
 		doctrine = cfg.AIBehavior
 	}
 	u := &Unit{
+		SeqID:             uint32(r.nextUnitSeq),
 		ID:                fmt.Sprintf("a%d", r.nextUnitSeq),
 		UnitType:          unitClass,
 		OwnerID:           formatSeatLabel(seatIdx),
@@ -1652,29 +1803,40 @@ func (r *ArenaRoom) stepTick() {
 	}
 
 	if r.phase != prevPhase {
-		r.stateDirty = true
+		r.markStaticDirtyLocked()
 	}
 
 	r.pruneEventsLocked()
 	simDurNs := time.Since(simStart).Nanoseconds()
 
 	// Skip FlatBuffers encoding completely when no clients are connected.
-	// Throttle steady-state broadcasts to 30Hz in Active/Countdown and 10Hz in Lobby/Finished,
-	// while flushing immediately on stateDirty (actions, phase changes, comms/arena events).
+	// Decouple authoritative 60Hz simulation from configurable network broadcast rate (default 20Hz Active/Countdown, 10Hz Lobby/Finished).
+	// Reset ticksSinceBroadcast on immediate stateDirty flushes (DeploySquad, SetFlagshipNav, etc.) to prevent back-to-back double-frame spikes.
 	clientCount := len(r.clients)
 	if clientCount == 0 {
 		r.stateDirty = false
+		r.ticksSinceBroadcast = 0
 		now := time.Now()
 		r.perf.recordTickLocked(now, now.Sub(tickStart).Nanoseconds(), simDurNs, 0, false, 0)
 		r.mu.Unlock()
 		return
 	}
-	shouldBroadcast := r.stateDirty
+
+	r.ticksSinceBroadcast++
+	hasUnsynced := false
+	for c := range r.clients {
+		if c.syncedStaticVer != r.staticVersion {
+			hasUnsynced = true
+			break
+		}
+	}
+
+	shouldBroadcast := r.stateDirty || hasUnsynced
 	if !shouldBroadcast {
 		if r.phase == SpacePiratesArena.MatchPhaseActive || r.phase == SpacePiratesArena.MatchPhaseCountdown {
-			shouldBroadcast = r.tick%2 == 0
+			shouldBroadcast = r.ticksSinceBroadcast >= r.activeBroadcastDividerLocked()
 		} else {
-			shouldBroadcast = r.tick%6 == 0
+			shouldBroadcast = r.ticksSinceBroadcast >= 6
 		}
 	}
 	if !shouldBroadcast {
@@ -1684,22 +1846,68 @@ func (r *ArenaRoom) stepTick() {
 		return
 	}
 	r.stateDirty = false
+	r.ticksSinceBroadcast = 0
+
+	var fullTargets []*arenaClient
+	var deltaTargets []*arenaClient
+	for c := range r.clients {
+		if c.syncedStaticVer != r.staticVersion {
+			fullTargets = append(fullTargets, c)
+		} else {
+			deltaTargets = append(deltaTargets, c)
+		}
+	}
 
 	encStart := time.Now()
-	payload := r.encodeLocked()
+	var deltaPayload []byte
+	var fullPayload []byte
+	hasEnvMutation := false
+
+	if len(deltaTargets) > 0 {
+		newEnvObjs, removedEnvIDs := r.diffEnvObjectsLocked()
+		hasEnvMutation = len(newEnvObjs) > 0 || len(removedEnvIDs) > 0
+		deltaPayload = r.encodeDeltaLocked(newEnvObjs, removedEnvIDs)
+	}
+	if len(fullTargets) > 0 {
+		fullPayload = r.encodeLocked()
+		r.syncEnvIDsForFullLocked()
+		for _, c := range fullTargets {
+			c.syncedStaticVer = r.staticVersion
+		}
+	}
 	encDurNs := time.Since(encStart).Nanoseconds()
-	clients := make([]*arenaClient, 0, clientCount)
-	for c := range r.clients {
-		clients = append(clients, c)
+
+	reportedBytes := len(deltaPayload)
+	if reportedBytes == 0 {
+		reportedBytes = len(fullPayload)
 	}
 	now := time.Now()
-	r.perf.recordTickLocked(now, now.Sub(tickStart).Nanoseconds(), simDurNs, encDurNs, true, len(payload))
+	r.perf.recordTickLocked(now, now.Sub(tickStart).Nanoseconds(), simDurNs, encDurNs, true, reportedBytes)
 	r.mu.Unlock()
 
-	for _, c := range clients {
-		if c.enqueue(payload) {
+	var resyncClients []*arenaClient
+	for _, c := range fullTargets {
+		if dropped, _ := c.enqueue(fullPayload, true, false); dropped {
 			r.droppedFrames.Add(1)
 		}
+	}
+	for _, c := range deltaTargets {
+		dropped, needsResync := c.enqueue(deltaPayload, false, hasEnvMutation)
+		if dropped {
+			r.droppedFrames.Add(1)
+		}
+		if needsResync {
+			resyncClients = append(resyncClients, c)
+		}
+	}
+	if len(resyncClients) > 0 {
+		r.mu.Lock()
+		for _, c := range resyncClients {
+			if r.clients[c] {
+				c.syncedStaticVer = 0
+			}
+		}
+		r.mu.Unlock()
 	}
 }
 
@@ -2417,7 +2625,11 @@ func (r *ArenaRoom) checkMatchTimerMilestoneTelemetryLocked() {
 	}
 }
 
-func (r *ArenaRoom) encodeLocked() []byte {
+func (r *ArenaRoom) buildSnapshotLocked(
+	kind SpacePiratesArena.SnapshotKind,
+	newEnvObjs []*envphysics.ActiveEnvObject,
+	removedEnvIDs []uint32,
+) ServerStateSnapshot {
 	var elapsed uint64
 	if r.phase == SpacePiratesArena.MatchPhaseActive || r.phase == SpacePiratesArena.MatchPhaseFinished {
 		if r.tick > r.matchStartTick {
@@ -2444,7 +2656,7 @@ func (r *ArenaRoom) encodeLocked() []byte {
 		remainingSec = float32(rem)
 	}
 	tuning := models.NormalizeSPATuningConfig(r.config.Ruleset.Tuning)
-	return r.codec.EncodeServerState(ServerStateSnapshot{
+	return ServerStateSnapshot{
 		Tick:                  r.tick,
 		RoomID:                r.roomID,
 		MatchMode:             r.matchMode,
@@ -2469,7 +2681,20 @@ func (r *ArenaRoom) encodeLocked() []byte {
 		CommsEvents:           r.commsEvents,
 		CampaignMissionID:     r.campaignMissionID,
 		SkirmishMode:          r.skirmishMode,
-	})
+		SnapshotKind:          kind,
+		UnitTypeTable:         r.unitTypeTable,
+		UnitTypeIndex:         r.unitTypeIndex,
+		NewEnvObjects:         newEnvObjs,
+		RemovedEnvIDs:         removedEnvIDs,
+	}
+}
+
+func (r *ArenaRoom) encodeLocked() []byte {
+	return r.codec.EncodeServerState(r.buildSnapshotLocked(SpacePiratesArena.SnapshotKindFull, nil, nil))
+}
+
+func (r *ArenaRoom) encodeDeltaLocked(newEnvObjs []*envphysics.ActiveEnvObject, removedEnvIDs []uint32) []byte {
+	return r.codec.EncodeServerState(r.buildSnapshotLocked(SpacePiratesArena.SnapshotKindDelta, newEnvObjs, removedEnvIDs))
 }
 
 func segmentPointDistSq(a, b, p Vec2) float64 {

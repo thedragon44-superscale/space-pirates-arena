@@ -13,7 +13,7 @@ export interface InterpolationSnapshot<T extends InterpolatableUnit = Interpolat
   units: T[];
 }
 
-const MAX_EXTRAPOLATION_MS = 25; // Tight 1.5-tick dead-reckoning cap to avoid turn/reversal overshoot snapback
+const MAX_EXTRAPOLATION_MS = 40; // ~2.4-tick dead-reckoning cap to absorb jitter cleanly at 15-20Hz broadcasts without overshoot snapback
 const _olderById = new Map<string, InterpolatableUnit>();
 
 export function getInterpolatedUnits<T extends InterpolatableUnit>(

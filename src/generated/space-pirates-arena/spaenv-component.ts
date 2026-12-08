@@ -72,8 +72,18 @@ colorHex(optionalEncoding?:any):string|Uint8Array|null {
   return offset ? this.bb!.__string(this.bb_pos + offset, optionalEncoding) : null;
 }
 
+localDx():number {
+  const offset = this.bb!.__offset(this.bb_pos, 22);
+  return offset ? this.bb!.readFloat32(this.bb_pos + offset) : 0.0;
+}
+
+localDy():number {
+  const offset = this.bb!.__offset(this.bb_pos, 24);
+  return offset ? this.bb!.readFloat32(this.bb_pos + offset) : 0.0;
+}
+
 static startSPAEnvComponent(builder:flatbuffers.Builder) {
-  builder.startObject(9);
+  builder.startObject(11);
 }
 
 static addId(builder:flatbuffers.Builder, id:number) {
@@ -110,6 +120,14 @@ static addResourceType(builder:flatbuffers.Builder, resourceType:ResourceType) {
 
 static addColorHex(builder:flatbuffers.Builder, colorHexOffset:flatbuffers.Offset) {
   builder.addFieldOffset(8, colorHexOffset, 0);
+}
+
+static addLocalDx(builder:flatbuffers.Builder, localDx:number) {
+  builder.addFieldFloat32(9, localDx, 0.0);
+}
+
+static addLocalDy(builder:flatbuffers.Builder, localDy:number) {
+  builder.addFieldFloat32(10, localDy, 0.0);
 }
 
 static endSPAEnvComponent(builder:flatbuffers.Builder):flatbuffers.Offset {

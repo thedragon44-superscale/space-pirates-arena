@@ -127,7 +127,7 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
     let destroyed = false;
     let rafId = 0;
     let lastErrLogMs = 0;
-    let lastEnvSyncTick = -1;
+    let lastEnvSyncVersion = -1;
     let lastEnvColorRef: Record<number, string> | null = null;
 
     unitHistoryRef.current = [];
@@ -203,9 +203,10 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
         const floatingTexts: RenderFloatingText[] = [];
 
         if (snap) {
-          // 2. Universal Environment Objects (only sync into GPU cache when snapshot tick or resource colors change)
-          if (snap.tick !== lastEnvSyncTick || resColorMap !== lastEnvColorRef) {
-            lastEnvSyncTick = snap.tick;
+          // 2. Universal Environment Objects (only sync into GPU cache when envVersion or resource colors change)
+          const envVer = snap.envVersion ?? snap.tick;
+          if (envVer !== lastEnvSyncVersion || resColorMap !== lastEnvColorRef) {
+            lastEnvSyncVersion = envVer;
             lastEnvColorRef = resColorMap;
             renderer.setEnvObjects(snap.envObjects, resColorMap);
           }
@@ -260,7 +261,7 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
               unitHistoryRef.current.shift();
             }
           }
-          const sinceSnapTicks = Math.min(2.5, Math.max(0, (now - lastSnapTimeRef.current) * 0.06));
+          const sinceSnapTicks = Math.min(4.5, Math.max(0, (now - lastSnapTimeRef.current) * 0.06));
 
           // 5. Projectiles
           for (let i = 0; i < snap.projectiles.length; i++) {

@@ -6,12 +6,17 @@ import { MatchPhase } from '../space-pirates-arena/match-phase';
 import { SPAArenaEvent } from '../space-pirates-arena/spaarena-event';
 import { SPACargoDrop } from '../space-pirates-arena/spacargo-drop';
 import { SPACommsEvent } from '../space-pirates-arena/spacomms-event';
+import { SPACompactProjectile } from '../space-pirates-arena/spacompact-projectile';
+import { SPACompactSeat } from '../space-pirates-arena/spacompact-seat';
+import { SPACompactUnit } from '../space-pirates-arena/spacompact-unit';
 import { SPACryoCloud } from '../space-pirates-arena/spacryo-cloud';
 import { SPAEnvObject } from '../space-pirates-arena/spaenv-object';
+import { SPAEnvPose } from '../space-pirates-arena/spaenv-pose';
 import { SPAProjectile } from '../space-pirates-arena/spaprojectile';
 import { SPASeatState } from '../space-pirates-arena/spaseat-state';
 import { SPAUnit } from '../space-pirates-arena/spaunit';
 import { SkirmishMode } from '../space-pirates-arena/skirmish-mode';
+import { SnapshotKind } from '../space-pirates-arena/snapshot-kind';
 import { WinReason } from '../space-pirates-arena/win-reason';
 
 
@@ -217,8 +222,80 @@ skirmishMode():SkirmishMode {
   return offset ? this.bb!.readUint8(this.bb_pos + offset) : SkirmishMode.BaseDefense;
 }
 
+snapshotKind():SnapshotKind {
+  const offset = this.bb!.__offset(this.bb_pos, 60);
+  return offset ? this.bb!.readUint8(this.bb_pos + offset) : SnapshotKind.Full;
+}
+
+unitTypeTable(index: number):string
+unitTypeTable(index: number,optionalEncoding:flatbuffers.Encoding):string|Uint8Array
+unitTypeTable(index: number,optionalEncoding?:any):string|Uint8Array|null {
+  const offset = this.bb!.__offset(this.bb_pos, 62);
+  return offset ? this.bb!.__string(this.bb!.__vector(this.bb_pos + offset) + index * 4, optionalEncoding) : null;
+}
+
+unitTypeTableLength():number {
+  const offset = this.bb!.__offset(this.bb_pos, 62);
+  return offset ? this.bb!.__vector_len(this.bb_pos + offset) : 0;
+}
+
+compactUnits(index: number, obj?:SPACompactUnit):SPACompactUnit|null {
+  const offset = this.bb!.__offset(this.bb_pos, 64);
+  return offset ? (obj || new SPACompactUnit()).__init(this.bb!.__vector(this.bb_pos + offset) + index * 40, this.bb!) : null;
+}
+
+compactUnitsLength():number {
+  const offset = this.bb!.__offset(this.bb_pos, 64);
+  return offset ? this.bb!.__vector_len(this.bb_pos + offset) : 0;
+}
+
+compactProjectiles(index: number, obj?:SPACompactProjectile):SPACompactProjectile|null {
+  const offset = this.bb!.__offset(this.bb_pos, 66);
+  return offset ? (obj || new SPACompactProjectile()).__init(this.bb!.__vector(this.bb_pos + offset) + index * 20, this.bb!) : null;
+}
+
+compactProjectilesLength():number {
+  const offset = this.bb!.__offset(this.bb_pos, 66);
+  return offset ? this.bb!.__vector_len(this.bb_pos + offset) : 0;
+}
+
+compactSeats(index: number, obj?:SPACompactSeat):SPACompactSeat|null {
+  const offset = this.bb!.__offset(this.bb_pos, 68);
+  return offset ? (obj || new SPACompactSeat()).__init(this.bb!.__vector(this.bb_pos + offset) + index * 40, this.bb!) : null;
+}
+
+compactSeatsLength():number {
+  const offset = this.bb!.__offset(this.bb_pos, 68);
+  return offset ? this.bb!.__vector_len(this.bb_pos + offset) : 0;
+}
+
+envPoses(index: number, obj?:SPAEnvPose):SPAEnvPose|null {
+  const offset = this.bb!.__offset(this.bb_pos, 70);
+  return offset ? (obj || new SPAEnvPose()).__init(this.bb!.__vector(this.bb_pos + offset) + index * 24, this.bb!) : null;
+}
+
+envPosesLength():number {
+  const offset = this.bb!.__offset(this.bb_pos, 70);
+  return offset ? this.bb!.__vector_len(this.bb_pos + offset) : 0;
+}
+
+removedEnvIds(index: number):number|null {
+  const offset = this.bb!.__offset(this.bb_pos, 72);
+  return offset ? this.bb!.readUint32(this.bb!.__vector(this.bb_pos + offset) + index * 4) : 0;
+}
+
+removedEnvIdsLength():number {
+  const offset = this.bb!.__offset(this.bb_pos, 72);
+  return offset ? this.bb!.__vector_len(this.bb_pos + offset) : 0;
+}
+
+removedEnvIdsArray():Uint32Array|null {
+  const offset = this.bb!.__offset(this.bb_pos, 72);
+  return offset ? new Uint32Array(this.bb!.bytes().buffer, this.bb!.bytes().byteOffset + this.bb!.__vector(this.bb_pos + offset), this.bb!.__vector_len(this.bb_pos + offset)) : null;
+}
+
 static startSPAServerState(builder:flatbuffers.Builder) {
-  builder.startObject(28);
+  builder.startObject(35);
 }
 
 static addTick(builder:flatbuffers.Builder, tick:bigint) {
@@ -429,6 +506,79 @@ static addSkirmishMode(builder:flatbuffers.Builder, skirmishMode:SkirmishMode) {
   builder.addFieldInt8(27, skirmishMode, SkirmishMode.BaseDefense);
 }
 
+static addSnapshotKind(builder:flatbuffers.Builder, snapshotKind:SnapshotKind) {
+  builder.addFieldInt8(28, snapshotKind, SnapshotKind.Full);
+}
+
+static addUnitTypeTable(builder:flatbuffers.Builder, unitTypeTableOffset:flatbuffers.Offset) {
+  builder.addFieldOffset(29, unitTypeTableOffset, 0);
+}
+
+static createUnitTypeTableVector(builder:flatbuffers.Builder, data:flatbuffers.Offset[]):flatbuffers.Offset {
+  builder.startVector(4, data.length, 4);
+  for (let i = data.length - 1; i >= 0; i--) {
+    builder.addOffset(data[i]!);
+  }
+  return builder.endVector();
+}
+
+static startUnitTypeTableVector(builder:flatbuffers.Builder, numElems:number) {
+  builder.startVector(4, numElems, 4);
+}
+
+static addCompactUnits(builder:flatbuffers.Builder, compactUnitsOffset:flatbuffers.Offset) {
+  builder.addFieldOffset(30, compactUnitsOffset, 0);
+}
+
+static startCompactUnitsVector(builder:flatbuffers.Builder, numElems:number) {
+  builder.startVector(40, numElems, 4);
+}
+
+static addCompactProjectiles(builder:flatbuffers.Builder, compactProjectilesOffset:flatbuffers.Offset) {
+  builder.addFieldOffset(31, compactProjectilesOffset, 0);
+}
+
+static startCompactProjectilesVector(builder:flatbuffers.Builder, numElems:number) {
+  builder.startVector(20, numElems, 4);
+}
+
+static addCompactSeats(builder:flatbuffers.Builder, compactSeatsOffset:flatbuffers.Offset) {
+  builder.addFieldOffset(32, compactSeatsOffset, 0);
+}
+
+static startCompactSeatsVector(builder:flatbuffers.Builder, numElems:number) {
+  builder.startVector(40, numElems, 4);
+}
+
+static addEnvPoses(builder:flatbuffers.Builder, envPosesOffset:flatbuffers.Offset) {
+  builder.addFieldOffset(33, envPosesOffset, 0);
+}
+
+static startEnvPosesVector(builder:flatbuffers.Builder, numElems:number) {
+  builder.startVector(24, numElems, 4);
+}
+
+static addRemovedEnvIds(builder:flatbuffers.Builder, removedEnvIdsOffset:flatbuffers.Offset) {
+  builder.addFieldOffset(34, removedEnvIdsOffset, 0);
+}
+
+static createRemovedEnvIdsVector(builder:flatbuffers.Builder, data:number[]|Uint32Array):flatbuffers.Offset;
+/**
+ * @deprecated This Uint8Array overload will be removed in the future.
+ */
+static createRemovedEnvIdsVector(builder:flatbuffers.Builder, data:number[]|Uint8Array):flatbuffers.Offset;
+static createRemovedEnvIdsVector(builder:flatbuffers.Builder, data:number[]|Uint32Array|Uint8Array):flatbuffers.Offset {
+  builder.startVector(4, data.length, 4);
+  for (let i = data.length - 1; i >= 0; i--) {
+    builder.addInt32(data[i]!);
+  }
+  return builder.endVector();
+}
+
+static startRemovedEnvIdsVector(builder:flatbuffers.Builder, numElems:number) {
+  builder.startVector(4, numElems, 4);
+}
+
 static endSPAServerState(builder:flatbuffers.Builder):flatbuffers.Offset {
   const offset = builder.endObject();
   return offset;
@@ -442,7 +592,7 @@ static finishSizePrefixedSPAServerStateBuffer(builder:flatbuffers.Builder, offse
   builder.finish(offset, undefined, true);
 }
 
-static createSPAServerState(builder:flatbuffers.Builder, tick:bigint, roomIdOffset:flatbuffers.Offset, matchModeOffset:flatbuffers.Offset, phase:MatchPhase, countdownTicks:number, elapsedTicks:bigint, winnerSeatIndex:number, winReason:WinReason, arenaWidth:number, arenaHeight:number, maxResourceMeter:number, maxActiveUnitsPerSeat:number, unitsOffset:flatbuffers.Offset, projectilesOffset:flatbuffers.Offset, cryoCloudsOffset:flatbuffers.Offset, cargoDropsOffset:flatbuffers.Offset, seatsOffset:flatbuffers.Offset, eventsOffset:flatbuffers.Offset, envObjectsOffset:flatbuffers.Offset, mapId:number, matchTimeRemainingSec:number, hostSeatIndex:number, roundNumber:number, allowInstantRematch:boolean, cornerBaseMargin:number, commsEventsOffset:flatbuffers.Offset, campaignMissionId:number, skirmishMode:SkirmishMode):flatbuffers.Offset {
+static createSPAServerState(builder:flatbuffers.Builder, tick:bigint, roomIdOffset:flatbuffers.Offset, matchModeOffset:flatbuffers.Offset, phase:MatchPhase, countdownTicks:number, elapsedTicks:bigint, winnerSeatIndex:number, winReason:WinReason, arenaWidth:number, arenaHeight:number, maxResourceMeter:number, maxActiveUnitsPerSeat:number, unitsOffset:flatbuffers.Offset, projectilesOffset:flatbuffers.Offset, cryoCloudsOffset:flatbuffers.Offset, cargoDropsOffset:flatbuffers.Offset, seatsOffset:flatbuffers.Offset, eventsOffset:flatbuffers.Offset, envObjectsOffset:flatbuffers.Offset, mapId:number, matchTimeRemainingSec:number, hostSeatIndex:number, roundNumber:number, allowInstantRematch:boolean, cornerBaseMargin:number, commsEventsOffset:flatbuffers.Offset, campaignMissionId:number, skirmishMode:SkirmishMode, snapshotKind:SnapshotKind, unitTypeTableOffset:flatbuffers.Offset, compactUnitsOffset:flatbuffers.Offset, compactProjectilesOffset:flatbuffers.Offset, compactSeatsOffset:flatbuffers.Offset, envPosesOffset:flatbuffers.Offset, removedEnvIdsOffset:flatbuffers.Offset):flatbuffers.Offset {
   SPAServerState.startSPAServerState(builder);
   SPAServerState.addTick(builder, tick);
   SPAServerState.addRoomId(builder, roomIdOffset);
@@ -472,6 +622,13 @@ static createSPAServerState(builder:flatbuffers.Builder, tick:bigint, roomIdOffs
   SPAServerState.addCommsEvents(builder, commsEventsOffset);
   SPAServerState.addCampaignMissionId(builder, campaignMissionId);
   SPAServerState.addSkirmishMode(builder, skirmishMode);
+  SPAServerState.addSnapshotKind(builder, snapshotKind);
+  SPAServerState.addUnitTypeTable(builder, unitTypeTableOffset);
+  SPAServerState.addCompactUnits(builder, compactUnitsOffset);
+  SPAServerState.addCompactProjectiles(builder, compactProjectilesOffset);
+  SPAServerState.addCompactSeats(builder, compactSeatsOffset);
+  SPAServerState.addEnvPoses(builder, envPosesOffset);
+  SPAServerState.addRemovedEnvIds(builder, removedEnvIdsOffset);
   return SPAServerState.endSPAServerState(builder);
 }
 }

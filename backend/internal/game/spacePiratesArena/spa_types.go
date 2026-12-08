@@ -13,6 +13,17 @@ const (
 	MaxSeats            = 4
 	eventTTLTicks       = 15 // ~250ms at 60Hz; clients deduplicate by event_id
 	clientSendQueueSize = 1
+
+	// Bitmask constants for SPACompactUnit.flags (shared with frontend codec)
+	CompactUnitFlagIsBase         uint16 = 1 << 0
+	CompactUnitFlagUnifiedVitals  uint16 = 1 << 1
+	CompactUnitFlagIsHarvester    uint16 = 1 << 2
+	CompactUnitFlagIsCommandShip  uint16 = 1 << 3
+	CompactUnitFlagIsFiring       uint16 = 1 << 4
+	CompactUnitFlagIsStealthed    uint16 = 1 << 5
+	CompactUnitFlagIsSquadLeader  uint16 = 1 << 6
+	CompactUnitFlagCarryingStolen uint16 = 1 << 7
+	CompactUnitFlagIsHarvesting   uint16 = 1 << 8
 )
 
 type Vec2 struct {
@@ -74,6 +85,7 @@ type Seat struct {
 }
 
 type Unit struct {
+	SeqID         uint32
 	ID            string
 	UnitType      string
 	OwnerID       string

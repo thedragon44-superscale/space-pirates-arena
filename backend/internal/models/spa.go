@@ -22,6 +22,7 @@ type SPATuningConfig struct {
 	RecruitIntervalMult       float64 `json:"recruitIntervalMult"`
 	TacticianIntervalMult     float64 `json:"tacticianIntervalMult"`
 	CorsairIntervalMult       float64 `json:"corsairIntervalMult"`
+	BroadcastHz               int     `json:"broadcastHz"`
 }
 
 func DefaultSPATuningConfig() SPATuningConfig {
@@ -43,6 +44,7 @@ func DefaultSPATuningConfig() SPATuningConfig {
 		RecruitIntervalMult:       1.35,
 		TacticianIntervalMult:     1.0,
 		CorsairIntervalMult:       0.72,
+		BroadcastHz:               20,
 	}
 }
 
@@ -112,6 +114,13 @@ func NormalizeSPATuningConfig(t SPATuningConfig) SPATuningConfig {
 	}
 	if t.CorsairIntervalMult <= 0 {
 		t.CorsairIntervalMult = def.CorsairIntervalMult
+	}
+	if t.BroadcastHz <= 0 {
+		t.BroadcastHz = def.BroadcastHz
+	} else if t.BroadcastHz < 10 {
+		t.BroadcastHz = 10
+	} else if t.BroadcastHz > 30 {
+		t.BroadcastHz = 30
 	}
 	return t
 }

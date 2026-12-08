@@ -139,8 +139,32 @@ func (rcv *SPAEnvComponent) ColorHex() []byte {
 	return nil
 }
 
+func (rcv *SPAEnvComponent) LocalDx() float32 {
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(22))
+	if o != 0 {
+		return rcv._tab.GetFloat32(o + rcv._tab.Pos)
+	}
+	return 0.0
+}
+
+func (rcv *SPAEnvComponent) MutateLocalDx(n float32) bool {
+	return rcv._tab.MutateFloat32Slot(22, n)
+}
+
+func (rcv *SPAEnvComponent) LocalDy() float32 {
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(24))
+	if o != 0 {
+		return rcv._tab.GetFloat32(o + rcv._tab.Pos)
+	}
+	return 0.0
+}
+
+func (rcv *SPAEnvComponent) MutateLocalDy(n float32) bool {
+	return rcv._tab.MutateFloat32Slot(24, n)
+}
+
 func SPAEnvComponentStart(builder *flatbuffers.Builder) {
-	builder.StartObject(9)
+	builder.StartObject(11)
 }
 func SPAEnvComponentAddId(builder *flatbuffers.Builder, id uint32) {
 	builder.PrependUint32Slot(0, id, 0)
@@ -168,6 +192,12 @@ func SPAEnvComponentAddResourceType(builder *flatbuffers.Builder, resourceType R
 }
 func SPAEnvComponentAddColorHex(builder *flatbuffers.Builder, colorHex flatbuffers.UOffsetT) {
 	builder.PrependUOffsetTSlot(8, flatbuffers.UOffsetT(colorHex), 0)
+}
+func SPAEnvComponentAddLocalDx(builder *flatbuffers.Builder, localDx float32) {
+	builder.PrependFloat32Slot(9, localDx, 0.0)
+}
+func SPAEnvComponentAddLocalDy(builder *flatbuffers.Builder, localDy float32) {
+	builder.PrependFloat32Slot(10, localDy, 0.0)
 }
 func SPAEnvComponentEnd(builder *flatbuffers.Builder) flatbuffers.UOffsetT {
 	return builder.EndObject()

@@ -11,6 +11,7 @@ import {
   FlagshipNavMode,
   MatchPhase,
   SPASeatSnapshot,
+  SPAServerStateSnapshot,
 } from '../../parsers/spacePiratesArenaCodec';
 import {
   SPAConfigSnapshot,
@@ -31,6 +32,8 @@ export interface ArenaHotkeysProps {
   status: SPAConnectionStatus;
   hud: SPAHudState;
   mySeat: SPASeatSnapshot | null;
+  /** Live unthrottled snapshot ref so 1–8 hotkeys never stall behind the 180ms React HUD throttle */
+  latestStateRef?: React.MutableRefObject<SPAServerStateSnapshot | null>;
   config: SPAConfigSnapshot | null;
   activeLoadout: SPAPlayerLoadout | null;
   /** True when in-match pause/command menu is open */
@@ -57,6 +60,7 @@ export const ArenaHotkeys: React.FC<ArenaHotkeysProps> = React.memo(
     status,
     hud,
     mySeat,
+    latestStateRef,
     config,
     activeLoadout,
     isPaused,
@@ -94,9 +98,12 @@ export const ArenaHotkeys: React.FC<ArenaHotkeysProps> = React.memo(
         const cost = config
           ? computeSPASquadCost(sq, config.units, config.ruleset.squadCostMultiplier)
           : 0;
-        const resCurrent = mySeat.resourceCurrent ?? 0;
-        const shipCount = mySeat.activeUnitCount ?? 0;
-        const shipCap = hud.maxActiveUnitsPerSeat || 40;
+        const liveSeat = latestStateRef?.current?.seats?.[mySeat.seatIndex] ?? mySeat;
+        if (liveSeat.eliminated || !liveSeat.baseAlive) return;
+        const resCurrent = liveSeat.resourceCurrent ?? 0;
+        const shipCount = liveSeat.activeUnitCount ?? 0;
+        const shipCap =
+          latestStateRef?.current?.maxActiveUnitsPerSeat || hud.maxActiveUnitsPerSeat || 40;
 
         if (cost > 0 && resCurrent >= cost && shipCount + sq.units.length <= shipCap) {
           onDeploySquad(sq.id);

@@ -981,6 +981,189 @@ func TestAICommanderFlagshipNavTelemetryTriggers(t *testing.T) {
 	r.mu.Unlock()
 }
 
+func TestDeltaSnapshotSizeAndBroadcastDecoupling(t *testing.T) {
+	cfg := testConfig()
+	cfg.Ruleset.CountdownSec = 0
+	cfg.Ruleset.Tuning.BroadcastHz = 20 // 3 ticks @ 60Hz
+
+	r := NewArenaRoom("delta-size-room", "pve", cfg)
+	r.mu.Lock()
+
+	// Seed 12 env objects x 10 components each (8 static permanent landmarks + 4 drifting clusters)
+	r.world.Env.Objects = nil
+	var compSeq uint32 = 100
+	for i := 0; i < 12; i++ {
+		isStatic := i < 8
+		obj := &envphysics.ActiveEnvObject{
+			ID:             uint32(i + 1),
+			BlueprintID:    i + 1,
+			IsPermanent:    isStatic,
+			ObjectType:     "asteroid_cluster",
+			ObjectTypeCode: envphysics.ObjectTypeAsteroidCluster,
+			Center:         envphysics.Vec2{X: float64(400 + i*180), Y: float64(400 + (i%3)*300)},
+			BoundingRadius: 95,
+			Components:     make([]*envphysics.EnvComponent, 0, 10),
+		}
+		if !isStatic {
+			obj.Vel = envphysics.Vec2{X: 0.4, Y: -0.25}
+			obj.SpinRate = 0.005
+		}
+		for c := 0; c < 10; c++ {
+			compSeq++
+			obj.Components = append(obj.Components, &envphysics.EnvComponent{
+				ID:               compSeq,
+				ObjectID:         obj.ID,
+				Kind:             "resource_node",
+				KindCode:         envphysics.KindResourceNode,
+				LocalDX:          float64(c*12 - 50),
+				LocalDY:          float64((c%3)*14 - 14),
+				Pos:              envphysics.Vec2{X: obj.Center.X + float64(c*12-50), Y: obj.Center.Y},
+				Radius:           22,
+				IsNode:           c%2 == 0,
+				ResourceEnumCode: 2,
+				ColorHex:         "#d97706",
+			})
+		}
+		r.world.Env.Objects = append(r.world.Env.Objects, obj)
+	}
+
+	r.configureAISeatWithCharacterLocked(0, "", 0, 0)
+	r.configureAISeatWithCharacterLocked(1, "", 0, 0)
+	r.startMatchLocked()
+
+	// Spawn 28 combat & harvester ships (+2 bases = 30 total units) and 30 active projectiles
+	for i := 0; i < 24; i++ {
+		seat := int8(i % 2)
+		u := r.spawnUnitLocked(seat, "viper_interceptor", Vec2{X: 600 + float64(i*40), Y: 500 + float64((i%5)*60)}, 0, 0, i%4 == 0, "wedge", "skirmish_seek", 0)
+		u.IsFiring = i%3 == 0
+	}
+	for i := 0; i < 4; i++ {
+		u := r.spawnUnitLocked(int8(i%2), "mining_barge", Vec2{X: 900 + float64(i*90), Y: 900}, 0, 0, false, "", "harvester_gather_return", 0)
+		u.AIState = "HARVEST"
+		u.CargoHeld = 75
+	}
+	for i := 0; i < 30; i++ {
+		r.projectiles = append(r.projectiles, &Projectile{
+			ID:        "p" + string(rune('a'+i%26)),
+			OwnerID:   "seat_0",
+			SeatIndex: int8(i % 2),
+			ProjType:  "torpedo",
+			Pos:       Vec2{X: 1000 + float64(i*15), Y: 700},
+			Vel:       Vec2{X: 12, Y: -4},
+			Life:      40,
+		})
+	}
+
+	fullPayload := r.encodeLocked()
+	r.syncEnvIDsForFullLocked()
+	newObjs, removedIDs := r.diffEnvObjectsLocked()
+	deltaPayload := r.encodeDeltaLocked(newObjs, removedIDs)
+	r.mu.Unlock()
+
+	if len(fullPayload) < 10000 {
+		t.Fatalf("expected Full Sync payload with 120 env components + 30 units + 30 projs to exceed 10 kB, got %d B", len(fullPayload))
+	}
+	if len(deltaPayload) > 3000 {
+		t.Fatalf("expected lean Delta combat tick payload <= 3000 B, got %d B (Full=%d B)", len(deltaPayload), len(fullPayload))
+	}
+
+	// Verify Full Sync has unit_type_table & local_dx/local_dy
+	fullSt := SpacePiratesArena.GetRootAsSPAServerState(fullPayload, 0)
+	if fullSt.SnapshotKind() != SpacePiratesArena.SnapshotKindFull {
+		t.Fatalf("expected Full snapshot_kind, got %v", fullSt.SnapshotKind())
+	}
+	if fullSt.UnitTypeTableLength() < 2 {
+		t.Fatalf("expected populated unit_type_table in Full Sync, got %d", fullSt.UnitTypeTableLength())
+	}
+
+	// Verify Delta Sync contents: 30 compact_units, 30 compact_projectiles, 4 compact_seats, ONLY 4 moving env_poses, 0 env_objects
+	deltaSt := SpacePiratesArena.GetRootAsSPAServerState(deltaPayload, 0)
+	if deltaSt.SnapshotKind() != SpacePiratesArena.SnapshotKindDelta {
+		t.Fatalf("expected Delta snapshot_kind, got %v", deltaSt.SnapshotKind())
+	}
+	if deltaSt.CompactUnitsLength() != 30 {
+		t.Fatalf("expected 30 compact_units, got %d", deltaSt.CompactUnitsLength())
+	}
+	if deltaSt.CompactProjectilesLength() != 30 {
+		t.Fatalf("expected 30 compact_projectiles, got %d", deltaSt.CompactProjectilesLength())
+	}
+	if deltaSt.CompactSeatsLength() != MaxSeats {
+		t.Fatalf("expected %d compact_seats, got %d", MaxSeats, deltaSt.CompactSeatsLength())
+	}
+	if deltaSt.EnvPosesLength() != 4 {
+		t.Fatalf("expected 4 moving env_poses (skipping 8 static landmarks), got %d", deltaSt.EnvPosesLength())
+	}
+	if deltaSt.EnvObjectsLength() != 0 {
+		t.Fatalf("expected 0 env_objects on steady-state Delta, got %d", deltaSt.EnvObjectsLength())
+	}
+
+	// Verify dynamic floating env spawn/despawn diffing
+	r.mu.Lock()
+	r.world.Env.Objects = append(r.world.Env.Objects[1:], &envphysics.ActiveEnvObject{
+		ID:             999,
+		BlueprintID:    55,
+		ObjectType:     "comet",
+		ObjectTypeCode: envphysics.ObjectTypeComet,
+		Center:         envphysics.Vec2{X: 100, Y: 200},
+		Vel:            envphysics.Vec2{X: 3, Y: 1},
+		BoundingRadius: 45,
+	})
+	newObjs2, removedIDs2 := r.diffEnvObjectsLocked()
+	deltaMut := r.encodeDeltaLocked(newObjs2, removedIDs2)
+	r.mu.Unlock()
+
+	mutSt := SpacePiratesArena.GetRootAsSPAServerState(deltaMut, 0)
+	if mutSt.EnvObjectsLength() != 1 || mutSt.RemovedEnvIdsLength() != 1 || mutSt.RemovedEnvIds(0) != 1 {
+		t.Fatalf("expected 1 new env_object (id=999) and 1 removed_env_id (id=1), got new=%d removed=%d",
+			mutSt.EnvObjectsLength(), mutSt.RemovedEnvIdsLength())
+	}
+
+	// Verify broadcast pacing (20Hz = 3 ticks) & stateDirty resetting ticksSinceBroadcast (zero double-frame spikes)
+	client := &arenaClient{authPlayerID: 1, authUsername: "tester", notify: make(chan struct{}, 1)}
+	r.mu.Lock()
+	r.clients[client] = true
+	r.mu.Unlock()
+
+	r.stepTick() // Unsynced client gets Full Sync immediately
+	p1, ok := client.popNextPayload()
+	if !ok || SpacePiratesArena.GetRootAsSPAServerState(p1, 0).SnapshotKind() != SpacePiratesArena.SnapshotKindFull {
+		t.Fatal("expected newly connected client to receive Full Sync on first broadcast")
+	}
+
+	// Simulate deploy stateDirty on tick +1 -> immediate Delta flush, then tick +2 and +3 must NOT broadcast (no back-to-back burst!)
+	r.mu.Lock()
+	r.stateDirty = true
+	r.mu.Unlock()
+	r.stepTick()
+	p2, ok := client.popNextPayload()
+	if !ok || SpacePiratesArena.GetRootAsSPAServerState(p2, 0).SnapshotKind() != SpacePiratesArena.SnapshotKindDelta {
+		t.Fatal("expected immediate Delta flush after stateDirty deploy")
+	}
+	r.stepTick() // ticksSinceBroadcast=1 (<3) -> no broadcast
+	if _, got := client.popNextPayload(); got {
+		t.Fatal("expected no back-to-back broadcast 1 tick after stateDirty flush")
+	}
+	r.stepTick() // ticksSinceBroadcast=2 (<3) -> no broadcast
+	if _, got := client.popNextPayload(); got {
+		t.Fatal("expected no broadcast 2 ticks after stateDirty flush at 20Hz")
+	}
+	r.stepTick() // ticksSinceBroadcast=3 -> scheduled 20Hz Delta broadcast
+	if _, got := client.popNextPayload(); !got {
+		t.Fatal("expected scheduled 20Hz Delta broadcast 3 ticks after previous flush")
+	}
+
+	// Verify arenaClient never lets a routine Delta overwrite a queued Full Sync
+	client.enqueue(fullPayload, true, false)
+	client.enqueue(deltaPayload, false, false)
+	first, ok1 := client.popNextPayload()
+	second, ok2 := client.popNextPayload()
+	if !ok1 || !ok2 ||
+		SpacePiratesArena.GetRootAsSPAServerState(first, 0).SnapshotKind() != SpacePiratesArena.SnapshotKindFull ||
+		SpacePiratesArena.GetRootAsSPAServerState(second, 0).SnapshotKind() != SpacePiratesArena.SnapshotKindDelta {
+		t.Fatal("expected queued Full Sync to be delivered before subsequent Delta frame")
+	}
+}
+
 func BenchmarkFullFleet4AI60HzTick(b *testing.B) {
 	cfg := testConfig()
 	r := NewArenaRoom("bench-room", "pve", cfg)

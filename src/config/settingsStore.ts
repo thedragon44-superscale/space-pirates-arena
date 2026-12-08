@@ -46,7 +46,7 @@ interface DeveloperSettings {
   sfxVolume: number;                // 0.0 .. 1.0 combat & UI sound effects volume
   musicVolume: number;              // 0.0 .. 1.0 background music volume
   matchDialogueEnabled: boolean;    // Persisted match_dialogue_enabled toggle for live Comms-HUD & voice barks
-  renderDelay: number;              // Interpolation buffer delay (ms); 65ms gives ~30ms jitter headroom at 30Hz combat broadcasts
+  renderDelay: number;              // Interpolation buffer delay (ms); 75ms gives ~25ms jitter headroom at 20Hz combat broadcasts
   debugCollisions: boolean;         // Toggle bounding box wireframes
   debugRadarRanges: boolean;        // Toggle sensor and aggro circles
   particleDensityMultiplier: number;// Scale explosion/exhaust particles
@@ -69,7 +69,7 @@ const DEFAULT_SETTINGS = {
   sfxVolume: 0.7,
   musicVolume: 0.35,
   matchDialogueEnabled: readInitialMatchDialogueEnabled(),
-  renderDelay: 65,
+  renderDelay: 75,
   debugCollisions: false,
   debugRadarRanges: false,
   particleDensityMultiplier: 1.0,

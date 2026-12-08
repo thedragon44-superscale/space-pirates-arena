@@ -10,17 +10,23 @@ import { EnvObjectType } from '../generated/space-pirates-arena/env-object-type'
 import { FlagshipNavMode } from '../generated/space-pirates-arena/flagship-nav-mode';
 import { Hull } from '../generated/space-pirates-arena/hull';
 import { MatchPhase } from '../generated/space-pirates-arena/match-phase';
+import { ProjKind } from '../generated/space-pirates-arena/proj-kind';
 import { ResourceType } from '../generated/space-pirates-arena/resource-type';
 import { SeatKind } from '../generated/space-pirates-arena/seat-kind';
 import { Shields } from '../generated/space-pirates-arena/shields';
 import { SkirmishMode } from '../generated/space-pirates-arena/skirmish-mode';
+import { SnapshotKind } from '../generated/space-pirates-arena/snapshot-kind';
 import { SPAArenaEvent } from '../generated/space-pirates-arena/spaarena-event';
 import { SPACargoDrop } from '../generated/space-pirates-arena/spacargo-drop';
 import { SPAClientAction } from '../generated/space-pirates-arena/spaclient-action';
 import { SPACommsEvent } from '../generated/space-pirates-arena/spacomms-event';
+import { SPACompactProjectile } from '../generated/space-pirates-arena/spacompact-projectile';
+import { SPACompactSeat } from '../generated/space-pirates-arena/spacompact-seat';
+import { SPACompactUnit } from '../generated/space-pirates-arena/spacompact-unit';
 import { SPACryoCloud } from '../generated/space-pirates-arena/spacryo-cloud';
 import { SPAEnvComponent } from '../generated/space-pirates-arena/spaenv-component';
 import { SPAEnvObject } from '../generated/space-pirates-arena/spaenv-object';
+import { SPAEnvPose } from '../generated/space-pirates-arena/spaenv-pose';
 import { SPAProjectile } from '../generated/space-pirates-arena/spaprojectile';
 import { SPASeatState } from '../generated/space-pirates-arena/spaseat-state';
 import { SPAServerState } from '../generated/space-pirates-arena/spaserver-state';
@@ -38,9 +44,11 @@ export {
   EnvObjectType,
   FlagshipNavMode,
   MatchPhase,
+  ProjKind,
   ResourceType,
   SeatKind,
   SkirmishMode,
+  SnapshotKind,
   WinReason,
 };
 
@@ -131,6 +139,8 @@ export interface SPAEnvComponentSnapshot {
   isNode: boolean;
   resourceType: ResourceType;
   colorHex: string;
+  localDx?: number;
+  localDy?: number;
 }
 
 export interface SPAEnvObjectSnapshot {
@@ -238,6 +248,7 @@ export interface SPAServerStateSnapshot {
   events: SPAArenaEventSnapshot[];
   commsEvents: SPACommsEventSnapshot[];
   envObjects: SPAEnvObjectSnapshot[];
+  envVersion?: number;
 }
 
 export interface SPAClientActionParams {
@@ -257,10 +268,63 @@ export interface SPAClientActionParams {
   flagshipNavMode?: FlagshipNavMode;
 }
 
+// Compact unit bitmask constants (matching backend/internal/game/spacePiratesArena/spa_types.go)
+const COMPACT_FLAG_IS_BASE = 1 << 0;
+const COMPACT_FLAG_UNIFIED_VITALS = 1 << 1;
+const COMPACT_FLAG_IS_HARVESTER = 1 << 2;
+const COMPACT_FLAG_IS_COMMAND_SHIP = 1 << 3;
+const COMPACT_FLAG_IS_FIRING = 1 << 4;
+const COMPACT_FLAG_IS_STEALTHED = 1 << 5;
+const COMPACT_FLAG_IS_SQUAD_LEADER = 1 << 6;
+const COMPACT_FLAG_CARRYING_STOLEN = 1 << 7;
+const COMPACT_FLAG_IS_HARVESTING = 1 << 8;
+
+const PROJ_KIND_STRINGS: readonly string[] = ['laser', 'torpedo', 'cryo', 'railgun'];
+
+/**
+ * Per-socket cache of static room metadata, unitTypeTable, static seat profiles,
+ * and baked envObjects so lean Delta ticks merge cleanly into SPAServerStateSnapshot.
+ */
+export class SPAClientStateCache {
+  hasFullSync = false;
+  roomId = '';
+  matchMode = 'pve';
+  arenaWidth = 3200;
+  arenaHeight = 1800;
+  maxResourceMeter = 5000;
+  maxActiveUnitsPerSeat = 40;
+  mapId = 0;
+  hostSeatIndex = -1;
+  roundNumber = 0;
+  allowInstantRematch = true;
+  cornerBaseMargin = 175;
+  campaignMissionId = 0;
+  skirmishMode = SkirmishMode.BaseDefense;
+  unitTypeTable: string[] = [];
+  seats: SPASeatSnapshot[] = [];
+  envById = new Map<number, SPAEnvObjectSnapshot>();
+  envArray: SPAEnvObjectSnapshot[] = [];
+  envVersion = 0;
+
+  reset(): void {
+    this.hasFullSync = false;
+    this.unitTypeTable = [];
+    this.seats = [];
+    this.envById.clear();
+    this.envArray = [];
+    this.envVersion = 0;
+  }
+}
+
 // Reusable FlatBuffers accessor objects (zero per-frame wrapper allocations at 60Hz)
 const _root = new SPAServerState();
+const _peekRoot = new SPAServerState();
 const _unit = new SPAUnit();
+const _compactUnit = new SPACompactUnit();
 const _proj = new SPAProjectile();
+const _compactProj = new SPACompactProjectile();
+const _compactSeat = new SPACompactSeat();
+const _envPose = new SPAEnvPose();
 const _cloud = new SPACryoCloud();
 const _drop = new SPACargoDrop();
 const _envObj = new SPAEnvObject();
@@ -273,8 +337,172 @@ const _vel = new Vec2();
 const _shields = new Shields();
 const _hull = new Hull();
 
-export function decodeSPAServerState(
+/**
+ * Zero-allocation O(1) header inspection used by ws.onmessage coalescing so Full Sync
+ * and env-mutation Delta frames are never silently dropped behind routine pose Deltas.
+ */
+export function peekSPAServerStateImportance(
   buffer: ArrayBuffer | Uint8Array
+): { isFull: boolean; hasEnvMutation: boolean } {
+  const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
+  if (bytes.byteLength < 8) {
+    return { isFull: false, hasEnvMutation: false };
+  }
+  try {
+    const bb = new ByteBuffer(bytes);
+    const state = SPAServerState.getRootAsSPAServerState(bb, _peekRoot);
+    const isFull = state.snapshotKind() === SnapshotKind.Full;
+    const hasEnvMutation =
+      !isFull && (state.envObjectsLength() > 0 || state.removedEnvIdsLength() > 0);
+    return { isFull, hasEnvMutation };
+  } catch {
+    return { isFull: false, hasEnvMutation: false };
+  }
+}
+
+function decodeEnvObjectsFromState(state: SPAServerState): SPAEnvObjectSnapshot[] {
+  const envLen = state.envObjectsLength();
+  const envObjects: SPAEnvObjectSnapshot[] = new Array(envLen);
+  for (let i = 0; i < envLen; i++) {
+    const eo = state.envObjects(i, _envObj)!;
+    const ePos = eo.pos(_pos);
+    const eVel = eo.vel(_vel);
+    const ox = ePos ? ePos.x() : 0;
+    const oy = ePos ? ePos.y() : 0;
+    const ovx = eVel ? eVel.x() : 0;
+    const ovy = eVel ? eVel.y() : 0;
+    const angle = eo.angle();
+    const cosNeg = Math.cos(-angle);
+    const sinNeg = Math.sin(-angle);
+
+    const cLen = eo.componentsLength();
+    const components: SPAEnvComponentSnapshot[] = new Array(cLen);
+    for (let j = 0; j < cLen; j++) {
+      const ec = eo.components(j, _envComp)!;
+      const cPos = ec.pos(_pos);
+      const cVel = ec.vel(_vel);
+      const cx = cPos ? cPos.x() : 0;
+      const cy = cPos ? cPos.y() : 0;
+      let localDx = ec.localDx();
+      let localDy = ec.localDy();
+      if (localDx === 0 && localDy === 0 && (cx !== ox || cy !== oy)) {
+        const dx = cx - ox;
+        const dy = cy - oy;
+        localDx = dx * cosNeg - dy * sinNeg;
+        localDy = dx * sinNeg + dy * cosNeg;
+      }
+      components[j] = {
+        id: ec.id(),
+        kind: ec.kind(),
+        pos: { x: cx, y: cy },
+        vel: { x: cVel ? cVel.x() : 0, y: cVel ? cVel.y() : 0 },
+        radius: ec.radius(),
+        innerRadius: ec.innerRadius(),
+        isNode: ec.isNode(),
+        resourceType: ec.resourceType(),
+        colorHex: ec.colorHex() || '',
+        localDx,
+        localDy,
+      };
+    }
+
+    envObjects[i] = {
+      id: eo.id(),
+      blueprintId: eo.blueprintId(),
+      objectType: eo.objectType(),
+      pos: { x: ox, y: oy },
+      vel: { x: ovx, y: ovy },
+      angle,
+      boundingRadius: eo.boundingRadius(),
+      parentObjectId: eo.parentObjectId(),
+      orbitRadius: eo.orbitRadius(),
+      components,
+    };
+  }
+  return envObjects;
+}
+
+function decodeSharedSparseVectors(state: SPAServerState) {
+  // Cryo Clouds
+  const cloudLen = state.cryoCloudsLength();
+  const cryoClouds: SPACryoCloudSnapshot[] = new Array(cloudLen);
+  for (let i = 0; i < cloudLen; i++) {
+    const c = state.cryoClouds(i, _cloud)!;
+    const pos = c.pos(_pos);
+    cryoClouds[i] = {
+      id: c.id(),
+      ownerId: c.ownerId() || '',
+      seatIndex: c.seatIndex(),
+      pos: { x: pos ? pos.x() : 0, y: pos ? pos.y() : 0 },
+      radius: c.radius(),
+      remainingTicks: c.remainingTicks(),
+      maxTicks: c.maxTicks(),
+    };
+  }
+
+  // Stealable Cargo Drops
+  const dropLen = state.cargoDropsLength();
+  const cargoDrops: SPACargoDropSnapshot[] = new Array(dropLen);
+  for (let i = 0; i < dropLen; i++) {
+    const d = state.cargoDrops(i, _drop)!;
+    const pos = d.pos(_pos);
+    cargoDrops[i] = {
+      id: d.id(),
+      pos: { x: pos ? pos.x() : 0, y: pos ? pos.y() : 0 },
+      amount: d.amount(),
+      resourceType: d.resourceType(),
+      originalSeatIndex: d.originalSeatIndex(),
+      remainingTicks: d.remainingTicks(),
+      maxTicks: d.maxTicks(),
+    };
+  }
+
+  // Arena Events
+  const evLen = state.eventsLength();
+  const events: SPAArenaEventSnapshot[] = new Array(evLen);
+  for (let i = 0; i < evLen; i++) {
+    const ev = state.events(i, _event)!;
+    const pos = ev.pos(_pos);
+    events[i] = {
+      eventId: Number(ev.eventId()),
+      kind: ev.kind(),
+      seatIndex: ev.seatIndex(),
+      targetSeatIndex: ev.targetSeatIndex(),
+      pos: { x: pos ? pos.x() : 0, y: pos ? pos.y() : 0 },
+      amount: ev.amount(),
+      resourceType: ev.resourceType(),
+      label: ev.label() || '',
+    };
+  }
+
+  // Comms Events
+  const commsLen = state.commsEventsLength();
+  const commsEvents: SPACommsEventSnapshot[] = new Array(commsLen);
+  for (let i = 0; i < commsLen; i++) {
+    const ce = state.commsEvents(i, _comms)!;
+    commsEvents[i] = {
+      eventId: Number(ce.eventId()),
+      triggerKey: ce.triggerKey() || '',
+      characterId: ce.characterId(),
+      expressionTag: ce.expressionTag() || 'neutral',
+      dialogueText: ce.dialogueText() || '',
+      audioPath: ce.audioPath() || '',
+      priority: ce.priority(),
+      durationMs: ce.durationMs() || 4000,
+      characterName: ce.characterName() || '',
+      frameStyle: ce.frameStyle() || 'corsair',
+      portraitPath: ce.portraitPath() || '',
+      side: ce.side() || 'ally',
+      framingJson: ce.framingJson() || '',
+    };
+  }
+
+  return { cryoClouds, cargoDrops, events, commsEvents };
+}
+
+export function decodeSPAServerState(
+  buffer: ArrayBuffer | Uint8Array,
+  cache?: SPAClientStateCache
 ): SPAServerStateSnapshot | null {
   try {
     const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
@@ -285,275 +513,490 @@ export function decodeSPAServerState(
     const bb = new ByteBuffer(bytes);
     const state = SPAServerState.getRootAsSPAServerState(bb, _root);
 
-    // 1. Units
-    const unitsLen = state.unitsLength();
-    const units: SPAUnitSnapshot[] = new Array(unitsLen);
-    for (let i = 0; i < unitsLen; i++) {
-      const u = state.units(i, _unit)!;
-      const pos = u.pos(_pos);
-      const vel = u.vel(_vel);
-      const sh = u.shields(_shields);
-      const hu = u.hull(_hull);
-
-      units[i] = {
-        id: u.id() || '',
-        unitType: u.unitType() || '',
-        ownerId: u.ownerId() || '',
-        seatIndex: u.seatIndex(),
-        isBase: u.isBase(),
-        unifiedVitals: u.unifiedVitals(),
-        isHarvester: u.isHarvester(),
-        isCommandShip: u.isCommandShip(),
-        pos: { x: pos ? pos.x() : 0, y: pos ? pos.y() : 0 },
-        vel: { x: vel ? vel.x() : 0, y: vel ? vel.y() : 0 },
-        angle: u.angle(),
-        shields: {
-          front: sh ? sh.front() : 0,
-          rear: sh ? sh.rear() : 0,
-          port: sh ? sh.port() : 0,
-          starboard: sh ? sh.starboard() : 0,
-        },
-        hull: {
-          front: hu ? hu.front() : 0,
-          rear: hu ? hu.rear() : 0,
-          port: hu ? hu.port() : 0,
-          starboard: hu ? hu.starboard() : 0,
-        },
-        unifiedShield: u.unifiedShield(),
-        unifiedHull: u.unifiedHull(),
-        shieldBase: u.shieldBase(),
-        hullBase: u.hullBase(),
-        isFiring: u.isFiring(),
-        isStealthed: u.isStealthed(),
-        isSquadLeader: u.isSquadLeader(),
-        squadId: u.squadId(),
-        battalionId: u.battalionId(),
-        aiState: u.aiState() || '',
-        resourceType: u.resourceType(),
-        cargoHeld: u.cargoHeld(),
-        cargoCapacity: u.cargoCapacity(),
-        carryingStolen: u.carryingStolen(),
-        visualPreset: u.visualPreset() || '',
-      };
-    }
-
-    // 2. Projectiles
-    const projLen = state.projectilesLength();
-    const projectiles: SPAProjectileSnapshot[] = new Array(projLen);
-    for (let i = 0; i < projLen; i++) {
-      const p = state.projectiles(i, _proj)!;
-      const pos = p.pos(_pos);
-      const vel = p.vel(_vel);
-
-      projectiles[i] = {
-        id: p.id() || '',
-        ownerId: p.ownerId() || '',
-        seatIndex: p.seatIndex(),
-        projType: p.projType() || 'laser',
-        pos: { x: pos ? pos.x() : 0, y: pos ? pos.y() : 0 },
-        vel: { x: vel ? vel.x() : 0, y: vel ? vel.y() : 0 },
-      };
-    }
-
-    // 3. Cryo Clouds
-    const cloudLen = state.cryoCloudsLength();
-    const cryoClouds: SPACryoCloudSnapshot[] = new Array(cloudLen);
-    for (let i = 0; i < cloudLen; i++) {
-      const c = state.cryoClouds(i, _cloud)!;
-      const pos = c.pos(_pos);
-
-      cryoClouds[i] = {
-        id: c.id(),
-        ownerId: c.ownerId() || '',
-        seatIndex: c.seatIndex(),
-        pos: { x: pos ? pos.x() : 0, y: pos ? pos.y() : 0 },
-        radius: c.radius(),
-        remainingTicks: c.remainingTicks(),
-        maxTicks: c.maxTicks(),
-      };
-    }
-
-    // 4. Stealable Cargo Drops
-    const dropLen = state.cargoDropsLength();
-    const cargoDrops: SPACargoDropSnapshot[] = new Array(dropLen);
-    for (let i = 0; i < dropLen; i++) {
-      const d = state.cargoDrops(i, _drop)!;
-      const pos = d.pos(_pos);
-
-      cargoDrops[i] = {
-        id: d.id(),
-        pos: { x: pos ? pos.x() : 0, y: pos ? pos.y() : 0 },
-        amount: d.amount(),
-        resourceType: d.resourceType(),
-        originalSeatIndex: d.originalSeatIndex(),
-        remainingTicks: d.remainingTicks(),
-        maxTicks: d.maxTicks(),
-      };
-    }
-
-    // 5. Seats
-    const seatsLen = state.seatsLength();
-    const seats: SPASeatSnapshot[] = new Array(seatsLen);
-    for (let i = 0; i < seatsLen; i++) {
-      const s = state.seats(i, _seat)!;
-      const anchor = s.anchorPos(_pos);
-      seats[i] = {
-        seatIndex: s.seatIndex(),
-        kind: s.kind(),
-        occupied: s.occupied(),
-        playerId: s.playerId(),
-        username: s.username() || '',
-        aiDifficulty: s.aiDifficulty(),
-        aiPresetKey: s.aiPresetKey() || '',
-        loadoutSlot: s.loadoutSlot(),
-        loadoutName: s.loadoutName() || '',
-        resourceCurrent: s.resourceCurrent(),
-        resourceMax: s.resourceMax(),
-        inTransitCargo: s.inTransitCargo(),
-        baseShield: s.baseShield(),
-        baseShieldMax: s.baseShieldMax(),
-        baseHull: s.baseHull(),
-        baseHullMax: s.baseHullMax(),
-        baseAlive: s.baseAlive(),
-        eliminated: s.eliminated(),
-        eliminationReason: s.eliminationReason(),
-        activeUnitCount: s.activeUnitCount(),
-        activeHarvesterCount: s.activeHarvesterCount(),
-        minDeployCost: s.minDeployCost(),
-        totalHarvested: s.totalHarvested(),
-        totalStolen: s.totalStolen(),
-        kills: s.kills(),
-        losses: s.losses(),
-        aiCommanderId: s.aiCommanderId(),
-        seriesWins: s.seriesWins(),
-        characterId: s.characterId(),
-        anchorPos: { x: anchor ? anchor.x() : 0, y: anchor ? anchor.y() : 0 },
-        anchorAvailable: s.anchorAvailable(),
-        baseVisualPreset: s.baseVisualPreset() || '',
-        flagshipNavMode: s.flagshipNavMode(),
-      };
-    }
-
-    // 6. Arena Events
-    const evLen = state.eventsLength();
-    const events: SPAArenaEventSnapshot[] = new Array(evLen);
-    for (let i = 0; i < evLen; i++) {
-      const ev = state.events(i, _event)!;
-      const pos = ev.pos(_pos);
-
-      events[i] = {
-        eventId: Number(ev.eventId()),
-        kind: ev.kind(),
-        seatIndex: ev.seatIndex(),
-        targetSeatIndex: ev.targetSeatIndex(),
-        pos: { x: pos ? pos.x() : 0, y: pos ? pos.y() : 0 },
-        amount: ev.amount(),
-        resourceType: ev.resourceType(),
-        label: ev.label() || '',
-      };
-    }
-
-    // 6b. Comms Events (Mid-Battle Narrative Barks)
-    const commsLen = state.commsEventsLength();
-    const commsEvents: SPACommsEventSnapshot[] = new Array(commsLen);
-    for (let i = 0; i < commsLen; i++) {
-      const ce = state.commsEvents(i, _comms)!;
-      commsEvents[i] = {
-        eventId: Number(ce.eventId()),
-        triggerKey: ce.triggerKey() || '',
-        characterId: ce.characterId(),
-        expressionTag: ce.expressionTag() || 'neutral',
-        dialogueText: ce.dialogueText() || '',
-        audioPath: ce.audioPath() || '',
-        priority: ce.priority(),
-        durationMs: ce.durationMs() || 4000,
-        characterName: ce.characterName() || '',
-        frameStyle: ce.frameStyle() || 'corsair',
-        portraitPath: ce.portraitPath() || '',
-        side: ce.side() || 'ally',
-        framingJson: ce.framingJson() || '',
-      };
-    }
-
-    // 7. Universal EnvObjects & nested EnvComponents
-    const envLen = state.envObjectsLength();
-    const envObjects: SPAEnvObjectSnapshot[] = new Array(envLen);
-    for (let i = 0; i < envLen; i++) {
-      const eo = state.envObjects(i, _envObj)!;
-      const ePos = eo.pos(_pos);
-      const eVel = eo.vel(_vel);
-      const ox = ePos ? ePos.x() : 0;
-      const oy = ePos ? ePos.y() : 0;
-      const ovx = eVel ? eVel.x() : 0;
-      const ovy = eVel ? eVel.y() : 0;
-
-      const cLen = eo.componentsLength();
-      const components: SPAEnvComponentSnapshot[] = new Array(cLen);
-      for (let j = 0; j < cLen; j++) {
-        const ec = eo.components(j, _envComp)!;
-        const cPos = ec.pos(_pos);
-        const cVel = ec.vel(_vel);
-        components[j] = {
-          id: ec.id(),
-          kind: ec.kind(),
-          pos: { x: cPos ? cPos.x() : 0, y: cPos ? cPos.y() : 0 },
-          vel: { x: cVel ? cVel.x() : 0, y: cVel ? cVel.y() : 0 },
-          radius: ec.radius(),
-          innerRadius: ec.innerRadius(),
-          isNode: ec.isNode(),
-          resourceType: ec.resourceType(),
-          colorHex: ec.colorHex() || '',
-        };
+    if (state.snapshotKind() === SnapshotKind.Delta) {
+      if (!cache || !cache.hasFullSync) {
+        return null;
       }
-
-      envObjects[i] = {
-        id: eo.id(),
-        blueprintId: eo.blueprintId(),
-        objectType: eo.objectType(),
-        pos: { x: ox, y: oy },
-        vel: { x: ovx, y: ovy },
-        angle: eo.angle(),
-        boundingRadius: eo.boundingRadius(),
-        parentObjectId: eo.parentObjectId(),
-        orbitRadius: eo.orbitRadius(),
-        components,
-      };
+      return decodeDeltaServerState(state, cache);
     }
 
-    return {
-      tick: Number(state.tick()),
-      roomId: state.roomId() || '',
-      matchMode: state.matchMode() || 'pve',
-      phase: state.phase(),
-      countdownTicks: state.countdownTicks(),
-      elapsedTicks: Number(state.elapsedTicks()),
-      winnerSeatIndex: state.winnerSeatIndex(),
-      winReason: state.winReason(),
-      arenaWidth: state.arenaWidth(),
-      arenaHeight: state.arenaHeight(),
-      maxResourceMeter: state.maxResourceMeter(),
-      maxActiveUnitsPerSeat: state.maxActiveUnitsPerSeat(),
-      mapId: state.mapId(),
-      matchTimeRemainingSec: state.matchTimeRemainingSec(),
-      hostSeatIndex: state.hostSeatIndex(),
-      roundNumber: state.roundNumber(),
-      allowInstantRematch: state.allowInstantRematch(),
-      cornerBaseMargin: state.cornerBaseMargin() || 175,
-      campaignMissionId: state.campaignMissionId() || 0,
-      skirmishMode: state.skirmishMode(),
-      units,
-      projectiles,
-      cryoClouds,
-      cargoDrops,
-      seats,
-      events,
-      commsEvents,
-      envObjects,
-    };
+    return decodeFullServerState(state, cache);
   } catch (err) {
     console.error('[SPA CODEC] Failed to decode SPAServerState:', err);
     return null;
   }
+}
+
+function decodeDeltaServerState(
+  state: SPAServerState,
+  cache: SPAClientStateCache
+): SPAServerStateSnapshot {
+  // 1. Merge compact seats with cached static seat metadata
+  const cSeatsLen = state.compactSeatsLength();
+  const seats: SPASeatSnapshot[] = new Array(Math.max(cache.seats.length, cSeatsLen));
+  for (let i = 0; i < seats.length; i++) {
+    const base = cache.seats[i];
+    if (i < cSeatsLen) {
+      const cs = state.compactSeats(i, _compactSeat)!;
+      if (base) {
+        seats[i] = {
+          ...base,
+          baseAlive: cs.baseAlive(),
+          eliminated: cs.eliminated(),
+          eliminationReason: cs.eliminationReason(),
+          flagshipNavMode: cs.flagshipNavMode(),
+          activeUnitCount: cs.activeUnitCount(),
+          activeHarvesterCount: cs.activeHarvesterCount(),
+          kills: cs.kills(),
+          losses: cs.losses(),
+          seriesWins: cs.seriesWins(),
+          resourceCurrent: cs.resourceCurrent(),
+          inTransitCargo: cs.inTransitCargo(),
+          baseShield: cs.baseShield(),
+          baseHull: cs.baseHull(),
+          totalHarvested: cs.totalHarvested(),
+          totalStolen: cs.totalStolen(),
+        };
+      } else {
+        seats[i] = {
+          seatIndex: cs.seatIndex(),
+          kind: SeatKind.Closed,
+          occupied: false,
+          playerId: 0,
+          username: '',
+          aiDifficulty: AIDifficulty.Tactician,
+          aiPresetKey: '',
+          loadoutSlot: 0,
+          loadoutName: '',
+          resourceCurrent: cs.resourceCurrent(),
+          resourceMax: cache.maxResourceMeter,
+          inTransitCargo: cs.inTransitCargo(),
+          baseShield: cs.baseShield(),
+          baseShieldMax: 0,
+          baseHull: cs.baseHull(),
+          baseHullMax: 0,
+          baseAlive: cs.baseAlive(),
+          eliminated: cs.eliminated(),
+          eliminationReason: cs.eliminationReason(),
+          activeUnitCount: cs.activeUnitCount(),
+          activeHarvesterCount: cs.activeHarvesterCount(),
+          minDeployCost: 0,
+          totalHarvested: cs.totalHarvested(),
+          totalStolen: cs.totalStolen(),
+          kills: cs.kills(),
+          losses: cs.losses(),
+          aiCommanderId: 0,
+          seriesWins: cs.seriesWins(),
+          characterId: 0,
+          anchorPos: { x: 0, y: 0 },
+          anchorAvailable: false,
+          baseVisualPreset: '',
+          flagshipNavMode: cs.flagshipNavMode(),
+        };
+      }
+    } else if (base) {
+      seats[i] = base;
+    }
+  }
+  cache.seats = seats;
+
+  // 2. Compact Units (zero strings, zero vtables)
+  const unitsLen = state.compactUnitsLength();
+  const units: SPAUnitSnapshot[] = new Array(unitsLen);
+  const typeTable = cache.unitTypeTable;
+  for (let i = 0; i < unitsLen; i++) {
+    const cu = state.compactUnits(i, _compactUnit)!;
+    const pos = cu.pos(_pos);
+    const vel = cu.vel(_vel);
+    const flags = cu.flags();
+    const seatIndex = cu.seatIndex();
+    const isBase = (flags & COMPACT_FLAG_IS_BASE) !== 0;
+    const unifiedVitals = (flags & COMPACT_FLAG_UNIFIED_VITALS) !== 0;
+    const shieldBp = cu.shieldPctBp();
+    const hasShield = shieldBp !== 65535;
+    const hullBp = cu.hullPctBp();
+
+    let shieldBase = hasShield ? 10000 : 0;
+    let unifiedShield = hasShield ? shieldBp : 0;
+    let hullBase = 10000;
+    let unifiedHull = hullBp;
+    let visualPreset = '';
+
+    if (isBase && seatIndex >= 0 && seatIndex < seats.length) {
+      const seat = seats[seatIndex];
+      if (seat) {
+        visualPreset = seat.baseVisualPreset || '';
+        if (seat.baseShieldMax > 0) {
+          shieldBase = seat.baseShieldMax;
+          unifiedShield = seat.baseShield;
+        }
+        if (seat.baseHullMax > 0) {
+          hullBase = seat.baseHullMax;
+          unifiedHull = seat.baseHull;
+        }
+      }
+    }
+
+    units[i] = {
+      id: `a${cu.id()}`,
+      unitType: typeTable[cu.unitTypeIdx()] || '',
+      ownerId: '',
+      seatIndex,
+      isBase,
+      unifiedVitals,
+      isHarvester: (flags & COMPACT_FLAG_IS_HARVESTER) !== 0,
+      isCommandShip: (flags & COMPACT_FLAG_IS_COMMAND_SHIP) !== 0,
+      pos: { x: pos ? pos.x() : 0, y: pos ? pos.y() : 0 },
+      vel: { x: vel ? vel.x() : 0, y: vel ? vel.y() : 0 },
+      angle: cu.angle(),
+      shields: {
+        front: unifiedShield,
+        rear: unifiedShield,
+        port: unifiedShield,
+        starboard: unifiedShield,
+      },
+      hull: {
+        front: unifiedHull,
+        rear: unifiedHull,
+        port: unifiedHull,
+        starboard: unifiedHull,
+      },
+      unifiedShield,
+      unifiedHull,
+      shieldBase,
+      hullBase,
+      isFiring: (flags & COMPACT_FLAG_IS_FIRING) !== 0,
+      isStealthed: (flags & COMPACT_FLAG_IS_STEALTHED) !== 0,
+      isSquadLeader: (flags & COMPACT_FLAG_IS_SQUAD_LEADER) !== 0,
+      squadId: 0,
+      battalionId: 0,
+      aiState: (flags & COMPACT_FLAG_IS_HARVESTING) !== 0 ? 'HARVEST' : '',
+      resourceType: cu.resourceType(),
+      cargoHeld: cu.cargoHeld(),
+      cargoCapacity: cu.cargoCapacity(),
+      carryingStolen: (flags & COMPACT_FLAG_CARRYING_STOLEN) !== 0,
+      visualPreset,
+    };
+  }
+
+  // 3. Compact Projectiles (inline 20 B structs)
+  const projLen = state.compactProjectilesLength();
+  const projectiles: SPAProjectileSnapshot[] = new Array(projLen);
+  for (let i = 0; i < projLen; i++) {
+    const cp = state.compactProjectiles(i, _compactProj)!;
+    const pos = cp.pos(_pos);
+    const vel = cp.vel(_vel);
+    projectiles[i] = {
+      id: '',
+      ownerId: '',
+      seatIndex: cp.seatIndex(),
+      projType: PROJ_KIND_STRINGS[cp.projKind()] || 'laser',
+      pos: { x: pos ? pos.x() : 0, y: pos ? pos.y() : 0 },
+      vel: { x: vel ? vel.x() : 0, y: vel ? vel.y() : 0 },
+    };
+  }
+
+  // 4. Incremental Env Objects: removals, newly spawned floaters, and moving poses
+  let envDirty = false;
+  const remLen = state.removedEnvIdsLength();
+  if (remLen > 0) {
+    for (let i = 0; i < remLen; i++) {
+      const id = state.removedEnvIds(i);
+      if (id !== null && cache.envById.delete(id)) {
+        envDirty = true;
+      }
+    }
+  }
+
+  if (state.envObjectsLength() > 0) {
+    const added = decodeEnvObjectsFromState(state);
+    for (let i = 0; i < added.length; i++) {
+      cache.envById.set(added[i].id, added[i]);
+    }
+    envDirty = true;
+  }
+
+  const poseLen = state.envPosesLength();
+  if (poseLen > 0) {
+    for (let i = 0; i < poseLen; i++) {
+      const ep = state.envPoses(i, _envPose)!;
+      const cached = cache.envById.get(ep.id());
+      if (!cached) continue;
+      const p = ep.pos(_pos);
+      const v = ep.vel(_vel);
+      const ox = p ? p.x() : cached.pos.x;
+      const oy = p ? p.y() : cached.pos.y;
+      const ovx = v ? v.x() : cached.vel.x;
+      const ovy = v ? v.y() : cached.vel.y;
+      const angle = ep.angle();
+      cached.pos.x = ox;
+      cached.pos.y = oy;
+      cached.vel.x = ovx;
+      cached.vel.y = ovy;
+      cached.angle = angle;
+
+      // Keep world-space component coordinates synchronized for moving objects (e.g., Singularity Rift rings)
+      const cosA = Math.cos(angle);
+      const sinA = Math.sin(angle);
+      const comps = cached.components;
+      for (let j = 0; j < comps.length; j++) {
+        const c = comps[j];
+        const ldx = c.localDx ?? 0;
+        const ldy = c.localDy ?? 0;
+        c.pos.x = ox + ldx * cosA - ldy * sinA;
+        c.pos.y = oy + ldx * sinA + ldy * cosA;
+        c.vel.x = ovx;
+        c.vel.y = ovy;
+      }
+      envDirty = true;
+    }
+  }
+
+  if (envDirty) {
+    cache.envArray = Array.from(cache.envById.values());
+    cache.envVersion++;
+  }
+
+  // 5. Sparse dynamic entities & events
+  const { cryoClouds, cargoDrops, events, commsEvents } = decodeSharedSparseVectors(state);
+
+  return {
+    tick: Number(state.tick()),
+    roomId: cache.roomId,
+    matchMode: cache.matchMode,
+    phase: state.phase(),
+    countdownTicks: state.countdownTicks(),
+    elapsedTicks: Number(state.elapsedTicks()),
+    winnerSeatIndex: state.winnerSeatIndex(),
+    winReason: state.winReason(),
+    arenaWidth: cache.arenaWidth,
+    arenaHeight: cache.arenaHeight,
+    maxResourceMeter: cache.maxResourceMeter,
+    maxActiveUnitsPerSeat: cache.maxActiveUnitsPerSeat,
+    mapId: cache.mapId,
+    matchTimeRemainingSec: state.matchTimeRemainingSec(),
+    hostSeatIndex: cache.hostSeatIndex,
+    roundNumber: cache.roundNumber,
+    allowInstantRematch: cache.allowInstantRematch,
+    cornerBaseMargin: cache.cornerBaseMargin,
+    campaignMissionId: cache.campaignMissionId,
+    skirmishMode: cache.skirmishMode,
+    units,
+    projectiles,
+    cryoClouds,
+    cargoDrops,
+    seats,
+    events,
+    commsEvents,
+    envObjects: cache.envArray,
+    envVersion: cache.envVersion,
+  };
+}
+
+function decodeFullServerState(
+  state: SPAServerState,
+  cache?: SPAClientStateCache
+): SPAServerStateSnapshot {
+  // 1. Units
+  const unitsLen = state.unitsLength();
+  const units: SPAUnitSnapshot[] = new Array(unitsLen);
+  for (let i = 0; i < unitsLen; i++) {
+    const u = state.units(i, _unit)!;
+    const pos = u.pos(_pos);
+    const vel = u.vel(_vel);
+    const sh = u.shields(_shields);
+    const hu = u.hull(_hull);
+
+    units[i] = {
+      id: u.id() || '',
+      unitType: u.unitType() || '',
+      ownerId: u.ownerId() || '',
+      seatIndex: u.seatIndex(),
+      isBase: u.isBase(),
+      unifiedVitals: u.unifiedVitals(),
+      isHarvester: u.isHarvester(),
+      isCommandShip: u.isCommandShip(),
+      pos: { x: pos ? pos.x() : 0, y: pos ? pos.y() : 0 },
+      vel: { x: vel ? vel.x() : 0, y: vel ? vel.y() : 0 },
+      angle: u.angle(),
+      shields: {
+        front: sh ? sh.front() : 0,
+        rear: sh ? sh.rear() : 0,
+        port: sh ? sh.port() : 0,
+        starboard: sh ? sh.starboard() : 0,
+      },
+      hull: {
+        front: hu ? hu.front() : 0,
+        rear: hu ? hu.rear() : 0,
+        port: hu ? hu.port() : 0,
+        starboard: hu ? hu.starboard() : 0,
+      },
+      unifiedShield: u.unifiedShield(),
+      unifiedHull: u.unifiedHull(),
+      shieldBase: u.shieldBase(),
+      hullBase: u.hullBase(),
+      isFiring: u.isFiring(),
+      isStealthed: u.isStealthed(),
+      isSquadLeader: u.isSquadLeader(),
+      squadId: u.squadId(),
+      battalionId: u.battalionId(),
+      aiState: u.aiState() || '',
+      resourceType: u.resourceType(),
+      cargoHeld: u.cargoHeld(),
+      cargoCapacity: u.cargoCapacity(),
+      carryingStolen: u.carryingStolen(),
+      visualPreset: u.visualPreset() || '',
+    };
+  }
+
+  // 2. Projectiles
+  const projLen = state.projectilesLength();
+  const projectiles: SPAProjectileSnapshot[] = new Array(projLen);
+  for (let i = 0; i < projLen; i++) {
+    const p = state.projectiles(i, _proj)!;
+    const pos = p.pos(_pos);
+    const vel = p.vel(_vel);
+
+    projectiles[i] = {
+      id: p.id() || '',
+      ownerId: p.ownerId() || '',
+      seatIndex: p.seatIndex(),
+      projType: p.projType() || 'laser',
+      pos: { x: pos ? pos.x() : 0, y: pos ? pos.y() : 0 },
+      vel: { x: vel ? vel.x() : 0, y: vel ? vel.y() : 0 },
+    };
+  }
+
+  // 3. Sparse vectors
+  const { cryoClouds, cargoDrops, events, commsEvents } = decodeSharedSparseVectors(state);
+
+  // 4. Seats
+  const seatsLen = state.seatsLength();
+  const seats: SPASeatSnapshot[] = new Array(seatsLen);
+  for (let i = 0; i < seatsLen; i++) {
+    const s = state.seats(i, _seat)!;
+    const anchor = s.anchorPos(_pos);
+    seats[i] = {
+      seatIndex: s.seatIndex(),
+      kind: s.kind(),
+      occupied: s.occupied(),
+      playerId: s.playerId(),
+      username: s.username() || '',
+      aiDifficulty: s.aiDifficulty(),
+      aiPresetKey: s.aiPresetKey() || '',
+      loadoutSlot: s.loadoutSlot(),
+      loadoutName: s.loadoutName() || '',
+      resourceCurrent: s.resourceCurrent(),
+      resourceMax: s.resourceMax(),
+      inTransitCargo: s.inTransitCargo(),
+      baseShield: s.baseShield(),
+      baseShieldMax: s.baseShieldMax(),
+      baseHull: s.baseHull(),
+      baseHullMax: s.baseHullMax(),
+      baseAlive: s.baseAlive(),
+      eliminated: s.eliminated(),
+      eliminationReason: s.eliminationReason(),
+      activeUnitCount: s.activeUnitCount(),
+      activeHarvesterCount: s.activeHarvesterCount(),
+      minDeployCost: s.minDeployCost(),
+      totalHarvested: s.totalHarvested(),
+      totalStolen: s.totalStolen(),
+      kills: s.kills(),
+      losses: s.losses(),
+      aiCommanderId: s.aiCommanderId(),
+      seriesWins: s.seriesWins(),
+      characterId: s.characterId(),
+      anchorPos: { x: anchor ? anchor.x() : 0, y: anchor ? anchor.y() : 0 },
+      anchorAvailable: s.anchorAvailable(),
+      baseVisualPreset: s.baseVisualPreset() || '',
+      flagshipNavMode: s.flagshipNavMode(),
+    };
+  }
+
+  // 5. Universal EnvObjects & nested EnvComponents
+  const envObjects = decodeEnvObjectsFromState(state);
+
+  const roomId = state.roomId() || '';
+  const matchMode = state.matchMode() || 'pve';
+  const arenaWidth = state.arenaWidth();
+  const arenaHeight = state.arenaHeight();
+  const maxResourceMeter = state.maxResourceMeter();
+  const maxActiveUnitsPerSeat = state.maxActiveUnitsPerSeat();
+  const mapId = state.mapId();
+  const hostSeatIndex = state.hostSeatIndex();
+  const roundNumber = state.roundNumber();
+  const allowInstantRematch = state.allowInstantRematch();
+  const cornerBaseMargin = state.cornerBaseMargin() || 175;
+  const campaignMissionId = state.campaignMissionId() || 0;
+  const skirmishMode = state.skirmishMode();
+
+  let envVersion: number | undefined;
+  if (cache) {
+    cache.hasFullSync = true;
+    cache.roomId = roomId;
+    cache.matchMode = matchMode;
+    cache.arenaWidth = arenaWidth;
+    cache.arenaHeight = arenaHeight;
+    cache.maxResourceMeter = maxResourceMeter;
+    cache.maxActiveUnitsPerSeat = maxActiveUnitsPerSeat;
+    cache.mapId = mapId;
+    cache.hostSeatIndex = hostSeatIndex;
+    cache.roundNumber = roundNumber;
+    cache.allowInstantRematch = allowInstantRematch;
+    cache.cornerBaseMargin = cornerBaseMargin;
+    cache.campaignMissionId = campaignMissionId;
+    cache.skirmishMode = skirmishMode;
+
+    const utLen = state.unitTypeTableLength();
+    if (utLen > 0) {
+      const table: string[] = new Array(utLen);
+      for (let i = 0; i < utLen; i++) {
+        table[i] = state.unitTypeTable(i) || '';
+      }
+      cache.unitTypeTable = table;
+    }
+
+    cache.seats = seats;
+    cache.envById.clear();
+    for (let i = 0; i < envObjects.length; i++) {
+      cache.envById.set(envObjects[i].id, envObjects[i]);
+    }
+    cache.envArray = envObjects;
+    cache.envVersion++;
+    envVersion = cache.envVersion;
+  }
+
+  return {
+    tick: Number(state.tick()),
+    roomId,
+    matchMode,
+    phase: state.phase(),
+    countdownTicks: state.countdownTicks(),
+    elapsedTicks: Number(state.elapsedTicks()),
+    winnerSeatIndex: state.winnerSeatIndex(),
+    winReason: state.winReason(),
+    arenaWidth,
+    arenaHeight,
+    maxResourceMeter,
+    maxActiveUnitsPerSeat,
+    mapId,
+    matchTimeRemainingSec: state.matchTimeRemainingSec(),
+    hostSeatIndex,
+    roundNumber,
+    allowInstantRematch,
+    cornerBaseMargin,
+    campaignMissionId,
+    skirmishMode,
+    units,
+    projectiles,
+    cryoClouds,
+    cargoDrops,
+    seats,
+    events,
+    commsEvents,
+    envObjects,
+    envVersion,
+  };
 }
 
 export function encodeSPAClientAction(

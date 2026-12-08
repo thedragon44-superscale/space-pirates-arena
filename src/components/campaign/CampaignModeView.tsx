@@ -102,6 +102,8 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
   const [defeatOverlayOpen, setDefeatOverlayOpen] = useState<boolean>(false);
   const [rulesModalOpen, setRulesModalOpen] = useState<boolean>(false);
   const [pauseMenuOpen, setPauseMenuOpen] = useState<boolean>(false);
+  const [recentDeploySlot, setRecentDeploySlot] = useState<number | null>(null);
+  const deployPulseTimerRef = useRef<number | null>(null);
   const matchDialogueEnabled = useSettingsStore((s) => s.matchDialogueEnabled);
   const setSetting = useSettingsStore((s) => s.setSetting);
 
@@ -348,10 +350,26 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
     (compId: number) => {
       spAudio.unlock();
       spAudio.playDeployUnit(4, 1);
+      setRecentDeploySlot(compId);
+      if (deployPulseTimerRef.current !== null) {
+        window.clearTimeout(deployPulseTimerRef.current);
+      }
+      deployPulseTimerRef.current = window.setTimeout(() => {
+        deployPulseTimerRef.current = null;
+        setRecentDeploySlot(null);
+      }, 220);
       deploySquad(compId);
     },
     [deploySquad]
   );
+
+  useEffect(() => {
+    return () => {
+      if (deployPulseTimerRef.current !== null) {
+        window.clearTimeout(deployPulseTimerRef.current);
+      }
+    };
+  }, []);
 
   if (loading) {
     return (
@@ -624,6 +642,7 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
           status={status}
           hud={hud}
           mySeat={mySeat}
+          latestStateRef={latestStateRef}
           config={config}
           activeLoadout={activeLoadout}
           isPaused={pauseMenuOpen}
@@ -644,6 +663,7 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
           activeLoadout={activeLoadout}
           missionLabel={`M0${currentMission.missionOrder} · ${currentMission.title}`}
           onDeploySquad={handleDeploySquadWithAudio}
+          recentDeploySlot={recentDeploySlot}
           onOpenRules={() => setRulesModalOpen(true)}
           onOpenMenu={() => setPauseMenuOpen((prev) => !prev)}
         />

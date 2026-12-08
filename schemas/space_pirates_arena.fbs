@@ -119,6 +119,18 @@ enum EnvComponentKind : ubyte {
   CometCore = 11
 }
 
+enum SnapshotKind : ubyte {
+  Full = 0,
+  Delta = 1
+}
+
+enum ProjKind : ubyte {
+  Laser = 0,
+  Torpedo = 1,
+  Cryo = 2,
+  Railgun = 3
+}
+
 // --- SHARED STRUCTS ---
 
 struct Vec2 {
@@ -138,6 +150,58 @@ struct Hull {
   rear: float;
   port: float;
   starboard: float;
+}
+
+// Compact inline structs for lean per-tick combat delta frames (zero vtables, zero strings)
+
+struct SPACompactUnit {
+  id: uint;
+  unit_type_idx: ushort;
+  flags: ushort;           // bit0:is_base, bit1:unified_vitals, bit2:is_harvester, bit3:is_command_ship, bit4:is_firing, bit5:is_stealthed, bit6:is_squad_leader, bit7:carrying_stolen, bit8:is_harvesting
+  seat_index: byte;
+  resource_type: ResourceType;
+  shield_pct_bp: ushort;   // 0..10000 (0.00%..100.00%), 65535 = no shield pool
+  hull_pct_bp: ushort;     // 0..10000 (0.00%..100.00%)
+  cargo_capacity: ushort;
+  pos: Vec2;
+  vel: Vec2;
+  angle: float;
+  cargo_held: int;
+}
+
+struct SPACompactProjectile {
+  seat_index: byte;
+  proj_kind: ProjKind;
+  pad0: ushort;
+  pos: Vec2;
+  vel: Vec2;
+}
+
+struct SPAEnvPose {
+  id: uint;
+  pos: Vec2;
+  vel: Vec2;
+  angle: float;
+}
+
+struct SPACompactSeat {
+  seat_index: byte;
+  base_alive: bool;
+  eliminated: bool;
+  elimination_reason: EliminationReason;
+  flagship_nav_mode: FlagshipNavMode;
+  pad0: ubyte;
+  active_unit_count: ushort;
+  active_harvester_count: ushort;
+  kills: ushort;
+  losses: ushort;
+  series_wins: ushort;
+  resource_current: int;
+  in_transit_cargo: int;
+  base_shield: float;
+  base_hull: float;
+  total_harvested: int;
+  total_stolen: int;
 }
 
 // --- DOWNSTREAM: SERVER STATE (60Hz Binary Broadcast) ---
@@ -217,6 +281,8 @@ table SPAEnvComponent {
   is_node: bool;
   resource_type: ResourceType;
   color_hex: string;
+  local_dx: float;
+  local_dy: float;
 }
 
 table SPAEnvObject {
@@ -331,6 +397,13 @@ table SPAServerState {
   comms_events: [SPACommsEvent];
   campaign_mission_id: int;
   skirmish_mode: SkirmishMode;
+  snapshot_kind: SnapshotKind;
+  unit_type_table: [string];
+  compact_units: [SPACompactUnit];
+  compact_projectiles: [SPACompactProjectile];
+  compact_seats: [SPACompactSeat];
+  env_poses: [SPAEnvPose];
+  removed_env_ids: [uint];
 }
 
 // --- UPSTREAM: CLIENT ACTIONS (Binary WebSocket Messages) ---
