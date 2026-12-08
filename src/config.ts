@@ -1,24 +1,32 @@
 // src/config.ts
 // Runtime-configurable server endpoints with build-time Vite .env fallbacks.
-// Allows a compiled Tauri desktop executable to switch between Raspberry Pi,
-// local dev, or any custom LAN/WAN backend URL without recompiling.
+// Admin/dev builds can switch between the Live Server, Raspberry Pi, local dev,
+// or any custom LAN/WAN backend URL without recompiling.
+// Player-only builds (__ENABLE_ADMIN_TOOLS__ === false) are locked strictly to
+// https://spa.streetcode101.com.
 
 const STORAGE_KEY = 'spa_server_api_base_url';
 
-export const DEFAULT_SERVER_HOST =
-  (import.meta.env.VITE_SERVER_HOST as string | undefined) || 'streetcode101.local';
-export const DEFAULT_SERVER_PORT =
-  (import.meta.env.VITE_SERVER_PORT as string | undefined) || '8080';
+export const PLAYER_LOCKED_API_BASE_URL = 'https://spa.streetcode101.com';
+export const IS_SERVER_ENDPOINT_LOCKED = !__ENABLE_ADMIN_TOOLS__;
 
-export const DEFAULT_API_BASE_URL = normalizeApiBaseUrl(
-  (import.meta.env.VITE_API_BASE_URL as string | undefined) ||
-    `http://${DEFAULT_SERVER_HOST}:${DEFAULT_SERVER_PORT}`
-);
+export const DEFAULT_SERVER_HOST = __ENABLE_ADMIN_TOOLS__
+  ? (import.meta.env.VITE_SERVER_HOST as string | undefined) || 'streetcode101.local'
+  : 'spa.streetcode101.com';
+export const DEFAULT_SERVER_PORT = __ENABLE_ADMIN_TOOLS__
+  ? (import.meta.env.VITE_SERVER_PORT as string | undefined) || '8080'
+  : '443';
 
-const EXPLICIT_DEFAULT_WS_BASE_URL = (import.meta.env.VITE_WS_BASE_URL as string | undefined)?.replace(
-  /\/+$/,
-  ''
-);
+export const DEFAULT_API_BASE_URL = __ENABLE_ADMIN_TOOLS__
+  ? normalizeApiBaseUrl(
+      (import.meta.env.VITE_API_BASE_URL as string | undefined) ||
+        `http://${DEFAULT_SERVER_HOST}:${DEFAULT_SERVER_PORT}`
+    )
+  : PLAYER_LOCKED_API_BASE_URL;
+
+const EXPLICIT_DEFAULT_WS_BASE_URL = __ENABLE_ADMIN_TOOLS__
+  ? (import.meta.env.VITE_WS_BASE_URL as string | undefined)?.replace(/\/+$/, '')
+  : undefined;
 
 export interface ServerPreset {
   id: string;
@@ -27,20 +35,30 @@ export interface ServerPreset {
   description: string;
 }
 
-export const SERVER_PRESETS: readonly ServerPreset[] = [
-  {
-    id: 'pi',
-    label: 'Raspberry Pi',
-    apiBaseUrl: 'http://streetcode101.local:8080',
-    description: 'Pi 5 LAN host (streetcode101.local:8080)',
-  },
-  {
-    id: 'local',
-    label: 'Local Dev',
-    apiBaseUrl: 'http://127.0.0.1:8080',
-    description: 'Local machine backend (127.0.0.1:8080)',
-  },
-] as const;
+const LIVE_SERVER_PRESET: ServerPreset = {
+  id: 'live',
+  label: 'Live Server',
+  apiBaseUrl: PLAYER_LOCKED_API_BASE_URL,
+  description: 'Official public host (spa.streetcode101.com)',
+};
+
+export const SERVER_PRESETS: readonly ServerPreset[] = __ENABLE_ADMIN_TOOLS__
+  ? ([
+      LIVE_SERVER_PRESET,
+      {
+        id: 'pi',
+        label: 'Raspberry Pi',
+        apiBaseUrl: 'http://streetcode101.local:8080',
+        description: 'Pi 5 LAN host (streetcode101.local:8080)',
+      },
+      {
+        id: 'local',
+        label: 'Local Dev',
+        apiBaseUrl: 'http://127.0.0.1:8080',
+        description: 'Local machine backend (127.0.0.1:8080)',
+      },
+    ] as const)
+  : ([LIVE_SERVER_PRESET] as const);
 
 const listeners = new Set<() => void>();
 
@@ -68,6 +86,7 @@ export function deriveWsBaseUrl(apiBaseUrl: string): string {
 }
 
 function readStoredOverride(): string | null {
+  if (IS_SERVER_ENDPOINT_LOCKED) return null;
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return null;
@@ -79,14 +98,19 @@ function readStoredOverride(): string | null {
 }
 
 export function hasCustomServerUrl(): boolean {
+  if (IS_SERVER_ENDPOINT_LOCKED) return false;
   return readStoredOverride() !== null;
 }
 
 export function getApiBaseUrl(): string {
+  if (IS_SERVER_ENDPOINT_LOCKED) return PLAYER_LOCKED_API_BASE_URL;
   return readStoredOverride() || DEFAULT_API_BASE_URL;
 }
 
 export function getWsBaseUrl(): string {
+  if (IS_SERVER_ENDPOINT_LOCKED) {
+    return deriveWsBaseUrl(PLAYER_LOCKED_API_BASE_URL);
+  }
   const override = readStoredOverride();
   if (override) {
     return deriveWsBaseUrl(override);
@@ -98,6 +122,9 @@ export function getWsBaseUrl(): string {
 }
 
 export function setConfiguredServerUrl(rawInput: string): string {
+  if (IS_SERVER_ENDPOINT_LOCKED) {
+    return PLAYER_LOCKED_API_BASE_URL;
+  }
   const normalized = normalizeApiBaseUrl(rawInput);
   if (!normalized) {
     throw new Error('Server URL cannot be empty');
@@ -109,7 +136,7 @@ export function setConfiguredServerUrl(rawInput: string): string {
       throw new Error('Missing hostname');
     }
   } catch {
-    throw new Error('Invalid server URL (example: http://streetcode101.local:8080)');
+    throw new Error('Invalid server URL (example: https://spa.streetcode101.com)');
   }
 
   try {
@@ -122,6 +149,9 @@ export function setConfiguredServerUrl(rawInput: string): string {
 }
 
 export function resetConfiguredServerUrl(): string {
+  if (IS_SERVER_ENDPOINT_LOCKED) {
+    return PLAYER_LOCKED_API_BASE_URL;
+  }
   try {
     localStorage.removeItem(STORAGE_KEY);
   } catch {

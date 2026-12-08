@@ -1,8 +1,9 @@
 // src/components/system/ServerEndpointPicker.tsx
-// Runtime server endpoint selector allowing compiled desktop clients to target
-// Raspberry Pi, Local Dev, or any custom HTTP/HTTPS backend URL without rebuilding.
+// Runtime server endpoint selector allowing admin/dev clients to target the
+// Live Server, Raspberry Pi, Local Dev, or any custom HTTP/HTTPS backend URL.
+// Player-only builds render a locked read-only uplink display.
 import React, { useEffect, useState } from 'react';
-import { Check, RefreshCw } from 'lucide-react';
+import { Check, Lock, RefreshCw } from 'lucide-react';
 import { deriveWsBaseUrl } from '../../config';
 import { useServerConfig } from '../../hooks/useServerConfig';
 import { Button } from '@/components/ui/button';
@@ -27,6 +28,7 @@ export const ServerEndpointPicker: React.FC<ServerEndpointPickerProps> = ({
     wsBaseUrl,
     defaultApiBaseUrl,
     isCustom,
+    isLocked,
     presets,
     setServerUrl,
     resetServerUrl,
@@ -39,6 +41,37 @@ export const ServerEndpointPicker: React.FC<ServerEndpointPickerProps> = ({
   useEffect(() => {
     setDraft(apiBaseUrl);
   }, [apiBaseUrl]);
+
+  if (!__ENABLE_ADMIN_TOOLS__ || isLocked) {
+    return (
+      <div className={`flex flex-col ${compact ? 'gap-2' : 'gap-2.5'}`}>
+        <div
+          className={`rounded-none border bg-cyan-500/12 border-cyan-400/50 text-white ${
+            compact ? 'px-2.5 py-2' : 'px-3.5 py-2.5'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-display text-xs font-bold uppercase tracking-wider text-cyan-200">
+              Live Server
+            </span>
+            <span className="inline-flex items-center gap-1 text-[10px] font-mono uppercase tracking-wider text-emerald-300 shrink-0">
+              <Lock className="size-3" />
+              <span>Official</span>
+            </span>
+          </div>
+          <div className="text-[11px] font-mono text-slate-200 truncate mt-0.5">
+            {apiBaseUrl}
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono">
+          <span className="text-slate-400 truncate">
+            WS: <span className="text-emerald-300/90">{wsBaseUrl}</span>
+          </span>
+          <span className="text-slate-500">Locked to official server</span>
+        </div>
+      </div>
+    );
+  }
 
   const applyUrl = (raw: string) => {
     setError(null);
@@ -66,17 +99,24 @@ export const ServerEndpointPicker: React.FC<ServerEndpointPickerProps> = ({
   return (
     <div className={`flex flex-col ${compact ? 'gap-2' : 'gap-3'}`}>
       {/* Quick Presets */}
-      <div className="grid grid-cols-2 gap-2">
-        {presets.map((preset) => {
+      <div
+        className={
+          compact
+            ? 'grid grid-cols-2 gap-2'
+            : 'grid grid-cols-1 sm:grid-cols-3 gap-2'
+        }
+      >
+        {presets.map((preset, index) => {
           const active = apiBaseUrl === preset.apiBaseUrl;
+          const spanFullCompact = compact && presets.length % 2 === 1 && index === 0;
           return (
             <button
               key={preset.id}
               type="button"
               onClick={() => applyUrl(preset.apiBaseUrl)}
               className={`text-left rounded-none border transition-all cursor-pointer ${
-                compact ? 'px-2.5 py-2' : 'px-3.5 py-2.5'
-              } ${
+                spanFullCompact ? 'col-span-2 ' : ''
+              }${compact ? 'px-2.5 py-2' : 'px-3.5 py-2.5'} ${
                 active
                   ? 'bg-cyan-500/16 border-cyan-400/70 text-white shadow-[0_0_16px_rgba(34,211,238,0.16)]'
                   : 'bg-white/[0.025] border-white/[0.1] text-slate-300 hover:border-white/25'
@@ -112,7 +152,7 @@ export const ServerEndpointPicker: React.FC<ServerEndpointPickerProps> = ({
               applyUrl(draft);
             }
           }}
-          placeholder="http://streetcode101.local:8080"
+          placeholder="https://spa.streetcode101.com"
           aria-label="Backend server URL"
           className="flex-1 min-w-0 h-8 bg-[#040814]/90 border-white/12 text-slate-100 placeholder:text-slate-600 text-xs font-mono"
         />

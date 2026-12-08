@@ -1,6 +1,6 @@
 [package]
 name = "space-pirates-arena"
-version = "0.1.2"
+version = "0.1.3"
 description = "Space Pirate's Arena Standalone Desktop Client"
 authors = ["Fleet's Mercy"]
 edition = "2021"

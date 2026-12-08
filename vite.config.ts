@@ -7,8 +7,9 @@ const host = process.env.TAURI_DEV_HOST;
 
 // https://vite.dev/config/
 export default defineConfig(({ command }) => {
-  // Admin authoring tools (Campaign Builder, Map Builder, SPA Admin) are included in dev
-  // and explicit admin builds (VITE_ENABLE_ADMIN_TOOLS=true), and stripped from player builds.
+  // Admin authoring tools (Campaign Builder, SPA Admin) and multi-server endpoint switching
+  // are included in dev and explicit admin builds (VITE_ENABLE_ADMIN_TOOLS=true), and stripped
+  // from player builds. Arena, Campaign, Dev Tools, and Map Builder remain in player builds.
   const rawAdminFlag = process.env.VITE_ENABLE_ADMIN_TOOLS;
   const enableAdminTools =
     rawAdminFlag !== undefined

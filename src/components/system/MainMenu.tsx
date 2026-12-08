@@ -33,7 +33,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   onOpenMapBuilder,
 }) => {
   const rendererMode = useSettingsStore((s) => s.rendererMode);
-  const { apiBaseUrl } = useServerConfig();
+  const { apiBaseUrl, isLocked } = useServerConfig();
   const isAdmin = player.role === 'house_admin';
   const showStudioTools = __ENABLE_ADMIN_TOOLS__ && isAdmin;
 
@@ -139,7 +139,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               {/* PRIMARY PLAYABLE MODES & STUDIO TOOLS DOCK */}
               <section
                 className={`grid grid-cols-1 gap-4 ${
-                  showStudioTools ? 'md:grid-cols-2 lg:grid-cols-4' : 'md:grid-cols-2'
+                  showStudioTools ? 'md:grid-cols-2 lg:grid-cols-4' : 'md:grid-cols-3'
                 }`}
               >
                 {/* 5-Mission Open Beta Campaign */}
@@ -181,77 +181,75 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                   </div>
                 </button>
 
-                {/* Universal Map Builder (Studio Compile Only) */}
-                {__ENABLE_ADMIN_TOOLS__ && (
-                  <div
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => onOpenMapBuilder('composer')}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        onOpenMapBuilder('composer');
-                      }
-                    }}
-                    className="group relative overflow-hidden text-left bg-[#070c18] border border-white/[0.12] rounded-none p-5 flex flex-col justify-between gap-4 cursor-pointer transition-colors duration-200 hover:-translate-y-0.5 hover:border-sky-400/55 hover:bg-[#0d1428] hover:shadow-md"
-                  >
-                    <div className="pointer-events-none absolute top-0 left-0 right-0 h-[1px] bg-gradient-to-r from-sky-400/60 via-indigo-400/25 to-transparent opacity-70 group-hover:opacity-100 transition-opacity" />
+                {/* Universal Map Builder (Available in Player & Admin Builds) */}
+                <div
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => onOpenMapBuilder('composer')}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      onOpenMapBuilder('composer');
+                    }
+                  }}
+                  className="group relative overflow-hidden text-left bg-[#070c18] border border-white/[0.12] rounded-none p-5 flex flex-col justify-between gap-4 cursor-pointer transition-colors duration-200 hover:-translate-y-0.5 hover:border-sky-400/55 hover:bg-[#0d1428] hover:shadow-md"
+                >
+                  <div className="pointer-events-none absolute top-0 left-0 right-0 h-[1px] bg-gradient-to-r from-sky-400/60 via-indigo-400/25 to-transparent opacity-70 group-hover:opacity-100 transition-opacity" />
 
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="size-10 rounded-none bg-sky-500/12 border border-sky-400/35 text-sky-300 flex items-center justify-center shrink-0">
-                        <Orbit className="size-5" />
-                      </div>
-                      <div className="relative w-12 h-12 flex items-center justify-center">
-                        <div className="absolute inset-0 rounded-full border border-sky-400/25 group-hover:scale-110 transition-transform duration-500" />
-                        <div className="absolute inset-2 rounded-full border border-dashed border-indigo-300/35" />
-                        <div className="w-3.5 h-3.5 rounded-full bg-gradient-to-br from-sky-300 to-indigo-500 shadow-[0_0_14px_rgba(56,189,248,0.65)]" />
-                      </div>
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="size-10 rounded-none bg-sky-500/12 border border-sky-400/35 text-sky-300 flex items-center justify-center shrink-0">
+                      <Orbit className="size-5" />
                     </div>
-
-                    <div>
-                      <div className="text-[10px] font-mono uppercase tracking-[0.16em] text-sky-300/85 mb-1">
-                        2-Tab Authoring Studio
-                      </div>
-                      <h3 className="font-display text-xl font-bold uppercase tracking-[0.06em] text-white">
-                        Universal Map Builder
-                      </h3>
-                      <p className="text-xs text-slate-400 leading-relaxed mt-1.5">
-                        Design multi-part celestial object blueprints with orbital moons and compose
-                        PostgreSQL-backed Arena battle sectors.
-                      </p>
-                    </div>
-
-                    <div className="pt-3 border-t border-white/[0.07] flex items-center justify-between gap-2 text-xs font-display font-bold uppercase tracking-[0.1em]">
-                      <div className="flex items-center gap-1.5">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="xs"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onOpenMapBuilder('blueprints');
-                          }}
-                          className="h-6 bg-amber-500/14 hover:bg-amber-500/26 border-amber-400/35 text-amber-300 text-[10px] font-mono uppercase cursor-pointer"
-                        >
-                          Blueprints
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="xs"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onOpenMapBuilder('composer');
-                          }}
-                          className="h-6 bg-sky-500/14 hover:bg-sky-500/26 border-sky-400/35 text-sky-200 text-[10px] font-mono uppercase cursor-pointer"
-                        >
-                          Composer
-                        </Button>
-                      </div>
-                      <ArrowRight className="size-4 text-sky-300 transition-transform group-hover:translate-x-1" />
+                    <div className="relative w-12 h-12 flex items-center justify-center">
+                      <div className="absolute inset-0 rounded-full border border-sky-400/25 group-hover:scale-110 transition-transform duration-500" />
+                      <div className="absolute inset-2 rounded-full border border-dashed border-indigo-300/35" />
+                      <div className="w-3.5 h-3.5 rounded-full bg-gradient-to-br from-sky-300 to-indigo-500 shadow-[0_0_14px_rgba(56,189,248,0.65)]" />
                     </div>
                   </div>
-                )}
+
+                  <div>
+                    <div className="text-[10px] font-mono uppercase tracking-[0.16em] text-sky-300/85 mb-1">
+                      2-Tab Authoring Studio
+                    </div>
+                    <h3 className="font-display text-xl font-bold uppercase tracking-[0.06em] text-white">
+                      Universal Map Builder
+                    </h3>
+                    <p className="text-xs text-slate-400 leading-relaxed mt-1.5">
+                      Design multi-part celestial object blueprints with orbital moons and compose
+                      PostgreSQL-backed Arena battle sectors.
+                    </p>
+                  </div>
+
+                  <div className="pt-3 border-t border-white/[0.07] flex items-center justify-between gap-2 text-xs font-display font-bold uppercase tracking-[0.1em]">
+                    <div className="flex items-center gap-1.5">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="xs"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onOpenMapBuilder('blueprints');
+                        }}
+                        className="h-6 bg-amber-500/14 hover:bg-amber-500/26 border-amber-400/35 text-amber-300 text-[10px] font-mono uppercase cursor-pointer"
+                      >
+                        Blueprints
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="xs"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onOpenMapBuilder('composer');
+                        }}
+                        className="h-6 bg-sky-500/14 hover:bg-sky-500/26 border-sky-400/35 text-sky-200 text-[10px] font-mono uppercase cursor-pointer"
+                      >
+                        Composer
+                      </Button>
+                    </div>
+                    <ArrowRight className="size-4 text-sky-300 transition-transform group-hover:translate-x-1" />
+                  </div>
+                </div>
 
                 {/* Campaign & Narrative Builder (Admin Compile Only) */}
                 {showStudioTools && (
@@ -363,8 +361,9 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                       Developer Tuning
                     </h3>
                     <p className="text-xs text-slate-400 leading-relaxed mt-1.5">
-                      Configure runtime Raspberry Pi / local server endpoint, WebGL2 shaders, HDR
-                      bloom, DPR scaling, interpolation delay, and debug overlays.
+                      {__ENABLE_ADMIN_TOOLS__ && !isLocked
+                        ? 'Configure runtime live / Raspberry Pi / local server endpoint, WebGL2 shaders, HDR bloom, DPR scaling, interpolation delay, and debug overlays.'
+                        : 'Configure WebGL2 shaders, HDR bloom, DPR scaling, interpolation delay, and debug overlays.'}
                     </p>
                   </div>
 

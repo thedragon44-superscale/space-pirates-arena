@@ -20,7 +20,7 @@ interface LoginScreenProps {
 }
 
 export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
-  const { apiBaseUrl } = useServerConfig();
+  const { apiBaseUrl, isLocked } = useServerConfig();
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -237,19 +237,25 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
                     {apiBaseUrl.replace(/^https?:\/\//, '')}
                   </strong>
                 </span>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="xs"
-                  onClick={() => setServerEditorOpen((prev) => !prev)}
-                  className="bg-[#070414]/45 hover:bg-fuchsia-500/25 border-cyan-300/30 hover:border-fuchsia-400/60 text-cyan-200 hover:text-white cursor-pointer shrink-0"
-                >
-                  <SlidersHorizontal className="size-3" />
-                  <span>{serverEditorOpen ? 'Hide Server' : 'Change Server'}</span>
-                </Button>
+                {__ENABLE_ADMIN_TOOLS__ && !isLocked ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="xs"
+                    onClick={() => setServerEditorOpen((prev) => !prev)}
+                    className="bg-[#070414]/45 hover:bg-fuchsia-500/25 border-cyan-300/30 hover:border-fuchsia-400/60 text-cyan-200 hover:text-white cursor-pointer shrink-0"
+                  >
+                    <SlidersHorizontal className="size-3" />
+                    <span>{serverEditorOpen ? 'Hide Server' : 'Change Server'}</span>
+                  </Button>
+                ) : (
+                  <span className="text-[10px] font-mono uppercase tracking-[0.14em] text-emerald-300/90 shrink-0">
+                    Official
+                  </span>
+                )}
               </div>
 
-              {serverEditorOpen && (
+              {__ENABLE_ADMIN_TOOLS__ && !isLocked && serverEditorOpen && (
                 <div className="p-3 rounded-none bg-[#070414]/78 backdrop-blur-md border border-fuchsia-400/35">
                   <ServerEndpointPicker
                     compact

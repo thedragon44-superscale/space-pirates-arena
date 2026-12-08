@@ -343,8 +343,9 @@ export const DeveloperSettingsDashboard: React.FC<DeveloperSettingsProps> = ({
                       Backend Server Uplink
                     </h2>
                     <p className="text-xs text-slate-400 mt-1">
-                      Point this client at your Raspberry Pi, local dev server, or custom LAN/WAN
-                      host at runtime.
+                      {__ENABLE_ADMIN_TOOLS__
+                        ? 'Point this client at the live server, your Raspberry Pi, local dev server, or a custom LAN/WAN host at runtime.'
+                        : "Connected to the official Space Pirate's Arena live server."}
                     </p>
                   </div>
                   <ServerEndpointPicker />

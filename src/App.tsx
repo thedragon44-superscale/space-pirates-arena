@@ -1,7 +1,8 @@
 // src/App.tsx
 // Standalone Space Pirate's Arena Desktop / Web Client Entry
-// Admin authoring tools (Campaign Builder, Map Builder, SPA Admin) are strictly gated behind
+// Admin authoring tools (Campaign Builder, SPA Admin) are strictly gated behind
 // compile-time __ENABLE_ADMIN_TOOLS__ so player builds tree-shake and exclude them completely.
+// Arena, Campaign, Developer Tools, and Universal Map Builder are available in all builds.
 import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -57,13 +58,11 @@ const LazyCampaignBuilderStudio = __ENABLE_ADMIN_TOOLS__
     )
   : null;
 
-const LazyUniversalMapBuilder = __ENABLE_ADMIN_TOOLS__
-  ? React.lazy(() =>
-      import('./components/mapBuilder/UniversalMapBuilder').then((m) => ({
-        default: m.UniversalMapBuilder,
-      }))
-    )
-  : null;
+const LazyUniversalMapBuilder = React.lazy(() =>
+  import('./components/mapBuilder/UniversalMapBuilder').then((m) => ({
+    default: m.UniversalMapBuilder,
+  }))
+);
 
 const StudioFallback = (
   <div className="h-full w-full bg-[#050811] text-amber-300 font-mono text-sm flex items-center justify-center">
@@ -170,7 +169,6 @@ export default function App() {
   };
 
   const openMapBuilder = (tab: MapBuilderTab = 'composer') => {
-    if (!__ENABLE_ADMIN_TOOLS__) return;
     setMapBuilderInitialTab(tab);
     setView('universal-map-builder');
   };
@@ -354,14 +352,10 @@ export default function App() {
                 setArenaOverlay(null);
                 setView('main-menu');
               }}
-              onOpenMapBuilder={
-                __ENABLE_ADMIN_TOOLS__
-                  ? () => {
-                      setMapBuilderInitialTab('composer');
-                      setArenaOverlay('universal-map-builder');
-                    }
-                  : undefined
-              }
+              onOpenMapBuilder={() => {
+                setMapBuilderInitialTab('composer');
+                setArenaOverlay('universal-map-builder');
+              }}
               onOpenAdmin={
                 __ENABLE_ADMIN_TOOLS__ && player.role === 'house_admin'
                   ? () => setArenaOverlay('spa-admin')
@@ -371,17 +365,15 @@ export default function App() {
             />
           </div>
 
-          {__ENABLE_ADMIN_TOOLS__ &&
-            arenaOverlay === 'universal-map-builder' &&
-            LazyUniversalMapBuilder && (
-              <Suspense fallback={StudioFallback}>
-                <LazyUniversalMapBuilder
-                  initialTab={mapBuilderInitialTab}
-                  onExit={() => closeArenaOverlay(true)}
-                  onMapsChanged={() => setArenaRefreshNonce((n) => n + 1)}
-                />
-              </Suspense>
-            )}
+          {arenaOverlay === 'universal-map-builder' && (
+            <Suspense fallback={StudioFallback}>
+              <LazyUniversalMapBuilder
+                initialTab={mapBuilderInitialTab}
+                onExit={() => closeArenaOverlay(true)}
+                onMapsChanged={() => setArenaRefreshNonce((n) => n + 1)}
+              />
+            </Suspense>
+          )}
 
           {__ENABLE_ADMIN_TOOLS__ && arenaOverlay === 'spa-admin' && LazySPAAdminDashboard && (
             <Suspense fallback={StudioFallback}>
@@ -403,7 +395,7 @@ export default function App() {
       );
     }
 
-    if (__ENABLE_ADMIN_TOOLS__ && view === 'universal-map-builder' && LazyUniversalMapBuilder) {
+    if (view === 'universal-map-builder') {
       return (
         <Suspense fallback={StudioFallback}>
           <LazyUniversalMapBuilder
