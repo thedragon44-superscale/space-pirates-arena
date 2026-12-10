@@ -273,14 +273,78 @@ export function computeSPABattalionCost(
   return mult === 1.0 ? sum : Math.round(sum * mult);
 }
 
-async function readError(res: Response, fallback: string): Promise<string> {
+const DEFAULT_MUTATION_TIMEOUT_MS = 15_000;
+
+export async function fetchWithTimeout(
+  url: string,
+  init: RequestInit = {},
+  timeoutMs = DEFAULT_MUTATION_TIMEOUT_MS,
+  timeoutMessage = 'Request timed out — server did not respond in time. Please retry.'
+): Promise<Response> {
+  const controller = new AbortController();
+  const externalSignal = init.signal;
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      controller.abort();
+    } else {
+      externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+    }
+  }
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const text = await res.text();
-    return text.trim() || `${fallback} (HTTP ${res.status})`;
-  } catch {
-    return `${fallback} (HTTP ${res.status})`;
+    return await fetch(url, { ...init, signal: controller.signal });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError' && !externalSignal?.aborted) {
+      throw new Error(timeoutMessage);
+    }
+    throw err;
+  } finally {
+    window.clearTimeout(timer);
+    externalSignal?.removeEventListener('abort', onExternalAbort);
   }
 }
+
+export async function readHttpError(res: Response, fallback: string): Promise<string> {
+  const status = res.status;
+  const contentType = (res.headers.get('content-type') || '').toLowerCase();
+  let text = '';
+  try {
+    text = (await res.text()).trim();
+  } catch {
+    return `${fallback} (HTTP ${status})`;
+  }
+
+  const looksLikeHtml =
+    contentType.includes('text/html') ||
+    /^<!doctype\s+html/i.test(text) ||
+    /^<html[\s>]/i.test(text) ||
+    /<\/html>/i.test(text);
+
+  if (looksLikeHtml || !text) {
+    if (status === 408) {
+      return `${fallback}: Request timed out (HTTP 408). Please try again.`;
+    }
+    if (status === 502) {
+      return `${fallback}: Bad gateway (HTTP 502). The server may be restarting.`;
+    }
+    if (status === 503) {
+      return `${fallback}: Service temporarily unavailable (HTTP 503).`;
+    }
+    if (status === 504) {
+      return `${fallback}: Gateway timed out (HTTP 504). Please try again.`;
+    }
+    if (status >= 520 && status <= 524) {
+      return `${fallback}: Server timed out behind proxy (Cloudflare HTTP ${status}). Please retry.`;
+    }
+    return `${fallback} (HTTP ${status})`;
+  }
+
+  const normalized = text.replace(/\s+/g, ' ');
+  return normalized.length > 240 ? `${normalized.slice(0, 237)}...` : normalized;
+}
+
+const readError = readHttpError;
 
 // --- IN-MEMORY CACHE & IN-FLIGHT DEDUPLICATION FOR SEMI-STATIC ARENA PAYLOADS ---
 
@@ -382,11 +446,16 @@ export async function fetchSPARooms(): Promise<SPARoomSummary[]> {
 export async function createSPARoom(
   mode: 'pve' | 'pvp'
 ): Promise<{ success: boolean; roomId: string; mode: 'pve' | 'pvp' }> {
-  const res = await fetch(`${getApiBaseUrl()}/api/arena/sp/rooms/create`, {
-    method: 'POST',
-    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
-    body: JSON.stringify({ mode }),
-  });
+  const res = await fetchWithTimeout(
+    `${getApiBaseUrl()}/api/arena/sp/rooms/create`,
+    {
+      method: 'POST',
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ mode }),
+    },
+    DEFAULT_MUTATION_TIMEOUT_MS,
+    'Timed out creating Arena room. Please retry.'
+  );
   if (!res.ok) {
     throw new Error(await readError(res, 'Failed to create Arena room'));
   }
@@ -1106,11 +1175,16 @@ export async function adminDeleteLoreNavalRank(
 export async function adminSaveSPAAICommander(
   commander: Omit<SPAAICommander, 'commanderId'> & { commanderId?: number }
 ): Promise<{ success: boolean; commanderId: number; snapshot: LoreAISnapshot }> {
-  const res = await fetch(`${getApiBaseUrl()}/api/admin/arena/sp/commanders`, {
-    method: 'POST',
-    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
-    body: JSON.stringify(commander),
-  });
+  const res = await fetchWithTimeout(
+    `${getApiBaseUrl()}/api/admin/arena/sp/commanders`,
+    {
+      method: 'POST',
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify(commander),
+    },
+    DEFAULT_MUTATION_TIMEOUT_MS,
+    'Timed out saving AI commander. Check server connection and retry.'
+  );
   if (!res.ok) throw new Error(await readError(res, 'Failed to save AI commander'));
   invalidateSPALoreAICache();
   return await res.json();

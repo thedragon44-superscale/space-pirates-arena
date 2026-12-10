@@ -1944,7 +1944,6 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                     <SpacePiratesArenaLoreAIEditor
                       units={spaAdminConfig.units}
                       squadCostMultiplier={spaAdminConfig.ruleset.squadCostMultiplier}
-                      onChanged={() => void refreshConfig()}
                     />
                   </section>
                 )}

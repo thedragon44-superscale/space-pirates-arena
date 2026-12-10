@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"time"
 
 	_ "github.com/lib/pq"
 	"space-pirates-arena-server/internal/models"
@@ -77,6 +78,9 @@ func InitDB() {
 	if err != nil {
 		log.Fatal("❌ Failed to open DB:", err)
 	}
+	Conn.SetMaxOpenConns(25)
+	Conn.SetMaxIdleConns(10)
+	Conn.SetConnMaxLifetime(5 * time.Minute)
 
 	if err = Conn.Ping(); err != nil {
 		log.Fatal("❌ Failed to connect to PostgreSQL:", err)

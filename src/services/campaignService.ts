@@ -1,7 +1,7 @@
 // src/services/campaignService.ts
 // Player-runtime Campaign & Dual-Mode Narrative API client (no admin CRUD endpoints).
 import { getApiBaseUrl } from '../config';
-import { SPAPlayerLoadout } from './spaService';
+import { SPAPlayerLoadout, fetchWithTimeout, readHttpError } from './spaService';
 import { getAuthHeaders } from './walletService';
 
 export const SEMANTIC_TRIGGER_META = [
@@ -200,21 +200,12 @@ export interface LaunchCampaignMissionResponse {
   allowedUnitClassIds: string[];
 }
 
-async function readError(res: Response, fallback: string): Promise<string> {
-  try {
-    const text = await res.text();
-    return text.trim() || `${fallback} (HTTP ${res.status})`;
-  } catch {
-    return `${fallback} (HTTP ${res.status})`;
-  }
-}
-
 export async function fetchCampaignRuntime(): Promise<CampaignRuntimeSnapshot> {
   const res = await fetch(`${getApiBaseUrl()}/api/campaign/runtime`, {
     headers: getAuthHeaders(),
   });
   if (!res.ok) {
-    throw new Error(await readError(res, 'Failed to load campaign runtime'));
+    throw new Error(await readHttpError(res, 'Failed to load campaign runtime'));
   }
   const data = (await res.json()) as CampaignRuntimeSnapshot;
   return {
@@ -231,17 +222,22 @@ export async function launchCampaignMission(
   loadout?: SPAPlayerLoadout | null,
   testMode = false
 ): Promise<LaunchCampaignMissionResponse> {
-  const res = await fetch(`${getApiBaseUrl()}/api/campaign/missions/launch`, {
-    method: 'POST',
-    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
-    body: JSON.stringify({
-      missionId,
-      loadout: loadout || undefined,
-      testMode,
-    }),
-  });
+  const res = await fetchWithTimeout(
+    `${getApiBaseUrl()}/api/campaign/missions/launch`,
+    {
+      method: 'POST',
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({
+        missionId,
+        loadout: loadout || undefined,
+        testMode,
+      }),
+    },
+    15_000,
+    'Timed out launching campaign mission. Please retry.'
+  );
   if (!res.ok) {
-    throw new Error(await readError(res, 'Failed to launch campaign mission'));
+    throw new Error(await readHttpError(res, 'Failed to launch campaign mission'));
   }
   return (await res.json()) as LaunchCampaignMissionResponse;
 }
@@ -254,7 +250,7 @@ export async function fetchCampaignRoomResult(
     { headers: getAuthHeaders() }
   );
   if (!res.ok) {
-    throw new Error(await readError(res, 'Failed to fetch campaign mission result'));
+    throw new Error(await readHttpError(res, 'Failed to fetch campaign mission result'));
   }
   return (await res.json()) as { ready: boolean; result: CompleteMissionResult | null };
 }

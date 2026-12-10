@@ -69,16 +69,21 @@ func LoadLoreAICache() error {
 	if err != nil {
 		return fmt.Errorf("load lore_planets: %w", err)
 	}
-	defer pRows.Close()
 
 	planets := make([]models.LorePlanet, 0)
 	for pRows.Next() {
 		var p models.LorePlanet
 		if err := pRows.Scan(&p.PlanetID, &p.PlanetKey, &p.Name, &p.Description, &p.AccentColor, &p.CreatedAt); err != nil {
+			pRows.Close()
 			return fmt.Errorf("scan lore_planets: %w", err)
 		}
 		planets = append(planets, p)
 	}
+	if err := pRows.Err(); err != nil {
+		pRows.Close()
+		return fmt.Errorf("iterate lore_planets: %w", err)
+	}
+	pRows.Close()
 
 	// 2. Nations
 	nRows, err := Conn.Query(`
@@ -89,16 +94,21 @@ func LoadLoreAICache() error {
 	if err != nil {
 		return fmt.Errorf("load lore_nations: %w", err)
 	}
-	defer nRows.Close()
 
 	nations := make([]models.LoreNation, 0)
 	for nRows.Next() {
 		var n models.LoreNation
 		if err := nRows.Scan(&n.NationID, &n.PlanetID, &n.NationKey, &n.Name, &n.Description, &n.AccentColor, &n.CreatedAt); err != nil {
+			nRows.Close()
 			return fmt.Errorf("scan lore_nations: %w", err)
 		}
 		nations = append(nations, n)
 	}
+	if err := nRows.Err(); err != nil {
+		nRows.Close()
+		return fmt.Errorf("iterate lore_nations: %w", err)
+	}
+	nRows.Close()
 
 	// 3. Navies
 	nvRows, err := Conn.Query(`
@@ -109,16 +119,21 @@ func LoadLoreAICache() error {
 	if err != nil {
 		return fmt.Errorf("load lore_navies: %w", err)
 	}
-	defer nvRows.Close()
 
 	navies := make([]models.LoreNavy, 0)
 	for nvRows.Next() {
 		var nv models.LoreNavy
 		if err := nvRows.Scan(&nv.NavyID, &nv.NationID, &nv.NavyKey, &nv.Name, &nv.DoctrineSummary, &nv.AccentColor, &nv.CreatedAt); err != nil {
+			nvRows.Close()
 			return fmt.Errorf("scan lore_navies: %w", err)
 		}
 		navies = append(navies, nv)
 	}
+	if err := nvRows.Err(); err != nil {
+		nvRows.Close()
+		return fmt.Errorf("iterate lore_navies: %w", err)
+	}
+	nvRows.Close()
 
 	// 4. Naval Ranks
 	rRows, err := Conn.Query(`
@@ -129,16 +144,21 @@ func LoadLoreAICache() error {
 	if err != nil {
 		return fmt.Errorf("load lore_naval_ranks: %w", err)
 	}
-	defer rRows.Close()
 
 	ranks := make([]models.LoreNavalRank, 0)
 	for rRows.Next() {
 		var r models.LoreNavalRank
 		if err := rRows.Scan(&r.RankID, &r.RankOrder, &r.Title, &r.Abbreviation); err != nil {
+			rRows.Close()
 			return fmt.Errorf("scan lore_naval_ranks: %w", err)
 		}
 		ranks = append(ranks, r)
 	}
+	if err := rRows.Err(); err != nil {
+		rRows.Close()
+		return fmt.Errorf("iterate lore_naval_ranks: %w", err)
+	}
+	rRows.Close()
 
 	// 5. AI Naval Commanders (joined with Rank, Navy, Nation, Planet)
 	cRows, err := Conn.Query(`
@@ -160,7 +180,6 @@ func LoadLoreAICache() error {
 	if err != nil {
 		return fmt.Errorf("load spa_ai_commanders: %w", err)
 	}
-	defer cRows.Close()
 
 	commanders := make([]models.SPAAICommander, 0)
 	cmdByID := make(map[int]models.SPAAICommander)
@@ -176,6 +195,7 @@ func LoadLoreAICache() error {
 			&c.NationID, &c.NationName,
 			&c.PlanetID, &c.PlanetName,
 		); err != nil {
+			cRows.Close()
 			return fmt.Errorf("scan spa_ai_commanders: %w", err)
 		}
 		c.IndividualUnits = make([]string, 0)
@@ -192,6 +212,11 @@ func LoadLoreAICache() error {
 		commanders = append(commanders, c)
 		cmdByID[c.CommanderID] = c
 	}
+	if err := cRows.Err(); err != nil {
+		cRows.Close()
+		return fmt.Errorf("iterate spa_ai_commanders: %w", err)
+	}
+	cRows.Close()
 
 	LoreAICache.Mu.Lock()
 	LoreAICache.Loaded = true
@@ -304,7 +329,9 @@ func UpsertLorePlanet(p *models.LorePlanet) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	_ = LoadLoreAICache()
+	if err := LoadLoreAICache(); err != nil {
+		return id, fmt.Errorf("saved record %d, but failed to refresh LoreAICache: %w", id, err)
+	}
 	return id, nil
 }
 
@@ -359,7 +386,9 @@ func UpsertLoreNation(n *models.LoreNation) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	_ = LoadLoreAICache()
+	if err := LoadLoreAICache(); err != nil {
+		return id, fmt.Errorf("saved record %d, but failed to refresh LoreAICache: %w", id, err)
+	}
 	return id, nil
 }
 
@@ -414,7 +443,9 @@ func UpsertLoreNavy(nv *models.LoreNavy) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	_ = LoadLoreAICache()
+	if err := LoadLoreAICache(); err != nil {
+		return id, fmt.Errorf("saved record %d, but failed to refresh LoreAICache: %w", id, err)
+	}
 	return id, nil
 }
 
@@ -462,7 +493,9 @@ func UpsertLoreNavalRank(r *models.LoreNavalRank) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	_ = LoadLoreAICache()
+	if err := LoadLoreAICache(); err != nil {
+		return id, fmt.Errorf("saved record %d, but failed to refresh LoreAICache: %w", id, err)
+	}
 	return id, nil
 }
 
@@ -618,7 +651,9 @@ func UpsertSPAAICommander(c *models.SPAAICommander) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	_ = LoadLoreAICache()
+	if err := LoadLoreAICache(); err != nil {
+		return id, fmt.Errorf("saved record %d, but failed to refresh LoreAICache: %w", id, err)
+	}
 	return id, nil
 }
 

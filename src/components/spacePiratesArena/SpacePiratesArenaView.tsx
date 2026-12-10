@@ -104,6 +104,7 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
   const [recentDeploySlot, setRecentDeploySlot] = useState<number | null>(null);
   const deployPulseTimerRef = useRef<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [bootRetryNonce, setBootRetryNonce] = useState<number>(0);
 
   const [roomId, setRoomId] = useState<string>('');
   const [matchMode, setMatchMode] = useState<'pve' | 'pvp'>('pve');
@@ -123,12 +124,14 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
   // Bootstrap Arena config, player Arena loadouts, Arena maps, Lore AI Commanders, and an initial PvE room
   useEffect(() => {
     let active = true;
+    const isRetry = bootRetryNonce > 0;
+    setError(null);
     Promise.all([
-      fetchSPAConfig(),
+      fetchSPAConfig(isRetry),
       fetchSPALoadouts(),
       createSPARoom('pve'),
-      fetchMaps('arena', true),
-      fetchSPALoreAI(false).catch(() => null),
+      fetchMaps('arena', true, isRetry),
+      fetchSPALoreAI(false, isRetry).catch(() => null),
     ])
       .then(([cfg, ld, room, maps, lore]) => {
         if (!active) return;
@@ -153,7 +156,7 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
     return () => {
       active = false;
     };
-  }, []);
+  }, [bootRetryNonce]);
 
   // Re-fetch live config, maps & lore whenever returning from Admin or Map Builder overlay
   useEffect(() => {
@@ -441,14 +444,25 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
   if (error) {
     return (
       <div className="h-full w-full bg-[#050811] text-slate-100 flex flex-col items-center justify-center gap-4 p-6">
-        <div className="text-rose-300 font-mono text-sm">{error}</div>
-        <button
-          type="button"
-          onClick={onExitToMenu}
-          className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-mono uppercase cursor-pointer"
-        >
-          Back to Main Menu
-        </button>
+        <div className="w-full max-w-lg max-h-60 overflow-y-auto px-4 py-3 border border-rose-400/40 bg-rose-950/35 text-rose-200 font-mono text-xs leading-relaxed break-words text-center">
+          {error}
+        </div>
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => setBootRetryNonce((n) => n + 1)}
+            className="px-4 py-2 rounded-none bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/45 text-cyan-200 text-xs font-mono font-bold uppercase cursor-pointer"
+          >
+            Retry
+          </button>
+          <button
+            type="button"
+            onClick={onExitToMenu}
+            className="px-4 py-2 rounded-none bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-mono uppercase cursor-pointer"
+          >
+            Back to Main Menu
+          </button>
+        </div>
       </div>
     );
   }

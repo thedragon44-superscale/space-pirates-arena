@@ -7,21 +7,36 @@ cd "$ROOT_DIR"
 BUILD_PLAYER=false
 BUILD_ADMIN=false
 EXPLICIT_FLAVOR=false
+RUN_PI_DIAG=false
 BUNDLES="deb"
+PI_SSH_HOST="${PI_SSH_HOST:-pi-remote}"
 
 usage() {
   cat <<'EOF'
 Usage: ./run.sh [OPTIONS]
 
-Build Space Pirate's Arena Tauri desktop release bundles (defaults to Player + Admin .deb).
+Build Space Pirate's Arena Tauri desktop release bundles (defaults to Player + Admin .deb),
+or run Raspberry Pi Nginx/Cloudflared/PostgreSQL diagnostics.
 
 Options:
   --player              Build only the Player release (VITE_ENABLE_ADMIN_TOOLS=false)
   --admin               Build only the Admin release (VITE_ENABLE_ADMIN_TOOLS=true)
   --all                 Build both Player and Admin releases (default)
   -b, --bundles <list>  Tauri bundle targets (default: deb; e.g. deb,appimage)
+  -p, --pi-diag         Run Pi Nginx access log, cloudflared, host & PostgreSQL diagnostics
   -h, --help            Show this help message and exit
+
+Environment Overrides (for --pi-diag):
+  PI_SSH_HOST           SSH host alias for Pi (default: pi-remote)
 EOF
+}
+
+run_pi_diagnostics() {
+  echo "Running Pi Nginx / Cloudflared / PostgreSQL diagnostics (${PI_SSH_HOST})"
+  if ! ssh -o ConnectTimeout=10 "${PI_SSH_HOST}" \
+    'echo "=== NGINX ACCESS (last 35) ==="; sudo tail -n 35 /var/log/nginx/access.log; echo "=== CLOUDFLARED LOG (last 30) ==="; journalctl -u cloudflared -n 30 --no-pager; echo "=== CLOUDFLARED CONFIG ==="; sudo cat /etc/cloudflared/config.yml 2>/dev/null || echo "(token-managed tunnel)"; echo "=== HOST + PG ==="; uptime; free -h; sudo -u postgres psql -d space_pirates_arena -c "SELECT pid, state, now() - query_start AS dur, left(query, 80) FROM pg_stat_activity WHERE datname = current_database();" 2>/dev/null || true'; then
+    echo "[SSH diagnostics failed for ${PI_SSH_HOST}]"
+  fi
 }
 
 while [[ $# -gt 0 ]]; do
@@ -60,6 +75,10 @@ while [[ $# -gt 0 ]]; do
       fi
       shift
       ;;
+    -p|--pi-diag)
+      RUN_PI_DIAG=true
+      shift
+      ;;
     -h|--help)
       usage
       exit 0
@@ -71,6 +90,11 @@ while [[ $# -gt 0 ]]; do
       ;;
   esac
 done
+
+if [[ "$RUN_PI_DIAG" == true ]]; then
+  run_pi_diagnostics
+  exit 0
+fi
 
 if [[ "$EXPLICIT_FLAVOR" == false ]]; then
   BUILD_PLAYER=true

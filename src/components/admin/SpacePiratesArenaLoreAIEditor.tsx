@@ -346,23 +346,23 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
     return opts;
   }, [squadsById]);
 
-  const handleSetSquadWeight = (sqId: number, weight: number) => {
+  const handleSetSquadWeight = useCallback((sqId: number, weight: number) => {
     const clamped = Math.max(0, Math.min(100, Math.floor(weight)));
     setCmdProfile((p) => {
       const next = [...p.squadWeights];
       next[sqId - 1] = clamped;
       return { ...p, squadWeights: next };
     });
-  };
+  }, []);
 
-  const handleSetSquadCooldown = (sqId: number, cdSec: number) => {
+  const handleSetSquadCooldown = useCallback((sqId: number, cdSec: number) => {
     const clamped = Math.max(0, Math.min(60, cdSec));
     setCmdProfile((p) => {
       const next = [...p.squadCooldownsSec];
       next[sqId - 1] = clamped;
       return { ...p, squadCooldownsSec: next };
     });
-  };
+  }, []);
 
   const handleAppendOpeningSquad = (sqId: number) => {
     setCmdProfile((p) => {
@@ -474,6 +474,118 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
     }
   };
 
+  const getSquadFieldBindings = useCallback(
+    ({ isFirstVisible }: { squadId: number; isFirstVisible: boolean }): FleetDockSquadBindings | undefined =>
+      isFirstVisible
+        ? {
+            name: {
+              fieldId: 'lore.squads.name',
+              highlightClass: sqNameHighlight,
+              helpTrigger: <ConfigHelpTrigger fieldKey="lore.squads.name" />,
+            },
+            formation: {
+              fieldId: 'lore.squads.formation',
+              highlightClass: sqFormHighlight,
+              helpTrigger: <ConfigHelpTrigger fieldKey="lore.squads.formation" />,
+            },
+            doctrine: {
+              fieldId: 'lore.squads.doctrine',
+              highlightClass: sqDocHighlight,
+              helpTrigger: <ConfigHelpTrigger fieldKey="lore.squads.doctrine" />,
+            },
+            units: {
+              fieldId: 'lore.squads.units',
+              highlightClass: sqUnitsHighlight,
+            },
+            leaderSlot: {
+              fieldId: 'lore.squads.leaderSlot',
+              highlightClass: sqLeaderHighlight,
+            },
+          }
+        : undefined,
+    [sqNameHighlight, sqFormHighlight, sqDocHighlight, sqUnitsHighlight, sqLeaderHighlight]
+  );
+
+  const renderSquadTopRightExtras = useCallback(
+    ({ squadId, isFirstVisible }: { squadId: number; isFirstVisible: boolean }) => {
+      const sqWeight = cmdProfile.squadWeights[squadId - 1] ?? 25;
+      const sqCooldown = cmdProfile.squadCooldownsSec[squadId - 1] ?? 0;
+      return (
+        <>
+          <div
+            data-config-field={isFirstVisible ? 'lore.squadWeights' : undefined}
+            title="Relative rotation priority weight (0 = only via Opening Sequence or Role Binding)"
+            className={cn(
+              'inline-flex items-center gap-1 px-1.5 h-6 bg-[#040814]/95 border border-white/12 text-[9px] font-mono font-bold uppercase text-slate-300 transition-all',
+              isFirstVisible && sqWeightHighlight
+            )}
+          >
+            <span className="text-slate-500">WT</span>
+            <input
+              type="number"
+              min={0}
+              max={100}
+              step={5}
+              value={sqWeight}
+              onChange={(e) => handleSetSquadWeight(squadId, Number(e.target.value) || 0)}
+              aria-label={`Squad ${squadId} Weight`}
+              className="w-9 bg-transparent text-cyan-300 text-right tabular-nums focus:outline-none"
+            />
+            {isFirstVisible && <ConfigHelpTrigger fieldKey="lore.squadWeights" />}
+          </div>
+
+          <div
+            data-config-field={isFirstVisible ? 'lore.squadCooldownsSec' : undefined}
+            title="Optional per-squad cooldown in seconds (0–60)"
+            className={cn(
+              'inline-flex items-center gap-1 px-1.5 h-6 bg-[#040814]/95 border border-white/12 text-[9px] font-mono font-bold uppercase text-slate-300 transition-all',
+              isFirstVisible && sqCdHighlight
+            )}
+          >
+            <span className="text-slate-500">CD</span>
+            <input
+              type="number"
+              min={0}
+              max={60}
+              step={1}
+              value={sqCooldown}
+              onChange={(e) => handleSetSquadCooldown(squadId, Number(e.target.value) || 0)}
+              aria-label={`Squad ${squadId} Cooldown`}
+              className="w-8 bg-transparent text-amber-300 text-right tabular-nums focus:outline-none"
+            />
+            <span className="text-slate-500">s</span>
+            {isFirstVisible && <ConfigHelpTrigger fieldKey="lore.squadCooldownsSec" />}
+          </div>
+        </>
+      );
+    },
+    [
+      cmdProfile.squadWeights,
+      cmdProfile.squadCooldownsSec,
+      sqWeightHighlight,
+      sqCdHighlight,
+      handleSetSquadWeight,
+      handleSetSquadCooldown,
+    ]
+  );
+
+  const renderSquadFooter = useCallback(
+    ({ isFirstVisible }: { squadId: number; isFirstVisible: boolean }) =>
+      isFirstVisible ? (
+        <div className="flex items-center justify-end gap-3 text-[9px] font-mono text-slate-500">
+          <span className="inline-flex items-center gap-1">
+            <span>Docked Ships</span>
+            <ConfigHelpTrigger fieldKey="lore.squads.units" />
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span>Leader Slot</span>
+            <ConfigHelpTrigger fieldKey="lore.squads.leaderSlot" />
+          </span>
+        </div>
+      ) : null,
+    []
+  );
+
   const inputCls =
     'h-7 px-2 bg-[#040814]/95 border-white/12 focus-visible:border-cyan-400/70 text-slate-100 font-mono text-[11px] tabular-nums';
 
@@ -506,7 +618,7 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
           </TabsList>
         </Tabs>
 
-        <div className="text-[11px] font-mono">
+        <div className="text-[11px] font-mono max-w-md text-right break-words">
           {errorMsg && <span className="text-rose-300">{errorMsg}</span>}
           {!errorMsg && statusMsg && <span className="text-emerald-300">{statusMsg}</span>}
         </div>
@@ -1377,105 +1489,9 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
                 1–5 ships/squad · Weight (0–100) &amp; Cooldown (s) per squad
               </span>
             }
-            getSquadFieldBindings={({ isFirstVisible }): FleetDockSquadBindings | undefined =>
-              isFirstVisible
-                ? {
-                    name: {
-                      fieldId: 'lore.squads.name',
-                      highlightClass: sqNameHighlight,
-                      helpTrigger: <ConfigHelpTrigger fieldKey="lore.squads.name" />,
-                    },
-                    formation: {
-                      fieldId: 'lore.squads.formation',
-                      highlightClass: sqFormHighlight,
-                      helpTrigger: <ConfigHelpTrigger fieldKey="lore.squads.formation" />,
-                    },
-                    doctrine: {
-                      fieldId: 'lore.squads.doctrine',
-                      highlightClass: sqDocHighlight,
-                      helpTrigger: <ConfigHelpTrigger fieldKey="lore.squads.doctrine" />,
-                    },
-                    units: {
-                      fieldId: 'lore.squads.units',
-                      highlightClass: sqUnitsHighlight,
-                    },
-                    leaderSlot: {
-                      fieldId: 'lore.squads.leaderSlot',
-                      highlightClass: sqLeaderHighlight,
-                    },
-                  }
-                : undefined
-            }
-            renderSquadTopRightExtras={({ squadId, isFirstVisible }) => {
-              const sqWeight = cmdProfile.squadWeights[squadId - 1] ?? 25;
-              const sqCooldown = cmdProfile.squadCooldownsSec[squadId - 1] ?? 0;
-              return (
-                <>
-                  <div
-                    data-config-field={isFirstVisible ? 'lore.squadWeights' : undefined}
-                    title="Relative rotation priority weight (0 = only via Opening Sequence or Role Binding)"
-                    className={cn(
-                      'inline-flex items-center gap-1 px-1.5 h-6 bg-[#040814]/95 border border-white/12 text-[9px] font-mono font-bold uppercase text-slate-300 transition-all',
-                      isFirstVisible && sqWeightHighlight
-                    )}
-                  >
-                    <span className="text-slate-500">WT</span>
-                    <input
-                      type="number"
-                      min={0}
-                      max={100}
-                      step={5}
-                      value={sqWeight}
-                      onChange={(e) =>
-                        handleSetSquadWeight(squadId, Number(e.target.value) || 0)
-                      }
-                      aria-label={`Squad ${squadId} Weight`}
-                      className="w-9 bg-transparent text-cyan-300 text-right tabular-nums focus:outline-none"
-                    />
-                    {isFirstVisible && <ConfigHelpTrigger fieldKey="lore.squadWeights" />}
-                  </div>
-
-                  <div
-                    data-config-field={isFirstVisible ? 'lore.squadCooldownsSec' : undefined}
-                    title="Optional per-squad cooldown in seconds (0–60)"
-                    className={cn(
-                      'inline-flex items-center gap-1 px-1.5 h-6 bg-[#040814]/95 border border-white/12 text-[9px] font-mono font-bold uppercase text-slate-300 transition-all',
-                      isFirstVisible && sqCdHighlight
-                    )}
-                  >
-                    <span className="text-slate-500">CD</span>
-                    <input
-                      type="number"
-                      min={0}
-                      max={60}
-                      step={1}
-                      value={sqCooldown}
-                      onChange={(e) =>
-                        handleSetSquadCooldown(squadId, Number(e.target.value) || 0)
-                      }
-                      aria-label={`Squad ${squadId} Cooldown`}
-                      className="w-8 bg-transparent text-amber-300 text-right tabular-nums focus:outline-none"
-                    />
-                    <span className="text-slate-500">s</span>
-                    {isFirstVisible && <ConfigHelpTrigger fieldKey="lore.squadCooldownsSec" />}
-                  </div>
-                </>
-              );
-            }}
-            renderSquadFooter={({ isFirstVisible }) =>
-              isFirstVisible ? (
-                <div className="flex items-center justify-end gap-3 text-[9px] font-mono text-slate-500">
-                  <span className="inline-flex items-center gap-1">
-                    <span>Docked Ships</span>
-                    <ConfigHelpTrigger fieldKey="lore.squads.units" />
-                  </span>
-                  <span className="inline-flex items-center gap-1">
-                    <span>Leader Slot</span>
-                    <ConfigHelpTrigger fieldKey="lore.squads.leaderSlot" />
-                  </span>
-                </div>
-              ) : null
-            }
+            getSquadFieldBindings={getSquadFieldBindings}
+            renderSquadTopRightExtras={renderSquadTopRightExtras}
+            renderSquadFooter={renderSquadFooter}
           />
         </div>
       )}
