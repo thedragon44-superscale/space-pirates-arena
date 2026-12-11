@@ -681,13 +681,14 @@ func stepHarvesterAIWithTuning(
 	dx := targetNode.Pos.X - u.Pos.X
 	dy := targetNode.Pos.Y - u.Pos.Y
 	dist := math.Hypot(dx, dy)
-	mineRange := targetNode.Radius + harvestOrbitOffset + 22.0
+	effHarvestOrbit := math.Max(harvestOrbitOffset, UnitHitboxRadius(u)+14.0)
+	mineRange := targetNode.Radius + effHarvestOrbit + 22.0
 
 	if dist <= mineRange {
 		u.AIState = "HARVEST"
 		desired := math.Atan2(dy, dx)
 		u.Angle = rotateTowards(u.Angle, desired, u.TurnRate*1.2)
-		orbitDist := targetNode.Radius + harvestOrbitOffset
+		orbitDist := targetNode.Radius + effHarvestOrbit
 		pull := clampFloat((dist-orbitDist)*0.12, -1.2, 1.2)
 		nx, ny := 1.0, 0.0
 		if dist > 0.01 {
@@ -695,8 +696,9 @@ func stepHarvesterAIWithTuning(
 		}
 		u.Vel.X = targetNode.Vel.X + nx*pull + u.EnvAccel.X
 		u.Vel.Y = targetNode.Vel.Y + ny*pull + u.EnvAccel.Y
-		u.Pos.X = clampFloat(u.Pos.X+u.Vel.X, 30, world.ArenaWidth-30)
-		u.Pos.Y = clampFloat(u.Pos.Y+u.Vel.Y, 30, world.ArenaHeight-30)
+		edgePad := math.Max(30.0, UnitHitboxRadius(u)+4.0)
+		u.Pos.X = clampFloat(u.Pos.X+u.Vel.X, edgePad, world.ArenaWidth-edgePad)
+		u.Pos.Y = clampFloat(u.Pos.Y+u.Vel.Y, edgePad, world.ArenaHeight-edgePad)
 
 		ratePerSec := float64(u.HarvestRatePerSec)
 		if ratePerSec <= 0 {
@@ -1656,8 +1658,9 @@ func moveShip(u *Unit, effSpeed float64, world *WorldState) {
 }
 
 func clampUnitPos(u *Unit, world *WorldState) {
-	u.Pos.X = clampFloat(u.Pos.X+u.Vel.X, 28, world.ArenaWidth-28)
-	u.Pos.Y = clampFloat(u.Pos.Y+u.Vel.Y, 28, world.ArenaHeight-28)
+	edgePad := math.Max(28.0, UnitHitboxRadius(u)+4.0)
+	u.Pos.X = clampFloat(u.Pos.X+u.Vel.X, edgePad, world.ArenaWidth-edgePad)
+	u.Pos.Y = clampFloat(u.Pos.Y+u.Vel.Y, edgePad, world.ArenaHeight-edgePad)
 }
 
 func steerAroundSolidObstacles(u *Unit, desiredAngle float64, world *WorldState) float64 {

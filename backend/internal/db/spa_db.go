@@ -156,7 +156,7 @@ func LoadSPAConfigCache() error {
 	// 3. Unit configs (load all rows; keep enabled subset in Units and full set in AllUnits)
 	unitRows, err := Conn.Query(`
 		SELECT
-			unit_class, display_name, role_tag, weight_class, resource_cost,
+			unit_class, display_name, role_tag, weight_class, unit_size_px, resource_cost,
 			is_base, unified_vitals, is_harvester, is_command_ship,
 			cargo_capacity, harvest_rate_per_sec,
 			ai_behavior, proj_type, can_fire,
@@ -176,7 +176,7 @@ func LoadSPAConfigCache() error {
 	for unitRows.Next() {
 		var u models.SPAUnitConfig
 		if err := unitRows.Scan(
-			&u.UnitClass, &u.DisplayName, &u.RoleTag, &u.WeightClass, &u.ResourceCost,
+			&u.UnitClass, &u.DisplayName, &u.RoleTag, &u.WeightClass, &u.UnitSizePx, &u.ResourceCost,
 			&u.IsBase, &u.UnifiedVitals, &u.IsHarvester, &u.IsCommandShip,
 			&u.CargoCapacity, &u.HarvestRatePerSec,
 			&u.AIBehavior, &u.ProjType, &u.CanFire,
@@ -188,6 +188,13 @@ func LoadSPAConfigCache() error {
 		}
 		if u.TurnRate > 0.8 {
 			u.TurnRate = u.TurnRate / 60.0
+		}
+		if u.UnitSizePx <= 0 {
+			u.UnitSizePx = models.DefaultSPAUnitSizePx(u.UnitClass, u.IsBase, u.WeightClass)
+		} else if u.UnitSizePx < models.MinSPAUnitSizePx {
+			u.UnitSizePx = models.MinSPAUnitSizePx
+		} else if u.UnitSizePx > models.MaxSPAUnitSizePx {
+			u.UnitSizePx = models.MaxSPAUnitSizePx
 		}
 		allUnits[u.UnitClass] = u
 		if u.IsEnabled {
@@ -1191,6 +1198,16 @@ func NormalizeSPAUnitConfig(u models.SPAUnitConfig) models.SPAUnitConfig {
 			u.WeightClass = 1
 		}
 	}
+	if u.UnitSizePx <= 0 || math.IsNaN(u.UnitSizePx) || math.IsInf(u.UnitSizePx, 0) {
+		u.UnitSizePx = models.DefaultSPAUnitSizePx(u.UnitClass, u.IsBase, u.WeightClass)
+	} else {
+		u.UnitSizePx = math.Round(u.UnitSizePx)
+		if u.UnitSizePx < models.MinSPAUnitSizePx {
+			u.UnitSizePx = models.MinSPAUnitSizePx
+		} else if u.UnitSizePx > models.MaxSPAUnitSizePx {
+			u.UnitSizePx = models.MaxSPAUnitSizePx
+		}
+	}
 	if u.ResourceCost < 0 {
 		u.ResourceCost = 0
 	}
@@ -1271,7 +1288,7 @@ func UpsertSPAUnitConfig(u *models.SPAUnitConfig) error {
 
 	_, err := Conn.Exec(`
 		INSERT INTO spa_unit_configs (
-			unit_class, display_name, role_tag, weight_class, resource_cost,
+			unit_class, display_name, role_tag, weight_class, unit_size_px, resource_cost,
 			is_base, unified_vitals, is_harvester, is_command_ship,
 			cargo_capacity, harvest_rate_per_sec,
 			ai_behavior, proj_type, can_fire,
@@ -1280,20 +1297,21 @@ func UpsertSPAUnitConfig(u *models.SPAUnitConfig) error {
 			max_ammo, cryo_radius, cryo_duration_seconds, cryo_slow_factor, rally_aura_radius,
 			is_enabled, updated_at
 		) VALUES (
-			$1,$2,$3,$4,$5,
-			$6,$7,$8,$9,
-			$10,$11,
-			$12,$13,$14,
-			$15,$16,$17,$18,
-			$19,$20,$21,$22,$23,
-			$24,$25,$26,$27,$28,
-			$29,NOW()
+			$1,$2,$3,$4,$5,$6,
+			$7,$8,$9,$10,
+			$11,$12,
+			$13,$14,$15,
+			$16,$17,$18,$19,
+			$20,$21,$22,$23,$24,
+			$25,$26,$27,$28,$29,
+			$30,NOW()
 		)
 		ON CONFLICT (unit_class)
 		DO UPDATE SET
 			display_name = EXCLUDED.display_name,
 			role_tag = EXCLUDED.role_tag,
 			weight_class = EXCLUDED.weight_class,
+			unit_size_px = EXCLUDED.unit_size_px,
 			resource_cost = EXCLUDED.resource_cost,
 			is_base = EXCLUDED.is_base,
 			unified_vitals = EXCLUDED.unified_vitals,
@@ -1321,7 +1339,7 @@ func UpsertSPAUnitConfig(u *models.SPAUnitConfig) error {
 			is_enabled = EXCLUDED.is_enabled,
 			updated_at = NOW()
 	`,
-		hydrated.UnitClass, hydrated.DisplayName, hydrated.RoleTag, hydrated.WeightClass, hydrated.ResourceCost,
+		hydrated.UnitClass, hydrated.DisplayName, hydrated.RoleTag, hydrated.WeightClass, hydrated.UnitSizePx, hydrated.ResourceCost,
 		hydrated.IsBase, hydrated.UnifiedVitals, hydrated.IsHarvester, hydrated.IsCommandShip,
 		hydrated.CargoCapacity, hydrated.HarvestRatePerSec,
 		hydrated.AIBehavior, hydrated.ProjType, hydrated.CanFire,

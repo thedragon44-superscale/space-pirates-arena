@@ -549,6 +549,7 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
             latestStateRef={latestStateRef}
             consumeLatestSnapshot={consumeLatestSnapshot}
             resources={config.resources}
+            units={config.units}
           />
         </div>
 

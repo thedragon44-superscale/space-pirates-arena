@@ -1523,7 +1523,7 @@ func (r *ArenaRoom) deployIndividualUnitLocked(seatIdx int8, unitClass string) b
 	s.ResourceCurrent -= cfg.ResourceCost
 	s.DeployCooldown = r.config.Ruleset.DeployCooldownTicks
 	doctrine := cfg.AIBehavior
-	r.spawnUnitLocked(seatIdx, unitClass, r.launchPointLocked(seatIdx, 0, 1), 0, 0, false, "wedge", doctrine, 0)
+	r.spawnUnitLocked(seatIdx, unitClass, r.launchPointForClassLocked(seatIdx, 0, 1, unitClass), 0, 0, false, "wedge", doctrine, 0)
 	return true
 }
 
@@ -1571,7 +1571,7 @@ func (r *ArenaRoom) deploySquadLocked(seatIdx int8, squadID int) bool {
 			offset = slot
 			slot++
 		}
-		r.spawnUnitLocked(seatIdx, cls, r.launchPointLocked(seatIdx, i, len(sq.Units)), runtimeSquadID, 0, isLeader, sq.Formation, sq.Doctrine, offset)
+		r.spawnUnitLocked(seatIdx, cls, r.launchPointForClassLocked(seatIdx, i, len(sq.Units), cls), runtimeSquadID, 0, isLeader, sq.Formation, sq.Doctrine, offset)
 	}
 	return true
 }
@@ -1625,11 +1625,11 @@ func (r *ArenaRoom) deployBattalionLocked(seatIdx int8, battalionID int) bool {
 	runtimeBattID := r.nextRuntimeGroupID()
 	idx := 0
 	if bt.CommandUnit != "" {
-		r.spawnUnitLocked(seatIdx, bt.CommandUnit, r.launchPointLocked(seatIdx, idx, shipCount), 0, runtimeBattID, false, "", doctrine, 0)
+		r.spawnUnitLocked(seatIdx, bt.CommandUnit, r.launchPointForClassLocked(seatIdx, idx, shipCount, bt.CommandUnit), 0, runtimeBattID, false, "", doctrine, 0)
 		idx++
 	}
 	for _, cls := range bt.Units {
-		r.spawnUnitLocked(seatIdx, cls, r.launchPointLocked(seatIdx, idx, shipCount), 0, runtimeBattID, false, "", doctrine, 0)
+		r.spawnUnitLocked(seatIdx, cls, r.launchPointForClassLocked(seatIdx, idx, shipCount, cls), 0, runtimeBattID, false, "", doctrine, 0)
 		idx++
 	}
 	return true
@@ -1642,15 +1642,21 @@ func (r *ArenaRoom) nextRuntimeGroupID() int32 {
 
 // launchPointLocked fans a deployment out of the seat's live Base/Flagship with safe obstacle & bounds clearance.
 func (r *ArenaRoom) launchPointLocked(seatIdx int8, i, n int) Vec2 {
+	return r.launchPointForClassLocked(seatIdx, i, n, "")
+}
+
+func (r *ArenaRoom) launchPointForClassLocked(seatIdx int8, i, n int, unitClass string) Vec2 {
 	tuning := models.NormalizeSPATuningConfig(r.config.Ruleset.Tuning)
 	spawns := r.world.ResolveSeatAnchors(tuning.CornerBaseMargin)
 	base := spawns[seatIdx]
 	cx, cy := r.world.ArenaWidth*0.5, r.world.ArenaHeight*0.5
 	heading := math.Atan2(cy-base.Y, cx-base.X)
+	baseR := 56.0
 	if seatIdx >= 0 && int(seatIdx) < MaxSeats {
 		if baseID := r.seats[seatIdx].BaseUnitID; baseID != "" {
 			if u := r.units[baseID]; u != nil && !u.IsDestroyed {
 				base = u.Pos
+				baseR = UnitHitboxRadius(u)
 				if u.Speed > 0 {
 					heading = u.Angle
 				} else {
@@ -1659,13 +1665,26 @@ func (r *ArenaRoom) launchPointLocked(seatIdx int8, i, n int) Vec2 {
 			}
 		}
 	}
+	shipR := 22.0
+	if unitClass != "" {
+		if cfg, ok := r.config.Units[unitClass]; ok {
+			shipR = UnitHitboxRadius(&Unit{
+				UnitType:    unitClass,
+				WeightClass: cfg.WeightClass,
+				UnitSizePx:  cfg.UnitSizePx,
+				IsBase:      cfg.IsBase,
+			})
+		}
+	}
 	spread := 0.0
 	if n > 1 {
 		spread = (float64(i) - float64(n-1)/2.0) * 0.32
 	}
-	dist := 95.0 + float64(i%2)*22.0
-	px := clampFloat(base.X+math.Cos(heading+spread)*dist, 60, r.world.ArenaWidth-60)
-	py := clampFloat(base.Y+math.Sin(heading+spread)*dist, 60, r.world.ArenaHeight-60)
+	baseClearance := math.Max(95.0, baseR+shipR+16.0)
+	dist := baseClearance + float64(i%2)*math.Max(22.0, shipR)
+	edgePad := math.Max(60.0, shipR+12.0)
+	px := clampFloat(base.X+math.Cos(heading+spread)*dist, edgePad, r.world.ArenaWidth-edgePad)
+	py := clampFloat(base.Y+math.Sin(heading+spread)*dist, edgePad, r.world.ArenaHeight-edgePad)
 
 	// Nudge spawn point clear of any overlapping solid celestial object
 	if r.world != nil && r.world.Env != nil {
@@ -1677,7 +1696,7 @@ func (r *ArenaRoom) launchPointLocked(seatIdx int8, i, n int) Vec2 {
 				if c == nil || c.Radius <= 0 {
 					continue
 				}
-				minDist := c.Radius + 28.0
+				minDist := c.Radius + math.Max(28.0, shipR+8.0)
 				dx := px - c.Pos.X
 				dy := py - c.Pos.Y
 				d := math.Hypot(dx, dy)
@@ -1685,8 +1704,8 @@ func (r *ArenaRoom) launchPointLocked(seatIdx int8, i, n int) Vec2 {
 					if d < 0.01 {
 						dx, dy, d = math.Cos(heading), math.Sin(heading), 1.0
 					}
-					px = clampFloat(c.Pos.X+(dx/d)*minDist, 60, r.world.ArenaWidth-60)
-					py = clampFloat(c.Pos.Y+(dy/d)*minDist, 60, r.world.ArenaHeight-60)
+					px = clampFloat(c.Pos.X+(dx/d)*minDist, edgePad, r.world.ArenaWidth-edgePad)
+					py = clampFloat(c.Pos.Y+(dy/d)*minDist, edgePad, r.world.ArenaHeight-edgePad)
 				}
 			}
 		}
@@ -1720,6 +1739,7 @@ func (r *ArenaRoom) spawnUnitLocked(
 		OwnerID:           formatSeatLabel(seatIdx),
 		SeatIndex:         seatIdx,
 		WeightClass:       cfg.WeightClass,
+		UnitSizePx:        cfg.UnitSizePx,
 		IsBase:            cfg.IsBase,
 		UnifiedVitals:     cfg.UnifiedVitals,
 		IsHarvester:       cfg.IsHarvester,

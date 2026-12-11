@@ -1926,6 +1926,8 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                     <SpacePiratesArenaUnitsEditor
                       units={spaAdminConfig.units}
                       unitTemplates={spaAdminConfig.unitTemplates}
+                      resources={spaAdminConfig.resources}
+                      defaultArenaMapId={spaAdminConfig.ruleset.defaultArenaMapId}
                       onConfigChanged={refreshConfig}
                     />
                   </section>

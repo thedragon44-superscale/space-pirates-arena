@@ -1164,6 +1164,55 @@ func TestDeltaSnapshotSizeAndBroadcastDecoupling(t *testing.T) {
 	}
 }
 
+func TestUnitSizePxHitboxAndLaunchClearance(t *testing.T) {
+	cfg := testConfig()
+	baseCfg := cfg.Units["corner_base"]
+	baseCfg.UnitSizePx = 200.0
+	cfg.Units["corner_base"] = baseCfg
+
+	viperCfg := cfg.Units["viper_interceptor"]
+	viperCfg.UnitSizePx = 120.0
+	cfg.Units["viper_interceptor"] = viperCfg
+
+	r := NewArenaRoom("unit-size-px-room", "pve", cfg)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.world.Env.Objects = nil
+	r.configureAISeatWithCharacterLocked(0, "", 0, 0)
+	r.configureAISeatWithCharacterLocked(1, "", 0, 0)
+	r.startMatchLocked()
+
+	base := r.units[r.seats[0].BaseUnitID]
+	if base == nil {
+		t.Fatal("expected seat 0 base to spawn")
+	}
+	wantBaseR := 200.0 * BaseHitboxRadiusFactor
+	if got := UnitHitboxRadius(base); math.Abs(got-wantBaseR) > 1e-6 {
+		t.Fatalf("expected base hitbox radius %.2f for 200px base, got %.2f", wantBaseR, got)
+	}
+
+	launchPt := r.launchPointForClassLocked(0, 0, 1, "viper_interceptor")
+	viper := r.spawnUnitLocked(0, "viper_interceptor", launchPt, 0, 0, false, "", "skirmish_seek", 0)
+	if viper == nil {
+		t.Fatal("expected viper_interceptor to spawn")
+	}
+	wantShipR := 120.0 * ShipHitboxRadiusFactor
+	if got := UnitHitboxRadius(viper); math.Abs(got-wantShipR) > 1e-6 {
+		t.Fatalf("expected viper hitbox radius %.2f for 120px ship, got %.2f", wantShipR, got)
+	}
+
+	sep := math.Hypot(viper.Pos.X-base.Pos.X, viper.Pos.Y-base.Pos.Y)
+	if sep < wantBaseR+wantShipR {
+		t.Fatalf("expected enlarged ship to launch clear of enlarged base (sep=%.1f < sumR=%.1f)", sep, wantBaseR+wantShipR)
+	}
+
+	// Zero UnitSizePx falls back cleanly to legacy hitbox radii
+	legacyShip := &Unit{UnitType: "viper_interceptor", WeightClass: 1}
+	if got := UnitHitboxRadius(legacyShip); math.Abs(got-18.0) > 1e-6 {
+		t.Fatalf("expected legacy fallback radius 18.0, got %.2f", got)
+	}
+}
+
 func BenchmarkFullFleet4AI60HzTick(b *testing.B) {
 	cfg := testConfig()
 	r := NewArenaRoom("bench-room", "pve", cfg)

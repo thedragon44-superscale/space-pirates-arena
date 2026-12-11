@@ -15,7 +15,11 @@ import {
   SPAUnitSnapshot,
   SeatKind,
 } from '../../parsers/spacePiratesArenaCodec';
-import { SPAResource } from '../../services/spaService';
+import {
+  SPAResource,
+  SPAUnitConfig,
+  resolveArenaUnitSizePx,
+} from '../../services/spaService';
 import {
   recordArenaViewportMount,
   recordArenaViewportRender,
@@ -47,6 +51,7 @@ export interface ArenaViewportProps {
   latestStateRef: React.MutableRefObject<SPAServerStateSnapshot | null>;
   consumeLatestSnapshot?: () => SPAServerStateSnapshot | null;
   resources: Record<string, SPAResource>;
+  units?: Record<string, SPAUnitConfig>;
 }
 
 interface FloatingArenaPopup {
@@ -60,8 +65,21 @@ interface FloatingArenaPopup {
   bornMs: number;
 }
 
-function getArenaSpriteSize(u: SPAUnitSnapshot): number {
-  if (u.isBase) return 118;
+function getArenaSpriteSize(
+  u: SPAUnitSnapshot,
+  unitConfigs?: Record<string, SPAUnitConfig>
+): number {
+  const cfg = unitConfigs?.[u.unitType];
+  if (cfg && typeof cfg.unitSizePx === 'number' && cfg.unitSizePx > 0) {
+    return resolveArenaUnitSizePx(u.unitType, cfg.unitSizePx, u.isBase, cfg.weightClass);
+  }
+  if (u.isBase) {
+    const baseCfg = unitConfigs?.['corner_base'];
+    if (baseCfg && baseCfg.unitSizePx > 0) {
+      return resolveArenaUnitSizePx('corner_base', baseCfg.unitSizePx, true, baseCfg.weightClass);
+    }
+    return 118;
+  }
   switch (u.unitType) {
     case 'viper_interceptor':
       return 46;
@@ -88,6 +106,7 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
   latestStateRef,
   consumeLatestSnapshot,
   resources,
+  units: unitConfigs,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -118,6 +137,11 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
   useEffect(() => {
     colorMapRef.current = colorByResourceEnum;
   }, [colorByResourceEnum]);
+
+  const unitConfigsRef = useRef(unitConfigs);
+  useEffect(() => {
+    unitConfigsRef.current = unitConfigs;
+  }, [unitConfigs]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -295,7 +319,7 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
           for (let i = 0; i < renderUnits.length; i++) {
             const u = renderUnits[i];
             const seatColor = ARENA_SEAT_COLORS[u.seatIndex] ?? '#38bdf8';
-            const size = getArenaSpriteSize(u);
+            const size = getArenaSpriteSize(u, unitConfigsRef.current);
             const halfR = size * 0.48;
             const labels: RenderUnitLabel[] = [];
 

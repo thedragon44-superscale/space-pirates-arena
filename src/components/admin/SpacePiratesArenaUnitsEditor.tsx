@@ -2,14 +2,17 @@
 // Sharp accordion editor for Space Pirate's Arena units (spa_unit_configs).
 // Powered by Base UI primitives + lucide-react + universal `?` Config Help & Search Highlights.
 import React, { useEffect, useId, useMemo, useState } from 'react';
-import { ChevronDown, Plus, Save, Search, Trash2, X } from 'lucide-react';
+import { ChevronDown, Maximize2, Plus, Save, Search, Trash2, X } from 'lucide-react';
 import {
+  SPAResource,
   SPUnitTemplateSummary,
   SPAUnitConfig,
   SPA_AI_BEHAVIORS,
   adminDeleteSPAUnit,
   adminSaveSPAUnit,
   formatSPAAIBehaviorLabel,
+  getDefaultArenaUnitSizePx,
+  resolveArenaUnitSizePx,
 } from '../../services/spaService';
 import {
   formatUnitClassName,
@@ -38,10 +41,13 @@ import {
   useConfigFieldHighlight,
   useVariableInfoStore,
 } from '../common/VariableInfoModal';
+import { UnitSizeScaleModal } from './UnitSizeScaleModal';
 
 export interface SpacePiratesArenaUnitsEditorProps {
   units: Record<string, SPAUnitConfig>;
   unitTemplates: Record<string, SPUnitTemplateSummary>;
+  resources?: Record<string, SPAResource>;
+  defaultArenaMapId?: number;
   onConfigChanged: () => Promise<void>;
 }
 
@@ -249,11 +255,14 @@ const UnitSwitchChip: React.FC<UnitSwitchChipProps> = ({
 export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditorProps> = ({
   units,
   unitTemplates,
+  resources,
+  defaultArenaMapId = 0,
   onConfigChanged,
 }) => {
   const [selectedTemplate, setSelectedTemplate] = useState<string>('');
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<Record<string, SPAUnitConfig>>({});
+  const [sizeModalUnitClass, setSizeModalUnitClass] = useState<string | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -424,6 +433,7 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
       displayName: formatUnitClassName(activeTemplateKey),
       roleTag: isHarvester ? 'Harvester' : isRepair ? 'Field Support' : 'Combat',
       weightClass: weight,
+      unitSizePx: getDefaultArenaUnitSizePx(activeTemplateKey, false, weight),
       resourceCost: weight * 50,
       isBase: false,
       unifiedVitals: false,
@@ -912,6 +922,34 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
                       </UnitFieldBox>
 
                       <UnitFieldBox
+                        fieldId="units.unitSizePx"
+                        label="Size (px)"
+                        labelClassName="text-cyan-300"
+                      >
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => setSizeModalUnitClass(u.unitClass)}
+                          title="Open ratio-scaled Arena map preview to adjust unit size"
+                          className="h-7 px-2.5 bg-[#040814]/95 hover:bg-cyan-500/18 border-cyan-400/35 hover:border-cyan-400/70 text-cyan-200 font-mono text-[11px] font-bold tabular-nums cursor-pointer gap-1.5"
+                        >
+                          <span>
+                            {Math.round(
+                              resolveArenaUnitSizePx(
+                                draft.unitClass,
+                                draft.unitSizePx,
+                                draft.isBase,
+                                draft.weightClass
+                              )
+                            )}
+                            px
+                          </span>
+                          <Maximize2 className="size-3 text-cyan-400/80" />
+                        </Button>
+                      </UnitFieldBox>
+
+                      <UnitFieldBox
                         fieldId="units.aiBehavior"
                         label="AI Behavior"
                         labelClassName="text-amber-300"
@@ -1284,7 +1322,16 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
                         {aiMeta?.summary || "Space Pirate's Arena autonomous AI protocol"}
                       </span>
                       <span className="tabular-nums text-slate-300">
-                        {draft.weightClass}W · {draft.shieldBase}/{draft.hullBase} HP
+                        {draft.weightClass}W ·{' '}
+                        {Math.round(
+                          resolveArenaUnitSizePx(
+                            draft.unitClass,
+                            draft.unitSizePx,
+                            draft.isBase,
+                            draft.weightClass
+                          )
+                        )}
+                        px · {draft.shieldBase}/{draft.hullBase} HP
                         {liveDps > 0 ? ` · ${liveDps} DPS` : ''} · Spd {draft.speed}
                       </span>
                     </div>
@@ -1295,6 +1342,48 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
           })
         )}
       </div>
+
+      <UnitSizeScaleModal
+        open={Boolean(sizeModalUnitClass && units[sizeModalUnitClass])}
+        unit={
+          sizeModalUnitClass && units[sizeModalUnitClass]
+            ? getDraft(units[sizeModalUnitClass])
+            : null
+        }
+        allUnits={units}
+        resources={resources}
+        defaultArenaMapId={defaultArenaMapId}
+        saving={Boolean(sizeModalUnitClass && busyKey === sizeModalUnitClass)}
+        onClose={() => setSizeModalUnitClass(null)}
+        onApply={(nextPx) => {
+          if (!sizeModalUnitClass || !units[sizeModalUnitClass]) return;
+          patchDraft(units[sizeModalUnitClass], { unitSizePx: nextPx });
+        }}
+        onApplyAndSave={async (nextPx) => {
+          if (!sizeModalUnitClass || !units[sizeModalUnitClass]) return;
+          const baseUnit = units[sizeModalUnitClass];
+          const nextUnit: SPAUnitConfig = { ...getDraft(baseUnit), unitSizePx: nextPx };
+          setBusyKey(baseUnit.unitClass);
+          setErrorMsg(null);
+          setStatusMsg(null);
+          try {
+            await adminSaveSPAUnit(nextUnit);
+            setDrafts((prev) => {
+              const copy = { ...prev };
+              delete copy[baseUnit.unitClass];
+              return copy;
+            });
+            await onConfigChanged();
+            setStatusMsg(
+              `Saved ${nextUnit.displayName || formatUnitClassName(baseUnit.unitClass)} size (${Math.round(nextPx)}px, new rooms).`
+            );
+          } catch (err) {
+            setErrorMsg(err instanceof Error ? err.message : 'Failed to save unit size');
+          } finally {
+            setBusyKey(null);
+          }
+        }}
+      />
     </div>
   );
 };

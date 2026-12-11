@@ -91,6 +91,7 @@ type Unit struct {
 	OwnerID       string
 	SeatIndex     int8
 	WeightClass   int
+	UnitSizePx    float64
 	IsBase        bool
 	UnifiedVitals bool // true for Corner Command Base (single unified shield & hull pool)
 	IsHarvester   bool
@@ -326,10 +327,24 @@ func DefaultWidescreenCornerAnchors(arenaW, arenaH, margin float64) [MaxSeats]Ve
 	}
 }
 
+const (
+	// ShipHitboxRadiusFactor maps a 10%-padded square ship sprite's world-pixel diameter to its circular hull hitbox radius.
+	ShipHitboxRadiusFactor = 0.39
+	// BaseHitboxRadiusFactor maps a procedural Command Base's world-pixel diameter to its circular hitbox radius.
+	BaseHitboxRadiusFactor = 0.475
+)
+
 // UnitHitboxRadius returns the authoritative collision radius for a unit (larger for Corner Base).
+// When UnitSizePx > 0 (configured in spa_unit_configs), the hitbox scales 1:1 with the absolute pixel size.
 func UnitHitboxRadius(u *Unit) float64 {
 	if u == nil {
 		return 18.0
+	}
+	if u.UnitSizePx > 0 {
+		if u.IsBase && u.UnitType != "flagship" {
+			return u.UnitSizePx * BaseHitboxRadiusFactor
+		}
+		return u.UnitSizePx * ShipHitboxRadiusFactor
 	}
 	if u.IsBase {
 		return 56.0

@@ -774,6 +774,17 @@ export const SPA_CONFIG_DOCS: readonly VariableDoc[] = [
       'Hull size/power tier (1W–10W). Influences roster sorting, collision/mass feel, and AI fleet power ratio calculations.',
   },
   {
+    id: 'units.unitSizePx',
+    key: 'unitSizePx',
+    label: 'Size (px)',
+    tab: 'units',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.units,
+    section: '3.2 Economy, Role & Autonomous AI',
+    range: 'Pixels (16–320 px)',
+    impact:
+      'Authoritative world-pixel diameter on the Arena map. Drives both rendered sprite/overlay size and 1:1 backend collision hitbox radius (0.39× for ships, 0.475× for procedural Command Bases). Click to preview and size live against a ratio-scaled Arena map.',
+  },
+  {
     id: 'units.aiBehavior',
     key: 'aiBehavior',
     label: 'AI Behavior',

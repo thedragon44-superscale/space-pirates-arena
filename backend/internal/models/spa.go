@@ -184,12 +184,63 @@ type SPAResource struct {
 	ColorHex           string   `json:"colorHex"`
 }
 
+const (
+	MinSPAUnitSizePx = 16.0
+	MaxSPAUnitSizePx = 320.0
+)
+
+// DefaultSPAUnitSizePx returns the canonical baseline Arena world-pixel diameter for a unit class.
+func DefaultSPAUnitSizePx(unitClass string, isBase bool, weightClass int) float64 {
+	switch unitClass {
+	case "corner_base":
+		return 118.0
+	case "flagship", "battalion_command_ship":
+		return 90.0
+	case "aegis_wall", "warp_frigate":
+		return 74.0
+	case "grav_extractor", "torpedo_bomber":
+		return 72.0
+	case "gun_emplacement":
+		return 68.0
+	case "specter_jammer":
+		return 64.0
+	case "cryo_flak", "command_escort", "mining_barge", "plasma_skimmer":
+		return 62.0
+	case "aegis_repair", "vortex_minelayer":
+		return 58.0
+	case "assault_gunship", "lancer_corvette":
+		return 56.0
+	case "supply_tender":
+		return 54.0
+	case "viper_interceptor", "phantom_transport", "ion_interceptor":
+		return 46.0
+	case "recon_probe":
+		return 42.0
+	default:
+		if isBase {
+			return 118.0
+		}
+		if weightClass < 1 {
+			weightClass = 1
+		}
+		px := 38.0 + float64(weightClass)*8.0
+		if px < MinSPAUnitSizePx {
+			return MinSPAUnitSizePx
+		}
+		if px > MaxSPAUnitSizePx {
+			return MaxSPAUnitSizePx
+		}
+		return px
+	}
+}
+
 // SPAUnitConfig mirrors the PostgreSQL spa_unit_configs table.
 type SPAUnitConfig struct {
 	UnitClass           string  `json:"unitClass"`
 	DisplayName         string  `json:"displayName"`
 	RoleTag             string  `json:"roleTag"`
 	WeightClass         int     `json:"weightClass"`
+	UnitSizePx          float64 `json:"unitSizePx"`
 	ResourceCost        int32   `json:"resourceCost"`
 	IsBase              bool    `json:"isBase"`
 	UnifiedVitals       bool    `json:"unifiedVitals"`

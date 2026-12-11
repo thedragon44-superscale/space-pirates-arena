@@ -485,6 +485,7 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
               latestStateRef={latestStateRef}
               consumeLatestSnapshot={consumeLatestSnapshot}
               resources={config.resources}
+              units={config.units}
             />
           </div>
 

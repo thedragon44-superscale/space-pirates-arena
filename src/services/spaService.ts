@@ -128,11 +128,81 @@ export interface SPAResource {
   colorHex: string;
 }
 
+export const MIN_SPA_UNIT_SIZE_PX = 16;
+export const MAX_SPA_UNIT_SIZE_PX = 320;
+export const SHIP_HITBOX_RADIUS_FACTOR = 0.39;
+export const BASE_HITBOX_RADIUS_FACTOR = 0.475;
+
+const DEFAULT_ARENA_UNIT_SIZE_PX: Record<string, number> = {
+  corner_base: 118,
+  flagship: 90,
+  battalion_command_ship: 90,
+  aegis_wall: 74,
+  warp_frigate: 74,
+  grav_extractor: 72,
+  torpedo_bomber: 72,
+  gun_emplacement: 68,
+  specter_jammer: 64,
+  cryo_flak: 62,
+  command_escort: 62,
+  mining_barge: 62,
+  plasma_skimmer: 62,
+  aegis_repair: 58,
+  vortex_minelayer: 58,
+  assault_gunship: 56,
+  lancer_corvette: 56,
+  supply_tender: 54,
+  viper_interceptor: 46,
+  phantom_transport: 46,
+  ion_interceptor: 46,
+  recon_probe: 42,
+};
+
+export function getDefaultArenaUnitSizePx(
+  unitClass: string,
+  isBase = false,
+  weightClass = 2
+): number {
+  const known = DEFAULT_ARENA_UNIT_SIZE_PX[unitClass];
+  if (known !== undefined) return known;
+  if (isBase) return 118;
+  const w = Math.max(1, Math.round(weightClass || 1));
+  return Math.max(MIN_SPA_UNIT_SIZE_PX, Math.min(MAX_SPA_UNIT_SIZE_PX, 38 + w * 8));
+}
+
+export function clampArenaUnitSizePx(px: number): number {
+  if (!Number.isFinite(px)) return 56;
+  return Math.max(MIN_SPA_UNIT_SIZE_PX, Math.min(MAX_SPA_UNIT_SIZE_PX, Math.round(px)));
+}
+
+export function resolveArenaUnitSizePx(
+  unitClass: string,
+  configuredPx?: number,
+  isBase = false,
+  weightClass = 2
+): number {
+  if (typeof configuredPx === 'number' && Number.isFinite(configuredPx) && configuredPx > 0) {
+    return clampArenaUnitSizePx(configuredPx);
+  }
+  return getDefaultArenaUnitSizePx(unitClass, isBase, weightClass);
+}
+
+export function computeArenaUnitHitboxRadius(
+  unitClass: string,
+  unitSizePx: number,
+  isBase = false
+): number {
+  const factor =
+    isBase && unitClass !== 'flagship' ? BASE_HITBOX_RADIUS_FACTOR : SHIP_HITBOX_RADIUS_FACTOR;
+  return Number((unitSizePx * factor).toFixed(1));
+}
+
 export interface SPAUnitConfig {
   unitClass: string;
   displayName: string;
   roleTag: string;
   weightClass: number;
+  unitSizePx: number;
   resourceCost: number;
   isBase: boolean;
   unifiedVitals: boolean;
@@ -390,7 +460,7 @@ export async function fetchSPAConfig(forceRefresh = false): Promise<SPAConfigSna
     const normalized: SPAConfigSnapshot = {
       ...data,
       ruleset: hydrateRulesetDefaults(data.ruleset),
-      units: data.units || {},
+      units: hydrateUnitMapDefaults(data.units || {}),
       resources: data.resources || {},
       aiPresets: Array.isArray(data.aiPresets) ? data.aiPresets : [],
     };
@@ -561,6 +631,19 @@ export function formatSPAAIBehaviorLabel(behavior: string): string {
     .join(' ');
 }
 
+function hydrateUnitMapDefaults(
+  raw: Record<string, SPAUnitConfig>
+): Record<string, SPAUnitConfig> {
+  const out: Record<string, SPAUnitConfig> = {};
+  for (const [k, u] of Object.entries(raw)) {
+    out[k] = {
+      ...u,
+      unitSizePx: resolveArenaUnitSizePx(u.unitClass || k, u.unitSizePx, u.isBase, u.weightClass),
+    };
+  }
+  return out;
+}
+
 function hydrateRulesetDefaults(rs: SPARuleset): SPARuleset {
   return {
     ...rs,
@@ -588,7 +671,7 @@ export async function adminFetchSPAConfig(): Promise<SPAAdminConfigResponse> {
   return {
     ruleset: activeRs,
     rulesets,
-    units: data.units || {},
+    units: hydrateUnitMapDefaults(data.units || {}),
     resources: data.resources || {},
     aiPresets: Array.isArray(data.aiPresets) ? data.aiPresets : [],
     unitTemplates: data.unitTemplates || {},
