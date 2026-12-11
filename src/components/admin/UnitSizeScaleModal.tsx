@@ -89,8 +89,8 @@ export const UnitSizeScaleModal: React.FC<UnitSizeScaleModalProps> = ({
   onApply,
   onApplyAndSave,
 }) => {
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [containerEl, setContainerEl] = useState<HTMLDivElement | null>(null);
+  const [canvasEl, setCanvasEl] = useState<HTMLCanvasElement | null>(null);
 
   const [maps, setMaps] = useState<MapDefinition[]>([]);
   const [loadingMaps, setLoadingMaps] = useState<boolean>(false);
@@ -190,22 +190,26 @@ export const UnitSizeScaleModal: React.FC<UnitSizeScaleModalProps> = ({
     }));
   }, [arenaW, arenaH]);
 
-  // Measure the ratio-locked canvas container
+  // Measure the ratio-locked canvas container (callback-ref state handles async DialogPortal mounts)
   useEffect(() => {
-    if (!open) return;
-    const el = containerRef.current;
-    if (!el) return;
+    if (!open || !containerEl) return;
     const measure = () => {
-      const r = el.getBoundingClientRect();
-      const w = Math.max(0, Math.floor(r.width));
-      const h = Math.max(0, Math.floor(r.height));
-      setCanvasDim((prev) => (prev.w === w && prev.h === h ? prev : { w, h }));
+      const r = containerEl.getBoundingClientRect();
+      const w = Math.max(0, Math.floor(containerEl.clientWidth || r.width));
+      const h = Math.max(0, Math.floor(containerEl.clientHeight || r.height));
+      if (w > 0 && h > 0) {
+        setCanvasDim((prev) => (prev.w === w && prev.h === h ? prev : { w, h }));
+      }
     };
     measure();
+    const rafId = window.requestAnimationFrame(measure);
     const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [open, arenaW, arenaH]);
+    ro.observe(containerEl);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      ro.disconnect();
+    };
+  }, [open, containerEl, arenaW, arenaH]);
 
   const renderables = useMemo<RenderableEnvObject[]>(() => {
     if (!selectedMap?.placements || selectedMap.placements.length === 0) return [];
@@ -254,16 +258,19 @@ export const UnitSizeScaleModal: React.FC<UnitSizeScaleModalProps> = ({
 
   const screenToWorld = useCallback(
     (clientX: number, clientY: number) => {
-      const canvas = canvasRef.current;
-      if (!canvas) return { x: arenaW * 0.5, y: arenaH * 0.5 };
-      const rect = canvas.getBoundingClientRect();
+      if (!canvasEl) return { x: arenaW * 0.5, y: arenaH * 0.5 };
+      const rect = canvasEl.getBoundingClientRect();
       const { scale, ox, oy } = getTransform();
+      const scaleX = rect.width > 0 && canvasDim.w > 0 ? canvasDim.w / rect.width : 1;
+      const scaleY = rect.height > 0 && canvasDim.h > 0 ? canvasDim.h / rect.height : 1;
+      const localX = (clientX - rect.left) * scaleX;
+      const localY = (clientY - rect.top) * scaleY;
       return {
-        x: (clientX - rect.left - ox) / scale,
-        y: (clientY - rect.top - oy) / scale,
+        x: (localX - ox) / scale,
+        y: (localY - oy) / scale,
       };
     },
-    [getTransform, arenaW, arenaH]
+    [canvasEl, canvasDim.w, canvasDim.h, getTransform, arenaW, arenaH]
   );
 
   const compareUnit =
@@ -387,7 +394,7 @@ export const UnitSizeScaleModal: React.FC<UnitSizeScaleModalProps> = ({
 
   // Render full-map ratio preview canvas
   useEffect(() => {
-    const canvas = canvasRef.current;
+    const canvas = canvasEl;
     if (!open || !unit || !canvas || canvasDim.w <= 0 || canvasDim.h <= 0) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
@@ -493,6 +500,7 @@ export const UnitSizeScaleModal: React.FC<UnitSizeScaleModalProps> = ({
   }, [
     open,
     unit,
+    canvasEl,
     canvasDim.w,
     canvasDim.h,
     getTransform,
@@ -808,18 +816,13 @@ export const UnitSizeScaleModal: React.FC<UnitSizeScaleModalProps> = ({
         </div>
 
         {/* Full-Map Aspect-Ratio Scaled Preview Canvas */}
-        <div className="w-full flex items-center justify-center bg-[#03060f] border border-white/12 p-1.5">
+        <div className="w-full bg-[#03060f] border border-white/12 p-1.5">
           <div
-            ref={containerRef}
-            className="relative w-full overflow-hidden"
-            style={{
-              aspectRatio: `${arenaW} / ${arenaH}`,
-              maxHeight: '48vh',
-              maxWidth: `calc(48vh * ${arenaW / arenaH})`,
-            }}
+            ref={setContainerEl}
+            className="relative w-full h-[360px] sm:h-[410px] max-h-[48vh] min-h-[240px] overflow-hidden"
           >
             <canvas
-              ref={canvasRef}
+              ref={setCanvasEl}
               onMouseDown={handleMouseDown}
               onMouseMove={handleMouseMove}
               onMouseUp={handleMouseUp}
