@@ -1744,11 +1744,16 @@ func (r *ArenaRoom) spawnUnitLocked(
 		UnifiedVitals:     cfg.UnifiedVitals,
 		IsHarvester:       cfg.IsHarvester,
 		IsCommandShip:     cfg.IsCommandShip,
-		Pos:               pos,
-		Angle:             math.Atan2(cy-pos.Y, cx-pos.X),
-		ShieldBase:        cfg.ShieldBase,
-		HullBase:          cfg.HullBase,
-		Speed:             cfg.Speed,
+		Pos:                 pos,
+		Angle:               math.Atan2(cy-pos.Y, cx-pos.X),
+		ShieldBase:          cfg.ShieldBase,
+		HullBase:            cfg.HullBase,
+		ShieldRegenRate:     cfg.ShieldRegenRate,
+		ShieldRegenDelaySec: cfg.ShieldRegenDelaySec,
+		HealRatePerSec:      cfg.HealRatePerSec,
+		MaxHealSupply:       cfg.MaxHealSupply,
+		ExtendedStats:       models.CloneSPAUnitExtendedStats(cfg.ExtendedStats),
+		Speed:               cfg.Speed,
 		TurnRate:          cfg.TurnRate,
 		IsSquadLeader:     isLeader,
 		SquadID:           squadID,
@@ -1780,10 +1785,13 @@ func (r *ArenaRoom) spawnUnitLocked(
 	} else {
 		u.FlankSide = -1
 	}
-	if unitClass == "aegis_repair" || cfg.AIBehavior == "aegis_repair" {
-		tuning := models.NormalizeSPATuningConfig(r.config.Ruleset.Tuning)
-		u.RepairSupplyMax = tuning.RepairSupplyMax
-		u.RepairSupply = u.RepairSupplyMax
+	if cfg.MaxHealSupply < 0 {
+		// -1 = unlimited healing supply
+		u.RepairSupplyMax = -1
+		u.RepairSupply = -1
+	} else if cfg.MaxHealSupply > 0 {
+		u.RepairSupplyMax = cfg.MaxHealSupply
+		u.RepairSupply = cfg.MaxHealSupply
 	}
 	if cfg.UnifiedVitals {
 		u.UnifiedShield = cfg.ShieldBase
@@ -2166,10 +2174,11 @@ func (r *ArenaRoom) stepWeaponsLocked() {
 			Pos:           start,
 			PrevPos:       start,
 			JustSpawned:   true,
-			Vel:           Vec2{X: math.Cos(u.Angle) * u.ProjectileSpeed, Y: math.Sin(u.Angle) * u.ProjectileSpeed},
-			Life:          life,
-			Damage:        u.DamagePerShot,
-			CryoRadius:    u.CryoRadius,
+			Vel:               Vec2{X: math.Cos(u.Angle) * u.ProjectileSpeed, Y: math.Sin(u.Angle) * u.ProjectileSpeed},
+			Life:              life,
+			Damage:            u.DamagePerShot,
+			ShieldPenetration: u.ExtendedStats.ShieldPenetrationFactor,
+			CryoRadius:        u.CryoRadius,
 			CryoDuration:  u.CryoDuration,
 			CryoSlow:      u.CryoSlow,
 		})
@@ -2227,7 +2236,7 @@ func (r *ArenaRoom) stepProjectilesLocked() {
 						r.pushEventLocked(SpacePiratesArena.ArenaEventKindBaseUnderAttack, p.SeatIndex, t.SeatIndex, t.Pos, 0, SpacePiratesArena.ResourceTypeNone, "BASE UNDER ATTACK")
 					}
 				}
-				_, shieldBroken := ApplyDamageDetailed(t, p.PrevPos, p.Damage, r.tick)
+				_, shieldBroken := ApplyDamageWithPenetration(t, p.PrevPos, p.Damage, p.ShieldPenetration, r.tick)
 				if shieldBroken && !t.IsBase {
 					r.emitSemanticTelemetryLocked(models.TriggerQuadrantShieldBroken, t.SeatIndex, t.SeatIndex != p.SeatIndex && r.seats[p.SeatIndex].Kind == SpacePiratesArena.SeatKindHuman)
 				}

@@ -234,38 +234,324 @@ func DefaultSPAUnitSizePx(unitClass string, isBase bool, weightClass int) float6
 	}
 }
 
+// SPAUnitExtendedStats holds all secondary unit_templates combat, armor, propulsion,
+// thermal, sensor/stealth, and logistics parameters persisted in spa_unit_configs.extended_stats JSONB.
+type SPAUnitExtendedStats struct {
+	// Armor & Quadrant Vitals
+	ArmorMitigation                float64                `json:"armorMitigation"`
+	ArmorHardnessRating            float64                `json:"armorHardnessRating"`
+	AblativePlatingDurability      float64                `json:"ablativePlatingDurability"`
+	QuadrantShieldingEnabled       bool                   `json:"quadrantShieldingEnabled"`
+	QuadrantShieldPoolsEnabled     bool                   `json:"quadrantShieldPoolsEnabled"`
+	QuadrantHullPoolsEnabled       bool                   `json:"quadrantHullPoolsEnabled"`
+	DirectionalShieldArc           float64                `json:"directionalShieldArc"`
+	AsymmetricVulnerabilityEnabled bool                   `json:"asymmetricVulnerabilityEnabled"`
+	RearHullBoostScalingEnabled    bool                   `json:"rearHullBoostScalingEnabled"`
+	SubsystemVulnerabilityMask     map[string]interface{} `json:"subsystemVulnerabilityMask"`
+
+	// Flight & Propulsion Physics
+	StrafingSpeed                float64 `json:"strafingSpeed"`
+	AngularVelocity              float64 `json:"angularVelocity"`
+	LateralThrustPower           float64 `json:"lateralThrustPower"`
+	ReverseThrustPower           float64 `json:"reverseThrustPower"`
+	DriftCoefficient             float64 `json:"driftCoefficient"`
+	AccelerationCurve            float64 `json:"accelerationCurve"`
+	BrakingThrustPower           float64 `json:"brakingThrustPower"`
+	InertialDamping              float64 `json:"inertialDamping"`
+	AftQuadrantPropulsionPenalty bool    `json:"aftQuadrantPropulsionPenalty"`
+
+	// Weapons, Ballistics, Thermal & Power
+	MaxRange                     float64                `json:"maxRange"`
+	EngagementRangeCap           float64                `json:"engagementRangeCap"`
+	InitialOrdnanceCapacity      int                    `json:"initialOrdnanceCapacity"`
+	TurretTraverseSpeed          float64                `json:"turretTraverseSpeed"`
+	WeaponDispersionBloom        float64                `json:"weaponDispersionBloom"`
+	ProjectileTrackingCapability float64                `json:"projectileTrackingCapability"`
+	ShieldPenetrationFactor      float64                `json:"shieldPenetrationFactor"`
+	FrontQuadrantWeaponInterlock bool                   `json:"frontQuadrantWeaponInterlock"`
+	SustainedFireLimitSeconds    float64                `json:"sustainedFireLimitSeconds"`
+	BarrelCoolingDurationSeconds float64                `json:"barrelCoolingDurationSeconds"`
+	BurstSalvoCooldown           float64                `json:"burstSalvoCooldown"`
+	BeamRaycastDuration          float64                `json:"beamRaycastDuration"`
+	MaxThermalCapacity           float64                `json:"maxThermalCapacity"`
+	ThermalDissipationRate       float64                `json:"thermalDissipationRate"`
+	PowerGridAllocationWeight    float64                `json:"powerGridAllocationWeight"`
+	WeaponPayloadType            string                 `json:"weaponPayloadType"`
+	PayloadConfig                map[string]interface{} `json:"payloadConfig"`
+
+	// Sensors, Radar, Stealth & AI Control
+	VisionRange                 int     `json:"visionRange"`
+	SensorRange                 float64 `json:"sensorRange"`
+	AggroRange                  float64 `json:"aggroRange"`
+	AggroThreatWeight           float64 `json:"aggroThreatWeight"`
+	RetreatMoraleThreshold      float64 `json:"retreatMoraleThreshold"`
+	SquadCohesionLeashRange     float64 `json:"squadCohesionLeashRange"`
+	RadarCrossSection           float64 `json:"radarCrossSection"`
+	SensorResolutionTier        int     `json:"sensorResolutionTier"`
+	JammingSusceptibility       float64 `json:"jammingSusceptibility"`
+	TargetLockTime              float64 `json:"targetLockTime"`
+	RadarImmunityActive         bool    `json:"radarImmunityActive"`
+	ShieldGatedStealthThreshold float64 `json:"shieldGatedStealthThreshold"`
+	DecloakOnActionFlag         bool    `json:"decloakOnActionFlag"`
+	StealthRecoveryDelaySeconds float64 `json:"stealthRecoveryDelaySeconds"`
+
+	// Logistics, Bays & Special Systems
+	ResourceHarvestingType        int                    `json:"resourceHarvestingType"`
+	RequiresReconTelemetry        bool                   `json:"requiresReconTelemetry"`
+	RequiresAnchorDrone           bool                   `json:"requiresAnchorDrone"`
+	RequiresReconAnchor           bool                   `json:"requiresReconAnchor"`
+	IsStationaryAfterDeployment   bool                   `json:"isStationaryAfterDeployment"`
+	IsStationaryLandmarkBound     bool                   `json:"isStationaryLandmarkBound"`
+	SalvageableUponDestruction    bool                   `json:"salvageableUponDestruction"`
+	PortDockingBayStatus          bool                   `json:"portDockingBayStatus"`
+	StarboardDeploymentBayStatus  bool                   `json:"starboardDeploymentBayStatus"`
+	GravitonVortexDuration        float64                `json:"gravitonVortexDuration"`
+	WarpCanisterCapacity          int                    `json:"warpCanisterCapacity"`
+	EmergencyWarpEvacuationTarget bool                   `json:"emergencyWarpEvacuationTarget"`
+	RepairResourceRequirementMask map[string]interface{} `json:"repairResourceRequirementMask"`
+	WreckageProfile               map[string]interface{} `json:"wreckageProfile"`
+}
+
+func DefaultSPAUnitExtendedStats() SPAUnitExtendedStats {
+	return SPAUnitExtendedStats{
+		SubsystemVulnerabilityMask:    map[string]interface{}{},
+		StrafingSpeed:                 1.0,
+		AngularVelocity:               30.0,
+		LateralThrustPower:            1.0,
+		ReverseThrustPower:            1.0,
+		AccelerationCurve:             1.0,
+		BrakingThrustPower:            2.0,
+		InertialDamping:               1.0,
+		MaxRange:                      600.0,
+		EngagementRangeCap:            600.0,
+		InitialOrdnanceCapacity:       -1,
+		TurretTraverseSpeed:           15.0,
+		MaxThermalCapacity:            100.0,
+		ThermalDissipationRate:        10.0,
+		PowerGridAllocationWeight:     1.0,
+		WeaponPayloadType:             "kinetic_laser",
+		PayloadConfig:                 map[string]interface{}{},
+		VisionRange:                   600,
+		SensorRange:                   500.0,
+		AggroRange:                    600.0,
+		AggroThreatWeight:             1.0,
+		SquadCohesionLeashRange:       500.0,
+		RadarCrossSection:             1.0,
+		SensorResolutionTier:          1,
+		DecloakOnActionFlag:           true,
+		StealthRecoveryDelaySeconds:   5.0,
+		SalvageableUponDestruction:    true,
+		PortDockingBayStatus:          true,
+		StarboardDeploymentBayStatus:  true,
+		RepairResourceRequirementMask: map[string]interface{}{},
+		WreckageProfile:               map[string]interface{}{},
+	}
+}
+
+func cloneJSONMap(src map[string]interface{}) map[string]interface{} {
+	if len(src) == 0 {
+		return map[string]interface{}{}
+	}
+	out := make(map[string]interface{}, len(src))
+	for k, v := range src {
+		if sub, ok := v.(map[string]interface{}); ok {
+			out[k] = cloneJSONMap(sub)
+		} else {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+func CloneSPAUnitExtendedStats(s SPAUnitExtendedStats) SPAUnitExtendedStats {
+	s.SubsystemVulnerabilityMask = cloneJSONMap(s.SubsystemVulnerabilityMask)
+	s.PayloadConfig = cloneJSONMap(s.PayloadConfig)
+	s.RepairResourceRequirementMask = cloneJSONMap(s.RepairResourceRequirementMask)
+	s.WreckageProfile = cloneJSONMap(s.WreckageProfile)
+	return s
+}
+
+func NormalizeSPAUnitExtendedStats(s SPAUnitExtendedStats) SPAUnitExtendedStats {
+	if s.ArmorMitigation < 0 {
+		s.ArmorMitigation = 0
+	} else if s.ArmorMitigation > 0.95 {
+		s.ArmorMitigation = 0.95
+	}
+	if s.ArmorHardnessRating < 0 {
+		s.ArmorHardnessRating = 0
+	}
+	if s.AblativePlatingDurability < 0 {
+		s.AblativePlatingDurability = 0
+	}
+	if s.DirectionalShieldArc < 0 {
+		s.DirectionalShieldArc = 0
+	} else if s.DirectionalShieldArc > 360 {
+		s.DirectionalShieldArc = 360
+	}
+	if s.StrafingSpeed < 0 {
+		s.StrafingSpeed = 0
+	}
+	if s.AngularVelocity < 0 {
+		s.AngularVelocity = 0
+	}
+	if s.LateralThrustPower < 0 {
+		s.LateralThrustPower = 0
+	}
+	if s.ReverseThrustPower < 0 {
+		s.ReverseThrustPower = 0
+	}
+	if s.DriftCoefficient < 0 {
+		s.DriftCoefficient = 0
+	} else if s.DriftCoefficient > 1.0 {
+		s.DriftCoefficient = 1.0
+	}
+	if s.AccelerationCurve < 0 {
+		s.AccelerationCurve = 0
+	}
+	if s.BrakingThrustPower < 0 {
+		s.BrakingThrustPower = 0
+	}
+	if s.InertialDamping < 0 {
+		s.InertialDamping = 0
+	}
+	if s.MaxRange < 0 {
+		s.MaxRange = 0
+	}
+	if s.EngagementRangeCap < 0 {
+		s.EngagementRangeCap = 0
+	}
+	if s.InitialOrdnanceCapacity < -1 {
+		s.InitialOrdnanceCapacity = -1
+	}
+	if s.TurretTraverseSpeed < 0 {
+		s.TurretTraverseSpeed = 0
+	}
+	if s.WeaponDispersionBloom < 0 {
+		s.WeaponDispersionBloom = 0
+	}
+	if s.ProjectileTrackingCapability < 0 {
+		s.ProjectileTrackingCapability = 0
+	}
+	if s.ShieldPenetrationFactor < 0 {
+		s.ShieldPenetrationFactor = 0
+	} else if s.ShieldPenetrationFactor > 1.0 {
+		s.ShieldPenetrationFactor = 1.0
+	}
+	if s.SustainedFireLimitSeconds < 0 {
+		s.SustainedFireLimitSeconds = 0
+	}
+	if s.BarrelCoolingDurationSeconds < 0 {
+		s.BarrelCoolingDurationSeconds = 0
+	}
+	if s.BurstSalvoCooldown < 0 {
+		s.BurstSalvoCooldown = 0
+	}
+	if s.BeamRaycastDuration < 0 {
+		s.BeamRaycastDuration = 0
+	}
+	if s.MaxThermalCapacity < 0 {
+		s.MaxThermalCapacity = 0
+	}
+	if s.ThermalDissipationRate < 0 {
+		s.ThermalDissipationRate = 0
+	}
+	if s.PowerGridAllocationWeight < 0 {
+		s.PowerGridAllocationWeight = 0
+	}
+	if s.WeaponPayloadType == "" {
+		s.WeaponPayloadType = "kinetic_laser"
+	}
+	if s.VisionRange < 0 {
+		s.VisionRange = 0
+	}
+	if s.SensorRange < 0 {
+		s.SensorRange = 0
+	}
+	if s.AggroRange < 0 {
+		s.AggroRange = 0
+	}
+	if s.AggroThreatWeight < 0 {
+		s.AggroThreatWeight = 0
+	}
+	if s.RetreatMoraleThreshold < 0 {
+		s.RetreatMoraleThreshold = 0
+	} else if s.RetreatMoraleThreshold > 1.0 {
+		s.RetreatMoraleThreshold = 1.0
+	}
+	if s.SquadCohesionLeashRange < 0 {
+		s.SquadCohesionLeashRange = 0
+	}
+	if s.RadarCrossSection < 0 {
+		s.RadarCrossSection = 0
+	}
+	if s.SensorResolutionTier < 0 {
+		s.SensorResolutionTier = 0
+	}
+	if s.JammingSusceptibility < 0 {
+		s.JammingSusceptibility = 0
+	} else if s.JammingSusceptibility > 1.0 {
+		s.JammingSusceptibility = 1.0
+	}
+	if s.TargetLockTime < 0 {
+		s.TargetLockTime = 0
+	}
+	if s.ShieldGatedStealthThreshold < 0 {
+		s.ShieldGatedStealthThreshold = 0
+	} else if s.ShieldGatedStealthThreshold > 1.0 {
+		s.ShieldGatedStealthThreshold = 1.0
+	}
+	if s.StealthRecoveryDelaySeconds < 0 {
+		s.StealthRecoveryDelaySeconds = 0
+	}
+	if s.ResourceHarvestingType < 0 {
+		s.ResourceHarvestingType = 0
+	}
+	if s.GravitonVortexDuration < 0 {
+		s.GravitonVortexDuration = 0
+	}
+	if s.WarpCanisterCapacity < 0 {
+		s.WarpCanisterCapacity = 0
+	}
+	return CloneSPAUnitExtendedStats(s)
+}
+
 // SPAUnitConfig mirrors the PostgreSQL spa_unit_configs table.
 type SPAUnitConfig struct {
-	UnitClass           string  `json:"unitClass"`
-	DisplayName         string  `json:"displayName"`
-	RoleTag             string  `json:"roleTag"`
-	WeightClass         int     `json:"weightClass"`
-	UnitSizePx          float64 `json:"unitSizePx"`
-	ResourceCost        int32   `json:"resourceCost"`
-	IsBase              bool    `json:"isBase"`
-	UnifiedVitals       bool    `json:"unifiedVitals"`
-	IsHarvester         bool    `json:"isHarvester"`
-	IsCommandShip       bool    `json:"isCommandShip"`
-	CargoCapacity       int32   `json:"cargoCapacity"`
-	HarvestRatePerSec   int32   `json:"harvestRatePerSec"`
-	AIBehavior          string  `json:"aiBehavior"`
-	ProjType            string  `json:"projType"`
-	CanFire             bool    `json:"canFire"`
-	ShieldBase          float64 `json:"shieldBase"`
-	HullBase            float64 `json:"hullBase"`
-	Speed               float64 `json:"speed"`
-	TurnRate            float64 `json:"turnRate"`
-	DamagePerShot       float64 `json:"damagePerShot"`
-	MaxCooldown         int     `json:"maxCooldown"`
-	ProjectileSpeed     float64 `json:"projectileSpeed"`
-	ProjectileRange     float64 `json:"projectileRange"`
-	OptimalRange        float64 `json:"optimalRange"`
-	MaxAmmo             int     `json:"maxAmmo"`
-	CryoRadius          float64 `json:"cryoRadius"`
-	CryoDurationSeconds float64 `json:"cryoDurationSeconds"`
-	CryoSlowFactor      float64 `json:"cryoSlowFactor"`
-	RallyAuraRadius     float64 `json:"rallyAuraRadius"`
-	IsEnabled           bool    `json:"isEnabled"`
+	UnitClass           string               `json:"unitClass"`
+	DisplayName         string               `json:"displayName"`
+	RoleTag             string               `json:"roleTag"`
+	WeightClass         int                  `json:"weightClass"`
+	UnitSizePx          float64              `json:"unitSizePx"`
+	ResourceCost        int32                `json:"resourceCost"`
+	IsBase              bool                 `json:"isBase"`
+	UnifiedVitals       bool                 `json:"unifiedVitals"`
+	IsHarvester         bool                 `json:"isHarvester"`
+	IsCommandShip       bool                 `json:"isCommandShip"`
+	CargoCapacity       int32                `json:"cargoCapacity"`
+	HarvestRatePerSec   int32                `json:"harvestRatePerSec"`
+	AIBehavior          string               `json:"aiBehavior"`
+	ProjType            string               `json:"projType"`
+	CanFire             bool                 `json:"canFire"`
+	ShieldBase          float64              `json:"shieldBase"`
+	HullBase            float64              `json:"hullBase"`
+	ShieldRegenRate     float64              `json:"shieldRegenRate"`
+	ShieldRegenDelaySec float64              `json:"shieldRegenDelaySec"`
+	HealRatePerSec      float64              `json:"healRatePerSec"`
+	MaxHealSupply       float64              `json:"maxHealSupply"`
+	Speed               float64              `json:"speed"`
+	TurnRate            float64              `json:"turnRate"`
+	DamagePerShot       float64              `json:"damagePerShot"`
+	MaxCooldown         int                  `json:"maxCooldown"`
+	ProjectileSpeed     float64              `json:"projectileSpeed"`
+	ProjectileRange     float64              `json:"projectileRange"`
+	OptimalRange        float64              `json:"optimalRange"`
+	MaxAmmo             int                  `json:"maxAmmo"`
+	CryoRadius          float64              `json:"cryoRadius"`
+	CryoDurationSeconds float64              `json:"cryoDurationSeconds"`
+	CryoSlowFactor      float64              `json:"cryoSlowFactor"`
+	RallyAuraRadius     float64              `json:"rallyAuraRadius"`
+	IsEnabled           bool                 `json:"isEnabled"`
+	ExtendedStats       SPAUnitExtendedStats `json:"extendedStats"`
 }
 
 // SPASquadComp defines one deployable Squad Comp inside an Arena Loadout (slots 1..4).

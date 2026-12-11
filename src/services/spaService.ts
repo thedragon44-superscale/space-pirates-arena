@@ -197,6 +197,173 @@ export function computeArenaUnitHitboxRadius(
   return Number((unitSizePx * factor).toFixed(1));
 }
 
+export const SPA_WEAPON_PAYLOAD_TYPES = [
+  'none',
+  'kinetic_laser',
+  'kinetic_rotary',
+  'ion_pulse',
+  'railgun_slug',
+  'torpedo_explosive',
+  'cryo_flak_shell',
+  'graviton_mine',
+  'heavy_artillery',
+  'beam_raycast',
+  'sabotage_pulse',
+  'repair_nanite_beam',
+  'umbrella_shield_emitter',
+  'extraction_beam',
+  'resupply_tether',
+] as const;
+
+export interface SPAUnitExtendedStats {
+  // Armor & Quadrant Vitals
+  armorMitigation: number;
+  armorHardnessRating: number;
+  ablativePlatingDurability: number;
+  quadrantShieldingEnabled: boolean;
+  quadrantShieldPoolsEnabled: boolean;
+  quadrantHullPoolsEnabled: boolean;
+  directionalShieldArc: number;
+  asymmetricVulnerabilityEnabled: boolean;
+  rearHullBoostScalingEnabled: boolean;
+  subsystemVulnerabilityMask: Record<string, unknown>;
+
+  // Flight & Propulsion Physics
+  strafingSpeed: number;
+  angularVelocity: number;
+  lateralThrustPower: number;
+  reverseThrustPower: number;
+  driftCoefficient: number;
+  accelerationCurve: number;
+  brakingThrustPower: number;
+  inertialDamping: number;
+  aftQuadrantPropulsionPenalty: boolean;
+
+  // Weapons, Ballistics, Thermal & Power
+  maxRange: number;
+  engagementRangeCap: number;
+  initialOrdnanceCapacity: number;
+  turretTraverseSpeed: number;
+  weaponDispersionBloom: number;
+  projectileTrackingCapability: number;
+  shieldPenetrationFactor: number;
+  frontQuadrantWeaponInterlock: boolean;
+  sustainedFireLimitSeconds: number;
+  barrelCoolingDurationSeconds: number;
+  burstSalvoCooldown: number;
+  beamRaycastDuration: number;
+  maxThermalCapacity: number;
+  thermalDissipationRate: number;
+  powerGridAllocationWeight: number;
+  weaponPayloadType: string;
+  payloadConfig: Record<string, unknown>;
+
+  // Sensors, Radar, Stealth & AI Control
+  visionRange: number;
+  sensorRange: number;
+  aggroRange: number;
+  aggroThreatWeight: number;
+  retreatMoraleThreshold: number;
+  squadCohesionLeashRange: number;
+  radarCrossSection: number;
+  sensorResolutionTier: number;
+  jammingSusceptibility: number;
+  targetLockTime: number;
+  radarImmunityActive: boolean;
+  shieldGatedStealthThreshold: number;
+  decloakOnActionFlag: boolean;
+  stealthRecoveryDelaySeconds: number;
+
+  // Logistics, Bays & Special Systems
+  resourceHarvestingType: number;
+  requiresReconTelemetry: boolean;
+  requiresAnchorDrone: boolean;
+  requiresReconAnchor: boolean;
+  isStationaryAfterDeployment: boolean;
+  isStationaryLandmarkBound: boolean;
+  salvageableUponDestruction: boolean;
+  portDockingBayStatus: boolean;
+  starboardDeploymentBayStatus: boolean;
+  gravitonVortexDuration: number;
+  warpCanisterCapacity: number;
+  emergencyWarpEvacuationTarget: boolean;
+  repairResourceRequirementMask: Record<string, unknown>;
+  wreckageProfile: Record<string, unknown>;
+}
+
+export function defaultSPAUnitExtendedStats(): SPAUnitExtendedStats {
+  return {
+    armorMitigation: 0,
+    armorHardnessRating: 0,
+    ablativePlatingDurability: 0,
+    quadrantShieldingEnabled: false,
+    quadrantShieldPoolsEnabled: false,
+    quadrantHullPoolsEnabled: false,
+    directionalShieldArc: 0,
+    asymmetricVulnerabilityEnabled: false,
+    rearHullBoostScalingEnabled: false,
+    subsystemVulnerabilityMask: {},
+
+    strafingSpeed: 1,
+    angularVelocity: 30,
+    lateralThrustPower: 1,
+    reverseThrustPower: 1,
+    driftCoefficient: 0,
+    accelerationCurve: 1,
+    brakingThrustPower: 2,
+    inertialDamping: 1,
+    aftQuadrantPropulsionPenalty: false,
+
+    maxRange: 600,
+    engagementRangeCap: 600,
+    initialOrdnanceCapacity: -1,
+    turretTraverseSpeed: 15,
+    weaponDispersionBloom: 0,
+    projectileTrackingCapability: 0,
+    shieldPenetrationFactor: 0,
+    frontQuadrantWeaponInterlock: false,
+    sustainedFireLimitSeconds: 0,
+    barrelCoolingDurationSeconds: 0,
+    burstSalvoCooldown: 0,
+    beamRaycastDuration: 0,
+    maxThermalCapacity: 100,
+    thermalDissipationRate: 10,
+    powerGridAllocationWeight: 1,
+    weaponPayloadType: 'kinetic_laser',
+    payloadConfig: {},
+
+    visionRange: 600,
+    sensorRange: 500,
+    aggroRange: 600,
+    aggroThreatWeight: 1,
+    retreatMoraleThreshold: 0,
+    squadCohesionLeashRange: 500,
+    radarCrossSection: 1,
+    sensorResolutionTier: 1,
+    jammingSusceptibility: 0,
+    targetLockTime: 0,
+    radarImmunityActive: false,
+    shieldGatedStealthThreshold: 0,
+    decloakOnActionFlag: true,
+    stealthRecoveryDelaySeconds: 5,
+
+    resourceHarvestingType: 0,
+    requiresReconTelemetry: false,
+    requiresAnchorDrone: false,
+    requiresReconAnchor: false,
+    isStationaryAfterDeployment: false,
+    isStationaryLandmarkBound: false,
+    salvageableUponDestruction: true,
+    portDockingBayStatus: true,
+    starboardDeploymentBayStatus: true,
+    gravitonVortexDuration: 0,
+    warpCanisterCapacity: 0,
+    emergencyWarpEvacuationTarget: false,
+    repairResourceRequirementMask: {},
+    wreckageProfile: {},
+  };
+}
+
 export interface SPAUnitConfig {
   unitClass: string;
   displayName: string;
@@ -215,6 +382,10 @@ export interface SPAUnitConfig {
   canFire: boolean;
   shieldBase: number;
   hullBase: number;
+  shieldRegenRate: number;
+  shieldRegenDelaySec: number;
+  healRatePerSec: number;
+  maxHealSupply: number;
   speed: number;
   turnRate: number;
   damagePerShot: number;
@@ -228,6 +399,7 @@ export interface SPAUnitConfig {
   cryoSlowFactor: number;
   rallyAuraRadius: number;
   isEnabled: boolean;
+  extendedStats: SPAUnitExtendedStats;
 }
 
 export interface SPASquadComp {
@@ -639,6 +811,14 @@ function hydrateUnitMapDefaults(
     out[k] = {
       ...u,
       unitSizePx: resolveArenaUnitSizePx(u.unitClass || k, u.unitSizePx, u.isBase, u.weightClass),
+      shieldRegenRate: u.shieldRegenRate ?? 0,
+      shieldRegenDelaySec: u.shieldRegenDelaySec ?? 6,
+      healRatePerSec: u.healRatePerSec ?? 0,
+      maxHealSupply: u.maxHealSupply ?? 0,
+      extendedStats: {
+        ...defaultSPAUnitExtendedStats(),
+        ...(u.extendedStats || {}),
+      },
     };
   }
   return out;

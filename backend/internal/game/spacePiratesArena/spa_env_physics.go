@@ -15,27 +15,42 @@ func ApplyDamage(u *Unit, sourcePos Vec2, damage float64, currentTick uint64) bo
 
 // ApplyDamageDetailed routes incoming damage and also reports whether a directional quadrant shield broke on this hit.
 func ApplyDamageDetailed(u *Unit, sourcePos Vec2, damage float64, currentTick uint64) (destroyed bool, quadrantShieldBroken bool) {
+	return ApplyDamageWithPenetration(u, sourcePos, damage, 0, currentTick)
+}
+
+// ApplyDamageWithPenetration routes incoming damage with optional shield penetration [0..1]
+// and applies the target unit's ArmorMitigation [0..0.95] to hull damage.
+func ApplyDamageWithPenetration(u *Unit, sourcePos Vec2, damage float64, shieldPenetration float64, currentTick uint64) (destroyed bool, quadrantShieldBroken bool) {
 	if u == nil || u.IsDestroyed || damage <= 0 {
 		return false, false
 	}
 	u.LastDamagedTick = currentTick
 
-	// Unified Shield + Unified Hull Pool (Corner Command Base — NO Quadrants)
+	pen := clampFloat(shieldPenetration, 0, 1)
+	armorMit := clampFloat(u.ExtendedStats.ArmorMitigation, 0, 0.95)
+	shieldDmg := damage * (1.0 - pen)
+	directHullDmg := damage * pen
+
+	// Unified Shield + Unified Hull Pool (Corner Command Base / Flagship — NO Quadrants)
 	if u.UnifiedVitals {
-		remaining := damage
-		if u.UnifiedShield > 0 {
-			if u.UnifiedShield >= remaining {
-				u.UnifiedShield -= remaining
-				return false, false
+		hullOverflow := directHullDmg
+		if u.UnifiedShield > 0 && shieldDmg > 0 {
+			if u.UnifiedShield >= shieldDmg {
+				u.UnifiedShield -= shieldDmg
+			} else {
+				hullOverflow += shieldDmg - u.UnifiedShield
+				u.UnifiedShield = 0
 			}
-			remaining -= u.UnifiedShield
-			u.UnifiedShield = 0
+		} else {
+			hullOverflow += shieldDmg
 		}
-		u.UnifiedHull -= remaining
-		if u.UnifiedHull <= 0 {
-			u.UnifiedHull = 0
-			u.IsDestroyed = true
-			return true, false
+		if hullOverflow > 0 {
+			u.UnifiedHull -= hullOverflow * (1.0 - armorMit)
+			if u.UnifiedHull <= 0 {
+				u.UnifiedHull = 0
+				u.IsDestroyed = true
+				return true, false
+			}
 		}
 		return false, false
 	}
@@ -54,21 +69,25 @@ func ApplyDamageDetailed(u *Unit, sourcePos Vec2, damage float64, currentTick ui
 		shieldPtr, hullPtr = &u.Shields.Rear, &u.Hull.Rear
 	}
 
-	remaining := damage
-	if *shieldPtr > 0 {
-		if *shieldPtr > remaining {
-			*shieldPtr -= remaining
-			return false, false
+	hullOverflow := directHullDmg
+	if *shieldPtr > 0 && shieldDmg > 0 {
+		if *shieldPtr > shieldDmg {
+			*shieldPtr -= shieldDmg
+		} else {
+			hullOverflow += shieldDmg - *shieldPtr
+			*shieldPtr = 0
+			quadrantShieldBroken = true
 		}
-		remaining -= *shieldPtr
-		*shieldPtr = 0
-		quadrantShieldBroken = true
+	} else {
+		hullOverflow += shieldDmg
 	}
-	*hullPtr -= remaining
-	if *hullPtr <= 0 {
-		*hullPtr = 0
-		u.IsDestroyed = true
-		return true, quadrantShieldBroken
+	if hullOverflow > 0 {
+		*hullPtr -= hullOverflow * (1.0 - armorMit)
+		if *hullPtr <= 0 {
+			*hullPtr = 0
+			u.IsDestroyed = true
+			return true, quadrantShieldBroken
+		}
 	}
 	return false, quadrantShieldBroken
 }

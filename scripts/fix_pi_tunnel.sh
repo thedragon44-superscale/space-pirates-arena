@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # ============================================================================
-# Space Pirate's Arena — Force cloudflared Tunnel to HTTP/2 on Raspberry Pi
+# Space Pirate's Arena — Force cloudflared Tunnel to HTTP/2 + IPv4 on Raspberry Pi
 #
 # Replaces the systemd CLI override (`--protocol auto` / QUIC) with a clean
-# systemd drop-in forcing `--protocol http2` so idle UDP/QUIC streams stop
-# stalling (fixing Cloudflare 524s, Nginx 408s, and SSH banner timeouts).
+# systemd drop-in forcing `--edge-ip-version 4` and `--protocol http2` so
+# idle UDP/QUIC streams and home-router IPv6 state resets stop stalling the
+# tunnel (fixing Cloudflare 524/530s, Nginx 408s, and SSH bad handshakes).
 #
 # Usage:
 #   ./scripts/fix_pi_tunnel.sh
@@ -20,8 +21,8 @@ usage() {
 Usage: ./scripts/fix_pi_tunnel.sh [--host <user@host>] [-h|--help]
 
 Applies a systemd drop-in on the Raspberry Pi forcing cloudflared to run with
---protocol http2 instead of --protocol auto, restarts cloudflared, and prints
-recent tunnel logs plus /etc/resolv.conf.
+--edge-ip-version 4 and --protocol http2 (instead of auto IPv6/QUIC), restarts
+cloudflared, and prints recent tunnel logs plus /etc/resolv.conf.
 
 Options:
   --host <target>  SSH destination (default: admin@streetcode101.local)
@@ -61,14 +62,14 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-echo "==> Applying cloudflared HTTP/2 drop-in on ${PI_SSH_HOST}..."
+echo "==> Applying cloudflared HTTP/2 + IPv4 drop-in on ${PI_SSH_HOST}..."
 
 REMOTE_CMD='set -euo pipefail
 sudo mkdir -p /etc/systemd/system/cloudflared.service.d
 sudo tee /etc/systemd/system/cloudflared.service.d/http2.conf >/dev/null <<'\''UNIT_EOF'\''
 [Service]
 ExecStart=
-ExecStart=/usr/bin/cloudflared --no-autoupdate tunnel --config /etc/cloudflared/config.yml run --protocol http2
+ExecStart=/usr/bin/cloudflared --no-autoupdate tunnel --edge-ip-version 4 --config /etc/cloudflared/config.yml run --protocol http2
 UNIT_EOF
 sudo systemctl daemon-reload
 sudo systemctl restart cloudflared

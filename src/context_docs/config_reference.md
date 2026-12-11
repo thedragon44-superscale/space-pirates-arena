@@ -112,6 +112,7 @@ Configures isolated `spa_unit_configs` hulls for both player and AI fleets.
 | :--- | :--- | :--- | :--- |
 | `resourceCost` | Cost ($) | Integer (`≥ 0`, step 5) | Dollar capital required to deploy one instance of this ship (hidden for Command Bases). |
 | `weightClass` | Weight | Integer (`1–10`) | Hull size/power tier (`1W–10W`). Influences roster sorting, collision/mass feel, and AI fleet power ratio calculations. |
+| `unitSizePx` | Size (px) | Pixels (`16–320 px`) | Authoritative world-pixel diameter on the Arena map (sprite size + 1:1 backend hitbox radius). |
 | `aiBehavior` | AI Behavior | `SPA_AI_BEHAVIORS` Selector | Autonomous tactical protocol executed when this ship is deployed individually (e.g., `harvester_gather_return`, `aegis_repair`, `cryo_support`, `skirmish_seek`). |
 | `rallyAuraRadius` | Aura / Heal Rad | Number (`0–600`, step 10) | Radius in pixels for this unit's support effect: acts as **Repair Beam range** for `aegis_repair` units, or **Shield Rally Aura radius** for Command Ships and Bases. |
 | `maxAmmo` | Max Ammo | Integer (`≥ -1`) | Total shots a ship can fire before running dry (`-1` = unlimited ammunition). |
@@ -121,6 +122,10 @@ Configures isolated `spa_unit_configs` hulls for both player and AI fleets.
 | :--- | :--- | :--- | :--- |
 | `shieldBase` | Shield | Number (`≥ 0`, step 10) | Maximum starting shield hit points (absorbs incoming damage before hull). |
 | `hullBase` | Hull | Number (`≥ 1`, step 10) | Maximum structural hit points. Reaching `0` destroys the ship (or eliminates the seat if it is a Command Base). |
+| `shieldRegenRate` | Shield Regen/s | Number (`≥ 0`, step 1) | Per-unit passive shield regeneration in HP/sec once out of combat for `shieldRegenDelaySec` (separate per-unit value for Corner Base, Flagship, and mobile ships; `0` disables). |
+| `shieldRegenDelaySec` | Regen Delay (s) | Float (`≥ 0`, step 0.5) | Out-of-combat delay in seconds before `shieldRegenRate` starts regenerating shields. |
+| `healRatePerSec` | Heal Rate/s | Number (`≥ 0`, step 5) | Active beam healing rate (HP/sec) for Aegis Repair (hull first then shields; never heals Flagships/Bases) or friendly hull+shield aura heal rate for Flagships/Command Ships inside `rallyAuraRadius`. |
+| `maxHealSupply` | Max Heal Supply | Number (`-1` = Unlimited, `0` = None, `> 0` = Cap) | Maximum healing pool before depletion/resupply (`-1` = unlimited for Aegis Repair & Flagship; positive values cap supply and trigger base resupply on Aegis Repair). |
 | `speed` | Speed | Float (`0–12`, step 0.1) | Maximum forward thrust speed of the ship (hidden for stationary Command Bases). |
 | `turnRate` | Turn | Float (`0.01–0.80`, step 0.01) | Angular turning agility in radians per tick; higher values let ships pivot and track targets faster. |
 | `cargoCapacity` | Cargo Cap | Integer (`≥ 0`, step 10) | *(Harvesters only)* Maximum dollar/cargo value this harvester can carry before returning to base to offload. |
@@ -139,6 +144,90 @@ Configures isolated `spa_unit_configs` hulls for both player and AI fleets.
 | `cryoRadius` | Cryo Rad | Number (`10–400`, step 5) | *(Cryo weapons only)* Blast/cloud radius in pixels of the Cryo slowing field. |
 | `cryoDurationSeconds` | Dur (s) | Float (`0.5–30.0`, step 0.5) | *(Cryo weapons only)* How long the Cryo cloud lingers in space applying slow and damage. |
 | `cryoSlowFactor` | Slow | Float (`0.10–0.95`, step 0.05) | *(Cryo weapons only)* Speed reduction factor applied to enemy ships inside the cloud (clamped by `cryoMinSpeedFloor`). |
+
+### 3.5 Extended Armor & Quadrant Vitals (`extendedStats`)
+| Field Key | UI Label | Type / Range | Gameplay Impact |
+| :--- | :--- | :--- | :--- |
+| `extendedStats.armorMitigation` | Armor Mitigation | Float (`0.00–0.95`, step 0.05) | Fractional damage reduction applied to incoming hull damage (live in 60Hz combat). |
+| `extendedStats.armorHardnessRating` | Armor Hardness | Number (`≥ 0`, step 0.5) | Structural armor hardness tier resisting low-penetration fire. |
+| `extendedStats.ablativePlatingDurability` | Ablative Plating | Number (`≥ 0`, step 10) | Sacrificial outer armor durability pool before core hull damage. |
+| `extendedStats.directionalShieldArc` | Dir Shield Arc (°) | Number (`0–360`, step 15) | Angular arc in degrees covered by directional shield emitters. |
+| `extendedStats.quadrantShieldingEnabled` | Quadrant Shielding | Boolean | Enables directional quadrant shield facing rules. |
+| `extendedStats.quadrantShieldPoolsEnabled` | Quadrant Shield Pools | Boolean | Splits shields into independent Front/Rear/Port/Starboard pools. |
+| `extendedStats.quadrantHullPoolsEnabled` | Quadrant Hull Pools | Boolean | Splits hull integrity into independent directional quadrant pools. |
+| `extendedStats.asymmetricVulnerabilityEnabled` | Asymmetric Vuln | Boolean | Enables asymmetric directional damage modifiers across arcs. |
+| `extendedStats.rearHullBoostScalingEnabled` | Rear Hull Boost Scale | Boolean | Scales boost output with remaining rear hull integrity. |
+| `extendedStats.subsystemVulnerabilityMask` | Subsystem Vuln Mask | JSON Object | Maps hull quadrants/subsystems to damage vulnerability hooks. |
+
+### 3.6 Extended Flight & Propulsion Physics (`extendedStats`)
+| Field Key | UI Label | Type / Range | Gameplay Impact |
+| :--- | :--- | :--- | :--- |
+| `extendedStats.strafingSpeed` | Strafe Spd | Float (`≥ 0`, step 0.05) | Lateral strafing velocity during combat orbiting and evasion. |
+| `extendedStats.angularVelocity` | Angular Vel | Float (`≥ 0`, step 0.5) | Peak rotational angular velocity rating. |
+| `extendedStats.lateralThrustPower` | Lat Thrust | Float (`≥ 0`, step 0.05) | Lateral RCS thruster output. |
+| `extendedStats.reverseThrustPower` | Rev Thrust | Float (`≥ 0`, step 0.05) | Retrograde thruster output when backing off. |
+| `extendedStats.driftCoefficient` | Drift Coeff | Float (`0.00–1.00`, step 0.05) | Momentum preservation during turns. |
+| `extendedStats.accelerationCurve` | Accel Curve | Float (`≥ 0`, step 0.05) | Thrust ramp-up multiplier to top speed. |
+| `extendedStats.brakingThrustPower` | Brake Thrust | Float (`≥ 0`, step 0.1) | Deceleration thruster power when halting. |
+| `extendedStats.inertialDamping` | Inertial Damp | Float (`≥ 0`, step 0.05) | Velocity damping factor counteracting drift and knockback. |
+| `extendedStats.aftQuadrantPropulsionPenalty` | Aft Propulsion Penalty | Boolean | Penalizes thrust output when the aft quadrant sustains heavy damage. |
+
+### 3.7 Extended Weapons, Ballistics & Thermal (`extendedStats`)
+| Field Key | UI Label | Type / Range | Gameplay Impact |
+| :--- | :--- | :--- | :--- |
+| `extendedStats.maxRange` | Max Range | Number (`≥ 0`, step 20) | Absolute ballistic maximum range envelope (px). |
+| `extendedStats.engagementRangeCap` | Engage Cap | Number (`≥ 0`, step 20) | Maximum distance at which AI initiates weapon fire. |
+| `extendedStats.initialOrdnanceCapacity` | Init Ordnance | Integer (`≥ -1`) | Initial ordnance load at deployment (`-1` = unlimited). |
+| `extendedStats.turretTraverseSpeed` | Turret Trav | Float (`≥ 0`, step 0.5) | Turret tracking slewing speed. |
+| `extendedStats.weaponDispersionBloom` | Dispersion | Float (`≥ 0`, step 0.05) | Angular shot spread bloom under rapid firing. |
+| `extendedStats.projectileTrackingCapability` | Proj Tracking | Float (`≥ 0`, step 0.05) | Homing/guidance authority of fired projectiles. |
+| `extendedStats.shieldPenetrationFactor` | Shield Pen | Float (`0.00–1.00`, step 0.05) | Fraction of projectile damage bypassing enemy shields onto hull (live in 60Hz combat). |
+| `extendedStats.sustainedFireLimitSeconds` | Sustained Fire (s) | Float (`≥ 0`, step 0.5) | Max continuous firing duration before barrel overheat. |
+| `extendedStats.barrelCoolingDurationSeconds` | Barrel Cool (s) | Float (`≥ 0`, step 0.5) | Forced cooling duration after overheating. |
+| `extendedStats.burstSalvoCooldown` | Burst CD | Float (`≥ 0`, step 1) | Cooldown interval between multi-shot burst salvos. |
+| `extendedStats.beamRaycastDuration` | Beam Dur (s) | Float (`≥ 0`, step 0.1) | Active emission duration for raycast beam weapons. |
+| `extendedStats.maxThermalCapacity` | Max Thermal | Number (`≥ 0`, step 10) | Maximum heat sink capacity before thermal throttling. |
+| `extendedStats.thermalDissipationRate` | Thermal Diss/s | Number (`≥ 0`, step 1) | Heat dissipated per second by radiators. |
+| `extendedStats.powerGridAllocationWeight` | Power Grid Wt | Float (`≥ 0`, step 0.05) | Reactor power-grid allocation weight. |
+| `extendedStats.frontQuadrantWeaponInterlock` | Front Weapon Interlock | Boolean | Locks main weapons offline if front hull is compromised. |
+| `extendedStats.weaponPayloadType` | Weapon Payload | Enum Selector | Detailed hardware payload archetype (`kinetic_laser`, `ion_pulse`, `repair_nanite_beam`, etc.). |
+| `extendedStats.payloadConfig` | Payload Config | JSON Object | Structured payload tuning parameters. |
+
+### 3.8 Extended Sensors, Stealth & AI Control (`extendedStats`)
+| Field Key | UI Label | Type / Range | Gameplay Impact |
+| :--- | :--- | :--- | :--- |
+| `extendedStats.visionRange` | Vision Rng | Integer (`≥ 0`, step 25) | Visual line-of-sight detection radius (px). |
+| `extendedStats.sensorRange` | Sensor Rng | Number (`≥ 0`, step 25) | Long-range active radar sweep radius (px). |
+| `extendedStats.aggroRange` | Aggro Rng | Number (`≥ 0`, step 25) | Autonomous combat engagement range (px). |
+| `extendedStats.aggroThreatWeight` | Threat Wt | Float (`≥ 0`, step 0.1) | Target priority weight enemies assign to this ship. |
+| `extendedStats.retreatMoraleThreshold` | Retreat Thresh | Float (`0.00–1.00`, step 0.05) | Vitals ratio triggering AI disengagement. |
+| `extendedStats.squadCohesionLeashRange` | Cohesion Leash | Number (`≥ 0`, step 25) | Per-unit max tether distance from squad leader. |
+| `extendedStats.radarCrossSection` | Radar RCS | Float (`≥ 0`, step 0.1) | Radar signature size multiplier. |
+| `extendedStats.sensorResolutionTier` | Sensor Tier | Integer (`0–5`) | Sensor fidelity tier for resolving stealth/jamming. |
+| `extendedStats.jammingSusceptibility` | Jamming Susc | Float (`0.00–1.00`, step 0.05) | Sensitivity to electronic warfare disruption. |
+| `extendedStats.targetLockTime` | Lock Time (s) | Float (`≥ 0`, step 0.1) | Seconds to establish a fire-control target lock. |
+| `extendedStats.shieldGatedStealthThreshold` | Stealth Shld% | Float (`0.00–1.00`, step 0.05) | Minimum shield fraction required for active stealth. |
+| `extendedStats.stealthRecoveryDelaySeconds` | Recloak Delay (s) | Float (`≥ 0`, step 0.5) | Delay after action/damage before recloaking. |
+| `extendedStats.radarImmunityActive` | Radar Immunity | Boolean | Grants immunity to standard long-range radar. |
+| `extendedStats.decloakOnActionFlag` | Decloak On Action | Boolean | Breaks stealth when firing or activating abilities. |
+
+### 3.9 Extended Logistics & Special Systems (`extendedStats`)
+| Field Key | UI Label | Type / Range | Gameplay Impact |
+| :--- | :--- | :--- | :--- |
+| `extendedStats.resourceHarvestingType` | Harvest Type ID | Integer (`≥ 0`) | Resource class affinity code from `unit_templates`. |
+| `extendedStats.gravitonVortexDuration` | Graviton Dur (s) | Float (`≥ 0`, step 0.5) | Duration of deployed graviton vortex anomalies. |
+| `extendedStats.warpCanisterCapacity` | Warp Canisters | Integer (`≥ 0`) | Number of warp jump canisters carried. |
+| `extendedStats.requiresReconTelemetry` | Req Recon Telemetry | Boolean | Requires allied recon telemetry for precision systems. |
+| `extendedStats.requiresAnchorDrone` | Req Anchor Drone | Boolean | Depends on an active anchor drone. |
+| `extendedStats.requiresReconAnchor` | Req Recon Anchor | Boolean | Requires a forward recon anchor. |
+| `extendedStats.isStationaryAfterDeployment` | Stationary Post-Deploy | Boolean | Locks hull position once deployed. |
+| `extendedStats.isStationaryLandmarkBound` | Landmark Bound | Boolean | Binds stationary placement to celestial landmarks. |
+| `extendedStats.salvageableUponDestruction` | Salvageable | Boolean | Leaves salvageable wreckage upon destruction. |
+| `extendedStats.portDockingBayStatus` | Port Docking Bay | Boolean | Operational status of the port docking bay. |
+| `extendedStats.starboardDeploymentBayStatus` | Stbd Deploy Bay | Boolean | Operational status of the starboard deployment bay. |
+| `extendedStats.emergencyWarpEvacuationTarget` | Emergency Warp Evac | Boolean | Eligible for emergency warp evacuation. |
+| `extendedStats.repairResourceRequirementMask` | Repair Resource Mask | JSON Object | Structured repair resource cost definitions. |
+| `extendedStats.wreckageProfile` | Wreckage Profile | JSON Object | Structured wreckage yield & volatile blast parameters. |
 
 ---
 

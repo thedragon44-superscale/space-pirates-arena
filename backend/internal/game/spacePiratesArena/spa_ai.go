@@ -69,10 +69,44 @@ func StepAI(
 	tuning := models.NormalizeSPATuningConfig(ruleset.Tuning)
 	spawns := world.ResolveSeatAnchors(tuning.CornerBaseMargin)
 
-	// Passive shield-regen rally aura (Command Base, Aegis Wall, Battalion Command Ship)
+	// Passive shield-regen / Flagship hull+shield healing rally aura
 	shipRallyPerTick := tuning.RallyAuraRegenPerSec / TickRateHz
 	baseRallyPerTick := tuning.BaseRallyRegenPerSec / TickRateHz
 	for _, src := range rallySources {
+		rSq := src.RallyAuraRadius * src.RallyAuraRadius
+
+		// Per-unit configured heal aura (Flagship / Command Ships with HealRatePerSec > 0):
+		// restores both hull & shields of friendly non-base ships inside RallyAuraRadius.
+		if src.HealRatePerSec > 0 {
+			isUnlimited := src.RepairSupplyMax < 0
+			if !isUnlimited && src.RepairSupply <= 0 {
+				continue
+			}
+			healPerTick := src.HealRatePerSec / TickRateHz
+			for _, ally := range unitsBySeat[src.SeatIndex] {
+				if ally.ID == src.ID || ally.IsBase {
+					continue
+				}
+				if !isUnlimited && src.RepairSupply <= 0 {
+					break
+				}
+				dx := ally.Pos.X - src.Pos.X
+				dy := ally.Pos.Y - src.Pos.Y
+				if dx*dx+dy*dy <= rSq {
+					avail := math.Inf(1)
+					if !isUnlimited {
+						avail = src.RepairSupply
+					}
+					used := applyUnitHeal(ally, healPerTick, avail)
+					if !isUnlimited && used > 0 {
+						src.RepairSupply = math.Max(0, src.RepairSupply-used)
+					}
+				}
+			}
+			continue
+		}
+
+		// Legacy shields-only rally aura fallback when unit HealRatePerSec == 0
 		regenPerTick := shipRallyPerTick
 		if src.IsBase {
 			regenPerTick = baseRallyPerTick
@@ -80,7 +114,6 @@ func StepAI(
 		if regenPerTick <= 0 {
 			continue
 		}
-		rSq := src.RallyAuraRadius * src.RallyAuraRadius
 		for _, ally := range unitsBySeat[src.SeatIndex] {
 			if ally.ID == src.ID || ally.IsBase {
 				continue
@@ -96,8 +129,9 @@ func StepAI(
 		}
 	}
 
-	// Step each living unit
+	// Step each living unit (per-unit shield regen + role AI)
 	for _, u := range allUnits {
+		stepUnitShieldRegen(u, currentTick)
 		if u.IsBase {
 			if u.Speed > 0 {
 				var navMode SpacePiratesArena.FlagshipNavMode
@@ -128,6 +162,41 @@ func isRepairUnit(u *Unit) bool {
 	return u.UnitType == "aegis_repair" || u.AIBehavior == "aegis_repair"
 }
 
+// stepUnitShieldRegen applies each unit's own configured ShieldRegenRate after ShieldRegenDelaySec out of combat.
+// Bases, Flagships, and mobile ships each use their own separate spa_unit_configs values (0 disables regen).
+func stepUnitShieldRegen(u *Unit, currentTick uint64) {
+	if u == nil || u.IsDestroyed || u.ShieldRegenRate <= 0 || u.ShieldBase <= 0 {
+		return
+	}
+	delaySec := u.ShieldRegenDelaySec
+	if delaySec < 0 {
+		delaySec = 0
+	}
+	delayTicks := uint64(math.Round(delaySec * TickRateHz))
+	if currentTick < u.LastDamagedTick+delayTicks {
+		return
+	}
+	perTick := u.ShieldRegenRate / TickRateHz
+	if u.UnifiedVitals {
+		if u.UnifiedShield < u.ShieldBase {
+			u.UnifiedShield = math.Min(u.ShieldBase, u.UnifiedShield+perTick)
+		}
+		return
+	}
+	if u.Shields.Front < u.ShieldBase {
+		u.Shields.Front = math.Min(u.ShieldBase, u.Shields.Front+perTick)
+	}
+	if u.Shields.Rear < u.ShieldBase {
+		u.Shields.Rear = math.Min(u.ShieldBase, u.Shields.Rear+perTick)
+	}
+	if u.Shields.Port < u.ShieldBase {
+		u.Shields.Port = math.Min(u.ShieldBase, u.Shields.Port+perTick)
+	}
+	if u.Shields.Starboard < u.ShieldBase {
+		u.Shields.Starboard = math.Min(u.ShieldBase, u.Shields.Starboard+perTick)
+	}
+}
+
 func unitEnvSpeedScale(u *Unit, world *WorldState, tuning models.SPATuningConfig) float64 {
 	drag := u.EnvDragScale
 	if drag <= 0 {
@@ -151,13 +220,6 @@ func unitEnvSpeedScale(u *Unit, world *WorldState, tuning models.SPATuningConfig
 func stepBaseAI(u *Unit, unitsBySeat *[MaxSeats][]*Unit, world *WorldState, ruleset models.SPARuleset, currentTick uint64) {
 	u.Vel = Vec2{}
 	u.IsFiring = false
-
-	delayTicks := uint64(math.Round(ruleset.BaseRegenDelaySec * TickRateHz))
-	if u.UnifiedVitals && u.UnifiedShield < u.ShieldBase && ruleset.BaseShieldRegenPerSec > 0 {
-		if currentTick >= u.LastDamagedTick+delayTicks {
-			u.UnifiedShield = math.Min(u.ShieldBase, u.UnifiedShield+ruleset.BaseShieldRegenPerSec/TickRateHz)
-		}
-	}
 
 	if !ruleset.BasePointDefenseEnabled {
 		u.AIState = "HOLD"
@@ -219,14 +281,6 @@ func stepFlagshipAI(
 	currentTick uint64,
 ) {
 	u.IsFiring = false
-
-	// Unified shield regeneration (shared data-driven ruleset cadence)
-	delayTicks := uint64(math.Round(ruleset.BaseRegenDelaySec * TickRateHz))
-	if u.UnifiedVitals && u.UnifiedShield < u.ShieldBase && ruleset.BaseShieldRegenPerSec > 0 {
-		if currentTick >= u.LastDamagedTick+delayTicks {
-			u.UnifiedShield = math.Min(u.ShieldBase, u.UnifiedShield+ruleset.BaseShieldRegenPerSec/TickRateHz)
-		}
-	}
 
 	effSpeed := u.Speed * unitEnvSpeedScale(u, world, tuning)
 	turnRate := math.Max(0.03, u.TurnRate)
@@ -758,10 +812,7 @@ func stepRepairUnitAI(
 	u.IsFiring = false
 	effSpeed := u.Speed * unitEnvSpeedScale(u, world, tuning)
 
-	if u.RepairSupplyMax <= 0 {
-		u.RepairSupplyMax = tuning.RepairSupplyMax
-		u.RepairSupply = u.RepairSupplyMax
-	}
+	isUnlimited := u.RepairSupplyMax < 0
 
 	// Self-defense target for decoupled point-defense while healing or returning
 	nearbyHostile := findOpportunisticInRangeTarget(u, unitsBySeat, world)
@@ -788,8 +839,8 @@ func stepRepairUnitAI(
 		offloadRadius = 135.0
 	}
 
-	// Resupply cycle: when supply runs dry (or while actively resupplying at/toward base)
-	if u.RepairSupply <= 0 || u.AIState == "RESUPPLY" {
+	// Resupply cycle (finite supply only — unlimited supply never depletes or resupplies)
+	if !isUnlimited && u.RepairSupplyMax > 0 && (u.RepairSupply <= 0 || u.AIState == "RESUPPLY") {
 		u.AIState = "RESUPPLY"
 		u.RepairTargetID = ""
 		distHome := math.Hypot(homePos.X-u.Pos.X, homePos.Y-u.Pos.Y)
@@ -812,12 +863,12 @@ func stepRepairUnitAI(
 		return
 	}
 
-	// Pick or keep the most damaged friendly mobile ship
+	// Pick or keep the most damaged friendly mobile ship (never heals Bases or Flagships)
 	patient := findMostDamagedAlly(u, units, unitsBySeat[u.SeatIndex])
 	if patient == nil {
 		u.RepairTargetID = ""
-		// Proactively top off at base if below 50% supply and nobody needs healing right now
-		if u.RepairSupply < u.RepairSupplyMax*0.50 {
+		// Proactively top off at base if finite supply is below 50% and nobody needs healing right now
+		if !isUnlimited && u.RepairSupplyMax > 0 && u.RepairSupply < u.RepairSupplyMax*0.50 {
 			u.AIState = "RESUPPLY"
 			return
 		}
@@ -853,12 +904,18 @@ func stepRepairUnitAI(
 
 	if dist <= healRange {
 		u.AIState = "REPAIR"
-		used := applyRepairBeam(patient, u.RepairSupply)
-		u.RepairSupply = math.Max(0, u.RepairSupply-used)
-		if u.RepairSupply <= 0 {
-			u.AIState = "RESUPPLY"
-			u.RepairTargetID = ""
-			return
+		avail := math.Inf(1)
+		if !isUnlimited {
+			avail = u.RepairSupply
+		}
+		used := applyUnitHeal(patient, u.HealRatePerSec/TickRateHz, avail)
+		if !isUnlimited {
+			u.RepairSupply = math.Max(0, u.RepairSupply-used)
+			if u.RepairSupply <= 0 && u.RepairSupplyMax > 0 {
+				u.AIState = "RESUPPLY"
+				u.RepairTargetID = ""
+				return
+			}
 		}
 		// Stay smoothly alongside patient while defending self if threatened
 		aiming := aimNoseAndFire(u, nearbyHostile, world)
@@ -929,34 +986,42 @@ func findMostDamagedAlly(healer *Unit, units map[string]*Unit, allies []*Unit) *
 	return best
 }
 
-// applyRepairBeam restores damaged shield and hull quadrants on patient up to available supply.
-// Returns the total supply consumed this tick.
-func applyRepairBeam(patient *Unit, supply float64) float64 {
-	if patient == nil || supply <= 0 {
+// applyUnitHeal restores damaged hull quadrants first, then damaged shield quadrants,
+// up to min(budget, supply). Returns the total HP restored (and supply consumed) this tick.
+func applyUnitHeal(patient *Unit, budget float64, supply float64) float64 {
+	if patient == nil || patient.IsDestroyed || budget <= 0 || supply <= 0 {
 		return 0
 	}
+	capAmt := budget
+	if supply < capAmt {
+		capAmt = supply
+	}
 	used := 0.0
-	healVal := func(cur *float64, maxVal, rate float64) {
-		if supply-used <= 0 || *cur >= maxVal {
+	healVal := func(cur *float64, maxVal float64) {
+		rem := capAmt - used
+		if rem <= 0 || *cur >= maxVal {
 			return
 		}
-		delta := math.Min(rate, maxVal-*cur)
-		delta = math.Min(delta, supply-used)
+		delta := math.Min(rem, maxVal-*cur)
 		*cur += delta
 		used += delta
 	}
 
-	// Prioritize hull integrity first, then recharge shields
-	const hullRate = 0.85
-	const shieldRate = 1.45
-	healVal(&patient.Hull.Front, patient.HullBase, hullRate)
-	healVal(&patient.Hull.Rear, patient.HullBase, hullRate)
-	healVal(&patient.Hull.Port, patient.HullBase, hullRate)
-	healVal(&patient.Hull.Starboard, patient.HullBase, hullRate)
-	healVal(&patient.Shields.Front, patient.ShieldBase, shieldRate)
-	healVal(&patient.Shields.Rear, patient.ShieldBase, shieldRate)
-	healVal(&patient.Shields.Port, patient.ShieldBase, shieldRate)
-	healVal(&patient.Shields.Starboard, patient.ShieldBase, shieldRate)
+	if patient.UnifiedVitals {
+		healVal(&patient.UnifiedHull, patient.HullBase)
+		healVal(&patient.UnifiedShield, patient.ShieldBase)
+		return used
+	}
+
+	// Prioritize hull integrity first, then recharge shields across all 4 quadrants
+	healVal(&patient.Hull.Front, patient.HullBase)
+	healVal(&patient.Hull.Rear, patient.HullBase)
+	healVal(&patient.Hull.Port, patient.HullBase)
+	healVal(&patient.Hull.Starboard, patient.HullBase)
+	healVal(&patient.Shields.Front, patient.ShieldBase)
+	healVal(&patient.Shields.Rear, patient.ShieldBase)
+	healVal(&patient.Shields.Port, patient.ShieldBase)
+	healVal(&patient.Shields.Starboard, patient.ShieldBase)
 	return used
 }
 

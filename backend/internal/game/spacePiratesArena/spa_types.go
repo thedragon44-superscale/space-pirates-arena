@@ -102,12 +102,17 @@ type Unit struct {
 	Angle float64
 
 	// Quadrant vitals (for ships) & unified vitals (for Corner Command Base)
-	Shields       QuadrantVitals
-	Hull          QuadrantVitals
-	UnifiedShield float64
-	UnifiedHull   float64
-	ShieldBase    float64
-	HullBase      float64
+	Shields             QuadrantVitals
+	Hull                QuadrantVitals
+	UnifiedShield       float64
+	UnifiedHull         float64
+	ShieldBase          float64
+	HullBase            float64
+	ShieldRegenRate     float64
+	ShieldRegenDelaySec float64
+	HealRatePerSec      float64
+	MaxHealSupply       float64
+	ExtendedStats       models.SPAUnitExtendedStats
 
 	Speed         float64
 	TurnRate      float64
@@ -181,9 +186,10 @@ type Projectile struct {
 	PrevPos       Vec2
 	JustSpawned   bool
 	Vel           Vec2
-	Life          int
-	Damage        float64
-	CryoRadius    float64
+	Life              int
+	Damage            float64
+	ShieldPenetration float64
+	CryoRadius        float64
 	CryoDuration  int
 	CryoSlow      float64
 	RefractedBy   map[uint32]bool

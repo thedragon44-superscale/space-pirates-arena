@@ -1213,6 +1213,192 @@ func TestUnitSizePxHitboxAndLaunchClearance(t *testing.T) {
 	}
 }
 
+func TestPerUnitShieldRegenBaseFlagshipAndShips(t *testing.T) {
+	cfg := testConfig()
+	baseCfg := cfg.Units["corner_base"]
+	baseCfg.ShieldRegenRate = 120.0
+	baseCfg.ShieldRegenDelaySec = 1.0
+	cfg.Units["corner_base"] = baseCfg
+
+	cfg.Units["flagship"] = models.SPAUnitConfig{
+		UnitClass: "flagship", DisplayName: "Flagship", WeightClass: 9,
+		IsBase: true, UnifiedVitals: true, IsCommandShip: true,
+		ShieldBase: 1000, HullBase: 2000, ShieldRegenRate: 60.0, ShieldRegenDelaySec: 2.0,
+		Speed: 1.5, TurnRate: 0.05, AIBehavior: "flagship_hold", IsEnabled: true,
+	}
+
+	viperCfg := cfg.Units["viper_interceptor"]
+	viperCfg.ShieldRegenRate = 30.0
+	viperCfg.ShieldRegenDelaySec = 0.5
+	cfg.Units["viper_interceptor"] = viperCfg
+
+	r := NewArenaRoom("regen-test", "pve", cfg)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.world.Env.Objects = nil
+
+	base := r.spawnUnitLocked(0, "corner_base", Vec2{X: 300, Y: 300}, 0, 0, false, "", "", 0)
+	flag := r.spawnUnitLocked(1, "flagship", Vec2{X: 1800, Y: 1800}, 0, 0, false, "", "", 0)
+	viper := r.spawnUnitLocked(0, "viper_interceptor", Vec2{X: 600, Y: 600}, 0, 0, false, "", "skirmish_seek", 0)
+
+	base.UnifiedShield = 500
+	base.LastDamagedTick = 100
+	flag.UnifiedShield = 500
+	flag.LastDamagedTick = 100
+	viper.Shields.Front = 50
+	viper.LastDamagedTick = 100
+
+	// At tick 130 (0.5s after damage): only viper (0.5s delay) should regen; base (1s) and flagship (2s) must wait
+	stepUnitShieldRegen(base, 130)
+	stepUnitShieldRegen(flag, 130)
+	stepUnitShieldRegen(viper, 130)
+	if base.UnifiedShield != 500 {
+		t.Fatalf("expected base shield unchanged before 1s delay, got %.2f", base.UnifiedShield)
+	}
+	if flag.UnifiedShield != 500 {
+		t.Fatalf("expected flagship shield unchanged before 2s delay, got %.2f", flag.UnifiedShield)
+	}
+	if math.Abs(viper.Shields.Front-50.5) > 1e-6 {
+		t.Fatalf("expected viper front shield +0.5/tick (30/60), got %.4f", viper.Shields.Front)
+	}
+
+	// At tick 160 (1.0s): base regens +2.0/tick (120/60), flagship still waits for 2.0s delay
+	stepUnitShieldRegen(base, 160)
+	stepUnitShieldRegen(flag, 160)
+	if math.Abs(base.UnifiedShield-502.0) > 1e-6 {
+		t.Fatalf("expected base shield 502.0, got %.4f", base.UnifiedShield)
+	}
+	if flag.UnifiedShield != 500 {
+		t.Fatalf("expected flagship shield still 500 before 2s delay, got %.4f", flag.UnifiedShield)
+	}
+
+	// At tick 220 (2.0s): flagship regens +1.0/tick (60/60)
+	stepUnitShieldRegen(flag, 220)
+	if math.Abs(flag.UnifiedShield-501.0) > 1e-6 {
+		t.Fatalf("expected flagship shield 501.0, got %.4f", flag.UnifiedShield)
+	}
+}
+
+func TestAegisRepairUnlimitedFiniteAndNoFlagshipHeal(t *testing.T) {
+	cfg := testConfig()
+	cfg.Units["aegis_repair"] = models.SPAUnitConfig{
+		UnitClass: "aegis_repair", DisplayName: "Aegis Repair", WeightClass: 3,
+		ShieldBase: 200, HullBase: 200, Speed: 2.0, TurnRate: 0.1,
+		AIBehavior: "aegis_repair", RallyAuraRadius: 220,
+		HealRatePerSec: 120.0, MaxHealSupply: -1.0, IsEnabled: true,
+	}
+	cfg.Units["flagship"] = models.SPAUnitConfig{
+		UnitClass: "flagship", DisplayName: "Flagship", WeightClass: 9,
+		IsBase: true, UnifiedVitals: true, IsCommandShip: true,
+		ShieldBase: 1000, HullBase: 2000, Speed: 1.5, TurnRate: 0.05,
+		AIBehavior: "flagship_hold", RallyAuraRadius: 0, IsEnabled: true,
+	}
+
+	r := NewArenaRoom("repair-test", "pve", cfg)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.world.Env.Objects = nil
+
+	flag := r.spawnUnitLocked(0, "flagship", Vec2{X: 400, Y: 400}, 0, 0, false, "", "", 0)
+	flag.UnifiedHull = 500
+	flag.UnifiedShield = 200
+
+	healer := r.spawnUnitLocked(0, "aegis_repair", Vec2{X: 450, Y: 400}, 0, 0, false, "", "aegis_repair", 0)
+	if healer.RepairSupplyMax != -1 {
+		t.Fatalf("expected unlimited repair supply (-1), got %.1f", healer.RepairSupplyMax)
+	}
+
+	// With only damaged Flagship present, Aegis Repair must NOT target or heal Flagship
+	StepAI(r.units, &r.seats, r.world, nil, r.config.Ruleset, r.config.Resources, 100, nil)
+	if healer.RepairTargetID != "" || flag.UnifiedHull != 500 || flag.UnifiedShield != 200 {
+		t.Fatalf("aegis_repair must not heal flagship: target=%q hull=%.1f shield=%.1f", healer.RepairTargetID, flag.UnifiedHull, flag.UnifiedShield)
+	}
+
+	// Add damaged non-base ally: unlimited Aegis heals 2.0 HP/tick (120/60) without depleting
+	ally := r.spawnUnitLocked(0, "viper_interceptor", Vec2{X: 480, Y: 400}, 0, 0, false, "", "skirmish_seek", 0)
+	ally.Hull.Front = 50
+	ally.Shields.Front = 50
+	for i := uint64(0); i < 60; i++ {
+		StepAI(r.units, &r.seats, r.world, nil, r.config.Ruleset, r.config.Resources, 200+i, nil)
+	}
+	if ally.Hull.Front < ally.HullBase || ally.Shields.Front <= 50 {
+		t.Fatalf("expected unlimited aegis_repair to restore hull first then shields, got hull=%.2f shield=%.2f", ally.Hull.Front, ally.Shields.Front)
+	}
+	if healer.AIState == "RESUPPLY" {
+		t.Fatal("unlimited aegis_repair must never enter RESUPPLY")
+	}
+
+	// Finite MaxHealSupply depletes and triggers RESUPPLY (positioned away from home base)
+	healer.Pos = Vec2{X: 1200, Y: 400}
+	ally.Pos = Vec2{X: 1240, Y: 400}
+	healer.MaxHealSupply = 5.0
+	healer.RepairSupplyMax = 5.0
+	healer.RepairSupply = 5.0
+	ally.Hull.Front = 10
+	for i := uint64(0); i < 10; i++ {
+		StepAI(r.units, &r.seats, r.world, nil, r.config.Ruleset, r.config.Resources, 300+i, nil)
+	}
+	if healer.RepairSupply != 0 || healer.AIState != "RESUPPLY" {
+		t.Fatalf("expected finite aegis_repair to deplete to 0 and enter RESUPPLY, got supply=%.2f state=%s", healer.RepairSupply, healer.AIState)
+	}
+}
+
+func TestFlagshipAuraHealsBothShieldAndHullWithSupplyControl(t *testing.T) {
+	cfg := testConfig()
+	cfg.Units["flagship"] = models.SPAUnitConfig{
+		UnitClass: "flagship", DisplayName: "Flagship", WeightClass: 9,
+		IsBase: true, UnifiedVitals: true, IsCommandShip: true,
+		ShieldBase: 1000, HullBase: 2000, Speed: 0, TurnRate: 0.05,
+		AIBehavior: "flagship_hold", RallyAuraRadius: 300,
+		HealRatePerSec: 60.0, MaxHealSupply: -1.0, IsEnabled: true,
+	}
+
+	r := NewArenaRoom("flagship-heal-test", "pve", cfg)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.world.Env.Objects = nil
+
+	flag := r.spawnUnitLocked(0, "flagship", Vec2{X: 500, Y: 500}, 0, 0, false, "", "", 0)
+	ally := r.spawnUnitLocked(0, "viper_interceptor", Vec2{X: 560, Y: 500}, 0, 0, false, "", "skirmish_seek", 0)
+	ally.Hull.Front = ally.HullBase - 5     // 5 missing hull
+	ally.Shields.Front = ally.ShieldBase - 10 // 10 missing shield
+
+	// Run 10 ticks at 60 HP/s = 1.0 HP/tick -> restores all 5 hull + 5 shield
+	for i := uint64(0); i < 10; i++ {
+		StepAI(r.units, &r.seats, r.world, nil, r.config.Ruleset, r.config.Resources, 100+i, nil)
+	}
+	if math.Abs(ally.Hull.Front-ally.HullBase) > 1e-6 || math.Abs(ally.Shields.Front-(ally.ShieldBase-5.0)) > 1e-6 {
+		t.Fatalf("expected flagship aura to heal hull (%.1f) and shield (%.1f), got hull=%.2f shield=%.2f", ally.HullBase, ally.ShieldBase-5.0, ally.Hull.Front, ally.Shields.Front)
+	}
+
+	// Now test finite max healing on flagship
+	flag.RepairSupplyMax = 2.0
+	flag.RepairSupply = 2.0
+	ally.Shields.Front = ally.ShieldBase - 20
+	for i := uint64(0); i < 10; i++ {
+		StepAI(r.units, &r.seats, r.world, nil, r.config.Ruleset, r.config.Resources, 200+i, nil)
+	}
+	if math.Abs(ally.Shields.Front-(ally.ShieldBase-18.0)) > 1e-6 || flag.RepairSupply != 0 {
+		t.Fatalf("expected finite flagship heal supply (2.0) to cap healing at %.1f, got shield=%.2f supply=%.2f", ally.ShieldBase-18.0, ally.Shields.Front, flag.RepairSupply)
+	}
+}
+
+func TestArmorMitigationAndShieldPenetration(t *testing.T) {
+	u := &Unit{
+		ID:            "test-ship",
+		ShieldBase:    100,
+		HullBase:      100,
+		Shields:       NewUniformVitals(100),
+		Hull:          NewUniformVitals(100),
+		ExtendedStats: models.SPAUnitExtendedStats{ArmorMitigation: 0.5},
+	}
+	// 40 damage with 0.25 shield penetration -> 30 to shield, 10 direct to hull mitigated by 50% -> 5 hull dmg
+	ApplyDamageWithPenetration(u, Vec2{X: 100, Y: 0}, 40.0, 0.25, 10)
+	if math.Abs(u.Shields.Front-70.0) > 1e-6 || math.Abs(u.Hull.Front-95.0) > 1e-6 {
+		t.Fatalf("expected shield=70, hull=95, got shield=%.2f hull=%.2f", u.Shields.Front, u.Hull.Front)
+	}
+}
+
 func BenchmarkFullFleet4AI60HzTick(b *testing.B) {
 	cfg := testConfig()
 	r := NewArenaRoom("bench-room", "pve", cfg)

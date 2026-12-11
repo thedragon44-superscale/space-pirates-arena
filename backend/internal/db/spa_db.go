@@ -160,14 +160,16 @@ func LoadSPAConfigCache() error {
 			is_base, unified_vitals, is_harvester, is_command_ship,
 			cargo_capacity, harvest_rate_per_sec,
 			ai_behavior, proj_type, can_fire,
-			shield_base, hull_base, speed, turn_rate,
+			shield_base, hull_base, shield_regen_rate, shield_regen_delay_sec, heal_rate_per_sec, max_heal_supply,
+			speed, turn_rate,
 			damage_per_shot, max_cooldown, projectile_speed, projectile_range, optimal_range,
-			max_ammo, cryo_radius, cryo_duration_seconds, cryo_slow_factor, rally_aura_radius, is_enabled
+			max_ammo, cryo_radius, cryo_duration_seconds, cryo_slow_factor, rally_aura_radius, is_enabled,
+			COALESCE(extended_stats, '{}'::jsonb)
 		FROM spa_unit_configs
 		ORDER BY weight_class ASC, resource_cost ASC, unit_class ASC
 	`)
 	if err != nil {
-		return fmt.Errorf("load spa_unit_configs: %w", err)
+		return fmt.Errorf("load spa_unit_configs (run migration 014 if columns missing): %w", err)
 	}
 	defer unitRows.Close()
 
@@ -175,14 +177,17 @@ func LoadSPAConfigCache() error {
 	allUnits := make(map[string]models.SPAUnitConfig)
 	for unitRows.Next() {
 		var u models.SPAUnitConfig
+		var extRaw []byte
 		if err := unitRows.Scan(
 			&u.UnitClass, &u.DisplayName, &u.RoleTag, &u.WeightClass, &u.UnitSizePx, &u.ResourceCost,
 			&u.IsBase, &u.UnifiedVitals, &u.IsHarvester, &u.IsCommandShip,
 			&u.CargoCapacity, &u.HarvestRatePerSec,
 			&u.AIBehavior, &u.ProjType, &u.CanFire,
-			&u.ShieldBase, &u.HullBase, &u.Speed, &u.TurnRate,
+			&u.ShieldBase, &u.HullBase, &u.ShieldRegenRate, &u.ShieldRegenDelaySec, &u.HealRatePerSec, &u.MaxHealSupply,
+			&u.Speed, &u.TurnRate,
 			&u.DamagePerShot, &u.MaxCooldown, &u.ProjectileSpeed, &u.ProjectileRange, &u.OptimalRange,
 			&u.MaxAmmo, &u.CryoRadius, &u.CryoDurationSeconds, &u.CryoSlowFactor, &u.RallyAuraRadius, &u.IsEnabled,
+			&extRaw,
 		); err != nil {
 			return fmt.Errorf("scan spa_unit_configs: %w", err)
 		}
@@ -196,6 +201,11 @@ func LoadSPAConfigCache() error {
 		} else if u.UnitSizePx > models.MaxSPAUnitSizePx {
 			u.UnitSizePx = models.MaxSPAUnitSizePx
 		}
+		u.ExtendedStats = models.DefaultSPAUnitExtendedStats()
+		if len(extRaw) > 0 {
+			_ = json.Unmarshal(extRaw, &u.ExtendedStats)
+		}
+		u.ExtendedStats = models.NormalizeSPAUnitExtendedStats(u.ExtendedStats)
 		allUnits[u.UnitClass] = u
 		if u.IsEnabled {
 			units[u.UnitClass] = u
@@ -261,6 +271,7 @@ func SnapshotSPAConfig() models.SPAConfigSnapshot {
 
 	unitsCopy := make(map[string]models.SPAUnitConfig, len(SPACache.Units))
 	for k, v := range SPACache.Units {
+		v.ExtendedStats = models.CloneSPAUnitExtendedStats(v.ExtendedStats)
 		unitsCopy[k] = v
 	}
 	resCopy := make(map[string]models.SPAResource, len(SPACache.Resources))
@@ -631,6 +642,7 @@ func SnapshotSPAAdminConfig() models.SPAConfigSnapshot {
 
 	unitsCopy := make(map[string]models.SPAUnitConfig, len(SPACache.AllUnits))
 	for k, v := range SPACache.AllUnits {
+		v.ExtendedStats = models.CloneSPAUnitExtendedStats(v.ExtendedStats)
 		unitsCopy[k] = v
 	}
 	resCopy := make(map[string]models.SPAResource, len(SPACache.Resources))
@@ -1214,6 +1226,21 @@ func NormalizeSPAUnitConfig(u models.SPAUnitConfig) models.SPAUnitConfig {
 	if u.ShieldBase < 0 {
 		u.ShieldBase = 0
 	}
+	if u.ShieldRegenRate < 0 || math.IsNaN(u.ShieldRegenRate) || math.IsInf(u.ShieldRegenRate, 0) {
+		u.ShieldRegenRate = 0
+	}
+	if u.ShieldRegenDelaySec < 0 || math.IsNaN(u.ShieldRegenDelaySec) || math.IsInf(u.ShieldRegenDelaySec, 0) {
+		u.ShieldRegenDelaySec = 0
+	}
+	if u.HealRatePerSec < 0 || math.IsNaN(u.HealRatePerSec) || math.IsInf(u.HealRatePerSec, 0) {
+		u.HealRatePerSec = 0
+	}
+	if math.IsNaN(u.MaxHealSupply) || math.IsInf(u.MaxHealSupply, 0) {
+		u.MaxHealSupply = 0
+	} else if u.MaxHealSupply < 0 {
+		u.MaxHealSupply = -1
+	}
+	u.ExtendedStats = models.NormalizeSPAUnitExtendedStats(u.ExtendedStats)
 	if u.HullBase <= 0 {
 		if hasTmpl && tmpl.HullBase > 0 {
 			u.HullBase = tmpl.HullBase
@@ -1286,25 +1313,32 @@ func UpsertSPAUnitConfig(u *models.SPAUnitConfig) error {
 		return errors.New("unitClass is required")
 	}
 
-	_, err := Conn.Exec(`
+	extJSON, err := json.Marshal(hydrated.ExtendedStats)
+	if err != nil {
+		return err
+	}
+
+	_, err = Conn.Exec(`
 		INSERT INTO spa_unit_configs (
 			unit_class, display_name, role_tag, weight_class, unit_size_px, resource_cost,
 			is_base, unified_vitals, is_harvester, is_command_ship,
 			cargo_capacity, harvest_rate_per_sec,
 			ai_behavior, proj_type, can_fire,
-			shield_base, hull_base, speed, turn_rate,
+			shield_base, hull_base, shield_regen_rate, shield_regen_delay_sec, heal_rate_per_sec, max_heal_supply,
+			speed, turn_rate,
 			damage_per_shot, max_cooldown, projectile_speed, projectile_range, optimal_range,
 			max_ammo, cryo_radius, cryo_duration_seconds, cryo_slow_factor, rally_aura_radius,
-			is_enabled, updated_at
+			is_enabled, extended_stats, updated_at
 		) VALUES (
 			$1,$2,$3,$4,$5,$6,
 			$7,$8,$9,$10,
 			$11,$12,
 			$13,$14,$15,
-			$16,$17,$18,$19,
-			$20,$21,$22,$23,$24,
-			$25,$26,$27,$28,$29,
-			$30,NOW()
+			$16,$17,$18,$19,$20,$21,
+			$22,$23,
+			$24,$25,$26,$27,$28,
+			$29,$30,$31,$32,$33,
+			$34,$35::jsonb,NOW()
 		)
 		ON CONFLICT (unit_class)
 		DO UPDATE SET
@@ -1324,6 +1358,10 @@ func UpsertSPAUnitConfig(u *models.SPAUnitConfig) error {
 			can_fire = EXCLUDED.can_fire,
 			shield_base = EXCLUDED.shield_base,
 			hull_base = EXCLUDED.hull_base,
+			shield_regen_rate = EXCLUDED.shield_regen_rate,
+			shield_regen_delay_sec = EXCLUDED.shield_regen_delay_sec,
+			heal_rate_per_sec = EXCLUDED.heal_rate_per_sec,
+			max_heal_supply = EXCLUDED.max_heal_supply,
 			speed = EXCLUDED.speed,
 			turn_rate = EXCLUDED.turn_rate,
 			damage_per_shot = EXCLUDED.damage_per_shot,
@@ -1337,16 +1375,18 @@ func UpsertSPAUnitConfig(u *models.SPAUnitConfig) error {
 			cryo_slow_factor = EXCLUDED.cryo_slow_factor,
 			rally_aura_radius = EXCLUDED.rally_aura_radius,
 			is_enabled = EXCLUDED.is_enabled,
+			extended_stats = EXCLUDED.extended_stats,
 			updated_at = NOW()
 	`,
 		hydrated.UnitClass, hydrated.DisplayName, hydrated.RoleTag, hydrated.WeightClass, hydrated.UnitSizePx, hydrated.ResourceCost,
 		hydrated.IsBase, hydrated.UnifiedVitals, hydrated.IsHarvester, hydrated.IsCommandShip,
 		hydrated.CargoCapacity, hydrated.HarvestRatePerSec,
 		hydrated.AIBehavior, hydrated.ProjType, hydrated.CanFire,
-		hydrated.ShieldBase, hydrated.HullBase, hydrated.Speed, hydrated.TurnRate,
+		hydrated.ShieldBase, hydrated.HullBase, hydrated.ShieldRegenRate, hydrated.ShieldRegenDelaySec, hydrated.HealRatePerSec, hydrated.MaxHealSupply,
+		hydrated.Speed, hydrated.TurnRate,
 		hydrated.DamagePerShot, hydrated.MaxCooldown, hydrated.ProjectileSpeed, hydrated.ProjectileRange, hydrated.OptimalRange,
 		hydrated.MaxAmmo, hydrated.CryoRadius, hydrated.CryoDurationSeconds, hydrated.CryoSlowFactor, hydrated.RallyAuraRadius,
-		hydrated.IsEnabled,
+		hydrated.IsEnabled, string(extJSON),
 	)
 	if err != nil {
 		return err

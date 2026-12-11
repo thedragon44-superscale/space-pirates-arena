@@ -10,6 +10,7 @@ import {
   SPA_AI_BEHAVIORS,
   adminDeleteSPAUnit,
   adminSaveSPAUnit,
+  defaultSPAUnitExtendedStats,
   formatSPAAIBehaviorLabel,
   getDefaultArenaUnitSizePx,
   resolveArenaUnitSizePx,
@@ -42,6 +43,7 @@ import {
   useVariableInfoStore,
 } from '../common/VariableInfoModal';
 import { UnitSizeScaleModal } from './UnitSizeScaleModal';
+import { SPAUnitExtendedStatsPanel } from './SPAUnitExtendedStatsPanel';
 
 export interface SpacePiratesArenaUnitsEditorProps {
   units: Record<string, SPAUnitConfig>;
@@ -452,6 +454,10 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
       canFire: !isHarvester,
       shieldBase: Math.round(tmpl?.shieldBase || weight * 75),
       hullBase: Math.round(tmpl?.hullBase || weight * 80),
+      shieldRegenRate: 0,
+      shieldRegenDelaySec: 6,
+      healRatePerSec: isRepair ? 90 : 0,
+      maxHealSupply: isRepair ? -1 : 0,
       speed,
       turnRate,
       damagePerShot: isHarvester ? 0 : Math.max(12, Math.round((tmpl?.dps || 25) * 0.8)),
@@ -465,6 +471,7 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
       cryoSlowFactor: isCryo ? 0.45 : 0,
       rallyAuraRadius: isRepair ? 210 : 0,
       isEnabled: true,
+      extendedStats: defaultSPAUnitExtendedStats(),
     };
 
     setBusyKey('add');
@@ -1037,6 +1044,106 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
                         />
                       </UnitFieldBox>
 
+                      <UnitFieldBox
+                        fieldId="units.shieldRegenRate"
+                        label="Shield Regen/s"
+                        labelClassName="text-sky-300"
+                      >
+                        <Input
+                          type="number"
+                          min={0}
+                          step={1}
+                          value={draft.shieldRegenRate ?? 0}
+                          onChange={(e) =>
+                            patchDraft(u, {
+                              shieldRegenRate: Math.max(0, Number(e.target.value) || 0),
+                            })
+                          }
+                          className={cn(numCls, 'w-20 text-sky-200')}
+                        />
+                      </UnitFieldBox>
+
+                      <UnitFieldBox
+                        fieldId="units.shieldRegenDelaySec"
+                        label="Regen Delay (s)"
+                        labelClassName="text-sky-300"
+                      >
+                        <Input
+                          type="number"
+                          min={0}
+                          step={0.5}
+                          value={draft.shieldRegenDelaySec ?? 6}
+                          onChange={(e) =>
+                            patchDraft(u, {
+                              shieldRegenDelaySec: Math.max(0, Number(e.target.value) || 0),
+                            })
+                          }
+                          className={cn(numCls, 'w-20 text-sky-200')}
+                        />
+                      </UnitFieldBox>
+
+                      <UnitFieldBox
+                        fieldId="units.healRatePerSec"
+                        label="Heal Rate/s"
+                        labelClassName="text-emerald-300"
+                      >
+                        <Input
+                          type="number"
+                          min={0}
+                          step={5}
+                          value={draft.healRatePerSec ?? 0}
+                          onChange={(e) =>
+                            patchDraft(u, {
+                              healRatePerSec: Math.max(0, Number(e.target.value) || 0),
+                            })
+                          }
+                          className={cn(numCls, 'w-20 text-emerald-200')}
+                        />
+                      </UnitFieldBox>
+
+                      <UnitFieldBox
+                        fieldId="units.maxHealSupply"
+                        label="Max Heal Supply"
+                        labelClassName="text-emerald-300"
+                      >
+                        <div className="flex items-center gap-1.5">
+                          <div className="inline-flex items-center gap-1.5 h-7 px-2 bg-[#040814]/95 border border-emerald-400/25">
+                            <Switch
+                              size="sm"
+                              checked={(draft.maxHealSupply ?? 0) < 0}
+                              aria-label={`${draft.displayName} Unlimited Max Heal Supply`}
+                              onCheckedChange={(unlimited) =>
+                                patchDraft(u, {
+                                  maxHealSupply: unlimited ? -1 : 600,
+                                })
+                              }
+                            />
+                            <span className="font-mono text-[10px] uppercase text-emerald-200">
+                              ∞
+                            </span>
+                          </div>
+                          {(draft.maxHealSupply ?? 0) >= 0 && (
+                            <Input
+                              type="number"
+                              min={-1}
+                              step={50}
+                              value={draft.maxHealSupply ?? 0}
+                              title="-1 = unlimited, 0 = none, > 0 = finite heal cap"
+                              onChange={(e) => {
+                                const raw = Number(e.target.value);
+                                const next = !Number.isFinite(raw)
+                                  ? 0
+                                  : raw < 0
+                                  ? -1
+                                  : raw;
+                                patchDraft(u, { maxHealSupply: next });
+                              }}
+                              className={cn(numCls, 'w-20 text-emerald-200')}
+                            />
+                          )}
+                        </div>
+                      </UnitFieldBox>
+
                       {!u.isBase && (
                         <UnitFieldBox fieldId="units.speed" label="Speed">
                           <Input
@@ -1316,6 +1423,21 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
                       )}
                     </div>
 
+                    {/* 3.5–3.9 Extended Unit Config (All 64 unit_templates DB Stats) */}
+                    <SPAUnitExtendedStatsPanel
+                      unitClass={u.unitClass}
+                      stats={draft.extendedStats}
+                      onPatch={(extPatch) =>
+                        patchDraft(u, {
+                          extendedStats: {
+                            ...defaultSPAUnitExtendedStats(),
+                            ...(draft.extendedStats || {}),
+                            ...extPatch,
+                          },
+                        })
+                      }
+                    />
+
                     {/* Footer Telemetry Summary */}
                     <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono text-slate-400 pt-2 border-t border-white/[0.06]">
                       <span className="text-slate-400">
@@ -1332,6 +1454,12 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
                           )
                         )}
                         px · {draft.shieldBase}/{draft.hullBase} HP
+                        {draft.shieldRegenRate > 0 ? ` · +${draft.shieldRegenRate} Shld/s` : ''}
+                        {draft.healRatePerSec > 0
+                          ? ` · Heal ${draft.healRatePerSec}/s (${
+                              draft.maxHealSupply < 0 ? '∞' : draft.maxHealSupply
+                            })`
+                          : ''}
                         {liveDps > 0 ? ` · ${liveDps} DPS` : ''} · Spd {draft.speed}
                       </span>
                     </div>
