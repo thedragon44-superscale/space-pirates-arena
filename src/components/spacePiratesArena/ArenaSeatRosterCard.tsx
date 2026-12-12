@@ -63,17 +63,13 @@ export function getCharacterPortraitUrl(
   ch: NarrativeCharacter | null | undefined
 ): string {
   if (!ch) return '';
-  const neutral = ch.expressions?.find(
+  const expressions = Array.isArray(ch.expressions) ? ch.expressions : [];
+  const neutral = expressions.find(
     (e) => e.expressionTag.toLowerCase() === 'neutral' && e.spritePath
   );
   if (neutral?.spritePath) return resolveNarrativeMediaUrl(neutral.spritePath);
-  const first = ch.expressions?.find((e) => Boolean(e.spritePath));
+  const first = expressions.find((e) => Boolean(e.spritePath));
   if (first?.spritePath) return resolveNarrativeMediaUrl(first.spritePath);
-  if (ch.portraitBasePath) {
-    return resolveNarrativeMediaUrl(
-      `${ch.portraitBasePath.replace(/\/+$/, '')}/neutral.svg`
-    );
-  }
   return '';
 }
 

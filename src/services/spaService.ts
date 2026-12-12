@@ -1324,7 +1324,12 @@ export async function fetchSPALoreAI(
       navies: Array.isArray(data.navies) ? data.navies : [],
       ranks: Array.isArray(data.ranks) ? data.ranks : [],
       commanders: Array.isArray(data.commanders) ? data.commanders : [],
-      characters: Array.isArray(data.characters) ? data.characters : [],
+      characters: Array.isArray(data.characters)
+        ? data.characters.map((c) => ({
+            ...c,
+            expressions: Array.isArray(c.expressions) ? c.expressions : [],
+          }))
+        : [],
     };
     loreAICache.set(cacheKey, { fetchedAt: Date.now(), data: normalized });
     return normalized;

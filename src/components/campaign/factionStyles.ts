@@ -81,22 +81,19 @@ export function resolvePortraitPath(
   expressionTag?: string | null
 ): string {
   if (!character) return '';
+  const expressions = Array.isArray(character.expressions) ? character.expressions : [];
   const want = (expressionTag || 'neutral').toLowerCase().trim();
-  const exact = character.expressions.find(
+  const exact = expressions.find(
     (e) => e.expressionTag.toLowerCase().trim() === want && e.spritePath
   );
   if (exact) return resolveNarrativeMediaUrl(exact.spritePath);
-  const neutral = character.expressions.find(
+  const neutral = expressions.find(
     (e) => e.expressionTag.toLowerCase().trim() === 'neutral' && e.spritePath
   );
   if (neutral) return resolveNarrativeMediaUrl(neutral.spritePath);
-  if (character.expressions[0]?.spritePath) {
-    return resolveNarrativeMediaUrl(character.expressions[0].spritePath);
-  }
-  if (character.portraitBasePath) {
-    return resolveNarrativeMediaUrl(
-      `${character.portraitBasePath.replace(/\/$/, '')}/${want || 'neutral'}.svg`
-    );
+  const first = expressions.find((e) => Boolean(e.spritePath));
+  if (first?.spritePath) {
+    return resolveNarrativeMediaUrl(first.spritePath);
   }
   return '';
 }
@@ -140,11 +137,12 @@ export function resolveExpressionFraming(
 ): SpriteFraming {
   const base = defaultSpriteFraming(defaultFlipX);
   if (!character) return base;
+  const expressions = Array.isArray(character.expressions) ? character.expressions : [];
   const want = (expressionTag || 'neutral').toLowerCase().trim();
   const expr =
-    character.expressions.find((e) => e.expressionTag.toLowerCase().trim() === want) ||
-    character.expressions.find((e) => e.expressionTag.toLowerCase().trim() === 'neutral') ||
-    character.expressions[0];
+    expressions.find((e) => e.expressionTag.toLowerCase().trim() === want) ||
+    expressions.find((e) => e.expressionTag.toLowerCase().trim() === 'neutral') ||
+    expressions[0];
   const cfg = expr?.framingJson as ExpressionFramingConfig | undefined;
   return mergeSpriteFraming(base, cfg?.[mode]);
 }

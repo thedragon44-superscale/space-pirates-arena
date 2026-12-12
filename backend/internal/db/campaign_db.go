@@ -297,24 +297,29 @@ func SnapshotCampaignAdmin() models.CampaignAdminSnapshot {
 	chars := make([]models.NarrativeCharacter, len(CampaignCache.Characters))
 	for i, c := range CampaignCache.Characters {
 		cp := c
-		cp.Expressions = append([]models.NarrativeExpression(nil), c.Expressions...)
+		cp.Expressions = make([]models.NarrativeExpression, len(c.Expressions))
+		copy(cp.Expressions, c.Expressions)
 		chars[i] = cp
 	}
 	cutscenes := make([]models.Cutscene, len(CampaignCache.Cutscenes))
 	for i, cs := range CampaignCache.Cutscenes {
 		cp := cs
-		cp.Beats = append([]models.CutsceneBeat(nil), cs.Beats...)
+		cp.Beats = make([]models.CutsceneBeat, len(cs.Beats))
+		copy(cp.Beats, cs.Beats)
 		cutscenes[i] = cp
 	}
-	barks := append([]models.TelemetryBark(nil), CampaignCache.Barks...)
+	barks := make([]models.TelemetryBark, len(CampaignCache.Barks))
+	copy(barks, CampaignCache.Barks)
 	campaigns := make([]models.Campaign, len(CampaignCache.Campaigns))
 	for i, camp := range CampaignCache.Campaigns {
 		cp := camp
 		cp.Missions = make([]models.CampaignMission, len(camp.Missions))
 		for j, m := range camp.Missions {
 			mc := m
-			mc.AllowedUnitClassIDs = append([]string(nil), m.AllowedUnitClassIDs...)
-			mc.RewardUnitClassIDs = append([]string(nil), m.RewardUnitClassIDs...)
+			mc.AllowedUnitClassIDs = make([]string, len(m.AllowedUnitClassIDs))
+			copy(mc.AllowedUnitClassIDs, m.AllowedUnitClassIDs)
+			mc.RewardUnitClassIDs = make([]string, len(m.RewardUnitClassIDs))
+			copy(mc.RewardUnitClassIDs, m.RewardUnitClassIDs)
 			cp.Missions[j] = mc
 		}
 		campaigns[i] = cp
@@ -336,8 +341,10 @@ func GetCampaignMissionByID(missionID int) (models.CampaignMission, bool) {
 		for _, m := range camp.Missions {
 			if m.ID == missionID {
 				mc := m
-				mc.AllowedUnitClassIDs = append([]string(nil), m.AllowedUnitClassIDs...)
-				mc.RewardUnitClassIDs = append([]string(nil), m.RewardUnitClassIDs...)
+				mc.AllowedUnitClassIDs = make([]string, len(m.AllowedUnitClassIDs))
+				copy(mc.AllowedUnitClassIDs, m.AllowedUnitClassIDs)
+				mc.RewardUnitClassIDs = make([]string, len(m.RewardUnitClassIDs))
+				copy(mc.RewardUnitClassIDs, m.RewardUnitClassIDs)
 				return mc, true
 			}
 		}

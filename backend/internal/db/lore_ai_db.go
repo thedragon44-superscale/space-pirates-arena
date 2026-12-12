@@ -235,11 +235,13 @@ func LoadLoreAICache() error {
 
 func cloneCommander(c models.SPAAICommander) models.SPAAICommander {
 	cp := c
-	cp.IndividualUnits = append([]string(nil), c.IndividualUnits...)
+	cp.IndividualUnits = make([]string, len(c.IndividualUnits))
+	copy(cp.IndividualUnits, c.IndividualUnits)
 	cp.Squads = make([]models.SPASquadComp, len(c.Squads))
 	for i, sq := range c.Squads {
 		sqCopy := sq
-		sqCopy.Units = append([]string(nil), sq.Units...)
+		sqCopy.Units = make([]string, len(sq.Units))
+		copy(sqCopy.Units, sq.Units)
 		cp.Squads[i] = sqCopy
 	}
 	return cp
@@ -258,11 +260,20 @@ func SnapshotLoreAI(onlyEnabledCommanders bool) models.LoreAISnapshot {
 		cmds = append(cmds, cloneCommander(c))
 	}
 
+	planets := make([]models.LorePlanet, len(LoreAICache.Planets))
+	copy(planets, LoreAICache.Planets)
+	nations := make([]models.LoreNation, len(LoreAICache.Nations))
+	copy(nations, LoreAICache.Nations)
+	navies := make([]models.LoreNavy, len(LoreAICache.Navies))
+	copy(navies, LoreAICache.Navies)
+	ranks := make([]models.LoreNavalRank, len(LoreAICache.Ranks))
+	copy(ranks, LoreAICache.Ranks)
+
 	return models.LoreAISnapshot{
-		Planets:    append([]models.LorePlanet(nil), LoreAICache.Planets...),
-		Nations:    append([]models.LoreNation(nil), LoreAICache.Nations...),
-		Navies:     append([]models.LoreNavy(nil), LoreAICache.Navies...),
-		Ranks:      append([]models.LoreNavalRank(nil), LoreAICache.Ranks...),
+		Planets:    planets,
+		Nations:    nations,
+		Navies:     navies,
+		Ranks:      ranks,
 		Commanders: cmds,
 	}
 }

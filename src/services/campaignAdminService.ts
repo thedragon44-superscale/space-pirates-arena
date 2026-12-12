@@ -8,6 +8,9 @@ import {
   NarrativeCharacter,
   NarrativeExpression,
   TelemetryBark,
+  normalizeCampaignCharacters,
+  normalizeCampaignCutscenes,
+  normalizeCampaignList,
 } from './campaignService';
 import { getAuthHeaders } from './walletService';
 
@@ -32,18 +35,22 @@ async function readAdminErr(res: Response, fallback: string): Promise<string> {
   }
 }
 
+function normalizeAdminSnapshot(data: CampaignAdminSnapshot | null | undefined): CampaignAdminSnapshot {
+  return {
+    campaigns: normalizeCampaignList(data?.campaigns),
+    characters: normalizeCampaignCharacters(data?.characters),
+    cutscenes: normalizeCampaignCutscenes(data?.cutscenes),
+    barks: Array.isArray(data?.barks) ? data.barks : [],
+  };
+}
+
 export async function adminFetchCampaignSnapshot(): Promise<CampaignAdminSnapshot> {
   const res = await fetch(`${getApiBaseUrl()}/api/admin/campaign/snapshot`, {
     headers: getAuthHeaders(),
   });
   if (!res.ok) throw new Error(await readAdminErr(res, 'Failed to load campaign builder snapshot'));
   const data = (await res.json()) as CampaignAdminSnapshot;
-  return {
-    campaigns: Array.isArray(data.campaigns) ? data.campaigns : [],
-    characters: Array.isArray(data.characters) ? data.characters : [],
-    cutscenes: Array.isArray(data.cutscenes) ? data.cutscenes : [],
-    barks: Array.isArray(data.barks) ? data.barks : [],
-  };
+  return normalizeAdminSnapshot(data);
 }
 
 export async function adminFetchCampaignMedia(): Promise<StudioMediaListing> {
@@ -82,7 +89,8 @@ export async function adminSaveCharacter(
     body: JSON.stringify(character),
   });
   if (!res.ok) throw new Error(await readAdminErr(res, 'Failed to save character'));
-  return await res.json();
+  const data = (await res.json()) as { success: boolean; id: number; snapshot: CampaignAdminSnapshot };
+  return { ...data, snapshot: normalizeAdminSnapshot(data.snapshot) };
 }
 
 export async function adminDeleteCharacter(
@@ -93,7 +101,8 @@ export async function adminDeleteCharacter(
     { method: 'DELETE', headers: getAuthHeaders() }
   );
   if (!res.ok) throw new Error(await readAdminErr(res, 'Failed to delete character'));
-  return await res.json();
+  const data = (await res.json()) as { success: boolean; snapshot: CampaignAdminSnapshot };
+  return { ...data, snapshot: normalizeAdminSnapshot(data.snapshot) };
 }
 
 export async function adminSaveExpression(
@@ -105,7 +114,8 @@ export async function adminSaveExpression(
     body: JSON.stringify(expr),
   });
   if (!res.ok) throw new Error(await readAdminErr(res, 'Failed to save expression'));
-  return await res.json();
+  const data = (await res.json()) as { success: boolean; id: number; snapshot: CampaignAdminSnapshot };
+  return { ...data, snapshot: normalizeAdminSnapshot(data.snapshot) };
 }
 
 export async function adminDeleteExpression(
@@ -116,7 +126,8 @@ export async function adminDeleteExpression(
     { method: 'DELETE', headers: getAuthHeaders() }
   );
   if (!res.ok) throw new Error(await readAdminErr(res, 'Failed to delete expression'));
-  return await res.json();
+  const data = (await res.json()) as { success: boolean; snapshot: CampaignAdminSnapshot };
+  return { ...data, snapshot: normalizeAdminSnapshot(data.snapshot) };
 }
 
 export async function adminSaveCutscene(
@@ -128,7 +139,8 @@ export async function adminSaveCutscene(
     body: JSON.stringify(cutscene),
   });
   if (!res.ok) throw new Error(await readAdminErr(res, 'Failed to save cutscene'));
-  return await res.json();
+  const data = (await res.json()) as { success: boolean; id: number; snapshot: CampaignAdminSnapshot };
+  return { ...data, snapshot: normalizeAdminSnapshot(data.snapshot) };
 }
 
 export async function adminDeleteCutscene(
@@ -139,7 +151,8 @@ export async function adminDeleteCutscene(
     { method: 'DELETE', headers: getAuthHeaders() }
   );
   if (!res.ok) throw new Error(await readAdminErr(res, 'Failed to delete cutscene'));
-  return await res.json();
+  const data = (await res.json()) as { success: boolean; snapshot: CampaignAdminSnapshot };
+  return { ...data, snapshot: normalizeAdminSnapshot(data.snapshot) };
 }
 
 export async function adminSaveTelemetryBark(
@@ -151,7 +164,8 @@ export async function adminSaveTelemetryBark(
     body: JSON.stringify(bark),
   });
   if (!res.ok) throw new Error(await readAdminErr(res, 'Failed to save telemetry bark'));
-  return await res.json();
+  const data = (await res.json()) as { success: boolean; id: number; snapshot: CampaignAdminSnapshot };
+  return { ...data, snapshot: normalizeAdminSnapshot(data.snapshot) };
 }
 
 export async function adminDeleteTelemetryBark(
@@ -162,7 +176,8 @@ export async function adminDeleteTelemetryBark(
     { method: 'DELETE', headers: getAuthHeaders() }
   );
   if (!res.ok) throw new Error(await readAdminErr(res, 'Failed to delete telemetry bark'));
-  return await res.json();
+  const data = (await res.json()) as { success: boolean; snapshot: CampaignAdminSnapshot };
+  return { ...data, snapshot: normalizeAdminSnapshot(data.snapshot) };
 }
 
 export async function adminSaveCampaign(
@@ -174,7 +189,8 @@ export async function adminSaveCampaign(
     body: JSON.stringify(campaign),
   });
   if (!res.ok) throw new Error(await readAdminErr(res, 'Failed to save campaign'));
-  return await res.json();
+  const data = (await res.json()) as { success: boolean; id: number; snapshot: CampaignAdminSnapshot };
+  return { ...data, snapshot: normalizeAdminSnapshot(data.snapshot) };
 }
 
 export async function adminSaveMission(
@@ -186,7 +202,8 @@ export async function adminSaveMission(
     body: JSON.stringify(mission),
   });
   if (!res.ok) throw new Error(await readAdminErr(res, 'Failed to save mission'));
-  return await res.json();
+  const data = (await res.json()) as { success: boolean; id: number; snapshot: CampaignAdminSnapshot };
+  return { ...data, snapshot: normalizeAdminSnapshot(data.snapshot) };
 }
 
 export async function adminDeleteMission(
@@ -197,7 +214,8 @@ export async function adminDeleteMission(
     { method: 'DELETE', headers: getAuthHeaders() }
   );
   if (!res.ok) throw new Error(await readAdminErr(res, 'Failed to delete mission'));
-  return await res.json();
+  const data = (await res.json()) as { success: boolean; snapshot: CampaignAdminSnapshot };
+  return { ...data, snapshot: normalizeAdminSnapshot(data.snapshot) };
 }
 
 // ============================================================================

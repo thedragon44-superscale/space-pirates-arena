@@ -402,12 +402,6 @@ func resolveCharacterPortraitAndFraming(ch models.NarrativeCharacter, exprTag st
 	if len(ch.Expressions) > 0 && ch.Expressions[0].SpritePath != "" {
 		return ch.Expressions[0].SpritePath, string(ch.Expressions[0].FramingJSON)
 	}
-	if ch.PortraitBasePath != "" {
-		if want == "" {
-			want = "neutral"
-		}
-		return strings.TrimRight(ch.PortraitBasePath, "/") + "/" + want + ".svg", ""
-	}
 	return "", ""
 }
 

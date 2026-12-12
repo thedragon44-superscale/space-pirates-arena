@@ -103,25 +103,27 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
 
   // Expression editor fields (including per-sprite framing for Full-Stage & Comms-HUD)
   const [exprTag, setExprTag] = useState<string>(
-    selectedChar?.expressions[0]?.expressionTag || 'neutral'
+    selectedChar?.expressions?.[0]?.expressionTag || 'neutral'
   );
   const [exprPath, setExprPath] = useState<string>(
-    selectedChar?.expressions[0]?.spritePath || ''
+    selectedChar?.expressions?.[0]?.spritePath || ''
   );
   const [stageFraming, setStageFraming] = useState<SpriteFraming>(() =>
     mergeSpriteFraming(
       defaultSpriteFraming(false),
-      selectedChar?.expressions[0]?.framingJson?.stage
+      selectedChar?.expressions?.[0]?.framingJson?.stage
     )
   );
   const [commsFraming, setCommsFraming] = useState<SpriteFraming>(() =>
     mergeSpriteFraming(
       defaultSpriteFraming(false),
-      selectedChar?.expressions[0]?.framingJson?.comms
+      selectedChar?.expressions?.[0]?.framingJson?.comms
     )
   );
   const [framingTab, setFramingTab] = useState<'comms' | 'stage'>('comms');
   const [pickerOpen, setPickerOpen] = useState<'portrait' | 'voice' | null>(null);
+  const [swapTargetExpr, setSwapTargetExpr] = useState<NarrativeExpression | null>(null);
+  const [portraitAssets, setPortraitAssets] = useState<NarrativeAsset[]>([]);
   const [voiceAssets, setVoiceAssets] = useState<NarrativeAsset[]>([]);
   const [brokenImgByKey, setBrokenImgByKey] = useState<Record<string, string>>({});
   const [imgRetryByKey, setImgRetryByKey] = useState<Record<string, number>>({});
@@ -137,18 +139,22 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
     setBrokenImgByKey({});
   }, [snapshot.characters]);
 
-  const loadVoiceAssets = useCallback(async () => {
+  const loadRegistryAssets = useCallback(async () => {
     try {
-      const list = await adminListNarrativeAssets('voice');
-      setVoiceAssets(list);
+      const [portraits, voices] = await Promise.all([
+        adminListNarrativeAssets('portrait'),
+        adminListNarrativeAssets('voice'),
+      ]);
+      setPortraitAssets(portraits);
+      setVoiceAssets(voices);
     } catch {
       // non-fatal if migration 005 hasn't run yet
     }
   }, []);
 
   useEffect(() => {
-    void loadVoiceAssets();
-  }, [loadVoiceAssets]);
+    void loadRegistryAssets();
+  }, [loadRegistryAssets]);
 
   const loadExpressionIntoEditor = (ex: NarrativeExpression | null) => {
     if (!ex) {
@@ -173,10 +179,11 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
       setFactionId('');
       setFrameStyle('corsair');
       setVoiceProfile('standard_radio');
-      setPortraitBasePath('/portraits/');
+      setPortraitBasePath('');
       loadExpressionIntoEditor(null);
       return;
     }
+    const exprs = Array.isArray(c.expressions) ? c.expressions : [];
     setSelectedCharId(c.id);
     setSlug(c.slug);
     setName(c.name);
@@ -184,7 +191,7 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
     setFrameStyle(c.frameStyle || 'corsair');
     setVoiceProfile(c.voiceProfile || 'standard_radio');
     setPortraitBasePath(c.portraitBasePath || '');
-    loadExpressionIntoEditor(c.expressions[0] || null);
+    loadExpressionIntoEditor(exprs[0] || null);
     setMsg(null);
     setErr(null);
   };
@@ -228,34 +235,78 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
     }
   };
 
-  const handleAddExpression = async () => {
+  const saveExpressionRecord = async (opts: {
+    tag: string;
+    spritePath: string;
+    stage: SpriteFraming;
+    comms: SpriteFraming;
+    successMessage?: string;
+  }) => {
     if (!selectedChar) return;
+    const cleanTag = opts.tag.trim().toLowerCase() || 'neutral';
+    const cleanPath = opts.spritePath.trim();
+    if (!cleanPath) return;
+
     setBusy(true);
     setErr(null);
     try {
       const res = await adminSaveExpression({
         characterId: selectedChar.id,
-        expressionTag: exprTag.trim().toLowerCase(),
-        spritePath: exprPath.trim(),
+        expressionTag: cleanTag,
+        spritePath: cleanPath,
         framingJson: {
           stage: {
-            scale: Number(stageFraming.scale.toFixed(2)),
-            offsetX: Math.round(stageFraming.offsetX),
-            offsetY: Math.round(stageFraming.offsetY),
-            flipX: Boolean(stageFraming.flipX),
+            scale: Number(opts.stage.scale.toFixed(2)),
+            offsetX: Math.round(opts.stage.offsetX),
+            offsetY: Math.round(opts.stage.offsetY),
+            flipX: Boolean(opts.stage.flipX),
           },
           comms: {
-            scale: Number(commsFraming.scale.toFixed(2)),
-            offsetX: Math.round(commsFraming.offsetX),
-            offsetY: Math.round(commsFraming.offsetY),
-            flipX: Boolean(commsFraming.flipX),
+            scale: Number(opts.comms.scale.toFixed(2)),
+            offsetX: Math.round(opts.comms.offsetX),
+            offsetY: Math.round(opts.comms.offsetY),
+            flipX: Boolean(opts.comms.flipX),
           },
         },
       });
       onSnapshotUpdated(res.snapshot);
-      setMsg(`Saved expression "${exprTag.trim()}" with Stage & Comms-HUD framing.`);
+      setExprTag(cleanTag);
+      setExprPath(cleanPath);
+      setMsg(
+        opts.successMessage ||
+          `Saved expression "${cleanTag}" with Stage & Comms-HUD framing.`
+      );
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Failed to save expression');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleAddExpression = async () => {
+    await saveExpressionRecord({
+      tag: exprTag,
+      spritePath: exprPath,
+      stage: stageFraming,
+      comms: commsFraming,
+    });
+  };
+
+  const handleDeleteExpression = async (ex: NarrativeExpression) => {
+    setBusy(true);
+    setErr(null);
+    setMsg(null);
+    try {
+      const res = await adminDeleteExpression(ex.id);
+      onSnapshotUpdated(res.snapshot);
+      const updatedChar = res.snapshot.characters.find((c) => c.id === selectedCharId) || null;
+      const remaining = Array.isArray(updatedChar?.expressions) ? updatedChar.expressions : [];
+      if (ex.expressionTag.toLowerCase().trim() === exprTag.toLowerCase().trim()) {
+        loadExpressionIntoEditor(remaining[0] || null);
+      }
+      setMsg(`Deleted expression "${ex.expressionTag}".`);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Failed to delete expression');
     } finally {
       setBusy(false);
     }
@@ -367,14 +418,18 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
                       >
                         <ImageOff className="size-4" />
                       </div>
-                    ) : null}
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center font-display text-xs font-extrabold uppercase text-slate-500">
+                        {(c.name.trim().split(/\s+/).slice(-1)[0] || c.slug || '?').slice(0, 2)}
+                      </div>
+                    )}
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="font-display text-sm font-bold uppercase text-white truncate">
                       {c.name}
                     </div>
                     <div className="text-[10px] font-mono text-slate-400 truncate">
-                      {c.slug} · {theme.label} · {c.expressions.length} expr
+                      {c.slug} · {theme.label} · {(c.expressions || []).length} expr
                     </div>
                   </div>
                 </button>
@@ -480,12 +535,12 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
             </div>
             <div className="flex flex-col gap-1">
               <Label className="text-[10px] font-mono uppercase text-slate-400">
-                Portrait Base Path
+                Portrait Base Path (Optional)
               </Label>
               <Input
                 value={portraitBasePath}
                 onChange={(e) => setPortraitBasePath(e.target.value)}
-                placeholder="/portraits/mara_vey"
+                placeholder="Optional (leave blank for uploaded sprites)"
                 className={cn(inputCls, 'font-mono')}
               />
             </div>
@@ -496,11 +551,18 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
         {selectedChar && (
           <section className="bg-[#070c18]/92 border border-white/12 rounded-none p-4 flex flex-col gap-3">
             <h3 className="font-display text-sm font-bold uppercase tracking-wider text-emerald-300 border-b border-white/[0.08] pb-2">
-              Expression Sprites ({selectedChar.expressions.length})
+              Expression Sprites ({(selectedChar.expressions || []).length})
             </h3>
 
+            {(selectedChar.expressions || []).length === 0 ? (
+              <div className="p-3 rounded-none bg-[#040814]/80 border border-dashed border-white/12 text-[11px] font-mono text-slate-400">
+                No expression sprites assigned yet. Upload a portrait below or click{' '}
+                <span className="text-cyan-300 font-bold">Portrait</span> to assign one to{' '}
+                <span className="text-emerald-300 font-bold">{exprTag || 'neutral'}</span>.
+              </div>
+            ) : (
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              {selectedChar.expressions.map((ex) => {
+              {(selectedChar.expressions || []).map((ex) => {
                 const isEditing =
                   ex.expressionTag.toLowerCase().trim() === exprTag.toLowerCase().trim();
                 const thumbFraming = mergeSpriteFraming(
@@ -587,34 +649,62 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
                       <span className="font-mono text-[11px] font-bold text-cyan-200 uppercase truncate">
                         {ex.expressionTag}
                       </span>
-                      <Tooltip>
-                        <TooltipTrigger
-                          render={
-                            <Button
-                              type="button"
-                              size="icon-xs"
-                              variant="ghost"
-                              onClick={async (e) => {
-                                e.stopPropagation();
-                                const res = await adminDeleteExpression(ex.id);
-                                onSnapshotUpdated(res.snapshot);
-                              }}
-                              aria-label={`Delete expression ${ex.expressionTag}`}
-                              className="size-5 text-rose-300 hover:text-rose-200 hover:bg-rose-500/20 cursor-pointer"
-                            />
-                          }
-                        >
-                          <Trash2 className="size-3" />
-                        </TooltipTrigger>
-                        <TooltipContent side="top" className="font-mono text-[10px]">
-                          Delete Expression
-                        </TooltipContent>
-                      </Tooltip>
+                      <div className="flex items-center gap-0.5 shrink-0">
+                        <Tooltip>
+                          <TooltipTrigger
+                            render={
+                              <Button
+                                type="button"
+                                size="icon-xs"
+                                variant="ghost"
+                                disabled={busy}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  loadExpressionIntoEditor(ex);
+                                  setSwapTargetExpr(ex);
+                                  setPickerOpen('portrait');
+                                }}
+                                aria-label={`Swap image for ${ex.expressionTag}`}
+                                className="size-5 text-cyan-300 hover:text-cyan-100 hover:bg-cyan-500/20 cursor-pointer"
+                              />
+                            }
+                          >
+                            <ImageIcon className="size-3" />
+                          </TooltipTrigger>
+                          <TooltipContent side="top" className="font-mono text-[10px]">
+                            Swap Portrait Image
+                          </TooltipContent>
+                        </Tooltip>
+                        <Tooltip>
+                          <TooltipTrigger
+                            render={
+                              <Button
+                                type="button"
+                                size="icon-xs"
+                                variant="ghost"
+                                disabled={busy}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void handleDeleteExpression(ex);
+                                }}
+                                aria-label={`Delete expression ${ex.expressionTag}`}
+                                className="size-5 text-rose-300 hover:text-rose-200 hover:bg-rose-500/20 cursor-pointer"
+                              />
+                            }
+                          >
+                            <Trash2 className="size-3" />
+                          </TooltipTrigger>
+                          <TooltipContent side="top" className="font-mono text-[10px]">
+                            Delete Expression
+                          </TooltipContent>
+                        </Tooltip>
+                      </div>
                     </div>
                   </div>
                 );
               })}
             </div>
+            )}
 
             <div className="pt-2 border-t border-white/[0.08] grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
               <div className="sm:col-span-3 flex flex-col gap-1">
@@ -640,8 +730,10 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
                   className={cn(inputCls, 'font-mono')}
                 />
                 <datalist id="studio-portraits-list">
-                  {media.portraits.map((p) => (
-                    <option key={p} value={p} />
+                  {portraitAssets.map((p) => (
+                    <option key={p.id} value={p.filePath}>
+                      {p.label}
+                    </option>
                   ))}
                 </datalist>
               </div>
@@ -649,7 +741,10 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
                 type="button"
                 size="sm"
                 variant="outline"
-                onClick={() => setPickerOpen('portrait')}
+                onClick={() => {
+                  setSwapTargetExpr(null);
+                  setPickerOpen('portrait');
+                }}
                 className="sm:col-span-2 h-8 bg-cyan-500/20 hover:bg-cyan-500/30 border-cyan-400/50 text-cyan-200 font-display text-[11px] font-bold uppercase cursor-pointer"
               >
                 <ImageIcon className="size-3" />
@@ -982,9 +1077,18 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
                 defaultTags={selectedChar ? [selectedChar.slug, selectedChar.frameStyle] : []}
                 onUploaded={(uploaded) => {
                   if (uploaded[0]) {
+                    const targetTag = exprTag.trim().toLowerCase() || 'neutral';
+                    setExprTag(targetTag);
                     setExprPath(uploaded[0].filePath);
-                    setMsg(`Uploaded portrait "${uploaded[0].label}" — click Save Expr to assign.`);
+                    void saveExpressionRecord({
+                      tag: targetTag,
+                      spritePath: uploaded[0].filePath,
+                      stage: stageFraming,
+                      comms: commsFraming,
+                      successMessage: `Uploaded & saved portrait "${uploaded[0].label}" for expression "${targetTag}".`,
+                    });
                   }
+                  void loadRegistryAssets();
                   onMediaRefresh();
                 }}
               />
@@ -1022,7 +1126,7 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
             compact
             defaultTags={selectedChar ? [selectedChar.slug, selectedChar.frameStyle] : []}
             onUploaded={(uploaded) => {
-              void loadVoiceAssets();
+              void loadRegistryAssets();
               onMediaRefresh();
               setMsg(`Uploaded ${uploaded.length} voice clip(s) to narrative registry.`);
             }}
@@ -1131,13 +1235,37 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
         open={pickerOpen !== null}
         initialCategory={pickerOpen || 'portrait'}
         title={
-          pickerOpen === 'portrait' ? 'Choose Character Portrait Sprite' : 'Browse Voice Clips'
+          pickerOpen === 'portrait'
+            ? swapTargetExpr
+              ? `Swap Portrait for "${swapTargetExpr.expressionTag}"`
+              : 'Choose Character Portrait Sprite'
+            : 'Browse Voice Clips'
         }
-        currentValue={pickerOpen === 'portrait' ? exprPath : undefined}
+        currentValue={
+          pickerOpen === 'portrait' ? swapTargetExpr?.spritePath || exprPath : undefined
+        }
         onSelect={(asset) => {
           if (pickerOpen === 'portrait') {
+            const targetTag =
+              (swapTargetExpr?.expressionTag || exprTag).trim().toLowerCase() || 'neutral';
+            const cfg = (swapTargetExpr?.framingJson || {}) as ExpressionFramingConfig;
+            const nextStage = swapTargetExpr
+              ? mergeSpriteFraming(defaultSpriteFraming(false), cfg.stage)
+              : stageFraming;
+            const nextComms = swapTargetExpr
+              ? mergeSpriteFraming(defaultSpriteFraming(false), cfg.comms)
+              : commsFraming;
+            setExprTag(targetTag);
             setExprPath(asset.filePath);
-            setMsg(`Selected portrait "${asset.label}" — click Save Expr to save.`);
+            setStageFraming(nextStage);
+            setCommsFraming(nextComms);
+            void saveExpressionRecord({
+              tag: targetTag,
+              spritePath: asset.filePath,
+              stage: nextStage,
+              comms: nextComms,
+              successMessage: `Assigned "${asset.label}" to expression "${targetTag}".`,
+            });
           } else {
             narrativeAudio.playVoiceLine({
               audioPath: asset.filePath,
@@ -1145,9 +1273,13 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
               radioFilter: true,
             });
           }
-          void loadVoiceAssets();
+          setSwapTargetExpr(null);
+          void loadRegistryAssets();
         }}
-        onClose={() => setPickerOpen(null)}
+        onClose={() => {
+          setSwapTargetExpr(null);
+          setPickerOpen(null);
+        }}
       />
     </div>
   );

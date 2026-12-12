@@ -455,16 +455,37 @@ func AdminUploadNarrativeAssetHandler(w http.ResponseWriter, r *http.Request) {
 	slug := fmt.Sprintf("%s_%s_%s", category, cleanStem, suffix)
 	diskFilename := fmt.Sprintf("%s_%s%s", cleanStem, suffix, ext)
 
-	rootDir := resolveNarrativeAssetsRoot()
-	destDir := filepath.Join(rootDir, subDir)
-	if err := os.MkdirAll(destDir, 0o755); err != nil {
-		http.Error(w, "Failed to create asset directory: "+err.Error(), http.StatusInternalServerError)
-		return
-	}
-	destPath := filepath.Join(destDir, diskFilename)
-	if err := os.WriteFile(destPath, data, 0o644); err != nil {
-		http.Error(w, "Failed to persist uploaded file: "+err.Error(), http.StatusInternalServerError)
-		return
+	var (
+		storedFilePath string
+		cleanupFn      func()
+	)
+	if minioCfg, useMinIO := loadMinIOConfig(); useMinIO {
+		objectKey := subDir + "/" + diskFilename
+		pubURL, putErr := minioCfg.putObject(r.Context(), objectKey, mimeType, data)
+		if putErr != nil {
+			http.Error(w, "Failed to upload asset to MinIO: "+putErr.Error(), http.StatusBadGateway)
+			return
+		}
+		storedFilePath = pubURL
+		cleanupFn = func() {
+			_ = minioCfg.deleteObject(r.Context(), objectKey)
+		}
+	} else {
+		rootDir := resolveNarrativeAssetsRoot()
+		destDir := filepath.Join(rootDir, subDir)
+		if err := os.MkdirAll(destDir, 0o755); err != nil {
+			http.Error(w, "Failed to create asset directory: "+err.Error(), http.StatusInternalServerError)
+			return
+		}
+		destPath := filepath.Join(destDir, diskFilename)
+		if err := os.WriteFile(destPath, data, 0o644); err != nil {
+			http.Error(w, "Failed to persist uploaded file: "+err.Error(), http.StatusInternalServerError)
+			return
+		}
+		storedFilePath = fmt.Sprintf("/assets/narrative/%s/%s", subDir, diskFilename)
+		cleanupFn = func() {
+			_ = os.Remove(destPath)
+		}
 	}
 
 	var durationMs *int
@@ -483,7 +504,7 @@ func AdminUploadNarrativeAssetHandler(w http.ResponseWriter, r *http.Request) {
 		Category:      category,
 		Label:         label,
 		Slug:          slug,
-		FilePath:      fmt.Sprintf("/assets/narrative/%s/%s", subDir, diskFilename),
+		FilePath:      storedFilePath,
 		MimeType:      mimeType,
 		FileSizeBytes: int64(len(data)),
 		DurationMs:    durationMs,
@@ -491,7 +512,9 @@ func AdminUploadNarrativeAssetHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if _, err := db.InsertNarrativeAsset(&asset); err != nil {
-		_ = os.Remove(destPath)
+		if cleanupFn != nil {
+			cleanupFn()
+		}
 		http.Error(w, "Failed to register asset in PostgreSQL: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -587,7 +610,7 @@ func AdminNarrativeAssetByIDHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Remove backing file from ./assets/narrative/ safely
+	// Remove backing file from MinIO or local ./assets/narrative/ safely
 	if strings.HasPrefix(asset.FilePath, "/assets/narrative/") {
 		rel := strings.TrimPrefix(asset.FilePath, "/assets/narrative/")
 		rootDir := resolveNarrativeAssetsRoot()
@@ -597,6 +620,10 @@ func AdminNarrativeAssetByIDHandler(w http.ResponseWriter, r *http.Request) {
 				strings.HasPrefix(absTarget, absRoot+string(filepath.Separator)) {
 				_ = os.Remove(absTarget)
 			}
+		}
+	} else if minioCfg, useMinIO := loadMinIOConfig(); useMinIO {
+		if objectKey, ok := minioCfg.extractObjectKey(asset.FilePath); ok {
+			_ = minioCfg.deleteObject(r.Context(), objectKey)
 		}
 	}
 

@@ -580,7 +580,7 @@ func AdminCampaignMediaHandler(w http.ResponseWriter, r *http.Request) {
 			sort.Strings(*out)
 		}
 
-		walkMedia("portraits", map[string]bool{".svg": true, ".png": true, ".webp": true, ".jpg": true, ".jpeg": true}, &portraits)
+		// Portraits are now 100% data-driven via narrative_assets (/api/admin/narrative/assets?category=portrait).
 		walkMedia("audio", map[string]bool{".ogg": true, ".opus": true, ".mp3": true, ".wav": true}, &audioFiles)
 
 		w.Header().Set("Content-Type", "application/json")

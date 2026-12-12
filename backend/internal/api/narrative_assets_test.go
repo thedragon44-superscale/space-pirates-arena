@@ -1,11 +1,14 @@
 package api
 
 import (
+	"context"
 	"encoding/binary"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -170,5 +173,87 @@ func TestAdminNarrativeAssetRoutesBlockedInPlayerMode(t *testing.T) {
 		if rec.Code != http.StatusForbidden {
 			t.Fatalf("%s %s: expected 403 Forbidden when ENABLE_ADMIN_AUTHORING=false, got %d", tc.method, tc.path, rec.Code)
 		}
+	}
+}
+
+func TestMinIOStoragePutAndDeleteSigV4(t *testing.T) {
+	var (
+		gotMethod      string
+		gotPath        string
+		gotContentType string
+		gotAuth        string
+		gotHash        string
+		gotBody        []byte
+	)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotMethod = r.Method
+		gotPath = r.URL.Path
+		gotContentType = r.Header.Get("Content-Type")
+		gotAuth = r.Header.Get("Authorization")
+		gotHash = r.Header.Get("X-Amz-Content-Sha256")
+		gotBody, _ = io.ReadAll(r.Body)
+		if r.Method == http.MethodDelete {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	t.Setenv("MINIO_ENDPOINT", srv.URL)
+	t.Setenv("MINIO_ACCESS_KEY", "testaccess")
+	t.Setenv("MINIO_SECRET_KEY", "testsecret")
+	t.Setenv("MINIO_BUCKET", "space-pirates-arena")
+	t.Setenv("MINIO_PUBLIC_URL", "https://s3.streetcode101.com/space-pirates-arena")
+	t.Setenv("MINIO_REGION", "us-east-1")
+
+	cfg, ok := loadMinIOConfig()
+	if !ok {
+		t.Fatal("expected loadMinIOConfig to return ok=true")
+	}
+
+	payload := []byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4}
+	pubURL, err := cfg.putObject(context.Background(), "portraits/vexara_a1b2c3.png", "image/png", payload)
+	if err != nil {
+		t.Fatalf("putObject failed: %v", err)
+	}
+	wantURL := "https://s3.streetcode101.com/space-pirates-arena/portraits/vexara_a1b2c3.png"
+	if pubURL != wantURL {
+		t.Fatalf("expected public URL %q, got %q", wantURL, pubURL)
+	}
+	if gotMethod != http.MethodPut || gotPath != "/space-pirates-arena/portraits/vexara_a1b2c3.png" {
+		t.Fatalf("unexpected PUT target: %s %s", gotMethod, gotPath)
+	}
+	if gotContentType != "image/png" {
+		t.Fatalf("expected image/png, got %q", gotContentType)
+	}
+	if !strings.HasPrefix(gotAuth, "AWS4-HMAC-SHA256 Credential=testaccess/") ||
+		!strings.Contains(gotAuth, "SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=") {
+		t.Fatalf("unexpected Authorization header: %q", gotAuth)
+	}
+	if gotHash != sha256Hex(payload) {
+		t.Fatalf("payload sha256 mismatch: got %q want %q", gotHash, sha256Hex(payload))
+	}
+	if len(gotBody) != len(payload) {
+		t.Fatalf("body length mismatch: got %d want %d", len(gotBody), len(payload))
+	}
+
+	// Verify reverse key extraction and DELETE
+	key, ok := cfg.extractObjectKey(pubURL)
+	if !ok || key != "portraits/vexara_a1b2c3.png" {
+		t.Fatalf("extractObjectKey failed: ok=%v key=%q", ok, key)
+	}
+	if _, bad := cfg.extractObjectKey("https://other.example.com/portraits/x.png"); bad {
+		t.Fatal("expected foreign URL to be rejected by extractObjectKey")
+	}
+	if err := cfg.deleteObject(context.Background(), key); err != nil {
+		t.Fatalf("deleteObject failed: %v", err)
+	}
+	if gotMethod != http.MethodDelete || gotPath != "/space-pirates-arena/portraits/vexara_a1b2c3.png" {
+		t.Fatalf("unexpected DELETE target: %s %s", gotMethod, gotPath)
+	}
+	if gotHash != emptySHA256Hex {
+		t.Fatalf("expected empty sha256 on DELETE, got %q", gotHash)
 	}
 }

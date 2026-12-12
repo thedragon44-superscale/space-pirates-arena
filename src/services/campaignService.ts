@@ -200,6 +200,38 @@ export interface LaunchCampaignMissionResponse {
   allowedUnitClassIds: string[];
 }
 
+export function normalizeCampaignCharacters(
+  raw: NarrativeCharacter[] | null | undefined
+): NarrativeCharacter[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.map((c) => ({
+    ...c,
+    expressions: Array.isArray(c.expressions) ? c.expressions : [],
+  }));
+}
+
+export function normalizeCampaignCutscenes(raw: Cutscene[] | null | undefined): Cutscene[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.map((cs) => ({
+    ...cs,
+    beats: Array.isArray(cs.beats) ? cs.beats : [],
+  }));
+}
+
+export function normalizeCampaignList(raw: Campaign[] | null | undefined): Campaign[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.map((camp) => ({
+    ...camp,
+    missions: Array.isArray(camp.missions)
+      ? camp.missions.map((m) => ({
+          ...m,
+          allowedUnitClassIds: Array.isArray(m.allowedUnitClassIds) ? m.allowedUnitClassIds : [],
+          rewardUnitClassIds: Array.isArray(m.rewardUnitClassIds) ? m.rewardUnitClassIds : [],
+        }))
+      : [],
+  }));
+}
+
 export async function fetchCampaignRuntime(): Promise<CampaignRuntimeSnapshot> {
   const res = await fetch(`${getApiBaseUrl()}/api/campaign/runtime`, {
     headers: getAuthHeaders(),
@@ -209,9 +241,9 @@ export async function fetchCampaignRuntime(): Promise<CampaignRuntimeSnapshot> {
   }
   const data = (await res.json()) as CampaignRuntimeSnapshot;
   return {
-    campaigns: Array.isArray(data.campaigns) ? data.campaigns : [],
-    characters: Array.isArray(data.characters) ? data.characters : [],
-    cutscenes: Array.isArray(data.cutscenes) ? data.cutscenes : [],
+    campaigns: normalizeCampaignList(data.campaigns),
+    characters: normalizeCampaignCharacters(data.characters),
+    cutscenes: normalizeCampaignCutscenes(data.cutscenes),
     progress: Array.isArray(data.progress) ? data.progress : [],
     unlockedClasses: Array.isArray(data.unlockedClasses) ? data.unlockedClasses : [],
   };
