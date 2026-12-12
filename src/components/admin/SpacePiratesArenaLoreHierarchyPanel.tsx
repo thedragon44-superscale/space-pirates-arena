@@ -33,6 +33,7 @@ import {
   ConfigHelpTrigger,
   useConfigFieldHighlight,
 } from '../common/VariableInfoModal';
+import { ColorSwatchPicker } from '../common/color/ColorSwatchPicker';
 
 export interface LoreSelectOpt {
   value: string;
@@ -139,6 +140,7 @@ export const SpacePiratesArenaLoreHierarchyPanel: React.FC<
   const [newPlanetColor, setNewPlanetColor] = useState<string>('#38bdf8');
   const [newNationName, setNewNationName] = useState<string>('');
   const [newNationPlanetId, setNewNationPlanetId] = useState<number>(0);
+  const [newNationColor, setNewNationColor] = useState<string>('#34d399');
   const [newNavyName, setNewNavyName] = useState<string>('');
   const [newNavyNationId, setNewNavyNationId] = useState<number>(0);
   const [newNavyColor, setNewNavyColor] = useState<string>('#fbbf24');
@@ -245,7 +247,7 @@ export const SpacePiratesArenaLoreHierarchyPanel: React.FC<
         nationKey: key,
         name: newNationName.trim(),
         description: '',
-        accentColor: '#34d399',
+        accentColor: newNationColor,
       });
       onSnapshotUpdated(res.snapshot);
       setNewNationName('');
@@ -334,12 +336,11 @@ export const SpacePiratesArenaLoreHierarchyPanel: React.FC<
             aria-label="New planet name"
             className={cn(inputCls, 'flex-1')}
           />
-          <input
-            type="color"
+          <ColorSwatchPicker
             value={newPlanetColor}
-            onChange={(e) => setNewPlanetColor(e.target.value)}
-            aria-label="New planet accent color"
-            className="w-7 h-7 rounded-none bg-transparent border border-white/15 cursor-pointer shrink-0"
+            onChange={setNewPlanetColor}
+            title="New Planet Color"
+            ariaLabel="New planet accent color"
           />
           <Button
             type="button"
@@ -369,14 +370,13 @@ export const SpacePiratesArenaLoreHierarchyPanel: React.FC<
                       onChange={(e) => setEditPlanet({ ...editPlanet, name: e.target.value })}
                       className={cn(inputCls, 'flex-1')}
                     />
-                    <input
-                      type="color"
+                    <ColorSwatchPicker
                       value={editPlanet.accentColor || '#38bdf8'}
-                      onChange={(e) =>
-                        setEditPlanet({ ...editPlanet, accentColor: e.target.value })
+                      onChange={(hex) =>
+                        setEditPlanet({ ...editPlanet, accentColor: hex })
                       }
-                      aria-label="Edit planet accent color"
-                      className="w-7 h-7 rounded-none bg-transparent border border-white/15 cursor-pointer shrink-0"
+                      title={`Edit ${editPlanet.name || 'Planet'} Color`}
+                      ariaLabel="Edit planet accent color"
                     />
                   </div>
                   <Input
@@ -542,6 +542,12 @@ export const SpacePiratesArenaLoreHierarchyPanel: React.FC<
             aria-label="New nation name"
             className={cn(inputCls, 'flex-1 min-w-[100px]')}
           />
+          <ColorSwatchPicker
+            value={newNationColor}
+            onChange={setNewNationColor}
+            title="New Nation Color"
+            ariaLabel="New nation accent color"
+          />
           <Button
             type="button"
             size="sm"
@@ -570,14 +576,13 @@ export const SpacePiratesArenaLoreHierarchyPanel: React.FC<
                       onChange={(e) => setEditNation({ ...editNation, name: e.target.value })}
                       className={cn(inputCls, 'flex-1')}
                     />
-                    <input
-                      type="color"
+                    <ColorSwatchPicker
                       value={editNation.accentColor || '#34d399'}
-                      onChange={(e) =>
-                        setEditNation({ ...editNation, accentColor: e.target.value })
+                      onChange={(hex) =>
+                        setEditNation({ ...editNation, accentColor: hex })
                       }
-                      aria-label="Edit nation accent color"
-                      className="w-7 h-7 rounded-none bg-transparent border border-white/15 cursor-pointer shrink-0"
+                      title={`Edit ${editNation.name || 'Nation'} Color`}
+                      ariaLabel="Edit nation accent color"
                     />
                   </div>
                   <Input
@@ -744,12 +749,11 @@ export const SpacePiratesArenaLoreHierarchyPanel: React.FC<
             aria-label="New navy name"
             className={cn(inputCls, 'flex-1 min-w-[100px]')}
           />
-          <input
-            type="color"
+          <ColorSwatchPicker
             value={newNavyColor}
-            onChange={(e) => setNewNavyColor(e.target.value)}
-            aria-label="New navy accent color"
-            className="w-7 h-7 rounded-none bg-transparent border border-white/15 cursor-pointer shrink-0"
+            onChange={setNewNavyColor}
+            title="New Navy Color"
+            ariaLabel="New navy accent color"
           />
           <Button
             type="button"
@@ -779,12 +783,11 @@ export const SpacePiratesArenaLoreHierarchyPanel: React.FC<
                       onChange={(e) => setEditNavy({ ...editNavy, name: e.target.value })}
                       className={cn(inputCls, 'flex-1')}
                     />
-                    <input
-                      type="color"
+                    <ColorSwatchPicker
                       value={editNavy.accentColor || '#fbbf24'}
-                      onChange={(e) => setEditNavy({ ...editNavy, accentColor: e.target.value })}
-                      aria-label="Edit navy accent color"
-                      className="w-7 h-7 rounded-none bg-transparent border border-white/15 cursor-pointer shrink-0"
+                      onChange={(hex) => setEditNavy({ ...editNavy, accentColor: hex })}
+                      title={`Edit ${editNavy.name || 'Navy'} Color`}
+                      ariaLabel="Edit navy accent color"
                     />
                   </div>
                   <Input

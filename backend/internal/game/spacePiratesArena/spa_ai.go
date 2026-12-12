@@ -198,6 +198,9 @@ func stepUnitShieldRegen(u *Unit, currentTick uint64) {
 }
 
 func unitEnvSpeedScale(u *Unit, world *WorldState, tuning models.SPATuningConfig) float64 {
+	if u.ExtendedStats.IsStationaryAfterDeployment {
+		return 0
+	}
 	drag := u.EnvDragScale
 	if drag <= 0 {
 		drag = 1.0
@@ -207,6 +210,15 @@ func unitEnvSpeedScale(u *Unit, world *WorldState, tuning models.SPATuningConfig
 		cryo = world.CryoSpeedMultiplierWithFloor(u.Pos, u.SeatIndex, tuning.CryoMinSpeedFloor)
 	}
 	scale := drag * cryo
+	if !u.IsBase && !u.UnifiedVitals && u.HullBase > 0 {
+		rearRatio := clampFloat(u.Hull.Rear/u.HullBase, 0, 1)
+		if u.ExtendedStats.RearHullBoostScalingEnabled {
+			scale *= 0.45 + 0.55*rearRatio
+		}
+		if u.ExtendedStats.AftQuadrantPropulsionPenalty && rearRatio < 0.6 {
+			scale *= 0.65 + 0.35*(rearRatio/0.6)
+		}
+	}
 	if scale < tuning.CryoMinSpeedFloor {
 		scale = tuning.CryoMinSpeedFloor
 	}
@@ -227,7 +239,7 @@ func stepBaseAI(u *Unit, unitsBySeat *[MaxSeats][]*Unit, world *WorldState, rule
 	}
 
 	var target *Unit
-	bestDist := u.ProjectileRange
+	bestDist := unitEffectiveFireRange(u)
 	if bestDist <= 0 {
 		bestDist = baseAggroRange
 	}
@@ -1071,6 +1083,25 @@ func stepCombatUnitAI(
 		behavior = u.Doctrine
 	}
 
+	// Retreat morale disengagement: severely damaged combat hulls fall back to friendly base
+	if !u.IsBase && !u.IsHarvester && u.ExtendedStats.RetreatMoraleThreshold > 0 {
+		myBase := bases[u.SeatIndex]
+		if myBase != nil && !myBase.IsDestroyed && averageHullRatio(u) <= u.ExtendedStats.RetreatMoraleThreshold {
+			distToBase := math.Hypot(myBase.Pos.X-u.Pos.X, myBase.Pos.Y-u.Pos.Y)
+			if distToBase > 160.0 {
+				u.AIState = "RETREAT"
+				opp := retal
+				if opp == nil {
+					opp = findOpportunisticInRangeTarget(u, unitsBySeat, world)
+				}
+				aiming := aimNoseAndFire(u, opp, world)
+				moveTowardsPointDecoupled(u, myBase.Pos, effSpeed*1.05, 110.0, !aiming, world)
+				clampUnitPos(u, world)
+				return
+			}
+		}
+	}
+
 	if retal != nil {
 		u.AIState = "RETALIATE"
 		dx := retal.Pos.X - u.Pos.X
@@ -1130,7 +1161,11 @@ func stepCombatUnitAI(
 	if u.SquadID > 0 && !u.IsSquadLeader && squadLeader != nil && !squadLeader.IsDestroyed && squadLeader.ID != u.ID {
 		formPt := computeFormationSlot(squadLeader, u.Formation, u.SlotOffset)
 		distForm := math.Hypot(formPt.X-u.Pos.X, formPt.Y-u.Pos.Y)
-		if target == nil || distForm > tuning.SquadLeashRadius*1.45 {
+		maxLeash := tuning.SquadLeashRadius * 1.45
+		if u.ExtendedStats.SquadCohesionLeashRange > 0 && u.ExtendedStats.SquadCohesionLeashRange < maxLeash {
+			maxLeash = u.ExtendedStats.SquadCohesionLeashRange
+		}
+		if target == nil || distForm > maxLeash {
 			u.AIState = "FORM"
 			opp := target
 			if opp == nil {
@@ -1239,6 +1274,14 @@ func selectHostileTarget(
 				score += 170.0
 			}
 
+			// Extended AggroThreatWeight & AggroRange target scoring
+			if other.ExtendedStats.AggroThreatWeight > 0 && other.ExtendedStats.AggroThreatWeight != 1.0 {
+				score -= (other.ExtendedStats.AggroThreatWeight - 1.0) * 180.0
+			}
+			if u.ExtendedStats.AggroRange > 0 && d <= u.ExtendedStats.AggroRange {
+				score -= 120.0
+			}
+
 			// Race-to-victory awareness: prioritize disrupting a rival near the resource goal
 			if rivalNearGoal {
 				score -= 220.0
@@ -1338,21 +1381,83 @@ func selectHostileTarget(
 // ============================================================================
 
 func applyDecoupledThrust(u *Unit, courseAngle float64, maxSpeed float64) {
-	align := math.Cos(angleDiffAbs(u.Angle, courseAngle))
+	if u.ExtendedStats.IsStationaryAfterDeployment || maxSpeed <= 0 {
+		u.Vel.X = 0
+		u.Vel.Y = 0
+		return
+	}
+	rel := angleDiffAbs(u.Angle, courseAngle)
+	align := math.Cos(rel)
+	latMag := math.Abs(math.Sin(rel))
 	thrustScale := 0.82 + 0.18*((align+1.0)*0.5)
-	desiredVx := math.Cos(courseAngle)*maxSpeed*thrustScale + u.EnvAccel.X
-	desiredVy := math.Sin(courseAngle)*maxSpeed*thrustScale + u.EnvAccel.Y
-	u.Vel.X += (desiredVx - u.Vel.X) * rcsVelocityBlend
-	u.Vel.Y += (desiredVy - u.Vel.Y) * rcsVelocityBlend
+
+	// Directional RCS scaling (identity 1.0 at default StrafingSpeed=1, LateralThrustPower=1, ReverseThrustPower=1)
+	if latMag > 0.05 {
+		strafe := u.ExtendedStats.StrafingSpeed
+		if strafe <= 0 {
+			strafe = 1.0
+		}
+		lat := u.ExtendedStats.LateralThrustPower
+		if lat <= 0 {
+			lat = 1.0
+		}
+		latScale := clampFloat(math.Sqrt(strafe*lat), 0.35, 1.75)
+		thrustScale *= 1.0 + (latScale-1.0)*latMag
+	}
+	if align < -0.05 {
+		rev := u.ExtendedStats.ReverseThrustPower
+		if rev <= 0 {
+			rev = 1.0
+		}
+		revScale := clampFloat(rev, 0.35, 1.65)
+		thrustScale *= 1.0 + (revScale-1.0)*(-align)
+	}
+
+	// Inertial damping resists external environmental pushback (identity 1.0 at default InertialDamping=1)
+	damp := u.ExtendedStats.InertialDamping
+	if damp <= 0 {
+		damp = 1.0
+	}
+	envScale := 1.0 / clampFloat(damp, 0.35, 3.0)
+
+	desiredVx := math.Cos(courseAngle)*maxSpeed*thrustScale + u.EnvAccel.X*envScale
+	desiredVy := math.Sin(courseAngle)*maxSpeed*thrustScale + u.EnvAccel.Y*envScale
+
+	// Velocity blend modulated by AccelerationCurve (default 1.0) and DriftCoefficient (default 0.0)
+	accel := u.ExtendedStats.AccelerationCurve
+	if accel <= 0 {
+		accel = 1.0
+	}
+	drift := clampFloat(u.ExtendedStats.DriftCoefficient, 0, 1.0)
+	blend := clampFloat(rcsVelocityBlend*clampFloat(accel, 0.25, 2.5)*(1.0-0.72*drift), 0.04, 0.75)
+
+	u.Vel.X += (desiredVx - u.Vel.X) * blend
+	u.Vel.Y += (desiredVy - u.Vel.Y) * blend
 }
 
 func moveTowardsPointDecoupled(u *Unit, dst Vec2, speed float64, arriveRadius float64, faceCourse bool, world *WorldState) {
+	if u.ExtendedStats.IsStationaryAfterDeployment || speed <= 0 {
+		u.Vel.X = 0
+		u.Vel.Y = 0
+		return
+	}
 	dx := dst.X - u.Pos.X
 	dy := dst.Y - u.Pos.Y
 	dist := math.Hypot(dx, dy)
 	if dist <= arriveRadius {
-		u.Vel.X *= 0.82
-		u.Vel.Y *= 0.82
+		brakePower := u.ExtendedStats.BrakingThrustPower
+		if brakePower <= 0 {
+			brakePower = 2.0
+		}
+		damp := u.ExtendedStats.InertialDamping
+		if damp <= 0 {
+			damp = 1.0
+		}
+		// Baseline brakePower=2.0, damp=1.0 -> retention = 1 - 0.18 = 0.82
+		brakeStrength := clampFloat(0.18*(brakePower/2.0)*clampFloat(damp, 0.35, 2.5), 0.04, 0.45)
+		retention := 1.0 - brakeStrength
+		u.Vel.X *= retention
+		u.Vel.Y *= retention
 		return
 	}
 	course := steerAroundSolidObstacles(u, math.Atan2(dy, dx), world)
@@ -1362,15 +1467,46 @@ func moveTowardsPointDecoupled(u *Unit, dst Vec2, speed float64, arriveRadius fl
 	applyDecoupledThrust(u, course, speed)
 }
 
+func unitEffectiveFireRange(u *Unit) float64 {
+	fireRange := u.ProjectileRange
+	if fireRange <= 0 {
+		fireRange = 420.0
+	}
+	if u.ExtendedStats.EngagementRangeCap > 0 && u.ExtendedStats.EngagementRangeCap < fireRange {
+		fireRange = u.ExtendedStats.EngagementRangeCap
+	}
+	return fireRange
+}
+
+func stealthDetectionRange(seeker, target *Unit) float64 {
+	if target.ExtendedStats.RadarImmunityActive {
+		vis := float64(seeker.ExtendedStats.VisionRange)
+		if vis <= 0 {
+			vis = 400.0
+		}
+		return clampFloat(vis*0.4, 80.0, 420.0)
+	}
+	sensorBase := math.Max(seeker.ExtendedStats.SensorRange, float64(seeker.ExtendedStats.VisionRange))
+	if sensorBase <= 0 {
+		sensorBase = math.Max(unitEffectiveFireRange(seeker), 420.0)
+	}
+	tierBonus := 1.0
+	if seeker.ExtendedStats.SensorResolutionTier > 1 {
+		tierBonus += float64(seeker.ExtendedStats.SensorResolutionTier-1) * 0.12
+	}
+	rcs := target.ExtendedStats.RadarCrossSection
+	if rcs <= 0 {
+		rcs = 1.0
+	}
+	rcsScale := clampFloat(rcs, 0.35, 2.0)
+	return sensorBase * 0.5 * tierBonus * rcsScale
+}
+
 func canAcquireStealthed(seeker, target *Unit) bool {
 	if !target.IsStealthed {
 		return true
 	}
-	baseRange := seeker.ProjectileRange
-	if baseRange < 420.0 {
-		baseRange = 420.0
-	}
-	return math.Hypot(target.Pos.X-seeker.Pos.X, target.Pos.Y-seeker.Pos.Y) <= baseRange*0.5
+	return math.Hypot(target.Pos.X-seeker.Pos.X, target.Pos.Y-seeker.Pos.Y) <= stealthDetectionRange(seeker, target)
 }
 
 func aimNoseAndFire(u *Unit, target *Unit, world *WorldState) bool {
@@ -1381,12 +1517,9 @@ func aimNoseAndFire(u *Unit, target *Unit, world *WorldState) bool {
 		return false
 	}
 	dist := math.Hypot(target.Pos.X-u.Pos.X, target.Pos.Y-u.Pos.Y)
-	fireRange := u.ProjectileRange
-	if fireRange <= 0 {
-		fireRange = 420.0
-	}
+	fireRange := unitEffectiveFireRange(u)
 	if target.IsStealthed {
-		fireRange *= 0.5
+		fireRange = math.Min(fireRange, stealthDetectionRange(u, target))
 	}
 	if dist > fireRange*1.25 {
 		return false
@@ -1417,12 +1550,12 @@ func engageTargetWithLOS(u *Unit, target *Unit, dist float64, effSpeed float64, 
 	if optRange <= 0 {
 		optRange = 280.0
 	}
-	fireRange := u.ProjectileRange
-	if fireRange <= 0 {
-		fireRange = optRange * 1.25
+	fireRange := unitEffectiveFireRange(u)
+	if optRange > fireRange*0.95 {
+		optRange = fireRange * 0.95
 	}
 	if target.IsStealthed {
-		fireRange *= 0.5
+		fireRange = math.Min(fireRange, stealthDetectionRange(u, target))
 		optRange = math.Min(optRange, fireRange*0.78)
 	}
 
@@ -1614,10 +1747,7 @@ func findOpportunisticInRangeTarget(u *Unit, unitsBySeat *[MaxSeats][]*Unit, wor
 	if !u.CanFire {
 		return nil
 	}
-	baseRange := u.ProjectileRange
-	if baseRange <= 0 {
-		baseRange = 420.0
-	}
+	baseRange := unitEffectiveFireRange(u)
 	var best *Unit
 	bestScore := -1e18
 	for seatIdx := int8(0); seatIdx < MaxSeats; seatIdx++ {
@@ -1627,7 +1757,7 @@ func findOpportunisticInRangeTarget(u *Unit, unitsBySeat *[MaxSeats][]*Unit, wor
 		for _, cand := range unitsBySeat[seatIdx] {
 			effRange := baseRange * 0.95
 			if cand.IsStealthed {
-				effRange = baseRange * 0.5
+				effRange = math.Min(effRange, stealthDetectionRange(u, cand))
 			}
 			maxR := effRange + UnitHitboxRadius(cand)
 			dx := cand.Pos.X - u.Pos.X
@@ -1851,6 +1981,17 @@ func averageShieldRatio(u *Unit) float64 {
 	}
 	avg := (u.Shields.Front + u.Shields.Rear + u.Shields.Port + u.Shields.Starboard) / 4.0
 	return clampFloat(avg/u.ShieldBase, 0, 1)
+}
+
+func averageHullRatio(u *Unit) float64 {
+	if u.HullBase <= 0 {
+		return 1.0
+	}
+	if u.UnifiedVitals {
+		return clampFloat(u.UnifiedHull/u.HullBase, 0, 1)
+	}
+	avg := (u.Hull.Front + u.Hull.Rear + u.Hull.Port + u.Hull.Starboard) / 4.0
+	return clampFloat(avg/u.HullBase, 0, 1)
 }
 
 func formatSeatLabel(seatIdx int8) string {

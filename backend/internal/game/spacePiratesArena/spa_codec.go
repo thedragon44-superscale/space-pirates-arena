@@ -113,6 +113,10 @@ func projKindToFB(projType string) SpacePiratesArena.ProjKind {
 		return SpacePiratesArena.ProjKindCryo
 	case "railgun":
 		return SpacePiratesArena.ProjKindRailgun
+	case "rotary":
+		return SpacePiratesArena.ProjKindRotary
+	case "ion":
+		return SpacePiratesArena.ProjKindIon
 	default:
 		return SpacePiratesArena.ProjKindLaser
 	}

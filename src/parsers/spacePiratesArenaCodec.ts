@@ -279,7 +279,7 @@ const COMPACT_FLAG_IS_SQUAD_LEADER = 1 << 6;
 const COMPACT_FLAG_CARRYING_STOLEN = 1 << 7;
 const COMPACT_FLAG_IS_HARVESTING = 1 << 8;
 
-const PROJ_KIND_STRINGS: readonly string[] = ['laser', 'torpedo', 'cryo', 'railgun'];
+const PROJ_KIND_STRINGS: readonly string[] = ['laser', 'torpedo', 'cryo', 'railgun', 'rotary', 'ion'];
 
 /**
  * Per-socket cache of static room metadata, unitTypeTable, static seat profiles,

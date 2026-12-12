@@ -17,11 +17,19 @@ func GetRootAsSPAEnvComponent(buf []byte, offset flatbuffers.UOffsetT) *SPAEnvCo
 	return x
 }
 
+func FinishSPAEnvComponentBuffer(builder *flatbuffers.Builder, offset flatbuffers.UOffsetT) {
+	builder.Finish(offset)
+}
+
 func GetSizePrefixedRootAsSPAEnvComponent(buf []byte, offset flatbuffers.UOffsetT) *SPAEnvComponent {
 	n := flatbuffers.GetUOffsetT(buf[offset+flatbuffers.SizeUint32:])
 	x := &SPAEnvComponent{}
 	x.Init(buf, n+offset+flatbuffers.SizeUint32)
 	return x
+}
+
+func FinishSizePrefixedSPAEnvComponentBuffer(builder *flatbuffers.Builder, offset flatbuffers.UOffsetT) {
+	builder.FinishSizePrefixed(offset)
 }
 
 func (rcv *SPAEnvComponent) Init(buf []byte, i flatbuffers.UOffsetT) {

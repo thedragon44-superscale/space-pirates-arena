@@ -12,18 +12,34 @@ type QuadrantStats struct {
 	Starboard float64 `json:"starboard"`
 }
 
-// ValidWeaponPayloadTypes enumerates allowed hardware payload categories in unit_templates.
+// ValidWeaponPayloadTypes enumerates allowed hardware payload categories in unit_templates & spa_unit_configs.
 var ValidWeaponPayloadTypes = map[string]bool{
-	"kinetic":  true,
-	"laser":    true,
-	"ion":      true,
-	"torpedo":  true,
-	"cryo":     true,
-	"graviton": true,
-	"repair":   true,
-	"missile":  true,
-	"beam":     true,
-	"none":     true,
+	"none":                    true,
+	// Legacy short categories
+	"kinetic":                 true,
+	"laser":                   true,
+	"ion":                     true,
+	"torpedo":                 true,
+	"cryo":                    true,
+	"graviton":                true,
+	"repair":                  true,
+	"missile":                 true,
+	"beam":                    true,
+	// Granular SPA weapon payload types (1:1 with frontend SPA_WEAPON_PAYLOAD_TYPES)
+	"kinetic_laser":           true,
+	"kinetic_rotary":          true,
+	"ion_pulse":               true,
+	"railgun_slug":            true,
+	"torpedo_explosive":       true,
+	"cryo_flak_shell":         true,
+	"graviton_mine":           true,
+	"heavy_artillery":         true,
+	"beam_raycast":            true,
+	"sabotage_pulse":          true,
+	"repair_nanite_beam":      true,
+	"umbrella_shield_emitter": true,
+	"extraction_beam":         true,
+	"resupply_tether":         true,
 }
 
 // FleetUnit represents a master unit template row hydrated from unit_templates

@@ -17,11 +17,19 @@ func GetRootAsSPAClientAction(buf []byte, offset flatbuffers.UOffsetT) *SPAClien
 	return x
 }
 
+func FinishSPAClientActionBuffer(builder *flatbuffers.Builder, offset flatbuffers.UOffsetT) {
+	builder.Finish(offset)
+}
+
 func GetSizePrefixedRootAsSPAClientAction(buf []byte, offset flatbuffers.UOffsetT) *SPAClientAction {
 	n := flatbuffers.GetUOffsetT(buf[offset+flatbuffers.SizeUint32:])
 	x := &SPAClientAction{}
 	x.Init(buf, n+offset+flatbuffers.SizeUint32)
 	return x
+}
+
+func FinishSizePrefixedSPAClientActionBuffer(builder *flatbuffers.Builder, offset flatbuffers.UOffsetT) {
+	builder.FinishSizePrefixed(offset)
 }
 
 func (rcv *SPAClientAction) Init(buf []byte, i flatbuffers.UOffsetT) {

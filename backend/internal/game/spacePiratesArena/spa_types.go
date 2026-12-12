@@ -129,18 +129,22 @@ type Unit struct {
 	VisualPreset  string // Strictly aesthetic preset key for Command Bases (zero gameplay impact)
 
 	// Combat
-	Cooldown         int
-	MaxCooldown      int
-	DamagePerShot    float64
-	ProjectileSpeed  float64
-	ProjectileRange  float64
-	OptimalRange     float64
-	ProjType         string
-	CanFire          bool
-	LastAttackerID   string
-	LastAttackerSeat int8
-	LastAttackedTick uint64
-	LastDamagedTick  uint64
+	Cooldown           int
+	MaxCooldown        int
+	DamagePerShot      float64
+	ProjectileSpeed    float64
+	ProjectileRange    float64
+	OptimalRange       float64
+	ProjType           string
+	CanFire            bool
+	AblativeRemaining  float64
+	AmmoRemaining      int
+	SustainedFireTicks int
+	ThermalCoolTicks   int
+	LastAttackerID     string
+	LastAttackerSeat   int8
+	LastAttackedTick   uint64
+	LastDamagedTick    uint64
 
 	// Cryo, Rally & Repair Resupply Loop
 	CryoRadius      float64
@@ -152,10 +156,11 @@ type Unit struct {
 	RepairTargetID  string
 	SweepPhase      float64
 
-	// Env physics runtime state
-	IsStealthed  bool
-	EnvDragScale float64
-	EnvAccel     Vec2
+	// Env physics & stealth runtime state
+	IsStealthed        bool
+	DecloakedUntilTick uint64
+	EnvDragScale       float64
+	EnvAccel           Vec2
 
 	// Harvester Cargo & Pure-Harvest Loop
 	ResourceKey       string
@@ -189,6 +194,8 @@ type Projectile struct {
 	Life              int
 	Damage            float64
 	ShieldPenetration float64
+	TargetUnitID      string
+	TrackingTurnRate  float64
 	CryoRadius        float64
 	CryoDuration  int
 	CryoSlow      float64

@@ -17,11 +17,19 @@ func GetRootAsSPAProjectile(buf []byte, offset flatbuffers.UOffsetT) *SPAProject
 	return x
 }
 
+func FinishSPAProjectileBuffer(builder *flatbuffers.Builder, offset flatbuffers.UOffsetT) {
+	builder.Finish(offset)
+}
+
 func GetSizePrefixedRootAsSPAProjectile(buf []byte, offset flatbuffers.UOffsetT) *SPAProjectile {
 	n := flatbuffers.GetUOffsetT(buf[offset+flatbuffers.SizeUint32:])
 	x := &SPAProjectile{}
 	x.Init(buf, n+offset+flatbuffers.SizeUint32)
 	return x
+}
+
+func FinishSizePrefixedSPAProjectileBuffer(builder *flatbuffers.Builder, offset flatbuffers.UOffsetT) {
+	builder.FinishSizePrefixed(offset)
 }
 
 func (rcv *SPAProjectile) Init(buf []byte, i flatbuffers.UOffsetT) {

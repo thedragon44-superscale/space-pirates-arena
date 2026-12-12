@@ -58,6 +58,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip';
 import { MenuSpaceBackdrop } from '../common/MenuSpaceBackdrop';
+import { ColorSwatchPicker } from '../common/color/ColorSwatchPicker';
 import {
   ConfigHelpTrigger,
   useConfigFieldHighlight,
@@ -256,6 +257,7 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
 
   // Resource editor state
   const [resDrafts, setResDrafts] = useState<Record<string, SPAResource>>({});
+  const [dirtyUnitCount, setDirtyUnitCount] = useState<number>(0);
   const [busyResKey, setBusyResKey] = useState<string | null>(null);
   const [resMsg, setResMsg] = useState<string | null>(null);
   const [resErr, setResErr] = useState<string | null>(null);
@@ -295,6 +297,9 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
     const dirtyResCount = Object.keys(resDrafts).length;
     if (dirtyResCount > 0) {
       dirtyAreas.push(`${dirtyResCount} Resource draft${dirtyResCount === 1 ? '' : 's'}`);
+    }
+    if (dirtyUnitCount > 0) {
+      dirtyAreas.push(`${dirtyUnitCount} Unit draft${dirtyUnitCount === 1 ? '' : 's'}`);
     }
     return dirtyAreas.length > 0
       ? `You have unsaved Arena Admin edits (${dirtyAreas.join(', ')}).`
@@ -683,7 +688,27 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
           </div>
         </div>
 
-        {/* Main Scrollable Content */}
+        {/* Main Content: Viewport-locked split workbench for Units, ScrollArea for other tabs */}
+        {activeTab === 'units' && spaAdminConfig ? (
+          <div className="relative z-10 flex-1 min-h-0 w-full flex flex-col overflow-hidden">
+            {error && (
+              <div className="shrink-0 mx-4 mt-3 p-3 rounded-none bg-rose-500/12 border border-rose-400/45 text-rose-200 text-xs font-mono">
+                {error}
+              </div>
+            )}
+            <div className="flex-1 min-h-0 w-full flex flex-col overflow-hidden">
+              <SpacePiratesArenaUnitsEditor
+                units={spaAdminConfig.units}
+                unitTemplates={spaAdminConfig.unitTemplates}
+                resources={spaAdminConfig.resources}
+                defaultArenaMapId={spaAdminConfig.ruleset.defaultArenaMapId}
+                dialogOpen={rulesPreviewOpen}
+                onDirtyCountChange={setDirtyUnitCount}
+                onConfigChanged={refreshConfig}
+              />
+            </div>
+          </div>
+        ) : (
         <ScrollArea className="relative z-10 flex-1 min-h-0">
           <main className="max-w-7xl mx-auto w-full px-5 py-5 flex flex-col gap-4 animate-menu-in">
             {error && (
@@ -1696,14 +1721,22 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                                 fieldId={rowIdx === 0 ? 'res.colorHex' : ''}
                                 label="Color"
                               >
-                                <input
-                                  type="color"
+                                <ColorSwatchPicker
                                   value={draft.colorHex || '#38bdf8'}
-                                  onChange={(e) =>
-                                    patchResDraft(r, { colorHex: e.target.value })
+                                  onChange={(hex) => patchResDraft(r, { colorHex: hex })}
+                                  title={`${draft.displayName} Color`}
+                                  ariaLabel={`${draft.displayName} Color`}
+                                  showHexLabel
+                                  onReset={
+                                    (draft.colorHex || '#38bdf8').toLowerCase() !==
+                                    (r.colorHex || '#38bdf8').toLowerCase()
+                                      ? () =>
+                                          patchResDraft(r, {
+                                            colorHex: r.colorHex || '#38bdf8',
+                                          })
+                                      : undefined
                                   }
-                                  aria-label={`${draft.displayName} Color`}
-                                  className="w-8 h-7 rounded-none bg-transparent border border-white/15 cursor-pointer"
+                                  resetLabel="Revert Saved"
                                 />
                               </ConfigFieldBox>
 
@@ -1920,19 +1953,6 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                   </section>
                 )}
 
-                {/* TAB 3: UNITS ROSTER */}
-                {activeTab === 'units' && (
-                  <section className="bg-[#070c18]/92 border border-white/12 rounded-none p-4">
-                    <SpacePiratesArenaUnitsEditor
-                      units={spaAdminConfig.units}
-                      unitTemplates={spaAdminConfig.unitTemplates}
-                      resources={spaAdminConfig.resources}
-                      defaultArenaMapId={spaAdminConfig.ruleset.defaultArenaMapId}
-                      onConfigChanged={refreshConfig}
-                    />
-                  </section>
-                )}
-
                 {/* TAB 4: PER-MAP FLOATING SPAWN POOLS */}
                 {activeTab === 'spawn-pools' && (
                   <section className="bg-[#070c18]/92 border border-white/12 rounded-none p-4">
@@ -1953,6 +1973,7 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
             )}
           </main>
         </ScrollArea>
+        )}
 
         <SpacePiratesArenaRulesModal
           open={rulesPreviewOpen}

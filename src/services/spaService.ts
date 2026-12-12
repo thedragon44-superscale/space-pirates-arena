@@ -47,6 +47,7 @@ export interface SPATuningConfig {
   recruitIntervalMult: number;
   tacticianIntervalMult: number;
   corsairIntervalMult: number;
+  broadcastHz: number;
 }
 
 export function defaultSPATuningConfig(): SPATuningConfig {
@@ -68,6 +69,7 @@ export function defaultSPATuningConfig(): SPATuningConfig {
     recruitIntervalMult: 1.35,
     tacticianIntervalMult: 1.0,
     corsairIntervalMult: 0.72,
+    broadcastHz: 20,
   };
 }
 

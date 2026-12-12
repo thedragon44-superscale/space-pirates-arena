@@ -17,11 +17,19 @@ func GetRootAsSPASeatState(buf []byte, offset flatbuffers.UOffsetT) *SPASeatStat
 	return x
 }
 
+func FinishSPASeatStateBuffer(builder *flatbuffers.Builder, offset flatbuffers.UOffsetT) {
+	builder.Finish(offset)
+}
+
 func GetSizePrefixedRootAsSPASeatState(buf []byte, offset flatbuffers.UOffsetT) *SPASeatState {
 	n := flatbuffers.GetUOffsetT(buf[offset+flatbuffers.SizeUint32:])
 	x := &SPASeatState{}
 	x.Init(buf, n+offset+flatbuffers.SizeUint32)
 	return x
+}
+
+func FinishSizePrefixedSPASeatStateBuffer(builder *flatbuffers.Builder, offset flatbuffers.UOffsetT) {
+	builder.FinishSizePrefixed(offset)
 }
 
 func (rcv *SPASeatState) Init(buf []byte, i flatbuffers.UOffsetT) {

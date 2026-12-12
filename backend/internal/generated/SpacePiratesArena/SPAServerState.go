@@ -17,11 +17,19 @@ func GetRootAsSPAServerState(buf []byte, offset flatbuffers.UOffsetT) *SPAServer
 	return x
 }
 
+func FinishSPAServerStateBuffer(builder *flatbuffers.Builder, offset flatbuffers.UOffsetT) {
+	builder.Finish(offset)
+}
+
 func GetSizePrefixedRootAsSPAServerState(buf []byte, offset flatbuffers.UOffsetT) *SPAServerState {
 	n := flatbuffers.GetUOffsetT(buf[offset+flatbuffers.SizeUint32:])
 	x := &SPAServerState{}
 	x.Init(buf, n+offset+flatbuffers.SizeUint32)
 	return x
+}
+
+func FinishSizePrefixedSPAServerStateBuffer(builder *flatbuffers.Builder, offset flatbuffers.UOffsetT) {
+	builder.FinishSizePrefixed(offset)
 }
 
 func (rcv *SPAServerState) Init(buf []byte, i flatbuffers.UOffsetT) {

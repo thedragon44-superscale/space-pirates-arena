@@ -39,6 +39,56 @@ export const DEFAULT_RESOURCE_COLORS: Record<number, string> = {
   5: '#38bdf8', // GravitonCore
 };
 
+/** Parse a 3-, 6-, or 8-digit hex string into RGB bytes, falling back safely if empty/invalid. */
+export function parseHexRgb(
+  hex: string | null | undefined,
+  fallback: string
+): [number, number, number] {
+  const tryParse = (raw: string): [number, number, number] | null => {
+    const clean = raw.trim().replace(/^#/, '');
+    if (clean.length === 3 && /^[0-9a-fA-F]{3}$/.test(clean)) {
+      return [
+        parseInt(clean[0] + clean[0], 16),
+        parseInt(clean[1] + clean[1], 16),
+        parseInt(clean[2] + clean[2], 16),
+      ];
+    }
+    if ((clean.length === 6 || clean.length === 8) && /^[0-9a-fA-F]+$/.test(clean)) {
+      return [
+        parseInt(clean.slice(0, 2), 16),
+        parseInt(clean.slice(2, 4), 16),
+        parseInt(clean.slice(4, 6), 16),
+      ];
+    }
+    return null;
+  };
+  return (hex ? tryParse(hex) : null) ?? tryParse(fallback) ?? [148, 163, 184];
+}
+
+export function hexToRgba(
+  hex: string | null | undefined,
+  alpha: number,
+  fallback: string
+): string {
+  const [r, g, b] = parseHexRgb(hex, fallback);
+  const a = alpha < 0 ? 0 : alpha > 1 ? 1 : alpha;
+  return `rgba(${r}, ${g}, ${b}, ${a})`;
+}
+
+export function mixHexRgb(
+  hex: string | null | undefined,
+  fallback: string,
+  target: [number, number, number],
+  t: number
+): string {
+  const [r, g, b] = parseHexRgb(hex, fallback);
+  const k = t < 0 ? 0 : t > 1 ? 1 : t;
+  const mr = Math.round(r * (1 - k) + target[0] * k);
+  const mg = Math.round(g * (1 - k) + target[1] * k);
+  const mb = Math.round(b * (1 - k) + target[2] * k);
+  return `rgb(${mr}, ${mg}, ${mb})`;
+}
+
 export interface RenderableEnvComponent {
   id: number;
   kind: number;
@@ -210,9 +260,9 @@ export function drawEnvObject(
           c.pos.y,
           c.radius
         );
-        ng.addColorStop(0, `${base}66`);
-        ng.addColorStop(0.65, `${base}2b`);
-        ng.addColorStop(1, `${base}00`);
+        ng.addColorStop(0, hexToRgba(base, 0.4, '#7c3aed'));
+        ng.addColorStop(0.65, hexToRgba(base, 0.17, '#7c3aed'));
+        ng.addColorStop(1, hexToRgba(base, 0, '#7c3aed'));
         ctx.fillStyle = ng;
         ctx.beginPath();
         ctx.arc(c.pos.x, c.pos.y, c.radius, 0, Math.PI * 2);
@@ -231,13 +281,13 @@ export function drawEnvObject(
       case ENV_COMPONENT_KIND.GasOuter:
       case ENV_COMPONENT_KIND.GasDeep:
       case ENV_COMPONENT_KIND.GasCore: {
-        const col =
-          c.colorHex ||
-          (c.kind === ENV_COMPONENT_KIND.GasCore
+        const fallback =
+          c.kind === ENV_COMPONENT_KIND.GasCore
             ? '#581c87'
             : c.kind === ENV_COMPONENT_KIND.GasDeep
             ? '#7e22ce'
-            : '#c084fc');
+            : '#c084fc';
+        const col = c.colorHex || fallback;
         const g = ctx.createRadialGradient(
           c.pos.x,
           c.pos.y,
@@ -247,26 +297,30 @@ export function drawEnvObject(
           c.radius
         );
         if (c.kind === ENV_COMPONENT_KIND.GasCore) {
-          g.addColorStop(0, '#3b0764');
-          g.addColorStop(1, `${col}dd`);
+          g.addColorStop(0, mixHexRgb(col, fallback, [15, 23, 42], 0.45));
+          g.addColorStop(1, hexToRgba(col, 0.87, fallback));
         } else if (c.kind === ENV_COMPONENT_KIND.GasDeep) {
-          g.addColorStop(0, `${col}66`);
-          g.addColorStop(1, `${col}22`);
+          g.addColorStop(0, hexToRgba(col, 0.4, fallback));
+          g.addColorStop(1, hexToRgba(col, 0.13, fallback));
         } else {
-          g.addColorStop(0, `${col}2c`);
-          g.addColorStop(1, `${col}08`);
+          g.addColorStop(0, hexToRgba(col, 0.17, fallback));
+          g.addColorStop(1, hexToRgba(col, 0.03, fallback));
         }
         ctx.fillStyle = g;
         ctx.beginPath();
         ctx.arc(c.pos.x, c.pos.y, c.radius, 0, Math.PI * 2);
         ctx.fill();
-        ctx.strokeStyle = c.kind === ENV_COMPONENT_KIND.GasCore ? '#f43f5e' : `${col}99`;
+        ctx.strokeStyle =
+          c.kind === ENV_COMPONENT_KIND.GasCore
+            ? mixHexRgb(col, fallback, [255, 255, 255], 0.3)
+            : hexToRgba(col, 0.6, fallback);
         ctx.lineWidth = c.kind === ENV_COMPONENT_KIND.GasCore ? 3 : 1.8;
         ctx.stroke();
         break;
       }
 
       case ENV_COMPONENT_KIND.RiftField: {
+        const base = c.colorHex || '#38bdf8';
         const pulse = 0.94 + 0.06 * Math.sin(now * 0.006 + obj.id);
         const rg = ctx.createRadialGradient(
           c.pos.x,
@@ -276,9 +330,9 @@ export function drawEnvObject(
           c.pos.y,
           c.radius * pulse
         );
-        rg.addColorStop(0, 'rgba(56, 189, 248, 0.36)');
-        rg.addColorStop(0.6, 'rgba(139, 92, 246, 0.16)');
-        rg.addColorStop(1, 'rgba(56, 189, 248, 0)');
+        rg.addColorStop(0, hexToRgba(base, 0.36, '#38bdf8'));
+        rg.addColorStop(0.6, hexToRgba(base, 0.16, '#38bdf8'));
+        rg.addColorStop(1, hexToRgba(base, 0, '#38bdf8'));
         ctx.fillStyle = rg;
         ctx.beginPath();
         ctx.arc(c.pos.x, c.pos.y, c.radius * pulse, 0, Math.PI * 2);
@@ -288,7 +342,7 @@ export function drawEnvObject(
         for (let rIdx = 0; rIdx < 2; rIdx++) {
           const frac = (now * 0.0005 + rIdx * 0.5) % 1;
           const ringR = c.innerRadius + (c.radius - c.innerRadius) * frac;
-          ctx.strokeStyle = `rgba(125, 211, 252, ${0.48 * (1 - frac)})`;
+          ctx.strokeStyle = hexToRgba(base, 0.48 * (1 - frac), '#7dd3fc');
           ctx.lineWidth = 2;
           ctx.beginPath();
           ctx.arc(c.pos.x, c.pos.y, ringR, 0, Math.PI * 2);
@@ -298,10 +352,11 @@ export function drawEnvObject(
       }
 
       case ENV_COMPONENT_KIND.RiftCore: {
-        ctx.shadowColor = '#38bdf8';
+        const base = c.colorHex || '#38bdf8';
+        ctx.shadowColor = base;
         ctx.shadowBlur = 24;
-        ctx.fillStyle = '#020617';
-        ctx.strokeStyle = '#38bdf8';
+        ctx.fillStyle = mixHexRgb(base, '#38bdf8', [2, 6, 23], 0.88);
+        ctx.strokeStyle = base;
         ctx.lineWidth = 3.5;
         ctx.beginPath();
         ctx.arc(c.pos.x, c.pos.y, c.radius, 0, Math.PI * 2);
@@ -317,10 +372,11 @@ export function drawEnvObject(
       }
 
       case ENV_COMPONENT_KIND.CometCore: {
-        ctx.shadowColor = '#bae6fd';
+        const base = c.colorHex || '#e0f2fe';
+        ctx.shadowColor = base;
         ctx.shadowBlur = 26;
-        ctx.fillStyle = '#f0f9ff';
-        ctx.strokeStyle = '#38bdf8';
+        ctx.fillStyle = mixHexRgb(base, '#e0f2fe', [255, 255, 255], 0.35);
+        ctx.strokeStyle = base;
         ctx.lineWidth = 3;
         ctx.beginPath();
         ctx.arc(c.pos.x, c.pos.y, c.radius, 0, Math.PI * 2);
@@ -340,12 +396,12 @@ export function drawEnvObject(
           c.radius
         );
         pg.addColorStop(0, base);
-        pg.addColorStop(1, '#0f172a');
+        pg.addColorStop(1, mixHexRgb(base, '#475569', [15, 23, 42], 0.72));
         ctx.fillStyle = pg;
         ctx.beginPath();
         ctx.arc(c.pos.x, c.pos.y, c.radius, 0, Math.PI * 2);
         ctx.fill();
-        ctx.strokeStyle = '#94a3b8';
+        ctx.strokeStyle = mixHexRgb(base, '#475569', [226, 232, 240], 0.35);
         ctx.lineWidth = 2.6;
         ctx.stroke();
         break;
@@ -353,8 +409,9 @@ export function drawEnvObject(
 
       case ENV_COMPONENT_KIND.CaveMouth:
       case ENV_COMPONENT_KIND.CraterNode: {
-        ctx.fillStyle = '#090d16';
-        ctx.strokeStyle = c.isNode ? resColor : '#94a3b8';
+        const base = c.colorHex || '#94a3b8';
+        ctx.fillStyle = c.colorHex ? mixHexRgb(base, '#090d16', [9, 13, 22], 0.72) : '#090d16';
+        ctx.strokeStyle = c.isNode ? resColor : base;
         ctx.lineWidth = c.isNode ? 2.8 : 2;
         if (c.isNode) {
           ctx.shadowColor = resColor;
@@ -377,24 +434,21 @@ export function drawEnvObject(
 
       default: {
         // SolidRock, ResourceNode
+        const rockFallback =
+          obj.objectType === ENV_OBJECT_TYPE.AsteroidBelt ? '#64748b' : '#475569';
         if (c.isNode) {
           ctx.shadowColor = resColor;
           ctx.shadowBlur = 20;
         }
         drawRockPolygon(ctx, c.pos.x, c.pos.y, c.radius, c.id);
-        ctx.fillStyle =
-          c.isNode
-            ? '#1e293b'
-            : obj.objectType === ENV_OBJECT_TYPE.AsteroidBelt
-            ? '#1e293b'
-            : '#2d3748';
+        ctx.fillStyle = c.colorHex
+          ? mixHexRgb(c.colorHex, rockFallback, [15, 23, 42], 0.48)
+          : c.isNode || obj.objectType === ENV_OBJECT_TYPE.AsteroidBelt
+          ? '#1e293b'
+          : '#2d3748';
         ctx.fill();
         ctx.lineWidth = c.isNode ? 2.8 : 2;
-        ctx.strokeStyle = c.isNode
-          ? resColor
-          : obj.objectType === ENV_OBJECT_TYPE.AsteroidBelt
-          ? '#64748b'
-          : '#475569';
+        ctx.strokeStyle = c.isNode ? resColor : c.colorHex || rockFallback;
         ctx.stroke();
 
         if (c.isNode) {
@@ -467,7 +521,28 @@ export function drawEnvObjectsOnRadar(
     const rr = Math.max(2, eo.boundingRadius * scaleX);
 
     radarCtx.save();
-    if (eo.objectType === ENV_OBJECT_TYPE.NebulaField) {
+    let primaryColorHex = '';
+    let maxR = -1;
+    for (let j = 0; j < eo.components.length; j++) {
+      const comp = eo.components[j];
+      if (comp.colorHex && comp.radius > maxR) {
+        maxR = comp.radius;
+        primaryColorHex = comp.colorHex;
+      }
+    }
+
+    if (primaryColorHex) {
+      const fillAlpha =
+        eo.objectType === ENV_OBJECT_TYPE.NebulaField ||
+        eo.objectType === ENV_OBJECT_TYPE.GasGiant ||
+        eo.objectType === ENV_OBJECT_TYPE.SingularityRift
+          ? 0.25
+          : eo.objectType === ENV_OBJECT_TYPE.Comet
+          ? 0.85
+          : 0.42;
+      radarCtx.fillStyle = hexToRgba(primaryColorHex, fillAlpha, '#94a3b8');
+      radarCtx.strokeStyle = hexToRgba(primaryColorHex, 0.82, '#cbd5e1');
+    } else if (eo.objectType === ENV_OBJECT_TYPE.NebulaField) {
       radarCtx.fillStyle = 'rgba(168, 85, 247, 0.22)';
       radarCtx.strokeStyle = 'rgba(192, 132, 252, 0.55)';
     } else if (eo.objectType === ENV_OBJECT_TYPE.GasGiant) {

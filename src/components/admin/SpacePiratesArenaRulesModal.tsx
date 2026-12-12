@@ -358,6 +358,22 @@ export const SpacePiratesArenaRulesModal: React.FC<SpacePiratesArenaRulesModalPr
                               Hull:{' '}
                               <strong className="text-emerald-300">{cornerBase.hullBase}</strong>
                             </span>
+                            {(cornerBase.shieldRegenRate ?? 0) > 0 && (
+                              <span>
+                                Shld Regen:{' '}
+                                <strong className="text-sky-300">
+                                  +{cornerBase.shieldRegenRate}/s
+                                </strong>
+                              </span>
+                            )}
+                            {(cornerBase.extendedStats?.armorMitigation ?? 0) > 0 && (
+                              <span>
+                                Armor:{' '}
+                                <strong className="text-cyan-300">
+                                  {Math.round(cornerBase.extendedStats.armorMitigation * 100)}%
+                                </strong>
+                              </span>
+                            )}
                             <span>
                               PD Weapon:{' '}
                               {rs.basePointDefenseEnabled && cornerBase.canFire ? (
@@ -407,6 +423,30 @@ export const SpacePiratesArenaRulesModal: React.FC<SpacePiratesArenaRulesModalPr
                               Hull:{' '}
                               <strong className="text-emerald-300">{flagshipUnit.hullBase}</strong>
                             </span>
+                            {(flagshipUnit.shieldRegenRate ?? 0) > 0 && (
+                              <span>
+                                Shld Regen:{' '}
+                                <strong className="text-sky-300">
+                                  +{flagshipUnit.shieldRegenRate}/s
+                                </strong>
+                              </span>
+                            )}
+                            {(flagshipUnit.healRatePerSec ?? 0) > 0 && (
+                              <span>
+                                Heal:{' '}
+                                <strong className="text-emerald-300">
+                                  {flagshipUnit.healRatePerSec}/s
+                                </strong>
+                              </span>
+                            )}
+                            {(flagshipUnit.extendedStats?.armorMitigation ?? 0) > 0 && (
+                              <span>
+                                Armor:{' '}
+                                <strong className="text-cyan-300">
+                                  {Math.round(flagshipUnit.extendedStats.armorMitigation * 100)}%
+                                </strong>
+                              </span>
+                            )}
                             <span>
                               Spd: <strong className="text-slate-100">{flagshipUnit.speed}</strong>
                             </span>
@@ -474,6 +514,12 @@ export const SpacePiratesArenaRulesModal: React.FC<SpacePiratesArenaRulesModalPr
                               <div className="text-[10px] font-mono text-slate-400 mt-0.5 tabular-nums">
                                 {u.weightClass}W · Cap {u.cargoCapacity} · {u.harvestRatePerSec}/s ·{' '}
                                 {u.shieldBase}/{u.hullBase} HP
+                                {(u.extendedStats?.armorMitigation ?? 0) > 0
+                                  ? ` · Arm ${Math.round(u.extendedStats.armorMitigation * 100)}%`
+                                  : ''}
+                                {(u.shieldRegenRate ?? 0) > 0
+                                  ? ` · +${Math.round(u.shieldRegenRate)} Sh/s`
+                                  : ''}
                               </div>
                             </div>
                           </div>
@@ -557,6 +603,26 @@ export const SpacePiratesArenaRulesModal: React.FC<SpacePiratesArenaRulesModalPr
                                   <span className="text-sky-300">
                                     Cryo {Math.round(u.cryoSlowFactor * 100)}% (
                                     {u.cryoDurationSeconds}s)
+                                  </span>
+                                )}
+                                {(u.extendedStats?.armorMitigation ?? 0) > 0 && (
+                                  <span className="text-cyan-300">
+                                    Armor {Math.round(u.extendedStats.armorMitigation * 100)}%
+                                  </span>
+                                )}
+                                {u.canFire && (u.extendedStats?.shieldPenetrationFactor ?? 0) > 0 && (
+                                  <span className="text-amber-300">
+                                    Pen {Math.round(u.extendedStats.shieldPenetrationFactor * 100)}%
+                                  </span>
+                                )}
+                                {(u.shieldRegenRate ?? 0) > 0 && (
+                                  <span className="text-sky-300">
+                                    +{Math.round(u.shieldRegenRate)} Shld/s
+                                  </span>
+                                )}
+                                {(u.healRatePerSec ?? 0) > 0 && (
+                                  <span className="text-emerald-300">
+                                    Heal {Math.round(u.healRatePerSec)}/s
                                   </span>
                                 )}
                               </div>

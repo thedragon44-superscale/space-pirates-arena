@@ -17,11 +17,19 @@ func GetRootAsSPACommsEvent(buf []byte, offset flatbuffers.UOffsetT) *SPACommsEv
 	return x
 }
 
+func FinishSPACommsEventBuffer(builder *flatbuffers.Builder, offset flatbuffers.UOffsetT) {
+	builder.Finish(offset)
+}
+
 func GetSizePrefixedRootAsSPACommsEvent(buf []byte, offset flatbuffers.UOffsetT) *SPACommsEvent {
 	n := flatbuffers.GetUOffsetT(buf[offset+flatbuffers.SizeUint32:])
 	x := &SPACommsEvent{}
 	x.Init(buf, n+offset+flatbuffers.SizeUint32)
 	return x
+}
+
+func FinishSizePrefixedSPACommsEventBuffer(builder *flatbuffers.Builder, offset flatbuffers.UOffsetT) {
+	builder.FinishSizePrefixed(offset)
 }
 
 func (rcv *SPACommsEvent) Init(buf []byte, i flatbuffers.UOffsetT) {

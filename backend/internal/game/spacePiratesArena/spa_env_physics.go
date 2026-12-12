@@ -18,8 +18,32 @@ func ApplyDamageDetailed(u *Unit, sourcePos Vec2, damage float64, currentTick ui
 	return ApplyDamageWithPenetration(u, sourcePos, damage, 0, currentTick)
 }
 
+// applyHullOverflow absorbs raw hull overflow through sacrificial ablative plating first,
+// then applies fractional ArmorMitigation [0..0.95] and flat ArmorHardnessRating resistance.
+func applyHullOverflow(u *Unit, hullOverflow, armorMit, hardness float64) float64 {
+	if hullOverflow <= 0 {
+		return 0
+	}
+	if u.AblativeRemaining > 0 {
+		if u.AblativeRemaining >= hullOverflow {
+			u.AblativeRemaining -= hullOverflow
+			return 0
+		}
+		hullOverflow -= u.AblativeRemaining
+		u.AblativeRemaining = 0
+	}
+	hullDmg := hullOverflow * (1.0 - armorMit)
+	if hullDmg > 0 && hardness > 0 {
+		hullDmg -= hardness
+		if hullDmg < 1.0 {
+			hullDmg = 1.0
+		}
+	}
+	return hullDmg
+}
+
 // ApplyDamageWithPenetration routes incoming damage with optional shield penetration [0..1]
-// and applies the target unit's ArmorMitigation [0..0.95] to hull damage.
+// and applies the target unit's AblativePlating, ArmorMitigation [0..0.95], and ArmorHardnessRating.
 func ApplyDamageWithPenetration(u *Unit, sourcePos Vec2, damage float64, shieldPenetration float64, currentTick uint64) (destroyed bool, quadrantShieldBroken bool) {
 	if u == nil || u.IsDestroyed || damage <= 0 {
 		return false, false
@@ -28,6 +52,7 @@ func ApplyDamageWithPenetration(u *Unit, sourcePos Vec2, damage float64, shieldP
 
 	pen := clampFloat(shieldPenetration, 0, 1)
 	armorMit := clampFloat(u.ExtendedStats.ArmorMitigation, 0, 0.95)
+	hardness := math.Max(0, u.ExtendedStats.ArmorHardnessRating)
 	shieldDmg := damage * (1.0 - pen)
 	directHullDmg := damage * pen
 
@@ -45,7 +70,7 @@ func ApplyDamageWithPenetration(u *Unit, sourcePos Vec2, damage float64, shieldP
 			hullOverflow += shieldDmg
 		}
 		if hullOverflow > 0 {
-			u.UnifiedHull -= hullOverflow * (1.0 - armorMit)
+			u.UnifiedHull -= applyHullOverflow(u, hullOverflow, armorMit, hardness)
 			if u.UnifiedHull <= 0 {
 				u.UnifiedHull = 0
 				u.IsDestroyed = true
@@ -82,7 +107,7 @@ func ApplyDamageWithPenetration(u *Unit, sourcePos Vec2, damage float64, shieldP
 		hullOverflow += shieldDmg
 	}
 	if hullOverflow > 0 {
-		*hullPtr -= hullOverflow * (1.0 - armorMit)
+		*hullPtr -= applyHullOverflow(u, hullOverflow, armorMit, hardness)
 		if *hullPtr <= 0 {
 			*hullPtr = 0
 			u.IsDestroyed = true
@@ -118,7 +143,14 @@ func StepUnitEnvPhysics(u *Unit, world *WorldState, currentTick uint64) bool {
 	u.Pos.Y = st.Pos.Y
 	u.Vel.X = st.Vel.X
 	u.Vel.Y = st.Vel.Y
-	u.IsStealthed = st.IsStealthed
+	stealthed := st.IsStealthed
+	if u.ExtendedStats.ShieldGatedStealthThreshold > 0 && averageShieldRatio(u) >= u.ExtendedStats.ShieldGatedStealthThreshold {
+		stealthed = true
+	}
+	if currentTick < u.DecloakedUntilTick {
+		stealthed = false
+	}
+	u.IsStealthed = stealthed
 	u.EnvDragScale = st.DragScale
 	u.EnvAccel = Vec2{X: st.Accel.X, Y: st.Accel.Y}
 

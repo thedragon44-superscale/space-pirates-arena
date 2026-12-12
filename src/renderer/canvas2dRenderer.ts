@@ -9,7 +9,9 @@ import {
   ENV_OBJECT_TYPE,
   RenderableEnvObject,
   drawRockPolygon,
+  hexToRgba,
   isSoftEnvLayer,
+  mixHexRgb,
 } from '../utils/envRenderer';
 import {
   getUnitHitboxRadius,
@@ -77,6 +79,18 @@ export function serializeColorMap(map: Record<number, string>): string {
   return out;
 }
 
+export function serializeEnvObjectColorSig(
+  obj: RenderableEnvObject,
+  baseColorSig: string
+): string {
+  let out = baseColorSig;
+  for (let i = 0; i < obj.components.length; i++) {
+    const c = obj.components[i];
+    out += `#${c.kind}:${c.colorHex || ''}`;
+  }
+  return out;
+}
+
 function computeEnvLocalExtent(obj: RenderableEnvObject): number {
   let maxExtent = Math.max(40, obj.boundingRadius || 40);
   for (let i = 0; i < obj.components.length; i++) {
@@ -134,9 +148,9 @@ export function bakeEnvObjectOffscreen(
         case ENV_COMPONENT_KIND.NebulaBlob: {
           const base = c.colorHex || '#7c3aed';
           const ng = ctx.createRadialGradient(lx, ly, c.radius * 0.12, lx, ly, c.radius);
-          ng.addColorStop(0, `${base}66`);
-          ng.addColorStop(0.65, `${base}2b`);
-          ng.addColorStop(1, `${base}00`);
+          ng.addColorStop(0, hexToRgba(base, 0.4, '#7c3aed'));
+          ng.addColorStop(0.65, hexToRgba(base, 0.17, '#7c3aed'));
+          ng.addColorStop(1, hexToRgba(base, 0, '#7c3aed'));
           ctx.fillStyle = ng;
           ctx.beginPath();
           ctx.arc(lx, ly, c.radius, 0, Math.PI * 2);
@@ -155,54 +169,59 @@ export function bakeEnvObjectOffscreen(
         case ENV_COMPONENT_KIND.GasOuter:
         case ENV_COMPONENT_KIND.GasDeep:
         case ENV_COMPONENT_KIND.GasCore: {
-          const col =
-            c.colorHex ||
-            (c.kind === ENV_COMPONENT_KIND.GasCore
+          const fallback =
+            c.kind === ENV_COMPONENT_KIND.GasCore
               ? '#581c87'
               : c.kind === ENV_COMPONENT_KIND.GasDeep
               ? '#7e22ce'
-              : '#c084fc');
+              : '#c084fc';
+          const col = c.colorHex || fallback;
           const g = ctx.createRadialGradient(lx, ly, c.innerRadius * 0.6, lx, ly, c.radius);
           if (c.kind === ENV_COMPONENT_KIND.GasCore) {
-            g.addColorStop(0, '#3b0764');
-            g.addColorStop(1, `${col}dd`);
+            g.addColorStop(0, mixHexRgb(col, fallback, [15, 23, 42], 0.45));
+            g.addColorStop(1, hexToRgba(col, 0.87, fallback));
           } else if (c.kind === ENV_COMPONENT_KIND.GasDeep) {
-            g.addColorStop(0, `${col}66`);
-            g.addColorStop(1, `${col}22`);
+            g.addColorStop(0, hexToRgba(col, 0.4, fallback));
+            g.addColorStop(1, hexToRgba(col, 0.13, fallback));
           } else {
-            g.addColorStop(0, `${col}2c`);
-            g.addColorStop(1, `${col}08`);
+            g.addColorStop(0, hexToRgba(col, 0.17, fallback));
+            g.addColorStop(1, hexToRgba(col, 0.03, fallback));
           }
           ctx.fillStyle = g;
           ctx.beginPath();
           ctx.arc(lx, ly, c.radius, 0, Math.PI * 2);
           ctx.fill();
-          ctx.strokeStyle = c.kind === ENV_COMPONENT_KIND.GasCore ? '#f43f5e' : `${col}99`;
+          ctx.strokeStyle =
+            c.kind === ENV_COMPONENT_KIND.GasCore
+              ? mixHexRgb(col, fallback, [255, 255, 255], 0.3)
+              : hexToRgba(col, 0.6, fallback);
           ctx.lineWidth = c.kind === ENV_COMPONENT_KIND.GasCore ? 3 : 1.8;
           ctx.stroke();
           break;
         }
 
         case ENV_COMPONENT_KIND.RiftField: {
+          const base = c.colorHex || '#38bdf8';
           const rg = ctx.createRadialGradient(lx, ly, c.innerRadius, lx, ly, c.radius);
-          rg.addColorStop(0, 'rgba(56, 189, 248, 0.34)');
-          rg.addColorStop(0.6, 'rgba(139, 92, 246, 0.16)');
-          rg.addColorStop(1, 'rgba(56, 189, 248, 0)');
+          rg.addColorStop(0, hexToRgba(base, 0.34, '#38bdf8'));
+          rg.addColorStop(0.6, hexToRgba(base, 0.16, '#38bdf8'));
+          rg.addColorStop(1, hexToRgba(base, 0, '#38bdf8'));
           ctx.fillStyle = rg;
           ctx.beginPath();
           ctx.arc(lx, ly, c.radius, 0, Math.PI * 2);
           ctx.fill();
-          ctx.strokeStyle = 'rgba(125, 211, 252, 0.35)';
+          ctx.strokeStyle = hexToRgba(base, 0.35, '#7dd3fc');
           ctx.lineWidth = 1.8;
           ctx.stroke();
           break;
         }
 
         case ENV_COMPONENT_KIND.RiftCore: {
-          ctx.shadowColor = '#38bdf8';
+          const base = c.colorHex || '#38bdf8';
+          ctx.shadowColor = base;
           ctx.shadowBlur = 22;
-          ctx.fillStyle = '#020617';
-          ctx.strokeStyle = '#38bdf8';
+          ctx.fillStyle = mixHexRgb(base, '#38bdf8', [2, 6, 23], 0.88);
+          ctx.strokeStyle = base;
           ctx.lineWidth = 3.5;
           ctx.beginPath();
           ctx.arc(lx, ly, c.radius, 0, Math.PI * 2);
@@ -219,10 +238,11 @@ export function bakeEnvObjectOffscreen(
         }
 
         case ENV_COMPONENT_KIND.CometCore: {
-          ctx.shadowColor = '#bae6fd';
+          const base = c.colorHex || '#e0f2fe';
+          ctx.shadowColor = base;
           ctx.shadowBlur = 24;
-          ctx.fillStyle = '#f0f9ff';
-          ctx.strokeStyle = '#38bdf8';
+          ctx.fillStyle = mixHexRgb(base, '#e0f2fe', [255, 255, 255], 0.35);
+          ctx.strokeStyle = base;
           ctx.lineWidth = 3;
           ctx.beginPath();
           ctx.arc(lx, ly, c.radius, 0, Math.PI * 2);
@@ -242,12 +262,12 @@ export function bakeEnvObjectOffscreen(
             c.radius
           );
           pg.addColorStop(0, base);
-          pg.addColorStop(1, '#0f172a');
+          pg.addColorStop(1, mixHexRgb(base, '#475569', [15, 23, 42], 0.72));
           ctx.fillStyle = pg;
           ctx.beginPath();
           ctx.arc(lx, ly, c.radius, 0, Math.PI * 2);
           ctx.fill();
-          ctx.strokeStyle = '#94a3b8';
+          ctx.strokeStyle = mixHexRgb(base, '#475569', [226, 232, 240], 0.35);
           ctx.lineWidth = 2.6;
           ctx.stroke();
           break;
@@ -255,8 +275,9 @@ export function bakeEnvObjectOffscreen(
 
         case ENV_COMPONENT_KIND.CaveMouth:
         case ENV_COMPONENT_KIND.CraterNode: {
-          ctx.fillStyle = '#090d16';
-          ctx.strokeStyle = c.isNode ? resColor : '#94a3b8';
+          const base = c.colorHex || '#94a3b8';
+          ctx.fillStyle = c.colorHex ? mixHexRgb(base, '#090d16', [9, 13, 22], 0.72) : '#090d16';
+          ctx.strokeStyle = c.isNode ? resColor : base;
           ctx.lineWidth = c.isNode ? 2.8 : 2;
           if (c.isNode) {
             ctx.shadowColor = resColor;
@@ -278,20 +299,21 @@ export function bakeEnvObjectOffscreen(
         }
 
         default: {
+          const rockFallback =
+            obj.objectType === ENV_OBJECT_TYPE.AsteroidBelt ? '#64748b' : '#475569';
           if (c.isNode) {
             ctx.shadowColor = resColor;
             ctx.shadowBlur = 18;
           }
           drawRockPolygon(ctx, lx, ly, c.radius, c.id);
-          ctx.fillStyle =
-            c.isNode || obj.objectType === ENV_OBJECT_TYPE.AsteroidBelt ? '#1e293b' : '#2d3748';
+          ctx.fillStyle = c.colorHex
+            ? mixHexRgb(c.colorHex, rockFallback, [15, 23, 42], 0.48)
+            : c.isNode || obj.objectType === ENV_OBJECT_TYPE.AsteroidBelt
+            ? '#1e293b'
+            : '#2d3748';
           ctx.fill();
           ctx.lineWidth = c.isNode ? 2.8 : 2;
-          ctx.strokeStyle = c.isNode
-            ? resColor
-            : obj.objectType === ENV_OBJECT_TYPE.AsteroidBelt
-            ? '#64748b'
-            : '#475569';
+          ctx.strokeStyle = c.isNode ? resColor : c.colorHex || rockFallback;
           ctx.stroke();
 
           if (c.isNode) {
@@ -398,19 +420,20 @@ export class Canvas2DRenderer implements ViewportRenderer {
       this.envParentById.set(obj.id, obj);
 
       const soft = isSoftEnvLayer(obj.objectType);
+      const objColorSig = serializeEnvObjectColorSig(obj, colorSig);
       const cached = this.envCache.get(obj.id);
       if (
         !cached ||
         cached.blueprintId !== obj.blueprintId ||
         cached.componentCount !== obj.components.length ||
         cached.boundingRadius !== obj.boundingRadius ||
-        cached.colorSig !== colorSig ||
+        cached.colorSig !== objColorSig ||
         cached.bakeDpr !== bakeDpr ||
         cached.soft !== soft
       ) {
         this.envCache.set(
           obj.id,
-          bakeEnvObjectOffscreen(obj, colorByResourceEnum, colorSig, soft, bakeDpr)
+          bakeEnvObjectOffscreen(obj, colorByResourceEnum, objColorSig, soft, bakeDpr)
         );
       }
     }
@@ -787,7 +810,7 @@ export class Canvas2DRenderer implements ViewportRenderer {
           for (let rIdx = 0; rIdx < 2; rIdx++) {
             const frac = (now * 0.0005 + rIdx * 0.5) % 1;
             const ringR = c.innerRadius + (c.radius - c.innerRadius) * frac;
-            ctx.strokeStyle = `rgba(125, 211, 252, ${0.45 * (1 - frac)})`;
+            ctx.strokeStyle = hexToRgba(c.colorHex, 0.45 * (1 - frac), '#7dd3fc');
             ctx.lineWidth = 2;
             ctx.beginPath();
             ctx.arc(c.pos.x, c.pos.y, ringR, 0, Math.PI * 2);

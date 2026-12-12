@@ -17,11 +17,19 @@ func GetRootAsSPACargoDrop(buf []byte, offset flatbuffers.UOffsetT) *SPACargoDro
 	return x
 }
 
+func FinishSPACargoDropBuffer(builder *flatbuffers.Builder, offset flatbuffers.UOffsetT) {
+	builder.Finish(offset)
+}
+
 func GetSizePrefixedRootAsSPACargoDrop(buf []byte, offset flatbuffers.UOffsetT) *SPACargoDrop {
 	n := flatbuffers.GetUOffsetT(buf[offset+flatbuffers.SizeUint32:])
 	x := &SPACargoDrop{}
 	x.Init(buf, n+offset+flatbuffers.SizeUint32)
 	return x
+}
+
+func FinishSizePrefixedSPACargoDropBuffer(builder *flatbuffers.Builder, offset flatbuffers.UOffsetT) {
+	builder.FinishSizePrefixed(offset)
 }
 
 func (rcv *SPACargoDrop) Init(buf []byte, i flatbuffers.UOffsetT) {

@@ -13,12 +13,14 @@ import {
   ENV_COMPONENT_KIND,
   ENV_OBJECT_TYPE,
   RenderableEnvObject,
+  hexToRgba,
   isSoftEnvLayer,
 } from '../../utils/envRenderer';
 import {
   CachedEnvSprite,
   bakeEnvObjectOffscreen,
   serializeColorMap,
+  serializeEnvObjectColorSig,
 } from '../canvas2dRenderer';
 import { buildSeamlessNebulaTile } from '../spaceBackdrop';
 import { drawCommandBasePreset } from '../commandBasePresets';
@@ -621,18 +623,19 @@ export class WebGL2Renderer implements ViewportRenderer {
 
       if (!gl) continue;
       const soft = isSoftEnvLayer(obj.objectType);
+      const objColorSig = serializeEnvObjectColorSig(obj, colorSig);
       const existing = this.envGpuCache.get(obj.id);
       if (
         !existing ||
         existing.baked.blueprintId !== obj.blueprintId ||
         existing.baked.componentCount !== obj.components.length ||
         existing.baked.boundingRadius !== obj.boundingRadius ||
-        existing.baked.colorSig !== colorSig ||
+        existing.baked.colorSig !== objColorSig ||
         existing.baked.bakeDpr !== bakeDpr ||
         existing.baked.soft !== soft
       ) {
         if (existing) gl.deleteTexture(existing.texture);
-        const baked = bakeEnvObjectOffscreen(obj, colorByResourceEnum, colorSig, soft, bakeDpr);
+        const baked = bakeEnvObjectOffscreen(obj, colorByResourceEnum, objColorSig, soft, bakeDpr);
         const tex = uploadMipmappedTexture(gl, baked.canvas, this.aniso);
         if (tex) {
           this.envGpuCache.set(obj.id, { baked, texture: tex });
@@ -1989,7 +1992,7 @@ export class WebGL2Renderer implements ViewportRenderer {
           for (let rIdx = 0; rIdx < 2; rIdx++) {
             const frac = (frame.now * 0.0005 + rIdx * 0.5) % 1;
             const ringR = c.innerRadius + (c.radius - c.innerRadius) * frac;
-            ctx.strokeStyle = `rgba(125, 211, 252, ${0.45 * (1 - frac)})`;
+            ctx.strokeStyle = hexToRgba(c.colorHex, 0.45 * (1 - frac), '#7dd3fc');
             ctx.lineWidth = 2 * zoomStrokeMult;
             ctx.beginPath();
             ctx.arc(c.pos.x, c.pos.y, ringR, 0, Math.PI * 2);

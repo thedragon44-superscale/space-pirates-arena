@@ -11,6 +11,8 @@ const (
 	ProjKindTorpedo ProjKind = 1
 	ProjKindCryo    ProjKind = 2
 	ProjKindRailgun ProjKind = 3
+	ProjKindRotary  ProjKind = 4
+	ProjKindIon     ProjKind = 5
 )
 
 var EnumNamesProjKind = map[ProjKind]string{
@@ -18,6 +20,8 @@ var EnumNamesProjKind = map[ProjKind]string{
 	ProjKindTorpedo: "Torpedo",
 	ProjKindCryo:    "Cryo",
 	ProjKindRailgun: "Railgun",
+	ProjKindRotary:  "Rotary",
+	ProjKindIon:     "Ion",
 }
 
 var EnumValuesProjKind = map[string]ProjKind{
@@ -25,6 +29,8 @@ var EnumValuesProjKind = map[string]ProjKind{
 	"Torpedo": ProjKindTorpedo,
 	"Cryo":    ProjKindCryo,
 	"Railgun": ProjKindRailgun,
+	"Rotary":  ProjKindRotary,
+	"Ion":     ProjKindIon,
 }
 
 func (v ProjKind) String() string {

@@ -91,6 +91,11 @@ export const UnitTelemetryTooltipBody: React.FC<{ unit: SPAUnitConfig }> = ({ un
   const spriteUrl = getUnitSpriteUrl(unit.unitClass);
   const dps = computeUnitDps(unit);
   const displayName = unit.displayName || formatUnitClassName(unit.unitClass);
+  const armorPct = Math.round(Math.min(0.95, Math.max(0, unit.extendedStats?.armorMitigation ?? 0)) * 100);
+  const penPct = Math.round(Math.min(1, Math.max(0, unit.extendedStats?.shieldPenetrationFactor ?? 0)) * 100);
+  const regenRate = unit.shieldRegenRate ?? 0;
+  const healRate = unit.healRatePerSec ?? 0;
+  const hasCombatTraits = armorPct > 0 || penPct > 0 || regenRate > 0 || healRate > 0;
   return (
     <div className="flex flex-col gap-1.5 font-mono text-[10px]">
       <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-1">
@@ -132,6 +137,15 @@ export const UnitTelemetryTooltipBody: React.FC<{ unit: SPAUnitConfig }> = ({ un
           <div className="text-orange-300 font-bold">{dps > 0 ? `${dps}/s` : '—'}</div>
         </div>
       </div>
+
+      {hasCombatTraits && (
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[8.5px] tabular-nums border-t border-white/10 pt-1">
+          {armorPct > 0 && <span className="text-cyan-300">ARM {armorPct}%</span>}
+          {penPct > 0 && <span className="text-amber-300">PEN {penPct}%</span>}
+          {regenRate > 0 && <span className="text-sky-300">+{Math.round(regenRate)} SH/s</span>}
+          {healRate > 0 && <span className="text-emerald-300">HEAL {Math.round(healRate)}/s</span>}
+        </div>
+      )}
 
       <div className="flex items-center justify-between gap-2 border-t border-white/10 pt-1 text-[9px] text-slate-400 tabular-nums">
         <span>

@@ -298,6 +298,10 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
                 ? 'torpedo'
                 : p.projType === 'railgun'
                 ? 'railgun'
+                : p.projType === 'rotary'
+                ? 'rotary'
+                : p.projType === 'ion'
+                ? 'ion'
                 : 'laser';
             projectiles.push({
               x: p.pos.x + p.vel.x * sinceSnapTicks,

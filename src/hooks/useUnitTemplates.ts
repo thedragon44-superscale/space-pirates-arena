@@ -57,6 +57,9 @@ function normalizeTemplate(t: any): UnitConfigConfigPayload {
     armorMitigation: pick('armorMitigation', 'armor_mitigation', 0),
     armorHardnessRating: pick('armorHardnessRating', 'armor_hardness_rating', 1),
     ablativePlatingDurability: pick('ablativePlatingDurability', 'ablative_plating_durability', 0),
+    asymmetricVulnerabilityEnabled: !!pick('asymmetricVulnerabilityEnabled', 'asymmetric_vulnerability_enabled', false),
+    rearHullBoostScalingEnabled: !!pick('rearHullBoostScalingEnabled', 'rear_hull_boost_scaling_enabled', false),
+    subsystemVulnerabilityMask: pick('subsystemVulnerabilityMask', 'subsystem_vulnerability_mask', {}),
 
     speed: pick('speed', 'speed', 5),
     strafingSpeed: pick('strafingSpeed', 'strafing_speed', 2),
@@ -68,6 +71,7 @@ function normalizeTemplate(t: any): UnitConfigConfigPayload {
     accelerationCurve: pick('accelerationCurve', 'acceleration_curve', 1),
     brakingThrustPower: pick('brakingThrustPower', 'braking_thrust_power', 2.0),
     inertialDamping: pick('inertialDamping', 'inertial_damping', 1.0),
+    aftQuadrantPropulsionPenalty: !!pick('aftQuadrantPropulsionPenalty', 'aft_quadrant_propulsion_penalty', false),
 
     dps: pick('dps', 'dps', 10),
     maxCooldown: pick('maxCooldown', 'max_cooldown', 30),
@@ -82,6 +86,7 @@ function normalizeTemplate(t: any): UnitConfigConfigPayload {
     weaponDispersionBloom: pick('weaponDispersionBloom', 'weapon_dispersion_bloom', 0),
     projectileTrackingCapability: pick('projectileTrackingCapability', 'projectile_tracking_capability', 0),
     shieldPenetrationFactor: pick('shieldPenetrationFactor', 'shield_penetration_factor', 0),
+    frontQuadrantWeaponInterlock: !!pick('frontQuadrantWeaponInterlock', 'front_quadrant_weapon_interlock', false),
     sustainedFireLimitSeconds: pick('sustainedFireLimitSeconds', 'sustained_fire_limit_seconds', 10),
     barrelCoolingDurationSeconds: pick('barrelCoolingDurationSeconds', 'barrel_cooling_duration_seconds', 3),
     burstSalvoCooldown: pick('burstSalvoCooldown', 'burst_salvo_cooldown', 0),
@@ -89,6 +94,8 @@ function normalizeTemplate(t: any): UnitConfigConfigPayload {
     maxThermalCapacity: pick('maxThermalCapacity', 'max_thermal_capacity', 100),
     thermalDissipationRate: pick('thermalDissipationRate', 'thermal_dissipation_rate', 10),
     powerGridAllocationWeight: pick('powerGridAllocationWeight', 'power_grid_allocation_weight', 1),
+    weaponPayloadType: pick('weaponPayloadType', 'weapon_payload_type', 'kinetic_laser'),
+    payloadConfig: pick('payloadConfig', 'payload_config', {}),
 
     radarCrossSection: pick('radarCrossSection', 'radar_cross_section', 1),
     sensorResolutionTier: pick('sensorResolutionTier', 'sensor_resolution_tier', 1),
@@ -103,6 +110,8 @@ function normalizeTemplate(t: any): UnitConfigConfigPayload {
     requiresReconTelemetry: !!pick('requiresReconTelemetry', 'requires_recon_telemetry', false),
     requiresAnchorDrone: !!pick('requiresAnchorDrone', 'requires_anchor_drone', false),
     requiresReconAnchor: !!pick('requiresReconAnchor', 'requires_recon_anchor', false),
+    isStationaryAfterDeployment: !!pick('isStationaryAfterDeployment', 'is_stationary_after_deployment', false),
+    isStationaryLandmarkBound: !!pick('isStationaryLandmarkBound', 'is_stationary_landmark_bound', false),
     portDockingBayStatus: !!pick('portDockingBayStatus', 'port_docking_bay_status', false),
     starboardDeploymentBayStatus: !!pick('starboardDeploymentBayStatus', 'starboard_deployment_bay_status', false),
     salvageableUponDestruction: !!pick('salvageableUponDestruction', 'salvageable_upon_destruction', true),
@@ -111,6 +120,8 @@ function normalizeTemplate(t: any): UnitConfigConfigPayload {
     gravitonVortexDuration: pick('gravitonVortexDuration', 'graviton_vortex_duration', 0),
     warpCanisterCapacity: pick('warpCanisterCapacity', 'warp_canister_capacity', 0),
     emergencyWarpEvacuationTarget: !!pick('emergencyWarpEvacuationTarget', 'emergency_warp_evacuation_target', false),
+    repairResourceRequirementMask: pick('repairResourceRequirementMask', 'repair_resource_requirement_mask', {}),
+    wreckageProfile: pick('wreckageProfile', 'wreckage_profile', {}),
   };
 }
 

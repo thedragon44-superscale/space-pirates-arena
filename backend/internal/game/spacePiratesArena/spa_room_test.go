@@ -1399,6 +1399,379 @@ func TestArmorMitigationAndShieldPenetration(t *testing.T) {
 	}
 }
 
+func TestCompactProjectileKindsParity(t *testing.T) {
+	cases := []struct {
+		projType string
+		want     SpacePiratesArena.ProjKind
+	}{
+		{"laser", SpacePiratesArena.ProjKindLaser},
+		{"torpedo", SpacePiratesArena.ProjKindTorpedo},
+		{"cryo", SpacePiratesArena.ProjKindCryo},
+		{"railgun", SpacePiratesArena.ProjKindRailgun},
+		{"rotary", SpacePiratesArena.ProjKindRotary},
+		{"ion", SpacePiratesArena.ProjKindIon},
+	}
+
+	cfg := testConfig()
+	r := NewArenaRoom("proj-kind-room", "pve", cfg)
+	r.mu.Lock()
+	for i, tc := range cases {
+		if got := projKindToFB(tc.projType); got != tc.want {
+			r.mu.Unlock()
+			t.Fatalf("projKindToFB(%q) = %v, want %v", tc.projType, got, tc.want)
+		}
+		r.projectiles = append(r.projectiles, &Projectile{
+			ID:        "p-" + tc.projType,
+			SeatIndex: 0,
+			ProjType:  tc.projType,
+			Pos:       Vec2{X: float64(100 + i*20), Y: 200},
+			Vel:       Vec2{X: 10, Y: 0},
+			Life:      30,
+		})
+	}
+	deltaBytes := r.encodeDeltaLocked(nil, nil)
+	r.mu.Unlock()
+
+	deltaSt := SpacePiratesArena.GetRootAsSPAServerState(deltaBytes, 0)
+	if deltaSt.CompactProjectilesLength() != len(cases) {
+		t.Fatalf("expected %d compact_projectiles, got %d", len(cases), deltaSt.CompactProjectilesLength())
+	}
+	seen := make(map[SpacePiratesArena.ProjKind]bool, len(cases))
+	var cp SpacePiratesArena.SPACompactProjectile
+	for i := 0; i < deltaSt.CompactProjectilesLength(); i++ {
+		deltaSt.CompactProjectiles(&cp, i)
+		seen[cp.ProjKind()] = true
+	}
+	for _, tc := range cases {
+		if !seen[tc.want] {
+			t.Fatalf("missing compact ProjKind %v (%q) in delta snapshot", tc.want, tc.projType)
+		}
+	}
+}
+
+func TestAblativePlatingAndArmorHardness(t *testing.T) {
+	u := &Unit{
+		ID:                "armored-ship",
+		ShieldBase:        0,
+		HullBase:          100,
+		Shields:           NewUniformVitals(0),
+		Hull:              NewUniformVitals(100),
+		AblativeRemaining: 25,
+		ExtendedStats: models.SPAUnitExtendedStats{
+			ArmorMitigation:           0.5,
+			ArmorHardnessRating:       4.0,
+			AblativePlatingDurability: 25,
+		},
+	}
+	// Hit 1: 20 raw dmg -> fully absorbed by 25 ablative (5 ablative left, 0 hull dmg)
+	ApplyDamageWithPenetration(u, Vec2{X: 100, Y: 0}, 20.0, 0, 1)
+	if math.Abs(u.AblativeRemaining-5.0) > 1e-6 || math.Abs(u.Hull.Front-100.0) > 1e-6 {
+		t.Fatalf("hit 1 expected ablative=5 hull=100, got ablative=%.2f hull=%.2f", u.AblativeRemaining, u.Hull.Front)
+	}
+	// Hit 2: 25 raw dmg -> 5 absorbed by ablative, 20 remaining * (1 - 0.5) = 10 - 4 hardness = 6 hull dmg
+	ApplyDamageWithPenetration(u, Vec2{X: 100, Y: 0}, 25.0, 0, 2)
+	if math.Abs(u.AblativeRemaining) > 1e-6 || math.Abs(u.Hull.Front-94.0) > 1e-6 {
+		t.Fatalf("hit 2 expected ablative=0 hull=94, got ablative=%.2f hull=%.2f", u.AblativeRemaining, u.Hull.Front)
+	}
+	// Hit 3: tiny 2 raw dmg -> 1.0 after mitigation - 4 hardness, floored at 1.0 dmg -> hull=93
+	ApplyDamageWithPenetration(u, Vec2{X: 100, Y: 0}, 2.0, 0, 3)
+	if math.Abs(u.Hull.Front-93.0) > 1e-6 {
+		t.Fatalf("hit 3 expected floor 1 dmg -> hull=93, got hull=%.2f", u.Hull.Front)
+	}
+}
+
+func TestThermalOverheatFiniteAmmoAndInterlock(t *testing.T) {
+	cfg := testConfig()
+	shooterCfg := cfg.Units["viper_interceptor"]
+	shooterCfg.MaxCooldown = 30 // 0.5s per shot
+	shooterCfg.MaxAmmo = 3
+	shooterCfg.ExtendedStats.SustainedFireLimitSeconds = 1.0   // 60 ticks -> overheat after 2 shots
+	shooterCfg.ExtendedStats.BarrelCoolingDurationSeconds = 0.5 // 30 ticks forced cool
+	shooterCfg.ExtendedStats.FrontQuadrantWeaponInterlock = true
+	cfg.Units["viper_interceptor"] = shooterCfg
+
+	r := NewArenaRoom("phase3a-room", "pve", cfg)
+	r.mu.Lock()
+	u := r.spawnUnitLocked(0, "viper_interceptor", Vec2{X: 400, Y: 400}, 0, 0, false, "", "skirmish_seek", 0)
+	u.Cooldown = 0
+	u.IsFiring = true
+
+	// Shot 1 (SustainedFireTicks = 30, Ammo = 2)
+	r.stepWeaponsLocked()
+	if len(r.projectiles) != 1 || u.AmmoRemaining != 2 || u.ThermalCoolTicks != 0 {
+		r.mu.Unlock()
+		t.Fatalf("shot 1 unexpected state: projs=%d ammo=%d cool=%d", len(r.projectiles), u.AmmoRemaining, u.ThermalCoolTicks)
+	}
+
+	// Advance cooldown 30 ticks then fire shot 2 -> triggers thermal overheat (30 ticks)
+	u.Cooldown = 0
+	u.IsFiring = true
+	r.stepWeaponsLocked()
+	if len(r.projectiles) != 2 || u.AmmoRemaining != 1 || u.ThermalCoolTicks != 30 {
+		r.mu.Unlock()
+		t.Fatalf("shot 2 expected overheat cool=30 ammo=1, got projs=%d ammo=%d cool=%d", len(r.projectiles), u.AmmoRemaining, u.ThermalCoolTicks)
+	}
+
+	// While overheated, weapons must not fire even if cooldown is 0
+	u.Cooldown = 0
+	u.IsFiring = true
+	r.stepWeaponsLocked()
+	if len(r.projectiles) != 2 || u.ThermalCoolTicks != 29 {
+		r.mu.Unlock()
+		t.Fatalf("expected overheat suppression, got projs=%d cool=%d", len(r.projectiles), u.ThermalCoolTicks)
+	}
+
+	// Clear overheat, damage bow hull below 25% -> front weapon interlock blocks shot 3
+	u.ThermalCoolTicks = 0
+	u.Cooldown = 0
+	u.Hull.Front = u.HullBase * 0.2
+	u.IsFiring = true
+	r.stepWeaponsLocked()
+	if len(r.projectiles) != 2 {
+		r.mu.Unlock()
+		t.Fatalf("expected front weapon interlock to suppress firing, got projs=%d", len(r.projectiles))
+	}
+
+	// Repair bow hull -> shot 3 fires and depletes ammo to 0; shot 4 blocked by empty ammo
+	u.Hull.Front = u.HullBase
+	u.Cooldown = 0
+	u.IsFiring = true
+	r.stepWeaponsLocked()
+	if len(r.projectiles) != 3 || u.AmmoRemaining != 0 {
+		r.mu.Unlock()
+		t.Fatalf("expected shot 3 to deplete ammo, got projs=%d ammo=%d", len(r.projectiles), u.AmmoRemaining)
+	}
+	u.Cooldown = 0
+	u.IsFiring = true
+	r.stepWeaponsLocked()
+	if len(r.projectiles) != 3 {
+		r.mu.Unlock()
+		t.Fatalf("expected empty ammo to suppress shot 4, got projs=%d", len(r.projectiles))
+	}
+	r.mu.Unlock()
+}
+
+func TestProjectileHomingTracking(t *testing.T) {
+	cfg := testConfig()
+	r := NewArenaRoom("homing-room", "pve", cfg)
+	r.mu.Lock()
+	tgt := r.spawnUnitLocked(1, "viper_interceptor", Vec2{X: 300, Y: 500}, 0, 0, false, "", "skirmish_seek", 0)
+	p := &Projectile{
+		ID:               "homing-1",
+		SeatIndex:        0,
+		ProjType:         "torpedo",
+		Pos:              Vec2{X: 300, Y: 300},
+		PrevPos:          Vec2{X: 300, Y: 300},
+		Vel:              Vec2{X: 10, Y: 0}, // Initially pointing +X while target is +Y
+		Life:             30,
+		TargetUnitID:     tgt.ID,
+		TrackingTurnRate: 0.1,
+	}
+	r.projectiles = []*Projectile{p}
+	r.stepProjectilesLocked()
+	r.mu.Unlock()
+
+	if p.Vel.Y <= 0 {
+		t.Fatalf("expected homing projectile to turn toward +Y target, got vel=(%.3f, %.3f)", p.Vel.X, p.Vel.Y)
+	}
+	spd := math.Hypot(p.Vel.X, p.Vel.Y)
+	if math.Abs(spd-10.0) > 1e-4 {
+		t.Fatalf("expected homing projectile speed preserved at 10.0, got %.4f", spd)
+	}
+}
+
+func TestShieldGatedStealthDecloakAndRadarDetection(t *testing.T) {
+	cfg := testConfig()
+	cloakCfg := cfg.Units["viper_interceptor"]
+	cloakCfg.ExtendedStats.ShieldGatedStealthThreshold = 0.5
+	cloakCfg.ExtendedStats.DecloakOnActionFlag = true
+	cloakCfg.ExtendedStats.StealthRecoveryDelaySeconds = 2.0 // 120 ticks
+	cloakCfg.ExtendedStats.RadarCrossSection = 0.5
+	cfg.Units["viper_interceptor"] = cloakCfg
+
+	r := NewArenaRoom("stealth-room", "pve", cfg)
+	r.mu.Lock()
+	r.tick = 100
+	u := r.spawnUnitLocked(0, "viper_interceptor", Vec2{X: 500, Y: 500}, 0, 0, false, "", "skirmish_seek", 0)
+
+	// Full shields >= 0.5 threshold -> active cloak engages outside nebula
+	StepUnitEnvPhysics(u, r.world, r.tick)
+	if !u.IsStealthed {
+		r.mu.Unlock()
+		t.Fatalf("expected shield-gated stealth to activate at full shields")
+	}
+
+	// Firing triggers DecloakOnActionFlag for 120 ticks
+	u.Cooldown = 0
+	u.IsFiring = true
+	r.stepWeaponsLocked()
+	if u.IsStealthed || u.DecloakedUntilTick != 220 {
+		r.mu.Unlock()
+		t.Fatalf("expected decloak until tick 220, got stealthed=%v until=%d", u.IsStealthed, u.DecloakedUntilTick)
+	}
+	// Still decloaked at tick 150
+	StepUnitEnvPhysics(u, r.world, 150)
+	if u.IsStealthed {
+		r.mu.Unlock()
+		t.Fatalf("expected unit to remain decloaked at tick 150")
+	}
+	// Recloaks at tick 220
+	StepUnitEnvPhysics(u, r.world, 220)
+	if !u.IsStealthed {
+		r.mu.Unlock()
+		t.Fatalf("expected unit to recloak at tick 220")
+	}
+
+	// Radar detection: RCS=0.5 halves sensor detection range; RadarImmunityActive forces visual-only flush
+	seeker := r.spawnUnitLocked(1, "viper_interceptor", Vec2{X: 700, Y: 500}, 0, 0, false, "", "skirmish_seek", 0)
+	seeker.ExtendedStats.SensorRange = 600
+	seeker.ExtendedStats.VisionRange = 300
+	seeker.ExtendedStats.SensorResolutionTier = 1
+	// Distance = 200px; RCS=0.5 -> detect range = 600 * 0.5 * 0.5 = 150px -> cannot acquire at 200px
+	if canAcquireStealthed(seeker, u) {
+		r.mu.Unlock()
+		t.Fatalf("expected low-RCS stealthed unit at 200px to evade 150px detection range")
+	}
+	// Boost sensor tier to 5 (+48% bonus -> 222px) -> can acquire
+	seeker.ExtendedStats.SensorResolutionTier = 5
+	if !canAcquireStealthed(seeker, u) {
+		r.mu.Unlock()
+		t.Fatalf("expected high sensor resolution tier to acquire low-RCS stealthed unit")
+	}
+	// Enable RadarImmunityActive -> drops to VisionRange*0.4 = 120px -> cannot acquire at 200px
+	u.ExtendedStats.RadarImmunityActive = true
+	if canAcquireStealthed(seeker, u) {
+		r.mu.Unlock()
+		t.Fatalf("expected RadarImmunityActive to block radar acquisition beyond visual range")
+	}
+	r.mu.Unlock()
+}
+
+func TestRangeCapsAggroWeightAndRetreatMorale(t *testing.T) {
+	cfg := testConfig()
+	sniperCfg := cfg.Units["viper_interceptor"]
+	sniperCfg.ProjectileRange = 700
+	sniperCfg.ProjectileSpeed = 20
+	sniperCfg.ExtendedStats.EngagementRangeCap = 300
+	sniperCfg.ExtendedStats.MaxRange = 400
+	sniperCfg.ExtendedStats.RetreatMoraleThreshold = 0.4
+	cfg.Units["viper_interceptor"] = sniperCfg
+
+	r := NewArenaRoom("phase3b-ai-room", "pve", cfg)
+	r.mu.Lock()
+	base0 := r.spawnUnitLocked(0, "corner_base", Vec2{X: 200, Y: 200}, 0, 0, false, "", "base_point_defense", 0)
+	u := r.spawnUnitLocked(0, "viper_interceptor", Vec2{X: 900, Y: 900}, 0, 0, false, "", "skirmish_seek", 0)
+
+	// EngagementRangeCap caps effective firing range to 300px
+	if got := unitEffectiveFireRange(u); math.Abs(got-300.0) > 1e-6 {
+		r.mu.Unlock()
+		t.Fatalf("expected effective fire range 300, got %.1f", got)
+	}
+	// MaxRange caps ballistic projectile life to ceil(400/20)=20 ticks
+	u.Cooldown = 0
+	u.IsFiring = true
+	r.stepWeaponsLocked()
+	if len(r.projectiles) != 1 || r.projectiles[0].Life != 20 {
+		r.mu.Unlock()
+		t.Fatalf("expected MaxRange=400 to yield projectile life=20, got projs=%d life=%d", len(r.projectiles), r.projectiles[0].Life)
+	}
+
+	// AggroThreatWeight: further high-threat unit beats closer normal unit
+	lowThreat := r.spawnUnitLocked(1, "viper_interceptor", Vec2{X: 1100, Y: 900}, 0, 0, false, "", "skirmish_seek", 0)
+	lowThreat.ExtendedStats.AggroThreatWeight = 1.0
+	highThreat := r.spawnUnitLocked(1, "viper_interceptor", Vec2{X: 1250, Y: 900}, 0, 0, false, "", "skirmish_seek", 0)
+	highThreat.ExtendedStats.AggroThreatWeight = 3.0
+
+	var bySeat [MaxSeats][]*Unit
+	bySeat[0] = []*Unit{base0, u}
+	bySeat[1] = []*Unit{lowThreat, highThreat}
+	var bases [MaxSeats]*Unit
+	bases[0] = base0
+	picked := selectHostileTarget(u, "skirmish_seek", bases, &bySeat, &r.seats, r.world)
+	if picked == nil || picked.ID != highThreat.ID {
+		r.mu.Unlock()
+		t.Fatalf("expected high AggroThreatWeight target to win selection, got %v", picked)
+	}
+
+	// RetreatMoraleThreshold: hull at 30% (<= 40%) triggers RETREAT toward friendly base
+	u.Hull = NewUniformVitals(u.HullBase * 0.3)
+	stepCombatUnitAI(u, nil, nil, bases, r.units, &bySeat, &r.seats, r.world, cfg.Ruleset.Tuning, r.tick)
+	if u.AIState != "RETREAT" {
+		r.mu.Unlock()
+		t.Fatalf("expected damaged combat ship to enter RETREAT state, got %q", u.AIState)
+	}
+	r.mu.Unlock()
+}
+
+func TestFlightKinematicsDriftBrakingAndPropulsionPenalties(t *testing.T) {
+	tuning := models.DefaultSPATuningConfig()
+
+	// 1. IsStationaryAfterDeployment locks velocity and speed scale to 0
+	turret := &Unit{
+		Speed: 3.0,
+		Vel:   Vec2{X: 2.0, Y: 1.0},
+		ExtendedStats: models.SPAUnitExtendedStats{
+			IsStationaryAfterDeployment: true,
+		},
+	}
+	if s := unitEnvSpeedScale(turret, nil, tuning); s != 0 {
+		t.Fatalf("expected stationary unit speed scale=0, got %.3f", s)
+	}
+	applyDecoupledThrust(turret, 0, 3.0)
+	if turret.Vel.X != 0 || turret.Vel.Y != 0 {
+		t.Fatalf("expected stationary unit vel=(0,0), got (%.2f, %.2f)", turret.Vel.X, turret.Vel.Y)
+	}
+
+	// 2. RearHullBoostScalingEnabled + AftQuadrantPropulsionPenalty reduce speed when rear hull is damaged
+	ship := &Unit{
+		HullBase:     100,
+		Hull:         NewUniformVitals(100),
+		EnvDragScale: 1.0,
+		ExtendedStats: models.SPAUnitExtendedStats{
+			RearHullBoostScalingEnabled:  true,
+			AftQuadrantPropulsionPenalty: true,
+		},
+	}
+	fullScale := unitEnvSpeedScale(ship, nil, tuning)
+	ship.Hull.Rear = 20 // 20% rear hull
+	damagedScale := unitEnvSpeedScale(ship, nil, tuning)
+	if math.Abs(fullScale-1.0) > 1e-6 || damagedScale >= 0.7 {
+		t.Fatalf("expected rear hull damage to reduce speed scale from 1.0, got full=%.3f damaged=%.3f", fullScale, damagedScale)
+	}
+
+	// 3. DriftCoefficient slows velocity responsiveness compared to grip=0
+	gripShip := &Unit{Angle: 0, ExtendedStats: models.DefaultSPAUnitExtendedStats()}
+	driftShip := &Unit{Angle: 0, ExtendedStats: models.DefaultSPAUnitExtendedStats()}
+	driftShip.ExtendedStats.DriftCoefficient = 0.9
+	applyDecoupledThrust(gripShip, 0, 4.0)
+	applyDecoupledThrust(driftShip, 0, 4.0)
+	if driftShip.Vel.X >= gripShip.Vel.X*0.5 {
+		t.Fatalf("expected high drift ship to accelerate more gradually than grip ship: grip=%.3f drift=%.3f", gripShip.Vel.X, driftShip.Vel.X)
+	}
+
+	// 4. ReverseThrustPower boosts retrograde velocity when backing away
+	slowRev := &Unit{Angle: 0, ExtendedStats: models.DefaultSPAUnitExtendedStats()}
+	slowRev.ExtendedStats.ReverseThrustPower = 0.5
+	fastRev := &Unit{Angle: 0, ExtendedStats: models.DefaultSPAUnitExtendedStats()}
+	fastRev.ExtendedStats.ReverseThrustPower = 1.5
+	applyDecoupledThrust(slowRev, math.Pi, 4.0)
+	applyDecoupledThrust(fastRev, math.Pi, 4.0)
+	if math.Abs(fastRev.Vel.X) <= math.Abs(slowRev.Vel.X) {
+		t.Fatalf("expected higher ReverseThrustPower to produce faster retrograde thrust: fast=%.3f slow=%.3f", fastRev.Vel.X, slowRev.Vel.X)
+	}
+
+	// 5. BrakingThrustPower decelerates faster at station-keeping arrival
+	weakBrake := &Unit{Pos: Vec2{X: 100, Y: 100}, Vel: Vec2{X: 10, Y: 0}, ExtendedStats: models.DefaultSPAUnitExtendedStats()}
+	weakBrake.ExtendedStats.BrakingThrustPower = 0.5
+	strongBrake := &Unit{Pos: Vec2{X: 100, Y: 100}, Vel: Vec2{X: 10, Y: 0}, ExtendedStats: models.DefaultSPAUnitExtendedStats()}
+	strongBrake.ExtendedStats.BrakingThrustPower = 4.0
+	moveTowardsPointDecoupled(weakBrake, Vec2{X: 100, Y: 100}, 4.0, 20.0, true, nil)
+	moveTowardsPointDecoupled(strongBrake, Vec2{X: 100, Y: 100}, 4.0, 20.0, true, nil)
+	if strongBrake.Vel.X >= weakBrake.Vel.X {
+		t.Fatalf("expected higher BrakingThrustPower to decelerate faster: strong=%.3f weak=%.3f", strongBrake.Vel.X, weakBrake.Vel.X)
+	}
+}
+
 func BenchmarkFullFleet4AI60HzTick(b *testing.B) {
 	cfg := testConfig()
 	r := NewArenaRoom("bench-room", "pve", cfg)

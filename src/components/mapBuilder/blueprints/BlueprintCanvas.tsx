@@ -659,15 +659,16 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
 
           ctx.save();
           if (c.kind === 'nebula_blob') {
+            const cloudColor = c.color_hex || resColor;
             const ng = ctx.createRadialGradient(c.dx, c.dy, c.radius * 0.1, c.dx, c.dy, c.radius);
-            ng.addColorStop(0, `${resColor}66`);
-            ng.addColorStop(0.7, `${resColor}28`);
-            ng.addColorStop(1, `${resColor}00`);
+            ng.addColorStop(0, `${cloudColor}66`);
+            ng.addColorStop(0.7, `${cloudColor}28`);
+            ng.addColorStop(1, `${cloudColor}00`);
             ctx.fillStyle = ng;
             ctx.beginPath();
             ctx.arc(c.dx, c.dy, c.radius, 0, Math.PI * 2);
             ctx.fill();
-            ctx.strokeStyle = isSel ? '#ffffff' : `${resColor}99`;
+            ctx.strokeStyle = isSel ? '#ffffff' : `${cloudColor}99`;
             ctx.lineWidth = (isSel ? 2.5 : 1.2) / zoom;
             ctx.setLineDash([5 / zoom, 4 / zoom]);
             ctx.stroke();
@@ -682,6 +683,7 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
             ctx.lineWidth = (isSel ? 3 : 1.8) / zoom;
             ctx.stroke();
           } else if (c.kind === 'rift_field') {
+            const fieldColor = c.color_hex || '#38bdf8';
             const rg = ctx.createRadialGradient(
               c.dx,
               c.dy,
@@ -690,13 +692,13 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
               c.dy,
               c.radius
             );
-            rg.addColorStop(0, 'rgba(56,189,248,0.35)');
-            rg.addColorStop(1, 'rgba(56,189,248,0.03)');
+            rg.addColorStop(0, `${fieldColor}59`);
+            rg.addColorStop(1, `${fieldColor}08`);
             ctx.fillStyle = rg;
             ctx.beginPath();
             ctx.arc(c.dx, c.dy, c.radius, 0, Math.PI * 2);
             ctx.fill();
-            ctx.strokeStyle = isSel ? '#ffffff' : '#38bdf8';
+            ctx.strokeStyle = isSel ? '#ffffff' : fieldColor;
             ctx.lineWidth = (isSel ? 2.5 : 1.5) / zoom;
             ctx.stroke();
           } else if (c.kind === 'solid_core' || c.kind === 'rift_core' || c.kind === 'comet_core') {
@@ -709,7 +711,7 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
             ctx.stroke();
           } else {
             drawPolygonRock(ctx, c.dx, c.dy, c.radius, idx + 1);
-            ctx.fillStyle = c.is_node ? '#1e293b' : '#334155';
+            ctx.fillStyle = c.color_hex ? `${c.color_hex}55` : c.is_node ? '#1e293b' : '#334155';
             ctx.fill();
             ctx.strokeStyle = isSel
               ? '#ffffff'
@@ -717,7 +719,7 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
               ? resColor
               : isHov
               ? '#cbd5e1'
-              : '#64748b';
+              : c.color_hex || '#64748b';
             ctx.lineWidth = (isSel ? 3 : 1.8) / zoom;
             ctx.stroke();
           }

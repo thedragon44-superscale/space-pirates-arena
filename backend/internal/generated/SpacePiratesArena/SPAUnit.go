@@ -17,11 +17,19 @@ func GetRootAsSPAUnit(buf []byte, offset flatbuffers.UOffsetT) *SPAUnit {
 	return x
 }
 
+func FinishSPAUnitBuffer(builder *flatbuffers.Builder, offset flatbuffers.UOffsetT) {
+	builder.Finish(offset)
+}
+
 func GetSizePrefixedRootAsSPAUnit(buf []byte, offset flatbuffers.UOffsetT) *SPAUnit {
 	n := flatbuffers.GetUOffsetT(buf[offset+flatbuffers.SizeUint32:])
 	x := &SPAUnit{}
 	x.Init(buf, n+offset+flatbuffers.SizeUint32)
 	return x
+}
+
+func FinishSizePrefixedSPAUnitBuffer(builder *flatbuffers.Builder, offset flatbuffers.UOffsetT) {
+	builder.FinishSizePrefixed(offset)
 }
 
 func (rcv *SPAUnit) Init(buf []byte, i flatbuffers.UOffsetT) {

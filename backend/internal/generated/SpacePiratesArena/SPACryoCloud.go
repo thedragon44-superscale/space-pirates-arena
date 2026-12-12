@@ -17,11 +17,19 @@ func GetRootAsSPACryoCloud(buf []byte, offset flatbuffers.UOffsetT) *SPACryoClou
 	return x
 }
 
+func FinishSPACryoCloudBuffer(builder *flatbuffers.Builder, offset flatbuffers.UOffsetT) {
+	builder.Finish(offset)
+}
+
 func GetSizePrefixedRootAsSPACryoCloud(buf []byte, offset flatbuffers.UOffsetT) *SPACryoCloud {
 	n := flatbuffers.GetUOffsetT(buf[offset+flatbuffers.SizeUint32:])
 	x := &SPACryoCloud{}
 	x.Init(buf, n+offset+flatbuffers.SizeUint32)
 	return x
+}
+
+func FinishSizePrefixedSPACryoCloudBuffer(builder *flatbuffers.Builder, offset flatbuffers.UOffsetT) {
+	builder.FinishSizePrefixed(offset)
 }
 
 func (rcv *SPACryoCloud) Init(buf []byte, i flatbuffers.UOffsetT) {

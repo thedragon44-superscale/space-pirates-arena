@@ -1771,6 +1771,8 @@ func (r *ArenaRoom) spawnUnitLocked(
 		OptimalRange:      cfg.OptimalRange,
 		ProjType:          cfg.ProjType,
 		CanFire:           cfg.CanFire,
+		AblativeRemaining: math.Max(0, cfg.ExtendedStats.AblativePlatingDurability),
+		AmmoRemaining:     resolveInitialAmmo(cfg),
 		LastAttackerSeat:  -1,
 		CryoRadius:        cfg.CryoRadius,
 		CryoDuration:      int(math.Round(cfg.CryoDurationSeconds * TickRateHz)),
@@ -2145,10 +2147,31 @@ func (r *ArenaRoom) resolveSeparationLocked() {
 	}
 }
 
+func resolveInitialAmmo(cfg models.SPAUnitConfig) int {
+	if cfg.MaxAmmo > 0 {
+		return cfg.MaxAmmo
+	}
+	if cfg.ExtendedStats.InitialOrdnanceCapacity > 0 {
+		return cfg.ExtendedStats.InitialOrdnanceCapacity
+	}
+	return -1
+}
+
 func (r *ArenaRoom) stepWeaponsLocked() {
 	for _, u := range r.units {
 		if u.IsDestroyed || !u.CanFire {
 			continue
+		}
+		if u.ThermalCoolTicks > 0 {
+			u.ThermalCoolTicks--
+			u.IsFiring = false
+			if u.Cooldown > 0 {
+				u.Cooldown--
+			}
+			continue
+		}
+		if !u.IsFiring && u.SustainedFireTicks > 0 {
+			u.SustainedFireTicks--
 		}
 		if u.Cooldown > 0 {
 			u.Cooldown--
@@ -2157,30 +2180,85 @@ func (r *ArenaRoom) stepWeaponsLocked() {
 		if !u.IsFiring || u.ProjectileSpeed <= 0 {
 			continue
 		}
+		if u.AmmoRemaining == 0 {
+			u.IsFiring = false
+			continue
+		}
+		if u.ExtendedStats.FrontQuadrantWeaponInterlock && !u.UnifiedVitals && u.HullBase > 0 && u.Hull.Front <= u.HullBase*0.25 {
+			u.IsFiring = false
+			continue
+		}
+
 		u.Cooldown = u.MaxCooldown
+		if u.AmmoRemaining > 0 {
+			u.AmmoRemaining--
+		}
+		if u.ExtendedStats.DecloakOnActionFlag {
+			u.IsStealthed = false
+			delaySec := u.ExtendedStats.StealthRecoveryDelaySeconds
+			if delaySec <= 0 {
+				delaySec = 5.0
+			}
+			u.DecloakedUntilTick = r.tick + uint64(math.Round(delaySec*TickRateHz))
+		}
+		if u.ExtendedStats.SustainedFireLimitSeconds > 0 && u.ExtendedStats.BarrelCoolingDurationSeconds > 0 {
+			limitTicks := int(math.Round(u.ExtendedStats.SustainedFireLimitSeconds * TickRateHz))
+			coolTicks := int(math.Round(u.ExtendedStats.BarrelCoolingDurationSeconds * TickRateHz))
+			if limitTicks > 0 && coolTicks > 0 {
+				step := u.MaxCooldown
+				if step < 1 {
+					step = 1
+				}
+				u.SustainedFireTicks += step
+				if u.SustainedFireTicks >= limitTicks {
+					u.SustainedFireTicks = 0
+					u.ThermalCoolTicks = coolTicks
+				}
+			}
+		}
+
+		launchAngle := u.Angle
+		if u.ExtendedStats.WeaponDispersionBloom > 0 {
+			maxSpread := clampFloat(u.ExtendedStats.WeaponDispersionBloom*0.05, 0, 0.35)
+			launchAngle += (rand.Float64()*2.0 - 1.0) * maxSpread
+		}
+
+		var trackingTurn float64
+		var targetID string
+		if u.ExtendedStats.ProjectileTrackingCapability > 0 && u.CachedTargetID != "" {
+			trackingTurn = clampFloat(u.ExtendedStats.ProjectileTrackingCapability*0.03, 0, 0.12)
+			targetID = u.CachedTargetID
+		}
+
 		r.nextProjSeq++
 		muzzle := UnitHitboxRadius(u) * 0.9
 		life := 60
-		if u.ProjectileSpeed > 0 && u.ProjectileRange > 0 {
-			life = int(math.Ceil(u.ProjectileRange / u.ProjectileSpeed))
+		ballisticRange := u.ProjectileRange
+		if u.ExtendedStats.MaxRange > 0 && (ballisticRange <= 0 || u.ExtendedStats.MaxRange < ballisticRange) {
+			ballisticRange = u.ExtendedStats.MaxRange
 		}
-		start := Vec2{X: u.Pos.X + math.Cos(u.Angle)*muzzle, Y: u.Pos.Y + math.Sin(u.Angle)*muzzle}
+		if u.ProjectileSpeed > 0 && ballisticRange > 0 {
+			life = int(math.Ceil(ballisticRange / u.ProjectileSpeed))
+		}
+		start := Vec2{X: u.Pos.X + math.Cos(launchAngle)*muzzle, Y: u.Pos.Y + math.Sin(launchAngle)*muzzle}
 		r.projectiles = append(r.projectiles, &Projectile{
-			ID:            fmt.Sprintf("p%d", r.nextProjSeq),
-			OwnerID:       u.OwnerID,
-			ShooterUnitID: u.ID,
-			SeatIndex:     u.SeatIndex,
-			ProjType:      u.ProjType,
-			Pos:           start,
-			PrevPos:       start,
-			JustSpawned:   true,
-			Vel:               Vec2{X: math.Cos(u.Angle) * u.ProjectileSpeed, Y: math.Sin(u.Angle) * u.ProjectileSpeed},
+			ID:                fmt.Sprintf("p%d", r.nextProjSeq),
+			OwnerID:           u.OwnerID,
+			ShooterUnitID:     u.ID,
+			SeatIndex:         u.SeatIndex,
+			ProjType:          u.ProjType,
+			Pos:               start,
+			PrevPos:           start,
+			JustSpawned:       true,
+			Vel:               Vec2{X: math.Cos(launchAngle) * u.ProjectileSpeed, Y: math.Sin(launchAngle) * u.ProjectileSpeed},
 			Life:              life,
 			Damage:            u.DamagePerShot,
 			ShieldPenetration: u.ExtendedStats.ShieldPenetrationFactor,
+			TargetUnitID:      targetID,
+			TrackingTurnRate:  trackingTurn,
 			CryoRadius:        u.CryoRadius,
-			CryoDuration:  u.CryoDuration,
-			CryoSlow:      u.CryoSlow,
+			CryoDuration:      u.CryoDuration,
+			CryoSlow:          u.CryoSlow,
 		})
 	}
 }
@@ -2188,6 +2266,18 @@ func (r *ArenaRoom) stepWeaponsLocked() {
 func (r *ArenaRoom) stepProjectilesLocked() {
 	alive := r.projectiles[:0]
 	for _, p := range r.projectiles {
+		if p.TrackingTurnRate > 0 && p.TargetUnitID != "" {
+			if tgt, ok := r.units[p.TargetUnitID]; ok && !tgt.IsDestroyed && !tgt.IsStealthed && tgt.SeatIndex != p.SeatIndex {
+				spd := math.Hypot(p.Vel.X, p.Vel.Y)
+				if spd > 1e-4 {
+					curAngle := math.Atan2(p.Vel.Y, p.Vel.X)
+					desired := math.Atan2(tgt.Pos.Y-p.Pos.Y, tgt.Pos.X-p.Pos.X)
+					nextAngle := rotateTowards(curAngle, desired, p.TrackingTurnRate)
+					p.Vel.X = math.Cos(nextAngle) * spd
+					p.Vel.Y = math.Sin(nextAngle) * spd
+				}
+			}
+		}
 		p.PrevPos = p.Pos
 		p.Pos.X += p.Vel.X
 		p.Pos.Y += p.Vel.Y

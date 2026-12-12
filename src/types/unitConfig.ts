@@ -20,6 +20,9 @@ export interface UnitConfigConfigPayload {
   armorMitigation?: number;
   armorHardnessRating?: number;
   ablativePlatingDurability?: number;
+  asymmetricVulnerabilityEnabled?: boolean;
+  rearHullBoostScalingEnabled?: boolean;
+  subsystemVulnerabilityMask?: Record<string, unknown>;
 
   speed?: number;
   strafingSpeed?: number;
@@ -31,6 +34,7 @@ export interface UnitConfigConfigPayload {
   accelerationCurve?: number;
   brakingThrustPower?: number;
   inertialDamping?: number;
+  aftQuadrantPropulsionPenalty?: boolean;
 
   dps?: number;
   maxCooldown?: number;
@@ -45,6 +49,7 @@ export interface UnitConfigConfigPayload {
   weaponDispersionBloom?: number;
   projectileTrackingCapability?: number;
   shieldPenetrationFactor?: number;
+  frontQuadrantWeaponInterlock?: boolean;
   sustainedFireLimitSeconds?: number;
   barrelCoolingDurationSeconds?: number;
   burstSalvoCooldown?: number;
@@ -52,13 +57,15 @@ export interface UnitConfigConfigPayload {
   maxThermalCapacity?: number;
   thermalDissipationRate?: number;
   powerGridAllocationWeight?: number;
+  weaponPayloadType?: string;
+  payloadConfig?: Record<string, unknown>;
 
   radarCrossSection?: number;
   sensorResolutionTier?: number;
   jammingSusceptibility?: number;
   targetLockTime?: number;
   radarImmunityActive?: boolean;
-  shieldGatedStealthThreshold?: boolean;
+  shieldGatedStealthThreshold?: number;
   decloakOnActionFlag?: boolean;
   stealthRecoveryDelaySeconds?: number;
 
@@ -66,6 +73,8 @@ export interface UnitConfigConfigPayload {
   requiresReconTelemetry?: boolean;
   requiresAnchorDrone?: boolean;
   requiresReconAnchor?: boolean;
+  isStationaryAfterDeployment?: boolean;
+  isStationaryLandmarkBound?: boolean;
   portDockingBayStatus?: boolean;
   starboardDeploymentBayStatus?: boolean;
   salvageableUponDestruction?: boolean;
@@ -74,6 +83,8 @@ export interface UnitConfigConfigPayload {
   gravitonVortexDuration?: number;
   warpCanisterCapacity?: number;
   emergencyWarpEvacuationTarget?: boolean;
+  repairResourceRequirementMask?: Record<string, unknown>;
+  wreckageProfile?: Record<string, unknown>;
 }
 
 export interface UnitTemplateOverride {

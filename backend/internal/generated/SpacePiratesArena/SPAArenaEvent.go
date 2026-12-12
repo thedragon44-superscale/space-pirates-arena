@@ -17,11 +17,19 @@ func GetRootAsSPAArenaEvent(buf []byte, offset flatbuffers.UOffsetT) *SPAArenaEv
 	return x
 }
 
+func FinishSPAArenaEventBuffer(builder *flatbuffers.Builder, offset flatbuffers.UOffsetT) {
+	builder.Finish(offset)
+}
+
 func GetSizePrefixedRootAsSPAArenaEvent(buf []byte, offset flatbuffers.UOffsetT) *SPAArenaEvent {
 	n := flatbuffers.GetUOffsetT(buf[offset+flatbuffers.SizeUint32:])
 	x := &SPAArenaEvent{}
 	x.Init(buf, n+offset+flatbuffers.SizeUint32)
 	return x
+}
+
+func FinishSizePrefixedSPAArenaEventBuffer(builder *flatbuffers.Builder, offset flatbuffers.UOffsetT) {
+	builder.FinishSizePrefixed(offset)
 }
 
 func (rcv *SPAArenaEvent) Init(buf []byte, i flatbuffers.UOffsetT) {

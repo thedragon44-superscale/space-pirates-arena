@@ -10,6 +10,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { FloatingWindow } from '../../common/FloatingWindow';
+import { ColorSwatchPicker } from '../../common/color/ColorSwatchPicker';
 import { MapBuilderSelect, MapBuilderSelectItem } from '../MapBuilderSelect';
 import { COMPONENT_KIND_META, PLACEMENT_COMPONENT_OPTIONS } from './componentMeta';
 
@@ -122,12 +123,17 @@ export const ComponentsModal: React.FC<ComponentsModalProps> = ({
   }, [selected?.kind]);
 
   const placementMeta = COMPONENT_KIND_META[placementKind] || COMPONENT_KIND_META.solid_rock;
+  const selectedMeta = selected
+    ? COMPONENT_KIND_META[selected.kind] || COMPONENT_KIND_META.solid_rock
+    : null;
 
   const accentColor =
     selected && selected.is_node && selected.pinned_resource && resources[selected.pinned_resource]
       ? resources[selected.pinned_resource].colorHex
       : selected && selected.is_node
       ? TIER_COLORS[selected.slot_tier || 'any'] || '#facc15'
+      : selected && selectedMeta
+      ? selected.color_hex || selectedMeta.defaultColor
       : placementMeta.defaultColor;
 
   const inputClass =
@@ -293,6 +299,36 @@ export const ComponentsModal: React.FC<ComponentsModalProps> = ({
                   triggerClassName="border-sky-400/35"
                 />
               </div>
+
+              {/* Selected Component Color */}
+              {selectedMeta && (
+                <div className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-none bg-[#040814]/85 border border-white/10">
+                  <div className="flex flex-col gap-0.5 min-w-0">
+                    <Label className="text-[10px] font-mono text-slate-400 uppercase font-bold">
+                      Component Color
+                    </Label>
+                    <span className="text-[9px] font-sans text-slate-500 truncate">
+                      {selected.is_node
+                        ? 'Body tint (node core uses resource color)'
+                        : `Default: ${selectedMeta.defaultColor.toUpperCase()}`}
+                    </span>
+                  </div>
+                  <ColorSwatchPicker
+                    value={selected.color_hex || selectedMeta.defaultColor}
+                    onChange={(hex) => onPatchComponent({ color_hex: hex })}
+                    title={`Component #${selectedIndex + 1} Color`}
+                    ariaLabel={`Component #${selectedIndex + 1} color`}
+                    showHexLabel
+                    onReset={
+                      (selected.color_hex || selectedMeta.defaultColor).toLowerCase() !==
+                      selectedMeta.defaultColor.toLowerCase()
+                        ? () => onPatchComponent({ color_hex: selectedMeta.defaultColor })
+                        : undefined
+                    }
+                    resetLabel={`Reset (${selectedMeta.defaultColor.toUpperCase()})`}
+                  />
+                </div>
+              )}
 
               {/* Position & Radius */}
               <div className="grid grid-cols-3 gap-2">
