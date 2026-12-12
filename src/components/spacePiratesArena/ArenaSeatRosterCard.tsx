@@ -1,6 +1,6 @@
 // src/components/spacePiratesArena/ArenaSeatRosterCard.tsx
 // Minimal fixed-geometry Seat Strip & Soldier Select Modal (<Dialog>) for ArenaLobbyView.
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Plus, Star, X } from 'lucide-react';
 import { ARENA_SEAT_COLORS } from '../../config/arenaSeats';
 import {
@@ -75,6 +75,16 @@ export function getCharacterPortraitUrl(
     );
   }
   return '';
+}
+
+export function getCommanderPortraitUrl(
+  cmd: SPAAICommander | null | undefined,
+  matchedChar?: NarrativeCharacter | null
+): string {
+  if (cmd?.portraitPath?.trim()) {
+    return resolveNarrativeMediaUrl(cmd.portraitPath);
+  }
+  return getCharacterPortraitUrl(matchedChar);
 }
 
 export function matchCharacterForCommander(
@@ -160,6 +170,16 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
   onConfigureSeat,
 }) => {
   const [pickerSeatIndex, setPickerSeatIndex] = useState<number | null>(null);
+  const [brokenPortraitUrls, setBrokenPortraitUrls] = useState<Record<string, true>>({});
+
+  useEffect(() => {
+    setBrokenPortraitUrls({});
+  }, [loreAI]);
+
+  const markPortraitBroken = useCallback((url: string) => {
+    if (!url) return;
+    setBrokenPortraitUrls((prev) => (prev[url] ? prev : { ...prev, [url]: true }));
+  }, []);
 
   const availableSeats = useMemo(
     () => mapSeats.filter((s) => Boolean(s) && s.anchorAvailable),
@@ -201,7 +221,7 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
           .join(' · '),
         bio: cmd.bio || '',
         accentColor: cmd.navyAccentColor || '#38bdf8',
-        portraitUrl: getCharacterPortraitUrl(matchedChar),
+        portraitUrl: getCommanderPortraitUrl(cmd, matchedChar),
         characterId: matchedChar?.id ?? 0,
         commanderId: cmd.commanderId,
         commander: cmd,
@@ -434,7 +454,7 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
               (assignedCmd
                 ? matchCharacterForCommander(assignedCmd, narrativeCharacters)
                 : null);
-            const portraitUrl = getCharacterPortraitUrl(assignedChar);
+            const portraitUrl = getCommanderPortraitUrl(assignedCmd, assignedChar);
 
             const displayName = assignedCmd
               ? `${assignedCmd.rankAbbr ? `${assignedCmd.rankAbbr} ` : ''}${assignedCmd.name}`
@@ -502,10 +522,11 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
                   }
                 >
                   {/* Full-Bleed Portrait or Monogram Fallback */}
-                  {portraitUrl ? (
+                  {portraitUrl && !brokenPortraitUrls[portraitUrl] ? (
                     <img
                       src={portraitUrl}
                       alt={displayName}
+                      onError={() => markPortraitBroken(portraitUrl)}
                       className="w-full h-full object-cover object-top transition-transform duration-150 group-hover/seat:scale-105"
                       draggable={false}
                     />
@@ -706,10 +727,11 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
                           />
                         }
                       >
-                        {opt.portraitUrl ? (
+                        {opt.portraitUrl && !brokenPortraitUrls[opt.portraitUrl] ? (
                           <img
                             src={opt.portraitUrl}
                             alt={opt.displayName}
+                            onError={() => markPortraitBroken(opt.portraitUrl)}
                             className="w-full h-full object-cover object-top transition-transform duration-150 group-hover:scale-105"
                             draggable={false}
                           />

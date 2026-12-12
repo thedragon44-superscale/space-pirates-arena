@@ -6,6 +6,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Check,
+  ImageOff,
   Pause,
   Play,
   Plus,
@@ -21,7 +22,7 @@ import {
   adminDeleteNarrativeAsset,
   adminListNarrativeAssets,
 } from '../../../services/campaignAdminService';
-import { resolveNarrativeMediaUrl } from '../../../utils/mediaUrl';
+import { resolveNarrativeMediaUrl, withMediaRetryParam } from '../../../utils/mediaUrl';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -88,6 +89,8 @@ export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [showUpload, setShowUpload] = useState<boolean>(false);
   const [dimsById, setDimsById] = useState<Record<number, string>>({});
+  const [brokenById, setBrokenById] = useState<Record<number, string>>({});
+  const [retryNonceById, setRetryNonceById] = useState<Record<number, number>>({});
 
   // Conflict confirmation state when deleting a referenced asset
   const [deleteConflict, setDeleteConflict] = useState<{
@@ -130,6 +133,7 @@ export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
     try {
       const list = await adminListNarrativeAssets(category, query);
       setAssets(list);
+      setBrokenById({});
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to load narrative assets');
     } finally {
@@ -315,7 +319,7 @@ export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
 
         {/* Collapsible Batch Upload Dropzone */}
         {showUpload && (
-          <div className="shrink-0 px-5 py-3 bg-[#080f20] border-b border-white/[0.08]">
+          <div className="shrink-0 px-5 py-2 bg-[#080f20] border-b border-white/[0.08]">
             <AssetDropzone
               category={category}
               compact
@@ -401,7 +405,10 @@ export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3.5">
                 {assets.map((asset) => {
                   const selected = currentValue === asset.filePath;
-                  const url = resolveNarrativeMediaUrl(asset.filePath);
+                  const baseUrl = resolveNarrativeMediaUrl(asset.filePath);
+                  const retryNonce = retryNonceById[asset.id] || 0;
+                  const url = withMediaRetryParam(baseUrl, retryNonce);
+                  const brokenUrl = brokenById[asset.id];
                   return (
                     <div
                       key={asset.id}
@@ -409,49 +416,107 @@ export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
                         'group rounded-none overflow-hidden border-2 bg-[#050a18] flex flex-col transition-colors',
                         selected
                           ? 'border-emerald-400 shadow-[0_0_20px_rgba(52,211,153,0.22)]'
+                          : brokenUrl
+                          ? 'border-rose-400/55'
                           : 'border-white/10 hover:border-cyan-400/60'
                       )}
                     >
-                      <button
-                        type="button"
-                        onClick={() => {
-                          stopAudio();
-                          onSelect(asset);
-                          onClose();
-                        }}
-                        className={cn(
-                          'relative w-full overflow-hidden bg-black/50 cursor-pointer',
-                          category === 'backdrop' ? 'aspect-video' : 'aspect-[5/6]'
-                        )}
-                      >
-                        <img
-                          src={url}
-                          alt={asset.label}
-                          onLoad={(e) => {
-                            const img = e.currentTarget;
-                            if (img.naturalWidth > 0) {
-                              setDimsById((prev) => ({
+                      {brokenUrl ? (
+                        <div
+                          className={cn(
+                            'relative w-full overflow-hidden bg-rose-950/35 border-b border-rose-400/30 p-3 flex flex-col items-center justify-center text-center gap-1.5',
+                            category === 'backdrop' ? 'aspect-video' : 'aspect-[5/6]'
+                          )}
+                        >
+                          <ImageOff className="size-6 text-rose-300 shrink-0" />
+                          <div className="font-display text-[11px] font-bold uppercase tracking-wider text-rose-200">
+                            Image Failed to Load
+                          </div>
+                          <div
+                            title={brokenUrl}
+                            className="w-full text-[9px] font-mono text-rose-200/80 break-all line-clamp-2 px-1"
+                          >
+                            {brokenUrl}
+                          </div>
+                          <Button
+                            type="button"
+                            size="xs"
+                            variant="outline"
+                            onClick={() => {
+                              setBrokenById((prev) => {
+                                const next = { ...prev };
+                                delete next[asset.id];
+                                return next;
+                              });
+                              setRetryNonceById((prev) => ({
                                 ...prev,
-                                [asset.id]: `${img.naturalWidth}×${img.naturalHeight}`,
+                                [asset.id]: (prev[asset.id] || 0) + 1,
                               }));
-                            }
+                            }}
+                            className="mt-1 h-6 px-2.5 bg-rose-500/20 hover:bg-rose-500/35 border-rose-400/50 text-rose-100 font-mono text-[10px] uppercase cursor-pointer"
+                          >
+                            <RefreshCw className="size-2.5" />
+                            <span>Retry</span>
+                          </Button>
+                          {selected && (
+                            <Badge className="absolute top-2 left-2 h-5 px-2 bg-emerald-500 text-slate-950 text-[9px] font-mono font-bold uppercase gap-1">
+                              <Check className="size-2.5" />
+                              <span>Assigned</span>
+                            </Badge>
+                          )}
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            stopAudio();
+                            onSelect(asset);
+                            onClose();
                           }}
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                        />
-                        {selected && (
-                          <Badge className="absolute top-2 left-2 h-5 px-2 bg-emerald-500 text-slate-950 text-[9px] font-mono font-bold uppercase gap-1">
-                            <Check className="size-2.5" />
-                            <span>Assigned</span>
-                          </Badge>
-                        )}
-                      </button>
+                          className={cn(
+                            'relative w-full overflow-hidden bg-black/50 cursor-pointer',
+                            category === 'backdrop' ? 'aspect-video' : 'aspect-[5/6]'
+                          )}
+                        >
+                          <img
+                            src={url}
+                            alt={asset.label}
+                            onLoad={(e) => {
+                              const img = e.currentTarget;
+                              if (img.naturalWidth > 0) {
+                                setDimsById((prev) => ({
+                                  ...prev,
+                                  [asset.id]: `${img.naturalWidth}×${img.naturalHeight}`,
+                                }));
+                              }
+                            }}
+                            onError={() => {
+                              setBrokenById((prev) => ({
+                                ...prev,
+                                [asset.id]: baseUrl || asset.filePath,
+                              }));
+                            }}
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                          />
+                          {selected && (
+                            <Badge className="absolute top-2 left-2 h-5 px-2 bg-emerald-500 text-slate-950 text-[9px] font-mono font-bold uppercase gap-1">
+                              <Check className="size-2.5" />
+                              <span>Assigned</span>
+                            </Badge>
+                          )}
+                        </button>
+                      )}
 
                       <div className="p-2.5 flex flex-col gap-1.5">
                         <div className="font-display text-xs font-bold uppercase text-white truncate">
                           {asset.label}
                         </div>
                         <div className="flex items-center justify-between text-[10px] font-mono text-slate-400 tabular-nums">
-                          <span>{dimsById[asset.id] || asset.mimeType.replace('image/', '')}</span>
+                          <span className={brokenUrl ? 'text-rose-300 font-bold uppercase' : undefined}>
+                            {brokenUrl
+                              ? 'Load Error'
+                              : dimsById[asset.id] || asset.mimeType.replace('image/', '')}
+                          </span>
                           <span>{formatBytes(asset.fileSizeBytes)}</span>
                         </div>
                         {asset.tags.length > 0 && (

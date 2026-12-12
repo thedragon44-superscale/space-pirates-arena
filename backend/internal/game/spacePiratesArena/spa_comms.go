@@ -44,6 +44,7 @@ type BarkArbiter struct {
 	cmdToCharID     map[int]int
 	charToCmdID     map[int]int
 	cmdToFactionID  map[int]int
+	cmdsByID        map[int]models.SPAAICommander
 	defaultAllyChar *models.NarrativeCharacter
 
 	// Per-match dynamic cooldown & once_per_match state
@@ -68,6 +69,7 @@ func NewBarkArbiter(
 		cmdToCharID:       make(map[int]int, len(commanders)),
 		charToCmdID:       make(map[int]int, len(characters)),
 		cmdToFactionID:    make(map[int]int, len(commanders)),
+		cmdsByID:          make(map[int]models.SPAAICommander, len(commanders)),
 		lastCommanderTick: make(map[int]uint64),
 		lastBarkTick:      make(map[int]uint64),
 		firedOnce:         make(map[int]bool),
@@ -89,6 +91,7 @@ func NewBarkArbiter(
 
 	// Link AI commanders to matching NarrativeCharacters by name / slug / faction
 	for _, cmd := range commanders {
+		a.cmdsByID[cmd.CommanderID] = cmd
 		if cmd.NationID > 0 {
 			a.cmdToFactionID[cmd.CommanderID] = cmd.NationID
 		}
@@ -291,6 +294,19 @@ func (a *BarkArbiter) EvaluateForIdentity(
 		a.firedOnce[chosen.ID] = true
 	}
 
+	// Resolve active commander record (if any) for decoupled Lore portrait fallback
+	resolvedCmdID := commanderID
+	if chosen.CommanderID != nil {
+		resolvedCmdID = *chosen.CommanderID
+	}
+	var matchedCmd *models.SPAAICommander
+	if resolvedCmdID > 0 {
+		if c, ok := a.cmdsByID[resolvedCmdID]; ok {
+			cp := c
+			matchedCmd = &cp
+		}
+	}
+
 	// Resolve character metadata (name, frame_style, expression portrait sprite)
 	side := "ally"
 	var ch *models.NarrativeCharacter
@@ -324,16 +340,21 @@ func (a *BarkArbiter) EvaluateForIdentity(
 			side = "enemy"
 			ch = explicitChar
 		}
-		if ch == nil && chosen.FactionID != nil {
+		// Prefer decoupled Lore commander portrait over generic faction/ally fallback
+		if ch == nil && matchedCmd != nil && matchedCmd.PortraitPath != "" {
 			side = "enemy"
-			if found, ok := a.charsByFaction[*chosen.FactionID]; ok {
-				cp := found
-				ch = &cp
+		} else {
+			if ch == nil && chosen.FactionID != nil {
+				side = "enemy"
+				if found, ok := a.charsByFaction[*chosen.FactionID]; ok {
+					cp := found
+					ch = &cp
+				}
 			}
-		}
-		if ch == nil && a.defaultAllyChar != nil {
-			side = "ally"
-			ch = a.defaultAllyChar
+			if ch == nil && a.defaultAllyChar != nil {
+				side = "ally"
+				ch = a.defaultAllyChar
+			}
 		}
 	}
 
@@ -352,6 +373,12 @@ func (a *BarkArbiter) EvaluateForIdentity(
 		ev.CharacterName = ch.Name
 		ev.FrameStyle = ch.FrameStyle
 		ev.PortraitPath, ev.FramingJSON = resolveCharacterPortraitAndFraming(*ch, chosen.ExpressionTag)
+		if ev.PortraitPath == "" && matchedCmd != nil && matchedCmd.PortraitPath != "" {
+			ev.PortraitPath = matchedCmd.PortraitPath
+		}
+	} else if matchedCmd != nil {
+		ev.CharacterName = matchedCmd.DisplayLabel()
+		ev.PortraitPath = matchedCmd.PortraitPath
 	}
 	return ev, true
 }

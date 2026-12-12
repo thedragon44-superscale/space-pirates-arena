@@ -6,8 +6,10 @@ import {
   FlipHorizontal2,
   FolderOpen,
   Image as ImageIcon,
+  ImageOff,
   Plus,
   Radio,
+  RefreshCw,
   RotateCcw,
   Save,
   Trash2,
@@ -31,7 +33,7 @@ import {
   SpriteFraming,
 } from '../../../services/campaignService';
 import { LoreNation } from '../../../services/spaService';
-import { resolveNarrativeMediaUrl } from '../../../utils/mediaUrl';
+import { resolveNarrativeMediaUrl, withMediaRetryParam } from '../../../utils/mediaUrl';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -121,6 +123,19 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
   const [framingTab, setFramingTab] = useState<'comms' | 'stage'>('comms');
   const [pickerOpen, setPickerOpen] = useState<'portrait' | 'voice' | null>(null);
   const [voiceAssets, setVoiceAssets] = useState<NarrativeAsset[]>([]);
+  const [brokenImgByKey, setBrokenImgByKey] = useState<Record<string, string>>({});
+  const [imgRetryByKey, setImgRetryByKey] = useState<Record<string, number>>({});
+  const [previewImgErrorUrl, setPreviewImgErrorUrl] = useState<string | null>(null);
+  const [previewRetryNonce, setPreviewRetryNonce] = useState<number>(0);
+
+  useEffect(() => {
+    setPreviewImgErrorUrl(null);
+    setPreviewRetryNonce(0);
+  }, [exprPath]);
+
+  useEffect(() => {
+    setBrokenImgByKey({});
+  }, [snapshot.characters]);
 
   const loadVoiceAssets = useCallback(async () => {
     try {
@@ -316,6 +331,8 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
               const theme = getFactionTheme(c.frameStyle);
               const active = c.id === selectedCharId;
               const thumb = resolvePortraitPath(c, 'neutral');
+              const rosterKey = `char-${c.id}`;
+              const rosterBroken = Boolean(brokenImgByKey[rosterKey]);
               return (
                 <button
                   key={c.id}
@@ -331,10 +348,26 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
                   <div
                     className={cn(
                       'w-11 h-12 rounded-none overflow-hidden border shrink-0 bg-[#040814]',
-                      theme.borderClass
+                      rosterBroken ? 'border-rose-400/60 bg-rose-950/35' : theme.borderClass
                     )}
                   >
-                    {thumb && <img src={thumb} alt={c.name} className="w-full h-full object-cover" />}
+                    {thumb && !rosterBroken ? (
+                      <img
+                        src={thumb}
+                        alt={c.name}
+                        onError={() =>
+                          setBrokenImgByKey((prev) => ({ ...prev, [rosterKey]: thumb }))
+                        }
+                        className="w-full h-full object-cover"
+                      />
+                    ) : rosterBroken ? (
+                      <div
+                        title={`Image failed to load: ${brokenImgByKey[rosterKey]}`}
+                        className="w-full h-full flex items-center justify-center text-rose-300"
+                      >
+                        <ImageOff className="size-4" />
+                      </div>
+                    ) : null}
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="font-display text-sm font-bold uppercase text-white truncate">
@@ -475,6 +508,10 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
                   ex.framingJson?.stage
                 );
                 const framed = hasCustomFraming(ex.framingJson);
+                const exprKey = `expr-${ex.id}`;
+                const exprBaseUrl = resolveNarrativeMediaUrl(ex.spritePath);
+                const exprSrc = withMediaRetryParam(exprBaseUrl, imgRetryByKey[exprKey] || 0);
+                const exprBrokenUrl = brokenImgByKey[exprKey];
                 return (
                   <div
                     key={ex.id}
@@ -483,18 +520,60 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
                       'rounded-none border p-2 flex flex-col gap-1.5 cursor-pointer transition-colors',
                       isEditing
                         ? 'bg-emerald-500/12 border-emerald-400/75'
+                        : exprBrokenUrl
+                        ? 'bg-[#040814]/88 border-rose-400/50'
                         : 'bg-[#040814]/88 border-white/10 hover:border-white/25'
                     )}
                   >
                     <div className="relative aspect-[5/6] rounded-none overflow-hidden bg-black/40 border border-white/5">
-                      {ex.spritePath && (
+                      {ex.spritePath && exprBrokenUrl ? (
+                        <div className="w-full h-full bg-rose-950/35 p-2 flex flex-col items-center justify-center text-center gap-1">
+                          <ImageOff className="size-4 text-rose-300 shrink-0" />
+                          <span className="font-mono text-[9px] font-bold uppercase text-rose-200">
+                            Load Failed
+                          </span>
+                          <span
+                            title={exprBrokenUrl}
+                            className="w-full font-mono text-[8px] text-rose-200/80 truncate"
+                          >
+                            {exprBrokenUrl}
+                          </span>
+                          <Button
+                            type="button"
+                            size="xs"
+                            variant="outline"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setBrokenImgByKey((prev) => {
+                                const next = { ...prev };
+                                delete next[exprKey];
+                                return next;
+                              });
+                              setImgRetryByKey((prev) => ({
+                                ...prev,
+                                [exprKey]: (prev[exprKey] || 0) + 1,
+                              }));
+                            }}
+                            className="mt-0.5 h-5 px-1.5 bg-rose-500/20 hover:bg-rose-500/35 border-rose-400/50 text-rose-100 font-mono text-[9px] uppercase cursor-pointer"
+                          >
+                            <RefreshCw className="size-2.5" />
+                            <span>Retry</span>
+                          </Button>
+                        </div>
+                      ) : ex.spritePath ? (
                         <img
-                          src={resolveNarrativeMediaUrl(ex.spritePath)}
+                          src={exprSrc}
                           alt={ex.expressionTag}
+                          onError={() =>
+                            setBrokenImgByKey((prev) => ({
+                              ...prev,
+                              [exprKey]: exprBaseUrl || ex.spritePath,
+                            }))
+                          }
                           style={buildSpriteTransformStyle(thumbFraming)}
                           className="w-full h-full object-cover object-top"
                         />
-                      )}
+                      ) : null}
                       {framed && (
                         <Badge
                           variant="outline"
@@ -623,76 +702,132 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
 
               <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
                 {/* Live Side-by-Side Previews */}
-                <div className="md:col-span-5 flex items-end justify-center gap-3 p-2.5 rounded-none bg-black/45 border border-white/10">
-                  {/* Comms-HUD Corner Window Mockup */}
-                  <button
-                    type="button"
-                    onClick={() => setFramingTab('comms')}
-                    className={cn(
-                      'flex flex-col items-center gap-1 p-1.5 rounded-none border transition-colors cursor-pointer',
-                      framingTab === 'comms'
-                        ? 'border-emerald-400/80 bg-emerald-500/10'
-                        : 'border-white/10 bg-white/[0.02] hover:border-white/25'
-                    )}
-                  >
-                    <div
+                <div className="md:col-span-5 flex flex-col gap-2">
+                  <div className="flex items-end justify-center gap-3 p-2.5 rounded-none bg-black/45 border border-white/10">
+                    {/* Comms-HUD Corner Window Mockup */}
+                    <button
+                      type="button"
+                      onClick={() => setFramingTab('comms')}
                       className={cn(
-                        'w-16 h-20 rounded-none overflow-hidden border bg-[#060c1a]',
-                        getFactionTheme(frameStyle).borderClass
+                        'flex flex-col items-center gap-1 p-1.5 rounded-none border transition-colors cursor-pointer',
+                        framingTab === 'comms'
+                          ? 'border-emerald-400/80 bg-emerald-500/10'
+                          : 'border-white/10 bg-white/[0.02] hover:border-white/25'
                       )}
                     >
-                      {exprPath ? (
-                        <img
-                          src={resolveNarrativeMediaUrl(exprPath)}
-                          alt="Comms-HUD framing preview"
-                          style={buildSpriteTransformStyle(commsFraming)}
-                          className="w-full h-full object-cover object-top"
-                        />
-                      ) : (
-                        <div className="w-full h-full flex items-center justify-center text-[9px] font-mono text-slate-500">
-                          HUD
-                        </div>
-                      )}
-                    </div>
-                    <span className="text-[9px] font-mono uppercase text-emerald-200">
-                      Comms-HUD
-                    </span>
-                  </button>
+                      <div
+                        className={cn(
+                          'w-16 h-20 rounded-none overflow-hidden border bg-[#060c1a]',
+                          previewImgErrorUrl
+                            ? 'border-rose-400/70 bg-rose-950/35'
+                            : getFactionTheme(frameStyle).borderClass
+                        )}
+                      >
+                        {exprPath && previewImgErrorUrl ? (
+                          <div className="w-full h-full flex flex-col items-center justify-center gap-0.5 text-rose-300">
+                            <ImageOff className="size-4" />
+                            <span className="text-[8px] font-mono uppercase">Error</span>
+                          </div>
+                        ) : exprPath ? (
+                          <img
+                            src={withMediaRetryParam(
+                              resolveNarrativeMediaUrl(exprPath),
+                              previewRetryNonce
+                            )}
+                            alt="Comms-HUD framing preview"
+                            onError={() =>
+                              setPreviewImgErrorUrl(resolveNarrativeMediaUrl(exprPath) || exprPath)
+                            }
+                            style={buildSpriteTransformStyle(commsFraming)}
+                            className="w-full h-full object-cover object-top"
+                          />
+                        ) : (
+                          <div className="w-full h-full flex items-center justify-center text-[9px] font-mono text-slate-500">
+                            HUD
+                          </div>
+                        )}
+                      </div>
+                      <span className="text-[9px] font-mono uppercase text-emerald-200">
+                        Comms-HUD
+                      </span>
+                    </button>
 
-                  {/* Full-Stage Cutscene Frame Mockup */}
-                  <button
-                    type="button"
-                    onClick={() => setFramingTab('stage')}
-                    className={cn(
-                      'flex flex-col items-center gap-1 p-1.5 rounded-none border transition-colors cursor-pointer',
-                      framingTab === 'stage'
-                        ? 'border-cyan-400/80 bg-cyan-500/10'
-                        : 'border-white/10 bg-white/[0.02] hover:border-white/25'
-                    )}
-                  >
-                    <div
+                    {/* Full-Stage Cutscene Frame Mockup */}
+                    <button
+                      type="button"
+                      onClick={() => setFramingTab('stage')}
                       className={cn(
-                        'w-28 h-36 rounded-none overflow-hidden border bg-[#060c1a]',
-                        getFactionTheme(frameStyle).borderClass
+                        'flex flex-col items-center gap-1 p-1.5 rounded-none border transition-colors cursor-pointer',
+                        framingTab === 'stage'
+                          ? 'border-cyan-400/80 bg-cyan-500/10'
+                          : 'border-white/10 bg-white/[0.02] hover:border-white/25'
                       )}
                     >
-                      {exprPath ? (
-                        <img
-                          src={resolveNarrativeMediaUrl(exprPath)}
-                          alt="Full-Stage framing preview"
-                          style={buildSpriteTransformStyle(stageFraming)}
-                          className="w-full h-full object-cover object-top"
-                        />
-                      ) : (
-                        <div className="w-full h-full flex items-center justify-center text-[9px] font-mono text-slate-500">
-                          STAGE
+                      <div
+                        className={cn(
+                          'w-28 h-36 rounded-none overflow-hidden border bg-[#060c1a]',
+                          previewImgErrorUrl
+                            ? 'border-rose-400/70 bg-rose-950/35'
+                            : getFactionTheme(frameStyle).borderClass
+                        )}
+                      >
+                        {exprPath && previewImgErrorUrl ? (
+                          <div className="w-full h-full p-2 flex flex-col items-center justify-center text-center gap-1 text-rose-300">
+                            <ImageOff className="size-5" />
+                            <span className="text-[9px] font-mono font-bold uppercase text-rose-200">
+                              Load Failed
+                            </span>
+                          </div>
+                        ) : exprPath ? (
+                          <img
+                            src={withMediaRetryParam(
+                              resolveNarrativeMediaUrl(exprPath),
+                              previewRetryNonce
+                            )}
+                            alt="Full-Stage framing preview"
+                            onError={() =>
+                              setPreviewImgErrorUrl(resolveNarrativeMediaUrl(exprPath) || exprPath)
+                            }
+                            style={buildSpriteTransformStyle(stageFraming)}
+                            className="w-full h-full object-cover object-top"
+                          />
+                        ) : (
+                          <div className="w-full h-full flex items-center justify-center text-[9px] font-mono text-slate-500">
+                            STAGE
+                          </div>
+                        )}
+                      </div>
+                      <span className="text-[9px] font-mono uppercase text-cyan-200">
+                        Full-Stage
+                      </span>
+                    </button>
+                  </div>
+
+                  {previewImgErrorUrl && (
+                    <div className="p-2 rounded-none bg-rose-500/14 border border-rose-400/45 flex items-center justify-between gap-2 text-[10px] font-mono text-rose-200">
+                      <div className="min-w-0 flex-1">
+                        <div className="font-bold uppercase text-[9px] text-rose-300">
+                          Portrait Image Failed to Load
                         </div>
-                      )}
+                        <div title={previewImgErrorUrl} className="truncate text-[9px] text-rose-200/85">
+                          {previewImgErrorUrl}
+                        </div>
+                      </div>
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="outline"
+                        onClick={() => {
+                          setPreviewImgErrorUrl(null);
+                          setPreviewRetryNonce((n) => n + 1);
+                        }}
+                        className="h-6 px-2 bg-rose-500/20 hover:bg-rose-500/35 border-rose-400/50 text-rose-100 font-mono text-[9px] uppercase shrink-0 cursor-pointer"
+                      >
+                        <RefreshCw className="size-2.5" />
+                        <span>Retry</span>
+                      </Button>
                     </div>
-                    <span className="text-[9px] font-mono uppercase text-cyan-200">
-                      Full-Stage
-                    </span>
-                  </button>
+                  )}
                 </div>
 
                 {/* Sliders + Presets */}

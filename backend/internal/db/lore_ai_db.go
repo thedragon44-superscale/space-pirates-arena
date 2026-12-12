@@ -163,7 +163,7 @@ func LoadLoreAICache() error {
 	// 5. AI Naval Commanders (joined with Rank, Navy, Nation, Planet)
 	cRows, err := Conn.Query(`
 		SELECT
-			c.commander_id, c.navy_id, c.rank_id, c.name, c.callsign, c.bio,
+			c.commander_id, c.navy_id, c.rank_id, c.name, c.callsign, c.bio, COALESCE(c.portrait_path, ''),
 			c.individual_units, c.squads, c.deploy_profile, COALESCE(c.flagship_nav_config, '{}'::jsonb), c.is_enabled,
 			c.created_at, c.updated_at,
 			r.rank_order, r.title, r.abbreviation,
@@ -187,7 +187,7 @@ func LoadLoreAICache() error {
 		var c models.SPAAICommander
 		var indivRaw, squadsRaw, profileRaw, navRaw []byte
 		if err := cRows.Scan(
-			&c.CommanderID, &c.NavyID, &c.RankID, &c.Name, &c.Callsign, &c.Bio,
+			&c.CommanderID, &c.NavyID, &c.RankID, &c.Name, &c.Callsign, &c.Bio, &c.PortraitPath,
 			&indivRaw, &squadsRaw, &profileRaw, &navRaw, &c.IsEnabled,
 			&c.CreatedAt, &c.UpdatedAt,
 			&c.RankOrder, &c.RankTitle, &c.RankAbbr,
@@ -529,6 +529,21 @@ func validateAndNormalizeAICommander(c *models.SPAAICommander) error {
 	}
 	c.Callsign = strings.TrimSpace(c.Callsign)
 	c.Bio = strings.TrimSpace(c.Bio)
+	c.PortraitPath = strings.TrimSpace(c.PortraitPath)
+	if c.PortraitPath != "" {
+		if len(c.PortraitPath) > 300 {
+			return errors.New("portraitPath exceeds 300 characters")
+		}
+		if strings.Contains(c.PortraitPath, "..") {
+			return errors.New("portraitPath cannot contain path traversal segments")
+		}
+		if !strings.HasPrefix(c.PortraitPath, "/assets/narrative/") &&
+			!strings.HasPrefix(c.PortraitPath, "/portraits/") &&
+			!strings.HasPrefix(c.PortraitPath, "http://") &&
+			!strings.HasPrefix(c.PortraitPath, "https://") {
+			return errors.New("portraitPath must start with /assets/narrative/, /portraits/, http://, or https://")
+		}
+	}
 
 	snap := SnapshotSPAConfig()
 
@@ -626,25 +641,25 @@ func UpsertSPAAICommander(c *models.SPAAICommander) (int, error) {
 	if c.CommanderID > 0 {
 		err = Conn.QueryRow(`
 			UPDATE spa_ai_commanders
-			SET navy_id = $1, rank_id = $2, name = $3, callsign = $4, bio = $5,
-			    individual_units = $6, squads = $7, deploy_profile = $8,
-			    flagship_nav_config = $9, is_enabled = $10, updated_at = NOW()
-			WHERE commander_id = $11
+			SET navy_id = $1, rank_id = $2, name = $3, callsign = $4, bio = $5, portrait_path = $6,
+			    individual_units = $7, squads = $8, deploy_profile = $9,
+			    flagship_nav_config = $10, is_enabled = $11, updated_at = NOW()
+			WHERE commander_id = $12
 			RETURNING commander_id
 		`,
-			c.NavyID, c.RankID, c.Name, c.Callsign, c.Bio,
+			c.NavyID, c.RankID, c.Name, c.Callsign, c.Bio, c.PortraitPath,
 			indivJSON, squadsJSON, profileJSON, navJSON,
 			c.IsEnabled, c.CommanderID,
 		).Scan(&id)
 	} else {
 		err = Conn.QueryRow(`
 			INSERT INTO spa_ai_commanders (
-				navy_id, rank_id, name, callsign, bio,
+				navy_id, rank_id, name, callsign, bio, portrait_path,
 				individual_units, squads, deploy_profile, flagship_nav_config, is_enabled, updated_at
-			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,NOW())
+			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,NOW())
 			RETURNING commander_id
 		`,
-			c.NavyID, c.RankID, c.Name, c.Callsign, c.Bio,
+			c.NavyID, c.RankID, c.Name, c.Callsign, c.Bio, c.PortraitPath,
 			indivJSON, squadsJSON, profileJSON, navJSON, c.IsEnabled,
 		).Scan(&id)
 	}

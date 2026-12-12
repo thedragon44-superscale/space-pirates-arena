@@ -1,7 +1,7 @@
 // src/components/admin/campaign/AssetDropzone.tsx
 // Admin-only drag-and-drop & click-to-browse batch media uploader scoped to a NarrativeAssetCategory.
 import React, { useRef, useState } from 'react';
-import { Check, UploadCloud, X } from 'lucide-react';
+import { Check, Tag, UploadCloud, X } from 'lucide-react';
 import {
   NarrativeAsset,
   NarrativeAssetCategory,
@@ -71,6 +71,7 @@ export const AssetDropzone: React.FC<AssetDropzoneProps> = ({
   const [dragging, setDragging] = useState<boolean>(false);
   const [tagsInput, setTagsInput] = useState<string>(defaultTags.join(', '));
   const [labelOverride, setLabelOverride] = useState<string>('');
+  const [showMeta, setShowMeta] = useState<boolean>(!compact);
   const [queue, setQueue] = useState<UploadItemState[]>([]);
   const [busy, setBusy] = useState<boolean>(false);
 
@@ -138,7 +139,7 @@ export const AssetDropzone: React.FC<AssetDropzoneProps> = ({
   };
 
   return (
-    <div className="flex flex-col gap-2">
+    <div className={cn('flex flex-col', compact ? 'gap-1.5' : 'gap-2')}>
       <div
         onDragOver={(e) => {
           e.preventDefault();
@@ -160,10 +161,12 @@ export const AssetDropzone: React.FC<AssetDropzoneProps> = ({
         }}
         onClick={() => inputRef.current?.click()}
         className={cn(
-          'rounded-none border-2 border-dashed transition-colors cursor-pointer flex flex-col items-center justify-center text-center gap-1',
-          compact ? 'px-3 py-3' : 'px-5 py-5',
+          'rounded-none border-dashed transition-colors cursor-pointer',
+          compact
+            ? 'border px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2 text-left'
+            : 'border-2 px-4 py-3 flex flex-col items-center justify-center text-center gap-1',
           dragging
-            ? 'bg-emerald-500/15 border-emerald-400 shadow-[0_0_24px_rgba(52,211,153,0.2)]'
+            ? 'bg-emerald-500/15 border-emerald-400 shadow-[0_0_20px_rgba(52,211,153,0.2)]'
             : 'bg-[#040814]/88 border-white/15 hover:border-cyan-400/55 hover:bg-[#081024]/90'
         )}
       >
@@ -179,45 +182,91 @@ export const AssetDropzone: React.FC<AssetDropzoneProps> = ({
             }
           }}
         />
-        <UploadCloud className={cn('size-5', dragging ? 'text-emerald-300' : 'text-cyan-300')} />
-        <div className="font-display text-xs font-bold uppercase tracking-wider text-cyan-200">
-          {busy
-            ? `Uploading ${spec.title}...`
-            : dragging
-            ? `Release to Upload ${spec.title}`
-            : `Drop ${spec.title} Here or Click to Browse`}
-        </div>
-        <div className="text-[10px] font-mono text-slate-400">{spec.hint}</div>
+
+        {compact ? (
+          <>
+            <div className="flex items-center gap-2 min-w-0">
+              <UploadCloud
+                className={cn('size-4 shrink-0', dragging ? 'text-emerald-300' : 'text-cyan-300')}
+              />
+              <span className="font-display text-[11px] font-bold uppercase tracking-wider text-cyan-200 truncate">
+                {busy
+                  ? `Uploading ${spec.title}...`
+                  : dragging
+                  ? `Drop to Upload ${spec.title}`
+                  : `Drop ${spec.title} or Click to Browse`}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0 ml-auto">
+              <span className="text-[10px] font-mono text-slate-400 hidden sm:inline">
+                {spec.hint}
+              </span>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setShowMeta((v) => !v);
+                }}
+                aria-expanded={showMeta}
+                title="Toggle optional label and tags fields"
+                className={cn(
+                  'inline-flex items-center gap-1 h-5 px-1.5 rounded-none border text-[9px] font-mono uppercase transition-colors cursor-pointer',
+                  showMeta
+                    ? 'bg-cyan-500/20 border-cyan-400/50 text-cyan-200'
+                    : 'bg-white/[0.04] hover:bg-white/[0.1] border-white/12 text-slate-400 hover:text-slate-200'
+                )}
+              >
+                <Tag className="size-2.5" />
+                <span>{showMeta ? 'Hide Meta' : 'Label / Tags'}</span>
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <UploadCloud className={cn('size-4', dragging ? 'text-emerald-300' : 'text-cyan-300')} />
+            <div className="font-display text-xs font-bold uppercase tracking-wider text-cyan-200">
+              {busy
+                ? `Uploading ${spec.title}...`
+                : dragging
+                ? `Release to Upload ${spec.title}`
+                : `Drop ${spec.title} Here or Click to Browse`}
+            </div>
+            <div className="text-[10px] font-mono text-slate-400">{spec.hint}</div>
+          </>
+        )}
       </div>
 
       {/* Optional Label & Tags Metadata Row */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-        <Input
-          type="text"
-          value={labelOverride}
-          onChange={(e) => setLabelOverride(e.target.value)}
-          placeholder="Optional label (auto-fills from filename on batch drop)"
-          aria-label="Optional upload label"
-          className="h-7 px-2.5 bg-[#040814]/95 border-white/12 focus-visible:border-cyan-400/70 text-[11px] text-slate-200"
-        />
-        <Input
-          type="text"
-          value={tagsInput}
-          onChange={(e) => setTagsInput(e.target.value)}
-          placeholder="Optional tags (comma-separated, e.g. vesper, boss, briefing)"
-          aria-label="Optional upload tags"
-          className="h-7 px-2.5 bg-[#040814]/95 border-white/12 focus-visible:border-cyan-400/70 text-[11px] font-mono text-slate-200"
-        />
-      </div>
+      {showMeta && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+          <Input
+            type="text"
+            value={labelOverride}
+            onChange={(e) => setLabelOverride(e.target.value)}
+            placeholder="Optional label (auto-fills from filename)"
+            aria-label="Optional upload label"
+            className="h-6 px-2 bg-[#040814]/95 border-white/12 focus-visible:border-cyan-400/70 text-[10px] text-slate-200"
+          />
+          <Input
+            type="text"
+            value={tagsInput}
+            onChange={(e) => setTagsInput(e.target.value)}
+            placeholder="Optional tags (comma-separated)"
+            aria-label="Optional upload tags"
+            className="h-6 px-2 bg-[#040814]/95 border-white/12 focus-visible:border-cyan-400/70 text-[10px] font-mono text-slate-200"
+          />
+        </div>
+      )}
 
       {/* Batch Upload Progress List */}
       {queue.length > 0 && (
-        <ScrollArea className="max-h-36 pr-1">
-          <div className="flex flex-col gap-1.5">
+        <ScrollArea className={cn('pr-1', compact ? 'max-h-24' : 'max-h-32')}>
+          <div className="flex flex-col gap-1">
             {queue.map((item) => (
               <div
                 key={item.id}
-                className="px-2.5 py-1.5 rounded-none bg-[#050a18] border border-white/12 flex flex-col gap-1"
+                className="px-2 py-1 rounded-none bg-[#050a18] border border-white/12 flex flex-col gap-1"
               >
                 <div className="flex items-center justify-between gap-2 text-[10px] font-mono">
                   <span className="text-slate-200 truncate">{item.filename}</span>

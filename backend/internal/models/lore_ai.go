@@ -319,6 +319,7 @@ type SPAAICommander struct {
 	Name              string              `json:"name"`
 	Callsign          string              `json:"callsign"`
 	Bio               string              `json:"bio"`
+	PortraitPath      string              `json:"portraitPath"`
 	IndividualUnits   []string            `json:"individualUnits"`
 	Squads            []SPASquadComp      `json:"squads"`
 	DeployProfile     AIDeployProfile     `json:"deployProfile"`

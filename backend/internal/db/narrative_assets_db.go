@@ -222,6 +222,22 @@ func FindNarrativeAssetReferences(filePath string) ([]models.NarrativeAssetRefer
 		rows.Close()
 	}
 
+	// 6. spa_ai_commanders (direct Lore commander portrait_path)
+	if rows, err := Conn.Query(`
+		SELECT commander_id, name
+		FROM spa_ai_commanders
+		WHERE portrait_path = $1
+	`, filePath); err == nil {
+		for rows.Next() {
+			var id int
+			var lbl string
+			if rows.Scan(&id, &lbl) == nil {
+				refs = append(refs, models.NarrativeAssetReference{Table: "spa_ai_commanders", ID: id, Label: lbl})
+			}
+		}
+		rows.Close()
+	}
+
 	return refs, nil
 }
 

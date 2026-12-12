@@ -1872,6 +1872,17 @@ export const SPA_CONFIG_DOCS: readonly VariableDoc[] = [
     range: 'Text',
     impact: 'Short flavor biography or doctrine summary shown in Soldier selection tooltips.',
   },
+  {
+    id: 'lore.portraitPath',
+    key: 'portraitPath',
+    label: 'Commander Portrait',
+    tab: 'lore-ai',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['lore-ai'],
+    section: '5.1 AI Commander Identity & Lore',
+    range: 'Image Path (/assets/narrative/portraits/...)',
+    impact:
+      'Custom portrait uploaded or chosen for this AI Naval Commander. Takes priority over Campaign character portraits in Arena Lobby rosters and live comms.',
+  },
 
   // 5.2 AI Strategic Deploy Profile (deployProfile)
   {

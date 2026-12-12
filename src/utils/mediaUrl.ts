@@ -20,3 +20,9 @@ export function isMediaUrlPath(rawPath?: string | null): boolean {
   const t = (rawPath || '').trim();
   return t.startsWith('/') || t.startsWith('http://') || t.startsWith('https://');
 }
+
+export function withMediaRetryParam(url: string, retryNonce: number): string {
+  if (!url || retryNonce <= 0) return url;
+  const sep = url.includes('?') ? '&' : '?';
+  return `${url}${sep}retry=${retryNonce}`;
+}

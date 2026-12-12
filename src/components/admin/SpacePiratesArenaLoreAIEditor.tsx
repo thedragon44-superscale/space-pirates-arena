@@ -2,7 +2,7 @@
 // Sharp AI Naval Commander Studio & Canon Lore Hierarchy orchestrator.
 // Powered by Base UI primitives + lucide-react + universal `?` Config Help & Search Highlights.
 import React, { useCallback, useEffect, useId, useMemo, useState } from 'react';
-import { Save, Trash2, X } from 'lucide-react';
+import { FolderOpen, ImageOff, RefreshCw, Save, Trash2, Upload, X } from 'lucide-react';
 import {
   AI_FLAGSHIP_NAV_ARCHETYPES,
   AIDeployProfile,
@@ -24,6 +24,7 @@ import {
   normalizeAIFlagshipNavConfig,
 } from '../../services/spaService';
 import { ALL_SQUAD_IDS, SQUAD_COLORS } from '../../utils/groupingColors';
+import { resolveNarrativeMediaUrl, withMediaRetryParam } from '../../utils/mediaUrl';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -45,6 +46,8 @@ import {
   SharpLoreSelect,
   SpacePiratesArenaLoreHierarchyPanel,
 } from './SpacePiratesArenaLoreHierarchyPanel';
+import { AssetDropzone } from './campaign/AssetDropzone';
+import { MediaPickerModal } from './campaign/MediaPickerModal';
 
 export interface SpacePiratesArenaLoreAIEditorProps {
   units: Record<string, SPAUnitConfig>;
@@ -184,9 +187,14 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
   const [cmdName, setCmdName] = useState<string>('');
   const [cmdCallsign, setCmdCallsign] = useState<string>('');
   const [cmdBio, setCmdBio] = useState<string>('');
+  const [cmdPortraitPath, setCmdPortraitPath] = useState<string>('');
   const [cmdNavyId, setCmdNavyId] = useState<number>(0);
   const [cmdRankId, setCmdRankId] = useState<number>(0);
   const [cmdEnabled, setCmdEnabled] = useState<boolean>(true);
+  const [showPortraitUploader, setShowPortraitUploader] = useState<boolean>(false);
+  const [portraitPickerOpen, setPortraitPickerOpen] = useState<boolean>(false);
+  const [portraitImgErrorUrl, setPortraitImgErrorUrl] = useState<string | null>(null);
+  const [portraitRetryNonce, setPortraitRetryNonce] = useState<number>(0);
   const [cmdProfile, setCmdProfile] = useState<AIDeployProfile>(defaultAIDeployProfile());
   const [cmdFlagshipNav, setCmdFlagshipNav] = useState<AIFlagshipNavConfig>(
     defaultAIFlagshipNavConfig()
@@ -251,12 +259,15 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
         setCmdName('');
         setCmdCallsign('');
         setCmdBio('');
+        setCmdPortraitPath('');
         setCmdNavyId(snap.navies[0]?.navyId || 0);
         setCmdRankId(snap.ranks[0]?.rankId || 0);
         setCmdEnabled(true);
         setCmdProfile(defaultAIDeployProfile());
         setCmdFlagshipNav(defaultAIFlagshipNavConfig());
         setSquadsById(buildSquadsMap());
+        setPortraitImgErrorUrl(null);
+        setPortraitRetryNonce(0);
         return;
       }
 
@@ -264,12 +275,15 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
       setCmdName(cmd.name);
       setCmdCallsign(cmd.callsign || '');
       setCmdBio(cmd.bio || '');
+      setCmdPortraitPath(cmd.portraitPath || '');
       setCmdNavyId(cmd.navyId);
       setCmdRankId(cmd.rankId);
       setCmdEnabled(cmd.isEnabled);
       setCmdProfile(normalizeAIDeployProfile(cmd.deployProfile));
       setCmdFlagshipNav(normalizeAIFlagshipNavConfig(cmd.flagshipNavConfig));
       setSquadsById(buildSquadsMap(cmd.squads));
+      setPortraitImgErrorUrl(null);
+      setPortraitRetryNonce(0);
     },
     []
   );
@@ -295,6 +309,27 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
   useEffect(() => {
     loadSnapshot();
   }, [loadSnapshot]);
+
+  useEffect(() => {
+    setPortraitImgErrorUrl(null);
+    setPortraitRetryNonce(0);
+  }, [cmdPortraitPath]);
+
+  const resolvedPortraitUrl = useMemo(
+    () => resolveNarrativeMediaUrl(cmdPortraitPath),
+    [cmdPortraitPath]
+  );
+
+  const portraitUploadTags = useMemo(() => {
+    const tags: string[] = ['commander'];
+    const slug = cmdName
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '');
+    if (slug) tags.push(slug);
+    return tags;
+  }, [cmdName]);
 
   const commanderOptions = useMemo<LoreSelectOpt[]>(() => {
     const opts: LoreSelectOpt[] = [
@@ -437,6 +472,7 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
         name: cmdName.trim(),
         callsign: cmdCallsign.trim(),
         bio: cmdBio.trim(),
+        portraitPath: cmdPortraitPath.trim(),
         individualUnits: Array.from(indivSet),
         squads: validSquads,
         deployProfile: cmdProfile,
@@ -734,6 +770,157 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
                 placeholder="Short lore biography or fleet doctrine summary..."
                 className={cn(inputCls, 'font-sans')}
               />
+            </LoreFieldBox>
+
+            <LoreFieldBox
+              fieldId="lore.portraitPath"
+              label="Commander Portrait (Lore / Arena Roster)"
+              labelClassName="text-emerald-300"
+              className="sm:col-span-4 pt-2 border-t border-white/[0.08]"
+            >
+              <div className="flex flex-col gap-2.5">
+                <div className="flex flex-col sm:flex-row items-start gap-3">
+                  {/* Live Portrait Thumbnail Preview */}
+                  <div
+                    className={cn(
+                      'w-20 h-24 shrink-0 rounded-none overflow-hidden border bg-[#060c1a] flex items-center justify-center',
+                      portraitImgErrorUrl
+                        ? 'border-rose-400/70 bg-rose-950/35'
+                        : resolvedPortraitUrl
+                        ? 'border-emerald-400/60'
+                        : 'border-white/15'
+                    )}
+                  >
+                    {resolvedPortraitUrl && portraitImgErrorUrl ? (
+                      <div className="p-1.5 flex flex-col items-center justify-center text-center gap-1 text-rose-300">
+                        <ImageOff className="size-4 shrink-0" />
+                        <span className="font-mono text-[8px] font-bold uppercase leading-tight text-rose-200">
+                          Load Error
+                        </span>
+                      </div>
+                    ) : resolvedPortraitUrl ? (
+                      <img
+                        src={withMediaRetryParam(resolvedPortraitUrl, portraitRetryNonce)}
+                        alt={cmdName || 'Commander portrait preview'}
+                        onError={() =>
+                          setPortraitImgErrorUrl(resolvedPortraitUrl || cmdPortraitPath)
+                        }
+                        className="w-full h-full object-cover object-top"
+                      />
+                    ) : (
+                      <span className="font-display text-base font-extrabold uppercase text-slate-500">
+                        {(cmdName.trim().split(/\s+/).slice(-1)[0] || 'AI').slice(0, 2)}
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Path Input & Upload / Browse Actions */}
+                  <div className="flex-1 min-w-0 w-full flex flex-col gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Input
+                        type="text"
+                        value={cmdPortraitPath}
+                        onChange={(e) => setCmdPortraitPath(e.target.value)}
+                        placeholder="/assets/narrative/portraits/... (leave blank to use matched Campaign character)"
+                        className={cn(inputCls, 'flex-1 min-w-[200px]')}
+                      />
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={showPortraitUploader ? 'default' : 'outline'}
+                        onClick={() => setShowPortraitUploader((v) => !v)}
+                        className={cn(
+                          'h-7 px-2.5 font-display text-[10px] font-bold uppercase tracking-wider cursor-pointer shrink-0',
+                          showPortraitUploader
+                            ? 'bg-emerald-400 hover:bg-emerald-300 text-slate-950'
+                            : 'bg-emerald-500/20 hover:bg-emerald-500/30 border-emerald-400/50 text-emerald-200'
+                        )}
+                      >
+                        <Upload className="size-3" />
+                        <span>{showPortraitUploader ? 'Hide Upload' : 'Upload Portrait'}</span>
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setPortraitPickerOpen(true)}
+                        className="h-7 px-2.5 bg-cyan-500/20 hover:bg-cyan-500/30 border-cyan-400/50 text-cyan-200 font-display text-[10px] font-bold uppercase tracking-wider cursor-pointer shrink-0"
+                      >
+                        <FolderOpen className="size-3" />
+                        <span>Library</span>
+                      </Button>
+                      {cmdPortraitPath && (
+                        <Button
+                          type="button"
+                          size="xs"
+                          variant="outline"
+                          onClick={() => setCmdPortraitPath('')}
+                          aria-label="Clear commander portrait"
+                          className="h-7 px-2 bg-white/5 hover:bg-rose-500/20 border-white/15 hover:border-rose-400/45 text-slate-300 hover:text-rose-200 font-mono text-[10px] uppercase cursor-pointer shrink-0"
+                        >
+                          <X className="size-3" />
+                          <span>Clear</span>
+                        </Button>
+                      )}
+                    </div>
+
+                    <div className="text-[10px] font-mono text-slate-400">
+                      Upload a <span className="text-slate-200">.png</span> or{' '}
+                      <span className="text-slate-200">.webp</span> portrait directly for any Lore
+                      Commander (independent of Campaign cast). Click{' '}
+                      <span className="text-amber-300 font-bold">Save Commander</span> to persist.
+                    </div>
+
+                    {portraitImgErrorUrl && (
+                      <div className="p-2 rounded-none bg-rose-500/14 border border-rose-400/45 flex items-center justify-between gap-2 text-[10px] font-mono text-rose-200">
+                        <div className="min-w-0 flex-1">
+                          <div className="font-bold uppercase text-[9px] text-rose-300">
+                            Portrait Image Failed to Load
+                          </div>
+                          <div
+                            title={portraitImgErrorUrl}
+                            className="truncate text-[9px] text-rose-200/85"
+                          >
+                            {portraitImgErrorUrl}
+                          </div>
+                        </div>
+                        <Button
+                          type="button"
+                          size="xs"
+                          variant="outline"
+                          onClick={() => {
+                            setPortraitImgErrorUrl(null);
+                            setPortraitRetryNonce((n) => n + 1);
+                          }}
+                          className="h-6 px-2 bg-rose-500/20 hover:bg-rose-500/35 border-rose-400/50 text-rose-100 font-mono text-[9px] uppercase shrink-0 cursor-pointer"
+                        >
+                          <RefreshCw className="size-2.5" />
+                          <span>Retry</span>
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {showPortraitUploader && (
+                  <div className="p-1.5 rounded-none bg-[#070d1c] border border-emerald-400/30">
+                    <AssetDropzone
+                      category="portrait"
+                      compact
+                      defaultTags={portraitUploadTags}
+                      onUploaded={(uploaded) => {
+                        if (uploaded[0]) {
+                          setCmdPortraitPath(uploaded[0].filePath);
+                          setStatusMsg(
+                            `Uploaded portrait "${uploaded[0].label}" — click Save Commander to persist.`
+                          );
+                          setErrorMsg(null);
+                        }
+                      }}
+                    />
+                  </div>
+                )}
+              </div>
             </LoreFieldBox>
           </div>
 
@@ -1511,6 +1698,18 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
           onError={setErrorMsg}
         />
       )}
+      <MediaPickerModal
+        open={portraitPickerOpen}
+        initialCategory="portrait"
+        title="Select or Upload Commander Portrait"
+        currentValue={cmdPortraitPath}
+        onSelect={(asset) => {
+          setCmdPortraitPath(asset.filePath);
+          setStatusMsg(`Assigned portrait "${asset.label}" — click Save Commander to persist.`);
+          setErrorMsg(null);
+        }}
+        onClose={() => setPortraitPickerOpen(false)}
+      />
     </div>
   );
 };

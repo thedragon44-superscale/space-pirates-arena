@@ -1074,6 +1074,7 @@ export interface SPAAICommander {
   name: string;
   callsign: string;
   bio: string;
+  portraitPath?: string;
   individualUnits: string[];
   squads: SPASquadComp[];
   deployProfile: AIDeployProfile;
