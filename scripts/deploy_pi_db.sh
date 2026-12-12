@@ -5,7 +5,7 @@
 # Run directly on the Raspberry Pi after pulling this repository:
 #   git clone https://github.com/thedragon44-superscale/space-pirates-arena.git
 #   cd space-pirates-arena
-#   PGPASSWORD=YOUR_DB_PASSWORD ./scripts/deploy_pi_db.sh
+#   PGPASSWORD=tactics123 ./scripts/deploy_pi_db.sh
 #
 # What this script does:
 #   1. Backs up any existing 'spacetactics' or 'space_pirates_arena' database.
