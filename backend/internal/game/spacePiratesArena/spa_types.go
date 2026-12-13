@@ -1,7 +1,6 @@
 package spacePiratesArena
 
 import (
-	"space-pirates-arena-server/internal/game/envphysics"
 	SpacePiratesArena "space-pirates-arena-server/internal/generated/SpacePiratesArena"
 	"space-pirates-arena-server/internal/models"
 
@@ -341,26 +340,32 @@ func DefaultWidescreenCornerAnchors(arenaW, arenaH, margin float64) [MaxSeats]Ve
 }
 
 const (
-	// ShipHitboxRadiusFactor maps a 10%-padded square ship sprite's world-pixel diameter to its circular hull hitbox radius.
-	ShipHitboxRadiusFactor = 0.39
-	// BaseHitboxRadiusFactor maps a procedural Command Base's world-pixel diameter to its circular hitbox radius.
-	BaseHitboxRadiusFactor = 0.475
+	// FactionRingHalfFactor matches ArenaViewport.tsx (halfR = size * 0.48) so the authoritative
+	// circular hitbox aligns 1:1 with the outer faction/shield ring rendered around every unit.
+	FactionRingHalfFactor = 0.48
+	// BaseFactionRingPadPx is the outer ring padding for Command Bases and Flagships.
+	BaseFactionRingPadPx = 12.0
+	// LeaderFactionRingPadPx is the outer ring padding for Squad Leaders.
+	LeaderFactionRingPadPx = 7.0
+	// ShipFactionRingPadPx is the outer ring padding for standard mobile units.
+	ShipFactionRingPadPx = 4.0
 )
 
-// UnitHitboxRadius returns the authoritative collision radius for a unit (larger for Corner Base).
-// When UnitSizePx > 0 (configured in spa_unit_configs), the hitbox scales 1:1 with the absolute pixel size.
+// UnitHitboxRadius returns the authoritative circular collision & projectile hitbox radius,
+// matching the outer faction/shield ring (sizePx * 0.48 + rolePad) even when shields are broken.
 func UnitHitboxRadius(u *Unit) float64 {
 	if u == nil {
-		return 18.0
+		return 26.0
 	}
-	if u.UnitSizePx > 0 {
-		if u.IsBase && u.UnitType != "flagship" {
-			return u.UnitSizePx * BaseHitboxRadiusFactor
-		}
-		return u.UnitSizePx * ShipHitboxRadiusFactor
+	sizePx := u.UnitSizePx
+	if sizePx <= 0 {
+		sizePx = models.DefaultSPAUnitSizePx(u.UnitType, u.IsBase, u.WeightClass)
 	}
+	pad := ShipFactionRingPadPx
 	if u.IsBase {
-		return 56.0
+		pad = BaseFactionRingPadPx
+	} else if u.IsSquadLeader {
+		pad = LeaderFactionRingPadPx
 	}
-	return envphysics.ShipHitboxRadius(u.UnitType, u.WeightClass)
+	return sizePx*FactionRingHalfFactor + pad
 }

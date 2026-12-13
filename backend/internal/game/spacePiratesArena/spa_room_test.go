@@ -1186,9 +1186,9 @@ func TestUnitSizePxHitboxAndLaunchClearance(t *testing.T) {
 	if base == nil {
 		t.Fatal("expected seat 0 base to spawn")
 	}
-	wantBaseR := 200.0 * BaseHitboxRadiusFactor
+	wantBaseR := 200.0*FactionRingHalfFactor + BaseFactionRingPadPx
 	if got := UnitHitboxRadius(base); math.Abs(got-wantBaseR) > 1e-6 {
-		t.Fatalf("expected base hitbox radius %.2f for 200px base, got %.2f", wantBaseR, got)
+		t.Fatalf("expected base outer-ring hitbox radius %.2f for 200px base, got %.2f", wantBaseR, got)
 	}
 
 	launchPt := r.launchPointForClassLocked(0, 0, 1, "viper_interceptor")
@@ -1196,9 +1196,15 @@ func TestUnitSizePxHitboxAndLaunchClearance(t *testing.T) {
 	if viper == nil {
 		t.Fatal("expected viper_interceptor to spawn")
 	}
-	wantShipR := 120.0 * ShipHitboxRadiusFactor
+	wantShipR := 120.0*FactionRingHalfFactor + ShipFactionRingPadPx
 	if got := UnitHitboxRadius(viper); math.Abs(got-wantShipR) > 1e-6 {
-		t.Fatalf("expected viper hitbox radius %.2f for 120px ship, got %.2f", wantShipR, got)
+		t.Fatalf("expected viper outer-ring hitbox radius %.2f for 120px ship, got %.2f", wantShipR, got)
+	}
+
+	leader := &Unit{UnitType: "viper_interceptor", WeightClass: 1, UnitSizePx: 120.0, IsSquadLeader: true}
+	wantLeaderR := 120.0*FactionRingHalfFactor + LeaderFactionRingPadPx
+	if got := UnitHitboxRadius(leader); math.Abs(got-wantLeaderR) > 1e-6 {
+		t.Fatalf("expected squad leader outer-ring hitbox radius %.2f, got %.2f", wantLeaderR, got)
 	}
 
 	sep := math.Hypot(viper.Pos.X-base.Pos.X, viper.Pos.Y-base.Pos.Y)
@@ -1206,10 +1212,11 @@ func TestUnitSizePxHitboxAndLaunchClearance(t *testing.T) {
 		t.Fatalf("expected enlarged ship to launch clear of enlarged base (sep=%.1f < sumR=%.1f)", sep, wantBaseR+wantShipR)
 	}
 
-	// Zero UnitSizePx falls back cleanly to legacy hitbox radii
+	// Zero UnitSizePx falls back cleanly to DefaultSPAUnitSizePx outer faction ring radius
 	legacyShip := &Unit{UnitType: "viper_interceptor", WeightClass: 1}
-	if got := UnitHitboxRadius(legacyShip); math.Abs(got-18.0) > 1e-6 {
-		t.Fatalf("expected legacy fallback radius 18.0, got %.2f", got)
+	wantFallbackR := models.DefaultSPAUnitSizePx("viper_interceptor", false, 1)*FactionRingHalfFactor + ShipFactionRingPadPx
+	if got := UnitHitboxRadius(legacyShip); math.Abs(got-wantFallbackR) > 1e-6 {
+		t.Fatalf("expected fallback outer-ring radius %.2f, got %.2f", wantFallbackR, got)
 	}
 }
 
@@ -1769,6 +1776,107 @@ func TestFlightKinematicsDriftBrakingAndPropulsionPenalties(t *testing.T) {
 	moveTowardsPointDecoupled(strongBrake, Vec2{X: 100, Y: 100}, 4.0, 20.0, true, nil)
 	if strongBrake.Vel.X >= weakBrake.Vel.X {
 		t.Fatalf("expected higher BrakingThrustPower to decelerate faster: strong=%.3f weak=%.3f", strongBrake.Vel.X, weakBrake.Vel.X)
+	}
+}
+
+func TestHardUnitNonOverlapAndShieldRingHitbox(t *testing.T) {
+	r := newStartedRoom(t)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.world.Env.Objects = nil
+
+	// 1. Dense coincident cluster of 8 ships separates cleanly with full outer-ring clearance
+	center := Vec2{X: 1200, Y: 1200}
+	cluster := make([]*Unit, 0, 8)
+	for i := 0; i < 8; i++ {
+		u := r.spawnUnitLocked(0, "viper_interceptor", center, 0, 0, i == 0, "wedge", "skirmish_seek", i)
+		u.Vel = Vec2{X: 3.0, Y: 0}
+		cluster = append(cluster, u)
+	}
+	for tick := 0; tick < 3; tick++ {
+		r.resolveSeparationLocked()
+	}
+	for i := 0; i < len(cluster); i++ {
+		for j := i + 1; j < len(cluster); j++ {
+			minD := UnitHitboxRadius(cluster[i]) + UnitHitboxRadius(cluster[j])
+			d := math.Hypot(cluster[j].Pos.X-cluster[i].Pos.X, cluster[j].Pos.Y-cluster[i].Pos.Y)
+			if d < minD-0.5 {
+				t.Fatalf("cluster units %d and %d overlapped after separation: d=%.2f < minD=%.2f", i, j, d, minD)
+			}
+		}
+	}
+
+	// 2. Stationary base stays immovable while overlapping ship is pushed cleanly outside base ring
+	base := r.units[r.seats[0].BaseUnitID]
+	origBasePos := base.Pos
+	ship := r.spawnUnitLocked(0, "mining_barge", Vec2{X: base.Pos.X + 10, Y: base.Pos.Y}, 0, 0, false, "", "harvester_gather_return", 0)
+	ship.Vel = Vec2{X: -4.0, Y: 0}
+	r.resolveSeparationLocked()
+	if base.Pos != origBasePos {
+		t.Fatalf("stationary base moved during separation: %+v -> %+v", origBasePos, base.Pos)
+	}
+	baseMinD := UnitHitboxRadius(base) + UnitHitboxRadius(ship)
+	if d := math.Hypot(ship.Pos.X-base.Pos.X, ship.Pos.Y-base.Pos.Y); d < baseMinD-0.5 {
+		t.Fatalf("ship still overlaps base outer ring: d=%.2f < minD=%.2f", d, baseMinD)
+	}
+	if ship.Vel.X < -1e-6 {
+		t.Fatalf("inward normal velocity into base should be cancelled, got vx=%.3f", ship.Vel.X)
+	}
+
+	// 3. Mobile Flagship vs Flagship collides and separates 50/50 instead of passing through
+	flagA := &Unit{SeqID: 9001, ID: "flagA", UnitType: "flagship", SeatIndex: 0, WeightClass: 10, UnitSizePx: 90, IsBase: true, Speed: 1.5, Pos: Vec2{X: 1600, Y: 800}}
+	flagB := &Unit{SeqID: 9002, ID: "flagB", UnitType: "flagship", SeatIndex: 3, WeightClass: 10, UnitSizePx: 90, IsBase: true, Speed: 1.5, Pos: Vec2{X: 1620, Y: 800}}
+	r.units[flagA.ID] = flagA
+	r.units[flagB.ID] = flagB
+	r.resolveSeparationLocked()
+	flagMinD := UnitHitboxRadius(flagA) + UnitHitboxRadius(flagB)
+	if d := math.Hypot(flagB.Pos.X-flagA.Pos.X, flagB.Pos.Y-flagA.Pos.Y); d < flagMinD-0.5 {
+		t.Fatalf("mobile flagships still overlap: d=%.2f < minD=%.2f", d, flagMinD)
+	}
+
+	// 4. Outer-ring hitbox persists for projectile hits even after shields are broken (0 shield)
+	target := r.spawnUnitLocked(3, "viper_interceptor", Vec2{X: 1800, Y: 1400}, 0, 0, false, "", "skirmish_seek", 0)
+	target.Shields = QuadrantVitals{} // shields completely broken
+	r.resolveSeparationLocked()       // refreshes unitsBySeatScratch
+	ringR := UnitHitboxRadius(target)
+	// Fire a projectile grazing inside the outer ring (well outside old 18px inner hull)
+	r.projectiles = append(r.projectiles, &Projectile{
+		ID:            "p-ring-hit",
+		SeatIndex:     0,
+		ShooterUnitID: "a1",
+		ProjType:      "laser",
+		Pos:           Vec2{X: target.Pos.X - 10, Y: target.Pos.Y + ringR - 2.0},
+		PrevPos:       Vec2{X: target.Pos.X - 10, Y: target.Pos.Y + ringR - 2.0},
+		Vel:           Vec2{X: 20, Y: 0},
+		Life:          10,
+		Damage:        25,
+	})
+	hullBefore := target.Hull.Front + target.Hull.Rear + target.Hull.Port + target.Hull.Starboard
+	r.stepProjectilesLocked()
+	hullAfter := target.Hull.Front + target.Hull.Rear + target.Hull.Port + target.Hull.Starboard
+	if hullAfter >= hullBefore {
+		t.Fatalf("expected projectile grazing outer ring (r=%.2f) to hit unit even with broken shields", ringR)
+	}
+
+	// 5. Back-to-back squad deployments launch clear of each other with zero overlap
+	r.seats[0].ResourceCurrent = 5000
+	if !r.deploySquadLocked(0, 1) || !r.deploySquadLocked(0, 1) {
+		t.Fatal("expected two consecutive squad deployments to succeed")
+	}
+	var deployed []*Unit
+	for _, u := range r.units {
+		if u.SeatIndex == 0 && u.SquadID > 0 {
+			deployed = append(deployed, u)
+		}
+	}
+	for i := 0; i < len(deployed); i++ {
+		for j := i + 1; j < len(deployed); j++ {
+			minD := UnitHitboxRadius(deployed[i]) + UnitHitboxRadius(deployed[j])
+			d := math.Hypot(deployed[j].Pos.X-deployed[i].Pos.X, deployed[j].Pos.Y-deployed[i].Pos.Y)
+			if d < minD-0.5 {
+				t.Fatalf("newly deployed squad units %s and %s spawned overlapping: d=%.2f < minD=%.2f", deployed[i].ID, deployed[j].ID, d, minD)
+			}
+		}
 	}
 }
 

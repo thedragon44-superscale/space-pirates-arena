@@ -132,8 +132,12 @@ export interface SPAResource {
 
 export const MIN_SPA_UNIT_SIZE_PX = 16;
 export const MAX_SPA_UNIT_SIZE_PX = 320;
-export const SHIP_HITBOX_RADIUS_FACTOR = 0.39;
-export const BASE_HITBOX_RADIUS_FACTOR = 0.475;
+export const FACTION_RING_HALF_FACTOR = 0.48;
+export const BASE_FACTION_RING_PAD_PX = 12;
+export const LEADER_FACTION_RING_PAD_PX = 7;
+export const SHIP_FACTION_RING_PAD_PX = 4;
+export const SHIP_HITBOX_RADIUS_FACTOR = FACTION_RING_HALF_FACTOR;
+export const BASE_HITBOX_RADIUS_FACTOR = FACTION_RING_HALF_FACTOR;
 
 const DEFAULT_ARENA_UNIT_SIZE_PX: Record<string, number> = {
   corner_base: 118,
@@ -190,13 +194,17 @@ export function resolveArenaUnitSizePx(
 }
 
 export function computeArenaUnitHitboxRadius(
-  unitClass: string,
+  _unitClass: string,
   unitSizePx: number,
-  isBase = false
+  isBase = false,
+  isSquadLeader = false
 ): number {
-  const factor =
-    isBase && unitClass !== 'flagship' ? BASE_HITBOX_RADIUS_FACTOR : SHIP_HITBOX_RADIUS_FACTOR;
-  return Number((unitSizePx * factor).toFixed(1));
+  const pad = isBase
+    ? BASE_FACTION_RING_PAD_PX
+    : isSquadLeader
+    ? LEADER_FACTION_RING_PAD_PX
+    : SHIP_FACTION_RING_PAD_PX;
+  return Number((unitSizePx * FACTION_RING_HALF_FACTOR + pad).toFixed(1));
 }
 
 export const SPA_WEAPON_PAYLOAD_TYPES = [

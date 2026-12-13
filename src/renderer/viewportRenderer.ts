@@ -130,6 +130,13 @@ export interface RenderUnitUmbrellaArc {
   color: string;
 }
 
+export interface RenderUnitRingQuadrants {
+  front: boolean;
+  starboard: boolean;
+  rear: boolean;
+  port: boolean;
+}
+
 export interface RenderUnitRing {
   radius: number;
   strokeColor: string;
@@ -138,6 +145,8 @@ export interface RenderUnitRing {
   fillColor?: string;
   fillAlpha?: number;
   dashed?: boolean;
+  /** Optional 4-quadrant shield visibility mask; omitted draws a full 360° ring. */
+  quadrants?: RenderUnitRingQuadrants;
 }
 
 export interface RenderUnitRangeCircle {
@@ -198,6 +207,8 @@ export interface RenderUnit {
   /** Strictly aesthetic Command Base procedural preset key (skips ship PNG when set). */
   baseVisualPreset?: string;
   ring?: RenderUnitRing;
+  /** Faction hull silhouette outline drawn when outer shield ring is completely broken. */
+  hullOutlineColor?: string;
   stealthRingRadius?: number;
   hitbox?: boolean;
   ranges?: RenderUnitRangeCircle[];

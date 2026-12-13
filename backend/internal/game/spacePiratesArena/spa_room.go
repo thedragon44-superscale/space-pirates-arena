@@ -452,8 +452,11 @@ type ArenaRoom struct {
 	projectiles        []*Projectile
 	events             []ArenaEvent
 	commsEvents        []CommsEvent
-	sepScratch          []*Unit
-	unitsBySeatScratch  [MaxSeats][]*Unit
+	sepScratch         []*Unit
+	sepRadiiScratch    []float64
+	sepInvMassScratch  []float64
+	sepMovedScratch    []bool
+	unitsBySeatScratch [MaxSeats][]*Unit
 	stateDirty          bool
 	staticVersion       uint64
 	unitTypeTable       []string
@@ -1606,7 +1609,7 @@ func (r *ArenaRoom) deploySquadLocked(seatIdx int8, squadID int) bool {
 			offset = slot
 			slot++
 		}
-		r.spawnUnitLocked(seatIdx, cls, r.launchPointForClassLocked(seatIdx, i, len(sq.Units), cls), runtimeSquadID, 0, isLeader, sq.Formation, sq.Doctrine, offset)
+		r.spawnUnitLocked(seatIdx, cls, r.launchPointForUnitLocked(seatIdx, i, len(sq.Units), cls, isLeader), runtimeSquadID, 0, isLeader, sq.Formation, sq.Doctrine, offset)
 	}
 	return true
 }
@@ -1681,12 +1684,16 @@ func (r *ArenaRoom) launchPointLocked(seatIdx int8, i, n int) Vec2 {
 }
 
 func (r *ArenaRoom) launchPointForClassLocked(seatIdx int8, i, n int, unitClass string) Vec2 {
+	return r.launchPointForUnitLocked(seatIdx, i, n, unitClass, false)
+}
+
+func (r *ArenaRoom) launchPointForUnitLocked(seatIdx int8, i, n int, unitClass string, isLeader bool) Vec2 {
 	tuning := models.NormalizeSPATuningConfig(r.config.Ruleset.Tuning)
 	spawns := r.world.ResolveSeatAnchors(tuning.CornerBaseMargin)
 	base := spawns[seatIdx]
 	cx, cy := r.world.ArenaWidth*0.5, r.world.ArenaHeight*0.5
 	heading := math.Atan2(cy-base.Y, cx-base.X)
-	baseR := 56.0
+	baseR := UnitHitboxRadius(&Unit{UnitType: "corner_base", IsBase: true, WeightClass: 10})
 	if seatIdx >= 0 && int(seatIdx) < MaxSeats {
 		if baseID := r.seats[seatIdx].BaseUnitID; baseID != "" {
 			if u := r.units[baseID]; u != nil && !u.IsDestroyed {
@@ -1700,38 +1707,108 @@ func (r *ArenaRoom) launchPointForClassLocked(seatIdx int8, i, n int, unitClass 
 			}
 		}
 	}
-	shipR := 22.0
+	shipR := 26.0
 	if unitClass != "" {
 		if cfg, ok := r.config.Units[unitClass]; ok {
 			shipR = UnitHitboxRadius(&Unit{
-				UnitType:    unitClass,
-				WeightClass: cfg.WeightClass,
-				UnitSizePx:  cfg.UnitSizePx,
-				IsBase:      cfg.IsBase,
+				UnitType:      unitClass,
+				WeightClass:   cfg.WeightClass,
+				UnitSizePx:    cfg.UnitSizePx,
+				IsBase:        cfg.IsBase,
+				IsSquadLeader: isLeader,
 			})
 		}
 	}
+
+	edgePad := math.Max(40.0, shipR+8.0)
+	baseClearance := math.Max(95.0, baseR+shipR+14.0)
+	// Angular spacing wide enough that adjacent outer faction rings do not overlap along the launch arc.
+	angStep := math.Max(0.34, (shipR*2.0+8.0)/math.Max(baseClearance, 1.0))
+	if angStep > 0.72 {
+		angStep = 0.72
+	}
+	radialStep := shipR*2.0 + 10.0
+
 	spread := 0.0
 	if n > 1 {
-		spread = (float64(i) - float64(n-1)/2.0) * 0.32
+		spread = (float64(i) - float64(n-1)/2.0) * angStep
 	}
-	baseClearance := math.Max(95.0, baseR+shipR+16.0)
-	dist := baseClearance + float64(i%2)*math.Max(22.0, shipR)
-	edgePad := math.Max(60.0, shipR+12.0)
-	px := clampFloat(base.X+math.Cos(heading+spread)*dist, edgePad, r.world.ArenaWidth-edgePad)
-	py := clampFloat(base.Y+math.Sin(heading+spread)*dist, edgePad, r.world.ArenaHeight-edgePad)
+	baseRingOffset := float64(i%2) * (shipR + 8.0)
 
-	// Nudge spawn point clear of any overlapping solid celestial object
+	isSpotClear := func(px, py float64) bool {
+		if px < edgePad || px > r.world.ArenaWidth-edgePad || py < edgePad || py > r.world.ArenaHeight-edgePad {
+			return false
+		}
+		for _, other := range r.units {
+			if other == nil || other.IsDestroyed {
+				continue
+			}
+			minD := shipR + UnitHitboxRadius(other) + 2.0
+			dx := px - other.Pos.X
+			dy := py - other.Pos.Y
+			if dx*dx+dy*dy < minD*minD {
+				return false
+			}
+		}
+		if r.world != nil && r.world.Env != nil {
+			for _, obj := range r.world.Env.Objects {
+				if obj == nil || obj.ObjectType == "gas_giant" || obj.ObjectType == "nebula_field" {
+					continue
+				}
+				for _, c := range obj.Components {
+					if c == nil || c.Radius <= 0 || (!envphysics.IsSolidBlockingComponent(c.Kind) && c.Kind != "rift_core") {
+						continue
+					}
+					minD := c.Radius + shipR + 6.0
+					dx := px - c.Pos.X
+					dy := py - c.Pos.Y
+					if dx*dx+dy*dy < minD*minD {
+						return false
+					}
+				}
+			}
+		}
+		return true
+	}
+
+	// Probe primary arc first, then expand outward in concentric rings & alternating angles until clear.
+	for ring := 0; ring < 5; ring++ {
+		dist := baseClearance + baseRingOffset + float64(ring)*radialStep
+		ringAngStep := math.Max(0.24, (shipR*2.0+6.0)/math.Max(dist, 1.0))
+		for step := 0; step <= 8; step++ {
+			if step == 0 {
+				ang := heading + spread
+				px := base.X + math.Cos(ang)*dist
+				py := base.Y + math.Sin(ang)*dist
+				if isSpotClear(px, py) {
+					return Vec2{X: px, Y: py}
+				}
+				continue
+			}
+			for _, sign := range [2]float64{1.0, -1.0} {
+				ang := heading + spread + sign*float64(step)*ringAngStep
+				px := base.X + math.Cos(ang)*dist
+				py := base.Y + math.Sin(ang)*dist
+				if isSpotClear(px, py) {
+					return Vec2{X: px, Y: py}
+				}
+			}
+		}
+	}
+
+	// Fallback if launch bay is densely saturated: clamp primary slot and nudge clear of solid rocks.
+	px := clampFloat(base.X+math.Cos(heading+spread)*baseClearance, edgePad, r.world.ArenaWidth-edgePad)
+	py := clampFloat(base.Y+math.Sin(heading+spread)*baseClearance, edgePad, r.world.ArenaHeight-edgePad)
 	if r.world != nil && r.world.Env != nil {
 		for _, obj := range r.world.Env.Objects {
-			if obj == nil || obj.Physics.ProjectileBehavior != "block" {
+			if obj == nil || obj.ObjectType == "gas_giant" || obj.ObjectType == "nebula_field" {
 				continue
 			}
 			for _, c := range obj.Components {
-				if c == nil || c.Radius <= 0 {
+				if c == nil || c.Radius <= 0 || (!envphysics.IsSolidBlockingComponent(c.Kind) && c.Kind != "rift_core") {
 					continue
 				}
-				minDist := c.Radius + math.Max(28.0, shipR+8.0)
+				minDist := c.Radius + shipR + 6.0
 				dx := px - c.Pos.X
 				dy := py - c.Pos.Y
 				d := math.Hypot(dx, dy)
@@ -2128,55 +2205,219 @@ func (r *ArenaRoom) onHarvestDeliveredLocked(seatIdx int8, amount int32, stolen 
 	}
 }
 
-// resolveSeparationLocked gently pushes overlapping mobile ships apart (bases are immovable anchors).
+// resolveSeparationLocked enforces hard non-overlap across all units using their full outer
+// faction-ring hitbox radius (radA + radB). Uses a zero-allocation iterative Gauss-Seidel
+// rigid-circle solver with inverse-mass weighting, inward normal velocity cancellation,
+// deterministic coincident fallback, and arena/solid-rock re-clamping.
 func (r *ArenaRoom) resolveSeparationLocked() {
 	list := r.sepScratch[:0]
+	radii := r.sepRadiiScratch[:0]
+	invMass := r.sepInvMassScratch[:0]
+	moved := r.sepMovedScratch[:0]
 	for s := 0; s < MaxSeats; s++ {
 		r.unitsBySeatScratch[s] = r.unitsBySeatScratch[s][:0]
 	}
 	for _, u := range r.units {
-		if !u.IsDestroyed {
-			list = append(list, u)
-			if u.SeatIndex >= 0 && int(u.SeatIndex) < MaxSeats {
-				r.unitsBySeatScratch[u.SeatIndex] = append(r.unitsBySeatScratch[u.SeatIndex], u)
+		if u == nil || u.IsDestroyed {
+			continue
+		}
+		list = append(list, u)
+		radii = append(radii, UnitHitboxRadius(u))
+		im := 0.0
+		isImmovable := u.ExtendedStats.IsStationaryAfterDeployment || (u.IsBase && u.Speed <= 0)
+		if !isImmovable {
+			w := float64(u.WeightClass)
+			if w < 1.0 {
+				w = 1.0
 			}
+			if u.IsBase {
+				// Mobile Flagships collide with each other 50/50 while deflecting lighter ships cleanly.
+				if w < 10.0 {
+					w = 10.0
+				}
+			}
+			im = 1.0 / w
+		}
+		invMass = append(invMass, im)
+		moved = append(moved, false)
+		if u.SeatIndex >= 0 && int(u.SeatIndex) < MaxSeats {
+			r.unitsBySeatScratch[u.SeatIndex] = append(r.unitsBySeatScratch[u.SeatIndex], u)
 		}
 	}
 	r.sepScratch = list
+	r.sepRadiiScratch = radii
+	r.sepInvMassScratch = invMass
+	r.sepMovedScratch = moved
 
-	for i := 0; i < len(list); i++ {
-		a := list[i]
-		radA := UnitHitboxRadius(a)
-		for j := i + 1; j < len(list); j++ {
-			b := list[j]
-			if a.IsBase && b.IsBase {
+	n := len(list)
+	if n < 2 {
+		return
+	}
+
+	const (
+		maxSepIterations = 16
+		sepSlop          = 0.05
+	)
+
+	hasWorld := r.world != nil && r.world.ArenaWidth > 0 && r.world.ArenaHeight > 0
+	hasEnv := r.world != nil && r.world.Env != nil && len(r.world.Env.Objects) > 0
+
+	for iter := 0; iter < maxSepIterations; iter++ {
+		maxPen := 0.0
+		for i := 0; i < n; i++ {
+			a := list[i]
+			radA := radii[i]
+			imA := invMass[i]
+			for j := i + 1; j < n; j++ {
+				imB := invMass[j]
+				imSum := imA + imB
+				if imSum <= 0 {
+					continue
+				}
+				b := list[j]
+				minD := radA + radii[j]
+				dx := b.Pos.X - a.Pos.X
+				if dx >= minD || dx <= -minD {
+					continue
+				}
+				dy := b.Pos.Y - a.Pos.Y
+				if dy >= minD || dy <= -minD {
+					continue
+				}
+				d2 := dx*dx + dy*dy
+				if d2 >= minD*minD {
+					continue
+				}
+
+				var nx, ny, d float64
+				if d2 < 1e-6 {
+					// Deterministic non-zero separation axis for coincident spawns.
+					ang := float64((a.SeqID*37+b.SeqID*17+uint32(iter)*53)%360) * (math.Pi / 180.0)
+					nx = math.Cos(ang)
+					ny = math.Sin(ang)
+					d = 0
+				} else {
+					d = math.Sqrt(d2)
+					nx = dx / d
+					ny = dy / d
+				}
+
+				pen := minD - d
+				if pen > maxPen {
+					maxPen = pen
+				}
+				corr := pen / imSum
+				if imA > 0 {
+					shift := corr * imA
+					a.Pos.X -= nx * shift
+					a.Pos.Y -= ny * shift
+					moved[i] = true
+				}
+				if imB > 0 {
+					shift := corr * imB
+					b.Pos.X += nx * shift
+					b.Pos.Y += ny * shift
+					moved[j] = true
+				}
+
+				// Cancel closing normal velocity so contacting units slide smoothly without jitter.
+				rvx := b.Vel.X - a.Vel.X
+				rvy := b.Vel.Y - a.Vel.Y
+				vn := rvx*nx + rvy*ny
+				if vn < 0 {
+					imp := -vn / imSum
+					if imA > 0 {
+						a.Vel.X -= nx * imp * imA
+						a.Vel.Y -= ny * imp * imA
+					}
+					if imB > 0 {
+						b.Vel.X += nx * imp * imB
+						b.Vel.Y += ny * imp * imB
+					}
+				}
+			}
+		}
+
+		// Re-clamp any displaced mobile unit inside arena bounds and clear of solid env rocks.
+		for k := 0; k < n; k++ {
+			if !moved[k] {
 				continue
 			}
-			dx := b.Pos.X - a.Pos.X
-			dy := b.Pos.Y - a.Pos.Y
-			minD := (radA + UnitHitboxRadius(b)) * 0.8
-			if math.Abs(dx) >= minD || math.Abs(dy) >= minD {
+			moved[k] = false
+			u := list[k]
+			rad := radii[k]
+			if hasEnv && !u.IsBase {
+				r.pushUnitClearOfSolidEnvLocked(u, rad)
+			}
+			if hasWorld {
+				edgePad := math.Max(28.0, rad+4.0)
+				if u.Pos.X < edgePad {
+					u.Pos.X = edgePad
+					if u.Vel.X < 0 {
+						u.Vel.X = 0
+					}
+				} else if u.Pos.X > r.world.ArenaWidth-edgePad {
+					u.Pos.X = r.world.ArenaWidth - edgePad
+					if u.Vel.X > 0 {
+						u.Vel.X = 0
+					}
+				}
+				if u.Pos.Y < edgePad {
+					u.Pos.Y = edgePad
+					if u.Vel.Y < 0 {
+						u.Vel.Y = 0
+					}
+				} else if u.Pos.Y > r.world.ArenaHeight-edgePad {
+					u.Pos.Y = r.world.ArenaHeight - edgePad
+					if u.Vel.Y > 0 {
+						u.Vel.Y = 0
+					}
+				}
+			}
+		}
+
+		if maxPen < sepSlop {
+			break
+		}
+	}
+}
+
+func (r *ArenaRoom) pushUnitClearOfSolidEnvLocked(u *Unit, shipR float64) {
+	for _, obj := range r.world.Env.Objects {
+		if obj == nil || obj.ObjectType == "gas_giant" || obj.ObjectType == "nebula_field" {
+			continue
+		}
+		broadR := obj.BoundingRadius + shipR + 12.0
+		dxObj := u.Pos.X - obj.Center.X
+		dyObj := u.Pos.Y - obj.Center.Y
+		if dxObj*dxObj+dyObj*dyObj > broadR*broadR {
+			continue
+		}
+		for _, c := range obj.Components {
+			if c == nil || (!envphysics.IsSolidBlockingComponent(c.Kind) && c.Kind != "rift_core") {
 				continue
 			}
+			minD := c.Radius + shipR
+			dx := u.Pos.X - c.Pos.X
+			dy := u.Pos.Y - c.Pos.Y
 			d2 := dx*dx + dy*dy
-			if d2 >= minD*minD || d2 < 1e-6 {
+			if d2 >= minD*minD {
 				continue
 			}
-			d := math.Sqrt(d2)
-			push := (minD - d) * 0.5
-			nx, ny := dx/d, dy/d
-			switch {
-			case a.IsBase:
-				b.Pos.X += nx * push * 2
-				b.Pos.Y += ny * push * 2
-			case b.IsBase:
-				a.Pos.X -= nx * push * 2
-				a.Pos.Y -= ny * push * 2
-			default:
-				a.Pos.X -= nx * push
-				a.Pos.Y -= ny * push
-				b.Pos.X += nx * push
-				b.Pos.Y += ny * push
+			var nx, ny, d float64
+			if d2 < 1e-6 {
+				nx, ny, d = 1.0, 0.0, 0.0
+			} else {
+				d = math.Sqrt(d2)
+				nx, ny = dx/d, dy/d
+			}
+			pen := minD - d
+			u.Pos.X += nx * pen
+			u.Pos.Y += ny * pen
+			vn := u.Vel.X*nx + u.Vel.Y*ny
+			if vn < 0 {
+				u.Vel.X -= vn * nx
+				u.Vel.Y -= vn * ny
 			}
 		}
 	}

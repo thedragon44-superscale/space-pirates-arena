@@ -398,6 +398,45 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
             const cargoRatio =
               u.cargoCapacity > 0 ? Math.max(0, Math.min(1, u.cargoHeld / u.cargoCapacity)) : 0;
 
+            const ringColor = u.carryingStolen ? '#fde047' : seatColor;
+            const ringRadius = halfR + (u.isBase ? 12 : u.isSquadLeader ? 7 : 4);
+            let ring: RenderUnit['ring'] = undefined;
+            let hullOutlineColor: string | undefined = undefined;
+
+            if (u.unifiedVitals) {
+              if (u.shieldBase > 0 && u.unifiedShield > 0.01) {
+                ring = {
+                  radius: ringRadius,
+                  strokeColor: ringColor,
+                  strokeAlpha: u.isStealthed ? 0.25 : 0.85,
+                  lineWidth: 3,
+                };
+              } else {
+                hullOutlineColor = ringColor;
+              }
+            } else {
+              const qFront = u.shieldBase > 0 && u.shields.front > 0.01;
+              const qStarboard = u.shieldBase > 0 && u.shields.starboard > 0.01;
+              const qRear = u.shieldBase > 0 && u.shields.rear > 0.01;
+              const qPort = u.shieldBase > 0 && u.shields.port > 0.01;
+              if (qFront || qStarboard || qRear || qPort) {
+                ring = {
+                  radius: ringRadius,
+                  strokeColor: ringColor,
+                  strokeAlpha: u.isStealthed ? 0.25 : u.isBase ? 0.85 : 0.65,
+                  lineWidth: u.isBase ? 3 : u.isSquadLeader ? 2.2 : 1.6,
+                  quadrants: {
+                    front: qFront,
+                    starboard: qStarboard,
+                    rear: qRear,
+                    port: qPort,
+                  },
+                };
+              } else {
+                hullOutlineColor = ringColor;
+              }
+            }
+
             units.push({
               id: u.id,
               unitType: u.isBase ? 'flagship' : u.unitType,
@@ -406,6 +445,7 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
               vx: u.vel.x,
               vy: u.vel.y,
               faction: 'player',
+              factionColor: seatColor,
               isFiring: u.isFiring,
               shieldRatio,
               angle: u.angle,
@@ -414,12 +454,8 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
               fallbackColor: seatColor,
               baseVisualPreset:
                 u.isBase && !isMobileFlagship ? u.visualPreset || 'dread_sphere' : undefined,
-              ring: {
-                radius: halfR + (u.isBase ? 12 : u.isSquadLeader ? 7 : 4),
-                strokeColor: u.carryingStolen ? '#fde047' : seatColor,
-                strokeAlpha: u.isStealthed ? 0.25 : u.isBase ? 0.85 : 0.65,
-                lineWidth: u.isBase ? 3 : u.isSquadLeader ? 2.2 : 1.6,
-              },
+              ring,
+              hullOutlineColor,
               stealthRingRadius: u.isStealthed ? halfR + 10 : undefined,
               thrustScale: u.isBase && !isMobileFlagship ? 0 : 2.3,
               plumeColor: SEAT_PLUME_COLORS[u.seatIndex] ?? 'cyan',

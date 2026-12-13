@@ -26,6 +26,7 @@ import { buildSeamlessNebulaTile } from '../spaceBackdrop';
 import { drawCommandBasePreset } from '../commandBasePresets';
 import {
   getUnitHitboxRadius,
+  getUnitHullOutlineSprite,
   getUnitNormalImage,
   getUnitRotationOffset,
   getUnitSpriteImage,
@@ -2097,9 +2098,36 @@ export class WebGL2Renderer implements ViewportRenderer {
         ctx.strokeStyle = u.ring.strokeColor;
         ctx.lineWidth = (u.ring.lineWidth ?? 2) * zoomStrokeMult;
         if (u.ring.dashed) ctx.setLineDash([6 * zoomStrokeMult, 5 * zoomStrokeMult]);
-        ctx.beginPath();
-        ctx.arc(u.x, u.y, u.ring.radius, 0, Math.PI * 2);
-        ctx.stroke();
+        const q = u.ring.quadrants;
+        if (!q || (q.front && q.starboard && q.rear && q.port)) {
+          ctx.beginPath();
+          ctx.arc(u.x, u.y, u.ring.radius, 0, Math.PI * 2);
+          ctx.stroke();
+        } else {
+          const q45 = Math.PI / 4;
+          const q135 = (3 * Math.PI) / 4;
+          const q225 = (5 * Math.PI) / 4;
+          if (q.front) {
+            ctx.beginPath();
+            ctx.arc(u.x, u.y, u.ring.radius, u.angle - q45, u.angle + q45);
+            ctx.stroke();
+          }
+          if (q.starboard) {
+            ctx.beginPath();
+            ctx.arc(u.x, u.y, u.ring.radius, u.angle + q45, u.angle + q135);
+            ctx.stroke();
+          }
+          if (q.rear) {
+            ctx.beginPath();
+            ctx.arc(u.x, u.y, u.ring.radius, u.angle + q135, u.angle + q225);
+            ctx.stroke();
+          }
+          if (q.port) {
+            ctx.beginPath();
+            ctx.arc(u.x, u.y, u.ring.radius, u.angle - q135, u.angle - q45);
+            ctx.stroke();
+          }
+        }
         if (u.ring.dashed) ctx.setLineDash([]);
         ctx.globalAlpha = 1;
       }
@@ -2116,6 +2144,27 @@ export class WebGL2Renderer implements ViewportRenderer {
           u.shieldRatio ?? 1,
           u.angle
         );
+        if (u.hullOutlineColor) {
+          ctx.save();
+          ctx.globalAlpha = (u.alpha ?? 1) * 0.92;
+          ctx.strokeStyle = u.hullOutlineColor;
+          ctx.lineWidth = 2.6 * zoomStrokeMult;
+          ctx.beginPath();
+          ctx.arc(u.x, u.y, u.size * 0.48, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+      } else if (u.hullOutlineColor) {
+        const outline = getUnitHullOutlineSprite(u.unitType, u.hullOutlineColor);
+        if (outline) {
+          const half = u.size * 0.5;
+          ctx.save();
+          ctx.translate(u.x, u.y);
+          ctx.rotate(u.angle + getUnitRotationOffset(u.unitType));
+          ctx.globalAlpha = u.alpha ?? 1;
+          ctx.drawImage(outline, -half, -half, u.size, u.size);
+          ctx.restore();
+        }
       }
 
       if (u.stealthRingRadius) {

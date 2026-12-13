@@ -156,6 +156,10 @@ func StepAI(
 		}
 		stepCombatUnitAI(u, leader, anchor, bases, units, &unitsBySeat, seats, world, tuning, currentTick)
 	}
+
+	// Soft local neighbor avoidance steering so mobile ships curve smoothly around nearby hulls
+	// before hitting the hard outer-ring collision boundary.
+	applyLocalUnitAvoidance(allUnits)
 }
 
 func isRepairUnit(u *Unit) bool {
@@ -622,6 +626,11 @@ func stepHarvesterAIWithTuning(
 	if offloadRadius <= 0 {
 		offloadRadius = 135.0
 	}
+	if homeBase != nil && !homeBase.IsDestroyed {
+		if minDock := UnitHitboxRadius(homeBase) + UnitHitboxRadius(u) + 24.0; offloadRadius < minDock {
+			offloadRadius = minDock
+		}
+	}
 
 	shieldRatio := averageShieldRatio(u)
 	shouldReturn := u.CargoCapacity > 0 && u.CargoHeld >= u.CargoCapacity
@@ -850,6 +859,11 @@ func stepRepairUnitAI(
 	if offloadRadius <= 0 {
 		offloadRadius = 135.0
 	}
+	if homeBase != nil && !homeBase.IsDestroyed {
+		if minDock := UnitHitboxRadius(homeBase) + UnitHitboxRadius(u) + 24.0; offloadRadius < minDock {
+			offloadRadius = minDock
+		}
+	}
 
 	// Resupply cycle (finite supply only — unlimited supply never depletes or resupplies)
 	if !isUnlimited && u.RepairSupplyMax > 0 && (u.RepairSupply <= 0 || u.AIState == "RESUPPLY") {
@@ -887,7 +901,7 @@ func stepRepairUnitAI(
 		// Hold pre-configured squad formation if part of a squad, else escort friendly harvesters/fleet
 		if !u.IsSquadLeader && squadLeader != nil && !squadLeader.IsDestroyed && squadLeader.ID != u.ID {
 			u.AIState = "FORM"
-			formPt := computeFormationSlot(squadLeader, u.Formation, u.SlotOffset)
+			formPt := computeFormationSlot(squadLeader, u, u.Formation, u.SlotOffset)
 			aiming := aimNoseAndFire(u, nearbyHostile, world)
 			moveTowardsPointDecoupled(u, formPt, effSpeed, 24.0, !aiming, world)
 			clampUnitPos(u, world)
@@ -1159,7 +1173,7 @@ func stepCombatUnitAI(
 
 	// Pre-configured squad formation cohesion (only applies to ships deployed as part of a configured squad)
 	if u.SquadID > 0 && !u.IsSquadLeader && squadLeader != nil && !squadLeader.IsDestroyed && squadLeader.ID != u.ID {
-		formPt := computeFormationSlot(squadLeader, u.Formation, u.SlotOffset)
+		formPt := computeFormationSlot(squadLeader, u, u.Formation, u.SlotOffset)
 		distForm := math.Hypot(formPt.X-u.Pos.X, formPt.Y-u.Pos.Y)
 		maxLeash := tuning.SquadLeashRadius * 1.45
 		if u.ExtendedStats.SquadCohesionLeashRange > 0 && u.ExtendedStats.SquadCohesionLeashRange < maxLeash {
@@ -1810,7 +1824,7 @@ func findMostValuableFriendlyHarvester(u *Unit, allies []*Unit) *Unit {
 	return best
 }
 
-func computeFormationSlot(leader *Unit, formation string, slotIdx int) Vec2 {
+func computeFormationSlot(leader, follower *Unit, formation string, slotIdx int) Vec2 {
 	if slotIdx <= 0 {
 		slotIdx = 1
 	}
@@ -1820,27 +1834,95 @@ func computeFormationSlot(leader *Unit, formation string, slotIdx int) Vec2 {
 	}
 	rank := float64((slotIdx + 1) / 2)
 
+	minSep := (UnitHitboxRadius(leader) + UnitHitboxRadius(follower)) * 1.18
 	var localX, localY float64
 	switch formation {
 	case "line":
 		localX = 0
-		localY = side * rank * 56.0
+		localY = side * rank * math.Max(56.0, minSep)
 	case "flank":
-		localX = 35.0
-		localY = side * rank * 78.0
+		localX = math.Max(35.0, minSep*0.52)
+		localY = side * rank * math.Max(78.0, minSep*1.12)
 	case "guard":
 		angle := float64(slotIdx) * (2.0 * math.Pi / 5.0)
-		localX = math.Cos(angle) * 68.0
-		localY = math.Sin(angle) * 68.0
+		guardR := math.Max(68.0, minSep*1.12)
+		localX = math.Cos(angle) * guardR
+		localY = math.Sin(angle) * guardR
 	default: // wedge
-		localX = -rank * 48.0
-		localY = side * rank * 48.0
+		step := math.Max(48.0, minSep*0.78)
+		localX = -rank * step
+		localY = side * rank * step
 	}
 
 	c, s := math.Cos(leader.Angle), math.Sin(leader.Angle)
 	return Vec2{
 		X: leader.Pos.X + localX*c - localY*s,
 		Y: leader.Pos.Y + localX*s + localY*c,
+	}
+}
+
+// applyLocalUnitAvoidance adds a gentle repulsive + tangential velocity bias to mobile ships
+// entering a neighbor's soft avoidance halo (radA + radB + 18px) so fleets flow around each
+// other cleanly instead of deadlocking head-on against the hard outer-ring collision solver.
+func applyLocalUnitAvoidance(allUnits []*Unit) {
+	n := len(allUnits)
+	if n < 2 {
+		return
+	}
+	const softBuffer = 18.0
+	radii := make([]float64, n)
+	for i, u := range allUnits {
+		radii[i] = UnitHitboxRadius(u)
+	}
+	for i := 0; i < n; i++ {
+		u := allUnits[i]
+		if u.ExtendedStats.IsStationaryAfterDeployment || (u.IsBase && u.Speed <= 0) || u.Speed <= 0 {
+			continue
+		}
+		radA := radii[i]
+		var ax, ay float64
+		for j := 0; j < n; j++ {
+			if i == j {
+				continue
+			}
+			other := allUnits[j]
+			avoidR := radA + radii[j] + softBuffer
+			dx := u.Pos.X - other.Pos.X
+			if dx >= avoidR || dx <= -avoidR {
+				continue
+			}
+			dy := u.Pos.Y - other.Pos.Y
+			if dy >= avoidR || dy <= -avoidR {
+				continue
+			}
+			d2 := dx*dx + dy*dy
+			if d2 >= avoidR*avoidR || d2 < 1e-6 {
+				continue
+			}
+			d := math.Sqrt(d2)
+			nx, ny := dx/d, dy/d
+			weight := (avoidR - d) / softBuffer
+			if weight > 1.0 {
+				weight = 1.0
+			}
+			// Outward push plus subtle right-hand tangential slide to break head-on symmetry.
+			ax += (nx - ny*0.35) * weight
+			ay += (ny + nx*0.35) * weight
+		}
+		mag := math.Hypot(ax, ay)
+		if mag <= 1e-4 {
+			continue
+		}
+		maxNudge := u.Speed * 0.24
+		scale := math.Min(1.0, mag) * maxNudge / mag
+		u.Vel.X += ax * scale
+		u.Vel.Y += ay * scale
+		// Keep soft avoidance within reasonable cruise envelope.
+		maxSpd := u.Speed * 1.15
+		if curSpd := math.Hypot(u.Vel.X, u.Vel.Y); curSpd > maxSpd && maxSpd > 0 {
+			u.Vel.X = (u.Vel.X / curSpd) * maxSpd
+			u.Vel.Y = (u.Vel.Y / curSpd) * maxSpd
+		}
 	}
 }
 

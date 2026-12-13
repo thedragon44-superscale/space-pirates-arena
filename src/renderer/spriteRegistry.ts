@@ -188,6 +188,7 @@ interface SpriteMipLevel {
 const imageByFilename = new Map<string, HTMLImageElement>();
 const normalByFilename = new Map<string, HTMLImageElement>();
 const mipsByFilename = new Map<string, SpriteMipLevel[]>();
+const hullOutlineCache = new Map<string, HTMLCanvasElement>();
 let preloadPromise: Promise<void> | null = null;
 let preloadNormalsPromise: Promise<void> | null = null;
 
@@ -359,4 +360,58 @@ export function getUnitHitboxRadius(unitType: string): number {
 
 export function getUnitRotationOffset(unitType: string): number {
   return UNIT_ROTATION_OFFSETS[unitType] ?? 0;
+}
+
+const HULL_OUTLINE_CANVAS_DIM = 128;
+const HULL_OUTLINE_STROKE_PX = 3.2;
+const HULL_OUTLINE_DIRECTIONS = 12;
+
+/**
+ * Returns a cached hollow hull-silhouette contour sprite tinted to `color` for `unitType`.
+ * Baked once per (unitType, color) via alpha dilation + interior destination-out punch so
+ * broken-shield units retain crisp faction readability without obscuring ship hull art.
+ */
+export function getUnitHullOutlineSprite(
+  unitType: string,
+  color: string
+): HTMLCanvasElement | null {
+  const filename = UNIT_ASSET_FILENAMES[unitType];
+  if (!filename || !color) return null;
+  const img = imageByFilename.get(filename);
+  if (!img || !img.complete || img.naturalWidth === 0) return null;
+
+  const key = `${filename}|${color}`;
+  const cached = hullOutlineCache.get(key);
+  if (cached) return cached;
+
+  const dim = HULL_OUTLINE_CANVAS_DIM;
+  const canvas = document.createElement('canvas');
+  canvas.width = dim;
+  canvas.height = dim;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+
+  // 1. Dilate alpha silhouette around the sprite contour
+  for (let i = 0; i < HULL_OUTLINE_DIRECTIONS; i++) {
+    const a = (i / HULL_OUTLINE_DIRECTIONS) * Math.PI * 2;
+    const dx = Math.cos(a) * HULL_OUTLINE_STROKE_PX;
+    const dy = Math.sin(a) * HULL_OUTLINE_STROKE_PX;
+    ctx.drawImage(img, dx, dy, dim, dim);
+  }
+
+  // 2. Tint dilated silhouette to exact faction color
+  ctx.globalCompositeOperation = 'source-in';
+  ctx.fillStyle = color;
+  ctx.fillRect(0, 0, dim, dim);
+
+  // 3. Punch out the interior hull pixels so only the crisp outer hull contour remains
+  ctx.globalCompositeOperation = 'destination-out';
+  ctx.drawImage(img, 0, 0, dim, dim);
+  ctx.globalCompositeOperation = 'source-over';
+
+  hullOutlineCache.set(key, canvas);
+  return canvas;
 }
