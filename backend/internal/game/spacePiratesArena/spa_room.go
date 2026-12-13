@@ -649,8 +649,8 @@ func (r *ArenaRoom) HandleWS(w http.ResponseWriter, req *http.Request) {
 	if rawTok := auth.ExtractToken(req); rawTok != "" {
 		if claims, vErr := auth.VerifyToken(rawTok); vErr == nil {
 			if db.Conn != nil {
-				if _, activeErr := db.VerifyActiveRole(claims.PlayerID); activeErr != nil {
-					http.Error(w, "Unauthorized: account is inactive", http.StatusForbidden)
+				if _, activeErr := db.VerifyActiveSession(claims.PlayerID, claims.TokenVersion); activeErr != nil {
+					http.Error(w, "Unauthorized: session inactive or revoked", http.StatusForbidden)
 					return
 				}
 			}

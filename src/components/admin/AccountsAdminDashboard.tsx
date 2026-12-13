@@ -1,26 +1,40 @@
 // src/components/admin/AccountsAdminDashboard.tsx
-// Owner-exclusive (super_admin + Admin Release) PostgreSQL Accounts & Authorization Dashboard.
+// Owner-exclusive (super_admin + Admin Release) PostgreSQL Accounts, Credentials & Password Schema Dashboard.
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
+  Check,
   CheckCircle2,
+  Copy,
   Crown,
+  KeyRound,
+  Pencil,
   Radio,
   RefreshCw,
   Search,
   ShieldAlert,
   ShieldCheck,
+  SlidersHorizontal,
+  UserPlus,
   Users,
   Wrench,
+  X,
 } from 'lucide-react';
 import { useSubmodeTag } from '../../config/shellStore';
+import { LoreNavalRank, fetchSPALoreAI } from '../../services/spaService';
 import {
+  PasswordSchema,
   PlayerProfile,
   PlayerRole,
   PlayerSession,
+  adminCreatePlayer,
+  adminFetchPasswordSchema,
   adminListPlayers,
+  adminRotatePlayerPassword,
+  adminSavePasswordSchema,
   adminUpdatePlayer,
   isSuperAdminRole,
+  persistAuthToken,
 } from '../../services/walletService';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -33,6 +47,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import {
   Select,
@@ -42,6 +57,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
+import { Textarea } from '@/components/ui/textarea';
 import { MenuSpaceBackdrop } from '../common/MenuSpaceBackdrop';
 
 export interface AccountsAdminDashboardProps {
@@ -52,6 +68,26 @@ export interface AccountsAdminDashboardProps {
 type AssignableRole = Exclude<PlayerRole, 'super_admin'>;
 type RoleFilter = 'all' | PlayerRole;
 type StatusFilter = 'all' | 'online' | 'active' | 'suspended';
+
+interface IssuedCredentialNotice {
+  actionLabel: string;
+  username: string;
+  password: string;
+}
+
+const DEFAULT_PASSWORD_SCHEMA: PasswordSchema = {
+  length: 16,
+  includeUppercase: true,
+  includeLowercase: true,
+  includeDigits: true,
+  includeSymbols: true,
+  excludeAmbiguous: true,
+  symbols: '!@#$%^&*-_=+',
+  prefix: '',
+  groupSize: 4,
+  groupSeparator: '-',
+  customPattern: '',
+};
 
 const ROLE_LABELS: Record<PlayerRole, string> = {
   super_admin: 'Super Admin',
@@ -87,17 +123,57 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
   const isSuperAdmin = isSuperAdminRole(player.role);
 
   const [players, setPlayers] = useState<PlayerProfile[]>([]);
+  const [navalRanks, setNavalRanks] = useState<LoreNavalRank[]>([]);
+  const [passwordSchema, setPasswordSchema] = useState<PasswordSchema>(DEFAULT_PASSWORD_SCHEMA);
+  const [schemaSample, setSchemaSample] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [autoPoll, setAutoPoll] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [issuedCred, setIssuedCred] = useState<IssuedCredentialNotice | null>(null);
+  const [copiedKey, setCopiedKey] = useState<'pw' | 'pair' | null>(null);
   const [busyById, setBusyById] = useState<Record<number, boolean>>({});
 
   const [search, setSearch] = useState<string>('');
   const [roleFilter, setRoleFilter] = useState<RoleFilter>('all');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [confirmSuspendTarget, setConfirmSuspendTarget] = useState<PlayerProfile | null>(null);
+
+  // Mint Account Dialog state
+  const [mintOpen, setMintOpen] = useState<boolean>(false);
+  const [mintUsername, setMintUsername] = useState<string>('');
+  const [mintRole, setMintRole] = useState<AssignableRole>('dev_tester');
+  const [mintActive, setMintActive] = useState<boolean>(true);
+  const [mintRankId, setMintRankId] = useState<string>('0');
+  const [mintNotes, setMintNotes] = useState<string>('');
+  const [mintGeneratePw, setMintGeneratePw] = useState<boolean>(true);
+  const [mintManualPw, setMintManualPw] = useState<string>('');
+  const [mintBusy, setMintBusy] = useState<boolean>(false);
+  const [mintErr, setMintErr] = useState<string | null>(null);
+
+  // Edit Account Dialog state
+  const [editTarget, setEditTarget] = useState<PlayerProfile | null>(null);
+  const [editUsername, setEditUsername] = useState<string>('');
+  const [editRole, setEditRole] = useState<AssignableRole>('player');
+  const [editActive, setEditActive] = useState<boolean>(true);
+  const [editRankId, setEditRankId] = useState<string>('0');
+  const [editNotes, setEditNotes] = useState<string>('');
+  const [editBusy, setEditBusy] = useState<boolean>(false);
+  const [editErr, setEditErr] = useState<string | null>(null);
+
+  // Rotate Password Dialog state
+  const [rotateTarget, setRotateTarget] = useState<PlayerProfile | null>(null);
+  const [rotateGenerate, setRotateGenerate] = useState<boolean>(true);
+  const [rotateManualPw, setRotateManualPw] = useState<string>('');
+  const [rotateBusy, setRotateBusy] = useState<boolean>(false);
+  const [rotateErr, setRotateErr] = useState<string | null>(null);
+
+  // Password Schema Configurator Dialog state
+  const [schemaOpen, setSchemaOpen] = useState<boolean>(false);
+  const [schemaDraft, setSchemaDraft] = useState<PasswordSchema>(DEFAULT_PASSWORD_SCHEMA);
+  const [schemaBusy, setSchemaBusy] = useState<boolean>(false);
+  const [schemaErr, setSchemaErr] = useState<string | null>(null);
 
   const loadPlayers = useCallback(
     async (silent = false) => {
@@ -121,9 +197,25 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
     [isSuperAdmin]
   );
 
+  // Initial load: players + PostgreSQL naval ranks + PostgreSQL password schema
   useEffect(() => {
+    if (!isSuperAdmin) return;
     void loadPlayers(false);
-  }, [loadPlayers]);
+    fetchSPALoreAI(false)
+      .then((lore) => {
+        if (lore?.ranks) {
+          setNavalRanks([...lore.ranks].sort((a, b) => a.rankOrder - b.rankOrder));
+        }
+      })
+      .catch(() => {});
+    adminFetchPasswordSchema()
+      .then(({ schema, sample }) => {
+        setPasswordSchema(schema);
+        setSchemaDraft(schema);
+        setSchemaSample(sample);
+      })
+      .catch(() => {});
+  }, [isSuperAdmin, loadPlayers]);
 
   useEffect(() => {
     if (!isSuperAdmin || !autoPoll) return;
@@ -133,7 +225,17 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
     return () => window.clearInterval(id);
   }, [isSuperAdmin, autoPoll, loadPlayers]);
 
-  const applyAccountUpdate = useCallback(
+  const copyText = useCallback(async (text: string, key: 'pw' | 'pair') => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedKey(key);
+      window.setTimeout(() => setCopiedKey((cur) => (cur === key ? null : cur)), 1800);
+    } catch {
+      // ignore clipboard errors in restricted contexts
+    }
+  }, []);
+
+  const applyQuickRowUpdate = useCallback(
     async (
       target: PlayerProfile,
       updates: { role?: AssignableRole; isActive?: boolean },
@@ -157,6 +259,172 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
     []
   );
 
+  const openMintDialog = () => {
+    setMintUsername('');
+    setMintRole('dev_tester');
+    setMintActive(true);
+    setMintRankId('0');
+    setMintNotes('');
+    setMintGeneratePw(true);
+    setMintManualPw('');
+    setMintErr(null);
+    setMintOpen(true);
+  };
+
+  const handleMintSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setMintErr(null);
+    const trimmed = mintUsername.trim();
+    if (trimmed.length < 3) {
+      setMintErr('Username must be at least 3 characters.');
+      return;
+    }
+    if (!mintGeneratePw && mintManualPw.length < 4) {
+      setMintErr('Manual password must be at least 4 characters.');
+      return;
+    }
+
+    setMintBusy(true);
+    try {
+      const parsedRank = Number(mintRankId);
+      const { player: created, generatedPassword } = await adminCreatePlayer({
+        username: trimmed,
+        role: mintRole,
+        isActive: mintActive,
+        rankId: parsedRank > 0 ? parsedRank : null,
+        adminNotes: mintNotes.trim(),
+        generatePassword: mintGeneratePw,
+        password: mintGeneratePw ? undefined : mintManualPw,
+      });
+      setPlayers((prev) => [...prev, created]);
+      setMintOpen(false);
+      setNotice(`Minted account "${created.username}" (#${created.playerId}).`);
+      if (generatedPassword) {
+        setIssuedCred({
+          actionLabel: 'Minted Account Credentials (Shown Once)',
+          username: created.username,
+          password: generatedPassword,
+        });
+      }
+    } catch (err) {
+      setMintErr(err instanceof Error ? err.message : 'Failed to mint account');
+    } finally {
+      setMintBusy(false);
+    }
+  };
+
+  const openEditDialog = (acc: PlayerProfile) => {
+    setEditTarget(acc);
+    setEditUsername(acc.username);
+    setEditRole(acc.role === 'super_admin' ? 'house_admin' : acc.role);
+    setEditActive(acc.isActive);
+    setEditRankId(acc.rankId ? String(acc.rankId) : '0');
+    setEditNotes(acc.adminNotes || '');
+    setEditErr(null);
+  };
+
+  const handleEditSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editTarget) return;
+    setEditErr(null);
+    const trimmed = editUsername.trim();
+    if (trimmed.length < 3) {
+      setEditErr('Username must be at least 3 characters.');
+      return;
+    }
+
+    setEditBusy(true);
+    try {
+      const isProtected = editTarget.role === 'super_admin' || editTarget.playerId === player.id;
+      const parsedRank = Number(editRankId);
+      const updated = await adminUpdatePlayer(editTarget.playerId, {
+        username: trimmed,
+        role: isProtected ? undefined : editRole,
+        isActive: isProtected ? undefined : editActive,
+        rankId: Number.isFinite(parsedRank) && parsedRank > 0 ? parsedRank : 0,
+        adminNotes: editNotes.trim(),
+      });
+      setPlayers((prev) => prev.map((row) => (row.playerId === updated.playerId ? updated : row)));
+      setEditTarget(null);
+      setNotice(`Updated account "${updated.username}" (#${updated.playerId}).`);
+    } catch (err) {
+      setEditErr(err instanceof Error ? err.message : 'Failed to update account');
+    } finally {
+      setEditBusy(false);
+    }
+  };
+
+  const openRotateDialog = (acc: PlayerProfile) => {
+    setRotateTarget(acc);
+    setRotateGenerate(true);
+    setRotateManualPw('');
+    setRotateErr(null);
+  };
+
+  const handleRotateSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!rotateTarget) return;
+    setRotateErr(null);
+    if (!rotateGenerate && rotateManualPw.length < 4) {
+      setRotateErr('Manual password must be at least 4 characters.');
+      return;
+    }
+
+    setRotateBusy(true);
+    try {
+      const { player: updated, generatedPassword, refreshedToken } =
+        await adminRotatePlayerPassword({
+          playerId: rotateTarget.playerId,
+          generatePassword: rotateGenerate,
+          password: rotateGenerate ? undefined : rotateManualPw,
+        });
+      if (refreshedToken) {
+        persistAuthToken(refreshedToken);
+      }
+      setPlayers((prev) => prev.map((row) => (row.playerId === updated.playerId ? updated : row)));
+      setRotateTarget(null);
+      setNotice(
+        `Rotated password for "${updated.username}" — prior sessions revoked${
+          refreshedToken ? ' (your current browser session was refreshed automatically)' : ''
+        }.`
+      );
+      if (generatedPassword) {
+        setIssuedCred({
+          actionLabel: 'Rotated Password (Shown Once)',
+          username: updated.username,
+          password: generatedPassword,
+        });
+      }
+    } catch (err) {
+      setRotateErr(err instanceof Error ? err.message : 'Failed to rotate password');
+    } finally {
+      setRotateBusy(false);
+    }
+  };
+
+  const openSchemaDialog = () => {
+    setSchemaDraft(passwordSchema);
+    setSchemaErr(null);
+    setSchemaOpen(true);
+  };
+
+  const handleSaveSchema = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSchemaErr(null);
+    setSchemaBusy(true);
+    try {
+      const { schema, sample } = await adminSavePasswordSchema(schemaDraft);
+      setPasswordSchema(schema);
+      setSchemaDraft(schema);
+      setSchemaSample(sample);
+      setNotice('Saved PostgreSQL password generator schema.');
+    } catch (err) {
+      setSchemaErr(err instanceof Error ? err.message : 'Failed to save password schema');
+    } finally {
+      setSchemaBusy(false);
+    }
+  };
+
   const stats = useMemo(() => {
     let active = 0;
     let online = 0;
@@ -178,7 +446,13 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
       if (statusFilter === 'online' && !p.online) return false;
       if (statusFilter === 'active' && !p.isActive) return false;
       if (statusFilter === 'suspended' && p.isActive) return false;
-      if (q && !p.username.toLowerCase().includes(q) && !String(p.playerId).includes(q)) {
+      if (
+        q &&
+        !p.username.toLowerCase().includes(q) &&
+        !String(p.playerId).includes(q) &&
+        !(p.adminNotes || '').toLowerCase().includes(q) &&
+        !(p.rankTitle || '').toLowerCase().includes(q)
+      ) {
         return false;
       }
       return true;
@@ -235,17 +509,36 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
                 Accounts &amp; Authorization Admin
               </h1>
               <div className="text-[10px] font-mono text-slate-400 truncate">
-                PostgreSQL RBAC · Live WebSocket Presence · Signed in as{' '}
+                PostgreSQL RBAC · Account Minting · Schema Password Rotation · Signed in as{' '}
                 <span className="text-rose-300 font-bold">{player.username}</span>
               </div>
             </div>
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
-          <label className="inline-flex items-center gap-2 text-[11px] font-mono text-slate-300 cursor-pointer">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            size="sm"
+            onClick={openMintDialog}
+            className="h-8 px-3 bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-200 font-mono text-[11px] font-bold uppercase cursor-pointer"
+          >
+            <UserPlus className="size-3.5" />
+            <span>Mint Account</span>
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={openSchemaDialog}
+            className="h-8 px-3 bg-amber-500/14 hover:bg-amber-500/24 border-amber-400/45 text-amber-200 font-mono text-[11px] font-bold uppercase cursor-pointer"
+          >
+            <SlidersHorizontal className="size-3.5" />
+            <span>Password Schema</span>
+          </Button>
+          <label className="inline-flex items-center gap-2 px-2 text-[11px] font-mono text-slate-300 cursor-pointer">
             <Switch checked={autoPoll} onCheckedChange={setAutoPoll} />
-            <span>Live Poll (10s)</span>
+            <span>Poll 10s</span>
           </label>
           <Button
             type="button"
@@ -253,7 +546,7 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
             size="sm"
             disabled={refreshing || loading}
             onClick={() => void loadPlayers(true)}
-            className="h-8 px-3 bg-cyan-500/12 hover:bg-cyan-500/22 border-cyan-400/40 text-cyan-200 font-mono text-[11px] cursor-pointer"
+            className="h-8 px-2.5 bg-cyan-500/12 hover:bg-cyan-500/22 border-cyan-400/40 text-cyan-200 font-mono text-[11px] cursor-pointer"
           >
             <RefreshCw className={`size-3.5 ${refreshing ? 'animate-spin' : ''}`} />
             <span>Refresh</span>
@@ -319,22 +612,93 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
             </div>
           </div>
 
+          {/* One-Time Generated Password Reveal Card */}
+          {issuedCred && (
+            <div className="bg-[#0c1614] border border-emerald-400/55 p-4 flex flex-wrap items-center justify-between gap-3 shadow-[0_0_24px_rgba(52,211,153,0.16)]">
+              <div className="flex flex-col gap-1 min-w-0">
+                <div className="text-[10px] font-mono uppercase tracking-[0.16em] text-emerald-300 flex items-center gap-1.5">
+                  <KeyRound className="size-3.5" />
+                  <span>{issuedCred.actionLabel}</span>
+                </div>
+                <div className="flex flex-wrap items-center gap-3 font-mono text-sm select-text">
+                  <span className="text-slate-400">
+                    User: <strong className="text-white">{issuedCred.username}</strong>
+                  </span>
+                  <span className="text-slate-400">
+                    Password:{' '}
+                    <code className="px-2 py-0.5 bg-black/50 border border-emerald-400/40 text-emerald-200 font-bold">
+                      {issuedCred.password}
+                    </code>
+                  </span>
+                </div>
+                <div className="text-[10px] font-mono text-slate-400">
+                  Only the bcrypt hash is stored in PostgreSQL — copy now before dismissing.
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void copyText(issuedCred.password, 'pw')}
+                  className="h-8 px-2.5 bg-emerald-500/18 hover:bg-emerald-500/28 border-emerald-400/45 text-emerald-100 font-mono text-[11px] cursor-pointer"
+                >
+                  {copiedKey === 'pw' ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+                  <span>{copiedKey === 'pw' ? 'Copied' : 'Copy Password'}</span>
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() =>
+                    void copyText(
+                      `Username: ${issuedCred.username}\nPassword: ${issuedCred.password}`,
+                      'pair'
+                    )
+                  }
+                  className="h-8 px-2.5 bg-white/[0.05] hover:bg-white/[0.12] border-white/15 text-slate-200 font-mono text-[11px] cursor-pointer"
+                >
+                  {copiedKey === 'pair' ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+                  <span>{copiedKey === 'pair' ? 'Copied Pair' : 'Copy Login Pair'}</span>
+                </Button>
+                <Button
+                  type="button"
+                  size="icon-sm"
+                  variant="outline"
+                  aria-label="Dismiss credentials banner"
+                  onClick={() => setIssuedCred(null)}
+                  className="size-8 bg-white/[0.04] hover:bg-white/[0.12] border-white/15 text-slate-400 hover:text-white cursor-pointer"
+                >
+                  <X className="size-3.5" />
+                </Button>
+              </div>
+            </div>
+          )}
+
           {/* Role Authorization Legend */}
-          <div className="bg-[#070c18]/90 border border-white/[0.08] px-4 py-2.5 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-[11px] font-mono text-slate-400">
-            <span>
-              <strong className="text-slate-200">Player:</strong> Arena, Campaign, Loadouts
-            </span>
-            <span>
-              <strong className="text-cyan-300">Dev Tester:</strong> + Create &amp; save new maps
-            </span>
-            <span>
-              <strong className="text-amber-300">House Admin:</strong> + SPA Admin, Campaign
-              Builder, Edit/Delete existing maps &amp; blueprints
-            </span>
-            <span>
-              <strong className="text-rose-300">Super Admin:</strong> + Accounts &amp; Role Control
-              (owner-locked)
-            </span>
+          <div className="bg-[#070c18]/90 border border-white/[0.08] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-400">
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
+              <span>
+                <strong className="text-slate-200">Player:</strong> Arena, Campaign, Loadouts
+              </span>
+              <span>
+                <strong className="text-cyan-300">Dev Tester:</strong> + Create &amp; save new maps
+              </span>
+              <span>
+                <strong className="text-amber-300">House Admin:</strong> + SPA Admin, Campaign
+                Builder, Edit/Delete maps
+              </span>
+              <span>
+                <strong className="text-rose-300">Super Admin:</strong> + Accounts &amp; Password
+                Control
+              </span>
+            </div>
+            {schemaSample && (
+              <span className="text-[10px] text-amber-300/85 shrink-0">
+                Active Schema Sample: <code className="text-amber-200">{schemaSample}</code>
+              </span>
+            )}
           </div>
 
           {/* Feedback Banners */}
@@ -358,7 +722,7 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
               <Input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search username or ID..."
+                placeholder="Search username, ID, rank, notes..."
                 className="h-8 pl-8 bg-[#070c18] border-white/15 text-xs font-mono text-slate-100 rounded-none"
               />
             </div>
@@ -402,30 +766,32 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
                 <tr>
                   <th className="px-3 py-2.5">ID</th>
                   <th className="px-3 py-2.5">Commander</th>
+                  <th className="px-3 py-2.5">Naval Rank</th>
                   <th className="px-3 py-2.5">Live Presence</th>
-                  <th className="px-3 py-2.5">Authorization Role</th>
-                  <th className="px-3 py-2.5">Account Status</th>
+                  <th className="px-3 py-2.5">Role</th>
+                  <th className="px-3 py-2.5">Status</th>
                   <th className="px-3 py-2.5">Last Login</th>
-                  <th className="px-3 py-2.5">Created</th>
+                  <th className="px-3 py-2.5 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/[0.05] tabular-nums">
                 {loading ? (
                   <tr>
-                    <td colSpan={7} className="px-4 py-8 text-center text-slate-400">
+                    <td colSpan={8} className="px-4 py-8 text-center text-slate-400">
                       Loading PostgreSQL player accounts...
                     </td>
                   </tr>
                 ) : filteredPlayers.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="px-4 py-8 text-center text-slate-500">
+                    <td colSpan={8} className="px-4 py-8 text-center text-slate-500">
                       No matching accounts found.
                     </td>
                   </tr>
                 ) : (
                   filteredPlayers.map((acc) => {
                     const isSelf = acc.playerId === player.id;
-                    const isProtected = isSelf || acc.role === 'super_admin';
+                    const isOtherSuperAdmin = acc.role === 'super_admin' && !isSelf;
+                    const lockRoleAndStatus = isSelf || acc.role === 'super_admin';
                     const isBusy = !!busyById[acc.playerId];
                     return (
                       <tr
@@ -441,19 +807,40 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
                         <td className="px-3 py-2.5 text-slate-500">#{acc.playerId}</td>
 
                         <td className="px-3 py-2.5">
-                          <div className="flex items-center gap-2">
-                            <span className="font-sans font-semibold text-sm text-white">
-                              {acc.username}
-                            </span>
-                            {isSelf && (
-                              <Badge
-                                variant="outline"
-                                className="h-4 px-1.5 bg-rose-500/20 border-rose-400/50 text-rose-200 text-[9px] font-bold"
-                              >
-                                YOU
-                              </Badge>
+                          <div className="flex flex-col gap-0.5">
+                            <div className="flex items-center gap-2">
+                              <span className="font-sans font-semibold text-sm text-white">
+                                {acc.username}
+                              </span>
+                              {isSelf && (
+                                <Badge
+                                  variant="outline"
+                                  className="h-4 px-1.5 bg-rose-500/20 border-rose-400/50 text-rose-200 text-[9px] font-bold"
+                                >
+                                  YOU
+                                </Badge>
+                              )}
+                            </div>
+                            {acc.adminNotes && (
+                              <span className="text-[10px] text-slate-400 truncate max-w-[220px]">
+                                {acc.adminNotes}
+                              </span>
                             )}
                           </div>
+                        </td>
+
+                        <td className="px-3 py-2.5">
+                          {acc.rankTitle ? (
+                            <Badge
+                              variant="outline"
+                              className="h-5 px-1.5 bg-sky-500/12 border-sky-400/35 text-sky-200 text-[10px]"
+                            >
+                              {acc.rankAbbreviation ? `${acc.rankAbbreviation} · ` : ''}
+                              {acc.rankTitle}
+                            </Badge>
+                          ) : (
+                            <span className="text-slate-600">—</span>
+                          )}
                         </td>
 
                         <td className="px-3 py-2.5">
@@ -475,12 +862,12 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
                         </td>
 
                         <td className="px-3 py-2.5">
-                          {isProtected ? (
+                          {lockRoleAndStatus ? (
                             <Badge
                               variant="outline"
                               className={`h-6 px-2 text-[10px] font-bold uppercase ${ROLE_BADGE_CLASSES[acc.role]}`}
                             >
-                              {ROLE_LABELS[acc.role]} (Locked)
+                              {ROLE_LABELS[acc.role]}
                             </Badge>
                           ) : (
                             <Select
@@ -489,7 +876,7 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
                               onValueChange={(next) => {
                                 const nextRole = next as AssignableRole;
                                 if (!nextRole || nextRole === acc.role) return;
-                                void applyAccountUpdate(
+                                void applyQuickRowUpdate(
                                   acc,
                                   { role: nextRole },
                                   `role updated to ${ROLE_LABELS[nextRole]}`
@@ -497,7 +884,7 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
                               }}
                             >
                               <SelectTrigger
-                                className={`h-7 w-[142px] rounded-none border text-[11px] font-bold ${ROLE_BADGE_CLASSES[acc.role]}`}
+                                className={`h-7 w-[134px] rounded-none border text-[11px] font-bold ${ROLE_BADGE_CLASSES[acc.role]}`}
                               >
                                 <SelectValue />
                               </SelectTrigger>
@@ -511,15 +898,15 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
                         </td>
 
                         <td className="px-3 py-2.5">
-                          <div className="flex items-center gap-2.5">
+                          <div className="flex items-center gap-2">
                             <Switch
                               checked={acc.isActive}
-                              disabled={isProtected || isBusy}
+                              disabled={lockRoleAndStatus || isBusy}
                               onCheckedChange={(checked) => {
                                 if (!checked) {
                                   setConfirmSuspendTarget(acc);
                                 } else {
-                                  void applyAccountUpdate(
+                                  void applyQuickRowUpdate(
                                     acc,
                                     { isActive: true },
                                     'account reactivated'
@@ -541,11 +928,39 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
                         </td>
 
                         <td className="px-3 py-2.5 text-slate-300">
-                          {formatTimestamp(acc.lastLoginAt)}
+                          <div>{formatTimestamp(acc.lastLoginAt)}</div>
+                          {acc.passwordUpdatedAt && (
+                            <div className="text-[9px] text-slate-500">
+                              PW: {formatTimestamp(acc.passwordUpdatedAt)}
+                            </div>
+                          )}
                         </td>
 
-                        <td className="px-3 py-2.5 text-slate-400">
-                          {formatTimestamp(acc.createdAt)}
+                        <td className="px-3 py-2.5">
+                          <div className="flex items-center justify-end gap-1.5">
+                            <Button
+                              type="button"
+                              size="xs"
+                              variant="outline"
+                              disabled={isOtherSuperAdmin || isBusy}
+                              onClick={() => openEditDialog(acc)}
+                              className="h-7 px-2 bg-white/[0.04] hover:bg-cyan-500/18 border-white/15 hover:border-cyan-400/45 text-slate-200 hover:text-cyan-100 font-mono text-[10px] cursor-pointer"
+                            >
+                              <Pencil className="size-3" />
+                              <span>Edit</span>
+                            </Button>
+                            <Button
+                              type="button"
+                              size="xs"
+                              variant="outline"
+                              disabled={isOtherSuperAdmin || isBusy}
+                              onClick={() => openRotateDialog(acc)}
+                              className="h-7 px-2 bg-amber-500/12 hover:bg-amber-500/24 border-amber-400/40 text-amber-200 font-mono text-[10px] cursor-pointer"
+                            >
+                              <KeyRound className="size-3" />
+                              <span>Password</span>
+                            </Button>
+                          </div>
                         </td>
                       </tr>
                     );
@@ -557,7 +972,509 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
         </div>
       </ScrollArea>
 
-      {/* Suspend Confirmation Dialog */}
+      {/* 1. MINT NEW ACCOUNT DIALOG */}
+      <Dialog open={mintOpen} onOpenChange={setMintOpen}>
+        <DialogContent className="sm:max-w-lg border-emerald-400/35 bg-[#070c18] p-6 gap-4">
+          <DialogHeader className="border-b border-white/[0.08] pb-3 pr-8">
+            <DialogDescription className="text-[10px] font-mono uppercase tracking-[0.16em] text-emerald-300 flex items-center gap-1.5">
+              <UserPlus className="size-3.5" />
+              <span>PostgreSQL Account Provisioning</span>
+            </DialogDescription>
+            <DialogTitle className="font-display text-lg font-bold uppercase tracking-wider text-white">
+              Mint New Account
+            </DialogTitle>
+          </DialogHeader>
+
+          <form onSubmit={handleMintSubmit} className="flex flex-col gap-3.5 font-mono text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="flex flex-col gap-1.5">
+                <Label className="text-[10px] uppercase text-slate-400">Username</Label>
+                <Input
+                  value={mintUsername}
+                  onChange={(e) => setMintUsername(e.target.value)}
+                  placeholder="tester01"
+                  required
+                  className="h-8 bg-[#040814] border-white/15 text-xs rounded-none"
+                />
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <Label className="text-[10px] uppercase text-slate-400">Authorization Role</Label>
+                <Select
+                  value={mintRole}
+                  onValueChange={(v) => setMintRole((v as AssignableRole) || 'player')}
+                >
+                  <SelectTrigger className="h-8 bg-[#040814] border-white/15 text-xs rounded-none">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent className="bg-[#070c18] border-white/15 font-mono text-xs">
+                    <SelectItem value="player">Player</SelectItem>
+                    <SelectItem value="dev_tester">Dev Tester</SelectItem>
+                    <SelectItem value="house_admin">House Admin</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+              <div className="flex flex-col gap-1.5">
+                <Label className="text-[10px] uppercase text-slate-400">Naval Rank</Label>
+                <Select value={mintRankId} onValueChange={(v) => setMintRankId(v || '0')}>
+                  <SelectTrigger className="h-8 bg-[#040814] border-white/15 text-xs rounded-none">
+                    <SelectValue placeholder="Unassigned" />
+                  </SelectTrigger>
+                  <SelectContent className="bg-[#070c18] border-white/15 font-mono text-xs">
+                    <SelectItem value="0">Unassigned</SelectItem>
+                    {navalRanks.map((r) => (
+                      <SelectItem key={r.rankId} value={String(r.rankId)}>
+                        {r.abbreviation} · {r.title}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <label className="h-8 px-2.5 bg-[#040814] border border-white/15 flex items-center justify-between cursor-pointer">
+                <span className="text-[11px] text-slate-300">Account Active</span>
+                <Switch checked={mintActive} onCheckedChange={setMintActive} />
+              </label>
+            </div>
+
+            <div className="flex flex-col gap-2 p-3 bg-[#040814] border border-white/10">
+              <label className="flex items-center justify-between cursor-pointer">
+                <span className="text-[11px] text-amber-200 font-bold">
+                  Auto-Generate via Active Password Schema
+                </span>
+                <Switch checked={mintGeneratePw} onCheckedChange={setMintGeneratePw} />
+              </label>
+              {mintGeneratePw ? (
+                <div className="text-[10px] text-slate-400">
+                  Uses server <code className="text-cyan-300">crypto/rand</code> + your saved schema
+                  (e.g. <code className="text-amber-200">{schemaSample || 'SPA-****'}</code>).
+                  One-time password will be displayed after creation.
+                </div>
+              ) : (
+                <Input
+                  type="text"
+                  value={mintManualPw}
+                  onChange={(e) => setMintManualPw(e.target.value)}
+                  placeholder="Enter initial password (min 4 chars)..."
+                  className="h-8 bg-[#070c18] border-white/15 text-xs rounded-none"
+                />
+              )}
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <Label className="text-[10px] uppercase text-slate-400">
+                Private Admin Notes (super_admin only)
+              </Label>
+              <Textarea
+                value={mintNotes}
+                onChange={(e) => setMintNotes(e.target.value)}
+                rows={2}
+                placeholder="e.g., Friend dev tester account"
+                className="bg-[#040814] border-white/15 text-xs rounded-none"
+              />
+            </div>
+
+            {mintErr && (
+              <div className="px-2.5 py-1.5 bg-rose-500/15 border border-rose-400/45 text-rose-200 text-[11px]">
+                {mintErr}
+              </div>
+            )}
+
+            <DialogFooter className="gap-2 pt-1">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setMintOpen(false)}
+                className="bg-white/[0.05] border-white/15 text-slate-200 cursor-pointer"
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                disabled={mintBusy}
+                className="bg-emerald-500/25 hover:bg-emerald-500/35 border border-emerald-400/55 text-emerald-100 font-bold uppercase cursor-pointer"
+              >
+                {mintBusy ? 'Minting...' : 'Mint Account'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* 2. EDIT ACCOUNT CREDENTIALS DIALOG */}
+      <Dialog
+        open={editTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setEditTarget(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-lg border-cyan-400/35 bg-[#070c18] p-6 gap-4">
+          <DialogHeader className="border-b border-white/[0.08] pb-3 pr-8">
+            <DialogDescription className="text-[10px] font-mono uppercase tracking-[0.16em] text-cyan-300 flex items-center gap-1.5">
+              <Pencil className="size-3.5" />
+              <span>Account #{editTarget?.playerId}</span>
+            </DialogDescription>
+            <DialogTitle className="font-display text-lg font-bold uppercase tracking-wider text-white">
+              Edit {editTarget?.username}
+            </DialogTitle>
+          </DialogHeader>
+
+          {editTarget && (
+            <form onSubmit={handleEditSubmit} className="flex flex-col gap-3.5 font-mono text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="flex flex-col gap-1.5">
+                  <Label className="text-[10px] uppercase text-slate-400">Username</Label>
+                  <Input
+                    value={editUsername}
+                    onChange={(e) => setEditUsername(e.target.value)}
+                    required
+                    className="h-8 bg-[#040814] border-white/15 text-xs rounded-none"
+                  />
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <Label className="text-[10px] uppercase text-slate-400">Authorization Role</Label>
+                  {editTarget.role === 'super_admin' || editTarget.playerId === player.id ? (
+                    <div className="h-8 px-2.5 bg-[#040814] border border-rose-400/35 text-rose-200 flex items-center text-[11px] font-bold">
+                      {ROLE_LABELS[editTarget.role]} (Protected)
+                    </div>
+                  ) : (
+                    <Select
+                      value={editRole}
+                      onValueChange={(v) => setEditRole((v as AssignableRole) || 'player')}
+                    >
+                      <SelectTrigger className="h-8 bg-[#040814] border-white/15 text-xs rounded-none">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent className="bg-[#070c18] border-white/15 font-mono text-xs">
+                        <SelectItem value="player">Player</SelectItem>
+                        <SelectItem value="dev_tester">Dev Tester</SelectItem>
+                        <SelectItem value="house_admin">House Admin</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+                <div className="flex flex-col gap-1.5">
+                  <Label className="text-[10px] uppercase text-slate-400">Naval Rank</Label>
+                  <Select value={editRankId} onValueChange={(v) => setEditRankId(v || '0')}>
+                    <SelectTrigger className="h-8 bg-[#040814] border-white/15 text-xs rounded-none">
+                      <SelectValue placeholder="Unassigned" />
+                    </SelectTrigger>
+                    <SelectContent className="bg-[#070c18] border-white/15 font-mono text-xs">
+                      <SelectItem value="0">Unassigned</SelectItem>
+                      {navalRanks.map((r) => (
+                        <SelectItem key={r.rankId} value={String(r.rankId)}>
+                          {r.abbreviation} · {r.title}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <label className="h-8 px-2.5 bg-[#040814] border border-white/15 flex items-center justify-between cursor-pointer">
+                  <span className="text-[11px] text-slate-300">Account Active</span>
+                  <Switch
+                    checked={editActive}
+                    disabled={editTarget.role === 'super_admin' || editTarget.playerId === player.id}
+                    onCheckedChange={setEditActive}
+                  />
+                </label>
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <Label className="text-[10px] uppercase text-slate-400">
+                  Private Admin Notes (super_admin only)
+                </Label>
+                <Textarea
+                  value={editNotes}
+                  onChange={(e) => setEditNotes(e.target.value)}
+                  rows={2}
+                  className="bg-[#040814] border-white/15 text-xs rounded-none"
+                />
+              </div>
+
+              {editErr && (
+                <div className="px-2.5 py-1.5 bg-rose-500/15 border border-rose-400/45 text-rose-200 text-[11px]">
+                  {editErr}
+                </div>
+              )}
+
+              <DialogFooter className="gap-2 pt-1">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setEditTarget(null)}
+                  className="bg-white/[0.05] border-white/15 text-slate-200 cursor-pointer"
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  disabled={editBusy}
+                  className="bg-cyan-500/22 hover:bg-cyan-500/32 border border-cyan-400/50 text-cyan-100 font-bold uppercase cursor-pointer"
+                >
+                  {editBusy ? 'Saving...' : 'Save Credentials'}
+                </Button>
+              </DialogFooter>
+            </form>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {/* 3. ROTATE / SET PASSWORD DIALOG */}
+      <Dialog
+        open={rotateTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setRotateTarget(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-md border-amber-400/40 bg-[#070c18] p-6 gap-4">
+          <DialogHeader className="border-b border-white/[0.08] pb-3 pr-8">
+            <DialogDescription className="text-[10px] font-mono uppercase tracking-[0.16em] text-amber-300 flex items-center gap-1.5">
+              <KeyRound className="size-3.5" />
+              <span>Rotate Password &amp; Revoke Prior Sessions</span>
+            </DialogDescription>
+            <DialogTitle className="font-display text-lg font-bold uppercase tracking-wider text-white">
+              {rotateTarget?.username}
+            </DialogTitle>
+          </DialogHeader>
+
+          {rotateTarget && (
+            <form onSubmit={handleRotateSubmit} className="flex flex-col gap-3.5 font-mono text-xs">
+              <p className="text-[11px] text-slate-300 leading-relaxed">
+                Rotating this password immediately bumps{' '}
+                <code className="text-amber-200">token_version</code> in PostgreSQL, invalidating
+                every existing session token for{' '}
+                <strong className="text-white">{rotateTarget.username}</strong>.
+                {rotateTarget.playerId === player.id && (
+                  <span className="text-emerald-300">
+                    {' '}
+                    Your current browser session will stay logged in with a refreshed token.
+                  </span>
+                )}
+              </p>
+
+              <div className="flex flex-col gap-2 p-3 bg-[#040814] border border-white/10">
+                <label className="flex items-center justify-between cursor-pointer">
+                  <span className="text-[11px] text-amber-200 font-bold">
+                    Generate Random via Schema
+                  </span>
+                  <Switch checked={rotateGenerate} onCheckedChange={setRotateGenerate} />
+                </label>
+                {rotateGenerate ? (
+                  <div className="text-[10px] text-slate-400">
+                    Server generates a fresh cryptographic password from your active PostgreSQL
+                    schema (sample: <code className="text-amber-200">{schemaSample || '—'}</code>).
+                  </div>
+                ) : (
+                  <Input
+                    type="text"
+                    value={rotateManualPw}
+                    onChange={(e) => setRotateManualPw(e.target.value)}
+                    placeholder="Enter new password (min 4 chars)..."
+                    className="h-8 bg-[#070c18] border-white/15 text-xs rounded-none"
+                  />
+                )}
+              </div>
+
+              {rotateErr && (
+                <div className="px-2.5 py-1.5 bg-rose-500/15 border border-rose-400/45 text-rose-200 text-[11px]">
+                  {rotateErr}
+                </div>
+              )}
+
+              <DialogFooter className="gap-2 pt-1">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setRotateTarget(null)}
+                  className="bg-white/[0.05] border-white/15 text-slate-200 cursor-pointer"
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  disabled={rotateBusy}
+                  className="bg-amber-500/25 hover:bg-amber-500/35 border border-amber-400/55 text-amber-100 font-bold uppercase cursor-pointer"
+                >
+                  {rotateBusy ? 'Rotating...' : 'Rotate Password'}
+                </Button>
+              </DialogFooter>
+            </form>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {/* 4. PASSWORD SCHEMA CONFIGURATOR DIALOG */}
+      <Dialog open={schemaOpen} onOpenChange={setSchemaOpen}>
+        <DialogContent className="sm:max-w-xl border-amber-400/40 bg-[#070c18] p-6 gap-4">
+          <DialogHeader className="border-b border-white/[0.08] pb-3 pr-8">
+            <DialogDescription className="text-[10px] font-mono uppercase tracking-[0.16em] text-amber-300 flex items-center gap-1.5">
+              <SlidersHorizontal className="size-3.5" />
+              <span>PostgreSQL admin_password_schema</span>
+            </DialogDescription>
+            <DialogTitle className="font-display text-lg font-bold uppercase tracking-wider text-white">
+              Password Generator Schema
+            </DialogTitle>
+          </DialogHeader>
+
+          <form onSubmit={handleSaveSchema} className="flex flex-col gap-3.5 font-mono text-xs">
+            {/* Live Sample Preview */}
+            <div className="px-3 py-2.5 bg-[#040814] border border-amber-400/30 flex items-center justify-between gap-2">
+              <span className="text-[10px] uppercase text-slate-400">Live Server Preview:</span>
+              <code className="text-sm font-bold text-amber-200 select-text truncate">
+                {schemaSample || 'Save schema to generate preview'}
+              </code>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="flex flex-col gap-1">
+                <Label className="text-[10px] uppercase text-slate-400">Length (8–64)</Label>
+                <Input
+                  type="number"
+                  min={8}
+                  max={64}
+                  value={schemaDraft.length}
+                  onChange={(e) =>
+                    setSchemaDraft((prev) => ({ ...prev, length: Number(e.target.value) || 16 }))
+                  }
+                  className="h-8 bg-[#040814] border-white/15 text-xs rounded-none"
+                />
+              </div>
+
+              <div className="flex flex-col gap-1">
+                <Label className="text-[10px] uppercase text-slate-400">Group Size (0 = off)</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  max={16}
+                  value={schemaDraft.groupSize}
+                  onChange={(e) =>
+                    setSchemaDraft((prev) => ({
+                      ...prev,
+                      groupSize: Math.max(0, Number(e.target.value) || 0),
+                    }))
+                  }
+                  className="h-8 bg-[#040814] border-white/15 text-xs rounded-none"
+                />
+              </div>
+
+              <div className="flex flex-col gap-1">
+                <Label className="text-[10px] uppercase text-slate-400">Group Separator</Label>
+                <Input
+                  value={schemaDraft.groupSeparator}
+                  maxLength={4}
+                  onChange={(e) =>
+                    setSchemaDraft((prev) => ({ ...prev, groupSeparator: e.target.value }))
+                  }
+                  placeholder="-"
+                  className="h-8 bg-[#040814] border-white/15 text-xs rounded-none"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="flex flex-col gap-1">
+                <Label className="text-[10px] uppercase text-slate-400">Literal Prefix</Label>
+                <Input
+                  value={schemaDraft.prefix}
+                  maxLength={24}
+                  onChange={(e) => setSchemaDraft((prev) => ({ ...prev, prefix: e.target.value }))}
+                  placeholder="Optional (e.g. SPA-)"
+                  className="h-8 bg-[#040814] border-white/15 text-xs rounded-none"
+                />
+              </div>
+
+              <div className="flex flex-col gap-1">
+                <Label className="text-[10px] uppercase text-slate-400">Allowed Symbols</Label>
+                <Input
+                  value={schemaDraft.symbols}
+                  onChange={(e) => setSchemaDraft((prev) => ({ ...prev, symbols: e.target.value }))}
+                  placeholder="!@#$%^&*-_=+"
+                  className="h-8 bg-[#040814] border-white/15 text-xs rounded-none"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              {(
+                [
+                  ['includeUppercase', 'Uppercase (A-Z)'],
+                  ['includeLowercase', 'Lowercase (a-z)'],
+                  ['includeDigits', 'Digits (0-9)'],
+                  ['includeSymbols', 'Symbols'],
+                  ['excludeAmbiguous', 'No O/0/I/l/1'],
+                ] as const
+              ).map(([key, label]) => (
+                <label
+                  key={key}
+                  className="px-2.5 py-1.5 bg-[#040814] border border-white/12 flex items-center justify-between gap-2 cursor-pointer text-[11px] text-slate-300"
+                >
+                  <span>{label}</span>
+                  <Switch
+                    checked={schemaDraft[key]}
+                    onCheckedChange={(v) => setSchemaDraft((prev) => ({ ...prev, [key]: v }))}
+                  />
+                </label>
+              ))}
+            </div>
+
+            <div className="flex flex-col gap-1">
+              <Label className="text-[10px] uppercase text-slate-400">
+                Custom Pattern Override (Optional — Overrides Length/Grouping When Set)
+              </Label>
+              <Input
+                value={schemaDraft.customPattern}
+                maxLength={80}
+                onChange={(e) =>
+                  setSchemaDraft((prev) => ({ ...prev, customPattern: e.target.value }))
+                }
+                placeholder="e.g. UUU-LLLL-dddd-SS (leave blank for standard length mode)"
+                className="h-8 bg-[#040814] border-white/15 text-xs rounded-none"
+              />
+              <div className="text-[10px] text-slate-500">
+                Tokens: <code className="text-slate-300">U</code>=upper,{' '}
+                <code className="text-slate-300">L</code>=lower,{' '}
+                <code className="text-slate-300">d</code>=digit,{' '}
+                <code className="text-slate-300">S</code>=symbol,{' '}
+                <code className="text-slate-300">A</code>=alphanumeric; other chars kept verbatim.
+              </div>
+            </div>
+
+            {schemaErr && (
+              <div className="px-2.5 py-1.5 bg-rose-500/15 border border-rose-400/45 text-rose-200 text-[11px]">
+                {schemaErr}
+              </div>
+            )}
+
+            <DialogFooter className="gap-2 pt-1">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setSchemaOpen(false)}
+                className="bg-white/[0.05] border-white/15 text-slate-200 cursor-pointer"
+              >
+                Close
+              </Button>
+              <Button
+                type="submit"
+                disabled={schemaBusy}
+                className="bg-amber-500/25 hover:bg-amber-500/35 border border-amber-400/55 text-amber-100 font-bold uppercase cursor-pointer"
+              >
+                {schemaBusy ? 'Saving...' : 'Save & Generate Preview'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* 5. SUSPEND CONFIRMATION DIALOG */}
       <Dialog
         open={confirmSuspendTarget !== null}
         onOpenChange={(open) => {
@@ -594,7 +1511,7 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
                 const target = confirmSuspendTarget;
                 setConfirmSuspendTarget(null);
                 if (target) {
-                  void applyAccountUpdate(target, { isActive: false }, 'account suspended');
+                  void applyQuickRowUpdate(target, { isActive: false }, 'account suspended');
                 }
               }}
               className="cursor-pointer"

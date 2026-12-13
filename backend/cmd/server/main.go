@@ -42,7 +42,10 @@ func main() {
 	http.HandleFunc("/api/register", api.RegisterHandler)
 	http.HandleFunc("/api/me", api.GetMeHandler)
 	http.HandleFunc("/api/admin/players", api.AdminListPlayersHandler)
+	http.HandleFunc("/api/admin/players/create", api.AdminCreatePlayerHandler)
 	http.HandleFunc("/api/admin/players/update", api.AdminUpdatePlayerHandler)
+	http.HandleFunc("/api/admin/players/password", api.AdminRotatePasswordHandler)
+	http.HandleFunc("/api/admin/password-schema", api.AdminPasswordSchemaHandler)
 
 	// --- SPACE PIRATE'S ARENA ROUTES ---
 

@@ -28,10 +28,11 @@ var (
 
 // Claims is the signed payload embedded in every Fleet's Mercy session token.
 type Claims struct {
-	PlayerID int    `json:"pid"`
-	Username string `json:"usr"`
-	Role     string `json:"role"`
-	Exp      int64  `json:"exp"`
+	PlayerID     int    `json:"pid"`
+	Username     string `json:"usr"`
+	Role         string `json:"role"`
+	TokenVersion int    `json:"ver,omitempty"`
+	Exp          int64  `json:"exp"`
 }
 
 // InitSecret initializes the HMAC-SHA256 signing key from AUTH_SECRET (or an ephemeral CSPRNG key).
@@ -69,16 +70,25 @@ func getSecret() []byte {
 	return k
 }
 
-// SignToken creates a compact HMAC-SHA256 signed session token (base64url(payload).base64url(sig)).
+// SignToken creates a compact HMAC-SHA256 signed session token (tokenVersion=1).
 func SignToken(playerID int, username, role string) (string, error) {
+	return SignTokenWithVersion(playerID, username, role, 1)
+}
+
+// SignTokenWithVersion creates an HMAC-SHA256 signed session token bound to the player's PostgreSQL token_version.
+func SignTokenWithVersion(playerID int, username, role string, tokenVersion int) (string, error) {
 	if playerID <= 0 {
 		return "", ErrInvalidToken
 	}
+	if tokenVersion < 1 {
+		tokenVersion = 1
+	}
 	claims := Claims{
-		PlayerID: playerID,
-		Username: username,
-		Role:     role,
-		Exp:      time.Now().Add(defaultTokenTTL).Unix(),
+		PlayerID:     playerID,
+		Username:     username,
+		Role:         role,
+		TokenVersion: tokenVersion,
+		Exp:          time.Now().Add(defaultTokenTTL).Unix(),
 	}
 	payloadBytes, err := json.Marshal(claims)
 	if err != nil {

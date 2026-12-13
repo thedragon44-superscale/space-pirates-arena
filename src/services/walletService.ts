@@ -44,11 +44,57 @@ export interface PlayerProfile {
   username: string;
   role: PlayerRole;
   isActive: boolean;
+  rankId?: number | null;
+  rankTitle?: string;
+  rankAbbreviation?: string;
+  adminNotes?: string;
+  passwordUpdatedAt?: string | null;
   lastLoginAt?: string | null;
   createdAt: string;
   online?: boolean;
   currentRoomId?: string;
   currentPhase?: string;
+}
+
+export interface PasswordSchema {
+  length: number;
+  includeUppercase: boolean;
+  includeLowercase: boolean;
+  includeDigits: boolean;
+  includeSymbols: boolean;
+  excludeAmbiguous: boolean;
+  symbols: string;
+  prefix: string;
+  groupSize: number;
+  groupSeparator: string;
+  customPattern: string;
+  updatedAt?: string;
+}
+
+export interface AdminCreatePlayerPayload {
+  username: string;
+  password?: string;
+  generatePassword: boolean;
+  schemaOverride?: PasswordSchema;
+  role: Exclude<PlayerRole, 'super_admin'>;
+  isActive?: boolean;
+  rankId?: number | null;
+  adminNotes?: string;
+}
+
+export interface AdminUpdatePlayerPayload {
+  username?: string;
+  role?: Exclude<PlayerRole, 'super_admin'>;
+  isActive?: boolean;
+  rankId?: number; // 0 clears rank, >0 assigns lore_naval_ranks.rank_id
+  adminNotes?: string;
+}
+
+export interface AdminRotatePasswordPayload {
+  playerId: number;
+  password?: string;
+  generatePassword: boolean;
+  schemaOverride?: PasswordSchema;
 }
 
 const AUTH_TOKEN_STORAGE_KEY = 'spacetactics_auth_token';
@@ -174,7 +220,7 @@ export async function adminListPlayers(): Promise<PlayerProfile[]> {
 
 export async function adminUpdatePlayer(
   playerId: number,
-  updates: { role?: Exclude<PlayerRole, 'super_admin'>; isActive?: boolean }
+  updates: AdminUpdatePlayerPayload
 ): Promise<PlayerProfile> {
   const res = await fetch(`${getApiBaseUrl()}/api/admin/players/update`, {
     method: 'POST',
@@ -190,4 +236,88 @@ export async function adminUpdatePlayer(
     throw new Error('Server did not return updated player profile');
   }
   return data.player;
+}
+
+export async function adminCreatePlayer(
+  payload: AdminCreatePlayerPayload
+): Promise<{ player: PlayerProfile; generatedPassword?: string }> {
+  const res = await fetch(`${getApiBaseUrl()}/api/admin/players/create`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => '');
+    throw new Error(text.trim() || `Failed to mint account (HTTP ${res.status})`);
+  }
+  const data = (await res.json()) as {
+    success?: boolean;
+    player?: PlayerProfile;
+    generatedPassword?: string;
+  };
+  if (!data?.player) {
+    throw new Error('Server did not return created player profile');
+  }
+  return { player: data.player, generatedPassword: data.generatedPassword };
+}
+
+export async function adminRotatePlayerPassword(
+  payload: AdminRotatePasswordPayload
+): Promise<{
+  player: PlayerProfile;
+  generatedPassword?: string;
+  refreshedToken?: string;
+}> {
+  const res = await fetch(`${getApiBaseUrl()}/api/admin/players/password`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => '');
+    throw new Error(text.trim() || `Failed to rotate password (HTTP ${res.status})`);
+  }
+  const data = (await res.json()) as {
+    success?: boolean;
+    player?: PlayerProfile;
+    generatedPassword?: string;
+    refreshedToken?: string;
+  };
+  if (!data?.player) {
+    throw new Error('Server did not return updated player profile');
+  }
+  return {
+    player: data.player,
+    generatedPassword: data.generatedPassword,
+    refreshedToken: data.refreshedToken,
+  };
+}
+
+export async function adminFetchPasswordSchema(): Promise<{
+  schema: PasswordSchema;
+  sample: string;
+}> {
+  const res = await fetch(`${getApiBaseUrl()}/api/admin/password-schema`, {
+    headers: getAuthHeaders(),
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => '');
+    throw new Error(text.trim() || `Failed to load password schema (HTTP ${res.status})`);
+  }
+  return (await res.json()) as { schema: PasswordSchema; sample: string };
+}
+
+export async function adminSavePasswordSchema(
+  schema: PasswordSchema
+): Promise<{ schema: PasswordSchema; sample: string }> {
+  const res = await fetch(`${getApiBaseUrl()}/api/admin/password-schema`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(schema),
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => '');
+    throw new Error(text.trim() || `Failed to save password schema (HTTP ${res.status})`);
+  }
+  return (await res.json()) as { schema: PasswordSchema; sample: string };
 }
