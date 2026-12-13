@@ -7,24 +7,37 @@
 
 const STORAGE_KEY = 'spa_server_api_base_url';
 
-export const PLAYER_LOCKED_API_BASE_URL = 'https://spa.streetcode101.com';
-export const IS_SERVER_ENDPOINT_LOCKED = !__ENABLE_ADMIN_TOOLS__;
+// Detect public HTTPS browser deployment (not Tauri desktop) so browser Admin Releases
+// always target same-origin HTTPS (preventing Mixed Content to http://streetcode101.local:8080)
+// and hide LAN server endpoint presets on the public web login screen.
+const IS_TAURI_RUNTIME =
+  typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+const IS_PUBLIC_HTTPS_BROWSER =
+  typeof window !== 'undefined' &&
+  !IS_TAURI_RUNTIME &&
+  window.location.protocol === 'https:';
 
-export const DEFAULT_SERVER_HOST = __ENABLE_ADMIN_TOOLS__
+export const PLAYER_LOCKED_API_BASE_URL = IS_PUBLIC_HTTPS_BROWSER
+  ? window.location.origin.replace(/\/+$/, '')
+  : 'https://spa.streetcode101.com';
+
+export const IS_SERVER_ENDPOINT_LOCKED = !__ENABLE_ADMIN_TOOLS__ || IS_PUBLIC_HTTPS_BROWSER;
+
+export const DEFAULT_SERVER_HOST = !IS_SERVER_ENDPOINT_LOCKED
   ? (import.meta.env.VITE_SERVER_HOST as string | undefined) || 'streetcode101.local'
   : 'spa.streetcode101.com';
-export const DEFAULT_SERVER_PORT = __ENABLE_ADMIN_TOOLS__
+export const DEFAULT_SERVER_PORT = !IS_SERVER_ENDPOINT_LOCKED
   ? (import.meta.env.VITE_SERVER_PORT as string | undefined) || '8080'
   : '443';
 
-export const DEFAULT_API_BASE_URL = __ENABLE_ADMIN_TOOLS__
+export const DEFAULT_API_BASE_URL = !IS_SERVER_ENDPOINT_LOCKED
   ? normalizeApiBaseUrl(
       (import.meta.env.VITE_API_BASE_URL as string | undefined) ||
         `http://${DEFAULT_SERVER_HOST}:${DEFAULT_SERVER_PORT}`
     )
   : PLAYER_LOCKED_API_BASE_URL;
 
-const EXPLICIT_DEFAULT_WS_BASE_URL = __ENABLE_ADMIN_TOOLS__
+const EXPLICIT_DEFAULT_WS_BASE_URL = !IS_SERVER_ENDPOINT_LOCKED
   ? (import.meta.env.VITE_WS_BASE_URL as string | undefined)?.replace(/\/+$/, '')
   : undefined;
 
@@ -42,7 +55,7 @@ const LIVE_SERVER_PRESET: ServerPreset = {
   description: 'Official public host (spa.streetcode101.com)',
 };
 
-export const SERVER_PRESETS: readonly ServerPreset[] = __ENABLE_ADMIN_TOOLS__
+export const SERVER_PRESETS: readonly ServerPreset[] = !IS_SERVER_ENDPOINT_LOCKED
   ? ([
       LIVE_SERVER_PRESET,
       {

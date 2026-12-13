@@ -26,7 +26,7 @@ import {
   fetchSPAConfig,
   fetchSPALoreAI,
 } from '../../services/spaService';
-import { PlayerSession } from '../../services/walletService';
+import { PlayerSession, isHouseAdminRole } from '../../services/walletService';
 import {
   ArrowRight,
   Check,
@@ -680,7 +680,7 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
 
   // STAGE 1: MISSION SELECT (5-Mission Open Beta Campaign Map)
   const unlockedCount = runtime.unlockedClasses.length;
-  const isAdmin = player.role === 'house_admin';
+  const isAdmin = isHouseAdminRole(player.role);
 
   return (
     <TooltipProvider delay={150}>

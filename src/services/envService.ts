@@ -340,7 +340,7 @@ export async function saveEnvBlueprint(
 ): Promise<{ success: boolean; blueprintId: number; boundingRadius: number }> {
   const res = await fetch(`${getApiBaseUrl()}/api/env/blueprints`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(bp),
   });
   if (!res.ok) throw new Error(await readErr(res, 'Failed to save environment blueprint'));
@@ -350,7 +350,7 @@ export async function saveEnvBlueprint(
 export async function deleteEnvBlueprint(blueprintId: number): Promise<{ success: boolean }> {
   const res = await fetch(
     `${getApiBaseUrl()}/api/env/blueprints?id=${encodeURIComponent(blueprintId)}`,
-    { method: 'DELETE' }
+    { method: 'DELETE', headers: getAuthHeaders() }
   );
   if (!res.ok) throw new Error(await readErr(res, 'Failed to delete environment blueprint'));
   return await res.json();
@@ -371,7 +371,7 @@ export async function saveMapEnvPlacements(
 ): Promise<{ success: boolean; placements: MapEnvPlacement[] }> {
   const res = await fetch(`${getApiBaseUrl()}/api/env/placements`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({ mapId, placements }),
   });
   if (!res.ok) throw new Error(await readErr(res, 'Failed to save map placements'));

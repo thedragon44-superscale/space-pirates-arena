@@ -24,7 +24,16 @@ import { SpacePiratesArenaView } from './components/spacePiratesArena/SpacePirat
 import { CampaignModeView } from './components/campaign/CampaignModeView';
 import type { MapBuilderTab } from './components/mapBuilder/UniversalMapBuilder';
 import { useShellStore } from './config/shellStore';
-import { fetchCurrentPlayer, PlayerSession, setAuthToken } from './services/walletService';
+import {
+  clearAuthToken,
+  fetchCurrentPlayer,
+  getAuthToken,
+  isHouseAdminRole,
+  isSuperAdminRole,
+  normalizePlayerRole,
+  PlayerSession,
+  setAuthToken,
+} from './services/walletService';
 import { ensureUnitTemplatesLoaded } from './hooks/useUnitTemplates';
 
 export type { MapBuilderTab };
@@ -36,6 +45,7 @@ export type AppView =
   | 'space-pirates-arena'
   | 'spa-admin'
   | 'campaign-builder'
+  | 'accounts-admin'
   | 'developer-settings'
   | 'universal-map-builder';
 
@@ -54,6 +64,14 @@ const LazyCampaignBuilderStudio = __ENABLE_ADMIN_TOOLS__
   ? React.lazy(() =>
       import('./components/admin/campaign/CampaignBuilderStudio').then((m) => ({
         default: m.CampaignBuilderStudio,
+      }))
+    )
+  : null;
+
+const LazyAccountsAdminDashboard = __ENABLE_ADMIN_TOOLS__
+  ? React.lazy(() =>
+      import('./components/admin/AccountsAdminDashboard').then((m) => ({
+        default: m.AccountsAdminDashboard,
       }))
     )
   : null;
@@ -78,6 +96,7 @@ interface PendingNavConfirm {
 export default function App() {
   const shellContainerRef = useRef<HTMLDivElement | null>(null);
   const [player, setPlayer] = useState<PlayerSession | null>(null);
+  const [restoringSession, setRestoringSession] = useState<boolean>(() => Boolean(getAuthToken()));
   const [view, setView] = useState<AppView>('login');
   const [mapBuilderInitialTab, setMapBuilderInitialTab] = useState<MapBuilderTab>('composer');
   const [arenaOverlay, setArenaOverlay] = useState<ArenaOverlay>(null);
@@ -91,56 +110,40 @@ export default function App() {
   const onNavigateAdminTab = useShellStore((s) => s.onNavigateAdminTab);
 
   useEffect(() => {
-    const savedUser = localStorage.getItem('spacetactics_user');
-    if (savedUser) {
-      try {
-        const parsed = JSON.parse(savedUser);
-        if (typeof parsed?.token !== 'string' || !parsed.token.trim()) {
-          localStorage.removeItem('spacetactics_user');
-          setAuthToken(null);
-          return;
-        }
-        setAuthToken(parsed.token);
-        const restored: PlayerSession = {
-          id: parsed.id,
-          username: parsed.username,
-          role: parsed.role === 'house_admin' ? 'house_admin' : 'player',
-          token: parsed.token,
-        };
-        setPlayer(restored);
-        setView('main-menu');
-
-        // Refresh authoritative player role & account state from PostgreSQL on restore
-        fetchCurrentPlayer()
-          .then((profile) => {
-            const synced: PlayerSession = {
-              id: profile.playerId,
-              username: profile.username,
-              role: profile.role,
-              token: restored.token,
-            };
-            if (
-              synced.id !== restored.id ||
-              synced.username !== restored.username ||
-              synced.role !== restored.role
-            ) {
-              localStorage.setItem('spacetactics_user', JSON.stringify(synced));
-              setPlayer(synced);
-            }
-          })
-          .catch((err: Error & { status?: number }) => {
-            if (err?.status === 401 || err?.status === 403) {
-              localStorage.removeItem('spacetactics_user');
-              setAuthToken(null);
-              setPlayer(null);
-              setView('login');
-            }
-          });
-      } catch {
-        localStorage.removeItem('spacetactics_user');
-        setAuthToken(null);
-      }
+    const savedToken = getAuthToken();
+    if (!savedToken) {
+      setRestoringSession(false);
+      return;
     }
+
+    let active = true;
+    setAuthToken(savedToken);
+    // Zero-trust restore: NEVER read role from localStorage — hydrate authoritative role directly from PostgreSQL /api/me
+    fetchCurrentPlayer()
+      .then((profile) => {
+        if (!active) return;
+        const verified: PlayerSession = {
+          id: profile.playerId,
+          username: profile.username,
+          role: normalizePlayerRole(profile.role),
+          token: savedToken,
+        };
+        setPlayer(verified);
+        setView('main-menu');
+      })
+      .catch(() => {
+        if (!active) return;
+        clearAuthToken();
+        setPlayer(null);
+        setView('login');
+      })
+      .finally(() => {
+        if (active) setRestoringSession(false);
+      });
+
+    return () => {
+      active = false;
+    };
   }, []);
 
   // Pre-warm shared PostgreSQL unit templates once per signed-in session
@@ -160,8 +163,7 @@ export default function App() {
   };
 
   const handleLogout = () => {
-    localStorage.removeItem('spacetactics_user');
-    setAuthToken(null);
+    clearAuthToken();
     setPlayer(null);
     setArenaOverlay(null);
     setTestMissionId(null);
@@ -189,9 +191,20 @@ export default function App() {
     action();
   }, []);
 
+  if (restoringSession) {
+    return (
+      <div className="h-screen w-screen bg-[#050811] text-cyan-300 font-mono text-xs uppercase tracking-[0.2em] flex items-center justify-center">
+        Verifying Commander Credentials...
+      </div>
+    );
+  }
+
   if (view === 'login' || !player) {
     return <LoginScreen onLoginSuccess={handleLoginSuccess} />;
   }
+
+  const playerIsAdmin = isHouseAdminRole(player.role);
+  const playerIsSuperAdmin = isSuperAdminRole(player.role);
 
   const activeNavMode: GlobalNavMode =
     view === 'space-pirates-arena' && arenaOverlay === null
@@ -216,6 +229,7 @@ export default function App() {
     if (view === 'developer-settings') return 'Developer Tuning';
     if (view === 'spa-admin') return 'Admin';
     if (view === 'campaign-builder') return 'Campaign Studio';
+    if (view === 'accounts-admin') return 'Accounts Admin';
     if (view === 'universal-map-builder') return 'Map Builder';
     return null;
   })();
@@ -311,13 +325,13 @@ export default function App() {
     if (view === 'developer-settings') {
       return (
         <DeveloperSettingsDashboard
-          isAdmin={player.role === 'house_admin'}
+          isAdmin={playerIsAdmin}
           onNavigateHome={() => setView('main-menu')}
         />
       );
     }
 
-    if (__ENABLE_ADMIN_TOOLS__ && view === 'spa-admin' && LazySPAAdminDashboard) {
+    if (__ENABLE_ADMIN_TOOLS__ && playerIsAdmin && view === 'spa-admin' && LazySPAAdminDashboard) {
       return (
         <Suspense fallback={StudioFallback}>
           <LazySPAAdminDashboard player={player} onBackToMenu={() => setView('main-menu')} />
@@ -325,7 +339,7 @@ export default function App() {
       );
     }
 
-    if (__ENABLE_ADMIN_TOOLS__ && view === 'campaign-builder' && LazyCampaignBuilderStudio) {
+    if (__ENABLE_ADMIN_TOOLS__ && playerIsAdmin && view === 'campaign-builder' && LazyCampaignBuilderStudio) {
       return (
         <Suspense fallback={StudioFallback}>
           <LazyCampaignBuilderStudio
@@ -336,6 +350,19 @@ export default function App() {
               setView('campaign-mode');
             }}
           />
+        </Suspense>
+      );
+    }
+
+    if (
+      __ENABLE_ADMIN_TOOLS__ &&
+      playerIsSuperAdmin &&
+      view === 'accounts-admin' &&
+      LazyAccountsAdminDashboard
+    ) {
+      return (
+        <Suspense fallback={StudioFallback}>
+          <LazyAccountsAdminDashboard player={player} onBackToMenu={() => setView('main-menu')} />
         </Suspense>
       );
     }
@@ -357,7 +384,7 @@ export default function App() {
                 setArenaOverlay('universal-map-builder');
               }}
               onOpenAdmin={
-                __ENABLE_ADMIN_TOOLS__ && player.role === 'house_admin'
+                __ENABLE_ADMIN_TOOLS__ && playerIsAdmin
                   ? () => setArenaOverlay('spa-admin')
                   : undefined
               }
@@ -375,7 +402,7 @@ export default function App() {
             </Suspense>
           )}
 
-          {__ENABLE_ADMIN_TOOLS__ && arenaOverlay === 'spa-admin' && LazySPAAdminDashboard && (
+          {__ENABLE_ADMIN_TOOLS__ && playerIsAdmin && arenaOverlay === 'spa-admin' && LazySPAAdminDashboard && (
             <Suspense fallback={StudioFallback}>
               <LazySPAAdminDashboard
                 player={player}
@@ -387,7 +414,7 @@ export default function App() {
 
           {arenaOverlay === 'developer-settings' && (
             <DeveloperSettingsDashboard
-              isAdmin={player.role === 'house_admin'}
+              isAdmin={playerIsAdmin}
               onNavigateHome={() => closeArenaOverlay(false)}
             />
           )}
@@ -449,7 +476,7 @@ export default function App() {
       {/* Shell-level non-blocking Floating Diagnostic Telemetry Window */}
       <DiagnosticsTelemetryModal
         boundsRef={shellContainerRef}
-        isAdmin={player.role === 'house_admin'}
+        isAdmin={playerIsAdmin}
       />
 
       {/* Unsaved-Changes Navigation Guard Confirmation Dialog */}

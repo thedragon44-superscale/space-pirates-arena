@@ -22,10 +22,19 @@ type AuthResponse struct {
 }
 
 type PlayerProfile struct {
-	PlayerID    int        `json:"playerId"`
-	Username    string     `json:"username"`
-	Role        string     `json:"role"`
-	IsActive    bool       `json:"isActive"`
-	LastLoginAt *time.Time `json:"lastLoginAt,omitempty"`
-	CreatedAt   time.Time  `json:"createdAt"`
+	PlayerID      int        `json:"playerId"`
+	Username      string     `json:"username"`
+	Role          string     `json:"role"`
+	IsActive      bool       `json:"isActive"`
+	LastLoginAt   *time.Time `json:"lastLoginAt,omitempty"`
+	CreatedAt     time.Time  `json:"createdAt"`
+	Online        bool       `json:"online,omitempty"`
+	CurrentRoomID string     `json:"currentRoomId,omitempty"`
+	CurrentPhase  string     `json:"currentPhase,omitempty"`
+}
+
+type AdminUpdatePlayerRequest struct {
+	PlayerID int     `json:"playerId"`
+	Role     *string `json:"role,omitempty"`
+	IsActive *bool   `json:"isActive,omitempty"`
 }

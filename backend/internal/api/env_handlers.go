@@ -29,6 +29,9 @@ func EnvBlueprintsHandler(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(list)
 
 	case "POST":
+		if _, ok := requireHouseAdmin(w, r); !ok {
+			return
+		}
 		var req models.EnvBlueprint
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			http.Error(w, "Invalid JSON payload", http.StatusBadRequest)
@@ -52,6 +55,9 @@ func EnvBlueprintsHandler(w http.ResponseWriter, r *http.Request) {
 		})
 
 	case "DELETE":
+		if _, ok := requireHouseAdmin(w, r); !ok {
+			return
+		}
 		id, err := strconv.Atoi(r.URL.Query().Get("id"))
 		if err != nil || id <= 0 {
 			http.Error(w, "Missing or invalid id", http.StatusBadRequest)
@@ -92,6 +98,9 @@ func EnvPlacementsHandler(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(list)
 
 	case "POST":
+		if _, ok := requireHouseAdmin(w, r); !ok {
+			return
+		}
 		var req models.SaveMapPlacementsRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			http.Error(w, "Invalid JSON payload", http.StatusBadRequest)
@@ -146,6 +155,16 @@ func UniversalMapsHandler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Invalid JSON payload", http.StatusBadRequest)
 			return
 		}
+		// Editing an existing map requires house_admin/super_admin; creating a brand-new map is allowed for dev_tester+
+		if req.ID != nil && *req.ID > 0 {
+			if _, ok := requireHouseAdmin(w, r); !ok {
+				return
+			}
+		} else {
+			if _, ok := requireDevTesterOrAdmin(w, r); !ok {
+				return
+			}
+		}
 		req.Name = strings.TrimSpace(req.Name)
 		if req.Name == "" {
 			http.Error(w, "Map name is required", http.StatusBadRequest)
@@ -172,6 +191,9 @@ func UniversalMapsHandler(w http.ResponseWriter, r *http.Request) {
 		})
 
 	case "DELETE":
+		if _, ok := requireHouseAdmin(w, r); !ok {
+			return
+		}
 		mapID, err := strconv.Atoi(r.URL.Query().Get("id"))
 		if err != nil || mapID <= 0 {
 			http.Error(w, "Missing or invalid id", http.StatusBadRequest)

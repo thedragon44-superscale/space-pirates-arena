@@ -6,12 +6,17 @@ import {
   BookOpen,
   Crown,
   Orbit,
+  ShieldCheck,
   SlidersHorizontal,
 } from 'lucide-react';
 import { AppView, MapBuilderTab } from '../../App';
 import { useSettingsStore } from '../../config/settingsStore';
 import { useServerConfig } from '../../hooks/useServerConfig';
-import { PlayerSession } from '../../services/walletService';
+import {
+  PlayerSession,
+  isHouseAdminRole,
+  isSuperAdminRole,
+} from '../../services/walletService';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -34,8 +39,10 @@ export const MainMenu: React.FC<MainMenuProps> = ({
 }) => {
   const rendererMode = useSettingsStore((s) => s.rendererMode);
   const { apiBaseUrl, isLocked } = useServerConfig();
-  const isAdmin = player.role === 'house_admin';
+  const isAdmin = isHouseAdminRole(player.role);
+  const isSuperAdmin = isSuperAdminRole(player.role);
   const showStudioTools = __ENABLE_ADMIN_TOOLS__ && isAdmin;
+  const showAccountsAdmin = __ENABLE_ADMIN_TOOLS__ && isSuperAdmin;
 
   return (
     <div className="relative h-full w-full overflow-hidden bg-[#050811] text-slate-100 flex flex-col select-none">
@@ -328,6 +335,47 @@ export const MainMenu: React.FC<MainMenuProps> = ({
 
                     <div className="pt-3 border-t border-white/[0.07] flex items-center justify-between text-xs font-display font-bold uppercase tracking-[0.12em] text-amber-300">
                       <span>Open Admin Panel</span>
+                      <ArrowRight className="size-4 transition-transform group-hover:translate-x-1" />
+                    </div>
+                  </button>
+                )}
+
+                {/* Accounts & Authorization Admin (Admin Release + super_admin ONLY) */}
+                {showAccountsAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('accounts-admin')}
+                    className="group relative overflow-hidden text-left bg-[#070c18] border border-rose-400/40 rounded-none p-5 flex flex-col justify-between gap-4 cursor-pointer transition-colors duration-200 hover:-translate-y-0.5 hover:border-rose-400/75 hover:bg-[#1f0e16] hover:shadow-md"
+                  >
+                    <div className="pointer-events-none absolute top-0 left-0 right-0 h-[1px] bg-gradient-to-r from-rose-400/75 via-amber-400/30 to-transparent opacity-80 group-hover:opacity-100 transition-opacity" />
+
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="size-10 rounded-none bg-rose-500/18 border border-rose-400/45 text-rose-300 flex items-center justify-center shrink-0">
+                        <ShieldCheck className="size-5" />
+                      </div>
+                      <Badge
+                        variant="outline"
+                        className="bg-rose-500/18 border-rose-400/45 text-rose-200 text-[9px] font-bold"
+                      >
+                        Super Admin
+                      </Badge>
+                    </div>
+
+                    <div>
+                      <div className="text-[10px] font-mono uppercase tracking-[0.16em] text-rose-300/85 mb-1">
+                        Owner RBAC &amp; Live Presence
+                      </div>
+                      <h3 className="font-display text-xl font-bold uppercase tracking-[0.06em] text-rose-100">
+                        Accounts Admin
+                      </h3>
+                      <p className="text-xs text-slate-400 leading-relaxed mt-1.5">
+                        Monitor active &amp; online accounts in real time, promote dev testers or
+                        admins, and suspend or restore PostgreSQL credentials.
+                      </p>
+                    </div>
+
+                    <div className="pt-3 border-t border-white/[0.07] flex items-center justify-between text-xs font-display font-bold uppercase tracking-[0.12em] text-rose-300">
+                      <span>Manage Accounts</span>
                       <ArrowRight className="size-4 transition-transform group-hover:translate-x-1" />
                     </div>
                   </button>

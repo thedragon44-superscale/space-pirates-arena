@@ -150,6 +150,35 @@ func GetOrCreateRoom(roomID, matchMode string) *ArenaRoom {
 	return room
 }
 
+// PlayerPresence describes a currently connected authenticated player's live Arena room activity.
+type PlayerPresence struct {
+	RoomID string
+	Phase  string
+}
+
+// SnapshotOnlinePlayers returns a map of playerID -> live room presence across all active Arena rooms.
+func SnapshotOnlinePlayers() map[int]PlayerPresence {
+	roomsMu.Lock()
+	rooms := make([]*ArenaRoom, 0, len(activeRooms))
+	for _, r := range activeRooms {
+		rooms = append(rooms, r)
+	}
+	roomsMu.Unlock()
+
+	out := make(map[int]PlayerPresence)
+	for _, r := range rooms {
+		r.mu.Lock()
+		phase := phaseLabel(r.phase)
+		for c := range r.clients {
+			if c.authPlayerID > 0 {
+				out[c.authPlayerID] = PlayerPresence{RoomID: r.roomID, Phase: phase}
+			}
+		}
+		r.mu.Unlock()
+	}
+	return out
+}
+
 // ListOpenPvPRooms returns joinable PvP lobby rooms for the Arena room browser.
 func ListOpenPvPRooms() []models.SPARoomSummary {
 	roomsMu.Lock()
@@ -619,6 +648,12 @@ func (r *ArenaRoom) HandleWS(w http.ResponseWriter, req *http.Request) {
 	authUsername := ""
 	if rawTok := auth.ExtractToken(req); rawTok != "" {
 		if claims, vErr := auth.VerifyToken(rawTok); vErr == nil {
+			if db.Conn != nil {
+				if _, activeErr := db.VerifyActiveRole(claims.PlayerID); activeErr != nil {
+					http.Error(w, "Unauthorized: account is inactive", http.StatusForbidden)
+					return
+				}
+			}
 			authPlayerID = claims.PlayerID
 			authUsername = claims.Username
 		} else {

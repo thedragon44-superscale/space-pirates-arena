@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import spaIcon from '../../assets/spa_icon_128.png';
 import { useDiagnosticsModalStore } from '../../services/diagnosticsCollector';
-import type { PlayerSession } from '../../services/walletService';
+import { isHouseAdminRole, type PlayerSession } from '../../services/walletService';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -52,7 +52,7 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
   const openConfigHelp = useVariableInfoStore((s) => s.openSearch);
   const diagnosticsOpen = useDiagnosticsModalStore((s) => s.open);
   const toggleDiagnostics = useDiagnosticsModalStore((s) => s.toggleModal);
-  const isAdmin = player.role === 'house_admin';
+  const isAdmin = isHouseAdminRole(player.role);
 
   return (
     <TooltipProvider delay={150}>

@@ -5,6 +5,8 @@ import { useServerConfig } from '../../hooks/useServerConfig';
 import {
   PlayerSession,
   loginPlayer,
+  normalizePlayerRole,
+  persistAuthToken,
   registerPlayer,
 } from '../../services/walletService';
 import { Button } from '@/components/ui/button';
@@ -50,14 +52,14 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
           ? await registerPlayer(trimmedUser, password)
           : await loginPlayer(trimmedUser, password);
 
-      if (data.success && data.playerId && data.username) {
+      if (data.success && data.playerId && data.username && data.token) {
         const playerSession: PlayerSession = {
           id: data.playerId,
           username: data.username,
-          role: data.role === 'house_admin' ? 'house_admin' : 'player',
+          role: normalizePlayerRole(data.role),
           token: data.token,
         };
-        localStorage.setItem('spacetactics_user', JSON.stringify(playerSession));
+        persistAuthToken(data.token);
         onLoginSuccess(playerSession);
       } else {
         setError(data.message || 'Authentication failed');

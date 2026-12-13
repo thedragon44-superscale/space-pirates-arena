@@ -1,6 +1,7 @@
 // src/hooks/useUnitTemplates.ts
 import { useEffect, useSyncExternalStore } from 'react';
 import { getApiBaseUrl } from '../config';
+import { getAuthHeaders } from '../services/walletService';
 import { UnitConfigConfigPayload } from '../types/unitConfig';
 
 export type TemplateMap = Record<string, UnitConfigConfigPayload>;
@@ -203,7 +204,7 @@ export async function saveUnitTemplateToDB(unitId: string): Promise<boolean> {
   try {
     const res = await fetch(`${getApiBaseUrl()}/api/templates?type=${unitId}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify(current),
     });
     if (!res.ok) return false;

@@ -17,7 +17,7 @@ import {
   adminFetchSPAConfig,
   fetchSPALoreAI,
 } from '../../../services/spaService';
-import { PlayerSession } from '../../../services/walletService';
+import { PlayerSession, isHouseAdminRole } from '../../../services/walletService';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -59,7 +59,7 @@ export const CampaignBuilderStudio: React.FC<CampaignBuilderStudioProps> = ({
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
-  const isAdmin = player.role === 'house_admin';
+  const isAdmin = isHouseAdminRole(player.role);
 
   const refreshAll = useCallback(async () => {
     if (!isAdmin) return;

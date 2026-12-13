@@ -187,6 +187,9 @@ func SaveTemplateHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid request method", http.StatusMethodNotAllowed)
 		return
 	}
+	if _, ok := requireHouseAdmin(w, r); !ok {
+		return
+	}
 
 	unitType := r.URL.Query().Get("type")
 	if unitType == "" {

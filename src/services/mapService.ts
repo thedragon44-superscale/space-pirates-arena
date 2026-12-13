@@ -1,6 +1,7 @@
 // src/services/mapService.ts
 import { getApiBaseUrl } from '../config';
 import type { EnvBlueprint, MapEnvPlacement } from './envService';
+import { getAuthHeaders } from './walletService';
 
 export interface HydratedMapPlacement extends MapEnvPlacement {
   blueprint?: EnvBlueprint;
@@ -146,7 +147,7 @@ export async function saveUniversalMap(
 ): Promise<{ success: boolean; map: MapDefinition }> {
   const response = await fetch(`${getApiBaseUrl()}/api/maps`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(payload),
   });
   if (!response.ok) {
@@ -159,6 +160,7 @@ export async function saveUniversalMap(
 export async function deleteUniversalMap(mapId: number): Promise<{ success: boolean }> {
   const response = await fetch(`${getApiBaseUrl()}/api/maps?id=${encodeURIComponent(mapId)}`, {
     method: 'DELETE',
+    headers: getAuthHeaders(),
   });
   if (!response.ok) {
     throw new Error(await readErr(response, 'Failed to delete map'));

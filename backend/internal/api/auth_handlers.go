@@ -3,11 +3,13 @@ package api
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 
 	"space-pirates-arena-server/internal/auth"
 	"space-pirates-arena-server/internal/db"
+	"space-pirates-arena-server/internal/game/spacePiratesArena"
 	"space-pirates-arena-server/internal/models"
 
 	"golang.org/x/crypto/bcrypt"
@@ -26,6 +28,15 @@ func requireAuthClaims(w http.ResponseWriter, r *http.Request) (*auth.Claims, bo
 		http.Error(w, "Unauthorized: valid session token required", http.StatusUnauthorized)
 		return nil, false
 	}
+	if db.Conn != nil {
+		role, err := db.VerifyActiveRole(claims.PlayerID)
+		if err != nil {
+			http.Error(w, "Unauthorized: account is inactive", http.StatusUnauthorized)
+			return nil, false
+		}
+		// Always hydrate live PostgreSQL role so role promotions/demotions take effect immediately
+		claims.Role = role
+	}
 	return claims, true
 }
 
@@ -36,6 +47,30 @@ func requireHouseAdmin(w http.ResponseWriter, r *http.Request) (*auth.Claims, bo
 	}
 	if err := db.VerifyHouseAdmin(claims.PlayerID); err != nil {
 		http.Error(w, "Unauthorized: house_admin required", http.StatusForbidden)
+		return nil, false
+	}
+	return claims, true
+}
+
+func requireSuperAdmin(w http.ResponseWriter, r *http.Request) (*auth.Claims, bool) {
+	claims, ok := requireAuthClaims(w, r)
+	if !ok {
+		return nil, false
+	}
+	if err := db.VerifySuperAdmin(claims.PlayerID); err != nil {
+		http.Error(w, "Unauthorized: super_admin required", http.StatusForbidden)
+		return nil, false
+	}
+	return claims, true
+}
+
+func requireDevTesterOrAdmin(w http.ResponseWriter, r *http.Request) (*auth.Claims, bool) {
+	claims, ok := requireAuthClaims(w, r)
+	if !ok {
+		return nil, false
+	}
+	if err := db.VerifyDevTesterOrAdmin(claims.PlayerID); err != nil {
+		http.Error(w, "Unauthorized: dev_tester or admin role required", http.StatusForbidden)
 		return nil, false
 	}
 	return claims, true
@@ -193,7 +228,8 @@ func GetMeHandler(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(profile)
 }
 
-// AdminListPlayersHandler serves GET /api/admin/players for the house_admin panel.
+// AdminListPlayersHandler serves GET /api/admin/players for the super_admin Accounts Dashboard.
+// Enriches each PostgreSQL player row with live in-memory WebSocket room presence.
 func AdminListPlayersHandler(w http.ResponseWriter, r *http.Request) {
 	enableCORS(w)
 	if r.Method == "OPTIONS" {
@@ -204,7 +240,7 @@ func AdminListPlayersHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if _, ok := requireHouseAdmin(w, r); !ok {
+	if _, ok := requireSuperAdmin(w, r); !ok {
 		return
 	}
 
@@ -214,6 +250,72 @@ func AdminListPlayersHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	presence := spacePiratesArena.SnapshotOnlinePlayers()
+	for i := range players {
+		if p, ok := presence[players[i].PlayerID]; ok {
+			players[i].Online = true
+			players[i].CurrentRoomID = p.RoomID
+			players[i].CurrentPhase = p.Phase
+		}
+	}
+
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(players)
+}
+
+// AdminUpdatePlayerHandler serves POST /api/admin/players/update (super_admin only).
+// Allows admin01 (super_admin) to update another account's role (player/dev_tester/house_admin)
+// and active/suspended status in PostgreSQL.
+func AdminUpdatePlayerHandler(w http.ResponseWriter, r *http.Request) {
+	enableCORS(w)
+	if r.Method == "OPTIONS" {
+		return
+	}
+	if r.Method != "POST" {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	claims, ok := requireSuperAdmin(w, r)
+	if !ok {
+		return
+	}
+
+	var req models.AdminUpdatePlayerRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "Invalid JSON payload", http.StatusBadRequest)
+		return
+	}
+	if req.PlayerID <= 0 || (req.Role == nil && req.IsActive == nil) {
+		http.Error(w, "playerId and at least one of role or isActive are required", http.StatusBadRequest)
+		return
+	}
+
+	updated, err := db.UpdatePlayerAuthorization(claims.PlayerID, req.PlayerID, req.Role, req.IsActive)
+	if err != nil {
+		switch {
+		case errors.Is(err, db.ErrPlayerNotFound):
+			http.Error(w, err.Error(), http.StatusNotFound)
+		case errors.Is(err, db.ErrInvalidRole):
+			http.Error(w, "Invalid role (allowed: player, dev_tester, house_admin)", http.StatusBadRequest)
+		case errors.Is(err, db.ErrProtectedSuperAdmin):
+			http.Error(w, err.Error(), http.StatusForbidden)
+		default:
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+		}
+		return
+	}
+
+	presence := spacePiratesArena.SnapshotOnlinePlayers()
+	if p, ok := presence[updated.PlayerID]; ok {
+		updated.Online = true
+		updated.CurrentRoomID = p.RoomID
+		updated.CurrentPhase = p.Phase
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"success": true,
+		"player":  updated,
+	})
 }

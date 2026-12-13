@@ -35,7 +35,7 @@ import {
   adminUpdateSPARuleset,
   defaultSPATuningConfig,
 } from '../../services/spaService';
-import { PlayerSession } from '../../services/walletService';
+import { PlayerSession, isHouseAdminRole } from '../../services/walletService';
 import { formatUnitClassName } from '../../utils/unitFormatting';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
@@ -265,7 +265,7 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
   const openSearch = useVariableInfoStore((s) => s.openSearch);
   const { highlightClass: allowedObjHighlightClass } =
     useConfigFieldHighlight('res.allowedObjectTypes');
-  const isAdmin = player.role === 'house_admin';
+  const isAdmin = isHouseAdminRole(player.role);
 
   useSubmodeTag(`Admin · ${ADMIN_SUBMODE_LABELS[activeTab]}`);
 
