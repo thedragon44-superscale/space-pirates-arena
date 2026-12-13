@@ -2,13 +2,14 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 @import "@fontsource-variable/jetbrains-mono";
+@import "./styles/spa-tactical.css";
 
 @custom-variant dark (&:is(.dark *));
 
 @theme {
-  --font-display: "Rajdhani", "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
-  --font-sans: "Space Grotesk", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --font-display: "Orbitron", "Chakra Petch", "Rajdhani", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Chakra Petch", "Space Grotesk", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
 /* Base Reset for Tauri Desktop Window */
@@ -392,37 +393,37 @@ input[type='range']::-moz-range-thumb {
 }
 
 .dark {
-  --background: #050811;
-  --foreground: #f1f5f9;
-  --card: #070c18;
-  --card-foreground: #f1f5f9;
-  --popover: #080e1c;
-  --popover-foreground: #f1f5f9;
-  --primary: #e2e8f0;
-  --primary-foreground: #050811;
-  --secondary: #11192b;
-  --secondary-foreground: #f1f5f9;
-  --muted: #0e1627;
-  --muted-foreground: #94a3b8;
+  --background: #05070d;
+  --foreground: #eef5ff;
+  --card: #0b101a;
+  --card-foreground: #eef5ff;
+  --popover: #0d1320;
+  --popover-foreground: #eef5ff;
+  --primary: #eef5ff;
+  --primary-foreground: #05070d;
+  --secondary: #111622;
+  --secondary-foreground: #eef5ff;
+  --muted: #0e1421;
+  --muted-foreground: #9ab0cc;
   --accent: #162238;
-  --accent-foreground: #f8fafc;
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: rgba(255, 255, 255, 0.11);
-  --input: rgba(255, 255, 255, 0.15);
-  --ring: rgba(34, 211, 238, 0.55);
+  --accent-foreground: #eef5ff;
+  --destructive: #ff3b5c;
+  --border: rgba(120, 155, 195, 0.24);
+  --input: rgba(120, 155, 195, 0.28);
+  --ring: rgba(0, 229, 255, 0.55);
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
   --chart-3: oklch(0.439 0 0);
   --chart-4: oklch(0.371 0 0);
   --chart-5: oklch(0.269 0 0);
-  --sidebar: #070c18;
-  --sidebar-foreground: #f1f5f9;
-  --sidebar-primary: #22d3ee;
-  --sidebar-primary-foreground: #050811;
+  --sidebar: #0a0e17;
+  --sidebar-foreground: #eef5ff;
+  --sidebar-primary: #00e5ff;
+  --sidebar-primary-foreground: #05070d;
   --sidebar-accent: #162238;
-  --sidebar-accent-foreground: #f1f5f9;
-  --sidebar-border: rgba(255, 255, 255, 0.11);
-  --sidebar-ring: rgba(34, 211, 238, 0.55);
+  --sidebar-accent-foreground: #eef5ff;
+  --sidebar-border: rgba(120, 155, 195, 0.24);
+  --sidebar-ring: rgba(0, 229, 255, 0.55);
 }
 
 @layer base {

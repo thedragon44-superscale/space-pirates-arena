@@ -120,7 +120,7 @@ export const MapObjectPropertiesModal: React.FC<MapObjectPropertiesModalProps> =
   };
 
   const inputClass =
-    'h-7 w-full px-2 bg-[#040814]/95 border-white/12 focus-visible:border-sky-400/70 text-slate-100 font-mono text-xs tabular-nums';
+    'h-7 w-full rounded-none px-2 bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] focus-visible:border-[var(--spa-cyan)] text-[var(--spa-text-primary)] font-mono text-xs tabular-nums';
 
   return (
     <FloatingWindow
@@ -132,7 +132,7 @@ export const MapObjectPropertiesModal: React.FC<MapObjectPropertiesModalProps> =
         <div className="flex items-center gap-1 shrink-0">
           <Badge
             variant="outline"
-            className="h-4 px-1.5 py-0 text-[9px] font-mono font-bold uppercase bg-[#040814]/90 border-white/12"
+            className="h-4 rounded-none px-1.5 py-0 text-[9px] font-mono font-bold uppercase bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)]"
             style={{ color: meta.color }}
           >
             {meta.short}
@@ -140,7 +140,7 @@ export const MapObjectPropertiesModal: React.FC<MapObjectPropertiesModalProps> =
           {dirty && (
             <Badge
               variant="outline"
-              className="h-4 px-1.5 py-0 text-[9px] font-mono font-bold uppercase bg-amber-500/15 border-amber-400/40 text-amber-300"
+              className="h-4 rounded-none px-1.5 py-0 text-[9px] font-mono font-bold uppercase bg-[var(--spa-amber)]/15 border-[var(--spa-amber)]/45 text-[var(--spa-amber)]"
             >
               Unsaved
             </Badge>
@@ -164,7 +164,7 @@ export const MapObjectPropertiesModal: React.FC<MapObjectPropertiesModalProps> =
             size="sm"
             disabled={saving || !blueprint.name.trim() || blueprint.components.length === 0}
             onClick={onSave}
-            className="w-full h-8 font-display font-bold text-xs uppercase tracking-[0.12em] bg-sky-400 hover:bg-sky-300 text-slate-950 cursor-pointer"
+            className="w-full h-8 rounded-none font-display font-bold text-xs uppercase tracking-[0.12em] bg-[var(--spa-cyan)] hover:bg-[var(--spa-cyan-hi)] text-slate-950 transition-colors duration-75 ease-linear cursor-pointer"
           >
             <Save className="size-3.5" />
             <span>{saving ? 'Saving to PostgreSQL...' : 'Save Blueprint'}</span>
@@ -177,7 +177,7 @@ export const MapObjectPropertiesModal: React.FC<MapObjectPropertiesModalProps> =
               variant="outline"
               disabled={saving}
               onClick={onDelete}
-              className="w-full h-7 font-mono font-bold text-[11px] uppercase tracking-wider bg-rose-500/10 hover:bg-rose-500/25 border-rose-500/35 text-rose-300 cursor-pointer"
+              className="w-full h-7 rounded-none font-mono font-bold text-[11px] uppercase tracking-wider bg-[var(--spa-crimson)]/12 hover:bg-[var(--spa-crimson)]/25 border-[var(--spa-crimson)]/40 text-[var(--spa-crimson)] transition-colors duration-75 ease-linear cursor-pointer"
             >
               <Trash2 className="size-3" />
               <span>Delete Blueprint</span>
@@ -189,7 +189,7 @@ export const MapObjectPropertiesModal: React.FC<MapObjectPropertiesModalProps> =
       <div className="p-3.5 flex flex-col gap-3.5 text-xs font-mono">
         {/* Identity */}
         <div className="flex flex-col gap-1.5">
-          <Label className="text-[10px] font-mono uppercase tracking-wider text-slate-400 font-bold">
+          <Label className="text-[10px] font-mono uppercase tracking-[0.12em] text-[var(--spa-text-secondary)] font-bold">
             Object Name
           </Label>
           <Input
@@ -197,10 +197,10 @@ export const MapObjectPropertiesModal: React.FC<MapObjectPropertiesModalProps> =
             value={blueprint.name}
             onChange={(e) => onChangeBlueprint({ name: e.target.value })}
             placeholder="Enter blueprint name..."
-            className="h-8 px-2.5 bg-[#040814]/95 border-white/12 focus-visible:border-sky-400/70 text-slate-100 font-sans text-xs font-semibold"
+            className="h-8 rounded-none px-2.5 bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] focus-visible:border-[var(--spa-cyan)] text-[var(--spa-text-primary)] font-sans text-xs font-semibold"
           />
 
-          <Label className="text-[10px] font-mono uppercase tracking-wider text-slate-400 font-bold mt-1.5">
+          <Label className="text-[10px] font-mono uppercase tracking-[0.12em] text-[var(--spa-text-secondary)] font-bold mt-1.5">
             Object Type
           </Label>
           <MapBuilderSelect
@@ -209,13 +209,13 @@ export const MapObjectPropertiesModal: React.FC<MapObjectPropertiesModalProps> =
             onValueChange={(val) => onChangeObjectType(val as EnvObjectType)}
             ariaLabel="Map Object Archetype"
             title="Map object archetype"
-            triggerClassName="border-sky-400/35"
+            triggerClassName="border-[var(--spa-cyan)]/40"
           />
         </div>
 
         {/* Motion Profile */}
-        <div className="flex flex-col gap-2 pt-2.5 border-t border-white/[0.08]">
-          <div className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">
+        <div className="flex flex-col gap-2 pt-2.5 border-t border-[var(--spa-border-subtle)]">
+          <div className="text-[10px] uppercase tracking-[0.12em] text-[var(--spa-text-secondary)] font-bold">
             Motion &amp; Proportional Scale
           </div>
           <MapBuilderSelect
@@ -224,7 +224,7 @@ export const MapObjectPropertiesModal: React.FC<MapObjectPropertiesModalProps> =
             onValueChange={(val) => patchMotion({ mode: val as EnvMotionMode })}
             ariaLabel="Blueprint Motion Mode"
             title="Blueprint motion mode"
-            triggerClassName="border-sky-400/35"
+            triggerClassName="border-[var(--spa-cyan)]/40"
           />
 
           <div className="grid grid-cols-2 gap-2">
@@ -346,14 +346,14 @@ export const MapObjectPropertiesModal: React.FC<MapObjectPropertiesModalProps> =
         </div>
 
         {/* Physics Profile */}
-        <div className="flex flex-col gap-2 pt-2.5 border-t border-white/[0.08]">
-          <div className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">
+        <div className="flex flex-col gap-2 pt-2.5 border-t border-[var(--spa-border-subtle)]">
+          <div className="text-[10px] uppercase tracking-[0.12em] text-[var(--spa-text-secondary)] font-bold">
             Physics, Cover &amp; Stealth Profile
           </div>
 
           <div className="grid grid-cols-2 gap-2">
             <div className="flex flex-col gap-1">
-              <Label className="text-[10px] font-mono text-slate-500">Projectiles</Label>
+              <Label className="text-[10px] font-mono text-[var(--spa-text-muted)]">Projectiles</Label>
               <MapBuilderSelect
                 value={phys.projectile_behavior}
                 options={PROJECTILE_BEHAVIOR_OPTIONS}
@@ -362,7 +362,7 @@ export const MapObjectPropertiesModal: React.FC<MapObjectPropertiesModalProps> =
                 }
                 ariaLabel="Projectile Collision Behavior"
                 title="Projectile collision behavior"
-                triggerClassName="h-7 border-sky-400/35"
+                triggerClassName="h-7 border-[var(--spa-cyan)]/40"
               />
             </div>
             <div className="flex flex-col gap-1">
@@ -494,10 +494,10 @@ export const MapObjectPropertiesModal: React.FC<MapObjectPropertiesModalProps> =
           {/* Stealth Lock-Break */}
           <div
             className={cn(
-              'flex items-center justify-between px-2.5 py-2 rounded-none border transition-colors',
+              'flex items-center justify-between px-2.5 py-2 rounded-none border transition-colors duration-75 ease-linear',
               phys.radar_opaque
-                ? 'bg-purple-500/12 border-purple-400/40'
-                : 'bg-[#040814]/85 border-white/10'
+                ? 'bg-purple-500/12 border-purple-400/45'
+                : 'bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)]'
             )}
           >
             <div className="flex items-center gap-2">
@@ -521,7 +521,7 @@ export const MapObjectPropertiesModal: React.FC<MapObjectPropertiesModalProps> =
             </div>
             <Badge
               variant="outline"
-              className="h-4 px-1.5 py-0 text-[9px] font-mono bg-white/[0.04] border-white/12 text-slate-300 tabular-nums"
+              className="h-4 rounded-none px-1.5 py-0 text-[9px] font-mono bg-[var(--spa-bg-surface)] border-[var(--spa-border-subtle)] text-[var(--spa-text-secondary)] tabular-nums"
             >
               {Math.round((phys.visual_range_mult || 1) * 100)}% Range
             </Badge>
@@ -529,7 +529,7 @@ export const MapObjectPropertiesModal: React.FC<MapObjectPropertiesModalProps> =
 
           {/* Unit Class Immunities */}
           <div>
-            <Label className="text-[10px] font-mono text-slate-500 mb-1.5 block">
+            <Label className="text-[10px] font-mono text-[var(--spa-text-muted)] mb-1.5 block">
               Field Immune Unit Classes
             </Label>
             <div className="flex flex-wrap gap-1.5">
@@ -543,10 +543,10 @@ export const MapObjectPropertiesModal: React.FC<MapObjectPropertiesModalProps> =
                     variant="outline"
                     onClick={() => toggleImmunity(cls)}
                     className={cn(
-                      'h-6 px-2 text-[10px] font-mono cursor-pointer',
+                      'h-6 rounded-none px-2 text-[10px] font-mono transition-colors duration-75 ease-linear cursor-pointer',
                       active
-                        ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300 font-bold hover:bg-emerald-500/30'
-                        : 'bg-[#040814]/90 border-white/12 text-slate-400 hover:text-slate-200'
+                        ? 'bg-[var(--spa-emerald)]/18 border-[var(--spa-emerald)] text-[var(--spa-emerald)] font-bold hover:bg-[var(--spa-emerald)]/28'
+                        : 'bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]'
                     )}
                   >
                     {cls}
@@ -558,12 +558,12 @@ export const MapObjectPropertiesModal: React.FC<MapObjectPropertiesModalProps> =
         </div>
 
         {errorMessage && (
-          <div className="p-2.5 rounded-none bg-rose-500/15 border border-rose-500/50 text-rose-300 text-[11px]">
+          <div className="p-2.5 rounded-none bg-[var(--spa-crimson)]/15 border border-[var(--spa-crimson)]/50 text-[var(--spa-crimson)] text-[11px]">
             {errorMessage}
           </div>
         )}
         {statusMessage && (
-          <div className="p-2.5 rounded-none bg-emerald-500/15 border border-emerald-500/50 text-emerald-300 text-[11px]">
+          <div className="p-2.5 rounded-none bg-[var(--spa-emerald)]/15 border border-[var(--spa-emerald)]/50 text-[var(--spa-emerald)] text-[11px]">
             {statusMessage}
           </div>
         )}

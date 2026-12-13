@@ -34,8 +34,6 @@ import {
   RotateCcw,
   SlidersHorizontal,
 } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
 import {
   Dialog,
   DialogContent,
@@ -46,6 +44,11 @@ import {
 import { Label } from '@/components/ui/label';
 import { Slider } from '@/components/ui/slider';
 import { Switch } from '@/components/ui/switch';
+import {
+  ChamferButton,
+  TacticalFrame,
+  TelemetryWell,
+} from '@/components/ui/tactical';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import {
   Tooltip,
@@ -443,25 +446,32 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
 
   if (error) {
     return (
-      <div className="h-full w-full bg-[#050811] text-slate-100 flex flex-col items-center justify-center gap-4 p-6">
-        <div className="w-full max-w-lg max-h-60 overflow-y-auto px-4 py-3 border border-rose-400/40 bg-rose-950/35 text-rose-200 font-mono text-xs leading-relaxed break-words text-center">
+      <div className="h-full w-full spa-backdrop-combat-flash text-[var(--spa-text-primary)] flex flex-col items-center justify-center gap-4 p-6">
+        <TelemetryWell
+          tone="danger"
+          className="w-full max-w-lg"
+          contentClassName="max-h-60 overflow-y-auto px-4 py-3 text-[#ffb4c2] text-xs leading-relaxed break-words text-center"
+        >
           {error}
-        </div>
+        </TelemetryWell>
         <div className="flex items-center gap-3">
-          <button
+          <ChamferButton
             type="button"
+            variant="telemetry"
+            size="sm"
             onClick={() => setBootRetryNonce((n) => n + 1)}
-            className="px-4 py-2 rounded-none bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/45 text-cyan-200 text-xs font-mono font-bold uppercase cursor-pointer"
           >
             Retry
-          </button>
-          <button
+          </ChamferButton>
+          <ChamferButton
             type="button"
+            variant="ghost"
+            size="sm"
             onClick={onExitToMenu}
-            className="px-4 py-2 rounded-none bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-mono uppercase cursor-pointer"
+            className="bg-[var(--spa-border-dim)]"
           >
             Back to Main Menu
-          </button>
+          </ChamferButton>
         </div>
       </div>
     );
@@ -469,7 +479,7 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
 
   if (!config) {
     return (
-      <div className="h-full w-full bg-[#050811] text-cyan-300 font-mono text-sm flex items-center justify-center">
+      <div className="h-full w-full spa-backdrop-combat-flash text-[var(--spa-cyan)] font-mono text-xs uppercase tracking-[0.2em] flex items-center justify-center">
         Loading Space Pirate&apos;s Arena...
       </div>
     );
@@ -560,37 +570,49 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
             <CommsHudOverlay incomingEvent={latestCommsEvent} topOffsetPx={12} />
           )}
 
-        {/* Countdown Overlay */}
+        {/* Countdown Overlay (Opaque Bulkhead Plate, Zero backdrop-filter) */}
         {hud.phase === MatchPhase.Countdown && (
           <div className="absolute inset-0 flex items-center justify-center">
-            <div className="px-10 py-6 rounded-none bg-[#070b15]/94 border border-cyan-400/70 text-center shadow-[0_0_40px_rgba(34,211,238,0.28)]">
-              <div className="text-xs font-mono uppercase tracking-[0.22em] text-cyan-300">
+            <TacticalFrame
+              variant="bulkhead"
+              chamfer="lg"
+              accent="cyan"
+              microgrid
+              contentClassName="px-10 py-6 text-center"
+            >
+              <div className="text-xs font-mono uppercase tracking-[0.22em] text-[var(--spa-cyan)]">
                 {hud.roundNumber > 1
                   ? `Rematch · Round ${hud.roundNumber} Launching In`
                   : 'Arena Launching In'}
               </div>
-              <div className="font-display text-6xl font-extrabold text-white mt-1 tabular-nums">
+              <div className="font-display text-6xl font-extrabold text-[var(--spa-text-primary)] mt-1 spa-tabular">
                 {countdownSec}
               </div>
               {selectedMap && (
-                <div className="text-[11px] font-mono text-slate-400 mt-1.5">
-                  Sector: <strong className="text-slate-200">{selectedMap.name}</strong>
+                <div className="text-[11px] font-mono text-[var(--spa-text-secondary)] mt-1.5">
+                  Sector: <strong className="text-[var(--spa-text-primary)]">{selectedMap.name}</strong>
                 </div>
               )}
-            </div>
+            </TacticalFrame>
           </div>
         )}
 
         {/* Finished Victory & In-Place Rematch Overlay */}
         {hud.phase === MatchPhase.Finished && (
           <TooltipProvider delay={150}>
-            <div className="pointer-events-auto absolute inset-0 bg-[#03060d]/82 flex items-center justify-center p-4">
-              <div className="w-full max-w-2xl bg-[#070c18] border border-white/15 rounded-none p-6 shadow-[0_24px_64px_rgba(0,0,0,0.85)] flex flex-col gap-5 animate-menu-in">
+            <div className="pointer-events-auto absolute inset-0 bg-[rgba(3,5,10,0.84)] flex items-center justify-center p-4">
+              <TacticalFrame
+                variant="bulkhead"
+                chamfer="lg"
+                accent="amber"
+                className="w-full max-w-2xl shadow-[0_24px_64px_rgba(0,0,0,0.88)]"
+                contentClassName="p-6 gap-5"
+              >
                 {/* Winner Banner */}
-                <div className="text-center border-b border-white/[0.08] pb-4">
-                  <div className="inline-flex items-center gap-2 text-[10px] font-mono uppercase tracking-[0.2em] text-amber-300">
+                <div className="text-center border-b border-[var(--spa-border-dim)] pb-4">
+                  <div className="inline-flex items-center gap-2 text-[10px] font-mono uppercase tracking-[0.2em] text-[var(--spa-amber-hot)]">
                     <span>Round {Math.max(1, hud.roundNumber)} Complete</span>
-                    <span className="text-slate-600">·</span>
+                    <span className="text-[var(--spa-text-muted)]">·</span>
                     <span>
                       {hud.winReason === WinReason.ResourceGoalReached
                         ? 'Capital Victory Goal Reached'
@@ -605,7 +627,7 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
                       color:
                         hud.winnerSeatIndex >= 0
                           ? ARENA_SEAT_COLORS[hud.winnerSeatIndex]
-                          : '#e2e8f0',
+                          : '#eef5ff',
                     }}
                   >
                     {winnerSeat ? `${winnerSeat.username} Wins!` : 'Draw Match'}
@@ -613,9 +635,9 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
                 </div>
 
                 {/* Post-Match Scoreboard */}
-                <div className="rounded-none overflow-hidden border border-white/[0.1] bg-[#040814]/90">
+                <div className="spa-surface-well spa-chamfer-sm overflow-hidden">
                   <table className="w-full text-left text-xs border-collapse font-mono">
-                    <thead className="bg-white/[0.04] text-[10px] uppercase tracking-wider text-slate-400 border-b border-white/[0.08]">
+                    <thead className="bg-[rgba(17,22,34,0.88)] text-[10px] uppercase tracking-wider text-[var(--spa-text-muted)] border-b border-[var(--spa-border-dim)]">
                       <tr>
                         <th className="px-3 py-2">Commander</th>
                         <th className="px-2 py-2 text-center">Wins</th>
@@ -626,70 +648,62 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
                         <th className="px-3 py-2 text-right">Status</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-white/[0.05] tabular-nums">
+                    <tbody className="divide-y divide-[var(--spa-border-dim)] spa-tabular">
                       {rankedSeats.map((s) => {
-                        const color = ARENA_SEAT_COLORS[s.seatIndex] || '#94a3b8';
+                        const color = ARENA_SEAT_COLORS[s.seatIndex] || '#9ab0cc';
                         const isWinner = s.seatIndex === hud.winnerSeatIndex;
                         const isMe = s.kind === SeatKind.Human && s.playerId === player.id;
                         return (
                           <tr
                             key={s.seatIndex}
-                            className={isWinner ? 'bg-amber-400/[0.07]' : 'hover:bg-white/[0.02]'}
+                            className={
+                              isWinner
+                                ? 'bg-[rgba(255,157,0,0.08)]'
+                                : 'hover:bg-[rgba(16,23,38,0.55)]'
+                            }
                           >
-                            <td className="px-3 py-2 font-sans font-semibold text-white">
+                            <td className="px-3 py-2 font-sans font-semibold text-[var(--spa-text-primary)]">
                               <span className="inline-flex items-center gap-2">
                                 <span
-                                  className="size-2.5 rounded-none shrink-0"
+                                  className="size-2.5 shrink-0"
                                   style={{ backgroundColor: color }}
                                 />
                                 <span className="truncate max-w-[150px]">{s.username}</span>
                                 {isMe && (
-                                  <Badge
-                                    variant="outline"
-                                    className="h-4 px-1 py-0 bg-cyan-500/20 border-cyan-400/40 text-cyan-200 text-[9px]"
-                                  >
+                                  <span className="h-4 px-1 inline-flex items-center spa-chamfer-sm bg-[var(--spa-cyan-dim)] border border-[var(--spa-border-cyan)] text-[var(--spa-cyan)] text-[9px] font-mono">
                                     YOU
-                                  </Badge>
+                                  </span>
                                 )}
                               </span>
                             </td>
-                            <td className="px-2 py-2 text-center font-bold text-amber-300">
+                            <td className="px-2 py-2 text-center font-bold text-[var(--spa-amber-hot)]">
                               {s.seriesWins > 0 ? `★ ${s.seriesWins}` : '—'}
                             </td>
-                            <td className="px-2 py-2 text-right font-bold text-cyan-300">
+                            <td className="px-2 py-2 text-right font-bold text-[var(--spa-cyan)]">
                               ${s.resourceCurrent.toLocaleString()}
                             </td>
-                            <td className="px-2 py-2 text-right text-emerald-300">
+                            <td className="px-2 py-2 text-right text-[var(--spa-emerald)]">
                               ${s.totalHarvested.toLocaleString()}
                             </td>
-                            <td className="px-2 py-2 text-right text-amber-200">
+                            <td className="px-2 py-2 text-right text-[var(--spa-amber-hot)]">
                               ${s.totalStolen.toLocaleString()}
                             </td>
-                            <td className="px-2 py-2 text-right text-slate-300">
+                            <td className="px-2 py-2 text-right text-[var(--spa-text-secondary)]">
                               {s.kills}/{s.losses}
                             </td>
                             <td className="px-3 py-2 text-right text-[10px] uppercase">
                               {isWinner ? (
-                                <Badge
-                                  variant="outline"
-                                  className="h-4.5 px-1.5 bg-amber-500/15 border-amber-400/45 text-amber-300 text-[9px] font-bold"
-                                >
+                                <span className="h-4.5 px-1.5 inline-flex items-center spa-chamfer-sm bg-[var(--spa-amber-dim)] border border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)] text-[9px] font-bold">
                                   Victor
-                                </Badge>
+                                </span>
                               ) : s.eliminated ? (
-                                <Badge
-                                  variant="destructive"
-                                  className="h-4.5 px-1.5 text-[9px]"
-                                >
+                                <span className="h-4.5 px-1.5 inline-flex items-center spa-chamfer-sm bg-[var(--spa-danger-dim)] border border-[var(--spa-border-danger)] text-[#ff9bb0] text-[9px] font-bold">
                                   {formatElimLabel(s.eliminationReason)}
-                                </Badge>
+                                </span>
                               ) : (
-                                <Badge
-                                  variant="outline"
-                                  className="h-4.5 px-1.5 bg-white/[0.03] border-white/10 text-slate-400 text-[9px]"
-                                >
+                                <span className="h-4.5 px-1.5 inline-flex items-center spa-chamfer-sm bg-[rgba(16,23,38,0.8)] border border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] text-[9px]">
                                   Survived
-                                </Badge>
+                                </span>
                               )}
                             </td>
                           </tr>
@@ -700,10 +714,10 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
                 </div>
 
                 {/* Between-Round Quick Tweaks (Loadout & Map without returning to Lobby) */}
-                <div className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 rounded-none bg-[#040814]/85 border border-white/[0.08]">
+                <TelemetryWell contentClassName="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5">
                   {mySeat && (
                     <div className="flex items-center gap-2">
-                      <span className="text-[10px] font-mono uppercase text-slate-400">
+                      <span className="text-[10px] font-mono uppercase text-[var(--spa-text-muted)]">
                         Next Round Loadout:
                       </span>
                       <ToggleGroup
@@ -731,7 +745,7 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
                                     value={String(slot)}
                                     variant="outline"
                                     size="xs"
-                                    className="font-mono text-[10px] font-bold px-2 h-6 bg-white/[0.04] border-white/12 text-slate-400 hover:text-white data-pressed:bg-cyan-500/25 data-pressed:border-cyan-400 data-pressed:text-cyan-200"
+                                    className="font-mono text-[10px] font-bold px-2 h-6 spa-chamfer-sm bg-[rgba(8,12,22,0.9)] border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)] data-pressed:bg-[var(--spa-cyan-dim)] data-pressed:border-[var(--spa-cyan)] data-pressed:text-[var(--spa-cyan)] spa-snap cursor-pointer"
                                   />
                                 }
                               >
@@ -749,32 +763,31 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
                   )}
 
                   <div className="flex items-center gap-2 ml-auto">
-                    <span className="text-[10px] font-mono text-slate-400">
+                    <span className="text-[10px] font-mono text-[var(--spa-text-secondary)]">
                       Map:{' '}
-                      <strong className="text-cyan-300">
+                      <strong className="text-[var(--spa-cyan)]">
                         {selectedMap ? selectedMap.name : `Sector #${hud.mapId || 'Default'}`}
                       </strong>
                     </span>
                     {isHost && (
-                      <Button
+                      <ChamferButton
                         type="button"
-                        variant="outline"
+                        variant="telemetry"
                         size="xs"
                         onClick={() => setMapPickerOpen(true)}
-                        className="bg-cyan-500/15 hover:bg-cyan-500/25 border-cyan-400/40 text-cyan-200 hover:text-cyan-100 font-mono text-[10px] font-bold uppercase cursor-pointer"
                       >
-                        <MapIcon className="size-3" />
+                        <MapIcon className="size-3 text-[var(--spa-cyan)]" />
                         <span>Swap Map</span>
-                      </Button>
+                      </ChamferButton>
                     )}
                   </div>
-                </div>
+                </TelemetryWell>
 
                 {/* Action Buttons */}
                 <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                   {!isHost ? (
-                    <div className="text-xs font-mono text-cyan-300/90 flex items-center gap-2">
-                      <span className="size-2 rounded-none bg-cyan-400 animate-pulse" />
+                    <div className="text-xs font-mono text-[var(--spa-cyan)] flex items-center gap-2">
+                      <span className="size-2 bg-[var(--spa-cyan)]" />
                       <span>
                         Waiting for Host to start Round {Math.max(1, hud.roundNumber) + 1} or return
                         to lobby...
@@ -783,46 +796,45 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
                   ) : (
                     <div className="flex flex-wrap items-center gap-2.5">
                       {hud.allowInstantRematch && (
-                        <Button
+                        <ChamferButton
                           type="button"
-                          size="lg"
+                          variant="primary"
+                          size="md"
                           onClick={() => {
                             spAudio.unlock();
                             rematch();
                           }}
-                          className="h-10 px-6 bg-gradient-to-r from-emerald-400 to-cyan-400 hover:brightness-110 text-slate-950 font-display text-sm font-extrabold uppercase tracking-[0.12em] shadow-[0_8px_28px_rgba(52,211,153,0.3)] cursor-pointer"
                         >
                           <RotateCcw className="size-3.5" />
                           <span>Rematch · Round {Math.max(1, hud.roundNumber) + 1}</span>
-                        </Button>
+                        </ChamferButton>
                       )}
 
-                      <Button
+                      <ChamferButton
                         type="button"
-                        variant="outline"
-                        size="lg"
+                        variant="telemetry"
+                        size="md"
                         onClick={resetMatch}
-                        className="h-10 px-4 bg-amber-400/15 hover:bg-amber-400/25 border-amber-400/45 text-amber-200 hover:text-amber-100 font-display text-sm font-bold uppercase tracking-wider cursor-pointer"
                       >
                         Return to Lobby
-                      </Button>
+                      </ChamferButton>
                     </div>
                   )}
 
-                  <Button
+                  <ChamferButton
                     type="button"
-                    variant="outline"
-                    size="lg"
+                    variant="ghost"
+                    size="md"
                     onClick={() => {
                       leaveSeat();
                       onExitToMenu();
                     }}
-                    className="h-10 px-4 bg-white/[0.07] hover:bg-white/[0.14] border-white/15 text-slate-200 hover:text-white font-display text-sm font-bold uppercase tracking-wider cursor-pointer ml-auto"
+                    className="ml-auto bg-[var(--spa-border-dim)]"
                   >
                     Main Menu
-                  </Button>
+                  </ChamferButton>
                 </div>
-              </div>
+              </TacticalFrame>
             </div>
           </TooltipProvider>
         )}
@@ -841,204 +853,224 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
             }
           }}
         >
-          <DialogContent className="max-w-md border-white/15 bg-[#070c18] p-6 gap-4">
-            <DialogHeader className="border-b border-white/[0.08] pb-3 pr-8">
-              <DialogDescription className="text-[10px] font-mono uppercase tracking-[0.16em] text-cyan-300">
-                Room {hud.roomId} · Round {Math.max(1, hud.roundNumber)}
-              </DialogDescription>
-              <DialogTitle className="font-display text-xl font-bold uppercase tracking-wider text-white">
-                Tactical Command Menu
-              </DialogTitle>
-            </DialogHeader>
+          <DialogContent className="max-w-md border-0 bg-transparent p-0 shadow-none">
+            <TacticalFrame
+              variant="bulkhead"
+              chamfer="lg"
+              accent="cyan"
+              contentClassName="p-6 gap-4"
+            >
+              <DialogHeader className="border-b border-[var(--spa-border-dim)] pb-3 pr-8">
+                <DialogDescription className="text-[10px] font-mono uppercase tracking-[0.16em] text-[var(--spa-cyan)]">
+                  Room {hud.roomId} · Round {Math.max(1, hud.roundNumber)}
+                </DialogDescription>
+                <DialogTitle className="font-display text-xl font-bold uppercase tracking-wider text-[var(--spa-text-primary)]">
+                  Tactical Command Menu
+                </DialogTitle>
+              </DialogHeader>
 
-            {/* Audio & Comms Quick Controls */}
-            <div className="p-3.5 rounded-none bg-[#040814]/85 border border-white/[0.08] flex flex-col gap-3 text-xs font-mono">
-              <div className="flex items-center justify-between gap-3">
-                <Label
-                  htmlFor="spa-pause-dialogue"
-                  className="text-slate-300 uppercase text-[10px] tracking-wider cursor-pointer"
-                >
-                  Match Dialogue
-                </Label>
-                <div className="flex items-center gap-2">
-                  <span className="text-[10px] uppercase text-slate-400">
-                    {matchDialogueEnabled ? 'On' : 'Off'}
-                  </span>
-                  <Switch
-                    id="spa-pause-dialogue"
-                    checked={matchDialogueEnabled}
-                    onCheckedChange={(checked) => setSetting('matchDialogueEnabled', checked)}
-                  />
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between gap-3">
-                <Label
-                  htmlFor="spa-pause-audio"
-                  className="text-slate-300 uppercase text-[10px] tracking-wider cursor-pointer"
-                >
-                  Master Audio
-                </Label>
-                <div className="flex items-center gap-2">
-                  <span
-                    className={`text-[10px] uppercase ${
-                      audioMuted ? 'text-rose-300' : 'text-emerald-300'
-                    }`}
+              {/* Audio & Comms Quick Controls */}
+              <TelemetryWell contentClassName="p-3.5 flex flex-col gap-3 text-xs">
+                <div className="flex items-center justify-between gap-3">
+                  <Label
+                    htmlFor="spa-pause-dialogue"
+                    className="text-[var(--spa-text-secondary)] uppercase text-[10px] tracking-wider cursor-pointer"
                   >
-                    {audioMuted ? 'Muted' : 'Active'}
-                  </span>
-                  <Switch
-                    id="spa-pause-audio"
-                    checked={!audioMuted}
-                    onCheckedChange={(checked) => setSetting('audioMuted', !checked)}
-                  />
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between gap-3 pt-1 border-t border-white/[0.06]">
-                <Label className="text-[10px] uppercase text-slate-400 w-9 shrink-0">SFX</Label>
-                <Slider
-                  aria-label="SFX Volume"
-                  min={0}
-                  max={100}
-                  step={5}
-                  value={Math.round(sfxVolume * 100)}
-                  onValueChange={(val) => {
-                    const pct = Array.isArray(val) ? val[0] : val;
-                    setSetting('sfxVolume', Math.max(0, Math.min(1, pct / 100)));
-                  }}
-                  className="flex-1"
-                />
-                <span className="w-9 text-right text-[10px] text-slate-200 tabular-nums shrink-0">
-                  {Math.round(sfxVolume * 100)}%
-                </span>
-              </div>
-
-              <div className="flex items-center justify-between gap-3">
-                <Label className="text-[10px] uppercase text-slate-400 w-9 shrink-0">BGM</Label>
-                <Slider
-                  aria-label="BGM Volume"
-                  min={0}
-                  max={100}
-                  step={5}
-                  value={Math.round(musicVolume * 100)}
-                  onValueChange={(val) => {
-                    const pct = Array.isArray(val) ? val[0] : val;
-                    setSetting('musicVolume', Math.max(0, Math.min(1, pct / 100)));
-                  }}
-                  className="flex-1"
-                />
-                <span className="w-9 text-right text-[10px] text-slate-200 tabular-nums shrink-0">
-                  {Math.round(musicVolume * 100)}%
-                </span>
-              </div>
-            </div>
-
-            <div className="flex flex-col gap-2">
-              <Button
-                type="button"
-                size="lg"
-                onClick={() => setMatchMenuOpen(false)}
-                className="w-full h-10 bg-gradient-to-r from-cyan-400 to-sky-400 hover:brightness-110 text-slate-950 font-display text-sm font-bold uppercase tracking-wider cursor-pointer"
-              >
-                Resume Match
-              </Button>
-
-              {isHost && matchMode === 'pve' && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => {
-                    setMatchMenuOpen(false);
-                    rematch();
-                  }}
-                  className="w-full h-9 bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-400/45 text-emerald-200 hover:text-emerald-100 font-display text-xs font-bold uppercase tracking-wider cursor-pointer"
-                >
-                  <RotateCcw className="size-3.5" />
-                  <span>Restart Match (Instant Rematch)</span>
-                </Button>
-              )}
-
-              {isHost && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => {
-                    setMatchMenuOpen(false);
-                    resetMatch();
-                  }}
-                  className="w-full h-9 bg-amber-500/15 hover:bg-amber-500/25 border-amber-400/45 text-amber-200 hover:text-amber-100 font-display text-xs font-bold uppercase tracking-wider cursor-pointer"
-                >
-                  Return Room to Lobby
-                </Button>
-              )}
-
-              <div className="grid grid-cols-2 gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setRulesModalOpen(true)}
-                  className="h-9 bg-white/[0.05] hover:bg-white/[0.1] border-white/12 text-slate-200 hover:text-white font-display text-xs font-bold uppercase tracking-wider cursor-pointer"
-                >
-                  <BookOpen className="size-3.5" />
-                  <span>Field Manual</span>
-                </Button>
-                {onOpenSettings && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => {
-                      setMatchMenuOpen(false);
-                      onOpenSettings();
-                    }}
-                    className="h-9 bg-white/[0.05] hover:bg-white/[0.1] border-white/12 text-slate-200 hover:text-white font-display text-xs font-bold uppercase tracking-wider cursor-pointer"
-                  >
-                    <SlidersHorizontal className="size-3.5" />
-                    <span>Engine</span>
-                  </Button>
-                )}
-              </div>
-
-              {!confirmExitMenu ? (
-                <Button
-                  type="button"
-                  variant="destructive"
-                  onClick={() => setConfirmExitMenu(true)}
-                  className="w-full h-9 border border-rose-400/35 bg-rose-500/12 hover:bg-rose-500/22 text-rose-200 font-display text-xs font-bold uppercase tracking-wider cursor-pointer mt-1"
-                >
-                  <LogOut className="size-3.5" />
-                  <span>Leave Match &amp; Exit to Main Menu</span>
-                </Button>
-              ) : (
-                <div className="p-2.5 rounded-none bg-rose-500/15 border border-rose-400/50 flex items-center justify-between gap-2 mt-1">
-                  <span className="text-[11px] font-mono text-rose-200">
-                    Forfeit seat &amp; exit?
-                  </span>
-                  <div className="flex items-center gap-1.5">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="xs"
-                      onClick={() => setConfirmExitMenu(false)}
-                      className="bg-white/10 hover:bg-white/15 border-white/15 text-[10px] font-mono text-slate-200 cursor-pointer"
-                    >
-                      Cancel
-                    </Button>
-                    <Button
-                      type="button"
-                      size="xs"
-                      onClick={() => {
-                        leaveSeat();
-                        onExitToMenu();
-                      }}
-                      className="bg-rose-500 hover:bg-rose-400 text-white text-[10px] font-mono font-bold uppercase cursor-pointer"
-                    >
-                      Confirm Exit
-                    </Button>
+                    Match Dialogue
+                  </Label>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[10px] uppercase text-[var(--spa-text-muted)]">
+                      {matchDialogueEnabled ? 'On' : 'Off'}
+                    </span>
+                    <Switch
+                      id="spa-pause-dialogue"
+                      checked={matchDialogueEnabled}
+                      onCheckedChange={(checked) => setSetting('matchDialogueEnabled', checked)}
+                    />
                   </div>
                 </div>
-              )}
-            </div>
+
+                <div className="flex items-center justify-between gap-3">
+                  <Label
+                    htmlFor="spa-pause-audio"
+                    className="text-[var(--spa-text-secondary)] uppercase text-[10px] tracking-wider cursor-pointer"
+                  >
+                    Master Audio
+                  </Label>
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={`text-[10px] uppercase ${
+                        audioMuted ? 'text-[#ff9bb0]' : 'text-[var(--spa-emerald)]'
+                      }`}
+                    >
+                      {audioMuted ? 'Muted' : 'Active'}
+                    </span>
+                    <Switch
+                      id="spa-pause-audio"
+                      checked={!audioMuted}
+                      onCheckedChange={(checked) => setSetting('audioMuted', !checked)}
+                    />
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-3 pt-1 border-t border-[var(--spa-border-dim)]">
+                  <Label className="text-[10px] uppercase text-[var(--spa-text-muted)] w-9 shrink-0">
+                    SFX
+                  </Label>
+                  <Slider
+                    aria-label="SFX Volume"
+                    min={0}
+                    max={100}
+                    step={5}
+                    value={Math.round(sfxVolume * 100)}
+                    onValueChange={(val) => {
+                      const pct = Array.isArray(val) ? val[0] : val;
+                      setSetting('sfxVolume', Math.max(0, Math.min(1, pct / 100)));
+                    }}
+                    className="flex-1"
+                  />
+                  <span className="w-9 text-right text-[10px] text-[var(--spa-text-primary)] spa-tabular shrink-0">
+                    {Math.round(sfxVolume * 100)}%
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between gap-3">
+                  <Label className="text-[10px] uppercase text-[var(--spa-text-muted)] w-9 shrink-0">
+                    BGM
+                  </Label>
+                  <Slider
+                    aria-label="BGM Volume"
+                    min={0}
+                    max={100}
+                    step={5}
+                    value={Math.round(musicVolume * 100)}
+                    onValueChange={(val) => {
+                      const pct = Array.isArray(val) ? val[0] : val;
+                      setSetting('musicVolume', Math.max(0, Math.min(1, pct / 100)));
+                    }}
+                    className="flex-1"
+                  />
+                  <span className="w-9 text-right text-[10px] text-[var(--spa-text-primary)] spa-tabular shrink-0">
+                    {Math.round(musicVolume * 100)}%
+                  </span>
+                </div>
+              </TelemetryWell>
+
+              <div className="flex flex-col gap-2">
+                <ChamferButton
+                  type="button"
+                  variant="primary"
+                  size="md"
+                  onClick={() => setMatchMenuOpen(false)}
+                  className="w-full"
+                >
+                  Resume Match
+                </ChamferButton>
+
+                {isHost && matchMode === 'pve' && (
+                  <ChamferButton
+                    type="button"
+                    variant="telemetry"
+                    size="sm"
+                    onClick={() => {
+                      setMatchMenuOpen(false);
+                      rematch();
+                    }}
+                    className="w-full"
+                  >
+                    <RotateCcw className="size-3.5 text-[var(--spa-emerald)]" />
+                    <span>Restart Match (Instant Rematch)</span>
+                  </ChamferButton>
+                )}
+
+                {isHost && (
+                  <ChamferButton
+                    type="button"
+                    variant="telemetry"
+                    size="sm"
+                    onClick={() => {
+                      setMatchMenuOpen(false);
+                      resetMatch();
+                    }}
+                    className="w-full"
+                  >
+                    Return Room to Lobby
+                  </ChamferButton>
+                )}
+
+                <div className="grid grid-cols-2 gap-2">
+                  <ChamferButton
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setRulesModalOpen(true)}
+                    className="w-full bg-[var(--spa-border-dim)]"
+                  >
+                    <BookOpen className="size-3.5 text-[var(--spa-cyan)]" />
+                    <span>Field Manual</span>
+                  </ChamferButton>
+                  {onOpenSettings && (
+                    <ChamferButton
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        setMatchMenuOpen(false);
+                        onOpenSettings();
+                      }}
+                      className="w-full bg-[var(--spa-border-dim)]"
+                    >
+                      <SlidersHorizontal className="size-3.5 text-[var(--spa-amber-hot)]" />
+                      <span>Engine</span>
+                    </ChamferButton>
+                  )}
+                </div>
+
+                {!confirmExitMenu ? (
+                  <ChamferButton
+                    type="button"
+                    variant="danger"
+                    size="sm"
+                    onClick={() => setConfirmExitMenu(true)}
+                    className="w-full mt-1"
+                  >
+                    <LogOut className="size-3.5" />
+                    <span>Leave Match &amp; Exit to Main Menu</span>
+                  </ChamferButton>
+                ) : (
+                  <TelemetryWell
+                    tone="danger"
+                    compact
+                    className="mt-1"
+                    contentClassName="px-2.5 py-2 flex items-center justify-between gap-2"
+                  >
+                    <span className="text-[11px] text-[#ffb4c2]">Forfeit seat &amp; exit?</span>
+                    <div className="flex items-center gap-1.5">
+                      <ChamferButton
+                        type="button"
+                        variant="ghost"
+                        size="xs"
+                        onClick={() => setConfirmExitMenu(false)}
+                        className="bg-[var(--spa-border-dim)]"
+                      >
+                        Cancel
+                      </ChamferButton>
+                      <ChamferButton
+                        type="button"
+                        variant="danger"
+                        size="xs"
+                        onClick={() => {
+                          leaveSeat();
+                          onExitToMenu();
+                        }}
+                      >
+                        Confirm Exit
+                      </ChamferButton>
+                    </div>
+                  </TelemetryWell>
+                )}
+              </div>
+            </TacticalFrame>
           </DialogContent>
         </Dialog>
         </div>
@@ -1048,16 +1080,16 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
             <Tooltip>
               <TooltipTrigger
                 render={
-                  <Button
+                  <ChamferButton
                     type="button"
-                    variant="outline"
+                    variant="telemetry"
                     size="sm"
                     onClick={onOpenAdmin}
-                    className="absolute top-3 right-3 z-40 bg-amber-500/18 hover:bg-amber-500/28 border-amber-400/50 text-amber-200 hover:text-amber-100 text-xs font-mono font-bold uppercase cursor-pointer"
+                    className="absolute top-3 right-3 z-40"
                   />
                 }
               >
-                <Crown className="size-3.5" />
+                <Crown className="size-3.5 text-[var(--spa-amber-hot)]" />
                 <span>Live Balance</span>
               </TooltipTrigger>
               <TooltipContent side="left" className="font-mono text-[10px]">

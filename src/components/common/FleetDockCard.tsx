@@ -18,8 +18,6 @@ import {
   computeSPASquadCost,
 } from '../../services/spaService';
 import { cn } from '@/lib/utils';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
 import {
   Dialog,
   DialogContent,
@@ -35,6 +33,11 @@ import {
   SelectItem,
   SelectTrigger,
 } from '@/components/ui/select';
+import {
+  ChamferButton,
+  TacticalFrame,
+  TelemetryWell,
+} from '@/components/ui/tactical';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import {
   Tooltip,
@@ -327,19 +330,20 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
       : null;
 
   return (
-    <div
-      className={cn(
-        'relative bg-[#070c18]/94 border border-amber-500/40 rounded-none p-3.5 flex flex-col gap-2.5 shadow-md font-mono select-none',
-        className
-      )}
+    <TacticalFrame
+      variant="telemetry"
+      chamfer="md"
+      accent="amber"
+      className={cn('font-mono select-none', className)}
+      contentClassName="relative p-3.5 gap-2.5"
     >
       {/* Compact Header & Inline Battalion Toggle (I / II) */}
-      <div className="flex flex-wrap justify-between items-center gap-2 border-b border-white/[0.08] pb-2">
+      <div className="flex flex-wrap justify-between items-center gap-2 border-b border-[var(--spa-border-dim)] pb-2">
         <div className="flex items-center gap-2">
-          <div className="size-6 rounded-none bg-amber-500/12 border border-amber-500/35 flex items-center justify-center text-amber-400 shrink-0">
+          <div className="size-6 spa-surface-well spa-chamfer-sm flex items-center justify-center text-[var(--spa-amber-hot)] shrink-0">
             <Anchor className="size-3.5" />
           </div>
-          <h2 className="font-display text-sm font-bold text-white uppercase tracking-wider leading-none whitespace-nowrap">
+          <h2 className="font-display text-sm font-bold text-[var(--spa-text-primary)] uppercase tracking-wider leading-none whitespace-nowrap">
             {title}
           </h2>
 
@@ -365,7 +369,7 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
                     value="1"
                     variant="outline"
                     size="xs"
-                    className="h-6 w-7 px-0 text-[10px] font-black uppercase bg-[#040814] border border-white/15 text-slate-400 hover:text-white data-pressed:bg-amber-400/20 data-pressed:border-amber-400 data-pressed:text-amber-200 cursor-pointer"
+                    className="h-6 w-7 px-0 spa-chamfer-sm text-[10px] font-black uppercase bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)] text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)] data-pressed:bg-[var(--spa-amber-dim)] data-pressed:border-[var(--spa-amber)] data-pressed:text-[var(--spa-amber-hot)] spa-snap cursor-pointer"
                   />
                 }
               >
@@ -383,7 +387,7 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
                     value="2"
                     variant="outline"
                     size="xs"
-                    className="h-6 w-7 px-0 text-[10px] font-black uppercase bg-[#040814] border border-black ring-1 ring-slate-700/70 text-slate-400 hover:text-white data-pressed:bg-slate-200/15 data-pressed:border-black data-pressed:ring-white/50 data-pressed:text-white cursor-pointer"
+                    className="h-6 w-7 px-0 spa-chamfer-sm text-[10px] font-black uppercase bg-[var(--spa-surface-well)] border border-black ring-1 ring-slate-600/80 text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)] data-pressed:bg-[var(--spa-cyan-dim)] data-pressed:border-black data-pressed:ring-[var(--spa-cyan)] data-pressed:text-[var(--spa-cyan)] spa-snap cursor-pointer"
                   />
                 }
               >
@@ -401,12 +405,13 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
 
       {/* Zero-Shift Status Overlay Toast */}
       {statusToast && (
-        <div
+        <TelemetryWell
           role="status"
-          className={`pointer-events-auto absolute top-11 right-3.5 z-30 max-w-[calc(100%-1.75rem)] px-2.5 py-1 rounded-none text-[10px] font-bold border shadow-md flex items-center gap-2 ${
-            statusToast.kind === 'ok'
-              ? 'bg-[#061812]/95 border-emerald-400/50 text-emerald-300'
-              : 'bg-[#1d080c]/95 border-rose-400/50 text-rose-300'
+          tone={statusToast.kind === 'ok' ? 'emerald' : 'danger'}
+          compact
+          className="pointer-events-auto absolute top-11 right-3.5 z-30 max-w-[calc(100%-1.75rem)] shadow-md"
+          contentClassName={`px-2.5 py-1 text-[10px] font-bold flex items-center gap-2 ${
+            statusToast.kind === 'ok' ? 'text-[var(--spa-emerald)]' : 'text-[#ffb4c2]'
           }`}
         >
           <span className="truncate">{statusToast.text}</span>
@@ -415,21 +420,21 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
               type="button"
               aria-label="Dismiss status"
               onClick={onDismissStatus}
-              className="text-current opacity-70 hover:opacity-100 cursor-pointer shrink-0"
+              className="text-current opacity-70 hover:opacity-100 spa-snap cursor-pointer shrink-0"
             >
               <X className="size-3" />
             </button>
           )}
-        </div>
+        </TelemetryWell>
       )}
 
       {/* Squad Docking Bays (Active Battalion: 4 Squads × 5 True-Square Units) */}
       {/* Uniform 1px border across both battalions; Battalion II uses ring so dimensions stay locked */}
       <div
-        className={`flex flex-col gap-2 p-2.5 bg-[#040814]/90 rounded-none border shadow-sm transition-colors ${
+        className={`flex flex-col gap-2 p-2.5 spa-surface-well border spa-snap ${
           activeBattalion === 2
-            ? 'border-black ring-2 ring-black/90 outline outline-1 outline-white/20'
-            : 'border-white/[0.09]'
+            ? 'border-black ring-2 ring-black/90 outline outline-1 outline-[rgba(0,229,255,0.28)]'
+            : 'border-[var(--spa-border-dim)]'
         }`}
       >
         <div className="grid grid-cols-1 gap-2">
@@ -446,7 +451,7 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
               DOCTRINE_OPTIONS.find((o) => o.value === (sq?.doctrine ?? 'skirmish_seek')) ||
               DOCTRINE_OPTIONS[0];
             const chipTextClass =
-              sqStyle.hex === '#22c55e' ? 'text-slate-950' : 'text-white';
+              sqStyle.hex === '#22c55e' ? 'text-[#05070d]' : 'text-white';
             const bindings = getSquadFieldBindings?.({ squadId: sqId, isFirstVisible });
             const topRightExtras = renderSquadTopRightExtras?.({
               squadId: sqId,
@@ -457,10 +462,10 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
             return (
               <div
                 key={sqId}
-                className={`group/squad relative bg-[#070c18]/92 pl-3 pr-2.5 py-2 rounded-none border flex flex-col gap-1.5 transition-colors ${
+                className={`group/squad relative spa-surface-telemetry-fill pl-3 pr-2.5 py-2 border flex flex-col gap-1.5 spa-snap ${
                   sqStyle.hasBlackBorder
                     ? 'border-black ring-1 ring-white/15'
-                    : 'border-white/[0.09]'
+                    : 'border-[var(--spa-border-dim)]'
                 }`}
               >
                 {/* Left-Edge Squad Accent Bar */}
@@ -475,12 +480,12 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
                     <div
                       data-config-field={bindings?.name?.fieldId}
                       className={cn(
-                        'flex items-center gap-1.5 h-6 transition-all',
+                        'flex items-center gap-1.5 h-6 spa-snap',
                         bindings?.name?.highlightClass
                       )}
                     >
                       <span
-                        className={`size-5 inline-flex items-center justify-center text-[10px] font-black leading-none shrink-0 border ${chipTextClass} ${
+                        className={`size-5 inline-flex items-center justify-center spa-tabular text-[10px] font-black leading-none shrink-0 border ${chipTextClass} ${
                           sqStyle.hasBlackBorder
                             ? 'border-black ring-1 ring-white/35'
                             : 'border-transparent'
@@ -496,16 +501,16 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
                         value={sq?.name ?? `Squad ${sqId}`}
                         onChange={(e) => handleUpdateSquadMeta(sqId, { name: e.target.value })}
                         aria-label={`Squad ${sqId} Label`}
-                        className="h-6 px-1.5 py-0.5 bg-transparent border-transparent hover:bg-[#040814]/80 hover:border-white/12 focus-visible:bg-[#040814] focus-visible:border-cyan-400/50 text-[11px] font-bold text-white w-36 transition-colors"
+                        className="h-6 px-1.5 py-0.5 bg-transparent border-transparent hover:bg-[var(--spa-surface-well)] hover:border-[var(--spa-border-dim)] focus-visible:bg-[var(--spa-surface-well)] focus-visible:border-[var(--spa-cyan)] text-[11px] font-bold text-[var(--spa-text-primary)] w-36 spa-snap"
                       />
                       {bindings?.name?.helpTrigger}
                     </div>
 
-                    {/* 5-Ship True-Square Sprite-Only Docking Strip (52×52px) */}
+                    {/* 5-Ship True-Square Sprite-Only Cartridge Bays (Locked 52×52px) */}
                     <div
                       data-config-field={bindings?.units?.fieldId}
                       className={cn(
-                        'flex items-center gap-1.5 shrink-0 transition-all',
+                        'flex items-center gap-1.5 shrink-0 spa-snap',
                         bindings?.units?.highlightClass
                       )}
                     >
@@ -535,14 +540,24 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
                                         setPickerTarget({ squadId: sqId, replaceSlotIdx: slotIdx });
                                       }
                                     }}
-                                    className="group/slot relative size-[52px] shrink-0 overflow-hidden bg-[#040814]/95 border rounded-none flex items-center justify-center shadow-sm cursor-pointer transition-colors hover:bg-[#0a1326]"
+                                    className="group/slot relative size-[52px] shrink-0 overflow-hidden spa-surface-well border flex items-center justify-center cursor-pointer spa-snap hover:border-[var(--spa-cyan)] hover:bg-[#0b1529]"
                                     style={{ borderColor: sqStyle.hex }}
                                   />
                                 }
                               >
+                                {/* Corner cartridge ticks */}
+                                <span
+                                  aria-hidden="true"
+                                  className="pointer-events-none absolute top-0 left-0 w-1.5 h-1.5 border-t border-l border-[var(--spa-cyan)] opacity-60"
+                                />
+                                <span
+                                  aria-hidden="true"
+                                  className="pointer-events-none absolute bottom-0 right-0 w-1.5 h-1.5 border-b border-r border-[var(--spa-cyan)] opacity-60"
+                                />
+
                                 {/* Subtle squad-tinted radial floor glow */}
                                 <div
-                                  className="pointer-events-none absolute inset-0 opacity-20 group-hover/slot:opacity-35 transition-opacity"
+                                  className="pointer-events-none absolute inset-0 opacity-20 group-hover/slot:opacity-35 spa-snap"
                                   style={{
                                     background: `radial-gradient(circle at center, ${sqStyle.hex} 0%, transparent 72%)`,
                                   }}
@@ -552,11 +567,11 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
                                   <img
                                     src={spriteUrl}
                                     alt={displayName}
-                                    className="relative z-[1] w-[88%] h-[88%] object-contain transition-transform duration-150 group-hover/slot:scale-110"
+                                    className="relative z-[1] w-[86%] h-[86%] object-contain"
                                     draggable={false}
                                   />
                                 ) : (
-                                  <span className="relative z-[1] font-display text-xs font-extrabold uppercase tracking-wider text-slate-300">
+                                  <span className="relative z-[1] font-display text-xs font-extrabold uppercase tracking-wider text-[var(--spa-text-secondary)]">
                                     {displayName.slice(0, 3)}
                                   </span>
                                 )}
@@ -571,10 +586,10 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
                                   }}
                                   aria-label={isLeader ? 'Squad Leader' : 'Set as Squad Leader'}
                                   className={cn(
-                                    'absolute top-0.5 left-0.5 z-10 size-3.5 rounded-none flex items-center justify-center transition-all cursor-pointer',
+                                    'absolute top-0.5 left-0.5 z-10 size-3.5 flex items-center justify-center spa-snap cursor-pointer',
                                     isLeader
-                                      ? 'opacity-100 bg-amber-400 text-slate-950 shadow-sm'
-                                      : 'opacity-0 group-hover/slot:opacity-100 focus-visible:opacity-100 bg-slate-900/90 border border-white/10 text-slate-400 hover:text-amber-300',
+                                      ? 'opacity-100 bg-[var(--spa-amber)] text-[#05070d]'
+                                      : 'opacity-0 group-hover/slot:opacity-100 focus-visible:opacity-100 bg-[#05070d]/90 border border-[var(--spa-border-dim)] text-[var(--spa-text-muted)] hover:text-[var(--spa-amber-hot)]',
                                     leaderBinding?.highlightClass
                                   )}
                                 >
@@ -592,7 +607,7 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
                                     handleUndockSquadUnit(sqId, slotIdx);
                                   }}
                                   aria-label={`Undock ${displayName}`}
-                                  className="absolute top-0.5 right-0.5 z-10 size-3.5 rounded-none flex items-center justify-center bg-slate-900/90 border border-white/10 hover:bg-rose-500/90 hover:border-rose-400 text-slate-400 hover:text-white opacity-0 group-hover/slot:opacity-100 focus-visible:opacity-100 transition-all cursor-pointer"
+                                  className="absolute top-0.5 right-0.5 z-10 size-3.5 flex items-center justify-center bg-[#05070d]/90 border border-[var(--spa-border-dim)] hover:bg-[var(--spa-danger)] hover:border-[var(--spa-danger)] text-[var(--spa-text-muted)] hover:text-white opacity-0 group-hover/slot:opacity-100 focus-visible:opacity-100 spa-snap cursor-pointer"
                                 >
                                   <X className="size-2.5" />
                                 </button>
@@ -614,7 +629,7 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
                               setPickerTarget({ squadId: sqId, replaceSlotIdx: null })
                             }
                             className={cn(
-                              'relative size-[52px] shrink-0 overflow-hidden bg-[#040814]/55 border border-dashed border-white/12 rounded-none flex items-center justify-center text-slate-600 hover:border-cyan-400/75 hover:text-cyan-300 hover:bg-cyan-500/10 transition-colors cursor-pointer',
+                              'relative size-[52px] shrink-0 overflow-hidden bg-[rgba(4,7,13,0.68)] border border-dashed border-[var(--spa-border-dim)] flex items-center justify-center text-[var(--spa-text-muted)] hover:border-[var(--spa-cyan)] hover:text-[var(--spa-cyan)] hover:bg-[var(--spa-cyan-dim)] spa-snap cursor-pointer',
                               leaderBinding?.highlightClass
                             )}
                           >
@@ -631,8 +646,8 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
                     <div className="flex flex-wrap items-center justify-end gap-1.5 min-h-6">
                       {topRightExtras}
                       <span
-                        className={`w-14 text-right text-[11px] font-bold tabular-nums shrink-0 ${
-                          cost > 0 ? 'text-amber-300' : 'text-slate-600'
+                        className={`w-14 text-right text-[11px] font-bold spa-tabular shrink-0 ${
+                          cost > 0 ? 'text-[var(--spa-amber-hot)]' : 'text-[var(--spa-text-muted)]'
                         }`}
                       >
                         ${cost.toLocaleString()}
@@ -641,15 +656,13 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
                       <Tooltip>
                         <TooltipTrigger
                           render={
-                            <Button
+                            <button
                               type="button"
-                              variant="destructive"
-                              size="icon-xs"
                               disabled={squadUnits.length === 0}
                               tabIndex={squadUnits.length > 0 ? 0 : -1}
                               aria-label={`Clear Squad ${sqId}`}
                               onClick={() => handleClearSquad(sqId)}
-                              className={`size-5 shrink-0 border border-rose-500/35 bg-rose-500/15 hover:bg-rose-500/30 text-rose-300 transition-opacity ${
+                              className={`size-5 shrink-0 inline-flex items-center justify-center spa-chamfer-sm border border-[var(--spa-border-danger)] bg-[var(--spa-danger-dim)] hover:bg-[rgba(255,59,92,0.3)] text-[#ff9bb0] spa-snap ${
                                 squadUnits.length > 0
                                   ? 'opacity-0 group-hover/squad:opacity-100 focus-visible:opacity-100 cursor-pointer'
                                   : 'invisible pointer-events-none'
@@ -670,7 +683,7 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
                       <div
                         data-config-field={bindings?.formation?.fieldId}
                         className={cn(
-                          'inline-flex items-center gap-1 transition-all',
+                          'inline-flex items-center gap-1 spa-snap',
                           bindings?.formation?.highlightClass
                         )}
                       >
@@ -687,11 +700,11 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
                           <SelectTrigger
                             size="sm"
                             aria-label={`Squad ${sqId} Formation`}
-                            className="h-7 w-[88px] px-1.5 text-[9px] font-mono font-bold uppercase bg-[#040814]/95 border-amber-400/35 text-amber-200 hover:border-amber-400/70 shrink-0"
+                            className="h-7 w-[88px] px-1.5 text-[9px] font-mono font-bold uppercase bg-[var(--spa-surface-well)] border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)] hover:border-[var(--spa-amber)] shrink-0"
                           >
                             <span className="flex items-center gap-1.5 min-w-0 truncate">
                               <span
-                                className="size-1.5 rounded-none shrink-0"
+                                className="size-1.5 shrink-0"
                                 style={{ backgroundColor: currentFormation.dotColor }}
                               />
                               <span className="truncate">{currentFormation.label}</span>
@@ -705,7 +718,7 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
                                 className="font-mono text-[10px] uppercase"
                               >
                                 <span
-                                  className="size-1.5 rounded-none shrink-0"
+                                  className="size-1.5 shrink-0"
                                   style={{ backgroundColor: opt.dotColor }}
                                 />
                                 <span>{opt.label}</span>
@@ -719,7 +732,7 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
                       <div
                         data-config-field={bindings?.doctrine?.fieldId}
                         className={cn(
-                          'inline-flex items-center gap-1 transition-all',
+                          'inline-flex items-center gap-1 spa-snap',
                           bindings?.doctrine?.highlightClass
                         )}
                       >
@@ -736,11 +749,11 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
                           <SelectTrigger
                             size="sm"
                             aria-label={`Squad ${sqId} Doctrine`}
-                            className="h-7 w-[132px] px-1.5 text-[9px] font-mono font-bold uppercase bg-[#040814]/95 border-cyan-400/35 text-cyan-200 hover:border-cyan-400/70 shrink-0"
+                            className="h-7 w-[132px] px-1.5 text-[9px] font-mono font-bold uppercase bg-[var(--spa-surface-well)] border-[var(--spa-border-cyan)] text-[var(--spa-cyan)] hover:border-[var(--spa-cyan)] shrink-0"
                           >
                             <span className="flex items-center gap-1.5 min-w-0 truncate">
                               <span
-                                className="size-1.5 rounded-none shrink-0"
+                                className="size-1.5 shrink-0"
                                 style={{ backgroundColor: currentDoctrine.dotColor }}
                               />
                               <span className="truncate">{currentDoctrine.label}</span>
@@ -754,7 +767,7 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
                                 className="font-mono text-[10px] uppercase"
                               >
                                 <span
-                                  className="size-1.5 rounded-none shrink-0"
+                                  className="size-1.5 shrink-0"
                                   style={{ backgroundColor: opt.dotColor }}
                                 />
                                 <span>{opt.label}</span>
@@ -784,149 +797,170 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
       >
         <DialogContent
           showCloseButton={false}
-          className="sm:max-w-2xl border-cyan-400/60 bg-[#070c18] p-0 gap-0 overflow-hidden"
+          className="sm:max-w-2xl max-h-[85vh] flex flex-col border-0 bg-transparent p-0 shadow-none"
         >
-          <DialogHeader className="px-4 py-3 bg-[#040814]/95 border-b border-white/[0.08]">
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <DialogDescription className="text-[9px] font-mono uppercase tracking-[0.16em] text-cyan-300">
-                  {pickerTarget?.replaceSlotIdx !== null && pickerTarget?.replaceSlotIdx !== undefined
-                    ? `Replace Slot #${pickerTarget.replaceSlotIdx + 1} · Click a ship to swap`
-                    : 'Rapid Dock · Click ships to fill squad'}
-                </DialogDescription>
-                <DialogTitle className="font-display text-base font-bold uppercase tracking-wider text-white">
-                  Squad [{pickerTarget?.squadId ?? 1}] ({pickerSquadUnits.length}/5)
-                </DialogTitle>
+          <TacticalFrame
+            variant="bulkhead"
+            chamfer="lg"
+            accent="cyan"
+            className="max-h-[85vh] min-h-0"
+            contentClassName="flex flex-col overflow-hidden"
+          >
+            <DialogHeader className="shrink-0 px-4 py-3 bg-[rgba(8,12,22,0.94)] border-b border-[var(--spa-border-dim)]">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <DialogDescription className="text-[9px] font-mono uppercase tracking-[0.16em] text-[var(--spa-cyan)]">
+                    {pickerTarget?.replaceSlotIdx !== null &&
+                    pickerTarget?.replaceSlotIdx !== undefined
+                      ? `Replace Slot #${pickerTarget.replaceSlotIdx + 1} · Click a ship to swap`
+                      : 'Rapid Dock · Click ships to fill squad'}
+                  </DialogDescription>
+                  <DialogTitle className="font-display text-base font-bold uppercase tracking-wider text-[var(--spa-text-primary)]">
+                    Squad [{pickerTarget?.squadId ?? 1}] ({pickerSquadUnits.length}/5)
+                  </DialogTitle>
+                </div>
+                <ChamferButton
+                  type="button"
+                  variant="telemetry"
+                  size="xs"
+                  onClick={() => setPickerTarget(null)}
+                >
+                  Done
+                </ChamferButton>
               </div>
-              <Button
-                type="button"
-                variant="outline"
-                size="xs"
-                onClick={() => setPickerTarget(null)}
-                className="bg-cyan-500/20 hover:bg-cyan-500/30 border-cyan-400/50 text-cyan-200 font-mono text-[10px] font-bold uppercase cursor-pointer"
-              >
-                Done
-              </Button>
-            </div>
-          </DialogHeader>
+            </DialogHeader>
 
-          {pickerTarget !== null && (
-            <ScrollArea className="max-h-[62vh]">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 p-3">
-                {deployableUnits.map((unit) => {
-                  const spriteUrl = getUnitSpriteUrl(unit.unitClass);
-                  const dps = computeUnitDps(unit);
-                  const isCurrentReplacement = replacingUnitClass === unit.unitClass;
-                  const displayName = unit.displayName || formatUnitClassName(unit.unitClass);
+            {pickerTarget !== null && (
+              <ScrollArea className="flex-1 min-h-0 max-h-[64vh]">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 p-3">
+                  {deployableUnits.map((unit) => {
+                    const spriteUrl = getUnitSpriteUrl(unit.unitClass);
+                    const dps = computeUnitDps(unit);
+                    const isCurrentReplacement = replacingUnitClass === unit.unitClass;
+                    const displayName = unit.displayName || formatUnitClassName(unit.unitClass);
 
-                  return (
-                    <button
-                      key={unit.unitClass}
-                      type="button"
-                      onClick={() => handleDockUnit(unit.unitClass)}
-                      className={`w-full bg-[#040814]/92 border rounded-none p-2.5 flex flex-col gap-2 text-left font-mono transition cursor-pointer ${
-                        isCurrentReplacement
-                          ? 'border-amber-400/75 bg-amber-500/[0.07] hover:border-amber-300'
-                          : 'border-white/[0.1] hover:border-cyan-400 hover:bg-[#0a1326]'
-                      }`}
-                    >
-                      {/* Top Row: Sprite, Name, Role/Weight, Cost */}
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <div className="size-9 rounded-none bg-[#070c18] border border-white/[0.08] flex items-center justify-center shrink-0">
-                            {spriteUrl ? (
-                              <img
-                                src={spriteUrl}
-                                alt={displayName}
-                                className="size-7 object-contain"
-                                draggable={false}
-                              />
-                            ) : (
-                              <span className="text-[9px] font-bold text-slate-500 uppercase">
-                                {displayName.slice(0, 2)}
-                              </span>
-                            )}
-                          </div>
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1.5">
-                              <span className="font-display text-xs font-bold uppercase text-white truncate leading-tight">
-                                {displayName}
-                              </span>
-                              {isCurrentReplacement && (
-                                <Badge
-                                  variant="outline"
-                                  className="h-3.5 px-1 py-0 bg-amber-500/15 border-amber-400/45 text-amber-300 text-[7px] shrink-0"
-                                >
-                                  CURRENT
-                                </Badge>
+                    return (
+                      <button
+                        key={unit.unitClass}
+                        type="button"
+                        onClick={() => handleDockUnit(unit.unitClass)}
+                        className={`w-full spa-chamfer-sm spa-surface-well border p-2.5 flex flex-col gap-2 text-left font-mono spa-snap cursor-pointer ${
+                          isCurrentReplacement
+                            ? 'border-[var(--spa-amber)] bg-[rgba(255,157,0,0.08)] hover:border-[var(--spa-amber-hot)]'
+                            : 'border-[var(--spa-border-dim)] hover:border-[var(--spa-cyan)] hover:bg-[#0b1529]'
+                        }`}
+                      >
+                        {/* Top Row: Sprite, Name, Role/Weight, Cost */}
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <div className="size-9 spa-chamfer-sm bg-[#080d18] border border-[var(--spa-border-dim)] flex items-center justify-center shrink-0">
+                              {spriteUrl ? (
+                                <img
+                                  src={spriteUrl}
+                                  alt={displayName}
+                                  className="size-7 object-contain"
+                                  draggable={false}
+                                />
+                              ) : (
+                                <span className="text-[9px] font-bold text-[var(--spa-text-muted)] uppercase">
+                                  {displayName.slice(0, 2)}
+                                </span>
                               )}
                             </div>
-                            <div className="flex items-center gap-1 mt-0.5 text-[9px] uppercase text-slate-400 truncate">
-                              <span className="truncate">
-                                {unit.roleTag || 'Combat Craft'} · {unit.weightClass}W
-                              </span>
-                              {unit.isHarvester && (
-                                <Badge
-                                  variant="outline"
-                                  className="h-3.5 px-1 py-0 bg-emerald-500/15 border-emerald-400/40 text-emerald-300 text-[8px] shrink-0"
-                                >
-                                  HARV
-                                </Badge>
-                              )}
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
+                                <span className="font-display text-xs font-bold uppercase text-[var(--spa-text-primary)] truncate leading-tight">
+                                  {displayName}
+                                </span>
+                                {isCurrentReplacement && (
+                                  <span className="h-3.5 px-1 inline-flex items-center spa-chamfer-sm bg-[var(--spa-amber-dim)] border border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)] text-[7px] font-bold shrink-0">
+                                    CURRENT
+                                  </span>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-1 mt-0.5 text-[9px] uppercase text-[var(--spa-text-secondary)] truncate">
+                                <span className="truncate">
+                                  {unit.roleTag || 'Combat Craft'} · {unit.weightClass}W
+                                </span>
+                                {unit.isHarvester && (
+                                  <span className="h-3.5 px-1 inline-flex items-center spa-chamfer-sm bg-[var(--spa-emerald-dim)] border border-[var(--spa-border-emerald)] text-[var(--spa-emerald)] text-[8px] font-bold shrink-0">
+                                    HARV
+                                  </span>
+                                )}
+                              </div>
                             </div>
                           </div>
-                        </div>
-                        <span className="text-xs font-bold text-amber-300 tabular-nums shrink-0">
-                          ${unit.resourceCost}
-                        </span>
-                      </div>
-
-                      {/* Middle Row: Shield / Hull / DPS */}
-                      <div className="grid grid-cols-3 gap-1.5 border-t border-white/[0.07] pt-1.5 text-[10px] tabular-nums">
-                        <div>
-                          <div className="text-slate-500 uppercase text-[8px]">Shield</div>
-                          <div className="text-sky-300 font-bold">{Math.round(unit.shieldBase)}</div>
-                        </div>
-                        <div>
-                          <div className="text-slate-500 uppercase text-[8px]">Hull</div>
-                          <div className="text-emerald-300 font-bold">{Math.round(unit.hullBase)}</div>
-                        </div>
-                        <div>
-                          <div className="text-slate-500 uppercase text-[8px]">DPS</div>
-                          <div className="text-orange-300 font-bold">
-                            {dps > 0 ? `${dps}/s` : '—'}
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Bottom Row: Speed & Cargo/Range */}
-                      <div className="flex items-center justify-between gap-2 border-t border-white/[0.07] pt-1 text-[9px] text-slate-400 tabular-nums">
-                        <span>
-                          Spd: <strong className="text-slate-200">{Math.round(unit.speed)}</strong>
-                        </span>
-                        {unit.isHarvester ? (
-                          <span>
-                            Cargo: <strong className="text-amber-300">${unit.cargoCapacity}</strong> ·{' '}
-                            <strong className="text-emerald-300">{unit.harvestRatePerSec}/s</strong>
+                          <span className="text-xs font-bold text-[var(--spa-amber-hot)] spa-tabular shrink-0">
+                            ${unit.resourceCost}
                           </span>
-                        ) : (
+                        </div>
+
+                        {/* Middle Row: Shield / Hull / DPS */}
+                        <div className="grid grid-cols-3 gap-1.5 border-t border-[var(--spa-border-dim)] pt-1.5 text-[10px] spa-tabular">
+                          <div>
+                            <div className="text-[var(--spa-text-muted)] uppercase text-[8px]">
+                              Shield
+                            </div>
+                            <div className="text-[var(--spa-cyan)] font-bold">
+                              {Math.round(unit.shieldBase)}
+                            </div>
+                          </div>
+                          <div>
+                            <div className="text-[var(--spa-text-muted)] uppercase text-[8px]">
+                              Hull
+                            </div>
+                            <div className="text-[var(--spa-emerald)] font-bold">
+                              {Math.round(unit.hullBase)}
+                            </div>
+                          </div>
+                          <div>
+                            <div className="text-[var(--spa-text-muted)] uppercase text-[8px]">
+                              DPS
+                            </div>
+                            <div className="text-[var(--spa-amber-hot)] font-bold">
+                              {dps > 0 ? `${dps}/s` : '—'}
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Bottom Row: Speed & Cargo/Range */}
+                        <div className="flex items-center justify-between gap-2 border-t border-[var(--spa-border-dim)] pt-1 text-[9px] text-[var(--spa-text-secondary)] spa-tabular">
                           <span>
-                            Rng:{' '}
-                            <strong className="text-cyan-300">
-                              {Math.round(unit.projectileRange)}px
+                            Spd:{' '}
+                            <strong className="text-[var(--spa-text-primary)]">
+                              {Math.round(unit.speed)}
                             </strong>
                           </span>
-                        )}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </ScrollArea>
-          )}
+                          {unit.isHarvester ? (
+                            <span>
+                              Cargo:{' '}
+                              <strong className="text-[var(--spa-amber-hot)]">
+                                ${unit.cargoCapacity}
+                              </strong>{' '}
+                              ·{' '}
+                              <strong className="text-[var(--spa-emerald)]">
+                                {unit.harvestRatePerSec}/s
+                              </strong>
+                            </span>
+                          ) : (
+                            <span>
+                              Rng:{' '}
+                              <strong className="text-[var(--spa-cyan)]">
+                                {Math.round(unit.projectileRange)}px
+                              </strong>
+                            </span>
+                          )}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </ScrollArea>
+            )}
+          </TacticalFrame>
         </DialogContent>
       </Dialog>
-    </div>
+    </TacticalFrame>
   );
 });
 FleetDockCard.displayName = 'FleetDockCard';

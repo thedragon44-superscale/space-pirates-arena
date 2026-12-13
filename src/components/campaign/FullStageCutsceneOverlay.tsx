@@ -32,6 +32,11 @@ import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Slider } from '@/components/ui/slider';
 import { Switch } from '@/components/ui/switch';
+import {
+  ChamferButton,
+  TacticalFrame,
+  TacticalKeycap,
+} from '@/components/ui/tactical';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import {
   Tooltip,
@@ -401,16 +406,16 @@ export const FullStageCutsceneOverlay: React.FC<FullStageCutsceneOverlayProps> =
               </TooltipContent>
             </Tooltip>
 
-            <Button
+            <ChamferButton
               type="button"
-              variant="outline"
+              variant="telemetry"
               size="sm"
               onClick={handleSkip}
-              className="px-3.5 bg-white/[0.08] hover:bg-white/[0.16] border-white/15 text-xs font-mono font-bold uppercase tracking-wider text-slate-200 hover:text-white cursor-pointer"
             >
-              <SkipForward className="size-3.5" />
-              <span>Skip [Esc]</span>
-            </Button>
+              <SkipForward className="size-3.5 text-[var(--spa-cyan)]" />
+              <span>Skip</span>
+              <TacticalKeycap hotkey="ESC" size="xs" />
+            </ChamferButton>
           </div>
         </header>
 
@@ -682,16 +687,20 @@ export const FullStageCutsceneOverlay: React.FC<FullStageCutsceneOverlayProps> =
           </div>
         </div>
 
-        {/* Bottom Dialogue Box */}
+        {/* Bottom Bulkhead Dialogue Box */}
         <footer className="relative z-10 px-6 pb-7 pt-2">
-          <div
-            className={`max-w-5xl mx-auto rounded-none bg-[#070b18]/96 border-2 ${activeTheme.borderClass} p-5 sm:p-6 shadow-2xl`}
-            style={{ boxShadow: activeTheme.glowStyle }}
+          <TacticalFrame
+            variant="bulkhead"
+            chamfer="lg"
+            accent="cyan"
+            factionColor={activeTheme.accentHex}
+            className="max-w-5xl mx-auto shadow-[0_24px_64px_rgba(0,0,0,0.88)]"
+            contentClassName="p-5 sm:p-6 pl-6 sm:pl-7 bg-[rgba(10,14,24,0.96)]"
           >
             <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
               <div className="flex items-center gap-2.5">
                 <span
-                  className="size-2.5 rounded-none animate-pulse shrink-0"
+                  className="size-2.5 shrink-0"
                   style={{ backgroundColor: activeTheme.accentHex }}
                 />
                 <span
@@ -706,12 +715,9 @@ export const FullStageCutsceneOverlay: React.FC<FullStageCutsceneOverlayProps> =
                   {activeTheme.label}
                 </Badge>
                 {stageCue.radioFilter && (
-                  <Badge
-                    variant="outline"
-                    className="h-5 px-2 bg-cyan-500/15 border-cyan-400/35 text-cyan-200 text-[10px]"
-                  >
+                  <span className="h-5 px-2 inline-flex items-center spa-chamfer-sm bg-[var(--spa-cyan-dim)] border border-[var(--spa-border-cyan)] text-[var(--spa-cyan)] font-mono text-[10px]">
                     Subspace Comms
-                  </Badge>
+                  </span>
                 )}
               </div>
 
@@ -720,55 +726,56 @@ export const FullStageCutsceneOverlay: React.FC<FullStageCutsceneOverlayProps> =
                 {orderedBeats.map((b, i) => (
                   <span
                     key={b.id || i}
-                    className={`h-1.5 rounded-none transition-all ${
+                    className={`h-1.5 ${
                       i === beatIdx
-                        ? 'w-5 bg-cyan-300'
+                        ? 'w-5 bg-[var(--spa-cyan)]'
                         : i < beatIdx
-                        ? 'w-2 bg-emerald-400/70'
-                        : 'w-2 bg-white/20'
+                        ? 'w-2 bg-[var(--spa-emerald)]'
+                        : 'w-2 bg-[var(--spa-border-dim)]'
                     }`}
                   />
                 ))}
               </div>
             </div>
 
-            <p className="min-h-[3.5rem] text-sm sm:text-base text-slate-100 leading-relaxed font-sans tracking-wide">
+            <p className="min-h-[3.5rem] text-sm sm:text-base text-[var(--spa-text-primary)] leading-relaxed font-sans tracking-wide">
               {fullText.slice(0, revealedCount)}
               {!isTypingDone && (
-                <span className="inline-block w-2 h-4 ml-0.5 align-middle bg-cyan-300 animate-pulse" />
+                <span className="inline-block w-2 h-4 ml-0.5 align-middle bg-[var(--spa-cyan)]" />
               )}
             </p>
 
-            <div className="mt-3 pt-2.5 border-t border-white/[0.08] flex items-center justify-between text-[11px] font-mono text-slate-400">
+            <div className="mt-3 pt-2.5 border-t border-[var(--spa-border-dim)] flex items-center justify-between text-[11px] font-mono text-[var(--spa-text-secondary)]">
               <span className="inline-flex items-center gap-1.5">
                 {currentBeat.audioPath ? (
                   <>
                     {audioMuted ? (
-                      <VolumeX className="size-3.5 text-rose-300" />
+                      <VolumeX className="size-3.5 text-[#ff8aa0]" />
                     ) : (
-                      <Volume2 className="size-3.5 text-emerald-300" />
+                      <Volume2 className="size-3.5 text-[var(--spa-emerald)]" />
                     )}
                     <span>{audioMuted ? 'Voice Muted' : 'Voice Active'}</span>
                   </>
                 ) : (
                   <>
-                    <Radio className="size-3.5 text-cyan-300" />
+                    <Radio className="size-3.5 text-[var(--spa-cyan)]" />
                     <span>Tactical Text Feed</span>
                   </>
                 )}
               </span>
-              <span className="inline-flex items-center gap-1 text-cyan-300 font-bold uppercase tracking-wider">
+              <span className="inline-flex items-center gap-1.5 text-[var(--spa-cyan)] font-bold uppercase tracking-wider">
+                <TacticalKeycap hotkey="SPACE" size="xs" />
                 <span>
                   {!isTypingDone
-                    ? 'Click / Space to Complete'
+                    ? 'Complete'
                     : beatIdx + 1 < orderedBeats.length
-                    ? 'Click / Space for Next'
-                    : 'Click / Space to Continue'}
+                    ? 'Next Beat'
+                    : 'Continue'}
                 </span>
                 {isTypingDone && <ChevronRight className="size-3.5" />}
               </span>
             </div>
-          </div>
+          </TacticalFrame>
         </footer>
       </div>
     </TooltipProvider>

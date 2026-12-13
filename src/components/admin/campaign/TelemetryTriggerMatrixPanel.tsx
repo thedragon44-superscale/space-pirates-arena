@@ -219,7 +219,7 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
   }, [nations]);
 
   const inputCls =
-    'h-8 px-2.5 bg-[#040814]/95 border-white/12 focus-visible:border-cyan-400/70 text-xs text-slate-100';
+    'h-8 rounded-none px-2.5 bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] focus-visible:border-[var(--spa-cyan)] text-xs text-[var(--spa-text-primary)]';
 
   return (
     <div className="flex flex-col gap-4">
@@ -236,10 +236,10 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
                 setEditingBark(null);
               }}
               className={cn(
-                'p-3 rounded-none border text-left transition-colors cursor-pointer',
+                'p-3 rounded-none border text-left transition-colors duration-75 ease-linear cursor-pointer',
                 active
-                  ? 'bg-amber-500/14 border-amber-400/75 shadow-[0_0_20px_rgba(251,191,36,0.14)]'
-                  : 'bg-[#070c18]/90 border-white/10 hover:border-white/25 hover:bg-[#0a1224]'
+                  ? 'bg-[var(--spa-amber)]/14 border-[var(--spa-amber)]/75 shadow-[0_0_20px_rgba(245,158,11,0.14)]'
+                  : 'bg-[var(--spa-bg-surface)] border-[var(--spa-border-subtle)] hover:border-[var(--spa-border-strong)] hover:bg-[var(--spa-bg-elevated)]'
               )}
             >
               <div className="flex items-center justify-between gap-2">
@@ -272,8 +272,8 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
       )}
 
       {/* Bark Pool Table & Filter Bar */}
-      <section className="bg-[#070c18]/92 border border-white/12 rounded-none p-4 flex flex-col gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] pb-2.5">
+      <section className="bg-[var(--spa-bg-surface)] border border-[var(--spa-border-subtle)] rounded-none p-4 flex flex-col gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--spa-border-subtle)] pb-2.5">
           <div className="flex flex-wrap items-center gap-2.5">
             <h3 className="font-display text-sm font-bold uppercase tracking-wider text-cyan-300">
               Bark Pool: {selectedTrigger}
@@ -302,7 +302,7 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
 
         {/* Inline Bark Editor */}
         {editingBark && (
-          <div className="p-4 rounded-none bg-[#050a18] border-2 border-cyan-400/50 flex flex-col gap-3">
+          <div className="p-4 rounded-none bg-[var(--spa-bg-elevated)] border-2 border-[var(--spa-cyan)]/55 flex flex-col gap-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-display text-xs font-bold uppercase tracking-wider text-cyan-300">
                 {editingBark.id > 0 ? `Editing Bark #${editingBark.id}` : 'Create New Telemetry Bark'}
@@ -406,7 +406,7 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
               value={editingBark.lineText}
               onChange={(e) => setEditingBark({ ...editingBark, lineText: e.target.value })}
               placeholder="Mid-battle radio line..."
-              className="min-h-0 p-2.5 bg-[#040814] border-white/12 focus-visible:border-cyan-400/70 text-xs text-slate-100"
+              className="min-h-0 rounded-none p-2.5 bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] focus-visible:border-[var(--spa-cyan)] text-xs text-[var(--spa-text-primary)]"
             />
 
             <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 items-end">
@@ -487,7 +487,7 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
                 />
               </div>
 
-              <div className="flex items-center justify-between gap-2 h-8 px-3 rounded-none bg-[#040814]/95 border border-white/12">
+              <div className="flex items-center justify-between gap-2 h-8 px-3 rounded-none bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)]">
                 <Label
                   htmlFor={oncePerMatchId}
                   className="text-xs font-mono text-slate-200 cursor-pointer"
@@ -514,7 +514,7 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
             return (
               <div
                 key={bk.id}
-                className="p-3 rounded-none bg-[#040814]/88 border border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                className="p-3 rounded-none bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
               >
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono">

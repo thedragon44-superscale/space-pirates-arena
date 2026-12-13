@@ -11,8 +11,6 @@ import {
 import type { NarrativeCharacter } from '../../services/campaignService';
 import type { LoreAISnapshot, SPAAICommander } from '../../services/spaService';
 import { resolveNarrativeMediaUrl } from '../../utils/mediaUrl';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
 import {
   Dialog,
   DialogContent,
@@ -21,6 +19,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { ScrollArea } from '@/components/ui/scroll-area';
+import { ChamferButton, TacticalFrame } from '@/components/ui/tactical';
 import {
   Tooltip,
   TooltipContent,
@@ -374,27 +373,32 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
   ).length;
 
   return (
-    <section className="p-3 rounded-none bg-[#070c18]/92 border border-white/[0.1] flex flex-col gap-2.5">
+    <TacticalFrame
+      variant="telemetry"
+      chamfer="md"
+      accent="cyan"
+      contentClassName="p-3 gap-2.5"
+    >
       {/* Compact Header */}
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[10px] font-mono uppercase tracking-[0.16em] text-slate-400">
+        <span className="text-[10px] font-mono uppercase tracking-[0.16em] text-[var(--spa-text-secondary)]">
           Command Roster
         </span>
-        <span className="text-[10px] font-mono text-slate-400 tabular-nums">
-          <strong className="text-cyan-300">{readyCount}</strong> / {availableSeats.length} Ready
+        <span className="text-[10px] font-mono text-[var(--spa-text-secondary)] spa-tabular">
+          <strong className="text-[var(--spa-cyan)]">{readyCount}</strong> / {availableSeats.length} Ready
         </span>
       </div>
 
       {/* Fixed-Geometry Seat Strip */}
       {availableSeats.length === 0 ? (
-        <div className="h-24 rounded-none bg-[#040814]/80 border border-dashed border-white/10 flex items-center justify-center text-[11px] font-mono text-slate-500">
+        <div className="h-24 spa-chamfer-sm spa-surface-well border-dashed flex items-center justify-center text-[11px] font-mono text-[var(--spa-text-muted)]">
           Waiting for map seat anchors...
         </div>
       ) : (
         <div className="grid grid-cols-4 gap-2">
           {availableSeats.map((seat) => {
             const idx = seat.seatIndex;
-            const color = ARENA_SEAT_COLORS[idx] ?? '#22d3ee';
+            const color = ARENA_SEAT_COLORS[idx] ?? '#00e5ff';
             const isMe =
               seat.occupied &&
               seat.kind === SeatKind.Human &&
@@ -434,7 +438,7 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
                       setPickerSeatIndex(idx);
                     }
                   }}
-                  className="relative w-full aspect-[4/5] overflow-hidden rounded-none bg-[#040814]/60 border border-dashed border-white/15 flex items-center justify-center text-slate-600 hover:border-cyan-400/75 hover:text-cyan-300 hover:bg-cyan-500/10 transition-colors cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
+                  className="relative w-full aspect-[4/5] overflow-hidden spa-chamfer-sm bg-[rgba(4,7,13,0.75)] border border-dashed border-[var(--spa-border-cyan)] flex items-center justify-center text-[var(--spa-text-muted)] hover:border-[var(--spa-cyan)] hover:text-[var(--spa-cyan)] hover:bg-[var(--spa-cyan-dim)] spa-snap cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
                 >
                   <Plus className="size-5" />
                 </button>
@@ -483,6 +487,7 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
               : 'Human Commander';
 
             const tooltipAccent = assignedCmd?.navyAccentColor || color;
+            const stripColor = assignedCmd?.navyAccentColor || color;
             const canSwitchHostHere =
               canManageSeats && !isMe && !isOtherHuman && seat.kind === SeatKind.AI;
 
@@ -507,23 +512,28 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
                           setPickerSeatIndex(idx);
                         }
                       }}
-                      className={`group/seat relative w-full aspect-[4/5] overflow-hidden rounded-none bg-[#040814] border-2 transition ${
-                        editable ? 'cursor-pointer hover:brightness-110' : ''
+                      className={`group/seat relative w-full aspect-[4/5] overflow-hidden spa-chamfer-sm spa-surface-well border border-[var(--spa-border-bright)] spa-snap ${
+                        editable
+                          ? 'cursor-pointer hover:border-[var(--spa-cyan)] hover:brightness-110'
+                          : ''
                       }`}
-                      style={{
-                        borderColor: color,
-                        boxShadow: `0 0 12px ${color}2a`,
-                      }}
                     />
                   }
                 >
+                  {/* Localized 3px left-edge seat/faction color strip ONLY */}
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-y-0 left-0 w-[3px] z-20"
+                    style={{ backgroundColor: stripColor }}
+                  />
+
                   {/* Full-Bleed Portrait or Monogram Fallback */}
                   {portraitUrl && !brokenPortraitUrls[portraitUrl] ? (
                     <img
                       src={portraitUrl}
                       alt={displayName}
                       onError={() => markPortraitBroken(portraitUrl)}
-                      className="w-full h-full object-cover object-top transition-transform duration-150 group-hover/seat:scale-105"
+                      className="w-full h-full object-cover object-top"
                       draggable={false}
                     />
                   ) : (
@@ -548,7 +558,7 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
                         e.stopPropagation();
                         handleClearSeat(seat, isMe);
                       }}
-                      className="absolute top-1 left-1 z-10 size-5 rounded-none flex items-center justify-center bg-slate-950/85 border border-white/15 hover:bg-rose-500/90 hover:border-rose-400 text-slate-300 hover:text-white opacity-0 group-hover/seat:opacity-100 focus-visible:opacity-100 transition-all cursor-pointer"
+                      className="absolute top-1 left-1.5 z-20 size-5 flex items-center justify-center bg-[#05070d]/90 border border-[var(--spa-border-dim)] hover:bg-[var(--spa-danger)] hover:border-[var(--spa-danger)] text-[var(--spa-text-secondary)] hover:text-white opacity-0 group-hover/seat:opacity-100 focus-visible:opacity-100 spa-snap cursor-pointer"
                     >
                       <X className="size-3" />
                     </button>
@@ -562,7 +572,7 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
                           <span
                             aria-label="Host (You)"
                             onClick={(e) => e.stopPropagation()}
-                            className="absolute top-1 right-1 z-10 size-5 rounded-none flex items-center justify-center bg-amber-400 text-slate-950 shadow-sm"
+                            className="absolute top-1 right-1 z-20 size-5 flex items-center justify-center bg-[var(--spa-amber)] text-[#05070d]"
                           />
                         }
                       >
@@ -583,7 +593,7 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
                               e.stopPropagation();
                               handleSwitchHostToSeat(seat);
                             }}
-                            className="absolute top-1 right-1 z-10 size-5 rounded-none flex items-center justify-center bg-slate-950/85 border border-white/15 text-slate-300 hover:text-amber-300 hover:border-amber-400/60 opacity-0 group-hover/seat:opacity-100 focus-visible:opacity-100 transition-all cursor-pointer"
+                            className="absolute top-1 right-1 z-20 size-5 flex items-center justify-center bg-[#05070d]/90 border border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-amber-hot)] hover:border-[var(--spa-amber)] opacity-0 group-hover/seat:opacity-100 focus-visible:opacity-100 spa-snap cursor-pointer"
                           />
                         }
                       >
@@ -594,6 +604,14 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
                       </TooltipContent>
                     </Tooltip>
                   ) : null}
+
+                  {/* Bottom Seat Index Pip */}
+                  <span
+                    className="pointer-events-none absolute bottom-1 right-1 z-10 px-1 py-0.5 text-[8px] font-mono font-extrabold leading-none text-[#05070d]"
+                    style={{ backgroundColor: color }}
+                  >
+                    S{idx + 1}
+                  </span>
                 </TooltipTrigger>
 
                 <TooltipContent side="top" className="w-60 p-2.5 font-mono text-[10px]">
@@ -626,172 +644,173 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
       >
         <DialogContent
           showCloseButton={false}
-          className="sm:max-w-xl border-cyan-400/50 bg-[#070c18] p-0 gap-0 overflow-hidden"
+          className="sm:max-w-xl max-h-[85vh] flex flex-col border-0 bg-transparent p-0 shadow-none"
         >
-          <DialogHeader className="px-4 py-3 bg-[#040814]/95 border-b border-white/[0.08]">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5 min-w-0">
-                {pickerSeat && (
-                  <Badge
-                    variant="default"
-                    className="h-5 px-2 py-0 text-[10px] font-mono font-extrabold text-slate-950 border-0 shrink-0"
-                    style={{
-                      backgroundColor:
-                        ARENA_SEAT_COLORS[pickerSeat.seatIndex] ?? '#22d3ee',
-                    }}
-                  >
-                    S{pickerSeat.seatIndex + 1}
-                    {pickerIsMyHumanSeat ? ' · HOST' : ' · BOT'}
-                  </Badge>
-                )}
-                <div className="min-w-0">
-                  <DialogTitle className="font-display text-base font-bold uppercase tracking-wider text-white leading-tight">
-                    Select Soldier
-                  </DialogTitle>
-                  <DialogDescription className="text-[10px] font-mono text-slate-400 truncate">
-                    {pickerIsMyHumanSeat
-                      ? 'Choose any Commander or Narrative Cast persona for your seat'
-                      : 'AI Bot seats require an enabled Lore AI Commander'}
-                  </DialogDescription>
+          <TacticalFrame
+            variant="bulkhead"
+            chamfer="lg"
+            accent="cyan"
+            className="max-h-[85vh] min-h-0"
+            contentClassName="flex flex-col overflow-hidden"
+          >
+            <DialogHeader className="shrink-0 px-4 py-3 bg-[rgba(8,12,22,0.94)] border-b border-[var(--spa-border-dim)]">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  {pickerSeat && (
+                    <span
+                      className="h-5 px-2 inline-flex items-center spa-chamfer-sm text-[10px] font-mono font-extrabold text-[#05070d] shrink-0"
+                      style={{
+                        backgroundColor:
+                          ARENA_SEAT_COLORS[pickerSeat.seatIndex] ?? '#00e5ff',
+                      }}
+                    >
+                      S{pickerSeat.seatIndex + 1}
+                      {pickerIsMyHumanSeat ? ' · HOST' : ' · BOT'}
+                    </span>
+                  )}
+                  <div className="min-w-0">
+                    <DialogTitle className="font-display text-base font-bold uppercase tracking-wider text-[var(--spa-text-primary)] leading-tight">
+                      Select Soldier
+                    </DialogTitle>
+                    <DialogDescription className="text-[10px] font-mono text-[var(--spa-text-secondary)] truncate">
+                      {pickerIsMyHumanSeat
+                        ? 'Choose any Commander or Narrative Cast persona for your seat'
+                        : 'AI Bot seats require an enabled Lore AI Commander'}
+                    </DialogDescription>
+                  </div>
                 </div>
+
+                <ChamferButton
+                  type="button"
+                  variant="telemetry"
+                  size="xs"
+                  onClick={() => setPickerSeatIndex(null)}
+                  className="shrink-0"
+                >
+                  Done
+                </ChamferButton>
               </div>
+            </DialogHeader>
 
-              <Button
-                type="button"
-                variant="outline"
-                size="xs"
-                onClick={() => setPickerSeatIndex(null)}
-                className="bg-cyan-500/20 hover:bg-cyan-500/30 border-cyan-400/50 text-cyan-200 font-mono text-[10px] font-bold uppercase cursor-pointer shrink-0"
-              >
-                Done
-              </Button>
-            </div>
-          </DialogHeader>
-
-          {pickerSeatIndex !== null && (
-            pickerCandidates.length === 0 ? (
-              <div className="py-10 px-4 text-center text-xs font-mono text-slate-400">
-                No enabled Soldiers found. Seed or enable commanders in Admin &rarr; Canon Lore
-                &amp; AI.
-              </div>
-            ) : (
-              <ScrollArea className="max-h-[58vh]">
-                <div className="grid grid-cols-4 sm:grid-cols-5 gap-2 p-3">
-                  {pickerCandidates.map((opt) => {
-                  const claimingSeats = availableSeats.filter((s) => {
-                    if (s.kind === SeatKind.Closed) return false;
-                    if (s.kind === SeatKind.Human && s.occupied) {
-                      return (
-                        (opt.characterId > 0 && s.characterId === opt.characterId) ||
-                        (opt.commanderId > 0 && s.aiCommanderId === opt.commanderId)
-                      );
-                    }
-                    if (s.kind === SeatKind.AI) {
-                      return opt.commanderId > 0 && s.aiCommanderId === opt.commanderId;
-                    }
-                    return false;
-                  });
-
-                  const isCurrentForTarget =
-                    pickerSeat !== null &&
-                    claimingSeats.some((s) => s.seatIndex === pickerSeat.seatIndex);
-                  const targetColor =
-                    pickerSeat !== null
-                      ? ARENA_SEAT_COLORS[pickerSeat.seatIndex] ?? '#22d3ee'
-                      : '#22d3ee';
-
-                  return (
-                    <Tooltip key={opt.key}>
-                      <TooltipTrigger
-                        render={
-                          <button
-                            type="button"
-                            onClick={() => handleAssignFromModal(opt)}
-                            className={`group relative w-full aspect-[4/5] rounded-none overflow-hidden border bg-[#040814] text-left transition cursor-pointer ${
-                              isCurrentForTarget
-                                ? 'ring-1 ring-white/80'
-                                : 'border-white/12 hover:border-cyan-300/80'
-                            }`}
-                            style={
-                              isCurrentForTarget
-                                ? {
-                                    borderColor: targetColor,
-                                    boxShadow: `0 0 14px ${targetColor}44`,
-                                  }
-                                : undefined
-                            }
-                          />
+            {pickerSeatIndex !== null &&
+              (pickerCandidates.length === 0 ? (
+                <div className="py-10 px-4 text-center text-xs font-mono text-[var(--spa-text-secondary)]">
+                  No enabled Soldiers found. Seed or enable commanders in Admin &rarr; Canon Lore
+                  &amp; AI.
+                </div>
+              ) : (
+                <ScrollArea className="flex-1 min-h-0 max-h-[60vh]">
+                  <div className="grid grid-cols-4 sm:grid-cols-5 gap-2 p-3">
+                    {pickerCandidates.map((opt) => {
+                      const claimingSeats = availableSeats.filter((s) => {
+                        if (s.kind === SeatKind.Closed) return false;
+                        if (s.kind === SeatKind.Human && s.occupied) {
+                          return (
+                            (opt.characterId > 0 && s.characterId === opt.characterId) ||
+                            (opt.commanderId > 0 && s.aiCommanderId === opt.commanderId)
+                          );
                         }
-                      >
-                        {opt.portraitUrl && !brokenPortraitUrls[opt.portraitUrl] ? (
-                          <img
-                            src={opt.portraitUrl}
-                            alt={opt.displayName}
-                            onError={() => markPortraitBroken(opt.portraitUrl)}
-                            className="w-full h-full object-cover object-top transition-transform duration-150 group-hover:scale-105"
-                            draggable={false}
-                          />
-                        ) : (
-                          <div
-                            className="w-full h-full flex items-center justify-center font-display text-sm font-extrabold uppercase bg-[#081020]"
-                            style={{ color: opt.accentColor }}
+                        if (s.kind === SeatKind.AI) {
+                          return opt.commanderId > 0 && s.aiCommanderId === opt.commanderId;
+                        }
+                        return false;
+                      });
+
+                      const isCurrentForTarget =
+                        pickerSeat !== null &&
+                        claimingSeats.some((s) => s.seatIndex === pickerSeat.seatIndex);
+
+                      return (
+                        <Tooltip key={opt.key}>
+                          <TooltipTrigger
+                            render={
+                              <button
+                                type="button"
+                                onClick={() => handleAssignFromModal(opt)}
+                                className={`group relative w-full aspect-[4/5] spa-chamfer-sm overflow-hidden border spa-surface-well text-left spa-snap cursor-pointer ${
+                                  isCurrentForTarget
+                                    ? 'border-[var(--spa-cyan)] ring-1 ring-[var(--spa-cyan)]'
+                                    : 'border-[var(--spa-border-dim)] hover:border-[var(--spa-cyan)]'
+                                }`}
+                              />
+                            }
                           >
-                            {opt.shortName.slice(0, 2)}
-                          </div>
-                        )}
+                            {/* Localized 3px left-edge faction strip */}
+                            <span
+                              aria-hidden="true"
+                              className="pointer-events-none absolute inset-y-0 left-0 w-[3px] z-20"
+                              style={{ backgroundColor: opt.accentColor }}
+                            />
 
-                        {/* Top-Left Claimed Seat Chips */}
-                        {claimingSeats.length > 0 && (
-                          <div className="absolute top-1 left-1 flex flex-wrap gap-0.5">
-                            {claimingSeats.map((cs) => {
-                              const csColor =
-                                ARENA_SEAT_COLORS[cs.seatIndex] ?? '#22d3ee';
-                              const csIsHost =
-                                cs.kind === SeatKind.Human &&
-                                cs.occupied &&
-                                cs.playerId === playerId &&
-                                isHost;
-                              return (
-                                <span
-                                  key={cs.seatIndex}
-                                  className="px-1 py-0.5 text-[8px] font-mono font-extrabold leading-none text-slate-950"
-                                  style={{ backgroundColor: csColor }}
-                                >
-                                  {csIsHost ? 'H' : `S${cs.seatIndex + 1}`}
-                                </span>
-                              );
-                            })}
-                          </div>
-                        )}
+                            {opt.portraitUrl && !brokenPortraitUrls[opt.portraitUrl] ? (
+                              <img
+                                src={opt.portraitUrl}
+                                alt={opt.displayName}
+                                onError={() => markPortraitBroken(opt.portraitUrl)}
+                                className="w-full h-full object-cover object-top"
+                                draggable={false}
+                              />
+                            ) : (
+                              <div
+                                className="w-full h-full flex items-center justify-center font-display text-sm font-extrabold uppercase bg-[#081020]"
+                                style={{ color: opt.accentColor }}
+                              >
+                                {opt.shortName.slice(0, 2)}
+                              </div>
+                            )}
 
-                        {/* Bottom Short-Name Plate */}
-                        <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#03060d] via-[#03060d]/85 to-transparent px-1.5 pt-4 pb-1">
-                          <div className="font-display text-[10px] font-bold uppercase tracking-wide text-white truncate leading-tight">
-                            {opt.shortName}
-                          </div>
-                        </div>
-                      </TooltipTrigger>
+                            {/* Top-Left Claimed Seat Chips */}
+                            {claimingSeats.length > 0 && (
+                              <div className="absolute top-1 left-1.5 z-10 flex flex-wrap gap-0.5">
+                                {claimingSeats.map((cs) => {
+                                  const csColor =
+                                    ARENA_SEAT_COLORS[cs.seatIndex] ?? '#00e5ff';
+                                  const csIsHost =
+                                    cs.kind === SeatKind.Human &&
+                                    cs.occupied &&
+                                    cs.playerId === playerId &&
+                                    isHost;
+                                  return (
+                                    <span
+                                      key={cs.seatIndex}
+                                      className="px-1 py-0.5 text-[8px] font-mono font-extrabold leading-none text-[#05070d]"
+                                      style={{ backgroundColor: csColor }}
+                                    >
+                                      {csIsHost ? 'H' : `S${cs.seatIndex + 1}`}
+                                    </span>
+                                  );
+                                })}
+                              </div>
+                            )}
 
-                      <TooltipContent side="top" className="w-60 p-2.5 font-mono text-[10px]">
-                        <SoldierTelemetryTooltipBody
-                          displayName={opt.displayName}
-                          callsign={opt.commander?.callsign}
-                          subtitle={opt.subtitle}
-                          accentColor={opt.accentColor}
-                          bio={opt.bio}
-                          commander={opt.commander}
-                        />
-                      </TooltipContent>
-                    </Tooltip>
-                  );
-                })}
-                </div>
-              </ScrollArea>
-            )
-          )}
+                            {/* Bottom Short-Name Plate */}
+                            <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#03050a] via-[#03050a]/88 to-transparent pl-2 pr-1.5 pt-4 pb-1">
+                              <div className="font-display text-[10px] font-bold uppercase tracking-wide text-[var(--spa-text-primary)] truncate leading-tight">
+                                {opt.shortName}
+                              </div>
+                            </div>
+                          </TooltipTrigger>
+
+                          <TooltipContent side="top" className="w-60 p-2.5 font-mono text-[10px]">
+                            <SoldierTelemetryTooltipBody
+                              displayName={opt.displayName}
+                              callsign={opt.commander?.callsign}
+                              subtitle={opt.subtitle}
+                              accentColor={opt.accentColor}
+                              bio={opt.bio}
+                              commander={opt.commander}
+                            />
+                          </TooltipContent>
+                        </Tooltip>
+                      );
+                    })}
+                  </div>
+                </ScrollArea>
+              ))}
+          </TacticalFrame>
         </DialogContent>
       </Dialog>
-    </section>
+    </TacticalFrame>
   );
 });
 ArenaSeatRosterCard.displayName = 'ArenaSeatRosterCard';

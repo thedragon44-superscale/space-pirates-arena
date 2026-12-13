@@ -65,7 +65,7 @@ export const MapPropertiesModal: React.FC<MapPropertiesModalProps> = ({
         <div className="flex items-center gap-1 shrink-0">
           <Badge
             variant="outline"
-            className="h-4 px-1.5 py-0 text-[9px] font-mono font-bold uppercase bg-[#040814]/90 border-white/12"
+            className="h-4 rounded-none px-1.5 py-0 text-[9px] font-mono font-bold uppercase bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)]"
             style={{ color: typeMeta.accent }}
           >
             {typeMeta.short}
@@ -73,7 +73,7 @@ export const MapPropertiesModal: React.FC<MapPropertiesModalProps> = ({
           {dirty && (
             <Badge
               variant="outline"
-              className="h-4 px-1.5 py-0 text-[9px] font-mono font-bold uppercase bg-amber-500/15 border-amber-400/40 text-amber-300"
+              className="h-4 rounded-none px-1.5 py-0 text-[9px] font-mono font-bold uppercase bg-[var(--spa-amber)]/15 border-[var(--spa-amber)]/45 text-[var(--spa-amber)]"
             >
               Unsaved
             </Badge>
@@ -97,7 +97,7 @@ export const MapPropertiesModal: React.FC<MapPropertiesModalProps> = ({
             size="sm"
             disabled={saving || !mapName.trim()}
             onClick={onSave}
-            className="w-full h-8 font-display font-bold text-xs uppercase tracking-[0.12em] text-slate-950 bg-amber-400 hover:bg-amber-300 cursor-pointer"
+            className="w-full h-8 rounded-none font-display font-bold text-xs uppercase tracking-[0.12em] text-slate-950 bg-[var(--spa-amber)] hover:bg-[var(--spa-amber-hi)] transition-colors duration-75 ease-linear cursor-pointer"
           >
             <Save className="size-3.5" />
             <span>
@@ -112,7 +112,7 @@ export const MapPropertiesModal: React.FC<MapPropertiesModalProps> = ({
               variant="outline"
               disabled={saving}
               onClick={onDelete}
-              className="w-full h-7 font-mono font-bold text-[11px] uppercase tracking-wider bg-rose-500/10 hover:bg-rose-500/25 border-rose-500/35 text-rose-300 cursor-pointer"
+              className="w-full h-7 rounded-none font-mono font-bold text-[11px] uppercase tracking-wider bg-[var(--spa-crimson)]/12 hover:bg-[var(--spa-crimson)]/25 border-[var(--spa-crimson)]/40 text-[var(--spa-crimson)] transition-colors duration-75 ease-linear cursor-pointer"
             >
               <Trash2 className="size-3" />
               <span>Delete Map</span>
@@ -123,18 +123,18 @@ export const MapPropertiesModal: React.FC<MapPropertiesModalProps> = ({
     >
       <div className="p-3.5 flex flex-col gap-3.5 text-xs font-mono">
         {/* Map Type Readout */}
-        <div className="p-2.5 rounded-none bg-[#040814]/88 border border-white/10 flex items-center justify-between gap-2">
+        <div className="p-2.5 rounded-none bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] flex items-center justify-between gap-2">
           <div className="min-w-0">
-            <div className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">
+            <div className="text-[10px] uppercase tracking-[0.12em] text-[var(--spa-text-secondary)] font-bold">
               Map Type
             </div>
-            <div className="text-[11px] text-slate-200 font-sans truncate mt-0.5">
+            <div className="text-[11px] text-[var(--spa-text-primary)] font-sans truncate mt-0.5">
               {typeMeta.modesLabel}
             </div>
           </div>
           <Badge
             variant="outline"
-            className="h-5 px-2 text-[10px] font-mono font-bold uppercase bg-[#040814] border-white/12 shrink-0"
+            className="h-5 rounded-none px-2 text-[10px] font-mono font-bold uppercase bg-[var(--spa-bg-surface)] border-[var(--spa-border-subtle)] shrink-0"
             style={{ color: typeMeta.accent }}
           >
             {typeMeta.short}
@@ -144,7 +144,7 @@ export const MapPropertiesModal: React.FC<MapPropertiesModalProps> = ({
         {/* Sector Identity */}
         <div className="flex flex-col gap-2.5">
           <div className="flex flex-col gap-1">
-            <Label className="text-[10px] font-mono uppercase tracking-wider text-slate-400 font-bold">
+            <Label className="text-[10px] font-mono uppercase tracking-[0.12em] text-[var(--spa-text-secondary)] font-bold">
               Arena Name
             </Label>
             <Input
@@ -152,12 +152,12 @@ export const MapPropertiesModal: React.FC<MapPropertiesModalProps> = ({
               value={mapName}
               onChange={(e) => onChangeName(e.target.value)}
               placeholder="Enter arena name..."
-              className="h-8 px-2.5 bg-[#040814]/95 border-white/12 focus-visible:border-cyan-400/70 text-slate-100 font-sans text-xs font-bold"
+              className="h-8 rounded-none px-2.5 bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] focus-visible:border-[var(--spa-cyan)] text-[var(--spa-text-primary)] font-sans text-xs font-bold"
             />
           </div>
 
           <div className="flex flex-col gap-1">
-            <Label className="text-[10px] font-mono uppercase tracking-wider text-slate-400 font-bold">
+            <Label className="text-[10px] font-mono uppercase tracking-[0.12em] text-[var(--spa-text-secondary)] font-bold">
               Tactical Description
             </Label>
             <Textarea
@@ -165,43 +165,43 @@ export const MapPropertiesModal: React.FC<MapPropertiesModalProps> = ({
               value={mapDescription}
               onChange={(e) => onChangeDescription(e.target.value)}
               placeholder="Short tactical notes for players..."
-              className="min-h-0 px-2.5 py-1.5 bg-[#040814]/95 border-white/12 focus-visible:border-cyan-400/70 resize-none font-sans text-xs text-slate-300"
+              className="min-h-0 rounded-none px-2.5 py-1.5 bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] focus-visible:border-[var(--spa-cyan)] resize-none font-sans text-xs text-[var(--spa-text-secondary)]"
             />
           </div>
         </div>
 
         {/* Locked SPA Viewport Dimensions */}
-        <div className="flex flex-col gap-2 pt-3 border-t border-white/[0.08]">
-          <span className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">
+        <div className="flex flex-col gap-2 pt-3 border-t border-[var(--spa-border-subtle)]">
+          <span className="text-[10px] uppercase tracking-[0.12em] text-[var(--spa-text-secondary)] font-bold">
             Fixed SPA Viewport
           </span>
 
-          <div className="p-3 rounded-none bg-amber-500/[0.07] border border-amber-400/30 flex flex-col gap-1">
+          <div className="p-3 rounded-none bg-[var(--spa-amber)]/[0.08] border border-[var(--spa-amber)]/35 flex flex-col gap-1">
             <div className="flex items-center justify-between">
-              <span className="text-sm font-bold text-amber-300 tabular-nums">
+              <span className="text-sm font-bold text-[var(--spa-amber)] tabular-nums">
                 {arenaW} × {arenaH} px
               </span>
               <Badge
                 variant="outline"
-                className="h-4 px-1.5 py-0 text-[9px] font-mono font-bold uppercase bg-[#040814]/90 border-amber-400/35 text-amber-200 gap-1"
+                className="h-4 rounded-none px-1.5 py-0 text-[9px] font-mono font-bold uppercase bg-[var(--spa-bg-well)] border-[var(--spa-amber)]/40 text-[var(--spa-amber)] gap-1"
               >
                 <Lock className="size-2.5" />
                 <span>Locked</span>
               </Badge>
             </div>
-            <p className="text-[11px] font-sans text-slate-400 leading-snug">
+            <p className="text-[11px] font-sans text-[var(--spa-text-secondary)] leading-snug">
               Locked to the authoritative Space Pirate&apos;s Arena widescreen viewport.
             </p>
           </div>
         </div>
 
         {errorMsg && (
-          <div className="p-2.5 rounded-none bg-rose-500/15 border border-rose-500/50 text-rose-300 text-[11px]">
+          <div className="p-2.5 rounded-none bg-[var(--spa-crimson)]/15 border border-[var(--spa-crimson)]/50 text-[var(--spa-crimson)] text-[11px]">
             {errorMsg}
           </div>
         )}
         {statusMsg && (
-          <div className="p-2.5 rounded-none bg-emerald-500/15 border border-emerald-500/50 text-emerald-300 text-[11px]">
+          <div className="p-2.5 rounded-none bg-[var(--spa-emerald)]/15 border border-[var(--spa-emerald)]/50 text-[var(--spa-emerald)] text-[11px]">
             {statusMsg}
           </div>
         )}

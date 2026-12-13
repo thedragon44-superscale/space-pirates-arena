@@ -22,9 +22,12 @@ import {
   FleetDockCard,
   UnitTelemetryTooltipBody,
 } from '../common/FleetDockCard';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
+import {
+  ChamferButton,
+  TacticalFrame,
+  TelemetryWell,
+} from '@/components/ui/tactical';
 import {
   Tooltip,
   TooltipContent,
@@ -225,55 +228,57 @@ export const CuratedLoadoutOverlay: React.FC<CuratedLoadoutOverlayProps> = ({
 
   return (
     <TooltipProvider delay={150}>
-      <div className="relative h-full w-full bg-[#050811] text-slate-100 flex flex-col overflow-hidden select-none">
-        {/* Header */}
-        <header className="shrink-0 px-6 py-3.5 bg-[#070b15]/96 border-b border-white/[0.1] flex flex-wrap items-center justify-between gap-4">
+      <div className="relative h-full w-full bg-transparent text-[var(--spa-text-primary)] flex flex-col overflow-hidden select-none">
+        {/* Bulkhead Header */}
+        <header className="shrink-0 px-6 py-3 spa-surface-bulkhead border-x-0 border-t-0 border-b border-[rgba(0,229,255,0.24)] flex flex-wrap items-center justify-between gap-4">
           <div>
-            <div className="text-[10px] font-mono uppercase tracking-[0.2em] text-emerald-300">
-              Mission 0{mission.missionOrder} · Curated 4×5 Fleet Loadout
+            <div className="text-[10px] font-mono uppercase tracking-[0.2em] text-[var(--spa-emerald)]">
+              OP-0{mission.missionOrder} · Curated 4×5 Fleet Loadout
             </div>
-            <h2 className="font-display text-2xl font-bold uppercase tracking-wider text-white">
+            <h2 className="font-display text-2xl font-bold uppercase tracking-wider text-[var(--spa-text-primary)]">
               {mission.title}
             </h2>
           </div>
 
           <div className="flex items-center gap-2">
-            <Button
+            <ChamferButton
               type="button"
-              variant="outline"
+              variant="ghost"
               size="sm"
               onClick={() => setSquadsById(buildDefaultCuratedSquads(allowedUnits))}
-              className="bg-white/[0.06] hover:bg-white/[0.12] border-white/15 text-xs font-mono uppercase text-slate-200 cursor-pointer"
+              className="bg-[var(--spa-border-dim)]"
             >
               <RotateCcw className="size-3.5" />
               <span>Auto-Fill Recommended</span>
-            </Button>
-            <Button
+            </ChamferButton>
+            <ChamferButton
               type="button"
-              variant="outline"
+              variant="ghost"
               size="sm"
               onClick={onBack}
-              className="bg-white/[0.06] hover:bg-white/[0.12] border-white/15 text-xs font-semibold uppercase text-slate-200 cursor-pointer"
+              className="bg-[var(--spa-border-dim)]"
             >
               <ArrowLeft className="size-3.5" />
               <span>Back</span>
-            </Button>
-            <Button
+            </ChamferButton>
+            <ChamferButton
               type="button"
-              size="lg"
+              variant="primary"
+              size="md"
               disabled={launching || dockedSquadCount === 0}
               onClick={handleLaunch}
-              className="h-9 px-6 bg-gradient-to-r from-emerald-400 to-cyan-400 hover:brightness-110 disabled:opacity-45 text-slate-950 font-display text-sm font-extrabold uppercase tracking-[0.12em] shadow-[0_8px_28px_rgba(52,211,153,0.3)] cursor-pointer"
             >
               <span>{launching ? 'Launching Sector...' : 'Deploy to Sector'}</span>
               <ArrowRight className="size-4" />
-            </Button>
+            </ChamferButton>
           </div>
         </header>
 
         {launchError && (
-          <div className="mx-6 mt-3 px-4 py-2.5 rounded-none bg-rose-500/15 border border-rose-400/45 text-rose-200 text-xs font-mono">
-            {launchError}
+          <div className="mx-6 mt-3">
+            <TelemetryWell tone="danger" contentClassName="px-4 py-2 text-[#ffb4c2] text-xs">
+              {launchError}
+            </TelemetryWell>
           </div>
         )}
 
@@ -291,24 +296,26 @@ export const CuratedLoadoutOverlay: React.FC<CuratedLoadoutOverlayProps> = ({
                   deployableUnits={allowedUnits}
                   resetKey={mission.missionOrder}
                   headerRight={
-                    <Badge
-                      variant="outline"
-                      className="h-5 px-2 bg-emerald-500/12 border-emerald-400/35 text-emerald-300 text-[9px] font-mono uppercase"
-                    >
+                    <span className="h-5 px-2 inline-flex items-center spa-chamfer-sm bg-[var(--spa-emerald-dim)] border border-[var(--spa-border-emerald)] text-[var(--spa-emerald)] text-[9px] font-mono font-bold uppercase">
                       {allowedUnits.length} Authorized Hull{allowedUnits.length === 1 ? '' : 's'}
-                    </Badge>
+                    </span>
                   }
                 />
               </div>
 
               {/* Right: Mission Hull Authorization & Unlock Reference */}
               <div className="lg:col-span-5 flex flex-col gap-4">
-                <section className="p-4 rounded-none bg-[#070c18]/94 border border-emerald-400/30 flex flex-col gap-3">
-                  <div className="flex items-center justify-between gap-2 border-b border-white/[0.08] pb-2">
-                    <h3 className="font-display text-sm font-bold uppercase tracking-wider text-emerald-300">
+                <TacticalFrame
+                  variant="telemetry"
+                  chamfer="md"
+                  accent="emerald"
+                  contentClassName="p-4 gap-3"
+                >
+                  <div className="flex items-center justify-between gap-2 border-b border-[var(--spa-border-dim)] pb-2">
+                    <h3 className="font-display text-sm font-bold uppercase tracking-wider text-[var(--spa-emerald)]">
                       Authorized Mission Hulls ({allowedUnits.length})
                     </h3>
-                    <span className="text-[10px] font-mono text-slate-400">
+                    <span className="text-[10px] font-mono text-[var(--spa-text-muted)]">
                       Click any bay slot to dock or swap
                     </span>
                   </div>
@@ -320,10 +327,10 @@ export const CuratedLoadoutOverlay: React.FC<CuratedLoadoutOverlayProps> = ({
                         <Tooltip key={u.unitClass}>
                           <TooltipTrigger
                             render={
-                              <div className="w-full bg-[#040814]/92 border border-white/[0.1] hover:border-emerald-400/50 rounded-none p-2 flex items-center gap-2.5 text-left transition cursor-default" />
+                              <div className="w-full spa-surface-well spa-chamfer-sm border border-[var(--spa-border-dim)] hover:border-[var(--spa-emerald)] p-2 flex items-center gap-2.5 text-left spa-snap cursor-default" />
                             }
                           >
-                            <div className="size-9 rounded-none bg-[#070c18] border border-white/[0.08] flex items-center justify-center shrink-0">
+                            <div className="size-9 spa-chamfer-sm bg-[#080d18] border border-[var(--spa-border-dim)] flex items-center justify-center shrink-0">
                               {sprite ? (
                                 <img
                                   src={sprite}
@@ -332,32 +339,26 @@ export const CuratedLoadoutOverlay: React.FC<CuratedLoadoutOverlayProps> = ({
                                   draggable={false}
                                 />
                               ) : (
-                                <Shield className="size-4 text-emerald-300" />
+                                <Shield className="size-4 text-[var(--spa-emerald)]" />
                               )}
                             </div>
 
                             <div className="min-w-0 flex-1">
-                              <div className="font-display text-xs font-bold uppercase text-white truncate leading-tight">
+                              <div className="font-display text-xs font-bold uppercase text-[var(--spa-text-primary)] truncate leading-tight">
                                 {u.displayName || formatUnitClassName(u.unitClass)}
                               </div>
-                              <div className="flex items-center justify-between gap-1 mt-1 font-mono text-[9px] tabular-nums">
+                              <div className="flex items-center justify-between gap-1 mt-1 font-mono text-[9px] spa-tabular">
                                 <div className="flex items-center gap-1">
-                                  <Badge
-                                    variant="outline"
-                                    className="h-3.5 px-1 py-0 bg-white/[0.04] border-white/12 text-slate-300 text-[8px]"
-                                  >
+                                  <span className="h-3.5 px-1 inline-flex items-center spa-chamfer-sm bg-[rgba(16,23,38,0.9)] border border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] text-[8px]">
                                     {u.weightClass}W
-                                  </Badge>
+                                  </span>
                                   {u.isHarvester && (
-                                    <Badge
-                                      variant="outline"
-                                      className="h-3.5 px-1 py-0 bg-emerald-500/15 border-emerald-400/40 text-emerald-300 text-[8px]"
-                                    >
+                                    <span className="h-3.5 px-1 inline-flex items-center spa-chamfer-sm bg-[var(--spa-emerald-dim)] border border-[var(--spa-border-emerald)] text-[var(--spa-emerald)] text-[8px] font-bold">
                                       HARV
-                                    </Badge>
+                                    </span>
                                   )}
                                 </div>
-                                <span className="font-bold text-amber-300">
+                                <span className="font-bold text-[var(--spa-amber-hot)]">
                                   ${u.resourceCost}
                                 </span>
                               </div>
@@ -370,11 +371,16 @@ export const CuratedLoadoutOverlay: React.FC<CuratedLoadoutOverlayProps> = ({
                       );
                     })}
                   </div>
-                </section>
+                </TacticalFrame>
 
                 {lockedUnits.length > 0 && (
-                  <section className="p-4 rounded-none bg-[#070c18]/80 border border-white/[0.08] flex flex-col gap-2.5">
-                    <h3 className="font-display text-xs font-bold uppercase tracking-wider text-slate-400">
+                  <TacticalFrame
+                    variant="telemetry"
+                    chamfer="md"
+                    accent="none"
+                    contentClassName="p-4 gap-2.5"
+                  >
+                    <h3 className="font-display text-xs font-bold uppercase tracking-wider text-[var(--spa-text-secondary)]">
                       Restricted / Future Unlocks ({lockedUnits.length})
                     </h3>
                     <div className="flex flex-wrap gap-1.5">
@@ -384,12 +390,11 @@ export const CuratedLoadoutOverlay: React.FC<CuratedLoadoutOverlayProps> = ({
                           <Tooltip key={u.unitClass}>
                             <TooltipTrigger
                               render={
-                                <Badge
-                                  variant="outline"
-                                  className={`h-6 px-2 text-[10px] normal-case cursor-default ${
+                                <span
+                                  className={`h-6 px-2 inline-flex items-center gap-1 spa-chamfer-sm border font-mono text-[10px] cursor-default ${
                                     isReward
-                                      ? 'bg-amber-500/12 border-amber-400/40 text-amber-200'
-                                      : 'bg-white/[0.02] border-white/[0.08] text-slate-500'
+                                      ? 'bg-[var(--spa-amber-dim)] border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)]'
+                                      : 'spa-surface-well border-[var(--spa-border-dim)] text-[var(--spa-text-muted)]'
                                   }`}
                                 />
                               }
@@ -411,7 +416,7 @@ export const CuratedLoadoutOverlay: React.FC<CuratedLoadoutOverlayProps> = ({
                         );
                       })}
                     </div>
-                  </section>
+                  </TacticalFrame>
                 )}
               </div>
             </div>

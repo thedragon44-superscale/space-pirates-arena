@@ -5,12 +5,17 @@ import { useSettingsStore } from '../../config/settingsStore';
 import { useSubmodeTag } from '../../config/shellStore';
 import { probeWebGL2Support } from '../../renderer/webgl2/glUtils';
 import { useDiagnosticsModalStore } from '../../services/diagnosticsCollector';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Slider } from '@/components/ui/slider';
 import { Switch } from '@/components/ui/switch';
+import {
+  ChamferButton,
+  TacticalFrame,
+  TelemetryWell,
+  UnitSpriteShowcase,
+  type UnitSpriteSpec,
+} from '@/components/ui/tactical';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { MenuSpaceBackdrop } from '../common/MenuSpaceBackdrop';
@@ -22,13 +27,18 @@ interface DeveloperSettingsProps {
   onNavigateHome?: () => void;
 }
 
+const GRAPHICS_UNITS: readonly UnitSpriteSpec[] = [
+  { unitType: 'ion_interceptor', facingDeg: -26, sizeClassName: 'w-9 h-9' },
+];
+
+const SIM_UNITS: readonly UnitSpriteSpec[] = [
+  { unitType: 'vortex_minelayer', facingDeg: -26, sizeClassName: 'w-9 h-9' },
+];
+
 const WipBadge: React.FC = () => (
-  <Badge
-    variant="outline"
-    className="ml-2 h-4 px-1.5 py-0 bg-amber-500/15 border-amber-400/40 text-amber-300 text-[9px] font-bold"
-  >
+  <span className="ml-2 h-4 px-1.5 inline-flex items-center spa-chamfer-sm bg-[var(--spa-amber-dim)] border border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)] font-mono text-[9px] font-bold">
     WIP
-  </Badge>
+  </span>
 );
 
 interface ToggleSwitchRowProps {
@@ -46,13 +56,19 @@ const ToggleSwitchRow: React.FC<ToggleSwitchRowProps> = ({
 }) => {
   const id = useId();
   return (
-    <div className="flex items-center justify-between gap-3 bg-[#040814]/88 border border-white/[0.08] px-3.5 py-3 rounded-none hover:border-white/20 transition-colors">
+    <TelemetryWell
+      contentClassName="flex items-center justify-between gap-3 px-3.5 py-2.5 font-sans"
+    >
       <Label htmlFor={id} className="flex flex-col items-start gap-0.5 min-w-0 flex-1 cursor-pointer">
-        <span className="text-xs font-semibold text-white leading-snug">{title}</span>
-        <span className="text-[11px] font-normal text-slate-400 leading-snug">{description}</span>
+        <span className="text-xs font-semibold text-[var(--spa-text-primary)] leading-snug">
+          {title}
+        </span>
+        <span className="text-[11px] font-normal text-[var(--spa-text-secondary)] leading-snug">
+          {description}
+        </span>
       </Label>
       <Switch id={id} checked={checked} onCheckedChange={onChange} />
-    </div>
+    </TelemetryWell>
   );
 };
 
@@ -88,99 +104,112 @@ export const DeveloperSettingsDashboard: React.FC<DeveloperSettingsProps> = ({
 
   return (
     <TooltipProvider delay={150}>
-      <div className="relative h-full w-full overflow-hidden bg-[#050811] text-slate-100 flex flex-col select-none">
+      <div className="relative h-full w-full overflow-hidden bg-transparent text-[var(--spa-text-primary)] flex flex-col select-none">
         <MenuSpaceBackdrop accentTint="neutral" />
 
-        {/* Slim Workspace Sub-Bar */}
-        <div className="relative z-10 h-10 shrink-0 px-4 sm:px-6 bg-[#070b15]/92 border-b border-white/[0.08] flex items-center justify-between gap-3">
+        {/* Slim Bulkhead Workspace Sub-Bar */}
+        <div className="relative z-10 h-10 shrink-0 px-4 sm:px-6 spa-surface-bulkhead border-x-0 border-t-0 border-b border-[var(--spa-border-dim)] flex items-center justify-between gap-3">
           <div className="flex items-center gap-2 min-w-0">
-            <SlidersHorizontal className="size-3.5 text-amber-300 shrink-0" />
-            <span className="text-[11px] font-mono text-slate-400 truncate">
+            <SlidersHorizontal className="size-3.5 text-[var(--spa-amber-hot)] shrink-0" />
+            <span className="text-[11px] font-mono text-[var(--spa-text-secondary)] truncate">
               Runtime Graphics, WebGL2 Shaders &amp; Simulation Configuration
             </span>
           </div>
-          <Button
+          <ChamferButton
             type="button"
-            variant="outline"
+            variant="ghost"
             size="xs"
             onClick={resetToDefaults}
-            className="bg-white/[0.04] hover:bg-white/[0.1] border-white/[0.12] text-slate-200 hover:text-white text-[11px] font-semibold cursor-pointer shrink-0"
+            className="bg-[var(--spa-border-dim)] shrink-0"
           >
             <RefreshCw className="size-3" />
             <span>Reset Defaults</span>
-          </Button>
+          </ChamferButton>
         </div>
 
         {/* Main Settings Grid */}
         <ScrollArea className="relative z-10 flex-1 min-h-0">
           <main className="p-6">
-            <div className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-2 gap-5 animate-menu-in">
+            <div className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-2 gap-5">
               {/* Full-Width Live Diagnostic Telemetry Card */}
-              <section className="lg:col-span-2 bg-[#070c18]/94 border border-cyan-400/30 rounded-none p-5 flex flex-col gap-4 shadow-[0_18px_48px_rgba(0,0,0,0.6)]">
-                <div className="border-b border-white/[0.08] pb-3 flex flex-wrap items-center justify-between gap-2">
+              <TacticalFrame
+                variant="telemetry"
+                chamfer="md"
+                accent="cyan"
+                className="lg:col-span-2"
+                contentClassName="p-5 gap-4"
+              >
+                <div className="border-b border-[var(--spa-border-dim)] pb-3 flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <h2 className="font-display text-lg font-bold uppercase tracking-[0.08em] text-cyan-300 leading-none flex items-center gap-2">
-                      <Activity className="size-4 text-cyan-300" />
+                    <h2 className="font-display text-lg font-bold uppercase tracking-[0.08em] text-[var(--spa-cyan)] leading-none flex items-center gap-2">
+                      <Activity className="size-4 text-[var(--spa-cyan)]" />
                       <span>Live Diagnostic Telemetry</span>
                     </h2>
-                    <p className="text-xs text-slate-400 mt-1">
+                    <p className="text-xs text-[var(--spa-text-secondary)] mt-1">
                       Real-time UI hover/main-thread health, Cloudflare Tunnel RTT &amp; API
                       waterfall, Match WS stream, and Raspberry Pi 5 server vitals.
                     </p>
                   </div>
-                  <Badge
-                    variant="outline"
-                    className="h-5 px-2 text-[10px] font-mono bg-cyan-500/12 border-cyan-400/40 text-cyan-200 shrink-0"
-                  >
+                  <span className="h-5 px-2 inline-flex items-center spa-chamfer-sm text-[10px] font-mono bg-[var(--spa-cyan-dim)] border border-[var(--spa-border-cyan)] text-[var(--spa-cyan)] shrink-0">
                     {isAdmin ? 'Admin Full Telemetry' : 'Client + Ping Telemetry'}
-                  </Badge>
+                  </span>
                 </div>
 
                 {diagnosticsModalOpen ? (
-                  <div className="flex flex-wrap items-center justify-between gap-3 bg-[#040814]/88 border border-cyan-400/25 px-4 py-3 text-xs font-mono text-slate-300">
+                  <TelemetryWell
+                    tone="cyan"
+                    contentClassName="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs text-[var(--spa-text-secondary)]"
+                  >
                     <span>
                       Floating Diagnostic Telemetry Window is currently active (embedded polling
                       paused to prevent duplicate requests).
                     </span>
-                    <Button
+                    <ChamferButton
                       type="button"
-                      variant="outline"
+                      variant="telemetry"
                       size="xs"
                       onClick={closeDiagnosticsModal}
-                      className="bg-white/[0.04] hover:bg-white/[0.1] border-white/15 text-slate-200 cursor-pointer shrink-0"
+                      className="shrink-0"
                     >
                       Dock Back Here
-                    </Button>
-                  </div>
+                    </ChamferButton>
+                  </TelemetryWell>
                 ) : (
                   <DiagnosticsTelemetryPanel
                     isAdmin={isAdmin}
                     onOpenFloatingModal={openDiagnosticsModal}
                   />
                 )}
-              </section>
+              </TacticalFrame>
 
               {/* Card 0: Graphics & Rendering Engine */}
-              <section className="bg-[#070c18]/94 border border-white/15 rounded-none p-5 flex flex-col gap-4 shadow-[0_18px_48px_rgba(0,0,0,0.6)]">
-                <div className="border-b border-white/[0.08] pb-3 flex items-center justify-between gap-2">
+              <TacticalFrame
+                variant="telemetry"
+                chamfer="md"
+                accent="emerald"
+                contentClassName="p-5 gap-4"
+              >
+                <div className="border-b border-[var(--spa-border-dim)] pb-3 flex items-center justify-between gap-2">
                   <div>
-                    <h2 className="font-display text-lg font-bold uppercase tracking-[0.08em] text-emerald-300 leading-none">
+                    <h2 className="font-display text-lg font-bold uppercase tracking-[0.08em] text-[var(--spa-emerald)] leading-none">
                       Graphics &amp; Rendering Engine
                     </h2>
-                    <p className="text-xs text-slate-400 mt-1">
+                    <p className="text-xs text-[var(--spa-text-secondary)] mt-1">
                       Switch between Ultra WebGL2 shaders and standard Canvas2D.
                     </p>
                   </div>
-                  <Badge
-                    variant="outline"
-                    className={`h-5 px-2 text-[10px] font-bold shrink-0 ${
-                      webgl2Available
-                        ? 'bg-emerald-500/12 border-emerald-400/40 text-emerald-300'
-                        : 'bg-rose-500/12 border-rose-400/40 text-rose-300'
-                    }`}
-                  >
-                    {webgl2Available ? 'WebGL2 Ready' : 'WebGL2 Unavailable'}
-                  </Badge>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <UnitSpriteShowcase mode="card" units={GRAPHICS_UNITS} className="w-10 h-9" />
+                    <span
+                      className={`h-5 px-2 inline-flex items-center spa-chamfer-sm border font-mono text-[10px] font-bold shrink-0 ${
+                        webgl2Available
+                          ? 'bg-[var(--spa-emerald-dim)] border-[var(--spa-border-emerald)] text-[var(--spa-emerald)]'
+                          : 'bg-[var(--spa-danger-dim)] border-[var(--spa-border-danger)] text-[#ff9bb0]'
+                      }`}
+                    >
+                      {webgl2Available ? 'WebGL2 Ready' : 'WebGL2 Unavailable'}
+                    </span>
+                  </div>
                 </div>
 
                 <div className="flex flex-col gap-3.5">
@@ -203,24 +232,24 @@ export const DeveloperSettingsDashboard: React.FC<DeveloperSettingsProps> = ({
                     <ToggleGroupItem
                       value="webgl2"
                       disabled={!webgl2Available}
-                      className="h-auto p-3.5 rounded-none border border-white/[0.1] bg-[#040814]/88 hover:border-white/25 text-left flex-col items-start justify-start whitespace-normal data-pressed:bg-emerald-500/14 data-pressed:border-emerald-400/75 data-pressed:text-white data-pressed:shadow-[0_0_20px_rgba(52,211,153,0.16)]"
+                      className="h-auto p-3.5 spa-chamfer-sm border border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] hover:border-[var(--spa-border-bright)] text-left flex-col items-start justify-start whitespace-normal spa-snap data-pressed:bg-[var(--spa-emerald-dim)] data-pressed:border-[var(--spa-emerald)] data-pressed:text-white cursor-pointer"
                     >
-                      <div className="font-display text-sm font-bold uppercase tracking-wider text-emerald-300">
+                      <div className="font-display text-sm font-bold uppercase tracking-wider text-[var(--spa-emerald)]">
                         Ultra (WebGL2)
                       </div>
-                      <div className="text-[11px] font-sans font-normal text-slate-400 mt-1 leading-relaxed">
+                      <div className="text-[11px] font-sans font-normal text-[var(--spa-text-secondary)] mt-1 leading-relaxed">
                         Normal-mapped ship lighting, GPU nebula &amp; dynamic point lights.
                       </div>
                     </ToggleGroupItem>
 
                     <ToggleGroupItem
                       value="canvas2d"
-                      className="h-auto p-3.5 rounded-none border border-white/[0.1] bg-[#040814]/88 hover:border-white/25 text-left flex-col items-start justify-start whitespace-normal data-pressed:bg-cyan-500/14 data-pressed:border-cyan-400/75 data-pressed:text-white data-pressed:shadow-[0_0_20px_rgba(34,211,238,0.16)]"
+                      className="h-auto p-3.5 spa-chamfer-sm border border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] hover:border-[var(--spa-border-bright)] text-left flex-col items-start justify-start whitespace-normal spa-snap data-pressed:bg-[var(--spa-cyan-dim)] data-pressed:border-[var(--spa-cyan)] data-pressed:text-white cursor-pointer"
                     >
-                      <div className="font-display text-sm font-bold uppercase tracking-wider text-cyan-300">
+                      <div className="font-display text-sm font-bold uppercase tracking-wider text-[var(--spa-cyan)]">
                         Standard (Canvas2D)
                       </div>
-                      <div className="text-[11px] font-sans font-normal text-slate-400 mt-1 leading-relaxed">
+                      <div className="text-[11px] font-sans font-normal text-[var(--spa-text-secondary)] mt-1 leading-relaxed">
                         HiDPI mipmapped 2D Canvas with additive VFX fallback.
                       </div>
                     </ToggleGroupItem>
@@ -228,10 +257,10 @@ export const DeveloperSettingsDashboard: React.FC<DeveloperSettingsProps> = ({
 
                   <div className="flex flex-col gap-2">
                     <div className="flex justify-between items-center text-xs">
-                      <span className="font-semibold text-slate-200">
+                      <span className="font-semibold text-[var(--spa-text-primary)]">
                         Canvas Resolution Scale (DPR)
                       </span>
-                      <span className="font-mono font-bold text-cyan-300 uppercase">
+                      <span className="spa-tabular font-bold text-[var(--spa-cyan)] uppercase">
                         {resolutionScale}
                       </span>
                     </div>
@@ -259,13 +288,13 @@ export const DeveloperSettingsDashboard: React.FC<DeveloperSettingsProps> = ({
                         <ToggleGroupItem
                           key={opt.id}
                           value={opt.id}
-                          className="h-9 rounded-none border border-white/[0.1] bg-[#040814]/88 text-xs font-mono font-bold uppercase text-slate-400 hover:border-white/25 hover:text-white data-pressed:bg-cyan-500/18 data-pressed:border-cyan-400/70 data-pressed:text-cyan-200 data-pressed:shadow-[0_0_16px_rgba(34,211,238,0.15)]"
+                          className="h-9 spa-chamfer-sm border border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-xs font-mono font-bold uppercase text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-bright)] hover:text-white data-pressed:bg-[var(--spa-cyan-dim)] data-pressed:border-[var(--spa-cyan)] data-pressed:text-[var(--spa-cyan)] spa-snap cursor-pointer"
                         >
                           {opt.label}
                         </ToggleGroupItem>
                       ))}
                     </ToggleGroup>
-                    <span className="text-[11px] text-slate-500">
+                    <span className="text-[11px] text-[var(--spa-text-muted)]">
                       1.5x balances razor-sharp Retina detail with 44% less GPU fill-rate than 2x
                       Native.
                     </span>
@@ -278,12 +307,12 @@ export const DeveloperSettingsDashboard: React.FC<DeveloperSettingsProps> = ({
                     onChange={(v) => setSetting('dynamicLighting', v)}
                   />
 
-                  <div className="flex flex-col gap-2 bg-[#040814]/88 border border-white/[0.08] px-3.5 py-3 rounded-none">
+                  <TelemetryWell contentClassName="flex flex-col gap-2 px-3.5 py-3 font-sans">
                     <div className="flex justify-between text-xs">
-                      <Label className="font-semibold text-slate-200">
+                      <Label className="font-semibold text-[var(--spa-text-primary)]">
                         HDR Bloom Intensity (WebGL2)
                       </Label>
-                      <span className="font-mono font-bold text-emerald-300 tabular-nums">
+                      <span className="spa-tabular font-bold text-[var(--spa-emerald)]">
                         {bloomIntensity <= 0.01 ? 'OFF' : `${Math.round(bloomIntensity * 100)}%`}
                       </span>
                     </div>
@@ -298,10 +327,10 @@ export const DeveloperSettingsDashboard: React.FC<DeveloperSettingsProps> = ({
                         setSetting('bloomIntensity', Number((pct / 100).toFixed(2)));
                       }}
                     />
-                    <span className="text-[11px] text-slate-500">
+                    <span className="text-[11px] text-[var(--spa-text-muted)]">
                       Dual-Kawase optical glow on lasers, engines, shields, and explosions.
                     </span>
-                  </div>
+                  </TelemetryWell>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <ToggleSwitchRow
@@ -332,43 +361,53 @@ export const DeveloperSettingsDashboard: React.FC<DeveloperSettingsProps> = ({
                     onChange={(v) => setSetting('matchDialogueEnabled', v)}
                   />
                 </div>
-              </section>
+              </TacticalFrame>
 
               {/* Right Column Stacked Cards */}
               <div className="flex flex-col gap-5">
                 {/* Card 1A: Backend Server Uplink (Runtime Endpoint Selector) */}
-                <section className="bg-[#070c18]/94 border border-cyan-400/30 rounded-none p-5 flex flex-col gap-4 shadow-[0_18px_48px_rgba(0,0,0,0.6)]">
-                  <div className="border-b border-white/[0.08] pb-3">
-                    <h2 className="font-display text-lg font-bold uppercase tracking-[0.08em] text-emerald-300 leading-none">
+                <TacticalFrame
+                  variant="telemetry"
+                  chamfer="md"
+                  accent="cyan"
+                  contentClassName="p-5 gap-4"
+                >
+                  <div className="border-b border-[var(--spa-border-dim)] pb-3">
+                    <h2 className="font-display text-lg font-bold uppercase tracking-[0.08em] text-[var(--spa-emerald)] leading-none">
                       Backend Server Uplink
                     </h2>
-                    <p className="text-xs text-slate-400 mt-1">
+                    <p className="text-xs text-[var(--spa-text-secondary)] mt-1">
                       {__ENABLE_ADMIN_TOOLS__
                         ? 'Point this client at the live server, your Raspberry Pi, local dev server, or a custom LAN/WAN host at runtime.'
                         : "Connected to the official Space Pirate's Arena live server."}
                     </p>
                   </div>
                   <ServerEndpointPicker />
-                </section>
+                </TacticalFrame>
 
                 {/* Card 1B: Network & Interpolation */}
-                <section className="bg-[#070c18]/94 border border-white/12 rounded-none p-5 flex flex-col gap-4 shadow-[0_18px_48px_rgba(0,0,0,0.6)]">
-                  <div className="border-b border-white/[0.08] pb-3">
-                    <h2 className="font-display text-lg font-bold uppercase tracking-[0.08em] text-cyan-300 leading-none">
+                <TacticalFrame
+                  variant="telemetry"
+                  chamfer="md"
+                  accent="cyan"
+                  contentClassName="p-5 gap-4"
+                >
+                  <div className="border-b border-[var(--spa-border-dim)] pb-3">
+                    <h2 className="font-display text-lg font-bold uppercase tracking-[0.08em] text-[var(--spa-cyan)] leading-none">
                       Network &amp; Client Interpolation
                     </h2>
-                    <p className="text-xs text-slate-400 mt-1">
+                    <p className="text-xs text-[var(--spa-text-secondary)] mt-1">
                       Tune buffer latencies and connection smoothing parameters.
                     </p>
                   </div>
 
                   <div className="flex flex-col gap-3">
-                    <div className="flex flex-col gap-2 bg-[#040814]/88 border border-white/[0.08] px-3.5 py-3 rounded-none">
+                    <TelemetryWell contentClassName="flex flex-col gap-2 px-3.5 py-3 font-sans">
                       <div className="flex justify-between text-xs">
-                        <Label className="font-semibold text-slate-200">
+                        <Label className="font-semibold text-[var(--spa-text-primary)]">
                           Interpolation Render Delay
                         </Label>
-                        <span className="font-mono font-bold text-cyan-300 tabular-nums">
+                        <span className="spa-tabular font-bold text-[var(--spa-cyan)]">
                           {renderDelay} ms
                         </span>
                       </div>
@@ -383,18 +422,21 @@ export const DeveloperSettingsDashboard: React.FC<DeveloperSettingsProps> = ({
                           setSetting('renderDelay', next);
                         }}
                       />
-                      <span className="text-[11px] text-slate-500">
+                      <span className="text-[11px] text-[var(--spa-text-muted)]">
                         Buffers client rendering behind server time to smooth network jitter.
                       </span>
-                    </div>
+                    </TelemetryWell>
 
-                    <div className="flex flex-col gap-2 bg-[#040814]/88 border border-white/[0.08] px-3.5 py-3 rounded-none opacity-75">
+                    <TelemetryWell
+                      className="opacity-75"
+                      contentClassName="flex flex-col gap-2 px-3.5 py-3 font-sans"
+                    >
                       <div className="flex justify-between text-xs items-center">
-                        <Label className="font-semibold text-slate-200">
+                        <Label className="font-semibold text-[var(--spa-text-primary)]">
                           Simulated Network Latency
                           <WipBadge />
                         </Label>
-                        <span className="font-mono font-bold text-cyan-300 tabular-nums">
+                        <span className="spa-tabular font-bold text-[var(--spa-cyan)]">
                           {netSimulatedLatency} ms
                         </span>
                       </div>
@@ -409,17 +451,22 @@ export const DeveloperSettingsDashboard: React.FC<DeveloperSettingsProps> = ({
                           setSetting('netSimulatedLatency', next);
                         }}
                       />
-                    </div>
+                    </TelemetryWell>
                   </div>
-                </section>
+                </TacticalFrame>
 
                 {/* Card 2: Debug & Visualizers */}
-                <section className="bg-[#070c18]/94 border border-white/12 rounded-none p-5 flex flex-col gap-4 shadow-[0_18px_48px_rgba(0,0,0,0.6)]">
-                  <div className="border-b border-white/[0.08] pb-3">
-                    <h2 className="font-display text-lg font-bold uppercase tracking-[0.08em] text-amber-300 leading-none">
+                <TacticalFrame
+                  variant="telemetry"
+                  chamfer="md"
+                  accent="amber"
+                  contentClassName="p-5 gap-4"
+                >
+                  <div className="border-b border-[var(--spa-border-dim)] pb-3">
+                    <h2 className="font-display text-lg font-bold uppercase tracking-[0.08em] text-[var(--spa-amber-hot)] leading-none">
                       Debug Overlays &amp; Viewports
                     </h2>
-                    <p className="text-xs text-slate-400 mt-1">
+                    <p className="text-xs text-[var(--spa-text-secondary)] mt-1">
                       Toggle collision wireframes and sensor telemetry rings.
                     </p>
                   </div>
@@ -438,26 +485,34 @@ export const DeveloperSettingsDashboard: React.FC<DeveloperSettingsProps> = ({
                       onChange={(v) => setSetting('debugRadarRanges', v)}
                     />
                   </div>
-                </section>
+                </TacticalFrame>
 
                 {/* Card 3: Performance & Simulation */}
-                <section className="bg-[#070c18]/94 border border-white/12 rounded-none p-5 flex flex-col gap-4 shadow-[0_18px_48px_rgba(0,0,0,0.6)]">
-                  <div className="border-b border-white/[0.08] pb-3">
-                    <h2 className="font-display text-lg font-bold uppercase tracking-[0.08em] text-purple-300 leading-none">
-                      Simulation &amp; Particles
-                    </h2>
-                    <p className="text-xs text-slate-400 mt-1">
-                      Manage particle emitters and AI tick scaling.
-                    </p>
+                <TacticalFrame
+                  variant="telemetry"
+                  chamfer="md"
+                  accent="magenta"
+                  contentClassName="p-5 gap-4"
+                >
+                  <div className="border-b border-[var(--spa-border-dim)] pb-3 flex items-center justify-between gap-2">
+                    <div>
+                      <h2 className="font-display text-lg font-bold uppercase tracking-[0.08em] text-[#ff8ac0] leading-none">
+                        Simulation &amp; Particles
+                      </h2>
+                      <p className="text-xs text-[var(--spa-text-secondary)] mt-1">
+                        Manage particle emitters and AI tick scaling.
+                      </p>
+                    </div>
+                    <UnitSpriteShowcase mode="card" units={SIM_UNITS} className="w-10 h-9 shrink-0" />
                   </div>
 
                   <div className="flex flex-col gap-3">
-                    <div className="flex flex-col gap-2 bg-[#040814]/88 border border-white/[0.08] px-3.5 py-3 rounded-none">
+                    <TelemetryWell contentClassName="flex flex-col gap-2 px-3.5 py-3 font-sans">
                       <div className="flex justify-between text-xs items-center">
-                        <Label className="font-semibold text-slate-200">
+                        <Label className="font-semibold text-[var(--spa-text-primary)]">
                           Particle Density Multiplier
                         </Label>
-                        <span className="font-mono font-bold text-purple-300 tabular-nums">
+                        <span className="spa-tabular font-bold text-[#ff8ac0]">
                           {particleDensityMultiplier.toFixed(1)}x
                         </span>
                       </div>
@@ -472,15 +527,18 @@ export const DeveloperSettingsDashboard: React.FC<DeveloperSettingsProps> = ({
                           setSetting('particleDensityMultiplier', Number((tenth / 10).toFixed(1)));
                         }}
                       />
-                    </div>
+                    </TelemetryWell>
 
-                    <div className="flex flex-col gap-2 bg-[#040814]/88 border border-white/[0.08] px-3.5 py-3 rounded-none opacity-75">
+                    <TelemetryWell
+                      className="opacity-75"
+                      contentClassName="flex flex-col gap-2 px-3.5 py-3 font-sans"
+                    >
                       <div className="flex justify-between text-xs items-center">
-                        <Label className="font-semibold text-slate-200">
+                        <Label className="font-semibold text-[var(--spa-text-primary)]">
                           AI Tick Interval Skip
                           <WipBadge />
                         </Label>
-                        <span className="font-mono font-bold text-purple-300 tabular-nums">
+                        <span className="spa-tabular font-bold text-[#ff8ac0]">
                           {aiUpdateIntervalTicks} tick(s)
                         </span>
                       </div>
@@ -495,9 +553,9 @@ export const DeveloperSettingsDashboard: React.FC<DeveloperSettingsProps> = ({
                           setSetting('aiUpdateIntervalTicks', next);
                         }}
                       />
-                    </div>
+                    </TelemetryWell>
                   </div>
-                </section>
+                </TacticalFrame>
               </div>
             </div>
           </main>

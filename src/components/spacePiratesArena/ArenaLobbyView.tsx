@@ -31,8 +31,6 @@ import {
   SPARoomSummary,
   fetchSPARooms,
 } from '../../services/spaService';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
 import {
   Dialog,
   DialogContent,
@@ -41,6 +39,11 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { ScrollArea } from '@/components/ui/scroll-area';
+import {
+  ChamferButton,
+  TacticalFrame,
+  TelemetryWell,
+} from '@/components/ui/tactical';
 import {
   Tooltip,
   TooltipContent,
@@ -199,35 +202,36 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
 
   const statusDotClass =
     status === 'connected'
-      ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.85)]'
+      ? 'bg-[var(--spa-emerald)]'
       : status === 'connecting'
-      ? 'bg-amber-400 animate-pulse'
-      : 'bg-rose-400';
+      ? 'bg-[var(--spa-amber)]'
+      : 'bg-[var(--spa-danger)]';
 
   const launchButton = (
-    <Button
+    <ChamferButton
       type="button"
-      size="lg"
+      variant="primary"
+      size="md"
       disabled={!canStart}
       onClick={onStartMatch}
-      className="h-9 px-6 bg-gradient-to-r from-amber-400 to-orange-500 hover:brightness-110 disabled:opacity-35 text-slate-950 font-display text-sm font-extrabold uppercase tracking-[0.14em] cursor-pointer shrink-0"
+      className="shrink-0"
     >
       {launchLabel}
-    </Button>
+    </ChamferButton>
   );
 
   return (
     <TooltipProvider delay={150}>
-      <div className="h-full w-full bg-[#050811] text-slate-100 flex flex-col overflow-hidden select-none">
-        {/* Slim Room Utility Sub-Bar */}
-        <div className="shrink-0 h-10 px-4 sm:px-5 bg-[#070b15]/92 border-b border-white/[0.08] flex items-center justify-between gap-3">
-          {/* Left: Room Code, Match Mode Badge & Connection Dot */}
-          <div className="flex items-center gap-2 min-w-0">
+      <div className="h-full w-full bg-transparent text-[var(--spa-text-primary)] flex flex-col overflow-hidden select-none">
+        {/* Slim Bulkhead Room Utility Sub-Bar */}
+        <div className="shrink-0 h-10 px-4 sm:px-5 spa-surface-bulkhead border-x-0 border-t-0 border-b border-[var(--spa-border-dim)] flex items-center justify-between gap-3">
+          {/* Left: Room Code, Match Mode Tag & Connection Pip */}
+          <div className="flex items-center gap-2.5 min-w-0">
             <Tooltip>
               <TooltipTrigger
                 render={
                   <span
-                    className={`size-2 rounded-full shrink-0 ${statusDotClass}`}
+                    className={`size-2 shrink-0 ${statusDotClass}`}
                     aria-label={`Connection status: ${status}`}
                   />
                 }
@@ -237,57 +241,54 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
               </TooltipContent>
             </Tooltip>
 
-            <span className="font-display text-sm font-bold uppercase tracking-wider text-white truncate">
+            <span className="font-display text-xs sm:text-sm font-bold uppercase tracking-[0.12em] text-[var(--spa-text-primary)] truncate">
               {roomId || 'Connecting...'}
             </span>
 
-            <Badge
-              variant="outline"
+            <span
               className={
                 matchMode === 'pvp'
-                  ? 'h-4.5 px-1.5 bg-emerald-500/15 border-emerald-400/45 text-emerald-200 text-[9px] font-mono font-bold uppercase shrink-0'
-                  : 'h-4.5 px-1.5 bg-cyan-500/15 border-cyan-400/40 text-cyan-200 text-[9px] font-mono font-bold uppercase shrink-0'
+                  ? 'h-5 px-2 inline-flex items-center spa-chamfer-sm bg-[var(--spa-emerald-dim)] border border-[var(--spa-border-emerald)] text-[var(--spa-emerald)] text-[9px] font-mono font-bold uppercase tracking-wider shrink-0'
+                  : 'h-5 px-2 inline-flex items-center spa-chamfer-sm bg-[var(--spa-cyan-dim)] border border-[var(--spa-border-cyan)] text-[var(--spa-cyan)] text-[9px] font-mono font-bold uppercase tracking-wider shrink-0'
               }
             >
               {matchMode.toUpperCase()}
-            </Badge>
+            </span>
           </div>
 
           {/* Right: Rooms Browser, Field Manual & Comms / Audio Icon Toggles */}
           <div className="flex items-center gap-1.5 shrink-0">
             {(onCreateRoom || onJoinRoom) && (
-              <Button
+              <ChamferButton
                 type="button"
-                variant="outline"
+                variant="telemetry"
                 size="xs"
                 onClick={() => setRoomBrowserOpen(true)}
-                className="h-7 px-2.5 bg-emerald-500/14 hover:bg-emerald-500/24 border-emerald-400/40 text-emerald-200 hover:text-emerald-100 font-semibold uppercase cursor-pointer"
+                className="h-7"
               >
-                <Users className="size-3.5" />
+                <Users className="size-3.5 text-[var(--spa-emerald)]" />
                 <span>Rooms</span>
-              </Button>
+              </ChamferButton>
             )}
 
             {onOpenRules && (
-              <Button
+              <ChamferButton
                 type="button"
-                variant="outline"
+                variant="telemetry"
                 size="xs"
                 onClick={onOpenRules}
-                className="h-7 px-2.5 bg-cyan-500/12 hover:bg-cyan-500/24 border-cyan-400/35 text-cyan-200 hover:text-cyan-100 font-semibold uppercase cursor-pointer"
+                className="h-7"
               >
-                <BookOpen className="size-3.5" />
+                <BookOpen className="size-3.5 text-[var(--spa-cyan)]" />
                 <span className="hidden sm:inline">Field Manual</span>
-              </Button>
+              </ChamferButton>
             )}
 
             <Tooltip>
               <TooltipTrigger
                 render={
-                  <Button
+                  <button
                     type="button"
-                    variant="outline"
-                    size="icon-xs"
                     aria-label={
                       matchDialogueEnabled
                         ? 'Disable Mid-Battle Comms Dialogue'
@@ -298,8 +299,8 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
                     }
                     className={
                       matchDialogueEnabled
-                        ? 'size-7 bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-400/45 text-emerald-200 hover:text-emerald-100 cursor-pointer'
-                        : 'size-7 bg-white/[0.04] hover:bg-white/[0.09] border-white/15 text-slate-400 hover:text-slate-200 cursor-pointer'
+                        ? 'size-7 inline-flex items-center justify-center spa-chamfer-sm border spa-snap cursor-pointer bg-[var(--spa-emerald-dim)] border-[var(--spa-border-emerald)] text-[var(--spa-emerald)] hover:brightness-110'
+                        : 'size-7 inline-flex items-center justify-center spa-chamfer-sm border spa-snap cursor-pointer bg-[rgba(8,12,22,0.86)] border-[var(--spa-border-dim)] text-[var(--spa-text-muted)] hover:border-[var(--spa-border-bright)] hover:text-[var(--spa-text-primary)]'
                     }
                   />
                 }
@@ -320,16 +321,14 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
             <Tooltip>
               <TooltipTrigger
                 render={
-                  <Button
+                  <button
                     type="button"
-                    variant="outline"
-                    size="icon-xs"
                     aria-label={audioMuted ? 'Unmute Audio' : 'Mute Audio'}
                     onClick={() => setSetting('audioMuted', !audioMuted)}
                     className={
                       audioMuted
-                        ? 'size-7 bg-rose-500/15 hover:bg-rose-500/25 border-rose-400/45 text-rose-200 hover:text-rose-100 cursor-pointer'
-                        : 'size-7 bg-white/[0.05] hover:bg-white/[0.12] border-white/15 text-slate-200 cursor-pointer'
+                        ? 'size-7 inline-flex items-center justify-center spa-chamfer-sm border spa-snap cursor-pointer bg-[var(--spa-danger-dim)] border-[var(--spa-border-danger)] text-[#ff8aa0] hover:brightness-110'
+                        : 'size-7 inline-flex items-center justify-center spa-chamfer-sm border spa-snap cursor-pointer bg-[rgba(8,12,22,0.86)] border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-bright)] hover:text-[var(--spa-text-primary)]'
                     }
                   />
                 }
@@ -388,66 +387,79 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
           </div>
         </div>
 
-        {/* Full-Width Pinned Bottom Launch & Telemetry Footer */}
-        <footer className="shrink-0 px-5 py-3 bg-[#070b15]/96 border-t border-white/[0.1] flex flex-wrap items-center justify-between gap-4">
-          {/* Left Zone: Basic Rules Telemetry */}
-          <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] tabular-nums">
-            <div className="px-2.5 py-1 rounded-none bg-[#040814]/90 border border-white/[0.08] flex items-center gap-1.5">
-              <span className="text-[9px] uppercase tracking-wider text-slate-400">
+        {/* Full-Width Pinned Bottom Bulkhead Launch & Telemetry Footer */}
+        <footer className="shrink-0 px-5 py-2.5 spa-surface-bulkhead border-x-0 border-b-0 border-t border-[rgba(0,229,255,0.24)] flex flex-wrap items-center justify-between gap-4">
+          {/* Left Zone: Basic Rules Telemetry Wells */}
+          <div className="flex flex-wrap items-center gap-2 text-[11px]">
+            <TelemetryWell
+              compact
+              contentClassName="flex items-center gap-1.5 px-2.5 py-1"
+            >
+              <span className="text-[9px] uppercase tracking-[0.12em] text-[var(--spa-text-muted)]">
                 Start
               </span>
-              <strong className="text-amber-300">
+              <strong className="text-[var(--spa-amber-hot)]">
                 ${config.ruleset.startingResource.toLocaleString()}
               </strong>
-            </div>
+            </TelemetryWell>
 
-            <div className="px-2.5 py-1 rounded-none bg-[#040814]/90 border border-white/[0.08] flex items-center gap-1.5">
-              <span className="text-[9px] uppercase tracking-wider text-slate-400">
+            <TelemetryWell
+              compact
+              contentClassName="flex items-center gap-1.5 px-2.5 py-1"
+            >
+              <span className="text-[9px] uppercase tracking-[0.12em] text-[var(--spa-text-muted)]">
                 Victory Goal
               </span>
-              <strong className="text-emerald-300">
+              <strong className="text-[var(--spa-emerald)]">
                 ${config.ruleset.maxResourceMeter.toLocaleString()}
               </strong>
-            </div>
+            </TelemetryWell>
 
-            <div className="px-2.5 py-1 rounded-none bg-[#040814]/90 border border-white/[0.08] flex items-center gap-1.5">
-              <span className="text-[9px] uppercase tracking-wider text-slate-400">
+            <TelemetryWell
+              compact
+              contentClassName="flex items-center gap-1.5 px-2.5 py-1"
+            >
+              <span className="text-[9px] uppercase tracking-[0.12em] text-[var(--spa-text-muted)]">
                 Ready Soldiers
               </span>
-              <strong className="text-cyan-300">
+              <strong className="text-[var(--spa-cyan)]">
                 {readySeatCount}/{mapSeats.length}
               </strong>
-            </div>
+            </TelemetryWell>
           </div>
 
-          {/* Center Zone: Blocker / Ready Telemetry */}
+          {/* Center Zone: Fixed-Height Validation / Ready Telemetry Well (Zero Layout Shift) */}
           <div className="flex items-center justify-center min-w-0">
             {!canStart && startBlockers.length > 0 ? (
               <Tooltip>
                 <TooltipTrigger
                   render={
-                    <div
-                      className={`px-3 py-1.5 rounded-none border flex items-center gap-2 font-mono text-[11px] max-w-md cursor-help ${
-                        isMapIncompatBlocker
-                          ? 'bg-rose-500/12 border-rose-400/45 text-rose-200'
-                          : 'bg-amber-500/10 border-amber-400/40 text-amber-200'
-                      }`}
+                    <TelemetryWell
+                      tone={isMapIncompatBlocker ? 'danger' : 'amber'}
+                      compact
+                      className="max-w-md cursor-help"
+                      contentClassName="h-8 px-3 py-0 flex items-center gap-2 text-[11px]"
                     />
                   }
                 >
                   <AlertTriangle
                     className={`size-3.5 shrink-0 ${
-                      isMapIncompatBlocker ? 'text-rose-300' : 'text-amber-300'
+                      isMapIncompatBlocker
+                        ? 'text-[var(--spa-danger)]'
+                        : 'text-[var(--spa-amber-hot)]'
                     }`}
                   />
-                  <span className="truncate">{startBlockers[0]}</span>
+                  <span
+                    className={`truncate ${
+                      isMapIncompatBlocker ? 'text-[#ffb4c2]' : 'text-[#ffe0a3]'
+                    }`}
+                  >
+                    {startBlockers[0]}
+                  </span>
                   {startBlockers.length > 1 && (
-                    <Badge
-                      variant="outline"
-                      className="h-4 px-1.5 py-0 bg-black/35 border-current/35 text-inherit text-[9px] font-bold shrink-0"
-                    >
+                    <span className="h-4 px-1.5 inline-flex items-center spa-chamfer-sm bg-black/45 border border-current/35 text-[9px] font-bold shrink-0">
                       +{startBlockers.length - 1} more
-                    </Badge>
+                    </span>
                   )}
                 </TooltipTrigger>
                 <TooltipContent side="top" className="max-w-xs p-2.5 font-mono text-[10px]">
@@ -462,14 +474,18 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
                 </TooltipContent>
               </Tooltip>
             ) : (
-              <div className="px-3 py-1.5 rounded-none bg-emerald-500/10 border border-emerald-400/35 flex items-center gap-1.5 font-mono text-[11px] font-semibold text-emerald-300">
+              <TelemetryWell
+                tone="emerald"
+                compact
+                contentClassName="h-8 px-3 py-0 flex items-center gap-1.5 text-[11px] font-semibold text-[var(--spa-emerald)]"
+              >
                 <CheckCircle2 className="size-3.5 shrink-0" />
                 <span>All Systems Ready</span>
-              </div>
+              </TelemetryWell>
             )}
           </div>
 
-          {/* Right Zone: Primary Launch CTA */}
+          {/* Right Zone: Primary Molten Launch CTA */}
           <div className="shrink-0">
             {!canStart && startBlockers.length > 0 ? (
               <Tooltip>
@@ -495,141 +511,148 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
 
         {/* PvE / PvP Room Browser (<Dialog>) */}
         <Dialog open={roomBrowserOpen} onOpenChange={setRoomBrowserOpen}>
-          <DialogContent className="sm:max-w-2xl max-h-[80vh] flex flex-col border-white/15 bg-[#070c18] p-0 gap-0 overflow-hidden">
-            <DialogHeader className="shrink-0 px-5 py-3.5 bg-[#040814]/95 border-b border-white/[0.08] pr-12">
-              <div className="flex items-center justify-between gap-3">
-                <div>
-                  <DialogDescription className="text-[10px] font-mono uppercase tracking-[0.16em] text-emerald-300">
-                    Current Room: {roomId} ({matchMode.toUpperCase()})
-                  </DialogDescription>
-                  <DialogTitle className="font-display text-lg font-bold uppercase tracking-wider text-white">
-                    PvE &amp; PvP Arena Rooms
-                  </DialogTitle>
+          <DialogContent className="sm:max-w-2xl max-h-[80vh] flex flex-col border-0 bg-transparent p-0 shadow-none">
+            <TacticalFrame
+              variant="bulkhead"
+              chamfer="lg"
+              accent="cyan"
+              className="max-h-[80vh] min-h-0"
+              contentClassName="flex flex-col overflow-hidden"
+            >
+              <DialogHeader className="shrink-0 px-5 py-3.5 bg-[rgba(8,12,22,0.94)] border-b border-[var(--spa-border-dim)] pr-12">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <DialogDescription className="text-[10px] font-mono uppercase tracking-[0.16em] text-[var(--spa-emerald)]">
+                      Current Room: {roomId} ({matchMode.toUpperCase()})
+                    </DialogDescription>
+                    <DialogTitle className="font-display text-lg font-bold uppercase tracking-wider text-[var(--spa-text-primary)]">
+                      PvE &amp; PvP Arena Rooms
+                    </DialogTitle>
+                  </div>
+                  <ChamferButton
+                    type="button"
+                    variant="telemetry"
+                    size="xs"
+                    onClick={loadOpenRooms}
+                  >
+                    <RefreshCw className={`size-3 ${loadingRooms ? 'animate-spin' : ''}`} />
+                    <span>Refresh</span>
+                  </ChamferButton>
                 </div>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="xs"
-                  onClick={loadOpenRooms}
-                  className="bg-white/[0.05] hover:bg-white/[0.1] border-white/12 text-slate-300 font-mono cursor-pointer"
-                >
-                  <RefreshCw className={`size-3 ${loadingRooms ? 'animate-spin' : ''}`} />
-                  <span>Refresh</span>
-                </Button>
-              </div>
-            </DialogHeader>
+              </DialogHeader>
 
-            <ScrollArea className="flex-1 min-h-0 max-h-[62vh]">
-              <div className="p-5 flex flex-col gap-4">
-                {onCreateRoom && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <button
-                      type="button"
-                      disabled={roomBusy}
-                      onClick={async () => {
-                        setRoomBusy(true);
-                        try {
-                          await onCreateRoom('pve');
-                          setRoomBrowserOpen(false);
-                        } finally {
-                          setRoomBusy(false);
-                        }
-                      }}
-                      className="p-3.5 rounded-none bg-cyan-500/12 hover:bg-cyan-500/22 border border-cyan-400/40 text-left cursor-pointer transition disabled:opacity-40"
-                    >
-                      <div className="font-display text-sm font-bold uppercase text-cyan-200">
-                        New Solo / Skirmish Room
-                      </div>
-                      <div className="text-[11px] text-slate-400 mt-0.5">
-                        Private room with instant rematch and full Soldier roster control.
-                      </div>
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={roomBusy}
-                      onClick={async () => {
-                        setRoomBusy(true);
-                        try {
-                          await onCreateRoom('pvp');
-                          setRoomBrowserOpen(false);
-                        } finally {
-                          setRoomBusy(false);
-                        }
-                      }}
-                      className="p-3.5 rounded-none bg-emerald-500/12 hover:bg-emerald-500/22 border border-emerald-400/40 text-left cursor-pointer transition disabled:opacity-40"
-                    >
-                      <div className="font-display text-sm font-bold uppercase text-emerald-200">
-                        Host Public PvP Room
-                      </div>
-                      <div className="text-[11px] text-slate-400 mt-0.5">
-                        Listed below so LAN/online players can join open map slots.
-                      </div>
-                    </button>
-                  </div>
-                )}
-
-                <div className="flex flex-col gap-2">
-                  <div className="text-[10px] font-mono uppercase tracking-wider text-slate-400">
-                    Open PvP Lobbies ({openRooms.length})
-                  </div>
-                  {loadingRooms ? (
-                    <div className="py-8 text-center text-xs font-mono text-slate-400">
-                      Scanning active PvP lobbies...
-                    </div>
-                  ) : openRooms.length === 0 ? (
-                    <div className="py-8 text-center rounded-none bg-[#040814]/80 border border-dashed border-white/12 text-xs font-mono text-slate-500">
-                      No open PvP lobbies right now. Host one above to invite players!
-                    </div>
-                  ) : (
-                    openRooms.map((rm) => {
-                      const isCurrent = rm.roomId === roomId;
-                      return (
-                        <div
-                          key={rm.roomId}
-                          className="px-3.5 py-2.5 rounded-none bg-[#040814]/85 border border-white/[0.1] flex items-center justify-between gap-3"
-                        >
-                          <div className="min-w-0">
-                            <div className="font-display text-sm font-bold uppercase text-white flex items-center gap-2">
-                              <span>{rm.roomId}</span>
-                              {isCurrent && (
-                                <Badge
-                                  variant="outline"
-                                  className="h-4 px-1.5 py-0 bg-cyan-500/20 border-cyan-400/40 text-cyan-200 text-[9px]"
-                                >
-                                  CURRENT
-                                </Badge>
-                              )}
-                            </div>
-                            <div className="text-[10px] font-mono text-slate-400">
-                              Host:{' '}
-                              <strong className="text-slate-200">
-                                {rm.hostUsername || 'Open'}
-                              </strong>{' '}
-                              · {rm.humanCount + rm.aiCount} Active ·{' '}
-                              <strong className="text-emerald-300">{rm.openSlots} open</strong>
-                            </div>
-                          </div>
-                          {onJoinRoom && !isCurrent && (
-                            <Button
-                              type="button"
-                              size="sm"
-                              onClick={() => {
-                                onJoinRoom(rm.roomId, 'pvp');
-                                setRoomBrowserOpen(false);
-                              }}
-                              className="bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-display text-xs font-bold uppercase tracking-wider cursor-pointer"
-                            >
-                              Join
-                            </Button>
-                          )}
+              <ScrollArea className="flex-1 min-h-0 max-h-[62vh]">
+                <div className="p-5 flex flex-col gap-4">
+                  {onCreateRoom && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <button
+                        type="button"
+                        disabled={roomBusy}
+                        onClick={async () => {
+                          setRoomBusy(true);
+                          try {
+                            await onCreateRoom('pve');
+                            setRoomBrowserOpen(false);
+                          } finally {
+                            setRoomBusy(false);
+                          }
+                        }}
+                        className="p-3.5 spa-chamfer-sm bg-[var(--spa-cyan-dim)] hover:bg-[rgba(0,229,255,0.22)] border border-[var(--spa-border-cyan)] text-left cursor-pointer spa-snap disabled:opacity-40"
+                      >
+                        <div className="font-display text-sm font-bold uppercase text-[var(--spa-cyan)]">
+                          New Solo / Skirmish Room
                         </div>
-                      );
-                    })
+                        <div className="text-[11px] text-[var(--spa-text-secondary)] mt-0.5">
+                          Private room with instant rematch and full Soldier roster control.
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={roomBusy}
+                        onClick={async () => {
+                          setRoomBusy(true);
+                          try {
+                            await onCreateRoom('pvp');
+                            setRoomBrowserOpen(false);
+                          } finally {
+                            setRoomBusy(false);
+                          }
+                        }}
+                        className="p-3.5 spa-chamfer-sm bg-[var(--spa-emerald-dim)] hover:bg-[rgba(16,232,152,0.22)] border border-[var(--spa-border-emerald)] text-left cursor-pointer spa-snap disabled:opacity-40"
+                      >
+                        <div className="font-display text-sm font-bold uppercase text-[var(--spa-emerald)]">
+                          Host Public PvP Room
+                        </div>
+                        <div className="text-[11px] text-[var(--spa-text-secondary)] mt-0.5">
+                          Listed below so LAN/online players can join open map slots.
+                        </div>
+                      </button>
+                    </div>
                   )}
+
+                  <div className="flex flex-col gap-2">
+                    <div className="text-[10px] font-mono uppercase tracking-[0.14em] text-[var(--spa-text-muted)]">
+                      Open PvP Lobbies ({openRooms.length})
+                    </div>
+                    {loadingRooms ? (
+                      <TelemetryWell contentClassName="py-8 text-center text-xs text-[var(--spa-text-secondary)]">
+                        Scanning active PvP lobbies...
+                      </TelemetryWell>
+                    ) : openRooms.length === 0 ? (
+                      <TelemetryWell contentClassName="py-8 text-center text-xs text-[var(--spa-text-muted)]">
+                        No open PvP lobbies right now. Host one above to invite players!
+                      </TelemetryWell>
+                    ) : (
+                      openRooms.map((rm) => {
+                        const isCurrent = rm.roomId === roomId;
+                        return (
+                          <TelemetryWell
+                            key={rm.roomId}
+                            tone={isCurrent ? 'cyan' : 'default'}
+                            contentClassName="px-3.5 py-2.5 flex items-center justify-between gap-3"
+                          >
+                            <div className="min-w-0">
+                              <div className="font-display text-sm font-bold uppercase text-[var(--spa-text-primary)] flex items-center gap-2">
+                                <span>{rm.roomId}</span>
+                                {isCurrent && (
+                                  <span className="h-4 px-1.5 inline-flex items-center spa-chamfer-sm bg-[var(--spa-cyan-dim)] border border-[var(--spa-border-cyan)] text-[var(--spa-cyan)] text-[9px] font-mono">
+                                    CURRENT
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[10px] font-mono text-[var(--spa-text-secondary)]">
+                                Host:{' '}
+                                <strong className="text-[var(--spa-text-primary)]">
+                                  {rm.hostUsername || 'Open'}
+                                </strong>{' '}
+                                · {rm.humanCount + rm.aiCount} Active ·{' '}
+                                <strong className="text-[var(--spa-emerald)]">
+                                  {rm.openSlots} open
+                                </strong>
+                              </div>
+                            </div>
+                            {onJoinRoom && !isCurrent && (
+                              <ChamferButton
+                                type="button"
+                                variant="primary"
+                                size="xs"
+                                onClick={() => {
+                                  onJoinRoom(rm.roomId, 'pvp');
+                                  setRoomBrowserOpen(false);
+                                }}
+                              >
+                                Join
+                              </ChamferButton>
+                            )}
+                          </TelemetryWell>
+                        );
+                      })
+                    )}
+                  </div>
                 </div>
-              </div>
-            </ScrollArea>
+              </ScrollArea>
+            </TacticalFrame>
           </DialogContent>
         </Dialog>
       </div>

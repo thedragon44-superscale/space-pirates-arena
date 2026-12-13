@@ -2,7 +2,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { GripVertical, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { Button } from '@/components/ui/button';
 import {
   Tooltip,
   TooltipContent,
@@ -185,7 +184,7 @@ export const FloatingWindow: React.FC<FloatingWindowProps> = ({
       onWheel={(e) => e.stopPropagation()}
       onContextMenu={(e) => e.stopPropagation()}
       className={cn(
-        'absolute flex flex-col rounded-none bg-[#070c18] border border-white/15 shadow-lg text-slate-200 overflow-hidden select-none',
+        'absolute flex flex-col spa-chamfer-md spa-surface-bulkhead shadow-[0_24px_64px_rgba(0,0,0,0.88)] text-[var(--spa-text-primary)] overflow-hidden select-none',
         widthClass,
         maxHeightClass
       )}
@@ -196,21 +195,26 @@ export const FloatingWindow: React.FC<FloatingWindowProps> = ({
         onPointerMove={handleHeaderPointerMove}
         onPointerUp={handleHeaderPointerUp}
         onPointerCancel={handleHeaderPointerUp}
-        className="shrink-0 px-3 py-2 bg-[#040814] border-b border-white/[0.08] flex items-center justify-between gap-2 cursor-grab active:cursor-grabbing"
+        className="shrink-0 px-3 py-2 bg-[rgba(8,12,22,0.96)] border-b border-[var(--spa-border-dim)] flex items-center justify-between gap-2 cursor-grab active:cursor-grabbing"
         style={{ borderTop: `2px solid ${accentColor}` }}
         title="Drag to move window"
       >
         <div className="flex items-center gap-1.5 min-w-0">
-          <GripVertical className="size-3.5 text-slate-500 shrink-0" aria-hidden="true" />
+          <GripVertical
+            className="size-3.5 text-[var(--spa-text-muted)] shrink-0"
+            aria-hidden="true"
+          />
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 min-w-0">
-              <h3 className="font-display text-sm font-bold uppercase tracking-[0.09em] text-white leading-none truncate">
+              <h3 className="font-display text-sm font-bold uppercase tracking-[0.09em] text-[var(--spa-text-primary)] leading-none truncate">
                 {title}
               </h3>
               {badge}
             </div>
             {subtitle && (
-              <p className="text-[10px] font-mono text-slate-400 mt-0.5 truncate">{subtitle}</p>
+              <p className="text-[10px] font-mono text-[var(--spa-text-secondary)] mt-0.5 truncate">
+                {subtitle}
+              </p>
             )}
           </div>
         </div>
@@ -218,13 +222,11 @@ export const FloatingWindow: React.FC<FloatingWindowProps> = ({
         <Tooltip>
           <TooltipTrigger
             render={
-              <Button
+              <button
                 type="button"
-                variant="outline"
-                size="icon-xs"
                 onClick={onClose}
                 aria-label={`Close ${title}`}
-                className="bg-white/[0.04] hover:bg-rose-500/25 border-white/12 hover:border-rose-400/45 text-slate-300 hover:text-rose-200 cursor-pointer shrink-0"
+                className="size-6 inline-flex items-center justify-center spa-chamfer-sm bg-[rgba(8,12,22,0.88)] border border-[var(--spa-border-dim)] hover:bg-[var(--spa-danger-dim)] hover:border-[var(--spa-border-danger)] text-[var(--spa-text-secondary)] hover:text-[#ff9bb0] spa-snap cursor-pointer shrink-0"
               />
             }
           >
@@ -241,7 +243,7 @@ export const FloatingWindow: React.FC<FloatingWindowProps> = ({
 
       {/* Optional Pinned Footer */}
       {footer && (
-        <div className="shrink-0 px-3.5 py-2.5 border-t border-white/[0.08] bg-[#040814]">
+        <div className="shrink-0 px-3.5 py-2.5 border-t border-[var(--spa-border-dim)] bg-[rgba(8,12,22,0.96)]">
           {footer}
         </div>
       )}

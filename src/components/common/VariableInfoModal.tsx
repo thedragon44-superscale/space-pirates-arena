@@ -21,7 +21,6 @@ import {
 } from '../../constants/variableDocs';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
 import {
   Dialog,
   DialogContent,
@@ -31,7 +30,14 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import {
+  ChamferButton,
+  TacticalFrame,
+  TacticalKeycap,
+  TacticalTabBar,
+  TelemetryWell,
+  type TacticalTabItem,
+} from '@/components/ui/tactical';
 import {
   Tooltip,
   TooltipContent,
@@ -268,6 +274,18 @@ export const VariableInfoModal: React.FC<VariableInfoModalProps> = ({
     return results[highlightIdx] || results[0] || null;
   }, [selectedDocId, results, highlightIdx, query]);
 
+  const filterTabs = useMemo<readonly TacticalTabItem<AdminConfigTab | 'all'>[]>(
+    () => [
+      { id: 'all', label: 'All', badge: SPA_CONFIG_DOCS.length, accent: 'cyan' },
+      ...(Object.keys(ADMIN_CONFIG_TAB_LABELS) as AdminConfigTab[]).map((tabKey) => ({
+        id: tabKey as AdminConfigTab | 'all',
+        label: ADMIN_CONFIG_TAB_LABELS[tabKey],
+        accent: 'cyan' as const,
+      })),
+    ],
+    []
+  );
+
   return (
     <Dialog
       open={open}
@@ -275,245 +293,242 @@ export const VariableInfoModal: React.FC<VariableInfoModalProps> = ({
         if (!nextOpen) close();
       }}
     >
-      <DialogContent className="sm:max-w-4xl max-h-[86vh] flex flex-col border-cyan-400/40 bg-[#070c18] p-0 gap-0 overflow-hidden select-none">
-        {/* Header */}
-        <DialogHeader className="shrink-0 px-5 py-3.5 bg-[#040814]/95 border-b border-white/[0.08] pr-12">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="size-8 rounded-none bg-cyan-500/15 border border-cyan-400/40 text-cyan-300 flex items-center justify-center shrink-0">
-              <BookOpen className="size-4" />
+      <DialogContent className="sm:max-w-4xl max-h-[86vh] flex flex-col border-0 bg-transparent p-0 shadow-none select-none">
+        <TacticalFrame
+          variant="bulkhead"
+          chamfer="lg"
+          accent="cyan"
+          className="max-h-[86vh] min-h-0 shadow-[0_24px_64px_rgba(0,0,0,0.9)]"
+          contentClassName="flex flex-col overflow-hidden"
+        >
+          {/* Header */}
+          <DialogHeader className="shrink-0 px-5 py-3.5 bg-[rgba(8,12,22,0.95)] border-b border-[var(--spa-border-dim)] pr-12">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="size-8 spa-surface-well spa-chamfer-sm text-[var(--spa-cyan)] flex items-center justify-center shrink-0">
+                <BookOpen className="size-4" />
+              </div>
+              <div className="min-w-0">
+                <DialogDescription className="text-[10px] font-mono uppercase tracking-[0.16em] text-[var(--spa-cyan)]">
+                  SPA Admin Console · Config Search Engine ({SPA_CONFIG_DOCS.length} Variables)
+                </DialogDescription>
+                <DialogTitle className="font-display text-lg font-bold uppercase tracking-wider text-[var(--spa-text-primary)] truncate">
+                  Configuration Reference &amp; Variable Lookup
+                </DialogTitle>
+              </div>
             </div>
-            <div className="min-w-0">
-              <DialogDescription className="text-[10px] font-mono uppercase tracking-[0.16em] text-cyan-300">
-                SPA Admin Console · Config Search Engine ({SPA_CONFIG_DOCS.length} Variables)
-              </DialogDescription>
-              <DialogTitle className="font-display text-lg font-bold uppercase tracking-wider text-white truncate">
-                Configuration Reference &amp; Variable Lookup
-              </DialogTitle>
-            </div>
-          </div>
-        </DialogHeader>
+          </DialogHeader>
 
-        {/* Search Input + Tab Filter Strip */}
-        <div className="shrink-0 px-5 py-3 bg-[#050914] border-b border-white/[0.08] flex flex-col gap-2.5">
-          <div className="relative flex items-center">
-            <Search className="pointer-events-none absolute left-2.5 size-3.5 text-cyan-300" />
-            <Input
-              ref={searchInputRef}
-              type="text"
-              value={query}
-              onChange={(e) => {
-                setQuery(e.target.value);
-                setSelectedDocId(null);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'ArrowDown') {
-                  e.preventDefault();
-                  const next = Math.min(results.length - 1, highlightIdx + 1);
-                  setHighlightIdx(next);
-                  if (results[next]) setSelectedDocId(results[next].id);
-                } else if (e.key === 'ArrowUp') {
-                  e.preventDefault();
-                  const prev = Math.max(0, highlightIdx - 1);
-                  setHighlightIdx(prev);
-                  if (results[prev]) setSelectedDocId(results[prev].id);
-                }
-              }}
-              placeholder="Search variables by name, DB key, range, or effect (e.g. cryo, harvester, clinch, leash, wraps)..."
-              aria-label="Search SPA Admin configuration variables"
-              className="h-9 pl-8 pr-8 bg-[#040814] border-cyan-400/35 focus-visible:border-cyan-400 font-mono text-xs text-white"
-            />
-            {query && (
-              <button
-                type="button"
-                aria-label="Clear search"
-                onClick={() => {
-                  setQuery('');
-                  searchInputRef.current?.focus();
+          {/* Search Input + Tab Filter Strip */}
+          <div className="shrink-0 px-5 pt-3 pb-0 bg-[rgba(6,10,18,0.95)] border-b border-[var(--spa-border-dim)] flex flex-col gap-2.5">
+            <div className="relative flex items-center">
+              <Search className="pointer-events-none absolute left-2.5 size-3.5 text-[var(--spa-cyan)]" />
+              <Input
+                ref={searchInputRef}
+                type="text"
+                value={query}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  setSelectedDocId(null);
                 }}
-                className="absolute right-2 size-5 flex items-center justify-center text-slate-400 hover:text-white cursor-pointer"
-              >
-                <X className="size-3.5" />
-              </button>
-            )}
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <Tabs
-              value={tabFilter}
-              onValueChange={(val) => {
-                setTabFilter(val as AdminConfigTab | 'all');
-                setSelectedDocId(null);
-              }}
-            >
-              <TabsList className="h-7 bg-[#040814] border border-white/12 p-0.5 flex-wrap">
-                <TabsTrigger
-                  value="all"
-                  className="px-2 text-[10px] font-mono uppercase data-active:bg-white/12 data-active:text-white"
+                onKeyDown={(e) => {
+                  if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    const next = Math.min(results.length - 1, highlightIdx + 1);
+                    setHighlightIdx(next);
+                    if (results[next]) setSelectedDocId(results[next].id);
+                  } else if (e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    const prev = Math.max(0, highlightIdx - 1);
+                    setHighlightIdx(prev);
+                    if (results[prev]) setSelectedDocId(results[prev].id);
+                  }
+                }}
+                placeholder="Search variables by name, DB key, range, or effect (e.g. cryo, harvester, clinch, leash, wraps)..."
+                aria-label="Search SPA Admin configuration variables"
+                className="h-9 pl-8 pr-8 spa-surface-well border-[var(--spa-border-cyan)] focus-visible:border-[var(--spa-cyan)] font-mono text-xs text-[var(--spa-text-primary)]"
+              />
+              {query && (
+                <button
+                  type="button"
+                  aria-label="Clear search"
+                  onClick={() => {
+                    setQuery('');
+                    searchInputRef.current?.focus();
+                  }}
+                  className="absolute right-2 size-5 flex items-center justify-center text-[var(--spa-text-secondary)] hover:text-white cursor-pointer"
                 >
-                  All ({SPA_CONFIG_DOCS.length})
-                </TabsTrigger>
-                {(Object.keys(ADMIN_CONFIG_TAB_LABELS) as AdminConfigTab[]).map((tabKey) => (
-                  <TabsTrigger
-                    key={tabKey}
-                    value={tabKey}
-                    className="px-2 text-[10px] font-mono uppercase data-active:bg-cyan-500/20 data-active:text-cyan-200"
-                  >
-                    {ADMIN_CONFIG_TAB_LABELS[tabKey]}
-                  </TabsTrigger>
-                ))}
-              </TabsList>
-            </Tabs>
+                  <X className="size-3.5" />
+                </button>
+              )}
+            </div>
 
-            <span className="text-[10px] font-mono text-slate-400 tabular-nums">
-              {results.length} match{results.length === 1 ? '' : 'es'}
-            </span>
+            <div className="flex flex-wrap items-end justify-between gap-2">
+              <TacticalTabBar
+                items={filterTabs}
+                value={tabFilter}
+                onChange={(val) => {
+                  setTabFilter(val);
+                  setSelectedDocId(null);
+                }}
+                size="sm"
+                className="border-b-0"
+              />
+
+              <span className="pb-1.5 text-[10px] font-mono text-[var(--spa-text-muted)] spa-tabular">
+                {results.length} match{results.length === 1 ? '' : 'es'}
+              </span>
+            </div>
           </div>
-        </div>
 
-        {/* Split Pane: Left Ranked Search Results | Right Full Variable Detail */}
-        <div className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-12">
-          {/* Left Results List */}
-          <ScrollArea className="md:col-span-5 max-h-[52vh] border-b md:border-b-0 md:border-r border-white/[0.08] bg-[#040814]/85">
-            {results.length === 0 ? (
-              <div className="p-6 text-center font-mono text-xs text-slate-500">
-                No variables match &ldquo;{query}&rdquo;.
-              </div>
-            ) : (
-              <div className="divide-y divide-white/[0.05]">
-                {results.map((doc, idx) => {
-                  const isActive = activeDoc?.id === doc.id;
-                  return (
-                    <button
-                      key={doc.id}
-                      type="button"
-                      onClick={() => {
-                        setSelectedDocId(doc.id);
-                        setHighlightIdx(idx);
-                      }}
-                      className={cn(
-                        'w-full px-3.5 py-2.5 text-left transition-colors cursor-pointer flex flex-col gap-0.5',
-                        isActive
-                          ? 'bg-cyan-500/16 border-l-2 border-l-cyan-400'
-                          : 'hover:bg-white/[0.04] border-l-2 border-l-transparent'
-                      )}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-display text-xs font-bold uppercase text-white truncate">
-                          {doc.label}
-                        </span>
-                        <Badge
-                          variant="outline"
-                          className={cn('h-4 px-1 py-0 text-[8px] shrink-0', TAB_ACCENT_CLASS[doc.tab])}
-                        >
-                          {doc.tab}
-                        </Badge>
-                      </div>
-                      <div className="flex items-center justify-between gap-2 font-mono text-[10px]">
-                        <span className="text-cyan-300/90 truncate">{doc.key}</span>
-                        <span className="text-slate-500 text-[9px] truncate max-w-[120px]">
-                          {doc.range}
-                        </span>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </ScrollArea>
-
-          {/* Right Variable Inspector */}
-          <ScrollArea className="md:col-span-7 max-h-[52vh] bg-[#070c18]">
-            {activeDoc ? (
-              <div className="p-5 flex flex-col gap-4">
-                <div className="border-b border-white/[0.08] pb-3.5 flex flex-col gap-2">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <Badge
-                      variant="outline"
-                      className={cn('h-5 px-2 text-[9px]', TAB_ACCENT_CLASS[activeDoc.tab])}
-                    >
-                      {activeDoc.tabLabel}
-                    </Badge>
-                    <Badge
-                      variant="outline"
-                      className="h-5 px-2 bg-white/[0.04] border-white/12 text-slate-300 text-[9px] normal-case"
-                    >
-                      {activeDoc.section}
-                    </Badge>
-                  </div>
-
-                  <h3 className="font-display text-2xl font-bold uppercase tracking-wide text-white leading-tight">
-                    {activeDoc.label}
-                  </h3>
-
-                  <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
-                    <span className="px-2 py-0.5 bg-[#040814] border border-cyan-400/35 text-cyan-300">
-                      key: {activeDoc.key}
-                    </span>
-                    <span className="px-2 py-0.5 bg-[#040814] border border-amber-400/35 text-amber-300">
-                      {activeDoc.range}
-                    </span>
-                  </div>
+          {/* Split Pane: Left Ranked Search Results | Right Full Variable Detail */}
+          <div className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-12">
+            {/* Left Results List */}
+            <ScrollArea className="md:col-span-5 max-h-[52vh] border-b md:border-b-0 md:border-r border-[var(--spa-border-dim)] bg-[rgba(4,7,13,0.9)]">
+              {results.length === 0 ? (
+                <div className="p-6 text-center font-mono text-xs text-[var(--spa-text-muted)]">
+                  No variables match &ldquo;{query}&rdquo;.
                 </div>
-
-                <div className="p-4 rounded-none bg-[#040814]/90 border border-white/[0.08] flex flex-col gap-1.5">
-                  <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-cyan-300">
-                    Live Gameplay Impact
-                  </span>
-                  <p className="text-xs sm:text-sm text-slate-200 leading-relaxed font-sans">
-                    {activeDoc.impact}
-                  </p>
+              ) : (
+                <div className="divide-y divide-[var(--spa-border-dim)]">
+                  {results.map((doc, idx) => {
+                    const isActive = activeDoc?.id === doc.id;
+                    return (
+                      <button
+                        key={doc.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedDocId(doc.id);
+                          setHighlightIdx(idx);
+                        }}
+                        className={cn(
+                          'w-full px-3.5 py-2.5 text-left spa-snap cursor-pointer flex flex-col gap-0.5',
+                          isActive
+                            ? 'bg-[var(--spa-cyan-dim)] border-l-[3px] border-l-[var(--spa-cyan)]'
+                            : 'hover:bg-[rgba(16,23,38,0.7)] border-l-[3px] border-l-transparent'
+                        )}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-display text-xs font-bold uppercase text-[var(--spa-text-primary)] truncate">
+                            {doc.label}
+                          </span>
+                          <Badge
+                            variant="outline"
+                            className={cn(
+                              'h-4 px-1 py-0 text-[8px] shrink-0',
+                              TAB_ACCENT_CLASS[doc.tab]
+                            )}
+                          >
+                            {doc.tab}
+                          </Badge>
+                        </div>
+                        <div className="flex items-center justify-between gap-2 font-mono text-[10px]">
+                          <span className="text-[var(--spa-cyan)] truncate">{doc.key}</span>
+                          <span className="text-[var(--spa-text-muted)] text-[9px] truncate max-w-[120px]">
+                            {doc.range}
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })}
                 </div>
+              )}
+            </ScrollArea>
 
-                <div className="p-3 rounded-none bg-emerald-500/8 border border-emerald-400/25 flex items-start gap-2 text-[11px] font-mono text-emerald-200/90">
-                  <Database className="size-3.5 shrink-0 mt-0.5 text-emerald-300" />
-                  <span>
-                    Saved edits persist to PostgreSQL and apply to new rooms and (when enabled) the
-                    next rematch.
-                  </span>
-                </div>
-
-                <div className="pt-1 flex flex-wrap items-center justify-between gap-2">
-                  {onNavigateTab ? (
-                    <Button
-                      type="button"
-                      size="sm"
-                      onClick={() => {
-                        highlightField(activeDoc.id);
-                        onNavigateTab(activeDoc.tab);
-                        close();
-                      }}
-                      className="bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-display text-xs font-bold uppercase tracking-wider cursor-pointer"
-                    >
-                      <span>
-                        {activeAdminTab === activeDoc.tab
-                          ? 'Locate & Highlight Field'
-                          : `Jump to ${activeDoc.tabLabel}`}
+            {/* Right Variable Inspector */}
+            <ScrollArea className="md:col-span-7 max-h-[52vh] bg-[rgba(10,14,24,0.96)]">
+              {activeDoc ? (
+                <div className="p-5 flex flex-col gap-4">
+                  <div className="border-b border-[var(--spa-border-dim)] pb-3.5 flex flex-col gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Badge
+                        variant="outline"
+                        className={cn('h-5 px-2 text-[9px]', TAB_ACCENT_CLASS[activeDoc.tab])}
+                      >
+                        {activeDoc.tabLabel}
+                      </Badge>
+                      <span className="h-5 px-2 inline-flex items-center spa-chamfer-sm spa-surface-well text-[var(--spa-text-secondary)] font-mono text-[9px]">
+                        {activeDoc.section}
                       </span>
-                      <ArrowRight className="size-3.5" />
-                    </Button>
-                  ) : (
-                    <span />
-                  )}
+                    </div>
 
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={close}
-                    className="bg-white/[0.05] hover:bg-white/[0.12] border-white/15 text-slate-200 font-mono text-xs uppercase cursor-pointer"
+                    <h3 className="font-display text-2xl font-bold uppercase tracking-wide text-[var(--spa-text-primary)] leading-tight">
+                      {activeDoc.label}
+                    </h3>
+
+                    <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
+                      <span className="px-2 py-0.5 spa-chamfer-sm spa-surface-well border border-[var(--spa-border-cyan)] text-[var(--spa-cyan)]">
+                        key: {activeDoc.key}
+                      </span>
+                      <span className="px-2 py-0.5 spa-chamfer-sm spa-surface-well border border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)]">
+                        {activeDoc.range}
+                      </span>
+                    </div>
+                  </div>
+
+                  <TelemetryWell contentClassName="p-4 flex flex-col gap-1.5 font-sans">
+                    <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[var(--spa-cyan)]">
+                      Live Gameplay Impact
+                    </span>
+                    <p className="text-xs sm:text-sm text-[var(--spa-text-primary)] leading-relaxed">
+                      {activeDoc.impact}
+                    </p>
+                  </TelemetryWell>
+
+                  <TelemetryWell
+                    tone="emerald"
+                    contentClassName="p-3 flex items-start gap-2 text-[11px] text-[var(--spa-emerald)]"
                   >
-                    Close [Esc]
-                  </Button>
+                    <Database className="size-3.5 shrink-0 mt-0.5 text-[var(--spa-emerald)]" />
+                    <span>
+                      Saved edits persist to PostgreSQL and apply to new rooms and (when enabled)
+                      the next rematch.
+                    </span>
+                  </TelemetryWell>
+
+                  <div className="pt-1 flex flex-wrap items-center justify-between gap-2">
+                    {onNavigateTab ? (
+                      <ChamferButton
+                        type="button"
+                        variant="primary"
+                        size="sm"
+                        onClick={() => {
+                          highlightField(activeDoc.id);
+                          onNavigateTab(activeDoc.tab);
+                          close();
+                        }}
+                      >
+                        <span>
+                          {activeAdminTab === activeDoc.tab
+                            ? 'Locate & Highlight Field'
+                            : `Jump to ${activeDoc.tabLabel}`}
+                        </span>
+                        <ArrowRight className="size-3.5" />
+                      </ChamferButton>
+                    ) : (
+                      <span />
+                    )}
+
+                    <ChamferButton
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={close}
+                      className="bg-[var(--spa-border-dim)]"
+                    >
+                      <span>Close</span>
+                      <TacticalKeycap hotkey="ESC" size="xs" />
+                    </ChamferButton>
+                  </div>
                 </div>
-              </div>
-            ) : (
-              <div className="p-8 text-center font-mono text-xs text-slate-500">
-                Select a configuration variable on the left to inspect its range and gameplay
-                impact.
-              </div>
-            )}
-          </ScrollArea>
-        </div>
+              ) : (
+                <div className="p-8 text-center font-mono text-xs text-[var(--spa-text-muted)]">
+                  Select a configuration variable on the left to inspect its range and gameplay
+                  impact.
+                </div>
+              )}
+            </ScrollArea>
+          </div>
+        </TacticalFrame>
       </DialogContent>
     </Dialog>
   );

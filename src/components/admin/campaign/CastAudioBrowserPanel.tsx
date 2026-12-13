@@ -354,13 +354,13 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
   }, []);
 
   const inputCls =
-    'h-8 px-2.5 bg-[#040814]/95 border-white/12 focus-visible:border-amber-400/70 text-xs text-slate-100';
+    'h-8 rounded-none px-2.5 bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] focus-visible:border-[var(--spa-amber)] text-xs text-[var(--spa-text-primary)]';
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
       {/* Left: Cast Roster */}
-      <div className="lg:col-span-4 bg-[#070c18]/92 border border-white/12 rounded-none p-4 flex flex-col gap-3">
-        <div className="flex items-center justify-between border-b border-white/[0.08] pb-2">
+      <div className="lg:col-span-4 bg-[var(--spa-bg-surface)] border border-[var(--spa-border-subtle)] rounded-none p-4 flex flex-col gap-3">
+        <div className="flex items-center justify-between border-b border-[var(--spa-border-subtle)] pb-2">
           <h3 className="font-display text-sm font-bold uppercase tracking-wider text-amber-300">
             Narrative Cast ({snapshot.characters.length})
           </h3>
@@ -390,10 +390,10 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
                   type="button"
                   onClick={() => selectCharacter(c)}
                   className={cn(
-                    'p-2.5 rounded-none border text-left flex items-center gap-3 transition-colors cursor-pointer',
+                    'p-2.5 rounded-none border text-left flex items-center gap-3 transition-colors duration-75 ease-linear cursor-pointer',
                     active
-                      ? 'bg-amber-500/14 border-amber-400/70'
-                      : 'bg-[#040814]/80 border-white/[0.08] hover:border-white/20 hover:bg-white/[0.04]'
+                      ? 'bg-[var(--spa-amber)]/14 border-[var(--spa-amber)]/75'
+                      : 'bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] hover:border-[var(--spa-border-strong)] hover:bg-[var(--spa-bg-elevated)]'
                   )}
                 >
                   <div
@@ -453,8 +453,8 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
         )}
 
         {/* Character Form */}
-        <section className="bg-[#070c18]/92 border border-white/12 rounded-none p-4 flex flex-col gap-3">
-          <div className="flex items-center justify-between border-b border-white/[0.08] pb-2">
+        <section className="bg-[var(--spa-bg-surface)] border border-[var(--spa-border-subtle)] rounded-none p-4 flex flex-col gap-3">
+          <div className="flex items-center justify-between border-b border-[var(--spa-border-subtle)] pb-2">
             <h3 className="font-display text-sm font-bold uppercase tracking-wider text-cyan-300">
               {selectedCharId > 0 ? `Edit Character #${selectedCharId}` : 'Create New Character'}
             </h3>
@@ -549,8 +549,8 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
 
         {/* Expression Sprites */}
         {selectedChar && (
-          <section className="bg-[#070c18]/92 border border-white/12 rounded-none p-4 flex flex-col gap-3">
-            <h3 className="font-display text-sm font-bold uppercase tracking-wider text-emerald-300 border-b border-white/[0.08] pb-2">
+          <section className="bg-[var(--spa-bg-surface)] border border-[var(--spa-border-subtle)] rounded-none p-4 flex flex-col gap-3">
+            <h3 className="font-display text-sm font-bold uppercase tracking-wider text-emerald-300 border-b border-[var(--spa-border-subtle)] pb-2">
               Expression Sprites ({(selectedChar.expressions || []).length})
             </h3>
 
@@ -581,10 +581,10 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
                     className={cn(
                       'rounded-none border p-2 flex flex-col gap-1.5 cursor-pointer transition-colors',
                       isEditing
-                        ? 'bg-emerald-500/12 border-emerald-400/75'
+                        ? 'bg-[var(--spa-emerald)]/12 border-[var(--spa-emerald)]/75'
                         : exprBrokenUrl
-                        ? 'bg-[#040814]/88 border-rose-400/50'
-                        : 'bg-[#040814]/88 border-white/10 hover:border-white/25'
+                        ? 'bg-[var(--spa-bg-well)] border-[var(--spa-crimson)]/55'
+                        : 'bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] hover:border-[var(--spa-border-strong)]'
                     )}
                   >
                     <div className="relative aspect-[5/6] rounded-none overflow-hidden bg-black/40 border border-white/5">
@@ -706,7 +706,7 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
             </div>
             )}
 
-            <div className="pt-2 border-t border-white/[0.08] grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
+            <div className="pt-2 border-t border-[var(--spa-border-subtle)] grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
               <div className="sm:col-span-3 flex flex-col gap-1">
                 <Label className="text-[10px] font-mono uppercase text-slate-400">
                   Expression Tag
@@ -763,8 +763,8 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
             </div>
 
             {/* Interactive Per-Sprite Framing Editor (Comms-HUD Corner Crop + Full-Stage Default) */}
-            <div className="rounded-none border border-cyan-400/30 bg-[#040917] p-3.5 flex flex-col gap-3">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] pb-2">
+            <div className="rounded-none border border-[var(--spa-cyan)]/35 bg-[var(--spa-bg-well)] p-3.5 flex flex-col gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--spa-border-subtle)] pb-2">
                 <div>
                   <div className="font-display text-xs font-bold uppercase tracking-wider text-cyan-200">
                     Sprite Framing · &quot;{exprTag || 'neutral'}&quot;
@@ -778,7 +778,7 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
                   value={framingTab}
                   onValueChange={(v) => setFramingTab(v as 'comms' | 'stage')}
                 >
-                  <TabsList className="h-7 bg-[#040814] border border-white/15 p-0.5 gap-0.5">
+                  <TabsList className="h-7 rounded-none bg-[var(--spa-bg-surface)] border border-[var(--spa-border-subtle)] p-0.5 gap-0.5">
                     <TabsTrigger
                       value="comms"
                       className="px-2.5 font-mono text-[10px] uppercase text-slate-300 data-active:bg-emerald-400 data-active:text-slate-950 font-bold cursor-pointer"
@@ -1070,7 +1070,7 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
               </div>
             </div>
 
-            <div className="pt-2 border-t border-white/[0.08]">
+            <div className="pt-2 border-t border-[var(--spa-border-subtle)]">
               <AssetDropzone
                 category="portrait"
                 compact
@@ -1097,8 +1097,8 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
         )}
 
         {/* Voice Audio Library (.ogg / .opus) */}
-        <section className="bg-[#070c18]/92 border border-white/12 rounded-none p-4 flex flex-col gap-3">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] pb-2">
+        <section className="bg-[var(--spa-bg-surface)] border border-[var(--spa-border-subtle)] rounded-none p-4 flex flex-col gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--spa-border-subtle)] pb-2">
             <div>
               <h3 className="font-display text-sm font-bold uppercase tracking-wider text-purple-300">
                 Voice &amp; Audio Registry ({voiceAssets.length} uploaded · {media.audioFiles.length}{' '}
@@ -1137,7 +1137,7 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
               {voiceAssets.map((asset) => (
                 <div
                   key={`reg-${asset.id}`}
-                  className="px-3 py-2 rounded-none bg-[#040814]/88 border border-purple-400/25 flex items-center justify-between gap-2"
+                  className="px-3 py-2 rounded-none bg-[var(--spa-bg-well)] border border-purple-400/30 flex items-center justify-between gap-2"
                 >
                   <div className="min-w-0">
                     <div className="font-display text-xs font-bold text-white truncate">
@@ -1187,7 +1187,7 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
               {media.audioFiles.map((file) => (
                 <div
                   key={file}
-                  className="px-3 py-2 rounded-none bg-[#040814]/85 border border-white/10 flex items-center justify-between gap-2"
+                  className="px-3 py-2 rounded-none bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] flex items-center justify-between gap-2"
                 >
                   <span className="font-mono text-[11px] text-slate-200 truncate">{file}</span>
                   <div className="flex items-center gap-1 shrink-0">

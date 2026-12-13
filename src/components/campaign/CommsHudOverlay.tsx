@@ -15,7 +15,7 @@ import {
   getFactionTheme,
   parseCommsFramingJson,
 } from './factionStyles';
-import { Badge } from '@/components/ui/badge';
+import { TacticalFrame } from '@/components/ui/tactical';
 
 export interface CommsHudOverlayProps {
   incomingEvent: SPACommsEventSnapshot | null;
@@ -120,17 +120,20 @@ export const CommsHudOverlay: React.FC<CommsHudOverlayProps> = ({
       className="pointer-events-none fixed left-1/2 -translate-x-1/2 z-30 w-[min(28rem,calc(100vw-2rem))] lg:w-[min(28rem,calc(100vw-36rem))] min-w-[260px] select-none"
       style={{ top: Math.max(8, topOffsetPx) }}
     >
-      <div
-        className={`relative rounded-none bg-[#060b17]/95 border-2 ${theme.borderClass} overflow-hidden shadow-2xl animate-menu-in`}
-        style={{ boxShadow: theme.glowStyle }}
+      <TacticalFrame
+        variant="bulkhead"
+        chamfer="md"
+        accent={isEnemy ? 'magenta' : 'cyan'}
+        factionColor={theme.accentHex}
+        contentClassName="bg-[rgba(10,14,24,0.95)]"
       >
-        <div className={`h-0.5 w-full bg-gradient-to-r ${theme.barGradient}`} />
-
-        <div className={`flex items-stretch gap-3 p-2.5 ${isEnemy ? 'flex-row-reverse text-right' : ''}`}>
+        <div
+          className={`flex items-stretch gap-3 p-2.5 pl-3.5 ${
+            isEnemy ? 'flex-row-reverse text-right' : ''
+          }`}
+        >
           {/* Portrait Thumbnail */}
-          <div
-            className={`relative w-14 h-16 rounded-none overflow-hidden border shrink-0 bg-[#040814] ${theme.borderClass}`}
-          >
+          <div className="relative w-14 h-16 spa-chamfer-sm overflow-hidden border border-[var(--spa-border-bright)] shrink-0 bg-[#04070d]">
             {activeEvent.portraitPath ? (
               <img
                 src={resolveNarrativeMediaUrl(activeEvent.portraitPath)}
@@ -140,12 +143,12 @@ export const CommsHudOverlay: React.FC<CommsHudOverlayProps> = ({
                 draggable={false}
               />
             ) : (
-              <div className="w-full h-full flex items-center justify-center text-[10px] font-mono text-slate-400">
+              <div className="w-full h-full flex items-center justify-center text-[10px] font-mono text-[var(--spa-text-muted)]">
                 COMMS
               </div>
             )}
             <span
-              className="absolute bottom-0.5 right-0.5 size-2 rounded-none animate-pulse"
+              className="absolute bottom-0.5 right-0.5 size-2"
               style={{ backgroundColor: theme.accentHex }}
             />
           </div>
@@ -158,36 +161,30 @@ export const CommsHudOverlay: React.FC<CommsHudOverlayProps> = ({
               >
                 {activeEvent.characterName || (isEnemy ? 'Hostile Commander' : 'Fleet XO')}
               </span>
-              <Badge
-                variant="outline"
-                className={`h-4 px-1.5 py-0 text-[9px] shrink-0 ${theme.badgeClass}`}
+              <span
+                className={`h-4 px-1.5 inline-flex items-center spa-chamfer-sm border font-mono text-[9px] font-bold uppercase shrink-0 ${
+                  isEnemy
+                    ? 'bg-[var(--spa-magenta-dim)] border-[var(--spa-border-magenta)] text-[#ff8ac0]'
+                    : 'bg-[var(--spa-cyan-dim)] border-[var(--spa-border-cyan)] text-[var(--spa-cyan)]'
+                }`}
               >
                 {isEnemy ? 'HOSTILE' : 'ALLY'}
-              </Badge>
+              </span>
             </div>
 
-            <p className="text-xs text-slate-100 leading-snug font-sans mt-0.5 line-clamp-2">
+            <p className="text-xs text-[var(--spa-text-primary)] leading-snug font-sans mt-0.5 line-clamp-2">
               {activeEvent.dialogueText.slice(0, visibleChars)}
             </p>
 
             <div
-              className={`mt-1 flex items-center gap-2 text-[9px] font-mono text-slate-400 ${
+              className={`mt-1 flex items-center gap-2 text-[9px] font-mono text-[var(--spa-text-muted)] ${
                 isEnemy ? 'justify-end' : 'justify-start'
               }`}
             >
               <span className="inline-flex items-end gap-0.5 h-2.5">
-                <span
-                  className="w-0.5 h-2 rounded-none animate-pulse"
-                  style={{ backgroundColor: theme.accentHex }}
-                />
-                <span
-                  className="w-0.5 h-2.5 rounded-none animate-pulse"
-                  style={{ backgroundColor: theme.accentHex, animationDelay: '120ms' }}
-                />
-                <span
-                  className="w-0.5 h-1.5 rounded-none animate-pulse"
-                  style={{ backgroundColor: theme.accentHex, animationDelay: '240ms' }}
-                />
+                <span className="w-0.5 h-2" style={{ backgroundColor: theme.accentHex }} />
+                <span className="w-0.5 h-2.5" style={{ backgroundColor: theme.accentHex }} />
+                <span className="w-0.5 h-1.5" style={{ backgroundColor: theme.accentHex }} />
               </span>
               <span className="uppercase tracking-wider">
                 {activeEvent.triggerKey.replace(/_/g, ' ')}
@@ -195,7 +192,7 @@ export const CommsHudOverlay: React.FC<CommsHudOverlayProps> = ({
             </div>
           </div>
         </div>
-      </div>
+      </TacticalFrame>
     </div>
   );
 };

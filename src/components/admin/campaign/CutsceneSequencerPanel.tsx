@@ -321,13 +321,13 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
   }, [snapshot.characters]);
 
   const inputCls =
-    'h-8 px-2.5 bg-[#040814]/95 border-white/12 focus-visible:border-cyan-400/70 text-xs text-slate-100';
+    'h-8 rounded-none px-2.5 bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] focus-visible:border-[var(--spa-cyan)] text-xs text-[var(--spa-text-primary)]';
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
       {/* Left: Cutscene List */}
-      <div className="lg:col-span-3 bg-[#070c18]/92 border border-white/12 rounded-none p-4 flex flex-col gap-3">
-        <div className="flex items-center justify-between border-b border-white/[0.08] pb-2">
+      <div className="lg:col-span-3 bg-[var(--spa-bg-surface)] border border-[var(--spa-border-subtle)] rounded-none p-4 flex flex-col gap-3">
+        <div className="flex items-center justify-between border-b border-[var(--spa-border-subtle)] pb-2">
           <h3 className="font-display text-sm font-bold uppercase tracking-wider text-amber-300">
             Cutscenes ({snapshot.cutscenes.length})
           </h3>
@@ -355,10 +355,10 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
                   setErr(null);
                 }}
                 className={cn(
-                  'p-2.5 rounded-none border text-left transition-colors cursor-pointer',
+                  'p-2.5 rounded-none border text-left transition-colors duration-75 ease-linear cursor-pointer',
                   cs.id === selectedId
-                    ? 'bg-cyan-500/14 border-cyan-400/70'
-                    : 'bg-[#040814]/80 border-white/[0.08] hover:border-white/20 hover:bg-white/[0.04]'
+                    ? 'bg-[var(--spa-cyan)]/14 border-[var(--spa-cyan)]/75'
+                    : 'bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] hover:border-[var(--spa-border-strong)] hover:bg-[var(--spa-bg-elevated)]'
                 )}
               >
                 <div className="font-display text-xs font-bold uppercase text-white truncate">
@@ -388,8 +388,8 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
 
         {draft ? (
           <>
-            <section className="bg-[#070c18]/92 border border-white/12 rounded-none p-4 flex flex-col gap-3">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] pb-2">
+            <section className="bg-[var(--spa-bg-surface)] border border-[var(--spa-border-subtle)] rounded-none p-4 flex flex-col gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--spa-border-subtle)] pb-2">
                 <h3 className="font-display text-sm font-bold uppercase tracking-wider text-cyan-300">
                   Cutscene Metadata &amp; Live Stage Preview
                 </h3>
@@ -519,8 +519,8 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
             </section>
 
             {/* Ordered Beats */}
-            <section className="bg-[#070c18]/92 border border-white/12 rounded-none p-4 flex flex-col gap-3">
-              <div className="flex items-center justify-between border-b border-white/[0.08] pb-2">
+            <section className="bg-[var(--spa-bg-surface)] border border-[var(--spa-border-subtle)] rounded-none p-4 flex flex-col gap-3">
+              <div className="flex items-center justify-between border-b border-[var(--spa-border-subtle)] pb-2">
                 <h3 className="font-display text-sm font-bold uppercase tracking-wider text-amber-300">
                   Ordered Dialogue Beats ({draft.beats.length})
                 </h3>
@@ -543,7 +543,7 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
                   return (
                     <div
                       key={idx}
-                      className="p-3.5 rounded-none bg-[#040814]/88 border border-white/12 flex flex-col gap-2.5"
+                      className="p-3.5 rounded-none bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] flex flex-col gap-2.5"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
@@ -561,7 +561,7 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
                               if (next.length === 0) return;
                               updateBeat(idx, { activeSide: next[0] as 'left' | 'right' });
                             }}
-                            className="bg-[#050a18] border border-white/15 p-0.5 gap-0.5"
+                            className="rounded-none bg-[var(--spa-bg-surface)] border border-[var(--spa-border-subtle)] p-0.5 gap-0.5"
                           >
                             <ToggleGroupItem
                               value="left"
@@ -730,7 +730,7 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
                         value={beat.dialogueText}
                         onChange={(e) => updateBeat(idx, { dialogueText: e.target.value })}
                         placeholder="Dialogue text..."
-                        className="min-h-0 p-2.5 bg-[#050a18] border-white/12 focus-visible:border-cyan-400/70 text-xs text-slate-100"
+                        className="min-h-0 rounded-none p-2.5 bg-[var(--spa-bg-surface)] border-[var(--spa-border-subtle)] focus-visible:border-[var(--spa-cyan)] text-xs text-[var(--spa-text-primary)]"
                       />
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -815,7 +815,7 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
             </section>
           </>
         ) : (
-          <div className="bg-[#070c18]/92 border border-white/12 rounded-none p-10 text-center text-xs font-mono text-slate-400">
+          <div className="bg-[var(--spa-bg-surface)] border border-[var(--spa-border-subtle)] rounded-none p-10 text-center text-xs font-mono text-slate-400">
             Select a cutscene or click + New to start sequencing.
           </div>
         )}

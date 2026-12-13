@@ -6,8 +6,8 @@ import React, { useEffect, useState } from 'react';
 import { Check, Lock, RefreshCw } from 'lucide-react';
 import { deriveWsBaseUrl } from '../../config';
 import { useServerConfig } from '../../hooks/useServerConfig';
-import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { ChamferButton, TelemetryWell } from '@/components/ui/tactical';
 import {
   Tooltip,
   TooltipContent,
@@ -45,29 +45,28 @@ export const ServerEndpointPicker: React.FC<ServerEndpointPickerProps> = ({
   if (!__ENABLE_ADMIN_TOOLS__ || isLocked) {
     return (
       <div className={`flex flex-col ${compact ? 'gap-2' : 'gap-2.5'}`}>
-        <div
-          className={`rounded-none border bg-cyan-500/12 border-cyan-400/50 text-white ${
-            compact ? 'px-2.5 py-2' : 'px-3.5 py-2.5'
-          }`}
+        <TelemetryWell
+          tone="cyan"
+          contentClassName={compact ? 'px-2.5 py-2' : 'px-3.5 py-2.5'}
         >
           <div className="flex items-center justify-between gap-2">
-            <span className="font-display text-xs font-bold uppercase tracking-wider text-cyan-200">
+            <span className="font-display text-xs font-bold uppercase tracking-wider text-[var(--spa-cyan)]">
               Live Server
             </span>
-            <span className="inline-flex items-center gap-1 text-[10px] font-mono uppercase tracking-wider text-emerald-300 shrink-0">
+            <span className="inline-flex items-center gap-1 text-[10px] font-mono uppercase tracking-wider text-[var(--spa-emerald)] shrink-0">
               <Lock className="size-3" />
               <span>Official</span>
             </span>
           </div>
-          <div className="text-[11px] font-mono text-slate-200 truncate mt-0.5">
+          <div className="text-[11px] font-mono text-[var(--spa-text-primary)] truncate mt-0.5">
             {apiBaseUrl}
           </div>
-        </div>
+        </TelemetryWell>
         <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono">
-          <span className="text-slate-400 truncate">
-            WS: <span className="text-emerald-300/90">{wsBaseUrl}</span>
+          <span className="text-[var(--spa-text-secondary)] truncate">
+            WS: <span className="text-[var(--spa-emerald)]">{wsBaseUrl}</span>
           </span>
-          <span className="text-slate-500">Locked to official server</span>
+          <span className="text-[var(--spa-text-muted)]">Locked to official server</span>
         </div>
       </div>
     );
@@ -114,21 +113,21 @@ export const ServerEndpointPicker: React.FC<ServerEndpointPickerProps> = ({
               key={preset.id}
               type="button"
               onClick={() => applyUrl(preset.apiBaseUrl)}
-              className={`text-left rounded-none border transition-all cursor-pointer ${
+              className={`text-left spa-chamfer-sm border spa-snap cursor-pointer ${
                 spanFullCompact ? 'col-span-2 ' : ''
               }${compact ? 'px-2.5 py-2' : 'px-3.5 py-2.5'} ${
                 active
-                  ? 'bg-cyan-500/16 border-cyan-400/70 text-white shadow-[0_0_16px_rgba(34,211,238,0.16)]'
-                  : 'bg-white/[0.025] border-white/[0.1] text-slate-300 hover:border-white/25'
+                  ? 'bg-[var(--spa-cyan-dim)] border-[var(--spa-cyan)] text-[var(--spa-text-primary)]'
+                  : 'spa-surface-well border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-bright)]'
               }`}
             >
               <div className="flex items-center justify-between gap-1.5">
-                <span className="font-display text-xs font-bold uppercase tracking-wider text-cyan-200">
+                <span className="font-display text-xs font-bold uppercase tracking-wider text-[var(--spa-cyan)]">
                   {preset.label}
                 </span>
-                {active && <Check className="size-3 text-emerald-300 shrink-0" />}
+                {active && <Check className="size-3 text-[var(--spa-emerald)] shrink-0" />}
               </div>
-              <div className="text-[10px] font-mono text-slate-400 truncate mt-0.5">
+              <div className="text-[10px] font-mono text-[var(--spa-text-muted)] truncate mt-0.5">
                 {preset.apiBaseUrl.replace(/^https?:\/\//, '')}
               </div>
             </button>
@@ -154,28 +153,27 @@ export const ServerEndpointPicker: React.FC<ServerEndpointPickerProps> = ({
           }}
           placeholder="https://spa.streetcode101.com"
           aria-label="Backend server URL"
-          className="flex-1 min-w-0 h-8 bg-[#040814]/90 border-white/12 text-slate-100 placeholder:text-slate-600 text-xs font-mono"
+          className="flex-1 min-w-0 h-8 spa-surface-well border-[var(--spa-border-dim)] focus-visible:border-[var(--spa-cyan)] text-[var(--spa-text-primary)] placeholder:text-[var(--spa-text-muted)] text-xs font-mono"
         />
-        <Button
+        <ChamferButton
           type="button"
-          size="default"
+          variant="primary"
+          size="sm"
           onClick={() => applyUrl(draft)}
           disabled={!dirty && !error}
-          className="h-8 px-3 bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-display text-xs font-bold uppercase tracking-wider cursor-pointer shrink-0"
+          className="shrink-0"
         >
           Apply
-        </Button>
+        </ChamferButton>
         {isCustom && (
           <Tooltip>
             <TooltipTrigger
               render={
-                <Button
+                <button
                   type="button"
-                  variant="outline"
-                  size="icon"
                   aria-label={`Reset to build default (${defaultApiBaseUrl})`}
                   onClick={handleReset}
-                  className="bg-white/[0.04] hover:bg-white/[0.1] border-white/12 text-slate-300 cursor-pointer shrink-0"
+                  className="size-8 inline-flex items-center justify-center spa-chamfer-sm bg-[rgba(8,12,22,0.88)] border border-[var(--spa-border-dim)] hover:border-[var(--spa-border-bright)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)] spa-snap cursor-pointer shrink-0"
                 />
               }
             >

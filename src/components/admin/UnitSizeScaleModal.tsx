@@ -647,16 +647,16 @@ export const UnitSizeScaleModal: React.FC<UnitSizeScaleModalProps> = ({
         if (!nextOpen) onClose();
       }}
     >
-      <DialogContent className="sm:max-w-[820px] p-4 bg-[#070c18] border-cyan-400/35 text-slate-100 gap-3">
+      <DialogContent className="sm:max-w-[820px] max-h-[92vh] overflow-y-auto p-4 bg-[var(--spa-bg-surface)] border-[var(--spa-cyan)]/45 text-[var(--spa-text-primary)] gap-3">
         <DialogHeader className="pr-8">
           <div className="flex items-center gap-2">
             {spriteThumb && (
               <img src={spriteThumb} alt="" className="size-6 object-contain shrink-0" />
             )}
-            <DialogTitle className="text-sm text-cyan-200 flex items-center gap-2">
+            <DialogTitle className="text-sm text-[var(--spa-cyan)] flex items-center gap-2">
               <span>Unit Map Scale</span>
               {unit && (
-                <span className="text-white font-semibold normal-case tracking-normal">
+                <span className="text-[var(--spa-text-primary)] font-semibold normal-case tracking-normal">
                   · {unit.displayName || formatUnitClassName(unit.unitClass)}
                 </span>
               )}
@@ -664,13 +664,13 @@ export const UnitSizeScaleModal: React.FC<UnitSizeScaleModalProps> = ({
             {unit && (
               <Badge
                 variant="outline"
-                className="h-4 px-1.5 py-0 text-[9px] font-mono bg-white/[0.05] border-white/15 text-slate-300"
+                className="h-4 rounded-none px-1.5 py-0 text-[9px] font-mono bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] text-[var(--spa-text-secondary)]"
               >
                 {unit.weightClass}W
               </Badge>
             )}
           </div>
-          <DialogDescription className="font-mono text-[10px] text-slate-400">
+          <DialogDescription className="font-mono text-[10px] text-[var(--spa-text-secondary)]">
             Scaled 1:1 to full Arena map aspect ratio ({arenaW}×{arenaH} world px). Drag the hull
             to test asteroid lanes or scroll/drag its edge handle to resize.
           </DialogDescription>
@@ -679,7 +679,7 @@ export const UnitSizeScaleModal: React.FC<UnitSizeScaleModalProps> = ({
         {/* Top Map & Comparison Toolbar */}
         <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono">
           <div className="flex items-center gap-1.5">
-            <Label className="text-[10px] uppercase text-slate-400">Reference Map</Label>
+            <Label className="text-[10px] uppercase text-[var(--spa-text-muted)]">Reference Map</Label>
             <Select
               value={selectedMap ? String(selectedMap.id) : ''}
               onValueChange={(val) => {
@@ -691,7 +691,7 @@ export const UnitSizeScaleModal: React.FC<UnitSizeScaleModalProps> = ({
               <SelectTrigger
                 size="sm"
                 aria-label="Select Reference Arena Map"
-                className="h-7 w-48 px-2 text-[11px] font-mono bg-[#040814]/95 border-white/15 text-cyan-100"
+                className="h-7 w-48 rounded-none px-2 text-[11px] font-mono bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] text-[var(--spa-cyan)]"
               >
                 <span className="truncate">
                   {loadingMaps
@@ -705,7 +705,7 @@ export const UnitSizeScaleModal: React.FC<UnitSizeScaleModalProps> = ({
                 {maps.map((m) => (
                   <SelectItem key={m.id} value={String(m.id)} className="font-mono text-[11px]">
                     <span className="truncate">{m.name}</span>
-                    <span className="ml-auto pl-2 text-[9px] text-slate-400 tabular-nums">
+                    <span className="ml-auto pl-2 text-[9px] text-[var(--spa-text-muted)] tabular-nums">
                       {m.width}×{m.height}
                     </span>
                   </SelectItem>
@@ -715,7 +715,7 @@ export const UnitSizeScaleModal: React.FC<UnitSizeScaleModalProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5">
-            <Label className="text-[10px] uppercase text-slate-400">Compare</Label>
+            <Label className="text-[10px] uppercase text-[var(--spa-text-muted)]">Compare</Label>
             <Select
               value={compareUnitClass}
               onValueChange={(val) => {
@@ -725,7 +725,7 @@ export const UnitSizeScaleModal: React.FC<UnitSizeScaleModalProps> = ({
               <SelectTrigger
                 size="sm"
                 aria-label="Select Comparison Unit"
-                className="h-7 w-44 px-2 text-[11px] font-mono bg-[#040814]/95 border-white/15 text-violet-200"
+                className="h-7 w-44 rounded-none px-2 text-[11px] font-mono bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] text-violet-200"
               >
                 <span className="truncate">
                   {compareUnit
@@ -746,7 +746,7 @@ export const UnitSizeScaleModal: React.FC<UnitSizeScaleModalProps> = ({
                     <span className="truncate">
                       {opt.displayName || formatUnitClassName(opt.unitClass)}
                     </span>
-                    <span className="ml-auto pl-2 text-[9px] text-slate-400 tabular-nums">
+                    <span className="ml-auto pl-2 text-[9px] text-[var(--spa-text-muted)] tabular-nums">
                       {Math.round(opt.unitSizePx)}px
                     </span>
                   </SelectItem>
@@ -755,7 +755,7 @@ export const UnitSizeScaleModal: React.FC<UnitSizeScaleModalProps> = ({
             </Select>
           </div>
 
-          <div className="inline-flex items-center gap-1.5 h-7 px-2 bg-[#040814]/95 border border-white/12">
+          <div className="inline-flex items-center gap-1.5 h-7 px-2 bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)]">
             <Switch
               id="unit-size-hitbox-toggle"
               size="sm"
@@ -764,7 +764,7 @@ export const UnitSizeScaleModal: React.FC<UnitSizeScaleModalProps> = ({
             />
             <Label
               htmlFor="unit-size-hitbox-toggle"
-              className="text-[10px] font-mono uppercase text-amber-300 cursor-pointer"
+              className="text-[10px] font-mono uppercase text-[var(--spa-amber)] cursor-pointer"
             >
               Hitbox
             </Label>
@@ -783,7 +783,7 @@ export const UnitSizeScaleModal: React.FC<UnitSizeScaleModalProps> = ({
                 })
               }
               aria-label="Zoom out map"
-              className="bg-[#040814]/90 border-white/15 text-slate-300 cursor-pointer"
+              className="rounded-none bg-[var(--spa-bg-well)] hover:bg-[var(--spa-bg-elevated)] border-[var(--spa-border-subtle)] text-[var(--spa-text-primary)] transition-colors duration-75 ease-linear cursor-pointer"
             >
               <ZoomOut className="size-3" />
             </Button>
@@ -795,7 +795,7 @@ export const UnitSizeScaleModal: React.FC<UnitSizeScaleModalProps> = ({
                 setZoom(1.0);
                 setPan({ x: 0, y: 0 });
               }}
-              className="h-6 px-1.5 font-mono text-[10px] bg-[#040814]/90 border-white/15 text-slate-200 tabular-nums cursor-pointer"
+              className="h-6 rounded-none px-1.5 font-mono text-[10px] bg-[var(--spa-bg-well)] hover:bg-[var(--spa-bg-elevated)] border-[var(--spa-border-subtle)] text-[var(--spa-text-primary)] tabular-nums transition-colors duration-75 ease-linear cursor-pointer"
             >
               <Maximize2 className="size-2.5" />
               <span>{Math.round(zoom * 100)}%</span>
@@ -808,7 +808,7 @@ export const UnitSizeScaleModal: React.FC<UnitSizeScaleModalProps> = ({
                 setZoom((z) => Math.min(MAX_ZOOM, Number((z * 1.25).toFixed(2))))
               }
               aria-label="Zoom in map"
-              className="bg-[#040814]/90 border-white/15 text-slate-300 cursor-pointer"
+              className="rounded-none bg-[var(--spa-bg-well)] hover:bg-[var(--spa-bg-elevated)] border-[var(--spa-border-subtle)] text-[var(--spa-text-primary)] transition-colors duration-75 ease-linear cursor-pointer"
             >
               <ZoomIn className="size-3" />
             </Button>
@@ -816,7 +816,7 @@ export const UnitSizeScaleModal: React.FC<UnitSizeScaleModalProps> = ({
         </div>
 
         {/* Full-Map Aspect-Ratio Scaled Preview Canvas */}
-        <div className="w-full bg-[#03060f] border border-white/12 p-1.5">
+        <div className="w-full bg-[var(--spa-bg-void)] border border-[var(--spa-border-subtle)] p-1.5">
           <div
             ref={setContainerEl}
             className="relative w-full h-[360px] sm:h-[410px] max-h-[48vh] min-h-[240px] overflow-hidden"
@@ -831,7 +831,7 @@ export const UnitSizeScaleModal: React.FC<UnitSizeScaleModalProps> = ({
               className={cn('block w-full h-full select-none', cursorClass)}
             />
 
-            <div className="pointer-events-none absolute bottom-1.5 left-2 px-2 py-0.5 bg-[#040814]/85 border border-white/10 text-[9px] font-mono text-slate-400">
+            <div className="pointer-events-none absolute bottom-1.5 left-2 px-2 py-0.5 bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] text-[9px] font-mono text-[var(--spa-text-secondary)]">
               Drag hull to test gaps · Scroll on hull or drag edge handle to resize · Scroll map to
               zoom
             </div>
@@ -840,7 +840,7 @@ export const UnitSizeScaleModal: React.FC<UnitSizeScaleModalProps> = ({
               type="button"
               onClick={() => setUnitPos({ x: arenaW * 0.5, y: arenaH * 0.5 })}
               title="Center unit on map"
-              className="absolute bottom-1.5 right-2 inline-flex items-center gap-1 px-1.5 py-0.5 bg-[#040814]/90 hover:bg-cyan-500/20 border border-white/15 text-[9px] font-mono text-slate-300 hover:text-cyan-200 cursor-pointer"
+              className="absolute bottom-1.5 right-2 inline-flex items-center gap-1 px-1.5 py-0.5 bg-[var(--spa-bg-well)] hover:bg-[var(--spa-cyan)]/20 border border-[var(--spa-border-subtle)] text-[9px] font-mono text-[var(--spa-text-secondary)] hover:text-[var(--spa-cyan)] transition-colors duration-75 ease-linear cursor-pointer"
             >
               <Crosshair className="size-2.5" />
               <span>Center</span>
@@ -849,7 +849,7 @@ export const UnitSizeScaleModal: React.FC<UnitSizeScaleModalProps> = ({
         </div>
 
         {/* Size Slider + Direct Pixel Controls + Ratio Readout */}
-        <div className="flex flex-col gap-2.5 p-3 bg-[#040814]/90 border border-white/[0.08]">
+        <div className="flex flex-col gap-2.5 p-3 bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)]">
           <div className="flex flex-wrap items-center gap-3">
             <div className="flex items-center gap-1.5 shrink-0">
               <Button
@@ -858,7 +858,7 @@ export const UnitSizeScaleModal: React.FC<UnitSizeScaleModalProps> = ({
                 variant="outline"
                 onClick={() => setDraftPx((p) => clampArenaUnitSizePx(p - 2))}
                 aria-label="Decrease unit size by 2px"
-                className="bg-white/[0.04] border-white/15 text-slate-200 cursor-pointer"
+                className="rounded-none bg-[var(--spa-bg-surface)] hover:bg-[var(--spa-bg-elevated)] border-[var(--spa-border-subtle)] text-[var(--spa-text-primary)] cursor-pointer"
               >
                 <Minus className="size-3" />
               </Button>
@@ -871,9 +871,9 @@ export const UnitSizeScaleModal: React.FC<UnitSizeScaleModalProps> = ({
                   value={draftPx}
                   onChange={(e) => setDraftPx(clampArenaUnitSizePx(Number(e.target.value)))}
                   aria-label="Unit size in pixels"
-                  className="h-7 w-20 pr-7 px-2 bg-[#060c1b] border-cyan-400/40 text-cyan-200 font-mono text-xs font-bold tabular-nums"
+                  className="h-7 w-20 rounded-none pr-7 px-2 bg-[var(--spa-bg-surface)] border-[var(--spa-cyan)]/45 text-[var(--spa-cyan)] font-mono text-xs font-bold tabular-nums"
                 />
-                <span className="pointer-events-none absolute right-2 text-[10px] font-mono text-slate-400">
+                <span className="pointer-events-none absolute right-2 text-[10px] font-mono text-[var(--spa-text-muted)]">
                   px
                 </span>
               </div>
@@ -883,7 +883,7 @@ export const UnitSizeScaleModal: React.FC<UnitSizeScaleModalProps> = ({
                 variant="outline"
                 onClick={() => setDraftPx((p) => clampArenaUnitSizePx(p + 2))}
                 aria-label="Increase unit size by 2px"
-                className="bg-white/[0.04] border-white/15 text-slate-200 cursor-pointer"
+                className="rounded-none bg-[var(--spa-bg-surface)] hover:bg-[var(--spa-bg-elevated)] border-[var(--spa-border-subtle)] text-[var(--spa-text-primary)] cursor-pointer"
               >
                 <Plus className="size-3" />
               </Button>
@@ -908,29 +908,29 @@ export const UnitSizeScaleModal: React.FC<UnitSizeScaleModalProps> = ({
               size="xs"
               variant="outline"
               onClick={() => setDraftPx(baseDefaultPx)}
-              className="h-7 px-2 font-mono text-[10px] bg-white/[0.04] hover:bg-white/[0.1] border-white/12 text-slate-300 cursor-pointer shrink-0"
+              className="h-7 rounded-none px-2 font-mono text-[10px] bg-[var(--spa-bg-surface)] hover:bg-[var(--spa-bg-elevated)] border-[var(--spa-border-subtle)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)] transition-colors duration-75 ease-linear cursor-pointer shrink-0"
             >
               <RotateCcw className="size-3" />
               <span>Default ({baseDefaultPx}px)</span>
             </Button>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono text-slate-400 pt-1 border-t border-white/[0.06] tabular-nums">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono text-[var(--spa-text-secondary)] pt-1 border-t border-[var(--spa-border-subtle)] tabular-nums">
             <div className="flex flex-wrap items-center gap-3">
               <span>
-                Diameter: <strong className="text-cyan-300">{draftPx} px</strong>
+                Diameter: <strong className="text-[var(--spa-cyan)]">{draftPx} px</strong>
               </span>
               <span>
-                Hitbox Radius: <strong className="text-amber-300">{hitboxRadius} px</strong>
+                Hitbox Radius: <strong className="text-[var(--spa-amber)]">{hitboxRadius} px</strong>
               </span>
               <span>
                 Map Ratio:{' '}
-                <strong className="text-slate-200">
+                <strong className="text-[var(--spa-text-primary)]">
                   {widthPct}% W · {heightPct}% H
                 </strong>
               </span>
             </div>
-            <span className="text-slate-500">
+            <span className="text-[var(--spa-text-muted)]">
               Range: {MIN_SPA_UNIT_SIZE_PX}–{MAX_SPA_UNIT_SIZE_PX} px
             </span>
           </div>
@@ -942,7 +942,7 @@ export const UnitSizeScaleModal: React.FC<UnitSizeScaleModalProps> = ({
             size="sm"
             variant="outline"
             onClick={onClose}
-            className="h-8 px-3 font-mono text-[11px] uppercase bg-white/[0.04] border-white/15 text-slate-300 cursor-pointer"
+            className="h-8 rounded-none px-3 font-mono text-[11px] uppercase bg-[var(--spa-bg-well)] hover:bg-[var(--spa-bg-elevated)] border-[var(--spa-border-subtle)] text-[var(--spa-text-secondary)] cursor-pointer"
           >
             Cancel
           </Button>
@@ -955,7 +955,7 @@ export const UnitSizeScaleModal: React.FC<UnitSizeScaleModalProps> = ({
               onApply(draftPx);
               onClose();
             }}
-            className="h-8 px-3.5 font-display font-bold text-[11px] uppercase tracking-wider bg-cyan-500/18 hover:bg-cyan-500/30 border-cyan-400/45 text-cyan-200 cursor-pointer"
+            className="h-8 rounded-none px-3.5 font-display font-bold text-[11px] uppercase tracking-wider bg-[var(--spa-cyan)]/18 hover:bg-[var(--spa-cyan)]/30 border-[var(--spa-cyan)]/50 text-[var(--spa-cyan)] transition-colors duration-75 ease-linear cursor-pointer"
           >
             Apply to Draft
           </Button>
@@ -968,7 +968,7 @@ export const UnitSizeScaleModal: React.FC<UnitSizeScaleModalProps> = ({
                 await onApplyAndSave(draftPx);
                 onClose();
               }}
-              className="h-8 px-4 font-display font-bold text-[11px] uppercase tracking-wider bg-cyan-400 hover:bg-cyan-300 text-slate-950 cursor-pointer"
+              className="h-8 rounded-none px-4 font-display font-bold text-[11px] uppercase tracking-wider bg-[var(--spa-cyan)] hover:bg-[var(--spa-cyan-hi)] text-slate-950 transition-colors duration-75 ease-linear cursor-pointer"
             >
               <Save className="size-3.5" />
               <span>{saving ? 'Saving...' : 'Apply & Save'}</span>

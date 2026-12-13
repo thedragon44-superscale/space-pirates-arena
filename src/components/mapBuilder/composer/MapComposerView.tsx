@@ -404,7 +404,7 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
   };
 
   return (
-    <div className="flex-1 min-h-0 w-full flex flex-col bg-[#03060c] overflow-hidden relative">
+    <div className="flex-1 min-h-0 w-full flex flex-col bg-[var(--spa-bg-void)] overflow-hidden relative">
       <MapComposerCanvas
         hasActiveMap={hasActiveMap}
         editingMapId={editingMapId}

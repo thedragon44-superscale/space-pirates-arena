@@ -50,7 +50,13 @@ import {
   SelectTrigger,
 } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import {
+  ChamferButton,
+  TacticalKeycap,
+  TacticalTabBar,
+  TelemetryWell,
+  type TacticalTabItem,
+} from '@/components/ui/tactical';
 import {
   Tooltip,
   TooltipContent,
@@ -162,7 +168,7 @@ const ConfigSwitchRow: React.FC<ConfigSwitchRowProps> = ({
     <div
       data-config-field={fieldId}
       className={cn(
-        'inline-flex items-center gap-2 px-2.5 py-1.5 bg-[#040814]/88 border border-white/[0.08] transition-all',
+        'inline-flex items-center gap-2 px-2.5 py-1.5 spa-surface-well spa-chamfer-sm spa-snap',
         highlightClass
       )}
     >
@@ -204,7 +210,7 @@ const SharpSelect: React.FC<SharpSelectProps> = ({
         size="sm"
         aria-label={ariaLabel}
         className={cn(
-          'h-7 w-full px-2 text-[11px] font-mono bg-[#040814]/95 border-white/12 text-slate-100 hover:border-cyan-400/50',
+          'h-7 w-full px-2 text-[11px] font-mono spa-surface-well border-[var(--spa-border-dim)] text-[var(--spa-text-primary)] hover:border-[var(--spa-border-cyan)]',
           triggerClassName
         )}
       >
@@ -557,133 +563,120 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
   }
 
   const numCls =
-    'h-7 px-2 bg-[#040814]/95 border-white/12 focus-visible:border-cyan-400/70 text-slate-100 font-mono text-[11px] tabular-nums';
+    'h-7 px-2 spa-surface-well border-[var(--spa-border-dim)] focus-visible:border-[var(--spa-cyan)] text-[var(--spa-text-primary)] spa-tabular text-[11px]';
 
-  const tabs: Array<{ id: AdminConfigTab; label: string; count?: number; icon: React.ReactNode }> =
-    [
-      {
-        id: 'rulesets',
-        label: 'Rulesets & Tuning',
-        count: spaAdminConfig?.rulesets.length,
-        icon: <SlidersHorizontal className="size-3.5" />,
-      },
-      {
-        id: 'resources',
-        label: 'Resources',
-        count: resourcesSorted.length,
-        icon: <Layers className="size-3.5" />,
-      },
-      {
-        id: 'units',
-        label: 'Units Roster',
-        count: enabledUnitCount,
-        icon: <Shield className="size-3.5" />,
-      },
-      {
-        id: 'spawn-pools',
-        label: 'Map Spawn Pools',
-        count: arenaMaps.length,
-        icon: <Orbit className="size-3.5" />,
-      },
-      {
-        id: 'lore-ai',
-        label: 'Lore & AI Commanders',
-        icon: <Crown className="size-3.5" />,
-      },
-    ];
+  const tabs: readonly TacticalTabItem<AdminConfigTab>[] = [
+    {
+      id: 'rulesets',
+      label: 'Rulesets & Tuning',
+      badge: spaAdminConfig?.rulesets.length,
+      icon: <SlidersHorizontal className="size-3.5" />,
+      accent: 'amber',
+    },
+    {
+      id: 'resources',
+      label: 'Resources',
+      badge: resourcesSorted.length,
+      icon: <Layers className="size-3.5" />,
+      accent: 'amber',
+    },
+    {
+      id: 'units',
+      label: 'Units Roster',
+      badge: enabledUnitCount,
+      icon: <Shield className="size-3.5" />,
+      accent: 'amber',
+    },
+    {
+      id: 'spawn-pools',
+      label: 'Map Spawn Pools',
+      badge: arenaMaps.length,
+      icon: <Orbit className="size-3.5" />,
+      accent: 'amber',
+    },
+    {
+      id: 'lore-ai',
+      label: 'Lore & AI Commanders',
+      icon: <Crown className="size-3.5" />,
+      accent: 'amber',
+    },
+  ];
 
   return (
     <TooltipProvider delay={150}>
-      <div className="relative h-full w-full bg-[#050811] text-slate-100 flex flex-col overflow-hidden select-none">
+      <div className="relative h-full w-full bg-transparent text-[var(--spa-text-primary)] flex flex-col overflow-hidden select-none">
         <MenuSpaceBackdrop accentTint="amber" />
 
-        {/* Combined Workbench Tab & Action Bar */}
-        <div className="relative z-10 shrink-0 px-5 py-2 bg-[#070b15]/94 border-b border-white/[0.1]">
-          <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
-            <Tabs
+        {/* Combined Bulkhead Workbench Tab & Action Bar */}
+        <div className="relative z-10 shrink-0 px-5 pt-2 spa-surface-bulkhead border-x-0 border-t-0 border-b border-[rgba(255,157,0,0.28)]">
+          <div className="max-w-7xl mx-auto flex flex-wrap items-end justify-between gap-3">
+            <TacticalTabBar
+              items={tabs}
               value={activeTab}
-              onValueChange={(val) => setActiveTab(val as AdminConfigTab)}
-            >
-              <TabsList className="h-auto bg-transparent border-0 p-0 flex-wrap gap-1.5 justify-start">
-                {tabs.map((t) => (
-                  <TabsTrigger
-                    key={t.id}
-                    value={t.id}
-                    className="h-8 px-3 font-display text-xs font-bold uppercase tracking-[0.09em] border border-white/[0.1] bg-[#040814]/85 text-slate-400 hover:text-white data-active:bg-amber-400/18 data-active:border-amber-400/75 data-active:text-amber-200"
-                  >
-                    {t.icon}
-                    <span>{t.label}</span>
-                    {t.count !== undefined && (
-                      <Badge
-                        variant="outline"
-                        className="h-4 px-1 py-0 bg-black/45 border-white/10 text-[9px] text-slate-300"
-                      >
-                        {t.count}
-                      </Badge>
-                    )}
-                  </TabsTrigger>
-                ))}
-              </TabsList>
-            </Tabs>
+              onChange={setActiveTab}
+              size="sm"
+              className="border-b-0"
+            />
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-2 pb-1.5 shrink-0">
               {spaAdminConfig && (
-                <Badge
-                  variant="outline"
-                  className="hidden xl:inline-flex h-7 px-2 bg-emerald-500/10 border-emerald-400/30 text-emerald-200 text-[10px] font-mono normal-case"
+                <TelemetryWell
+                  tone="emerald"
+                  compact
+                  className="hidden xl:inline-flex"
+                  contentClassName="h-7 px-2.5 py-0 flex items-center text-[10px] text-[var(--spa-emerald)]"
                 >
                   Active: {spaAdminConfig.ruleset.name}
-                </Badge>
+                </TelemetryWell>
               )}
 
               <Tooltip>
                 <TooltipTrigger
                   render={
-                    <Button
+                    <ChamferButton
                       type="button"
-                      variant="outline"
-                      size="sm"
+                      variant="telemetry"
+                      size="xs"
                       onClick={() => openSearch('all')}
-                      className="bg-amber-500/14 hover:bg-amber-500/24 border-amber-400/45 text-amber-200 hover:text-amber-100 text-xs font-mono cursor-pointer"
+                      className="h-7"
                     />
                   }
                 >
-                  <Search className="size-3.5" />
+                  <Search className="size-3 text-[var(--spa-amber-hot)]" />
                   <span className="hidden sm:inline">Search Config</span>
-                  <Badge
-                    variant="outline"
-                    className="hidden md:inline-flex h-4 px-1 py-0 bg-black/45 border-amber-400/35 text-amber-300 text-[9px]"
-                  >
-                    Ctrl+K
-                  </Badge>
+                  <TacticalKeycap
+                    hotkey="Ctrl+K"
+                    size="xs"
+                    className="hidden md:inline-flex ml-0.5"
+                  />
                 </TooltipTrigger>
                 <TooltipContent side="bottom" className="font-mono text-[10px]">
                   Search all SPA Admin variables &amp; jump to any field (Ctrl+K)
                 </TooltipContent>
               </Tooltip>
 
-              <Button
+              <ChamferButton
                 type="button"
-                variant="outline"
-                size="sm"
+                variant="telemetry"
+                size="xs"
                 disabled={!previewConfig}
                 onClick={() => setRulesPreviewOpen(true)}
-                className="bg-cyan-500/14 hover:bg-cyan-500/24 border-cyan-400/40 text-cyan-200 hover:text-cyan-100 text-xs font-semibold cursor-pointer"
+                className="h-7"
               >
-                <BookOpen className="size-3.5" />
+                <BookOpen className="size-3 text-[var(--spa-cyan)]" />
                 <span className="hidden sm:inline">Field Manual</span>
-              </Button>
+              </ChamferButton>
 
-              <Button
+              <ChamferButton
                 type="button"
-                variant="outline"
-                size="sm"
+                variant="ghost"
+                size="xs"
                 onClick={refreshConfig}
-                className="bg-white/[0.04] hover:bg-white/[0.1] border-white/[0.12] text-slate-200 hover:text-white text-xs font-semibold cursor-pointer"
+                className="h-7 bg-[var(--spa-border-dim)]"
               >
-                <RefreshCw className={`size-3.5 ${loading ? 'animate-spin' : ''}`} />
+                <RefreshCw className={`size-3 ${loading ? 'animate-spin' : ''}`} />
                 <span className="hidden sm:inline">Refresh</span>
-              </Button>
+              </ChamferButton>
             </div>
           </div>
         </div>
@@ -692,8 +685,10 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
         {activeTab === 'units' && spaAdminConfig ? (
           <div className="relative z-10 flex-1 min-h-0 w-full flex flex-col overflow-hidden">
             {error && (
-              <div className="shrink-0 mx-4 mt-3 p-3 rounded-none bg-rose-500/12 border border-rose-400/45 text-rose-200 text-xs font-mono">
-                {error}
+              <div className="shrink-0 mx-4 mt-3">
+                <TelemetryWell tone="danger" contentClassName="p-3 text-[#ffb4c2] text-xs">
+                  {error}
+                </TelemetryWell>
               </div>
             )}
             <div className="flex-1 min-h-0 w-full flex flex-col overflow-hidden">
@@ -710,11 +705,11 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
           </div>
         ) : (
         <ScrollArea className="relative z-10 flex-1 min-h-0">
-          <main className="max-w-7xl mx-auto w-full px-5 py-5 flex flex-col gap-4 animate-menu-in">
+          <main className="max-w-7xl mx-auto w-full px-5 py-5 flex flex-col gap-4">
             {error && (
-              <div className="p-3 rounded-none bg-rose-500/12 border border-rose-400/45 text-rose-200 text-xs font-mono">
+              <TelemetryWell tone="danger" contentClassName="p-3 text-[#ffb4c2] text-xs">
                 {error}
-              </div>
+              </TelemetryWell>
             )}
 
             {!spaAdminConfig ? (
@@ -729,7 +724,7 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                 {activeTab === 'rulesets' && rulesetDraft && (
                   <div className="flex flex-col gap-4">
                     {/* Profile Selector & Actions Bar */}
-                    <section className="bg-[#070c18]/94 border border-white/15 rounded-none p-4 flex flex-wrap items-end gap-3 shadow-[0_14px_38px_rgba(0,0,0,0.55)]">
+                    <section className="spa-surface-telemetry spa-chamfer-sm p-4 flex flex-wrap items-end gap-3">
                       <ConfigFieldBox
                         fieldId="rulesetId"
                         label="Ruleset Profile"
@@ -859,7 +854,7 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                     </section>
 
                     {/* 1.1 Core Economy, Victory & Base Rules */}
-                    <section className="bg-[#070c18]/92 border border-white/12 rounded-none p-4 flex flex-col gap-3">
+                    <section className="spa-surface-telemetry spa-chamfer-sm p-4 flex flex-col gap-3">
                       <h3 className="font-display text-sm font-bold uppercase tracking-wider text-cyan-300 border-b border-white/[0.08] pb-2">
                         1. Economy, Pacing, Victory Conditions &amp; Command Base
                       </h3>
@@ -1279,7 +1274,7 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                     </section>
 
                     {/* 1.2 Rematch Lifecycle & Default Arena Map */}
-                    <section className="bg-[#070c18]/92 border border-white/12 rounded-none p-4 flex flex-col gap-3">
+                    <section className="spa-surface-telemetry spa-chamfer-sm p-4 flex flex-col gap-3">
                       <h3 className="font-display text-sm font-bold uppercase tracking-wider text-amber-300 border-b border-white/[0.08] pb-2">
                         2. Rematch Loop &amp; Lobby Defaults
                       </h3>
@@ -1367,7 +1362,7 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                     </section>
 
                     {/* 1.3 Deep Simulation & AI Tuning (JSONB) */}
-                    <section className="bg-[#070c18]/92 border border-white/12 rounded-none p-4 flex flex-col gap-3">
+                    <section className="spa-surface-telemetry spa-chamfer-sm p-4 flex flex-col gap-3">
                       <div className="flex items-center justify-between border-b border-white/[0.08] pb-2">
                         <h3 className="font-display text-sm font-bold uppercase tracking-wider text-emerald-300">
                           3. Simulation, Support, Cryo &amp; AI Scaling Tuning
@@ -1694,7 +1689,7 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
 
                 {/* TAB 2: RESOURCES (ALL COLUMNS + ALLOWED ARCHETYPES) */}
                 {activeTab === 'resources' && (
-                  <section className="bg-[#070c18]/92 border border-white/12 rounded-none p-4 flex flex-col gap-3">
+                  <section className="spa-surface-telemetry spa-chamfer-sm p-4 flex flex-col gap-3">
                     <div className="flex items-center justify-between border-b border-white/[0.08] pb-2">
                       <h3 className="font-display text-sm font-bold uppercase tracking-wider text-sky-300">
                         5-Tier Dollar Resource Hierarchy ({resourcesSorted.length})
@@ -1955,14 +1950,14 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
 
                 {/* TAB 4: PER-MAP FLOATING SPAWN POOLS */}
                 {activeTab === 'spawn-pools' && (
-                  <section className="bg-[#070c18]/92 border border-white/12 rounded-none p-4">
+                  <section className="spa-surface-telemetry spa-chamfer-sm p-4">
                     <SpacePiratesArenaMapPoolPanel onChanged={() => void refreshConfig()} />
                   </section>
                 )}
 
                 {/* TAB 5: LORE & AI NAVAL COMMANDERS */}
                 {activeTab === 'lore-ai' && (
-                  <section className="bg-[#070c18]/92 border border-white/12 rounded-none p-4">
+                  <section className="spa-surface-telemetry spa-chamfer-sm p-4">
                     <SpacePiratesArenaLoreAIEditor
                       units={spaAdminConfig.units}
                       squadCostMultiplier={spaAdminConfig.ruleset.squadCostMultiplier}

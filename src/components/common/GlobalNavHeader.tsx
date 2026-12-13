@@ -1,5 +1,5 @@
 // src/components/common/GlobalNavHeader.tsx
-// Unified fixed-height shell navigation bar shared across all non-match viewports.
+// Unified fixed-height bulkhead command strip shared across all non-match viewports.
 import React from 'react';
 import {
   Activity,
@@ -10,12 +10,11 @@ import {
   SlidersHorizontal,
   Swords,
 } from 'lucide-react';
-import spaIcon from '../../assets/spa_icon_128.png';
 import { useDiagnosticsModalStore } from '../../services/diagnosticsCollector';
+import spaIcon from '../../assets/spa_icon_128.png';
 import { isHouseAdminRole, type PlayerSession } from '../../services/walletService';
 import { cn } from '@/lib/utils';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
+import { SpaTitleLockup } from '@/components/ui/tactical';
 import {
   Tooltip,
   TooltipContent,
@@ -56,32 +55,35 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
 
   return (
     <TooltipProvider delay={150}>
-      <header className="relative z-30 h-11 shrink-0 bg-[#070b15] border-b border-white/[0.1] shadow-sm px-3 sm:px-4 flex items-center justify-between gap-3 select-none">
-        {/* Subtle top-edge tactical accent hairline */}
-        <div className="pointer-events-none absolute top-0 left-0 right-0 h-[1px] bg-gradient-to-r from-emerald-400/50 via-cyan-400/30 to-amber-400/35" />
+      <header className="relative z-30 h-12 shrink-0 spa-surface-bulkhead border-x-0 border-t-0 border-b border-[rgba(0,229,255,0.26)] px-3 sm:px-4 flex items-center justify-between gap-3 select-none">
+        {/* Specular top-edge cyan/magenta/amber tactical hairline */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute top-0 left-0 right-0 h-[1px] bg-[linear-gradient(90deg,rgba(0,229,255,0.55)_0%,rgba(255,42,133,0.35)_52%,rgba(255,157,0,0.55)_100%)]"
+        />
 
-        {/* Left Zone: Home Anchor + Dynamic Submode Tag */}
-        <div className="flex items-center gap-2 min-w-0 flex-1">
+        {/* Left Zone: Home Lockup Anchor + Dynamic Submode Breadcrumb */}
+        <div className="flex items-center gap-2.5 min-w-0 flex-1">
           <Tooltip>
             <TooltipTrigger
               render={
                 <button
                   type="button"
                   onClick={onNavigateHome}
-                  className="group inline-flex items-center gap-2 h-7 px-2 -ml-1 rounded-none hover:bg-white/[0.06] border border-transparent hover:border-white/[0.1] transition cursor-pointer shrink-0"
+                  className="group inline-flex items-center gap-2 h-8 px-2 -ml-1 spa-chamfer-sm border border-transparent hover:border-[var(--spa-border-cyan)] hover:bg-[rgba(0,229,255,0.08)] spa-snap cursor-pointer shrink-0"
                 />
               }
             >
               <img
                 src={spaIcon}
                 alt="Space Pirate's Arena"
-                className="size-5 object-contain shrink-0"
+                className="size-6 object-contain shrink-0"
                 draggable={false}
               />
-              <span className="font-display text-sm font-bold uppercase tracking-[0.12em] text-white group-hover:text-cyan-200 transition-colors hidden sm:inline whitespace-nowrap">
-                Space Pirate&apos;s Arena
+              <span className="hidden sm:inline-flex">
+                <SpaTitleLockup mode="compact" />
               </span>
-              <span className="font-display text-sm font-bold uppercase tracking-[0.14em] text-white group-hover:text-cyan-200 transition-colors sm:hidden">
+              <span className="sm:hidden spa-logo-badge spa-chamfer-sm px-2 py-0.5 text-[11px] leading-none">
                 SPA
               </span>
             </TooltipTrigger>
@@ -91,31 +93,37 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
           </Tooltip>
 
           {submodeTag && (
-            <div className="flex items-center gap-1.5 min-w-0">
-              <span className="text-slate-600 font-mono text-xs select-none">/</span>
-              <span className="text-[11px] font-mono font-semibold uppercase tracking-[0.12em] text-cyan-300/90 truncate">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="text-[var(--spa-text-muted)] font-mono text-xs select-none">/</span>
+              <span className="spa-surface-well spa-chamfer-sm px-2 py-0.5 text-[10px] font-mono font-semibold uppercase tracking-[0.14em] text-[var(--spa-cyan)] truncate">
                 {submodeTag}
               </span>
             </div>
           )}
         </div>
 
-        {/* Center Zone: Player-Accessible Modes Only (Arena / Campaign) */}
+        {/* Center Zone: Interlocking Chamfered Primary Game Mode Tabs */}
         <nav
           aria-label="Primary Game Modes"
-          className="flex items-center bg-[#040814]/95 border border-white/[0.12] p-0.5 shrink-0"
+          className="flex items-end gap-1 h-full pt-1.5 shrink-0"
         >
           <button
             type="button"
             onClick={onSelectArena}
             aria-current={activeMode === 'arena' ? 'page' : undefined}
             className={cn(
-              'h-7 px-3 sm:px-3.5 inline-flex items-center gap-1.5 font-display text-xs font-bold uppercase tracking-[0.1em] transition cursor-pointer',
+              'relative h-full px-3.5 sm:px-4 inline-flex items-center gap-1.5 spa-chamfer-tab font-display text-[11px] font-bold uppercase tracking-[0.13em] spa-snap cursor-pointer',
               activeMode === 'arena'
-                ? 'bg-emerald-400/20 text-emerald-200 border border-emerald-400/55 shadow-[0_0_12px_rgba(52,211,153,0.18)]'
-                : 'border border-transparent text-slate-400 hover:text-white hover:bg-white/[0.04]'
+                ? 'bg-[rgba(0,229,255,0.14)] text-[var(--spa-cyan)] border border-[var(--spa-border-cyan)] border-b-0'
+                : 'bg-[rgba(5,8,15,0.72)] text-[var(--spa-text-secondary)] border border-[var(--spa-border-dim)] border-b-0 hover:text-[var(--spa-text-primary)] hover:bg-[rgba(16,23,38,0.92)]'
             )}
           >
+            {activeMode === 'arena' && (
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] bg-[var(--spa-cyan)]"
+              />
+            )}
             <Swords className="size-3.5" />
             <span>Arena</span>
           </button>
@@ -125,33 +133,36 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
             onClick={onSelectCampaign}
             aria-current={activeMode === 'campaign' ? 'page' : undefined}
             className={cn(
-              'h-7 px-3 sm:px-3.5 inline-flex items-center gap-1.5 font-display text-xs font-bold uppercase tracking-[0.1em] transition cursor-pointer',
+              'relative h-full px-3.5 sm:px-4 inline-flex items-center gap-1.5 spa-chamfer-tab font-display text-[11px] font-bold uppercase tracking-[0.13em] spa-snap cursor-pointer',
               activeMode === 'campaign'
-                ? 'bg-cyan-400/20 text-cyan-200 border border-cyan-400/55 shadow-[0_0_12px_rgba(34,211,238,0.18)]'
-                : 'border border-transparent text-slate-400 hover:text-white hover:bg-white/[0.04]'
+                ? 'bg-[rgba(0,229,255,0.14)] text-[var(--spa-cyan)] border border-[var(--spa-border-cyan)] border-b-0'
+                : 'bg-[rgba(5,8,15,0.72)] text-[var(--spa-text-secondary)] border border-[var(--spa-border-dim)] border-b-0 hover:text-[var(--spa-text-primary)] hover:bg-[rgba(16,23,38,0.92)]'
             )}
           >
+            {activeMode === 'campaign' && (
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] bg-[var(--spa-cyan)]"
+              />
+            )}
             <BookOpen className="size-3.5" />
             <span>Campaign</span>
           </button>
         </nav>
 
-        {/* Right Zone: Identity Chip & Global Utilities */}
+        {/* Right Zone: Identity Telemetry Well & Global Utilities */}
         <div className="flex items-center justify-end gap-1.5 min-w-0 flex-1">
-          {/* Static Username + Admin Pill */}
-          <div className="hidden md:flex items-center gap-1.5 h-7 px-2.5 rounded-none bg-white/[0.03] border border-white/[0.1] max-w-[200px]">
-            <span className="size-1.5 rounded-none bg-cyan-400 shadow-[0_0_6px_rgba(34,211,238,0.8)] shrink-0" />
-            <span className="text-[11px] font-semibold text-slate-100 truncate">
+          {/* Static Username + Riveted Admin Chip */}
+          <div className="hidden md:flex items-center gap-2 h-8 px-2.5 spa-surface-well spa-chamfer-sm max-w-[220px]">
+            <span className="size-1.5 bg-[var(--spa-cyan)] shrink-0" />
+            <span className="text-[11px] font-mono font-semibold text-[var(--spa-text-primary)] truncate">
               {player.username}
             </span>
             {isAdmin && (
-              <Badge
-                variant="outline"
-                className="h-4 px-1.5 py-0 bg-amber-500/15 border-amber-400/40 text-amber-300 text-[9px] font-bold shrink-0"
-              >
+              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 spa-chamfer-sm bg-[rgba(255,157,0,0.18)] border border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)] font-display text-[9px] font-bold uppercase tracking-[0.12em] leading-none shrink-0">
                 <Crown className="size-2.5" />
                 <span>Admin</span>
-              </Badge>
+              </span>
             )}
           </div>
 
@@ -159,17 +170,15 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
           <Tooltip>
             <TooltipTrigger
               render={
-                <Button
+                <button
                   type="button"
-                  variant="outline"
-                  size="icon-sm"
                   aria-label="Diagnostic Telemetry"
                   onClick={toggleDiagnostics}
                   className={cn(
-                    'size-7 cursor-pointer',
+                    'size-8 inline-flex items-center justify-center spa-chamfer-sm border spa-snap cursor-pointer',
                     diagnosticsOpen
-                      ? 'bg-cyan-500/22 hover:bg-cyan-500/30 border-cyan-400/60 text-cyan-200 shadow-[0_0_12px_rgba(34,211,238,0.2)]'
-                      : 'bg-white/[0.04] hover:bg-cyan-500/18 border-white/[0.12] hover:border-cyan-400/45 text-slate-300 hover:text-cyan-200'
+                      ? 'bg-[rgba(0,229,255,0.2)] border-[var(--spa-cyan)] text-[var(--spa-cyan)]'
+                      : 'bg-[rgba(8,12,22,0.86)] border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-cyan)] hover:bg-[var(--spa-cyan-dim)] hover:text-[var(--spa-cyan)]'
                   )}
                 />
               }
@@ -185,17 +194,15 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
           <Tooltip>
             <TooltipTrigger
               render={
-                <Button
+                <button
                   type="button"
-                  variant="outline"
-                  size="icon-sm"
                   aria-label="Developer Tuning"
                   onClick={onOpenSettings}
                   className={cn(
-                    'size-7 cursor-pointer',
+                    'size-8 inline-flex items-center justify-center spa-chamfer-sm border spa-snap cursor-pointer',
                     isSettingsActive
-                      ? 'bg-amber-500/20 hover:bg-amber-500/30 border-amber-400/55 text-amber-200'
-                      : 'bg-white/[0.04] hover:bg-white/[0.1] border-white/[0.12] text-slate-300 hover:text-white'
+                      ? 'bg-[rgba(255,157,0,0.2)] border-[var(--spa-amber)] text-[var(--spa-amber-hot)]'
+                      : 'bg-[rgba(8,12,22,0.86)] border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-bright)] hover:bg-[rgba(16,23,38,0.92)] hover:text-[var(--spa-text-primary)]'
                   )}
                 />
               }
@@ -211,13 +218,11 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
           <Tooltip>
             <TooltipTrigger
               render={
-                <Button
+                <button
                   type="button"
-                  variant="outline"
-                  size="icon-sm"
                   aria-label="Variable & Config Reference"
                   onClick={() => openConfigHelp('all')}
-                  className="size-7 bg-white/[0.04] hover:bg-cyan-500/18 border-white/[0.12] hover:border-cyan-400/45 text-slate-300 hover:text-cyan-200 cursor-pointer"
+                  className="size-8 inline-flex items-center justify-center spa-chamfer-sm border bg-[rgba(8,12,22,0.86)] border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-cyan)] hover:bg-[var(--spa-cyan-dim)] hover:text-[var(--spa-cyan)] spa-snap cursor-pointer"
                 />
               }
             >
@@ -232,13 +237,11 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
           <Tooltip>
             <TooltipTrigger
               render={
-                <Button
+                <button
                   type="button"
-                  variant="outline"
-                  size="icon-sm"
                   aria-label="Log Out"
                   onClick={onLogout}
-                  className="size-7 bg-white/[0.04] hover:bg-rose-500/20 border-white/[0.12] hover:border-rose-400/45 text-slate-300 hover:text-rose-200 cursor-pointer"
+                  className="size-8 inline-flex items-center justify-center spa-chamfer-sm border bg-[rgba(8,12,22,0.86)] border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-magenta)] hover:bg-[var(--spa-magenta-dim)] hover:text-[#ff85bb] spa-snap cursor-pointer"
                 />
               }
             >

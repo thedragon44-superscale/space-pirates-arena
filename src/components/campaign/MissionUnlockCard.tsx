@@ -8,8 +8,11 @@ import {
 } from '../../services/campaignService';
 import { SPAConfigSnapshot } from '../../services/spaService';
 import { formatUnitClassName, getUnitSpriteUrl } from '../../utils/unitFormatting';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
+import {
+  ChamferButton,
+  TacticalFrame,
+  TelemetryWell,
+} from '@/components/ui/tactical';
 
 export interface MissionUnlockCardProps {
   mission: CampaignMission;
@@ -38,55 +41,59 @@ export const MissionUnlockCard: React.FC<MissionUnlockCardProps> = ({
   );
 
   return (
-    <div className="fixed inset-0 z-[70] bg-[#03060d]/88 flex items-center justify-center p-4 select-none overflow-y-auto">
-      <div className="w-full max-w-2xl bg-[#070c18] rounded-none border border-amber-400/55 p-6 sm:p-8 shadow-[0_0_64px_rgba(251,191,36,0.2)] flex flex-col gap-6 animate-menu-in">
+    <div className="fixed inset-0 z-[70] bg-[rgba(3,5,10,0.88)] flex items-center justify-center p-4 select-none overflow-y-auto">
+      <TacticalFrame
+        variant="bulkhead"
+        chamfer="lg"
+        accent="amber"
+        microgrid
+        className="w-full max-w-2xl shadow-[0_24px_64px_rgba(0,0,0,0.9)]"
+        contentClassName="p-6 sm:p-8 gap-6"
+      >
         {/* Victory Banner */}
-        <div className="text-center border-b border-white/[0.08] pb-5">
-          <Badge
-            variant="outline"
-            className="h-6 px-3 bg-emerald-500/15 border-emerald-400/45 text-emerald-300 text-[10px] font-bold tracking-[0.2em]"
-          >
+        <div className="text-center border-b border-[var(--spa-border-dim)] pb-5">
+          <span className="h-6 px-3 inline-flex items-center gap-1.5 spa-chamfer-sm bg-[var(--spa-emerald-dim)] border border-[var(--spa-border-emerald)] text-[var(--spa-emerald)] font-mono text-[10px] font-bold uppercase tracking-[0.2em]">
             <Check className="size-3" />
-            <span>Mission 0{mission.missionOrder} Cleared</span>
-          </Badge>
-          <h2 className="font-display text-3xl sm:text-4xl font-extrabold uppercase tracking-wider text-white mt-2">
+            <span>OP-0{mission.missionOrder} Cleared</span>
+          </span>
+          <h2 className="font-display text-3xl sm:text-4xl font-extrabold uppercase tracking-wider text-[var(--spa-text-primary)] mt-2.5">
             {mission.title}
           </h2>
           {result?.score && (
-            <div className="mt-2 flex flex-wrap items-center justify-center gap-4 text-xs font-mono text-slate-300 tabular-nums">
-              <span>
-                Time:{' '}
-                <strong className="text-cyan-300">
+            <div className="mt-3 flex flex-wrap items-center justify-center gap-2.5 text-xs">
+              <TelemetryWell compact contentClassName="px-2.5 py-1 flex items-center gap-1.5">
+                <span className="text-[9px] uppercase text-[var(--spa-text-muted)]">Time</span>
+                <strong className="text-[var(--spa-cyan)]">
                   {Math.floor(result.score.elapsedSec / 60)}:
                   {String(result.score.elapsedSec % 60).padStart(2, '0')}
                 </strong>
-              </span>
-              <span>
-                Kills / Losses:{' '}
-                <strong className="text-emerald-300">
+              </TelemetryWell>
+              <TelemetryWell compact contentClassName="px-2.5 py-1 flex items-center gap-1.5">
+                <span className="text-[9px] uppercase text-[var(--spa-text-muted)]">K / L</span>
+                <strong className="text-[var(--spa-emerald)]">
                   {result.score.kills} / {result.score.losses}
                 </strong>
-              </span>
-              <span>
-                Harvested:{' '}
-                <strong className="text-amber-300">
+              </TelemetryWell>
+              <TelemetryWell compact contentClassName="px-2.5 py-1 flex items-center gap-1.5">
+                <span className="text-[9px] uppercase text-[var(--spa-text-muted)]">Harvested</span>
+                <strong className="text-[var(--spa-amber-hot)]">
                   ${result.score.totalHarvested.toLocaleString()}
                 </strong>
-              </span>
+              </TelemetryWell>
             </div>
           )}
         </div>
 
-        {/* Reward Unlocks */}
+        {/* Reward Unlocks (Prominent Unit Sprite Cartridge Bays) */}
         <div className="flex flex-col gap-3">
           <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 font-display text-sm font-bold uppercase tracking-wider text-amber-300">
+            <span className="inline-flex items-center gap-1.5 font-display text-sm font-bold uppercase tracking-wider text-[var(--spa-amber-hot)]">
               <Crown className="size-4" />
               {wasAlreadyUnlocked
                 ? 'Mission Reward Blueprints (Owned)'
                 : 'New Fleet Hulls Unlocked!'}
             </span>
-            <span className="text-[10px] font-mono uppercase text-slate-400">
+            <span className="text-[10px] font-mono uppercase text-[var(--spa-text-muted)]">
               Saved to PostgreSQL Roster
             </span>
           </div>
@@ -97,11 +104,20 @@ export const MissionUnlockCard: React.FC<MissionUnlockCardProps> = ({
                 const u = config.units[cls];
                 const sprite = getUnitSpriteUrl(cls);
                 return (
-                  <div
+                  <TelemetryWell
                     key={cls}
-                    className="p-3.5 rounded-none bg-gradient-to-br from-amber-500/12 via-[#070d1d] to-cyan-500/10 border border-amber-400/45 flex items-center gap-3.5 shadow-[0_0_24px_rgba(251,191,36,0.12)]"
+                    tone="amber"
+                    contentClassName="p-3.5 flex items-center gap-3.5"
                   >
-                    <div className="size-14 rounded-none bg-[#040814]/90 border border-amber-400/35 flex items-center justify-center shrink-0">
+                    <div className="relative size-14 spa-chamfer-sm bg-[#080d18] border border-[var(--spa-border-amber)] flex items-center justify-center shrink-0">
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute top-0 left-0 w-1.5 h-1.5 border-t border-l border-[var(--spa-cyan)] opacity-75"
+                      />
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute bottom-0 right-0 w-1.5 h-1.5 border-b border-r border-[var(--spa-cyan)] opacity-75"
+                      />
                       {sprite ? (
                         <img
                           src={sprite}
@@ -110,71 +126,71 @@ export const MissionUnlockCard: React.FC<MissionUnlockCardProps> = ({
                           draggable={false}
                         />
                       ) : (
-                        <Shield className="size-6 text-amber-300" />
+                        <Shield className="size-6 text-[var(--spa-amber-hot)]" />
                       )}
                     </div>
                     <div className="min-w-0 flex-1">
-                      <div className="font-display text-base font-extrabold uppercase tracking-wide text-white truncate">
+                      <div className="font-display text-base font-extrabold uppercase tracking-wide text-[var(--spa-text-primary)] truncate">
                         {u?.displayName || formatUnitClassName(cls)}
                       </div>
-                      <div className="text-[11px] font-mono text-amber-300 tabular-nums">
+                      <div className="text-[11px] font-mono text-[var(--spa-amber-hot)] spa-tabular">
                         {u ? `${u.weightClass}W · ${u.roleTag} · $${u.resourceCost}` : cls}
                       </div>
                       {u && (
-                        <div className="text-[10px] font-mono text-slate-400 mt-0.5 tabular-nums">
+                        <div className="text-[10px] font-mono text-[var(--spa-text-secondary)] mt-0.5 spa-tabular">
                           SHD {Math.round(u.shieldBase)} · HULL {Math.round(u.hullBase)} · SPD{' '}
                           {u.speed}
                         </div>
                       )}
                     </div>
-                  </div>
+                  </TelemetryWell>
                 );
               })}
             </div>
           ) : (
-            <div className="p-4 rounded-none bg-[#040814]/85 border border-white/10 text-xs font-mono text-slate-400 text-center">
+            <TelemetryWell contentClassName="p-4 text-xs text-[var(--spa-text-secondary)] text-center">
               All Open Beta hull schematics acquired.
-            </div>
+            </TelemetryWell>
           )}
         </div>
 
         {/* Next Mission / Return Actions */}
-        <div className="pt-2 border-t border-white/[0.08] flex flex-wrap items-center justify-between gap-3">
-          <Button
+        <div className="pt-2 border-t border-[var(--spa-border-dim)] flex flex-wrap items-center justify-between gap-3">
+          <ChamferButton
             type="button"
-            variant="outline"
-            size="lg"
+            variant="ghost"
+            size="md"
             onClick={onReturnToSelect}
-            className="h-10 px-4 bg-white/[0.07] hover:bg-white/[0.14] border-white/15 text-xs font-display font-bold uppercase tracking-wider text-slate-200 hover:text-white cursor-pointer"
+            className="bg-[var(--spa-border-dim)]"
           >
             Campaign Map
-          </Button>
+          </ChamferButton>
 
           {nextMission ? (
-            <Button
+            <ChamferButton
               type="button"
-              size="lg"
+              variant="primary"
+              size="md"
               onClick={onNextMission}
-              className="h-10 px-6 bg-gradient-to-r from-emerald-400 to-cyan-400 hover:brightness-110 text-slate-950 font-display text-sm font-extrabold uppercase tracking-[0.12em] shadow-[0_8px_28px_rgba(52,211,153,0.3)] cursor-pointer"
             >
               <span>
-                Next: M0{nextMission.missionOrder} · {nextMission.title}
+                Next: OP-0{nextMission.missionOrder} · {nextMission.title}
               </span>
               <ArrowRight className="size-4" />
-            </Button>
+            </ChamferButton>
           ) : (
-            <Button
+            <ChamferButton
               type="button"
-              size="lg"
+              variant="primary"
+              size="md"
               onClick={onReturnToSelect}
-              className="h-10 px-6 bg-gradient-to-r from-amber-400 to-orange-400 hover:brightness-110 text-slate-950 font-display text-sm font-extrabold uppercase tracking-[0.12em] cursor-pointer"
             >
               <Crown className="size-4" />
               <span>Open Beta Campaign Complete!</span>
-            </Button>
+            </ChamferButton>
           )}
         </div>
-      </div>
+      </TacticalFrame>
     </div>
   );
 };

@@ -59,7 +59,7 @@ export const CampaignSelect: React.FC<CampaignSelectProps> = ({
         aria-label={ariaLabel}
         title={title}
         className={cn(
-          'h-8 w-full px-2.5 text-xs font-mono bg-[#040814]/95 border-white/12 text-slate-100 hover:border-amber-400/55 disabled:opacity-50',
+          'h-8 w-full rounded-none px-2.5 text-xs font-mono bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] text-[var(--spa-text-primary)] hover:border-[var(--spa-amber)]/60 focus-visible:border-[var(--spa-amber)] transition-colors duration-75 ease-linear disabled:opacity-50',
           triggerClassName
         )}
       >
@@ -70,12 +70,12 @@ export const CampaignSelect: React.FC<CampaignSelectProps> = ({
               style={{ backgroundColor: activeOpt.dotColor }}
             />
           )}
-          <span className={cn('truncate', !activeOpt && 'text-slate-500')}>
+          <span className={cn('truncate', !activeOpt && 'text-[var(--spa-text-muted)]')}>
             {isEmpty ? emptyText : activeOpt?.label ?? placeholder}
           </span>
           {activeOpt?.badge && (
             <span
-              className="px-1 bg-white/[0.06] border border-white/10 text-[9px] uppercase font-bold shrink-0"
+              className="px-1 bg-[var(--spa-bg-surface)] border border-[var(--spa-border-subtle)] text-[9px] uppercase font-bold shrink-0"
               style={activeOpt.badgeColor ? { color: activeOpt.badgeColor } : undefined}
             >
               {activeOpt.badge}
@@ -95,14 +95,14 @@ export const CampaignSelect: React.FC<CampaignSelectProps> = ({
             <span className="truncate">{opt.label}</span>
             {opt.badge && (
               <span
-                className="ml-1 px-1 bg-white/[0.06] border border-white/10 text-[9px] uppercase font-bold shrink-0"
+                className="ml-1 px-1 bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] text-[9px] uppercase font-bold shrink-0"
                 style={opt.badgeColor ? { color: opt.badgeColor } : undefined}
               >
                 {opt.badge}
               </span>
             )}
             {opt.meta && (
-              <span className="ml-auto pl-2 text-[9px] text-slate-400 tabular-nums shrink-0">
+              <span className="ml-auto pl-2 text-[9px] text-[var(--spa-text-muted)] tabular-nums shrink-0">
                 {opt.meta}
               </span>
             )}

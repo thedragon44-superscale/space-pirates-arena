@@ -5,7 +5,11 @@
 // Arena, Campaign, Developer Tools, and Universal Map Builder are available in all builds.
 import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import {
+  ChamferButton,
+  TacticalFrame,
+  TelemetryWell,
+} from '@/components/ui/tactical';
 import {
   Dialog,
   DialogContent,
@@ -83,7 +87,7 @@ const LazyUniversalMapBuilder = React.lazy(() =>
 );
 
 const StudioFallback = (
-  <div className="h-full w-full bg-[#050811] text-amber-300 font-mono text-sm flex items-center justify-center">
+  <div className="h-full w-full spa-backdrop-combat-flash text-[var(--spa-amber-hot)] font-mono text-xs uppercase tracking-[0.18em] flex items-center justify-center">
     Loading Studio Workbench...
   </div>
 );
@@ -193,7 +197,7 @@ export default function App() {
 
   if (restoringSession) {
     return (
-      <div className="h-screen w-screen bg-[#050811] text-cyan-300 font-mono text-xs uppercase tracking-[0.2em] flex items-center justify-center">
+      <div className="h-screen w-screen spa-backdrop-combat-flash text-[var(--spa-cyan)] font-mono text-xs uppercase tracking-[0.2em] flex items-center justify-center">
         Verifying Commander Credentials...
       </div>
     );
@@ -449,7 +453,9 @@ export default function App() {
   return (
     <div
       ref={shellContainerRef}
-      className="relative h-screen w-screen flex flex-col overflow-hidden bg-[#050811] text-slate-100"
+      className={`relative h-screen w-screen flex flex-col overflow-hidden text-[var(--spa-text-primary)] ${
+        showGlobalNav ? 'spa-backdrop-combat-flash' : 'bg-[#05070d]'
+      }`}
     >
       {showGlobalNav && (
         <GlobalNavHeader
@@ -486,55 +492,57 @@ export default function App() {
           if (!open) setPendingNavConfirm(null);
         }}
       >
-        <DialogContent className="sm:max-w-md border-amber-400/35 bg-[#070c18] p-6 gap-4">
-          <DialogHeader className="border-b border-white/[0.08] pb-3 pr-8">
-            <DialogDescription className="text-[10px] font-mono uppercase tracking-[0.16em] text-amber-300 flex items-center gap-1.5">
-              <AlertTriangle className="size-3.5" />
-              <span>Unsaved Edits Detected</span>
-            </DialogDescription>
-            <DialogTitle className="font-display text-lg font-bold uppercase tracking-wider text-white">
-              Discard Unsaved Changes?
-            </DialogTitle>
-          </DialogHeader>
+        <DialogContent className="sm:max-w-md border-0 bg-transparent p-0 shadow-none">
+          <TacticalFrame
+            variant="bulkhead"
+            chamfer="lg"
+            accent="amber"
+            contentClassName="p-6 gap-4"
+          >
+            <DialogHeader className="border-b border-[var(--spa-border-dim)] pb-3 pr-8">
+              <DialogDescription className="text-[10px] font-mono uppercase tracking-[0.16em] text-[var(--spa-amber-hot)] flex items-center gap-1.5">
+                <AlertTriangle className="size-3.5" />
+                <span>Unsaved Edits Detected</span>
+              </DialogDescription>
+              <DialogTitle className="font-display text-lg font-bold uppercase tracking-wider text-[var(--spa-text-primary)]">
+                Discard Unsaved Changes?
+              </DialogTitle>
+            </DialogHeader>
 
-          <div className="flex flex-col gap-2 text-xs text-slate-300">
-            {pendingNavConfirm?.warnings.map((msg, i) => (
-              <div
-                key={i}
-                className="px-3 py-2 rounded-none bg-amber-500/10 border border-amber-400/30 font-mono text-[11px] text-amber-200"
+            <div className="flex flex-col gap-2 text-xs text-[var(--spa-text-secondary)]">
+              {pendingNavConfirm?.warnings.map((msg, i) => (
+                <TelemetryWell key={i} tone="amber" compact>
+                  <div className="text-[11px] text-[#ffe1a6]">{msg}</div>
+                </TelemetryWell>
+              ))}
+              <p className="text-[var(--spa-text-muted)] leading-relaxed">
+                Leaving this screen now will discard your unsaved edits.
+              </p>
+            </div>
+
+            <DialogFooter className="gap-2">
+              <ChamferButton
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setPendingNavConfirm(null)}
               >
-                {msg}
-              </div>
-            ))}
-            <p className="text-slate-400 leading-relaxed">
-              Leaving this screen now will discard your unsaved edits.
-            </p>
-          </div>
-
-          <DialogFooter className="gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => setPendingNavConfirm(null)}
-              className="bg-white/[0.06] hover:bg-white/[0.12] border-white/15 text-slate-200 font-display text-xs font-bold uppercase tracking-wider cursor-pointer"
-            >
-              Stay &amp; Keep Editing
-            </Button>
-            <Button
-              type="button"
-              variant="destructive"
-              size="sm"
-              onClick={() => {
-                const action = pendingNavConfirm?.onConfirm;
-                setPendingNavConfirm(null);
-                action?.();
-              }}
-              className="border border-rose-400/45 bg-rose-500/20 hover:bg-rose-500/30 text-rose-100 font-display text-xs font-bold uppercase tracking-wider cursor-pointer"
-            >
-              Discard &amp; Leave
-            </Button>
-          </DialogFooter>
+                Stay &amp; Keep Editing
+              </ChamferButton>
+              <ChamferButton
+                type="button"
+                variant="danger"
+                size="sm"
+                onClick={() => {
+                  const action = pendingNavConfirm?.onConfirm;
+                  setPendingNavConfirm(null);
+                  action?.();
+                }}
+              >
+                Discard &amp; Leave
+              </ChamferButton>
+            </DialogFooter>
+          </TacticalFrame>
         </DialogContent>
       </Dialog>
     </div>

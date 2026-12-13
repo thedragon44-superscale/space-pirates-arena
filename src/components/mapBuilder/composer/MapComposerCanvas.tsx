@@ -600,16 +600,16 @@ export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
   const brushBp = brushBlueprintId !== null ? bpById.get(brushBlueprintId) ?? null : null;
 
   return (
-    <div className="relative flex flex-col flex-1 min-h-0 w-full bg-[#03060c] select-none overflow-hidden font-mono">
+    <div className="relative flex flex-col flex-1 min-h-0 w-full bg-[var(--spa-bg-void)] select-none overflow-hidden font-mono">
       {/* Unified Canvas-First Top Toolbar */}
-      <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 bg-[#070b15]/96 border-b border-white/[0.08] text-xs text-slate-300 z-20">
+      <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 bg-[var(--spa-bg-surface)] border-b border-[var(--spa-border-subtle)] text-xs text-[var(--spa-text-secondary)] z-20">
         {/* Left: New Map, Load Map, Active Map Identity & Save */}
         <div className="flex flex-wrap items-center gap-2 min-w-0">
           <Button
             type="button"
             size="sm"
             onClick={onOpenNewModal}
-            className="h-7 px-3 bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-display text-xs font-bold uppercase tracking-[0.1em] cursor-pointer shrink-0"
+            className="h-7 rounded-none px-3 bg-[var(--spa-cyan)] hover:bg-[var(--spa-cyan-hi)] text-slate-950 font-display text-xs font-bold uppercase tracking-[0.1em] transition-colors duration-75 ease-linear cursor-pointer shrink-0"
           >
             <Plus className="size-3.5" />
             <span>New Map</span>
@@ -620,7 +620,7 @@ export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
             size="sm"
             variant="outline"
             onClick={onOpenLibraryModal}
-            className="h-7 px-2.5 bg-white/[0.05] hover:bg-white/[0.11] border-white/12 text-slate-200 font-mono text-[11px] font-semibold cursor-pointer shrink-0"
+            className="h-7 rounded-none px-2.5 bg-[var(--spa-bg-well)] hover:bg-[var(--spa-bg-elevated)] border-[var(--spa-border-subtle)] text-[var(--spa-text-primary)] font-mono text-[11px] font-semibold transition-colors duration-75 ease-linear cursor-pointer shrink-0"
           >
             <MapIcon className="size-3.5" />
             <span>Load ({savedMapCount})</span>
@@ -628,26 +628,26 @@ export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
 
           {hasActiveMap && (
             <>
-              <div className="h-4 w-px bg-white/10 mx-0.5 hidden sm:block" />
+              <div className="h-4 w-px bg-[var(--spa-border-subtle)] mx-0.5 hidden sm:block" />
 
               <div className="flex items-center gap-2 min-w-0">
-                <span className="font-display text-sm font-bold text-white truncate max-w-[200px]">
+                <span className="font-display text-sm font-bold text-[var(--spa-text-primary)] truncate max-w-[200px]">
                   {mapName || 'Untitled Sector'}
                 </span>
                 <Badge
                   variant="outline"
-                  className="h-4 px-1.5 py-0 text-[9px] font-mono font-bold uppercase bg-[#040814]/90 border-white/12 shrink-0"
+                  className="h-4 rounded-none px-1.5 py-0 text-[9px] font-mono font-bold uppercase bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] shrink-0"
                   style={{ color: MAP_TYPE_META[mapType].accent }}
                 >
                   {MAP_TYPE_META[mapType].short}
                 </Badge>
                 <Badge
                   variant="outline"
-                  className="h-4 px-1.5 py-0 text-[9px] font-mono font-bold bg-[#040814]/90 border-white/12 text-cyan-300 shrink-0 tabular-nums"
+                  className="h-4 rounded-none px-1.5 py-0 text-[9px] font-mono font-bold bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] text-[var(--spa-cyan)] shrink-0 tabular-nums"
                 >
                   {editingMapId ? `#${editingMapId}` : 'DRAFT'}
                 </Badge>
-                <span className="text-[10px] text-slate-400 hidden lg:inline shrink-0 tabular-nums">
+                <span className="text-[10px] text-[var(--spa-text-secondary)] hidden lg:inline shrink-0 tabular-nums">
                   {arenaW}×{arenaH} · {placements.length} placed
                 </span>
               </div>
@@ -659,10 +659,10 @@ export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
                 disabled={saving || !mapName.trim()}
                 onClick={onSaveMap}
                 className={cn(
-                  'h-7 px-2.5 font-display text-xs font-bold uppercase tracking-[0.09em] cursor-pointer shrink-0',
+                  'h-7 rounded-none px-2.5 font-display text-xs font-bold uppercase tracking-[0.1em] transition-colors duration-75 ease-linear cursor-pointer shrink-0',
                   dirty
-                    ? 'bg-cyan-400 hover:bg-cyan-300 text-slate-950'
-                    : 'bg-white/[0.06] hover:bg-white/[0.12] border-white/12 text-slate-200'
+                    ? 'bg-[var(--spa-cyan)] hover:bg-[var(--spa-cyan-hi)] text-slate-950'
+                    : 'bg-[var(--spa-bg-well)] hover:bg-[var(--spa-bg-elevated)] border-[var(--spa-border-subtle)] text-[var(--spa-text-primary)]'
                 )}
               >
                 <Save className="size-3" />
@@ -681,14 +681,14 @@ export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
               variant="outline"
               disabled={previewMotion || brushBlueprintId === null}
               onClick={onAddObject}
-              className="h-7 px-2.5 bg-cyan-500/15 hover:bg-cyan-500/28 border-cyan-400/45 text-cyan-200 font-mono font-semibold text-[11px] cursor-pointer"
+              className="h-7 rounded-none px-2.5 bg-[var(--spa-cyan)]/14 hover:bg-[var(--spa-cyan)]/26 border-[var(--spa-cyan)]/45 text-[var(--spa-cyan)] font-mono font-semibold text-[11px] transition-colors duration-75 ease-linear cursor-pointer"
               title={brushBp ? `Place ${brushBp.name} on the arena` : 'Select a blueprint first'}
             >
               <Plus className="size-3" />
               <span>Add Object</span>
             </Button>
 
-            <div className="h-4 w-px bg-white/10 mx-0.5" />
+            <div className="h-4 w-px bg-[var(--spa-border-subtle)] mx-0.5" />
 
             <Button
               type="button"
@@ -696,10 +696,10 @@ export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
               variant="outline"
               onClick={onToggleProperties}
               className={cn(
-                'h-7 px-2.5 font-mono text-[11px] font-semibold cursor-pointer',
+                'h-7 rounded-none px-2.5 font-mono text-[11px] font-semibold transition-colors duration-75 ease-linear cursor-pointer',
                 propertiesOpen
-                  ? 'bg-cyan-500/20 border-cyan-400/65 text-cyan-200 hover:bg-cyan-500/30'
-                  : 'bg-white/[0.04] hover:bg-white/[0.09] border-white/12 text-slate-300'
+                  ? 'bg-[var(--spa-cyan)]/18 border-[var(--spa-cyan)]/65 text-[var(--spa-cyan)] hover:bg-[var(--spa-cyan)]/28'
+                  : 'bg-[var(--spa-bg-well)] hover:bg-[var(--spa-bg-elevated)] border-[var(--spa-border-subtle)] text-[var(--spa-text-secondary)]'
               )}
               title="Toggle Map Properties window"
             >
@@ -713,10 +713,10 @@ export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
               variant="outline"
               onClick={onToggleObjectsModal}
               className={cn(
-                'h-7 px-2.5 font-mono text-[11px] font-semibold cursor-pointer',
+                'h-7 rounded-none px-2.5 font-mono text-[11px] font-semibold transition-colors duration-75 ease-linear cursor-pointer',
                 objectsModalOpen
-                  ? 'bg-amber-500/20 border-amber-400/65 text-amber-200 hover:bg-amber-500/30'
-                  : 'bg-white/[0.04] hover:bg-white/[0.09] border-white/12 text-slate-300'
+                  ? 'bg-[var(--spa-amber)]/18 border-[var(--spa-amber)]/65 text-[var(--spa-amber)] hover:bg-[var(--spa-amber)]/28'
+                  : 'bg-[var(--spa-bg-well)] hover:bg-[var(--spa-bg-elevated)] border-[var(--spa-border-subtle)] text-[var(--spa-text-secondary)]'
               )}
               title="Toggle Map Objects window"
             >
@@ -724,7 +724,7 @@ export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
               <span>Map Objects</span>
             </Button>
 
-            <div className="h-4 w-px bg-white/10 mx-0.5 hidden md:block" />
+            <div className="h-4 w-px bg-[var(--spa-border-subtle)] mx-0.5 hidden md:block" />
 
             {/* Zoom Controls */}
             <div className="inline-flex items-center">
@@ -739,7 +739,7 @@ export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
                         setZoom((z) => Math.max(MIN_ZOOM, Number((z - 0.25).toFixed(2))))
                       }
                       aria-label="Zoom out"
-                      className="h-7 w-7 bg-[#040814]/90 hover:bg-white/10 border-white/12 text-slate-200 cursor-pointer"
+                      className="h-7 w-7 rounded-none bg-[var(--spa-bg-well)] hover:bg-[var(--spa-bg-elevated)] border-[var(--spa-border-subtle)] text-[var(--spa-text-primary)] transition-colors duration-75 ease-linear cursor-pointer"
                     />
                   }
                 >
@@ -761,7 +761,7 @@ export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
                         setZoom(1.0);
                         setPan({ x: 0, y: 0 });
                       }}
-                      className="h-7 px-2 -mx-px bg-[#040814]/90 hover:bg-white/10 border-white/12 text-slate-200 font-mono text-[11px] tabular-nums cursor-pointer"
+                      className="h-7 rounded-none px-2 -mx-px bg-[var(--spa-bg-well)] hover:bg-[var(--spa-bg-elevated)] border-[var(--spa-border-subtle)] text-[var(--spa-text-primary)] font-mono text-[11px] tabular-nums transition-colors duration-75 ease-linear cursor-pointer"
                     />
                   }
                 >
@@ -783,7 +783,7 @@ export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
                         setZoom((z) => Math.min(MAX_ZOOM, Number((z + 0.25).toFixed(2))))
                       }
                       aria-label="Zoom in"
-                      className="h-7 w-7 bg-[#040814]/90 hover:bg-white/10 border-white/12 text-slate-200 cursor-pointer"
+                      className="h-7 w-7 rounded-none bg-[var(--spa-bg-well)] hover:bg-[var(--spa-bg-elevated)] border-[var(--spa-border-subtle)] text-[var(--spa-text-primary)] transition-colors duration-75 ease-linear cursor-pointer"
                     />
                   }
                 >
@@ -801,10 +801,10 @@ export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
               variant="outline"
               onClick={() => setPreviewMotion((v) => !v)}
               className={cn(
-                'h-7 px-2.5 font-mono font-bold text-[11px] cursor-pointer',
+                'h-7 rounded-none px-2.5 font-mono font-bold text-[11px] transition-colors duration-75 ease-linear cursor-pointer',
                 previewMotion
-                  ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300 hover:bg-emerald-500/30'
-                  : 'bg-[#040814]/90 border-white/12 text-slate-200 hover:bg-white/10'
+                  ? 'bg-[var(--spa-emerald)]/18 border-[var(--spa-emerald)] text-[var(--spa-emerald)] hover:bg-[var(--spa-emerald)]/28'
+                  : 'bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] text-[var(--spa-text-primary)] hover:bg-[var(--spa-bg-elevated)]'
               )}
             >
               {previewMotion ? <Square className="size-3" /> : <Play className="size-3" />}
@@ -839,15 +839,15 @@ export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
         {/* Empty Canvas Prompt when no map is currently loaded */}
         {!hasActiveMap && (
           <div className="absolute inset-0 flex items-center justify-center p-6 pointer-events-none">
-            <div className="pointer-events-auto max-w-md w-full bg-[#070c18]/96 border border-cyan-400/35 rounded-none p-6 text-center flex flex-col items-center gap-3.5 shadow-2xl">
-              <div className="size-12 rounded-none bg-cyan-500/15 border border-cyan-400/40 text-cyan-300 flex items-center justify-center">
+            <div className="pointer-events-auto max-w-md w-full bg-[var(--spa-bg-surface)] border border-[var(--spa-cyan)]/45 rounded-none p-6 text-center flex flex-col items-center gap-3.5 shadow-2xl">
+              <div className="size-12 rounded-none bg-[var(--spa-cyan)]/15 border border-[var(--spa-cyan)]/45 text-[var(--spa-cyan)] flex items-center justify-center">
                 <MapIcon className="size-6" />
               </div>
               <div>
-                <h3 className="font-display text-xl font-bold uppercase tracking-[0.09em] text-white">
+                <h3 className="font-display text-xl font-bold uppercase tracking-[0.1em] text-[var(--spa-text-primary)]">
                   Sector Map Canvas
                 </h3>
-                <p className="text-xs font-sans text-slate-400 mt-1">
+                <p className="text-xs font-sans text-[var(--spa-text-secondary)] mt-1">
                   Pick a new map preset or load an existing saved sector from PostgreSQL to start
                   placing celestial objects.
                 </p>
@@ -857,7 +857,7 @@ export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
                   type="button"
                   size="sm"
                   onClick={onOpenNewModal}
-                  className="h-8 px-4 bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-display text-xs font-bold uppercase tracking-[0.1em] cursor-pointer"
+                  className="h-8 rounded-none px-4 bg-[var(--spa-cyan)] hover:bg-[var(--spa-cyan-hi)] text-slate-950 font-display text-xs font-bold uppercase tracking-[0.1em] transition-colors duration-75 ease-linear cursor-pointer"
                 >
                   <Plus className="size-3.5" />
                   <span>New Map Preset</span>
@@ -867,7 +867,7 @@ export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
                   size="sm"
                   variant="outline"
                   onClick={onOpenLibraryModal}
-                  className="h-8 px-3.5 bg-white/[0.06] hover:bg-white/[0.12] border-white/12 text-slate-200 font-mono text-xs font-semibold cursor-pointer"
+                  className="h-8 rounded-none px-3.5 bg-[var(--spa-bg-well)] hover:bg-[var(--spa-bg-elevated)] border-[var(--spa-border-subtle)] text-[var(--spa-text-primary)] font-mono text-xs font-semibold transition-colors duration-75 ease-linear cursor-pointer"
                 >
                   <MapIcon className="size-3.5" />
                   <span>Load Saved ({savedMapCount})</span>
@@ -882,7 +882,7 @@ export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
 
         {/* Hint bar */}
         {hasActiveMap && (
-          <div className="pointer-events-none absolute bottom-3 left-3 px-2.5 py-1.5 rounded-none bg-[#040814]/92 border border-white/12 text-[11px] text-slate-400 z-10">
+          <div className="pointer-events-none absolute bottom-3 left-3 px-2.5 py-1.5 rounded-none bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] text-[11px] text-[var(--spa-text-secondary)] z-10">
             {previewMotion
               ? 'Live arena preview: orbital moons, spin & drift trajectories'
               : brushBp

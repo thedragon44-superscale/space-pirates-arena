@@ -182,13 +182,13 @@ export const AssetDropzone: React.FC<AssetDropzoneProps> = ({
         }}
         onClick={() => inputRef.current?.click()}
         className={cn(
-          'rounded-none border-dashed transition-colors cursor-pointer',
+          'rounded-none border-dashed transition-colors duration-75 ease-linear cursor-pointer',
           compact
             ? 'border px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2 text-left'
             : 'border-2 px-4 py-3 flex flex-col items-center justify-center text-center gap-1',
           dragging
-            ? 'bg-emerald-500/15 border-emerald-400 shadow-[0_0_20px_rgba(52,211,153,0.2)]'
-            : 'bg-[#040814]/88 border-white/15 hover:border-cyan-400/55 hover:bg-[#081024]/90'
+            ? 'bg-[var(--spa-emerald)]/15 border-[var(--spa-emerald)] shadow-[0_0_20px_rgba(16,185,129,0.2)]'
+            : 'bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] hover:border-[var(--spa-cyan)]/60 hover:bg-[var(--spa-bg-elevated)]'
         )}
       >
         <input
@@ -208,9 +208,9 @@ export const AssetDropzone: React.FC<AssetDropzoneProps> = ({
           <>
             <div className="flex items-center gap-2 min-w-0">
               <UploadCloud
-                className={cn('size-4 shrink-0', dragging ? 'text-emerald-300' : 'text-cyan-300')}
+                className={cn('size-4 shrink-0', dragging ? 'text-[var(--spa-emerald)]' : 'text-[var(--spa-cyan)]')}
               />
-              <span className="font-display text-[11px] font-bold uppercase tracking-wider text-cyan-200 truncate">
+              <span className="font-display text-[11px] font-bold uppercase tracking-wider text-[var(--spa-cyan)] truncate">
                 {busy
                   ? `Uploading ${spec.title}...`
                   : dragging
@@ -220,7 +220,7 @@ export const AssetDropzone: React.FC<AssetDropzoneProps> = ({
             </div>
 
             <div className="flex items-center gap-2 shrink-0 ml-auto">
-              <span className="text-[10px] font-mono text-slate-400 hidden sm:inline">
+              <span className="text-[10px] font-mono text-[var(--spa-text-secondary)] hidden sm:inline">
                 {spec.hint}
               </span>
               <button
@@ -232,10 +232,10 @@ export const AssetDropzone: React.FC<AssetDropzoneProps> = ({
                 aria-expanded={showMeta}
                 title="Toggle optional label and tags fields"
                 className={cn(
-                  'inline-flex items-center gap-1 h-5 px-1.5 rounded-none border text-[9px] font-mono uppercase transition-colors cursor-pointer',
+                  'inline-flex items-center gap-1 h-5 px-1.5 rounded-none border text-[9px] font-mono uppercase transition-colors duration-75 ease-linear cursor-pointer',
                   showMeta
-                    ? 'bg-cyan-500/20 border-cyan-400/50 text-cyan-200'
-                    : 'bg-white/[0.04] hover:bg-white/[0.1] border-white/12 text-slate-400 hover:text-slate-200'
+                    ? 'bg-[var(--spa-cyan)]/18 border-[var(--spa-cyan)]/55 text-[var(--spa-cyan)]'
+                    : 'bg-[var(--spa-bg-surface)] hover:bg-[var(--spa-bg-elevated)] border-[var(--spa-border-subtle)] text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)]'
                 )}
               >
                 <Tag className="size-2.5" />
@@ -245,15 +245,15 @@ export const AssetDropzone: React.FC<AssetDropzoneProps> = ({
           </>
         ) : (
           <>
-            <UploadCloud className={cn('size-4', dragging ? 'text-emerald-300' : 'text-cyan-300')} />
-            <div className="font-display text-xs font-bold uppercase tracking-wider text-cyan-200">
+            <UploadCloud className={cn('size-4', dragging ? 'text-[var(--spa-emerald)]' : 'text-[var(--spa-cyan)]')} />
+            <div className="font-display text-xs font-bold uppercase tracking-wider text-[var(--spa-cyan)]">
               {busy
                 ? `Uploading ${spec.title}...`
                 : dragging
                 ? `Release to Upload ${spec.title}`
                 : `Drop ${spec.title} Here or Click to Browse`}
             </div>
-            <div className="text-[10px] font-mono text-slate-400">{spec.hint}</div>
+            <div className="text-[10px] font-mono text-[var(--spa-text-secondary)]">{spec.hint}</div>
           </>
         )}
       </div>
@@ -267,7 +267,7 @@ export const AssetDropzone: React.FC<AssetDropzoneProps> = ({
             onChange={(e) => setLabelOverride(e.target.value)}
             placeholder="Optional label (auto-fills from filename)"
             aria-label="Optional upload label"
-            className="h-6 px-2 flex-1 min-w-[160px] bg-[#040814]/95 border-white/12 focus-visible:border-cyan-400/70 text-[10px] text-slate-200"
+            className="h-6 rounded-none px-2 flex-1 min-w-[160px] bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] focus-visible:border-[var(--spa-cyan)] text-[10px] text-[var(--spa-text-primary)]"
           />
           <Input
             type="text"
@@ -275,7 +275,7 @@ export const AssetDropzone: React.FC<AssetDropzoneProps> = ({
             onChange={(e) => setTagsInput(e.target.value)}
             placeholder="Optional tags (comma-separated)"
             aria-label="Optional upload tags"
-            className="h-6 px-2 flex-1 min-w-[160px] bg-[#040814]/95 border-white/12 focus-visible:border-cyan-400/70 text-[10px] font-mono text-slate-200"
+            className="h-6 rounded-none px-2 flex-1 min-w-[160px] bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] focus-visible:border-[var(--spa-cyan)] text-[10px] font-mono text-[var(--spa-text-primary)]"
           />
           {isImageCategory && (
             <button
@@ -283,10 +283,10 @@ export const AssetDropzone: React.FC<AssetDropzoneProps> = ({
               onClick={() => setAutoOptimize((v) => !v)}
               title="Automatically resize & compress images to WebP before upload for faster loading"
               className={cn(
-                'h-6 px-2 rounded-none border text-[9px] font-mono uppercase shrink-0 transition-colors cursor-pointer',
+                'h-6 px-2 rounded-none border text-[9px] font-mono uppercase shrink-0 transition-colors duration-75 ease-linear cursor-pointer',
                 autoOptimize
-                  ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
-                  : 'bg-white/[0.04] border-white/15 text-slate-400 hover:text-slate-200'
+                  ? 'bg-[var(--spa-emerald)]/18 border-[var(--spa-emerald)]/55 text-[var(--spa-emerald)]'
+                  : 'bg-[var(--spa-bg-surface)] border-[var(--spa-border-subtle)] text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)]'
               )}
             >
               {autoOptimize ? 'Auto-WebP: ON' : 'Original PNG'}
@@ -302,38 +302,38 @@ export const AssetDropzone: React.FC<AssetDropzoneProps> = ({
             {queue.map((item) => (
               <div
                 key={item.id}
-                className="px-2 py-1 rounded-none bg-[#050a18] border border-white/12 flex flex-col gap-1"
+                className="px-2 py-1 rounded-none bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] flex flex-col gap-1"
               >
                 <div className="flex items-center justify-between gap-2 text-[10px] font-mono">
                   <div className="flex items-center gap-2 min-w-0">
-                    <span className="text-slate-200 truncate">{item.filename}</span>
+                    <span className="text-[var(--spa-text-primary)] truncate">{item.filename}</span>
                     {item.sizeNote && (
-                      <span className="text-[9px] text-cyan-300 shrink-0 tabular-nums">
+                      <span className="text-[9px] text-[var(--spa-cyan)] shrink-0 tabular-nums">
                         ({item.sizeNote})
                       </span>
                     )}
                   </div>
                   {item.status === 'done' ? (
-                    <span className="inline-flex items-center gap-1 text-emerald-300 font-bold shrink-0">
+                    <span className="inline-flex items-center gap-1 text-[var(--spa-emerald)] font-bold shrink-0">
                       <Check className="size-3" />
                       <span>Uploaded</span>
                     </span>
                   ) : item.status === 'error' ? (
                     <span
-                      className="inline-flex items-center gap-1 text-rose-300 truncate max-w-[220px]"
+                      className="inline-flex items-center gap-1 text-[var(--spa-crimson)] truncate max-w-[220px]"
                       title={item.error}
                     >
                       <X className="size-3 shrink-0" />
                       <span className="truncate">{item.error}</span>
                     </span>
                   ) : (
-                    <span className="text-cyan-300 tabular-nums shrink-0">{item.progress}%</span>
+                    <span className="text-[var(--spa-cyan)] tabular-nums shrink-0">{item.progress}%</span>
                   )}
                 </div>
                 {item.status === 'uploading' && (
-                  <div className="h-1 w-full rounded-none bg-white/10 overflow-hidden">
+                  <div className="h-1 w-full rounded-none bg-[var(--spa-bg-surface)] overflow-hidden">
                     <div
-                      className="h-full bg-emerald-400 transition-all"
+                      className="h-full bg-[var(--spa-emerald)] transition-all duration-75 ease-linear"
                       style={{ width: `${item.progress}%` }}
                     />
                   </div>

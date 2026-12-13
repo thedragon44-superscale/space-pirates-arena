@@ -29,7 +29,7 @@ function DialogOverlay({
     <DialogPrimitive.Backdrop
       data-slot="dialog-overlay"
       className={cn(
-        "fixed inset-0 isolate z-[100] bg-[#03060d]/80 transition-opacity duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0",
+        "fixed inset-0 isolate z-[100] bg-[rgba(3,5,10,0.82)] transition-opacity duration-75 ease-linear data-ending-style:opacity-0 data-starting-style:opacity-0",
         className
       )}
       {...props}
@@ -51,7 +51,7 @@ function DialogContent({
       <DialogPrimitive.Popup
         data-slot="dialog-content"
         className={cn(
-          "fixed top-1/2 left-1/2 z-[100] grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-none border border-border bg-card p-5 text-xs text-card-foreground shadow-[0_24px_64px_rgba(0,0,0,0.85)] outline-none transition-[opacity,transform] duration-150 data-ending-style:scale-95 data-ending-style:opacity-0 data-starting-style:scale-95 data-starting-style:opacity-0 sm:max-w-md",
+          "fixed top-1/2 left-1/2 z-[100] grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-none border border-[var(--spa-border-bright)] bg-[#0d121d] p-5 text-xs text-[var(--spa-text-primary)] shadow-[0_24px_64px_rgba(0,0,0,0.88)] outline-none transition-opacity duration-75 ease-linear data-ending-style:opacity-0 data-starting-style:opacity-0 sm:max-w-md",
           className
         )}
         {...props}
@@ -64,7 +64,7 @@ function DialogContent({
               <Button
                 variant="ghost"
                 size="icon-sm"
-                className="absolute top-2.5 right-2.5 text-muted-foreground hover:text-foreground"
+                className="absolute top-2.5 right-2.5 z-30 text-[var(--spa-text-secondary)] hover:text-[var(--spa-cyan)]"
               />
             }
           >

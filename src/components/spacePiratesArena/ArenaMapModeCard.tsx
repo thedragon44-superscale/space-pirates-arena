@@ -4,14 +4,8 @@ import React from 'react';
 import { AlertTriangle, Info, Map as MapIcon } from 'lucide-react';
 import { SkirmishMode } from '../../parsers/spacePiratesArenaCodec';
 import type { MapDefinition } from '../../services/mapService';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-} from '@/components/ui/select';
+import { cn } from '@/lib/utils';
+import { ChamferButton, TacticalFrame } from '@/components/ui/tactical';
 import {
   Tooltip,
   TooltipContent,
@@ -33,14 +27,14 @@ export const SKIRMISH_MODE_OPTIONS: readonly SkirmishModeOption[] = [
   {
     value: SkirmishMode.BaseDefense,
     label: 'Base Defense',
-    dotColor: '#22d3ee',
+    dotColor: '#00e5ff',
     description:
       'Stationary Command Bases at each map anchor. Requires a map with Base Anchors.',
   },
   {
     value: SkirmishMode.FlagshipBattle,
     label: 'Flagship Battle',
-    dotColor: '#fbbf24',
+    dotColor: '#ff9d00',
     description: 'Mobile Flagships at each map anchor.',
   },
 ];
@@ -98,19 +92,19 @@ export const ArenaMapModeCard: React.FC<ArenaMapModeCardProps> = React.memo(({
   const hasResourceDots = Boolean(
     selectedMap?.resourceProfile?.some((r) => r.spawnPercent > 0)
   );
+  const modeDisabled = !canManageSeats || !onSetSkirmishMode;
 
   return (
-    <section
-      className={`p-3 rounded-none bg-[#070c18]/92 border flex flex-col gap-2.5 transition-colors ${
-        isIncompatibleMap
-          ? 'border-rose-400/70 shadow-[0_0_20px_rgba(251,113,133,0.14)]'
-          : 'border-white/[0.1]'
-      }`}
+    <TacticalFrame
+      variant="telemetry"
+      chamfer="md"
+      accent={isIncompatibleMap ? 'magenta' : 'cyan'}
+      contentClassName="p-3 gap-2.5"
     >
-      {/* Top Control Strip: Skirmish Mode Selector */}
-      <div className="flex items-center justify-between gap-2">
+      {/* Top Control Strip: Mechanical Interlocking Skirmish Mode Toggles */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 min-w-0">
-          <span className="text-[10px] font-mono uppercase tracking-[0.16em] text-slate-400 whitespace-nowrap">
+          <span className="text-[10px] font-mono uppercase tracking-[0.16em] text-[var(--spa-text-secondary)] whitespace-nowrap">
             Skirmish Mode
           </span>
           <Tooltip>
@@ -119,7 +113,7 @@ export const ArenaMapModeCard: React.FC<ArenaMapModeCardProps> = React.memo(({
                 <span
                   tabIndex={0}
                   aria-label={`${activeModeOpt.label} mode rules`}
-                  className="inline-flex items-center justify-center text-slate-500 hover:text-cyan-300 transition-colors cursor-help"
+                  className="inline-flex items-center justify-center text-[var(--spa-text-muted)] hover:text-[var(--spa-cyan)] spa-snap cursor-help"
                 />
               }
             >
@@ -136,53 +130,50 @@ export const ArenaMapModeCard: React.FC<ArenaMapModeCardProps> = React.memo(({
           </Tooltip>
         </div>
 
-        <Select
-          value={String(activeModeOpt.value)}
-          disabled={!canManageSeats || !onSetSkirmishMode}
-          onValueChange={(val) => {
-            if (val === null || val === undefined) return;
-            const next = Number(val) as SkirmishMode;
-            if (!Number.isNaN(next)) {
-              onSetSkirmishMode?.(next);
-            }
-          }}
+        <div
+          role="radiogroup"
+          aria-label="Skirmish Mode"
+          className="inline-flex items-center gap-1 p-0.5 spa-surface-well spa-chamfer-sm"
         >
-          <SelectTrigger
-            size="sm"
-            aria-label="Skirmish Mode"
-            className="h-7 w-40 px-2 text-[11px] font-mono font-bold uppercase bg-[#040814]/95 border-white/15 text-slate-100 hover:border-cyan-400/55 disabled:opacity-65 cursor-pointer disabled:cursor-not-allowed"
-          >
-            <span className="flex items-center gap-1.5 min-w-0 truncate">
-              <span
-                className="size-2 rounded-full shrink-0"
-                style={{ backgroundColor: activeModeOpt.dotColor }}
-              />
-              <span className="truncate">{activeModeOpt.label}</span>
-            </span>
-          </SelectTrigger>
-          <SelectContent align="end">
-            {SKIRMISH_MODE_OPTIONS.map((opt) => (
-              <SelectItem
+          {SKIRMISH_MODE_OPTIONS.map((opt) => {
+            const isActive = activeModeOpt.value === opt.value;
+            const isAmber = opt.value === SkirmishMode.FlagshipBattle;
+            return (
+              <button
                 key={opt.value}
-                value={String(opt.value)}
-                className="font-mono text-[11px] uppercase"
+                type="button"
+                role="radio"
+                aria-checked={isActive}
+                disabled={modeDisabled}
+                onClick={() => onSetSkirmishMode?.(opt.value)}
+                className={cn(
+                  'relative h-6 px-2.5 inline-flex items-center gap-1.5 spa-chamfer-sm font-display text-[10px] font-bold uppercase tracking-[0.09em] border spa-snap',
+                  modeDisabled ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer',
+                  isActive
+                    ? isAmber
+                      ? 'bg-[var(--spa-amber-dim)] border-[var(--spa-amber)] text-[var(--spa-amber-hot)]'
+                      : 'bg-[var(--spa-cyan-dim)] border-[var(--spa-cyan)] text-[var(--spa-cyan)]'
+                    : 'bg-transparent border-transparent text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)] hover:bg-[rgba(16,23,38,0.8)]'
+                )}
               >
                 <span
-                  className="size-2 rounded-full shrink-0"
+                  className="size-1.5 shrink-0"
                   style={{ backgroundColor: opt.dotColor }}
                 />
-                <span>{opt.label}</span>
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+                <span className="whitespace-nowrap">{opt.label}</span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
-      {/* Active Map Scale-Model Banner */}
+      {/* Active Map Scale-Model Banner (Locked h-32 Geometry) */}
       {selectedMap ? (
         <div
-          className={`relative h-32 w-full rounded-none overflow-hidden border transition-colors ${
-            isIncompatibleMap ? 'border-rose-400/70' : 'border-cyan-400/35'
+          className={`relative h-32 w-full spa-chamfer-sm overflow-hidden border spa-snap ${
+            isIncompatibleMap
+              ? 'border-[var(--spa-danger)]'
+              : 'border-[var(--spa-border-cyan)]'
           }`}
         >
           {/* Scale-Model Static Canvas Background */}
@@ -193,12 +184,12 @@ export const ArenaMapModeCard: React.FC<ArenaMapModeCardProps> = React.memo(({
           />
 
           {/* Readability Scrim */}
-          <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#040814]/80 via-[#040814]/20 to-[#040814]/92" />
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#04070d]/80 via-[#04070d]/18 to-[#04070d]/92" />
 
           {/* Left Edge: Vertical Resource Profile Strip */}
           <MapResourceProfileStrip profile={selectedMap.resourceProfile} compact />
 
-          {/* Top-Right Overlay: Incompatibility Pill & Faction Seats Badge (Top-Left kept clear for Resource Strip) */}
+          {/* Top-Right Overlay: Incompatibility Pill & Faction Seats Badge */}
           {(isIncompatibleMap || seatCount > 0) && (
             <div className="pointer-events-none absolute top-2 right-2.5 z-10 flex items-center gap-1">
               {isIncompatibleMap && compat.reason && (
@@ -208,11 +199,11 @@ export const ArenaMapModeCard: React.FC<ArenaMapModeCardProps> = React.memo(({
                       <span
                         tabIndex={0}
                         aria-label={compat.reason}
-                        className="pointer-events-auto h-4.5 px-1.5 inline-flex items-center gap-1 bg-[#1d080c]/92 border border-rose-400/65 text-rose-200 text-[9px] font-mono font-bold uppercase cursor-help"
+                        className="pointer-events-auto h-5 px-1.5 inline-flex items-center gap-1 spa-chamfer-sm bg-[#1d080c]/95 border border-[var(--spa-danger)] text-[#ffb4c2] text-[9px] font-mono font-bold uppercase cursor-help"
                       />
                     }
                   >
-                    <AlertTriangle className="size-2.5 text-rose-300 shrink-0" />
+                    <AlertTriangle className="size-2.5 text-[var(--spa-danger)] shrink-0" />
                     <span>Incompatible</span>
                   </TooltipTrigger>
                   <TooltipContent side="bottom" className="max-w-64 font-mono text-[10px]">
@@ -222,12 +213,9 @@ export const ArenaMapModeCard: React.FC<ArenaMapModeCardProps> = React.memo(({
               )}
 
               {seatCount > 0 && (
-                <Badge
-                  variant="outline"
-                  className="h-4.5 px-1.5 bg-[#040814]/88 border-cyan-400/40 text-cyan-200 text-[9px] font-mono font-bold tabular-nums"
-                >
+                <span className="h-5 px-1.5 inline-flex items-center spa-chamfer-sm bg-[#04070d]/92 border border-[var(--spa-border-cyan)] text-[var(--spa-cyan)] text-[9px] font-mono font-bold spa-tabular">
                   {seatCount}P
-                </Badge>
+                </span>
               )}
             </div>
           )}
@@ -239,49 +227,48 @@ export const ArenaMapModeCard: React.FC<ArenaMapModeCardProps> = React.memo(({
             }`}
           >
             <div className="min-w-0">
-              <div className="font-display text-base font-bold uppercase tracking-wide text-white truncate leading-tight">
+              <div className="font-display text-base font-bold uppercase tracking-wide text-[var(--spa-text-primary)] truncate leading-tight">
                 {selectedMap.name}
               </div>
-              <div className="text-[10px] font-mono text-slate-300/90 tabular-nums mt-0.5">
-                <strong className="text-cyan-300">{staticCount}</strong> Static ·{' '}
-                <strong className="text-amber-300">{floatCount}</strong> Float
+              <div className="text-[10px] font-mono text-[var(--spa-text-secondary)] spa-tabular mt-0.5">
+                <strong className="text-[var(--spa-cyan)]">{staticCount}</strong> Static ·{' '}
+                <strong className="text-[var(--spa-amber-hot)]">{floatCount}</strong> Float
               </div>
             </div>
 
             {canManageSeats && onOpenMapPicker && (
-              <Button
+              <ChamferButton
                 type="button"
-                variant="outline"
+                variant="telemetry"
                 size="xs"
                 onClick={onOpenMapPicker}
-                className="pointer-events-auto h-6 px-2.5 bg-[#040814]/90 hover:bg-cyan-500/25 border-cyan-400/50 text-cyan-200 hover:text-cyan-100 font-display text-[11px] font-bold uppercase tracking-wider cursor-pointer shrink-0"
+                className="pointer-events-auto shrink-0"
               >
                 Change Map
-              </Button>
+              </ChamferButton>
             )}
           </div>
         </div>
       ) : (
         /* Empty State: No Map Selected */
-        <div className="h-32 w-full rounded-none border border-dashed border-amber-400/55 bg-[#040814]/85 px-4 flex flex-col items-center justify-center gap-2 text-center">
-          <div className="flex items-center gap-1.5 text-xs font-mono font-bold uppercase tracking-wider text-amber-300">
+        <div className="h-32 w-full spa-chamfer-sm border border-dashed border-[var(--spa-border-amber)] bg-[rgba(4,7,13,0.88)] px-4 flex flex-col items-center justify-center gap-2 text-center">
+          <div className="flex items-center gap-1.5 text-xs font-mono font-bold uppercase tracking-wider text-[var(--spa-amber-hot)]">
             <MapIcon className="size-3.5 shrink-0" />
             <span>No Arena Map Selected</span>
           </div>
           {canManageSeats && onOpenMapPicker && (
-            <Button
+            <ChamferButton
               type="button"
-              variant="outline"
+              variant="primary"
               size="xs"
               onClick={onOpenMapPicker}
-              className="h-7 px-3 bg-amber-500/15 hover:bg-amber-500/25 border-amber-400/50 text-amber-200 hover:text-amber-100 font-display text-xs font-bold uppercase tracking-wider cursor-pointer"
             >
               Choose Map
-            </Button>
+            </ChamferButton>
           )}
         </div>
       )}
-    </section>
+    </TacticalFrame>
   );
 });
 ArenaMapModeCard.displayName = 'ArenaMapModeCard';

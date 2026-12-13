@@ -112,37 +112,37 @@ const SUBSYSTEM_TABS: readonly {
     id: 'identity',
     label: 'Identity & AI',
     icon: <Cpu className="size-3.5" />,
-    accentActive: 'border-b-cyan-400 text-cyan-200 bg-cyan-500/[0.08]',
+    accentActive: 'border-b-[var(--spa-cyan)] text-[var(--spa-cyan)] bg-[var(--spa-cyan)]/[0.08]',
   },
   {
     id: 'vitals',
     label: 'Vitals & Armor',
     icon: <Shield className="size-3.5" />,
-    accentActive: 'border-b-emerald-400 text-emerald-200 bg-emerald-500/[0.08]',
+    accentActive: 'border-b-[var(--spa-emerald)] text-[var(--spa-emerald)] bg-[var(--spa-emerald)]/[0.08]',
   },
   {
     id: 'weapons',
     label: 'Weapons & Thermal',
     icon: <Crosshair className="size-3.5" />,
-    accentActive: 'border-b-amber-400 text-amber-200 bg-amber-500/[0.08]',
+    accentActive: 'border-b-[var(--spa-amber)] text-[var(--spa-amber)] bg-[var(--spa-amber)]/[0.08]',
   },
   {
     id: 'flight',
     label: 'Flight & Handling',
     icon: <Wind className="size-3.5" />,
-    accentActive: 'border-b-sky-400 text-sky-200 bg-sky-500/[0.08]',
+    accentActive: 'border-b-sky-400 text-sky-300 bg-sky-500/[0.08]',
   },
   {
     id: 'sensors',
     label: 'Sensors & Stealth',
     icon: <Radar className="size-3.5" />,
-    accentActive: 'border-b-violet-400 text-violet-200 bg-violet-500/[0.08]',
+    accentActive: 'border-b-violet-400 text-violet-300 bg-violet-500/[0.08]',
   },
   {
     id: 'logistics',
     label: 'Logistics & Bays',
     icon: <Package className="size-3.5" />,
-    accentActive: 'border-b-teal-400 text-teal-200 bg-teal-500/[0.08]',
+    accentActive: 'border-b-teal-400 text-teal-300 bg-teal-500/[0.08]',
   },
 ];
 
@@ -482,7 +482,7 @@ const SharpUnitSelect: React.FC<SharpUnitSelectProps> = ({
         size="sm"
         aria-label={ariaLabel}
         className={cn(
-          'h-7 w-full px-2 text-[11px] font-mono bg-[#040814]/95 border-white/12 text-slate-100 hover:border-cyan-400/50',
+          'h-7 w-full rounded-none px-2 text-[11px] font-mono bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] text-[var(--spa-text-primary)] hover:border-[var(--spa-cyan)]/60 transition-colors duration-75 ease-linear',
           triggerClassName
         )}
       >
@@ -495,7 +495,7 @@ const SharpUnitSelect: React.FC<SharpUnitSelectProps> = ({
           )}
           <span className="truncate">{activeOpt?.label ?? (value || placeholder)}</span>
           {activeOpt?.badge && (
-            <span className="px-1 bg-white/[0.06] border border-white/10 text-[9px] text-slate-300 shrink-0">
+            <span className="px-1 bg-[var(--spa-bg-surface)] border border-[var(--spa-border-subtle)] text-[9px] text-[var(--spa-text-secondary)] shrink-0">
               {activeOpt.badge}
             </span>
           )}
@@ -512,12 +512,12 @@ const SharpUnitSelect: React.FC<SharpUnitSelectProps> = ({
             )}
             <span className="truncate">{opt.label}</span>
             {opt.badge && (
-              <span className="ml-1 px-1 bg-white/[0.06] border border-white/10 text-[9px] text-slate-300 shrink-0">
+              <span className="ml-1 px-1 bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] text-[9px] text-[var(--spa-text-secondary)] shrink-0">
                 {opt.badge}
               </span>
             )}
             {opt.meta && (
-              <span className="ml-auto pl-2 text-[9px] uppercase text-emerald-300/80 shrink-0">
+              <span className="ml-auto pl-2 text-[9px] uppercase text-[var(--spa-emerald)] shrink-0">
                 {opt.meta}
               </span>
             )}
@@ -539,25 +539,25 @@ interface SubsystemCardProps {
 const SubsystemCard: React.FC<SubsystemCardProps> = ({
   title,
   subtitle,
-  accentClass = 'bg-cyan-400',
+  accentClass = 'bg-[var(--spa-cyan)]',
   fullWidth = false,
   children,
 }) => (
   <section
     className={cn(
-      'bg-[#070c18]/92 border border-white/10 p-3.5 flex flex-col gap-2.5',
+      'bg-[var(--spa-bg-surface)] border border-[var(--spa-border-subtle)] p-3.5 flex flex-col gap-2.5',
       fullWidth && 'lg:col-span-2'
     )}
   >
-    <div className="flex items-center justify-between gap-2 pb-2 border-b border-white/[0.08]">
+    <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--spa-border-subtle)]">
       <div className="flex items-center gap-2 min-w-0">
         <span className={cn('w-1 h-3.5 shrink-0', accentClass)} />
-        <h3 className="font-display text-xs font-bold uppercase tracking-[0.1em] text-slate-100 truncate">
+        <h3 className="font-display text-xs font-bold uppercase tracking-[0.12em] text-[var(--spa-text-primary)] truncate">
           {title}
         </h3>
       </div>
       {subtitle && (
-        <span className="font-mono text-[9px] uppercase tracking-wide text-slate-500 shrink-0">
+        <span className="font-mono text-[9px] uppercase tracking-wide text-[var(--spa-text-muted)] shrink-0">
           {subtitle}
         </span>
       )}
@@ -660,8 +660,8 @@ const StatSliderField: React.FC<StatSliderFieldProps> = ({
     <div
       data-config-field={fieldId}
       className={cn(
-        'flex flex-col gap-1.5 px-2.5 py-2 border border-white/[0.08] bg-[#040814]/85 transition-all',
-        isDirty && 'border-l-2 border-l-amber-400 bg-amber-500/[0.04]',
+        'flex flex-col gap-1.5 px-2.5 py-2 border border-[var(--spa-border-subtle)] bg-[var(--spa-bg-well)] transition-colors duration-75 ease-linear',
+        isDirty && 'border-l-2 border-l-[var(--spa-amber)] bg-[var(--spa-amber)]/[0.06]',
         disabled && 'opacity-50',
         highlightClass
       )}
@@ -685,8 +685,8 @@ const StatSliderField: React.FC<StatSliderFieldProps> = ({
               className={cn(
                 'px-1 py-0.25 text-[9px] font-mono tabular-nums border',
                 deltaPositive
-                  ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-300'
-                  : 'bg-rose-500/15 border-rose-400/35 text-rose-300'
+                  ? 'bg-[var(--spa-emerald)]/15 border-[var(--spa-emerald)]/40 text-[var(--spa-emerald)]'
+                  : 'bg-[var(--spa-crimson)]/15 border-[var(--spa-crimson)]/40 text-[var(--spa-crimson)]'
               )}
             >
               {deltaText}
@@ -702,7 +702,7 @@ const StatSliderField: React.FC<StatSliderFieldProps> = ({
                     disabled={disabled}
                     onClick={onRevert}
                     aria-label={`Revert ${label}`}
-                    className="size-5 flex items-center justify-center border border-amber-400/35 bg-amber-500/10 hover:bg-amber-500/25 text-amber-300 cursor-pointer"
+                    className="size-5 flex items-center justify-center border border-[var(--spa-amber)]/40 bg-[var(--spa-amber)]/12 hover:bg-[var(--spa-amber)]/25 text-[var(--spa-amber)] transition-colors duration-75 ease-linear cursor-pointer"
                   />
                 }
               >
@@ -724,10 +724,10 @@ const StatSliderField: React.FC<StatSliderFieldProps> = ({
                     onClick={() => onChange(isUnlimited ? unlimitedResetValue : -1)}
                     aria-label={`Toggle unlimited ${label}`}
                     className={cn(
-                      'h-5 px-1.5 flex items-center justify-center font-mono text-[10px] border cursor-pointer transition-colors',
+                      'h-5 px-1.5 flex items-center justify-center font-mono text-[10px] border cursor-pointer transition-colors duration-75 ease-linear',
                       isUnlimited
-                        ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200 font-bold'
-                        : 'bg-white/[0.03] border-white/12 text-slate-400 hover:text-slate-200 hover:border-white/25'
+                        ? 'bg-[var(--spa-emerald)]/20 border-[var(--spa-emerald)]/60 text-[var(--spa-emerald)] font-bold'
+                        : 'bg-[var(--spa-bg-surface)] border-[var(--spa-border-subtle)] text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)] hover:border-[var(--spa-border-strong)]'
                     )}
                   />
                 }
@@ -745,13 +745,13 @@ const StatSliderField: React.FC<StatSliderFieldProps> = ({
       </div>
 
       {isUnlimited ? (
-        <div className="flex items-center justify-between h-7 px-2.5 bg-emerald-500/[0.07] border border-emerald-400/25 font-mono text-[10px] text-emerald-200">
+        <div className="flex items-center justify-between h-7 px-2.5 bg-[var(--spa-emerald)]/[0.08] border border-[var(--spa-emerald)]/30 font-mono text-[10px] text-[var(--spa-emerald)]">
           <span>∞ UNLIMITED SUPPLY (-1)</span>
           <button
             type="button"
             disabled={disabled}
             onClick={() => onChange(unlimitedResetValue)}
-            className="text-[9px] uppercase text-emerald-300 hover:text-white underline cursor-pointer"
+            className="text-[9px] uppercase text-[var(--spa-emerald)] hover:text-[var(--spa-text-primary)] underline cursor-pointer"
           >
             Set Cap
           </button>
@@ -785,12 +785,12 @@ const StatSliderField: React.FC<StatSliderFieldProps> = ({
                 if (Number.isFinite(raw)) commitDisplayVal(raw);
               }}
               className={cn(
-                'h-7 w-20 px-2 bg-[#060c1b] border-white/12 focus-visible:border-cyan-400/70 text-slate-100 font-mono text-[11px] text-right tabular-nums',
+                'h-7 w-20 rounded-none px-2 bg-[var(--spa-bg-surface)] border-[var(--spa-border-subtle)] focus-visible:border-[var(--spa-cyan)] text-[var(--spa-text-primary)] font-mono text-[11px] text-right tabular-nums',
                 unit && 'pr-6'
               )}
             />
             {unit && (
-              <span className="pointer-events-none absolute right-1.5 font-mono text-[9px] text-slate-400">
+              <span className="pointer-events-none absolute right-1.5 font-mono text-[9px] text-[var(--spa-text-muted)]">
                 {unit}
               </span>
             )}
@@ -830,8 +830,8 @@ const StatSwitchField: React.FC<StatSwitchFieldProps> = ({
     <div
       data-config-field={fieldId}
       className={cn(
-        'flex items-center justify-between gap-2 px-2.5 py-1.5 border border-white/[0.08] bg-[#040814]/85 transition-all',
-        isDirty && 'border-l-2 border-l-amber-400 bg-amber-500/[0.04]',
+        'flex items-center justify-between gap-2 px-2.5 py-1.5 border border-[var(--spa-border-subtle)] bg-[var(--spa-bg-well)] transition-colors duration-75 ease-linear',
+        isDirty && 'border-l-2 border-l-[var(--spa-amber)] bg-[var(--spa-amber)]/[0.06]',
         disabled && 'opacity-50',
         highlightClass
       )}
@@ -860,7 +860,7 @@ const StatSwitchField: React.FC<StatSwitchFieldProps> = ({
                   disabled={disabled}
                   onClick={onRevert}
                   aria-label={`Revert ${label}`}
-                  className="size-5 flex items-center justify-center border border-amber-400/35 bg-amber-500/10 hover:bg-amber-500/25 text-amber-300 cursor-pointer"
+                  className="size-5 flex items-center justify-center border border-[var(--spa-amber)]/40 bg-[var(--spa-amber)]/12 hover:bg-[var(--spa-amber)]/25 text-[var(--spa-amber)] transition-colors duration-75 ease-linear cursor-pointer"
                 />
               }
             >
@@ -918,14 +918,14 @@ const StatJsonField: React.FC<StatJsonFieldProps> = ({
     <div
       data-config-field={fieldId}
       className={cn(
-        'flex flex-col gap-1.5 p-2.5 border border-white/[0.08] bg-[#040814]/85 transition-all',
-        isDirty && 'border-l-2 border-l-amber-400 bg-amber-500/[0.04]',
+        'flex flex-col gap-1.5 p-2.5 border border-[var(--spa-border-subtle)] bg-[var(--spa-bg-well)] transition-colors duration-75 ease-linear',
+        isDirty && 'border-l-2 border-l-[var(--spa-amber)] bg-[var(--spa-amber)]/[0.06]',
         highlightClass
       )}
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 min-w-0">
-          <Label className="font-mono text-[10px] uppercase tracking-wide text-slate-300 truncate">
+          <Label className="font-mono text-[10px] uppercase tracking-wide text-[var(--spa-text-secondary)] truncate">
             {label}
           </Label>
           <ConfigHelpTrigger fieldKey={fieldId} />
@@ -933,12 +933,12 @@ const StatJsonField: React.FC<StatJsonFieldProps> = ({
 
         <div className="flex items-center gap-1.5 shrink-0">
           {parseErr ? (
-            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-rose-500/15 border border-rose-400/40 font-mono text-[9px] text-rose-300">
+            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-[var(--spa-crimson)]/15 border border-[var(--spa-crimson)]/45 font-mono text-[9px] text-[var(--spa-crimson)]">
               <AlertTriangle className="size-2.5" />
               <span>{parseErr}</span>
             </span>
           ) : (
-            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-emerald-500/10 border border-emerald-400/30 font-mono text-[9px] text-emerald-300">
+            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-[var(--spa-emerald)]/12 border border-[var(--spa-emerald)]/35 font-mono text-[9px] text-[var(--spa-emerald)]">
               <CheckCircle2 className="size-2.5" />
               <span>VALID JSON</span>
             </span>
@@ -952,7 +952,7 @@ const StatJsonField: React.FC<StatJsonFieldProps> = ({
                     type="button"
                     onClick={onRevert}
                     aria-label={`Revert ${label}`}
-                    className="size-5 flex items-center justify-center border border-amber-400/35 bg-amber-500/10 hover:bg-amber-500/25 text-amber-300 cursor-pointer"
+                    className="size-5 flex items-center justify-center border border-[var(--spa-amber)]/40 bg-[var(--spa-amber)]/12 hover:bg-[var(--spa-amber)]/25 text-[var(--spa-amber)] transition-colors duration-75 ease-linear cursor-pointer"
                   />
                 }
               >
@@ -984,7 +984,7 @@ const StatJsonField: React.FC<StatJsonFieldProps> = ({
             setParseErr('Invalid JSON (unsaved)');
           }
         }}
-        className="min-h-[82px] px-2.5 py-2 bg-[#030610] border-white/12 focus-visible:border-cyan-400/70 font-mono text-[11px] text-slate-200 leading-snug"
+        className="min-h-[82px] rounded-none px-2.5 py-2 bg-[var(--spa-bg-void)] border-[var(--spa-border-subtle)] focus-visible:border-[var(--spa-cyan)] font-mono text-[11px] text-[var(--spa-text-primary)] leading-snug"
       />
     </div>
   );
@@ -1003,7 +1003,7 @@ const StatGenericBox: React.FC<StatGenericBoxProps> = ({
   fieldId,
   label,
   isDirty,
-  labelClassName = 'text-slate-300',
+  labelClassName = 'text-[var(--spa-text-secondary)]',
   onRevert,
   children,
 }) => {
@@ -1012,8 +1012,8 @@ const StatGenericBox: React.FC<StatGenericBoxProps> = ({
     <div
       data-config-field={fieldId}
       className={cn(
-        'flex flex-col gap-1.5 px-2.5 py-2 border border-white/[0.08] bg-[#040814]/85 transition-all',
-        isDirty && 'border-l-2 border-l-amber-400 bg-amber-500/[0.04]',
+        'flex flex-col gap-1.5 px-2.5 py-2 border border-[var(--spa-border-subtle)] bg-[var(--spa-bg-well)] transition-colors duration-75 ease-linear',
+        isDirty && 'border-l-2 border-l-[var(--spa-amber)] bg-[var(--spa-amber)]/[0.06]',
         highlightClass
       )}
     >
@@ -1032,7 +1032,7 @@ const StatGenericBox: React.FC<StatGenericBoxProps> = ({
                   type="button"
                   onClick={onRevert}
                   aria-label={`Revert ${label}`}
-                  className="size-5 flex items-center justify-center border border-amber-400/35 bg-amber-500/10 hover:bg-amber-500/25 text-amber-300 cursor-pointer shrink-0"
+                  className="size-5 flex items-center justify-center border border-[var(--spa-amber)]/40 bg-[var(--spa-amber)]/12 hover:bg-[var(--spa-amber)]/25 text-[var(--spa-amber)] transition-colors duration-75 ease-linear cursor-pointer shrink-0"
                 />
               }
             >
@@ -1595,11 +1595,11 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
   };
 
   return (
-    <div className="flex-1 min-h-0 h-full w-full flex overflow-hidden bg-[#050811]">
+    <div className="flex-1 min-h-0 h-full w-full flex overflow-hidden bg-[var(--spa-bg-void)]">
       {/* LEFT RAIL — ROSTER SIDEBAR */}
-      <aside className="w-[295px] shrink-0 border-r border-white/12 bg-[#060b16] flex flex-col min-h-0">
+      <aside className="w-[295px] shrink-0 border-r border-[var(--spa-border-subtle)] bg-[var(--spa-bg-surface)] flex flex-col min-h-0">
         {/* Pinned Top Controls */}
-        <div className="shrink-0 p-2.5 border-b border-white/10 bg-[#070c18]/90 flex flex-col gap-2">
+        <div className="shrink-0 p-2.5 border-b border-[var(--spa-border-subtle)] bg-[var(--spa-bg-well)] flex flex-col gap-2">
           {/* Add Hull Row */}
           <div className="flex items-center gap-1.5">
             <div className="flex-1 min-w-0">
@@ -1609,7 +1609,7 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
                 onValueChange={setSelectedTemplate}
                 ariaLabel="Select Hull Template"
                 placeholder="Select hull..."
-                triggerClassName="border-cyan-400/35 text-cyan-100"
+                triggerClassName="border-[var(--spa-cyan)]/40 text-[var(--spa-cyan)]"
               />
             </div>
             <Button
@@ -1617,7 +1617,7 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
               size="sm"
               disabled={!activeTemplateKey || busyKey === 'add'}
               onClick={handleAddUnit}
-              className="h-7 px-2.5 bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-display text-[11px] font-bold uppercase tracking-wider cursor-pointer shrink-0"
+              className="h-7 rounded-none px-2.5 bg-[var(--spa-cyan)] hover:bg-[var(--spa-cyan-hi)] text-slate-950 font-display text-[11px] font-bold uppercase tracking-wider transition-colors duration-75 ease-linear cursor-pointer shrink-0"
             >
               <Plus className="size-3.5" />
               <span>{busyKey === 'add' ? '...' : 'Add'}</span>
@@ -1626,21 +1626,21 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
 
           {/* Search Input */}
           <div className="relative flex items-center">
-            <Search className="pointer-events-none absolute left-2 size-3 text-slate-500" />
+            <Search className="pointer-events-none absolute left-2 size-3 text-[var(--spa-text-muted)]" />
             <Input
               type="text"
               value={rosterSearch}
               onChange={(e) => setRosterSearch(e.target.value)}
               placeholder="Filter roster..."
               aria-label="Filter Arena units roster"
-              className="h-7 pl-7 pr-6 bg-[#040814]/95 border-white/12 focus-visible:border-cyan-400/60 font-mono text-[11px] text-slate-100"
+              className="h-7 rounded-none pl-7 pr-6 bg-[var(--spa-bg-surface)] border-[var(--spa-border-subtle)] focus-visible:border-[var(--spa-cyan)] font-mono text-[11px] text-[var(--spa-text-primary)]"
             />
             {rosterSearch && (
               <button
                 type="button"
                 aria-label="Clear roster filter"
                 onClick={() => setRosterSearch('')}
-                className="absolute right-1.5 size-4 flex items-center justify-center text-slate-500 hover:text-slate-200 cursor-pointer"
+                className="absolute right-1.5 size-4 flex items-center justify-center text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)] cursor-pointer"
               >
                 <X className="size-3" />
               </button>
@@ -1655,25 +1655,25 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
                   id: 'all',
                   label: 'All',
                   count: filterCounts.all,
-                  activeCls: 'bg-cyan-500/20 border-cyan-400/60 text-cyan-200',
+                  activeCls: 'bg-[var(--spa-cyan)]/18 border-[var(--spa-cyan)]/60 text-[var(--spa-cyan)]',
                 },
                 {
                   id: 'combat',
                   label: 'Combat',
                   count: filterCounts.combat,
-                  activeCls: 'bg-amber-500/20 border-amber-400/60 text-amber-200',
+                  activeCls: 'bg-[var(--spa-amber)]/18 border-[var(--spa-amber)]/60 text-[var(--spa-amber)]',
                 },
                 {
                   id: 'harvesters',
                   label: 'Harvesters',
                   count: filterCounts.harvesters,
-                  activeCls: 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200',
+                  activeCls: 'bg-[var(--spa-emerald)]/18 border-[var(--spa-emerald)]/60 text-[var(--spa-emerald)]',
                 },
                 {
                   id: 'disabled',
                   label: 'Disabled',
                   count: filterCounts.disabled,
-                  activeCls: 'bg-rose-500/20 border-rose-400/60 text-rose-200',
+                  activeCls: 'bg-[var(--spa-crimson)]/18 border-[var(--spa-crimson)]/60 text-[var(--spa-crimson)]',
                 },
               ] as const
             ).map((pill) => {
@@ -1684,10 +1684,10 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
                   type="button"
                   onClick={() => setRosterFilter(pill.id)}
                   className={cn(
-                    'h-6 px-1 flex items-center justify-center gap-0.5 border font-mono text-[9px] uppercase tracking-tight cursor-pointer transition-colors truncate',
+                    'h-6 px-1 flex items-center justify-center gap-0.5 border font-mono text-[9px] uppercase tracking-tight cursor-pointer transition-colors duration-75 ease-linear truncate',
                     active
                       ? pill.activeCls
-                      : 'bg-[#040814]/90 border-white/10 text-slate-400 hover:text-slate-200 hover:border-white/20'
+                      : 'bg-[var(--spa-bg-surface)] border-[var(--spa-border-subtle)] text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)] hover:border-[var(--spa-border-strong)]'
                   )}
                 >
                   <span className="truncate">{pill.label}</span>
@@ -1698,12 +1698,12 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
           </div>
 
           {errorMsg && (
-            <div className="px-2 py-1 bg-rose-500/12 border border-rose-400/40 font-mono text-[10px] text-rose-200">
+            <div className="px-2 py-1 bg-[var(--spa-crimson)]/14 border border-[var(--spa-crimson)]/45 font-mono text-[10px] text-[var(--spa-crimson)]">
               {errorMsg}
             </div>
           )}
           {!errorMsg && statusMsg && (
-            <div className="px-2 py-1 bg-emerald-500/10 border border-emerald-400/35 font-mono text-[10px] text-emerald-200">
+            <div className="px-2 py-1 bg-[var(--spa-emerald)]/12 border border-[var(--spa-emerald)]/40 font-mono text-[10px] text-[var(--spa-emerald)]">
               {statusMsg}
             </div>
           )}
@@ -1712,7 +1712,7 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
         {/* Scrollable Unit Cards */}
         <div className="flex-1 min-h-0 overflow-y-auto p-2 flex flex-col gap-1.5">
           {filteredUnits.length === 0 ? (
-            <div className="py-10 px-3 text-center text-[11px] font-mono text-slate-500 bg-[#040814]/70 border border-white/[0.08]">
+            <div className="py-10 px-3 text-center text-[11px] font-mono text-[var(--spa-text-muted)] bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)]">
               {unitList.length === 0
                 ? 'No Arena units configured.'
                 : 'No Arena units match the current filter.'}
@@ -1740,17 +1740,17 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
                     }
                   }}
                   className={cn(
-                    'p-2 border rounded-none cursor-pointer transition-all flex flex-col gap-1.5',
+                    'p-2 border rounded-none cursor-pointer transition-colors duration-75 ease-linear flex flex-col gap-1.5',
                     isSelected
-                      ? 'bg-[#0b162d] border-cyan-400/70 shadow-[inset_2px_0_0_#22d3ee]'
+                      ? 'bg-[var(--spa-bg-elevated)] border-[var(--spa-cyan)]/75 shadow-[inset_2px_0_0_var(--spa-cyan)]'
                       : !u.isEnabled
-                      ? 'bg-[#040814]/60 border-white/[0.06] opacity-70 hover:opacity-95 hover:border-white/15'
-                      : 'bg-[#040814]/90 border-white/[0.09] hover:border-white/20 hover:bg-[#081022]'
+                      ? 'bg-[var(--spa-bg-void)]/60 border-[var(--spa-border-subtle)] opacity-70 hover:opacity-95 hover:border-[var(--spa-border-strong)]'
+                      : 'bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] hover:border-[var(--spa-border-strong)] hover:bg-[var(--spa-bg-elevated)]'
                   )}
                 >
                   {/* Top Card Row: Sprite, Name, Dirty *, Cost/HQ */}
                   <div className="flex items-center gap-2 min-w-0">
-                    <div className="size-7 shrink-0 bg-[#030610] border border-white/10 flex items-center justify-center">
+                    <div className="size-7 shrink-0 bg-[var(--spa-bg-void)] border border-[var(--spa-border-subtle)] flex items-center justify-center">
                       {sprite ? (
                         <img
                           src={sprite}
@@ -1758,25 +1758,25 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
                           className="size-5 object-contain"
                         />
                       ) : (
-                        <Shield className="size-3.5 text-slate-500" />
+                        <Shield className="size-3.5 text-[var(--spa-text-muted)]" />
                       )}
                     </div>
 
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-1 min-w-0">
-                        <span className="font-semibold text-xs text-slate-100 truncate">
+                        <span className="font-semibold text-xs text-[var(--spa-text-primary)] truncate">
                           {draft.displayName || formatUnitClassName(u.unitClass)}
                         </span>
                         {isDirty && (
                           <span
                             title="Unsaved changes"
-                            className="px-1 bg-amber-500/20 border border-amber-400/50 font-mono text-[9px] font-bold text-amber-300 shrink-0"
+                            className="px-1 bg-[var(--spa-amber)]/20 border border-[var(--spa-amber)]/55 font-mono text-[9px] font-bold text-[var(--spa-amber)] shrink-0"
                           >
                             *
                           </span>
                         )}
                       </div>
-                      <div className="font-mono text-[9px] text-slate-400 tabular-nums truncate">
+                      <div className="font-mono text-[9px] text-[var(--spa-text-secondary)] tabular-nums truncate">
                         {Math.round(metrics.burstDps)} DPS · {metrics.ehp} EHP
                       </div>
                     </div>
@@ -1784,7 +1784,7 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
                     <span
                       className={cn(
                         'font-mono text-[11px] font-bold tabular-nums shrink-0',
-                        u.isBase ? 'text-amber-300' : 'text-cyan-300'
+                        u.isBase ? 'text-[var(--spa-amber)]' : 'text-[var(--spa-cyan)]'
                       )}
                     >
                       {u.isBase ? 'HQ' : `$${draft.resourceCost}`}
@@ -1792,18 +1792,18 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
                   </div>
 
                   {/* Bottom Card Row: Badges + Enable Switch + Remove */}
-                  <div className="flex items-center justify-between gap-1.5 pt-1 border-t border-white/[0.06]">
+                  <div className="flex items-center justify-between gap-1.5 pt-1 border-t border-[var(--spa-border-subtle)]">
                     <div className="flex items-center gap-1 min-w-0">
                       <Badge
                         variant="outline"
-                        className="h-4 px-1 py-0 text-[9px] font-mono bg-white/[0.04] border-white/12 text-slate-300 shrink-0"
+                        className="h-4 rounded-none px-1 py-0 text-[9px] font-mono bg-[var(--spa-bg-surface)] border-[var(--spa-border-subtle)] text-[var(--spa-text-secondary)] shrink-0"
                       >
                         {draft.weightClass}W
                       </Badge>
                       {u.isBase && (
                         <Badge
                           variant="outline"
-                          className="h-4 px-1 py-0 text-[9px] font-mono font-bold uppercase bg-amber-500/15 border-amber-400/45 text-amber-300 shrink-0"
+                          className="h-4 rounded-none px-1 py-0 text-[9px] font-mono font-bold uppercase bg-[var(--spa-amber)]/15 border-[var(--spa-amber)]/45 text-[var(--spa-amber)] shrink-0"
                         >
                           Base
                         </Badge>
@@ -1811,7 +1811,7 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
                       {draft.isHarvester && (
                         <Badge
                           variant="outline"
-                          className="h-4 px-1 py-0 text-[9px] font-mono font-bold uppercase bg-emerald-500/15 border-emerald-400/40 text-emerald-300 shrink-0"
+                          className="h-4 rounded-none px-1 py-0 text-[9px] font-mono font-bold uppercase bg-[var(--spa-emerald)]/15 border-[var(--spa-emerald)]/40 text-[var(--spa-emerald)] shrink-0"
                         >
                           Harv
                         </Badge>
@@ -1860,7 +1860,7 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
                                 disabled={isBusy}
                                 onClick={(e) => handleDeleteUnit(u, e)}
                                 aria-label={`Remove ${u.displayName || u.unitClass}`}
-                                className="bg-rose-500/10 hover:bg-rose-500/24 border-rose-400/30 text-rose-300 cursor-pointer"
+                                className="rounded-none bg-[var(--spa-crimson)]/12 hover:bg-[var(--spa-crimson)]/26 border-[var(--spa-crimson)]/35 text-[var(--spa-crimson)] transition-colors duration-75 ease-linear cursor-pointer"
                               />
                             }
                           >
@@ -1881,19 +1881,19 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
       </aside>
 
       {/* RIGHT PANE — UNIFIED UNIT INSPECTOR */}
-      <div className="flex-1 min-w-0 flex flex-col overflow-hidden bg-[#050811]">
+      <div className="flex-1 min-w-0 flex flex-col overflow-hidden bg-[var(--spa-bg-void)]">
         {!selectedUnit || !activeDraft || !activeExt || !savedExt || !activeMetrics ? (
-          <div className="flex-1 flex items-center justify-center font-mono text-xs text-slate-500">
+          <div className="flex-1 flex items-center justify-center font-mono text-xs text-[var(--spa-text-muted)]">
             Select a hull from the roster sidebar to inspect and tune its subsystems.
           </div>
         ) : (
           <>
             {/* STICKY TELEMETRY HEADER */}
-            <header className="shrink-0 bg-[#070c18] border-b border-white/12 px-4 pt-3 pb-0">
+            <header className="shrink-0 bg-[var(--spa-bg-surface)] border-b border-[var(--spa-border-subtle)] px-4 pt-3 pb-0">
               {/* Row 1: Identity & Actions */}
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="size-10 shrink-0 bg-[#040814] border border-white/15 flex items-center justify-center">
+                  <div className="size-10 shrink-0 bg-[var(--spa-bg-well)] border border-[var(--spa-border-strong)] flex items-center justify-center">
                     {activeSprite ? (
                       <img
                         src={activeSprite}
@@ -1901,25 +1901,25 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
                         className="size-8 object-contain"
                       />
                     ) : (
-                      <Shield className="size-5 text-slate-500" />
+                      <Shield className="size-5 text-[var(--spa-text-muted)]" />
                     )}
                   </div>
 
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <h2 className="font-display text-base font-bold uppercase tracking-wider text-white truncate">
+                      <h2 className="font-display text-base font-bold uppercase tracking-[0.1em] text-[var(--spa-text-primary)] truncate">
                         {activeDraft.displayName || formatUnitClassName(selectedUnit.unitClass)}
                       </h2>
                       <Badge
                         variant="outline"
-                        className="h-4 px-1.5 py-0 text-[9px] font-mono bg-white/[0.05] border-white/15 text-slate-300"
+                        className="h-4 rounded-none px-1.5 py-0 text-[9px] font-mono bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] text-[var(--spa-text-secondary)]"
                       >
                         {activeDraft.weightClass}W
                       </Badge>
                       {activeDraft.isBase && (
                         <Badge
                           variant="outline"
-                          className="h-4 px-1.5 py-0 text-[9px] font-mono font-bold uppercase bg-amber-500/15 border-amber-400/45 text-amber-300"
+                          className="h-4 rounded-none px-1.5 py-0 text-[9px] font-mono font-bold uppercase bg-[var(--spa-amber)]/15 border-[var(--spa-amber)]/45 text-[var(--spa-amber)]"
                         >
                           Citadel Base
                         </Badge>
@@ -1927,13 +1927,13 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
                       {activeIsDirty && (
                         <Badge
                           variant="outline"
-                          className="h-4 px-1.5 py-0 text-[9px] font-mono font-bold uppercase bg-amber-500/18 border-amber-400/60 text-amber-200"
+                          className="h-4 rounded-none px-1.5 py-0 text-[9px] font-mono font-bold uppercase bg-[var(--spa-amber)]/18 border-[var(--spa-amber)]/60 text-[var(--spa-amber)]"
                         >
                           Unsaved Changes ({activeDirtyFields.size})
                         </Badge>
                       )}
                     </div>
-                    <div className="font-mono text-[10px] text-slate-400 truncate">
+                    <div className="font-mono text-[10px] text-[var(--spa-text-secondary)] truncate">
                       {selectedUnit.unitClass} · {activeDraft.roleTag || 'Unassigned Role'}
                     </div>
                   </div>
@@ -1946,21 +1946,21 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
                     size="sm"
                     variant="outline"
                     onClick={() => setSizeModalUnitClass(selectedUnit.unitClass)}
-                    className="h-7 px-2.5 bg-[#040814]/95 hover:bg-cyan-500/18 border-cyan-400/40 text-cyan-200 font-mono text-[11px] tabular-nums cursor-pointer"
+                    className="h-7 rounded-none px-2.5 bg-[var(--spa-bg-well)] hover:bg-[var(--spa-cyan)]/18 border-[var(--spa-cyan)]/45 text-[var(--spa-cyan)] font-mono text-[11px] tabular-nums transition-colors duration-75 ease-linear cursor-pointer"
                   >
-                    <Maximize2 className="size-3 text-cyan-400" />
+                    <Maximize2 className="size-3 text-[var(--spa-cyan)]" />
                     <span>Map Scale ({Math.round(activeResolvedPx)}px)</span>
                   </Button>
 
                   <div className="flex items-center gap-1.5">
-                    <span className="font-mono text-[10px] uppercase text-slate-400">Compare:</span>
+                    <span className="font-mono text-[10px] uppercase text-[var(--spa-text-muted)]">Compare:</span>
                     <div className="w-40">
                       <SharpUnitSelect
                         value={compareUnit ? compareUnit.unitClass : NO_COMPARE_VALUE}
                         options={compareOptions}
                         onValueChange={setCompareUnitClass}
                         ariaLabel="Compare against another unit"
-                        triggerClassName="border-violet-400/35 text-violet-100"
+                        triggerClassName="border-violet-400/40 text-violet-200"
                       />
                     </div>
                   </div>
@@ -1972,7 +1972,7 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
                       variant="outline"
                       disabled={activeIsBusy}
                       onClick={() => discardDraft(selectedUnit.unitClass)}
-                      className="h-7 px-2.5 bg-white/[0.04] hover:bg-rose-500/15 border-white/15 hover:border-rose-400/45 text-slate-300 hover:text-rose-200 font-mono text-[11px] cursor-pointer"
+                      className="h-7 rounded-none px-2.5 bg-[var(--spa-bg-well)] hover:bg-[var(--spa-crimson)]/15 border-[var(--spa-border-subtle)] hover:border-[var(--spa-crimson)]/45 text-[var(--spa-text-secondary)] hover:text-[var(--spa-crimson)] font-mono text-[11px] transition-colors duration-75 ease-linear cursor-pointer"
                     >
                       <RotateCcw className="size-3" />
                       <span>Discard</span>
@@ -1986,10 +1986,10 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
                     disabled={activeIsBusy}
                     onClick={() => handleSaveUnit(selectedUnit)}
                     className={cn(
-                      'h-7 px-3 font-display text-[11px] font-bold uppercase tracking-wider cursor-pointer',
+                      'h-7 rounded-none px-3 font-display text-[11px] font-bold uppercase tracking-wider transition-colors duration-75 ease-linear cursor-pointer',
                       activeIsDirty
-                        ? 'bg-cyan-400 hover:bg-cyan-300 text-slate-950'
-                        : 'bg-white/[0.06] hover:bg-white/[0.14] border-white/15 text-slate-200'
+                        ? 'bg-[var(--spa-cyan)] hover:bg-[var(--spa-cyan-hi)] text-slate-950'
+                        : 'bg-[var(--spa-bg-well)] hover:bg-[var(--spa-bg-elevated)] border-[var(--spa-border-subtle)] text-[var(--spa-text-primary)]'
                     )}
                   >
                     <Save className="size-3.5" />
@@ -2007,43 +2007,43 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
               {/* Row 2: Live Derived KPI Strip (4-column grid) */}
               <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5 mt-3">
                 {/* KPI 1: Effective HP */}
-                <div className="px-3 py-2 bg-[#040814]/90 border border-white/[0.09] flex flex-col justify-between">
+                <div className="px-3 py-2 bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] flex flex-col justify-between">
                   <div className="flex items-center justify-between gap-1">
-                    <span className="font-mono text-[9px] uppercase tracking-wider text-emerald-300/90">
+                    <span className="font-mono text-[9px] uppercase tracking-[0.12em] text-[var(--spa-emerald)]">
                       Effective HP (EHP)
                     </span>
                     {renderCompareDelta(activeMetrics.ehp, compareMetrics?.ehp)}
                   </div>
-                  <div className="font-mono text-base font-bold text-white tabular-nums leading-tight mt-0.5">
+                  <div className="font-mono text-base font-bold text-[var(--spa-text-primary)] tabular-nums leading-tight mt-0.5">
                     {activeMetrics.ehp.toLocaleString()}
                   </div>
-                  <div className="font-mono text-[9px] text-slate-400 tabular-nums mt-0.5">
+                  <div className="font-mono text-[9px] text-[var(--spa-text-muted)] tabular-nums mt-0.5">
                     SH {Math.round(activeDraft.shieldBase)} · HL {Math.round(activeDraft.hullBase)} ·
                     ARM {activeMetrics.armorPct}%
                   </div>
                 </div>
 
                 {/* KPI 2: Burst / Sustained DPS */}
-                <div className="px-3 py-2 bg-[#040814]/90 border border-white/[0.09] flex flex-col justify-between">
+                <div className="px-3 py-2 bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] flex flex-col justify-between">
                   <div className="flex items-center justify-between gap-1">
-                    <span className="font-mono text-[9px] uppercase tracking-wider text-amber-300/90">
+                    <span className="font-mono text-[9px] uppercase tracking-[0.12em] text-[var(--spa-amber)]">
                       Burst / Sustained DPS
                     </span>
                     {renderCompareDelta(activeMetrics.burstDps, compareMetrics?.burstDps)}
                   </div>
-                  <div className="font-mono text-base font-bold text-white tabular-nums leading-tight mt-0.5">
+                  <div className="font-mono text-base font-bold text-[var(--spa-text-primary)] tabular-nums leading-tight mt-0.5">
                     {activeDraft.canFire ? Math.round(activeMetrics.burstDps) : '0'}{' '}
-                    <span className="text-[10px] font-normal text-slate-400">DPS</span>
+                    <span className="text-[10px] font-normal text-[var(--spa-text-muted)]">DPS</span>
                   </div>
-                  <div className="font-mono text-[9px] text-slate-400 tabular-nums mt-0.5">
+                  <div className="font-mono text-[9px] text-[var(--spa-text-muted)] tabular-nums mt-0.5">
                     sust {Math.round(activeMetrics.sustainedDps)} · pen {activeMetrics.shieldPenPct}%
                   </div>
                 </div>
 
                 {/* KPI 3: Economy Efficiency */}
-                <div className="px-3 py-2 bg-[#040814]/90 border border-white/[0.09] flex flex-col justify-between">
+                <div className="px-3 py-2 bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] flex flex-col justify-between">
                   <div className="flex items-center justify-between gap-1">
-                    <span className="font-mono text-[9px] uppercase tracking-wider text-cyan-300/90">
+                    <span className="font-mono text-[9px] uppercase tracking-[0.12em] text-[var(--spa-cyan)]">
                       Economy Efficiency
                     </span>
                     {!activeDraft.isBase &&
@@ -2058,20 +2058,20 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
                   </div>
                   {activeDraft.isBase ? (
                     <>
-                      <div className="font-display text-sm font-bold uppercase tracking-wider text-amber-300 mt-0.5">
+                      <div className="font-display text-sm font-bold uppercase tracking-wider text-[var(--spa-amber)] mt-0.5">
                         STATIONARY CITADEL
                       </div>
-                      <div className="font-mono text-[9px] text-slate-400 mt-0.5">
+                      <div className="font-mono text-[9px] text-[var(--spa-text-muted)] mt-0.5">
                         Anchor structure · Non-purchasable
                       </div>
                     </>
                   ) : (
                     <>
-                      <div className="font-mono text-base font-bold text-white tabular-nums leading-tight mt-0.5">
+                      <div className="font-mono text-base font-bold text-[var(--spa-text-primary)] tabular-nums leading-tight mt-0.5">
                         {activeMetrics.ehpPerDollar.toFixed(1)}{' '}
-                        <span className="text-[10px] font-normal text-slate-400">EHP/$</span>
+                        <span className="text-[10px] font-normal text-[var(--spa-text-muted)]">EHP/$</span>
                       </div>
-                      <div className="font-mono text-[9px] text-slate-400 tabular-nums mt-0.5">
+                      <div className="font-mono text-[9px] text-[var(--spa-text-muted)] tabular-nums mt-0.5">
                         {activeMetrics.dpsPer100.toFixed(1)} DPS/$100 · Cost ${activeDraft.resourceCost}
                       </div>
                     </>
@@ -2079,15 +2079,15 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
                 </div>
 
                 {/* KPI 4: Range Envelope Bar */}
-                <div className="px-3 py-2 bg-[#040814]/90 border border-white/[0.09] flex flex-col justify-between">
+                <div className="px-3 py-2 bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] flex flex-col justify-between">
                   <div className="flex items-center justify-between gap-1">
-                    <span className="font-mono text-[9px] uppercase tracking-wider text-violet-300/90">
+                    <span className="font-mono text-[9px] uppercase tracking-[0.12em] text-violet-300">
                       Range Envelope
                     </span>
                     {activeMetrics.outRangesSensors && (
                       <Badge
                         variant="outline"
-                        className="h-4 px-1 py-0 text-[8px] font-mono font-bold bg-rose-500/20 border-rose-400/60 text-rose-200"
+                        className="h-4 rounded-none px-1 py-0 text-[8px] font-mono font-bold bg-[var(--spa-crimson)]/20 border-[var(--spa-crimson)]/60 text-[var(--spa-crimson)]"
                       >
                         WPN &gt; SNS
                       </Badge>
@@ -2105,7 +2105,7 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
                     const pct = (v: number) => `${Math.min(100, Math.max(0, (v / maxVal) * 100))}%`;
                     return (
                       <div className="flex flex-col gap-1 mt-1">
-                        <div className="relative h-2.5 w-full bg-white/[0.06] overflow-hidden">
+                        <div className="relative h-2.5 w-full bg-[var(--spa-bg-surface)] overflow-hidden">
                           <div
                             title={`Sensor: ${Math.round(activeMetrics.sensorRange)}px`}
                             className="absolute inset-y-0 left-0 bg-violet-400/55"
@@ -2120,21 +2120,21 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
                             title={`Max Weapon: ${Math.round(activeMetrics.weaponRange)}px`}
                             className={cn(
                               'absolute top-0 h-1.5 left-0',
-                              activeMetrics.outRangesSensors ? 'bg-rose-400' : 'bg-amber-400'
+                              activeMetrics.outRangesSensors ? 'bg-[var(--spa-crimson)]' : 'bg-[var(--spa-amber)]'
                             )}
                             style={{ width: pct(activeMetrics.weaponRange) }}
                           />
                           <div
                             title={`Optimal: ${Math.round(activeMetrics.optimalRange)}px`}
-                            className="absolute bottom-0 h-1 left-0 bg-cyan-300"
+                            className="absolute bottom-0 h-1 left-0 bg-[var(--spa-cyan)]"
                             style={{ width: pct(activeMetrics.optimalRange) }}
                           />
                         </div>
                         <div className="flex items-center justify-between gap-1 font-mono text-[8px] tabular-nums">
-                          <span className="text-cyan-300">OPT {Math.round(activeMetrics.optimalRange)}</span>
+                          <span className="text-[var(--spa-cyan)]">OPT {Math.round(activeMetrics.optimalRange)}</span>
                           <span
                             className={
-                              activeMetrics.outRangesSensors ? 'text-rose-300 font-bold' : 'text-amber-300'
+                              activeMetrics.outRangesSensors ? 'text-[var(--spa-crimson)] font-bold' : 'text-[var(--spa-amber)]'
                             }
                           >
                             WPN {Math.round(activeMetrics.weaponRange)}
@@ -2151,7 +2151,7 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
               {/* Row 3: 6 Unified Subsystem Tabs */}
               <nav
                 aria-label="Unit subsystem categories"
-                className="mt-3 -mx-4 px-4 border-t border-white/[0.08] bg-[#040814]/80 flex items-center gap-0.5 overflow-x-auto"
+                className="mt-3 -mx-4 px-4 border-t border-[var(--spa-border-subtle)] bg-[var(--spa-bg-well)] flex items-center gap-0.5 overflow-x-auto"
               >
                 {SUBSYSTEM_TABS.map((tab) => {
                   const active = activeSubTab === tab.id;
@@ -2165,10 +2165,10 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
                         inspectorScrollRef.current?.scrollTo({ top: 0, behavior: 'auto' });
                       }}
                       className={cn(
-                        'h-9 px-3 flex items-center gap-1.5 border-b-2 font-display text-[11px] font-bold uppercase tracking-[0.08em] shrink-0 cursor-pointer transition-colors',
+                        'h-9 px-3 flex items-center gap-1.5 border-b-2 font-display text-[11px] font-bold uppercase tracking-[0.1em] shrink-0 cursor-pointer transition-colors duration-75 ease-linear',
                         active
                           ? tab.accentActive
-                          : 'border-b-transparent text-slate-400 hover:text-slate-100 hover:bg-white/[0.03]'
+                          : 'border-b-transparent text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)] hover:bg-[var(--spa-bg-surface)]'
                       )}
                     >
                       {tab.icon}
@@ -2176,7 +2176,7 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
                       {tabHasEdits && (
                         <span
                           title="Tab has unsaved edits"
-                          className="size-1.5 bg-amber-400 shrink-0"
+                          className="size-1.5 bg-[var(--spa-amber)] shrink-0"
                         />
                       )}
                     </button>

@@ -272,13 +272,13 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
   }, [snapshot.cutscenes]);
 
   const inputCls =
-    'h-8 px-2.5 bg-[#040814]/95 border-white/12 focus-visible:border-amber-400/70 text-xs text-slate-100';
+    'h-8 rounded-none px-2.5 bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] focus-visible:border-[var(--spa-amber)] text-xs text-[var(--spa-text-primary)]';
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
       {/* Left: Campaign & 5-Mission List */}
-      <div className="lg:col-span-4 bg-[#070c18]/92 border border-white/12 rounded-none p-4 flex flex-col gap-3">
-        <div className="flex items-center justify-between gap-2 border-b border-white/[0.08] pb-2.5">
+      <div className="lg:col-span-4 bg-[var(--spa-bg-surface)] border border-[var(--spa-border-subtle)] rounded-none p-4 flex flex-col gap-3">
+        <div className="flex items-center justify-between gap-2 border-b border-[var(--spa-border-subtle)] pb-2.5">
           <div className="flex-1 min-w-0">
             <CampaignSelect
               value={selectedCampaign ? String(selectedCampaign.id) : ''}
@@ -306,7 +306,7 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
         </div>
 
         {selectedCampaign && (
-          <div className="flex items-center justify-between px-2.5 py-2 rounded-none bg-[#040814]/88 border border-white/10 text-[10px] font-mono">
+          <div className="flex items-center justify-between px-2.5 py-2 rounded-none bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] text-[10px] font-mono">
             <Label htmlFor={betaSwitchId} className="text-slate-300 font-mono text-[10px] cursor-pointer">
               Open Beta Active
             </Label>
@@ -347,10 +347,10 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
                   setErr(null);
                 }}
                 className={cn(
-                  'p-3 rounded-none border text-left transition-colors cursor-pointer',
+                  'p-3 rounded-none border text-left transition-colors duration-75 ease-linear cursor-pointer',
                   m.id === selectedMissionId
-                    ? 'bg-amber-500/14 border-amber-400/75'
-                    : 'bg-[#040814]/80 border-white/[0.08] hover:border-white/20 hover:bg-white/[0.04]'
+                    ? 'bg-[var(--spa-amber)]/14 border-[var(--spa-amber)]/75'
+                    : 'bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] hover:border-[var(--spa-border-strong)] hover:bg-[var(--spa-bg-elevated)]'
                 )}
               >
                 <div className="flex items-center justify-between gap-2">
@@ -387,8 +387,8 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
 
         {draft ? (
           <>
-            <section className="bg-[#070c18]/92 border border-white/12 rounded-none p-4 flex flex-col gap-3">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] pb-2">
+            <section className="bg-[var(--spa-bg-surface)] border border-[var(--spa-border-subtle)] rounded-none p-4 flex flex-col gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--spa-border-subtle)] pb-2">
                 <h3 className="font-display text-sm font-bold uppercase tracking-wider text-cyan-300">
                   Mission Configuration
                 </h3>
@@ -475,7 +475,7 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
                   rows={2}
                   value={draft.briefingText}
                   onChange={(e) => setDraft({ ...draft, briefingText: e.target.value })}
-                  className="min-h-0 p-2.5 bg-[#040814] border-white/12 focus-visible:border-amber-400/70 text-xs text-slate-100"
+                  className="min-h-0 rounded-none p-2.5 bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] focus-visible:border-[var(--spa-amber)] text-xs text-[var(--spa-text-primary)]"
                 />
               </div>
 
@@ -596,7 +596,7 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
             </section>
 
             {/* Allowed Loadout Classes & Victory Reward Unlocks */}
-            <section className="bg-[#070c18]/92 border border-white/12 rounded-none p-4 grid grid-cols-1 md:grid-cols-2 gap-4">
+            <section className="bg-[var(--spa-bg-surface)] border border-[var(--spa-border-subtle)] rounded-none p-4 grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="flex flex-col gap-2">
                 <h4 className="font-display text-xs font-bold uppercase tracking-wider text-emerald-300">
                   Allowed Loadout Unit Classes ({draft.allowedUnitClassIds.length})
@@ -615,7 +615,7 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
                           'h-6 px-2 font-mono text-[10px] cursor-pointer',
                           active
                             ? 'bg-emerald-500/20 border-emerald-400/65 text-emerald-100 font-bold hover:bg-emerald-500/30'
-                            : 'bg-[#040814]/80 border-white/10 text-slate-400 hover:text-white'
+                            : 'bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]'
                         )}
                       >
                         {u.weightClass}W · {u.displayName || formatUnitClassName(u.unitClass)}
@@ -643,7 +643,7 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
                           'h-6 px-2 font-mono text-[10px] cursor-pointer',
                           active
                             ? 'bg-amber-500/22 border-amber-400/70 text-amber-100 font-bold hover:bg-amber-500/32'
-                            : 'bg-[#040814]/80 border-white/10 text-slate-400 hover:text-white'
+                            : 'bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]'
                         )}
                       >
                         <Star className="size-2.5" />
@@ -656,7 +656,7 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
             </section>
 
             {/* Mission Overrides JSON */}
-            <section className="bg-[#070c18]/92 border border-white/12 rounded-none p-4 flex flex-col gap-2">
+            <section className="bg-[var(--spa-bg-surface)] border border-[var(--spa-border-subtle)] rounded-none p-4 flex flex-col gap-2">
               <Label className="text-[10px] font-mono uppercase text-slate-400">
                 Mission Overrides JSON (aiDifficulty, startingResource, maxResourceMeter,
                 matchTimeLimitSec, enableCapitalVictory)
@@ -665,12 +665,12 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
                 rows={4}
                 value={overridesText}
                 onChange={(e) => setOverridesText(e.target.value)}
-                className="min-h-0 p-2.5 bg-[#040814] border-white/12 focus-visible:border-cyan-400/70 font-mono text-xs text-cyan-200"
+                className="min-h-0 rounded-none p-2.5 bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] focus-visible:border-[var(--spa-cyan)] font-mono text-xs text-[var(--spa-cyan)]"
               />
             </section>
           </>
         ) : (
-          <div className="bg-[#070c18]/92 border border-white/12 rounded-none p-10 text-center text-xs font-mono text-slate-400">
+          <div className="bg-[var(--spa-bg-surface)] border border-[var(--spa-border-subtle)] rounded-none p-10 text-center text-xs font-mono text-slate-400">
             Select a mission or create a new one.
           </div>
         )}

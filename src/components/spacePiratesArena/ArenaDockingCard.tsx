@@ -15,8 +15,8 @@ import {
   FleetDockStatusToast,
   buildSquadsMap,
 } from '../common/FleetDockCard';
-import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { ChamferButton } from '@/components/ui/tactical';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import {
   Tooltip,
@@ -305,7 +305,7 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = React.memo(({
         }}
         placeholder={`Arena Loadout ${editSlot}`}
         aria-label="Loadout Name"
-        className="h-6 px-2 py-0.5 bg-[#040814] border-white/15 text-[10px] font-bold text-white w-32 sm:w-36"
+        className="h-6 px-2 py-0.5 spa-surface-well border-[var(--spa-border-dim)] focus-visible:border-[var(--spa-cyan)] text-[10px] font-bold text-[var(--spa-text-primary)] w-32 sm:w-36"
       />
 
       <ToggleGroup
@@ -333,8 +333,10 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = React.memo(({
                     value={String(slot)}
                     variant="outline"
                     size="xs"
-                    className={`relative h-6 w-8 px-0 text-[9px] font-black uppercase bg-[#040814] border text-slate-400 hover:text-white data-pressed:bg-cyan-500/20 data-pressed:border-cyan-400 data-pressed:text-cyan-200 cursor-pointer ${
-                      isSlotDirty ? 'border-amber-400/70 text-amber-200' : 'border-white/12'
+                    className={`relative h-6 w-8 px-0 spa-chamfer-sm text-[9px] font-black uppercase bg-[var(--spa-surface-well)] border text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)] data-pressed:bg-[var(--spa-cyan-dim)] data-pressed:border-[var(--spa-cyan)] data-pressed:text-[var(--spa-cyan)] spa-snap cursor-pointer ${
+                      isSlotDirty
+                        ? 'border-[var(--spa-amber)] text-[var(--spa-amber-hot)]'
+                        : 'border-[var(--spa-border-dim)]'
                     }`}
                   />
                 }
@@ -342,8 +344,8 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = React.memo(({
                 <span>0{slot}</span>
                 {(isSlotDirty || saved) && (
                   <span
-                    className={`absolute top-0.5 right-0.5 size-1 rounded-none ${
-                      isSlotDirty ? 'bg-amber-400' : 'bg-cyan-400/75'
+                    className={`absolute top-0.5 right-0.5 size-1 ${
+                      isSlotDirty ? 'bg-[var(--spa-amber)]' : 'bg-[var(--spa-cyan)]'
                     }`}
                   />
                 )}
@@ -361,13 +363,11 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = React.memo(({
         <Tooltip>
           <TooltipTrigger
             render={
-              <Button
+              <button
                 type="button"
-                variant="outline"
-                size="icon-xs"
                 aria-label="Load Starter Preset"
                 onClick={handleLoadStarter}
-                className="size-6 bg-white/[0.05] hover:bg-white/[0.12] border-white/15 text-slate-300 hover:text-white cursor-pointer shrink-0"
+                className="size-6 inline-flex items-center justify-center spa-chamfer-sm bg-[rgba(8,12,22,0.86)] border border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-cyan)] hover:text-[var(--spa-cyan)] spa-snap cursor-pointer shrink-0"
               />
             }
           >
@@ -383,16 +383,13 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = React.memo(({
       <Tooltip>
         <TooltipTrigger
           render={
-            <Button
+            <ChamferButton
               type="button"
+              variant="primary"
               size="xs"
               disabled={saving}
               onClick={handleSave}
-              className={`h-6 w-[74px] px-0 justify-center font-black text-[10px] uppercase cursor-pointer shrink-0 ${
-                hasAnyDirty
-                  ? 'bg-amber-400 hover:bg-amber-300 text-slate-950 shadow-[0_0_14px_rgba(251,191,36,0.35)]'
-                  : 'bg-amber-400/80 hover:bg-amber-300 text-slate-950'
-              }`}
+              className="h-6 w-[74px] shrink-0"
             />
           }
         >

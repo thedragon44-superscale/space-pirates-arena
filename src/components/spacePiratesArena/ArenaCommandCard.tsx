@@ -21,13 +21,14 @@ import {
   BATTALION_2_SQUAD_IDS,
   SQUAD_COLORS,
 } from '../../utils/groupingColors';
-import { Button } from '@/components/ui/button';
+import { TacticalKeycap } from '@/components/ui/tactical';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 
 export { FlagshipNavMode };
 
 interface FlagshipNavOption {
   mode: FlagshipNavMode;
+  hotkey: string;
   label: string;
   accentHex: string;
   Icon: React.ComponentType<{ className?: string }>;
@@ -36,26 +37,30 @@ interface FlagshipNavOption {
 const FLAGSHIP_NAV_OPTIONS: readonly FlagshipNavOption[] = [
   {
     mode: FlagshipNavMode.Hold,
+    hotkey: 'Q',
     label: 'HOLD',
-    accentHex: '#38bdf8',
+    accentHex: '#00e5ff',
     Icon: Anchor,
   },
   {
     mode: FlagshipNavMode.Advance,
+    hotkey: 'W',
     label: 'ADVANCE',
-    accentHex: '#f97316',
+    accentHex: '#ff9d00',
     Icon: Swords,
   },
   {
     mode: FlagshipNavMode.Support,
+    hotkey: 'E',
     label: 'SUPPORT',
-    accentHex: '#34d399',
+    accentHex: '#10e898',
     Icon: Shield,
   },
   {
     mode: FlagshipNavMode.Evade,
+    hotkey: 'R',
     label: 'EVADE',
-    accentHex: '#c084fc',
+    accentHex: '#ff2a85',
     Icon: Navigation,
   },
 ];
@@ -67,7 +72,7 @@ export interface ArenaCommandCardProps {
   config: SPAConfigSnapshot | null;
   activeLoadout: SPAPlayerLoadout | null;
   onDeploySquad: (compId: number) => void;
-  /** Slot ID (1..8) currently pulsing from an immediate local deploy click/hotkey */
+  /** Slot ID (1..8) currently flashing from an immediate local deploy click/hotkey */
   recentDeploySlot?: number | null;
   /** Flagship Battle 4x1 nav column (hidden when not in Flagship Battle) */
   showFlagshipNav?: boolean;
@@ -91,7 +96,7 @@ export const ArenaCommandCard: React.FC<ArenaCommandCardProps> = React.memo(
     onSelectFlagshipNav,
     embedded = false,
   }) => {
-    const seatColor = mySeat ? ARENA_SEAT_COLORS[mySeat.seatIndex] || '#22d3ee' : '#64748b';
+    const seatColor = mySeat ? ARENA_SEAT_COLORS[mySeat.seatIndex] || '#00e5ff' : '#5d728e';
     const canCommand =
       status === 'connected' &&
       hud.phase === MatchPhase.Active &&
@@ -117,7 +122,7 @@ export const ArenaCommandCard: React.FC<ArenaCommandCardProps> = React.memo(
     const rowHeightClass = embedded ? 'h-6' : 'h-7';
 
     const renderSquadColumn = (slotIds: readonly number[], isBlackBordered: boolean) => (
-      <div className="flex flex-col gap-1 w-[144px]">
+      <div className="flex flex-col gap-1 w-[152px]">
         {slotIds.map((slotNum) => {
           const sq = activeLoadout?.squads.find((s) => s.id === slotNum);
           const color = SQUAD_COLORS[slotNum] || SQUAD_COLORS[0];
@@ -126,22 +131,22 @@ export const ArenaCommandCard: React.FC<ArenaCommandCardProps> = React.memo(
             return (
               <div
                 key={slotNum}
-                className={`${rowHeightClass} px-1.5 rounded-none bg-white/[0.02] opacity-35 border flex items-center justify-between gap-1 text-[9px] font-mono ${
+                className={`${rowHeightClass} pl-2 pr-1.5 relative spa-surface-well opacity-40 border flex items-center justify-between gap-1 text-[9px] font-mono ${
                   isBlackBordered
                     ? 'border-black ring-1 ring-inset ring-white/15'
-                    : 'border-dashed border-white/[0.09]'
+                    : 'border-dashed border-[var(--spa-border-dim)]'
                 }`}
               >
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-y-0 left-0 w-[2px]"
+                  style={{ backgroundColor: `${color.hex}55` }}
+                />
                 <div className="flex items-center gap-1.5 min-w-0">
-                  <span
-                    className={`size-2.5 rounded-none shrink-0 ${
-                      isBlackBordered ? 'border border-black ring-1 ring-white/25' : ''
-                    }`}
-                    style={{ backgroundColor: `${color.hex}66` }}
-                  />
-                  <span className="text-slate-500 truncate">Empty</span>
+                  <TacticalKeycap hotkey={String(slotNum)} size="xs" className="opacity-65" />
+                  <span className="text-[var(--spa-text-muted)] truncate">Empty</span>
                 </div>
-                <span className="text-slate-600">—</span>
+                <span className="text-[var(--spa-text-muted)]">—</span>
               </div>
             );
           }
@@ -154,10 +159,9 @@ export const ArenaCommandCard: React.FC<ArenaCommandCardProps> = React.memo(
           const justDeployed = recentDeploySlot === slotNum;
 
           return (
-            <Button
+            <button
               key={slotNum}
               type="button"
-              variant="outline"
               disabled={!affordable && !justDeployed}
               aria-label={`Deploy ${sq.name} ($${cost})`}
               onClick={(e) => {
@@ -166,41 +170,55 @@ export const ArenaCommandCard: React.FC<ArenaCommandCardProps> = React.memo(
                   onDeploySquad(sq.id);
                 }
               }}
-              className={`${rowHeightClass} w-full px-1.5 rounded-none border justify-between gap-1.5 transition cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed hover:brightness-125 ${
-                justDeployed ? 'brightness-150 scale-[0.97]' : ''
-              }`}
+              className={`${rowHeightClass} relative w-full pl-2 pr-1.5 border inline-flex items-center justify-between gap-1.5 spa-snap cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed hover:brightness-125`}
               style={{
-                backgroundColor: justDeployed ? `${color.hex}55` : `${color.hex}22`,
+                backgroundColor: justDeployed
+                  ? `${color.hex}44`
+                  : affordable
+                  ? 'rgba(8, 13, 24, 0.94)'
+                  : 'rgba(5, 8, 15, 0.85)',
                 borderColor: justDeployed
-                  ? '#ffffff'
+                  ? '#00e5ff'
                   : isBlackBordered
                   ? '#000000'
                   : affordable
                   ? `${color.hex}cc`
-                  : `${color.hex}44`,
+                  : 'rgba(120, 155, 195, 0.22)',
                 boxShadow: justDeployed
-                  ? `0 0 12px ${color.hex}cc, inset 0 0 0 1px #ffffff`
+                  ? 'inset 0 0 0 1px #00e5ff'
                   : isBlackBordered
                   ? `inset 0 0 0 1px ${affordable ? color.hex : `${color.hex}55`}`
                   : undefined,
               }}
             >
+              {/* Localized 3px left-edge squad color bar */}
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-y-0 left-0 w-[3px]"
+                style={{ backgroundColor: color.hex }}
+              />
+
               <div className="flex items-center gap-1.5 min-w-0 flex-1">
-                <span
-                  className={`size-2.5 rounded-none shrink-0 ${
-                    isBlackBordered ? 'border border-black ring-1 ring-white/45' : ''
-                  }`}
-                  style={{ backgroundColor: color.hex }}
+                <TacticalKeycap
+                  hotkey={String(slotNum)}
+                  size="xs"
+                  active={justDeployed}
+                  tone="cyan"
+                  className={
+                    isBlackBordered && !justDeployed
+                      ? 'border-black ring-1 ring-white/30'
+                      : undefined
+                  }
                 />
-                <span className="font-display text-[11px] font-bold uppercase tracking-tight text-white truncate leading-none">
+                <span className="font-display text-[10px] font-bold uppercase tracking-tight text-[var(--spa-text-primary)] truncate leading-none">
                   {sq.name}
                 </span>
               </div>
 
-              <span className="font-mono text-[10px] font-bold text-amber-300 tabular-nums shrink-0 text-right">
+              <span className="spa-tabular text-[10px] font-bold text-[var(--spa-amber-hot)] shrink-0 text-right">
                 ${cost}
               </span>
-            </Button>
+            </button>
           );
         })}
       </div>
@@ -210,34 +228,37 @@ export const ArenaCommandCard: React.FC<ArenaCommandCardProps> = React.memo(
       <div
         className={
           embedded
-            ? 'pointer-events-auto relative shrink-0 text-slate-100 select-none'
-            : 'pointer-events-auto relative rounded-none bg-[#070b15]/96 border border-white/[0.12] p-1.5 text-slate-100 select-none shadow-[0_12px_32px_rgba(0,0,0,0.65)]'
+            ? 'pointer-events-auto relative shrink-0 text-[var(--spa-text-primary)] select-none'
+            : 'pointer-events-auto relative spa-surface-bulkhead spa-chamfer-sm p-1.5 text-[var(--spa-text-primary)] select-none'
         }
         style={
           embedded
             ? undefined
             : {
-                boxShadow: `0 12px 32px rgba(0,0,0,0.65), 0 0 0 1px ${seatColor}26`,
+                borderLeftWidth: 3,
+                borderLeftColor: seatColor,
               }
         }
       >
         {/* Slim 1-Line Header */}
-        <div className="flex items-center justify-between gap-2 px-0.5 pb-1 mb-1 border-b border-white/[0.07] text-[9px] font-mono leading-none">
-          <div className="flex items-center gap-2 text-slate-400 uppercase tracking-[0.12em]">
-            <span className="font-bold text-slate-300">BAT I</span>
-            <span className="text-slate-600">|</span>
-            <span className="font-bold text-slate-300">BAT II</span>
+        <div className="flex items-center justify-between gap-2 px-0.5 pb-1 mb-1 border-b border-[var(--spa-border-dim)] text-[9px] font-mono leading-none">
+          <div className="flex items-center gap-2 text-[var(--spa-text-muted)] uppercase tracking-[0.12em]">
+            <span className="font-bold text-[var(--spa-text-secondary)]">BAT I</span>
+            <span>|</span>
+            <span className="font-bold text-[var(--spa-text-secondary)]">BAT II</span>
             {showFlagshipNav && (
               <>
-                <span className="text-slate-600">|</span>
-                <span className="font-bold text-cyan-300">NAV</span>
+                <span>|</span>
+                <span className="font-bold text-[var(--spa-cyan)]">NAV</span>
               </>
             )}
           </div>
-          <div className="flex items-center gap-2 shrink-0 tabular-nums">
-            <span className="font-bold text-amber-300">${resCurrent.toLocaleString()}</span>
-            <span className={atShipCap ? 'text-amber-300 font-bold' : 'text-slate-400'}>
-              <strong className={atShipCap ? 'text-amber-300' : 'text-slate-200'}>
+          <div className="flex items-center gap-2 shrink-0 spa-tabular">
+            <span className="font-bold text-[var(--spa-amber-hot)]">
+              ${resCurrent.toLocaleString()}
+            </span>
+            <span className={atShipCap ? 'text-[var(--spa-amber-hot)] font-bold' : 'text-[var(--spa-text-secondary)]'}>
+              <strong className={atShipCap ? 'text-[var(--spa-amber-hot)]' : 'text-[var(--spa-text-primary)]'}>
                 {shipCount}
               </strong>
               /{shipCap}
@@ -245,7 +266,7 @@ export const ArenaCommandCard: React.FC<ArenaCommandCardProps> = React.memo(
           </div>
         </div>
 
-        {/* Main Body: Left (4x2 Battalions) + Right (4x1 Icon-Only Flagship Nav ToggleGroup) */}
+        {/* Main Body: Left (4x2 Battalions) + Right (4x1 Flagship Nav Single-Select Group) */}
         <div className="flex items-stretch gap-1.5">
           <div className="flex items-stretch gap-1">
             {renderSquadColumn(BATTALION_1_SQUAD_IDS, false)}
@@ -267,7 +288,7 @@ export const ArenaCommandCard: React.FC<ArenaCommandCardProps> = React.memo(
                 }
               }}
               aria-label="Flagship Navigation Doctrine"
-              className="flex flex-col gap-1 w-8 pl-1.5 border-l border-white/[0.1]"
+              className="flex flex-col gap-1 w-11 pl-1.5 border-l border-[var(--spa-border-dim)]"
             >
               {FLAGSHIP_NAV_OPTIONS.map((opt) => {
                 const active = flagshipNavMode === opt.mode;
@@ -277,27 +298,36 @@ export const ArenaCommandCard: React.FC<ArenaCommandCardProps> = React.memo(
                     key={opt.mode}
                     value={String(opt.mode)}
                     variant="outline"
-                    aria-label={opt.label}
+                    aria-label={`${opt.label} (${opt.hotkey})`}
                     onClick={(e) => {
                       e.currentTarget.blur();
                     }}
-                    className={`${rowHeightClass} w-full min-w-0 px-0 rounded-none border flex items-center justify-center transition cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
+                    className={`${rowHeightClass} relative w-full min-w-0 px-1 rounded-none border inline-flex items-center justify-between gap-0.5 spa-snap cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
                       active
                         ? 'text-white'
-                        : 'bg-white/[0.04] hover:bg-white/[0.09] border-white/[0.12] text-slate-300 hover:text-white'
+                        : 'bg-[rgba(8,12,22,0.88)] hover:bg-[rgba(16,23,38,0.94)] border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]'
                     }`}
                     style={
                       active
                         ? {
-                            backgroundColor: `${opt.accentHex}2e`,
-                            borderColor: `${opt.accentHex}d9`,
+                            backgroundColor: `${opt.accentHex}29`,
+                            borderColor: opt.accentHex,
                             color: '#ffffff',
-                            boxShadow: `0 0 12px ${opt.accentHex}38`,
                           }
                         : undefined
                     }
                   >
-                    <IconComp className="size-3.5 shrink-0" />
+                    {active && (
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-x-0 top-0 h-[2px]"
+                        style={{ backgroundColor: opt.accentHex }}
+                      />
+                    )}
+                    <span className="spa-tabular text-[8px] font-extrabold leading-none opacity-85">
+                      {opt.hotkey}
+                    </span>
+                    <IconComp className="size-3 shrink-0" />
                   </ToggleGroupItem>
                 );
               })}

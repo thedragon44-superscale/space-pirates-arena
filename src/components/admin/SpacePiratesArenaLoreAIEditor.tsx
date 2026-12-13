@@ -147,7 +147,7 @@ const LoreSwitchBox: React.FC<LoreSwitchBoxProps> = ({
     <div
       data-config-field={fieldId}
       className={cn(
-        'inline-flex items-center gap-2 h-7 px-2.5 bg-[#040814]/95 border border-white/12 transition-all',
+        'inline-flex items-center gap-2 h-7 px-2.5 bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] transition-all',
         highlightClass,
         className
       )}
@@ -552,11 +552,11 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
             data-config-field={isFirstVisible ? 'lore.squadWeights' : undefined}
             title="Relative rotation priority weight (0 = only via Opening Sequence or Role Binding)"
             className={cn(
-              'inline-flex items-center gap-1 px-1.5 h-6 bg-[#040814]/95 border border-white/12 text-[9px] font-mono font-bold uppercase text-slate-300 transition-all',
+              'inline-flex items-center gap-1 px-1.5 h-6 bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] text-[9px] font-mono font-bold uppercase text-[var(--spa-text-secondary)] transition-all',
               isFirstVisible && sqWeightHighlight
             )}
           >
-            <span className="text-slate-500">WT</span>
+            <span className="text-[var(--spa-text-muted)]">WT</span>
             <input
               type="number"
               min={0}
@@ -565,7 +565,7 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
               value={sqWeight}
               onChange={(e) => handleSetSquadWeight(squadId, Number(e.target.value) || 0)}
               aria-label={`Squad ${squadId} Weight`}
-              className="w-9 bg-transparent text-cyan-300 text-right tabular-nums focus:outline-none"
+              className="w-9 bg-transparent text-[var(--spa-cyan)] text-right tabular-nums focus:outline-none"
             />
             {isFirstVisible && <ConfigHelpTrigger fieldKey="lore.squadWeights" />}
           </div>
@@ -574,11 +574,11 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
             data-config-field={isFirstVisible ? 'lore.squadCooldownsSec' : undefined}
             title="Optional per-squad cooldown in seconds (0–60)"
             className={cn(
-              'inline-flex items-center gap-1 px-1.5 h-6 bg-[#040814]/95 border border-white/12 text-[9px] font-mono font-bold uppercase text-slate-300 transition-all',
+              'inline-flex items-center gap-1 px-1.5 h-6 bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] text-[9px] font-mono font-bold uppercase text-[var(--spa-text-secondary)] transition-all',
               isFirstVisible && sqCdHighlight
             )}
           >
-            <span className="text-slate-500">CD</span>
+            <span className="text-[var(--spa-text-muted)]">CD</span>
             <input
               type="number"
               min={0}
@@ -587,9 +587,9 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
               value={sqCooldown}
               onChange={(e) => handleSetSquadCooldown(squadId, Number(e.target.value) || 0)}
               aria-label={`Squad ${squadId} Cooldown`}
-              className="w-8 bg-transparent text-amber-300 text-right tabular-nums focus:outline-none"
+              className="w-8 bg-transparent text-[var(--spa-amber)] text-right tabular-nums focus:outline-none"
             />
-            <span className="text-slate-500">s</span>
+            <span className="text-[var(--spa-text-muted)]">s</span>
             {isFirstVisible && <ConfigHelpTrigger fieldKey="lore.squadCooldownsSec" />}
           </div>
         </>
@@ -623,11 +623,11 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
   );
 
   const inputCls =
-    'h-7 px-2 bg-[#040814]/95 border-white/12 focus-visible:border-cyan-400/70 text-slate-100 font-mono text-[11px] tabular-nums';
+    'h-7 rounded-none px-2 bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] focus-visible:border-[var(--spa-cyan)] text-[var(--spa-text-primary)] font-mono text-[11px] tabular-nums';
 
   if (loading) {
     return (
-      <div className="py-8 text-center text-xs font-mono text-slate-400">
+      <div className="py-8 text-center text-xs font-mono text-[var(--spa-text-secondary)]">
         Loading Lore &amp; AI Naval Commanders...
       </div>
     );
@@ -636,18 +636,18 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
   return (
     <div className="flex flex-col gap-3">
       {/* Sub-Tab Switcher */}
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-white/[0.08]">
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[var(--spa-border-subtle)]">
         <Tabs value={tab} onValueChange={(v) => setTab(v as EditorTab)}>
-          <TabsList className="h-8 bg-[#040814]/95 border border-white/12 p-0.5 gap-0.5">
+          <TabsList className="h-8 rounded-none bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] p-0.5 gap-0.5">
             <TabsTrigger
               value="commanders"
-              className="px-3 font-display text-[11px] font-bold uppercase tracking-wider text-slate-400 data-active:bg-cyan-500/20 data-active:text-cyan-200 cursor-pointer"
+              className="rounded-none px-3 font-display text-[11px] font-bold uppercase tracking-wider text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)] data-active:bg-[var(--spa-cyan)]/20 data-active:text-[var(--spa-cyan)] transition-colors duration-75 ease-linear cursor-pointer"
             >
               AI Naval Commanders ({snapshot.commanders.length})
             </TabsTrigger>
             <TabsTrigger
               value="lore"
-              className="px-3 font-display text-[11px] font-bold uppercase tracking-wider text-slate-400 data-active:bg-amber-500/20 data-active:text-amber-200 cursor-pointer"
+              className="rounded-none px-3 font-display text-[11px] font-bold uppercase tracking-wider text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)] data-active:bg-[var(--spa-amber)]/20 data-active:text-[var(--spa-amber)] transition-colors duration-75 ease-linear cursor-pointer"
             >
               Canon Lore Hierarchy
             </TabsTrigger>
@@ -655,8 +655,8 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
         </Tabs>
 
         <div className="text-[11px] font-mono max-w-md text-right break-words">
-          {errorMsg && <span className="text-rose-300">{errorMsg}</span>}
-          {!errorMsg && statusMsg && <span className="text-emerald-300">{statusMsg}</span>}
+          {errorMsg && <span className="text-[var(--spa-crimson)]">{errorMsg}</span>}
+          {!errorMsg && statusMsg && <span className="text-[var(--spa-emerald)]">{statusMsg}</span>}
         </div>
       </div>
 
@@ -675,14 +675,14 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
                   hydrateCommanderDraft(found, snapshot);
                 }}
                 ariaLabel="Select AI Naval Commander"
-                triggerClassName="border-cyan-400/35 text-cyan-100"
+                triggerClassName="border-[var(--spa-cyan)]/40 text-[var(--spa-cyan)]"
               />
             </div>
 
             <LoreSwitchBox
               fieldId="lore.isEnabled"
               label="Enabled"
-              labelClassName={cmdEnabled ? 'text-emerald-300' : 'text-slate-400'}
+              labelClassName={cmdEnabled ? 'text-[var(--spa-emerald)]' : 'text-[var(--spa-text-muted)]'}
               checked={cmdEnabled}
               onCheckedChange={setCmdEnabled}
             />
@@ -695,7 +695,7 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
                   variant="outline"
                   disabled={busy}
                   onClick={handleDeleteCommander}
-                  className="h-7 px-2.5 bg-rose-500/15 hover:bg-rose-500/30 border-rose-400/40 text-rose-200 text-[10px] font-display font-bold uppercase cursor-pointer"
+                  className="h-7 rounded-none px-2.5 bg-[var(--spa-crimson)]/14 hover:bg-[var(--spa-crimson)]/28 border-[var(--spa-crimson)]/45 text-[var(--spa-crimson)] text-[10px] font-display font-bold uppercase transition-colors duration-75 ease-linear cursor-pointer"
                 >
                   <Trash2 className="size-3" />
                   <span>Delete</span>
@@ -706,7 +706,7 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
                 size="sm"
                 disabled={busy}
                 onClick={handleSaveCommander}
-                className="h-7 px-3.5 bg-amber-400 hover:bg-amber-300 text-slate-950 font-display text-[11px] font-bold uppercase tracking-wider cursor-pointer"
+                className="h-7 rounded-none px-3.5 bg-[var(--spa-amber)] hover:bg-[var(--spa-amber-hi)] text-slate-950 font-display text-[11px] font-bold uppercase tracking-wider transition-colors duration-75 ease-linear cursor-pointer"
               >
                 <Save className="size-3.5" />
                 <span>{busy ? 'Saving...' : 'Save Commander'}</span>
@@ -715,7 +715,7 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
           </div>
 
           {/* 5.1 Identity & Lore Assignment */}
-          <div className="rounded-none bg-[#040814]/88 border border-white/12 p-3.5 grid grid-cols-1 sm:grid-cols-4 gap-3 text-[10px]">
+          <div className="rounded-none bg-[var(--spa-bg-surface)] border border-[var(--spa-border-subtle)] p-3.5 grid grid-cols-1 sm:grid-cols-4 gap-3 text-[10px]">
             <LoreFieldBox fieldId="lore.name" label="Commander Name" labelClassName="text-cyan-300">
               <Input
                 type="text"
@@ -783,12 +783,12 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
                   {/* Live Portrait Thumbnail Preview */}
                   <div
                     className={cn(
-                      'w-20 h-24 shrink-0 rounded-none overflow-hidden border bg-[#060c1a] flex items-center justify-center',
+                      'w-20 h-24 shrink-0 rounded-none overflow-hidden border bg-[var(--spa-bg-void)] flex items-center justify-center',
                       portraitImgErrorUrl
-                        ? 'border-rose-400/70 bg-rose-950/35'
+                        ? 'border-[var(--spa-crimson)]/70 bg-[var(--spa-crimson)]/12'
                         : resolvedPortraitUrl
-                        ? 'border-emerald-400/60'
-                        : 'border-white/15'
+                        ? 'border-[var(--spa-emerald)]/60'
+                        : 'border-[var(--spa-border-subtle)]'
                     )}
                   >
                     {resolvedPortraitUrl && portraitImgErrorUrl ? (
@@ -903,7 +903,7 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
                 </div>
 
                 {showPortraitUploader && (
-                  <div className="p-1.5 rounded-none bg-[#070d1c] border border-emerald-400/30">
+                  <div className="p-1.5 rounded-none bg-[var(--spa-bg-well)] border border-[var(--spa-emerald)]/35">
                     <AssetDropzone
                       category="portrait"
                       compact
@@ -925,12 +925,12 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
           </div>
 
           {/* 5.2 AI Strategic Deploy Profile (Squad-Only) */}
-          <div className="rounded-none bg-[#040814]/88 border border-white/12 p-3.5 flex flex-col gap-3">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] pb-2">
-              <span className="text-[11px] font-display font-bold uppercase tracking-wider text-cyan-300">
+          <div className="rounded-none bg-[var(--spa-bg-surface)] border border-[var(--spa-border-subtle)] p-3.5 flex flex-col gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--spa-border-subtle)] pb-2">
+              <span className="text-[11px] font-display font-bold uppercase tracking-[0.12em] text-[var(--spa-cyan)]">
                 AI Strategic Deploy Profile (Squad-Only Macro Brain)
               </span>
-              <span className="text-[10px] font-mono text-slate-400">
+              <span className="text-[10px] font-mono text-[var(--spa-text-secondary)]">
                 All actions deploy configured squads from Battalions I &amp; II (1–8)
               </span>
             </div>
@@ -1334,9 +1334,9 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
                 })}
               </div>
 
-              <div className="flex flex-wrap items-center gap-1.5 min-h-[28px] px-2 py-1 rounded-none bg-[#070b15] border border-white/[0.08]">
+              <div className="flex flex-wrap items-center gap-1.5 min-h-[28px] px-2 py-1 rounded-none bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)]">
                 {cmdProfile.openingSequence.length === 0 ? (
-                  <span className="text-slate-500 italic">
+                  <span className="text-[var(--spa-text-muted)] italic">
                     No scripted opening — commander starts immediately with reactive mid-game logic.
                   </span>
                 ) : (
@@ -1344,7 +1344,7 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
                     const col = SQUAD_COLORS[sqId] || SQUAD_COLORS[0];
                     return (
                       <React.Fragment key={`${sqId}-${idx}`}>
-                        {idx > 0 && <span className="text-slate-600">→</span>}
+                        {idx > 0 && <span className="text-[var(--spa-text-muted)]">→</span>}
                         <button
                           type="button"
                           onClick={() => handleRemoveOpeningStep(idx)}
@@ -1369,19 +1369,19 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
           </div>
 
           {/* 5.3 Flagship Battle · AI Nav Telemetry Triggers */}
-          <div className="p-3.5 bg-[#070d1c] rounded-none border border-cyan-500/30 flex flex-col gap-3 text-[10px] font-mono">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] pb-2">
+          <div className="p-3.5 bg-[var(--spa-bg-surface)] rounded-none border border-[var(--spa-cyan)]/35 flex flex-col gap-3 text-[10px] font-mono">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--spa-border-subtle)] pb-2">
               <div>
-                <div className="font-display text-xs font-bold uppercase tracking-wider text-cyan-300">
+                <div className="font-display text-xs font-bold uppercase tracking-[0.12em] text-[var(--spa-cyan)]">
                   Flagship Battle · Nav Telemetry Triggers (HOLD / ADVANCE / SUPPORT / EVADE)
                 </div>
-                <div className="text-[9px] text-slate-400 mt-0.5">
+                <div className="text-[9px] text-[var(--spa-text-secondary)] mt-0.5">
                   Priority order: EVADE (immediate survival) → SUPPORT (harvesters/escorts) →
                   ADVANCE (offense) → HOLD Guard → Default Stance.
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-1">
-                <span className="text-[9px] text-slate-500 uppercase mr-1">Preset:</span>
+                <span className="text-[9px] text-[var(--spa-text-muted)] uppercase mr-1">Preset:</span>
                 {Object.entries(AI_FLAGSHIP_NAV_ARCHETYPES).map(([key, item]) => (
                   <Button
                     key={key}
@@ -1389,7 +1389,7 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
                     size="xs"
                     variant="outline"
                     onClick={() => setCmdFlagshipNav({ ...item.config })}
-                    className="h-6 px-2 bg-cyan-500/12 hover:bg-cyan-500/25 border-cyan-400/35 text-cyan-200 font-mono text-[9px] font-bold uppercase cursor-pointer"
+                    className="h-6 rounded-none px-2 bg-[var(--spa-cyan)]/12 hover:bg-[var(--spa-cyan)]/25 border-[var(--spa-cyan)]/40 text-[var(--spa-cyan)] font-mono text-[9px] font-bold uppercase transition-colors duration-75 ease-linear cursor-pointer"
                   >
                     {item.label}
                   </Button>

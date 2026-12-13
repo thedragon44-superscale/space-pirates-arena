@@ -73,7 +73,7 @@ export const SharpLoreSelect: React.FC<SharpLoreSelectProps> = ({
         size="sm"
         aria-label={ariaLabel}
         className={cn(
-          'h-7 w-full px-2 text-[11px] font-mono bg-[#040814]/95 border-white/12 text-slate-100 hover:border-cyan-400/50',
+          'h-7 w-full rounded-none px-2 text-[11px] font-mono bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] text-[var(--spa-text-primary)] hover:border-[var(--spa-cyan)]/60 transition-colors duration-75 ease-linear',
           triggerClassName
         )}
       >
@@ -86,7 +86,7 @@ export const SharpLoreSelect: React.FC<SharpLoreSelectProps> = ({
           )}
           <span className="truncate">{activeOpt?.label ?? (value || placeholder)}</span>
           {activeOpt?.badge && (
-            <span className="px-1 bg-white/[0.06] border border-white/10 text-[9px] text-slate-300 shrink-0">
+            <span className="px-1 bg-[var(--spa-bg-surface)] border border-[var(--spa-border-subtle)] text-[9px] text-[var(--spa-text-secondary)] shrink-0">
               {activeOpt.badge}
             </span>
           )}
@@ -103,7 +103,7 @@ export const SharpLoreSelect: React.FC<SharpLoreSelectProps> = ({
             )}
             <span className="truncate">{opt.label}</span>
             {opt.badge && (
-              <span className="ml-auto pl-2 px-1 bg-white/[0.06] border border-white/10 text-[9px] text-slate-300 shrink-0">
+              <span className="ml-auto pl-2 px-1 bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] text-[9px] text-[var(--spa-text-secondary)] shrink-0">
                 {opt.badge}
               </span>
             )}
@@ -308,7 +308,7 @@ export const SpacePiratesArenaLoreHierarchyPanel: React.FC<
   };
 
   const inputCls =
-    'h-7 px-2 bg-[#040814]/95 border-white/12 focus-visible:border-cyan-400/70 text-slate-100 font-mono text-[11px]';
+    'h-7 rounded-none px-2 bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] focus-visible:border-[var(--spa-cyan)] text-[var(--spa-text-primary)] font-mono text-[11px]';
 
   return (
     <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
@@ -316,11 +316,11 @@ export const SpacePiratesArenaLoreHierarchyPanel: React.FC<
       <div
         data-config-field="lore.planets"
         className={cn(
-          'rounded-none bg-[#040814]/88 border border-white/12 p-3.5 flex flex-col gap-2.5 transition-all',
+          'rounded-none bg-[var(--spa-bg-surface)] border border-[var(--spa-border-subtle)] p-3.5 flex flex-col gap-2.5 transition-all',
           planetsHighlight
         )}
       >
-        <div className="flex items-center justify-between gap-2 border-b border-white/[0.08] pb-2">
+        <div className="flex items-center justify-between gap-2 border-b border-[var(--spa-border-subtle)] pb-2">
           <span className="font-display text-xs font-bold uppercase tracking-wider text-sky-300">
             1. Planets ({snapshot.planets.length})
           </span>
@@ -361,7 +361,7 @@ export const SpacePiratesArenaLoreHierarchyPanel: React.FC<
               return isEditing && editPlanet ? (
                 <div
                   key={p.planetId}
-                  className="p-2 rounded-none bg-[#070c18] border border-sky-400/50 flex flex-col gap-1.5"
+                  className="p-2 rounded-none bg-[var(--spa-bg-elevated)] border border-[var(--spa-cyan)]/55 flex flex-col gap-1.5"
                 >
                   <div className="flex items-center gap-1.5">
                     <Input
@@ -424,7 +424,7 @@ export const SpacePiratesArenaLoreHierarchyPanel: React.FC<
               ) : (
                 <div
                   key={p.planetId}
-                  className="px-2.5 py-1.5 rounded-none bg-white/[0.025] border border-white/[0.07] flex items-center justify-between gap-2"
+                  className="px-2.5 py-1.5 rounded-none bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] flex items-center justify-between gap-2"
                 >
                   <div className="min-w-0">
                     <span className="inline-flex items-center gap-1.5 text-slate-100 font-semibold">
@@ -512,11 +512,11 @@ export const SpacePiratesArenaLoreHierarchyPanel: React.FC<
       <div
         data-config-field="lore.nations"
         className={cn(
-          'rounded-none bg-[#040814]/88 border border-white/12 p-3.5 flex flex-col gap-2.5 transition-all',
+          'rounded-none bg-[var(--spa-bg-surface)] border border-[var(--spa-border-subtle)] p-3.5 flex flex-col gap-2.5 transition-all',
           nationsHighlight
         )}
       >
-        <div className="flex items-center justify-between gap-2 border-b border-white/[0.08] pb-2">
+        <div className="flex items-center justify-between gap-2 border-b border-[var(--spa-border-subtle)] pb-2">
           <span className="font-display text-xs font-bold uppercase tracking-wider text-emerald-300">
             2. Nations ({snapshot.nations.length})
           </span>
@@ -567,7 +567,7 @@ export const SpacePiratesArenaLoreHierarchyPanel: React.FC<
               return isEditing && editNation ? (
                 <div
                   key={n.nationId}
-                  className="p-2 rounded-none bg-[#070c18] border border-emerald-400/50 flex flex-col gap-1.5"
+                  className="p-2 rounded-none bg-[var(--spa-bg-elevated)] border border-[var(--spa-emerald)]/55 flex flex-col gap-1.5"
                 >
                   <div className="flex items-center gap-1.5">
                     <Input
@@ -630,7 +630,7 @@ export const SpacePiratesArenaLoreHierarchyPanel: React.FC<
               ) : (
                 <div
                   key={n.nationId}
-                  className="px-2.5 py-1.5 rounded-none bg-white/[0.025] border border-white/[0.07] flex items-center justify-between gap-2"
+                  className="px-2.5 py-1.5 rounded-none bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] flex items-center justify-between gap-2"
                 >
                   <div className="min-w-0">
                     <span className="inline-flex items-center gap-1.5 text-slate-100 font-semibold">
@@ -719,11 +719,11 @@ export const SpacePiratesArenaLoreHierarchyPanel: React.FC<
       <div
         data-config-field="lore.navies"
         className={cn(
-          'rounded-none bg-[#040814]/88 border border-white/12 p-3.5 flex flex-col gap-2.5 transition-all',
+          'rounded-none bg-[var(--spa-bg-surface)] border border-[var(--spa-border-subtle)] p-3.5 flex flex-col gap-2.5 transition-all',
           naviesHighlight
         )}
       >
-        <div className="flex items-center justify-between gap-2 border-b border-white/[0.08] pb-2">
+        <div className="flex items-center justify-between gap-2 border-b border-[var(--spa-border-subtle)] pb-2">
           <span className="font-display text-xs font-bold uppercase tracking-wider text-amber-300">
             3. Navies ({snapshot.navies.length})
           </span>
@@ -774,7 +774,7 @@ export const SpacePiratesArenaLoreHierarchyPanel: React.FC<
               return isEditing && editNavy ? (
                 <div
                   key={n.navyId}
-                  className="p-2 rounded-none bg-[#070c18] border border-amber-400/50 flex flex-col gap-1.5"
+                  className="p-2 rounded-none bg-[var(--spa-bg-elevated)] border border-[var(--spa-amber)]/55 flex flex-col gap-1.5"
                 >
                   <div className="flex items-center gap-1.5">
                     <Input
@@ -837,7 +837,7 @@ export const SpacePiratesArenaLoreHierarchyPanel: React.FC<
               ) : (
                 <div
                   key={n.navyId}
-                  className="px-2.5 py-1.5 rounded-none bg-white/[0.025] border border-white/[0.07] flex items-center justify-between gap-2"
+                  className="px-2.5 py-1.5 rounded-none bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] flex items-center justify-between gap-2"
                 >
                   <div className="min-w-0">
                     <span className="inline-flex items-center gap-1.5 text-slate-100 font-semibold">
@@ -928,11 +928,11 @@ export const SpacePiratesArenaLoreHierarchyPanel: React.FC<
       <div
         data-config-field="lore.ranks"
         className={cn(
-          'rounded-none bg-[#040814]/88 border border-white/12 p-3.5 flex flex-col gap-2.5 transition-all',
+          'rounded-none bg-[var(--spa-bg-surface)] border border-[var(--spa-border-subtle)] p-3.5 flex flex-col gap-2.5 transition-all',
           ranksHighlight
         )}
       >
-        <div className="flex items-center justify-between gap-2 border-b border-white/[0.08] pb-2">
+        <div className="flex items-center justify-between gap-2 border-b border-[var(--spa-border-subtle)] pb-2">
           <span className="font-display text-xs font-bold uppercase tracking-wider text-cyan-300">
             4. Naval Ranks ({snapshot.ranks.length})
           </span>
@@ -984,7 +984,7 @@ export const SpacePiratesArenaLoreHierarchyPanel: React.FC<
               return isEditing && editRank ? (
                 <div
                   key={r.rankId}
-                  className="p-2 rounded-none bg-[#070c18] border border-cyan-400/50 flex flex-wrap items-center gap-1.5"
+                  className="p-2 rounded-none bg-[var(--spa-bg-elevated)] border border-[var(--spa-cyan)]/55 flex flex-wrap items-center gap-1.5"
                 >
                   <Input
                     type="number"
@@ -1047,7 +1047,7 @@ export const SpacePiratesArenaLoreHierarchyPanel: React.FC<
               ) : (
                 <div
                   key={r.rankId}
-                  className="px-2.5 py-1.5 rounded-none bg-white/[0.025] border border-white/[0.07] flex items-center justify-between font-mono text-[11px]"
+                  className="px-2.5 py-1.5 rounded-none bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] flex items-center justify-between font-mono text-[11px]"
                 >
                   <span className="text-slate-100 tabular-nums truncate">
                     #{r.rankOrder} {r.title}{' '}

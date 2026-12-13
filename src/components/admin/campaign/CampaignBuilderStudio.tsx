@@ -95,15 +95,15 @@ export const CampaignBuilderStudio: React.FC<CampaignBuilderStudioProps> = ({
 
   if (!isAdmin) {
     return (
-      <div className="relative h-full w-full bg-[#050811] text-slate-100 flex flex-col items-center justify-center gap-4 p-6">
-        <div className="text-rose-300 font-display text-xl font-bold uppercase">
+      <div className="relative h-full w-full bg-[var(--spa-bg-void)] text-[var(--spa-text-primary)] flex flex-col items-center justify-center gap-4 p-6">
+        <div className="text-[var(--spa-crimson)] font-display text-xl font-bold uppercase tracking-[0.12em]">
           Studio Admin Access Required
         </div>
         <Button
           type="button"
           variant="outline"
           onClick={onExit}
-          className="bg-white/[0.08] border-white/15 font-mono text-xs uppercase cursor-pointer"
+          className="rounded-none bg-[var(--spa-bg-surface)] hover:bg-[var(--spa-bg-elevated)] border-[var(--spa-border-subtle)] text-[var(--spa-text-primary)] font-mono text-xs uppercase transition-colors duration-75 ease-linear cursor-pointer"
         >
           Command Bridge
         </Button>
@@ -140,26 +140,26 @@ export const CampaignBuilderStudio: React.FC<CampaignBuilderStudioProps> = ({
 
   return (
     <TooltipProvider>
-      <div className="relative h-full w-full bg-[#050811] text-slate-100 flex flex-col overflow-hidden select-none">
+      <div className="relative h-full w-full bg-transparent text-[var(--spa-text-primary)] flex flex-col overflow-hidden select-none">
         <MenuSpaceBackdrop accentTint="amber" />
 
         {/* Combined 4-Panel Studio Tab & Action Bar */}
-        <div className="relative z-10 shrink-0 px-5 py-2 bg-[#070b15]/94 border-b border-white/[0.08]">
+        <div className="relative z-10 shrink-0 px-5 py-2 bg-[var(--spa-bg-surface)] border-b border-[var(--spa-border-subtle)]">
           <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
             <Tabs value={panel} onValueChange={(v) => setPanel(v as BuilderPanel)}>
-              <TabsList className="h-auto min-h-9 flex-wrap bg-[#040814]/95 border border-white/12 p-0.5 gap-1">
+              <TabsList className="h-auto min-h-9 rounded-none flex-wrap bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] p-0.5 gap-1">
                 {tabs.map((t) => (
                   <TabsTrigger
                     key={t.id}
                     value={t.id}
-                    className="h-8 px-3.5 font-display text-xs font-bold uppercase tracking-[0.09em] text-slate-400 hover:text-slate-100 data-active:bg-amber-400/20 data-active:text-amber-200 cursor-pointer gap-1.5"
+                    className="h-8 rounded-none px-3.5 font-display text-xs font-bold uppercase tracking-[0.1em] text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)] data-active:bg-[var(--spa-amber)]/20 data-active:text-[var(--spa-amber)] transition-colors duration-75 ease-linear cursor-pointer gap-1.5"
                   >
                     {t.icon}
                     <span>{t.label}</span>
                     {t.count !== undefined && (
                       <Badge
                         variant="outline"
-                        className="h-4 px-1.5 py-0 text-[9px] font-mono bg-black/35 border-white/15 text-slate-300 tabular-nums"
+                        className="h-4 rounded-none px-1.5 py-0 text-[9px] font-mono bg-[var(--spa-bg-surface)] border-[var(--spa-border-subtle)] text-[var(--spa-text-secondary)] tabular-nums"
                       >
                         {t.count}
                       </Badge>
@@ -174,7 +174,7 @@ export const CampaignBuilderStudio: React.FC<CampaignBuilderStudioProps> = ({
               size="sm"
               variant="outline"
               onClick={refreshAll}
-              className="h-8 px-3 bg-white/[0.05] hover:bg-white/[0.1] border-white/15 text-xs font-semibold text-slate-200 cursor-pointer shrink-0"
+              className="h-8 rounded-none px-3 bg-[var(--spa-bg-well)] hover:bg-[var(--spa-bg-elevated)] border-[var(--spa-border-subtle)] text-xs font-semibold text-[var(--spa-text-primary)] transition-colors duration-75 ease-linear cursor-pointer shrink-0"
             >
               <RefreshCw className={`size-3.5 ${loading ? 'animate-spin' : ''}`} />
               <span>Refresh</span>
@@ -186,13 +186,13 @@ export const CampaignBuilderStudio: React.FC<CampaignBuilderStudioProps> = ({
         <ScrollArea className="relative z-10 flex-1 min-h-0">
           <main className="max-w-7xl mx-auto w-full px-5 py-5 flex flex-col gap-4">
             {error && (
-              <div className="p-3 rounded-none bg-rose-500/15 border border-rose-400/45 text-rose-200 text-xs font-mono">
+              <div className="p-3 rounded-none bg-[var(--spa-crimson)]/15 border border-[var(--spa-crimson)]/50 text-[var(--spa-crimson)] text-xs font-mono">
                 {error}
               </div>
             )}
 
             {!snapshot ? (
-              <div className="py-16 text-center text-xs font-mono text-slate-400">
+              <div className="py-16 text-center text-xs font-mono text-[var(--spa-text-secondary)]">
                 {loading
                   ? 'Loading Campaign & Narrative PostgreSQL tables...'
                   : 'No campaign data loaded.'}

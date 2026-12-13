@@ -128,7 +128,7 @@ export const MapObjectsModal: React.FC<MapObjectsModalProps> = ({
   const accentColor = selectedMeta?.color || brushMeta?.color || '#38bdf8';
 
   const inputClass =
-    'h-7 w-full px-2 bg-[#040814]/95 border-white/12 focus-visible:border-cyan-400/70 text-slate-100 font-mono text-xs tabular-nums';
+    'h-7 w-full rounded-none px-2 bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] focus-visible:border-[var(--spa-cyan)] text-[var(--spa-text-primary)] font-mono text-xs tabular-nums';
 
   return (
     <FloatingWindow
@@ -138,7 +138,7 @@ export const MapObjectsModal: React.FC<MapObjectsModalProps> = ({
         selectedMeta ? (
           <Badge
             variant="outline"
-            className="h-4 px-1.5 py-0 text-[9px] font-mono font-bold uppercase bg-[#040814]/90 border-white/12 shrink-0"
+            className="h-4 rounded-none px-1.5 py-0 text-[9px] font-mono font-bold uppercase bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] shrink-0"
             style={{ color: selectedMeta.color }}
           >
             {selectedMeta.short}
@@ -146,7 +146,7 @@ export const MapObjectsModal: React.FC<MapObjectsModalProps> = ({
         ) : brushMeta ? (
           <Badge
             variant="outline"
-            className="h-4 px-1.5 py-0 text-[9px] font-mono font-bold uppercase bg-[#040814]/90 border-white/12 shrink-0"
+            className="h-4 rounded-none px-1.5 py-0 text-[9px] font-mono font-bold uppercase bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] shrink-0"
             style={{ color: brushMeta.color }}
           >
             {brushMeta.short}
@@ -170,7 +170,7 @@ export const MapObjectsModal: React.FC<MapObjectsModalProps> = ({
             size="sm"
             variant="outline"
             onClick={() => onRemovePlacement(selectedIdx)}
-            className="w-full bg-rose-500/12 hover:bg-rose-500/25 border-rose-500/35 text-rose-300 font-mono font-bold text-[11px] uppercase tracking-wider cursor-pointer"
+            className="w-full rounded-none bg-[var(--spa-crimson)]/12 hover:bg-[var(--spa-crimson)]/25 border-[var(--spa-crimson)]/40 text-[var(--spa-crimson)] font-mono font-bold text-[11px] uppercase tracking-wider transition-colors duration-75 ease-linear cursor-pointer"
           >
             <Trash2 className="size-3.5" />
             <span>Remove Object #{selectedIdx + 1}</span>
@@ -182,10 +182,10 @@ export const MapObjectsModal: React.FC<MapObjectsModalProps> = ({
         {/* Section 1: Placement Blueprint Brush */}
         <div className="flex flex-col gap-1.5">
           <div className="flex items-center justify-between gap-2">
-            <Label className="text-[10px] font-mono uppercase tracking-wider text-slate-400 font-bold">
+            <Label className="text-[10px] font-mono uppercase tracking-[0.12em] text-[var(--spa-text-secondary)] font-bold">
               Placement Blueprint
             </Label>
-            <span className="text-[9px] text-slate-500">Click arena to place</span>
+            <span className="text-[9px] text-[var(--spa-text-muted)]">Click arena to place</span>
           </div>
 
           <div className="flex items-center gap-1.5">
@@ -199,7 +199,7 @@ export const MapObjectsModal: React.FC<MapObjectsModalProps> = ({
                 emptyText="No blueprints yet — create one in Tab 1"
                 disabled={blueprints.length === 0}
                 title="Object blueprint used for click-to-place and Add Object"
-                triggerClassName="border-amber-400/35"
+                triggerClassName="border-[var(--spa-amber)]/40"
               />
             </div>
             <Button
@@ -208,7 +208,7 @@ export const MapObjectsModal: React.FC<MapObjectsModalProps> = ({
               variant="outline"
               disabled={brushBlueprintId === null}
               onClick={onAddObject}
-              className="h-8 px-2.5 bg-cyan-500/18 hover:bg-cyan-500/30 border-cyan-400/45 text-cyan-200 font-display text-[11px] font-bold uppercase tracking-[0.06em] cursor-pointer shrink-0"
+              className="h-8 rounded-none px-2.5 bg-[var(--spa-cyan)]/16 hover:bg-[var(--spa-cyan)]/28 border-[var(--spa-cyan)]/50 text-[var(--spa-cyan)] font-display text-[11px] font-bold uppercase tracking-[0.08em] transition-colors duration-75 ease-linear cursor-pointer shrink-0"
               title={brushBp ? `Place ${brushBp.name} on arena` : 'Select a blueprint first'}
             >
               <Plus className="size-3.5" />
@@ -218,16 +218,16 @@ export const MapObjectsModal: React.FC<MapObjectsModalProps> = ({
         </div>
 
         {/* Section 2: Placed Objects Dropdown (Two-Way Canvas Sync) */}
-        <div className="flex flex-col gap-1.5 pt-3 border-t border-white/[0.08]">
+        <div className="flex flex-col gap-1.5 pt-3 border-t border-[var(--spa-border-subtle)]">
           <div className="flex items-center justify-between gap-2">
-            <Label className="text-[10px] font-mono uppercase tracking-wider text-slate-400 font-bold">
+            <Label className="text-[10px] font-mono uppercase tracking-[0.12em] text-[var(--spa-text-secondary)] font-bold">
               Placed Objects ({placements.length})
             </Label>
             {selectedIdx !== null && (
               <button
                 type="button"
                 onClick={() => onSelectIdx(null)}
-                className="text-[10px] text-slate-400 hover:text-slate-200 cursor-pointer transition"
+                className="text-[10px] text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)] cursor-pointer transition-colors duration-75 ease-linear"
               >
                 Deselect
               </button>
@@ -247,23 +247,23 @@ export const MapObjectsModal: React.FC<MapObjectsModalProps> = ({
             placeholder="Select a placed object..."
             emptyText="No objects placed on this map yet"
             title="Select a placed object on the map"
-            triggerClassName="border-cyan-400/35"
+            triggerClassName="border-[var(--spa-cyan)]/40"
           />
         </div>
 
         {/* Section 3: Selected Placement Inspector */}
-        <div className="pt-3 border-t border-white/[0.08] flex flex-col gap-3">
+        <div className="pt-3 border-t border-[var(--spa-border-subtle)] flex flex-col gap-3">
           {!selected || selectedIdx === null ? (
-            <div className="p-3 rounded-none bg-[#040814]/85 border border-white/[0.08] text-[11px] font-sans text-slate-400 leading-relaxed">
+            <div className="p-3 rounded-none bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] text-[11px] font-sans text-[var(--spa-text-secondary)] leading-relaxed">
               Select a placed object from{' '}
-              <span className="text-slate-200 font-semibold">Placed Objects</span> above or click
+              <span className="text-[var(--spa-text-primary)] font-semibold">Placed Objects</span> above or click
               one on the arena canvas to adjust its coordinates, scale, drift, or orbital parent
               link.
             </div>
           ) : (
             <>
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-bold text-slate-100 truncate">
+                <span className="text-[11px] font-bold text-[var(--spa-text-primary)] truncate">
                   #{selectedIdx + 1} · {selectedBp?.name || `Blueprint #${selected.blueprintId}`}
                 </span>
                 {selectedMeta && (
@@ -278,7 +278,7 @@ export const MapObjectsModal: React.FC<MapObjectsModalProps> = ({
 
               <div className="grid grid-cols-2 gap-2">
                 <div className="flex flex-col gap-1">
-                  <Label className="text-[10px] font-mono text-slate-500">Pos X</Label>
+                  <Label className="text-[10px] font-mono text-[var(--spa-text-muted)]">Pos X</Label>
                   <Input
                     type="number"
                     value={Math.round(selected.posX)}
@@ -289,7 +289,7 @@ export const MapObjectsModal: React.FC<MapObjectsModalProps> = ({
                   />
                 </div>
                 <div className="flex flex-col gap-1">
-                  <Label className="text-[10px] font-mono text-slate-500">Pos Y</Label>
+                  <Label className="text-[10px] font-mono text-[var(--spa-text-muted)]">Pos Y</Label>
                   <Input
                     type="number"
                     value={Math.round(selected.posY)}
@@ -304,7 +304,7 @@ export const MapObjectsModal: React.FC<MapObjectsModalProps> = ({
               {selectedBp?.objectType === 'command_base' ? (
                 <div className="flex flex-col gap-2.5">
                   <div className="flex flex-col gap-1">
-                    <Label className="text-[10px] font-mono font-bold uppercase text-cyan-300">
+                    <Label className="text-[10px] font-mono font-bold uppercase text-[var(--spa-cyan)]">
                       Assigned Commander Seat
                     </Label>
                     <MapBuilderSelect
@@ -318,12 +318,12 @@ export const MapObjectsModal: React.FC<MapObjectsModalProps> = ({
                       }}
                       ariaLabel="Assigned Commander Seat"
                       title="Assign which player/commander seat owns this Command Base"
-                      triggerClassName="border-cyan-400/35"
+                      triggerClassName="border-[var(--spa-cyan)]/40"
                     />
                   </div>
 
                   <div className="flex flex-col gap-1">
-                    <Label className="text-[10px] font-mono text-slate-500">
+                    <Label className="text-[10px] font-mono text-[var(--spa-text-muted)]">
                       Orientation Angle (rad)
                     </Label>
                     <Input
@@ -337,17 +337,17 @@ export const MapObjectsModal: React.FC<MapObjectsModalProps> = ({
                     />
                   </div>
 
-                  <div className="p-2.5 rounded-none bg-cyan-500/8 border border-cyan-400/25 text-[10px] font-sans text-slate-300 leading-relaxed">
-                    <strong className="text-cyan-200">Locked Aesthetic Preset:</strong> Uniform
+                  <div className="p-2.5 rounded-none bg-[var(--spa-cyan)]/10 border border-[var(--spa-cyan)]/30 text-[10px] font-sans text-[var(--spa-text-secondary)] leading-relaxed">
+                    <strong className="text-[var(--spa-cyan)]">Locked Aesthetic Preset:</strong> Uniform
                     hitbox, vitals &amp; offload radius in Base Defense. Also defines the spawn
-                    anchor for <strong className="text-amber-200">Flagship Battle</strong>.
+                    anchor for <strong className="text-[var(--spa-amber)]">Flagship Battle</strong>.
                   </div>
                 </div>
               ) : (
                 <>
                   <div className="grid grid-cols-2 gap-2">
                     <div className="flex flex-col gap-1">
-                      <Label className="text-[10px] font-mono text-slate-500">
+                      <Label className="text-[10px] font-mono text-[var(--spa-text-muted)]">
                         Proportional Scale
                       </Label>
                       <Input
@@ -361,11 +361,11 @@ export const MapObjectsModal: React.FC<MapObjectsModalProps> = ({
                             scale: Math.max(0.2, Math.min(4.0, Number(e.target.value) || 1)),
                           })
                         }
-                        className={cn(inputClass, 'text-sky-300')}
+                        className={cn(inputClass, 'text-[var(--spa-cyan)]')}
                       />
                     </div>
                     <div className="flex flex-col gap-1">
-                      <Label className="text-[10px] font-mono text-slate-500">Angle (rad)</Label>
+                      <Label className="text-[10px] font-mono text-[var(--spa-text-muted)]">Angle (rad)</Label>
                       <Input
                         type="number"
                         step={0.1}
@@ -380,7 +380,7 @@ export const MapObjectsModal: React.FC<MapObjectsModalProps> = ({
 
                   <div className="grid grid-cols-2 gap-2">
                     <div className="flex flex-col gap-1">
-                      <Label className="text-[10px] font-mono text-slate-500">Drift Vel X</Label>
+                      <Label className="text-[10px] font-mono text-[var(--spa-text-muted)]">Drift Vel X</Label>
                       <Input
                         type="number"
                         step={0.1}
@@ -392,7 +392,7 @@ export const MapObjectsModal: React.FC<MapObjectsModalProps> = ({
                       />
                     </div>
                     <div className="flex flex-col gap-1">
-                      <Label className="text-[10px] font-mono text-slate-500">Drift Vel Y</Label>
+                      <Label className="text-[10px] font-mono text-[var(--spa-text-muted)]">Drift Vel Y</Label>
                       <Input
                         type="number"
                         step={0.1}
@@ -406,8 +406,8 @@ export const MapObjectsModal: React.FC<MapObjectsModalProps> = ({
                   </div>
 
                   {/* Orbital Parent Link */}
-                  <div className="pt-2.5 border-t border-white/[0.08] flex flex-col gap-2">
-                    <Label className="text-[10px] font-mono uppercase font-bold text-amber-300">
+                  <div className="pt-2.5 border-t border-[var(--spa-border-subtle)] flex flex-col gap-2">
+                    <Label className="text-[10px] font-mono uppercase font-bold text-[var(--spa-amber)]">
                       Orbital Moon Link
                     </Label>
                     <MapBuilderSelect
@@ -423,13 +423,13 @@ export const MapObjectsModal: React.FC<MapObjectsModalProps> = ({
                       }}
                       ariaLabel="Orbital Parent Placement"
                       title="Attach to orbital parent placement"
-                      triggerClassName="border-amber-400/35"
+                      triggerClassName="border-[var(--spa-amber)]/40"
                     />
 
                     {selected.parentKey && (
                       <div className="grid grid-cols-2 gap-2">
                         <div className="flex flex-col gap-1">
-                          <Label className="text-[10px] font-mono text-slate-500">Orbit R</Label>
+                          <Label className="text-[10px] font-mono text-[var(--spa-text-muted)]">Orbit R</Label>
                           <Input
                             type="number"
                             min={60}
@@ -443,7 +443,7 @@ export const MapObjectsModal: React.FC<MapObjectsModalProps> = ({
                           />
                         </div>
                         <div className="flex flex-col gap-1">
-                          <Label className="text-[10px] font-mono text-slate-500">Orbit Spd</Label>
+                          <Label className="text-[10px] font-mono text-[var(--spa-text-muted)]">Orbit Spd</Label>
                           <Input
                             type="number"
                             step={0.001}

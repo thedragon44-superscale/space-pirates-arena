@@ -3,7 +3,9 @@
 # Space Pirate's Arena — Release Deployment Script for Raspberry Pi (via SSH)
 #
 # Automates the post-`git push` Pi deployment in one command:
-#   1. Builds the locked Player web bundle locally (`npm run build:player`)
+#   1. Builds & verifies both Player (`npm run build:player`) and Admin (`npm run build:admin`)
+#      bundles locally by default (deploying the PostgreSQL role-gated Admin bundle to `dist/`),
+#      or builds only the chosen target with `--player` or `--admin`
 #   2. Syncs `dist/` to the Pi via `rsync` (reusing a single SSH ControlMaster)
 #   3. Runs `git pull --ff-only`, `go test ./...`, and `go build -o server ./cmd/server`
 #   4. Reloads systemd, restarts `space-pirates-arena`, tests & reloads `nginx`,
@@ -11,8 +13,10 @@
 #   5. Verifies service health locally on the Pi (:8080) and publicly via LIVE_URL
 #
 # Usage:
-#   ./scripts/deploy_pi_release.sh
-#   ./scripts/deploy_pi_release.sh --host admin@192.168.1.50
+#   ./scripts/deploy_pi_release.sh                  # verify player + build & deploy admin dist/
+#   ./scripts/deploy_pi_release.sh --admin          # build & deploy admin dist/ only
+#   ./scripts/deploy_pi_release.sh --player         # build & deploy stripped player dist/ only
+#   ./scripts/deploy_pi_release.sh --host pi-remote
 #   ./scripts/deploy_pi_release.sh --skip-web --no-pull
 # ============================================================================
 set -euo pipefail
@@ -25,6 +29,7 @@ LIVE_URL="${LIVE_URL:-https://spa.streetcode101.com}"
 
 DO_PULL=true
 DO_WEB=true
+WEB_TARGET="both" # "both" (default: verify player + deploy admin), "admin", or "player"
 DO_TESTS=true
 RESTART_CLOUDFLARED=true
 FORCE_CLOUDFLARED=false
@@ -33,14 +38,20 @@ usage() {
   cat <<'EOF'
 Usage: ./scripts/deploy_pi_release.sh [OPTIONS]
 
-Builds the Player web bundle locally, syncs dist/ to the Raspberry Pi, pulls
-latest Git changes, rebuilds/restarts the Go server, reloads Nginx, restarts
+Builds web bundle(s) locally, syncs dist/ to the Raspberry Pi, pulls latest
+Git changes, rebuilds/restarts the Go server, reloads Nginx, restarts
 cloudflared, and runs health checks.
+
+By default, builds both `build:player` (verification) and `build:admin` (synced
+to dist/ for PostgreSQL role-gated browser access). Use --player or --admin to
+build only one target.
 
 Options:
   --host <target>      SSH destination (default: admin@streetcode101.local)
+  --player             Build & deploy ONLY the stripped Player bundle (VITE_ENABLE_ADMIN_TOOLS=false)
+  --admin              Build & deploy ONLY the role-gated Admin bundle (VITE_ENABLE_ADMIN_TOOLS=true)
   --no-pull            Skip `git pull --ff-only` on the Pi
-  --skip-web           Skip local `npm run build:player` and `rsync dist/`
+  --skip-web           Skip local web build(s) and `rsync dist/`
   --skip-tests         Skip `go test ./...` on the Pi (still compiles server)
   --skip-cloudflared   Do not restart `cloudflared`
   --force-cloudflared  Restart `cloudflared` even if --host is `pi-remote`
@@ -72,6 +83,24 @@ while [[ $# -gt 0 ]]; do
         usage >&2
         exit 1
       fi
+      shift
+      ;;
+    --player)
+      if [[ "$WEB_TARGET" == "admin" ]]; then
+        echo "Error: --player and --admin are mutually exclusive (omit both to build both)." >&2
+        usage >&2
+        exit 1
+      fi
+      WEB_TARGET="player"
+      shift
+      ;;
+    --admin)
+      if [[ "$WEB_TARGET" == "player" ]]; then
+        echo "Error: --player and --admin are mutually exclusive (omit both to build both)." >&2
+        usage >&2
+        exit 1
+      fi
+      WEB_TARGET="admin"
       shift
       ;;
     --no-pull)
@@ -115,8 +144,23 @@ fi
 cd "$ROOT_DIR"
 
 if [[ "$DO_WEB" == true ]]; then
-  echo "==> [1/5] Building Player web bundle locally (VITE_ENABLE_ADMIN_TOOLS=false)..."
-  npm run build:player
+  case "$WEB_TARGET" in
+    both)
+      echo "==> [1/5] Building & verifying BOTH web bundles locally (player check -> admin dist/)..."
+      echo "  --> Building Player bundle (VITE_ENABLE_ADMIN_TOOLS=false)..."
+      npm run build:player
+      echo "  --> Building Admin bundle (VITE_ENABLE_ADMIN_TOOLS=true) into dist/..."
+      npm run build:admin
+      ;;
+    player)
+      echo "==> [1/5] Building Player web bundle locally (VITE_ENABLE_ADMIN_TOOLS=false)..."
+      npm run build:player
+      ;;
+    admin)
+      echo "==> [1/5] Building Admin web bundle locally (VITE_ENABLE_ADMIN_TOOLS=true)..."
+      npm run build:admin
+      ;;
+  esac
 else
   echo "==> [1/5] Skipping local web build (--skip-web)."
 fi
@@ -135,7 +179,11 @@ echo "==> [2/5] Opening SSH session to ${PI_SSH_HOST}..."
 ssh -fNM -S "$CTL_SOCK" -o ConnectTimeout=10 -o ControlPersist=300 "$PI_SSH_HOST"
 
 if [[ "$DO_WEB" == true ]]; then
-  echo "==> [3/5] Syncing Player dist/ to ${PI_SSH_HOST}:${PI_REPO_DIR}/dist/..."
+  SYNC_LABEL="Admin (role-gated)"
+  if [[ "$WEB_TARGET" == "player" ]]; then
+    SYNC_LABEL="Player (stripped)"
+  fi
+  echo "==> [3/5] Syncing ${SYNC_LABEL} dist/ to ${PI_SSH_HOST}:${PI_REPO_DIR}/dist/..."
   rsync -az --delete -e "ssh -S ${CTL_SOCK}" "${ROOT_DIR}/dist/" "${PI_SSH_HOST}:${PI_REPO_DIR}/dist/"
 else
   echo "==> [3/5] Skipping dist/ sync (--skip-web)."

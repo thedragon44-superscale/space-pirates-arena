@@ -30,8 +30,13 @@ import {
 } from '../../services/diagnosticsCollector';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import {
+  ChamferButton,
+  TacticalTabBar,
+  TelemetryWell,
+  type TacticalTabItem,
+} from '@/components/ui/tactical';
+import { Tabs, TabsContent } from '@/components/ui/tabs';
 
 export interface DiagnosticsTelemetryPanelProps {
   isAdmin: boolean;
@@ -49,10 +54,10 @@ const TONE_TEXT: Record<HealthTone, string> = {
 };
 
 const TONE_BORDER: Record<HealthTone, string> = {
-  good: 'border-emerald-400/35 bg-emerald-500/[0.06]',
-  warn: 'border-amber-400/40 bg-amber-500/[0.07]',
-  bad: 'border-rose-400/45 bg-rose-500/[0.08]',
-  muted: 'border-white/[0.1] bg-[#040814]/88',
+  good: 'border-[var(--spa-border-emerald)] bg-[rgba(16,232,152,0.06)] spa-chamfer-sm',
+  warn: 'border-[var(--spa-border-amber)] bg-[rgba(255,157,0,0.07)] spa-chamfer-sm',
+  bad: 'border-[var(--spa-border-danger)] bg-[rgba(255,59,92,0.09)] spa-chamfer-sm',
+  muted: 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] spa-chamfer-sm',
 };
 
 function fmtMs(v: number | null | undefined): string {
@@ -229,103 +234,96 @@ export const DiagnosticsTelemetryPanel: React.FC<DiagnosticsTelemetryPanelProps>
       ? Math.round((renderDelay - ws.arrivalGapMs.p95) * 10) / 10
       : null;
 
+  const diagTabs: readonly TacticalTabItem<string>[] = [
+    { id: 'overview', label: 'Overview', accent: 'cyan' },
+    { id: 'http', label: 'HTTP', badge: clientSnap.http.totalRequests, accent: 'cyan' },
+    { id: 'client', label: 'UI & WS', accent: 'cyan' },
+    { id: 'server', label: 'Pi 5 Server', accent: 'amber' },
+  ];
+
   return (
     <div className={cn('flex flex-col gap-3', compact ? 'p-3' : '')}>
       {/* Top Action Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 bg-[#040814]/90 border border-white/[0.08] px-2.5 py-2">
+      <TelemetryWell contentClassName="flex flex-wrap items-center justify-between gap-2 px-2.5 py-2">
         <div className="flex items-center gap-2 min-w-0">
           <span
             className={cn(
               'size-2 shrink-0',
-              paused ? 'bg-slate-500' : 'bg-emerald-400'
+              paused ? 'bg-[var(--spa-text-muted)]' : 'bg-[var(--spa-emerald)]'
             )}
           />
-          <span className="text-[10px] font-mono text-slate-300 truncate">
+          <span className="text-[10px] font-mono text-[var(--spa-text-secondary)] truncate">
             {getApiBaseUrl().replace(/^https?:\/\//, '')}
           </span>
           {backendFetchMs !== null && isAdmin && (
-            <Badge
-              variant="outline"
-              className="h-4 px-1.5 text-[9px] font-mono bg-white/[0.04] border-white/15 text-slate-300"
-            >
+            <span className="h-4 px-1.5 inline-flex items-center spa-chamfer-sm bg-[rgba(16,23,38,0.9)] border border-[var(--spa-border-dim)] text-[9px] font-mono text-[var(--spa-text-secondary)]">
               poll {fmtMs(backendFetchMs)}
-            </Badge>
+            </span>
           )}
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
-          <Button
+          <ChamferButton
             type="button"
-            variant="outline"
+            variant="ghost"
             size="xs"
             onClick={() => setPaused(!paused)}
-            className="h-6 px-2 text-[10px] font-mono bg-white/[0.04] hover:bg-white/[0.1] border-white/15 text-slate-200 cursor-pointer"
+            className="bg-[var(--spa-border-dim)]"
           >
             {paused ? <Play className="size-3" /> : <Pause className="size-3" />}
             <span>{paused ? 'Resume' : 'Pause'}</span>
-          </Button>
-          <Button
+          </ChamferButton>
+          <ChamferButton
             type="button"
-            variant="outline"
+            variant="ghost"
             size="xs"
             disabled={pollingNow}
             onClick={() => void runBackendPoll()}
-            className="h-6 px-2 text-[10px] font-mono bg-white/[0.04] hover:bg-white/[0.1] border-white/15 text-slate-200 cursor-pointer"
+            className="bg-[var(--spa-border-dim)]"
           >
             <RefreshCw className={cn('size-3', pollingNow && 'opacity-50')} />
             <span>Poll</span>
-          </Button>
-          <Button
+          </ChamferButton>
+          <ChamferButton
             type="button"
-            variant="outline"
+            variant="ghost"
             size="xs"
             onClick={handleClear}
-            className="h-6 px-2 text-[10px] font-mono bg-white/[0.04] hover:bg-white/[0.1] border-white/15 text-slate-200 cursor-pointer"
+            className="bg-[var(--spa-border-dim)]"
           >
             <Trash2 className="size-3" />
             <span>Clear</span>
-          </Button>
-          <Button
+          </ChamferButton>
+          <ChamferButton
             type="button"
-            variant="outline"
+            variant="telemetry"
             size="xs"
             onClick={() => void handleCopyReport()}
-            className="h-6 px-2 text-[10px] font-mono bg-cyan-500/15 hover:bg-cyan-500/25 border-cyan-400/40 text-cyan-200 cursor-pointer"
           >
-            {copied ? <Check className="size-3 text-emerald-300" /> : <Copy className="size-3" />}
+            {copied ? (
+              <Check className="size-3 text-[var(--spa-emerald)]" />
+            ) : (
+              <Copy className="size-3 text-[var(--spa-cyan)]" />
+            )}
             <span>{copied ? 'Copied' : 'Copy JSON'}</span>
-          </Button>
+          </ChamferButton>
           {onOpenFloatingModal && (
-            <Button
+            <ChamferButton
               type="button"
-              variant="outline"
+              variant="primary"
               size="xs"
               onClick={onOpenFloatingModal}
-              className="h-6 px-2 text-[10px] font-mono bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-400/40 text-emerald-200 cursor-pointer"
             >
               <Activity className="size-3" />
               <span>Pop Out</span>
-            </Button>
+            </ChamferButton>
           )}
         </div>
-      </div>
+      </TelemetryWell>
 
       {/* Tabs */}
       <Tabs value={tab} onValueChange={(v) => setTab(String(v))}>
-        <TabsList className="w-full grid grid-cols-4 h-7">
-          <TabsTrigger value="overview" className="text-[10px] px-1.5">
-            Overview
-          </TabsTrigger>
-          <TabsTrigger value="http" className="text-[10px] px-1.5">
-            HTTP ({clientSnap.http.totalRequests})
-          </TabsTrigger>
-          <TabsTrigger value="client" className="text-[10px] px-1.5">
-            UI &amp; WS
-          </TabsTrigger>
-          <TabsTrigger value="server" className="text-[10px] px-1.5">
-            Pi 5 Server
-          </TabsTrigger>
-        </TabsList>
+        <TacticalTabBar items={diagTabs} value={tab} onChange={setTab} size="sm" />
 
         {/* TAB 1: OVERVIEW */}
         <TabsContent value="overview" className="mt-2 flex flex-col gap-2.5">

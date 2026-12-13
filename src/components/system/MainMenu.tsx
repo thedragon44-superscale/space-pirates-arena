@@ -17,13 +17,16 @@ import {
   isHouseAdminRole,
   isSuperAdminRole,
 } from '../../services/walletService';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
+import {
+  ChamferButton,
+  SpaTitleLockup,
+  TacticalFrame,
+  TelemetryWell,
+  UnitSpriteShowcase,
+  type UnitSpriteSpec,
+} from '@/components/ui/tactical';
 import { MenuSpaceBackdrop } from '../common/MenuSpaceBackdrop';
-import flagshipImg from '../../assets/flagship.png';
-import viperImg from '../../assets/viper.png';
-import lancerImg from '../../assets/lancer.png';
 
 export interface MainMenuProps {
   player: PlayerSession;
@@ -31,6 +34,81 @@ export interface MainMenuProps {
   onOpenMapBuilder: (tab?: MapBuilderTab) => void;
   onLogout?: () => void;
 }
+
+const HERO_FORMATION: readonly UnitSpriteSpec[] = [
+  {
+    unitType: 'flagship',
+    facingDeg: -28,
+    sizeClassName: 'w-36 sm:w-44 h-36 sm:h-44',
+    alt: "Space Pirate's Arena Command Ship",
+  },
+  {
+    unitType: 'viper_interceptor',
+    facingDeg: -35,
+    sizeClassName: 'w-14 h-14',
+    positionClassName: 'absolute left-5 sm:left-9 top-4',
+  },
+  {
+    unitType: 'lancer_corvette',
+    facingDeg: -22,
+    sizeClassName: 'w-14 h-14',
+    positionClassName: 'absolute right-5 sm:right-9 bottom-3',
+  },
+];
+
+const CAMPAIGN_UNITS: readonly UnitSpriteSpec[] = [
+  { unitType: 'torpedo_bomber', facingDeg: -28, sizeClassName: 'w-12 h-12' },
+  {
+    unitType: 'assault_gunship',
+    facingDeg: -32,
+    sizeClassName: 'w-8 h-8',
+    positionClassName: 'absolute -left-4 -bottom-1',
+  },
+];
+
+const MAP_BUILDER_UNITS: readonly UnitSpriteSpec[] = [
+  { unitType: 'mining_barge', facingDeg: -24, sizeClassName: 'w-11 h-11' },
+  {
+    unitType: 'grav_extractor',
+    facingDeg: -34,
+    sizeClassName: 'w-8 h-8',
+    positionClassName: 'absolute -left-4 -bottom-1',
+  },
+];
+
+const CAMPAIGN_BUILDER_UNITS: readonly UnitSpriteSpec[] = [
+  { unitType: 'warp_frigate', facingDeg: -28, sizeClassName: 'w-12 h-12' },
+];
+
+const ARENA_ADMIN_UNITS: readonly UnitSpriteSpec[] = [
+  { unitType: 'aegis_wall', facingDeg: -26, sizeClassName: 'w-11 h-11' },
+  {
+    unitType: 'gun_emplacement',
+    facingDeg: -32,
+    sizeClassName: 'w-8 h-8',
+    positionClassName: 'absolute -left-4 -bottom-1',
+  },
+];
+
+const ACCOUNTS_ADMIN_UNITS: readonly UnitSpriteSpec[] = [
+  { unitType: 'specter_jammer', facingDeg: -28, sizeClassName: 'w-11 h-11' },
+  {
+    unitType: 'recon_probe',
+    facingDeg: -34,
+    sizeClassName: 'w-7 h-7',
+    positionClassName: 'absolute -left-3.5 -bottom-1',
+  },
+];
+
+const DEV_TUNING_UNITS: readonly UnitSpriteSpec[] = [
+  { unitType: 'ion_interceptor', facingDeg: -28, sizeClassName: 'w-11 h-11' },
+  {
+    unitType: 'plasma_skimmer',
+    facingDeg: -34,
+    sizeClassName: 'w-8 h-8',
+    positionClassName: 'absolute -left-4 -bottom-1',
+  },
+];
 
 export const MainMenu: React.FC<MainMenuProps> = ({
   player,
@@ -44,386 +122,448 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   const showStudioTools = __ENABLE_ADMIN_TOOLS__ && isAdmin;
   const showAccountsAdmin = __ENABLE_ADMIN_TOOLS__ && isSuperAdmin;
 
+  const activateOnKey = (e: React.KeyboardEvent, action: () => void) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      action();
+    }
+  };
+
   return (
-    <div className="relative h-full w-full overflow-hidden bg-[#050811] text-slate-100 flex flex-col select-none">
+    <div className="relative h-full w-full overflow-hidden text-[var(--spa-text-primary)] flex flex-col select-none">
       <MenuSpaceBackdrop accentTint="cyan" />
 
+      {/* Translucent Combat Flash plasma flares & scanline texture over the starfield */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 z-[1]"
+        style={{
+          backgroundImage: [
+            'radial-gradient(circle at 14% 18%, rgba(0, 229, 255, 0.14) 0%, transparent 42%)',
+            'radial-gradient(circle at 86% 22%, rgba(255, 42, 133, 0.13) 0%, transparent 45%)',
+            'radial-gradient(circle at 72% 82%, rgba(255, 145, 0, 0.10) 0%, transparent 40%)',
+            'repeating-linear-gradient(0deg, rgba(255,255,255,0.016) 0px, rgba(255,255,255,0.016) 1px, transparent 1px, transparent 3px)',
+          ].join(', '),
+        }}
+      />
+
       {/* Main Command Bridge Content */}
-        <ScrollArea className="relative z-10 flex-1 min-h-0">
-          <main className="min-h-full">
-            <div className="max-w-7xl mx-auto px-6 py-6 flex flex-col justify-center gap-5 animate-menu-in">
-              {/* HERO FEATURE CARD: SPACE PIRATE'S ARENA */}
-              <section
-                onClick={() => onNavigate('space-pirates-arena')}
+      <ScrollArea className="relative z-10 flex-1 min-h-0">
+        <main className="min-h-full">
+          <div className="max-w-7xl mx-auto px-6 py-6 flex flex-col justify-center gap-5">
+            {/* HERO FEATURE CARD: SPACE PIRATE'S ARENA */}
+            <TacticalFrame
+              variant="telemetry"
+              chamfer="lg"
+              accent="cyan"
+              microgrid
+              interactive
+              role="button"
+              tabIndex={0}
+              onClick={() => onNavigate('space-pirates-arena')}
+              onKeyDown={(e) => activateOnKey(e, () => onNavigate('space-pirates-arena'))}
+              headerLeft={
+                <>
+                  <span className="size-1.5 bg-[var(--spa-cyan)] shrink-0" />
+                  <span>Command Bridge // Sector Operations</span>
+                </>
+              }
+              headerRight={<span>60Hz Authoritative FlatBuffers</span>}
+              contentClassName="relative p-6 sm:p-8"
+            >
+              {/* Static localized nebula wash inside hero */}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0"
+                style={{
+                  backgroundImage:
+                    'radial-gradient(ellipse 58% 85% at 84% 50%, rgba(0,229,255,0.12), transparent 65%), radial-gradient(ellipse 46% 65% at 14% 18%, rgba(255,157,0,0.09), transparent 60%)',
+                }}
+              />
+
+              <div className="relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+                {/* Left: Metallic Title Lockup, Copy & Molten Primary CTA */}
+                <div className="lg:col-span-7 flex flex-col gap-4">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center gap-1.5 h-5 px-2.5 spa-chamfer-sm bg-[rgba(16,232,152,0.14)] border border-[var(--spa-border-emerald)] text-[var(--spa-emerald)] font-mono text-[10px] font-bold uppercase tracking-[0.14em]">
+                      <Crown className="size-3" />
+                      <span>PvE / PvP · 2–4 Seats</span>
+                    </span>
+                    <span className="inline-flex items-center gap-1.5 h-5 px-2.5 spa-chamfer-sm bg-[var(--spa-cyan-dim)] border border-[var(--spa-border-cyan)] text-[var(--spa-cyan)] font-mono text-[10px] font-bold uppercase tracking-[0.12em]">
+                      <span className="size-1.5 bg-[var(--spa-cyan)]" />
+                      <span>60Hz FlatBuffers</span>
+                    </span>
+                  </div>
+
+                  <div>
+                    <SpaTitleLockup mode="hero" />
+                    <p className="text-sm text-[var(--spa-text-secondary)] leading-relaxed mt-3 max-w-xl">
+                      Command autonomous harvest convoys, custom formation squads, and capital
+                      strike fleets across custom sectors. Steal dropped cargo pods, defend your
+                      command base, and race to the capital goal.
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-3 pt-1">
+                    <ChamferButton variant="primary" size="md" asSpan>
+                      <span>Enter Arena Lobby</span>
+                      <ArrowRight className="size-4" />
+                    </ChamferButton>
+
+                    <TelemetryWell
+                      tone="cyan"
+                      compact
+                      contentClassName="flex items-center gap-2.5 px-3 py-1.5"
+                    >
+                      <span className="text-[10px] font-mono uppercase tracking-[0.14em] text-[var(--spa-text-muted)]">
+                        Backend Uplink
+                      </span>
+                      <span className="font-mono text-xs font-bold text-[var(--spa-cyan)]">
+                        {apiBaseUrl.replace(/^https?:\/\//, '')}
+                      </span>
+                    </TelemetryWell>
+                  </div>
+                </div>
+
+                {/* Right: High-Res Registry-Backed Ship Formation Showcase */}
+                <UnitSpriteShowcase
+                  mode="formation"
+                  units={HERO_FORMATION}
+                  ringAccent="cyan"
+                  className="lg:col-span-5 h-44 sm:h-52"
+                />
+              </div>
+            </TacticalFrame>
+
+            {/* PRIMARY PLAYABLE MODES & STUDIO TOOLS DOCK */}
+            <section
+              className={`grid grid-cols-1 gap-4 ${
+                showStudioTools ? 'md:grid-cols-2 lg:grid-cols-4' : 'md:grid-cols-3'
+              }`}
+            >
+              {/* 5-Mission Open Beta Campaign */}
+              <TacticalFrame
+                variant="telemetry"
+                chamfer="md"
+                accent="emerald"
+                interactive
                 role="button"
                 tabIndex={0}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    onNavigate('space-pirates-arena');
-                  }
-                }}
-                className="group relative overflow-hidden bg-[#070c18] border border-white/15 rounded-none p-6 sm:p-8 cursor-pointer transition-colors duration-200 hover:border-emerald-400/60 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-emerald-400/50"
+                onClick={() => onNavigate('campaign-mode')}
+                onKeyDown={(e) => activateOnKey(e, () => onNavigate('campaign-mode'))}
+                contentClassName="p-5 justify-between gap-4 text-left"
               >
-                {/* Atmospheric Hero Glow */}
-                <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_65%_85%_at_85%_50%,rgba(52,211,153,0.14),transparent_65%),radial-gradient(ellipse_50%_70%_at_15%_15%,rgba(34,211,238,0.1),transparent_60%)] transition-opacity duration-300 group-hover:opacity-100 opacity-85" />
-                <div className="pointer-events-none absolute top-0 left-0 right-0 h-[1px] bg-gradient-to-r from-emerald-400/75 via-cyan-300/35 to-transparent" />
-
-                <div className="relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
-                  {/* Left: Copy & Primary CTA */}
-                  <div className="lg:col-span-7 flex flex-col gap-3.5">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Badge
-                        variant="outline"
-                        className="h-5 px-2.5 bg-emerald-500/15 border-emerald-400/40 text-emerald-300 text-[10px] font-bold tracking-[0.14em]"
-                      >
-                        <Crown className="size-3" />
-                        <span>PvE / PvP · 2–4 Seats</span>
-                      </Badge>
-                      <Badge
-                        variant="outline"
-                        className="h-5 px-2.5 bg-cyan-500/12 border-cyan-400/35 text-cyan-300 text-[10px] font-bold tracking-[0.12em]"
-                      >
-                        <span className="size-1.5 rounded-none bg-cyan-400" />
-                        <span>60Hz Authoritative FlatBuffers</span>
-                      </Badge>
-                    </div>
-
-                    <div>
-                      <h2 className="font-display text-3xl sm:text-4xl font-bold uppercase tracking-[0.08em] text-white leading-tight group-hover:text-emerald-100 transition-colors">
-                        Space Pirate&apos;s Arena
-                      </h2>
-                      <p className="text-sm text-slate-300/90 leading-relaxed mt-1.5 max-w-xl">
-                        Command autonomous harvest convoys, custom formation squads, and capital
-                        strike fleets across custom sectors. Steal dropped cargo pods, defend your
-                        command base, and race to the capital goal.
-                      </p>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-3 pt-1">
-                      <span className="inline-flex items-center gap-2 px-5 py-2.5 rounded-none bg-gradient-to-r from-emerald-400 to-cyan-400 group-hover:brightness-110 text-slate-950 font-display text-sm font-bold uppercase tracking-[0.14em] shadow-sm transition-transform group-hover:translate-x-0.5">
-                        <span>Enter Arena Lobby</span>
-                        <ArrowRight className="size-4" />
-                      </span>
-
-                      <div className="px-3.5 py-2 rounded-none bg-[#040814]/90 border border-white/[0.1] flex items-center gap-2.5">
-                        <span className="text-[10px] font-mono uppercase tracking-wider text-slate-400">
-                          Backend Uplink
-                        </span>
-                        <span className="font-mono text-xs font-bold text-cyan-300">
-                          {apiBaseUrl.replace(/^https?:\/\//, '')}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Right: High-Res Ship Formation Showcase */}
-                  <div className="lg:col-span-5 relative h-40 sm:h-48 flex items-center justify-center">
-                    <div className="pointer-events-none absolute w-44 h-44 rounded-full border border-emerald-400/15" />
-                    <div className="pointer-events-none absolute w-60 h-60 rounded-full border border-dashed border-cyan-400/12" />
-
-                    <img
-                      src={viperImg}
-                      alt=""
-                      aria-hidden="true"
-                      className="absolute left-6 sm:left-10 top-5 w-14 h-14 object-contain rotate-[-35deg] opacity-85 transition-transform duration-300 group-hover:-translate-x-1.5 group-hover:-translate-y-1"
-                    />
-                    <img
-                      src={flagshipImg}
-                      alt="Space Pirate's Arena Command Ship"
-                      className="relative z-10 w-36 sm:w-44 h-36 sm:h-44 object-contain rotate-[62deg] transition-transform duration-300 group-hover:scale-105"
-                    />
-                    <img
-                      src={lancerImg}
-                      alt=""
-                      aria-hidden="true"
-                      className="absolute right-6 sm:right-10 bottom-4 w-13 h-13 object-contain rotate-[-22deg] opacity-80 transition-transform duration-300 group-hover:translate-x-1.5 group-hover:translate-y-1"
-                    />
-                  </div>
-                </div>
-              </section>
-
-              {/* PRIMARY PLAYABLE MODES & STUDIO TOOLS DOCK */}
-              <section
-                className={`grid grid-cols-1 gap-4 ${
-                  showStudioTools ? 'md:grid-cols-2 lg:grid-cols-4' : 'md:grid-cols-3'
-                }`}
-              >
-                {/* 5-Mission Open Beta Campaign */}
-                <button
-                  type="button"
-                  onClick={() => onNavigate('campaign-mode')}
-                  className="group relative overflow-hidden text-left bg-[#070c18] border border-emerald-400/35 rounded-none p-5 flex flex-col justify-between gap-4 cursor-pointer transition-colors duration-200 hover:-translate-y-0.5 hover:border-emerald-400/70 hover:bg-[#0b1a1c] hover:shadow-md"
-                >
-                  <div className="pointer-events-none absolute top-0 left-0 right-0 h-[1px] bg-gradient-to-r from-emerald-400/70 via-cyan-400/30 to-transparent opacity-80 group-hover:opacity-100 transition-opacity" />
-
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="size-10 rounded-none bg-emerald-500/15 border border-emerald-400/40 text-emerald-300 flex items-center justify-center shrink-0">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-center gap-2.5">
+                    <div className="size-10 spa-surface-well spa-chamfer-sm text-[var(--spa-emerald)] flex items-center justify-center shrink-0">
                       <BookOpen className="size-5" />
                     </div>
-                    <Badge
-                      variant="outline"
-                      className="bg-emerald-500/15 border-emerald-400/40 text-emerald-300 text-[9px] font-bold"
-                    >
+                    <span className="inline-flex items-center h-5 px-2 spa-chamfer-sm bg-[var(--spa-emerald-dim)] border border-[var(--spa-border-emerald)] text-[var(--spa-emerald)] font-mono text-[9px] font-bold uppercase tracking-[0.12em]">
                       5-Mission Beta
-                    </Badge>
+                    </span>
                   </div>
-
-                  <div>
-                    <div className="text-[10px] font-mono uppercase tracking-[0.16em] text-emerald-300/85 mb-1">
-                      Story &amp; Fleet Unlocks
-                    </div>
-                    <h3 className="font-display text-xl font-bold uppercase tracking-[0.06em] text-white">
-                      Campaign Mode
-                    </h3>
-                    <p className="text-xs text-slate-400 leading-relaxed mt-1.5">
-                      Battle through 5 curated Open Beta sectors with full-stage briefings, live
-                      battle comms, and persistent ship class unlocks.
-                    </p>
-                  </div>
-
-                  <div className="pt-3 border-t border-white/[0.07] flex items-center justify-between text-xs font-display font-bold uppercase tracking-[0.12em] text-emerald-300">
-                    <span>Launch Campaign</span>
-                    <ArrowRight className="size-4 transition-transform group-hover:translate-x-1" />
-                  </div>
-                </button>
-
-                {/* Universal Map Builder (Available in Player & Admin Builds) */}
-                <div
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => onOpenMapBuilder('composer')}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      onOpenMapBuilder('composer');
-                    }
-                  }}
-                  className="group relative overflow-hidden text-left bg-[#070c18] border border-white/[0.12] rounded-none p-5 flex flex-col justify-between gap-4 cursor-pointer transition-colors duration-200 hover:-translate-y-0.5 hover:border-sky-400/55 hover:bg-[#0d1428] hover:shadow-md"
-                >
-                  <div className="pointer-events-none absolute top-0 left-0 right-0 h-[1px] bg-gradient-to-r from-sky-400/60 via-indigo-400/25 to-transparent opacity-70 group-hover:opacity-100 transition-opacity" />
-
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="size-10 rounded-none bg-sky-500/12 border border-sky-400/35 text-sky-300 flex items-center justify-center shrink-0">
-                      <Orbit className="size-5" />
-                    </div>
-                    <div className="relative w-12 h-12 flex items-center justify-center">
-                      <div className="absolute inset-0 rounded-full border border-sky-400/25 group-hover:scale-110 transition-transform duration-500" />
-                      <div className="absolute inset-2 rounded-full border border-dashed border-indigo-300/35" />
-                      <div className="w-3.5 h-3.5 rounded-full bg-gradient-to-br from-sky-300 to-indigo-500 shadow-[0_0_14px_rgba(56,189,248,0.65)]" />
-                    </div>
-                  </div>
-
-                  <div>
-                    <div className="text-[10px] font-mono uppercase tracking-[0.16em] text-sky-300/85 mb-1">
-                      2-Tab Authoring Studio
-                    </div>
-                    <h3 className="font-display text-xl font-bold uppercase tracking-[0.06em] text-white">
-                      Universal Map Builder
-                    </h3>
-                    <p className="text-xs text-slate-400 leading-relaxed mt-1.5">
-                      Design multi-part celestial object blueprints with orbital moons and compose
-                      PostgreSQL-backed Arena battle sectors.
-                    </p>
-                  </div>
-
-                  <div className="pt-3 border-t border-white/[0.07] flex items-center justify-between gap-2 text-xs font-display font-bold uppercase tracking-[0.1em]">
-                    <div className="flex items-center gap-1.5">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="xs"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onOpenMapBuilder('blueprints');
-                        }}
-                        className="h-6 bg-amber-500/14 hover:bg-amber-500/26 border-amber-400/35 text-amber-300 text-[10px] font-mono uppercase cursor-pointer"
-                      >
-                        Blueprints
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="xs"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onOpenMapBuilder('composer');
-                        }}
-                        className="h-6 bg-sky-500/14 hover:bg-sky-500/26 border-sky-400/35 text-sky-200 text-[10px] font-mono uppercase cursor-pointer"
-                      >
-                        Composer
-                      </Button>
-                    </div>
-                    <ArrowRight className="size-4 text-sky-300 transition-transform group-hover:translate-x-1" />
-                  </div>
+                  <UnitSpriteShowcase
+                    mode="card"
+                    units={CAMPAIGN_UNITS}
+                    showRings
+                    ringAccent="emerald"
+                    className="w-14 h-12 shrink-0"
+                  />
                 </div>
 
-                {/* Campaign & Narrative Builder (Admin Compile Only) */}
-                {showStudioTools && (
-                  <button
-                    type="button"
-                    onClick={() => onNavigate('campaign-builder')}
-                    className="group relative overflow-hidden text-left bg-[#070c18] border border-purple-400/35 rounded-none p-5 flex flex-col justify-between gap-4 cursor-pointer transition-colors duration-200 hover:-translate-y-0.5 hover:border-purple-400/70 hover:bg-[#191024] hover:shadow-md"
-                  >
-                    <div className="pointer-events-none absolute top-0 left-0 right-0 h-[1px] bg-gradient-to-r from-purple-400/70 via-amber-400/25 to-transparent opacity-75 group-hover:opacity-100 transition-opacity" />
+                <div>
+                  <div className="text-[10px] font-mono uppercase tracking-[0.16em] text-[var(--spa-emerald)] mb-1">
+                    Story &amp; Fleet Unlocks
+                  </div>
+                  <h3 className="font-display text-lg font-bold uppercase tracking-[0.06em] text-[var(--spa-text-primary)]">
+                    Campaign Mode
+                  </h3>
+                  <p className="text-xs text-[var(--spa-text-secondary)] leading-relaxed mt-1.5">
+                    Battle through 5 curated Open Beta sectors with full-stage briefings, live
+                    battle comms, and persistent ship class unlocks.
+                  </p>
+                </div>
 
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="size-10 rounded-none bg-purple-500/15 border border-purple-400/40 text-purple-300 flex items-center justify-center shrink-0">
+                <div className="pt-3 border-t border-[var(--spa-border-dim)] flex items-center justify-between text-xs font-display font-bold uppercase tracking-[0.12em] text-[var(--spa-emerald)]">
+                  <span>Launch Campaign</span>
+                  <ArrowRight className="size-4" />
+                </div>
+              </TacticalFrame>
+
+              {/* Universal Map Builder (Available in Player & Admin Builds) */}
+              <TacticalFrame
+                variant="telemetry"
+                chamfer="md"
+                accent="cyan"
+                interactive
+                role="button"
+                tabIndex={0}
+                onClick={() => onOpenMapBuilder('composer')}
+                onKeyDown={(e) => activateOnKey(e, () => onOpenMapBuilder('composer'))}
+                contentClassName="p-5 justify-between gap-4 text-left"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="size-10 spa-surface-well spa-chamfer-sm text-[var(--spa-cyan)] flex items-center justify-center shrink-0">
+                    <Orbit className="size-5" />
+                  </div>
+                  <UnitSpriteShowcase
+                    mode="card"
+                    units={MAP_BUILDER_UNITS}
+                    showRings
+                    ringAccent="cyan"
+                    className="w-14 h-12 shrink-0"
+                  />
+                </div>
+
+                <div>
+                  <div className="text-[10px] font-mono uppercase tracking-[0.16em] text-[var(--spa-cyan)] mb-1">
+                    2-Tab Authoring Studio
+                  </div>
+                  <h3 className="font-display text-lg font-bold uppercase tracking-[0.06em] text-[var(--spa-text-primary)]">
+                    Universal Map Builder
+                  </h3>
+                  <p className="text-xs text-[var(--spa-text-secondary)] leading-relaxed mt-1.5">
+                    Design multi-part celestial object blueprints with orbital moons and compose
+                    PostgreSQL-backed Arena battle sectors.
+                  </p>
+                </div>
+
+                <div className="pt-3 border-t border-[var(--spa-border-dim)] flex items-center justify-between gap-2 text-xs font-display font-bold uppercase tracking-[0.1em]">
+                  <div className="flex items-center gap-1.5">
+                    <ChamferButton
+                      type="button"
+                      variant="ghost"
+                      size="xs"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onOpenMapBuilder('blueprints');
+                      }}
+                      className="bg-[var(--spa-border-amber)]"
+                    >
+                      <span className="text-[var(--spa-amber-hot)]">Blueprints</span>
+                    </ChamferButton>
+                    <ChamferButton
+                      type="button"
+                      variant="telemetry"
+                      size="xs"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onOpenMapBuilder('composer');
+                      }}
+                    >
+                      Composer
+                    </ChamferButton>
+                  </div>
+                  <ArrowRight className="size-4 text-[var(--spa-cyan)] shrink-0" />
+                </div>
+              </TacticalFrame>
+
+              {/* Campaign & Narrative Builder (Admin Compile Only) */}
+              {showStudioTools && (
+                <TacticalFrame
+                  variant="telemetry"
+                  chamfer="md"
+                  accent="magenta"
+                  interactive
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => onNavigate('campaign-builder')}
+                  onKeyDown={(e) => activateOnKey(e, () => onNavigate('campaign-builder'))}
+                  contentClassName="p-5 justify-between gap-4 text-left"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-center gap-2.5">
+                      <div className="size-10 spa-surface-well spa-chamfer-sm text-[#ff7bb6] flex items-center justify-center shrink-0">
                         <BookOpen className="size-5" />
                       </div>
-                      <Badge
-                        variant="outline"
-                        className="bg-purple-500/15 border-purple-400/40 text-purple-200 text-[9px] font-bold"
-                      >
+                      <span className="inline-flex items-center h-5 px-2 spa-chamfer-sm bg-[var(--spa-magenta-dim)] border border-[var(--spa-border-magenta)] text-[#ff8ac0] font-mono text-[9px] font-bold uppercase tracking-[0.12em]">
                         Studio Admin
-                      </Badge>
+                      </span>
                     </div>
-
-                    <div>
-                      <div className="text-[10px] font-mono uppercase tracking-[0.16em] text-purple-300/85 mb-1">
-                        4-Panel Narrative Studio
-                      </div>
-                      <h3 className="font-display text-xl font-bold uppercase tracking-[0.06em] text-purple-100">
-                        Campaign Builder
-                      </h3>
-                      <p className="text-xs text-slate-400 leading-relaxed mt-1.5">
-                        Author cast portraits, sequence live-preview cutscenes, tune semantic bark
-                        matrices, and assemble Open Beta missions.
-                      </p>
-                    </div>
-
-                    <div className="pt-3 border-t border-white/[0.07] flex items-center justify-between text-xs font-display font-bold uppercase tracking-[0.12em] text-purple-300">
-                      <span>Open Studio</span>
-                      <ArrowRight className="size-4 transition-transform group-hover:translate-x-1" />
-                    </div>
-                  </button>
-                )}
-
-                {/* SPA Admin Config (Admin Compile + house_admin only) */}
-                {showStudioTools && (
-                  <button
-                    type="button"
-                    onClick={() => onNavigate('spa-admin')}
-                    className="group relative overflow-hidden text-left bg-[#070c18] border border-amber-400/35 rounded-none p-5 flex flex-col justify-between gap-4 cursor-pointer transition-colors duration-200 hover:-translate-y-0.5 hover:border-amber-400/65 hover:bg-[#1a1410] hover:shadow-md"
-                  >
-                    <div className="pointer-events-none absolute top-0 left-0 right-0 h-[1px] bg-gradient-to-r from-amber-400/65 via-orange-400/25 to-transparent opacity-75 group-hover:opacity-100 transition-opacity" />
-
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="size-10 rounded-none bg-amber-500/15 border border-amber-400/40 text-amber-300 flex items-center justify-center shrink-0">
-                        <Crown className="size-5" />
-                      </div>
-                      <Badge
-                        variant="outline"
-                        className="bg-amber-500/15 border-amber-400/40 text-amber-300 text-[9px] font-bold"
-                      >
-                        Admin
-                      </Badge>
-                    </div>
-
-                    <div>
-                      <div className="text-[10px] font-mono uppercase tracking-[0.16em] text-amber-300/85 mb-1">
-                        PostgreSQL Live Balance
-                      </div>
-                      <h3 className="font-display text-xl font-bold uppercase tracking-[0.06em] text-amber-100">
-                        Arena Admin Config
-                      </h3>
-                      <p className="text-xs text-slate-400 leading-relaxed mt-1.5">
-                        Tune Arena rulesets, dollar resource tiers, per-map floating spawn pools,
-                        unit roster stats, and Lore AI Naval Commanders.
-                      </p>
-                    </div>
-
-                    <div className="pt-3 border-t border-white/[0.07] flex items-center justify-between text-xs font-display font-bold uppercase tracking-[0.12em] text-amber-300">
-                      <span>Open Admin Panel</span>
-                      <ArrowRight className="size-4 transition-transform group-hover:translate-x-1" />
-                    </div>
-                  </button>
-                )}
-
-                {/* Accounts & Authorization Admin (Admin Release + super_admin ONLY) */}
-                {showAccountsAdmin && (
-                  <button
-                    type="button"
-                    onClick={() => onNavigate('accounts-admin')}
-                    className="group relative overflow-hidden text-left bg-[#070c18] border border-rose-400/40 rounded-none p-5 flex flex-col justify-between gap-4 cursor-pointer transition-colors duration-200 hover:-translate-y-0.5 hover:border-rose-400/75 hover:bg-[#1f0e16] hover:shadow-md"
-                  >
-                    <div className="pointer-events-none absolute top-0 left-0 right-0 h-[1px] bg-gradient-to-r from-rose-400/75 via-amber-400/30 to-transparent opacity-80 group-hover:opacity-100 transition-opacity" />
-
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="size-10 rounded-none bg-rose-500/18 border border-rose-400/45 text-rose-300 flex items-center justify-center shrink-0">
-                        <ShieldCheck className="size-5" />
-                      </div>
-                      <Badge
-                        variant="outline"
-                        className="bg-rose-500/18 border-rose-400/45 text-rose-200 text-[9px] font-bold"
-                      >
-                        Super Admin
-                      </Badge>
-                    </div>
-
-                    <div>
-                      <div className="text-[10px] font-mono uppercase tracking-[0.16em] text-rose-300/85 mb-1">
-                        Owner RBAC &amp; Live Presence
-                      </div>
-                      <h3 className="font-display text-xl font-bold uppercase tracking-[0.06em] text-rose-100">
-                        Accounts Admin
-                      </h3>
-                      <p className="text-xs text-slate-400 leading-relaxed mt-1.5">
-                        Monitor active &amp; online accounts in real time, promote dev testers or
-                        admins, and suspend or restore PostgreSQL credentials.
-                      </p>
-                    </div>
-
-                    <div className="pt-3 border-t border-white/[0.07] flex items-center justify-between text-xs font-display font-bold uppercase tracking-[0.12em] text-rose-300">
-                      <span>Manage Accounts</span>
-                      <ArrowRight className="size-4 transition-transform group-hover:translate-x-1" />
-                    </div>
-                  </button>
-                )}
-
-                {/* Developer Settings & Server Uplink */}
-                <button
-                  type="button"
-                  onClick={() => onNavigate('developer-settings')}
-                  className="group relative overflow-hidden text-left bg-[#070c18] border border-white/[0.12] rounded-none p-5 flex flex-col justify-between gap-4 cursor-pointer transition-colors duration-200 hover:-translate-y-0.5 hover:border-cyan-400/55 hover:bg-[#0d1824] hover:shadow-md"
-                >
-                  <div className="pointer-events-none absolute top-0 left-0 right-0 h-[1px] bg-gradient-to-r from-cyan-400/60 via-emerald-400/25 to-transparent opacity-70 group-hover:opacity-100 transition-opacity" />
-
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="size-10 rounded-none bg-cyan-500/10 border border-cyan-400/35 text-cyan-300 flex items-center justify-center shrink-0">
-                      <SlidersHorizontal className="size-5" />
-                    </div>
-                    <Badge
-                      variant="outline"
-                      className="bg-emerald-500/12 border-emerald-400/35 text-emerald-300 text-[9px] font-bold"
-                    >
-                      {rendererMode}
-                    </Badge>
+                    <UnitSpriteShowcase
+                      mode="card"
+                      units={CAMPAIGN_BUILDER_UNITS}
+                      showRings
+                      ringAccent="magenta"
+                      className="w-14 h-12 shrink-0"
+                    />
                   </div>
 
                   <div>
-                    <div className="text-[10px] font-mono uppercase tracking-[0.16em] text-cyan-300/85 mb-1">
-                      Engine &amp; Network
+                    <div className="text-[10px] font-mono uppercase tracking-[0.16em] text-[#ff8ac0] mb-1">
+                      4-Panel Narrative Studio
                     </div>
-                    <h3 className="font-display text-xl font-bold uppercase tracking-[0.06em] text-white">
-                      Developer Tuning
+                    <h3 className="font-display text-lg font-bold uppercase tracking-[0.06em] text-[var(--spa-text-primary)]">
+                      Campaign Builder
                     </h3>
-                    <p className="text-xs text-slate-400 leading-relaxed mt-1.5">
-                      {__ENABLE_ADMIN_TOOLS__ && !isLocked
-                        ? 'Configure runtime live / Raspberry Pi / local server endpoint, WebGL2 shaders, HDR bloom, DPR scaling, interpolation delay, and debug overlays.'
-                        : 'Configure WebGL2 shaders, HDR bloom, DPR scaling, interpolation delay, and debug overlays.'}
+                    <p className="text-xs text-[var(--spa-text-secondary)] leading-relaxed mt-1.5">
+                      Author cast portraits, sequence live-preview cutscenes, tune semantic bark
+                      matrices, and assemble Open Beta missions.
                     </p>
                   </div>
 
-                  <div className="pt-3 border-t border-white/[0.07] flex items-center justify-between text-xs font-display font-bold uppercase tracking-[0.12em] text-cyan-300">
-                    <span>Open Settings</span>
-                    <ArrowRight className="size-4 transition-transform group-hover:translate-x-1" />
+                  <div className="pt-3 border-t border-[var(--spa-border-dim)] flex items-center justify-between text-xs font-display font-bold uppercase tracking-[0.12em] text-[#ff8ac0]">
+                    <span>Open Studio</span>
+                    <ArrowRight className="size-4" />
                   </div>
-                </button>
-              </section>
-            </div>
-          </main>
-        </ScrollArea>
+                </TacticalFrame>
+              )}
+
+              {/* SPA Admin Config (Admin Compile + house_admin only) */}
+              {showStudioTools && (
+                <TacticalFrame
+                  variant="telemetry"
+                  chamfer="md"
+                  accent="amber"
+                  interactive
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => onNavigate('spa-admin')}
+                  onKeyDown={(e) => activateOnKey(e, () => onNavigate('spa-admin'))}
+                  contentClassName="p-5 justify-between gap-4 text-left"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-center gap-2.5">
+                      <div className="size-10 spa-surface-well spa-chamfer-sm text-[var(--spa-amber-hot)] flex items-center justify-center shrink-0">
+                        <Crown className="size-5" />
+                      </div>
+                      <span className="inline-flex items-center h-5 px-2 spa-chamfer-sm bg-[var(--spa-amber-dim)] border border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)] font-mono text-[9px] font-bold uppercase tracking-[0.12em]">
+                        Admin
+                      </span>
+                    </div>
+                    <UnitSpriteShowcase
+                      mode="card"
+                      units={ARENA_ADMIN_UNITS}
+                      showRings
+                      ringAccent="amber"
+                      className="w-14 h-12 shrink-0"
+                    />
+                  </div>
+
+                  <div>
+                    <div className="text-[10px] font-mono uppercase tracking-[0.16em] text-[var(--spa-amber-hot)] mb-1">
+                      PostgreSQL Live Balance
+                    </div>
+                    <h3 className="font-display text-lg font-bold uppercase tracking-[0.06em] text-[var(--spa-text-primary)]">
+                      Arena Admin Config
+                    </h3>
+                    <p className="text-xs text-[var(--spa-text-secondary)] leading-relaxed mt-1.5">
+                      Tune Arena rulesets, dollar resource tiers, per-map floating spawn pools,
+                      unit roster stats, and Lore AI Naval Commanders.
+                    </p>
+                  </div>
+
+                  <div className="pt-3 border-t border-[var(--spa-border-dim)] flex items-center justify-between text-xs font-display font-bold uppercase tracking-[0.12em] text-[var(--spa-amber-hot)]">
+                    <span>Open Admin Panel</span>
+                    <ArrowRight className="size-4" />
+                  </div>
+                </TacticalFrame>
+              )}
+
+              {/* Accounts & Authorization Admin (Admin Release + super_admin ONLY) */}
+              {showAccountsAdmin && (
+                <TacticalFrame
+                  variant="telemetry"
+                  chamfer="md"
+                  accent="magenta"
+                  interactive
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => onNavigate('accounts-admin')}
+                  onKeyDown={(e) => activateOnKey(e, () => onNavigate('accounts-admin'))}
+                  contentClassName="p-5 justify-between gap-4 text-left"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-center gap-2.5">
+                      <div className="size-10 spa-surface-well spa-chamfer-sm text-[var(--spa-danger)] flex items-center justify-center shrink-0">
+                        <ShieldCheck className="size-5" />
+                      </div>
+                      <span className="inline-flex items-center h-5 px-2 spa-chamfer-sm bg-[var(--spa-danger-dim)] border border-[var(--spa-border-danger)] text-[#ff8aa0] font-mono text-[9px] font-bold uppercase tracking-[0.12em]">
+                        Super Admin
+                      </span>
+                    </div>
+                    <UnitSpriteShowcase
+                      mode="card"
+                      units={ACCOUNTS_ADMIN_UNITS}
+                      showRings
+                      ringAccent="magenta"
+                      className="w-14 h-12 shrink-0"
+                    />
+                  </div>
+
+                  <div>
+                    <div className="text-[10px] font-mono uppercase tracking-[0.16em] text-[#ff8aa0] mb-1">
+                      Owner RBAC &amp; Live Presence
+                    </div>
+                    <h3 className="font-display text-lg font-bold uppercase tracking-[0.06em] text-[var(--spa-text-primary)]">
+                      Accounts Admin
+                    </h3>
+                    <p className="text-xs text-[var(--spa-text-secondary)] leading-relaxed mt-1.5">
+                      Monitor active &amp; online accounts in real time, promote dev testers or
+                      admins, and suspend or restore PostgreSQL credentials.
+                    </p>
+                  </div>
+
+                  <div className="pt-3 border-t border-[var(--spa-border-dim)] flex items-center justify-between text-xs font-display font-bold uppercase tracking-[0.12em] text-[#ff8aa0]">
+                    <span>Manage Accounts</span>
+                    <ArrowRight className="size-4" />
+                  </div>
+                </TacticalFrame>
+              )}
+
+              {/* Developer Settings & Server Uplink */}
+              <TacticalFrame
+                variant="telemetry"
+                chamfer="md"
+                accent="cyan"
+                interactive
+                role="button"
+                tabIndex={0}
+                onClick={() => onNavigate('developer-settings')}
+                onKeyDown={(e) => activateOnKey(e, () => onNavigate('developer-settings'))}
+                contentClassName="p-5 justify-between gap-4 text-left"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-center gap-2.5">
+                    <div className="size-10 spa-surface-well spa-chamfer-sm text-[var(--spa-cyan)] flex items-center justify-center shrink-0">
+                      <SlidersHorizontal className="size-5" />
+                    </div>
+                    <span className="inline-flex items-center h-5 px-2 spa-chamfer-sm bg-[var(--spa-emerald-dim)] border border-[var(--spa-border-emerald)] text-[var(--spa-emerald)] font-mono text-[9px] font-bold uppercase tracking-[0.12em]">
+                      {rendererMode}
+                    </span>
+                  </div>
+                  <UnitSpriteShowcase
+                    mode="card"
+                    units={DEV_TUNING_UNITS}
+                    showRings
+                    ringAccent="cyan"
+                    className="w-14 h-12 shrink-0"
+                  />
+                </div>
+
+                <div>
+                  <div className="text-[10px] font-mono uppercase tracking-[0.16em] text-[var(--spa-cyan)] mb-1">
+                    Engine &amp; Network
+                  </div>
+                  <h3 className="font-display text-lg font-bold uppercase tracking-[0.06em] text-[var(--spa-text-primary)]">
+                    Developer Tuning
+                  </h3>
+                  <p className="text-xs text-[var(--spa-text-secondary)] leading-relaxed mt-1.5">
+                    {__ENABLE_ADMIN_TOOLS__ && !isLocked
+                      ? 'Configure runtime live / Raspberry Pi / local server endpoint, WebGL2 shaders, HDR bloom, DPR scaling, interpolation delay, and debug overlays.'
+                      : 'Configure WebGL2 shaders, HDR bloom, DPR scaling, interpolation delay, and debug overlays.'}
+                  </p>
+                </div>
+
+                <div className="pt-3 border-t border-[var(--spa-border-dim)] flex items-center justify-between text-xs font-display font-bold uppercase tracking-[0.12em] text-[var(--spa-cyan)]">
+                  <span>Open Settings</span>
+                  <ArrowRight className="size-4" />
+                </div>
+              </TacticalFrame>
+            </section>
+          </div>
+        </main>
+      </ScrollArea>
     </div>
   );
 };

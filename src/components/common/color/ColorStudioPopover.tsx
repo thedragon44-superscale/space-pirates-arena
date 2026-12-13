@@ -295,10 +295,10 @@ export function ColorStudioPopover({
       ref={popoverRef}
       style={{ top: pos.top, left: pos.left, width: POPOVER_WIDTH }}
       onPointerDown={(e) => e.stopPropagation()}
-      className="fixed z-[120] max-h-[calc(100vh-20px)] overflow-y-auto rounded-none border border-white/18 bg-[#070b15]/98 p-3 text-slate-100 shadow-[0_20px_54px_rgba(0,0,0,0.88)] backdrop-blur-md"
+      className="fixed z-[120] max-h-[calc(100vh-20px)] overflow-y-auto rounded-none border border-[var(--spa-border-strong)] bg-[var(--spa-bg-surface)] p-3 text-[var(--spa-text-primary)] shadow-[0_20px_54px_rgba(0,0,0,0.88)]"
     >
       {/* Header */}
-      <div className="mb-2.5 flex items-center justify-between gap-2 border-b border-white/[0.08] pb-2">
+      <div className="mb-2.5 flex items-center justify-between gap-2 border-b border-[var(--spa-border-subtle)] pb-2">
         <div className="flex min-w-0 items-center gap-2">
           <span
             className="h-4 w-4 shrink-0 rounded-none border border-white/25"
