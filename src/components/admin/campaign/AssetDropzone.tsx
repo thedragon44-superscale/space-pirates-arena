@@ -7,6 +7,7 @@ import {
   NarrativeAssetCategory,
   adminUploadNarrativeAsset,
 } from '../../../services/campaignAdminService';
+import { formatCompactBytes, optimizeImageForUpload } from '../../../utils/imageOptimize';
 import { cn } from '@/lib/utils';
 import { Input } from '@/components/ui/input';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -49,6 +50,7 @@ interface UploadItemState {
   filename: string;
   progress: number;
   status: 'uploading' | 'done' | 'error';
+  sizeNote?: string;
   error?: string;
 }
 
@@ -72,10 +74,12 @@ export const AssetDropzone: React.FC<AssetDropzoneProps> = ({
   const [tagsInput, setTagsInput] = useState<string>(defaultTags.join(', '));
   const [labelOverride, setLabelOverride] = useState<string>('');
   const [showMeta, setShowMeta] = useState<boolean>(!compact);
+  const [autoOptimize, setAutoOptimize] = useState<boolean>(true);
   const [queue, setQueue] = useState<UploadItemState[]>([]);
   const [busy, setBusy] = useState<boolean>(false);
 
   const spec = CATEGORY_SPEC[category];
+  const isImageCategory = category === 'portrait' || category === 'backdrop';
 
   const handleFiles = async (fileList: FileList | File[]) => {
     const files = Array.from(fileList);
@@ -105,8 +109,23 @@ export const AssetDropzone: React.FC<AssetDropzoneProps> = ({
           : cleanLabelFromFilename(f.name);
 
       try {
+        let uploadFile = f;
+        let sizeNote: string | undefined;
+        if (autoOptimize && isImageCategory) {
+          const opt = await optimizeImageForUpload(f, category);
+          uploadFile = opt.file;
+          if (opt.optimized) {
+            sizeNote = `${formatCompactBytes(opt.originalBytes)} → ${formatCompactBytes(opt.finalBytes)}`;
+            setQueue((prev) =>
+              prev.map((q) =>
+                q.id === itemId ? { ...q, filename: opt.file.name, sizeNote } : q
+              )
+            );
+          }
+        }
+
         const asset = await adminUploadNarrativeAsset({
-          file: f,
+          file: uploadFile,
           category,
           label,
           tags,
@@ -118,7 +137,9 @@ export const AssetDropzone: React.FC<AssetDropzoneProps> = ({
         });
         created.push(asset);
         setQueue((prev) =>
-          prev.map((q) => (q.id === itemId ? { ...q, progress: 100, status: 'done' } : q))
+          prev.map((q) =>
+            q.id === itemId ? { ...q, progress: 100, status: 'done', sizeNote } : q
+          )
         );
       } catch (e) {
         const msg = e instanceof Error ? e.message : 'Upload failed';
@@ -239,14 +260,14 @@ export const AssetDropzone: React.FC<AssetDropzoneProps> = ({
 
       {/* Optional Label & Tags Metadata Row */}
       {showMeta && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           <Input
             type="text"
             value={labelOverride}
             onChange={(e) => setLabelOverride(e.target.value)}
             placeholder="Optional label (auto-fills from filename)"
             aria-label="Optional upload label"
-            className="h-6 px-2 bg-[#040814]/95 border-white/12 focus-visible:border-cyan-400/70 text-[10px] text-slate-200"
+            className="h-6 px-2 flex-1 min-w-[160px] bg-[#040814]/95 border-white/12 focus-visible:border-cyan-400/70 text-[10px] text-slate-200"
           />
           <Input
             type="text"
@@ -254,8 +275,23 @@ export const AssetDropzone: React.FC<AssetDropzoneProps> = ({
             onChange={(e) => setTagsInput(e.target.value)}
             placeholder="Optional tags (comma-separated)"
             aria-label="Optional upload tags"
-            className="h-6 px-2 bg-[#040814]/95 border-white/12 focus-visible:border-cyan-400/70 text-[10px] font-mono text-slate-200"
+            className="h-6 px-2 flex-1 min-w-[160px] bg-[#040814]/95 border-white/12 focus-visible:border-cyan-400/70 text-[10px] font-mono text-slate-200"
           />
+          {isImageCategory && (
+            <button
+              type="button"
+              onClick={() => setAutoOptimize((v) => !v)}
+              title="Automatically resize & compress images to WebP before upload for faster loading"
+              className={cn(
+                'h-6 px-2 rounded-none border text-[9px] font-mono uppercase shrink-0 transition-colors cursor-pointer',
+                autoOptimize
+                  ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+                  : 'bg-white/[0.04] border-white/15 text-slate-400 hover:text-slate-200'
+              )}
+            >
+              {autoOptimize ? 'Auto-WebP: ON' : 'Original PNG'}
+            </button>
+          )}
         </div>
       )}
 
@@ -269,7 +305,14 @@ export const AssetDropzone: React.FC<AssetDropzoneProps> = ({
                 className="px-2 py-1 rounded-none bg-[#050a18] border border-white/12 flex flex-col gap-1"
               >
                 <div className="flex items-center justify-between gap-2 text-[10px] font-mono">
-                  <span className="text-slate-200 truncate">{item.filename}</span>
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="text-slate-200 truncate">{item.filename}</span>
+                    {item.sizeNote && (
+                      <span className="text-[9px] text-cyan-300 shrink-0 tabular-nums">
+                        ({item.sizeNote})
+                      </span>
+                    )}
+                  </div>
                   {item.status === 'done' ? (
                     <span className="inline-flex items-center gap-1 text-emerald-300 font-bold shrink-0">
                       <Check className="size-3" />
