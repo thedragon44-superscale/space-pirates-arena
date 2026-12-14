@@ -21,6 +21,130 @@ const (
 // HarvestDeliveryCallback is invoked when a harvester delivers cargo to its Corner Base.
 type HarvestDeliveryCallback func(seatIdx int8, amount int32, stolen bool, resType SpacePiratesArena.ResourceType, pos Vec2)
 
+type squadKey struct {
+	seat    int8
+	squadID int32
+}
+
+// promoteOrphanedSquadLeaders ensures every squad with living members has exactly one
+// living Squad Leader (preferring highest weight-class combat ship, then lowest SlotOffset/SeqID)
+// and compacts wingman SlotOffsets so formation geometry stays balanced after casualties.
+func promoteOrphanedSquadLeaders(allUnits []*Unit) bool {
+	var groups map[squadKey][]*Unit
+	hasLeader := make(map[squadKey]bool, 16)
+
+	for _, u := range allUnits {
+		if u == nil || u.IsDestroyed || u.IsBase || u.SquadID <= 0 || u.SeatIndex < 0 || int(u.SeatIndex) >= MaxSeats {
+			continue
+		}
+		key := squadKey{seat: u.SeatIndex, squadID: u.SquadID}
+		if u.IsSquadLeader {
+			if !hasLeader[key] {
+				hasLeader[key] = true
+			} else {
+				// Deduplicate if multiple leaders somehow existed
+				u.IsSquadLeader = false
+			}
+		}
+		if groups == nil {
+			groups = make(map[squadKey][]*Unit, 16)
+		}
+		groups[key] = append(groups[key], u)
+	}
+
+	promoted := false
+	for key, members := range groups {
+		if hasLeader[key] || len(members) == 0 {
+			continue
+		}
+		// Pick best replacement leader: combat ship > repair/harvester, highest WeightClass, lowest SlotOffset, lowest SeqID
+		bestIdx := 0
+		for i := 1; i < len(members); i++ {
+			cand := members[i]
+			best := members[bestIdx]
+			candCombat := !cand.IsHarvester && !isRepairUnit(cand)
+			bestCombat := !best.IsHarvester && !isRepairUnit(best)
+			if candCombat != bestCombat {
+				if candCombat {
+					bestIdx = i
+				}
+				continue
+			}
+			if cand.WeightClass != best.WeightClass {
+				if cand.WeightClass > best.WeightClass {
+					bestIdx = i
+				}
+				continue
+			}
+			if cand.SlotOffset != best.SlotOffset {
+				if cand.SlotOffset < best.SlotOffset {
+					bestIdx = i
+				}
+				continue
+			}
+			if cand.SeqID < best.SeqID {
+				bestIdx = i
+			}
+		}
+
+		leader := members[bestIdx]
+		leader.IsSquadLeader = true
+		leader.SlotOffset = 0
+		leader.Reforming = false
+		promoted = true
+
+		// Compact wingman SlotOffsets in deterministic order (insertion sort for tiny squad slices)
+		wingmen := make([]*Unit, 0, len(members)-1)
+		for i, m := range members {
+			if i == bestIdx {
+				continue
+			}
+			m.IsSquadLeader = false
+			wingmen = append(wingmen, m)
+		}
+		for i := 1; i < len(wingmen); i++ {
+			cur := wingmen[i]
+			j := i - 1
+			for j >= 0 && (wingmen[j].SlotOffset > cur.SlotOffset || (wingmen[j].SlotOffset == cur.SlotOffset && wingmen[j].SeqID > cur.SeqID)) {
+				wingmen[j+1] = wingmen[j]
+				j--
+			}
+			wingmen[j+1] = cur
+		}
+		for i, w := range wingmen {
+			w.SlotOffset = i + 1
+		}
+	}
+	return promoted
+}
+
+func promoteOrphanedSquadLeadersMap(units map[string]*Unit) bool {
+	if len(units) == 0 {
+		return false
+	}
+	all := make([]*Unit, 0, len(units))
+	for _, u := range units {
+		if u != nil && !u.IsDestroyed {
+			all = append(all, u)
+		}
+	}
+	return promoteOrphanedSquadLeaders(all)
+}
+
+func updateLeaderFormationHeading(leader *Unit) {
+	if leader == nil || leader.IsDestroyed {
+		return
+	}
+	if !leader.HasFormHeading {
+		leader.FormationHeading = leader.Angle
+		leader.HasFormHeading = true
+	}
+	if math.Hypot(leader.Vel.X, leader.Vel.Y) > 0.35 {
+		velAngle := math.Atan2(leader.Vel.Y, leader.Vel.X)
+		leader.FormationHeading = rotateTowards(leader.FormationHeading, velAngle, 0.045)
+	}
+}
+
 // StepAI advances movement, harvesting, repair/resupply cycles, rally auras, and firing intent for all Arena units.
 func StepAI(
 	units map[string]*Unit,
@@ -36,11 +160,8 @@ func StepAI(
 	var bases [MaxSeats]*Unit
 	var unitsBySeat [MaxSeats][]*Unit
 	allUnits := make([]*Unit, 0, len(units))
-	type squadKey struct {
-		seat    int8
-		squadID int32
-	}
 	squadLeaders := make(map[squadKey]*Unit, 16)
+	squadHarvesters := make(map[squadKey]*Unit, 8)
 	battalionAnchors := make(map[squadKey]*Unit, 8)
 	rallySources := make([]*Unit, 0, 12)
 
@@ -50,11 +171,25 @@ func StepAI(
 		}
 		allUnits = append(allUnits, u)
 		unitsBySeat[u.SeatIndex] = append(unitsBySeat[u.SeatIndex], u)
+	}
+
+	// Self-heal orphaned squads so surviving wingmen always retain a living Squad Leader
+	promoteOrphanedSquadLeaders(allUnits)
+
+	for _, u := range allUnits {
 		if u.IsBase {
 			bases[u.SeatIndex] = u
 		}
-		if u.IsSquadLeader && u.SquadID > 0 {
-			squadLeaders[squadKey{seat: u.SeatIndex, squadID: u.SquadID}] = u
+		if u.SquadID > 0 && !u.IsBase {
+			key := squadKey{seat: u.SeatIndex, squadID: u.SquadID}
+			if u.IsSquadLeader {
+				squadLeaders[key] = u
+			}
+			if u.IsHarvester {
+				if existing := squadHarvesters[key]; existing == nil || u.CargoHeld > existing.CargoHeld {
+					squadHarvesters[key] = u
+				}
+			}
 		}
 		if u.IsCommandShip && !u.IsBase && u.BattalionID > 0 {
 			battalionAnchors[squadKey{seat: u.SeatIndex, squadID: u.BattalionID}] = u
@@ -68,6 +203,28 @@ func StepAI(
 	// Pre-normalize tuning and map-driven seat anchors ONCE per tick
 	tuning := models.NormalizeSPATuningConfig(ruleset.Tuning)
 	spawns := world.ResolveSeatAnchors(tuning.CornerBaseMargin)
+
+	// Pre-compute wingman lag & slowest follower speed per squad for out-of-combat leader cruise pacing
+	squadCruiseCap := make(map[squadKey]float64, len(squadLeaders))
+	for _, u := range allUnits {
+		if u.IsBase || u.IsHarvester || u.SquadID <= 0 || u.IsSquadLeader {
+			continue
+		}
+		key := squadKey{seat: u.SeatIndex, squadID: u.SquadID}
+		leader := squadLeaders[key]
+		if leader == nil || leader.IsDestroyed || leader.IsHarvester {
+			continue
+		}
+		formPt := computeFormationSlot(leader, u, u.Formation, u.SlotOffset)
+		lag := math.Hypot(formPt.X-u.Pos.X, formPt.Y-u.Pos.Y)
+		if lag > tuning.SquadLeashRadius*0.55 {
+			fSpd := u.Speed * unitEnvSpeedScale(u, world, tuning)
+			capSpd := math.Max(fSpd*1.05, leader.Speed*0.68)
+			if cur, ok := squadCruiseCap[key]; !ok || capSpd < cur {
+				squadCruiseCap[key] = capSpd
+			}
+		}
+	}
 
 	// Passive shield-regen / Flagship hull+shield healing rally aura
 	shipRallyPerTick := tuning.RallyAuraRegenPerSec / TickRateHz
@@ -129,7 +286,15 @@ func StepAI(
 		}
 	}
 
-	// Step each living unit (per-unit shield regen + role AI)
+	// Pre-index active harvester node/cluster/drop reservations and combat target/escort spread
+	// once per tick so harvesters, raiders, and escorts distribute naturally across the map.
+	harvCtx := buildHarvesterFieldContext(&unitsBySeat, currentTick)
+	combatCtx := buildCombatFieldContext(&unitsBySeat)
+
+	// Two-pass role-ordered stepping:
+	// Pass 1: Bases/Flagships, Harvesters, Squad Leaders, and Battalion Command Ships step FIRST so
+	// followers always read fresh current-tick leader Pos, Vel, FormationHeading, and CachedTargetID.
+	followers := make([]*Unit, 0, len(allUnits))
 	for _, u := range allUnits {
 		stepUnitShieldRegen(u, currentTick)
 		if u.IsBase {
@@ -145,16 +310,37 @@ func StepAI(
 			continue
 		}
 		if u.IsHarvester {
-			stepHarvesterAIWithTuning(u, bases[u.SeatIndex], spawns[u.SeatIndex], world, detachedObjects, ruleset, tuning, resources, onDelivery)
+			stepHarvesterAIWithTuning(u, bases[u.SeatIndex], spawns[u.SeatIndex], world, detachedObjects, ruleset, tuning, resources, &harvCtx, onDelivery)
+			if u.IsSquadLeader {
+				updateLeaderFormationHeading(u)
+			}
 			continue
 		}
-		leader := squadLeaders[squadKey{seat: u.SeatIndex, squadID: u.SquadID}]
+		if (u.IsSquadLeader && u.SquadID > 0) || (u.IsCommandShip && u.BattalionID > 0) {
+			key := squadKey{seat: u.SeatIndex, squadID: u.SquadID}
+			squadHarv := squadHarvesters[key]
+			if isRepairUnit(u) {
+				stepRepairUnitAIWithCtx(u, bases[u.SeatIndex], spawns[u.SeatIndex], nil, units, &unitsBySeat, world, ruleset, tuning, &combatCtx)
+			} else {
+				stepCombatUnitAIWithSquad(u, nil, squadHarv, squadCruiseCap[key], nil, bases, spawns[u.SeatIndex], units, &unitsBySeat, seats, world, tuning, currentTick, &combatCtx)
+			}
+			updateLeaderFormationHeading(u)
+			continue
+		}
+		followers = append(followers, u)
+	}
+
+	// Pass 2: Squad Wingmen, Battalion Followers, Repair Units, and Solo Combat Ships
+	for _, u := range followers {
+		key := squadKey{seat: u.SeatIndex, squadID: u.SquadID}
+		leader := squadLeaders[key]
+		squadHarv := squadHarvesters[key]
 		anchor := battalionAnchors[squadKey{seat: u.SeatIndex, squadID: u.BattalionID}]
 		if isRepairUnit(u) {
-			stepRepairUnitAI(u, bases[u.SeatIndex], spawns[u.SeatIndex], leader, units, &unitsBySeat, world, ruleset, tuning)
+			stepRepairUnitAIWithCtx(u, bases[u.SeatIndex], spawns[u.SeatIndex], leader, units, &unitsBySeat, world, ruleset, tuning, &combatCtx)
 			continue
 		}
-		stepCombatUnitAI(u, leader, anchor, bases, units, &unitsBySeat, seats, world, tuning, currentTick)
+		stepCombatUnitAIWithSquad(u, leader, squadHarv, 0, anchor, bases, spawns[u.SeatIndex], units, &unitsBySeat, seats, world, tuning, currentTick, &combatCtx)
 	}
 
 	// Soft local neighbor avoidance steering so mobile ships curve smoothly around nearby hulls
@@ -358,6 +544,8 @@ func stepFlagshipAI(
 		aimAngle, _, _ = computeInterceptAim(u, fireTarget)
 	}
 
+	const flagshipVelBlend = 0.16
+
 	brakeAndAim := func(fireArc float64) {
 		u.Vel.X *= 0.85
 		u.Vel.Y *= 0.85
@@ -373,34 +561,83 @@ func stepFlagshipAI(
 		}
 	}
 
-	steerToPoint := func(dest Vec2, fireArc float64) {
-		desired := math.Atan2(dest.Y-u.Pos.Y, dest.X-u.Pos.X)
+	steerToPoint := func(dest Vec2, arriveSlowR float64, fireArc float64) {
+		dx := dest.X - u.Pos.X
+		dy := dest.Y - u.Pos.Y
+		dist := math.Hypot(dx, dy)
+		var course float64
 		if evade, urgent := ComputeHazardAvoidanceVector(u, world); urgent {
-			desired = math.Atan2(evade.Y, evade.X)
+			course = math.Atan2(evade.Y, evade.X)
 		} else {
-			desired = steerAroundSolidObstacles(u, desired, world)
+			course = steerAroundObstaclesToDest(u, dest, 0, world)
 		}
-		u.Angle = rotateTowards(u.Angle, desired, turnRate)
-		moveShip(u, effSpeed, world)
+
+		// Orient nose toward fireTarget when close to firing position, otherwise turn toward travel course
+		if fireTarget != nil && dist <= math.Max(arriveSlowR*1.4, 220.0) {
+			u.Angle = rotateTowards(u.Angle, aimAngle, turnRate*1.25)
+		} else {
+			u.Angle = rotateTowards(u.Angle, course, turnRate)
+		}
+
+		// Capital decoupled RCS thrust: velocity always tracks `course` with arrival slowdown and
+		// gentle alignment modulation so slow turn rates NEVER trap the flagship orbiting a point.
+		arriveScale := 1.0
+		if arriveSlowR > 0 && dist < arriveSlowR {
+			arriveScale = clampFloat(dist/arriveSlowR, 0.25, 1.0)
+		}
+		align := math.Cos(angleDiffAbs(u.Angle, course))
+		alignScale := 0.58 + 0.42*((align+1.0)*0.5)
+		targetSpd := effSpeed * arriveScale * alignScale
+		targetVx := math.Cos(course)*targetSpd + u.EnvAccel.X
+		targetVy := math.Sin(course)*targetSpd + u.EnvAccel.Y
+		u.Vel.X += (targetVx - u.Vel.X) * flagshipVelBlend
+		u.Vel.Y += (targetVy - u.Vel.Y) * flagshipVelBlend
+		clampUnitPos(u, world)
+
 		if fireTarget != nil && u.CanFire && angleDiffAbs(u.Angle, aimAngle) < fireArc {
 			u.IsFiring = true
 		}
 	}
 
+	// Even in HOLD, sidestep imminent lethal hazards (comets / gas cores)
+	if evade, urgent := ComputeHazardAvoidanceVector(u, world); urgent && navMode == SpacePiratesArena.FlagshipNavModeHold {
+		u.AIState = "EVADE"
+		evadeAngle := math.Atan2(evade.Y, evade.X)
+		evadeDest := Vec2{
+			X: clampFloat(u.Pos.X+math.Cos(evadeAngle)*240.0, 110, world.ArenaWidth-110),
+			Y: clampFloat(u.Pos.Y+math.Sin(evadeAngle)*240.0, 110, world.ArenaHeight-110),
+		}
+		steerToPoint(evadeDest, 60.0, 0.42)
+		return
+	}
+
 	switch navMode {
 	case SpacePiratesArena.FlagshipNavModeAdvance:
 		u.AIState = "ADVANCE"
+		u.FlagshipHasCover = false
 		advTarget := nearestEnemyFlagship
 		if advTarget == nil {
 			advTarget = nearestEnemy
 		}
 		if advTarget == nil {
+			u.FlagshipHolding = true
 			brakeAndAim(0.32)
 			return
 		}
 		dist := math.Hypot(advTarget.Pos.X-u.Pos.X, advTarget.Pos.Y-u.Pos.Y)
-		if dist > optRange {
-			steerToPoint(advTarget.Pos, 0.38)
+		hasLOS := world.HasLineOfSight(u.Pos, advTarget.Pos)
+		holdEnter := optRange * 0.94
+		holdExit := optRange * 1.12
+		if u.FlagshipHolding {
+			if dist > holdExit || !hasLOS {
+				u.FlagshipHolding = false
+			}
+		} else if dist <= holdEnter && hasLOS {
+			u.FlagshipHolding = true
+		}
+
+		if !u.FlagshipHolding {
+			steerToPoint(advTarget.Pos, math.Max(120.0, optRange*0.45), 0.38)
 		} else {
 			// Hold optimal engagement range and bring guns to bear
 			if fireTarget == nil {
@@ -412,7 +649,8 @@ func stepFlagshipAI(
 
 	case SpacePiratesArena.FlagshipNavModeSupport:
 		u.AIState = "SUPPORT"
-		// Priority 1: Friendly harvesters (under fire > carrying cargo > nearest)
+		u.FlagshipHasCover = false
+		// Priority 1: Friendly harvesters (under fire > carrying cargo > sticky current > nearest)
 		// Fallback: Nearest friendly combat ship
 		var bestHarv *Unit
 		bestHarvScore := math.MaxFloat64
@@ -434,6 +672,9 @@ func stepFlagshipAI(
 				if ally.CargoHeld > 0 {
 					score -= 220.0
 				}
+				if ally.ID == u.FlagshipEscortID {
+					score -= 260.0 // stickiness prevents bouncing between two equidistant harvesters
+				}
 				if score < bestHarvScore {
 					bestHarvScore = score
 					bestHarv = ally
@@ -449,14 +690,25 @@ func stepFlagshipAI(
 			escortTarget = nearestCombat
 		}
 		if escortTarget == nil {
+			u.FlagshipEscortID = ""
+			u.FlagshipHolding = true
 			brakeAndAim(0.32)
 			return
 		}
+		u.FlagshipEscortID = escortTarget.ID
 
-		escortDist := math.Max(110.0, u.RallyAuraRadius*0.42)
+		escortDist := math.Max(120.0, u.RallyAuraRadius*0.44)
 		dist := math.Hypot(escortTarget.Pos.X-u.Pos.X, escortTarget.Pos.Y-u.Pos.Y)
-		if dist > escortDist {
-			steerToPoint(escortTarget.Pos, 0.42)
+		if u.FlagshipHolding {
+			if dist > escortDist*1.28 {
+				u.FlagshipHolding = false
+			}
+		} else if dist <= escortDist*0.92 {
+			u.FlagshipHolding = true
+		}
+
+		if !u.FlagshipHolding {
+			steerToPoint(escortTarget.Pos, escortDist, 0.42)
 		} else {
 			brakeAndAim(0.36)
 		}
@@ -468,19 +720,33 @@ func stepFlagshipAI(
 			threat = nearestEnemyFlagship
 		}
 
-		// Priority 1: Hide behind a nearby projectile-blocking map object (break line of sight from threat)
+		// Priority 1: Hide behind a nearby projectile-blocking map object (sticky cover spot with re-eval cooldown)
 		if threat != nil {
-			if coverPt, found := findProjectileBlockingCoverPoint(u, threat.Pos, world); found {
-				coverDist := math.Hypot(coverPt.X-u.Pos.X, coverPt.Y-u.Pos.Y)
-				if coverDist > 44.0 {
-					steerToPoint(coverPt, 0.48)
-					return
+			needReeval := !u.FlagshipHasCover ||
+				currentTick >= u.FlagshipCoverTick+45 ||
+				world.HasLineOfSight(u.FlagshipCoverPos, threat.Pos) ||
+				!isPointClearOfSolidObstacles(u.FlagshipCoverPos, UnitHitboxRadius(u)+8.0, world)
+			if needReeval {
+				if coverPt, found := findProjectileBlockingCoverPoint(u, threat.Pos, world); found {
+					u.FlagshipCoverPos = coverPt
+					u.FlagshipHasCover = true
+					u.FlagshipCoverTick = currentTick
+				} else {
+					u.FlagshipHasCover = false
 				}
-				if !world.HasLineOfSight(u.Pos, threat.Pos) {
-					// Safely hidden behind projectile-blocking cover — hold pocket to regen shields
+			}
+
+			if u.FlagshipHasCover {
+				coverDist := math.Hypot(u.FlagshipCoverPos.X-u.Pos.X, u.FlagshipCoverPos.Y-u.Pos.Y)
+				inShadow := !world.HasLineOfSight(u.Pos, threat.Pos)
+				if (inShadow && coverDist <= 85.0) || coverDist <= 42.0 {
+					u.FlagshipHolding = true
 					brakeAndAim(0.42)
 					return
 				}
+				u.FlagshipHolding = false
+				steerToPoint(u.FlagshipCoverPos, 130.0, 0.48)
+				return
 			}
 
 			// Fallback: Evade away from threat blended with safe return bias toward home anchor
@@ -504,13 +770,22 @@ func stepFlagshipAI(
 				X: clampFloat(u.Pos.X+(awayX*0.75+homeX*0.25)*320.0, 130, world.ArenaWidth-130),
 				Y: clampFloat(u.Pos.Y+(awayY*0.75+homeY*0.25)*320.0, 130, world.ArenaHeight-130),
 			}
-			steerToPoint(dest, 0.48)
+			steerToPoint(dest, 110.0, 0.48)
 			return
 		}
 
 		// No active enemy threats — return gently toward home anchor
-		if math.Hypot(homeAnchor.X-u.Pos.X, homeAnchor.Y-u.Pos.Y) > 80 {
-			steerToPoint(homeAnchor, 0.35)
+		u.FlagshipHasCover = false
+		homeDist := math.Hypot(homeAnchor.X-u.Pos.X, homeAnchor.Y-u.Pos.Y)
+		if u.FlagshipHolding {
+			if homeDist > 125.0 {
+				u.FlagshipHolding = false
+			}
+		} else if homeDist <= 75.0 {
+			u.FlagshipHolding = true
+		}
+		if !u.FlagshipHolding {
+			steerToPoint(homeAnchor, 140.0, 0.35)
 		} else {
 			brakeAndAim(0.32)
 		}
@@ -518,6 +793,8 @@ func stepFlagshipAI(
 	default:
 		// HOLD: anchor position, orient weapons toward threats in range
 		u.AIState = "HOLD"
+		u.FlagshipHasCover = false
+		u.FlagshipHolding = true
 		brakeAndAim(0.30)
 	}
 }
@@ -556,8 +833,8 @@ func findProjectileBlockingCoverPoint(u *Unit, threatPos Vec2, world *WorldState
 			Y: clampFloat(obj.Center.Y+uy*coverOffset, 90, world.ArenaHeight-90),
 		}
 
-		// Ensure the clamped cover spot actually breaks line of sight from threatPos
-		if world.HasLineOfSight(coverPt, threatPos) {
+		// Ensure the clamped cover spot breaks line of sight from threatPos and doesn't overlap solid obstacles
+		if world.HasLineOfSight(coverPt, threatPos) || !isPointClearOfSolidObstacles(coverPt, shipR+10.0, world) {
 			continue
 		}
 
@@ -582,6 +859,74 @@ func findProjectileBlockingCoverPoint(u *Unit, threatPos Vec2, world *WorldState
 // 2. HARVESTER AI (SCOOP DROPS -> MINE PASSING NODES -> RETURN TO BASE)
 // ============================================================================
 
+// harvesterFieldContext tracks live per-tick harvester node/cluster/drop reservations and
+// unit positions so harvesters fan out across available resource nodes and avoid warzones.
+type harvesterFieldContext struct {
+	unitsBySeat       *[MaxSeats][]*Unit
+	currentTick       uint64
+	nodeHarvBySeat    [MaxSeats]map[uint32]int
+	clusterHarvBySeat [MaxSeats]map[uint32]int
+	nodeAllHarv       map[uint32]int
+	dropClaimedBySeat [MaxSeats]map[uint32]int
+}
+
+func buildHarvesterFieldContext(unitsBySeat *[MaxSeats][]*Unit, currentTick uint64) harvesterFieldContext {
+	ctx := harvesterFieldContext{
+		unitsBySeat: unitsBySeat,
+		currentTick: currentTick,
+		nodeAllHarv: make(map[uint32]int, 16),
+	}
+	for s := 0; s < MaxSeats; s++ {
+		ctx.nodeHarvBySeat[s] = make(map[uint32]int, 8)
+		ctx.clusterHarvBySeat[s] = make(map[uint32]int, 8)
+		ctx.dropClaimedBySeat[s] = make(map[uint32]int, 4)
+		for _, u := range unitsBySeat[s] {
+			if u == nil || u.IsDestroyed || !u.IsHarvester {
+				continue
+			}
+			if u.TargetCargoDropID != 0 {
+				ctx.dropClaimedBySeat[s][u.TargetCargoDropID]++
+			}
+			if u.AIState != "RETURN" && u.TargetNodeID != 0 {
+				ctx.nodeHarvBySeat[s][u.TargetNodeID]++
+				ctx.nodeAllHarv[u.TargetNodeID]++
+				if u.TargetClusterID != 0 {
+					ctx.clusterHarvBySeat[s][u.TargetClusterID]++
+				}
+			}
+		}
+	}
+	return ctx
+}
+
+func (ctx *harvesterFieldContext) releaseNodeReservation(seatIdx int8, nodeID, clusterID uint32) {
+	if ctx == nil || seatIdx < 0 || int(seatIdx) >= MaxSeats || nodeID == 0 {
+		return
+	}
+	if c := ctx.nodeHarvBySeat[seatIdx][nodeID]; c > 0 {
+		ctx.nodeHarvBySeat[seatIdx][nodeID] = c - 1
+	}
+	if c := ctx.nodeAllHarv[nodeID]; c > 0 {
+		ctx.nodeAllHarv[nodeID] = c - 1
+	}
+	if clusterID != 0 {
+		if c := ctx.clusterHarvBySeat[seatIdx][clusterID]; c > 0 {
+			ctx.clusterHarvBySeat[seatIdx][clusterID] = c - 1
+		}
+	}
+}
+
+func (ctx *harvesterFieldContext) addNodeReservation(seatIdx int8, nodeID, clusterID uint32) {
+	if ctx == nil || seatIdx < 0 || int(seatIdx) >= MaxSeats || nodeID == 0 {
+		return
+	}
+	ctx.nodeHarvBySeat[seatIdx][nodeID]++
+	ctx.nodeAllHarv[nodeID]++
+	if clusterID != 0 {
+		ctx.clusterHarvBySeat[seatIdx][clusterID]++
+	}
+}
+
 func stepHarvesterAI(
 	u *Unit,
 	homeBase *Unit,
@@ -593,7 +938,7 @@ func stepHarvesterAI(
 ) {
 	tuning := models.NormalizeSPATuningConfig(ruleset.Tuning)
 	spawn := world.SeatAnchor(u.SeatIndex, tuning.CornerBaseMargin)
-	stepHarvesterAIWithTuning(u, homeBase, spawn, world, detachedObjects, ruleset, tuning, resources, onDelivery)
+	stepHarvesterAIWithTuning(u, homeBase, spawn, world, detachedObjects, ruleset, tuning, resources, nil, onDelivery)
 }
 
 func stepHarvesterAIWithTuning(
@@ -605,10 +950,15 @@ func stepHarvesterAIWithTuning(
 	ruleset models.SPARuleset,
 	tuning models.SPATuningConfig,
 	resources map[string]models.SPAResource,
+	ctx *harvesterFieldContext,
 	onDelivery HarvestDeliveryCallback,
 ) {
 	u.IsFiring = false
 	effSpeed := u.Speed * unitEnvSpeedScale(u, world, tuning)
+	currentTick := uint64(0)
+	if ctx != nil {
+		currentTick = ctx.currentTick
+	}
 
 	if evade, urgent := ComputeHazardAvoidanceVector(u, world); urgent {
 		u.AIState = "EVADE"
@@ -644,6 +994,9 @@ func stepHarvesterAIWithTuning(
 		if u.CargoHeld <= 0 {
 			u.AIState = "SEEK"
 		} else {
+			if u.AIState != "RETURN" && u.TargetNodeID != 0 {
+				ctx.releaseNodeReservation(u.SeatIndex, u.TargetNodeID, u.TargetClusterID)
+			}
 			u.AIState = "RETURN"
 			distHome := math.Hypot(homePos.X-u.Pos.X, homePos.Y-u.Pos.Y)
 			if distHome <= offloadRadius {
@@ -658,20 +1011,24 @@ func stepHarvesterAIWithTuning(
 				u.CargoFracAccum = 0
 				u.CarryingStolen = false
 				u.TargetCargoDropID = 0
+				// Clear node binding on offload so harvester re-scores the full map for open, safe nodes
+				u.TargetNodeID = 0
+				u.TargetClusterID = 0
+				u.NextNodeEvalTick = 0
 				u.AIState = "SEEK"
 				if onDelivery != nil && delivered > 0 {
 					onDelivery(u.SeatIndex, delivered, stolen, resType, homePos)
 				}
 				return
 			}
-			desired := steerAroundSolidObstacles(u, math.Atan2(homePos.Y-u.Pos.Y, homePos.X-u.Pos.X), world)
+			desired := steerAroundObstaclesToDest(u, homePos, 0, world)
 			u.Angle = rotateTowards(u.Angle, desired, u.TurnRate*1.15)
 			moveShip(u, effSpeed*1.08, world)
 			return
 		}
 	}
 
-	// Priority 1: Stealable / dropped Cargo Pod
+	// Priority 1: Stealable / dropped Cargo Pod (skip pods already claimed by another friendly harvester)
 	var drop *CargoDrop
 	if u.TargetCargoDropID != 0 {
 		drop = world.FindCargoDropByID(u.TargetCargoDropID)
@@ -680,9 +1037,12 @@ func stepHarvesterAIWithTuning(
 		}
 	}
 	if drop == nil && u.CargoHeld < u.CargoCapacity {
-		drop = world.FindNearestCargoDrop(u.Pos, tuning.CargoSeekRange)
+		drop = findBestUnclaimedCargoDrop(u, world, tuning.CargoSeekRange, ctx)
 		if drop != nil {
 			u.TargetCargoDropID = drop.ID
+			if ctx != nil && u.SeatIndex >= 0 && int(u.SeatIndex) < MaxSeats {
+				ctx.dropClaimedBySeat[u.SeatIndex][drop.ID]++
+			}
 		}
 	}
 	if drop != nil && drop.Amount > 0 && u.CargoHeld < u.CargoCapacity {
@@ -709,45 +1069,57 @@ func stepHarvesterAIWithTuning(
 			return
 		}
 		u.AIState = "SCOOP"
-		desired := steerAroundSolidObstacles(u, math.Atan2(drop.Pos.Y-u.Pos.Y, drop.Pos.X-u.Pos.X), world)
+		desired := steerAroundObstaclesToDest(u, drop.Pos, 0, world)
 		u.Angle = rotateTowards(u.Angle, desired, u.TurnRate*1.1)
 		moveShip(u, effSpeed*1.05, world)
 		return
 	}
 
-	// Priority 2: Drifting celestial resource node
+	// Priority 2: Distributed celestial resource node selection (crowding + threat + value + specialty)
 	var targetNode *AsteroidNode
 	if u.TargetNodeID != 0 {
 		if detachedObjects[u.TargetClusterID] {
+			ctx.releaseNodeReservation(u.SeatIndex, u.TargetNodeID, u.TargetClusterID)
 			u.TargetClusterID = 0
 			u.TargetNodeID = 0
 		} else if node, inBounds := world.FindNodeByID(u.TargetNodeID); inBounds {
 			targetNode = node
 		} else {
+			ctx.releaseNodeReservation(u.SeatIndex, u.TargetNodeID, u.TargetClusterID)
 			u.TargetClusterID = 0
 			u.TargetNodeID = 0
 		}
 	}
-	if targetNode == nil {
-		if u.CargoHeld > 0 && u.CargoCapacity > 0 && float64(u.CargoHeld) >= float64(u.CargoCapacity)*0.50 {
+
+	// Periodically re-evaluate while in transit (or if actively taking fire on an exposed node with low shields)
+	underHeavyFire := u.LastAttackedTick > 0 && currentTick <= u.LastAttackedTick+2*TickRateHz && shieldRatio < 0.55
+	shouldReeval := targetNode == nil ||
+		(ctx != nil && currentTick >= u.NextNodeEvalTick && (u.AIState != "HARVEST" || underHeavyFire))
+
+	if shouldReeval {
+		if targetNode == nil && u.CargoHeld > 0 && u.CargoCapacity > 0 && float64(u.CargoHeld) >= float64(u.CargoCapacity)*0.50 {
 			u.AIState = "RETURN"
 			return
 		}
-		if node, ok := world.FindNearestResourceNode(u.Pos, u.UnitType); ok {
-			targetNode = node
-			u.TargetNodeID = node.ID
-			u.TargetClusterID = node.ClusterID
-		} else if nodeAny, ok := world.FindNearestResourceNode(u.Pos, ""); ok {
-			targetNode = nodeAny
-			u.TargetNodeID = nodeAny.ID
-			u.TargetClusterID = nodeAny.ClusterID
+		if chosen, ok := selectBestResourceNode(u, homePos, world, resources, tuning, ctx); ok {
+			if chosen.ID != u.TargetNodeID {
+				ctx.releaseNodeReservation(u.SeatIndex, u.TargetNodeID, u.TargetClusterID)
+				u.TargetNodeID = chosen.ID
+				u.TargetClusterID = chosen.ClusterID
+				ctx.addNodeReservation(u.SeatIndex, chosen.ID, chosen.ClusterID)
+			}
+			targetNode = chosen
+		}
+		if ctx != nil {
+			stagger := uint64(u.SeqID%20) * 2
+			u.NextNodeEvalTick = currentTick + 55 + stagger
 		}
 	}
 
 	if targetNode == nil {
 		u.AIState = "PATROL"
-		cx, cy := world.ArenaWidth*0.5, world.ArenaHeight*0.5
-		desired := steerAroundSolidObstacles(u, math.Atan2(cy-u.Pos.Y, cx-u.Pos.X), world)
+		patrolPt := computeHarvesterPatrolPoint(u, homePos, world)
+		desired := steerAroundObstaclesToDest(u, patrolPt, 0, world)
 		u.Angle = rotateTowards(u.Angle, desired, u.TurnRate)
 		moveShip(u, effSpeed*0.75, world)
 		return
@@ -764,13 +1136,25 @@ func stepHarvesterAIWithTuning(
 		desired := math.Atan2(dy, dx)
 		u.Angle = rotateTowards(u.Angle, desired, u.TurnRate*1.2)
 		orbitDist := targetNode.Radius + effHarvestOrbit
-		pull := clampFloat((dist-orbitDist)*0.12, -1.2, 1.2)
-		nx, ny := 1.0, 0.0
-		if dist > 0.01 {
-			nx, ny = dx/dist, dy/dist
+
+		// Deterministic angular slot around the node (biased toward home base, fanned by SeqID)
+		// so multiple harvesters on a rare node park around its perimeter instead of stacking.
+		baseAngle := math.Atan2(homePos.Y-targetNode.Pos.Y, homePos.X-targetNode.Pos.X)
+		slotSpread := [6]float64{0.0, 0.78, -0.78, 1.57, -1.57, math.Pi}
+		slotAngle := baseAngle + slotSpread[u.SeqID%6]
+		slotX := targetNode.Pos.X + math.Cos(slotAngle)*orbitDist
+		slotY := targetNode.Pos.Y + math.Sin(slotAngle)*orbitDist
+		sdx := slotX - u.Pos.X
+		sdy := slotY - u.Pos.Y
+		sdist := math.Hypot(sdx, sdy)
+		var pullX, pullY float64
+		if sdist > 3.0 {
+			pullSpd := clampFloat(sdist*0.10, 0.0, math.Min(1.35, effSpeed*0.75))
+			pullX = (sdx / sdist) * pullSpd
+			pullY = (sdy / sdist) * pullSpd
 		}
-		u.Vel.X = targetNode.Vel.X + nx*pull + u.EnvAccel.X
-		u.Vel.Y = targetNode.Vel.Y + ny*pull + u.EnvAccel.Y
+		u.Vel.X = targetNode.Vel.X + pullX + u.EnvAccel.X
+		u.Vel.Y = targetNode.Vel.Y + pullY + u.EnvAccel.Y
 		edgePad := math.Max(30.0, UnitHitboxRadius(u)+4.0)
 		u.Pos.X = clampFloat(u.Pos.X+u.Vel.X, edgePad, world.ArenaWidth-edgePad)
 		u.Pos.Y = clampFloat(u.Pos.Y+u.Vel.Y, edgePad, world.ArenaHeight-edgePad)
@@ -803,6 +1187,7 @@ func stepHarvesterAIWithTuning(
 			u.CargoHeld += whole
 			if u.CargoHeld >= u.CargoCapacity {
 				u.CargoHeld = u.CargoCapacity
+				ctx.releaseNodeReservation(u.SeatIndex, u.TargetNodeID, u.TargetClusterID)
 				u.AIState = "RETURN"
 			}
 		}
@@ -810,9 +1195,189 @@ func stepHarvesterAIWithTuning(
 	}
 
 	u.AIState = "APPROACH"
-	desired := steerAroundSolidObstacles(u, math.Atan2(dy, dx), world)
+	desired := steerAroundObstaclesToDest(u, targetNode.Pos, targetNode.ID, world)
 	u.Angle = rotateTowards(u.Angle, desired, u.TurnRate)
 	moveShip(u, effSpeed, world)
+}
+
+func findBestUnclaimedCargoDrop(u *Unit, world *WorldState, maxDist float64, ctx *harvesterFieldContext) *CargoDrop {
+	if world == nil || len(world.CargoDrops) == 0 {
+		return nil
+	}
+	var best *CargoDrop
+	bestScore := math.MaxFloat64
+	for _, d := range world.CargoDrops {
+		if d == nil || d.Amount <= 0 {
+			continue
+		}
+		dist := math.Hypot(d.Pos.X-u.Pos.X, d.Pos.Y-u.Pos.Y)
+		if maxDist > 0 && dist > maxDist {
+			continue
+		}
+		// Skip drops already claimed by a friendly harvester unless it's a huge drop that needs multiple trips
+		if ctx != nil && u.SeatIndex >= 0 && int(u.SeatIndex) < MaxSeats {
+			claimed := ctx.dropClaimedBySeat[u.SeatIndex][d.ID]
+			if claimed > 0 && u.CargoCapacity > 0 && int32(claimed)*u.CargoCapacity >= d.Amount {
+				continue
+			}
+		}
+		score := dist - float64(d.Amount)*0.6
+		if score < bestScore {
+			bestScore = score
+			best = d
+		}
+	}
+	return best
+}
+
+// selectBestResourceNode scores every in-bounds resource node by round-trip distance, specialty/yield,
+// friendly crowding (per-node and per-cluster), and hostile combat presence so harvesters spread
+// organically across all available nodes and avoid contested meatgrinders.
+func selectBestResourceNode(
+	u *Unit,
+	homePos Vec2,
+	world *WorldState,
+	resources map[string]models.SPAResource,
+	tuning models.SPATuningConfig,
+	ctx *harvesterFieldContext,
+) (*AsteroidNode, bool) {
+	if world == nil {
+		return nil, false
+	}
+	var best AsteroidNode
+	bestScore := math.MaxFloat64
+	found := false
+
+	const (
+		enemyThreatR    = 420.0
+		enemyThreatRSq  = enemyThreatR * enemyThreatR
+		enemyBaseR      = 540.0
+		enemyBaseRSq    = enemyBaseR * enemyBaseR
+		allyCoverR      = 380.0
+		allyCoverRSq    = allyCoverR * allyCoverR
+	)
+
+	world.ForEachInBoundsResourceNode(func(node AsteroidNode) {
+		var resCfg models.SPAResource
+		hasRes := false
+		if len(resources) > 0 {
+			resCfg, hasRes = resources[node.ResourceKey]
+			if !hasRes {
+				return
+			}
+		}
+
+		dShip := math.Hypot(node.Pos.X-u.Pos.X, node.Pos.Y-u.Pos.Y)
+		dHome := math.Hypot(node.Pos.X-homePos.X, node.Pos.Y-homePos.Y)
+		score := dShip + dHome*0.35
+
+		// Specialty & DB yield value weighting
+		isSpecialty := !hasRes || resCfg.HarvesterUnitClass == "" || resCfg.HarvesterUnitClass == u.UnitType
+		if !isSpecialty {
+			score += 560.0
+		}
+		if hasRes {
+			yieldVal := float64(resCfg.DollarValuePerUnit)
+			if yieldVal <= 0 {
+				yieldVal = float64(resCfg.YieldPerSec)
+			}
+			if !isSpecialty {
+				yieldVal *= tuning.NonSpecialtyHarvestMult
+			}
+			score -= math.Min(260.0, yieldVal*2.2)
+		}
+
+		// Friendly & global crowding penalties (subtract self if currently holding this node)
+		if ctx != nil && u.SeatIndex >= 0 && int(u.SeatIndex) < MaxSeats {
+			sameSeatNode := ctx.nodeHarvBySeat[u.SeatIndex][node.ID]
+			if u.TargetNodeID == node.ID && u.AIState != "RETURN" && sameSeatNode > 0 {
+				sameSeatNode--
+			}
+			sameSeatCluster := ctx.clusterHarvBySeat[u.SeatIndex][node.ClusterID]
+			if u.TargetClusterID == node.ClusterID && u.AIState != "RETURN" && sameSeatCluster > 0 {
+				sameSeatCluster--
+			}
+			enemyHarvNode := ctx.nodeAllHarv[node.ID] - ctx.nodeHarvBySeat[u.SeatIndex][node.ID]
+			if enemyHarvNode < 0 {
+				enemyHarvNode = 0
+			}
+
+			score += float64(sameSeatNode) * 980.0
+			score += float64(sameSeatCluster) * 340.0
+			score += float64(enemyHarvNode) * 180.0
+
+			// Hostile combat threat vs friendly escort cover near this node
+			if ctx.unitsBySeat != nil {
+				threatPenalty := 0.0
+				allyCover := 0.0
+				for s := int8(0); s < MaxSeats; s++ {
+					for _, other := range ctx.unitsBySeat[s] {
+						if other == nil || other.IsDestroyed || other.ID == u.ID {
+							continue
+						}
+						dx := other.Pos.X - node.Pos.X
+						dy := other.Pos.Y - node.Pos.Y
+						dSq := dx*dx + dy*dy
+						if s == u.SeatIndex {
+							if !other.IsHarvester && dSq <= allyCoverRSq {
+								allyCover += 110.0
+							}
+							continue
+						}
+						if other.IsStealthed || other.IsHarvester {
+							continue
+						}
+						if other.IsBase {
+							if dSq <= enemyBaseRSq {
+								threatPenalty += 780.0
+							}
+							continue
+						}
+						if dSq <= enemyThreatRSq {
+							prox := 1.0 - math.Sqrt(dSq)/enemyThreatR
+							threatPenalty += 220.0 + 260.0*prox
+						}
+					}
+				}
+				if allyCover > 240.0 {
+					allyCover = 240.0
+				}
+				score += math.Max(0, threatPenalty-allyCover)
+			}
+		}
+
+		// Hysteresis stickiness for current node to prevent mid-flight oscillation
+		if u.TargetNodeID != 0 && node.ID == u.TargetNodeID {
+			score -= 220.0
+		}
+
+		if score < bestScore {
+			bestScore = score
+			best = node
+			found = true
+		}
+	})
+
+	if !found {
+		return nil, false
+	}
+	return &best, true
+}
+
+// computeHarvesterPatrolPoint assigns a distributed sector waypoint biased toward the harvester's
+// flank/mid-ring instead of converging every idle harvester on map dead-center.
+func computeHarvesterPatrolPoint(u *Unit, homePos Vec2, world *WorldState) Vec2 {
+	cx, cy := world.ArenaWidth*0.5, world.ArenaHeight*0.5
+	toCenterX := cx - homePos.X
+	toCenterY := cy - homePos.Y
+	baseAng := math.Atan2(toCenterY, toCenterX)
+	// Fan idle harvesters across 5 distinct sector angles (-65°..+65° relative to home->center)
+	fan := [5]float64{-1.12, -0.56, 0.56, 1.12, 0.0}
+	ang := baseAng + fan[u.SeqID%5]
+	radius := math.Min(world.ArenaWidth, world.ArenaHeight) * 0.34
+	px := clampFloat(homePos.X+math.Cos(ang)*radius, 180.0, world.ArenaWidth-180.0)
+	py := clampFloat(homePos.Y+math.Sin(ang)*radius, 180.0, world.ArenaHeight-180.0)
+	return Vec2{X: px, Y: py}
 }
 
 // ============================================================================
@@ -829,6 +1394,21 @@ func stepRepairUnitAI(
 	world *WorldState,
 	ruleset models.SPARuleset,
 	tuning models.SPATuningConfig,
+) {
+	stepRepairUnitAIWithCtx(u, homeBase, homeSpawn, squadLeader, units, unitsBySeat, world, ruleset, tuning, nil)
+}
+
+func stepRepairUnitAIWithCtx(
+	u *Unit,
+	homeBase *Unit,
+	homeSpawn Vec2,
+	squadLeader *Unit,
+	units map[string]*Unit,
+	unitsBySeat *[MaxSeats][]*Unit,
+	world *WorldState,
+	ruleset models.SPARuleset,
+	tuning models.SPATuningConfig,
+	combatCtx *combatFieldContext,
 ) {
 	u.IsFiring = false
 	effSpeed := u.Speed * unitEnvSpeedScale(u, world, tuning)
@@ -903,11 +1483,11 @@ func stepRepairUnitAI(
 			u.AIState = "FORM"
 			formPt := computeFormationSlot(squadLeader, u, u.Formation, u.SlotOffset)
 			aiming := aimNoseAndFire(u, nearbyHostile, world)
-			moveTowardsPointDecoupled(u, formPt, effSpeed, 24.0, !aiming, world)
+			moveTowardsFormationSlot(u, formPt, squadLeader.Vel, effSpeed, !aiming, world)
 			clampUnitPos(u, world)
 			return
 		}
-		if vip := findMostValuableFriendlyHarvester(u, unitsBySeat[u.SeatIndex]); vip != nil {
+		if vip := findBestFriendlyHarvesterToEscort(u, unitsBySeat[u.SeatIndex], combatCtx); vip != nil {
 			u.AIState = "ESCORT"
 			aiming := aimNoseAndFire(u, nearbyHostile, world)
 			moveTowardsPointDecoupled(u, vip.Pos, effSpeed*0.92, 110.0, !aiming, world)
@@ -915,8 +1495,9 @@ func stepRepairUnitAI(
 			return
 		}
 		u.AIState = "PATROL"
+		patrolPt := computeCombatPatrolPoint(u, homePos, world)
 		aiming := aimNoseAndFire(u, nearbyHostile, world)
-		moveTowardsPointDecoupled(u, Vec2{X: world.ArenaWidth * 0.5, Y: world.ArenaHeight * 0.5}, effSpeed*0.75, 160.0, !aiming, world)
+		moveTowardsPointDecoupled(u, patrolPt, effSpeed*0.75, 160.0, !aiming, world)
 		clampUnitPos(u, world)
 		return
 	}
@@ -1055,6 +1636,40 @@ func applyUnitHeal(patient *Unit, budget float64, supply float64) float64 {
 // 4. COMBAT, INDIVIDUAL PROTOCOLS & PRE-CONFIGURED SQUAD AI
 // ============================================================================
 
+// combatFieldContext coordinates inter-squad target spreading and escort distribution once per tick
+// so separate squads fan out across multiple enemy harvesters/lanes rather than dogpiling one unit.
+type combatFieldContext struct {
+	targetLoadBySeat  [MaxSeats]map[string]int
+	harvEscortsBySeat [MaxSeats]map[string]int
+	squadEscortVIP    map[squadKey]*Unit
+}
+
+func buildCombatFieldContext(unitsBySeat *[MaxSeats][]*Unit) combatFieldContext {
+	ctx := combatFieldContext{
+		squadEscortVIP: make(map[squadKey]*Unit, 8),
+	}
+	for s := 0; s < MaxSeats; s++ {
+		ctx.targetLoadBySeat[s] = make(map[string]int, 16)
+		ctx.harvEscortsBySeat[s] = make(map[string]int, 8)
+		for _, u := range unitsBySeat[s] {
+			if u == nil || u.IsDestroyed || u.IsBase || u.IsHarvester || isRepairUnit(u) {
+				continue
+			}
+			// Only count actively engaging/seeking squad leaders (and solo attackers), NOT escorts guarding VIPs
+			if u.AIState == "ESCORT" || u.AIState == "RETREAT" {
+				continue
+			}
+			// Count each squad once via its Squad Leader (plus solo units) so intra-squad focus fire
+			// stays intact while separate squads spread across distinct targets.
+			isGroupLead := u.SquadID <= 0 || u.IsSquadLeader
+			if isGroupLead && u.CachedTargetID != "" {
+				ctx.targetLoadBySeat[s][u.CachedTargetID]++
+			}
+		}
+	}
+	return ctx
+}
+
 func stepCombatUnitAI(
 	u *Unit,
 	squadLeader *Unit,
@@ -1067,10 +1682,31 @@ func stepCombatUnitAI(
 	tuning models.SPATuningConfig,
 	currentTick uint64,
 ) {
+	homeSpawn := world.SeatAnchor(u.SeatIndex, tuning.CornerBaseMargin)
+	stepCombatUnitAIWithSquad(u, squadLeader, nil, 0, battalionAnchor, bases, homeSpawn, units, unitsBySeat, seats, world, tuning, currentTick, nil)
+}
+
+func stepCombatUnitAIWithSquad(
+	u *Unit,
+	squadLeader *Unit,
+	squadHarvester *Unit,
+	leaderCruiseCap float64,
+	battalionAnchor *Unit,
+	bases [MaxSeats]*Unit,
+	homeSpawn Vec2,
+	units map[string]*Unit,
+	unitsBySeat *[MaxSeats][]*Unit,
+	seats *[MaxSeats]Seat,
+	world *WorldState,
+	tuning models.SPATuningConfig,
+	currentTick uint64,
+	combatCtx *combatFieldContext,
+) {
 	u.IsFiring = false
 	effSpeed := u.Speed * unitEnvSpeedScale(u, world, tuning)
 
-	// Universal retaliation: any combat ship hit recently fights back at its attacker
+	// Universal retaliation: any combat ship hit recently can fight back at its attacker,
+	// bounded below so stray hits do not pull escorts or reforming wingmen off duty.
 	retal := resolveRetaliationTarget(u, units, currentTick)
 
 	if evade, urgent := ComputeHazardAvoidanceVector(u, world); urgent {
@@ -1116,14 +1752,32 @@ func stepCombatUnitAI(
 		}
 	}
 
-	if retal != nil {
-		u.AIState = "RETALIATE"
-		dx := retal.Pos.X - u.Pos.X
-		dy := retal.Pos.Y - u.Pos.Y
-		dRetal := math.Sqrt(dx*dx + dy*dy)
-		engageTargetWithLOS(u, retal, dRetal, effSpeed, world)
-		clampUnitPos(u, world)
-		return
+	// Resolve squad leader target for coordinated squad focus-fire
+	leaderTargetID := ""
+	if squadLeader != nil && !squadLeader.IsDestroyed && squadLeader.ID != u.ID && !squadLeader.IsHarvester {
+		leaderTargetID = squadLeader.CachedTargetID
+	}
+
+	// Escort VIP resolution:
+	// 1. Mixed harvester+combat squads ALWAYS escort their own squad's harvester first
+	// 2. Escort squad wingmen share their Squad Leader's chosen harvester VIP
+	// 3. Otherwise escort_harvesters / escort_interceptor spreads across unescorted friendly harvesters
+	var escortVIP *Unit
+	if squadHarvester != nil && !squadHarvester.IsDestroyed {
+		escortVIP = squadHarvester
+	} else if behavior == "escort_harvesters" || behavior == "escort_interceptor" {
+		key := squadKey{seat: u.SeatIndex, squadID: u.SquadID}
+		if u.SquadID > 0 && !u.IsSquadLeader && combatCtx != nil {
+			if leadVIP := combatCtx.squadEscortVIP[key]; leadVIP != nil && !leadVIP.IsDestroyed {
+				escortVIP = leadVIP
+			}
+		}
+		if escortVIP == nil {
+			escortVIP = findBestFriendlyHarvesterToEscort(u, unitsBySeat[u.SeatIndex], combatCtx)
+			if escortVIP != nil && u.SquadID > 0 && u.IsSquadLeader && combatCtx != nil {
+				combatCtx.squadEscortVIP[key] = escortVIP
+			}
+		}
 	}
 
 	// Staggered target selection cache (~10Hz per unit, immediate invalidation on death)
@@ -1134,11 +1788,24 @@ func stepCombatUnitAI(
 		}
 	}
 	if target == nil {
-		target = selectHostileTarget(u, behavior, bases, unitsBySeat, seats, world)
+		prevTargetID := u.CachedTargetID
+		isGroupLead := u.SquadID <= 0 || u.IsSquadLeader
+		target = selectHostileTargetWithCtx(u, behavior, leaderTargetID, bases, unitsBySeat, seats, world, combatCtx)
 		if target != nil {
 			u.CachedTargetID = target.ID
 		} else {
 			u.CachedTargetID = ""
+		}
+		// Immediately update group target saturation ONLY if this unit will actually engage `target`
+		// (don't let passive VIP escorts reserve distant enemy harvesters they won't chase).
+		isPassiveEscort := escortVIP != nil && (target == nil || math.Hypot(target.Pos.X-escortVIP.Pos.X, target.Pos.Y-escortVIP.Pos.Y) > 460.0)
+		if combatCtx != nil && isGroupLead && !isPassiveEscort && u.SeatIndex >= 0 && int(u.SeatIndex) < MaxSeats && prevTargetID != u.CachedTargetID {
+			if prevTargetID != "" && combatCtx.targetLoadBySeat[u.SeatIndex][prevTargetID] > 0 {
+				combatCtx.targetLoadBySeat[u.SeatIndex][prevTargetID]--
+			}
+			if u.CachedTargetID != "" {
+				combatCtx.targetLoadBySeat[u.SeatIndex][u.CachedTargetID]++
+			}
 		}
 		// Spread target re-scans across ticks so full fleets never spike simultaneously
 		stagger := uint64(0)
@@ -1148,66 +1815,126 @@ func stepCombatUnitAI(
 		u.NextTargetEvalTick = currentTick + 6 + stagger
 	}
 
-	// Escort Harvesters / Escort Interceptor protocol: stay near friendly harvesters and peel threats
-	if behavior == "escort_harvesters" || behavior == "escort_interceptor" {
-		vip := findMostValuableFriendlyHarvester(u, unitsBySeat[u.SeatIndex])
-		if vip != nil {
-			distVIP := math.Hypot(vip.Pos.X-u.Pos.X, vip.Pos.Y-u.Pos.Y)
-			if target == nil || math.Hypot(target.Pos.X-vip.Pos.X, target.Pos.Y-vip.Pos.Y) > 460.0 {
-				if distVIP > 125.0 {
-					u.AIState = "ESCORT"
-					u.SweepPhase += 0.045
-					sweepAngle := vip.Angle + math.Sin(u.SweepPhase)*0.75
-					slot := Vec2{
-						X: vip.Pos.X + math.Cos(sweepAngle)*95.0,
-						Y: vip.Pos.Y + math.Sin(sweepAngle)*95.0,
-					}
-					aiming := aimNoseAndFire(u, target, world)
-					moveTowardsPointDecoupled(u, slot, effSpeed, 20.0, !aiming, world)
-					clampUnitPos(u, world)
-					return
-				}
-			}
-		}
-	}
+	// Squad / Battalion leash hysteresis evaluation BEFORE chasing distant retaliation targets
+	hasSquadLeader := u.SquadID > 0 && !u.IsSquadLeader && squadLeader != nil && !squadLeader.IsDestroyed && squadLeader.ID != u.ID
+	hasBattalionAnchor := !hasSquadLeader && u.BattalionID > 0 && !u.IsCommandShip && battalionAnchor != nil && !battalionAnchor.IsDestroyed && battalionAnchor.ID != u.ID
 
-	// Pre-configured squad formation cohesion (only applies to ships deployed as part of a configured squad)
-	if u.SquadID > 0 && !u.IsSquadLeader && squadLeader != nil && !squadLeader.IsDestroyed && squadLeader.ID != u.ID {
-		formPt := computeFormationSlot(squadLeader, u, u.Formation, u.SlotOffset)
-		distForm := math.Hypot(formPt.X-u.Pos.X, formPt.Y-u.Pos.Y)
+	var formPt Vec2
+	var distForm float64
+	if hasSquadLeader {
+		formPt = computeFormationSlot(squadLeader, u, u.Formation, u.SlotOffset)
+		distForm = math.Hypot(formPt.X-u.Pos.X, formPt.Y-u.Pos.Y)
 		maxLeash := tuning.SquadLeashRadius * 1.45
 		if u.ExtendedStats.SquadCohesionLeashRange > 0 && u.ExtendedStats.SquadCohesionLeashRange < maxLeash {
 			maxLeash = u.ExtendedStats.SquadCohesionLeashRange
 		}
-		if target == nil || distForm > maxLeash {
-			u.AIState = "FORM"
-			opp := target
-			if opp == nil {
-				opp = findOpportunisticInRangeTarget(u, unitsBySeat, world)
+		rejoinDist := maxLeash * 0.62
+		if u.Reforming {
+			if distForm <= rejoinDist && (target != nil || retal != nil) {
+				u.Reforming = false
 			}
-			aiming := aimNoseAndFire(u, opp, world)
-			moveTowardsPointDecoupled(u, formPt, effSpeed*1.05, 20.0, !aiming, world)
-			clampUnitPos(u, world)
-			return
+		} else if distForm > maxLeash {
+			u.Reforming = true
 		}
-	} else if u.BattalionID > 0 && !u.IsCommandShip && battalionAnchor != nil && !battalionAnchor.IsDestroyed && battalionAnchor.ID != u.ID {
+	} else if hasBattalionAnchor {
 		distAnchor := math.Hypot(battalionAnchor.Pos.X-u.Pos.X, battalionAnchor.Pos.Y-u.Pos.Y)
-		if target == nil || distAnchor > 340.0 {
-			u.AIState = "BATTALION"
-			opp := target
-			if opp == nil {
-				opp = findOpportunisticInRangeTarget(u, unitsBySeat, world)
+		if u.Reforming {
+			if distAnchor <= 215.0 && (target != nil || retal != nil) {
+				u.Reforming = false
 			}
-			aiming := aimNoseAndFire(u, opp, world)
-			moveTowardsPointDecoupled(u, battalionAnchor.Pos, effSpeed, 80.0, !aiming, world)
+		} else if distAnchor > 340.0 {
+			u.Reforming = true
+		}
+	} else {
+		u.Reforming = false
+	}
+
+	// Bounded retaliation: fight back immediately UNLESS doing so would pull a reforming wingman
+	// further from its squad or drag a harvester escort far away from its VIP.
+	if retal != nil && !u.Reforming {
+		allowRetal := true
+		if escortVIP != nil {
+			if math.Hypot(retal.Pos.X-escortVIP.Pos.X, retal.Pos.Y-escortVIP.Pos.Y) > 480.0 {
+				allowRetal = false
+			}
+		}
+		if allowRetal {
+			u.AIState = "RETALIATE"
+			dx := retal.Pos.X - u.Pos.X
+			dy := retal.Pos.Y - u.Pos.Y
+			dRetal := math.Sqrt(dx*dx + dy*dy)
+			engageTargetWithLOS(u, retal, dRetal, effSpeed, world)
 			clampUnitPos(u, world)
 			return
 		}
 	}
 
+	// Escort Harvester protocol (including mixed harvester+combat squads)
+	if escortVIP != nil {
+		distVIP := math.Hypot(escortVIP.Pos.X-u.Pos.X, escortVIP.Pos.Y-u.Pos.Y)
+		peelTarget := target
+		if retal != nil && math.Hypot(retal.Pos.X-escortVIP.Pos.X, retal.Pos.Y-escortVIP.Pos.Y) <= 460.0 {
+			peelTarget = retal
+		}
+		if peelTarget == nil || math.Hypot(peelTarget.Pos.X-escortVIP.Pos.X, peelTarget.Pos.Y-escortVIP.Pos.Y) > 460.0 {
+			if distVIP > 125.0 || peelTarget == nil {
+				u.AIState = "ESCORT"
+				u.SweepPhase += 0.035
+				slotSpread := float64(u.SlotOffset%4) * (math.Pi * 0.5)
+				sweepAngle := escortVIP.Angle + slotSpread + math.Sin(u.SweepPhase)*0.55
+				slot := Vec2{
+					X: escortVIP.Pos.X + math.Cos(sweepAngle)*95.0,
+					Y: escortVIP.Pos.Y + math.Sin(sweepAngle)*95.0,
+				}
+				aimCand := retal
+				if aimCand == nil {
+					aimCand = findOpportunisticInRangeTarget(u, unitsBySeat, world)
+				}
+				aiming := aimNoseAndFire(u, aimCand, world)
+				moveTowardsFormationSlot(u, slot, escortVIP.Vel, effSpeed, !aiming, world)
+				clampUnitPos(u, world)
+				return
+			}
+		}
+	}
+
+	// Pre-configured squad formation cohesion with hysteresis & leader velocity matching
+	if hasSquadLeader && (target == nil || u.Reforming) {
+		u.AIState = "FORM"
+		opp := retal
+		if opp == nil {
+			opp = target
+		}
+		if opp == nil {
+			opp = findOpportunisticInRangeTarget(u, unitsBySeat, world)
+		}
+		aiming := aimNoseAndFire(u, opp, world)
+		moveTowardsFormationSlot(u, formPt, squadLeader.Vel, effSpeed*1.05, !aiming, world)
+		clampUnitPos(u, world)
+		return
+	} else if hasBattalionAnchor && (target == nil || u.Reforming) {
+		u.AIState = "BATTALION"
+		opp := retal
+		if opp == nil {
+			opp = target
+		}
+		if opp == nil {
+			opp = findOpportunisticInRangeTarget(u, unitsBySeat, world)
+		}
+		aiming := aimNoseAndFire(u, opp, world)
+		moveTowardsFormationSlot(u, battalionAnchor.Pos, battalionAnchor.Vel, effSpeed, !aiming, world)
+		clampUnitPos(u, world)
+		return
+	}
+
 	if target == nil {
 		u.AIState = "PATROL"
-		moveTowardsPointDecoupled(u, Vec2{X: world.ArenaWidth * 0.5, Y: world.ArenaHeight * 0.5}, effSpeed*0.8, 140.0, true, world)
+		homePos := homeSpawn
+		if myBase := bases[u.SeatIndex]; myBase != nil && !myBase.IsDestroyed {
+			homePos = myBase.Pos
+		}
+		patrolPt := computeCombatPatrolPoint(u, homePos, world)
+		moveTowardsPointDecoupled(u, patrolPt, effSpeed*0.8, 140.0, true, world)
 		clampUnitPos(u, world)
 		return
 	}
@@ -1220,18 +1947,27 @@ func stepCombatUnitAI(
 	if engageThreshold <= 0 {
 		engageThreshold = 480.0
 	}
+
+	// Out-of-combat cruise pacing for fast Squad Leaders so slower wingmen stay in formation
+	moveSpeed := effSpeed
+	if u.IsSquadLeader && leaderCruiseCap > 0 && dist > engageThreshold && retal == nil {
+		if leaderCruiseCap < moveSpeed {
+			moveSpeed = leaderCruiseCap
+		}
+	}
+
 	if dist > engageThreshold {
 		if opp := findOpportunisticInRangeTarget(u, unitsBySeat, world); opp != nil && opp.ID != target.ID {
 			u.AIState = "ENGAGE"
 			aiming := aimNoseAndFire(u, opp, world)
-			moveTowardsPointDecoupled(u, target.Pos, effSpeed, u.OptimalRange*0.8, !aiming, world)
+			moveTowardsPointDecoupled(u, target.Pos, moveSpeed, u.OptimalRange*0.8, !aiming, world)
 			clampUnitPos(u, world)
 			return
 		}
 	}
 
 	u.AIState = "ENGAGE"
-	engageTargetWithLOS(u, target, dist, effSpeed, world)
+	engageTargetWithLOS(u, target, dist, moveSpeed, world)
 	clampUnitPos(u, world)
 }
 
@@ -1263,10 +1999,37 @@ func selectHostileTarget(
 	seats *[MaxSeats]Seat,
 	world *WorldState,
 ) *Unit {
+	return selectHostileTargetWithCtx(u, behavior, "", bases, unitsBySeat, seats, world, nil)
+}
+
+func selectHostileTargetWithLeader(
+	u *Unit,
+	behavior string,
+	leaderTargetID string,
+	bases [MaxSeats]*Unit,
+	unitsBySeat *[MaxSeats][]*Unit,
+	seats *[MaxSeats]Seat,
+	world *WorldState,
+) *Unit {
+	return selectHostileTargetWithCtx(u, behavior, leaderTargetID, bases, unitsBySeat, seats, world, nil)
+}
+
+func selectHostileTargetWithCtx(
+	u *Unit,
+	behavior string,
+	leaderTargetID string,
+	bases [MaxSeats]*Unit,
+	unitsBySeat *[MaxSeats][]*Unit,
+	seats *[MaxSeats]Seat,
+	world *WorldState,
+	combatCtx *combatFieldContext,
+) *Unit {
 	var best *Unit
 	bestScore := math.MaxFloat64
 	myBase := bases[u.SeatIndex]
 	hasMyBase := myBase != nil && !myBase.IsDestroyed
+	focusRange := math.Max(unitEffectiveFireRange(u)*2.0, 750.0)
+	isGroupLead := u.SquadID <= 0 || u.IsSquadLeader
 
 	for seatIdx := int8(0); seatIdx < MaxSeats; seatIdx++ {
 		if seatIdx == u.SeatIndex {
@@ -1281,6 +2044,27 @@ func selectHostileTarget(
 			dy := other.Pos.Y - u.Pos.Y
 			d := math.Sqrt(dx*dx + dy*dy)
 			score := d
+
+			// Squad target cohesion: wingmen concentrate fire with their Squad Leader when nearby
+			if leaderTargetID != "" && other.ID == leaderTargetID && d <= focusRange {
+				score -= 280.0
+			}
+
+			// Inter-squad target saturation: prevent multiple raiding/skirmish squads from
+			// dogpiling a single unit when other enemy harvesters or flanks are open.
+			if combatCtx != nil && isGroupLead && !other.IsBase && u.SeatIndex >= 0 && int(u.SeatIndex) < MaxSeats {
+				load := combatCtx.targetLoadBySeat[u.SeatIndex][other.ID]
+				if u.CachedTargetID == other.ID && load > 0 {
+					load--
+				}
+				if load > 0 {
+					perGroupPen := 240.0
+					if other.IsHarvester {
+						perGroupPen = 420.0
+					}
+					score += float64(load) * perGroupPen
+				}
+			}
 
 			// Close-to-flush stealth rule: prefer exposed targets at comparable distance,
 			// but still pursue stealthed targets inward instead of ignoring them
@@ -1474,7 +2258,7 @@ func moveTowardsPointDecoupled(u *Unit, dst Vec2, speed float64, arriveRadius fl
 		u.Vel.Y *= retention
 		return
 	}
-	course := steerAroundSolidObstacles(u, math.Atan2(dy, dx), world)
+	course := steerAroundObstaclesToDest(u, dst, 0, world)
 	if faceCourse {
 		u.Angle = rotateTowards(u.Angle, course, u.TurnRate)
 	}
@@ -1608,26 +2392,38 @@ func engageTargetWithLOS(u *Unit, target *Unit, dist float64, effSpeed float64, 
 	}
 	u.FlankHoldTicks = 0
 
+	var closeCourse float64
+	hasCloseCourse := false
+	getCloseCourse := func() float64 {
+		if !hasCloseCourse {
+			closeCourse = steerAroundObstaclesToDest(u, target.Pos, 0, world)
+			hasCloseCourse = true
+		}
+		return closeCourse
+	}
+
 	if dist <= fireRange*1.25 && !math.IsInf(interceptDist, 1) {
 		u.Angle = rotateTowards(u.Angle, aimAngle, u.TurnRate)
 	} else {
-		closeCourse := steerAroundSolidObstacles(u, toTarget, world)
-		u.Angle = rotateTowards(u.Angle, closeCourse, u.TurnRate)
+		u.Angle = rotateTowards(u.Angle, getCloseCourse(), u.TurnRate)
 	}
 
 	if dist > optRange {
-		closeCourse := steerAroundSolidObstacles(u, toTarget, world)
-		applyDecoupledThrust(u, closeCourse, effSpeed)
+		applyDecoupledThrust(u, getCloseCourse(), effSpeed)
 	} else if dist < optRange*0.48 && !target.IsBase {
 		u.AIState = "KITE"
 		retreatCourse := steerAroundSolidObstacles(u, toTarget+math.Pi, world)
 		applyDecoupledThrust(u, retreatCourse, effSpeed*0.85)
 	} else {
 		u.AIState = "FIRE"
-		strafeDir := 1.0
-		if u.FlankSide < 0 {
-			strafeDir = -1.0
+		if u.FlankSide == 0 {
+			if (u.SeqID+uint32(u.SlotOffset))%2 == 0 {
+				u.FlankSide = 1
+			} else {
+				u.FlankSide = -1
+			}
 		}
+		strafeDir := float64(u.FlankSide)
 		orbitCourse := steerAroundSolidObstacles(u, toTarget+strafeDir*(math.Pi*0.48), world)
 		applyDecoupledThrust(u, orbitCourse, effSpeed*0.65)
 	}
@@ -1807,21 +2603,70 @@ func findOpportunisticInRangeTarget(u *Unit, unitsBySeat *[MaxSeats][]*Unit, wor
 }
 
 func findMostValuableFriendlyHarvester(u *Unit, allies []*Unit) *Unit {
+	return findBestFriendlyHarvesterToEscort(u, allies, nil)
+}
+
+// findBestFriendlyHarvesterToEscort spreads escort squads and idle repair units across ALL friendly
+// harvesters by penalizing harvesters that already have assigned escorts on this tick.
+func findBestFriendlyHarvesterToEscort(u *Unit, allies []*Unit, combatCtx *combatFieldContext) *Unit {
 	var best *Unit
-	bestScore := -1.0
+	bestScore := -1e18
 	for _, ally := range allies {
-		if !ally.IsHarvester {
+		if ally == nil || ally.IsDestroyed || !ally.IsHarvester {
 			continue
 		}
 		dx := ally.Pos.X - u.Pos.X
 		dy := ally.Pos.Y - u.Pos.Y
 		score := float64(ally.CargoHeld)*2.0 + 100.0 - math.Sqrt(dx*dx+dy*dy)*0.08
+		if combatCtx != nil && u.SeatIndex >= 0 && int(u.SeatIndex) < MaxSeats {
+			assigned := combatCtx.harvEscortsBySeat[u.SeatIndex][ally.ID]
+			score -= float64(assigned) * 420.0
+		}
 		if score > bestScore {
 			bestScore = score
 			best = ally
 		}
 	}
+	if best != nil && combatCtx != nil && u.SeatIndex >= 0 && int(u.SeatIndex) < MaxSeats {
+		combatCtx.harvEscortsBySeat[u.SeatIndex][best.ID]++
+	}
 	return best
+}
+
+// computeCombatPatrolPoint fans patrolling combat/repair units across active resource sectors or
+// flank lanes instead of converging all idle ships at map dead-center (W/2, H/2).
+func computeCombatPatrolPoint(u *Unit, homePos Vec2, world *WorldState) Vec2 {
+	if world != nil {
+		// Deterministically pick one of the live resource zones to patrol/contest
+		nodeIdx := 0
+		var chosen Vec2
+		found := false
+		seed := int(u.SeqID)
+		if u.SquadID > 0 {
+			seed = int(u.SquadID)
+		}
+		totalNodes := 0
+		world.ForEachInBoundsResourceNode(func(_ AsteroidNode) {
+			totalNodes++
+		})
+		if totalNodes > 0 {
+			targetIdx := (seed + int(u.SeatIndex)*3) % totalNodes
+			if targetIdx < 0 {
+				targetIdx = -targetIdx
+			}
+			world.ForEachInBoundsResourceNode(func(node AsteroidNode) {
+				if nodeIdx == targetIdx {
+					chosen = node.Pos
+					found = true
+				}
+				nodeIdx++
+			})
+			if found {
+				return chosen
+			}
+		}
+	}
+	return computeHarvesterPatrolPoint(u, homePos, world)
 }
 
 func computeFormationSlot(leader, follower *Unit, formation string, slotIdx int) Vec2 {
@@ -1854,11 +2699,70 @@ func computeFormationSlot(leader, follower *Unit, formation string, slotIdx int)
 		localY = side * rank * step
 	}
 
-	c, s := math.Cos(leader.Angle), math.Sin(leader.Angle)
+	heading := leader.Angle
+	if leader.HasFormHeading {
+		heading = leader.FormationHeading
+	}
+	c, s := math.Cos(heading), math.Sin(heading)
 	return Vec2{
 		X: leader.Pos.X + localX*c - localY*s,
 		Y: leader.Pos.Y + localX*s + localY*c,
 	}
+}
+
+// moveTowardsFormationSlot matches the leader's velocity when holding slot and leads moving slots
+// so fast wingmen cruise smoothly beside slow leaders without surge-brake stuttering.
+func moveTowardsFormationSlot(u *Unit, slot Vec2, leaderVel Vec2, maxSpeed float64, faceCourse bool, world *WorldState) {
+	if u.ExtendedStats.IsStationaryAfterDeployment || maxSpeed <= 0 {
+		u.Vel.X = 0
+		u.Vel.Y = 0
+		return
+	}
+	dx := slot.X - u.Pos.X
+	dy := slot.Y - u.Pos.Y
+	dist := math.Hypot(dx, dy)
+
+	if dist <= 28.0 {
+		// Inside formation pocket: smoothly match leader velocity plus gentle slot centering
+		pullVx := dx * 0.12
+		pullVy := dy * 0.12
+		desVx := leaderVel.X + pullVx + u.EnvAccel.X
+		desVy := leaderVel.Y + pullVy + u.EnvAccel.Y
+		spd := math.Hypot(desVx, desVy)
+		if spd > maxSpeed {
+			desVx = (desVx / spd) * maxSpeed
+			desVy = (desVy / spd) * maxSpeed
+		}
+		u.Vel.X += (desVx - u.Vel.X) * rcsVelocityBlend
+		u.Vel.Y += (desVy - u.Vel.Y) * rcsVelocityBlend
+		if faceCourse {
+			if math.Hypot(leaderVel.X, leaderVel.Y) > 0.35 {
+				u.Angle = rotateTowards(u.Angle, math.Atan2(leaderVel.Y, leaderVel.X), u.TurnRate)
+			} else if dist > 4.0 {
+				u.Angle = rotateTowards(u.Angle, math.Atan2(dy, dx), u.TurnRate)
+			}
+		}
+		return
+	}
+
+	// Lead moving formation slot proportionally to intercept time (clamped to avoid overshooting turns)
+	leadTicks := clampFloat(dist/math.Max(maxSpeed, 0.5), 0, 12.0)
+	leadDst := Vec2{
+		X: clampFloat(slot.X+leaderVel.X*leadTicks, 40.0, world.ArenaWidth-40.0),
+		Y: clampFloat(slot.Y+leaderVel.Y*leadTicks, 40.0, world.ArenaHeight-40.0),
+	}
+	course := steerAroundObstaclesToDest(u, leadDst, 0, world)
+	if faceCourse {
+		u.Angle = rotateTowards(u.Angle, course, u.TurnRate)
+	}
+	// Smooth approach slowdown when close to slot while preserving leader cruise speed
+	leaderSpd := math.Hypot(leaderVel.X, leaderVel.Y)
+	desiredSpd := maxSpeed
+	if dist < 95.0 {
+		t := clampFloat((dist-28.0)/67.0, 0, 1)
+		desiredSpd = math.Min(maxSpeed, leaderSpd+(maxSpeed-leaderSpd)*t+0.45)
+	}
+	applyDecoupledThrust(u, course, desiredSpd)
 }
 
 // applyLocalUnitAvoidance adds a gentle repulsive + tangential velocity bias to mobile ships
@@ -1940,55 +2844,247 @@ func clampUnitPos(u *Unit, world *WorldState) {
 	u.Pos.Y = clampFloat(u.Pos.Y+u.Vel.Y, edgePad, world.ArenaHeight-edgePad)
 }
 
-func steerAroundSolidObstacles(u *Unit, desiredAngle float64, world *WorldState) float64 {
+// isPointClearOfSolidObstacles checks whether a circle (pt, clearanceR) stays free of solid blocking components.
+func isPointClearOfSolidObstacles(pt Vec2, clearanceR float64, world *WorldState) bool {
 	if world == nil || world.Env == nil || len(world.Env.Objects) == 0 {
+		return true
+	}
+	for _, obj := range world.Env.Objects {
+		if obj == nil || obj.ObjectType == "gas_giant" || obj.ObjectType == "nebula_field" {
+			continue
+		}
+		broadR := obj.BoundingRadius + clearanceR + 8.0
+		odx := pt.X - obj.Center.X
+		ody := pt.Y - obj.Center.Y
+		if odx*odx+ody*ody > broadR*broadR {
+			continue
+		}
+		for _, c := range obj.Components {
+			if c == nil || (!envphysics.IsSolidBlockingComponent(c.Kind) && c.Kind != "rift_core") {
+				continue
+			}
+			minD := c.Radius + clearanceR
+			dx := pt.X - c.Pos.X
+			dy := pt.Y - c.Pos.Y
+			if dx*dx+dy*dy < minD*minD {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// steerAroundObstaclesToDest steers around solid rocks, multi-rock clusters, and environmental hazards
+// toward dest, clamping lookahead to the destination distance and optionally ignoring target component ID.
+func steerAroundObstaclesToDest(u *Unit, dest Vec2, ignoreCompID uint32, world *WorldState) float64 {
+	dx := dest.X - u.Pos.X
+	dy := dest.Y - u.Pos.Y
+	dist := math.Hypot(dx, dy)
+	desiredAngle := math.Atan2(dy, dx)
+	return steerAroundObstaclesCore(u, desiredAngle, dist, ignoreCompID, world)
+}
+
+func steerAroundSolidObstacles(u *Unit, desiredAngle float64, world *WorldState) float64 {
+	return steerAroundObstaclesCore(u, desiredAngle, 0, 0, world)
+}
+
+func steerAroundObstaclesCore(u *Unit, desiredAngle float64, destDist float64, ignoreCompID uint32, world *WorldState) float64 {
+	if world == nil || world.Env == nil || len(world.Env.Objects) == 0 {
+		if u.AvoidHoldTicks > 0 {
+			u.AvoidHoldTicks--
+			if u.AvoidHoldTicks == 0 {
+				u.AvoidSide = 0
+			}
+		}
 		return desiredAngle
 	}
 
 	shipR := UnitHitboxRadius(u)
-	lookahead := 95.0 + shipR
-	dirX := math.Cos(desiredAngle)
-	dirY := math.Sin(desiredAngle)
-	segA := envphysics.Vec2{X: u.Pos.X, Y: u.Pos.Y}
-	segB := envphysics.Vec2{X: u.Pos.X + dirX*lookahead, Y: u.Pos.Y + dirY*lookahead}
-
-	bestT := 2.0
-	var blockCenter Vec2
-	blockR := 0.0
-
-	for _, obj := range world.Env.Objects {
-		if obj.ObjectType == "gas_giant" || obj.ObjectType == "nebula_field" {
-			continue
-		}
-		if _, ok := envphysics.SegmentCircleHitT(segA, segB, obj.Center, obj.BoundingRadius+shipR+18.0); !ok {
-			continue
-		}
-		for _, c := range obj.Components {
-			if !envphysics.IsSolidBlockingComponent(c.Kind) && c.Kind != "rift_core" {
-				continue
-			}
-			clearR := c.Radius + shipR + 14.0
-			if hitT, ok := envphysics.SegmentCircleHitT(segA, segB, c.Pos, clearR); ok && hitT < bestT {
-				bestT = hitT
-				blockCenter = Vec2{X: c.Pos.X, Y: c.Pos.Y}
-				blockR = clearR
-			}
-		}
+	spd := math.Max(u.Speed, math.Hypot(u.Vel.X, u.Vel.Y))
+	lookahead := clampFloat(115.0+shipR*1.6+spd*32.0, 120.0, 340.0)
+	if destDist > 0 && destDist < lookahead {
+		lookahead = math.Max(shipR+32.0, destDist)
 	}
 
-	if blockR <= 0 {
+	hitT, hitCenter, blocked := rayObstacleClearance(u, desiredAngle, lookahead, shipR, ignoreCompID, world)
+	if !blocked {
+		if u.AvoidHoldTicks > 0 {
+			u.AvoidHoldTicks--
+			if u.AvoidHoldTicks == 0 {
+				u.AvoidSide = 0
+			}
+		}
 		return desiredAngle
 	}
 
-	relX := blockCenter.X - u.Pos.X
-	relY := blockCenter.Y - u.Pos.Y
-	cross := dirX*relY - dirY*relX
-	side := -1.0
-	if cross < 0 {
-		side = 1.0
+	dirX := math.Cos(desiredAngle)
+	dirY := math.Sin(desiredAngle)
+	prefSide := 1.0
+	if u.AvoidHoldTicks > 0 && u.AvoidSide != 0 {
+		prefSide = float64(u.AvoidSide)
+	} else {
+		relX := hitCenter.X - u.Pos.X
+		relY := hitCenter.Y - u.Pos.Y
+		cross := dirX*relY - dirY*relX
+		if cross >= 0 {
+			prefSide = -1.0
+		} else {
+			prefSide = 1.0
+		}
+		// If preferred side immediately points into an arena wall, flip to the open inward side
+		testProbe := math.Min(lookahead*0.65, 130.0)
+		wallMargin := math.Max(42.0, shipR+16.0)
+		angPref := desiredAngle + prefSide*0.85
+		px := u.Pos.X + math.Cos(angPref)*testProbe
+		py := u.Pos.Y + math.Sin(angPref)*testProbe
+		if px < wallMargin || px > world.ArenaWidth-wallMargin || py < wallMargin || py > world.ArenaHeight-wallMargin {
+			angAlt := desiredAngle - prefSide*0.85
+			ax := u.Pos.X + math.Cos(angAlt)*testProbe
+			ay := u.Pos.Y + math.Sin(angAlt)*testProbe
+			if ax >= wallMargin && ax <= world.ArenaWidth-wallMargin && ay >= wallMargin && ay <= world.ArenaHeight-wallMargin {
+				prefSide = -prefSide
+			}
+		}
 	}
-	urgency := 1.0 - clampFloat(bestT, 0, 1)
-	return desiredAngle + (0.45+0.85*urgency)*side
+
+	// Symmetric multi-ray clearance fan: picks the smallest deviation that clears the full cluster/hazard
+	// while respecting arena borders and committing to one side to eliminate head-on oscillation.
+	offsets := [7]float64{0.28, 0.56, 0.88, 1.22, 1.57, 1.95, 2.35}
+	candLook := lookahead * 0.92
+	wallProbe := math.Min(candLook*0.70, 145.0)
+	wallMargin := math.Max(38.0, shipR+12.0)
+
+	bestAngle := desiredAngle
+	bestSide := prefSide
+	bestScore := -1e9
+	foundClear := false
+
+	for _, off := range offsets {
+		for pass := 0; pass < 2; pass++ {
+			side := prefSide
+			if pass == 1 {
+				side = -prefSide
+			}
+			candAngle := normalizeAngle(desiredAngle + side*off)
+			px := u.Pos.X + math.Cos(candAngle)*wallProbe
+			py := u.Pos.Y + math.Sin(candAngle)*wallProbe
+			inBounds := px >= wallMargin && px <= world.ArenaWidth-wallMargin &&
+				py >= wallMargin && py <= world.ArenaHeight-wallMargin
+
+			cHitT, _, cBlocked := rayObstacleClearance(u, candAngle, candLook, shipR, ignoreCompID, world)
+			if !cBlocked && inBounds {
+				u.AvoidSide = int8(side)
+				u.AvoidHoldTicks = 28
+				return candAngle
+			}
+
+			// Fallback score if every ray is partially obstructed (tight cluster / corner pocket)
+			score := cHitT * 200.0
+			if !cBlocked {
+				score += 240.0
+			}
+			if inBounds {
+				score += 120.0
+			}
+			if side == prefSide {
+				score += 28.0
+			}
+			score -= off * 22.0
+			if score > bestScore {
+				bestScore = score
+				bestAngle = candAngle
+				bestSide = side
+				foundClear = !cBlocked
+			}
+		}
+	}
+
+	_ = hitT
+	_ = foundClear
+	u.AvoidSide = int8(bestSide)
+	u.AvoidHoldTicks = 24
+	return bestAngle
+}
+
+// rayObstacleClearance tests a lookahead ray against solid obstacles AND lethal/damaging hazards
+// (gas_core, gas_deep, comet_core, rift_core). When the ship is already grazing inside a component's
+// soft clearance margin, outward/tangential rays away from that component remain unblocked.
+func rayObstacleClearance(
+	u *Unit,
+	angle float64,
+	lookahead float64,
+	shipR float64,
+	ignoreCompID uint32,
+	world *WorldState,
+) (bestT float64, hitCenter Vec2, blocked bool) {
+	dirX := math.Cos(angle)
+	dirY := math.Sin(angle)
+	segA := envphysics.Vec2{X: u.Pos.X, Y: u.Pos.Y}
+	segB := envphysics.Vec2{X: u.Pos.X + dirX*lookahead, Y: u.Pos.Y + dirY*lookahead}
+	bestT = 2.0
+
+	for _, obj := range world.Env.Objects {
+		if obj == nil || obj.ObjectType == "nebula_field" {
+			continue
+		}
+		broadPad := shipR + 28.0
+		if obj.ObjectType == "gas_giant" || obj.ObjectType == "comet" || obj.ObjectType == "singularity_rift" {
+			broadPad = shipR + 115.0
+		}
+		if _, ok := envphysics.SegmentCircleHitT(segA, segB, obj.Center, obj.BoundingRadius+broadPad); !ok {
+			continue
+		}
+
+		for _, c := range obj.Components {
+			if c == nil || (ignoreCompID != 0 && c.ID == ignoreCompID) {
+				continue
+			}
+
+			var clearR float64
+			switch {
+			case c.Kind == "gas_core":
+				clearR = c.Radius + shipR + 92.0
+			case c.Kind == "comet_core":
+				clearR = c.Radius + shipR + 95.0
+			case c.Kind == "gas_deep":
+				if u.UnitType == "plasma_skimmer" {
+					continue
+				}
+				clearR = c.Radius + shipR + 30.0
+			case c.Kind == "rift_core":
+				if u.UnitType == "grav_extractor" {
+					continue
+				}
+				clearR = c.Radius + shipR + 55.0
+			case obj.ObjectType != "gas_giant" && envphysics.IsSolidBlockingComponent(c.Kind):
+				clearR = c.Radius + shipR + 18.0
+			default:
+				continue
+			}
+
+			// Grazing-margin check: if ship is already inside clearR, allow outward/escape rays
+			toCX := c.Pos.X - u.Pos.X
+			toCY := c.Pos.Y - u.Pos.Y
+			distSq := toCX*toCX + toCY*toCY
+			if distSq < clearR*clearR {
+				if distSq > 1e-4 {
+					dist := math.Sqrt(distSq)
+					dot := (dirX*toCX + dirY*toCY) / dist
+					if dot <= -0.15 {
+						continue // moving away from the obstacle/hazard center
+					}
+				}
+			}
+
+			if t, ok := envphysics.SegmentCircleHitT(segA, segB, c.Pos, clearR); ok && t < bestT {
+				bestT = t
+				hitCenter = Vec2{X: c.Pos.X, Y: c.Pos.Y}
+				blocked = true
+			}
+		}
+	}
+
+	return bestT, hitCenter, blocked
 }
 
 func pickOpenFlankSide(u *Unit, toTarget float64, flankOffset float64, world *WorldState) float64 {

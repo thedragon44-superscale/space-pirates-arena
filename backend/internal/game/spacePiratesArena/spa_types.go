@@ -167,6 +167,7 @@ type Unit struct {
 	TargetClusterID   uint32
 	TargetNodeID      uint32
 	TargetCargoDropID uint32
+	NextNodeEvalTick  uint64
 	CargoHeld         int32
 	CargoCapacity     int32
 	CargoFracAccum    float64
@@ -176,8 +177,20 @@ type Unit struct {
 	// Movement steering & AI target selection cache
 	FlankSide          int8
 	FlankHoldTicks     int
+	AvoidSide          int8
+	AvoidHoldTicks     int
+	Reforming          bool
+	FormationHeading   float64
+	HasFormHeading     bool
 	CachedTargetID     string
 	NextTargetEvalTick uint64
+
+	// Flagship navigation hysteresis & sticky cover state
+	FlagshipHolding   bool
+	FlagshipEscortID  string
+	FlagshipCoverPos  Vec2
+	FlagshipHasCover  bool
+	FlagshipCoverTick uint64
 }
 
 type Projectile struct {

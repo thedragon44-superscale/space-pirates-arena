@@ -122,7 +122,7 @@ func StepUnitEnvPhysics(u *Unit, world *WorldState, currentTick uint64) bool {
 	if u == nil || u.IsDestroyed || world == nil || world.Env == nil {
 		return false
 	}
-	if u.IsBase {
+	if u.IsBase && u.Speed <= 0 {
 		// Stationary Corner Command Base is immune to drifting hazards and knockback.
 		u.EnvDragScale = 1.0
 		u.EnvAccel = Vec2{}
@@ -150,6 +150,9 @@ func StepUnitEnvPhysics(u *Unit, world *WorldState, currentTick uint64) bool {
 	if currentTick < u.DecloakedUntilTick {
 		stealthed = false
 	}
+	if u.IsBase {
+		stealthed = false
+	}
 	u.IsStealthed = stealthed
 	u.EnvDragScale = st.DragScale
 	u.EnvAccel = Vec2{X: st.Accel.X, Y: st.Accel.Y}
@@ -159,10 +162,14 @@ func StepUnitEnvPhysics(u *Unit, world *WorldState, currentTick uint64) bool {
 		return true
 	}
 	if st.ShieldDrain > 0 {
-		u.Shields.Front = math.Max(0, u.Shields.Front-st.ShieldDrain)
-		u.Shields.Rear = math.Max(0, u.Shields.Rear-st.ShieldDrain*0.5)
-		u.Shields.Port = math.Max(0, u.Shields.Port-st.ShieldDrain*0.5)
-		u.Shields.Starboard = math.Max(0, u.Shields.Starboard-st.ShieldDrain*0.5)
+		if u.UnifiedVitals {
+			u.UnifiedShield = math.Max(0, u.UnifiedShield-st.ShieldDrain)
+		} else {
+			u.Shields.Front = math.Max(0, u.Shields.Front-st.ShieldDrain)
+			u.Shields.Rear = math.Max(0, u.Shields.Rear-st.ShieldDrain*0.5)
+			u.Shields.Port = math.Max(0, u.Shields.Port-st.ShieldDrain*0.5)
+			u.Shields.Starboard = math.Max(0, u.Shields.Starboard-st.ShieldDrain*0.5)
+		}
 		u.LastDamagedTick = currentTick
 	}
 	if st.DamageAmount > 0 {
@@ -197,13 +204,37 @@ func ComputeHazardAvoidanceVector(u *Unit, world *WorldState) (Vec2, bool) {
 	if u == nil || world == nil || world.Env == nil {
 		return Vec2{}, false
 	}
+	shipR := UnitHitboxRadius(u)
 	var ax, ay float64
 	urgent := false
 	for _, obj := range world.Env.Objects {
 		if obj.ObjectType != "gas_giant" && obj.ObjectType != "comet" && obj.ObjectType != "singularity_rift" {
 			continue
 		}
-		broadR := obj.BoundingRadius + 120.0
+		// Sidestep fast-moving comets perpendicular to their trajectory before impact
+		if obj.ObjectType == "comet" {
+			spd := math.Hypot(obj.Vel.X, obj.Vel.Y)
+			if spd > 0.5 {
+				relX := u.Pos.X - obj.Center.X
+				relY := u.Pos.Y - obj.Center.Y
+				fwd := (relX*obj.Vel.X + relY*obj.Vel.Y) / spd
+				if fwd > -30 && fwd < 420+shipR {
+					perp := (relX*(-obj.Vel.Y) + relY*obj.Vel.X) / spd
+					corridor := obj.BoundingRadius + shipR + 75.0
+					if math.Abs(perp) < corridor {
+						side := 1.0
+						if perp < 0 {
+							side = -1.0
+						}
+						weight := (corridor - math.Abs(perp)) / corridor
+						ax += (-obj.Vel.Y / spd) * side * (1.8 + 1.4*weight)
+						ay += (obj.Vel.X / spd) * side * (1.8 + 1.4*weight)
+						urgent = true
+					}
+				}
+			}
+		}
+		broadR := obj.BoundingRadius + shipR + 120.0
 		odx := u.Pos.X - obj.Center.X
 		ody := u.Pos.Y - obj.Center.Y
 		if odx*odx+ody*ody > broadR*broadR {
@@ -215,20 +246,20 @@ func ComputeHazardAvoidanceVector(u *Unit, world *WorldState) (Vec2, bool) {
 			isGasDeep := false
 			switch c.Kind {
 			case "gas_core", "comet_core":
-				safe = c.Radius + 105.0
+				safe = c.Radius + shipR + 85.0
 				mult = 3.0
 			case "gas_deep":
 				if u.UnitType == "plasma_skimmer" {
 					continue
 				}
-				safe = c.Radius + 45.0
+				safe = c.Radius + shipR + 28.0
 				mult = 1.5
 				isGasDeep = true
 			case "rift_core":
 				if u.UnitType == "grav_extractor" {
 					continue
 				}
-				safe = c.Radius + 70.0
+				safe = c.Radius + shipR + 55.0
 				mult = 2.0
 			default:
 				continue
@@ -249,7 +280,7 @@ func ComputeHazardAvoidanceVector(u *Unit, world *WorldState) (Vec2, bool) {
 			weight := (safe - dist) / safe
 			ax += (dx / dist) * weight * mult
 			ay += (dy / dist) * weight * mult
-			if !isGasDeep || dist < c.Radius {
+			if !isGasDeep || dist < c.Radius+shipR*0.5 {
 				urgent = true
 			}
 		}

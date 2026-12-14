@@ -2346,7 +2346,7 @@ func (r *ArenaRoom) resolveSeparationLocked() {
 			moved[k] = false
 			u := list[k]
 			rad := radii[k]
-			if hasEnv && !u.IsBase {
+			if hasEnv && (!u.IsBase || u.Speed > 0) {
 				r.pushUnitClearOfSolidEnvLocked(u, rad)
 			}
 			if hasWorld {
@@ -2671,9 +2671,13 @@ func (r *ArenaRoom) stepCryoDamageLocked() {
 // cleanupDestroyedLocked removes dead units, drops stealable cargo pods, credits kills/losses, and flags dead bases.
 func (r *ArenaRoom) cleanupDestroyedLocked() {
 	ttl := int(math.Round(r.config.Ruleset.CargoDropTTLSec * TickRateHz))
+	leaderLost := false
 	for id, u := range r.units {
 		if !u.IsDestroyed {
 			continue
+		}
+		if u.IsSquadLeader && u.SquadID > 0 {
+			leaderLost = true
 		}
 		if u.IsHarvester && u.CargoHeld > 0 && r.config.Ruleset.CargoDropPct > 0 {
 			dropAmt := int32(math.Round(float64(u.CargoHeld) * r.config.Ruleset.CargoDropPct))
@@ -2697,6 +2701,9 @@ func (r *ArenaRoom) cleanupDestroyedLocked() {
 			r.seats[u.SeatIndex].BaseAlive = false
 		}
 		delete(r.units, id)
+	}
+	if leaderLost && promoteOrphanedSquadLeadersMap(r.units) {
+		r.stateDirty = true
 	}
 }
 

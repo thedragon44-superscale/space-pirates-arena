@@ -1880,6 +1880,293 @@ func TestHardUnitNonOverlapAndShieldRingHitbox(t *testing.T) {
 	}
 }
 
+func TestFlagshipAvoidsSpinningAndParksInCover(t *testing.T) {
+	cfg := testConfig()
+	cfg.Units["flagship"] = models.SPAUnitConfig{
+		UnitClass: "flagship", DisplayName: "Slow Turn Flagship", WeightClass: 9,
+		IsBase: true, UnifiedVitals: true, IsCommandShip: true,
+		AIBehavior: "flagship_hold", ProjType: "laser", CanFire: true,
+		ShieldBase: 10000, HullBase: 14000, Speed: 2.2, TurnRate: 0.03, // large turning radius if coupled!
+		DamagePerShot: 55, MaxCooldown: 16, ProjectileSpeed: 24, ProjectileRange: 460, OptimalRange: 340,
+		RallyAuraRadius: 320, IsEnabled: true,
+	}
+
+	r := NewArenaRoom("flagship-nospin", "pve", cfg)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.skirmishMode = SpacePiratesArena.SkirmishModeFlagshipBattle
+	r.world.Env.Objects = []*envphysics.ActiveEnvObject{
+		{
+			ID:             8101,
+			IsPermanent:    true,
+			ObjectType:     "mineral_planetoid",
+			Center:         envphysics.Vec2{X: 1100, Y: 900},
+			BoundingRadius: 90,
+			Physics:        models.EnvPhysicsProfile{ProjectileBehavior: "block"},
+			Components: []*envphysics.EnvComponent{
+				{ID: 8102, ObjectID: 8101, Kind: "solid_core", Pos: envphysics.Vec2{X: 1100, Y: 900}, Radius: 90},
+			},
+		},
+	}
+	r.world.Env.SeatAnchors = map[int]models.MapSeatAnchor{
+		0: {SeatIndex: 0, PosX: 1100, PosY: 700},
+		1: {SeatIndex: 1, PosX: 1550, PosY: 900},
+	}
+	r.enforceMapSeatMaskLocked()
+	r.configureAISeatWithCharacterLocked(0, "", 0, 0)
+	r.configureAISeatWithCharacterLocked(1, "", 0, 0)
+	r.startMatchLocked()
+
+	flag0 := r.units[r.seats[0].BaseUnitID]
+	flag1 := r.units[r.seats[1].BaseUnitID]
+	flag0.Pos = Vec2{X: 1100, Y: 700}
+	flag0.Angle = 0 // facing away from west cover pocket
+	flag1.Pos = Vec2{X: 1550, Y: 900}
+	r.seats[0].FlagshipNavMode = SpacePiratesArena.FlagshipNavModeEvade
+	r.seats[1].FlagshipNavMode = SpacePiratesArena.FlagshipNavModeHold
+
+	// Run 260 ticks: slow-turn flagship must glide smoothly behind cover and come to rest without spinning
+	totalAbsYaw := 0.0
+	prevAngle := flag0.Angle
+	for step := 0; step < 260; step++ {
+		r.tick++
+		r.seats[0].FlagshipNavMode = SpacePiratesArena.FlagshipNavModeEvade
+		r.seats[1].FlagshipNavMode = SpacePiratesArena.FlagshipNavModeHold
+		StepAI(r.units, &r.seats, r.world, nil, r.config.Ruleset, r.config.Resources, r.tick, nil)
+		StepUnitEnvPhysics(flag0, r.world, r.tick)
+		totalAbsYaw += math.Abs(normalizeAngle(flag0.Angle - prevAngle))
+		prevAngle = flag0.Angle
+	}
+
+	if r.world.HasLineOfSight(flag0.Pos, flag1.Pos) {
+		t.Fatalf("expected EVADE flagship to park out of enemy LOS behind cover, pos=%+v", flag0.Pos)
+	}
+	if spd := math.Hypot(flag0.Vel.X, flag0.Vel.Y); spd > 0.35 {
+		t.Fatalf("expected EVADE flagship to settle cleanly in cover pocket instead of orbiting, speed=%.2f pos=%+v", spd, flag0.Pos)
+	}
+	if totalAbsYaw > 4.0*math.Pi {
+		t.Fatalf("expected EVADE flagship not to spin in circles (totalAbsYaw=%.2f rad)", totalAbsYaw)
+	}
+}
+
+func TestMultiRayObstacleAvoidanceClearsClusterAndGasGiant(t *testing.T) {
+	cfg := testConfig()
+	r := NewArenaRoom("nav-avoid-room", "pve", cfg)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.configureAISeatWithCharacterLocked(0, "", 0, 0)
+	r.configureAISeatWithCharacterLocked(1, "", 0, 0)
+	r.startMatchLocked()
+
+	// Place a multi-rock asteroid cluster AND a lethal gas giant directly between ship and destination
+	r.world.Env.Objects = []*envphysics.ActiveEnvObject{
+		{
+			ID:             8201,
+			IsPermanent:    true,
+			ObjectType:     "asteroid_cluster",
+			Center:         envphysics.Vec2{X: 1150, Y: 900},
+			BoundingRadius: 150,
+			Physics:        models.EnvPhysicsProfile{ProjectileBehavior: "block"},
+			Components: []*envphysics.EnvComponent{
+				{ID: 8202, ObjectID: 8201, Kind: "solid_rock", Pos: envphysics.Vec2{X: 1150, Y: 840}, Radius: 55},
+				{ID: 8203, ObjectID: 8201, Kind: "solid_rock", Pos: envphysics.Vec2{X: 1150, Y: 960}, Radius: 55},
+				{ID: 8204, ObjectID: 8201, Kind: "solid_rock", Pos: envphysics.Vec2{X: 1210, Y: 900}, Radius: 50},
+			},
+		},
+		{
+			ID:             8205,
+			IsPermanent:    true,
+			ObjectType:     "gas_giant",
+			Center:         envphysics.Vec2{X: 1680, Y: 900},
+			BoundingRadius: 140,
+			Physics:        models.EnvPhysicsProfile{DeepDotDPS: 40},
+			Components: []*envphysics.EnvComponent{
+				{ID: 8206, ObjectID: 8205, Kind: "gas_core", Pos: envphysics.Vec2{X: 1680, Y: 900}, Radius: 55},
+				{ID: 8207, ObjectID: 8205, Kind: "gas_deep", Pos: envphysics.Vec2{X: 1680, Y: 900}, Radius: 110, InnerRadius: 55},
+			},
+		},
+	}
+
+	ship := r.spawnUnitLocked(0, "viper_interceptor", Vec2{X: 800, Y: 900}, 0, 0, false, "", "skirmish_seek", 0)
+	dest := Vec2{X: 2150, Y: 900}
+
+	for step := 0; step < 520; step++ {
+		r.tick++
+		if evade, urgent := ComputeHazardAvoidanceVector(ship, r.world); urgent {
+			evAng := math.Atan2(evade.Y, evade.X)
+			ship.Angle = rotateTowards(ship.Angle, evAng, ship.TurnRate*1.4)
+			applyDecoupledThrust(ship, evAng, ship.Speed)
+		} else {
+			moveTowardsPointDecoupled(ship, dest, ship.Speed, 30.0, true, r.world)
+		}
+		clampUnitPos(ship, r.world)
+		if StepUnitEnvPhysics(ship, r.world, r.tick) {
+			t.Fatalf("ship died to gas giant core at step=%d pos=%+v", step, ship.Pos)
+		}
+		if math.Hypot(ship.Pos.X-dest.X, ship.Pos.Y-dest.Y) <= 55.0 {
+			return
+		}
+	}
+	t.Fatalf("ship failed to navigate around cluster + gas giant to dest=%+v, stalled at pos=%+v", dest, ship.Pos)
+}
+
+func TestHarvestersDistributeAcrossMultipleNodesAndAvoidThreat(t *testing.T) {
+	cfg := testConfig()
+	r := NewArenaRoom("harv-spread-room", "pve", cfg)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.configureAISeatWithCharacterLocked(0, "", 0, 0)
+	r.configureAISeatWithCharacterLocked(1, "", 0, 0)
+	r.startMatchLocked()
+
+	// 3 separate asteroid clusters with identical ore nodes at different map positions
+	r.world.Env.Objects = []*envphysics.ActiveEnvObject{
+		{
+			ID: 8301, IsPermanent: true, ObjectType: "asteroid_cluster", Center: envphysics.Vec2{X: 900, Y: 550}, BoundingRadius: 60,
+			Components: []*envphysics.EnvComponent{
+				{ID: 8311, ObjectID: 8301, Kind: "resource_node", Pos: envphysics.Vec2{X: 900, Y: 550}, Radius: 24, IsNode: true, ResourceKey: "ore", ResourceEnumCode: 1},
+			},
+		},
+		{
+			ID: 8302, IsPermanent: true, ObjectType: "asteroid_cluster", Center: envphysics.Vec2{X: 980, Y: 900}, BoundingRadius: 60,
+			Components: []*envphysics.EnvComponent{
+				{ID: 8312, ObjectID: 8302, Kind: "resource_node", Pos: envphysics.Vec2{X: 980, Y: 900}, Radius: 24, IsNode: true, ResourceKey: "ore", ResourceEnumCode: 1},
+			},
+		},
+		{
+			ID: 8303, IsPermanent: true, ObjectType: "asteroid_cluster", Center: envphysics.Vec2{X: 950, Y: 1250}, BoundingRadius: 60,
+			Components: []*envphysics.EnvComponent{
+				{ID: 8313, ObjectID: 8303, Kind: "resource_node", Pos: envphysics.Vec2{X: 950, Y: 1250}, Radius: 24, IsNode: true, ResourceKey: "ore", ResourceEnumCode: 1},
+			},
+		},
+	}
+
+	// Spawn 3 harvesters at the exact same start bay coordinates
+	h1 := r.spawnUnitLocked(0, "mining_barge", Vec2{X: 320, Y: 320}, 0, 0, false, "", "", 0)
+	h2 := r.spawnUnitLocked(0, "mining_barge", Vec2{X: 350, Y: 320}, 0, 0, false, "", "", 0)
+	h3 := r.spawnUnitLocked(0, "mining_barge", Vec2{X: 380, Y: 320}, 0, 0, false, "", "", 0)
+
+	r.tick++
+	StepAI(r.units, &r.seats, r.world, nil, r.config.Ruleset, r.config.Resources, r.tick, nil)
+
+	distinct := map[uint32]bool{h1.TargetNodeID: true, h2.TargetNodeID: true, h3.TargetNodeID: true}
+	delete(distinct, 0)
+	if len(distinct) != 3 {
+		t.Fatalf("expected 3 simultaneous harvesters to fan out across 3 distinct nodes, got [%d, %d, %d]", h1.TargetNodeID, h2.TargetNodeID, h3.TargetNodeID)
+	}
+
+	// Now camp enemy ships directly on node 8311; a fresh harvester should prefer an uncontested node
+	r.spawnUnitLocked(1, "viper_interceptor", Vec2{X: 910, Y: 550}, 0, 0, false, "", "skirmish_seek", 0)
+	r.spawnUnitLocked(1, "viper_interceptor", Vec2{X: 890, Y: 560}, 0, 0, false, "", "skirmish_seek", 0)
+	h1.IsDestroyed = true
+	h2.IsDestroyed = true
+	h3.IsDestroyed = true
+	hSafe := r.spawnUnitLocked(0, "mining_barge", Vec2{X: 820, Y: 560}, 0, 0, false, "", "", 0)
+	r.tick++
+	StepAI(r.units, &r.seats, r.world, nil, r.config.Ruleset, r.config.Resources, r.tick, nil)
+	if hSafe.TargetNodeID == 8311 {
+		t.Fatalf("expected harvester to divert away from enemy-camped node 8311, but chose %d", hSafe.TargetNodeID)
+	}
+}
+
+func TestSquadLeaderPromotionAndLeashHysteresis(t *testing.T) {
+	cfg := testConfig()
+	r := NewArenaRoom("squad-cohesion-room", "pve", cfg)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.configureAISeatWithCharacterLocked(0, "", 0, 0)
+	r.configureAISeatWithCharacterLocked(1, "", 0, 0)
+	r.startMatchLocked()
+
+	// Spawn a 3-ship squad: light leader + heavy wingman + light wingman
+	sqID := int32(77)
+	lead := r.spawnUnitLocked(0, "viper_interceptor", Vec2{X: 800, Y: 800}, sqID, 0, true, "wedge", "skirmish_seek", 0)
+	heavy := r.spawnUnitLocked(0, "viper_interceptor", Vec2{X: 740, Y: 840}, sqID, 0, false, "wedge", "skirmish_seek", 1)
+	wing := r.spawnUnitLocked(0, "viper_interceptor", Vec2{X: 740, Y: 760}, sqID, 0, false, "wedge", "skirmish_seek", 2)
+	heavy.WeightClass = 4
+	wing.WeightClass = 1
+
+	// Kill leader and run cleanupDestroyedLocked -> heavy wingman must be promoted & wing compacted to SlotOffset=1
+	lead.IsDestroyed = true
+	r.cleanupDestroyedLocked()
+	if !heavy.IsSquadLeader || heavy.SlotOffset != 0 {
+		t.Fatalf("expected heavier surviving wingman to be promoted to Squad Leader (IsSquadLeader=%v, SlotOffset=%d)", heavy.IsSquadLeader, heavy.SlotOffset)
+	}
+	if wing.IsSquadLeader || wing.SlotOffset != 1 {
+		t.Fatalf("expected remaining wingman to stay follower with compacted SlotOffset=1 (IsSquadLeader=%v, SlotOffset=%d)", wing.IsSquadLeader, wing.SlotOffset)
+	}
+
+	// Leash hysteresis: place wing beyond maxLeash -> enters Reforming=true; move just inside maxLeash -> MUST stay Reforming=true until inside 0.62*maxLeash
+	r.spawnUnitLocked(1, "viper_interceptor", Vec2{X: 1600, Y: 800}, 0, 0, false, "", "skirmish_seek", 0)
+	maxLeash := models.NormalizeSPATuningConfig(r.config.Ruleset.Tuning).SquadLeashRadius * 1.45
+	formPt := computeFormationSlot(heavy, wing, wing.Formation, wing.SlotOffset)
+	wing.Pos = Vec2{X: formPt.X - (maxLeash + 40.0), Y: formPt.Y}
+	r.tick++
+	StepAI(r.units, &r.seats, r.world, nil, r.config.Ruleset, r.config.Resources, r.tick, nil)
+	if !wing.Reforming || wing.AIState != "FORM" {
+		t.Fatalf("expected wingman beyond maxLeash to enter Reforming/FORM, got Reforming=%v state=%s", wing.Reforming, wing.AIState)
+	}
+
+	// Place at 0.85 * maxLeash (inside maxLeash, outside 0.62*maxLeash) -> hysteresis keeps FORM (no boundary rubber-banding)
+	formPt = computeFormationSlot(heavy, wing, wing.Formation, wing.SlotOffset)
+	wing.Pos = Vec2{X: formPt.X - maxLeash*0.85, Y: formPt.Y}
+	r.tick++
+	StepAI(r.units, &r.seats, r.world, nil, r.config.Ruleset, r.config.Resources, r.tick, nil)
+	if !wing.Reforming || wing.AIState != "FORM" {
+		t.Fatalf("expected leash hysteresis to hold Reforming/FORM at 0.85*maxLeash, got Reforming=%v state=%s", wing.Reforming, wing.AIState)
+	}
+
+	// Place at 0.40 * maxLeash -> exits Reforming cleanly
+	formPt = computeFormationSlot(heavy, wing, wing.Formation, wing.SlotOffset)
+	wing.Pos = Vec2{X: formPt.X - maxLeash*0.40, Y: formPt.Y}
+	r.tick++
+	StepAI(r.units, &r.seats, r.world, nil, r.config.Ruleset, r.config.Resources, r.tick, nil)
+	if wing.Reforming {
+		t.Fatalf("expected wingman inside 0.62*maxLeash to exit Reforming, still Reforming=true")
+	}
+}
+
+func TestCombatSquadsSpreadTargetsAndEscortsAcrossMap(t *testing.T) {
+	cfg := testConfig()
+	r := NewArenaRoom("combat-spread-room", "pve", cfg)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.world.Env.Objects = nil
+	r.configureAISeatWithCharacterLocked(0, "", 0, 0)
+	r.configureAISeatWithCharacterLocked(1, "", 0, 0)
+	r.startMatchLocked()
+
+	// 2 enemy harvesters in opposite lanes (north vs south)
+	enemyH1 := r.spawnUnitLocked(1, "mining_barge", Vec2{X: 1600, Y: 400}, 0, 0, false, "", "", 0)
+	enemyH2 := r.spawnUnitLocked(1, "mining_barge", Vec2{X: 1600, Y: 1400}, 0, 0, false, "", "", 0)
+	enemyH1.CargoHeld = 60
+	enemyH2.CargoHeld = 60
+
+	// 2 friendly raiding squad leaders starting at the same mid-west point
+	raidLead1 := r.spawnUnitLocked(0, "viper_interceptor", Vec2{X: 1000, Y: 900}, 101, 0, true, "wedge", "raid_harvesters", 0)
+	raidLead2 := r.spawnUnitLocked(0, "viper_interceptor", Vec2{X: 1000, Y: 940}, 102, 0, true, "wedge", "raid_harvesters", 0)
+
+	// 2 friendly harvesters on opposite lanes + 2 friendly escort squad leaders
+	allyH1 := r.spawnUnitLocked(0, "mining_barge", Vec2{X: 700, Y: 350}, 0, 0, false, "", "", 0)
+	allyH2 := r.spawnUnitLocked(0, "mining_barge", Vec2{X: 700, Y: 1450}, 0, 0, false, "", "", 0)
+	allyH1.CargoHeld = 50
+	allyH2.CargoHeld = 50
+	escort1 := r.spawnUnitLocked(0, "viper_interceptor", Vec2{X: 600, Y: 900}, 201, 0, true, "guard", "escort_harvesters", 0)
+	escort2 := r.spawnUnitLocked(0, "viper_interceptor", Vec2{X: 600, Y: 940}, 202, 0, true, "guard", "escort_harvesters", 0)
+
+	r.tick++
+	StepAI(r.units, &r.seats, r.world, nil, r.config.Ruleset, r.config.Resources, r.tick, nil)
+
+	if raidLead1.CachedTargetID == "" || raidLead2.CachedTargetID == "" || raidLead1.CachedTargetID == raidLead2.CachedTargetID {
+		t.Fatalf("expected 2 raiding squads to split across the 2 enemy harvesters, got [%s, %s]", raidLead1.CachedTargetID, raidLead2.CachedTargetID)
+	}
+
+	// Verify escort1 and escort2 moved toward opposite lanes (one north Vel.Y < 0, one south Vel.Y > 0)
+	if (escort1.Vel.Y >= 0 && escort2.Vel.Y >= 0) || (escort1.Vel.Y <= 0 && escort2.Vel.Y <= 0) {
+		t.Fatalf("expected 2 escort squads to split toward opposite friendly harvesters, got Vel.Y=[%.2f, %.2f]", escort1.Vel.Y, escort2.Vel.Y)
+	}
+}
+
 func BenchmarkFullFleet4AI60HzTick(b *testing.B) {
 	cfg := testConfig()
 	r := NewArenaRoom("bench-room", "pve", cfg)

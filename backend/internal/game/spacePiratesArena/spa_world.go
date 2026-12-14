@@ -175,6 +175,36 @@ func (w *WorldState) FindNearestResourceNode(pos Vec2, harvesterClass string) (*
 	}, true
 }
 
+// ForEachInBoundsResourceNode visits every active in-bounds resource node in the world without slice allocation.
+func (w *WorldState) ForEachInBoundsResourceNode(fn func(node AsteroidNode)) {
+	if w == nil || w.Env == nil || fn == nil {
+		return
+	}
+	for _, obj := range w.Env.Objects {
+		if obj == nil {
+			continue
+		}
+		for _, c := range obj.Components {
+			if c == nil || !c.IsNode || c.ResourceKey == "" {
+				continue
+			}
+			if c.Pos.X < 60 || c.Pos.X > w.ArenaWidth-60 || c.Pos.Y < 60 || c.Pos.Y > w.ArenaHeight-60 {
+				continue
+			}
+			fn(AsteroidNode{
+				ID:           c.ID,
+				ClusterID:    c.ObjectID,
+				Pos:          Vec2{X: c.Pos.X, Y: c.Pos.Y},
+				Vel:          Vec2{X: c.Vel.X, Y: c.Vel.Y},
+				Radius:       c.Radius,
+				IsNode:       c.IsNode,
+				ResourceKey:  c.ResourceKey,
+				ResourceType: SpacePiratesArena.ResourceType(c.ResourceEnumCode),
+			})
+		}
+	}
+}
+
 func (w *WorldState) HasLineOfSight(a, b Vec2) bool {
 	if w.Env == nil {
 		return true
