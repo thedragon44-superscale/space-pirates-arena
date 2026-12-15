@@ -1,0 +1,9 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Run Script Here
+Comment=Pick any .sh script in this folder, make it executable, and run it
+Exec=/home/blacc/.local/bin/run-sh-picker %k
+Icon=utilities-terminal
+Terminal=true
+Categories=Utility;Development;

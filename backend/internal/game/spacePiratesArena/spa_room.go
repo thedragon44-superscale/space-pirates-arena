@@ -244,12 +244,15 @@ func HandleArenaWS(w http.ResponseWriter, req *http.Request) {
 
 const (
 	// Application-level flow control tiers for proxied TCP/Cloudflare Tunnel links:
-	// - <= 16 ticks (~267ms): full room broadcast rate (e.g. 30Hz)
-	// - 17..30 ticks (267..500ms): soft step-down to ~15Hz (65ms min spacing) to drain Wi-Fi jitter before bufferbloat
-	// - > 30 ticks (>500ms) or hidden tab: pause routine Deltas with 750ms probe fallback until SyncAck catches up
+	// - Healthy (lead <= max(16, rttTicks+12)): full room broadcast rate (e.g. 30Hz)
+	// - Active high-RTT / elevated lag (lastAckAt < 2s): soft ~13Hz pacing (75ms min spacing) so high-RTT
+	//   links stay smooth instead of collapsing to 1Hz probes
+	// - Stalled / backgrounded tab (lastAckAt >= 2s OR runaway lead > 180 ticks / 3s): 750ms probe gate until SyncAck resumes
 	softStepDownLeadTicks  uint64 = 16
-	softPacingInterval            = 65 * time.Millisecond
+	softPacingInterval            = 75 * time.Millisecond
 	maxUnackedLeadTicks    uint64 = 30
+	maxAdaptiveLeadTicks   uint64 = 180
+	ackLivenessTimeout            = 2 * time.Second
 	congestedProbeInterval        = 750 * time.Millisecond
 
 	// WebSocket transport liveness timers to evict half-open Wi-Fi / tunnel connections cleanly.
@@ -269,7 +272,10 @@ type arenaClient struct {
 	pendingDeltaTick uint64
 	hasAcked         bool
 	lastAckTick      uint64
+	lastAckAt        time.Time
 	lastDeltaSentAt  time.Time
+	lastPingSentAt   time.Time
+	smoothedRttTicks uint64
 	notify           chan struct{}
 	closed           bool
 	syncedStaticVer  uint64 // Guarded by ArenaRoom.mu
@@ -278,13 +284,61 @@ type arenaClient struct {
 // deltaMinIntervalLocked returns the minimum pacing interval required before sending
 // a routine Delta at tick (0 = full room broadcast rate).
 func (c *arenaClient) deltaMinIntervalLocked(tick uint64) time.Duration {
-	if !c.hasAcked || tick <= c.lastAckTick+softStepDownLeadTicks {
+	if !c.hasAcked {
 		return 0
 	}
-	if tick > c.lastAckTick+maxUnackedLeadTicks {
+	softLead := softStepDownLeadTicks
+	if rttSoft := c.smoothedRttTicks + 12; rttSoft > softLead {
+		softLead = rttSoft
+	}
+	if softLead > maxAdaptiveLeadTicks-30 {
+		softLead = maxAdaptiveLeadTicks - 30
+	}
+	if tick <= c.lastAckTick+softLead {
+		return 0
+	}
+
+	hardLead := maxUnackedLeadTicks
+	if rttHard := c.smoothedRttTicks + 30; rttHard > hardLead {
+		hardLead = rttHard
+	}
+	if hardLead > maxAdaptiveLeadTicks {
+		hardLead = maxAdaptiveLeadTicks
+	}
+
+	// Distinguish an active high-RTT client (still sending SyncAck) from a stalled/backgrounded tab.
+	ackSilent := !c.lastAckAt.IsZero() && time.Since(c.lastAckAt) >= ackLivenessTimeout
+	if (ackSilent && tick > c.lastAckTick+hardLead) || tick > c.lastAckTick+maxAdaptiveLeadTicks {
 		return congestedProbeInterval
 	}
 	return softPacingInterval
+}
+
+func (c *arenaClient) recordPingSent(now time.Time) {
+	c.mu.Lock()
+	c.lastPingSentAt = now
+	c.mu.Unlock()
+}
+
+func (c *arenaClient) recordPong(now time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.lastPingSentAt.IsZero() || now.Before(c.lastPingSentAt) {
+		return
+	}
+	rttMs := now.Sub(c.lastPingSentAt).Milliseconds()
+	if rttMs < 0 {
+		rttMs = 0
+	}
+	sampleTicks := uint64((rttMs * TickRateHz) / 1000)
+	if sampleTicks > maxAdaptiveLeadTicks {
+		sampleTicks = maxAdaptiveLeadTicks
+	}
+	if c.smoothedRttTicks == 0 {
+		c.smoothedRttTicks = sampleTicks
+	} else {
+		c.smoothedRttTicks = (c.smoothedRttTicks*3 + sampleTicks) / 4
+	}
 }
 
 func (c *arenaClient) canSendDeltaNowLocked(tick uint64) bool {
@@ -320,6 +374,7 @@ func (c *arenaClient) recordAck(ackTick uint64) {
 		return
 	}
 	c.hasAcked = true
+	c.lastAckAt = time.Now()
 	if ackTick > c.lastAckTick || (c.pendingDeltaTick > 0 && ackTick <= c.pendingDeltaTick && c.lastAckTick > c.pendingDeltaTick) {
 		c.lastAckTick = ackTick
 	}
@@ -432,6 +487,7 @@ func (c *arenaClient) writePump() {
 				}
 			}
 		case <-pingTicker.C:
+			c.recordPingSent(time.Now())
 			_ = c.conn.SetWriteDeadline(time.Now().Add(wsWriteWait))
 			if err := c.conn.WriteMessage(websocket.PingMessage, nil); err != nil {
 				return
@@ -819,6 +875,7 @@ func (r *ArenaRoom) HandleWS(w http.ResponseWriter, req *http.Request) {
 	conn.SetReadLimit(wsReadLimit)
 	_ = conn.SetReadDeadline(time.Now().Add(wsPongWait))
 	conn.SetPongHandler(func(string) error {
+		client.recordPong(time.Now())
 		return conn.SetReadDeadline(time.Now().Add(wsPongWait))
 	})
 
