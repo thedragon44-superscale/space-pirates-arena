@@ -260,6 +260,9 @@ const (
 	wsPongWait     = 35 * time.Second
 	wsPingInterval = 15 * time.Second
 	wsReadLimit    = 64 * 1024
+
+	// Auto-reap abandoned rooms that remain at 0 connected clients (e.g. REST room-create without WS join).
+	idleEmptyRoomMaxTicks uint64 = 120 * TickRateHz
 )
 
 type arenaClient struct {
@@ -642,6 +645,7 @@ type ArenaRoom struct {
 	stopCh        chan struct{}
 	stopped       bool
 	stopOnce      sync.Once
+	emptyTicks    uint64
 	perf          roomPerfStats
 	droppedFrames atomic.Uint64
 }
@@ -803,6 +807,26 @@ func (r *ArenaRoom) Stop() {
 	r.stopOnce.Do(func() { close(r.stopCh) })
 }
 
+// reapIfStillEmpty enforces canonical lock order (roomsMu -> r.mu) to safely evict an abandoned 0-client room.
+func (r *ArenaRoom) reapIfStillEmpty() {
+	roomsMu.Lock()
+	r.mu.Lock()
+	shouldStop := len(r.clients) == 0 && !r.stopped && r.emptyTicks >= idleEmptyRoomMaxTicks
+	if shouldStop {
+		r.stopped = true
+		if activeRooms[r.roomID] == r {
+			delete(activeRooms, r.roomID)
+		}
+	}
+	r.mu.Unlock()
+	roomsMu.Unlock()
+
+	if shouldStop {
+		r.Stop()
+		log.Printf("🧹 Arena[%s] idle room auto-reaped (0 clients for %ds)", r.roomID, idleEmptyRoomMaxTicks/TickRateHz)
+	}
+}
+
 // --- WEBSOCKET LIFECYCLE ---
 
 func (r *ArenaRoom) HandleWS(w http.ResponseWriter, req *http.Request) {
@@ -837,6 +861,7 @@ func (r *ArenaRoom) HandleWS(w http.ResponseWriter, req *http.Request) {
 
 	r.mu.Lock()
 	r.clients[client] = true
+	r.emptyTicks = 0
 	r.stateDirty = true
 	r.mu.Unlock()
 	go client.writePump()
@@ -2135,11 +2160,17 @@ func (r *ArenaRoom) stepTick() {
 	if clientCount == 0 {
 		r.stateDirty = false
 		r.ticksSinceBroadcast = 0
+		r.emptyTicks++
+		shouldReap := !r.stopped && r.emptyTicks >= idleEmptyRoomMaxTicks
 		now := time.Now()
 		r.perf.recordTickLocked(now, now.Sub(tickStart).Nanoseconds(), simDurNs, 0, false, 0)
 		r.mu.Unlock()
+		if shouldReap {
+			r.reapIfStillEmpty()
+		}
 		return
 	}
+	r.emptyTicks = 0
 
 	r.ticksSinceBroadcast++
 	hasUnsynced := false

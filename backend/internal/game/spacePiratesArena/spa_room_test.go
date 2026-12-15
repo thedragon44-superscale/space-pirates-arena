@@ -2239,6 +2239,40 @@ func TestFlagshipInitializesUnifiedVitalsEvenWhenConfigFlagFalse(t *testing.T) {
 	}
 }
 
+func TestIdleEmptyRoomAutoReaper(t *testing.T) {
+	roomID := "idle-reap-test-room"
+	r := NewArenaRoom(roomID, "pve", testConfig())
+	roomsMu.Lock()
+	activeRooms[roomID] = r
+	roomsMu.Unlock()
+	defer func() {
+		roomsMu.Lock()
+		delete(activeRooms, roomID)
+		roomsMu.Unlock()
+	}()
+
+	// Advance emptyTicks to 1 tick below threshold: must NOT reap yet
+	r.mu.Lock()
+	r.emptyTicks = idleEmptyRoomMaxTicks - 2
+	r.mu.Unlock()
+	r.stepTick()
+	if r.stopped {
+		t.Fatal("expected room not to reap before reaching idleEmptyRoomMaxTicks")
+	}
+
+	// Next tick crosses threshold: room must stop and remove itself from activeRooms
+	r.stepTick()
+	if !r.stopped {
+		t.Fatal("expected idle 0-client room to stop after reaching idleEmptyRoomMaxTicks")
+	}
+	roomsMu.Lock()
+	_, stillRegistered := activeRooms[roomID]
+	roomsMu.Unlock()
+	if stillRegistered {
+		t.Fatal("expected reaped room to be removed from activeRooms registry")
+	}
+}
+
 func BenchmarkFullFleet4AI60HzTick(b *testing.B) {
 	cfg := testConfig()
 	r := NewArenaRoom("bench-room", "pve", cfg)
