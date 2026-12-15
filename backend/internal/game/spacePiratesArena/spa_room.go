@@ -1312,6 +1312,12 @@ func (r *ArenaRoom) beginRoundLocked(countdownSec int) bool {
 		if base := r.spawnUnitLocked(int8(i), baseClass, spawns[i], 0, 0, false, "", "", 0); base != nil {
 			base.IsBase = true
 			base.UnifiedVitals = true
+			if base.UnifiedShield <= 0 && base.ShieldBase > 0 {
+				base.UnifiedShield = base.ShieldBase
+			}
+			if base.UnifiedHull <= 0 && base.HullBase > 0 {
+				base.UnifiedHull = base.HullBase
+			}
 			base.IsCommandShip = true
 			base.VisualPreset = basePreset
 			s.BaseUnitID = base.ID
@@ -1907,7 +1913,8 @@ func (r *ArenaRoom) spawnUnitLocked(
 		u.RepairSupplyMax = cfg.MaxHealSupply
 		u.RepairSupply = cfg.MaxHealSupply
 	}
-	if cfg.UnifiedVitals {
+	if cfg.UnifiedVitals || cfg.IsBase {
+		u.UnifiedVitals = true
 		u.UnifiedShield = cfg.ShieldBase
 		u.UnifiedHull = cfg.HullBase
 	} else {

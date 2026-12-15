@@ -122,11 +122,48 @@ func StepUnitEnvPhysics(u *Unit, world *WorldState, currentTick uint64) bool {
 	if u == nil || u.IsDestroyed || world == nil || world.Env == nil {
 		return false
 	}
-	if u.IsBase && u.Speed <= 0 {
-		// Stationary Corner Command Base is immune to drifting hazards and knockback.
+	if u.IsBase {
+		// Command Bases & mobile Flagships are immune to environmental hazard instant-kills/DoT/stealth;
+		// mobile Flagships (Speed > 0) still resolve solid-obstacle contact cleanly so they never clip through rocks.
 		u.EnvDragScale = 1.0
 		u.EnvAccel = Vec2{}
 		u.IsStealthed = false
+		if u.Speed > 0 {
+			shipR := UnitHitboxRadius(u)
+			for _, obj := range world.Env.Objects {
+				if obj == nil || obj.ObjectType == "gas_giant" || obj.ObjectType == "nebula_field" {
+					continue
+				}
+				broadR := obj.BoundingRadius + shipR + 12.0
+				dxObj := u.Pos.X - obj.Center.X
+				dyObj := u.Pos.Y - obj.Center.Y
+				if dxObj*dxObj+dyObj*dyObj > broadR*broadR {
+					continue
+				}
+				for _, c := range obj.Components {
+					if c == nil || (!envphysics.IsSolidBlockingComponent(c.Kind) && c.Kind != "rift_core") {
+						continue
+					}
+					minD := c.Radius + shipR
+					dx := u.Pos.X - c.Pos.X
+					dy := u.Pos.Y - c.Pos.Y
+					d2 := dx*dx + dy*dy
+					if d2 >= minD*minD || d2 < 1e-4 {
+						continue
+					}
+					d := math.Sqrt(d2)
+					nx, ny := dx/d, dy/d
+					overlap := minD - d
+					u.Pos.X += nx * overlap
+					u.Pos.Y += ny * overlap
+					dot := u.Vel.X*nx + u.Vel.Y*ny
+					if dot < 0 {
+						u.Vel.X -= dot * nx
+						u.Vel.Y -= dot * ny
+					}
+				}
+			}
+		}
 		return false
 	}
 

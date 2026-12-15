@@ -2167,6 +2167,35 @@ func TestCombatSquadsSpreadTargetsAndEscortsAcrossMap(t *testing.T) {
 	}
 }
 
+func TestFlagshipInitializesUnifiedVitalsEvenWhenConfigFlagFalse(t *testing.T) {
+	cfg := testConfig()
+	cfg.Units["flagship"] = models.SPAUnitConfig{
+		UnitClass: "flagship", DisplayName: "Command Flagship", WeightClass: 9,
+		IsBase: false, UnifiedVitals: false, IsCommandShip: true, // simulates DB row missing unified_vitals=true
+		AIBehavior: "flagship_hold", ProjType: "laser", CanFire: true,
+		ShieldBase: 10000, HullBase: 14000, Speed: 1.65, TurnRate: 0.045,
+		DamagePerShot: 55, MaxCooldown: 16, ProjectileSpeed: 24, ProjectileRange: 460, OptimalRange: 340,
+		RallyAuraRadius: 320, IsEnabled: true,
+	}
+
+	r := NewArenaRoom("flagship-vitals-init", "pve", cfg)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.skirmishMode = SpacePiratesArena.SkirmishModeFlagshipBattle
+	r.configureAISeatWithCharacterLocked(0, "", 0, 0)
+	r.configureAISeatWithCharacterLocked(1, "", 0, 0)
+	r.startMatchLocked()
+
+	flag0 := r.units[r.seats[0].BaseUnitID]
+	if flag0 == nil {
+		t.Fatal("expected seat 0 flagship to spawn")
+	}
+	if !flag0.UnifiedVitals || flag0.UnifiedShield != 10000 || flag0.UnifiedHull != 14000 {
+		t.Fatalf("expected flagship to spawn with full unified vitals (10000/14000), got unified=%v shield=%.1f hull=%.1f",
+			flag0.UnifiedVitals, flag0.UnifiedShield, flag0.UnifiedHull)
+	}
+}
+
 func BenchmarkFullFleet4AI60HzTick(b *testing.B) {
 	cfg := testConfig()
 	r := NewArenaRoom("bench-room", "pve", cfg)
