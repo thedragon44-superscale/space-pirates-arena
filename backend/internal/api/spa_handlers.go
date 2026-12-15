@@ -29,8 +29,7 @@ func GetSPAConfigHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	snap := db.SnapshotSPAConfig()
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(snap)
+	writeETagJSON(w, r, snap)
 }
 
 // GetSPALoadoutsHandler serves GET /api/arena/sp/loadouts.

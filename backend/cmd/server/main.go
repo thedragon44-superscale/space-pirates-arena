@@ -128,5 +128,5 @@ func main() {
 	}
 
 	log.Printf("🏴‍☠️ Space Pirate's Arena Server running on %s", listenAddr)
-	log.Fatal(http.ListenAndServe(listenAddr, diagnostics.InstrumentHTTP(http.DefaultServeMux)))
+	log.Fatal(http.ListenAndServe(listenAddr, diagnostics.InstrumentHTTP(api.CompressHTTP(http.DefaultServeMux))))
 }

@@ -44,7 +44,7 @@ func DefaultSPATuningConfig() SPATuningConfig {
 		RecruitIntervalMult:       1.35,
 		TacticianIntervalMult:     1.0,
 		CorsairIntervalMult:       0.72,
-		BroadcastHz:               20,
+		BroadcastHz:               30,
 	}
 }
 

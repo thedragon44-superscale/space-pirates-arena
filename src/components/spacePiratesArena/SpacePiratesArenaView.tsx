@@ -18,6 +18,7 @@ import {
   LoreAISnapshot,
   SPAConfigSnapshot,
   SPAPlayerLoadout,
+  computeSPASquadCost,
   createSPARoom,
   fetchSPAConfig,
   fetchSPALoadouts,
@@ -96,6 +97,7 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
 }) => {
   const [config, setConfig] = useState<SPAConfigSnapshot | null>(null);
   const [loadouts, setLoadouts] = useState<SPAPlayerLoadout[]>([]);
+  const [loadoutsReady, setLoadoutsReady] = useState<boolean>(false);
   const [starterDefault, setStarterDefault] = useState<SPAPlayerLoadout | null>(null);
   const [arenaMaps, setArenaMaps] = useState<MapDefinition[]>([]);
   const [loreAI, setLoreAI] = useState<LoreAISnapshot | null>(null);
@@ -106,6 +108,15 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
   const [selectedLoadoutSlot, setSelectedLoadoutSlot] = useState<number>(1);
   const [recentDeploySlot, setRecentDeploySlot] = useState<number | null>(null);
   const deployPulseTimerRef = useRef<number | null>(null);
+  const [pendingDeploy, setPendingDeploy] = useState<{
+    cost: number;
+    units: number;
+    baseResource: number;
+    baseUnits: number;
+  } | null>(null);
+  const pendingDeployTimerRef = useRef<number | null>(null);
+  const [pendingNavMode, setPendingNavMode] = useState<FlagshipNavMode | null>(null);
+  const pendingNavTimerRef = useRef<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [bootRetryNonce, setBootRetryNonce] = useState<number>(0);
 
@@ -124,19 +135,35 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
   const matchDialogueEnabled = useSettingsStore((s) => s.matchDialogueEnabled);
   const setSetting = useSettingsStore((s) => s.setSetting);
 
-  // Bootstrap Arena config, player Arena loadouts, Arena maps, Lore AI Commanders, and an initial PvE room
+  // Bootstrap Arena config, player Arena loadouts, Arena maps, Lore AI Commanders, and an initial PvE room.
+  // Decouple room creation from the metadata fetches so the WebSocket handshake overlaps with config/maps/loadouts.
   useEffect(() => {
     let active = true;
     const isRetry = bootRetryNonce > 0;
     setError(null);
+    setLoadoutsReady(false);
+
+    createSPARoom('pve')
+      .then((room) => {
+        if (!active) return;
+        setRoomId(room.roomId);
+        setMatchMode(room.mode);
+      })
+      .catch((err) => {
+        if (active) {
+          setError(
+            err instanceof Error ? err.message : "Failed to initialize Space Pirate's Arena room"
+          );
+        }
+      });
+
     Promise.all([
       fetchSPAConfig(isRetry),
       fetchSPALoadouts(),
-      createSPARoom('pve'),
       fetchMaps('arena', true, isRetry),
       fetchSPALoreAI(false, isRetry).catch(() => null),
     ])
-      .then(([cfg, ld, room, maps, lore]) => {
+      .then(([cfg, ld, maps, lore]) => {
         if (!active) return;
         setConfig(cfg);
         setLoadouts(ld.loadouts);
@@ -146,8 +173,7 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
         if (ld.loadouts.length > 0) {
           setSelectedLoadoutSlot(ld.loadouts[0].slotIndex);
         }
-        setRoomId(room.roomId);
-        setMatchMode(room.mode);
+        setLoadoutsReady(true);
       })
       .catch((err) => {
         if (active) {
@@ -156,6 +182,7 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
           );
         }
       });
+
     return () => {
       active = false;
     };
@@ -220,11 +247,12 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
     [setMap]
   );
 
-  // Auto-seat creator into Seat 0 when entering a fresh PvE room
+  // Auto-seat creator into Seat 0 when entering a fresh PvE room (wait for loadoutsReady so first saved slot is honored)
   useEffect(() => {
     if (
       status === 'connected' &&
       roomId &&
+      loadoutsReady &&
       matchMode === 'pve' &&
       hud.phase === MatchPhase.Lobby &&
       !mySeat &&
@@ -236,7 +264,7 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
       autoSeatedRoomRef.current = roomId;
       joinSeat(player.id, 0, selectedLoadoutSlot);
     }
-  }, [status, roomId, matchMode, hud.phase, hud.seats, mySeat, joinSeat, player.id, selectedLoadoutSlot]);
+  }, [status, roomId, loadoutsReady, matchMode, hud.phase, hud.seats, mySeat, joinSeat, player.id, selectedLoadoutSlot]);
 
   // Auto-select default or last-used Arena map in Lobby when room has no map yet
   useEffect(() => {
@@ -318,8 +346,45 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
       if (deployPulseTimerRef.current !== null) {
         window.clearTimeout(deployPulseTimerRef.current);
       }
+      if (pendingDeployTimerRef.current !== null) {
+        window.clearTimeout(pendingDeployTimerRef.current);
+      }
+      if (pendingNavTimerRef.current !== null) {
+        window.clearTimeout(pendingNavTimerRef.current);
+      }
     };
   }, []);
+
+  // Reconcile optimistic deploy overlay as soon as authoritative server echo updates resources or ship count
+  useEffect(() => {
+    if (!pendingDeploy) return;
+    const confirmed =
+      hud.phase !== MatchPhase.Active ||
+      !mySeat ||
+      mySeat.resourceCurrent < pendingDeploy.baseResource ||
+      mySeat.activeUnitCount > pendingDeploy.baseUnits;
+    if (confirmed) {
+      if (pendingDeployTimerRef.current !== null) {
+        window.clearTimeout(pendingDeployTimerRef.current);
+        pendingDeployTimerRef.current = null;
+      }
+      setPendingDeploy(null);
+    }
+  }, [pendingDeploy, hud.phase, hud.roundNumber, mySeat]);
+
+  // Reconcile optimistic Flagship nav stance as soon as authoritative echo matches or match exits active/countdown
+  useEffect(() => {
+    if (pendingNavMode === null) return;
+    const inNavPhase =
+      hud.phase === MatchPhase.Active || hud.phase === MatchPhase.Countdown;
+    if (!inNavPhase || !mySeat || mySeat.flagshipNavMode === pendingNavMode) {
+      if (pendingNavTimerRef.current !== null) {
+        window.clearTimeout(pendingNavTimerRef.current);
+        pendingNavTimerRef.current = null;
+      }
+      setPendingNavMode(null);
+    }
+  }, [pendingNavMode, hud.phase, hud.roundNumber, mySeat]);
 
   const handleToggleMatchMenu = useCallback(() => {
     setConfirmExitMenu(false);
@@ -365,10 +430,82 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
         deployPulseTimerRef.current = null;
         setRecentDeploySlot(null);
       }, 220);
+
+      // Immediate 0ms optimistic deduction preview until authoritative server confirmation arrives (or 400ms safety timeout)
+      if (config && activeLoadout && mySeat && hud.phase === MatchPhase.Active) {
+        const sq = activeLoadout.squads.find((s) => s.id === compId);
+        if (sq && sq.units.length > 0) {
+          const cost = computeSPASquadCost(sq, config.units, config.ruleset.squadCostMultiplier);
+          if (cost > 0) {
+            setPendingDeploy((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    cost: prev.cost + cost,
+                    units: prev.units + sq.units.length,
+                  }
+                : {
+                    cost,
+                    units: sq.units.length,
+                    baseResource: mySeat.resourceCurrent,
+                    baseUnits: mySeat.activeUnitCount,
+                  }
+            );
+            if (pendingDeployTimerRef.current !== null) {
+              window.clearTimeout(pendingDeployTimerRef.current);
+            }
+            pendingDeployTimerRef.current = window.setTimeout(() => {
+              pendingDeployTimerRef.current = null;
+              setPendingDeploy(null);
+            }, 400);
+          }
+        }
+      }
+
       deploySquad(compId);
     },
-    [deploySquad]
+    [deploySquad, config, activeLoadout, mySeat, hud.phase]
   );
+
+  const handleSelectFlagshipNavOptimistic = useCallback(
+    (mode: FlagshipNavMode) => {
+      setPendingNavMode(mode);
+      if (pendingNavTimerRef.current !== null) {
+        window.clearTimeout(pendingNavTimerRef.current);
+      }
+      pendingNavTimerRef.current = window.setTimeout(() => {
+        pendingNavTimerRef.current = null;
+        setPendingNavMode(null);
+      }, 400);
+      setFlagshipNav(mode);
+    },
+    [setFlagshipNav]
+  );
+
+  const displayMySeat = useMemo<SPASeatSnapshot | null>(() => {
+    if (!mySeat || !pendingDeploy) return mySeat;
+    return {
+      ...mySeat,
+      resourceCurrent: Math.max(0, mySeat.resourceCurrent - pendingDeploy.cost),
+      activeUnitCount: Math.min(
+        hud.maxActiveUnitsPerSeat || 40,
+        mySeat.activeUnitCount + pendingDeploy.units
+      ),
+    };
+  }, [mySeat, pendingDeploy, hud.maxActiveUnitsPerSeat]);
+
+  const displayHud = useMemo(() => {
+    if (!displayMySeat || !pendingDeploy) return hud;
+    return {
+      ...hud,
+      seats: hud.seats.map((s) =>
+        s.seatIndex === displayMySeat.seatIndex ? displayMySeat : s
+      ),
+    };
+  }, [hud, displayMySeat, pendingDeploy]);
+
+  const displayFlagshipNavMode =
+    pendingNavMode ?? mySeat?.flagshipNavMode ?? FlagshipNavMode.Hold;
 
   const handleSelectLoadoutSlot = useCallback(
     (slot: number) => {
@@ -1103,8 +1240,8 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
       {/* Dedicated Match Hotkeys Controller (auto-unmounts when returning to ArenaLobbyView) */}
       <ArenaHotkeys
         status={status}
-        hud={hud}
-        mySeat={mySeat}
+        hud={displayHud}
+        mySeat={displayMySeat}
         latestStateRef={latestStateRef}
         config={config}
         activeLoadout={activeLoadout}
@@ -1112,7 +1249,7 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
         isModalOpen={rulesModalOpen || mapPickerOpen}
         isLobbyOpen={false}
         showFlagshipNav={hud.skirmishMode === SkirmishMode.FlagshipBattle}
-        onSelectFlagshipNav={setFlagshipNav}
+        onSelectFlagshipNav={handleSelectFlagshipNavOptimistic}
         onDeploySquad={handleDeploySquadWithAudio}
         onToggleMenu={handleToggleMatchMenu}
         escapeManagedByDialog
@@ -1121,14 +1258,14 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
       {/* Unified Bottom Strip: Command Card (Left) | Active Seat Cards (Center) | Utility Cluster (Right) */}
       <ArenaBottomBar
         status={status}
-        hud={hud}
+        hud={displayHud}
         myPlayerId={player.id}
-        mySeat={mySeat}
+        mySeat={displayMySeat}
         config={config}
         activeLoadout={activeLoadout}
         showFlagshipNav={hud.skirmishMode === SkirmishMode.FlagshipBattle}
-        flagshipNavMode={mySeat?.flagshipNavMode ?? FlagshipNavMode.Hold}
-        onSelectFlagshipNav={setFlagshipNav}
+        flagshipNavMode={displayFlagshipNavMode}
+        onSelectFlagshipNav={handleSelectFlagshipNavOptimistic}
         onDeploySquad={handleDeploySquadWithAudio}
         recentDeploySlot={recentDeploySlot}
         onOpenRules={() => setRulesModalOpen(true)}

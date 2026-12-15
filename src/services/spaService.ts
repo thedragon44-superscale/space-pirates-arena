@@ -69,7 +69,7 @@ export function defaultSPATuningConfig(): SPATuningConfig {
     recruitIntervalMult: 1.35,
     tacticianIntervalMult: 1.0,
     corsairIntervalMult: 0.72,
-    broadcastHz: 20,
+    broadcastHz: 30,
   };
 }
 

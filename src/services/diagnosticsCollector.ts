@@ -494,6 +494,10 @@ export function recordWsDecodedTick(tick: number): void {
   }
 }
 
+export function getLatestWsReceiptMs(): number {
+  return lastWsMsgTs;
+}
+
 // --- BOOTSTRAP INSTALLER ---
 
 export function installDiagnosticsCollectors(): void {

@@ -21,12 +21,14 @@ import {
   resolveArenaUnitSizePx,
 } from '../../services/spaService';
 import {
+  getLatestWsReceiptMs,
   recordArenaViewportMount,
   recordArenaViewportRender,
 } from '../../services/diagnosticsCollector';
 import { createViewportRenderer } from '../../renderer/createRenderer';
 import {
   InterpolationSnapshot,
+  ServerClockJitterTracker,
   getInterpolatedUnits,
 } from '../../renderer/interpolation';
 import { getUnitSpriteSize } from '../../renderer/spriteRegistry';
@@ -113,6 +115,7 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
   const seenEventIdsRef = useRef<Set<number>>(new Set());
   const activePopupsRef = useRef<FloatingArenaPopup[]>([]);
   const unitHistoryRef = useRef<InterpolationSnapshot<SPAUnitSnapshot>[]>([]);
+  const clockTrackerRef = useRef<ServerClockJitterTracker>(new ServerClockJitterTracker());
   const lastSnapTickRef = useRef<number>(-1);
   const lastRoundRef = useRef<number>(-1);
   const lastSnapTimeRef = useRef<number>(0);
@@ -155,6 +158,7 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
     let lastEnvColorRef: Record<number, string> | null = null;
 
     unitHistoryRef.current = [];
+    clockTrackerRef.current.reset();
     lastSnapTickRef.current = -1;
     lastSnapTimeRef.current = performance.now();
 
@@ -188,6 +192,7 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
           seenEventIdsRef.current.clear();
           activePopupsRef.current = [];
           unitHistoryRef.current = [];
+          clockTrackerRef.current.reset();
         } else if (snap && snap.phase === MatchPhase.Countdown && activePopupsRef.current.length > 0) {
           activePopupsRef.current = [];
         }
@@ -272,19 +277,28 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
             });
           }
 
-          // Tick arrival tracking for smooth projectile extrapolation
+          // Authoritative server-tick clock & adaptive jitter tracking for smooth unit/projectile motion
           const isNewTick = snap.tick !== lastSnapTickRef.current;
+          const clockTracker = clockTrackerRef.current;
           if (isNewTick) {
-            if (snap.tick < lastSnapTickRef.current) {
+            const sample = clockTracker.recordSnapshot(
+              snap.tick,
+              getLatestWsReceiptMs(),
+              now,
+              snap.phase === MatchPhase.Active
+            );
+            if (sample.resetHistory) {
               unitHistoryRef.current = [];
             }
             lastSnapTickRef.current = snap.tick;
-            lastSnapTimeRef.current = now;
-            unitHistoryRef.current.push({ timestamp: now, units: snap.units });
-            if (unitHistoryRef.current.length > 10) {
+            lastSnapTimeRef.current = sample.snapshotTs;
+            unitHistoryRef.current.push({ timestamp: sample.snapshotTs, units: snap.units });
+            if (unitHistoryRef.current.length > 16) {
               unitHistoryRef.current.shift();
             }
           }
+          const baseRenderDelay = useSettingsStore.getState().renderDelay;
+          const effectiveRenderDelay = clockTracker.getEffectiveRenderDelayMs(baseRenderDelay, now);
           const sinceSnapTicks = Math.min(4.5, Math.max(0, (now - lastSnapTimeRef.current) * 0.06));
 
           // 5. Projectiles
@@ -317,7 +331,7 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
           // 6. Units (Corner Bases + Mobile Ships)
           const renderUnits =
             unitHistoryRef.current.length > 0
-              ? getInterpolatedUnits(unitHistoryRef.current, now)
+              ? getInterpolatedUnits(unitHistoryRef.current, now, true, effectiveRenderDelay)
               : snap.units;
 
           for (let i = 0; i < renderUnits.length; i++) {

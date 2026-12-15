@@ -30,8 +30,7 @@ func SPALoreAISnapshotHandler(w http.ResponseWriter, r *http.Request) {
 		snap.Characters = []models.NarrativeCharacter{}
 	}
 
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(snap)
+	writeETagJSON(w, r, snap)
 }
 
 // AdminLorePlanetHandler serves POST / DELETE /api/admin/arena/sp/lore/planet.

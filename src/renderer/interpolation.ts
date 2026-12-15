@@ -13,18 +13,165 @@ export interface InterpolationSnapshot<T extends InterpolatableUnit = Interpolat
   units: T[];
 }
 
-const MAX_EXTRAPOLATION_MS = 40; // ~2.4-tick dead-reckoning cap to absorb jitter cleanly at 15-20Hz broadcasts without overshoot snapback
+const MAX_EXTRAPOLATION_MS = 40; // ~2.4-tick dead-reckoning cap to absorb jitter cleanly at 15-30Hz broadcasts without overshoot snapback
+const SERVER_TICK_MS = 1000 / 60;
+const MAX_ADAPTIVE_RENDER_DELAY_MS = 160;
 const _olderById = new Map<string, InterpolatableUnit>();
+
+export interface ServerClockSampleResult {
+  snapshotTs: number;
+  resetHistory: boolean;
+}
+
+/**
+ * Anchors incoming WebSocket snapshots to the authoritative 60Hz server tick clock
+ * instead of noisy rAF render times, and smoothly adapts the interpolation delay
+ * upward during WAN/tunnel jitter spikes (decaying cleanly back to baseDelayMs on calm links).
+ */
+export class ServerClockJitterTracker {
+  private initialized = false;
+  private lastTick = -1;
+  private lastReceiptMs = 0;
+  private lastSnapshotTs = 0;
+  private clockOffsetMs = 0;
+  private ewmaGapMs = 50;
+  private ewmaJitterMs = 0;
+  private recentPeakGapMs = 50;
+  private smoothedDelayMs = -1;
+  private lastSlewNowMs = 0;
+
+  public reset(): void {
+    this.initialized = false;
+    this.lastTick = -1;
+    this.lastReceiptMs = 0;
+    this.lastSnapshotTs = 0;
+    this.clockOffsetMs = 0;
+    this.ewmaGapMs = 50;
+    this.ewmaJitterMs = 0;
+    this.recentPeakGapMs = 50;
+    this.smoothedDelayMs = -1;
+    this.lastSlewNowMs = 0;
+  }
+
+  public recordSnapshot(
+    tick: number,
+    wsReceiptMs: number,
+    renderNowMs: number,
+    trackJitter: boolean
+  ): ServerClockSampleResult {
+    const receiptMs =
+      wsReceiptMs > 0 && wsReceiptMs <= renderNowMs && renderNowMs - wsReceiptMs < 500
+        ? wsReceiptMs
+        : renderNowMs;
+    const serverMs = tick * SERVER_TICK_MS;
+    const rawOffset = receiptMs - serverMs;
+
+    const deltaTick = tick - this.lastTick;
+    const deltaReceipt = receiptMs - this.lastReceiptMs;
+
+    if (
+      !this.initialized ||
+      tick <= this.lastTick ||
+      deltaTick > 90 ||
+      deltaReceipt < 0 ||
+      deltaReceipt > 1000
+    ) {
+      this.initialized = true;
+      this.lastTick = tick;
+      this.lastReceiptMs = receiptMs;
+      this.clockOffsetMs = rawOffset;
+      this.lastSnapshotTs = receiptMs;
+      return { snapshotTs: receiptMs, resetHistory: true };
+    }
+
+    const expectedGapMs = deltaTick * SERVER_TICK_MS;
+    const err = rawOffset - this.clockOffsetMs;
+    if (err < 0) {
+      // Lower-latency arrival reveals closer-to-true baseline transit delay; pull offset down without stalling monotonic time.
+      const maxPull = Math.max(2, expectedGapMs * 0.45);
+      this.clockOffsetMs -= Math.min(-err * 0.35, maxPull);
+    } else {
+      // Gently follow persistent clock drift while ignoring transient positive WAN jitter spikes.
+      this.clockOffsetMs += Math.min(err, 40) * 0.025;
+    }
+
+    if (trackJitter && deltaReceipt > 0 && deltaReceipt < 500 && expectedGapMs <= 200) {
+      const transitJitter = Math.abs(deltaReceipt - expectedGapMs);
+      this.ewmaGapMs += (expectedGapMs - this.ewmaGapMs) * 0.1;
+      const jitterAlpha = transitJitter > this.ewmaJitterMs ? 0.22 : 0.04;
+      this.ewmaJitterMs += (transitJitter - this.ewmaJitterMs) * jitterAlpha;
+
+      if (deltaReceipt > this.recentPeakGapMs) {
+        this.recentPeakGapMs = deltaReceipt;
+      } else {
+        this.recentPeakGapMs += (expectedGapMs - this.recentPeakGapMs) * 0.03;
+      }
+    }
+
+    let snapshotTs = serverMs + this.clockOffsetMs;
+    if (snapshotTs <= this.lastSnapshotTs) {
+      snapshotTs = this.lastSnapshotTs + Math.max(1, expectedGapMs * 0.25);
+    }
+    if (snapshotTs > renderNowMs + 60) {
+      snapshotTs = renderNowMs;
+      this.clockOffsetMs = renderNowMs - serverMs;
+    }
+
+    this.lastTick = tick;
+    this.lastReceiptMs = receiptMs;
+    this.lastSnapshotTs = snapshotTs;
+    return { snapshotTs, resetHistory: false };
+  }
+
+  public getLastSnapshotTs(): number {
+    return this.lastSnapshotTs;
+  }
+
+  public getEffectiveRenderDelayMs(baseDelayMs: number, renderNowMs: number): number {
+    // Respect explicit 0ms override for raw zero-buffer developer testing.
+    if (baseDelayMs <= 0) {
+      this.smoothedDelayMs = 0;
+      this.lastSlewNowMs = renderNowMs;
+      return 0;
+    }
+
+    const jitterTarget = this.ewmaGapMs + this.ewmaJitterMs * 2.0 + 12;
+    const peakTarget = this.recentPeakGapMs + 8;
+    const desired = Math.max(
+      baseDelayMs,
+      Math.min(MAX_ADAPTIVE_RENDER_DELAY_MS, Math.max(jitterTarget, peakTarget))
+    );
+
+    if (this.smoothedDelayMs < 0 || this.lastSlewNowMs <= 0) {
+      this.smoothedDelayMs = baseDelayMs;
+      this.lastSlewNowMs = renderNowMs;
+      return this.smoothedDelayMs;
+    }
+
+    const dtSec = Math.min(0.25, Math.max(0, (renderNowMs - this.lastSlewNowMs) / 1000));
+    this.lastSlewNowMs = renderNowMs;
+
+    const diff = desired - this.smoothedDelayMs;
+    if (diff > 0) {
+      this.smoothedDelayMs += Math.min(diff, 45 * dtSec);
+    } else if (diff < 0) {
+      this.smoothedDelayMs += Math.max(diff, -12 * dtSec);
+    }
+    return this.smoothedDelayMs;
+  }
+}
 
 export function getInterpolatedUnits<T extends InterpolatableUnit>(
   serverHistory: InterpolationSnapshot<T>[],
   renderTime: number,
-  allowExtrapolation = true
+  allowExtrapolation = true,
+  delayOverrideMs?: number
 ): T[] {
   if (!serverHistory || serverHistory.length === 0) return [];
   if (serverHistory.length === 1) return serverHistory[0].units;
 
-  const renderDelay = useSettingsStore.getState().renderDelay;
+  const renderDelay =
+    delayOverrideMs !== undefined ? delayOverrideMs : useSettingsStore.getState().renderDelay;
   const targetTime = renderTime - renderDelay;
 
   const first = serverHistory[0];

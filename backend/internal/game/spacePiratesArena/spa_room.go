@@ -25,7 +25,9 @@ import (
 )
 
 var arenaUpgrader = websocket.Upgrader{
-	CheckOrigin: func(r *http.Request) bool { return true },
+	ReadBufferSize:  4096,
+	WriteBufferSize: 16384,
+	CheckOrigin:     func(r *http.Request) bool { return true },
 }
 
 // --- THREAD-SAFE ROOM REGISTRY ---
@@ -568,7 +570,7 @@ func (r *ArenaRoom) markStaticDirtyLocked() {
 func (r *ArenaRoom) activeBroadcastDividerLocked() int {
 	hz := models.NormalizeSPATuningConfig(r.config.Ruleset.Tuning).BroadcastHz
 	if hz <= 0 {
-		hz = 20
+		hz = 30
 	}
 	div := int(math.Round(float64(TickRateHz) / float64(hz)))
 	if div < 2 {

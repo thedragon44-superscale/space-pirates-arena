@@ -174,8 +174,7 @@ func GetTemplatesHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(templatesMap)
+	writeETagJSON(w, r, templatesMap)
 }
 
 func SaveTemplateHandler(w http.ResponseWriter, r *http.Request) {
