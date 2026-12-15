@@ -266,6 +266,7 @@ export interface SPAClientActionParams {
   characterId?: number;
   skirmishMode?: SkirmishMode;
   flagshipNavMode?: FlagshipNavMode;
+  ackTick?: number;
 }
 
 // Compact unit bitmask constants (matching backend/internal/game/spacePiratesArena/spa_types.go)
@@ -1051,6 +1052,9 @@ export function encodeSPAClientAction(
   if (params.flagshipNavMode !== undefined) {
     SPAClientAction.addFlagshipNavMode(builder, params.flagshipNavMode);
   }
+  if (params.ackTick !== undefined) {
+    SPAClientAction.addAckTick(builder, BigInt(Math.max(0, Math.floor(params.ackTick))));
+  }
 
   const root = SPAClientAction.endSPAClientAction(builder);
   builder.finish(root);
@@ -1167,5 +1171,12 @@ export function encodeSPADeployBattalion(
   return encodeSPAClientAction({
     action: ClientActionType.DeployBattalion,
     compId,
+  });
+}
+
+export function encodeSPASyncAck(ackTick: number): Uint8Array<ArrayBuffer> {
+  return encodeSPAClientAction({
+    action: ClientActionType.SyncAck,
+    ackTick,
   });
 }

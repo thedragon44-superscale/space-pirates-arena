@@ -21,6 +21,7 @@ const (
 	ClientActionTypeRematch         ClientActionType = 11
 	ClientActionTypeSetSkirmishMode ClientActionType = 12
 	ClientActionTypeSetFlagshipNav  ClientActionType = 13
+	ClientActionTypeSyncAck         ClientActionType = 14
 )
 
 var EnumNamesClientActionType = map[ClientActionType]string{
@@ -38,6 +39,7 @@ var EnumNamesClientActionType = map[ClientActionType]string{
 	ClientActionTypeRematch:         "Rematch",
 	ClientActionTypeSetSkirmishMode: "SetSkirmishMode",
 	ClientActionTypeSetFlagshipNav:  "SetFlagshipNav",
+	ClientActionTypeSyncAck:         "SyncAck",
 }
 
 var EnumValuesClientActionType = map[string]ClientActionType{
@@ -55,6 +57,7 @@ var EnumValuesClientActionType = map[string]ClientActionType{
 	"Rematch":         ClientActionTypeRematch,
 	"SetSkirmishMode": ClientActionTypeSetSkirmishMode,
 	"SetFlagshipNav":  ClientActionTypeSetFlagshipNav,
+	"SyncAck":         ClientActionTypeSyncAck,
 }
 
 func (v ClientActionType) String() string {

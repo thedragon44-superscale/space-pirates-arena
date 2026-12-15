@@ -78,7 +78,8 @@ enum ClientActionType : ubyte {
   SetMap = 10,
   Rematch = 11,
   SetSkirmishMode = 12,
-  SetFlagshipNav = 13
+  SetFlagshipNav = 13,
+  SyncAck = 14
 }
 
 enum ArenaEventKind : ubyte {
@@ -425,6 +426,7 @@ table SPAClientAction {
   character_id: int;
   skirmish_mode: SkirmishMode;
   flagship_nav_mode: FlagshipNavMode;
+  ack_tick: ulong;
 }
 
 root_type SPAServerState;

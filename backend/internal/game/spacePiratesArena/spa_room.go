@@ -242,34 +242,113 @@ func HandleArenaWS(w http.ResponseWriter, req *http.Request) {
 
 // --- CLIENT ---
 
+const (
+	// Application-level flow control tiers for proxied TCP/Cloudflare Tunnel links:
+	// - <= 16 ticks (~267ms): full room broadcast rate (e.g. 30Hz)
+	// - 17..30 ticks (267..500ms): soft step-down to ~15Hz (65ms min spacing) to drain Wi-Fi jitter before bufferbloat
+	// - > 30 ticks (>500ms) or hidden tab: pause routine Deltas with 750ms probe fallback until SyncAck catches up
+	softStepDownLeadTicks  uint64 = 16
+	softPacingInterval            = 65 * time.Millisecond
+	maxUnackedLeadTicks    uint64 = 30
+	congestedProbeInterval        = 750 * time.Millisecond
+
+	// WebSocket transport liveness timers to evict half-open Wi-Fi / tunnel connections cleanly.
+	wsWriteWait    = 5 * time.Second
+	wsPongWait     = 35 * time.Second
+	wsPingInterval = 15 * time.Second
+	wsReadLimit    = 64 * 1024
+)
+
 type arenaClient struct {
-	conn            *websocket.Conn
-	authPlayerID    int
-	authUsername    string
-	mu              sync.Mutex
-	pendingFull     []byte // Full Sync or critical env-mutation frame (never overwritten by routine Delta)
-	pendingDelta    []byte // Latest routine Delta frame (O(1) drop-oldest coalescing)
-	notify          chan struct{}
-	closed          bool
-	syncedStaticVer uint64 // Guarded by ArenaRoom.mu
+	conn             *websocket.Conn
+	authPlayerID     int
+	authUsername     string
+	mu               sync.Mutex
+	pendingFull      []byte // Full Sync or critical env-mutation frame (never overwritten by routine Delta)
+	pendingDelta     []byte // Latest routine Delta frame (O(1) drop-oldest coalescing)
+	pendingDeltaTick uint64
+	hasAcked         bool
+	lastAckTick      uint64
+	lastDeltaSentAt  time.Time
+	notify           chan struct{}
+	closed           bool
+	syncedStaticVer  uint64 // Guarded by ArenaRoom.mu
+}
+
+// deltaMinIntervalLocked returns the minimum pacing interval required before sending
+// a routine Delta at tick (0 = full room broadcast rate).
+func (c *arenaClient) deltaMinIntervalLocked(tick uint64) time.Duration {
+	if !c.hasAcked || tick <= c.lastAckTick+softStepDownLeadTicks {
+		return 0
+	}
+	if tick > c.lastAckTick+maxUnackedLeadTicks {
+		return congestedProbeInterval
+	}
+	return softPacingInterval
+}
+
+func (c *arenaClient) canSendDeltaNowLocked(tick uint64) bool {
+	minInterval := c.deltaMinIntervalLocked(tick)
+	if minInterval == 0 {
+		return true
+	}
+	return c.lastDeltaSentAt.IsZero() || time.Since(c.lastDeltaSentAt) >= minInterval
+}
+
+func (c *arenaClient) signalNotifyLocked() {
+	if c.notify != nil && !c.closed {
+		select {
+		case c.notify <- struct{}{}:
+		default:
+		}
+	}
+}
+
+// recordAck advances the client's acknowledged server tick (or flushes immediately when ackTick==0 on tab resume).
+func (c *arenaClient) recordAck(ackTick uint64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed {
+		return
+	}
+	if ackTick == 0 {
+		// Explicit resume probe (e.g. browser tab returned to foreground): flush latest state immediately.
+		c.lastDeltaSentAt = time.Time{}
+		if c.pendingFull != nil || c.pendingDelta != nil {
+			c.signalNotifyLocked()
+		}
+		return
+	}
+	c.hasAcked = true
+	if ackTick > c.lastAckTick || (c.pendingDeltaTick > 0 && ackTick <= c.pendingDeltaTick && c.lastAckTick > c.pendingDeltaTick) {
+		c.lastAckTick = ackTick
+	}
+	if c.pendingDelta != nil && c.canSendDeltaNowLocked(c.pendingDeltaTick) {
+		c.signalNotifyLocked()
+	}
 }
 
 // enqueue delivers payload to the client's non-blocking send slots.
 // Full Sync frames supersede any stale queued frames and are never overwritten by routine Delta frames.
 // If an env-mutation Delta arrives while a prior Full/env-mutation frame is still unsent, needsResync=true
 // signals the room to send a fresh Full Sync on the next broadcast so the slow client never drifts.
-func (c *arenaClient) enqueue(payload []byte, isFull bool, hasEnvMutation bool) (dropped bool, needsResync bool) {
+func (c *arenaClient) enqueue(payload []byte, tick uint64, isFull bool, hasEnvMutation bool) (dropped bool, needsResync bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.closed {
 		return false, false
 	}
+	if tick < c.lastAckTick {
+		c.lastAckTick = 0
+	}
+	shouldNotify := true
 	if isFull {
 		if c.pendingFull != nil || c.pendingDelta != nil {
 			dropped = true
 		}
 		c.pendingFull = payload
 		c.pendingDelta = nil
+		c.pendingDeltaTick = 0
 	} else if hasEnvMutation {
 		if c.pendingFull == nil {
 			if c.pendingDelta != nil {
@@ -277,6 +356,7 @@ func (c *arenaClient) enqueue(payload []byte, isFull bool, hasEnvMutation bool) 
 			}
 			c.pendingFull = payload
 			c.pendingDelta = nil
+			c.pendingDeltaTick = 0
 		} else {
 			dropped = true
 			needsResync = true
@@ -286,12 +366,13 @@ func (c *arenaClient) enqueue(payload []byte, isFull bool, hasEnvMutation bool) 
 			dropped = true
 		}
 		c.pendingDelta = payload
-	}
-	if c.notify != nil {
-		select {
-		case c.notify <- struct{}{}:
-		default:
+		c.pendingDeltaTick = tick
+		if c.pendingFull == nil && !c.canSendDeltaNowLocked(tick) {
+			shouldNotify = false
 		}
+	}
+	if shouldNotify {
+		c.signalNotifyLocked()
 	}
 	return dropped, needsResync
 }
@@ -305,8 +386,13 @@ func (c *arenaClient) popNextPayload() ([]byte, bool) {
 		return p, true
 	}
 	if c.pendingDelta != nil {
+		if !c.canSendDeltaNowLocked(c.pendingDeltaTick) {
+			return nil, false
+		}
 		p := c.pendingDelta
 		c.pendingDelta = nil
+		c.pendingDeltaTick = 0
+		c.lastDeltaSentAt = time.Now()
 		return p, true
 	}
 	return nil, false
@@ -324,15 +410,30 @@ func (c *arenaClient) closeSend() {
 }
 
 func (c *arenaClient) writePump() {
-	defer c.conn.Close()
-	for range c.notify {
-		for {
-			payload, ok := c.popNextPayload()
+	pingTicker := time.NewTicker(wsPingInterval)
+	defer func() {
+		pingTicker.Stop()
+		_ = c.conn.Close()
+	}()
+	for {
+		select {
+		case _, ok := <-c.notify:
 			if !ok {
-				break
+				return
 			}
-			_ = c.conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
-			if err := c.conn.WriteMessage(websocket.BinaryMessage, payload); err != nil {
+			for {
+				payload, hasPayload := c.popNextPayload()
+				if !hasPayload {
+					break
+				}
+				_ = c.conn.SetWriteDeadline(time.Now().Add(wsWriteWait))
+				if err := c.conn.WriteMessage(websocket.BinaryMessage, payload); err != nil {
+					return
+				}
+			}
+		case <-pingTicker.C:
+			_ = c.conn.SetWriteDeadline(time.Now().Add(wsWriteWait))
+			if err := c.conn.WriteMessage(websocket.PingMessage, nil); err != nil {
 				return
 			}
 		}
@@ -715,11 +816,18 @@ func (r *ArenaRoom) HandleWS(w http.ResponseWriter, req *http.Request) {
 		}
 	}()
 
+	conn.SetReadLimit(wsReadLimit)
+	_ = conn.SetReadDeadline(time.Now().Add(wsPongWait))
+	conn.SetPongHandler(func(string) error {
+		return conn.SetReadDeadline(time.Now().Add(wsPongWait))
+	})
+
 	for {
 		msgType, payload, err := conn.ReadMessage()
 		if err != nil {
 			break
 		}
+		_ = conn.SetReadDeadline(time.Now().Add(wsPongWait))
 		if msgType != websocket.BinaryMessage {
 			continue
 		}
@@ -870,6 +978,9 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 			}
 		}
 		r.mu.Unlock()
+
+	case SpacePiratesArena.ClientActionTypeSyncAck:
+		client.recordAck(act.AckTick)
 	}
 }
 
@@ -2032,18 +2143,19 @@ func (r *ArenaRoom) stepTick() {
 	if reportedBytes == 0 {
 		reportedBytes = len(fullPayload)
 	}
+	broadcastTick := r.tick
 	now := time.Now()
 	r.perf.recordTickLocked(now, now.Sub(tickStart).Nanoseconds(), simDurNs, encDurNs, true, reportedBytes)
 	r.mu.Unlock()
 
 	var resyncClients []*arenaClient
 	for _, c := range fullTargets {
-		if dropped, _ := c.enqueue(fullPayload, true, false); dropped {
+		if dropped, _ := c.enqueue(fullPayload, broadcastTick, true, false); dropped {
 			r.droppedFrames.Add(1)
 		}
 	}
 	for _, c := range deltaTargets {
-		dropped, needsResync := c.enqueue(deltaPayload, false, hasEnvMutation)
+		dropped, needsResync := c.enqueue(deltaPayload, broadcastTick, false, hasEnvMutation)
 		if dropped {
 			r.droppedFrames.Add(1)
 		}

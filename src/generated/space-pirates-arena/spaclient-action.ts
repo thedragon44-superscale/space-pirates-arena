@@ -103,8 +103,13 @@ flagshipNavMode():FlagshipNavMode {
   return offset ? this.bb!.readUint8(this.bb_pos + offset) : FlagshipNavMode.Hold;
 }
 
+ackTick():bigint {
+  const offset = this.bb!.__offset(this.bb_pos, 32);
+  return offset ? this.bb!.readUint64(this.bb_pos + offset) : BigInt('0');
+}
+
 static startSPAClientAction(builder:flatbuffers.Builder) {
-  builder.startObject(14);
+  builder.startObject(15);
 }
 
 static addAction(builder:flatbuffers.Builder, action:ClientActionType) {
@@ -163,12 +168,16 @@ static addFlagshipNavMode(builder:flatbuffers.Builder, flagshipNavMode:FlagshipN
   builder.addFieldInt8(13, flagshipNavMode, FlagshipNavMode.Hold);
 }
 
+static addAckTick(builder:flatbuffers.Builder, ackTick:bigint) {
+  builder.addFieldInt64(14, ackTick, BigInt('0'));
+}
+
 static endSPAClientAction(builder:flatbuffers.Builder):flatbuffers.Offset {
   const offset = builder.endObject();
   return offset;
 }
 
-static createSPAClientAction(builder:flatbuffers.Builder, action:ClientActionType, playerId:number, seatIndex:number, seatKind:SeatKind, aiDifficulty:AIDifficulty, aiPresetKeyOffset:flatbuffers.Offset, loadoutSlot:number, unitTypeOffset:flatbuffers.Offset, compId:number, mapId:number, aiCommanderId:number, characterId:number, skirmishMode:SkirmishMode, flagshipNavMode:FlagshipNavMode):flatbuffers.Offset {
+static createSPAClientAction(builder:flatbuffers.Builder, action:ClientActionType, playerId:number, seatIndex:number, seatKind:SeatKind, aiDifficulty:AIDifficulty, aiPresetKeyOffset:flatbuffers.Offset, loadoutSlot:number, unitTypeOffset:flatbuffers.Offset, compId:number, mapId:number, aiCommanderId:number, characterId:number, skirmishMode:SkirmishMode, flagshipNavMode:FlagshipNavMode, ackTick:bigint):flatbuffers.Offset {
   SPAClientAction.startSPAClientAction(builder);
   SPAClientAction.addAction(builder, action);
   SPAClientAction.addPlayerId(builder, playerId);
@@ -184,6 +193,7 @@ static createSPAClientAction(builder:flatbuffers.Builder, action:ClientActionTyp
   SPAClientAction.addCharacterId(builder, characterId);
   SPAClientAction.addSkirmishMode(builder, skirmishMode);
   SPAClientAction.addFlagshipNavMode(builder, flagshipNavMode);
+  SPAClientAction.addAckTick(builder, ackTick);
   return SPAClientAction.endSPAClientAction(builder);
 }
 }

@@ -3,6 +3,7 @@ package spacePiratesArena
 import (
 	"math"
 	"testing"
+	"time"
 
 	"space-pirates-arena-server/internal/game/envphysics"
 	SpacePiratesArena "space-pirates-arena-server/internal/generated/SpacePiratesArena"
@@ -1153,14 +1154,50 @@ func TestDeltaSnapshotSizeAndBroadcastDecoupling(t *testing.T) {
 	}
 
 	// Verify arenaClient never lets a routine Delta overwrite a queued Full Sync
-	client.enqueue(fullPayload, true, false)
-	client.enqueue(deltaPayload, false, false)
+	client.enqueue(fullPayload, 100, true, false)
+	client.enqueue(deltaPayload, 101, false, false)
 	first, ok1 := client.popNextPayload()
 	second, ok2 := client.popNextPayload()
 	if !ok1 || !ok2 ||
 		SpacePiratesArena.GetRootAsSPAServerState(first, 0).SnapshotKind() != SpacePiratesArena.SnapshotKindFull ||
 		SpacePiratesArena.GetRootAsSPAServerState(second, 0).SnapshotKind() != SpacePiratesArena.SnapshotKindDelta {
 		t.Fatal("expected queued Full Sync to be delivered before subsequent Delta frame")
+	}
+
+	// Verify SyncAck flow-control pauses routine Delta flooding when client lags > maxUnackedLeadTicks,
+	// and immediately wakes/flushes the latest Delta once SyncAck catches up or sends resume probe (ackTick=0).
+	client.recordAck(101)
+	client.enqueue(deltaPayload, 101+maxUnackedLeadTicks+5, false, false)
+	if _, got := client.popNextPayload(); got {
+		t.Fatal("expected congested client (>maxUnackedLeadTicks behind) to pause routine Delta pushes")
+	}
+	// Explicit tab-resume probe (ackTick=0) must flush latest held state immediately
+	client.recordAck(0)
+	if _, got := client.popNextPayload(); !got {
+		t.Fatal("expected SyncAck(0) resume probe to flush held Delta frame immediately")
+	}
+	// Advancing ack within window restores normal Delta delivery
+	client.enqueue(deltaPayload, 200, false, false)
+	if _, got := client.popNextPayload(); got {
+		t.Fatal("expected routine Delta at tick 200 to remain gated while lastAckTick=101")
+	}
+	client.recordAck(190)
+	if _, got := client.popNextPayload(); !got {
+		t.Fatal("expected SyncAck(190) to release gated Delta at tick 200")
+	}
+
+	// Verify middle soft-pacing tier (17..30 ticks lead): holds immediate back-to-back Delta for softPacingInterval (~15Hz),
+	// then delivers as soon as softPacingInterval elapses or SyncAck catches up.
+	softTick := uint64(190) + softStepDownLeadTicks + 4 // 20 ticks lead (inside 17..30 soft tier)
+	client.enqueue(deltaPayload, softTick, false, false)
+	if _, got := client.popNextPayload(); got {
+		t.Fatal("expected immediate back-to-back Delta inside soft step-down tier to wait for softPacingInterval")
+	}
+	client.mu.Lock()
+	client.lastDeltaSentAt = time.Now().Add(-softPacingInterval - 5*time.Millisecond)
+	client.mu.Unlock()
+	if _, got := client.popNextPayload(); !got {
+		t.Fatal("expected soft-paced Delta to flush once softPacingInterval elapsed")
 	}
 }
 

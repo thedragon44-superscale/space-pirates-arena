@@ -33,6 +33,7 @@ import {
   encodeSPASetMap,
   encodeSPASetSkirmishMode,
   encodeSPAStartMatch,
+  encodeSPASyncAck,
 } from '../parsers/spacePiratesArenaCodec';
 
 export type SPAConnectionStatus = 'idle' | 'connecting' | 'connected' | 'disconnected' | 'error';
@@ -190,6 +191,10 @@ export function useSpacePiratesArenaSocket(
   const lastViewportConsumeMsRef = useRef<number>(0);
   const hudDirtyRef = useRef<boolean>(false);
   const urgentTimerRef = useRef<number | null>(null);
+  const lastAckSentMsRef = useRef<number>(0);
+  const lastAckSentTickRef = useRef<number>(-1);
+  const lastWsActivityMsRef = useRef<number>(0);
+  const reconnectAttemptRef = useRef<number>(0);
   const seenCommsIdsRef = useRef<Set<number>>(new Set());
   const roomIdRef = useRef<string>(roomId);
   roomIdRef.current = roomId;
@@ -290,6 +295,21 @@ export function useSpacePiratesArenaSocket(
     []
   );
 
+  const sendSyncAck = useCallback((tick: number, force = false) => {
+    const ws = wsRef.current;
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    if (typeof document !== 'undefined' && document.hidden && !force) return;
+    if (ws.bufferedAmount > 8192) return;
+    const now = performance.now();
+    if (!force && tick === lastAckSentTickRef.current) return;
+    if (!force && now - lastAckSentMsRef.current < 150) return;
+    lastAckSentMsRef.current = now;
+    if (tick > 0) {
+      lastAckSentTickRef.current = tick;
+    }
+    ws.send(encodeSPASyncAck(tick));
+  }, []);
+
   const consumeLatestSnapshot = useCallback((): SPAServerStateSnapshot | null => {
     lastViewportConsumeMsRef.current = performance.now();
     const buf = pendingBufferRef.current;
@@ -301,6 +321,7 @@ export function useSpacePiratesArenaSocket(
     if (!decoded) return latestStateRef.current;
 
     recordWsDecodedTick(decoded.tick);
+    sendSyncAck(decoded.tick, false);
     latestStateRef.current = decoded;
     dispatchNewComms(decoded);
 
@@ -338,7 +359,7 @@ export function useSpacePiratesArenaSocket(
     }
 
     return decoded;
-  }, [dispatchNewComms, syncHudFromDecoded]);
+  }, [dispatchNewComms, sendSyncAck, syncHudFromDecoded]);
 
   useEffect(() => {
     if (!roomId) {
@@ -358,10 +379,43 @@ export function useSpacePiratesArenaSocket(
     hudDirtyRef.current = false;
     lastHudSyncMsRef.current = 0;
     lastViewportConsumeMsRef.current = 0;
+    lastAckSentMsRef.current = 0;
+    lastAckSentTickRef.current = -1;
+    lastWsActivityMsRef.current = 0;
+    reconnectAttemptRef.current = 0;
 
-    // Low-frequency HUD sync & fallback decoder (never forces re-renders when state is unchanged)
+    const handleVisibilityChange = () => {
+      if (!closedByCleanup && !document.hidden) {
+        lastWsActivityMsRef.current = performance.now();
+        // Signal the server to flush the latest live snapshot immediately on tab resume.
+        sendSyncAck(0, true);
+      }
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+    }
+
+    // Low-frequency HUD sync, fallback decoder & stale-stream watchdog
+    const STALE_STREAM_TIMEOUT_MS = 5000;
     const hudIntervalId = window.setInterval(() => {
       if (closedByCleanup) return;
+      const activeWs = wsRef.current;
+      if (
+        activeWs &&
+        activeWs.readyState === WebSocket.OPEN &&
+        lastWsActivityMsRef.current > 0 &&
+        (typeof document === 'undefined' || !document.hidden) &&
+        performance.now() - lastWsActivityMsRef.current > STALE_STREAM_TIMEOUT_MS
+      ) {
+        // Half-open Wi-Fi / tunnel stream stopped delivering snapshots; force-close to fast-reconnect.
+        lastWsActivityMsRef.current = 0;
+        try {
+          activeWs.close();
+        } catch {
+          // ignore close errors
+        }
+        return;
+      }
       if (pendingBufferRef.current) {
         const buf = pendingBufferRef.current;
         pendingBufferRef.current = null;
@@ -369,6 +423,7 @@ export function useSpacePiratesArenaSocket(
         const decoded = decodeSPAServerState(buf, stateCacheRef.current);
         if (decoded) {
           recordWsDecodedTick(decoded.tick);
+          sendSyncAck(decoded.tick, false);
           latestStateRef.current = decoded;
           dispatchNewComms(decoded);
           syncHudFromDecoded(decoded, false);
@@ -403,6 +458,8 @@ export function useSpacePiratesArenaSocket(
           ws.close();
           return;
         }
+        reconnectAttemptRef.current = 0;
+        lastWsActivityMsRef.current = performance.now();
         setStatus('connected');
         recordWsStatus('connected', roomId);
       };
@@ -411,6 +468,7 @@ export function useSpacePiratesArenaSocket(
         if (closedByCleanup || wsRef.current !== ws) return;
         if (!(event.data instanceof ArrayBuffer)) return;
         const now = performance.now();
+        lastWsActivityMsRef.current = now;
         const viewportActive =
           lastViewportConsumeMsRef.current > 0 &&
           now - lastViewportConsumeMsRef.current <= 250;
@@ -449,6 +507,7 @@ export function useSpacePiratesArenaSocket(
         const decoded = decodeSPAServerState(event.data, stateCacheRef.current);
         if (decoded) {
           recordWsDecodedTick(decoded.tick);
+          sendSyncAck(decoded.tick, false);
           latestStateRef.current = decoded;
           dispatchNewComms(decoded);
           syncHudFromDecoded(decoded, false);
@@ -466,10 +525,15 @@ export function useSpacePiratesArenaSocket(
         if (wsRef.current === ws) {
           wsRef.current = null;
         }
+        lastWsActivityMsRef.current = 0;
         if (!closedByCleanup) {
           setStatus('disconnected');
           recordWsStatus('disconnected', roomId);
-          reconnectTimer = window.setTimeout(connect, 2000);
+          const attempt = reconnectAttemptRef.current;
+          reconnectAttemptRef.current = Math.min(attempt + 1, 4);
+          const baseDelayMs = Math.min(4000, 500 * Math.pow(2, attempt));
+          const jitterMs = Math.round((Math.random() - 0.5) * 160);
+          reconnectTimer = window.setTimeout(connect, Math.max(300, baseDelayMs + jitterMs));
         }
       };
     };
@@ -478,6 +542,9 @@ export function useSpacePiratesArenaSocket(
 
     return () => {
       closedByCleanup = true;
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      }
       recordWsStatus('idle', '');
       pendingBufferRef.current = null;
       window.clearInterval(hudIntervalId);
@@ -497,7 +564,7 @@ export function useSpacePiratesArenaSocket(
         wsRef.current = null;
       }
     };
-  }, [roomId, matchMode, dispatchNewComms, syncHudFromDecoded]);
+  }, [roomId, matchMode, dispatchNewComms, sendSyncAck, syncHudFromDecoded]);
 
   const sendBinary = useCallback((payload: Uint8Array<ArrayBuffer>) => {
     const ws = wsRef.current;

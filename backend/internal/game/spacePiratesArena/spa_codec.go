@@ -67,6 +67,7 @@ type DecodedClientAction struct {
 	CharacterID     int
 	SkirmishMode    SpacePiratesArena.SkirmishMode
 	FlagshipNavMode SpacePiratesArena.FlagshipNavMode
+	AckTick         uint64
 }
 
 // Codec reuses a FlatBuffers builder and scratch offset slices to keep 60Hz encoding low-allocation.
@@ -918,7 +919,8 @@ func DecodeClientAction(payload []byte) (DecodedClientAction, error) {
 			SpacePiratesArena.ClientActionTypeSetMap,
 			SpacePiratesArena.ClientActionTypeRematch,
 			SpacePiratesArena.ClientActionTypeSetSkirmishMode,
-			SpacePiratesArena.ClientActionTypeSetFlagshipNav:
+			SpacePiratesArena.ClientActionTypeSetFlagshipNav,
+			SpacePiratesArena.ClientActionTypeSyncAck:
 		default:
 			parseErr = fmt.Errorf("%w: %d", ErrUnknownClientAction, act)
 			return
@@ -939,6 +941,7 @@ func DecodeClientAction(payload []byte) (DecodedClientAction, error) {
 			CharacterID:     int(msg.CharacterId()),
 			SkirmishMode:    msg.SkirmishMode(),
 			FlagshipNavMode: msg.FlagshipNavMode(),
+			AckTick:         msg.AckTick(),
 		}
 	}()
 
