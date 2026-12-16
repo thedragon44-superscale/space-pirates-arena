@@ -375,10 +375,16 @@ func (a *BarkArbiter) EvaluateForIdentity(
 		ev.PortraitPath, ev.FramingJSON = resolveCharacterPortraitAndFraming(*ch, chosen.ExpressionTag)
 		if ev.PortraitPath == "" && matchedCmd != nil && matchedCmd.PortraitPath != "" {
 			ev.PortraitPath = matchedCmd.PortraitPath
+			if ev.FramingJSON == "" && len(matchedCmd.PortraitFraming) > 2 {
+				ev.FramingJSON = string(matchedCmd.PortraitFraming)
+			}
 		}
 	} else if matchedCmd != nil {
 		ev.CharacterName = matchedCmd.DisplayLabel()
 		ev.PortraitPath = matchedCmd.PortraitPath
+		if len(matchedCmd.PortraitFraming) > 2 {
+			ev.FramingJSON = string(matchedCmd.PortraitFraming)
+		}
 	}
 	return ev, true
 }

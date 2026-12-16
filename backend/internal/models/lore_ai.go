@@ -1,6 +1,9 @@
 package models
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
 
 // LorePlanet mirrors a row in PostgreSQL lore_planets.
 type LorePlanet struct {
@@ -320,6 +323,7 @@ type SPAAICommander struct {
 	Callsign          string              `json:"callsign"`
 	Bio               string              `json:"bio"`
 	PortraitPath      string              `json:"portraitPath"`
+	PortraitFraming   json.RawMessage     `json:"portraitFraming,omitempty"`
 	IndividualUnits   []string            `json:"individualUnits"`
 	Squads            []SPASquadComp      `json:"squads"`
 	DeployProfile     AIDeployProfile     `json:"deployProfile"`

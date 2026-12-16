@@ -163,7 +163,8 @@ func LoadLoreAICache() error {
 	// 5. AI Naval Commanders (joined with Rank, Navy, Nation, Planet)
 	cRows, err := Conn.Query(`
 		SELECT
-			c.commander_id, c.navy_id, c.rank_id, c.name, c.callsign, c.bio, COALESCE(c.portrait_path, ''),
+			c.commander_id, c.navy_id, c.rank_id, c.name, c.callsign, c.bio,
+			COALESCE(c.portrait_path, ''), COALESCE(c.portrait_framing_json, '{}'::jsonb),
 			c.individual_units, c.squads, c.deploy_profile, COALESCE(c.flagship_nav_config, '{}'::jsonb), c.is_enabled,
 			c.created_at, c.updated_at,
 			r.rank_order, r.title, r.abbreviation,
@@ -185,9 +186,10 @@ func LoadLoreAICache() error {
 	cmdByID := make(map[int]models.SPAAICommander)
 	for cRows.Next() {
 		var c models.SPAAICommander
-		var indivRaw, squadsRaw, profileRaw, navRaw []byte
+		var portraitFramingRaw, indivRaw, squadsRaw, profileRaw, navRaw []byte
 		if err := cRows.Scan(
-			&c.CommanderID, &c.NavyID, &c.RankID, &c.Name, &c.Callsign, &c.Bio, &c.PortraitPath,
+			&c.CommanderID, &c.NavyID, &c.RankID, &c.Name, &c.Callsign, &c.Bio,
+			&c.PortraitPath, &portraitFramingRaw,
 			&indivRaw, &squadsRaw, &profileRaw, &navRaw, &c.IsEnabled,
 			&c.CreatedAt, &c.UpdatedAt,
 			&c.RankOrder, &c.RankTitle, &c.RankAbbr,
@@ -197,6 +199,11 @@ func LoadLoreAICache() error {
 		); err != nil {
 			cRows.Close()
 			return fmt.Errorf("scan spa_ai_commanders: %w", err)
+		}
+		if len(portraitFramingRaw) > 0 && json.Valid(portraitFramingRaw) {
+			c.PortraitFraming = json.RawMessage(append([]byte(nil), portraitFramingRaw...))
+		} else {
+			c.PortraitFraming = json.RawMessage(`{}`)
 		}
 		c.IndividualUnits = make([]string, 0)
 		c.Squads = make([]models.SPASquadComp, 0)
@@ -647,30 +654,36 @@ func UpsertSPAAICommander(c *models.SPAAICommander) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	portraitFramingStr := strings.TrimSpace(string(c.PortraitFraming))
+	if portraitFramingStr == "" || !json.Valid([]byte(portraitFramingStr)) {
+		portraitFramingStr = "{}"
+	}
 
 	var id int
 	if c.CommanderID > 0 {
 		err = Conn.QueryRow(`
 			UPDATE spa_ai_commanders
-			SET navy_id = $1, rank_id = $2, name = $3, callsign = $4, bio = $5, portrait_path = $6,
-			    individual_units = $7, squads = $8, deploy_profile = $9,
-			    flagship_nav_config = $10, is_enabled = $11, updated_at = NOW()
-			WHERE commander_id = $12
+			SET navy_id = $1, rank_id = $2, name = $3, callsign = $4, bio = $5,
+			    portrait_path = $6, portrait_framing_json = $7::jsonb,
+			    individual_units = $8, squads = $9, deploy_profile = $10,
+			    flagship_nav_config = $11, is_enabled = $12, updated_at = NOW()
+			WHERE commander_id = $13
 			RETURNING commander_id
 		`,
-			c.NavyID, c.RankID, c.Name, c.Callsign, c.Bio, c.PortraitPath,
+			c.NavyID, c.RankID, c.Name, c.Callsign, c.Bio,
+			c.PortraitPath, portraitFramingStr,
 			indivJSON, squadsJSON, profileJSON, navJSON,
 			c.IsEnabled, c.CommanderID,
 		).Scan(&id)
 	} else {
 		err = Conn.QueryRow(`
 			INSERT INTO spa_ai_commanders (
-				navy_id, rank_id, name, callsign, bio, portrait_path,
+				navy_id, rank_id, name, callsign, bio, portrait_path, portrait_framing_json,
 				individual_units, squads, deploy_profile, flagship_nav_config, is_enabled, updated_at
-			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,NOW())
+			) VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9,$10,$11,$12,NOW())
 			RETURNING commander_id
 		`,
-			c.NavyID, c.RankID, c.Name, c.Callsign, c.Bio, c.PortraitPath,
+			c.NavyID, c.RankID, c.Name, c.Callsign, c.Bio, c.PortraitPath, portraitFramingStr,
 			indivJSON, squadsJSON, profileJSON, navJSON, c.IsEnabled,
 		).Scan(&id)
 	}

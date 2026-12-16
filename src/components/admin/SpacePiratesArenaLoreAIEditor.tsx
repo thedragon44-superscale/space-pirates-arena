@@ -2,7 +2,7 @@
 // Sharp AI Naval Commander Studio & Canon Lore Hierarchy orchestrator.
 // Powered by Base UI primitives + lucide-react + universal `?` Config Help & Search Highlights.
 import React, { useCallback, useEffect, useId, useMemo, useState } from 'react';
-import { FolderOpen, ImageOff, RefreshCw, Save, Trash2, Upload, X } from 'lucide-react';
+import { FlipHorizontal2, FolderOpen, RotateCcw, Save, Trash2, X } from 'lucide-react';
 import {
   AI_FLAGSHIP_NAV_ARCHETYPES,
   AIDeployProfile,
@@ -24,13 +24,18 @@ import {
   normalizeAIFlagshipNavConfig,
 } from '../../services/spaService';
 import { ALL_SQUAD_IDS, SQUAD_COLORS } from '../../utils/groupingColors';
-import { resolveNarrativeMediaUrl, withMediaRetryParam } from '../../utils/mediaUrl';
+import { SpriteFraming } from '../../services/campaignService';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Slider } from '@/components/ui/slider';
 import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import {
+  defaultSpriteFraming,
+  mergeSpriteFraming,
+} from '../campaign/factionStyles';
 import {
   FleetDockCard,
   FleetDockSquadBindings,
@@ -46,8 +51,15 @@ import {
   SharpLoreSelect,
   SpacePiratesArenaLoreHierarchyPanel,
 } from './SpacePiratesArenaLoreHierarchyPanel';
-import { AssetDropzone } from './campaign/AssetDropzone';
 import { MediaPickerModal } from './campaign/MediaPickerModal';
+import {
+  CampaignAdminSnapshot,
+  StudioMediaListing,
+  adminFetchCampaignMedia,
+  adminFetchCampaignSnapshot,
+} from '../../services/campaignAdminService';
+import { CommanderNarrativeSection } from './CommanderNarrativeSection';
+import { PortraitUploadFrame } from './PortraitUploadFrame';
 
 export interface SpacePiratesArenaLoreAIEditorProps {
   units: Record<string, SPAUnitConfig>;
@@ -181,6 +193,13 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
   const [busy, setBusy] = useState<boolean>(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [campaignSnapshot, setCampaignSnapshot] = useState<CampaignAdminSnapshot | null>(null);
+  const [campaignLoading, setCampaignLoading] = useState<boolean>(true);
+  const [campaignError, setCampaignError] = useState<string | null>(null);
+  const [studioMedia, setStudioMedia] = useState<StudioMediaListing>({
+    portraits: [],
+    audioFiles: [],
+  });
 
   // Selected Commander Draft State
   const [selectedCmdId, setSelectedCmdId] = useState<number>(0); // 0 = new commander
@@ -188,13 +207,13 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
   const [cmdCallsign, setCmdCallsign] = useState<string>('');
   const [cmdBio, setCmdBio] = useState<string>('');
   const [cmdPortraitPath, setCmdPortraitPath] = useState<string>('');
+  const [cmdPortraitFraming, setCmdPortraitFraming] = useState<SpriteFraming>(() =>
+    defaultSpriteFraming(false)
+  );
   const [cmdNavyId, setCmdNavyId] = useState<number>(0);
   const [cmdRankId, setCmdRankId] = useState<number>(0);
   const [cmdEnabled, setCmdEnabled] = useState<boolean>(true);
-  const [showPortraitUploader, setShowPortraitUploader] = useState<boolean>(false);
   const [portraitPickerOpen, setPortraitPickerOpen] = useState<boolean>(false);
-  const [portraitImgErrorUrl, setPortraitImgErrorUrl] = useState<string | null>(null);
-  const [portraitRetryNonce, setPortraitRetryNonce] = useState<number>(0);
   const [cmdProfile, setCmdProfile] = useState<AIDeployProfile>(defaultAIDeployProfile());
   const [cmdFlagshipNav, setCmdFlagshipNav] = useState<AIFlagshipNavConfig>(
     defaultAIFlagshipNavConfig()
@@ -260,14 +279,13 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
         setCmdCallsign('');
         setCmdBio('');
         setCmdPortraitPath('');
+        setCmdPortraitFraming(defaultSpriteFraming(false));
         setCmdNavyId(snap.navies[0]?.navyId || 0);
         setCmdRankId(snap.ranks[0]?.rankId || 0);
         setCmdEnabled(true);
         setCmdProfile(defaultAIDeployProfile());
         setCmdFlagshipNav(defaultAIFlagshipNavConfig());
         setSquadsById(buildSquadsMap());
-        setPortraitImgErrorUrl(null);
-        setPortraitRetryNonce(0);
         return;
       }
 
@@ -276,24 +294,36 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
       setCmdCallsign(cmd.callsign || '');
       setCmdBio(cmd.bio || '');
       setCmdPortraitPath(cmd.portraitPath || '');
+      setCmdPortraitFraming(mergeSpriteFraming(defaultSpriteFraming(false), cmd.portraitFraming));
       setCmdNavyId(cmd.navyId);
       setCmdRankId(cmd.rankId);
       setCmdEnabled(cmd.isEnabled);
       setCmdProfile(normalizeAIDeployProfile(cmd.deployProfile));
       setCmdFlagshipNav(normalizeAIFlagshipNavConfig(cmd.flagshipNavConfig));
       setSquadsById(buildSquadsMap(cmd.squads));
-      setPortraitImgErrorUrl(null);
-      setPortraitRetryNonce(0);
     },
     []
   );
 
   const loadSnapshot = useCallback(async () => {
     setLoading(true);
+    setCampaignLoading(true);
     setErrorMsg(null);
+    setCampaignError(null);
     try {
-      const data = await fetchSPALoreAI(true);
+      const [data, campSnap, mediaListing] = await Promise.all([
+        fetchSPALoreAI(true),
+        adminFetchCampaignSnapshot().catch((err) => {
+          setCampaignError(
+            err instanceof Error ? err.message : 'Failed to load campaign narrative snapshot'
+          );
+          return null;
+        }),
+        adminFetchCampaignMedia().catch(() => ({ portraits: [], audioFiles: [] })),
+      ]);
       setSnapshot(data);
+      setCampaignSnapshot(campSnap);
+      setStudioMedia(mediaListing);
       if (data.commanders.length > 0) {
         hydrateCommanderDraft(data.commanders[0], data);
       } else {
@@ -303,22 +333,22 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
       setErrorMsg(err instanceof Error ? err.message : 'Failed to load Lore & AI Commanders');
     } finally {
       setLoading(false);
+      setCampaignLoading(false);
     }
   }, [hydrateCommanderDraft]);
+
+  const refreshStudioMedia = useCallback(() => {
+    void adminFetchCampaignMedia().then(setStudioMedia).catch(() => {});
+  }, []);
+
+  const selectedCommander = useMemo<SPAAICommander | null>(() => {
+    if (selectedCmdId <= 0) return null;
+    return snapshot.commanders.find((c) => c.commanderId === selectedCmdId) || null;
+  }, [snapshot.commanders, selectedCmdId]);
 
   useEffect(() => {
     loadSnapshot();
   }, [loadSnapshot]);
-
-  useEffect(() => {
-    setPortraitImgErrorUrl(null);
-    setPortraitRetryNonce(0);
-  }, [cmdPortraitPath]);
-
-  const resolvedPortraitUrl = useMemo(
-    () => resolveNarrativeMediaUrl(cmdPortraitPath),
-    [cmdPortraitPath]
-  );
 
   const portraitUploadTags = useMemo(() => {
     const tags: string[] = ['commander'];
@@ -473,6 +503,12 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
         callsign: cmdCallsign.trim(),
         bio: cmdBio.trim(),
         portraitPath: cmdPortraitPath.trim(),
+        portraitFraming: {
+          scale: Number(cmdPortraitFraming.scale.toFixed(2)),
+          offsetX: Math.round(cmdPortraitFraming.offsetX),
+          offsetY: Math.round(cmdPortraitFraming.offsetY),
+          flipX: Boolean(cmdPortraitFraming.flipX),
+        },
         individualUnits: Array.from(indivSet),
         squads: validSquads,
         deployProfile: cmdProfile,
@@ -774,154 +810,228 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
 
             <LoreFieldBox
               fieldId="lore.portraitPath"
-              label="Commander Portrait (Lore / Arena Roster)"
+              label="Commander Portrait & Framing (Lore / Arena Roster)"
               labelClassName="text-emerald-300"
               className="sm:col-span-4 pt-2 border-t border-white/[0.08]"
             >
-              <div className="flex flex-col gap-2.5">
-                <div className="flex flex-col sm:flex-row items-start gap-3">
-                  {/* Live Portrait Thumbnail Preview */}
-                  <div
-                    className={cn(
-                      'w-20 h-24 shrink-0 rounded-none overflow-hidden border bg-[var(--spa-bg-void)] flex items-center justify-center',
-                      portraitImgErrorUrl
-                        ? 'border-[var(--spa-crimson)]/70 bg-[var(--spa-crimson)]/12'
-                        : resolvedPortraitUrl
-                        ? 'border-[var(--spa-emerald)]/60'
-                        : 'border-[var(--spa-border-subtle)]'
-                    )}
-                  >
-                    {resolvedPortraitUrl && portraitImgErrorUrl ? (
-                      <div className="p-1.5 flex flex-col items-center justify-center text-center gap-1 text-rose-300">
-                        <ImageOff className="size-4 shrink-0" />
-                        <span className="font-mono text-[8px] font-bold uppercase leading-tight text-rose-200">
-                          Load Error
-                        </span>
-                      </div>
-                    ) : resolvedPortraitUrl ? (
-                      <img
-                        src={withMediaRetryParam(resolvedPortraitUrl, portraitRetryNonce)}
-                        alt={cmdName || 'Commander portrait preview'}
-                        onError={() =>
-                          setPortraitImgErrorUrl(resolvedPortraitUrl || cmdPortraitPath)
-                        }
-                        className="w-full h-full object-cover object-top"
-                      />
-                    ) : (
-                      <span className="font-display text-base font-extrabold uppercase text-slate-500">
-                        {(cmdName.trim().split(/\s+/).slice(-1)[0] || 'AI').slice(0, 2)}
-                      </span>
-                    )}
-                  </div>
-
-                  {/* Path Input & Upload / Browse Actions */}
-                  <div className="flex-1 min-w-0 w-full flex flex-col gap-2">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <Input
-                        type="text"
-                        value={cmdPortraitPath}
-                        onChange={(e) => setCmdPortraitPath(e.target.value)}
-                        placeholder="/assets/narrative/portraits/... (leave blank to use matched Campaign character)"
-                        className={cn(inputCls, 'flex-1 min-w-[200px]')}
-                      />
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant={showPortraitUploader ? 'default' : 'outline'}
-                        onClick={() => setShowPortraitUploader((v) => !v)}
-                        className={cn(
-                          'h-7 px-2.5 font-display text-[10px] font-bold uppercase tracking-wider cursor-pointer shrink-0',
-                          showPortraitUploader
-                            ? 'bg-emerald-400 hover:bg-emerald-300 text-slate-950'
-                            : 'bg-emerald-500/20 hover:bg-emerald-500/30 border-emerald-400/50 text-emerald-200'
-                        )}
-                      >
-                        <Upload className="size-3" />
-                        <span>{showPortraitUploader ? 'Hide Upload' : 'Upload Portrait'}</span>
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={() => setPortraitPickerOpen(true)}
-                        className="h-7 px-2.5 bg-cyan-500/20 hover:bg-cyan-500/30 border-cyan-400/50 text-cyan-200 font-display text-[10px] font-bold uppercase tracking-wider cursor-pointer shrink-0"
-                      >
-                        <FolderOpen className="size-3" />
-                        <span>Library</span>
-                      </Button>
-                      {cmdPortraitPath && (
-                        <Button
-                          type="button"
-                          size="xs"
-                          variant="outline"
-                          onClick={() => setCmdPortraitPath('')}
-                          aria-label="Clear commander portrait"
-                          className="h-7 px-2 bg-white/5 hover:bg-rose-500/20 border-white/15 hover:border-rose-400/45 text-slate-300 hover:text-rose-200 font-mono text-[10px] uppercase cursor-pointer shrink-0"
-                        >
-                          <X className="size-3" />
-                          <span>Clear</span>
-                        </Button>
-                      )}
-                    </div>
-
-                    <div className="text-[10px] font-mono text-slate-400">
-                      Upload a <span className="text-slate-200">.png</span> or{' '}
-                      <span className="text-slate-200">.webp</span> portrait directly for any Lore
-                      Commander (independent of Campaign cast). Click{' '}
-                      <span className="text-amber-300 font-bold">Save Commander</span> to persist.
-                    </div>
-
-                    {portraitImgErrorUrl && (
-                      <div className="p-2 rounded-none bg-rose-500/14 border border-rose-400/45 flex items-center justify-between gap-2 text-[10px] font-mono text-rose-200">
-                        <div className="min-w-0 flex-1">
-                          <div className="font-bold uppercase text-[9px] text-rose-300">
-                            Portrait Image Failed to Load
-                          </div>
-                          <div
-                            title={portraitImgErrorUrl}
-                            className="truncate text-[9px] text-rose-200/85"
-                          >
-                            {portraitImgErrorUrl}
-                          </div>
-                        </div>
-                        <Button
-                          type="button"
-                          size="xs"
-                          variant="outline"
-                          onClick={() => {
-                            setPortraitImgErrorUrl(null);
-                            setPortraitRetryNonce((n) => n + 1);
-                          }}
-                          className="h-6 px-2 bg-rose-500/20 hover:bg-rose-500/35 border-rose-400/50 text-rose-100 font-mono text-[9px] uppercase shrink-0 cursor-pointer"
-                        >
-                          <RefreshCw className="size-2.5" />
-                          <span>Retry</span>
-                        </Button>
-                      </div>
-                    )}
-                  </div>
+              <div className="rounded-none border border-[var(--spa-emerald)]/30 bg-[var(--spa-bg-well)] p-3 flex flex-col sm:flex-row items-start gap-4">
+                {/* Interactive Main Portrait Frame (Click or Drop directly to upload / replace) */}
+                <div className="flex flex-col items-center gap-1 shrink-0">
+                  <PortraitUploadFrame
+                    imagePath={cmdPortraitPath}
+                    framing={cmdPortraitFraming}
+                    alt={cmdName || 'Commander portrait'}
+                    tags={portraitUploadTags}
+                    emptyLabel="Upload Portrait"
+                    emptySublabel="Click or Drop"
+                    className="w-28 h-36"
+                    onUploaded={(asset) => {
+                      setCmdPortraitPath(asset.filePath);
+                      setStatusMsg(
+                        `Uploaded portrait "${asset.label}" — click Save Commander to persist.`
+                      );
+                      setErrorMsg(null);
+                      refreshStudioMedia();
+                    }}
+                    onError={(msg) => setErrorMsg(msg)}
+                  />
+                  <span className="font-mono text-[9px] uppercase text-slate-400">
+                    Click / Drop Frame
+                  </span>
                 </div>
 
-                {showPortraitUploader && (
-                  <div className="p-1.5 rounded-none bg-[var(--spa-bg-well)] border border-[var(--spa-emerald)]/35">
-                    <AssetDropzone
-                      category="portrait"
-                      compact
-                      defaultTags={portraitUploadTags}
-                      onUploaded={(uploaded) => {
-                        if (uploaded[0]) {
-                          setCmdPortraitPath(uploaded[0].filePath);
-                          setStatusMsg(
-                            `Uploaded portrait "${uploaded[0].label}" — click Save Commander to persist.`
-                          );
-                          setErrorMsg(null);
-                        }
-                      }}
+                {/* Path Actions + Live Main Portrait Framing Controls */}
+                <div className="flex-1 min-w-0 w-full flex flex-col gap-3">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Input
+                      type="text"
+                      value={cmdPortraitPath}
+                      onChange={(e) => setCmdPortraitPath(e.target.value)}
+                      placeholder="/assets/narrative/portraits/... (click or drop on frame to upload)"
+                      className={cn(inputCls, 'flex-1 min-w-[200px]')}
                     />
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setPortraitPickerOpen(true)}
+                      className="h-7 rounded-none px-2.5 bg-cyan-500/20 hover:bg-cyan-500/30 border-cyan-400/50 text-cyan-200 font-display text-[10px] font-bold uppercase tracking-wider cursor-pointer shrink-0"
+                    >
+                      <FolderOpen className="size-3" />
+                      <span>Library</span>
+                    </Button>
+                    {cmdPortraitPath && (
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="outline"
+                        onClick={() => setCmdPortraitPath('')}
+                        aria-label="Clear commander portrait"
+                        className="h-7 rounded-none px-2 bg-white/5 hover:bg-rose-500/20 border-white/15 hover:border-rose-400/45 text-slate-300 hover:text-rose-200 font-mono text-[10px] uppercase cursor-pointer shrink-0"
+                      >
+                        <X className="size-3" />
+                        <span>Clear</span>
+                      </Button>
+                    )}
                   </div>
-                )}
+
+                  {/* Main Portrait Framing Sliders */}
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                    <div className="flex flex-col gap-1.5">
+                      <div className="flex justify-between text-[10px] font-mono text-slate-300">
+                        <span>Scale (Zoom)</span>
+                        <span className="text-emerald-300 tabular-nums">
+                          {cmdPortraitFraming.scale.toFixed(2)}x
+                        </span>
+                      </div>
+                      <Slider
+                        min={50}
+                        max={300}
+                        step={5}
+                        value={[Math.round(cmdPortraitFraming.scale * 100)]}
+                        onValueChange={(val) => {
+                          const n = Array.isArray(val) ? val[0] : val;
+                          setCmdPortraitFraming((prev) => ({ ...prev, scale: n / 100 }));
+                        }}
+                      />
+                    </div>
+
+                    <div className="flex flex-col gap-1.5">
+                      <div className="flex justify-between text-[10px] font-mono text-slate-300">
+                        <span>X Offset</span>
+                        <span className="text-emerald-300 tabular-nums">
+                          {Math.round(cmdPortraitFraming.offsetX)}%
+                        </span>
+                      </div>
+                      <Slider
+                        min={-100}
+                        max={100}
+                        step={1}
+                        value={[Math.round(cmdPortraitFraming.offsetX)]}
+                        onValueChange={(val) => {
+                          const n = Array.isArray(val) ? val[0] : val;
+                          setCmdPortraitFraming((prev) => ({ ...prev, offsetX: n }));
+                        }}
+                      />
+                    </div>
+
+                    <div className="flex flex-col gap-1.5">
+                      <div className="flex justify-between text-[10px] font-mono text-slate-300">
+                        <span>Y Offset</span>
+                        <span className="text-emerald-300 tabular-nums">
+                          {Math.round(cmdPortraitFraming.offsetY)}%
+                        </span>
+                      </div>
+                      <Slider
+                        min={-100}
+                        max={100}
+                        step={1}
+                        value={[Math.round(cmdPortraitFraming.offsetY)]}
+                        onValueChange={(val) => {
+                          const n = Array.isArray(val) ? val[0] : val;
+                          setCmdPortraitFraming((prev) => ({ ...prev, offsetY: n }));
+                        }}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Framing Quick Actions & Presets */}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="outline"
+                      onClick={() =>
+                        setCmdPortraitFraming((prev) => ({ ...prev, flipX: !prev.flipX }))
+                      }
+                      className={cn(
+                        'rounded-none font-mono text-[10px] font-bold uppercase cursor-pointer',
+                        cmdPortraitFraming.flipX
+                          ? 'bg-amber-400/20 border-amber-400/65 text-amber-200 hover:bg-amber-400/30'
+                          : 'bg-white/5 border-white/15 text-slate-300 hover:bg-white/10'
+                      )}
+                    >
+                      <FlipHorizontal2 className="size-3" />
+                      <span>Flip {cmdPortraitFraming.flipX ? 'ON' : 'OFF'}</span>
+                    </Button>
+
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="outline"
+                      onClick={() =>
+                        setCmdPortraitFraming((prev) => ({
+                          ...prev,
+                          scale: 1.9,
+                          offsetX: 0,
+                          offsetY: 34,
+                        }))
+                      }
+                      className="rounded-none bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-400/40 text-emerald-200 font-mono text-[10px] cursor-pointer"
+                    >
+                      Headshot
+                    </Button>
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="outline"
+                      onClick={() =>
+                        setCmdPortraitFraming((prev) => ({
+                          ...prev,
+                          scale: 1.35,
+                          offsetX: 0,
+                          offsetY: 16,
+                        }))
+                      }
+                      className="rounded-none bg-white/5 hover:bg-white/10 border-white/15 text-slate-200 font-mono text-[10px] cursor-pointer"
+                    >
+                      Chest Bust
+                    </Button>
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="outline"
+                      onClick={() =>
+                        setCmdPortraitFraming((prev) => ({
+                          ...prev,
+                          scale: 1.15,
+                          offsetX: 0,
+                          offsetY: 8,
+                        }))
+                      }
+                      className="rounded-none bg-cyan-500/15 hover:bg-cyan-500/25 border-cyan-400/40 text-cyan-200 font-mono text-[10px] cursor-pointer"
+                    >
+                      3/4 Standing
+                    </Button>
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="outline"
+                      onClick={() => setCmdPortraitFraming(defaultSpriteFraming(false))}
+                      className="rounded-none bg-white/5 hover:bg-white/10 border-white/15 text-slate-400 font-mono text-[10px] cursor-pointer"
+                    >
+                      <RotateCcw className="size-3" />
+                      <span>Reset</span>
+                    </Button>
+                    <span className="ml-auto text-[10px] font-mono text-slate-400">
+                      Click <span className="text-amber-300 font-bold">Save Commander</span> to
+                      persist portrait &amp; framing.
+                    </span>
+                  </div>
+                </div>
               </div>
             </LoreFieldBox>
+
+            <CommanderNarrativeSection
+              commander={selectedCommander}
+              campaignSnapshot={campaignSnapshot}
+              campaignLoading={campaignLoading}
+              campaignError={campaignError}
+              media={studioMedia}
+              nations={snapshot.nations}
+              onCampaignSnapshotUpdated={setCampaignSnapshot}
+              onMediaRefresh={refreshStudioMedia}
+            />
           </div>
 
           {/* 5.2 AI Strategic Deploy Profile (Squad-Only) */}

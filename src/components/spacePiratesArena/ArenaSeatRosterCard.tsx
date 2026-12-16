@@ -8,9 +8,15 @@ import {
   SPASeatSnapshot,
   SeatKind,
 } from '../../parsers/spacePiratesArenaCodec';
-import type { NarrativeCharacter } from '../../services/campaignService';
+import type { NarrativeCharacter, SpriteFraming } from '../../services/campaignService';
 import type { LoreAISnapshot, SPAAICommander } from '../../services/spaService';
 import { resolveNarrativeMediaUrl } from '../../utils/mediaUrl';
+import {
+  buildSpriteTransformStyle,
+  defaultSpriteFraming,
+  mergeSpriteFraming,
+  resolveExpressionFraming,
+} from '../campaign/factionStyles';
 import {
   Dialog,
   DialogContent,
@@ -53,6 +59,7 @@ export interface RosterCharacterOption {
   bio: string;
   accentColor: string;
   portraitUrl: string;
+  portraitFraming: SpriteFraming;
   characterId: number;
   commanderId: number;
   commander: SPAAICommander | null;
@@ -80,6 +87,16 @@ export function getCommanderPortraitUrl(
     return resolveNarrativeMediaUrl(cmd.portraitPath);
   }
   return getCharacterPortraitUrl(matchedChar);
+}
+
+export function getCommanderPortraitFraming(
+  cmd: SPAAICommander | null | undefined,
+  matchedChar?: NarrativeCharacter | null
+): SpriteFraming {
+  if (cmd?.portraitPath?.trim()) {
+    return mergeSpriteFraming(defaultSpriteFraming(false), cmd.portraitFraming);
+  }
+  return resolveExpressionFraming(matchedChar, 'neutral', 'comms', false);
 }
 
 export function matchCharacterForCommander(
@@ -217,6 +234,7 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
         bio: cmd.bio || '',
         accentColor: cmd.navyAccentColor || '#38bdf8',
         portraitUrl: getCommanderPortraitUrl(cmd, matchedChar),
+        portraitFraming: getCommanderPortraitFraming(cmd, matchedChar),
         characterId: matchedChar?.id ?? 0,
         commanderId: cmd.commanderId,
         commander: cmd,
@@ -241,6 +259,7 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
           bio: 'Selectable as your Host Soldier for live match dialogue & comms.',
           accentColor: '#22d3ee',
           portraitUrl: getCharacterPortraitUrl(ch),
+          portraitFraming: resolveExpressionFraming(ch, 'neutral', 'comms', false),
           characterId: ch.id,
           commanderId: 0,
           commander: null,
@@ -455,6 +474,7 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
                 ? matchCharacterForCommander(assignedCmd, narrativeCharacters)
                 : null);
             const portraitUrl = getCommanderPortraitUrl(assignedCmd, assignedChar);
+            const portraitFraming = getCommanderPortraitFraming(assignedCmd, assignedChar);
 
             const displayName = assignedCmd
               ? `${assignedCmd.rankAbbr ? `${assignedCmd.rankAbbr} ` : ''}${assignedCmd.name}`
@@ -533,6 +553,7 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
                       src={portraitUrl}
                       alt={displayName}
                       onError={() => markPortraitBroken(portraitUrl)}
+                      style={buildSpriteTransformStyle(portraitFraming)}
                       className="w-full h-full object-cover object-top"
                       draggable={false}
                     />
@@ -747,6 +768,7 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
                                 src={opt.portraitUrl}
                                 alt={opt.displayName}
                                 onError={() => markPortraitBroken(opt.portraitUrl)}
+                                style={buildSpriteTransformStyle(opt.portraitFraming)}
                                 className="w-full h-full object-cover object-top"
                                 draggable={false}
                               />

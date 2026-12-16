@@ -13,9 +13,9 @@
 #   5. Verifies service health locally on the Pi (:8080) and publicly via LIVE_URL
 #
 # Usage:
-#   ./scripts/deploy_pi_release.sh                  # verify player + build & deploy admin dist/
-#   ./scripts/deploy_pi_release.sh --admin          # build & deploy admin dist/ only
-#   ./scripts/deploy_pi_release.sh --player         # build & deploy stripped player dist/ only
+#   ./scripts/deploy_pi_release.sh                    # verify player + build & deploy admin dist/
+#   ./scripts/deploy_pi_release.sh --admin            # build & deploy admin dist/ only
+#   ./scripts/deploy_pi_release.sh --player           # build & deploy stripped player dist/ only
 #   ./scripts/deploy_pi_release.sh --host pi-remote
 #   ./scripts/deploy_pi_release.sh --skip-web --no-pull
 # ============================================================================

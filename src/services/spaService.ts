@@ -1,6 +1,6 @@
 // src/services/spaService.ts
 import { getApiBaseUrl } from '../config';
-import type { NarrativeCharacter } from './campaignService';
+import type { NarrativeCharacter, SpriteFraming } from './campaignService';
 import { getAuthHeaders } from './walletService';
 
 export interface SPUnitTemplateSummary {
@@ -1083,6 +1083,7 @@ export interface SPAAICommander {
   callsign: string;
   bio: string;
   portraitPath?: string;
+  portraitFraming?: Partial<SpriteFraming>;
   individualUnits: string[];
   squads: SPASquadComp[];
   deployProfile: AIDeployProfile;
