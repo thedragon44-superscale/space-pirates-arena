@@ -55,30 +55,32 @@ interface FlagshipNavBinding {
   Icon: React.ComponentType<{ className?: string }>;
 }
 
+const SQUAD_DEPLOY_KEYS = ['Q', 'W', 'E', 'R'] as const;
+
 const FLAGSHIP_NAV_BINDINGS: readonly FlagshipNavBinding[] = [
   {
-    key: 'Q',
+    key: '1',
     label: 'HOLD',
     accentHex: '#00e5ff',
     description: 'Anchor position and orient weapons toward threats in range.',
     Icon: Anchor,
   },
   {
-    key: 'W',
+    key: '2',
     label: 'ADVANCE',
     accentHex: '#ff9d00',
     description: 'Push toward the enemy flagship to optimal engagement range.',
     Icon: Swords,
   },
   {
-    key: 'E',
+    key: '3',
     label: 'SUPPORT',
     accentHex: '#10e898',
     description: 'Escort harvesters (or nearest friendly combat ship) with shield rally aura.',
     Icon: Shield,
   },
   {
-    key: 'R',
+    key: '4',
     label: 'EVADE',
     accentHex: '#ff2a85',
     description: 'Hide behind projectile-blocking cover or evade threats to regenerate shields.',
@@ -773,23 +775,22 @@ export const SpacePiratesArenaRulesModal: React.FC<SpacePiratesArenaRulesModalPr
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <h3 className="font-display text-base font-bold uppercase tracking-[0.1em] text-[var(--spa-cyan)] flex items-center gap-2">
                             <Keyboard className="size-4" />
-                            <span>Squad Deployment Hotkeys (1–8)</span>
+                            <span>Squad Deployment Hotkeys (Q–R / Shift+Q–R)</span>
                           </h3>
                           <span className="text-[10px] font-mono text-[var(--spa-text-secondary)]">
-                            Top-row{' '}
-                            <strong className="text-[var(--spa-text-primary)]">1–8</strong> or
-                            Numpad{' '}
-                            <strong className="text-[var(--spa-text-primary)]">1–8</strong> ·
-                            Active Match Only
+                            <strong className="text-[var(--spa-text-primary)]">Q–R</strong> (Bat I)
+                            ·{' '}
+                            <strong className="text-[var(--spa-text-primary)]">Shift+Q–R</strong>{' '}
+                            (Bat II) · Active Match Only
                           </span>
                         </div>
 
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                          {/* Battalion I (1–4) */}
+                          {/* Battalion I (Q–R) */}
                           <TelemetryWell contentClassName="p-3.5 flex flex-col gap-2.5">
                             <div className="flex items-center justify-between border-b border-[var(--spa-border-dim)] pb-1.5">
                               <span className="font-display text-xs font-bold uppercase tracking-wider text-[var(--spa-text-primary)]">
-                                Battalion I · Keys 1–4
+                                Battalion I · Keys Q–R
                               </span>
                               <span className="text-[10px] font-mono text-[var(--spa-text-muted)]">
                                 Left Column
@@ -798,6 +799,7 @@ export const SpacePiratesArenaRulesModal: React.FC<SpacePiratesArenaRulesModalPr
                             <div className="grid grid-cols-2 gap-2">
                               {BATTALION_1_SQUAD_IDS.map((sqId) => {
                                 const color = SQUAD_COLORS[sqId] || SQUAD_COLORS[0];
+                                const hotkey = SQUAD_DEPLOY_KEYS[(sqId - 1) % 4];
                                 return (
                                   <div
                                     key={sqId}
@@ -810,18 +812,18 @@ export const SpacePiratesArenaRulesModal: React.FC<SpacePiratesArenaRulesModalPr
                                       />
                                       <span>Squad {sqId}</span>
                                     </span>
-                                    <TacticalKeycap hotkey={String(sqId)} size="sm" />
+                                    <TacticalKeycap hotkey={hotkey} size="sm" />
                                   </div>
                                 );
                               })}
                             </div>
                           </TelemetryWell>
 
-                          {/* Battalion II (5–8) */}
+                          {/* Battalion II (Shift+Q–R) */}
                           <TelemetryWell contentClassName="p-3.5 flex flex-col gap-2.5">
                             <div className="flex items-center justify-between border-b border-[var(--spa-border-dim)] pb-1.5">
                               <span className="font-display text-xs font-bold uppercase tracking-wider text-[var(--spa-text-primary)]">
-                                Battalion II · Keys 5–8
+                                Battalion II · Keys Shift+Q–R
                               </span>
                               <span className="text-[10px] font-mono text-[var(--spa-text-muted)]">
                                 Right Column · Black-Bordered
@@ -830,6 +832,7 @@ export const SpacePiratesArenaRulesModal: React.FC<SpacePiratesArenaRulesModalPr
                             <div className="grid grid-cols-2 gap-2">
                               {BATTALION_2_SQUAD_IDS.map((sqId) => {
                                 const color = SQUAD_COLORS[sqId] || SQUAD_COLORS[0];
+                                const hotkey = `Shift+${SQUAD_DEPLOY_KEYS[(sqId - 1) % 4]}`;
                                 return (
                                   <div
                                     key={sqId}
@@ -842,7 +845,11 @@ export const SpacePiratesArenaRulesModal: React.FC<SpacePiratesArenaRulesModalPr
                                       />
                                       <span>Squad {sqId}</span>
                                     </span>
-                                    <TacticalKeycap hotkey={String(sqId)} size="sm" />
+                                    <TacticalKeycap
+                                      hotkey={hotkey}
+                                      size="sm"
+                                      className="shrink-0 whitespace-nowrap"
+                                    />
                                   </div>
                                 );
                               })}
@@ -855,9 +862,11 @@ export const SpacePiratesArenaRulesModal: React.FC<SpacePiratesArenaRulesModalPr
                       <section className="flex flex-col gap-2.5">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <h3 className="font-display text-base font-bold uppercase tracking-[0.1em] text-[var(--spa-amber-hot)]">
-                            Flagship Navigation Doctrines (Q / W / E / R)
+                            Flagship Navigation Doctrines (1 / 2 / 3 / 4)
                           </h3>
                           <span className="text-[10px] font-mono text-[var(--spa-text-secondary)]">
+                            Top-row or Numpad{' '}
+                            <strong className="text-[var(--spa-text-primary)]">1–4</strong> ·
                             Flagship Battle Only · Countdown &amp; Active Match
                           </span>
                         </div>

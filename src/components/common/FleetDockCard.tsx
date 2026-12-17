@@ -376,7 +376,7 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
                 I
               </TooltipTrigger>
               <TooltipContent side="top" className="font-mono text-[10px]">
-                Battalion I · Keys 1–4 ({battalionCounts.b1}/4)
+                Battalion I · Keys Q–R ({battalionCounts.b1}/4)
               </TooltipContent>
             </Tooltip>
 
@@ -394,7 +394,7 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
                 II
               </TooltipTrigger>
               <TooltipContent side="top" className="font-mono text-[10px]">
-                Battalion II · Keys 5–8 ({battalionCounts.b2}/4) · Black-Bordered
+                Battalion II · Keys Shift+Q–R ({battalionCounts.b2}/4) · Black-Bordered
               </TooltipContent>
             </Tooltip>
           </ToggleGroup>

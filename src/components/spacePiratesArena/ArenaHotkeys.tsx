@@ -19,11 +19,18 @@ import {
   computeSPASquadCost,
 } from '../../services/spaService';
 
+const SQUAD_SLOT_BY_KEY: Record<string, number> = {
+  q: 1,
+  w: 2,
+  e: 3,
+  r: 4,
+};
+
 const FLAGSHIP_NAV_BY_KEY: Record<string, FlagshipNavMode> = {
-  q: FlagshipNavMode.Hold,
-  w: FlagshipNavMode.Advance,
-  e: FlagshipNavMode.Support,
-  r: FlagshipNavMode.Evade,
+  '1': FlagshipNavMode.Hold,
+  '2': FlagshipNavMode.Advance,
+  '3': FlagshipNavMode.Support,
+  '4': FlagshipNavMode.Evade,
 };
 
 const isRepeatKeyEvent = (e: KeyboardEvent): boolean => e.repeat;
@@ -32,7 +39,7 @@ export interface ArenaHotkeysProps {
   status: SPAConnectionStatus;
   hud: SPAHudState;
   mySeat: SPASeatSnapshot | null;
-  /** Live unthrottled snapshot ref so 1–8 hotkeys never stall behind the 180ms React HUD throttle */
+  /** Live unthrottled snapshot ref so deploy hotkeys never stall behind the 180ms React HUD throttle */
   latestStateRef?: React.MutableRefObject<SPAServerStateSnapshot | null>;
   config: SPAConfigSnapshot | null;
   activeLoadout: SPAPlayerLoadout | null;
@@ -43,7 +50,7 @@ export interface ArenaHotkeysProps {
   /** True when the lobby is open (defaults to hud.phase === MatchPhase.Lobby) */
   isLobbyOpen?: boolean;
   onDeploySquad: (compId: number) => void;
-  /** Flagship Battle 4x1 nav shortcuts (Q/W/E/R) */
+  /** Flagship Battle 4x1 nav shortcuts (1–4) */
   showFlagshipNav?: boolean;
   onSelectFlagshipNav?: (mode: FlagshipNavMode) => void;
   /** Esc menu toggle handler during Countdown / Active phases */
@@ -82,15 +89,16 @@ export const ArenaHotkeys: React.FC<ArenaHotkeysProps> = React.memo(
     const seatCanAct =
       status === 'connected' && !!mySeat && !mySeat.eliminated && mySeat.baseAlive;
 
-    // 1. Squad deploy shortcuts (1–8; top-row Digit1–8 and Numpad1–8 both match via react-hotkeys-hook mapCode)
+    // 1. Squad deploy shortcuts (Battalion I: Q/W/E/R -> 1–4; Battalion II: Shift+Q/W/E/R -> 5–8)
     const combatEnabled = isMatchActive && !isOverlayOpen && seatCanAct && !!activeLoadout;
     useHotkeys(
-      '1, 2, 3, 4, 5, 6, 7, 8',
-      (_event, handler) => {
+      'q, w, e, r, shift+q, shift+w, shift+e, shift+r',
+      (event, handler) => {
         if (!activeLoadout || !mySeat) return;
-        const matchedKey = handler.keys?.[0];
-        const slotNum = matchedKey ? Number(matchedKey) : NaN;
-        if (!Number.isInteger(slotNum) || slotNum < 1 || slotNum > 8) return;
+        const matchedKey = handler.keys?.[0]?.toLowerCase();
+        const baseSlot = matchedKey ? SQUAD_SLOT_BY_KEY[matchedKey] : undefined;
+        if (!baseSlot) return;
+        const slotNum = handler.shift || event.shiftKey ? baseSlot + 4 : baseSlot;
 
         const sq = activeLoadout.squads.find((s) => s.id === slotNum);
         if (!sq || sq.units.length === 0) return;
@@ -116,7 +124,7 @@ export const ArenaHotkeys: React.FC<ArenaHotkeysProps> = React.memo(
       }
     );
 
-    // 2. Flagship Battle navigation shortcuts (Q/W/E/R)
+    // 2. Flagship Battle navigation shortcuts (1–4; top-row Digit1–4 and Numpad1–4 both match via react-hotkeys-hook mapCode)
     const navEnabled =
       isLiveOrCountdown &&
       !isOverlayOpen &&
@@ -124,7 +132,7 @@ export const ArenaHotkeys: React.FC<ArenaHotkeysProps> = React.memo(
       showFlagshipNav &&
       !!onSelectFlagshipNav;
     useHotkeys(
-      'q, w, e, r',
+      '1, 2, 3, 4',
       (_event, handler) => {
         if (!onSelectFlagshipNav) return;
         const matchedKey = handler.keys?.[0];

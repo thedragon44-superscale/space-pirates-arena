@@ -34,31 +34,40 @@ interface FlagshipNavOption {
   Icon: React.ComponentType<{ className?: string }>;
 }
 
+const SQUAD_DEPLOY_KEYS = ['Q', 'W', 'E', 'R'] as const;
+
+const getSquadHotkey = (slotNum: number): { compact: string; full: string } => {
+  const letter = SQUAD_DEPLOY_KEYS[(slotNum - 1) % 4] ?? String(slotNum);
+  return slotNum > 4
+    ? { compact: `⇧${letter}`, full: `Shift+${letter}` }
+    : { compact: letter, full: letter };
+};
+
 const FLAGSHIP_NAV_OPTIONS: readonly FlagshipNavOption[] = [
   {
     mode: FlagshipNavMode.Hold,
-    hotkey: 'Q',
+    hotkey: '1',
     label: 'HOLD',
     accentHex: '#00e5ff',
     Icon: Anchor,
   },
   {
     mode: FlagshipNavMode.Advance,
-    hotkey: 'W',
+    hotkey: '2',
     label: 'ADVANCE',
     accentHex: '#ff9d00',
     Icon: Swords,
   },
   {
     mode: FlagshipNavMode.Support,
-    hotkey: 'E',
+    hotkey: '3',
     label: 'SUPPORT',
     accentHex: '#10e898',
     Icon: Shield,
   },
   {
     mode: FlagshipNavMode.Evade,
-    hotkey: 'R',
+    hotkey: '4',
     label: 'EVADE',
     accentHex: '#ff2a85',
     Icon: Navigation,
@@ -126,6 +135,7 @@ export const ArenaCommandCard: React.FC<ArenaCommandCardProps> = React.memo(
         {slotIds.map((slotNum) => {
           const sq = activeLoadout?.squads.find((s) => s.id === slotNum);
           const color = SQUAD_COLORS[slotNum] || SQUAD_COLORS[0];
+          const hotkey = getSquadHotkey(slotNum);
 
           if (!sq || sq.units.length === 0) {
             return (
@@ -143,7 +153,12 @@ export const ArenaCommandCard: React.FC<ArenaCommandCardProps> = React.memo(
                   style={{ backgroundColor: `${color.hex}55` }}
                 />
                 <div className="flex items-center gap-1.5 min-w-0">
-                  <TacticalKeycap hotkey={String(slotNum)} size="xs" className="opacity-65" />
+                  <TacticalKeycap
+                    hotkey={hotkey.compact}
+                    title={hotkey.full}
+                    size="xs"
+                    className="opacity-65 shrink-0 whitespace-nowrap"
+                  />
                   <span className="text-[var(--spa-text-muted)] truncate">Empty</span>
                 </div>
                 <span className="text-[var(--spa-text-muted)]">—</span>
@@ -163,7 +178,7 @@ export const ArenaCommandCard: React.FC<ArenaCommandCardProps> = React.memo(
               key={slotNum}
               type="button"
               disabled={!affordable && !justDeployed}
-              aria-label={`Deploy ${sq.name} ($${cost})`}
+              aria-label={`Deploy ${sq.name} (${hotkey.full}, $${cost})`}
               onClick={(e) => {
                 e.currentTarget.blur();
                 if (affordable) {
@@ -200,14 +215,15 @@ export const ArenaCommandCard: React.FC<ArenaCommandCardProps> = React.memo(
 
               <div className="flex items-center gap-1.5 min-w-0 flex-1">
                 <TacticalKeycap
-                  hotkey={String(slotNum)}
+                  hotkey={hotkey.compact}
+                  title={hotkey.full}
                   size="xs"
                   active={justDeployed}
                   tone="cyan"
                   className={
                     isBlackBordered && !justDeployed
-                      ? 'border-black ring-1 ring-white/30'
-                      : undefined
+                      ? 'shrink-0 whitespace-nowrap border-black ring-1 ring-white/30'
+                      : 'shrink-0 whitespace-nowrap'
                   }
                 />
                 <span className="font-display text-[10px] font-bold uppercase tracking-tight text-[var(--spa-text-primary)] truncate leading-none">
