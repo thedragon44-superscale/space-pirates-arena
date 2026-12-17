@@ -868,6 +868,7 @@ type harvesterFieldContext struct {
 	clusterHarvBySeat [MaxSeats]map[uint32]int
 	nodeAllHarv       map[uint32]int
 	dropClaimedBySeat [MaxSeats]map[uint32]int
+	nav               *harvesterNavCache
 }
 
 func buildHarvesterFieldContext(unitsBySeat *[MaxSeats][]*Unit, currentTick uint64) harvesterFieldContext {
@@ -1011,6 +1012,7 @@ func stepHarvesterAIWithTuning(
 		u.TargetNodeID = 0
 		u.TargetClusterID = 0
 		u.NextNodeEvalTick = 0
+		clearHarvesterNavPath(u)
 		u.AIState = "SEEK"
 		if onDelivery != nil && delivered > 0 {
 			onDelivery(u.SeatIndex, delivered, stolen, resType, homePos)
@@ -1034,7 +1036,8 @@ func stepHarvesterAIWithTuning(
 				deliverCargo()
 				return
 			}
-			desired := steerAroundObstaclesToDest(u, homePos, 0, world)
+			waypoint := resolveHarvesterWaypoint(u, homePos, harvNavGoalReturn, offloadRadius+160.0, world, ctx)
+			desired := steerAroundObstaclesToDest(u, waypoint, 0, world)
 			u.Angle = rotateTowards(u.Angle, desired, u.TurnRate*1.15)
 			moveShip(u, effSpeed*1.08, world)
 			return
@@ -1121,6 +1124,7 @@ func stepHarvesterAIWithTuning(
 				u.TargetNodeID = chosen.ID
 				u.TargetClusterID = chosen.ClusterID
 				ctx.addNodeReservation(u.SeatIndex, chosen.ID, chosen.ClusterID)
+				clearHarvesterNavPath(u)
 			}
 			targetNode = chosen
 		}
@@ -1162,8 +1166,12 @@ func stepHarvesterAIWithTuning(
 			ctx.releaseNodeReservation(u.SeatIndex, u.TargetNodeID, u.TargetClusterID)
 			u.TargetNodeID = 0
 			u.TargetClusterID = 0
+			clearHarvesterNavPath(u)
 			u.AIState = "SEEK"
 			return
+		}
+		if len(u.NavPath) > 0 {
+			clearHarvesterNavPath(u)
 		}
 		u.AIState = "HARVEST"
 		desired := math.Atan2(dy, dx)
@@ -1225,7 +1233,12 @@ func stepHarvesterAIWithTuning(
 	}
 
 	u.AIState = "APPROACH"
-	desired := steerAroundObstaclesToDest(u, targetNode.Pos, targetNode.ID, world)
+	waypoint := resolveHarvesterWaypoint(u, targetNode.Pos, harvNavGoalApproach, math.Max(harvNavDirectDist, mineRange+120.0), world, ctx)
+	ignoreID := uint32(0)
+	if len(u.NavPath) <= 1 || math.Hypot(waypoint.X-targetNode.Pos.X, waypoint.Y-targetNode.Pos.Y) <= 40.0 {
+		ignoreID = targetNode.ID
+	}
+	desired := steerAroundObstaclesToDest(u, waypoint, ignoreID, world)
 	u.Angle = rotateTowards(u.Angle, desired, u.TurnRate)
 	moveShip(u, effSpeed, world)
 }

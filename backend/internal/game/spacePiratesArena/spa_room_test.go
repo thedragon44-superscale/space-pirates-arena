@@ -2530,6 +2530,98 @@ func TestAICommanderOnlyDeploysMatchingHarvestersOutsideOpeningSequence(t *testi
 	}
 }
 
+func TestHarvesterAStarPicksShorterSideAroundPlanetAndAvoidsDogfightAndCongestion(t *testing.T) {
+	cfg := testConfig()
+	cfg.Ruleset.ArenaWidth = 2800
+	cfg.Ruleset.ArenaHeight = 1400
+	r := NewArenaRoom("harv-astar-room", "pve", cfg)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.configureAISeatWithCharacterLocked(0, "", 0, 0)
+	r.configureAISeatWithCharacterLocked(1, "", 0, 0)
+	r.startMatchLocked()
+
+	// 1. Shorter side around an asymmetric planet wall (wall extends far south, short gap to the north)
+	r.world.Env.Objects = []*envphysics.ActiveEnvObject{
+		{
+			ID: 9701, IsPermanent: true, ObjectType: "mineral_planetoid", Center: envphysics.Vec2{X: 1200, Y: 900}, BoundingRadius: 280,
+			Physics: models.EnvPhysicsProfile{ProjectileBehavior: "block"},
+			Components: []*envphysics.EnvComponent{
+				{ID: 9702, ObjectID: 9701, Kind: "solid_core", Pos: envphysics.Vec2{X: 1200, Y: 680}, Radius: 120},
+				{ID: 9703, ObjectID: 9701, Kind: "solid_core", Pos: envphysics.Vec2{X: 1200, Y: 920}, Radius: 150},
+				{ID: 9704, ObjectID: 9701, Kind: "solid_core", Pos: envphysics.Vec2{X: 1200, Y: 1140}, Radius: 120},
+			},
+		},
+	}
+	harv := r.spawnUnitLocked(0, "mining_barge", Vec2{X: 700, Y: 620}, 0, 0, false, "", "", 0)
+	dest := Vec2{X: 1750, Y: 620}
+	var unitsBySeat [MaxSeats][]*Unit
+	for _, u := range r.units {
+		if u != nil && !u.IsDestroyed {
+			unitsBySeat[u.SeatIndex] = append(unitsBySeat[u.SeatIndex], u)
+		}
+	}
+	nav := &harvesterNavCache{world: r.world, unitsBySeat: &unitsBySeat}
+	path := nav.findPath(harv, dest)
+	if len(path) < 2 {
+		t.Fatalf("expected multi-waypoint path around planet wall, got %+v", path)
+	}
+	minY := 1e9
+	for _, pt := range path[:len(path)-1] {
+		if pt.Y < minY {
+			minY = pt.Y
+		}
+	}
+	if minY >= 560 {
+		t.Fatalf("expected A* to choose the shorter north route around planet wall (minY < 560), got path=%+v", path)
+	}
+
+	// 2. Active enemy dogfight directly on the straight line (Y=700) -> route must detour cleanly away from Y=700
+	r.world.Env.Objects = nil
+	r.units = map[string]*Unit{harv.ID: harv}
+	harv.Pos = Vec2{X: 500, Y: 700}
+	for k := 0; k < 4; k++ {
+		e := r.spawnUnitLocked(1, "viper_interceptor", Vec2{X: 1150 + float64(k)*35, Y: 700}, 0, 0, false, "", "skirmish_seek", 0)
+		e.WeightClass = 3
+	}
+	unitsBySeat = [MaxSeats][]*Unit{}
+	for _, u := range r.units {
+		unitsBySeat[u.SeatIndex] = append(unitsBySeat[u.SeatIndex], u)
+	}
+	nav = &harvesterNavCache{world: r.world, unitsBySeat: &unitsBySeat}
+	pathFight := nav.findPath(harv, Vec2{X: 1900, Y: 700})
+	maxDev := 0.0
+	for _, pt := range pathFight {
+		if d := math.Abs(pt.Y - 700); d > maxDev {
+			maxDev = d
+		}
+	}
+	if maxDev < 220 {
+		t.Fatalf("expected A* to detour around dogfight at Y=700 (maxDev >= 220), got maxDev=%.1f path=%+v", maxDev, pathFight)
+	}
+
+	// 3. Heavy friendly congestion on the direct line -> route detours to open parallel lane
+	r.units = map[string]*Unit{harv.ID: harv}
+	for k := 0; k < 6; k++ {
+		r.spawnUnitLocked(0, "torpedo_bomber", Vec2{X: 1100 + float64(k)*45, Y: 700}, 0, 0, false, "", "skirmish_seek", 0)
+	}
+	unitsBySeat = [MaxSeats][]*Unit{}
+	for _, u := range r.units {
+		unitsBySeat[u.SeatIndex] = append(unitsBySeat[u.SeatIndex], u)
+	}
+	nav = &harvesterNavCache{world: r.world, unitsBySeat: &unitsBySeat}
+	pathCong := nav.findPath(harv, Vec2{X: 1900, Y: 700})
+	maxDevCong := 0.0
+	for _, pt := range pathCong {
+		if d := math.Abs(pt.Y - 700); d > maxDevCong {
+			maxDevCong = d
+		}
+	}
+	if maxDevCong < 120 {
+		t.Fatalf("expected A* to detour around congested friendly cluster at Y=700 (maxDev >= 120), got maxDev=%.1f path=%+v", maxDevCong, pathCong)
+	}
+}
+
 func BenchmarkFullFleet4AI60HzTick(b *testing.B) {
 	cfg := testConfig()
 	r := NewArenaRoom("bench-room", "pve", cfg)

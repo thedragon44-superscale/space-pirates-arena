@@ -168,6 +168,9 @@ type Unit struct {
 	TargetNodeID      uint32
 	TargetCargoDropID uint32
 	NextNodeEvalTick  uint64
+	NavPath           []Vec2
+	NextPathEvalTick  uint64
+	NavGoalKind       uint8
 	CargoHeld         int32
 	CargoCapacity     int32
 	CargoFracAccum    float64
