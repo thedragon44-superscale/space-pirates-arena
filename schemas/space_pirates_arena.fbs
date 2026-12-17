@@ -80,7 +80,10 @@ enum ClientActionType : ubyte {
   SetSkirmishMode = 12,
   SetFlagshipNav = 13,
   SyncAck = 14,
-  SetBgmTrack = 15
+  SetBgmTrack = 15,
+  SetReady = 16,
+  StartReadyTimer = 17,
+  SetGameMode = 18
 }
 
 enum ArenaEventKind : ubyte {
@@ -273,6 +276,7 @@ table SPACargoDrop {
   original_seat_index: byte = -1;
   remaining_ticks: ushort;
   max_ticks: ushort;
+  color_hex: string;
 }
 
 table SPAEnvComponent {
@@ -341,6 +345,8 @@ table SPASeatState {
   anchor_available: bool;
   base_visual_preset: string;
   flagship_nav_mode: FlagshipNavMode;
+  is_ready: bool;
+  flagship_alive: bool;
 }
 
 table SPAArenaEvent {
@@ -409,6 +415,8 @@ table SPAServerState {
   env_poses: [SPAEnvPose];
   removed_env_ids: [uint];
   bgm_track: string;
+  ready_countdown_sec: ushort;
+  game_mode_key: string;
 }
 
 // --- UPSTREAM: CLIENT ACTIONS (Binary WebSocket Messages) ---
@@ -430,6 +438,8 @@ table SPAClientAction {
   flagship_nav_mode: FlagshipNavMode;
   ack_tick: ulong;
   bgm_track: string;
+  ready: bool;
+  game_mode_key: string;
 }
 
 root_type SPAServerState;

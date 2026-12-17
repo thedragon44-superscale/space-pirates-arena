@@ -1,7 +1,8 @@
 // src/components/spacePiratesArena/ArenaDockingCard.tsx
 // Arena Lobby 5-Slot Loadout wrapper around the global FleetDockCard.
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { RotateCcw, Save } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronDown, Globe, RotateCcw, Save } from 'lucide-react';
+import { ENV_OBJECT_TYPE_META } from '../../services/envService';
 import { useNavigationGuard } from '../../config/shellStore';
 import { ALL_SQUAD_IDS } from '../../utils/groupingColors';
 import {
@@ -11,11 +12,16 @@ import {
   saveSPALoadout,
 } from '../../services/spaService';
 import {
+  ActiveMapManifest,
   FleetDockCard,
   FleetDockStatusToast,
+  LoadoutConflictSummary,
   buildSquadsMap,
+  evaluateSquadConflicts,
+  formatEnvObjectTypeLabel,
 } from '../common/FleetDockCard';
 import { Input } from '@/components/ui/input';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { ChamferButton } from '@/components/ui/tactical';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import {
@@ -31,6 +37,9 @@ export interface ArenaDockingCardProps {
   selectedSlot: number;
   onSelectSlot: (slot: number) => void;
   onSaved: (saved: SPAPlayerLoadout) => void;
+  activeMapManifest?: ActiveMapManifest | null;
+  onConflictChange?: (summary: LoadoutConflictSummary) => void;
+  externalStatus?: { kind: 'ok' | 'err'; text: string; nonce: number } | null;
 }
 
 const LOADOUT_SLOTS = [1, 2, 3, 4, 5] as const;
@@ -63,6 +72,9 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = React.memo(({
   selectedSlot,
   onSelectSlot,
   onSaved,
+  activeMapManifest,
+  onConflictChange,
+  externalStatus,
 }) => {
   const editSlot = selectedSlot >= 1 && selectedSlot <= 5 ? selectedSlot : 1;
 
@@ -139,6 +151,26 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = React.memo(({
 
   const activeDraft = draftsBySlot[editSlot] ?? buildDraftFromLoadout(editSlot);
   const { name, squadsById } = activeDraft;
+
+  const conflictSummary = useMemo<LoadoutConflictSummary>(() => {
+    for (const sqId of ALL_SQUAD_IDS) {
+      const evalRes = evaluateSquadConflicts(squadsById[sqId], config.units, activeMapManifest);
+      if (evalRes.squadMapConflict || evalRes.incompatibleSlots.size > 0) {
+        return { hasConflict: true, reason: evalRes.reason };
+      }
+    }
+    return { hasConflict: false, reason: null };
+  }, [squadsById, config.units, activeMapManifest]);
+
+  useEffect(() => {
+    onConflictChange?.(conflictSummary);
+  }, [conflictSummary, onConflictChange]);
+
+  useEffect(() => {
+    if (externalStatus?.text) {
+      showStatus({ kind: externalStatus.kind, text: externalStatus.text }, 5000);
+    }
+  }, [externalStatus, showStatus]);
 
   const updateActiveDraft = useCallback(
     (updater: (prev: SlotDraft) => SlotDraft) => {
@@ -295,6 +327,49 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = React.memo(({
 
   const headerRight = (
     <>
+      {activeMapManifest && (
+        <Popover>
+          <PopoverTrigger
+            render={
+              <button
+                type="button"
+                aria-label="Active Map Objects"
+                className="h-6 px-2 inline-flex items-center gap-1 spa-chamfer-sm spa-surface-well border border-[var(--spa-border-dim)] text-[9px] font-mono font-bold uppercase text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-cyan)] hover:text-[var(--spa-cyan)] spa-snap cursor-pointer shrink-0"
+              />
+            }
+          >
+            <Globe className="size-3 shrink-0" />
+            <span>Map Objects ({activeMapManifest.objectTypes.length})</span>
+            <ChevronDown className="size-2.5 shrink-0 opacity-75" />
+          </PopoverTrigger>
+          <PopoverContent align="end" className="w-52 p-2 bg-[#070b14] border-[var(--spa-border-cyan)]">
+            <div className="font-mono text-[9px] font-bold uppercase tracking-wider text-[var(--spa-cyan)] pb-1 mb-1 border-b border-[var(--spa-border-dim)]">
+              Map Objects Present
+            </div>
+            {activeMapManifest.objectTypes.length === 0 ? (
+              <div className="font-mono text-[10px] text-[var(--spa-text-muted)] py-1">
+                None on map
+              </div>
+            ) : (
+              <ul className="flex flex-col gap-1 max-h-48 overflow-y-auto">
+                {activeMapManifest.objectTypes.map((objType) => (
+                  <li
+                    key={objType}
+                    className="flex items-center gap-1.5 font-mono text-[10px] uppercase text-[var(--spa-text-primary)]"
+                  >
+                    <span
+                      className="size-1.5 shrink-0"
+                      style={{ backgroundColor: ENV_OBJECT_TYPE_META[objType]?.color ?? '#a855f7' }}
+                    />
+                    <span className="truncate">{formatEnvObjectTypeLabel(objType)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </PopoverContent>
+        </Popover>
+      )}
+
       <Input
         type="text"
         maxLength={60}
@@ -408,6 +483,8 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = React.memo(({
   return (
     <FleetDockCard
       units={config.units}
+      resources={config.resources}
+      activeMapManifest={activeMapManifest}
       squadCostMultiplier={config.ruleset.squadCostMultiplier}
       squadsById={squadsById}
       onUpdateSquad={handleUpdateSquad}

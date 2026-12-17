@@ -61,8 +61,15 @@ maxTicks():number {
   return offset ? this.bb!.readUint16(this.bb_pos + offset) : 0;
 }
 
+colorHex():string|null
+colorHex(optionalEncoding:flatbuffers.Encoding):string|Uint8Array|null
+colorHex(optionalEncoding?:any):string|Uint8Array|null {
+  const offset = this.bb!.__offset(this.bb_pos, 18);
+  return offset ? this.bb!.__string(this.bb_pos + offset, optionalEncoding) : null;
+}
+
 static startSPACargoDrop(builder:flatbuffers.Builder) {
-  builder.startObject(7);
+  builder.startObject(8);
 }
 
 static addId(builder:flatbuffers.Builder, id:number) {
@@ -91,6 +98,10 @@ static addRemainingTicks(builder:flatbuffers.Builder, remainingTicks:number) {
 
 static addMaxTicks(builder:flatbuffers.Builder, maxTicks:number) {
   builder.addFieldInt16(6, maxTicks, 0);
+}
+
+static addColorHex(builder:flatbuffers.Builder, colorHexOffset:flatbuffers.Offset) {
+  builder.addFieldOffset(7, colorHexOffset, 0);
 }
 
 static endSPACargoDrop(builder:flatbuffers.Builder):flatbuffers.Offset {

@@ -33,6 +33,7 @@ import {
   preloadUnitNormalMaps,
   preloadUnitSprites,
 } from '../spriteRegistry';
+import { drawCargoBox3D } from '../cargoBoxVector';
 import {
   ViewportCameraState,
   WorldBounds,
@@ -2319,6 +2320,22 @@ export class WebGL2Renderer implements ViewportRenderer {
 
     if (frame.radarBlips && frame.radarBlips.length > 0) {
       this.drawRadarBlips2D(ctx, frame.radarBlips, frame.now, bounds, zoomStrokeMult);
+    }
+
+    if (frame.cargoBoxes && frame.cargoBoxes.length > 0) {
+      for (let i = 0; i < frame.cargoBoxes.length; i++) {
+        const box = frame.cargoBoxes[i];
+        const pad = box.size * 1.5;
+        if (
+          box.x + pad < bounds.minX ||
+          box.x - pad > bounds.maxX ||
+          box.y + pad < bounds.minY ||
+          box.y - pad > bounds.maxY
+        ) {
+          continue;
+        }
+        drawCargoBox3D(ctx, box.x, box.y, box.size, box.color, frame.now, box.id);
+      }
     }
 
     if (frame.floatingTexts && frame.floatingTexts.length > 0) {

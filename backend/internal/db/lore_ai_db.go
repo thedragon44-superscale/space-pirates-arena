@@ -209,6 +209,9 @@ func LoadLoreAICache() error {
 		c.Squads = make([]models.SPASquadComp, 0)
 		_ = json.Unmarshal(indivRaw, &c.IndividualUnits)
 		_ = json.Unmarshal(squadsRaw, &c.Squads)
+		for i := range c.Squads {
+			c.Squads[i].Doctrine, c.Squads[i].DoctrineTargetRef = models.NormalizeSPASquadDoctrine(c.Squads[i].Doctrine, c.Squads[i].DoctrineTargetRef)
+		}
 		c.DeployProfile = models.DefaultAIDeployProfile()
 		_ = json.Unmarshal(profileRaw, &c.DeployProfile)
 		c.DeployProfile = models.NormalizeAIDeployProfile(c.DeployProfile)
@@ -247,6 +250,10 @@ func cloneCommander(c models.SPAAICommander) models.SPAAICommander {
 	cp.Squads = make([]models.SPASquadComp, len(c.Squads))
 	for i, sq := range c.Squads {
 		sqCopy := sq
+		if sq.DoctrineTargetRef != nil {
+			refCopy := *sq.DoctrineTargetRef
+			sqCopy.DoctrineTargetRef = &refCopy
+		}
 		sqCopy.Units = make([]string, len(sq.Units))
 		copy(sqCopy.Units, sq.Units)
 		cp.Squads[i] = sqCopy
@@ -597,9 +604,7 @@ func validateAndNormalizeAICommander(c *models.SPAAICommander) error {
 		if !models.IsValidSPASquadFormation(sq.Formation) {
 			sq.Formation = "wedge"
 		}
-		if !models.IsValidSPASquadDoctrine(sq.Doctrine) {
-			sq.Doctrine = "skirmish_seek"
-		}
+		sq.Doctrine, sq.DoctrineTargetRef = models.NormalizeSPASquadDoctrine(sq.Doctrine, sq.DoctrineTargetRef)
 		if sq.LeaderSlot < 0 || sq.LeaderSlot >= len(sq.Units) {
 			sq.LeaderSlot = 0
 		}

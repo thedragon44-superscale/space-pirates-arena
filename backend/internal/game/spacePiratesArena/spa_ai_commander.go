@@ -48,8 +48,9 @@ func (r *ArenaRoom) stepAICommanders() {
 			continue
 		}
 
-		// Evaluate Flagship Battle telemetry triggers on per-commander cadence (with immediate emergency EVADE)
-		if r.skirmishMode == SpacePiratesArena.SkirmishModeFlagshipBattle && seat.BaseAlive {
+		// Evaluate Flagship telemetry triggers in both Flagship Battle and Base Defense when a Flagship is alive
+		hasActiveFlagship := seat.FlagshipAlive || (r.skirmishMode == SpacePiratesArena.SkirmishModeFlagshipBattle && seat.BaseAlive)
+		if hasActiveFlagship {
 			r.stepAIFlagshipNavLocked(int8(i), seat)
 		}
 
@@ -71,7 +72,13 @@ func (r *ArenaRoom) stepAICommanders() {
 // stepAIFlagshipNavLocked evaluates live match telemetry against an AI Commander's
 // configured AIFlagshipNavConfig to transition deterministically between HOLD / ADVANCE / SUPPORT / EVADE.
 func (r *ArenaRoom) stepAIFlagshipNavLocked(seatIdx int8, seat *Seat) {
-	flagship := r.units[seat.BaseUnitID]
+	var flagship *Unit
+	if seat.FlagshipUnitID != "" {
+		flagship = r.units[seat.FlagshipUnitID]
+	}
+	if flagship == nil || flagship.IsDestroyed {
+		flagship = r.units[seat.BaseUnitID]
+	}
 	if flagship == nil || flagship.IsDestroyed || flagship.Speed <= 0 {
 		return
 	}
@@ -279,6 +286,109 @@ func (r *ArenaRoom) findSeatSquadByID(seat *Seat, squadID int) (models.SPASquadC
 	return models.SPASquadComp{}, false
 }
 
+// isSquadValidForAIDeploy enforces deploy-time compatibility & live map/game-state gating
+// without ever mutating the AI commander's immutable Admin-configured squad dock.
+func (r *ArenaRoom) isSquadValidForAIDeploy(seatIdx int8, sq models.SPASquadComp) bool {
+	if len(sq.Units) == 0 {
+		return false
+	}
+	doc, refPtr := models.NormalizeSPASquadDoctrine(sq.Doctrine, sq.DoctrineTargetRef)
+	ref := ""
+	if refPtr != nil {
+		ref = *refPtr
+	}
+
+	// 1. Every unit in the dock must be enabled and compatible with the dock's doctrine.
+	for _, cls := range sq.Units {
+		cfg, ok := r.config.Units[cls]
+		if !ok || !cfg.IsEnabled || !models.IsUnitCompatibleWithDoctrine(cfg, doc) {
+			return false
+		}
+	}
+
+	// 2. Doctrine & targetRef must be valid for the active map and current live game state.
+	switch doc {
+	case "structure_hunter":
+		if ref == "" || r.world == nil || r.world.Env == nil {
+			return false
+		}
+		for _, obj := range r.world.Env.Objects {
+			if obj != nil && obj.ObjectType == ref {
+				return true
+			}
+		}
+		return false
+
+	case "resource_hunter":
+		if r.world == nil {
+			return false
+		}
+		found := false
+		r.world.ForEachInBoundsResourceNode(func(node AsteroidNode) {
+			if ref == "" || node.ResourceKey == ref {
+				found = true
+			}
+		})
+		return found
+
+	case "harvester_escort":
+		for _, u := range r.units {
+			if u != nil && !u.IsDestroyed && u.SeatIndex == seatIdx && u.IsHarvester {
+				if ref == "" || u.UnitType == ref {
+					return true
+				}
+			}
+		}
+		return false
+
+	case "healing_loop":
+		for _, u := range r.units {
+			if u != nil && !u.IsDestroyed && u.SeatIndex == seatIdx && !u.IsBase && u.SquadID > 0 {
+				return true
+			}
+		}
+		return false
+
+	case "cargo_hunter":
+		if r.world == nil {
+			return false
+		}
+		for _, drop := range r.world.CargoDrops {
+			if drop != nil && drop.Amount > 0 && drop.RemainingTicks > 0 {
+				return true
+			}
+		}
+		return false
+
+	case "flagship":
+		if ref == "ally" {
+			return r.PrimaryAnchorLocked(seatIdx) != nil
+		}
+		return true
+
+	default: // nearest_threat, harvesting_loop (harvester-node matching is enforced by squadHarvestersMatchActiveNodes)
+		return true
+	}
+}
+
+func matchesDoctrinePref(sq models.SPASquadComp, pref string) bool {
+	if pref == "" {
+		return true
+	}
+	doc, refPtr := models.NormalizeSPASquadDoctrine(sq.Doctrine, sq.DoctrineTargetRef)
+	ref := ""
+	if refPtr != nil {
+		ref = *refPtr
+	}
+	if pref == "flagship:ally" {
+		return doc == "flagship" && ref == "ally"
+	}
+	if pref == "flagship:enemy" {
+		return doc == "flagship" && ref == "enemy"
+	}
+	return doc == pref
+}
+
 func (r *ArenaRoom) isSquadReadyForAI(seat *Seat, sq models.SPASquadComp, activeShips, capLimit int, spendable int32) bool {
 	if sq.ID < 1 || sq.ID > 8 || len(sq.Units) == 0 {
 		return false
@@ -287,6 +397,9 @@ func (r *ArenaRoom) isSquadReadyForAI(seat *Seat, sq models.SPASquadComp, active
 		return false
 	}
 	if activeShips+len(sq.Units) > capLimit {
+		return false
+	}
+	if !r.isSquadValidForAIDeploy(seat.SeatIndex, sq) {
 		return false
 	}
 	cost, ok := db.ComputeSPASquadCost(sq, r.config.Units, r.config.Ruleset.SquadCostMultiplier)
@@ -422,16 +535,28 @@ func (r *ArenaRoom) decideAIDeploy(seatIdx int8, profile models.AIDeployProfile)
 	}
 	inOpening := openingSec > 0 && elapsedTicks < uint64(openingSec)*TickRateHz
 
-	// 1. Assess own Command Base threat (recent damage OR vitals below BaseDefenseTriggerPct)
+	// 1. Assess own Base / Flagship threat (recent damage OR non-resource-health vitals below BaseDefenseTriggerPct)
 	baseUnderAttack := false
 	if base := r.units[seat.BaseUnitID]; base != nil && !base.IsDestroyed {
 		if base.LastDamagedTick > 0 && r.tick <= base.LastDamagedTick+4*TickRateHz {
 			baseUnderAttack = true
-		} else if profile.BaseDefenseTriggerPct > 0 {
+		} else if !isResourceHealthBase(base) && profile.BaseDefenseTriggerPct > 0 {
 			maxVitals := base.ShieldBase + base.HullBase
 			if maxVitals > 0 {
 				curPct := ((base.UnifiedShield + base.UnifiedHull) / maxVitals) * 100.0
 				if curPct < float64(profile.BaseDefenseTriggerPct) {
+					baseUnderAttack = true
+				}
+			}
+		}
+	}
+	if !baseUnderAttack && seat.FlagshipUnitID != "" && seat.FlagshipUnitID != seat.BaseUnitID {
+		if flag := r.units[seat.FlagshipUnitID]; flag != nil && !flag.IsDestroyed {
+			if flag.LastDamagedTick > 0 && r.tick <= flag.LastDamagedTick+4*TickRateHz {
+				baseUnderAttack = true
+			} else if profile.BaseDefenseTriggerPct > 0 {
+				maxVitals := flag.ShieldBase + flag.HullBase
+				if maxVitals > 0 && ((flag.UnifiedShield+flag.UnifiedHull)/maxVitals)*100.0 < float64(profile.BaseDefenseTriggerPct) {
 					baseUnderAttack = true
 				}
 			}
@@ -477,16 +602,16 @@ func (r *ArenaRoom) decideAIDeploy(seatIdx int8, profile models.AIDeployProfile)
 		if r.tryDeployExplicitSquad(seatIdx, profile.DefenseSquadID, profile, activeShips, maxShips, 0, nil) {
 			return
 		}
-		r.tryDeploySquadByProfile(seatIdx, profile, "defend_flagship", "escort_harvesters", 0, activeShips, maxShips, false, nil)
+		r.tryDeploySquadByProfile(seatIdx, profile, "flagship:ally", "nearest_threat", 0, activeShips, maxShips, false, nil)
 		return
 	}
 
-	// 5. Scripted Opening Build Sequence (ordered first 1..6 squad deploys — always respected as authored)
+	// 5. Scripted Opening Build Sequence (ordered first 1..6 squad deploys — always respected as authored,
+	// skipping unconfigured, oversized, or map/compatibility-invalid docks so the queue never deadlocks)
 	if inOpening && seat.AIOpeningIndex < len(profile.OpeningSequence) {
 		wantedID := profile.OpeningSequence[seat.AIOpeningIndex]
 		sq, exists := r.findSeatSquadByID(seat, wantedID)
-		if !exists || activeShips+len(sq.Units) > maxShips {
-			// Skip unconfigured or oversized slot so the opening queue never deadlocks
+		if !exists || activeShips+len(sq.Units) > maxShips || !r.isSquadValidForAIDeploy(seatIdx, sq) {
 			seat.AIOpeningIndex++
 		} else {
 			if r.isSquadReadyForAI(seat, sq, activeShips, maxShips, seat.ResourceCurrent) {
@@ -521,7 +646,7 @@ func (r *ArenaRoom) decideAIDeploy(seatIdx int8, profile models.AIDeployProfile)
 			if r.tryDeployExplicitSquad(seatIdx, profile.RaidSquadID, profile, activeShips, targetMaxShips, 0, activeHarvClasses) {
 				return
 			}
-			if r.tryDeploySquadByProfile(seatIdx, profile, "raid_harvesters", "skirmish_seek", 0, activeShips, targetMaxShips, activeHarvesters >= profile.MaxHarvesters, activeHarvClasses) {
+			if r.tryDeploySquadByProfile(seatIdx, profile, "cargo_hunter", "nearest_threat", 0, activeShips, targetMaxShips, activeHarvesters >= profile.MaxHarvesters, activeHarvClasses) {
 				return
 			}
 		case "eco_boom":
@@ -545,7 +670,7 @@ func (r *ArenaRoom) decideAIDeploy(seatIdx int8, profile models.AIDeployProfile)
 		if r.tryDeployExplicitSquad(seatIdx, profile.SiegeSquadID, profile, activeShips, maxShips, 0, activeHarvClasses) {
 			return
 		}
-		if r.tryDeploySquadByProfile(seatIdx, profile, "raid_harvesters", "assault_base", 0, activeShips, maxShips, activeHarvesters >= profile.MaxHarvesters, activeHarvClasses) {
+		if r.tryDeploySquadByProfile(seatIdx, profile, "cargo_hunter", "flagship:enemy", 0, activeShips, maxShips, activeHarvesters >= profile.MaxHarvesters, activeHarvClasses) {
 			return
 		}
 	}
@@ -573,9 +698,9 @@ func (r *ArenaRoom) decideAIDeploy(seatIdx int8, profile models.AIDeployProfile)
 	}
 
 	skipHarvesterSquads := activeHarvesters >= profile.MaxHarvesters
-	prefDoc, fallDoc := "skirmish_seek", "assault_base"
+	prefDoc, fallDoc := "nearest_threat", "flagship:enemy"
 	if activeShips < 8 {
-		prefDoc, fallDoc = "raid_harvesters", "escort_harvesters"
+		prefDoc, fallDoc = "cargo_hunter", "harvester_escort"
 	} else if profile.SiegeSquadID > 0 && profile.SquadRotation == "situational" && activeShips >= 12 {
 		if r.tryDeployExplicitSquad(seatIdx, profile.SiegeSquadID, profile, activeShips, targetMaxShips, reserve, activeHarvClasses) {
 			return
@@ -688,7 +813,7 @@ func (r *ArenaRoom) tryDeploySquadByProfile(
 			for _, doc := range []string{preferredDoctrine, fallbackDoctrine, ""} {
 				matches := make([]models.SPASquadComp, 0, len(seat.Loadout.Squads))
 				for _, sq := range seat.Loadout.Squads {
-					if doc != "" && sq.Doctrine != doc {
+					if !matchesDoctrinePref(sq, doc) {
 						continue
 					}
 					if isCandidate(sq, doc != "", allowHarv) {

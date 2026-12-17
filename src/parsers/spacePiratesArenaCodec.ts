@@ -127,6 +127,7 @@ export interface SPACargoDropSnapshot {
   originalSeatIndex: number;
   remainingTicks: number;
   maxTicks: number;
+  colorHex: string;
 }
 
 export interface SPAEnvComponentSnapshot {
@@ -190,6 +191,8 @@ export interface SPASeatSnapshot {
   anchorAvailable: boolean;
   baseVisualPreset: string;
   flagshipNavMode: FlagshipNavMode;
+  isReady: boolean;
+  flagshipAlive: boolean;
 }
 
 export interface SPAArenaEventSnapshot {
@@ -241,6 +244,8 @@ export interface SPAServerStateSnapshot {
   campaignMissionId: number;
   skirmishMode: SkirmishMode;
   bgmTrack: string;
+  readyCountdownSec: number;
+  gameModeKey: string;
   units: SPAUnitSnapshot[];
   projectiles: SPAProjectileSnapshot[];
   cryoClouds: SPACryoCloudSnapshot[];
@@ -269,6 +274,8 @@ export interface SPAClientActionParams {
   flagshipNavMode?: FlagshipNavMode;
   ackTick?: number;
   bgmTrack?: string;
+  ready?: boolean;
+  gameModeKey?: string;
 }
 
 // Compact unit bitmask constants (matching backend/internal/game/spacePiratesArena/spa_types.go)
@@ -304,6 +311,8 @@ export class SPAClientStateCache {
   campaignMissionId = 0;
   skirmishMode = SkirmishMode.BaseDefense;
   bgmTrack = '';
+  readyCountdownSec = 0;
+  gameModeKey = 'base_defense';
   unitTypeTable: string[] = [];
   seats: SPASeatSnapshot[] = [];
   envById = new Map<number, SPAEnvObjectSnapshot>();
@@ -313,6 +322,8 @@ export class SPAClientStateCache {
   reset(): void {
     this.hasFullSync = false;
     this.bgmTrack = '';
+    this.readyCountdownSec = 0;
+    this.gameModeKey = 'base_defense';
     this.unitTypeTable = [];
     this.seats = [];
     this.envById.clear();
@@ -459,6 +470,7 @@ function decodeSharedSparseVectors(state: SPAServerState) {
       originalSeatIndex: d.originalSeatIndex(),
       remainingTicks: d.remainingTicks(),
       maxTicks: d.maxTicks(),
+      colorHex: d.colorHex() || '',
     };
   }
 
@@ -597,6 +609,8 @@ function decodeDeltaServerState(
           anchorAvailable: false,
           baseVisualPreset: '',
           flagshipNavMode: cs.flagshipNavMode(),
+          isReady: false,
+          flagshipAlive: false,
         };
       }
     } else if (base) {
@@ -787,6 +801,8 @@ function decodeDeltaServerState(
     campaignMissionId: cache.campaignMissionId,
     skirmishMode: cache.skirmishMode,
     bgmTrack: cache.bgmTrack,
+    readyCountdownSec: cache.readyCountdownSec,
+    gameModeKey: cache.gameModeKey,
     units,
     projectiles,
     cryoClouds,
@@ -916,6 +932,8 @@ function decodeFullServerState(
       anchorAvailable: s.anchorAvailable(),
       baseVisualPreset: s.baseVisualPreset() || '',
       flagshipNavMode: s.flagshipNavMode(),
+      isReady: s.isReady(),
+      flagshipAlive: s.flagshipAlive(),
     };
   }
 
@@ -936,6 +954,8 @@ function decodeFullServerState(
   const campaignMissionId = state.campaignMissionId() || 0;
   const skirmishMode = state.skirmishMode();
   const bgmTrack = state.bgmTrack() || '';
+  const readyCountdownSec = state.readyCountdownSec() || 0;
+  const gameModeKey = state.gameModeKey() || (skirmishMode === SkirmishMode.FlagshipBattle ? 'flagship_battle' : 'base_defense');
 
   let envVersion: number | undefined;
   if (cache) {
@@ -954,6 +974,8 @@ function decodeFullServerState(
     cache.campaignMissionId = campaignMissionId;
     cache.skirmishMode = skirmishMode;
     cache.bgmTrack = bgmTrack;
+    cache.readyCountdownSec = readyCountdownSec;
+    cache.gameModeKey = gameModeKey;
 
     const utLen = state.unitTypeTableLength();
     if (utLen > 0) {
@@ -996,6 +1018,8 @@ function decodeFullServerState(
     campaignMissionId,
     skirmishMode,
     bgmTrack,
+    readyCountdownSec,
+    gameModeKey,
     units,
     projectiles,
     cryoClouds,
@@ -1020,6 +1044,9 @@ export function encodeSPAClientAction(
     : 0;
   const bgmTrackOffset = params.bgmTrack
     ? builder.createString(params.bgmTrack)
+    : 0;
+  const gameModeKeyOffset = params.gameModeKey
+    ? builder.createString(params.gameModeKey)
     : 0;
 
   SPAClientAction.startSPAClientAction(builder);
@@ -1068,6 +1095,12 @@ export function encodeSPAClientAction(
   }
   if (bgmTrackOffset) {
     SPAClientAction.addBgmTrack(builder, bgmTrackOffset);
+  }
+  if (params.ready !== undefined) {
+    SPAClientAction.addReady(builder, params.ready);
+  }
+  if (gameModeKeyOffset) {
+    SPAClientAction.addGameModeKey(builder, gameModeKeyOffset);
   }
 
   const root = SPAClientAction.endSPAClientAction(builder);
@@ -1133,6 +1166,26 @@ export function encodeSPASetBgmTrack(bgmTrack: string): Uint8Array<ArrayBuffer> 
   return encodeSPAClientAction({
     action: ClientActionType.SetBgmTrack,
     bgmTrack,
+  });
+}
+
+export function encodeSPASetReady(ready: boolean): Uint8Array<ArrayBuffer> {
+  return encodeSPAClientAction({
+    action: ClientActionType.SetReady,
+    ready,
+  });
+}
+
+export function encodeSPAStartReadyTimer(): Uint8Array<ArrayBuffer> {
+  return encodeSPAClientAction({
+    action: ClientActionType.StartReadyTimer,
+  });
+}
+
+export function encodeSPASetGameMode(gameModeKey: string): Uint8Array<ArrayBuffer> {
+  return encodeSPAClientAction({
+    action: ClientActionType.SetGameMode,
+    gameModeKey,
   });
 }
 

@@ -80,6 +80,7 @@ import {
   useConfigFieldHighlight,
   useVariableInfoStore,
 } from '../common/VariableInfoModal';
+import { SPAGameModesEditor } from './SPAGameModesEditor';
 import { SpacePiratesArenaLoreAIEditor } from './SpacePiratesArenaLoreAIEditor';
 import { SpacePiratesArenaMapPoolPanel } from './SpacePiratesArenaMapPoolPanel';
 import { SpacePiratesArenaRulesModal } from './SpacePiratesArenaRulesModal';
@@ -259,6 +260,7 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
   const [spaAdminConfig, setSpaAdminConfig] = useState<SPAAdminConfigResponse | null>(null);
   const [arenaMaps, setArenaMaps] = useState<MapDefinition[]>([]);
   const [activeTab, setActiveTab] = useState<AdminConfigTab>('rulesets');
+  const [arenaConfigSubTab, setArenaConfigSubTab] = useState<'rulesets' | 'modes'>('rulesets');
   const [rulesPreviewOpen, setRulesPreviewOpen] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
@@ -779,9 +781,45 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
               </div>
             ) : (
               <>
-                {/* TAB 1: RULESETS, REMATCH & SIMULATION TUNING */}
+                {/* TAB 1: RULESETS, GAME MODES & SIMULATION TUNING */}
                 {activeTab === 'rulesets' && rulesetDraft && (
                   <div className="flex flex-col gap-4">
+                    {/* Sub-Tab Nav: Global Rulesets vs Data-Driven Game Modes */}
+                    <div className="flex items-center gap-1.5 border-b border-white/[0.08] pb-2">
+                      <button
+                        type="button"
+                        onClick={() => setArenaConfigSubTab('rulesets')}
+                        className={cn(
+                          'h-7 px-3 border font-mono text-[10px] font-bold uppercase spa-chamfer-sm cursor-pointer transition-colors',
+                          arenaConfigSubTab === 'rulesets'
+                            ? 'bg-amber-500/15 border-amber-400 text-amber-100'
+                            : 'bg-slate-950/70 border-slate-700/80 text-slate-400 hover:text-slate-200'
+                        )}
+                      >
+                        Global Rulesets
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setArenaConfigSubTab('modes')}
+                        className={cn(
+                          'h-7 px-3 border font-mono text-[10px] font-bold uppercase spa-chamfer-sm cursor-pointer transition-colors',
+                          arenaConfigSubTab === 'modes'
+                            ? 'bg-cyan-500/15 border-cyan-400 text-cyan-100'
+                            : 'bg-slate-950/70 border-slate-700/80 text-slate-400 hover:text-slate-200'
+                        )}
+                      >
+                        Game Modes ({spaAdminConfig?.gameModes?.length ?? 0})
+                      </button>
+                    </div>
+
+                    {arenaConfigSubTab === 'modes' && spaAdminConfig ? (
+                      <SPAGameModesEditor
+                        gameModes={spaAdminConfig.gameModes ?? []}
+                        units={spaAdminConfig.units}
+                        onModesChanged={refreshConfig}
+                      />
+                    ) : (
+                    <>
                     {/* Profile Selector & Actions Bar */}
                     <section className="spa-surface-telemetry spa-chamfer-sm p-4 flex flex-wrap items-end gap-3">
                       <ConfigFieldBox
@@ -1614,6 +1652,24 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                         </ConfigFieldBox>
 
                         <ConfigFieldBox
+                          fieldId="healingRebindRange"
+                          label="Heal Rebind (px)"
+                          labelClassName="text-emerald-300"
+                        >
+                          <Input
+                            type="number"
+                            min={100}
+                            max={3000}
+                            step={50}
+                            value={rulesetDraft.tuning.healingRebindRange ?? 650}
+                            onChange={(e) =>
+                              patchTuning({ healingRebindRange: Number(e.target.value) || 650 })
+                            }
+                            className={numCls}
+                          />
+                        </ConfigFieldBox>
+
+                        <ConfigFieldBox
                           fieldId="cryoDamageMult"
                           label="Cryo Cloud Dmg×"
                           labelClassName="text-sky-300"
@@ -1716,6 +1772,93 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                         </ConfigFieldBox>
 
                         <ConfigFieldBox
+                          fieldId="multiplayerReadyTimerSec"
+                          label="MP Ready Timer (s)"
+                          labelClassName="text-cyan-300"
+                        >
+                          <Input
+                            type="number"
+                            min={5}
+                            max={300}
+                            step={5}
+                            value={rulesetDraft.tuning.multiplayerReadyTimerSec ?? 45}
+                            onChange={(e) =>
+                              patchTuning({
+                                multiplayerReadyTimerSec: Math.floor(Number(e.target.value) || 45),
+                              })
+                            }
+                            className={numCls}
+                          />
+                        </ConfigFieldBox>
+
+                        <ConfigFieldBox
+                          fieldId="baseRaidDamagePerDrop"
+                          label="Base Raid Dmg/Drop"
+                          labelClassName="text-emerald-300"
+                        >
+                          <Input
+                            type="number"
+                            min={100}
+                            max={50000}
+                            step={100}
+                            value={rulesetDraft.tuning.baseRaidDamagePerDrop ?? 1500}
+                            onChange={(e) =>
+                              patchTuning({
+                                baseRaidDamagePerDrop: Number(e.target.value) || 1500,
+                              })
+                            }
+                            className={numCls}
+                          />
+                        </ConfigFieldBox>
+
+                        <ConfigFieldBox
+                          fieldId="baseRaidCargoValue"
+                          label="Base Raid Cargo $"
+                          labelClassName="text-emerald-300"
+                        >
+                          <Input
+                            type="number"
+                            min={10}
+                            max={50000}
+                            step={25}
+                            value={rulesetDraft.tuning.baseRaidCargoValue ?? 250}
+                            onChange={(e) =>
+                              patchTuning({
+                                baseRaidCargoValue: Math.floor(Number(e.target.value) || 250),
+                              })
+                            }
+                            className={numCls}
+                          />
+                        </ConfigFieldBox>
+
+                        <ConfigFieldBox
+                          fieldId="cargoBoxColorHex"
+                          label="Cargo Box Color"
+                          labelClassName="text-emerald-300"
+                        >
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="color"
+                              aria-label="Cargo Box Color Picker"
+                              value={
+                                /^#[0-9a-fA-F]{6}$/.test(rulesetDraft.tuning.cargoBoxColorHex ?? '')
+                                  ? rulesetDraft.tuning.cargoBoxColorHex
+                                  : '#22c55e'
+                              }
+                              onChange={(e) => patchTuning({ cargoBoxColorHex: e.target.value })}
+                              className="h-7 w-8 shrink-0 cursor-pointer border border-slate-700 bg-transparent p-0"
+                            />
+                            <Input
+                              type="text"
+                              maxLength={7}
+                              value={rulesetDraft.tuning.cargoBoxColorHex ?? '#22c55e'}
+                              onChange={(e) => patchTuning({ cargoBoxColorHex: e.target.value })}
+                              className={numCls}
+                            />
+                          </div>
+                        </ConfigFieldBox>
+
+                        <ConfigFieldBox
                           fieldId="capitalClinchHoldPct"
                           label="AI Clinch Hold %"
                           labelClassName="text-amber-300"
@@ -1796,6 +1939,8 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                         </ConfigFieldBox>
                       </div>
                     </section>
+                    </>
+                    )}
                   </div>
                 )}
 

@@ -33,8 +33,10 @@ import {
 } from '../../renderer/interpolation';
 import { getUnitSpriteSize } from '../../renderer/spriteRegistry';
 import type { GlowColor } from '../../renderer/vfxSprites';
+import { resolveCargoBoxColor } from '../../renderer/cargoBoxVector';
 import type {
   RenderBeacon,
+  RenderCargoBox,
   RenderCryoCloud,
   RenderFloatingText,
   RenderLegacyRock,
@@ -226,6 +228,7 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
         }
 
         const legacyRocks: RenderLegacyRock[] = [];
+        const cargoBoxes: RenderCargoBox[] = [];
         const cryoClouds: RenderCryoCloud[] = [];
         const projectiles: RenderProjectile[] = [];
         const units: RenderUnit[] = [];
@@ -240,24 +243,23 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
             renderer.setEnvObjects(snap.envObjects, resColorMap);
           }
 
-          // 3. Stealable Cargo Drops (rendered as glowing resource pods + amount label)
+          // 3. Stealable Cargo Drops (rendered as 3D isometric vector cubes + amount label)
           for (let i = 0; i < snap.cargoDrops.length; i++) {
             const drop = snap.cargoDrops[i];
-            const color = resColorMap[drop.resourceType] || '#fbbf24';
+            const color = resolveCargoBoxColor(drop, resColorMap);
             const secLeft = Math.ceil(drop.remainingTicks / 60);
-            legacyRocks.push({
-              id: 900000 + drop.id,
+            cargoBoxes.push({
+              id: drop.id,
               x: drop.pos.x,
               y: drop.pos.y,
-              radius: 22,
-              isNode: true,
+              size: 18,
               color,
             });
             floatingTexts.push({
               text: `CARGO $${drop.amount} (${secLeft}s)`,
               x: drop.pos.x,
               y: drop.pos.y - 30,
-              color: '#fde047',
+              color,
               fontSize: 13,
               alpha: 0.95,
             });
@@ -567,6 +569,7 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
           },
           beacons,
           legacyRocks,
+          cargoBoxes,
           cryoClouds,
           units,
           projectiles,

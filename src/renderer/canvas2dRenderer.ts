@@ -3,6 +3,7 @@
 // Uses offscreen-cached Environment Objects (with automatic invalidation when async resource
 // color maps arrive), frustum culling, offscreen arena backdrops, and crisp ctx.drawImage PNG sprites.
 import { resolveEffectiveDpr } from '../config/settingsStore';
+import { drawCargoBox3D } from './cargoBoxVector';
 import {
   DEFAULT_RESOURCE_COLORS,
   ENV_COMPONENT_KIND,
@@ -525,9 +526,24 @@ export class Canvas2DRenderer implements ViewportRenderer {
     // 8. Solid EnvObjects (Planets, Asteroid Clusters/Belts, Moons, Comets)
     this.drawCachedEnvPass(ctx, false, bounds);
 
-    // 9. Optional legacy asteroids fallback
+    // 9. Optional legacy asteroids fallback & 3D vector cargo boxes
     if (frame.legacyRocks && frame.legacyRocks.length > 0) {
       this.drawLegacyRocks(ctx, frame.legacyRocks, bounds);
+    }
+    if (frame.cargoBoxes && frame.cargoBoxes.length > 0) {
+      for (let i = 0; i < frame.cargoBoxes.length; i++) {
+        const box = frame.cargoBoxes[i];
+        const pad = box.size * 1.5;
+        if (
+          box.x + pad < bounds.minX ||
+          box.x - pad > bounds.maxX ||
+          box.y + pad < bounds.minY ||
+          box.y - pad > bounds.maxY
+        ) {
+          continue;
+        }
+        drawCargoBox3D(ctx, box.x, box.y, box.size, box.color, frame.now, box.id);
+      }
     }
 
     // 9b. Discovered Resource Nodes, Wreckage Fields, Vortex Mines & Wormholes

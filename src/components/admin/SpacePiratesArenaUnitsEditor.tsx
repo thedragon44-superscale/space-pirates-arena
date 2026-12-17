@@ -25,13 +25,16 @@ import {
   MAX_SPA_UNIT_SIZE_PX,
   MIN_SPA_UNIT_SIZE_PX,
   SPAResource,
+  SPASquadDoctrine,
   SPUnitTemplateSummary,
   SPAUnitConfig,
   SPAUnitExtendedStats,
   SPA_AI_BEHAVIORS,
+  SPA_SQUAD_DOCTRINES,
   SPA_WEAPON_PAYLOAD_TYPES,
   adminDeleteSPAUnit,
   adminSaveSPAUnit,
+  defaultSPACompatibleDoctrines,
   defaultSPAUnitExtendedStats,
   getDefaultArenaUnitSizePx,
   resolveArenaUnitSizePx,
@@ -155,6 +158,7 @@ const UNIT_FIELD_TO_TAB: Record<string, UnitSubTab> = {
   'units.weightClass': 'identity',
   'units.unitSizePx': 'identity',
   'units.aiBehavior': 'identity',
+  'units.compatibleDoctrines': 'identity',
   'units.isHarvester': 'identity',
   'units.isCommandShip': 'identity',
   'units.unifiedVitals': 'identity',
@@ -305,6 +309,7 @@ const CORE_COMPARED_KEYS: readonly (keyof Omit<SPAUnitConfig, 'unitClass' | 'isB
   'cryoSlowFactor',
   'rallyAuraRadius',
   'isEnabled',
+  'compatibleDoctrines',
 ];
 
 const EXT_COMPARED_KEYS = Object.keys(
@@ -1376,6 +1381,7 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
       cryoSlowFactor: isCryo ? 0.45 : 0,
       rallyAuraRadius: isRepair ? 210 : 0,
       isEnabled: true,
+      compatibleDoctrines: defaultSPACompatibleDoctrines(false, isHarvester, isRepair ? 90 : 0),
       extendedStats: defaultSPAUnitExtendedStats(),
     };
 
@@ -2324,6 +2330,54 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
                           {activeAiMeta?.summary ||
                             "Space Pirate's Arena autonomous combat & movement protocol."}
                         </p>
+                      </StatGenericBox>
+
+                      <StatGenericBox
+                        fieldId="units.compatibleDoctrines"
+                        label="Compatible Squad Doctrines"
+                        labelClassName="text-cyan-300"
+                        isDirty={
+                          JSON.stringify(activeDraft.compatibleDoctrines ?? []) !==
+                          JSON.stringify(selectedUnit.compatibleDoctrines ?? [])
+                        }
+                        onRevert={() =>
+                          patchDraft(selectedUnit, {
+                            compatibleDoctrines: [...(selectedUnit.compatibleDoctrines ?? [])],
+                          })
+                        }
+                      >
+                        <div className="flex flex-wrap gap-1.5 pt-0.5">
+                          {SPA_SQUAD_DOCTRINES.map((doc) => {
+                            const current = activeDraft.compatibleDoctrines ?? [];
+                            const active = current.includes(doc.value);
+                            return (
+                              <button
+                                key={doc.value}
+                                type="button"
+                                disabled={selectedUnit.isBase}
+                                title={doc.summary}
+                                onClick={() => {
+                                  const next: SPASquadDoctrine[] = active
+                                    ? current.filter((d) => d !== doc.value)
+                                    : [...current, doc.value];
+                                  patchDraft(selectedUnit, { compatibleDoctrines: next });
+                                }}
+                                className={cn(
+                                  'inline-flex items-center gap-1.5 px-2 py-1 border font-mono text-[10px] uppercase transition-colors disabled:opacity-40',
+                                  active
+                                    ? 'bg-cyan-500/15 border-cyan-400/70 text-cyan-100'
+                                    : 'bg-slate-950/60 border-slate-700/70 text-slate-400 hover:border-slate-500'
+                                )}
+                              >
+                                <span
+                                  className="size-1.5 shrink-0"
+                                  style={{ backgroundColor: doc.dotColor }}
+                                />
+                                <span>{doc.label}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
                       </StatGenericBox>
 
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">

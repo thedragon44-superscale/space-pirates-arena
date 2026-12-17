@@ -115,8 +115,20 @@ bgmTrack(optionalEncoding?:any):string|Uint8Array|null {
   return offset ? this.bb!.__string(this.bb_pos + offset, optionalEncoding) : null;
 }
 
+ready():boolean {
+  const offset = this.bb!.__offset(this.bb_pos, 36);
+  return offset ? !!this.bb!.readInt8(this.bb_pos + offset) : false;
+}
+
+gameModeKey():string|null
+gameModeKey(optionalEncoding:flatbuffers.Encoding):string|Uint8Array|null
+gameModeKey(optionalEncoding?:any):string|Uint8Array|null {
+  const offset = this.bb!.__offset(this.bb_pos, 38);
+  return offset ? this.bb!.__string(this.bb_pos + offset, optionalEncoding) : null;
+}
+
 static startSPAClientAction(builder:flatbuffers.Builder) {
-  builder.startObject(16);
+  builder.startObject(18);
 }
 
 static addAction(builder:flatbuffers.Builder, action:ClientActionType) {
@@ -183,12 +195,20 @@ static addBgmTrack(builder:flatbuffers.Builder, bgmTrackOffset:flatbuffers.Offse
   builder.addFieldOffset(15, bgmTrackOffset, 0);
 }
 
+static addReady(builder:flatbuffers.Builder, ready:boolean) {
+  builder.addFieldInt8(16, +ready, +false);
+}
+
+static addGameModeKey(builder:flatbuffers.Builder, gameModeKeyOffset:flatbuffers.Offset) {
+  builder.addFieldOffset(17, gameModeKeyOffset, 0);
+}
+
 static endSPAClientAction(builder:flatbuffers.Builder):flatbuffers.Offset {
   const offset = builder.endObject();
   return offset;
 }
 
-static createSPAClientAction(builder:flatbuffers.Builder, action:ClientActionType, playerId:number, seatIndex:number, seatKind:SeatKind, aiDifficulty:AIDifficulty, aiPresetKeyOffset:flatbuffers.Offset, loadoutSlot:number, unitTypeOffset:flatbuffers.Offset, compId:number, mapId:number, aiCommanderId:number, characterId:number, skirmishMode:SkirmishMode, flagshipNavMode:FlagshipNavMode, ackTick:bigint, bgmTrackOffset:flatbuffers.Offset):flatbuffers.Offset {
+static createSPAClientAction(builder:flatbuffers.Builder, action:ClientActionType, playerId:number, seatIndex:number, seatKind:SeatKind, aiDifficulty:AIDifficulty, aiPresetKeyOffset:flatbuffers.Offset, loadoutSlot:number, unitTypeOffset:flatbuffers.Offset, compId:number, mapId:number, aiCommanderId:number, characterId:number, skirmishMode:SkirmishMode, flagshipNavMode:FlagshipNavMode, ackTick:bigint, bgmTrackOffset:flatbuffers.Offset, ready:boolean, gameModeKeyOffset:flatbuffers.Offset):flatbuffers.Offset {
   SPAClientAction.startSPAClientAction(builder);
   SPAClientAction.addAction(builder, action);
   SPAClientAction.addPlayerId(builder, playerId);
@@ -206,6 +226,8 @@ static createSPAClientAction(builder:flatbuffers.Builder, action:ClientActionTyp
   SPAClientAction.addFlagshipNavMode(builder, flagshipNavMode);
   SPAClientAction.addAckTick(builder, ackTick);
   SPAClientAction.addBgmTrack(builder, bgmTrackOffset);
+  SPAClientAction.addReady(builder, ready);
+  SPAClientAction.addGameModeKey(builder, gameModeKeyOffset);
   return SPAClientAction.endSPAClientAction(builder);
 }
 }

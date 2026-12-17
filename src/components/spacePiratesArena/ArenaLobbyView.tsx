@@ -52,8 +52,11 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
+import type { EnvObjectType } from '../../services/envService';
+import type { ActiveMapManifest, LoadoutConflictSummary } from '../common/FleetDockCard';
 import { ArenaDockingCard } from './ArenaDockingCard';
 import { ArenaMapModeCard, getMapModeCompatibility } from './ArenaMapModeCard';
+import { ArenaModePickerModal } from './ArenaModePickerModal';
 import { ArenaSeatRosterCard } from './ArenaSeatRosterCard';
 
 export interface ArenaLobbyViewProps {
@@ -84,12 +87,15 @@ export interface ArenaLobbyViewProps {
   ) => void;
   onSetMap?: (mapId: number) => void;
   onSetSkirmishMode?: (mode: SkirmishMode) => void;
+  onSetGameMode?: (modeKey: string) => void;
   onOpenMapPicker?: () => void;
   onOpenBgmPicker?: () => void;
   onOpenRules?: () => void;
   onOpenAdmin?: () => void;
   onCreateRoom?: (mode: 'pve' | 'pvp') => Promise<void>;
   onJoinRoom?: (roomId: string, mode: 'pve' | 'pvp') => void;
+  onSetReady?: (ready: boolean) => void;
+  onStartReadyTimer?: () => void;
   onStartMatch: () => void;
   onExitToMenu?: () => void;
 }
@@ -114,17 +120,30 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
   onLeaveSeat,
   onConfigureSeat,
   onSetSkirmishMode,
+  onSetGameMode,
   onOpenMapPicker,
   onOpenBgmPicker,
   onOpenRules,
   onCreateRoom,
   onJoinRoom,
+  onSetReady,
+  onStartReadyTimer,
   onStartMatch,
 }) => {
   const [roomBrowserOpen, setRoomBrowserOpen] = useState<boolean>(false);
+  const [modePickerOpen, setModePickerOpen] = useState<boolean>(false);
   const [openRooms, setOpenRooms] = useState<SPARoomSummary[]>([]);
   const [loadingRooms, setLoadingRooms] = useState<boolean>(false);
   const [roomBusy, setRoomBusy] = useState<boolean>(false);
+  const [loadoutConflict, setLoadoutConflict] = useState<LoadoutConflictSummary>({
+    hasConflict: false,
+    reason: null,
+  });
+  const [dockStatusMsg, setDockStatusMsg] = useState<{
+    kind: 'ok' | 'err';
+    text: string;
+    nonce: number;
+  } | null>(null);
 
   const audioMuted = useSettingsStore((s) => s.audioMuted);
   const matchDialogueEnabled = useSettingsStore((s) => s.matchDialogueEnabled);
@@ -152,15 +171,43 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
     [arenaMaps, hud.mapId]
   );
 
+  const activeMapManifest = useMemo<ActiveMapManifest>(() => {
+    const objSet = new Set<EnvObjectType>();
+    for (const p of selectedMap?.placements ?? []) {
+      if (p.blueprint?.objectType && p.blueprint.objectType !== 'command_base') {
+        objSet.add(p.blueprint.objectType);
+      }
+    }
+    const resSet = new Set<string>();
+    for (const r of selectedMap?.resourceProfile ?? []) {
+      if (r.resourceKey && r.spawnPercent > 0) {
+        resSet.add(r.resourceKey);
+      }
+    }
+    return {
+      objectTypes: Array.from(objSet).sort(),
+      resourceKeys: Array.from(resSet).sort(),
+    };
+  }, [selectedMap]);
+
   // Map-driven seat slots only
   const mapSeats = useMemo(
     () => hud.seats.filter((s) => Boolean(s) && s.anchorAvailable),
     [hud.seats]
   );
 
+  const activeGameMode = useMemo(() => {
+    const list = config.gameModes ?? [];
+    if (list.length === 0) return null;
+    const key =
+      hud.gameModeKey ||
+      (hud.skirmishMode === SkirmishMode.FlagshipBattle ? 'flagship_battle' : 'base_defense');
+    return list.find((m) => m.modeKey === key) || list[0];
+  }, [config.gameModes, hud.gameModeKey, hud.skirmishMode]);
+
   const mapCompat = useMemo(
-    () => getMapModeCompatibility(selectedMap, hud.skirmishMode),
-    [selectedMap, hud.skirmishMode]
+    () => getMapModeCompatibility(selectedMap, hud.skirmishMode, activeGameMode),
+    [selectedMap, hud.skirmishMode, activeGameMode]
   );
 
   const readySeatCount = mapSeats.filter(
@@ -169,20 +216,50 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
   const hasUnassignedAI = mapSeats.some(
     (s) => s.kind === SeatKind.AI && s.aiCommanderId <= 0
   );
-  const hasAnyHumanSeated = mapSeats.some(
+  const humanSeats = mapSeats.filter(
     (s) => s.occupied && s.kind === SeatKind.Human
   );
+  const hasAnyHumanSeated = humanSeats.length > 0;
+  const isMultiplayer = humanSeats.length >= 2;
+  const allHumansReady = humanSeats.every((s) => s.isReady);
+  const unreadyHumanCount = humanSeats.filter((s) => !s.isReady).length;
+  const myIsReady = Boolean(mySeat && mySeat.kind === SeatKind.Human && mySeat.isReady);
+  const readyCountdownSec = hud.readyCountdownSec || 0;
   const isAllBotLobby = !hasAnyHumanSeated && readySeatCount > 0;
   const canManageSeats = isHost || !hasAnyHumanSeated;
   const activeBgmTrack = hud.bgmTrack || config.ruleset.bgmTrack || BGM_TRACK_DEFAULT;
   const activeBgmLabel = getBgmTrackLabel(activeBgmTrack, BGM_TRACK_DEFAULT);
   const minPlayers = Math.max(1, config.ruleset.minPlayersToStart || 2);
 
+  const handleToggleReady = useCallback(() => {
+    if (!mySeat || !onSetReady) return;
+    if (!myIsReady && loadoutConflict.hasConflict) {
+      setDockStatusMsg({
+        kind: 'err',
+        text: loadoutConflict.reason || 'Resolve glowing red squad conflicts before readying up.',
+        nonce: Date.now(),
+      });
+      return;
+    }
+    onSetReady(!myIsReady);
+  }, [mySeat, myIsReady, loadoutConflict, onSetReady]);
+
   const canStart =
     canManageSeats &&
     mapCompat.compatible &&
     !hasUnassignedAI &&
     readySeatCount >= minPlayers &&
+    allHumansReady &&
+    status === 'connected';
+
+  const canStartReadyTimer =
+    isMultiplayer &&
+    canManageSeats &&
+    mapCompat.compatible &&
+    !hasUnassignedAI &&
+    readySeatCount >= minPlayers &&
+    !allHumansReady &&
+    readyCountdownSec === 0 &&
     status === 'connected';
 
   const startBlockers = useMemo<string[]>(() => {
@@ -196,8 +273,30 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
         `Need at least ${minPlayers} ready Soldiers (${readySeatCount}/${minPlayers})`
       );
     }
+    if (mySeat && !myIsReady && loadoutConflict.hasConflict && loadoutConflict.reason) {
+      reasons.push(loadoutConflict.reason);
+    } else if (!allHumansReady) {
+      reasons.push(
+        isMultiplayer
+          ? `Waiting on ${unreadyHumanCount} player${unreadyHumanCount > 1 ? 's' : ''} to ready up`
+          : 'Click Ready before launching'
+      );
+    }
     return reasons;
-  }, [status, canManageSeats, mapCompat, hasUnassignedAI, readySeatCount, minPlayers]);
+  }, [
+    status,
+    canManageSeats,
+    mapCompat,
+    hasUnassignedAI,
+    readySeatCount,
+    minPlayers,
+    mySeat,
+    myIsReady,
+    loadoutConflict,
+    allHumansReady,
+    isMultiplayer,
+    unreadyHumanCount,
+  ]);
 
   const isMapIncompatBlocker = Boolean(selectedMap && !mapCompat.compatible);
   const launchLabel = !canManageSeats
@@ -388,9 +487,11 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
               <ArenaMapModeCard
                 selectedMap={selectedMap}
                 skirmishMode={hud.skirmishMode}
+                activeGameMode={activeGameMode}
                 mapSeatCount={mapSeats.length}
                 canManageSeats={canManageSeats}
                 onSetSkirmishMode={onSetSkirmishMode}
+                onOpenModePicker={() => setModePickerOpen(true)}
                 onOpenMapPicker={onOpenMapPicker}
               />
 
@@ -416,6 +517,9 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
                 selectedSlot={selectedLoadoutSlot}
                 onSelectSlot={onSelectLoadoutSlot}
                 onSaved={onLoadoutSaved}
+                activeMapManifest={activeMapManifest}
+                onConflictChange={setLoadoutConflict}
+                externalStatus={dockStatusMsg}
               />
             </div>
           </div>
@@ -519,29 +623,94 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
             )}
           </div>
 
-          {/* Right Zone: Primary Molten Launch CTA */}
-          <div className="shrink-0">
-            {!canStart && startBlockers.length > 0 ? (
-              <Tooltip>
-                <TooltipTrigger render={<span className="inline-flex" />}>
-                  {launchButton}
-                </TooltipTrigger>
-                <TooltipContent side="top" className="max-w-xs p-2.5 font-mono text-[10px]">
-                  <div className="text-[9px] uppercase tracking-wider text-amber-300 mb-1">
-                    Cannot Launch Yet
-                  </div>
-                  <ul className="flex flex-col gap-1 list-disc pl-3.5 text-slate-200">
-                    {startBlockers.map((reason, i) => (
-                      <li key={i}>{reason}</li>
-                    ))}
-                  </ul>
-                </TooltipContent>
-              </Tooltip>
-            ) : (
-              launchButton
+          {/* Right Zone: Ready Toggle, Multiplayer Ready Up! Timer, & Primary Launch CTA */}
+          <div className="shrink-0 flex items-center gap-2">
+            {isMultiplayer && readyCountdownSec > 0 && (
+              <TelemetryWell
+                tone="amber"
+                compact
+                contentClassName="h-9 px-3 py-0 flex items-center gap-1.5 text-xs font-mono font-extrabold text-[var(--spa-amber-hot)]"
+              >
+                <span>STARTING IN {readyCountdownSec}s</span>
+              </TelemetryWell>
+            )}
+
+            {mySeat && mySeat.kind === SeatKind.Human && onSetReady && (
+              <ChamferButton
+                type="button"
+                variant={myIsReady ? 'telemetry' : 'primary'}
+                size="md"
+                onClick={handleToggleReady}
+                className={
+                  myIsReady
+                    ? 'shrink-0 border-emerald-400/70 text-emerald-300'
+                    : loadoutConflict.hasConflict
+                      ? 'shrink-0 opacity-75 border-red-400'
+                      : 'shrink-0'
+                }
+              >
+                {myIsReady ? 'Ready ✓' : 'Ready'}
+              </ChamferButton>
+            )}
+
+            {isMultiplayer && canManageSeats && !allHumansReady && readyCountdownSec === 0 && onStartReadyTimer && (
+              <ChamferButton
+                type="button"
+                variant="primary"
+                size="md"
+                disabled={!canStartReadyTimer}
+                onClick={() => onStartReadyTimer()}
+                className="shrink-0"
+              >
+                Ready Up!
+              </ChamferButton>
+            )}
+
+            {(!isMultiplayer || allHumansReady || !canManageSeats) && (
+              !canStart && startBlockers.length > 0 ? (
+                <Tooltip>
+                  <TooltipTrigger render={<span className="inline-flex" />}>
+                    {launchButton}
+                  </TooltipTrigger>
+                  <TooltipContent side="top" className="max-w-xs p-2.5 font-mono text-[10px]">
+                    <div className="text-[9px] uppercase tracking-wider text-amber-300 mb-1">
+                      Cannot Launch Yet
+                    </div>
+                    <ul className="flex flex-col gap-1 list-disc pl-3.5 text-slate-200">
+                      {startBlockers.map((reason, i) => (
+                        <li key={i}>{reason}</li>
+                      ))}
+                    </ul>
+                  </TooltipContent>
+                </Tooltip>
+              ) : (
+                launchButton
+              )
             )}
           </div>
         </footer>
+
+        {/* Data-Driven Arena Mode Picker Modal */}
+        <ArenaModePickerModal
+          open={modePickerOpen}
+          onOpenChange={setModePickerOpen}
+          gameModes={config.gameModes ?? []}
+          activeModeKey={activeGameMode?.modeKey ?? hud.gameModeKey ?? 'base_defense'}
+          ruleset={config.ruleset}
+          selectedMap={selectedMap}
+          arenaMaps={arenaMaps}
+          onSelectMode={(modeKey) => {
+            if (onSetGameMode) {
+              onSetGameMode(modeKey);
+            } else if (onSetSkirmishMode) {
+              onSetSkirmishMode(
+                modeKey === 'flagship_battle'
+                  ? SkirmishMode.FlagshipBattle
+                  : SkirmishMode.BaseDefense
+              );
+            }
+          }}
+        />
 
         {/* PvE / PvP Room Browser (<Dialog>) */}
         <Dialog open={roomBrowserOpen} onOpenChange={setRoomBrowserOpen}>

@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Cargo Box">
+  <defs>
+    <linearGradient id="topFace" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#86efac"/>
+      <stop offset="100%" stop-color="#22c55e"/>
+    </linearGradient>
+    <linearGradient id="leftFace" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#16a34a"/>
+      <stop offset="100%" stop-color="#14532d"/>
+    </linearGradient>
+    <linearGradient id="rightFace" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#15803d"/>
+      <stop offset="100%" stop-color="#052e16"/>
+    </linearGradient>
+  </defs>
+  <!-- Top isometric face -->
+  <polygon points="32,8 56,21 32,34 8,21" fill="url(#topFace)" stroke="#dcfce7" stroke-width="1.4" stroke-linejoin="round"/>
+  <!-- Left isometric face -->
+  <polygon points="8,21 32,34 32,56 8,43" fill="url(#leftFace)" stroke="#052e16" stroke-width="1.4" stroke-linejoin="round"/>
+  <!-- Right isometric face -->
+  <polygon points="56,21 32,34 32,56 56,43" fill="url(#rightFace)" stroke="#052e16" stroke-width="1.4" stroke-linejoin="round"/>
+  <!-- Structural containment straps & highlight recess -->
+  <polygon points="32,14 46,21 32,28 18,21" fill="none" stroke="#f0fdf4" stroke-opacity="0.7" stroke-width="1.1"/>
+  <line x1="20" y1="27.5" x2="20" y2="49.5" stroke="#bbf7d0" stroke-opacity="0.45" stroke-width="1.5"/>
+  <line x1="44" y1="27.5" x2="44" y2="49.5" stroke="#bbf7d0" stroke-opacity="0.35" stroke-width="1.5"/>
+  <line x1="32" y1="34" x2="32" y2="56" stroke="#86efac" stroke-opacity="0.7" stroke-width="1.4"/>
+</svg>

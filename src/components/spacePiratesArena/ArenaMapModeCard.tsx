@@ -1,9 +1,11 @@
 // src/components/spacePiratesArena/ArenaMapModeCard.tsx
 // Unified Skirmish Mode selector & Scale-Model Arena Map Banner card for ArenaLobbyView.
 import React from 'react';
-import { AlertTriangle, Info, Map as MapIcon } from 'lucide-react';
+import { AlertTriangle, ChevronRight, Info, Map as MapIcon } from 'lucide-react';
 import { SkirmishMode } from '../../parsers/spacePiratesArenaCodec';
 import type { MapDefinition } from '../../services/mapService';
+import type { SPAGameMode } from '../../services/spaService';
+import { isMapCompatibleWithGameMode } from './ArenaModePickerModal';
 import { cn } from '@/lib/utils';
 import { ChamferButton, TacticalFrame } from '@/components/ui/tactical';
 import {
@@ -29,7 +31,7 @@ export const SKIRMISH_MODE_OPTIONS: readonly SkirmishModeOption[] = [
     label: 'Base Defense',
     dotColor: '#00e5ff',
     description:
-      'Stationary Command Bases at each map anchor. Requires a map with Base Anchors.',
+      'Command Base (health = held resource) + mobile Flagship. Harvesters deliver to Base; losing your Flagship locks deploys and rallies survivors to defend.',
   },
   {
     value: SkirmishMode.FlagshipBattle,
@@ -46,8 +48,12 @@ export interface MapModeCompatibility {
 
 export function getMapModeCompatibility(
   map: MapDefinition | null,
-  mode: SkirmishMode
+  mode: SkirmishMode,
+  activeGameMode?: SPAGameMode | null
 ): MapModeCompatibility {
+  if (activeGameMode) {
+    return isMapCompatibleWithGameMode(map, activeGameMode);
+  }
   if (!map) {
     return { compatible: false, reason: 'Choose an Arena map' };
   }
@@ -63,24 +69,31 @@ export function getMapModeCompatibility(
 export interface ArenaMapModeCardProps {
   selectedMap: MapDefinition | null;
   skirmishMode: SkirmishMode;
+  activeGameMode?: SPAGameMode | null;
   mapSeatCount: number;
   canManageSeats: boolean;
   onSetSkirmishMode?: (mode: SkirmishMode) => void;
+  onOpenModePicker?: () => void;
   onOpenMapPicker?: () => void;
 }
 
 export const ArenaMapModeCard: React.FC<ArenaMapModeCardProps> = React.memo(({
   selectedMap,
   skirmishMode,
+  activeGameMode,
   mapSeatCount,
   canManageSeats,
   onSetSkirmishMode,
+  onOpenModePicker,
   onOpenMapPicker,
 }) => {
   const activeModeOpt =
     SKIRMISH_MODE_OPTIONS.find((o) => o.value === skirmishMode) ||
     SKIRMISH_MODE_OPTIONS[0];
-  const compat = getMapModeCompatibility(selectedMap, skirmishMode);
+  const modeLabel = activeGameMode?.displayName || activeModeOpt.label;
+  const modeDesc = activeGameMode?.description || activeModeOpt.description;
+  const modeColor = activeGameMode?.accentColor || activeModeOpt.dotColor;
+  const compat = getMapModeCompatibility(selectedMap, skirmishMode, activeGameMode);
   const isIncompatibleMap = Boolean(selectedMap && !compat.compatible);
 
   const seatCount =
@@ -92,7 +105,7 @@ export const ArenaMapModeCard: React.FC<ArenaMapModeCardProps> = React.memo(({
   const hasResourceDots = Boolean(
     selectedMap?.resourceProfile?.some((r) => r.spawnPercent > 0)
   );
-  const modeDisabled = !canManageSeats || !onSetSkirmishMode;
+  const modeDisabled = !canManageSeats || (!onOpenModePicker && !onSetSkirmishMode);
 
   return (
     <TacticalFrame
@@ -101,18 +114,18 @@ export const ArenaMapModeCard: React.FC<ArenaMapModeCardProps> = React.memo(({
       accent={isIncompatibleMap ? 'magenta' : 'cyan'}
       contentClassName="p-3 gap-2.5"
     >
-      {/* Top Control Strip: Mechanical Interlocking Skirmish Mode Toggles */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      {/* Top Control Strip: Clickable "Arena Mode" Card opening Mode Picker Modal */}
+      <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 min-w-0">
           <span className="text-[10px] font-mono uppercase tracking-[0.16em] text-[var(--spa-text-secondary)] whitespace-nowrap">
-            Skirmish Mode
+            Arena Mode
           </span>
           <Tooltip>
             <TooltipTrigger
               render={
                 <span
                   tabIndex={0}
-                  aria-label={`${activeModeOpt.label} mode rules`}
+                  aria-label={`${modeLabel} mode rules`}
                   className="inline-flex items-center justify-center text-[var(--spa-text-muted)] hover:text-[var(--spa-cyan)] spa-snap cursor-help"
                 />
               }
@@ -121,50 +134,48 @@ export const ArenaMapModeCard: React.FC<ArenaMapModeCardProps> = React.memo(({
             </TooltipTrigger>
             <TooltipContent side="top" className="max-w-64 font-mono text-[10px] leading-relaxed">
               <div className="font-display text-xs font-bold uppercase text-white mb-0.5">
-                {activeModeOpt.label}
+                {modeLabel}
               </div>
               <p className="font-sans text-[11px] text-slate-300">
-                {activeModeOpt.description}
+                {modeDesc}
               </p>
             </TooltipContent>
           </Tooltip>
         </div>
 
-        <div
-          role="radiogroup"
-          aria-label="Skirmish Mode"
-          className="inline-flex items-center gap-1 p-0.5 spa-surface-well spa-chamfer-sm"
+        <button
+          type="button"
+          aria-label={`Arena Mode: ${modeLabel}`}
+          disabled={modeDisabled}
+          onClick={() => {
+            if (onOpenModePicker) {
+              onOpenModePicker();
+            } else if (onSetSkirmishMode) {
+              onSetSkirmishMode(
+                skirmishMode === SkirmishMode.BaseDefense
+                  ? SkirmishMode.FlagshipBattle
+                  : SkirmishMode.BaseDefense
+              );
+            }
+          }}
+          className={cn(
+            'h-7 px-2.5 inline-flex items-center gap-2 spa-chamfer-sm spa-surface-well border font-display text-[10px] font-bold uppercase tracking-[0.09em] spa-snap min-w-0',
+            modeDisabled
+              ? 'opacity-70 border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] cursor-not-allowed'
+              : 'border-[var(--spa-border-cyan)] text-[var(--spa-text-primary)] hover:border-[var(--spa-cyan)] hover:bg-[#0b162b] cursor-pointer'
+          )}
         >
-          {SKIRMISH_MODE_OPTIONS.map((opt) => {
-            const isActive = activeModeOpt.value === opt.value;
-            const isAmber = opt.value === SkirmishMode.FlagshipBattle;
-            return (
-              <button
-                key={opt.value}
-                type="button"
-                role="radio"
-                aria-checked={isActive}
-                disabled={modeDisabled}
-                onClick={() => onSetSkirmishMode?.(opt.value)}
-                className={cn(
-                  'relative h-6 px-2.5 inline-flex items-center gap-1.5 spa-chamfer-sm font-display text-[10px] font-bold uppercase tracking-[0.09em] border spa-snap',
-                  modeDisabled ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer',
-                  isActive
-                    ? isAmber
-                      ? 'bg-[var(--spa-amber-dim)] border-[var(--spa-amber)] text-[var(--spa-amber-hot)]'
-                      : 'bg-[var(--spa-cyan-dim)] border-[var(--spa-cyan)] text-[var(--spa-cyan)]'
-                    : 'bg-transparent border-transparent text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)] hover:bg-[rgba(16,23,38,0.8)]'
-                )}
-              >
-                <span
-                  className="size-1.5 shrink-0"
-                  style={{ backgroundColor: opt.dotColor }}
-                />
-                <span className="whitespace-nowrap">{opt.label}</span>
-              </button>
-            );
-          })}
-        </div>
+          <span className="size-2 shrink-0" style={{ backgroundColor: modeColor }} />
+          <span className="truncate max-w-[140px]">{modeLabel}</span>
+          {activeGameMode && (
+            <span className="hidden sm:inline px-1 py-0.5 bg-black/50 border border-white/10 font-mono text-[8px] text-slate-300 shrink-0">
+              {activeGameMode.minSeats}–{activeGameMode.maxSeats}P
+            </span>
+          )}
+          {!modeDisabled && (
+            <ChevronRight className="size-3 shrink-0 text-[var(--spa-cyan)]" />
+          )}
+        </button>
       </div>
 
       {/* Active Map Scale-Model Banner (Locked h-32 Geometry) */}

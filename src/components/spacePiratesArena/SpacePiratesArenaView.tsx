@@ -228,9 +228,12 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
     configureSeat,
     setMap,
     setSkirmishMode,
+    setGameMode,
     setBgmTrack,
     setFlagshipNav,
     selectLoadout,
+    setReady,
+    startReadyTimer,
     startMatch,
     resetMatch,
     rematch,
@@ -682,12 +685,15 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
           onConfigureSeat={configureSeat}
           onSetMap={handleSetMap}
           onSetSkirmishMode={setSkirmishMode}
+          onSetGameMode={setGameMode}
           onOpenMapPicker={handleOpenMapPicker}
           onOpenBgmPicker={handleOpenBgmPicker}
           onOpenRules={handleOpenRules}
           onOpenAdmin={onOpenAdmin}
           onCreateRoom={handleCreateRoom}
           onJoinRoom={handleJoinExistingRoom}
+          onSetReady={setReady}
+          onStartReadyTimer={startReadyTimer}
           onStartMatch={handleStartMatch}
           onExitToMenu={handleExitLobbyToMenu}
         />

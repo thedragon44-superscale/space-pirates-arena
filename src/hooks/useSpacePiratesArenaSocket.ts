@@ -31,9 +31,12 @@ import {
   encodeSPASelectLoadout,
   encodeSPASetBgmTrack,
   encodeSPASetFlagshipNav,
+  encodeSPASetGameMode,
   encodeSPASetMap,
+  encodeSPASetReady,
   encodeSPASetSkirmishMode,
   encodeSPAStartMatch,
+  encodeSPAStartReadyTimer,
   encodeSPASyncAck,
 } from '../parsers/spacePiratesArenaCodec';
 
@@ -61,6 +64,8 @@ export interface SPAHudState {
   campaignMissionId: number;
   skirmishMode: SkirmishMode;
   bgmTrack: string;
+  readyCountdownSec: number;
+  gameModeKey: string;
   seats: SPASeatSnapshot[];
 }
 
@@ -86,6 +91,8 @@ const INITIAL_HUD: SPAHudState = {
   campaignMissionId: 0,
   skirmishMode: SkirmishMode.BaseDefense,
   bgmTrack: '',
+  readyCountdownSec: 0,
+  gameModeKey: 'base_defense',
   seats: [],
 };
 
@@ -116,7 +123,8 @@ function seatsChangedStructurally(
       a.seriesWins !== b.seriesWins ||
       a.anchorAvailable !== b.anchorAvailable ||
       a.baseVisualPreset !== b.baseVisualPreset ||
-      a.flagshipNavMode !== b.flagshipNavMode
+      a.flagshipNavMode !== b.flagshipNavMode ||
+      a.isReady !== b.isReady
     ) {
       return true;
     }
@@ -168,9 +176,12 @@ export interface UseSpacePiratesArenaSocketResult {
   ) => void;
   setMap: (mapId: number) => void;
   setSkirmishMode: (mode: SkirmishMode) => void;
+  setGameMode: (modeKey: string) => void;
   setBgmTrack: (track: string) => void;
   setFlagshipNav: (mode: FlagshipNavMode) => void;
   selectLoadout: (loadoutSlot: number) => void;
+  setReady: (ready: boolean) => void;
+  startReadyTimer: () => void;
   startMatch: () => void;
   resetMatch: () => void;
   rematch: () => void;
@@ -243,7 +254,9 @@ export function useSpacePiratesArenaSocket(
         prev.winnerSeatIndex !== decoded.winnerSeatIndex ||
         prev.mapId !== decoded.mapId ||
         prev.skirmishMode !== decoded.skirmishMode ||
+        prev.gameModeKey !== decoded.gameModeKey ||
         prev.bgmTrack !== decoded.bgmTrack ||
+        prev.readyCountdownSec !== decoded.readyCountdownSec ||
         prev.hostSeatIndex !== decoded.hostSeatIndex ||
         prev.roundNumber !== decoded.roundNumber ||
         prev.campaignMissionId !== decoded.campaignMissionId ||
@@ -292,6 +305,8 @@ export function useSpacePiratesArenaSocket(
         campaignMissionId: decoded.campaignMissionId,
         skirmishMode: decoded.skirmishMode,
         bgmTrack: decoded.bgmTrack,
+        readyCountdownSec: decoded.readyCountdownSec,
+        gameModeKey: decoded.gameModeKey,
         seats: decoded.seats,
       };
       lastHudSyncMsRef.current = now;
@@ -345,7 +360,9 @@ export function useSpacePiratesArenaSocket(
       prev.winnerSeatIndex !== decoded.winnerSeatIndex ||
       prev.mapId !== decoded.mapId ||
       prev.skirmishMode !== decoded.skirmishMode ||
+      prev.gameModeKey !== decoded.gameModeKey ||
       prev.bgmTrack !== decoded.bgmTrack ||
+      prev.readyCountdownSec !== decoded.readyCountdownSec ||
       prev.hostSeatIndex !== decoded.hostSeatIndex ||
       prev.roundNumber !== decoded.roundNumber ||
       (decoded.phase === MatchPhase.Countdown &&
@@ -635,6 +652,13 @@ export function useSpacePiratesArenaSocket(
     [sendBinary]
   );
 
+  const setGameMode = useCallback(
+    (modeKey: string) => {
+      sendBinary(encodeSPASetGameMode(modeKey));
+    },
+    [sendBinary]
+  );
+
   const setFlagshipNav = useCallback(
     (mode: FlagshipNavMode) => {
       sendBinary(encodeSPASetFlagshipNav(mode));
@@ -648,6 +672,17 @@ export function useSpacePiratesArenaSocket(
     },
     [sendBinary]
   );
+
+  const setReady = useCallback(
+    (ready: boolean) => {
+      sendBinary(encodeSPASetReady(ready));
+    },
+    [sendBinary]
+  );
+
+  const startReadyTimer = useCallback(() => {
+    sendBinary(encodeSPAStartReadyTimer());
+  }, [sendBinary]);
 
   const startMatch = useCallback(() => {
     sendBinary(encodeSPAStartMatch());
@@ -711,9 +746,12 @@ export function useSpacePiratesArenaSocket(
     configureSeat,
     setMap,
     setSkirmishMode,
+    setGameMode,
     setBgmTrack,
     setFlagshipNav,
     selectLoadout,
+    setReady,
+    startReadyTimer,
     startMatch,
     resetMatch,
     rematch,

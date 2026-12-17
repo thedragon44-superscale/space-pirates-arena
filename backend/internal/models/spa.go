@@ -26,6 +26,11 @@ type SPATuningConfig struct {
 	TacticianIntervalMult     float64 `json:"tacticianIntervalMult"`
 	CorsairIntervalMult       float64 `json:"corsairIntervalMult"`
 	BroadcastHz               int     `json:"broadcastHz"`
+	HealingRebindRange        float64 `json:"healingRebindRange"`
+	MultiplayerReadyTimerSec  int     `json:"multiplayerReadyTimerSec"`
+	BaseRaidDamagePerDrop     float64 `json:"baseRaidDamagePerDrop"`
+	BaseRaidCargoValue        int32   `json:"baseRaidCargoValue"`
+	CargoBoxColorHex          string  `json:"cargoBoxColorHex"`
 }
 
 func DefaultSPATuningConfig() SPATuningConfig {
@@ -48,6 +53,11 @@ func DefaultSPATuningConfig() SPATuningConfig {
 		TacticianIntervalMult:     1.0,
 		CorsairIntervalMult:       0.72,
 		BroadcastHz:               30,
+		HealingRebindRange:        650.0,
+		MultiplayerReadyTimerSec:  45,
+		BaseRaidDamagePerDrop:     1500.0,
+		BaseRaidCargoValue:        250,
+		CargoBoxColorHex:          "#22c55e",
 	}
 }
 
@@ -118,7 +128,52 @@ func NormalizeSPATuningConfig(t SPATuningConfig) SPATuningConfig {
 	} else if t.BroadcastHz > 30 {
 		t.BroadcastHz = 30
 	}
+	if t.HealingRebindRange <= 0 {
+		t.HealingRebindRange = def.HealingRebindRange
+	} else if t.HealingRebindRange < 100 {
+		t.HealingRebindRange = 100
+	} else if t.HealingRebindRange > 3000 {
+		t.HealingRebindRange = 3000
+	}
+	if t.MultiplayerReadyTimerSec <= 0 {
+		t.MultiplayerReadyTimerSec = def.MultiplayerReadyTimerSec
+	} else if t.MultiplayerReadyTimerSec < 5 {
+		t.MultiplayerReadyTimerSec = 5
+	} else if t.MultiplayerReadyTimerSec > 300 {
+		t.MultiplayerReadyTimerSec = 300
+	}
+	if t.BaseRaidDamagePerDrop <= 0 {
+		t.BaseRaidDamagePerDrop = def.BaseRaidDamagePerDrop
+	} else if t.BaseRaidDamagePerDrop < 100 {
+		t.BaseRaidDamagePerDrop = 100
+	} else if t.BaseRaidDamagePerDrop > 50000 {
+		t.BaseRaidDamagePerDrop = 50000
+	}
+	if t.BaseRaidCargoValue <= 0 {
+		t.BaseRaidCargoValue = def.BaseRaidCargoValue
+	} else if t.BaseRaidCargoValue < 10 {
+		t.BaseRaidCargoValue = 10
+	} else if t.BaseRaidCargoValue > 50000 {
+		t.BaseRaidCargoValue = 50000
+	}
+	t.CargoBoxColorHex = NormalizeHexColor(t.CargoBoxColorHex, def.CargoBoxColorHex)
 	return t
+}
+
+// NormalizeHexColor validates a #RRGGBB hex string, returning fallback when invalid.
+func NormalizeHexColor(raw, fallback string) string {
+	s := strings.TrimSpace(raw)
+	if len(s) != 7 || s[0] != '#' {
+		return fallback
+	}
+	for i := 1; i < 7; i++ {
+		c := s[i]
+		isHex := (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
+		if !isHex {
+			return fallback
+		}
+	}
+	return strings.ToLower(s)
 }
 
 // NormalizeSPABgmTrack trims and validates a stored or host-selected BGM track key.
@@ -558,17 +613,19 @@ type SPAUnitConfig struct {
 	CryoSlowFactor      float64              `json:"cryoSlowFactor"`
 	RallyAuraRadius     float64              `json:"rallyAuraRadius"`
 	IsEnabled           bool                 `json:"isEnabled"`
+	CompatibleDoctrines []string             `json:"compatibleDoctrines"`
 	ExtendedStats       SPAUnitExtendedStats `json:"extendedStats"`
 }
 
 // SPASquadComp defines one deployable Squad Comp inside an Arena Loadout (slots 1..8).
 type SPASquadComp struct {
-	ID         int      `json:"id"`
-	Name       string   `json:"name"`
-	Formation  string   `json:"formation"`
-	Doctrine   string   `json:"doctrine"`
-	LeaderSlot int      `json:"leaderSlot"`
-	Units      []string `json:"units"`
+	ID                int      `json:"id"`
+	Name              string   `json:"name"`
+	Formation         string   `json:"formation"`
+	Doctrine          string   `json:"doctrine"`
+	DoctrineTargetRef *string  `json:"doctrineTargetRef,omitempty"`
+	LeaderSlot        int      `json:"leaderSlot"`
+	Units             []string `json:"units"`
 }
 
 // IsValidSPASquadFormation is the single backend validation source of truth for tactical squad formations.
@@ -582,17 +639,115 @@ func IsValidSPASquadFormation(formation string) bool {
 	}
 }
 
-// IsValidSPASquadDoctrine is the single backend validation source of truth for deployable squad doctrines.
+// IsValidSPASquadDoctrine is the single backend validation source of truth for the 8 map-driven squad doctrines.
 func IsValidSPASquadDoctrine(doctrine string) bool {
 	switch doctrine {
-	case "skirmish_seek", "raid_harvesters", "escort_harvesters", "assault_base",
-		"harvester_gather_return", "aegis_repair", "defend_flagship",
-		"escort_interceptor", "harvester_hunter", "standoff_sniper",
-		"cryo_support", "heavy_bounty_striker", "battalion_anchor", "nearest_threat":
+	case "resource_hunter", "cargo_hunter", "harvesting_loop", "flagship",
+		"structure_hunter", "nearest_threat", "harvester_escort", "healing_loop":
 		return true
 	default:
 		return false
 	}
+}
+
+// NormalizeSPASquadDoctrine converts legacy doctrine strings into one of the 8 map-driven doctrines
+// and sanitizes doctrineTargetRef for that doctrine's contract.
+func NormalizeSPASquadDoctrine(doctrine string, targetRef *string) (string, *string) {
+	strPtr := func(s string) *string {
+		v := s
+		return &v
+	}
+	cleanRef := ""
+	if targetRef != nil {
+		cleanRef = strings.TrimSpace(*targetRef)
+	}
+
+	switch strings.TrimSpace(doctrine) {
+	case "resource_hunter", "structure_hunter", "harvester_escort":
+		if cleanRef == "" {
+			return strings.TrimSpace(doctrine), nil
+		}
+		return strings.TrimSpace(doctrine), strPtr(cleanRef)
+	case "cargo_hunter", "harvesting_loop", "nearest_threat":
+		return strings.TrimSpace(doctrine), nil
+	case "flagship":
+		if cleanRef == "ally" || cleanRef == "enemy" {
+			return "flagship", strPtr(cleanRef)
+		}
+		return "flagship", strPtr("enemy")
+	case "healing_loop":
+		if len(cleanRef) == 1 && cleanRef[0] >= '1' && cleanRef[0] <= '8' {
+			return "healing_loop", strPtr(cleanRef)
+		}
+		return "healing_loop", nil
+	// Legacy doctrine migrations
+	case "raid_harvesters", "harvester_hunter":
+		return "cargo_hunter", nil
+	case "harvester_gather_return":
+		return "harvesting_loop", nil
+	case "escort_harvesters", "escort_interceptor":
+		return "harvester_escort", nil
+	case "defend_flagship":
+		return "flagship", strPtr("ally")
+	case "assault_base":
+		return "flagship", strPtr("enemy")
+	case "aegis_repair":
+		return "healing_loop", nil
+	default:
+		return "nearest_threat", nil
+	}
+}
+
+// DefaultSPACompatibleDoctrines returns the initial data-driven doctrine compatibility list for a unit blueprint.
+func DefaultSPACompatibleDoctrines(isBase, isHarvester bool, healRatePerSec float64) []string {
+	if isBase {
+		return []string{}
+	}
+	if isHarvester {
+		return []string{"harvesting_loop"}
+	}
+	if healRatePerSec > 0 {
+		return []string{"healing_loop", "flagship", "harvester_escort"}
+	}
+	return []string{"resource_hunter", "cargo_hunter", "flagship", "structure_hunter", "nearest_threat", "harvester_escort"}
+}
+
+// NormalizeSPACompatibleDoctrines deduplicates and validates a unit's compatible doctrines.
+// A nil slice receives DefaultSPACompatibleDoctrines; an explicit empty slice is preserved for Admin overrides.
+func NormalizeSPACompatibleDoctrines(raw []string, isBase, isHarvester bool, healRatePerSec float64) []string {
+	if isBase {
+		return []string{}
+	}
+	if raw == nil {
+		return DefaultSPACompatibleDoctrines(isBase, isHarvester, healRatePerSec)
+	}
+	out := make([]string, 0, len(raw))
+	seen := make(map[string]bool, len(raw))
+	for _, d := range raw {
+		d = strings.TrimSpace(d)
+		if IsValidSPASquadDoctrine(d) && !seen[d] {
+			seen[d] = true
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+// IsUnitCompatibleWithDoctrine reports whether a unit blueprint is compatible with a given squad doctrine.
+func IsUnitCompatibleWithDoctrine(u SPAUnitConfig, doctrine string) bool {
+	if u.IsBase || !IsValidSPASquadDoctrine(doctrine) {
+		return false
+	}
+	list := u.CompatibleDoctrines
+	if list == nil {
+		list = DefaultSPACompatibleDoctrines(u.IsBase, u.IsHarvester, u.HealRatePerSec)
+	}
+	for _, d := range list {
+		if d == doctrine {
+			return true
+		}
+	}
+	return false
 }
 
 // SPABattalionComp defines one deployable Battalion Comp inside an Arena Loadout (slots 1..2).
@@ -629,11 +784,225 @@ type SPAAIPreset struct {
 }
 
 // SPAConfigSnapshot is an immutable config snapshot frozen onto each live Arena room at creation time.
+// SPAGameModeRules stores data-driven per-mode simulation & economy rules (0 = inherit active ruleset).
+type SPAGameModeRules struct {
+	SpawnBase                bool    `json:"spawnBase"`
+	SpawnFlagship            bool    `json:"spawnFlagship"`
+	ResourceHolder           string  `json:"resourceHolder"`          // "base" | "flagship"
+	HarvesterDeliveryTarget  string  `json:"harvesterDeliveryTarget"` // "base" | "flagship"
+	BaseHealthIsResource     bool    `json:"baseHealthIsResource"`
+	FlagshipLossLocksDeploy  bool    `json:"flagshipLossLocksDeploy"`
+	FlagshipLossDefersToBase bool    `json:"flagshipLossDefersToBase"`
+	BaseRaidDamagePerDrop    float64 `json:"baseRaidDamagePerDrop"` // 0 = inherit tuning
+	BaseRaidCargoValue       int32   `json:"baseRaidCargoValue"`    // 0 = inherit tuning
+	CargoBoxColorHex         string  `json:"cargoBoxColorHex"`      // empty = inherit tuning
+	StartingResource         int32   `json:"startingResource"`      // 0 = inherit ruleset
+	MaxResourceMeter         int32   `json:"maxResourceMeter"`      // 0 = inherit ruleset
+	MaxActiveUnitsPerSeat    int     `json:"maxActiveUnitsPerSeat"` // 0 = inherit ruleset
+	MatchTimeLimitSec        int     `json:"matchTimeLimitSec"`     // < 0 = inherit ruleset, 0 = unlimited
+	TiebreakerMode           string  `json:"tiebreakerMode"`        // "" = inherit ruleset
+}
+
+// SPAGameModeWinConditions configures which victory/elimination triggers are active for a mode.
+type SPAGameModeWinConditions struct {
+	EnableBaseDestructionVictory     bool `json:"enableBaseDestructionVictory"`
+	EnableFlagshipEliminationVictory bool `json:"enableFlagshipEliminationVictory"`
+	EnableCapitalVictory             bool `json:"enableCapitalVictory"`
+	EnableBankruptcyElimination      bool `json:"enableBankruptcyElimination"`
+}
+
+// SPAGameMode mirrors a row in public.spa_game_modes.
+type SPAGameMode struct {
+	ModeKey             string                   `json:"modeKey"`
+	DisplayName         string                   `json:"displayName"`
+	Description         string                   `json:"description"`
+	AccentColor         string                   `json:"accentColor"`
+	IsBuiltin           bool                     `json:"isBuiltin"`
+	IsEnabled           bool                     `json:"isEnabled"`
+	DisplayOrder        int                      `json:"displayOrder"`
+	RequiresBaseAnchors bool                     `json:"requiresBaseAnchors"`
+	CompatibleMapIDs    []int                    `json:"compatibleMapIds"`
+	MinSeats            int                      `json:"minSeats"`
+	MaxSeats            int                      `json:"maxSeats"`
+	Rules               SPAGameModeRules         `json:"rules"`
+	WinConditions       SPAGameModeWinConditions `json:"winConditions"`
+	ShowcaseScene       string                   `json:"showcaseScene"` // "battle" | "logistics" | "siege"
+	ShowcaseUnits       []string                 `json:"showcaseUnits"`
+	UpdatedAt           time.Time                `json:"updatedAt,omitempty"`
+}
+
+func DefaultSPAGameModes() []SPAGameMode {
+	return []SPAGameMode{
+		{
+			ModeKey:             "base_defense",
+			DisplayName:         "Base Defense",
+			Description:         "Command Base (health = held resource) paired with a mobile Flagship. Harvesters deliver to Base; losing your Flagship locks deploys and rallies survivors to defend against raiding.",
+			AccentColor:         "#00e5ff",
+			IsBuiltin:           true,
+			IsEnabled:           true,
+			DisplayOrder:        10,
+			RequiresBaseAnchors: true,
+			CompatibleMapIDs:    []int{},
+			MinSeats:            2,
+			MaxSeats:            4,
+			Rules: SPAGameModeRules{
+				SpawnBase:                true,
+				SpawnFlagship:            true,
+				ResourceHolder:           "base",
+				HarvesterDeliveryTarget:  "base",
+				BaseHealthIsResource:     true,
+				FlagshipLossLocksDeploy:  true,
+				FlagshipLossDefersToBase: true,
+				CargoBoxColorHex:         "#22c55e",
+				MatchTimeLimitSec:        -1,
+			},
+			WinConditions: SPAGameModeWinConditions{
+				EnableBaseDestructionVictory: true,
+				EnableCapitalVictory:         true,
+				EnableBankruptcyElimination:  true,
+			},
+			ShowcaseScene: "logistics",
+			ShowcaseUnits: []string{"mining_barge", "command_escort", "viper_interceptor", "aegis_repair", "torpedo_bomber"},
+		},
+		{
+			ModeKey:             "flagship_battle",
+			DisplayName:         "Flagship Battle",
+			Description:         "Mobile Flagships command each fleet with full shield & hull pools. Harvesters deliver directly to your Flagship; eliminate all rival Flagships or clinch the capital goal.",
+			AccentColor:         "#ff9d00",
+			IsBuiltin:           true,
+			IsEnabled:           true,
+			DisplayOrder:        20,
+			RequiresBaseAnchors: false,
+			CompatibleMapIDs:    []int{},
+			MinSeats:            2,
+			MaxSeats:            4,
+			Rules: SPAGameModeRules{
+				SpawnBase:                false,
+				SpawnFlagship:            true,
+				ResourceHolder:           "flagship",
+				HarvesterDeliveryTarget:  "flagship",
+				BaseHealthIsResource:     false,
+				FlagshipLossLocksDeploy:  true,
+				FlagshipLossDefersToBase: false,
+				CargoBoxColorHex:         "#22c55e",
+				MatchTimeLimitSec:        -1,
+			},
+			WinConditions: SPAGameModeWinConditions{
+				EnableBaseDestructionVictory:     true,
+				EnableFlagshipEliminationVictory: true,
+				EnableCapitalVictory:             true,
+				EnableBankruptcyElimination:      true,
+			},
+			ShowcaseScene: "battle",
+			ShowcaseUnits: []string{"viper_interceptor", "assault_gunship", "lancer_corvette", "cryo_frigate", "battalion_command_ship"},
+		},
+	}
+}
+
+func NormalizeSPAGameMode(m SPAGameMode) SPAGameMode {
+	rawKey := strings.ToLower(strings.TrimSpace(m.ModeKey))
+	var b strings.Builder
+	for i := 0; i < len(rawKey); i++ {
+		c := rawKey[i]
+		if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-' {
+			b.WriteByte(c)
+		} else if c == ' ' {
+			b.WriteByte('_')
+		}
+	}
+	m.ModeKey = b.String()
+	m.DisplayName = strings.TrimSpace(m.DisplayName)
+	if m.DisplayName == "" {
+		m.DisplayName = m.ModeKey
+	}
+	m.Description = strings.TrimSpace(m.Description)
+	m.AccentColor = NormalizeHexColor(m.AccentColor, "#00e5ff")
+	if m.MinSeats < 1 {
+		m.MinSeats = 2
+	}
+	if m.MinSeats > 4 {
+		m.MinSeats = 4
+	}
+	if m.MaxSeats < m.MinSeats {
+		m.MaxSeats = m.MinSeats
+	}
+	if m.MaxSeats > 4 {
+		m.MaxSeats = 4
+	}
+	if m.CompatibleMapIDs == nil {
+		m.CompatibleMapIDs = []int{}
+	} else {
+		seen := make(map[int]bool, len(m.CompatibleMapIDs))
+		dedup := make([]int, 0, len(m.CompatibleMapIDs))
+		for _, id := range m.CompatibleMapIDs {
+			if id > 0 && !seen[id] {
+				seen[id] = true
+				dedup = append(dedup, id)
+			}
+		}
+		m.CompatibleMapIDs = dedup
+	}
+	if !m.Rules.SpawnBase && !m.Rules.SpawnFlagship {
+		m.Rules.SpawnFlagship = true
+	}
+	if m.Rules.ResourceHolder != "base" && m.Rules.ResourceHolder != "flagship" {
+		if m.Rules.SpawnBase {
+			m.Rules.ResourceHolder = "base"
+		} else {
+			m.Rules.ResourceHolder = "flagship"
+		}
+	}
+	if m.Rules.HarvesterDeliveryTarget != "base" && m.Rules.HarvesterDeliveryTarget != "flagship" {
+		m.Rules.HarvesterDeliveryTarget = m.Rules.ResourceHolder
+	}
+	if m.Rules.BaseRaidDamagePerDrop < 0 {
+		m.Rules.BaseRaidDamagePerDrop = 0
+	}
+	if m.Rules.BaseRaidCargoValue < 0 {
+		m.Rules.BaseRaidCargoValue = 0
+	}
+	if strings.TrimSpace(m.Rules.CargoBoxColorHex) != "" {
+		m.Rules.CargoBoxColorHex = NormalizeHexColor(m.Rules.CargoBoxColorHex, "#22c55e")
+	}
+	if m.Rules.StartingResource < 0 {
+		m.Rules.StartingResource = 0
+	}
+	if m.Rules.MaxResourceMeter < 0 {
+		m.Rules.MaxResourceMeter = 0
+	}
+	if m.Rules.MaxActiveUnitsPerSeat < 0 {
+		m.Rules.MaxActiveUnitsPerSeat = 0
+	}
+	if m.ShowcaseScene != "battle" && m.ShowcaseScene != "logistics" && m.ShowcaseScene != "siege" {
+		m.ShowcaseScene = "battle"
+	}
+	if m.ShowcaseUnits == nil {
+		m.ShowcaseUnits = []string{}
+	} else if len(m.ShowcaseUnits) > 6 {
+		m.ShowcaseUnits = append([]string(nil), m.ShowcaseUnits[:6]...)
+	}
+	return m
+}
+
+func CloneSPAGameMode(m SPAGameMode) SPAGameMode {
+	cp := m
+	cp.CompatibleMapIDs = append([]int(nil), m.CompatibleMapIDs...)
+	if cp.CompatibleMapIDs == nil {
+		cp.CompatibleMapIDs = []int{}
+	}
+	cp.ShowcaseUnits = append([]string(nil), m.ShowcaseUnits...)
+	if cp.ShowcaseUnits == nil {
+		cp.ShowcaseUnits = []string{}
+	}
+	return cp
+}
+
 type SPAConfigSnapshot struct {
 	Ruleset   SPARuleset               `json:"ruleset"`
 	Units     map[string]SPAUnitConfig `json:"units"`
 	Resources map[string]SPAResource   `json:"resources"`
 	AIPresets []SPAAIPreset            `json:"aiPresets"`
+	GameModes []SPAGameMode            `json:"gameModes"`
 }
 
 // SaveSPALoadoutRequest is the JSON payload for POST /api/arena/sp/loadouts/save.

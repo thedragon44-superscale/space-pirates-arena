@@ -66,7 +66,12 @@ type Seat struct {
 	PassiveCapitalAccum float64
 	MinDeployCost       int32
 	BaseUnitID          string
+	FlagshipUnitID      string
+	HasFlagship         bool // True when this seat spawned with a dedicated Flagship alongside a Base
 	BaseAlive           bool
+	FlagshipAlive       bool
+	BaseRaidDamageAccum float64
+	IsReady             bool
 	FlagshipNavMode     SpacePiratesArena.FlagshipNavMode
 	Eliminated          bool
 	EliminationReason   SpacePiratesArena.EliminationReason
@@ -118,11 +123,14 @@ type Unit struct {
 	IsFiring      bool
 	IsDestroyed   bool
 	IsSquadLeader bool
-	SquadID       int32
-	BattalionID   int32
-	Formation     string
-	Doctrine      string
-	SlotOffset    int
+	SquadID             int32
+	DockID              int // Logical loadout dock index (1..8) for healing_loop binding
+	BattalionID         int32
+	Formation           string
+	Doctrine            string
+	DoctrineTargetRef   string
+	HealFallbackSquadID int32 // Runtime SquadID currently trailed when healing_loop bound dock is wiped/out of range
+	SlotOffset          int
 	AIState       string
 	AIBehavior    string
 	VisualPreset  string // Strictly aesthetic preset key for Command Bases (zero gameplay impact)
@@ -238,6 +246,7 @@ type CargoDrop struct {
 	OriginalSeatIndex int8
 	RemainingTicks    uint16
 	MaxTicks          uint16
+	ColorHex          string
 }
 
 type ArenaEvent struct {

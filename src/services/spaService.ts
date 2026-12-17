@@ -31,20 +31,101 @@ export type SPASquadFormation =
   | 'phalanx'
   | 'crescent';
 export type SPASquadDoctrine =
-  | 'skirmish_seek'
-  | 'raid_harvesters'
-  | 'escort_harvesters'
-  | 'assault_base'
-  | 'harvester_gather_return'
-  | 'aegis_repair'
-  | 'defend_flagship'
-  | 'escort_interceptor'
-  | 'harvester_hunter'
-  | 'standoff_sniper'
-  | 'cryo_support'
-  | 'heavy_bounty_striker'
-  | 'battalion_anchor'
-  | 'nearest_threat';
+  | 'resource_hunter'
+  | 'cargo_hunter'
+  | 'harvesting_loop'
+  | 'flagship'
+  | 'structure_hunter'
+  | 'nearest_threat'
+  | 'harvester_escort'
+  | 'healing_loop';
+
+export interface SPASquadDoctrineMeta {
+  value: SPASquadDoctrine;
+  label: string;
+  dotColor: string;
+  summary: string;
+}
+
+export const SPA_SQUAD_DOCTRINES: readonly SPASquadDoctrineMeta[] = [
+  {
+    value: 'nearest_threat',
+    label: 'Nearest Threat',
+    dotColor: '#22d3ee',
+    summary: 'Dynamic combat scan for the closest enemy unit or squad.',
+  },
+  {
+    value: 'resource_hunter',
+    label: 'Resource Hunter',
+    dotColor: '#fbbf24',
+    summary: 'Pathfind to and patrol around the selected active map resource type.',
+  },
+  {
+    value: 'cargo_hunter',
+    label: 'Cargo Hunter',
+    dotColor: '#fb7185',
+    summary: 'Pathfind to and target any available cargo on the map.',
+  },
+  {
+    value: 'harvesting_loop',
+    label: 'Harvesting Loop',
+    dotColor: '#facc15',
+    summary: 'Execute native gather-and-return harvesting loop to PrimaryAnchor.',
+  },
+  {
+    value: 'flagship',
+    label: 'Flagship',
+    dotColor: '#f97316',
+    summary: 'Escort allied flagship (PrimaryAnchor) or hunt nearest enemy flagship.',
+  },
+  {
+    value: 'structure_hunter',
+    label: 'Structure Hunter',
+    dotColor: '#a855f7',
+    summary: 'Pathfind to and engage the selected map object class on the active map.',
+  },
+  {
+    value: 'harvester_escort',
+    label: 'Harvester Escort',
+    dotColor: '#34d399',
+    summary: 'Escort active friendly harvesters of the selected blueprint.',
+  },
+  {
+    value: 'healing_loop',
+    label: 'Healing Loop',
+    dotColor: '#4ade80',
+    summary: 'Bind to a friendly squad dock (1–8), falling back to nearest squad if wiped.',
+  },
+];
+
+export function defaultSPACompatibleDoctrines(
+  isBase: boolean,
+  isHarvester: boolean,
+  healRatePerSec: number
+): SPASquadDoctrine[] {
+  if (isBase) return [];
+  if (isHarvester) return ['harvesting_loop'];
+  if (healRatePerSec > 0) return ['healing_loop', 'flagship', 'harvester_escort'];
+  return [
+    'resource_hunter',
+    'cargo_hunter',
+    'flagship',
+    'structure_hunter',
+    'nearest_threat',
+    'harvester_escort',
+  ];
+}
+
+export function isUnitCompatibleWithDoctrine(
+  unit: Pick<SPAUnitConfig, 'isBase' | 'isHarvester' | 'healRatePerSec' | 'compatibleDoctrines'>,
+  doctrine: SPASquadDoctrine
+): boolean {
+  if (unit.isBase) return false;
+  const list =
+    unit.compatibleDoctrines ??
+    defaultSPACompatibleDoctrines(unit.isBase, unit.isHarvester, unit.healRatePerSec);
+  return list.includes(doctrine);
+}
 export type SPABattalionStance = 'vanguard' | 'siege' | 'defensive';
 export type SPATiebreakerMode = 'highest_capital' | 'highest_base_hp' | 'sudden_death';
 export type SPARematchMapMode = 'same' | 'random_arena' | 'rotate_arena';
@@ -68,6 +149,11 @@ export interface SPATuningConfig {
   tacticianIntervalMult: number;
   corsairIntervalMult: number;
   broadcastHz: number;
+  healingRebindRange: number;
+  multiplayerReadyTimerSec: number;
+  baseRaidDamagePerDrop: number;
+  baseRaidCargoValue: number;
+  cargoBoxColorHex: string;
 }
 
 export function defaultSPATuningConfig(): SPATuningConfig {
@@ -90,6 +176,11 @@ export function defaultSPATuningConfig(): SPATuningConfig {
     tacticianIntervalMult: 1.0,
     corsairIntervalMult: 0.72,
     broadcastHz: 30,
+    healingRebindRange: 650,
+    multiplayerReadyTimerSec: 45,
+    baseRaidDamagePerDrop: 1500,
+    baseRaidCargoValue: 250,
+    cargoBoxColorHex: '#22c55e',
   };
 }
 
@@ -431,6 +522,7 @@ export interface SPAUnitConfig {
   cryoSlowFactor: number;
   rallyAuraRadius: number;
   isEnabled: boolean;
+  compatibleDoctrines?: SPASquadDoctrine[];
   extendedStats: SPAUnitExtendedStats;
 }
 
@@ -439,6 +531,7 @@ export interface SPASquadComp {
   name: string;
   formation: SPASquadFormation;
   doctrine: SPASquadDoctrine;
+  doctrineTargetRef?: string | null;
   leaderSlot: number;
   units: string[];
 }
@@ -473,11 +566,58 @@ export interface SPAAIPreset {
   isEnabled: boolean;
 }
 
+export interface SPAGameModeRules {
+  spawnBase: boolean;
+  spawnFlagship: boolean;
+  resourceHolder: 'base' | 'flagship';
+  harvesterDeliveryTarget: 'base' | 'flagship';
+  baseHealthIsResource: boolean;
+  flagshipLossLocksDeploy: boolean;
+  flagshipLossDefersToBase: boolean;
+  baseRaidDamagePerDrop: number;
+  baseRaidCargoValue: number;
+  cargoBoxColorHex: string;
+  startingResource: number;
+  maxResourceMeter: number;
+  maxActiveUnitsPerSeat: number;
+  matchTimeLimitSec: number;
+  tiebreakerMode: string;
+}
+
+export interface SPAGameModeWinConditions {
+  enableBaseDestructionVictory: boolean;
+  enableFlagshipEliminationVictory: boolean;
+  enableCapitalVictory: boolean;
+  enableBankruptcyElimination: boolean;
+}
+
+export type SPAGameModeShowcaseScene = 'battle' | 'logistics' | 'siege';
+
+export interface SPAGameMode {
+  modeKey: string;
+  displayName: string;
+  description: string;
+  accentColor: string;
+  isBuiltin: boolean;
+  isEnabled: boolean;
+  displayOrder: number;
+  requiresBaseAnchors: boolean;
+  compatibleMapIds: number[];
+  minSeats: number;
+  maxSeats: number;
+  rules: SPAGameModeRules;
+  winConditions: SPAGameModeWinConditions;
+  showcaseScene: SPAGameModeShowcaseScene;
+  showcaseUnits: string[];
+  updatedAt?: string;
+}
+
 export interface SPAConfigSnapshot {
   ruleset: SPARuleset;
   units: Record<string, SPAUnitConfig>;
   resources: Record<string, SPAResource>;
   aiPresets: SPAAIPreset[];
+  gameModes?: SPAGameMode[];
 }
 
 export interface SaveSPALoadoutRequest {
@@ -667,6 +807,7 @@ export async function fetchSPAConfig(forceRefresh = false): Promise<SPAConfigSna
       units: hydrateUnitMapDefaults(data.units || {}),
       resources: data.resources || {},
       aiPresets: Array.isArray(data.aiPresets) ? data.aiPresets : [],
+      gameModes: Array.isArray(data.gameModes) ? data.gameModes : [],
     };
     spaConfigCache = { apiBase, fetchedAt: Date.now(), data: normalized };
     return normalized;
@@ -744,6 +885,7 @@ export interface SPAAdminConfigResponse {
   units: Record<string, SPAUnitConfig>;
   resources: Record<string, SPAResource>;
   aiPresets: SPAAIPreset[];
+  gameModes?: SPAGameMode[];
   unitTemplates: Record<string, SPUnitTemplateSummary>;
 }
 
@@ -891,6 +1033,7 @@ export async function adminFetchSPAConfig(): Promise<SPAAdminConfigResponse> {
     units: hydrateUnitMapDefaults(data.units || {}),
     resources: data.resources || {},
     aiPresets: Array.isArray(data.aiPresets) ? data.aiPresets : [],
+    gameModes: Array.isArray(data.gameModes) ? data.gameModes : [],
     unitTemplates: data.unitTemplates || {},
   };
 }
@@ -988,6 +1131,36 @@ export async function adminUpdateSPAResource(
   }
   invalidateSPAConfigCache();
   return (await res.json()) as { success: boolean; resource: SPAResource };
+}
+
+export async function adminSaveSPAGameMode(
+  mode: SPAGameMode
+): Promise<{ success: boolean; mode: SPAGameMode }> {
+  const res = await fetch(`${getApiBaseUrl()}/api/admin/arena/sp/mode`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ mode }),
+  });
+  if (!res.ok) {
+    throw new Error(await readError(res, 'Failed to save Arena game mode'));
+  }
+  invalidateSPAConfigCache();
+  return (await res.json()) as { success: boolean; mode: SPAGameMode };
+}
+
+export async function adminDeleteSPAGameMode(modeKey: string): Promise<{ success: boolean }> {
+  const res = await fetch(
+    `${getApiBaseUrl()}/api/admin/arena/sp/mode?modeKey=${encodeURIComponent(modeKey)}`,
+    {
+      method: 'DELETE',
+      headers: getAuthHeaders(),
+    }
+  );
+  if (!res.ok) {
+    throw new Error(await readError(res, 'Failed to delete Arena game mode'));
+  }
+  invalidateSPAConfigCache();
+  return (await res.json()) as { success: boolean };
 }
 
 export async function adminSaveSPAUnit(

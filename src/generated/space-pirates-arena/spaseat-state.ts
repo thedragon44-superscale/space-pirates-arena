@@ -202,8 +202,18 @@ flagshipNavMode():FlagshipNavMode {
   return offset ? this.bb!.readUint8(this.bb_pos + offset) : FlagshipNavMode.Hold;
 }
 
+isReady():boolean {
+  const offset = this.bb!.__offset(this.bb_pos, 70);
+  return offset ? !!this.bb!.readInt8(this.bb_pos + offset) : false;
+}
+
+flagshipAlive():boolean {
+  const offset = this.bb!.__offset(this.bb_pos, 72);
+  return offset ? !!this.bb!.readInt8(this.bb_pos + offset) : false;
+}
+
 static startSPASeatState(builder:flatbuffers.Builder) {
-  builder.startObject(33);
+  builder.startObject(35);
 }
 
 static addSeatIndex(builder:flatbuffers.Builder, seatIndex:number) {
@@ -336,6 +346,14 @@ static addBaseVisualPreset(builder:flatbuffers.Builder, baseVisualPresetOffset:f
 
 static addFlagshipNavMode(builder:flatbuffers.Builder, flagshipNavMode:FlagshipNavMode) {
   builder.addFieldInt8(32, flagshipNavMode, FlagshipNavMode.Hold);
+}
+
+static addIsReady(builder:flatbuffers.Builder, isReady:boolean) {
+  builder.addFieldInt8(33, +isReady, +false);
+}
+
+static addFlagshipAlive(builder:flatbuffers.Builder, flagshipAlive:boolean) {
+  builder.addFieldInt8(34, +flagshipAlive, +false);
 }
 
 static endSPASeatState(builder:flatbuffers.Builder):flatbuffers.Offset {

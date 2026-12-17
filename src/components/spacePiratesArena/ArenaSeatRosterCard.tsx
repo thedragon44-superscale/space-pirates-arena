@@ -626,6 +626,17 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
                     </Tooltip>
                   ) : null}
 
+                  {/* Bottom-Left Ready Pip */}
+                  <span
+                    className={`pointer-events-none absolute bottom-1 left-1 z-10 px-1 py-0.5 text-[7px] font-mono font-extrabold uppercase leading-none border ${
+                      seat.isReady
+                        ? 'bg-emerald-500/85 border-emerald-300 text-[#04120c]'
+                        : 'bg-amber-500/80 border-amber-300 text-[#120b02]'
+                    }`}
+                  >
+                    {seat.isReady ? 'RDY' : 'WAIT'}
+                  </span>
+
                   {/* Bottom Seat Index Pip */}
                   <span
                     className="pointer-events-none absolute bottom-1 right-1 z-10 px-1 py-0.5 text-[8px] font-mono font-extrabold leading-none text-[#05070d]"

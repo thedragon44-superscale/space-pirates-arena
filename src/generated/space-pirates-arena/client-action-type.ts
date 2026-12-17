@@ -18,5 +18,8 @@ export enum ClientActionType {
   SetSkirmishMode = 12,
   SetFlagshipNav = 13,
   SyncAck = 14,
-  SetBgmTrack = 15
+  SetBgmTrack = 15,
+  SetReady = 16,
+  StartReadyTimer = 17,
+  SetGameMode = 18
 }

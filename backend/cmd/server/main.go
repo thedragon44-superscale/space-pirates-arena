@@ -50,6 +50,7 @@ func main() {
 	// --- SPACE PIRATE'S ARENA ROUTES ---
 
 	http.HandleFunc("/api/arena/sp/config", api.GetSPAConfigHandler)
+	http.HandleFunc("/api/arena/sp/modes", api.GetSPAGameModesHandler)
 	http.HandleFunc("/api/arena/sp/loadouts", api.GetSPALoadoutsHandler)
 	http.HandleFunc("/api/arena/sp/loadouts/save", api.SaveSPALoadoutHandler)
 	http.HandleFunc("/api/arena/sp/rooms", api.ListSPARoomsHandler)
@@ -88,6 +89,7 @@ func main() {
 	http.HandleFunc("/api/admin/arena/sp/resource", api.AdminUpdateSPAResourceHandler)
 	http.HandleFunc("/api/admin/arena/sp/unit", api.AdminSPAUnitHandler)
 	http.HandleFunc("/api/admin/arena/sp/preset", api.AdminSPAAIPresetHandler)
+	http.HandleFunc("/api/admin/arena/sp/mode", api.AdminSPAGameModeHandler)
 	http.HandleFunc("/api/admin/arena/sp/map-pool", api.MapEnvSpawnPoolHandler)
 	http.HandleFunc("/api/admin/arena/sp/map-floating", api.UpdateMapFloatingSettingsHandler)
 	http.HandleFunc("/api/admin/arena/sp/lore/planet", api.AdminLorePlanetHandler)

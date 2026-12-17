@@ -10,12 +10,15 @@ import {
   SQUAD_COLORS,
 } from '../../utils/groupingColors';
 import { formatUnitClassName, getUnitSpriteUrl } from '../../utils/unitFormatting';
+import { ENV_OBJECT_TYPE_META, EnvObjectType } from '../../services/envService';
 import {
+  SPAResource,
   SPASquadComp,
   SPASquadDoctrine,
   SPASquadFormation,
   SPAUnitConfig,
   computeSPASquadCost,
+  isUnitCompatibleWithDoctrine,
 } from '../../services/spaService';
 import { cn } from '@/lib/utils';
 import {
@@ -67,21 +70,107 @@ export const FORMATION_OPTIONS: readonly TacticalOption<SPASquadFormation>[] = [
 ];
 
 export const DOCTRINE_OPTIONS: readonly TacticalOption<SPASquadDoctrine>[] = [
-  { value: 'skirmish_seek', label: 'Skirmish Seek', dotColor: '#22d3ee' },
-  { value: 'raid_harvesters', label: 'Raid Harvesters', dotColor: '#fb7185' },
-  { value: 'escort_harvesters', label: 'Escort Harvesters', dotColor: '#34d399' },
-  { value: 'assault_base', label: 'Assault Base', dotColor: '#f97316' },
-  { value: 'harvester_gather_return', label: 'Harvester Loop', dotColor: '#facc15' },
-  { value: 'aegis_repair', label: 'Aegis Repair Loop', dotColor: '#4ade80' },
-  { value: 'defend_flagship', label: 'Defend Flagship', dotColor: '#38bdf8' },
-  { value: 'escort_interceptor', label: 'Escort Interceptor', dotColor: '#2dd4bf' },
-  { value: 'harvester_hunter', label: 'Harvester Hunter', dotColor: '#f43f5e' },
-  { value: 'standoff_sniper', label: 'Standoff Sniper', dotColor: '#c084fc' },
-  { value: 'cryo_support', label: 'Cryo Support', dotColor: '#67e8f9' },
-  { value: 'heavy_bounty_striker', label: 'Heavy Striker', dotColor: '#ef4444' },
-  { value: 'battalion_anchor', label: 'Battalion Anchor', dotColor: '#60a5fa' },
-  { value: 'nearest_threat', label: 'Nearest Threat', dotColor: '#e879f9' },
+  { value: 'nearest_threat', label: 'Nearest Threat', dotColor: '#22d3ee' },
+  { value: 'resource_hunter', label: 'Resource Hunter', dotColor: '#fbbf24' },
+  { value: 'cargo_hunter', label: 'Cargo Hunter', dotColor: '#fb7185' },
+  { value: 'harvesting_loop', label: 'Harvesting Loop', dotColor: '#facc15' },
+  { value: 'flagship', label: 'Flagship', dotColor: '#f97316' },
+  { value: 'structure_hunter', label: 'Structure Hunter', dotColor: '#a855f7' },
+  { value: 'harvester_escort', label: 'Harvester Escort', dotColor: '#34d399' },
+  { value: 'healing_loop', label: 'Healing Loop', dotColor: '#4ade80' },
 ];
+
+export interface ActiveMapManifest {
+  objectTypes: EnvObjectType[];
+  resourceKeys: string[];
+}
+
+export interface SquadConflictEvaluation {
+  /** True when the squad's map-scoped doctrine target (structure_hunter / resource_hunter) is missing on the active map. */
+  squadMapConflict: boolean;
+  /** Slot indices (0..4) whose slotted unit is incompatible with the dock's selected doctrine. */
+  incompatibleSlots: Set<number>;
+  /** Human-readable first blocking reason for statusMsg / tooltips, or null when valid. */
+  reason: string | null;
+}
+
+export interface LoadoutConflictSummary {
+  hasConflict: boolean;
+  reason: string | null;
+}
+
+// TODO: Conflict bright-red glow color will later be moved to data-driven config.
+export const CONFLICT_SLOT_GLOW_CLASS =
+  'border-red-400 bg-red-600/35 shadow-[0_0_12px_rgba(239,68,68,0.85),inset_0_0_10px_rgba(239,68,68,0.55)]';
+// TODO: Conflict bright-red glow color will later be moved to data-driven config.
+export const CONFLICT_SLOT_RADIAL_COLOR = 'rgba(239, 68, 68, 0.9)';
+
+export function formatEnvObjectTypeLabel(objectType: string): string {
+  const meta = ENV_OBJECT_TYPE_META[objectType as EnvObjectType];
+  if (meta) return meta.label;
+  return objectType
+    .split('_')
+    .map((w) => (w ? w[0].toUpperCase() + w.slice(1) : ''))
+    .join(' ');
+}
+
+export function doctrineUsesTargetRef(doctrine: SPASquadDoctrine): boolean {
+  return (
+    doctrine === 'resource_hunter' ||
+    doctrine === 'structure_hunter' ||
+    doctrine === 'flagship' ||
+    doctrine === 'harvester_escort' ||
+    doctrine === 'healing_loop'
+  );
+}
+
+export function evaluateSquadConflicts(
+  sq: SPASquadComp | undefined,
+  units: Record<string, SPAUnitConfig>,
+  activeMapManifest?: ActiveMapManifest | null
+): SquadConflictEvaluation {
+  const incompatibleSlots = new Set<number>();
+  if (!sq || sq.units.length === 0) {
+    return { squadMapConflict: false, incompatibleSlots, reason: null };
+  }
+
+  let reason: string | null = null;
+  let squadMapConflict = false;
+  const ref = sq.doctrineTargetRef?.trim() || '';
+
+  if (activeMapManifest) {
+    if (sq.doctrine === 'structure_hunter') {
+      if (!ref || !activeMapManifest.objectTypes.includes(ref as EnvObjectType)) {
+        squadMapConflict = true;
+        reason = ref
+          ? `Squad ${sq.id}: "${formatEnvObjectTypeLabel(ref)}" is not on the selected map.`
+          : `Squad ${sq.id}: Select a map object target for Structure Hunter.`;
+      }
+    } else if (sq.doctrine === 'resource_hunter') {
+      if (!ref || !activeMapManifest.resourceKeys.includes(ref)) {
+        squadMapConflict = true;
+        reason = ref
+          ? `Squad ${sq.id}: Resource "${ref}" does not spawn on the selected map.`
+          : `Squad ${sq.id}: Select a resource target for Resource Hunter.`;
+      }
+    }
+  }
+
+  sq.units.forEach((cls, idx) => {
+    const cfg = units[cls];
+    if (!cfg || !isUnitCompatibleWithDoctrine(cfg, sq.doctrine)) {
+      incompatibleSlots.add(idx);
+      if (!reason) {
+        const unitLabel = cfg?.displayName || formatUnitClassName(cls);
+        const docLabel =
+          DOCTRINE_OPTIONS.find((d) => d.value === sq.doctrine)?.label || sq.doctrine;
+        reason = `Squad ${sq.id}: ${unitLabel} is incompatible with ${docLabel}.`;
+      }
+    }
+  });
+
+  return { squadMapConflict, incompatibleSlots, reason };
+}
 
 export function computeUnitDps(unit: SPAUnitConfig): number {
   if (!unit.canFire || unit.maxCooldown <= 0 || unit.damagePerShot <= 0) return 0;
@@ -98,7 +187,7 @@ export function buildSquadsMap(squads?: SPASquadComp[]): Record<number, SPASquad
           id: sqId,
           name: `Squad ${sqId}`,
           formation: 'wedge',
-          doctrine: 'skirmish_seek',
+          doctrine: 'nearest_threat',
           leaderSlot: 0,
           units: [],
         };
@@ -206,6 +295,8 @@ export interface FleetDockStatusToast {
 
 export interface FleetDockCardProps {
   units: Record<string, SPAUnitConfig>;
+  resources?: Record<string, SPAResource>;
+  activeMapManifest?: ActiveMapManifest | null;
   squadCostMultiplier: number;
   squadsById: Record<number, SPASquadComp>;
   onUpdateSquad: (squadId: number, updater: (sq: SPASquadComp) => SPASquadComp) => void;
@@ -231,6 +322,8 @@ interface PickerTarget {
 
 export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
   units,
+  resources,
+  activeMapManifest,
   squadCostMultiplier,
   squadsById,
   onUpdateSquad,
@@ -259,6 +352,19 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
       .sort((a, b) => a.weightClass - b.weightClass || a.resourceCost - b.resourceCost);
   }, [deployableUnitsProp, units]);
 
+  const harvesterUnits = useMemo<SPAUnitConfig[]>(
+    () => deployableUnits.filter((u) => u.isHarvester),
+    [deployableUnits]
+  );
+
+  const pickerDoctrine: SPASquadDoctrine =
+    (pickerTarget ? squadsById[pickerTarget.squadId]?.doctrine : undefined) ?? 'nearest_threat';
+
+  const compatiblePickerUnits = useMemo<SPAUnitConfig[]>(() => {
+    if (!pickerTarget) return deployableUnits;
+    return deployableUnits.filter((u) => isUnitCompatibleWithDoctrine(u, pickerDoctrine));
+  }, [deployableUnits, pickerTarget, pickerDoctrine]);
+
   const visibleSquadIds =
     activeBattalion === 1 ? BATTALION_1_SQUAD_IDS : BATTALION_2_SQUAD_IDS;
 
@@ -276,7 +382,7 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
 
   const handleUpdateSquadMeta = (
     squadId: number,
-    patch: Partial<Pick<SPASquadComp, 'name' | 'formation' | 'doctrine'>>
+    patch: Partial<Pick<SPASquadComp, 'name' | 'formation' | 'doctrine' | 'doctrineTargetRef'>>
   ) => {
     onUpdateSquad(squadId, (sq) => ({ ...sq, ...patch }));
   };
@@ -464,8 +570,57 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
               FORMATION_OPTIONS.find((o) => o.value === (sq?.formation ?? 'wedge')) ||
               FORMATION_OPTIONS[0];
             const currentDoctrine =
-              DOCTRINE_OPTIONS.find((o) => o.value === (sq?.doctrine ?? 'skirmish_seek')) ||
+              DOCTRINE_OPTIONS.find((o) => o.value === (sq?.doctrine ?? 'nearest_threat')) ||
               DOCTRINE_OPTIONS[0];
+            const conflict = evaluateSquadConflicts(sq, units, activeMapManifest);
+            const hasSubMenu = doctrineUsesTargetRef(currentDoctrine.value);
+            const currentTargetRef = sq?.doctrineTargetRef ?? '';
+            const targetOptions: TacticalOption<string>[] = (() => {
+              switch (currentDoctrine.value) {
+                case 'structure_hunter': {
+                  const list = activeMapManifest
+                    ? activeMapManifest.objectTypes
+                    : (Object.keys(ENV_OBJECT_TYPE_META) as EnvObjectType[]).filter(
+                        (t) => t !== 'command_base'
+                      );
+                  return list.map((objType) => ({
+                    value: objType,
+                    label: formatEnvObjectTypeLabel(objType),
+                    dotColor: ENV_OBJECT_TYPE_META[objType]?.color ?? '#a855f7',
+                  }));
+                }
+                case 'resource_hunter': {
+                  const keys = activeMapManifest
+                    ? activeMapManifest.resourceKeys
+                    : Object.keys(resources ?? {});
+                  return keys.map((key) => ({
+                    value: key,
+                    label: resources?.[key]?.displayName || formatEnvObjectTypeLabel(key),
+                    dotColor: resources?.[key]?.colorHex || '#fbbf24',
+                  }));
+                }
+                case 'flagship':
+                  return [
+                    { value: 'ally', label: 'Ally Flagship', dotColor: '#38bdf8' },
+                    { value: 'enemy', label: 'Enemy Flagship', dotColor: '#f97316' },
+                  ];
+                case 'harvester_escort':
+                  return harvesterUnits.map((h) => ({
+                    value: h.unitClass,
+                    label: h.displayName || formatUnitClassName(h.unitClass),
+                    dotColor: '#34d399',
+                  }));
+                case 'healing_loop':
+                  return ALL_SQUAD_IDS.map((id) => ({
+                    value: String(id),
+                    label: `Dock ${id}`,
+                    dotColor: SQUAD_COLORS[id]?.hex || '#4ade80',
+                  }));
+                default:
+                  return [];
+              }
+            })();
+            const selectedTargetOpt = targetOptions.find((o) => o.value === currentTargetRef);
             const chipTextClass =
               sqStyle.hex === '#22c55e' ? 'text-[#05070d]' : 'text-white';
             const bindings = getSquadFieldBindings?.({ squadId: sqId, isFirstVisible });
@@ -539,6 +694,8 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
                         if (unitClass && cfg) {
                           const spriteUrl = getUnitSpriteUrl(unitClass);
                           const displayName = cfg.displayName || formatUnitClassName(unitClass);
+                          const isSlotConflict =
+                            conflict.squadMapConflict || conflict.incompatibleSlots.has(slotIdx);
                           return (
                             <Tooltip key={slotIdx}>
                               <TooltipTrigger
@@ -556,8 +713,13 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
                                         setPickerTarget({ squadId: sqId, replaceSlotIdx: slotIdx });
                                       }
                                     }}
-                                    className="group/slot relative size-[52px] shrink-0 overflow-hidden spa-surface-well border flex items-center justify-center cursor-pointer spa-snap hover:border-[var(--spa-cyan)] hover:bg-[#0b1529]"
-                                    style={{ borderColor: sqStyle.hex }}
+                                    className={cn(
+                                      'group/slot relative size-[52px] shrink-0 overflow-hidden border flex items-center justify-center cursor-pointer spa-snap',
+                                      isSlotConflict
+                                        ? CONFLICT_SLOT_GLOW_CLASS
+                                        : 'spa-surface-well hover:border-[var(--spa-cyan)] hover:bg-[#0b1529]'
+                                    )}
+                                    style={isSlotConflict ? undefined : { borderColor: sqStyle.hex }}
                                   />
                                 }
                               >
@@ -571,11 +733,18 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
                                   className="pointer-events-none absolute bottom-0 right-0 w-1.5 h-1.5 border-b border-r border-[var(--spa-cyan)] opacity-60"
                                 />
 
-                                {/* Subtle squad-tinted radial floor glow */}
+                                {/* Subtle squad-tinted radial floor glow (bright red on conflict) */}
                                 <div
-                                  className="pointer-events-none absolute inset-0 opacity-20 group-hover/slot:opacity-35 spa-snap"
+                                  className={cn(
+                                    'pointer-events-none absolute inset-0 spa-snap',
+                                    isSlotConflict
+                                      ? 'opacity-65'
+                                      : 'opacity-20 group-hover/slot:opacity-35'
+                                  )}
                                   style={{
-                                    background: `radial-gradient(circle at center, ${sqStyle.hex} 0%, transparent 72%)`,
+                                    background: `radial-gradient(circle at center, ${
+                                      isSlotConflict ? CONFLICT_SLOT_RADIAL_COLOR : sqStyle.hex
+                                    } 0%, transparent 72%)`,
                                   }}
                                 />
 
@@ -629,6 +798,11 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
                                 </button>
                               </TooltipTrigger>
                               <TooltipContent side="top" className="w-56 p-2.5">
+                                {isSlotConflict && conflict.reason && (
+                                  <div className="mb-1.5 px-1.5 py-1 border border-red-400/70 bg-red-600/25 font-mono text-[9px] font-bold text-red-200 leading-snug">
+                                    {conflict.reason}
+                                  </div>
+                                )}
                                 <UnitTelemetryTooltipBody unit={cfg} />
                               </TooltipContent>
                             </Tooltip>
@@ -748,50 +922,117 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
                       <div
                         data-config-field={bindings?.doctrine?.fieldId}
                         className={cn(
-                          'inline-flex items-center gap-1 spa-snap',
+                          'inline-flex flex-col items-end justify-center gap-0.5 spa-snap',
                           bindings?.doctrine?.highlightClass
                         )}
                       >
-                        <Select
-                          value={currentDoctrine.value}
-                          onValueChange={(val) => {
-                            if (val) {
-                              handleUpdateSquadMeta(sqId, {
-                                doctrine: val as SPASquadDoctrine,
-                              });
-                            }
-                          }}
-                        >
-                          <SelectTrigger
-                            size="sm"
-                            aria-label={`Squad ${sqId} Doctrine`}
-                            className="h-7 w-[132px] px-1.5 text-[9px] font-mono font-bold uppercase bg-[var(--spa-surface-well)] border-[var(--spa-border-cyan)] text-[var(--spa-cyan)] hover:border-[var(--spa-cyan)] shrink-0"
+                        <div className="inline-flex items-center gap-1">
+                          <Select
+                            value={currentDoctrine.value}
+                            onValueChange={(val) => {
+                              if (val) {
+                                const nextDoc = val as SPASquadDoctrine;
+                                let nextRef: string | null = null;
+                                if (nextDoc === 'flagship') nextRef = 'enemy';
+                                handleUpdateSquadMeta(sqId, {
+                                  doctrine: nextDoc,
+                                  doctrineTargetRef: nextRef,
+                                });
+                              }
+                            }}
                           >
-                            <span className="flex items-center gap-1.5 min-w-0 truncate">
-                              <span
-                                className="size-1.5 shrink-0"
-                                style={{ backgroundColor: currentDoctrine.dotColor }}
-                              />
-                              <span className="truncate">{currentDoctrine.label}</span>
-                            </span>
-                          </SelectTrigger>
-                          <SelectContent align="end" className="max-h-64 overflow-y-auto">
-                            {DOCTRINE_OPTIONS.map((opt) => (
-                              <SelectItem
-                                key={opt.value}
-                                value={opt.value}
-                                className="font-mono text-[10px] uppercase"
-                              >
+                            <SelectTrigger
+                              size="sm"
+                              aria-label={`Squad ${sqId} Doctrine`}
+                              className={cn(
+                                'w-[132px] px-1.5 text-[9px] font-mono font-bold uppercase bg-[var(--spa-surface-well)] border-[var(--spa-border-cyan)] text-[var(--spa-cyan)] hover:border-[var(--spa-cyan)] shrink-0',
+                                hasSubMenu ? 'h-[24px]' : 'h-7'
+                              )}
+                            >
+                              <span className="flex items-center gap-1.5 min-w-0 truncate">
                                 <span
                                   className="size-1.5 shrink-0"
-                                  style={{ backgroundColor: opt.dotColor }}
+                                  style={{ backgroundColor: currentDoctrine.dotColor }}
                                 />
-                                <span>{opt.label}</span>
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                        {bindings?.doctrine?.helpTrigger}
+                                <span className="truncate">{currentDoctrine.label}</span>
+                              </span>
+                            </SelectTrigger>
+                            <SelectContent align="end" className="max-h-64 overflow-y-auto">
+                              {DOCTRINE_OPTIONS.map((opt) => (
+                                <SelectItem
+                                  key={opt.value}
+                                  value={opt.value}
+                                  className="font-mono text-[10px] uppercase"
+                                >
+                                  <span
+                                    className="size-1.5 shrink-0"
+                                    style={{ backgroundColor: opt.dotColor }}
+                                  />
+                                  <span>{opt.label}</span>
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                          {bindings?.doctrine?.helpTrigger}
+                        </div>
+
+                        {hasSubMenu && (
+                          <Select
+                            value={selectedTargetOpt ? currentTargetRef : ''}
+                            disabled={targetOptions.length === 0}
+                            onValueChange={(val) => {
+                              if (val) {
+                                handleUpdateSquadMeta(sqId, { doctrineTargetRef: val });
+                              }
+                            }}
+                          >
+                            <SelectTrigger
+                              size="sm"
+                              aria-label={`Squad ${sqId} Doctrine Target`}
+                              className={cn(
+                                'h-[22px] w-[132px] px-1.5 text-[8px] font-mono font-bold uppercase bg-[var(--spa-surface-well)] shrink-0 disabled:opacity-55',
+                                conflict.squadMapConflict
+                                  ? 'border-red-400 text-red-200'
+                                  : 'border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:border-[var(--spa-cyan)]'
+                              )}
+                            >
+                              <span className="flex items-center gap-1 min-w-0 truncate">
+                                <span
+                                  className="size-1.5 shrink-0"
+                                  style={{
+                                    backgroundColor:
+                                      selectedTargetOpt?.dotColor ??
+                                      (conflict.squadMapConflict ? '#ef4444' : '#64748b'),
+                                  }}
+                                />
+                                <span className="truncate">
+                                  {selectedTargetOpt
+                                    ? selectedTargetOpt.label
+                                    : currentTargetRef
+                                      ? `${formatEnvObjectTypeLabel(currentTargetRef)} (N/A)`
+                                      : targetOptions.length === 0
+                                        ? 'None on map'
+                                        : 'Select target'}
+                                </span>
+                              </span>
+                            </SelectTrigger>
+                            <SelectContent align="end" className="max-h-64 overflow-y-auto">
+                              {targetOptions.map((opt) => (
+                                <SelectItem
+                                  key={opt.value}
+                                  value={opt.value}
+                                  className="font-mono text-[10px] uppercase"
+                                >
+                                  <span
+                                    className="size-1.5 shrink-0"
+                                    style={{ backgroundColor: opt.dotColor }}
+                                  />
+                                  <span>{opt.label}</span>
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -834,6 +1075,12 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
                   <DialogTitle className="font-display text-base font-bold uppercase tracking-wider text-[var(--spa-text-primary)]">
                     Squad [{pickerTarget?.squadId ?? 1}] ({pickerSquadUnits.length}/5)
                   </DialogTitle>
+                  <p className="text-[9px] font-mono uppercase text-[var(--spa-text-muted)] mt-0.5">
+                    Filtered for{' '}
+                    {DOCTRINE_OPTIONS.find((d) => d.value === pickerDoctrine)?.label ||
+                      pickerDoctrine}{' '}
+                    ({compatiblePickerUnits.length} compatible)
+                  </p>
                 </div>
                 <ChamferButton
                   type="button"
@@ -849,7 +1096,12 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
             {pickerTarget !== null && (
               <ScrollArea className="flex-1 min-h-0 max-h-[64vh]">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 p-3">
-                  {deployableUnits.map((unit) => {
+                  {compatiblePickerUnits.length === 0 && (
+                    <div className="sm:col-span-2 py-8 text-center font-mono text-xs text-[var(--spa-text-muted)]">
+                      No enabled units are compatible with this doctrine.
+                    </div>
+                  )}
+                  {compatiblePickerUnits.map((unit) => {
                     const spriteUrl = getUnitSpriteUrl(unit.unitClass);
                     const dps = computeUnitDps(unit);
                     const isCurrentReplacement = replacingUnitClass === unit.unitClass;

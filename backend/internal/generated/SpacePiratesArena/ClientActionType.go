@@ -23,6 +23,9 @@ const (
 	ClientActionTypeSetFlagshipNav  ClientActionType = 13
 	ClientActionTypeSyncAck         ClientActionType = 14
 	ClientActionTypeSetBgmTrack     ClientActionType = 15
+	ClientActionTypeSetReady        ClientActionType = 16
+	ClientActionTypeStartReadyTimer ClientActionType = 17
+	ClientActionTypeSetGameMode     ClientActionType = 18
 )
 
 var EnumNamesClientActionType = map[ClientActionType]string{
@@ -42,6 +45,9 @@ var EnumNamesClientActionType = map[ClientActionType]string{
 	ClientActionTypeSetFlagshipNav:  "SetFlagshipNav",
 	ClientActionTypeSyncAck:         "SyncAck",
 	ClientActionTypeSetBgmTrack:     "SetBgmTrack",
+	ClientActionTypeSetReady:        "SetReady",
+	ClientActionTypeStartReadyTimer: "StartReadyTimer",
+	ClientActionTypeSetGameMode:     "SetGameMode",
 }
 
 var EnumValuesClientActionType = map[string]ClientActionType{
@@ -61,6 +67,9 @@ var EnumValuesClientActionType = map[string]ClientActionType{
 	"SetFlagshipNav":  ClientActionTypeSetFlagshipNav,
 	"SyncAck":         ClientActionTypeSyncAck,
 	"SetBgmTrack":     ClientActionTypeSetBgmTrack,
+	"SetReady":        ClientActionTypeSetReady,
+	"StartReadyTimer": ClientActionTypeStartReadyTimer,
+	"SetGameMode":     ClientActionTypeSetGameMode,
 }
 
 func (v ClientActionType) String() string {

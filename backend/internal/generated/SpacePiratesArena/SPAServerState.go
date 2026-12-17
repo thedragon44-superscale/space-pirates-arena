@@ -572,8 +572,28 @@ func (rcv *SPAServerState) BgmTrack() []byte {
 	return nil
 }
 
+func (rcv *SPAServerState) ReadyCountdownSec() uint16 {
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(76))
+	if o != 0 {
+		return rcv._tab.GetUint16(o + rcv._tab.Pos)
+	}
+	return 0
+}
+
+func (rcv *SPAServerState) MutateReadyCountdownSec(n uint16) bool {
+	return rcv._tab.MutateUint16Slot(76, n)
+}
+
+func (rcv *SPAServerState) GameModeKey() []byte {
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(78))
+	if o != 0 {
+		return rcv._tab.ByteVector(o + rcv._tab.Pos)
+	}
+	return nil
+}
+
 func SPAServerStateStart(builder *flatbuffers.Builder) {
-	builder.StartObject(36)
+	builder.StartObject(38)
 }
 func SPAServerStateAddTick(builder *flatbuffers.Builder, tick uint64) {
 	builder.PrependUint64Slot(0, tick, 0)
@@ -724,6 +744,12 @@ func SPAServerStateStartRemovedEnvIdsVector(builder *flatbuffers.Builder, numEle
 }
 func SPAServerStateAddBgmTrack(builder *flatbuffers.Builder, bgmTrack flatbuffers.UOffsetT) {
 	builder.PrependUOffsetTSlot(35, flatbuffers.UOffsetT(bgmTrack), 0)
+}
+func SPAServerStateAddReadyCountdownSec(builder *flatbuffers.Builder, readyCountdownSec uint16) {
+	builder.PrependUint16Slot(36, readyCountdownSec, 0)
+}
+func SPAServerStateAddGameModeKey(builder *flatbuffers.Builder, gameModeKey flatbuffers.UOffsetT) {
+	builder.PrependUOffsetTSlot(37, flatbuffers.UOffsetT(gameModeKey), 0)
 }
 func SPAServerStateEnd(builder *flatbuffers.Builder) flatbuffers.UOffsetT {
 	return builder.EndObject()

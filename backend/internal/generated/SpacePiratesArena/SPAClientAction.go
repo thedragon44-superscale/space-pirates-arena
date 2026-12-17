@@ -221,8 +221,28 @@ func (rcv *SPAClientAction) BgmTrack() []byte {
 	return nil
 }
 
+func (rcv *SPAClientAction) Ready() bool {
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(36))
+	if o != 0 {
+		return rcv._tab.GetBool(o + rcv._tab.Pos)
+	}
+	return false
+}
+
+func (rcv *SPAClientAction) MutateReady(n bool) bool {
+	return rcv._tab.MutateBoolSlot(36, n)
+}
+
+func (rcv *SPAClientAction) GameModeKey() []byte {
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(38))
+	if o != 0 {
+		return rcv._tab.ByteVector(o + rcv._tab.Pos)
+	}
+	return nil
+}
+
 func SPAClientActionStart(builder *flatbuffers.Builder) {
-	builder.StartObject(16)
+	builder.StartObject(18)
 }
 func SPAClientActionAddAction(builder *flatbuffers.Builder, action ClientActionType) {
 	builder.PrependByteSlot(0, byte(action), 0)
@@ -271,6 +291,12 @@ func SPAClientActionAddAckTick(builder *flatbuffers.Builder, ackTick uint64) {
 }
 func SPAClientActionAddBgmTrack(builder *flatbuffers.Builder, bgmTrack flatbuffers.UOffsetT) {
 	builder.PrependUOffsetTSlot(15, flatbuffers.UOffsetT(bgmTrack), 0)
+}
+func SPAClientActionAddReady(builder *flatbuffers.Builder, ready bool) {
+	builder.PrependBoolSlot(16, ready, false)
+}
+func SPAClientActionAddGameModeKey(builder *flatbuffers.Builder, gameModeKey flatbuffers.UOffsetT) {
+	builder.PrependUOffsetTSlot(17, flatbuffers.UOffsetT(gameModeKey), 0)
 }
 func SPAClientActionEnd(builder *flatbuffers.Builder) flatbuffers.UOffsetT {
 	return builder.EndObject()

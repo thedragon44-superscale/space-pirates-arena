@@ -474,6 +474,18 @@ export const SPA_CONFIG_DOCS: readonly VariableDoc[] = [
     keywords: ['aegis', 'heal', 'support'],
   },
   {
+    id: 'healingRebindRange',
+    key: 'healingRebindRange',
+    label: 'Heal Rebind (px)',
+    tab: 'rulesets',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
+    section: '1.3 Simulation, Support, Cryo & AI Tuning',
+    range: 'Number (100–3000, step 50)',
+    impact:
+      'Admin-only distance threshold (px) within which healing_loop squads immediately snap back to their assigned dock when it deploys a fresh squad.',
+    keywords: ['heal', 'rebind', 'doctrine', 'dock'],
+  },
+  {
     id: 'cryoDamageMult',
     key: 'cryoDamageMult',
     label: 'Cryo Cloud Dmg×',
@@ -537,6 +549,54 @@ export const SPA_CONFIG_DOCS: readonly VariableDoc[] = [
     range: 'Integer (0–300, step 5)',
     impact:
       'Default duration (seconds) of the early-game opening phase for AI commanders whose profile sets openingWindowSec = 0.',
+  },
+  {
+    id: 'multiplayerReadyTimerSec',
+    key: 'multiplayerReadyTimerSec',
+    label: 'MP Ready Timer (s)',
+    tab: 'rulesets',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
+    section: '1.3 Simulation, Support, Cryo & AI Tuning',
+    range: 'Integer (5–300, step 5)',
+    impact:
+      'Admin-only server-authoritative countdown (seconds) in multiplayer lobbies (2+ humans) once the host clicks Ready Up!. On expiry, unready players launch with their last saved loadout.',
+    keywords: ['lobby', 'ready', 'timer', 'multiplayer'],
+  },
+  {
+    id: 'baseRaidDamagePerDrop',
+    key: 'baseRaidDamagePerDrop',
+    label: 'Base Raid Dmg/Drop',
+    tab: 'rulesets',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
+    section: '1.3 Simulation, Support, Cryo & AI Tuning',
+    range: 'Number (100–50000, step 100)',
+    impact:
+      'Damage an enemy stationary Base (resource-health) must take to eject one raidable cargo box. Bases are destroyed when their held resource reaches $0.',
+    keywords: ['base', 'raid', 'cargo', 'damage'],
+  },
+  {
+    id: 'baseRaidCargoValue',
+    key: 'baseRaidCargoValue',
+    label: 'Base Raid Cargo $',
+    tab: 'rulesets',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
+    section: '1.3 Simulation, Support, Cryo & AI Tuning',
+    range: 'Integer (10–50000, step 25)',
+    impact:
+      'Resource/dollar value deducted from a raided Base and dropped inside each ejected cargo box.',
+    keywords: ['base', 'raid', 'cargo', 'value'],
+  },
+  {
+    id: 'cargoBoxColorHex',
+    key: 'cargoBoxColorHex',
+    label: 'Cargo Box Color',
+    tab: 'rulesets',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
+    section: '1.3 Simulation, Support, Cryo & AI Tuning',
+    range: 'Hex #RRGGBB (default #22c55e)',
+    impact:
+      'Default tint color for 3D vector base-raid cargo boxes (destroyed harvesters drop boxes matching their harvested resource Tier color).',
+    keywords: ['cargo', 'box', 'color', '3d'],
   },
   {
     id: 'capitalClinchHoldPct',
@@ -806,6 +866,17 @@ export const SPA_CONFIG_DOCS: readonly VariableDoc[] = [
     range: 'SPA_AI_BEHAVIORS Selector',
     impact:
       'Autonomous tactical protocol executed when this ship is deployed individually (e.g., harvester_gather_return, aegis_repair, cryo_support, skirmish_seek).',
+  },
+  {
+    id: 'units.compatibleDoctrines',
+    key: 'compatibleDoctrines',
+    label: 'Compatible Squad Doctrines',
+    tab: 'units',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.units,
+    section: 'Identity & AI',
+    range: 'Array of 8 SPASquadDoctrine keys',
+    impact:
+      'Data-driven list of squad doctrines this blueprint can execute. Drives Rapid Docker filtering, non-destructive red-glow conflict indicators, and AI deploy-time gating.',
   },
   {
     id: 'units.rallyAuraRadius',
@@ -2260,9 +2331,9 @@ export const SPA_CONFIG_DOCS: readonly VariableDoc[] = [
     tabLabel: ADMIN_CONFIG_TAB_LABELS['lore-ai'],
     section: '5.4 AI Fleet Docking Bays',
     range:
-      'skirmish_seek | raid_harvesters | escort_harvesters | assault_base | harvester_gather_return | aegis_repair | defend_flagship | escort_interceptor | harvester_hunter | standoff_sniper | cryo_support | heavy_bounty_striker | battalion_anchor | nearest_threat',
+      'resource_hunter | cargo_hunter | harvesting_loop | flagship | structure_hunter | nearest_threat | harvester_escort | healing_loop',
     impact:
-      'Primary tactical objective the squad pursues after launching (covers combat, flagship defense, harvesting loop, repair loop, and specialized intercept/support roles; combat wingmen in harvester or repair squads automatically escort their VIPs).',
+      'Map-destination-driven tactical doctrine paired with optional doctrineTargetRef (resource key, ally/enemy, map object class, harvester blueprint, or dock index "1"–"8"). Missing targets fall back to PrimaryAnchor.',
   },
   {
     id: 'lore.squadWeights',

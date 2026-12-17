@@ -1,0 +1,743 @@
+// src/components/admin/SPAGameModesEditor.tsx
+// Admin-only Game Modes tab navigation & CRUD editor inside SPAAdminDashboard Arena Config.
+import React, { useEffect, useMemo, useState } from 'react';
+import { Plus, RotateCcw, Save, Trash2 } from 'lucide-react';
+import { fetchMaps, type MapDefinition } from '../../services/mapService';
+import {
+  type SPAGameMode,
+  type SPAGameModeShowcaseScene,
+  type SPAUnitConfig,
+  adminDeleteSPAGameMode,
+  adminSaveSPAGameMode,
+} from '../../services/spaService';
+import { formatUnitClassName, getUnitSpriteUrl } from '../../utils/unitFormatting';
+import { cn } from '@/lib/utils';
+import { Input } from '@/components/ui/input';
+import { Switch } from '@/components/ui/switch';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+} from '@/components/ui/select';
+import { ChamferButton } from '@/components/ui/tactical';
+
+export interface SPAGameModesEditorProps {
+  gameModes: SPAGameMode[];
+  units: Record<string, SPAUnitConfig>;
+  onModesChanged: () => Promise<void> | void;
+}
+
+function createBlankMode(nextOrder: number): SPAGameMode {
+  return {
+    modeKey: `custom_mode_${Date.now().toString(36).slice(-4)}`,
+    displayName: 'New Arena Mode',
+    description: '',
+    accentColor: '#38bdf8',
+    isBuiltin: false,
+    isEnabled: true,
+    displayOrder: nextOrder,
+    requiresBaseAnchors: false,
+    compatibleMapIds: [],
+    minSeats: 2,
+    maxSeats: 4,
+    rules: {
+      spawnBase: true,
+      spawnFlagship: true,
+      resourceHolder: 'base',
+      harvesterDeliveryTarget: 'base',
+      baseHealthIsResource: true,
+      flagshipLossLocksDeploy: true,
+      flagshipLossDefersToBase: true,
+      baseRaidDamagePerDrop: 0,
+      baseRaidCargoValue: 0,
+      cargoBoxColorHex: '#22c55e',
+      startingResource: 0,
+      maxResourceMeter: 0,
+      maxActiveUnitsPerSeat: 0,
+      matchTimeLimitSec: -1,
+      tiebreakerMode: '',
+    },
+    winConditions: {
+      enableBaseDestructionVictory: true,
+      enableFlagshipEliminationVictory: false,
+      enableCapitalVictory: true,
+      enableBankruptcyElimination: true,
+    },
+    showcaseScene: 'battle',
+    showcaseUnits: ['viper_interceptor', 'assault_gunship', 'mining_barge'],
+  };
+}
+
+function cloneMode(m: SPAGameMode): SPAGameMode {
+  return {
+    ...m,
+    compatibleMapIds: [...(m.compatibleMapIds ?? [])],
+    rules: { ...m.rules },
+    winConditions: { ...m.winConditions },
+    showcaseUnits: [...(m.showcaseUnits ?? [])],
+  };
+}
+
+const numCls =
+  'h-7 px-2 font-mono text-xs bg-slate-950/75 border-slate-700/80 text-slate-100';
+
+export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
+  gameModes,
+  units,
+  onModesChanged,
+}) => {
+  const [selectedKey, setSelectedKey] = useState<string>(() => gameModes[0]?.modeKey ?? '');
+  const [draft, setDraft] = useState<SPAGameMode | null>(() =>
+    gameModes[0] ? cloneMode(gameModes[0]) : null
+  );
+  const [isCreatingNew, setIsCreatingNew] = useState(false);
+  const [arenaMaps, setArenaMaps] = useState<MapDefinition[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [statusMsg, setStatusMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetchMaps('arena', false)
+      .then((list) => {
+        if (active) setArenaMaps(list);
+      })
+      .catch(() => {
+        if (active) setArenaMaps([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (isCreatingNew) return;
+    const found = gameModes.find((m) => m.modeKey === selectedKey) ?? gameModes[0] ?? null;
+    if (found) {
+      setSelectedKey(found.modeKey);
+      setDraft(cloneMode(found));
+    } else {
+      setDraft(null);
+    }
+  }, [gameModes, selectedKey, isCreatingNew]);
+
+  const savedSelected = useMemo(
+    () => gameModes.find((m) => m.modeKey === selectedKey) ?? null,
+    [gameModes, selectedKey]
+  );
+
+  const showcaseCandidates = useMemo(
+    () =>
+      Object.values(units)
+        .filter((u) => !u.isBase || u.unitClass === 'flagship')
+        .sort((a, b) => a.weightClass - b.weightClass || a.displayName.localeCompare(b.displayName)),
+    [units]
+  );
+
+  const handleSelectMode = (modeKey: string) => {
+    setIsCreatingNew(false);
+    setSelectedKey(modeKey);
+    setStatusMsg(null);
+  };
+
+  const handleNewMode = () => {
+    const nextOrder =
+      gameModes.reduce((max, m) => Math.max(max, m.displayOrder || 0), 0) + 10;
+    const fresh = createBlankMode(nextOrder);
+    setIsCreatingNew(true);
+    setSelectedKey('');
+    setDraft(fresh);
+    setStatusMsg(null);
+  };
+
+  const handleSave = async () => {
+    if (!draft) return;
+    if (!draft.modeKey.trim() || !draft.displayName.trim()) {
+      setStatusMsg({ kind: 'err', text: 'Mode Key and Display Name are required.' });
+      return;
+    }
+    setBusy(true);
+    setStatusMsg(null);
+    try {
+      const res = await adminSaveSPAGameMode(draft);
+      setIsCreatingNew(false);
+      setSelectedKey(res.mode.modeKey);
+      setDraft(cloneMode(res.mode));
+      await onModesChanged();
+      setStatusMsg({ kind: 'ok', text: `Saved game mode "${res.mode.displayName}".` });
+    } catch (err) {
+      setStatusMsg({
+        kind: 'err',
+        text: err instanceof Error ? err.message : 'Failed to save game mode',
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!draft || draft.isBuiltin || isCreatingNew) return;
+    setBusy(true);
+    setStatusMsg(null);
+    try {
+      await adminDeleteSPAGameMode(draft.modeKey);
+      setSelectedKey('');
+      await onModesChanged();
+      setStatusMsg({ kind: 'ok', text: `Deleted game mode "${draft.displayName}".` });
+    } catch (err) {
+      setStatusMsg({
+        kind: 'err',
+        text: err instanceof Error ? err.message : 'Failed to delete game mode',
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const patchDraft = (patch: Partial<SPAGameMode>) => {
+    setDraft((prev) => (prev ? { ...prev, ...patch } : prev));
+  };
+  const patchRules = (patch: Partial<SPAGameMode['rules']>) => {
+    setDraft((prev) => (prev ? { ...prev, rules: { ...prev.rules, ...patch } } : prev));
+  };
+  const patchWin = (patch: Partial<SPAGameMode['winConditions']>) => {
+    setDraft((prev) =>
+      prev ? { ...prev, winConditions: { ...prev.winConditions, ...patch } } : prev
+    );
+  };
+
+  const toggleMapId = (mapId: number) => {
+    if (!draft) return;
+    const cur = draft.compatibleMapIds ?? [];
+    patchDraft({
+      compatibleMapIds: cur.includes(mapId) ? cur.filter((id) => id !== mapId) : [...cur, mapId],
+    });
+  };
+
+  const toggleShowcaseUnit = (unitClass: string) => {
+    if (!draft) return;
+    const cur = draft.showcaseUnits ?? [];
+    if (cur.includes(unitClass)) {
+      patchDraft({ showcaseUnits: cur.filter((c) => c !== unitClass) });
+    } else if (cur.length < 6) {
+      patchDraft({ showcaseUnits: [...cur, unitClass] });
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-4">
+      {/* Mode Tab Navigation Bar */}
+      <section className="spa-surface-telemetry spa-chamfer-sm p-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {gameModes.map((m) => {
+            const active = !isCreatingNew && selectedKey === m.modeKey;
+            return (
+              <button
+                key={m.modeKey}
+                type="button"
+                onClick={() => handleSelectMode(m.modeKey)}
+                className={cn(
+                  'h-8 px-3 inline-flex items-center gap-2 border font-mono text-[11px] font-bold uppercase spa-chamfer-sm cursor-pointer transition-colors',
+                  active
+                    ? 'bg-cyan-500/15 border-cyan-400 text-cyan-100'
+                    : 'bg-slate-950/70 border-slate-700/80 text-slate-300 hover:border-slate-500'
+                )}
+              >
+                <span className="size-2 shrink-0" style={{ backgroundColor: m.accentColor }} />
+                <span>{m.displayName}</span>
+                {m.isBuiltin && (
+                  <span className="px-1 py-0.5 text-[8px] bg-slate-800 border border-slate-600 text-slate-300">
+                    CORE
+                  </span>
+                )}
+                {!m.isEnabled && (
+                  <span className="px-1 py-0.5 text-[8px] bg-red-950 border border-red-700 text-red-300">
+                    OFF
+                  </span>
+                )}
+              </button>
+            );
+          })}
+
+          {isCreatingNew && draft && (
+            <div className="h-8 px-3 inline-flex items-center gap-2 border border-amber-400 bg-amber-500/15 text-amber-100 font-mono text-[11px] font-bold uppercase spa-chamfer-sm">
+              <span className="size-2 shrink-0" style={{ backgroundColor: draft.accentColor }} />
+              <span>{draft.displayName || 'New Mode'} *</span>
+            </div>
+          )}
+        </div>
+
+        <ChamferButton type="button" variant="primary" size="xs" onClick={handleNewMode}>
+          <Plus className="size-3.5" />
+          <span>New Mode</span>
+        </ChamferButton>
+      </section>
+
+      {statusMsg && (
+        <div
+          className={cn(
+            'px-3 py-2 border font-mono text-xs',
+            statusMsg.kind === 'ok'
+              ? 'bg-emerald-950/60 border-emerald-500/60 text-emerald-200'
+              : 'bg-red-950/60 border-red-500/60 text-red-200'
+          )}
+        >
+          {statusMsg.text}
+        </div>
+      )}
+
+      {draft && (
+        <>
+          {/* Identity & Actions */}
+          <section className="spa-surface-telemetry spa-chamfer-sm p-4 flex flex-col gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] pb-2">
+              <h3 className="font-display text-sm font-bold uppercase tracking-wider text-cyan-300">
+                {isCreatingNew ? 'Create New Game Mode' : `Mode Settings · ${draft.displayName}`}
+              </h3>
+              <div className="flex items-center gap-2">
+                {!isCreatingNew && savedSelected && (
+                  <ChamferButton
+                    type="button"
+                    variant="telemetry"
+                    size="xs"
+                    disabled={busy}
+                    onClick={() => {
+                      setDraft(cloneMode(savedSelected));
+                      setStatusMsg(null);
+                    }}
+                  >
+                    <RotateCcw className="size-3" />
+                    <span>Revert</span>
+                  </ChamferButton>
+                )}
+                {!isCreatingNew && !draft.isBuiltin && (
+                  <ChamferButton
+                    type="button"
+                    variant="telemetry"
+                    size="xs"
+                    disabled={busy}
+                    onClick={handleDelete}
+                    className="border-red-500/60 text-red-300 hover:bg-red-950/60"
+                  >
+                    <Trash2 className="size-3" />
+                    <span>Delete</span>
+                  </ChamferButton>
+                )}
+                <ChamferButton
+                  type="button"
+                  variant="primary"
+                  size="xs"
+                  disabled={busy}
+                  onClick={handleSave}
+                >
+                  <Save className="size-3" />
+                  <span>{busy ? 'Saving...' : 'Save Mode'}</span>
+                </ChamferButton>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
+              <label className="flex flex-col gap-1 md:col-span-2">
+                <span className="font-mono text-[10px] uppercase text-slate-400">Display Name</span>
+                <Input
+                  value={draft.displayName}
+                  maxLength={64}
+                  onChange={(e) => patchDraft({ displayName: e.target.value })}
+                  className={numCls}
+                />
+              </label>
+
+              <label className="flex flex-col gap-1">
+                <span className="font-mono text-[10px] uppercase text-slate-400">
+                  Mode Key (slug)
+                </span>
+                <Input
+                  value={draft.modeKey}
+                  disabled={!isCreatingNew}
+                  maxLength={48}
+                  onChange={(e) =>
+                    patchDraft({
+                      modeKey: e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, '_'),
+                    })
+                  }
+                  className={cn(numCls, !isCreatingNew && 'opacity-60')}
+                />
+              </label>
+
+              <label className="flex flex-col gap-1">
+                <span className="font-mono text-[10px] uppercase text-slate-400">Accent Color</span>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="color"
+                    value={/^#[0-9a-fA-F]{6}$/.test(draft.accentColor) ? draft.accentColor : '#00e5ff'}
+                    onChange={(e) => patchDraft({ accentColor: e.target.value })}
+                    className="h-7 w-8 shrink-0 cursor-pointer border border-slate-700 bg-transparent"
+                  />
+                  <Input
+                    value={draft.accentColor}
+                    maxLength={7}
+                    onChange={(e) => patchDraft({ accentColor: e.target.value })}
+                    className={numCls}
+                  />
+                </div>
+              </label>
+
+              <div className="flex items-end gap-3">
+                <label className="flex flex-col gap-1 w-20">
+                  <span className="font-mono text-[10px] uppercase text-slate-400">Order</span>
+                  <Input
+                    type="number"
+                    value={draft.displayOrder}
+                    onChange={(e) => patchDraft({ displayOrder: Number(e.target.value) || 0 })}
+                    className={numCls}
+                  />
+                </label>
+                <label className="flex items-center gap-2 pb-1">
+                  <Switch
+                    checked={draft.isEnabled}
+                    onCheckedChange={(v) => patchDraft({ isEnabled: v })}
+                  />
+                  <span className="font-mono text-[10px] uppercase text-emerald-300">Enabled</span>
+                </label>
+              </div>
+            </div>
+
+            <label className="flex flex-col gap-1">
+              <span className="font-mono text-[10px] uppercase text-slate-400">Description</span>
+              <textarea
+                rows={2}
+                value={draft.description}
+                onChange={(e) => patchDraft({ description: e.target.value })}
+                className="w-full px-2.5 py-1.5 font-mono text-xs bg-slate-950/75 border border-slate-700/80 text-slate-100 resize-y"
+              />
+            </label>
+          </section>
+
+          {/* Win Conditions & Core Spawn Rules */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <section className="spa-surface-telemetry spa-chamfer-sm p-4 flex flex-col gap-3">
+              <h4 className="font-display text-xs font-bold uppercase tracking-wider text-amber-300 border-b border-white/[0.08] pb-1.5">
+                Win Conditions &amp; Elimination
+              </h4>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {(
+                  [
+                    ['enableBaseDestructionVictory', 'Base Destruction Victory'],
+                    ['enableFlagshipEliminationVictory', 'Flagship Kill Eliminates'],
+                    ['enableCapitalVictory', 'Capital Goal Victory'],
+                    ['enableBankruptcyElimination', 'Bankruptcy Elimination'],
+                  ] as const
+                ).map(([key, label]) => (
+                  <label
+                    key={key}
+                    className="flex items-center justify-between gap-2 px-2.5 py-2 border border-slate-800 bg-slate-950/60"
+                  >
+                    <span className="font-mono text-[11px] text-slate-200">{label}</span>
+                    <Switch
+                      checked={draft.winConditions[key]}
+                      onCheckedChange={(v) => patchWin({ [key]: v })}
+                    />
+                  </label>
+                ))}
+              </div>
+            </section>
+
+            <section className="spa-surface-telemetry spa-chamfer-sm p-4 flex flex-col gap-3">
+              <h4 className="font-display text-xs font-bold uppercase tracking-wider text-emerald-300 border-b border-white/[0.08] pb-1.5">
+                Spawn &amp; Resource Holder Rules
+              </h4>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                {(
+                  [
+                    ['spawnBase', 'Spawn Base'],
+                    ['spawnFlagship', 'Spawn Flagship'],
+                    ['flagshipLossLocksDeploy', 'Lock Deploy on Flagship Loss'],
+                    ['flagshipLossDefersToBase', 'Defer Fleet to Base on Loss'],
+                  ] as const
+                ).map(([key, label]) => (
+                  <label
+                    key={key}
+                    className="flex items-center justify-between gap-2 px-2 py-1.5 border border-slate-800 bg-slate-950/60"
+                  >
+                    <span className="font-mono text-[10px] text-slate-200 leading-tight">
+                      {label}
+                    </span>
+                    <Switch
+                      checked={draft.rules[key]}
+                      onCheckedChange={(v) => patchRules({ [key]: v })}
+                    />
+                  </label>
+                ))}
+
+                <label className="flex flex-col gap-1">
+                  <span className="font-mono text-[9px] uppercase text-slate-400">
+                    Resource Holder
+                  </span>
+                  <Select
+                    value={draft.rules.resourceHolder}
+                    onValueChange={(v) => {
+                      if (v === 'base' || v === 'flagship') patchRules({ resourceHolder: v });
+                    }}
+                  >
+                    <SelectTrigger size="sm" className={numCls}>
+                      <span className="uppercase">{draft.rules.resourceHolder}</span>
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="base">Base</SelectItem>
+                      <SelectItem value="flagship">Flagship</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </label>
+
+                <label className="flex flex-col gap-1">
+                  <span className="font-mono text-[9px] uppercase text-slate-400">
+                    Harvester Delivery
+                  </span>
+                  <Select
+                    value={draft.rules.harvesterDeliveryTarget}
+                    onValueChange={(v) => {
+                      if (v === 'base' || v === 'flagship') {
+                        patchRules({ harvesterDeliveryTarget: v });
+                      }
+                    }}
+                  >
+                    <SelectTrigger size="sm" className={numCls}>
+                      <span className="uppercase">{draft.rules.harvesterDeliveryTarget}</span>
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="base">Base</SelectItem>
+                      <SelectItem value="flagship">Flagship</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </label>
+              </div>
+            </section>
+          </div>
+
+          {/* Numeric Rule Overrides (0 = inherit active ruleset) */}
+          <section className="spa-surface-telemetry spa-chamfer-sm p-4 flex flex-col gap-3">
+            <h4 className="font-display text-xs font-bold uppercase tracking-wider text-sky-300 border-b border-white/[0.08] pb-1.5">
+              Economy, Timer &amp; Base-Raid Overrides (0 = Inherit Active Ruleset)
+            </h4>
+            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5">
+              <label className="flex flex-col gap-1">
+                <span className="font-mono text-[9px] uppercase text-slate-400">Start $</span>
+                <Input
+                  type="number"
+                  min={0}
+                  step={100}
+                  value={draft.rules.startingResource}
+                  onChange={(e) => patchRules({ startingResource: Math.max(0, Number(e.target.value) || 0) })}
+                  className={numCls}
+                />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="font-mono text-[9px] uppercase text-slate-400">Victory Goal $</span>
+                <Input
+                  type="number"
+                  min={0}
+                  step={500}
+                  value={draft.rules.maxResourceMeter}
+                  onChange={(e) => patchRules({ maxResourceMeter: Math.max(0, Number(e.target.value) || 0) })}
+                  className={numCls}
+                />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="font-mono text-[9px] uppercase text-slate-400">Unit Cap/Seat</span>
+                <Input
+                  type="number"
+                  min={0}
+                  max={100}
+                  value={draft.rules.maxActiveUnitsPerSeat}
+                  onChange={(e) =>
+                    patchRules({ maxActiveUnitsPerSeat: Math.max(0, Number(e.target.value) || 0) })
+                  }
+                  className={numCls}
+                />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="font-mono text-[9px] uppercase text-slate-400">
+                  Time Limit (-1=inh)
+                </span>
+                <Input
+                  type="number"
+                  min={-1}
+                  step={30}
+                  value={draft.rules.matchTimeLimitSec}
+                  onChange={(e) =>
+                    patchRules({ matchTimeLimitSec: Number.isNaN(Number(e.target.value)) ? -1 : Number(e.target.value) })
+                  }
+                  className={numCls}
+                />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="font-mono text-[9px] uppercase text-slate-400">Raid Dmg/Drop</span>
+                <Input
+                  type="number"
+                  min={0}
+                  step={100}
+                  value={draft.rules.baseRaidDamagePerDrop}
+                  onChange={(e) =>
+                    patchRules({ baseRaidDamagePerDrop: Math.max(0, Number(e.target.value) || 0) })
+                  }
+                  className={numCls}
+                />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="font-mono text-[9px] uppercase text-slate-400">Raid Cargo $</span>
+                <Input
+                  type="number"
+                  min={0}
+                  step={25}
+                  value={draft.rules.baseRaidCargoValue}
+                  onChange={(e) =>
+                    patchRules({ baseRaidCargoValue: Math.max(0, Number(e.target.value) || 0) })
+                  }
+                  className={numCls}
+                />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="font-mono text-[9px] uppercase text-slate-400">Cargo Box Color</span>
+                <div className="flex items-center gap-1">
+                  <input
+                    type="color"
+                    value={
+                      /^#[0-9a-fA-F]{6}$/.test(draft.rules.cargoBoxColorHex)
+                        ? draft.rules.cargoBoxColorHex
+                        : '#22c55e'
+                    }
+                    onChange={(e) => patchRules({ cargoBoxColorHex: e.target.value })}
+                    className="h-7 w-7 shrink-0 cursor-pointer border border-slate-700 bg-transparent"
+                  />
+                  <Input
+                    value={draft.rules.cargoBoxColorHex}
+                    maxLength={7}
+                    placeholder="#22c55e"
+                    onChange={(e) => patchRules({ cargoBoxColorHex: e.target.value })}
+                    className={numCls}
+                  />
+                </div>
+              </label>
+            </div>
+          </section>
+
+          {/* Map Compatibility */}
+          <section className="spa-surface-telemetry spa-chamfer-sm p-4 flex flex-col gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] pb-1.5">
+              <h4 className="font-display text-xs font-bold uppercase tracking-wider text-purple-300">
+                Map Compatibility ({draft.compatibleMapIds.length === 0 ? 'All Matching Maps' : `${draft.compatibleMapIds.length} Selected`})
+              </h4>
+              <div className="flex items-center gap-3">
+                <label className="flex items-center gap-1.5">
+                  <Switch
+                    checked={draft.requiresBaseAnchors}
+                    onCheckedChange={(v) => patchDraft({ requiresBaseAnchors: v })}
+                  />
+                  <span className="font-mono text-[10px] uppercase text-slate-300">
+                    Requires Base Anchors
+                  </span>
+                </label>
+                <label className="flex items-center gap-1">
+                  <span className="font-mono text-[10px] uppercase text-slate-400">Seats</span>
+                  <Input
+                    type="number"
+                    min={1}
+                    max={4}
+                    value={draft.minSeats}
+                    onChange={(e) => patchDraft({ minSeats: Math.max(1, Math.min(4, Number(e.target.value) || 2)) })}
+                    className="h-7 w-12 px-1.5 font-mono text-xs bg-slate-950/75 border-slate-700"
+                  />
+                  <span className="text-slate-500">–</span>
+                  <Input
+                    type="number"
+                    min={1}
+                    max={4}
+                    value={draft.maxSeats}
+                    onChange={(e) => patchDraft({ maxSeats: Math.max(draft.minSeats, Math.min(4, Number(e.target.value) || 4)) })}
+                    className="h-7 w-12 px-1.5 font-mono text-xs bg-slate-950/75 border-slate-700"
+                  />
+                </label>
+              </div>
+            </div>
+            <p className="font-mono text-[10px] text-slate-400">
+              Leave all maps unchecked to allow every Arena map satisfying Base Anchor &amp; seat bounds, or click specific maps to lock this mode to an allowlist.
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {arenaMaps.map((m) => {
+                const selected = draft.compatibleMapIds.includes(m.id);
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => toggleMapId(m.id)}
+                    className={cn(
+                      'px-2.5 py-1 border font-mono text-[10px] cursor-pointer transition-colors',
+                      selected
+                        ? 'bg-purple-500/20 border-purple-400 text-purple-100'
+                        : 'bg-slate-950/60 border-slate-700/80 text-slate-400 hover:border-slate-500'
+                    )}
+                  >
+                    {m.name} ({m.baseCount ?? 0} bases)
+                  </button>
+                );
+              })}
+              {arenaMaps.length === 0 && (
+                <span className="font-mono text-[10px] text-slate-500">No Arena maps found.</span>
+              )}
+            </div>
+          </section>
+
+          {/* Lobby Mode Card Showcase */}
+          <section className="spa-surface-telemetry spa-chamfer-sm p-4 flex flex-col gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] pb-1.5">
+              <h4 className="font-display text-xs font-bold uppercase tracking-wider text-cyan-300">
+                Lobby Mode Card Vignette ({draft.showcaseUnits.length}/6 Units)
+              </h4>
+              <Select
+                value={draft.showcaseScene}
+                onValueChange={(v) => {
+                  if (v === 'battle' || v === 'logistics' || v === 'siege') {
+                    patchDraft({ showcaseScene: v as SPAGameModeShowcaseScene });
+                  }
+                }}
+              >
+                <SelectTrigger size="sm" className={cn(numCls, 'w-36')}>
+                  <span className="uppercase">{draft.showcaseScene} Scene</span>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="battle">Battle Skirmish</SelectItem>
+                  <SelectItem value="logistics">Logistics Loop</SelectItem>
+                  <SelectItem value="siege">Base Siege</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {showcaseCandidates.map((u) => {
+                const active = draft.showcaseUnits.includes(u.unitClass);
+                const sprite = getUnitSpriteUrl(u.unitClass);
+                return (
+                  <button
+                    key={u.unitClass}
+                    type="button"
+                    onClick={() => toggleShowcaseUnit(u.unitClass)}
+                    className={cn(
+                      'inline-flex items-center gap-1.5 px-2 py-1 border font-mono text-[10px] cursor-pointer transition-colors',
+                      active
+                        ? 'bg-cyan-500/20 border-cyan-400 text-cyan-100'
+                        : 'bg-slate-950/60 border-slate-700/80 text-slate-400 hover:border-slate-500'
+                    )}
+                  >
+                    {sprite && (
+                      <img src={sprite} alt="" className="size-4 object-contain" draggable={false} />
+                    )}
+                    <span>{u.displayName || formatUnitClassName(u.unitClass)}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        </>
+      )}
+    </div>
+  );
+};

@@ -30,6 +30,8 @@ type SPAConfigCache struct {
 	Resources    map[string]models.SPAResource   // key: resource_key
 	AIPresets    []models.SPAAIPreset            // enabled presets only
 	AllAIPresets []models.SPAAIPreset            // all presets including disabled (for Admin)
+	GameModes    []models.SPAGameMode            // enabled game modes only
+	AllGameModes []models.SPAGameMode            // all game modes including disabled (for Admin)
 }
 
 var SPACache = &SPAConfigCache{
@@ -39,6 +41,8 @@ var SPACache = &SPAConfigCache{
 	Resources:    make(map[string]models.SPAResource),
 	AIPresets:    make([]models.SPAAIPreset, 0),
 	AllAIPresets: make([]models.SPAAIPreset, 0),
+	GameModes:    models.DefaultSPAGameModes(),
+	AllGameModes: models.DefaultSPAGameModes(),
 }
 
 func scanSPARulesetRow(scan func(dest ...interface{}) error) (models.SPARuleset, error) {
@@ -168,12 +172,13 @@ func LoadSPAConfigCache() error {
 			speed, turn_rate,
 			damage_per_shot, max_cooldown, projectile_speed, projectile_range, optimal_range,
 			max_ammo, cryo_radius, cryo_duration_seconds, cryo_slow_factor, rally_aura_radius, is_enabled,
+			COALESCE(compatible_doctrines, '[]'::jsonb),
 			COALESCE(extended_stats, '{}'::jsonb)
 		FROM spa_unit_configs
 		ORDER BY weight_class ASC, resource_cost ASC, unit_class ASC
 	`)
 	if err != nil {
-		return fmt.Errorf("load spa_unit_configs (run migration 014 if columns missing): %w", err)
+		return fmt.Errorf("load spa_unit_configs (run migration 014/021 if columns missing): %w", err)
 	}
 	defer unitRows.Close()
 
@@ -181,7 +186,7 @@ func LoadSPAConfigCache() error {
 	allUnits := make(map[string]models.SPAUnitConfig)
 	for unitRows.Next() {
 		var u models.SPAUnitConfig
-		var extRaw []byte
+		var compatRaw, extRaw []byte
 		if err := unitRows.Scan(
 			&u.UnitClass, &u.DisplayName, &u.RoleTag, &u.WeightClass, &u.UnitSizePx, &u.ResourceCost,
 			&u.IsBase, &u.UnifiedVitals, &u.IsHarvester, &u.IsCommandShip,
@@ -191,7 +196,7 @@ func LoadSPAConfigCache() error {
 			&u.Speed, &u.TurnRate,
 			&u.DamagePerShot, &u.MaxCooldown, &u.ProjectileSpeed, &u.ProjectileRange, &u.OptimalRange,
 			&u.MaxAmmo, &u.CryoRadius, &u.CryoDurationSeconds, &u.CryoSlowFactor, &u.RallyAuraRadius, &u.IsEnabled,
-			&extRaw,
+			&compatRaw, &extRaw,
 		); err != nil {
 			return fmt.Errorf("scan spa_unit_configs: %w", err)
 		}
@@ -205,6 +210,11 @@ func LoadSPAConfigCache() error {
 		} else if u.UnitSizePx > models.MaxSPAUnitSizePx {
 			u.UnitSizePx = models.MaxSPAUnitSizePx
 		}
+		u.CompatibleDoctrines = []string{}
+		if len(compatRaw) > 0 {
+			_ = json.Unmarshal(compatRaw, &u.CompatibleDoctrines)
+		}
+		u.CompatibleDoctrines = models.NormalizeSPACompatibleDoctrines(u.CompatibleDoctrines, u.IsBase, u.IsHarvester, u.HealRatePerSec)
 		u.ExtendedStats = models.DefaultSPAUnitExtendedStats()
 		if len(extRaw) > 0 {
 			_ = json.Unmarshal(extRaw, &u.ExtendedStats)
@@ -246,10 +256,55 @@ func LoadSPAConfigCache() error {
 		_ = json.Unmarshal(indivRaw, &p.IndividualUnits)
 		_ = json.Unmarshal(squadsRaw, &p.Squads)
 		_ = json.Unmarshal(battRaw, &p.Battalions)
+		for i := range p.Squads {
+			p.Squads[i].Doctrine, p.Squads[i].DoctrineTargetRef = models.NormalizeSPASquadDoctrine(p.Squads[i].Doctrine, p.Squads[i].DoctrineTargetRef)
+		}
 		allPresets = append(allPresets, p)
 		if p.IsEnabled {
 			presets = append(presets, p)
 		}
+	}
+
+	// 5. Data-driven Game Modes (gracefully falls back to built-ins if migration 023 not yet applied)
+	gameModes := make([]models.SPAGameMode, 0)
+	allGameModes := make([]models.SPAGameMode, 0)
+	modeRows, modeErr := Conn.Query(`
+		SELECT
+			mode_key, display_name, description, accent_color,
+			is_builtin, is_enabled, display_order,
+			requires_base_anchors, COALESCE(compatible_map_ids, '[]'::jsonb), min_seats, max_seats,
+			COALESCE(rules, '{}'::jsonb), COALESCE(win_conditions, '{}'::jsonb),
+			showcase_scene, COALESCE(showcase_units, '[]'::jsonb), updated_at
+		FROM spa_game_modes
+		ORDER BY display_order ASC, mode_key ASC
+	`)
+	if modeErr == nil {
+		defer modeRows.Close()
+		for modeRows.Next() {
+			var m models.SPAGameMode
+			var mapsRaw, rulesRaw, winRaw, showRaw []byte
+			if err := modeRows.Scan(
+				&m.ModeKey, &m.DisplayName, &m.Description, &m.AccentColor,
+				&m.IsBuiltin, &m.IsEnabled, &m.DisplayOrder,
+				&m.RequiresBaseAnchors, &mapsRaw, &m.MinSeats, &m.MaxSeats,
+				&rulesRaw, &winRaw, &m.ShowcaseScene, &showRaw, &m.UpdatedAt,
+			); err != nil {
+				return fmt.Errorf("scan spa_game_modes: %w", err)
+			}
+			m.Rules.MatchTimeLimitSec = -1
+			_ = json.Unmarshal(mapsRaw, &m.CompatibleMapIDs)
+			_ = json.Unmarshal(rulesRaw, &m.Rules)
+			_ = json.Unmarshal(winRaw, &m.WinConditions)
+			_ = json.Unmarshal(showRaw, &m.ShowcaseUnits)
+			m = models.NormalizeSPAGameMode(m)
+			allGameModes = append(allGameModes, m)
+			if m.IsEnabled {
+				gameModes = append(gameModes, m)
+			}
+		}
+	} else {
+		allGameModes = models.DefaultSPAGameModes()
+		gameModes = models.DefaultSPAGameModes()
 	}
 
 	SPACache.Mu.Lock()
@@ -261,6 +316,8 @@ func LoadSPAConfigCache() error {
 	SPACache.AllUnits = allUnits
 	SPACache.AIPresets = presets
 	SPACache.AllAIPresets = allPresets
+	SPACache.GameModes = gameModes
+	SPACache.AllGameModes = allGameModes
 	SPACache.Mu.Unlock()
 
 	log.Printf("⚔️ Loaded Space Pirate's Arena config cache: ruleset=%q (%d profiles, %d/%d RES, cap=%d), %d/%d units enabled, %d resources, %d/%d presets",
@@ -303,11 +360,17 @@ func SnapshotSPAConfig() models.SPAConfigSnapshot {
 		presetsCopy[i] = cp
 	}
 
+	modesCopy := make([]models.SPAGameMode, len(SPACache.GameModes))
+	for i, m := range SPACache.GameModes {
+		modesCopy[i] = models.CloneSPAGameMode(m)
+	}
+
 	return models.SPAConfigSnapshot{
 		Ruleset:   SPACache.Ruleset,
 		Units:     unitsCopy,
 		Resources: resCopy,
 		AIPresets: presetsCopy,
+		GameModes: modesCopy,
 	}
 }
 
@@ -427,11 +490,11 @@ func StarterDefaultLoadout(snap models.SPAConfigSnapshot) models.SPAPlayerLoadou
 			u = append(u, combatClass)
 		}
 		fallbackSquads = append(fallbackSquads, models.SPASquadComp{
-			ID: 1, Name: "Harvest Convoy", Formation: "guard", Doctrine: "escort_harvesters", LeaderSlot: 0, Units: u,
+			ID: 1, Name: "Harvest Convoy", Formation: "guard", Doctrine: "harvesting_loop", LeaderSlot: 0, Units: u,
 		})
 	} else if combatClass != "" {
 		fallbackSquads = append(fallbackSquads, models.SPASquadComp{
-			ID: 1, Name: "Vanguard Wing", Formation: "wedge", Doctrine: "skirmish_seek", LeaderSlot: 0, Units: []string{combatClass, combatClass},
+			ID: 1, Name: "Vanguard Wing", Formation: "wedge", Doctrine: "nearest_threat", LeaderSlot: 0, Units: []string{combatClass, combatClass},
 		})
 	}
 	return models.SPAPlayerLoadout{
@@ -473,6 +536,9 @@ func GetPlayerSPALoadouts(playerID int) ([]models.SPAPlayerLoadout, error) {
 		if l.Squads == nil {
 			l.Squads = []models.SPASquadComp{}
 		}
+		for i := range l.Squads {
+			l.Squads[i].Doctrine, l.Squads[i].DoctrineTargetRef = models.NormalizeSPASquadDoctrine(l.Squads[i].Doctrine, l.Squads[i].DoctrineTargetRef)
+		}
 		if l.Battalions == nil {
 			l.Battalions = []models.SPABattalionComp{}
 		}
@@ -502,6 +568,9 @@ func GetPlayerSPALoadoutSlot(playerID, slotIndex int) (*models.SPAPlayerLoadout,
 	_ = json.Unmarshal(indivRaw, &l.IndividualUnits)
 	_ = json.Unmarshal(squadsRaw, &l.Squads)
 	_ = json.Unmarshal(battRaw, &l.Battalions)
+	for i := range l.Squads {
+		l.Squads[i].Doctrine, l.Squads[i].DoctrineTargetRef = models.NormalizeSPASquadDoctrine(l.Squads[i].Doctrine, l.Squads[i].DoctrineTargetRef)
+	}
 	return &l, nil
 }
 
@@ -552,9 +621,7 @@ func ValidateAndNormalizeSPALoadout(req *models.SaveSPALoadoutRequest) error {
 		if !models.IsValidSPASquadFormation(sq.Formation) {
 			sq.Formation = "wedge"
 		}
-		if !models.IsValidSPASquadDoctrine(sq.Doctrine) {
-			sq.Doctrine = "skirmish_seek"
-		}
+		sq.Doctrine, sq.DoctrineTargetRef = models.NormalizeSPASquadDoctrine(sq.Doctrine, sq.DoctrineTargetRef)
 		if sq.LeaderSlot < 0 || sq.LeaderSlot >= len(sq.Units) {
 			sq.LeaderSlot = 0
 		}
@@ -670,11 +737,17 @@ func SnapshotSPAAdminConfig() models.SPAConfigSnapshot {
 		presetsCopy[i] = cp
 	}
 
+	modesCopy := make([]models.SPAGameMode, len(SPACache.AllGameModes))
+	for i, m := range SPACache.AllGameModes {
+		modesCopy[i] = models.CloneSPAGameMode(m)
+	}
+
 	return models.SPAConfigSnapshot{
 		Ruleset:   SPACache.Ruleset,
 		Units:     unitsCopy,
 		Resources: resCopy,
 		AIPresets: presetsCopy,
+		GameModes: modesCopy,
 	}
 }
 
@@ -1307,6 +1380,7 @@ func NormalizeSPAUnitConfig(u models.SPAUnitConfig) models.SPAUnitConfig {
 			u.HarvestRatePerSec = 10
 		}
 	}
+	u.CompatibleDoctrines = models.NormalizeSPACompatibleDoctrines(u.CompatibleDoctrines, u.IsBase, u.IsHarvester, u.HealRatePerSec)
 	return u
 }
 
@@ -1320,6 +1394,10 @@ func UpsertSPAUnitConfig(u *models.SPAUnitConfig) error {
 		return errors.New("unitClass is required")
 	}
 
+	compatJSON, err := json.Marshal(hydrated.CompatibleDoctrines)
+	if err != nil {
+		return err
+	}
 	extJSON, err := json.Marshal(hydrated.ExtendedStats)
 	if err != nil {
 		return err
@@ -1335,7 +1413,7 @@ func UpsertSPAUnitConfig(u *models.SPAUnitConfig) error {
 			speed, turn_rate,
 			damage_per_shot, max_cooldown, projectile_speed, projectile_range, optimal_range,
 			max_ammo, cryo_radius, cryo_duration_seconds, cryo_slow_factor, rally_aura_radius,
-			is_enabled, extended_stats, updated_at
+			is_enabled, compatible_doctrines, extended_stats, updated_at
 		) VALUES (
 			$1,$2,$3,$4,$5,$6,
 			$7,$8,$9,$10,
@@ -1345,7 +1423,7 @@ func UpsertSPAUnitConfig(u *models.SPAUnitConfig) error {
 			$22,$23,
 			$24,$25,$26,$27,$28,
 			$29,$30,$31,$32,$33,
-			$34,$35::jsonb,NOW()
+			$34,$35::jsonb,$36::jsonb,NOW()
 		)
 		ON CONFLICT (unit_class)
 		DO UPDATE SET
@@ -1382,6 +1460,7 @@ func UpsertSPAUnitConfig(u *models.SPAUnitConfig) error {
 			cryo_slow_factor = EXCLUDED.cryo_slow_factor,
 			rally_aura_radius = EXCLUDED.rally_aura_radius,
 			is_enabled = EXCLUDED.is_enabled,
+			compatible_doctrines = EXCLUDED.compatible_doctrines,
 			extended_stats = EXCLUDED.extended_stats,
 			updated_at = NOW()
 	`,
@@ -1393,7 +1472,7 @@ func UpsertSPAUnitConfig(u *models.SPAUnitConfig) error {
 		hydrated.Speed, hydrated.TurnRate,
 		hydrated.DamagePerShot, hydrated.MaxCooldown, hydrated.ProjectileSpeed, hydrated.ProjectileRange, hydrated.OptimalRange,
 		hydrated.MaxAmmo, hydrated.CryoRadius, hydrated.CryoDurationSeconds, hydrated.CryoSlowFactor, hydrated.RallyAuraRadius,
-		hydrated.IsEnabled, string(extJSON),
+		hydrated.IsEnabled, string(compatJSON), string(extJSON),
 	)
 	if err != nil {
 		return err
@@ -1415,6 +1494,96 @@ func DeleteSPAUnitConfig(unitClass string) error {
 	}
 	_, err := Conn.Exec(`DELETE FROM spa_unit_configs WHERE unit_class = $1 AND is_base = FALSE`, cls)
 	if err != nil {
+		return err
+	}
+	return LoadSPAConfigCache()
+}
+
+// UpsertSPAGameMode inserts or updates a data-driven Arena game mode and refreshes SPACache.
+func UpsertSPAGameMode(m *models.SPAGameMode) error {
+	if Conn == nil {
+		return errors.New("database connection is nil")
+	}
+	norm := models.NormalizeSPAGameMode(*m)
+	if norm.ModeKey == "" {
+		return errors.New("modeKey is required")
+	}
+	mapsJSON, err := json.Marshal(norm.CompatibleMapIDs)
+	if err != nil {
+		return err
+	}
+	rulesJSON, err := json.Marshal(norm.Rules)
+	if err != nil {
+		return err
+	}
+	winJSON, err := json.Marshal(norm.WinConditions)
+	if err != nil {
+		return err
+	}
+	showJSON, err := json.Marshal(norm.ShowcaseUnits)
+	if err != nil {
+		return err
+	}
+	_, err = Conn.Exec(`
+		INSERT INTO spa_game_modes (
+			mode_key, display_name, description, accent_color,
+			is_builtin, is_enabled, display_order,
+			requires_base_anchors, compatible_map_ids, min_seats, max_seats,
+			rules, win_conditions, showcase_scene, showcase_units, updated_at
+		) VALUES (
+			$1, $2, $3, $4,
+			FALSE, $5, $6,
+			$7, $8::jsonb, $9, $10,
+			$11::jsonb, $12::jsonb, $13, $14::jsonb, NOW()
+		)
+		ON CONFLICT (mode_key)
+		DO UPDATE SET
+			display_name = EXCLUDED.display_name,
+			description = EXCLUDED.description,
+			accent_color = EXCLUDED.accent_color,
+			is_enabled = EXCLUDED.is_enabled,
+			display_order = EXCLUDED.display_order,
+			requires_base_anchors = EXCLUDED.requires_base_anchors,
+			compatible_map_ids = EXCLUDED.compatible_map_ids,
+			min_seats = EXCLUDED.min_seats,
+			max_seats = EXCLUDED.max_seats,
+			rules = EXCLUDED.rules,
+			win_conditions = EXCLUDED.win_conditions,
+			showcase_scene = EXCLUDED.showcase_scene,
+			showcase_units = EXCLUDED.showcase_units,
+			updated_at = NOW()
+	`,
+		norm.ModeKey, norm.DisplayName, norm.Description, norm.AccentColor,
+		norm.IsEnabled, norm.DisplayOrder,
+		norm.RequiresBaseAnchors, string(mapsJSON), norm.MinSeats, norm.MaxSeats,
+		string(rulesJSON), string(winJSON), norm.ShowcaseScene, string(showJSON),
+	)
+	if err != nil {
+		return err
+	}
+	*m = norm
+	return LoadSPAConfigCache()
+}
+
+// DeleteSPAGameMode removes a non-builtin game mode and refreshes SPACache.
+func DeleteSPAGameMode(modeKey string) error {
+	if Conn == nil {
+		return errors.New("database connection is nil")
+	}
+	key := strings.TrimSpace(modeKey)
+	if key == "" {
+		return errors.New("modeKey is required")
+	}
+	var isBuiltin bool
+	if err := Conn.QueryRow(`SELECT is_builtin FROM spa_game_modes WHERE mode_key = $1`, key).Scan(&isBuiltin); err == sql.ErrNoRows {
+		return errors.New("game mode not found")
+	} else if err != nil {
+		return err
+	}
+	if isBuiltin {
+		return errors.New("cannot delete a built-in game mode")
+	}
+	if _, err := Conn.Exec(`DELETE FROM spa_game_modes WHERE mode_key = $1 AND is_builtin = FALSE`, key); err != nil {
 		return err
 	}
 	return LoadSPAConfigCache()

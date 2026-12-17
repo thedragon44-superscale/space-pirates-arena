@@ -45,6 +45,8 @@ type ServerStateSnapshot struct {
 	CampaignMissionID     int
 	SkirmishMode          SpacePiratesArena.SkirmishMode
 	BGMTrack              string
+	ReadyCountdownSec     uint16
+	GameModeKey           string
 	SnapshotKind          SpacePiratesArena.SnapshotKind
 	UnitTypeTable         []string
 	UnitTypeIndex         map[string]uint16
@@ -70,6 +72,8 @@ type DecodedClientAction struct {
 	FlagshipNavMode SpacePiratesArena.FlagshipNavMode
 	AckTick         uint64
 	BGMTrack        string
+	Ready           bool
+	GameModeKey     string
 }
 
 // Codec reuses a FlatBuffers builder and scratch offset slices to keep 60Hz encoding low-allocation.
@@ -246,6 +250,10 @@ func (c *Codec) encodeCryoAndDrops(b *flatbuffers.Builder, world *WorldState, om
 			if dr == nil || dr.Amount <= 0 || dr.RemainingTicks == 0 {
 				continue
 			}
+			var colorOff flatbuffers.UOffsetT
+			if dr.ColorHex != "" {
+				colorOff = b.CreateString(dr.ColorHex)
+			}
 			SpacePiratesArena.SPACargoDropStart(b)
 			SpacePiratesArena.SPACargoDropAddId(b, dr.ID)
 			SpacePiratesArena.SPACargoDropAddPos(b, SpacePiratesArena.CreateVec2(b, float32(dr.Pos.X), float32(dr.Pos.Y)))
@@ -254,6 +262,9 @@ func (c *Codec) encodeCryoAndDrops(b *flatbuffers.Builder, world *WorldState, om
 			SpacePiratesArena.SPACargoDropAddOriginalSeatIndex(b, dr.OriginalSeatIndex)
 			SpacePiratesArena.SPACargoDropAddRemainingTicks(b, dr.RemainingTicks)
 			SpacePiratesArena.SPACargoDropAddMaxTicks(b, dr.MaxTicks)
+			if colorOff != 0 {
+				SpacePiratesArena.SPACargoDropAddColorHex(b, colorOff)
+			}
 			c.dropOffsets = append(c.dropOffsets, SpacePiratesArena.SPACargoDropEnd(b))
 		}
 	}
@@ -375,8 +386,11 @@ func (c *Codec) encodeDeltaState(snap ServerStateSnapshot) []byte {
 		c.unitScratch = append(c.unitScratch, u)
 		if u.SeatIndex >= 0 && int(u.SeatIndex) < MaxSeats {
 			if u.IsBase {
-				baseShield[u.SeatIndex] = float32(u.UnifiedShield)
-				baseHull[u.SeatIndex] = float32(u.UnifiedHull)
+				// Prefer the seat's designated BaseUnitID when both a Base and Flagship are active
+				if snap.Seats[u.SeatIndex].BaseUnitID == "" || u.ID == snap.Seats[u.SeatIndex].BaseUnitID || (baseHull[u.SeatIndex] == 0 && baseShield[u.SeatIndex] == 0) {
+					baseShield[u.SeatIndex] = float32(u.UnifiedShield)
+					baseHull[u.SeatIndex] = float32(u.UnifiedHull)
+				}
 			} else {
 				activeCounts[u.SeatIndex]++
 				if u.IsHarvester {
@@ -649,10 +663,12 @@ func (c *Codec) encodeFullState(snap ServerStateSnapshot) []byte {
 		}
 		if u.SeatIndex >= 0 && int(u.SeatIndex) < MaxSeats {
 			if u.IsBase {
-				baseShield[u.SeatIndex] = float32(u.UnifiedShield)
-				baseShieldMax[u.SeatIndex] = float32(u.ShieldBase)
-				baseHull[u.SeatIndex] = float32(u.UnifiedHull)
-				baseHullMax[u.SeatIndex] = float32(u.HullBase)
+				if snap.Seats[u.SeatIndex].BaseUnitID == "" || u.ID == snap.Seats[u.SeatIndex].BaseUnitID || (baseHull[u.SeatIndex] == 0 && baseShield[u.SeatIndex] == 0) {
+					baseShield[u.SeatIndex] = float32(u.UnifiedShield)
+					baseShieldMax[u.SeatIndex] = float32(u.ShieldBase)
+					baseHull[u.SeatIndex] = float32(u.UnifiedHull)
+					baseHullMax[u.SeatIndex] = float32(u.HullBase)
+				}
 			} else {
 				activeCounts[u.SeatIndex]++
 				if u.IsHarvester {
@@ -810,6 +826,12 @@ func (c *Codec) encodeFullState(snap ServerStateSnapshot) []byte {
 		SpacePiratesArena.SPASeatStateAddAnchorAvailable(b, seatMask[i])
 		SpacePiratesArena.SPASeatStateAddBaseVisualPreset(b, basePresetOff)
 		SpacePiratesArena.SPASeatStateAddFlagshipNavMode(b, s.FlagshipNavMode)
+		seatReady := s.IsReady
+		if s.Occupied && s.Kind == SpacePiratesArena.SeatKindAI {
+			seatReady = true
+		}
+		SpacePiratesArena.SPASeatStateAddIsReady(b, seatReady)
+		SpacePiratesArena.SPASeatStateAddFlagshipAlive(b, s.FlagshipAlive)
 		c.seatOffsets[i] = SpacePiratesArena.SPASeatStateEnd(b)
 	}
 
@@ -842,6 +864,10 @@ func (c *Codec) encodeFullState(snap ServerStateSnapshot) []byte {
 	var bgmTrackOff flatbuffers.UOffsetT
 	if snap.BGMTrack != "" {
 		bgmTrackOff = b.CreateString(snap.BGMTrack)
+	}
+	var gameModeKeyOff flatbuffers.UOffsetT
+	if snap.GameModeKey != "" {
+		gameModeKeyOff = b.CreateString(snap.GameModeKey)
 	}
 
 	SpacePiratesArena.SPAServerStateStart(b)
@@ -888,6 +914,12 @@ func (c *Codec) encodeFullState(snap ServerStateSnapshot) []byte {
 	if bgmTrackOff != 0 {
 		SpacePiratesArena.SPAServerStateAddBgmTrack(b, bgmTrackOff)
 	}
+	if snap.ReadyCountdownSec > 0 {
+		SpacePiratesArena.SPAServerStateAddReadyCountdownSec(b, snap.ReadyCountdownSec)
+	}
+	if gameModeKeyOff != 0 {
+		SpacePiratesArena.SPAServerStateAddGameModeKey(b, gameModeKeyOff)
+	}
 	root := SpacePiratesArena.SPAServerStateEnd(b)
 	b.Finish(root)
 
@@ -930,7 +962,10 @@ func DecodeClientAction(payload []byte) (DecodedClientAction, error) {
 			SpacePiratesArena.ClientActionTypeSetSkirmishMode,
 			SpacePiratesArena.ClientActionTypeSetFlagshipNav,
 			SpacePiratesArena.ClientActionTypeSyncAck,
-			SpacePiratesArena.ClientActionTypeSetBgmTrack:
+			SpacePiratesArena.ClientActionTypeSetBgmTrack,
+			SpacePiratesArena.ClientActionTypeSetReady,
+			SpacePiratesArena.ClientActionTypeStartReadyTimer,
+			SpacePiratesArena.ClientActionTypeSetGameMode:
 		default:
 			parseErr = fmt.Errorf("%w: %d", ErrUnknownClientAction, act)
 			return
@@ -953,6 +988,8 @@ func DecodeClientAction(payload []byte) (DecodedClientAction, error) {
 			FlagshipNavMode: msg.FlagshipNavMode(),
 			AckTick:         msg.AckTick(),
 			BGMTrack:        string(msg.BgmTrack()),
+			Ready:           msg.Ready(),
+			GameModeKey:     string(msg.GameModeKey()),
 		}
 	}()
 

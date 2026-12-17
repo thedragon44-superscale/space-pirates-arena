@@ -126,8 +126,16 @@ func (rcv *SPACargoDrop) MutateMaxTicks(n uint16) bool {
 	return rcv._tab.MutateUint16Slot(16, n)
 }
 
+func (rcv *SPACargoDrop) ColorHex() []byte {
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(18))
+	if o != 0 {
+		return rcv._tab.ByteVector(o + rcv._tab.Pos)
+	}
+	return nil
+}
+
 func SPACargoDropStart(builder *flatbuffers.Builder) {
-	builder.StartObject(7)
+	builder.StartObject(8)
 }
 func SPACargoDropAddId(builder *flatbuffers.Builder, id uint32) {
 	builder.PrependUint32Slot(0, id, 0)
@@ -149,6 +157,9 @@ func SPACargoDropAddRemainingTicks(builder *flatbuffers.Builder, remainingTicks 
 }
 func SPACargoDropAddMaxTicks(builder *flatbuffers.Builder, maxTicks uint16) {
 	builder.PrependUint16Slot(6, maxTicks, 0)
+}
+func SPACargoDropAddColorHex(builder *flatbuffers.Builder, colorHex flatbuffers.UOffsetT) {
+	builder.PrependUOffsetTSlot(7, flatbuffers.UOffsetT(colorHex), 0)
 }
 func SPACargoDropEnd(builder *flatbuffers.Builder) flatbuffers.UOffsetT {
 	return builder.EndObject()

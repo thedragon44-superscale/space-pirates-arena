@@ -46,6 +46,14 @@ export interface RenderBeacon {
   label: string;
 }
 
+export interface RenderCargoBox {
+  id: number;
+  x: number;
+  y: number;
+  size: number;
+  color: string;
+}
+
 export interface RenderLegacyRock {
   id: number;
   x: number;
@@ -276,6 +284,7 @@ export interface ViewportFrameState {
   backdrop?: RenderBackdrop;
   beacons?: readonly RenderBeacon[];
   legacyRocks?: readonly RenderLegacyRock[];
+  cargoBoxes?: readonly RenderCargoBox[];
   cryoClouds?: readonly RenderCryoCloud[];
   beams?: readonly RenderBeam[];
   vortexMines?: readonly RenderVortexMine[];

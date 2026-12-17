@@ -156,14 +156,17 @@ func StepAI(
 	currentTick uint64,
 	onDelivery HarvestDeliveryCallback,
 ) {
-	// Pre-index Bases, Squad Leaders, Battalion Anchors, Passive Rally Emitters & per-seat contiguous unit slices
-	var bases [MaxSeats]*Unit
+	// Pre-index PrimaryAnchors (Flagship -> Base fallback), Squad Leaders, Dock Leaders, Battalion Anchors & Rally Emitters
 	var unitsBySeat [MaxSeats][]*Unit
 	allUnits := make([]*Unit, 0, len(units))
 	squadLeaders := make(map[squadKey]*Unit, 16)
 	squadHarvesters := make(map[squadKey]*Unit, 8)
 	battalionAnchors := make(map[squadKey]*Unit, 8)
 	rallySources := make([]*Unit, 0, 12)
+	var dockSquadLeader [MaxSeats]map[int]*Unit
+	for s := 0; s < MaxSeats; s++ {
+		dockSquadLeader[s] = make(map[int]*Unit, 8)
+	}
 
 	for _, u := range units {
 		if u == nil || u.IsDestroyed || u.SeatIndex < 0 || int(u.SeatIndex) >= MaxSeats {
@@ -176,14 +179,19 @@ func StepAI(
 	// Self-heal orphaned squads so surviving wingmen always retain a living Squad Leader
 	promoteOrphanedSquadLeaders(allUnits)
 
+	primaryAnchors := resolvePrimaryAnchors(units, &unitsBySeat, seats)
+	deliveryAnchors := resolveDeliveryAnchors(units, &unitsBySeat, seats, primaryAnchors)
+
 	for _, u := range allUnits {
-		if u.IsBase {
-			bases[u.SeatIndex] = u
-		}
 		if u.SquadID > 0 && !u.IsBase {
 			key := squadKey{seat: u.SeatIndex, squadID: u.SquadID}
 			if u.IsSquadLeader {
 				squadLeaders[key] = u
+				if u.DockID >= 1 && u.DockID <= 8 {
+					if prev := dockSquadLeader[u.SeatIndex][u.DockID]; prev == nil || u.SquadID > prev.SquadID {
+						dockSquadLeader[u.SeatIndex][u.DockID] = u
+					}
+				}
 			}
 			if u.IsHarvester {
 				if existing := squadHarvesters[key]; existing == nil || u.CargoHeld > existing.CargoHeld {
@@ -290,6 +298,8 @@ func StepAI(
 	// once per tick so harvesters, raiders, and escorts distribute naturally across the map.
 	harvCtx := buildHarvesterFieldContext(&unitsBySeat, currentTick)
 	combatCtx := buildCombatFieldContext(&unitsBySeat)
+	combatCtx.squadLeaders = squadLeaders
+	combatCtx.dockSquadLeader = dockSquadLeader
 
 	// Two-pass role-ordered stepping:
 	// Pass 1: Bases/Flagships, Harvesters, Squad Leaders, and Battalion Command Ships step FIRST so
@@ -310,7 +320,7 @@ func StepAI(
 			continue
 		}
 		if u.IsHarvester {
-			stepHarvesterAIWithTuning(u, bases[u.SeatIndex], spawns[u.SeatIndex], world, detachedObjects, ruleset, tuning, resources, &harvCtx, onDelivery)
+			stepHarvesterAIWithTuning(u, deliveryAnchors[u.SeatIndex], spawns[u.SeatIndex], world, detachedObjects, ruleset, tuning, resources, &harvCtx, onDelivery)
 			if u.IsSquadLeader {
 				updateLeaderFormationHeading(u)
 			}
@@ -320,9 +330,9 @@ func StepAI(
 			key := squadKey{seat: u.SeatIndex, squadID: u.SquadID}
 			squadHarv := squadHarvesters[key]
 			if isRepairUnit(u) {
-				stepRepairUnitAIWithCtx(u, bases[u.SeatIndex], spawns[u.SeatIndex], nil, units, &unitsBySeat, world, ruleset, tuning, &combatCtx)
+				stepRepairUnitAIWithCtx(u, primaryAnchors[u.SeatIndex], spawns[u.SeatIndex], nil, units, &unitsBySeat, world, ruleset, tuning, &combatCtx)
 			} else {
-				stepCombatUnitAIWithSquad(u, nil, squadHarv, squadCruiseCap[key], nil, bases, spawns[u.SeatIndex], units, &unitsBySeat, seats, world, tuning, currentTick, &combatCtx)
+				stepCombatUnitAIWithSquad(u, nil, squadHarv, squadCruiseCap[key], nil, primaryAnchors, spawns[u.SeatIndex], units, &unitsBySeat, seats, world, tuning, currentTick, &combatCtx)
 			}
 			updateLeaderFormationHeading(u)
 			continue
@@ -337,22 +347,82 @@ func StepAI(
 		squadHarv := squadHarvesters[key]
 		anchor := battalionAnchors[squadKey{seat: u.SeatIndex, squadID: u.BattalionID}]
 		if isRepairUnit(u) {
-			stepRepairUnitAIWithCtx(u, bases[u.SeatIndex], spawns[u.SeatIndex], leader, units, &unitsBySeat, world, ruleset, tuning, &combatCtx)
+			stepRepairUnitAIWithCtx(u, primaryAnchors[u.SeatIndex], spawns[u.SeatIndex], leader, units, &unitsBySeat, world, ruleset, tuning, &combatCtx)
 			continue
 		}
-		stepCombatUnitAIWithSquad(u, leader, squadHarv, 0, anchor, bases, spawns[u.SeatIndex], units, &unitsBySeat, seats, world, tuning, currentTick, &combatCtx)
+		stepCombatUnitAIWithSquad(u, leader, squadHarv, 0, anchor, primaryAnchors, spawns[u.SeatIndex], units, &unitsBySeat, seats, world, tuning, currentTick, &combatCtx)
 	}
 
 	// Soft local neighbor avoidance & friendly return-corridor yielding so all own-faction units
-	// actively part a lane for returning harvesters heading back to their flagship/base.
-	applyLocalUnitAvoidance(allUnits, bases, spawns, world)
+	// actively part a lane for returning harvesters heading back to their resource holder (Base or Flagship).
+	applyLocalUnitAvoidance(allUnits, deliveryAnchors, spawns, world)
+}
+
+// resolveDeliveryAnchors resolves where harvesters deliver resources:
+// the faction's stationary Base when alive (Base Defense), else its PrimaryAnchor (Flagship Battle).
+func resolveDeliveryAnchors(units map[string]*Unit, unitsBySeat *[MaxSeats][]*Unit, seats *[MaxSeats]Seat, primary [MaxSeats]*Unit) [MaxSeats]*Unit {
+	var anchors [MaxSeats]*Unit
+	for s := 0; s < MaxSeats; s++ {
+		if seats != nil && seats[s].BaseUnitID != "" {
+			if u := units[seats[s].BaseUnitID]; u != nil && !u.IsDestroyed && u.UnitType != "flagship" {
+				anchors[s] = u
+				continue
+			}
+		}
+		for _, u := range unitsBySeat[s] {
+			if u != nil && !u.IsDestroyed && u.IsBase && u.UnitType != "flagship" {
+				anchors[s] = u
+				break
+			}
+		}
+		if anchors[s] == nil {
+			anchors[s] = primary[s]
+		}
+	}
+	return anchors
+}
+
+// resolvePrimaryAnchors resolves each seat's active faction anchor: Flagship while alive,
+// flipping automatically to the faction's Base when the Flagship is destroyed.
+func resolvePrimaryAnchors(units map[string]*Unit, unitsBySeat *[MaxSeats][]*Unit, seats *[MaxSeats]Seat) [MaxSeats]*Unit {
+	var anchors [MaxSeats]*Unit
+	for s := 0; s < MaxSeats; s++ {
+		if seats != nil && seats[s].FlagshipUnitID != "" {
+			if u := units[seats[s].FlagshipUnitID]; u != nil && !u.IsDestroyed {
+				anchors[s] = u
+				continue
+			}
+		}
+		for _, u := range unitsBySeat[s] {
+			if u != nil && !u.IsDestroyed && u.IsBase && u.UnitType == "flagship" {
+				anchors[s] = u
+				break
+			}
+		}
+		if anchors[s] != nil {
+			continue
+		}
+		if seats != nil && seats[s].BaseUnitID != "" {
+			if u := units[seats[s].BaseUnitID]; u != nil && !u.IsDestroyed {
+				anchors[s] = u
+				continue
+			}
+		}
+		for _, u := range unitsBySeat[s] {
+			if u != nil && !u.IsDestroyed && u.IsBase {
+				anchors[s] = u
+				break
+			}
+		}
+	}
+	return anchors
 }
 
 func isRepairUnit(u *Unit) bool {
 	if u.IsBase || u.IsHarvester {
 		return false
 	}
-	return u.UnitType == "aegis_repair" || u.AIBehavior == "aegis_repair" || (u.HealRatePerSec > 0 && u.Doctrine == "aegis_repair")
+	return u.UnitType == "aegis_repair" || u.AIBehavior == "aegis_repair" || (u.HealRatePerSec > 0 && (u.Doctrine == "aegis_repair" || u.Doctrine == "healing_loop"))
 }
 
 // stepUnitShieldRegen applies each unit's own configured ShieldRegenRate after ShieldRegenDelaySec out of combat.
@@ -1507,22 +1577,61 @@ func stepRepairUnitAIWithCtx(
 		return
 	}
 
+	// Healing Loop dock-binding & healing_rebind_range hysteresis
+	var healBoundVIP *Unit
+	isHealingLoop := u.Doctrine == "healing_loop"
+	if isHealingLoop {
+		healBoundVIP = resolveHealingLoopVIP(u, squadLeader, tuning.HealingRebindRange, combatCtx)
+	}
+
 	// Pick or keep the most damaged friendly mobile ship (never heals Bases or Flagships)
-	patient := findMostDamagedAlly(u, units, unitsBySeat[u.SeatIndex])
+	var patient *Unit
+	if isHealingLoop {
+		if healBoundVIP != nil {
+			patient = findMostDamagedAllyInSquad(u, healBoundVIP.SquadID, unitsBySeat[u.SeatIndex])
+		}
+		if patient == nil && u.SquadID > 0 {
+			patient = findMostDamagedAllyInSquad(u, u.SquadID, unitsBySeat[u.SeatIndex])
+		}
+		if patient == nil {
+			healRange := u.RallyAuraRadius
+			if healRange <= 0 {
+				healRange = 180.0
+			}
+			if cand := findMostDamagedAlly(u, units, unitsBySeat[u.SeatIndex]); cand != nil {
+				if math.Hypot(cand.Pos.X-u.Pos.X, cand.Pos.Y-u.Pos.Y) <= healRange*1.5 {
+					patient = cand
+				}
+			}
+		}
+	} else {
+		patient = findMostDamagedAlly(u, units, unitsBySeat[u.SeatIndex])
+	}
 	if patient == nil {
 		u.RepairTargetID = ""
-		// Proactively top off at base if finite supply is below 50% and nobody needs healing right now
+		// Proactively top off at PrimaryAnchor if finite supply is below 50% and nobody needs healing right now
 		if !isUnlimited && u.RepairSupplyMax > 0 && u.RepairSupply < u.RepairSupplyMax*0.50 {
 			u.AIState = "RESUPPLY"
 			return
 		}
-		// Hold pre-configured squad formation if part of a squad, else escort friendly harvesters/fleet
+		// Hold pre-configured squad formation if wingman
 		if !u.IsSquadLeader && squadLeader != nil && !squadLeader.IsDestroyed && squadLeader.ID != u.ID {
 			u.AIState = "FORM"
 			formPt := computeFormationSlot(squadLeader, u, u.Formation, u.SlotOffset)
 			aiming := aimNoseAndFire(u, nearbyHostile, world)
 			moveTowardsFormationSlot(u, formPt, squadLeader.Vel, effSpeed, !aiming, world)
 			clampUnitPos(u, world)
+			return
+		}
+		if isHealingLoop {
+			if healBoundVIP != nil {
+				u.AIState = "ESCORT"
+				aiming := aimNoseAndFire(u, nearbyHostile, world)
+				moveTowardsFormationSlot(u, healBoundVIP.Pos, healBoundVIP.Vel, effSpeed*0.95, !aiming, world)
+				clampUnitPos(u, world)
+				return
+			}
+			holdAtPrimaryAnchor(u, homeBase, homeSpawn, effSpeed, nearbyHostile, world)
 			return
 		}
 		if vip := findBestFriendlyHarvesterToEscort(u, unitsBySeat[u.SeatIndex], combatCtx); vip != nil {
@@ -1680,6 +1789,8 @@ type combatFieldContext struct {
 	targetLoadBySeat  [MaxSeats]map[string]int
 	harvEscortsBySeat [MaxSeats]map[string]int
 	squadEscortVIP    map[squadKey]*Unit
+	squadLeaders      map[squadKey]*Unit
+	dockSquadLeader   [MaxSeats]map[int]*Unit
 }
 
 func buildCombatFieldContext(unitsBySeat *[MaxSeats][]*Unit) combatFieldContext {
@@ -1796,27 +1907,68 @@ func stepCombatUnitAIWithSquad(
 		leaderTargetID = squadLeader.CachedTargetID
 	}
 
-	// Escort VIP resolution:
+	// Escort VIP & Map-Destination resolution:
 	// 1. Mixed harvester+combat squads ALWAYS escort their own squad's harvester first
-	// 2. defend_flagship screens own Command Base / Flagship and peels nearby threats
-	// 3. aegis_repair combat wingmen escort their squad's (or nearest friendly) repair ship
-	// 4. escort_harvesters / escort_interceptor / harvester_gather_return spreads across friendly harvesters
+	// 2. flagship ("ally") & legacy defend_flagship screen own PrimaryAnchor
+	// 3. healing_loop & legacy aegis_repair combat wingmen escort their squad's (or nearest friendly) repair ship
+	// 4. harvester_escort filters friendly harvesters by DoctrineTargetRef (empty = any); falls back to PrimaryAnchor
+	// 5. resource_hunter / cargo_hunter / structure_hunter resolve a map objective; fall back to PrimaryAnchor if none exist
 	var escortVIP *Unit
 	escortPeelRange := 460.0
 	escortOrbitR := 95.0
+	var mapObjPos Vec2
+	mapObjOrbitR := 140.0
+	mapObjPeelR := 600.0
+	hasMapObj := false
+	isMapDoctrine := behavior == "resource_hunter" || behavior == "cargo_hunter" || behavior == "structure_hunter"
+	setAnchorFallback := func(peelR float64) {
+		if myAnchor := bases[u.SeatIndex]; myAnchor != nil && !myAnchor.IsDestroyed {
+			escortVIP = myAnchor
+			escortPeelRange = peelR
+			escortOrbitR = math.Max(165.0, UnitHitboxRadius(myAnchor)+UnitHitboxRadius(u)+85.0)
+		} else {
+			isMapDoctrine = true
+			hasMapObj = true
+			mapObjPos = homeSpawn
+			mapObjOrbitR = 140.0
+			mapObjPeelR = peelR
+		}
+	}
+
 	if squadHarvester != nil && !squadHarvester.IsDestroyed {
 		escortVIP = squadHarvester
-	} else if behavior == "defend_flagship" {
-		if myBase := bases[u.SeatIndex]; myBase != nil && !myBase.IsDestroyed {
-			escortVIP = myBase
+	} else if behavior == "defend_flagship" || (behavior == "flagship" && u.DoctrineTargetRef == "ally") {
+		if myAnchor := bases[u.SeatIndex]; myAnchor != nil && !myAnchor.IsDestroyed {
+			escortVIP = myAnchor
 			escortPeelRange = 580.0
-			escortOrbitR = math.Max(185.0, UnitHitboxRadius(myBase)+UnitHitboxRadius(u)+95.0)
+			escortOrbitR = math.Max(185.0, UnitHitboxRadius(myAnchor)+UnitHitboxRadius(u)+95.0)
+		} else {
+			setAnchorFallback(580.0)
 		}
-	} else if behavior == "aegis_repair" {
+	} else if behavior == "aegis_repair" || behavior == "healing_loop" {
 		escortVIP = findFriendlyRepairVIP(u, squadLeader, unitsBySeat[u.SeatIndex])
 		escortPeelRange = 420.0
 		escortOrbitR = 90.0
-	} else if behavior == "escort_harvesters" || behavior == "escort_interceptor" || behavior == "harvester_gather_return" {
+		if escortVIP == nil && behavior == "healing_loop" {
+			setAnchorFallback(520.0)
+		}
+	} else if behavior == "harvester_escort" {
+		key := squadKey{seat: u.SeatIndex, squadID: u.SquadID}
+		if u.SquadID > 0 && !u.IsSquadLeader && combatCtx != nil {
+			if leadVIP := combatCtx.squadEscortVIP[key]; leadVIP != nil && !leadVIP.IsDestroyed && (u.DoctrineTargetRef == "" || leadVIP.UnitType == u.DoctrineTargetRef) {
+				escortVIP = leadVIP
+			}
+		}
+		if escortVIP == nil {
+			escortVIP = findBestFriendlyHarvesterByClassToEscort(u, u.DoctrineTargetRef, unitsBySeat[u.SeatIndex], combatCtx)
+			if escortVIP != nil && u.SquadID > 0 && u.IsSquadLeader && combatCtx != nil {
+				combatCtx.squadEscortVIP[key] = escortVIP
+			}
+		}
+		if escortVIP == nil {
+			setAnchorFallback(520.0)
+		}
+	} else if behavior == "escort_harvesters" || behavior == "escort_interceptor" || behavior == "harvester_gather_return" || behavior == "harvesting_loop" {
 		key := squadKey{seat: u.SeatIndex, squadID: u.SquadID}
 		if u.SquadID > 0 && !u.IsSquadLeader && combatCtx != nil {
 			if leadVIP := combatCtx.squadEscortVIP[key]; leadVIP != nil && !leadVIP.IsDestroyed {
@@ -1828,6 +1980,28 @@ func stepCombatUnitAIWithSquad(
 			if escortVIP != nil && u.SquadID > 0 && u.IsSquadLeader && combatCtx != nil {
 				combatCtx.squadEscortVIP[key] = escortVIP
 			}
+		}
+		if escortVIP == nil && behavior == "harvesting_loop" {
+			setAnchorFallback(520.0)
+		}
+	} else if isMapDoctrine {
+		switch behavior {
+		case "resource_hunter":
+			if pos, orbitR, ok := findResourceHunterObjective(u, u.DoctrineTargetRef, world); ok {
+				mapObjPos, mapObjOrbitR, mapObjPeelR, hasMapObj = pos, orbitR, 600.0, true
+			}
+		case "cargo_hunter":
+			if pos, ok := findCargoHunterObjective(u, world); ok {
+				mapObjPos, mapObjOrbitR, mapObjPeelR, hasMapObj = pos, 85.0, 550.0, true
+			}
+		case "structure_hunter":
+			if pos, orbitR, ok := findStructureHunterObjective(u, u.DoctrineTargetRef, world); ok {
+				mapObjPos, mapObjOrbitR, mapObjPeelR, hasMapObj = pos, orbitR, 650.0, true
+			}
+		}
+		if !hasMapObj {
+			isMapDoctrine = false
+			setAnchorFallback(540.0)
 		}
 	}
 
@@ -1978,7 +2152,41 @@ func stepCombatUnitAIWithSquad(
 		return
 	}
 
+	// Map-destination doctrine patrol/contest protocol (resource_hunter, cargo_hunter, structure_hunter)
+	if isMapDoctrine && hasMapObj && escortVIP == nil {
+		contestTarget := target
+		if retal != nil && math.Hypot(retal.Pos.X-mapObjPos.X, retal.Pos.Y-mapObjPos.Y) <= mapObjPeelR {
+			contestTarget = retal
+		}
+		if contestTarget == nil || math.Hypot(contestTarget.Pos.X-mapObjPos.X, contestTarget.Pos.Y-mapObjPos.Y) > mapObjPeelR {
+			u.AIState = "PATROL"
+			u.SweepPhase += 0.03
+			slotSpread := float64((u.SlotOffset+int(u.SeqID))%5) * (2.0 * math.Pi / 5.0)
+			ang := slotSpread + math.Sin(u.SweepPhase)*0.6
+			orbitPt := Vec2{
+				X: clampFloat(mapObjPos.X+math.Cos(ang)*mapObjOrbitR, 48.0, world.ArenaWidth-48.0),
+				Y: clampFloat(mapObjPos.Y+math.Sin(ang)*mapObjOrbitR, 48.0, world.ArenaHeight-48.0),
+			}
+			aimCand := retal
+			if aimCand == nil {
+				aimCand = findOpportunisticInRangeTarget(u, unitsBySeat, world)
+			}
+			aiming := aimNoseAndFire(u, aimCand, world)
+			moveTowardsPointDecoupled(u, orbitPt, effSpeed*0.95, mapObjOrbitR*0.65, !aiming, world)
+			clampUnitPos(u, world)
+			return
+		}
+	}
+
 	if target == nil {
+		if behavior == "nearest_threat" || behavior == "flagship" || behavior == "harvester_escort" || behavior == "harvesting_loop" || behavior == "healing_loop" || isMapDoctrine {
+			opp := retal
+			if opp == nil {
+				opp = findOpportunisticInRangeTarget(u, unitsBySeat, world)
+			}
+			holdAtPrimaryAnchor(u, bases[u.SeatIndex], homeSpawn, effSpeed, opp, world)
+			return
+		}
 		u.AIState = "PATROL"
 		homePos := homeSpawn
 		if myBase := bases[u.SeatIndex]; myBase != nil && !myBase.IsDestroyed {
@@ -2099,6 +2307,29 @@ func selectHostileTargetWithCtx(
 	world *WorldState,
 	combatCtx *combatFieldContext,
 ) *Unit {
+	// flagship ("enemy"): strictly hunt the nearest living enemy PrimaryAnchor (handles >2 player matches cleanly)
+	if behavior == "flagship" && u.DoctrineTargetRef != "ally" {
+		var nearestEnemy *Unit
+		nearestDistSq := math.MaxFloat64
+		for seatIdx := int8(0); seatIdx < MaxSeats; seatIdx++ {
+			if seatIdx == u.SeatIndex {
+				continue
+			}
+			cand := bases[seatIdx]
+			if cand == nil || cand.IsDestroyed {
+				continue
+			}
+			dx := cand.Pos.X - u.Pos.X
+			dy := cand.Pos.Y - u.Pos.Y
+			dSq := dx*dx + dy*dy
+			if dSq < nearestDistSq {
+				nearestDistSq = dSq
+				nearestEnemy = cand
+			}
+		}
+		return nearestEnemy
+	}
+
 	var best *Unit
 	bestScore := math.MaxFloat64
 	myBase := bases[u.SeatIndex]
@@ -2190,13 +2421,14 @@ func selectHostileTargetWithCtx(
 				} else if other.IsHarvester {
 					score -= 260.0
 				}
-			case "escort_harvesters", "escort_interceptor", "harvester_gather_return", "aegis_repair":
+			case "escort_harvesters", "escort_interceptor", "harvester_gather_return", "aegis_repair",
+				"harvester_escort", "harvesting_loop", "healing_loop":
 				if other.IsBase {
 					score += 600.0
 				} else if !other.IsHarvester {
 					score -= 180.0
 				}
-			case "defend_flagship":
+			case "defend_flagship", "flagship":
 				if other.IsBase {
 					score += 900.0
 				} else if hasMyBase {
@@ -2841,10 +3073,17 @@ func findMostValuableFriendlyHarvester(u *Unit, allies []*Unit) *Unit {
 // findBestFriendlyHarvesterToEscort spreads escort squads and idle repair units across ALL friendly
 // harvesters by penalizing harvesters that already have assigned escorts on this tick.
 func findBestFriendlyHarvesterToEscort(u *Unit, allies []*Unit, combatCtx *combatFieldContext) *Unit {
+	return findBestFriendlyHarvesterByClassToEscort(u, "", allies, combatCtx)
+}
+
+func findBestFriendlyHarvesterByClassToEscort(u *Unit, filterClass string, allies []*Unit, combatCtx *combatFieldContext) *Unit {
 	var best *Unit
 	bestScore := -1e18
 	for _, ally := range allies {
 		if ally == nil || ally.IsDestroyed || !ally.IsHarvester {
+			continue
+		}
+		if filterClass != "" && ally.UnitType != filterClass {
 			continue
 		}
 		dx := ally.Pos.X - u.Pos.X
@@ -2863,6 +3102,207 @@ func findBestFriendlyHarvesterToEscort(u *Unit, allies []*Unit, combatCtx *comba
 		combatCtx.harvEscortsBySeat[u.SeatIndex][best.ID]++
 	}
 	return best
+}
+
+// holdAtPrimaryAnchor orbits the faction's PrimaryAnchor (or homeSpawn) when a squad's doctrine target is absent.
+func holdAtPrimaryAnchor(u *Unit, anchor *Unit, homeSpawn Vec2, effSpeed float64, opp *Unit, world *WorldState) {
+	u.AIState = "ESCORT"
+	u.SweepPhase += 0.03
+	slotSpread := float64((u.SlotOffset+int(u.SeqID))%4) * (math.Pi * 0.5)
+	ang := slotSpread + math.Sin(u.SweepPhase)*0.55
+	center := homeSpawn
+	orbitR := 145.0
+	anchorVel := Vec2{}
+	if anchor != nil && !anchor.IsDestroyed {
+		center = anchor.Pos
+		orbitR = math.Max(160.0, UnitHitboxRadius(anchor)+UnitHitboxRadius(u)+80.0)
+		anchorVel = anchor.Vel
+		ang += anchor.Angle
+	}
+	slot := Vec2{
+		X: clampFloat(center.X+math.Cos(ang)*orbitR, 48.0, world.ArenaWidth-48.0),
+		Y: clampFloat(center.Y+math.Sin(ang)*orbitR, 48.0, world.ArenaHeight-48.0),
+	}
+	aiming := aimNoseAndFire(u, opp, world)
+	moveTowardsFormationSlot(u, slot, anchorVel, effSpeed*0.92, !aiming, world)
+	clampUnitPos(u, world)
+}
+
+func parseBoundDockID(ref string) int {
+	if len(ref) == 1 && ref[0] >= '1' && ref[0] <= '8' {
+		return int(ref[0] - '0')
+	}
+	return 0
+}
+
+// resolveHealingLoopVIP resolves the squad leader a healing_loop repair unit trails:
+// bound dock (1..8) -> nearest active friendly squad fallback -> nil (hold at PrimaryAnchor).
+// When the bound dock deploys a fresh squad while on fallback, it snaps back immediately iff distance <= rebindRange.
+func resolveHealingLoopVIP(u, squadLeader *Unit, rebindRange float64, combatCtx *combatFieldContext) *Unit {
+	if combatCtx == nil || u.SeatIndex < 0 || int(u.SeatIndex) >= MaxSeats {
+		return nil
+	}
+	// Keep multi-healer squad wingmen synced with their leader's fallback binding
+	if !u.IsSquadLeader && squadLeader != nil && !squadLeader.IsDestroyed {
+		u.HealFallbackSquadID = squadLeader.HealFallbackSquadID
+	}
+
+	var fbLeader *Unit
+	if u.HealFallbackSquadID > 0 {
+		cand := combatCtx.squadLeaders[squadKey{seat: u.SeatIndex, squadID: u.HealFallbackSquadID}]
+		if cand != nil && !cand.IsDestroyed && cand.SquadID != u.SquadID {
+			fbLeader = cand
+		} else {
+			u.HealFallbackSquadID = 0
+		}
+	}
+
+	boundDock := parseBoundDockID(u.DoctrineTargetRef)
+	var boundLeader *Unit
+	if boundDock > 0 && combatCtx.dockSquadLeader[u.SeatIndex] != nil {
+		cand := combatCtx.dockSquadLeader[u.SeatIndex][boundDock]
+		if cand != nil && !cand.IsDestroyed && cand.SquadID != u.SquadID {
+			boundLeader = cand
+		}
+	}
+
+	if boundLeader != nil {
+		if fbLeader == nil {
+			u.HealFallbackSquadID = 0
+			return boundLeader
+		}
+		distBound := math.Hypot(boundLeader.Pos.X-u.Pos.X, boundLeader.Pos.Y-u.Pos.Y)
+		if distBound <= rebindRange {
+			u.HealFallbackSquadID = 0
+			if u.RepairTargetID != "" && u.RepairTargetID != boundLeader.ID {
+				u.RepairTargetID = ""
+			}
+			return boundLeader
+		}
+		return fbLeader
+	}
+
+	if fbLeader != nil {
+		return fbLeader
+	}
+
+	// Bound dock is wiped (or unbound): attach to nearest active friendly squad (prefer non-repair squads)
+	var nearest *Unit
+	bestScore := math.MaxFloat64
+	for key, cand := range combatCtx.squadLeaders {
+		if key.seat != u.SeatIndex || cand == nil || cand.IsDestroyed || cand.IsBase || cand.SquadID == u.SquadID {
+			continue
+		}
+		d := math.Hypot(cand.Pos.X-u.Pos.X, cand.Pos.Y-u.Pos.Y)
+		if isRepairUnit(cand) {
+			d += 2000.0
+		}
+		if d < bestScore {
+			bestScore = d
+			nearest = cand
+		}
+	}
+	if nearest != nil {
+		u.HealFallbackSquadID = nearest.SquadID
+	}
+	return nearest
+}
+
+func findMostDamagedAllyInSquad(healer *Unit, squadID int32, allies []*Unit) *Unit {
+	if squadID <= 0 {
+		return nil
+	}
+	var best *Unit
+	bestScore := -1e18
+	for _, ally := range allies {
+		if ally == nil || ally.IsDestroyed || ally.IsBase || ally.ID == healer.ID || ally.SquadID != squadID {
+			continue
+		}
+		ms, mh := unitMissingVitals(ally)
+		if ms+mh <= 2.0 {
+			continue
+		}
+		d := math.Hypot(ally.Pos.X-healer.Pos.X, ally.Pos.Y-healer.Pos.Y)
+		score := mh*2.5 + ms - d*0.35
+		if score > bestScore {
+			bestScore = score
+			best = ally
+		}
+	}
+	return best
+}
+
+func findResourceHunterObjective(u *Unit, resourceKey string, world *WorldState) (Vec2, float64, bool) {
+	if world == nil {
+		return Vec2{}, 0, false
+	}
+	var bestPos Vec2
+	bestOrbit := 130.0
+	bestDistSq := math.MaxFloat64
+	found := false
+	world.ForEachInBoundsResourceNode(func(node AsteroidNode) {
+		if resourceKey != "" && node.ResourceKey != resourceKey {
+			return
+		}
+		dx := node.Pos.X - u.Pos.X
+		dy := node.Pos.Y - u.Pos.Y
+		dSq := dx*dx + dy*dy
+		if dSq < bestDistSq {
+			bestDistSq = dSq
+			bestPos = node.Pos
+			bestOrbit = math.Max(120.0, node.Radius+UnitHitboxRadius(u)+60.0)
+			found = true
+		}
+	})
+	return bestPos, bestOrbit, found
+}
+
+func findCargoHunterObjective(u *Unit, world *WorldState) (Vec2, bool) {
+	if world == nil || len(world.CargoDrops) == 0 {
+		return Vec2{}, false
+	}
+	var bestPos Vec2
+	bestDistSq := math.MaxFloat64
+	found := false
+	for _, drop := range world.CargoDrops {
+		if drop == nil || drop.Amount <= 0 || drop.RemainingTicks == 0 {
+			continue
+		}
+		dx := drop.Pos.X - u.Pos.X
+		dy := drop.Pos.Y - u.Pos.Y
+		dSq := dx*dx + dy*dy
+		if dSq < bestDistSq {
+			bestDistSq = dSq
+			bestPos = drop.Pos
+			found = true
+		}
+	}
+	return bestPos, found
+}
+
+func findStructureHunterObjective(u *Unit, objectType string, world *WorldState) (Vec2, float64, bool) {
+	if world == nil || world.Env == nil || objectType == "" {
+		return Vec2{}, 0, false
+	}
+	var bestPos Vec2
+	bestOrbit := 180.0
+	bestDistSq := math.MaxFloat64
+	found := false
+	for _, obj := range world.Env.Objects {
+		if obj == nil || obj.ObjectType != objectType {
+			continue
+		}
+		dx := obj.Center.X - u.Pos.X
+		dy := obj.Center.Y - u.Pos.Y
+		dSq := dx*dx + dy*dy
+		if dSq < bestDistSq {
+			bestDistSq = dSq
+			bestPos = Vec2{X: obj.Center.X, Y: obj.Center.Y}
+			bestOrbit = math.Max(140.0, obj.BoundingRadius+UnitHitboxRadius(u)+85.0)
+			found = true
+		}
+	}
+	return bestPos, bestOrbit, found
 }
 
 // computeCombatPatrolPoint fans patrolling combat/repair units across active resource sectors or

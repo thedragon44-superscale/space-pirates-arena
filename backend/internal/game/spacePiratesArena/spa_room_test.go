@@ -98,8 +98,8 @@ func TestStartingResourcesAndUnifiedBase(t *testing.T) {
 		if base == nil || !base.IsBase || !base.UnifiedVitals {
 			t.Fatalf("seat %d: expected unified-vitals Corner Base", idx)
 		}
-		if base.UnifiedShield != 12000 || base.UnifiedHull != 18000 {
-			t.Fatalf("seat %d: unexpected base vitals %.0f/%.0f", idx, base.UnifiedShield, base.UnifiedHull)
+		if base.UnifiedShield != 0 || base.UnifiedHull != 1000 {
+			t.Fatalf("seat %d: unexpected base resource-health vitals %.0f/%.0f", idx, base.UnifiedShield, base.UnifiedHull)
 		}
 	}
 	if r.seats[1].Kind != SpacePiratesArena.SeatKindClosed {
@@ -149,19 +149,23 @@ func TestDeployCostDeductionAndShipCap(t *testing.T) {
 }
 
 func TestUnifiedBaseDamageIgnoresAngle(t *testing.T) {
-	r := newStartedRoom(t)
-	base := r.units[r.seats[0].BaseUnitID]
-	for _, ang := range []float64{0, math.Pi / 2, math.Pi, -math.Pi / 2} {
-		src := Vec2{X: base.Pos.X + math.Cos(ang)*200, Y: base.Pos.Y + math.Sin(ang)*200}
-		ApplyDamage(base, src, 1000, 1)
+	// Verify unified-vitals shield/hull damage routing (used by Flagships) ignores hit angle
+	u := &Unit{
+		ID: "flag-1", UnitType: "flagship", IsBase: true, UnifiedVitals: true,
+		ShieldBase: 12000, HullBase: 18000, UnifiedShield: 12000, UnifiedHull: 18000,
+		Pos: Vec2{X: 500, Y: 500},
 	}
-	if base.UnifiedShield != 8000 {
-		t.Fatalf("expected unified shield 8000 after 4x1000 hits from all angles, got %.0f", base.UnifiedShield)
+	for _, ang := range []float64{0, math.Pi / 2, math.Pi, -math.Pi / 2} {
+		src := Vec2{X: u.Pos.X + math.Cos(ang)*200, Y: u.Pos.Y + math.Sin(ang)*200}
+		ApplyDamage(u, src, 1000, 1)
+	}
+	if u.UnifiedShield != 8000 {
+		t.Fatalf("expected unified shield 8000 after 4x1000 hits from all angles, got %.0f", u.UnifiedShield)
 	}
 	// Overflow from shield into hull
-	ApplyDamage(base, base.Pos, 9000, 2)
-	if base.UnifiedShield != 0 || base.UnifiedHull != 17000 {
-		t.Fatalf("expected shield 0 / hull 17000 after overflow, got %.0f / %.0f", base.UnifiedShield, base.UnifiedHull)
+	ApplyDamage(u, u.Pos, 9000, 2)
+	if u.UnifiedShield != 0 || u.UnifiedHull != 17000 {
+		t.Fatalf("expected shield 0 / hull 17000 after overflow, got %.0f / %.0f", u.UnifiedShield, u.UnifiedHull)
 	}
 }
 
@@ -291,8 +295,8 @@ func TestCodecRoundTrip(t *testing.T) {
 	if seat.ResourceCurrent() != 915 || seat.ActiveHarvesterCount() != 1 || !seat.BaseAlive() {
 		t.Fatalf("unexpected seat 0 telemetry: res=%d harv=%d alive=%v", seat.ResourceCurrent(), seat.ActiveHarvesterCount(), seat.BaseAlive())
 	}
-	if seat.BaseHullMax() != 18000 {
-		t.Fatalf("expected base hull max 18000, got %.0f", seat.BaseHullMax())
+	if seat.BaseHullMax() != 5000 {
+		t.Fatalf("expected base resource-health max 5000, got %.0f", seat.BaseHullMax())
 	}
 
 	// Upstream action round trip
@@ -545,8 +549,8 @@ func TestSquadOnlyDeploymentEightSquadsAndOpeningSequence(t *testing.T) {
 
 	// 3. AI Opening Build Sequence + Per-Squad Cooldown on Seat 3
 	r.seats[3].Loadout.Squads = []models.SPASquadComp{
-		{ID: 1, Name: "Viper Wing", Formation: "wedge", Doctrine: "raid_harvesters", Units: []string{"viper_interceptor", "viper_interceptor"}},
-		{ID: 5, Name: "Harvest Convoy", Formation: "guard", Doctrine: "escort_harvesters", Units: []string{"mining_barge"}},
+		{ID: 1, Name: "Viper Wing", Formation: "wedge", Doctrine: "nearest_threat", Units: []string{"viper_interceptor", "viper_interceptor"}},
+		{ID: 5, Name: "Harvest Convoy", Formation: "guard", Doctrine: "harvesting_loop", Units: []string{"mining_barge"}},
 	}
 	prof := models.DefaultAIDeployProfile()
 	prof.OpeningSequence = []int{5, 1}
@@ -2460,9 +2464,9 @@ func TestAICommanderOnlyDeploysMatchingHarvestersOutsideOpeningSequence(t *testi
 	seat := &r.seats[0]
 	seat.ResourceCurrent = 2000
 	seat.Loadout.Squads = []models.SPASquadComp{
-		{ID: 1, Name: "Grav Rig", Formation: "guard", Doctrine: "escort_harvesters", Units: []string{"grav_extractor"}},
-		{ID: 2, Name: "Ore Barge", Formation: "guard", Doctrine: "escort_harvesters", Units: []string{"mining_barge"}},
-		{ID: 3, Name: "Viper Wing", Formation: "wedge", Doctrine: "raid_harvesters", Units: []string{"viper_interceptor"}},
+		{ID: 1, Name: "Grav Rig", Formation: "guard", Doctrine: "harvesting_loop", Units: []string{"grav_extractor"}},
+		{ID: 2, Name: "Ore Barge", Formation: "guard", Doctrine: "harvesting_loop", Units: []string{"mining_barge"}},
+		{ID: 3, Name: "Viper Wing", Formation: "wedge", Doctrine: "nearest_threat", Units: []string{"viper_interceptor"}},
 	}
 
 	// 1. No opening sequence: EconomySquadID=1 (grav_extractor) must be skipped because only ore exists; deploys mining_barge instead
@@ -2654,18 +2658,35 @@ func TestExpandedSquadFormationsAndDoctrines(t *testing.T) {
 	}
 
 	allDoctrines := []string{
-		"skirmish_seek", "raid_harvesters", "escort_harvesters", "assault_base",
-		"harvester_gather_return", "aegis_repair", "defend_flagship",
-		"escort_interceptor", "harvester_hunter", "standoff_sniper",
-		"cryo_support", "heavy_bounty_striker", "battalion_anchor", "nearest_threat",
+		"resource_hunter", "cargo_hunter", "harvesting_loop", "flagship",
+		"structure_hunter", "nearest_threat", "harvester_escort", "healing_loop",
 	}
 	for _, d := range allDoctrines {
 		if !models.IsValidSPASquadDoctrine(d) {
 			t.Fatalf("expected doctrine %q to be valid", d)
 		}
 	}
-	if models.IsValidSPASquadDoctrine("base_point_defense") || models.IsValidSPASquadDoctrine("bogus_doc") {
-		t.Fatal("expected stationary/bogus doctrine to be rejected for deployable squads")
+	if models.IsValidSPASquadDoctrine("base_point_defense") || models.IsValidSPASquadDoctrine("skirmish_seek") || models.IsValidSPASquadDoctrine("bogus_doc") {
+		t.Fatal("expected legacy/stationary/bogus doctrine to be rejected")
+	}
+
+	// Verify legacy doctrine normalization & targetRef sanitization
+	if doc, ref := models.NormalizeSPASquadDoctrine("defend_flagship", nil); doc != "flagship" || ref == nil || *ref != "ally" {
+		t.Fatalf("expected defend_flagship -> flagship/ally, got %q/%v", doc, ref)
+	}
+	if doc, ref := models.NormalizeSPASquadDoctrine("assault_base", nil); doc != "flagship" || ref == nil || *ref != "enemy" {
+		t.Fatalf("expected assault_base -> flagship/enemy, got %q/%v", doc, ref)
+	}
+	if doc, ref := models.NormalizeSPASquadDoctrine("raid_harvesters", nil); doc != "cargo_hunter" || ref != nil {
+		t.Fatalf("expected raid_harvesters -> cargo_hunter/nil, got %q/%v", doc, ref)
+	}
+	badDock := "9"
+	if doc, ref := models.NormalizeSPASquadDoctrine("healing_loop", &badDock); doc != "healing_loop" || ref != nil {
+		t.Fatalf("expected healing_loop dock 9 sanitized to nil, got %q/%v", doc, ref)
+	}
+	goodDock := "3"
+	if doc, ref := models.NormalizeSPASquadDoctrine("healing_loop", &goodDock); doc != "healing_loop" || ref == nil || *ref != "3" {
+		t.Fatalf("expected healing_loop dock 3 preserved, got %q/%v", doc, ref)
 	}
 
 	// Verify defend_flagship stays screening own base when enemy is far, and engages when enemy closes inside 580px
@@ -2809,5 +2830,484 @@ func BenchmarkFullFleet4AI60HzTick(b *testing.B) {
 		r.pruneEventsLocked()
 		_ = r.encodeLocked()
 		r.mu.Unlock()
+	}
+}
+
+func TestPrimaryAnchorAndMapDrivenDoctrines(t *testing.T) {
+	cfg := testConfig()
+	cfg.Units["flagship"] = models.SPAUnitConfig{
+		UnitClass: "flagship", WeightClass: 9, IsBase: true, UnifiedVitals: true, IsCommandShip: true,
+		ShieldBase: 4000, HullBase: 5000, Speed: 1.0, TurnRate: 0.04, IsEnabled: true,
+	}
+	cfg.Units["plasma_skimmer"] = models.SPAUnitConfig{
+		UnitClass: "plasma_skimmer", WeightClass: 2, IsHarvester: true, CargoCapacity: 200,
+		HarvestRatePerSec: 25, Speed: 2.2, TurnRate: 0.09, ShieldBase: 150, HullBase: 150, IsEnabled: true,
+	}
+	r := NewArenaRoom("anchor-doc-test", "pve", cfg)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.world.Env.Objects = nil
+	r.world.CargoDrops = nil
+	r.configureAISeatWithCharacterLocked(0, "", 0, 0)
+	r.configureAISeatWithCharacterLocked(1, "", 0, 0)
+	r.configureAISeatWithCharacterLocked(2, "", 0, 0)
+	r.startMatchLocked()
+
+	// 1. PrimaryAnchor prefers Flagship over Base, then flips to Base when Flagship is destroyed
+	base0 := r.units[r.seats[0].BaseUnitID]
+	base0.Pos = Vec2{X: 300, Y: 900}
+	base0.UnitType = "corner_base"
+	flag0 := r.units[r.seats[0].FlagshipUnitID]
+	if flag0 == nil {
+		flag0 = r.spawnUnitLocked(0, "flagship", Vec2{X: 700, Y: 900}, 0, 0, false, "", "base_point_defense", 0)
+		r.seats[0].FlagshipUnitID = flag0.ID
+	} else {
+		flag0.Pos = Vec2{X: 700, Y: 900}
+	}
+	if got := r.PrimaryAnchorLocked(0); got == nil || got.ID != flag0.ID {
+		t.Fatalf("expected PrimaryAnchor to return flagship %s, got %v", flag0.ID, got)
+	}
+
+	// Harvester delivery continuity: destroy flagship -> harvester delivers to corner_base
+	harv := r.spawnUnitLocked(0, "mining_barge", Vec2{X: 340, Y: 900}, 0, 0, false, "", "harvesting_loop", 0)
+	harv.CargoHeld = 200
+	harv.AIState = "RETURN"
+	flag0.IsDestroyed = true
+	if got := r.PrimaryAnchorLocked(0); got == nil || got.ID != base0.ID {
+		t.Fatalf("expected PrimaryAnchor to flip to base %s after flagship destruction, got %v", base0.ID, got)
+	}
+	delivered := int32(0)
+	r.tick++
+	StepAI(r.units, &r.seats, r.world, nil, r.config.Ruleset, r.config.Resources, r.tick, func(seatIdx int8, amount int32, _ bool, _ SpacePiratesArena.ResourceType, _ Vec2) {
+		if seatIdx == 0 {
+			delivered += amount
+		}
+	})
+	if delivered != 200 {
+		t.Fatalf("expected harvester to deliver 200 cargo to fallback base PrimaryAnchor, got %d", delivered)
+	}
+
+	// 2. flagship ("enemy") hunts the NEAREST living enemy PrimaryAnchor across 3 seats
+	anchor1 := r.PrimaryAnchorLocked(1)
+	anchor1.Pos = Vec2{X: 2400, Y: 900}
+	anchor2 := r.PrimaryAnchorLocked(2)
+	anchor2.Pos = Vec2{X: 1100, Y: 900}
+	hunter := r.spawnUnitLocked(0, "viper_interceptor", Vec2{X: 900, Y: 900}, 20, 0, true, "wedge", "flagship", 0)
+	hunter.DoctrineTargetRef = "enemy"
+	r.tick++
+	StepAI(r.units, &r.seats, r.world, nil, r.config.Ruleset, r.config.Resources, r.tick, nil)
+	if hunter.CachedTargetID != anchor2.ID {
+		t.Fatalf("expected flagship/enemy to target nearer enemy anchor %s, got %q", anchor2.ID, hunter.CachedTargetID)
+	}
+
+	// 3. flagship ("ally") screens own PrimaryAnchor when no enemy is within peel range
+	allyGuard := r.spawnUnitLocked(0, "viper_interceptor", Vec2{X: 460, Y: 900}, 21, 0, true, "guard", "flagship", 0)
+	allyGuard.DoctrineTargetRef = "ally"
+	r.tick++
+	StepAI(r.units, &r.seats, r.world, nil, r.config.Ruleset, r.config.Resources, r.tick, nil)
+	if allyGuard.AIState != "ESCORT" {
+		t.Fatalf("expected flagship/ally to ESCORT own PrimaryAnchor, got %s", allyGuard.AIState)
+	}
+
+	// 4. harvester_escort filters strictly by DoctrineTargetRef; falls back to PrimaryAnchor if none match
+	escort := r.spawnUnitLocked(0, "viper_interceptor", Vec2{X: 500, Y: 600}, 22, 0, true, "guard", "harvester_escort", 0)
+	escort.DoctrineTargetRef = "plasma_skimmer" // only mining_barge exists right now
+	r.tick++
+	StepAI(r.units, &r.seats, r.world, nil, r.config.Ruleset, r.config.Resources, r.tick, nil)
+	if escort.AIState != "ESCORT" {
+		t.Fatalf("expected harvester_escort with no matching blueprint to fallback-ESCORT PrimaryAnchor, got %s", escort.AIState)
+	}
+	skimmer := r.spawnUnitLocked(0, "plasma_skimmer", Vec2{X: 1600, Y: 300}, 0, 0, false, "", "harvesting_loop", 0)
+	prevDistSkimmer := math.Hypot(skimmer.Pos.X-escort.Pos.X, skimmer.Pos.Y-escort.Pos.Y)
+	for i := 0; i < 15; i++ {
+		r.tick++
+		StepAI(r.units, &r.seats, r.world, nil, r.config.Ruleset, r.config.Resources, r.tick, nil)
+	}
+	if newDist := math.Hypot(skimmer.Pos.X-escort.Pos.X, skimmer.Pos.Y-escort.Pos.Y); newDist >= prevDistSkimmer {
+		t.Fatalf("expected harvester_escort to move toward matching plasma_skimmer (was %.1f, now %.1f)", prevDistSkimmer, newDist)
+	}
+
+	// 5. cargo_hunter & structure_hunter fall back to PrimaryAnchor when absent, move toward target when present
+	cargoScout := r.spawnUnitLocked(0, "viper_interceptor", Vec2{X: 1500, Y: 1400}, 23, 0, true, "wedge", "cargo_hunter", 0)
+	base0DistBefore := math.Hypot(base0.Pos.X-cargoScout.Pos.X, base0.Pos.Y-cargoScout.Pos.Y)
+	for i := 0; i < 10; i++ {
+		r.tick++
+		StepAI(r.units, &r.seats, r.world, nil, r.config.Ruleset, r.config.Resources, r.tick, nil)
+	}
+	if d := math.Hypot(base0.Pos.X-cargoScout.Pos.X, base0.Pos.Y-cargoScout.Pos.Y); d >= base0DistBefore {
+		t.Fatalf("expected cargo_hunter with no cargo to return toward PrimaryAnchor (was %.1f, now %.1f)", base0DistBefore, d)
+	}
+	r.world.CargoDrops = append(r.world.CargoDrops, &CargoDrop{ID: 99, Pos: Vec2{X: 2100, Y: 1400}, Amount: 100, RemainingTicks: 300, MaxTicks: 300})
+	cargoDistBefore := math.Hypot(2100-cargoScout.Pos.X, 1400-cargoScout.Pos.Y)
+	for i := 0; i < 15; i++ {
+		r.tick++
+		StepAI(r.units, &r.seats, r.world, nil, r.config.Ruleset, r.config.Resources, r.tick, nil)
+	}
+	if d := math.Hypot(2100-cargoScout.Pos.X, 1400-cargoScout.Pos.Y); d >= cargoDistBefore {
+		t.Fatalf("expected cargo_hunter to move toward spawned cargo drop (was %.1f, now %.1f)", cargoDistBefore, d)
+	}
+
+	r.world.Env.Objects = append(r.world.Env.Objects, &envphysics.ActiveEnvObject{
+		ID: 501, ObjectType: "gas_giant", Center: envphysics.Vec2{X: 2000, Y: 400}, BoundingRadius: 120,
+	})
+	structScout := r.spawnUnitLocked(0, "viper_interceptor", Vec2{X: 1200, Y: 400}, 24, 0, true, "wedge", "structure_hunter", 0)
+	structScout.DoctrineTargetRef = "gas_giant"
+	sDistBefore := math.Hypot(2000-structScout.Pos.X, 400-structScout.Pos.Y)
+	for i := 0; i < 12; i++ {
+		r.tick++
+		StepAI(r.units, &r.seats, r.world, nil, r.config.Ruleset, r.config.Resources, r.tick, nil)
+	}
+	if d := math.Hypot(2000-structScout.Pos.X, 400-structScout.Pos.Y); d >= sDistBefore {
+		t.Fatalf("expected structure_hunter to move toward gas_giant (was %.1f, now %.1f)", sDistBefore, d)
+	}
+}
+
+func TestHealingLoopFallbackAndRebindRange(t *testing.T) {
+	cfg := testConfig()
+	cfg.Ruleset.Tuning.HealingRebindRange = 500
+	cfg.Units["aegis_repair"] = models.SPAUnitConfig{
+		UnitClass: "aegis_repair", WeightClass: 3, AIBehavior: "aegis_repair",
+		HealRatePerSec: 40, MaxHealSupply: -1, RallyAuraRadius: 180,
+		ShieldBase: 200, HullBase: 220, Speed: 2.2, TurnRate: 0.1, IsEnabled: true,
+	}
+	r := NewArenaRoom("heal-rebind-test", "pve", cfg)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.world.Env.Objects = nil
+	r.configureAISeatWithCharacterLocked(0, "", 0, 0)
+	r.configureAISeatWithCharacterLocked(1, "", 0, 0)
+	r.startMatchLocked()
+
+	healer := r.spawnUnitLocked(0, "aegis_repair", Vec2{X: 1000, Y: 1000}, 30, 0, true, "guard", "healing_loop", 0)
+	healer.DockID = 3
+	healer.DoctrineTargetRef = "1" // bound to dock 1
+
+	boundSq := r.spawnUnitLocked(0, "viper_interceptor", Vec2{X: 1150, Y: 1000}, 31, 0, true, "wedge", "nearest_threat", 0)
+	boundSq.DockID = 1
+	otherSq := r.spawnUnitLocked(0, "viper_interceptor", Vec2{X: 1300, Y: 1000}, 32, 0, true, "wedge", "nearest_threat", 0)
+	otherSq.DockID = 2
+
+	r.tick++
+	StepAI(r.units, &r.seats, r.world, nil, r.config.Ruleset, r.config.Resources, r.tick, nil)
+	if healer.HealFallbackSquadID != 0 {
+		t.Fatalf("expected healer to stay bound to dock 1 with HealFallbackSquadID=0, got %d", healer.HealFallbackSquadID)
+	}
+
+	// Wipe bound dock 1 -> healer attaches to nearest friendly squad (squad 32)
+	boundSq.IsDestroyed = true
+	r.tick++
+	StepAI(r.units, &r.seats, r.world, nil, r.config.Ruleset, r.config.Resources, r.tick, nil)
+	if healer.HealFallbackSquadID != otherSq.SquadID {
+		t.Fatalf("expected healer to fall back to squad %d, got %d", otherSq.SquadID, healer.HealFallbackSquadID)
+	}
+
+	// Fresh dock 1 deploys FAR away (> 500px) -> healer stays on fallback squad 32
+	freshBound := r.spawnUnitLocked(0, "viper_interceptor", Vec2{X: 2200, Y: 1000}, 33, 0, true, "wedge", "nearest_threat", 0)
+	freshBound.DockID = 1
+	r.tick++
+	StepAI(r.units, &r.seats, r.world, nil, r.config.Ruleset, r.config.Resources, r.tick, nil)
+	if healer.HealFallbackSquadID != otherSq.SquadID {
+		t.Fatalf("expected healer to remain on fallback squad %d while fresh dock 1 is out of rebind range, got %d", otherSq.SquadID, healer.HealFallbackSquadID)
+	}
+
+	// Move fresh dock 1 inside 500px -> healer snaps back immediately (HealFallbackSquadID cleared)
+	freshBound.Pos = Vec2{X: healer.Pos.X + 350, Y: healer.Pos.Y}
+	r.tick++
+	StepAI(r.units, &r.seats, r.world, nil, r.config.Ruleset, r.config.Resources, r.tick, nil)
+	if healer.HealFallbackSquadID != 0 {
+		t.Fatalf("expected healer to snap back to fresh dock 1 within rebind range, got HealFallbackSquadID=%d", healer.HealFallbackSquadID)
+	}
+}
+
+func TestAICommanderDeployTimeGating(t *testing.T) {
+	cfg := testConfig()
+	cfg.Units["aegis_repair"] = models.SPAUnitConfig{
+		UnitClass: "aegis_repair", WeightClass: 3, ResourceCost: 75, AIBehavior: "aegis_repair",
+		HealRatePerSec: 40, MaxHealSupply: -1, ShieldBase: 200, HullBase: 220, Speed: 2.0, TurnRate: 0.09, IsEnabled: true,
+	}
+	r := NewArenaRoom("ai-gate-test", "pve", cfg)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.world.Env.Objects = nil
+	r.world.CargoDrops = nil
+	r.configureAISeatWithCharacterLocked(0, "", 0, 0)
+	r.configureAISeatWithCharacterLocked(1, "", 0, 0)
+	r.startMatchLocked()
+
+	strPtr := func(s string) *string { return &s }
+
+	// 1. Incompatible unit (harvester assigned to nearest_threat) -> rejected, dock stays immutable
+	badSq := models.SPASquadComp{ID: 1, Name: "Bad", Formation: "wedge", Doctrine: "nearest_threat", Units: []string{"mining_barge"}}
+	r.seats[0].Loadout.Squads = []models.SPASquadComp{badSq}
+	if r.isSquadValidForAIDeploy(0, badSq) {
+		t.Fatal("expected mining_barge in nearest_threat to be rejected by AI deploy gate")
+	}
+	if r.seats[0].Loadout.Squads[0].Doctrine != "nearest_threat" {
+		t.Fatal("expected AI commander squad config to remain immutable")
+	}
+
+	// 2. structure_hunter skipped when object class missing, allowed when present
+	structSq := models.SPASquadComp{ID: 2, Doctrine: "structure_hunter", DoctrineTargetRef: strPtr("gas_giant"), Units: []string{"viper_interceptor"}}
+	if r.isSquadValidForAIDeploy(0, structSq) {
+		t.Fatal("expected structure_hunter to be rejected when gas_giant is absent")
+	}
+	r.world.Env.Objects = append(r.world.Env.Objects, &envphysics.ActiveEnvObject{ID: 1, ObjectType: "gas_giant"})
+	if !r.isSquadValidForAIDeploy(0, structSq) {
+		t.Fatal("expected structure_hunter to be allowed when gas_giant is present")
+	}
+
+	// 3. resource_hunter skipped when resource missing
+	resSq := models.SPASquadComp{ID: 3, Doctrine: "resource_hunter", DoctrineTargetRef: strPtr("unobtanium"), Units: []string{"viper_interceptor"}}
+	if r.isSquadValidForAIDeploy(0, resSq) {
+		t.Fatal("expected resource_hunter to be rejected when target resource is absent")
+	}
+
+	// 4. harvester_escort skipped until matching harvester is deployed
+	escortSq := models.SPASquadComp{ID: 4, Doctrine: "harvester_escort", DoctrineTargetRef: strPtr("mining_barge"), Units: []string{"viper_interceptor"}}
+	if r.isSquadValidForAIDeploy(0, escortSq) {
+		t.Fatal("expected harvester_escort to be rejected when no matching harvester is deployed")
+	}
+	r.spawnUnitLocked(0, "mining_barge", Vec2{X: 500, Y: 500}, 50, 0, true, "guard", "harvesting_loop", 0)
+	if !r.isSquadValidForAIDeploy(0, escortSq) {
+		t.Fatal("expected harvester_escort to be allowed once matching harvester is deployed")
+	}
+
+	// 5. healing_loop skipped when no friendly squads are active (seat 1 has none), allowed on seat 0 (has squad 50)
+	healSq := models.SPASquadComp{ID: 5, Doctrine: "healing_loop", DoctrineTargetRef: strPtr("1"), Units: []string{"aegis_repair"}}
+	if r.isSquadValidForAIDeploy(1, healSq) {
+		t.Fatal("expected healing_loop to be rejected when no friendly squads are active")
+	}
+	if !r.isSquadValidForAIDeploy(0, healSq) {
+		t.Fatal("expected healing_loop to be allowed when a friendly squad is active")
+	}
+
+	// 6. cargo_hunter skipped when no cargo exists, allowed when cargo drop exists
+	cargoSq := models.SPASquadComp{ID: 6, Doctrine: "cargo_hunter", Units: []string{"viper_interceptor"}}
+	if r.isSquadValidForAIDeploy(0, cargoSq) {
+		t.Fatal("expected cargo_hunter to be rejected when no cargo drop exists")
+	}
+	r.world.CargoDrops = append(r.world.CargoDrops, &CargoDrop{ID: 7, Amount: 50, RemainingTicks: 100})
+	if !r.isSquadValidForAIDeploy(0, cargoSq) {
+		t.Fatal("expected cargo_hunter to be allowed when cargo drop exists")
+	}
+}
+
+func TestLobbyReadyGateAndMultiplayerTimer(t *testing.T) {
+	cfg := testConfig()
+	cfg.Ruleset.MinPlayersToStart = 2
+	cfg.Ruleset.Tuning.MultiplayerReadyTimerSec = 5
+	r := NewArenaRoom("ready-gate-test", "pvp", cfg)
+
+	c1 := &arenaClient{authPlayerID: 101, authUsername: "Host"}
+	c2 := &arenaClient{authPlayerID: 102, authUsername: "Guest"}
+	r.mu.Lock()
+	r.clients[c1] = true
+	r.clients[c2] = true
+	savedLoadout := models.SPAPlayerLoadout{
+		SlotIndex: 1, Name: "Saved Guest Fleet",
+		Squads: []models.SPASquadComp{{ID: 1, Name: "Saved", Formation: "wedge", Doctrine: "nearest_threat", Units: []string{"viper_interceptor"}}},
+	}
+	r.handleJoinSeatLocked(c1, 0, 1, savedLoadout)
+	r.handleJoinSeatLocked(c2, 1, 1, savedLoadout)
+	r.configureAISeatWithCharacterLocked(2, "", 0, 0)
+	r.mu.Unlock()
+
+	// 1. StartMatch blocked while humans are unready
+	r.handleAction(c1, DecodedClientAction{Action: SpacePiratesArena.ClientActionTypeStartMatch})
+	r.mu.Lock()
+	if r.phase != SpacePiratesArena.MatchPhaseLobby {
+		r.mu.Unlock()
+		t.Fatalf("expected StartMatch blocked while humans unready, got phase=%v", r.phase)
+	}
+	// AI seat auto-reports is_ready=true in encoded FlatBuffers snapshot
+	raw := r.encodeLocked()
+	fb := SpacePiratesArena.GetRootAsSPAServerState(raw, 0)
+	var fbSeat2 SpacePiratesArena.SPASeatState
+	fb.Seats(&fbSeat2, 2)
+	if !fbSeat2.IsReady() {
+		r.mu.Unlock()
+		t.Fatal("expected AI seat to auto-report is_ready=true")
+	}
+	r.mu.Unlock()
+
+	// 2. Host readies up, then starts multiplayer ready timer
+	r.handleAction(c1, DecodedClientAction{Action: SpacePiratesArena.ClientActionTypeSetReady, Ready: true})
+	r.handleAction(c1, DecodedClientAction{Action: SpacePiratesArena.ClientActionTypeStartReadyTimer})
+	r.mu.Lock()
+	if r.readyTimerEndTick == 0 || r.readyCountdownSecLocked() != 5 {
+		r.mu.Unlock()
+		t.Fatalf("expected ready countdown 5s, got endTick=%d sec=%d", r.readyTimerEndTick, r.readyCountdownSecLocked())
+	}
+	r.mu.Unlock()
+
+	// 3. Changing skirmish mode resets all human ready flags and clears the timer
+	r.handleAction(c1, DecodedClientAction{
+		Action:       SpacePiratesArena.ClientActionTypeSetSkirmishMode,
+		SkirmishMode: SpacePiratesArena.SkirmishModeFlagshipBattle,
+	})
+	r.mu.Lock()
+	if r.seats[0].IsReady || r.readyTimerEndTick != 0 {
+		r.mu.Unlock()
+		t.Fatalf("expected mode change to reset IsReady & timer, got ready=%v endTick=%d", r.seats[0].IsReady, r.readyTimerEndTick)
+	}
+	r.mu.Unlock()
+
+	// 4. Restart timer; let guest stay unready; advance past expiry -> match starts with saved loadout intact
+	r.handleAction(c1, DecodedClientAction{Action: SpacePiratesArena.ClientActionTypeSetReady, Ready: true})
+	r.handleAction(c1, DecodedClientAction{Action: SpacePiratesArena.ClientActionTypeStartReadyTimer})
+	r.mu.Lock()
+	r.tick = r.readyTimerEndTick
+	r.mu.Unlock()
+	r.stepTick()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.phase == SpacePiratesArena.MatchPhaseLobby {
+		t.Fatal("expected match to start when multiplayer ready timer expired")
+	}
+	if r.seats[1].Loadout.Name != "Saved Guest Fleet" {
+		t.Fatalf("expected unready guest to launch with last saved loadout, got %q", r.seats[1].Loadout.Name)
+	}
+}
+
+func TestBaseDefenseResourceHealthDualSpawnAndRaiding(t *testing.T) {
+	cfg := testConfig()
+	cfg.Ruleset.StartingResource = 500
+	cfg.Ruleset.MaxResourceMeter = 5000
+	cfg.Ruleset.Tuning.BaseRaidDamagePerDrop = 100
+	cfg.Ruleset.Tuning.BaseRaidCargoValue = 250
+	cfg.Ruleset.Tuning.CargoBoxColorHex = "#22c55e"
+	cfg.Units["flagship"] = models.SPAUnitConfig{
+		UnitClass: "flagship", WeightClass: 9, IsBase: true, UnifiedVitals: true, IsCommandShip: true,
+		ShieldBase: 3000, HullBase: 4000, Speed: 1.0, TurnRate: 0.04, IsEnabled: true,
+	}
+	r := NewArenaRoom("bd-raid-test", "pve", cfg)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.skirmishMode = SpacePiratesArena.SkirmishModeBaseDefense
+	r.world.Env.Objects = nil
+	r.world.CargoDrops = nil
+	r.configureAISeatWithCharacterLocked(0, "", 0, 0)
+	r.configureAISeatWithCharacterLocked(1, "", 0, 0)
+	r.configureAISeatWithCharacterLocked(2, "", 0, 0)
+	r.startMatchLocked()
+
+	s0 := &r.seats[0]
+	if !s0.BaseAlive || !s0.FlagshipAlive || !s0.HasFlagship || s0.BaseUnitID == s0.FlagshipUnitID {
+		t.Fatalf("expected dual spawn (Base + Flagship) in Base Defense, got base=%q/%v flag=%q/%v", s0.BaseUnitID, s0.BaseAlive, s0.FlagshipUnitID, s0.FlagshipAlive)
+	}
+	base0 := r.units[s0.BaseUnitID]
+	flag0 := r.units[s0.FlagshipUnitID]
+	if base0.UnifiedShield != 0 || base0.ShieldBase != 0 || base0.UnifiedHull != 500 {
+		t.Fatalf("expected base health = held resource (0 shield, 500 hull), got shield=%.0f hull=%.0f", base0.UnifiedShield, base0.UnifiedHull)
+	}
+
+	// Harvester delivers to Base (not Flagship) in Base Defense
+	base0.Pos = Vec2{X: 300, Y: 900}
+	flag0.Pos = Vec2{X: 1600, Y: 900}
+	harv := r.spawnUnitLocked(0, "mining_barge", Vec2{X: 340, Y: 900}, 0, 0, false, "", "harvesting_loop", 0)
+	harv.CargoHeld = 100
+	harv.AIState = "RETURN"
+	delivered := int32(0)
+	r.tick++
+	StepAI(r.units, &r.seats, r.world, nil, r.config.Ruleset, r.config.Resources, r.tick, func(seatIdx int8, amount int32, _ bool, _ SpacePiratesArena.ResourceType, _ Vec2) {
+		if seatIdx == 0 {
+			delivered += amount
+		}
+	})
+	if delivered != 100 {
+		t.Fatalf("expected harvester to deliver 100 cargo to Base (not far Flagship), got %d", delivered)
+	}
+
+	// Spawn a defender, then destroy Flagship -> deploys locked, defender defers to base defense, seat NOT eliminated yet
+	def := r.spawnUnitLocked(0, "viper_interceptor", Vec2{X: 900, Y: 900}, 40, 0, true, "wedge", "nearest_threat", 0)
+	flag0.IsDestroyed = true
+	r.cleanupDestroyedLocked()
+	r.checkEliminationsAndVictoryLocked()
+	if s0.FlagshipAlive || r.canDeployLocked(0) {
+		t.Fatal("expected flagship loss to lock out deployments")
+	}
+	if def.Doctrine != "flagship" || def.DoctrineTargetRef != "ally" {
+		t.Fatalf("expected surviving unit to defer to flagship/ally base defense, got %q/%q", def.Doctrine, def.DoctrineTargetRef)
+	}
+	if s0.Eliminated {
+		t.Fatal("expected seat 0 NOT to be eliminated while surviving units remain")
+	}
+
+	// Wipe remaining defender & harvester -> seat 0 eliminated, derelict base stays alive in 3-seat match
+	def.IsDestroyed = true
+	harv.IsDestroyed = true
+	r.cleanupDestroyedLocked()
+	r.checkEliminationsAndVictoryLocked()
+	if !s0.Eliminated || !s0.BaseAlive || r.units[s0.BaseUnitID] == nil {
+		t.Fatalf("expected seat 0 eliminated with derelict base kept alive, got elim=%v baseAlive=%v unit=%v", s0.Eliminated, s0.BaseAlive, r.units[s0.BaseUnitID])
+	}
+
+	// Raid derelict base: 100 dmg drops $250 green cargo box; next 100 dmg drops final $250 and destroys base
+	r.applyBaseRaidDamageLocked(base0, 100, 1, Vec2{X: 500, Y: 900})
+	if s0.ResourceCurrent != 250 || base0.IsDestroyed || len(r.world.CargoDrops) != 1 || r.world.CargoDrops[0].ColorHex != "#22c55e" || r.world.CargoDrops[0].Amount != 250 {
+		t.Fatalf("expected 1st raid drop ($250 #22c55e, 250 left), got res=%d destroyed=%v drops=%+v", s0.ResourceCurrent, base0.IsDestroyed, r.world.CargoDrops)
+	}
+	r.applyBaseRaidDamageLocked(base0, 100, 1, Vec2{X: 500, Y: 900})
+	if s0.ResourceCurrent != 0 || !base0.IsDestroyed || len(r.world.CargoDrops) != 2 {
+		t.Fatalf("expected 2nd raid drop to drain funds and destroy base, got res=%d destroyed=%v drops=%d", s0.ResourceCurrent, base0.IsDestroyed, len(r.world.CargoDrops))
+	}
+}
+
+func TestDataDrivenGameModeSelectionAndRules(t *testing.T) {
+	cfg := testConfig()
+	cfg.Units["flagship"] = models.SPAUnitConfig{
+		UnitClass: "flagship", WeightClass: 9, IsBase: true, UnifiedVitals: true, IsCommandShip: true,
+		ShieldBase: 3000, HullBase: 4000, Speed: 1.0, TurnRate: 0.04, IsEnabled: true,
+	}
+	custom := models.NormalizeSPAGameMode(models.SPAGameMode{
+		ModeKey:     "vault_heist",
+		DisplayName: "Vault Heist",
+		IsEnabled:   true,
+		MinSeats:    2,
+		MaxSeats:    4,
+		Rules: models.SPAGameModeRules{
+			SpawnBase:             true,
+			SpawnFlagship:         false,
+			StartingResource:      3200,
+			MaxResourceMeter:      12000,
+			BaseRaidDamagePerDrop: 100,
+			BaseRaidCargoValue:    800,
+			CargoBoxColorHex:      "#f59e0b",
+			MatchTimeLimitSec:     -1,
+		},
+		WinConditions: models.SPAGameModeWinConditions{
+			EnableBaseDestructionVictory: true,
+		},
+	})
+	cfg.GameModes = append(models.DefaultSPAGameModes(), custom)
+	r := NewArenaRoom("mode-test", "pvp", cfg)
+	host := &arenaClient{authPlayerID: 201, authUsername: "Host"}
+	r.mu.Lock()
+	r.clients[host] = true
+	r.handleJoinSeatLocked(host, 0, 1, models.SPAPlayerLoadout{SlotIndex: 1, Name: "F"})
+	r.seats[0].IsReady = true
+	r.configureAISeatWithCharacterLocked(1, "", 0, 0)
+	r.mu.Unlock()
+
+	r.handleAction(host, DecodedClientAction{
+		Action:      SpacePiratesArena.ClientActionTypeSetGameMode,
+		GameModeKey: "vault_heist",
+	})
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.gameModeKey != "vault_heist" || r.seats[0].IsReady {
+		t.Fatalf("expected SetGameMode to switch to vault_heist and reset ready, got key=%q ready=%v", r.gameModeKey, r.seats[0].IsReady)
+	}
+	r.startMatchLocked()
+	if r.seats[0].HasFlagship || r.seats[0].FlagshipUnitID != "" {
+		t.Fatalf("expected SpawnFlagship=false mode to skip flagship spawn, got flag=%q", r.seats[0].FlagshipUnitID)
+	}
+	if r.seats[0].ResourceCurrent != 3200 || r.seats[0].ResourceMax != 12000 {
+		t.Fatalf("expected custom mode starting/max 3200/12000, got %d/%d", r.seats[0].ResourceCurrent, r.seats[0].ResourceMax)
+	}
+	base0 := r.units[r.seats[0].BaseUnitID]
+	r.applyBaseRaidDamageLocked(base0, 100, 1, Vec2{X: 600, Y: 600})
+	if len(r.world.CargoDrops) != 1 || r.world.CargoDrops[0].Amount != 800 || r.world.CargoDrops[0].ColorHex != "#f59e0b" {
+		t.Fatalf("expected custom raid drop $800 #f59e0b, got %+v", r.world.CargoDrops)
 	}
 }

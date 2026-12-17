@@ -422,8 +422,32 @@ func (rcv *SPASeatState) MutateFlagshipNavMode(n FlagshipNavMode) bool {
 	return rcv._tab.MutateByteSlot(68, byte(n))
 }
 
+func (rcv *SPASeatState) IsReady() bool {
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(70))
+	if o != 0 {
+		return rcv._tab.GetBool(o + rcv._tab.Pos)
+	}
+	return false
+}
+
+func (rcv *SPASeatState) MutateIsReady(n bool) bool {
+	return rcv._tab.MutateBoolSlot(70, n)
+}
+
+func (rcv *SPASeatState) FlagshipAlive() bool {
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(72))
+	if o != 0 {
+		return rcv._tab.GetBool(o + rcv._tab.Pos)
+	}
+	return false
+}
+
+func (rcv *SPASeatState) MutateFlagshipAlive(n bool) bool {
+	return rcv._tab.MutateBoolSlot(72, n)
+}
+
 func SPASeatStateStart(builder *flatbuffers.Builder) {
-	builder.StartObject(33)
+	builder.StartObject(35)
 }
 func SPASeatStateAddSeatIndex(builder *flatbuffers.Builder, seatIndex int8) {
 	builder.PrependInt8Slot(0, seatIndex, 0)
@@ -523,6 +547,12 @@ func SPASeatStateAddBaseVisualPreset(builder *flatbuffers.Builder, baseVisualPre
 }
 func SPASeatStateAddFlagshipNavMode(builder *flatbuffers.Builder, flagshipNavMode FlagshipNavMode) {
 	builder.PrependByteSlot(32, byte(flagshipNavMode), 0)
+}
+func SPASeatStateAddIsReady(builder *flatbuffers.Builder, isReady bool) {
+	builder.PrependBoolSlot(33, isReady, false)
+}
+func SPASeatStateAddFlagshipAlive(builder *flatbuffers.Builder, flagshipAlive bool) {
+	builder.PrependBoolSlot(34, flagshipAlive, false)
 }
 func SPASeatStateEnd(builder *flatbuffers.Builder) flatbuffers.UOffsetT {
 	return builder.EndObject()

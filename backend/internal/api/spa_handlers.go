@@ -202,6 +202,7 @@ func AdminGetSPAConfigHandler(w http.ResponseWriter, r *http.Request) {
 		"units":         allUnits,
 		"resources":     snap.Resources,
 		"aiPresets":     snap.AIPresets,
+		"gameModes":     snap.GameModes,
 		"unitTemplates": templates,
 	})
 }
@@ -434,6 +435,77 @@ func AdminSPAUnitHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err := db.DeleteSPAUnitConfig(unitClass); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]bool{"success": true})
+
+	default:
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+	}
+}
+
+
+// GetSPAGameModesHandler serves GET /api/arena/sp/modes with enabled Arena game modes.
+func GetSPAGameModesHandler(w http.ResponseWriter, r *http.Request) {
+	enableCORS(w)
+	if r.Method == "OPTIONS" {
+		return
+	}
+	if r.Method != "GET" {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	snap := db.SnapshotSPAConfig()
+	modes := snap.GameModes
+	if modes == nil {
+		modes = models.DefaultSPAGameModes()
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"gameModes": modes,
+	})
+}
+
+// AdminSPAGameModeHandler serves POST (upsert) and DELETE /api/admin/arena/sp/mode.
+func AdminSPAGameModeHandler(w http.ResponseWriter, r *http.Request) {
+	enableCORS(w)
+	if r.Method == "OPTIONS" {
+		return
+	}
+	switch r.Method {
+	case "POST":
+		if _, ok := requireHouseAdmin(w, r); !ok {
+			return
+		}
+		var req struct {
+			Mode models.SPAGameMode `json:"mode"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, "Invalid JSON payload", http.StatusBadRequest)
+			return
+		}
+		if err := db.UpsertSPAGameMode(&req.Mode); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]interface{}{
+			"success": true,
+			"mode":    req.Mode,
+		})
+
+	case "DELETE":
+		if _, ok := requireHouseAdmin(w, r); !ok {
+			return
+		}
+		modeKey := strings.TrimSpace(r.URL.Query().Get("modeKey"))
+		if modeKey == "" {
+			http.Error(w, "modeKey is required", http.StatusBadRequest)
+			return
+		}
+		if err := db.DeleteSPAGameMode(modeKey); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
