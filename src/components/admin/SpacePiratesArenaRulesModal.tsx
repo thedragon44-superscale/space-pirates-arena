@@ -3,6 +3,7 @@
 import React, { useMemo, useState } from 'react';
 import { Anchor, BookOpen, Keyboard, Navigation, Shield, Swords } from 'lucide-react';
 import {
+  SPAGameMode,
   SPAResource,
   SPARuleset,
   SPAUnitConfig,
@@ -43,6 +44,7 @@ export interface SpacePiratesArenaRulesModalProps {
   open: boolean;
   onClose: () => void;
   config: SpacePiratesArenaRulesConfig | null;
+  activeMode?: SPAGameMode | null;
 }
 
 type RulesTabId = 'rules' | 'fleet' | 'resources' | 'controls';
@@ -92,6 +94,7 @@ export const SpacePiratesArenaRulesModal: React.FC<SpacePiratesArenaRulesModalPr
   open,
   onClose,
   config,
+  activeMode = null,
 }) => {
   const [activeTab, setActiveTab] = useState<RulesTabId>('rules');
 
@@ -167,8 +170,8 @@ export const SpacePiratesArenaRulesModal: React.FC<SpacePiratesArenaRulesModalPr
               </div>
               <div className="min-w-0">
                 <DialogDescription className="text-[10px] font-mono font-bold uppercase tracking-[0.16em] text-[var(--spa-cyan)]">
-                  Arena Field Manual · Live PostgreSQL Ruleset
-                  {rs ? ` · ${rs.name}` : ''}
+                  Arena Field Manual · Live PostgreSQL Rules
+                  {activeMode ? ` · ${activeMode.displayName}` : rs ? ` · ${rs.name}` : ''}
                 </DialogDescription>
                 <DialogTitle className="font-display text-xl sm:text-2xl font-bold uppercase tracking-[0.08em] text-[var(--spa-text-primary)] leading-tight truncate">
                   Space Pirate&apos;s Arena — Rules, Economy &amp; Roster
@@ -194,8 +197,10 @@ export const SpacePiratesArenaRulesModal: React.FC<SpacePiratesArenaRulesModalPr
                 />
 
                 <span className="hidden sm:inline pb-2 text-[10px] font-mono text-[var(--spa-text-muted)]">
-                  Active Ruleset:{' '}
-                  <strong className="text-[var(--spa-text-primary)]">{rs.name}</strong>
+                  {activeMode ? 'Active Mode: ' : 'Core Laws: '}
+                  <strong className="text-[var(--spa-text-primary)]">
+                    {activeMode ? activeMode.displayName : rs.name}
+                  </strong>
                 </span>
               </div>
 
@@ -207,36 +212,58 @@ export const SpacePiratesArenaRulesModal: React.FC<SpacePiratesArenaRulesModalPr
                       <section className="flex flex-col gap-3">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <h3 className="font-display text-base font-bold uppercase tracking-[0.1em] text-[var(--spa-cyan)]">
-                            Ruleset &amp; Victory Conditions
+                            {activeMode
+                              ? `${activeMode.displayName} — Rules & Victory Conditions`
+                              : 'Core Laws & Victory Conditions'}
                           </h3>
                           <div className="flex flex-wrap items-center gap-1.5 font-mono text-[9px] uppercase">
-                            <span
-                              className={
-                                rs.enableCapitalVictory
-                                  ? 'h-5 px-2 inline-flex items-center spa-chamfer-sm bg-[var(--spa-emerald-dim)] border border-[var(--spa-border-emerald)] text-[var(--spa-emerald)] font-bold'
-                                  : 'h-5 px-2 inline-flex items-center spa-chamfer-sm spa-surface-well text-[var(--spa-text-muted)]'
-                              }
-                            >
-                              Capital Victory: {rs.enableCapitalVictory ? 'ON' : 'OFF'}
-                            </span>
-                            <span
-                              className={
-                                rs.enableBaseDestructionVictory
-                                  ? 'h-5 px-2 inline-flex items-center spa-chamfer-sm bg-[var(--spa-amber-dim)] border border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)] font-bold'
-                                  : 'h-5 px-2 inline-flex items-center spa-chamfer-sm spa-surface-well text-[var(--spa-text-muted)]'
-                              }
-                            >
-                              Base Elim: {rs.enableBaseDestructionVictory ? 'ON' : 'OFF'}
-                            </span>
-                            <span
-                              className={
-                                rs.enableBankruptcyElimination
-                                  ? 'h-5 px-2 inline-flex items-center spa-chamfer-sm bg-[var(--spa-danger-dim)] border border-[var(--spa-border-danger)] text-[#ff9bb0] font-bold'
-                                  : 'h-5 px-2 inline-flex items-center spa-chamfer-sm spa-surface-well text-[var(--spa-text-muted)]'
-                              }
-                            >
-                              Bankruptcy Elim: {rs.enableBankruptcyElimination ? 'ON' : 'OFF'}
-                            </span>
+                            {activeMode ? (
+                              <>
+                                <span
+                                  className={
+                                    activeMode.winConditions.enableCapitalVictory
+                                      ? 'h-5 px-2 inline-flex items-center spa-chamfer-sm bg-[var(--spa-emerald-dim)] border border-[var(--spa-border-emerald)] text-[var(--spa-emerald)] font-bold'
+                                      : 'h-5 px-2 inline-flex items-center spa-chamfer-sm spa-surface-well text-[var(--spa-text-muted)]'
+                                  }
+                                >
+                                  Capital Victory:{' '}
+                                  {activeMode.winConditions.enableCapitalVictory ? 'ON' : 'OFF'}
+                                </span>
+                                <span
+                                  className={
+                                    activeMode.winConditions.enableBaseDestructionVictory
+                                      ? 'h-5 px-2 inline-flex items-center spa-chamfer-sm bg-[var(--spa-amber-dim)] border border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)] font-bold'
+                                      : 'h-5 px-2 inline-flex items-center spa-chamfer-sm spa-surface-well text-[var(--spa-text-muted)]'
+                                  }
+                                >
+                                  Base Elim:{' '}
+                                  {activeMode.winConditions.enableBaseDestructionVictory
+                                    ? 'ON'
+                                    : 'OFF'}
+                                </span>
+                                {activeMode.winConditions.enableFlagshipEliminationVictory && (
+                                  <span className="h-5 px-2 inline-flex items-center spa-chamfer-sm bg-[var(--spa-amber-dim)] border border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)] font-bold">
+                                    Flagship Elim: ON
+                                  </span>
+                                )}
+                                <span
+                                  className={
+                                    activeMode.winConditions.enableBankruptcyElimination
+                                      ? 'h-5 px-2 inline-flex items-center spa-chamfer-sm bg-[var(--spa-danger-dim)] border border-[var(--spa-border-danger)] text-[#ff9bb0] font-bold'
+                                      : 'h-5 px-2 inline-flex items-center spa-chamfer-sm spa-surface-well text-[var(--spa-text-muted)]'
+                                  }
+                                >
+                                  Bankruptcy Elim:{' '}
+                                  {activeMode.winConditions.enableBankruptcyElimination
+                                    ? 'ON'
+                                    : 'OFF'}
+                                </span>
+                              </>
+                            ) : (
+                              <span className="h-5 px-2 inline-flex items-center spa-chamfer-sm spa-surface-well text-[var(--spa-text-secondary)]">
+                                Win Conditions: Configured Per Game Mode
+                              </span>
+                            )}
                           </div>
                         </div>
 
@@ -246,35 +273,55 @@ export const SpacePiratesArenaRulesModal: React.FC<SpacePiratesArenaRulesModalPr
                               Dollar Capital Economy &amp; Victory Race
                             </div>
                             <p>
-                              Commanders start with{' '}
-                              <strong className="spa-tabular text-[var(--spa-cyan)]">
-                                ${rs.startingResource.toLocaleString()}
-                              </strong>{' '}
-                              {rs.passiveCapitalPerSec > 0 && (
+                              {activeMode ? (
                                 <>
-                                  (+
-                                  <strong className="spa-tabular text-[var(--spa-emerald)]">
-                                    ${rs.passiveCapitalPerSec}/s
+                                  Commanders start with{' '}
+                                  <strong className="spa-tabular text-[var(--spa-cyan)]">
+                                    $
+                                    {(activeMode.rules.startingResource > 0
+                                      ? activeMode.rules.startingResource
+                                      : rs.startingResource
+                                    ).toLocaleString()}
                                   </strong>{' '}
-                                  passive drip){' '}
+                                  {(activeMode.rules.passiveCapitalPerSec ?? 0) > 0 && (
+                                    <>
+                                      (+
+                                      <strong className="spa-tabular text-[var(--spa-emerald)]">
+                                        ${activeMode.rules.passiveCapitalPerSec}/s
+                                      </strong>{' '}
+                                      passive drip){' '}
+                                    </>
+                                  )}
+                                  with a capital meter cap of{' '}
+                                  <strong className="spa-tabular text-[var(--spa-emerald)]">
+                                    $
+                                    {(activeMode.rules.maxResourceMeter > 0
+                                      ? activeMode.rules.maxResourceMeter
+                                      : rs.maxResourceMeter
+                                    ).toLocaleString()}
+                                  </strong>{' '}
+                                  {activeMode.winConditions.enableCapitalVictory
+                                    ? '(reaching the cap wins immediately)'
+                                    : '(capital victory disabled in this mode)'}
+                                  . Up to{' '}
+                                  <strong className="spa-tabular text-[var(--spa-amber-hot)]">
+                                    {activeMode.rules.maxActiveUnitsPerSeat > 0
+                                      ? activeMode.rules.maxActiveUnitsPerSeat
+                                      : rs.maxActiveUnitsPerSeat}
+                                  </strong>{' '}
+                                  active ships may be fielded per commander.{' '}
+                                </>
+                              ) : (
+                                <>
+                                  Starting capital, passive income, victory goal, and active ship
+                                  caps are configured individually per game mode.{' '}
                                 </>
                               )}
-                              with a capital meter cap of{' '}
-                              <strong className="spa-tabular text-[var(--spa-emerald)]">
-                                ${rs.maxResourceMeter.toLocaleString()}
-                              </strong>{' '}
-                              {rs.enableCapitalVictory
-                                ? '(reaching the cap wins immediately)'
-                                : '(capital victory disabled in this ruleset)'}
-                              . Destroyed harvesters drop stealable cargo pods (TTL{' '}
+                              Destroyed harvesters drop stealable cargo pods (TTL{' '}
                               <strong className="spa-tabular text-[var(--spa-text-primary)]">
                                 {rs.cargoDropTtlSec}s
                               </strong>
-                              ). Up to{' '}
-                              <strong className="spa-tabular text-[var(--spa-amber-hot)]">
-                                {rs.maxActiveUnitsPerSeat}
-                              </strong>{' '}
-                              active ships may be fielded per commander.
+                              ).
                             </p>
                           </TelemetryWell>
 
@@ -284,24 +331,17 @@ export const SpacePiratesArenaRulesModal: React.FC<SpacePiratesArenaRulesModalPr
                             </div>
                             <p>
                               <strong className="text-[var(--spa-cyan)]">Base Defense</strong>{' '}
-                              anchors a stationary Command Base at each map seat (offload radius{' '}
-                              <strong className="spa-tabular text-[var(--spa-cyan)]">
-                                {rs.baseOffloadRadius}px
-                              </strong>
-                              , shield regen{' '}
-                              <strong className="spa-tabular text-[var(--spa-emerald)]">
-                                {rs.baseShieldRegenPerSec}/s
-                              </strong>{' '}
-                              after{' '}
-                              <strong className="spa-tabular text-[var(--spa-text-primary)]">
-                                {rs.baseRegenDelaySec}s
-                              </strong>{' '}
-                              out of combat).{' '}
+                              anchors a stationary Command Base (health equals held resource) at
+                              each map seat paired with a mobile Flagship.{' '}
                               <strong className="text-[var(--spa-amber-hot)]">
                                 Flagship Battle
                               </strong>{' '}
                               deploys a mobile Flagship controlled via 4 live navigation protocols
-                              (HOLD, ADVANCE, SUPPORT, EVADE).
+                              (HOLD, ADVANCE, SUPPORT, EVADE). Harvesters offload within{' '}
+                              <strong className="spa-tabular text-[var(--spa-cyan)]">
+                                {rs.baseOffloadRadius}px
+                              </strong>{' '}
+                              of their mode&apos;s delivery target.
                             </p>
                           </TelemetryWell>
 
@@ -346,9 +386,11 @@ export const SpacePiratesArenaRulesModal: React.FC<SpacePiratesArenaRulesModalPr
                               </strong>{' '}
                               · Time limit:{' '}
                               <strong className="spa-tabular text-[var(--spa-amber-hot)]">
-                                {rs.matchTimeLimitSec > 0
-                                  ? `${rs.matchTimeLimitSec}s`
-                                  : 'Unlimited'}
+                                {activeMode
+                                  ? activeMode.rules.matchTimeLimitSec > 0
+                                    ? `${activeMode.rules.matchTimeLimitSec}s`
+                                    : 'Unlimited'
+                                  : 'Per Game Mode'}
                               </strong>{' '}
                               · Deploy cooldown:{' '}
                               <strong className="spa-tabular text-[var(--spa-text-primary)]">
@@ -413,11 +455,18 @@ export const SpacePiratesArenaRulesModal: React.FC<SpacePiratesArenaRulesModalPr
                                 )}
                                 <span>
                                   PD Weapon:{' '}
-                                  {rs.basePointDefenseEnabled && cornerBase.canFire ? (
-                                    <strong className="text-[var(--spa-amber-hot)]">
-                                      {cornerBase.damagePerShot} dmg / {cornerBase.maxCooldown}t (
-                                      {cornerBase.projectileRange}px)
-                                    </strong>
+                                  {cornerBase.canFire ? (
+                                    activeMode && !activeMode.rules.basePointDefenseEnabled ? (
+                                      <strong className="text-[var(--spa-text-muted)] uppercase">
+                                        Disabled in Mode
+                                      </strong>
+                                    ) : (
+                                      <strong className="text-[var(--spa-amber-hot)]">
+                                        {cornerBase.damagePerShot} dmg / {cornerBase.maxCooldown}t (
+                                        {cornerBase.projectileRange}px)
+                                        {!activeMode ? ' · Mode-gated' : ''}
+                                      </strong>
+                                    )
                                   ) : (
                                     <strong className="text-[var(--spa-text-muted)] uppercase">
                                       Disabled

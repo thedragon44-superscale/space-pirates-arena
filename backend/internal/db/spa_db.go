@@ -296,6 +296,42 @@ func LoadSPAConfigCache() error {
 			_ = json.Unmarshal(rulesRaw, &m.Rules)
 			_ = json.Unmarshal(winRaw, &m.WinConditions)
 			_ = json.Unmarshal(showRaw, &m.ShowcaseUnits)
+			// Hydrate legacy/pre-migration-024 rows missing explicit mode keys from active ruleset.
+			var rawKeys map[string]json.RawMessage
+			_ = json.Unmarshal(rulesRaw, &rawKeys)
+			if m.Rules.StartingResource <= 0 {
+				m.Rules.StartingResource = rs.StartingResource
+			}
+			if m.Rules.MaxResourceMeter <= 0 {
+				m.Rules.MaxResourceMeter = rs.MaxResourceMeter
+			}
+			if _, ok := rawKeys["passiveCapitalPerSec"]; !ok {
+				m.Rules.PassiveCapitalPerSec = rs.PassiveCapitalPerSec
+			}
+			if m.Rules.MaxActiveUnitsPerSeat <= 0 {
+				m.Rules.MaxActiveUnitsPerSeat = rs.MaxActiveUnitsPerSeat
+			}
+			if _, ok := rawKeys["matchTimeLimitSec"]; !ok || m.Rules.MatchTimeLimitSec < 0 {
+				m.Rules.MatchTimeLimitSec = rs.MatchTimeLimitSec
+			}
+			if _, ok := rawKeys["tiebreakerMode"]; !ok || strings.TrimSpace(m.Rules.TiebreakerMode) == "" {
+				m.Rules.TiebreakerMode = rs.TiebreakerMode
+			}
+			if _, ok := rawKeys["basePointDefenseEnabled"]; !ok {
+				m.Rules.BasePointDefenseEnabled = m.Rules.SpawnBase && rs.BasePointDefenseEnabled
+			}
+			if _, ok := rawKeys["baseSafeZoneRadius"]; !ok && m.Rules.SpawnBase {
+				m.Rules.BaseSafeZoneRadius = rs.BaseSafeZoneRadius
+			}
+			if m.Rules.BaseHealthIsResource && m.Rules.BaseRaidDamagePerDrop <= 0 {
+				m.Rules.BaseRaidDamagePerDrop = rs.Tuning.BaseRaidDamagePerDrop
+			}
+			if m.Rules.BaseHealthIsResource && m.Rules.BaseRaidCargoValue <= 0 {
+				m.Rules.BaseRaidCargoValue = rs.Tuning.BaseRaidCargoValue
+			}
+			if _, ok := rawKeys["cargoBoxColorHex"]; !ok || strings.TrimSpace(m.Rules.CargoBoxColorHex) == "" {
+				m.Rules.CargoBoxColorHex = rs.Tuning.CargoBoxColorHex
+			}
 			m = models.NormalizeSPAGameMode(m)
 			allGameModes = append(allGameModes, m)
 			if m.IsEnabled {

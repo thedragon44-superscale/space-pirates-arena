@@ -469,6 +469,36 @@ func CreateCampaignRoom(
 	}
 	cfg.Ruleset.MinPlayersToStart = 2
 
+	// Mirror campaign mission overrides onto the room's cloned GameModes so explicit
+	// per-mode rules never mask per-mission campaign overrides.
+	if len(cfg.GameModes) > 0 {
+		modes := make([]models.SPAGameMode, len(cfg.GameModes))
+		for i, m := range cfg.GameModes {
+			mc := models.CloneSPAGameMode(m)
+			if ov.StartingResource != nil && *ov.StartingResource > 0 {
+				mc.Rules.StartingResource = *ov.StartingResource
+			}
+			if ov.MaxResourceMeter != nil && *ov.MaxResourceMeter >= cfg.Ruleset.StartingResource {
+				mc.Rules.MaxResourceMeter = *ov.MaxResourceMeter
+			}
+			if ov.MatchTimeLimitSec != nil && *ov.MatchTimeLimitSec >= 0 {
+				mc.Rules.MatchTimeLimitSec = *ov.MatchTimeLimitSec
+			}
+			if ov.EnableCapitalVictory != nil {
+				mc.WinConditions.EnableCapitalVictory = *ov.EnableCapitalVictory
+			}
+			if ov.EnableBaseDestructionVictory != nil {
+				mc.WinConditions.EnableBaseDestructionVictory = *ov.EnableBaseDestructionVictory
+			}
+			if ov.PassiveCapitalPerSec != nil && *ov.PassiveCapitalPerSec >= 0 {
+				mc.Rules.PassiveCapitalPerSec = *ov.PassiveCapitalPerSec
+			}
+			mc.MinSeats = 2
+			modes[i] = mc
+		}
+		cfg.GameModes = modes
+	}
+
 	mapID := cfg.Ruleset.DefaultArenaMapID
 	if mission.MapID != nil && *mission.MapID > 0 {
 		mapID = *mission.MapID

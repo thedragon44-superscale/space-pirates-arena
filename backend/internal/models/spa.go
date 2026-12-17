@@ -206,7 +206,8 @@ type SPARuleset struct {
 	IsActive                bool      `json:"isActive"`
 	UpdatedAt               time.Time `json:"updatedAt"`
 
-	// Beta Game Conditions & Dollar Capital Levers
+	// Legacy / Fallback Fields: owned per-mode in spa_game_modes (Migration 024).
+	// Retained on spa_rulesets for non-destructive schema, campaign overrides, and minimal unit tests.
 	EnableCapitalVictory         bool    `json:"enableCapitalVictory"`
 	EnableBaseDestructionVictory bool    `json:"enableBaseDestructionVictory"`
 	EnableBankruptcyElimination  bool    `json:"enableBankruptcyElimination"`
@@ -784,7 +785,7 @@ type SPAAIPreset struct {
 }
 
 // SPAConfigSnapshot is an immutable config snapshot frozen onto each live Arena room at creation time.
-// SPAGameModeRules stores data-driven per-mode simulation & economy rules (0 = inherit active ruleset).
+// SPAGameModeRules stores explicit, data-driven per-mode simulation, economy, and base-defense rules.
 type SPAGameModeRules struct {
 	SpawnBase                bool    `json:"spawnBase"`
 	SpawnFlagship            bool    `json:"spawnFlagship"`
@@ -793,14 +794,17 @@ type SPAGameModeRules struct {
 	BaseHealthIsResource     bool    `json:"baseHealthIsResource"`
 	FlagshipLossLocksDeploy  bool    `json:"flagshipLossLocksDeploy"`
 	FlagshipLossDefersToBase bool    `json:"flagshipLossDefersToBase"`
-	BaseRaidDamagePerDrop    float64 `json:"baseRaidDamagePerDrop"` // 0 = inherit tuning
-	BaseRaidCargoValue       int32   `json:"baseRaidCargoValue"`    // 0 = inherit tuning
-	CargoBoxColorHex         string  `json:"cargoBoxColorHex"`      // empty = inherit tuning
-	StartingResource         int32   `json:"startingResource"`      // 0 = inherit ruleset
-	MaxResourceMeter         int32   `json:"maxResourceMeter"`      // 0 = inherit ruleset
-	MaxActiveUnitsPerSeat    int     `json:"maxActiveUnitsPerSeat"` // 0 = inherit ruleset
-	MatchTimeLimitSec        int     `json:"matchTimeLimitSec"`     // < 0 = inherit ruleset, 0 = unlimited
-	TiebreakerMode           string  `json:"tiebreakerMode"`        // "" = inherit ruleset
+	BasePointDefenseEnabled  bool    `json:"basePointDefenseEnabled"`
+	BaseSafeZoneRadius       float64 `json:"baseSafeZoneRadius"`
+	BaseRaidDamagePerDrop    float64 `json:"baseRaidDamagePerDrop"`
+	BaseRaidCargoValue       int32   `json:"baseRaidCargoValue"`
+	CargoBoxColorHex         string  `json:"cargoBoxColorHex"`
+	StartingResource         int32   `json:"startingResource"`
+	MaxResourceMeter         int32   `json:"maxResourceMeter"`
+	PassiveCapitalPerSec     int32   `json:"passiveCapitalPerSec"`
+	MaxActiveUnitsPerSeat    int     `json:"maxActiveUnitsPerSeat"`
+	MatchTimeLimitSec        int     `json:"matchTimeLimitSec"` // 0 = unlimited
+	TiebreakerMode           string  `json:"tiebreakerMode"`    // "highest_capital" | "highest_base_hp" | "sudden_death"
 }
 
 // SPAGameModeWinConditions configures which victory/elimination triggers are active for a mode.
@@ -853,8 +857,17 @@ func DefaultSPAGameModes() []SPAGameMode {
 				BaseHealthIsResource:     true,
 				FlagshipLossLocksDeploy:  true,
 				FlagshipLossDefersToBase: true,
+				BasePointDefenseEnabled:  true,
+				BaseSafeZoneRadius:       0,
+				BaseRaidDamagePerDrop:    1500,
+				BaseRaidCargoValue:       250,
 				CargoBoxColorHex:         "#22c55e",
-				MatchTimeLimitSec:        -1,
+				StartingResource:         1000,
+				MaxResourceMeter:         5000,
+				PassiveCapitalPerSec:     0,
+				MaxActiveUnitsPerSeat:    40,
+				MatchTimeLimitSec:        0,
+				TiebreakerMode:           "highest_capital",
 			},
 			WinConditions: SPAGameModeWinConditions{
 				EnableBaseDestructionVictory: true,
@@ -884,8 +897,17 @@ func DefaultSPAGameModes() []SPAGameMode {
 				BaseHealthIsResource:     false,
 				FlagshipLossLocksDeploy:  true,
 				FlagshipLossDefersToBase: false,
+				BasePointDefenseEnabled:  false,
+				BaseSafeZoneRadius:       0,
+				BaseRaidDamagePerDrop:    0,
+				BaseRaidCargoValue:       0,
 				CargoBoxColorHex:         "#22c55e",
-				MatchTimeLimitSec:        -1,
+				StartingResource:         1000,
+				MaxResourceMeter:         5000,
+				PassiveCapitalPerSec:     0,
+				MaxActiveUnitsPerSeat:    40,
+				MatchTimeLimitSec:        0,
+				TiebreakerMode:           "highest_capital",
 			},
 			WinConditions: SPAGameModeWinConditions{
 				EnableBaseDestructionVictory:     true,
@@ -955,6 +977,9 @@ func NormalizeSPAGameMode(m SPAGameMode) SPAGameMode {
 	if m.Rules.HarvesterDeliveryTarget != "base" && m.Rules.HarvesterDeliveryTarget != "flagship" {
 		m.Rules.HarvesterDeliveryTarget = m.Rules.ResourceHolder
 	}
+	if m.Rules.BaseSafeZoneRadius < 0 {
+		m.Rules.BaseSafeZoneRadius = 0
+	}
 	if m.Rules.BaseRaidDamagePerDrop < 0 {
 		m.Rules.BaseRaidDamagePerDrop = 0
 	}
@@ -963,6 +988,8 @@ func NormalizeSPAGameMode(m SPAGameMode) SPAGameMode {
 	}
 	if strings.TrimSpace(m.Rules.CargoBoxColorHex) != "" {
 		m.Rules.CargoBoxColorHex = NormalizeHexColor(m.Rules.CargoBoxColorHex, "#22c55e")
+	} else {
+		m.Rules.CargoBoxColorHex = "#22c55e"
 	}
 	if m.Rules.StartingResource < 0 {
 		m.Rules.StartingResource = 0
@@ -970,8 +997,20 @@ func NormalizeSPAGameMode(m SPAGameMode) SPAGameMode {
 	if m.Rules.MaxResourceMeter < 0 {
 		m.Rules.MaxResourceMeter = 0
 	}
+	if m.Rules.PassiveCapitalPerSec < 0 {
+		m.Rules.PassiveCapitalPerSec = 0
+	}
 	if m.Rules.MaxActiveUnitsPerSeat < 0 {
 		m.Rules.MaxActiveUnitsPerSeat = 0
+	}
+	if m.Rules.MatchTimeLimitSec < 0 {
+		m.Rules.MatchTimeLimitSec = 0
+	}
+	switch strings.TrimSpace(m.Rules.TiebreakerMode) {
+	case "highest_capital", "highest_base_hp", "sudden_death":
+		m.Rules.TiebreakerMode = strings.TrimSpace(m.Rules.TiebreakerMode)
+	default:
+		m.Rules.TiebreakerMode = "highest_capital"
 	}
 	if m.ShowcaseScene != "battle" && m.ShowcaseScene != "logistics" && m.ShowcaseScene != "siege" {
 		m.ShowcaseScene = "battle"

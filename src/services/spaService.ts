@@ -574,11 +574,14 @@ export interface SPAGameModeRules {
   baseHealthIsResource: boolean;
   flagshipLossLocksDeploy: boolean;
   flagshipLossDefersToBase: boolean;
+  basePointDefenseEnabled: boolean;
+  baseSafeZoneRadius: number;
   baseRaidDamagePerDrop: number;
   baseRaidCargoValue: number;
   cargoBoxColorHex: string;
   startingResource: number;
   maxResourceMeter: number;
+  passiveCapitalPerSec: number;
   maxActiveUnitsPerSeat: number;
   matchTimeLimitSec: number;
   tiebreakerMode: string;

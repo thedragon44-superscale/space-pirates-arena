@@ -71,18 +71,18 @@ export const SPA_CONFIG_DOCS: readonly VariableDoc[] = [
       'Marks which ruleset profile is loaded by the server for new Arena matches. Only inactive profiles can be deleted.',
   },
 
-  // 1.1 Economy, Pacing, Victory Conditions & Corner Base
+  // 1.1 Core Deployment, Pacing & Cargo Laws (+ Game Modes per-mode entries)
   {
     id: 'startingResource',
     key: 'startingResource',
     label: 'Start Capital ($)',
     tab: 'rulesets',
     tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
-    section: '1.1 Economy, Pacing & Victory',
+    section: 'Game Modes (Per-Mode)',
     range: 'Integer (>= 50, step 50)',
     impact:
-      'Initial dollar capital each commander begins the match with for deploying opening harvesters or combat squads.',
-    keywords: ['money', 'credits', 'opening', 'economy'],
+      'Configured per mode in the Game Modes tab. Initial dollar capital each commander begins the match with for deploying opening harvesters or combat squads.',
+    keywords: ['money', 'credits', 'opening', 'economy', 'mode'],
   },
   {
     id: 'maxResourceMeter',
@@ -90,10 +90,11 @@ export const SPA_CONFIG_DOCS: readonly VariableDoc[] = [
     label: 'Victory Goal ($)',
     tab: 'rulesets',
     tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
-    section: '1.1 Economy, Pacing & Victory',
-    range: 'Integer (>= 500, step 100)',
-    impact: 'Dollar capital threshold required to win via Capital Goal Victory.',
-    keywords: ['win', 'goal', 'capital', 'target'],
+    section: 'Game Modes (Per-Mode)',
+    range: 'Integer (>= 100, step 100)',
+    impact:
+      'Configured per mode in the Game Modes tab. Dollar capital threshold required to win via Capital Goal Victory.',
+    keywords: ['win', 'goal', 'capital', 'target', 'mode'],
   },
   {
     id: 'passiveCapitalPerSec',
@@ -101,11 +102,11 @@ export const SPA_CONFIG_DOCS: readonly VariableDoc[] = [
     label: 'Passive $/sec',
     tab: 'rulesets',
     tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
-    section: '1.1 Economy, Pacing & Victory',
+    section: 'Game Modes (Per-Mode)',
     range: 'Integer (>= 0)',
     impact:
-      'Automatic dollar income dripped to every commander each second regardless of harvesting. Prevents full economic lockouts when set > 0.',
-    keywords: ['income', 'drip', 'passive', 'economy'],
+      'Configured per mode in the Game Modes tab. Automatic dollar income dripped to every commander each second regardless of harvesting.',
+    keywords: ['income', 'drip', 'passive', 'economy', 'mode'],
   },
   {
     id: 'maxActiveUnitsPerSeat',
@@ -113,11 +114,11 @@ export const SPA_CONFIG_DOCS: readonly VariableDoc[] = [
     label: 'Max Ships / Seat',
     tab: 'rulesets',
     tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
-    section: '1.1 Economy, Pacing & Victory',
+    section: 'Game Modes (Per-Mode)',
     range: 'Integer (1–120)',
     impact:
-      'Hard population cap on simultaneous active ships per commander. Blocks new deployments once reached.',
-    keywords: ['pop cap', 'fleet cap', 'limit'],
+      'Configured per mode in the Game Modes tab. Hard population cap on simultaneous active ships per commander.',
+    keywords: ['pop cap', 'fleet cap', 'limit', 'mode'],
   },
   {
     id: 'squadCostMultiplier',
@@ -125,7 +126,7 @@ export const SPA_CONFIG_DOCS: readonly VariableDoc[] = [
     label: 'Squad Cost Mult',
     tab: 'rulesets',
     tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
-    section: '1.1 Economy, Pacing & Victory',
+    section: '1.1 Core Deployment, Pacing & Cargo Laws',
     range: 'Float (0.25–3.00, step 0.05)',
     impact:
       'Multiplier applied to the combined ship cost when deploying a pre-configured squad (< 1.0 discounts squads; > 1.0 taxes them).',
@@ -136,7 +137,7 @@ export const SPA_CONFIG_DOCS: readonly VariableDoc[] = [
     label: 'Battalion Mult',
     tab: 'rulesets',
     tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
-    section: '1.1 Economy, Pacing & Victory',
+    section: '1.1 Core Deployment, Pacing & Cargo Laws',
     range: 'Float (0.25–3.00, step 0.05)',
     impact: 'Multiplier applied to the total cost when deploying a full battalion wave.',
   },
@@ -146,7 +147,7 @@ export const SPA_CONFIG_DOCS: readonly VariableDoc[] = [
     label: 'Deploy CD (ticks)',
     tab: 'rulesets',
     tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
-    section: '1.1 Economy, Pacing & Victory',
+    section: '1.1 Core Deployment, Pacing & Cargo Laws',
     range: 'Integer (0–120)',
     impact:
       'Minimum simulation ticks (60 ticks = 1s) a commander must wait between consecutive unit/squad deployments.',
@@ -158,7 +159,7 @@ export const SPA_CONFIG_DOCS: readonly VariableDoc[] = [
     label: 'Start Countdown (s)',
     tab: 'rulesets',
     tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
-    section: '1.1 Economy, Pacing & Victory',
+    section: '1.1 Core Deployment, Pacing & Cargo Laws',
     range: 'Integer (0–30)',
     impact: 'Pre-match countdown timer before ships can launch and combat begins.',
   },
@@ -168,11 +169,11 @@ export const SPA_CONFIG_DOCS: readonly VariableDoc[] = [
     label: 'Time Limit (s, 0=∞)',
     tab: 'rulesets',
     tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
-    section: '1.1 Economy, Pacing & Victory',
+    section: 'Game Modes (Per-Mode)',
     range: 'Integer (>= 0, step 30)',
     impact:
-      'Maximum match duration in seconds. Set 0 for unlimited time; when exceeded, tiebreakerMode decides the winner.',
-    keywords: ['timer', 'duration', 'clock'],
+      'Configured per mode in the Game Modes tab. Maximum match duration in seconds. Set 0 for unlimited time; when exceeded, tiebreakerMode decides the winner.',
+    keywords: ['timer', 'duration', 'clock', 'mode'],
   },
   {
     id: 'tiebreakerMode',
@@ -180,20 +181,23 @@ export const SPA_CONFIG_DOCS: readonly VariableDoc[] = [
     label: 'Tiebreaker',
     tab: 'rulesets',
     tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
-    section: '1.1 Economy, Pacing & Victory',
+    section: 'Game Modes (Per-Mode)',
     range: 'highest_capital | highest_base_hp | sudden_death',
     impact:
-      'Determines how a match resolves when matchTimeLimitSec expires: richest commander wins, healthiest base wins, or sudden death begins.',
+      'Configured per mode in the Game Modes tab. Determines how a match resolves when matchTimeLimitSec expires.',
+    keywords: ['tiebreaker', 'overtime', 'mode'],
   },
   {
     id: 'minPlayersToStart',
-    key: 'minPlayersToStart',
-    label: 'Min Players',
+    key: 'minSeats',
+    label: 'Min Seats / Players',
     tab: 'rulesets',
     tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
-    section: '1.1 Economy, Pacing & Victory',
+    section: 'Game Modes (Per-Mode)',
     range: 'Integer (1–4)',
-    impact: 'Minimum number of seated players/Soldiers required before a lobby can launch a match.',
+    impact:
+      'Configured per mode as Seats (min–max) in the Game Modes tab. Minimum number of seated players required before a lobby can launch a match.',
+    keywords: ['min players', 'seats', 'mode'],
   },
   {
     id: 'targetClusterCount',
@@ -201,7 +205,7 @@ export const SPA_CONFIG_DOCS: readonly VariableDoc[] = [
     label: 'Fallback Clusters',
     tab: 'rulesets',
     tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
-    section: '1.1 Economy, Pacing & Victory',
+    section: '1.1 Core Deployment, Pacing & Cargo Laws',
     range: 'Integer (1–25)',
     impact:
       'Target number of drifting resource/celestial clusters spawned when a map does not define a custom floating spawn pool.',
@@ -212,7 +216,7 @@ export const SPA_CONFIG_DOCS: readonly VariableDoc[] = [
     label: 'Cargo Drop % (0–1)',
     tab: 'rulesets',
     tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
-    section: '1.1 Economy, Pacing & Victory',
+    section: '1.1 Core Deployment, Pacing & Cargo Laws',
     range: 'Float (0.00–1.00, step 0.05)',
     impact:
       "Fraction of a destroyed harvester's carried cargo value that spills into space as stealable floating cargo pods.",
@@ -224,7 +228,7 @@ export const SPA_CONFIG_DOCS: readonly VariableDoc[] = [
     label: 'Cargo TTL (s)',
     tab: 'rulesets',
     tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
-    section: '1.1 Economy, Pacing & Victory',
+    section: '1.1 Core Deployment, Pacing & Cargo Laws',
     range: 'Number (>= 5, step 5)',
     impact: 'Time-to-live in seconds before uncollected dropped cargo pods despawn.',
   },
@@ -234,10 +238,10 @@ export const SPA_CONFIG_DOCS: readonly VariableDoc[] = [
     label: 'Full Load Bonus',
     tab: 'rulesets',
     tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
-    section: '1.1 Economy, Pacing & Victory',
+    section: '1.1 Core Deployment, Pacing & Cargo Laws',
     range: 'Float (0.00–2.00, step 0.05)',
     impact:
-      'Bonus payout multiplier awarded when a harvester returns to base with 100% full cargo (e.g., 0.15 = +15% bonus dollars).',
+      'Bonus payout multiplier awarded when a harvester returns with 100% full cargo (e.g., 0.15 = +15% bonus dollars).',
   },
   {
     id: 'baseOffloadRadius',
@@ -245,10 +249,10 @@ export const SPA_CONFIG_DOCS: readonly VariableDoc[] = [
     label: 'Offload Rad (px)',
     tab: 'rulesets',
     tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
-    section: '1.1 Economy, Pacing & Victory',
+    section: '1.1 Core Deployment, Pacing & Cargo Laws',
     range: 'Number (>= 40, step 5)',
     impact:
-      "Distance in pixels from a commander's base within which harvesters automatically deposit cargo into capital.",
+      "Distance in pixels from a commander's delivery target (Base or Flagship) within which harvesters automatically deposit cargo into capital.",
   },
   {
     id: 'baseSafeZoneRadius',
@@ -256,31 +260,11 @@ export const SPA_CONFIG_DOCS: readonly VariableDoc[] = [
     label: 'Safe Zone (px)',
     tab: 'rulesets',
     tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
-    section: '1.1 Economy, Pacing & Victory',
+    section: 'Game Modes (Per-Mode)',
     range: 'Number (>= 0, step 15)',
     impact:
-      'Protective perimeter around each base where spawning/returning ships receive safe-zone protection (set 0 to disable).',
-  },
-  {
-    id: 'baseShieldRegenPerSec',
-    key: 'baseShieldRegenPerSec',
-    label: 'Base Regen/s',
-    tab: 'rulesets',
-    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
-    section: '1.1 Economy, Pacing & Victory',
-    range: 'Number (>= 0, step 5)',
-    impact: 'Shield points regenerated per second by a Command Base once out of combat.',
-  },
-  {
-    id: 'baseRegenDelaySec',
-    key: 'baseRegenDelaySec',
-    label: 'Regen Delay (s)',
-    tab: 'rulesets',
-    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
-    section: '1.1 Economy, Pacing & Victory',
-    range: 'Number (>= 0, step 0.5)',
-    impact:
-      'Seconds a Command Base must avoid taking damage before baseShieldRegenPerSec kicks in.',
+      'Configured per mode in the Game Modes tab. Protective point-defense perimeter around each stationary Command Base (set 0 to use weapon range only).',
+    keywords: ['safe zone', 'base', 'defense', 'mode'],
   },
   {
     id: 'enableCapitalVictory',
@@ -288,9 +272,11 @@ export const SPA_CONFIG_DOCS: readonly VariableDoc[] = [
     label: 'Capital Goal Victory',
     tab: 'rulesets',
     tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
-    section: '1.1 Economy, Pacing & Victory',
+    section: 'Game Modes (Per-Mode)',
     range: 'Boolean',
-    impact: 'Enables winning the match immediately upon reaching maxResourceMeter ($).',
+    impact:
+      'Configured per mode in the Game Modes tab. Enables winning the match immediately upon reaching maxResourceMeter ($).',
+    keywords: ['victory', 'win', 'capital', 'mode'],
   },
   {
     id: 'enableBaseDestructionVictory',
@@ -298,10 +284,11 @@ export const SPA_CONFIG_DOCS: readonly VariableDoc[] = [
     label: 'Base Destruction Elim',
     tab: 'rulesets',
     tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
-    section: '1.1 Economy, Pacing & Victory',
+    section: 'Game Modes (Per-Mode)',
     range: 'Boolean',
     impact:
-      'Eliminates any commander whose Command Base is destroyed; last surviving base wins.',
+      'Configured per mode in the Game Modes tab. Eliminates any commander whose Command Base is destroyed.',
+    keywords: ['victory', 'win', 'base', 'mode'],
   },
   {
     id: 'enableBankruptcyElimination',
@@ -309,10 +296,11 @@ export const SPA_CONFIG_DOCS: readonly VariableDoc[] = [
     label: 'Bankruptcy Elim',
     tab: 'rulesets',
     tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
-    section: '1.1 Economy, Pacing & Victory',
+    section: 'Game Modes (Per-Mode)',
     range: 'Boolean',
     impact:
-      'Eliminates commanders who run out of both active ships and sufficient capital to recover.',
+      'Configured per mode in the Game Modes tab. Eliminates commanders who run out of both active ships and sufficient capital to recover.',
+    keywords: ['bankruptcy', 'elimination', 'mode'],
   },
   {
     id: 'basePointDefenseEnabled',
@@ -320,10 +308,11 @@ export const SPA_CONFIG_DOCS: readonly VariableDoc[] = [
     label: 'Base Point-Defense',
     tab: 'rulesets',
     tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
-    section: '1.1 Economy, Pacing & Victory',
+    section: 'Game Modes (Per-Mode)',
     range: 'Boolean',
     impact:
-      'Allows Command Bases to fire their configured point-defense weapons at nearby hostile ships.',
+      'Configured per mode in the Game Modes tab. Allows stationary Command Bases to fire point-defense weapons at nearby hostile ships.',
+    keywords: ['point defense', 'turret', 'base', 'mode'],
   },
 
   // 1.2 Rematch Loop & Lobby Defaults
@@ -568,11 +557,11 @@ export const SPA_CONFIG_DOCS: readonly VariableDoc[] = [
     label: 'Base Raid Dmg/Drop',
     tab: 'rulesets',
     tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
-    section: '1.3 Simulation, Support, Cryo & AI Tuning',
-    range: 'Number (100–50000, step 100)',
+    section: 'Game Modes (Per-Mode)',
+    range: 'Number (>= 0, step 100)',
     impact:
-      'Damage an enemy stationary Base (resource-health) must take to eject one raidable cargo box. Bases are destroyed when their held resource reaches $0.',
-    keywords: ['base', 'raid', 'cargo', 'damage'],
+      'Configured per mode in the Game Modes tab. Damage an enemy stationary Base (resource-health) must take to eject one raidable cargo box.',
+    keywords: ['base', 'raid', 'cargo', 'damage', 'mode'],
   },
   {
     id: 'baseRaidCargoValue',
@@ -580,11 +569,11 @@ export const SPA_CONFIG_DOCS: readonly VariableDoc[] = [
     label: 'Base Raid Cargo $',
     tab: 'rulesets',
     tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
-    section: '1.3 Simulation, Support, Cryo & AI Tuning',
-    range: 'Integer (10–50000, step 25)',
+    section: 'Game Modes (Per-Mode)',
+    range: 'Integer (>= 0, step 25)',
     impact:
-      'Resource/dollar value deducted from a raided Base and dropped inside each ejected cargo box.',
-    keywords: ['base', 'raid', 'cargo', 'value'],
+      'Configured per mode in the Game Modes tab. Resource/dollar value deducted from a raided Base and dropped inside each ejected cargo box.',
+    keywords: ['base', 'raid', 'cargo', 'value', 'mode'],
   },
   {
     id: 'cargoBoxColorHex',
@@ -592,11 +581,11 @@ export const SPA_CONFIG_DOCS: readonly VariableDoc[] = [
     label: 'Cargo Box Color',
     tab: 'rulesets',
     tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
-    section: '1.3 Simulation, Support, Cryo & AI Tuning',
+    section: 'Game Modes (Per-Mode)',
     range: 'Hex #RRGGBB (default #22c55e)',
     impact:
-      'Default tint color for 3D vector base-raid cargo boxes (destroyed harvesters drop boxes matching their harvested resource Tier color).',
-    keywords: ['cargo', 'box', 'color', '3d'],
+      'Configured per mode in the Game Modes tab. Tint color for 3D vector base-raid cargo boxes.',
+    keywords: ['cargo', 'box', 'color', '3d', 'mode'],
   },
   {
     id: 'capitalClinchHoldPct',

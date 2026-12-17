@@ -229,7 +229,18 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
   const canManageSeats = isHost || !hasAnyHumanSeated;
   const activeBgmTrack = hud.bgmTrack || config.ruleset.bgmTrack || BGM_TRACK_DEFAULT;
   const activeBgmLabel = getBgmTrackLabel(activeBgmTrack, BGM_TRACK_DEFAULT);
-  const minPlayers = Math.max(1, config.ruleset.minPlayersToStart || 2);
+  const minPlayers = Math.max(
+    1,
+    activeGameMode?.minSeats || config.ruleset.minPlayersToStart || 2
+  );
+  const effectiveStartingResource =
+    activeGameMode && activeGameMode.rules.startingResource > 0
+      ? activeGameMode.rules.startingResource
+      : config.ruleset.startingResource;
+  const effectiveMaxResource =
+    activeGameMode && activeGameMode.rules.maxResourceMeter > 0
+      ? activeGameMode.rules.maxResourceMeter
+      : config.ruleset.maxResourceMeter;
 
   const handleToggleReady = useCallback(() => {
     if (!mySeat || !onSetReady) return;
@@ -537,7 +548,7 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
                 Start
               </span>
               <strong className="text-[var(--spa-amber-hot)]">
-                ${config.ruleset.startingResource.toLocaleString()}
+                ${effectiveStartingResource.toLocaleString()}
               </strong>
             </TelemetryWell>
 
@@ -549,7 +560,7 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
                 Victory Goal
               </span>
               <strong className="text-[var(--spa-emerald)]">
-                ${config.ruleset.maxResourceMeter.toLocaleString()}
+                ${effectiveMaxResource.toLocaleString()}
               </strong>
             </TelemetryWell>
 

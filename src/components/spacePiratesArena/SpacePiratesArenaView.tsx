@@ -611,6 +611,15 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
     [arenaMaps, hud.mapId]
   );
 
+  const activeGameMode = useMemo(() => {
+    const list = config?.gameModes ?? [];
+    if (list.length === 0) return null;
+    const key =
+      hud.gameModeKey ||
+      (hud.skirmishMode === SkirmishMode.FlagshipBattle ? 'flagship_battle' : 'base_defense');
+    return list.find((m) => m.modeKey === key) || list[0];
+  }, [config?.gameModes, hud.gameModeKey, hud.skirmishMode]);
+
   const rulesPreviewConfig = useMemo(() => {
     if (!config) return null;
     return {
@@ -730,6 +739,7 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
             open={rulesModalOpen}
             onClose={handleCloseRules}
             config={rulesPreviewConfig}
+            activeMode={activeGameMode}
           />
         )}
       </>
@@ -1366,6 +1376,7 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
         open={rulesModalOpen}
         onClose={() => setRulesModalOpen(false)}
         config={rulesPreviewConfig}
+        activeMode={activeGameMode}
       />
     </div>
   );

@@ -36,7 +36,6 @@ import {
   SPARematchMapMode,
   SPAResource,
   SPARuleset,
-  SPATiebreakerMode,
   SPATuningConfig,
   adminActivateSPARuleset,
   adminDeleteSPARuleset,
@@ -97,12 +96,6 @@ interface SelectOpt {
   label: string;
   dotColor?: string;
 }
-
-const TIEBREAKER_OPTIONS: readonly SelectOpt[] = [
-  { value: 'highest_capital', label: 'Highest Capital ($)', dotColor: '#34d399' },
-  { value: 'highest_base_hp', label: 'Highest Base HP', dotColor: '#38bdf8' },
-  { value: 'sudden_death', label: 'Sudden Death', dotColor: '#fb7185' },
-];
 
 const REMATCH_MAP_OPTIONS: readonly SelectOpt[] = [
   { value: 'same', label: 'Keep Same Map', dotColor: '#38bdf8' },
@@ -950,105 +943,22 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                       </div>
                     </section>
 
-                    {/* 1.1 Core Economy, Victory & Base Rules */}
+                    {/* 1.1 Core Deployment, Pacing & Cargo Laws */}
                     <section className="spa-surface-telemetry spa-chamfer-sm p-4 flex flex-col gap-3">
-                      <h3 className="font-display text-sm font-bold uppercase tracking-wider text-cyan-300 border-b border-white/[0.08] pb-2">
-                        1. Economy, Pacing, Victory Conditions &amp; Command Base
-                      </h3>
-
-                      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3 text-[10px]">
-                        <ConfigFieldBox
-                          fieldId="startingResource"
-                          label="Start Capital ($)"
-                          labelClassName="text-cyan-300"
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] pb-2">
+                        <h3 className="font-display text-sm font-bold uppercase tracking-wider text-cyan-300">
+                          1. Core Deployment, Pacing &amp; Cargo Laws
+                        </h3>
+                        <button
+                          type="button"
+                          onClick={() => setArenaConfigSubTab('modes')}
+                          className="text-[10px] font-mono text-cyan-300/80 hover:text-cyan-200 underline underline-offset-2 cursor-pointer"
                         >
-                          <Input
-                            type="number"
-                            min={50}
-                            step={50}
-                            value={rulesetDraft.startingResource}
-                            onChange={(e) =>
-                              setRulesetDraft({
-                                ...rulesetDraft,
-                                startingResource: Math.max(
-                                  50,
-                                  Math.floor(Number(e.target.value) || 50)
-                                ),
-                              })
-                            }
-                            className={cn(numCls, 'text-cyan-300 font-bold')}
-                          />
-                        </ConfigFieldBox>
+                          Economy, caps, timers, win conditions &amp; base rules live in Game Modes →
+                        </button>
+                      </div>
 
-                        <ConfigFieldBox
-                          fieldId="maxResourceMeter"
-                          label="Victory Goal ($)"
-                          labelClassName="text-emerald-300"
-                        >
-                          <Input
-                            type="number"
-                            min={500}
-                            step={100}
-                            value={rulesetDraft.maxResourceMeter}
-                            onChange={(e) =>
-                              setRulesetDraft({
-                                ...rulesetDraft,
-                                maxResourceMeter: Math.max(
-                                  100,
-                                  Math.floor(Number(e.target.value) || 500)
-                                ),
-                              })
-                            }
-                            className={cn(numCls, 'text-emerald-300 font-bold')}
-                          />
-                        </ConfigFieldBox>
-
-                        <ConfigFieldBox
-                          fieldId="passiveCapitalPerSec"
-                          label="Passive $/sec"
-                          labelClassName="text-emerald-300"
-                        >
-                          <Input
-                            type="number"
-                            min={0}
-                            step={1}
-                            value={rulesetDraft.passiveCapitalPerSec}
-                            onChange={(e) =>
-                              setRulesetDraft({
-                                ...rulesetDraft,
-                                passiveCapitalPerSec: Math.max(
-                                  0,
-                                  Math.floor(Number(e.target.value) || 0)
-                                ),
-                              })
-                            }
-                            className={numCls}
-                          />
-                        </ConfigFieldBox>
-
-                        <ConfigFieldBox
-                          fieldId="maxActiveUnitsPerSeat"
-                          label="Max Ships / Seat"
-                          labelClassName="text-amber-300"
-                        >
-                          <Input
-                            type="number"
-                            min={1}
-                            max={120}
-                            value={rulesetDraft.maxActiveUnitsPerSeat}
-                            onChange={(e) =>
-                              setRulesetDraft({
-                                ...rulesetDraft,
-                                maxActiveUnitsPerSeat: Math.max(
-                                  1,
-                                  Math.floor(Number(e.target.value) || 1)
-                                ),
-                              })
-                            }
-                            className={cn(numCls, 'text-amber-300 font-bold')}
-                          />
-                        </ConfigFieldBox>
-
+                      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 text-[10px]">
                         <ConfigFieldBox fieldId="squadCostMultiplier" label="Squad Cost Mult">
                           <Input
                             type="number"
@@ -1117,63 +1027,6 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                                 countdownSec: Math.max(
                                   0,
                                   Math.floor(Number(e.target.value) || 0)
-                                ),
-                              })
-                            }
-                            className={numCls}
-                          />
-                        </ConfigFieldBox>
-
-                        <ConfigFieldBox
-                          fieldId="matchTimeLimitSec"
-                          label="Time Limit (s, 0=∞)"
-                          labelClassName="text-amber-300"
-                        >
-                          <Input
-                            type="number"
-                            min={0}
-                            step={30}
-                            value={rulesetDraft.matchTimeLimitSec}
-                            onChange={(e) =>
-                              setRulesetDraft({
-                                ...rulesetDraft,
-                                matchTimeLimitSec: Math.max(
-                                  0,
-                                  Math.floor(Number(e.target.value) || 0)
-                                ),
-                              })
-                            }
-                            className={numCls}
-                          />
-                        </ConfigFieldBox>
-
-                        <ConfigFieldBox fieldId="tiebreakerMode" label="Tiebreaker">
-                          <SharpSelect
-                            value={rulesetDraft.tiebreakerMode || 'highest_capital'}
-                            options={TIEBREAKER_OPTIONS}
-                            onValueChange={(val) =>
-                              setRulesetDraft({
-                                ...rulesetDraft,
-                                tiebreakerMode: val as SPATiebreakerMode,
-                              })
-                            }
-                            ariaLabel="Tiebreaker Mode"
-                            triggerClassName="border-amber-400/35 text-amber-100"
-                          />
-                        </ConfigFieldBox>
-
-                        <ConfigFieldBox fieldId="minPlayersToStart" label="Min Players">
-                          <Input
-                            type="number"
-                            min={1}
-                            max={4}
-                            value={rulesetDraft.minPlayersToStart}
-                            onChange={(e) =>
-                              setRulesetDraft({
-                                ...rulesetDraft,
-                                minPlayersToStart: Math.min(
-                                  4,
-                                  Math.max(1, Math.floor(Number(e.target.value) || 2))
                                 ),
                               })
                             }
@@ -1271,102 +1124,6 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                             className={numCls}
                           />
                         </ConfigFieldBox>
-
-                        <ConfigFieldBox fieldId="baseSafeZoneRadius" label="Safe Zone (px)">
-                          <Input
-                            type="number"
-                            min={0}
-                            step={15}
-                            value={rulesetDraft.baseSafeZoneRadius}
-                            onChange={(e) =>
-                              setRulesetDraft({
-                                ...rulesetDraft,
-                                baseSafeZoneRadius: Math.max(0, Number(e.target.value) || 0),
-                              })
-                            }
-                            className={numCls}
-                          />
-                        </ConfigFieldBox>
-
-                        <ConfigFieldBox
-                          fieldId="baseShieldRegenPerSec"
-                          label="Base Regen/s"
-                          labelClassName="text-emerald-300"
-                        >
-                          <Input
-                            type="number"
-                            min={0}
-                            step={5}
-                            value={rulesetDraft.baseShieldRegenPerSec}
-                            onChange={(e) =>
-                              setRulesetDraft({
-                                ...rulesetDraft,
-                                baseShieldRegenPerSec: Math.max(0, Number(e.target.value) || 0),
-                              })
-                            }
-                            className={numCls}
-                          />
-                        </ConfigFieldBox>
-
-                        <ConfigFieldBox fieldId="baseRegenDelaySec" label="Regen Delay (s)">
-                          <Input
-                            type="number"
-                            min={0}
-                            step={0.5}
-                            value={rulesetDraft.baseRegenDelaySec}
-                            onChange={(e) =>
-                              setRulesetDraft({
-                                ...rulesetDraft,
-                                baseRegenDelaySec: Math.max(0, Number(e.target.value) || 0),
-                              })
-                            }
-                            className={numCls}
-                          />
-                        </ConfigFieldBox>
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-2.5 pt-2 border-t border-white/[0.06]">
-                        <ConfigSwitchRow
-                          fieldId="enableCapitalVictory"
-                          label="Capital Goal Victory"
-                          checked={rulesetDraft.enableCapitalVictory}
-                          onCheckedChange={(checked) =>
-                            setRulesetDraft({ ...rulesetDraft, enableCapitalVictory: checked })
-                          }
-                        />
-                        <ConfigSwitchRow
-                          fieldId="enableBaseDestructionVictory"
-                          label="Base Destruction Elim"
-                          checked={rulesetDraft.enableBaseDestructionVictory}
-                          onCheckedChange={(checked) =>
-                            setRulesetDraft({
-                              ...rulesetDraft,
-                              enableBaseDestructionVictory: checked,
-                            })
-                          }
-                        />
-                        <ConfigSwitchRow
-                          fieldId="enableBankruptcyElimination"
-                          label="Bankruptcy Elim"
-                          checked={rulesetDraft.enableBankruptcyElimination}
-                          onCheckedChange={(checked) =>
-                            setRulesetDraft({
-                              ...rulesetDraft,
-                              enableBankruptcyElimination: checked,
-                            })
-                          }
-                        />
-                        <ConfigSwitchRow
-                          fieldId="basePointDefenseEnabled"
-                          label="Base Point-Defense"
-                          checked={rulesetDraft.basePointDefenseEnabled}
-                          onCheckedChange={(checked) =>
-                            setRulesetDraft({
-                              ...rulesetDraft,
-                              basePointDefenseEnabled: checked,
-                            })
-                          }
-                        />
                       </div>
                     </section>
 
@@ -1789,73 +1546,6 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                             }
                             className={numCls}
                           />
-                        </ConfigFieldBox>
-
-                        <ConfigFieldBox
-                          fieldId="baseRaidDamagePerDrop"
-                          label="Base Raid Dmg/Drop"
-                          labelClassName="text-emerald-300"
-                        >
-                          <Input
-                            type="number"
-                            min={100}
-                            max={50000}
-                            step={100}
-                            value={rulesetDraft.tuning.baseRaidDamagePerDrop ?? 1500}
-                            onChange={(e) =>
-                              patchTuning({
-                                baseRaidDamagePerDrop: Number(e.target.value) || 1500,
-                              })
-                            }
-                            className={numCls}
-                          />
-                        </ConfigFieldBox>
-
-                        <ConfigFieldBox
-                          fieldId="baseRaidCargoValue"
-                          label="Base Raid Cargo $"
-                          labelClassName="text-emerald-300"
-                        >
-                          <Input
-                            type="number"
-                            min={10}
-                            max={50000}
-                            step={25}
-                            value={rulesetDraft.tuning.baseRaidCargoValue ?? 250}
-                            onChange={(e) =>
-                              patchTuning({
-                                baseRaidCargoValue: Math.floor(Number(e.target.value) || 250),
-                              })
-                            }
-                            className={numCls}
-                          />
-                        </ConfigFieldBox>
-
-                        <ConfigFieldBox
-                          fieldId="cargoBoxColorHex"
-                          label="Cargo Box Color"
-                          labelClassName="text-emerald-300"
-                        >
-                          <div className="flex items-center gap-1.5">
-                            <input
-                              type="color"
-                              aria-label="Cargo Box Color Picker"
-                              value={
-                                /^#[0-9a-fA-F]{6}$/.test(rulesetDraft.tuning.cargoBoxColorHex ?? '')
-                                  ? rulesetDraft.tuning.cargoBoxColorHex
-                                  : '#22c55e'
-                              }
-                              onChange={(e) => patchTuning({ cargoBoxColorHex: e.target.value })}
-                              className="h-7 w-8 shrink-0 cursor-pointer border border-slate-700 bg-transparent p-0"
-                            />
-                            <Input
-                              type="text"
-                              maxLength={7}
-                              value={rulesetDraft.tuning.cargoBoxColorHex ?? '#22c55e'}
-                              onChange={(e) => patchTuning({ cargoBoxColorHex: e.target.value })}
-                              className={numCls}
-                            />
-                          </div>
                         </ConfigFieldBox>
 
                         <ConfigFieldBox

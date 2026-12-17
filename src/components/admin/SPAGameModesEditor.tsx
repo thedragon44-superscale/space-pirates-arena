@@ -49,14 +49,17 @@ function createBlankMode(nextOrder: number): SPAGameMode {
       baseHealthIsResource: true,
       flagshipLossLocksDeploy: true,
       flagshipLossDefersToBase: true,
-      baseRaidDamagePerDrop: 0,
-      baseRaidCargoValue: 0,
+      basePointDefenseEnabled: true,
+      baseSafeZoneRadius: 0,
+      baseRaidDamagePerDrop: 1500,
+      baseRaidCargoValue: 250,
       cargoBoxColorHex: '#22c55e',
-      startingResource: 0,
-      maxResourceMeter: 0,
-      maxActiveUnitsPerSeat: 0,
-      matchTimeLimitSec: -1,
-      tiebreakerMode: '',
+      startingResource: 1000,
+      maxResourceMeter: 5000,
+      passiveCapitalPerSec: 0,
+      maxActiveUnitsPerSeat: 40,
+      matchTimeLimitSec: 0,
+      tiebreakerMode: 'highest_capital',
     },
     winConditions: {
       enableBaseDestructionVictory: true,
@@ -73,7 +76,14 @@ function cloneMode(m: SPAGameMode): SPAGameMode {
   return {
     ...m,
     compatibleMapIds: [...(m.compatibleMapIds ?? [])],
-    rules: { ...m.rules },
+    rules: {
+      ...m.rules,
+      basePointDefenseEnabled: Boolean(m.rules.basePointDefenseEnabled),
+      baseSafeZoneRadius: m.rules.baseSafeZoneRadius ?? 0,
+      passiveCapitalPerSec: m.rules.passiveCapitalPerSec ?? 0,
+      matchTimeLimitSec: Math.max(0, m.rules.matchTimeLimitSec ?? 0),
+      tiebreakerMode: m.rules.tiebreakerMode || 'highest_capital',
+    },
     winConditions: { ...m.winConditions },
     showcaseUnits: [...(m.showcaseUnits ?? [])],
   };
@@ -451,6 +461,7 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
                   [
                     ['spawnBase', 'Spawn Base'],
                     ['spawnFlagship', 'Spawn Flagship'],
+                    ['basePointDefenseEnabled', 'Base Point-Defense'],
                     ['flagshipLossLocksDeploy', 'Lock Deploy on Flagship Loss'],
                     ['flagshipLossDefersToBase', 'Defer Fleet to Base on Loss'],
                   ] as const
@@ -514,20 +525,22 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
             </section>
           </div>
 
-          {/* Numeric Rule Overrides (0 = inherit active ruleset) */}
+          {/* Explicit Per-Mode Economy, Timer & Base-Raid Rules */}
           <section className="spa-surface-telemetry spa-chamfer-sm p-4 flex flex-col gap-3">
             <h4 className="font-display text-xs font-bold uppercase tracking-wider text-sky-300 border-b border-white/[0.08] pb-1.5">
-              Economy, Timer &amp; Base-Raid Overrides (0 = Inherit Active Ruleset)
+              Economy, Timer &amp; Base-Defense Rules
             </h4>
-            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5">
+            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-5 gap-2.5">
               <label className="flex flex-col gap-1">
                 <span className="font-mono text-[9px] uppercase text-slate-400">Start $</span>
                 <Input
                   type="number"
-                  min={0}
-                  step={100}
+                  min={50}
+                  step={50}
                   value={draft.rules.startingResource}
-                  onChange={(e) => patchRules({ startingResource: Math.max(0, Number(e.target.value) || 0) })}
+                  onChange={(e) =>
+                    patchRules({ startingResource: Math.max(50, Math.floor(Number(e.target.value) || 50)) })
+                  }
                   className={numCls}
                 />
               </label>
@@ -535,10 +548,25 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
                 <span className="font-mono text-[9px] uppercase text-slate-400">Victory Goal $</span>
                 <Input
                   type="number"
-                  min={0}
-                  step={500}
+                  min={100}
+                  step={100}
                   value={draft.rules.maxResourceMeter}
-                  onChange={(e) => patchRules({ maxResourceMeter: Math.max(0, Number(e.target.value) || 0) })}
+                  onChange={(e) =>
+                    patchRules({ maxResourceMeter: Math.max(100, Math.floor(Number(e.target.value) || 100)) })
+                  }
+                  className={numCls}
+                />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="font-mono text-[9px] uppercase text-slate-400">Passive $/sec</span>
+                <Input
+                  type="number"
+                  min={0}
+                  step={1}
+                  value={draft.rules.passiveCapitalPerSec ?? 0}
+                  onChange={(e) =>
+                    patchRules({ passiveCapitalPerSec: Math.max(0, Math.floor(Number(e.target.value) || 0)) })
+                  }
                   className={numCls}
                 />
               </label>
@@ -546,26 +574,67 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
                 <span className="font-mono text-[9px] uppercase text-slate-400">Unit Cap/Seat</span>
                 <Input
                   type="number"
-                  min={0}
-                  max={100}
+                  min={1}
+                  max={120}
                   value={draft.rules.maxActiveUnitsPerSeat}
                   onChange={(e) =>
-                    patchRules({ maxActiveUnitsPerSeat: Math.max(0, Number(e.target.value) || 0) })
+                    patchRules({
+                      maxActiveUnitsPerSeat: Math.min(120, Math.max(1, Math.floor(Number(e.target.value) || 1))),
+                    })
                   }
                   className={numCls}
                 />
               </label>
               <label className="flex flex-col gap-1">
                 <span className="font-mono text-[9px] uppercase text-slate-400">
-                  Time Limit (-1=inh)
+                  Time Limit (s, 0=∞)
                 </span>
                 <Input
                   type="number"
-                  min={-1}
+                  min={0}
                   step={30}
-                  value={draft.rules.matchTimeLimitSec}
+                  value={Math.max(0, draft.rules.matchTimeLimitSec ?? 0)}
                   onChange={(e) =>
-                    patchRules({ matchTimeLimitSec: Number.isNaN(Number(e.target.value)) ? -1 : Number(e.target.value) })
+                    patchRules({ matchTimeLimitSec: Math.max(0, Math.floor(Number(e.target.value) || 0)) })
+                  }
+                  className={numCls}
+                />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="font-mono text-[9px] uppercase text-slate-400">Tiebreaker</span>
+                <Select
+                  value={draft.rules.tiebreakerMode || 'highest_capital'}
+                  onValueChange={(v) => {
+                    if (v === 'highest_capital' || v === 'highest_base_hp' || v === 'sudden_death') {
+                      patchRules({ tiebreakerMode: v });
+                    }
+                  }}
+                >
+                  <SelectTrigger size="sm" className={numCls}>
+                    <span className="truncate">
+                      {draft.rules.tiebreakerMode === 'highest_base_hp'
+                        ? 'Highest Base HP'
+                        : draft.rules.tiebreakerMode === 'sudden_death'
+                          ? 'Sudden Death'
+                          : 'Highest Capital ($)'}
+                    </span>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="highest_capital">Highest Capital ($)</SelectItem>
+                    <SelectItem value="highest_base_hp">Highest Base HP</SelectItem>
+                    <SelectItem value="sudden_death">Sudden Death</SelectItem>
+                  </SelectContent>
+                </Select>
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="font-mono text-[9px] uppercase text-slate-400">Safe Zone (px)</span>
+                <Input
+                  type="number"
+                  min={0}
+                  step={15}
+                  value={draft.rules.baseSafeZoneRadius ?? 0}
+                  onChange={(e) =>
+                    patchRules({ baseSafeZoneRadius: Math.max(0, Number(e.target.value) || 0) })
                   }
                   className={numCls}
                 />

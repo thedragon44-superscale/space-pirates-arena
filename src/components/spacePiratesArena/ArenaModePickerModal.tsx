@@ -305,18 +305,9 @@ export const ArenaModePickerModal: React.FC<ArenaModePickerModalProps> = ({
                   mode.rules.maxActiveUnitsPerSeat > 0
                     ? mode.rules.maxActiveUnitsPerSeat
                     : ruleset.maxActiveUnitsPerSeat;
-                const timeLimit =
-                  mode.rules.matchTimeLimitSec >= 0
-                    ? mode.rules.matchTimeLimitSec
-                    : ruleset.matchTimeLimitSec;
-                const raidDmg =
-                  mode.rules.baseRaidDamagePerDrop > 0
-                    ? mode.rules.baseRaidDamagePerDrop
-                    : ruleset.tuning.baseRaidDamagePerDrop ?? 1500;
-                const raidVal =
-                  mode.rules.baseRaidCargoValue > 0
-                    ? mode.rules.baseRaidCargoValue
-                    : ruleset.tuning.baseRaidCargoValue ?? 250;
+                const timeLimit = Math.max(0, mode.rules.matchTimeLimitSec ?? 0);
+                const raidDmg = mode.rules.baseRaidDamagePerDrop ?? 0;
+                const raidVal = mode.rules.baseRaidCargoValue ?? 0;
 
                 const winChips: string[] = [];
                 if (mode.winConditions.enableBaseDestructionVictory) winChips.push('Base Kill');

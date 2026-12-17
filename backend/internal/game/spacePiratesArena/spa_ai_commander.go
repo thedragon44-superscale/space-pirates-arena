@@ -511,7 +511,7 @@ func (r *ArenaRoom) decideAIDeploy(seatIdx int8, profile models.AIDeployProfile)
 		return
 	}
 	activeShips, activeHarvesters := r.countSeatUnits(seatIdx)
-	maxShips := r.config.Ruleset.MaxActiveUnitsPerSeat
+	maxShips := r.effectiveMaxUnitsLocked()
 	if activeShips >= maxShips {
 		return
 	}
@@ -563,9 +563,11 @@ func (r *ArenaRoom) decideAIDeploy(seatIdx int8, profile models.AIDeployProfile)
 		}
 	}
 
+	capVictory := r.effectiveWinConditionsLocked(r.activeGameModeLocked()).EnableCapitalVictory
+
 	// 2. Assess rival leader approaching capital victory threshold
 	rivalNearVictory := false
-	if r.config.Ruleset.EnableCapitalVictory && profile.LeaderSuppressionPct > 0 {
+	if capVictory && profile.LeaderSuppressionPct > 0 {
 		thresh := float64(profile.LeaderSuppressionPct) / 100.0
 		for i := 0; i < MaxSeats; i++ {
 			if int8(i) == seatIdx {
@@ -586,7 +588,7 @@ func (r *ArenaRoom) decideAIDeploy(seatIdx int8, profile models.AIDeployProfile)
 	if minHoldHarvesters < 1 {
 		minHoldHarvesters = 1
 	}
-	if r.config.Ruleset.EnableCapitalVictory && !baseUnderAttack && activeHarvesters >= minHoldHarvesters && seat.ResourceMax > 0 && profile.CapitalClinchHoldPct < 100 {
+	if capVictory && !baseUnderAttack && activeHarvesters >= minHoldHarvesters && seat.ResourceMax > 0 && profile.CapitalClinchHoldPct < 100 {
 		holdThresh := tuning.CapitalClinchHoldPct
 		if profile.CapitalClinchHoldPct >= 50 {
 			holdThresh = float64(profile.CapitalClinchHoldPct) / 100.0

@@ -1258,13 +1258,20 @@ func (r *ArenaRoom) activeGameModeLocked() models.SPAGameMode {
 	return models.DefaultSPAGameModes()[0]
 }
 
+func (r *ArenaRoom) isConfiguredGameModeLocked(modeKey string) bool {
+	for _, m := range r.config.GameModes {
+		if m.ModeKey == modeKey {
+			return true
+		}
+	}
+	return false
+}
+
 // effectiveWinConditionsLocked returns the active mode's win conditions when backed by
 // configured GameModes (DB/custom), falling back to Ruleset flags in minimal unit tests.
 func (r *ArenaRoom) effectiveWinConditionsLocked(mode models.SPAGameMode) models.SPAGameModeWinConditions {
-	for _, m := range r.config.GameModes {
-		if m.ModeKey == mode.ModeKey {
-			return mode.WinConditions
-		}
+	if r.isConfiguredGameModeLocked(mode.ModeKey) {
+		return mode.WinConditions
 	}
 	rs := r.config.Ruleset
 	return models.SPAGameModeWinConditions{
@@ -1275,18 +1282,66 @@ func (r *ArenaRoom) effectiveWinConditionsLocked(mode models.SPAGameMode) models
 	}
 }
 
-func (r *ArenaRoom) effectiveMaxUnitsLocked() int {
-	if m := r.activeGameModeLocked(); m.Rules.MaxActiveUnitsPerSeat > 0 {
-		return m.Rules.MaxActiveUnitsPerSeat
+// effectiveRulesLocked returns the active mode's explicit rules when backed by configured
+// GameModes (with minimal safety guards for omitted fields), falling back to legacy Ruleset
+// fields in minimal unit tests where cfg.GameModes is empty.
+func (r *ArenaRoom) effectiveRulesLocked(mode models.SPAGameMode) models.SPAGameModeRules {
+	rs := r.config.Ruleset
+	tuning := models.NormalizeSPATuningConfig(rs.Tuning)
+	out := mode.Rules
+	if r.isConfiguredGameModeLocked(mode.ModeKey) {
+		if out.StartingResource <= 0 {
+			out.StartingResource = rs.StartingResource
+		}
+		if out.MaxResourceMeter <= 0 {
+			out.MaxResourceMeter = rs.MaxResourceMeter
+		}
+		if out.MaxActiveUnitsPerSeat <= 0 {
+			out.MaxActiveUnitsPerSeat = rs.MaxActiveUnitsPerSeat
+		}
+		if out.TiebreakerMode == "" {
+			out.TiebreakerMode = rs.TiebreakerMode
+		}
+		if out.CargoBoxColorHex == "" {
+			out.CargoBoxColorHex = tuning.CargoBoxColorHex
+		}
+		return out
 	}
-	return r.config.Ruleset.MaxActiveUnitsPerSeat
+	out.StartingResource = rs.StartingResource
+	out.MaxResourceMeter = rs.MaxResourceMeter
+	out.PassiveCapitalPerSec = rs.PassiveCapitalPerSec
+	out.MaxActiveUnitsPerSeat = rs.MaxActiveUnitsPerSeat
+	out.MatchTimeLimitSec = rs.MatchTimeLimitSec
+	out.TiebreakerMode = rs.TiebreakerMode
+	out.BasePointDefenseEnabled = rs.BasePointDefenseEnabled
+	out.BaseSafeZoneRadius = rs.BaseSafeZoneRadius
+	out.BaseRaidDamagePerDrop = tuning.BaseRaidDamagePerDrop
+	out.BaseRaidCargoValue = tuning.BaseRaidCargoValue
+	out.CargoBoxColorHex = tuning.CargoBoxColorHex
+	return out
+}
+
+func (r *ArenaRoom) effectiveMinPlayersLocked() int {
+	mode := r.activeGameModeLocked()
+	if r.isConfiguredGameModeLocked(mode.ModeKey) && mode.MinSeats > 0 {
+		return mode.MinSeats
+	}
+	if r.config.Ruleset.MinPlayersToStart > 0 {
+		return r.config.Ruleset.MinPlayersToStart
+	}
+	return 2
+}
+
+func (r *ArenaRoom) effectiveMaxResourceMeterLocked() int32 {
+	return r.effectiveRulesLocked(r.activeGameModeLocked()).MaxResourceMeter
+}
+
+func (r *ArenaRoom) effectiveMaxUnitsLocked() int {
+	return r.effectiveRulesLocked(r.activeGameModeLocked()).MaxActiveUnitsPerSeat
 }
 
 func (r *ArenaRoom) effectiveMatchTimeLimitSecLocked() int {
-	if m := r.activeGameModeLocked(); m.Rules.MatchTimeLimitSec >= 0 {
-		return m.Rules.MatchTimeLimitSec
-	}
-	return r.config.Ruleset.MatchTimeLimitSec
+	return r.effectiveRulesLocked(r.activeGameModeLocked()).MatchTimeLimitSec
 }
 
 // PrimaryAnchorLocked returns the seat's dynamic faction anchor: Flagship while alive,
@@ -1693,10 +1748,7 @@ func (r *ArenaRoom) beginRoundLocked(countdownSec int) bool {
 	}
 	rs := r.config.Ruleset
 	tuning := models.NormalizeSPATuningConfig(rs.Tuning)
-	minPlayers := rs.MinPlayersToStart
-	if minPlayers < 1 {
-		minPlayers = 2
-	}
+	minPlayers := r.effectiveMinPlayersLocked()
 	if active < minPlayers {
 		return false
 	}
@@ -1734,16 +1786,9 @@ func (r *ArenaRoom) beginRoundLocked(countdownSec int) bool {
 			continue
 		}
 		mode := r.activeGameModeLocked()
-		startRes := rs.StartingResource
-		if mode.Rules.StartingResource > 0 {
-			startRes = mode.Rules.StartingResource
-		}
-		maxRes := rs.MaxResourceMeter
-		if mode.Rules.MaxResourceMeter > 0 {
-			maxRes = mode.Rules.MaxResourceMeter
-		}
-		s.ResourceCurrent = startRes
-		s.ResourceMax = maxRes
+		rules := r.effectiveRulesLocked(mode)
+		s.ResourceCurrent = rules.StartingResource
+		s.ResourceMax = rules.MaxResourceMeter
 		s.PassiveCapitalAccum = 0
 		s.AISquadCursor = 0
 		s.AIOpeningIndex = 0
@@ -2609,7 +2654,11 @@ func (r *ArenaRoom) stepActiveLocked(detached map[uint32]bool) {
 
 	r.stepAICommanders()
 
-	StepAI(r.units, &r.seats, r.world, detached, r.config.Ruleset, r.config.Resources, r.tick, r.onHarvestDeliveredLocked)
+	rules := r.effectiveRulesLocked(r.activeGameModeLocked())
+	aiRuleset := r.config.Ruleset
+	aiRuleset.BasePointDefenseEnabled = rules.BasePointDefenseEnabled
+	aiRuleset.BaseSafeZoneRadius = rules.BaseSafeZoneRadius
+	StepAI(r.units, &r.seats, r.world, detached, aiRuleset, r.config.Resources, r.tick, r.onHarvestDeliveredLocked)
 
 	for _, u := range r.units {
 		if u.IsDestroyed {
@@ -2634,7 +2683,7 @@ func (r *ArenaRoom) stepActiveLocked(detached map[uint32]bool) {
 }
 
 func (r *ArenaRoom) stepPassiveCapitalLocked() {
-	rate := r.config.Ruleset.PassiveCapitalPerSec
+	rate := r.effectiveRulesLocked(r.activeGameModeLocked()).PassiveCapitalPerSec
 	if rate <= 0 || r.phase != SpacePiratesArena.MatchPhaseActive {
 		return
 	}
@@ -2672,7 +2721,8 @@ func (r *ArenaRoom) checkMatchTimerLocked() {
 	if elapsedTicks < uint64(limitSec)*TickRateHz {
 		return
 	}
-	if r.config.Ruleset.TiebreakerMode == "sudden_death" {
+	tiebreaker := r.effectiveRulesLocked(r.activeGameModeLocked()).TiebreakerMode
+	if tiebreaker == "sudden_death" {
 		return
 	}
 
@@ -2685,7 +2735,7 @@ func (r *ArenaRoom) checkMatchTimerLocked() {
 			continue
 		}
 		var score float64
-		if r.config.Ruleset.TiebreakerMode == "highest_base_hp" {
+		if tiebreaker == "highest_base_hp" {
 			if base := r.units[s.BaseUnitID]; base != nil && !base.IsDestroyed {
 				score = base.UnifiedShield + base.UnifiedHull
 			}
@@ -2738,7 +2788,7 @@ func (r *ArenaRoom) onHarvestDeliveredLocked(seatIdx int8, amount int32, stolen 
 		}
 	}
 
-	if r.config.Ruleset.EnableCapitalVictory && s.ResourceMax > 0 {
+	if r.effectiveWinConditionsLocked(r.activeGameModeLocked()).EnableCapitalVictory && s.ResourceMax > 0 {
 		pct := float64(s.ResourceCurrent) / float64(s.ResourceMax)
 		if pct >= 0.9 && !s.Milestone90Sent {
 			s.Milestone90Sent, s.Milestone75Sent = true, true
@@ -3272,20 +3322,10 @@ func (r *ArenaRoom) applyBaseRaidDamageLocked(base *Unit, damage float64, attack
 		return
 	}
 	s := &r.seats[base.SeatIndex]
-	tuning := models.NormalizeSPATuningConfig(r.config.Ruleset.Tuning)
-	mode := r.activeGameModeLocked()
-	threshold := tuning.BaseRaidDamagePerDrop
-	if mode.Rules.BaseRaidDamagePerDrop > 0 {
-		threshold = mode.Rules.BaseRaidDamagePerDrop
-	}
-	dropVal := tuning.BaseRaidCargoValue
-	if mode.Rules.BaseRaidCargoValue > 0 {
-		dropVal = mode.Rules.BaseRaidCargoValue
-	}
-	boxColor := tuning.CargoBoxColorHex
-	if mode.Rules.CargoBoxColorHex != "" {
-		boxColor = mode.Rules.CargoBoxColorHex
-	}
+	rules := r.effectiveRulesLocked(r.activeGameModeLocked())
+	threshold := rules.BaseRaidDamagePerDrop
+	dropVal := rules.BaseRaidCargoValue
+	boxColor := rules.CargoBoxColorHex
 	if threshold <= 0 {
 		threshold = 1500.0
 	}
@@ -3803,7 +3843,7 @@ func (r *ArenaRoom) buildSnapshotLocked(
 		ElapsedTicks:          elapsed,
 		WinnerSeatIndex:       r.winnerSeat,
 		WinReason:             r.winReason,
-		MaxResourceMeter:      r.config.Ruleset.MaxResourceMeter,
+		MaxResourceMeter:      r.effectiveMaxResourceMeterLocked(),
 		MaxActiveUnitsPerSeat: uint16(maxUnits),
 		MapID:                 r.mapID,
 		MatchTimeRemainingSec: remainingSec,
