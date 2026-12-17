@@ -41,6 +41,7 @@ class SpacePiratesAudioEngine {
   private activeTrack: string | null = null;
   private desiredTrack: string | null = null;
   private bgmSessionActive = false;
+  private bgmSessionId = 0;
   private currentBgmSource: AudioBufferSourceNode | null = null;
   private currentBgmGain: GainNode | null = null;
 
@@ -273,16 +274,17 @@ class SpacePiratesAudioEngine {
     return this.bgmSessionActive ? this.desiredTrack : null;
   }
 
-  public startBGM(track: SPBgmTrack | string = BGM_TRACK_DEFAULT): void {
+  public startBGM(track: SPBgmTrack | string = BGM_TRACK_DEFAULT): number {
     const target = (track || BGM_TRACK_DEFAULT).trim() || BGM_TRACK_DEFAULT;
     if (target === BGM_TRACK_NONE) {
       this.stopBGM();
-      return;
+      return 0;
     }
+    const sessionId = ++this.bgmSessionId;
     this.bgmSessionActive = true;
     this.desiredTrack = target;
     const ctx = this.ensureContext();
-    if (!ctx) return;
+    if (!ctx) return sessionId;
 
     // Preload built-in tracks when using built-in keys
     if (target === 'pit' || target === 'boss') {
@@ -293,6 +295,7 @@ class SpacePiratesAudioEngine {
     if (ctx.state === 'running') {
       void this.transitionAnyBGM(target);
     }
+    return sessionId;
   }
 
   public setBGMTrack(track: SPBgmTrack | string): void {
@@ -392,7 +395,10 @@ class SpacePiratesAudioEngine {
     this.activeTrack = track;
   }
 
-  public stopBGM(): void {
+  public stopBGM(expectedSessionId?: number): void {
+    if (expectedSessionId !== undefined && this.bgmSessionId !== expectedSessionId) {
+      return;
+    }
     this.bgmSessionActive = false;
     this.desiredTrack = null;
     this.activeTrack = null;

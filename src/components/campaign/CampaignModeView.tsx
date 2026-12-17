@@ -250,6 +250,15 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
     }
   }, [stage, status, roomId, hud.phase, hud.seats.length, mySeat, joinSeat, player.id, startMatch]);
 
+  const campaignBgmOwnedRef = useRef<boolean>(false);
+
+  const stopOwnedCampaignBgm = useCallback(() => {
+    if (campaignBgmOwnedRef.current) {
+      campaignBgmOwnedRef.current = false;
+      spAudio.stopBGM();
+    }
+  }, []);
+
   // Audio BGM + Victory/Defeat transition handler during live campaign match
   useEffect(() => {
     if (stage !== 'live-match') {
@@ -262,11 +271,12 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
     if (hud.phase === MatchPhase.Active && prev !== MatchPhase.Active) {
       const ov = (currentMission?.missionOverridesJson || {}) as { battleMusicTrack?: string };
       const customTrack = typeof ov.battleMusicTrack === 'string' ? ov.battleMusicTrack.trim() : '';
-      spAudio.startBGM(
-        customTrack || (currentMission && currentMission.missionOrder >= 4 ? 'boss' : 'pit')
-      );
+      const track =
+        customTrack || (currentMission && currentMission.missionOrder >= 4 ? 'boss' : 'pit');
+      campaignBgmOwnedRef.current = track !== 'none';
+      spAudio.startBGM(track);
     } else if (hud.phase === MatchPhase.Finished && prev !== MatchPhase.Finished) {
-      spAudio.stopBGM();
+      stopOwnedCampaignBgm();
       narrativeAudio.stop();
       setPauseMenuOpen(false);
       const humanWon = Boolean(mySeat && hud.winnerSeatIndex === mySeat.seatIndex);
@@ -318,13 +328,13 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
     setPauseMenuOpen((prev) => !prev);
   }, []);
 
-  // Cleanup audio on unmount
+  // Cleanup audio on unmount (only stop BGM if this live campaign match started it)
   useEffect(() => {
     return () => {
-      spAudio.stopBGM();
+      stopOwnedCampaignBgm();
       narrativeAudio.stop();
     };
-  }, []);
+  }, [stopOwnedCampaignBgm]);
 
   const handleLaunchCuratedMission = async (loadout: SPAPlayerLoadout) => {
     if (!currentMission) return;
@@ -628,7 +638,7 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
                     variant="telemetry"
                     size="sm"
                     onClick={() => {
-                      spAudio.stopBGM();
+                      stopOwnedCampaignBgm();
                       narrativeAudio.stop();
                       leaveSeat();
                       setRoomId('');
@@ -644,7 +654,7 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
                     variant="ghost"
                     size="sm"
                     onClick={() => {
-                      spAudio.stopBGM();
+                      stopOwnedCampaignBgm();
                       narrativeAudio.stop();
                       leaveSeat();
                       setRoomId('');

@@ -270,8 +270,8 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
   const [savingRuleset, setSavingRuleset] = useState<boolean>(false);
   const [rulesetMsg, setRulesetMsg] = useState<string | null>(null);
   const [rulesetErr, setRulesetErr] = useState<string | null>(null);
-  const [previewingBgm, setPreviewingBgm] = useState<'menu' | 'match' | null>(null);
-  const previewingBgmRef = useRef<'menu' | 'match' | null>(null);
+  const [previewingBgm, setPreviewingBgm] = useState<'match' | null>(null);
+  const previewingBgmRef = useRef<'match' | null>(null);
 
   // Resource editor state
   const [resDrafts, setResDrafts] = useState<Record<string, SPAResource>>({});
@@ -415,7 +415,7 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
   }, []);
 
   const toggleBgmPreview = useCallback(
-    (field: 'menu' | 'match', track: string) => {
+    (field: 'match', track: string) => {
       const normalized = (track || '').trim() || BGM_TRACK_NONE;
       if (previewingBgmRef.current === field || normalized === BGM_TRACK_NONE) {
         stopBgmPreview();
@@ -440,11 +440,6 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
       stopBgmPreview();
     };
   }, [stopBgmPreview]);
-
-  const menuBgmOptions = useMemo<readonly SelectOpt[]>(
-    () => getBgmOptionsWithFallback(rulesetDraft?.menuBgmTrack, true),
-    [rulesetDraft?.menuBgmTrack]
-  );
 
   const matchBgmOptions = useMemo<readonly SelectOpt[]>(
     () => getBgmOptionsWithFallback(rulesetDraft?.bgmTrack, true),
@@ -1437,80 +1432,12 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                           </span>
                         </div>
 
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[10px]">
-                          <ConfigFieldBox
-                            fieldId="menuBgmTrack"
-                            label="Global Menu BGM"
-                            labelClassName="text-emerald-300"
-                          >
-                            <div className="flex items-center gap-1.5">
-                              <div className="flex-1 min-w-0">
-                                <SharpSelect
-                                  value={rulesetDraft.menuBgmTrack || BGM_TRACK_NONE}
-                                  options={menuBgmOptions}
-                                  onValueChange={(val) => {
-                                    setRulesetDraft({ ...rulesetDraft, menuBgmTrack: val });
-                                    setRulesetMsg(null);
-                                    if (previewingBgmRef.current === 'menu') {
-                                      if (val === BGM_TRACK_NONE) {
-                                        stopBgmPreview();
-                                      } else {
-                                        spAudio.startBGM(val);
-                                      }
-                                    }
-                                  }}
-                                  ariaLabel="Global Menu BGM"
-                                  triggerClassName="border-emerald-400/35 text-emerald-100"
-                                />
-                              </div>
-                              <Tooltip>
-                                <TooltipTrigger
-                                  render={
-                                    <Button
-                                      type="button"
-                                      variant="outline"
-                                      size="icon"
-                                      disabled={
-                                        (rulesetDraft.menuBgmTrack || BGM_TRACK_NONE) ===
-                                          BGM_TRACK_NONE && previewingBgm !== 'menu'
-                                      }
-                                      onClick={() =>
-                                        toggleBgmPreview(
-                                          'menu',
-                                          rulesetDraft.menuBgmTrack || BGM_TRACK_NONE
-                                        )
-                                      }
-                                      aria-label={
-                                        previewingBgm === 'menu'
-                                          ? 'Stop Menu BGM Preview'
-                                          : 'Preview Menu BGM'
-                                      }
-                                      className={cn(
-                                        'h-7 w-7 shrink-0 cursor-pointer',
-                                        previewingBgm === 'menu'
-                                          ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/30'
-                                          : 'spa-surface-well border-[var(--spa-border-dim)] text-slate-200 hover:border-emerald-400/60'
-                                      )}
-                                    />
-                                  }
-                                >
-                                  {previewingBgm === 'menu' ? (
-                                    <Square className="size-3 fill-current" />
-                                  ) : (
-                                    <Play className="size-3 fill-current" />
-                                  )}
-                                </TooltipTrigger>
-                                <TooltipContent side="top" className="font-mono text-[10px]">
-                                  {previewingBgm === 'menu' ? 'Stop Preview' : 'Preview Track'}
-                                </TooltipContent>
-                              </Tooltip>
-                            </div>
-                          </ConfigFieldBox>
-
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-[10px]">
                           <ConfigFieldBox
                             fieldId="bgmTrack"
                             label="Default Arena Match BGM"
                             labelClassName="text-cyan-300"
+                            className="sm:col-span-2 lg:col-span-2"
                           >
                             <div className="flex items-center gap-1.5">
                               <div className="flex-1 min-w-0">

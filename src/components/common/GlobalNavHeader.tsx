@@ -1,19 +1,39 @@
 // src/components/common/GlobalNavHeader.tsx
 // Unified fixed-height bulkhead command strip shared across all non-match viewports.
-import React from 'react';
+import React, { useMemo } from 'react';
 import {
   Activity,
   BookOpen,
+  Check,
   Crown,
   HelpCircle,
   LogOut,
+  Music,
   SlidersHorizontal,
   Swords,
+  VolumeX,
 } from 'lucide-react';
+import {
+  BGM_TRACK_NONE,
+  getBgmOptionsWithFallback,
+  getBgmTrackLabel,
+} from '../../audio/bgmCatalog';
+import { spAudio } from '../../audio/spacePiratesAudio';
+import { useSettingsStore } from '../../config/settingsStore';
 import { useDiagnosticsModalStore } from '../../services/diagnosticsCollector';
 import spaIcon from '../../assets/spa_icon_128.png';
 import { isHouseAdminRole, type PlayerSession } from '../../services/walletService';
 import { cn } from '@/lib/utils';
+import { Badge } from '@/components/ui/badge';
+import {
+  Popover,
+  PopoverContent,
+  PopoverDescription,
+  PopoverHeader,
+  PopoverTitle,
+  PopoverTrigger,
+} from '@/components/ui/popover';
+import { ScrollArea } from '@/components/ui/scroll-area';
 import { SpaTitleLockup } from '@/components/ui/tactical';
 import {
   Tooltip,
@@ -51,7 +71,16 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
   const openConfigHelp = useVariableInfoStore((s) => s.openSearch);
   const diagnosticsOpen = useDiagnosticsModalStore((s) => s.open);
   const toggleDiagnostics = useDiagnosticsModalStore((s) => s.toggleModal);
+  const menuBgmTrack = useSettingsStore((s) => s.menuBgmTrack) || BGM_TRACK_NONE;
+  const setSetting = useSettingsStore((s) => s.setSetting);
   const isAdmin = isHouseAdminRole(player.role);
+
+  const menuBgmOptions = useMemo(
+    () => getBgmOptionsWithFallback(menuBgmTrack, true),
+    [menuBgmTrack]
+  );
+  const menuBgmActive = menuBgmTrack !== BGM_TRACK_NONE;
+  const menuBgmLabel = getBgmTrackLabel(menuBgmTrack, BGM_TRACK_NONE);
 
   return (
     <TooltipProvider delay={150}>
@@ -213,6 +242,103 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
               Developer Tuning
             </TooltipContent>
           </Tooltip>
+
+          {/* Global Menu BGM Selector (per-session, available to all players) */}
+          <Popover>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <PopoverTrigger
+                    render={
+                      <button
+                        type="button"
+                        aria-label="Menu Background Music"
+                        className={cn(
+                          'size-8 inline-flex items-center justify-center spa-chamfer-sm border spa-snap cursor-pointer',
+                          menuBgmActive
+                            ? 'bg-[rgba(16,185,129,0.18)] border-[var(--spa-border-emerald)] text-[var(--spa-emerald)] hover:brightness-110'
+                            : 'bg-[rgba(8,12,22,0.86)] border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-cyan)] hover:bg-[var(--spa-cyan-dim)] hover:text-[var(--spa-cyan)]'
+                        )}
+                      />
+                    }
+                  />
+                }
+              >
+                <Music className="size-3.5" />
+              </TooltipTrigger>
+              <TooltipContent side="bottom" className="font-mono text-[10px]">
+                Menu BGM: {menuBgmLabel} — Click to change
+              </TooltipContent>
+            </Tooltip>
+            <PopoverContent align="end" className="w-72 p-0 gap-0 overflow-hidden border border-[var(--spa-border-cyan)]">
+              <PopoverHeader className="px-3.5 py-2.5 border-b border-[var(--spa-border-dim)]">
+                <PopoverTitle className="text-xs flex items-center gap-1.5 text-[var(--spa-text-primary)]">
+                  <Music className="size-3.5 text-[var(--spa-emerald)]" />
+                  <span>Menu Background Music</span>
+                </PopoverTitle>
+                <PopoverDescription className="text-[10px] font-mono text-[var(--spa-text-secondary)]">
+                  Plays across menus for your session only.
+                </PopoverDescription>
+              </PopoverHeader>
+              <ScrollArea className="max-h-64">
+                <div className="p-2 flex flex-col gap-1">
+                  {menuBgmOptions.map((opt) => {
+                    const isSelected = opt.value === menuBgmTrack;
+                    const isSilent = opt.value === BGM_TRACK_NONE;
+                    const isMissing = opt.source === 'missing';
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => {
+                          if (opt.value !== BGM_TRACK_NONE) {
+                            spAudio.unlock();
+                          }
+                          setSetting('menuBgmTrack', opt.value);
+                        }}
+                        className={cn(
+                          'w-full text-left flex items-center justify-between gap-2 px-2.5 py-1.5 spa-chamfer-sm border spa-snap cursor-pointer',
+                          isSelected
+                            ? 'bg-[rgba(16,185,129,0.16)] border-[var(--spa-border-emerald)] text-white'
+                            : 'spa-surface-well border-transparent hover:border-[var(--spa-border-bright)] text-[var(--spa-text-primary)]'
+                        )}
+                      >
+                        <span className="flex items-center gap-2 min-w-0">
+                          {isSilent ? (
+                            <VolumeX className="size-3 text-slate-400 shrink-0" />
+                          ) : (
+                            <span
+                              className="size-1.5 shrink-0"
+                              style={{ backgroundColor: opt.dotColor }}
+                            />
+                          )}
+                          <span
+                            className={cn(
+                              'font-mono text-[11px] truncate',
+                              isMissing && 'text-rose-300'
+                            )}
+                          >
+                            {opt.label}
+                          </span>
+                          {opt.source === 'bundled' && (
+                            <Badge
+                              variant="outline"
+                              className="h-3.5 px-1 text-[8px] font-mono uppercase border-emerald-400/35 bg-emerald-500/10 text-emerald-200 shrink-0"
+                            >
+                              MP3
+                            </Badge>
+                          )}
+                        </span>
+                        {isSelected && (
+                          <Check className="size-3.5 text-[var(--spa-emerald)] shrink-0" />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </ScrollArea>
+            </PopoverContent>
+          </Popover>
 
           {/* Global Variable & Config Reference (?) */}
           <Tooltip>

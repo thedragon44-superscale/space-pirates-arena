@@ -56,6 +56,7 @@ export const ArenaBgmPickerModal: React.FC<ArenaBgmPickerModalProps> = ({
       previewTrackRef.current = null;
       setPreviewTrack(null);
       spAudio.stopBGM();
+      window.dispatchEvent(new CustomEvent('spa:menu-bgm-sync'));
     }
   }, []);
 

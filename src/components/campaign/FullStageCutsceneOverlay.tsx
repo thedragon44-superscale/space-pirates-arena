@@ -170,14 +170,13 @@ export const FullStageCutsceneOverlay: React.FC<FullStageCutsceneOverlayProps> =
     };
   }, [beatIdx, beatAudioPath, fullText, hasRadioFilter]);
 
-  // Play cutscene background music track while overlay is mounted
+  // Play cutscene background music track while overlay is mounted (only stop if started)
   useEffect(() => {
     const track = (cutscene.musicTrack || '').trim();
-    if (track) {
-      spAudio.startBGM(track);
-    }
+    if (!track || track === 'none') return;
+    const sessionId = spAudio.startBGM(track);
     return () => {
-      spAudio.stopBGM();
+      if (sessionId) spAudio.stopBGM(sessionId);
     };
   }, [cutscene.musicTrack]);
 

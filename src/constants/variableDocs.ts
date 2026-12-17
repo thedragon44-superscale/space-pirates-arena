@@ -382,18 +382,6 @@ export const SPA_CONFIG_DOCS: readonly VariableDoc[] = [
       'Re-fetches the active PostgreSQL ruleset, unit stats, and resources when starting a rematch so live admin tweaks take effect without recreating the room.',
   },
   {
-    id: 'menuBgmTrack',
-    key: 'menuBgmTrack',
-    label: 'Global Menu BGM',
-    tab: 'rulesets',
-    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
-    section: '1.2 Rematch Loop & Lobby Defaults',
-    range: 'Track Selector (none | pit | boss | bundled:<file>.mp3)',
-    impact:
-      'Background music track played on the global menu screens when no active match or campaign cutscene is running. Populated automatically from src/audio/mp3_output/.',
-    keywords: ['audio', 'music', 'bgm', 'soundtrack', 'menu', 'mp3'],
-  },
-  {
     id: 'bgmTrack',
     key: 'bgmTrack',
     label: 'Default Arena Match BGM',

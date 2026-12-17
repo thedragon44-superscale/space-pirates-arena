@@ -28,6 +28,7 @@ import { SpacePiratesArenaView } from './components/spacePiratesArena/SpacePirat
 import { CampaignModeView } from './components/campaign/CampaignModeView';
 import type { MapBuilderTab } from './components/mapBuilder/UniversalMapBuilder';
 import { useShellStore } from './config/shellStore';
+import { useSettingsStore } from './config/settingsStore';
 import {
   clearAuthToken,
   fetchCurrentPlayer,
@@ -40,7 +41,6 @@ import {
 } from './services/walletService';
 import { BGM_TRACK_NONE } from './audio/bgmCatalog';
 import { spAudio } from './audio/spacePiratesAudio';
-import { fetchSPAConfig } from './services/spaService';
 import { ensureUnitTemplatesLoaded } from './hooks/useUnitTemplates';
 
 export type { MapBuilderTab };
@@ -57,14 +57,6 @@ export type AppView =
   | 'universal-map-builder';
 
 type ArenaOverlay = null | 'universal-map-builder' | 'spa-admin' | 'developer-settings';
-
-const MENU_BGM_VIEWS: ReadonlySet<AppView> = new Set([
-  'main-menu',
-  'developer-settings',
-  'spa-admin',
-  'accounts-admin',
-  'universal-map-builder',
-]);
 
 // Compile-time guarded lazy studio tools — eliminated from player release builds
 const LazySPAAdminDashboard = __ENABLE_ADMIN_TOOLS__
@@ -118,8 +110,9 @@ export default function App() {
   const [arenaRefreshNonce, setArenaRefreshNonce] = useState<number>(0);
   const [testMissionId, setTestMissionId] = useState<number | null>(null);
   const [pendingNavConfirm, setPendingNavConfirm] = useState<PendingNavConfirm | null>(null);
-  const [menuBgmTrack, setMenuBgmTrack] = useState<string>(BGM_TRACK_NONE);
   const [menuBgmSyncNonce, setMenuBgmSyncNonce] = useState<number>(0);
+
+  const menuBgmTrack = useSettingsStore((s) => s.menuBgmTrack) || BGM_TRACK_NONE;
 
   const submodeTagOverride = useShellStore((s) => s.submodeTag);
   const hideNavCount = useShellStore((s) => s.hideNavCount);
@@ -171,47 +164,26 @@ export default function App() {
     }
   }, [signedInPlayerId]);
 
-  // Load global menu BGM from the active PostgreSQL ruleset and refresh when Admin saves/activates a ruleset
+  // Resume global menu BGM when an inline track preview (Lobby modal / Admin dash) stops
   useEffect(() => {
-    if (signedInPlayerId === null) {
-      setMenuBgmTrack(BGM_TRACK_NONE);
-      return;
-    }
-    let active = true;
-    const loadMenuBgm = (force = false) => {
-      fetchSPAConfig(force)
-        .then((cfg) => {
-          if (!active) return;
-          setMenuBgmTrack((cfg.ruleset?.menuBgmTrack || '').trim() || BGM_TRACK_NONE);
-        })
-        .catch(() => {});
-    };
-    loadMenuBgm(false);
-
-    const handleConfigUpdated = () => loadMenuBgm(true);
     const handleMenuBgmSync = () => setMenuBgmSyncNonce((n) => n + 1);
-    window.addEventListener('spa:config-updated', handleConfigUpdated);
     window.addEventListener('spa:menu-bgm-sync', handleMenuBgmSync);
     return () => {
-      active = false;
-      window.removeEventListener('spa:config-updated', handleConfigUpdated);
       window.removeEventListener('spa:menu-bgm-sync', handleMenuBgmSync);
     };
-  }, [signedInPlayerId]);
+  }, []);
 
-  // Play global menu BGM on menu/shell screens only (Arena & Campaign manage their own BGM)
-  const inMenuBgmView = signedInPlayerId !== null && MENU_BGM_VIEWS.has(view);
+  // Play the user's chosen menu BGM continuously on all screens where GlobalNavHeader is visible
+  // (Main Menu, Arena Lobby, Campaign menus/loadout, Campaign Builder, Admin, Settings, Map Builder).
+  // Active matches, countdowns, victory screens, and cutscenes push hideNavCount > 0 and own their own BGM.
+  const inMenuBgmView = signedInPlayerId !== null && hideNavCount === 0;
   useEffect(() => {
     if (!inMenuBgmView || !menuBgmTrack || menuBgmTrack === BGM_TRACK_NONE) {
       return;
     }
-    if (spAudio.getDesiredBGMTrack() !== menuBgmTrack) {
-      spAudio.startBGM(menuBgmTrack);
-    }
+    const sessionId = spAudio.startBGM(menuBgmTrack);
     return () => {
-      if (spAudio.getDesiredBGMTrack() === menuBgmTrack) {
-        spAudio.stopBGM();
-      }
+      if (sessionId) spAudio.stopBGM(sessionId);
     };
   }, [inMenuBgmView, menuBgmTrack, menuBgmSyncNonce]);
 

@@ -1,6 +1,6 @@
 // src/components/spacePiratesArena/SpacePiratesArenaView.tsx
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BGM_TRACK_DEFAULT } from '../../audio/bgmCatalog';
+import { BGM_TRACK_DEFAULT, BGM_TRACK_NONE } from '../../audio/bgmCatalog';
 import { spAudio } from '../../audio/spacePiratesAudio';
 import { useSettingsStore } from '../../config/settingsStore';
 import { useHideGlobalNav } from '../../config/shellStore';
@@ -315,31 +315,42 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
   const activeMatchBgm = hud.bgmTrack || config?.ruleset?.bgmTrack || BGM_TRACK_DEFAULT;
   const activeMatchBgmRef = useRef<string>(activeMatchBgm);
   activeMatchBgmRef.current = activeMatchBgm;
+  const matchBgmOwnedRef = useRef<boolean>(false);
 
-  // Wire spAudio BGM + phase/countdown/victory SFX
+  const stopOwnedMatchBgm = useCallback(() => {
+    if (matchBgmOwnedRef.current) {
+      matchBgmOwnedRef.current = false;
+      spAudio.stopBGM();
+    }
+  }, []);
+
+  // Wire spAudio BGM + phase/countdown/victory SFX (only stops BGM when this match actually started it)
   useEffect(() => {
     const prev = prevPhaseRef.current;
     prevPhaseRef.current = hud.phase;
 
     if (hud.phase === MatchPhase.Active && prev !== MatchPhase.Active) {
-      spAudio.startBGM(activeMatchBgmRef.current);
+      const track = activeMatchBgmRef.current;
+      matchBgmOwnedRef.current = track !== BGM_TRACK_NONE;
+      spAudio.startBGM(track);
     } else if (hud.phase === MatchPhase.Finished && prev !== MatchPhase.Finished) {
-      spAudio.stopBGM();
+      stopOwnedMatchBgm();
       setMatchMenuOpen(false);
       setConfirmExitMenu(false);
       const iWon = !!(mySeat && hud.winnerSeatIndex === mySeat.seatIndex);
       spAudio.playBossJackpot(iWon);
     } else if (hud.phase === MatchPhase.Lobby && prev !== MatchPhase.Lobby) {
-      spAudio.stopBGM();
+      stopOwnedMatchBgm();
       setMatchMenuOpen(false);
       setConfirmExitMenu(false);
     }
-  }, [hud.phase, hud.winnerSeatIndex, mySeat]);
+  }, [hud.phase, hud.winnerSeatIndex, mySeat, stopOwnedMatchBgm]);
 
   // Keep active match BGM synced if config/room snapshot arrives after entering Active phase
   useEffect(() => {
     if (hud.phase !== MatchPhase.Active) return;
     if (spAudio.getDesiredBGMTrack() !== activeMatchBgm) {
+      matchBgmOwnedRef.current = activeMatchBgm !== BGM_TRACK_NONE;
       spAudio.startBGM(activeMatchBgm);
     }
   }, [hud.phase, activeMatchBgm]);
@@ -364,7 +375,7 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
 
   useEffect(() => {
     return () => {
-      spAudio.stopBGM();
+      stopOwnedMatchBgm();
       if (deployPulseTimerRef.current !== null) {
         window.clearTimeout(deployPulseTimerRef.current);
       }

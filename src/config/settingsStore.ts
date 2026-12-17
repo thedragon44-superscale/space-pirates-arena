@@ -45,6 +45,7 @@ interface DeveloperSettings {
   audioMuted: boolean;              // Master mute for game SFX & music
   sfxVolume: number;                // 0.0 .. 1.0 combat & UI sound effects volume
   musicVolume: number;              // 0.0 .. 1.0 background music volume
+  menuBgmTrack: string;             // Local per-client menu BGM ("none", "pit", "boss", or "bundled:<file>.mp3")
   matchDialogueEnabled: boolean;    // Persisted match_dialogue_enabled toggle for live Comms-HUD & voice barks
   renderDelay: number;              // Interpolation buffer delay (ms); 75ms gives ~25ms jitter headroom at 20Hz combat broadcasts
   debugCollisions: boolean;         // Toggle bounding box wireframes
@@ -68,6 +69,7 @@ const DEFAULT_SETTINGS = {
   audioMuted: false,
   sfxVolume: 0.7,
   musicVolume: 0.35,
+  menuBgmTrack: 'none',
   matchDialogueEnabled: readInitialMatchDialogueEnabled(),
   renderDelay: 75,
   debugCollisions: false,
