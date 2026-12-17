@@ -30,6 +30,7 @@ import { SpacePiratesArenaRulesModal } from '../admin/SpacePiratesArenaRulesModa
 import { MapPickerModal } from '../common/MapPickerModal';
 import {
   BookOpen,
+  Clock,
   Crown,
   LogOut,
   Map as MapIcon,
@@ -731,6 +732,8 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
 
   const winnerSeat = hud.winnerSeatIndex >= 0 ? hud.seats[hud.winnerSeatIndex] : null;
   const countdownSec = Math.ceil(hud.countdownTicks / 60);
+  const finalElapsedSec = Math.max(0, Math.floor(hud.elapsedTicks / 60));
+  const finalTimeStr = `${Math.floor(finalElapsedSec / 60)}:${String(finalElapsedSec % 60).padStart(2, '0')}`;
 
   return (
     <div className="fixed inset-0 w-screen h-screen bg-slate-950 overflow-hidden select-none flex flex-col">
@@ -814,6 +817,20 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
                   >
                     {winnerSeat ? `${winnerSeat.username} Wins!` : 'Draw Match'}
                   </h2>
+                  <div className="mt-2.5 flex items-center justify-center">
+                    <TelemetryWell
+                      compact
+                      contentClassName="px-2.5 py-1 inline-flex items-center gap-1.5 font-mono text-xs"
+                    >
+                      <Clock className="size-3 text-[var(--spa-text-muted)] shrink-0" />
+                      <span className="text-[9px] uppercase tracking-wider text-[var(--spa-text-muted)]">
+                        Final Time
+                      </span>
+                      <strong className="text-[var(--spa-cyan)] spa-tabular">
+                        {finalTimeStr}
+                      </strong>
+                    </TelemetryWell>
+                  </div>
                 </div>
 
                 {/* Post-Match Scoreboard */}

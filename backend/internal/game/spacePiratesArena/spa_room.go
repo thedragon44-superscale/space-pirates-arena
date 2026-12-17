@@ -606,6 +606,7 @@ type ArenaRoom struct {
 	phase                SpacePiratesArena.MatchPhase
 	countdownTicks       int
 	matchStartTick       uint64
+	finalElapsedTicks    uint64
 	winnerSeat           int8
 	winReason            SpacePiratesArena.WinReason
 	roundNumber          uint16
@@ -1477,6 +1478,8 @@ func (r *ArenaRoom) beginRoundLocked(countdownSec int) bool {
 	if r.barkArbiter != nil {
 		r.barkArbiter.Reset()
 	}
+	r.matchStartTick = 0
+	r.finalElapsedTicks = 0
 	r.winnerSeat = -1
 	r.winReason = SpacePiratesArena.WinReasonNone
 
@@ -1714,6 +1717,8 @@ func (r *ArenaRoom) resetToLobbyLocked() {
 	if r.barkArbiter != nil {
 		r.barkArbiter.Reset()
 	}
+	r.matchStartTick = 0
+	r.finalElapsedTicks = 0
 	r.winnerSeat = -1
 	r.winReason = SpacePiratesArena.WinReasonNone
 	r.roundNumber = 0
@@ -3049,6 +3054,11 @@ func (r *ArenaRoom) finishMatchLocked(winner int8, reason SpacePiratesArena.WinR
 	if r.phase == SpacePiratesArena.MatchPhaseFinished {
 		return
 	}
+	if r.phase == SpacePiratesArena.MatchPhaseActive && r.tick > r.matchStartTick {
+		r.finalElapsedTicks = r.tick - r.matchStartTick
+	} else {
+		r.finalElapsedTicks = 0
+	}
 	r.phase = SpacePiratesArena.MatchPhaseFinished
 	r.winnerSeat = winner
 	r.winReason = reason
@@ -3289,10 +3299,12 @@ func (r *ArenaRoom) buildSnapshotLocked(
 	removedEnvIDs []uint32,
 ) ServerStateSnapshot {
 	var elapsed uint64
-	if r.phase == SpacePiratesArena.MatchPhaseActive || r.phase == SpacePiratesArena.MatchPhaseFinished {
+	if r.phase == SpacePiratesArena.MatchPhaseActive {
 		if r.tick > r.matchStartTick {
 			elapsed = r.tick - r.matchStartTick
 		}
+	} else if r.phase == SpacePiratesArena.MatchPhaseFinished {
+		elapsed = r.finalElapsedTicks
 	}
 	cd := r.countdownTicks
 	if cd < 0 {

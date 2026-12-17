@@ -2716,6 +2716,71 @@ func TestExpandedSquadFormationsAndDoctrines(t *testing.T) {
 	}
 }
 
+func TestMatchClockFreezesOnFinishAndResets(t *testing.T) {
+	r := newStartedRoom(t)
+
+	r.mu.Lock()
+	r.config.Ruleset.MatchTimeLimitSec = 120
+	r.matchStartTick = 100
+	r.tick = 100 + 45*TickRateHz
+
+	r.finishMatchLocked(0, SpacePiratesArena.WinReasonLastCommanderStanding)
+	snapAtFinish := r.buildSnapshotLocked(SpacePiratesArena.SnapshotKindFull, nil, nil)
+	if snapAtFinish.ElapsedTicks != 45*TickRateHz {
+		r.mu.Unlock()
+		t.Fatalf("expected ElapsedTicks=%d at finish, got %d", 45*TickRateHz, snapAtFinish.ElapsedTicks)
+	}
+	if snapAtFinish.MatchTimeRemainingSec != 75 {
+		r.mu.Unlock()
+		t.Fatalf("expected MatchTimeRemainingSec=75 at finish, got %v", snapAtFinish.MatchTimeRemainingSec)
+	}
+
+	// Subsequent ticks during Finished must not advance elapsed or remaining time.
+	r.tick += 300 * TickRateHz
+	snapLater := r.buildSnapshotLocked(SpacePiratesArena.SnapshotKindFull, nil, nil)
+	if snapLater.ElapsedTicks != 45*TickRateHz {
+		r.mu.Unlock()
+		t.Fatalf("expected ElapsedTicks to stay frozen at %d, got %d", 45*TickRateHz, snapLater.ElapsedTicks)
+	}
+	if snapLater.MatchTimeRemainingSec != 75 {
+		r.mu.Unlock()
+		t.Fatalf("expected MatchTimeRemainingSec to stay frozen at 75, got %v", snapLater.MatchTimeRemainingSec)
+	}
+
+	// Starting a new round clears the frozen clock (including during countdown).
+	if !r.beginRoundLocked(3) {
+		r.mu.Unlock()
+		t.Fatal("expected beginRoundLocked to succeed")
+	}
+	if r.finalElapsedTicks != 0 || r.matchStartTick != 0 {
+		r.mu.Unlock()
+		t.Fatalf("expected clock fields reset on beginRoundLocked, got start=%d final=%d", r.matchStartTick, r.finalElapsedTicks)
+	}
+	snapCountdown := r.buildSnapshotLocked(SpacePiratesArena.SnapshotKindFull, nil, nil)
+	if snapCountdown.ElapsedTicks != 0 {
+		r.mu.Unlock()
+		t.Fatalf("expected ElapsedTicks=0 during countdown, got %d", snapCountdown.ElapsedTicks)
+	}
+
+	// Ending before Active (during countdown) keeps finalElapsedTicks at 0.
+	r.finishMatchLocked(0, SpacePiratesArena.WinReasonLastCommanderStanding)
+	snapEarly := r.buildSnapshotLocked(SpacePiratesArena.SnapshotKindFull, nil, nil)
+	if snapEarly.ElapsedTicks != 0 {
+		r.mu.Unlock()
+		t.Fatalf("expected ElapsedTicks=0 when finished during countdown, got %d", snapEarly.ElapsedTicks)
+	}
+
+	// Returning to lobby clears clock fields.
+	r.finalElapsedTicks = 999
+	r.matchStartTick = 123
+	r.resetToLobbyLocked()
+	if r.finalElapsedTicks != 0 || r.matchStartTick != 0 {
+		r.mu.Unlock()
+		t.Fatalf("expected clock fields reset on resetToLobbyLocked, got start=%d final=%d", r.matchStartTick, r.finalElapsedTicks)
+	}
+	r.mu.Unlock()
+}
+
 func BenchmarkFullFleet4AI60HzTick(b *testing.B) {
 	cfg := testConfig()
 	r := NewArenaRoom("bench-room", "pve", cfg)
