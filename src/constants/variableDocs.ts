@@ -2320,7 +2320,7 @@ export const SPA_CONFIG_DOCS: readonly VariableDoc[] = [
     tabLabel: ADMIN_CONFIG_TAB_LABELS['lore-ai'],
     section: '5.4 AI Fleet Docking Bays',
     range:
-      'resource_hunter | cargo_hunter | harvesting_loop | flagship | structure_hunter | nearest_threat | harvester_escort | healing_loop',
+      'resource_hunter | cargo_hunter | harvesting_loop | flagship | base | structure_hunter | nearest_threat | harvester_escort | healing_loop',
     impact:
       'Map-destination-driven tactical doctrine paired with optional doctrineTargetRef (resource key, ally/enemy, map object class, harvester blueprint, or dock index "1"–"8"). Missing targets fall back to PrimaryAnchor.',
   },

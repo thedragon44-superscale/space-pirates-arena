@@ -358,6 +358,20 @@ func StepAI(
 	applyLocalUnitAvoidance(allUnits, deliveryAnchors, spawns, world)
 }
 
+// findSeatStationaryBase returns the living stationary Command Base (non-flagship IsBase)
+// for a seat, or nil if the mode/seat has none.
+func findSeatStationaryBase(seatIdx int8, unitsBySeat *[MaxSeats][]*Unit) *Unit {
+	if seatIdx < 0 || int(seatIdx) >= MaxSeats {
+		return nil
+	}
+	for _, u := range unitsBySeat[seatIdx] {
+		if u != nil && !u.IsDestroyed && u.IsBase && u.UnitType != "flagship" {
+			return u
+		}
+	}
+	return nil
+}
+
 // resolveDeliveryAnchors resolves where harvesters deliver resources:
 // the faction's stationary Base when alive (Base Defense), else its PrimaryAnchor (Flagship Battle).
 func resolveDeliveryAnchors(units map[string]*Unit, unitsBySeat *[MaxSeats][]*Unit, seats *[MaxSeats]Seat, primary [MaxSeats]*Unit) [MaxSeats]*Unit {
@@ -1937,6 +1951,14 @@ func stepCombatUnitAIWithSquad(
 
 	if squadHarvester != nil && !squadHarvester.IsDestroyed {
 		escortVIP = squadHarvester
+	} else if behavior == "base" && u.DoctrineTargetRef == "ally" {
+		if myStationaryBase := findSeatStationaryBase(u.SeatIndex, unitsBySeat); myStationaryBase != nil {
+			escortVIP = myStationaryBase
+			escortPeelRange = 580.0
+			escortOrbitR = math.Max(185.0, UnitHitboxRadius(myStationaryBase)+UnitHitboxRadius(u)+95.0)
+		} else {
+			setAnchorFallback(580.0)
+		}
 	} else if behavior == "defend_flagship" || (behavior == "flagship" && u.DoctrineTargetRef == "ally") {
 		if myAnchor := bases[u.SeatIndex]; myAnchor != nil && !myAnchor.IsDestroyed {
 			escortVIP = myAnchor
@@ -2078,6 +2100,9 @@ func stepCombatUnitAIWithSquad(
 	// further from its squad or drag a harvester escort far away from its VIP.
 	if retal != nil && !u.Reforming {
 		allowRetal := true
+		if behavior == "base" && u.DoctrineTargetRef != "ally" && target != nil && target.IsBase && target.UnitType != "flagship" {
+			allowRetal = false
+		}
 		if escortVIP != nil {
 			if math.Hypot(retal.Pos.X-escortVIP.Pos.X, retal.Pos.Y-escortVIP.Pos.Y) > escortPeelRange+20.0 {
 				allowRetal = false
@@ -2307,6 +2332,40 @@ func selectHostileTargetWithCtx(
 	world *WorldState,
 	combatCtx *combatFieldContext,
 ) *Unit {
+	// base ("enemy"): strictly hunt the nearest living enemy stationary Command Base
+	// even while enemy Flagships are alive; fall back to nearest enemy PrimaryAnchor when none exist.
+	if behavior == "base" && u.DoctrineTargetRef != "ally" {
+		var nearestBase *Unit
+		nearestBaseDistSq := math.MaxFloat64
+		var nearestFallback *Unit
+		nearestFallbackDistSq := math.MaxFloat64
+		for seatIdx := int8(0); seatIdx < MaxSeats; seatIdx++ {
+			if seatIdx == u.SeatIndex {
+				continue
+			}
+			if sb := findSeatStationaryBase(seatIdx, unitsBySeat); sb != nil {
+				dx := sb.Pos.X - u.Pos.X
+				dy := sb.Pos.Y - u.Pos.Y
+				if dSq := dx*dx + dy*dy; dSq < nearestBaseDistSq {
+					nearestBaseDistSq = dSq
+					nearestBase = sb
+				}
+			}
+			if cand := bases[seatIdx]; cand != nil && !cand.IsDestroyed {
+				dx := cand.Pos.X - u.Pos.X
+				dy := cand.Pos.Y - u.Pos.Y
+				if dSq := dx*dx + dy*dy; dSq < nearestFallbackDistSq {
+					nearestFallbackDistSq = dSq
+					nearestFallback = cand
+				}
+			}
+		}
+		if nearestBase != nil {
+			return nearestBase
+		}
+		return nearestFallback
+	}
+
 	// flagship ("enemy"): strictly hunt the nearest living enemy PrimaryAnchor (handles >2 player matches cleanly)
 	if behavior == "flagship" && u.DoctrineTargetRef != "ally" {
 		var nearestEnemy *Unit
@@ -2428,17 +2487,25 @@ func selectHostileTargetWithCtx(
 				} else if !other.IsHarvester {
 					score -= 180.0
 				}
-			case "defend_flagship", "flagship":
+			case "defend_flagship", "flagship", "base":
 				if other.IsBase {
 					score += 900.0
-				} else if hasMyBase {
-					bdx := other.Pos.X - myBase.Pos.X
-					bdy := other.Pos.Y - myBase.Pos.Y
-					bDist := math.Sqrt(bdx*bdx + bdy*bdy)
-					if bDist <= 580.0 {
-						score -= 520.0 + (580.0 - bDist)
-					} else {
-						score += 420.0
+				} else {
+					defendAnchor := myBase
+					if behavior == "base" {
+						if sb := findSeatStationaryBase(u.SeatIndex, unitsBySeat); sb != nil {
+							defendAnchor = sb
+						}
+					}
+					if defendAnchor != nil && !defendAnchor.IsDestroyed {
+						bdx := other.Pos.X - defendAnchor.Pos.X
+						bdy := other.Pos.Y - defendAnchor.Pos.Y
+						bDist := math.Sqrt(bdx*bdx + bdy*bdy)
+						if bDist <= 580.0 {
+							score -= 520.0 + (580.0 - bDist)
+						} else {
+							score += 420.0
+						}
 					}
 				}
 			case "cryo_support":

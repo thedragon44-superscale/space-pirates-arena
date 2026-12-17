@@ -366,9 +366,37 @@ func (r *ArenaRoom) isSquadValidForAIDeploy(seatIdx int8, sq models.SPASquadComp
 		}
 		return true
 
+	case "base":
+		if ref == "ally" {
+			return r.hasStationaryBaseLocked(seatIdx)
+		}
+		for i := int8(0); i < MaxSeats; i++ {
+			if i != seatIdx && r.hasStationaryBaseLocked(i) {
+				return true
+			}
+		}
+		return false
+
 	default: // nearest_threat, harvesting_loop (harvester-node matching is enforced by squadHarvestersMatchActiveNodes)
 		return true
 	}
+}
+
+func (r *ArenaRoom) hasStationaryBaseLocked(seatIdx int8) bool {
+	if seatIdx < 0 || int(seatIdx) >= MaxSeats {
+		return false
+	}
+	if id := r.seats[seatIdx].BaseUnitID; id != "" {
+		if u := r.units[id]; u != nil && !u.IsDestroyed && u.IsBase && u.UnitType != "flagship" {
+			return true
+		}
+	}
+	for _, u := range r.units {
+		if u != nil && !u.IsDestroyed && u.SeatIndex == seatIdx && u.IsBase && u.UnitType != "flagship" {
+			return true
+		}
+	}
+	return false
 }
 
 func matchesDoctrinePref(sq models.SPASquadComp, pref string) bool {
@@ -385,6 +413,12 @@ func matchesDoctrinePref(sq models.SPASquadComp, pref string) bool {
 	}
 	if pref == "flagship:enemy" {
 		return doc == "flagship" && ref == "enemy"
+	}
+	if pref == "base:ally" {
+		return doc == "base" && ref == "ally"
+	}
+	if pref == "base:enemy" {
+		return doc == "base" && ref == "enemy"
 	}
 	return doc == pref
 }

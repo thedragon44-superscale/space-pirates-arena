@@ -3311,3 +3311,75 @@ func TestDataDrivenGameModeSelectionAndRules(t *testing.T) {
 		t.Fatalf("expected custom raid drop $800 #f59e0b, got %+v", r.world.CargoDrops)
 	}
 }
+
+func TestBaseDoctrineEnemyAndAllyTargeting(t *testing.T) {
+	if doc, ref := models.NormalizeSPASquadDoctrine("base", nil); doc != "base" || ref == nil || *ref != "enemy" {
+		t.Fatalf("expected base/nil -> base/enemy, got %q/%v", doc, ref)
+	}
+	allyRef := "ally"
+	if doc, ref := models.NormalizeSPASquadDoctrine("base", &allyRef); doc != "base" || ref == nil || *ref != "ally" {
+		t.Fatalf("expected base/ally -> base/ally, got %q/%v", doc, ref)
+	}
+
+	cfg := testConfig()
+	cfg.Units["flagship"] = models.SPAUnitConfig{
+		UnitClass: "flagship", WeightClass: 9, IsBase: true, UnifiedVitals: true, IsCommandShip: true,
+		ShieldBase: 3000, HullBase: 4000, Speed: 1.0, TurnRate: 0.04, IsEnabled: true,
+	}
+	cfg.GameModes = models.DefaultSPAGameModes()
+	r := NewArenaRoom("base-doctrine-test", "pve", cfg)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.world = NewWorldState(3200, 1800, 0, cfg.Resources)
+	r.seats[0].Occupied, r.seats[1].Occupied = true, true
+	r.seats[0].Kind, r.seats[1].Kind = SpacePiratesArena.SeatKindHuman, SpacePiratesArena.SeatKindAI
+	r.phase = SpacePiratesArena.MatchPhaseActive
+	r.tick = 100
+
+	// Stationary bases and roaming flagships for both seats.
+	base0 := r.spawnUnitLocked(0, "corner_base", Vec2{X: 250, Y: 900}, 0, 0, false, "", "", 0)
+	flag0 := r.spawnUnitLocked(0, "flagship", Vec2{X: 1600, Y: 900}, 0, 0, false, "", "", 0)
+	base1 := r.spawnUnitLocked(1, "corner_base", Vec2{X: 2900, Y: 900}, 0, 0, false, "", "", 0)
+	flag1 := r.spawnUnitLocked(1, "flagship", Vec2{X: 1700, Y: 900}, 0, 0, false, "", "", 0)
+	r.seats[0].BaseUnitID, r.seats[0].FlagshipUnitID = base0.ID, flag0.ID
+	r.seats[0].BaseAlive, r.seats[0].HasFlagship, r.seats[0].FlagshipAlive = true, true, true
+	r.seats[1].BaseUnitID, r.seats[1].FlagshipUnitID = base1.ID, flag1.ID
+	r.seats[1].BaseAlive, r.seats[1].HasFlagship, r.seats[1].FlagshipAlive = true, true, true
+
+	// 1. base/enemy targets enemy stationary base (X=2900) over closer enemy flagship (X=1700)
+	//    and refuses retaliation peel when hit by a nearby enemy escort.
+	escort1 := r.spawnUnitLocked(1, "viper_interceptor", Vec2{X: 1550, Y: 950}, 99, 0, true, "wedge", "nearest_threat", 0)
+	raider := r.spawnUnitLocked(0, "viper_interceptor", Vec2{X: 1500, Y: 900}, 10, 0, true, "wedge", "base", 0)
+	raider.DoctrineTargetRef = "enemy"
+	raider.LastAttackerID = escort1.ID
+	raider.LastAttackedTick = r.tick
+
+	// 2. base/ally escorts own stationary base (X=250) even though own flagship is closer at X=1600.
+	defender := r.spawnUnitLocked(0, "viper_interceptor", Vec2{X: 900, Y: 900}, 11, 0, true, "guard", "base", 0)
+	defender.DoctrineTargetRef = "ally"
+	defDistBefore := math.Hypot(defender.Pos.X-base0.Pos.X, defender.Pos.Y-base0.Pos.Y)
+
+	StepAI(r.units, &r.seats, r.world, nil, r.config.Ruleset, r.config.Resources, r.tick, nil)
+
+	if raider.CachedTargetID != base1.ID {
+		t.Fatalf("expected base/enemy to target enemy stationary base %q over closer flagship %q, got %q", base1.ID, flag1.ID, raider.CachedTargetID)
+	}
+	if raider.AIState == "RETALIATE" {
+		t.Fatalf("expected base/enemy to commit hard and ignore retaliation peel, got AIState=%q", raider.AIState)
+	}
+	defDistAfter := math.Hypot(defender.Pos.X-base0.Pos.X, defender.Pos.Y-base0.Pos.Y)
+	if defender.AIState != "ESCORT" || defDistAfter >= defDistBefore {
+		t.Fatalf("expected base/ally to escort own stationary base (state=%q, dist %.1f -> %.1f)", defender.AIState, defDistBefore, defDistAfter)
+	}
+
+	// 3. When no enemy stationary base exists, base/enemy falls back to enemy flagship.
+	base1.IsDestroyed = true
+	raider.CachedTargetID = ""
+	raider.NextTargetEvalTick = 0
+	r.tick++
+	StepAI(r.units, &r.seats, r.world, nil, r.config.Ruleset, r.config.Resources, r.tick, nil)
+	if raider.CachedTargetID != flag1.ID {
+		t.Fatalf("expected base/enemy fallback to enemy flagship %q when base destroyed, got %q", flag1.ID, raider.CachedTargetID)
+	}
+}

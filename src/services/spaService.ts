@@ -35,6 +35,7 @@ export type SPASquadDoctrine =
   | 'cargo_hunter'
   | 'harvesting_loop'
   | 'flagship'
+  | 'base'
   | 'structure_hunter'
   | 'nearest_threat'
   | 'harvester_escort'
@@ -79,6 +80,13 @@ export const SPA_SQUAD_DOCTRINES: readonly SPASquadDoctrineMeta[] = [
     summary: 'Escort allied flagship (PrimaryAnchor) or hunt nearest enemy flagship.',
   },
   {
+    value: 'base',
+    label: 'Base',
+    dotColor: '#ef4444',
+    summary:
+      'Defend allied Command Base or hard-assault nearest enemy Command Base (even while enemy flagships remain).',
+  },
+  {
     value: 'structure_hunter',
     label: 'Structure Hunter',
     dotColor: '#a855f7',
@@ -105,11 +113,12 @@ export function defaultSPACompatibleDoctrines(
 ): SPASquadDoctrine[] {
   if (isBase) return [];
   if (isHarvester) return ['harvesting_loop'];
-  if (healRatePerSec > 0) return ['healing_loop', 'flagship', 'harvester_escort'];
+  if (healRatePerSec > 0) return ['healing_loop', 'flagship', 'base', 'harvester_escort'];
   return [
     'resource_hunter',
     'cargo_hunter',
     'flagship',
+    'base',
     'structure_hunter',
     'nearest_threat',
     'harvester_escort',

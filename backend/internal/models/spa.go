@@ -640,10 +640,10 @@ func IsValidSPASquadFormation(formation string) bool {
 	}
 }
 
-// IsValidSPASquadDoctrine is the single backend validation source of truth for the 8 map-driven squad doctrines.
+// IsValidSPASquadDoctrine is the single backend validation source of truth for the 9 map-driven squad doctrines.
 func IsValidSPASquadDoctrine(doctrine string) bool {
 	switch doctrine {
-	case "resource_hunter", "cargo_hunter", "harvesting_loop", "flagship",
+	case "resource_hunter", "cargo_hunter", "harvesting_loop", "flagship", "base",
 		"structure_hunter", "nearest_threat", "harvester_escort", "healing_loop":
 		return true
 	default:
@@ -671,11 +671,12 @@ func NormalizeSPASquadDoctrine(doctrine string, targetRef *string) (string, *str
 		return strings.TrimSpace(doctrine), strPtr(cleanRef)
 	case "cargo_hunter", "harvesting_loop", "nearest_threat":
 		return strings.TrimSpace(doctrine), nil
-	case "flagship":
+	case "flagship", "base":
+		doc := strings.TrimSpace(doctrine)
 		if cleanRef == "ally" || cleanRef == "enemy" {
-			return "flagship", strPtr(cleanRef)
+			return doc, strPtr(cleanRef)
 		}
-		return "flagship", strPtr("enemy")
+		return doc, strPtr("enemy")
 	case "healing_loop":
 		if len(cleanRef) == 1 && cleanRef[0] >= '1' && cleanRef[0] <= '8' {
 			return "healing_loop", strPtr(cleanRef)
@@ -708,9 +709,9 @@ func DefaultSPACompatibleDoctrines(isBase, isHarvester bool, healRatePerSec floa
 		return []string{"harvesting_loop"}
 	}
 	if healRatePerSec > 0 {
-		return []string{"healing_loop", "flagship", "harvester_escort"}
+		return []string{"healing_loop", "flagship", "base", "harvester_escort"}
 	}
-	return []string{"resource_hunter", "cargo_hunter", "flagship", "structure_hunter", "nearest_threat", "harvester_escort"}
+	return []string{"resource_hunter", "cargo_hunter", "flagship", "base", "structure_hunter", "nearest_threat", "harvester_escort"}
 }
 
 // NormalizeSPACompatibleDoctrines deduplicates and validates a unit's compatible doctrines.

@@ -75,6 +75,7 @@ export const DOCTRINE_OPTIONS: readonly TacticalOption<SPASquadDoctrine>[] = [
   { value: 'cargo_hunter', label: 'Cargo Hunter', dotColor: '#fb7185' },
   { value: 'harvesting_loop', label: 'Harvesting Loop', dotColor: '#facc15' },
   { value: 'flagship', label: 'Flagship', dotColor: '#f97316' },
+  { value: 'base', label: 'Base', dotColor: '#ef4444' },
   { value: 'structure_hunter', label: 'Structure Hunter', dotColor: '#a855f7' },
   { value: 'harvester_escort', label: 'Harvester Escort', dotColor: '#34d399' },
   { value: 'healing_loop', label: 'Healing Loop', dotColor: '#4ade80' },
@@ -119,6 +120,7 @@ export function doctrineUsesTargetRef(doctrine: SPASquadDoctrine): boolean {
     doctrine === 'resource_hunter' ||
     doctrine === 'structure_hunter' ||
     doctrine === 'flagship' ||
+    doctrine === 'base' ||
     doctrine === 'harvester_escort' ||
     doctrine === 'healing_loop'
   );
@@ -604,6 +606,11 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
                     { value: 'ally', label: 'Ally Flagship', dotColor: '#38bdf8' },
                     { value: 'enemy', label: 'Enemy Flagship', dotColor: '#f97316' },
                   ];
+                case 'base':
+                  return [
+                    { value: 'ally', label: 'Ally Base', dotColor: '#38bdf8' },
+                    { value: 'enemy', label: 'Enemy Base', dotColor: '#ef4444' },
+                  ];
                 case 'harvester_escort':
                   return harvesterUnits.map((h) => ({
                     value: h.unitClass,
@@ -933,7 +940,7 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
                               if (val) {
                                 const nextDoc = val as SPASquadDoctrine;
                                 let nextRef: string | null = null;
-                                if (nextDoc === 'flagship') nextRef = 'enemy';
+                                if (nextDoc === 'flagship' || nextDoc === 'base') nextRef = 'enemy';
                                 handleUpdateSquadMeta(sqId, {
                                   doctrine: nextDoc,
                                   doctrineTargetRef: nextRef,
