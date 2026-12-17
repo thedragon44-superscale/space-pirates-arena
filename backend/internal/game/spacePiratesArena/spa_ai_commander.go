@@ -477,7 +477,7 @@ func (r *ArenaRoom) decideAIDeploy(seatIdx int8, profile models.AIDeployProfile)
 		if r.tryDeployExplicitSquad(seatIdx, profile.DefenseSquadID, profile, activeShips, maxShips, 0, nil) {
 			return
 		}
-		r.tryDeploySquadByProfile(seatIdx, profile, "escort_harvesters", "skirmish_seek", 0, activeShips, maxShips, false, nil)
+		r.tryDeploySquadByProfile(seatIdx, profile, "defend_flagship", "escort_harvesters", 0, activeShips, maxShips, false, nil)
 		return
 	}
 

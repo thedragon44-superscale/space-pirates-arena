@@ -526,10 +526,6 @@ func ValidateAndNormalizeSPALoadout(req *models.SaveSPALoadoutRequest) error {
 	if len(req.Squads) == 0 || len(req.Squads) > 8 {
 		return fmt.Errorf("%w: must configure between 1 and 8 squad comps", ErrInvalidSPALoadout)
 	}
-	validFormations := map[string]bool{"wedge": true, "line": true, "flank": true, "guard": true}
-	validDoctrines := map[string]bool{
-		"skirmish_seek": true, "raid_harvesters": true, "escort_harvesters": true, "assault_base": true,
-	}
 	cleanedSquads := make([]models.SPASquadComp, 0, len(req.Squads))
 	usedSquadIDs := make(map[int]bool, len(req.Squads))
 	seenUnits := make(map[string]bool)
@@ -553,10 +549,10 @@ func ValidateAndNormalizeSPALoadout(req *models.SaveSPALoadoutRequest) error {
 		if sq.Name == "" {
 			sq.Name = fmt.Sprintf("Squad %d", sq.ID)
 		}
-		if !validFormations[sq.Formation] {
+		if !models.IsValidSPASquadFormation(sq.Formation) {
 			sq.Formation = "wedge"
 		}
-		if !validDoctrines[sq.Doctrine] {
+		if !models.IsValidSPASquadDoctrine(sq.Doctrine) {
 			sq.Doctrine = "skirmish_seek"
 		}
 		if sq.LeaderSlot < 0 || sq.LeaderSlot >= len(sq.Units) {

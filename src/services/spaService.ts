@@ -19,12 +19,32 @@ export interface SPUnitTemplateSummary {
 
 // --- SPACE PIRATE'S ARENA TYPES (1:1 with backend/internal/models/spa.go) ---
 
-export type SPASquadFormation = 'wedge' | 'line' | 'flank' | 'guard';
+export type SPASquadFormation =
+  | 'wedge'
+  | 'line'
+  | 'flank'
+  | 'guard'
+  | 'column'
+  | 'diamond'
+  | 'echelon_left'
+  | 'echelon_right'
+  | 'phalanx'
+  | 'crescent';
 export type SPASquadDoctrine =
   | 'skirmish_seek'
   | 'raid_harvesters'
   | 'escort_harvesters'
-  | 'assault_base';
+  | 'assault_base'
+  | 'harvester_gather_return'
+  | 'aegis_repair'
+  | 'defend_flagship'
+  | 'escort_interceptor'
+  | 'harvester_hunter'
+  | 'standoff_sniper'
+  | 'cryo_support'
+  | 'heavy_bounty_striker'
+  | 'battalion_anchor'
+  | 'nearest_threat';
 export type SPABattalionStance = 'vanguard' | 'siege' | 'defensive';
 export type SPATiebreakerMode = 'highest_capital' | 'highest_base_hp' | 'sudden_death';
 export type SPARematchMapMode = 'same' | 'random_arena' | 'rotate_arena';
@@ -758,6 +778,11 @@ export const SPA_AI_BEHAVIORS: SPAAIBehaviorOption[] = [
     value: 'escort_interceptor',
     label: 'Escort Interceptor',
     summary: 'Protect allied convoys and prioritize hostile combat escorts.',
+  },
+  {
+    value: 'defend_flagship',
+    label: 'Defend Flagship',
+    summary: 'Screen the allied flagship and peel hostiles entering its defensive perimeter.',
   },
   {
     value: 'aegis_repair',

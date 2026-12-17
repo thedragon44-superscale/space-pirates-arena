@@ -58,6 +58,12 @@ export const FORMATION_OPTIONS: readonly TacticalOption<SPASquadFormation>[] = [
   { value: 'line', label: 'Line', dotColor: '#38bdf8' },
   { value: 'flank', label: 'Flank', dotColor: '#a855f7' },
   { value: 'guard', label: 'Guard', dotColor: '#34d399' },
+  { value: 'column', label: 'Column', dotColor: '#94a3b8' },
+  { value: 'diamond', label: 'Diamond', dotColor: '#22d3ee' },
+  { value: 'echelon_left', label: 'Echelon L', dotColor: '#fb923c' },
+  { value: 'echelon_right', label: 'Echelon R', dotColor: '#f472b6' },
+  { value: 'phalanx', label: 'Phalanx', dotColor: '#60a5fa' },
+  { value: 'crescent', label: 'Crescent', dotColor: '#facc15' },
 ];
 
 export const DOCTRINE_OPTIONS: readonly TacticalOption<SPASquadDoctrine>[] = [
@@ -65,6 +71,16 @@ export const DOCTRINE_OPTIONS: readonly TacticalOption<SPASquadDoctrine>[] = [
   { value: 'raid_harvesters', label: 'Raid Harvesters', dotColor: '#fb7185' },
   { value: 'escort_harvesters', label: 'Escort Harvesters', dotColor: '#34d399' },
   { value: 'assault_base', label: 'Assault Base', dotColor: '#f97316' },
+  { value: 'harvester_gather_return', label: 'Harvester Loop', dotColor: '#facc15' },
+  { value: 'aegis_repair', label: 'Aegis Repair Loop', dotColor: '#4ade80' },
+  { value: 'defend_flagship', label: 'Defend Flagship', dotColor: '#38bdf8' },
+  { value: 'escort_interceptor', label: 'Escort Interceptor', dotColor: '#2dd4bf' },
+  { value: 'harvester_hunter', label: 'Harvester Hunter', dotColor: '#f43f5e' },
+  { value: 'standoff_sniper', label: 'Standoff Sniper', dotColor: '#c084fc' },
+  { value: 'cryo_support', label: 'Cryo Support', dotColor: '#67e8f9' },
+  { value: 'heavy_bounty_striker', label: 'Heavy Striker', dotColor: '#ef4444' },
+  { value: 'battalion_anchor', label: 'Battalion Anchor', dotColor: '#60a5fa' },
+  { value: 'nearest_threat', label: 'Nearest Threat', dotColor: '#e879f9' },
 ];
 
 export function computeUnitDps(unit: SPAUnitConfig): number {
@@ -710,7 +726,7 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
                               <span className="truncate">{currentFormation.label}</span>
                             </span>
                           </SelectTrigger>
-                          <SelectContent align="start">
+                          <SelectContent align="start" className="max-h-64 overflow-y-auto">
                             {FORMATION_OPTIONS.map((opt) => (
                               <SelectItem
                                 key={opt.value}
@@ -759,7 +775,7 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
                               <span className="truncate">{currentDoctrine.label}</span>
                             </span>
                           </SelectTrigger>
-                          <SelectContent align="end">
+                          <SelectContent align="end" className="max-h-64 overflow-y-auto">
                             {DOCTRINE_OPTIONS.map((opt) => (
                               <SelectItem
                                 key={opt.value}

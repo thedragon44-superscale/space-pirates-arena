@@ -2247,9 +2247,10 @@ export const SPA_CONFIG_DOCS: readonly VariableDoc[] = [
     tab: 'lore-ai',
     tabLabel: ADMIN_CONFIG_TAB_LABELS['lore-ai'],
     section: '5.4 AI Fleet Docking Bays',
-    range: 'wedge | line | flank | guard',
+    range:
+      'wedge | line | flank | guard | column | diamond | echelon_left | echelon_right | phalanx | crescent',
     impact:
-      'Geometric flight formation wingmen maintain relative to the squad leader (wedge spearhead, line broadside, flank spread, guard protective screen).',
+      'Geometric flight formation wingmen maintain relative to the squad leader (wedge spearhead, line broadside, flank spread, guard ring, column single-file, diamond 4-point perimeter, echelon left/right stair-step, phalanx staggered double-rank, crescent concave forward arc).',
   },
   {
     id: 'lore.squads.doctrine',
@@ -2258,8 +2259,10 @@ export const SPA_CONFIG_DOCS: readonly VariableDoc[] = [
     tab: 'lore-ai',
     tabLabel: ADMIN_CONFIG_TAB_LABELS['lore-ai'],
     section: '5.4 AI Fleet Docking Bays',
-    range: 'skirmish_seek | raid_harvesters | escort_harvesters | assault_base',
-    impact: 'Primary tactical objective the squad pursues after launching.',
+    range:
+      'skirmish_seek | raid_harvesters | escort_harvesters | assault_base | harvester_gather_return | aegis_repair | defend_flagship | escort_interceptor | harvester_hunter | standoff_sniper | cryo_support | heavy_bounty_striker | battalion_anchor | nearest_threat',
+    impact:
+      'Primary tactical objective the squad pursues after launching (covers combat, flagship defense, harvesting loop, repair loop, and specialized intercept/support roles; combat wingmen in harvester or repair squads automatically escort their VIPs).',
   },
   {
     id: 'lore.squadWeights',

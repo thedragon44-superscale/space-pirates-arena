@@ -349,7 +349,10 @@ func StepAI(
 }
 
 func isRepairUnit(u *Unit) bool {
-	return u.UnitType == "aegis_repair" || u.AIBehavior == "aegis_repair"
+	if u.IsBase || u.IsHarvester {
+		return false
+	}
+	return u.UnitType == "aegis_repair" || u.AIBehavior == "aegis_repair" || (u.HealRatePerSec > 0 && u.Doctrine == "aegis_repair")
 }
 
 // stepUnitShieldRegen applies each unit's own configured ShieldRegenRate after ShieldRegenDelaySec out of combat.
@@ -1795,12 +1798,25 @@ func stepCombatUnitAIWithSquad(
 
 	// Escort VIP resolution:
 	// 1. Mixed harvester+combat squads ALWAYS escort their own squad's harvester first
-	// 2. Escort squad wingmen share their Squad Leader's chosen harvester VIP
-	// 3. Otherwise escort_harvesters / escort_interceptor spreads across unescorted friendly harvesters
+	// 2. defend_flagship screens own Command Base / Flagship and peels nearby threats
+	// 3. aegis_repair combat wingmen escort their squad's (or nearest friendly) repair ship
+	// 4. escort_harvesters / escort_interceptor / harvester_gather_return spreads across friendly harvesters
 	var escortVIP *Unit
+	escortPeelRange := 460.0
+	escortOrbitR := 95.0
 	if squadHarvester != nil && !squadHarvester.IsDestroyed {
 		escortVIP = squadHarvester
-	} else if behavior == "escort_harvesters" || behavior == "escort_interceptor" {
+	} else if behavior == "defend_flagship" {
+		if myBase := bases[u.SeatIndex]; myBase != nil && !myBase.IsDestroyed {
+			escortVIP = myBase
+			escortPeelRange = 580.0
+			escortOrbitR = math.Max(185.0, UnitHitboxRadius(myBase)+UnitHitboxRadius(u)+95.0)
+		}
+	} else if behavior == "aegis_repair" {
+		escortVIP = findFriendlyRepairVIP(u, squadLeader, unitsBySeat[u.SeatIndex])
+		escortPeelRange = 420.0
+		escortOrbitR = 90.0
+	} else if behavior == "escort_harvesters" || behavior == "escort_interceptor" || behavior == "harvester_gather_return" {
 		key := squadKey{seat: u.SeatIndex, squadID: u.SquadID}
 		if u.SquadID > 0 && !u.IsSquadLeader && combatCtx != nil {
 			if leadVIP := combatCtx.squadEscortVIP[key]; leadVIP != nil && !leadVIP.IsDestroyed {
@@ -1833,7 +1849,7 @@ func stepCombatUnitAIWithSquad(
 		}
 		// Immediately update group target saturation ONLY if this unit will actually engage `target`
 		// (don't let passive VIP escorts reserve distant enemy harvesters they won't chase).
-		isPassiveEscort := escortVIP != nil && (target == nil || math.Hypot(target.Pos.X-escortVIP.Pos.X, target.Pos.Y-escortVIP.Pos.Y) > 460.0)
+		isPassiveEscort := escortVIP != nil && (target == nil || math.Hypot(target.Pos.X-escortVIP.Pos.X, target.Pos.Y-escortVIP.Pos.Y) > escortPeelRange)
 		if combatCtx != nil && isGroupLead && !isPassiveEscort && u.SeatIndex >= 0 && int(u.SeatIndex) < MaxSeats && prevTargetID != u.CachedTargetID {
 			if prevTargetID != "" && combatCtx.targetLoadBySeat[u.SeatIndex][prevTargetID] > 0 {
 				combatCtx.targetLoadBySeat[u.SeatIndex][prevTargetID]--
@@ -1889,7 +1905,7 @@ func stepCombatUnitAIWithSquad(
 	if retal != nil && !u.Reforming {
 		allowRetal := true
 		if escortVIP != nil {
-			if math.Hypot(retal.Pos.X-escortVIP.Pos.X, retal.Pos.Y-escortVIP.Pos.Y) > 480.0 {
+			if math.Hypot(retal.Pos.X-escortVIP.Pos.X, retal.Pos.Y-escortVIP.Pos.Y) > escortPeelRange+20.0 {
 				allowRetal = false
 			}
 		}
@@ -1904,22 +1920,22 @@ func stepCombatUnitAIWithSquad(
 		}
 	}
 
-	// Escort Harvester protocol (including mixed harvester+combat squads)
+	// Escort VIP protocol (harvesters, own flagship/base defense, and repair-ship bodyguards)
 	if escortVIP != nil {
 		distVIP := math.Hypot(escortVIP.Pos.X-u.Pos.X, escortVIP.Pos.Y-u.Pos.Y)
 		peelTarget := target
-		if retal != nil && math.Hypot(retal.Pos.X-escortVIP.Pos.X, retal.Pos.Y-escortVIP.Pos.Y) <= 460.0 {
+		if retal != nil && math.Hypot(retal.Pos.X-escortVIP.Pos.X, retal.Pos.Y-escortVIP.Pos.Y) <= escortPeelRange {
 			peelTarget = retal
 		}
-		if peelTarget == nil || math.Hypot(peelTarget.Pos.X-escortVIP.Pos.X, peelTarget.Pos.Y-escortVIP.Pos.Y) > 460.0 {
-			if distVIP > 125.0 || peelTarget == nil {
+		if peelTarget == nil || math.Hypot(peelTarget.Pos.X-escortVIP.Pos.X, peelTarget.Pos.Y-escortVIP.Pos.Y) > escortPeelRange {
+			if distVIP > escortOrbitR+30.0 || peelTarget == nil || escortVIP.IsBase {
 				u.AIState = "ESCORT"
 				u.SweepPhase += 0.035
-				slotSpread := float64(u.SlotOffset%4) * (math.Pi * 0.5)
+				slotSpread := float64((u.SlotOffset+int(u.SeqID))%4) * (math.Pi * 0.5)
 				sweepAngle := escortVIP.Angle + slotSpread + math.Sin(u.SweepPhase)*0.55
 				slot := Vec2{
-					X: escortVIP.Pos.X + math.Cos(sweepAngle)*95.0,
-					Y: escortVIP.Pos.Y + math.Sin(sweepAngle)*95.0,
+					X: clampFloat(escortVIP.Pos.X+math.Cos(sweepAngle)*escortOrbitR, 48.0, world.ArenaWidth-48.0),
+					Y: clampFloat(escortVIP.Pos.Y+math.Sin(sweepAngle)*escortOrbitR, 48.0, world.ArenaHeight-48.0),
 				}
 				aimCand := retal
 				if aimCand == nil {
@@ -2174,11 +2190,24 @@ func selectHostileTargetWithCtx(
 				} else if other.IsHarvester {
 					score -= 260.0
 				}
-			case "escort_harvesters", "escort_interceptor":
+			case "escort_harvesters", "escort_interceptor", "harvester_gather_return", "aegis_repair":
 				if other.IsBase {
 					score += 600.0
 				} else if !other.IsHarvester {
 					score -= 180.0
+				}
+			case "defend_flagship":
+				if other.IsBase {
+					score += 900.0
+				} else if hasMyBase {
+					bdx := other.Pos.X - myBase.Pos.X
+					bdy := other.Pos.Y - myBase.Pos.Y
+					bDist := math.Sqrt(bdx*bdx + bdy*bdy)
+					if bDist <= 580.0 {
+						score -= 520.0 + (580.0 - bDist)
+					} else {
+						score += 420.0
+					}
 				}
 			case "cryo_support":
 				clusterBonus := 0.0
@@ -2607,9 +2636,13 @@ func engageTargetWithLOS(u *Unit, target *Unit, dist float64, effSpeed float64, 
 		u.Angle = rotateTowards(u.Angle, getCloseCourse(), u.TurnRate)
 	}
 
+	kiteFrac := 0.48
+	if u.Doctrine == "standoff_sniper" || (u.SquadID == 0 && u.AIBehavior == "standoff_sniper") {
+		kiteFrac = 0.72
+	}
 	if dist > optRange {
 		applyDecoupledThrust(u, getCloseCourse(), effSpeed)
-	} else if dist < optRange*0.48 && !target.IsBase {
+	} else if dist < optRange*kiteFrac && !target.IsBase {
 		u.AIState = "KITE"
 		retreatCourse := steerAroundSolidObstacles(u, toTarget+math.Pi, world)
 		applyDecoupledThrust(u, retreatCourse, effSpeed*0.85)
@@ -2868,6 +2901,38 @@ func computeCombatPatrolPoint(u *Unit, homePos Vec2, world *WorldState) Vec2 {
 	return computeHarvesterPatrolPoint(u, homePos, world)
 }
 
+func findFriendlyRepairVIP(u, squadLeader *Unit, allies []*Unit) *Unit {
+	if squadLeader != nil && !squadLeader.IsDestroyed && squadLeader.ID != u.ID && isRepairUnit(squadLeader) {
+		return squadLeader
+	}
+	var bestSquad *Unit
+	bestSquadDistSq := math.MaxFloat64
+	var bestAny *Unit
+	bestAnyDistSq := math.MaxFloat64
+	for _, ally := range allies {
+		if ally == nil || ally.IsDestroyed || ally.ID == u.ID || !isRepairUnit(ally) {
+			continue
+		}
+		dx := ally.Pos.X - u.Pos.X
+		dy := ally.Pos.Y - u.Pos.Y
+		dSq := dx*dx + dy*dy
+		if u.SquadID > 0 && ally.SquadID == u.SquadID {
+			if dSq < bestSquadDistSq {
+				bestSquadDistSq = dSq
+				bestSquad = ally
+			}
+		}
+		if dSq < bestAnyDistSq {
+			bestAnyDistSq = dSq
+			bestAny = ally
+		}
+	}
+	if bestSquad != nil {
+		return bestSquad
+	}
+	return bestAny
+}
+
 func computeFormationSlot(leader, follower *Unit, formation string, slotIdx int) Vec2 {
 	if slotIdx <= 0 {
 		slotIdx = 1
@@ -2892,6 +2957,53 @@ func computeFormationSlot(leader, follower *Unit, formation string, slotIdx int)
 		guardR := math.Max(68.0, minSep*1.12)
 		localX = math.Cos(angle) * guardR
 		localY = math.Sin(angle) * guardR
+	case "column":
+		// Single-file line ahead for threading narrow asteroid gaps
+		step := math.Max(56.0, minSep*1.02)
+		localX = -float64(slotIdx) * step
+		localY = 0
+	case "diamond":
+		// 4-point perimeter: flanks (1,2), forward point (3), rear guard (4)
+		r := math.Max(64.0, minSep*1.12)
+		switch slotIdx {
+		case 1:
+			localX, localY = 0, r
+		case 2:
+			localX, localY = 0, -r
+		case 3:
+			localX, localY = r, 0
+		case 4:
+			localX, localY = -r, 0
+		default:
+			localX, localY = -rank*r*0.85, side*r
+		}
+	case "echelon_left":
+		// Oblique diagonal stair-step trailing to port (-Y)
+		step := math.Max(48.0, minSep*0.80)
+		localX = -float64(slotIdx) * step
+		localY = -float64(slotIdx) * step
+	case "echelon_right":
+		// Oblique diagonal stair-step trailing to starboard (+Y)
+		step := math.Max(48.0, minSep*0.80)
+		localX = -float64(slotIdx) * step
+		localY = float64(slotIdx) * step
+	case "phalanx":
+		// Staggered double-rank shield wall: leader center-front, 1-2 front wings, 3-4 sheltered rear support
+		s := math.Max(58.0, minSep*1.05)
+		if slotIdx <= 2 {
+			localX = s * 0.14
+			localY = side * s
+		} else {
+			localX = -s * 0.96
+			localY = side * s * 0.56
+		}
+	case "crescent":
+		// Concave forward arc converging all weapons toward the frontal bearing
+		arcAngles := [4]float64{0.52, -0.52, 1.04, -1.04}
+		arcR := math.Max(120.0, minSep*2.15) * (1.0 + float64((slotIdx-1)/4)*0.55)
+		ang := arcAngles[(slotIdx-1)%4]
+		localX = (1.0 - math.Cos(ang)) * arcR * 1.15
+		localY = math.Sin(ang) * arcR
 	default: // wedge
 		step := math.Max(48.0, minSep*0.78)
 		localX = -rank * step

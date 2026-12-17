@@ -2622,6 +2622,100 @@ func TestHarvesterAStarPicksShorterSideAroundPlanetAndAvoidsDogfightAndCongestio
 	}
 }
 
+func TestExpandedSquadFormationsAndDoctrines(t *testing.T) {
+	allFormations := []string{
+		"wedge", "line", "flank", "guard",
+		"column", "diamond", "echelon_left", "echelon_right", "phalanx", "crescent",
+	}
+	leader := &Unit{UnitType: "viper_interceptor", WeightClass: 1, Pos: Vec2{X: 1000, Y: 1000}, Angle: 0, HasFormHeading: true, FormationHeading: 0, IsSquadLeader: true}
+	follower := &Unit{UnitType: "viper_interceptor", WeightClass: 1}
+	minHullSep := UnitHitboxRadius(leader) + UnitHitboxRadius(follower)
+
+	for _, f := range allFormations {
+		if !models.IsValidSPASquadFormation(f) {
+			t.Fatalf("expected formation %q to be valid", f)
+		}
+		pts := make([]Vec2, 4)
+		for slot := 1; slot <= 4; slot++ {
+			pt := computeFormationSlot(leader, follower, f, slot)
+			if d := math.Hypot(pt.X-leader.Pos.X, pt.Y-leader.Pos.Y); d < minHullSep {
+				t.Fatalf("formation %q slot %d overlaps leader: d=%.1f < %.1f", f, slot, d, minHullSep)
+			}
+			for prev := 0; prev < slot-1; prev++ {
+				if d := math.Hypot(pt.X-pts[prev].X, pt.Y-pts[prev].Y); d < UnitHitboxRadius(follower)*1.6 {
+					t.Fatalf("formation %q slot %d too close to slot %d: d=%.1f", f, slot, prev+1, d)
+				}
+			}
+			pts[slot-1] = pt
+		}
+	}
+	if models.IsValidSPASquadFormation("bogus_shape") {
+		t.Fatal("expected bogus formation to be rejected")
+	}
+
+	allDoctrines := []string{
+		"skirmish_seek", "raid_harvesters", "escort_harvesters", "assault_base",
+		"harvester_gather_return", "aegis_repair", "defend_flagship",
+		"escort_interceptor", "harvester_hunter", "standoff_sniper",
+		"cryo_support", "heavy_bounty_striker", "battalion_anchor", "nearest_threat",
+	}
+	for _, d := range allDoctrines {
+		if !models.IsValidSPASquadDoctrine(d) {
+			t.Fatalf("expected doctrine %q to be valid", d)
+		}
+	}
+	if models.IsValidSPASquadDoctrine("base_point_defense") || models.IsValidSPASquadDoctrine("bogus_doc") {
+		t.Fatal("expected stationary/bogus doctrine to be rejected for deployable squads")
+	}
+
+	// Verify defend_flagship stays screening own base when enemy is far, and engages when enemy closes inside 580px
+	cfg := testConfig()
+	cfg.Units["aegis_repair"] = models.SPAUnitConfig{
+		UnitClass: "aegis_repair", WeightClass: 3, ResourceCost: 120,
+		AIBehavior: "aegis_repair", HealRatePerSec: 40, MaxHealSupply: -1, RallyAuraRadius: 200,
+		ShieldBase: 200, HullBase: 220, Speed: 2.0, TurnRate: 0.09, MaxCooldown: 20, IsEnabled: true,
+	}
+	r := NewArenaRoom("doc-test-room", "pve", cfg)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.world.Env.Objects = nil
+	r.configureAISeatWithCharacterLocked(0, "", 0, 0)
+	r.configureAISeatWithCharacterLocked(1, "", 0, 0)
+	r.startMatchLocked()
+
+	base0 := r.units[r.seats[0].BaseUnitID]
+	base0.Pos = Vec2{X: 400, Y: 900}
+	guard := r.spawnUnitLocked(0, "viper_interceptor", Vec2{X: 600, Y: 900}, 11, 0, true, "diamond", "defend_flagship", 0)
+	farEnemy := r.spawnUnitLocked(1, "viper_interceptor", Vec2{X: 1800, Y: 900}, 0, 0, false, "", "skirmish_seek", 0)
+	r.tick++
+	StepAI(r.units, &r.seats, r.world, nil, r.config.Ruleset, r.config.Resources, r.tick, nil)
+	if guard.AIState != "ESCORT" {
+		t.Fatalf("expected defend_flagship to stay in ESCORT screen when enemy is far, got %s", guard.AIState)
+	}
+
+	// Move enemy within 580px peel radius -> guard must engage
+	farEnemy.Pos = Vec2{X: 820, Y: 900}
+	guard.NextTargetEvalTick = 0
+	r.tick++
+	StepAI(r.units, &r.seats, r.world, nil, r.config.Ruleset, r.config.Resources, r.tick, nil)
+	if guard.AIState == "ESCORT" {
+		t.Fatalf("expected defend_flagship to peel enemy inside 580px of base, still ESCORT")
+	}
+
+	// Verify aegis_repair squad doctrine: combat wingman escorts squad repair ship when no threat nearby
+	farEnemy.Pos = Vec2{X: 2000, Y: 2000}
+	healer := r.spawnUnitLocked(0, "aegis_repair", Vec2{X: 1000, Y: 500}, 12, 0, true, "guard", "aegis_repair", 0)
+	bodyguard := r.spawnUnitLocked(0, "viper_interceptor", Vec2{X: 1200, Y: 500}, 12, 0, false, "guard", "aegis_repair", 1)
+	if !isRepairUnit(healer) || isRepairUnit(bodyguard) {
+		t.Fatal("expected only aegis_repair unit to be treated as repair unit, not combat wingman")
+	}
+	r.tick++
+	StepAI(r.units, &r.seats, r.world, nil, r.config.Ruleset, r.config.Resources, r.tick, nil)
+	if bodyguard.AIState != "ESCORT" && bodyguard.AIState != "FORM" {
+		t.Fatalf("expected combat wingman in aegis_repair squad to escort/form on healer, got %s", bodyguard.AIState)
+	}
+}
+
 func BenchmarkFullFleet4AI60HzTick(b *testing.B) {
 	cfg := testConfig()
 	r := NewArenaRoom("bench-room", "pve", cfg)

@@ -572,10 +572,6 @@ func validateAndNormalizeAICommander(c *models.SPAAICommander) error {
 	if len(c.Squads) > 8 {
 		return errors.New("maximum 8 squads allowed per AI commander")
 	}
-	validFormations := map[string]bool{"wedge": true, "line": true, "flank": true, "guard": true}
-	validDoctrines := map[string]bool{
-		"skirmish_seek": true, "raid_harvesters": true, "escort_harvesters": true, "assault_base": true,
-	}
 	cleanedSquads := make([]models.SPASquadComp, 0, len(c.Squads))
 	usedSquadIDs := make(map[int]bool, len(c.Squads))
 	seenUnits := make(map[string]bool)
@@ -598,10 +594,10 @@ func validateAndNormalizeAICommander(c *models.SPAAICommander) error {
 		if sq.Name == "" {
 			sq.Name = fmt.Sprintf("Squad %d", sq.ID)
 		}
-		if !validFormations[sq.Formation] {
+		if !models.IsValidSPASquadFormation(sq.Formation) {
 			sq.Formation = "wedge"
 		}
-		if !validDoctrines[sq.Doctrine] {
+		if !models.IsValidSPASquadDoctrine(sq.Doctrine) {
 			sq.Doctrine = "skirmish_seek"
 		}
 		if sq.LeaderSlot < 0 || sq.LeaderSlot >= len(sq.Units) {

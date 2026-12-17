@@ -561,14 +561,38 @@ type SPAUnitConfig struct {
 	ExtendedStats       SPAUnitExtendedStats `json:"extendedStats"`
 }
 
-// SPASquadComp defines one deployable Squad Comp inside an Arena Loadout (slots 1..4).
+// SPASquadComp defines one deployable Squad Comp inside an Arena Loadout (slots 1..8).
 type SPASquadComp struct {
 	ID         int      `json:"id"`
 	Name       string   `json:"name"`
-	Formation  string   `json:"formation"` // "wedge", "line", "flank", "guard"
-	Doctrine   string   `json:"doctrine"`  // "skirmish_seek", "raid_harvesters", "escort_harvesters", "assault_base"
+	Formation  string   `json:"formation"`
+	Doctrine   string   `json:"doctrine"`
 	LeaderSlot int      `json:"leaderSlot"`
 	Units      []string `json:"units"`
+}
+
+// IsValidSPASquadFormation is the single backend validation source of truth for tactical squad formations.
+func IsValidSPASquadFormation(formation string) bool {
+	switch formation {
+	case "wedge", "line", "flank", "guard",
+		"column", "diamond", "echelon_left", "echelon_right", "phalanx", "crescent":
+		return true
+	default:
+		return false
+	}
+}
+
+// IsValidSPASquadDoctrine is the single backend validation source of truth for deployable squad doctrines.
+func IsValidSPASquadDoctrine(doctrine string) bool {
+	switch doctrine {
+	case "skirmish_seek", "raid_harvesters", "escort_harvesters", "assault_base",
+		"harvester_gather_return", "aegis_repair", "defend_flagship",
+		"escort_interceptor", "harvester_hunter", "standoff_sniper",
+		"cryo_support", "heavy_bounty_striker", "battalion_anchor", "nearest_threat":
+		return true
+	default:
+		return false
+	}
 }
 
 // SPABattalionComp defines one deployable Battalion Comp inside an Arena Loadout (slots 1..2).
