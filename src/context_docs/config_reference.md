@@ -50,6 +50,8 @@
 | `rematchCountdownSec` | Rematch Countdown (s) | Integer (`0–15`) | Delay in seconds before an accepted rematch launches. |
 | `allowInstantRematch` | Allow Instant Rematch | Boolean | Enables players to immediately rematch from the post-game screen without returning to the lobby. |
 | `reloadConfigOnRematch` | Reload Live DB Config on Rematch | Boolean | Re-fetches the active PostgreSQL ruleset, unit stats, and resources when starting a rematch so live admin tweaks take effect without recreating the room. |
+| `menuBgmTrack` | Global Menu BGM | `none` \| `pit` \| `boss` \| `bundled:<file>.mp3` | Background music played on global menu screens when not in an active match or campaign cutscene. Automatically includes all `.mp3` files in `src/audio/mp3_output/`. |
+| `bgmTrack` | Default Arena Match BGM | `pit` \| `boss` \| `none` \| `bundled:<file>.mp3` | Default background music assigned to newly created Arena rooms during active matches. Hosts can override it per room in the Arena Lobby. |
 
 ### 1.3 Simulation, Support, Cryo & AI Scaling Tuning (`tuning` JSONB)
 | Field Key | UI Label | Type / Range | Gameplay Impact |

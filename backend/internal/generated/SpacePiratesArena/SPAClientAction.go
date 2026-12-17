@@ -213,8 +213,16 @@ func (rcv *SPAClientAction) MutateAckTick(n uint64) bool {
 	return rcv._tab.MutateUint64Slot(32, n)
 }
 
+func (rcv *SPAClientAction) BgmTrack() []byte {
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(34))
+	if o != 0 {
+		return rcv._tab.ByteVector(o + rcv._tab.Pos)
+	}
+	return nil
+}
+
 func SPAClientActionStart(builder *flatbuffers.Builder) {
-	builder.StartObject(15)
+	builder.StartObject(16)
 }
 func SPAClientActionAddAction(builder *flatbuffers.Builder, action ClientActionType) {
 	builder.PrependByteSlot(0, byte(action), 0)
@@ -260,6 +268,9 @@ func SPAClientActionAddFlagshipNavMode(builder *flatbuffers.Builder, flagshipNav
 }
 func SPAClientActionAddAckTick(builder *flatbuffers.Builder, ackTick uint64) {
 	builder.PrependUint64Slot(14, ackTick, 0)
+}
+func SPAClientActionAddBgmTrack(builder *flatbuffers.Builder, bgmTrack flatbuffers.UOffsetT) {
+	builder.PrependUOffsetTSlot(15, flatbuffers.UOffsetT(bgmTrack), 0)
 }
 func SPAClientActionEnd(builder *flatbuffers.Builder) flatbuffers.UOffsetT {
 	return builder.EndObject()

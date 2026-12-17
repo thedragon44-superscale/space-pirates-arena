@@ -7,11 +7,13 @@ import {
   CheckCircle2,
   MessageSquare,
   MessageSquareOff,
+  Music,
   RefreshCw,
   Users,
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import { BGM_TRACK_DEFAULT, getBgmTrackLabel } from '../../audio/bgmCatalog';
 import { useSettingsStore } from '../../config/settingsStore';
 import {
   SPAConnectionStatus,
@@ -83,6 +85,7 @@ export interface ArenaLobbyViewProps {
   onSetMap?: (mapId: number) => void;
   onSetSkirmishMode?: (mode: SkirmishMode) => void;
   onOpenMapPicker?: () => void;
+  onOpenBgmPicker?: () => void;
   onOpenRules?: () => void;
   onOpenAdmin?: () => void;
   onCreateRoom?: (mode: 'pve' | 'pvp') => Promise<void>;
@@ -112,6 +115,7 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
   onConfigureSeat,
   onSetSkirmishMode,
   onOpenMapPicker,
+  onOpenBgmPicker,
   onOpenRules,
   onCreateRoom,
   onJoinRoom,
@@ -170,6 +174,8 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
   );
   const isAllBotLobby = !hasAnyHumanSeated && readySeatCount > 0;
   const canManageSeats = isHost || !hasAnyHumanSeated;
+  const activeBgmTrack = hud.bgmTrack || config.ruleset.bgmTrack || BGM_TRACK_DEFAULT;
+  const activeBgmLabel = getBgmTrackLabel(activeBgmTrack, BGM_TRACK_DEFAULT);
   const minPlayers = Math.max(1, config.ruleset.minPlayersToStart || 2);
 
   const canStart =
@@ -282,6 +288,34 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
                 <BookOpen className="size-3.5 text-[var(--spa-cyan)]" />
                 <span className="hidden sm:inline">Field Manual</span>
               </ChamferButton>
+            )}
+
+            {onOpenBgmPicker && (
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <span className="inline-flex">
+                      <ChamferButton
+                        type="button"
+                        variant="telemetry"
+                        size="xs"
+                        disabled={!canManageSeats}
+                        onClick={onOpenBgmPicker}
+                        aria-label="Select Match Background Music"
+                        className="h-7"
+                      >
+                        <Music className="size-3.5 text-[var(--spa-amber-hot)]" />
+                        <span className="hidden sm:inline">BGM</span>
+                      </ChamferButton>
+                    </span>
+                  }
+                />
+                <TooltipContent side="bottom" className="font-mono text-[10px]">
+                  {canManageSeats
+                    ? `Match BGM: ${activeBgmLabel} — Click to change`
+                    : `Match BGM: ${activeBgmLabel} (Host only)`}
+                </TooltipContent>
+              </Tooltip>
             )}
 
             <Tooltip>

@@ -1,12 +1,14 @@
 // src/components/admin/SPAAdminDashboard.tsx
 // Full-width Space Pirate's Arena Database-Driven Admin Workbench.
-import React, { useCallback, useEffect, useId, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
   Check,
   Crown,
   Layers,
+  Music,
   Orbit,
+  Play,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -14,9 +16,17 @@ import {
   Search,
   Shield,
   SlidersHorizontal,
+  Square,
   Trash2,
 } from 'lucide-react';
 import { useHotkeys } from 'react-hotkeys-hook';
+import {
+  BGM_TRACK_DEFAULT,
+  BGM_TRACK_NONE,
+  BUNDLED_BGM_TRACKS,
+  getBgmOptionsWithFallback,
+} from '../../audio/bgmCatalog';
+import { spAudio } from '../../audio/spacePiratesAudio';
 import type { AdminConfigTab } from '../../constants/variableDocs';
 import { useNavigationGuard, useShellStore, useSubmodeTag } from '../../config/shellStore';
 import { ENV_OBJECT_TYPE_META, EnvObjectType } from '../../services/envService';
@@ -260,6 +270,8 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
   const [savingRuleset, setSavingRuleset] = useState<boolean>(false);
   const [rulesetMsg, setRulesetMsg] = useState<string | null>(null);
   const [rulesetErr, setRulesetErr] = useState<string | null>(null);
+  const [previewingBgm, setPreviewingBgm] = useState<'menu' | 'match' | null>(null);
+  const previewingBgmRef = useRef<'menu' | 'match' | null>(null);
 
   // Resource editor state
   const [resDrafts, setResDrafts] = useState<Record<string, SPAResource>>({});
@@ -293,6 +305,8 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
       if (saved) {
         const normalizedSaved: SPARuleset = {
           ...saved,
+          bgmTrack: saved.bgmTrack || BGM_TRACK_DEFAULT,
+          menuBgmTrack: saved.menuBgmTrack || BGM_TRACK_NONE,
           tuning: { ...defaultSPATuningConfig(), ...(saved.tuning || {}) },
         };
         if (JSON.stringify(rulesetDraft) !== JSON.stringify(normalizedSaved)) {
@@ -362,6 +376,8 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
     if (found) {
       setRulesetDraft({
         ...found,
+        bgmTrack: found.bgmTrack || BGM_TRACK_DEFAULT,
+        menuBgmTrack: found.menuBgmTrack || BGM_TRACK_NONE,
         tuning: { ...defaultSPATuningConfig(), ...(found.tuning || {}) },
       });
     }
@@ -388,6 +404,52 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
     }
     return opts;
   }, [arenaMaps]);
+
+  const stopBgmPreview = useCallback(() => {
+    if (previewingBgmRef.current !== null) {
+      previewingBgmRef.current = null;
+      setPreviewingBgm(null);
+      spAudio.stopBGM();
+      window.dispatchEvent(new CustomEvent('spa:menu-bgm-sync'));
+    }
+  }, []);
+
+  const toggleBgmPreview = useCallback(
+    (field: 'menu' | 'match', track: string) => {
+      const normalized = (track || '').trim() || BGM_TRACK_NONE;
+      if (previewingBgmRef.current === field || normalized === BGM_TRACK_NONE) {
+        stopBgmPreview();
+        return;
+      }
+      previewingBgmRef.current = field;
+      setPreviewingBgm(field);
+      spAudio.unlock();
+      spAudio.startBGM(normalized);
+    },
+    [stopBgmPreview]
+  );
+
+  useEffect(() => {
+    if (activeTab !== 'rulesets') {
+      stopBgmPreview();
+    }
+  }, [activeTab, stopBgmPreview]);
+
+  useEffect(() => {
+    return () => {
+      stopBgmPreview();
+    };
+  }, [stopBgmPreview]);
+
+  const menuBgmOptions = useMemo<readonly SelectOpt[]>(
+    () => getBgmOptionsWithFallback(rulesetDraft?.menuBgmTrack, true),
+    [rulesetDraft?.menuBgmTrack]
+  );
+
+  const matchBgmOptions = useMemo<readonly SelectOpt[]>(
+    () => getBgmOptionsWithFallback(rulesetDraft?.bgmTrack, true),
+    [rulesetDraft?.bgmTrack]
+  );
 
   const harvesterOptions = useMemo<SelectOpt[]>(() => {
     return Object.values(spaAdminConfig?.units || {})
@@ -441,6 +503,7 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
     try {
       await adminUpdateSPARuleset(rulesetDraft, false);
       await refreshConfig();
+      window.dispatchEvent(new CustomEvent('spa:config-updated'));
       setRulesetMsg('Saved! Applies to new rooms & next rematch.');
     } catch (err) {
       setRulesetErr(err instanceof Error ? err.message : 'Failed to save Arena ruleset');
@@ -481,6 +544,7 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
     try {
       await adminActivateSPARuleset(rulesetDraft.rulesetId);
       await refreshConfig();
+      window.dispatchEvent(new CustomEvent('spa:config-updated'));
       setRulesetMsg(`Activated "${rulesetDraft.name}" as live Arena ruleset.`);
     } catch (err) {
       setRulesetErr(err instanceof Error ? err.message : 'Failed to activate ruleset');
@@ -1357,6 +1421,160 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                               })
                             }
                           />
+                        </div>
+                      </div>
+
+                      <div className="pt-3 border-t border-white/[0.06] flex flex-col gap-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono">
+                          <span className="inline-flex items-center gap-1.5 uppercase tracking-wider text-emerald-300 font-semibold">
+                            <Music className="size-3" />
+                            <span>Background Music (BGM)</span>
+                          </span>
+                          <span className="text-slate-400">
+                            {BUNDLED_BGM_TRACKS.length} MP3 file
+                            {BUNDLED_BGM_TRACKS.length === 1 ? '' : 's'} bundled from{' '}
+                            <code className="text-slate-300">src/audio/mp3_output</code>
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[10px]">
+                          <ConfigFieldBox
+                            fieldId="menuBgmTrack"
+                            label="Global Menu BGM"
+                            labelClassName="text-emerald-300"
+                          >
+                            <div className="flex items-center gap-1.5">
+                              <div className="flex-1 min-w-0">
+                                <SharpSelect
+                                  value={rulesetDraft.menuBgmTrack || BGM_TRACK_NONE}
+                                  options={menuBgmOptions}
+                                  onValueChange={(val) => {
+                                    setRulesetDraft({ ...rulesetDraft, menuBgmTrack: val });
+                                    setRulesetMsg(null);
+                                    if (previewingBgmRef.current === 'menu') {
+                                      if (val === BGM_TRACK_NONE) {
+                                        stopBgmPreview();
+                                      } else {
+                                        spAudio.startBGM(val);
+                                      }
+                                    }
+                                  }}
+                                  ariaLabel="Global Menu BGM"
+                                  triggerClassName="border-emerald-400/35 text-emerald-100"
+                                />
+                              </div>
+                              <Tooltip>
+                                <TooltipTrigger
+                                  render={
+                                    <Button
+                                      type="button"
+                                      variant="outline"
+                                      size="icon"
+                                      disabled={
+                                        (rulesetDraft.menuBgmTrack || BGM_TRACK_NONE) ===
+                                          BGM_TRACK_NONE && previewingBgm !== 'menu'
+                                      }
+                                      onClick={() =>
+                                        toggleBgmPreview(
+                                          'menu',
+                                          rulesetDraft.menuBgmTrack || BGM_TRACK_NONE
+                                        )
+                                      }
+                                      aria-label={
+                                        previewingBgm === 'menu'
+                                          ? 'Stop Menu BGM Preview'
+                                          : 'Preview Menu BGM'
+                                      }
+                                      className={cn(
+                                        'h-7 w-7 shrink-0 cursor-pointer',
+                                        previewingBgm === 'menu'
+                                          ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/30'
+                                          : 'spa-surface-well border-[var(--spa-border-dim)] text-slate-200 hover:border-emerald-400/60'
+                                      )}
+                                    />
+                                  }
+                                >
+                                  {previewingBgm === 'menu' ? (
+                                    <Square className="size-3 fill-current" />
+                                  ) : (
+                                    <Play className="size-3 fill-current" />
+                                  )}
+                                </TooltipTrigger>
+                                <TooltipContent side="top" className="font-mono text-[10px]">
+                                  {previewingBgm === 'menu' ? 'Stop Preview' : 'Preview Track'}
+                                </TooltipContent>
+                              </Tooltip>
+                            </div>
+                          </ConfigFieldBox>
+
+                          <ConfigFieldBox
+                            fieldId="bgmTrack"
+                            label="Default Arena Match BGM"
+                            labelClassName="text-cyan-300"
+                          >
+                            <div className="flex items-center gap-1.5">
+                              <div className="flex-1 min-w-0">
+                                <SharpSelect
+                                  value={rulesetDraft.bgmTrack || BGM_TRACK_DEFAULT}
+                                  options={matchBgmOptions}
+                                  onValueChange={(val) => {
+                                    setRulesetDraft({ ...rulesetDraft, bgmTrack: val });
+                                    setRulesetMsg(null);
+                                    if (previewingBgmRef.current === 'match') {
+                                      if (val === BGM_TRACK_NONE) {
+                                        stopBgmPreview();
+                                      } else {
+                                        spAudio.startBGM(val);
+                                      }
+                                    }
+                                  }}
+                                  ariaLabel="Default Arena Match BGM"
+                                  triggerClassName="border-cyan-400/35 text-cyan-100"
+                                />
+                              </div>
+                              <Tooltip>
+                                <TooltipTrigger
+                                  render={
+                                    <Button
+                                      type="button"
+                                      variant="outline"
+                                      size="icon"
+                                      disabled={
+                                        (rulesetDraft.bgmTrack || BGM_TRACK_DEFAULT) ===
+                                          BGM_TRACK_NONE && previewingBgm !== 'match'
+                                      }
+                                      onClick={() =>
+                                        toggleBgmPreview(
+                                          'match',
+                                          rulesetDraft.bgmTrack || BGM_TRACK_DEFAULT
+                                        )
+                                      }
+                                      aria-label={
+                                        previewingBgm === 'match'
+                                          ? 'Stop Match BGM Preview'
+                                          : 'Preview Match BGM'
+                                      }
+                                      className={cn(
+                                        'h-7 w-7 shrink-0 cursor-pointer',
+                                        previewingBgm === 'match'
+                                          ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200 hover:bg-cyan-500/30'
+                                          : 'spa-surface-well border-[var(--spa-border-dim)] text-slate-200 hover:border-cyan-400/60'
+                                      )}
+                                    />
+                                  }
+                                >
+                                  {previewingBgm === 'match' ? (
+                                    <Square className="size-3 fill-current" />
+                                  ) : (
+                                    <Play className="size-3 fill-current" />
+                                  )}
+                                </TooltipTrigger>
+                                <TooltipContent side="top" className="font-mono text-[10px]">
+                                  {previewingBgm === 'match' ? 'Stop Preview' : 'Preview Track'}
+                                </TooltipContent>
+                              </Tooltip>
+                            </div>
+                          </ConfigFieldBox>
                         </div>
                       </div>
                     </section>

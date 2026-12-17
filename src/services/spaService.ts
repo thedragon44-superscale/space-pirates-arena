@@ -112,6 +112,8 @@ export interface SPARuleset {
   rematchMapMode: SPARematchMapMode;
   reloadConfigOnRematch: boolean;
   defaultArenaMapId: number;
+  bgmTrack: string;
+  menuBgmTrack: string;
   tuning: SPATuningConfig;
 }
 

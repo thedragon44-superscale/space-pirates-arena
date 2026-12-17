@@ -29,6 +29,7 @@ import {
   encodeSPARematch,
   encodeSPAResetMatch,
   encodeSPASelectLoadout,
+  encodeSPASetBgmTrack,
   encodeSPASetFlagshipNav,
   encodeSPASetMap,
   encodeSPASetSkirmishMode,
@@ -59,6 +60,7 @@ export interface SPAHudState {
   cornerBaseMargin: number;
   campaignMissionId: number;
   skirmishMode: SkirmishMode;
+  bgmTrack: string;
   seats: SPASeatSnapshot[];
 }
 
@@ -83,6 +85,7 @@ const INITIAL_HUD: SPAHudState = {
   cornerBaseMargin: 175,
   campaignMissionId: 0,
   skirmishMode: SkirmishMode.BaseDefense,
+  bgmTrack: '',
   seats: [],
 };
 
@@ -165,6 +168,7 @@ export interface UseSpacePiratesArenaSocketResult {
   ) => void;
   setMap: (mapId: number) => void;
   setSkirmishMode: (mode: SkirmishMode) => void;
+  setBgmTrack: (track: string) => void;
   setFlagshipNav: (mode: FlagshipNavMode) => void;
   selectLoadout: (loadoutSlot: number) => void;
   startMatch: () => void;
@@ -239,6 +243,7 @@ export function useSpacePiratesArenaSocket(
         prev.winnerSeatIndex !== decoded.winnerSeatIndex ||
         prev.mapId !== decoded.mapId ||
         prev.skirmishMode !== decoded.skirmishMode ||
+        prev.bgmTrack !== decoded.bgmTrack ||
         prev.hostSeatIndex !== decoded.hostSeatIndex ||
         prev.roundNumber !== decoded.roundNumber ||
         prev.campaignMissionId !== decoded.campaignMissionId ||
@@ -286,6 +291,7 @@ export function useSpacePiratesArenaSocket(
         cornerBaseMargin: decoded.cornerBaseMargin,
         campaignMissionId: decoded.campaignMissionId,
         skirmishMode: decoded.skirmishMode,
+        bgmTrack: decoded.bgmTrack,
         seats: decoded.seats,
       };
       lastHudSyncMsRef.current = now;
@@ -339,6 +345,7 @@ export function useSpacePiratesArenaSocket(
       prev.winnerSeatIndex !== decoded.winnerSeatIndex ||
       prev.mapId !== decoded.mapId ||
       prev.skirmishMode !== decoded.skirmishMode ||
+      prev.bgmTrack !== decoded.bgmTrack ||
       prev.hostSeatIndex !== decoded.hostSeatIndex ||
       prev.roundNumber !== decoded.roundNumber ||
       (decoded.phase === MatchPhase.Countdown &&
@@ -621,6 +628,13 @@ export function useSpacePiratesArenaSocket(
     [sendBinary]
   );
 
+  const setBgmTrack = useCallback(
+    (track: string) => {
+      sendBinary(encodeSPASetBgmTrack(track));
+    },
+    [sendBinary]
+  );
+
   const setFlagshipNav = useCallback(
     (mode: FlagshipNavMode) => {
       sendBinary(encodeSPASetFlagshipNav(mode));
@@ -697,6 +711,7 @@ export function useSpacePiratesArenaSocket(
     configureSeat,
     setMap,
     setSkirmishMode,
+    setBgmTrack,
     setFlagshipNav,
     selectLoadout,
     startMatch,

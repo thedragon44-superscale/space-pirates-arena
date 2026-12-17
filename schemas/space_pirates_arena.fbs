@@ -79,7 +79,8 @@ enum ClientActionType : ubyte {
   Rematch = 11,
   SetSkirmishMode = 12,
   SetFlagshipNav = 13,
-  SyncAck = 14
+  SyncAck = 14,
+  SetBgmTrack = 15
 }
 
 enum ArenaEventKind : ubyte {
@@ -407,6 +408,7 @@ table SPAServerState {
   compact_seats: [SPACompactSeat];
   env_poses: [SPAEnvPose];
   removed_env_ids: [uint];
+  bgm_track: string;
 }
 
 // --- UPSTREAM: CLIENT ACTIONS (Binary WebSocket Messages) ---
@@ -427,6 +429,7 @@ table SPAClientAction {
   skirmish_mode: SkirmishMode;
   flagship_nav_mode: FlagshipNavMode;
   ack_tick: ulong;
+  bgm_track: string;
 }
 
 root_type SPAServerState;

@@ -1,5 +1,6 @@
 // src/components/spacePiratesArena/SpacePiratesArenaView.tsx
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { BGM_TRACK_DEFAULT } from '../../audio/bgmCatalog';
 import { spAudio } from '../../audio/spacePiratesAudio';
 import { useSettingsStore } from '../../config/settingsStore';
 import { useHideGlobalNav } from '../../config/shellStore';
@@ -58,6 +59,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip';
 import { ArenaBottomBar } from './ArenaBottomBar';
+import { ArenaBgmPickerModal } from './ArenaBgmPickerModal';
 import { ArenaHotkeys } from './ArenaHotkeys';
 import { ArenaLobbyView } from './ArenaLobbyView';
 import { ARENA_SEAT_COLORS, ArenaViewport } from './ArenaViewport';
@@ -102,6 +104,7 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
   const [arenaMaps, setArenaMaps] = useState<MapDefinition[]>([]);
   const [loreAI, setLoreAI] = useState<LoreAISnapshot | null>(null);
   const [mapPickerOpen, setMapPickerOpen] = useState<boolean>(false);
+  const [bgmPickerOpen, setBgmPickerOpen] = useState<boolean>(false);
   const [rulesModalOpen, setRulesModalOpen] = useState<boolean>(false);
   const [matchMenuOpen, setMatchMenuOpen] = useState<boolean>(false);
   const [confirmExitMenu, setConfirmExitMenu] = useState<boolean>(false);
@@ -224,6 +227,7 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
     configureSeat,
     setMap,
     setSkirmishMode,
+    setBgmTrack,
     setFlagshipNav,
     selectLoadout,
     startMatch,
@@ -308,13 +312,17 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
     }
   }, [hud.roundNumber]);
 
+  const activeMatchBgm = hud.bgmTrack || config?.ruleset?.bgmTrack || BGM_TRACK_DEFAULT;
+  const activeMatchBgmRef = useRef<string>(activeMatchBgm);
+  activeMatchBgmRef.current = activeMatchBgm;
+
   // Wire spAudio BGM + phase/countdown/victory SFX
   useEffect(() => {
     const prev = prevPhaseRef.current;
     prevPhaseRef.current = hud.phase;
 
     if (hud.phase === MatchPhase.Active && prev !== MatchPhase.Active) {
-      spAudio.startBGM('pit');
+      spAudio.startBGM(activeMatchBgmRef.current);
     } else if (hud.phase === MatchPhase.Finished && prev !== MatchPhase.Finished) {
       spAudio.stopBGM();
       setMatchMenuOpen(false);
@@ -327,6 +335,20 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
       setConfirmExitMenu(false);
     }
   }, [hud.phase, hud.winnerSeatIndex, mySeat]);
+
+  // Keep active match BGM synced if config/room snapshot arrives after entering Active phase
+  useEffect(() => {
+    if (hud.phase !== MatchPhase.Active) return;
+    if (spAudio.getDesiredBGMTrack() !== activeMatchBgm) {
+      spAudio.startBGM(activeMatchBgm);
+    }
+  }, [hud.phase, activeMatchBgm]);
+
+  useEffect(() => {
+    if (hud.phase !== MatchPhase.Lobby && bgmPickerOpen) {
+      setBgmPickerOpen(false);
+    }
+  }, [hud.phase, bgmPickerOpen]);
 
   useEffect(() => {
     if (hud.phase !== MatchPhase.Countdown) {
@@ -542,6 +564,8 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
   }, [leaveSeat]);
 
   const handleOpenMapPicker = useCallback(() => setMapPickerOpen(true), []);
+  const handleOpenBgmPicker = useCallback(() => setBgmPickerOpen(true), []);
+  const handleCloseBgmPicker = useCallback(() => setBgmPickerOpen(false), []);
   const handleOpenRules = useCallback(() => setRulesModalOpen(true), []);
   const handleCloseRules = useCallback(() => setRulesModalOpen(false), []);
 
@@ -647,6 +671,7 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
           onSetMap={handleSetMap}
           onSetSkirmishMode={setSkirmishMode}
           onOpenMapPicker={handleOpenMapPicker}
+          onOpenBgmPicker={handleOpenBgmPicker}
           onOpenRules={handleOpenRules}
           onOpenAdmin={onOpenAdmin}
           onCreateRoom={handleCreateRoom}
@@ -672,6 +697,15 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
             }}
           />
         )}
+
+        <ArenaBgmPickerModal
+          open={bgmPickerOpen}
+          currentTrack={hud.bgmTrack || config.ruleset.bgmTrack || BGM_TRACK_DEFAULT}
+          defaultTrack={config.ruleset.bgmTrack || BGM_TRACK_DEFAULT}
+          canEdit={isHost}
+          onSelectTrack={setBgmTrack}
+          onClose={handleCloseBgmPicker}
+        />
 
         {rulesModalOpen && (
           <SpacePiratesArenaRulesModal
@@ -1246,7 +1280,7 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
         config={config}
         activeLoadout={activeLoadout}
         isPaused={matchMenuOpen}
-        isModalOpen={rulesModalOpen || mapPickerOpen}
+        isModalOpen={rulesModalOpen || mapPickerOpen || bgmPickerOpen}
         isLobbyOpen={false}
         showFlagshipNav={hud.skirmishMode === SkirmishMode.FlagshipBattle}
         onSelectFlagshipNav={handleSelectFlagshipNavOptimistic}

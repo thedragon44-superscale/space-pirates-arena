@@ -296,8 +296,15 @@ removedEnvIdsArray():Uint32Array|null {
   return offset ? new Uint32Array(this.bb!.bytes().buffer, this.bb!.bytes().byteOffset + this.bb!.__vector(this.bb_pos + offset), this.bb!.__vector_len(this.bb_pos + offset)) : null;
 }
 
+bgmTrack():string|null
+bgmTrack(optionalEncoding:flatbuffers.Encoding):string|Uint8Array|null
+bgmTrack(optionalEncoding?:any):string|Uint8Array|null {
+  const offset = this.bb!.__offset(this.bb_pos, 74);
+  return offset ? this.bb!.__string(this.bb_pos + offset, optionalEncoding) : null;
+}
+
 static startSPAServerState(builder:flatbuffers.Builder) {
-  builder.startObject(35);
+  builder.startObject(36);
 }
 
 static addTick(builder:flatbuffers.Builder, tick:bigint) {
@@ -581,6 +588,10 @@ static startRemovedEnvIdsVector(builder:flatbuffers.Builder, numElems:number) {
   builder.startVector(4, numElems, 4);
 }
 
+static addBgmTrack(builder:flatbuffers.Builder, bgmTrackOffset:flatbuffers.Offset) {
+  builder.addFieldOffset(35, bgmTrackOffset, 0);
+}
+
 static endSPAServerState(builder:flatbuffers.Builder):flatbuffers.Offset {
   const offset = builder.endObject();
   return offset;
@@ -594,7 +605,7 @@ static finishSizePrefixedSPAServerStateBuffer(builder:flatbuffers.Builder, offse
   builder.finish(offset, undefined, true);
 }
 
-static createSPAServerState(builder:flatbuffers.Builder, tick:bigint, roomIdOffset:flatbuffers.Offset, matchModeOffset:flatbuffers.Offset, phase:MatchPhase, countdownTicks:number, elapsedTicks:bigint, winnerSeatIndex:number, winReason:WinReason, arenaWidth:number, arenaHeight:number, maxResourceMeter:number, maxActiveUnitsPerSeat:number, unitsOffset:flatbuffers.Offset, projectilesOffset:flatbuffers.Offset, cryoCloudsOffset:flatbuffers.Offset, cargoDropsOffset:flatbuffers.Offset, seatsOffset:flatbuffers.Offset, eventsOffset:flatbuffers.Offset, envObjectsOffset:flatbuffers.Offset, mapId:number, matchTimeRemainingSec:number, hostSeatIndex:number, roundNumber:number, allowInstantRematch:boolean, cornerBaseMargin:number, commsEventsOffset:flatbuffers.Offset, campaignMissionId:number, skirmishMode:SkirmishMode, snapshotKind:SnapshotKind, unitTypeTableOffset:flatbuffers.Offset, compactUnitsOffset:flatbuffers.Offset, compactProjectilesOffset:flatbuffers.Offset, compactSeatsOffset:flatbuffers.Offset, envPosesOffset:flatbuffers.Offset, removedEnvIdsOffset:flatbuffers.Offset):flatbuffers.Offset {
+static createSPAServerState(builder:flatbuffers.Builder, tick:bigint, roomIdOffset:flatbuffers.Offset, matchModeOffset:flatbuffers.Offset, phase:MatchPhase, countdownTicks:number, elapsedTicks:bigint, winnerSeatIndex:number, winReason:WinReason, arenaWidth:number, arenaHeight:number, maxResourceMeter:number, maxActiveUnitsPerSeat:number, unitsOffset:flatbuffers.Offset, projectilesOffset:flatbuffers.Offset, cryoCloudsOffset:flatbuffers.Offset, cargoDropsOffset:flatbuffers.Offset, seatsOffset:flatbuffers.Offset, eventsOffset:flatbuffers.Offset, envObjectsOffset:flatbuffers.Offset, mapId:number, matchTimeRemainingSec:number, hostSeatIndex:number, roundNumber:number, allowInstantRematch:boolean, cornerBaseMargin:number, commsEventsOffset:flatbuffers.Offset, campaignMissionId:number, skirmishMode:SkirmishMode, snapshotKind:SnapshotKind, unitTypeTableOffset:flatbuffers.Offset, compactUnitsOffset:flatbuffers.Offset, compactProjectilesOffset:flatbuffers.Offset, compactSeatsOffset:flatbuffers.Offset, envPosesOffset:flatbuffers.Offset, removedEnvIdsOffset:flatbuffers.Offset, bgmTrackOffset:flatbuffers.Offset):flatbuffers.Offset {
   SPAServerState.startSPAServerState(builder);
   SPAServerState.addTick(builder, tick);
   SPAServerState.addRoomId(builder, roomIdOffset);
@@ -631,6 +642,7 @@ static createSPAServerState(builder:flatbuffers.Builder, tick:bigint, roomIdOffs
   SPAServerState.addCompactSeats(builder, compactSeatsOffset);
   SPAServerState.addEnvPoses(builder, envPosesOffset);
   SPAServerState.addRemovedEnvIds(builder, removedEnvIdsOffset);
+  SPAServerState.addBgmTrack(builder, bgmTrackOffset);
   return SPAServerState.endSPAServerState(builder);
 }
 }

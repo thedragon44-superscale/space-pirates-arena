@@ -22,6 +22,7 @@ const (
 	ClientActionTypeSetSkirmishMode ClientActionType = 12
 	ClientActionTypeSetFlagshipNav  ClientActionType = 13
 	ClientActionTypeSyncAck         ClientActionType = 14
+	ClientActionTypeSetBgmTrack     ClientActionType = 15
 )
 
 var EnumNamesClientActionType = map[ClientActionType]string{
@@ -40,6 +41,7 @@ var EnumNamesClientActionType = map[ClientActionType]string{
 	ClientActionTypeSetSkirmishMode: "SetSkirmishMode",
 	ClientActionTypeSetFlagshipNav:  "SetFlagshipNav",
 	ClientActionTypeSyncAck:         "SyncAck",
+	ClientActionTypeSetBgmTrack:     "SetBgmTrack",
 }
 
 var EnumValuesClientActionType = map[string]ClientActionType{
@@ -58,6 +60,7 @@ var EnumValuesClientActionType = map[string]ClientActionType{
 	"SetSkirmishMode": ClientActionTypeSetSkirmishMode,
 	"SetFlagshipNav":  ClientActionTypeSetFlagshipNav,
 	"SyncAck":         ClientActionTypeSyncAck,
+	"SetBgmTrack":     ClientActionTypeSetBgmTrack,
 }
 
 func (v ClientActionType) String() string {

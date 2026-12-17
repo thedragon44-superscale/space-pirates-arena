@@ -240,6 +240,7 @@ export interface SPAServerStateSnapshot {
   cornerBaseMargin: number;
   campaignMissionId: number;
   skirmishMode: SkirmishMode;
+  bgmTrack: string;
   units: SPAUnitSnapshot[];
   projectiles: SPAProjectileSnapshot[];
   cryoClouds: SPACryoCloudSnapshot[];
@@ -267,6 +268,7 @@ export interface SPAClientActionParams {
   skirmishMode?: SkirmishMode;
   flagshipNavMode?: FlagshipNavMode;
   ackTick?: number;
+  bgmTrack?: string;
 }
 
 // Compact unit bitmask constants (matching backend/internal/game/spacePiratesArena/spa_types.go)
@@ -301,6 +303,7 @@ export class SPAClientStateCache {
   cornerBaseMargin = 175;
   campaignMissionId = 0;
   skirmishMode = SkirmishMode.BaseDefense;
+  bgmTrack = '';
   unitTypeTable: string[] = [];
   seats: SPASeatSnapshot[] = [];
   envById = new Map<number, SPAEnvObjectSnapshot>();
@@ -309,6 +312,7 @@ export class SPAClientStateCache {
 
   reset(): void {
     this.hasFullSync = false;
+    this.bgmTrack = '';
     this.unitTypeTable = [];
     this.seats = [];
     this.envById.clear();
@@ -782,6 +786,7 @@ function decodeDeltaServerState(
     cornerBaseMargin: cache.cornerBaseMargin,
     campaignMissionId: cache.campaignMissionId,
     skirmishMode: cache.skirmishMode,
+    bgmTrack: cache.bgmTrack,
     units,
     projectiles,
     cryoClouds,
@@ -930,6 +935,7 @@ function decodeFullServerState(
   const cornerBaseMargin = state.cornerBaseMargin() || 175;
   const campaignMissionId = state.campaignMissionId() || 0;
   const skirmishMode = state.skirmishMode();
+  const bgmTrack = state.bgmTrack() || '';
 
   let envVersion: number | undefined;
   if (cache) {
@@ -947,6 +953,7 @@ function decodeFullServerState(
     cache.cornerBaseMargin = cornerBaseMargin;
     cache.campaignMissionId = campaignMissionId;
     cache.skirmishMode = skirmishMode;
+    cache.bgmTrack = bgmTrack;
 
     const utLen = state.unitTypeTableLength();
     if (utLen > 0) {
@@ -988,6 +995,7 @@ function decodeFullServerState(
     cornerBaseMargin,
     campaignMissionId,
     skirmishMode,
+    bgmTrack,
     units,
     projectiles,
     cryoClouds,
@@ -1009,6 +1017,9 @@ export function encodeSPAClientAction(
     : 0;
   const unitTypeOffset = params.unitType
     ? builder.createString(params.unitType)
+    : 0;
+  const bgmTrackOffset = params.bgmTrack
+    ? builder.createString(params.bgmTrack)
     : 0;
 
   SPAClientAction.startSPAClientAction(builder);
@@ -1054,6 +1065,9 @@ export function encodeSPAClientAction(
   }
   if (params.ackTick !== undefined) {
     SPAClientAction.addAckTick(builder, BigInt(Math.max(0, Math.floor(params.ackTick))));
+  }
+  if (bgmTrackOffset) {
+    SPAClientAction.addBgmTrack(builder, bgmTrackOffset);
   }
 
   const root = SPAClientAction.endSPAClientAction(builder);
@@ -1112,6 +1126,13 @@ export function encodeSPASetSkirmishMode(
   return encodeSPAClientAction({
     action: ClientActionType.SetSkirmishMode,
     skirmishMode,
+  });
+}
+
+export function encodeSPASetBgmTrack(bgmTrack: string): Uint8Array<ArrayBuffer> {
+  return encodeSPAClientAction({
+    action: ClientActionType.SetBgmTrack,
+    bgmTrack,
   });
 }
 

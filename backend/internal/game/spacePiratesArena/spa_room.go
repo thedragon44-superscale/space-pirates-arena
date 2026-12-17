@@ -591,6 +591,7 @@ type ArenaRoom struct {
 	matchMode    string
 	skirmishMode SpacePiratesArena.SkirmishMode
 	mapID        int
+	bgmTrack     string
 	config       models.SPAConfigSnapshot
 
 	mu       sync.Mutex
@@ -672,6 +673,7 @@ func NewArenaRoom(roomID, matchMode string, cfg models.SPAConfigSnapshot) *Arena
 		roomID:          roomID,
 		matchMode:       matchMode,
 		mapID:           initialMapID,
+		bgmTrack:        models.NormalizeSPABgmTrack(rs.BGMTrack, "pit"),
 		config:          cfg,
 		world:           world,
 		codec:           NewCodec(),
@@ -1003,6 +1005,18 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 			if act.SkirmishMode == SpacePiratesArena.SkirmishModeBaseDefense ||
 				act.SkirmishMode == SpacePiratesArena.SkirmishModeFlagshipBattle {
 				r.skirmishMode = act.SkirmishMode
+				r.markStaticDirtyLocked()
+			}
+		}
+		r.mu.Unlock()
+
+	case SpacePiratesArena.ClientActionTypeSetBgmTrack:
+		r.mu.Lock()
+		if (r.phase == SpacePiratesArena.MatchPhaseLobby || r.phase == SpacePiratesArena.MatchPhaseFinished) &&
+			r.canControlRoomLocked(client) {
+			nextTrack := models.NormalizeSPABgmTrack(act.BGMTrack, "pit")
+			if nextTrack != r.bgmTrack {
+				r.bgmTrack = nextTrack
 				r.markStaticDirtyLocked()
 			}
 		}
@@ -3292,6 +3306,7 @@ func (r *ArenaRoom) buildSnapshotLocked(
 		CommsEvents:           r.commsEvents,
 		CampaignMissionID:     r.campaignMissionID,
 		SkirmishMode:          r.skirmishMode,
+		BGMTrack:              r.bgmTrack,
 		SnapshotKind:          kind,
 		UnitTypeTable:         r.unitTypeTable,
 		UnitTypeIndex:         r.unitTypeIndex,

@@ -564,8 +564,16 @@ func (rcv *SPAServerState) MutateRemovedEnvIds(j int, n uint32) bool {
 	return false
 }
 
+func (rcv *SPAServerState) BgmTrack() []byte {
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(74))
+	if o != 0 {
+		return rcv._tab.ByteVector(o + rcv._tab.Pos)
+	}
+	return nil
+}
+
 func SPAServerStateStart(builder *flatbuffers.Builder) {
-	builder.StartObject(35)
+	builder.StartObject(36)
 }
 func SPAServerStateAddTick(builder *flatbuffers.Builder, tick uint64) {
 	builder.PrependUint64Slot(0, tick, 0)
@@ -713,6 +721,9 @@ func SPAServerStateAddRemovedEnvIds(builder *flatbuffers.Builder, removedEnvIds 
 }
 func SPAServerStateStartRemovedEnvIdsVector(builder *flatbuffers.Builder, numElems int) flatbuffers.UOffsetT {
 	return builder.StartVector(4, numElems, 4)
+}
+func SPAServerStateAddBgmTrack(builder *flatbuffers.Builder, bgmTrack flatbuffers.UOffsetT) {
+	builder.PrependUOffsetTSlot(35, flatbuffers.UOffsetT(bgmTrack), 0)
 }
 func SPAServerStateEnd(builder *flatbuffers.Builder) flatbuffers.UOffsetT {
 	return builder.EndObject()

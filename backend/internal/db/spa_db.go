@@ -59,6 +59,7 @@ func scanSPARulesetRow(scan func(dest ...interface{}) error) (models.SPARuleset,
 		&rs.MinPlayersToStart, &rs.BaseSafeZoneRadius, &rs.BasePointDefenseEnabled,
 		&rs.AllowInstantRematch, &rs.RematchCountdownSec, &rs.RematchMapMode,
 		&rs.ReloadConfigOnRematch, &defaultMapID, &tuningRaw,
+		&rs.BGMTrack, &rs.MenuBGMTrack,
 	)
 	if err != nil {
 		return rs, err
@@ -66,6 +67,8 @@ func scanSPARulesetRow(scan func(dest ...interface{}) error) (models.SPARuleset,
 	if defaultMapID.Valid && defaultMapID.Int64 > 0 {
 		rs.DefaultArenaMapID = int(defaultMapID.Int64)
 	}
+	rs.BGMTrack = models.NormalizeSPABgmTrack(rs.BGMTrack, "pit")
+	rs.MenuBGMTrack = models.NormalizeSPABgmTrack(rs.MenuBGMTrack, "none")
 	rs.Tuning = models.DefaultSPATuningConfig()
 	if len(tuningRaw) > 0 {
 		_ = json.Unmarshal(tuningRaw, &rs.Tuning)
@@ -95,12 +98,13 @@ func LoadSPAConfigCache() error {
 			passive_capital_per_sec, cargo_drop_pct, full_cargo_offload_bonus_pct,
 			min_players_to_start, base_safe_zone_radius, base_point_defense_enabled,
 			allow_instant_rematch, rematch_countdown_sec, rematch_map_mode,
-			reload_config_on_rematch, default_arena_map_id, COALESCE(tuning, '{}'::jsonb)
+			reload_config_on_rematch, default_arena_map_id, COALESCE(tuning, '{}'::jsonb),
+			COALESCE(bgm_track, 'pit'), COALESCE(menu_bgm_track, 'none')
 		FROM spa_rulesets
 		ORDER BY is_active DESC, ruleset_id ASC
 	`)
 	if err != nil {
-		return fmt.Errorf("load spa_rulesets (run migration 017 if columns missing): %w", err)
+		return fmt.Errorf("load spa_rulesets (run migration 019 if columns missing): %w", err)
 	}
 	defer rsRows.Close()
 
@@ -770,6 +774,8 @@ func normalizeSPARuleset(rs *models.SPARuleset) {
 	if rs.DefaultArenaMapID < 0 {
 		rs.DefaultArenaMapID = 0
 	}
+	rs.BGMTrack = models.NormalizeSPABgmTrack(rs.BGMTrack, "pit")
+	rs.MenuBGMTrack = models.NormalizeSPABgmTrack(rs.MenuBGMTrack, "none")
 	rs.Tuning = models.NormalizeSPATuningConfig(rs.Tuning)
 }
 
@@ -831,8 +837,10 @@ func UpdateSPARuleset(rs *models.SPARuleset) error {
 		    reload_config_on_rematch = $28,
 		    default_arena_map_id = $29,
 		    tuning = $30::jsonb,
+		    bgm_track = $31,
+		    menu_bgm_track = $32,
 		    updated_at = NOW()
-		WHERE ruleset_id = $31
+		WHERE ruleset_id = $33
 	`,
 		strings.TrimSpace(rs.Name),
 		rs.TargetClusterCount,
@@ -864,6 +872,8 @@ func UpdateSPARuleset(rs *models.SPARuleset) error {
 		rs.ReloadConfigOnRematch,
 		nullableMapIDParam(rs.DefaultArenaMapID),
 		string(tuningJSON),
+		rs.BGMTrack,
+		rs.MenuBGMTrack,
 		rs.RulesetID,
 	)
 	if err != nil {
@@ -902,7 +912,7 @@ func CreateSPARuleset(rs *models.SPARuleset, activate bool) (int, error) {
 			passive_capital_per_sec, cargo_drop_pct, full_cargo_offload_bonus_pct,
 			min_players_to_start, base_safe_zone_radius, base_point_defense_enabled,
 			allow_instant_rematch, rematch_countdown_sec, rematch_map_mode,
-			reload_config_on_rematch, default_arena_map_id, tuning
+			reload_config_on_rematch, default_arena_map_id, tuning, bgm_track, menu_bgm_track
 		) VALUES (
 			$1, $2, $3, $4,
 			$5, $6, $7,
@@ -916,7 +926,7 @@ func CreateSPARuleset(rs *models.SPARuleset, activate bool) (int, error) {
 			$21, $22, $23,
 			$24, $25, $26,
 			$27, $28, $29,
-			$30, $31, $32::jsonb
+			$30, $31, $32::jsonb, $33, $34
 		)
 		RETURNING ruleset_id
 	`,
@@ -932,6 +942,7 @@ func CreateSPARuleset(rs *models.SPARuleset, activate bool) (int, error) {
 		rs.MinPlayersToStart, rs.BaseSafeZoneRadius, rs.BasePointDefenseEnabled,
 		rs.AllowInstantRematch, rs.RematchCountdownSec, rs.RematchMapMode,
 		rs.ReloadConfigOnRematch, nullableMapIDParam(rs.DefaultArenaMapID), string(tuningJSON),
+		rs.BGMTrack, rs.MenuBGMTrack,
 	).Scan(&newID)
 	if err != nil {
 		return 0, err

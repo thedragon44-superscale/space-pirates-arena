@@ -3,6 +3,12 @@
 // for Space Pirates Pit. Zero external audio dependencies; respects persisted settingsStore volumes.
 import { useSettingsStore } from '../config/settingsStore';
 import { resolveNarrativeMediaUrl } from '../utils/mediaUrl';
+import {
+  BGM_TRACK_DEFAULT,
+  BGM_TRACK_NONE,
+  isBundledBgmKey,
+  resolveBundledBgmUrl,
+} from './bgmCatalog';
 
 export type SPBgmTrack = 'pit' | 'boss';
 
@@ -30,6 +36,7 @@ class SpacePiratesAudioEngine {
   // BGM buffer cache & active looping nodes
   private bgmBuffers: Partial<Record<SPBgmTrack, AudioBuffer>> = {};
   private customBgmBuffers = new Map<string, AudioBuffer>();
+  private customBgmLoading = new Map<string, Promise<AudioBuffer | null>>();
   private bgmLoading: Partial<Record<SPBgmTrack, Promise<AudioBuffer | null>>> = {};
   private activeTrack: string | null = null;
   private desiredTrack: string | null = null;
@@ -262,8 +269,16 @@ class SpacePiratesAudioEngine {
     return result;
   }
 
-  public startBGM(track: SPBgmTrack | string = 'pit'): void {
-    const target = (track || 'pit').trim() || 'pit';
+  public getDesiredBGMTrack(): string | null {
+    return this.bgmSessionActive ? this.desiredTrack : null;
+  }
+
+  public startBGM(track: SPBgmTrack | string = BGM_TRACK_DEFAULT): void {
+    const target = (track || BGM_TRACK_DEFAULT).trim() || BGM_TRACK_DEFAULT;
+    if (target === BGM_TRACK_NONE) {
+      this.stopBGM();
+      return;
+    }
     this.bgmSessionActive = true;
     this.desiredTrack = target;
     const ctx = this.ensureContext();
@@ -281,8 +296,12 @@ class SpacePiratesAudioEngine {
   }
 
   public setBGMTrack(track: SPBgmTrack | string): void {
+    const target = (track || BGM_TRACK_DEFAULT).trim() || BGM_TRACK_DEFAULT;
+    if (target === BGM_TRACK_NONE) {
+      this.stopBGM();
+      return;
+    }
     if (!this.bgmSessionActive) return;
-    const target = (track || 'pit').trim() || 'pit';
     this.desiredTrack = target;
     if (this.activeTrack === target && this.currentBgmSource) return;
     if (this.ctx && this.ctx.state === 'running') {
@@ -290,27 +309,52 @@ class SpacePiratesAudioEngine {
     }
   }
 
-  private async loadCustomBgmBuffer(url: string): Promise<AudioBuffer | null> {
-    if (this.customBgmBuffers.has(url)) return this.customBgmBuffers.get(url)!;
-    const ctx = this.ensureContext();
-    if (!ctx) return null;
-    try {
-      const res = await fetch(resolveNarrativeMediaUrl(url));
-      if (!res.ok) return null;
-      const arr = await res.arrayBuffer();
-      const decoded = await ctx.decodeAudioData(arr.slice(0));
-      this.customBgmBuffers.set(url, decoded);
-      return decoded;
-    } catch {
-      return null;
-    }
+  private async loadCustomBgmBuffer(
+    cacheKey: string,
+    directUrl?: string
+  ): Promise<AudioBuffer | null> {
+    if (this.customBgmBuffers.has(cacheKey)) return this.customBgmBuffers.get(cacheKey)!;
+    if (this.customBgmLoading.has(cacheKey)) return this.customBgmLoading.get(cacheKey)!;
+
+    const promise = (async () => {
+      const ctx = this.ensureContext();
+      if (!ctx) return null;
+      const fetchUrl = directUrl ?? resolveNarrativeMediaUrl(cacheKey);
+      if (!fetchUrl) return null;
+      try {
+        const res = await fetch(fetchUrl);
+        if (!res.ok) return null;
+        const arr = await res.arrayBuffer();
+        const decoded = await ctx.decodeAudioData(arr.slice(0));
+        this.customBgmBuffers.set(cacheKey, decoded);
+        return decoded;
+      } catch {
+        return null;
+      }
+    })();
+
+    this.customBgmLoading.set(cacheKey, promise);
+    const result = await promise;
+    this.customBgmLoading.delete(cacheKey);
+    return result;
   }
 
   private async transitionAnyBGM(track: string): Promise<void> {
-    const buffer =
-      track === 'pit' || track === 'boss'
-        ? await this.loadBgmBuffer(track)
-        : await this.loadCustomBgmBuffer(track);
+    if (track === BGM_TRACK_NONE) {
+      this.stopBGM();
+      return;
+    }
+    let buffer: AudioBuffer | null;
+    if (track === 'pit' || track === 'boss') {
+      buffer = await this.loadBgmBuffer(track);
+    } else if (isBundledBgmKey(track)) {
+      const bundledUrl = resolveBundledBgmUrl(track);
+      buffer = bundledUrl
+        ? await this.loadCustomBgmBuffer(track, bundledUrl)
+        : await this.loadBgmBuffer(BGM_TRACK_DEFAULT);
+    } else {
+      buffer = await this.loadCustomBgmBuffer(track);
+    }
     if (!buffer || !this.bgmSessionActive || this.desiredTrack !== track) return;
     if (!this.ctx || !this.musicDuckGain || this.ctx.state !== 'running') return;
     if (this.activeTrack === track && this.currentBgmSource) return;

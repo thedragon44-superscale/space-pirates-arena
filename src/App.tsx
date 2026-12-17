@@ -38,6 +38,9 @@ import {
   PlayerSession,
   setAuthToken,
 } from './services/walletService';
+import { BGM_TRACK_NONE } from './audio/bgmCatalog';
+import { spAudio } from './audio/spacePiratesAudio';
+import { fetchSPAConfig } from './services/spaService';
 import { ensureUnitTemplatesLoaded } from './hooks/useUnitTemplates';
 
 export type { MapBuilderTab };
@@ -54,6 +57,14 @@ export type AppView =
   | 'universal-map-builder';
 
 type ArenaOverlay = null | 'universal-map-builder' | 'spa-admin' | 'developer-settings';
+
+const MENU_BGM_VIEWS: ReadonlySet<AppView> = new Set([
+  'main-menu',
+  'developer-settings',
+  'spa-admin',
+  'accounts-admin',
+  'universal-map-builder',
+]);
 
 // Compile-time guarded lazy studio tools — eliminated from player release builds
 const LazySPAAdminDashboard = __ENABLE_ADMIN_TOOLS__
@@ -107,6 +118,8 @@ export default function App() {
   const [arenaRefreshNonce, setArenaRefreshNonce] = useState<number>(0);
   const [testMissionId, setTestMissionId] = useState<number | null>(null);
   const [pendingNavConfirm, setPendingNavConfirm] = useState<PendingNavConfirm | null>(null);
+  const [menuBgmTrack, setMenuBgmTrack] = useState<string>(BGM_TRACK_NONE);
+  const [menuBgmSyncNonce, setMenuBgmSyncNonce] = useState<number>(0);
 
   const submodeTagOverride = useShellStore((s) => s.submodeTag);
   const hideNavCount = useShellStore((s) => s.hideNavCount);
@@ -157,6 +170,50 @@ export default function App() {
       void ensureUnitTemplatesLoaded();
     }
   }, [signedInPlayerId]);
+
+  // Load global menu BGM from the active PostgreSQL ruleset and refresh when Admin saves/activates a ruleset
+  useEffect(() => {
+    if (signedInPlayerId === null) {
+      setMenuBgmTrack(BGM_TRACK_NONE);
+      return;
+    }
+    let active = true;
+    const loadMenuBgm = (force = false) => {
+      fetchSPAConfig(force)
+        .then((cfg) => {
+          if (!active) return;
+          setMenuBgmTrack((cfg.ruleset?.menuBgmTrack || '').trim() || BGM_TRACK_NONE);
+        })
+        .catch(() => {});
+    };
+    loadMenuBgm(false);
+
+    const handleConfigUpdated = () => loadMenuBgm(true);
+    const handleMenuBgmSync = () => setMenuBgmSyncNonce((n) => n + 1);
+    window.addEventListener('spa:config-updated', handleConfigUpdated);
+    window.addEventListener('spa:menu-bgm-sync', handleMenuBgmSync);
+    return () => {
+      active = false;
+      window.removeEventListener('spa:config-updated', handleConfigUpdated);
+      window.removeEventListener('spa:menu-bgm-sync', handleMenuBgmSync);
+    };
+  }, [signedInPlayerId]);
+
+  // Play global menu BGM on menu/shell screens only (Arena & Campaign manage their own BGM)
+  const inMenuBgmView = signedInPlayerId !== null && MENU_BGM_VIEWS.has(view);
+  useEffect(() => {
+    if (!inMenuBgmView || !menuBgmTrack || menuBgmTrack === BGM_TRACK_NONE) {
+      return;
+    }
+    if (spAudio.getDesiredBGMTrack() !== menuBgmTrack) {
+      spAudio.startBGM(menuBgmTrack);
+    }
+    return () => {
+      if (spAudio.getDesiredBGMTrack() === menuBgmTrack) {
+        spAudio.stopBGM();
+      }
+    };
+  }, [inMenuBgmView, menuBgmTrack, menuBgmSyncNonce]);
 
   const handleLoginSuccess = (user: PlayerSession) => {
     setAuthToken(user.token || null);

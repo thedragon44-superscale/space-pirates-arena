@@ -44,6 +44,7 @@ type ServerStateSnapshot struct {
 	CommsEvents           []CommsEvent
 	CampaignMissionID     int
 	SkirmishMode          SpacePiratesArena.SkirmishMode
+	BGMTrack              string
 	SnapshotKind          SpacePiratesArena.SnapshotKind
 	UnitTypeTable         []string
 	UnitTypeIndex         map[string]uint16
@@ -68,6 +69,7 @@ type DecodedClientAction struct {
 	SkirmishMode    SpacePiratesArena.SkirmishMode
 	FlagshipNavMode SpacePiratesArena.FlagshipNavMode
 	AckTick         uint64
+	BGMTrack        string
 }
 
 // Codec reuses a FlatBuffers builder and scratch offset slices to keep 60Hz encoding low-allocation.
@@ -837,6 +839,10 @@ func (c *Codec) encodeFullState(snap ServerStateSnapshot) []byte {
 	// 6. Root SPAServerState (Full Sync)
 	roomIDOff := b.CreateString(snap.RoomID)
 	modeOff := b.CreateString(snap.MatchMode)
+	var bgmTrackOff flatbuffers.UOffsetT
+	if snap.BGMTrack != "" {
+		bgmTrackOff = b.CreateString(snap.BGMTrack)
+	}
 
 	SpacePiratesArena.SPAServerStateStart(b)
 	SpacePiratesArena.SPAServerStateAddSnapshotKind(b, SpacePiratesArena.SnapshotKindFull)
@@ -879,6 +885,9 @@ func (c *Codec) encodeFullState(snap ServerStateSnapshot) []byte {
 	if unitTypeTableVec != 0 {
 		SpacePiratesArena.SPAServerStateAddUnitTypeTable(b, unitTypeTableVec)
 	}
+	if bgmTrackOff != 0 {
+		SpacePiratesArena.SPAServerStateAddBgmTrack(b, bgmTrackOff)
+	}
 	root := SpacePiratesArena.SPAServerStateEnd(b)
 	b.Finish(root)
 
@@ -920,7 +929,8 @@ func DecodeClientAction(payload []byte) (DecodedClientAction, error) {
 			SpacePiratesArena.ClientActionTypeRematch,
 			SpacePiratesArena.ClientActionTypeSetSkirmishMode,
 			SpacePiratesArena.ClientActionTypeSetFlagshipNav,
-			SpacePiratesArena.ClientActionTypeSyncAck:
+			SpacePiratesArena.ClientActionTypeSyncAck,
+			SpacePiratesArena.ClientActionTypeSetBgmTrack:
 		default:
 			parseErr = fmt.Errorf("%w: %d", ErrUnknownClientAction, act)
 			return
@@ -942,6 +952,7 @@ func DecodeClientAction(payload []byte) (DecodedClientAction, error) {
 			SkirmishMode:    msg.SkirmishMode(),
 			FlagshipNavMode: msg.FlagshipNavMode(),
 			AckTick:         msg.AckTick(),
+			BGMTrack:        string(msg.BgmTrack()),
 		}
 	}()
 

@@ -1,6 +1,9 @@
 package models
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 // SPATuningConfig stores secondary simulation, economy, aura, cryo, and AI scaling constants
 // persisted in spa_rulesets.tuning JSONB so all gameplay balance is database-driven.
@@ -125,6 +128,15 @@ func NormalizeSPATuningConfig(t SPATuningConfig) SPATuningConfig {
 	return t
 }
 
+// NormalizeSPABgmTrack trims and validates a stored or host-selected BGM track key.
+func NormalizeSPABgmTrack(raw, fallback string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" || len(s) > 256 || strings.ContainsAny(s, "\r\n\x00") {
+		return fallback
+	}
+	return s
+}
+
 // SPARuleset mirrors the PostgreSQL spa_rulesets table for Space Pirate's Arena.
 type SPARuleset struct {
 	RulesetID               int       `json:"rulesetId"`
@@ -165,6 +177,8 @@ type SPARuleset struct {
 	RematchMapMode        string          `json:"rematchMapMode"` // "same", "random_arena", "rotate_arena"
 	ReloadConfigOnRematch bool            `json:"reloadConfigOnRematch"`
 	DefaultArenaMapID     int             `json:"defaultArenaMapId"`
+	BGMTrack              string          `json:"bgmTrack"`     // Default Arena match BGM ("pit", "boss", "none", or "bundled:<file>.mp3")
+	MenuBGMTrack          string          `json:"menuBgmTrack"` // Global menu BGM ("none", "pit", "boss", or "bundled:<file>.mp3")
 	Tuning                SPATuningConfig `json:"tuning"`
 }
 
