@@ -343,9 +343,9 @@ func StepAI(
 		stepCombatUnitAIWithSquad(u, leader, squadHarv, 0, anchor, bases, spawns[u.SeatIndex], units, &unitsBySeat, seats, world, tuning, currentTick, &combatCtx)
 	}
 
-	// Soft local neighbor avoidance steering so mobile ships curve smoothly around nearby hulls
-	// before hitting the hard outer-ring collision boundary.
-	applyLocalUnitAvoidance(allUnits)
+	// Soft local neighbor avoidance & friendly return-corridor yielding so all own-faction units
+	// actively part a lane for returning harvesters heading back to their flagship/base.
+	applyLocalUnitAvoidance(allUnits, bases, spawns, world)
 }
 
 func isRepairUnit(u *Unit) bool {
@@ -927,6 +927,19 @@ func (ctx *harvesterFieldContext) addNodeReservation(seatIdx int8, nodeID, clust
 	}
 }
 
+// isHarvesterSpecialty enforces strict specialty-only node harvesting: a harvester may only mine
+// a resource whose configured HarvesterUnitClass matches u.UnitType.
+func isHarvesterSpecialty(unitType, resourceKey string, resources map[string]models.SPAResource) bool {
+	if len(resources) == 0 {
+		return true
+	}
+	resCfg, ok := resources[resourceKey]
+	if !ok {
+		return false
+	}
+	return resCfg.HarvesterUnitClass != "" && resCfg.HarvesterUnitClass == unitType
+}
+
 func stepHarvesterAI(
 	u *Unit,
 	homeBase *Unit,
@@ -982,13 +995,31 @@ func stepHarvesterAIWithTuning(
 		}
 	}
 
-	shieldRatio := averageShieldRatio(u)
-	shouldReturn := u.CargoCapacity > 0 && u.CargoHeld >= u.CargoCapacity
-	if !shouldReturn && u.CargoHeld > 0 && u.CargoCapacity > 0 {
-		if shieldRatio < tuning.HarvesterRetreatShieldPct && float64(u.CargoHeld) >= float64(u.CargoCapacity)*0.25 {
-			shouldReturn = true
+	deliverCargo := func() {
+		delivered := u.CargoHeld
+		isFullLoad := u.CargoCapacity > 0 && delivered >= u.CargoCapacity
+		if isFullLoad && ruleset.FullCargoOffloadBonusPct > 0 {
+			delivered = int32(math.Round(float64(delivered) * (1.0 + ruleset.FullCargoOffloadBonusPct)))
+		}
+		stolen := u.CarryingStolen
+		resType := u.ResourceType
+		u.CargoHeld = 0
+		u.CargoFracAccum = 0
+		u.CarryingStolen = false
+		u.TargetCargoDropID = 0
+		// Clear node binding on offload so harvester re-scores the full map for open, safe nodes
+		u.TargetNodeID = 0
+		u.TargetClusterID = 0
+		u.NextNodeEvalTick = 0
+		u.AIState = "SEEK"
+		if onDelivery != nil && delivered > 0 {
+			onDelivery(u.SeatIndex, delivered, stolen, resType, homePos)
 		}
 	}
+
+	// Global full-cargo rule: never abort early while filling up; return only when completely full
+	// (or already in RETURN / carrying partial cargo when no matching specialty node exists).
+	shouldReturn := u.CargoCapacity > 0 && u.CargoHeld >= u.CargoCapacity
 
 	if shouldReturn || u.AIState == "RETURN" {
 		if u.CargoHeld <= 0 {
@@ -1000,25 +1031,7 @@ func stepHarvesterAIWithTuning(
 			u.AIState = "RETURN"
 			distHome := math.Hypot(homePos.X-u.Pos.X, homePos.Y-u.Pos.Y)
 			if distHome <= offloadRadius {
-				delivered := u.CargoHeld
-				isFullLoad := u.CargoCapacity > 0 && delivered >= u.CargoCapacity
-				if isFullLoad && ruleset.FullCargoOffloadBonusPct > 0 {
-					delivered = int32(math.Round(float64(delivered) * (1.0 + ruleset.FullCargoOffloadBonusPct)))
-				}
-				stolen := u.CarryingStolen
-				resType := u.ResourceType
-				u.CargoHeld = 0
-				u.CargoFracAccum = 0
-				u.CarryingStolen = false
-				u.TargetCargoDropID = 0
-				// Clear node binding on offload so harvester re-scores the full map for open, safe nodes
-				u.TargetNodeID = 0
-				u.TargetClusterID = 0
-				u.NextNodeEvalTick = 0
-				u.AIState = "SEEK"
-				if onDelivery != nil && delivered > 0 {
-					onDelivery(u.SeatIndex, delivered, stolen, resType, homePos)
-				}
+				deliverCargo()
 				return
 			}
 			desired := steerAroundObstaclesToDest(u, homePos, 0, world)
@@ -1028,61 +1041,14 @@ func stepHarvesterAIWithTuning(
 		}
 	}
 
-	// Priority 1: Stealable / dropped Cargo Pod (skip pods already claimed by another friendly harvester)
-	var drop *CargoDrop
-	if u.TargetCargoDropID != 0 {
-		drop = world.FindCargoDropByID(u.TargetCargoDropID)
-		if drop == nil {
-			u.TargetCargoDropID = 0
-		}
-	}
-	if drop == nil && u.CargoHeld < u.CargoCapacity {
-		drop = findBestUnclaimedCargoDrop(u, world, tuning.CargoSeekRange, ctx)
-		if drop != nil {
-			u.TargetCargoDropID = drop.ID
-			if ctx != nil && u.SeatIndex >= 0 && int(u.SeatIndex) < MaxSeats {
-				ctx.dropClaimedBySeat[u.SeatIndex][drop.ID]++
-			}
-		}
-	}
-	if drop != nil && drop.Amount > 0 && u.CargoHeld < u.CargoCapacity {
-		dist := math.Hypot(drop.Pos.X-u.Pos.X, drop.Pos.Y-u.Pos.Y)
-		if dist <= tuning.CargoPickupRadius {
-			space := u.CargoCapacity - u.CargoHeld
-			take := drop.Amount
-			if take > space {
-				take = space
-			}
-			drop.Amount -= take
-			u.CargoHeld += take
-			if drop.ResourceType != SpacePiratesArena.ResourceTypeNone {
-				u.ResourceType = drop.ResourceType
-				u.ResourceKey = drop.ResourceKey
-			}
-			if drop.OriginalSeatIndex != u.SeatIndex {
-				u.CarryingStolen = true
-			}
-			u.TargetCargoDropID = 0
-			if u.CargoHeld >= u.CargoCapacity || float64(u.CargoHeld) >= float64(u.CargoCapacity)*0.55 {
-				u.AIState = "RETURN"
-			}
-			return
-		}
-		u.AIState = "SCOOP"
-		desired := steerAroundObstaclesToDest(u, drop.Pos, 0, world)
-		u.Angle = rotateTowards(u.Angle, desired, u.TurnRate*1.1)
-		moveShip(u, effSpeed*1.05, world)
-		return
-	}
-
-	// Priority 2: Distributed celestial resource node selection (crowding + threat + value + specialty)
+	// Validate currently assigned resource node (must remain in-bounds AND strictly specialty-matching)
 	var targetNode *AsteroidNode
 	if u.TargetNodeID != 0 {
 		if detachedObjects[u.TargetClusterID] {
 			ctx.releaseNodeReservation(u.SeatIndex, u.TargetNodeID, u.TargetClusterID)
 			u.TargetClusterID = 0
 			u.TargetNodeID = 0
-		} else if node, inBounds := world.FindNodeByID(u.TargetNodeID); inBounds {
+		} else if node, inBounds := world.FindNodeByID(u.TargetNodeID); inBounds && isHarvesterSpecialty(u.UnitType, node.ResourceKey, resources) {
 			targetNode = node
 		} else {
 			ctx.releaseNodeReservation(u.SeatIndex, u.TargetNodeID, u.TargetClusterID)
@@ -1091,16 +1057,64 @@ func stepHarvesterAIWithTuning(
 		}
 	}
 
-	// Periodically re-evaluate while in transit (or if actively taking fire on an exposed node with low shields)
-	underHeavyFire := u.LastAttackedTick > 0 && currentTick <= u.LastAttackedTick+2*TickRateHz && shieldRatio < 0.55
-	shouldReeval := targetNode == nil ||
-		(ctx != nil && currentTick >= u.NextNodeEvalTick && (u.AIState != "HARVEST" || underHeavyFire))
+	// Do NOT detach from an active HARVEST node to chase a cargo drop; only scoop while seeking/approaching.
+	isActivelyHarvesting := u.AIState == "HARVEST" && targetNode != nil
 
-	if shouldReeval {
-		if targetNode == nil && u.CargoHeld > 0 && u.CargoCapacity > 0 && float64(u.CargoHeld) >= float64(u.CargoCapacity)*0.50 {
-			u.AIState = "RETURN"
+	// Priority 1: Stealable / dropped Cargo Pod (skip pods already claimed by another friendly harvester)
+	if !isActivelyHarvesting {
+		var drop *CargoDrop
+		if u.TargetCargoDropID != 0 {
+			drop = world.FindCargoDropByID(u.TargetCargoDropID)
+			if drop == nil {
+				u.TargetCargoDropID = 0
+			}
+		}
+		if drop == nil && u.CargoHeld < u.CargoCapacity {
+			drop = findBestUnclaimedCargoDrop(u, world, tuning.CargoSeekRange, ctx)
+			if drop != nil {
+				u.TargetCargoDropID = drop.ID
+				if ctx != nil && u.SeatIndex >= 0 && int(u.SeatIndex) < MaxSeats {
+					ctx.dropClaimedBySeat[u.SeatIndex][drop.ID]++
+				}
+			}
+		}
+		if drop != nil && drop.Amount > 0 && u.CargoHeld < u.CargoCapacity {
+			dist := math.Hypot(drop.Pos.X-u.Pos.X, drop.Pos.Y-u.Pos.Y)
+			if dist <= tuning.CargoPickupRadius {
+				space := u.CargoCapacity - u.CargoHeld
+				take := drop.Amount
+				if take > space {
+					take = space
+				}
+				drop.Amount -= take
+				u.CargoHeld += take
+				if drop.ResourceType != SpacePiratesArena.ResourceTypeNone {
+					u.ResourceType = drop.ResourceType
+					u.ResourceKey = drop.ResourceKey
+				}
+				if drop.OriginalSeatIndex != u.SeatIndex {
+					u.CarryingStolen = true
+				}
+				u.TargetCargoDropID = 0
+				if u.CargoCapacity > 0 && u.CargoHeld >= u.CargoCapacity {
+					u.AIState = "RETURN"
+				}
+				return
+			}
+			u.AIState = "SCOOP"
+			desired := steerAroundObstaclesToDest(u, drop.Pos, 0, world)
+			u.Angle = rotateTowards(u.Angle, desired, u.TurnRate*1.1)
+			moveShip(u, effSpeed*1.05, world)
 			return
 		}
+	}
+
+	// Priority 2: Distributed specialty-only celestial resource node selection.
+	// Never re-evaluate or detach while actively harvesting a valid node; only re-score in transit or when targetNode is nil.
+	shouldReeval := targetNode == nil ||
+		(ctx != nil && currentTick >= u.NextNodeEvalTick && u.AIState != "HARVEST")
+
+	if shouldReeval {
 		if chosen, ok := selectBestResourceNode(u, homePos, world, resources, tuning, ctx); ok {
 			if chosen.ID != u.TargetNodeID {
 				ctx.releaseNodeReservation(u.SeatIndex, u.TargetNodeID, u.TargetClusterID)
@@ -1117,6 +1131,18 @@ func stepHarvesterAIWithTuning(
 	}
 
 	if targetNode == nil {
+		// No matching specialty node exists right now: deliver any carried cargo instead of idling with it.
+		if u.CargoHeld > 0 {
+			u.AIState = "RETURN"
+			if math.Hypot(homePos.X-u.Pos.X, homePos.Y-u.Pos.Y) <= offloadRadius {
+				deliverCargo()
+				return
+			}
+			desired := steerAroundObstaclesToDest(u, homePos, 0, world)
+			u.Angle = rotateTowards(u.Angle, desired, u.TurnRate*1.15)
+			moveShip(u, effSpeed*1.08, world)
+			return
+		}
 		u.AIState = "PATROL"
 		patrolPt := computeHarvesterPatrolPoint(u, homePos, world)
 		desired := steerAroundObstaclesToDest(u, patrolPt, 0, world)
@@ -1132,6 +1158,13 @@ func stepHarvesterAIWithTuning(
 	mineRange := targetNode.Radius + effHarvestOrbit + 22.0
 
 	if dist <= mineRange {
+		if !isHarvesterSpecialty(u.UnitType, targetNode.ResourceKey, resources) {
+			ctx.releaseNodeReservation(u.SeatIndex, u.TargetNodeID, u.TargetClusterID)
+			u.TargetNodeID = 0
+			u.TargetClusterID = 0
+			u.AIState = "SEEK"
+			return
+		}
 		u.AIState = "HARVEST"
 		desired := math.Atan2(dy, dx)
 		u.Angle = rotateTowards(u.Angle, desired, u.TurnRate*1.2)
@@ -1169,9 +1202,6 @@ func stepHarvesterAIWithTuning(
 				ratePerSec = float64(resCfg.DollarValuePerUnit) * (ratePerSec / 10.0)
 			} else {
 				ratePerSec = (ratePerSec + float64(resCfg.YieldPerSec)) * 0.5
-			}
-			if resCfg.HarvesterUnitClass != u.UnitType {
-				ratePerSec *= tuning.NonSpecialtyHarvestMult
 			}
 			u.ResourceKey = resCfg.ResourceKey
 			u.ResourceType = SpacePiratesArena.ResourceType(resCfg.EnumCode)
@@ -1262,8 +1292,8 @@ func selectBestResourceNode(
 		hasRes := false
 		if len(resources) > 0 {
 			resCfg, hasRes = resources[node.ResourceKey]
-			if !hasRes {
-				return
+			if !hasRes || resCfg.HarvesterUnitClass == "" || resCfg.HarvesterUnitClass != u.UnitType {
+				return // strict specialty-only harvesting
 			}
 		}
 
@@ -1271,18 +1301,10 @@ func selectBestResourceNode(
 		dHome := math.Hypot(node.Pos.X-homePos.X, node.Pos.Y-homePos.Y)
 		score := dShip + dHome*0.35
 
-		// Specialty & DB yield value weighting
-		isSpecialty := !hasRes || resCfg.HarvesterUnitClass == "" || resCfg.HarvesterUnitClass == u.UnitType
-		if !isSpecialty {
-			score += 560.0
-		}
 		if hasRes {
 			yieldVal := float64(resCfg.DollarValuePerUnit)
 			if yieldVal <= 0 {
 				yieldVal = float64(resCfg.YieldPerSec)
-			}
-			if !isSpecialty {
-				yieldVal *= tuning.NonSpecialtyHarvestMult
 			}
 			score -= math.Min(260.0, yieldVal*2.2)
 		}
@@ -1956,14 +1978,38 @@ func stepCombatUnitAIWithSquad(
 		}
 	}
 
+	isHarvInterdict := (behavior == "raid_harvesters" || behavior == "harvester_hunter") && target.IsHarvester
+	var interdictHome Vec2
+	var interdictBaseR float64
+	if isHarvInterdict {
+		interdictHome = world.SeatAnchor(target.SeatIndex, tuning.CornerBaseMargin)
+		if target.SeatIndex >= 0 && int(target.SeatIndex) < MaxSeats {
+			if eb := bases[target.SeatIndex]; eb != nil && !eb.IsDestroyed {
+				interdictHome = eb.Pos
+				interdictBaseR = UnitHitboxRadius(eb)
+			}
+		}
+	}
+
 	if dist > engageThreshold {
 		if opp := findOpportunisticInRangeTarget(u, unitsBySeat, world); opp != nil && opp.ID != target.ID {
 			u.AIState = "ENGAGE"
 			aiming := aimNoseAndFire(u, opp, world)
-			moveTowardsPointDecoupled(u, target.Pos, moveSpeed, u.OptimalRange*0.8, !aiming, world)
+			dest := target.Pos
+			if isHarvInterdict {
+				dest = computeHarvesterInterdictPoint(u, target, interdictHome, interdictBaseR, dist, moveSpeed, u.OptimalRange, world)
+			}
+			moveTowardsPointDecoupled(u, dest, moveSpeed, u.OptimalRange*0.8, !aiming, world)
 			clampUnitPos(u, world)
 			return
 		}
+	}
+
+	if isHarvInterdict {
+		u.AIState = "INTERDICT"
+		engageHarvesterInterdict(u, target, interdictHome, interdictBaseR, dist, moveSpeed, world)
+		clampUnitPos(u, world)
+		return
 	}
 
 	u.AIState = "ENGAGE"
@@ -2341,6 +2387,146 @@ func aimNoseAndFire(u *Unit, target *Unit, world *WorldState) bool {
 		u.IsFiring = true
 	}
 	return true
+}
+
+// computeHarvesterInterdictPoint calculates a blocking intercept point directly between an enemy
+// harvester and its flagship/base (with return-velocity lead, base-clearance clamp, and tight
+// lateral picket-line spread so raiding squads seal off the return lane).
+func computeHarvesterInterdictPoint(
+	u, target *Unit,
+	enemyHome Vec2,
+	enemyBaseR float64,
+	dist, moveSpeed, optRange float64,
+	world *WorldState,
+) Vec2 {
+	if optRange <= 0 {
+		optRange = 280.0
+	}
+	anchor := target.Pos
+	if target.AIState == "RETURN" {
+		leadTicks := clampFloat(dist/math.Max(moveSpeed*1.35, 1.8), 0, 26.0)
+		anchor.X += target.Vel.X * leadTicks
+		anchor.Y += target.Vel.Y * leadTicks
+	}
+
+	hx := enemyHome.X - anchor.X
+	hy := enemyHome.Y - anchor.Y
+	hDist := math.Hypot(hx, hy)
+	if hDist < 1e-3 {
+		return target.Pos
+	}
+	ux, uy := hx/hDist, hy/hDist
+
+	minClear := UnitHitboxRadius(u) + UnitHitboxRadius(target) + 42.0
+	standoff := clampFloat(optRange*0.55, minClear, 210.0)
+	if hDist < standoff*1.15 {
+		standoff = hDist * 0.52
+	}
+	if enemyBaseR > 0 {
+		maxStandoff := hDist - (enemyBaseR + UnitHitboxRadius(u) + 52.0)
+		if maxStandoff > minClear*0.55 && standoff > maxStandoff {
+			standoff = maxStandoff
+		}
+	}
+
+	latOffsets := [3]float64{0.0, 48.0, -48.0}
+	lat := latOffsets[(u.SeqID+uint32(u.SlotOffset))%3]
+	pt := Vec2{
+		X: clampFloat(anchor.X+ux*standoff-uy*lat, 48.0, world.ArenaWidth-48.0),
+		Y: clampFloat(anchor.Y+uy*standoff+ux*lat, 48.0, world.ArenaHeight-48.0),
+	}
+
+	// If approaching from behind the harvester, arc smoothly around its flank instead of bumping its stern
+	segA := envphysics.Vec2{X: u.Pos.X, Y: u.Pos.Y}
+	segB := envphysics.Vec2{X: pt.X, Y: pt.Y}
+	harvC := envphysics.Vec2{X: target.Pos.X, Y: target.Pos.Y}
+	clearR := UnitHitboxRadius(u) + UnitHitboxRadius(target) + 22.0
+	if _, hits := envphysics.SegmentCircleHitT(segA, segB, harvC, clearR); hits {
+		cross := ux*(u.Pos.Y-target.Pos.Y) - uy*(u.Pos.X-target.Pos.X)
+		side := 1.0
+		if cross < -1e-3 || (math.Abs(cross) <= 1e-3 && u.SeqID%2 == 1) {
+			side = -1.0
+		}
+		arcR := clearR + 36.0
+		pt = Vec2{
+			X: clampFloat(target.Pos.X-uy*side*arcR+ux*standoff*0.25, 48.0, world.ArenaWidth-48.0),
+			Y: clampFloat(target.Pos.Y+ux*side*arcR+uy*standoff*0.25, 48.0, world.ArenaHeight-48.0),
+		}
+	}
+	return pt
+}
+
+// engageHarvesterInterdict drives raid_harvesters / harvester_hunter ships between the target
+// harvester and its home flagship/base while firing continuously and suppressing backward KITE.
+func engageHarvesterInterdict(u, target *Unit, enemyHome Vec2, enemyBaseR, dist, effSpeed float64, world *WorldState) {
+	optRange := u.OptimalRange
+	if optRange <= 0 {
+		optRange = 280.0
+	}
+	fireRange := unitEffectiveFireRange(u)
+	if optRange > fireRange*0.95 {
+		optRange = fireRange * 0.95
+	}
+	if target.IsStealthed {
+		fireRange = math.Min(fireRange, stealthDetectionRange(u, target))
+		optRange = math.Min(optRange, fireRange*0.78)
+	}
+
+	riftFireCap := fireRange
+	if _, _, inRift := findCoveringRiftField(target.Pos, world); inRift {
+		closeRange := riftCloseEngagementRange(u, target)
+		optRange = math.Min(optRange, closeRange)
+		riftFireCap = math.Min(fireRange, closeRange+28.0)
+	}
+
+	hasLOS := world.HasLineOfSight(u.Pos, target.Pos)
+	toTarget := math.Atan2(target.Pos.Y-u.Pos.Y, target.Pos.X-u.Pos.X)
+	aimAngle, leadPos, interceptDist := computeInterceptAim(u, target)
+	hasLeadLOS := hasLOS
+	if hasLOS && !math.IsInf(interceptDist, 1) {
+		hasLeadLOS = world.HasLineOfSight(u.Pos, leadPos)
+	}
+
+	if (!hasLOS || !hasLeadLOS) && dist <= fireRange*1.25 {
+		u.AIState = "FLANK"
+		u.IsFiring = false
+		flankOffset := math.Pi * 0.42
+		if dist > optRange {
+			flankOffset = math.Pi * 0.32
+		}
+		side := pickOpenFlankSide(u, toTarget, flankOffset, world)
+		flankCourse := steerAroundSolidObstacles(u, toTarget+side*flankOffset, world)
+		if !math.IsInf(interceptDist, 1) {
+			u.Angle = rotateTowards(u.Angle, aimAngle, u.TurnRate)
+		} else {
+			u.Angle = rotateTowards(u.Angle, toTarget, u.TurnRate)
+		}
+		applyDecoupledThrust(u, flankCourse, effSpeed)
+		return
+	}
+	u.FlankHoldTicks = 0
+
+	interdictPt := computeHarvesterInterdictPoint(u, target, enemyHome, enemyBaseR, dist, effSpeed, optRange, world)
+	interdictCourse := steerAroundObstaclesToDest(u, interdictPt, 0, world)
+
+	if dist <= fireRange*1.30 && !math.IsInf(interceptDist, 1) {
+		u.Angle = rotateTowards(u.Angle, aimAngle, u.TurnRate)
+	} else {
+		u.Angle = rotateTowards(u.Angle, interdictCourse, u.TurnRate)
+	}
+
+	// Match harvester velocity along the return lane once holding the blocking slot so it cannot slip past
+	moveTowardsFormationSlot(u, interdictPt, target.Vel, effSpeed, false, world)
+
+	tol := firingToleranceRad(u, target, interceptDist)
+	if u.CanFire &&
+		dist <= riftFireCap+UnitHitboxRadius(target) &&
+		interceptDist <= fireRange+UnitHitboxRadius(target) &&
+		hasLOS &&
+		hasLeadLOS &&
+		angleDiffAbs(u.Angle, aimAngle) <= tol {
+		u.IsFiring = true
+	}
 }
 
 func engageTargetWithLOS(u *Unit, target *Unit, dist float64, effSpeed float64, world *WorldState) {
@@ -2765,31 +2951,68 @@ func moveTowardsFormationSlot(u *Unit, slot Vec2, leaderVel Vec2, maxSpeed float
 	applyDecoupledThrust(u, course, desiredSpd)
 }
 
-// applyLocalUnitAvoidance adds a gentle repulsive + tangential velocity bias to mobile ships
-// entering a neighbor's soft avoidance halo (radA + radB + 18px) so fleets flow around each
-// other cleanly instead of deadlocking head-on against the hard outer-ring collision solver.
-func applyLocalUnitAvoidance(allUnits []*Unit) {
+func isReturningHarvester(u *Unit) bool {
+	return u != nil && !u.IsDestroyed && u.IsHarvester && u.AIState == "RETURN" && u.CargoHeld > 0
+}
+
+// applyLocalUnitAvoidance adds gentle local repulsion between ships AND active forward-corridor
+// lateral yielding so all friendly mobile units actively part a lane for own-faction returning
+// harvesters heading back to their flagship/base.
+func applyLocalUnitAvoidance(allUnits []*Unit, bases [MaxSeats]*Unit, spawns [MaxSeats]Vec2, world *WorldState) {
 	n := len(allUnits)
 	if n < 2 {
 		return
 	}
 	const softBuffer = 18.0
 	radii := make([]float64, n)
-	for i, u := range allUnits {
-		radii[i] = UnitHitboxRadius(u)
+	type retCorridor struct {
+		unit     *Unit
+		rad      float64
+		dirX     float64
+		dirY     float64
+		distHome float64
 	}
+	var retHarvs [MaxSeats][]retCorridor
+	for i, u := range allUnits {
+		r := UnitHitboxRadius(u)
+		radii[i] = r
+		if isReturningHarvester(u) && u.SeatIndex >= 0 && int(u.SeatIndex) < MaxSeats {
+			home := spawns[u.SeatIndex]
+			if b := bases[u.SeatIndex]; b != nil && !b.IsDestroyed {
+				home = b.Pos
+			}
+			hx := home.X - u.Pos.X
+			hy := home.Y - u.Pos.Y
+			hd := math.Hypot(hx, hy)
+			var dx, dy float64
+			if hd > 1e-3 {
+				dx, dy = hx/hd, hy/hd
+			} else {
+				dx, dy = math.Cos(u.Angle), math.Sin(u.Angle)
+			}
+			retHarvs[u.SeatIndex] = append(retHarvs[u.SeatIndex], retCorridor{
+				unit: u, rad: r, dirX: dx, dirY: dy, distHome: hd,
+			})
+		}
+	}
+
 	for i := 0; i < n; i++ {
 		u := allUnits[i]
 		if u.ExtendedStats.IsStationaryAfterDeployment || (u.IsBase && u.Speed <= 0) || u.Speed <= 0 {
 			continue
 		}
 		radA := radii[i]
+		uRet := isReturningHarvester(u)
 		var ax, ay float64
 		for j := 0; j < n; j++ {
 			if i == j {
 				continue
 			}
 			other := allUnits[j]
+			// Returning harvesters keep right-of-way over non-returning same-faction mobile ships.
+			if uRet && other.SeatIndex == u.SeatIndex && !other.IsBase && !isReturningHarvester(other) {
+				continue
+			}
 			avoidR := radA + radii[j] + softBuffer
 			dx := u.Pos.X - other.Pos.X
 			if dx >= avoidR || dx <= -avoidR {
@@ -2814,15 +3037,105 @@ func applyLocalUnitAvoidance(allUnits []*Unit) {
 			ay += (ny + nx*0.35) * weight
 		}
 		mag := math.Hypot(ax, ay)
-		if mag <= 1e-4 {
-			continue
+		if mag > 1e-4 {
+			maxNudge := u.Speed * 0.24
+			scale := math.Min(1.0, mag) * maxNudge / mag
+			u.Vel.X += ax * scale
+			u.Vel.Y += ay * scale
 		}
-		maxNudge := u.Speed * 0.24
-		scale := math.Min(1.0, mag) * maxNudge / mag
-		u.Vel.X += ax * scale
-		u.Vel.Y += ay * scale
+
+		// Active corridor yielding: non-base, non-returning friendly units step laterally out of the
+		// path of any own-faction returning harvester heading home to dock.
+		if !u.IsBase && !uRet && u.SeatIndex >= 0 && int(u.SeatIndex) < MaxSeats && len(retHarvs[u.SeatIndex]) > 0 {
+			var yx, yy float64
+			for _, rc := range retHarvs[u.SeatIndex] {
+				h := rc.unit
+				if h.ID == u.ID {
+					continue
+				}
+				corridorLen := clampFloat(190.0+rc.rad*1.5, 195.0, 320.0)
+				if rc.distHome+24.0 < corridorLen {
+					corridorLen = rc.distHome + 24.0
+				}
+				corridorW := rc.rad + radA + 46.0
+				rx := u.Pos.X - h.Pos.X
+				ry := u.Pos.Y - h.Pos.Y
+				fwd := rx*rc.dirX + ry*rc.dirY
+				if fwd < -(rc.rad+radA+24.0) || fwd > corridorLen {
+					continue
+				}
+				sideOff := rc.dirX*ry - rc.dirY*rx
+				absSide := math.Abs(sideOff)
+				if absSide >= corridorW {
+					continue
+				}
+
+				side := 1.0
+				if sideOff > 4.0 {
+					side = 1.0
+				} else if sideOff < -4.0 {
+					side = -1.0
+				} else if u.SeqID%2 == 1 {
+					side = -1.0
+				}
+				perpX := -rc.dirY * side
+				perpY := rc.dirX * side
+
+				// Flip away from arena wall if the chosen lateral side is pinned against the edge
+				if world != nil {
+					wallPad := math.Max(42.0, radA+16.0)
+					px := u.Pos.X + perpX*90.0
+					py := u.Pos.Y + perpY*90.0
+					if px < wallPad || px > world.ArenaWidth-wallPad || py < wallPad || py > world.ArenaHeight-wallPad {
+						ax2 := u.Pos.X - perpX*90.0
+						ay2 := u.Pos.Y - perpY*90.0
+						if ax2 >= wallPad && ax2 <= world.ArenaWidth-wallPad && ay2 >= wallPad && ay2 <= world.ArenaHeight-wallPad {
+							perpX = -perpX
+							perpY = -perpY
+						}
+					}
+				}
+
+				wFwd := 1.0
+				if fwd > 0 && corridorLen > 1.0 {
+					wFwd = clampFloat(1.0-0.65*(fwd/corridorLen), 0.35, 1.0)
+				}
+				wLat := clampFloat(1.0-(absSide/corridorW), 0.30, 1.0)
+				w := wFwd * wLat
+				yx += perpX * w
+				yy += perpY * w
+
+				// Add direct radial push when right next to the harvester hull so clusters split cleanly
+				if fwd < rc.rad+radA {
+					d := math.Hypot(rx, ry)
+					if d > 1e-3 {
+						yx += (rx / d) * w * 0.65
+						yy += (ry / d) * w * 0.65
+					}
+				}
+			}
+
+			ymag := math.Hypot(yx, yy)
+			if ymag > 1e-4 {
+				yieldSpd := clampFloat(math.Max(u.Speed*0.95, 1.8), 1.4, math.Min(u.Speed*1.35, 4.2))
+				vx := (yx / ymag) * yieldSpd * math.Min(1.0, ymag)
+				vy := (yy / ymag) * yieldSpd * math.Min(1.0, ymag)
+				u.Vel.X += (vx - u.Vel.X) * 0.45
+				u.Vel.Y += (vy - u.Vel.Y) * 0.45
+				// Direct small clamped step so braking/hovering ships near the flagship part immediately
+				if world != nil {
+					edgePad := math.Max(28.0, radA+4.0)
+					u.Pos.X = clampFloat(u.Pos.X+vx*0.65, edgePad, world.ArenaWidth-edgePad)
+					u.Pos.Y = clampFloat(u.Pos.Y+vy*0.65, edgePad, world.ArenaHeight-edgePad)
+				} else {
+					u.Pos.X += vx * 0.65
+					u.Pos.Y += vy * 0.65
+				}
+			}
+		}
+
 		// Keep soft avoidance within reasonable cruise envelope.
-		maxSpd := u.Speed * 1.15
+		maxSpd := u.Speed * 1.25
 		if curSpd := math.Hypot(u.Vel.X, u.Vel.Y); curSpd > maxSpd && maxSpd > 0 {
 			u.Vel.X = (u.Vel.X / curSpd) * maxSpd
 			u.Vel.Y = (u.Vel.Y / curSpd) * maxSpd

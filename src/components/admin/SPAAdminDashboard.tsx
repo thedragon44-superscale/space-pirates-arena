@@ -1524,27 +1524,13 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                         </Button>
                       </div>
 
-                      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3 text-[10px]">
-                        <ConfigFieldBox
-                          fieldId="nonSpecialtyHarvestMult"
-                          label="Off-Spec Harv Mult"
-                          labelClassName="text-emerald-300"
-                        >
-                          <Input
-                            type="number"
-                            min={0.1}
-                            max={2}
-                            step={0.05}
-                            value={rulesetDraft.tuning.nonSpecialtyHarvestMult}
-                            onChange={(e) =>
-                              patchTuning({
-                                nonSpecialtyHarvestMult: Number(e.target.value) || 0.65,
-                              })
-                            }
-                            className={numCls}
-                          />
-                        </ConfigFieldBox>
+                      <p className="text-[10px] font-mono text-emerald-300/80 bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-1.5 rounded">
+                        Global Harvester Rules (locked): harvesters strictly mine their assigned
+                        resource class only, fill to 100% cargo capacity before detaching from a
+                        node, and receive active right-of-way from friendly ships while returning.
+                      </p>
 
+                      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3 text-[10px]">
                         <ConfigFieldBox fieldId="cargoPickupRadius" label="Cargo Pickup Rad">
                           <Input
                             type="number"
@@ -1568,25 +1554,6 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                             value={rulesetDraft.tuning.cargoSeekRange}
                             onChange={(e) =>
                               patchTuning({ cargoSeekRange: Number(e.target.value) || 950 })
-                            }
-                            className={numCls}
-                          />
-                        </ConfigFieldBox>
-
-                        <ConfigFieldBox
-                          fieldId="harvesterRetreatShieldPct"
-                          label="Harv Retreat Shld%"
-                        >
-                          <Input
-                            type="number"
-                            min={0}
-                            max={0.95}
-                            step={0.05}
-                            value={rulesetDraft.tuning.harvesterRetreatShieldPct}
-                            onChange={(e) =>
-                              patchTuning({
-                                harvesterRetreatShieldPct: Number(e.target.value) || 0,
-                              })
                             }
                             className={numCls}
                           />
@@ -2018,7 +1985,7 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
 
                               <ConfigFieldBox
                                 fieldId={rowIdx === 0 ? 'res.harvesterUnitClass' : ''}
-                                label="Specialty Harvester"
+                                label="Required Harvester"
                                 className="w-40"
                               >
                                 <SharpSelect
@@ -2027,7 +1994,7 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                                   onValueChange={(val) =>
                                     patchResDraft(r, { harvesterUnitClass: val })
                                   }
-                                  ariaLabel={`${draft.displayName} Specialty Harvester`}
+                                  ariaLabel={`${draft.displayName} Required Harvester`}
                                   triggerClassName="border-cyan-400/35 text-cyan-100"
                                 />
                               </ConfigFieldBox>

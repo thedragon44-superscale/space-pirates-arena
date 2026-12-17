@@ -55,10 +55,10 @@
 ### 1.3 Simulation, Support, Cryo & AI Scaling Tuning (`tuning` JSONB)
 | Field Key | UI Label | Type / Range | Gameplay Impact |
 | :--- | :--- | :--- | :--- |
-| `nonSpecialtyHarvestMult` | Off-Spec Harv Mult | Float (`0.10–2.00`, step 0.05) | Harvest speed multiplier when a harvester mines a resource that does not match its `harvesterUnitClass` specialty (e.g., `0.65` = 65% efficiency). |
+| `nonSpecialtyHarvestMult` | Off-Spec Harv Mult *(Locked)* | Locked at `0` | Deprecated/locked to `0` by server normalization. Harvesters strictly mine only nodes matching their `harvesterUnitClass`. |
 | `cargoPickupRadius` | Cargo Pickup Rad | Number (`15–200`, step 2) | Distance in pixels at which a ship scoops up floating dropped cargo pods. |
-| `cargoSeekRange` | Cargo Seek Range | Number (`100–4000`, step 50) | Detection radius in pixels within which autonomous harvesters/ships divert to grab dropped cargo pods. |
-| `harvesterRetreatShieldPct` | Harv Retreat Shld% | Float (`0.00–0.95`, step 0.05) | Shield ratio threshold below which harvesters abort mining and retreat toward their Command Base (`0` disables early retreat). |
+| `cargoSeekRange` | Cargo Seek Range | Number (`100–4000`, step 50) | Detection radius in pixels within which seeking/idle harvesters divert to grab dropped cargo pods (does not interrupt active mining). |
+| `harvesterRetreatShieldPct` | Harv Retreat Shld% *(Locked)* | Locked at `0` | Deprecated/locked to `0` by server normalization. Harvesters fill to 100% `cargoCapacity` before detaching from a node. |
 | `rallyAuraRegenPerSec` | Ship Rally Shld/s | Number (`0–200`) | Bonus shield regeneration per second granted to friendly ships inside a Command Ship's `rallyAuraRadius`. |
 | `baseRallyRegenPerSec` | Base Rally Shld/s | Number (`0–200`) | Bonus shield regeneration per second granted to friendly ships inside their Command Base's `rallyAuraRadius`. |
 | `repairSupplyMax` | Repair Supply Max | Number (`50–5000`, step 50) | Total healing pool carried by an Aegis Repair ship before it must return to base to resupply. |
@@ -89,7 +89,7 @@ Configures the 5-tier dollar resource hierarchy mined from drifting celestial ob
 | `yieldPerSec` | Yield/s | Integer (`≥ 1`) | Base extraction rate in units per second before harvester and specialty multipliers are applied. |
 | `maxCargoValue` | Max Cargo ($) | Integer (`≥ 10`, step 10) | Maximum dollar value of this resource that can be extracted/packed per full cargo load. |
 | `spawnWeight` | Spawn Wt | Integer (`1–500`) | Relative probability weight when the arena rolls which resource type spawns on an eligible celestial object. |
-| `harvesterUnitClass` | Specialty Harvester | Harvester Unit Selector | Designates which harvester hull mines this resource at 100% speed; all other harvesters suffer `nonSpecialtyHarvestMult`. |
+| `harvesterUnitClass` | Required Harvester | Harvester Unit Selector | Designates the only harvester hull allowed to mine this resource node; all other harvester classes ignore it. |
 | `allowedObjectTypes` | Allowed Celestial Archetypes | Multi-toggle (`EnvObjectType[]`) | Restricts which celestial object types (asteroids, nebulae, etc.) are allowed to host this resource tier. |
 
 ---

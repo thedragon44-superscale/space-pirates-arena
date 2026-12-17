@@ -432,12 +432,8 @@ func TestHarvesterSpecialtyAndNonSpecialtyFallback(t *testing.T) {
 	if barge.CargoHeld <= 0 {
 		t.Fatalf("expected mining_barge to harvest ore from asteroid_belt, got CargoHeld=%d state=%s", barge.CargoHeld, barge.AIState)
 	}
-	if grav.CargoHeld <= 0 {
-		t.Fatalf("expected grav_extractor to fall back to non-specialty ore node instead of PATROL, got CargoHeld=%d state=%s", grav.CargoHeld, grav.AIState)
-	}
-	// Non-specialty harvester should collect noticeably less than specialty harvester (0.65x multiplier)
-	if grav.CargoHeld >= barge.CargoHeld {
-		t.Fatalf("expected non-specialty grav_extractor (%d) to harvest slower than specialty mining_barge (%d)", grav.CargoHeld, barge.CargoHeld)
+	if grav.CargoHeld != 0 || grav.AIState != "PATROL" {
+		t.Fatalf("expected grav_extractor to refuse non-specialty ore node and PATROL, got CargoHeld=%d state=%s", grav.CargoHeld, grav.AIState)
 	}
 }
 
@@ -2270,6 +2266,158 @@ func TestIdleEmptyRoomAutoReaper(t *testing.T) {
 	roomsMu.Unlock()
 	if stillRegistered {
 		t.Fatal("expected reaped room to be removed from activeRooms registry")
+	}
+}
+
+func TestHarvesterFillsToCapacityWithoutEarlyDetach(t *testing.T) {
+	cfg := testConfig()
+	cfg.Ruleset.Tuning.HarvesterRetreatShieldPct = 0.85 // even if legacy tuning is high, global rule ignores it
+	cfg.Resources = map[string]models.SPAResource{
+		"ore": {
+			ResourceKey: "ore", EnumCode: 1, DisplayName: "Raw Ore", Tier: "common",
+			HarvesterUnitClass: "mining_barge", YieldPerSec: 120, SpawnWeight: 50,
+		},
+	}
+
+	r := NewArenaRoom("harv-full-fill", "pve", cfg)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.configureAISeatWithCharacterLocked(0, "", 0, 0)
+	r.configureAISeatWithCharacterLocked(1, "", 0, 0)
+	r.startMatchLocked()
+
+	r.world.Env.Objects = []*envphysics.ActiveEnvObject{
+		{
+			ID: 9401, IsPermanent: true, ObjectType: "asteroid_cluster", Center: envphysics.Vec2{X: 900, Y: 900}, BoundingRadius: 60,
+			Components: []*envphysics.EnvComponent{
+				{ID: 9402, ObjectID: 9401, Kind: "resource_node", Pos: envphysics.Vec2{X: 900, Y: 900}, Radius: 24, IsNode: true, ResourceKey: "ore", ResourceEnumCode: 1},
+			},
+		},
+	}
+
+	harv := r.spawnUnitLocked(0, "mining_barge", Vec2{X: 950, Y: 900}, 0, 0, false, "", "", 0)
+	harv.CargoHeld = 100 // ~45% full (out of 220)
+	harv.AIState = "HARVEST"
+	harv.TargetNodeID = 9402
+	harv.TargetClusterID = 9401
+	harv.Shields = NewUniformVitals(10) // critically low shields (< 0.85)
+	harv.LastAttackedTick = r.tick
+	// Drop a tempting cargo pod nearby while actively harvesting
+	r.world.SpawnCargoDrop(Vec2{X: 1120, Y: 900}, 80, "ore", SpacePiratesArena.ResourceTypeOre, 1, 600)
+
+	// Must stay attached in HARVEST until CargoHeld reaches full CargoCapacity (220)
+	for step := 0; step < 40; step++ {
+		r.tick++
+		harv.LastAttackedTick = r.tick
+		StepAI(r.units, &r.seats, r.world, nil, r.config.Ruleset, r.config.Resources, r.tick, nil)
+		if harv.CargoHeld < harv.CargoCapacity && harv.AIState != "HARVEST" {
+			t.Fatalf("harvester detached early at step=%d cargo=%d/%d state=%s", step, harv.CargoHeld, harv.CargoCapacity, harv.AIState)
+		}
+	}
+
+	// Continue stepping until full -> must transition cleanly to RETURN at 220/220
+	for step := 0; step < 300 && harv.AIState != "RETURN"; step++ {
+		r.tick++
+		StepAI(r.units, &r.seats, r.world, nil, r.config.Ruleset, r.config.Resources, r.tick, nil)
+	}
+	if harv.AIState != "RETURN" || harv.CargoHeld != harv.CargoCapacity {
+		t.Fatalf("expected harvester to fill to %d and switch to RETURN, got cargo=%d state=%s", harv.CargoCapacity, harv.CargoHeld, harv.AIState)
+	}
+}
+
+func TestFriendlyUnitsYieldCorridorToReturningHarvester(t *testing.T) {
+	cfg := testConfig()
+	r := NewArenaRoom("harv-yield-room", "pve", cfg)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.world.Env.Objects = nil
+	r.configureAISeatWithCharacterLocked(0, "", 0, 0)
+	r.configureAISeatWithCharacterLocked(1, "", 0, 0)
+	r.startMatchLocked()
+
+	base0 := r.units[r.seats[0].BaseUnitID]
+	base0.Pos = Vec2{X: 400, Y: 900}
+
+	// Returning harvester approaching base0 from the east along Y=900
+	harv := r.spawnUnitLocked(0, "mining_barge", Vec2{X: 820, Y: 900}, 0, 0, false, "", "", 0)
+	harv.CargoHeld = harv.CargoCapacity
+	harv.AIState = "RETURN"
+	harv.Angle = math.Pi
+
+	// Park a dense wall of heavy friendly ships directly between harvester and base0
+	blockers := []*Unit{
+		r.spawnUnitLocked(0, "torpedo_bomber", Vec2{X: 620, Y: 900}, 0, 0, false, "", "skirmish_seek", 0),
+		r.spawnUnitLocked(0, "torpedo_bomber", Vec2{X: 620, Y: 840}, 0, 0, false, "", "skirmish_seek", 0),
+		r.spawnUnitLocked(0, "torpedo_bomber", Vec2{X: 620, Y: 960}, 0, 0, false, "", "skirmish_seek", 0),
+		r.spawnUnitLocked(0, "torpedo_bomber", Vec2{X: 540, Y: 900}, 0, 0, false, "", "skirmish_seek", 0),
+	}
+	// Remove enemy base so blockers have no target and would otherwise just sit/cluster
+	delete(r.units, r.seats[1].BaseUnitID)
+
+	delivered := false
+	for step := 0; step < 260; step++ {
+		r.tick++
+		for _, b := range blockers {
+			// Simulate braking/hovering combat ships parked near flagship
+			b.Vel = Vec2{}
+		}
+		StepAI(r.units, &r.seats, r.world, nil, r.config.Ruleset, r.config.Resources, r.tick, func(seatIdx int8, amount int32, stolen bool, resType SpacePiratesArena.ResourceType, pos Vec2) {
+			if seatIdx == 0 && amount >= harv.CargoCapacity {
+				delivered = true
+			}
+		})
+		r.resolveSeparationLocked()
+		if delivered || harv.CargoHeld == 0 {
+			delivered = true
+			break
+		}
+	}
+	if !delivered {
+		t.Fatalf("expected returning harvester to pass through yielding friendly cluster and deliver, stalled at pos=%+v (base=%+v)", harv.Pos, base0.Pos)
+	}
+}
+
+func TestRaidHarvestersInterdictBetweenHarvesterAndEnemyBase(t *testing.T) {
+	cfg := testConfig()
+	r := NewArenaRoom("raid-interdict-room", "pve", cfg)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.world.Env.Objects = nil
+	r.configureAISeatWithCharacterLocked(0, "", 0, 0)
+	r.configureAISeatWithCharacterLocked(1, "", 0, 0)
+	r.startMatchLocked()
+
+	enemyBase := r.units[r.seats[1].BaseUnitID]
+	enemyBase.Pos = Vec2{X: 2000, Y: 900}
+
+	// Enemy harvester sits west of its base at X=1400, Y=900
+	enemyHarv := r.spawnUnitLocked(1, "mining_barge", Vec2{X: 1400, Y: 900}, 0, 0, false, "", "", 0)
+	enemyHarv.CargoHeld = 120
+	enemyHarv.AIState = "RETURN"
+	enemyHarv.ShieldBase = 50000
+	enemyHarv.Shields = NewUniformVitals(50000)
+
+	// Raider spawns behind the enemy harvester (west at X=1150, Y=860) and must maneuver
+	// between enemyHarv (X=1400) and enemyBase (X=2000)
+	raider := r.spawnUnitLocked(0, "viper_interceptor", Vec2{X: 1150, Y: 860}, 55, 0, true, "wedge", "raid_harvesters", 0)
+	raider.CachedTargetID = enemyHarv.ID
+	raider.NextTargetEvalTick = 999999
+
+	for step := 0; step < 180; step++ {
+		r.tick++
+		enemyHarv.Pos = Vec2{X: 1400, Y: 900} // hold steady during interdiction positioning check
+		enemyHarv.Vel = Vec2{X: 1.5, Y: 0}
+		enemyHarv.AIState = "RETURN"
+		StepAI(r.units, &r.seats, r.world, nil, r.config.Ruleset, r.config.Resources, r.tick, nil)
+		r.resolveSeparationLocked()
+	}
+
+	if raider.Pos.X <= enemyHarv.Pos.X+20 || raider.Pos.X >= enemyBase.Pos.X-20 {
+		t.Fatalf("expected raid_harvesters unit to position between enemy harvester (X=%.1f) and enemy base (X=%.1f), got pos=%+v state=%s",
+			enemyHarv.Pos.X, enemyBase.Pos.X, raider.Pos, raider.AIState)
+	}
+	if math.Abs(raider.Pos.Y-900) > 120 {
+		t.Fatalf("expected raid_harvesters unit aligned along the return lane (Y≈900), got pos=%+v", raider.Pos)
 	}
 }
 

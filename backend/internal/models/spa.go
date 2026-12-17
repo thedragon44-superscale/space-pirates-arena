@@ -30,10 +30,10 @@ type SPATuningConfig struct {
 
 func DefaultSPATuningConfig() SPATuningConfig {
 	return SPATuningConfig{
-		NonSpecialtyHarvestMult:   0.65,
+		NonSpecialtyHarvestMult:   0,
 		CargoPickupRadius:         52.0,
 		CargoSeekRange:            950.0,
-		HarvesterRetreatShieldPct: 0.25,
+		HarvesterRetreatShieldPct: 0,
 		RallyAuraRegenPerSec:      15.0,
 		BaseRallyRegenPerSec:      27.0,
 		RepairSupplyMax:           600.0,
@@ -53,21 +53,14 @@ func DefaultSPATuningConfig() SPATuningConfig {
 
 func NormalizeSPATuningConfig(t SPATuningConfig) SPATuningConfig {
 	def := DefaultSPATuningConfig()
-	if t.NonSpecialtyHarvestMult <= 0 {
-		t.NonSpecialtyHarvestMult = def.NonSpecialtyHarvestMult
-	} else if t.NonSpecialtyHarvestMult > 2.0 {
-		t.NonSpecialtyHarvestMult = 2.0
-	}
+	// Global harvester rules: strict specialty-only harvesting and full-cargo commitment before detaching.
+	t.NonSpecialtyHarvestMult = 0
+	t.HarvesterRetreatShieldPct = 0
 	if t.CargoPickupRadius <= 0 {
 		t.CargoPickupRadius = def.CargoPickupRadius
 	}
 	if t.CargoSeekRange <= 0 {
 		t.CargoSeekRange = def.CargoSeekRange
-	}
-	if t.HarvesterRetreatShieldPct < 0 {
-		t.HarvesterRetreatShieldPct = 0
-	} else if t.HarvesterRetreatShieldPct > 0.95 {
-		t.HarvesterRetreatShieldPct = 0.95
 	}
 	if t.RallyAuraRegenPerSec < 0 {
 		t.RallyAuraRegenPerSec = 0

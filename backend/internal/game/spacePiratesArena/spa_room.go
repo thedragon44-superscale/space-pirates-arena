@@ -2529,18 +2529,51 @@ func (r *ArenaRoom) resolveSeparationLocked() {
 				if pen > maxPen {
 					maxPen = pen
 				}
+
+				// Same-faction right-of-way: returning harvesters displace 90% of overlap onto
+				// mobile non-base, non-returning friendly ships so clusters never pin a harvester.
+				effImA, effImB := imA, imB
+				var lateralTarget *Unit
+				var lateralHarv *Unit
+				if a.SeatIndex == b.SeatIndex && imA > 0 && imB > 0 {
+					aRet := isReturningHarvester(a)
+					bRet := isReturningHarvester(b)
+					if aRet && !bRet && !b.IsBase {
+						effImA = imSum * 0.10
+						effImB = imSum * 0.90
+						lateralTarget = b
+						lateralHarv = a
+					} else if bRet && !aRet && !a.IsBase {
+						effImB = imSum * 0.10
+						effImA = imSum * 0.90
+						lateralTarget = a
+						lateralHarv = b
+					}
+				}
+
 				corr := pen / imSum
-				if imA > 0 {
-					shift := corr * imA
+				if effImA > 0 {
+					shift := corr * effImA
 					a.Pos.X -= nx * shift
 					a.Pos.Y -= ny * shift
 					moved[i] = true
 				}
-				if imB > 0 {
-					shift := corr * imB
+				if effImB > 0 {
+					shift := corr * effImB
 					b.Pos.X += nx * shift
 					b.Pos.Y += ny * shift
 					moved[j] = true
+				}
+				if lateralTarget != nil && lateralHarv != nil {
+					hx, hy := math.Cos(lateralHarv.Angle), math.Sin(lateralHarv.Angle)
+					cross := hx*(lateralTarget.Pos.Y-lateralHarv.Pos.Y) - hy*(lateralTarget.Pos.X-lateralHarv.Pos.X)
+					side := 1.0
+					if cross < -1e-3 || (math.Abs(cross) <= 1e-3 && lateralTarget.SeqID%2 == 1) {
+						side = -1.0
+					}
+					slide := pen * 0.35
+					lateralTarget.Pos.X += -hy * side * slide
+					lateralTarget.Pos.Y += hx * side * slide
 				}
 
 				// Cancel closing normal velocity so contacting units slide smoothly without jitter.
@@ -2549,13 +2582,13 @@ func (r *ArenaRoom) resolveSeparationLocked() {
 				vn := rvx*nx + rvy*ny
 				if vn < 0 {
 					imp := -vn / imSum
-					if imA > 0 {
-						a.Vel.X -= nx * imp * imA
-						a.Vel.Y -= ny * imp * imA
+					if effImA > 0 {
+						a.Vel.X -= nx * imp * effImA
+						a.Vel.Y -= ny * imp * effImA
 					}
-					if imB > 0 {
-						b.Vel.X += nx * imp * imB
-						b.Vel.Y += ny * imp * imB
+					if effImB > 0 {
+						b.Vel.X += nx * imp * effImB
+						b.Vel.Y += ny * imp * effImB
 					}
 				}
 			}

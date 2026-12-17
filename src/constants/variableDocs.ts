@@ -398,14 +398,14 @@ export const SPA_CONFIG_DOCS: readonly VariableDoc[] = [
   {
     id: 'nonSpecialtyHarvestMult',
     key: 'nonSpecialtyHarvestMult',
-    label: 'Off-Spec Harv Mult',
+    label: 'Off-Spec Harv Mult (Locked)',
     tab: 'rulesets',
     tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
     section: '1.3 Simulation, Support, Cryo & AI Tuning',
-    range: 'Float (0.10–2.00, step 0.05)',
+    range: 'Locked at 0 (global rule)',
     impact:
-      'Harvest speed multiplier when a harvester mines a resource that does not match its harvesterUnitClass specialty (e.g., 0.65 = 65% efficiency).',
-    keywords: ['mining', 'harvester', 'penalty'],
+      'Deprecated/locked to 0. Harvesters globally mine only resource nodes matching their assigned harvesterUnitClass.',
+    keywords: ['mining', 'harvester', 'specialty'],
   },
   {
     id: 'cargoPickupRadius',
@@ -426,18 +426,18 @@ export const SPA_CONFIG_DOCS: readonly VariableDoc[] = [
     section: '1.3 Simulation, Support, Cryo & AI Tuning',
     range: 'Number (100–4000, step 50)',
     impact:
-      'Detection radius in pixels within which autonomous harvesters/ships divert to grab dropped cargo pods.',
+      'Detection radius in pixels within which seeking/idle harvesters divert to grab dropped cargo pods (never interrupts an active node harvest).',
   },
   {
     id: 'harvesterRetreatShieldPct',
     key: 'harvesterRetreatShieldPct',
-    label: 'Harv Retreat Shld%',
+    label: 'Harv Retreat Shld% (Locked)',
     tab: 'rulesets',
     tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
     section: '1.3 Simulation, Support, Cryo & AI Tuning',
-    range: 'Float (0.00–0.95, step 0.05)',
+    range: 'Locked at 0 (global rule)',
     impact:
-      'Shield ratio threshold below which harvesters abort mining and retreat toward their Command Base (0 disables early retreat).',
+      'Deprecated/locked to 0. Harvesters globally commit to filling 100% of cargoCapacity before detaching from an active resource node.',
   },
   {
     id: 'rallyAuraRegenPerSec',
@@ -674,13 +674,13 @@ export const SPA_CONFIG_DOCS: readonly VariableDoc[] = [
   {
     id: 'res.harvesterUnitClass',
     key: 'harvesterUnitClass',
-    label: 'Specialty Harvester',
+    label: 'Required Harvester',
     tab: 'resources',
     tabLabel: ADMIN_CONFIG_TAB_LABELS.resources,
     section: '2.0 Dollar Resource Tiers',
     range: 'Harvester Unit Selector',
     impact:
-      'Designates which harvester hull mines this resource at 100% speed; all other harvesters suffer nonSpecialtyHarvestMult.',
+      'Designates the ONLY harvester hull allowed to mine this resource node. Other harvester classes strictly ignore it.',
   },
   {
     id: 'res.allowedObjectTypes',

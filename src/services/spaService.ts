@@ -52,10 +52,10 @@ export interface SPATuningConfig {
 
 export function defaultSPATuningConfig(): SPATuningConfig {
   return {
-    nonSpecialtyHarvestMult: 0.65,
+    nonSpecialtyHarvestMult: 0,
     cargoPickupRadius: 52,
     cargoSeekRange: 950,
-    harvesterRetreatShieldPct: 0.25,
+    harvesterRetreatShieldPct: 0,
     rallyAuraRegenPerSec: 15,
     baseRallyRegenPerSec: 27,
     repairSupplyMax: 600,
@@ -742,12 +742,12 @@ export const SPA_AI_BEHAVIORS: SPAAIBehaviorOption[] = [
   {
     value: 'harvester_hunter',
     label: 'Harvester Hunter',
-    summary: 'Prioritize rival harvesters and cargo interception across the arena.',
+    summary: 'Interdict rival harvesters by positioning between them and their flagship/base.',
   },
   {
     value: 'raid_harvesters',
     label: 'Raid Harvesters',
-    summary: 'Aggressive economy-raiding protocol targeting rival harvesters.',
+    summary: 'Cut off rival harvesters by moving between them and their flagship/base while firing.',
   },
   {
     value: 'escort_harvesters',
