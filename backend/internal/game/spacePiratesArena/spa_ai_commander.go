@@ -235,6 +235,38 @@ func (r *ArenaRoom) squadHasHarvester(sq models.SPASquadComp) bool {
 	return false
 }
 
+// activeResourceNodeHarvesterClasses returns the set of harvester unit classes that match
+// at least one currently in-bounds resource node in the arena. Returns nil when no resource
+// definitions are loaded (e.g. minimal unit tests without a resource table).
+func (r *ArenaRoom) activeResourceNodeHarvesterClasses() map[string]bool {
+	if len(r.config.Resources) == 0 || r.world == nil {
+		return nil
+	}
+	classes := make(map[string]bool, len(r.config.Resources))
+	r.world.ForEachInBoundsResourceNode(func(node AsteroidNode) {
+		if resCfg, ok := r.config.Resources[node.ResourceKey]; ok && resCfg.HarvesterUnitClass != "" {
+			classes[resCfg.HarvesterUnitClass] = true
+		}
+	})
+	return classes
+}
+
+// squadHarvestersMatchActiveNodes returns true when every harvester unit inside sq matches
+// an active in-bounds resource node class (non-harvester squads always return true).
+func (r *ArenaRoom) squadHarvestersMatchActiveNodes(sq models.SPASquadComp, activeClasses map[string]bool) bool {
+	if activeClasses == nil {
+		return true
+	}
+	for _, cls := range sq.Units {
+		if cfg, ok := r.config.Units[cls]; ok && cfg.IsEnabled && cfg.IsHarvester {
+			if !activeClasses[cls] {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 func (r *ArenaRoom) findSeatSquadByID(seat *Seat, squadID int) (models.SPASquadComp, bool) {
 	if squadID < 1 || squadID > 8 {
 		return models.SPASquadComp{}, false
@@ -280,6 +312,7 @@ func (r *ArenaRoom) tryDeployExplicitSquad(
 	profile models.AIDeployProfile,
 	activeShips, capLimit int,
 	reserve int32,
+	activeHarvClasses map[string]bool,
 ) bool {
 	if squadID < 1 || squadID > 8 {
 		return false
@@ -293,21 +326,26 @@ func (r *ArenaRoom) tryDeployExplicitSquad(
 	if !ok {
 		return false
 	}
+	if !r.squadHarvestersMatchActiveNodes(sq, activeHarvClasses) {
+		return false
+	}
 	if !r.isSquadReadyForAI(seat, sq, activeShips, capLimit, spendable) {
 		return false
 	}
 	return r.deployAISquadLocked(seatIdx, sq, profile)
 }
 
-// tryDeployEconomySquad deploys a harvester-bearing squad (explicit EconomySquadID first, else best harvester squad).
+// tryDeployEconomySquad deploys a harvester-bearing squad whose harvesters match active in-bounds
+// resource nodes (explicit EconomySquadID first, else best matching harvester squad).
 func (r *ArenaRoom) tryDeployEconomySquad(
 	seatIdx int8,
 	profile models.AIDeployProfile,
 	activeShips, capLimit int,
 	reserve int32,
+	activeHarvClasses map[string]bool,
 ) bool {
 	if profile.EconomySquadID > 0 {
-		if r.tryDeployExplicitSquad(seatIdx, profile.EconomySquadID, profile, activeShips, capLimit, reserve) {
+		if r.tryDeployExplicitSquad(seatIdx, profile.EconomySquadID, profile, activeShips, capLimit, reserve, activeHarvClasses) {
 			return true
 		}
 	}
@@ -325,6 +363,9 @@ func (r *ArenaRoom) tryDeployEconomySquad(
 	for i := range seat.Loadout.Squads {
 		sq := seat.Loadout.Squads[i]
 		if !r.squadHasHarvester(sq) {
+			continue
+		}
+		if !r.squadHarvestersMatchActiveNodes(sq, activeHarvClasses) {
 			continue
 		}
 		if !r.isSquadReadyForAI(seat, sq, activeShips, capLimit, spendable) {
@@ -431,16 +472,16 @@ func (r *ArenaRoom) decideAIDeploy(seatIdx int8, profile models.AIDeployProfile)
 		}
 	}
 
-	// 4. Urgent Base Defense override (ignores emergency reserve & FleetCapTargetPct, uses full maxShips)
+	// 4. Urgent Base Defense override (ignores emergency reserve, FleetCapTargetPct, and node filter; uses full maxShips)
 	if baseUnderAttack {
-		if r.tryDeployExplicitSquad(seatIdx, profile.DefenseSquadID, profile, activeShips, maxShips, 0) {
+		if r.tryDeployExplicitSquad(seatIdx, profile.DefenseSquadID, profile, activeShips, maxShips, 0, nil) {
 			return
 		}
-		r.tryDeploySquadByProfile(seatIdx, profile, "escort_harvesters", "skirmish_seek", 0, activeShips, maxShips, false)
+		r.tryDeploySquadByProfile(seatIdx, profile, "escort_harvesters", "skirmish_seek", 0, activeShips, maxShips, false, nil)
 		return
 	}
 
-	// 5. Scripted Opening Build Sequence (ordered first 1..6 squad deploys)
+	// 5. Scripted Opening Build Sequence (ordered first 1..6 squad deploys — always respected as authored)
 	if inOpening && seat.AIOpeningIndex < len(profile.OpeningSequence) {
 		wantedID := profile.OpeningSequence[seat.AIOpeningIndex]
 		sq, exists := r.findSeatSquadByID(seat, wantedID)
@@ -458,13 +499,17 @@ func (r *ArenaRoom) decideAIDeploy(seatIdx int8, profile models.AIDeployProfile)
 		}
 	}
 
-	// 6. Minimum Harvester Guardrail (may dip into emergency reserve via harvester-bearing squads)
+	// Outside an active scripted opening sequence, only deploy harvesters matching currently
+	// present in-bounds resource nodes so unmatched harvesters do not waste unit cap.
+	activeHarvClasses := r.activeResourceNodeHarvesterClasses()
+
+	// 6. Minimum Harvester Guardrail (may dip into emergency reserve via matching harvester-bearing squads)
 	minHarv := profile.MinHarvesters
 	if inOpening && profile.OpeningDoctrine == "eco_boom" {
 		minHarv = profile.MaxHarvesters
 	}
 	if activeHarvesters < minHarv {
-		if r.tryDeployEconomySquad(seatIdx, profile, activeShips, targetMaxShips, 0) {
+		if r.tryDeployEconomySquad(seatIdx, profile, activeShips, targetMaxShips, 0, activeHarvClasses) {
 			return
 		}
 	}
@@ -473,15 +518,15 @@ func (r *ArenaRoom) decideAIDeploy(seatIdx int8, profile models.AIDeployProfile)
 	if inOpening {
 		switch profile.OpeningDoctrine {
 		case "early_raider":
-			if r.tryDeployExplicitSquad(seatIdx, profile.RaidSquadID, profile, activeShips, targetMaxShips, 0) {
+			if r.tryDeployExplicitSquad(seatIdx, profile.RaidSquadID, profile, activeShips, targetMaxShips, 0, activeHarvClasses) {
 				return
 			}
-			if r.tryDeploySquadByProfile(seatIdx, profile, "raid_harvesters", "skirmish_seek", 0, activeShips, targetMaxShips, activeHarvesters >= profile.MaxHarvesters) {
+			if r.tryDeploySquadByProfile(seatIdx, profile, "raid_harvesters", "skirmish_seek", 0, activeShips, targetMaxShips, activeHarvesters >= profile.MaxHarvesters, activeHarvClasses) {
 				return
 			}
 		case "eco_boom":
 			if activeHarvesters < profile.MaxHarvesters {
-				if r.tryDeployEconomySquad(seatIdx, profile, activeShips, targetMaxShips, 0) {
+				if r.tryDeployEconomySquad(seatIdx, profile, activeShips, targetMaxShips, 0, activeHarvClasses) {
 					return
 				}
 			}
@@ -494,20 +539,20 @@ func (r *ArenaRoom) decideAIDeploy(seatIdx int8, profile models.AIDeployProfile)
 		reserve = reserve / 2
 	}
 	if rivalNearVictory {
-		if r.tryDeployExplicitSquad(seatIdx, profile.RaidSquadID, profile, activeShips, maxShips, 0) {
+		if r.tryDeployExplicitSquad(seatIdx, profile.RaidSquadID, profile, activeShips, maxShips, 0, activeHarvClasses) {
 			return
 		}
-		if r.tryDeployExplicitSquad(seatIdx, profile.SiegeSquadID, profile, activeShips, maxShips, 0) {
+		if r.tryDeployExplicitSquad(seatIdx, profile.SiegeSquadID, profile, activeShips, maxShips, 0, activeHarvClasses) {
 			return
 		}
-		if r.tryDeploySquadByProfile(seatIdx, profile, "raid_harvesters", "assault_base", 0, activeShips, maxShips, activeHarvesters >= profile.MaxHarvesters) {
+		if r.tryDeploySquadByProfile(seatIdx, profile, "raid_harvesters", "assault_base", 0, activeShips, maxShips, activeHarvesters >= profile.MaxHarvesters, activeHarvClasses) {
 			return
 		}
 	}
 
-	// 9. Scale Economy up to MaxHarvesters when above reserve
+	// 9. Scale Economy up to MaxHarvesters when above reserve (only matching resource nodes)
 	if activeHarvesters < profile.MaxHarvesters && seat.ResourceCurrent > reserve {
-		if r.tryDeployEconomySquad(seatIdx, profile, activeShips, targetMaxShips, reserve) {
+		if r.tryDeployEconomySquad(seatIdx, profile, activeShips, targetMaxShips, reserve, activeHarvClasses) {
 			return
 		}
 	}
@@ -532,12 +577,12 @@ func (r *ArenaRoom) decideAIDeploy(seatIdx int8, profile models.AIDeployProfile)
 	if activeShips < 8 {
 		prefDoc, fallDoc = "raid_harvesters", "escort_harvesters"
 	} else if profile.SiegeSquadID > 0 && profile.SquadRotation == "situational" && activeShips >= 12 {
-		if r.tryDeployExplicitSquad(seatIdx, profile.SiegeSquadID, profile, activeShips, targetMaxShips, reserve) {
+		if r.tryDeployExplicitSquad(seatIdx, profile.SiegeSquadID, profile, activeShips, targetMaxShips, reserve, activeHarvClasses) {
 			return
 		}
 	}
 
-	r.tryDeploySquadByProfile(seatIdx, profile, prefDoc, fallDoc, reserve, activeShips, targetMaxShips, skipHarvesterSquads)
+	r.tryDeploySquadByProfile(seatIdx, profile, prefDoc, fallDoc, reserve, activeShips, targetMaxShips, skipHarvesterSquads, activeHarvClasses)
 }
 
 func (r *ArenaRoom) tryDeploySquadByProfile(
@@ -547,6 +592,7 @@ func (r *ArenaRoom) tryDeploySquadByProfile(
 	reserve int32,
 	activeShips, capLimit int,
 	preferNonHarvester bool,
+	activeHarvClasses map[string]bool,
 ) bool {
 	seat := &r.seats[seatIdx]
 	if len(seat.Loadout.Squads) == 0 {
@@ -565,6 +611,9 @@ func (r *ArenaRoom) tryDeploySquadByProfile(
 			return false
 		}
 		if !allowHarvester && r.squadHasHarvester(sq) {
+			return false
+		}
+		if !r.squadHarvestersMatchActiveNodes(sq, activeHarvClasses) {
 			return false
 		}
 		return r.isSquadReadyForAI(seat, sq, activeShips, capLimit, spendable)

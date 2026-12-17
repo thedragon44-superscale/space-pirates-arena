@@ -2421,6 +2421,115 @@ func TestRaidHarvestersInterdictBetweenHarvesterAndEnemyBase(t *testing.T) {
 	}
 }
 
+func TestAICommanderOnlyDeploysMatchingHarvestersOutsideOpeningSequence(t *testing.T) {
+	cfg := testConfig()
+	cfg.Units["grav_extractor"] = models.SPAUnitConfig{
+		UnitClass: "grav_extractor", WeightClass: 2, ResourceCost: 110, IsHarvester: true,
+		CargoCapacity: 220, HarvestRatePerSec: 32,
+		AIBehavior: "harvester_gather_return", ProjType: "laser",
+		ShieldBase: 165, HullBase: 200, Speed: 2.15, TurnRate: 0.085, MaxCooldown: 60, IsEnabled: true,
+	}
+	cfg.Resources = map[string]models.SPAResource{
+		"ore": {
+			ResourceKey: "ore", EnumCode: 1, DisplayName: "Raw Ore", Tier: "common",
+			HarvesterUnitClass: "mining_barge", YieldPerSec: 32, SpawnWeight: 50,
+		},
+		"graviton_core": {
+			ResourceKey: "graviton_core", EnumCode: 5, DisplayName: "Graviton Core", Tier: "rare",
+			HarvesterUnitClass: "grav_extractor", YieldPerSec: 44, SpawnWeight: 15,
+		},
+	}
+
+	r := NewArenaRoom("ai-node-harv-room", "pve", cfg)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.configureAISeatWithCharacterLocked(0, "", 0, 0)
+	r.configureAISeatWithCharacterLocked(1, "", 0, 0)
+	r.startMatchLocked()
+
+	// Only a grav_extractor squad and a viper combat squad are configured; NO graviton_core node exists (only ore)
+	r.world.Env.Objects = []*envphysics.ActiveEnvObject{
+		{
+			ID: 9601, IsPermanent: true, ObjectType: "asteroid_cluster", Center: envphysics.Vec2{X: 1000, Y: 1000}, BoundingRadius: 60,
+			Components: []*envphysics.EnvComponent{
+				{ID: 9602, ObjectID: 9601, Kind: "resource_node", Pos: envphysics.Vec2{X: 1000, Y: 1000}, Radius: 24, IsNode: true, ResourceKey: "ore", ResourceEnumCode: 1},
+			},
+		},
+	}
+
+	seat := &r.seats[0]
+	seat.ResourceCurrent = 2000
+	seat.Loadout.Squads = []models.SPASquadComp{
+		{ID: 1, Name: "Grav Rig", Formation: "guard", Doctrine: "escort_harvesters", Units: []string{"grav_extractor"}},
+		{ID: 2, Name: "Ore Barge", Formation: "guard", Doctrine: "escort_harvesters", Units: []string{"mining_barge"}},
+		{ID: 3, Name: "Viper Wing", Formation: "wedge", Doctrine: "raid_harvesters", Units: []string{"viper_interceptor"}},
+	}
+
+	// 1. No opening sequence: EconomySquadID=1 (grav_extractor) must be skipped because only ore exists; deploys mining_barge instead
+	prof := models.DefaultAIDeployProfile()
+	prof.OpeningSequence = nil
+	prof.EconomySquadID = 1
+	prof.MinHarvesters = 2
+	prof.MaxHarvesters = 3
+	prof.EmergencyReserveDollars = 0
+	prof.SquadWeights = [8]int{10, 10, 10}
+	r.decideAIDeploy(0, prof)
+	for _, u := range r.units {
+		if u.SeatIndex == 0 && u.UnitType == "grav_extractor" {
+			t.Fatal("AI must not deploy grav_extractor when no graviton_core node is present")
+		}
+	}
+	_, harvs := r.countSeatUnits(0)
+	if harvs != 1 {
+		t.Fatalf("expected AI to deploy matching mining_barge squad instead, got harvs=%d", harvs)
+	}
+
+	// 2. Remove all resource nodes: AI must skip both harvester squads and fall through to combat squad
+	r.world.Env.Objects = nil
+	seat.DeployCooldown = 0
+	r.decideAIDeploy(0, prof)
+	_, harvsAfter := r.countSeatUnits(0)
+	if harvsAfter != 1 {
+		t.Fatalf("expected AI to skip all harvester squads when zero nodes exist, got harvs=%d", harvsAfter)
+	}
+	vipers := 0
+	for _, u := range r.units {
+		if u.SeatIndex == 0 && u.UnitType == "viper_interceptor" {
+			vipers++
+		}
+	}
+	if vipers != 1 {
+		t.Fatalf("expected AI to fall through to deploying viper_interceptor combat squad, got vipers=%d", vipers)
+	}
+
+	// 3. Scripted opening sequence still deploys Squad 1 (grav_extractor) while active, then enforces filter after finishing
+	prof.OpeningSequence = []int{1}
+	seat.AIOpeningIndex = 0
+	seat.DeployCooldown = 0
+	r.decideAIDeploy(0, prof)
+	gravs := 0
+	for _, u := range r.units {
+		if u.SeatIndex == 0 && u.UnitType == "grav_extractor" {
+			gravs++
+		}
+	}
+	if gravs != 1 || seat.AIOpeningIndex != 1 {
+		t.Fatalf("expected scripted opening sequence to deploy grav_extractor as authored, got gravs=%d idx=%d", gravs, seat.AIOpeningIndex)
+	}
+	// After opening sequence finishes, still zero nodes -> must NOT deploy another grav_extractor
+	seat.DeployCooldown = 0
+	r.decideAIDeploy(0, prof)
+	gravsAfter := 0
+	for _, u := range r.units {
+		if u.SeatIndex == 0 && u.UnitType == "grav_extractor" {
+			gravsAfter++
+		}
+	}
+	if gravsAfter != 1 {
+		t.Fatalf("expected node filter to engage after scripted opening sequence finishes, got gravs=%d", gravsAfter)
+	}
+}
+
 func BenchmarkFullFleet4AI60HzTick(b *testing.B) {
 	cfg := testConfig()
 	r := NewArenaRoom("bench-room", "pve", cfg)
