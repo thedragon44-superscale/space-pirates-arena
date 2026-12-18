@@ -301,51 +301,28 @@ export const MapObjectsModal: React.FC<MapObjectsModalProps> = ({
                 </div>
               </div>
 
-              {selectedBp?.objectType === 'command_base' ? (
-                <div className="flex flex-col gap-2.5">
-                  <div className="flex flex-col gap-1">
-                    <Label className="text-[10px] font-mono font-bold uppercase text-[var(--spa-cyan)]">
-                      Assigned Commander Seat
-                    </Label>
-                    <MapBuilderSelect
-                      value={String(selected.seatIndex ?? 0)}
-                      options={seatOptions}
-                      onValueChange={(val) => {
-                        const sIdx = Number(val);
-                        if (Number.isInteger(sIdx) && sIdx >= 0 && sIdx < 4) {
-                          onPatchPlacement(selectedIdx, { seatIndex: sIdx });
-                        }
-                      }}
-                      ariaLabel="Assigned Commander Seat"
-                      title="Assign which player/commander seat owns this Command Base"
-                      triggerClassName="border-[var(--spa-cyan)]/40"
-                    />
-                  </div>
-
-                  <div className="flex flex-col gap-1">
-                    <Label className="text-[10px] font-mono text-[var(--spa-text-muted)]">
-                      Orientation Angle (rad)
-                    </Label>
-                    <Input
-                      type="number"
-                      step={0.1}
-                      value={Number(selected.angle.toFixed(2))}
-                      onChange={(e) =>
-                        onPatchPlacement(selectedIdx, { angle: Number(e.target.value) || 0 })
+              {selectedBp?.objectType === 'command_base' && (
+                <div className="flex flex-col gap-1">
+                  <Label className="text-[10px] font-mono font-bold uppercase text-[var(--spa-cyan)]">
+                    Assigned Commander Seat
+                  </Label>
+                  <MapBuilderSelect
+                    value={String(selected.seatIndex ?? 0)}
+                    options={seatOptions}
+                    onValueChange={(val) => {
+                      const sIdx = Number(val);
+                      if (Number.isInteger(sIdx) && sIdx >= 0 && sIdx < 4) {
+                        onPatchPlacement(selectedIdx, { seatIndex: sIdx });
                       }
-                      className={inputClass}
-                    />
-                  </div>
-
-                  <div className="p-2.5 rounded-none bg-[var(--spa-cyan)]/10 border border-[var(--spa-cyan)]/30 text-[10px] font-sans text-[var(--spa-text-secondary)] leading-relaxed">
-                    <strong className="text-[var(--spa-cyan)]">Locked Aesthetic Preset:</strong> Uniform
-                    hitbox, vitals &amp; offload radius in Base Defense. Also defines the spawn
-                    anchor for <strong className="text-[var(--spa-amber)]">Flagship Battle</strong>.
-                  </div>
+                    }}
+                    ariaLabel="Assigned Commander Seat"
+                    title="Assign which player/commander seat owns this Command Base"
+                    triggerClassName="border-[var(--spa-cyan)]/40"
+                  />
                 </div>
-              ) : (
-                <>
-                  <div className="grid grid-cols-2 gap-2">
+              )}
+
+              <div className="grid grid-cols-2 gap-2">
                     <div className="flex flex-col gap-1">
                       <Label className="text-[10px] font-mono text-[var(--spa-text-muted)]">
                         Proportional Scale
@@ -459,8 +436,6 @@ export const MapObjectsModal: React.FC<MapObjectsModalProps> = ({
                       </div>
                     )}
                   </div>
-                </>
-              )}
             </>
           )}
         </div>

@@ -14,7 +14,11 @@ import {
   fetchMaps,
   saveUniversalMap,
 } from '../../../services/mapService';
-import { fetchSPAConfig } from '../../../services/spaService';
+import {
+  BASE_HITBOX_RADIUS_FACTOR,
+  fetchSPAConfig,
+  resolveArenaUnitSizePx,
+} from '../../../services/spaService';
 import { MapComposerCanvas } from './MapComposerCanvas';
 import { MapLibraryModal } from './MapLibraryModal';
 import { MapObjectsModal } from './MapObjectsModal';
@@ -40,9 +44,13 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
   const [blueprints, setBlueprints] = useState<EnvBlueprint[]>([]);
   const [brushBlueprintId, setBrushBlueprintId] = useState<number | null>(null);
 
-  // Authoritative locked widescreen SPA viewport dimensions (hydrated from /api/arena/sp/config)
+  // Authoritative locked widescreen SPA viewport & base geometry (hydrated from /api/arena/sp/config)
   const [spaArenaWidth, setSpaArenaWidth] = useState<number>(3200);
   const [spaArenaHeight, setSpaArenaHeight] = useState<number>(1800);
+  const [baseUnitRadiusPx, setBaseUnitRadiusPx] = useState<number>(
+    () => resolveArenaUnitSizePx('corner_base', undefined, true, 5) * BASE_HITBOX_RADIUS_FACTOR
+  );
+  const [baseOffloadRadiusPx, setBaseOffloadRadiusPx] = useState<number>(135);
 
   // Active Arena map draft — opens directly into the live Map Builder viewport
   const [hasActiveMap, setHasActiveMap] = useState<boolean>(true);
@@ -106,6 +114,19 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
         setSpaArenaHeight(nextH);
         setArenaW(nextW);
         setArenaH(nextH);
+        if (spaCfg.ruleset.baseOffloadRadius > 0) {
+          setBaseOffloadRadiusPx(spaCfg.ruleset.baseOffloadRadius);
+        }
+      }
+      if (spaCfg?.units) {
+        const baseCfg = spaCfg.units['corner_base'];
+        const resolvedSize = resolveArenaUnitSizePx(
+          'corner_base',
+          baseCfg?.unitSizePx,
+          true,
+          baseCfg?.weightClass ?? 5
+        );
+        setBaseUnitRadiusPx(resolvedSize * BASE_HITBOX_RADIUS_FACTOR);
       }
       setBrushBlueprintId((prev) =>
         prev !== null && safeBps.some((b) => b.blueprintId === prev)
@@ -265,10 +286,13 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
   const handleAddObject = useCallback(() => {
     if (brushBlueprintId === null) return;
     const bp = bpById.get(brushBlueprintId);
-    const radius = bp?.boundingRadius || 100;
+    const radius =
+      bp?.objectType === 'command_base'
+        ? Math.max(bp.boundingRadius || 60, baseUnitRadiusPx)
+        : bp?.boundingRadius || 100;
     const pt = findNextMapSpawnPoint(arenaW, arenaH, placements, bpById, radius);
     handlePlaceAt(pt.posX, pt.posY);
-  }, [brushBlueprintId, bpById, arenaW, arenaH, placements, handlePlaceAt]);
+  }, [brushBlueprintId, bpById, baseUnitRadiusPx, arenaW, arenaH, placements, handlePlaceAt]);
 
   const handlePatchPlacement = useCallback(
     (idx: number, patch: Partial<EditorPlacement>) => {
@@ -412,6 +436,8 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
         mapName={mapName}
         arenaW={arenaW}
         arenaH={arenaH}
+        baseUnitRadiusPx={baseUnitRadiusPx}
+        baseOffloadRadiusPx={baseOffloadRadiusPx}
         savedMapCount={maps.length}
         placements={placements}
         bpById={bpById}

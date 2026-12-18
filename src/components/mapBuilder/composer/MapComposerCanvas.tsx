@@ -38,6 +38,8 @@ export interface MapComposerCanvasProps {
   mapName: string;
   arenaW: number;
   arenaH: number;
+  baseUnitRadiusPx: number;
+  baseOffloadRadiusPx: number;
   savedMapCount: number;
   placements: EditorPlacement[];
   bpById: Map<number, EnvBlueprint>;
@@ -71,6 +73,8 @@ export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
   mapName,
   arenaW,
   arenaH,
+  baseUnitRadiusPx,
+  baseOffloadRadiusPx,
   savedMapCount,
   placements,
   bpById,
@@ -200,6 +204,15 @@ export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
     [getTransform]
   );
 
+  const getPlacementRadius = useCallback(
+    (p: EditorPlacement, bp?: EnvBlueprint): number => {
+      const baseR =
+        bp?.objectType === 'command_base' ? baseUnitRadiusPx : bp?.boundingRadius || 80;
+      return baseR * (p.scale || 1);
+    },
+    [baseUnitRadiusPx]
+  );
+
   const hitTestPlacement = useCallback(
     (wx: number, wy: number): number | null => {
       const { scale } = getTransform();
@@ -207,12 +220,12 @@ export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
       for (let i = placements.length - 1; i >= 0; i--) {
         const p = placements[i];
         const bp = bpById.get(p.blueprintId);
-        const r = Math.max(minScreenHitWorld, (bp?.boundingRadius || 80) * p.scale * 0.85);
+        const r = Math.max(minScreenHitWorld, getPlacementRadius(p, bp) * 0.85);
         if (Math.hypot(wx - p.posX, wy - p.posY) <= r) return i;
       }
       return null;
     },
-    [placements, bpById, getTransform]
+    [placements, bpById, getTransform, getPlacementRadius]
   );
 
   const handleMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
@@ -292,25 +305,34 @@ export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
     draggingIdxRef.current = null;
   };
 
-  const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
+  const handleWheelRef = useRef<(e: WheelEvent) => void>(() => {});
+  handleWheelRef.current = (e: WheelEvent) => {
     e.preventDefault();
     if (!hasActiveMap || previewMotion) return;
     const w = screenToWorld(e.clientX, e.clientY);
-    const hovered = hitTestPlacement(w.x, w.y);
-    if (hovered !== null && placements[hovered]) {
+    const targetIdx = draggingIdxRef.current ?? hitTestPlacement(w.x, w.y);
+    if (targetIdx !== null && placements[targetIdx]) {
       const delta = e.deltaY < 0 ? 0.08 : -0.08;
       const nextScale = Math.max(
         0.2,
-        Math.min(4.0, Number((placements[hovered].scale + delta).toFixed(2)))
+        Math.min(4.0, Number((placements[targetIdx].scale + delta).toFixed(2)))
       );
-      onPatchPlacement(hovered, { scale: nextScale });
-      if (selectedIdx !== hovered) onSelectIdx(hovered);
+      onPatchPlacement(targetIdx, { scale: nextScale });
+      if (selectedIdx !== targetIdx) onSelectIdx(targetIdx);
     } else {
       setZoom((z) =>
         Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Number((z * (e.deltaY < 0 ? 1.15 : 0.87)).toFixed(2))))
       );
     }
   };
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const onWheel = (e: WheelEvent) => handleWheelRef.current(e);
+    canvas.addEventListener('wheel', onWheel, { passive: false });
+    return () => canvas.removeEventListener('wheel', onWheel);
+  }, []);
 
   // Render Arena Canvas using shared envRenderer.ts
   useEffect(() => {
@@ -386,7 +408,7 @@ export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
         // Fallback 4-Corner Anchor Guides ONLY when no Command Bases are placed yet
         if (mapType === 'arena' && !hasPlacedCommandBases) {
           const inset = Math.min(175, arenaW * 0.14, arenaH * 0.18);
-          const safeR = 135;
+          const safeR = baseOffloadRadiusPx;
           const cornerGuides = getDefaultCornerAnchors(arenaW, arenaH, inset);
           for (let gIdx = 0; gIdx < cornerGuides.length; gIdx++) {
             const g = cornerGuides[gIdx];
@@ -475,6 +497,10 @@ export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
           const pos = posByKey.get(p.localKey) || { x: p.posX, y: p.posY };
           const seatIdx = p.seatIndex ?? 0;
           const seatColor = ARENA_SEAT_COLORS[seatIdx] ?? '#22d3ee';
+          const placementScale = p.scale || 1;
+          const baseDrawR = baseUnitRadiusPx * placementScale;
+          const offloadR = baseOffloadRadiusPx * placementScale;
+          const spin = previewMotion ? bp.motionProfile.spin_rate * tick : 0;
 
           ctx.save();
           ctx.fillStyle = `${seatColor}10`;
@@ -482,7 +508,7 @@ export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
           ctx.lineWidth = 1.5 / scale;
           ctx.setLineDash([6 / scale, 5 / scale]);
           ctx.beginPath();
-          ctx.arc(pos.x, pos.y, 135, 0, Math.PI * 2);
+          ctx.arc(pos.x, pos.y, offloadR, 0, Math.PI * 2);
           ctx.fill();
           ctx.stroke();
           ctx.setLineDash([]);
@@ -493,18 +519,22 @@ export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
             bp.visualPreset || 'dread_sphere',
             pos.x,
             pos.y,
-            56,
+            baseDrawR,
             seatColor,
             now,
             1,
-            p.angle
+            p.angle + spin
           );
 
           ctx.save();
           ctx.fillStyle = seatColor;
           ctx.font = `700 ${11 / scale}px ui-monospace, monospace`;
           ctx.textAlign = 'center';
-          ctx.fillText(`S${seatIdx + 1} · ${bp.name.toUpperCase()}`, pos.x, pos.y - 70);
+          ctx.fillText(
+            `S${seatIdx + 1} · ${bp.name.toUpperCase()}`,
+            pos.x,
+            pos.y - baseDrawR - 14 / scale
+          );
           ctx.restore();
         });
 
@@ -514,7 +544,7 @@ export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
           const pos = posByKey.get(p.localKey) || { x: p.posX, y: p.posY };
           const isSel = idx === selectedIdx;
           const isHov = idx === hoveredIdx;
-          const br = (bp?.boundingRadius || 80) * p.scale;
+          const br = getPlacementRadius(p, bp);
 
           if (p.parentKey && p.orbitRadius > 0) {
             const parentPos = posByKey.get(p.parentKey);
@@ -589,12 +619,15 @@ export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
     canvasSize,
     arenaW,
     arenaH,
+    baseUnitRadiusPx,
+    baseOffloadRadiusPx,
     placements,
     bpById,
     selectedIdx,
     hoveredIdx,
     previewMotion,
     getTransform,
+    getPlacementRadius,
   ]);
 
   const brushBp = brushBlueprintId !== null ? bpById.get(brushBlueprintId) ?? null : null;
@@ -832,7 +865,6 @@ export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
           onMouseMove={handleMouseMove}
           onMouseUp={handleMouseUp}
           onMouseLeave={handleMouseUp}
-          onWheel={handleWheel}
           onContextMenu={(e) => e.preventDefault()}
         />
 

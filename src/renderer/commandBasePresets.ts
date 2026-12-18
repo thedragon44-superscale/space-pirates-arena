@@ -94,7 +94,7 @@ export function drawCommandBasePreset(
 ): void {
   const preset = normalizeCommandBasePreset(rawPreset);
   const t = nowMs * 0.001;
-  const r = Math.max(18, radius);
+  const r = Math.max(8, radius);
   const sh = shieldRatio < 0 ? 1 : Math.max(0, Math.min(1, shieldRatio));
 
   ctx.save();
