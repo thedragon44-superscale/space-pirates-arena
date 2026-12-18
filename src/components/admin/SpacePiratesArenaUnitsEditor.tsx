@@ -74,6 +74,7 @@ export interface SpacePiratesArenaUnitsEditorProps {
   dialogOpen?: boolean;
   onDirtyCountChange?: (count: number) => void;
   onConfigChanged: () => Promise<void>;
+  onOpenGameModes?: () => void;
 }
 
 interface UnitSelectOpt {
@@ -366,7 +367,31 @@ function getDirtyFieldIds(draft: SPAUnitConfig, saved: SPAUnitConfig): Set<strin
   return dirty;
 }
 
+function isStationaryBase(u: Pick<SPAUnitConfig, 'isBase' | 'unitClass'>): boolean {
+  return u.isBase && u.unitClass !== 'flagship';
+}
+
+const STATIONARY_BASE_HIDDEN_VITALS_FIELDS = new Set<string>([
+  'units.shieldBase',
+  'units.hullBase',
+  'units.shieldRegenRate',
+  'units.shieldRegenDelaySec',
+  'units.healRatePerSec',
+  'units.maxHealSupply',
+  'units.ext.armorMitigation',
+  'units.ext.armorHardnessRating',
+  'units.ext.ablativePlatingDurability',
+  'units.ext.directionalShieldArc',
+  'units.ext.quadrantShieldingEnabled',
+  'units.ext.quadrantShieldPoolsEnabled',
+  'units.ext.quadrantHullPoolsEnabled',
+  'units.ext.asymmetricVulnerabilityEnabled',
+  'units.ext.rearHullBoostScalingEnabled',
+  'units.ext.subsystemVulnerabilityMask',
+]);
+
 function unitExposesField(u: SPAUnitConfig, fieldId: string): boolean {
+  if (isStationaryBase(u) && STATIONARY_BASE_HIDDEN_VITALS_FIELDS.has(fieldId)) return false;
   if (HARVESTER_ONLY_FIELDS.has(fieldId)) return u.isHarvester;
   if (CRYO_ONLY_FIELDS.has(fieldId)) return u.canFire && u.projType === 'cryo';
   if (WEAPON_ONLY_FIELDS.has(fieldId)) return u.canFire;
@@ -422,7 +447,7 @@ function computeUnitMetrics(u: SPAUnitConfig): UnitDerivedMetrics {
   const sensorRange = Math.max(0, ext.sensorRange || 0);
   const outRangesSensors = u.canFire && weaponRange > 0 && weaponRange > sensorRange;
 
-  const mobilityScore = u.isBase
+  const mobilityScore = isStationaryBase(u)
     ? 0
     : Math.max(0, u.speed || 0) * 20 +
       Math.max(0, u.turnRate || 0) * 45 +
@@ -1064,6 +1089,7 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
   dialogOpen = false,
   onDirtyCountChange,
   onConfigChanged,
+  onOpenGameModes,
 }) => {
   const [selectedTemplate, setSelectedTemplate] = useState<string>('');
   const [selectedUnitClass, setSelectedUnitClass] = useState<string | null>(null);
@@ -1783,7 +1809,8 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
                         )}
                       </div>
                       <div className="font-mono text-[9px] text-[var(--spa-text-secondary)] tabular-nums truncate">
-                        {Math.round(metrics.burstDps)} DPS · {metrics.ehp} EHP
+                        {Math.round(metrics.burstDps)} DPS ·{' '}
+                        {isStationaryBase(u) ? 'Bank HP' : `${metrics.ehp} EHP`}
                       </div>
                     </div>
 
@@ -1811,7 +1838,7 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
                           variant="outline"
                           className="h-4 rounded-none px-1 py-0 text-[9px] font-mono font-bold uppercase bg-[var(--spa-amber)]/15 border-[var(--spa-amber)]/45 text-[var(--spa-amber)] shrink-0"
                         >
-                          Base
+                          {u.unitClass === 'flagship' ? 'Flagship' : 'Base'}
                         </Badge>
                       )}
                       {draft.isHarvester && (
@@ -1927,7 +1954,7 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
                           variant="outline"
                           className="h-4 rounded-none px-1.5 py-0 text-[9px] font-mono font-bold uppercase bg-[var(--spa-amber)]/15 border-[var(--spa-amber)]/45 text-[var(--spa-amber)]"
                         >
-                          Citadel Base
+                          {activeDraft.unitClass === 'flagship' ? 'Mobile Flagship' : 'Citadel Base'}
                         </Badge>
                       )}
                       {activeIsDirty && (
@@ -2012,21 +2039,35 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
 
               {/* Row 2: Live Derived KPI Strip (4-column grid) */}
               <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5 mt-3">
-                {/* KPI 1: Effective HP */}
+                {/* KPI 1: Effective HP (or Bank Balance for stationary bases) */}
                 <div className="px-3 py-2 bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] flex flex-col justify-between">
                   <div className="flex items-center justify-between gap-1">
                     <span className="font-mono text-[9px] uppercase tracking-[0.12em] text-[var(--spa-emerald)]">
-                      Effective HP (EHP)
+                      {isStationaryBase(activeDraft) ? 'Health Pool' : 'Effective HP (EHP)'}
                     </span>
-                    {renderCompareDelta(activeMetrics.ehp, compareMetrics?.ehp)}
+                    {!isStationaryBase(activeDraft) &&
+                      renderCompareDelta(activeMetrics.ehp, compareMetrics?.ehp)}
                   </div>
-                  <div className="font-mono text-base font-bold text-[var(--spa-text-primary)] tabular-nums leading-tight mt-0.5">
-                    {activeMetrics.ehp.toLocaleString()}
-                  </div>
-                  <div className="font-mono text-[9px] text-[var(--spa-text-muted)] tabular-nums mt-0.5">
-                    SH {Math.round(activeDraft.shieldBase)} · HL {Math.round(activeDraft.hullBase)} ·
-                    ARM {activeMetrics.armorPct}%
-                  </div>
+                  {isStationaryBase(activeDraft) ? (
+                    <>
+                      <div className="font-display text-sm font-bold uppercase tracking-wider text-[var(--spa-emerald)] mt-0.5">
+                        BANK BALANCE
+                      </div>
+                      <div className="font-mono text-[9px] text-[var(--spa-text-muted)] mt-0.5">
+                        Start $ / Goal $ · Set in Game Modes
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="font-mono text-base font-bold text-[var(--spa-text-primary)] tabular-nums leading-tight mt-0.5">
+                        {activeMetrics.ehp.toLocaleString()}
+                      </div>
+                      <div className="font-mono text-[9px] text-[var(--spa-text-muted)] tabular-nums mt-0.5">
+                        SH {Math.round(activeDraft.shieldBase)} · HL {Math.round(activeDraft.hullBase)} ·
+                        ARM {activeMetrics.armorPct}%
+                      </div>
+                    </>
+                  )}
                 </div>
 
                 {/* KPI 2: Burst / Sustained DPS */}
@@ -2065,10 +2106,14 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
                   {activeDraft.isBase ? (
                     <>
                       <div className="font-display text-sm font-bold uppercase tracking-wider text-[var(--spa-amber)] mt-0.5">
-                        STATIONARY CITADEL
+                        {activeDraft.unitClass === 'flagship'
+                          ? 'MOBILE FLAGSHIP'
+                          : 'STATIONARY CITADEL'}
                       </div>
                       <div className="font-mono text-[9px] text-[var(--spa-text-muted)] mt-0.5">
-                        Anchor structure · Non-purchasable
+                        {activeDraft.unitClass === 'flagship'
+                          ? 'Command vessel · Non-purchasable'
+                          : 'Bank-health anchor · Non-purchasable'}
                       </div>
                     </>
                   ) : (
@@ -2414,6 +2459,7 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
                           labelClassName="text-sky-300"
                           checked={activeDraft.unifiedVitals}
                           savedChecked={selectedUnit.unifiedVitals}
+                          disabled={isStationaryBase(selectedUnit)}
                           onCheckedChange={(checked) =>
                             patchDraft(selectedUnit, { unifiedVitals: checked })
                           }
@@ -2447,11 +2493,15 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
                             },
                             {
                               label: 'Survivability',
-                              pct: Math.min(
-                                100,
-                                Math.round((activeMetrics.ehp / fleetBenchmarks.maxEhp) * 100)
-                              ),
-                              readout: `${activeMetrics.ehp} EHP`,
+                              pct: isStationaryBase(activeDraft)
+                                ? 0
+                                : Math.min(
+                                    100,
+                                    Math.round((activeMetrics.ehp / fleetBenchmarks.maxEhp) * 100)
+                                  ),
+                              readout: isStationaryBase(activeDraft)
+                                ? 'BANK HP'
+                                : `${activeMetrics.ehp} EHP`,
                               barCls: 'bg-emerald-400',
                               txtCls: 'text-emerald-300',
                             },
@@ -2463,7 +2513,7 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
                                   (activeMetrics.mobilityScore / fleetBenchmarks.maxMob) * 100
                                 )
                               ),
-                              readout: activeDraft.isBase
+                              readout: isStationaryBase(activeDraft)
                                 ? 'STATIC'
                                 : `Spd ${formatNumberCompact(activeDraft.speed, 1)}`,
                               barCls: 'bg-sky-400',
@@ -2506,7 +2556,46 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
                 )}
 
                 {/* TAB 2: VITALS & ARMOR */}
-                {activeSubTab === 'vitals' && (
+                {activeSubTab === 'vitals' && isStationaryBase(activeDraft) && (
+                  <SubsystemCard
+                    title="Bank-Health Anchor (Configured Per Game Mode)"
+                    subtitle="Migrations 022–024 · Resource-Driven Base Vitals"
+                    accentClass="bg-amber-400"
+                    fullWidth
+                  >
+                    <div className="flex flex-col gap-3 p-1 font-mono text-xs text-slate-300 leading-relaxed">
+                      <p>
+                        Stationary Command Bases do not use static shield, hull, regen, or armor
+                        pools. At match start the server sets the base&apos;s health strictly to the
+                        commander&apos;s held bank balance (<strong className="text-cyan-300">Start $</strong>{' '}
+                        / <strong className="text-emerald-300">Victory Goal $</strong>).
+                      </p>
+                      <p className="text-[11px] text-slate-400">
+                        Configure starting bank balance, victory goal, base-raid drop thresholds
+                        (<code className="text-slate-200">Raid Dmg/Drop</code>,{' '}
+                        <code className="text-slate-200">Raid Cargo $</code>,{' '}
+                        <code className="text-slate-200">Cargo Box Color</code>), and point-defense
+                        gating per mode in <strong className="text-amber-300">Game Modes</strong>.
+                        Point-defense turret damage, cooldown, and range remain editable in the{' '}
+                        <strong className="text-slate-200">Weapons</strong> tab.
+                      </p>
+                      {onOpenGameModes && (
+                        <div>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={onOpenGameModes}
+                            className="bg-amber-500/15 hover:bg-amber-500/25 border-amber-400/50 text-amber-200 font-display text-xs font-bold uppercase tracking-wider cursor-pointer"
+                          >
+                            Open Game Modes →
+                          </Button>
+                        </div>
+                      )}
+                    </div>
+                  </SubsystemCard>
+                )}
+                {activeSubTab === 'vitals' && !isStationaryBase(activeDraft) && (
                   <>
                     <SubsystemCard
                       title="Core Vitals & Repair"

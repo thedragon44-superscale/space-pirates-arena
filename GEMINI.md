@@ -58,10 +58,14 @@ You may run fast, targeted verification commands **only** when validating code y
 - Report **token usage** for the step.
 - Explicitly state **`STEP COMPLETE`** when the entire step and its verification pass.
 
+## when a round of updates is complete, announce that it is done
+
+
 ---
 
 ## Commands for pi-remote access
 **Not For You. The commands for pi-remote access are written here for my use**
+
 ```bash
 ssh pi-remote
 sudo systemctl daemon-reload

@@ -981,7 +981,7 @@ export const SPA_AI_BEHAVIORS: SPAAIBehaviorOption[] = [
   {
     value: 'base_point_defense',
     label: 'Base Point Defense',
-    summary: 'Stationary corner citadel turret with out-of-combat shield regen.',
+    summary: 'Stationary corner citadel turret (health equals held bank balance).',
   },
 ];
 

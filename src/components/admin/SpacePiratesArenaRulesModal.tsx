@@ -421,38 +421,24 @@ export const SpacePiratesArenaRulesModal: React.FC<SpacePiratesArenaRulesModalPr
                                   BASE DEFENSE
                                 </span>
                                 <span className="h-4.5 px-1.5 inline-flex items-center spa-chamfer-sm bg-[rgba(16,23,38,0.9)] border border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] text-[9px]">
-                                  UNIFIED POOL
+                                  BANK HEALTH
                                 </span>
                               </div>
                               <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-[var(--spa-text-secondary)] spa-tabular">
                                 <span>
-                                  Shield:{' '}
-                                  <strong className="text-[var(--spa-cyan)]">
-                                    {cornerBase.shieldBase}
-                                  </strong>
-                                </span>
-                                <span>
-                                  Hull:{' '}
+                                  Health:{' '}
                                   <strong className="text-[var(--spa-emerald)]">
-                                    {cornerBase.hullBase}
+                                    {activeMode
+                                      ? `Held Bank ($${(activeMode.rules.startingResource > 0
+                                          ? activeMode.rules.startingResource
+                                          : rs.startingResource
+                                        ).toLocaleString()} / $${(activeMode.rules.maxResourceMeter > 0
+                                          ? activeMode.rules.maxResourceMeter
+                                          : rs.maxResourceMeter
+                                        ).toLocaleString()})`
+                                      : 'Held Bank Balance (Per Mode)'}
                                   </strong>
                                 </span>
-                                {(cornerBase.shieldRegenRate ?? 0) > 0 && (
-                                  <span>
-                                    Shld Regen:{' '}
-                                    <strong className="text-[var(--spa-cyan)]">
-                                      +{cornerBase.shieldRegenRate}/s
-                                    </strong>
-                                  </span>
-                                )}
-                                {(cornerBase.extendedStats?.armorMitigation ?? 0) > 0 && (
-                                  <span>
-                                    Armor:{' '}
-                                    <strong className="text-[var(--spa-cyan)]">
-                                      {Math.round(cornerBase.extendedStats.armorMitigation * 100)}%
-                                    </strong>
-                                  </span>
-                                )}
                                 <span>
                                   PD Weapon:{' '}
                                   {cornerBase.canFire ? (

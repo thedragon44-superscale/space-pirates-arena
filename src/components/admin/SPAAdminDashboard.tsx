@@ -754,6 +754,10 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                 dialogOpen={rulesPreviewOpen}
                 onDirtyCountChange={setDirtyUnitCount}
                 onConfigChanged={refreshConfig}
+                onOpenGameModes={() => {
+                  setActiveTab('rulesets');
+                  setArenaConfigSubTab('modes');
+                }}
               />
             </div>
           </div>
