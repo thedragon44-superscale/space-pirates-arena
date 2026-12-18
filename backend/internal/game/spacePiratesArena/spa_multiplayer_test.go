@@ -476,3 +476,45 @@ func TestPvPNeverJoinedHostGraceReaper(t *testing.T) {
 		t.Fatal("expected never-joined PvP room to reap after pvpHostJoinGraceTicks")
 	}
 }
+
+func TestIsPlayerInRoomWithMap(t *testing.T) {
+	roomID := "pvp-private-map-check"
+	r := NewArenaRoom(roomID, "pvp", testConfig())
+	r.hostPlayerID = 501
+	r.mapID = 42
+	host := &arenaClient{authPlayerID: 501, authUsername: "MapMaker"}
+	guest := &arenaClient{authPlayerID: 502, authUsername: "Guest"}
+	r.clients[host] = true
+	r.clients[guest] = true
+
+	roomsMu.Lock()
+	activeRooms[roomID] = r
+	roomsMu.Unlock()
+	t.Cleanup(func() {
+		r.closeRoom("test_cleanup", WSCloseCodeRoomClosed)
+	})
+
+	if !IsPlayerInRoomWithMap(501, roomID, 42) {
+		t.Fatal("expected connected host to have access to active room map")
+	}
+	if !IsPlayerInRoomWithMap(502, roomID, 42) {
+		t.Fatal("expected connected guest to have access to active room map")
+	}
+	if IsPlayerInRoomWithMap(999, roomID, 42) {
+		t.Fatal("outsider not connected to room must not have access")
+	}
+	if IsPlayerInRoomWithMap(502, roomID, 43) {
+		t.Fatal("wrong mapID must not be granted access")
+	}
+	if IsPlayerInRoomWithMap(502, "other-room", 42) {
+		t.Fatal("wrong roomID must not be granted access")
+	}
+	if IsPlayerInRoomWithMap(0, roomID, 42) {
+		t.Fatal("unauthenticated playerID 0 must not be granted access")
+	}
+
+	r.closeRoom("done", WSCloseCodeRoomClosed)
+	if IsPlayerInRoomWithMap(502, roomID, 42) {
+		t.Fatal("closed room must not grant map access")
+	}
+}

@@ -180,6 +180,29 @@ func GetRoom(roomID string) *ArenaRoom {
 	return activeRooms[roomID]
 }
 
+// IsPlayerInRoomWithMap reports whether authenticated playerID is currently connected to a live
+// (non-stopped) ArenaRoom identified by roomID whose active map is mapID.
+func IsPlayerInRoomWithMap(playerID int, roomID string, mapID int) bool {
+	if playerID <= 0 || mapID <= 0 {
+		return false
+	}
+	r := GetRoom(sanitizeRoomID(roomID))
+	if r == nil {
+		return false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.stopped || r.mapID != mapID {
+		return false
+	}
+	for c := range r.clients {
+		if c.authPlayerID == playerID {
+			return true
+		}
+	}
+	return false
+}
+
 // GetOrCreateRoom returns the live ArenaRoom for roomID, spawning and starting it on first access.
 func GetOrCreateRoom(roomID, matchMode string) *ArenaRoom {
 	return CreateRoomForHost(roomID, matchMode, 0, "")

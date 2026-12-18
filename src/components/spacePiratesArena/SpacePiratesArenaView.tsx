@@ -14,7 +14,7 @@ import {
   SkirmishMode,
   WinReason,
 } from '../../parsers/spacePiratesArenaCodec';
-import { MapDefinition, fetchMaps } from '../../services/mapService';
+import { MapDefinition, fetchMapDetail, fetchMaps } from '../../services/mapService';
 import {
   LoreAISnapshot,
   SPAConfigSnapshot,
@@ -104,6 +104,7 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
   const [loadoutsReady, setLoadoutsReady] = useState<boolean>(false);
   const [starterDefault, setStarterDefault] = useState<SPAPlayerLoadout | null>(null);
   const [arenaMaps, setArenaMaps] = useState<MapDefinition[]>([]);
+  const [roomMapOverride, setRoomMapOverride] = useState<MapDefinition | null>(null);
   const [loreAI, setLoreAI] = useState<LoreAISnapshot | null>(null);
   const [mapPickerOpen, setMapPickerOpen] = useState<boolean>(false);
   const [bgmPickerOpen, setBgmPickerOpen] = useState<boolean>(false);
@@ -676,9 +677,35 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
     });
   }, [hud.seats, hud.winnerSeatIndex]);
 
+  // When a room uses a private map (e.g. created by a non-admin host) not in the viewer's own
+  // /api/maps list, fetch its read-only detail scoped to the active room so lobby preview and
+  // docking manifest/conflict checks work identically for every player in the room.
+  useEffect(() => {
+    if (!roomId || hud.mapId <= 0 || arenaMaps.some((m) => m.id === hud.mapId)) {
+      setRoomMapOverride(null);
+      return;
+    }
+    let active = true;
+    fetchMapDetail(hud.mapId, roomId).then((detail) => {
+      if (active) {
+        setRoomMapOverride(detail);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [roomId, hud.mapId, arenaMaps]);
+
+  const effectiveArenaMaps = useMemo<MapDefinition[]>(() => {
+    if (!roomMapOverride || arenaMaps.some((m) => m.id === roomMapOverride.id)) {
+      return arenaMaps;
+    }
+    return [...arenaMaps, roomMapOverride];
+  }, [arenaMaps, roomMapOverride]);
+
   const selectedMap = useMemo(
-    () => arenaMaps.find((m) => m.id === hud.mapId) || null,
-    [arenaMaps, hud.mapId]
+    () => effectiveArenaMaps.find((m) => m.id === hud.mapId) || null,
+    [effectiveArenaMaps, hud.mapId]
   );
 
   const activeGameMode = useMemo(() => {
@@ -790,7 +817,7 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
           config={config}
           loadouts={loadouts}
           starterDefault={starterDefault}
-          arenaMaps={arenaMaps}
+          arenaMaps={effectiveArenaMaps}
           loreAI={loreAI}
           selectedLoadoutSlot={selectedLoadoutSlot}
           onSelectLoadoutSlot={handleSelectLoadoutSlot}

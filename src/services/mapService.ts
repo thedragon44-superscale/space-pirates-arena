@@ -141,9 +141,13 @@ export async function fetchMaps(
   return promise;
 }
 
-export async function fetchMapDetail(mapId: number): Promise<MapDefinition | null> {
+export async function fetchMapDetail(mapId: number, roomId?: string): Promise<MapDefinition | null> {
   try {
-    const response = await fetch(`${getApiBaseUrl()}/api/map-detail?id=${encodeURIComponent(mapId)}`, {
+    const params = new URLSearchParams({ id: String(mapId) });
+    if (roomId && roomId.trim()) {
+      params.set('roomId', roomId.trim());
+    }
+    const response = await fetch(`${getApiBaseUrl()}/api/map-detail?${params.toString()}`, {
       headers: getAuthHeaders(),
     });
     if (!response.ok) throw new Error('Failed to fetch map detail');

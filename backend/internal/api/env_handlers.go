@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"space-pirates-arena-server/internal/db"
+	"space-pirates-arena-server/internal/game/spacePiratesArena"
 	"space-pirates-arena-server/internal/models"
 )
 
@@ -18,6 +19,14 @@ func viewerIdentity(r *http.Request) (viewerID int, isAdmin bool, includeAllPriv
 		includeAllPrivate = isAdmin && strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("includePrivate")), "true")
 	}
 	return viewerID, isAdmin, includeAllPrivate
+}
+
+func canViewerReadMapInContext(r *http.Request, viewerID int, mapID int) bool {
+	if db.CanPlayerAccessMap(viewerID, mapID) {
+		return true
+	}
+	roomID := strings.TrimSpace(r.URL.Query().Get("roomId"))
+	return roomID != "" && spacePiratesArena.IsPlayerInRoomWithMap(viewerID, roomID, mapID)
 }
 
 func canMutateOwned(playerID int, isAdmin bool, ownerID *int, isUniversal bool) bool {
@@ -165,7 +174,7 @@ func EnvPlacementsHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		viewerID, _, _ := viewerIdentity(r)
-		if !db.CanPlayerAccessMap(viewerID, mapID) {
+		if !canViewerReadMapInContext(r, viewerID, mapID) {
 			http.Error(w, "Map not found", http.StatusNotFound)
 			return
 		}
@@ -380,10 +389,16 @@ func UniversalMapDetailHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	viewerID, isAdmin, _ := viewerIdentity(r)
 	if !detail.IsUniversal && !isAdmin && (viewerID <= 0 || detail.OwnerPlayerID == nil || *detail.OwnerPlayerID != viewerID) {
-		http.Error(w, "Map not found", http.StatusNotFound)
-		return
+		roomID := strings.TrimSpace(r.URL.Query().Get("roomId"))
+		if roomID == "" || !spacePiratesArena.IsPlayerInRoomWithMap(viewerID, roomID, mapID) {
+			http.Error(w, "Map not found", http.StatusNotFound)
+			return
+		}
 	}
 
+	if !detail.IsUniversal {
+		w.Header().Set("Cache-Control", "private, no-store")
+	}
 	w.Header().Set("Vary", "Authorization")
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(detail)
