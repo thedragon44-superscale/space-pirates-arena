@@ -47,6 +47,8 @@ type ServerStateSnapshot struct {
 	BGMTrack              string
 	ReadyCountdownSec     uint16
 	GameModeKey           string
+	HostPlayerID          int
+	RoomOpen              bool
 	SnapshotKind          SpacePiratesArena.SnapshotKind
 	UnitTypeTable         []string
 	UnitTypeIndex         map[string]uint16
@@ -74,6 +76,7 @@ type DecodedClientAction struct {
 	BGMTrack        string
 	Ready           bool
 	GameModeKey     string
+	RoomOpen        bool
 }
 
 // Codec reuses a FlatBuffers builder and scratch offset slices to keep 60Hz encoding low-allocation.
@@ -939,6 +942,10 @@ func (c *Codec) encodeFullState(snap ServerStateSnapshot) []byte {
 	if gameModeKeyOff != 0 {
 		SpacePiratesArena.SPAServerStateAddGameModeKey(b, gameModeKeyOff)
 	}
+	if snap.HostPlayerID > 0 {
+		SpacePiratesArena.SPAServerStateAddHostPlayerId(b, int32(snap.HostPlayerID))
+	}
+	SpacePiratesArena.SPAServerStateAddRoomOpen(b, snap.RoomOpen)
 	root := SpacePiratesArena.SPAServerStateEnd(b)
 	b.Finish(root)
 
@@ -984,7 +991,9 @@ func DecodeClientAction(payload []byte) (DecodedClientAction, error) {
 			SpacePiratesArena.ClientActionTypeSetBgmTrack,
 			SpacePiratesArena.ClientActionTypeSetReady,
 			SpacePiratesArena.ClientActionTypeStartReadyTimer,
-			SpacePiratesArena.ClientActionTypeSetGameMode:
+			SpacePiratesArena.ClientActionTypeSetGameMode,
+			SpacePiratesArena.ClientActionTypeCloseRoom,
+			SpacePiratesArena.ClientActionTypeSetRoomOpen:
 		default:
 			parseErr = fmt.Errorf("%w: %d", ErrUnknownClientAction, act)
 			return
@@ -1009,6 +1018,7 @@ func DecodeClientAction(payload []byte) (DecodedClientAction, error) {
 			BGMTrack:        string(msg.BgmTrack()),
 			Ready:           msg.Ready(),
 			GameModeKey:     string(msg.GameModeKey()),
+			RoomOpen:        msg.RoomOpen(),
 		}
 	}()
 

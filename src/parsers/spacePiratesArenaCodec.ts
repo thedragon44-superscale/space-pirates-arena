@@ -246,6 +246,8 @@ export interface SPAServerStateSnapshot {
   bgmTrack: string;
   readyCountdownSec: number;
   gameModeKey: string;
+  hostPlayerId: number;
+  roomOpen: boolean;
   units: SPAUnitSnapshot[];
   projectiles: SPAProjectileSnapshot[];
   cryoClouds: SPACryoCloudSnapshot[];
@@ -276,6 +278,7 @@ export interface SPAClientActionParams {
   bgmTrack?: string;
   ready?: boolean;
   gameModeKey?: string;
+  roomOpen?: boolean;
 }
 
 // Compact unit bitmask constants (matching backend/internal/game/spacePiratesArena/spa_types.go)
@@ -313,6 +316,8 @@ export class SPAClientStateCache {
   bgmTrack = '';
   readyCountdownSec = 0;
   gameModeKey = 'base_defense';
+  hostPlayerId = 0;
+  roomOpen = true;
   unitTypeTable: string[] = [];
   seats: SPASeatSnapshot[] = [];
   envById = new Map<number, SPAEnvObjectSnapshot>();
@@ -321,6 +326,9 @@ export class SPAClientStateCache {
 
   reset(): void {
     this.hasFullSync = false;
+    this.hostSeatIndex = -1;
+    this.hostPlayerId = 0;
+    this.roomOpen = true;
     this.bgmTrack = '';
     this.readyCountdownSec = 0;
     this.gameModeKey = 'base_defense';
@@ -807,6 +815,8 @@ function decodeDeltaServerState(
     bgmTrack: cache.bgmTrack,
     readyCountdownSec: cache.readyCountdownSec,
     gameModeKey: cache.gameModeKey,
+    hostPlayerId: cache.hostPlayerId,
+    roomOpen: cache.roomOpen,
     units,
     projectiles,
     cryoClouds,
@@ -960,6 +970,8 @@ function decodeFullServerState(
   const bgmTrack = state.bgmTrack() || '';
   const readyCountdownSec = state.readyCountdownSec() || 0;
   const gameModeKey = state.gameModeKey() || (skirmishMode === SkirmishMode.FlagshipBattle ? 'flagship_battle' : 'base_defense');
+  const hostPlayerId = state.hostPlayerId() || 0;
+  const roomOpen = state.roomOpen();
 
   let envVersion: number | undefined;
   if (cache) {
@@ -980,6 +992,8 @@ function decodeFullServerState(
     cache.bgmTrack = bgmTrack;
     cache.readyCountdownSec = readyCountdownSec;
     cache.gameModeKey = gameModeKey;
+    cache.hostPlayerId = hostPlayerId;
+    cache.roomOpen = roomOpen;
 
     const utLen = state.unitTypeTableLength();
     if (utLen > 0) {
@@ -1024,6 +1038,8 @@ function decodeFullServerState(
     bgmTrack,
     readyCountdownSec,
     gameModeKey,
+    hostPlayerId,
+    roomOpen,
     units,
     projectiles,
     cryoClouds,
@@ -1105,6 +1121,9 @@ export function encodeSPAClientAction(
   }
   if (gameModeKeyOffset) {
     SPAClientAction.addGameModeKey(builder, gameModeKeyOffset);
+  }
+  if (params.roomOpen !== undefined) {
+    SPAClientAction.addRoomOpen(builder, params.roomOpen);
   }
 
   const root = SPAClientAction.endSPAClientAction(builder);
@@ -1190,6 +1209,19 @@ export function encodeSPASetGameMode(gameModeKey: string): Uint8Array<ArrayBuffe
   return encodeSPAClientAction({
     action: ClientActionType.SetGameMode,
     gameModeKey,
+  });
+}
+
+export function encodeSPACloseRoom(): Uint8Array<ArrayBuffer> {
+  return encodeSPAClientAction({
+    action: ClientActionType.CloseRoom,
+  });
+}
+
+export function encodeSPASetRoomOpen(roomOpen: boolean): Uint8Array<ArrayBuffer> {
+  return encodeSPAClientAction({
+    action: ClientActionType.SetRoomOpen,
+    roomOpen,
   });
 }
 

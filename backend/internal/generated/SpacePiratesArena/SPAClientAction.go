@@ -241,8 +241,20 @@ func (rcv *SPAClientAction) GameModeKey() []byte {
 	return nil
 }
 
+func (rcv *SPAClientAction) RoomOpen() bool {
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(40))
+	if o != 0 {
+		return rcv._tab.GetBool(o + rcv._tab.Pos)
+	}
+	return true
+}
+
+func (rcv *SPAClientAction) MutateRoomOpen(n bool) bool {
+	return rcv._tab.MutateBoolSlot(40, n)
+}
+
 func SPAClientActionStart(builder *flatbuffers.Builder) {
-	builder.StartObject(18)
+	builder.StartObject(19)
 }
 func SPAClientActionAddAction(builder *flatbuffers.Builder, action ClientActionType) {
 	builder.PrependByteSlot(0, byte(action), 0)
@@ -297,6 +309,9 @@ func SPAClientActionAddReady(builder *flatbuffers.Builder, ready bool) {
 }
 func SPAClientActionAddGameModeKey(builder *flatbuffers.Builder, gameModeKey flatbuffers.UOffsetT) {
 	builder.PrependUOffsetTSlot(17, flatbuffers.UOffsetT(gameModeKey), 0)
+}
+func SPAClientActionAddRoomOpen(builder *flatbuffers.Builder, roomOpen bool) {
+	builder.PrependBoolSlot(18, roomOpen, true)
 }
 func SPAClientActionEnd(builder *flatbuffers.Builder) flatbuffers.UOffsetT {
 	return builder.EndObject()

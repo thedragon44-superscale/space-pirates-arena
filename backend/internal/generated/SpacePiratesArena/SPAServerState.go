@@ -592,8 +592,32 @@ func (rcv *SPAServerState) GameModeKey() []byte {
 	return nil
 }
 
+func (rcv *SPAServerState) HostPlayerId() int32 {
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(80))
+	if o != 0 {
+		return rcv._tab.GetInt32(o + rcv._tab.Pos)
+	}
+	return 0
+}
+
+func (rcv *SPAServerState) MutateHostPlayerId(n int32) bool {
+	return rcv._tab.MutateInt32Slot(80, n)
+}
+
+func (rcv *SPAServerState) RoomOpen() bool {
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(82))
+	if o != 0 {
+		return rcv._tab.GetBool(o + rcv._tab.Pos)
+	}
+	return true
+}
+
+func (rcv *SPAServerState) MutateRoomOpen(n bool) bool {
+	return rcv._tab.MutateBoolSlot(82, n)
+}
+
 func SPAServerStateStart(builder *flatbuffers.Builder) {
-	builder.StartObject(38)
+	builder.StartObject(40)
 }
 func SPAServerStateAddTick(builder *flatbuffers.Builder, tick uint64) {
 	builder.PrependUint64Slot(0, tick, 0)
@@ -750,6 +774,12 @@ func SPAServerStateAddReadyCountdownSec(builder *flatbuffers.Builder, readyCount
 }
 func SPAServerStateAddGameModeKey(builder *flatbuffers.Builder, gameModeKey flatbuffers.UOffsetT) {
 	builder.PrependUOffsetTSlot(37, flatbuffers.UOffsetT(gameModeKey), 0)
+}
+func SPAServerStateAddHostPlayerId(builder *flatbuffers.Builder, hostPlayerId int32) {
+	builder.PrependInt32Slot(38, hostPlayerId, 0)
+}
+func SPAServerStateAddRoomOpen(builder *flatbuffers.Builder, roomOpen bool) {
+	builder.PrependBoolSlot(39, roomOpen, true)
 }
 func SPAServerStateEnd(builder *flatbuffers.Builder) flatbuffers.UOffsetT {
 	return builder.EndObject()

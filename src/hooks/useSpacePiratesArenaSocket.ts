@@ -20,6 +20,7 @@ import {
   WinReason,
   decodeSPAServerState,
   peekSPAServerStateImportance,
+  encodeSPACloseRoom,
   encodeSPAConfigureSeat,
   encodeSPADeployBattalion,
   encodeSPADeploySquad,
@@ -34,6 +35,7 @@ import {
   encodeSPASetGameMode,
   encodeSPASetMap,
   encodeSPASetReady,
+  encodeSPASetRoomOpen,
   encodeSPASetSkirmishMode,
   encodeSPAStartMatch,
   encodeSPAStartReadyTimer,
@@ -66,6 +68,8 @@ export interface SPAHudState {
   bgmTrack: string;
   readyCountdownSec: number;
   gameModeKey: string;
+  hostPlayerId: number;
+  roomOpen: boolean;
   seats: SPASeatSnapshot[];
 }
 
@@ -93,6 +97,8 @@ const INITIAL_HUD: SPAHudState = {
   bgmTrack: '',
   readyCountdownSec: 0,
   gameModeKey: 'base_defense',
+  hostPlayerId: 0,
+  roomOpen: true,
   seats: [],
 };
 
@@ -164,6 +170,10 @@ export interface UseSpacePiratesArenaSocketResult {
   latestCommsEvent: SPACommsEventSnapshot | null;
   mySeat: SPASeatSnapshot | null;
   isHost: boolean;
+  roomOpen: boolean;
+  roomClosedReason: string | null;
+  closeRoom: () => void;
+  setRoomOpen: (open: boolean) => void;
   joinSeat: (playerId: number, seatIndex?: number, loadoutSlot?: number) => void;
   leaveSeat: () => void;
   configureSeat: (
@@ -218,6 +228,7 @@ export function useSpacePiratesArenaSocket(
     roomId ? 'connecting' : 'idle'
   );
   const [latestCommsEvent, setLatestCommsEvent] = useState<SPACommsEventSnapshot | null>(null);
+  const [roomClosedReason, setRoomClosedReason] = useState<string | null>(null);
   const [hud, setHud] = useState<SPAHudState>({
     ...INITIAL_HUD,
     roomId,
@@ -258,6 +269,8 @@ export function useSpacePiratesArenaSocket(
         prev.bgmTrack !== decoded.bgmTrack ||
         prev.readyCountdownSec !== decoded.readyCountdownSec ||
         prev.hostSeatIndex !== decoded.hostSeatIndex ||
+        prev.hostPlayerId !== decoded.hostPlayerId ||
+        prev.roomOpen !== decoded.roomOpen ||
         prev.roundNumber !== decoded.roundNumber ||
         prev.campaignMissionId !== decoded.campaignMissionId ||
         prev.arenaWidth !== decoded.arenaWidth ||
@@ -307,6 +320,8 @@ export function useSpacePiratesArenaSocket(
         bgmTrack: decoded.bgmTrack,
         readyCountdownSec: decoded.readyCountdownSec,
         gameModeKey: decoded.gameModeKey,
+        hostPlayerId: decoded.hostPlayerId,
+        roomOpen: decoded.roomOpen,
         seats: decoded.seats,
       };
       lastHudSyncMsRef.current = now;
@@ -388,11 +403,16 @@ export function useSpacePiratesArenaSocket(
   useEffect(() => {
     if (!roomId) {
       setStatus('idle');
+      setRoomClosedReason(null);
+      const resetHud: SPAHudState = { ...INITIAL_HUD, roomId: '', matchMode };
+      lastHudSnapshotRef.current = resetHud;
+      setHud(resetHud);
       recordWsStatus('idle', '');
       return;
     }
 
     let closedByCleanup = false;
+    let everOpened = false;
     let reconnectTimer: number | null = null;
     pendingBufferRef.current = null;
     pendingImportantRef.current = false;
@@ -400,6 +420,10 @@ export function useSpacePiratesArenaSocket(
     latestStateRef.current = null;
     seenCommsIdsRef.current.clear();
     setLatestCommsEvent(null);
+    setRoomClosedReason(null);
+    const freshHud: SPAHudState = { ...INITIAL_HUD, roomId, matchMode };
+    lastHudSnapshotRef.current = freshHud;
+    setHud(freshHud);
     hudDirtyRef.current = false;
     lastHudSyncMsRef.current = 0;
     lastViewportConsumeMsRef.current = 0;
@@ -482,6 +506,7 @@ export function useSpacePiratesArenaSocket(
           ws.close();
           return;
         }
+        everOpened = true;
         reconnectAttemptRef.current = 0;
         lastWsActivityMsRef.current = performance.now();
         setStatus('connected');
@@ -545,7 +570,7 @@ export function useSpacePiratesArenaSocket(
         }
       };
 
-      ws.onclose = () => {
+      ws.onclose = (ev: CloseEvent) => {
         if (wsRef.current === ws) {
           wsRef.current = null;
         }
@@ -553,7 +578,35 @@ export function useSpacePiratesArenaSocket(
         if (!closedByCleanup) {
           setStatus('disconnected');
           recordWsStatus('disconnected', roomId);
+          if (ev.code === 4001) {
+            setRoomClosedReason(
+              ev.reason === 'host_left'
+                ? 'The host left the match. This room has been closed.'
+                : 'This room was closed by the host.'
+            );
+            return;
+          }
+          if (ev.code === 4002) {
+            setRoomClosedReason('Your session was replaced by a newer connection.');
+            return;
+          }
+          if (ev.code === 4003) {
+            setRoomClosedReason(
+              ev.reason === 'waiting_for_host'
+                ? 'This room is waiting for its host to connect.'
+                : 'This room is locked by the host.'
+            );
+            return;
+          }
+          if (ev.code === 4004) {
+            setRoomClosedReason('This room no longer exists or has been closed.');
+            return;
+          }
           const attempt = reconnectAttemptRef.current;
+          if (!everOpened && attempt >= 2) {
+            setRoomClosedReason('Unable to join room — it may have been closed or locked.');
+            return;
+          }
           reconnectAttemptRef.current = Math.min(attempt + 1, 4);
           const baseDelayMs = Math.min(4000, 500 * Math.pow(2, attempt));
           const jitterMs = Math.round((Math.random() - 0.5) * 160);
@@ -596,6 +649,17 @@ export function useSpacePiratesArenaSocket(
       ws.send(payload);
     }
   }, []);
+
+  const closeRoom = useCallback(() => {
+    sendBinary(encodeSPACloseRoom());
+  }, [sendBinary]);
+
+  const setRoomOpen = useCallback(
+    (open: boolean) => {
+      sendBinary(encodeSPASetRoomOpen(open));
+    },
+    [sendBinary]
+  );
 
   const joinSeat = useCallback(
     (pid: number, seatIndex = -1, loadoutSlot = 0) => {
@@ -727,9 +791,13 @@ export function useSpacePiratesArenaSocket(
     hud.seats.find((s) => s.occupied && s.kind === SeatKind.Human) || null;
   const authoritativeHostIdx =
     hud.hostSeatIndex >= 0 ? hud.hostSeatIndex : firstHumanSeat?.seatIndex ?? -1;
-  // In All-Bot lobbies (authoritativeHostIdx < 0), any connected observer can manage/launch/rematch the room.
+  // When the server binds an authoritative hostPlayerId, ownership is strictly account-based
+  // (never stolen by guests when the host temporarily steps out of a seat to switch or spectate).
+  // In unowned All-Bot lobbies (hostPlayerId <= 0 && authoritativeHostIdx < 0), any connected observer can manage.
   const isHost =
-    authoritativeHostIdx < 0
+    hud.hostPlayerId > 0
+      ? hud.hostPlayerId === playerId
+      : authoritativeHostIdx < 0
       ? status === 'connected'
       : Boolean(mySeat && mySeat.seatIndex === authoritativeHostIdx);
 
@@ -741,6 +809,10 @@ export function useSpacePiratesArenaSocket(
     latestCommsEvent,
     mySeat,
     isHost,
+    roomOpen: hud.roomOpen,
+    roomClosedReason,
+    closeRoom,
+    setRoomOpen,
     joinSeat,
     leaveSeat,
     configureSeat,

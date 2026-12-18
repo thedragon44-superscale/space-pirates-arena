@@ -19,6 +19,7 @@ import {
   LoreAISnapshot,
   SPAConfigSnapshot,
   SPAPlayerLoadout,
+  closeSPARoom,
   computeSPASquadCost,
   createSPARoom,
   fetchSPAConfig,
@@ -129,6 +130,7 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
 
   const autoSeatedRoomRef = useRef<string>('');
   const autoMappedRoomRef = useRef<string>('');
+  const intentionalCloseRef = useRef<boolean>(false);
   const prevPhaseRef = useRef<MatchPhase>(MatchPhase.Lobby);
   const prevCountdownSecRef = useRef<number>(0);
   const prevRoundRef = useRef<number>(0);
@@ -223,6 +225,10 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
     latestCommsEvent,
     mySeat,
     isHost,
+    roomOpen,
+    roomClosedReason,
+    closeRoom,
+    setRoomOpen,
     joinSeat,
     leaveSeat,
     configureSeat,
@@ -241,7 +247,7 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
   } = useSpacePiratesArenaSocket(roomId, matchMode, player.id);
 
   // Auto-hide GlobalNavHeader whenever an active match canvas (Countdown / Active / Finished) is running
-  useHideGlobalNav(hud.phase !== MatchPhase.Lobby);
+  useHideGlobalNav(hud.phase !== MatchPhase.Lobby && !roomClosedReason);
 
   const handleSetMap = useCallback(
     (mapId: number) => {
@@ -255,13 +261,19 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
     [setMap]
   );
 
-  // Auto-seat creator into Seat 0 when entering a fresh PvE room (wait for loadoutsReady so first saved slot is honored)
+  // Reset intentional-close suppression whenever entering a new room
+  useEffect(() => {
+    intentionalCloseRef.current = false;
+  }, [roomId]);
+
+  // Auto-seat creator into Seat 0 when entering a newly created PvE or PvP room
+  // (joining an existing PvP room presets autoSeatedRoomRef = targetRoomId so guests pick their own seat).
   useEffect(() => {
     if (
       status === 'connected' &&
       roomId &&
+      hud.roomId === roomId &&
       loadoutsReady &&
-      matchMode === 'pve' &&
       hud.phase === MatchPhase.Lobby &&
       !mySeat &&
       autoSeatedRoomRef.current !== roomId &&
@@ -272,18 +284,19 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
       autoSeatedRoomRef.current = roomId;
       joinSeat(player.id, 0, selectedLoadoutSlot);
     }
-  }, [status, roomId, loadoutsReady, matchMode, hud.phase, hud.seats, mySeat, joinSeat, player.id, selectedLoadoutSlot]);
+  }, [status, roomId, hud.roomId, loadoutsReady, hud.phase, hud.seats, mySeat, joinSeat, player.id, selectedLoadoutSlot]);
 
   // Auto-select default or last-used Arena map in Lobby when room has no map yet
   useEffect(() => {
     if (
       status === 'connected' &&
       roomId &&
+      hud.roomId === roomId &&
       hud.phase === MatchPhase.Lobby &&
       hud.mapId === 0 &&
       arenaMaps.length > 0 &&
       autoMappedRoomRef.current !== roomId &&
-      (isHost || !hud.seats.some((s) => s.occupied && s.kind === SeatKind.Human))
+      (isHost || (hud.hostPlayerId <= 0 && !hud.seats.some((s) => s.occupied && s.kind === SeatKind.Human)))
     ) {
       autoMappedRoomRef.current = roomId;
       let preferredId = config?.ruleset?.defaultArenaMapId || 0;
@@ -302,7 +315,9 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
       }
       handleSetMap(preferredId);
     }
-  }, [status, roomId, hud.phase, hud.mapId, hud.seats, isHost, arenaMaps, config?.ruleset?.defaultArenaMapId, handleSetMap]);
+    },
+    [status, roomId, hud.roomId, hud.phase, hud.mapId, hud.hostPlayerId, hud.seats, isHost, arenaMaps, config?.ruleset?.defaultArenaMapId, handleSetMap]
+  );
 
   // Refresh client-side config snapshot on rematch round transitions so deck costs match reloaded server rules
   useEffect(() => {
@@ -358,6 +373,14 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
       spAudio.startBGM(activeMatchBgm);
     }
   }, [hud.phase, activeMatchBgm]);
+
+  useEffect(() => {
+    if (roomClosedReason) {
+      stopOwnedMatchBgm();
+      setMatchMenuOpen(false);
+      setConfirmExitMenu(false);
+    }
+  }, [roomClosedReason, stopOwnedMatchBgm]);
 
   useEffect(() => {
     if (hud.phase !== MatchPhase.Lobby && bgmPickerOpen) {
@@ -434,26 +457,68 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
 
   const handleCreateRoom = useCallback(
     async (mode: 'pve' | 'pvp') => {
-      leaveSeat();
+      if (isHost && matchMode === 'pvp' && roomId) {
+        intentionalCloseRef.current = true;
+        closeRoom();
+      } else {
+        leaveSeat();
+      }
       const created = await createSPARoom(mode);
       autoSeatedRoomRef.current = '';
       autoMappedRoomRef.current = '';
       setRoomId(created.roomId);
       setMatchMode(created.mode);
     },
-    [leaveSeat]
+    [isHost, matchMode, roomId, closeRoom, leaveSeat]
   );
 
   const handleJoinExistingRoom = useCallback(
     (targetRoomId: string, mode: 'pve' | 'pvp') => {
-      leaveSeat();
+      if (isHost && matchMode === 'pvp' && roomId && roomId !== targetRoomId) {
+        intentionalCloseRef.current = true;
+        closeRoom();
+      } else {
+        leaveSeat();
+      }
       autoSeatedRoomRef.current = targetRoomId; // let user choose seat in PvP room
       autoMappedRoomRef.current = targetRoomId;
       setRoomId(targetRoomId);
       setMatchMode(mode);
     },
-    [leaveSeat]
+    [isHost, matchMode, roomId, closeRoom, leaveSeat]
   );
+
+  const handleCloseRoom = useCallback(async () => {
+    const closingId = roomId;
+    intentionalCloseRef.current = true;
+    closeRoom();
+    if (closingId) {
+      void closeSPARoom(closingId).catch(() => {});
+    }
+    try {
+      const created = await createSPARoom('pve');
+      autoSeatedRoomRef.current = '';
+      autoMappedRoomRef.current = '';
+      setRoomId(created.roomId);
+      setMatchMode(created.mode);
+    } catch {
+      onExitToMenu();
+    }
+  }, [roomId, closeRoom, onExitToMenu]);
+
+  const handleLeaveRoom = useCallback(async () => {
+    intentionalCloseRef.current = true;
+    leaveSeat();
+    try {
+      const created = await createSPARoom('pve');
+      autoSeatedRoomRef.current = '';
+      autoMappedRoomRef.current = '';
+      setRoomId(created.roomId);
+      setMatchMode(created.mode);
+    } catch {
+      onExitToMenu();
+    }
+  }, [leaveSeat, onExitToMenu]);
 
   const handleDeploySquadWithAudio = useCallback(
     (compId: number) => {
@@ -590,9 +655,14 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
   }, [startMatch]);
 
   const handleExitLobbyToMenu = useCallback(() => {
-    leaveSeat();
+    if (isHost && matchMode === 'pvp') {
+      intentionalCloseRef.current = true;
+      closeRoom();
+    } else {
+      leaveSeat();
+    }
     onExitToMenu();
-  }, [leaveSeat, onExitToMenu]);
+  }, [isHost, matchMode, closeRoom, leaveSeat, onExitToMenu]);
 
   const rankedSeats = useMemo<SPASeatSnapshot[]>(() => {
     const active = hud.seats.filter(
@@ -628,6 +698,48 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
       resources: config.resources,
     };
   }, [config]);
+
+  if (roomClosedReason && !intentionalCloseRef.current) {
+    return (
+      <div className="h-full w-full spa-backdrop-combat-flash text-[var(--spa-text-primary)] flex flex-col items-center justify-center gap-4 p-6">
+        <TacticalFrame
+          variant="bulkhead"
+          chamfer="lg"
+          accent="amber"
+          className="w-full max-w-md"
+          contentClassName="p-6 flex flex-col items-center gap-4 text-center"
+        >
+          <div className="text-[10px] font-mono uppercase tracking-[0.2em] text-[var(--spa-amber-hot)]">
+            Room Closed
+          </div>
+          <p className="text-xs leading-relaxed text-[var(--spa-text-secondary)]">
+            {roomClosedReason}
+          </p>
+          <div className="flex items-center gap-3 pt-1">
+            <ChamferButton
+              type="button"
+              variant="primary"
+              size="sm"
+              onClick={() => {
+                void handleLeaveRoom();
+              }}
+            >
+              Return to Private Lobby
+            </ChamferButton>
+            <ChamferButton
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={onExitToMenu}
+              className="bg-[var(--spa-border-dim)]"
+            >
+              Main Menu
+            </ChamferButton>
+          </div>
+        </TacticalFrame>
+      </div>
+    );
+  }
 
   if (error) {
     return (
@@ -689,6 +801,10 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
           hud={hud}
           mySeat={mySeat}
           isHost={isHost}
+          roomOpen={roomOpen}
+          onSetRoomOpen={setRoomOpen}
+          onCloseRoom={handleCloseRoom}
+          onLeaveRoom={handleLeaveRoom}
           onJoinSeat={handleJoinSeat}
           onLeaveSeat={handleLeaveSeat}
           onConfigureSeat={configureSeat}
@@ -1040,13 +1156,10 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
                     type="button"
                     variant="ghost"
                     size="md"
-                    onClick={() => {
-                      leaveSeat();
-                      onExitToMenu();
-                    }}
+                    onClick={handleExitLobbyToMenu}
                     className="ml-auto bg-[var(--spa-border-dim)]"
                   >
-                    Main Menu
+                    {isHost && matchMode === 'pvp' ? 'Close Room & Exit' : 'Main Menu'}
                   </ChamferButton>
                 </div>
               </TacticalFrame>
@@ -1250,7 +1363,11 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
                     className="w-full mt-1"
                   >
                     <LogOut className="size-3.5" />
-                    <span>Leave Match &amp; Exit to Main Menu</span>
+                    <span>
+                      {isHost && matchMode === 'pvp'
+                        ? 'Close Room & Exit to Main Menu'
+                        : 'Leave Match & Exit to Main Menu'}
+                    </span>
                   </ChamferButton>
                 ) : (
                   <TelemetryWell
@@ -1259,7 +1376,11 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
                     className="mt-1"
                     contentClassName="px-2.5 py-2 flex items-center justify-between gap-2"
                   >
-                    <span className="text-[11px] text-[#ffb4c2]">Forfeit seat &amp; exit?</span>
+                    <span className="text-[11px] text-[#ffb4c2]">
+                      {isHost && matchMode === 'pvp'
+                        ? 'Close room for all players & exit?'
+                        : 'Forfeit seat & exit?'}
+                    </span>
                     <div className="flex items-center gap-1.5">
                       <ChamferButton
                         type="button"
@@ -1274,12 +1395,9 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
                         type="button"
                         variant="danger"
                         size="xs"
-                        onClick={() => {
-                          leaveSeat();
-                          onExitToMenu();
-                        }}
+                        onClick={handleExitLobbyToMenu}
                       >
-                        Confirm Exit
+                        {isHost && matchMode === 'pvp' ? 'Close & Exit' : 'Confirm Exit'}
                       </ChamferButton>
                     </div>
                   </TelemetryWell>

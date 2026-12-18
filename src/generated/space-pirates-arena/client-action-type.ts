@@ -21,5 +21,7 @@ export enum ClientActionType {
   SetBgmTrack = 15,
   SetReady = 16,
   StartReadyTimer = 17,
-  SetGameMode = 18
+  SetGameMode = 18,
+  CloseRoom = 19,
+  SetRoomOpen = 20
 }

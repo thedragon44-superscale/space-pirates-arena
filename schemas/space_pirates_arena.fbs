@@ -83,7 +83,9 @@ enum ClientActionType : ubyte {
   SetBgmTrack = 15,
   SetReady = 16,
   StartReadyTimer = 17,
-  SetGameMode = 18
+  SetGameMode = 18,
+  CloseRoom = 19,
+  SetRoomOpen = 20
 }
 
 enum ArenaEventKind : ubyte {
@@ -417,6 +419,8 @@ table SPAServerState {
   bgm_track: string;
   ready_countdown_sec: ushort;
   game_mode_key: string;
+  host_player_id: int;
+  room_open: bool = true;
 }
 
 // --- UPSTREAM: CLIENT ACTIONS (Binary WebSocket Messages) ---
@@ -440,6 +444,7 @@ table SPAClientAction {
   bgm_track: string;
   ready: bool;
   game_mode_key: string;
+  room_open: bool = true;
 }
 
 root_type SPAServerState;

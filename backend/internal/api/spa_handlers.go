@@ -117,6 +117,7 @@ func ListSPARoomsHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	rooms := spacePiratesArena.ListOpenPvPRooms()
+	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(rooms)
 }
@@ -132,7 +133,8 @@ func CreateSPARoomHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if _, ok := requireAuthClaims(w, r); !ok {
+	claims, ok := requireAuthClaims(w, r)
+	if !ok {
 		return
 	}
 	if !db.SPACache.Loaded {
@@ -151,13 +153,45 @@ func CreateSPARoomHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	roomID := spacePiratesArena.NewRoomCode(mode)
-	spacePiratesArena.GetOrCreateRoom(roomID, mode)
+	spacePiratesArena.CreateRoomForHost(roomID, mode, claims.PlayerID, claims.Username)
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]interface{}{
 		"success": true,
 		"roomId":  roomID,
 		"mode":    mode,
+	})
+}
+
+// CloseSPARoomHandler serves POST /api/arena/sp/rooms/close so a room's host can immediately close it.
+func CloseSPARoomHandler(w http.ResponseWriter, r *http.Request) {
+	enableCORS(w)
+	if r.Method == "OPTIONS" {
+		return
+	}
+	if r.Method != "POST" {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	claims, ok := requireAuthClaims(w, r)
+	if !ok {
+		return
+	}
+
+	var req struct {
+		RoomID string `json:"roomId"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.RoomID) == "" {
+		http.Error(w, "roomId is required", http.StatusBadRequest)
+		return
+	}
+
+	closed := spacePiratesArena.CloseRoomByHost(req.RoomID, claims.PlayerID)
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"success": true,
+		"closed":  closed,
 	})
 }
 

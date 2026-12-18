@@ -1,7 +1,7 @@
 // src/components/spacePiratesArena/ArenaSeatRosterCard.tsx
 // Minimal fixed-geometry Seat Strip & Soldier Select Modal (<Dialog>) for ArenaLobbyView.
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Plus, Star, X } from 'lucide-react';
+import { Lock, Plus, Star, Unlock, User, X } from 'lucide-react';
 import { ARENA_SEAT_COLORS } from '../../config/arenaSeats';
 import {
   AIDifficulty,
@@ -34,6 +34,8 @@ import {
 
 export interface ArenaSeatRosterCardProps {
   playerId: number;
+  matchMode?: 'pve' | 'pvp';
+  hostSeatIndex?: number;
   loreAI: LoreAISnapshot | null;
   mapSeats: SPASeatSnapshot[];
   mySeat: SPASeatSnapshot | null;
@@ -172,6 +174,8 @@ const SoldierTelemetryTooltipBody: React.FC<SoldierTelemetryTooltipBodyProps> = 
 
 export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.memo(({
   playerId,
+  matchMode = 'pve',
+  hostSeatIndex = -1,
   loreAI,
   mapSeats,
   mySeat,
@@ -384,6 +388,12 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
       return;
     }
     if (!canManageSeats) return;
+    // In PvP, clearing a seat (or kicking a guest) leaves it open for another human player;
+    // host can toggle the slot lock icon to close it explicitly.
+    if (matchMode === 'pvp' || (seat.occupied && seat.kind === SeatKind.Human)) {
+      onConfigureSeat(seat.seatIndex, SeatKind.Human, undefined, '', 0, 0);
+      return;
+    }
     onConfigureSeat(seat.seatIndex, SeatKind.Closed, undefined, '', 0, 0);
   };
 
@@ -433,34 +443,91 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
               seat.kind !== SeatKind.Closed && seat.occupied && !isUnassignedAI;
 
             if (!isFilled) {
-              const canClaimAsGuest =
-                !canManageSeats &&
-                !mySeat &&
-                seat.kind === SeatKind.Human &&
-                !seat.occupied;
-              const clickable = editable || canClaimAsGuest;
+              const isClosed = seat.kind === SeatKind.Closed;
+              const isOpenHuman = seat.kind === SeatKind.Human && !seat.occupied;
+              // Both an unseated guest AND an unseated host can claim an open human seat directly.
+              const canClaimAsHuman = !mySeat && isOpenHuman;
+              const clickable = canClaimAsHuman || editable;
+              const isPvP = matchMode === 'pvp';
 
               return (
-                <button
+                <div
                   key={idx}
-                  type="button"
-                  disabled={!clickable}
-                  aria-label={
-                    canClaimAsGuest
-                      ? `Join open seat S${idx + 1}`
-                      : `Assign Soldier to seat S${idx + 1}`
-                  }
-                  onClick={() => {
-                    if (canClaimAsGuest) {
-                      onJoinSeat(idx);
-                    } else if (editable) {
-                      setPickerSeatIndex(idx);
-                    }
-                  }}
-                  className="relative w-full aspect-[4/5] overflow-hidden spa-chamfer-sm bg-[rgba(4,7,13,0.75)] border border-dashed border-[var(--spa-border-cyan)] flex items-center justify-center text-[var(--spa-text-muted)] hover:border-[var(--spa-cyan)] hover:text-[var(--spa-cyan)] hover:bg-[var(--spa-cyan-dim)] spa-snap cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
+                  className="group/empty relative w-full aspect-[4/5]"
                 >
-                  <Plus className="size-5" />
-                </button>
+                  <button
+                    type="button"
+                    disabled={!clickable}
+                    aria-label={
+                      canClaimAsHuman
+                        ? `Join open seat S${idx + 1}`
+                        : isClosed
+                        ? `Closed seat S${idx + 1} — click to assign Bot`
+                        : `Assign Soldier to seat S${idx + 1}`
+                    }
+                    onClick={() => {
+                      if (canClaimAsHuman) {
+                        onJoinSeat(idx);
+                      } else if (editable) {
+                        setPickerSeatIndex(idx);
+                      }
+                    }}
+                    className={`relative w-full h-full overflow-hidden spa-chamfer-sm bg-[rgba(4,7,13,0.75)] border border-dashed flex flex-col items-center justify-center gap-1 spa-snap cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
+                      isClosed
+                        ? 'border-[var(--spa-border-dim)] text-[var(--spa-text-muted)] hover:border-[var(--spa-border-bright)] hover:text-[var(--spa-text-secondary)]'
+                        : isPvP && isOpenHuman
+                        ? 'border-[var(--spa-border-emerald)] text-[var(--spa-emerald)]/80 hover:border-[var(--spa-emerald)] hover:text-[var(--spa-emerald)] hover:bg-[var(--spa-emerald-dim)]'
+                        : 'border-[var(--spa-border-cyan)] text-[var(--spa-text-muted)] hover:border-[var(--spa-cyan)] hover:text-[var(--spa-cyan)] hover:bg-[var(--spa-cyan-dim)]'
+                    }`}
+                  >
+                    {isClosed ? <Lock className="size-4" /> : <Plus className="size-5" />}
+                    {isPvP && (
+                      <span className="text-[8px] font-mono uppercase tracking-wider">
+                        {isClosed ? 'Closed' : canClaimAsHuman ? 'Join' : 'Open'}
+                      </span>
+                    )}
+                    <span
+                      className="pointer-events-none absolute bottom-1 right-1 px-1 py-0.5 text-[8px] font-mono font-extrabold leading-none text-[#05070d] opacity-70"
+                      style={{ backgroundColor: color }}
+                    >
+                      S{idx + 1}
+                    </span>
+                  </button>
+
+                  {canManageSeats && isPvP && (
+                    <Tooltip>
+                      <TooltipTrigger
+                        render={
+                          <button
+                            type="button"
+                            aria-label={
+                              isClosed
+                                ? `Open seat S${idx + 1} for players`
+                                : `Close seat S${idx + 1}`
+                            }
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onConfigureSeat(
+                                idx,
+                                isClosed ? SeatKind.Human : SeatKind.Closed,
+                                undefined,
+                                '',
+                                0,
+                                0
+                              );
+                            }}
+                            className="absolute top-1 left-1 z-20 size-5 flex items-center justify-center bg-[#05070d]/90 border border-[var(--spa-border-dim)] hover:border-[var(--spa-cyan)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-cyan)] opacity-0 group-hover/empty:opacity-100 focus-visible:opacity-100 spa-snap cursor-pointer"
+                          />
+                        }
+                      >
+                        {isClosed ? <Unlock className="size-3" /> : <Lock className="size-3" />}
+                      </TooltipTrigger>
+                      <TooltipContent side="top" className="font-mono text-[10px]">
+                        {isClosed ? 'Open slot for players' : 'Close slot'}
+                      </TooltipContent>
+                    </Tooltip>
+                  )}
+                </div>
               );
             }
 
@@ -566,13 +633,15 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
                     </div>
                   )}
 
-                  {/* Top-Left: Clear Seat (X) — Hover / Focus Revealed */}
-                  {editable && (
+                  {/* Top-Left: Clear Seat / Kick Human (X) — Hover / Focus Revealed */}
+                  {(editable || (canManageSeats && isOtherHuman)) && (
                     <button
                       type="button"
                       aria-label={
                         isMe
                           ? `Leave seat S${idx + 1}`
+                          : isOtherHuman
+                          ? `Remove ${seat.username} from seat S${idx + 1}`
                           : `Clear seat S${idx + 1} (${displayName})`
                       }
                       onClick={(e) => {
@@ -585,8 +654,8 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
                     </button>
                   )}
 
-                  {/* Top-Right: Host / AI Toggle (Star) */}
-                  {isMe ? (
+                  {/* Top-Right: Host / You / AI Switch Badge */}
+                  {isMe && isHost ? (
                     <Tooltip>
                       <TooltipTrigger
                         render={
@@ -601,6 +670,40 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
                       </TooltipTrigger>
                       <TooltipContent side="top" className="font-mono text-[10px]">
                         Host (You)
+                      </TooltipContent>
+                    </Tooltip>
+                  ) : isMe ? (
+                    <Tooltip>
+                      <TooltipTrigger
+                        render={
+                          <span
+                            aria-label="You"
+                            onClick={(e) => e.stopPropagation()}
+                            className="absolute top-1 right-1 z-20 size-5 flex items-center justify-center bg-[var(--spa-cyan)] text-[#05070d]"
+                          />
+                        }
+                      >
+                        <User className="size-3" />
+                      </TooltipTrigger>
+                      <TooltipContent side="top" className="font-mono text-[10px]">
+                        You
+                      </TooltipContent>
+                    </Tooltip>
+                  ) : isOtherHuman && seat.seatIndex === hostSeatIndex ? (
+                    <Tooltip>
+                      <TooltipTrigger
+                        render={
+                          <span
+                            aria-label="Room Host"
+                            onClick={(e) => e.stopPropagation()}
+                            className="absolute top-1 right-1 z-20 size-5 flex items-center justify-center bg-[var(--spa-amber)]/85 text-[#05070d]"
+                          />
+                        }
+                      >
+                        <Star className="size-3" fill="currentColor" />
+                      </TooltipTrigger>
+                      <TooltipContent side="top" className="font-mono text-[10px]">
+                        Room Host
                       </TooltipContent>
                     </Tooltip>
                   ) : canSwitchHostHere ? (
@@ -656,6 +759,8 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
                     commander={assignedCmd}
                     footerFallback={
                       isMe
+                        ? `Seat S${idx + 1} · ${isHost ? 'Host' : 'You'} (${seat.username})`
+                        : isOtherHuman && seat.seatIndex === hostSeatIndex
                         ? `Seat S${idx + 1} · Host (${seat.username})`
                         : `Seat S${idx + 1} · ${seat.username}`
                     }
@@ -697,7 +802,7 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
                       }}
                     >
                       S{pickerSeat.seatIndex + 1}
-                      {pickerIsMyHumanSeat ? ' · HOST' : ' · BOT'}
+                      {pickerIsMyHumanSeat ? (isHost ? ' · HOST' : ' · YOU') : ' · BOT'}
                     </span>
                   )}
                   <div className="min-w-0">
@@ -712,15 +817,37 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
                   </div>
                 </div>
 
-                <ChamferButton
-                  type="button"
-                  variant="telemetry"
-                  size="xs"
-                  onClick={() => setPickerSeatIndex(null)}
-                  className="shrink-0"
-                >
-                  Done
-                </ChamferButton>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {pickerSeat && !pickerIsMyHumanSeat && canManageSeats && matchMode === 'pvp' && (
+                    <ChamferButton
+                      type="button"
+                      variant="ghost"
+                      size="xs"
+                      onClick={() => {
+                        onConfigureSeat(
+                          pickerSeat.seatIndex,
+                          pickerSeat.kind === SeatKind.Human ? SeatKind.Closed : SeatKind.Human,
+                          undefined,
+                          '',
+                          0,
+                          0
+                        );
+                        setPickerSeatIndex(null);
+                      }}
+                      className="bg-[var(--spa-border-dim)]"
+                    >
+                      {pickerSeat.kind === SeatKind.Human ? 'Close Slot' : 'Open for Player'}
+                    </ChamferButton>
+                  )}
+                  <ChamferButton
+                    type="button"
+                    variant="telemetry"
+                    size="xs"
+                    onClick={() => setPickerSeatIndex(null)}
+                  >
+                    Done
+                  </ChamferButton>
+                </div>
               </div>
             </DialogHeader>
 

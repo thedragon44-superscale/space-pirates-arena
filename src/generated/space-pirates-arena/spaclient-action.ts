@@ -127,8 +127,13 @@ gameModeKey(optionalEncoding?:any):string|Uint8Array|null {
   return offset ? this.bb!.__string(this.bb_pos + offset, optionalEncoding) : null;
 }
 
+roomOpen():boolean {
+  const offset = this.bb!.__offset(this.bb_pos, 40);
+  return offset ? !!this.bb!.readInt8(this.bb_pos + offset) : true;
+}
+
 static startSPAClientAction(builder:flatbuffers.Builder) {
-  builder.startObject(18);
+  builder.startObject(19);
 }
 
 static addAction(builder:flatbuffers.Builder, action:ClientActionType) {
@@ -203,12 +208,16 @@ static addGameModeKey(builder:flatbuffers.Builder, gameModeKeyOffset:flatbuffers
   builder.addFieldOffset(17, gameModeKeyOffset, 0);
 }
 
+static addRoomOpen(builder:flatbuffers.Builder, roomOpen:boolean) {
+  builder.addFieldInt8(18, +roomOpen, +true);
+}
+
 static endSPAClientAction(builder:flatbuffers.Builder):flatbuffers.Offset {
   const offset = builder.endObject();
   return offset;
 }
 
-static createSPAClientAction(builder:flatbuffers.Builder, action:ClientActionType, playerId:number, seatIndex:number, seatKind:SeatKind, aiDifficulty:AIDifficulty, aiPresetKeyOffset:flatbuffers.Offset, loadoutSlot:number, unitTypeOffset:flatbuffers.Offset, compId:number, mapId:number, aiCommanderId:number, characterId:number, skirmishMode:SkirmishMode, flagshipNavMode:FlagshipNavMode, ackTick:bigint, bgmTrackOffset:flatbuffers.Offset, ready:boolean, gameModeKeyOffset:flatbuffers.Offset):flatbuffers.Offset {
+static createSPAClientAction(builder:flatbuffers.Builder, action:ClientActionType, playerId:number, seatIndex:number, seatKind:SeatKind, aiDifficulty:AIDifficulty, aiPresetKeyOffset:flatbuffers.Offset, loadoutSlot:number, unitTypeOffset:flatbuffers.Offset, compId:number, mapId:number, aiCommanderId:number, characterId:number, skirmishMode:SkirmishMode, flagshipNavMode:FlagshipNavMode, ackTick:bigint, bgmTrackOffset:flatbuffers.Offset, ready:boolean, gameModeKeyOffset:flatbuffers.Offset, roomOpen:boolean):flatbuffers.Offset {
   SPAClientAction.startSPAClientAction(builder);
   SPAClientAction.addAction(builder, action);
   SPAClientAction.addPlayerId(builder, playerId);
@@ -228,6 +237,7 @@ static createSPAClientAction(builder:flatbuffers.Builder, action:ClientActionTyp
   SPAClientAction.addBgmTrack(builder, bgmTrackOffset);
   SPAClientAction.addReady(builder, ready);
   SPAClientAction.addGameModeKey(builder, gameModeKeyOffset);
+  SPAClientAction.addRoomOpen(builder, roomOpen);
   return SPAClientAction.endSPAClientAction(builder);
 }
 }

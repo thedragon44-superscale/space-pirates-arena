@@ -315,8 +315,18 @@ gameModeKey(optionalEncoding?:any):string|Uint8Array|null {
   return offset ? this.bb!.__string(this.bb_pos + offset, optionalEncoding) : null;
 }
 
+hostPlayerId():number {
+  const offset = this.bb!.__offset(this.bb_pos, 80);
+  return offset ? this.bb!.readInt32(this.bb_pos + offset) : 0;
+}
+
+roomOpen():boolean {
+  const offset = this.bb!.__offset(this.bb_pos, 82);
+  return offset ? !!this.bb!.readInt8(this.bb_pos + offset) : true;
+}
+
 static startSPAServerState(builder:flatbuffers.Builder) {
-  builder.startObject(38);
+  builder.startObject(40);
 }
 
 static addTick(builder:flatbuffers.Builder, tick:bigint) {
@@ -612,6 +622,14 @@ static addGameModeKey(builder:flatbuffers.Builder, gameModeKeyOffset:flatbuffers
   builder.addFieldOffset(37, gameModeKeyOffset, 0);
 }
 
+static addHostPlayerId(builder:flatbuffers.Builder, hostPlayerId:number) {
+  builder.addFieldInt32(38, hostPlayerId, 0);
+}
+
+static addRoomOpen(builder:flatbuffers.Builder, roomOpen:boolean) {
+  builder.addFieldInt8(39, +roomOpen, +true);
+}
+
 static endSPAServerState(builder:flatbuffers.Builder):flatbuffers.Offset {
   const offset = builder.endObject();
   return offset;
@@ -625,7 +643,7 @@ static finishSizePrefixedSPAServerStateBuffer(builder:flatbuffers.Builder, offse
   builder.finish(offset, undefined, true);
 }
 
-static createSPAServerState(builder:flatbuffers.Builder, tick:bigint, roomIdOffset:flatbuffers.Offset, matchModeOffset:flatbuffers.Offset, phase:MatchPhase, countdownTicks:number, elapsedTicks:bigint, winnerSeatIndex:number, winReason:WinReason, arenaWidth:number, arenaHeight:number, maxResourceMeter:number, maxActiveUnitsPerSeat:number, unitsOffset:flatbuffers.Offset, projectilesOffset:flatbuffers.Offset, cryoCloudsOffset:flatbuffers.Offset, cargoDropsOffset:flatbuffers.Offset, seatsOffset:flatbuffers.Offset, eventsOffset:flatbuffers.Offset, envObjectsOffset:flatbuffers.Offset, mapId:number, matchTimeRemainingSec:number, hostSeatIndex:number, roundNumber:number, allowInstantRematch:boolean, cornerBaseMargin:number, commsEventsOffset:flatbuffers.Offset, campaignMissionId:number, skirmishMode:SkirmishMode, snapshotKind:SnapshotKind, unitTypeTableOffset:flatbuffers.Offset, compactUnitsOffset:flatbuffers.Offset, compactProjectilesOffset:flatbuffers.Offset, compactSeatsOffset:flatbuffers.Offset, envPosesOffset:flatbuffers.Offset, removedEnvIdsOffset:flatbuffers.Offset, bgmTrackOffset:flatbuffers.Offset, readyCountdownSec:number, gameModeKeyOffset:flatbuffers.Offset):flatbuffers.Offset {
+static createSPAServerState(builder:flatbuffers.Builder, tick:bigint, roomIdOffset:flatbuffers.Offset, matchModeOffset:flatbuffers.Offset, phase:MatchPhase, countdownTicks:number, elapsedTicks:bigint, winnerSeatIndex:number, winReason:WinReason, arenaWidth:number, arenaHeight:number, maxResourceMeter:number, maxActiveUnitsPerSeat:number, unitsOffset:flatbuffers.Offset, projectilesOffset:flatbuffers.Offset, cryoCloudsOffset:flatbuffers.Offset, cargoDropsOffset:flatbuffers.Offset, seatsOffset:flatbuffers.Offset, eventsOffset:flatbuffers.Offset, envObjectsOffset:flatbuffers.Offset, mapId:number, matchTimeRemainingSec:number, hostSeatIndex:number, roundNumber:number, allowInstantRematch:boolean, cornerBaseMargin:number, commsEventsOffset:flatbuffers.Offset, campaignMissionId:number, skirmishMode:SkirmishMode, snapshotKind:SnapshotKind, unitTypeTableOffset:flatbuffers.Offset, compactUnitsOffset:flatbuffers.Offset, compactProjectilesOffset:flatbuffers.Offset, compactSeatsOffset:flatbuffers.Offset, envPosesOffset:flatbuffers.Offset, removedEnvIdsOffset:flatbuffers.Offset, bgmTrackOffset:flatbuffers.Offset, readyCountdownSec:number, gameModeKeyOffset:flatbuffers.Offset, hostPlayerId:number, roomOpen:boolean):flatbuffers.Offset {
   SPAServerState.startSPAServerState(builder);
   SPAServerState.addTick(builder, tick);
   SPAServerState.addRoomId(builder, roomIdOffset);
@@ -665,6 +683,8 @@ static createSPAServerState(builder:flatbuffers.Builder, tick:bigint, roomIdOffs
   SPAServerState.addBgmTrack(builder, bgmTrackOffset);
   SPAServerState.addReadyCountdownSec(builder, readyCountdownSec);
   SPAServerState.addGameModeKey(builder, gameModeKeyOffset);
+  SPAServerState.addHostPlayerId(builder, hostPlayerId);
+  SPAServerState.addRoomOpen(builder, roomOpen);
   return SPAServerState.endSPAServerState(builder);
 }
 }

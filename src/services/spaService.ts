@@ -889,6 +889,25 @@ export async function createSPARoom(
   return (await res.json()) as { success: boolean; roomId: string; mode: 'pve' | 'pvp' };
 }
 
+export async function closeSPARoom(
+  roomId: string
+): Promise<{ success: boolean; closed: boolean }> {
+  const res = await fetchWithTimeout(
+    `${getApiBaseUrl()}/api/arena/sp/rooms/close`,
+    {
+      method: 'POST',
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ roomId }),
+    },
+    DEFAULT_MUTATION_TIMEOUT_MS,
+    'Timed out closing Arena room.'
+  );
+  if (!res.ok) {
+    throw new Error(await readError(res, 'Failed to close Arena room'));
+  }
+  return (await res.json()) as { success: boolean; closed: boolean };
+}
+
 // --- SPACE PIRATE'S ARENA ADMIN TYPES & API (HOUSE_ADMIN ONLY) ---
 
 export interface SPAAdminConfigResponse {

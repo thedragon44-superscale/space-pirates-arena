@@ -55,6 +55,7 @@ func main() {
 	http.HandleFunc("/api/arena/sp/loadouts/save", api.SaveSPALoadoutHandler)
 	http.HandleFunc("/api/arena/sp/rooms", api.ListSPARoomsHandler)
 	http.HandleFunc("/api/arena/sp/rooms/create", api.CreateSPARoomHandler)
+	http.HandleFunc("/api/arena/sp/rooms/close", api.CloseSPARoomHandler)
 	http.HandleFunc("/api/arena/sp/lore-ai", api.SPALoreAISnapshotHandler)
 
 	// --- CAMPAIGN & NARRATIVE RUNTIME ROUTES ---

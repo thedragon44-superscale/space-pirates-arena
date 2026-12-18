@@ -5,10 +5,14 @@ import {
   AlertTriangle,
   BookOpen,
   CheckCircle2,
+  Lock,
+  LogOut,
   MessageSquare,
   MessageSquareOff,
   Music,
+  Power,
   RefreshCw,
+  Unlock,
   Users,
   Volume2,
   VolumeX,
@@ -75,6 +79,10 @@ export interface ArenaLobbyViewProps {
   hud: SPAHudState;
   mySeat: SPASeatSnapshot | null;
   isHost: boolean;
+  roomOpen?: boolean;
+  onSetRoomOpen?: (open: boolean) => void;
+  onCloseRoom?: () => Promise<void> | void;
+  onLeaveRoom?: () => Promise<void> | void;
   onJoinSeat: (seatIndex: number) => void;
   onLeaveSeat: () => void;
   onConfigureSeat: (
@@ -116,6 +124,10 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
   hud,
   mySeat,
   isHost,
+  roomOpen = true,
+  onSetRoomOpen,
+  onCloseRoom,
+  onLeaveRoom,
   onJoinSeat,
   onLeaveSeat,
   onConfigureSeat,
@@ -226,7 +238,7 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
   const myIsReady = Boolean(mySeat && mySeat.kind === SeatKind.Human && mySeat.isReady);
   const readyCountdownSec = hud.readyCountdownSec || 0;
   const isAllBotLobby = !hasAnyHumanSeated && readySeatCount > 0;
-  const canManageSeats = isHost || !hasAnyHumanSeated;
+  const canManageSeats = isHost || (hud.hostPlayerId <= 0 && !hasAnyHumanSeated);
   const activeBgmTrack = hud.bgmTrack || config.ruleset.bgmTrack || BGM_TRACK_DEFAULT;
   const activeBgmLabel = getBgmTrackLabel(activeBgmTrack, BGM_TRACK_DEFAULT);
   const minPlayers = Math.max(
@@ -370,10 +382,115 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
             >
               {matchMode.toUpperCase()}
             </span>
+
+            {matchMode === 'pvp' && isHost && (
+              <span className="h-5 px-2 inline-flex items-center spa-chamfer-sm bg-[var(--spa-amber-dim)] border border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)] text-[9px] font-mono font-bold uppercase tracking-wider shrink-0">
+                HOST
+              </span>
+            )}
+
+            {matchMode === 'pvp' && !roomOpen && (
+              <span className="h-5 px-2 inline-flex items-center gap-1 spa-chamfer-sm bg-[var(--spa-danger-dim)] border border-[var(--spa-border-danger)] text-[#ff9bb0] text-[9px] font-mono font-bold uppercase tracking-wider shrink-0">
+                <Lock className="size-2.5" />
+                <span>LOCKED</span>
+              </span>
+            )}
           </div>
 
-          {/* Right: Rooms Browser, Field Manual & Comms / Audio Icon Toggles */}
+          {/* Right: PvP Host Controls, Rooms Browser, Field Manual & Comms / Audio Icon Toggles */}
           <div className="flex items-center gap-1.5 shrink-0">
+            {matchMode === 'pvp' && isHost && onSetRoomOpen && (
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <ChamferButton
+                      type="button"
+                      variant="telemetry"
+                      size="xs"
+                      disabled={status !== 'connected'}
+                      onClick={() => onSetRoomOpen(!roomOpen)}
+                      className={
+                        roomOpen
+                          ? 'h-7'
+                          : 'h-7 border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)]'
+                      }
+                    />
+                  }
+                >
+                  {roomOpen ? (
+                    <Unlock className="size-3.5 text-[var(--spa-emerald)]" />
+                  ) : (
+                    <Lock className="size-3.5 text-[var(--spa-amber-hot)]" />
+                  )}
+                  <span className="hidden sm:inline">{roomOpen ? 'Open' : 'Locked'}</span>
+                </TooltipTrigger>
+                <TooltipContent side="bottom" className="font-mono text-[10px]">
+                  {roomOpen
+                    ? 'Room Open — Click to lock and stop new players joining'
+                    : 'Room Locked — Click to reopen for new players'}
+                </TooltipContent>
+              </Tooltip>
+            )}
+
+            {matchMode === 'pvp' && isHost && onCloseRoom && (
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <ChamferButton
+                      type="button"
+                      variant="danger"
+                      size="xs"
+                      disabled={roomBusy}
+                      onClick={async () => {
+                        setRoomBusy(true);
+                        try {
+                          await onCloseRoom();
+                        } finally {
+                          setRoomBusy(false);
+                        }
+                      }}
+                      className="h-7"
+                    />
+                  }
+                >
+                  <Power className="size-3.5" />
+                  <span className="hidden sm:inline">Close Room</span>
+                </TooltipTrigger>
+                <TooltipContent side="bottom" className="font-mono text-[10px]">
+                  Close this PvP room and disconnect all guests
+                </TooltipContent>
+              </Tooltip>
+            )}
+
+            {matchMode === 'pvp' && !isHost && onLeaveRoom && (
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <ChamferButton
+                      type="button"
+                      variant="telemetry"
+                      size="xs"
+                      disabled={roomBusy}
+                      onClick={async () => {
+                        setRoomBusy(true);
+                        try {
+                          await onLeaveRoom();
+                        } finally {
+                          setRoomBusy(false);
+                        }
+                      }}
+                      className="h-7"
+                    />
+                  }
+                >
+                  <LogOut className="size-3.5 text-[var(--spa-amber-hot)]" />
+                  <span className="hidden sm:inline">Leave</span>
+                </TooltipTrigger>
+                <TooltipContent side="bottom" className="font-mono text-[10px]">
+                  Leave this PvP room and return to a private lobby
+                </TooltipContent>
+              </Tooltip>
+            )}
             {(onCreateRoom || onJoinRoom) && (
               <ChamferButton
                 type="button"
@@ -508,6 +625,8 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
 
               <ArenaSeatRosterCard
                 playerId={playerId}
+                matchMode={matchMode}
+                hostSeatIndex={hud.hostSeatIndex}
                 loreAI={loreAI}
                 mapSeats={mapSeats}
                 mySeat={mySeat}

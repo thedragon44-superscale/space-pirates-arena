@@ -156,18 +156,67 @@ func sanitizeRoomID(raw string) string {
 	return sb.String()
 }
 
-// GetOrCreateRoom returns the live ArenaRoom for roomID, spawning and starting it on first access.
-func GetOrCreateRoom(roomID, matchMode string) *ArenaRoom {
+// CreateRoomForHost spawns and registers a new ArenaRoom owned by hostPlayerID.
+// When hostPlayerID > 0, the host cannot be transferred and disconnecting closes the room.
+func CreateRoomForHost(roomID, matchMode string, hostPlayerID int, hostUsername string) *ArenaRoom {
 	roomsMu.Lock()
 	defer roomsMu.Unlock()
-	if room, ok := activeRooms[roomID]; ok {
+	if room, ok := activeRooms[roomID]; ok && !room.stopped {
 		return room
 	}
 	room := NewArenaRoom(roomID, matchMode, db.SnapshotSPAConfig())
+	room.hostPlayerID = hostPlayerID
+	room.hostUsername = strings.TrimSpace(hostUsername)
 	go room.Run()
 	activeRooms[roomID] = room
-	log.Printf("⚔️ Spawned Space Pirate's Arena room %q (%s)", roomID, matchMode)
+	log.Printf("⚔️ Spawned Space Pirate's Arena room %q (%s, host=%d)", roomID, matchMode, hostPlayerID)
 	return room
+}
+
+// GetRoom returns the live ArenaRoom for roomID, or nil if it does not exist.
+func GetRoom(roomID string) *ArenaRoom {
+	roomsMu.Lock()
+	defer roomsMu.Unlock()
+	return activeRooms[roomID]
+}
+
+// GetOrCreateRoom returns the live ArenaRoom for roomID, spawning and starting it on first access.
+func GetOrCreateRoom(roomID, matchMode string) *ArenaRoom {
+	return CreateRoomForHost(roomID, matchMode, 0, "")
+}
+
+// CloseRoomByHost tears down roomID if playerID is its authoritative host.
+func CloseRoomByHost(roomID string, playerID int) bool {
+	roomID = sanitizeRoomID(roomID)
+	if roomID == "" || playerID <= 0 {
+		return false
+	}
+	roomsMu.Lock()
+	r, ok := activeRooms[roomID]
+	if !ok || r == nil {
+		roomsMu.Unlock()
+		return false
+	}
+	r.mu.Lock()
+	allowed := r.hostPlayerID == playerID ||
+		(r.hostPlayerID == 0 && r.hostSeat >= 0 && r.seats[r.hostSeat].PlayerID == playerID)
+	if !allowed {
+		r.mu.Unlock()
+		roomsMu.Unlock()
+		return false
+	}
+	evicted, didStop := r.closeRoomLocked()
+	r.mu.Unlock()
+	roomsMu.Unlock()
+
+	for _, c := range evicted {
+		c.closeWithReason(WSCloseCodeRoomClosed, "room_closed_by_host")
+	}
+	if didStop {
+		r.Stop()
+		log.Printf("🧹 Arena[%s] room closed via API (host=%d, evicted %d)", roomID, playerID, len(evicted))
+	}
+	return didStop
 }
 
 // PlayerPresence describes a currently connected authenticated player's live Arena room activity.
@@ -211,22 +260,29 @@ func ListOpenPvPRooms() []models.SPARoomSummary {
 	out := make([]models.SPARoomSummary, 0, len(rooms))
 	for _, r := range rooms {
 		r.mu.Lock()
-		if r.matchMode != "pvp" || r.phase != SpacePiratesArena.MatchPhaseLobby {
+		if r.stopped || r.matchMode != "pvp" || r.phase != SpacePiratesArena.MatchPhaseLobby || !r.roomOpen || (r.hostPlayerID > 0 && r.hostClient == nil) {
 			r.mu.Unlock()
 			continue
 		}
-		sum := models.SPARoomSummary{RoomID: r.roomID, MatchMode: r.matchMode, Phase: "lobby", MapID: r.mapID}
+		sum := models.SPARoomSummary{
+			RoomID:       r.roomID,
+			MatchMode:    r.matchMode,
+			Phase:        "lobby",
+			MapID:        r.mapID,
+			HostUsername: r.hostUsername,
+		}
+		seatMask := r.world.AvailableSeatMask()
 		for i := 0; i < MaxSeats; i++ {
 			s := &r.seats[i]
 			switch {
 			case s.Occupied && s.Kind == SpacePiratesArena.SeatKindHuman:
 				sum.HumanCount++
-				if int8(i) == r.hostSeat {
+				if int8(i) == r.hostSeat && s.Username != "" {
 					sum.HostUsername = s.Username
 				}
 			case s.Occupied && s.Kind == SpacePiratesArena.SeatKindAI:
 				sum.AICount++
-			case !s.Occupied && s.Kind == SpacePiratesArena.SeatKindHuman:
+			case seatMask[i] && !s.Occupied && s.Kind == SpacePiratesArena.SeatKindHuman:
 				sum.OpenSlots++
 			}
 		}
@@ -240,13 +296,9 @@ func ListOpenPvPRooms() []models.SPARoomSummary {
 }
 
 // HandleArenaWS upgrades /ws/arena/space-pirates?roomId=...&mode=pve|pvp&token=...
+// Requires a valid auth session token and an already-created live room (never implicitly creates rooms).
 func HandleArenaWS(w http.ResponseWriter, req *http.Request) {
-	q := req.URL.Query()
-	mode := q.Get("mode")
-	if mode != "pvp" {
-		mode = "pve"
-	}
-	roomID := sanitizeRoomID(q.Get("roomId"))
+	roomID := sanitizeRoomID(req.URL.Query().Get("roomId"))
 	if roomID == "" {
 		http.Error(w, "missing roomId", http.StatusBadRequest)
 		return
@@ -255,7 +307,41 @@ func HandleArenaWS(w http.ResponseWriter, req *http.Request) {
 		http.Error(w, "Space Pirate's Arena config not loaded (run migration 014)", http.StatusServiceUnavailable)
 		return
 	}
-	GetOrCreateRoom(roomID, mode).HandleWS(w, req)
+	claims, vErr := auth.VerifyToken(auth.ExtractToken(req))
+	if vErr != nil || claims == nil || claims.PlayerID <= 0 {
+		log.Printf("⚠️ Arena[%s] WS token rejected for %s: %v", roomID, req.RemoteAddr, vErr)
+		http.Error(w, "Unauthorized: valid session token required", http.StatusUnauthorized)
+		return
+	}
+	if db.Conn != nil {
+		if _, activeErr := db.VerifyActiveSession(claims.PlayerID, claims.TokenVersion); activeErr != nil {
+			http.Error(w, "Unauthorized: session inactive or revoked", http.StatusForbidden)
+			return
+		}
+	}
+	room := GetRoom(roomID)
+	if room == nil {
+		http.Error(w, "Room not found or already closed", http.StatusNotFound)
+		return
+	}
+	room.mu.Lock()
+	stopped := room.stopped
+	waitingForHost := room.matchMode == "pvp" && room.hostPlayerID > 0 && room.hostClient == nil && claims.PlayerID != room.hostPlayerID
+	lockedOut := room.matchMode == "pvp" && !room.roomOpen && claims.PlayerID != room.hostPlayerID
+	room.mu.Unlock()
+	if stopped {
+		http.Error(w, "Room not found or already closed", http.StatusNotFound)
+		return
+	}
+	if waitingForHost {
+		http.Error(w, "Room is waiting for its host", http.StatusForbidden)
+		return
+	}
+	if lockedOut {
+		http.Error(w, "Room is closed to new players", http.StatusForbidden)
+		return
+	}
+	room.HandleWSWithAuth(w, req, claims.PlayerID, claims.Username)
 }
 
 // --- CLIENT ---
@@ -281,6 +367,13 @@ const (
 
 	// Auto-reap abandoned rooms that remain at 0 connected clients (e.g. REST room-create without WS join).
 	idleEmptyRoomMaxTicks uint64 = 120 * TickRateHz
+	// Tighter grace window for REST-created PvP rooms whose host never connects over WebSocket.
+	pvpHostJoinGraceTicks uint64 = 15 * TickRateHz
+
+	// Application-level WebSocket close codes (4000-4999) so clients distinguish terminal closes from transient drops.
+	WSCloseCodeRoomClosed      = 4001
+	WSCloseCodeSessionReplaced = 4002
+	WSCloseCodeRoomLocked      = 4003
 )
 
 type arenaClient struct {
@@ -300,6 +393,8 @@ type arenaClient struct {
 	smoothedRttTicks uint64
 	notify           chan struct{}
 	closed           bool
+	closeCode        int
+	closeReason      string
 	syncedStaticVer  uint64 // Guarded by ArenaRoom.mu
 }
 
@@ -489,9 +584,15 @@ func (c *arenaClient) queuedCount() int {
 }
 
 func (c *arenaClient) closeSend() {
+	c.closeWithReason(0, "")
+}
+
+func (c *arenaClient) closeWithReason(code int, reason string) {
 	c.mu.Lock()
 	if !c.closed {
 		c.closed = true
+		c.closeCode = code
+		c.closeReason = reason
 		if c.notify != nil {
 			close(c.notify)
 		}
@@ -503,12 +604,21 @@ func (c *arenaClient) writePump() {
 	pingTicker := time.NewTicker(wsPingInterval)
 	defer func() {
 		pingTicker.Stop()
-		_ = c.conn.Close()
+		if c.conn != nil {
+			_ = c.conn.Close()
+		}
 	}()
 	for {
 		select {
 		case _, ok := <-c.notify:
 			if !ok {
+				c.mu.Lock()
+				code, reason := c.closeCode, c.closeReason
+				c.mu.Unlock()
+				if code > 0 && c.conn != nil {
+					_ = c.conn.SetWriteDeadline(time.Now().Add(time.Second))
+					_ = c.conn.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(code, reason))
+				}
 				return
 			}
 			for {
@@ -686,9 +796,14 @@ type ArenaRoom struct {
 	world    *WorldState
 	codec    *Codec
 	clients  map[*arenaClient]bool
-	seats    [MaxSeats]Seat
-	seatConn [MaxSeats]*arenaClient
-	hostSeat int8
+	seats             [MaxSeats]Seat
+	seatConn          [MaxSeats]*arenaClient
+	hostSeat          int8
+	hostPlayerID      int
+	hostUsername      string
+	hostClient        *arenaClient
+	hostEverConnected bool
+	roomOpen          bool
 
 	phase                SpacePiratesArena.MatchPhase
 	countdownTicks       int
@@ -774,6 +889,7 @@ func NewArenaRoom(roomID, matchMode string, cfg models.SPAConfigSnapshot) *Arena
 		codec:           NewCodec(),
 		clients:         make(map[*arenaClient]bool),
 		hostSeat:        -1,
+		roomOpen:        true,
 		phase:           SpacePiratesArena.MatchPhaseLobby,
 		winnerSeat:      -1,
 		units:           make(map[string]*Unit, 128),
@@ -904,46 +1020,87 @@ func (r *ArenaRoom) Stop() {
 	r.stopOnce.Do(func() { close(r.stopCh) })
 }
 
+// closeRoomLocked marks the room stopped, removes it from activeRooms, and returns all connected
+// clients to evict. Caller MUST hold roomsMu followed by r.mu.
+func (r *ArenaRoom) closeRoomLocked() ([]*arenaClient, bool) {
+	if r.stopped {
+		return nil, false
+	}
+	r.stopped = true
+	r.roomOpen = false
+	r.hostClient = nil
+	if activeRooms[r.roomID] == r {
+		delete(activeRooms, r.roomID)
+	}
+	evicted := make([]*arenaClient, 0, len(r.clients))
+	for c := range r.clients {
+		evicted = append(evicted, c)
+	}
+	r.clients = make(map[*arenaClient]bool)
+	return evicted, true
+}
+
+// closeRoom enforces canonical lock order (roomsMu -> r.mu), removes the room, evicts all clients
+// with the specified WebSocket close code/reason, and stops the 60Hz tick goroutine.
+func (r *ArenaRoom) closeRoom(reason string, closeCode int) {
+	roomsMu.Lock()
+	r.mu.Lock()
+	evicted, didStop := r.closeRoomLocked()
+	r.mu.Unlock()
+	roomsMu.Unlock()
+
+	for _, c := range evicted {
+		c.closeWithReason(closeCode, reason)
+	}
+	if didStop {
+		r.Stop()
+		log.Printf("🧹 Arena[%s] room closed (%s, evicted %d)", r.roomID, reason, len(evicted))
+	}
+}
+
+func (r *ArenaRoom) maxEmptyTicksLocked() uint64 {
+	if r.matchMode == "pvp" && r.hostPlayerID > 0 && !r.hostEverConnected {
+		return pvpHostJoinGraceTicks
+	}
+	return idleEmptyRoomMaxTicks
+}
+
 // reapIfStillEmpty enforces canonical lock order (roomsMu -> r.mu) to safely evict an abandoned 0-client room.
 func (r *ArenaRoom) reapIfStillEmpty() {
 	roomsMu.Lock()
 	r.mu.Lock()
-	shouldStop := len(r.clients) == 0 && !r.stopped && r.emptyTicks >= idleEmptyRoomMaxTicks
+	maxEmpty := r.maxEmptyTicksLocked()
+	shouldStop := len(r.clients) == 0 && !r.stopped && r.emptyTicks >= maxEmpty
 	if shouldStop {
-		r.stopped = true
-		if activeRooms[r.roomID] == r {
-			delete(activeRooms, r.roomID)
-		}
+		_, shouldStop = r.closeRoomLocked()
 	}
 	r.mu.Unlock()
 	roomsMu.Unlock()
 
 	if shouldStop {
 		r.Stop()
-		log.Printf("🧹 Arena[%s] idle room auto-reaped (0 clients for %ds)", r.roomID, idleEmptyRoomMaxTicks/TickRateHz)
+		log.Printf("🧹 Arena[%s] idle room auto-reaped (0 clients for %ds)", r.roomID, maxEmpty/TickRateHz)
 	}
 }
 
 // --- WEBSOCKET LIFECYCLE ---
 
 func (r *ArenaRoom) HandleWS(w http.ResponseWriter, req *http.Request) {
-	authPlayerID := 0
-	authUsername := ""
-	if rawTok := auth.ExtractToken(req); rawTok != "" {
-		if claims, vErr := auth.VerifyToken(rawTok); vErr == nil {
-			if db.Conn != nil {
-				if _, activeErr := db.VerifyActiveSession(claims.PlayerID, claims.TokenVersion); activeErr != nil {
-					http.Error(w, "Unauthorized: session inactive or revoked", http.StatusForbidden)
-					return
-				}
-			}
-			authPlayerID = claims.PlayerID
-			authUsername = claims.Username
-		} else {
-			log.Printf("⚠️ Arena[%s] WS token rejected for %s: %v", r.roomID, req.RemoteAddr, vErr)
+	claims, vErr := auth.VerifyToken(auth.ExtractToken(req))
+	if vErr != nil || claims == nil || claims.PlayerID <= 0 {
+		http.Error(w, "Unauthorized: valid session token required", http.StatusUnauthorized)
+		return
+	}
+	if db.Conn != nil {
+		if _, activeErr := db.VerifyActiveSession(claims.PlayerID, claims.TokenVersion); activeErr != nil {
+			http.Error(w, "Unauthorized: session inactive or revoked", http.StatusForbidden)
+			return
 		}
 	}
+	r.HandleWSWithAuth(w, req, claims.PlayerID, claims.Username)
+}
 
+func (r *ArenaRoom) HandleWSWithAuth(w http.ResponseWriter, req *http.Request, authPlayerID int, authUsername string) {
 	conn, err := arenaUpgrader.Upgrade(w, req, nil)
 	if err != nil {
 		log.Printf("⚠️ Arena[%s] WS upgrade failed: %v", r.roomID, err)
@@ -957,17 +1114,61 @@ func (r *ArenaRoom) HandleWS(w http.ResponseWriter, req *http.Request) {
 		notify:       make(chan struct{}, 1),
 	}
 
+	var replacedHost *arenaClient
 	r.mu.Lock()
+	if r.stopped {
+		r.mu.Unlock()
+		_ = conn.SetWriteDeadline(time.Now().Add(time.Second))
+		_ = conn.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(WSCloseCodeRoomClosed, "room_closed"))
+		_ = conn.Close()
+		return
+	}
+	if r.matchMode == "pvp" && authPlayerID != r.hostPlayerID && (!r.roomOpen || (r.hostPlayerID > 0 && r.hostClient == nil)) {
+		reason := "room_locked"
+		if r.roomOpen {
+			reason = "waiting_for_host"
+		}
+		r.mu.Unlock()
+		_ = conn.SetWriteDeadline(time.Now().Add(time.Second))
+		_ = conn.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(WSCloseCodeRoomLocked, reason))
+		_ = conn.Close()
+		return
+	}
+	if r.hostPlayerID > 0 && authPlayerID == r.hostPlayerID {
+		if r.hostClient != nil && r.hostClient != client {
+			replacedHost = r.hostClient
+			for i := 0; i < MaxSeats; i++ {
+				if r.seatConn[i] == replacedHost {
+					r.seatConn[i] = client
+				}
+			}
+		}
+		r.hostClient = client
+		r.hostEverConnected = true
+		if r.hostUsername == "" && authUsername != "" {
+			r.hostUsername = authUsername
+		}
+	}
 	r.clients[client] = true
 	r.emptyTicks = 0
 	r.stateDirty = true
 	r.mu.Unlock()
+	if replacedHost != nil {
+		replacedHost.closeWithReason(WSCloseCodeSessionReplaced, "replaced_by_new_session")
+	}
 	go client.writePump()
 
 	defer func() {
 		roomsMu.Lock()
 		r.mu.Lock()
+		if r.stopped {
+			r.mu.Unlock()
+			roomsMu.Unlock()
+			client.closeSend()
+			return
+		}
 		delete(r.clients, client)
+		isDisconnectingHost := r.hostPlayerID > 0 && r.hostClient == client
 		if seatIdx := r.findSeatByClientLocked(client); seatIdx >= 0 {
 			r.vacateSeatLocked(seatIdx, "disconnect")
 			if r.phase == SpacePiratesArena.MatchPhaseLobby {
@@ -975,26 +1176,35 @@ func (r *ArenaRoom) HandleWS(w http.ResponseWriter, req *http.Request) {
 			}
 			r.markStaticDirtyLocked()
 		}
-		humans := 0
-		for i := 0; i < MaxSeats; i++ {
-			if r.seats[i].Occupied && r.seats[i].Kind == SpacePiratesArena.SeatKindHuman {
-				humans++
+		var evicted []*arenaClient
+		var shouldStop bool
+		closeReason := "empty"
+		if isDisconnectingHost {
+			closeReason = "host_left"
+			evicted, shouldStop = r.closeRoomLocked()
+		} else {
+			humans := 0
+			for i := 0; i < MaxSeats; i++ {
+				if r.seats[i].Occupied && r.seats[i].Kind == SpacePiratesArena.SeatKindHuman {
+					humans++
+				}
 			}
-		}
-		shouldStop := len(r.clients) == 0 && humans == 0 && !r.stopped
-		if shouldStop {
-			r.stopped = true
-			if activeRooms[r.roomID] == r {
-				delete(activeRooms, r.roomID)
+			if len(r.clients) == 0 && humans == 0 {
+				evicted, shouldStop = r.closeRoomLocked()
 			}
 		}
 		r.mu.Unlock()
 		roomsMu.Unlock()
 
 		client.closeSend()
+		for _, c := range evicted {
+			if c != client {
+				c.closeWithReason(WSCloseCodeRoomClosed, closeReason)
+			}
+		}
 		if shouldStop {
 			r.Stop()
-			log.Printf("🧹 Arena[%s] room shut down (empty)", r.roomID)
+			log.Printf("🧹 Arena[%s] room shut down (%s, evicted %d)", r.roomID, closeReason, len(evicted))
 		}
 	}()
 
@@ -1255,6 +1465,24 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 
 	case SpacePiratesArena.ClientActionTypeSyncAck:
 		client.recordAck(act.AckTick)
+
+	case SpacePiratesArena.ClientActionTypeSetRoomOpen:
+		r.mu.Lock()
+		if r.matchMode == "pvp" && r.phase == SpacePiratesArena.MatchPhaseLobby && r.isHostLocked(client) {
+			if r.roomOpen != act.RoomOpen {
+				r.roomOpen = act.RoomOpen
+				r.markStaticDirtyLocked()
+			}
+		}
+		r.mu.Unlock()
+
+	case SpacePiratesArena.ClientActionTypeCloseRoom:
+		r.mu.Lock()
+		allowed := r.isHostLocked(client)
+		r.mu.Unlock()
+		if allowed {
+			r.closeRoom("room_closed_by_host", WSCloseCodeRoomClosed)
+		}
 	}
 }
 
@@ -1485,13 +1713,22 @@ func (r *ArenaRoom) findSeatByClientLocked(client *arenaClient) int8 {
 }
 
 func (r *ArenaRoom) isHostLocked(client *arenaClient) bool {
+	if client == nil {
+		return false
+	}
+	if r.hostPlayerID > 0 {
+		return client.authPlayerID == r.hostPlayerID && (r.hostClient == nil || r.hostClient == client)
+	}
 	return r.hostSeat >= 0 && r.seatConn[r.hostSeat] == client
 }
 
-// canControlRoomLocked returns true for the seated host, or for any connected lobby/observer client
-// when no human player occupies a seat (enabling All-Bot lobbies and AI-vs-AI showcases).
+// canControlRoomLocked returns true for the authoritative host, or for any connected lobby/observer client
+// when no host account owns the room and no human player occupies a seat (enabling All-Bot lobbies and showcases).
 func (r *ArenaRoom) canControlRoomLocked(client *arenaClient) bool {
-	return r.isHostLocked(client) || r.hostSeat < 0
+	if r.isHostLocked(client) {
+		return true
+	}
+	return r.hostPlayerID == 0 && r.hostSeat < 0
 }
 
 func (r *ArenaRoom) handleJoinSeatLocked(client *arenaClient, preferred int8, slot uint8, loadout models.SPAPlayerLoadout) {
@@ -1540,7 +1777,7 @@ func (r *ArenaRoom) handleJoinSeatLocked(client *arenaClient, preferred int8, sl
 	}
 	r.seatConn[target] = client
 	r.applyLoadoutLocked(target, slot, loadout)
-	if r.hostSeat < 0 {
+	if (r.hostPlayerID > 0 && client.authPlayerID == r.hostPlayerID) || (r.hostPlayerID == 0 && r.hostSeat < 0) {
 		r.hostSeat = target
 	}
 }
@@ -1810,10 +2047,12 @@ func (r *ArenaRoom) vacateSeatLocked(seatIdx int8, reason string) {
 
 	if wasHost {
 		r.hostSeat = -1
-		for i := int8(0); i < MaxSeats; i++ {
-			if r.seats[i].Occupied && r.seats[i].Kind == SpacePiratesArena.SeatKindHuman && r.seatConn[i] != nil {
-				r.hostSeat = i
-				break
+		if r.hostPlayerID == 0 {
+			for i := int8(0); i < MaxSeats; i++ {
+				if r.seats[i].Occupied && r.seats[i].Kind == SpacePiratesArena.SeatKindHuman && r.seatConn[i] != nil {
+					r.hostSeat = i
+					break
+				}
 			}
 		}
 	}
@@ -2646,7 +2885,7 @@ func (r *ArenaRoom) stepTick() {
 		r.stateDirty = false
 		r.ticksSinceBroadcast = 0
 		r.emptyTicks++
-		shouldReap := !r.stopped && r.emptyTicks >= idleEmptyRoomMaxTicks
+		shouldReap := !r.stopped && r.emptyTicks >= r.maxEmptyTicksLocked()
 		now := time.Now()
 		r.perf.recordTickLocked(now, now.Sub(tickStart).Nanoseconds(), simDurNs, 0, false, 0)
 		r.mu.Unlock()
@@ -3975,6 +4214,8 @@ func (r *ArenaRoom) buildSnapshotLocked(
 		BGMTrack:              r.bgmTrack,
 		ReadyCountdownSec:     r.readyCountdownSecLocked(),
 		GameModeKey:           r.activeGameModeLocked().ModeKey,
+		HostPlayerID:          r.hostPlayerID,
+		RoomOpen:              r.roomOpen,
 		SnapshotKind:          kind,
 		UnitTypeTable:         r.unitTypeTable,
 		UnitTypeIndex:         r.unitTypeIndex,
