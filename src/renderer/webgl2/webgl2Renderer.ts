@@ -211,12 +211,13 @@ export class WebGL2Renderer implements ViewportRenderer {
   private viewWidth = 1;
   private viewHeight = 1;
   private dpr = 1;
+  private overlayDpr = 1;
   private defaultBackground = '#050811';
   private contextLost = false;
   private webglRenderer: string | null = null;
   private webglVendor: string | null = null;
   private isSoftwareRenderer = false;
-  private autoScaleCapped = false;
+  private autoQualityTier: 0 | 1 | 2 | 3 = 0;
   private lastAutoCapCheckMs = 0;
 
   private aniso: AnisoInfo = { ext: null, maxAniso: 1 };
@@ -307,7 +308,8 @@ export class WebGL2Renderer implements ViewportRenderer {
     this.gl = gl;
     this.queryGpuIdentity(gl);
     const autoCapEnabled = useSettingsStore.getState().autoResolutionScale ?? true;
-    this.autoScaleCapped = autoCapEnabled && this.isSoftwareRenderer;
+    // Software WebGL renderers immediately start at Tier 2 (1x DPR, post-process bypassed, reduced lights).
+    this.autoQualityTier = autoCapEnabled && this.isSoftwareRenderer ? 2 : 0;
     this.lastAutoCapCheckMs = 0;
     canvas.addEventListener('webglcontextlost', this.onContextLostBound, false);
     canvas.addEventListener('webglcontextrestored', this.onContextRestoredBound, false);
@@ -594,23 +596,33 @@ export class WebGL2Renderer implements ViewportRenderer {
     const nextH = Math.max(1, Math.floor(height));
     const autoCapEnabled = useSettingsStore.getState().autoResolutionScale ?? true;
     const uncappedDpr = resolveEffectiveDpr(dpr, false);
-    const capped = autoCapEnabled && this.autoScaleCapped && uncappedDpr > 1;
-    const nextDpr = capped ? 1 : uncappedDpr;
+    const activeTier = autoCapEnabled ? this.autoQualityTier : 0;
+    const nextDpr =
+      activeTier >= 3
+        ? 0.75
+        : activeTier >= 1
+        ? Math.min(uncappedDpr, 1)
+        : uncappedDpr;
+    // Keep the 2D tactical overlay crisp at >= 1x even when WebGL2 steps down to 0.75x at Tier 3.
+    const nextOverlayDpr = nextDpr < 1 ? 1 : nextDpr;
 
     this.viewWidth = nextW;
     this.viewHeight = nextH;
     this.dpr = nextDpr;
+    this.overlayDpr = nextOverlayDpr;
 
     const pixelW = Math.round(nextW * nextDpr);
     const pixelH = Math.round(nextH * nextDpr);
+    const overlayW = Math.round(nextW * nextOverlayDpr);
+    const overlayH = Math.round(nextH * nextOverlayDpr);
 
     if (this.canvas) {
       if (this.canvas.width !== pixelW) this.canvas.width = pixelW;
       if (this.canvas.height !== pixelH) this.canvas.height = pixelH;
     }
     if (this.overlayCanvas) {
-      if (this.overlayCanvas.width !== pixelW) this.overlayCanvas.width = pixelW;
-      if (this.overlayCanvas.height !== pixelH) this.overlayCanvas.height = pixelH;
+      if (this.overlayCanvas.width !== overlayW) this.overlayCanvas.width = overlayW;
+      if (this.overlayCanvas.height !== overlayH) this.overlayCanvas.height = overlayH;
     }
     if (this.gl) {
       this.gl.viewport(0, 0, pixelW, pixelH);
@@ -625,7 +637,8 @@ export class WebGL2Renderer implements ViewportRenderer {
       effectiveDpr: nextDpr,
       canvasWidth: pixelW,
       canvasHeight: pixelH,
-      autoScaleCapped: capped,
+      autoScaleCapped: activeTier > 0,
+      autoQualityTier: activeTier,
     });
   }
 
@@ -720,41 +733,53 @@ export class WebGL2Renderer implements ViewportRenderer {
 
     const settings = useSettingsStore.getState();
     const autoCapEnabled = settings.autoResolutionScale ?? true;
-    if (!autoCapEnabled && this.autoScaleCapped) {
-      this.autoScaleCapped = false;
+    if (!autoCapEnabled && this.autoQualityTier > 0) {
+      this.autoQualityTier = 0;
       this.resize(w, h);
     } else if (
       autoCapEnabled &&
-      !this.autoScaleCapped &&
-      this.dpr > 1 &&
-      frame.now - this.lastAutoCapCheckMs >= 1500
+      this.autoQualityTier < 3 &&
+      frame.now - this.lastAutoCapCheckMs >= 2200
     ) {
       this.lastAutoCapCheckMs = frame.now;
-      let shouldCap = this.isSoftwareRenderer;
-      if (!shouldCap) {
-        const stats = getGpuBoundFrameStats();
-        shouldCap =
-          stats.frameCount >= 45 &&
+      const stats = getGpuBoundFrameStats();
+      const thresholdMs = this.autoQualityTier === 0 ? 30 : 26;
+      const gpuBound =
+        this.isSoftwareRenderer ||
+        (stats.frameCount >= 45 &&
           stats.renderCount >= 30 &&
-          stats.frameAvgMs > 33 &&
-          stats.renderAvgMs < 8;
-      }
-      if (shouldCap) {
-        this.autoScaleCapped = true;
+          stats.frameAvgMs > thresholdMs &&
+          stats.renderAvgMs < 10);
+      if (gpuBound) {
+        let nextTier: 0 | 1 | 2 | 3 = (this.autoQualityTier + 1) as 1 | 2 | 3;
+        // Skip Tier 1 (DPR->1x) if DPR is already <= 1 so we immediately relieve fill-rate via Tier 2.
+        if (nextTier === 1 && this.dpr <= 1) {
+          nextTier = 2;
+        }
+        this.autoQualityTier = nextTier;
         this.resize(w, h);
       }
     }
+    const activeTier = autoCapEnabled ? this.autoQualityTier : 0;
     const dynamicLightingEnabled = settings.dynamicLighting ?? true;
-    const bloomIntensity = Math.max(0, Math.min(1.5, settings.bloomIntensity ?? 0.65));
-    const spaceDistortionEnabled = settings.spaceDistortion ?? true;
+    const maxDynamicLights = activeTier >= 2 ? 6 : MAX_LIGHTS;
+    const postProcessBypassed = activeTier >= 2;
+    const bloomIntensity = postProcessBypassed
+      ? 0
+      : Math.max(0, Math.min(1.5, settings.bloomIntensity ?? 0.65));
+    const spaceDistortionEnabled = !postProcessBypassed && (settings.spaceDistortion ?? true);
 
-    const lightCount = dynamicLightingEnabled ? this.collectDynamicLights(frame, bounds) : 0;
+    const lightCount = dynamicLightingEnabled
+      ? this.collectDynamicLights(frame, bounds, maxDynamicLights)
+      : 0;
     const distortCount = spaceDistortionEnabled
       ? this.collectDistortionWells(frame, w, h, camX, camY, scale, bounds)
       : 0;
 
     const usePostProcess =
-      this.postProcess.isReady() && (bloomIntensity > 0.005 || distortCount > 0);
+      !postProcessBypassed &&
+      this.postProcess.isReady() &&
+      (bloomIntensity > 0.005 || distortCount > 0);
     const pxW = Math.round(w * this.dpr);
     const pxH = Math.round(h * this.dpr);
     if (usePostProcess) {
@@ -1011,10 +1036,16 @@ export class WebGL2Renderer implements ViewportRenderer {
     return tex;
   }
 
-  private collectDynamicLights(frame: ViewportFrameState, bounds: WorldBounds): number {
+  private collectDynamicLights(
+    frame: ViewportFrameState,
+    bounds: WorldBounds,
+    maxLights: number = MAX_LIGHTS
+  ): number {
     this.lightSamples.length = 0;
+    const cap = Math.max(0, Math.min(MAX_LIGHTS, maxLights));
+    if (cap === 0) return 0;
 
-    this.vfxEngine.collectBrightLights(bounds, this.lightSamples, 6);
+    this.vfxEngine.collectBrightLights(bounds, this.lightSamples, Math.min(6, cap));
 
     // Continuous raycast beams emit strong dynamic lights along their endpoints
     if (frame.beams && frame.beams.length > 0) {
@@ -1164,7 +1195,7 @@ export class WebGL2Renderer implements ViewportRenderer {
       }
     }
 
-    const count = Math.min(MAX_LIGHTS, this.lightSamples.length);
+    const count = Math.min(cap, this.lightSamples.length);
     for (let i = 0; i < count; i++) {
       const l = this.lightSamples[i];
       const p4 = i * 4;
@@ -2026,7 +2057,7 @@ export class WebGL2Renderer implements ViewportRenderer {
 
     const w = this.viewWidth;
     const h = this.viewHeight;
-    const dpr = this.dpr;
+    const dpr = this.overlayDpr;
     const zoomStrokeMult = 1 / Math.sqrt(Math.max(0.25, scale));
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);

@@ -88,9 +88,13 @@ export const CommsHudOverlay: React.FC<CommsHudOverlayProps> = ({
 
     const start = performance.now();
     let raf = 0;
+    let lastChars = 0;
     const step = (now: number) => {
       const next = Math.min(total, Math.floor(((now - start) / 1000) * 75));
-      setVisibleChars(next);
+      if (next !== lastChars) {
+        lastChars = next;
+        setVisibleChars(next);
+      }
       if (next < total) {
         raf = window.requestAnimationFrame(step);
       }

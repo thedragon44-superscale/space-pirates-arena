@@ -164,6 +164,7 @@ export interface ClientRendererDiagnostics {
   canvasWidth: number;
   canvasHeight: number;
   autoScaleCapped: boolean;
+  autoQualityTier?: number;
 }
 
 export interface ClientDiagnosticsSnapshot {
@@ -258,6 +259,18 @@ class NumericRing {
     return sum / this.len;
   }
 
+  recentAvg(maxSamples: number): number {
+    if (this.len === 0) return 0;
+    const take = Math.min(this.len, Math.max(1, maxSamples));
+    const cap = this.buf.length;
+    let sum = 0;
+    for (let i = 0; i < take; i++) {
+      const idx = (this.head - 1 - i + cap) % cap;
+      sum += this.buf[idx];
+    }
+    return sum / take;
+  }
+
   summary(): StatSummary {
     if (this.len === 0) {
       return { last: 0, avg: 0, p95: 0, max: 0, count: 0 };
@@ -319,6 +332,7 @@ let rendererDiag: ClientRendererDiagnostics = {
   canvasWidth: 0,
   canvasHeight: 0,
   autoScaleCapped: false,
+  autoQualityTier: 0,
 };
 
 // Ping probe rings
@@ -505,9 +519,9 @@ export function getGpuBoundFrameStats(): {
   renderCount: number;
 } {
   return {
-    frameAvgMs: frameDeltaRing.avg(),
+    frameAvgMs: frameDeltaRing.recentAvg(45),
     frameCount: frameDeltaRing.count(),
-    renderAvgMs: arenaViewportRenderRing.avg(),
+    renderAvgMs: arenaViewportRenderRing.recentAvg(30),
     renderCount: arenaViewportRenderRing.count(),
   };
 }
