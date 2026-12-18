@@ -635,6 +635,7 @@ function decodeDeltaServerState(
     const hasShield = shieldBp !== 65535;
     const hullBp = cu.hullPctBp();
 
+    const unitType = typeTable[cu.unitTypeIdx()] || '';
     let shieldBase = hasShield ? 10000 : 0;
     let unifiedShield = hasShield ? shieldBp : 0;
     let hullBase = 10000;
@@ -644,21 +645,24 @@ function decodeDeltaServerState(
     if (isBase && seatIndex >= 0 && seatIndex < seats.length) {
       const seat = seats[seatIndex];
       if (seat) {
-        visualPreset = seat.baseVisualPreset || '';
-        if (seat.baseShieldMax > 0) {
-          shieldBase = seat.baseShieldMax;
-          unifiedShield = seat.baseShield;
-        }
-        if (seat.baseHullMax > 0) {
-          hullBase = seat.baseHullMax;
-          unifiedHull = seat.baseHull;
+        if (unitType !== 'flagship') {
+          visualPreset = seat.baseVisualPreset || '';
+        } else {
+          if (seat.baseShieldMax > 0) {
+            shieldBase = seat.baseShieldMax;
+            unifiedShield = seat.baseShield;
+          }
+          if (seat.baseHullMax > 0) {
+            hullBase = seat.baseHullMax;
+            unifiedHull = seat.baseHull;
+          }
         }
       }
     }
 
     units[i] = {
       id: `a${cu.id()}`,
-      unitType: typeTable[cu.unitTypeIdx()] || '',
+      unitType,
       ownerId: '',
       seatIndex,
       isBase,

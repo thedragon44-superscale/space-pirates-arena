@@ -562,6 +562,15 @@ func TestSquadOnlyDeploymentEightSquadsAndOpeningSequence(t *testing.T) {
 	r.seats[3].AISquadReadyTick = [8]uint64{}
 	r.seats[3].NextAIDecision = 0
 
+	// Seed an in-bounds ore node so mining_barge (Squad 5) has a compatible harvest target.
+	r.config.Resources["ore"] = models.SPAResource{ResourceKey: "ore", EnumCode: 1, HarvesterUnitClass: "mining_barge", DollarValuePerUnit: 10, YieldPerSec: 10}
+	r.world.Env.Objects = append(r.world.Env.Objects, &envphysics.ActiveEnvObject{
+		ID: 5501, IsPermanent: true, ObjectType: "asteroid_cluster", Center: envphysics.Vec2{X: 1000, Y: 900}, BoundingRadius: 60,
+		Components: []*envphysics.EnvComponent{
+			{ID: 5502, ObjectID: 5501, Kind: "resource_node", Pos: envphysics.Vec2{X: 1000, Y: 900}, Radius: 24, IsNode: true, ResourceKey: "ore", ResourceEnumCode: 1},
+		},
+	})
+
 	// First decision must deploy Squad 5 (1 harvester)
 	r.stepAICommanders()
 	aiShips, aiHarvs := r.countSeatUnits(3)
@@ -2506,7 +2515,7 @@ func TestAICommanderOnlyDeploysMatchingHarvestersOutsideOpeningSequence(t *testi
 		t.Fatalf("expected AI to fall through to deploying viper_interceptor combat squad, got vipers=%d", vipers)
 	}
 
-	// 3. Scripted opening sequence still deploys Squad 1 (grav_extractor) while active, then enforces filter after finishing
+	// 3. Scripted opening sequence must ALSO skip Squad 1 (grav_extractor) when zero nodes & zero cargo drops exist
 	prof.OpeningSequence = []int{1}
 	seat.AIOpeningIndex = 0
 	seat.DeployCooldown = 0
@@ -2517,20 +2526,41 @@ func TestAICommanderOnlyDeploysMatchingHarvestersOutsideOpeningSequence(t *testi
 			gravs++
 		}
 	}
-	if gravs != 1 || seat.AIOpeningIndex != 1 {
-		t.Fatalf("expected scripted opening sequence to deploy grav_extractor as authored, got gravs=%d idx=%d", gravs, seat.AIOpeningIndex)
+	if gravs != 0 || seat.AIOpeningIndex != 1 {
+		t.Fatalf("expected scripted opening sequence to skip grav_extractor with zero nodes/cargo, got gravs=%d idx=%d", gravs, seat.AIOpeningIndex)
 	}
-	// After opening sequence finishes, still zero nodes -> must NOT deploy another grav_extractor
+
+	// 4. Urgent base-under-attack override must also refuse unmatched harvester squads
+	if base := r.units[seat.BaseUnitID]; base != nil {
+		base.LastDamagedTick = r.tick
+	}
+	prof.DefenseSquadID = 1
 	seat.DeployCooldown = 0
 	r.decideAIDeploy(0, prof)
-	gravsAfter := 0
 	for _, u := range r.units {
 		if u.SeatIndex == 0 && u.UnitType == "grav_extractor" {
-			gravsAfter++
+			t.Fatal("expected urgent base defense to refuse grav_extractor with zero nodes/cargo")
 		}
 	}
-	if gravsAfter != 1 {
-		t.Fatalf("expected node filter to engage after scripted opening sequence finishes, got gravs=%d", gravsAfter)
+
+	// 5. Once a live cargo drop appears (even with zero resource nodes), AI may deploy Squad 1 to collect it
+	if base := r.units[seat.BaseUnitID]; base != nil {
+		base.LastDamagedTick = 0
+	}
+	prof.DefenseSquadID = 0
+	r.world.SpawnCargoDrop(Vec2{X: 1200, Y: 900}, 250, "", SpacePiratesArena.ResourceTypeNone, 1, 600)
+	prof.OpeningSequence = []int{1}
+	seat.AIOpeningIndex = 0
+	seat.DeployCooldown = 0
+	r.decideAIDeploy(0, prof)
+	gravsWithCargo := 0
+	for _, u := range r.units {
+		if u.SeatIndex == 0 && u.UnitType == "grav_extractor" {
+			gravsWithCargo++
+		}
+	}
+	if gravsWithCargo != 1 {
+		t.Fatalf("expected AI to deploy grav_extractor when live cargo drop exists, got gravs=%d", gravsWithCargo)
 	}
 }
 
@@ -3381,5 +3411,64 @@ func TestBaseDoctrineEnemyAndAllyTargeting(t *testing.T) {
 	StepAI(r.units, &r.seats, r.world, nil, r.config.Ruleset, r.config.Resources, r.tick, nil)
 	if raider.CachedTargetID != flag1.ID {
 		t.Fatalf("expected base/enemy fallback to enemy flagship %q when base destroyed, got %q", flag1.ID, raider.CachedTargetID)
+	}
+}
+
+func TestBaseDefenseSeatVitalsReflectFlagship(t *testing.T) {
+	cfg := testConfig()
+	cfg.Units["flagship"] = models.SPAUnitConfig{
+		UnitClass: "flagship", WeightClass: 9, IsBase: true, UnifiedVitals: true, IsCommandShip: true,
+		ShieldBase: 3200, HullBase: 4800, Speed: 1.0, TurnRate: 0.04, IsEnabled: true,
+	}
+	cfg.GameModes = models.DefaultSPAGameModes()
+	r := NewArenaRoom("bd-flagship-vitals-test", "pve", cfg)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.configureAISeatWithCharacterLocked(0, "", 0, 0)
+	r.configureAISeatWithCharacterLocked(1, "", 0, 0)
+	r.startMatchLocked()
+
+	checkFull := func(wantSh, wantShMax, wantHp, wantHpMax float32, label string) {
+		t.Helper()
+		raw := r.encodeLocked()
+		st := SpacePiratesArena.GetRootAsSPAServerState(raw, 0)
+		var seat SpacePiratesArena.SPASeatState
+		st.Seats(&seat, 0)
+		if seat.BaseShield() != wantSh || seat.BaseShieldMax() != wantShMax || seat.BaseHull() != wantHp || seat.BaseHullMax() != wantHpMax {
+			t.Fatalf("%s: got sh=%.0f/%.0f hp=%.0f/%.0f, want sh=%.0f/%.0f hp=%.0f/%.0f",
+				label, seat.BaseShield(), seat.BaseShieldMax(), seat.BaseHull(), seat.BaseHullMax(),
+				wantSh, wantShMax, wantHp, wantHpMax)
+		}
+		if seat.ResourceCurrent() != 1000 || seat.ResourceMax() != 5000 {
+			t.Fatalf("%s: expected bank 1000/5000 unchanged, got %d/%d", label, seat.ResourceCurrent(), seat.ResourceMax())
+		}
+	}
+
+	// 1. At spawn: Flagship configured vitals (not base's 0 / 1000-of-5000 bank)
+	checkFull(3200, 3200, 4800, 4800, "spawn")
+
+	// 2. Damaged Flagship reflects live shield/hull
+	flag := r.units[r.seats[0].FlagshipUnitID]
+	if flag == nil {
+		t.Fatal("expected seat 0 flagship to spawn in base_defense")
+	}
+	flag.UnifiedShield = 1200
+	flag.UnifiedHull = 3100
+	checkFull(1200, 3200, 3100, 4800, "damaged")
+
+	// 3. Destroyed Flagship reports 0 / configured max in both full and delta snapshots (never flips to base bank)
+	flag.IsDestroyed = true
+	r.seats[0].FlagshipAlive = false
+	delete(r.units, flag.ID)
+	checkFull(0, 3200, 0, 4800, "destroyed-full")
+
+	deltaSnap := r.buildSnapshotLocked(SpacePiratesArena.SnapshotKindDelta, nil, nil)
+	deltaRaw := r.codec.EncodeServerState(deltaSnap)
+	dst := SpacePiratesArena.GetRootAsSPAServerState(deltaRaw, 0)
+	var cs SpacePiratesArena.SPACompactSeat
+	dst.CompactSeats(&cs, 0)
+	if cs.BaseShield() != 0 || cs.BaseHull() != 0 {
+		t.Fatalf("destroyed-delta: expected 0/0 flagship vitals, got sh=%.0f hp=%.0f", cs.BaseShield(), cs.BaseHull())
 	}
 }

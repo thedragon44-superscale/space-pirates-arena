@@ -67,7 +67,9 @@ type Seat struct {
 	MinDeployCost       int32
 	BaseUnitID          string
 	FlagshipUnitID      string
-	HasFlagship         bool // True when this seat spawned with a dedicated Flagship alongside a Base
+	HasFlagship         bool // True when this seat spawned with a Flagship
+	FlagshipShieldMax   float64
+	FlagshipHullMax     float64
 	BaseAlive           bool
 	FlagshipAlive       bool
 	BaseRaidDamageAccum float64

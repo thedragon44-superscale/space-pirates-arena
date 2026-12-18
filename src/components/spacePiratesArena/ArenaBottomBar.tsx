@@ -100,6 +100,10 @@ export const ArenaBottomBar: React.FC<ArenaBottomBarProps> = React.memo(
     const timerUrgent = hasTimeLimit && displaySec <= 30;
 
     const maxActiveUnitsPerSeat = hud.maxActiveUnitsPerSeat || 40;
+    const activeGameMode = config?.gameModes?.find((m) => m.modeKey === hud.gameModeKey) ?? null;
+    const modeSpawnsFlagship = activeGameMode
+      ? activeGameMode.rules.spawnFlagship
+      : hud.skirmishMode === SkirmishMode.FlagshipBattle || Boolean(showFlagshipNav);
 
     // Only render active seats on the current map
     const activeSeats = hud.seats.filter(
@@ -140,6 +144,7 @@ export const ArenaBottomBar: React.FC<ArenaBottomBarProps> = React.memo(
                 const idx = seat.seatIndex;
                 const color = ARENA_SEAT_COLORS[idx] ?? '#38bdf8';
                 const isMe = seat.kind === SeatKind.Human && seat.playerId === myPlayerId;
+                const showFlagshipVitals = modeSpawnsFlagship || seat.flagshipAlive;
 
                 const resPct =
                   seat.resourceMax > 0
@@ -284,7 +289,7 @@ export const ArenaBottomBar: React.FC<ArenaBottomBarProps> = React.memo(
                             </div>
                             <div>
                               <div className="flex justify-between text-[8px] spa-tabular text-[var(--spa-emerald)] leading-tight">
-                                <span>BASE HULL</span>
+                                <span>{showFlagshipVitals ? 'FLAGSHIP HULL' : 'BASE HULL'}</span>
                                 <span>{baseHpPct}%</span>
                               </div>
                               <div className="h-1 bg-[#04070d] overflow-hidden mt-0.5">
@@ -298,11 +303,13 @@ export const ArenaBottomBar: React.FC<ArenaBottomBarProps> = React.memo(
                           <TooltipContent side="top" className="font-mono text-[10px]">
                             <div className="flex flex-col gap-0.5">
                               <div className="text-sky-300">
-                                Shield: {Math.round(seat.baseShield).toLocaleString()} /{' '}
+                                {showFlagshipVitals ? 'Flagship Shield' : 'Shield'}:{' '}
+                                {Math.round(seat.baseShield).toLocaleString()} /{' '}
                                 {Math.round(seat.baseShieldMax).toLocaleString()} ({baseShPct}%)
                               </div>
                               <div className="text-emerald-300">
-                                Base Hull: {Math.round(seat.baseHull).toLocaleString()} /{' '}
+                                {showFlagshipVitals ? 'Flagship Hull' : 'Base Hull'}:{' '}
+                                {Math.round(seat.baseHull).toLocaleString()} /{' '}
                                 {Math.round(seat.baseHullMax).toLocaleString()} ({baseHpPct}%)
                               </div>
                             </div>

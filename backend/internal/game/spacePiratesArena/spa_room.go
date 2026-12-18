@@ -1784,6 +1784,8 @@ func (r *ArenaRoom) beginRoundLocked(countdownSec int) bool {
 			s.BaseUnitID = ""
 			s.FlagshipUnitID = ""
 			s.HasFlagship = false
+			s.FlagshipShieldMax = 0
+			s.FlagshipHullMax = 0
 			s.FlagshipAlive = false
 			s.BaseRaidDamageAccum = 0
 			continue
@@ -1800,6 +1802,8 @@ func (r *ArenaRoom) beginRoundLocked(countdownSec int) bool {
 		s.EliminationReason = SpacePiratesArena.EliminationReasonNone
 		s.FlagshipUnitID = ""
 		s.HasFlagship = false
+		s.FlagshipShieldMax = 0
+		s.FlagshipHullMax = 0
 		s.FlagshipAlive = false
 		s.BaseRaidDamageAccum = 0
 		s.FlagshipNavMode = SpacePiratesArena.FlagshipNavModeHold
@@ -1835,6 +1839,8 @@ func (r *ArenaRoom) beginRoundLocked(countdownSec int) bool {
 				}
 				s.FlagshipUnitID = base.ID
 				s.HasFlagship = true
+				s.FlagshipShieldMax = base.ShieldBase
+				s.FlagshipHullMax = base.HullBase
 				s.FlagshipAlive = true
 			} else {
 				// Base health is represented strictly by its held resource (no shield/hull pool)
@@ -1869,6 +1875,8 @@ func (r *ArenaRoom) beginRoundLocked(countdownSec int) bool {
 						}
 						s.FlagshipUnitID = flag.ID
 						s.HasFlagship = true
+						s.FlagshipShieldMax = flag.ShieldBase
+						s.FlagshipHullMax = flag.HullBase
 						s.FlagshipAlive = true
 					}
 				}

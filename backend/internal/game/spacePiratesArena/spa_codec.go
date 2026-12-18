@@ -386,8 +386,13 @@ func (c *Codec) encodeDeltaState(snap ServerStateSnapshot) []byte {
 		c.unitScratch = append(c.unitScratch, u)
 		if u.SeatIndex >= 0 && int(u.SeatIndex) < MaxSeats {
 			if u.IsBase {
-				// Prefer the seat's designated BaseUnitID when both a Base and Flagship are active
-				if snap.Seats[u.SeatIndex].BaseUnitID == "" || u.ID == snap.Seats[u.SeatIndex].BaseUnitID || (baseHull[u.SeatIndex] == 0 && baseShield[u.SeatIndex] == 0) {
+				s := snap.Seats[u.SeatIndex]
+				if s.HasFlagship && s.FlagshipUnitID != "" {
+					if u.ID == s.FlagshipUnitID {
+						baseShield[u.SeatIndex] = float32(u.UnifiedShield)
+						baseHull[u.SeatIndex] = float32(u.UnifiedHull)
+					}
+				} else if s.BaseUnitID == "" || u.ID == s.BaseUnitID || (baseHull[u.SeatIndex] == 0 && baseShield[u.SeatIndex] == 0) {
 					baseShield[u.SeatIndex] = float32(u.UnifiedShield)
 					baseHull[u.SeatIndex] = float32(u.UnifiedHull)
 				}
@@ -656,6 +661,12 @@ func (c *Codec) encodeFullState(snap ServerStateSnapshot) []byte {
 	var baseShieldMax [MaxSeats]float32
 	var baseHull [MaxSeats]float32
 	var baseHullMax [MaxSeats]float32
+	for i := 0; i < MaxSeats; i++ {
+		if snap.Seats[i].HasFlagship && snap.Seats[i].FlagshipUnitID != "" {
+			baseShieldMax[i] = float32(snap.Seats[i].FlagshipShieldMax)
+			baseHullMax[i] = float32(snap.Seats[i].FlagshipHullMax)
+		}
+	}
 
 	for _, u := range snap.Units {
 		if u == nil || u.IsDestroyed {
@@ -663,7 +674,15 @@ func (c *Codec) encodeFullState(snap ServerStateSnapshot) []byte {
 		}
 		if u.SeatIndex >= 0 && int(u.SeatIndex) < MaxSeats {
 			if u.IsBase {
-				if snap.Seats[u.SeatIndex].BaseUnitID == "" || u.ID == snap.Seats[u.SeatIndex].BaseUnitID || (baseHull[u.SeatIndex] == 0 && baseShield[u.SeatIndex] == 0) {
+				s := snap.Seats[u.SeatIndex]
+				if s.HasFlagship && s.FlagshipUnitID != "" {
+					if u.ID == s.FlagshipUnitID {
+						baseShield[u.SeatIndex] = float32(u.UnifiedShield)
+						baseShieldMax[u.SeatIndex] = float32(u.ShieldBase)
+						baseHull[u.SeatIndex] = float32(u.UnifiedHull)
+						baseHullMax[u.SeatIndex] = float32(u.HullBase)
+					}
+				} else if s.BaseUnitID == "" || u.ID == s.BaseUnitID || (baseHull[u.SeatIndex] == 0 && baseShield[u.SeatIndex] == 0) {
 					baseShield[u.SeatIndex] = float32(u.UnifiedShield)
 					baseShieldMax[u.SeatIndex] = float32(u.ShieldBase)
 					baseHull[u.SeatIndex] = float32(u.UnifiedHull)

@@ -243,13 +243,12 @@ func (r *ArenaRoom) squadHasHarvester(sq models.SPASquadComp) bool {
 }
 
 // activeResourceNodeHarvesterClasses returns the set of harvester unit classes that match
-// at least one currently in-bounds resource node in the arena. Returns nil when no resource
-// definitions are loaded (e.g. minimal unit tests without a resource table).
+// at least one currently in-bounds resource node in the arena (always non-nil, empty if none).
 func (r *ArenaRoom) activeResourceNodeHarvesterClasses() map[string]bool {
-	if len(r.config.Resources) == 0 || r.world == nil {
-		return nil
-	}
 	classes := make(map[string]bool, len(r.config.Resources))
+	if len(r.config.Resources) == 0 || r.world == nil {
+		return classes
+	}
 	r.world.ForEachInBoundsResourceNode(func(node AsteroidNode) {
 		if resCfg, ok := r.config.Resources[node.ResourceKey]; ok && resCfg.HarvesterUnitClass != "" {
 			classes[resCfg.HarvesterUnitClass] = true
@@ -258,20 +257,38 @@ func (r *ArenaRoom) activeResourceNodeHarvesterClasses() map[string]bool {
 	return classes
 }
 
-// squadHarvestersMatchActiveNodes returns true when every harvester unit inside sq matches
-// an active in-bounds resource node class (non-harvester squads always return true).
-func (r *ArenaRoom) squadHarvestersMatchActiveNodes(sq models.SPASquadComp, activeClasses map[string]bool) bool {
-	if activeClasses == nil {
-		return true
+// hasActiveCargoDrops returns true when at least one uncollected, live cargo drop exists.
+func (r *ArenaRoom) hasActiveCargoDrops() bool {
+	if r.world == nil {
+		return false
 	}
+	for _, drop := range r.world.CargoDrops {
+		if drop != nil && drop.Amount > 0 && drop.RemainingTicks > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// squadHarvestersMatchActiveNodes returns true when every harvester unit inside sq matches
+// an active in-bounds resource node class, OR when live cargo drops exist on the map (any
+// harvester can collect dropped cargo). Non-harvester squads always return true.
+// Fails closed when activeClasses is nil/empty and no cargo drops exist.
+func (r *ArenaRoom) squadHarvestersMatchActiveNodes(sq models.SPASquadComp, activeClasses map[string]bool) bool {
+	hasHarv := false
+	allMatch := true
 	for _, cls := range sq.Units {
 		if cfg, ok := r.config.Units[cls]; ok && cfg.IsEnabled && cfg.IsHarvester {
+			hasHarv = true
 			if !activeClasses[cls] {
-				return false
+				allMatch = false
 			}
 		}
 	}
-	return true
+	if !hasHarv || allMatch {
+		return true
+	}
+	return r.hasActiveCargoDrops()
 }
 
 func (r *ArenaRoom) findSeatSquadByID(seat *Seat, squadID int) (models.SPASquadComp, bool) {
@@ -350,15 +367,7 @@ func (r *ArenaRoom) isSquadValidForAIDeploy(seatIdx int8, sq models.SPASquadComp
 		return false
 
 	case "cargo_hunter":
-		if r.world == nil {
-			return false
-		}
-		for _, drop := range r.world.CargoDrops {
-			if drop != nil && drop.Amount > 0 && drop.RemainingTicks > 0 {
-				return true
-			}
-		}
-		return false
+		return r.hasActiveCargoDrops()
 
 	case "flagship":
 		if ref == "ally" {
@@ -441,6 +450,9 @@ func (r *ArenaRoom) isSquadReadyForAI(seat *Seat, sq models.SPASquadComp, active
 }
 
 func (r *ArenaRoom) deployAISquadLocked(seatIdx int8, sq models.SPASquadComp, profile models.AIDeployProfile) bool {
+	if r.squadHasHarvester(sq) && !r.squadHarvestersMatchActiveNodes(sq, r.activeResourceNodeHarvesterClasses()) {
+		return false
+	}
 	if !r.deploySquadLocked(seatIdx, sq.ID) {
 		return false
 	}
@@ -633,21 +645,24 @@ func (r *ArenaRoom) decideAIDeploy(seatIdx int8, profile models.AIDeployProfile)
 		}
 	}
 
-	// 4. Urgent Base Defense override (ignores emergency reserve, FleetCapTargetPct, and node filter; uses full maxShips)
+	// Only deploy harvesters when matching in-bounds resource nodes or live cargo drops exist.
+	activeHarvClasses := r.activeResourceNodeHarvesterClasses()
+
+	// 4. Urgent Base Defense override (ignores emergency reserve and FleetCapTargetPct; uses full maxShips)
 	if baseUnderAttack {
-		if r.tryDeployExplicitSquad(seatIdx, profile.DefenseSquadID, profile, activeShips, maxShips, 0, nil) {
+		if r.tryDeployExplicitSquad(seatIdx, profile.DefenseSquadID, profile, activeShips, maxShips, 0, activeHarvClasses) {
 			return
 		}
-		r.tryDeploySquadByProfile(seatIdx, profile, "flagship:ally", "nearest_threat", 0, activeShips, maxShips, false, nil)
+		r.tryDeploySquadByProfile(seatIdx, profile, "flagship:ally", "nearest_threat", 0, activeShips, maxShips, true, activeHarvClasses)
 		return
 	}
 
-	// 5. Scripted Opening Build Sequence (ordered first 1..6 squad deploys — always respected as authored,
-	// skipping unconfigured, oversized, or map/compatibility-invalid docks so the queue never deadlocks)
+	// 5. Scripted Opening Build Sequence (ordered first 1..6 squad deploys — skips unconfigured,
+	// oversized, map/compatibility-invalid, or unmatched harvester docks so the queue never deadlocks)
 	if inOpening && seat.AIOpeningIndex < len(profile.OpeningSequence) {
 		wantedID := profile.OpeningSequence[seat.AIOpeningIndex]
 		sq, exists := r.findSeatSquadByID(seat, wantedID)
-		if !exists || activeShips+len(sq.Units) > maxShips || !r.isSquadValidForAIDeploy(seatIdx, sq) {
+		if !exists || activeShips+len(sq.Units) > maxShips || !r.isSquadValidForAIDeploy(seatIdx, sq) || !r.squadHarvestersMatchActiveNodes(sq, activeHarvClasses) {
 			seat.AIOpeningIndex++
 		} else {
 			if r.isSquadReadyForAI(seat, sq, activeShips, maxShips, seat.ResourceCurrent) {
@@ -659,10 +674,6 @@ func (r *ArenaRoom) decideAIDeploy(seatIdx int8, profile models.AIDeployProfile)
 			return
 		}
 	}
-
-	// Outside an active scripted opening sequence, only deploy harvesters matching currently
-	// present in-bounds resource nodes so unmatched harvesters do not waste unit cap.
-	activeHarvClasses := r.activeResourceNodeHarvesterClasses()
 
 	// 6. Minimum Harvester Guardrail (may dip into emergency reserve via matching harvester-bearing squads)
 	minHarv := profile.MinHarvesters
