@@ -584,7 +584,7 @@ export const SPA_CONFIG_DOCS: readonly VariableDoc[] = [
     section: 'Game Modes (Per-Mode)',
     range: 'Hex #RRGGBB (default #22c55e)',
     impact:
-      'Configured per mode in the Game Modes tab. Tint color for 3D vector base-raid cargo boxes.',
+      'Configured per mode in the Game Modes tab. Tint color for all 3D vector cargo boxes (base-raid and destroyed/scuttled harvester drops).',
     keywords: ['cargo', 'box', 'color', '3d', 'mode'],
   },
   {

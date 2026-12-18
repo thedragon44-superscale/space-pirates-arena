@@ -35,7 +35,7 @@ import {
 } from '../../renderer/interpolation';
 import { getUnitSpriteSize } from '../../renderer/spriteRegistry';
 import type { GlowColor } from '../../renderer/vfxSprites';
-import { resolveCargoBoxColor } from '../../renderer/cargoBoxVector';
+import { DEFAULT_CARGO_BOX_COLOR, resolveCargoBoxColor } from '../../renderer/cargoBoxVector';
 import type {
   RenderBeacon,
   RenderCargoBox,
@@ -249,7 +249,7 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
           // 3. Stealable Cargo Drops (rendered as 3D isometric vector cubes + amount label)
           for (let i = 0; i < snap.cargoDrops.length; i++) {
             const drop = snap.cargoDrops[i];
-            const color = resolveCargoBoxColor(drop, resColorMap);
+            const color = resolveCargoBoxColor(drop);
             const secLeft = Math.ceil(drop.remainingTicks / 60);
             cargoBoxes.push({
               id: drop.id,
@@ -509,9 +509,7 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
                 ? {
                     ringRadius: halfR + 11,
                     cargoRatio,
-                    cargoColor: u.carryingStolen
-                      ? '#fde047'
-                      : resColorMap[u.resourceType] || '#fbbf24',
+                    cargoColor: DEFAULT_CARGO_BOX_COLOR,
                     isHarvesting: u.aiState === 'HARVEST',
                     beamColor: resColorMap[u.resourceType] || '#38bdf8',
                     beamLength: 44,

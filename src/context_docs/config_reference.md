@@ -72,7 +72,7 @@
 | `multiplayerReadyTimerSec` | MP Ready Timer (s) | Integer (`5–300`, step 5) | *(Admin-only)* Countdown duration (seconds) for multiplayer (2+ human) lobby ready-up after the host clicks Ready Up!. |
 | `baseRaidDamagePerDrop` | Base Raid Dmg/Drop | Number (`100–50000`, step 100) | *(Admin-only)* Damage an enemy stationary Base (whose health is its held resource) must absorb to eject one cargo box. |
 | `baseRaidCargoValue` | Base Raid Cargo $ | Integer (`10–50000`, step 25) | *(Admin-only)* Resource value deducted from a raided Base per ejected cargo box; base is destroyed when funds reach `$0`. |
-| `cargoBoxColorHex` | Cargo Box Color | Hex `#RRGGBB` (`#22c55e`) | *(Admin-only)* Default tint color for 3D vector base-raid cargo boxes (destroyed harvesters drop boxes matching their resource Tier color). |
+| `cargoBoxColorHex` | Cargo Box Color | Hex `#RRGGBB` (`#22c55e`) | *(Admin-only)* Default tint color for all 3D vector cargo boxes (base-raid and destroyed/scuttled harvester drops are all universal currency). |
 | `capitalClinchHoldPct` | AI Clinch Hold % | Float (`0.50–1.00`, step 0.05) | Default fraction of `maxResourceMeter` at which AI commanders stop spending capital and hold to clinch a Capital Goal Victory. |
 | `recruitIntervalMult` | Recruit Pace× | Float (`0.30–3.00`, step 0.05) | Global decision-interval multiplier for Recruit-tier AI (`> 1.0` slows decisions; `< 1.0` speeds them up). |
 | `tacticianIntervalMult` | Tactician Pace× | Float (`0.30–3.00`, step 0.05) | Global decision-interval multiplier for Tactician-tier AI (`1.0` = baseline commander cadence). |

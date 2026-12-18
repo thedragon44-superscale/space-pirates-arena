@@ -2,9 +2,6 @@
 // Shared 3D isometric vector cargo box renderer for Canvas2D and WebGL2 2D overlay.
 // Leaves WebGL2 shaders/pipelines untouched while rendering crisp tinted 3D cubes at any zoom.
 
-import { ResourceType } from '../parsers/spacePiratesArenaCodec';
-import type { SPAResource } from '../services/spaService';
-
 export const DEFAULT_CARGO_BOX_COLOR = '#22c55e';
 
 function clampByte(n: number): number {
@@ -32,31 +29,16 @@ function shadeHex(hex: string, factor: number): string {
 }
 
 /**
- * Resolves the 3D cargo box tint color:
- * 1. Explicit drop.colorHex (e.g. admin-configured Base Raid cargo box color, default green)
- * 2. Resource Tier/colorHex for destroyed-harvester drops
- * 3. Default admin-configured color (fallback #22c55e)
+ * Resolves the 3D cargo box tint color (all cargo is universal currency/dollars):
+ * 1. Explicit drop.colorHex (admin-configured CargoBoxColorHex, default green)
+ * 2. Default color fallback (#22c55e)
  */
 export function resolveCargoBoxColor(
-  drop: { resourceType: ResourceType; colorHex?: string },
-  resColorMap: Record<number, string>,
-  resources?: Record<string, SPAResource>,
+  drop: { colorHex?: string },
   defaultHex = DEFAULT_CARGO_BOX_COLOR
 ): string {
   if (drop.colorHex && /^#[0-9a-fA-F]{6}$/.test(drop.colorHex.trim())) {
     return drop.colorHex.trim();
-  }
-  if (drop.resourceType !== ResourceType.None) {
-    if (resColorMap[drop.resourceType]) {
-      return resColorMap[drop.resourceType];
-    }
-    if (resources) {
-      for (const r of Object.values(resources)) {
-        if (r.enumCode === drop.resourceType && r.colorHex) {
-          return r.colorHex;
-        }
-      }
-    }
   }
   return defaultHex && /^#[0-9a-fA-F]{6}$/.test(defaultHex.trim())
     ? defaultHex.trim()

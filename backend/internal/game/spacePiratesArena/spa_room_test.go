@@ -206,16 +206,30 @@ func TestCargoDropAndEnemyTheft(t *testing.T) {
 	if len(r.world.CargoDrops) != 1 || r.world.CargoDrops[0].Amount != 180 {
 		t.Fatalf("expected one 180 cargo drop, got %+v", r.world.CargoDrops)
 	}
+	drop := r.world.CargoDrops[0]
+	if drop.ResourceType != SpacePiratesArena.ResourceTypeNone || drop.ResourceKey != "" || drop.ColorHex != "#22c55e" {
+		t.Fatalf("expected universal dollar cargo drop (ResourceTypeNone, empty key, #22c55e), got %+v", drop)
+	}
 	if r.seats[0].Kills != 1 || r.seats[3].Losses != 1 {
 		t.Fatalf("expected kill/loss credit, got kills=%d losses=%d", r.seats[0].Kills, r.seats[3].Losses)
 	}
 
-	// Seat 0 harvester scoops it up
-	thief := r.spawnUnitLocked(0, "mining_barge", Vec2{X: spot.X + 10, Y: spot.Y}, 0, 0, false, "", "", 0)
+	// Seat 0 different-specialty harvester scoops it up without mutating its resource fields
+	r.config.Units["grav_extractor"] = models.SPAUnitConfig{
+		UnitClass: "grav_extractor", WeightClass: 2, ResourceCost: 110, IsHarvester: true,
+		CargoCapacity: 220, HarvestRatePerSec: 32, AIBehavior: "harvester_gather_return",
+		ShieldBase: 165, HullBase: 200, Speed: 2.15, TurnRate: 0.085, IsEnabled: true,
+	}
+	r.config.Resources["ore"] = models.SPAResource{ResourceKey: "ore", EnumCode: int16(SpacePiratesArena.ResourceTypeOre), HarvesterUnitClass: "mining_barge"}
+	r.config.Resources["graviton_core"] = models.SPAResource{ResourceKey: "graviton_core", EnumCode: int16(SpacePiratesArena.ResourceTypeGravitonCore), HarvesterUnitClass: "grav_extractor"}
+	thief := r.spawnUnitLocked(0, "grav_extractor", Vec2{X: spot.X + 10, Y: spot.Y}, 0, 0, false, "", "", 0)
 	base0 := r.units[r.seats[0].BaseUnitID]
 	stepHarvesterAI(thief, base0, r.world, nil, r.config.Ruleset, r.config.Resources, r.onHarvestDeliveredLocked)
 	if thief.CargoHeld != 180 || !thief.CarryingStolen {
 		t.Fatalf("expected thief to hold 180 stolen cargo, got %d stolen=%v", thief.CargoHeld, thief.CarryingStolen)
+	}
+	if thief.ResourceType != SpacePiratesArena.ResourceTypeNone || thief.ResourceKey != "" {
+		t.Fatalf("expected dollar pickup not to overwrite harvester resource, got type=%v key=%q", thief.ResourceType, thief.ResourceKey)
 	}
 
 	// Fly it home and deliver
@@ -227,6 +241,21 @@ func TestCargoDropAndEnemyTheft(t *testing.T) {
 	}
 	if thief.CargoHeld != 0 || thief.CarryingStolen {
 		t.Fatal("thief cargo should be emptied after delivery")
+	}
+
+	// Seat elimination also scuttles harvesters into universal dollar drops
+	r.world.CargoDrops = r.world.CargoDrops[:0]
+	scuttled := r.spawnUnitLocked(3, "mining_barge", Vec2{X: 1600, Y: 900}, 0, 0, false, "", "", 0)
+	scuttled.CargoHeld = 95
+	scuttled.ResourceKey = "graviton_core"
+	scuttled.ResourceType = SpacePiratesArena.ResourceTypeGravitonCore
+	r.eliminateSeatLocked(3, SpacePiratesArena.EliminationReasonForfeit)
+	if len(r.world.CargoDrops) != 1 {
+		t.Fatalf("expected one scuttled cargo drop, got %+v", r.world.CargoDrops)
+	}
+	sd := r.world.CargoDrops[0]
+	if sd.Amount != 95 || sd.ResourceType != SpacePiratesArena.ResourceTypeNone || sd.ResourceKey != "" || sd.ColorHex != "#22c55e" {
+		t.Fatalf("expected scuttled universal dollar drop ($95, ResourceTypeNone, #22c55e), got %+v", sd)
 	}
 }
 

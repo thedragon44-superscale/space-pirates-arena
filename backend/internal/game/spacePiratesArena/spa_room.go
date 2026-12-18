@@ -3509,6 +3509,7 @@ func (r *ArenaRoom) deferFleetToBaseDefenseLocked(seatIdx int8) {
 // cleanupDestroyedLocked removes dead units, drops stealable cargo pods, credits kills/losses, and flags dead bases.
 func (r *ArenaRoom) cleanupDestroyedLocked() {
 	ttl := int(math.Round(r.config.Ruleset.CargoDropTTLSec * TickRateHz))
+	var boxColor string
 	leaderLost := false
 	for id, u := range r.units {
 		if !u.IsDestroyed {
@@ -3520,9 +3521,13 @@ func (r *ArenaRoom) cleanupDestroyedLocked() {
 		if u.IsHarvester && u.CargoHeld > 0 && r.config.Ruleset.CargoDropPct > 0 {
 			dropAmt := int32(math.Round(float64(u.CargoHeld) * r.config.Ruleset.CargoDropPct))
 			if dropAmt > 0 {
-				drop := r.world.SpawnCargoDrop(u.Pos, dropAmt, u.ResourceKey, u.ResourceType, u.SeatIndex, ttl)
+				if boxColor == "" {
+					boxColor = r.effectiveRulesLocked(r.activeGameModeLocked()).CargoBoxColorHex
+				}
+				drop := r.world.SpawnCargoDrop(u.Pos, dropAmt, "", SpacePiratesArena.ResourceTypeNone, u.SeatIndex, ttl)
 				if drop != nil {
-					r.pushEventLocked(SpacePiratesArena.ArenaEventKindCargoDropped, u.SeatIndex, u.LastAttackerSeat, u.Pos, dropAmt, u.ResourceType, fmt.Sprintf("CARGO DROPPED $%d", dropAmt))
+					drop.ColorHex = boxColor
+					r.pushEventLocked(SpacePiratesArena.ArenaEventKindCargoDropped, u.SeatIndex, u.LastAttackerSeat, u.Pos, dropAmt, SpacePiratesArena.ResourceTypeNone, fmt.Sprintf("CARGO DROPPED $%d", dropAmt))
 				}
 			}
 		}
@@ -3626,8 +3631,9 @@ func (r *ArenaRoom) eliminateSeatLocked(seatIdx int8, reason SpacePiratesArena.E
 		s.BaseAlive = false
 	}
 
-	// Remaining fleet scuttles; harvesters spill their cargo as stealable pods
+	// Remaining fleet scuttles; harvesters spill their cargo as stealable dollar pods
 	ttl := int(math.Round(r.config.Ruleset.CargoDropTTLSec * TickRateHz))
+	var boxColor string
 	var basePos Vec2
 	for id, u := range r.units {
 		if u.SeatIndex != seatIdx {
@@ -3640,7 +3646,12 @@ func (r *ArenaRoom) eliminateSeatLocked(seatIdx int8, reason SpacePiratesArena.E
 			}
 		}
 		if u.IsHarvester && u.CargoHeld > 0 {
-			r.world.SpawnCargoDrop(u.Pos, u.CargoHeld, u.ResourceKey, u.ResourceType, seatIdx, ttl)
+			if boxColor == "" {
+				boxColor = r.effectiveRulesLocked(r.activeGameModeLocked()).CargoBoxColorHex
+			}
+			if drop := r.world.SpawnCargoDrop(u.Pos, u.CargoHeld, "", SpacePiratesArena.ResourceTypeNone, seatIdx, ttl); drop != nil {
+				drop.ColorHex = boxColor
+			}
 		}
 		delete(r.units, id)
 	}
