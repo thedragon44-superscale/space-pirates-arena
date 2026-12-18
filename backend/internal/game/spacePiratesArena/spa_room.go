@@ -392,6 +392,8 @@ const (
 	idleEmptyRoomMaxTicks uint64 = 120 * TickRateHz
 	// Tighter grace window for REST-created PvP rooms whose host never connects over WebSocket.
 	pvpHostJoinGraceTicks uint64 = 15 * TickRateHz
+	// Reconnect grace window for solo PvE rooms when the host's WS drops transiently (Wi-Fi/tunnel hiccup).
+	pveHostReconnectGraceTicks uint64 = 15 * TickRateHz
 
 	// Application-level WebSocket close codes (4000-4999) so clients distinguish terminal closes from transient drops.
 	WSCloseCodeRoomClosed      = 4001
@@ -1082,6 +1084,9 @@ func (r *ArenaRoom) closeRoom(reason string, closeCode int) {
 }
 
 func (r *ArenaRoom) maxEmptyTicksLocked() uint64 {
+	if r.matchMode == "pve" && r.hostPlayerID > 0 && r.hostEverConnected {
+		return pveHostReconnectGraceTicks
+	}
 	if r.matchMode == "pvp" && r.hostPlayerID > 0 && !r.hostEverConnected {
 		return pvpHostJoinGraceTicks
 	}
@@ -1165,6 +1170,13 @@ func (r *ArenaRoom) HandleWSWithAuth(w http.ResponseWriter, req *http.Request, a
 					r.seatConn[i] = client
 				}
 			}
+		} else if r.hostClient == nil {
+			// Rebind any retained seat belonging to a reconnecting PvE host within the grace window.
+			for i := 0; i < MaxSeats; i++ {
+				if r.seats[i].Occupied && r.seats[i].Kind == SpacePiratesArena.SeatKindHuman && r.seats[i].PlayerID == authPlayerID {
+					r.seatConn[i] = client
+				}
+			}
 		}
 		r.hostClient = client
 		r.hostEverConnected = true
@@ -1192,7 +1204,17 @@ func (r *ArenaRoom) HandleWSWithAuth(w http.ResponseWriter, req *http.Request, a
 		}
 		delete(r.clients, client)
 		isDisconnectingHost := r.hostPlayerID > 0 && r.hostClient == client
-		if seatIdx := r.findSeatByClientLocked(client); seatIdx >= 0 {
+		retainPvEHostGrace := isDisconnectingHost && r.matchMode == "pve" && len(r.clients) == 0
+		if retainPvEHostGrace {
+			// Keep solo PvE room & host seat alive during transient WS drops; reapIfStillEmpty reclaims after grace.
+			r.hostClient = nil
+			for i := 0; i < MaxSeats; i++ {
+				if r.seatConn[i] == client {
+					r.seatConn[i] = nil
+				}
+			}
+			r.emptyTicks = 0
+		} else if seatIdx := r.findSeatByClientLocked(client); seatIdx >= 0 {
 			r.vacateSeatLocked(seatIdx, "disconnect")
 			if r.phase == SpacePiratesArena.MatchPhaseLobby {
 				r.resetLobbyReadyLocked()
@@ -1202,10 +1224,10 @@ func (r *ArenaRoom) HandleWSWithAuth(w http.ResponseWriter, req *http.Request, a
 		var evicted []*arenaClient
 		var shouldStop bool
 		closeReason := "empty"
-		if isDisconnectingHost {
+		if isDisconnectingHost && !retainPvEHostGrace {
 			closeReason = "host_left"
 			evicted, shouldStop = r.closeRoomLocked()
-		} else {
+		} else if !retainPvEHostGrace {
 			humans := 0
 			for i := 0; i < MaxSeats; i++ {
 				if r.seats[i].Occupied && r.seats[i].Kind == SpacePiratesArena.SeatKindHuman {

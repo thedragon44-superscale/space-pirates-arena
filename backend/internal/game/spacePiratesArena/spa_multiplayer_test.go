@@ -518,3 +518,80 @@ func TestIsPlayerInRoomWithMap(t *testing.T) {
 		t.Fatal("closed room must not grant map access")
 	}
 }
+
+func TestPvEHostTransientDisconnectSurvivesGraceAndRebinds(t *testing.T) {
+	installTestSPACache(t)
+
+	srv := httptest.NewServer(http.HandlerFunc(HandleArenaWS))
+	defer srv.Close()
+	wsBase := "ws" + strings.TrimPrefix(srv.URL, "http")
+
+	hostTok, err := auth.SignToken(601, "SoloCaptain", "player")
+	if err != nil {
+		t.Fatalf("sign host token: %v", err)
+	}
+
+	roomID := "pve-reconnect-grace"
+	room := CreateRoomForHost(roomID, "pve", 601, "SoloCaptain")
+	t.Cleanup(func() {
+		if r := GetRoom(roomID); r != nil {
+			r.closeRoom("test_cleanup", WSCloseCodeRoomClosed)
+		}
+	})
+
+	ws1, _, err := dialArenaWS(fmt.Sprintf("%s?roomId=%s&mode=pve&token=%s", wsBase, roomID, hostTok))
+	if err != nil {
+		t.Fatalf("initial PvE host dial: %v", err)
+	}
+
+	// Join seat 0 and confirm seated.
+	_ = ws1.WriteMessage(websocket.BinaryMessage, encodeTestAction(func(b *flatbuffers.Builder) {
+		SpacePiratesArena.SPAClientActionAddAction(b, SpacePiratesArena.ClientActionTypeJoinSeat)
+		SpacePiratesArena.SPAClientActionAddSeatIndex(b, 0)
+		SpacePiratesArena.SPAClientActionAddLoadoutSlot(b, 1)
+	}))
+	waitForCondition(t, 2*time.Second, "host seated in seat 0", func() bool {
+		room.mu.Lock()
+		defer room.mu.Unlock()
+		return room.seats[0].Occupied && room.seats[0].PlayerID == 601
+	})
+
+	// Simulate transient tunnel drop: close ws1 without explicit CloseRoom.
+	_ = ws1.Close()
+	waitForCondition(t, 2*time.Second, "ws1 unregistered while room retained in grace", func() bool {
+		room.mu.Lock()
+		defer room.mu.Unlock()
+		return len(room.clients) == 0 && !room.stopped && room.seats[0].Occupied && room.seats[0].PlayerID == 601
+	})
+	if GetRoom(roomID) == nil {
+		t.Fatal("expected PvE room to survive transient host disconnect during grace window")
+	}
+
+	// Host reconnects within grace window -> seat connection rebound cleanly.
+	ws2, _, err := dialArenaWS(fmt.Sprintf("%s?roomId=%s&mode=pve&token=%s", wsBase, roomID, hostTok))
+	if err != nil {
+		t.Fatalf("PvE host reconnect dial: %v", err)
+	}
+	defer ws2.Close()
+
+	waitForCondition(t, 2*time.Second, "reconnected host rebound to seat 0", func() bool {
+		room.mu.Lock()
+		defer room.mu.Unlock()
+		return room.hostClient != nil && room.seatConn[0] == room.hostClient && room.seats[0].PlayerID == 601
+	})
+
+	// Disconnect again and verify reapIfStillEmpty reclaims room once grace window elapses.
+	_ = ws2.Close()
+	waitForCondition(t, 2*time.Second, "ws2 unregistered", func() bool {
+		room.mu.Lock()
+		defer room.mu.Unlock()
+		return len(room.clients) == 0
+	})
+	room.mu.Lock()
+	room.emptyTicks = pveHostReconnectGraceTicks
+	room.mu.Unlock()
+	room.reapIfStillEmpty()
+	if GetRoom(roomID) != nil {
+		t.Fatal("expected PvE room to be reaped after grace window expires")
+	}
+}

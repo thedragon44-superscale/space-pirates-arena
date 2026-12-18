@@ -587,7 +587,7 @@ export function recordInterpolationStats(
 ): void {
   wsEffectiveRenderDelayMs = round2(effectiveRenderDelayMs);
   wsAdaptiveRenderDelay = adaptive;
-  if (starved) {
+  if (starved && wsStatus === 'connected') {
     wsBufferStarvationCount++;
     if (overshootMs > wsMaxExtrapolationMs) {
       wsMaxExtrapolationMs = round2(overshootMs);

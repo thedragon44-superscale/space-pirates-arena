@@ -445,9 +445,12 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
             if (!isFilled) {
               const isClosed = seat.kind === SeatKind.Closed;
               const isOpenHuman = seat.kind === SeatKind.Human && !seat.occupied;
-              // Both an unseated guest AND an unseated host can claim an open human seat directly.
-              const canClaimAsHuman = !mySeat && isOpenHuman;
-              const clickable = canClaimAsHuman || editable;
+              // Non-host guests claim an open human seat directly on click.
+              // Room managers (Host / All-Bot lobby) open the Soldier picker so they can assign
+              // a 4th AI for fully spectated matches, with a 1-click "Take Seat" option on hover or in the modal.
+              const directJoinOnClick = !mySeat && isOpenHuman && !canManageSeats;
+              const canTakeSeatAsHost = !mySeat && canManageSeats;
+              const clickable = directJoinOnClick || editable;
               const isPvP = matchMode === 'pvp';
 
               return (
@@ -459,14 +462,14 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
                     type="button"
                     disabled={!clickable}
                     aria-label={
-                      canClaimAsHuman
+                      directJoinOnClick
                         ? `Join open seat S${idx + 1}`
                         : isClosed
                         ? `Closed seat S${idx + 1} — click to assign Bot`
-                        : `Assign Soldier to seat S${idx + 1}`
+                        : `Assign Soldier or Bot to seat S${idx + 1}`
                     }
                     onClick={() => {
-                      if (canClaimAsHuman) {
+                      if (directJoinOnClick) {
                         onJoinSeat(idx);
                       } else if (editable) {
                         setPickerSeatIndex(idx);
@@ -483,7 +486,7 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
                     {isClosed ? <Lock className="size-4" /> : <Plus className="size-5" />}
                     {isPvP && (
                       <span className="text-[8px] font-mono uppercase tracking-wider">
-                        {isClosed ? 'Closed' : canClaimAsHuman ? 'Join' : 'Open'}
+                        {isClosed ? 'Closed' : directJoinOnClick ? 'Join' : 'Open'}
                       </span>
                     )}
                     <span
@@ -493,6 +496,32 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
                       S{idx + 1}
                     </span>
                   </button>
+
+                  {canTakeSeatAsHost && (
+                    <Tooltip>
+                      <TooltipTrigger
+                        render={
+                          <button
+                            type="button"
+                            aria-label={`Take seat S${idx + 1} as Human`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (isClosed) {
+                                onConfigureSeat(idx, SeatKind.Human, undefined, '', 0, 0);
+                              }
+                              onJoinSeat(idx);
+                            }}
+                            className="absolute top-1 right-1 z-20 size-5 flex items-center justify-center bg-[#05070d]/90 border border-[var(--spa-border-dim)] hover:border-[var(--spa-emerald)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-emerald)] opacity-0 group-hover/empty:opacity-100 focus-visible:opacity-100 spa-snap cursor-pointer"
+                          />
+                        }
+                      >
+                        <User className="size-3" />
+                      </TooltipTrigger>
+                      <TooltipContent side="top" className="font-mono text-[10px]">
+                        Take seat S{idx + 1}
+                      </TooltipContent>
+                    </Tooltip>
+                  )}
 
                   {canManageSeats && isPvP && (
                     <Tooltip>
@@ -818,6 +847,22 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
                 </div>
 
                 <div className="flex items-center gap-1.5 shrink-0">
+                  {pickerSeat && !pickerIsMyHumanSeat && !mySeat && canManageSeats && (
+                    <ChamferButton
+                      type="button"
+                      variant="primary"
+                      size="xs"
+                      onClick={() => {
+                        if (pickerSeat.kind !== SeatKind.Human) {
+                          onConfigureSeat(pickerSeat.seatIndex, SeatKind.Human, undefined, '', 0, 0);
+                        }
+                        onJoinSeat(pickerSeat.seatIndex);
+                        setPickerSeatIndex(null);
+                      }}
+                    >
+                      Take Seat
+                    </ChamferButton>
+                  )}
                   {pickerSeat && !pickerIsMyHumanSeat && canManageSeats && matchMode === 'pvp' && (
                     <ChamferButton
                       type="button"

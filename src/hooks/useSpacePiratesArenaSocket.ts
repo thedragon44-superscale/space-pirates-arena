@@ -444,7 +444,10 @@ export function useSpacePiratesArenaSocket(
     }
 
     // Low-frequency HUD sync, fallback decoder & stale-stream watchdog
-    const STALE_STREAM_TIMEOUT_MS = 5000;
+    const STALE_PROBE_MS = 3000;
+    const STALE_STREAM_TIMEOUT_MS = 8000;
+    const MAX_RECONNECT_ATTEMPTS_AFTER_OPEN = 5;
+    let staleProbeSent = false;
     const hudIntervalId = window.setInterval(() => {
       if (closedByCleanup) return;
       const activeWs = wsRef.current;
@@ -452,17 +455,25 @@ export function useSpacePiratesArenaSocket(
         activeWs &&
         activeWs.readyState === WebSocket.OPEN &&
         lastWsActivityMsRef.current > 0 &&
-        (typeof document === 'undefined' || !document.hidden) &&
-        performance.now() - lastWsActivityMsRef.current > STALE_STREAM_TIMEOUT_MS
+        (typeof document === 'undefined' || !document.hidden)
       ) {
-        // Half-open Wi-Fi / tunnel stream stopped delivering snapshots; force-close to fast-reconnect.
-        lastWsActivityMsRef.current = 0;
-        try {
-          activeWs.close();
-        } catch {
-          // ignore close errors
+        const silentMs = performance.now() - lastWsActivityMsRef.current;
+        if (silentMs > STALE_STREAM_TIMEOUT_MS) {
+          // Half-open Wi-Fi / tunnel stream stopped delivering snapshots; force-close to reconnect.
+          lastWsActivityMsRef.current = 0;
+          staleProbeSent = false;
+          try {
+            activeWs.close();
+          } catch {
+            // ignore close errors
+          }
+          return;
         }
-        return;
+        if (silentMs > STALE_PROBE_MS && !staleProbeSent) {
+          // Nudge server to flush a live snapshot before declaring the stream dead.
+          staleProbeSent = true;
+          sendSyncAck(0, true);
+        }
       }
       if (pendingBufferRef.current) {
         const buf = pendingBufferRef.current;
@@ -507,6 +518,7 @@ export function useSpacePiratesArenaSocket(
           return;
         }
         everOpened = true;
+        staleProbeSent = false;
         reconnectAttemptRef.current = 0;
         lastWsActivityMsRef.current = performance.now();
         setStatus('connected');
@@ -518,6 +530,7 @@ export function useSpacePiratesArenaSocket(
         if (!(event.data instanceof ArrayBuffer)) return;
         const now = performance.now();
         lastWsActivityMsRef.current = now;
+        staleProbeSent = false;
         const viewportActive =
           lastViewportConsumeMsRef.current > 0 &&
           now - lastViewportConsumeMsRef.current <= 250;
@@ -607,8 +620,12 @@ export function useSpacePiratesArenaSocket(
             setRoomClosedReason('Unable to join room — it may have been closed or locked.');
             return;
           }
-          reconnectAttemptRef.current = Math.min(attempt + 1, 4);
-          const baseDelayMs = Math.min(4000, 500 * Math.pow(2, attempt));
+          if (everOpened && attempt >= MAX_RECONNECT_ATTEMPTS_AFTER_OPEN) {
+            setRoomClosedReason('Connection to the match was lost — this room may have been closed.');
+            return;
+          }
+          reconnectAttemptRef.current = attempt + 1;
+          const baseDelayMs = Math.min(4000, 500 * Math.pow(2, Math.min(attempt, 4)));
           const jitterMs = Math.round((Math.random() - 0.5) * 160);
           reconnectTimer = window.setTimeout(connect, Math.max(300, baseDelayMs + jitterMs));
         }
