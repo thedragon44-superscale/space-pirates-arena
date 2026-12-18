@@ -395,7 +395,7 @@ func (w *World) collectActivePoolCandidates(transientOnly bool) ([]poolCandidate
 	// Procedural fallback mode: spawn from enabled env_blueprints
 	out := make([]poolCandidate, 0, len(bpMap))
 	for _, bp := range bpMap {
-		if !bp.IsEnabled || bp.ObjectType == "command_base" || len(bp.Components) == 0 {
+		if !bp.IsEnabled || !bp.IsUniversal || bp.ObjectType == "command_base" || len(bp.Components) == 0 {
 			continue
 		}
 		isTransient := bp.MotionProfile.Mode == "transient_transit" || bp.ObjectType == "comet"

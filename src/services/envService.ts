@@ -105,6 +105,9 @@ export interface EnvBlueprint {
   motionProfile: EnvMotionProfile;
   boundingRadius: number;
   isEnabled: boolean;
+  ownerPlayerId?: number | null;
+  ownerUsername?: string;
+  isUniversal?: boolean;
 }
 
 export interface MapEnvPlacement {
@@ -328,8 +331,11 @@ async function readErr(res: Response, fallback: string): Promise<string> {
   }
 }
 
-export async function fetchEnvBlueprints(): Promise<EnvBlueprint[]> {
-  const res = await fetch(`${getApiBaseUrl()}/api/env/blueprints`);
+export async function fetchEnvBlueprints(includePrivate = false): Promise<EnvBlueprint[]> {
+  const qs = includePrivate ? '?includePrivate=true' : '';
+  const res = await fetch(`${getApiBaseUrl()}/api/env/blueprints${qs}`, {
+    headers: getAuthHeaders(),
+  });
   if (!res.ok) throw new Error(await readErr(res, 'Failed to fetch environment blueprints'));
   const data = await res.json();
   return Array.isArray(data) ? (data as EnvBlueprint[]) : [];
@@ -337,7 +343,7 @@ export async function fetchEnvBlueprints(): Promise<EnvBlueprint[]> {
 
 export async function saveEnvBlueprint(
   bp: EnvBlueprint
-): Promise<{ success: boolean; blueprintId: number; boundingRadius: number }> {
+): Promise<{ success: boolean; blueprintId: number; boundingRadius: number; isUniversal?: boolean }> {
   const res = await fetch(`${getApiBaseUrl()}/api/env/blueprints`, {
     method: 'POST',
     headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
@@ -356,9 +362,23 @@ export async function deleteEnvBlueprint(blueprintId: number): Promise<{ success
   return await res.json();
 }
 
+export async function setEnvBlueprintUniversal(
+  blueprintId: number,
+  isUniversal: boolean
+): Promise<{ success: boolean; blueprintId: number; isUniversal: boolean }> {
+  const res = await fetch(`${getApiBaseUrl()}/api/admin/env/blueprints/publish`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ blueprintId, isUniversal }),
+  });
+  if (!res.ok) throw new Error(await readErr(res, 'Failed to update object roster visibility'));
+  return await res.json();
+}
+
 export async function fetchMapEnvPlacements(mapId: number): Promise<MapEnvPlacement[]> {
   const res = await fetch(
-    `${getApiBaseUrl()}/api/env/placements?mapId=${encodeURIComponent(mapId)}`
+    `${getApiBaseUrl()}/api/env/placements?mapId=${encodeURIComponent(mapId)}`,
+    { headers: getAuthHeaders() }
   );
   if (!res.ok) throw new Error(await readErr(res, 'Failed to fetch map placements'));
   const data = await res.json();

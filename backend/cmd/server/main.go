@@ -92,6 +92,8 @@ func main() {
 	http.HandleFunc("/api/admin/arena/sp/mode", api.AdminSPAGameModeHandler)
 	http.HandleFunc("/api/admin/arena/sp/map-pool", api.MapEnvSpawnPoolHandler)
 	http.HandleFunc("/api/admin/arena/sp/map-floating", api.UpdateMapFloatingSettingsHandler)
+	http.HandleFunc("/api/admin/maps/publish", api.PublishMapHandler)
+	http.HandleFunc("/api/admin/env/blueprints/publish", api.PublishEnvBlueprintHandler)
 	http.HandleFunc("/api/admin/arena/sp/lore/planet", api.AdminLorePlanetHandler)
 	http.HandleFunc("/api/admin/arena/sp/lore/nation", api.AdminLoreNationHandler)
 	http.HandleFunc("/api/admin/arena/sp/lore/navy", api.AdminLoreNavyHandler)

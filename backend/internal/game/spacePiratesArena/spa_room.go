@@ -998,6 +998,9 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 		}
 		var newWorld *WorldState
 		if act.MapID > 0 {
+			if !db.CanPlayerAccessMap(client.authPlayerID, act.MapID) {
+				return
+			}
 			newWorld = NewWorldStateForArenaMap(act.MapID, rs.ArenaWidth, rs.ArenaHeight, resCopy)
 		} else {
 			newWorld = NewWorldState(rs.ArenaWidth, rs.ArenaHeight, rs.TargetClusterCount, resCopy)

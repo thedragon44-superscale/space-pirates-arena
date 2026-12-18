@@ -109,17 +109,46 @@ func LoadEnvCache() error {
 	return nil
 }
 
-// GetAllEnvBlueprints fetches all blueprints from PostgreSQL.
+// GetAllEnvBlueprints fetches all blueprints from PostgreSQL (used by EnvCache).
 func GetAllEnvBlueprints(includeDisabled bool) ([]models.EnvBlueprint, error) {
-	query := `SELECT blueprint_id, name, object_type, COALESCE(visual_preset, ''), components, orbiting_children,
-	                 physics_profile, motion_profile, bounding_radius, is_enabled
-	          FROM env_blueprints`
-	if !includeDisabled {
-		query += ` WHERE is_enabled = TRUE`
-	}
-	query += ` ORDER BY blueprint_id ASC`
+	return queryEnvBlueprints(includeDisabled, 0, true)
+}
 
-	rows, err := Conn.Query(query)
+// ListEnvBlueprintsForViewer fetches blueprints visible to viewerPlayerID.
+// When includeAllPrivate is true (house_admin/super_admin), all private blueprints are included.
+func ListEnvBlueprintsForViewer(includeDisabled bool, viewerPlayerID int, includeAllPrivate bool) ([]models.EnvBlueprint, error) {
+	return queryEnvBlueprints(includeDisabled, viewerPlayerID, includeAllPrivate)
+}
+
+func queryEnvBlueprints(includeDisabled bool, viewerPlayerID int, includeAllPrivate bool) ([]models.EnvBlueprint, error) {
+	query := `SELECT eb.blueprint_id, eb.name, eb.object_type, COALESCE(eb.visual_preset, ''),
+	                 eb.components, eb.orbiting_children, eb.physics_profile, eb.motion_profile,
+	                 eb.bounding_radius, eb.is_enabled, eb.owner_player_id,
+	                 COALESCE(u.username, ''), eb.is_universal
+	          FROM env_blueprints eb
+	          LEFT JOIN players u ON u.id = eb.owner_player_id`
+	conds := make([]string, 0, 2)
+	args := make([]interface{}, 0, 1)
+	if !includeDisabled {
+		conds = append(conds, `eb.is_enabled = TRUE`)
+	}
+	if !includeAllPrivate {
+		if viewerPlayerID > 0 {
+			args = append(args, viewerPlayerID)
+			conds = append(conds, fmt.Sprintf(`(eb.is_universal = TRUE OR eb.owner_player_id = $%d)`, len(args)))
+		} else {
+			conds = append(conds, `eb.is_universal = TRUE`)
+		}
+	}
+	if len(conds) > 0 {
+		query += ` WHERE ` + conds[0]
+		for _, c := range conds[1:] {
+			query += ` AND ` + c
+		}
+	}
+	query += ` ORDER BY eb.blueprint_id ASC`
+
+	rows, err := Conn.Query(query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -129,12 +158,18 @@ func GetAllEnvBlueprints(includeDisabled bool) ([]models.EnvBlueprint, error) {
 	for rows.Next() {
 		var bp models.EnvBlueprint
 		var compRaw, childRaw, physRaw, motRaw []byte
+		var ownerID sql.NullInt64
 		if err := rows.Scan(
 			&bp.BlueprintID, &bp.Name, &bp.ObjectType, &bp.VisualPreset,
 			&compRaw, &childRaw, &physRaw, &motRaw,
-			&bp.BoundingRadius, &bp.IsEnabled,
+			&bp.BoundingRadius, &bp.IsEnabled, &ownerID,
+			&bp.OwnerUsername, &bp.IsUniversal,
 		); err != nil {
 			return nil, err
+		}
+		if ownerID.Valid {
+			v := int(ownerID.Int64)
+			bp.OwnerPlayerID = &v
 		}
 		bp.Components = make([]models.EnvComponentSpec, 0)
 		bp.OrbitingChildren = make([]models.OrbitingChildSpec, 0)
@@ -225,14 +260,20 @@ func UpsertEnvBlueprint(bp *models.EnvBlueprint) (int, error) {
 			physBytes, motBytes, bp.BoundingRadius, bp.IsEnabled, bp.BlueprintID,
 		).Scan(&id)
 	} else {
+		var ownerArg interface{}
+		if bp.OwnerPlayerID != nil && *bp.OwnerPlayerID > 0 {
+			ownerArg = *bp.OwnerPlayerID
+		}
 		err = Conn.QueryRow(
 			`INSERT INTO env_blueprints (
 				name, object_type, components, orbiting_children,
-				physics_profile, motion_profile, bounding_radius, is_enabled
-			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+				physics_profile, motion_profile, bounding_radius, is_enabled,
+				owner_player_id, is_universal
+			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
 			RETURNING blueprint_id`,
 			bp.Name, bp.ObjectType, compBytes, childBytes,
 			physBytes, motBytes, bp.BoundingRadius, bp.IsEnabled,
+			ownerArg, bp.IsUniversal,
 		).Scan(&id)
 	}
 	if err != nil {
@@ -704,22 +745,39 @@ func ComputeMapResourceProfile(
 
 // --- UNIFIED MAPS & HYDRATED PLACEMENTS CRUD ---
 
-func ListUniversalMaps(mapType string, includePreview bool) ([]models.UniversalMapSummary, error) {
+func ListUniversalMaps(mapType string, includePreview bool, viewerPlayerID int, includeAllPrivate bool) ([]models.UniversalMapSummary, error) {
 	query := `SELECT m.map_id, m.map_key, m.map_name, COALESCE(m.description, ''),
 	                 COALESCE(m.map_type, 'arena'), m.width, m.height,
 	                 COALESCE(m.max_floating_objects, 6), COALESCE(m.float_spawn_interval_sec, 4.0),
 	                 COUNT(p.placement_id)::int AS placement_count,
 	                 COALESCE((SELECT COUNT(*) FROM map_seat_anchors a WHERE a.map_id = m.map_id), 0)::int AS base_count,
+	                 m.owner_player_id, COALESCE(u.username, ''), m.is_universal,
 	                 COALESCE(m.updated_at, NOW())
 	          FROM maps m
-	          LEFT JOIN map_env_placements p ON p.map_id = m.map_id`
-	args := make([]interface{}, 0, 1)
+	          LEFT JOIN map_env_placements p ON p.map_id = m.map_id
+	          LEFT JOIN players u ON u.id = m.owner_player_id`
+	conds := make([]string, 0, 2)
+	args := make([]interface{}, 0, 2)
 	if mapType == "arena" || mapType == "theatre" {
-		query += ` WHERE m.map_type = $1`
 		args = append(args, mapType)
+		conds = append(conds, fmt.Sprintf(`m.map_type = $%d`, len(args)))
+	}
+	if !includeAllPrivate {
+		if viewerPlayerID > 0 {
+			args = append(args, viewerPlayerID)
+			conds = append(conds, fmt.Sprintf(`(m.is_universal = TRUE OR m.owner_player_id = $%d)`, len(args)))
+		} else {
+			conds = append(conds, `m.is_universal = TRUE`)
+		}
+	}
+	if len(conds) > 0 {
+		query += ` WHERE ` + conds[0]
+		for _, c := range conds[1:] {
+			query += ` AND ` + c
+		}
 	}
 	query += ` GROUP BY m.map_id, m.map_key, m.map_name, m.description, m.map_type, m.width, m.height,
-	                    m.max_floating_objects, m.float_spawn_interval_sec, m.updated_at
+	                    m.max_floating_objects, m.float_spawn_interval_sec, m.owner_player_id, u.username, m.is_universal, m.updated_at
 	           ORDER BY m.map_id ASC`
 
 	rows, err := Conn.Query(query, args...)
@@ -731,12 +789,17 @@ func ListUniversalMaps(mapType string, includePreview bool) ([]models.UniversalM
 	list := make([]models.UniversalMapSummary, 0)
 	for rows.Next() {
 		var m models.UniversalMapSummary
+		var ownerID sql.NullInt64
 		if err := rows.Scan(
 			&m.ID, &m.MapKey, &m.Name, &m.Description, &m.MapType, &m.Width, &m.Height,
 			&m.MaxFloatingObjects, &m.FloatSpawnIntervalSec,
-			&m.PlacementCount, &m.BaseCount, &m.UpdatedAt,
+			&m.PlacementCount, &m.BaseCount, &ownerID, &m.OwnerUsername, &m.IsUniversal, &m.UpdatedAt,
 		); err != nil {
 			return nil, err
+		}
+		if ownerID.Valid {
+			v := int(ownerID.Int64)
+			m.OwnerPlayerID = &v
 		}
 		list = append(list, m)
 	}
@@ -859,18 +922,22 @@ func ListUniversalMaps(mapType string, includePreview bool) ([]models.UniversalM
 
 func GetUniversalMapDetail(mapID int) (*models.UniversalMapDetail, error) {
 	var detail models.UniversalMapDetail
+	var ownerID sql.NullInt64
 	err := Conn.QueryRow(
-		`SELECT map_id, map_key, map_name, COALESCE(description, ''),
-		        COALESCE(map_type, 'arena'), width, height,
-		        COALESCE(max_floating_objects, 6), COALESCE(float_spawn_interval_sec, 4.0),
-		        COALESCE(updated_at, NOW())
-		 FROM maps
-		 WHERE map_id = $1`,
+		`SELECT m.map_id, m.map_key, m.map_name, COALESCE(m.description, ''),
+		        COALESCE(m.map_type, 'arena'), m.width, m.height,
+		        COALESCE(m.max_floating_objects, 6), COALESCE(m.float_spawn_interval_sec, 4.0),
+		        m.owner_player_id, COALESCE(u.username, ''), m.is_universal,
+		        COALESCE(m.updated_at, NOW())
+		 FROM maps m
+		 LEFT JOIN players u ON u.id = m.owner_player_id
+		 WHERE m.map_id = $1`,
 		mapID,
 	).Scan(
 		&detail.ID, &detail.MapKey, &detail.Name, &detail.Description,
 		&detail.MapType, &detail.Width, &detail.Height,
 		&detail.MaxFloatingObjects, &detail.FloatSpawnIntervalSec,
+		&ownerID, &detail.OwnerUsername, &detail.IsUniversal,
 		&detail.UpdatedAt,
 	)
 	if err == sql.ErrNoRows {
@@ -878,6 +945,10 @@ func GetUniversalMapDetail(mapID int) (*models.UniversalMapDetail, error) {
 	}
 	if err != nil {
 		return nil, err
+	}
+	if ownerID.Valid {
+		v := int(ownerID.Int64)
+		detail.OwnerPlayerID = &v
 	}
 
 	rawPlacements, err := GetMapEnvPlacements(mapID)
@@ -1051,14 +1122,19 @@ func SaveUniversalMap(req models.SaveUniversalMapRequest) (*models.UniversalMapD
 			floatInt = *req.FloatSpawnIntervalSec
 		}
 		mapKey := "umap_" + strconv.FormatInt(time.Now().UnixNano(), 36)
+		var ownerArg interface{}
+		if req.OwnerPlayerID != nil && *req.OwnerPlayerID > 0 {
+			ownerArg = *req.OwnerPlayerID
+		}
 		err = tx.QueryRow(
 			`INSERT INTO maps (
 				map_key, map_name, description, map_type, width, height,
-				max_floating_objects, float_spawn_interval_sec, updated_at
-			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW())
+				max_floating_objects, float_spawn_interval_sec,
+				owner_player_id, is_universal, updated_at
+			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW())
 			 RETURNING map_id`,
 			mapKey, req.Name, req.Description, mapType, req.Width, req.Height,
-			maxFloat, floatInt,
+			maxFloat, floatInt, ownerArg, req.IsUniversal,
 		).Scan(&mapID)
 		if err != nil {
 			return nil, err
@@ -1195,6 +1271,200 @@ func DeleteUniversalMap(mapID int) error {
 	_, err := Conn.Exec(`DELETE FROM maps WHERE map_id = $1`, mapID)
 	if err != nil {
 		return err
+	}
+	_ = LoadEnvCache()
+	return nil
+}
+
+// GetMapOwnership returns the owner_player_id (nil if house/universal) and is_universal flag for a map.
+func GetMapOwnership(mapID int) (*int, bool, error) {
+	var ownerID sql.NullInt64
+	var isUniversal bool
+	err := Conn.QueryRow(
+		`SELECT owner_player_id, is_universal FROM maps WHERE map_id = $1`,
+		mapID,
+	).Scan(&ownerID, &isUniversal)
+	if err != nil {
+		return nil, false, err
+	}
+	if ownerID.Valid {
+		v := int(ownerID.Int64)
+		return &v, isUniversal, nil
+	}
+	return nil, isUniversal, nil
+}
+
+// GetBlueprintOwnership returns the owner_player_id, is_universal, and object_type for a blueprint.
+func GetBlueprintOwnership(blueprintID int) (*int, bool, string, error) {
+	var ownerID sql.NullInt64
+	var isUniversal bool
+	var objectType string
+	err := Conn.QueryRow(
+		`SELECT owner_player_id, is_universal, object_type FROM env_blueprints WHERE blueprint_id = $1`,
+		blueprintID,
+	).Scan(&ownerID, &isUniversal, &objectType)
+	if err != nil {
+		return nil, false, "", err
+	}
+	if ownerID.Valid {
+		v := int(ownerID.Int64)
+		return &v, isUniversal, objectType, nil
+	}
+	return nil, isUniversal, objectType, nil
+}
+
+// CanPlayerAccessMap reports whether playerID (0 for unauthenticated) may view or load mapID.
+func CanPlayerAccessMap(playerID int, mapID int) bool {
+	if Conn == nil || mapID <= 0 {
+		return true
+	}
+	ownerID, isUniversal, err := GetMapOwnership(mapID)
+	if err != nil {
+		return false
+	}
+	if isUniversal {
+		return true
+	}
+	if playerID <= 0 {
+		return false
+	}
+	if ownerID != nil && *ownerID == playerID {
+		return true
+	}
+	return VerifyHouseAdmin(playerID) == nil
+}
+
+// CanPlayerUseBlueprints ensures non-admin players do not reference another player's private blueprints.
+func CanPlayerUseBlueprints(playerID int, isAdmin bool, blueprintIDs []int) error {
+	if isAdmin || len(blueprintIDs) == 0 {
+		return nil
+	}
+	uniq := make([]int64, 0, len(blueprintIDs))
+	seen := make(map[int]bool, len(blueprintIDs))
+	for _, id := range blueprintIDs {
+		if id > 0 && !seen[id] {
+			seen[id] = true
+			uniq = append(uniq, int64(id))
+		}
+	}
+	if len(uniq) == 0 {
+		return nil
+	}
+	var blockedID int
+	err := Conn.QueryRow(
+		`SELECT blueprint_id
+		 FROM env_blueprints
+		 WHERE blueprint_id = ANY($1)
+		   AND is_universal = FALSE
+		   AND (owner_player_id IS NULL OR owner_player_id <> $2)
+		 LIMIT 1`,
+		pq.Array(uniq), playerID,
+	).Scan(&blockedID)
+	if err == sql.ErrNoRows {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return fmt.Errorf("cannot reference another player's private blueprint (#%d)", blockedID)
+}
+
+// SetMapUniversal promotes a map to (or removes it from) the main universal roster.
+// Promoting to universal also promotes any private blueprints referenced by the map's placements
+// (and their orbiting children) so all players can render it cleanly.
+func SetMapUniversal(mapID int, isUniversal bool) error {
+	tx, err := Conn.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	res, err := tx.Exec(
+		`UPDATE maps SET is_universal = $1, updated_at = NOW() WHERE map_id = $2`,
+		isUniversal, mapID,
+	)
+	if err != nil {
+		return err
+	}
+	if rows, _ := res.RowsAffected(); rows == 0 {
+		return sql.ErrNoRows
+	}
+
+	if isUniversal {
+		bpRows, err := tx.Query(
+			`SELECT DISTINCT blueprint_id FROM map_env_placements WHERE map_id = $1`,
+			mapID,
+		)
+		if err != nil {
+			return err
+		}
+		queue := make([]int, 0)
+		visited := make(map[int]bool)
+		for bpRows.Next() {
+			var id int
+			if scanErr := bpRows.Scan(&id); scanErr == nil && id > 0 && !visited[id] {
+				visited[id] = true
+				queue = append(queue, id)
+			}
+		}
+		bpRows.Close()
+
+		EnvCache.Mu.RLock()
+		for head := 0; head < len(queue); head++ {
+			if bp, ok := EnvCache.Blueprints[queue[head]]; ok {
+				for _, ch := range bp.OrbitingChildren {
+					if ch.ChildBlueprintID > 0 && !visited[ch.ChildBlueprintID] {
+						visited[ch.ChildBlueprintID] = true
+						queue = append(queue, ch.ChildBlueprintID)
+					}
+				}
+			}
+		}
+		EnvCache.Mu.RUnlock()
+
+		if len(queue) > 0 {
+			ids := make([]int64, len(queue))
+			for i, id := range queue {
+				ids[i] = int64(id)
+			}
+			if _, err := tx.Exec(
+				`UPDATE env_blueprints
+				 SET is_universal = TRUE, updated_at = NOW()
+				 WHERE blueprint_id = ANY($1) AND is_universal = FALSE`,
+				pq.Array(ids),
+			); err != nil {
+				return err
+			}
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if isUniversal {
+		_ = LoadEnvCache()
+	}
+	return nil
+}
+
+// SetBlueprintUniversal promotes a blueprint to (or removes it from) the main universal roster.
+func SetBlueprintUniversal(blueprintID int, isUniversal bool) error {
+	_, _, objType, err := GetBlueprintOwnership(blueprintID)
+	if err != nil {
+		return err
+	}
+	if objType == "command_base" && !isUniversal {
+		return fmt.Errorf("command_base presets must remain universal")
+	}
+	res, err := Conn.Exec(
+		`UPDATE env_blueprints SET is_universal = $1, updated_at = NOW() WHERE blueprint_id = $2`,
+		isUniversal, blueprintID,
+	)
+	if err != nil {
+		return err
+	}
+	if rows, _ := res.RowsAffected(); rows == 0 {
+		return sql.ErrNoRows
 	}
 	_ = LoadEnvCache()
 	return nil

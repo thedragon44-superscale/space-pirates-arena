@@ -82,6 +82,9 @@ type EnvBlueprint struct {
 	MotionProfile    EnvMotionProfile    `json:"motionProfile"`
 	BoundingRadius   float64             `json:"boundingRadius"`
 	IsEnabled        bool                `json:"isEnabled"`
+	OwnerPlayerID    *int                `json:"ownerPlayerId,omitempty"`
+	OwnerUsername    string              `json:"ownerUsername,omitempty"`
+	IsUniversal      bool                `json:"isUniversal"`
 }
 
 // MapEnvPlacement represents a placed blueprint instance in PostgreSQL map_env_placements.
@@ -157,6 +160,9 @@ type UniversalMapSummary struct {
 	FloatSpawnIntervalSec float64                `json:"floatSpawnIntervalSec"`
 	PlacementCount        int                    `json:"placementCount"`
 	BaseCount             int                    `json:"baseCount"`
+	OwnerPlayerID         *int                   `json:"ownerPlayerId,omitempty"`
+	OwnerUsername         string                 `json:"ownerUsername,omitempty"`
+	IsUniversal           bool                   `json:"isUniversal"`
 	UpdatedAt             time.Time              `json:"updatedAt"`
 	Placements            []HydratedMapPlacement `json:"placements,omitempty"`
 	SeatAnchors           []MapSeatAnchor        `json:"seatAnchors,omitempty"`
@@ -193,4 +199,7 @@ type SaveUniversalMapRequest struct {
 	FloatSpawnIntervalSec *float64          `json:"floatSpawnIntervalSec,omitempty"`
 	Placements            []MapEnvPlacement `json:"placements"`
 	SeatAnchors           []MapSeatAnchor   `json:"seatAnchors,omitempty"`
+	// Authoritative server-assigned ownership (never decoded from client JSON)
+	OwnerPlayerID *int `json:"-"`
+	IsUniversal   bool `json:"-"`
 }

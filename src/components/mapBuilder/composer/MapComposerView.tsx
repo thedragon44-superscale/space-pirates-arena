@@ -13,7 +13,9 @@ import {
   fetchMapDetail,
   fetchMaps,
   saveUniversalMap,
+  setMapUniversal,
 } from '../../../services/mapService';
+import { isHouseAdminRole, type PlayerSession } from '../../../services/walletService';
 import {
   BASE_HITBOX_RADIUS_FACTOR,
   fetchSPAConfig,
@@ -26,6 +28,7 @@ import { MapPropertiesModal } from './MapPropertiesModal';
 import { EditorPlacement, findNextMapSpawnPoint } from './composerTypes';
 
 export interface MapComposerViewProps {
+  player: PlayerSession;
   blueprintRevision?: number;
   onMapsChanged?: () => void;
   onMapCountChange?: (count: number) => void;
@@ -34,10 +37,12 @@ export interface MapComposerViewProps {
 type ComposerWindowKey = 'properties' | 'objects';
 
 export const MapComposerView: React.FC<MapComposerViewProps> = ({
+  player,
   blueprintRevision = 0,
   onMapsChanged,
   onMapCountChange,
 }) => {
+  const isAdmin = isHouseAdminRole(player.role);
   const boundsRef = useRef<HTMLDivElement | null>(null);
 
   const [maps, setMaps] = useState<MapDefinition[]>([]);
@@ -55,6 +60,9 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
   // Active Arena map draft — opens directly into the live Map Builder viewport
   const [hasActiveMap, setHasActiveMap] = useState<boolean>(true);
   const [editingMapId, setEditingMapId] = useState<number | null>(null);
+  const [editingMapOwnerId, setEditingMapOwnerId] = useState<number | null>(null);
+  const [editingMapOwnerUsername, setEditingMapOwnerUsername] = useState<string>('');
+  const [editingMapIsUniversal, setEditingMapIsUniversal] = useState<boolean>(isAdmin);
   const [mapType] = useState<MapType>('arena');
   const [mapName, setMapName] = useState<string>('New Arena Map');
   const [mapDescription, setMapDescription] = useState<string>('');
@@ -98,8 +106,8 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
     setLoading(true);
     try {
       const [mapList, bpList, spaCfg] = await Promise.all([
-        fetchMaps('arena'),
-        fetchEnvBlueprints(),
+        fetchMaps('arena', false, false, isAdmin),
+        fetchEnvBlueprints(isAdmin),
         fetchSPAConfig().catch(() => null),
       ]);
       const safeMaps = mapList || [];
@@ -138,7 +146,7 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [onMapCountChange]);
+  }, [isAdmin, onMapCountChange]);
 
   useEffect(() => {
     refreshAll();
@@ -148,6 +156,9 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
     (defaultName = 'New Arena Map') => {
       setHasActiveMap(true);
       setEditingMapId(null);
+      setEditingMapOwnerId(isAdmin ? null : player.id);
+      setEditingMapOwnerUsername(isAdmin ? '' : player.username);
+      setEditingMapIsUniversal(isAdmin);
       setMapName(defaultName);
       setMapDescription('');
       setArenaW(spaArenaWidth);
@@ -161,7 +172,7 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
       setStatusMsg(null);
       setErrorMsg(null);
     },
-    [spaArenaWidth, spaArenaHeight]
+    [spaArenaWidth, spaArenaHeight, isAdmin, player.id, player.username]
   );
 
   const loadMapIntoEditor = useCallback(
@@ -176,6 +187,9 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
         }
         setHasActiveMap(true);
         setEditingMapId(detail.id);
+        setEditingMapOwnerId(detail.ownerPlayerId ?? null);
+        setEditingMapOwnerUsername(detail.ownerUsername || '');
+        setEditingMapIsUniversal(detail.isUniversal ?? true);
         setMapName(detail.name || `Map #${detail.id}`);
         setMapDescription(detail.description || '');
         setArenaW(spaArenaWidth);
@@ -338,12 +352,18 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
     setStatusMsg(null);
   }, []);
 
+  const canEditActiveMap =
+    editingMapId === null ||
+    isAdmin ||
+    (!editingMapIsUniversal && editingMapOwnerId === player.id);
+
   const handleSaveMap = async () => {
     const trimmedName = mapName.trim();
     if (!trimmedName) {
       setErrorMsg('Sector name is required before saving.');
       return;
     }
+    const savingAsCopy = editingMapId !== null && !canEditActiveMap;
     setSaving(true);
     setErrorMsg(null);
     setStatusMsg(null);
@@ -354,8 +374,8 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
       const payloadPlacements: MapEnvPlacement[] = placements.map((p) => {
         const parentIdx = p.parentKey ? keyToIndex.get(p.parentKey) ?? null : null;
         return {
-          placementId: p.placementId,
-          mapId: editingMapId || 0,
+          placementId: savingAsCopy ? 0 : p.placementId,
+          mapId: savingAsCopy ? 0 : editingMapId || 0,
           blueprintId: p.blueprintId,
           posX: p.posX,
           posY: p.posY,
@@ -372,7 +392,7 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
       });
 
       const res = await saveUniversalMap({
-        id: editingMapId,
+        id: savingAsCopy ? null : editingMapId,
         name: trimmedName,
         description: mapDescription.trim(),
         mapType: 'arena',
@@ -382,16 +402,48 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
       });
 
       const savedId = res.map.id;
-      const updatedMaps = await fetchMaps('arena');
+      const updatedMaps = await fetchMaps('arena', false, true, isAdmin);
       setMaps(updatedMaps);
       onMapCountChange?.(updatedMaps.length);
       await loadMapIntoEditor(savedId);
       setStatusMsg(
-        `Saved "${res.map.name}" (#${savedId}) with ${payloadPlacements.length} object(s).`
+        savingAsCopy
+          ? `Saved private copy "${res.map.name}" (#${savedId}) to your account.`
+          : `Saved "${res.map.name}" (#${savedId}) with ${payloadPlacements.length} object(s).`
       );
       onMapsChanged?.();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to save map');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleToggleMapUniversal = async (targetMapId: number, nextUniversal: boolean) => {
+    if (!isAdmin) return;
+    setSaving(true);
+    setErrorMsg(null);
+    setStatusMsg(null);
+    try {
+      await setMapUniversal(targetMapId, nextUniversal);
+      const [updatedMaps, updatedBps] = await Promise.all([
+        fetchMaps('arena', false, true, isAdmin),
+        nextUniversal ? fetchEnvBlueprints(isAdmin) : Promise.resolve(null),
+      ]);
+      setMaps(updatedMaps);
+      if (updatedBps) setBlueprints(updatedBps);
+      onMapCountChange?.(updatedMaps.length);
+      if (editingMapId === targetMapId) {
+        setEditingMapIsUniversal(nextUniversal);
+      }
+      setStatusMsg(
+        nextUniversal
+          ? `Map #${targetMapId} added to the main universal roster.`
+          : `Map #${targetMapId} moved to private.`
+      );
+      onMapsChanged?.();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to update map visibility');
     } finally {
       setSaving(false);
     }
@@ -403,7 +455,7 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
     setStatusMsg(null);
     try {
       await deleteUniversalMap(targetMapId);
-      const updatedMaps = await fetchMaps('arena');
+      const updatedMaps = await fetchMaps('arena', false, true, isAdmin);
       setMaps(updatedMaps);
       onMapCountChange?.(updatedMaps.length);
       onMapsChanged?.();
@@ -411,6 +463,9 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
       if (editingMapId === targetMapId) {
         setHasActiveMap(true);
         setEditingMapId(null);
+        setEditingMapOwnerId(isAdmin ? null : player.id);
+        setEditingMapOwnerUsername(isAdmin ? '' : player.username);
+        setEditingMapIsUniversal(isAdmin);
         setMapName('New Arena Map');
         setMapDescription('');
         setArenaW(spaArenaWidth);
@@ -480,6 +535,10 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
             zIndex={zIndexFor('properties')}
             onFocus={() => bringToFront('properties')}
             editingMapId={editingMapId}
+            isAdmin={isAdmin}
+            isUniversal={editingMapIsUniversal}
+            ownerUsername={editingMapOwnerUsername}
+            canEdit={canEditActiveMap}
             mapType={mapType}
             mapName={mapName}
             mapDescription={mapDescription}
@@ -501,6 +560,11 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
               setStatusMsg(null);
             }}
             onSave={handleSaveMap}
+            onToggleUniversal={
+              isAdmin && editingMapId !== null
+                ? () => handleToggleMapUniversal(editingMapId, !editingMapIsUniversal)
+                : undefined
+            }
             onDelete={() => {
               if (editingMapId !== null) handleDeleteMap(editingMapId);
             }}
@@ -534,9 +598,12 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
         isOpen={libraryModalOpen}
         maps={maps}
         activeMapId={editingMapId}
+        currentPlayerId={player.id}
+        isAdmin={isAdmin}
         loading={loading}
         onSelectMap={loadMapIntoEditor}
         onDeleteMap={handleDeleteMap}
+        onToggleUniversal={isAdmin ? handleToggleMapUniversal : undefined}
         onOpenNewModal={() => handleCreateNewMap()}
         onClose={() => setLibraryModalOpen(false)}
       />

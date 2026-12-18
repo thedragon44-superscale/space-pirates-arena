@@ -1,6 +1,6 @@
 // src/components/mapBuilder/composer/MapPropertiesModal.tsx
 import React from 'react';
-import { Lock, Save, Trash2 } from 'lucide-react';
+import { Globe, Lock, Save, Trash2 } from 'lucide-react';
 import { MapType } from '../../../services/mapService';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -17,6 +17,10 @@ export interface MapPropertiesModalProps {
   zIndex: number;
   onFocus: () => void;
   editingMapId: number | null;
+  isAdmin: boolean;
+  isUniversal: boolean;
+  ownerUsername?: string;
+  canEdit: boolean;
   mapType: MapType;
   mapName: string;
   mapDescription: string;
@@ -30,6 +34,7 @@ export interface MapPropertiesModalProps {
   onChangeName: (name: string) => void;
   onChangeDescription: (desc: string) => void;
   onSave: () => void;
+  onToggleUniversal?: () => void;
   onDelete: () => void;
 }
 
@@ -40,6 +45,10 @@ export const MapPropertiesModal: React.FC<MapPropertiesModalProps> = ({
   zIndex,
   onFocus,
   editingMapId,
+  isAdmin,
+  isUniversal,
+  ownerUsername,
+  canEdit,
   mapType,
   mapName,
   mapDescription,
@@ -53,9 +62,11 @@ export const MapPropertiesModal: React.FC<MapPropertiesModalProps> = ({
   onChangeName,
   onChangeDescription,
   onSave,
+  onToggleUniversal,
   onDelete,
 }) => {
   const typeMeta = MAP_TYPE_META[mapType];
+  const saveAsCopy = editingMapId !== null && !canEdit;
 
   return (
     <FloatingWindow
@@ -101,11 +112,33 @@ export const MapPropertiesModal: React.FC<MapPropertiesModalProps> = ({
           >
             <Save className="size-3.5" />
             <span>
-              {saving ? 'Saving to PostgreSQL...' : editingMapId ? 'Save Map' : 'Create & Save Map'}
+              {saving
+                ? 'Saving to PostgreSQL...'
+                : saveAsCopy
+                ? 'Save Copy to My Account'
+                : editingMapId
+                ? 'Save Map'
+                : isAdmin
+                ? 'Create & Save to Roster'
+                : 'Save to My Account'}
             </span>
           </Button>
 
-          {editingMapId !== null && (
+          {isAdmin && editingMapId !== null && onToggleUniversal && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={saving}
+              onClick={onToggleUniversal}
+              className="w-full h-7 rounded-none font-mono font-bold text-[11px] uppercase tracking-wider bg-[var(--spa-cyan)]/12 hover:bg-[var(--spa-cyan)]/25 border-[var(--spa-cyan)]/40 text-[var(--spa-cyan)] transition-colors duration-75 ease-linear cursor-pointer"
+            >
+              {isUniversal ? <Lock className="size-3" /> : <Globe className="size-3" />}
+              <span>{isUniversal ? 'Remove from Main Roster' : 'Add to Main Roster'}</span>
+            </Button>
+          )}
+
+          {editingMapId !== null && canEdit && (
             <Button
               type="button"
               size="sm"
@@ -130,6 +163,12 @@ export const MapPropertiesModal: React.FC<MapPropertiesModalProps> = ({
             </div>
             <div className="text-[11px] text-[var(--spa-text-primary)] font-sans truncate mt-0.5">
               {typeMeta.modesLabel}
+              {editingMapId !== null && (
+                <span className="text-[var(--spa-text-muted)]">
+                  {' '}
+                  · {isUniversal ? 'Main Roster' : ownerUsername ? `Private (${ownerUsername})` : 'Private'}
+                </span>
+              )}
             </div>
           </div>
           <Badge

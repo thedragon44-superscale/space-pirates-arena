@@ -1,7 +1,7 @@
 // src/services/mapService.ts
 import { getApiBaseUrl } from '../config';
 import type { EnvBlueprint, MapEnvPlacement } from './envService';
-import { getAuthHeaders } from './walletService';
+import { getAuthHeaders, getAuthToken } from './walletService';
 
 export interface HydratedMapPlacement extends MapEnvPlacement {
   blueprint?: EnvBlueprint;
@@ -38,6 +38,9 @@ export interface MapDefinition {
   floatSpawnIntervalSec?: number;
   placementCount?: number;
   baseCount?: number;
+  ownerPlayerId?: number | null;
+  ownerUsername?: string;
+  isUniversal?: boolean;
   updatedAt?: string;
   placements?: HydratedMapPlacement[];
   seatAnchors?: MapSeatAnchor[];
@@ -77,10 +80,14 @@ export function invalidateMapsCache(): void {
 export async function fetchMaps(
   mapType?: MapType,
   includePreview = false,
-  forceRefresh = false
+  forceRefresh = false,
+  includePrivate = false
 ): Promise<MapDefinition[]> {
   const apiBase = getApiBaseUrl();
-  const cacheKey = `${apiBase}|${mapType || 'all'}|${includePreview ? '1' : '0'}`;
+  const tok = getAuthToken();
+  const authScope = tok ? `u:${tok.slice(-12)}` : 'anon';
+  const privFlag = includePrivate ? '1' : '0';
+  const cacheKey = `${apiBase}|${authScope}|${mapType || 'all'}|${includePreview ? '1' : '0'}|${privFlag}`;
   const now = Date.now();
 
   if (!forceRefresh) {
@@ -89,7 +96,7 @@ export async function fetchMaps(
       return cached.data;
     }
     if (!includePreview) {
-      const previewKey = `${apiBase}|${mapType || 'all'}|1`;
+      const previewKey = `${apiBase}|${authScope}|${mapType || 'all'}|1|${privFlag}`;
       const previewCached = mapsCache.get(previewKey);
       if (previewCached && now - previewCached.fetchedAt < MAPS_CACHE_TTL_MS) {
         return previewCached.data;
@@ -110,8 +117,11 @@ export async function fetchMaps(
       const params = new URLSearchParams();
       if (mapType) params.set('mapType', mapType);
       if (includePreview) params.set('includePreview', 'true');
+      if (includePrivate) params.set('includePrivate', 'true');
       const qs = params.toString() ? `?${params.toString()}` : '';
-      const response = await fetch(`${apiBase}/api/maps${qs}`);
+      const response = await fetch(`${apiBase}/api/maps${qs}`, {
+        headers: getAuthHeaders(),
+      });
       if (!response.ok) throw new Error('Failed to fetch maps');
       const data = await response.json();
       const list = Array.isArray(data) ? (data as MapDefinition[]) : [];
@@ -133,7 +143,9 @@ export async function fetchMaps(
 
 export async function fetchMapDetail(mapId: number): Promise<MapDefinition | null> {
   try {
-    const response = await fetch(`${getApiBaseUrl()}/api/map-detail?id=${encodeURIComponent(mapId)}`);
+    const response = await fetch(`${getApiBaseUrl()}/api/map-detail?id=${encodeURIComponent(mapId)}`, {
+      headers: getAuthHeaders(),
+    });
     if (!response.ok) throw new Error('Failed to fetch map detail');
     return (await response.json()) as MapDefinition;
   } catch (err) {
@@ -164,6 +176,22 @@ export async function deleteUniversalMap(mapId: number): Promise<{ success: bool
   });
   if (!response.ok) {
     throw new Error(await readErr(response, 'Failed to delete map'));
+  }
+  invalidateMapsCache();
+  return await response.json();
+}
+
+export async function setMapUniversal(
+  mapId: number,
+  isUniversal: boolean
+): Promise<{ success: boolean; mapId: number; isUniversal: boolean }> {
+  const response = await fetch(`${getApiBaseUrl()}/api/admin/maps/publish`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ mapId, isUniversal }),
+  });
+  if (!response.ok) {
+    throw new Error(await readErr(response, 'Failed to update map roster visibility'));
   }
   invalidateMapsCache();
   return await response.json();

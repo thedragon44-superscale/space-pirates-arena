@@ -11,6 +11,22 @@ import (
 	"space-pirates-arena-server/internal/models"
 )
 
+func viewerIdentity(r *http.Request) (viewerID int, isAdmin bool, includeAllPrivate bool) {
+	if claims := optionalAuthClaims(r); claims != nil {
+		viewerID = claims.PlayerID
+		isAdmin = db.IsHouseAdminRole(claims.Role)
+		includeAllPrivate = isAdmin && strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("includePrivate")), "true")
+	}
+	return viewerID, isAdmin, includeAllPrivate
+}
+
+func canMutateOwned(playerID int, isAdmin bool, ownerID *int, isUniversal bool) bool {
+	if isAdmin {
+		return true
+	}
+	return !isUniversal && ownerID != nil && *ownerID == playerID
+}
+
 // EnvBlueprintsHandler serves GET / POST / DELETE /api/env/blueprints.
 func EnvBlueprintsHandler(w http.ResponseWriter, r *http.Request) {
 	enableCORS(w)
@@ -20,18 +36,22 @@ func EnvBlueprintsHandler(w http.ResponseWriter, r *http.Request) {
 
 	switch r.Method {
 	case "GET":
-		list, err := db.GetAllEnvBlueprints(true)
+		viewerID, _, includeAllPrivate := viewerIdentity(r)
+		list, err := db.ListEnvBlueprintsForViewer(true, viewerID, includeAllPrivate)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
+		w.Header().Set("Vary", "Authorization")
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(list)
 
 	case "POST":
-		if _, ok := requireHouseAdmin(w, r); !ok {
+		claims, ok := requireAuthClaims(w, r)
+		if !ok {
 			return
 		}
+		isAdmin := db.IsHouseAdminRole(claims.Role)
 		var req models.EnvBlueprint
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			http.Error(w, "Invalid JSON payload", http.StatusBadRequest)
@@ -42,6 +62,40 @@ func EnvBlueprintsHandler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "name, objectType, and at least one component are required", http.StatusBadRequest)
 			return
 		}
+		if req.BlueprintID > 0 {
+			ownerID, isUniversal, _, err := db.GetBlueprintOwnership(req.BlueprintID)
+			if err == sql.ErrNoRows {
+				http.Error(w, "Blueprint not found", http.StatusNotFound)
+				return
+			}
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			if !canMutateOwned(claims.PlayerID, isAdmin, ownerID, isUniversal) {
+				http.Error(w, "Forbidden: you can only edit your own private objects", http.StatusForbidden)
+				return
+			}
+			req.OwnerPlayerID = ownerID
+			req.IsUniversal = isUniversal
+		} else if isAdmin {
+			req.OwnerPlayerID = nil
+			req.IsUniversal = true
+		} else {
+			pid := claims.PlayerID
+			req.OwnerPlayerID = &pid
+			req.IsUniversal = false
+		}
+
+		childIDs := make([]int, 0, len(req.OrbitingChildren))
+		for _, ch := range req.OrbitingChildren {
+			childIDs = append(childIDs, ch.ChildBlueprintID)
+		}
+		if err := db.CanPlayerUseBlueprints(claims.PlayerID, isAdmin, childIDs); err != nil {
+			http.Error(w, err.Error(), http.StatusForbidden)
+			return
+		}
+
 		id, err := db.UpsertEnvBlueprint(&req)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -52,18 +106,39 @@ func EnvBlueprintsHandler(w http.ResponseWriter, r *http.Request) {
 			"success":        true,
 			"blueprintId":    id,
 			"boundingRadius": req.BoundingRadius,
+			"isUniversal":    req.IsUniversal,
+			"ownerPlayerId":  req.OwnerPlayerID,
 		})
 
 	case "DELETE":
-		if _, ok := requireHouseAdmin(w, r); !ok {
+		claims, ok := requireAuthClaims(w, r)
+		if !ok {
 			return
 		}
+		isAdmin := db.IsHouseAdminRole(claims.Role)
 		id, err := strconv.Atoi(r.URL.Query().Get("id"))
 		if err != nil || id <= 0 {
 			http.Error(w, "Missing or invalid id", http.StatusBadRequest)
 			return
 		}
+		ownerID, isUniversal, _, err := db.GetBlueprintOwnership(id)
+		if err == sql.ErrNoRows {
+			http.Error(w, "Blueprint not found", http.StatusNotFound)
+			return
+		}
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		if !canMutateOwned(claims.PlayerID, isAdmin, ownerID, isUniversal) {
+			http.Error(w, "Forbidden: you can only delete your own private objects", http.StatusForbidden)
+			return
+		}
 		if err := db.DeleteEnvBlueprint(id); err != nil {
+			if strings.Contains(err.Error(), "foreign key") || strings.Contains(err.Error(), "23503") {
+				http.Error(w, "Cannot delete object: it is still placed on a saved map", http.StatusConflict)
+				return
+			}
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
@@ -89,18 +164,26 @@ func EnvPlacementsHandler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Missing or invalid mapId", http.StatusBadRequest)
 			return
 		}
+		viewerID, _, _ := viewerIdentity(r)
+		if !db.CanPlayerAccessMap(viewerID, mapID) {
+			http.Error(w, "Map not found", http.StatusNotFound)
+			return
+		}
 		list, err := db.GetMapEnvPlacements(mapID)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
+		w.Header().Set("Vary", "Authorization")
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(list)
 
 	case "POST":
-		if _, ok := requireHouseAdmin(w, r); !ok {
+		claims, ok := requireAuthClaims(w, r)
+		if !ok {
 			return
 		}
+		isAdmin := db.IsHouseAdminRole(claims.Role)
 		var req models.SaveMapPlacementsRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			http.Error(w, "Invalid JSON payload", http.StatusBadRequest)
@@ -108,6 +191,27 @@ func EnvPlacementsHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		if req.MapID <= 0 {
 			http.Error(w, "mapId is required", http.StatusBadRequest)
+			return
+		}
+		ownerID, isUniversal, err := db.GetMapOwnership(req.MapID)
+		if err == sql.ErrNoRows {
+			http.Error(w, "Map not found", http.StatusNotFound)
+			return
+		}
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		if !canMutateOwned(claims.PlayerID, isAdmin, ownerID, isUniversal) {
+			http.Error(w, "Forbidden: you can only edit your own private maps", http.StatusForbidden)
+			return
+		}
+		bpIDs := make([]int, 0, len(req.Placements))
+		for _, p := range req.Placements {
+			bpIDs = append(bpIDs, p.BlueprintID)
+		}
+		if err := db.CanPlayerUseBlueprints(claims.PlayerID, isAdmin, bpIDs); err != nil {
+			http.Error(w, err.Error(), http.StatusForbidden)
 			return
 		}
 		saved, err := db.ReplaceMapEnvPlacements(req.MapID, req.Placements)
@@ -141,28 +245,47 @@ func UniversalMapsHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		includePreview := strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("includePreview")), "true")
-		list, err := db.ListUniversalMaps(mapType, includePreview)
+		viewerID, _, includeAllPrivate := viewerIdentity(r)
+		list, err := db.ListUniversalMaps(mapType, includePreview, viewerID, includeAllPrivate)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
+		w.Header().Set("Vary", "Authorization")
 		writeETagJSON(w, r, list)
 
 	case "POST":
+		claims, ok := requireAuthClaims(w, r)
+		if !ok {
+			return
+		}
+		isAdmin := db.IsHouseAdminRole(claims.Role)
 		var req models.SaveUniversalMapRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			http.Error(w, "Invalid JSON payload", http.StatusBadRequest)
 			return
 		}
-		// Editing an existing map requires house_admin/super_admin; creating a brand-new map is allowed for dev_tester+
 		if req.ID != nil && *req.ID > 0 {
-			if _, ok := requireHouseAdmin(w, r); !ok {
+			ownerID, isUniversal, err := db.GetMapOwnership(*req.ID)
+			if err == sql.ErrNoRows {
+				http.Error(w, "Map not found", http.StatusNotFound)
 				return
 			}
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			if !canMutateOwned(claims.PlayerID, isAdmin, ownerID, isUniversal) {
+				http.Error(w, "Forbidden: you can only edit your own private maps (save as a copy instead)", http.StatusForbidden)
+				return
+			}
+		} else if isAdmin {
+			req.OwnerPlayerID = nil
+			req.IsUniversal = true
 		} else {
-			if _, ok := requireDevTesterOrAdmin(w, r); !ok {
-				return
-			}
+			pid := claims.PlayerID
+			req.OwnerPlayerID = &pid
+			req.IsUniversal = false
 		}
 		req.Name = strings.TrimSpace(req.Name)
 		if req.Name == "" {
@@ -175,6 +298,14 @@ func UniversalMapsHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		if req.MapType != "arena" && req.MapType != "theatre" {
 			http.Error(w, "Invalid mapType (must be 'arena' or 'theatre')", http.StatusBadRequest)
+			return
+		}
+		bpIDs := make([]int, 0, len(req.Placements))
+		for _, p := range req.Placements {
+			bpIDs = append(bpIDs, p.BlueprintID)
+		}
+		if err := db.CanPlayerUseBlueprints(claims.PlayerID, isAdmin, bpIDs); err != nil {
+			http.Error(w, err.Error(), http.StatusForbidden)
 			return
 		}
 		saved, err := db.SaveUniversalMap(req)
@@ -190,12 +321,27 @@ func UniversalMapsHandler(w http.ResponseWriter, r *http.Request) {
 		})
 
 	case "DELETE":
-		if _, ok := requireHouseAdmin(w, r); !ok {
+		claims, ok := requireAuthClaims(w, r)
+		if !ok {
 			return
 		}
+		isAdmin := db.IsHouseAdminRole(claims.Role)
 		mapID, err := strconv.Atoi(r.URL.Query().Get("id"))
 		if err != nil || mapID <= 0 {
 			http.Error(w, "Missing or invalid id", http.StatusBadRequest)
+			return
+		}
+		ownerID, isUniversal, err := db.GetMapOwnership(mapID)
+		if err == sql.ErrNoRows {
+			http.Error(w, "Map not found", http.StatusNotFound)
+			return
+		}
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		if !canMutateOwned(claims.PlayerID, isAdmin, ownerID, isUniversal) {
+			http.Error(w, "Forbidden: you can only delete your own private maps", http.StatusForbidden)
 			return
 		}
 		if err := db.DeleteUniversalMap(mapID); err != nil {
@@ -232,9 +378,99 @@ func UniversalMapDetailHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	viewerID, isAdmin, _ := viewerIdentity(r)
+	if !detail.IsUniversal && !isAdmin && (viewerID <= 0 || detail.OwnerPlayerID == nil || *detail.OwnerPlayerID != viewerID) {
+		http.Error(w, "Map not found", http.StatusNotFound)
+		return
+	}
 
+	w.Header().Set("Vary", "Authorization")
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(detail)
+}
+
+// PublishMapHandler serves POST /api/admin/maps/publish for house_admin/super_admin
+// to promote a player map to (or remove it from) the main universal roster.
+func PublishMapHandler(w http.ResponseWriter, r *http.Request) {
+	enableCORS(w)
+	if r.Method == "OPTIONS" {
+		return
+	}
+	if r.Method != "POST" {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if _, ok := requireHouseAdmin(w, r); !ok {
+		return
+	}
+	var req struct {
+		MapID       int  `json:"mapId"`
+		IsUniversal bool `json:"isUniversal"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "Invalid JSON payload", http.StatusBadRequest)
+		return
+	}
+	if req.MapID <= 0 {
+		http.Error(w, "mapId is required", http.StatusBadRequest)
+		return
+	}
+	if err := db.SetMapUniversal(req.MapID, req.IsUniversal); err != nil {
+		if err == sql.ErrNoRows {
+			http.Error(w, "Map not found", http.StatusNotFound)
+			return
+		}
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"success":     true,
+		"mapId":       req.MapID,
+		"isUniversal": req.IsUniversal,
+	})
+}
+
+// PublishEnvBlueprintHandler serves POST /api/admin/env/blueprints/publish for house_admin/super_admin
+// to promote an object blueprint to (or remove it from) the main universal roster.
+func PublishEnvBlueprintHandler(w http.ResponseWriter, r *http.Request) {
+	enableCORS(w)
+	if r.Method == "OPTIONS" {
+		return
+	}
+	if r.Method != "POST" {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if _, ok := requireHouseAdmin(w, r); !ok {
+		return
+	}
+	var req struct {
+		BlueprintID int  `json:"blueprintId"`
+		IsUniversal bool `json:"isUniversal"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "Invalid JSON payload", http.StatusBadRequest)
+		return
+	}
+	if req.BlueprintID <= 0 {
+		http.Error(w, "blueprintId is required", http.StatusBadRequest)
+		return
+	}
+	if err := db.SetBlueprintUniversal(req.BlueprintID, req.IsUniversal); err != nil {
+		if err == sql.ErrNoRows {
+			http.Error(w, "Blueprint not found", http.StatusNotFound)
+			return
+		}
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"success":     true,
+		"blueprintId": req.BlueprintID,
+		"isUniversal": req.IsUniversal,
+	})
 }
 
 // MapEnvSpawnPoolHandler serves GET / POST / DELETE /api/admin/arena/sp/map-pool

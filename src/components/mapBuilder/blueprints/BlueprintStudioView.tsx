@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { useNavigationGuard } from '../../../config/shellStore';
 import { SPAResource, fetchSPAConfig } from '../../../services/spaService';
+import { isHouseAdminRole, type PlayerSession } from '../../../services/walletService';
 import {
   EnvBlueprint,
   EnvComponentKind,
@@ -14,6 +15,7 @@ import {
   deleteEnvBlueprint,
   fetchEnvBlueprints,
   saveEnvBlueprint,
+  setEnvBlueprintUniversal,
 } from '../../../services/envService';
 import { BlueprintCanvas } from './BlueprintCanvas';
 import { BlueprintLibraryModal } from './BlueprintLibraryModal';
@@ -26,6 +28,7 @@ import {
 } from './componentMeta';
 
 export interface BlueprintStudioViewProps {
+  player: PlayerSession;
   onBack?: () => void;
   embedded?: boolean;
   onBlueprintsChanged?: () => void;
@@ -56,9 +59,11 @@ function createEmptyDraft(objectType: EnvObjectType = 'asteroid_cluster'): EnvBl
 }
 
 export const BlueprintStudioView: React.FC<BlueprintStudioViewProps> = ({
+  player,
   embedded = false,
   onBlueprintsChanged,
 }) => {
+  const isAdmin = isHouseAdminRole(player.role);
   const boundsRef = useRef<HTMLDivElement | null>(null);
 
   const [blueprints, setBlueprints] = useState<EnvBlueprint[]>([]);
@@ -110,7 +115,7 @@ export const BlueprintStudioView: React.FC<BlueprintStudioViewProps> = ({
     try {
       const [spaCfg, bpList] = await Promise.all([
         fetchSPAConfig().catch(() => null),
-        fetchEnvBlueprints(),
+        fetchEnvBlueprints(isAdmin),
       ]);
       if (spaCfg?.resources) {
         setResources(spaCfg.resources);
@@ -129,7 +134,7 @@ export const BlueprintStudioView: React.FC<BlueprintStudioViewProps> = ({
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [isAdmin]);
 
   useEffect(() => {
     loadLibrary();
@@ -257,25 +262,56 @@ export const BlueprintStudioView: React.FC<BlueprintStudioViewProps> = ({
     setSelectedIndex(null);
   }, [draft, selectedIndex, handleChangeComponents]);
 
+  const canEditDraft =
+    !draft ||
+    draft.blueprintId <= 0 ||
+    isAdmin ||
+    (draft.isUniversal === false && draft.ownerPlayerId === player.id);
+
   const handleSave = async () => {
     if (!draft) return;
+    const savingAsCopy = draft.blueprintId > 0 && !canEditDraft;
     setSaving(true);
     setErrorMessage(null);
     setStatusMessage(null);
     try {
       const bpRes = await saveEnvBlueprint({
         ...draft,
+        blueprintId: savingAsCopy ? 0 : draft.blueprintId,
         name: draft.name.trim(),
         isEnabled: true,
         boundingRadius: computeEnvBoundingRadius(draft, blueprints),
       });
       setStatusMessage(
-        `Saved blueprint #${bpRes.blueprintId} (Wrap R: ${bpRes.boundingRadius}px) to PostgreSQL.`
+        savingAsCopy
+          ? `Saved private copy #${bpRes.blueprintId} to your account.`
+          : `Saved blueprint #${bpRes.blueprintId} (Wrap R: ${bpRes.boundingRadius}px) to PostgreSQL.`
       );
       await loadLibrary(bpRes.blueprintId);
       onBlueprintsChanged?.();
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : 'Failed to save blueprint');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleToggleUniversal = async (target: EnvBlueprint, nextUniversal: boolean) => {
+    if (!isAdmin || target.blueprintId <= 0) return;
+    setSaving(true);
+    setErrorMessage(null);
+    setStatusMessage(null);
+    try {
+      await setEnvBlueprintUniversal(target.blueprintId, nextUniversal);
+      setStatusMessage(
+        nextUniversal
+          ? `"${target.name}" added to the main universal roster.`
+          : `"${target.name}" moved to private.`
+      );
+      await loadLibrary(draft?.blueprintId === target.blueprintId ? target.blueprintId : undefined);
+      onBlueprintsChanged?.();
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'Failed to update object visibility');
     } finally {
       setSaving(false);
     }
@@ -365,6 +401,8 @@ export const BlueprintStudioView: React.FC<BlueprintStudioViewProps> = ({
             onFocus={() => bringToFront('properties')}
             blueprint={draft}
             allBlueprints={blueprints}
+            isAdmin={isAdmin}
+            canEdit={canEditDraft}
             saving={saving}
             dirty={dirty}
             statusMessage={statusMessage}
@@ -372,6 +410,11 @@ export const BlueprintStudioView: React.FC<BlueprintStudioViewProps> = ({
             onChangeBlueprint={handleChangeBlueprint}
             onChangeObjectType={handleChangeObjectType}
             onSave={handleSave}
+            onToggleUniversal={
+              isAdmin && draft.blueprintId > 0
+                ? () => handleToggleUniversal(draft, draft.isUniversal === false)
+                : undefined
+            }
             onDelete={() => handleDelete(draft)}
           />
         )}
@@ -402,10 +445,13 @@ export const BlueprintStudioView: React.FC<BlueprintStudioViewProps> = ({
         isOpen={libraryModalOpen}
         blueprints={blueprints}
         activeBlueprintId={draft?.blueprintId ?? null}
+        currentPlayerId={player.id}
+        isAdmin={isAdmin}
         loading={loading}
         onSelect={handleSelectBlueprint}
         onDuplicate={handleDuplicate}
         onDelete={handleDelete}
+        onToggleUniversal={isAdmin ? handleToggleUniversal : undefined}
         onOpenNewPicker={() => handleCreateNew()}
         onClose={() => setLibraryModalOpen(false)}
       />

@@ -1,6 +1,6 @@
 // src/components/mapBuilder/composer/MapLibraryModal.tsx
 import React, { useMemo, useState } from 'react';
-import { Map as MapIcon, Plus, Search, Trash2, X } from 'lucide-react';
+import { Globe, Lock, Map as MapIcon, Plus, Search, Trash2, X } from 'lucide-react';
 import { MapDefinition } from '../../../services/mapService';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
@@ -14,6 +14,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { ScrollArea } from '@/components/ui/scroll-area';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import {
   Tooltip,
   TooltipContent,
@@ -25,9 +26,12 @@ export interface MapLibraryModalProps {
   isOpen: boolean;
   maps: MapDefinition[];
   activeMapId: number | null;
+  currentPlayerId: number;
+  isAdmin: boolean;
   loading: boolean;
   onSelectMap: (mapId: number) => void;
   onDeleteMap: (mapId: number) => void;
+  onToggleUniversal?: (mapId: number, nextUniversal: boolean) => void;
   onOpenNewModal: () => void;
   onClose: () => void;
 }
@@ -36,27 +40,38 @@ export const MapLibraryModal: React.FC<MapLibraryModalProps> = ({
   isOpen,
   maps,
   activeMapId,
+  currentPlayerId,
+  isAdmin,
   loading,
   onSelectMap,
   onDeleteMap,
+  onToggleUniversal,
   onOpenNewModal,
   onClose,
 }) => {
   const [query, setQuery] = useState<string>('');
+  const [scope, setScope] = useState<'all' | 'roster' | 'private'>('all');
+
+  const rosterCount = useMemo(() => maps.filter((m) => m.isUniversal !== false).length, [maps]);
+  const privateCount = maps.length - rosterCount;
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return maps.filter((m) => {
+      const isUniv = m.isUniversal !== false;
+      if (scope === 'roster' && !isUniv) return false;
+      if (scope === 'private' && isUniv) return false;
       if (
         q &&
         !m.name.toLowerCase().includes(q) &&
-        !(m.description || '').toLowerCase().includes(q)
+        !(m.description || '').toLowerCase().includes(q) &&
+        !(m.ownerUsername || '').toLowerCase().includes(q)
       ) {
         return false;
       }
       return true;
     });
-  }, [maps, query]);
+  }, [maps, query, scope]);
 
   return (
     <Dialog
@@ -119,6 +134,37 @@ export const MapLibraryModal: React.FC<MapLibraryModalProps> = ({
           </div>
         </DialogHeader>
 
+        {/* Visibility Scope Filter Bar */}
+        <div className="shrink-0 px-5 py-2 border-b border-[var(--spa-border-subtle)] bg-[var(--spa-bg-void)]/70">
+          <ToggleGroup
+            multiple={false}
+            value={[scope]}
+            onValueChange={(next) => {
+              if (next.length > 0) setScope(next[0] as 'all' | 'roster' | 'private');
+            }}
+            className="flex flex-wrap gap-1"
+          >
+            <ToggleGroupItem
+              value="all"
+              className="h-6 rounded-none px-2.5 text-[10px] font-mono font-bold uppercase bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)] data-[pressed]:bg-[var(--spa-cyan)] data-[pressed]:border-[var(--spa-cyan)] data-[pressed]:text-slate-950 transition-colors duration-75 ease-linear cursor-pointer"
+            >
+              All ({maps.length})
+            </ToggleGroupItem>
+            <ToggleGroupItem
+              value="roster"
+              className="h-6 rounded-none px-2.5 text-[10px] font-mono font-bold uppercase bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)] data-[pressed]:bg-[var(--spa-cyan)] data-[pressed]:border-[var(--spa-cyan)] data-[pressed]:text-slate-950 transition-colors duration-75 ease-linear cursor-pointer"
+            >
+              Roster ({rosterCount})
+            </ToggleGroupItem>
+            <ToggleGroupItem
+              value="private"
+              className="h-6 rounded-none px-2.5 text-[10px] font-mono font-bold uppercase bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)] data-[pressed]:bg-[var(--spa-amber)] data-[pressed]:border-[var(--spa-amber)] data-[pressed]:text-slate-950 transition-colors duration-75 ease-linear cursor-pointer"
+            >
+              {isAdmin ? `Private (${privateCount})` : `My Maps (${privateCount})`}
+            </ToggleGroupItem>
+          </ToggleGroup>
+        </div>
+
         {/* Map Cards Grid */}
         <ScrollArea className="flex-1 min-h-0">
           <div className="p-5">
@@ -145,6 +191,9 @@ export const MapLibraryModal: React.FC<MapLibraryModalProps> = ({
                 {filtered.map((m) => {
                   const isSelected = activeMapId !== null && m.id === activeMapId;
                   const meta = MAP_TYPE_META.arena;
+                  const isUniv = m.isUniversal !== false;
+                  const isMine = m.ownerPlayerId != null && m.ownerPlayerId === currentPlayerId;
+                  const canDelete = isAdmin || (!isUniv && isMine);
 
                   return (
                     <div
@@ -177,9 +226,24 @@ export const MapLibraryModal: React.FC<MapLibraryModalProps> = ({
                           </div>
                         </div>
                         <div
-                          className="text-[10px] font-mono mt-1.5 flex flex-wrap gap-x-2 tabular-nums"
+                          className="text-[10px] font-mono mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 tabular-nums"
                           style={{ color: meta.accent }}
                         >
+                          <Badge
+                            variant="outline"
+                            className={cn(
+                              'h-4 rounded-none px-1.5 py-0 text-[9px] font-mono font-bold uppercase gap-1',
+                              isUniv
+                                ? 'bg-[var(--spa-cyan)]/10 border-[var(--spa-cyan)]/40 text-[var(--spa-cyan)]'
+                                : 'bg-[var(--spa-amber)]/10 border-[var(--spa-amber)]/40 text-[var(--spa-amber)]'
+                            )}
+                          >
+                            {isUniv ? <Globe className="size-2.5" /> : <Lock className="size-2.5" />}
+                            <span>{isUniv ? 'Roster' : isMine ? 'Mine' : 'Private'}</span>
+                          </Badge>
+                          {m.ownerUsername && !isMine && (
+                            <span className="text-[var(--spa-text-muted)]">by {m.ownerUsername}</span>
+                          )}
                           <span>
                             {Math.round(m.width)}×{Math.round(m.height)}
                           </span>
@@ -207,25 +271,53 @@ export const MapLibraryModal: React.FC<MapLibraryModalProps> = ({
                         >
                           Open
                         </Button>
-                        <Tooltip>
-                          <TooltipTrigger
-                            render={
-                              <Button
-                                type="button"
-                                size="icon-xs"
-                                variant="outline"
-                                onClick={() => onDeleteMap(m.id)}
-                                aria-label={`Delete ${m.name}`}
-                                className="rounded-none bg-[var(--spa-crimson)]/12 hover:bg-[var(--spa-crimson)]/28 border-[var(--spa-crimson)]/35 text-[var(--spa-crimson)] transition-colors duration-75 ease-linear cursor-pointer"
-                              />
-                            }
-                          >
-                            <Trash2 className="size-3" />
-                          </TooltipTrigger>
-                          <TooltipContent side="top" className="font-mono text-[10px]">
-                            Delete Map
-                          </TooltipContent>
-                        </Tooltip>
+                        {isAdmin && onToggleUniversal && (
+                          <Tooltip>
+                            <TooltipTrigger
+                              render={
+                                <Button
+                                  type="button"
+                                  size="icon-xs"
+                                  variant="outline"
+                                  onClick={() => onToggleUniversal(m.id, !isUniv)}
+                                  aria-label={isUniv ? `Make ${m.name} private` : `Add ${m.name} to main roster`}
+                                  className={cn(
+                                    'rounded-none transition-colors duration-75 ease-linear cursor-pointer',
+                                    isUniv
+                                      ? 'bg-[var(--spa-bg-surface)] hover:bg-[var(--spa-bg-elevated)] border-[var(--spa-border-subtle)] text-[var(--spa-text-secondary)]'
+                                      : 'bg-[var(--spa-cyan)]/15 hover:bg-[var(--spa-cyan)]/28 border-[var(--spa-cyan)]/45 text-[var(--spa-cyan)]'
+                                  )}
+                                />
+                              }
+                            >
+                              {isUniv ? <Lock className="size-3" /> : <Globe className="size-3" />}
+                            </TooltipTrigger>
+                            <TooltipContent side="top" className="font-mono text-[10px]">
+                              {isUniv ? 'Remove from Main Roster' : 'Add to Main Roster'}
+                            </TooltipContent>
+                          </Tooltip>
+                        )}
+                        {canDelete && (
+                          <Tooltip>
+                            <TooltipTrigger
+                              render={
+                                <Button
+                                  type="button"
+                                  size="icon-xs"
+                                  variant="outline"
+                                  onClick={() => onDeleteMap(m.id)}
+                                  aria-label={`Delete ${m.name}`}
+                                  className="rounded-none bg-[var(--spa-crimson)]/12 hover:bg-[var(--spa-crimson)]/28 border-[var(--spa-crimson)]/35 text-[var(--spa-crimson)] transition-colors duration-75 ease-linear cursor-pointer"
+                                />
+                              }
+                            >
+                              <Trash2 className="size-3" />
+                            </TooltipTrigger>
+                            <TooltipContent side="top" className="font-mono text-[10px]">
+                              Delete Map
+                            </TooltipContent>
+                          </Tooltip>
+                        )}
                       </div>
                     </div>
                   );

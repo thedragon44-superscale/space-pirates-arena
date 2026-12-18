@@ -20,7 +20,7 @@ export function isSuperAdminRole(role: PlayerRole | string | undefined): boolean
 }
 
 export function canCreateMapsRole(role: PlayerRole | string | undefined): boolean {
-  return role === 'dev_tester' || role === 'house_admin' || role === 'super_admin';
+  return role === 'player' || role === 'dev_tester' || role === 'house_admin' || role === 'super_admin';
 }
 
 export interface PlayerSession {

@@ -1211,7 +1211,7 @@ func ListArenaMapIDs() []int {
 	if Conn == nil {
 		return nil
 	}
-	rows, err := Conn.Query(`SELECT map_id FROM maps WHERE map_type = 'arena' ORDER BY map_id ASC`)
+	rows, err := Conn.Query(`SELECT map_id FROM maps WHERE map_type = 'arena' AND is_universal = TRUE ORDER BY map_id ASC`)
 	if err != nil {
 		return nil
 	}

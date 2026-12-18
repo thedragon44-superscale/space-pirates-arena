@@ -39,6 +39,7 @@ import {
   PlayerSession,
   setAuthToken,
 } from './services/walletService';
+import { invalidateMapsCache } from './services/mapService';
 import { BGM_TRACK_NONE } from './audio/bgmCatalog';
 import { spAudio } from './audio/spacePiratesAudio';
 import { ensureUnitTemplatesLoaded } from './hooks/useUnitTemplates';
@@ -189,6 +190,7 @@ export default function App() {
 
   const handleLoginSuccess = (user: PlayerSession) => {
     setAuthToken(user.token || null);
+    invalidateMapsCache();
     setPlayer(user);
     setArenaOverlay(null);
     setTestMissionId(null);
@@ -197,6 +199,7 @@ export default function App() {
 
   const handleLogout = () => {
     clearAuthToken();
+    invalidateMapsCache();
     setPlayer(null);
     setArenaOverlay(null);
     setTestMissionId(null);
@@ -428,6 +431,7 @@ export default function App() {
           {arenaOverlay === 'universal-map-builder' && (
             <Suspense fallback={StudioFallback}>
               <LazyUniversalMapBuilder
+                player={player}
                 initialTab={mapBuilderInitialTab}
                 onExit={() => closeArenaOverlay(true)}
                 onMapsChanged={() => setArenaRefreshNonce((n) => n + 1)}
@@ -459,6 +463,7 @@ export default function App() {
       return (
         <Suspense fallback={StudioFallback}>
           <LazyUniversalMapBuilder
+            player={player}
             initialTab={mapBuilderInitialTab}
             onExit={() => setView('main-menu')}
           />

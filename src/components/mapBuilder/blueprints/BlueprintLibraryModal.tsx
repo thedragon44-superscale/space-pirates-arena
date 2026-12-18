@@ -1,6 +1,6 @@
 // src/components/mapBuilder/blueprints/BlueprintLibraryModal.tsx
 import React, { useMemo, useState } from 'react';
-import { Copy, Layers, Plus, Search, Trash2, X } from 'lucide-react';
+import { Copy, Globe, Layers, Lock, Plus, Search, Trash2, X } from 'lucide-react';
 import {
   ENV_OBJECT_TYPE_META,
   EnvBlueprint,
@@ -29,10 +29,13 @@ export interface BlueprintLibraryModalProps {
   isOpen: boolean;
   blueprints: EnvBlueprint[];
   activeBlueprintId: number | null;
+  currentPlayerId: number;
+  isAdmin: boolean;
   loading: boolean;
   onSelect: (bp: EnvBlueprint) => void;
   onDuplicate: (bp: EnvBlueprint) => void;
   onDelete: (bp: EnvBlueprint) => void;
+  onToggleUniversal?: (bp: EnvBlueprint, nextUniversal: boolean) => void;
   onOpenNewPicker: () => void;
   onClose: () => void;
 }
@@ -53,14 +56,18 @@ export const BlueprintLibraryModal: React.FC<BlueprintLibraryModalProps> = ({
   isOpen,
   blueprints,
   activeBlueprintId,
+  currentPlayerId,
+  isAdmin,
   loading,
   onSelect,
   onDuplicate,
   onDelete,
+  onToggleUniversal,
   onOpenNewPicker,
   onClose,
 }) => {
   const [filterType, setFilterType] = useState<'all' | EnvObjectType>('all');
+  const [scope, setScope] = useState<'all' | 'roster' | 'private'>('all');
   const [query, setQuery] = useState<string>('');
 
   const editableBlueprints = useMemo(
@@ -68,14 +75,29 @@ export const BlueprintLibraryModal: React.FC<BlueprintLibraryModalProps> = ({
     [blueprints]
   );
 
+  const rosterCount = useMemo(
+    () => editableBlueprints.filter((b) => b.isUniversal !== false).length,
+    [editableBlueprints]
+  );
+  const privateCount = editableBlueprints.length - rosterCount;
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return editableBlueprints.filter((b) => {
+      const isUniv = b.isUniversal !== false;
+      if (scope === 'roster' && !isUniv) return false;
+      if (scope === 'private' && isUniv) return false;
       if (filterType !== 'all' && b.objectType !== filterType) return false;
-      if (q && !b.name.toLowerCase().includes(q)) return false;
+      if (
+        q &&
+        !b.name.toLowerCase().includes(q) &&
+        !(b.ownerUsername || '').toLowerCase().includes(q)
+      ) {
+        return false;
+      }
       return true;
     });
-  }, [editableBlueprints, filterType, query]);
+  }, [editableBlueprints, filterType, scope, query]);
 
   return (
     <Dialog
@@ -138,8 +160,35 @@ export const BlueprintLibraryModal: React.FC<BlueprintLibraryModalProps> = ({
           </div>
         </DialogHeader>
 
-        {/* Archetype Filter Bar */}
-        <div className="shrink-0 px-5 py-2.5 border-b border-[var(--spa-border-subtle)] bg-[var(--spa-bg-void)]/70">
+        {/* Visibility Scope & Archetype Filter Bar */}
+        <div className="shrink-0 px-5 py-2.5 border-b border-[var(--spa-border-subtle)] bg-[var(--spa-bg-void)]/70 flex flex-col gap-1.5">
+          <ToggleGroup
+            multiple={false}
+            value={[scope]}
+            onValueChange={(next) => {
+              if (next.length > 0) setScope(next[0] as 'all' | 'roster' | 'private');
+            }}
+            className="flex flex-wrap gap-1"
+          >
+            <ToggleGroupItem
+              value="all"
+              className="h-6 rounded-none px-2.5 text-[10px] font-mono font-bold uppercase bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)] data-[pressed]:bg-[var(--spa-cyan)] data-[pressed]:border-[var(--spa-cyan)] data-[pressed]:text-slate-950 transition-colors duration-75 ease-linear cursor-pointer"
+            >
+              All ({editableBlueprints.length})
+            </ToggleGroupItem>
+            <ToggleGroupItem
+              value="roster"
+              className="h-6 rounded-none px-2.5 text-[10px] font-mono font-bold uppercase bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)] data-[pressed]:bg-[var(--spa-cyan)] data-[pressed]:border-[var(--spa-cyan)] data-[pressed]:text-slate-950 transition-colors duration-75 ease-linear cursor-pointer"
+            >
+              Roster ({rosterCount})
+            </ToggleGroupItem>
+            <ToggleGroupItem
+              value="private"
+              className="h-6 rounded-none px-2.5 text-[10px] font-mono font-bold uppercase bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)] data-[pressed]:bg-[var(--spa-amber)] data-[pressed]:border-[var(--spa-amber)] data-[pressed]:text-slate-950 transition-colors duration-75 ease-linear cursor-pointer"
+            >
+              {isAdmin ? `Private (${privateCount})` : `My Objects (${privateCount})`}
+            </ToggleGroupItem>
+          </ToggleGroup>
           <ToggleGroup
             multiple={false}
             value={[filterType]}
@@ -199,6 +248,9 @@ export const BlueprintLibraryModal: React.FC<BlueprintLibraryModalProps> = ({
                   const isSelected = activeBlueprintId !== null && bp.blueprintId === activeBlueprintId;
                   const meta = ENV_OBJECT_TYPE_META[bp.objectType];
                   const nodeCount = bp.components.filter((c) => c.is_node).length;
+                  const isUniv = bp.isUniversal !== false;
+                  const isMine = bp.ownerPlayerId != null && bp.ownerPlayerId === currentPlayerId;
+                  const canDelete = isAdmin || (!isUniv && isMine);
 
                   return (
                     <div
@@ -224,12 +276,31 @@ export const BlueprintLibraryModal: React.FC<BlueprintLibraryModalProps> = ({
                             #{bp.blueprintId}
                           </Badge>
                         </div>
-                        <span
-                          className="inline-block mt-1 text-[10px] font-mono font-bold uppercase tracking-wide"
-                          style={{ color: meta.color }}
-                        >
-                          {meta.label}
-                        </span>
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                          <span
+                            className="text-[10px] font-mono font-bold uppercase tracking-wide"
+                            style={{ color: meta.color }}
+                          >
+                            {meta.label}
+                          </span>
+                          <Badge
+                            variant="outline"
+                            className={cn(
+                              'h-4 rounded-none px-1.5 py-0 text-[9px] font-mono font-bold uppercase gap-1',
+                              isUniv
+                                ? 'bg-[var(--spa-cyan)]/10 border-[var(--spa-cyan)]/40 text-[var(--spa-cyan)]'
+                                : 'bg-[var(--spa-amber)]/10 border-[var(--spa-amber)]/40 text-[var(--spa-amber)]'
+                            )}
+                          >
+                            {isUniv ? <Globe className="size-2.5" /> : <Lock className="size-2.5" />}
+                            <span>{isUniv ? 'Roster' : isMine ? 'Mine' : 'Private'}</span>
+                          </Badge>
+                          {bp.ownerUsername && !isMine && (
+                            <span className="text-[10px] font-mono text-[var(--spa-text-muted)]">
+                              by {bp.ownerUsername}
+                            </span>
+                          )}
+                        </div>
 
                         <div className="text-[10px] font-mono text-[var(--spa-text-secondary)] flex flex-wrap gap-x-2 gap-y-0.5 mt-2 tabular-nums">
                           <span>{bp.components.length} parts</span>
@@ -267,25 +338,53 @@ export const BlueprintLibraryModal: React.FC<BlueprintLibraryModalProps> = ({
                           <Copy className="size-2.5" />
                           <span>Copy</span>
                         </Button>
-                        <Tooltip>
-                          <TooltipTrigger
-                            render={
-                              <Button
-                                type="button"
-                                size="icon-xs"
-                                variant="outline"
-                                onClick={() => onDelete(bp)}
-                                aria-label={`Delete ${bp.name}`}
-                                className="rounded-none bg-[var(--spa-crimson)]/12 hover:bg-[var(--spa-crimson)]/28 border-[var(--spa-crimson)]/35 text-[var(--spa-crimson)] transition-colors duration-75 ease-linear cursor-pointer"
-                              />
-                            }
-                          >
-                            <Trash2 className="size-3" />
-                          </TooltipTrigger>
-                          <TooltipContent side="top" className="font-mono text-[10px]">
-                            Delete Blueprint
-                          </TooltipContent>
-                        </Tooltip>
+                        {isAdmin && onToggleUniversal && (
+                          <Tooltip>
+                            <TooltipTrigger
+                              render={
+                                <Button
+                                  type="button"
+                                  size="icon-xs"
+                                  variant="outline"
+                                  onClick={() => onToggleUniversal(bp, !isUniv)}
+                                  aria-label={isUniv ? `Make ${bp.name} private` : `Add ${bp.name} to main roster`}
+                                  className={cn(
+                                    'rounded-none transition-colors duration-75 ease-linear cursor-pointer',
+                                    isUniv
+                                      ? 'bg-[var(--spa-bg-surface)] hover:bg-[var(--spa-bg-elevated)] border-[var(--spa-border-subtle)] text-[var(--spa-text-secondary)]'
+                                      : 'bg-[var(--spa-cyan)]/15 hover:bg-[var(--spa-cyan)]/28 border-[var(--spa-cyan)]/45 text-[var(--spa-cyan)]'
+                                  )}
+                                />
+                              }
+                            >
+                              {isUniv ? <Lock className="size-3" /> : <Globe className="size-3" />}
+                            </TooltipTrigger>
+                            <TooltipContent side="top" className="font-mono text-[10px]">
+                              {isUniv ? 'Remove from Main Roster' : 'Add to Main Roster'}
+                            </TooltipContent>
+                          </Tooltip>
+                        )}
+                        {canDelete && (
+                          <Tooltip>
+                            <TooltipTrigger
+                              render={
+                                <Button
+                                  type="button"
+                                  size="icon-xs"
+                                  variant="outline"
+                                  onClick={() => onDelete(bp)}
+                                  aria-label={`Delete ${bp.name}`}
+                                  className="rounded-none bg-[var(--spa-crimson)]/12 hover:bg-[var(--spa-crimson)]/28 border-[var(--spa-crimson)]/35 text-[var(--spa-crimson)] transition-colors duration-75 ease-linear cursor-pointer"
+                                />
+                              }
+                            >
+                              <Trash2 className="size-3" />
+                            </TooltipTrigger>
+                            <TooltipContent side="top" className="font-mono text-[10px]">
+                              Delete Blueprint
+                            </TooltipContent>
+                          </Tooltip>
+                        )}
                       </div>
                     </div>
                   );

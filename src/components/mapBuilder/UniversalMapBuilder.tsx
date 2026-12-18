@@ -3,6 +3,7 @@ import React, { useEffect, useState } from 'react';
 import { Orbit } from 'lucide-react';
 import { useSubmodeTag } from '../../config/shellStore';
 import { fetchMaps } from '../../services/mapService';
+import { isHouseAdminRole, type PlayerSession } from '../../services/walletService';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { TooltipProvider } from '@/components/ui/tooltip';
@@ -12,16 +13,19 @@ import { MapComposerView } from './composer/MapComposerView';
 export type MapBuilderTab = 'blueprints' | 'composer';
 
 export interface UniversalMapBuilderProps {
+  player: PlayerSession;
   initialTab?: MapBuilderTab;
   onExit: () => void;
   onMapsChanged?: () => void;
 }
 
 export const UniversalMapBuilder: React.FC<UniversalMapBuilderProps> = ({
+  player,
   initialTab = 'composer',
   onExit,
   onMapsChanged,
 }) => {
+  const isAdmin = isHouseAdminRole(player.role);
   const [activeTab, setActiveTab] = useState<MapBuilderTab>(initialTab);
   const [mapCount, setMapCount] = useState<number>(0);
   const [blueprintRevision, setBlueprintRevision] = useState<number>(0);
@@ -30,7 +34,7 @@ export const UniversalMapBuilder: React.FC<UniversalMapBuilderProps> = ({
 
   useEffect(() => {
     let mounted = true;
-    fetchMaps('arena')
+    fetchMaps('arena', false, false, isAdmin)
       .then((list) => {
         if (mounted && Array.isArray(list)) {
           setMapCount(list.length);
@@ -42,7 +46,7 @@ export const UniversalMapBuilder: React.FC<UniversalMapBuilderProps> = ({
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [isAdmin]);
 
   return (
     <TooltipProvider>
@@ -91,12 +95,14 @@ export const UniversalMapBuilder: React.FC<UniversalMapBuilderProps> = ({
         {activeTab === 'blueprints' ? (
           <BlueprintStudioView
             embedded
+            player={player}
             onBack={onExit}
             onBlueprintsChanged={() => setBlueprintRevision((r) => r + 1)}
           />
         ) : (
           /* TAB 2: MAP COMPOSER (Canvas-First Sector Map Studio) */
           <MapComposerView
+            player={player}
             blueprintRevision={blueprintRevision}
             onMapsChanged={onMapsChanged}
             onMapCountChange={setMapCount}

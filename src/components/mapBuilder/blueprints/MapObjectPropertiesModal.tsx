@@ -1,6 +1,6 @@
 // src/components/mapBuilder/blueprints/MapObjectPropertiesModal.tsx
 import React, { useId } from 'react';
-import { Save, Trash2 } from 'lucide-react';
+import { Globe, Lock, Save, Trash2 } from 'lucide-react';
 import {
   ENV_OBJECT_TYPE_META,
   EnvBlueprint,
@@ -66,6 +66,8 @@ export interface MapObjectPropertiesModalProps {
   onFocus: () => void;
   blueprint: EnvBlueprint;
   allBlueprints: EnvBlueprint[];
+  isAdmin: boolean;
+  canEdit: boolean;
   saving: boolean;
   dirty: boolean;
   statusMessage: string | null;
@@ -73,6 +75,7 @@ export interface MapObjectPropertiesModalProps {
   onChangeBlueprint: (patch: Partial<EnvBlueprint>) => void;
   onChangeObjectType: (objectType: EnvObjectType) => void;
   onSave: () => void;
+  onToggleUniversal?: () => void;
   onDelete: () => void;
 }
 
@@ -84,6 +87,8 @@ export const MapObjectPropertiesModal: React.FC<MapObjectPropertiesModalProps> =
   onFocus,
   blueprint,
   allBlueprints,
+  isAdmin,
+  canEdit,
   saving,
   dirty,
   statusMessage,
@@ -91,9 +96,12 @@ export const MapObjectPropertiesModal: React.FC<MapObjectPropertiesModalProps> =
   onChangeBlueprint,
   onChangeObjectType,
   onSave,
+  onToggleUniversal,
   onDelete,
 }) => {
   const stealthId = useId();
+  const isUniv = blueprint.isUniversal !== false;
+  const saveAsCopy = blueprint.blueprintId > 0 && !canEdit;
 
   const boundingRadius = computeEnvBoundingRadius(blueprint, allBlueprints);
   const meta = ENV_OBJECT_TYPE_META[blueprint.objectType];
@@ -167,10 +175,34 @@ export const MapObjectPropertiesModal: React.FC<MapObjectPropertiesModalProps> =
             className="w-full h-8 rounded-none font-display font-bold text-xs uppercase tracking-[0.12em] bg-[var(--spa-cyan)] hover:bg-[var(--spa-cyan-hi)] text-slate-950 transition-colors duration-75 ease-linear cursor-pointer"
           >
             <Save className="size-3.5" />
-            <span>{saving ? 'Saving to PostgreSQL...' : 'Save Blueprint'}</span>
+            <span>
+              {saving
+                ? 'Saving to PostgreSQL...'
+                : saveAsCopy
+                ? 'Save Copy to My Account'
+                : blueprint.blueprintId > 0
+                ? 'Save Blueprint'
+                : isAdmin
+                ? 'Save to Main Roster'
+                : 'Save to My Account'}
+            </span>
           </Button>
 
-          {blueprint.blueprintId > 0 && (
+          {isAdmin && blueprint.blueprintId > 0 && onToggleUniversal && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={saving}
+              onClick={onToggleUniversal}
+              className="w-full h-7 rounded-none font-mono font-bold text-[11px] uppercase tracking-wider bg-[var(--spa-cyan)]/12 hover:bg-[var(--spa-cyan)]/25 border-[var(--spa-cyan)]/40 text-[var(--spa-cyan)] transition-colors duration-75 ease-linear cursor-pointer"
+            >
+              {isUniv ? <Lock className="size-3" /> : <Globe className="size-3" />}
+              <span>{isUniv ? 'Remove from Main Roster' : 'Add to Main Roster'}</span>
+            </Button>
+          )}
+
+          {blueprint.blueprintId > 0 && canEdit && (
             <Button
               type="button"
               size="sm"

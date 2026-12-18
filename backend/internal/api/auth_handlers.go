@@ -23,6 +23,25 @@ func enableCORS(w http.ResponseWriter) {
 	w.Header().Set("Access-Control-Max-Age", "86400")
 }
 
+func optionalAuthClaims(r *http.Request) *auth.Claims {
+	token := auth.ExtractToken(r)
+	if token == "" {
+		return nil
+	}
+	claims, err := auth.VerifyToken(token)
+	if err != nil {
+		return nil
+	}
+	if db.Conn != nil {
+		role, err := db.VerifyActiveSession(claims.PlayerID, claims.TokenVersion)
+		if err != nil {
+			return nil
+		}
+		claims.Role = role
+	}
+	return claims
+}
+
 func requireAuthClaims(w http.ResponseWriter, r *http.Request) (*auth.Claims, bool) {
 	claims, err := auth.VerifyToken(auth.ExtractToken(r))
 	if err != nil {
