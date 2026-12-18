@@ -371,13 +371,13 @@ func HandleArenaWS(w http.ResponseWriter, req *http.Request) {
 
 const (
 	// Application-level flow control tiers for proxied TCP/Cloudflare Tunnel links:
-	// - Healthy (lead <= max(16, rttTicks+12)): full room broadcast rate (e.g. 30Hz)
+	// - Healthy (lead <= max(28, rttTicks+18)): full room broadcast rate (e.g. 20-30Hz) without false step-downs on 100-250ms WAN RTT
 	// - Active high-RTT / elevated lag (lastAckAt < 2s): soft ~13Hz pacing (75ms min spacing) so high-RTT
 	//   links stay smooth instead of collapsing to 1Hz probes
 	// - Stalled / backgrounded tab (lastAckAt >= 2s OR runaway lead > 180 ticks / 3s): 750ms probe gate until SyncAck resumes
-	softStepDownLeadTicks  uint64 = 16
+	softStepDownLeadTicks  uint64 = 28
 	softPacingInterval            = 75 * time.Millisecond
-	maxUnackedLeadTicks    uint64 = 30
+	maxUnackedLeadTicks    uint64 = 40
 	maxAdaptiveLeadTicks   uint64 = 180
 	ackLivenessTimeout            = 2 * time.Second
 	congestedProbeInterval        = 750 * time.Millisecond
@@ -430,7 +430,7 @@ func (c *arenaClient) deltaMinIntervalLocked(tick uint64) time.Duration {
 		return 0
 	}
 	softLead := softStepDownLeadTicks
-	if rttSoft := c.smoothedRttTicks + 12; rttSoft > softLead {
+	if rttSoft := c.smoothedRttTicks + 18; rttSoft > softLead {
 		softLead = rttSoft
 	}
 	if softLead > maxAdaptiveLeadTicks-30 {

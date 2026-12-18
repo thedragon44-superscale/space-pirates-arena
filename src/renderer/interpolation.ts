@@ -119,9 +119,10 @@ export class ServerClockJitterTracker {
       this.ewmaJitterMs += (transitJitter - this.ewmaJitterMs) * jitterAlpha;
 
       if (cappedReceipt > this.recentPeakGapMs) {
-        this.recentPeakGapMs = cappedReceipt;
+        // Smooth upward peak adoption so a single isolated WAN blip doesn't instantly peg delay at 250ms.
+        this.recentPeakGapMs += (cappedReceipt - this.recentPeakGapMs) * 0.35;
       } else {
-        this.recentPeakGapMs += (cappedExpected - this.recentPeakGapMs) * 0.03;
+        this.recentPeakGapMs += (cappedExpected - this.recentPeakGapMs) * 0.06;
       }
     }
 
@@ -157,7 +158,7 @@ export class ServerClockJitterTracker {
       return fixed;
     }
 
-    const jitterTarget = this.ewmaGapMs + this.ewmaJitterMs * 1.5 + 12;
+    const jitterTarget = this.ewmaGapMs + this.ewmaJitterMs * 1.25 + 10;
     const peakTarget = this.recentPeakGapMs + 8;
     const desired = Math.max(
       baseDelayMs,
@@ -175,9 +176,9 @@ export class ServerClockJitterTracker {
 
     const diff = desired - this.smoothedDelayMs;
     if (diff > 0) {
-      this.smoothedDelayMs += Math.min(diff, Math.min(2.0, 60 * dtSec));
+      this.smoothedDelayMs += Math.min(diff, Math.min(2.0, 50 * dtSec));
     } else if (diff < 0) {
-      this.smoothedDelayMs += Math.max(diff, -Math.min(1.0, 15 * dtSec));
+      this.smoothedDelayMs += Math.max(diff, -Math.min(1.5, 25 * dtSec));
     }
     return this.smoothedDelayMs;
   }

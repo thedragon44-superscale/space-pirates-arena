@@ -338,7 +338,7 @@ export function useSpacePiratesArenaSocket(
     if (ws.bufferedAmount > 8192) return;
     const now = performance.now();
     if (!force && tick === lastAckSentTickRef.current) return;
-    if (!force && now - lastAckSentMsRef.current < 150) return;
+    if (!force && now - lastAckSentMsRef.current < 75) return;
     lastAckSentMsRef.current = now;
     if (tick > 0) {
       lastAckSentTickRef.current = tick;
