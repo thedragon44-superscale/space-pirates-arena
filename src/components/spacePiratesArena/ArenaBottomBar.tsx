@@ -48,6 +48,7 @@ export interface ArenaBottomBarProps {
   recentDeploySlot?: number | null;
   onOpenRules: () => void;
   onOpenMenu: () => void;
+  canAccessDiagnostics?: boolean;
   /** Flagship Battle 4x1 nav column props (hidden when not in Flagship Battle) */
   showFlagshipNav?: boolean;
   flagshipNavMode?: FlagshipNavMode;
@@ -80,6 +81,7 @@ export const ArenaBottomBar: React.FC<ArenaBottomBarProps> = React.memo(
     recentDeploySlot = null,
     onOpenRules,
     onOpenMenu,
+    canAccessDiagnostics = false,
     showFlagshipNav = false,
     flagshipNavMode = FlagshipNavMode.Hold,
     onSelectFlagshipNav,
@@ -487,30 +489,32 @@ export const ArenaBottomBar: React.FC<ArenaBottomBarProps> = React.memo(
                   </TooltipContent>
                 </Tooltip>
 
-                <Tooltip>
-                  <TooltipTrigger
-                    render={
-                      <button
-                        type="button"
-                        aria-label="Toggle Live Diagnostic Telemetry"
-                        onClick={(e) => {
-                          e.currentTarget.blur();
-                          toggleDiagnostics();
-                        }}
-                        className={`size-7 inline-flex items-center justify-center spa-chamfer-sm border spa-snap cursor-pointer ${
-                          diagnosticsOpen
-                            ? 'bg-[var(--spa-cyan-dim)] border-[var(--spa-cyan)] text-[var(--spa-cyan)]'
-                            : 'bg-[rgba(8,12,22,0.9)] border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-cyan)] hover:text-[var(--spa-cyan)]'
-                        }`}
-                      />
-                    }
-                  >
-                    <Activity className="size-3.5" />
-                  </TooltipTrigger>
-                  <TooltipContent side="top" className="font-mono text-[10px]">
-                    {diagnosticsOpen ? 'Hide Diagnostic Telemetry' : 'Live Diagnostic Telemetry'}
-                  </TooltipContent>
-                </Tooltip>
+                {canAccessDiagnostics && (
+                  <Tooltip>
+                    <TooltipTrigger
+                      render={
+                        <button
+                          type="button"
+                          aria-label="Toggle Live Diagnostic Telemetry"
+                          onClick={(e) => {
+                            e.currentTarget.blur();
+                            toggleDiagnostics();
+                          }}
+                          className={`size-7 inline-flex items-center justify-center spa-chamfer-sm border spa-snap cursor-pointer ${
+                            diagnosticsOpen
+                              ? 'bg-[var(--spa-cyan-dim)] border-[var(--spa-cyan)] text-[var(--spa-cyan)]'
+                              : 'bg-[rgba(8,12,22,0.9)] border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-cyan)] hover:text-[var(--spa-cyan)]'
+                          }`}
+                        />
+                      }
+                    >
+                      <Activity className="size-3.5" />
+                    </TooltipTrigger>
+                    <TooltipContent side="top" className="font-mono text-[10px]">
+                      {diagnosticsOpen ? 'Hide Diagnostic Telemetry' : 'Live Diagnostic Telemetry'}
+                    </TooltipContent>
+                  </Tooltip>
+                )}
 
                 <Tooltip>
                   <TooltipTrigger

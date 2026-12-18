@@ -29,7 +29,7 @@ func DiagnosticsPingHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 // AdminDiagnosticsTelemetryHandler returns live Pi 5 host, Go runtime, PostgreSQL pool,
-// Arena room tick/broadcast stats, and HTTP route latency snapshots (house_admin only).
+// Arena room tick/broadcast stats, and HTTP route latency snapshots (dev_tester, house_admin, super_admin).
 func AdminDiagnosticsTelemetryHandler(w http.ResponseWriter, r *http.Request) {
 	enableCORS(w)
 	w.Header().Set("Cache-Control", "no-store")
@@ -40,7 +40,7 @@ func AdminDiagnosticsTelemetryHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid request method", http.StatusMethodNotAllowed)
 		return
 	}
-	if _, ok := requireHouseAdmin(w, r); !ok {
+	if _, ok := requireDevTesterOrAdmin(w, r); !ok {
 		return
 	}
 

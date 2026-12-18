@@ -25,7 +25,7 @@ import {
   fetchSPALoadouts,
   fetchSPALoreAI,
 } from '../../services/spaService';
-import { PlayerSession } from '../../services/walletService';
+import { PlayerSession, isDevTesterOrAdminRole } from '../../services/walletService';
 import { SpacePiratesArenaRulesModal } from '../admin/SpacePiratesArenaRulesModal';
 import { MapPickerModal } from '../common/MapPickerModal';
 import {
@@ -1347,6 +1347,7 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
         onDeploySquad={handleDeploySquadWithAudio}
         recentDeploySlot={recentDeploySlot}
         onOpenRules={() => setRulesModalOpen(true)}
+        canAccessDiagnostics={isDevTesterOrAdminRole(player.role)}
         onOpenMenu={() => {
           setConfirmExitMenu(false);
           setMatchMenuOpen(true);

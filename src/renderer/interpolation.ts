@@ -15,8 +15,13 @@ export interface InterpolationSnapshot<T extends InterpolatableUnit = Interpolat
 
 const MAX_EXTRAPOLATION_MS = 40; // ~2.4-tick dead-reckoning cap to absorb jitter cleanly at 15-30Hz broadcasts without overshoot snapback
 const SERVER_TICK_MS = 1000 / 60;
-const MAX_ADAPTIVE_RENDER_DELAY_MS = 160;
+const MAX_ADAPTIVE_RENDER_DELAY_MS = 250;
 const _olderById = new Map<string, InterpolatableUnit>();
+
+export interface InterpolationTelemetryOut {
+  starved: boolean;
+  overshootMs: number;
+}
 
 export interface ServerClockSampleResult {
   snapshotTs: number;
@@ -76,6 +81,13 @@ export class ServerClockJitterTracker {
       deltaReceipt < 0 ||
       deltaReceipt > 1000
     ) {
+      if (this.initialized && trackJitter && deltaReceipt > 1000 && tick > this.lastTick) {
+        // Feed severe TCP stall gaps into jitter estimators before resetting history
+        // so adaptive delay expands rather than staying blind across stalls.
+        const cappedStall = Math.min(deltaReceipt, MAX_ADAPTIVE_RENDER_DELAY_MS);
+        this.ewmaJitterMs += (cappedStall - this.ewmaJitterMs) * 0.25;
+        this.recentPeakGapMs = Math.max(this.recentPeakGapMs, cappedStall);
+      }
       this.initialized = true;
       this.lastTick = tick;
       this.lastReceiptMs = receiptMs;
@@ -95,16 +107,21 @@ export class ServerClockJitterTracker {
       this.clockOffsetMs += Math.min(err, 40) * 0.025;
     }
 
-    if (trackJitter && deltaReceipt > 0 && deltaReceipt < 500 && expectedGapMs <= 200) {
-      const transitJitter = Math.abs(deltaReceipt - expectedGapMs);
-      this.ewmaGapMs += (expectedGapMs - this.ewmaGapMs) * 0.1;
+    if (trackJitter && deltaReceipt > 0 && deltaReceipt <= 1000) {
+      const cappedExpected = Math.min(expectedGapMs, MAX_ADAPTIVE_RENDER_DELAY_MS);
+      const cappedReceipt = Math.min(deltaReceipt, MAX_ADAPTIVE_RENDER_DELAY_MS);
+      const transitJitter = Math.min(
+        MAX_ADAPTIVE_RENDER_DELAY_MS,
+        Math.abs(deltaReceipt - expectedGapMs)
+      );
+      this.ewmaGapMs += (cappedExpected - this.ewmaGapMs) * 0.1;
       const jitterAlpha = transitJitter > this.ewmaJitterMs ? 0.22 : 0.04;
       this.ewmaJitterMs += (transitJitter - this.ewmaJitterMs) * jitterAlpha;
 
-      if (deltaReceipt > this.recentPeakGapMs) {
-        this.recentPeakGapMs = deltaReceipt;
+      if (cappedReceipt > this.recentPeakGapMs) {
+        this.recentPeakGapMs = cappedReceipt;
       } else {
-        this.recentPeakGapMs += (expectedGapMs - this.recentPeakGapMs) * 0.03;
+        this.recentPeakGapMs += (cappedExpected - this.recentPeakGapMs) * 0.03;
       }
     }
 
@@ -127,15 +144,20 @@ export class ServerClockJitterTracker {
     return this.lastSnapshotTs;
   }
 
-  public getEffectiveRenderDelayMs(baseDelayMs: number, renderNowMs: number): number {
-    // Respect explicit 0ms override for raw zero-buffer developer testing.
-    if (baseDelayMs <= 0) {
-      this.smoothedDelayMs = 0;
+  public getEffectiveRenderDelayMs(
+    baseDelayMs: number,
+    renderNowMs: number,
+    adaptive = true
+  ): number {
+    // Respect manual/fixed mode or explicit 0ms override for developer testing.
+    if (!adaptive || baseDelayMs <= 0) {
+      const fixed = Math.max(0, baseDelayMs);
+      this.smoothedDelayMs = fixed;
       this.lastSlewNowMs = renderNowMs;
-      return 0;
+      return fixed;
     }
 
-    const jitterTarget = this.ewmaGapMs + this.ewmaJitterMs * 2.0 + 12;
+    const jitterTarget = this.ewmaGapMs + this.ewmaJitterMs * 1.5 + 12;
     const peakTarget = this.recentPeakGapMs + 8;
     const desired = Math.max(
       baseDelayMs,
@@ -153,9 +175,9 @@ export class ServerClockJitterTracker {
 
     const diff = desired - this.smoothedDelayMs;
     if (diff > 0) {
-      this.smoothedDelayMs += Math.min(diff, 45 * dtSec);
+      this.smoothedDelayMs += Math.min(diff, Math.min(2.0, 60 * dtSec));
     } else if (diff < 0) {
-      this.smoothedDelayMs += Math.max(diff, -12 * dtSec);
+      this.smoothedDelayMs += Math.max(diff, -Math.min(1.0, 15 * dtSec));
     }
     return this.smoothedDelayMs;
   }
@@ -165,8 +187,13 @@ export function getInterpolatedUnits<T extends InterpolatableUnit>(
   serverHistory: InterpolationSnapshot<T>[],
   renderTime: number,
   allowExtrapolation = true,
-  delayOverrideMs?: number
+  delayOverrideMs?: number,
+  telemetryOut?: InterpolationTelemetryOut
 ): T[] {
+  if (telemetryOut) {
+    telemetryOut.starved = false;
+    telemetryOut.overshootMs = 0;
+  }
   if (!serverHistory || serverHistory.length === 0) return [];
   if (serverHistory.length === 1) return serverHistory[0].units;
 
@@ -182,8 +209,13 @@ export function getInterpolatedUnits<T extends InterpolatableUnit>(
 
   // Bounded velocity dead-reckoning when network jitter briefly exceeds renderDelay
   if (targetTime >= last.timestamp) {
+    const overshootMs = targetTime - last.timestamp;
+    if (telemetryOut && overshootMs > 0) {
+      telemetryOut.starved = true;
+      telemetryOut.overshootMs = overshootMs;
+    }
     if (!allowExtrapolation) return last.units;
-    const extrapMs = Math.min(MAX_EXTRAPOLATION_MS, targetTime - last.timestamp);
+    const extrapMs = Math.min(MAX_EXTRAPOLATION_MS, overshootMs);
     const extrapTicks = extrapMs * 0.06; // server vel is px per 60Hz tick
     if (extrapTicks <= 0.01) return last.units;
 

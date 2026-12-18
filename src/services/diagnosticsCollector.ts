@@ -35,6 +35,8 @@ export interface BackendRuntimeMetrics {
   stackInuseMb: number;
   numGc: number;
   lastGcPauseMs: number;
+  recentGcCount?: number;
+  recentGcMaxPauseMs?: number;
   pauseTotalMs: number;
 }
 
@@ -59,8 +61,10 @@ export interface BackendRoomMetrics {
   units: number;
   projectiles: number;
   tick: number;
+  configuredTickHz?: number;
   effectiveTickHz: number;
   avgTickMs: number;
+  p95TickMs?: number;
   maxTickMs: number;
   avgSimMs: number;
   maxSimMs: number;
@@ -71,6 +75,10 @@ export interface BackendRoomMetrics {
   maxPayloadBytes: number;
   broadcastHz: number;
   droppedFrames: number;
+  wsQueueDepth?: number;
+  wsAvgWriteMs?: number;
+  wsMaxWriteMs?: number;
+  wsWriteErrors?: number;
 }
 
 export interface BackendHTTPSample {
@@ -146,8 +154,21 @@ export interface ClientRouteSummary {
   lastStatus: number;
 }
 
+export interface ClientRendererDiagnostics {
+  backend: 'webgl2' | 'canvas2d' | null;
+  webglRenderer: string | null;
+  webglVendor: string | null;
+  isSoftwareRenderer: boolean;
+  devicePixelRatio: number;
+  effectiveDpr: number;
+  canvasWidth: number;
+  canvasHeight: number;
+  autoScaleCapped: boolean;
+}
+
 export interface ClientDiagnosticsSnapshot {
   capturedAtMs: number;
+  renderer: ClientRendererDiagnostics;
   mainThread: {
     fps: number;
     frameMs: StatSummary;
@@ -182,6 +203,10 @@ export interface ClientDiagnosticsSnapshot {
     maxFrameBytes: number;
     totalFrames: number;
     coalescedFrames: number;
+    effectiveRenderDelayMs: number;
+    adaptiveRenderDelay: boolean;
+    bufferStarvationCount: number;
+    maxExtrapolationMs: number;
   };
   http: {
     totalRequests: number;
@@ -218,6 +243,19 @@ class NumericRing {
     this.len = 0;
     this.lastVal = 0;
     this.sessionMax = 0;
+  }
+
+  count(): number {
+    return this.len;
+  }
+
+  avg(): number {
+    if (this.len === 0) return 0;
+    let sum = 0;
+    for (let i = 0; i < this.len; i++) {
+      sum += this.buf[i];
+    }
+    return sum / this.len;
   }
 
   summary(): StatSummary {
@@ -269,6 +307,20 @@ let longTaskTotalMs = 0;
 let menuBackdropMounts = 0;
 let arenaViewportMounts = 0;
 
+// Active viewport renderer / GPU diagnostics (preserved across unmount for post-match exports)
+const SOFTWARE_RENDERER_RE = /swiftshader|llvmpipe|software|basic render driver/i;
+let rendererDiag: ClientRendererDiagnostics = {
+  backend: null,
+  webglRenderer: null,
+  webglVendor: null,
+  isSoftwareRenderer: false,
+  devicePixelRatio: typeof window !== 'undefined' ? window.devicePixelRatio ?? 1 : 1,
+  effectiveDpr: 1,
+  canvasWidth: 0,
+  canvasHeight: 0,
+  autoScaleCapped: false,
+};
+
 // Ping probe rings
 const pingRttRing = new NumericRing(32);
 const pingJitterRing = new NumericRing(32);
@@ -293,6 +345,10 @@ let wsLastTick = 0;
 let wsTickWindowStartMs = 0;
 let wsTickWindowStartTick = 0;
 let wsEffectiveTickHz = 0;
+let wsEffectiveRenderDelayMs = 0;
+let wsAdaptiveRenderDelay = true;
+let wsBufferStarvationCount = 0;
+let wsMaxExtrapolationMs = 0;
 
 // Client HTTP waterfall
 interface ClientRouteAcc {
@@ -434,6 +490,28 @@ export function recordArenaViewportRender(durationMs: number): void {
   arenaViewportRenderRing.push(durationMs);
 }
 
+export function detectSoftwareRenderer(renderer: string | null): boolean {
+  return renderer !== null && SOFTWARE_RENDERER_RE.test(renderer);
+}
+
+export function recordRendererDiagnostics(patch: Partial<ClientRendererDiagnostics>): void {
+  rendererDiag = { ...rendererDiag, ...patch };
+}
+
+export function getGpuBoundFrameStats(): {
+  frameAvgMs: number;
+  frameCount: number;
+  renderAvgMs: number;
+  renderCount: number;
+} {
+  return {
+    frameAvgMs: frameDeltaRing.avg(),
+    frameCount: frameDeltaRing.count(),
+    renderAvgMs: arenaViewportRenderRing.avg(),
+    renderCount: arenaViewportRenderRing.count(),
+  };
+}
+
 export function recordWsStatus(status: string, roomId: string): void {
   wsStatus = status;
   wsRoomId = roomId;
@@ -445,6 +523,9 @@ export function recordWsStatus(status: string, roomId: string): void {
     wsTickWindowStartMs = 0;
     wsTickWindowStartTick = 0;
     wsEffectiveTickHz = 0;
+    wsEffectiveRenderDelayMs = 0;
+    wsBufferStarvationCount = 0;
+    wsMaxExtrapolationMs = 0;
   }
 }
 
@@ -496,6 +577,22 @@ export function recordWsDecodedTick(tick: number): void {
 
 export function getLatestWsReceiptMs(): number {
   return lastWsMsgTs;
+}
+
+export function recordInterpolationStats(
+  effectiveRenderDelayMs: number,
+  adaptive: boolean,
+  starved: boolean,
+  overshootMs: number
+): void {
+  wsEffectiveRenderDelayMs = round2(effectiveRenderDelayMs);
+  wsAdaptiveRenderDelay = adaptive;
+  if (starved) {
+    wsBufferStarvationCount++;
+    if (overshootMs > wsMaxExtrapolationMs) {
+      wsMaxExtrapolationMs = round2(overshootMs);
+    }
+  }
 }
 
 // --- BOOTSTRAP INSTALLER ---
@@ -678,6 +775,7 @@ export function getClientDiagnosticsSnapshot(): ClientDiagnosticsSnapshot {
 
   return {
     capturedAtMs: Date.now(),
+    renderer: { ...rendererDiag },
     mainThread: {
       fps,
       frameMs: frameSummary,
@@ -712,6 +810,10 @@ export function getClientDiagnosticsSnapshot(): ClientDiagnosticsSnapshot {
       maxFrameBytes: wsMaxFrameBytes,
       totalFrames: wsTotalFrames,
       coalescedFrames: wsCoalescedFrames,
+      effectiveRenderDelayMs: wsEffectiveRenderDelayMs,
+      adaptiveRenderDelay: wsAdaptiveRenderDelay,
+      bufferStarvationCount: wsBufferStarvationCount,
+      maxExtrapolationMs: wsMaxExtrapolationMs,
     },
     http: {
       totalRequests: httpTotalRequests,
@@ -740,6 +842,8 @@ export function clearClientDiagnosticsHistory(): void {
   wsMaxFrameBytes = 0;
   wsTotalFrames = 0;
   wsCoalescedFrames = 0;
+  wsBufferStarvationCount = 0;
+  wsMaxExtrapolationMs = 0;
   httpTotalRequests = 0;
   httpTotalErrors = 0;
   recentHttpRequests.length = 0;
@@ -790,18 +894,28 @@ export interface BackendTelemetryFetchResult {
   fetchMs: number;
 }
 
+const BACKEND_TELEMETRY_TIMEOUT_MS = 4000;
+
 export async function fetchBackendTelemetry(): Promise<BackendTelemetryFetchResult> {
   const fetcher = rawFetchRef ?? window.fetch.bind(window);
   const start = performance.now();
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), BACKEND_TELEMETRY_TIMEOUT_MS);
   try {
     const res = await fetcher(`${getApiBaseUrl()}/api/diagnostics/telemetry`, {
       method: 'GET',
       headers: getAuthHeaders(),
       cache: 'no-store',
+      signal: controller.signal,
     });
     const fetchMs = round2(performance.now() - start);
     if (res.status === 401 || res.status === 403) {
-      return { snapshot: null, adminRestricted: true, error: null, fetchMs };
+      return {
+        snapshot: null,
+        adminRestricted: true,
+        error: `HTTP ${res.status} — dev_tester, house_admin, or super_admin required`,
+        fetchMs,
+      };
     }
     if (!res.ok) {
       return {
@@ -814,12 +928,19 @@ export async function fetchBackendTelemetry(): Promise<BackendTelemetryFetchResu
     const snapshot = (await res.json()) as BackendTelemetrySnapshot;
     return { snapshot, adminRestricted: false, error: null, fetchMs };
   } catch (err) {
+    const isAbort = err instanceof Error && err.name === 'AbortError';
     return {
       snapshot: null,
       adminRestricted: false,
-      error: err instanceof Error ? err.message : 'Failed to fetch backend telemetry',
+      error: isAbort
+        ? `Timed out after ${BACKEND_TELEMETRY_TIMEOUT_MS}ms`
+        : err instanceof Error
+        ? err.message
+        : 'Failed to fetch backend telemetry',
       fetchMs: round2(performance.now() - start),
     };
+  } finally {
+    window.clearTimeout(timeoutId);
   }
 }
 

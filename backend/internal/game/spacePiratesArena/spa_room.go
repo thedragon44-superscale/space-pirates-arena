@@ -73,6 +73,7 @@ func SnapshotRoomMetrics() []diagnostics.RoomMetricsSnapshot {
 		effHz := p.effectiveTickHz
 		bcHz := p.broadcastHz
 		avgTickMs := p.avgTickMs
+		p95TickMs := p.p95TickMs
 		maxTickMs := p.maxTickMs
 		avgSimMs := p.avgSimMs
 		maxSimMs := p.maxSimMs
@@ -87,6 +88,7 @@ func SnapshotRoomMetrics() []diagnostics.RoomMetricsSnapshot {
 				bcHz = float64(p.windowBroadcasts) / elapsed
 			}
 			avgTickMs = float64(p.tickTotalNs) / float64(p.windowTicks) / 1e6
+			p95TickMs = p.computeP95TickMsLocked()
 			maxTickMs = float64(p.tickMaxNs) / 1e6
 			avgSimMs = float64(p.simTotalNs) / float64(p.windowTicks) / 1e6
 			maxSimMs = float64(p.simMaxNs) / 1e6
@@ -96,6 +98,16 @@ func SnapshotRoomMetrics() []diagnostics.RoomMetricsSnapshot {
 			}
 		}
 
+		wsQueueDepth := 0
+		for c := range r.clients {
+			wsQueueDepth += c.queuedCount()
+		}
+		var wsAvgWriteMs float64
+		if wc := r.wsWriteCount.Load(); wc > 0 {
+			wsAvgWriteMs = float64(r.wsWriteTotalNs.Load()) / float64(wc) / 1e6
+		}
+		wsMaxWriteMs := float64(r.wsWriteMaxNs.Load()) / 1e6
+
 		snap := diagnostics.RoomMetricsSnapshot{
 			RoomID:           r.roomID,
 			MatchMode:        r.matchMode,
@@ -104,8 +116,10 @@ func SnapshotRoomMetrics() []diagnostics.RoomMetricsSnapshot {
 			Units:            len(r.units),
 			Projectiles:      len(r.projectiles),
 			Tick:             r.tick,
+			ConfiguredTickHz: TickRateHz,
 			EffectiveTickHz:  math.Round(effHz*10) / 10,
 			AvgTickMs:        math.Round(avgTickMs*100) / 100,
+			P95TickMs:        math.Round(p95TickMs*100) / 100,
 			MaxTickMs:        math.Round(maxTickMs*100) / 100,
 			AvgSimMs:         math.Round(avgSimMs*100) / 100,
 			MaxSimMs:         math.Round(maxSimMs*100) / 100,
@@ -116,6 +130,10 @@ func SnapshotRoomMetrics() []diagnostics.RoomMetricsSnapshot {
 			MaxPayloadBytes:  p.maxPayloadBytes,
 			BroadcastHz:      math.Round(bcHz*10) / 10,
 			DroppedFrames:    r.droppedFrames.Load(),
+			WSQueueDepth:     wsQueueDepth,
+			WSAvgWriteMs:     math.Round(wsAvgWriteMs*100) / 100,
+			WSMaxWriteMs:     math.Round(wsMaxWriteMs*100) / 100,
+			WSWriteErrors:    r.wsWriteErrors.Load(),
 		}
 		r.mu.Unlock()
 		out = append(out, snap)
@@ -267,6 +285,7 @@ const (
 
 type arenaClient struct {
 	conn             *websocket.Conn
+	room             *ArenaRoom
 	authPlayerID     int
 	authUsername     string
 	mu               sync.Mutex
@@ -456,6 +475,19 @@ func (c *arenaClient) popNextPayload() ([]byte, bool) {
 	return nil, false
 }
 
+func (c *arenaClient) queuedCount() int {
+	c.mu.Lock()
+	n := 0
+	if c.pendingFull != nil {
+		n++
+	}
+	if c.pendingDelta != nil {
+		n++
+	}
+	c.mu.Unlock()
+	return n
+}
+
 func (c *arenaClient) closeSend() {
 	c.mu.Lock()
 	if !c.closed {
@@ -484,8 +516,24 @@ func (c *arenaClient) writePump() {
 				if !hasPayload {
 					break
 				}
-				_ = c.conn.SetWriteDeadline(time.Now().Add(wsWriteWait))
-				if err := c.conn.WriteMessage(websocket.BinaryMessage, payload); err != nil {
+				writeStart := time.Now()
+				_ = c.conn.SetWriteDeadline(writeStart.Add(wsWriteWait))
+				err := c.conn.WriteMessage(websocket.BinaryMessage, payload)
+				if c.room != nil {
+					durNs := time.Since(writeStart).Nanoseconds()
+					c.room.wsWriteCount.Add(1)
+					c.room.wsWriteTotalNs.Add(durNs)
+					for {
+						prev := c.room.wsWriteMaxNs.Load()
+						if durNs <= prev || c.room.wsWriteMaxNs.CompareAndSwap(prev, durNs) {
+							break
+						}
+					}
+					if err != nil {
+						c.room.wsWriteErrors.Add(1)
+					}
+				}
+				if err != nil {
 					return
 				}
 			}
@@ -507,6 +555,10 @@ type roomPerfStats struct {
 	windowBroadcasts uint64
 	tickTotalNs      int64
 	tickMaxNs        int64
+	tickSamples      [128]int64
+	tickScratch      [128]int64
+	tickSampleLen    int
+	tickSampleIdx    int
 	simTotalNs       int64
 	simMaxNs         int64
 	encodeTotalNs    int64
@@ -518,6 +570,7 @@ type roomPerfStats struct {
 	effectiveTickHz float64
 	broadcastHz     float64
 	avgTickMs       float64
+	p95TickMs       float64
 	maxTickMs       float64
 	avgSimMs        float64
 	maxSimMs        float64
@@ -526,12 +579,42 @@ type roomPerfStats struct {
 	tickOverruns    uint64
 }
 
+func (p *roomPerfStats) computeP95TickMsLocked() float64 {
+	n := p.tickSampleLen
+	if n == 0 {
+		return 0
+	}
+	copy(p.tickScratch[:n], p.tickSamples[:n])
+	for i := 1; i < n; i++ {
+		key := p.tickScratch[i]
+		j := i - 1
+		for j >= 0 && p.tickScratch[j] > key {
+			p.tickScratch[j+1] = p.tickScratch[j]
+			j--
+		}
+		p.tickScratch[j+1] = key
+	}
+	idx := int(math.Ceil(0.95*float64(n))) - 1
+	if idx < 0 {
+		idx = 0
+	}
+	if idx >= n {
+		idx = n - 1
+	}
+	return float64(p.tickScratch[idx]) / 1e6
+}
+
 func (p *roomPerfStats) recordTickLocked(now time.Time, tickNs, simNs, encodeNs int64, broadcasted bool, payloadBytes int) {
 	if p.windowStart.IsZero() {
 		p.windowStart = now
 	}
 	p.windowTicks++
 	p.tickTotalNs += tickNs
+	p.tickSamples[p.tickSampleIdx] = tickNs
+	p.tickSampleIdx = (p.tickSampleIdx + 1) % len(p.tickSamples)
+	if p.tickSampleLen < len(p.tickSamples) {
+		p.tickSampleLen++
+	}
 	if tickNs > p.tickMaxNs {
 		p.tickMaxNs = tickNs
 	}
@@ -561,6 +644,7 @@ func (p *roomPerfStats) recordTickLocked(now time.Time, tickNs, simNs, encodeNs 
 		p.broadcastHz = float64(p.windowBroadcasts) / elapsed
 		if p.windowTicks > 0 {
 			p.avgTickMs = float64(p.tickTotalNs) / float64(p.windowTicks) / 1e6
+			p.p95TickMs = p.computeP95TickMsLocked()
 			p.maxTickMs = float64(p.tickMaxNs) / 1e6
 			p.avgSimMs = float64(p.simTotalNs) / float64(p.windowTicks) / 1e6
 			p.maxSimMs = float64(p.simMaxNs) / 1e6
@@ -577,6 +661,8 @@ func (p *roomPerfStats) recordTickLocked(now time.Time, tickNs, simNs, encodeNs 
 		p.windowBroadcasts = 0
 		p.tickTotalNs = 0
 		p.tickMaxNs = 0
+		p.tickSampleLen = 0
+		p.tickSampleIdx = 0
 		p.simTotalNs = 0
 		p.simMaxNs = 0
 		p.encodeTotalNs = 0
@@ -651,8 +737,12 @@ type ArenaRoom struct {
 	stopped       bool
 	stopOnce      sync.Once
 	emptyTicks    uint64
-	perf          roomPerfStats
-	droppedFrames atomic.Uint64
+	perf           roomPerfStats
+	droppedFrames  atomic.Uint64
+	wsWriteCount   atomic.Uint64
+	wsWriteTotalNs atomic.Int64
+	wsWriteMaxNs   atomic.Int64
+	wsWriteErrors  atomic.Uint64
 }
 
 // NewArenaRoom constructs an ArenaRoom with an immutable config snapshot (never re-queries PostgreSQL during ticks).
@@ -861,6 +951,7 @@ func (r *ArenaRoom) HandleWS(w http.ResponseWriter, req *http.Request) {
 	}
 	client := &arenaClient{
 		conn:         conn,
+		room:         r,
 		authPlayerID: authPlayerID,
 		authUsername: authUsername,
 		notify:       make(chan struct{}, 1),

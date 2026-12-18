@@ -15,6 +15,10 @@ export function isHouseAdminRole(role: PlayerRole | string | undefined): boolean
   return role === 'house_admin' || role === 'super_admin';
 }
 
+export function isDevTesterOrAdminRole(role: PlayerRole | string | undefined): boolean {
+  return role === 'dev_tester' || role === 'house_admin' || role === 'super_admin';
+}
+
 export function isSuperAdminRole(role: PlayerRole | string | undefined): boolean {
   return role === 'super_admin';
 }

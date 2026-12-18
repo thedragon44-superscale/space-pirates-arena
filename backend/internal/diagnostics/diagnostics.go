@@ -100,9 +100,11 @@ type RuntimeMetricsSnapshot struct {
 	HeapInuseMB   float64 `json:"heapInuseMb"`
 	HeapSysMB     float64 `json:"heapSysMb"`
 	StackInuseMB  float64 `json:"stackInuseMb"`
-	NumGC         uint32  `json:"numGc"`
-	LastGCPauseMs float64 `json:"lastGcPauseMs"`
-	PauseTotalMs  float64 `json:"pauseTotalMs"`
+	NumGC              uint32  `json:"numGc"`
+	LastGCPauseMs      float64 `json:"lastGcPauseMs"`
+	RecentGCCount      int     `json:"recentGcCount"`
+	RecentGCMaxPauseMs float64 `json:"recentGcMaxPauseMs"`
+	PauseTotalMs       float64 `json:"pauseTotalMs"`
 }
 
 // DBMetricsSnapshot reflects PostgreSQL pool & live ping latency.
@@ -127,19 +129,25 @@ type RoomMetricsSnapshot struct {
 	Clients           int     `json:"clients"`
 	Units             int     `json:"units"`
 	Projectiles       int     `json:"projectiles"`
-	Tick              uint64  `json:"tick"`
-	EffectiveTickHz   float64 `json:"effectiveTickHz"`
-	AvgTickMs         float64 `json:"avgTickMs"`
-	MaxTickMs         float64 `json:"maxTickMs"`
-	AvgSimMs          float64 `json:"avgSimMs"`
-	MaxSimMs          float64 `json:"maxSimMs"`
-	AvgEncodeMs       float64 `json:"avgEncodeMs"`
-	MaxEncodeMs       float64 `json:"maxEncodeMs"`
-	TickOverruns      uint64  `json:"tickOverruns"`
-	LastPayloadBytes  int     `json:"lastPayloadBytes"`
-	MaxPayloadBytes   int     `json:"maxPayloadBytes"`
-	BroadcastHz       float64 `json:"broadcastHz"`
-	DroppedFrames     uint64  `json:"droppedFrames"`
+	Tick             uint64  `json:"tick"`
+	ConfiguredTickHz int     `json:"configuredTickHz"`
+	EffectiveTickHz  float64 `json:"effectiveTickHz"`
+	AvgTickMs        float64 `json:"avgTickMs"`
+	P95TickMs        float64 `json:"p95TickMs"`
+	MaxTickMs        float64 `json:"maxTickMs"`
+	AvgSimMs         float64 `json:"avgSimMs"`
+	MaxSimMs         float64 `json:"maxSimMs"`
+	AvgEncodeMs      float64 `json:"avgEncodeMs"`
+	MaxEncodeMs      float64 `json:"maxEncodeMs"`
+	TickOverruns     uint64  `json:"tickOverruns"`
+	LastPayloadBytes int     `json:"lastPayloadBytes"`
+	MaxPayloadBytes  int     `json:"maxPayloadBytes"`
+	BroadcastHz      float64 `json:"broadcastHz"`
+	DroppedFrames    uint64  `json:"droppedFrames"`
+	WSQueueDepth     int     `json:"wsQueueDepth"`
+	WSAvgWriteMs     float64 `json:"wsAvgWriteMs"`
+	WSMaxWriteMs     float64 `json:"wsMaxWriteMs"`
+	WSWriteErrors    uint64  `json:"wsWriteErrors"`
 }
 
 // HTTPMetricsSnapshot summarizes recorded HTTP endpoint timing.
@@ -434,18 +442,31 @@ func readRuntimeSnapshot() RuntimeMetricsSnapshot {
 		idx := (m.NumGC + 255) % 256
 		lastPauseMs = round2(float64(m.PauseNs[idx]) / 1e6)
 	}
+	recentGCCount := int(m.NumGC)
+	if recentGCCount > len(m.PauseNs) {
+		recentGCCount = len(m.PauseNs)
+	}
+	var recentGCMaxNs uint64
+	for i := 0; i < recentGCCount; i++ {
+		idx := (m.NumGC - 1 - uint32(i)) % uint32(len(m.PauseNs))
+		if m.PauseNs[idx] > recentGCMaxNs {
+			recentGCMaxNs = m.PauseNs[idx]
+		}
+	}
 
 	return RuntimeMetricsSnapshot{
-		GoVersion:     runtime.Version(),
-		UptimeSec:     int64(time.Since(startedAt).Seconds()),
-		Goroutines:    runtime.NumGoroutine(),
-		HeapAllocMB:   round2(float64(m.HeapAlloc) / (1024 * 1024)),
-		HeapInuseMB:   round2(float64(m.HeapInuse) / (1024 * 1024)),
-		HeapSysMB:     round2(float64(m.HeapSys) / (1024 * 1024)),
-		StackInuseMB:  round2(float64(m.StackInuse) / (1024 * 1024)),
-		NumGC:         m.NumGC,
-		LastGCPauseMs: lastPauseMs,
-		PauseTotalMs:  round2(float64(m.PauseTotalNs) / 1e6),
+		GoVersion:          runtime.Version(),
+		UptimeSec:          int64(time.Since(startedAt).Seconds()),
+		Goroutines:         runtime.NumGoroutine(),
+		HeapAllocMB:        round2(float64(m.HeapAlloc) / (1024 * 1024)),
+		HeapInuseMB:        round2(float64(m.HeapInuse) / (1024 * 1024)),
+		HeapSysMB:          round2(float64(m.HeapSys) / (1024 * 1024)),
+		StackInuseMB:       round2(float64(m.StackInuse) / (1024 * 1024)),
+		NumGC:              m.NumGC,
+		LastGCPauseMs:      lastPauseMs,
+		RecentGCCount:      recentGCCount,
+		RecentGCMaxPauseMs: round2(float64(recentGCMaxNs) / 1e6),
+		PauseTotalMs:       round2(float64(m.PauseTotalNs) / 1e6),
 	}
 }
 

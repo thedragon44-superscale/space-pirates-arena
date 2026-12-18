@@ -33,6 +33,7 @@ import {
   clearAuthToken,
   fetchCurrentPlayer,
   getAuthToken,
+  isDevTesterOrAdminRole,
   isHouseAdminRole,
   isSuperAdminRole,
   normalizePlayerRole,
@@ -241,6 +242,7 @@ export default function App() {
 
   const playerIsAdmin = isHouseAdminRole(player.role);
   const playerIsSuperAdmin = isSuperAdminRole(player.role);
+  const playerCanAccessDev = isDevTesterOrAdminRole(player.role);
 
   const activeNavMode: GlobalNavMode =
     view === 'space-pirates-arena' && arenaOverlay === null
@@ -308,6 +310,7 @@ export default function App() {
   };
 
   const handleGlobalSettings = () => {
+    if (!playerCanAccessDev) return;
     if (view === 'space-pirates-arena') {
       if (arenaOverlay === 'developer-settings') {
         closeArenaOverlay(false);
@@ -334,6 +337,7 @@ export default function App() {
         <MainMenu
           player={player}
           onNavigate={(next) => {
+            if (next === 'developer-settings' && !playerCanAccessDev) return;
             setArenaOverlay(null);
             setTestMissionId(null);
             setView(next);
@@ -358,10 +362,10 @@ export default function App() {
       );
     }
 
-    if (view === 'developer-settings') {
+    if (playerCanAccessDev && view === 'developer-settings') {
       return (
         <DeveloperSettingsDashboard
-          isAdmin={playerIsAdmin}
+          isAdmin={playerCanAccessDev}
           onNavigateHome={() => setView('main-menu')}
         />
       );
@@ -424,7 +428,9 @@ export default function App() {
                   ? () => setArenaOverlay('spa-admin')
                   : undefined
               }
-              onOpenSettings={() => setArenaOverlay('developer-settings')}
+              onOpenSettings={
+                playerCanAccessDev ? () => setArenaOverlay('developer-settings') : undefined
+              }
             />
           </div>
 
@@ -449,9 +455,9 @@ export default function App() {
             </Suspense>
           )}
 
-          {arenaOverlay === 'developer-settings' && (
+          {playerCanAccessDev && arenaOverlay === 'developer-settings' && (
             <DeveloperSettingsDashboard
-              isAdmin={playerIsAdmin}
+              isAdmin={playerCanAccessDev}
               onNavigateHome={() => closeArenaOverlay(false)}
             />
           )}
@@ -475,6 +481,7 @@ export default function App() {
       <MainMenu
         player={player}
         onNavigate={(next) => {
+          if (next === 'developer-settings' && !playerCanAccessDev) return;
           setArenaOverlay(null);
           setView(next);
         }}
@@ -513,11 +520,13 @@ export default function App() {
         onNavigateTab={onNavigateAdminTab ?? undefined}
       />
 
-      {/* Shell-level non-blocking Floating Diagnostic Telemetry Window */}
-      <DiagnosticsTelemetryModal
-        boundsRef={shellContainerRef}
-        isAdmin={playerIsAdmin}
-      />
+      {/* Shell-level non-blocking Floating Diagnostic Telemetry Window (dev_tester / admin only) */}
+      {playerCanAccessDev && (
+        <DiagnosticsTelemetryModal
+          boundsRef={shellContainerRef}
+          isAdmin={playerCanAccessDev}
+        />
+      )}
 
       {/* Unsaved-Changes Navigation Guard Confirmation Dialog */}
       <Dialog

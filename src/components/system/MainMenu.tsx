@@ -14,6 +14,7 @@ import { useSettingsStore } from '../../config/settingsStore';
 import { useServerConfig } from '../../hooks/useServerConfig';
 import {
   PlayerSession,
+  isDevTesterOrAdminRole,
   isHouseAdminRole,
   isSuperAdminRole,
 } from '../../services/walletService';
@@ -119,6 +120,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   const { apiBaseUrl, isLocked } = useServerConfig();
   const isAdmin = isHouseAdminRole(player.role);
   const isSuperAdmin = isSuperAdminRole(player.role);
+  const canAccessDev = isDevTesterOrAdminRole(player.role);
   const showStudioTools = __ENABLE_ADMIN_TOOLS__ && isAdmin;
   const showAccountsAdmin = __ENABLE_ADMIN_TOOLS__ && isSuperAdmin;
 
@@ -511,18 +513,19 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                 </TacticalFrame>
               )}
 
-              {/* Developer Settings & Server Uplink */}
-              <TacticalFrame
-                variant="telemetry"
-                chamfer="md"
-                accent="cyan"
-                interactive
-                role="button"
-                tabIndex={0}
-                onClick={() => onNavigate('developer-settings')}
-                onKeyDown={(e) => activateOnKey(e, () => onNavigate('developer-settings'))}
-                contentClassName="p-5 justify-between gap-4 text-left"
-              >
+              {/* Developer Settings & Server Uplink (dev_tester / admin only) */}
+              {canAccessDev && (
+                <TacticalFrame
+                  variant="telemetry"
+                  chamfer="md"
+                  accent="cyan"
+                  interactive
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => onNavigate('developer-settings')}
+                  onKeyDown={(e) => activateOnKey(e, () => onNavigate('developer-settings'))}
+                  contentClassName="p-5 justify-between gap-4 text-left"
+                >
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-center gap-2.5">
                     <div className="size-10 spa-surface-well spa-chamfer-sm text-[var(--spa-cyan)] flex items-center justify-center shrink-0">
@@ -559,7 +562,8 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                   <span>Open Settings</span>
                   <ArrowRight className="size-4" />
                 </div>
-              </TacticalFrame>
+                </TacticalFrame>
+              )}
             </section>
           </div>
         </main>

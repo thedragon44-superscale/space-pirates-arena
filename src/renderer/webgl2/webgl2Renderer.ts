@@ -9,6 +9,11 @@
 
 import { resolveEffectiveDpr, useSettingsStore } from '../../config/settingsStore';
 import {
+  detectSoftwareRenderer,
+  getGpuBoundFrameStats,
+  recordRendererDiagnostics,
+} from '../../services/diagnosticsCollector';
+import {
   DEFAULT_RESOURCE_COLORS,
   ENV_COMPONENT_KIND,
   ENV_OBJECT_TYPE,
@@ -208,6 +213,11 @@ export class WebGL2Renderer implements ViewportRenderer {
   private dpr = 1;
   private defaultBackground = '#050811';
   private contextLost = false;
+  private webglRenderer: string | null = null;
+  private webglVendor: string | null = null;
+  private isSoftwareRenderer = false;
+  private autoScaleCapped = false;
+  private lastAutoCapCheckMs = 0;
 
   private aniso: AnisoInfo = { ext: null, maxAniso: 1 };
   private quadVAO: WebGLVertexArrayObject | null = null;
@@ -295,6 +305,10 @@ export class WebGL2Renderer implements ViewportRenderer {
     }
 
     this.gl = gl;
+    this.queryGpuIdentity(gl);
+    const autoCapEnabled = useSettingsStore.getState().autoResolutionScale ?? true;
+    this.autoScaleCapped = autoCapEnabled && this.isSoftwareRenderer;
+    this.lastAutoCapCheckMs = 0;
     canvas.addEventListener('webglcontextlost', this.onContextLostBound, false);
     canvas.addEventListener('webglcontextrestored', this.onContextRestoredBound, false);
 
@@ -556,10 +570,32 @@ export class WebGL2Renderer implements ViewportRenderer {
     this.instCount++;
   }
 
+  private queryGpuIdentity(gl: WebGL2RenderingContext): void {
+    try {
+      const debugInfo = gl.getExtension('WEBGL_debug_renderer_info');
+      if (debugInfo) {
+        const rawRenderer = gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL);
+        const rawVendor = gl.getParameter(debugInfo.UNMASKED_VENDOR_WEBGL);
+        this.webglRenderer = typeof rawRenderer === 'string' && rawRenderer.length > 0 ? rawRenderer : null;
+        this.webglVendor = typeof rawVendor === 'string' && rawVendor.length > 0 ? rawVendor : null;
+      } else {
+        this.webglRenderer = null;
+        this.webglVendor = null;
+      }
+    } catch {
+      this.webglRenderer = null;
+      this.webglVendor = null;
+    }
+    this.isSoftwareRenderer = detectSoftwareRenderer(this.webglRenderer);
+  }
+
   public resize(width: number, height: number, dpr?: number): void {
     const nextW = Math.max(1, Math.floor(width));
     const nextH = Math.max(1, Math.floor(height));
-    const nextDpr = resolveEffectiveDpr(dpr);
+    const autoCapEnabled = useSettingsStore.getState().autoResolutionScale ?? true;
+    const uncappedDpr = resolveEffectiveDpr(dpr, false);
+    const capped = autoCapEnabled && this.autoScaleCapped && uncappedDpr > 1;
+    const nextDpr = capped ? 1 : uncappedDpr;
 
     this.viewWidth = nextW;
     this.viewHeight = nextH;
@@ -580,6 +616,17 @@ export class WebGL2Renderer implements ViewportRenderer {
       this.gl.viewport(0, 0, pixelW, pixelH);
       this.postProcess.resize(this.gl, pixelW, pixelH);
     }
+    recordRendererDiagnostics({
+      backend: 'webgl2',
+      webglRenderer: this.webglRenderer,
+      webglVendor: this.webglVendor,
+      isSoftwareRenderer: this.isSoftwareRenderer,
+      devicePixelRatio: dpr ?? (typeof window !== 'undefined' ? window.devicePixelRatio ?? 1 : 1),
+      effectiveDpr: nextDpr,
+      canvasWidth: pixelW,
+      canvasHeight: pixelH,
+      autoScaleCapped: capped,
+    });
   }
 
   public setEnvObjects(
@@ -672,6 +719,31 @@ export class WebGL2Renderer implements ViewportRenderer {
     const camY = baseCamY - shake.y / scale;
 
     const settings = useSettingsStore.getState();
+    const autoCapEnabled = settings.autoResolutionScale ?? true;
+    if (!autoCapEnabled && this.autoScaleCapped) {
+      this.autoScaleCapped = false;
+      this.resize(w, h);
+    } else if (
+      autoCapEnabled &&
+      !this.autoScaleCapped &&
+      this.dpr > 1 &&
+      frame.now - this.lastAutoCapCheckMs >= 1500
+    ) {
+      this.lastAutoCapCheckMs = frame.now;
+      let shouldCap = this.isSoftwareRenderer;
+      if (!shouldCap) {
+        const stats = getGpuBoundFrameStats();
+        shouldCap =
+          stats.frameCount >= 45 &&
+          stats.renderCount >= 30 &&
+          stats.frameAvgMs > 33 &&
+          stats.renderAvgMs < 8;
+      }
+      if (shouldCap) {
+        this.autoScaleCapped = true;
+        this.resize(w, h);
+      }
+    }
     const dynamicLightingEnabled = settings.dynamicLighting ?? true;
     const bloomIntensity = Math.max(0, Math.min(1.5, settings.bloomIntensity ?? 0.65));
     const spaceDistortionEnabled = settings.spaceDistortion ?? true;

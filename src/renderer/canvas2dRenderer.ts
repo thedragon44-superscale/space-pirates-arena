@@ -3,6 +3,7 @@
 // Uses offscreen-cached Environment Objects (with automatic invalidation when async resource
 // color maps arrive), frustum culling, offscreen arena backdrops, and crisp ctx.drawImage PNG sprites.
 import { resolveEffectiveDpr } from '../config/settingsStore';
+import { recordRendererDiagnostics } from '../services/diagnosticsCollector';
 import { drawCargoBox3D } from './cargoBoxVector';
 import {
   DEFAULT_RESOURCE_COLORS,
@@ -388,6 +389,17 @@ export class Canvas2DRenderer implements ViewportRenderer {
     const pixelH = Math.round(nextH * nextDpr);
     if (this.canvas.width !== pixelW) this.canvas.width = pixelW;
     if (this.canvas.height !== pixelH) this.canvas.height = pixelH;
+    recordRendererDiagnostics({
+      backend: 'canvas2d',
+      webglRenderer: null,
+      webglVendor: null,
+      isSoftwareRenderer: false,
+      devicePixelRatio: dpr ?? (typeof window !== 'undefined' ? window.devicePixelRatio ?? 1 : 1),
+      effectiveDpr: nextDpr,
+      canvasWidth: pixelW,
+      canvasHeight: pixelH,
+      autoScaleCapped: false,
+    });
   }
 
   public setEnvObjects(

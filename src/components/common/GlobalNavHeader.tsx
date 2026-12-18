@@ -22,7 +22,11 @@ import { spAudio } from '../../audio/spacePiratesAudio';
 import { useSettingsStore } from '../../config/settingsStore';
 import { useDiagnosticsModalStore } from '../../services/diagnosticsCollector';
 import spaIcon from '../../assets/spa_icon_128.png';
-import { isHouseAdminRole, type PlayerSession } from '../../services/walletService';
+import {
+  isDevTesterOrAdminRole,
+  isHouseAdminRole,
+  type PlayerSession,
+} from '../../services/walletService';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import {
@@ -74,6 +78,7 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
   const menuBgmTrack = useSettingsStore((s) => s.menuBgmTrack) || BGM_TRACK_NONE;
   const setSetting = useSettingsStore((s) => s.setSetting);
   const isAdmin = isHouseAdminRole(player.role);
+  const canAccessDev = isDevTesterOrAdminRole(player.role);
 
   const menuBgmOptions = useMemo(
     () => getBgmOptionsWithFallback(menuBgmTrack, true),
@@ -195,53 +200,56 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
             )}
           </div>
 
-          {/* Live Diagnostic Telemetry Floating Window */}
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <button
-                  type="button"
-                  aria-label="Diagnostic Telemetry"
-                  onClick={toggleDiagnostics}
-                  className={cn(
-                    'size-8 inline-flex items-center justify-center spa-chamfer-sm border spa-snap cursor-pointer',
-                    diagnosticsOpen
-                      ? 'bg-[rgba(0,229,255,0.2)] border-[var(--spa-cyan)] text-[var(--spa-cyan)]'
-                      : 'bg-[rgba(8,12,22,0.86)] border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-cyan)] hover:bg-[var(--spa-cyan-dim)] hover:text-[var(--spa-cyan)]'
-                  )}
-                />
-              }
-            >
-              <Activity className="size-3.5" />
-            </TooltipTrigger>
-            <TooltipContent side="bottom" className="font-mono text-[10px]">
-              {diagnosticsOpen ? 'Hide Diagnostic Telemetry' : 'Live Diagnostic Telemetry'}
-            </TooltipContent>
-          </Tooltip>
+          {/* Live Diagnostic Telemetry & Developer Tuning (dev_tester / admin only) */}
+          {canAccessDev && (
+            <>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <button
+                      type="button"
+                      aria-label="Diagnostic Telemetry"
+                      onClick={toggleDiagnostics}
+                      className={cn(
+                        'size-8 inline-flex items-center justify-center spa-chamfer-sm border spa-snap cursor-pointer',
+                        diagnosticsOpen
+                          ? 'bg-[rgba(0,229,255,0.2)] border-[var(--spa-cyan)] text-[var(--spa-cyan)]'
+                          : 'bg-[rgba(8,12,22,0.86)] border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-cyan)] hover:bg-[var(--spa-cyan-dim)] hover:text-[var(--spa-cyan)]'
+                      )}
+                    />
+                  }
+                >
+                  <Activity className="size-3.5" />
+                </TooltipTrigger>
+                <TooltipContent side="bottom" className="font-mono text-[10px]">
+                  {diagnosticsOpen ? 'Hide Diagnostic Telemetry' : 'Live Diagnostic Telemetry'}
+                </TooltipContent>
+              </Tooltip>
 
-          {/* Developer Tuning / Settings */}
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <button
-                  type="button"
-                  aria-label="Developer Tuning"
-                  onClick={onOpenSettings}
-                  className={cn(
-                    'size-8 inline-flex items-center justify-center spa-chamfer-sm border spa-snap cursor-pointer',
-                    isSettingsActive
-                      ? 'bg-[rgba(255,157,0,0.2)] border-[var(--spa-amber)] text-[var(--spa-amber-hot)]'
-                      : 'bg-[rgba(8,12,22,0.86)] border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-bright)] hover:bg-[rgba(16,23,38,0.92)] hover:text-[var(--spa-text-primary)]'
-                  )}
-                />
-              }
-            >
-              <SlidersHorizontal className="size-3.5" />
-            </TooltipTrigger>
-            <TooltipContent side="bottom" className="font-mono text-[10px]">
-              Developer Tuning
-            </TooltipContent>
-          </Tooltip>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <button
+                      type="button"
+                      aria-label="Developer Tuning"
+                      onClick={onOpenSettings}
+                      className={cn(
+                        'size-8 inline-flex items-center justify-center spa-chamfer-sm border spa-snap cursor-pointer',
+                        isSettingsActive
+                          ? 'bg-[rgba(255,157,0,0.2)] border-[var(--spa-amber)] text-[var(--spa-amber-hot)]'
+                          : 'bg-[rgba(8,12,22,0.86)] border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-bright)] hover:bg-[rgba(16,23,38,0.92)] hover:text-[var(--spa-text-primary)]'
+                      )}
+                    />
+                  }
+                >
+                  <SlidersHorizontal className="size-3.5" />
+                </TooltipTrigger>
+                <TooltipContent side="bottom" className="font-mono text-[10px]">
+                  Developer Tuning
+                </TooltipContent>
+              </Tooltip>
+            </>
+          )}
 
           {/* Global Menu BGM Selector (per-session, available to all players) */}
           <Popover>

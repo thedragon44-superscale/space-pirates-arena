@@ -24,10 +24,12 @@ import {
   getLatestWsReceiptMs,
   recordArenaViewportMount,
   recordArenaViewportRender,
+  recordInterpolationStats,
 } from '../../services/diagnosticsCollector';
 import { createViewportRenderer } from '../../renderer/createRenderer';
 import {
   InterpolationSnapshot,
+  InterpolationTelemetryOut,
   ServerClockJitterTracker,
   getInterpolatedUnits,
 } from '../../renderer/interpolation';
@@ -158,6 +160,7 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
     let lastErrLogMs = 0;
     let lastEnvSyncVersion = -1;
     let lastEnvColorRef: Record<number, string> | null = null;
+    const interpTelemetry: InterpolationTelemetryOut = { starved: false, overshootMs: 0 };
 
     unitHistoryRef.current = [];
     clockTrackerRef.current.reset();
@@ -295,12 +298,18 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
             lastSnapTickRef.current = snap.tick;
             lastSnapTimeRef.current = sample.snapshotTs;
             unitHistoryRef.current.push({ timestamp: sample.snapshotTs, units: snap.units });
-            if (unitHistoryRef.current.length > 16) {
+            if (unitHistoryRef.current.length > 24) {
               unitHistoryRef.current.shift();
             }
           }
-          const baseRenderDelay = useSettingsStore.getState().renderDelay;
-          const effectiveRenderDelay = clockTracker.getEffectiveRenderDelayMs(baseRenderDelay, now);
+          const settingsState = useSettingsStore.getState();
+          const baseRenderDelay = settingsState.renderDelay;
+          const adaptiveRenderDelay = settingsState.adaptiveRenderDelay ?? true;
+          const effectiveRenderDelay = clockTracker.getEffectiveRenderDelayMs(
+            baseRenderDelay,
+            now,
+            adaptiveRenderDelay
+          );
           const sinceSnapTicks = Math.min(4.5, Math.max(0, (now - lastSnapTimeRef.current) * 0.06));
 
           // 5. Projectiles
@@ -331,10 +340,25 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
           }
 
           // 6. Units (Corner Bases + Mobile Ships)
+          interpTelemetry.starved = false;
+          interpTelemetry.overshootMs = 0;
           const renderUnits =
             unitHistoryRef.current.length > 0
-              ? getInterpolatedUnits(unitHistoryRef.current, now, true, effectiveRenderDelay)
+              ? getInterpolatedUnits(
+                  unitHistoryRef.current,
+                  now,
+                  true,
+                  effectiveRenderDelay,
+                  interpTelemetry
+                )
               : snap.units;
+          const isActiveCombat = snap.phase === MatchPhase.Active;
+          recordInterpolationStats(
+            effectiveRenderDelay,
+            adaptiveRenderDelay,
+            isActiveCombat && interpTelemetry.starved,
+            interpTelemetry.overshootMs
+          );
 
           for (let i = 0; i < renderUnits.length; i++) {
             const u = renderUnits[i];

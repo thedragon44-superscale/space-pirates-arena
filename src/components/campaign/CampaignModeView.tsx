@@ -26,7 +26,11 @@ import {
   fetchSPAConfig,
   fetchSPALoreAI,
 } from '../../services/spaService';
-import { PlayerSession, isHouseAdminRole } from '../../services/walletService';
+import {
+  PlayerSession,
+  isDevTesterOrAdminRole,
+  isHouseAdminRole,
+} from '../../services/walletService';
 import {
   ArrowRight,
   Check,
@@ -700,6 +704,7 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
           onDeploySquad={handleDeploySquadWithAudio}
           recentDeploySlot={recentDeploySlot}
           onOpenRules={() => setRulesModalOpen(true)}
+          canAccessDiagnostics={isDevTesterOrAdminRole(player.role)}
           onOpenMenu={() => setPauseMenuOpen((prev) => !prev)}
         />
 

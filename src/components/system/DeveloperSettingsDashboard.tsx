@@ -84,6 +84,7 @@ export const DeveloperSettingsDashboard: React.FC<DeveloperSettingsProps> = ({
   const {
     rendererMode,
     resolutionScale,
+    autoResolutionScale,
     dynamicLighting,
     bloomIntensity,
     spaceDistortion,
@@ -91,6 +92,7 @@ export const DeveloperSettingsDashboard: React.FC<DeveloperSettingsProps> = ({
     animatedMenuBackdrop,
     matchDialogueEnabled,
     renderDelay,
+    adaptiveRenderDelay,
     debugCollisions,
     debugRadarRanges,
     particleDensityMultiplier,
@@ -301,6 +303,13 @@ export const DeveloperSettingsDashboard: React.FC<DeveloperSettingsProps> = ({
                   </div>
 
                   <ToggleSwitchRow
+                    title="Auto-Cap Scale on Slow GPU"
+                    description="Caps DPR to 1.0x on software WebGL or GPU fill-rate stalls (frame > 33ms, JS < 8ms). Disable for manual 1.5x/native testing."
+                    checked={autoResolutionScale}
+                    onChange={(v) => setSetting('autoResolutionScale', v)}
+                  />
+
+                  <ToggleSwitchRow
                     title="Dynamic Combat Point Lighting"
                     description="Lasers, muzzle flashes, and explosions illuminate nearby ship armor (WebGL2)."
                     checked={dynamicLighting}
@@ -402,10 +411,19 @@ export const DeveloperSettingsDashboard: React.FC<DeveloperSettingsProps> = ({
                   </div>
 
                   <div className="flex flex-col gap-3">
+                    <ToggleSwitchRow
+                      title="Adaptive Render Delay"
+                      description="Smoothly expands interpolation buffer up to 250ms during WAN jitter or TCP stalls. Disable for fixed-delay testing."
+                      checked={adaptiveRenderDelay}
+                      onChange={(v) => setSetting('adaptiveRenderDelay', v)}
+                    />
+
                     <TelemetryWell contentClassName="flex flex-col gap-2 px-3.5 py-3 font-sans">
                       <div className="flex justify-between text-xs">
                         <Label className="font-semibold text-[var(--spa-text-primary)]">
-                          Interpolation Render Delay
+                          {adaptiveRenderDelay
+                            ? 'Minimum Interpolation Render Delay'
+                            : 'Fixed Interpolation Render Delay'}
                         </Label>
                         <span className="spa-tabular font-bold text-[var(--spa-cyan)]">
                           {renderDelay} ms
@@ -414,7 +432,7 @@ export const DeveloperSettingsDashboard: React.FC<DeveloperSettingsProps> = ({
                       <Slider
                         aria-label="Interpolation Render Delay"
                         min={0}
-                        max={150}
+                        max={250}
                         step={5}
                         value={renderDelay}
                         onValueChange={(val) => {
@@ -423,7 +441,9 @@ export const DeveloperSettingsDashboard: React.FC<DeveloperSettingsProps> = ({
                         }}
                       />
                       <span className="text-[11px] text-[var(--spa-text-muted)]">
-                        Buffers client rendering behind server time to smooth network jitter.
+                        {adaptiveRenderDelay
+                          ? 'Floor delay when network is calm (0ms disables buffering completely).'
+                          : 'Static buffer behind server time used for repeatable latency tests.'}
                       </span>
                     </TelemetryWell>
 

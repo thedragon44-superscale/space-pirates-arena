@@ -1,7 +1,7 @@
 // src/components/system/DiagnosticsTelemetryPanel.tsx
 // Live Client + Cloudflare Tunnel + Raspberry Pi 5 Backend Diagnostic Telemetry Panel.
 // Shared between DeveloperSettingsDashboard (full) and DiagnosticsTelemetryModal (compact/floating).
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Activity,
   Check,
@@ -102,7 +102,9 @@ export const DiagnosticsTelemetryPanel: React.FC<DiagnosticsTelemetryPanelProps>
 
   const rendererMode = useSettingsStore((s) => s.rendererMode);
   const resolutionScale = useSettingsStore((s) => s.resolutionScale);
+  const autoResolutionScale = useSettingsStore((s) => s.autoResolutionScale);
   const renderDelay = useSettingsStore((s) => s.renderDelay);
+  const adaptiveRenderDelay = useSettingsStore((s) => s.adaptiveRenderDelay);
 
   const [tab, setTab] = useState<string>('overview');
   const [clientSnap, setClientSnap] = useState<ClientDiagnosticsSnapshot>(() =>
@@ -114,13 +116,15 @@ export const DiagnosticsTelemetryPanel: React.FC<DiagnosticsTelemetryPanelProps>
   const [adminRestricted, setAdminRestricted] = useState<boolean>(!isAdmin);
   const [copied, setCopied] = useState<boolean>(false);
   const [pollingNow, setPollingNow] = useState<boolean>(false);
+  const pollInFlightRef = useRef<boolean>(false);
 
   const runBackendPoll = useCallback(async () => {
+    if (pollInFlightRef.current) return;
+    pollInFlightRef.current = true;
     setPollingNow(true);
     try {
-      await probeDiagnosticsPing();
       if (isAdmin) {
-        const res = await fetchBackendTelemetry();
+        const [, res] = await Promise.all([probeDiagnosticsPing(), fetchBackendTelemetry()]);
         setBackendFetchMs(res.fetchMs);
         setAdminRestricted(res.adminRestricted);
         setBackendError(res.error);
@@ -128,10 +132,13 @@ export const DiagnosticsTelemetryPanel: React.FC<DiagnosticsTelemetryPanelProps>
           setBackendSnap(res.snapshot);
         }
       } else {
+        await probeDiagnosticsPing();
         setAdminRestricted(true);
+        setBackendError('dev_tester, house_admin, or super_admin role required');
       }
       setClientSnap(getClientDiagnosticsSnapshot());
     } finally {
+      pollInFlightRef.current = false;
       setPollingNow(false);
     }
   }, [isAdmin]);
@@ -168,10 +175,24 @@ export const DiagnosticsTelemetryPanel: React.FC<DiagnosticsTelemetryPanelProps>
       clientSettings: {
         rendererMode,
         resolutionScale,
+        autoResolutionScale,
         renderDelay,
+        adaptiveRenderDelay,
       },
       client: getClientDiagnosticsSnapshot(),
       backend: backendSnap,
+      backendMeta: {
+        status: backendSnap
+          ? 'ok'
+          : adminRestricted
+          ? 'restricted'
+          : backendError
+          ? 'error'
+          : 'pending',
+        adminRestricted,
+        error: backendError,
+        fetchMs: backendFetchMs,
+      },
     };
     try {
       await navigator.clipboard.writeText(JSON.stringify(report, null, 2));
@@ -184,8 +205,11 @@ export const DiagnosticsTelemetryPanel: React.FC<DiagnosticsTelemetryPanelProps>
 
   // --- DERIVED HEALTH TONES ---
   const mt = clientSnap.mainThread;
+  const gpu = clientSnap.renderer;
   const ping = clientSnap.ping;
   const ws = clientSnap.websocket;
+  const activeDelayMs =
+    ws.effectiveRenderDelayMs > 0 ? ws.effectiveRenderDelayMs : renderDelay;
 
   const uiTone: HealthTone =
     mt.fps > 0 && mt.fps < 40
@@ -203,7 +227,7 @@ export const DiagnosticsTelemetryPanel: React.FC<DiagnosticsTelemetryPanelProps>
     : metricTone(ping.rttMs.p95, 80, 180);
 
   const wsGapWarn = mt.arenaViewportMounted
-    ? ws.arrivalGapMs.p95 > renderDelay + 20
+    ? ws.arrivalGapMs.p95 > activeDelayMs + 20
     : ws.arrivalGapMs.p95 > 160;
 
   const wsTone: HealthTone =
@@ -231,7 +255,7 @@ export const DiagnosticsTelemetryPanel: React.FC<DiagnosticsTelemetryPanelProps>
 
   const headroomMs =
     mt.arenaViewportMounted && ws.arrivalGapMs.count > 0
-      ? Math.round((renderDelay - ws.arrivalGapMs.p95) * 10) / 10
+      ? Math.round((activeDelayMs - ws.arrivalGapMs.p95) * 10) / 10
       : null;
 
   const diagTabs: readonly TacticalTabItem<string>[] = [
@@ -481,7 +505,7 @@ export const DiagnosticsTelemetryPanel: React.FC<DiagnosticsTelemetryPanelProps>
               {adminRestricted ? (
                 <p className="text-[10px] font-mono text-slate-400 leading-relaxed">
                   Pi 5 CPU, Go runtime, PostgreSQL &amp; room metrics require a{' '}
-                  <span className="text-amber-300">house_admin</span> session.
+                  <span className="text-amber-300">dev_tester / admin</span> session.
                 </p>
               ) : backendError ? (
                 <p className="text-[10px] font-mono text-rose-300">{backendError}</p>
@@ -749,8 +773,27 @@ export const DiagnosticsTelemetryPanel: React.FC<DiagnosticsTelemetryPanelProps>
                 </span>
                 <span>DPR / JS Heap:</span>
                 <span className="text-right text-slate-100">
-                  {resolutionScale} /{' '}
+                  {resolutionScale} (eff {gpu.effectiveDpr}x / sys {gpu.devicePixelRatio}x
+                  {gpu.autoScaleCapped ? ' capped' : ''}) /{' '}
                   {mt.jsHeapUsedMb !== null ? `${mt.jsHeapUsedMb.toFixed(0)} MB` : 'N/A'}
+                </span>
+                <span>Canvas Backing:</span>
+                <span className="text-right text-slate-100">
+                  {gpu.canvasWidth > 0 ? `${gpu.canvasWidth}×${gpu.canvasHeight}` : '—'}
+                </span>
+                <span>GPU Renderer:</span>
+                <span
+                  className={cn(
+                    'text-right truncate',
+                    gpu.isSoftwareRenderer ? 'text-rose-300 font-semibold' : 'text-slate-100'
+                  )}
+                  title={gpu.webglRenderer ?? 'Unavailable'}
+                >
+                  {gpu.webglRenderer
+                    ? `${gpu.isSoftwareRenderer ? '[SW] ' : ''}${gpu.webglRenderer}`
+                    : gpu.backend === 'canvas2d'
+                    ? 'Canvas2D'
+                    : '—'}
                 </span>
               </div>
             </div>
@@ -778,8 +821,17 @@ export const DiagnosticsTelemetryPanel: React.FC<DiagnosticsTelemetryPanelProps>
                 </span>
                 <span>renderDelay / Margin:</span>
                 <span className="text-right text-slate-100">
-                  {renderDelay}ms /{' '}
+                  {Math.round(activeDelayMs)}ms ({ws.adaptiveRenderDelay ? `auto ≥${renderDelay}` : 'fixed'}) /{' '}
                   {headroomMs !== null ? `${headroomMs >= 0 ? '+' : ''}${headroomMs}ms` : '—'}
+                </span>
+                <span>Starved / Max Extrap:</span>
+                <span
+                  className={cn(
+                    'text-right',
+                    ws.bufferStarvationCount > 0 ? 'text-amber-300' : 'text-slate-100'
+                  )}
+                >
+                  {ws.bufferStarvationCount} ({fmtMs(ws.maxExtrapolationMs)})
                 </span>
                 <span>Frame Size Last / Max:</span>
                 <span className="text-right text-slate-100">
@@ -804,7 +856,8 @@ export const DiagnosticsTelemetryPanel: React.FC<DiagnosticsTelemetryPanelProps>
               </div>
               <p className="text-[11px] font-mono text-slate-400 max-w-md">
                 Pi 5 hardware vitals, Go runtime stats, PostgreSQL pool metrics, and authoritative
-                60Hz room telemetry are restricted to <span className="text-amber-300">house_admin</span>{' '}
+                60Hz room telemetry are restricted to{' '}
+                <span className="text-amber-300">dev_tester, house_admin, and super_admin</span>{' '}
                 sessions.
               </p>
             </div>
@@ -860,10 +913,10 @@ export const DiagnosticsTelemetryPanel: React.FC<DiagnosticsTelemetryPanelProps>
                       {backendSnap.runtime.goroutines} gor · {backendSnap.runtime.heapAllocMb} /{' '}
                       {backendSnap.runtime.heapSysMb} MB
                     </span>
-                    <span>Go GC (Cnt / Last / Sum):</span>
+                    <span>Go GC (Cnt / Last / Max):</span>
                     <span className="text-right text-slate-100">
                       {backendSnap.runtime.numGc} · {fmtMs(backendSnap.runtime.lastGcPauseMs)} ·{' '}
-                      {fmtMs(backendSnap.runtime.pauseTotalMs)}
+                      {fmtMs(backendSnap.runtime.recentGcMaxPauseMs ?? backendSnap.runtime.lastGcPauseMs)}
                     </span>
                   </div>
                 </div>
@@ -916,8 +969,8 @@ export const DiagnosticsTelemetryPanel: React.FC<DiagnosticsTelemetryPanelProps>
                         <tr className="text-slate-500 border-b border-white/[0.08] text-left">
                           <th className="py-1 pr-2 font-normal">Room</th>
                           <th className="py-1 px-1.5 text-right font-normal">Hz</th>
-                          <th className="py-1 px-1.5 text-right font-normal">Tick avg/max</th>
-                          <th className="py-1 px-1.5 text-right font-normal">Sim / Enc</th>
+                          <th className="py-1 px-1.5 text-right font-normal">Tick avg/p95/max</th>
+                          <th className="py-1 px-1.5 text-right font-normal">WS Q / wr</th>
                           <th className="py-1 px-1.5 text-right font-normal">Units/P</th>
                           <th className="py-1 px-1.5 text-right font-normal">Payload</th>
                           <th className="py-1 pl-1.5 text-right font-normal">Ovr/Drp</th>
@@ -940,10 +993,10 @@ export const DiagnosticsTelemetryPanel: React.FC<DiagnosticsTelemetryPanelProps>
                                 TONE_TEXT[metricTone(rm.maxTickMs, 12, 16.67)]
                               )}
                             >
-                              {fmtMs(rm.avgTickMs)} / {fmtMs(rm.maxTickMs)}
+                              {fmtMs(rm.avgTickMs)} / {fmtMs(rm.p95TickMs)} / {fmtMs(rm.maxTickMs)}
                             </td>
                             <td className="py-1 px-1.5 text-right text-slate-300">
-                              {fmtMs(rm.avgSimMs)} / {fmtMs(rm.avgEncodeMs)}
+                              {rm.wsQueueDepth ?? 0} / {fmtMs(rm.wsAvgWriteMs)}
                             </td>
                             <td className="py-1 px-1.5 text-right">
                               {rm.units}/{rm.projectiles}
