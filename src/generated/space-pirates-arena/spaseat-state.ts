@@ -212,8 +212,28 @@ flagshipAlive():boolean {
   return offset ? !!this.bb!.readInt8(this.bb_pos + offset) : false;
 }
 
+cosmeticSkinId():number {
+  const offset = this.bb!.__offset(this.bb_pos, 74);
+  return offset ? this.bb!.readUint16(this.bb_pos + offset) : 0;
+}
+
+cosmeticLiveryId():number {
+  const offset = this.bb!.__offset(this.bb_pos, 76);
+  return offset ? this.bb!.readUint16(this.bb_pos + offset) : 0;
+}
+
+cosmeticTrailId():number {
+  const offset = this.bb!.__offset(this.bb_pos, 78);
+  return offset ? this.bb!.readUint16(this.bb_pos + offset) : 0;
+}
+
+cosmeticShieldId():number {
+  const offset = this.bb!.__offset(this.bb_pos, 80);
+  return offset ? this.bb!.readUint16(this.bb_pos + offset) : 0;
+}
+
 static startSPASeatState(builder:flatbuffers.Builder) {
-  builder.startObject(35);
+  builder.startObject(39);
 }
 
 static addSeatIndex(builder:flatbuffers.Builder, seatIndex:number) {
@@ -354,6 +374,22 @@ static addIsReady(builder:flatbuffers.Builder, isReady:boolean) {
 
 static addFlagshipAlive(builder:flatbuffers.Builder, flagshipAlive:boolean) {
   builder.addFieldInt8(34, +flagshipAlive, +false);
+}
+
+static addCosmeticSkinId(builder:flatbuffers.Builder, cosmeticSkinId:number) {
+  builder.addFieldInt16(35, cosmeticSkinId, 0);
+}
+
+static addCosmeticLiveryId(builder:flatbuffers.Builder, cosmeticLiveryId:number) {
+  builder.addFieldInt16(36, cosmeticLiveryId, 0);
+}
+
+static addCosmeticTrailId(builder:flatbuffers.Builder, cosmeticTrailId:number) {
+  builder.addFieldInt16(37, cosmeticTrailId, 0);
+}
+
+static addCosmeticShieldId(builder:flatbuffers.Builder, cosmeticShieldId:number) {
+  builder.addFieldInt16(38, cosmeticShieldId, 0);
 }
 
 static endSPASeatState(builder:flatbuffers.Builder):flatbuffers.Offset {

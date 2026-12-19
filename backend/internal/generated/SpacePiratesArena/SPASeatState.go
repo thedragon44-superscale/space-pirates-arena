@@ -446,8 +446,56 @@ func (rcv *SPASeatState) MutateFlagshipAlive(n bool) bool {
 	return rcv._tab.MutateBoolSlot(72, n)
 }
 
+func (rcv *SPASeatState) CosmeticSkinId() uint16 {
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(74))
+	if o != 0 {
+		return rcv._tab.GetUint16(o + rcv._tab.Pos)
+	}
+	return 0
+}
+
+func (rcv *SPASeatState) MutateCosmeticSkinId(n uint16) bool {
+	return rcv._tab.MutateUint16Slot(74, n)
+}
+
+func (rcv *SPASeatState) CosmeticLiveryId() uint16 {
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(76))
+	if o != 0 {
+		return rcv._tab.GetUint16(o + rcv._tab.Pos)
+	}
+	return 0
+}
+
+func (rcv *SPASeatState) MutateCosmeticLiveryId(n uint16) bool {
+	return rcv._tab.MutateUint16Slot(76, n)
+}
+
+func (rcv *SPASeatState) CosmeticTrailId() uint16 {
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(78))
+	if o != 0 {
+		return rcv._tab.GetUint16(o + rcv._tab.Pos)
+	}
+	return 0
+}
+
+func (rcv *SPASeatState) MutateCosmeticTrailId(n uint16) bool {
+	return rcv._tab.MutateUint16Slot(78, n)
+}
+
+func (rcv *SPASeatState) CosmeticShieldId() uint16 {
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(80))
+	if o != 0 {
+		return rcv._tab.GetUint16(o + rcv._tab.Pos)
+	}
+	return 0
+}
+
+func (rcv *SPASeatState) MutateCosmeticShieldId(n uint16) bool {
+	return rcv._tab.MutateUint16Slot(80, n)
+}
+
 func SPASeatStateStart(builder *flatbuffers.Builder) {
-	builder.StartObject(35)
+	builder.StartObject(39)
 }
 func SPASeatStateAddSeatIndex(builder *flatbuffers.Builder, seatIndex int8) {
 	builder.PrependInt8Slot(0, seatIndex, 0)
@@ -553,6 +601,18 @@ func SPASeatStateAddIsReady(builder *flatbuffers.Builder, isReady bool) {
 }
 func SPASeatStateAddFlagshipAlive(builder *flatbuffers.Builder, flagshipAlive bool) {
 	builder.PrependBoolSlot(34, flagshipAlive, false)
+}
+func SPASeatStateAddCosmeticSkinId(builder *flatbuffers.Builder, cosmeticSkinId uint16) {
+	builder.PrependUint16Slot(35, cosmeticSkinId, 0)
+}
+func SPASeatStateAddCosmeticLiveryId(builder *flatbuffers.Builder, cosmeticLiveryId uint16) {
+	builder.PrependUint16Slot(36, cosmeticLiveryId, 0)
+}
+func SPASeatStateAddCosmeticTrailId(builder *flatbuffers.Builder, cosmeticTrailId uint16) {
+	builder.PrependUint16Slot(37, cosmeticTrailId, 0)
+}
+func SPASeatStateAddCosmeticShieldId(builder *flatbuffers.Builder, cosmeticShieldId uint16) {
+	builder.PrependUint16Slot(38, cosmeticShieldId, 0)
 }
 func SPASeatStateEnd(builder *flatbuffers.Builder) flatbuffers.UOffsetT {
 	return builder.EndObject()

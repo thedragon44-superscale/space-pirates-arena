@@ -178,8 +178,28 @@ visualPreset(optionalEncoding?:any):string|Uint8Array|null {
   return offset ? this.bb!.__string(this.bb_pos + offset, optionalEncoding) : null;
 }
 
+cosmeticSkinId():number {
+  const offset = this.bb!.__offset(this.bb_pos, 60);
+  return offset ? this.bb!.readUint16(this.bb_pos + offset) : 0;
+}
+
+cosmeticLiveryId():number {
+  const offset = this.bb!.__offset(this.bb_pos, 62);
+  return offset ? this.bb!.readUint16(this.bb_pos + offset) : 0;
+}
+
+cosmeticTrailId():number {
+  const offset = this.bb!.__offset(this.bb_pos, 64);
+  return offset ? this.bb!.readUint16(this.bb_pos + offset) : 0;
+}
+
+cosmeticShieldId():number {
+  const offset = this.bb!.__offset(this.bb_pos, 66);
+  return offset ? this.bb!.readUint16(this.bb_pos + offset) : 0;
+}
+
 static startSPAUnit(builder:flatbuffers.Builder) {
-  builder.startObject(28);
+  builder.startObject(32);
 }
 
 static addId(builder:flatbuffers.Builder, idOffset:flatbuffers.Offset) {
@@ -292,6 +312,22 @@ static addCarryingStolen(builder:flatbuffers.Builder, carryingStolen:boolean) {
 
 static addVisualPreset(builder:flatbuffers.Builder, visualPresetOffset:flatbuffers.Offset) {
   builder.addFieldOffset(27, visualPresetOffset, 0);
+}
+
+static addCosmeticSkinId(builder:flatbuffers.Builder, cosmeticSkinId:number) {
+  builder.addFieldInt16(28, cosmeticSkinId, 0);
+}
+
+static addCosmeticLiveryId(builder:flatbuffers.Builder, cosmeticLiveryId:number) {
+  builder.addFieldInt16(29, cosmeticLiveryId, 0);
+}
+
+static addCosmeticTrailId(builder:flatbuffers.Builder, cosmeticTrailId:number) {
+  builder.addFieldInt16(30, cosmeticTrailId, 0);
+}
+
+static addCosmeticShieldId(builder:flatbuffers.Builder, cosmeticShieldId:number) {
+  builder.addFieldInt16(31, cosmeticShieldId, 0);
 }
 
 static endSPAUnit(builder:flatbuffers.Builder):flatbuffers.Offset {

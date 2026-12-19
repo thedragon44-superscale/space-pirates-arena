@@ -1,11 +1,13 @@
 // src/renderer/webgl2/shaders.ts
 // High-performance GLSL ES 3.00 shaders for Fleet's Mercy Ultra WebGL2 Renderer:
-//  1. Ultra-Fast Backdrop Shader (1 repeating nebula texture sample + anti-aliased grid/border)
-//  2. GPU Point-Sprite Parallax Starfield (1 draw call for 260 spectral stars + diffraction glints)
-//  3. Unlit Textured Sprite Shader (zero lighting loop for soft nebulas/gas giants/rifts)
-//  4. Normal-Mapped Dynamic Ship Lighting Shader (Sector Sun + Metallic Specular + Rim + 16 Point Lights)
-//  5. Additive Textured Sprite Shader (tapered thruster plumes)
-//  6. Instanced Analytic VFX Shader (1 single drawArraysInstanced call for ALL bolts, rings & glow sparks)
+//  1. Ultra-Fast Backdrop Shader (linear-space nebula wash + anti-aliased grid/border)
+//  2. GPU Point-Sprite Parallax Starfield (1 draw call for 260 spectral stars + HDR hero glints)
+//  3. Unlit Textured Sprite Shader (linear-space soft nebulas/gas giants/rifts)
+//  4. Normal-Mapped Cook-Torrance GGX Lit Sprite Shader (solid EnvObjects + 32-light std140 UBO)
+//  5. Instanced PBR Ship Shader (TEXTURE_2D_ARRAY diffuse/normal/ORM + 32-light UBO + HDR emissive + livery paint)
+//  6. Additive Textured Sprite Shader (HDR thruster plumes)
+//  7. Instanced Analytic VFX Shader (1 drawArraysInstanced call for all 11 HDR combat VFX modes)
+//  8. Post-Processing: 13-tap Karis-average HDR Bloom Prefilter, Dual-Kawase Pyramid, AgX + FXAA 3.11 + Dither Composite
 
 export const BACKDROP_VS = `#version 300 es
 layout(location = 0) in vec2 a_pos;
@@ -27,21 +29,24 @@ uniform sampler2D u_nebulaTex;
 uniform vec2 u_viewSize;
 uniform vec4 u_camera;     // x: camX, y: camY, z: zoom, w: timeSec
 uniform vec3 u_bgColor;
-uniform vec4 u_gridParams; // x: spacing, y: worldW, z: worldH, w: showGrid (1.0 or 0.0)
+uniform vec4 u_gridParams; // x: spacing, y: worldW, z: worldH, w: showGrid (1.0 or 2.0 or 0.0)
 uniform vec4 u_gridColor;
 uniform vec4 u_borderColor;
+uniform float u_linearMode;
+
+vec3 toWorkingSpace(vec3 c) {
+  return u_linearMode > 0.5 ? pow(max(c, vec3(0.0)), vec3(2.2)) : c;
+}
 
 void main() {
   vec2 screenPx = vec2(v_uv.x, 1.0 - v_uv.y) * u_viewSize;
   vec2 camPos = u_camera.xy;
   float zoom = max(u_camera.z, 0.05);
 
-  // 1. Single repeating texture lookup for seamless deep-space cosmic nebula wash (~100x faster than per-pixel fBM)
-  vec2 nebUv = (screenPx + camPos * 0.06) / 845.0;
+  vec2 nebUv = (screenPx + camPos * 0.06) / 1180.0;
   vec4 neb = texture(u_nebulaTex, nebUv);
-  vec3 color = u_bgColor + neb.rgb * neb.a;
+  vec3 color = toWorkingSpace(u_bgColor) + toWorkingSpace(neb.rgb) * neb.a;
 
-  // 2. Anti-aliased tactical sector grid + optional glowing arena boundary
   if (u_gridParams.w > 0.5) {
     float spacing = max(50.0, u_gridParams.x);
     float worldW = u_gridParams.y;
@@ -55,7 +60,7 @@ void main() {
       vec2 g = abs(fract(worldPos / spacing - 0.5) - 0.5) * spacing * zoom;
       float lineDist = min(g.x, g.y);
       float gridMask = 1.0 - smoothstep(0.45, 1.25, lineDist);
-      color += u_gridColor.rgb * (gridMask * u_gridColor.a);
+      color += toWorkingSpace(u_gridColor.rgb) * (gridMask * u_gridColor.a);
     }
 
     if (u_borderColor.a > 0.001) {
@@ -71,7 +76,8 @@ void main() {
       }
       float coreBorder = 1.0 - smoothstep(1.2, 2.8, borderPx);
       float glowBorder = exp(-borderPx * 0.18) * 0.4 * u_borderColor.a;
-      color += u_borderColor.rgb * (coreBorder * u_borderColor.a + glowBorder);
+      float hdrBoost = u_linearMode > 0.5 ? 1.35 : 1.0;
+      color += toWorkingSpace(u_borderColor.rgb) * (coreBorder * u_borderColor.a * hdrBoost + glowBorder);
     }
   }
 
@@ -95,7 +101,6 @@ void main() {
   float dpr = u_camera.z;
   float timeSec = u_camera.w;
 
-  // Wrap stars seamlessly across viewport in screen space
   vec2 wrapped = fract(a_posParallaxSize.xy - (u_camera.xy * parallax) / max(u_viewSize, vec2(1.0)));
   vec2 ndc = vec2(wrapped.x * 2.0 - 1.0, 1.0 - wrapped.y * 2.0);
   gl_Position = vec4(ndc, 0.0, 1.0);
@@ -121,22 +126,85 @@ in float v_alpha;
 in float v_isHero;
 out vec4 outColor;
 
+uniform float u_linearMode;
+
 void main() {
   vec2 p = gl_PointCoord * 2.0 - 1.0;
   float d = length(p);
   if (d > 1.0) discard;
+
+  vec3 col = u_linearMode > 0.5 ? pow(max(v_color, vec3(0.0)), vec3(2.2)) : v_color;
 
   if (v_isHero > 0.5) {
     float core = smoothstep(0.32, 0.04, d);
     float halo = exp(-d * 4.5) * 0.55;
     float spikeX = exp(-abs(p.y) * 11.0) * exp(-abs(p.x) * 2.6);
     float spikeY = exp(-abs(p.x) * 11.0) * exp(-abs(p.y) * 2.6);
-    float intensity = core + halo + (spikeX + spikeY) * 0.48;
-    outColor = vec4(v_color * intensity, v_alpha * clamp(intensity, 0.0, 1.0));
+    float hdrHero = u_linearMode > 0.5 ? 1.45 : 1.0;
+    float intensity = core * hdrHero + halo + (spikeX + spikeY) * 0.48;
+    outColor = vec4(col * intensity, v_alpha * clamp(core + halo + (spikeX + spikeY) * 0.48, 0.0, 1.0));
   } else {
     float core = smoothstep(0.95, 0.22, d);
-    outColor = vec4(v_color, v_alpha * core);
+    outColor = vec4(col, v_alpha * core);
   }
+}
+`;
+
+// Mid-depth parallax cosmic dust motes (Pass 1c: 140 soft-drifting depth motes between stars & arena plane)
+export const DUST_VS = `#version 300 es
+layout(location = 0) in vec4 a_posParallaxSize; // x: baseX [0..1], y: baseY [0..1], z: parallax [0.55..0.78], w: radiusPx
+layout(location = 1) in vec4 a_colorDrift;      // rgb: sRGB dust tint, w: driftPhase
+
+uniform vec2 u_viewSize;
+uniform vec4 u_camera; // x: camX, y: camY, z: dpr, w: timeSec
+
+out vec3 v_color;
+out float v_alpha;
+
+void main() {
+  float parallax = a_posParallaxSize.z;
+  float dpr = u_camera.z;
+  float t = u_camera.w;
+  float phase = a_colorDrift.w;
+
+  // Gentle organic cosmic drift combined with mid-depth camera parallax
+  vec2 driftPx = vec2(
+    t * (6.5 + 4.0 * sin(phase)),
+    t * (2.5 * cos(phase * 1.3))
+  );
+  vec2 wrapped = fract(a_posParallaxSize.xy - (u_camera.xy * parallax + driftPx) / max(u_viewSize, vec2(1.0)));
+  vec2 ndc = vec2(wrapped.x * 2.0 - 1.0, 1.0 - wrapped.y * 2.0);
+  gl_Position = vec4(ndc, 0.0, 1.0);
+
+  float breathe = 0.80 + 0.20 * sin(t * 0.85 + phase * 2.0);
+  float sizeNorm = clamp((a_posParallaxSize.w - 1.6) / 2.8, 0.0, 1.0);
+  v_color = a_colorDrift.rgb;
+  // Keep alpha deliberately subtle (0.06..0.16) to preserve competitive silhouette clarity
+  v_alpha = mix(0.065, 0.155, sizeNorm) * breathe;
+
+  gl_PointSize = clamp(a_posParallaxSize.w * 4.2 * dpr, 3.0, 26.0);
+}
+`;
+
+export const DUST_FS = `#version 300 es
+precision mediump float;
+
+in vec3 v_color;
+in float v_alpha;
+out vec4 outColor;
+
+uniform float u_linearMode;
+
+void main() {
+  vec2 p = gl_PointCoord * 2.0 - 1.0;
+  float d = length(p);
+  if (d > 1.0) discard;
+
+  float soft = exp(-d * 3.2) * smoothstep(1.0, 0.15, d);
+  vec3 col = u_linearMode > 0.5 ? pow(max(v_color, vec3(0.0)), vec3(2.2)) : v_color;
+  float a = v_alpha * soft;
+  if (a < 0.002) discard;
+  outColor = vec4(col, a);
 }
 `;
 
@@ -180,12 +248,14 @@ out vec4 outColor;
 
 uniform sampler2D u_diffuse;
 uniform float u_alpha;
+uniform float u_linearMode;
 
 void main() {
   vec4 s = texture(u_diffuse, v_uv);
   float a = s.a * u_alpha;
   if (a < 0.01) discard;
-  outColor = vec4(s.rgb, a);
+  vec3 rgb = u_linearMode > 0.5 ? pow(max(s.rgb, vec3(0.0)), vec3(2.2)) : s.rgb;
+  outColor = vec4(rgb, a);
 }
 `;
 
@@ -200,51 +270,110 @@ uniform sampler2D u_diffuse;
 uniform sampler2D u_normal;
 uniform vec2 u_rot;            // x: cos(rot), y: sin(rot)
 uniform float u_alpha;
-uniform float u_unlitMix;      // 0.0 = full normal-mapped ship, 0.45 = solid env object
-uniform vec3 u_rimColor;       // subtle faction/atmosphere rim tint
+uniform float u_unlitMix;      // 0.0 = full normal-mapped, 0.55 = solid env object
+uniform vec3 u_rimColor;       // sRGB faction/atmosphere rim tint
 uniform float u_rimStrength;
 uniform float u_specStrength;
+uniform float u_linearMode;
 
-uniform int u_lightCount;
-uniform vec4 u_lightPosRad[16]; // xy: worldPos, z: radius, w: heightZ
-uniform vec3 u_lightColor[16];  // rgb * intensity
+layout(std140) uniform LightsBlock {
+  vec4 u_lightMeta;       // x: float(lightCount)
+  vec4 u_lightPosRad[32]; // xy: worldPos, z: radius, w: heightZ
+  vec4 u_lightColor[32];  // rgb: linear color * intensity, w: unused
+};
+
+const float PI = 3.14159265359;
+
+float distributionGGX(float NdotH, float roughness) {
+  float a = roughness * roughness;
+  float a2 = a * a;
+  float denom = NdotH * NdotH * (a2 - 1.0) + 1.0;
+  return a2 / max(PI * denom * denom, 0.0001);
+}
+
+float geometrySchlickGGX(float NdotV, float roughness) {
+  float r = roughness + 1.0;
+  float k = (r * r) * 0.125;
+  return NdotV / max(NdotV * (1.0 - k) + k, 0.0001);
+}
+
+float geometrySmith(float NdotV, float NdotL, float roughness) {
+  return geometrySchlickGGX(NdotV, roughness) * geometrySchlickGGX(NdotL, roughness);
+}
+
+vec3 fresnelSchlick(float cosTheta, vec3 F0) {
+  return F0 + (1.0 - F0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
+}
+
+vec3 evalCookTorrance(
+  vec3 N,
+  vec3 V,
+  vec3 L,
+  vec3 radiance,
+  vec3 albedo,
+  vec3 F0,
+  float roughness,
+  float metallic,
+  float wrap
+) {
+  float rawNdotL = dot(N, L);
+  float NdotL = max(0.0, (rawNdotL + wrap) / (1.0 + wrap));
+  if (NdotL <= 0.0001) return vec3(0.0);
+
+  vec3 H = normalize(V + L);
+  float NdotV = max(dot(N, V), 0.001);
+  float NdotH = max(dot(N, H), 0.0);
+  float HdotV = max(dot(H, V), 0.0);
+  float specNdotL = max(rawNdotL, 0.0);
+
+  float D = distributionGGX(NdotH, roughness);
+  float G = geometrySmith(NdotV, max(specNdotL, 0.001), roughness);
+  vec3 F = fresnelSchlick(HdotV, F0);
+
+  vec3 spec = (D * G * F) / max(4.0 * NdotV * max(specNdotL, 0.05), 0.001);
+  vec3 kD = (vec3(1.0) - F) * (1.0 - metallic);
+  vec3 diff = kD * albedo / PI;
+
+  return (diff * NdotL + spec * specNdotL * u_specStrength) * radiance;
+}
 
 void main() {
   vec4 diffSample = texture(u_diffuse, v_uv);
   float alpha = diffSample.a * u_alpha;
   if (alpha < 0.01) discard;
 
-  vec3 albedo = diffSample.rgb;
+  vec3 albedo = pow(max(diffSample.rgb, vec3(0.0)), vec3(2.2));
 
-  // Sample tangent-space normal map and rotate into world space
   vec3 localN = texture(u_normal, v_uv).rgb * 2.0 - 1.0;
   vec3 worldN = normalize(vec3(
     localN.x * u_rot.x - localN.y * u_rot.y,
     localN.x * u_rot.y + localN.y * u_rot.x,
-    max(0.08, localN.z)
+    max(0.12, localN.z)
   ));
 
-  float lum = dot(albedo, vec3(0.299, 0.587, 0.114));
-  float specMask = smoothstep(0.14, 0.78, lum) * u_specStrength;
+  float lum = dot(albedo, vec3(0.2126, 0.7152, 0.0722));
+  float specMask = smoothstep(0.04, 0.58, lum);
+  float metallic = mix(0.22, 0.78, specMask) * clamp(u_specStrength, 0.0, 1.0);
+  float roughness = clamp(mix(0.68, 0.26, specMask), 0.16, 0.92);
+  vec3 F0 = mix(vec3(0.04), albedo, metallic);
+
   vec3 viewDir = vec3(0.0, 0.0, 1.0);
 
-  // 1. Directional Sector Sun + cool space hemisphere fill
   vec3 sunDir = normalize(vec3(-0.55, -0.48, 0.68));
-  float sunWrap = max(0.0, (dot(worldN, sunDir) + 0.30) / 1.30);
-  vec3 sunH = normalize(sunDir + viewDir);
-  float sunSpec = pow(max(dot(worldN, sunH), 0.0), 26.0) * specMask;
+  vec3 sunRadiance = vec3(2.85, 2.68, 2.42);
+  vec3 Lo = evalCookTorrance(worldN, viewDir, sunDir, sunRadiance, albedo, F0, roughness, metallic, 0.22);
 
   vec3 fillDir = normalize(vec3(0.60, 0.52, 0.60));
-  float fillDiff = max(0.0, dot(worldN, fillDir));
+  vec3 fillRadiance = vec3(0.46, 0.72, 1.15);
+  Lo += evalCookTorrance(worldN, viewDir, fillDir, fillRadiance, albedo, F0, roughness, metallic, 0.25);
 
-  vec3 lighting = vec3(0.26, 0.31, 0.40)
-                + vec3(1.06, 1.01, 0.94) * sunWrap * 0.95
-                + vec3(0.18, 0.28, 0.42) * fillDiff * 0.45;
-  vec3 specular = vec3(1.0, 0.97, 0.92) * sunSpec * 0.72;
+  float hemiT = clamp(worldN.z * 0.5 + 0.5, 0.0, 1.0);
+  vec3 hemiAmbient = mix(vec3(0.055, 0.075, 0.12), vec3(0.16, 0.20, 0.28), hemiT);
+  vec3 ambient = albedo * hemiAmbient * (1.0 - metallic * 0.45) + F0 * hemiAmbient * 0.55;
 
-  // 2. Real-time dynamic point lights
-  for (int i = 0; i < 16; i++) {
-    if (i >= u_lightCount) break;
+  int lightCount = int(u_lightMeta.x + 0.5);
+  for (int i = 0; i < 32; i++) {
+    if (i >= lightCount) break;
     vec4 lp = u_lightPosRad[i];
     vec2 toL = lp.xy - v_worldPos;
     float distSq = dot(toL, toL);
@@ -256,21 +385,258 @@ void main() {
     att = att * att;
 
     vec3 lDir = normalize(vec3(toL, lp.w));
-    float ndl = max(0.0, (dot(worldN, lDir) + 0.18) / 1.18);
-    vec3 lH = normalize(lDir + viewDir);
-    float lSpec = pow(max(dot(worldN, lH), 0.0), 22.0) * specMask;
-
-    vec3 lCol = u_lightColor[i] * att;
-    lighting += lCol * ndl * 1.15;
-    specular += lCol * lSpec * 0.95;
+    vec3 lRadiance = u_lightColor[i].rgb * (att * 3.1);
+    Lo += evalCookTorrance(worldN, viewDir, lDir, lRadiance, albedo, F0, roughness, metallic, 0.18);
   }
 
-  // 3. Fresnel edge rim light
-  float fresnel = pow(1.0 - clamp(worldN.z, 0.0, 1.0), 2.1);
-  vec3 rim = u_rimColor * fresnel * u_rimStrength;
+  float fresnel = pow(1.0 - clamp(worldN.z, 0.0, 1.0), 2.4);
+  vec3 rimLin = pow(max(u_rimColor, vec3(0.0)), vec3(2.2));
+  vec3 rim = rimLin * fresnel * u_rimStrength * 0.85;
 
-  vec3 litColor = albedo * lighting + specular + rim;
+  vec3 litColor = ambient + Lo + rim;
   vec3 finalRgb = mix(litColor, albedo, u_unlitMix);
+
+  if (u_linearMode < 0.5) {
+    finalRgb = finalRgb / (finalRgb + vec3(1.0));
+    finalRgb = pow(clamp(finalRgb, 0.0, 1.0), vec3(1.0 / 2.2));
+  }
+
+  outColor = vec4(finalRgb, alpha);
+}
+`;
+
+// --- SINGLE-DRAW-CALL INSTANCED PBR SHIP SHADER (TEXTURE_2D_ARRAY + 32-LIGHT UBO) ---
+
+export const INSTANCED_SHIP_VS = `#version 300 es
+layout(location = 0) in vec2 a_pos;
+layout(location = 1) in vec2 a_uv;
+layout(location = 2) in vec4 a_posSize;            // xy: worldPos, z: size, w: layerIndex (0..18)
+layout(location = 3) in vec4 a_rotBankFlashDamage; // x: cosR, y: sinR, z: bankRad, w: hitFlash (+char packed)
+layout(location = 4) in vec4 a_factionPrimary;     // rgb: sRGB faction/livery primary, a: alpha
+layout(location = 5) in vec4 a_emissiveOverride;   // rgb: sRGB emissive override (0 = use albedo), a: cloakAmount
+
+uniform vec2 u_viewSize;
+uniform vec3 u_cam; // xy: camPos, z: zoom
+
+out vec2 v_uv;
+out vec2 v_worldPos;
+out float v_layer;
+out vec4 v_rotBankFlashDamage;
+out vec4 v_factionPrimary;
+out vec4 v_emissiveOverride;
+
+void main() {
+  float size = a_posSize.z;
+  float cosR = a_rotBankFlashDamage.x;
+  float sinR = a_rotBankFlashDamage.y;
+  float bankRad = a_rotBankFlashDamage.z;
+
+  // 2.5D roll foreshortening along local wing axis (ready for Milestone 3 banking)
+  vec2 local = vec2(a_pos.x * size, a_pos.y * size * cos(bankRad));
+  vec2 rotated = vec2(
+    local.x * cosR - local.y * sinR,
+    local.x * sinR + local.y * cosR
+  );
+  vec2 world = a_posSize.xy + rotated;
+
+  vec2 screenPx = (world - u_cam.xy) * u_cam.z + u_viewSize * 0.5;
+  vec2 ndc = vec2(
+    (screenPx.x / u_viewSize.x) * 2.0 - 1.0,
+    1.0 - (screenPx.y / u_viewSize.y) * 2.0
+  );
+  gl_Position = vec4(ndc, 0.0, 1.0);
+
+  v_uv = a_uv;
+  v_worldPos = world;
+  v_layer = a_posSize.w;
+  v_rotBankFlashDamage = a_rotBankFlashDamage;
+  v_factionPrimary = a_factionPrimary;
+  v_emissiveOverride = a_emissiveOverride;
+}
+`;
+
+export const INSTANCED_SHIP_FS = `#version 300 es
+precision highp float;
+precision highp sampler2DArray;
+
+in vec2 v_uv;
+in vec2 v_worldPos;
+in float v_layer;
+in vec4 v_rotBankFlashDamage;
+in vec4 v_factionPrimary;
+in vec4 v_emissiveOverride;
+
+out vec4 outColor;
+
+uniform sampler2DArray u_diffuseArr;
+uniform sampler2DArray u_normalArr;
+uniform sampler2DArray u_ormArr;
+uniform float u_linearMode;
+
+layout(std140) uniform LightsBlock {
+  vec4 u_lightMeta;       // x: float(lightCount)
+  vec4 u_lightPosRad[32]; // xy: worldPos, z: radius, w: heightZ
+  vec4 u_lightColor[32];  // rgb: linear color * intensity, w: unused
+};
+
+const float PI = 3.14159265359;
+
+float distributionGGX(float NdotH, float roughness) {
+  float a = roughness * roughness;
+  float a2 = a * a;
+  float denom = NdotH * NdotH * (a2 - 1.0) + 1.0;
+  return a2 / max(PI * denom * denom, 0.0001);
+}
+
+float geometrySchlickGGX(float NdotV, float roughness) {
+  float r = roughness + 1.0;
+  float k = (r * r) * 0.125;
+  return NdotV / max(NdotV * (1.0 - k) + k, 0.0001);
+}
+
+float geometrySmith(float NdotV, float NdotL, float roughness) {
+  return geometrySchlickGGX(NdotV, roughness) * geometrySchlickGGX(NdotL, roughness);
+}
+
+vec3 fresnelSchlick(float cosTheta, vec3 F0) {
+  return F0 + (1.0 - F0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
+}
+
+vec3 evalCookTorrance(
+  vec3 N,
+  vec3 V,
+  vec3 L,
+  vec3 radiance,
+  vec3 albedo,
+  vec3 F0,
+  float roughness,
+  float metallic,
+  float wrap
+) {
+  float rawNdotL = dot(N, L);
+  float NdotL = max(0.0, (rawNdotL + wrap) / (1.0 + wrap));
+  if (NdotL <= 0.0001) return vec3(0.0);
+
+  vec3 H = normalize(V + L);
+  float NdotV = max(dot(N, V), 0.001);
+  float NdotH = max(dot(N, H), 0.0);
+  float HdotV = max(dot(H, V), 0.0);
+  float specNdotL = max(rawNdotL, 0.0);
+
+  float D = distributionGGX(NdotH, roughness);
+  float G = geometrySmith(NdotV, max(specNdotL, 0.001), roughness);
+  vec3 F = fresnelSchlick(HdotV, F0);
+
+  vec3 spec = (D * G * F) / max(4.0 * NdotV * max(specNdotL, 0.05), 0.001);
+  vec3 kD = (vec3(1.0) - F) * (1.0 - metallic);
+  vec3 diff = kD * albedo / PI;
+
+  return (diff * NdotL + spec * specNdotL) * radiance;
+}
+
+void main() {
+  vec3 uvw = vec3(v_uv, v_layer);
+  vec4 diffSample = texture(u_diffuseArr, uvw);
+  float alpha = diffSample.a * v_factionPrimary.a;
+  if (alpha < 0.01) discard;
+
+  vec4 orm = texture(u_ormArr, uvw);
+  float roughness = clamp(orm.r, 0.16, 0.92);
+  float metallic = clamp(orm.g, 0.0, 0.95);
+  float emissiveMask = orm.b;
+  float teamPaintMask = orm.a;
+
+  // Unpack progressive hull damage char (integer 0..15) and 45ms hit-flash (fractional 0..0.99)
+  float packedDmgFlash = max(v_rotBankFlashDamage.w, 0.0);
+  float hullDamage = clamp(floor(packedDmgFlash) / 15.0, 0.0, 1.0);
+  float hitFlash = clamp(fract(packedDmgFlash) / 0.99, 0.0, 1.0);
+
+  // Decode sRGB albedo + faction primary into linear space
+  vec3 baseAlbedo = pow(max(diffSample.rgb, vec3(0.0)), vec3(2.2));
+  vec3 factionLin = pow(max(v_factionPrimary.rgb, vec3(0.0)), vec3(2.2));
+
+  // Apply faction / livery paint onto masked armor panels while preserving panel shading detail
+  float baseLuma = dot(baseAlbedo, vec3(0.2126, 0.7152, 0.0722));
+  vec3 paintedPanel = factionLin * (0.35 + 1.35 * baseLuma);
+  vec3 albedo = mix(baseAlbedo, paintedPanel, teamPaintMask * 0.42);
+
+  // Progressive scorched metallic darkening under 40% HP
+  if (hullDamage > 0.01) {
+    float scorchNoise = 0.5 + 0.5 * sin(v_uv.x * 23.0 + v_uv.y * 17.0) * cos(v_uv.x * 13.0 - v_uv.y * 29.0);
+    float charMask = clamp(hullDamage * (0.55 + 0.65 * scorchNoise), 0.0, 0.88);
+    albedo *= (1.0 - charMask * 0.62);
+    roughness = mix(roughness, 0.92, charMask);
+    metallic = mix(metallic, 0.15, charMask * 0.65);
+  }
+
+  // Sample tangent-space 3D hull-dome + micro-panel normal, apply 2.5D bank tilt, then rotate to world
+  vec3 localN = texture(u_normalArr, uvw).rgb * 2.0 - 1.0;
+  float bankRad = v_rotBankFlashDamage.z;
+  if (abs(bankRad) > 0.001) {
+    float cb = cos(bankRad);
+    float sb = sin(bankRad);
+    localN = vec3(localN.x, localN.y * cb - localN.z * sb, localN.y * sb + localN.z * cb);
+  }
+  float cosR = v_rotBankFlashDamage.x;
+  float sinR = v_rotBankFlashDamage.y;
+  vec3 worldN = normalize(vec3(
+    localN.x * cosR - localN.y * sinR,
+    localN.x * sinR + localN.y * cosR,
+    max(0.12, localN.z)
+  ));
+
+  vec3 F0 = mix(vec3(0.04), albedo, metallic);
+  vec3 viewDir = vec3(0.0, 0.0, 1.0);
+
+  // 1. Directional Sector Sun + cool space fill + hemisphere ambient
+  vec3 sunDir = normalize(vec3(-0.55, -0.48, 0.68));
+  vec3 Lo = evalCookTorrance(worldN, viewDir, sunDir, vec3(2.85, 2.68, 2.42), albedo, F0, roughness, metallic, 0.22);
+
+  vec3 fillDir = normalize(vec3(0.60, 0.52, 0.60));
+  Lo += evalCookTorrance(worldN, viewDir, fillDir, vec3(0.46, 0.72, 1.15), albedo, F0, roughness, metallic, 0.25);
+
+  float hemiT = clamp(worldN.z * 0.5 + 0.5, 0.0, 1.0);
+  vec3 hemiAmbient = mix(vec3(0.055, 0.075, 0.12), vec3(0.16, 0.20, 0.28), hemiT);
+  vec3 ambient = albedo * hemiAmbient * (1.0 - metallic * 0.45) + F0 * hemiAmbient * 0.55;
+
+  // 2. Real-time dynamic point lights from 32-light std140 UBO
+  int lightCount = int(u_lightMeta.x + 0.5);
+  for (int i = 0; i < 32; i++) {
+    if (i >= lightCount) break;
+    vec4 lp = u_lightPosRad[i];
+    vec2 toL = lp.xy - v_worldPos;
+    float distSq = dot(toL, toL);
+    float rad = lp.z;
+    if (distSq >= rad * rad) continue;
+
+    float dist = sqrt(distSq);
+    float att = 1.0 - (dist / rad);
+    att = att * att;
+
+    vec3 lDir = normalize(vec3(toL, lp.w));
+    vec3 lRadiance = u_lightColor[i].rgb * (att * 3.1);
+    Lo += evalCookTorrance(worldN, viewDir, lDir, lRadiance, albedo, F0, roughness, metallic, 0.18);
+  }
+
+  // 3. Fresnel faction rim + HDR reactor/vent emissives (fires straight into FP16 Bloom)
+  float fresnel = pow(1.0 - clamp(worldN.z, 0.0, 1.0), 2.4);
+  vec3 rim = factionLin * fresnel * 0.42;
+
+  vec3 emOverride = v_emissiveOverride.rgb;
+  float hasOverride = step(0.001, dot(emOverride, emOverride));
+  vec3 emColor = mix(baseAlbedo, pow(max(emOverride, vec3(0.0)), vec3(2.2)), hasOverride);
+  float emGain = u_linearMode > 0.5 ? 3.0 : 1.35;
+  vec3 emissive = emColor * (emissiveMask * emGain);
+
+  // 45ms emissive hit-flash (unpacked above)
+  vec3 flashCol = mix(vec3(1.0), factionLin, 0.25) * (hitFlash * (u_linearMode > 0.5 ? 2.2 : 0.9));
+
+  vec3 finalRgb = ambient + Lo + rim + emissive + flashCol;
+
+  if (u_linearMode < 0.5) {
+    finalRgb = finalRgb / (finalRgb + vec3(1.0));
+    finalRgb = pow(clamp(finalRgb, 0.0, 1.0), vec3(1.0 / 2.2));
+  }
 
   outColor = vec4(finalRgb, alpha);
 }
@@ -284,12 +650,16 @@ out vec4 outColor;
 
 uniform sampler2D u_tex;
 uniform vec4 u_tint;
+uniform float u_linearMode;
 
 void main() {
   vec4 s = texture(u_tex, v_uv);
   float a = s.a * u_tint.a;
   if (a < 0.004) discard;
-  outColor = vec4(s.rgb * u_tint.rgb, a);
+  vec3 col = u_linearMode > 0.5
+    ? pow(max(s.rgb, vec3(0.0)), vec3(2.2)) * u_tint.rgb * 1.65
+    : s.rgb * u_tint.rgb;
+  outColor = vec4(col, a);
 }
 `;
 
@@ -340,18 +710,23 @@ in vec2 v_paramMode;   // x: aspect/ringWidth/ratio, y: mode (0..10)
 in vec4 v_accentPhase; // rgb: payload accent, a: phase seed
 
 uniform float u_time;
+uniform float u_linearMode;
 
 out vec4 outColor;
 
 void main() {
   vec2 p = v_uv * 2.0 - 1.0;
   float mode = v_paramMode.y;
-  vec3 primary = v_colorAlpha.rgb;
-  vec3 accent = v_accentPhase.rgb;
+  bool isLin = u_linearMode > 0.5;
+  vec3 primary = isLin ? pow(max(v_colorAlpha.rgb, vec3(0.0)), vec3(2.2)) : v_colorAlpha.rgb;
+  vec3 accent = isLin ? pow(max(v_accentPhase.rgb, vec3(0.0)), vec3(2.2)) : v_accentPhase.rgb;
   float phase = v_accentPhase.a;
   float baseAlpha = v_colorAlpha.a;
 
-  // Mode 0: Tapered plasma / laser / rotary / artillery bolt (saturated faction aura + narrow hot spine)
+  float hdrCore = isLin ? 2.45 : 1.0;
+  float hdrHalo = isLin ? 0.82 : 1.0;
+
+  // Mode 0: Tapered plasma / laser / rotary / artillery bolt
   if (mode < 0.5) {
     float aspect = max(1.0, v_paramMode.x);
     float halfSeg = max(0.0, 1.0 - (1.0 / aspect));
@@ -368,7 +743,8 @@ void main() {
     float tipFlash = exp(-length(vec2((p.x - halfSeg) * 1.4, p.y * 1.5)) * 4.5) * 0.55;
 
     vec3 hotCore = mix(mix(primary, accent, 0.42), vec3(1.0), 0.38);
-    vec3 col = primary * (halo * 1.18 + body * 0.74) * ripple + hotCore * (spine * 0.72 + tipFlash * 0.55);
+    vec3 col = primary * (halo * 1.15 * hdrHalo + body * 0.82) * ripple
+             + hotCore * (spine * 0.95 + tipFlash * 0.68) * hdrCore;
     float a = clamp(halo * 0.88 + body * 0.65 + spine * 0.45, 0.0, 1.0) * baseAlpha * smoothstep(1.0, 0.68, dist);
     if (a < 0.004) discard;
     outColor = vec4(col, a);
@@ -384,21 +760,22 @@ void main() {
     float core = smoothstep(rw, 0.0, d);
     float glow = exp(-d * (7.5 / rw)) * 0.62;
     vec3 rimHighlight = mix(accent, vec3(1.0), 0.32);
-    vec3 col = primary * (glow * 1.15 + core * 0.88) + rimHighlight * core * 0.36;
+    vec3 col = primary * (glow * 1.12 * hdrHalo + core * 0.95 * mix(1.0, 1.65, isLin ? 1.0 : 0.0))
+             + rimHighlight * core * 0.48 * hdrCore;
     float a = clamp(core + glow, 0.0, 1.0) * baseAlpha * smoothstep(1.0, 0.92, r);
     if (a < 0.004) discard;
     outColor = vec4(col, a);
     return;
   }
 
-  // Mode 2: Soft radial additive glow orb (particles, muzzle bursts, plasma flares)
+  // Mode 2: Soft radial additive glow orb
   if (mode < 2.5) {
     float d = length(p);
     if (d > 1.0) discard;
     float halo = exp(-d * 3.5);
     float core = smoothstep(0.32, 0.0, d);
     vec3 hotCore = mix(accent, vec3(1.0), 0.38);
-    vec3 col = primary * halo * 1.18 + hotCore * core * 0.58;
+    vec3 col = primary * halo * 1.12 * hdrHalo + hotCore * core * 0.78 * hdrCore;
     float a = clamp(halo * 0.88 + core * 0.62, 0.0, 1.0) * baseAlpha * smoothstep(1.0, 0.70, d);
     if (a < 0.004) discard;
     outColor = vec4(col, a);
@@ -411,14 +788,12 @@ void main() {
     float halfSeg = max(0.0, 1.0 - (1.0 / aspect));
     float headMask = smoothstep(-0.98, 0.78, p.x);
 
-    // Narrow razor kinetic needle along axis
     vec2 q = vec2(max(abs(p.x) - halfSeg, 0.0), p.y * 1.55);
     float lanceDist = length(q);
     float needle = smoothstep(0.36, 0.04, lanceDist) * (0.45 + 0.55 * headMask);
     float spine = smoothstep(0.14, 0.0, lanceDist) * headMask;
     float sheath = exp(-lanceDist * 3.0) * (0.35 + 0.65 * headMask);
 
-    // Leading sonic bow shock + swept V-shaped Mach chevrons trailing behind tip
     float wakeX = 0.72 - p.x;
     float cone = wakeX - abs(p.y) * 1.18;
     float chev1 = exp(-abs(cone - 0.10) * 14.0) * smoothstep(0.0, 0.08, wakeX) * smoothstep(1.35, 0.15, wakeX);
@@ -426,16 +801,16 @@ void main() {
     float chevMask = (chev1 + chev2) * smoothstep(1.0, 0.65, abs(p.y));
 
     vec3 hotCore = mix(accent, vec3(1.0), 0.45);
-    vec3 col = primary * (sheath * 1.1 + needle * 0.75 + chevMask * 1.35) + hotCore * (spine * 0.92 + chev1 * 0.35);
+    vec3 col = primary * (sheath * 1.05 * hdrHalo + needle * 0.85 + chevMask * 1.35)
+             + hotCore * (spine * 1.12 + chev1 * 0.45) * hdrCore;
     float a = clamp(sheath * 0.8 + needle * 0.85 + chevMask * 0.9, 0.0, 1.0) * baseAlpha * smoothstep(1.0, 0.82, max(abs(p.x), abs(p.y)));
     if (a < 0.004) discard;
     outColor = vec4(col, a);
     return;
   }
 
-  // Mode 4: Explosive torpedo ordnance (pointed armored warhead + flickering thruster exhaust)
+  // Mode 4: Explosive torpedo ordnance
   if (mode < 4.5) {
-    // Front warhead body (p.x in [-0.05, 0.82])
     float wx = (p.x - 0.38) / 0.44;
     float noseTaper = clamp(1.0 - max(0.0, wx) * 0.78, 0.14, 1.0);
     float bodyDist = length(vec2(max(abs(wx) - 0.35, 0.0), p.y / (0.36 * noseTaper)));
@@ -443,19 +818,17 @@ void main() {
     float collar = exp(-abs(p.x - 0.26) * 16.0) * smoothstep(0.45, 0.05, abs(p.y));
     float noseBeacon = exp(-length(vec2((p.x - 0.62) * 2.2, p.y * 2.6)) * 4.5);
 
-    // Rear flickering rocket thruster plume (p.x < 0.08)
     float tailT = clamp((0.08 - p.x) / 1.05, 0.0, 1.0);
     float flicker = 0.82 + 0.18 * sin(u_time * 42.0 + phase * 13.0 + p.x * 14.0);
     float plumeHalfW = mix(0.26, 0.04, tailT) * (0.9 + 0.15 * flicker);
     float plumeMask = smoothstep(plumeHalfW * 2.2, 0.0, abs(p.y)) * (1.0 - tailT) * smoothstep(0.14, -0.04, p.x);
     float plumeCore = smoothstep(plumeHalfW * 0.9, 0.0, abs(p.y)) * pow(1.0 - tailT, 1.4) * smoothstep(0.10, -0.02, p.x);
 
-    // Outer faction aura enveloping ordnance + exhaust
     float aura = exp(-length(vec2(p.x * 0.85, p.y * 1.35)) * 2.8) * 0.72;
 
     vec3 hotExhaust = mix(accent, vec3(1.0), 0.35);
-    vec3 col = primary * (aura * 1.15 + warheadBody * 0.95 + collar * 1.1 + plumeMask * 0.55)
-             + hotExhaust * (plumeCore * 1.15 * flicker + noseBeacon * 0.95);
+    vec3 col = primary * (aura * 1.05 * hdrHalo + warheadBody * 0.95 + collar * 1.1 + plumeMask * 0.55)
+             + hotExhaust * (plumeCore * 1.12 * flicker + noseBeacon * 0.95) * hdrCore;
     float a = clamp(aura * 0.75 + warheadBody * 0.95 + plumeMask * 0.85 + noseBeacon * 0.8, 0.0, 1.0)
             * baseAlpha * smoothstep(1.0, 0.80, max(abs(p.x), abs(p.y)));
     if (a < 0.004) discard;
@@ -471,14 +844,14 @@ void main() {
     float orb = smoothstep(0.42, 0.06, r);
     float halo = exp(-r * 3.1);
 
-    // Animated jagged electric filaments
     float arc1 = sin(ang * 5.0 + u_time * 16.0 + phase * 6.2831 + sin(r * 14.0 - u_time * 24.0) * 1.4);
     float arc2 = cos(ang * 7.0 - u_time * 21.0 + phase * 11.0 + cos(r * 11.0) * 1.2);
     float bolts = pow(max(0.0, abs(arc1) * 0.6 + abs(arc2) * 0.4), 5.0) * smoothstep(0.96, 0.25, r) * smoothstep(0.08, 0.24, r);
     float empRing = exp(-abs(r - (0.68 + 0.08 * sin(u_time * 12.0 + phase * 6.0))) * 16.0) * (0.5 + 0.5 * sin(ang * 4.0 + u_time * 9.0));
 
     vec3 hotArc = mix(accent, vec3(1.0), 0.42);
-    vec3 col = primary * (halo * 1.15 + orb * 0.8 + empRing * 1.1) + hotArc * (bolts * 1.35 + smoothstep(0.2, 0.0, r) * 0.75);
+    vec3 col = primary * (halo * 1.05 * hdrHalo + orb * 0.8 + empRing * 1.1)
+             + hotArc * (bolts * 1.25 + smoothstep(0.2, 0.0, r) * 0.85) * hdrCore;
     float a = clamp(halo * 0.85 + orb * 0.8 + bolts * 0.9 + empRing * 0.7, 0.0, 1.0) * baseAlpha * smoothstep(1.0, 0.78, r);
     if (a < 0.004) discard;
     outColor = vec4(col, a);
@@ -494,7 +867,6 @@ void main() {
     float sn = sin(spin);
     vec2 rp = vec2(p.x * cs - p.y * sn, p.x * sn + p.y * cs);
 
-    // 6-fold hexagonal crystal SDF + star facets
     vec2 ap = abs(rp);
     float hexD = max(ap.x * 0.866025 + ap.y * 0.5, ap.y);
     float crystal = smoothstep(0.56, 0.14, hexD);
@@ -504,27 +876,29 @@ void main() {
     float factionHalo = exp(-r * 2.8);
 
     vec3 iceCore = mix(accent, vec3(1.0), 0.38);
-    vec3 col = primary * (factionHalo * 1.2 + facetRim * 0.85) + iceCore * (crystal * 0.72 + spikes * 0.95);
+    vec3 col = primary * (factionHalo * 1.08 * hdrHalo + facetRim * 0.95)
+             + iceCore * (crystal * 0.78 + spikes * 1.05) * mix(1.0, 1.75, isLin ? 1.0 : 0.0);
     float a = clamp(factionHalo * 0.82 + crystal * 0.85 + spikes * 0.75, 0.0, 1.0) * baseAlpha * smoothstep(1.0, 0.76, r);
     if (a < 0.004) discard;
     outColor = vec4(col, a);
     return;
   }
 
-  // Mode 7: Sabotage stealth phase-dart (hollow dark-core chevron + interference shimmer)
+  // Mode 7: Sabotage stealth phase-dart
   if (mode < 7.5) {
     float chevron = abs(p.y) - (0.68 - p.x) * 0.52;
     float edge = exp(-abs(chevron) * 13.0) * smoothstep(-0.85, 0.65, p.x) * smoothstep(0.88, 0.52, p.x);
     float shimmer = 0.7 + 0.3 * sin(p.x * 24.0 - u_time * 30.0 + phase * 6.0);
     float rimGlow = exp(-abs(chevron) * 4.5) * 0.55 * smoothstep(-0.95, 0.72, p.x);
-    vec3 col = primary * (rimGlow * 1.2 + edge * 1.1) * shimmer + accent * edge * 0.6;
+    vec3 col = primary * (rimGlow * 1.1 * hdrHalo + edge * 1.25) * shimmer
+             + accent * edge * 0.72 * mix(1.0, 1.8, isLin ? 1.0 : 0.0);
     float a = clamp((rimGlow + edge) * shimmer, 0.0, 1.0) * baseAlpha * smoothstep(1.0, 0.75, max(abs(p.x), abs(p.y)));
     if (a < 0.004) discard;
     outColor = vec4(col, a);
     return;
   }
 
-  // Mode 8: Continuous Capital / Flagship Beam (scrolling dual-helix harmonic plasma)
+  // Mode 8: Continuous Capital / Flagship Beam
   if (mode < 8.5) {
     float aspect = max(2.0, v_paramMode.x);
     float halfSeg = max(0.0, 1.0 - (1.0 / aspect));
@@ -546,42 +920,39 @@ void main() {
     float spine = smoothstep(0.16, 0.0, dist);
 
     vec3 hotCore = mix(accent, vec3(1.0), 0.42);
-    vec3 col = primary * (halo * 1.12 + body * 0.82) * pulse
-             + hotCore * (spine * 0.72 + (strand1 + strand2) * 0.52);
+    vec3 col = primary * (halo * 1.05 * hdrHalo + body * 0.85) * pulse
+             + hotCore * (spine * 1.05 + (strand1 + strand2) * 0.62) * hdrCore;
     float a = clamp(halo * 0.88 + body * 0.7 + (strand1 + strand2) * 0.4, 0.0, 1.0) * baseAlpha * smoothstep(1.0, 0.72, dist);
     if (a < 0.004) discard;
     outColor = vec4(col, a);
     return;
   }
 
-  // Mode 9: Volumetric Cryo Flak Cloud AOE (swirling frost vapor + crystalline hex lattice + faction containment rim)
+  // Mode 9: Volumetric Cryo Flak Cloud AOE
   if (mode < 9.5) {
     float r = length(p);
     if (r > 1.0) discard;
     float ang = atan(p.y, p.x);
     float t = u_time;
 
-    // Counter-rotating swirling cryogenic mist layers
     float swirlA = sin(ang * 3.0 + r * 5.5 - t * 1.6 + phase * 6.2831);
     float swirlB = cos(ang * 5.0 - r * 7.2 + t * 1.15 + phase * 3.7);
     float mist = 0.5 + 0.28 * swirlA + 0.22 * swirlB;
     float vaporBody = smoothstep(0.96, 0.12, r) * (0.34 + 0.48 * mist);
 
-    // Rotating 6-fold crystalline frost veins inside cloud
     float rotAng = ang + t * 0.35 + phase;
     float hexVeins = pow(max(0.0, abs(cos(rotAng * 3.0))), 8.0) * smoothstep(0.88, 0.22, r) * smoothstep(0.08, 0.28, r);
     float innerRing = exp(-abs(r - 0.52 - 0.04 * swirlA) * 18.0) * (0.45 + 0.55 * mist);
 
-    // Crisp faction-colored containment energy perimeter + rotating segmented arcs
     float rimDist = abs(r - 0.90);
     float rimCore = exp(-rimDist * 26.0);
     float rimHalo = exp(-rimDist * 9.0) * 0.55;
     float arcSegs = 0.58 + 0.42 * smoothstep(-0.15, 0.25, sin(ang * 6.0 - t * 1.4 + phase * 6.2831));
 
     vec3 frostCol = mix(accent, primary, 0.36);
-    vec3 col = frostCol * (vaporBody * 0.68 + hexVeins * 0.55 + innerRing * 0.42)
-             + primary * (rimCore * 1.25 * arcSegs + rimHalo * 0.85)
-             + mix(accent, vec3(1.0), 0.4) * hexVeins * 0.35;
+    vec3 col = frostCol * (vaporBody * 0.62 + hexVeins * 0.55 + innerRing * 0.42) * hdrHalo
+             + primary * (rimCore * 1.35 * arcSegs * mix(1.0, 1.55, isLin ? 1.0 : 0.0) + rimHalo * 0.8 * hdrHalo)
+             + mix(accent, vec3(1.0), 0.4) * hexVeins * 0.45;
     float a = clamp(vaporBody * 0.62 + innerRing * 0.4 + hexVeins * 0.4 + rimCore * 0.95 * arcSegs + rimHalo * 0.55, 0.0, 1.0)
             * baseAlpha * smoothstep(1.0, 0.94, r);
     if (a < 0.004) discard;
@@ -601,9 +972,9 @@ void main() {
   float outerHorizon = exp(-abs(r - 0.88) * 18.0) * (0.65 + 0.35 * sin(ang * 4.0 - t * 2.5 + phase * 6.0));
   float centerVoid = smoothstep(0.12, 0.22, r);
 
-  vec3 col = primary * (arms * 0.95 + outerHorizon * 1.25)
-           + accent * (arms * 0.55 + photonRing * 1.15)
-           + vec3(1.0) * photonRing * 0.28;
+  vec3 col = primary * (arms * 0.92 * hdrHalo + outerHorizon * 1.25)
+           + accent * (arms * 0.55 * hdrHalo + photonRing * 1.25 * hdrCore)
+           + vec3(1.0) * photonRing * 0.36 * hdrCore;
   float a = clamp((arms * 0.72 + photonRing * 0.9 + outerHorizon * 0.95) * centerVoid + photonRing * 0.5, 0.0, 1.0)
           * baseAlpha * smoothstep(1.0, 0.92, r);
   if (a < 0.004) discard;
@@ -611,33 +982,68 @@ void main() {
 }
 `;
 
-// --- POST-PROCESSING SHADERS (DUAL-KAWASE HDR BLOOM + GRAVITATIONAL LENSING & SHOCKWAVE DISTORTION) ---
+// --- POST-PROCESSING SHADERS (13-TAP KARIS HDR BLOOM + DUAL-KAWASE + AGX + FXAA 3.11 + DITHER) ---
 
 export const BLOOM_PREFILTER_FS = `#version 300 es
-precision mediump float;
+precision highp float;
 
 in vec2 v_uv;
 out vec4 outColor;
 
 uniform sampler2D u_tex;
 uniform vec2 u_halfPixel;
+uniform float u_bloomThreshold;
+uniform float u_bloomKnee;
+
+vec3 softThreshold(vec3 c) {
+  c = min(max(c, vec3(0.0)), vec3(14.0));
+  float brightness = max(c.r, max(c.g, c.b));
+  float knee = max(u_bloomKnee, 0.0001);
+  float soft = clamp(brightness - u_bloomThreshold + knee, 0.0, 2.0 * knee);
+  soft = (soft * soft) / (4.0 * knee);
+  float contrib = max(soft, brightness - u_bloomThreshold) / max(brightness, 0.0001);
+  return c * max(0.0, contrib);
+}
+
+float karisWeight(vec3 c) {
+  float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  return 1.0 / (1.0 + luma);
+}
 
 void main() {
-  // 4-tap Kawase downsample + soft luminance knee threshold so only luminous energy blooms
-  vec3 c = texture(u_tex, v_uv - u_halfPixel).rgb
-         + texture(u_tex, v_uv + u_halfPixel).rgb
-         + texture(u_tex, v_uv + vec2(u_halfPixel.x, -u_halfPixel.y)).rgb
-         + texture(u_tex, v_uv + vec2(-u_halfPixel.x, u_halfPixel.y)).rgb;
-  c *= 0.25;
+  vec2 t = u_halfPixel * 2.0;
 
-  float brightness = max(c.r, max(c.g, c.b));
-  float threshold = 0.62;
-  float knee = 0.28;
-  float soft = clamp(brightness - threshold + knee, 0.0, 2.0 * knee);
-  soft = (soft * soft) / (4.0 * knee + 0.0001);
-  float contrib = max(soft, brightness - threshold) / max(brightness, 0.0001);
+  vec3 a = texture(u_tex, v_uv + vec2(-2.0 * t.x,  2.0 * t.y)).rgb;
+  vec3 b = texture(u_tex, v_uv + vec2( 0.0,        2.0 * t.y)).rgb;
+  vec3 c = texture(u_tex, v_uv + vec2( 2.0 * t.x,  2.0 * t.y)).rgb;
 
-  outColor = vec4(c * max(0.0, contrib), 1.0);
+  vec3 d = texture(u_tex, v_uv + vec2(-2.0 * t.x,  0.0)).rgb;
+  vec3 e = texture(u_tex, v_uv).rgb;
+  vec3 f = texture(u_tex, v_uv + vec2( 2.0 * t.x,  0.0)).rgb;
+
+  vec3 g = texture(u_tex, v_uv + vec2(-2.0 * t.x, -2.0 * t.y)).rgb;
+  vec3 h = texture(u_tex, v_uv + vec2( 0.0,       -2.0 * t.y)).rgb;
+  vec3 i = texture(u_tex, v_uv + vec2( 2.0 * t.x, -2.0 * t.y)).rgb;
+
+  vec3 j = texture(u_tex, v_uv + vec2(-t.x,  t.y)).rgb;
+  vec3 k = texture(u_tex, v_uv + vec2( t.x,  t.y)).rgb;
+  vec3 l = texture(u_tex, v_uv + vec2(-t.x, -t.y)).rgb;
+  vec3 m = texture(u_tex, v_uv + vec2( t.x, -t.y)).rgb;
+
+  vec3 g0 = softThreshold((j + k + l + m) * 0.25);
+  vec3 g1 = softThreshold((a + b + d + e) * 0.25);
+  vec3 g2 = softThreshold((b + c + e + f) * 0.25);
+  vec3 g3 = softThreshold((d + e + g + h) * 0.25);
+  vec3 g4 = softThreshold((e + f + h + i) * 0.25);
+
+  float w0 = karisWeight(g0) * 0.5;
+  float w1 = karisWeight(g1) * 0.125;
+  float w2 = karisWeight(g2) * 0.125;
+  float w3 = karisWeight(g3) * 0.125;
+  float w4 = karisWeight(g4) * 0.125;
+
+  vec3 result = (g0 * w0 + g1 * w1 + g2 * w2 + g3 * w3 + g4 * w4) / max(w0 + w1 + w2 + w3 + w4, 0.0001);
+  outColor = vec4(result, 1.0);
 }
 `;
 
@@ -670,7 +1076,6 @@ uniform sampler2D u_tex;
 uniform vec2 u_halfPixel;
 
 void main() {
-  // 8-tap Dual-Kawase tent upsample for wide, silky halo with zero boxy artifacts
   vec3 sum = texture(u_tex, v_uv + vec2(-u_halfPixel.x * 2.0, 0.0)).rgb;
   sum += texture(u_tex, v_uv + vec2(u_halfPixel.x * 2.0, 0.0)).rgb;
   sum += texture(u_tex, v_uv + vec2(0.0, -u_halfPixel.y * 2.0)).rgb;
@@ -692,19 +1097,103 @@ out vec4 outColor;
 uniform sampler2D u_sceneTex;
 uniform sampler2D u_bloomTex;
 uniform float u_bloomIntensity;
-uniform float u_aspect; // viewWidth / viewHeight
+uniform float u_aspect;     // viewWidth / viewHeight
+uniform vec2 u_texelSize;   // 1.0 / pixelW, 1.0 / pixelH
+uniform float u_fxaaEnabled;
 
 uniform int u_distortCount;
 uniform vec4 u_distortPosRad[8]; // x: u, y: v, z: radiusU (in aspect-corrected space), w: unused
 uniform vec4 u_distortParams[8]; // x: strength, y: mode (0=rift lensing, 1=explosion shockwave), z: progress
 
-vec3 softFilmicToneMap(vec3 c) {
-  // Preserves crisp 1:1 midtones while softly rolling off intense HDR additive overlap to white-hot
-  vec3 x = max(vec3(0.0), c);
-  vec3 aces = (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14);
-  float peak = max(x.r, max(x.g, x.b));
-  float blend = smoothstep(0.75, 1.45, peak);
-  return mix(x, aces, blend);
+float fxaaLuma(vec3 rgb) {
+  vec3 c = max(rgb, vec3(0.0));
+  vec3 mapped = sqrt(c / (c + vec3(1.0)));
+  return dot(mapped, vec3(0.299, 0.587, 0.114));
+}
+
+vec3 sampleSceneFXAA(sampler2D tex, vec2 uv, vec2 rcpFrame) {
+  vec3 rgbM = texture(tex, uv).rgb;
+  vec3 rgbNW = texture(tex, uv + vec2(-1.0, -1.0) * rcpFrame).rgb;
+  vec3 rgbNE = texture(tex, uv + vec2( 1.0, -1.0) * rcpFrame).rgb;
+  vec3 rgbSW = texture(tex, uv + vec2(-1.0,  1.0) * rcpFrame).rgb;
+  vec3 rgbSE = texture(tex, uv + vec2( 1.0,  1.0) * rcpFrame).rgb;
+
+  float lumaM  = fxaaLuma(rgbM);
+  float lumaNW = fxaaLuma(rgbNW);
+  float lumaNE = fxaaLuma(rgbNE);
+  float lumaSW = fxaaLuma(rgbSW);
+  float lumaSE = fxaaLuma(rgbSE);
+
+  float lumaMin = min(lumaM, min(min(lumaNW, lumaNE), min(lumaSW, lumaSE)));
+  float lumaMax = max(lumaM, max(max(lumaNW, lumaNE), max(lumaSW, lumaSE)));
+  float lumaRange = lumaMax - lumaMin;
+
+  if (lumaRange < max(0.0312, lumaMax * 0.125)) {
+    return rgbM;
+  }
+
+  vec2 dir;
+  dir.x = -((lumaNW + lumaNE) - (lumaSW + lumaSE));
+  dir.y =  ((lumaNW + lumaSW) - (lumaNE + lumaSE));
+
+  float dirReduce = max((lumaNW + lumaNE + lumaSW + lumaSE) * 0.03125, 0.0078125);
+  float rcpDirMin = 1.0 / (min(abs(dir.x), abs(dir.y)) + dirReduce);
+  dir = clamp(dir * rcpDirMin, vec2(-6.0), vec2(6.0)) * rcpFrame;
+
+  vec3 rgbA = 0.5 * (
+    texture(tex, uv + dir * (1.0 / 3.0 - 0.5)).rgb +
+    texture(tex, uv + dir * (2.0 / 3.0 - 0.5)).rgb
+  );
+  vec3 rgbB = rgbA * 0.5 + 0.25 * (
+    texture(tex, uv + dir * -0.5).rgb +
+    texture(tex, uv + dir *  0.5).rgb
+  );
+
+  float lumaB = fxaaLuma(rgbB);
+  return (lumaB < lumaMin || lumaB > lumaMax) ? rgbA : rgbB;
+}
+
+vec3 agxDefaultContrastApprox(vec3 x) {
+  vec3 x2 = x * x;
+  vec3 x4 = x2 * x2;
+  return + 15.5     * x4 * x2
+         - 40.14    * x4 * x
+         + 31.96    * x4
+         - 6.868    * x2 * x
+         + 0.4298   * x2
+         + 0.1191   * x
+         - 0.00232;
+}
+
+vec3 agxToneMapToSRGB(vec3 val) {
+  const mat3 agx_mat = mat3(
+    0.842479062253094,  0.0423282422610123, 0.0423756549057051,
+    0.0784335999999992, 0.878468636469772,  0.0784336,
+    0.0792237451477643, 0.0791661274605434, 0.879142973793104
+  );
+  const mat3 agx_mat_inv = mat3(
+     1.19687900512017,   -0.0528968517574562, -0.0529716355144438,
+    -0.0980208811401368,  1.15190312990417,   -0.0980434501171241,
+    -0.0990297440797205, -0.0989611768448433,  1.15107367264116
+  );
+
+  const float minEv = -12.47393;
+  const float maxEv = 4.026069;
+
+  vec3 v = agx_mat * max(val, vec3(0.0));
+  v = clamp(log2(max(v, vec3(1e-10))), minEv, maxEv);
+  v = (v - minEv) / (maxEv - minEv);
+  v = agxDefaultContrastApprox(v);
+
+  float luma = dot(v, vec3(0.2126, 0.7152, 0.0722));
+  v = pow(max(v, vec3(0.0)), vec3(1.10));
+  v = vec3(luma) + 1.12 * (v - vec3(luma));
+
+  return clamp(agx_mat_inv * v, 0.0, 1.0);
+}
+
+float interleavedGradientNoise(vec2 fragCoord) {
+  return fract(52.9829189 * fract(dot(fragCoord, vec2(0.06711056, 0.00583715))));
 }
 
 void main() {
@@ -728,18 +1217,15 @@ void main() {
     float normD = dist / rad;
 
     if (pm.y < 0.5) {
-      // Mode 0: Singularity Rift Gravitational Lensing (bends light around event horizon + cyan photon ring)
       float falloff = (1.0 - normD);
       float lens = falloff * falloff * pm.x;
-      // Pull/twist UVs around the singularity core
       vec2 tang = vec2(-dir.y, dir.x);
       vec2 disp = (-dir * lens * 1.15 + tang * lens * 0.25);
       totalOffset += vec2(disp.x / u_aspect, disp.y);
 
       float einsteinRing = exp(-abs(normD - 0.34) * 18.0) * falloff;
-      lensingGlow += vec3(0.28, 0.78, 1.0) * einsteinRing * 0.32;
+      lensingGlow += vec3(0.07, 0.56, 1.0) * einsteinRing * 0.42;
     } else {
-      // Mode 1: Expanding Explosion Shockwave Ripple (translucent blast wave + subtle edge dispersion)
       float wavePos = max(0.05, pm.z * 0.92);
       float band = abs(normD - wavePos);
       float wave = exp(-band * band * 115.0) * (1.0 - normD * 0.5);
@@ -758,24 +1244,29 @@ void main() {
     float g = texture(u_sceneTex, warpedUv).g;
     float b = texture(u_sceneTex, clamp(warpedUv - cShift, vec2(0.001), vec2(0.999))).b;
     sceneCol = vec3(r, g, b);
+  } else if (u_fxaaEnabled > 0.5) {
+    sceneCol = sampleSceneFXAA(u_sceneTex, warpedUv, u_texelSize);
   } else {
     sceneCol = texture(u_sceneTex, warpedUv).rgb;
   }
 
-  vec3 color = sceneCol + lensingGlow;
+  vec3 color = max(sceneCol, vec3(0.0)) + lensingGlow;
   if (u_bloomIntensity > 0.005) {
-    vec3 bloom = texture(u_bloomTex, warpedUv).rgb;
+    vec3 bloom = max(texture(u_bloomTex, warpedUv).rgb, vec3(0.0));
     color += bloom * u_bloomIntensity;
   }
 
-  color = softFilmicToneMap(color);
-
-  // Very subtle deep-space framing vignette
   vec2 vig = v_uv * 2.0 - 1.0;
-  float vigMask = 1.0 - dot(vig, vig) * 0.07;
-  color *= clamp(vigMask, 0.84, 1.0);
+  float vigMask = 1.0 - dot(vig, vig) * 0.09;
+  color *= clamp(vigMask, 0.80, 1.0);
 
-  outColor = vec4(color, 1.0);
+  vec3 srgb = agxToneMapToSRGB(color);
+
+  float n1 = interleavedGradientNoise(gl_FragCoord.xy);
+  float n2 = interleavedGradientNoise(gl_FragCoord.xy + vec2(17.0, 31.0));
+  float triNoise = (n1 + n2 - 1.0) / 255.0;
+  srgb = clamp(srgb + vec3(triNoise), 0.0, 1.0);
+
+  outColor = vec4(srgb, 1.0);
 }
 `;
-

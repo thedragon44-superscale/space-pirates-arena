@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"space-pirates-arena-server/internal/models"
 )
@@ -30,19 +31,27 @@ type SPAConfigCache struct {
 	Resources    map[string]models.SPAResource   // key: resource_key
 	AIPresets    []models.SPAAIPreset            // enabled presets only
 	AllAIPresets []models.SPAAIPreset            // all presets including disabled (for Admin)
-	GameModes    []models.SPAGameMode            // enabled game modes only
-	AllGameModes []models.SPAGameMode            // all game modes including disabled (for Admin)
+	GameModes         []models.SPAGameMode                   // enabled game modes only
+	AllGameModes      []models.SPAGameMode                   // all game modes including disabled (for Admin)
+	Cosmetics         []models.SPACosmeticItem               // active cosmetic catalog items
+	CosmeticsByWireID map[uint16]models.SPACosmeticItem      // O(1) lookup by FlatBuffers uint16 wire_id
+	CosmeticsBySlug   map[string]models.SPACosmeticItem      // O(1) lookup by slug
+	PlayerCosmetics   map[int]*models.SPAPlayerCosmeticsSnapshot // cached player entitlements & loadouts
 }
 
 var SPACache = &SPAConfigCache{
-	AllRulesets:  make([]models.SPARuleset, 0),
-	Units:        make(map[string]models.SPAUnitConfig),
-	AllUnits:     make(map[string]models.SPAUnitConfig),
-	Resources:    make(map[string]models.SPAResource),
-	AIPresets:    make([]models.SPAAIPreset, 0),
-	AllAIPresets: make([]models.SPAAIPreset, 0),
-	GameModes:    models.DefaultSPAGameModes(),
-	AllGameModes: models.DefaultSPAGameModes(),
+	AllRulesets:       make([]models.SPARuleset, 0),
+	Units:             make(map[string]models.SPAUnitConfig),
+	AllUnits:          make(map[string]models.SPAUnitConfig),
+	Resources:         make(map[string]models.SPAResource),
+	AIPresets:         make([]models.SPAAIPreset, 0),
+	AllAIPresets:      make([]models.SPAAIPreset, 0),
+	GameModes:         models.DefaultSPAGameModes(),
+	AllGameModes:      models.DefaultSPAGameModes(),
+	Cosmetics:         make([]models.SPACosmeticItem, 0),
+	CosmeticsByWireID: make(map[uint16]models.SPACosmeticItem),
+	CosmeticsBySlug:   make(map[string]models.SPACosmeticItem),
+	PlayerCosmetics:   make(map[int]*models.SPAPlayerCosmeticsSnapshot),
 }
 
 func scanSPARulesetRow(scan func(dest ...interface{}) error) (models.SPARuleset, error) {
@@ -343,6 +352,14 @@ func LoadSPAConfigCache() error {
 		gameModes = models.DefaultSPAGameModes()
 	}
 
+	cosmetics, cosByWire, cosBySlug, cosErr := querySPACosmeticsCatalog()
+	if cosErr != nil {
+		log.Printf("⚠️ Cosmetics catalog skipped during SPACache load (run migration 027 if missing): %v", cosErr)
+		cosmetics = make([]models.SPACosmeticItem, 0)
+		cosByWire = make(map[uint16]models.SPACosmeticItem)
+		cosBySlug = make(map[string]models.SPACosmeticItem)
+	}
+
 	SPACache.Mu.Lock()
 	SPACache.Loaded = true
 	SPACache.Ruleset = rs
@@ -354,10 +371,16 @@ func LoadSPAConfigCache() error {
 	SPACache.AllAIPresets = allPresets
 	SPACache.GameModes = gameModes
 	SPACache.AllGameModes = allGameModes
+	SPACache.Cosmetics = cosmetics
+	SPACache.CosmeticsByWireID = cosByWire
+	SPACache.CosmeticsBySlug = cosBySlug
+	if SPACache.PlayerCosmetics == nil {
+		SPACache.PlayerCosmetics = make(map[int]*models.SPAPlayerCosmeticsSnapshot)
+	}
 	SPACache.Mu.Unlock()
 
-	log.Printf("⚔️ Loaded Space Pirate's Arena config cache: ruleset=%q (%d profiles, %d/%d RES, cap=%d), %d/%d units enabled, %d resources, %d/%d presets",
-		rs.Name, len(allRulesets), rs.StartingResource, rs.MaxResourceMeter, rs.MaxActiveUnitsPerSeat, len(units), len(allUnits), len(resources), len(presets), len(allPresets))
+	log.Printf("⚔️ Loaded Space Pirate's Arena config cache: ruleset=%q (%d profiles, %d/%d RES, cap=%d), %d/%d units enabled, %d resources, %d/%d presets, %d cosmetics",
+		rs.Name, len(allRulesets), rs.StartingResource, rs.MaxResourceMeter, rs.MaxActiveUnitsPerSeat, len(units), len(allUnits), len(resources), len(presets), len(allPresets), len(cosmetics))
 	return nil
 }
 
@@ -1623,4 +1646,342 @@ func DeleteSPAGameMode(modeKey string) error {
 		return err
 	}
 	return LoadSPAConfigCache()
+}
+
+// ============================================================================
+// Cosmetics Catalog, Entitlements & Loadout Cache (Migration 027)
+// ============================================================================
+
+const DefaultCosmeticLoadoutUnitKey = "__global__"
+
+func querySPACosmeticsCatalog() (
+	[]models.SPACosmeticItem,
+	map[uint16]models.SPACosmeticItem,
+	map[string]models.SPACosmeticItem,
+	error,
+) {
+	if Conn == nil {
+		return nil, nil, nil, errors.New("database connection is nil")
+	}
+
+	rows, err := Conn.Query(`
+		SELECT
+			id, slug, wire_id, category, display_name, description, rarity, unit_type,
+			price_cents, primary_hex, secondary_hex, emissive_hex, trail_hex, shield_hex,
+			glb_asset_url, is_active, sort_order, updated_at
+		FROM sp_cosmetic_items
+		WHERE is_active = TRUE
+		ORDER BY sort_order ASC, id ASC
+	`)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	defer rows.Close()
+
+	list := make([]models.SPACosmeticItem, 0, 16)
+	byWire := make(map[uint16]models.SPACosmeticItem, 16)
+	bySlug := make(map[string]models.SPACosmeticItem, 16)
+
+	for rows.Next() {
+		var item models.SPACosmeticItem
+		var wireID int16
+		if scanErr := rows.Scan(
+			&item.ID, &item.Slug, &wireID, &item.Category, &item.DisplayName,
+			&item.Description, &item.Rarity, &item.UnitType,
+			&item.PriceCents, &item.PrimaryHex, &item.SecondaryHex,
+			&item.EmissiveHex, &item.TrailHex, &item.ShieldHex,
+			&item.GlbAssetURL, &item.IsActive, &item.SortOrder, &item.UpdatedAt,
+		); scanErr != nil {
+			return nil, nil, nil, fmt.Errorf("scan sp_cosmetic_items: %w", scanErr)
+		}
+		if wireID <= 0 {
+			continue
+		}
+		item.WireID = uint16(wireID)
+		list = append(list, item)
+		byWire[item.WireID] = item
+		bySlug[item.Slug] = item
+	}
+	return list, byWire, bySlug, rows.Err()
+}
+
+// ReloadSPACosmeticsCache refreshes active cosmetic catalog definitions in SPACache.
+func ReloadSPACosmeticsCache() error {
+	list, byWire, bySlug, err := querySPACosmeticsCatalog()
+	if err != nil {
+		return err
+	}
+	SPACache.Mu.Lock()
+	SPACache.Cosmetics = list
+	SPACache.CosmeticsByWireID = byWire
+	SPACache.CosmeticsBySlug = bySlug
+	SPACache.Mu.Unlock()
+	return nil
+}
+
+// GetSPACosmeticsCatalog returns a copy of all active cosmetics from SPACache (zero SQL).
+func GetSPACosmeticsCatalog() []models.SPACosmeticItem {
+	SPACache.Mu.RLock()
+	defer SPACache.Mu.RUnlock()
+	out := make([]models.SPACosmeticItem, len(SPACache.Cosmetics))
+	copy(out, SPACache.Cosmetics)
+	return out
+}
+
+// GetSPACosmeticByWireID resolves a cosmetic item by its uint16 wire ID in O(1) from SPACache.
+func GetSPACosmeticByWireID(wireID uint16) (models.SPACosmeticItem, bool) {
+	if wireID == 0 {
+		return models.SPACosmeticItem{}, false
+	}
+	SPACache.Mu.RLock()
+	defer SPACache.Mu.RUnlock()
+	item, ok := SPACache.CosmeticsByWireID[wireID]
+	return item, ok
+}
+
+// InvalidatePlayerCosmetics evicts a player's cached entitlements & loadouts from SPACache.
+func InvalidatePlayerCosmetics(playerID int) {
+	if playerID <= 0 {
+		return
+	}
+	SPACache.Mu.Lock()
+	delete(SPACache.PlayerCosmetics, playerID)
+	SPACache.Mu.Unlock()
+}
+
+// InvalidateAllPlayerCosmetics clears all cached per-player cosmetic snapshots.
+func InvalidateAllPlayerCosmetics() {
+	SPACache.Mu.Lock()
+	SPACache.PlayerCosmetics = make(map[int]*models.SPAPlayerCosmeticsSnapshot)
+	SPACache.Mu.Unlock()
+}
+
+// WarmPlayerCosmeticsCache loads a player's cosmetic entitlements & equipped loadouts from PostgreSQL
+// into SPACache. Call on seat join / HTTP loadout fetch (never inside the 60Hz tick).
+func WarmPlayerCosmeticsCache(playerID int) (*models.SPAPlayerCosmeticsSnapshot, error) {
+	if playerID <= 0 {
+		return nil, errors.New("invalid playerID")
+	}
+	if Conn == nil {
+		return nil, errors.New("database connection is nil")
+	}
+
+	snap := &models.SPAPlayerCosmeticsSnapshot{
+		PlayerID:       playerID,
+		OwnedWireIDs:   make(map[uint16]bool),
+		LoadoutsByUnit: make(map[string]models.SPACosmeticLoadout),
+		LoadedAt:       time.Now().UTC(),
+	}
+
+	entRows, err := Conn.Query(`
+		SELECT c.wire_id
+		FROM sp_player_cosmetic_entitlements e
+		INNER JOIN sp_cosmetic_items c ON c.id = e.cosmetic_id
+		WHERE e.player_id = $1 AND c.is_active = TRUE
+	`, playerID)
+	if err != nil {
+		return nil, fmt.Errorf("load player cosmetic entitlements: %w", err)
+	}
+	defer entRows.Close()
+	for entRows.Next() {
+		var wireID int16
+		if scanErr := entRows.Scan(&wireID); scanErr != nil {
+			return nil, fmt.Errorf("scan player cosmetic entitlement: %w", scanErr)
+		}
+		if wireID > 0 {
+			snap.OwnedWireIDs[uint16(wireID)] = true
+		}
+	}
+	if err := entRows.Err(); err != nil {
+		return nil, err
+	}
+
+	loadoutRows, err := Conn.Query(`
+		SELECT unit_type, skin_wire_id, livery_wire_id, trail_wire_id, shield_wire_id
+		FROM sp_player_cosmetic_loadouts
+		WHERE player_id = $1
+	`, playerID)
+	if err != nil {
+		return nil, fmt.Errorf("load player cosmetic loadouts: %w", err)
+	}
+	defer loadoutRows.Close()
+	for loadoutRows.Next() {
+		var unitType string
+		var skinID, liveryID, trailID, shieldID int16
+		if scanErr := loadoutRows.Scan(&unitType, &skinID, &liveryID, &trailID, &shieldID); scanErr != nil {
+			return nil, fmt.Errorf("scan player cosmetic loadout: %w", scanErr)
+		}
+		lo := models.SPACosmeticLoadout{}
+		if skinID > 0 && snap.OwnedWireIDs[uint16(skinID)] {
+			lo.SkinWireID = uint16(skinID)
+		}
+		if liveryID > 0 && snap.OwnedWireIDs[uint16(liveryID)] {
+			lo.LiveryWireID = uint16(liveryID)
+		}
+		if trailID > 0 && snap.OwnedWireIDs[uint16(trailID)] {
+			lo.TrailWireID = uint16(trailID)
+		}
+		if shieldID > 0 && snap.OwnedWireIDs[uint16(shieldID)] {
+			lo.ShieldWireID = uint16(shieldID)
+		}
+		snap.LoadoutsByUnit[unitType] = lo
+	}
+	if err := loadoutRows.Err(); err != nil {
+		return nil, err
+	}
+
+	SPACache.Mu.Lock()
+	if SPACache.PlayerCosmetics == nil {
+		SPACache.PlayerCosmetics = make(map[int]*models.SPAPlayerCosmeticsSnapshot)
+	}
+	SPACache.PlayerCosmetics[playerID] = snap
+	SPACache.Mu.Unlock()
+
+	return snap, nil
+}
+
+// PlayerHasCosmeticWireID performs an O(1) in-memory entitlement check against SPACache.
+func PlayerHasCosmeticWireID(playerID int, wireID uint16) bool {
+	if wireID == 0 {
+		return true
+	}
+	if playerID <= 0 {
+		return false
+	}
+	SPACache.Mu.RLock()
+	defer SPACache.Mu.RUnlock()
+	snap := SPACache.PlayerCosmetics[playerID]
+	if snap == nil {
+		return false
+	}
+	return snap.OwnedWireIDs[wireID]
+}
+
+// ResolvePlayerCosmeticLoadout resolves a player's equipped uint16 loadout for a specific unitType
+// (overlaying per-unit slots over '__global__' fleet defaults) strictly from in-memory SPACache.
+// Safe to call inside the 60Hz tick loop (zero SQL).
+func ResolvePlayerCosmeticLoadout(playerID int, unitType string) models.SPACosmeticLoadout {
+	if playerID <= 0 {
+		return models.SPACosmeticLoadout{}
+	}
+	SPACache.Mu.RLock()
+	defer SPACache.Mu.RUnlock()
+	snap := SPACache.PlayerCosmetics[playerID]
+	if snap == nil {
+		return models.SPACosmeticLoadout{}
+	}
+
+	resolved := snap.LoadoutsByUnit[DefaultCosmeticLoadoutUnitKey]
+	if unitType != "" && unitType != DefaultCosmeticLoadoutUnitKey {
+		if perUnit, ok := snap.LoadoutsByUnit[unitType]; ok {
+			if perUnit.SkinWireID != 0 {
+				resolved.SkinWireID = perUnit.SkinWireID
+			}
+			if perUnit.LiveryWireID != 0 {
+				resolved.LiveryWireID = perUnit.LiveryWireID
+			}
+			if perUnit.TrailWireID != 0 {
+				resolved.TrailWireID = perUnit.TrailWireID
+			}
+			if perUnit.ShieldWireID != 0 {
+				resolved.ShieldWireID = perUnit.ShieldWireID
+			}
+		}
+	}
+	return resolved
+}
+
+// GrantPlayerCosmeticEntitlement records an owned cosmetic unlock (BIGINT cents) and invalidates cache.
+func GrantPlayerCosmeticEntitlement(playerID int, cosmeticID int, priceCents int64, source string) error {
+	if Conn == nil {
+		return errors.New("database connection is nil")
+	}
+	if playerID <= 0 || cosmeticID <= 0 {
+		return errors.New("invalid playerID or cosmeticID")
+	}
+	if priceCents < 0 {
+		return errors.New("priceCents cannot be negative")
+	}
+	src := strings.TrimSpace(source)
+	if src == "" {
+		src = "store"
+	}
+	_, err := Conn.Exec(`
+		INSERT INTO sp_player_cosmetic_entitlements (player_id, cosmetic_id, purchase_price_cents, source, acquired_at)
+		VALUES ($1, $2, $3, $4, NOW())
+		ON CONFLICT (player_id, cosmetic_id) DO NOTHING
+	`, playerID, cosmeticID, priceCents, src)
+	if err != nil {
+		return err
+	}
+	InvalidatePlayerCosmetics(playerID)
+	return nil
+}
+
+// UpsertPlayerCosmeticLoadout validates ownership of every non-zero wire ID and persists the loadout.
+func UpsertPlayerCosmeticLoadout(playerID int, unitType string, loadout models.SPACosmeticLoadout) error {
+	if Conn == nil {
+		return errors.New("database connection is nil")
+	}
+	if playerID <= 0 {
+		return errors.New("invalid playerID")
+	}
+	targetUnit := strings.TrimSpace(unitType)
+	if targetUnit == "" {
+		targetUnit = DefaultCosmeticLoadoutUnitKey
+	}
+
+	snap, err := WarmPlayerCosmeticsCache(playerID)
+	if err != nil {
+		return err
+	}
+
+	slots := []struct {
+		wireID   uint16
+		category string
+	}{
+		{loadout.SkinWireID, "skin"},
+		{loadout.LiveryWireID, "livery"},
+		{loadout.TrailWireID, "trail"},
+		{loadout.ShieldWireID, "shield"},
+	}
+
+	SPACache.Mu.RLock()
+	for _, s := range slots {
+		if s.wireID == 0 {
+			continue
+		}
+		if !snap.OwnedWireIDs[s.wireID] {
+			SPACache.Mu.RUnlock()
+			return fmt.Errorf("player %d does not own cosmetic wire_id %d", playerID, s.wireID)
+		}
+		item, ok := SPACache.CosmeticsByWireID[s.wireID]
+		if !ok || item.Category != s.category {
+			SPACache.Mu.RUnlock()
+			return fmt.Errorf("cosmetic wire_id %d is not a valid %s", s.wireID, s.category)
+		}
+		if item.UnitType != "" && targetUnit != DefaultCosmeticLoadoutUnitKey && item.UnitType != targetUnit {
+			SPACache.Mu.RUnlock()
+			return fmt.Errorf("cosmetic wire_id %d is restricted to unit_type %q", s.wireID, item.UnitType)
+		}
+	}
+	SPACache.Mu.RUnlock()
+
+	_, err = Conn.Exec(`
+		INSERT INTO sp_player_cosmetic_loadouts (
+			player_id, unit_type, skin_wire_id, livery_wire_id, trail_wire_id, shield_wire_id, updated_at
+		) VALUES ($1, $2, $3, $4, $5, $6, NOW())
+		ON CONFLICT (player_id, unit_type)
+		DO UPDATE SET
+			skin_wire_id = EXCLUDED.skin_wire_id,
+			livery_wire_id = EXCLUDED.livery_wire_id,
+			trail_wire_id = EXCLUDED.trail_wire_id,
+			shield_wire_id = EXCLUDED.shield_wire_id,
+			updated_at = NOW()
+	`, playerID, targetUnit, int16(loadout.SkinWireID), int16(loadout.LiveryWireID), int16(loadout.TrailWireID), int16(loadout.ShieldWireID))
+	if err != nil {
+		return err
+	}
+	InvalidatePlayerCosmetics(playerID)
+	return nil
 }

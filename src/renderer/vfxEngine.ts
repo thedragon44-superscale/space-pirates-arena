@@ -11,6 +11,7 @@ import { GlowColor, getGlowSprite } from './vfxSprites';
 const MAX_PARTICLES = 1200;
 const MAX_RINGS = 64;
 const MAX_SHIELD_ARCS = 48;
+const MAX_CAP_KILLS = 12;
 
 const COLOR_LIST: readonly GlowColor[] = [
   'cyan',
@@ -67,6 +68,7 @@ interface TrackedUnit {
   shieldRatio: number;
   lastMuzzleMs: number;
   lastRcsMs: number;
+  lastBreachMs: number;
   lastSeenFrame: number;
 }
 
@@ -138,6 +140,20 @@ export class VfxEngine {
   private sMaxLife = new Float32Array(MAX_SHIELD_ARCS);
   private sCursor = 0;
 
+  // Flat typed-array multi-stage capital destruction sequence pool (zero GC)
+  private cActive = new Uint8Array(MAX_CAP_KILLS);
+  private cX = new Float32Array(MAX_CAP_KILLS);
+  private cY = new Float32Array(MAX_CAP_KILLS);
+  private cVx = new Float32Array(MAX_CAP_KILLS);
+  private cVy = new Float32Array(MAX_CAP_KILLS);
+  private cSize = new Float32Array(MAX_CAP_KILLS);
+  private cTimer = new Float32Array(MAX_CAP_KILLS);
+  private cStage = new Uint8Array(MAX_CAP_KILLS);
+  private cPrimary = new Uint8Array(MAX_CAP_KILLS);
+  private cAccent = new Uint8Array(MAX_CAP_KILLS);
+  private cDensity = new Float32Array(MAX_CAP_KILLS);
+  private cCursor = 0;
+
   // Proximity-weighted damped camera micro-shake state
   private shakeTrauma = 0;
   private shakeX = 0;
@@ -157,6 +173,7 @@ export class VfxEngine {
     this.pActive.fill(0);
     this.rActive.fill(0);
     this.sActive.fill(0);
+    this.cActive.fill(0);
     this.shakeTrauma = 0;
     this.shakeX = 0;
     this.shakeY = 0;
@@ -218,10 +235,134 @@ export class VfxEngine {
     this.rColor[idx] = COLOR_INDEX[color];
   }
 
+  private spawnBreachSpark(u: RenderUnit, hpRatio: number): void {
+    const rad = u.size * (0.14 + Math.random() * 0.24);
+    const ang = Math.random() * Math.PI * 2;
+    const px = u.x + Math.cos(ang) * rad;
+    const py = u.y + Math.sin(ang) * rad;
+    const spd = 38 + Math.random() * 68;
+    const severity = Math.max(0.35, 1 - hpRatio / 0.25);
+
+    this.spawnParticle(
+      px,
+      py,
+      Math.cos(ang) * spd + (u.vx ?? 0) * 18,
+      Math.sin(ang) * spd + (u.vy ?? 0) * 18,
+      0.16 + Math.random() * 0.16,
+      (6.5 + Math.random() * 4.5) * (0.75 + 0.45 * severity),
+      0.9,
+      Math.random() < 0.35 ? 'white' : 'amber',
+      1
+    );
+    this.spawnParticle(
+      px,
+      py,
+      (u.vx ?? 0) * 10,
+      (u.vy ?? 0) * 10,
+      0.14,
+      Math.max(8, u.size * 0.16),
+      0.92,
+      'rose',
+      0
+    );
+  }
+
+  private queueCapitalDestruction(
+    unit: TrackedUnit,
+    primaryColor: GlowColor,
+    accentColor: GlowColor,
+    density: number
+  ): void {
+    const idx = this.cCursor;
+    this.cCursor = (idx + 1) % MAX_CAP_KILLS;
+    this.cActive[idx] = 1;
+    this.cX[idx] = unit.x;
+    this.cY[idx] = unit.y;
+    this.cVx[idx] = unit.vx * 18;
+    this.cVy[idx] = unit.vy * 18;
+    this.cSize[idx] = unit.size;
+    this.cTimer[idx] = 0.12;
+    this.cStage[idx] = 0;
+    this.cPrimary[idx] = COLOR_INDEX[primaryColor];
+    this.cAccent[idx] = COLOR_INDEX[accentColor];
+    this.cDensity[idx] = density;
+
+    // Stage 0: initial internal hull rupture flash
+    this.spawnRing(unit.x, unit.y, unit.size * 0.12, unit.size * 1.1, 0.22, 3.2, 'white');
+    this.spawnParticle(unit.x, unit.y, unit.vx * 10, unit.vy * 10, 0.22, unit.size * 1.35, 0.9, 'white', 0);
+  }
+
+  private triggerCapitalFinalDetonation(idx: number): void {
+    const x = this.cX[idx];
+    const y = this.cY[idx];
+    const vx = this.cVx[idx];
+    const vy = this.cVy[idx];
+    const size = this.cSize[idx];
+    const density = this.cDensity[idx];
+    const scale = Math.max(1.25, size / 54);
+    const primaryColor = COLOR_LIST[this.cPrimary[idx]];
+    const accentColor = COLOR_LIST[this.cAccent[idx]];
+
+    if (this.hasCamPos) {
+      const dist = Math.hypot(x - this.camX, y - this.camY);
+      const prox = Math.max(0, 1 - dist / this.shakeFalloffDist);
+      if (prox > 0.01) {
+        this.shakeTrauma = Math.min(1.0, this.shakeTrauma + Math.min(0.95, 0.42 * scale) * prox * prox);
+      }
+    }
+
+    // Large expanding lensing shockwave + intense point-light core ring
+    this.spawnRing(x, y, size * 0.24, size * 2.9, 0.68, 4.6 * scale, primaryColor);
+    this.spawnRing(x, y, size * 0.12, size * 1.75, 0.34, 5.4 * scale, 'white');
+    this.spawnParticle(x, y, vx * 0.4, vy * 0.4, 0.32, size * 2.2, 0.9, 'white', 0);
+    this.spawnParticle(x, y, vx * 0.3, vy * 0.3, 0.62, size * 2.8, 0.93, primaryColor, 0);
+
+    // 6-8 glowing hull debris fragments + radial spark shower
+    const debrisCount = Math.max(6, Math.min(10, Math.round(7 * density)));
+    for (let i = 0; i < debrisCount; i++) {
+      const ang = (i / debrisCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.45;
+      const spd = (65 + Math.random() * 145) * scale;
+      this.spawnParticle(
+        x + Math.cos(ang) * size * 0.22,
+        y + Math.sin(ang) * size * 0.22,
+        Math.cos(ang) * spd + vx * 0.5,
+        Math.sin(ang) * spd + vy * 0.5,
+        0.65 + Math.random() * 0.45,
+        (14 + Math.random() * 8) * scale,
+        0.95,
+        i % 2 === 0 ? 'amber' : accentColor,
+        1
+      );
+    }
+
+    const sparkCount = Math.max(14, Math.min(48, Math.round(28 * scale * density)));
+    for (let i = 0; i < sparkCount; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = (80 + Math.random() * 240) * scale;
+      this.spawnParticle(
+        x,
+        y,
+        Math.cos(ang) * spd + vx * 0.4,
+        Math.sin(ang) * spd + vy * 0.4,
+        0.34 + Math.random() * 0.52,
+        (i % 3 === 0 ? 10 : 14) * scale,
+        0.93,
+        i % 3 === 0 ? 'white' : i % 2 === 0 ? primaryColor : accentColor,
+        1
+      );
+    }
+  }
+
   private spawnExplosion(unit: TrackedUnit, density: number): void {
     const scale = Math.max(0.75, unit.size / 54);
     const primaryColor: GlowColor = unit.faction === 'player' ? 'cyan' : 'amber';
     const accentColor: GlowColor = unit.faction === 'player' ? 'ice' : 'rose';
+
+    // Capital ships, flagships, and bases trigger multi-stage staggered destruction
+    if (unit.size >= 72) {
+      this.queueCapitalDestruction(unit, primaryColor, accentColor, density);
+      return;
+    }
 
     // Proximity-weighted camera micro-shake impulse (heavier hulls hit harder; distant pops = 0)
     if (this.hasCamPos) {
@@ -329,6 +470,42 @@ export class VfxEngine {
     }
   }
 
+  private spawnShieldBreak(u: RenderUnit, density: number): void {
+    const r = Math.max(22, u.size * 0.56);
+
+    // Expanding white-hot core flash ring + outer cyan glass-shatter wave
+    this.spawnRing(u.x, u.y, r * 0.9, r * 1.65, 0.32, 3.4, 'white');
+    this.spawnRing(u.x, u.y, r * 0.85, r * 1.9, 0.44, 2.8, 'cyan');
+
+    // Radial glass-shatter streak sparks around shield perimeter
+    const sparkCount = Math.max(8, Math.round(14 * density));
+    for (let i = 0; i < sparkCount; i++) {
+      const ang = (i / sparkCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.35;
+      const spd = 85 + Math.random() * 100;
+      const color: GlowColor = i % 3 === 0 ? 'white' : i % 2 === 0 ? 'cyan' : 'ice';
+      this.spawnParticle(
+        u.x + Math.cos(ang) * r,
+        u.y + Math.sin(ang) * r,
+        Math.cos(ang) * spd + (u.vx ?? 0) * 16,
+        Math.sin(ang) * spd + (u.vy ?? 0) * 16,
+        0.26 + Math.random() * 0.24,
+        8 + Math.random() * 5,
+        0.92,
+        color,
+        1
+      );
+    }
+
+    // Proximity-weighted micro-shake impulse on shield collapse
+    if (this.hasCamPos) {
+      const dist = Math.hypot(u.x - this.camX, u.y - this.camY);
+      const prox = Math.max(0, 1 - dist / this.shakeFalloffDist);
+      if (prox > 0.01) {
+        this.shakeTrauma = Math.min(1.0, this.shakeTrauma + 0.12 * prox * prox);
+      }
+    }
+  }
+
   private spawnRcsPuff(u: RenderUnit, ax: number, ay: number): void {
     // Emit crisp blue-white RCS maneuvering jet opposite the sudden acceleration vector
     const jx = -ax;
@@ -432,20 +609,26 @@ export class VfxEngine {
           movedCount++;
         }
 
-        // Reactive shield hit detection
-        if (
-          density > 0 &&
-          shieldRatio >= 0 &&
-          prev.shieldRatio >= 0 &&
-          prev.shieldRatio - shieldRatio > 0.015
-        ) {
-          this.spawnShieldImpact(u, density);
+        // Reactive shield break & hit detection
+        if (density > 0 && shieldRatio >= 0 && prev.shieldRatio >= 0) {
+          if (prev.shieldRatio > 0.01 && shieldRatio <= 0.001) {
+            this.spawnShieldBreak(u, density);
+          } else if (prev.shieldRatio - shieldRatio > 0.015) {
+            this.spawnShieldImpact(u, density);
+          }
         }
 
         // Reactive weapon muzzle burst (throttled per unit)
         if (density > 0 && u.isFiring && now - prev.lastMuzzleMs >= 110) {
           prev.lastMuzzleMs = now;
           this.spawnMuzzleFlash(u, density);
+        }
+
+        // Sparking hull breach vents under 25% HP
+        const hpRatio = u.hpRatio ?? u.bars?.[0]?.ratio ?? -1;
+        if (density > 0 && hpRatio >= 0 && hpRatio < 0.25 && now - prev.lastBreachMs >= 145) {
+          prev.lastBreachMs = now;
+          this.spawnBreachSpark(u, hpRatio);
         }
 
         // RCS counter-thrust puffs during sharp reversals/cuts OR sustained lateral/reverse 6-DOF thrust
@@ -500,6 +683,7 @@ export class VfxEngine {
           shieldRatio,
           lastMuzzleMs: 0,
           lastRcsMs: 0,
+          lastBreachMs: 0,
           lastSeenFrame: this.frameSeq,
         });
       }
@@ -591,6 +775,32 @@ export class VfxEngine {
       this.sLife[i] = nextLife;
       this.sX[i] += this.sVx[i] * dt;
       this.sY[i] += this.sVy[i] * dt;
+    }
+
+    // Advance staggered multi-stage capital destruction sequences (120ms internal pops -> final shockwave)
+    for (let i = 0; i < MAX_CAP_KILLS; i++) {
+      if (this.cActive[i] === 0) continue;
+      this.cX[i] += this.cVx[i] * dt;
+      this.cY[i] += this.cVy[i] * dt;
+      this.cTimer[i] -= dt;
+      if (this.cTimer[i] > 0) continue;
+
+      const stage = this.cStage[i];
+      if (stage < 2) {
+        const spread = this.cSize[i] * 0.28;
+        const ang = Math.random() * Math.PI * 2;
+        const fx = this.cX[i] + Math.cos(ang) * spread;
+        const fy = this.cY[i] + Math.sin(ang) * spread;
+        const pCol = COLOR_LIST[this.cPrimary[i]];
+        this.spawnRing(fx, fy, this.cSize[i] * 0.08, this.cSize[i] * 0.85, 0.18, 2.6, 'white');
+        this.spawnParticle(fx, fy, this.cVx[i] * 0.4, this.cVy[i] * 0.4, 0.2, this.cSize[i] * 1.15, 0.9, 'white', 0);
+        this.spawnParticle(fx, fy, this.cVx[i] * 0.3, this.cVy[i] * 0.3, 0.32, this.cSize[i] * 1.4, 0.92, pCol, 0);
+        this.cStage[i] = stage + 1;
+        this.cTimer[i] = 0.12;
+      } else {
+        this.triggerCapitalFinalDetonation(i);
+        this.cActive[i] = 0;
+      }
     }
 
     // Damped proximity camera micro-shake decay

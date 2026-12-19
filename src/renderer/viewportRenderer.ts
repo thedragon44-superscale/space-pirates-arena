@@ -63,6 +63,8 @@ export interface RenderLegacyRock {
   color: string;
 }
 
+export type RenderFaction = 'player' | 'enemy' | 'neutral';
+
 export interface RenderCryoCloud {
   id: number;
   x: number;
@@ -71,6 +73,7 @@ export interface RenderCryoCloud {
   ratio: number;
   color?: string;
   accentColor?: string;
+  faction?: RenderFaction;
 }
 
 export interface RenderBeam {
@@ -83,6 +86,7 @@ export interface RenderBeam {
   color: string;
   accentColor?: string;
   piercing?: boolean;
+  faction?: RenderFaction;
 }
 
 export interface RenderVortexMine {
@@ -93,6 +97,7 @@ export interface RenderVortexMine {
   triggered: boolean;
   color?: string;
   accentColor?: string;
+  faction?: RenderFaction;
 }
 
 export interface RenderWormhole {
@@ -105,6 +110,7 @@ export interface RenderWormhole {
   color: string;
   accentColor?: string;
   isTow?: boolean;
+  faction?: RenderFaction;
 }
 
 export interface RenderResourceNode {
@@ -207,6 +213,7 @@ export interface RenderUnit {
   faction?: 'player' | 'enemy' | 'neutral';
   factionColor?: string;
   isFiring?: boolean;
+  hpRatio?: number;
   shieldRatio?: number;
   angle: number;
   size: number;
@@ -231,6 +238,11 @@ export interface RenderUnit {
   velocityVector?: { vx: number; vy: number; scale: number; color: string };
   bars?: RenderUnitBar[];
   labels?: RenderUnitLabel[];
+  /** Compact uint16 cosmetic wire IDs (0 = default/none; zero string lookups in 60Hz hot path). */
+  cosmeticSkinId?: number;
+  cosmeticLiveryId?: number;
+  cosmeticTrailId?: number;
+  cosmeticShieldId?: number;
 }
 
 export type RenderProjectileKind =
@@ -254,6 +266,7 @@ export interface RenderProjectile {
   color: string;
   accentColor?: string;
   radius?: number;
+  faction?: RenderFaction;
 }
 
 export interface RenderGhostSprite {

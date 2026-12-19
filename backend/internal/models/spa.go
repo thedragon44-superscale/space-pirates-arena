@@ -1066,3 +1066,44 @@ type SPARoomSummary struct {
 	OpenSlots    int    `json:"openSlots"`
 	HostUsername string `json:"hostUsername"`
 }
+
+// SPACosmeticItem represents a database-driven cosmetic skin, livery, trail, or shield preset.
+// Monetary prices are strictly stored in BIGINT/int64 minor units (cents), and WireID maps 1:1
+// to FlatBuffers uint16 (0 reserved for default / unequipped).
+type SPACosmeticItem struct {
+	ID           int       `json:"id"`
+	Slug         string    `json:"slug"`
+	WireID       uint16    `json:"wireId"`
+	Category     string    `json:"category"` // "skin" | "livery" | "trail" | "shield"
+	DisplayName  string    `json:"displayName"`
+	Description  string    `json:"description"`
+	Rarity       string    `json:"rarity"` // "common" | "rare" | "epic" | "legendary"
+	UnitType     string    `json:"unitType"`
+	PriceCents   int64     `json:"priceCents"`
+	PrimaryHex   string    `json:"primaryHex"`
+	SecondaryHex string    `json:"secondaryHex"`
+	EmissiveHex  string    `json:"emissiveHex"`
+	TrailHex     string    `json:"trailHex"`
+	ShieldHex    string    `json:"shieldHex"`
+	GlbAssetURL  string    `json:"glbAssetUrl"`
+	IsActive     bool      `json:"isActive"`
+	SortOrder    int       `json:"sortOrder"`
+	UpdatedAt    time.Time `json:"updatedAt"`
+}
+
+// SPACosmeticLoadout holds compact uint16 cosmetic wire IDs (0 = default/none) for a unit or seat.
+type SPACosmeticLoadout struct {
+	SkinWireID   uint16 `json:"skinWireId"`
+	LiveryWireID uint16 `json:"liveryWireId"`
+	TrailWireID  uint16 `json:"trailWireId"`
+	ShieldWireID uint16 `json:"shieldWireId"`
+}
+
+// SPAPlayerCosmeticsSnapshot caches a player's cosmetic entitlements and equipped loadouts
+// in memory so the 60Hz arena tick never runs synchronous SQL queries.
+type SPAPlayerCosmeticsSnapshot struct {
+	PlayerID       int                           `json:"playerId"`
+	OwnedWireIDs   map[uint16]bool               `json:"ownedWireIds"`
+	LoadoutsByUnit map[string]SPACosmeticLoadout `json:"loadoutsByUnit"`
+	LoadedAt       time.Time                     `json:"loadedAt"`
+}

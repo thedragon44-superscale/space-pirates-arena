@@ -98,6 +98,10 @@ export interface SPAUnitSnapshot {
   cargoCapacity: number;
   carryingStolen: boolean;
   visualPreset: string;
+  cosmeticSkinId?: number;
+  cosmeticLiveryId?: number;
+  cosmeticTrailId?: number;
+  cosmeticShieldId?: number;
 }
 
 export interface SPAProjectileSnapshot {
@@ -193,6 +197,10 @@ export interface SPASeatSnapshot {
   flagshipNavMode: FlagshipNavMode;
   isReady: boolean;
   flagshipAlive: boolean;
+  cosmeticSkinId?: number;
+  cosmeticLiveryId?: number;
+  cosmeticTrailId?: number;
+  cosmeticShieldId?: number;
 }
 
 export interface SPAArenaEventSnapshot {
@@ -619,6 +627,10 @@ function decodeDeltaServerState(
           flagshipNavMode: cs.flagshipNavMode(),
           isReady: false,
           flagshipAlive: false,
+          cosmeticSkinId: 0,
+          cosmeticLiveryId: 0,
+          cosmeticTrailId: 0,
+          cosmeticShieldId: 0,
         };
       }
     } else if (base) {
@@ -707,6 +719,10 @@ function decodeDeltaServerState(
       cargoCapacity: cu.cargoCapacity(),
       carryingStolen: (flags & COMPACT_FLAG_CARRYING_STOLEN) !== 0,
       visualPreset,
+      cosmeticSkinId: cu.cosmeticSkinId(),
+      cosmeticLiveryId: cu.cosmeticLiveryId(),
+      cosmeticTrailId: cu.cosmeticTrailId(),
+      cosmeticShieldId: cu.cosmeticShieldId(),
     };
   }
 
@@ -882,6 +898,10 @@ function decodeFullServerState(
       cargoCapacity: u.cargoCapacity(),
       carryingStolen: u.carryingStolen(),
       visualPreset: u.visualPreset() || '',
+      cosmeticSkinId: u.cosmeticSkinId(),
+      cosmeticLiveryId: u.cosmeticLiveryId(),
+      cosmeticTrailId: u.cosmeticTrailId(),
+      cosmeticShieldId: u.cosmeticShieldId(),
     };
   }
 
@@ -948,6 +968,10 @@ function decodeFullServerState(
       flagshipNavMode: s.flagshipNavMode(),
       isReady: s.isReady(),
       flagshipAlive: s.flagshipAlive(),
+      cosmeticSkinId: s.cosmeticSkinId(),
+      cosmeticLiveryId: s.cosmeticLiveryId(),
+      cosmeticTrailId: s.cosmeticTrailId(),
+      cosmeticShieldId: s.cosmeticShieldId(),
     };
   }
 

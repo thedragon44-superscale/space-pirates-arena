@@ -176,6 +176,10 @@ struct SPACompactUnit {
   vel: Vec2;
   angle: float;
   cargo_held: int;
+  cosmetic_skin_id: ushort;
+  cosmetic_livery_id: ushort;
+  cosmetic_trail_id: ushort;
+  cosmetic_shield_id: ushort;
 }
 
 struct SPACompactProjectile {
@@ -249,6 +253,10 @@ table SPAUnit {
   cargo_capacity: int;
   carrying_stolen: bool;
   visual_preset: string;
+  cosmetic_skin_id: ushort = 0;
+  cosmetic_livery_id: ushort = 0;
+  cosmetic_trail_id: ushort = 0;
+  cosmetic_shield_id: ushort = 0;
 }
 
 table SPAProjectile {
@@ -349,6 +357,10 @@ table SPASeatState {
   flagship_nav_mode: FlagshipNavMode;
   is_ready: bool;
   flagship_alive: bool;
+  cosmetic_skin_id: ushort = 0;
+  cosmetic_livery_id: ushort = 0;
+  cosmetic_trail_id: ushort = 0;
+  cosmetic_shield_id: ushort = 0;
 }
 
 table SPAArenaEvent {

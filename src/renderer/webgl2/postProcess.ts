@@ -1,8 +1,8 @@
 // src/renderer/webgl2/postProcess.ts
-// Lightweight standard RGBA8 Dual-Kawase HDR Bloom + Space-Time Distortion post-processing pipeline.
-// Automatically validates FRAMEBUFFER_COMPLETE and falls back cleanly to direct-to-screen rendering if unsupported.
+// FP16 HDR (R11F_G11F_B10F / RGBA16F with safe RGBA8 fallback) Dual-Kawase Bloom +
+// Space-Time Distortion + AgX Tone Mapping + Single-Pass FXAA 3.11 post-processing pipeline.
 
-import { createProgram } from './glUtils';
+import { HdrTargetFormat, createProgram, probeHdrTargetFormat } from './glUtils';
 import {
   BACKDROP_VS,
   BLOOM_DOWNSAMPLE_FS,
@@ -20,7 +20,20 @@ interface RenderTarget {
   height: number;
 }
 
-function createTarget(gl: WebGL2RenderingContext, width: number, height: number): RenderTarget | null {
+const RGBA8_FALLBACK_FORMAT: HdrTargetFormat = {
+  internalFormat: 0x8058, // gl.RGBA8
+  format: 0x1908,         // gl.RGBA
+  type: 0x1401,           // gl.UNSIGNED_BYTE
+  isHdr: false,
+  label: 'RGBA8',
+};
+
+function createTarget(
+  gl: WebGL2RenderingContext,
+  width: number,
+  height: number,
+  fmt: HdrTargetFormat
+): RenderTarget | null {
   const w = Math.max(1, Math.floor(width));
   const h = Math.max(1, Math.floor(height));
 
@@ -33,7 +46,7 @@ function createTarget(gl: WebGL2RenderingContext, width: number, height: number)
   }
 
   gl.bindTexture(gl.TEXTURE_2D, tex);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  gl.texImage2D(gl.TEXTURE_2D, 0, fmt.internalFormat, w, h, 0, fmt.format, fmt.type, null);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -47,7 +60,7 @@ function createTarget(gl: WebGL2RenderingContext, width: number, height: number)
   gl.bindTexture(gl.TEXTURE_2D, null);
 
   if (status !== gl.FRAMEBUFFER_COMPLETE) {
-    console.warn('[WEBGL2 POST] Framebuffer incomplete:', status);
+    console.warn(`[WEBGL2 POST] Framebuffer incomplete (${fmt.label}):`, status);
     gl.deleteFramebuffer(fbo);
     gl.deleteTexture(tex);
     return null;
@@ -66,6 +79,7 @@ export class PostProcessPipeline {
   private ready = false;
   private pixelW = 1;
   private pixelH = 1;
+  private hdrFormat: HdrTargetFormat = RGBA8_FALLBACK_FORMAT;
 
   private sceneTarget: RenderTarget | null = null;
   private halfDown: RenderTarget | null = null;
@@ -81,6 +95,9 @@ export class PostProcessPipeline {
 
   private preTexLoc: WebGLUniformLocation | null = null;
   private preHalfPxLoc: WebGLUniformLocation | null = null;
+  private preThresholdLoc: WebGLUniformLocation | null = null;
+  private preKneeLoc: WebGLUniformLocation | null = null;
+
   private downTexLoc: WebGLUniformLocation | null = null;
   private downHalfPxLoc: WebGLUniformLocation | null = null;
   private upTexLoc: WebGLUniformLocation | null = null;
@@ -90,11 +107,18 @@ export class PostProcessPipeline {
   private compBloomLoc: WebGLUniformLocation | null = null;
   private compBloomIntLoc: WebGLUniformLocation | null = null;
   private compAspectLoc: WebGLUniformLocation | null = null;
+  private compTexelSizeLoc: WebGLUniformLocation | null = null;
+  private compFxaaEnabledLoc: WebGLUniformLocation | null = null;
   private compDistCountLoc: WebGLUniformLocation | null = null;
   private compDistPosRadLoc: WebGLUniformLocation | null = null;
   private compDistParamsLoc: WebGLUniformLocation | null = null;
 
   public init(gl: WebGL2RenderingContext): void {
+    this.hdrFormat = probeHdrTargetFormat(gl);
+    console.info(
+      `[WEBGL2 POST] Render target format: ${this.hdrFormat.label} (FP16 HDR=${this.hdrFormat.isHdr})`
+    );
+
     this.prefilterProg = createProgram(gl, BACKDROP_VS, BLOOM_PREFILTER_FS);
     this.downProg = createProgram(gl, BACKDROP_VS, BLOOM_DOWNSAMPLE_FS);
     this.upProg = createProgram(gl, BACKDROP_VS, BLOOM_UPSAMPLE_FS);
@@ -107,6 +131,8 @@ export class PostProcessPipeline {
 
     this.preTexLoc = gl.getUniformLocation(this.prefilterProg, 'u_tex');
     this.preHalfPxLoc = gl.getUniformLocation(this.prefilterProg, 'u_halfPixel');
+    this.preThresholdLoc = gl.getUniformLocation(this.prefilterProg, 'u_bloomThreshold');
+    this.preKneeLoc = gl.getUniformLocation(this.prefilterProg, 'u_bloomKnee');
 
     this.downTexLoc = gl.getUniformLocation(this.downProg, 'u_tex');
     this.downHalfPxLoc = gl.getUniformLocation(this.downProg, 'u_halfPixel');
@@ -118,9 +144,34 @@ export class PostProcessPipeline {
     this.compBloomLoc = gl.getUniformLocation(this.compositeProg, 'u_bloomTex');
     this.compBloomIntLoc = gl.getUniformLocation(this.compositeProg, 'u_bloomIntensity');
     this.compAspectLoc = gl.getUniformLocation(this.compositeProg, 'u_aspect');
+    this.compTexelSizeLoc = gl.getUniformLocation(this.compositeProg, 'u_texelSize');
+    this.compFxaaEnabledLoc = gl.getUniformLocation(this.compositeProg, 'u_fxaaEnabled');
     this.compDistCountLoc = gl.getUniformLocation(this.compositeProg, 'u_distortCount');
     this.compDistPosRadLoc = gl.getUniformLocation(this.compositeProg, 'u_distortPosRad');
     this.compDistParamsLoc = gl.getUniformLocation(this.compositeProg, 'u_distortParams');
+  }
+
+  private allocateTargets(
+    gl: WebGL2RenderingContext,
+    w: number,
+    h: number,
+    fmt: HdrTargetFormat
+  ): boolean {
+    this.sceneTarget = createTarget(gl, w, h, fmt);
+    this.halfDown = createTarget(gl, Math.max(2, w >> 1), Math.max(2, h >> 1), fmt);
+    this.quarterDown = createTarget(gl, Math.max(2, w >> 2), Math.max(2, h >> 2), fmt);
+    this.eighthDown = createTarget(gl, Math.max(2, w >> 3), Math.max(2, h >> 3), fmt);
+    this.quarterUp = createTarget(gl, Math.max(2, w >> 2), Math.max(2, h >> 2), fmt);
+    this.halfUp = createTarget(gl, Math.max(2, w >> 1), Math.max(2, h >> 1), fmt);
+
+    return Boolean(
+      this.sceneTarget &&
+        this.halfDown &&
+        this.quarterDown &&
+        this.eighthDown &&
+        this.quarterUp &&
+        this.halfUp
+    );
   }
 
   public resize(gl: WebGL2RenderingContext, pixelW: number, pixelH: number): void {
@@ -137,25 +188,38 @@ export class PostProcessPipeline {
       return;
     }
 
-    this.sceneTarget = createTarget(gl, w, h);
-    this.halfDown = createTarget(gl, Math.max(2, w >> 1), Math.max(2, h >> 1));
-    this.quarterDown = createTarget(gl, Math.max(2, w >> 2), Math.max(2, h >> 2));
-    this.eighthDown = createTarget(gl, Math.max(2, w >> 3), Math.max(2, h >> 3));
-    this.quarterUp = createTarget(gl, Math.max(2, w >> 2), Math.max(2, h >> 2));
-    this.halfUp = createTarget(gl, Math.max(2, w >> 1), Math.max(2, h >> 1));
+    let ok = this.allocateTargets(gl, w, h, this.hdrFormat);
+    if (!ok && this.hdrFormat.isHdr) {
+      console.warn(
+        `[WEBGL2 POST] ${this.hdrFormat.label} target allocation failed at ${w}x${h} — falling back to RGBA8`
+      );
+      this.releaseTargets(gl);
+      this.hdrFormat = {
+        internalFormat: gl.RGBA8,
+        format: gl.RGBA,
+        type: gl.UNSIGNED_BYTE,
+        isHdr: false,
+        label: 'RGBA8',
+      };
+      ok = this.allocateTargets(gl, w, h, this.hdrFormat);
+    }
 
-    this.ready = Boolean(
-      this.sceneTarget &&
-        this.halfDown &&
-        this.quarterDown &&
-        this.eighthDown &&
-        this.quarterUp &&
-        this.halfUp
-    );
+    if (!ok) {
+      this.releaseTargets(gl);
+    }
+    this.ready = ok;
   }
 
   public isReady(): boolean {
     return this.ready && this.sceneTarget !== null;
+  }
+
+  public isHdrActive(): boolean {
+    return this.ready && this.hdrFormat.isHdr;
+  }
+
+  public getTargetFormatLabel(): HdrTargetFormat['label'] {
+    return this.hdrFormat.label;
   }
 
   public beginScene(gl: WebGL2RenderingContext): void {
@@ -171,6 +235,7 @@ export class PostProcessPipeline {
     distortPosRad: Float32Array,
     distortParams: Float32Array,
     distortCount: number,
+    fxaaEnabled: boolean,
     scissor?: { x: number; y: number; w: number; h: number } | null,
     clearRgb?: [number, number, number]
   ): void {
@@ -192,20 +257,25 @@ export class PostProcessPipeline {
     gl.disable(gl.BLEND);
     gl.activeTexture(gl.TEXTURE0);
 
-    // 1. Dual-Kawase Bloom pyramid (skipped cleanly when bloomIntensity == 0)
+    // 1. 13-Tap Karis Prefilter + Dual-Kawase Bloom pyramid (skipped cleanly when bloomIntensity == 0)
     if (bloomIntensity > 0.005) {
-      // Prefilter + Downsample 1/2
-      this.runPass(
-        gl,
-        this.prefilterProg!,
-        this.preTexLoc,
+      const threshold = this.hdrFormat.isHdr ? 1.05 : 0.62;
+      const knee = this.hdrFormat.isHdr ? 0.35 : 0.28;
+
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.halfDown.fbo);
+      gl.viewport(0, 0, this.halfDown.width, this.halfDown.height);
+      gl.useProgram(this.prefilterProg!);
+      gl.bindTexture(gl.TEXTURE_2D, this.sceneTarget.tex);
+      gl.uniform1i(this.preTexLoc, 0);
+      gl.uniform2f(
         this.preHalfPxLoc,
-        this.sceneTarget.tex,
-        this.halfDown,
-        this.sceneTarget.width,
-        this.sceneTarget.height,
-        1.0
+        0.5 / this.sceneTarget.width,
+        0.5 / this.sceneTarget.height
       );
+      gl.uniform1f(this.preThresholdLoc, threshold);
+      gl.uniform1f(this.preKneeLoc, knee);
+      gl.drawArrays(gl.TRIANGLES, 0, 6);
+
       // Downsample 1/4
       this.runPass(
         gl,
@@ -256,7 +326,7 @@ export class PostProcessPipeline {
       );
     }
 
-    // 2. Final Composite to Screen (Distortion Refraction + Bloom + Soft Filmic Tone Mapping)
+    // 2. Final Composite to Screen (Distortion + FXAA 3.11 + HDR Bloom + AgX Tone Mapping + Dithering)
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, this.pixelW, this.pixelH);
     if (scissor) {
@@ -281,6 +351,8 @@ export class PostProcessPipeline {
 
     gl.uniform1f(this.compBloomIntLoc, bloomIntensity);
     gl.uniform1f(this.compAspectLoc, this.pixelW / Math.max(1, this.pixelH));
+    gl.uniform2f(this.compTexelSizeLoc, 1.0 / this.pixelW, 1.0 / this.pixelH);
+    gl.uniform1f(this.compFxaaEnabledLoc, fxaaEnabled ? 1.0 : 0.0);
     gl.uniform1i(this.compDistCountLoc, distortCount);
     if (distortCount > 0) {
       gl.uniform4fv(this.compDistPosRadLoc, distortPosRad);

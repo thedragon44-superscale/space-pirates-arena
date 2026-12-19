@@ -7,7 +7,9 @@ import (
 	"strconv"
 	"strings"
 
+	"space-pirates-arena-server/internal/db"
 	"space-pirates-arena-server/internal/game/envphysics"
+	"space-pirates-arena-server/internal/models"
 	SpacePiratesArena "space-pirates-arena-server/internal/generated/SpacePiratesArena"
 
 	flatbuffers "github.com/google/flatbuffers/go"
@@ -472,6 +474,13 @@ func (c *Codec) encodeDeltaState(snap ServerStateSnapshot) []byte {
 			}
 
 			typeIdx := snap.UnitTypeIndex[u.UnitType]
+			var cos models.SPACosmeticLoadout
+			if u.SeatIndex >= 0 && int(u.SeatIndex) < MaxSeats {
+				seat := snap.Seats[u.SeatIndex]
+				if seat.Occupied && seat.PlayerID > 0 {
+					cos = db.ResolvePlayerCosmeticLoadout(seat.PlayerID, u.UnitType)
+				}
+			}
 			SpacePiratesArena.CreateSPACompactUnit(
 				b,
 				unitSeqID(u),
@@ -488,6 +497,10 @@ func (c *Codec) encodeDeltaState(snap ServerStateSnapshot) []byte {
 				float32(u.Vel.Y),
 				float32(u.Angle),
 				u.CargoHeld,
+				cos.SkinWireID,
+				cos.LiveryWireID,
+				cos.TrailWireID,
+				cos.ShieldWireID,
 			)
 		}
 		compactUnitsVec = b.EndVector(len(c.unitScratch))
@@ -747,6 +760,24 @@ func (c *Codec) encodeFullState(snap ServerStateSnapshot) []byte {
 		SpacePiratesArena.SPAUnitAddCargoCapacity(b, u.CargoCapacity)
 		SpacePiratesArena.SPAUnitAddCarryingStolen(b, u.CarryingStolen)
 		SpacePiratesArena.SPAUnitAddVisualPreset(b, visualPresetOff)
+		if u.SeatIndex >= 0 && int(u.SeatIndex) < MaxSeats {
+			seat := snap.Seats[u.SeatIndex]
+			if seat.Occupied && seat.PlayerID > 0 {
+				cos := db.ResolvePlayerCosmeticLoadout(seat.PlayerID, u.UnitType)
+				if cos.SkinWireID != 0 {
+					SpacePiratesArena.SPAUnitAddCosmeticSkinId(b, cos.SkinWireID)
+				}
+				if cos.LiveryWireID != 0 {
+					SpacePiratesArena.SPAUnitAddCosmeticLiveryId(b, cos.LiveryWireID)
+				}
+				if cos.TrailWireID != 0 {
+					SpacePiratesArena.SPAUnitAddCosmeticTrailId(b, cos.TrailWireID)
+				}
+				if cos.ShieldWireID != 0 {
+					SpacePiratesArena.SPAUnitAddCosmeticShieldId(b, cos.ShieldWireID)
+				}
+			}
+		}
 		c.unitOffsets = append(c.unitOffsets, SpacePiratesArena.SPAUnitEnd(b))
 	}
 
@@ -854,6 +885,21 @@ func (c *Codec) encodeFullState(snap ServerStateSnapshot) []byte {
 		}
 		SpacePiratesArena.SPASeatStateAddIsReady(b, seatReady)
 		SpacePiratesArena.SPASeatStateAddFlagshipAlive(b, s.FlagshipAlive)
+		if s.Occupied && s.PlayerID > 0 {
+			seatCos := db.ResolvePlayerCosmeticLoadout(s.PlayerID, db.DefaultCosmeticLoadoutUnitKey)
+			if seatCos.SkinWireID != 0 {
+				SpacePiratesArena.SPASeatStateAddCosmeticSkinId(b, seatCos.SkinWireID)
+			}
+			if seatCos.LiveryWireID != 0 {
+				SpacePiratesArena.SPASeatStateAddCosmeticLiveryId(b, seatCos.LiveryWireID)
+			}
+			if seatCos.TrailWireID != 0 {
+				SpacePiratesArena.SPASeatStateAddCosmeticTrailId(b, seatCos.TrailWireID)
+			}
+			if seatCos.ShieldWireID != 0 {
+				SpacePiratesArena.SPASeatStateAddCosmeticShieldId(b, seatCos.ShieldWireID)
+			}
+		}
 		c.seatOffsets[i] = SpacePiratesArena.SPASeatStateEnd(b)
 	}
 

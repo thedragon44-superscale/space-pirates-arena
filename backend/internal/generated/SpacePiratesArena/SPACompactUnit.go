@@ -103,8 +103,40 @@ func (rcv *SPACompactUnit) MutateCargoHeld(n int32) bool {
 	return rcv._tab.MutateInt32(rcv._tab.Pos+flatbuffers.UOffsetT(36), n)
 }
 
-func CreateSPACompactUnit(builder *flatbuffers.Builder, id uint32, unitTypeIdx uint16, flags uint16, seatIndex int8, resourceType ResourceType, shieldPctBp uint16, hullPctBp uint16, cargoCapacity uint16, pos_x float32, pos_y float32, vel_x float32, vel_y float32, angle float32, cargoHeld int32) flatbuffers.UOffsetT {
-	builder.Prep(4, 40)
+func (rcv *SPACompactUnit) CosmeticSkinId() uint16 {
+	return rcv._tab.GetUint16(rcv._tab.Pos + flatbuffers.UOffsetT(40))
+}
+func (rcv *SPACompactUnit) MutateCosmeticSkinId(n uint16) bool {
+	return rcv._tab.MutateUint16(rcv._tab.Pos+flatbuffers.UOffsetT(40), n)
+}
+
+func (rcv *SPACompactUnit) CosmeticLiveryId() uint16 {
+	return rcv._tab.GetUint16(rcv._tab.Pos + flatbuffers.UOffsetT(42))
+}
+func (rcv *SPACompactUnit) MutateCosmeticLiveryId(n uint16) bool {
+	return rcv._tab.MutateUint16(rcv._tab.Pos+flatbuffers.UOffsetT(42), n)
+}
+
+func (rcv *SPACompactUnit) CosmeticTrailId() uint16 {
+	return rcv._tab.GetUint16(rcv._tab.Pos + flatbuffers.UOffsetT(44))
+}
+func (rcv *SPACompactUnit) MutateCosmeticTrailId(n uint16) bool {
+	return rcv._tab.MutateUint16(rcv._tab.Pos+flatbuffers.UOffsetT(44), n)
+}
+
+func (rcv *SPACompactUnit) CosmeticShieldId() uint16 {
+	return rcv._tab.GetUint16(rcv._tab.Pos + flatbuffers.UOffsetT(46))
+}
+func (rcv *SPACompactUnit) MutateCosmeticShieldId(n uint16) bool {
+	return rcv._tab.MutateUint16(rcv._tab.Pos+flatbuffers.UOffsetT(46), n)
+}
+
+func CreateSPACompactUnit(builder *flatbuffers.Builder, id uint32, unitTypeIdx uint16, flags uint16, seatIndex int8, resourceType ResourceType, shieldPctBp uint16, hullPctBp uint16, cargoCapacity uint16, pos_x float32, pos_y float32, vel_x float32, vel_y float32, angle float32, cargoHeld int32, cosmeticSkinId uint16, cosmeticLiveryId uint16, cosmeticTrailId uint16, cosmeticShieldId uint16) flatbuffers.UOffsetT {
+	builder.Prep(4, 48)
+	builder.PrependUint16(cosmeticShieldId)
+	builder.PrependUint16(cosmeticTrailId)
+	builder.PrependUint16(cosmeticLiveryId)
+	builder.PrependUint16(cosmeticSkinId)
 	builder.PrependInt32(cargoHeld)
 	builder.PrependFloat32(angle)
 	builder.Prep(4, 8)

@@ -1,6 +1,6 @@
 // src/renderer/spriteRegistry.ts
-// Shared, renderer-agnostic data-driven PNG sprite manifest and HTMLImageElement cache.
-// Works directly with Canvas2DRenderer (ctx.drawImage) and can feed Pixi/WebGPU textures later.
+// Shared, renderer-agnostic data-driven PNG sprite manifest, HTMLImageElement cache,
+// and deterministic TEXTURE_2D_ARRAY layer indexing for WebGL2 instanced ship rendering.
 import aegisUrl from '../assets/aegis.png';
 import assaultUrl from '../assets/assault.png';
 import cryoUrl from '../assets/cryo.png';
@@ -41,6 +41,27 @@ import viperNormalUrl from '../assets/normals/viper_n.png';
 import vortexNormalUrl from '../assets/normals/vortex_n.png';
 import wallNormalUrl from '../assets/normals/wall_n.png';
 import warpNormalUrl from '../assets/normals/warp_n.png';
+
+// Auto-generated packed ORM + Emissive + Team-Paint masks (R=Roughness, G=Metallic, B=Emissive, A=TeamPaint)
+import aegisOrmUrl from '../assets/materials/aegis_orm.png';
+import assaultOrmUrl from '../assets/materials/assault_orm.png';
+import cryoOrmUrl from '../assets/materials/cryo_orm.png';
+import flagshipOrmUrl from '../assets/materials/flagship_orm.png';
+import gravOrmUrl from '../assets/materials/grav_orm.png';
+import ionOrmUrl from '../assets/materials/ion_orm.png';
+import lancerOrmUrl from '../assets/materials/lancer_orm.png';
+import miningOrmUrl from '../assets/materials/mining_orm.png';
+import phantomOrmUrl from '../assets/materials/phantom_orm.png';
+import plasmaOrmUrl from '../assets/materials/plasma_orm.png';
+import reconOrmUrl from '../assets/materials/recon_orm.png';
+import specterOrmUrl from '../assets/materials/specter_orm.png';
+import supplyOrmUrl from '../assets/materials/supply_orm.png';
+import torpedoOrmUrl from '../assets/materials/torpedo_orm.png';
+import turretOrmUrl from '../assets/materials/turret_orm.png';
+import viperOrmUrl from '../assets/materials/viper_orm.png';
+import vortexOrmUrl from '../assets/materials/vortex_orm.png';
+import wallOrmUrl from '../assets/materials/wall_orm.png';
+import warpOrmUrl from '../assets/materials/warp_orm.png';
 
 export interface SpriteAssetEntry {
   filename: string;
@@ -90,6 +111,57 @@ export const NORMAL_MANIFEST: Record<string, string> = {
   'wall.png': wallNormalUrl,
   'warp.png': warpNormalUrl,
 };
+
+export const ORM_MANIFEST: Record<string, string> = {
+  'aegis.png': aegisOrmUrl,
+  'assault.png': assaultOrmUrl,
+  'cryo.png': cryoOrmUrl,
+  'flagship.png': flagshipOrmUrl,
+  'grav.png': gravOrmUrl,
+  'ion.png': ionOrmUrl,
+  'lancer.png': lancerOrmUrl,
+  'mining.png': miningOrmUrl,
+  'phantom.png': phantomOrmUrl,
+  'plasma.png': plasmaOrmUrl,
+  'recon.png': reconOrmUrl,
+  'specter.png': specterOrmUrl,
+  'supply.png': supplyOrmUrl,
+  'torpedo.png': torpedoOrmUrl,
+  'turret.png': turretOrmUrl,
+  'viper.png': viperOrmUrl,
+  'vortex.png': vortexOrmUrl,
+  'wall.png': wallOrmUrl,
+  'warp.png': warpOrmUrl,
+};
+
+// Fixed 0..18 slice order for WebGL2 TEXTURE_2D_ARRAY (diffuse, normal, ORM)
+export const SHIP_LAYER_FILENAMES: readonly string[] = [
+  'aegis.png',
+  'assault.png',
+  'cryo.png',
+  'flagship.png',
+  'grav.png',
+  'ion.png',
+  'lancer.png',
+  'mining.png',
+  'phantom.png',
+  'plasma.png',
+  'recon.png',
+  'specter.png',
+  'supply.png',
+  'torpedo.png',
+  'turret.png',
+  'viper.png',
+  'vortex.png',
+  'wall.png',
+  'warp.png',
+];
+
+export const SHIP_LAYER_COUNT = SHIP_LAYER_FILENAMES.length;
+
+const SHIP_LAYER_BY_FILENAME: Record<string, number> = Object.fromEntries(
+  SHIP_LAYER_FILENAMES.map((name, idx) => [name, idx])
+);
 
 export const UNIT_ASSET_FILENAMES: Record<string, string> = {
   flagship: 'flagship.png',
@@ -187,10 +259,12 @@ interface SpriteMipLevel {
 
 const imageByFilename = new Map<string, HTMLImageElement>();
 const normalByFilename = new Map<string, HTMLImageElement>();
+const ormByFilename = new Map<string, HTMLImageElement>();
 const mipsByFilename = new Map<string, SpriteMipLevel[]>();
 const hullOutlineCache = new Map<string, HTMLCanvasElement>();
 let preloadPromise: Promise<void> | null = null;
 let preloadNormalsPromise: Promise<void> | null = null;
+let preloadOrmPromise: Promise<void> | null = null;
 
 /**
  * Builds a pre-filtered 2x halving mipmap pyramid (full -> /2 -> ... -> 32px) so
@@ -266,6 +340,10 @@ export function preloadUnitSprites(): Promise<void> {
 export function getUnitSpriteImage(unitType: string): HTMLImageElement | null {
   const filename = UNIT_ASSET_FILENAMES[unitType];
   if (!filename) return null;
+  return getSpriteImageByFilename(filename);
+}
+
+export function getSpriteImageByFilename(filename: string): HTMLImageElement | null {
   const img = imageByFilename.get(filename);
   if (!img || !img.complete || img.naturalWidth === 0) return null;
   return img;
@@ -296,9 +374,56 @@ export function preloadUnitNormalMaps(): Promise<void> {
 export function getUnitNormalImage(unitType: string): HTMLImageElement | null {
   const filename = UNIT_ASSET_FILENAMES[unitType];
   if (!filename) return null;
+  return getNormalImageByFilename(filename);
+}
+
+export function getNormalImageByFilename(filename: string): HTMLImageElement | null {
   const img = normalByFilename.get(filename);
   if (!img || !img.complete || img.naturalWidth === 0) return null;
   return img;
+}
+
+/**
+ * Lazy-loads all 19 packed ORM/Emissive/Team-Paint maps once when WebGL2 mode is active.
+ * Canvas2D mode never triggers these image loads.
+ */
+export function preloadUnitOrmMaps(): Promise<void> {
+  if (preloadOrmPromise) return preloadOrmPromise;
+
+  const entries = Object.entries(ORM_MANIFEST);
+  preloadOrmPromise = Promise.all(
+    entries.map(async ([filename, url]) => {
+      try {
+        const img = await loadImageElement(url);
+        ormByFilename.set(filename, img);
+      } catch (err) {
+        console.warn(`[SPRITE REGISTRY] Failed to load ORM map for ${filename}:`, err);
+      }
+    })
+  ).then(() => undefined);
+
+  return preloadOrmPromise;
+}
+
+export function getUnitOrmImage(unitType: string): HTMLImageElement | null {
+  const filename = UNIT_ASSET_FILENAMES[unitType];
+  if (!filename) return null;
+  return getOrmImageByFilename(filename);
+}
+
+export function getOrmImageByFilename(filename: string): HTMLImageElement | null {
+  const img = ormByFilename.get(filename);
+  if (!img || !img.complete || img.naturalWidth === 0) return null;
+  return img;
+}
+
+/**
+ * Returns the fixed TEXTURE_2D_ARRAY slice index (0..18) for a unitType, or -1 if unmapped.
+ */
+export function getUnitLayerIndex(unitType: string): number {
+  const filename = UNIT_ASSET_FILENAMES[unitType];
+  if (!filename) return -1;
+  return SHIP_LAYER_BY_FILENAME[filename] ?? -1;
 }
 
 /**
