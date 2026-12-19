@@ -61,6 +61,7 @@ func main() {
 	http.HandleFunc("/api/arena/sp/cosmetics/me", api.GetMySPACosmeticsHandler)
 	http.HandleFunc("/api/arena/sp/cosmetics/equip", api.EquipSPACosmeticLoadoutHandler)
 	http.HandleFunc("/api/arena/sp/cosmetics/grant", api.GrantSPACosmeticHandler)
+	http.HandleFunc("/api/arena/sp/bgm-tracks", api.GetPublicBgmTracksHandler)
 
 	// --- CAMPAIGN & NARRATIVE RUNTIME ROUTES ---
 

@@ -230,6 +230,7 @@ export interface NarrativeAsset {
   label: string;
   slug: string;
   filePath: string;
+  thumbnailPath?: string;
   mimeType: string;
   fileSizeBytes: number;
   durationMs: number | null;
@@ -292,6 +293,7 @@ async function probeAudioDurationMs(file: File): Promise<number | null> {
 
 export async function adminUploadNarrativeAsset(opts: {
   file: File;
+  thumbnail?: File;
   category: NarrativeAssetCategory;
   label?: string;
   tags?: string[];
@@ -299,6 +301,9 @@ export async function adminUploadNarrativeAsset(opts: {
 }): Promise<NarrativeAsset> {
   const form = new FormData();
   form.append('file', opts.file);
+  if (opts.thumbnail) {
+    form.append('thumbnail', opts.thumbnail);
+  }
   form.append('category', opts.category);
   if (opts.label && opts.label.trim()) {
     form.append('label', opts.label.trim());

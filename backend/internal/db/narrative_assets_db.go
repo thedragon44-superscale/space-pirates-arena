@@ -23,10 +23,10 @@ func InsertNarrativeAsset(a *models.NarrativeAsset) (int, error) {
 	var id int
 	err := Conn.QueryRow(`
 		INSERT INTO narrative_assets (
-			category, label, slug, file_path, mime_type, file_size_bytes, duration_ms, tags_json
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb)
+			category, label, slug, file_path, thumbnail_path, mime_type, file_size_bytes, duration_ms, tags_json
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb)
 		RETURNING id, created_at
-	`, a.Category, a.Label, a.Slug, a.FilePath, a.MimeType, a.FileSizeBytes, a.DurationMs, string(tagsJSON)).
+	`, a.Category, a.Label, a.Slug, a.FilePath, a.ThumbnailPath, a.MimeType, a.FileSizeBytes, a.DurationMs, string(tagsJSON)).
 		Scan(&id, &a.CreatedAt)
 	if err != nil {
 		return 0, err
@@ -64,7 +64,7 @@ func ListNarrativeAssets(category, query string) ([]models.NarrativeAsset, error
 	}
 
 	sqlStr := `
-		SELECT id, category, label, slug, file_path, mime_type, file_size_bytes, duration_ms,
+		SELECT id, category, label, slug, file_path, COALESCE(thumbnail_path, ''), mime_type, file_size_bytes, duration_ms,
 		       COALESCE(tags_json, '[]'::jsonb), created_at
 		FROM narrative_assets
 	`
@@ -85,7 +85,7 @@ func ListNarrativeAssets(category, query string) ([]models.NarrativeAsset, error
 		var dur sql.NullInt64
 		var tagsRaw []byte
 		if err := rows.Scan(
-			&a.ID, &a.Category, &a.Label, &a.Slug, &a.FilePath, &a.MimeType,
+			&a.ID, &a.Category, &a.Label, &a.Slug, &a.FilePath, &a.ThumbnailPath, &a.MimeType,
 			&a.FileSizeBytes, &dur, &tagsRaw, &a.CreatedAt,
 		); err != nil {
 			return nil, err
@@ -110,12 +110,12 @@ func GetNarrativeAssetByID(id int) (*models.NarrativeAsset, error) {
 	var dur sql.NullInt64
 	var tagsRaw []byte
 	err := Conn.QueryRow(`
-		SELECT id, category, label, slug, file_path, mime_type, file_size_bytes, duration_ms,
+		SELECT id, category, label, slug, file_path, COALESCE(thumbnail_path, ''), mime_type, file_size_bytes, duration_ms,
 		       COALESCE(tags_json, '[]'::jsonb), created_at
 		FROM narrative_assets
 		WHERE id = $1
 	`, id).Scan(
-		&a.ID, &a.Category, &a.Label, &a.Slug, &a.FilePath, &a.MimeType,
+		&a.ID, &a.Category, &a.Label, &a.Slug, &a.FilePath, &a.ThumbnailPath, &a.MimeType,
 		&a.FileSizeBytes, &dur, &tagsRaw, &a.CreatedAt,
 	)
 	if err != nil {

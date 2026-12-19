@@ -90,6 +90,7 @@ export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
   const [showUpload, setShowUpload] = useState<boolean>(false);
   const [dimsById, setDimsById] = useState<Record<number, string>>({});
   const [brokenById, setBrokenById] = useState<Record<number, string>>({});
+  const [thumbFallbackById, setThumbFallbackById] = useState<Record<number, boolean>>({});
   const [retryNonceById, setRetryNonceById] = useState<Record<number, number>>({});
 
   // Conflict confirmation state when deleting a referenced asset
@@ -405,7 +406,9 @@ export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3.5">
                 {assets.map((asset) => {
                   const selected = currentValue === asset.filePath;
-                  const baseUrl = resolveNarrativeMediaUrl(asset.filePath);
+                  const useThumb = Boolean(asset.thumbnailPath && !thumbFallbackById[asset.id]);
+                  const rawDisplayPath = useThumb ? asset.thumbnailPath! : asset.filePath;
+                  const baseUrl = resolveNarrativeMediaUrl(rawDisplayPath);
                   const retryNonce = retryNonceById[asset.id] || 0;
                   const url = withMediaRetryParam(baseUrl, retryNonce);
                   const brokenUrl = brokenById[asset.id];
@@ -481,16 +484,24 @@ export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
                           <img
                             src={url}
                             alt={asset.label}
+                            loading="lazy"
+                            decoding="async"
                             onLoad={(e) => {
                               const img = e.currentTarget;
                               if (img.naturalWidth > 0) {
                                 setDimsById((prev) => ({
                                   ...prev,
-                                  [asset.id]: `${img.naturalWidth}×${img.naturalHeight}`,
+                                  [asset.id]: useThumb
+                                    ? 'THUMB'
+                                    : `${img.naturalWidth}×${img.naturalHeight}`,
                                 }));
                               }
                             }}
                             onError={() => {
+                              if (useThumb) {
+                                setThumbFallbackById((prev) => ({ ...prev, [asset.id]: true }));
+                                return;
+                              }
                               setBrokenById((prev) => ({
                                 ...prev,
                                 [asset.id]: baseUrl || asset.filePath,

@@ -15,7 +15,7 @@ import { Label } from '@/components/ui/label';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { ServerEndpointPicker } from './ServerEndpointPicker';
-import spaLoginBg from '../../assets/spa_login.png';
+import spaLoginBg from '../../assets/spa_login.webp';
 
 interface LoginScreenProps {
   onLoginSuccess: (player: PlayerSession) => void;

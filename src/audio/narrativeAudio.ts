@@ -27,8 +27,13 @@ function estimateReadingDurationMs(text: string, fallbackMs?: number): number {
   return Math.max(2600, Math.min(7500, 1800 + words * 270));
 }
 
+const MAX_VOICE_BUFFER_CACHE = 16;
+const MAX_VOICE_MISS_CACHE = 64;
+
 class NarrativeAudioController {
-  private bufferCache = new Map<string, AudioBuffer | null>();
+  private bufferCache = new Map<string, AudioBuffer>();
+  private failedUrls = new Set<string>();
+  private loadingBuffers = new Map<string, Promise<AudioBuffer | null>>();
   private activeSource: AudioBufferSourceNode | null = null;
   private activeTimerId: number | null = null;
   private playbackSeq = 0;
@@ -108,24 +113,63 @@ class NarrativeAudioController {
     }
   }
 
-  private async loadVoiceBuffer(ctx: AudioContext, url: string): Promise<AudioBuffer | null> {
+  private putVoiceBuffer(url: string, decoded: AudioBuffer): void {
     if (this.bufferCache.has(url)) {
-      return this.bufferCache.get(url) ?? null;
-    }
-    try {
-      const res = await fetch(url);
-      if (!res.ok) {
-        this.bufferCache.set(url, null);
-        return null;
+      this.bufferCache.delete(url);
+    } else {
+      while (this.bufferCache.size >= MAX_VOICE_BUFFER_CACHE) {
+        const oldestKey = this.bufferCache.keys().next().value;
+        if (oldestKey === undefined) break;
+        this.bufferCache.delete(oldestKey);
       }
-      const arr = await res.arrayBuffer();
-      const decoded = await ctx.decodeAudioData(arr.slice(0));
-      this.bufferCache.set(url, decoded);
-      return decoded;
-    } catch {
-      this.bufferCache.set(url, null);
+    }
+    this.bufferCache.set(url, decoded);
+  }
+
+  private markFailedUrl(url: string): void {
+    if (this.failedUrls.size >= MAX_VOICE_MISS_CACHE) {
+      const oldest = this.failedUrls.values().next().value;
+      if (oldest !== undefined) this.failedUrls.delete(oldest);
+    }
+    this.failedUrls.add(url);
+  }
+
+  private async loadVoiceBuffer(ctx: AudioContext, url: string): Promise<AudioBuffer | null> {
+    const cached = this.bufferCache.get(url);
+    if (cached) {
+      this.bufferCache.delete(url);
+      this.bufferCache.set(url, cached);
+      return cached;
+    }
+    if (this.failedUrls.has(url)) {
       return null;
     }
+    const inflight = this.loadingBuffers.get(url);
+    if (inflight) {
+      return inflight;
+    }
+
+    const promise = (async () => {
+      try {
+        const res = await fetch(url);
+        if (!res.ok) {
+          this.markFailedUrl(url);
+          return null;
+        }
+        const arr = await res.arrayBuffer();
+        const decoded = await ctx.decodeAudioData(arr.slice(0));
+        this.putVoiceBuffer(url, decoded);
+        return decoded;
+      } catch {
+        this.markFailedUrl(url);
+        return null;
+      }
+    })();
+
+    this.loadingBuffers.set(url, promise);
+    const result = await promise;
+    this.loadingBuffers.delete(url);
+    return result;
   }
 
   /**

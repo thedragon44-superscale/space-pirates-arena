@@ -8,6 +8,7 @@ import {
   adminUploadNarrativeAsset,
 } from '../../../services/campaignAdminService';
 import { formatCompactBytes, optimizeImageForUpload } from '../../../utils/imageOptimize';
+import { loadRemoteBgmTracks } from '../../../audio/bgmCatalog';
 import { cn } from '@/lib/utils';
 import { Input } from '@/components/ui/input';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -110,10 +111,12 @@ export const AssetDropzone: React.FC<AssetDropzoneProps> = ({
 
       try {
         let uploadFile = f;
+        let thumbnailFile: File | undefined;
         let sizeNote: string | undefined;
         if (autoOptimize && isImageCategory) {
           const opt = await optimizeImageForUpload(f, category);
           uploadFile = opt.file;
+          thumbnailFile = opt.thumbnail;
           if (opt.optimized) {
             sizeNote = `${formatCompactBytes(opt.originalBytes)} → ${formatCompactBytes(opt.finalBytes)}`;
             setQueue((prev) =>
@@ -126,6 +129,7 @@ export const AssetDropzone: React.FC<AssetDropzoneProps> = ({
 
         const asset = await adminUploadNarrativeAsset({
           file: uploadFile,
+          thumbnail: thumbnailFile,
           category,
           label,
           tags,
@@ -152,6 +156,9 @@ export const AssetDropzone: React.FC<AssetDropzoneProps> = ({
     setBusy(false);
     if (created.length > 0) {
       setLabelOverride('');
+      if (category === 'music') {
+        void loadRemoteBgmTracks(true);
+      }
       onUploaded(created);
     }
     if (inputRef.current) {

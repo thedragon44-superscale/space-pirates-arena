@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"context"
 	crand "crypto/rand"
 	"database/sql"
 	"encoding/binary"
@@ -15,15 +16,71 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 
 	"space-pirates-arena-server/internal/db"
 	"space-pirates-arena-server/internal/models"
 )
 
 const (
-	maxNarrativeImageBytes = 12 * 1024 * 1024 // 12 MB
-	maxNarrativeAudioBytes = 25 * 1024 * 1024 // 25 MB
+	maxNarrativeImageBytes     = 12 * 1024 * 1024 // 12 MB
+	maxNarrativeAudioBytes     = 25 * 1024 * 1024 // 25 MB
+	maxNarrativeThumbnailBytes = 512 * 1024       // 512 KB
 )
+
+var (
+	publicBgmCacheMu     sync.RWMutex
+	publicBgmCacheLoaded bool
+	publicBgmCacheTracks []models.NarrativeAsset
+)
+
+func invalidatePublicBgmCache() {
+	publicBgmCacheMu.Lock()
+	publicBgmCacheLoaded = false
+	publicBgmCacheTracks = nil
+	publicBgmCacheMu.Unlock()
+}
+
+// GetPublicBgmTracksHandler serves GET /api/arena/sp/bgm-tracks.
+// Returns MinIO/server-hosted music tracks from narrative_assets using an in-memory cache
+// invalidated on music upload/delete so active matches never hit PostgreSQL.
+func GetPublicBgmTracksHandler(w http.ResponseWriter, r *http.Request) {
+	enableCORS(w)
+	if r.Method == "OPTIONS" {
+		return
+	}
+	if r.Method != "GET" {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	publicBgmCacheMu.RLock()
+	loaded := publicBgmCacheLoaded
+	cached := publicBgmCacheTracks
+	publicBgmCacheMu.RUnlock()
+
+	if !loaded {
+		tracks, err := db.ListNarrativeAssets("music", "")
+		if err != nil {
+			http.Error(w, "Failed to load BGM catalog: "+err.Error(), http.StatusInternalServerError)
+			return
+		}
+		if tracks == nil {
+			tracks = make([]models.NarrativeAsset, 0)
+		}
+		publicBgmCacheMu.Lock()
+		publicBgmCacheTracks = tracks
+		publicBgmCacheLoaded = true
+		cached = publicBgmCacheTracks
+		publicBgmCacheMu.Unlock()
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "public, max-age=60")
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"tracks": cached,
+	})
+}
 
 // resolveNarrativeAssetsRoot returns the on-disk directory mounted at /assets/narrative/.
 func resolveNarrativeAssetsRoot() string {
@@ -430,6 +487,15 @@ func AdminUploadNarrativeAssetHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if category == "voice" || category == "music" {
+		preserveParam := strings.TrimSpace(r.FormValue("preserveFormat"))
+		if preserveParam == "" {
+			preserveParam = strings.TrimSpace(r.URL.Query().Get("preserveFormat"))
+		}
+		preserveFormat := strings.EqualFold(preserveParam, "true") || preserveParam == "1"
+		data, ext, mimeType, _ = optimizeNarrativeAudio(r.Context(), category, ext, data, preserveFormat)
+	}
+
 	rawStem := strings.TrimSuffix(filepath.Base(header.Filename), filepath.Ext(header.Filename))
 	cleanStem := sanitizeRelSegment(rawStem)
 	if cleanStem == "" {
@@ -457,8 +523,17 @@ func AdminUploadNarrativeAssetHandler(w http.ResponseWriter, r *http.Request) {
 
 	var (
 		storedFilePath string
-		cleanupFn      func()
+		storedThumb    string
+		cleanups       []func()
 	)
+	runCleanups := func() {
+		for _, fn := range cleanups {
+			if fn != nil {
+				fn()
+			}
+		}
+	}
+
 	if minioCfg, useMinIO := loadMinIOConfig(); useMinIO {
 		objectKey := subDir + "/" + diskFilename
 		pubURL, putErr := minioCfg.putObject(r.Context(), objectKey, mimeType, data)
@@ -467,8 +542,17 @@ func AdminUploadNarrativeAssetHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		storedFilePath = pubURL
-		cleanupFn = func() {
+		cleanups = append(cleanups, func() {
 			_ = minioCfg.deleteObject(r.Context(), objectKey)
+		})
+
+		if category == "portrait" || category == "backdrop" {
+			if thumbURL, thumbCleanup := persistOptionalThumbnail(r, category, subDir, cleanStem, suffix, &minioCfg); thumbURL != "" {
+				storedThumb = thumbURL
+				if thumbCleanup != nil {
+					cleanups = append(cleanups, thumbCleanup)
+				}
+			}
 		}
 	} else {
 		rootDir := resolveNarrativeAssetsRoot()
@@ -483,8 +567,17 @@ func AdminUploadNarrativeAssetHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		storedFilePath = fmt.Sprintf("/assets/narrative/%s/%s", subDir, diskFilename)
-		cleanupFn = func() {
+		cleanups = append(cleanups, func() {
 			_ = os.Remove(destPath)
+		})
+
+		if category == "portrait" || category == "backdrop" {
+			if thumbURL, thumbCleanup := persistOptionalThumbnail(r, category, subDir, cleanStem, suffix, nil); thumbURL != "" {
+				storedThumb = thumbURL
+				if thumbCleanup != nil {
+					cleanups = append(cleanups, thumbCleanup)
+				}
+			}
 		}
 	}
 
@@ -505,6 +598,7 @@ func AdminUploadNarrativeAssetHandler(w http.ResponseWriter, r *http.Request) {
 		Label:         label,
 		Slug:          slug,
 		FilePath:      storedFilePath,
+		ThumbnailPath: storedThumb,
 		MimeType:      mimeType,
 		FileSizeBytes: int64(len(data)),
 		DurationMs:    durationMs,
@@ -512,11 +606,12 @@ func AdminUploadNarrativeAssetHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if _, err := db.InsertNarrativeAsset(&asset); err != nil {
-		if cleanupFn != nil {
-			cleanupFn()
-		}
+		runCleanups()
 		http.Error(w, "Failed to register asset in PostgreSQL: "+err.Error(), http.StatusInternalServerError)
 		return
+	}
+	if category == "music" {
+		invalidatePublicBgmCache()
 	}
 
 	w.Header().Set("Content-Type", "application/json")
@@ -609,10 +704,78 @@ func AdminNarrativeAssetByIDHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	if asset.Category == "music" {
+		invalidatePublicBgmCache()
+	}
 
-	// Remove backing file from MinIO or local ./assets/narrative/ safely
-	if strings.HasPrefix(asset.FilePath, "/assets/narrative/") {
-		rel := strings.TrimPrefix(asset.FilePath, "/assets/narrative/")
+	// Remove backing file and optional thumbnail from MinIO or local ./assets/narrative/ safely
+	deleteNarrativeStoredPath(r.Context(), asset.FilePath)
+	if asset.ThumbnailPath != "" && asset.ThumbnailPath != asset.FilePath {
+		deleteNarrativeStoredPath(r.Context(), asset.ThumbnailPath)
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"success": true,
+		"id":      id,
+	})
+}
+
+func persistOptionalThumbnail(
+	r *http.Request,
+	category, subDir, cleanStem, suffix string,
+	minioCfg *minioConfig,
+) (string, func()) {
+	thumbFile, thumbHeader, err := r.FormFile("thumbnail")
+	if err != nil {
+		return "", nil
+	}
+	defer thumbFile.Close()
+
+	thumbData, err := io.ReadAll(io.LimitReader(thumbFile, maxNarrativeThumbnailBytes+1))
+	if err != nil || len(thumbData) == 0 || len(thumbData) > maxNarrativeThumbnailBytes {
+		return "", nil
+	}
+
+	thumbExt := strings.ToLower(filepath.Ext(thumbHeader.Filename))
+	thumbMime, err := validateNarrativeFileMagic(category, thumbExt, thumbData)
+	if err != nil {
+		return "", nil
+	}
+
+	thumbFilename := fmt.Sprintf("%s_%s_thumb%s", cleanStem, suffix, thumbExt)
+	if minioCfg != nil {
+		objectKey := fmt.Sprintf("thumbnails/%s/%s", subDir, thumbFilename)
+		pubURL, putErr := minioCfg.putObject(r.Context(), objectKey, thumbMime, thumbData)
+		if putErr != nil {
+			return "", nil
+		}
+		return pubURL, func() {
+			_ = minioCfg.deleteObject(r.Context(), objectKey)
+		}
+	}
+
+	rootDir := resolveNarrativeAssetsRoot()
+	destDir := filepath.Join(rootDir, "thumbnails", subDir)
+	if err := os.MkdirAll(destDir, 0o755); err != nil {
+		return "", nil
+	}
+	destPath := filepath.Join(destDir, thumbFilename)
+	if err := os.WriteFile(destPath, thumbData, 0o644); err != nil {
+		return "", nil
+	}
+	return fmt.Sprintf("/assets/narrative/thumbnails/%s/%s", subDir, thumbFilename), func() {
+		_ = os.Remove(destPath)
+	}
+}
+
+func deleteNarrativeStoredPath(ctx context.Context, storedPath string) {
+	storedPath = strings.TrimSpace(storedPath)
+	if storedPath == "" {
+		return
+	}
+	if strings.HasPrefix(storedPath, "/assets/narrative/") {
+		rel := strings.TrimPrefix(storedPath, "/assets/narrative/")
 		rootDir := resolveNarrativeAssetsRoot()
 		if absRoot, aErr := filepath.Abs(rootDir); aErr == nil {
 			target := filepath.Join(absRoot, filepath.FromSlash(rel))
@@ -622,14 +785,8 @@ func AdminNarrativeAssetByIDHandler(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	} else if minioCfg, useMinIO := loadMinIOConfig(); useMinIO {
-		if objectKey, ok := minioCfg.extractObjectKey(asset.FilePath); ok {
-			_ = minioCfg.deleteObject(r.Context(), objectKey)
+		if objectKey, ok := minioCfg.extractObjectKey(storedPath); ok {
+			_ = minioCfg.deleteObject(ctx, objectKey)
 		}
 	}
-
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]interface{}{
-		"success": true,
-		"id":      id,
-	})
 }

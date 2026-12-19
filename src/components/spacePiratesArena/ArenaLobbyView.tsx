@@ -18,7 +18,11 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { BGM_TRACK_DEFAULT, getBgmTrackLabel } from '../../audio/bgmCatalog';
+import {
+  BGM_TRACK_DEFAULT,
+  getBgmTrackLabel,
+  useBgmCatalogVersion,
+} from '../../audio/bgmCatalog';
 import { useSettingsStore } from '../../config/settingsStore';
 import {
   SPAConnectionStatus,
@@ -242,6 +246,7 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
   const readyCountdownSec = hud.readyCountdownSec || 0;
   const isAllBotLobby = !hasAnyHumanSeated && readySeatCount > 0;
   const canManageSeats = isHost || (hud.hostPlayerId <= 0 && !hasAnyHumanSeated);
+  useBgmCatalogVersion();
   const activeBgmTrack = hud.bgmTrack || config.ruleset.bgmTrack || BGM_TRACK_DEFAULT;
   const activeBgmLabel = getBgmTrackLabel(activeBgmTrack, BGM_TRACK_DEFAULT);
   const minPlayers = Math.max(

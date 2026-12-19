@@ -17,6 +17,7 @@ import {
   BGM_TRACK_NONE,
   getBgmOptionsWithFallback,
   getBgmTrackLabel,
+  useBgmCatalogVersion,
 } from '../../audio/bgmCatalog';
 import { spAudio } from '../../audio/spacePiratesAudio';
 import { useSettingsStore } from '../../config/settingsStore';
@@ -80,9 +81,10 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
   const isAdmin = isHouseAdminRole(player.role);
   const canAccessDev = isDevTesterOrAdminRole(player.role);
 
+  const bgmVersion = useBgmCatalogVersion();
   const menuBgmOptions = useMemo(
     () => getBgmOptionsWithFallback(menuBgmTrack, true),
-    [menuBgmTrack]
+    [menuBgmTrack, bgmVersion]
   );
   const menuBgmActive = menuBgmTrack !== BGM_TRACK_NONE;
   const menuBgmLabel = getBgmTrackLabel(menuBgmTrack, BGM_TRACK_NONE);
@@ -328,6 +330,16 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
                           >
                             {opt.label}
                           </span>
+                          {opt.source === 'remote' && (
+                            <Badge
+                              variant="outline"
+                              className="h-3.5 px-1 text-[8px] font-mono uppercase border-cyan-400/35 bg-cyan-500/10 text-cyan-200 shrink-0"
+                            >
+                              {opt.mimeType?.includes('ogg') || opt.mimeType?.includes('opus')
+                                ? 'OPUS'
+                                : 'CLOUD'}
+                            </Badge>
+                          )}
                           {opt.source === 'bundled' && (
                             <Badge
                               variant="outline"

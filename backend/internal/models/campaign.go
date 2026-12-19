@@ -204,6 +204,7 @@ type NarrativeAsset struct {
 	Label         string    `json:"label"`
 	Slug          string    `json:"slug"`
 	FilePath      string    `json:"filePath"`
+	ThumbnailPath string    `json:"thumbnailPath,omitempty"`
 	MimeType      string    `json:"mimeType"`
 	FileSizeBytes int64     `json:"fileSizeBytes"`
 	DurationMs    *int      `json:"durationMs"`

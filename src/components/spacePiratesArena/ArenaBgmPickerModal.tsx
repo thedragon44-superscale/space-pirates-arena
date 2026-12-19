@@ -8,6 +8,9 @@ import {
   BUNDLED_BGM_TRACKS,
   getBgmOptionsWithFallback,
   getBgmTrackLabel,
+  getRemoteBgmTracks,
+  loadRemoteBgmTracks,
+  useBgmCatalogVersion,
 } from '../../audio/bgmCatalog';
 import { spAudio } from '../../audio/spacePiratesAudio';
 import { cn } from '@/lib/utils';
@@ -45,11 +48,19 @@ export const ArenaBgmPickerModal: React.FC<ArenaBgmPickerModalProps> = ({
 
   const [previewTrack, setPreviewTrack] = useState<string | null>(null);
   const previewTrackRef = useRef<string | null>(null);
+  const bgmVersion = useBgmCatalogVersion();
+
+  useEffect(() => {
+    if (open) {
+      void loadRemoteBgmTracks(true);
+    }
+  }, [open]);
 
   const options = useMemo(
     () => getBgmOptionsWithFallback(normalizedCurrent, true),
-    [normalizedCurrent]
+    [normalizedCurrent, bgmVersion]
   );
+  const remoteTrackCount = getRemoteBgmTracks().length;
 
   const stopPreview = useCallback(() => {
     if (previewTrackRef.current !== null) {
@@ -116,8 +127,8 @@ export const ArenaBgmPickerModal: React.FC<ArenaBgmPickerModalProps> = ({
           <DialogDescription className="text-[11px] font-mono text-[var(--spa-text-secondary)]">
             Plays during active Arena matches only. Current:{' '}
             <span className="text-[var(--spa-cyan)]">{currentLabel}</span> ·{' '}
-            {BUNDLED_BGM_TRACKS.length} bundled MP3
-            {BUNDLED_BGM_TRACKS.length === 1 ? '' : 's'}
+            {remoteTrackCount > 0 ? `${remoteTrackCount} cloud · ` : ''}
+            {BUNDLED_BGM_TRACKS.length} bundled
           </DialogDescription>
         </DialogHeader>
 
@@ -180,6 +191,16 @@ export const ArenaBgmPickerModal: React.FC<ArenaBgmPickerModalProps> = ({
                             className="h-4 px-1.5 text-[9px] font-mono uppercase border-amber-400/40 bg-amber-500/10 text-amber-200"
                           >
                             Default
+                          </Badge>
+                        )}
+                        {opt.source === 'remote' && (
+                          <Badge
+                            variant="outline"
+                            className="h-4 px-1.5 text-[9px] font-mono uppercase border-cyan-400/35 bg-cyan-500/10 text-cyan-200"
+                          >
+                            {opt.mimeType?.includes('ogg') || opt.mimeType?.includes('opus')
+                              ? 'OPUS'
+                              : 'CLOUD'}
                           </Badge>
                         )}
                         {opt.source === 'bundled' && (

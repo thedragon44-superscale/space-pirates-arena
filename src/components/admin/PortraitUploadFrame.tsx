@@ -76,6 +76,7 @@ export const PortraitUploadFrame: React.FC<PortraitUploadFrameProps> = ({
       const opt = await optimizeImageForUpload(file, 'portrait');
       const asset = await adminUploadNarrativeAsset({
         file: opt.file,
+        thumbnail: opt.thumbnail,
         category: 'portrait',
         label: cleanLabelFromFilename(file.name),
         tags,

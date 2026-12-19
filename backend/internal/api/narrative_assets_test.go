@@ -3,13 +3,17 @@ package api
 import (
 	"context"
 	"encoding/binary"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"space-pirates-arena-server/internal/models"
 )
 
 func buildMinimalWAV(sampleRate uint32, channels uint16, bitsPerSample uint16, durationSec int) []byte {
@@ -255,5 +259,103 @@ func TestMinIOStoragePutAndDeleteSigV4(t *testing.T) {
 	}
 	if gotHash != emptySHA256Hex {
 		t.Fatalf("expected empty sha256 on DELETE, got %q", gotHash)
+	}
+}
+
+func TestOptimizeNarrativeAudio(t *testing.T) {
+	wav := buildMinimalWAV(44100, 1, 16, 2) // ~176 KB raw PCM
+
+	// 1. preserveFormat=true must skip transcoding
+	out, ext, mime, ok := optimizeNarrativeAudio(context.Background(), "voice", ".wav", wav, true)
+	if ok || ext != ".wav" || mime != "audio/wav" || len(out) != len(wav) {
+		t.Fatalf("expected preserveFormat=true to bypass transcode, got ok=%v ext=%q mime=%q len=%d", ok, ext, mime, len(out))
+	}
+
+	// 2. Already-Opus input must skip double-compression
+	opus := buildMinimalOpusOgg(96000, 0)
+	out, ext, mime, ok = optimizeNarrativeAudio(context.Background(), "music", ".ogg", opus, false)
+	if ok || ext != ".ogg" || mime != "audio/ogg" || len(out) != len(opus) {
+		t.Fatalf("expected existing Opus stream to bypass transcode, got ok=%v ext=%q mime=%q", ok, ext, mime)
+	}
+
+	// 3. Env toggle NARRATIVE_AUDIO_TRANSCODE=false must disable transcoding
+	t.Setenv("NARRATIVE_AUDIO_TRANSCODE", "false")
+	_, ext, _, ok = optimizeNarrativeAudio(context.Background(), "voice", ".wav", wav, false)
+	if ok || ext != ".wav" {
+		t.Fatalf("expected NARRATIVE_AUDIO_TRANSCODE=false to bypass transcode, got ok=%v ext=%q", ok, ext)
+	}
+
+	// 4. Live ffmpeg transcode when ffmpeg is installed
+	if _, err := exec.LookPath("ffmpeg"); err != nil {
+		t.Skip("ffmpeg not installed; skipping live transcode check")
+	}
+	t.Setenv("NARRATIVE_AUDIO_TRANSCODE", "true")
+	out, ext, mime, ok = optimizeNarrativeAudio(context.Background(), "voice", ".wav", wav, false)
+	if !ok || ext != ".ogg" || mime != "audio/ogg" {
+		t.Fatalf("expected WAV voice to transcode to .ogg Opus, got ok=%v ext=%q mime=%q", ok, ext, mime)
+	}
+	if !isOggOpus(out) {
+		t.Fatal("expected transcoded output to contain valid Ogg Opus header")
+	}
+	if len(out) >= len(wav) {
+		t.Fatalf("expected transcoded output (%d B) to be smaller than WAV (%d B)", len(out), len(wav))
+	}
+	dur := extractAudioDurationMs(ext, out)
+	if dur == nil || *dur < 1800 || *dur > 2200 {
+		t.Fatalf("expected ~2000ms extracted Opus duration, got %v", dur)
+	}
+}
+
+func TestGetPublicBgmTracksHandlerCached(t *testing.T) {
+	// Reject non-GET methods
+	reqBad := httptest.NewRequest(http.MethodPost, "/api/arena/sp/bgm-tracks", nil)
+	recBad := httptest.NewRecorder()
+	GetPublicBgmTracksHandler(recBad, reqBad)
+	if recBad.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("expected 405 Method Not Allowed for POST, got %d", recBad.Code)
+	}
+
+	// Prime cache directly and verify GET serves cached payload without touching DB
+	publicBgmCacheMu.Lock()
+	publicBgmCacheLoaded = true
+	publicBgmCacheTracks = []models.NarrativeAsset{
+		{
+			ID:       7,
+			Category: "music",
+			Label:    "Nebula Drift",
+			Slug:     "music_nebula_drift_a1b2c3",
+			FilePath: "https://s3.streetcode101.com/space-pirates-arena/music/nebula_drift_a1b2c3.ogg",
+			MimeType: "audio/ogg",
+		},
+	}
+	publicBgmCacheMu.Unlock()
+	t.Cleanup(invalidatePublicBgmCache)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/arena/sp/bgm-tracks", nil)
+	rec := httptest.NewRecorder()
+	GetPublicBgmTracksHandler(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK, got %d", rec.Code)
+	}
+	if !strings.Contains(rec.Header().Get("Cache-Control"), "max-age=60") {
+		t.Fatalf("expected Cache-Control max-age=60, got %q", rec.Header().Get("Cache-Control"))
+	}
+	var body struct {
+		Tracks []models.NarrativeAsset `json:"tracks"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("invalid json response: %v", err)
+	}
+	if len(body.Tracks) != 1 || body.Tracks[0].Label != "Nebula Drift" {
+		t.Fatalf("unexpected cached tracks: %+v", body.Tracks)
+	}
+
+	// Verify invalidation clears cache state
+	invalidatePublicBgmCache()
+	publicBgmCacheMu.RLock()
+	stillLoaded := publicBgmCacheLoaded
+	publicBgmCacheMu.RUnlock()
+	if stillLoaded {
+		t.Fatal("expected invalidatePublicBgmCache to mark cache unloaded")
 	}
 }

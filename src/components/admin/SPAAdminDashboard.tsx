@@ -25,6 +25,8 @@ import {
   BGM_TRACK_NONE,
   BUNDLED_BGM_TRACKS,
   getBgmOptionsWithFallback,
+  getRemoteBgmTracks,
+  useBgmCatalogVersion,
 } from '../../audio/bgmCatalog';
 import { spAudio } from '../../audio/spacePiratesAudio';
 import type { AdminConfigTab } from '../../constants/variableDocs';
@@ -436,10 +438,12 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
     };
   }, [stopBgmPreview]);
 
+  const bgmVersion = useBgmCatalogVersion();
   const matchBgmOptions = useMemo<readonly SelectOpt[]>(
     () => getBgmOptionsWithFallback(rulesetDraft?.bgmTrack, true),
-    [rulesetDraft?.bgmTrack]
+    [rulesetDraft?.bgmTrack, bgmVersion]
   );
+  const remoteBgmCount = getRemoteBgmTracks().length;
 
   const harvesterOptions = useMemo<SelectOpt[]>(() => {
     return Object.values(spaAdminConfig?.units || {})
@@ -1225,9 +1229,8 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                             <span>Background Music (BGM)</span>
                           </span>
                           <span className="text-slate-400">
-                            {BUNDLED_BGM_TRACKS.length} MP3 file
-                            {BUNDLED_BGM_TRACKS.length === 1 ? '' : 's'} bundled from{' '}
-                            <code className="text-slate-300">src/audio/mp3_output</code>
+                            {remoteBgmCount} MinIO/server track{remoteBgmCount === 1 ? '' : 's'} ·{' '}
+                            {BUNDLED_BGM_TRACKS.length} local bundled
                           </span>
                         </div>
 

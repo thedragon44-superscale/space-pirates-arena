@@ -18,6 +18,14 @@ const BGM_SOURCES: Record<SPBgmTrack, readonly string[]> = {
 };
 
 const BGM_CROSSFADE_SEC = 1.2;
+const MAX_CUSTOM_BGM_BUFFER_CACHE = 2;
+
+interface StreamingBgmDeck {
+  el: HTMLAudioElement;
+  source: MediaElementAudioSourceNode;
+  gain: GainNode;
+  stopTimer: number | null;
+}
 
 function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
@@ -33,15 +41,18 @@ class SpacePiratesAudioEngine {
   private noiseBuffer: AudioBuffer | null = null;
   private voiceDuckActive = false;
 
-  // BGM buffer cache & active looping nodes
+  // BGM buffer cache, streaming decks & active looping nodes
   private bgmBuffers: Partial<Record<SPBgmTrack, AudioBuffer>> = {};
   private customBgmBuffers = new Map<string, AudioBuffer>();
   private customBgmLoading = new Map<string, Promise<AudioBuffer | null>>();
   private bgmLoading: Partial<Record<SPBgmTrack, Promise<AudioBuffer | null>>> = {};
+  private streamDecks: [StreamingBgmDeck, StreamingBgmDeck] | null = null;
+  private activeStreamDeckIdx: 0 | 1 | null = null;
   private activeTrack: string | null = null;
   private desiredTrack: string | null = null;
   private bgmSessionActive = false;
   private bgmSessionId = 0;
+  private bgmTransitionSeq = 0;
   private currentBgmSource: AudioBufferSourceNode | null = null;
   private currentBgmGain: GainNode | null = null;
 
@@ -146,7 +157,7 @@ class SpacePiratesAudioEngine {
         .catch(() => {
           // Ignore if browser still requires another gesture
         });
-    } else if (this.bgmSessionActive && this.desiredTrack && !this.currentBgmSource) {
+    } else if (this.bgmSessionActive && this.desiredTrack && !this.hasActiveBgm()) {
       void this.transitionAnyBGM(this.desiredTrack);
     }
   }
@@ -306,17 +317,119 @@ class SpacePiratesAudioEngine {
     }
     if (!this.bgmSessionActive) return;
     this.desiredTrack = target;
-    if (this.activeTrack === target && this.currentBgmSource) return;
+    if (this.activeTrack === target && this.hasActiveBgm()) return;
     if (this.ctx && this.ctx.state === 'running') {
       void this.transitionAnyBGM(target);
     }
+  }
+
+  private hasActiveBgm(): boolean {
+    return this.currentBgmSource !== null || this.activeStreamDeckIdx !== null;
+  }
+
+  private ensureStreamDecks(ctx: AudioContext): [StreamingBgmDeck, StreamingBgmDeck] | null {
+    if (this.streamDecks) return this.streamDecks;
+    if (!this.musicDuckGain || typeof Audio === 'undefined') return null;
+
+    const createDeck = (): StreamingBgmDeck => {
+      const el = new Audio();
+      el.crossOrigin = 'anonymous';
+      el.loop = true;
+      el.preload = 'auto';
+      const source = ctx.createMediaElementSource(el);
+      const gain = ctx.createGain();
+      gain.gain.value = 0.0001;
+      source.connect(gain);
+      gain.connect(this.musicDuckGain!);
+      return { el, source, gain, stopTimer: null };
+    };
+
+    try {
+      this.streamDecks = [createDeck(), createDeck()];
+      return this.streamDecks;
+    } catch {
+      return null;
+    }
+  }
+
+  private resetStreamDeck(deck: StreamingBgmDeck): void {
+    if (deck.stopTimer !== null) {
+      window.clearTimeout(deck.stopTimer);
+      deck.stopTimer = null;
+    }
+    try {
+      deck.el.pause();
+      deck.el.removeAttribute('src');
+      deck.el.load();
+    } catch {
+      // Ignore cleanup errors on detached elements
+    }
+  }
+
+  private fadeOutActiveBgm(fadeSec: number): void {
+    const ctx = this.ctx;
+    const now = ctx ? ctx.currentTime : 0;
+
+    if (this.currentBgmSource && this.currentBgmGain && ctx) {
+      const oldSrc = this.currentBgmSource;
+      const oldGain = this.currentBgmGain;
+      oldGain.gain.cancelScheduledValues(now);
+      oldGain.gain.setValueAtTime(Math.max(0.0001, oldGain.gain.value), now);
+      oldGain.gain.linearRampToValueAtTime(0.0001, now + fadeSec);
+      try {
+        oldSrc.stop(now + fadeSec + 0.05);
+      } catch {
+        // Already stopped
+      }
+    }
+    this.currentBgmSource = null;
+    this.currentBgmGain = null;
+
+    if (this.activeStreamDeckIdx !== null && this.streamDecks) {
+      const oldDeck = this.streamDecks[this.activeStreamDeckIdx];
+      this.activeStreamDeckIdx = null;
+      if (oldDeck.stopTimer !== null) {
+        window.clearTimeout(oldDeck.stopTimer);
+        oldDeck.stopTimer = null;
+      }
+      if (ctx) {
+        oldDeck.gain.gain.cancelScheduledValues(now);
+        oldDeck.gain.gain.setValueAtTime(Math.max(0.0001, oldDeck.gain.gain.value), now);
+        oldDeck.gain.gain.linearRampToValueAtTime(0.0001, now + fadeSec);
+        oldDeck.stopTimer = window.setTimeout(() => {
+          oldDeck.stopTimer = null;
+          this.resetStreamDeck(oldDeck);
+        }, Math.ceil((fadeSec + 0.08) * 1000));
+      } else {
+        this.resetStreamDeck(oldDeck);
+      }
+    }
+  }
+
+  private putCustomBgmBuffer(cacheKey: string, decoded: AudioBuffer): void {
+    if (this.customBgmBuffers.has(cacheKey)) {
+      this.customBgmBuffers.delete(cacheKey);
+    } else {
+      while (this.customBgmBuffers.size >= MAX_CUSTOM_BGM_BUFFER_CACHE) {
+        const oldestKey = this.customBgmBuffers.keys().next().value;
+        if (oldestKey === undefined) break;
+        this.customBgmBuffers.delete(oldestKey);
+      }
+    }
+    this.customBgmBuffers.set(cacheKey, decoded);
   }
 
   private async loadCustomBgmBuffer(
     cacheKey: string,
     directUrl?: string
   ): Promise<AudioBuffer | null> {
-    if (this.customBgmBuffers.has(cacheKey)) return this.customBgmBuffers.get(cacheKey)!;
+    const cached = this.customBgmBuffers.get(cacheKey);
+    if (cached) {
+      // Refresh LRU recency
+      this.customBgmBuffers.delete(cacheKey);
+      this.customBgmBuffers.set(cacheKey, cached);
+      return cached;
+    }
     if (this.customBgmLoading.has(cacheKey)) return this.customBgmLoading.get(cacheKey)!;
 
     const promise = (async () => {
@@ -329,7 +442,7 @@ class SpacePiratesAudioEngine {
         if (!res.ok) return null;
         const arr = await res.arrayBuffer();
         const decoded = await ctx.decodeAudioData(arr.slice(0));
-        this.customBgmBuffers.set(cacheKey, decoded);
+        this.putCustomBgmBuffer(cacheKey, decoded);
         return decoded;
       } catch {
         return null;
@@ -342,11 +455,89 @@ class SpacePiratesAudioEngine {
     return result;
   }
 
+  private async tryStartStreamingBgm(
+    track: string,
+    url: string,
+    seq: number
+  ): Promise<'started' | 'blocked' | 'aborted' | 'failed'> {
+    if (!this.ctx || !this.musicDuckGain || this.ctx.state !== 'running') return 'blocked';
+    const decks = this.ensureStreamDecks(this.ctx);
+    if (!decks) return 'failed';
+
+    const nextIdx: 0 | 1 = this.activeStreamDeckIdx === 0 ? 1 : 0;
+    const deck = decks[nextIdx];
+    const now = this.ctx.currentTime;
+
+    if (deck.stopTimer !== null) {
+      window.clearTimeout(deck.stopTimer);
+      deck.stopTimer = null;
+    }
+
+    try {
+      deck.el.pause();
+      deck.gain.gain.cancelScheduledValues(now);
+      deck.gain.gain.setValueAtTime(0.0001, now);
+      deck.el.src = url;
+      deck.el.loop = true;
+      deck.el.currentTime = 0;
+
+      await deck.el.play();
+    } catch (err) {
+      this.resetStreamDeck(deck);
+      if (err instanceof DOMException && err.name === 'NotAllowedError') {
+        return 'blocked';
+      }
+      return 'failed';
+    }
+
+    if (
+      seq !== this.bgmTransitionSeq ||
+      !this.bgmSessionActive ||
+      this.desiredTrack !== track ||
+      !this.ctx ||
+      this.ctx.state !== 'running'
+    ) {
+      this.resetStreamDeck(deck);
+      return 'aborted';
+    }
+
+    this.fadeOutActiveBgm(BGM_CROSSFADE_SEC);
+
+    const fadeStart = this.ctx.currentTime;
+    deck.gain.gain.cancelScheduledValues(fadeStart);
+    deck.gain.gain.setValueAtTime(0.0001, fadeStart);
+    deck.gain.gain.linearRampToValueAtTime(1.0, fadeStart + BGM_CROSSFADE_SEC);
+
+    this.activeStreamDeckIdx = nextIdx;
+    this.activeTrack = track;
+    return 'started';
+  }
+
   private async transitionAnyBGM(track: string): Promise<void> {
     if (track === BGM_TRACK_NONE) {
       this.stopBGM();
       return;
     }
+    if (this.activeTrack === track && this.hasActiveBgm()) return;
+
+    const seq = ++this.bgmTransitionSeq;
+
+    // Stream custom, bundled, and MinIO-hosted BGM tracks via HTMLAudioElement Range requests
+    // to avoid full-file network bursts and ~34 MB/track decoded PCM RAM overhead.
+    if (track !== 'pit' && track !== 'boss') {
+      const streamUrl = isBundledBgmKey(track)
+        ? resolveBundledBgmUrl(track)
+        : resolveNarrativeMediaUrl(track);
+
+      if (streamUrl) {
+        const outcome = await this.tryStartStreamingBgm(track, streamUrl, seq);
+        if (outcome === 'started' || outcome === 'blocked' || outcome === 'aborted') {
+          return;
+        }
+        // 'failed' falls through to LRU-capped WebAudio buffer decode fallback below
+      }
+    }
+
     let buffer: AudioBuffer | null;
     if (track === 'pit' || track === 'boss') {
       buffer = await this.loadBgmBuffer(track);
@@ -358,25 +549,16 @@ class SpacePiratesAudioEngine {
     } else {
       buffer = await this.loadCustomBgmBuffer(track);
     }
-    if (!buffer || !this.bgmSessionActive || this.desiredTrack !== track) return;
+    if (seq !== this.bgmTransitionSeq || !buffer || !this.bgmSessionActive || this.desiredTrack !== track) {
+      return;
+    }
     if (!this.ctx || !this.musicDuckGain || this.ctx.state !== 'running') return;
-    if (this.activeTrack === track && this.currentBgmSource) return;
+    if (this.activeTrack === track && this.hasActiveBgm()) return;
 
     const ctx = this.ctx;
     const now = ctx.currentTime;
 
-    if (this.currentBgmSource && this.currentBgmGain) {
-      const oldSrc = this.currentBgmSource;
-      const oldGain = this.currentBgmGain;
-      oldGain.gain.cancelScheduledValues(now);
-      oldGain.gain.setValueAtTime(oldGain.gain.value, now);
-      oldGain.gain.linearRampToValueAtTime(0.0001, now + BGM_CROSSFADE_SEC);
-      try {
-        oldSrc.stop(now + BGM_CROSSFADE_SEC + 0.05);
-      } catch {
-        // Already stopped
-      }
-    }
+    this.fadeOutActiveBgm(BGM_CROSSFADE_SEC);
 
     const src = ctx.createBufferSource();
     src.buffer = buffer;
@@ -399,25 +581,11 @@ class SpacePiratesAudioEngine {
     if (expectedSessionId !== undefined && this.bgmSessionId !== expectedSessionId) {
       return;
     }
+    this.bgmTransitionSeq++;
     this.bgmSessionActive = false;
     this.desiredTrack = null;
     this.activeTrack = null;
-
-    if (this.currentBgmSource && this.currentBgmGain && this.ctx) {
-      const now = this.ctx.currentTime;
-      const oldSrc = this.currentBgmSource;
-      const oldGain = this.currentBgmGain;
-      oldGain.gain.cancelScheduledValues(now);
-      oldGain.gain.setValueAtTime(oldGain.gain.value, now);
-      oldGain.gain.linearRampToValueAtTime(0.0001, now + 0.35);
-      try {
-        oldSrc.stop(now + 0.4);
-      } catch {
-        // Already stopped
-      }
-    }
-    this.currentBgmSource = null;
-    this.currentBgmGain = null;
+    this.fadeOutActiveBgm(0.35);
   }
 
   // ============================================================================

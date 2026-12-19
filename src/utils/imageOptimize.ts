@@ -6,10 +6,14 @@ import type { NarrativeAssetCategory } from '../services/campaignAdminService';
 
 export interface OptimizedUploadResult {
   file: File;
+  thumbnail?: File;
   originalBytes: number;
   finalBytes: number;
   optimized: boolean;
 }
+
+const THUMBNAIL_MAX_EDGE = 256;
+const THUMBNAIL_QUALITY = 0.78;
 
 const IMAGE_OPTIMIZE_PRESETS: Record<
   'portrait' | 'backdrop',
@@ -108,6 +112,64 @@ async function loadImageSource(
   }
 }
 
+async function buildThumbnailFile(
+  source: { width: number; height: number; draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void },
+  originalName: string,
+  lastModified: number,
+  category: 'portrait' | 'backdrop',
+  fullSizeBytes: number
+): Promise<File | undefined> {
+  try {
+    const longest = Math.max(source.width, source.height);
+    if (longest <= 0) return undefined;
+    const scale = longest > THUMBNAIL_MAX_EDGE ? THUMBNAIL_MAX_EDGE / longest : 1;
+    const w = Math.max(1, Math.round(source.width * scale));
+    const h = Math.max(1, Math.round(source.height * scale));
+
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return undefined;
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    source.draw(ctx, w, h);
+
+    const webpBlob = await canvasToBlob(canvas, 'image/webp', THUMBNAIL_QUALITY);
+    if (webpBlob && webpBlob.size > 0 && webpBlob.size < fullSizeBytes) {
+      const fmt = await sniffBlobFormat(webpBlob);
+      if (fmt === 'webp') {
+        return new File([webpBlob], replaceExt(originalName, '.webp'), {
+          type: 'image/webp',
+          lastModified,
+        });
+      }
+      if (fmt === 'png') {
+        return new File([webpBlob], replaceExt(originalName, '.png'), {
+          type: 'image/png',
+          lastModified,
+        });
+      }
+    }
+
+    if (category === 'backdrop') {
+      const jpegBlob = await canvasToBlob(canvas, 'image/jpeg', THUMBNAIL_QUALITY);
+      if (jpegBlob && jpegBlob.size > 0 && jpegBlob.size < fullSizeBytes) {
+        const fmt = await sniffBlobFormat(jpegBlob);
+        if (fmt === 'jpeg') {
+          return new File([jpegBlob], replaceExt(originalName, '.jpg'), {
+            type: 'image/jpeg',
+            lastModified,
+          });
+        }
+      }
+    }
+  } catch {
+    // Non-fatal: full asset still uploads without thumbnail
+  }
+  return undefined;
+}
+
 export async function optimizeImageForUpload(
   file: File,
   category: NarrativeAssetCategory
@@ -142,76 +204,75 @@ export async function optimizeImageForUpload(
     ctx.imageSmoothingQuality = 'high';
     source.draw(ctx, targetW, targetH);
 
+    let finalFile = file;
+    let optimized = false;
+
     // 1. Prefer WebP (preserves alpha transparency and compresses ~15-20x vs PNG)
     const webpBlob = await canvasToBlob(canvas, 'image/webp', preset.quality);
     if (webpBlob && webpBlob.size > 0 && webpBlob.size < originalBytes) {
       const fmt = await sniffBlobFormat(webpBlob);
       if (fmt === 'webp') {
-        const nextFile = new File([webpBlob], replaceExt(file.name, '.webp'), {
+        finalFile = new File([webpBlob], replaceExt(file.name, '.webp'), {
           type: 'image/webp',
           lastModified: file.lastModified,
         });
-        return {
-          file: nextFile,
-          originalBytes,
-          finalBytes: nextFile.size,
-          optimized: true,
-        };
-      }
-      // Some WebKitGTK builds return PNG bytes when WebP encoding is unavailable
-      if (fmt === 'png') {
-        const nextFile = new File([webpBlob], replaceExt(file.name, '.png'), {
+        optimized = true;
+      } else if (fmt === 'png') {
+        // Some WebKitGTK builds return PNG bytes when WebP encoding is unavailable
+        finalFile = new File([webpBlob], replaceExt(file.name, '.png'), {
           type: 'image/png',
           lastModified: file.lastModified,
         });
-        return {
-          file: nextFile,
-          originalBytes,
-          finalBytes: nextFile.size,
-          optimized: true,
-        };
+        optimized = true;
       }
     }
 
     // 2. Fallback: for backdrops only, JPEG is allowed and much smaller than uncompressed PNG
-    if (category === 'backdrop') {
+    if (!optimized && category === 'backdrop') {
       const jpegBlob = await canvasToBlob(canvas, 'image/jpeg', preset.quality);
       if (jpegBlob && jpegBlob.size > 0 && jpegBlob.size < originalBytes) {
         const fmt = await sniffBlobFormat(jpegBlob);
         if (fmt === 'jpeg') {
-          const nextFile = new File([jpegBlob], replaceExt(file.name, '.jpg'), {
+          finalFile = new File([jpegBlob], replaceExt(file.name, '.jpg'), {
             type: 'image/jpeg',
             lastModified: file.lastModified,
           });
-          return {
-            file: nextFile,
-            originalBytes,
-            finalBytes: nextFile.size,
-            optimized: true,
-          };
+          optimized = true;
         }
       }
     }
 
     // 3. Fallback: if we downscaled a large portrait PNG on a WebView without WebP encoding
-    if (scale < 1) {
+    if (!optimized && scale < 1) {
       const pngBlob = await canvasToBlob(canvas, 'image/png');
       if (pngBlob && pngBlob.size > 0 && pngBlob.size < originalBytes) {
         const fmt = await sniffBlobFormat(pngBlob);
         if (fmt === 'png') {
-          const nextFile = new File([pngBlob], replaceExt(file.name, '.png'), {
+          finalFile = new File([pngBlob], replaceExt(file.name, '.png'), {
             type: 'image/png',
             lastModified: file.lastModified,
           });
-          return {
-            file: nextFile,
-            originalBytes,
-            finalBytes: nextFile.size,
-            optimized: true,
-          };
+          optimized = true;
         }
       }
     }
+
+    // 4. Generate lightweight 256px WebP thumbnail in the same decode pass (zero server CPU)
+    const thumbnail = await buildThumbnailFile(
+      source,
+      file.name,
+      file.lastModified,
+      category,
+      finalFile.size
+    );
+
+    return {
+      file: finalFile,
+      thumbnail,
+      originalBytes,
+      finalBytes: finalFile.size,
+      optimized,
+    };
   } catch {
     // Non-fatal: upload the original file unchanged
   } finally {
