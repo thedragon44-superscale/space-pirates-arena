@@ -57,6 +57,10 @@ func main() {
 	http.HandleFunc("/api/arena/sp/rooms/create", api.CreateSPARoomHandler)
 	http.HandleFunc("/api/arena/sp/rooms/close", api.CloseSPARoomHandler)
 	http.HandleFunc("/api/arena/sp/lore-ai", api.SPALoreAISnapshotHandler)
+	http.HandleFunc("/api/arena/sp/cosmetics/catalog", api.GetSPACosmeticsCatalogHandler)
+	http.HandleFunc("/api/arena/sp/cosmetics/me", api.GetMySPACosmeticsHandler)
+	http.HandleFunc("/api/arena/sp/cosmetics/equip", api.EquipSPACosmeticLoadoutHandler)
+	http.HandleFunc("/api/arena/sp/cosmetics/grant", api.GrantSPACosmeticHandler)
 
 	// --- CAMPAIGN & NARRATIVE RUNTIME ROUTES ---
 

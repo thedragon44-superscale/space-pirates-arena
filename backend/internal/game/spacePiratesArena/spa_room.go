@@ -1286,6 +1286,8 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 			return
 		}
 		loadout := r.resolvePlayerLoadout(client.authPlayerID, act.LoadoutSlot)
+		// Warm player's cosmetic entitlements & loadouts off-tick so 60Hz snapshots stay zero-SQL
+		_, _ = db.WarmPlayerCosmeticsCache(client.authPlayerID)
 		r.mu.Lock()
 		r.handleJoinSeatLocked(client, act.SeatIndex, act.LoadoutSlot, loadout)
 		if r.phase == SpacePiratesArena.MatchPhaseLobby {

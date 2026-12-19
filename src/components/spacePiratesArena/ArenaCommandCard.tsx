@@ -1,7 +1,7 @@
 // src/components/spacePiratesArena/ArenaCommandCard.tsx
 import React from 'react';
 import { Anchor, Navigation, Shield, Swords } from 'lucide-react';
-import { ARENA_SEAT_COLORS } from '../../config/arenaSeats';
+import { getSeatPaletteColors, useSettingsStore } from '../../config/settingsStore';
 import {
   SPAConnectionStatus,
   SPAHudState,
@@ -105,7 +105,9 @@ export const ArenaCommandCard: React.FC<ArenaCommandCardProps> = React.memo(
     onSelectFlagshipNav,
     embedded = false,
   }) => {
-    const seatColor = mySeat ? ARENA_SEAT_COLORS[mySeat.seatIndex] || '#00e5ff' : '#5d728e';
+    const seatColorPalette = useSettingsStore((s) => s.seatColorPalette);
+    const seatColors = getSeatPaletteColors(seatColorPalette);
+    const seatColor = mySeat ? seatColors[mySeat.seatIndex] || '#00e5ff' : '#5d728e';
     const canCommand =
       status === 'connected' &&
       hud.phase === MatchPhase.Active &&

@@ -2,7 +2,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BGM_TRACK_DEFAULT, BGM_TRACK_NONE } from '../../audio/bgmCatalog';
 import { spAudio } from '../../audio/spacePiratesAudio';
-import { useSettingsStore } from '../../config/settingsStore';
+import { getSeatPaletteColors, useSettingsStore } from '../../config/settingsStore';
 import { useHideGlobalNav } from '../../config/shellStore';
 import { useSpacePiratesArenaSocket } from '../../hooks/useSpacePiratesArenaSocket';
 import {
@@ -23,6 +23,7 @@ import {
   computeSPASquadCost,
   createSPARoom,
   fetchSPAConfig,
+  fetchSPACosmeticsCatalog,
   fetchSPALoadouts,
   fetchSPALoreAI,
 } from '../../services/spaService';
@@ -64,7 +65,7 @@ import { ArenaBottomBar } from './ArenaBottomBar';
 import { ArenaBgmPickerModal } from './ArenaBgmPickerModal';
 import { ArenaHotkeys } from './ArenaHotkeys';
 import { ArenaLobbyView } from './ArenaLobbyView';
-import { ARENA_SEAT_COLORS, ArenaViewport } from './ArenaViewport';
+import { ArenaViewport } from './ArenaViewport';
 import { CommsHudOverlay } from '../campaign/CommsHudOverlay';
 
 const LAST_MAP_STORAGE_KEY = 'spa_last_arena_map_id';
@@ -140,6 +141,8 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
   const sfxVolume = useSettingsStore((s) => s.sfxVolume);
   const musicVolume = useSettingsStore((s) => s.musicVolume);
   const matchDialogueEnabled = useSettingsStore((s) => s.matchDialogueEnabled);
+  const seatColorPalette = useSettingsStore((s) => s.seatColorPalette);
+  const seatColors = useMemo(() => getSeatPaletteColors(seatColorPalette), [seatColorPalette]);
   const setSetting = useSettingsStore((s) => s.setSetting);
 
   // Bootstrap Arena config, player Arena loadouts, Arena maps, Lore AI Commanders, and an initial PvE room.
@@ -266,6 +269,11 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
   useEffect(() => {
     intentionalCloseRef.current = false;
   }, [roomId]);
+
+  // Hydrate uint16 cosmetic wire lookup table from PostgreSQL catalog off the 60Hz tick
+  useEffect(() => {
+    void fetchSPACosmeticsCatalog();
+  }, []);
 
   // Auto-seat creator into Seat 0 when entering a newly created PvE or PvP room
   // (joining an existing PvP room presets autoSeatedRoomRef = targetRoomId so guests pick their own seat).
@@ -904,6 +912,7 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
             consumeLatestSnapshot={consumeLatestSnapshot}
             resources={config.resources}
             units={config.units}
+            mySeatIndex={mySeat?.seatIndex ?? -1}
           />
         </div>
 
@@ -970,7 +979,7 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
                     style={{
                       color:
                         hud.winnerSeatIndex >= 0
-                          ? ARENA_SEAT_COLORS[hud.winnerSeatIndex]
+                          ? seatColors[hud.winnerSeatIndex]
                           : '#eef5ff',
                     }}
                   >
@@ -1008,7 +1017,7 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
                     </thead>
                     <tbody className="divide-y divide-[var(--spa-border-dim)] spa-tabular">
                       {rankedSeats.map((s) => {
-                        const color = ARENA_SEAT_COLORS[s.seatIndex] || '#9ab0cc';
+                        const color = seatColors[s.seatIndex] || '#9ab0cc';
                         const isWinner = s.seatIndex === hud.winnerSeatIndex;
                         const isMe = s.kind === SeatKind.Human && s.playerId === player.id;
                         return (

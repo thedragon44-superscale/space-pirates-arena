@@ -2,7 +2,7 @@
 // Minimal fixed-geometry Seat Strip & Soldier Select Modal (<Dialog>) for ArenaLobbyView.
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Lock, Plus, Star, Unlock, User, X } from 'lucide-react';
-import { ARENA_SEAT_COLORS } from '../../config/arenaSeats';
+import { getSeatPaletteColors, useSettingsStore } from '../../config/settingsStore';
 import {
   AIDifficulty,
   SPASeatSnapshot,
@@ -187,6 +187,8 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
 }) => {
   const [pickerSeatIndex, setPickerSeatIndex] = useState<number | null>(null);
   const [brokenPortraitUrls, setBrokenPortraitUrls] = useState<Record<string, true>>({});
+  const seatColorPalette = useSettingsStore((s) => s.seatColorPalette);
+  const seatColors = useMemo(() => getSeatPaletteColors(seatColorPalette), [seatColorPalette]);
 
   useEffect(() => {
     setBrokenPortraitUrls({});
@@ -427,7 +429,7 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
         <div className="grid grid-cols-4 gap-2">
           {availableSeats.map((seat) => {
             const idx = seat.seatIndex;
-            const color = ARENA_SEAT_COLORS[idx] ?? '#00e5ff';
+            const color = seatColors[idx] ?? '#00e5ff';
             const isMe =
               seat.occupied &&
               seat.kind === SeatKind.Human &&
@@ -827,7 +829,7 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
                       className="h-5 px-2 inline-flex items-center spa-chamfer-sm text-[10px] font-mono font-extrabold text-[#05070d] shrink-0"
                       style={{
                         backgroundColor:
-                          ARENA_SEAT_COLORS[pickerSeat.seatIndex] ?? '#00e5ff',
+                          seatColors[pickerSeat.seatIndex] ?? '#00e5ff',
                       }}
                     >
                       S{pickerSeat.seatIndex + 1}
@@ -969,7 +971,7 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
                               <div className="absolute top-1 left-1.5 z-10 flex flex-wrap gap-0.5">
                                 {claimingSeats.map((cs) => {
                                   const csColor =
-                                    ARENA_SEAT_COLORS[cs.seatIndex] ?? '#00e5ff';
+                                    seatColors[cs.seatIndex] ?? '#00e5ff';
                                   const csIsHost =
                                     cs.kind === SeatKind.Human &&
                                     cs.occupied &&

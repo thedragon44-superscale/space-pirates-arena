@@ -1,5 +1,6 @@
 // src/services/spaService.ts
 import { getApiBaseUrl } from '../config';
+import { hydrateCosmeticWireTable } from '../renderer/webgl2/shipBatcher';
 import type { NarrativeCharacter, SpriteFraming } from './campaignService';
 import { getAuthHeaders } from './walletService';
 
@@ -1710,5 +1711,103 @@ export async function adminDeleteSPAAICommander(
   );
   if (!res.ok) throw new Error(await readError(res, 'Failed to delete AI commander'));
   invalidateSPALoreAICache();
+  return await res.json();
+}
+
+// --- COSMETICS CATALOG, ENTITLEMENTS & LOADOUTS (Migration 027) ---
+
+export interface SPACosmeticItem {
+  id: number;
+  slug: string;
+  wireId: number;
+  category: 'skin' | 'livery' | 'trail' | 'shield';
+  displayName: string;
+  description: string;
+  rarity: 'common' | 'rare' | 'epic' | 'legendary';
+  unitType: string;
+  priceCents: number;
+  primaryHex: string;
+  secondaryHex: string;
+  emissiveHex: string;
+  trailHex: string;
+  shieldHex: string;
+  glbAssetUrl: string;
+  isActive: boolean;
+  sortOrder: number;
+}
+
+export interface SPACosmeticLoadout {
+  skinWireId: number;
+  liveryWireId: number;
+  trailWireId: number;
+  shieldWireId: number;
+}
+
+export interface SPAMyCosmeticsResponse {
+  items: SPACosmeticItem[];
+  ownedWireIds: number[];
+  loadoutsByUnit: Record<string, SPACosmeticLoadout>;
+}
+
+/**
+ * Fetches active cosmetics from PostgreSQL-backed SPACache and immediately hydrates
+ * the zero-string uint16 -> RGB GPU lookup table in ShipBatcher/RibbonTrails/Shields.
+ */
+export async function fetchSPACosmeticsCatalog(): Promise<SPACosmeticItem[]> {
+  try {
+    const res = await fetch(`${getApiBaseUrl()}/api/arena/sp/cosmetics/catalog`);
+    if (!res.ok) return [];
+    const data = (await res.json()) as { items?: SPACosmeticItem[] };
+    const items = Array.isArray(data.items) ? data.items : [];
+    hydrateCosmeticWireTable(items);
+    return items;
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchMySPACosmetics(): Promise<SPAMyCosmeticsResponse> {
+  const res = await fetch(`${getApiBaseUrl()}/api/arena/sp/cosmetics/me`, {
+    headers: getAuthHeaders(),
+  });
+  if (!res.ok) throw new Error(await readError(res, 'Failed to load player cosmetics'));
+  const data = (await res.json()) as SPAMyCosmeticsResponse;
+  const items = Array.isArray(data.items) ? data.items : [];
+  hydrateCosmeticWireTable(items);
+  return {
+    items,
+    ownedWireIds: Array.isArray(data.ownedWireIds) ? data.ownedWireIds : [],
+    loadoutsByUnit: data.loadoutsByUnit ?? {},
+  };
+}
+
+export async function equipSPACosmeticLoadout(
+  unitType: string,
+  loadout: SPACosmeticLoadout
+): Promise<{ success: boolean; loadout: SPACosmeticLoadout }> {
+  const res = await fetch(`${getApiBaseUrl()}/api/arena/sp/cosmetics/equip`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({
+      unitType: unitType || '__global__',
+      skinWireId: loadout.skinWireId,
+      liveryWireId: loadout.liveryWireId,
+      trailWireId: loadout.trailWireId,
+      shieldWireId: loadout.shieldWireId,
+    }),
+  });
+  if (!res.ok) throw new Error(await readError(res, 'Failed to equip cosmetic loadout'));
+  return await res.json();
+}
+
+export async function grantSPACosmetic(
+  wireId: number
+): Promise<{ success: boolean; wireId: number }> {
+  const res = await fetch(`${getApiBaseUrl()}/api/arena/sp/cosmetics/grant`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ wireId }),
+  });
+  if (!res.ok) throw new Error(await readError(res, 'Failed to unlock cosmetic'));
   return await res.json();
 }

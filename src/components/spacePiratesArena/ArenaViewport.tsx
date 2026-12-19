@@ -5,7 +5,7 @@ import {
   CARDINAL_SEATS,
   getDefaultCornerAnchors,
 } from '../../config/arenaSeats';
-import { useSettingsStore } from '../../config/settingsStore';
+import { getSeatPaletteColors, useSettingsStore } from '../../config/settingsStore';
 import {
   ArenaEventKind,
   FlagshipNavMode,
@@ -58,6 +58,7 @@ export interface ArenaViewportProps {
   consumeLatestSnapshot?: () => SPAServerStateSnapshot | null;
   resources: Record<string, SPAResource>;
   units?: Record<string, SPAUnitConfig>;
+  mySeatIndex?: number;
 }
 
 interface FloatingArenaPopup {
@@ -113,6 +114,7 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
   consumeLatestSnapshot,
   resources,
   units: unitConfigs,
+  mySeatIndex = -1,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -149,6 +151,11 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
   useEffect(() => {
     unitConfigsRef.current = unitConfigs;
   }, [unitConfigs]);
+
+  const mySeatIndexRef = useRef(mySeatIndex);
+  useEffect(() => {
+    mySeatIndexRef.current = mySeatIndex;
+  }, [mySeatIndex]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -203,6 +210,14 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
         }
 
         // 1. Authoritative Map-Driven Seat Anchor Beacons (active/configured seats only)
+        const settingsState = useSettingsStore.getState();
+        const seatColors = getSeatPaletteColors(settingsState.seatColorPalette);
+        const activeMySeat = mySeatIndexRef.current;
+        const resolveSeatFaction = (seatIdx: number): 'player' | 'enemy' | 'neutral' => {
+          if (activeMySeat < 0 || seatIdx < 0) return 'neutral';
+          return seatIdx === activeMySeat ? 'player' : 'enemy';
+        };
+
         const margin = snap && snap.cornerBaseMargin >= 80 ? snap.cornerBaseMargin : 175;
         const defaultAnchors = getDefaultCornerAnchors(arenaW, arenaH, margin);
         const beacons: RenderBeacon[] = [];
@@ -218,7 +233,7 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
               seat.anchorPos && (seat.anchorPos.x > 0 || seat.anchorPos.y > 0);
             const ax = hasAuthoritativeAnchor ? seat.anchorPos.x : fallback.x;
             const ay = hasAuthoritativeAnchor ? seat.anchorPos.y : fallback.y;
-            const seatColor = ARENA_SEAT_COLORS[seatIdx] ?? '#38bdf8';
+            const seatColor = seatColors[seatIdx] ?? '#38bdf8';
             beacons.push({
               x: ax,
               y: ay,
@@ -279,6 +294,7 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
               y: cl.pos.y,
               radius: cl.radius,
               ratio,
+              faction: resolveSeatFaction(cl.seatIndex),
             });
           }
 
@@ -302,7 +318,6 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
               unitHistoryRef.current.shift();
             }
           }
-          const settingsState = useSettingsStore.getState();
           const baseRenderDelay = settingsState.renderDelay;
           const adaptiveRenderDelay = settingsState.adaptiveRenderDelay ?? true;
           const effectiveRenderDelay = clockTracker.getEffectiveRenderDelayMs(
@@ -315,7 +330,7 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
           // 5. Projectiles
           for (let i = 0; i < snap.projectiles.length; i++) {
             const p = snap.projectiles[i];
-            const color = ARENA_SEAT_COLORS[p.seatIndex] ?? '#38bdf8';
+            const color = seatColors[p.seatIndex] ?? '#38bdf8';
             const kind: RenderProjectile['kind'] =
               p.projType === 'cryo'
                 ? 'cryo'
@@ -336,6 +351,7 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
               kind,
               color,
               radius: kind === 'torpedo' ? 4.2 : 3.2,
+              faction: resolveSeatFaction(p.seatIndex),
             });
           }
 
@@ -362,7 +378,8 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
 
           for (let i = 0; i < renderUnits.length; i++) {
             const u = renderUnits[i];
-            const seatColor = ARENA_SEAT_COLORS[u.seatIndex] ?? '#38bdf8';
+            const seatColor = seatColors[u.seatIndex] ?? '#38bdf8';
+            const unitSeat = snap.seats[u.seatIndex];
             const size = getArenaSpriteSize(u, unitConfigsRef.current);
             const halfR = size * 0.48;
             const labels: RenderUnitLabel[] = [];
@@ -477,6 +494,21 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
               }
             }
 
+            const hpRatio = u.unifiedVitals
+              ? u.hullBase > 0
+                ? Math.max(0, Math.min(1, u.unifiedHull / u.hullBase))
+                : -1
+              : u.hullBase > 0
+              ? Math.max(
+                  0,
+                  Math.min(
+                    1,
+                    ((u.hull.front + u.hull.rear + u.hull.port + u.hull.starboard) * 0.25) /
+                      u.hullBase
+                  )
+                )
+              : -1;
+
             units.push({
               id: u.id,
               unitType: u.isBase ? 'flagship' : u.unitType,
@@ -484,9 +516,10 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
               y: u.pos.y,
               vx: u.vel.x,
               vy: u.vel.y,
-              faction: 'player',
+              faction: resolveSeatFaction(u.seatIndex),
               factionColor: seatColor,
               isFiring: u.isFiring,
+              hpRatio,
               shieldRatio,
               angle: u.angle,
               size,
@@ -516,6 +549,10 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
                   }
                 : undefined,
               labels: labels.length > 0 ? labels : undefined,
+              cosmeticSkinId: u.cosmeticSkinId || unitSeat?.cosmeticSkinId || 0,
+              cosmeticLiveryId: u.cosmeticLiveryId || unitSeat?.cosmeticLiveryId || 0,
+              cosmeticTrailId: u.cosmeticTrailId || unitSeat?.cosmeticTrailId || 0,
+              cosmeticShieldId: u.cosmeticShieldId || unitSeat?.cosmeticShieldId || 0,
             });
           }
 
@@ -536,7 +573,7 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
                   ? '#fb7185'
                   : ev.kind === ArenaEventKind.CargoDropped
                   ? '#fb923c'
-                  : ARENA_SEAT_COLORS[ev.seatIndex] ?? '#4ade80';
+                  : seatColors[ev.seatIndex] ?? '#4ade80';
 
               activePopupsRef.current.push({
                 eventId: ev.eventId,

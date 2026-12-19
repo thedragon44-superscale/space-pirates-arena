@@ -480,7 +480,6 @@ func AdminSPAUnitHandler(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-
 // GetSPAGameModesHandler serves GET /api/arena/sp/modes with enabled Arena game modes.
 func GetSPAGameModesHandler(w http.ResponseWriter, r *http.Request) {
 	enableCORS(w)
@@ -549,4 +548,168 @@ func AdminSPAGameModeHandler(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 	}
+}
+
+// ============================================================================
+// Cosmetics Catalog, Entitlements & Loadout Endpoints (Migration 027)
+// ============================================================================
+
+// GetSPACosmeticsCatalogHandler serves GET /api/arena/sp/cosmetics/catalog from SPACache.
+func GetSPACosmeticsCatalogHandler(w http.ResponseWriter, r *http.Request) {
+	enableCORS(w)
+	if r.Method == "OPTIONS" {
+		return
+	}
+	if r.Method != "GET" {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	items := db.GetSPACosmeticsCatalog()
+	writeETagJSON(w, r, map[string]interface{}{
+		"items": items,
+	})
+}
+
+// GetMySPACosmeticsHandler serves GET /api/arena/sp/cosmetics/me.
+// Returns the active catalog plus the authenticated player's owned wire IDs and equipped loadouts.
+func GetMySPACosmeticsHandler(w http.ResponseWriter, r *http.Request) {
+	enableCORS(w)
+	if r.Method == "OPTIONS" {
+		return
+	}
+	if r.Method != "GET" {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	claims, ok := requireAuthClaims(w, r)
+	if !ok {
+		return
+	}
+
+	items := db.GetSPACosmeticsCatalog()
+	ownedList := make([]uint16, 0)
+	loadouts := make(map[string]models.SPACosmeticLoadout)
+
+	snap, err := db.WarmPlayerCosmeticsCache(claims.PlayerID)
+	if err == nil && snap != nil {
+		for wireID := range snap.OwnedWireIDs {
+			ownedList = append(ownedList, wireID)
+		}
+		for unitKey, lo := range snap.LoadoutsByUnit {
+			loadouts[unitKey] = lo
+		}
+	}
+
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"items":          items,
+		"ownedWireIds":   ownedList,
+		"loadoutsByUnit": loadouts,
+	})
+}
+
+// EquipSPACosmeticLoadoutHandler serves POST /api/arena/sp/cosmetics/equip.
+// Validates entitlement ownership and persists compact uint16 wire IDs for a unit or '__global__'.
+func EquipSPACosmeticLoadoutHandler(w http.ResponseWriter, r *http.Request) {
+	enableCORS(w)
+	if r.Method == "OPTIONS" {
+		return
+	}
+	if r.Method != "POST" {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	claims, ok := requireAuthClaims(w, r)
+	if !ok {
+		return
+	}
+
+	var req struct {
+		UnitType     string `json:"unitType"`
+		SkinWireID   uint16 `json:"skinWireId"`
+		LiveryWireID uint16 `json:"liveryWireId"`
+		TrailWireID  uint16 `json:"trailWireId"`
+		ShieldWireID uint16 `json:"shieldWireId"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "Invalid JSON payload", http.StatusBadRequest)
+		return
+	}
+
+	loadout := models.SPACosmeticLoadout{
+		SkinWireID:   req.SkinWireID,
+		LiveryWireID: req.LiveryWireID,
+		TrailWireID:  req.TrailWireID,
+		ShieldWireID: req.ShieldWireID,
+	}
+	if err := db.UpsertPlayerCosmeticLoadout(claims.PlayerID, req.UnitType, loadout); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	// Re-warm cache immediately so live/next match picks up the equipped wire IDs with zero SQL in tick
+	_, _ = db.WarmPlayerCosmeticsCache(claims.PlayerID)
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"success": true,
+		"loadout": loadout,
+	})
+}
+
+// GrantSPACosmeticHandler serves POST /api/arena/sp/cosmetics/grant.
+// Players may claim free (priceCents == 0) items; dev_tester/house_admin/super_admin may unlock any item for testing/provisioning.
+func GrantSPACosmeticHandler(w http.ResponseWriter, r *http.Request) {
+	enableCORS(w)
+	if r.Method == "OPTIONS" {
+		return
+	}
+	if r.Method != "POST" {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	claims, ok := requireAuthClaims(w, r)
+	if !ok {
+		return
+	}
+
+	var req struct {
+		WireID uint16 `json:"wireId"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.WireID == 0 {
+		http.Error(w, "Valid wireId is required", http.StatusBadRequest)
+		return
+	}
+
+	item, found := db.GetSPACosmeticByWireID(req.WireID)
+	if !found {
+		http.Error(w, "Cosmetic item not found", http.StatusNotFound)
+		return
+	}
+
+	source := "free_claim"
+	if item.PriceCents > 0 {
+		if err := db.VerifyDevTesterOrAdmin(claims.PlayerID); err != nil {
+			http.Error(w, "Paid cosmetic checkout requires store billing or dev_tester/admin role", http.StatusForbidden)
+			return
+		}
+		source = "admin_grant"
+	}
+
+	if err := db.GrantPlayerCosmeticEntitlement(claims.PlayerID, item.ID, item.PriceCents, source); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	_, _ = db.WarmPlayerCosmeticsCache(claims.PlayerID)
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"success": true,
+		"wireId":  item.WireID,
+	})
 }

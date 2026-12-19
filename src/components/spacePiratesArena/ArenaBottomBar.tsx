@@ -10,8 +10,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { ARENA_SEAT_COLORS } from '../../config/arenaSeats';
-import { useSettingsStore } from '../../config/settingsStore';
+import { getSeatPaletteColors, useSettingsStore } from '../../config/settingsStore';
 import { useDiagnosticsModalStore } from '../../services/diagnosticsCollector';
 import {
   SPAConnectionStatus,
@@ -88,6 +87,8 @@ export const ArenaBottomBar: React.FC<ArenaBottomBarProps> = React.memo(
   }) => {
     const audioMuted = useSettingsStore((s) => s.audioMuted);
     const matchDialogueEnabled = useSettingsStore((s) => s.matchDialogueEnabled);
+    const seatColorPalette = useSettingsStore((s) => s.seatColorPalette);
+    const seatColors = getSeatPaletteColors(seatColorPalette);
     const setSetting = useSettingsStore((s) => s.setSetting);
     const diagnosticsOpen = useDiagnosticsModalStore((s) => s.open);
     const toggleDiagnostics = useDiagnosticsModalStore((s) => s.toggleModal);
@@ -144,7 +145,7 @@ export const ArenaBottomBar: React.FC<ArenaBottomBarProps> = React.memo(
             <div className="flex items-stretch gap-2 min-w-0 flex-1 overflow-x-auto no-scrollbar">
               {activeSeats.map((seat) => {
                 const idx = seat.seatIndex;
-                const color = ARENA_SEAT_COLORS[idx] ?? '#38bdf8';
+                const color = seatColors[idx] ?? '#38bdf8';
                 const isMe = seat.kind === SeatKind.Human && seat.playerId === myPlayerId;
                 const showFlagshipVitals = modeSpawnsFlagship || seat.flagshipAlive;
 
