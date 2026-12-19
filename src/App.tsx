@@ -42,6 +42,7 @@ import {
 } from './services/walletService';
 import { invalidateMapsCache } from './services/mapService';
 import { BGM_TRACK_NONE } from './audio/bgmCatalog';
+import { installGlobalUiAudio } from './audio/globalUiAudio';
 import { spAudio } from './audio/spacePiratesAudio';
 import { ensureUnitTemplatesLoaded } from './hooks/useUnitTemplates';
 
@@ -157,6 +158,9 @@ export default function App() {
       active = false;
     };
   }, []);
+
+  // Install zero-boilerplate global UI SFX listeners across all views & portals
+  useEffect(() => installGlobalUiAudio(), []);
 
   // Pre-warm shared PostgreSQL unit templates once per signed-in session
   const signedInPlayerId = player?.id ?? null;

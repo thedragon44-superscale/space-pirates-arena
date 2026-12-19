@@ -43,7 +43,7 @@ func optimizeNarrativeAudio(
 	preserveFormat bool,
 ) ([]byte, string, string, bool) {
 	origMime := mimeForNarrativeExt(ext)
-	if category != "music" && category != "voice" {
+	if category != "music" && category != "voice" && category != "sfx" {
 		return data, ext, origMime, false
 	}
 	if preserveFormat || !isAudioTranscodeEnabled() || isOggOpus(data) {
@@ -89,7 +89,19 @@ func optimizeNarrativeAudio(
 	defer cancel()
 
 	var args []string
-	if category == "voice" {
+	switch category {
+	case "sfx":
+		// Short <1s SFX: skip loudnorm so crisp attack transients stay punchy
+		args = []string{
+			"-y", "-v", "error", "-threads", "1",
+			"-i", inPath,
+			"-vn", "-map_metadata", "-1",
+			"-ac", "1",
+			"-c:a", "libopus", "-b:a", "48k",
+			"-vbr", "on", "-compression_level", "8", "-application", "audio",
+			"-f", "ogg", outPath,
+		}
+	case "voice":
 		args = []string{
 			"-y", "-v", "error", "-threads", "1",
 			"-i", inPath,
@@ -100,7 +112,7 @@ func optimizeNarrativeAudio(
 			"-vbr", "on", "-compression_level", "8", "-application", "voip",
 			"-f", "ogg", outPath,
 		}
-	} else {
+	default:
 		args = []string{
 			"-y", "-v", "error", "-threads", "1",
 			"-i", inPath,

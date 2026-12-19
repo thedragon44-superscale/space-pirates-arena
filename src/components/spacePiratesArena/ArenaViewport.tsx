@@ -6,6 +6,7 @@ import {
   getDefaultCornerAnchors,
 } from '../../config/arenaSeats';
 import { getSeatPaletteColors, useSettingsStore } from '../../config/settingsStore';
+import { CombatAudioBridge } from '../../audio/combatAudioBridge';
 import {
   ArenaEventKind,
   FlagshipNavMode,
@@ -122,6 +123,7 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
   const activePopupsRef = useRef<FloatingArenaPopup[]>([]);
   const unitHistoryRef = useRef<InterpolationSnapshot<SPAUnitSnapshot>[]>([]);
   const clockTrackerRef = useRef<ServerClockJitterTracker>(new ServerClockJitterTracker());
+  const combatAudioRef = useRef<CombatAudioBridge>(new CombatAudioBridge());
   const lastSnapTickRef = useRef<number>(-1);
   const lastRoundRef = useRef<number>(-1);
   const lastSnapTimeRef = useRef<number>(0);
@@ -311,6 +313,13 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
             if (sample.resetHistory) {
               unitHistoryRef.current = [];
             }
+            combatAudioRef.current.ingestSnapshot(
+              snap,
+              arenaW,
+              mySeatIndexRef.current,
+              now,
+              sample.resetHistory
+            );
             lastSnapTickRef.current = snap.tick;
             lastSnapTimeRef.current = sample.snapshotTs;
             unitHistoryRef.current.push({ timestamp: sample.snapshotTs, units: snap.units });
@@ -660,6 +669,7 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
 
     return () => {
       destroyed = true;
+      combatAudioRef.current.reset();
       recordArenaViewportMount(-1);
       cancelAnimationFrame(rafId);
       resizeObserver.disconnect();

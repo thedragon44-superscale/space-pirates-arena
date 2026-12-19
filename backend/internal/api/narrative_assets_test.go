@@ -359,3 +359,46 @@ func TestGetPublicBgmTracksHandlerCached(t *testing.T) {
 		t.Fatal("expected invalidatePublicBgmCache to mark cache unloaded")
 	}
 }
+
+func TestSfxCategoryAndPublicSfxBankCached(t *testing.T) {
+	wav := buildMinimalWAV(44100, 1, 16, 1)
+	if mime, err := validateNarrativeFileMagic("sfx", ".wav", wav); err != nil || mime != "audio/wav" {
+		t.Fatalf("expected valid WAV sfx, got mime=%q err=%v", mime, err)
+	}
+	if !isValidSfxCueKey("ui.click") || !isValidSfxCueKey("combat.explode.capital") {
+		t.Fatal("expected valid ui.* and combat.* cue keys")
+	}
+	if isValidSfxCueKey("invalid.key") || isValidSfxCueKey("UI.CLICK") {
+		t.Fatal("expected invalid cue keys to be rejected")
+	}
+
+	publicSfxCacheMu.Lock()
+	publicSfxCacheLoaded = true
+	publicSfxCacheBindings = []models.SfxCueBinding{
+		{
+			CueKey:      "combat.laser",
+			AssetID:     42,
+			FilePath:    "https://s3.streetcode101.com/space-pirates-arena/sfx/laser_01.ogg",
+			Gain:        0.9,
+			PitchJitter: 0.06,
+		},
+	}
+	publicSfxCacheMu.Unlock()
+	t.Cleanup(invalidatePublicSfxCache)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/arena/sp/sfx-bank", nil)
+	rec := httptest.NewRecorder()
+	GetPublicSfxBankHandler(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK, got %d", rec.Code)
+	}
+	var body struct {
+		Bindings []models.SfxCueBinding `json:"bindings"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("invalid json response: %v", err)
+	}
+	if len(body.Bindings) != 1 || body.Bindings[0].CueKey != "combat.laser" {
+		t.Fatalf("unexpected cached SFX bindings: %+v", body.Bindings)
+	}
+}

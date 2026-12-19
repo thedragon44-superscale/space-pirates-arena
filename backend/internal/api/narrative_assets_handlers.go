@@ -25,6 +25,7 @@ import (
 const (
 	maxNarrativeImageBytes     = 12 * 1024 * 1024 // 12 MB
 	maxNarrativeAudioBytes     = 25 * 1024 * 1024 // 25 MB
+	maxNarrativeSfxBytes       = 4 * 1024 * 1024  // 4 MB
 	maxNarrativeThumbnailBytes = 512 * 1024       // 512 KB
 )
 
@@ -32,7 +33,155 @@ var (
 	publicBgmCacheMu     sync.RWMutex
 	publicBgmCacheLoaded bool
 	publicBgmCacheTracks []models.NarrativeAsset
+
+	publicSfxCacheMu       sync.RWMutex
+	publicSfxCacheLoaded   bool
+	publicSfxCacheBindings []models.SfxCueBinding
 )
+
+func invalidatePublicSfxCache() {
+	publicSfxCacheMu.Lock()
+	publicSfxCacheLoaded = false
+	publicSfxCacheBindings = nil
+	publicSfxCacheMu.Unlock()
+}
+
+func isValidSfxCueKey(key string) bool {
+	if len(key) < 3 || len(key) > 64 {
+		return false
+	}
+	for i := 0; i < len(key); i++ {
+		c := key[i]
+		ok := (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-'
+		if !ok {
+			return false
+		}
+	}
+	return strings.HasPrefix(key, "ui.") || strings.HasPrefix(key, "combat.")
+}
+
+// GetPublicSfxBankHandler serves GET /api/arena/sp/sfx-bank.
+// Returns semantic SFX cue bindings from an in-memory cache invalidated on admin updates.
+func GetPublicSfxBankHandler(w http.ResponseWriter, r *http.Request) {
+	enableCORS(w)
+	if r.Method == "OPTIONS" {
+		return
+	}
+	if r.Method != "GET" {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	publicSfxCacheMu.RLock()
+	loaded := publicSfxCacheLoaded
+	cached := publicSfxCacheBindings
+	publicSfxCacheMu.RUnlock()
+
+	if !loaded {
+		list, err := db.ListSfxBindings()
+		if err != nil {
+			// Gracefully return empty bank if migration 029 hasn't been applied yet
+			list = make([]models.SfxCueBinding, 0)
+		}
+		if list == nil {
+			list = make([]models.SfxCueBinding, 0)
+		}
+		publicSfxCacheMu.Lock()
+		publicSfxCacheBindings = list
+		publicSfxCacheLoaded = true
+		cached = publicSfxCacheBindings
+		publicSfxCacheMu.Unlock()
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "public, max-age=60")
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"bindings": cached,
+	})
+}
+
+// AdminSfxBindingHandler serves PUT/DELETE /api/admin/arena/sp/sfx-binding.
+func AdminSfxBindingHandler(w http.ResponseWriter, r *http.Request) {
+	enableCORS(w)
+	if r.Method == "OPTIONS" {
+		return
+	}
+	if !requireAdminAuthoring(w, r) {
+		return
+	}
+
+	switch r.Method {
+	case "PUT":
+		var req struct {
+			CueKey      string  `json:"cueKey"`
+			AssetID     int     `json:"assetId"`
+			Gain        float64 `json:"gain"`
+			PitchJitter float64 `json:"pitchJitter"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, "Invalid JSON payload", http.StatusBadRequest)
+			return
+		}
+		cueKey := strings.ToLower(strings.TrimSpace(req.CueKey))
+		if !isValidSfxCueKey(cueKey) {
+			http.Error(w, "cueKey must start with ui. or combat. (lowercase alphanumeric/dot/dash)", http.StatusBadRequest)
+			return
+		}
+		if req.AssetID <= 0 {
+			http.Error(w, "Valid assetId required", http.StatusBadRequest)
+			return
+		}
+		asset, err := db.GetNarrativeAssetByID(req.AssetID)
+		if errors.Is(err, sql.ErrNoRows) {
+			http.Error(w, "SFX asset not found", http.StatusNotFound)
+			return
+		}
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		if asset.Category != "sfx" && asset.Category != "voice" {
+			http.Error(w, "Assigned asset must be in category sfx or voice", http.StatusBadRequest)
+			return
+		}
+		gain := req.Gain
+		if gain <= 0 {
+			gain = 1.0
+		}
+		jitter := req.PitchJitter
+		if jitter == 0 {
+			jitter = 0.06
+		}
+		binding, err := db.UpsertSfxBinding(cueKey, asset.ID, asset.FilePath, gain, jitter)
+		if err != nil {
+			http.Error(w, "Failed to save SFX binding: "+err.Error(), http.StatusInternalServerError)
+			return
+		}
+		invalidatePublicSfxCache()
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(binding)
+
+	case "DELETE":
+		cueKey := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("cueKey")))
+		if !isValidSfxCueKey(cueKey) {
+			http.Error(w, "Valid cueKey query parameter required", http.StatusBadRequest)
+			return
+		}
+		if err := db.DeleteSfxBinding(cueKey); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		invalidatePublicSfxCache()
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]interface{}{
+			"success": true,
+			"cueKey":  cueKey,
+		})
+
+	default:
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+	}
+}
 
 func invalidatePublicBgmCache() {
 	publicBgmCacheMu.Lock()
@@ -100,6 +249,8 @@ func categorySubdir(category string) (string, bool) {
 		return "voice", true
 	case "music":
 		return "music", true
+	case "sfx":
+		return "sfx", true
 	default:
 		return "", false
 	}
@@ -178,7 +329,7 @@ func validateNarrativeFileMagic(category, ext string, data []byte) (string, erro
 			return "", errors.New("backdrops must be .png, .webp, or .jpg")
 		}
 
-	case "voice":
+	case "voice", "sfx":
 		switch ext {
 		case ".ogg":
 			if !isOgg {
@@ -201,7 +352,7 @@ func validateNarrativeFileMagic(category, ext string, data []byte) (string, erro
 			}
 			return "audio/mpeg", nil
 		default:
-			return "", errors.New("voice clips must be .ogg, .opus, .wav, or .mp3")
+			return "", errors.New("voice and sfx clips must be .ogg, .opus, .wav, or .mp3")
 		}
 
 	case "music":
@@ -455,7 +606,7 @@ func AdminUploadNarrativeAssetHandler(w http.ResponseWriter, r *http.Request) {
 	category := strings.ToLower(strings.TrimSpace(r.FormValue("category")))
 	subDir, ok := categorySubdir(category)
 	if !ok {
-		http.Error(w, "category must be one of: portrait, backdrop, voice, music", http.StatusBadRequest)
+		http.Error(w, "category must be one of: portrait, backdrop, voice, music, sfx", http.StatusBadRequest)
 		return
 	}
 
@@ -469,6 +620,8 @@ func AdminUploadNarrativeAssetHandler(w http.ResponseWriter, r *http.Request) {
 	maxBytes := int64(maxNarrativeAudioBytes)
 	if category == "portrait" || category == "backdrop" {
 		maxBytes = int64(maxNarrativeImageBytes)
+	} else if category == "sfx" {
+		maxBytes = int64(maxNarrativeSfxBytes)
 	}
 	data, err := io.ReadAll(io.LimitReader(file, maxBytes+1))
 	if err != nil {
@@ -487,7 +640,7 @@ func AdminUploadNarrativeAssetHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if category == "voice" || category == "music" {
+	if category == "voice" || category == "music" || category == "sfx" {
 		preserveParam := strings.TrimSpace(r.FormValue("preserveFormat"))
 		if preserveParam == "" {
 			preserveParam = strings.TrimSpace(r.URL.Query().Get("preserveFormat"))
@@ -582,7 +735,7 @@ func AdminUploadNarrativeAssetHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var durationMs *int
-	if category == "voice" || category == "music" {
+	if category == "voice" || category == "music" || category == "sfx" {
 		durationMs = extractAudioDurationMs(ext, data)
 		if durationMs == nil {
 			if hintStr := strings.TrimSpace(r.FormValue("durationMs")); hintStr != "" {
@@ -706,6 +859,8 @@ func AdminNarrativeAssetByIDHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	if asset.Category == "music" {
 		invalidatePublicBgmCache()
+	} else if asset.Category == "sfx" || asset.Category == "voice" {
+		invalidatePublicSfxCache()
 	}
 
 	// Remove backing file and optional thumbnail from MinIO or local ./assets/narrative/ safely

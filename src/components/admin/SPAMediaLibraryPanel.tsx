@@ -17,6 +17,7 @@ import {
   Trash2,
   UploadCloud,
   UserSquare2,
+  Volume2,
   X,
 } from 'lucide-react';
 import {
@@ -24,9 +25,17 @@ import {
   NarrativeAssetCategory,
   NarrativeAssetReference,
   adminDeleteNarrativeAsset,
+  adminDeleteSfxBinding,
   adminListNarrativeAssets,
+  adminPutSfxBinding,
 } from '../../services/campaignAdminService';
 import { loadRemoteBgmTracks } from '../../audio/bgmCatalog';
+import {
+  SFX_CUE_SLOTS,
+  getSfxBindingsList,
+  loadSfxBank,
+  useSfxBankVersion,
+} from '../../audio/sfxBank';
 import { resolveNarrativeMediaUrl, withMediaRetryParam } from '../../utils/mediaUrl';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
@@ -46,6 +55,12 @@ const CATEGORY_TABS: Array<{
     label: 'Music (BGM)',
     hint: 'Auto-transcoded to Stereo Ogg Opus 96 kbps on upload · streams via MinIO',
     icon: <Music className="size-3.5" />,
+  },
+  {
+    id: 'sfx',
+    label: 'Sound Effects',
+    hint: 'Auto-transcoded to Mono Ogg Opus 48 kbps · assign any clip to global UI or Combat cues',
+    icon: <Volume2 className="size-3.5" />,
   },
   {
     id: 'voice',
@@ -124,6 +139,21 @@ export const SPAMediaLibraryPanel: React.FC = () => {
   const [playingId, setPlayingId] = useState<number | null>(null);
   const [audioCurrentSec, setAudioCurrentSec] = useState<number>(0);
   const [audioDurationSec, setAudioDurationSec] = useState<number>(0);
+  const [busyBindingAssetId, setBusyBindingAssetId] = useState<number | null>(null);
+
+  const sfxBankVersion = useSfxBankVersion();
+  const sfxBindings = useMemo(() => getSfxBindingsList(), [sfxBankVersion]);
+  const cuesByAssetId = useMemo(() => {
+    const map = new Map<number, string[]>();
+    for (const b of sfxBindings) {
+      const list = map.get(b.assetId) ?? [];
+      list.push(b.cueKey);
+      map.set(b.assetId, list);
+    }
+    return map;
+  }, [sfxBindings]);
+  const uiCueSlots = useMemo(() => SFX_CUE_SLOTS.filter((s) => s.group === 'UI'), []);
+  const combatCueSlots = useMemo(() => SFX_CUE_SLOTS.filter((s) => s.group === 'Combat'), []);
 
   const stopAudio = useCallback(() => {
     if (audioRef.current) {
@@ -175,7 +205,7 @@ export const SPAMediaLibraryPanel: React.FC = () => {
     [assets]
   );
 
-  const isAudioCategory = category === 'music' || category === 'voice';
+  const isAudioCategory = category === 'music' || category === 'voice' || category === 'sfx';
 
   const handleTogglePlay = (asset: NarrativeAsset) => {
     const el = audioRef.current;
@@ -230,9 +260,38 @@ export const SPAMediaLibraryPanel: React.FC = () => {
       setAssets((prev) => prev.filter((a) => a.id !== asset.id));
       if (asset.category === 'music') {
         void loadRemoteBgmTracks(true);
+      } else if (asset.category === 'sfx' || asset.category === 'voice') {
+        void loadSfxBank(true);
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to delete asset');
+    }
+  };
+
+  const handleAssignSfxCue = async (asset: NarrativeAsset, cueKey: string) => {
+    if (!cueKey) return;
+    setError(null);
+    setBusyBindingAssetId(asset.id);
+    try {
+      await adminPutSfxBinding({ cueKey, assetId: asset.id, gain: 1.0, pitchJitter: 0.06 });
+      await loadSfxBank(true);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to assign SFX cue');
+    } finally {
+      setBusyBindingAssetId(null);
+    }
+  };
+
+  const handleUnbindSfxCue = async (cueKey: string, assetId: number) => {
+    setError(null);
+    setBusyBindingAssetId(assetId);
+    try {
+      await adminDeleteSfxBinding(cueKey);
+      await loadSfxBank(true);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to unbind SFX cue');
+    } finally {
+      setBusyBindingAssetId(null);
     }
   };
 
@@ -479,6 +538,19 @@ export const SPAMediaLibraryPanel: React.FC = () => {
                         >
                           {codec}
                         </Badge>
+                        {category === 'sfx' &&
+                          (cuesByAssetId.get(asset.id) ?? []).map((cueKey) => (
+                            <button
+                              key={cueKey}
+                              type="button"
+                              onClick={() => void handleUnbindSfxCue(cueKey, asset.id)}
+                              title={`Click to unbind ${cueKey} (reverts to built-in synth)`}
+                              className="inline-flex items-center gap-1 h-4 px-1.5 text-[9px] font-mono border border-amber-400/50 bg-amber-500/15 text-amber-200 hover:bg-rose-500/20 hover:border-rose-400/50 hover:text-rose-200 cursor-pointer"
+                            >
+                              <span>{cueKey}</span>
+                              <X className="size-2.5" />
+                            </button>
+                          ))}
                         {asset.tags?.map((tag) => (
                           <Badge
                             key={tag}
@@ -500,6 +572,37 @@ export const SPAMediaLibraryPanel: React.FC = () => {
                   </div>
 
                   <div className="flex items-center gap-1.5 shrink-0">
+                    {category === 'sfx' && (
+                      <select
+                        value=""
+                        disabled={busyBindingAssetId === asset.id}
+                        aria-label={`Assign ${asset.label} to SFX cue`}
+                        onChange={(e) => {
+                          const cueKey = e.target.value;
+                          e.currentTarget.value = '';
+                          if (cueKey) {
+                            void handleAssignSfxCue(asset, cueKey);
+                          }
+                        }}
+                        className="h-7 px-2 bg-[#040814] border border-cyan-400/40 text-cyan-200 text-[10px] font-mono uppercase cursor-pointer focus:outline-none focus:border-cyan-300"
+                      >
+                        <option value="">+ Assign Cue...</option>
+                        <optgroup label="UI Cues">
+                          {uiCueSlots.map((slot) => (
+                            <option key={slot.cueKey} value={slot.cueKey}>
+                              {slot.cueKey} ({slot.label})
+                            </option>
+                          ))}
+                        </optgroup>
+                        <optgroup label="Combat Cues">
+                          {combatCueSlots.map((slot) => (
+                            <option key={slot.cueKey} value={slot.cueKey}>
+                              {slot.cueKey} ({slot.label})
+                            </option>
+                          ))}
+                        </optgroup>
+                      </select>
+                    )}
                     <Button
                       type="button"
                       variant="outline"

@@ -44,6 +44,11 @@ const CATEGORY_SPEC: Record<
     hint: '.ogg, .opus, .mp3 (max 25 MB)',
     title: 'Music Tracks',
   },
+  sfx: {
+    accept: '.ogg,.opus,.wav,.mp3,audio/ogg,audio/opus,audio/wav,audio/mpeg',
+    hint: '.ogg, .opus, .wav, .mp3 (max 4 MB · batch drop supported)',
+    title: 'Sound Effects (SFX)',
+  },
 };
 
 interface UploadItemState {

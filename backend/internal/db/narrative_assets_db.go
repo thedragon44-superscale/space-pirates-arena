@@ -238,7 +238,95 @@ func FindNarrativeAssetReferences(filePath string) ([]models.NarrativeAssetRefer
 		rows.Close()
 	}
 
+	// 7. spa_sfx_bindings (global SFX cue bindings)
+	if rows, err := Conn.Query(`
+		SELECT asset_id, cue_key
+		FROM spa_sfx_bindings
+		WHERE file_path = $1
+	`, filePath); err == nil {
+		for rows.Next() {
+			var id int
+			var lbl string
+			if rows.Scan(&id, &lbl) == nil {
+				refs = append(refs, models.NarrativeAssetReference{Table: "spa_sfx_bindings", ID: id, Label: lbl})
+			}
+		}
+		rows.Close()
+	}
+
 	return refs, nil
+}
+
+// ListSfxBindings returns all configured semantic SFX cue bindings from spa_sfx_bindings.
+func ListSfxBindings() ([]models.SfxCueBinding, error) {
+	if Conn == nil {
+		return nil, errors.New("database connection is nil")
+	}
+	rows, err := Conn.Query(`
+		SELECT cue_key, asset_id, file_path, gain, pitch_jitter, updated_at
+		FROM spa_sfx_bindings
+		ORDER BY cue_key ASC
+	`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]models.SfxCueBinding, 0)
+	for rows.Next() {
+		var b models.SfxCueBinding
+		if err := rows.Scan(&b.CueKey, &b.AssetID, &b.FilePath, &b.Gain, &b.PitchJitter, &b.UpdatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, b)
+	}
+	return out, nil
+}
+
+// UpsertSfxBinding assigns an uploaded SFX asset to a semantic cue key.
+func UpsertSfxBinding(cueKey string, assetID int, filePath string, gain, pitchJitter float64) (*models.SfxCueBinding, error) {
+	if Conn == nil {
+		return nil, errors.New("database connection is nil")
+	}
+	if gain <= 0 {
+		gain = 1.0
+	}
+	if gain > 2.5 {
+		gain = 2.5
+	}
+	if pitchJitter < 0 {
+		pitchJitter = 0
+	}
+	if pitchJitter > 0.25 {
+		pitchJitter = 0.25
+	}
+	var b models.SfxCueBinding
+	err := Conn.QueryRow(`
+		INSERT INTO spa_sfx_bindings (cue_key, asset_id, file_path, gain, pitch_jitter, updated_at)
+		VALUES ($1, $2, $3, $4, $5, NOW())
+		ON CONFLICT (cue_key) DO UPDATE SET
+			asset_id = EXCLUDED.asset_id,
+			file_path = EXCLUDED.file_path,
+			gain = EXCLUDED.gain,
+			pitch_jitter = EXCLUDED.pitch_jitter,
+			updated_at = NOW()
+		RETURNING cue_key, asset_id, file_path, gain, pitch_jitter, updated_at
+	`, cueKey, assetID, filePath, gain, pitchJitter).Scan(
+		&b.CueKey, &b.AssetID, &b.FilePath, &b.Gain, &b.PitchJitter, &b.UpdatedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	return &b, nil
+}
+
+// DeleteSfxBinding unbinds a semantic SFX cue key (falling back to built-in synth).
+func DeleteSfxBinding(cueKey string) error {
+	if Conn == nil {
+		return errors.New("database connection is nil")
+	}
+	_, err := Conn.Exec(`DELETE FROM spa_sfx_bindings WHERE cue_key = $1`, cueKey)
+	return err
 }
 
 // DeleteNarrativeAsset deletes a row from narrative_assets by ID.

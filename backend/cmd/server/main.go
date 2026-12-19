@@ -62,6 +62,7 @@ func main() {
 	http.HandleFunc("/api/arena/sp/cosmetics/equip", api.EquipSPACosmeticLoadoutHandler)
 	http.HandleFunc("/api/arena/sp/cosmetics/grant", api.GrantSPACosmeticHandler)
 	http.HandleFunc("/api/arena/sp/bgm-tracks", api.GetPublicBgmTracksHandler)
+	http.HandleFunc("/api/arena/sp/sfx-bank", api.GetPublicSfxBankHandler)
 
 	// --- CAMPAIGN & NARRATIVE RUNTIME ROUTES ---
 
@@ -86,6 +87,7 @@ func main() {
 	http.HandleFunc("/api/admin/narrative/assets/upload", api.AdminUploadNarrativeAssetHandler)
 	http.HandleFunc("/api/admin/narrative/assets", api.AdminListNarrativeAssetsHandler)
 	http.HandleFunc("/api/admin/narrative/assets/", api.AdminNarrativeAssetByIDHandler)
+	http.HandleFunc("/api/admin/arena/sp/sfx-binding", api.AdminSfxBindingHandler)
 
 	// --- SPACE PIRATE'S ARENA ADMIN ROUTES (HOUSE_ADMIN ONLY) ---
 

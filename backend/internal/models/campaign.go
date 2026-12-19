@@ -218,3 +218,14 @@ type NarrativeAssetReference struct {
 	ID    int    `json:"id"`
 	Label string `json:"label"`
 }
+
+// SfxCueBinding maps a semantic UI/combat SFX cue key (e.g. "ui.click", "combat.laser")
+// to an uploaded narrative_assets row (category = "sfx").
+type SfxCueBinding struct {
+	CueKey      string    `json:"cueKey"`
+	AssetID     int       `json:"assetId"`
+	FilePath    string    `json:"filePath"`
+	Gain        float64   `json:"gain"`
+	PitchJitter float64   `json:"pitchJitter"`
+	UpdatedAt   time.Time `json:"updatedAt"`
+}

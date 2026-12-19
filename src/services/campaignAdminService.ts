@@ -222,7 +222,7 @@ export async function adminDeleteMission(
 // NARRATIVE MEDIA REGISTRY (/api/admin/narrative/assets/*)
 // ============================================================================
 
-export type NarrativeAssetCategory = 'portrait' | 'backdrop' | 'voice' | 'music';
+export type NarrativeAssetCategory = 'portrait' | 'backdrop' | 'voice' | 'music' | 'sfx';
 
 export interface NarrativeAsset {
   id: number;
@@ -311,7 +311,7 @@ export async function adminUploadNarrativeAsset(opts: {
   if (opts.tags && opts.tags.length > 0) {
     form.append('tags', JSON.stringify(opts.tags));
   }
-  if (opts.category === 'voice' || opts.category === 'music') {
+  if (opts.category === 'voice' || opts.category === 'music' || opts.category === 'sfx') {
     const probed = await probeAudioDurationMs(opts.file);
     if (probed) {
       form.append('durationMs', String(probed));
@@ -368,5 +368,37 @@ export async function adminDeleteNarrativeAsset(
     throw new Error(await readAdminErr(res, 'Failed to delete narrative asset'));
   }
   return (await res.json()) as DeleteNarrativeAssetResult;
+}
+
+export async function adminPutSfxBinding(opts: {
+  cueKey: string;
+  assetId: number;
+  gain?: number;
+  pitchJitter?: number;
+}): Promise<{ cueKey: string; assetId: number; filePath: string; gain: number; pitchJitter: number }> {
+  const res = await fetch(`${getApiBaseUrl()}/api/admin/arena/sp/sfx-binding`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+    body: JSON.stringify(opts),
+  });
+  if (!res.ok) throw new Error(await readAdminErr(res, 'Failed to assign SFX cue binding'));
+  return (await res.json()) as {
+    cueKey: string;
+    assetId: number;
+    filePath: string;
+    gain: number;
+    pitchJitter: number;
+  };
+}
+
+export async function adminDeleteSfxBinding(cueKey: string): Promise<void> {
+  const res = await fetch(
+    `${getApiBaseUrl()}/api/admin/arena/sp/sfx-binding?cueKey=${encodeURIComponent(cueKey)}`,
+    {
+      method: 'DELETE',
+      headers: getAuthHeaders(),
+    }
+  );
+  if (!res.ok) throw new Error(await readAdminErr(res, 'Failed to clear SFX cue binding'));
 }
 
