@@ -1,21 +1,13 @@
 // src/audio/spacePiratesAudio.ts
-// Real-time WebAudio SFX synthesizer + gapless dual-track crossfading CC0 BGM engine
-// for Space Pirates Pit. Zero external audio dependencies; respects persisted settingsStore volumes.
+// Real-time WebAudio SFX synthesizer + streaming dual-deck crossfading BGM engine
+// backed by MinIO/server-hosted audio assets. Respects persisted settingsStore volumes.
 import { useSettingsStore } from '../config/settingsStore';
 import { resolveNarrativeMediaUrl } from '../utils/mediaUrl';
 import {
   BGM_TRACK_DEFAULT,
   BGM_TRACK_NONE,
-  isBundledBgmKey,
-  resolveBundledBgmUrl,
+  isLegacyRemovedBgmKey,
 } from './bgmCatalog';
-
-export type SPBgmTrack = 'pit' | 'boss';
-
-const BGM_SOURCES: Record<SPBgmTrack, readonly string[]> = {
-  pit: ['/audio/music/pit-theme.ogg', '/audio/music/pit-theme.mp3'],
-  boss: ['/audio/music/boss-theme.ogg', '/audio/music/boss-theme.mp3'],
-};
 
 const BGM_CROSSFADE_SEC = 1.2;
 const MAX_CUSTOM_BGM_BUFFER_CACHE = 2;
@@ -41,11 +33,9 @@ class SpacePiratesAudioEngine {
   private noiseBuffer: AudioBuffer | null = null;
   private voiceDuckActive = false;
 
-  // BGM buffer cache, streaming decks & active looping nodes
-  private bgmBuffers: Partial<Record<SPBgmTrack, AudioBuffer>> = {};
+  // BGM streaming decks, LRU decode fallback cache & active looping nodes
   private customBgmBuffers = new Map<string, AudioBuffer>();
   private customBgmLoading = new Map<string, Promise<AudioBuffer | null>>();
-  private bgmLoading: Partial<Record<SPBgmTrack, Promise<AudioBuffer | null>>> = {};
   private streamDecks: [StreamingBgmDeck, StreamingBgmDeck] | null = null;
   private activeStreamDeckIdx: 0 | 1 | null = null;
   private activeTrack: string | null = null;
@@ -249,45 +239,16 @@ class SpacePiratesAudioEngine {
   }
 
   // ============================================================================
-  // OPEN-SOURCE BACKGROUND MUSIC (GAPLESS DUAL-TRACK CROSSFADING LOOPER)
+  // STREAMING DUAL-DECK CROSSFADING BGM ENGINE (MINIO / SERVER MEDIA)
   // ============================================================================
-
-  private async loadBgmBuffer(track: SPBgmTrack): Promise<AudioBuffer | null> {
-    if (this.bgmBuffers[track]) return this.bgmBuffers[track]!;
-    if (this.bgmLoading[track]) return this.bgmLoading[track]!;
-
-    const promise = (async () => {
-      const ctx = this.ensureContext();
-      if (!ctx) return null;
-
-      for (const url of BGM_SOURCES[track]) {
-        try {
-          const res = await fetch(url);
-          if (!res.ok) continue;
-          const arrayBuf = await res.arrayBuffer();
-          const decoded = await ctx.decodeAudioData(arrayBuf.slice(0));
-          this.bgmBuffers[track] = decoded;
-          return decoded;
-        } catch {
-          // Try next codec fallback (e.g. .ogg -> .mp3 on Safari)
-        }
-      }
-      return null;
-    })();
-
-    this.bgmLoading[track] = promise;
-    const result = await promise;
-    delete this.bgmLoading[track];
-    return result;
-  }
 
   public getDesiredBGMTrack(): string | null {
     return this.bgmSessionActive ? this.desiredTrack : null;
   }
 
-  public startBGM(track: SPBgmTrack | string = BGM_TRACK_DEFAULT): number {
+  public startBGM(track: string = BGM_TRACK_DEFAULT): number {
     const target = (track || BGM_TRACK_DEFAULT).trim() || BGM_TRACK_DEFAULT;
-    if (target === BGM_TRACK_NONE) {
+    if (target === BGM_TRACK_NONE || isLegacyRemovedBgmKey(target)) {
       this.stopBGM();
       return 0;
     }
@@ -297,21 +258,15 @@ class SpacePiratesAudioEngine {
     const ctx = this.ensureContext();
     if (!ctx) return sessionId;
 
-    // Preload built-in tracks when using built-in keys
-    if (target === 'pit' || target === 'boss') {
-      void this.loadBgmBuffer('pit');
-      void this.loadBgmBuffer('boss');
-    }
-
     if (ctx.state === 'running') {
       void this.transitionAnyBGM(target);
     }
     return sessionId;
   }
 
-  public setBGMTrack(track: SPBgmTrack | string): void {
+  public setBGMTrack(track: string): void {
     const target = (track || BGM_TRACK_DEFAULT).trim() || BGM_TRACK_DEFAULT;
-    if (target === BGM_TRACK_NONE) {
+    if (target === BGM_TRACK_NONE || isLegacyRemovedBgmKey(target)) {
       this.stopBGM();
       return;
     }
@@ -514,7 +469,7 @@ class SpacePiratesAudioEngine {
   }
 
   private async transitionAnyBGM(track: string): Promise<void> {
-    if (track === BGM_TRACK_NONE) {
+    if (track === BGM_TRACK_NONE || isLegacyRemovedBgmKey(track)) {
       this.stopBGM();
       return;
     }
@@ -522,33 +477,21 @@ class SpacePiratesAudioEngine {
 
     const seq = ++this.bgmTransitionSeq;
 
-    // Stream custom, bundled, and MinIO-hosted BGM tracks via HTMLAudioElement Range requests
+    // Stream MinIO/server-hosted BGM tracks via HTMLAudioElement Range requests
     // to avoid full-file network bursts and ~34 MB/track decoded PCM RAM overhead.
-    if (track !== 'pit' && track !== 'boss') {
-      const streamUrl = isBundledBgmKey(track)
-        ? resolveBundledBgmUrl(track)
-        : resolveNarrativeMediaUrl(track);
-
-      if (streamUrl) {
-        const outcome = await this.tryStartStreamingBgm(track, streamUrl, seq);
-        if (outcome === 'started' || outcome === 'blocked' || outcome === 'aborted') {
-          return;
-        }
-        // 'failed' falls through to LRU-capped WebAudio buffer decode fallback below
-      }
+    const streamUrl = resolveNarrativeMediaUrl(track);
+    if (!streamUrl) {
+      this.stopBGM();
+      return;
     }
 
-    let buffer: AudioBuffer | null;
-    if (track === 'pit' || track === 'boss') {
-      buffer = await this.loadBgmBuffer(track);
-    } else if (isBundledBgmKey(track)) {
-      const bundledUrl = resolveBundledBgmUrl(track);
-      buffer = bundledUrl
-        ? await this.loadCustomBgmBuffer(track, bundledUrl)
-        : await this.loadBgmBuffer(BGM_TRACK_DEFAULT);
-    } else {
-      buffer = await this.loadCustomBgmBuffer(track);
+    const outcome = await this.tryStartStreamingBgm(track, streamUrl, seq);
+    if (outcome === 'started' || outcome === 'blocked' || outcome === 'aborted') {
+      return;
     }
+
+    // Fallback to LRU-capped WebAudio buffer decode if streaming fails
+    const buffer = await this.loadCustomBgmBuffer(track, streamUrl);
     if (seq !== this.bgmTransitionSeq || !buffer || !this.bgmSessionActive || this.desiredTrack !== track) {
       return;
     }

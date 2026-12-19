@@ -1,16 +1,13 @@
 // src/audio/bgmCatalog.ts
-// Combines built-in BGM, MinIO/server-hosted music tracks (GET /api/arena/sp/bgm-tracks),
-// and any remaining Vite-bundled .mp3 files in src/audio/mp3_output.
-// Stored DB/network values use stable URLs (for MinIO/server tracks) or logical keys
-// ("pit", "boss", "none", "bundled:<filename>").
+// Pure data-driven BGM catalog backed by MinIO/server-hosted music assets
+// (GET /api/arena/sp/bgm-tracks) plus the built-in Silent ("none") option.
 import { useEffect, useSyncExternalStore } from 'react';
 import { getApiBaseUrl } from '../config';
 
-export const BGM_TRACK_DEFAULT = 'pit';
 export const BGM_TRACK_NONE = 'none';
-export const BUNDLED_BGM_PREFIX = 'bundled:';
+export const BGM_TRACK_DEFAULT = BGM_TRACK_NONE;
 
-export type BgmTrackSource = 'builtin' | 'remote' | 'bundled' | 'missing' | 'custom';
+export type BgmTrackSource = 'builtin' | 'remote' | 'missing' | 'custom';
 
 export interface BgmTrackOption {
   value: string;
@@ -23,13 +20,8 @@ export interface BgmTrackOption {
   durationMs?: number | null;
 }
 
-const bundledModules = import.meta.glob<string>(
-  ['./mp3_output/*.mp3', './mp3_output/*.MP3'],
-  { eager: true, query: '?url', import: 'default' }
-);
-
 export function formatBgmLabel(filename: string): string {
-  const stem = filename.replace(/\.mp3$/i, '');
+  const stem = filename.replace(/\.(ogg|opus|mp3|wav)$/i, '');
   const spaced = stem
     .replace(/[_-]+/g, ' ')
     .replace(/([a-zA-Z])(\d)/g, '$1 $2')
@@ -40,58 +32,18 @@ export function formatBgmLabel(filename: string): string {
   return spaced.replace(/\b\w/g, (ch) => ch.toUpperCase());
 }
 
-const bundledEntries: Array<{ key: string; filename: string; url: string }> = [];
-const seenKeys = new Set<string>();
-
-for (const [modulePath, assetUrl] of Object.entries(bundledModules)) {
-  const filename = modulePath.split('/').pop() || '';
-  if (!filename || typeof assetUrl !== 'string' || !assetUrl) continue;
-  const key = `${BUNDLED_BGM_PREFIX}${filename}`;
-  if (seenKeys.has(key)) continue;
-  seenKeys.add(key);
-  bundledEntries.push({ key, filename, url: assetUrl });
+export function isLegacyRemovedBgmKey(trackKey?: string | null): boolean {
+  const key = (trackKey || '').trim();
+  return key === 'pit' || key === 'boss' || key.startsWith('bundled:');
 }
 
-bundledEntries.sort((a, b) =>
-  a.filename.localeCompare(b.filename, undefined, { numeric: true, sensitivity: 'base' })
-);
-
-const BUNDLED_URL_BY_KEY = new Map<string, string>(
-  bundledEntries.map((entry) => [entry.key, entry.url])
-);
-
 export const BUILTIN_BGM_TRACKS: readonly BgmTrackOption[] = [
-  {
-    value: 'pit',
-    label: 'Pit Theme (Default)',
-    source: 'builtin',
-    dotColor: '#38bdf8',
-  },
-  {
-    value: 'boss',
-    label: 'Boss Theme',
-    source: 'builtin',
-    dotColor: '#fbbf24',
-  },
   {
     value: BGM_TRACK_NONE,
     label: 'None (Silent)',
     source: 'builtin',
     dotColor: '#64748b',
   },
-];
-
-export const BUNDLED_BGM_TRACKS: readonly BgmTrackOption[] = bundledEntries.map((entry) => ({
-  value: entry.key,
-  label: formatBgmLabel(entry.filename),
-  filename: entry.filename,
-  source: 'bundled',
-  dotColor: '#34d399',
-}));
-
-export const ALL_BGM_TRACK_OPTIONS: readonly BgmTrackOption[] = [
-  ...BUILTIN_BGM_TRACKS,
-  ...BUNDLED_BGM_TRACKS,
 ];
 
 interface RemoteBgmTrackRow {
@@ -105,7 +57,7 @@ interface RemoteBgmTrackRow {
 }
 
 let remoteBgmTracks: readonly BgmTrackOption[] = [];
-let combinedBgmOptions: readonly BgmTrackOption[] = ALL_BGM_TRACK_OPTIONS;
+let combinedBgmOptions: readonly BgmTrackOption[] = [...BUILTIN_BGM_TRACKS];
 let optionByValue = new Map<string, BgmTrackOption>(
   combinedBgmOptions.map((opt) => [opt.value, opt])
 );
@@ -118,7 +70,7 @@ const catalogListeners = new Set<() => void>();
 function rebuildCombinedCatalog(): void {
   const seen = new Set<string>();
   const merged: BgmTrackOption[] = [];
-  for (const list of [BUILTIN_BGM_TRACKS, remoteBgmTracks, BUNDLED_BGM_TRACKS]) {
+  for (const list of [BUILTIN_BGM_TRACKS, remoteBgmTracks]) {
     for (const opt of list) {
       if (seen.has(opt.value)) continue;
       seen.add(opt.value);
@@ -192,7 +144,7 @@ export function loadRemoteBgmTracks(force = false): Promise<void> {
       remoteBgmTracks = mapped;
       rebuildCombinedCatalog();
     } catch {
-      // Non-fatal: built-in & bundled tracks remain available offline
+      // Non-fatal: Silent option remains available offline
     }
   })();
 
@@ -220,16 +172,6 @@ export function useBgmCatalogVersion(): number {
   return version;
 }
 
-export function isBundledBgmKey(trackKey?: string | null): boolean {
-  return (trackKey || '').trim().startsWith(BUNDLED_BGM_PREFIX);
-}
-
-export function resolveBundledBgmUrl(trackKey?: string | null): string | null {
-  const key = (trackKey || '').trim();
-  if (!key.startsWith(BUNDLED_BGM_PREFIX)) return null;
-  return BUNDLED_URL_BY_KEY.get(key) ?? null;
-}
-
 export function getBgmTrackLabel(
   trackKey?: string | null,
   fallbackKey: string = BGM_TRACK_DEFAULT
@@ -237,12 +179,13 @@ export function getBgmTrackLabel(
   const key = (trackKey || '').trim() || fallbackKey;
   const known = optionByValue.get(key);
   if (known) return known.label;
-  if (key.startsWith(BUNDLED_BGM_PREFIX)) {
-    return `Missing: ${key.slice(BUNDLED_BGM_PREFIX.length)}`;
+  if (isLegacyRemovedBgmKey(key)) {
+    const tail = key.startsWith('bundled:') ? key.slice('bundled:'.length) : key;
+    return `Removed: ${tail}`;
   }
   if (key.startsWith('http://') || key.startsWith('https://') || key.startsWith('/assets/')) {
     const tail = key.split('/').pop() || key;
-    return formatBgmLabel(tail.replace(/\.(ogg|opus|mp3|wav)$/i, ''));
+    return formatBgmLabel(tail);
   }
   return key;
 }
@@ -256,15 +199,13 @@ export function getBgmOptionsWithFallback(
     : combinedBgmOptions.filter((o) => o.value !== BGM_TRACK_NONE);
   const key = (currentValue || '').trim();
   if (!key || optionByValue.has(key)) return base;
+  const isLegacy = isLegacyRemovedBgmKey(key);
   return [
     ...base,
     {
       value: key,
-      label: key.startsWith(BUNDLED_BGM_PREFIX)
-        ? `Missing: ${key.slice(BUNDLED_BGM_PREFIX.length)}`
-        : getBgmTrackLabel(key),
-      filename: key.startsWith(BUNDLED_BGM_PREFIX) ? key.slice(BUNDLED_BGM_PREFIX.length) : undefined,
-      source: key.startsWith(BUNDLED_BGM_PREFIX) ? 'missing' : 'custom',
+      label: getBgmTrackLabel(key),
+      source: isLegacy ? 'missing' : 'custom',
       dotColor: '#fb7185',
     },
   ];

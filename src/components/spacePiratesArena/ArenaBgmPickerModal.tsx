@@ -5,7 +5,6 @@ import { Check, Music, Play, RotateCcw, Square, VolumeX } from 'lucide-react';
 import {
   BGM_TRACK_DEFAULT,
   BGM_TRACK_NONE,
-  BUNDLED_BGM_TRACKS,
   getBgmOptionsWithFallback,
   getBgmTrackLabel,
   getRemoteBgmTracks,
@@ -127,8 +126,7 @@ export const ArenaBgmPickerModal: React.FC<ArenaBgmPickerModalProps> = ({
           <DialogDescription className="text-[11px] font-mono text-[var(--spa-text-secondary)]">
             Plays during active Arena matches only. Current:{' '}
             <span className="text-[var(--spa-cyan)]">{currentLabel}</span> ·{' '}
-            {remoteTrackCount > 0 ? `${remoteTrackCount} cloud · ` : ''}
-            {BUNDLED_BGM_TRACKS.length} bundled
+            {remoteTrackCount} MinIO track{remoteTrackCount === 1 ? '' : 's'}
           </DialogDescription>
         </DialogHeader>
 
@@ -201,14 +199,6 @@ export const ArenaBgmPickerModal: React.FC<ArenaBgmPickerModalProps> = ({
                             {opt.mimeType?.includes('ogg') || opt.mimeType?.includes('opus')
                               ? 'OPUS'
                               : 'CLOUD'}
-                          </Badge>
-                        )}
-                        {opt.source === 'bundled' && (
-                          <Badge
-                            variant="outline"
-                            className="h-4 px-1.5 text-[9px] font-mono uppercase border-emerald-400/35 bg-emerald-500/10 text-emerald-200"
-                          >
-                            MP3
                           </Badge>
                         )}
                       </div>

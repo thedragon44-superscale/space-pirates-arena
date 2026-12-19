@@ -80,7 +80,7 @@ func scanSPARulesetRow(scan func(dest ...interface{}) error) (models.SPARuleset,
 	if defaultMapID.Valid && defaultMapID.Int64 > 0 {
 		rs.DefaultArenaMapID = int(defaultMapID.Int64)
 	}
-	rs.BGMTrack = models.NormalizeSPABgmTrack(rs.BGMTrack, "pit")
+	rs.BGMTrack = models.NormalizeSPABgmTrack(rs.BGMTrack, "none")
 	rs.MenuBGMTrack = models.NormalizeSPABgmTrack(rs.MenuBGMTrack, "none")
 	rs.Tuning = models.DefaultSPATuningConfig()
 	if len(tuningRaw) > 0 {
@@ -112,7 +112,7 @@ func LoadSPAConfigCache() error {
 			min_players_to_start, base_safe_zone_radius, base_point_defense_enabled,
 			allow_instant_rematch, rematch_countdown_sec, rematch_map_mode,
 			reload_config_on_rematch, default_arena_map_id, COALESCE(tuning, '{}'::jsonb),
-			COALESCE(bgm_track, 'pit'), COALESCE(menu_bgm_track, 'none')
+			COALESCE(bgm_track, 'none'), COALESCE(menu_bgm_track, 'none')
 		FROM spa_rulesets
 		ORDER BY is_active DESC, ruleset_id ASC
 	`)
@@ -902,7 +902,7 @@ func normalizeSPARuleset(rs *models.SPARuleset) {
 	if rs.DefaultArenaMapID < 0 {
 		rs.DefaultArenaMapID = 0
 	}
-	rs.BGMTrack = models.NormalizeSPABgmTrack(rs.BGMTrack, "pit")
+	rs.BGMTrack = models.NormalizeSPABgmTrack(rs.BGMTrack, "none")
 	rs.MenuBGMTrack = models.NormalizeSPABgmTrack(rs.MenuBGMTrack, "none")
 	rs.Tuning = models.NormalizeSPATuningConfig(rs.Tuning)
 }

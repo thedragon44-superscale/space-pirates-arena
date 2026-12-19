@@ -1,9 +1,0 @@
-[Desktop Entry]
-Version=1.0
-Type=Application
-Name=Screen Audio Grab Here
-Comment=Record screen audio and save MP3 into ./mp3_output in this folder
-Exec=/home/blacc/.local/bin/screen-audio-grab-here %k
-Icon=audio-input-microphone
-Terminal=true
-Categories=AudioVideo;Audio;Recorder;

@@ -340,14 +340,6 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
                                 : 'CLOUD'}
                             </Badge>
                           )}
-                          {opt.source === 'bundled' && (
-                            <Badge
-                              variant="outline"
-                              className="h-3.5 px-1 text-[8px] font-mono uppercase border-emerald-400/35 bg-emerald-500/10 text-emerald-200 shrink-0"
-                            >
-                              MP3
-                            </Badge>
-                          )}
                         </span>
                         {isSelected && (
                           <Check className="size-3.5 text-[var(--spa-emerald)] shrink-0" />

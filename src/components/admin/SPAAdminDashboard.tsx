@@ -18,12 +18,12 @@ import {
   SlidersHorizontal,
   Square,
   Trash2,
+  UploadCloud,
 } from 'lucide-react';
 import { useHotkeys } from 'react-hotkeys-hook';
 import {
   BGM_TRACK_DEFAULT,
   BGM_TRACK_NONE,
-  BUNDLED_BGM_TRACKS,
   getBgmOptionsWithFallback,
   getRemoteBgmTracks,
   useBgmCatalogVersion,
@@ -82,10 +82,12 @@ import {
   useVariableInfoStore,
 } from '../common/VariableInfoModal';
 import { SPAGameModesEditor } from './SPAGameModesEditor';
+import { SPAMediaLibraryPanel } from './SPAMediaLibraryPanel';
 import { SpacePiratesArenaLoreAIEditor } from './SpacePiratesArenaLoreAIEditor';
 import { SpacePiratesArenaMapPoolPanel } from './SpacePiratesArenaMapPoolPanel';
 import { SpacePiratesArenaRulesModal } from './SpacePiratesArenaRulesModal';
 import { SpacePiratesArenaUnitsEditor } from './SpacePiratesArenaUnitsEditor';
+import { MediaPickerModal } from './campaign/MediaPickerModal';
 
 export interface SPAAdminDashboardProps {
   player: PlayerSession;
@@ -115,12 +117,15 @@ const ALL_ENV_TYPES = (Object.keys(ENV_OBJECT_TYPE_META) as EnvObjectType[]).fil
   (t) => t !== 'command_base'
 );
 
-const ADMIN_SUBMODE_LABELS: Record<AdminConfigTab, string> = {
+type SPAAdminTab = AdminConfigTab | 'media';
+
+const ADMIN_SUBMODE_LABELS: Record<SPAAdminTab, string> = {
   rulesets: 'Rulesets',
   resources: 'Resources',
   units: 'Units',
   'spawn-pools': 'Spawn Pools',
   'lore-ai': 'Lore & AI',
+  media: 'Media Library',
 };
 
 interface ConfigFieldBoxProps {
@@ -254,9 +259,10 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
 }) => {
   const [spaAdminConfig, setSpaAdminConfig] = useState<SPAAdminConfigResponse | null>(null);
   const [arenaMaps, setArenaMaps] = useState<MapDefinition[]>([]);
-  const [activeTab, setActiveTab] = useState<AdminConfigTab>('rulesets');
+  const [activeTab, setActiveTab] = useState<SPAAdminTab>('rulesets');
   const [arenaConfigSubTab, setArenaConfigSubTab] = useState<'rulesets' | 'modes'>('rulesets');
   const [rulesPreviewOpen, setRulesPreviewOpen] = useState<boolean>(false);
+  const [bgmPickerOpen, setBgmPickerOpen] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -286,7 +292,8 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
 
   // Bridge shell-mounted VariableInfoModal "Jump to Tab" navigation into this workbench
   useEffect(() => {
-    useShellStore.getState().setAdminTabBridge(activeTab, setActiveTab);
+    const configTab: AdminConfigTab | undefined = activeTab === 'media' ? undefined : activeTab;
+    useShellStore.getState().setAdminTabBridge(configTab, (next) => setActiveTab(next));
     return () => {
       useShellStore.getState().setAdminTabBridge(undefined, null);
     };
@@ -623,7 +630,7 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
   const numCls =
     'h-7 px-2 spa-surface-well border-[var(--spa-border-dim)] focus-visible:border-[var(--spa-cyan)] text-[var(--spa-text-primary)] spa-tabular text-[11px]';
 
-  const tabs: readonly TacticalTabItem<AdminConfigTab>[] = [
+  const tabs: readonly TacticalTabItem<SPAAdminTab>[] = [
     {
       id: 'rulesets',
       label: 'Rulesets & Tuning',
@@ -657,6 +664,13 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
       label: 'Lore & AI Commanders',
       icon: <Crown className="size-3.5" />,
       accent: 'amber',
+    },
+    {
+      id: 'media',
+      label: 'Media Library',
+      badge: remoteBgmCount > 0 ? remoteBgmCount : undefined,
+      icon: <Music className="size-3.5" />,
+      accent: 'cyan',
     },
   ];
 
@@ -1229,8 +1243,7 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                             <span>Background Music (BGM)</span>
                           </span>
                           <span className="text-slate-400">
-                            {remoteBgmCount} MinIO/server track{remoteBgmCount === 1 ? '' : 's'} ·{' '}
-                            {BUNDLED_BGM_TRACKS.length} local bundled
+                            {remoteBgmCount} MinIO/server track{remoteBgmCount === 1 ? '' : 's'}
                           </span>
                         </div>
 
@@ -1300,6 +1313,28 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                                 </TooltipTrigger>
                                 <TooltipContent side="top" className="font-mono text-[10px]">
                                   {previewingBgm === 'match' ? 'Stop Preview' : 'Preview Track'}
+                                </TooltipContent>
+                              </Tooltip>
+                              <Tooltip>
+                                <TooltipTrigger
+                                  render={
+                                    <Button
+                                      type="button"
+                                      variant="outline"
+                                      size="xs"
+                                      onClick={() => {
+                                        stopBgmPreview();
+                                        setBgmPickerOpen(true);
+                                      }}
+                                      className="h-7 px-2 shrink-0 bg-emerald-500/15 border-emerald-400/50 text-emerald-200 hover:bg-emerald-500/25 font-mono text-[10px] uppercase cursor-pointer"
+                                    />
+                                  }
+                                >
+                                  <UploadCloud className="size-3" />
+                                  <span>Upload / Pick</span>
+                                </TooltipTrigger>
+                                <TooltipContent side="top" className="font-mono text-[10px]">
+                                  Upload new Opus BGM to MinIO or browse Music Library
                                 </TooltipContent>
                               </Tooltip>
                             </div>
@@ -1918,6 +1953,13 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                     />
                   </section>
                 )}
+
+                {/* TAB 6: MINIO MEDIA LIBRARY (MUSIC, VOICE, PORTRAITS, BACKDROPS) */}
+                {activeTab === 'media' && (
+                  <section className="spa-surface-telemetry spa-chamfer-sm p-4">
+                    <SPAMediaLibraryPanel />
+                  </section>
+                )}
               </>
             )}
           </main>
@@ -1928,6 +1970,20 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
           open={rulesPreviewOpen}
           onClose={() => setRulesPreviewOpen(false)}
           config={previewConfig}
+        />
+
+        <MediaPickerModal
+          open={bgmPickerOpen}
+          initialCategory="music"
+          title="Select or Upload Arena Match BGM"
+          currentValue={rulesetDraft?.bgmTrack || BGM_TRACK_DEFAULT}
+          onSelect={(asset) => {
+            if (rulesetDraft) {
+              setRulesetDraft({ ...rulesetDraft, bgmTrack: asset.filePath });
+              setRulesetMsg(null);
+            }
+          }}
+          onClose={() => setBgmPickerOpen(false)}
         />
       </div>
     </TooltipProvider>

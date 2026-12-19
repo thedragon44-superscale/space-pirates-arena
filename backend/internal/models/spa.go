@@ -176,10 +176,10 @@ func NormalizeHexColor(raw, fallback string) string {
 	return strings.ToLower(s)
 }
 
-// NormalizeSPABgmTrack trims and validates a stored or host-selected BGM track key.
+// NormalizeSPABgmTrack trims and validates a stored or host-selected BGM track key/URL.
 func NormalizeSPABgmTrack(raw, fallback string) string {
 	s := strings.TrimSpace(raw)
-	if s == "" || len(s) > 256 || strings.ContainsAny(s, "\r\n\x00") {
+	if s == "" || len(s) > 512 || strings.ContainsAny(s, "\r\n\x00") {
 		return fallback
 	}
 	return s
@@ -226,8 +226,8 @@ type SPARuleset struct {
 	RematchMapMode        string          `json:"rematchMapMode"` // "same", "random_arena", "rotate_arena"
 	ReloadConfigOnRematch bool            `json:"reloadConfigOnRematch"`
 	DefaultArenaMapID     int             `json:"defaultArenaMapId"`
-	BGMTrack              string          `json:"bgmTrack"`     // Default Arena match BGM ("pit", "boss", "none", or "bundled:<file>.mp3")
-	MenuBGMTrack          string          `json:"menuBgmTrack"` // Global menu BGM ("none", "pit", "boss", or "bundled:<file>.mp3")
+	BGMTrack              string          `json:"bgmTrack"`     // Default Arena match BGM ("none" or MinIO/server URL)
+	MenuBGMTrack          string          `json:"menuBgmTrack"` // Global menu BGM ("none" or MinIO/server URL)
 	Tuning                SPATuningConfig `json:"tuning"`
 }
 

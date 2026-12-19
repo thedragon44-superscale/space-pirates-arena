@@ -908,7 +908,7 @@ func NewArenaRoom(roomID, matchMode string, cfg models.SPAConfigSnapshot) *Arena
 		matchMode:       matchMode,
 		gameModeKey:     "base_defense",
 		mapID:           initialMapID,
-		bgmTrack:        models.NormalizeSPABgmTrack(rs.BGMTrack, "pit"),
+		bgmTrack:        models.NormalizeSPABgmTrack(rs.BGMTrack, "none"),
 		config:          cfg,
 		world:           world,
 		codec:           NewCodec(),
@@ -1410,7 +1410,7 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 		r.mu.Lock()
 		if (r.phase == SpacePiratesArena.MatchPhaseLobby || r.phase == SpacePiratesArena.MatchPhaseFinished) &&
 			r.canControlRoomLocked(client) {
-			nextTrack := models.NormalizeSPABgmTrack(act.BGMTrack, "pit")
+			nextTrack := models.NormalizeSPABgmTrack(act.BGMTrack, "none")
 			if nextTrack != r.bgmTrack {
 				r.bgmTrack = nextTrack
 				r.markStaticDirtyLocked()
