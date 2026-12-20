@@ -717,6 +717,43 @@ func ValidateAndNormalizeSPALoadout(req *models.SaveSPALoadoutRequest) error {
 	}
 	
 	sort.Slice(cleanedSquads, func(i, j int) bool { return cleanedSquads[i].ID < cleanedSquads[j].ID })
+
+	// Validate any embedded PilotIDs across the 8 squads (40 slots) against DB spa_pilot_ranks
+	var embeddedPilotSlots []models.PlayerFleetPilotSlot
+	for i := range cleanedSquads {
+		sq := &cleanedSquads[i]
+		if len(sq.PilotIDs) == 0 {
+			continue
+		}
+		if len(sq.PilotIDs) > len(sq.Units) {
+			sq.PilotIDs = sq.PilotIDs[:len(sq.Units)]
+		}
+		b := int16(1)
+		q := int16(sq.ID)
+		if sq.ID > 4 {
+			b = 2
+			q = int16(sq.ID - 4)
+		}
+		for shipIdx, pid := range sq.PilotIDs {
+			if pid <= 0 {
+				continue
+			}
+			embeddedPilotSlots = append(embeddedPilotSlots, models.PlayerFleetPilotSlot{
+				PlayerID:       req.PlayerID,
+				BattalionIndex: b,
+				SquadSlot:      q,
+				ShipIndex:      int16(shipIdx),
+				UnitClass:      sq.Units[shipIdx],
+				PilotID:        pid,
+			})
+		}
+	}
+	if len(embeddedPilotSlots) > 0 && len(snap.PilotCatalog.RanksOrdered) > 0 {
+		if err := ValidatePlayerFleetPilots(embeddedPilotSlots, snap.PilotCatalog, snap.Units); err != nil {
+			return fmt.Errorf("%w: %v", ErrInvalidSPALoadout, err)
+		}
+	}
+
 	req.Squads = cleanedSquads
 	req.IndividualUnits = derivedIndiv
 	req.Battalions = []models.SPABattalionComp{}

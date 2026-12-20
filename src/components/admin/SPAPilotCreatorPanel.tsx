@@ -25,6 +25,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
+import type { LoreNation } from '../../services/spaService';
+import { PilotCcgCard } from '../common/PilotCcgCard';
 import {
   type CatalogDoctrine,
   type CatalogPerk,
@@ -281,7 +283,15 @@ function emptyPerk(): CatalogPerk {
 const selectCls =
   'h-8 w-full rounded bg-slate-950/90 border border-slate-700/80 px-2 text-xs text-slate-100 font-mono focus:outline-none focus:border-amber-400';
 
-export const SPAPilotCreatorPanel: React.FC = () => {
+export interface SPAPilotCreatorPanelProps {
+  loreNations?: LoreNation[];
+  onCatalogChanged?: (catalog: PilotAdminCatalogResponse) => void;
+}
+
+export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
+  loreNations = [],
+  onCatalogChanged,
+}) => {
   const [catalog, setCatalog] = useState<PilotAdminCatalogResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -290,6 +300,8 @@ export const SPAPilotCreatorPanel: React.FC = () => {
   const [subTab, setSubTab] = useState<PilotSubTab>('identity');
   const [pilotDraft, setPilotDraft] = useState<PilotProfile>(() => emptyPilot('ensign'));
   const [searchFilter, setSearchFilter] = useState('');
+  const [libraryRankFilter, setLibraryRankFilter] = useState<string>('all');
+  const [libraryFactionFilter, setLibraryFactionFilter] = useState<string>('all');
 
   // Evo editor draft
   const [evoSourceId, setEvoSourceId] = useState<number>(0);
@@ -311,11 +323,28 @@ export const SPAPilotCreatorPanel: React.FC = () => {
   const [skillDraft, setSkillDraft] = useState<CatalogSkill>(() => emptySkill());
   const [perkDraft, setPerkDraft] = useState<CatalogPerk>(() => emptyPerk());
 
+  const applyCatalogUpdate = useCallback(
+    (next: PilotAdminCatalogResponse) => {
+      setCatalog(next);
+      onCatalogChanged?.(next);
+    },
+    [onCatalogChanged]
+  );
+
+  const nationLabelsByKey = useMemo(() => {
+    const m = new Map<string, string>();
+    m.set('independent', 'Independent / Corsair');
+    for (const n of loreNations) {
+      m.set(n.nationKey, n.name);
+    }
+    return m;
+  }, [loreNations]);
+
   const loadCatalog = useCallback(async () => {
     setLoading(true);
     try {
       const data = await fetchAdminPilotCatalog();
-      setCatalog(data);
+      applyCatalogUpdate(data);
       if (data.ranks.length > 0 && !rankDraft) {
         setRankDraft(data.ranks[0]);
       }
@@ -324,7 +353,7 @@ export const SPAPilotCreatorPanel: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [rankDraft]);
+  }, [rankDraft, applyCatalogUpdate]);
 
   useEffect(() => {
     void loadCatalog();
@@ -360,19 +389,30 @@ export const SPAPilotCreatorPanel: React.FC = () => {
     [catalog, selectedRankOrder]
   );
 
-  // Filtered pilots list
+  // Filtered pilots list (CCG library search + rank pills + faction filter)
   const filteredPilots = useMemo(() => {
     const q = searchFilter.trim().toLowerCase();
     const list = catalog?.pilots ?? [];
-    if (!q) return list;
-    return list.filter(
-      (p) =>
-        p.name.toLowerCase().includes(q) ||
-        p.slug.toLowerCase().includes(q) ||
-        p.rankSlug.toLowerCase().includes(q) ||
-        p.loreCharacterGroup.toLowerCase().includes(q)
-    );
-  }, [catalog, searchFilter]);
+    return list
+      .filter((p) => {
+        if (libraryRankFilter !== 'all' && p.rankSlug !== libraryRankFilter) return false;
+        if (libraryFactionFilter !== 'all' && p.factionSlug !== libraryFactionFilter) return false;
+        if (!q) return true;
+        return (
+          p.name.toLowerCase().includes(q) ||
+          p.slug.toLowerCase().includes(q) ||
+          p.rankSlug.toLowerCase().includes(q) ||
+          p.loreCharacterGroup.toLowerCase().includes(q) ||
+          (p.preferredUnitClass || '').toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => {
+        const ra = ranksBySlug.get(a.rankSlug)?.rankOrder ?? 0;
+        const rb = ranksBySlug.get(b.rankSlug)?.rankOrder ?? 0;
+        if (ra !== rb) return rb - ra;
+        return a.name.localeCompare(b.name);
+      });
+  }, [catalog, searchFilter, libraryRankFilter, libraryFactionFilter, ranksBySlug]);
 
   // Linear evo chains computed from evoEdges
   const evoChains = useMemo(() => {
@@ -448,7 +488,7 @@ export const SPAPilotCreatorPanel: React.FC = () => {
     setStatusMsg(null);
     try {
       const res = await saveAdminPilot(pilotDraft);
-      setCatalog(res.catalog);
+      applyCatalogUpdate(res.catalog);
       const saved = res.catalog.pilots.find((p) => p.pilotId === res.pilotId);
       if (saved) setPilotDraft(saved);
       setStatusMsg({ kind: 'ok', text: `Saved pilot #${res.pilotId} (${pilotDraft.name})` });
@@ -464,7 +504,7 @@ export const SPAPilotCreatorPanel: React.FC = () => {
     setStatusMsg(null);
     try {
       const res = await deleteAdminPilot(pilotId);
-      setCatalog(res.catalog);
+      applyCatalogUpdate(res.catalog);
       if (pilotDraft.pilotId === pilotId) {
         setPilotDraft(emptyPilot(res.catalog.ranks[0]?.rankSlug ?? 'ensign'));
       }
@@ -546,7 +586,7 @@ export const SPAPilotCreatorPanel: React.FC = () => {
     setStatusMsg(null);
     try {
       const res = await saveAdminPilotBatch(pilotsToCreate, edges);
-      setCatalog(res.catalog);
+      applyCatalogUpdate(res.catalog);
       setBatchBaseSlug('');
       setBatchBaseName('');
       setStatusMsg({
@@ -700,11 +740,11 @@ export const SPAPilotCreatorPanel: React.FC = () => {
       {/* ==================================================================== */}
       {(subTab === 'identity' || subTab === 'kit') && catalog && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-          {/* Left Roster Column */}
-          <div className="lg:col-span-4 flex flex-col gap-3 rounded border border-slate-700/70 bg-slate-950/60 p-3">
+          {/* Left CCG Pilot Library Column */}
+          <div className="lg:col-span-5 flex flex-col gap-2.5 rounded border border-slate-700/70 bg-slate-950/60 p-3">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-mono uppercase text-slate-300">
-                Pilots ({catalog.pilots.length})
+              <span className="text-xs font-mono uppercase text-amber-300 font-bold">
+                CCG Pilot Library ({filteredPilots.length}/{catalog.pilots.length})
               </span>
               <Button
                 type="button"
@@ -717,49 +757,78 @@ export const SPAPilotCreatorPanel: React.FC = () => {
               </Button>
             </div>
 
-            <Input
-              value={searchFilter}
-              onChange={(e) => setSearchFilter(e.target.value)}
-              placeholder="Filter by name, slug, rank, lore group..."
-              className="h-7 text-xs font-mono bg-slate-900 border-slate-700"
-            />
+            <div className="grid grid-cols-2 gap-1.5">
+              <Input
+                value={searchFilter}
+                onChange={(e) => setSearchFilter(e.target.value)}
+                placeholder="Search name, hull, lore..."
+                className="h-7 text-xs font-mono bg-slate-900 border-slate-700"
+              />
+              <select
+                value={libraryFactionFilter}
+                onChange={(e) => setLibraryFactionFilter(e.target.value)}
+                className="h-7 rounded bg-slate-900 border border-slate-700 px-2 text-[11px] font-mono text-slate-200"
+              >
+                <option value="all">All Factions</option>
+                <option value="independent">Independent / Corsair</option>
+                {loreNations.map((n) => (
+                  <option key={n.nationKey} value={n.nationKey}>
+                    {n.name}
+                  </option>
+                ))}
+              </select>
+            </div>
 
-            <div className="flex flex-col gap-1.5 max-h-[420px] overflow-y-auto pr-1">
-              {filteredPilots.map((p) => {
-                const rk = ranksBySlug.get(p.rankSlug);
-                const selected = p.pilotId === pilotDraft.pilotId;
-                return (
-                  <button
-                    key={p.pilotId}
-                    type="button"
-                    onClick={() => setPilotDraft({ ...p })}
-                    className={`w-full text-left px-2.5 py-2 rounded border transition text-xs font-mono ${
-                      selected
-                        ? 'border-amber-400 bg-amber-500/15 text-amber-100'
-                        : 'border-slate-800 bg-slate-900/60 text-slate-300 hover:border-slate-600'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="font-semibold truncate">{p.name}</span>
-                      <Badge variant="outline" className="text-[10px] border-amber-500/50 text-amber-300">
-                        {rk?.abbreviation ?? p.rankSlug}
-                      </Badge>
-                    </div>
-                    <div className="text-[10px] text-slate-400 truncate mt-0.5">
-                      #{p.pilotId} · {p.slug} · D:{p.doctrineIds.length} S:{p.skillIds.length} P:{p.perkIds.length}
-                    </div>
-                  </button>
-                );
-              })}
+            {/* Rank Filter Chips */}
+            <div className="flex flex-wrap gap-1">
+              <button
+                type="button"
+                onClick={() => setLibraryRankFilter('all')}
+                className={`px-2 py-0.5 rounded border text-[10px] font-mono uppercase ${
+                  libraryRankFilter === 'all'
+                    ? 'border-amber-400 bg-amber-500/20 text-amber-200'
+                    : 'border-slate-800 bg-slate-900/70 text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                All
+              </button>
+              {catalog.ranks.map((r) => (
+                <button
+                  key={r.rankSlug}
+                  type="button"
+                  onClick={() => setLibraryRankFilter(r.rankSlug)}
+                  className={`px-2 py-0.5 rounded border text-[10px] font-mono uppercase ${
+                    libraryRankFilter === r.rankSlug
+                      ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200'
+                      : 'border-slate-800 bg-slate-900/70 text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {r.abbreviation}
+                </button>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-[430px] overflow-y-auto pr-1">
+              {filteredPilots.map((p) => (
+                <PilotCcgCard
+                  key={p.pilotId}
+                  pilot={p}
+                  rank={ranksBySlug.get(p.rankSlug)}
+                  factionLabel={nationLabelsByKey.get(p.factionSlug) ?? p.factionSlug}
+                  selected={p.pilotId === pilotDraft.pilotId}
+                  compact
+                  onClick={() => setPilotDraft({ ...p })}
+                />
+              ))}
               {filteredPilots.length === 0 && (
-                <div className="text-[11px] font-mono text-slate-500 py-4 text-center">
-                  No pilots yet. Create one or generate a 5-rank squad below.
+                <div className="sm:col-span-2 text-[11px] font-mono text-slate-500 py-6 text-center">
+                  No pilots match this filter. Create one or generate a 5-rank squad below.
                 </div>
               )}
             </div>
 
             {/* Single-TX 5-Rank Squad + Evo Tree Quick Builder */}
-            <div className="mt-2 pt-3 border-t border-slate-800 flex flex-col gap-2">
+            <div className="mt-1 pt-2.5 border-t border-slate-800 flex flex-col gap-2">
               <div className="text-[11px] font-mono uppercase text-cyan-300 flex items-center gap-1.5">
                 <Sparkles className="size-3.5" />
                 Single-TX 5-Rank Squad + Evo Tree
@@ -779,12 +848,18 @@ export const SPAPilotCreatorPanel: React.FC = () => {
                 />
               </div>
               <div className="flex items-center gap-1.5">
-                <Input
+                <select
                   value={batchFaction}
                   onChange={(e) => setBatchFaction(e.target.value)}
-                  placeholder="faction_slug"
-                  className="h-7 text-[11px] font-mono bg-slate-900 border-slate-700"
-                />
+                  className="h-7 flex-1 rounded bg-slate-900 border border-slate-700 px-2 text-[11px] font-mono text-slate-200"
+                >
+                  <option value="independent">Independent / Corsair</option>
+                  {loreNations.map((n) => (
+                    <option key={n.nationKey} value={n.nationKey}>
+                      {n.name}
+                    </option>
+                  ))}
+                </select>
                 <Button
                   type="button"
                   size="sm"
@@ -799,7 +874,7 @@ export const SPAPilotCreatorPanel: React.FC = () => {
           </div>
 
           {/* Right Editor Column */}
-          <div className="lg:col-span-8 flex flex-col gap-4 rounded border border-slate-700/70 bg-slate-950/60 p-4">
+          <div className="lg:col-span-7 flex flex-col gap-4 rounded border border-slate-700/70 bg-slate-950/60 p-4">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
               <div className="text-xs font-mono text-amber-300">
                 {pilotDraft.pilotId > 0 ? `Editing Pilot #${pilotDraft.pilotId}` : 'Creating New Pilot'}
@@ -889,13 +964,28 @@ export const SPAPilotCreatorPanel: React.FC = () => {
                   />
                 </div>
                 <div>
-                  <Label className="text-[10px] uppercase text-slate-400">Faction Slug</Label>
-                  <Input
-                    value={pilotDraft.factionSlug}
-                    onChange={(e) => setPilotDraft({ ...pilotDraft, factionSlug: e.target.value })}
-                    placeholder="iun / voss_syndicates / cloud_leagues / vesper_monarchy"
-                    className="h-8 text-xs font-mono bg-slate-900 border-slate-700 mt-1"
-                  />
+                  <Label className="text-[10px] uppercase text-slate-400">Faction (Canon Lore Nation)</Label>
+                  {loreNations.length > 0 ? (
+                    <select
+                      className={`${selectCls} mt-1`}
+                      value={pilotDraft.factionSlug}
+                      onChange={(e) => setPilotDraft({ ...pilotDraft, factionSlug: e.target.value })}
+                    >
+                      <option value="independent">Independent / Corsair</option>
+                      {loreNations.map((n) => (
+                        <option key={n.nationKey} value={n.nationKey}>
+                          {n.name} ({n.nationKey})
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <Input
+                      value={pilotDraft.factionSlug}
+                      onChange={(e) => setPilotDraft({ ...pilotDraft, factionSlug: e.target.value })}
+                      placeholder="iun / voss_syndicates / cloud_leagues / vesper_monarchy"
+                      className="h-8 text-xs font-mono bg-slate-900 border-slate-700 mt-1"
+                    />
+                  )}
                 </div>
                 <div>
                   <Label className="text-[10px] uppercase text-slate-400">Preferred Unit Class (Affinity)</Label>

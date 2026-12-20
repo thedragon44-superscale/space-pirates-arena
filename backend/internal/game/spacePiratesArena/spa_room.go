@@ -1549,7 +1549,21 @@ func (r *ArenaRoom) resolvePlayerLoadoutWithSaved(playerID int, slot uint8) (mod
 	if !hasSaved {
 		loadout = db.StarterDefaultLoadout(r.config)
 	}
-	if playerID > 0 && db.Conn != nil {
+	// If the chosen Barracks loadout slot already carries per-loadout PilotIDs, respect them directly;
+	// otherwise fall back to the player's legacy spa_player_fleet_pilots table (outside 60Hz tick).
+	hasEmbeddedPilots := false
+	for _, sq := range loadout.Squads {
+		for _, pid := range sq.PilotIDs {
+			if pid > 0 {
+				hasEmbeddedPilots = true
+				break
+			}
+		}
+		if hasEmbeddedPilots {
+			break
+		}
+	}
+	if !hasEmbeddedPilots && playerID > 0 && db.Conn != nil {
 		if fleetSlots, err := db.GetPlayerFleetPilots(playerID); err == nil && len(fleetSlots) > 0 {
 			overlayPlayerFleetPilots(&loadout, fleetSlots)
 			hasSaved = true
@@ -2657,7 +2671,9 @@ func (r *ArenaRoom) deploySquadLocked(seatIdx int8, squadID int) bool {
 			spawnedMembers = append(spawnedMembers, spawned)
 		}
 	}
-	if hasPilots && len(spawnedMembers) > 0 {
+	// Always hydrate squad brain when DB PilotCatalog is loaded (unassigned slots fall back cleanly
+	// to PostgreSQL EnsignDefaultsByLayer so AI & player squads are 100% pilot-driven).
+	if len(spawnedMembers) > 0 && (hasPilots || len(r.config.PilotCatalog.EnsignDefaultsByLayer) > 0) {
 		HydrateSquadBrain(spawnedMembers, &r.config.PilotCatalog)
 	}
 	return true

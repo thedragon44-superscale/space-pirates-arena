@@ -12,7 +12,6 @@ import {
   Music,
   Power,
   RefreshCw,
-  Sparkles,
   Unlock,
   Users,
   Volume2,
@@ -64,7 +63,6 @@ import {
 import type { EnvObjectType } from '../../services/envService';
 import type { ActiveMapManifest, LoadoutConflictSummary } from '../common/FleetDockCard';
 import { ArenaDockingCard } from './ArenaDockingCard';
-import { ArenaHangarModal } from './ArenaHangarModal';
 import { ArenaMapModeCard, getMapModeCompatibility } from './ArenaMapModeCard';
 import { ArenaModePickerModal } from './ArenaModePickerModal';
 import { ArenaSeatRosterCard } from './ArenaSeatRosterCard';
@@ -105,6 +103,7 @@ export interface ArenaLobbyViewProps {
   onOpenMapPicker?: () => void;
   onOpenBgmPicker?: () => void;
   onOpenRules?: () => void;
+  onOpenBarracks?: () => void;
   onOpenAdmin?: () => void;
   onCreateRoom?: (mode: 'pve' | 'pvp') => Promise<void>;
   onJoinRoom?: (roomId: string, mode: 'pve' | 'pvp') => void;
@@ -142,6 +141,7 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
   onOpenMapPicker,
   onOpenBgmPicker,
   onOpenRules,
+  onOpenBarracks,
   onCreateRoom,
   onJoinRoom,
   onSetReady,
@@ -150,7 +150,6 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
 }) => {
   const [roomBrowserOpen, setRoomBrowserOpen] = useState<boolean>(false);
   const [modePickerOpen, setModePickerOpen] = useState<boolean>(false);
-  const [hangarOpen, setHangarOpen] = useState<boolean>(false);
   const [openRooms, setOpenRooms] = useState<SPARoomSummary[]>([]);
   const [loadingRooms, setLoadingRooms] = useState<boolean>(false);
   const [roomBusy, setRoomBusy] = useState<boolean>(false);
@@ -525,17 +524,6 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
               </ChamferButton>
             )}
 
-            <ChamferButton
-              type="button"
-              variant="telemetry"
-              size="xs"
-              onClick={() => setHangarOpen(true)}
-              className="h-7"
-            >
-              <Sparkles className="size-3.5 text-[var(--spa-amber-hot)]" />
-              <span className="hidden sm:inline">Hangar</span>
-            </ChamferButton>
-
             {onOpenBgmPicker && (
               <Tooltip>
                 <TooltipTrigger
@@ -669,6 +657,7 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
                 activeMapManifest={activeMapManifest}
                 onConflictChange={setLoadoutConflict}
                 externalStatus={dockStatusMsg}
+                onOpenBarracks={onOpenBarracks}
               />
             </div>
           </div>
@@ -1007,12 +996,6 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
             </TacticalFrame>
           </DialogContent>
         </Dialog>
-
-        <ArenaHangarModal
-          open={hangarOpen}
-          onOpenChange={setHangarOpen}
-          units={config.units}
-        />
       </div>
     </TooltipProvider>
   );

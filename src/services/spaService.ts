@@ -544,6 +544,7 @@ export interface SPASquadComp {
   doctrineTargetRef?: string | null;
   leaderSlot: number;
   units: string[];
+  pilotIds?: number[];
 }
 
 export interface SPABattalionComp {

@@ -7,7 +7,6 @@ import {
   SPAResource,
   SPARuleset,
   SPAUnitConfig,
-  formatSPAAIBehaviorLabel,
 } from '../../services/spaService';
 import {
   BATTALION_1_SQUAD_IDS,
@@ -689,13 +688,12 @@ export const SpacePiratesArenaRulesModal: React.FC<SpacePiratesArenaRulesModalPr
                                     <span>
                                       AI:{' '}
                                       <strong className="text-[var(--spa-amber-hot)]">
-                                        {formatSPAAIBehaviorLabel(u.aiBehavior)}
+                                        Pilot-Driven
                                       </strong>
                                     </span>
                                     {u.rallyAuraRadius > 0 && (
                                       <span className="text-[var(--spa-emerald)]">
-                                        {u.unitClass === 'aegis_repair' ||
-                                        u.aiBehavior === 'aegis_repair'
+                                        {(u.healRatePerSec ?? 0) > 0 && !u.isCommandShip
                                           ? `Repair Beam ${u.rallyAuraRadius}px`
                                           : `Rally Aura ${u.rallyAuraRadius}px`}
                                       </span>

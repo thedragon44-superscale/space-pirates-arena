@@ -25,6 +25,7 @@ import { LoginScreen } from './components/system/LoginScreen';
 import { MainMenu } from './components/system/MainMenu';
 import { DeveloperSettingsDashboard } from './components/system/DeveloperSettingsDashboard';
 import { SpacePiratesArenaView } from './components/spacePiratesArena/SpacePiratesArenaView';
+import { BarracksView } from './components/barracks/BarracksView';
 import { CampaignModeView } from './components/campaign/CampaignModeView';
 import type { MapBuilderTab } from './components/mapBuilder/UniversalMapBuilder';
 import { useShellStore } from './config/shellStore';
@@ -51,6 +52,7 @@ export type { MapBuilderTab };
 export type AppView =
   | 'login'
   | 'main-menu'
+  | 'barracks'
   | 'campaign-mode'
   | 'space-pirates-arena'
   | 'spa-admin'
@@ -59,7 +61,7 @@ export type AppView =
   | 'developer-settings'
   | 'universal-map-builder';
 
-type ArenaOverlay = null | 'universal-map-builder' | 'spa-admin' | 'developer-settings';
+type ArenaOverlay = null | 'barracks' | 'universal-map-builder' | 'spa-admin' | 'developer-settings';
 
 // Compile-time guarded lazy studio tools — eliminated from player release builds
 const LazySPAAdminDashboard = __ENABLE_ADMIN_TOOLS__
@@ -251,6 +253,8 @@ export default function App() {
   const activeNavMode: GlobalNavMode =
     view === 'space-pirates-arena' && arenaOverlay === null
       ? 'arena'
+      : view === 'barracks' || (view === 'space-pirates-arena' && arenaOverlay === 'barracks')
+      ? 'barracks'
       : view === 'campaign-mode'
       ? 'campaign'
       : null;
@@ -262,11 +266,13 @@ export default function App() {
   const fallbackSubmodeTag: string | null = (() => {
     if (view === 'main-menu') return null;
     if (view === 'space-pirates-arena') {
+      if (arenaOverlay === 'barracks') return 'Barracks';
       if (arenaOverlay === 'developer-settings') return 'Developer Tuning';
       if (arenaOverlay === 'spa-admin') return 'Admin';
       if (arenaOverlay === 'universal-map-builder') return 'Map Builder';
       return 'Lobby';
     }
+    if (view === 'barracks') return 'Barracks';
     if (view === 'campaign-mode') return 'Campaign';
     if (view === 'developer-settings') return 'Developer Tuning';
     if (view === 'spa-admin') return 'Admin';
@@ -292,7 +298,9 @@ export default function App() {
     if (view === 'space-pirates-arena') {
       if (arenaOverlay !== null) {
         const shouldRefresh =
-          arenaOverlay === 'universal-map-builder' || arenaOverlay === 'spa-admin';
+          arenaOverlay === 'barracks' ||
+          arenaOverlay === 'universal-map-builder' ||
+          arenaOverlay === 'spa-admin';
         runGuardedNavigation(() => closeArenaOverlay(shouldRefresh), ['arena-docking']);
       }
       return;
@@ -301,6 +309,20 @@ export default function App() {
       setArenaOverlay(null);
       setTestMissionId(null);
       setView('space-pirates-arena');
+    });
+  };
+
+  const handleGlobalBarracks = () => {
+    if (view === 'space-pirates-arena') {
+      if (arenaOverlay === 'barracks') return;
+      runGuardedNavigation(() => setArenaOverlay('barracks'), ['arena-docking']);
+      return;
+    }
+    if (view === 'barracks') return;
+    runGuardedNavigation(() => {
+      setArenaOverlay(null);
+      setTestMissionId(null);
+      setView('barracks');
     });
   };
 
@@ -348,6 +370,16 @@ export default function App() {
           }}
           onOpenMapBuilder={openMapBuilder}
           onLogout={handleLogout}
+        />
+      );
+    }
+
+    if (view === 'barracks') {
+      return (
+        <BarracksView
+          player={player}
+          exitLabel="Main Menu"
+          onExit={() => setView('main-menu')}
         />
       );
     }
@@ -423,6 +455,7 @@ export default function App() {
                 setArenaOverlay(null);
                 setView('main-menu');
               }}
+              onOpenBarracks={() => setArenaOverlay('barracks')}
               onOpenMapBuilder={() => {
                 setMapBuilderInitialTab('composer');
                 setArenaOverlay('universal-map-builder');
@@ -437,6 +470,15 @@ export default function App() {
               }
             />
           </div>
+
+          {arenaOverlay === 'barracks' && (
+            <BarracksView
+              player={player}
+              exitLabel="Return to Lobby"
+              onExit={() => closeArenaOverlay(true)}
+              onLoadoutsChanged={() => setArenaRefreshNonce((n) => n + 1)}
+            />
+          )}
 
           {arenaOverlay === 'universal-map-builder' && (
             <Suspense fallback={StudioFallback}>
@@ -510,6 +552,7 @@ export default function App() {
           isSettingsActive={isSettingsActive}
           onNavigateHome={handleGlobalHome}
           onSelectArena={handleGlobalArena}
+          onSelectBarracks={handleGlobalBarracks}
           onSelectCampaign={handleGlobalCampaign}
           onOpenSettings={handleGlobalSettings}
           onLogout={handleGlobalLogout}

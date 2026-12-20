@@ -25,12 +25,9 @@ import {
   MAX_SPA_UNIT_SIZE_PX,
   MIN_SPA_UNIT_SIZE_PX,
   SPAResource,
-  SPASquadDoctrine,
   SPUnitTemplateSummary,
   SPAUnitConfig,
   SPAUnitExtendedStats,
-  SPA_AI_BEHAVIORS,
-  SPA_SQUAD_DOCTRINES,
   SPA_WEAPON_PAYLOAD_TYPES,
   adminDeleteSPAUnit,
   adminSaveSPAUnit,
@@ -1267,15 +1264,6 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
 
   const activeTemplateKey = selectedTemplate || templateOptions[0]?.value || '';
 
-  const aiBehaviorOptions = useMemo<UnitSelectOpt[]>(
-    () =>
-      SPA_AI_BEHAVIORS.map((b) => ({
-        value: b.value,
-        label: b.label,
-      })),
-    []
-  );
-
   const getDraft = useCallback(
     (u: SPAUnitConfig): SPAUnitConfig => drafts[u.unitClass] || u,
     [drafts]
@@ -1595,9 +1583,6 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
     : 56;
 
   const activeSprite = selectedUnit ? getUnitSpriteUrl(selectedUnit.unitClass) : null;
-  const activeAiMeta = activeDraft
-    ? SPA_AI_BEHAVIORS.find((b) => b.value === activeDraft.aiBehavior)
-    : undefined;
 
   const renderCompareDelta = (current: number, baseline: number | undefined, suffix = '', decimals = 0) => {
     if (baseline === undefined) return null;
@@ -2351,79 +2336,17 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
                     </SubsystemCard>
 
                     <SubsystemCard
-                      title="Autonomous AI & Role Flags"
-                      subtitle="Doctrine & Fleet Index"
+                      title="Chassis Role Flags"
+                      subtitle="Physical Hull Capabilities (AI Governed by Pilots)"
                       accentClass="bg-amber-400"
                     >
-                      <StatGenericBox
-                        fieldId="units.aiBehavior"
-                        label="AI Behavior Protocol"
-                        labelClassName="text-amber-300"
-                        isDirty={activeDraft.aiBehavior !== selectedUnit.aiBehavior}
-                        onRevert={() =>
-                          patchDraft(selectedUnit, { aiBehavior: selectedUnit.aiBehavior })
-                        }
-                      >
-                        <SharpUnitSelect
-                          value={activeDraft.aiBehavior}
-                          options={aiBehaviorOptions}
-                          onValueChange={(val) => patchDraft(selectedUnit, { aiBehavior: val })}
-                          ariaLabel={`${activeDraft.displayName} AI Behavior`}
-                          triggerClassName="border-amber-400/35 text-amber-100"
-                        />
-                        <p className="font-mono text-[10px] text-slate-400 leading-relaxed pt-0.5">
-                          {activeAiMeta?.summary ||
-                            "Space Pirate's Arena autonomous combat & movement protocol."}
-                        </p>
-                      </StatGenericBox>
-
-                      <StatGenericBox
-                        fieldId="units.compatibleDoctrines"
-                        label="Compatible Squad Doctrines"
-                        labelClassName="text-cyan-300"
-                        isDirty={
-                          JSON.stringify(activeDraft.compatibleDoctrines ?? []) !==
-                          JSON.stringify(selectedUnit.compatibleDoctrines ?? [])
-                        }
-                        onRevert={() =>
-                          patchDraft(selectedUnit, {
-                            compatibleDoctrines: [...(selectedUnit.compatibleDoctrines ?? [])],
-                          })
-                        }
-                      >
-                        <div className="flex flex-wrap gap-1.5 pt-0.5">
-                          {SPA_SQUAD_DOCTRINES.map((doc) => {
-                            const current = activeDraft.compatibleDoctrines ?? [];
-                            const active = current.includes(doc.value);
-                            return (
-                              <button
-                                key={doc.value}
-                                type="button"
-                                disabled={selectedUnit.isBase}
-                                title={doc.summary}
-                                onClick={() => {
-                                  const next: SPASquadDoctrine[] = active
-                                    ? current.filter((d) => d !== doc.value)
-                                    : [...current, doc.value];
-                                  patchDraft(selectedUnit, { compatibleDoctrines: next });
-                                }}
-                                className={cn(
-                                  'inline-flex items-center gap-1.5 px-2 py-1 border font-mono text-[10px] uppercase transition-colors disabled:opacity-40',
-                                  active
-                                    ? 'bg-cyan-500/15 border-cyan-400/70 text-cyan-100'
-                                    : 'bg-slate-950/60 border-slate-700/70 text-slate-400 hover:border-slate-500'
-                                )}
-                              >
-                                <span
-                                  className="size-1.5 shrink-0"
-                                  style={{ backgroundColor: doc.dotColor }}
-                                />
-                                <span>{doc.label}</span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </StatGenericBox>
+                      <div className="rounded border border-cyan-500/35 bg-cyan-950/20 px-3 py-2 font-mono text-[10px] text-cyan-200 leading-relaxed">
+                        <strong className="text-cyan-100 uppercase">Chassis vs. Brain Split:</strong>{' '}
+                        <code className="text-amber-300">unit_class</code> governs strictly physical
+                        hull stats, movement, collision, harvesting/repair hardware, and weapons.
+                        All combat AI behavior, formations, and doctrines are configured 100% via{' '}
+                        <strong className="text-amber-200">Pilots</strong>.
+                      </div>
 
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                         <StatSwitchField

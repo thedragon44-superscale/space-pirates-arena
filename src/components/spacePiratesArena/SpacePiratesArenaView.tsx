@@ -74,6 +74,7 @@ export interface SpacePiratesArenaViewProps {
   player: PlayerSession;
   refreshNonce?: number;
   onExitToMenu: () => void;
+  onOpenBarracks?: () => void;
   onOpenMapBuilder?: () => void;
   onOpenAdmin?: () => void;
   onOpenSettings?: () => void;
@@ -96,6 +97,7 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
   player,
   refreshNonce = 0,
   onExitToMenu,
+  onOpenBarracks,
   onOpenMapBuilder,
   onOpenAdmin,
   onOpenSettings,
@@ -198,18 +200,23 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
     };
   }, [bootRetryNonce]);
 
-  // Re-fetch live config, maps & lore whenever returning from Admin or Map Builder overlay
+  // Re-fetch live config, loadouts, maps & lore whenever returning from Barracks, Admin, or Map Builder overlay
   useEffect(() => {
     if (refreshNonce <= 0) return;
     let active = true;
     Promise.all([
       fetchSPAConfig(true),
+      fetchSPALoadouts().catch(() => null),
       fetchMaps('arena', true, true),
       fetchSPALoreAI(false, true).catch(() => null),
     ])
-      .then(([cfg, maps, lore]) => {
+      .then(([cfg, ld, maps, lore]) => {
         if (!active) return;
         setConfig(cfg);
+        if (ld) {
+          setLoadouts(ld.loadouts);
+          if (ld.starterDefault) setStarterDefault(ld.starterDefault);
+        }
         setArenaMaps(maps);
         if (lore) setLoreAI(lore);
       })
@@ -849,6 +856,7 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
           onOpenMapPicker={handleOpenMapPicker}
           onOpenBgmPicker={handleOpenBgmPicker}
           onOpenRules={handleOpenRules}
+          onOpenBarracks={onOpenBarracks}
           onOpenAdmin={onOpenAdmin}
           onCreateRoom={handleCreateRoom}
           onJoinRoom={handleJoinExistingRoom}

@@ -11,6 +11,7 @@ import {
   Music,
   SlidersHorizontal,
   Swords,
+  Users,
   VolumeX,
 } from 'lucide-react';
 import {
@@ -48,7 +49,7 @@ import {
 } from '@/components/ui/tooltip';
 import { useVariableInfoStore } from './VariableInfoModal';
 
-export type GlobalNavMode = 'arena' | 'campaign' | null;
+export type GlobalNavMode = 'arena' | 'barracks' | 'campaign' | null;
 
 export interface GlobalNavHeaderProps {
   player: PlayerSession;
@@ -57,6 +58,7 @@ export interface GlobalNavHeaderProps {
   isSettingsActive: boolean;
   onNavigateHome: () => void;
   onSelectArena: () => void;
+  onSelectBarracks: () => void;
   onSelectCampaign: () => void;
   onOpenSettings: () => void;
   onLogout: () => void;
@@ -69,6 +71,7 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
   isSettingsActive,
   onNavigateHome,
   onSelectArena,
+  onSelectBarracks,
   onSelectCampaign,
   onOpenSettings,
   onLogout,
@@ -162,6 +165,27 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
             )}
             <Swords className="size-3.5" />
             <span>Arena</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onSelectBarracks}
+            aria-current={activeMode === 'barracks' ? 'page' : undefined}
+            className={cn(
+              'relative h-full px-3.5 sm:px-4 inline-flex items-center gap-1.5 spa-chamfer-tab font-display text-[11px] font-bold uppercase tracking-[0.13em] spa-snap cursor-pointer',
+              activeMode === 'barracks'
+                ? 'bg-[rgba(255,157,0,0.16)] text-[var(--spa-amber-hot)] border border-[var(--spa-border-amber)] border-b-0'
+                : 'bg-[rgba(5,8,15,0.72)] text-[var(--spa-text-secondary)] border border-[var(--spa-border-dim)] border-b-0 hover:text-[var(--spa-text-primary)] hover:bg-[rgba(16,23,38,0.92)]'
+            )}
+          >
+            {activeMode === 'barracks' && (
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] bg-[var(--spa-amber)]"
+              />
+            )}
+            <Users className="size-3.5" />
+            <span>Barracks</span>
           </button>
 
           <button

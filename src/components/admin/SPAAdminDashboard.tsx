@@ -19,7 +19,6 @@ import {
   Square,
   Trash2,
   UploadCloud,
-  Users,
 } from 'lucide-react';
 import { useHotkeys } from 'react-hotkeys-hook';
 import {
@@ -84,7 +83,6 @@ import {
 } from '../common/VariableInfoModal';
 import { SPAGameModesEditor } from './SPAGameModesEditor';
 import { SPAMediaLibraryPanel } from './SPAMediaLibraryPanel';
-import { SPAPilotCreatorPanel } from './SPAPilotCreatorPanel';
 import { SpacePiratesArenaLoreAIEditor } from './SpacePiratesArenaLoreAIEditor';
 import { SpacePiratesArenaMapPoolPanel } from './SpacePiratesArenaMapPoolPanel';
 import { SpacePiratesArenaRulesModal } from './SpacePiratesArenaRulesModal';
@@ -119,15 +117,14 @@ const ALL_ENV_TYPES = (Object.keys(ENV_OBJECT_TYPE_META) as EnvObjectType[]).fil
   (t) => t !== 'command_base'
 );
 
-type SPAAdminTab = AdminConfigTab | 'pilots' | 'media';
+type SPAAdminTab = AdminConfigTab | 'media';
 
 const ADMIN_SUBMODE_LABELS: Record<SPAAdminTab, string> = {
   rulesets: 'Rulesets',
   resources: 'Resources',
   units: 'Units',
   'spawn-pools': 'Spawn Pools',
-  'lore-ai': 'Lore & AI',
-  pilots: 'Pilot System',
+  'lore-ai': 'Lore, Pilots & AI',
   media: 'Media Library',
 };
 
@@ -295,8 +292,7 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
 
   // Bridge shell-mounted VariableInfoModal "Jump to Tab" navigation into this workbench
   useEffect(() => {
-    const configTab: AdminConfigTab | undefined =
-      activeTab === 'media' || activeTab === 'pilots' ? undefined : activeTab;
+    const configTab: AdminConfigTab | undefined = activeTab === 'media' ? undefined : activeTab;
     useShellStore.getState().setAdminTabBridge(configTab, (next) => setActiveTab(next));
     return () => {
       useShellStore.getState().setAdminTabBridge(undefined, null);
@@ -665,14 +661,8 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
     },
     {
       id: 'lore-ai',
-      label: 'Lore & AI Commanders',
+      label: 'Lore, Pilots & AI',
       icon: <Crown className="size-3.5" />,
-      accent: 'amber',
-    },
-    {
-      id: 'pilots',
-      label: 'Pilot System',
-      icon: <Users className="size-3.5" />,
       accent: 'amber',
     },
     {
@@ -1964,14 +1954,7 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                   </section>
                 )}
 
-                {/* TAB 6: PILOT SYSTEM CREATOR & TIER-GATED CATALOG */}
-                {activeTab === 'pilots' && (
-                  <section className="spa-surface-telemetry spa-chamfer-sm p-4">
-                    <SPAPilotCreatorPanel />
-                  </section>
-                )}
-
-                {/* TAB 7: MINIO MEDIA LIBRARY (MUSIC, VOICE, PORTRAITS, BACKDROPS) */}
+                {/* TAB 6: MINIO MEDIA LIBRARY (MUSIC, VOICE, PORTRAITS, BACKDROPS) */}
                 {activeTab === 'media' && (
                   <section className="spa-surface-telemetry spa-chamfer-sm p-4">
                     <SPAMediaLibraryPanel />

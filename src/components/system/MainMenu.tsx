@@ -8,6 +8,7 @@ import {
   Orbit,
   ShieldCheck,
   SlidersHorizontal,
+  Users,
 } from 'lucide-react';
 import { AppView, MapBuilderTab } from '../../App';
 import { useSettingsStore } from '../../config/settingsStore';
@@ -62,6 +63,16 @@ const CAMPAIGN_UNITS: readonly UnitSpriteSpec[] = [
   {
     unitType: 'assault_gunship',
     facingDeg: -32,
+    sizeClassName: 'w-8 h-8',
+    positionClassName: 'absolute -left-4 -bottom-1',
+  },
+];
+
+const BARRACKS_UNITS: readonly UnitSpriteSpec[] = [
+  { unitType: 'battalion_command_ship', facingDeg: -28, sizeClassName: 'w-12 h-12' },
+  {
+    unitType: 'command_escort',
+    facingDeg: -34,
     sizeClassName: 'w-8 h-8',
     positionClassName: 'absolute -left-4 -bottom-1',
   },
@@ -288,6 +299,55 @@ export const MainMenu: React.FC<MainMenuProps> = ({
 
                 <div className="pt-3 border-t border-[var(--spa-border-dim)] flex items-center justify-between text-xs font-display font-bold uppercase tracking-[0.12em] text-[var(--spa-emerald)]">
                   <span>Launch Campaign</span>
+                  <ArrowRight className="size-4" />
+                </div>
+              </TacticalFrame>
+
+              {/* Fleet Barracks — Squads, 40-Pilot Roster, CCG Library & Evolution */}
+              <TacticalFrame
+                variant="telemetry"
+                chamfer="md"
+                accent="amber"
+                interactive
+                role="button"
+                tabIndex={0}
+                onClick={() => onNavigate('barracks')}
+                onKeyDown={(e) => activateOnKey(e, () => onNavigate('barracks'))}
+                contentClassName="p-5 justify-between gap-4 text-left"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-center gap-2.5">
+                    <div className="size-10 spa-surface-well spa-chamfer-sm text-[var(--spa-amber-hot)] flex items-center justify-center shrink-0">
+                      <Users className="size-5" />
+                    </div>
+                    <span className="inline-flex items-center h-5 px-2 spa-chamfer-sm bg-[var(--spa-amber-dim)] border border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)] font-mono text-[9px] font-bold uppercase tracking-[0.12em]">
+                      40-Pilot Command
+                    </span>
+                  </div>
+                  <UnitSpriteShowcase
+                    mode="card"
+                    units={BARRACKS_UNITS}
+                    showRings
+                    ringAccent="amber"
+                    className="w-14 h-12 shrink-0"
+                  />
+                </div>
+
+                <div>
+                  <div className="text-[10px] font-mono uppercase tracking-[0.16em] text-[var(--spa-amber-hot)] mb-1">
+                    Squads · Pilots · Evolution
+                  </div>
+                  <h3 className="font-display text-lg font-bold uppercase tracking-[0.06em] text-[var(--spa-text-primary)]">
+                    Fleet Barracks
+                  </h3>
+                  <p className="text-xs text-[var(--spa-text-secondary)] leading-relaxed mt-1.5">
+                    Build your 5 saved fleet loadouts, assign unique officers across Battalions I &amp; II,
+                    open campaign packs, and evolve pilots along linear promotion trees.
+                  </p>
+                </div>
+
+                <div className="pt-3 border-t border-[var(--spa-border-dim)] flex items-center justify-between text-xs font-display font-bold uppercase tracking-[0.12em] text-[var(--spa-amber-hot)]">
+                  <span>Open Barracks</span>
                   <ArrowRight className="size-4" />
                 </div>
               </TacticalFrame>
