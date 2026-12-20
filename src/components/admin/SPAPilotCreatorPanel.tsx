@@ -9,6 +9,8 @@ import {
   AlertTriangle,
   ArrowRight,
   Check,
+  ChevronDown,
+  ChevronRight,
   GitBranch,
   Image as ImageIcon,
   Layers,
@@ -17,7 +19,6 @@ import {
   RefreshCw,
   RotateCcw,
   Save,
-  Shield,
   Sparkles,
   Trash2,
   UserPlus,
@@ -60,7 +61,64 @@ import {
   saveAdminSkill,
 } from '../../services/pilotAdminService';
 
-type PilotSubTab = 'identity' | 'kit' | 'evo' | 'catalog';
+type PilotSubTab = 'editor' | 'evo' | 'catalog';
+type CollapsibleCardKey = 'identity' | 'combat' | 'comms' | 'doctrines' | 'skills' | 'perks';
+
+const ALL_COLLAPSIBLE_KEYS: readonly CollapsibleCardKey[] = [
+  'identity',
+  'combat',
+  'comms',
+  'doctrines',
+  'skills',
+  'perks',
+];
+
+interface CollapsibleSectionCardProps {
+  title: string;
+  titleClassName?: string;
+  subtitle?: string;
+  open: boolean;
+  onToggle: () => void;
+  summary?: React.ReactNode;
+  children: React.ReactNode;
+}
+
+const CollapsibleSectionCard: React.FC<CollapsibleSectionCardProps> = ({
+  title,
+  titleClassName = 'text-amber-300',
+  subtitle,
+  open,
+  onToggle,
+  summary,
+  children,
+}) => (
+  <div className="rounded-lg border border-slate-800 bg-slate-900/55 overflow-hidden">
+    <button
+      type="button"
+      aria-expanded={open}
+      onClick={onToggle}
+      className="w-full px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-left hover:bg-slate-800/45 transition-colors cursor-pointer"
+    >
+      <div className="flex items-center gap-2 min-w-0">
+        {open ? (
+          <ChevronDown className="size-4 text-slate-400 shrink-0" />
+        ) : (
+          <ChevronRight className="size-4 text-slate-400 shrink-0" />
+        )}
+        <span className={`text-sm font-semibold ${titleClassName}`}>{title}</span>
+        {subtitle && (
+          <span className="text-xs font-normal text-slate-400 hidden sm:inline">{subtitle}</span>
+        )}
+      </div>
+      {summary && <div className="flex flex-wrap items-center gap-1.5 shrink-0">{summary}</div>}
+    </button>
+    {open && (
+      <div className="px-4 pb-4 pt-3.5 border-t border-slate-800 flex flex-col gap-3.5">
+        {children}
+      </div>
+    )}
+  </div>
+);
 
 const PLACEMENT_OPTIONS: PilotFormationPlacement[] = [
   'vanguard',
@@ -320,7 +378,27 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
   const [busy, setBusy] = useState(false);
   const [statusMsg, setStatusMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
 
-  const [subTab, setSubTab] = useState<PilotSubTab>('identity');
+  const [subTab, setSubTab] = useState<PilotSubTab>('editor');
+  const [openCards, setOpenCards] = useState<Record<CollapsibleCardKey, boolean>>({
+    identity: true,
+    combat: true,
+    comms: false,
+    doctrines: false,
+    skills: false,
+    perks: false,
+  });
+  const toggleCard = (key: CollapsibleCardKey) =>
+    setOpenCards((prev) => ({ ...prev, [key]: !prev[key] }));
+  const allCardsOpen = ALL_COLLAPSIBLE_KEYS.every((k) => openCards[k]);
+  const setAllCardsOpen = (next: boolean) =>
+    setOpenCards({
+      identity: next,
+      combat: next,
+      comms: next,
+      doctrines: next,
+      skills: next,
+      perks: next,
+    });
   const [pilotDraft, setPilotDraft] = useState<PilotProfile>(() => emptyPilot('ensign'));
   const [searchFilter, setSearchFilter] = useState('');
   const [libraryRankFilter, setLibraryRankFilter] = useState<string>('all');
@@ -748,10 +826,9 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
         <div className="flex flex-wrap items-center gap-2">
           {(
             [
-              { id: 'identity', label: '1. Identity & Artwork', icon: UserPlus },
-              { id: 'kit', label: '2. Tier-Gated Kit', icon: Shield },
-              { id: 'evo', label: '3. Evo Trees', icon: GitBranch },
-              { id: 'catalog', label: '4. Ranks & Catalogs', icon: Layers },
+              { id: 'editor', label: '1. Pilot Studio', icon: UserPlus },
+              { id: 'evo', label: '2. Evo Trees', icon: GitBranch },
+              { id: 'catalog', label: '3. Ranks & Catalogs', icon: Layers },
             ] as const
           ).map((t) => {
             const Icon = t.icon;
@@ -806,9 +883,9 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
       )}
 
       {/* ==================================================================== */}
-      {/* SUB-TAB 1 & 2 SHARED ROSTER + EDITOR LAYOUT                          */}
+      {/* SUB-TAB 1: PILOT STUDIO (LIBRARY + ARTWORK + IDENTITY + KIT)         */}
       {/* ==================================================================== */}
-      {(subTab === 'identity' || subTab === 'kit') && catalog && (
+      {subTab === 'editor' && catalog && (
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
           {/* Left CCG Pilot Library Column */}
           <div className="xl:col-span-4 flex flex-col gap-3.5 rounded-lg border border-slate-800 bg-slate-950/75 p-4">
@@ -992,7 +1069,16 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                 </div>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setAllCardsOpen(!allCardsOpen)}
+                  className="h-9 px-3 text-xs font-medium border-slate-700 bg-slate-900/80 text-slate-200 hover:border-slate-500 cursor-pointer"
+                >
+                  {allCardsOpen ? 'Collapse Sections' : 'Expand All'}
+                </Button>
                 {pilotDraft.pilotId > 0 && (
                   <Button
                     type="button"
@@ -1019,10 +1105,9 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
               </div>
             </div>
 
-            {subTab === 'identity' && (
-              <div className="flex flex-col gap-5">
-                {/* SECTION 1: Live 2:3 Card Preview + MinIO Artwork Uploads + Color Creator */}
-                <div className={sectionCardCls}>
+            <div className="flex flex-col gap-4">
+              {/* SECTION 1 (Always Expanded): Live 2:3 Card Preview + MinIO Artwork Uploads + Color Creator */}
+              <div className={sectionCardCls}>
                   <div className="flex items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
                     <div className="flex items-center gap-2 text-sm font-semibold text-cyan-300">
                       <ImageIcon className="size-4" />
@@ -1216,11 +1301,23 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                   </div>
                 </div>
 
-                {/* SECTION 2: Pilot Identity & Lore */}
-                <div className={sectionCardCls}>
-                  <h3 className="text-sm font-semibold text-amber-300 border-b border-slate-800 pb-2">
-                    Pilot Identity &amp; Lore
-                  </h3>
+                {/* SECTION 2 (Collapsible): Pilot Identity & Lore */}
+                <CollapsibleSectionCard
+                  title="Pilot Identity & Lore"
+                  titleClassName="text-amber-300"
+                  open={openCards.identity}
+                  onToggle={() => toggleCard('identity')}
+                  summary={
+                    <>
+                      <Badge variant="outline" className="text-[11px] font-mono border-amber-500/40 text-amber-200">
+                        {selectedRank?.displayName ?? pilotDraft.rankSlug}
+                      </Badge>
+                      <Badge variant="outline" className="text-[11px] border-slate-700 text-slate-300">
+                        {nationLabelsByKey.get(pilotDraft.factionSlug) ?? pilotDraft.factionSlug}
+                      </Badge>
+                    </>
+                  }
+                >
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div>
                       <Label className={fieldLabelCls}>Display Name *</Label>
@@ -1315,13 +1412,28 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                       />
                     </div>
                   </div>
-                </div>
+                </CollapsibleSectionCard>
 
-                {/* SECTION 3: Combat Role & Command Ship Auxiliaries */}
-                <div className={sectionCardCls}>
-                  <h3 className="text-sm font-semibold text-emerald-300 border-b border-slate-800 pb-2">
-                    Combat Role &amp; Command Ship Auxiliaries
-                  </h3>
+                {/* SECTION 3 (Collapsible): Combat Role & Command Ship Auxiliaries */}
+                <CollapsibleSectionCard
+                  title="Combat Role & Command Ship Auxiliaries"
+                  titleClassName="text-emerald-300"
+                  open={openCards.combat}
+                  onToggle={() => toggleCard('combat')}
+                  summary={
+                    <>
+                      <Badge variant="outline" className="text-[11px] border-slate-700 text-slate-200">
+                        {pilotDraft.preferredUnitClass || 'Universal'} ·{' '}
+                        {formatEnumLabel(pilotDraft.formationPlacementPref)}
+                      </Badge>
+                      {canConfigureAux && pilotDraft.commandShipAuxCap > 0 && (
+                        <Badge variant="outline" className="text-[11px] font-mono border-amber-500/40 text-amber-200">
+                          AUX {pilotDraft.commandShipAuxCap}×
+                        </Badge>
+                      )}
+                    </>
+                  }
+                >
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div>
                       <Label className={fieldLabelCls}>Preferred Unit Class (Affinity)</Label>
@@ -1412,10 +1524,34 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                       </div>
                     </div>
                   </div>
-                </div>
+                </CollapsibleSectionCard>
 
-                {/* SECTION 4: Comms & Availability */}
-                <div className={sectionCardCls}>
+                {/* SECTION 4 (Collapsible): Comms & Availability */}
+                <CollapsibleSectionCard
+                  title="Comms & Availability"
+                  titleClassName="text-slate-200"
+                  open={openCards.comms}
+                  onToggle={() => toggleCard('comms')}
+                  summary={
+                    <>
+                      <Badge
+                        variant="outline"
+                        className={
+                          pilotDraft.isEnabled
+                            ? 'text-[11px] border-emerald-500/40 text-emerald-300'
+                            : 'text-[11px] border-rose-500/40 text-rose-300'
+                        }
+                      >
+                        {pilotDraft.isEnabled ? 'Enabled' : 'Disabled'}
+                      </Badge>
+                      {pilotDraft.isStarter && (
+                        <Badge variant="outline" className="text-[11px] border-cyan-500/40 text-cyan-200">
+                          Starter
+                        </Badge>
+                      )}
+                    </>
+                  }
+                >
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-center">
                     <div>
                       <Label className={fieldLabelCls}>Comms Pack Key</Label>
@@ -1428,7 +1564,7 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                         className={monoInputCls}
                       />
                     </div>
-                    <div className="flex flex-wrap items-center gap-6 pt-4 md:pt-5">
+                    <div className="flex flex-wrap items-center gap-6 pt-2 md:pt-5">
                       <label className="flex items-center gap-2.5 text-sm text-slate-200 cursor-pointer">
                         <Switch
                           checked={pilotDraft.isStarter}
@@ -1445,30 +1581,26 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                       </label>
                     </div>
                   </div>
-                </div>
-              </div>
-            )}
+                </CollapsibleSectionCard>
 
-            {subTab === 'kit' && (
-              <div className="flex flex-col gap-5">
-                <div className="px-4 py-3 rounded-lg border border-cyan-500/40 bg-cyan-950/25 text-xs text-cyan-100 flex items-center justify-between gap-2">
-                  <span>
-                    <strong>Tier-Gated Filter Active:</strong> Showing catalog entries unlocked at{' '}
-                    <span className="font-mono text-cyan-300">Rank Order ≤ {selectedRankOrder}</span> (
-                    {selectedRank?.displayName ?? pilotDraft.rankSlug}).
-                  </span>
-                </div>
-
-                {/* Doctrines */}
-                <div className={sectionCardCls}>
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-sm font-semibold text-amber-300">
-                      AI Doctrines
-                    </h3>
-                    <Badge variant="outline" className="text-xs border-emerald-500/40 text-emerald-300">
-                      {pilotDraft.doctrineIds.length} equipped
-                    </Badge>
-                  </div>
+                {/* SECTION 5 (Collapsible): Tier-Gated AI Doctrines */}
+                <CollapsibleSectionCard
+                  title="AI Doctrines"
+                  titleClassName="text-amber-300"
+                  subtitle={`Tier-gated · Rank Order ≤ ${selectedRankOrder}`}
+                  open={openCards.doctrines}
+                  onToggle={() => toggleCard('doctrines')}
+                  summary={
+                    <>
+                      <Badge variant="outline" className="text-[11px] font-mono border-slate-700 text-slate-300">
+                        R ≤ {selectedRankOrder} ({legalDoctrines.length})
+                      </Badge>
+                      <Badge variant="outline" className="text-[11px] border-emerald-500/40 text-emerald-300">
+                        {pilotDraft.doctrineIds.length} equipped
+                      </Badge>
+                    </>
+                  }
+                >
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 max-h-64 overflow-y-auto pr-1">
                     {legalDoctrines.map((d) => {
                       const on = pilotDraft.doctrineIds.includes(d.doctrineId);
@@ -1500,18 +1632,26 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                       );
                     })}
                   </div>
-                </div>
+                </CollapsibleSectionCard>
 
-                {/* Combat Skills */}
-                <div className={sectionCardCls}>
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-sm font-semibold text-cyan-300">
-                      Combat Skills <span className="text-xs font-normal text-slate-400">(max 4 active in 60Hz)</span>
-                    </h3>
-                    <Badge variant="outline" className="text-xs border-cyan-500/40 text-cyan-300">
-                      {pilotDraft.skillIds.length} equipped
-                    </Badge>
-                  </div>
+                {/* SECTION 6 (Collapsible): Tier-Gated Combat Skills */}
+                <CollapsibleSectionCard
+                  title="Combat Skills"
+                  titleClassName="text-cyan-300"
+                  subtitle="Max 4 active in 60Hz"
+                  open={openCards.skills}
+                  onToggle={() => toggleCard('skills')}
+                  summary={
+                    <>
+                      <Badge variant="outline" className="text-[11px] font-mono border-slate-700 text-slate-300">
+                        R ≤ {selectedRankOrder} ({legalSkills.length})
+                      </Badge>
+                      <Badge variant="outline" className="text-[11px] border-cyan-500/40 text-cyan-300">
+                        {pilotDraft.skillIds.length} equipped
+                      </Badge>
+                    </>
+                  }
+                >
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 max-h-56 overflow-y-auto pr-1">
                     {legalSkills.map((s) => {
                       const on = pilotDraft.skillIds.includes(s.skillId);
@@ -1542,18 +1682,26 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                       );
                     })}
                   </div>
-                </div>
+                </CollapsibleSectionCard>
 
-                {/* Perks */}
-                <div className={sectionCardCls}>
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-sm font-semibold text-purple-300">
-                      Passives, Auras &amp; Chain Perks
-                    </h3>
-                    <Badge variant="outline" className="text-xs border-purple-500/40 text-purple-300">
-                      {pilotDraft.perkIds.length} equipped
-                    </Badge>
-                  </div>
+                {/* SECTION 7 (Collapsible): Tier-Gated Passives, Auras & Chain Perks */}
+                <CollapsibleSectionCard
+                  title="Passives, Auras & Chain Perks"
+                  titleClassName="text-purple-300"
+                  subtitle={`Tier-gated · Rank Order ≤ ${selectedRankOrder}`}
+                  open={openCards.perks}
+                  onToggle={() => toggleCard('perks')}
+                  summary={
+                    <>
+                      <Badge variant="outline" className="text-[11px] font-mono border-slate-700 text-slate-300">
+                        R ≤ {selectedRankOrder} ({legalPerks.length})
+                      </Badge>
+                      <Badge variant="outline" className="text-[11px] border-purple-500/40 text-purple-300">
+                        {pilotDraft.perkIds.length} equipped
+                      </Badge>
+                    </>
+                  }
+                >
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 max-h-56 overflow-y-auto pr-1">
                     {legalPerks.map((p) => {
                       const on = pilotDraft.perkIds.includes(p.perkId);
@@ -1586,9 +1734,8 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                       );
                     })}
                   </div>
-                </div>
+                </CollapsibleSectionCard>
               </div>
-            )}
           </div>
         </div>
       )}
