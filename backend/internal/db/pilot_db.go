@@ -21,7 +21,9 @@ func queryPilotCatalogSnapshot() (models.PilotCatalogSnapshot, error) {
 	rankRows, err := Conn.Query(`
 		SELECT rank_slug, display_name, abbreviation, rank_order, brain_layer, chain_tier_group,
 		       max_per_squad, max_per_battalion, max_per_fleet,
-		       can_pilot_command_ship, is_admiral_tier, can_evolve_into, updated_at
+		       can_pilot_command_ship, is_admiral_tier, can_evolve_into,
+		       COALESCE(symbol_key, ''), COALESCE(accent_color, ''), COALESCE(accent_color_secondary, ''),
+		       updated_at
 		  FROM public.spa_pilot_ranks
 		 ORDER BY rank_order ASC
 	`)
@@ -36,7 +38,9 @@ func queryPilotCatalogSnapshot() (models.PilotCatalogSnapshot, error) {
 		if err := rankRows.Scan(
 			&r.RankSlug, &r.DisplayName, &r.Abbreviation, &r.RankOrder, &r.BrainLayer, &r.ChainTierGroup,
 			&r.MaxPerSquad, &maxBatt, &maxFleet,
-			&r.CanPilotCommandShip, &r.IsAdmiralTier, &r.CanEvolveInto, &r.UpdatedAt,
+			&r.CanPilotCommandShip, &r.IsAdmiralTier, &r.CanEvolveInto,
+			&r.SymbolKey, &r.AccentColor, &r.AccentColorSecondary,
+			&r.UpdatedAt,
 		); err != nil {
 			return snap, fmt.Errorf("scan spa_pilot_ranks: %w", err)
 		}
@@ -157,7 +161,9 @@ func queryPilotCatalogSnapshot() (models.PilotCatalogSnapshot, error) {
 		SELECT pilot_id, slug, lore_character_group, name, callsign, bio, faction_slug,
 		       rank_slug, preferred_unit_class, formation_placement_pref,
 		       command_ship_aux_cap, command_ship_aux_unit_class,
-		       portrait_asset_key, comms_pack_key, is_starter, is_enabled, updated_at
+		       portrait_asset_key, COALESCE(background_asset_key, ''),
+		       COALESCE(card_frame_color, ''), COALESCE(card_rail_color, ''),
+		       comms_pack_key, is_starter, is_enabled, updated_at
 		  FROM public.spa_pilots
 		 ORDER BY pilot_id ASC
 	`)
@@ -173,7 +179,9 @@ func queryPilotCatalogSnapshot() (models.PilotCatalogSnapshot, error) {
 			&p.PilotID, &p.Slug, &p.LoreCharacterGroup, &p.Name, &p.Callsign, &p.Bio, &p.FactionSlug,
 			&p.RankSlug, &prefUnit, &p.FormationPlacementPref,
 			&p.CommandShipAuxCap, &auxUnit,
-			&p.PortraitAssetKey, &p.CommsPackKey, &p.IsStarter, &p.IsEnabled, &p.UpdatedAt,
+			&p.PortraitAssetKey, &p.BackgroundAssetKey,
+			&p.CardFrameColor, &p.CardRailColor,
+			&p.CommsPackKey, &p.IsStarter, &p.IsEnabled, &p.UpdatedAt,
 		); err != nil {
 			return snap, fmt.Errorf("scan spa_pilots: %w", err)
 		}
@@ -371,8 +379,9 @@ func UpsertPilotRank(r *models.PilotRank) error {
 		INSERT INTO public.spa_pilot_ranks (
 			rank_slug, display_name, abbreviation, rank_order, brain_layer, chain_tier_group,
 			max_per_squad, max_per_battalion, max_per_fleet,
-			can_pilot_command_ship, is_admiral_tier, can_evolve_into, updated_at
-		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,NOW())
+			can_pilot_command_ship, is_admiral_tier, can_evolve_into,
+			symbol_key, accent_color, accent_color_secondary, updated_at
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,NOW())
 		ON CONFLICT (rank_slug) DO UPDATE SET
 			display_name           = EXCLUDED.display_name,
 			abbreviation           = EXCLUDED.abbreviation,
@@ -385,11 +394,15 @@ func UpsertPilotRank(r *models.PilotRank) error {
 			can_pilot_command_ship = EXCLUDED.can_pilot_command_ship,
 			is_admiral_tier        = EXCLUDED.is_admiral_tier,
 			can_evolve_into        = EXCLUDED.can_evolve_into,
+			symbol_key             = EXCLUDED.symbol_key,
+			accent_color           = EXCLUDED.accent_color,
+			accent_color_secondary = EXCLUDED.accent_color_secondary,
 			updated_at             = NOW()
 	`, slug, strings.TrimSpace(r.DisplayName), strings.TrimSpace(r.Abbreviation),
 		r.RankOrder, strings.TrimSpace(r.BrainLayer), strings.TrimSpace(r.ChainTierGroup),
 		r.MaxPerSquad, maxBatt, maxFleet,
-		r.CanPilotCommandShip, r.IsAdmiralTier, r.CanEvolveInto)
+		r.CanPilotCommandShip, r.IsAdmiralTier, r.CanEvolveInto,
+		strings.TrimSpace(r.SymbolKey), strings.TrimSpace(r.AccentColor), strings.TrimSpace(r.AccentColorSecondary))
 	if err != nil {
 		return fmt.Errorf("upsert spa_pilot_ranks: %w", err)
 	}
@@ -629,13 +642,15 @@ func upsertPilotWithKitInTx(tx *sql.Tx, p *models.PilotProfile) (int, error) {
 				faction_slug = $6, rank_slug = $7, preferred_unit_class = $8,
 				formation_placement_pref = $9, command_ship_aux_cap = $10,
 				command_ship_aux_unit_class = $11, portrait_asset_key = $12,
-				comms_pack_key = $13, is_starter = $14, is_enabled = $15, updated_at = NOW()
-			 WHERE pilot_id = $16
+				background_asset_key = $13, card_frame_color = $14, card_rail_color = $15,
+				comms_pack_key = $16, is_starter = $17, is_enabled = $18, updated_at = NOW()
+			 WHERE pilot_id = $19
 			 RETURNING pilot_id
 		`, p.Slug, strings.TrimSpace(p.LoreCharacterGroup), p.Name, strings.TrimSpace(p.Callsign), p.Bio,
 			strings.TrimSpace(p.FactionSlug), p.RankSlug, prefUnit,
 			strings.TrimSpace(p.FormationPlacementPref), p.CommandShipAuxCap,
 			auxUnit, strings.TrimSpace(p.PortraitAssetKey),
+			strings.TrimSpace(p.BackgroundAssetKey), strings.TrimSpace(p.CardFrameColor), strings.TrimSpace(p.CardRailColor),
 			strings.TrimSpace(p.CommsPackKey), p.IsStarter, p.IsEnabled, p.PilotID).Scan(&pilotID)
 	} else {
 		err = tx.QueryRow(`
@@ -643,13 +658,15 @@ func upsertPilotWithKitInTx(tx *sql.Tx, p *models.PilotProfile) (int, error) {
 				slug, lore_character_group, name, callsign, bio, faction_slug,
 				rank_slug, preferred_unit_class, formation_placement_pref,
 				command_ship_aux_cap, command_ship_aux_unit_class,
-				portrait_asset_key, comms_pack_key, is_starter, is_enabled, updated_at
-			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,NOW())
+				portrait_asset_key, background_asset_key, card_frame_color, card_rail_color,
+				comms_pack_key, is_starter, is_enabled, updated_at
+			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,NOW())
 			RETURNING pilot_id
 		`, p.Slug, strings.TrimSpace(p.LoreCharacterGroup), p.Name, strings.TrimSpace(p.Callsign), p.Bio,
 			strings.TrimSpace(p.FactionSlug), p.RankSlug, prefUnit,
 			strings.TrimSpace(p.FormationPlacementPref), p.CommandShipAuxCap,
 			auxUnit, strings.TrimSpace(p.PortraitAssetKey),
+			strings.TrimSpace(p.BackgroundAssetKey), strings.TrimSpace(p.CardFrameColor), strings.TrimSpace(p.CardRailColor),
 			strings.TrimSpace(p.CommsPackKey), p.IsStarter, p.IsEnabled).Scan(&pilotID)
 	}
 	if err != nil {

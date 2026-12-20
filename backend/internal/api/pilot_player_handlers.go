@@ -72,6 +72,8 @@ func GetPilotCatalogHandler(w http.ResponseWriter, r *http.Request) {
 		return pilots[i].PilotID < pilots[j].PilotID
 	})
 
+	loreSnap := db.SnapshotLoreAI(true)
+
 	writeETagJSON(w, r, map[string]interface{}{
 		"ranks":                 cat.RanksOrdered,
 		"doctrines":             doctrines,
@@ -80,6 +82,7 @@ func GetPilotCatalogHandler(w http.ResponseWriter, r *http.Request) {
 		"perks":                 perks,
 		"pilots":                pilots,
 		"evoEdges":              cat.EvoEdges,
+		"factions":              loreSnap.Nations,
 	})
 }
 

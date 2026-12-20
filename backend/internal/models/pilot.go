@@ -13,10 +13,13 @@ type PilotRank struct {
 	MaxPerSquad         int16     `json:"maxPerSquad"`
 	MaxPerBattalion     *int16    `json:"maxPerBattalion,omitempty"`
 	MaxPerFleet         *int16    `json:"maxPerFleet,omitempty"`
-	CanPilotCommandShip bool      `json:"canPilotCommandShip"`
-	IsAdmiralTier       bool      `json:"isAdmiralTier"`
-	CanEvolveInto       bool      `json:"canEvolveInto"`
-	UpdatedAt           time.Time `json:"updatedAt,omitempty"`
+	CanPilotCommandShip  bool      `json:"canPilotCommandShip"`
+	IsAdmiralTier        bool      `json:"isAdmiralTier"`
+	CanEvolveInto        bool      `json:"canEvolveInto"`
+	SymbolKey            string    `json:"symbolKey"`
+	AccentColor          string    `json:"accentColor"`
+	AccentColorSecondary string    `json:"accentColorSecondary"`
+	UpdatedAt            time.Time `json:"updatedAt,omitempty"`
 }
 
 // CatalogDoctrine mirrors public.spa_catalog_doctrines (tier-gated AI brain layer rules).
@@ -96,6 +99,9 @@ type PilotProfile struct {
 	CommandShipAuxCap       int16     `json:"commandShipAuxCap"`
 	CommandShipAuxUnitClass string    `json:"commandShipAuxUnitClass"`
 	PortraitAssetKey        string    `json:"portraitAssetKey"`
+	BackgroundAssetKey      string    `json:"backgroundAssetKey"`
+	CardFrameColor          string    `json:"cardFrameColor"`
+	CardRailColor           string    `json:"cardRailColor"`
 	CommsPackKey            string    `json:"commsPackKey"`
 	IsStarter               bool      `json:"isStarter"`
 	IsEnabled               bool      `json:"isEnabled"`

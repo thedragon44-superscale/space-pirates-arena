@@ -14,6 +14,7 @@ import {
   adminSaveLoreNavy,
   adminSaveLorePlanet,
 } from '../../services/spaService';
+import { resolveNarrativeMediaUrl } from '../../utils/mediaUrl';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -34,6 +35,8 @@ import {
   useConfigFieldHighlight,
 } from '../common/VariableInfoModal';
 import { ColorSwatchPicker } from '../common/color/ColorSwatchPicker';
+import { RANK_SYMBOL_OPTIONS, RankSymbolIcon } from '../common/RankSymbolIcon';
+import { MinioAssetUploadSlot } from './MinioAssetUploadSlot';
 
 export interface LoreSelectOpt {
   value: string;
@@ -141,12 +144,14 @@ export const SpacePiratesArenaLoreHierarchyPanel: React.FC<
   const [newNationName, setNewNationName] = useState<string>('');
   const [newNationPlanetId, setNewNationPlanetId] = useState<number>(0);
   const [newNationColor, setNewNationColor] = useState<string>('#34d399');
+  const [newNationSymbolKey, setNewNationSymbolKey] = useState<string>('');
   const [newNavyName, setNewNavyName] = useState<string>('');
   const [newNavyNationId, setNewNavyNationId] = useState<number>(0);
   const [newNavyColor, setNewNavyColor] = useState<string>('#fbbf24');
   const [newRankTitle, setNewRankTitle] = useState<string>('');
   const [newRankAbbr, setNewRankAbbr] = useState<string>('');
   const [newRankOrder, setNewRankOrder] = useState<number>(1);
+  const [newRankSymbolKey, setNewRankSymbolKey] = useState<string>('');
 
   // Inline Edit State
   const [editPlanet, setEditPlanet] = useState<{
@@ -163,6 +168,7 @@ export const SpacePiratesArenaLoreHierarchyPanel: React.FC<
     name: string;
     description: string;
     accentColor: string;
+    symbolAssetKey: string;
   } | null>(null);
   const [editNavy, setEditNavy] = useState<{
     navyId: number;
@@ -177,6 +183,7 @@ export const SpacePiratesArenaLoreHierarchyPanel: React.FC<
     rankOrder: number;
     title: string;
     abbreviation: string;
+    symbolKey: string;
   } | null>(null);
 
   const { highlightClass: planetsHighlight } = useConfigFieldHighlight('lore.planets');
@@ -248,9 +255,11 @@ export const SpacePiratesArenaLoreHierarchyPanel: React.FC<
         name: newNationName.trim(),
         description: '',
         accentColor: newNationColor,
+        symbolAssetKey: newNationSymbolKey,
       });
       onSnapshotUpdated(res.snapshot);
       setNewNationName('');
+      setNewNationSymbolKey('');
       if (newNavyNationId === 0) setNewNavyNationId(res.nationId);
       onStatus('Added nation.');
     } catch (err) {
@@ -293,10 +302,12 @@ export const SpacePiratesArenaLoreHierarchyPanel: React.FC<
         rankOrder: newRankOrder,
         title: newRankTitle.trim(),
         abbreviation: newRankAbbr.trim(),
+        symbolKey: newRankSymbolKey,
       });
       onSnapshotUpdated(res.snapshot);
       setNewRankTitle('');
       setNewRankAbbr('');
+      setNewRankSymbolKey('');
       setNewRankOrder((prev) => prev + 1);
       onEnsureCommanderDefaults({ rankId: res.rankId });
       onStatus('Added naval rank.');
@@ -560,6 +571,19 @@ export const SpacePiratesArenaLoreHierarchyPanel: React.FC<
           </Button>
         </div>
 
+        <MinioAssetUploadSlot
+          label="New Faction Symbol (Optional — MinIO)"
+          category="portrait"
+          value={newNationSymbolKey}
+          tags={['faction_symbol', newNationName.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_') || 'faction']}
+          fit="contain"
+          compact
+          disabled={busy}
+          pickerTitle="Select Faction Symbol"
+          onChange={setNewNationSymbolKey}
+          onError={(msg) => onError(msg)}
+        />
+
         <ScrollArea className="max-h-60 pr-1">
           <div className="flex flex-col gap-1">
             {snapshot.nations.map((n) => {
@@ -591,6 +615,20 @@ export const SpacePiratesArenaLoreHierarchyPanel: React.FC<
                     onChange={(e) => setEditNation({ ...editNation, description: e.target.value })}
                     placeholder="Nation description..."
                     className={inputCls}
+                  />
+                  <MinioAssetUploadSlot
+                    label="Faction Symbol / Crest (Displayed on Pilot Cards)"
+                    category="portrait"
+                    value={editNation.symbolAssetKey}
+                    tags={['faction_symbol', editNation.nationKey || 'faction']}
+                    fit="contain"
+                    compact
+                    disabled={busy}
+                    pickerTitle={`Select Faction Symbol — ${editNation.name}`}
+                    onChange={(path) =>
+                      setEditNation({ ...editNation, symbolAssetKey: path })
+                    }
+                    onError={(msg) => onError(msg)}
                   />
                   <div className="flex justify-end gap-1.5">
                     <Button
@@ -632,17 +670,34 @@ export const SpacePiratesArenaLoreHierarchyPanel: React.FC<
                   key={n.nationId}
                   className="px-2.5 py-1.5 rounded-none bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] flex items-center justify-between gap-2"
                 >
-                  <div className="min-w-0">
-                    <span className="inline-flex items-center gap-1.5 text-slate-100 font-semibold">
-                      <span
-                        className="size-2 rounded-none shrink-0"
-                        style={{ backgroundColor: n.accentColor || '#34d399' }}
-                      />
-                      <span className="truncate">{n.name}</span>
-                    </span>
-                    {n.description && (
-                      <div className="text-[10px] text-slate-400 truncate">{n.description}</div>
-                    )}
+                  <div className="min-w-0 flex items-center gap-2">
+                    <div
+                      className="size-7 rounded-full border flex items-center justify-center shrink-0 overflow-hidden bg-slate-950"
+                      style={{ borderColor: n.accentColor || '#34d399' }}
+                      title={n.symbolAssetKey ? 'Faction symbol uploaded' : 'No faction symbol yet'}
+                    >
+                      {n.symbolAssetKey ? (
+                        <img
+                          src={resolveNarrativeMediaUrl(n.symbolAssetKey)}
+                          alt={n.name}
+                          className="w-5 h-5 object-contain"
+                          draggable={false}
+                        />
+                      ) : (
+                        <span
+                          className="size-2 rounded-none"
+                          style={{ backgroundColor: n.accentColor || '#34d399' }}
+                        />
+                      )}
+                    </div>
+                    <div className="min-w-0">
+                      <span className="inline-flex items-center gap-1.5 text-slate-100 font-semibold">
+                        <span className="truncate">{n.name}</span>
+                      </span>
+                      {n.description && (
+                        <div className="text-[10px] text-slate-400 truncate">{n.description}</div>
+                      )}
+                    </div>
                   </div>
                   <div className="flex items-center gap-1 shrink-0">
                     <Tooltip>
@@ -660,6 +715,7 @@ export const SpacePiratesArenaLoreHierarchyPanel: React.FC<
                                 name: n.name,
                                 description: n.description || '',
                                 accentColor: n.accentColor || '#34d399',
+                                symbolAssetKey: n.symbolAssetKey || '',
                               })
                             }
                             aria-label={`Edit nation ${n.name}`}
@@ -965,6 +1021,19 @@ export const SpacePiratesArenaLoreHierarchyPanel: React.FC<
             aria-label="New rank abbreviation"
             className={cn(inputCls, 'w-22')}
           />
+          <select
+            aria-label="New rank symbol key"
+            value={newRankSymbolKey}
+            onChange={(e) => setNewRankSymbolKey(e.target.value)}
+            className="h-7 rounded-none bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] px-1.5 text-[10px] font-mono text-slate-100"
+          >
+            <option value="">Symbol...</option>
+            {RANK_SYMBOL_OPTIONS.map((opt) => (
+              <option key={opt.key} value={opt.key}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
           <Button
             type="button"
             size="sm"
@@ -1010,6 +1079,22 @@ export const SpacePiratesArenaLoreHierarchyPanel: React.FC<
                     onChange={(e) => setEditRank({ ...editRank, abbreviation: e.target.value })}
                     className={cn(inputCls, 'w-18')}
                   />
+                  <div className="flex items-center gap-1">
+                    <RankSymbolIcon symbolKey={editRank.symbolKey} size="sm" primaryColor="#38bdf8" />
+                    <select
+                      aria-label="Rank symbol key"
+                      value={editRank.symbolKey}
+                      onChange={(e) => setEditRank({ ...editRank, symbolKey: e.target.value })}
+                      className="h-7 rounded-none bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] px-1.5 text-[10px] font-mono text-slate-100"
+                    >
+                      <option value="">No Symbol</option>
+                      {RANK_SYMBOL_OPTIONS.map((opt) => (
+                        <option key={opt.key} value={opt.key}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                   <Button
                     type="button"
                     size="icon-xs"
@@ -1049,9 +1134,14 @@ export const SpacePiratesArenaLoreHierarchyPanel: React.FC<
                   key={r.rankId}
                   className="px-2.5 py-1.5 rounded-none bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] flex items-center justify-between font-mono text-[11px]"
                 >
-                  <span className="text-slate-100 tabular-nums truncate">
-                    #{r.rankOrder} {r.title}{' '}
-                    <span className="text-cyan-300">({r.abbreviation})</span>
+                  <span className="inline-flex items-center gap-1.5 text-slate-100 tabular-nums truncate">
+                    {r.symbolKey && (
+                      <RankSymbolIcon symbolKey={r.symbolKey} size="sm" primaryColor="#38bdf8" />
+                    )}
+                    <span className="truncate">
+                      #{r.rankOrder} {r.title}{' '}
+                      <span className="text-cyan-300">({r.abbreviation})</span>
+                    </span>
                   </span>
                   <div className="flex items-center gap-1 shrink-0">
                     <Tooltip>
@@ -1067,6 +1157,7 @@ export const SpacePiratesArenaLoreHierarchyPanel: React.FC<
                                 rankOrder: r.rankOrder,
                                 title: r.title,
                                 abbreviation: r.abbreviation,
+                                symbolKey: r.symbolKey || '',
                               })
                             }
                             aria-label={`Edit rank ${r.title}`}

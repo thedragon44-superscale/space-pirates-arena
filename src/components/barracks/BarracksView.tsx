@@ -214,6 +214,26 @@ export const BarracksView: React.FC<BarracksViewProps> = ({
     return m;
   }, [pilotCatalog]);
 
+  const factionsByKey = useMemo(() => {
+    const m = new Map(pilotCatalog?.factions?.map((f) => [f.nationKey, f]) ?? []);
+    return m;
+  }, [pilotCatalog]);
+
+  const doctrinesById = useMemo(() => {
+    const m = new Map(pilotCatalog?.doctrines.map((d) => [d.doctrineId, d]) ?? []);
+    return m;
+  }, [pilotCatalog]);
+
+  const skillsById = useMemo(() => {
+    const m = new Map(pilotCatalog?.skills.map((s) => [s.skillId, s]) ?? []);
+    return m;
+  }, [pilotCatalog]);
+
+  const perksById = useMemo(() => {
+    const m = new Map(pilotCatalog?.perks.map((p) => [p.perkId, p]) ?? []);
+    return m;
+  }, [pilotCatalog]);
+
   const getOwnedCount = useCallback(
     (pilotId: number): number | undefined =>
       inventory ? inventory.ownedCounts?.[String(pilotId)] ?? 0 : undefined,
@@ -964,6 +984,10 @@ export const BarracksView: React.FC<BarracksViewProps> = ({
                       key={pilot.pilotId}
                       pilot={pilot}
                       rank={ranksBySlug.get(pilot.rankSlug)}
+                      faction={factionsByKey.get(pilot.factionSlug)}
+                      doctrinesById={doctrinesById}
+                      skillsById={skillsById}
+                      perksById={perksById}
                       ownedCount={getOwnedCount(pilot.pilotId)}
                       slottedLabel={slotLabelByPilotId.get(pilot.pilotId) ?? null}
                       onClick={() => {
@@ -1060,6 +1084,10 @@ export const BarracksView: React.FC<BarracksViewProps> = ({
                       key={pilot.pilotId}
                       pilot={pilot}
                       rank={ranksBySlug.get(pilot.rankSlug)}
+                      faction={factionsByKey.get(pilot.factionSlug)}
+                      doctrinesById={doctrinesById}
+                      skillsById={skillsById}
+                      perksById={perksById}
                       ownedCount={getOwnedCount(pilot.pilotId)}
                       slottedLabel={slotLabelByPilotId.get(pilot.pilotId) ?? null}
                       preferredMatch={preferredMatch}

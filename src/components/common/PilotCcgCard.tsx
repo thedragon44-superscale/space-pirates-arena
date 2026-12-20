@@ -1,12 +1,30 @@
 // src/components/common/PilotCcgCard.tsx
-// Reusable CCG-style Pilot Card shared across Admin Pilot Library and Player Barracks.
-import React from 'react';
-import { Anchor, Award, Crown, Shield, Sparkles, Zap } from 'lucide-react';
-import type { PilotProfile, PilotRank } from '../../services/pilotAdminService';
+// 4-Zone 2:3 Tactical Bulkhead Pilot CCG Card (Barracks, Collection, Pack, Evolution, Admin).
+// Strictly Chassis-vs-Brain split: NEVER displays ship hull stats (HP, Shields, Speed, Weapons, Fleet Cap).
+// 100% DB-driven colors, rank SVG symbols, faction insignia, portrait sprites & card backdrops.
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  type CatalogDoctrine,
+  type CatalogPerk,
+  type CatalogSkill,
+  type PilotProfile,
+  type PilotRank,
+} from '../../services/pilotAdminService';
+import type { LoreNation } from '../../services/spaService';
+import { resolveNarrativeMediaUrl } from '../../utils/mediaUrl';
 import { formatUnitClassName } from '../../utils/unitFormatting';
 import { cn } from '@/lib/utils';
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/components/ui/tooltip';
+import { RankSymbolIcon } from './RankSymbolIcon';
 
 export interface PilotRankVisualTheme {
+  primary: string;
+  secondary: string;
+  glow: boolean;
   border: string;
   bg: string;
   badge: string;
@@ -15,11 +33,64 @@ export interface PilotRankVisualTheme {
   rarityLabel: string;
 }
 
+const RANK_FALLBACK_PALETTE: Record<string, { primary: string; secondary: string; glow: boolean }> = {
+  grand_admiral: { primary: '#f43f5e', secondary: '#fbbf24', glow: true },
+  admiral: { primary: '#f59e0b', secondary: '#b45309', glow: true },
+  captain: { primary: '#a855f7', secondary: '#7e22ce', glow: false },
+  commander: { primary: '#38bdf8', secondary: '#0284c7', glow: false },
+  lieutenant: { primary: '#10b981', secondary: '#059669', glow: false },
+  ensign: { primary: '#94a3b8', secondary: '#64748b', glow: false },
+};
+
+const FACTION_FALLBACK_PALETTE: Record<string, string> = {
+  iun: '#38bdf8',
+  voss_syndicates: '#f97316',
+  cloud_leagues: '#a855f7',
+  vesper_monarchy: '#fbbf24',
+  independent: '#94a3b8',
+};
+
+function parseHexRgb(raw?: string | null): [number, number, number] | null {
+  const s = (raw || '').trim().replace(/^#/, '');
+  if (/^[0-9a-fA-F]{3}$/.test(s)) {
+    return [
+      parseInt(s[0] + s[0], 16),
+      parseInt(s[1] + s[1], 16),
+      parseInt(s[2] + s[2], 16),
+    ];
+  }
+  if (/^[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/.test(s)) {
+    return [
+      parseInt(s.slice(0, 2), 16),
+      parseInt(s.slice(2, 4), 16),
+      parseInt(s.slice(4, 6), 16),
+    ];
+  }
+  return null;
+}
+
+function hexToRgba(hex: string, alpha: number): string {
+  const rgb = parseHexRgb(hex);
+  if (!rgb) return `rgba(148, 163, 184, ${alpha})`;
+  return `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${alpha})`;
+}
+
+function darkenHex(hex: string, factor = 0.62): string {
+  const rgb = parseHexRgb(hex);
+  if (!rgb) return '#475569';
+  const r = Math.max(0, Math.min(255, Math.round(rgb[0] * factor)));
+  const g = Math.max(0, Math.min(255, Math.round(rgb[1] * factor)));
+  const b = Math.max(0, Math.min(255, Math.round(rgb[2] * factor)));
+  return `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`;
+}
+
 export function getPilotRankTheme(rankSlug: string): PilotRankVisualTheme {
+  const pal = RANK_FALLBACK_PALETTE[rankSlug] ?? RANK_FALLBACK_PALETTE.ensign;
   switch (rankSlug) {
     case 'grand_admiral':
       return {
-        border: 'border-rose-400/80 shadow-[0_0_16px_rgba(251,113,133,0.22)]',
+        ...pal,
+        border: 'border-rose-400/80',
         bg: 'bg-gradient-to-b from-rose-950/55 via-slate-950/95 to-amber-950/35',
         badge: 'border-rose-400/70 bg-rose-500/20 text-rose-200',
         accentBar: 'bg-gradient-to-r from-rose-500 via-amber-400 to-rose-500',
@@ -28,7 +99,8 @@ export function getPilotRankTheme(rankSlug: string): PilotRankVisualTheme {
       };
     case 'admiral':
       return {
-        border: 'border-amber-400/75 shadow-[0_0_14px_rgba(251,191,36,0.18)]',
+        ...pal,
+        border: 'border-amber-400/75',
         bg: 'bg-gradient-to-b from-amber-950/45 via-slate-950/95 to-slate-950',
         badge: 'border-amber-400/70 bg-amber-500/20 text-amber-200',
         accentBar: 'bg-amber-400',
@@ -37,7 +109,8 @@ export function getPilotRankTheme(rankSlug: string): PilotRankVisualTheme {
       };
     case 'captain':
       return {
-        border: 'border-purple-400/70 shadow-[0_0_12px_rgba(192,132,252,0.15)]',
+        ...pal,
+        border: 'border-purple-400/70',
         bg: 'bg-gradient-to-b from-purple-950/45 via-slate-950/95 to-slate-950',
         badge: 'border-purple-400/70 bg-purple-500/20 text-purple-200',
         accentBar: 'bg-purple-400',
@@ -46,6 +119,7 @@ export function getPilotRankTheme(rankSlug: string): PilotRankVisualTheme {
       };
     case 'commander':
       return {
+        ...pal,
         border: 'border-sky-400/65',
         bg: 'bg-gradient-to-b from-sky-950/40 via-slate-950/95 to-slate-950',
         badge: 'border-sky-400/70 bg-sky-500/20 text-sky-200',
@@ -55,6 +129,7 @@ export function getPilotRankTheme(rankSlug: string): PilotRankVisualTheme {
       };
     case 'lieutenant':
       return {
+        ...pal,
         border: 'border-emerald-400/60',
         bg: 'bg-gradient-to-b from-emerald-950/35 via-slate-950/95 to-slate-950',
         badge: 'border-emerald-400/60 bg-emerald-500/20 text-emerald-200',
@@ -64,6 +139,7 @@ export function getPilotRankTheme(rankSlug: string): PilotRankVisualTheme {
       };
     default:
       return {
+        ...pal,
         border: 'border-slate-600/70',
         bg: 'bg-gradient-to-b from-slate-900/75 via-slate-950/95 to-slate-950',
         badge: 'border-slate-500/60 bg-slate-800/70 text-slate-200',
@@ -74,10 +150,74 @@ export function getPilotRankTheme(rankSlug: string): PilotRankVisualTheme {
   }
 }
 
+function formatPlacement(pref?: string): string {
+  return (pref || 'center').replace(/_/g, ' ').toUpperCase();
+}
+
+function formatBrainLayer(layer?: string): string {
+  switch (layer) {
+    case 'base_loop':
+      return 'Base Loop Layer';
+    case 'formation':
+      return 'Formation Layer';
+    case 'targeting':
+      return 'Targeting Layer';
+    case 'tactical':
+      return 'Tactical Layer';
+    case 'macro':
+      return 'Macro Layer';
+    default:
+      return layer ? layer.replace(/_/g, ' ') : '';
+  }
+}
+
+const PERK_CATEGORY_TAG: Record<CatalogPerk['perkCategory'], string> = {
+  class_affinity: '[AFFINITY]',
+  personal_passive: '[PASSIVE]',
+  squad_aura: '[SQUAD AURA]',
+  chain_of_command: '[5/5 CHAIN]',
+  fleet_perk: '[FLEET]',
+};
+
+const STAT_KEY_LABELS: Record<string, { label: string; kind: 'pct' | 'flat' }> = {
+  speed_mult: { label: 'Speed', kind: 'pct' },
+  turn_rate_mult: { label: 'Turn Rate', kind: 'pct' },
+  damage_mult: { label: 'Weapon Dmg', kind: 'pct' },
+  fire_rate_mult: { label: 'Fire Rate', kind: 'pct' },
+  shield_max_mult: { label: 'Shields', kind: 'pct' },
+  hull_max_mult: { label: 'Hull', kind: 'pct' },
+  shield_regen_add: { label: 'Shield Regen', kind: 'flat' },
+  hull_regen_add: { label: 'Hull Regen', kind: 'flat' },
+  range_mult: { label: 'Range', kind: 'pct' },
+  harvest_rate_mult: { label: 'Harvest Rate', kind: 'pct' },
+  cargo_cap_mult: { label: 'Cargo Cap', kind: 'pct' },
+  heal_rate_mult: { label: 'Repair Rate', kind: 'pct' },
+  damage_taken_mult: { label: 'Dmg Taken', kind: 'pct' },
+  cooldown_reduction_pct: { label: 'Skill CDR', kind: 'pct' },
+  aux_cap_add: { label: 'Aux Cap', kind: 'flat' },
+  aux_hp_mult: { label: 'Aux HP', kind: 'pct' },
+};
+
+function formatPerkEffect(perk: CatalogPerk): string {
+  const meta = STAT_KEY_LABELS[perk.statKey];
+  if (!meta) return perk.displayName;
+  const val = perk.modifierValue;
+  const sign = val >= 0 ? '+' : '';
+  if (meta.kind === 'pct') {
+    const pct = Math.round(val * 100);
+    return `${sign}${pct}% ${meta.label}`;
+  }
+  return `${sign}${val} ${meta.label}`;
+}
+
 export interface PilotCcgCardProps {
   pilot: PilotProfile;
   rank?: PilotRank;
+  faction?: LoreNation | null;
   factionLabel?: string;
+  doctrinesById?: Map<number, CatalogDoctrine>;
+  skillsById?: Map<number, CatalogSkill>;
+  perksById?: Map<number, CatalogPerk>;
   selected?: boolean;
   disabled?: boolean;
   disabledReason?: string | null;
@@ -87,12 +227,17 @@ export interface PilotCcgCardProps {
   compact?: boolean;
   onClick?: () => void;
   footerAction?: React.ReactNode;
+  className?: string;
 }
 
 export const PilotCcgCard: React.FC<PilotCcgCardProps> = ({
   pilot,
   rank,
+  faction,
   factionLabel,
+  doctrinesById,
+  skillsById,
+  perksById,
   selected = false,
   disabled = false,
   disabledReason,
@@ -102,14 +247,97 @@ export const PilotCcgCard: React.FC<PilotCcgCardProps> = ({
   compact = false,
   onClick,
   footerAction,
+  className,
 }) => {
-  const theme = getPilotRankTheme(pilot.rankSlug);
-  const initials = pilot.name
+  const [portraitBroken, setPortraitBroken] = useState(false);
+  const [bgBroken, setBgBroken] = useState(false);
+  const [factionIconBroken, setFactionIconBroken] = useState(false);
+
+  const portraitUrl = resolveNarrativeMediaUrl(pilot.portraitAssetKey);
+  const backgroundUrl = resolveNarrativeMediaUrl(pilot.backgroundAssetKey);
+  const factionSymbolUrl = resolveNarrativeMediaUrl(faction?.symbolAssetKey);
+
+  useEffect(() => setPortraitBroken(false), [portraitUrl]);
+  useEffect(() => setBgBroken(false), [backgroundUrl]);
+  useEffect(() => setFactionIconBroken(false), [factionSymbolUrl]);
+
+  // 100% DB-driven color resolution with per-pilot Color Creator overrides
+  const fallbackRankPal = RANK_FALLBACK_PALETTE[pilot.rankSlug] ?? RANK_FALLBACK_PALETTE.ensign;
+  const framePrimary =
+    (pilot.cardFrameColor || '').trim() ||
+    (rank?.accentColor || '').trim() ||
+    fallbackRankPal.primary;
+  const frameSecondary =
+    (pilot.cardFrameColor || '').trim()
+      ? darkenHex(framePrimary, 0.62)
+      : (rank?.accentColorSecondary || '').trim() || fallbackRankPal.secondary;
+  const hasRankGlow = Boolean(rank?.isAdmiralTier || fallbackRankPal.glow || pilot.cardFrameColor);
+
+  const railColor =
+    (pilot.cardRailColor || '').trim() ||
+    (faction?.accentColor || '').trim() ||
+    FACTION_FALLBACK_PALETTE[pilot.factionSlug] ||
+    '#94a3b8';
+
+  const resolvedFactionName = faction?.name || factionLabel || pilot.factionSlug || 'Independent';
+  const factionInitials = resolvedFactionName
+    .split(/[\s_-]+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0]?.toUpperCase() ?? '')
+    .join('');
+
+  const pilotInitials = (pilot.name || '')
     .split(/\s+/)
     .filter(Boolean)
     .slice(0, 2)
     .map((w) => w[0]?.toUpperCase() ?? '')
     .join('');
+
+  // Resolve Zone D kit entries from catalog maps
+  const primaryDoctrine = useMemo(() => {
+    if (!doctrinesById) return null;
+    for (const id of pilot.doctrineIds) {
+      const d = doctrinesById.get(id);
+      if (d) return d;
+    }
+    return null;
+  }, [doctrinesById, pilot.doctrineIds]);
+
+  const resolvedSkills = useMemo(() => {
+    if (!skillsById) return [];
+    return pilot.skillIds
+      .map((id) => skillsById.get(id))
+      .filter((s): s is CatalogSkill => Boolean(s));
+  }, [skillsById, pilot.skillIds]);
+
+  const resolvedPerks = useMemo(() => {
+    if (!perksById) return [];
+    return pilot.perkIds
+      .map((id) => perksById.get(id))
+      .filter((p): p is CatalogPerk => Boolean(p));
+  }, [perksById, pilot.perkIds]);
+
+  const preferredHullText = pilot.preferredUnitClass
+    ? formatUnitClassName(pilot.preferredUnitClass).toUpperCase()
+    : 'UNIVERSAL';
+  const placementText = formatPlacement(pilot.formationPlacementPref);
+  const showAuxMeta =
+    Boolean(rank?.isAdmiralTier || rank?.canPilotCommandShip) && pilot.commandShipAuxCap > 0;
+  const auxHullText = pilot.commandShipAuxUnitClass
+    ? formatUnitClassName(pilot.commandShipAuxUnitClass).toUpperCase()
+    : 'AUX';
+
+  const rankTooltipText = [
+    rank?.displayName || pilot.rankSlug.replace(/_/g, ' '),
+    rank?.brainLayer ? formatBrainLayer(rank.brainLayer) : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
+  const cardClip =
+    'polygon(10px 0, calc(100% - 10px) 0, 100% 10px, 100% calc(100% - 10px), calc(100% - 10px) 100%, 10px 100%, 0 calc(100% - 10px), 0 10px)';
+  const panelClip = 'polygon(11px 0, 100% 0, 100% 100%, 0 100%, 0 11px)';
 
   return (
     <div
@@ -122,133 +350,415 @@ export const PilotCcgCard: React.FC<PilotCcgCardProps> = ({
           onClick();
         }
       }}
+      style={{
+        boxShadow: selected
+          ? `0 0 0 2px #fbbf24, 0 0 22px ${hexToRgba(framePrimary, 0.45)}`
+          : preferredMatch
+          ? `0 0 0 1.5px #34d399, 0 0 18px rgba(16, 185, 129, 0.25)`
+          : hasRankGlow
+          ? `0 0 18px ${hexToRgba(framePrimary, 0.26)}`
+          : '0 6px 18px rgba(0, 0, 0, 0.55)',
+      }}
       className={cn(
-        'relative rounded-md border overflow-hidden flex flex-col justify-between transition select-none font-mono',
-        theme.bg,
-        theme.border,
-        selected && 'ring-2 ring-amber-400 border-amber-300',
-        preferredMatch && !selected && 'ring-1 ring-emerald-400/70',
-        onClick && !disabled && 'cursor-pointer hover:brightness-115 hover:-translate-y-0.5',
-        disabled && 'opacity-45 cursor-not-allowed grayscale-[30%]',
-        compact ? 'p-2 gap-1.5' : 'p-2.5 gap-2'
+        'group relative w-full aspect-[2/3] select-none transition-transform duration-150',
+        onClick && !disabled && 'cursor-pointer hover:-translate-y-0.5 hover:brightness-110',
+        disabled && 'opacity-45 cursor-not-allowed grayscale-[35%]',
+        className
       )}
     >
-      {/* Top Rarity Accent Bar */}
-      <div className={cn('absolute inset-x-0 top-0 h-[3px]', theme.accentBar)} />
-
-      {/* Top Row: Rank Badge + Rarity / Owned */}
-      <div className="flex items-center justify-between gap-1 pt-0.5">
-        <span
-          className={cn(
-            'inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[9px] font-bold uppercase tracking-wider',
-            theme.badge
-          )}
+      {/* ZONE A — Outer Metallic Bulkhead Frame */}
+      <div
+        className="absolute inset-0 p-[3px]"
+        style={{
+          clipPath: cardClip,
+          background: `linear-gradient(155deg, ${framePrimary} 0%, ${frameSecondary} 52%, ${framePrimary} 100%)`,
+        }}
+      >
+        {/* Inner Recessed Card Body */}
+        <div
+          className="relative w-full h-full overflow-hidden bg-[#070b14]"
+          style={{ clipPath: cardClip }}
         >
-          {rank?.isAdmiralTier ? <Crown className="size-2.5" /> : <Shield className="size-2.5" />}
-          {rank?.abbreviation ?? pilot.rankSlug}
-        </span>
+          {/* ZONE C — Full-Bleed Background & Portrait Stage */}
+          <div className="absolute inset-0 overflow-hidden">
+            {/* Layer 1: Uploaded MinIO Card Backdrop or Deep-Space Bridge Gradient */}
+            {backgroundUrl && !bgBroken ? (
+              <img
+                src={backgroundUrl}
+                alt=""
+                aria-hidden="true"
+                onError={() => setBgBroken(true)}
+                className="absolute inset-0 w-full h-full object-cover object-center"
+                draggable={false}
+              />
+            ) : (
+              <div
+                className="absolute inset-0"
+                style={{
+                  background: `radial-gradient(ellipse at 35% 32%, ${hexToRgba(
+                    railColor,
+                    0.22
+                  )} 0%, rgba(12, 18, 32, 0.94) 55%, rgba(5, 8, 16, 1) 100%)`,
+                }}
+              />
+            )}
 
-        <div className="flex items-center gap-1">
-          {preferredMatch && (
-            <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/60 text-[8px] font-bold uppercase text-emerald-200">
-              ★ Affinity
-            </span>
-          )}
-          {ownedCount !== undefined && (
-            <span
-              className={cn(
-                'px-1.5 py-0.5 rounded border text-[9px] font-bold',
-                ownedCount > 0
-                  ? 'border-emerald-500/50 bg-emerald-950/60 text-emerald-300'
-                  : 'border-slate-700 bg-slate-900 text-slate-500'
-              )}
-            >
-              x{ownedCount}
-            </span>
-          )}
-          {ownedCount === undefined && (
-            <span className="text-[8px] uppercase tracking-wider text-slate-400">
-              {theme.rarityLabel}
-            </span>
-          )}
-        </div>
-      </div>
-
-      {/* Center Emblem + Identity */}
-      <div className="flex items-center gap-2.5 min-w-0">
-        <div className="size-9 rounded border border-white/15 bg-slate-900/90 flex items-center justify-center shrink-0 overflow-hidden">
-          {pilot.portraitAssetKey ? (
-            <img
-              src={pilot.portraitAssetKey}
-              alt={pilot.name}
-              className="size-full object-cover"
-              draggable={false}
+            {/* Subtle tactical grid & contrast vignette so sprites pop cleanly */}
+            <div
+              className="absolute inset-0 pointer-events-none"
+              style={{
+                background:
+                  'linear-gradient(180deg, rgba(6,10,18,0.68) 0%, rgba(6,10,18,0.12) 26%, rgba(6,10,18,0.16) 62%, rgba(5,8,16,0.78) 100%)',
+              }}
             />
-          ) : (
-            <span className={cn('text-xs font-black tracking-tight', theme.titleColor)}>
-              {initials || 'PL'}
-            </span>
+
+            {/* Layer 2: Full-Bleed Pilot Sprite (unobstructed down lower-left quadrant) */}
+            {portraitUrl && !portraitBroken ? (
+              <img
+                src={portraitUrl}
+                alt={pilot.name}
+                onError={() => setPortraitBroken(true)}
+                className="absolute inset-x-0 bottom-0 top-[11%] w-full h-[89%] object-contain object-bottom drop-shadow-[0_6px_16px_rgba(0,0,0,0.82)] pointer-events-none"
+                draggable={false}
+              />
+            ) : (
+              <div className="absolute inset-x-0 top-[18%] bottom-[28%] flex flex-col items-center justify-center pointer-events-none">
+                <div
+                  className="rounded-full border flex items-center justify-center font-display font-black tracking-wider"
+                  style={{
+                    width: compact ? 52 : 68,
+                    height: compact ? 52 : 68,
+                    borderColor: hexToRgba(framePrimary, 0.4),
+                    backgroundColor: 'rgba(10, 15, 28, 0.72)',
+                    color: framePrimary,
+                    fontSize: compact ? '18px' : '24px',
+                  }}
+                >
+                  {pilotInitials || 'PL'}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* ZONE A (Dual-Channel) — Left & Right Side Rail Faction Energy Conduits */}
+          <div
+            aria-hidden="true"
+            className="absolute left-[3px] top-[18%] bottom-[12%] w-[2.5px] rounded-full pointer-events-none z-10"
+            style={{
+              backgroundColor: railColor,
+              boxShadow: `0 0 8px ${hexToRgba(railColor, 0.85)}`,
+            }}
+          />
+          <div
+            aria-hidden="true"
+            className="absolute right-[3px] top-[18%] bottom-[12%] w-[2.5px] rounded-full pointer-events-none z-10"
+            style={{
+              backgroundColor: railColor,
+              boxShadow: `0 0 8px ${hexToRgba(railColor, 0.85)}`,
+            }}
+          />
+
+          {/* Bolted Corner Brackets (4 corners) */}
+          <span
+            aria-hidden="true"
+            className="absolute top-[5px] left-[5px] size-[4px] rounded-full z-20 pointer-events-none"
+            style={{ backgroundColor: framePrimary, opacity: 0.75 }}
+          />
+          <span
+            aria-hidden="true"
+            className="absolute top-[5px] right-[5px] size-[4px] rounded-full z-20 pointer-events-none"
+            style={{ backgroundColor: framePrimary, opacity: 0.75 }}
+          />
+          <span
+            aria-hidden="true"
+            className="absolute bottom-[5px] left-[5px] size-[4px] rounded-full z-20 pointer-events-none"
+            style={{ backgroundColor: framePrimary, opacity: 0.75 }}
+          />
+          <span
+            aria-hidden="true"
+            className="absolute bottom-[5px] right-[5px] size-[4px] rounded-full z-20 pointer-events-none"
+            style={{ backgroundColor: framePrimary, opacity: 0.75 }}
+          />
+
+          {/* ZONE B — Sweeping Top Header & Dual Medallions */}
+          <div className="absolute inset-x-0 top-0 z-20 pointer-events-none">
+            {/* Curved Bulkhead Nameplate Plate */}
+            <div
+              className={cn(
+                'relative mx-1 mt-1 border-b',
+                compact ? 'h-[38px] pl-[40px] pr-[38px]' : 'h-[46px] pl-[48px] pr-[46px]'
+              )}
+              style={{
+                background: `linear-gradient(90deg, rgba(8,12,22,0.94) 0%, rgba(12,18,32,0.9) 72%, ${hexToRgba(
+                  framePrimary,
+                  0.18
+                )} 100%)`,
+                borderColor: hexToRgba(framePrimary, 0.55),
+                clipPath: 'polygon(0 0, 100% 0, 100% 72%, 82% 72%, 74% 100%, 0 100%)',
+              }}
+            >
+              <div className="h-full flex flex-col justify-center min-w-0 py-0.5">
+                <div
+                  className={cn(
+                    'font-display font-extrabold uppercase tracking-wide truncate leading-tight',
+                    compact ? 'text-[10.5px]' : 'text-[12.5px]'
+                  )}
+                  style={{ color: '#f8fafc', textShadow: `0 1px 6px ${hexToRgba(framePrimary, 0.45)}` }}
+                >
+                  {pilot.name || 'Unnamed Pilot'}
+                </div>
+                {pilot.callsign && (
+                  <div
+                    className={cn(
+                      'font-mono uppercase tracking-[0.14em] truncate leading-tight mt-[1px]',
+                      compact ? 'text-[7.5px]' : 'text-[8.5px]'
+                    )}
+                    style={{ color: framePrimary }}
+                  >
+                    {pilot.callsign}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Top-Left Faction Medallion (Uploaded Symbol or Geometric Crest Fallback) */}
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <div
+                    className={cn(
+                      'pointer-events-auto absolute top-[3px] left-[4px] rounded-full flex items-center justify-center overflow-hidden border-[2px]',
+                      compact ? 'size-[34px]' : 'size-[42px]'
+                    )}
+                    style={{
+                      borderColor: railColor,
+                      background: `radial-gradient(circle at 35% 30%, ${hexToRgba(
+                        railColor,
+                        0.38
+                      )} 0%, rgba(7, 11, 20, 0.96) 72%)`,
+                      boxShadow: `0 2px 10px rgba(0,0,0,0.85), inset 0 0 0 1px rgba(255,255,255,0.16)`,
+                    }}
+                  />
+                }
+              >
+                {factionSymbolUrl && !factionIconBroken ? (
+                  <img
+                    src={factionSymbolUrl}
+                    alt={resolvedFactionName}
+                    onError={() => setFactionIconBroken(true)}
+                    className="w-[74%] h-[74%] object-contain drop-shadow-[0_1px_3px_rgba(0,0,0,0.8)]"
+                    draggable={false}
+                  />
+                ) : (
+                  <div className="relative flex items-center justify-center w-full h-full">
+                    <svg
+                      viewBox="0 0 40 40"
+                      className="absolute inset-0 w-full h-full opacity-35"
+                      aria-hidden="true"
+                    >
+                      <polygon
+                        points="20,4 34,12 34,28 20,36 6,28 6,12"
+                        fill="none"
+                        stroke={railColor}
+                        strokeWidth="1.6"
+                      />
+                    </svg>
+                    <span
+                      className={cn(
+                        'font-display font-black tracking-tight relative z-10',
+                        compact ? 'text-[9.5px]' : 'text-[11px]'
+                      )}
+                      style={{ color: railColor }}
+                    >
+                      {factionInitials || 'IN'}
+                    </span>
+                  </div>
+                )}
+              </TooltipTrigger>
+              <TooltipContent side="top" className="font-mono text-[10px]">
+                Faction: {resolvedFactionName}
+              </TooltipContent>
+            </Tooltip>
+
+            {/* Top-Right Rank Symbol Medallion (Zero Rank Text — Pure Metallic SVG + Portal Tooltip) */}
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <div
+                    className={cn(
+                      'pointer-events-auto absolute top-[3px] right-[4px] rounded-full flex items-center justify-center border-[2px]',
+                      compact ? 'size-[32px]' : 'size-[40px]'
+                    )}
+                    style={{
+                      borderColor: framePrimary,
+                      background: `radial-gradient(circle at 32% 28%, ${hexToRgba(
+                        framePrimary,
+                        0.32
+                      )} 0%, rgba(8, 12, 22, 0.96) 74%)`,
+                      boxShadow: `0 2px 10px rgba(0,0,0,0.85), inset 0 0 0 1px rgba(255,255,255,0.16)`,
+                    }}
+                  />
+                }
+              >
+                <RankSymbolIcon
+                  symbolKey={rank?.symbolKey}
+                  rankSlug={pilot.rankSlug}
+                  primaryColor={framePrimary}
+                  secondaryColor={frameSecondary}
+                  size={compact ? 20 : 26}
+                  variant="medallion"
+                  title={rankTooltipText}
+                />
+              </TooltipTrigger>
+              <TooltipContent side="top" className="font-mono text-[10px]">
+                {rankTooltipText}
+              </TooltipContent>
+            </Tooltip>
+          </div>
+
+          {/* Lower-Left Compact Status Pills (Barracks Owned/Slotted/Affinity — never blocks portrait center) */}
+          {(ownedCount !== undefined || slottedLabel || preferredMatch) && (
+            <div className="absolute left-2 bottom-2 z-20 flex flex-col items-start gap-1 pointer-events-none max-w-[28%]">
+              {preferredMatch && (
+                <span className="px-1.5 py-0.5 rounded-sm bg-emerald-950/90 border border-emerald-400/75 text-[8px] font-mono font-bold uppercase text-emerald-200 shadow">
+                  ★ Match
+                </span>
+              )}
+              {slottedLabel && (
+                <span className="px-1.5 py-0.5 rounded-sm bg-cyan-950/90 border border-cyan-400/70 text-[8px] font-mono font-bold text-cyan-200 truncate max-w-full shadow">
+                  {slottedLabel}
+                </span>
+              )}
+              {ownedCount !== undefined && (
+                <span
+                  className={cn(
+                    'px-1.5 py-0.5 rounded-sm border text-[8.5px] font-mono font-bold shadow',
+                    ownedCount > 0
+                      ? 'border-emerald-400/70 bg-emerald-950/90 text-emerald-200'
+                      : 'border-slate-600/80 bg-slate-950/90 text-slate-400'
+                  )}
+                >
+                  x{ownedCount}
+                </span>
+              )}
+            </div>
+          )}
+
+          {/* ZONE D — Offset Bottom-Right Smoked-Glass Tactical Panel (~70% width) */}
+          <div
+            className="absolute right-[5px] bottom-[5px] z-20"
+            style={{ width: compact ? '73%' : '71%' }}
+          >
+            <div
+              className="p-[1px]"
+              style={{
+                clipPath: panelClip,
+                background: `linear-gradient(135deg, ${hexToRgba(framePrimary, 0.85)} 0%, ${hexToRgba(
+                  frameSecondary,
+                  0.45
+                )} 100%)`,
+              }}
+            >
+              <div
+                className={cn(
+                  'flex flex-col gap-[3px] text-slate-100',
+                  compact ? 'px-2 py-1.5 text-[8.5px]' : 'px-2.5 py-2 text-[9.5px]'
+                )}
+                style={{
+                  clipPath: panelClip,
+                  backgroundColor: 'rgba(10, 14, 22, 0.90)',
+                }}
+              >
+                {/* Line 1: Header Strip (Preferred Hull · Formation Placement [· AUX]) */}
+                <div
+                  className="font-mono font-bold uppercase tracking-wider truncate border-b pb-[3px] leading-tight"
+                  style={{
+                    color: framePrimary,
+                    borderColor: hexToRgba(framePrimary, 0.28),
+                    fontSize: compact ? '7.5px' : '8.5px',
+                  }}
+                >
+                  {preferredHullText} · {placementText}
+                  {showAuxMeta ? ` · AUX ${pilot.commandShipAuxCap}× ${auxHullText}` : ''}
+                </div>
+
+                {/* Line 2: Primary Doctrine */}
+                <div className="flex items-baseline gap-1 min-w-0 leading-snug">
+                  <span className="font-mono font-bold uppercase text-cyan-300 shrink-0 text-[0.86em]">
+                    DOCTRINE:
+                  </span>
+                  <span className="font-sans text-slate-100 truncate">
+                    {primaryDoctrine
+                      ? primaryDoctrine.displayName
+                      : pilot.doctrineIds.length > 0
+                      ? `${pilot.doctrineIds.length} Equipped`
+                      : 'Base Standard'}
+                  </span>
+                </div>
+
+                {/* Line 3: Active Skill(s) */}
+                <div className="flex items-baseline gap-1 min-w-0 leading-snug">
+                  <span className="font-mono font-bold uppercase text-emerald-300 shrink-0 text-[0.86em]">
+                    SKILL:
+                  </span>
+                  {resolvedSkills.length > 0 ? (
+                    <span className="font-sans text-slate-100 truncate">
+                      {resolvedSkills[0].displayName}{' '}
+                      <span className="font-mono text-emerald-300/90 text-[0.88em]">
+                        ({Math.round(resolvedSkills[0].cooldownSec)}s CD)
+                      </span>
+                      {resolvedSkills.length > 1 && (
+                        <span className="font-mono text-slate-400 text-[0.85em]">
+                          {' '}
+                          +{resolvedSkills.length - 1}
+                        </span>
+                      )}
+                    </span>
+                  ) : (
+                    <span className="font-sans text-slate-400 truncate">
+                      {pilot.skillIds.length > 0 ? `${pilot.skillIds.length} Active` : 'None'}
+                    </span>
+                  )}
+                </div>
+
+                {/* Lines 4-5: Passive / Aura / Chain Perks */}
+                {resolvedPerks.length > 0 ? (
+                  <div className="flex flex-col gap-[2px] pt-[1px]">
+                    {resolvedPerks.slice(0, 2).map((pk) => (
+                      <div key={pk.perkId} className="flex items-baseline gap-1 min-w-0 leading-snug">
+                        <span className="font-mono font-bold text-purple-300 shrink-0 text-[0.82em]">
+                          {PERK_CATEGORY_TAG[pk.perkCategory] || '[PERK]'}
+                        </span>
+                        <span className="font-sans text-slate-200 truncate">
+                          {formatPerkEffect(pk)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                ) : pilot.perkIds.length > 0 ? (
+                  <div className="flex items-baseline gap-1 min-w-0 leading-snug">
+                    <span className="font-mono font-bold text-purple-300 shrink-0 text-[0.82em]">
+                      [PERKS]
+                    </span>
+                    <span className="font-sans text-slate-300 truncate">
+                      {pilot.perkIds.length} Passive{pilot.perkIds.length === 1 ? '' : 's'}
+                    </span>
+                  </div>
+                ) : null}
+
+                {footerAction && <div className="pt-1">{footerAction}</div>}
+              </div>
+            </div>
+          </div>
+
+          {/* Disabled Overlay Reason (Barracks slot picker validation) */}
+          {disabledReason && (
+            <div className="absolute inset-x-1.5 bottom-1.5 z-30 rounded bg-rose-950/95 border border-rose-400/70 px-2 py-1 text-[9px] font-mono text-rose-100 leading-tight shadow-lg">
+              {disabledReason}
+            </div>
           )}
         </div>
-        <div className="min-w-0 flex-1">
-          <div className={cn('text-xs font-bold truncate leading-tight', theme.titleColor)}>
-            {pilot.name}
-          </div>
-          <div className="text-[9px] text-slate-400 truncate mt-0.5">
-            {factionLabel || pilot.factionSlug} · {pilot.formationPlacementPref}
-          </div>
-        </div>
       </div>
-
-      {/* Preferred Hull & Aux Strip */}
-      <div className="flex flex-wrap items-center gap-1 text-[9px]">
-        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-900/90 border border-slate-700/80 text-slate-200 truncate max-w-full">
-          <Award className="size-2.5 text-cyan-400 shrink-0" />
-          <span className="truncate">
-            {pilot.preferredUnitClass
-              ? formatUnitClassName(pilot.preferredUnitClass)
-              : 'Universal Hull'}
-          </span>
-        </span>
-        {pilot.commandShipAuxCap > 0 && (
-          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-950/60 border border-amber-500/40 text-amber-200">
-            <Anchor className="size-2.5" />+{pilot.commandShipAuxCap} Aux
-          </span>
-        )}
-      </div>
-
-      {/* Kit Pips + Slotted / Disabled State */}
-      <div className="flex items-center justify-between gap-1 pt-1 border-t border-white/[0.08] text-[9px] text-slate-400">
-        <div className="flex items-center gap-1.5">
-          <span title="Doctrines" className="inline-flex items-center gap-0.5 text-cyan-300">
-            <Shield className="size-2.5" />
-            {pilot.doctrineIds.length}
-          </span>
-          <span title="Skills" className="inline-flex items-center gap-0.5 text-emerald-300">
-            <Zap className="size-2.5" />
-            {pilot.skillIds.length}
-          </span>
-          <span title="Perks" className="inline-flex items-center gap-0.5 text-purple-300">
-            <Sparkles className="size-2.5" />
-            {pilot.perkIds.length}
-          </span>
-        </div>
-
-        <div className="flex items-center gap-1 min-w-0">
-          {slottedLabel && (
-            <span className="px-1 py-0.25 rounded bg-cyan-500/15 border border-cyan-500/40 text-[8px] text-cyan-200 truncate">
-              {slottedLabel}
-            </span>
-          )}
-          {footerAction}
-        </div>
-      </div>
-
-      {disabledReason && (
-        <div className="text-[9px] text-rose-300 leading-tight border-t border-rose-500/20 pt-1">
-          {disabledReason}
-        </div>
-      )}
     </div>
   );
 };

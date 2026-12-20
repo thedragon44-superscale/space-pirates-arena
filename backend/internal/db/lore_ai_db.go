@@ -87,7 +87,7 @@ func LoadLoreAICache() error {
 
 	// 2. Nations
 	nRows, err := Conn.Query(`
-		SELECT nation_id, planet_id, nation_key, name, description, accent_color, created_at
+		SELECT nation_id, planet_id, nation_key, name, description, accent_color, COALESCE(symbol_asset_key, ''), created_at
 		FROM lore_nations
 		ORDER BY planet_id ASC, nation_id ASC
 	`)
@@ -98,7 +98,7 @@ func LoadLoreAICache() error {
 	nations := make([]models.LoreNation, 0)
 	for nRows.Next() {
 		var n models.LoreNation
-		if err := nRows.Scan(&n.NationID, &n.PlanetID, &n.NationKey, &n.Name, &n.Description, &n.AccentColor, &n.CreatedAt); err != nil {
+		if err := nRows.Scan(&n.NationID, &n.PlanetID, &n.NationKey, &n.Name, &n.Description, &n.AccentColor, &n.SymbolAssetKey, &n.CreatedAt); err != nil {
 			nRows.Close()
 			return fmt.Errorf("scan lore_nations: %w", err)
 		}
@@ -137,7 +137,7 @@ func LoadLoreAICache() error {
 
 	// 4. Naval Ranks
 	rRows, err := Conn.Query(`
-		SELECT rank_id, rank_order, title, abbreviation
+		SELECT rank_id, rank_order, title, abbreviation, COALESCE(symbol_key, '')
 		FROM lore_naval_ranks
 		ORDER BY rank_order ASC
 	`)
@@ -148,7 +148,7 @@ func LoadLoreAICache() error {
 	ranks := make([]models.LoreNavalRank, 0)
 	for rRows.Next() {
 		var r models.LoreNavalRank
-		if err := rRows.Scan(&r.RankID, &r.RankOrder, &r.Title, &r.Abbreviation); err != nil {
+		if err := rRows.Scan(&r.RankID, &r.RankOrder, &r.Title, &r.Abbreviation, &r.SymbolKey); err != nil {
 			rRows.Close()
 			return fmt.Errorf("scan lore_naval_ranks: %w", err)
 		}
@@ -397,16 +397,16 @@ func UpsertLoreNation(n *models.LoreNation) (int, error) {
 	if n.NationID > 0 {
 		err = Conn.QueryRow(`
 			UPDATE lore_nations
-			SET planet_id = $1, nation_key = $2, name = $3, description = $4, accent_color = $5
-			WHERE nation_id = $6
+			SET planet_id = $1, nation_key = $2, name = $3, description = $4, accent_color = $5, symbol_asset_key = $6
+			WHERE nation_id = $7
 			RETURNING nation_id
-		`, n.PlanetID, n.NationKey, n.Name, strings.TrimSpace(n.Description), n.AccentColor, n.NationID).Scan(&id)
+		`, n.PlanetID, n.NationKey, n.Name, strings.TrimSpace(n.Description), n.AccentColor, strings.TrimSpace(n.SymbolAssetKey), n.NationID).Scan(&id)
 	} else {
 		err = Conn.QueryRow(`
-			INSERT INTO lore_nations (planet_id, nation_key, name, description, accent_color)
-			VALUES ($1, $2, $3, $4, $5)
+			INSERT INTO lore_nations (planet_id, nation_key, name, description, accent_color, symbol_asset_key)
+			VALUES ($1, $2, $3, $4, $5, $6)
 			RETURNING nation_id
-		`, n.PlanetID, n.NationKey, n.Name, strings.TrimSpace(n.Description), n.AccentColor).Scan(&id)
+		`, n.PlanetID, n.NationKey, n.Name, strings.TrimSpace(n.Description), n.AccentColor, strings.TrimSpace(n.SymbolAssetKey)).Scan(&id)
 	}
 	if err != nil {
 		return 0, err
@@ -504,16 +504,16 @@ func UpsertLoreNavalRank(r *models.LoreNavalRank) (int, error) {
 	if r.RankID > 0 {
 		err = Conn.QueryRow(`
 			UPDATE lore_naval_ranks
-			SET rank_order = $1, title = $2, abbreviation = $3
-			WHERE rank_id = $4
+			SET rank_order = $1, title = $2, abbreviation = $3, symbol_key = $4
+			WHERE rank_id = $5
 			RETURNING rank_id
-		`, r.RankOrder, r.Title, r.Abbreviation, r.RankID).Scan(&id)
+		`, r.RankOrder, r.Title, r.Abbreviation, strings.TrimSpace(r.SymbolKey), r.RankID).Scan(&id)
 	} else {
 		err = Conn.QueryRow(`
-			INSERT INTO lore_naval_ranks (rank_order, title, abbreviation)
-			VALUES ($1, $2, $3)
+			INSERT INTO lore_naval_ranks (rank_order, title, abbreviation, symbol_key)
+			VALUES ($1, $2, $3, $4)
 			RETURNING rank_id
-		`, r.RankOrder, r.Title, r.Abbreviation).Scan(&id)
+		`, r.RankOrder, r.Title, r.Abbreviation, strings.TrimSpace(r.SymbolKey)).Scan(&id)
 	}
 	if err != nil {
 		return 0, err

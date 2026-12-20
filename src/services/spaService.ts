@@ -1248,6 +1248,7 @@ export interface LoreNation {
   name: string;
   description: string;
   accentColor: string;
+  symbolAssetKey?: string;
   createdAt?: string;
 }
 
@@ -1266,6 +1267,7 @@ export interface LoreNavalRank {
   rankOrder: number;
   title: string;
   abbreviation: string;
+  symbolKey?: string;
 }
 
 export interface AIDeployProfile {

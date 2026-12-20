@@ -65,6 +65,8 @@ func buildPilotAdminCatalogResponse() map[string]interface{} {
 		return unitClasses[i].UnitClass < unitClasses[j].UnitClass
 	})
 
+	loreSnap := db.SnapshotLoreAI(true)
+
 	return map[string]interface{}{
 		"ranks":       cat.RanksOrdered,
 		"doctrines":   doctrines,
@@ -73,6 +75,7 @@ func buildPilotAdminCatalogResponse() map[string]interface{} {
 		"pilots":      pilots,
 		"evoEdges":    cat.EvoEdges,
 		"unitClasses": unitClasses,
+		"factions":    loreSnap.Nations,
 	}
 }
 

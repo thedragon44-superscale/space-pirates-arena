@@ -1,6 +1,7 @@
 // src/services/pilotFleetService.ts
 import { getApiBaseUrl } from '../config';
 import { getAuthHeaders } from './walletService';
+import type { LoreNation } from './spaService';
 import type {
   CatalogDoctrine,
   CatalogPerk,
@@ -28,6 +29,7 @@ export interface PlayerPilotCatalogResponse {
   perks: CatalogPerk[];
   pilots: PilotProfile[];
   evoEdges: PilotEvoEdge[];
+  factions?: LoreNation[];
 }
 
 async function parseJson<T>(res: Response): Promise<T> {

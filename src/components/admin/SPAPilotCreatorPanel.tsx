@@ -1,18 +1,21 @@
 // src/components/admin/SPAPilotCreatorPanel.tsx
 // 100% Data-Driven Admin Pilot Creator Workbench:
-//   1. Pilot Identity & Slotting (+ Single-TX 5-Rank Squad + Evo Tree builder)
+//   1. Pilot Identity, MinIO Artwork Uploads, Color Creator & Live 2:3 Card Preview
 //   2. Tier-Gated Kit Builder (strictly filtered by pilot rank_order)
 //   3. Visual Linear Evo Tree Editor (enforces Grand Admiral cap & upward promotion)
-//   4. Catalog & Rank Config (DB-driven ranks, doctrines, skills, perks)
+//   4. Catalog & Rank Config (DB-driven ranks, symbols, Color Creator palettes, doctrines, skills, perks)
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
   Check,
   GitBranch,
+  Image as ImageIcon,
   Layers,
+  Palette,
   Plus,
   RefreshCw,
+  RotateCcw,
   Save,
   Shield,
   Sparkles,
@@ -25,8 +28,12 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
+import { Textarea } from '@/components/ui/textarea';
 import type { LoreNation } from '../../services/spaService';
+import { ColorSwatchPicker } from '../common/color/ColorSwatchPicker';
 import { PilotCcgCard } from '../common/PilotCcgCard';
+import { RANK_SYMBOL_OPTIONS, RankSymbolIcon } from '../common/RankSymbolIcon';
+import { MinioAssetUploadSlot } from './MinioAssetUploadSlot';
 import {
   type CatalogDoctrine,
   type CatalogPerk,
@@ -210,6 +217,9 @@ function emptyPilot(defaultRankSlug = 'ensign'): PilotProfile {
     commandShipAuxCap: 0,
     commandShipAuxUnitClass: '',
     portraitAssetKey: '',
+    backgroundAssetKey: '',
+    cardFrameColor: '',
+    cardRailColor: '',
     commsPackKey: '',
     isStarter: false,
     isEnabled: true,
@@ -280,8 +290,21 @@ function emptyPerk(): CatalogPerk {
   };
 }
 
+function formatEnumLabel(val: string): string {
+  return val
+    .replace(/_/g, ' ')
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+const fieldLabelCls = 'block text-xs font-medium text-slate-200 mb-1.5';
+const inputCls =
+  'h-9 w-full rounded-md bg-slate-950/90 border border-slate-700/90 px-3 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-amber-400 focus:ring-1 focus:ring-amber-400/40';
+const monoInputCls =
+  'h-9 w-full rounded-md bg-slate-950/90 border border-slate-700/90 px-3 text-xs font-mono text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-amber-400 focus:ring-1 focus:ring-amber-400/40';
 const selectCls =
-  'h-8 w-full rounded bg-slate-950/90 border border-slate-700/80 px-2 text-xs text-slate-100 font-mono focus:outline-none focus:border-amber-400';
+  'h-9 w-full rounded-md bg-slate-950/90 border border-slate-700/90 px-2.5 text-sm text-slate-100 focus:outline-none focus:border-amber-400 focus:ring-1 focus:ring-amber-400/40 disabled:opacity-50';
+const sectionCardCls =
+  'rounded-lg border border-slate-800 bg-slate-900/55 p-4 flex flex-col gap-3.5';
 
 export interface SPAPilotCreatorPanelProps {
   loreNations?: LoreNation[];
@@ -331,29 +354,44 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
     [onCatalogChanged]
   );
 
+  // Merge prop loreNations with catalog.factions so symbolAssetKey & accentColor stay fresh
+  const effectiveFactions = useMemo<LoreNation[]>(() => {
+    const byKey = new Map<string, LoreNation>();
+    for (const n of catalog?.factions ?? []) byKey.set(n.nationKey, n);
+    for (const n of loreNations) byKey.set(n.nationKey, n);
+    return Array.from(byKey.values());
+  }, [catalog?.factions, loreNations]);
+
+  const factionsByKey = useMemo(() => {
+    const m = new Map<string, LoreNation>();
+    for (const n of effectiveFactions) m.set(n.nationKey, n);
+    return m;
+  }, [effectiveFactions]);
+
   const nationLabelsByKey = useMemo(() => {
     const m = new Map<string, string>();
     m.set('independent', 'Independent / Corsair');
-    for (const n of loreNations) {
+    for (const n of effectiveFactions) {
       m.set(n.nationKey, n.name);
     }
     return m;
-  }, [loreNations]);
+  }, [effectiveFactions]);
 
   const loadCatalog = useCallback(async () => {
     setLoading(true);
     try {
       const data = await fetchAdminPilotCatalog();
       applyCatalogUpdate(data);
-      if (data.ranks.length > 0 && !rankDraft) {
-        setRankDraft(data.ranks[0]);
-      }
+      setRankDraft((prev) => {
+        if (!prev) return data.ranks[0] ?? null;
+        return data.ranks.find((r) => r.rankSlug === prev.rankSlug) ?? data.ranks[0] ?? null;
+      });
     } catch (err) {
       setStatusMsg({ kind: 'err', text: err instanceof Error ? err.message : String(err) });
     } finally {
       setLoading(false);
     }
-  }, [rankDraft, applyCatalogUpdate]);
+  }, [applyCatalogUpdate]);
 
   useEffect(() => {
     void loadCatalog();
@@ -371,7 +409,26 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
     return m;
   }, [catalog]);
 
+  const doctrinesById = useMemo(() => {
+    const m = new Map<number, CatalogDoctrine>();
+    for (const d of catalog?.doctrines ?? []) m.set(d.doctrineId, d);
+    return m;
+  }, [catalog]);
+
+  const skillsById = useMemo(() => {
+    const m = new Map<number, CatalogSkill>();
+    for (const s of catalog?.skills ?? []) m.set(s.skillId, s);
+    return m;
+  }, [catalog]);
+
+  const perksById = useMemo(() => {
+    const m = new Map<number, CatalogPerk>();
+    for (const p of catalog?.perks ?? []) m.set(p.perkId, p);
+    return m;
+  }, [catalog]);
+
   const selectedRank = ranksBySlug.get(pilotDraft.rankSlug);
+  const selectedFaction = factionsByKey.get(pilotDraft.factionSlug);
   const selectedRankOrder = selectedRank?.rankOrder ?? 1;
   const canConfigureAux = Boolean(selectedRank?.canPilotCommandShip);
 
@@ -389,7 +446,7 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
     [catalog, selectedRankOrder]
   );
 
-  // Filtered pilots list (CCG library search + rank pills + faction filter)
+  // Filtered pilots list
   const filteredPilots = useMemo(() => {
     const q = searchFilter.trim().toLowerCase();
     const list = catalog?.pilots ?? [];
@@ -400,6 +457,7 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
         if (!q) return true;
         return (
           p.name.toLowerCase().includes(q) ||
+          p.callsign.toLowerCase().includes(q) ||
           p.slug.toLowerCase().includes(q) ||
           p.rankSlug.toLowerCase().includes(q) ||
           p.loreCharacterGroup.toLowerCase().includes(q) ||
@@ -541,9 +599,13 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
       catalog.unitClasses.find((u) => u.isCommandShip && u.isEnabled)?.unitClass ?? '';
 
     const pilotsToCreate: PilotProfile[] = evolvableRanks.map((rk) => {
-      const layerDoc = catalog.doctrines.find(
-        (d) => d.isEnabled && d.brainLayer === rk.brainLayer && d.minRankOrder <= rk.rankOrder && !d.isEnsignDefault
-      ) ?? catalog.doctrines.find((d) => d.isEnabled && d.brainLayer === rk.brainLayer && d.minRankOrder <= rk.rankOrder);
+      const layerDoc =
+        catalog.doctrines.find(
+          (d) => d.isEnabled && d.brainLayer === rk.brainLayer && d.minRankOrder <= rk.rankOrder && !d.isEnsignDefault
+        ) ??
+        catalog.doctrines.find(
+          (d) => d.isEnabled && d.brainLayer === rk.brainLayer && d.minRankOrder <= rk.rankOrder
+        );
       const tierSkill = catalog.skills.find((s) => s.isEnabled && s.minRankOrder === rk.rankOrder);
       const tierPerk = catalog.perks.find(
         (p) => p.isEnabled && p.minRankOrder === rk.rankOrder && p.perkCategory !== 'fleet_perk'
@@ -563,6 +625,9 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
         commandShipAuxCap: rk.canPilotCommandShip && defaultAuxUnit ? 2 : 0,
         commandShipAuxUnitClass: rk.canPilotCommandShip ? defaultAuxUnit : '',
         portraitAssetKey: '',
+        backgroundAssetKey: '',
+        cardFrameColor: '',
+        cardRailColor: '',
         commsPackKey: '',
         isStarter: rk.rankOrder === 1,
         isEnabled: true,
@@ -635,7 +700,7 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
           tier3: Math.max(0, evoTier3),
         },
       });
-      setCatalog(res.catalog);
+      applyCatalogUpdate(res.catalog);
       setStatusMsg({ kind: 'ok', text: `Saved linear evolution edge #${res.evoId}` });
     } catch (err) {
       setStatusMsg({ kind: 'err', text: err instanceof Error ? err.message : String(err) });
@@ -649,7 +714,7 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
     setStatusMsg(null);
     try {
       const res = await deleteAdminEvoEdge(evoId);
-      setCatalog(res.catalog);
+      applyCatalogUpdate(res.catalog);
       setStatusMsg({ kind: 'ok', text: `Removed evolution edge #${evoId}` });
     } catch (err) {
       setStatusMsg({ kind: 'err', text: err instanceof Error ? err.message : String(err) });
@@ -660,30 +725,30 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
 
   if (loading && !catalog) {
     return (
-      <div className="p-6 text-xs font-mono text-slate-400">
+      <div className="p-8 text-sm text-slate-300">
         Loading Pilot System catalog from PostgreSQL...
       </div>
     );
   }
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-5 font-sans text-slate-100">
       {/* Header + Sub-Tab Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-700/70 pb-3">
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-4">
         <div>
-          <h2 className="text-sm font-bold tracking-wider uppercase text-amber-300 flex items-center gap-2">
-            <Users className="size-4" />
-            Pilot System Creator &amp; Tier-Gated Catalog
+          <h2 className="text-base font-bold tracking-wide text-amber-300 flex items-center gap-2">
+            <Users className="size-5" />
+            Pilot Creator &amp; Card Studio
           </h2>
-          <p className="text-[11px] font-mono text-slate-400">
-            100% DB-driven ranks, 5-layer AI doctrines, skills, perks, pilots &amp; linear evolution trees
+          <p className="text-xs text-slate-400 mt-0.5">
+            Upload pilot sprites &amp; card backdrops to MinIO, customize colors, configure tier-gated kits, and manage ranks.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-2">
           {(
             [
-              { id: 'identity', label: '1. Identity & Slotting', icon: UserPlus },
+              { id: 'identity', label: '1. Identity & Artwork', icon: UserPlus },
               { id: 'kit', label: '2. Tier-Gated Kit', icon: Shield },
               { id: 'evo', label: '3. Evo Trees', icon: GitBranch },
               { id: 'catalog', label: '4. Ranks & Catalogs', icon: Layers },
@@ -699,12 +764,12 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                 variant={active ? 'default' : 'outline'}
                 className={
                   active
-                    ? 'h-7 px-2.5 text-[11px] font-mono bg-amber-500 text-slate-950 hover:bg-amber-400'
-                    : 'h-7 px-2.5 text-[11px] font-mono border-slate-700 bg-slate-900/70 text-slate-300'
+                    ? 'h-9 px-3.5 text-xs font-semibold bg-amber-500 text-slate-950 hover:bg-amber-400 cursor-pointer'
+                    : 'h-9 px-3.5 text-xs font-medium border-slate-700 bg-slate-900/80 text-slate-200 hover:border-slate-500 cursor-pointer'
                 }
                 onClick={() => setSubTab(t.id)}
               >
-                <Icon className="size-3.5 mr-1" />
+                <Icon className="size-3.5 mr-1.5" />
                 {t.label}
               </Button>
             );
@@ -713,24 +778,29 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
             type="button"
             size="sm"
             variant="outline"
-            className="h-7 px-2 text-[11px] font-mono border-slate-700"
+            className="h-9 px-2.5 border-slate-700 bg-slate-900/80 text-slate-200 hover:border-slate-500 cursor-pointer"
             disabled={busy}
+            title="Reload catalog from server"
             onClick={() => void loadCatalog()}
           >
-            <RefreshCw className="size-3.5" />
+            <RefreshCw className="size-4" />
           </Button>
         </div>
       </div>
 
       {statusMsg && (
         <div
-          className={`px-3 py-2 rounded border text-xs font-mono flex items-center gap-2 ${
+          className={`px-4 py-2.5 rounded-lg border text-sm flex items-center gap-2.5 ${
             statusMsg.kind === 'ok'
-              ? 'bg-emerald-950/50 border-emerald-500/50 text-emerald-300'
-              : 'bg-red-950/50 border-red-500/50 text-red-300'
+              ? 'bg-emerald-950/60 border-emerald-500/50 text-emerald-200'
+              : 'bg-rose-950/60 border-rose-500/50 text-rose-200'
           }`}
         >
-          {statusMsg.kind === 'ok' ? <Check className="size-3.5" /> : <AlertTriangle className="size-3.5" />}
+          {statusMsg.kind === 'ok' ? (
+            <Check className="size-4 shrink-0" />
+          ) : (
+            <AlertTriangle className="size-4 shrink-0" />
+          )}
           <span>{statusMsg.text}</span>
         </div>
       )}
@@ -739,39 +809,45 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
       {/* SUB-TAB 1 & 2 SHARED ROSTER + EDITOR LAYOUT                          */}
       {/* ==================================================================== */}
       {(subTab === 'identity' || subTab === 'kit') && catalog && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
           {/* Left CCG Pilot Library Column */}
-          <div className="lg:col-span-5 flex flex-col gap-2.5 rounded border border-slate-700/70 bg-slate-950/60 p-3">
+          <div className="xl:col-span-4 flex flex-col gap-3.5 rounded-lg border border-slate-800 bg-slate-950/75 p-4">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-mono uppercase text-amber-300 font-bold">
-                CCG Pilot Library ({filteredPilots.length}/{catalog.pilots.length})
-              </span>
+              <div>
+                <h3 className="text-sm font-semibold text-amber-300">
+                  Pilot Library
+                </h3>
+                <p className="text-xs text-slate-400">
+                  Showing {filteredPilots.length} of {catalog.pilots.length} pilots
+                </p>
+              </div>
               <Button
                 type="button"
                 size="sm"
-                className="h-7 px-2 text-[11px] font-mono bg-amber-500 text-slate-950 hover:bg-amber-400"
+                className="h-8 px-3 text-xs font-semibold bg-amber-500 text-slate-950 hover:bg-amber-400 cursor-pointer"
                 onClick={() => setPilotDraft(emptyPilot(catalog.ranks[0]?.rankSlug ?? 'ensign'))}
               >
-                <Plus className="size-3 mr-1" />
+                <Plus className="size-3.5 mr-1" />
                 New Pilot
               </Button>
             </div>
 
-            <div className="grid grid-cols-2 gap-1.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <Input
                 value={searchFilter}
                 onChange={(e) => setSearchFilter(e.target.value)}
-                placeholder="Search name, hull, lore..."
-                className="h-7 text-xs font-mono bg-slate-900 border-slate-700"
+                placeholder="Search name, callsign, hull..."
+                className="h-9 text-xs bg-slate-900 border-slate-700 text-slate-100"
               />
               <select
+                aria-label="Filter by faction"
                 value={libraryFactionFilter}
                 onChange={(e) => setLibraryFactionFilter(e.target.value)}
-                className="h-7 rounded bg-slate-900 border border-slate-700 px-2 text-[11px] font-mono text-slate-200"
+                className="h-9 rounded-md bg-slate-900 border border-slate-700 px-2.5 text-xs text-slate-100"
               >
                 <option value="all">All Factions</option>
                 <option value="independent">Independent / Corsair</option>
-                {loreNations.map((n) => (
+                {effectiveFactions.map((n) => (
                   <option key={n.nationKey} value={n.nationKey}>
                     {n.name}
                   </option>
@@ -779,15 +855,15 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
               </select>
             </div>
 
-            {/* Rank Filter Chips */}
-            <div className="flex flex-wrap gap-1">
+            {/* Rank Filter Chips with SVG Icons */}
+            <div className="flex flex-wrap gap-1.5">
               <button
                 type="button"
                 onClick={() => setLibraryRankFilter('all')}
-                className={`px-2 py-0.5 rounded border text-[10px] font-mono uppercase ${
+                className={`px-2.5 py-1 rounded-md border text-xs font-medium cursor-pointer transition ${
                   libraryRankFilter === 'all'
                     ? 'border-amber-400 bg-amber-500/20 text-amber-200'
-                    : 'border-slate-800 bg-slate-900/70 text-slate-400 hover:text-slate-200'
+                    : 'border-slate-800 bg-slate-900/70 text-slate-300 hover:border-slate-600'
                 }`}
               >
                 All
@@ -797,64 +873,78 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                   key={r.rankSlug}
                   type="button"
                   onClick={() => setLibraryRankFilter(r.rankSlug)}
-                  className={`px-2 py-0.5 rounded border text-[10px] font-mono uppercase ${
+                  title={r.displayName}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-xs font-medium cursor-pointer transition ${
                     libraryRankFilter === r.rankSlug
-                      ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200'
-                      : 'border-slate-800 bg-slate-900/70 text-slate-400 hover:text-slate-200'
+                      ? 'border-cyan-400 bg-cyan-500/20 text-cyan-100'
+                      : 'border-slate-800 bg-slate-900/70 text-slate-300 hover:border-slate-600'
                   }`}
                 >
-                  {r.abbreviation}
+                  <RankSymbolIcon
+                    symbolKey={r.symbolKey}
+                    rankSlug={r.rankSlug}
+                    primaryColor={r.accentColor || undefined}
+                    secondaryColor={r.accentColorSecondary || undefined}
+                    size={13}
+                  />
+                  <span>{r.abbreviation}</span>
                 </button>
               ))}
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-[430px] overflow-y-auto pr-1">
+            {/* 2:3 Pilot CCG Card Grid */}
+            <div className="grid grid-cols-2 gap-3 max-h-[600px] overflow-y-auto pr-1 py-0.5">
               {filteredPilots.map((p) => (
                 <PilotCcgCard
                   key={p.pilotId}
                   pilot={p}
                   rank={ranksBySlug.get(p.rankSlug)}
+                  faction={factionsByKey.get(p.factionSlug)}
                   factionLabel={nationLabelsByKey.get(p.factionSlug) ?? p.factionSlug}
+                  doctrinesById={doctrinesById}
+                  skillsById={skillsById}
+                  perksById={perksById}
                   selected={p.pilotId === pilotDraft.pilotId}
                   compact
                   onClick={() => setPilotDraft({ ...p })}
                 />
               ))}
               {filteredPilots.length === 0 && (
-                <div className="sm:col-span-2 text-[11px] font-mono text-slate-500 py-6 text-center">
-                  No pilots match this filter. Create one or generate a 5-rank squad below.
+                <div className="col-span-2 text-xs text-slate-400 py-8 text-center">
+                  No pilots match this filter. Create a new pilot or generate a 5-rank squad below.
                 </div>
               )}
             </div>
 
             {/* Single-TX 5-Rank Squad + Evo Tree Quick Builder */}
-            <div className="mt-1 pt-2.5 border-t border-slate-800 flex flex-col gap-2">
-              <div className="text-[11px] font-mono uppercase text-cyan-300 flex items-center gap-1.5">
-                <Sparkles className="size-3.5" />
-                Single-TX 5-Rank Squad + Evo Tree
+            <div className="mt-1 pt-3.5 border-t border-slate-800 flex flex-col gap-2.5">
+              <div className="text-xs font-semibold text-cyan-300 flex items-center gap-1.5">
+                <Sparkles className="size-4" />
+                Quick 5-Rank Squad + Evo Tree Generator
               </div>
-              <div className="grid grid-cols-2 gap-1.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <Input
                   value={batchBaseSlug}
                   onChange={(e) => setBatchBaseSlug(e.target.value)}
                   placeholder="slug_prefix (e.g. kestrel)"
-                  className="h-7 text-[11px] font-mono bg-slate-900 border-slate-700"
+                  className="h-8 text-xs font-mono bg-slate-900 border-slate-700"
                 />
                 <Input
                   value={batchBaseName}
                   onChange={(e) => setBatchBaseName(e.target.value)}
                   placeholder="Name (e.g. Vance Kestrel)"
-                  className="h-7 text-[11px] font-mono bg-slate-900 border-slate-700"
+                  className="h-8 text-xs bg-slate-900 border-slate-700"
                 />
               </div>
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-2">
                 <select
+                  aria-label="Batch faction"
                   value={batchFaction}
                   onChange={(e) => setBatchFaction(e.target.value)}
-                  className="h-7 flex-1 rounded bg-slate-900 border border-slate-700 px-2 text-[11px] font-mono text-slate-200"
+                  className="h-8 flex-1 rounded-md bg-slate-900 border border-slate-700 px-2.5 text-xs text-slate-100"
                 >
                   <option value="independent">Independent / Corsair</option>
-                  {loreNations.map((n) => (
+                  {effectiveFactions.map((n) => (
                     <option key={n.nationKey} value={n.nationKey}>
                       {n.name}
                     </option>
@@ -865,7 +955,7 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                   size="sm"
                   disabled={busy}
                   onClick={() => void handleCreateFiveRankSquadBatch()}
-                  className="h-7 px-2.5 text-[11px] font-mono bg-cyan-500 text-slate-950 hover:bg-cyan-400 shrink-0"
+                  className="h-8 px-3 text-xs font-semibold bg-cyan-500 text-slate-950 hover:bg-cyan-400 shrink-0 cursor-pointer"
                 >
                   Create 5-Rank TX
                 </Button>
@@ -874,16 +964,34 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
           </div>
 
           {/* Right Editor Column */}
-          <div className="lg:col-span-7 flex flex-col gap-4 rounded border border-slate-700/70 bg-slate-950/60 p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
-              <div className="text-xs font-mono text-amber-300">
-                {pilotDraft.pilotId > 0 ? `Editing Pilot #${pilotDraft.pilotId}` : 'Creating New Pilot'}
-                {selectedRank && (
-                  <span className="ml-2 text-slate-400">
-                    [Rank Order {selectedRank.rankOrder} · Layer: {selectedRank.brainLayer}]
-                  </span>
-                )}
+          <div className="xl:col-span-8 flex flex-col gap-5 rounded-lg border border-slate-800 bg-slate-950/75 p-5">
+            {/* Editor Sticky Action Bar */}
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3.5">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <RankSymbolIcon
+                  symbolKey={selectedRank?.symbolKey}
+                  rankSlug={pilotDraft.rankSlug}
+                  primaryColor={pilotDraft.cardFrameColor || selectedRank?.accentColor || undefined}
+                  secondaryColor={selectedRank?.accentColorSecondary || undefined}
+                  size={24}
+                />
+                <div className="min-w-0">
+                  <div className="text-sm font-bold text-slate-100 truncate">
+                    {pilotDraft.pilotId > 0
+                      ? `Editing: ${pilotDraft.name || `Pilot #${pilotDraft.pilotId}`}`
+                      : 'Creating New Pilot'}
+                  </div>
+                  <div className="text-xs text-slate-400">
+                    {pilotDraft.pilotId > 0 ? `ID #${pilotDraft.pilotId} · ` : ''}
+                    {selectedRank
+                      ? `${selectedRank.displayName} (Rank Order ${selectedRank.rankOrder} · ${formatEnumLabel(
+                          selectedRank.brainLayer
+                        )})`
+                      : pilotDraft.rankSlug}
+                  </div>
+                </div>
               </div>
+
               <div className="flex items-center gap-2">
                 {pilotDraft.pilotId > 0 && (
                   <Button
@@ -892,9 +1000,9 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                     variant="destructive"
                     disabled={busy}
                     onClick={() => void handleDeletePilot(pilotDraft.pilotId)}
-                    className="h-7 px-2.5 text-[11px] font-mono"
+                    className="h-9 px-3 text-xs font-semibold cursor-pointer"
                   >
-                    <Trash2 className="size-3 mr-1" />
+                    <Trash2 className="size-3.5 mr-1.5" />
                     Delete
                   </Button>
                 )}
@@ -903,227 +1011,465 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                   size="sm"
                   disabled={busy}
                   onClick={() => void handleSavePilot()}
-                  className="h-7 px-3 text-[11px] font-mono bg-emerald-500 text-slate-950 hover:bg-emerald-400"
+                  className="h-9 px-4 text-xs font-semibold bg-emerald-500 text-slate-950 hover:bg-emerald-400 cursor-pointer"
                 >
-                  <Save className="size-3 mr-1" />
-                  Save Pilot &amp; Kit (TX)
+                  <Save className="size-3.5 mr-1.5" />
+                  Save Pilot &amp; Kit
                 </Button>
               </div>
             </div>
 
             {subTab === 'identity' && (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs font-mono">
-                <div>
-                  <Label className="text-[10px] uppercase text-slate-400">Unique Slug *</Label>
-                  <Input
-                    value={pilotDraft.slug}
-                    onChange={(e) => setPilotDraft({ ...pilotDraft, slug: e.target.value })}
-                    placeholder="e.g. vance_kestrel_captain"
-                    className="h-8 text-xs font-mono bg-slate-900 border-slate-700 mt-1"
-                  />
-                </div>
-                <div>
-                  <Label className="text-[10px] uppercase text-slate-400">Display Name *</Label>
-                  <Input
-                    value={pilotDraft.name}
-                    onChange={(e) => setPilotDraft({ ...pilotDraft, name: e.target.value })}
-                    placeholder="e.g. Capt. Vance Kestrel"
-                    className="h-8 text-xs font-mono bg-slate-900 border-slate-700 mt-1"
-                  />
-                </div>
-                <div>
-                  <Label className="text-[10px] uppercase text-slate-400">Rank (DB-Driven) *</Label>
-                  <select
-                    className={`${selectCls} mt-1`}
-                    value={pilotDraft.rankSlug}
-                    onChange={(e) => handleRankChange(e.target.value)}
-                  >
-                    {catalog.ranks.map((r) => (
-                      <option key={r.rankSlug} value={r.rankSlug}>
-                        {r.rankOrder}. {r.displayName} ({r.abbreviation}) — {r.brainLayer}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <Label className="text-[10px] uppercase text-slate-400">Lore Character Group</Label>
-                  <Input
-                    value={pilotDraft.loreCharacterGroup}
-                    onChange={(e) => setPilotDraft({ ...pilotDraft, loreCharacterGroup: e.target.value })}
-                    placeholder="e.g. vance_kestrel"
-                    className="h-8 text-xs font-mono bg-slate-900 border-slate-700 mt-1"
-                  />
-                </div>
-                <div>
-                  <Label className="text-[10px] uppercase text-slate-400">Callsign</Label>
-                  <Input
-                    value={pilotDraft.callsign}
-                    onChange={(e) => setPilotDraft({ ...pilotDraft, callsign: e.target.value })}
-                    placeholder="e.g. IRON HAWK"
-                    className="h-8 text-xs font-mono bg-slate-900 border-slate-700 mt-1"
-                  />
-                </div>
-                <div>
-                  <Label className="text-[10px] uppercase text-slate-400">Faction (Canon Lore Nation)</Label>
-                  {loreNations.length > 0 ? (
-                    <select
-                      className={`${selectCls} mt-1`}
-                      value={pilotDraft.factionSlug}
-                      onChange={(e) => setPilotDraft({ ...pilotDraft, factionSlug: e.target.value })}
-                    >
-                      <option value="independent">Independent / Corsair</option>
-                      {loreNations.map((n) => (
-                        <option key={n.nationKey} value={n.nationKey}>
-                          {n.name} ({n.nationKey})
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
-                    <Input
-                      value={pilotDraft.factionSlug}
-                      onChange={(e) => setPilotDraft({ ...pilotDraft, factionSlug: e.target.value })}
-                      placeholder="iun / voss_syndicates / cloud_leagues / vesper_monarchy"
-                      className="h-8 text-xs font-mono bg-slate-900 border-slate-700 mt-1"
-                    />
-                  )}
-                </div>
-                <div>
-                  <Label className="text-[10px] uppercase text-slate-400">Preferred Unit Class (Affinity)</Label>
-                  <select
-                    className={`${selectCls} mt-1`}
-                    value={pilotDraft.preferredUnitClass}
-                    onChange={(e) => setPilotDraft({ ...pilotDraft, preferredUnitClass: e.target.value })}
-                  >
-                    <option value="">None (Universal)</option>
-                    {catalog.unitClasses.map((u) => (
-                      <option key={u.unitClass} value={u.unitClass}>
-                        {u.displayName} ({u.unitClass})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <Label className="text-[10px] uppercase text-slate-400">Formation Placement Pref</Label>
-                  <select
-                    className={`${selectCls} mt-1`}
-                    value={pilotDraft.formationPlacementPref}
-                    onChange={(e) =>
-                      setPilotDraft({
-                        ...pilotDraft,
-                        formationPlacementPref: e.target.value as PilotFormationPlacement,
-                      })
-                    }
-                  >
-                    {PLACEMENT_OPTIONS.map((p) => (
-                      <option key={p} value={p}>
-                        {p}
-                      </option>
-                    ))}
-                  </select>
+              <div className="flex flex-col gap-5">
+                {/* SECTION 1: Live 2:3 Card Preview + MinIO Artwork Uploads + Color Creator */}
+                <div className={sectionCardCls}>
+                  <div className="flex items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
+                    <div className="flex items-center gap-2 text-sm font-semibold text-cyan-300">
+                      <ImageIcon className="size-4" />
+                      Card Artwork (MinIO) &amp; Live Preview
+                    </div>
+                    <span className="text-xs text-slate-400">
+                      Auto-resized &amp; converted to WebP before upload
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+                    {/* Live 2:3 Card Preview */}
+                    <div className="lg:col-span-4 flex flex-col items-center gap-2">
+                      <div className="w-full max-w-[235px]">
+                        <PilotCcgCard
+                          pilot={pilotDraft}
+                          rank={selectedRank}
+                          faction={selectedFaction}
+                          factionLabel={
+                            nationLabelsByKey.get(pilotDraft.factionSlug) ?? pilotDraft.factionSlug
+                          }
+                          doctrinesById={doctrinesById}
+                          skillsById={skillsById}
+                          perksById={perksById}
+                        />
+                      </div>
+                      <span className="text-[11px] text-slate-400 text-center">
+                        Live 2:3 Bulkhead Card Preview
+                      </span>
+                    </div>
+
+                    {/* Upload Slots & Card Color Creator */}
+                    <div className="lg:col-span-8 flex flex-col gap-4">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <MinioAssetUploadSlot
+                          label="Pilot Sprite Asset"
+                          helperText="Transparent PNG/WebP character portrait (max 1024px)"
+                          category="portrait"
+                          value={pilotDraft.portraitAssetKey}
+                          tags={[
+                            'pilot',
+                            pilotDraft.slug || 'draft',
+                            pilotDraft.factionSlug || 'independent',
+                          ]}
+                          fit="contain"
+                          disabled={busy}
+                          pickerTitle="Select Pilot Sprite Asset"
+                          onChange={(path) =>
+                            setPilotDraft((prev) => ({ ...prev, portraitAssetKey: path }))
+                          }
+                          onError={(msg) => setStatusMsg({ kind: 'err', text: msg })}
+                        />
+
+                        <MinioAssetUploadSlot
+                          label="Card Background Image"
+                          helperText="Starship bridge / deep-space card backdrop (max 1920px)"
+                          category="backdrop"
+                          value={pilotDraft.backgroundAssetKey || ''}
+                          tags={[
+                            'pilot_bg',
+                            pilotDraft.slug || 'draft',
+                            pilotDraft.factionSlug || 'independent',
+                          ]}
+                          fit="cover"
+                          disabled={busy}
+                          pickerTitle="Select Pilot Card Background"
+                          onChange={(path) =>
+                            setPilotDraft((prev) => ({ ...prev, backgroundAssetKey: path }))
+                          }
+                          onError={(msg) => setStatusMsg({ kind: 'err', text: msg })}
+                        />
+                      </div>
+
+                      {/* Color Creator Controls (Optional Per-Pilot Overrides) */}
+                      <div className="rounded-md border border-slate-800 bg-slate-950/75 p-3.5 flex flex-col gap-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-300">
+                            <Palette className="size-3.5" />
+                            Card Color Overrides (Color Creator)
+                          </div>
+                          <span className="text-[11px] text-slate-400">
+                            Leave default to inherit Rank &amp; Faction colors
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div className="flex items-center justify-between gap-2 rounded border border-slate-800 bg-slate-900/60 px-3 py-2">
+                            <div className="min-w-0">
+                              <div className="text-xs font-medium text-slate-200">
+                                Bulkhead Frame Color
+                              </div>
+                              <div className="text-[11px] text-slate-400 truncate">
+                                {pilotDraft.cardFrameColor
+                                  ? 'Custom override'
+                                  : `Inherits ${selectedRank?.displayName ?? 'Rank'}`}
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <ColorSwatchPicker
+                                value={
+                                  pilotDraft.cardFrameColor ||
+                                  selectedRank?.accentColor ||
+                                  '#94a3b8'
+                                }
+                                onChange={(hex) =>
+                                  setPilotDraft((prev) => ({ ...prev, cardFrameColor: hex }))
+                                }
+                                title="Pilot Card Frame Color"
+                                showHexLabel
+                                onReset={
+                                  pilotDraft.cardFrameColor
+                                    ? () =>
+                                        setPilotDraft((prev) => ({
+                                          ...prev,
+                                          cardFrameColor: '',
+                                        }))
+                                    : undefined
+                                }
+                                resetLabel="Inherit Rank Color"
+                              />
+                              {pilotDraft.cardFrameColor && (
+                                <Button
+                                  type="button"
+                                  size="icon-xs"
+                                  variant="outline"
+                                  title="Reset to Rank color"
+                                  onClick={() =>
+                                    setPilotDraft((prev) => ({ ...prev, cardFrameColor: '' }))
+                                  }
+                                  className="h-7 w-7 border-slate-700 text-slate-300 cursor-pointer"
+                                >
+                                  <RotateCcw className="size-3" />
+                                </Button>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="flex items-center justify-between gap-2 rounded border border-slate-800 bg-slate-900/60 px-3 py-2">
+                            <div className="min-w-0">
+                              <div className="text-xs font-medium text-slate-200">
+                                Side-Rail Accent Color
+                              </div>
+                              <div className="text-[11px] text-slate-400 truncate">
+                                {pilotDraft.cardRailColor
+                                  ? 'Custom override'
+                                  : `Inherits ${selectedFaction?.name ?? 'Faction'}`}
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <ColorSwatchPicker
+                                value={
+                                  pilotDraft.cardRailColor ||
+                                  selectedFaction?.accentColor ||
+                                  '#38bdf8'
+                                }
+                                onChange={(hex) =>
+                                  setPilotDraft((prev) => ({ ...prev, cardRailColor: hex }))
+                                }
+                                title="Pilot Card Side-Rail Color"
+                                showHexLabel
+                                onReset={
+                                  pilotDraft.cardRailColor
+                                    ? () =>
+                                        setPilotDraft((prev) => ({
+                                          ...prev,
+                                          cardRailColor: '',
+                                        }))
+                                    : undefined
+                                }
+                                resetLabel="Inherit Faction Color"
+                              />
+                              {pilotDraft.cardRailColor && (
+                                <Button
+                                  type="button"
+                                  size="icon-xs"
+                                  variant="outline"
+                                  title="Reset to Faction color"
+                                  onClick={() =>
+                                    setPilotDraft((prev) => ({ ...prev, cardRailColor: '' }))
+                                  }
+                                  className="h-7 w-7 border-slate-700 text-slate-300 cursor-pointer"
+                                >
+                                  <RotateCcw className="size-3" />
+                                </Button>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
                 </div>
 
-                {/* Command Ship Aux Config — Strictly Admiral-Tier Only */}
-                <div className="md:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-3 p-3 rounded border border-slate-800 bg-slate-900/50">
-                  <div>
-                    <Label className="text-[10px] uppercase text-amber-300">
-                      Command Ship Aux Cap {!canConfigureAux && '(Admiral-Tier Only)'}
-                    </Label>
-                    <Input
-                      type="number"
-                      min={0}
-                      max={12}
-                      disabled={!canConfigureAux}
-                      value={pilotDraft.commandShipAuxCap}
-                      onChange={(e) =>
-                        setPilotDraft({
-                          ...pilotDraft,
-                          commandShipAuxCap: Math.max(0, parseInt(e.target.value || '0', 10) || 0),
-                        })
-                      }
-                      className="h-8 text-xs font-mono bg-slate-950 border-slate-700 mt-1"
-                    />
-                  </div>
-                  <div>
-                    <Label className="text-[10px] uppercase text-amber-300">
-                      Command Ship Aux Unit Class
-                    </Label>
-                    <select
-                      className={`${selectCls} mt-1`}
-                      disabled={!canConfigureAux}
-                      value={pilotDraft.commandShipAuxUnitClass}
-                      onChange={(e) =>
-                        setPilotDraft({ ...pilotDraft, commandShipAuxUnitClass: e.target.value })
-                      }
-                    >
-                      <option value="">None</option>
-                      {catalog.unitClasses.map((u) => (
-                        <option key={u.unitClass} value={u.unitClass}>
-                          {u.displayName} ({u.unitClass})
-                        </option>
-                      ))}
-                    </select>
+                {/* SECTION 2: Pilot Identity & Lore */}
+                <div className={sectionCardCls}>
+                  <h3 className="text-sm font-semibold text-amber-300 border-b border-slate-800 pb-2">
+                    Pilot Identity &amp; Lore
+                  </h3>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                      <Label className={fieldLabelCls}>Display Name *</Label>
+                      <Input
+                        value={pilotDraft.name}
+                        onChange={(e) => setPilotDraft({ ...pilotDraft, name: e.target.value })}
+                        placeholder="e.g. Vance Kestrel"
+                        className={inputCls}
+                      />
+                    </div>
+                    <div>
+                      <Label className={fieldLabelCls}>Callsign</Label>
+                      <Input
+                        value={pilotDraft.callsign}
+                        onChange={(e) => setPilotDraft({ ...pilotDraft, callsign: e.target.value })}
+                        placeholder="e.g. IRON HAWK"
+                        className={inputCls}
+                      />
+                    </div>
+                    <div>
+                      <Label className={fieldLabelCls}>Rank (DB-Driven) *</Label>
+                      <select
+                        aria-label="Pilot rank"
+                        className={selectCls}
+                        value={pilotDraft.rankSlug}
+                        onChange={(e) => handleRankChange(e.target.value)}
+                      >
+                        {catalog.ranks.map((r) => (
+                          <option key={r.rankSlug} value={r.rankSlug}>
+                            {r.rankOrder}. {r.displayName} — {formatEnumLabel(r.brainLayer)}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <Label className={fieldLabelCls}>Faction (Canon Lore Nation)</Label>
+                      {effectiveFactions.length > 0 ? (
+                        <select
+                          aria-label="Pilot faction"
+                          className={selectCls}
+                          value={pilotDraft.factionSlug}
+                          onChange={(e) =>
+                            setPilotDraft({ ...pilotDraft, factionSlug: e.target.value })
+                          }
+                        >
+                          <option value="independent">Independent / Corsair</option>
+                          {effectiveFactions.map((n) => (
+                            <option key={n.nationKey} value={n.nationKey}>
+                              {n.name}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <Input
+                          value={pilotDraft.factionSlug}
+                          onChange={(e) =>
+                            setPilotDraft({ ...pilotDraft, factionSlug: e.target.value })
+                          }
+                          placeholder="iun / voss_syndicates / cloud_leagues / vesper_monarchy"
+                          className={monoInputCls}
+                        />
+                      )}
+                    </div>
+                    <div>
+                      <Label className={fieldLabelCls}>Unique Slug *</Label>
+                      <Input
+                        value={pilotDraft.slug}
+                        onChange={(e) => setPilotDraft({ ...pilotDraft, slug: e.target.value })}
+                        placeholder="e.g. vance_kestrel_captain"
+                        className={monoInputCls}
+                      />
+                    </div>
+                    <div>
+                      <Label className={fieldLabelCls}>Lore Character Group</Label>
+                      <Input
+                        value={pilotDraft.loreCharacterGroup}
+                        onChange={(e) =>
+                          setPilotDraft({ ...pilotDraft, loreCharacterGroup: e.target.value })
+                        }
+                        placeholder="e.g. vance_kestrel (links promotions)"
+                        className={monoInputCls}
+                      />
+                    </div>
+                    <div className="md:col-span-2">
+                      <Label className={fieldLabelCls}>Bio / Tactical Lore</Label>
+                      <Textarea
+                        value={pilotDraft.bio}
+                        onChange={(e) => setPilotDraft({ ...pilotDraft, bio: e.target.value })}
+                        placeholder="Background dossier shown in inspection modals..."
+                        rows={2}
+                        className="w-full rounded-md bg-slate-950/90 border border-slate-700/90 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
+                      />
+                    </div>
                   </div>
                 </div>
 
-                <div>
-                  <Label className="text-[10px] uppercase text-slate-400">Portrait Asset Key</Label>
-                  <Input
-                    value={pilotDraft.portraitAssetKey}
-                    onChange={(e) => setPilotDraft({ ...pilotDraft, portraitAssetKey: e.target.value })}
-                    placeholder="portraits/pilot_key.png"
-                    className="h-8 text-xs font-mono bg-slate-900 border-slate-700 mt-1"
-                  />
+                {/* SECTION 3: Combat Role & Command Ship Auxiliaries */}
+                <div className={sectionCardCls}>
+                  <h3 className="text-sm font-semibold text-emerald-300 border-b border-slate-800 pb-2">
+                    Combat Role &amp; Command Ship Auxiliaries
+                  </h3>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                      <Label className={fieldLabelCls}>Preferred Unit Class (Affinity)</Label>
+                      <select
+                        aria-label="Preferred unit class"
+                        className={selectCls}
+                        value={pilotDraft.preferredUnitClass}
+                        onChange={(e) =>
+                          setPilotDraft({ ...pilotDraft, preferredUnitClass: e.target.value })
+                        }
+                      >
+                        <option value="">None (Universal)</option>
+                        {catalog.unitClasses.map((u) => (
+                          <option key={u.unitClass} value={u.unitClass}>
+                            {u.displayName} ({u.unitClass})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <Label className={fieldLabelCls}>Formation Placement Preference</Label>
+                      <select
+                        aria-label="Formation placement"
+                        className={selectCls}
+                        value={pilotDraft.formationPlacementPref}
+                        onChange={(e) =>
+                          setPilotDraft({
+                            ...pilotDraft,
+                            formationPlacementPref: e.target.value as PilotFormationPlacement,
+                          })
+                        }
+                      >
+                        {PLACEMENT_OPTIONS.map((p) => (
+                          <option key={p} value={p}>
+                            {formatEnumLabel(p)}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    {/* Admiral-Tier Command Ship Auxiliaries */}
+                    <div className="md:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-4 p-3.5 rounded-md border border-amber-500/25 bg-amber-950/15">
+                      <div>
+                        <Label className="block text-xs font-medium text-amber-200 mb-1.5">
+                          Command Ship Aux Cap{' '}
+                          {!canConfigureAux && (
+                            <span className="text-slate-400 font-normal">(Admiral-Tier Only)</span>
+                          )}
+                        </Label>
+                        <Input
+                          type="number"
+                          min={0}
+                          max={12}
+                          disabled={!canConfigureAux}
+                          value={pilotDraft.commandShipAuxCap}
+                          onChange={(e) =>
+                            setPilotDraft({
+                              ...pilotDraft,
+                              commandShipAuxCap: Math.max(0, parseInt(e.target.value || '0', 10) || 0),
+                            })
+                          }
+                          className={monoInputCls}
+                        />
+                      </div>
+                      <div>
+                        <Label className="block text-xs font-medium text-amber-200 mb-1.5">
+                          Command Ship Aux Unit Class
+                        </Label>
+                        <select
+                          aria-label="Command ship aux unit class"
+                          className={selectCls}
+                          disabled={!canConfigureAux}
+                          value={pilotDraft.commandShipAuxUnitClass}
+                          onChange={(e) =>
+                            setPilotDraft({
+                              ...pilotDraft,
+                              commandShipAuxUnitClass: e.target.value,
+                            })
+                          }
+                        >
+                          <option value="">None</option>
+                          {catalog.unitClasses.map((u) => (
+                            <option key={u.unitClass} value={u.unitClass}>
+                              {u.displayName} ({u.unitClass})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                  </div>
                 </div>
-                <div>
-                  <Label className="text-[10px] uppercase text-slate-400">Comms Pack Key</Label>
-                  <Input
-                    value={pilotDraft.commsPackKey}
-                    onChange={(e) => setPilotDraft({ ...pilotDraft, commsPackKey: e.target.value })}
-                    placeholder="comms_pack_iun_01"
-                    className="h-8 text-xs font-mono bg-slate-900 border-slate-700 mt-1"
-                  />
-                </div>
-                <div className="md:col-span-2">
-                  <Label className="text-[10px] uppercase text-slate-400">Bio / Lore</Label>
-                  <Input
-                    value={pilotDraft.bio}
-                    onChange={(e) => setPilotDraft({ ...pilotDraft, bio: e.target.value })}
-                    placeholder="Tactical background..."
-                    className="h-8 text-xs font-mono bg-slate-900 border-slate-700 mt-1"
-                  />
-                </div>
-                <div className="flex items-center gap-6 md:col-span-2 pt-1">
-                  <label className="flex items-center gap-2 text-xs text-slate-300">
-                    <Switch
-                      checked={pilotDraft.isStarter}
-                      onCheckedChange={(v) => setPilotDraft({ ...pilotDraft, isStarter: v })}
-                    />
-                    Starter Roster
-                  </label>
-                  <label className="flex items-center gap-2 text-xs text-slate-300">
-                    <Switch
-                      checked={pilotDraft.isEnabled}
-                      onCheckedChange={(v) => setPilotDraft({ ...pilotDraft, isEnabled: v })}
-                    />
-                    Enabled
-                  </label>
+
+                {/* SECTION 4: Comms & Availability */}
+                <div className={sectionCardCls}>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-center">
+                    <div>
+                      <Label className={fieldLabelCls}>Comms Pack Key</Label>
+                      <Input
+                        value={pilotDraft.commsPackKey}
+                        onChange={(e) =>
+                          setPilotDraft({ ...pilotDraft, commsPackKey: e.target.value })
+                        }
+                        placeholder="e.g. comms_pack_iun_01"
+                        className={monoInputCls}
+                      />
+                    </div>
+                    <div className="flex flex-wrap items-center gap-6 pt-4 md:pt-5">
+                      <label className="flex items-center gap-2.5 text-sm text-slate-200 cursor-pointer">
+                        <Switch
+                          checked={pilotDraft.isStarter}
+                          onCheckedChange={(v) => setPilotDraft({ ...pilotDraft, isStarter: v })}
+                        />
+                        Starter Roster
+                      </label>
+                      <label className="flex items-center gap-2.5 text-sm text-slate-200 cursor-pointer">
+                        <Switch
+                          checked={pilotDraft.isEnabled}
+                          onCheckedChange={(v) => setPilotDraft({ ...pilotDraft, isEnabled: v })}
+                        />
+                        Enabled in Game
+                      </label>
+                    </div>
+                  </div>
                 </div>
               </div>
             )}
 
             {subTab === 'kit' && (
-              <div className="flex flex-col gap-4 text-xs font-mono">
-                <div className="p-2.5 rounded border border-cyan-500/40 bg-cyan-950/20 text-[11px] text-cyan-200">
-                  Tier-Gated Filter Active: Showing strictly catalog entries with{' '}
-                  <strong>min_rank_order ≤ {selectedRankOrder}</strong> ({selectedRank?.displayName ?? pilotDraft.rankSlug}).
+              <div className="flex flex-col gap-5">
+                <div className="px-4 py-3 rounded-lg border border-cyan-500/40 bg-cyan-950/25 text-xs text-cyan-100 flex items-center justify-between gap-2">
+                  <span>
+                    <strong>Tier-Gated Filter Active:</strong> Showing catalog entries unlocked at{' '}
+                    <span className="font-mono text-cyan-300">Rank Order ≤ {selectedRankOrder}</span> (
+                    {selectedRank?.displayName ?? pilotDraft.rankSlug}).
+                  </span>
                 </div>
 
-                {/* Doctrines grouped by Brain Layer */}
-                <div>
-                  <h3 className="text-xs uppercase text-amber-300 mb-2">
-                    Doctrines ({pilotDraft.doctrineIds.length} equipped)
-                  </h3>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2 max-h-56 overflow-y-auto pr-1">
+                {/* Doctrines */}
+                <div className={sectionCardCls}>
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-sm font-semibold text-amber-300">
+                      AI Doctrines
+                    </h3>
+                    <Badge variant="outline" className="text-xs border-emerald-500/40 text-emerald-300">
+                      {pilotDraft.doctrineIds.length} equipped
+                    </Badge>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 max-h-64 overflow-y-auto pr-1">
                     {legalDoctrines.map((d) => {
                       const on = pilotDraft.doctrineIds.includes(d.doctrineId);
                       return (
@@ -1131,21 +1477,24 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                           key={d.doctrineId}
                           type="button"
                           onClick={() => toggleId('doctrineIds', d.doctrineId)}
-                          className={`p-2 rounded border text-left transition ${
+                          className={`p-3 rounded-md border text-left transition cursor-pointer ${
                             on
-                              ? 'border-emerald-400 bg-emerald-500/15 text-emerald-100'
-                              : 'border-slate-800 bg-slate-900/60 text-slate-300 hover:border-slate-600'
+                              ? 'border-emerald-400 bg-emerald-500/15 text-emerald-50'
+                              : 'border-slate-800 bg-slate-950/70 text-slate-200 hover:border-slate-600'
                           }`}
                         >
-                          <div className="flex items-center justify-between gap-1">
-                            <span className="font-semibold truncate">{d.displayName}</span>
-                            <Badge variant="outline" className="text-[9px]">
-                              {d.brainLayer} · R{d.minRankOrder}+
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-sm font-semibold truncate flex items-center gap-1.5">
+                              {on && <Check className="size-3.5 text-emerald-400 shrink-0" />}
+                              {d.displayName}
+                            </span>
+                            <Badge variant="outline" className="text-[10px] font-mono shrink-0">
+                              {formatEnumLabel(d.brainLayer)} · R{d.minRankOrder}+
                             </Badge>
                           </div>
-                          <div className="text-[10px] text-slate-400 mt-0.5 truncate">
-                            {d.formationShape !== 'none' ? `form:${d.formationShape} ` : ''}
-                            tgt:{d.targetPriority} · tact:{d.tacticalManeuver} · macro:{d.macroObjective}
+                          <div className="text-xs text-slate-400 mt-1 truncate">
+                            {d.formationShape !== 'none' ? `${formatEnumLabel(d.formationShape)} · ` : ''}
+                            Target: {formatEnumLabel(d.targetPriority)} · {formatEnumLabel(d.tacticalManeuver)}
                           </div>
                         </button>
                       );
@@ -1153,12 +1502,17 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                   </div>
                 </div>
 
-                {/* Skills */}
-                <div>
-                  <h3 className="text-xs uppercase text-amber-300 mb-2">
-                    Combat Skills ({pilotDraft.skillIds.length} equipped · max 4 active in 60Hz)
-                  </h3>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2 max-h-48 overflow-y-auto pr-1">
+                {/* Combat Skills */}
+                <div className={sectionCardCls}>
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-sm font-semibold text-cyan-300">
+                      Combat Skills <span className="text-xs font-normal text-slate-400">(max 4 active in 60Hz)</span>
+                    </h3>
+                    <Badge variant="outline" className="text-xs border-cyan-500/40 text-cyan-300">
+                      {pilotDraft.skillIds.length} equipped
+                    </Badge>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 max-h-56 overflow-y-auto pr-1">
                     {legalSkills.map((s) => {
                       const on = pilotDraft.skillIds.includes(s.skillId);
                       return (
@@ -1166,20 +1520,23 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                           key={s.skillId}
                           type="button"
                           onClick={() => toggleId('skillIds', s.skillId)}
-                          className={`p-2 rounded border text-left transition ${
+                          className={`p-3 rounded-md border text-left transition cursor-pointer ${
                             on
-                              ? 'border-cyan-400 bg-cyan-500/15 text-cyan-100'
-                              : 'border-slate-800 bg-slate-900/60 text-slate-300 hover:border-slate-600'
+                              ? 'border-cyan-400 bg-cyan-500/15 text-cyan-50'
+                              : 'border-slate-800 bg-slate-950/70 text-slate-200 hover:border-slate-600'
                           }`}
                         >
-                          <div className="flex items-center justify-between gap-1">
-                            <span className="font-semibold truncate">{s.displayName}</span>
-                            <Badge variant="outline" className="text-[9px]">
-                              R{s.minRankOrder}+ · {s.cooldownSec}s
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-sm font-semibold truncate flex items-center gap-1.5">
+                              {on && <Check className="size-3.5 text-cyan-400 shrink-0" />}
+                              {s.displayName}
+                            </span>
+                            <Badge variant="outline" className="text-[10px] font-mono shrink-0">
+                              R{s.minRankOrder}+ · {s.cooldownSec}s CD
                             </Badge>
                           </div>
-                          <div className="text-[10px] text-slate-400 mt-0.5 truncate">
-                            {s.triggerType} → {s.effectType} ({s.scopeType}) · mag {s.magnitude}
+                          <div className="text-xs text-slate-400 mt-1 truncate">
+                            {formatEnumLabel(s.triggerType)} → {formatEnumLabel(s.effectType)} ({formatEnumLabel(s.scopeType)})
                           </div>
                         </button>
                       );
@@ -1188,11 +1545,16 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                 </div>
 
                 {/* Perks */}
-                <div>
-                  <h3 className="text-xs uppercase text-amber-300 mb-2">
-                    Passives &amp; Perks ({pilotDraft.perkIds.length} equipped)
-                  </h3>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2 max-h-48 overflow-y-auto pr-1">
+                <div className={sectionCardCls}>
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-sm font-semibold text-purple-300">
+                      Passives, Auras &amp; Chain Perks
+                    </h3>
+                    <Badge variant="outline" className="text-xs border-purple-500/40 text-purple-300">
+                      {pilotDraft.perkIds.length} equipped
+                    </Badge>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 max-h-56 overflow-y-auto pr-1">
                     {legalPerks.map((p) => {
                       const on = pilotDraft.perkIds.includes(p.perkId);
                       return (
@@ -1200,22 +1562,25 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                           key={p.perkId}
                           type="button"
                           onClick={() => toggleId('perkIds', p.perkId)}
-                          className={`p-2 rounded border text-left transition ${
+                          className={`p-3 rounded-md border text-left transition cursor-pointer ${
                             on
-                              ? 'border-purple-400 bg-purple-500/15 text-purple-100'
-                              : 'border-slate-800 bg-slate-900/60 text-slate-300 hover:border-slate-600'
+                              ? 'border-purple-400 bg-purple-500/15 text-purple-50'
+                              : 'border-slate-800 bg-slate-950/70 text-slate-200 hover:border-slate-600'
                           }`}
                         >
-                          <div className="flex items-center justify-between gap-1">
-                            <span className="font-semibold truncate">{p.displayName}</span>
-                            <Badge variant="outline" className="text-[9px]">
-                              {p.perkCategory} · R{p.minRankOrder}+
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-sm font-semibold truncate flex items-center gap-1.5">
+                              {on && <Check className="size-3.5 text-purple-400 shrink-0" />}
+                              {p.displayName}
+                            </span>
+                            <Badge variant="outline" className="text-[10px] font-mono shrink-0">
+                              {formatEnumLabel(p.perkCategory)} · R{p.minRankOrder}+
                             </Badge>
                           </div>
-                          <div className="text-[10px] text-slate-400 mt-0.5 truncate">
+                          <div className="text-xs text-slate-400 mt-1 truncate font-mono">
                             {p.statKey}: {p.modifierValue >= 0 ? `+${p.modifierValue}` : p.modifierValue} ({p.scopeType})
                             {p.requiresPreferredClass ? ' · PrefHull' : ''}
-                            {p.requiresFullChain ? ' · FullCoC' : ''}
+                            {p.requiresFullChain ? ' · 5/5 Chain' : ''}
                           </div>
                         </button>
                       );
@@ -1232,16 +1597,23 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
       {/* SUB-TAB 3: VISUAL LINEAR EVO TREE EDITOR                             */}
       {/* ==================================================================== */}
       {subTab === 'evo' && catalog && (
-        <div className="flex flex-col gap-4">
-          <div className="rounded border border-slate-700/70 bg-slate-950/60 p-4 flex flex-col gap-3">
-            <h3 className="text-xs font-mono uppercase text-amber-300">
-              Add / Update Linear Promotion Edge (Grand Admiral Evolution Strictly Blocked)
-            </h3>
-            <div className="grid grid-cols-1 md:grid-cols-6 gap-2 text-xs font-mono items-end">
+        <div className="flex flex-col gap-5">
+          <div className="rounded-lg border border-slate-800 bg-slate-950/75 p-5 flex flex-col gap-4">
+            <div>
+              <h3 className="text-sm font-semibold text-amber-300">
+                Add or Update Linear Promotion Edge
+              </h3>
+              <p className="text-xs text-slate-400 mt-0.5">
+                Promotion strictly requires an upward rank jump; Grand Admiral evolution is blocked at both UI and database levels.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-6 gap-3 items-end">
               <div className="md:col-span-2">
-                <Label className="text-[10px] uppercase text-slate-400">Source Pilot</Label>
+                <Label className={fieldLabelCls}>Source Pilot</Label>
                 <select
-                  className={`${selectCls} mt-1`}
+                  aria-label="Source pilot"
+                  className={selectCls}
                   value={evoSourceId}
                   onChange={(e) => setEvoSourceId(parseInt(e.target.value, 10) || 0)}
                 >
@@ -1254,9 +1626,10 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                 </select>
               </div>
               <div className="md:col-span-2">
-                <Label className="text-[10px] uppercase text-slate-400">Target Pilot (Promoted)</Label>
+                <Label className={fieldLabelCls}>Target Pilot (Promoted)</Label>
                 <select
-                  className={`${selectCls} mt-1`}
+                  aria-label="Target pilot"
+                  className={selectCls}
                   value={evoTargetId}
                   onChange={(e) => setEvoTargetId(parseInt(e.target.value, 10) || 0)}
                 >
@@ -1273,13 +1646,13 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                 </select>
               </div>
               <div>
-                <Label className="text-[10px] uppercase text-slate-400">Dupe Cost</Label>
+                <Label className={fieldLabelCls}>Duplicate Cost</Label>
                 <Input
                   type="number"
                   min={0}
                   value={evoDupeCost}
                   onChange={(e) => setEvoDupeCost(parseInt(e.target.value || '0', 10) || 0)}
-                  className="h-8 text-xs font-mono bg-slate-900 border-slate-700 mt-1"
+                  className={monoInputCls}
                 />
               </div>
               <div>
@@ -1287,81 +1660,91 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                   type="button"
                   disabled={busy || Boolean(evoValidationError) || !evoSourceId || !evoTargetId}
                   onClick={() => void handleSaveEvoEdge()}
-                  className="h-8 w-full text-xs font-mono bg-amber-500 text-slate-950 hover:bg-amber-400"
+                  className="h-9 w-full text-xs font-semibold bg-amber-500 text-slate-950 hover:bg-amber-400 cursor-pointer"
                 >
-                  <Save className="size-3.5 mr-1" />
+                  <Save className="size-3.5 mr-1.5" />
                   Link Edge
                 </Button>
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-2 max-w-md text-xs font-mono">
+            <div className="grid grid-cols-3 gap-3 max-w-md">
               <div>
-                <Label className="text-[10px] uppercase text-slate-400">Tier 1 Cost</Label>
+                <Label className={fieldLabelCls}>Tier 1 Resource</Label>
                 <Input
                   type="number"
                   min={0}
                   value={evoTier1}
                   onChange={(e) => setEvoTier1(parseInt(e.target.value || '0', 10) || 0)}
-                  className="h-7 text-xs font-mono bg-slate-900 border-slate-700 mt-0.5"
+                  className={monoInputCls}
                 />
               </div>
               <div>
-                <Label className="text-[10px] uppercase text-slate-400">Tier 2 Cost</Label>
+                <Label className={fieldLabelCls}>Tier 2 Resource</Label>
                 <Input
                   type="number"
                   min={0}
                   value={evoTier2}
                   onChange={(e) => setEvoTier2(parseInt(e.target.value || '0', 10) || 0)}
-                  className="h-7 text-xs font-mono bg-slate-900 border-slate-700 mt-0.5"
+                  className={monoInputCls}
                 />
               </div>
               <div>
-                <Label className="text-[10px] uppercase text-slate-400">Tier 3 Cost</Label>
+                <Label className={fieldLabelCls}>Tier 3 Resource</Label>
                 <Input
                   type="number"
                   min={0}
                   value={evoTier3}
                   onChange={(e) => setEvoTier3(parseInt(e.target.value || '0', 10) || 0)}
-                  className="h-7 text-xs font-mono bg-slate-900 border-slate-700 mt-0.5"
+                  className={monoInputCls}
                 />
               </div>
             </div>
 
             {evoValidationError && (
-              <div className="text-xs font-mono text-red-400 flex items-center gap-1.5">
-                <AlertTriangle className="size-3.5" />
+              <div className="text-xs text-rose-300 flex items-center gap-1.5">
+                <AlertTriangle className="size-4" />
                 {evoValidationError}
               </div>
             )}
           </div>
 
           {/* Visual Linear Chains */}
-          <div className="rounded border border-slate-700/70 bg-slate-950/60 p-4 flex flex-col gap-3">
-            <h3 className="text-xs font-mono uppercase text-cyan-300">
+          <div className="rounded-lg border border-slate-800 bg-slate-950/75 p-5 flex flex-col gap-3">
+            <h3 className="text-sm font-semibold text-cyan-300">
               Active Linear Evolution Chains ({evoChains.length})
             </h3>
             {evoChains.length === 0 && (
-              <div className="text-xs font-mono text-slate-500">No evolution chains configured yet.</div>
+              <div className="text-xs text-slate-400">No evolution chains configured yet.</div>
             )}
             {evoChains.map((ch, idx) => (
               <div
                 key={idx}
-                className="flex flex-wrap items-center gap-2 p-3 rounded border border-slate-800 bg-slate-900/60"
+                className="flex flex-wrap items-center gap-2.5 p-3.5 rounded-md border border-slate-800 bg-slate-900/60"
               >
                 {ch.nodes.map((node, ni) => {
                   const edge = ch.edges[ni];
+                  const rk = ranksBySlug.get(node.rankSlug);
                   return (
                     <React.Fragment key={node.pilotId}>
-                      <div className="px-2.5 py-1.5 rounded border border-amber-500/40 bg-slate-950 text-xs font-mono">
-                        <div className="font-semibold text-amber-200">{node.name}</div>
-                        <div className="text-[10px] text-slate-400">
-                          #{node.pilotId} · {node.rankSlug}
+                      <div className="px-3 py-2 rounded-md border border-amber-500/35 bg-slate-950 flex items-center gap-2">
+                        <RankSymbolIcon
+                          symbolKey={rk?.symbolKey}
+                          rankSlug={node.rankSlug}
+                          primaryColor={rk?.accentColor || undefined}
+                          secondaryColor={rk?.accentColorSecondary || undefined}
+                          size={18}
+                        />
+                        <div>
+                          <div className="text-xs font-semibold text-slate-100">{node.name}</div>
+                          <div className="text-[11px] font-mono text-slate-400">
+                            #{node.pilotId} · {rk?.displayName ?? node.rankSlug}
+                          </div>
                         </div>
                       </div>
                       {edge && (
-                        <div className="flex items-center gap-1 text-[10px] font-mono text-cyan-300">
-                          <ArrowRight className="size-3.5" />
+                        <div className="flex items-center gap-1.5 text-xs font-mono text-cyan-300">
+                          <ArrowRight className="size-4" />
                           <span>
                             {edge.dupeCost}x dupes
                             {Object.keys(edge.resourceCosts || {}).length > 0
@@ -1376,9 +1759,9 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                             title="Delete evolution edge"
                             disabled={busy}
                             onClick={() => void handleDeleteEvoEdge(edge.evoId)}
-                            className="ml-1 text-red-400 hover:text-red-300"
+                            className="ml-1 text-rose-400 hover:text-rose-300 cursor-pointer"
                           >
-                            <Trash2 className="size-3" />
+                            <Trash2 className="size-3.5" />
                           </button>
                         </div>
                       )}
@@ -1395,8 +1778,8 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
       {/* SUB-TAB 4: 100% DATA-DRIVEN RANKS & MASTER CATALOGS                  */}
       {/* ==================================================================== */}
       {subTab === 'catalog' && catalog && (
-        <div className="flex flex-col gap-3">
-          <div className="flex items-center gap-2">
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-wrap items-center gap-2">
             {(['ranks', 'doctrines', 'skills', 'perks'] as const).map((v) => (
               <Button
                 key={v}
@@ -1404,7 +1787,11 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                 size="sm"
                 variant={catalogView === v ? 'default' : 'outline'}
                 onClick={() => setCatalogView(v)}
-                className="h-7 px-2.5 text-[11px] font-mono uppercase"
+                className={
+                  catalogView === v
+                    ? 'h-8 px-3.5 text-xs font-semibold capitalize bg-amber-500 text-slate-950 hover:bg-amber-400 cursor-pointer'
+                    : 'h-8 px-3.5 text-xs font-medium capitalize border-slate-700 bg-slate-900/80 text-slate-200 cursor-pointer'
+                }
               >
                 {v}
               </Button>
@@ -1412,109 +1799,212 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
           </div>
 
           {catalogView === 'ranks' && (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 text-xs font-mono">
-              <div className="lg:col-span-5 flex flex-col gap-1.5">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+              <div className="lg:col-span-5 flex flex-col gap-2">
                 {catalog.ranks.map((r) => (
                   <button
                     key={r.rankSlug}
                     type="button"
                     onClick={() => setRankDraft({ ...r })}
-                    className={`p-2.5 rounded border text-left ${
+                    className={`p-3 rounded-lg border text-left transition cursor-pointer flex items-center gap-3 ${
                       rankDraft?.rankSlug === r.rankSlug
                         ? 'border-amber-400 bg-amber-500/15'
-                        : 'border-slate-800 bg-slate-900/60'
+                        : 'border-slate-800 bg-slate-900/60 hover:border-slate-600'
                     }`}
                   >
-                    <div className="flex justify-between">
-                      <span className="font-semibold text-slate-100">
-                        {r.rankOrder}. {r.displayName} ({r.abbreviation})
-                      </span>
-                      <span className="text-amber-300">{r.brainLayer}</span>
+                    <div
+                      className="size-10 rounded-full border-2 flex items-center justify-center shrink-0 bg-slate-950"
+                      style={{ borderColor: r.accentColor || '#64748b' }}
+                    >
+                      <RankSymbolIcon
+                        symbolKey={r.symbolKey}
+                        rankSlug={r.rankSlug}
+                        primaryColor={r.accentColor || undefined}
+                        secondaryColor={r.accentColorSecondary || undefined}
+                        size={24}
+                        variant="medallion"
+                      />
                     </div>
-                    <div className="text-[10px] text-slate-400 mt-0.5">
-                      Caps: Squad {r.maxPerSquad} · Batt {r.maxPerBattalion ?? '∞'} · Fleet{' '}
-                      {r.maxPerFleet ?? '∞'} · CmdShip:{r.canPilotCommandShip ? 'Y' : 'N'} · EvoIn:
-                      {r.canEvolveInto ? 'Y' : 'N'}
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-sm font-semibold text-slate-100 truncate">
+                          {r.rankOrder}. {r.displayName}
+                        </span>
+                        <span className="text-xs font-mono text-amber-300 shrink-0">
+                          {formatEnumLabel(r.brainLayer)}
+                        </span>
+                      </div>
+                      <div className="text-xs text-slate-400 mt-0.5 font-mono">
+                        Squad {r.maxPerSquad} · Batt {r.maxPerBattalion ?? '∞'} · Fleet{' '}
+                        {r.maxPerFleet ?? '∞'} · CmdShip:{r.canPilotCommandShip ? 'Y' : 'N'}
+                      </div>
                     </div>
                   </button>
                 ))}
               </div>
 
               {rankDraft && (
-                <div className="lg:col-span-7 rounded border border-slate-700/70 bg-slate-950/60 p-4 grid grid-cols-2 gap-3">
-                  <div>
-                    <Label className="text-[10px] uppercase text-slate-400">Rank Slug</Label>
-                    <Input value={rankDraft.rankSlug} disabled className="h-8 text-xs font-mono bg-slate-900 mt-1" />
-                  </div>
-                  <div>
-                    <Label className="text-[10px] uppercase text-slate-400">Display Name</Label>
-                    <Input
-                      value={rankDraft.displayName}
-                      onChange={(e) => setRankDraft({ ...rankDraft, displayName: e.target.value })}
-                      className="h-8 text-xs font-mono bg-slate-900 mt-1"
-                    />
-                  </div>
-                  <div>
-                    <Label className="text-[10px] uppercase text-slate-400">Max / Squad</Label>
-                    <Input
-                      type="number"
-                      min={1}
-                      max={5}
-                      value={rankDraft.maxPerSquad}
-                      onChange={(e) =>
-                        setRankDraft({ ...rankDraft, maxPerSquad: parseInt(e.target.value || '1', 10) || 1 })
-                      }
-                      className="h-8 text-xs font-mono bg-slate-900 mt-1"
-                    />
-                  </div>
-                  <div>
-                    <Label className="text-[10px] uppercase text-slate-400">Max / Battalion (blank = ∞)</Label>
-                    <Input
-                      type="number"
-                      min={1}
-                      value={rankDraft.maxPerBattalion ?? ''}
-                      onChange={(e) =>
-                        setRankDraft({
-                          ...rankDraft,
-                          maxPerBattalion: e.target.value === '' ? null : parseInt(e.target.value, 10) || 1,
-                        })
-                      }
-                      className="h-8 text-xs font-mono bg-slate-900 mt-1"
-                    />
-                  </div>
-                  <div>
-                    <Label className="text-[10px] uppercase text-slate-400">Max / Fleet (blank = ∞)</Label>
-                    <Input
-                      type="number"
-                      min={1}
-                      value={rankDraft.maxPerFleet ?? ''}
-                      onChange={(e) =>
-                        setRankDraft({
-                          ...rankDraft,
-                          maxPerFleet: e.target.value === '' ? null : parseInt(e.target.value, 10) || 1,
-                        })
-                      }
-                      className="h-8 text-xs font-mono bg-slate-900 mt-1"
-                    />
-                  </div>
-                  <div className="flex flex-col gap-2 justify-center">
-                    <label className="flex items-center gap-2">
-                      <Switch
-                        checked={rankDraft.canPilotCommandShip}
-                        onCheckedChange={(v) => setRankDraft({ ...rankDraft, canPilotCommandShip: v })}
+                <div className="lg:col-span-7 rounded-lg border border-slate-800 bg-slate-950/75 p-5 flex flex-col gap-4">
+                  <div className="flex items-center gap-3 border-b border-slate-800 pb-3">
+                    <div
+                      className="size-12 rounded-full border-2 flex items-center justify-center shrink-0 bg-slate-950"
+                      style={{ borderColor: rankDraft.accentColor || '#64748b' }}
+                    >
+                      <RankSymbolIcon
+                        symbolKey={rankDraft.symbolKey}
+                        rankSlug={rankDraft.rankSlug}
+                        primaryColor={rankDraft.accentColor || undefined}
+                        secondaryColor={rankDraft.accentColorSecondary || undefined}
+                        size={30}
+                        variant="medallion"
                       />
-                      Can Pilot Command Ship
-                    </label>
-                    <label className="flex items-center gap-2">
-                      <Switch
-                        checked={rankDraft.canEvolveInto}
-                        disabled={rankDraft.rankSlug === 'grand_admiral'}
-                        onCheckedChange={(v) => setRankDraft({ ...rankDraft, canEvolveInto: v })}
-                      />
-                      Can Evolve Into
-                    </label>
+                    </div>
+                    <div>
+                      <div className="text-sm font-bold text-slate-100">
+                        {rankDraft.displayName} ({rankDraft.rankSlug})
+                      </div>
+                      <div className="text-xs text-slate-400">
+                        Configure global SVG rank insignia, metallic card colors, and roster caps
+                      </div>
+                    </div>
                   </div>
-                  <div className="col-span-2 flex justify-end">
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <Label className={fieldLabelCls}>Display Name</Label>
+                      <Input
+                        value={rankDraft.displayName}
+                        onChange={(e) => setRankDraft({ ...rankDraft, displayName: e.target.value })}
+                        className={inputCls}
+                      />
+                    </div>
+                    <div>
+                      <Label className={fieldLabelCls}>Rank Symbol SVG</Label>
+                      <select
+                        aria-label="Rank symbol SVG"
+                        className={selectCls}
+                        value={rankDraft.symbolKey || ''}
+                        onChange={(e) => setRankDraft({ ...rankDraft, symbolKey: e.target.value })}
+                      >
+                        <option value="">Default / Fallback</option>
+                        {RANK_SYMBOL_OPTIONS.map((opt) => (
+                          <option key={opt.key} value={opt.key}>
+                            {opt.label} ({opt.key})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    {/* Metallic Rank Colors via Color Creator */}
+                    <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-md border border-slate-800 bg-slate-900/60 p-3.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <div>
+                          <div className="text-xs font-medium text-slate-200">
+                            Primary Metallic Color
+                          </div>
+                          <div className="text-[11px] text-slate-400">
+                            Card frame highlight &amp; rank SVG top
+                          </div>
+                        </div>
+                        <ColorSwatchPicker
+                          value={rankDraft.accentColor || '#94a3b8'}
+                          onChange={(hex) => setRankDraft({ ...rankDraft, accentColor: hex })}
+                          title={`${rankDraft.displayName} Primary Color`}
+                          showHexLabel
+                        />
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <div>
+                          <div className="text-xs font-medium text-slate-200">
+                            Secondary Metallic Color
+                          </div>
+                          <div className="text-[11px] text-slate-400">
+                            Gradient shadow / dual-tone trim
+                          </div>
+                        </div>
+                        <ColorSwatchPicker
+                          value={rankDraft.accentColorSecondary || '#64748b'}
+                          onChange={(hex) =>
+                            setRankDraft({ ...rankDraft, accentColorSecondary: hex })
+                          }
+                          title={`${rankDraft.displayName} Secondary Color`}
+                          showHexLabel
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <Label className={fieldLabelCls}>Max / Squad</Label>
+                      <Input
+                        type="number"
+                        min={1}
+                        max={5}
+                        value={rankDraft.maxPerSquad}
+                        onChange={(e) =>
+                          setRankDraft({
+                            ...rankDraft,
+                            maxPerSquad: parseInt(e.target.value || '1', 10) || 1,
+                          })
+                        }
+                        className={monoInputCls}
+                      />
+                    </div>
+                    <div>
+                      <Label className={fieldLabelCls}>Max / Battalion (blank = ∞)</Label>
+                      <Input
+                        type="number"
+                        min={1}
+                        value={rankDraft.maxPerBattalion ?? ''}
+                        onChange={(e) =>
+                          setRankDraft({
+                            ...rankDraft,
+                            maxPerBattalion:
+                              e.target.value === '' ? null : parseInt(e.target.value, 10) || 1,
+                          })
+                        }
+                        className={monoInputCls}
+                      />
+                    </div>
+                    <div>
+                      <Label className={fieldLabelCls}>Max / Fleet (blank = ∞)</Label>
+                      <Input
+                        type="number"
+                        min={1}
+                        value={rankDraft.maxPerFleet ?? ''}
+                        onChange={(e) =>
+                          setRankDraft({
+                            ...rankDraft,
+                            maxPerFleet:
+                              e.target.value === '' ? null : parseInt(e.target.value, 10) || 1,
+                          })
+                        }
+                        className={monoInputCls}
+                      />
+                    </div>
+                    <div className="flex flex-col gap-2.5 justify-center">
+                      <label className="flex items-center gap-2.5 text-sm text-slate-200 cursor-pointer">
+                        <Switch
+                          checked={rankDraft.canPilotCommandShip}
+                          onCheckedChange={(v) =>
+                            setRankDraft({ ...rankDraft, canPilotCommandShip: v })
+                          }
+                        />
+                        Can Pilot Command Ship
+                      </label>
+                      <label className="flex items-center gap-2.5 text-sm text-slate-200 cursor-pointer">
+                        <Switch
+                          checked={rankDraft.canEvolveInto}
+                          disabled={rankDraft.rankSlug === 'grand_admiral'}
+                          onCheckedChange={(v) =>
+                            setRankDraft({ ...rankDraft, canEvolveInto: v })
+                          }
+                        />
+                        Can Evolve Into
+                      </label>
+                    </div>
+                  </div>
+
+                  <div className="flex justify-end pt-2 border-t border-slate-800">
                     <Button
                       type="button"
                       size="sm"
@@ -1524,17 +2014,24 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                         setStatusMsg(null);
                         try {
                           const res = await saveAdminPilotRank(rankDraft);
-                          setCatalog(res.catalog);
-                          setStatusMsg({ kind: 'ok', text: `Saved rank ${rankDraft.rankSlug}` });
+                          applyCatalogUpdate(res.catalog);
+                          const updated = res.catalog.ranks.find(
+                            (r) => r.rankSlug === rankDraft.rankSlug
+                          );
+                          if (updated) setRankDraft(updated);
+                          setStatusMsg({ kind: 'ok', text: `Saved rank ${rankDraft.displayName}` });
                         } catch (err) {
-                          setStatusMsg({ kind: 'err', text: err instanceof Error ? err.message : String(err) });
+                          setStatusMsg({
+                            kind: 'err',
+                            text: err instanceof Error ? err.message : String(err),
+                          });
                         } finally {
                           setBusy(false);
                         }
                       }}
-                      className="h-8 px-3 text-xs font-mono bg-emerald-500 text-slate-950"
+                      className="h-9 px-4 text-xs font-semibold bg-emerald-500 text-slate-950 hover:bg-emerald-400 cursor-pointer"
                     >
-                      <Save className="size-3.5 mr-1" />
+                      <Save className="size-3.5 mr-1.5" />
                       Save Rank Config
                     </Button>
                   </div>
@@ -1544,147 +2041,192 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
           )}
 
           {catalogView === 'doctrines' && (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 text-xs font-mono">
-              <div className="lg:col-span-5 flex flex-col gap-1.5 max-h-[420px] overflow-y-auto">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+              <div className="lg:col-span-5 flex flex-col gap-2 max-h-[520px] overflow-y-auto pr-1">
                 <Button
                   type="button"
                   size="sm"
                   onClick={() => setDoctrineDraft(emptyDoctrine())}
-                  className="h-7 text-xs font-mono bg-amber-500 text-slate-950"
+                  className="h-8 text-xs font-semibold bg-amber-500 text-slate-950 hover:bg-amber-400 cursor-pointer"
                 >
-                  <Plus className="size-3 mr-1" /> New Doctrine
+                  <Plus className="size-3.5 mr-1" /> New Doctrine
                 </Button>
                 {catalog.doctrines.map((d) => (
                   <button
                     key={d.doctrineId}
                     type="button"
                     onClick={() => setDoctrineDraft({ ...d })}
-                    className={`p-2 rounded border text-left ${
+                    className={`p-3 rounded-md border text-left cursor-pointer transition ${
                       doctrineDraft.doctrineId === d.doctrineId
                         ? 'border-amber-400 bg-amber-500/15'
-                        : 'border-slate-800 bg-slate-900/60'
+                        : 'border-slate-800 bg-slate-900/60 hover:border-slate-600'
                     }`}
                   >
-                    <div className="flex justify-between">
-                      <span className="font-semibold">{d.displayName}</span>
-                      <span className="text-amber-300">
-                        {d.brainLayer} · R{d.minRankOrder}+
+                    <div className="flex justify-between gap-2">
+                      <span className="text-sm font-semibold text-slate-100">{d.displayName}</span>
+                      <span className="text-xs font-mono text-amber-300 shrink-0">
+                        {formatEnumLabel(d.brainLayer)} · R{d.minRankOrder}+
                       </span>
                     </div>
-                    <div className="text-[10px] text-slate-400">
+                    <div className="text-xs font-mono text-slate-400 mt-0.5">
                       {d.slug} {d.isEnsignDefault ? '· [ENSIGN FALLBACK]' : ''}
                     </div>
                   </button>
                 ))}
               </div>
-              <div className="lg:col-span-7 rounded border border-slate-700/70 bg-slate-950/60 p-4 grid grid-cols-2 gap-2.5">
+              <div className="lg:col-span-7 rounded-lg border border-slate-800 bg-slate-950/75 p-5 grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <Label className="text-[10px] uppercase text-slate-400">Slug</Label>
+                  <Label className={fieldLabelCls}>Slug</Label>
                   <Input
                     value={doctrineDraft.slug}
                     onChange={(e) => setDoctrineDraft({ ...doctrineDraft, slug: e.target.value })}
-                    className="h-8 text-xs bg-slate-900 mt-1"
+                    className={monoInputCls}
                   />
                 </div>
                 <div>
-                  <Label className="text-[10px] uppercase text-slate-400">Display Name</Label>
+                  <Label className={fieldLabelCls}>Display Name</Label>
                   <Input
                     value={doctrineDraft.displayName}
-                    onChange={(e) => setDoctrineDraft({ ...doctrineDraft, displayName: e.target.value })}
-                    className="h-8 text-xs bg-slate-900 mt-1"
+                    onChange={(e) =>
+                      setDoctrineDraft({ ...doctrineDraft, displayName: e.target.value })
+                    }
+                    className={inputCls}
                   />
                 </div>
                 <div>
-                  <Label className="text-[10px] uppercase text-slate-400">Brain Layer</Label>
+                  <Label className={fieldLabelCls}>Brain Layer</Label>
                   <select
-                    className={`${selectCls} mt-1`}
+                    aria-label="Doctrine brain layer"
+                    className={selectCls}
                     value={doctrineDraft.brainLayer}
                     onChange={(e) =>
-                      setDoctrineDraft({ ...doctrineDraft, brainLayer: e.target.value as PilotBrainLayer })
+                      setDoctrineDraft({
+                        ...doctrineDraft,
+                        brainLayer: e.target.value as PilotBrainLayer,
+                      })
                     }
                   >
                     {BRAIN_LAYERS.map((l) => (
-                      <option key={l} value={l}>{l}</option>
+                      <option key={l} value={l}>
+                        {formatEnumLabel(l)}
+                      </option>
                     ))}
                   </select>
                 </div>
                 <div>
-                  <Label className="text-[10px] uppercase text-slate-400">Min Rank Order</Label>
+                  <Label className={fieldLabelCls}>Min Rank Order</Label>
                   <Input
                     type="number"
                     min={1}
                     max={6}
                     value={doctrineDraft.minRankOrder}
                     onChange={(e) =>
-                      setDoctrineDraft({ ...doctrineDraft, minRankOrder: parseInt(e.target.value || '1', 10) || 1 })
+                      setDoctrineDraft({
+                        ...doctrineDraft,
+                        minRankOrder: parseInt(e.target.value || '1', 10) || 1,
+                      })
                     }
-                    className="h-8 text-xs bg-slate-900 mt-1"
+                    className={monoInputCls}
                   />
                 </div>
                 <div>
-                  <Label className="text-[10px] uppercase text-slate-400">Target Priority</Label>
+                  <Label className={fieldLabelCls}>Target Priority</Label>
                   <select
-                    className={`${selectCls} mt-1`}
+                    aria-label="Target priority"
+                    className={selectCls}
                     value={doctrineDraft.targetPriority}
-                    onChange={(e) => setDoctrineDraft({ ...doctrineDraft, targetPriority: e.target.value })}
+                    onChange={(e) =>
+                      setDoctrineDraft({ ...doctrineDraft, targetPriority: e.target.value })
+                    }
                   >
-                    {TARGET_PRIORITIES.map((x) => <option key={x} value={x}>{x}</option>)}
+                    {TARGET_PRIORITIES.map((x) => (
+                      <option key={x} value={x}>
+                        {formatEnumLabel(x)}
+                      </option>
+                    ))}
                   </select>
                 </div>
                 <div>
-                  <Label className="text-[10px] uppercase text-slate-400">Tactical Maneuver</Label>
+                  <Label className={fieldLabelCls}>Tactical Maneuver</Label>
                   <select
-                    className={`${selectCls} mt-1`}
+                    aria-label="Tactical maneuver"
+                    className={selectCls}
                     value={doctrineDraft.tacticalManeuver}
-                    onChange={(e) => setDoctrineDraft({ ...doctrineDraft, tacticalManeuver: e.target.value })}
+                    onChange={(e) =>
+                      setDoctrineDraft({ ...doctrineDraft, tacticalManeuver: e.target.value })
+                    }
                   >
-                    {TACTICAL_MANEUVERS.map((x) => <option key={x} value={x}>{x}</option>)}
+                    {TACTICAL_MANEUVERS.map((x) => (
+                      <option key={x} value={x}>
+                        {formatEnumLabel(x)}
+                      </option>
+                    ))}
                   </select>
                 </div>
                 <div>
-                  <Label className="text-[10px] uppercase text-slate-400">Macro Objective</Label>
+                  <Label className={fieldLabelCls}>Macro Objective</Label>
                   <select
-                    className={`${selectCls} mt-1`}
+                    aria-label="Macro objective"
+                    className={selectCls}
                     value={doctrineDraft.macroObjective}
-                    onChange={(e) => setDoctrineDraft({ ...doctrineDraft, macroObjective: e.target.value })}
+                    onChange={(e) =>
+                      setDoctrineDraft({ ...doctrineDraft, macroObjective: e.target.value })
+                    }
                   >
-                    {MACRO_OBJECTIVES.map((x) => <option key={x} value={x}>{x}</option>)}
+                    {MACRO_OBJECTIVES.map((x) => (
+                      <option key={x} value={x}>
+                        {formatEnumLabel(x)}
+                      </option>
+                    ))}
                   </select>
                 </div>
                 <div>
-                  <Label className="text-[10px] uppercase text-slate-400">Formation Shape</Label>
+                  <Label className={fieldLabelCls}>Formation Shape</Label>
                   <select
-                    className={`${selectCls} mt-1`}
+                    aria-label="Formation shape"
+                    className={selectCls}
                     value={doctrineDraft.formationShape}
-                    onChange={(e) => setDoctrineDraft({ ...doctrineDraft, formationShape: e.target.value })}
+                    onChange={(e) =>
+                      setDoctrineDraft({ ...doctrineDraft, formationShape: e.target.value })
+                    }
                   >
-                    {FORMATION_SHAPES.map((x) => <option key={x} value={x}>{x}</option>)}
+                    {FORMATION_SHAPES.map((x) => (
+                      <option key={x} value={x}>
+                        {formatEnumLabel(x)}
+                      </option>
+                    ))}
                   </select>
                 </div>
                 <div>
-                  <Label className="text-[10px] uppercase text-slate-400">Spacing (px)</Label>
+                  <Label className={fieldLabelCls}>Spacing (px)</Label>
                   <Input
                     type="number"
                     value={doctrineDraft.spacingPx}
                     onChange={(e) =>
-                      setDoctrineDraft({ ...doctrineDraft, spacingPx: parseFloat(e.target.value || '72') || 0 })
+                      setDoctrineDraft({
+                        ...doctrineDraft,
+                        spacingPx: parseFloat(e.target.value || '72') || 0,
+                      })
                     }
-                    className="h-8 text-xs bg-slate-900 mt-1"
+                    className={monoInputCls}
                   />
                 </div>
                 <div>
-                  <Label className="text-[10px] uppercase text-slate-400">Disengage HP % (0..1)</Label>
+                  <Label className={fieldLabelCls}>Disengage HP % (0..1)</Label>
                   <Input
                     type="number"
                     step="0.05"
                     value={doctrineDraft.disengageHpPct}
                     onChange={(e) =>
-                      setDoctrineDraft({ ...doctrineDraft, disengageHpPct: parseFloat(e.target.value || '0') || 0 })
+                      setDoctrineDraft({
+                        ...doctrineDraft,
+                        disengageHpPct: parseFloat(e.target.value || '0') || 0,
+                      })
                     }
-                    className="h-8 text-xs bg-slate-900 mt-1"
+                    className={monoInputCls}
                   />
                 </div>
-                <div className="col-span-2 flex justify-between pt-2">
+                <div className="sm:col-span-2 flex justify-between pt-2 border-t border-slate-800">
                   {doctrineDraft.doctrineId > 0 && !doctrineDraft.isEnsignDefault ? (
                     <Button
                       type="button"
@@ -1695,17 +2237,20 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                         setBusy(true);
                         try {
                           const res = await deleteAdminDoctrine(doctrineDraft.doctrineId);
-                          setCatalog(res.catalog);
+                          applyCatalogUpdate(res.catalog);
                           setDoctrineDraft(emptyDoctrine());
                           setStatusMsg({ kind: 'ok', text: 'Deleted doctrine' });
                         } catch (err) {
-                          setStatusMsg({ kind: 'err', text: err instanceof Error ? err.message : String(err) });
+                          setStatusMsg({
+                            kind: 'err',
+                            text: err instanceof Error ? err.message : String(err),
+                          });
                         } finally {
                           setBusy(false);
                         }
                       }}
                     >
-                      <Trash2 className="size-3.5 mr-1" /> Delete
+                      <Trash2 className="size-3.5 mr-1.5" /> Delete
                     </Button>
                   ) : (
                     <div />
@@ -1718,17 +2263,20 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                       setBusy(true);
                       try {
                         const res = await saveAdminDoctrine(doctrineDraft);
-                        setCatalog(res.catalog);
+                        applyCatalogUpdate(res.catalog);
                         setStatusMsg({ kind: 'ok', text: `Saved doctrine #${res.doctrineId}` });
                       } catch (err) {
-                        setStatusMsg({ kind: 'err', text: err instanceof Error ? err.message : String(err) });
+                        setStatusMsg({
+                          kind: 'err',
+                          text: err instanceof Error ? err.message : String(err),
+                        });
                       } finally {
                         setBusy(false);
                       }
                     }}
-                    className="bg-emerald-500 text-slate-950"
+                    className="h-9 px-4 text-xs font-semibold bg-emerald-500 text-slate-950 hover:bg-emerald-400 cursor-pointer"
                   >
-                    <Save className="size-3.5 mr-1" /> Save Doctrine
+                    <Save className="size-3.5 mr-1.5" /> Save Doctrine
                   </Button>
                 </div>
               </div>
@@ -1736,146 +2284,185 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
           )}
 
           {catalogView === 'skills' && (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 text-xs font-mono">
-              <div className="lg:col-span-5 flex flex-col gap-1.5 max-h-[420px] overflow-y-auto">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+              <div className="lg:col-span-5 flex flex-col gap-2 max-h-[520px] overflow-y-auto pr-1">
                 <Button
                   type="button"
                   size="sm"
                   onClick={() => setSkillDraft(emptySkill())}
-                  className="h-7 text-xs font-mono bg-amber-500 text-slate-950"
+                  className="h-8 text-xs font-semibold bg-amber-500 text-slate-950 hover:bg-amber-400 cursor-pointer"
                 >
-                  <Plus className="size-3 mr-1" /> New Skill
+                  <Plus className="size-3.5 mr-1" /> New Skill
                 </Button>
                 {catalog.skills.map((s) => (
                   <button
                     key={s.skillId}
                     type="button"
                     onClick={() => setSkillDraft({ ...s })}
-                    className={`p-2 rounded border text-left ${
+                    className={`p-3 rounded-md border text-left cursor-pointer transition ${
                       skillDraft.skillId === s.skillId
                         ? 'border-amber-400 bg-amber-500/15'
-                        : 'border-slate-800 bg-slate-900/60'
+                        : 'border-slate-800 bg-slate-900/60 hover:border-slate-600'
                     }`}
                   >
-                    <div className="flex justify-between">
-                      <span className="font-semibold">{s.displayName}</span>
-                      <span className="text-cyan-300">R{s.minRankOrder}+</span>
+                    <div className="flex justify-between gap-2">
+                      <span className="text-sm font-semibold text-slate-100">{s.displayName}</span>
+                      <span className="text-xs font-mono text-cyan-300 shrink-0">
+                        R{s.minRankOrder}+ · {s.cooldownSec}s
+                      </span>
                     </div>
-                    <div className="text-[10px] text-slate-400">
-                      {s.triggerType} → {s.effectType} ({s.scopeType})
+                    <div className="text-xs text-slate-400 mt-0.5">
+                      {formatEnumLabel(s.triggerType)} → {formatEnumLabel(s.effectType)} ({formatEnumLabel(s.scopeType)})
                     </div>
                   </button>
                 ))}
               </div>
-              <div className="lg:col-span-7 rounded border border-slate-700/70 bg-slate-950/60 p-4 grid grid-cols-2 gap-2.5">
+              <div className="lg:col-span-7 rounded-lg border border-slate-800 bg-slate-950/75 p-5 grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <Label className="text-[10px] uppercase text-slate-400">Slug</Label>
+                  <Label className={fieldLabelCls}>Slug</Label>
                   <Input
                     value={skillDraft.slug}
                     onChange={(e) => setSkillDraft({ ...skillDraft, slug: e.target.value })}
-                    className="h-8 text-xs bg-slate-900 mt-1"
+                    className={monoInputCls}
                   />
                 </div>
                 <div>
-                  <Label className="text-[10px] uppercase text-slate-400">Display Name</Label>
+                  <Label className={fieldLabelCls}>Display Name</Label>
                   <Input
                     value={skillDraft.displayName}
                     onChange={(e) => setSkillDraft({ ...skillDraft, displayName: e.target.value })}
-                    className="h-8 text-xs bg-slate-900 mt-1"
+                    className={inputCls}
                   />
                 </div>
                 <div>
-                  <Label className="text-[10px] uppercase text-slate-400">Min Rank Order</Label>
+                  <Label className={fieldLabelCls}>Min Rank Order</Label>
                   <Input
                     type="number"
                     min={1}
                     max={6}
                     value={skillDraft.minRankOrder}
                     onChange={(e) =>
-                      setSkillDraft({ ...skillDraft, minRankOrder: parseInt(e.target.value || '1', 10) || 1 })
+                      setSkillDraft({
+                        ...skillDraft,
+                        minRankOrder: parseInt(e.target.value || '1', 10) || 1,
+                      })
                     }
-                    className="h-8 text-xs bg-slate-900 mt-1"
+                    className={monoInputCls}
                   />
                 </div>
                 <div>
-                  <Label className="text-[10px] uppercase text-slate-400">Trigger Type</Label>
+                  <Label className={fieldLabelCls}>Trigger Type</Label>
                   <select
-                    className={`${selectCls} mt-1`}
+                    aria-label="Skill trigger type"
+                    className={selectCls}
                     value={skillDraft.triggerType}
                     onChange={(e) => setSkillDraft({ ...skillDraft, triggerType: e.target.value })}
                   >
-                    {SKILL_TRIGGERS.map((x) => <option key={x} value={x}>{x}</option>)}
+                    {SKILL_TRIGGERS.map((x) => (
+                      <option key={x} value={x}>
+                        {formatEnumLabel(x)}
+                      </option>
+                    ))}
                   </select>
                 </div>
                 <div>
-                  <Label className="text-[10px] uppercase text-slate-400">Scope Type</Label>
+                  <Label className={fieldLabelCls}>Scope Type</Label>
                   <select
-                    className={`${selectCls} mt-1`}
+                    aria-label="Skill scope type"
+                    className={selectCls}
                     value={skillDraft.scopeType}
                     onChange={(e) => setSkillDraft({ ...skillDraft, scopeType: e.target.value })}
                   >
-                    {SKILL_SCOPES.map((x) => <option key={x} value={x}>{x}</option>)}
+                    {SKILL_SCOPES.map((x) => (
+                      <option key={x} value={x}>
+                        {formatEnumLabel(x)}
+                      </option>
+                    ))}
                   </select>
                 </div>
                 <div>
-                  <Label className="text-[10px] uppercase text-slate-400">Effect Type</Label>
+                  <Label className={fieldLabelCls}>Effect Type</Label>
                   <select
-                    className={`${selectCls} mt-1`}
+                    aria-label="Skill effect type"
+                    className={selectCls}
                     value={skillDraft.effectType}
                     onChange={(e) => setSkillDraft({ ...skillDraft, effectType: e.target.value })}
                   >
-                    {SKILL_EFFECTS.map((x) => <option key={x} value={x}>{x}</option>)}
+                    {SKILL_EFFECTS.map((x) => (
+                      <option key={x} value={x}>
+                        {formatEnumLabel(x)}
+                      </option>
+                    ))}
                   </select>
                 </div>
                 <div>
-                  <Label className="text-[10px] uppercase text-slate-400">Magnitude</Label>
+                  <Label className={fieldLabelCls}>Magnitude</Label>
                   <Input
                     type="number"
                     step="0.05"
                     value={skillDraft.magnitude}
-                    onChange={(e) => setSkillDraft({ ...skillDraft, magnitude: parseFloat(e.target.value || '0') || 0 })}
-                    className="h-8 text-xs bg-slate-900 mt-1"
+                    onChange={(e) =>
+                      setSkillDraft({ ...skillDraft, magnitude: parseFloat(e.target.value || '0') || 0 })
+                    }
+                    className={monoInputCls}
                   />
                 </div>
                 <div>
-                  <Label className="text-[10px] uppercase text-slate-400">Cooldown (sec)</Label>
+                  <Label className={fieldLabelCls}>Cooldown (sec)</Label>
                   <Input
                     type="number"
                     step="0.5"
                     value={skillDraft.cooldownSec}
-                    onChange={(e) => setSkillDraft({ ...skillDraft, cooldownSec: parseFloat(e.target.value || '0') || 0 })}
-                    className="h-8 text-xs bg-slate-900 mt-1"
+                    onChange={(e) =>
+                      setSkillDraft({
+                        ...skillDraft,
+                        cooldownSec: parseFloat(e.target.value || '0') || 0,
+                      })
+                    }
+                    className={monoInputCls}
                   />
                 </div>
                 <div>
-                  <Label className="text-[10px] uppercase text-slate-400">Duration (sec)</Label>
+                  <Label className={fieldLabelCls}>Duration (sec)</Label>
                   <Input
                     type="number"
                     step="0.5"
                     value={skillDraft.durationSec}
-                    onChange={(e) => setSkillDraft({ ...skillDraft, durationSec: parseFloat(e.target.value || '0') || 0 })}
-                    className="h-8 text-xs bg-slate-900 mt-1"
+                    onChange={(e) =>
+                      setSkillDraft({
+                        ...skillDraft,
+                        durationSec: parseFloat(e.target.value || '0') || 0,
+                      })
+                    }
+                    className={monoInputCls}
                   />
                 </div>
                 <div>
-                  <Label className="text-[10px] uppercase text-slate-400">Radius / Threshold %</Label>
-                  <div className="grid grid-cols-2 gap-1 mt-1">
+                  <Label className={fieldLabelCls}>Radius / Threshold %</Label>
+                  <div className="grid grid-cols-2 gap-2">
                     <Input
                       type="number"
                       value={skillDraft.radius}
-                      onChange={(e) => setSkillDraft({ ...skillDraft, radius: parseFloat(e.target.value || '0') || 0 })}
-                      className="h-8 text-xs bg-slate-900"
+                      onChange={(e) =>
+                        setSkillDraft({ ...skillDraft, radius: parseFloat(e.target.value || '0') || 0 })
+                      }
+                      className={monoInputCls}
                     />
                     <Input
                       type="number"
                       step="0.05"
                       value={skillDraft.thresholdPct}
-                      onChange={(e) => setSkillDraft({ ...skillDraft, thresholdPct: parseFloat(e.target.value || '0') || 0 })}
-                      className="h-8 text-xs bg-slate-900"
+                      onChange={(e) =>
+                        setSkillDraft({
+                          ...skillDraft,
+                          thresholdPct: parseFloat(e.target.value || '0') || 0,
+                        })
+                      }
+                      className={monoInputCls}
                     />
                   </div>
                 </div>
-                <div className="col-span-2 flex justify-between pt-2">
+                <div className="sm:col-span-2 flex justify-between pt-2 border-t border-slate-800">
                   {skillDraft.skillId > 0 ? (
                     <Button
                       type="button"
@@ -1886,17 +2473,20 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                         setBusy(true);
                         try {
                           const res = await deleteAdminSkill(skillDraft.skillId);
-                          setCatalog(res.catalog);
+                          applyCatalogUpdate(res.catalog);
                           setSkillDraft(emptySkill());
                           setStatusMsg({ kind: 'ok', text: 'Deleted skill' });
                         } catch (err) {
-                          setStatusMsg({ kind: 'err', text: err instanceof Error ? err.message : String(err) });
+                          setStatusMsg({
+                            kind: 'err',
+                            text: err instanceof Error ? err.message : String(err),
+                          });
                         } finally {
                           setBusy(false);
                         }
                       }}
                     >
-                      <Trash2 className="size-3.5 mr-1" /> Delete
+                      <Trash2 className="size-3.5 mr-1.5" /> Delete
                     </Button>
                   ) : (
                     <div />
@@ -1909,17 +2499,20 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                       setBusy(true);
                       try {
                         const res = await saveAdminSkill(skillDraft);
-                        setCatalog(res.catalog);
+                        applyCatalogUpdate(res.catalog);
                         setStatusMsg({ kind: 'ok', text: `Saved skill #${res.skillId}` });
                       } catch (err) {
-                        setStatusMsg({ kind: 'err', text: err instanceof Error ? err.message : String(err) });
+                        setStatusMsg({
+                          kind: 'err',
+                          text: err instanceof Error ? err.message : String(err),
+                        });
                       } finally {
                         setBusy(false);
                       }
                     }}
-                    className="bg-emerald-500 text-slate-950"
+                    className="h-9 px-4 text-xs font-semibold bg-emerald-500 text-slate-950 hover:bg-emerald-400 cursor-pointer"
                   >
-                    <Save className="size-3.5 mr-1" /> Save Skill
+                    <Save className="size-3.5 mr-1.5" /> Save Skill
                   </Button>
                 </div>
               </div>
@@ -1927,132 +2520,163 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
           )}
 
           {catalogView === 'perks' && (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 text-xs font-mono">
-              <div className="lg:col-span-5 flex flex-col gap-1.5 max-h-[420px] overflow-y-auto">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+              <div className="lg:col-span-5 flex flex-col gap-2 max-h-[520px] overflow-y-auto pr-1">
                 <Button
                   type="button"
                   size="sm"
                   onClick={() => setPerkDraft(emptyPerk())}
-                  className="h-7 text-xs font-mono bg-amber-500 text-slate-950"
+                  className="h-8 text-xs font-semibold bg-amber-500 text-slate-950 hover:bg-amber-400 cursor-pointer"
                 >
-                  <Plus className="size-3 mr-1" /> New Perk
+                  <Plus className="size-3.5 mr-1" /> New Perk
                 </Button>
                 {catalog.perks.map((p) => (
                   <button
                     key={p.perkId}
                     type="button"
                     onClick={() => setPerkDraft({ ...p })}
-                    className={`p-2 rounded border text-left ${
+                    className={`p-3 rounded-md border text-left cursor-pointer transition ${
                       perkDraft.perkId === p.perkId
                         ? 'border-amber-400 bg-amber-500/15'
-                        : 'border-slate-800 bg-slate-900/60'
+                        : 'border-slate-800 bg-slate-900/60 hover:border-slate-600'
                     }`}
                   >
-                    <div className="flex justify-between">
-                      <span className="font-semibold">{p.displayName}</span>
-                      <span className="text-purple-300">
-                        {p.perkCategory} · R{p.minRankOrder}+
+                    <div className="flex justify-between gap-2">
+                      <span className="text-sm font-semibold text-slate-100">{p.displayName}</span>
+                      <span className="text-xs font-mono text-purple-300 shrink-0">
+                        {formatEnumLabel(p.perkCategory)} · R{p.minRankOrder}+
                       </span>
                     </div>
-                    <div className="text-[10px] text-slate-400">
+                    <div className="text-xs font-mono text-slate-400 mt-0.5">
                       {p.statKey}: {p.modifierValue} ({p.scopeType})
                     </div>
                   </button>
                 ))}
               </div>
-              <div className="lg:col-span-7 rounded border border-slate-700/70 bg-slate-950/60 p-4 grid grid-cols-2 gap-2.5">
+              <div className="lg:col-span-7 rounded-lg border border-slate-800 bg-slate-950/75 p-5 grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <Label className="text-[10px] uppercase text-slate-400">Slug</Label>
+                  <Label className={fieldLabelCls}>Slug</Label>
                   <Input
                     value={perkDraft.slug}
                     onChange={(e) => setPerkDraft({ ...perkDraft, slug: e.target.value })}
-                    className="h-8 text-xs bg-slate-900 mt-1"
+                    className={monoInputCls}
                   />
                 </div>
                 <div>
-                  <Label className="text-[10px] uppercase text-slate-400">Display Name</Label>
+                  <Label className={fieldLabelCls}>Display Name</Label>
                   <Input
                     value={perkDraft.displayName}
                     onChange={(e) => setPerkDraft({ ...perkDraft, displayName: e.target.value })}
-                    className="h-8 text-xs bg-slate-900 mt-1"
+                    className={inputCls}
                   />
                 </div>
                 <div>
-                  <Label className="text-[10px] uppercase text-slate-400">Category</Label>
+                  <Label className={fieldLabelCls}>Category</Label>
                   <select
-                    className={`${selectCls} mt-1`}
+                    aria-label="Perk category"
+                    className={selectCls}
                     value={perkDraft.perkCategory}
                     onChange={(e) =>
-                      setPerkDraft({ ...perkDraft, perkCategory: e.target.value as CatalogPerk['perkCategory'] })
+                      setPerkDraft({
+                        ...perkDraft,
+                        perkCategory: e.target.value as CatalogPerk['perkCategory'],
+                      })
                     }
                   >
-                    {PERK_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+                    {PERK_CATEGORIES.map((c) => (
+                      <option key={c} value={c}>
+                        {formatEnumLabel(c)}
+                      </option>
+                    ))}
                   </select>
                 </div>
                 <div>
-                  <Label className="text-[10px] uppercase text-slate-400">Min Rank Order</Label>
+                  <Label className={fieldLabelCls}>Min Rank Order</Label>
                   <Input
                     type="number"
                     min={1}
                     max={6}
                     value={perkDraft.minRankOrder}
                     onChange={(e) =>
-                      setPerkDraft({ ...perkDraft, minRankOrder: parseInt(e.target.value || '1', 10) || 1 })
+                      setPerkDraft({
+                        ...perkDraft,
+                        minRankOrder: parseInt(e.target.value || '1', 10) || 1,
+                      })
                     }
-                    className="h-8 text-xs bg-slate-900 mt-1"
+                    className={monoInputCls}
                   />
                 </div>
                 <div>
-                  <Label className="text-[10px] uppercase text-slate-400">Scope Type</Label>
+                  <Label className={fieldLabelCls}>Scope Type</Label>
                   <select
-                    className={`${selectCls} mt-1`}
+                    aria-label="Perk scope"
+                    className={selectCls}
                     value={perkDraft.scopeType}
                     onChange={(e) =>
-                      setPerkDraft({ ...perkDraft, scopeType: e.target.value as CatalogPerk['scopeType'] })
+                      setPerkDraft({
+                        ...perkDraft,
+                        scopeType: e.target.value as CatalogPerk['scopeType'],
+                      })
                     }
                   >
-                    {PERK_SCOPES.map((s) => <option key={s} value={s}>{s}</option>)}
+                    {PERK_SCOPES.map((s) => (
+                      <option key={s} value={s}>
+                        {formatEnumLabel(s)}
+                      </option>
+                    ))}
                   </select>
                 </div>
                 <div>
-                  <Label className="text-[10px] uppercase text-slate-400">Stat Key</Label>
+                  <Label className={fieldLabelCls}>Stat Key</Label>
                   <select
-                    className={`${selectCls} mt-1`}
+                    aria-label="Perk stat key"
+                    className={selectCls}
                     value={perkDraft.statKey}
                     onChange={(e) => setPerkDraft({ ...perkDraft, statKey: e.target.value })}
                   >
-                    {PERK_STAT_KEYS.map((k) => <option key={k} value={k}>{k}</option>)}
+                    {PERK_STAT_KEYS.map((k) => (
+                      <option key={k} value={k}>
+                        {k}
+                      </option>
+                    ))}
                   </select>
                 </div>
                 <div>
-                  <Label className="text-[10px] uppercase text-slate-400">Modifier Value</Label>
+                  <Label className={fieldLabelCls}>Modifier Value</Label>
                   <Input
                     type="number"
                     step="0.01"
                     value={perkDraft.modifierValue}
                     onChange={(e) =>
-                      setPerkDraft({ ...perkDraft, modifierValue: parseFloat(e.target.value || '0') || 0 })
+                      setPerkDraft({
+                        ...perkDraft,
+                        modifierValue: parseFloat(e.target.value || '0') || 0,
+                      })
                     }
-                    className="h-8 text-xs bg-slate-900 mt-1"
+                    className={monoInputCls}
                   />
                 </div>
-                <div className="flex flex-col gap-1.5 justify-center">
-                  <label className="flex items-center gap-2">
+                <div className="flex flex-col gap-2.5 justify-center">
+                  <label className="flex items-center gap-2.5 text-sm text-slate-200 cursor-pointer">
                     <Switch
                       checked={perkDraft.requiresPreferredClass}
-                      onCheckedChange={(v) => setPerkDraft({ ...perkDraft, requiresPreferredClass: v })}
+                      onCheckedChange={(v) =>
+                        setPerkDraft({ ...perkDraft, requiresPreferredClass: v })
+                      }
                     />
                     Requires Preferred Hull
                   </label>
-                  <label className="flex items-center gap-2">
+                  <label className="flex items-center gap-2.5 text-sm text-slate-200 cursor-pointer">
                     <Switch
                       checked={perkDraft.requiresFullChain}
-                      onCheckedChange={(v) => setPerkDraft({ ...perkDraft, requiresFullChain: v })}
+                      onCheckedChange={(v) =>
+                        setPerkDraft({ ...perkDraft, requiresFullChain: v })
+                      }
                     />
                     Requires Full 5-Rank Chain
                   </label>
                 </div>
-                <div className="col-span-2 flex justify-between pt-2">
+                <div className="sm:col-span-2 flex justify-between pt-2 border-t border-slate-800">
                   {perkDraft.perkId > 0 ? (
                     <Button
                       type="button"
@@ -2063,17 +2687,20 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                         setBusy(true);
                         try {
                           const res = await deleteAdminPerk(perkDraft.perkId);
-                          setCatalog(res.catalog);
+                          applyCatalogUpdate(res.catalog);
                           setPerkDraft(emptyPerk());
                           setStatusMsg({ kind: 'ok', text: 'Deleted perk' });
                         } catch (err) {
-                          setStatusMsg({ kind: 'err', text: err instanceof Error ? err.message : String(err) });
+                          setStatusMsg({
+                            kind: 'err',
+                            text: err instanceof Error ? err.message : String(err),
+                          });
                         } finally {
                           setBusy(false);
                         }
                       }}
                     >
-                      <Trash2 className="size-3.5 mr-1" /> Delete
+                      <Trash2 className="size-3.5 mr-1.5" /> Delete
                     </Button>
                   ) : (
                     <div />
@@ -2086,17 +2713,20 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                       setBusy(true);
                       try {
                         const res = await saveAdminPerk(perkDraft);
-                        setCatalog(res.catalog);
+                        applyCatalogUpdate(res.catalog);
                         setStatusMsg({ kind: 'ok', text: `Saved perk #${res.perkId}` });
                       } catch (err) {
-                        setStatusMsg({ kind: 'err', text: err instanceof Error ? err.message : String(err) });
+                        setStatusMsg({
+                          kind: 'err',
+                          text: err instanceof Error ? err.message : String(err),
+                        });
                       } finally {
                         setBusy(false);
                       }
                     }}
-                    className="bg-emerald-500 text-slate-950"
+                    className="h-9 px-4 text-xs font-semibold bg-emerald-500 text-slate-950 hover:bg-emerald-400 cursor-pointer"
                   >
-                    <Save className="size-3.5 mr-1" /> Save Perk
+                    <Save className="size-3.5 mr-1.5" /> Save Perk
                   </Button>
                 </div>
               </div>

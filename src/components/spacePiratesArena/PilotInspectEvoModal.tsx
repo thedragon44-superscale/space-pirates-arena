@@ -25,6 +25,8 @@ import {
   openPilotPack,
 } from '../../services/pilotFleetService';
 import { formatUnitClassName } from '../../utils/unitFormatting';
+import { PilotCcgCard } from '../common/PilotCcgCard';
+import { RankSymbolIcon } from '../common/RankSymbolIcon';
 
 export interface PilotInspectEvoModalProps {
   open: boolean;
@@ -67,6 +69,10 @@ export const PilotInspectEvoModal: React.FC<PilotInspectEvoModalProps> = ({
   const ranksBySlug = useMemo(
     () => new Map(catalog.ranks.map((r) => [r.rankSlug, r])),
     [catalog.ranks]
+  );
+  const factionsByKey = useMemo(
+    () => new Map((catalog.factions ?? []).map((f) => [f.nationKey, f])),
+    [catalog.factions]
   );
   const doctrinesById = useMemo(
     () => new Map(catalog.doctrines.map((d) => [d.doctrineId, d])),
@@ -380,9 +386,16 @@ export const PilotInspectEvoModal: React.FC<PilotInspectEvoModalProps> = ({
                         }`}
                       >
                         <div className="flex items-center justify-between gap-1 text-[10px]">
-                          <Badge variant="outline" className="text-[9px] border-amber-500/50 text-amber-300">
-                            {nodeRank?.abbreviation ?? node.rankSlug}
-                          </Badge>
+                          <span className="inline-flex items-center gap-1 text-amber-300 font-semibold">
+                            <RankSymbolIcon
+                              symbolKey={nodeRank?.symbolKey}
+                              rankSlug={node.rankSlug}
+                              primaryColor={nodeRank?.accentColor || undefined}
+                              secondaryColor={nodeRank?.accentColorSecondary || undefined}
+                              size="xs"
+                            />
+                            <span>{nodeRank?.displayName ?? node.rankSlug}</span>
+                          </span>
                           <span className={nodeOwned > 0 ? 'text-emerald-300' : 'text-slate-500'}>
                             x{nodeOwned}
                           </span>
@@ -409,11 +422,25 @@ export const PilotInspectEvoModal: React.FC<PilotInspectEvoModalProps> = ({
               </div>
             </div>
 
-            {/* 3. Inspected Pilot Details + Evolution & Dismantle Actions */}
+            {/* 3. Inspected Pilot Card + Kit Breakdown + Evolution & Dismantle Actions */}
             {pilot && (
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 font-mono text-xs">
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 font-mono text-xs items-start">
+                {/* Full-Scale 2:3 Pilot CCG Card */}
+                <div className="lg:col-span-3 max-w-[240px] mx-auto w-full">
+                  <PilotCcgCard
+                    pilot={pilot}
+                    rank={rank}
+                    faction={factionsByKey.get(pilot.factionSlug)}
+                    doctrinesById={doctrinesById}
+                    skillsById={skillsById}
+                    perksById={perksById}
+                    ownedCount={ownedCount}
+                    slottedLabel={isSlotted ? 'SLOTTED' : null}
+                  />
+                </div>
+
                 {/* Kit Breakdown */}
-                <div className="lg:col-span-7 rounded border border-slate-800 bg-slate-900/50 p-3.5 flex flex-col gap-2.5">
+                <div className="lg:col-span-5 rounded border border-slate-800 bg-slate-900/50 p-3.5 flex flex-col gap-2.5">
                   <div className="flex items-center justify-between gap-2 border-b border-slate-800 pb-2">
                     <div>
                       <div className="text-sm font-bold text-slate-100 flex items-center gap-2">
@@ -504,7 +531,7 @@ export const PilotInspectEvoModal: React.FC<PilotInspectEvoModalProps> = ({
                 </div>
 
                 {/* Evolution + Dismantle Action Cards */}
-                <div className="lg:col-span-5 flex flex-col gap-3">
+                <div className="lg:col-span-4 flex flex-col gap-3">
                   {/* Permanent Evolution */}
                   <div className="rounded border border-amber-500/40 bg-amber-950/15 p-3.5 flex flex-col gap-2">
                     <div className="text-xs uppercase font-bold text-amber-300 flex items-center gap-1.5">

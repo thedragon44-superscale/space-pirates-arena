@@ -17,13 +17,14 @@ type LorePlanet struct {
 
 // LoreNation mirrors a row in PostgreSQL lore_nations (belonging to a LorePlanet).
 type LoreNation struct {
-	NationID    int       `json:"nationId"`
-	PlanetID    int       `json:"planetId"`
-	NationKey   string    `json:"nationKey"`
-	Name        string    `json:"name"`
-	Description string    `json:"description"`
-	AccentColor string    `json:"accentColor"`
-	CreatedAt   time.Time `json:"createdAt"`
+	NationID       int       `json:"nationId"`
+	PlanetID       int       `json:"planetId"`
+	NationKey      string    `json:"nationKey"`
+	Name           string    `json:"name"`
+	Description    string    `json:"description"`
+	AccentColor    string    `json:"accentColor"`
+	SymbolAssetKey string    `json:"symbolAssetKey"`
+	CreatedAt      time.Time `json:"createdAt"`
 }
 
 // LoreNavy mirrors a row in PostgreSQL lore_navies (belonging to a LoreNation).
@@ -43,6 +44,7 @@ type LoreNavalRank struct {
 	RankOrder    int    `json:"rankOrder"`
 	Title        string `json:"title"`
 	Abbreviation string `json:"abbreviation"`
+	SymbolKey    string `json:"symbolKey"`
 }
 
 // AIDeployProfile defines the macro-level squad-only deployment and reactive logic for an AI Naval Commander.

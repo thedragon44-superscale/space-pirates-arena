@@ -1,7 +1,7 @@
 // src/services/pilotAdminService.ts
 import { getApiBaseUrl } from '../config';
 import { getAuthHeaders } from './walletService';
-import type { SPAUnitConfig } from './spaService';
+import type { LoreNation, SPAUnitConfig } from './spaService';
 
 export type PilotBrainLayer = 'base_loop' | 'formation' | 'targeting' | 'tactical' | 'macro';
 export type PilotChainTierGroup = 'ensign' | 'lieutenant' | 'commander' | 'captain' | 'admiral';
@@ -26,6 +26,9 @@ export interface PilotRank {
   canPilotCommandShip: boolean;
   isAdmiralTier: boolean;
   canEvolveInto: boolean;
+  symbolKey?: string;
+  accentColor?: string;
+  accentColorSecondary?: string;
   updatedAt?: string;
 }
 
@@ -102,6 +105,9 @@ export interface PilotProfile {
   commandShipAuxCap: number;
   commandShipAuxUnitClass: string;
   portraitAssetKey: string;
+  backgroundAssetKey?: string;
+  cardFrameColor?: string;
+  cardRailColor?: string;
   commsPackKey: string;
   isStarter: boolean;
   isEnabled: boolean;
@@ -138,6 +144,7 @@ export interface PilotAdminCatalogResponse {
   pilots: PilotProfile[];
   evoEdges: PilotEvoEdge[];
   unitClasses: SPAUnitConfig[];
+  factions?: LoreNation[];
 }
 
 async function handleJson<T>(res: Response): Promise<T> {

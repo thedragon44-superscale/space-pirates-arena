@@ -254,6 +254,38 @@ func FindNarrativeAssetReferences(filePath string) ([]models.NarrativeAssetRefer
 		rows.Close()
 	}
 
+	// 8. spa_pilots (portrait_asset_key or background_asset_key)
+	if rows, err := Conn.Query(`
+		SELECT pilot_id, name
+		FROM spa_pilots
+		WHERE portrait_asset_key = $1 OR background_asset_key = $1
+	`, filePath); err == nil {
+		for rows.Next() {
+			var id int
+			var lbl string
+			if rows.Scan(&id, &lbl) == nil {
+				refs = append(refs, models.NarrativeAssetReference{Table: "spa_pilots", ID: id, Label: lbl})
+			}
+		}
+		rows.Close()
+	}
+
+	// 9. lore_nations (faction symbol_asset_key)
+	if rows, err := Conn.Query(`
+		SELECT nation_id, name
+		FROM lore_nations
+		WHERE symbol_asset_key = $1
+	`, filePath); err == nil {
+		for rows.Next() {
+			var id int
+			var lbl string
+			if rows.Scan(&id, &lbl) == nil {
+				refs = append(refs, models.NarrativeAssetReference{Table: "lore_nations", ID: id, Label: lbl})
+			}
+		}
+		rows.Close()
+	}
+
 	return refs, nil
 }
 
