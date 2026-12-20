@@ -222,6 +222,9 @@ func LoadCampaignCache() error {
 		       enemy_commander_id, pre_cutscene_id, post_cutscene_id,
 		       COALESCE(allowed_unit_class_ids_json, '[]'::jsonb),
 		       COALESCE(reward_unit_class_ids_json, '[]'::jsonb),
+		       COALESCE(reward_pack_slug, ''),
+		       COALESCE(reward_pack_count, 0),
+		       COALESCE(reward_crafting_resources, '{}'::jsonb),
 		       COALESCE(mission_overrides_json, '{}'::jsonb),
 		       created_at, updated_at
 		FROM campaign_missions
@@ -235,11 +238,12 @@ func LoadCampaignCache() error {
 	for mRows.Next() {
 		var m models.CampaignMission
 		var mapID, rsID, cmdID, preID, postID sql.NullInt64
-		var allowedRaw, rewardRaw, overridesRaw []byte
+		var allowedRaw, rewardRaw, craftRaw, overridesRaw []byte
 		if err := mRows.Scan(
 			&m.ID, &m.CampaignID, &m.MissionOrder, &m.Title, &m.BriefingText,
 			&mapID, &rsID, &cmdID, &preID, &postID,
-			&allowedRaw, &rewardRaw, &overridesRaw, &m.CreatedAt, &m.UpdatedAt,
+			&allowedRaw, &rewardRaw, &m.RewardPackSlug, &m.RewardPackCount, &craftRaw,
+			&overridesRaw, &m.CreatedAt, &m.UpdatedAt,
 		); err != nil {
 			return fmt.Errorf("scan campaign_missions: %w", err)
 		}
@@ -267,6 +271,9 @@ func LoadCampaignCache() error {
 		m.RewardUnitClassIDs = make([]string, 0)
 		_ = json.Unmarshal(allowedRaw, &m.AllowedUnitClassIDs)
 		_ = json.Unmarshal(rewardRaw, &m.RewardUnitClassIDs)
+		if len(craftRaw) > 0 {
+			_ = json.Unmarshal(craftRaw, &m.RewardCraftingResources)
+		}
 		if len(overridesRaw) == 0 {
 			overridesRaw = []byte("{}")
 		}
@@ -495,6 +502,20 @@ func RecordMissionVictoryAndGrantUnlocks(
 			return res, scanErr
 		}
 	}
+
+	// Grant DB-configured pilot packs & Tier 1-3 crafting resources on campaign victory
+	if err := GrantCampaignPilotRewardsInTx(
+		tx,
+		playerID,
+		mission.RewardPackSlug,
+		mission.RewardPackCount,
+		mission.RewardCraftingResources,
+	); err != nil {
+		return res, err
+	}
+	res.GrantedPackSlug = mission.RewardPackSlug
+	res.GrantedPackCount = mission.RewardPackCount
+	res.GrantedResources = mission.RewardCraftingResources
 
 	// Collect all currently unlocked classes for player
 	rows, err := tx.Query(`SELECT unit_class_id FROM player_unlocked_classes WHERE player_id = $1 ORDER BY unit_class_id ASC`, playerID)

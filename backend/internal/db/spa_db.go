@@ -35,8 +35,9 @@ type SPAConfigCache struct {
 	AllGameModes      []models.SPAGameMode                   // all game modes including disabled (for Admin)
 	Cosmetics         []models.SPACosmeticItem               // active cosmetic catalog items
 	CosmeticsByWireID map[uint16]models.SPACosmeticItem      // O(1) lookup by FlatBuffers uint16 wire_id
-	CosmeticsBySlug   map[string]models.SPACosmeticItem      // O(1) lookup by slug
+	CosmeticsBySlug   map[string]models.SPACosmeticItem          // O(1) lookup by slug
 	PlayerCosmetics   map[int]*models.SPAPlayerCosmeticsSnapshot // cached player entitlements & loadouts
+	PilotCatalog      models.PilotCatalogSnapshot                // 100% DB-driven pilot ranks, catalogs, pilots & evo trees
 }
 
 var SPACache = &SPAConfigCache{
@@ -48,6 +49,7 @@ var SPACache = &SPAConfigCache{
 	AllAIPresets:      make([]models.SPAAIPreset, 0),
 	GameModes:         models.DefaultSPAGameModes(),
 	AllGameModes:      models.DefaultSPAGameModes(),
+	PilotCatalog:      models.NewEmptyPilotCatalogSnapshot(),
 	Cosmetics:         make([]models.SPACosmeticItem, 0),
 	CosmeticsByWireID: make(map[uint16]models.SPACosmeticItem),
 	CosmeticsBySlug:   make(map[string]models.SPACosmeticItem),
@@ -360,6 +362,11 @@ func LoadSPAConfigCache() error {
 		cosBySlug = make(map[string]models.SPACosmeticItem)
 	}
 
+	pilotCatalog, pilotErr := queryPilotCatalogSnapshot()
+	if pilotErr != nil {
+		return fmt.Errorf("load pilot catalog into SPACache (ensure migration 030 is applied): %w", pilotErr)
+	}
+
 	SPACache.Mu.Lock()
 	SPACache.Loaded = true
 	SPACache.Ruleset = rs
@@ -374,13 +381,15 @@ func LoadSPAConfigCache() error {
 	SPACache.Cosmetics = cosmetics
 	SPACache.CosmeticsByWireID = cosByWire
 	SPACache.CosmeticsBySlug = cosBySlug
+	SPACache.PilotCatalog = pilotCatalog
 	if SPACache.PlayerCosmetics == nil {
 		SPACache.PlayerCosmetics = make(map[int]*models.SPAPlayerCosmeticsSnapshot)
 	}
 	SPACache.Mu.Unlock()
 
-	log.Printf("⚔️ Loaded Space Pirate's Arena config cache: ruleset=%q (%d profiles, %d/%d RES, cap=%d), %d/%d units enabled, %d resources, %d/%d presets, %d cosmetics",
-		rs.Name, len(allRulesets), rs.StartingResource, rs.MaxResourceMeter, rs.MaxActiveUnitsPerSeat, len(units), len(allUnits), len(resources), len(presets), len(allPresets), len(cosmetics))
+	log.Printf("⚔️ Loaded Space Pirate's Arena config cache: ruleset=%q (%d profiles, %d/%d RES, cap=%d), %d/%d units enabled, %d resources, %d/%d presets, %d cosmetics, %d pilot ranks / %d doctrines / %d skills / %d perks / %d pilots",
+		rs.Name, len(allRulesets), rs.StartingResource, rs.MaxResourceMeter, rs.MaxActiveUnitsPerSeat, len(units), len(allUnits), len(resources), len(presets), len(allPresets), len(cosmetics),
+		len(pilotCatalog.RanksOrdered), len(pilotCatalog.DoctrinesByID), len(pilotCatalog.SkillsByID), len(pilotCatalog.PerksByID), len(pilotCatalog.PilotsByID))
 	return nil
 }
 
@@ -408,6 +417,7 @@ func SnapshotSPAConfig() models.SPAConfigSnapshot {
 		for j, sq := range p.Squads {
 			sqCopy := sq
 			sqCopy.Units = append([]string(nil), sq.Units...)
+			sqCopy.PilotIDs = append([]int(nil), sq.PilotIDs...)
 			cp.Squads[j] = sqCopy
 		}
 		cp.Battalions = make([]models.SPABattalionComp, len(p.Battalions))
@@ -425,11 +435,12 @@ func SnapshotSPAConfig() models.SPAConfigSnapshot {
 	}
 
 	return models.SPAConfigSnapshot{
-		Ruleset:   SPACache.Ruleset,
-		Units:     unitsCopy,
-		Resources: resCopy,
-		AIPresets: presetsCopy,
-		GameModes: modesCopy,
+		Ruleset:      SPACache.Ruleset,
+		Units:        unitsCopy,
+		Resources:    resCopy,
+		AIPresets:    presetsCopy,
+		GameModes:    modesCopy,
+		PilotCatalog: models.ClonePilotCatalogSnapshot(SPACache.PilotCatalog),
 	}
 }
 
@@ -785,6 +796,7 @@ func SnapshotSPAAdminConfig() models.SPAConfigSnapshot {
 		for j, sq := range p.Squads {
 			sqCopy := sq
 			sqCopy.Units = append([]string(nil), sq.Units...)
+			sqCopy.PilotIDs = append([]int(nil), sq.PilotIDs...)
 			cp.Squads[j] = sqCopy
 		}
 		cp.Battalions = make([]models.SPABattalionComp, len(p.Battalions))
@@ -802,11 +814,12 @@ func SnapshotSPAAdminConfig() models.SPAConfigSnapshot {
 	}
 
 	return models.SPAConfigSnapshot{
-		Ruleset:   SPACache.Ruleset,
-		Units:     unitsCopy,
-		Resources: resCopy,
-		AIPresets: presetsCopy,
-		GameModes: modesCopy,
+		Ruleset:      SPACache.Ruleset,
+		Units:        unitsCopy,
+		Resources:    resCopy,
+		AIPresets:    presetsCopy,
+		GameModes:    modesCopy,
+		PilotCatalog: models.ClonePilotCatalogSnapshot(SPACache.PilotCatalog),
 	}
 }
 

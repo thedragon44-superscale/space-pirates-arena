@@ -133,9 +133,14 @@ type Unit struct {
 	DoctrineTargetRef   string
 	HealFallbackSquadID int32 // Runtime SquadID currently trailed when healing_loop bound dock is wiped/out of range
 	SlotOffset          int
-	AIState       string
-	AIBehavior    string
-	VisualPreset  string // Strictly aesthetic preset key for Command Bases (zero gameplay impact)
+	AIState             string
+	VisualPreset        string // Strictly aesthetic preset key for Command Bases (zero gameplay impact)
+
+	// Decoupled Chassis Baseline & Allocation-Free Pilot Brain Runtime (60Hz hot path)
+	ChassisBase         UnitChassisBase
+	Brain               PilotBrainRuntime
+	Skills              PilotSkillRuntime
+	OwnerAdmiralPilotID int // >0 for persistent Admiral Command Ship auxiliaries; excluded from standard ship cap
 
 	// Combat
 	Cooldown           int

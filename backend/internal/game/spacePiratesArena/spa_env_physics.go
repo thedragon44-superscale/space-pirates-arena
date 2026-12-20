@@ -48,6 +48,10 @@ func ApplyDamageWithPenetration(u *Unit, sourcePos Vec2, damage float64, shieldP
 	if u == nil || u.IsDestroyed || damage <= 0 {
 		return false, false
 	}
+	if u.Brain.Hydrated {
+		dmgScale := clampFloat(1.0+u.Brain.DamageTakenMult+u.Brain.TempDamageTakenMult, 0.15, 2.5)
+		damage *= dmgScale
+	}
 	u.LastDamagedTick = currentTick
 
 	pen := clampFloat(shieldPenetration, 0, 1)

@@ -1,0 +1,1089 @@
+package db
+
+import (
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"space-pirates-arena-server/internal/models"
+)
+
+// queryPilotCatalogSnapshot loads the entire Pilot System catalog from PostgreSQL.
+// Zero hardcoded fallback values are synthesized here; all rules come strictly from DB rows.
+func queryPilotCatalogSnapshot() (models.PilotCatalogSnapshot, error) {
+	snap := models.NewEmptyPilotCatalogSnapshot()
+	if Conn == nil {
+		return snap, fmt.Errorf("database connection not initialized")
+	}
+
+	// 1. Ranks (ordered ascending by rank_order)
+	rankRows, err := Conn.Query(`
+		SELECT rank_slug, display_name, abbreviation, rank_order, brain_layer, chain_tier_group,
+		       max_per_squad, max_per_battalion, max_per_fleet,
+		       can_pilot_command_ship, is_admiral_tier, can_evolve_into, updated_at
+		  FROM public.spa_pilot_ranks
+		 ORDER BY rank_order ASC
+	`)
+	if err != nil {
+		return snap, fmt.Errorf("query spa_pilot_ranks: %w", err)
+	}
+	defer rankRows.Close()
+
+	for rankRows.Next() {
+		var r models.PilotRank
+		var maxBatt, maxFleet sql.NullInt16
+		if err := rankRows.Scan(
+			&r.RankSlug, &r.DisplayName, &r.Abbreviation, &r.RankOrder, &r.BrainLayer, &r.ChainTierGroup,
+			&r.MaxPerSquad, &maxBatt, &maxFleet,
+			&r.CanPilotCommandShip, &r.IsAdmiralTier, &r.CanEvolveInto, &r.UpdatedAt,
+		); err != nil {
+			return snap, fmt.Errorf("scan spa_pilot_ranks: %w", err)
+		}
+		if maxBatt.Valid {
+			v := maxBatt.Int16
+			r.MaxPerBattalion = &v
+		}
+		if maxFleet.Valid {
+			v := maxFleet.Int16
+			r.MaxPerFleet = &v
+		}
+		snap.RanksBySlug[r.RankSlug] = r
+		snap.RanksOrdered = append(snap.RanksOrdered, r)
+	}
+	if err := rankRows.Err(); err != nil {
+		return snap, fmt.Errorf("iterate spa_pilot_ranks: %w", err)
+	}
+
+	// 2. Doctrines
+	docRows, err := Conn.Query(`
+		SELECT doctrine_id, slug, display_name, description, brain_layer, min_rank_order,
+		       is_ensign_default, aggression, caution, cohesion_weight, disengage_hp_pct,
+		       engagement_range_mult, flank_angle_deg, spacing_px,
+		       target_priority, tactical_maneuver, macro_objective,
+		       formation_shape, formation_placement, extra_params, is_enabled, updated_at
+		  FROM public.spa_catalog_doctrines
+		 ORDER BY min_rank_order ASC, doctrine_id ASC
+	`)
+	if err != nil {
+		return snap, fmt.Errorf("query spa_catalog_doctrines: %w", err)
+	}
+	defer docRows.Close()
+
+	for docRows.Next() {
+		var d models.CatalogDoctrine
+		var extraRaw []byte
+		if err := docRows.Scan(
+			&d.DoctrineID, &d.Slug, &d.DisplayName, &d.Description, &d.BrainLayer, &d.MinRankOrder,
+			&d.IsEnsignDefault, &d.Aggression, &d.Caution, &d.CohesionWeight, &d.DisengageHPPct,
+			&d.EngagementRangeMult, &d.FlankAngleDeg, &d.SpacingPx,
+			&d.TargetPriority, &d.TacticalManeuver, &d.MacroObjective,
+			&d.FormationShape, &d.FormationPlacement, &extraRaw, &d.IsEnabled, &d.UpdatedAt,
+		); err != nil {
+			return snap, fmt.Errorf("scan spa_catalog_doctrines: %w", err)
+		}
+		if len(extraRaw) > 0 {
+			_ = json.Unmarshal(extraRaw, &d.ExtraParams)
+		}
+		snap.DoctrinesByID[d.DoctrineID] = d
+		if d.IsEnsignDefault && d.IsEnabled {
+			snap.EnsignDefaultsByLayer[d.BrainLayer] = d
+		}
+	}
+	if err := docRows.Err(); err != nil {
+		return snap, fmt.Errorf("iterate spa_catalog_doctrines: %w", err)
+	}
+
+	// 3. Skills
+	skillRows, err := Conn.Query(`
+		SELECT skill_id, slug, display_name, description, min_rank_order,
+		       trigger_type, scope_type, effect_type,
+		       threshold_pct, radius, magnitude, duration_sec, cooldown_sec,
+		       is_enabled, updated_at
+		  FROM public.spa_catalog_skills
+		 ORDER BY min_rank_order ASC, skill_id ASC
+	`)
+	if err != nil {
+		return snap, fmt.Errorf("query spa_catalog_skills: %w", err)
+	}
+	defer skillRows.Close()
+
+	for skillRows.Next() {
+		var s models.CatalogSkill
+		if err := skillRows.Scan(
+			&s.SkillID, &s.Slug, &s.DisplayName, &s.Description, &s.MinRankOrder,
+			&s.TriggerType, &s.ScopeType, &s.EffectType,
+			&s.ThresholdPct, &s.Radius, &s.Magnitude, &s.DurationSec, &s.CooldownSec,
+			&s.IsEnabled, &s.UpdatedAt,
+		); err != nil {
+			return snap, fmt.Errorf("scan spa_catalog_skills: %w", err)
+		}
+		snap.SkillsByID[s.SkillID] = s
+	}
+	if err := skillRows.Err(); err != nil {
+		return snap, fmt.Errorf("iterate spa_catalog_skills: %w", err)
+	}
+
+	// 4. Perks
+	perkRows, err := Conn.Query(`
+		SELECT perk_id, slug, display_name, description, min_rank_order,
+		       perk_category, requires_preferred_class, requires_full_chain,
+		       scope_type, stat_key, modifier_value, is_enabled, updated_at
+		  FROM public.spa_catalog_perks
+		 ORDER BY min_rank_order ASC, perk_id ASC
+	`)
+	if err != nil {
+		return snap, fmt.Errorf("query spa_catalog_perks: %w", err)
+	}
+	defer perkRows.Close()
+
+	for perkRows.Next() {
+		var p models.CatalogPerk
+		if err := perkRows.Scan(
+			&p.PerkID, &p.Slug, &p.DisplayName, &p.Description, &p.MinRankOrder,
+			&p.PerkCategory, &p.RequiresPreferredClass, &p.RequiresFullChain,
+			&p.ScopeType, &p.StatKey, &p.ModifierValue, &p.IsEnabled, &p.UpdatedAt,
+		); err != nil {
+			return snap, fmt.Errorf("scan spa_catalog_perks: %w", err)
+		}
+		snap.PerksByID[p.PerkID] = p
+	}
+	if err := perkRows.Err(); err != nil {
+		return snap, fmt.Errorf("iterate spa_catalog_perks: %w", err)
+	}
+
+	// 5. Pilots
+	pilotRows, err := Conn.Query(`
+		SELECT pilot_id, slug, lore_character_group, name, callsign, bio, faction_slug,
+		       rank_slug, preferred_unit_class, formation_placement_pref,
+		       command_ship_aux_cap, command_ship_aux_unit_class,
+		       portrait_asset_key, comms_pack_key, is_starter, is_enabled, updated_at
+		  FROM public.spa_pilots
+		 ORDER BY pilot_id ASC
+	`)
+	if err != nil {
+		return snap, fmt.Errorf("query spa_pilots: %w", err)
+	}
+	defer pilotRows.Close()
+
+	for pilotRows.Next() {
+		var p models.PilotProfile
+		var prefUnit, auxUnit sql.NullString
+		if err := pilotRows.Scan(
+			&p.PilotID, &p.Slug, &p.LoreCharacterGroup, &p.Name, &p.Callsign, &p.Bio, &p.FactionSlug,
+			&p.RankSlug, &prefUnit, &p.FormationPlacementPref,
+			&p.CommandShipAuxCap, &auxUnit,
+			&p.PortraitAssetKey, &p.CommsPackKey, &p.IsStarter, &p.IsEnabled, &p.UpdatedAt,
+		); err != nil {
+			return snap, fmt.Errorf("scan spa_pilots: %w", err)
+		}
+		if prefUnit.Valid {
+			p.PreferredUnitClass = prefUnit.String
+		}
+		if auxUnit.Valid {
+			p.CommandShipAuxUnitClass = auxUnit.String
+		}
+		p.DoctrineIDs = make([]int, 0)
+		p.SkillIDs = make([]int, 0)
+		p.PerkIDs = make([]int, 0)
+		snap.PilotsByID[p.PilotID] = p
+		snap.PilotsBySlug[p.Slug] = p.PilotID
+	}
+	if err := pilotRows.Err(); err != nil {
+		return snap, fmt.Errorf("iterate spa_pilots: %w", err)
+	}
+
+	// 6a. Pilot Kit Doctrines
+	kdRows, err := Conn.Query(`
+		SELECT pilot_id, doctrine_id
+		  FROM public.spa_pilot_kit_doctrines
+		 ORDER BY pilot_id ASC, slot_order ASC, doctrine_id ASC
+	`)
+	if err != nil {
+		return snap, fmt.Errorf("query spa_pilot_kit_doctrines: %w", err)
+	}
+	defer kdRows.Close()
+	for kdRows.Next() {
+		var pilotID, doctrineID int
+		if err := kdRows.Scan(&pilotID, &doctrineID); err != nil {
+			return snap, fmt.Errorf("scan spa_pilot_kit_doctrines: %w", err)
+		}
+		if p, ok := snap.PilotsByID[pilotID]; ok {
+			p.DoctrineIDs = append(p.DoctrineIDs, doctrineID)
+			snap.PilotsByID[pilotID] = p
+		}
+	}
+	if err := kdRows.Err(); err != nil {
+		return snap, fmt.Errorf("iterate spa_pilot_kit_doctrines: %w", err)
+	}
+
+	// 6b. Pilot Kit Skills
+	ksRows, err := Conn.Query(`
+		SELECT pilot_id, skill_id
+		  FROM public.spa_pilot_kit_skills
+		 ORDER BY pilot_id ASC, slot_order ASC, skill_id ASC
+	`)
+	if err != nil {
+		return snap, fmt.Errorf("query spa_pilot_kit_skills: %w", err)
+	}
+	defer ksRows.Close()
+	for ksRows.Next() {
+		var pilotID, skillID int
+		if err := ksRows.Scan(&pilotID, &skillID); err != nil {
+			return snap, fmt.Errorf("scan spa_pilot_kit_skills: %w", err)
+		}
+		if p, ok := snap.PilotsByID[pilotID]; ok {
+			p.SkillIDs = append(p.SkillIDs, skillID)
+			snap.PilotsByID[pilotID] = p
+		}
+	}
+	if err := ksRows.Err(); err != nil {
+		return snap, fmt.Errorf("iterate spa_pilot_kit_skills: %w", err)
+	}
+
+	// 6c. Pilot Kit Perks
+	kpRows, err := Conn.Query(`
+		SELECT pilot_id, perk_id
+		  FROM public.spa_pilot_kit_perks
+		 ORDER BY pilot_id ASC, slot_order ASC, perk_id ASC
+	`)
+	if err != nil {
+		return snap, fmt.Errorf("query spa_pilot_kit_perks: %w", err)
+	}
+	defer kpRows.Close()
+	for kpRows.Next() {
+		var pilotID, perkID int
+		if err := kpRows.Scan(&pilotID, &perkID); err != nil {
+			return snap, fmt.Errorf("scan spa_pilot_kit_perks: %w", err)
+		}
+		if p, ok := snap.PilotsByID[pilotID]; ok {
+			p.PerkIDs = append(p.PerkIDs, perkID)
+			snap.PilotsByID[pilotID] = p
+		}
+	}
+	if err := kpRows.Err(); err != nil {
+		return snap, fmt.Errorf("iterate spa_pilot_kit_perks: %w", err)
+	}
+
+	// 7. Evolution Trees
+	evoRows, err := Conn.Query(`
+		SELECT evo_id, source_pilot_id, target_pilot_id, dupe_cost, resource_costs, updated_at
+		  FROM public.spa_pilot_evo_trees
+		 ORDER BY evo_id ASC
+	`)
+	if err != nil {
+		return snap, fmt.Errorf("query spa_pilot_evo_trees: %w", err)
+	}
+	defer evoRows.Close()
+
+	for evoRows.Next() {
+		var e models.PilotEvoEdge
+		var costsRaw []byte
+		if err := evoRows.Scan(&e.EvoID, &e.SourcePilotID, &e.TargetPilotID, &e.DupeCost, &costsRaw, &e.UpdatedAt); err != nil {
+			return snap, fmt.Errorf("scan spa_pilot_evo_trees: %w", err)
+		}
+		e.ResourceCosts = make(map[string]int)
+		if len(costsRaw) > 0 {
+			_ = json.Unmarshal(costsRaw, &e.ResourceCosts)
+		}
+		snap.EvoEdges = append(snap.EvoEdges, e)
+		snap.EvoBySourceID[e.SourcePilotID] = e
+	}
+	if err := evoRows.Err(); err != nil {
+		return snap, fmt.Errorf("iterate spa_pilot_evo_trees: %w", err)
+	}
+
+	return snap, nil
+}
+
+// SnapshotPilotCatalog returns a deep-copied PilotCatalogSnapshot from SPACache.
+func SnapshotPilotCatalog() models.PilotCatalogSnapshot {
+	SPACache.Mu.RLock()
+	defer SPACache.Mu.RUnlock()
+	return models.ClonePilotCatalogSnapshot(SPACache.PilotCatalog)
+}
+
+// GetPlayerFleetPilots returns the player's 40-slot fleet pilot assignments ordered by battalion/squad/ship.
+func GetPlayerFleetPilots(playerID int) ([]models.PlayerFleetPilotSlot, error) {
+	if Conn == nil {
+		return nil, fmt.Errorf("database connection not initialized")
+	}
+	rows, err := Conn.Query(`
+		SELECT player_id, battalion_index, squad_slot, ship_index, unit_class, pilot_id, updated_at
+		  FROM public.spa_player_fleet_pilots
+		 WHERE player_id = $1
+		 ORDER BY battalion_index ASC, squad_slot ASC, ship_index ASC
+	`, playerID)
+	if err != nil {
+		return nil, fmt.Errorf("query spa_player_fleet_pilots: %w", err)
+	}
+	defer rows.Close()
+
+	out := make([]models.PlayerFleetPilotSlot, 0, 40)
+	for rows.Next() {
+		var slot models.PlayerFleetPilotSlot
+		if err := rows.Scan(
+			&slot.PlayerID, &slot.BattalionIndex, &slot.SquadSlot, &slot.ShipIndex,
+			&slot.UnitClass, &slot.PilotID, &slot.UpdatedAt,
+		); err != nil {
+			return nil, fmt.Errorf("scan spa_player_fleet_pilots: %w", err)
+		}
+		out = append(out, slot)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate spa_player_fleet_pilots: %w", err)
+	}
+	return out, nil
+}
+
+// ReloadPilotCatalogCache refreshes SPACache.PilotCatalog from PostgreSQL after any admin mutation.
+func ReloadPilotCatalogCache() error {
+	snap, err := queryPilotCatalogSnapshot()
+	if err != nil {
+		return err
+	}
+	SPACache.Mu.Lock()
+	SPACache.PilotCatalog = snap
+	SPACache.Mu.Unlock()
+	return nil
+}
+
+// UpsertPilotRank updates an existing rank's DB-driven caps and configuration in spa_pilot_ranks.
+func UpsertPilotRank(r *models.PilotRank) error {
+	if Conn == nil {
+		return fmt.Errorf("database connection not initialized")
+	}
+	slug := strings.TrimSpace(r.RankSlug)
+	if slug == "" || strings.TrimSpace(r.DisplayName) == "" {
+		return fmt.Errorf("rankSlug and displayName are required")
+	}
+	if slug == "grand_admiral" && r.CanEvolveInto {
+		return fmt.Errorf("grand_admiral cannot have canEvolveInto enabled")
+	}
+	var maxBatt, maxFleet interface{}
+	if r.MaxPerBattalion != nil {
+		maxBatt = *r.MaxPerBattalion
+	}
+	if r.MaxPerFleet != nil {
+		maxFleet = *r.MaxPerFleet
+	}
+	_, err := Conn.Exec(`
+		INSERT INTO public.spa_pilot_ranks (
+			rank_slug, display_name, abbreviation, rank_order, brain_layer, chain_tier_group,
+			max_per_squad, max_per_battalion, max_per_fleet,
+			can_pilot_command_ship, is_admiral_tier, can_evolve_into, updated_at
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,NOW())
+		ON CONFLICT (rank_slug) DO UPDATE SET
+			display_name           = EXCLUDED.display_name,
+			abbreviation           = EXCLUDED.abbreviation,
+			rank_order             = EXCLUDED.rank_order,
+			brain_layer            = EXCLUDED.brain_layer,
+			chain_tier_group       = EXCLUDED.chain_tier_group,
+			max_per_squad          = EXCLUDED.max_per_squad,
+			max_per_battalion      = EXCLUDED.max_per_battalion,
+			max_per_fleet          = EXCLUDED.max_per_fleet,
+			can_pilot_command_ship = EXCLUDED.can_pilot_command_ship,
+			is_admiral_tier        = EXCLUDED.is_admiral_tier,
+			can_evolve_into        = EXCLUDED.can_evolve_into,
+			updated_at             = NOW()
+	`, slug, strings.TrimSpace(r.DisplayName), strings.TrimSpace(r.Abbreviation),
+		r.RankOrder, strings.TrimSpace(r.BrainLayer), strings.TrimSpace(r.ChainTierGroup),
+		r.MaxPerSquad, maxBatt, maxFleet,
+		r.CanPilotCommandShip, r.IsAdmiralTier, r.CanEvolveInto)
+	if err != nil {
+		return fmt.Errorf("upsert spa_pilot_ranks: %w", err)
+	}
+	return ReloadPilotCatalogCache()
+}
+
+// UpsertCatalogDoctrine creates or updates a tier-gated doctrine in spa_catalog_doctrines.
+func UpsertCatalogDoctrine(d *models.CatalogDoctrine) (int, error) {
+	if Conn == nil {
+		return 0, fmt.Errorf("database connection not initialized")
+	}
+	d.Slug = strings.TrimSpace(d.Slug)
+	d.DisplayName = strings.TrimSpace(d.DisplayName)
+	if d.Slug == "" || d.DisplayName == "" {
+		return 0, fmt.Errorf("doctrine slug and displayName are required")
+	}
+	extraRaw, err := json.Marshal(d.ExtraParams)
+	if err != nil || d.ExtraParams == nil {
+		extraRaw = []byte("{}")
+	}
+
+	var id int
+	if d.DoctrineID > 0 {
+		err = Conn.QueryRow(`
+			UPDATE public.spa_catalog_doctrines SET
+				slug = $1, display_name = $2, description = $3, brain_layer = $4,
+				min_rank_order = $5, is_ensign_default = $6,
+				aggression = $7, caution = $8, cohesion_weight = $9, disengage_hp_pct = $10,
+				engagement_range_mult = $11, flank_angle_deg = $12, spacing_px = $13,
+				target_priority = $14, tactical_maneuver = $15, macro_objective = $16,
+				formation_shape = $17, formation_placement = $18,
+				extra_params = $19::jsonb, is_enabled = $20, updated_at = NOW()
+			 WHERE doctrine_id = $21
+			 RETURNING doctrine_id
+		`, d.Slug, d.DisplayName, d.Description, d.BrainLayer,
+			d.MinRankOrder, d.IsEnsignDefault,
+			d.Aggression, d.Caution, d.CohesionWeight, d.DisengageHPPct,
+			d.EngagementRangeMult, d.FlankAngleDeg, d.SpacingPx,
+			d.TargetPriority, d.TacticalManeuver, d.MacroObjective,
+			d.FormationShape, d.FormationPlacement,
+			string(extraRaw), d.IsEnabled, d.DoctrineID).Scan(&id)
+	} else {
+		err = Conn.QueryRow(`
+			INSERT INTO public.spa_catalog_doctrines (
+				slug, display_name, description, brain_layer, min_rank_order, is_ensign_default,
+				aggression, caution, cohesion_weight, disengage_hp_pct,
+				engagement_range_mult, flank_angle_deg, spacing_px,
+				target_priority, tactical_maneuver, macro_objective,
+				formation_shape, formation_placement, extra_params, is_enabled, updated_at
+			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19::jsonb,$20,NOW())
+			RETURNING doctrine_id
+		`, d.Slug, d.DisplayName, d.Description, d.BrainLayer, d.MinRankOrder, d.IsEnsignDefault,
+			d.Aggression, d.Caution, d.CohesionWeight, d.DisengageHPPct,
+			d.EngagementRangeMult, d.FlankAngleDeg, d.SpacingPx,
+			d.TargetPriority, d.TacticalManeuver, d.MacroObjective,
+			d.FormationShape, d.FormationPlacement, string(extraRaw), d.IsEnabled).Scan(&id)
+	}
+	if err != nil {
+		return 0, fmt.Errorf("upsert spa_catalog_doctrines: %w", err)
+	}
+	if err := ReloadPilotCatalogCache(); err != nil {
+		return id, err
+	}
+	return id, nil
+}
+
+// DeleteCatalogDoctrine removes a non-default doctrine from spa_catalog_doctrines.
+func DeleteCatalogDoctrine(id int) error {
+	if Conn == nil {
+		return fmt.Errorf("database connection not initialized")
+	}
+	var isDef bool
+	if err := Conn.QueryRow(`SELECT is_ensign_default FROM public.spa_catalog_doctrines WHERE doctrine_id = $1`, id).Scan(&isDef); err != nil {
+		return fmt.Errorf("doctrine not found: %w", err)
+	}
+	if isDef {
+		return fmt.Errorf("cannot delete an is_ensign_default fallback doctrine")
+	}
+	if _, err := Conn.Exec(`DELETE FROM public.spa_catalog_doctrines WHERE doctrine_id = $1`, id); err != nil {
+		return fmt.Errorf("delete spa_catalog_doctrines: %w", err)
+	}
+	return ReloadPilotCatalogCache()
+}
+
+// UpsertCatalogSkill creates or updates a tier-gated skill in spa_catalog_skills.
+func UpsertCatalogSkill(s *models.CatalogSkill) (int, error) {
+	if Conn == nil {
+		return 0, fmt.Errorf("database connection not initialized")
+	}
+	s.Slug = strings.TrimSpace(s.Slug)
+	s.DisplayName = strings.TrimSpace(s.DisplayName)
+	if s.Slug == "" || s.DisplayName == "" {
+		return 0, fmt.Errorf("skill slug and displayName are required")
+	}
+	var id int
+	var err error
+	if s.SkillID > 0 {
+		err = Conn.QueryRow(`
+			UPDATE public.spa_catalog_skills SET
+				slug = $1, display_name = $2, description = $3, min_rank_order = $4,
+				trigger_type = $5, scope_type = $6, effect_type = $7,
+				threshold_pct = $8, radius = $9, magnitude = $10,
+				duration_sec = $11, cooldown_sec = $12, is_enabled = $13, updated_at = NOW()
+			 WHERE skill_id = $14
+			 RETURNING skill_id
+		`, s.Slug, s.DisplayName, s.Description, s.MinRankOrder,
+			s.TriggerType, s.ScopeType, s.EffectType,
+			s.ThresholdPct, s.Radius, s.Magnitude,
+			s.DurationSec, s.CooldownSec, s.IsEnabled, s.SkillID).Scan(&id)
+	} else {
+		err = Conn.QueryRow(`
+			INSERT INTO public.spa_catalog_skills (
+				slug, display_name, description, min_rank_order,
+				trigger_type, scope_type, effect_type,
+				threshold_pct, radius, magnitude, duration_sec, cooldown_sec,
+				is_enabled, updated_at
+			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,NOW())
+			RETURNING skill_id
+		`, s.Slug, s.DisplayName, s.Description, s.MinRankOrder,
+			s.TriggerType, s.ScopeType, s.EffectType,
+			s.ThresholdPct, s.Radius, s.Magnitude, s.DurationSec, s.CooldownSec, s.IsEnabled).Scan(&id)
+	}
+	if err != nil {
+		return 0, fmt.Errorf("upsert spa_catalog_skills: %w", err)
+	}
+	if err := ReloadPilotCatalogCache(); err != nil {
+		return id, err
+	}
+	return id, nil
+}
+
+// DeleteCatalogSkill removes a skill from spa_catalog_skills.
+func DeleteCatalogSkill(id int) error {
+	if Conn == nil {
+		return fmt.Errorf("database connection not initialized")
+	}
+	if _, err := Conn.Exec(`DELETE FROM public.spa_catalog_skills WHERE skill_id = $1`, id); err != nil {
+		return fmt.Errorf("delete spa_catalog_skills: %w", err)
+	}
+	return ReloadPilotCatalogCache()
+}
+
+// UpsertCatalogPerk creates or updates a tier-gated perk in spa_catalog_perks.
+func UpsertCatalogPerk(p *models.CatalogPerk) (int, error) {
+	if Conn == nil {
+		return 0, fmt.Errorf("database connection not initialized")
+	}
+	p.Slug = strings.TrimSpace(p.Slug)
+	p.DisplayName = strings.TrimSpace(p.DisplayName)
+	if p.Slug == "" || p.DisplayName == "" {
+		return 0, fmt.Errorf("perk slug and displayName are required")
+	}
+	var id int
+	var err error
+	if p.PerkID > 0 {
+		err = Conn.QueryRow(`
+			UPDATE public.spa_catalog_perks SET
+				slug = $1, display_name = $2, description = $3, min_rank_order = $4,
+				perk_category = $5, requires_preferred_class = $6, requires_full_chain = $7,
+				scope_type = $8, stat_key = $9, modifier_value = $10,
+				is_enabled = $11, updated_at = NOW()
+			 WHERE perk_id = $12
+			 RETURNING perk_id
+		`, p.Slug, p.DisplayName, p.Description, p.MinRankOrder,
+			p.PerkCategory, p.RequiresPreferredClass, p.RequiresFullChain,
+			p.ScopeType, p.StatKey, p.ModifierValue, p.IsEnabled, p.PerkID).Scan(&id)
+	} else {
+		err = Conn.QueryRow(`
+			INSERT INTO public.spa_catalog_perks (
+				slug, display_name, description, min_rank_order,
+				perk_category, requires_preferred_class, requires_full_chain,
+				scope_type, stat_key, modifier_value, is_enabled, updated_at
+			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,NOW())
+			RETURNING perk_id
+		`, p.Slug, p.DisplayName, p.Description, p.MinRankOrder,
+			p.PerkCategory, p.RequiresPreferredClass, p.RequiresFullChain,
+			p.ScopeType, p.StatKey, p.ModifierValue, p.IsEnabled).Scan(&id)
+	}
+	if err != nil {
+		return 0, fmt.Errorf("upsert spa_catalog_perks: %w", err)
+	}
+	if err := ReloadPilotCatalogCache(); err != nil {
+		return id, err
+	}
+	return id, nil
+}
+
+// DeleteCatalogPerk removes a perk from spa_catalog_perks.
+func DeleteCatalogPerk(id int) error {
+	if Conn == nil {
+		return fmt.Errorf("database connection not initialized")
+	}
+	if _, err := Conn.Exec(`DELETE FROM public.spa_catalog_perks WHERE perk_id = $1`, id); err != nil {
+		return fmt.Errorf("delete spa_catalog_perks: %w", err)
+	}
+	return ReloadPilotCatalogCache()
+}
+
+func upsertPilotWithKitInTx(tx *sql.Tx, p *models.PilotProfile) (int, error) {
+	p.Slug = strings.TrimSpace(p.Slug)
+	p.Name = strings.TrimSpace(p.Name)
+	p.RankSlug = strings.TrimSpace(p.RankSlug)
+	if p.Slug == "" || p.Name == "" || p.RankSlug == "" {
+		return 0, fmt.Errorf("pilot slug, name, and rankSlug are required")
+	}
+	if strings.TrimSpace(p.FactionSlug) == "" {
+		p.FactionSlug = "independent"
+	}
+	if strings.TrimSpace(p.FormationPlacementPref) == "" {
+		p.FormationPlacementPref = "center"
+	}
+
+	var prefUnit, auxUnit interface{}
+	if s := strings.TrimSpace(p.PreferredUnitClass); s != "" {
+		prefUnit = s
+	}
+	if s := strings.TrimSpace(p.CommandShipAuxUnitClass); s != "" {
+		auxUnit = s
+	}
+
+	var pilotID int
+	var err error
+	if p.PilotID > 0 {
+		// Clear kit join rows first before updating pilot row so rank demotion + new kit works atomically
+		if _, err = tx.Exec(`DELETE FROM public.spa_pilot_kit_doctrines WHERE pilot_id = $1`, p.PilotID); err != nil {
+			return 0, fmt.Errorf("clear kit doctrines: %w", err)
+		}
+		if _, err = tx.Exec(`DELETE FROM public.spa_pilot_kit_skills WHERE pilot_id = $1`, p.PilotID); err != nil {
+			return 0, fmt.Errorf("clear kit skills: %w", err)
+		}
+		if _, err = tx.Exec(`DELETE FROM public.spa_pilot_kit_perks WHERE pilot_id = $1`, p.PilotID); err != nil {
+			return 0, fmt.Errorf("clear kit perks: %w", err)
+		}
+		err = tx.QueryRow(`
+			UPDATE public.spa_pilots SET
+				slug = $1, lore_character_group = $2, name = $3, callsign = $4, bio = $5,
+				faction_slug = $6, rank_slug = $7, preferred_unit_class = $8,
+				formation_placement_pref = $9, command_ship_aux_cap = $10,
+				command_ship_aux_unit_class = $11, portrait_asset_key = $12,
+				comms_pack_key = $13, is_starter = $14, is_enabled = $15, updated_at = NOW()
+			 WHERE pilot_id = $16
+			 RETURNING pilot_id
+		`, p.Slug, strings.TrimSpace(p.LoreCharacterGroup), p.Name, strings.TrimSpace(p.Callsign), p.Bio,
+			strings.TrimSpace(p.FactionSlug), p.RankSlug, prefUnit,
+			strings.TrimSpace(p.FormationPlacementPref), p.CommandShipAuxCap,
+			auxUnit, strings.TrimSpace(p.PortraitAssetKey),
+			strings.TrimSpace(p.CommsPackKey), p.IsStarter, p.IsEnabled, p.PilotID).Scan(&pilotID)
+	} else {
+		err = tx.QueryRow(`
+			INSERT INTO public.spa_pilots (
+				slug, lore_character_group, name, callsign, bio, faction_slug,
+				rank_slug, preferred_unit_class, formation_placement_pref,
+				command_ship_aux_cap, command_ship_aux_unit_class,
+				portrait_asset_key, comms_pack_key, is_starter, is_enabled, updated_at
+			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,NOW())
+			RETURNING pilot_id
+		`, p.Slug, strings.TrimSpace(p.LoreCharacterGroup), p.Name, strings.TrimSpace(p.Callsign), p.Bio,
+			strings.TrimSpace(p.FactionSlug), p.RankSlug, prefUnit,
+			strings.TrimSpace(p.FormationPlacementPref), p.CommandShipAuxCap,
+			auxUnit, strings.TrimSpace(p.PortraitAssetKey),
+			strings.TrimSpace(p.CommsPackKey), p.IsStarter, p.IsEnabled).Scan(&pilotID)
+	}
+	if err != nil {
+		return 0, fmt.Errorf("upsert spa_pilots (%s): %w", p.Slug, err)
+	}
+
+	// Re-insert ordered kit bindings (DB triggers enforce min_rank_order <= pilot.rank_order)
+	seenDoc := make(map[int]bool, len(p.DoctrineIDs))
+	for i, docID := range p.DoctrineIDs {
+		if docID <= 0 || seenDoc[docID] {
+			continue
+		}
+		seenDoc[docID] = true
+		if _, err := tx.Exec(`
+			INSERT INTO public.spa_pilot_kit_doctrines (pilot_id, doctrine_id, slot_order)
+			VALUES ($1, $2, $3)
+		`, pilotID, docID, i); err != nil {
+			return 0, fmt.Errorf("bind doctrine %d to pilot %s: %w", docID, p.Slug, err)
+		}
+	}
+
+	seenSkill := make(map[int]bool, len(p.SkillIDs))
+	for i, skID := range p.SkillIDs {
+		if skID <= 0 || seenSkill[skID] {
+			continue
+		}
+		seenSkill[skID] = true
+		if _, err := tx.Exec(`
+			INSERT INTO public.spa_pilot_kit_skills (pilot_id, skill_id, slot_order)
+			VALUES ($1, $2, $3)
+		`, pilotID, skID, i); err != nil {
+			return 0, fmt.Errorf("bind skill %d to pilot %s: %w", skID, p.Slug, err)
+		}
+	}
+
+	seenPerk := make(map[int]bool, len(p.PerkIDs))
+	for i, pkID := range p.PerkIDs {
+		if pkID <= 0 || seenPerk[pkID] {
+			continue
+		}
+		seenPerk[pkID] = true
+		if _, err := tx.Exec(`
+			INSERT INTO public.spa_pilot_kit_perks (pilot_id, perk_id, slot_order)
+			VALUES ($1, $2, $3)
+		`, pilotID, pkID, i); err != nil {
+			return 0, fmt.Errorf("bind perk %d to pilot %s: %w", pkID, p.Slug, err)
+		}
+	}
+
+	return pilotID, nil
+}
+
+// UpsertPilotWithKit transactionally saves a pilot definition and all its tier-gated kit bindings.
+func UpsertPilotWithKit(p *models.PilotProfile) (int, error) {
+	if Conn == nil {
+		return 0, fmt.Errorf("database connection not initialized")
+	}
+	tx, err := Conn.Begin()
+	if err != nil {
+		return 0, fmt.Errorf("begin tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	pilotID, err := upsertPilotWithKitInTx(tx, p)
+	if err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, fmt.Errorf("commit pilot tx: %w", err)
+	}
+	if err := ReloadPilotCatalogCache(); err != nil {
+		return pilotID, err
+	}
+	return pilotID, nil
+}
+
+// DeletePilot deletes a pilot by ID (fails cleanly if slotted in a player fleet via FK RESTRICT).
+func DeletePilot(pilotID int) error {
+	if Conn == nil {
+		return fmt.Errorf("database connection not initialized")
+	}
+	if _, err := Conn.Exec(`DELETE FROM public.spa_pilots WHERE pilot_id = $1`, pilotID); err != nil {
+		return fmt.Errorf("delete spa_pilots: %w", err)
+	}
+	return ReloadPilotCatalogCache()
+}
+
+func upsertPilotEvoEdgeInTx(tx *sql.Tx, e *models.PilotEvoEdge) (int, error) {
+	if e.SourcePilotID <= 0 || e.TargetPilotID <= 0 {
+		return 0, fmt.Errorf("sourcePilotId and targetPilotId are required")
+	}
+	if e.SourcePilotID == e.TargetPilotID {
+		return 0, fmt.Errorf("pilot cannot evolve into itself")
+	}
+	if e.DupeCost < 0 {
+		return 0, fmt.Errorf("dupeCost must be >= 0")
+	}
+	costsRaw, err := json.Marshal(e.ResourceCosts)
+	if err != nil || e.ResourceCosts == nil {
+		costsRaw = []byte("{}")
+	}
+
+	var evoID int
+	if e.EvoID > 0 {
+		err = tx.QueryRow(`
+			UPDATE public.spa_pilot_evo_trees SET
+				source_pilot_id = $1, target_pilot_id = $2, dupe_cost = $3,
+				resource_costs = $4::jsonb, updated_at = NOW()
+			 WHERE evo_id = $5
+			 RETURNING evo_id
+		`, e.SourcePilotID, e.TargetPilotID, e.DupeCost, string(costsRaw), e.EvoID).Scan(&evoID)
+	} else {
+		err = tx.QueryRow(`
+			INSERT INTO public.spa_pilot_evo_trees (
+				source_pilot_id, target_pilot_id, dupe_cost, resource_costs, updated_at
+			) VALUES ($1,$2,$3,$4::jsonb,NOW())
+			ON CONFLICT (source_pilot_id) DO UPDATE SET
+				target_pilot_id = EXCLUDED.target_pilot_id,
+				dupe_cost       = EXCLUDED.dupe_cost,
+				resource_costs  = EXCLUDED.resource_costs,
+				updated_at      = NOW()
+			RETURNING evo_id
+		`, e.SourcePilotID, e.TargetPilotID, e.DupeCost, string(costsRaw)).Scan(&evoID)
+	}
+	if err != nil {
+		return 0, fmt.Errorf("upsert spa_pilot_evo_trees: %w", err)
+	}
+	return evoID, nil
+}
+
+// UpsertPilotEvoEdge saves a linear evolution edge (DB trigger blocks grand_admiral & non-upward edges).
+func UpsertPilotEvoEdge(e *models.PilotEvoEdge) (int, error) {
+	if Conn == nil {
+		return 0, fmt.Errorf("database connection not initialized")
+	}
+	tx, err := Conn.Begin()
+	if err != nil {
+		return 0, fmt.Errorf("begin evo tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	evoID, err := upsertPilotEvoEdgeInTx(tx, e)
+	if err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, fmt.Errorf("commit evo tx: %w", err)
+	}
+	if err := ReloadPilotCatalogCache(); err != nil {
+		return evoID, err
+	}
+	return evoID, nil
+}
+
+// DeletePilotEvoEdge removes a linear evolution edge by evo_id.
+func DeletePilotEvoEdge(evoID int) error {
+	if Conn == nil {
+		return fmt.Errorf("database connection not initialized")
+	}
+	if _, err := Conn.Exec(`DELETE FROM public.spa_pilot_evo_trees WHERE evo_id = $1`, evoID); err != nil {
+		return fmt.Errorf("delete spa_pilot_evo_trees: %w", err)
+	}
+	return ReloadPilotCatalogCache()
+}
+
+// PilotBatchEvoInput allows linking either existing pilot IDs or newly created slugs inside one transaction.
+type PilotBatchEvoInput struct {
+	EvoID         int            `json:"evoId,omitempty"`
+	SourcePilotID int            `json:"sourcePilotId,omitempty"`
+	TargetPilotID int            `json:"targetPilotId,omitempty"`
+	SourceSlug    string         `json:"sourceSlug,omitempty"`
+	TargetSlug    string         `json:"targetSlug,omitempty"`
+	DupeCost      int            `json:"dupeCost"`
+	ResourceCosts map[string]int `json:"resourceCosts"`
+}
+
+// SavePilotBatchTx creates/updates an entire set of pilots (e.g., a 5-rank squad) and their
+// linear evolution tree inside a single atomic PostgreSQL transaction.
+func SavePilotBatchTx(pilots []models.PilotProfile, evoEdges []PilotBatchEvoInput) ([]int, []int, error) {
+	if Conn == nil {
+		return nil, nil, fmt.Errorf("database connection not initialized")
+	}
+	tx, err := Conn.Begin()
+	if err != nil {
+		return nil, nil, fmt.Errorf("begin batch tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	slugToID := make(map[string]int, len(pilots))
+	pilotIDs := make([]int, 0, len(pilots))
+	for i := range pilots {
+		p := pilots[i]
+		id, err := upsertPilotWithKitInTx(tx, &p)
+		if err != nil {
+			return nil, nil, err
+		}
+		pilotIDs = append(pilotIDs, id)
+		slugToID[p.Slug] = id
+	}
+
+	resolveSlug := func(slug string) (int, error) {
+		slug = strings.TrimSpace(slug)
+		if id, ok := slugToID[slug]; ok {
+			return id, nil
+		}
+		var id int
+		if err := tx.QueryRow(`SELECT pilot_id FROM public.spa_pilots WHERE slug = $1`, slug).Scan(&id); err != nil {
+			return 0, fmt.Errorf("unknown pilot slug %q: %w", slug, err)
+		}
+		return id, nil
+	}
+
+	evoIDs := make([]int, 0, len(evoEdges))
+	for _, edgeIn := range evoEdges {
+		srcID := edgeIn.SourcePilotID
+		tgtID := edgeIn.TargetPilotID
+		if srcID <= 0 && strings.TrimSpace(edgeIn.SourceSlug) != "" {
+			if srcID, err = resolveSlug(edgeIn.SourceSlug); err != nil {
+				return nil, nil, err
+			}
+		}
+		if tgtID <= 0 && strings.TrimSpace(edgeIn.TargetSlug) != "" {
+			if tgtID, err = resolveSlug(edgeIn.TargetSlug); err != nil {
+				return nil, nil, err
+			}
+		}
+		edge := models.PilotEvoEdge{
+			EvoID:         edgeIn.EvoID,
+			SourcePilotID: srcID,
+			TargetPilotID: tgtID,
+			DupeCost:      edgeIn.DupeCost,
+			ResourceCosts: edgeIn.ResourceCosts,
+		}
+		eid, err := upsertPilotEvoEdgeInTx(tx, &edge)
+		if err != nil {
+			return nil, nil, err
+		}
+		evoIDs = append(evoIDs, eid)
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, nil, fmt.Errorf("commit batch tx: %w", err)
+	}
+	if err := ReloadPilotCatalogCache(); err != nil {
+		return pilotIDs, evoIDs, err
+	}
+	return pilotIDs, evoIDs, nil
+}
+
+// ValidatePlayerFleetPilots enforces 100% DB-driven 40-slot fleet composition rules against spa_pilot_ranks:
+//   - Zero duplicate pilot_ids across all 40 slots (2 battalions x 4 squads x 5 ships)
+//   - Exact per-squad, per-battalion, and per-fleet caps from spa_pilot_ranks
+//   - Shared Admiral-tier caps (1/squad, 1/battalion, 2/fleet, max 1 grand_admiral/fleet)
+//   - Command Ship hulls strictly locked to ranks with can_pilot_command_ship = true
+//   - Base hulls and disabled/unknown pilots rejected
+func ValidatePlayerFleetPilots(
+	slots []models.PlayerFleetPilotSlot,
+	cat models.PilotCatalogSnapshot,
+	units map[string]models.SPAUnitConfig,
+) error {
+	if len(slots) > 40 {
+		return fmt.Errorf("fleet cannot exceed 40 pilot slots (got %d)", len(slots))
+	}
+
+	type posKey struct {
+		b int16
+		q int16
+		s int16
+	}
+	type squadRankKey struct {
+		b    int16
+		q    int16
+		rank string
+	}
+	type battRankKey struct {
+		b    int16
+		rank string
+	}
+	type squadKey struct {
+		b int16
+		q int16
+	}
+
+	seenPos := make(map[posKey]bool, len(slots))
+	seenPilot := make(map[int]posKey, len(slots))
+	squadRankCnt := make(map[squadRankKey]int)
+	battRankCnt := make(map[battRankKey]int)
+	fleetRankCnt := make(map[string]int)
+	admSquadCnt := make(map[squadKey]int)
+	admBattCnt := make(map[int16]int)
+	admFleetCnt := 0
+
+	// Compute shared Admiral-tier caps dynamically from spa_pilot_ranks (zero hardcoded constants)
+	var admSquadCap, admBattCap, admFleetCap int16
+	for _, r := range cat.RanksOrdered {
+		if !r.IsAdmiralTier {
+			continue
+		}
+		if r.MaxPerSquad > admSquadCap {
+			admSquadCap = r.MaxPerSquad
+		}
+		if r.MaxPerBattalion != nil && *r.MaxPerBattalion > admBattCap {
+			admBattCap = *r.MaxPerBattalion
+		}
+		if r.MaxPerFleet != nil && *r.MaxPerFleet > admFleetCap {
+			admFleetCap = *r.MaxPerFleet
+		}
+	}
+
+	for _, slot := range slots {
+		if slot.BattalionIndex < 1 || slot.BattalionIndex > 2 {
+			return fmt.Errorf("invalid battalionIndex %d (must be 1..2)", slot.BattalionIndex)
+		}
+		if slot.SquadSlot < 1 || slot.SquadSlot > 4 {
+			return fmt.Errorf("invalid squadSlot %d (must be 1..4)", slot.SquadSlot)
+		}
+		if slot.ShipIndex < 0 || slot.ShipIndex > 4 {
+			return fmt.Errorf("invalid shipIndex %d (must be 0..4)", slot.ShipIndex)
+		}
+
+		pk := posKey{b: slot.BattalionIndex, q: slot.SquadSlot, s: slot.ShipIndex}
+		if seenPos[pk] {
+			return fmt.Errorf("duplicate fleet position battalion=%d squad=%d ship=%d", pk.b, pk.q, pk.s)
+		}
+		seenPos[pk] = true
+
+		if prev, dup := seenPilot[slot.PilotID]; dup {
+			return fmt.Errorf("duplicate pilot_id %d in fleet (already slotted at B%d-S%d-Ship%d)",
+				slot.PilotID, prev.b, prev.q, prev.s+1)
+		}
+		seenPilot[slot.PilotID] = pk
+
+		unitCfg, ok := units[slot.UnitClass]
+		if !ok || !unitCfg.IsEnabled {
+			return fmt.Errorf("invalid or disabled unit_class %q at B%d-S%d-Ship%d",
+				slot.UnitClass, pk.b, pk.q, pk.s+1)
+		}
+		if unitCfg.IsBase {
+			return fmt.Errorf("base hull %q cannot be slotted into a player fleet", slot.UnitClass)
+		}
+
+		pilot, ok := cat.PilotsByID[slot.PilotID]
+		if !ok || !pilot.IsEnabled {
+			return fmt.Errorf("unknown or disabled pilot_id %d at B%d-S%d-Ship%d",
+				slot.PilotID, pk.b, pk.q, pk.s+1)
+		}
+		rank, ok := cat.RanksBySlug[pilot.RankSlug]
+		if !ok {
+			return fmt.Errorf("pilot %d references unknown rank %q", pilot.PilotID, pilot.RankSlug)
+		}
+
+		if unitCfg.IsCommandShip && !rank.CanPilotCommandShip {
+			return fmt.Errorf("Command Ship %q at B%d-S%d-Ship%d requires an Admiral-tier pilot (got %s)",
+				slot.UnitClass, pk.b, pk.q, pk.s+1, rank.DisplayName)
+		}
+
+		srk := squadRankKey{b: pk.b, q: pk.q, rank: rank.RankSlug}
+		squadRankCnt[srk]++
+		if squadRankCnt[srk] > int(rank.MaxPerSquad) {
+			return fmt.Errorf("squad cap exceeded for %s in Battalion %d Squad %d (max %d)",
+				rank.DisplayName, pk.b, pk.q, rank.MaxPerSquad)
+		}
+
+		brk := battRankKey{b: pk.b, rank: rank.RankSlug}
+		battRankCnt[brk]++
+		if rank.MaxPerBattalion != nil && battRankCnt[brk] > int(*rank.MaxPerBattalion) {
+			return fmt.Errorf("battalion cap exceeded for %s in Battalion %d (max %d)",
+				rank.DisplayName, pk.b, *rank.MaxPerBattalion)
+		}
+
+		fleetRankCnt[rank.RankSlug]++
+		if rank.MaxPerFleet != nil && fleetRankCnt[rank.RankSlug] > int(*rank.MaxPerFleet) {
+			return fmt.Errorf("fleet cap exceeded for %s (max %d)", rank.DisplayName, *rank.MaxPerFleet)
+		}
+
+		if rank.IsAdmiralTier {
+			sk := squadKey{b: pk.b, q: pk.q}
+			admSquadCnt[sk]++
+			if admSquadCap > 0 && admSquadCnt[sk] > int(admSquadCap) {
+				return fmt.Errorf("Admiral-tier squad cap exceeded in Battalion %d Squad %d (max %d)",
+					pk.b, pk.q, admSquadCap)
+			}
+			admBattCnt[pk.b]++
+			if admBattCap > 0 && admBattCnt[pk.b] > int(admBattCap) {
+				return fmt.Errorf("Admiral-tier battalion cap exceeded in Battalion %d (max %d)",
+					pk.b, admBattCap)
+			}
+			admFleetCnt++
+			if admFleetCap > 0 && admFleetCnt > int(admFleetCap) {
+				return fmt.Errorf("Admiral-tier fleet cap exceeded (max %d)", admFleetCap)
+			}
+		}
+	}
+
+	return nil
+}
+
+// SavePlayerFleetPilotsTx validates and atomically replaces a player's 40-slot fleet pilot roster.
+func SavePlayerFleetPilotsTx(playerID int, slots []models.PlayerFleetPilotSlot) error {
+	if Conn == nil {
+		return fmt.Errorf("database connection not initialized")
+	}
+	if playerID <= 0 {
+		return fmt.Errorf("invalid playerId")
+	}
+
+	snap := SnapshotSPAConfig()
+	if err := ValidatePlayerFleetPilots(slots, snap.PilotCatalog, snap.Units); err != nil {
+		return err
+	}
+
+	tx, err := Conn.Begin()
+	if err != nil {
+		return fmt.Errorf("begin fleet pilots tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if _, err := tx.Exec(`DELETE FROM public.spa_player_fleet_pilots WHERE player_id = $1`, playerID); err != nil {
+		return fmt.Errorf("clear player fleet pilots: %w", err)
+	}
+
+	for _, s := range slots {
+		if _, err := tx.Exec(`
+			INSERT INTO public.spa_player_fleet_pilots (
+				player_id, battalion_index, squad_slot, ship_index, unit_class, pilot_id, updated_at
+			) VALUES ($1,$2,$3,$4,$5,$6,NOW())
+		`, playerID, s.BattalionIndex, s.SquadSlot, s.ShipIndex, s.UnitClass, s.PilotID); err != nil {
+			return fmt.Errorf("insert fleet pilot slot B%d-S%d-Ship%d: %w",
+				s.BattalionIndex, s.SquadSlot, s.ShipIndex+1, err)
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit fleet pilots tx: %w", err)
+	}
+	return nil
+}

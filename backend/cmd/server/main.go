@@ -63,6 +63,12 @@ func main() {
 	http.HandleFunc("/api/arena/sp/cosmetics/grant", api.GrantSPACosmeticHandler)
 	http.HandleFunc("/api/arena/sp/bgm-tracks", api.GetPublicBgmTracksHandler)
 	http.HandleFunc("/api/arena/sp/sfx-bank", api.GetPublicSfxBankHandler)
+	http.HandleFunc("/api/arena/sp/pilots/catalog", api.GetPilotCatalogHandler)
+	http.HandleFunc("/api/arena/sp/fleet/pilots", api.PlayerFleetPilotsHandler)
+	http.HandleFunc("/api/arena/sp/pilots/inventory", api.GetPlayerPilotInventoryHandler)
+	http.HandleFunc("/api/arena/sp/pilots/packs/open", api.OpenPilotPackHandler)
+	http.HandleFunc("/api/arena/sp/pilots/dismantle", api.DismantlePilotDuplicatesHandler)
+	http.HandleFunc("/api/arena/sp/pilots/evolve", api.EvolvePilotHandler)
 
 	// --- CAMPAIGN & NARRATIVE RUNTIME ROUTES ---
 
@@ -107,6 +113,14 @@ func main() {
 	http.HandleFunc("/api/admin/arena/sp/lore/navy", api.AdminLoreNavyHandler)
 	http.HandleFunc("/api/admin/arena/sp/lore/rank", api.AdminLoreNavalRankHandler)
 	http.HandleFunc("/api/admin/arena/sp/commanders", api.AdminSPAAICommanderHandler)
+	http.HandleFunc("/api/admin/arena/sp/pilots/catalog", api.AdminPilotCatalogHandler)
+	http.HandleFunc("/api/admin/arena/sp/pilots", api.AdminPilotsHandler)
+	http.HandleFunc("/api/admin/arena/sp/pilots/batch", api.AdminPilotBatchHandler)
+	http.HandleFunc("/api/admin/arena/sp/pilots/ranks", api.AdminPilotRanksHandler)
+	http.HandleFunc("/api/admin/arena/sp/pilots/doctrines", api.AdminPilotDoctrinesHandler)
+	http.HandleFunc("/api/admin/arena/sp/pilots/skills", api.AdminPilotSkillsHandler)
+	http.HandleFunc("/api/admin/arena/sp/pilots/perks", api.AdminPilotPerksHandler)
+	http.HandleFunc("/api/admin/arena/sp/pilots/evo", api.AdminPilotEvoHandler)
 
 	// --- ENVIRONMENT BLUEPRINT & ARENA MAP ROUTES ---
 

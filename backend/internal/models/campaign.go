@@ -116,9 +116,12 @@ type CampaignMission struct {
 	EnemyCommanderID       *int            `json:"enemyCommanderId"`
 	PreCutsceneID          *int            `json:"preCutsceneId"`
 	PostCutsceneID         *int            `json:"postCutsceneId"`
-	AllowedUnitClassIDs    []string        `json:"allowedUnitClassIds"`
-	RewardUnitClassIDs     []string        `json:"rewardUnitClassIds"`
-	MissionOverridesJSON   json.RawMessage `json:"missionOverridesJson"`
+	AllowedUnitClassIDs     []string               `json:"allowedUnitClassIds"`
+	RewardUnitClassIDs      []string               `json:"rewardUnitClassIds"`
+	RewardPackSlug          string                 `json:"rewardPackSlug,omitempty"`
+	RewardPackCount         int                    `json:"rewardPackCount"`
+	RewardCraftingResources CraftingResourceBundle `json:"rewardCraftingResources"`
+	MissionOverridesJSON    json.RawMessage        `json:"missionOverridesJson"`
 	CreatedAt              time.Time       `json:"createdAt,omitempty"`
 	UpdatedAt              time.Time       `json:"updatedAt,omitempty"`
 }
@@ -172,12 +175,15 @@ type MissionBestScore struct {
 
 // CompleteMissionResult is returned when a player clears a campaign mission.
 type CompleteMissionResult struct {
-	MissionID            int              `json:"missionId"`
-	Victory              bool             `json:"victory"`
-	AlreadyCompleted     bool             `json:"alreadyCompleted"`
-	NewlyUnlockedClasses []string         `json:"newlyUnlockedClasses"`
-	AllUnlockedClasses   []string         `json:"allUnlockedClasses"`
-	Score                MissionBestScore `json:"score"`
+	MissionID            int                    `json:"missionId"`
+	Victory              bool                   `json:"victory"`
+	AlreadyCompleted     bool                   `json:"alreadyCompleted"`
+	NewlyUnlockedClasses []string               `json:"newlyUnlockedClasses"`
+	AllUnlockedClasses   []string               `json:"allUnlockedClasses"`
+	GrantedPackSlug      string                 `json:"grantedPackSlug,omitempty"`
+	GrantedPackCount     int                    `json:"grantedPackCount"`
+	GrantedResources     CraftingResourceBundle `json:"grantedResources"`
+	Score                MissionBestScore       `json:"score"`
 }
 
 // CampaignRuntimeSnapshot bundles player-visible campaign definitions, cutscenes, cast, and progress.

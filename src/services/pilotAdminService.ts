@@ -1,0 +1,287 @@
+// src/services/pilotAdminService.ts
+import { getApiBaseUrl } from '../config';
+import { getAuthHeaders } from './walletService';
+import type { SPAUnitConfig } from './spaService';
+
+export type PilotBrainLayer = 'base_loop' | 'formation' | 'targeting' | 'tactical' | 'macro';
+export type PilotChainTierGroup = 'ensign' | 'lieutenant' | 'commander' | 'captain' | 'admiral';
+export type PilotFormationPlacement =
+  | 'vanguard'
+  | 'center'
+  | 'rear'
+  | 'flank_left'
+  | 'flank_right'
+  | 'anchor';
+
+export interface PilotRank {
+  rankSlug: string;
+  displayName: string;
+  abbreviation: string;
+  rankOrder: number;
+  brainLayer: PilotBrainLayer;
+  chainTierGroup: PilotChainTierGroup;
+  maxPerSquad: number;
+  maxPerBattalion?: number | null;
+  maxPerFleet?: number | null;
+  canPilotCommandShip: boolean;
+  isAdmiralTier: boolean;
+  canEvolveInto: boolean;
+  updatedAt?: string;
+}
+
+export interface CatalogDoctrine {
+  doctrineId: number;
+  slug: string;
+  displayName: string;
+  description: string;
+  brainLayer: PilotBrainLayer;
+  minRankOrder: number;
+  isEnsignDefault: boolean;
+  aggression: number;
+  caution: number;
+  cohesionWeight: number;
+  disengageHpPct: number;
+  engagementRangeMult: number;
+  flankAngleDeg: number;
+  spacingPx: number;
+  targetPriority: string;
+  tacticalManeuver: string;
+  macroObjective: string;
+  formationShape: string;
+  formationPlacement: PilotFormationPlacement;
+  extraParams?: Record<string, unknown>;
+  isEnabled: boolean;
+  updatedAt?: string;
+}
+
+export interface CatalogSkill {
+  skillId: number;
+  slug: string;
+  displayName: string;
+  description: string;
+  minRankOrder: number;
+  triggerType: string;
+  scopeType: string;
+  effectType: string;
+  thresholdPct: number;
+  radius: number;
+  magnitude: number;
+  durationSec: number;
+  cooldownSec: number;
+  isEnabled: boolean;
+  updatedAt?: string;
+}
+
+export interface CatalogPerk {
+  perkId: number;
+  slug: string;
+  displayName: string;
+  description: string;
+  minRankOrder: number;
+  perkCategory: 'class_affinity' | 'personal_passive' | 'squad_aura' | 'chain_of_command' | 'fleet_perk';
+  requiresPreferredClass: boolean;
+  requiresFullChain: boolean;
+  scopeType: 'self' | 'squad' | 'battalion' | 'fleet' | 'command_auxiliaries';
+  statKey: string;
+  modifierValue: number;
+  isEnabled: boolean;
+  updatedAt?: string;
+}
+
+export interface PilotProfile {
+  pilotId: number;
+  slug: string;
+  loreCharacterGroup: string;
+  name: string;
+  callsign: string;
+  bio: string;
+  factionSlug: string;
+  rankSlug: string;
+  preferredUnitClass: string;
+  formationPlacementPref: PilotFormationPlacement;
+  commandShipAuxCap: number;
+  commandShipAuxUnitClass: string;
+  portraitAssetKey: string;
+  commsPackKey: string;
+  isStarter: boolean;
+  isEnabled: boolean;
+  doctrineIds: number[];
+  skillIds: number[];
+  perkIds: number[];
+  updatedAt?: string;
+}
+
+export interface PilotEvoEdge {
+  evoId: number;
+  sourcePilotId: number;
+  targetPilotId: number;
+  dupeCost: number;
+  resourceCosts: Record<string, number>;
+  updatedAt?: string;
+}
+
+export interface PilotBatchEvoInput {
+  evoId?: number;
+  sourcePilotId?: number;
+  targetPilotId?: number;
+  sourceSlug?: string;
+  targetSlug?: string;
+  dupeCost: number;
+  resourceCosts: Record<string, number>;
+}
+
+export interface PilotAdminCatalogResponse {
+  ranks: PilotRank[];
+  doctrines: CatalogDoctrine[];
+  skills: CatalogSkill[];
+  perks: CatalogPerk[];
+  pilots: PilotProfile[];
+  evoEdges: PilotEvoEdge[];
+  unitClasses: SPAUnitConfig[];
+}
+
+async function handleJson<T>(res: Response): Promise<T> {
+  if (!res.ok) {
+    const txt = (await res.text()).trim();
+    throw new Error(txt || `HTTP ${res.status}`);
+  }
+  return (await res.json()) as T;
+}
+
+const base = () => `${getApiBaseUrl()}/api/admin/arena/sp/pilots`;
+
+export async function fetchAdminPilotCatalog(): Promise<PilotAdminCatalogResponse> {
+  const res = await fetch(`${base()}/catalog`, {
+    method: 'GET',
+    headers: getAuthHeaders(),
+  });
+  return handleJson<PilotAdminCatalogResponse>(res);
+}
+
+export async function saveAdminPilot(
+  pilot: PilotProfile
+): Promise<{ success: boolean; pilotId: number; catalog: PilotAdminCatalogResponse }> {
+  const res = await fetch(base(), {
+    method: pilot.pilotId > 0 ? 'PUT' : 'POST',
+    headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+    body: JSON.stringify(pilot),
+  });
+  return handleJson(res);
+}
+
+export async function deleteAdminPilot(
+  pilotId: number
+): Promise<{ success: boolean; catalog: PilotAdminCatalogResponse }> {
+  const res = await fetch(`${base()}?id=${encodeURIComponent(String(pilotId))}`, {
+    method: 'DELETE',
+    headers: getAuthHeaders(),
+  });
+  return handleJson(res);
+}
+
+export async function saveAdminPilotBatch(
+  pilots: PilotProfile[],
+  evoEdges: PilotBatchEvoInput[]
+): Promise<{ success: boolean; pilotIds: number[]; evoIds: number[]; catalog: PilotAdminCatalogResponse }> {
+  const res = await fetch(`${base()}/batch`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+    body: JSON.stringify({ pilots, evoEdges }),
+  });
+  return handleJson(res);
+}
+
+export async function saveAdminPilotRank(
+  rank: PilotRank
+): Promise<{ success: boolean; catalog: PilotAdminCatalogResponse }> {
+  const res = await fetch(`${base()}/ranks`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+    body: JSON.stringify(rank),
+  });
+  return handleJson(res);
+}
+
+export async function saveAdminDoctrine(
+  doctrine: CatalogDoctrine
+): Promise<{ success: boolean; doctrineId: number; catalog: PilotAdminCatalogResponse }> {
+  const res = await fetch(`${base()}/doctrines`, {
+    method: doctrine.doctrineId > 0 ? 'PUT' : 'POST',
+    headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+    body: JSON.stringify(doctrine),
+  });
+  return handleJson(res);
+}
+
+export async function deleteAdminDoctrine(
+  doctrineId: number
+): Promise<{ success: boolean; catalog: PilotAdminCatalogResponse }> {
+  const res = await fetch(`${base()}/doctrines?id=${encodeURIComponent(String(doctrineId))}`, {
+    method: 'DELETE',
+    headers: getAuthHeaders(),
+  });
+  return handleJson(res);
+}
+
+export async function saveAdminSkill(
+  skill: CatalogSkill
+): Promise<{ success: boolean; skillId: number; catalog: PilotAdminCatalogResponse }> {
+  const res = await fetch(`${base()}/skills`, {
+    method: skill.skillId > 0 ? 'PUT' : 'POST',
+    headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+    body: JSON.stringify(skill),
+  });
+  return handleJson(res);
+}
+
+export async function deleteAdminSkill(
+  skillId: number
+): Promise<{ success: boolean; catalog: PilotAdminCatalogResponse }> {
+  const res = await fetch(`${base()}/skills?id=${encodeURIComponent(String(skillId))}`, {
+    method: 'DELETE',
+    headers: getAuthHeaders(),
+  });
+  return handleJson(res);
+}
+
+export async function saveAdminPerk(
+  perk: CatalogPerk
+): Promise<{ success: boolean; perkId: number; catalog: PilotAdminCatalogResponse }> {
+  const res = await fetch(`${base()}/perks`, {
+    method: perk.perkId > 0 ? 'PUT' : 'POST',
+    headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+    body: JSON.stringify(perk),
+  });
+  return handleJson(res);
+}
+
+export async function deleteAdminPerk(
+  perkId: number
+): Promise<{ success: boolean; catalog: PilotAdminCatalogResponse }> {
+  const res = await fetch(`${base()}/perks?id=${encodeURIComponent(String(perkId))}`, {
+    method: 'DELETE',
+    headers: getAuthHeaders(),
+  });
+  return handleJson(res);
+}
+
+export async function saveAdminEvoEdge(
+  edge: PilotEvoEdge
+): Promise<{ success: boolean; evoId: number; catalog: PilotAdminCatalogResponse }> {
+  const res = await fetch(`${base()}/evo`, {
+    method: edge.evoId > 0 ? 'PUT' : 'POST',
+    headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+    body: JSON.stringify(edge),
+  });
+  return handleJson(res);
+}
+
+export async function deleteAdminEvoEdge(
+  evoId: number
+): Promise<{ success: boolean; catalog: PilotAdminCatalogResponse }> {
+  const res = await fetch(`${base()}/evo?id=${encodeURIComponent(String(evoId))}`, {
+    method: 'DELETE',
+    headers: getAuthHeaders(),
+  });
+  return handleJson(res);
+}

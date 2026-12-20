@@ -435,9 +435,7 @@ func (c *Codec) encodeDeltaState(snap ServerStateSnapshot) []byte {
 			if u.IsStealthed {
 				flags |= CompactUnitFlagIsStealthed
 			}
-			if u.IsSquadLeader {
-				flags |= CompactUnitFlagIsSquadLeader
-			}
+			// Zero Visual Rank Tells: never broadcast officer/leader flags into shared combat snapshots.
 			if u.CarryingStolen {
 				flags |= CompactUnitFlagCarryingStolen
 			}
@@ -751,7 +749,8 @@ func (c *Codec) encodeFullState(snap ServerStateSnapshot) []byte {
 		SpacePiratesArena.SPAUnitAddHullBase(b, float32(u.HullBase))
 		SpacePiratesArena.SPAUnitAddIsFiring(b, u.IsFiring)
 		SpacePiratesArena.SPAUnitAddIsStealthed(b, u.IsStealthed)
-		SpacePiratesArena.SPAUnitAddIsSquadLeader(b, u.IsSquadLeader)
+		// Zero Visual Rank Tells: never broadcast officer/leader flags into shared combat snapshots.
+		SpacePiratesArena.SPAUnitAddIsSquadLeader(b, false)
 		SpacePiratesArena.SPAUnitAddSquadId(b, u.SquadID)
 		SpacePiratesArena.SPAUnitAddBattalionId(b, u.BattalionID)
 		SpacePiratesArena.SPAUnitAddAiState(b, aiStateOff)

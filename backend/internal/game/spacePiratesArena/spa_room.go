@@ -1533,16 +1533,91 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 	}
 }
 
-// resolvePlayerLoadoutWithSaved loads a saved Arena Garage slot (1..5) or falls back to the DB starter preset.
+// resolvePlayerLoadoutWithSaved loads a saved Arena Garage slot (1..5) or falls back to the DB starter preset,
+// and overlays the player's 40-slot spa_player_fleet_pilots roster (strictly outside the 60Hz tick loop).
 func (r *ArenaRoom) resolvePlayerLoadoutWithSaved(playerID int, slot uint8) (models.SPAPlayerLoadout, bool) {
+	var loadout models.SPAPlayerLoadout
+	hasSaved := false
 	if slot >= 1 && slot <= 5 {
 		if l, err := db.GetPlayerSPALoadoutSlot(playerID, int(slot)); err == nil && l != nil && len(l.Squads) > 0 {
-			return *l, true
+			loadout = *l
+			hasSaved = true
 		} else if err != nil {
 			log.Printf("⚠️ Arena[%s] loadout fetch failed for player %d slot %d: %v", r.roomID, playerID, slot, err)
 		}
 	}
-	return db.StarterDefaultLoadout(r.config), false
+	if !hasSaved {
+		loadout = db.StarterDefaultLoadout(r.config)
+	}
+	if playerID > 0 && db.Conn != nil {
+		if fleetSlots, err := db.GetPlayerFleetPilots(playerID); err == nil && len(fleetSlots) > 0 {
+			overlayPlayerFleetPilots(&loadout, fleetSlots)
+			hasSaved = true
+		}
+	}
+	return loadout, hasSaved
+}
+
+// overlayPlayerFleetPilots projects spa_player_fleet_pilots (2 battalions x 4 squads x 5 ships)
+// onto Loadout.Squads (IDs 1..8) so deploySquadLocked hydrates each ship's PilotBrainRuntime.
+func overlayPlayerFleetPilots(loadout *models.SPAPlayerLoadout, slots []models.PlayerFleetPilotSlot) {
+	bySquad := make(map[int][]models.PlayerFleetPilotSlot, 8)
+	for _, s := range slots {
+		sqID := int(s.BattalionIndex-1)*4 + int(s.SquadSlot)
+		if sqID < 1 || sqID > 8 {
+			continue
+		}
+		bySquad[sqID] = append(bySquad[sqID], s)
+	}
+	if len(bySquad) == 0 {
+		return
+	}
+
+	existingByID := make(map[int]*models.SPASquadComp, len(loadout.Squads))
+	for i := range loadout.Squads {
+		existingByID[loadout.Squads[i].ID] = &loadout.Squads[i]
+	}
+
+	for sqID := 1; sqID <= 8; sqID++ {
+		sqSlots, ok := bySquad[sqID]
+		if !ok || len(sqSlots) == 0 {
+			continue
+		}
+		var units [5]string
+		var pilots [5]int
+		maxIdx := -1
+		for _, s := range sqSlots {
+			if s.ShipIndex >= 0 && s.ShipIndex < 5 {
+				units[s.ShipIndex] = s.UnitClass
+				pilots[s.ShipIndex] = s.PilotID
+				if int(s.ShipIndex) > maxIdx {
+					maxIdx = int(s.ShipIndex)
+				}
+			}
+		}
+		compactUnits := make([]string, 0, maxIdx+1)
+		compactPilots := make([]int, 0, maxIdx+1)
+		for i := 0; i <= maxIdx; i++ {
+			if units[i] != "" {
+				compactUnits = append(compactUnits, units[i])
+				compactPilots = append(compactPilots, pilots[i])
+			}
+		}
+		if len(compactUnits) == 0 {
+			continue
+		}
+		if sq, exists := existingByID[sqID]; exists {
+			sq.Units = compactUnits
+			sq.PilotIDs = compactPilots
+		} else {
+			loadout.Squads = append(loadout.Squads, models.SPASquadComp{
+				ID:       sqID,
+				Name:     fmt.Sprintf("Squad %d", sqID),
+				Units:    compactUnits,
+				PilotIDs: compactPilots,
+			})
+		}
+	}
 }
 
 // resolvePlayerLoadout loads a saved Arena Garage slot (1..5) or falls back to the DB starter preset.
@@ -2483,6 +2558,10 @@ func (r *ArenaRoom) countSeatUnits(seatIdx int8) (ships int, harvesters int) {
 		if u == nil || u.IsDestroyed || u.IsBase || u.SeatIndex != seatIdx {
 			continue
 		}
+		// Persistent Admiral Command Ship auxiliaries do not consume the standard 15-ship deployment cap
+		if u.OwnerAdmiralPilotID > 0 {
+			continue
+		}
 		ships++
 		if u.IsHarvester {
 			harvesters++
@@ -2510,8 +2589,10 @@ func (r *ArenaRoom) deployIndividualUnitLocked(seatIdx int8, unitClass string) b
 
 	s.ResourceCurrent -= cfg.ResourceCost
 	s.DeployCooldown = r.config.Ruleset.DeployCooldownTicks
-	doctrine := cfg.AIBehavior
-	r.spawnUnitLocked(seatIdx, unitClass, r.launchPointForClassLocked(seatIdx, 0, 1, unitClass), 0, 0, false, "wedge", doctrine, 0)
+	u := r.spawnUnitLocked(seatIdx, unitClass, r.launchPointForClassLocked(seatIdx, 0, 1, unitClass), 0, 0, false, "", "", 0)
+	if u != nil && len(r.config.PilotCatalog.EnsignDefaultsByLayer) > 0 {
+		HydrateSoloEnsignBrain(u, &r.config.PilotCatalog, 0)
+	}
 	return true
 }
 
@@ -2556,6 +2637,8 @@ func (r *ArenaRoom) deploySquadLocked(seatIdx int8, squadID int) bool {
 	if sq.DoctrineTargetRef != nil {
 		targetRef = *sq.DoctrineTargetRef
 	}
+	spawnedMembers := make([]*Unit, 0, len(sq.Units))
+	hasPilots := false
 	for i, cls := range sq.Units {
 		isLeader := i == leaderIdx
 		offset := 0
@@ -2567,7 +2650,15 @@ func (r *ArenaRoom) deploySquadLocked(seatIdx int8, squadID int) bool {
 		if spawned != nil {
 			spawned.DockID = sq.ID
 			spawned.DoctrineTargetRef = targetRef
+			if i < len(sq.PilotIDs) && sq.PilotIDs[i] > 0 {
+				spawned.Brain.PilotID = sq.PilotIDs[i]
+				hasPilots = true
+			}
+			spawnedMembers = append(spawnedMembers, spawned)
 		}
+	}
+	if hasPilots && len(spawnedMembers) > 0 {
+		HydrateSquadBrain(spawnedMembers, &r.config.PilotCatalog)
 	}
 	return true
 }
@@ -2795,21 +2886,18 @@ func (r *ArenaRoom) spawnUnitLocked(
 	r.nextUnitSeq++
 	r.ensureUnitTypeIndexedLocked(unitClass)
 	cx, cy := r.world.ArenaWidth*0.5, r.world.ArenaHeight*0.5
-	if doctrine == "" {
-		doctrine = cfg.AIBehavior
-	}
 	u := &Unit{
-		SeqID:             uint32(r.nextUnitSeq),
-		ID:                fmt.Sprintf("a%d", r.nextUnitSeq),
-		UnitType:          unitClass,
-		OwnerID:           formatSeatLabel(seatIdx),
-		SeatIndex:         seatIdx,
-		WeightClass:       cfg.WeightClass,
-		UnitSizePx:        cfg.UnitSizePx,
-		IsBase:            cfg.IsBase,
-		UnifiedVitals:     cfg.UnifiedVitals,
-		IsHarvester:       cfg.IsHarvester,
-		IsCommandShip:     cfg.IsCommandShip,
+		SeqID:               uint32(r.nextUnitSeq),
+		ID:                  fmt.Sprintf("a%d", r.nextUnitSeq),
+		UnitType:            unitClass,
+		OwnerID:             formatSeatLabel(seatIdx),
+		SeatIndex:           seatIdx,
+		WeightClass:         cfg.WeightClass,
+		UnitSizePx:          cfg.UnitSizePx,
+		IsBase:              cfg.IsBase,
+		UnifiedVitals:       cfg.UnifiedVitals,
+		IsHarvester:         cfg.IsHarvester,
+		IsCommandShip:       cfg.IsCommandShip,
 		Pos:                 pos,
 		Angle:               math.Atan2(cy-pos.Y, cx-pos.X),
 		ShieldBase:          cfg.ShieldBase,
@@ -2820,16 +2908,15 @@ func (r *ArenaRoom) spawnUnitLocked(
 		MaxHealSupply:       cfg.MaxHealSupply,
 		ExtendedStats:       models.CloneSPAUnitExtendedStats(cfg.ExtendedStats),
 		Speed:               cfg.Speed,
-		TurnRate:          cfg.TurnRate,
-		IsSquadLeader:     isLeader,
-		SquadID:           squadID,
-		BattalionID:       battalionID,
-		Formation:         formation,
-		Doctrine:          doctrine,
-		SlotOffset:        slotOffset,
-		AIState:           "LAUNCH",
-		AIBehavior:        cfg.AIBehavior,
-		MaxCooldown:       cfg.MaxCooldown,
+		TurnRate:            cfg.TurnRate,
+		IsSquadLeader:       isLeader,
+		SquadID:             squadID,
+		BattalionID:         battalionID,
+		Formation:           formation,
+		Doctrine:            doctrine,
+		SlotOffset:          slotOffset,
+		AIState:             "LAUNCH",
+		MaxCooldown:         cfg.MaxCooldown,
 		Cooldown:          rand.Intn(cfg.MaxCooldown + 1),
 		DamagePerShot:     cfg.DamagePerShot,
 		ProjectileSpeed:   cfg.ProjectileSpeed,
@@ -2869,6 +2956,7 @@ func (r *ArenaRoom) spawnUnitLocked(
 		u.Shields = NewUniformVitals(cfg.ShieldBase)
 		u.Hull = NewUniformVitals(cfg.HullBase)
 	}
+	CaptureChassisBase(u)
 	r.units[u.ID] = u
 	if r.phase == SpacePiratesArena.MatchPhaseActive && !u.IsBase && u.WeightClass >= 5 && !r.first5WDeployed {
 		r.first5WDeployed = true
@@ -3041,6 +3129,8 @@ func (r *ArenaRoom) stepActiveLocked(detached map[uint32]bool) {
 	}
 
 	r.stepAICommanders()
+
+	r.StepPilotSkills()
 
 	rules := r.effectiveRulesLocked(r.activeGameModeLocked())
 	aiRuleset := r.config.Ruleset
@@ -3484,7 +3574,14 @@ func (r *ArenaRoom) stepWeaponsLocked() {
 			continue
 		}
 
-		u.Cooldown = u.MaxCooldown
+		cd := u.MaxCooldown
+		if u.Brain.Hydrated && u.Brain.TempFireRateMult > 0 {
+			cd = int(math.Round(float64(cd) / (1.0 + u.Brain.TempFireRateMult)))
+			if cd < 1 {
+				cd = 1
+			}
+		}
+		u.Cooldown = cd
 		if u.AmmoRemaining > 0 {
 			u.AmmoRemaining--
 		}
@@ -3547,7 +3644,7 @@ func (r *ArenaRoom) stepWeaponsLocked() {
 			JustSpawned:       true,
 			Vel:               Vec2{X: math.Cos(launchAngle) * u.ProjectileSpeed, Y: math.Sin(launchAngle) * u.ProjectileSpeed},
 			Life:              life,
-			Damage:            u.DamagePerShot,
+			Damage:            u.DamagePerShot * math.Max(0.1, 1.0+u.Brain.TempDamageMult),
 			ShieldPenetration: u.ExtendedStats.ShieldPenetrationFactor,
 			TargetUnitID:      targetID,
 			TrackingTurnRate:  trackingTurn,
@@ -3710,6 +3807,7 @@ func (r *ArenaRoom) applyBaseRaidDamageLocked(base *Unit, damage float64, attack
 		return
 	}
 	s := &r.seats[base.SeatIndex]
+
 	rules := r.effectiveRulesLocked(r.activeGameModeLocked())
 	threshold := rules.BaseRaidDamagePerDrop
 	dropVal := rules.BaseRaidCargoValue
@@ -3797,12 +3895,19 @@ func (r *ArenaRoom) cleanupDestroyedLocked() {
 	ttl := int(math.Round(r.config.Ruleset.CargoDropTTLSec * TickRateHz))
 	var boxColor string
 	leaderLost := false
+	var affectedPilotSquads map[squadKey]*Unit
 	for id, u := range r.units {
 		if !u.IsDestroyed {
 			continue
 		}
 		if u.IsSquadLeader && u.SquadID > 0 {
 			leaderLost = true
+		}
+		if u.Brain.Hydrated && u.SquadID > 0 && !u.IsBase {
+			if affectedPilotSquads == nil {
+				affectedPilotSquads = make(map[squadKey]*Unit, 4)
+			}
+			affectedPilotSquads[squadKey{seat: u.SeatIndex, squadID: u.SquadID}] = u
 		}
 		if u.IsHarvester && u.CargoHeld > 0 && r.config.Ruleset.CargoDropPct > 0 {
 			dropAmt := int32(math.Round(float64(u.CargoHeld) * r.config.Ruleset.CargoDropPct))
@@ -3842,6 +3947,20 @@ func (r *ArenaRoom) cleanupDestroyedLocked() {
 			}
 		}
 		delete(r.units, id)
+	}
+	if len(affectedPilotSquads) > 0 {
+		for key, deadUnit := range affectedPilotSquads {
+			survivors := make([]*Unit, 0, 5)
+			for _, candidate := range r.units {
+				if candidate != nil && !candidate.IsDestroyed && !candidate.IsBase &&
+					candidate.SeatIndex == key.seat && candidate.SquadID == key.squadID {
+					survivors = append(survivors, candidate)
+				}
+			}
+			if HandlePilotDeathAndSuccession(deadUnit, survivors, &r.config.PilotCatalog) {
+				r.stateDirty = true
+			}
+		}
 	}
 	if leaderLost && promoteOrphanedSquadLeadersMap(r.units) {
 		r.stateDirty = true

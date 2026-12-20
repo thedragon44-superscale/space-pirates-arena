@@ -1,7 +1,9 @@
 // src/components/spacePiratesArena/ArenaDockingCard.tsx
 // Arena Lobby 5-Slot Loadout wrapper around the global FleetDockCard.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, Globe, RotateCcw, Save } from 'lucide-react';
+import { ChevronDown, Globe, RotateCcw, Save, Users } from 'lucide-react';
+import { fetchMyFleetPilots } from '../../services/pilotFleetService';
+import { PilotFleetDockPanel } from './PilotFleetDockPanel';
 import { ENV_OBJECT_TYPE_META } from '../../services/envService';
 import { useNavigationGuard } from '../../config/shellStore';
 import { ALL_SQUAD_IDS } from '../../utils/groupingColors';
@@ -84,6 +86,20 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = React.memo(({
   const [dirtySlots, setDirtySlots] = useState<Set<number>>(() => new Set());
   const [saving, setSaving] = useState<boolean>(false);
   const [statusMsg, setStatusMsg] = useState<FleetDockStatusToast | null>(null);
+  const [pilotRosterOpen, setPilotRosterOpen] = useState<boolean>(false);
+  const [pilotSlottedCount, setPilotSlottedCount] = useState<number>(0);
+
+  useEffect(() => {
+    let active = true;
+    fetchMyFleetPilots()
+      .then((res) => {
+        if (active) setPilotSlottedCount((res.slots ?? []).length);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const dirtySlotsRef = useRef<Set<number>>(new Set());
   const statusTimerRef = useRef<number | null>(null);
@@ -454,6 +470,26 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = React.memo(({
         </Tooltip>
       )}
 
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <ChamferButton
+              type="button"
+              variant="telemetry"
+              size="xs"
+              onClick={() => setPilotRosterOpen(true)}
+              className="h-6 px-2 shrink-0"
+            />
+          }
+        >
+          <Users className="size-3 shrink-0 text-[var(--spa-cyan)]" />
+          <span>Pilots {pilotSlottedCount}/40</span>
+        </TooltipTrigger>
+        <TooltipContent side="top" className="font-mono text-[10px]">
+          Open 40-Pilot Fleet Roster (Battalion I &amp; II, rank caps &amp; 5-layer brain synergy)
+        </TooltipContent>
+      </Tooltip>
+
       {/* Fixed-width Save button — saves all dirty loadouts in one batch */}
       <Tooltip>
         <TooltipTrigger
@@ -481,18 +517,27 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = React.memo(({
   );
 
   return (
-    <FleetDockCard
-      units={config.units}
-      resources={config.resources}
-      activeMapManifest={activeMapManifest}
-      squadCostMultiplier={config.ruleset.squadCostMultiplier}
-      squadsById={squadsById}
-      onUpdateSquad={handleUpdateSquad}
-      headerRight={headerRight}
-      statusToast={statusMsg}
-      onDismissStatus={() => showStatus(null)}
-      resetKey={editSlot}
-    />
+    <>
+      <FleetDockCard
+        units={config.units}
+        resources={config.resources}
+        activeMapManifest={activeMapManifest}
+        squadCostMultiplier={config.ruleset.squadCostMultiplier}
+        squadsById={squadsById}
+        onUpdateSquad={handleUpdateSquad}
+        headerRight={headerRight}
+        statusToast={statusMsg}
+        onDismissStatus={() => showStatus(null)}
+        resetKey={editSlot}
+      />
+      <PilotFleetDockPanel
+        open={pilotRosterOpen}
+        onOpenChange={setPilotRosterOpen}
+        units={config.units}
+        squadsById={squadsById}
+        onSavedCountChange={setPilotSlottedCount}
+      />
+    </>
   );
 });
 ArenaDockingCard.displayName = 'ArenaDockingCard';

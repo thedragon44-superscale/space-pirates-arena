@@ -627,6 +627,7 @@ type SPASquadComp struct {
 	DoctrineTargetRef *string  `json:"doctrineTargetRef,omitempty"`
 	LeaderSlot        int      `json:"leaderSlot"`
 	Units             []string `json:"units"`
+	PilotIDs          []int    `json:"pilotIds,omitempty"`
 }
 
 // IsValidSPASquadFormation is the single backend validation source of truth for tactical squad formations.
@@ -1038,11 +1039,12 @@ func CloneSPAGameMode(m SPAGameMode) SPAGameMode {
 }
 
 type SPAConfigSnapshot struct {
-	Ruleset   SPARuleset               `json:"ruleset"`
-	Units     map[string]SPAUnitConfig `json:"units"`
-	Resources map[string]SPAResource   `json:"resources"`
-	AIPresets []SPAAIPreset            `json:"aiPresets"`
-	GameModes []SPAGameMode            `json:"gameModes"`
+	Ruleset      SPARuleset               `json:"ruleset"`
+	Units        map[string]SPAUnitConfig `json:"units"`
+	Resources    map[string]SPAResource   `json:"resources"`
+	AIPresets    []SPAAIPreset            `json:"aiPresets"`
+	GameModes    []SPAGameMode            `json:"gameModes"`
+	PilotCatalog PilotCatalogSnapshot     `json:"pilotCatalog"`
 }
 
 // SaveSPALoadoutRequest is the JSON payload for POST /api/arena/sp/loadouts/save.

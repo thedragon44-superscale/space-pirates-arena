@@ -57,11 +57,17 @@ func promoteOrphanedSquadLeaders(allUnits []*Unit) bool {
 		if hasLeader[key] || len(members) == 0 {
 			continue
 		}
-		// Pick best replacement leader: combat ship > repair/harvester, highest WeightClass, lowest SlotOffset, lowest SeqID
+		// Pick best replacement leader: highest pilot RankOrder when hydrated, then combat > support, WeightClass, SlotOffset, SeqID
 		bestIdx := 0
 		for i := 1; i < len(members); i++ {
 			cand := members[i]
 			best := members[bestIdx]
+			if cand.Brain.RankOrder != best.Brain.RankOrder {
+				if cand.Brain.RankOrder > best.Brain.RankOrder {
+					bestIdx = i
+				}
+				continue
+			}
 			candCombat := !cand.IsHarvester && !isRepairUnit(cand)
 			bestCombat := !best.IsHarvester && !isRepairUnit(best)
 			if candCombat != bestCombat {
@@ -433,10 +439,10 @@ func resolvePrimaryAnchors(units map[string]*Unit, unitsBySeat *[MaxSeats][]*Uni
 }
 
 func isRepairUnit(u *Unit) bool {
-	if u.IsBase || u.IsHarvester {
+	if u.IsBase || u.IsHarvester || u.IsCommandShip {
 		return false
 	}
-	return u.UnitType == "aegis_repair" || u.AIBehavior == "aegis_repair" || (u.HealRatePerSec > 0 && (u.Doctrine == "aegis_repair" || u.Doctrine == "healing_loop"))
+	return u.HealRatePerSec > 0
 }
 
 // stepUnitShieldRegen applies each unit's own configured ShieldRegenRate after ShieldRegenDelaySec out of combat.
@@ -1888,18 +1894,27 @@ func stepCombatUnitAIWithSquad(
 		return
 	}
 
-	// Pre-configured squads use their saved squad doctrine; individually deployed ships strictly use their unit ai_behavior
-	behavior := u.AIBehavior
-	if u.SquadID > 0 && u.Doctrine != "" {
-		behavior = u.Doctrine
-	} else if u.BattalionID > 0 && u.Doctrine != "" {
-		behavior = u.Doctrine
+	if u.Brain.Hydrated && u.Brain.TempSpeedMult > 0 {
+		effSpeed *= (1.0 + u.Brain.TempSpeedMult)
 	}
 
-	// Retreat morale disengagement: severely damaged combat hulls fall back to friendly base
-	if !u.IsBase && !u.IsHarvester && u.ExtendedStats.RetreatMoraleThreshold > 0 {
+	// Behavior is strictly governed by the hydrated Pilot Brain (or legacy squad doctrine);
+	// unit_class governs physics/weapons only and never dictates AI behavior.
+	behavior := u.Doctrine
+	if u.Brain.Hydrated {
+		behavior = projectBrainToDoctrineKey(u)
+	}
+
+	// Disengagement threshold: governed by Pilot Brain tactical/base disengage_hp_pct (or chassis retreat morale)
+	disengageThreshold := u.ExtendedStats.RetreatMoraleThreshold
+	if u.Brain.Hydrated {
+		if brainDisengage := u.Brain.EffectiveDisengageHPPct(); brainDisengage > disengageThreshold {
+			disengageThreshold = brainDisengage
+		}
+	}
+	if !u.IsBase && !u.IsHarvester && disengageThreshold > 0 {
 		myBase := bases[u.SeatIndex]
-		if myBase != nil && !myBase.IsDestroyed && averageHullRatio(u) <= u.ExtendedStats.RetreatMoraleThreshold {
+		if myBase != nil && !myBase.IsDestroyed && averageHullRatio(u) <= disengageThreshold {
 			distToBase := math.Hypot(myBase.Pos.X-u.Pos.X, myBase.Pos.Y-u.Pos.Y)
 			if distToBase > 160.0 {
 				u.AIState = "RETREAT"
@@ -2936,11 +2951,37 @@ func engageTargetWithLOS(u *Unit, target *Unit, dist float64, effSpeed float64, 
 	}
 
 	kiteFrac := 0.48
-	if u.Doctrine == "standoff_sniper" || (u.SquadID == 0 && u.AIBehavior == "standoff_sniper") {
+	if u.Brain.Hydrated {
+		optRange = math.Min(fireRange, optRange*u.Brain.EffectiveRangeMult())
+		switch u.Brain.TacticalManeuver {
+		case "kite_standoff":
+			kiteFrac = 0.74
+		case "brawl_dive":
+			kiteFrac = 0.22
+		case "disengage_regroup":
+			kiteFrac = 0.62
+		}
+	} else if u.Doctrine == "standoff_sniper" {
 		kiteFrac = 0.72
 	}
 	if dist > optRange {
-		applyDecoupledThrust(u, getCloseCourse(), effSpeed)
+		closeDir := getCloseCourse()
+		if u.Brain.Hydrated && u.Brain.FlankAngleDeg > 0 && dist > optRange*1.05 {
+			flankRad := u.Brain.FlankAngleDeg * math.Pi / 180.0
+			switch u.Brain.TacticalManeuver {
+			case "flank_left":
+				closeDir = steerAroundSolidObstacles(u, toTarget-flankRad*0.5, world)
+			case "flank_right":
+				closeDir = steerAroundSolidObstacles(u, toTarget+flankRad*0.5, world)
+			case "pincer_flank":
+				sign := 1.0
+				if u.SlotOffset%2 == 1 {
+					sign = -1.0
+				}
+				closeDir = steerAroundSolidObstacles(u, toTarget+sign*flankRad*0.5, world)
+			}
+		}
+		applyDecoupledThrust(u, closeDir, effSpeed)
 	} else if dist < optRange*kiteFrac && !target.IsBase {
 		u.AIState = "KITE"
 		retreatCourse := steerAroundSolidObstacles(u, toTarget+math.Pi, world)
@@ -3451,27 +3492,31 @@ func computeFormationSlot(leader, follower *Unit, formation string, slotIdx int)
 	rank := float64((slotIdx + 1) / 2)
 
 	minSep := (UnitHitboxRadius(leader) + UnitHitboxRadius(follower)) * 1.18
+	spacing := minSep
+	if leader.Brain.Hydrated && leader.Brain.FormationSpacingPx > spacing {
+		spacing = leader.Brain.FormationSpacingPx
+	}
 	var localX, localY float64
 	switch formation {
 	case "line":
 		localX = 0
-		localY = side * rank * math.Max(56.0, minSep)
+		localY = side * rank * math.Max(56.0, spacing)
 	case "flank":
-		localX = math.Max(35.0, minSep*0.52)
-		localY = side * rank * math.Max(78.0, minSep*1.12)
-	case "guard":
+		localX = math.Max(35.0, spacing*0.52)
+		localY = side * rank * math.Max(78.0, spacing*1.12)
+	case "guard", "guard_ring":
 		angle := float64(slotIdx) * (2.0 * math.Pi / 5.0)
-		guardR := math.Max(68.0, minSep*1.12)
+		guardR := math.Max(68.0, spacing*1.12)
 		localX = math.Cos(angle) * guardR
 		localY = math.Sin(angle) * guardR
 	case "column":
 		// Single-file line ahead for threading narrow asteroid gaps
-		step := math.Max(56.0, minSep*1.02)
+		step := math.Max(56.0, spacing*1.02)
 		localX = -float64(slotIdx) * step
 		localY = 0
 	case "diamond":
 		// 4-point perimeter: flanks (1,2), forward point (3), rear guard (4)
-		r := math.Max(64.0, minSep*1.12)
+		r := math.Max(64.0, spacing*1.12)
 		switch slotIdx {
 		case 1:
 			localX, localY = 0, r
@@ -3486,17 +3531,17 @@ func computeFormationSlot(leader, follower *Unit, formation string, slotIdx int)
 		}
 	case "echelon_left":
 		// Oblique diagonal stair-step trailing to port (-Y)
-		step := math.Max(48.0, minSep*0.80)
+		step := math.Max(48.0, spacing*0.80)
 		localX = -float64(slotIdx) * step
 		localY = -float64(slotIdx) * step
-	case "echelon_right":
+	case "echelon_right", "echelon":
 		// Oblique diagonal stair-step trailing to starboard (+Y)
-		step := math.Max(48.0, minSep*0.80)
+		step := math.Max(48.0, spacing*0.80)
 		localX = -float64(slotIdx) * step
 		localY = float64(slotIdx) * step
 	case "phalanx":
 		// Staggered double-rank shield wall: leader center-front, 1-2 front wings, 3-4 sheltered rear support
-		s := math.Max(58.0, minSep*1.05)
+		s := math.Max(58.0, spacing*1.05)
 		if slotIdx <= 2 {
 			localX = s * 0.14
 			localY = side * s
@@ -3507,14 +3552,34 @@ func computeFormationSlot(leader, follower *Unit, formation string, slotIdx int)
 	case "crescent":
 		// Concave forward arc converging all weapons toward the frontal bearing
 		arcAngles := [4]float64{0.52, -0.52, 1.04, -1.04}
-		arcR := math.Max(120.0, minSep*2.15) * (1.0 + float64((slotIdx-1)/4)*0.55)
+		arcR := math.Max(120.0, spacing*2.15) * (1.0 + float64((slotIdx-1)/4)*0.55)
 		ang := arcAngles[(slotIdx-1)%4]
 		localX = (1.0 - math.Cos(ang)) * arcR * 1.15
 		localY = math.Sin(ang) * arcR
+	case "skirmish_spread", "none":
+		// Loose degraded Ensign scatter
+		step := math.Max(64.0, spacing*1.15)
+		localX = -rank * step * 0.70
+		localY = side * rank * step
 	default: // wedge
-		step := math.Max(48.0, minSep*0.78)
+		step := math.Max(48.0, spacing*0.78)
 		localX = -rank * step
 		localY = side * rank * step
+	}
+
+	// Apply highest-ranking living officer's FormationPlacementPref so officer positioning
+	// emerges naturally from formation geometry (with zero visual rank tells).
+	if leader.Brain.Hydrated {
+		switch leader.Brain.LeaderPlacementPref {
+		case "rear":
+			localX += spacing * 1.25
+		case "center", "anchor":
+			localX += spacing * 0.45
+		case "flank_left":
+			localY += spacing * 0.75
+		case "flank_right":
+			localY -= spacing * 0.75
+		}
 	}
 
 	heading := leader.Angle
