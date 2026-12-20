@@ -117,8 +117,11 @@ function formatCodecBadge(mimeType?: string, filePath?: string): string {
   return 'FILE';
 }
 
-export const SPAMediaLibraryPanel: React.FC = () => {
-  const [category, setCategory] = useState<NarrativeAssetCategory>('music');
+export interface SPAMediaLibraryPanelProps {
+  category: NarrativeAssetCategory;
+}
+
+export const SPAMediaLibraryPanel: React.FC<SPAMediaLibraryPanelProps> = ({ category }) => {
   const [query, setQuery] = useState<string>('');
   const [assets, setAssets] = useState<NarrativeAsset[]>([]);
   const [loading, setLoading] = useState<boolean>(false);
@@ -309,28 +312,11 @@ export const SPAMediaLibraryPanel: React.FC = () => {
         onEnded={() => stopAudio()}
       />
 
-      {/* Category Switcher + Search + Refresh */}
+      {/* Active Category Header + Search + Upload + Refresh */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] pb-3">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {CATEGORY_TABS.map((tab) => {
-            const active = category === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setCategory(tab.id)}
-                className={cn(
-                  'h-8 px-3 inline-flex items-center gap-1.5 spa-chamfer-sm border text-[11px] font-display font-bold uppercase tracking-wider spa-snap cursor-pointer',
-                  active
-                    ? 'bg-[rgba(0,229,255,0.16)] border-[var(--spa-border-cyan)] text-[var(--spa-cyan)]'
-                    : 'spa-surface-well border-[var(--spa-border-dim)] text-slate-400 hover:text-slate-100 hover:border-[var(--spa-border-bright)]'
-                )}
-              >
-                {tab.icon}
-                <span>{tab.label}</span>
-              </button>
-            );
-          })}
+        <div className="inline-flex items-center gap-2 text-[var(--spa-cyan)] font-display text-xs font-bold uppercase tracking-wider">
+          {activeCategoryMeta.icon}
+          <span>{activeCategoryMeta.label}</span>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 flex-1 justify-end min-w-[240px]">

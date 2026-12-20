@@ -2,16 +2,19 @@
 // Sharp AI Naval Commander Studio & Canon Lore Hierarchy orchestrator.
 // Powered by Base UI primitives + lucide-react + universal `?` Config Help & Search Highlights.
 import React, { useCallback, useEffect, useId, useMemo, useState } from 'react';
-import { FlipHorizontal2, FolderOpen, RotateCcw, Save, Sparkles, Trash2, Users, X } from 'lucide-react';
+import { FlipHorizontal2, FolderOpen, RotateCcw, Save, Sparkles, Trash2, X } from 'lucide-react';
 import {
   type PilotAdminCatalogResponse,
   fetchAdminPilotCatalog,
 } from '../../services/pilotAdminService';
 import {
   checkCandidatePilotForSlot,
-  evaluateSquadSynergy,
+  validateFleetPilots,
 } from '../../utils/pilotFleetValidation';
-import type { PlayerFleetPilotSlot } from '../../services/pilotFleetService';
+import type {
+  PlayerFleetPilotSlot,
+  PlayerPilotCatalogResponse,
+} from '../../services/pilotFleetService';
 import { SPAPilotCreatorPanel } from './SPAPilotCreatorPanel';
 import {
   AI_FLAGSHIP_NAV_ARCHETYPES,
@@ -41,16 +44,21 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Slider } from '@/components/ui/slider';
 import { Switch } from '@/components/ui/switch';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import type { LoreAISubTab, PilotCreatorSubTab } from './AdminNavDrawer';
 import {
   defaultSpriteFraming,
   mergeSpriteFraming,
 } from '../campaign/factionStyles';
 import {
   FleetDockCard,
+  type FleetDockPilotContext,
   FleetDockSquadBindings,
   buildSquadsMap,
 } from '../common/FleetDockCard';
+import {
+  PilotEnlistmentModal,
+  type PilotEnlistmentTarget,
+} from '../common/PilotEnlistmentModal';
 import {
   ConfigHelpTrigger,
   useConfigFieldHighlight,
@@ -74,10 +82,11 @@ import { PortraitUploadFrame } from './PortraitUploadFrame';
 export interface SpacePiratesArenaLoreAIEditorProps {
   units: Record<string, SPAUnitConfig>;
   squadCostMultiplier: number;
+  activeSection: LoreAISubTab;
+  onSectionChange: (section: LoreAISubTab) => void;
+  activePilotSubTab: PilotCreatorSubTab;
   onChanged?: () => void;
 }
-
-type EditorTab = 'commanders' | 'pilots' | 'lore';
 
 const LORE_HIERARCHY_FIELDS = new Set([
   'lore.planets',
@@ -189,9 +198,12 @@ const LoreSwitchBox: React.FC<LoreSwitchBoxProps> = ({
 export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEditorProps> = ({
   units,
   squadCostMultiplier,
+  activeSection,
+  onSectionChange,
+  activePilotSubTab,
   onChanged,
 }) => {
-  const [tab, setTab] = useState<EditorTab>('commanders');
+  const tab = activeSection;
   const [snapshot, setSnapshot] = useState<LoreAISnapshot>({
     planets: [],
     nations: [],
@@ -251,13 +263,13 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
   const { highlightClass: sqUnitsHighlight } = useConfigFieldHighlight('lore.squads.units');
   const { highlightClass: sqLeaderHighlight } = useConfigFieldHighlight('lore.squads.leaderSlot');
 
-  // Auto-switch sub-tabs ('commanders' <-> 'lore') & scroll on Ctrl+K Search Jump
+  // Auto-switch section ('commanders' <-> 'lore') & scroll on Ctrl+K Search Jump
   useEffect(() => {
     if (!highlightedFieldId || infoModalOpen) return;
     if (LORE_HIERARCHY_FIELDS.has(highlightedFieldId)) {
-      if (tab !== 'lore') setTab('lore');
+      if (tab !== 'lore') onSectionChange('lore');
     } else if (highlightedFieldId.startsWith('lore.') || highlightedFieldId.startsWith('nav.')) {
-      if (tab !== 'commanders') setTab('commanders');
+      if (tab !== 'commanders') onSectionChange('commanders');
     } else {
       return;
     }
@@ -276,7 +288,7 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
       window.cancelAnimationFrame(raf1);
       window.cancelAnimationFrame(raf2);
     };
-  }, [highlightedFieldId, infoModalOpen, tab]);
+  }, [highlightedFieldId, infoModalOpen, tab, onSectionChange]);
 
   const deployableUnits = useMemo<SPAUnitConfig[]>(() => {
     return Object.values(units)
@@ -806,100 +818,47 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
     ]
   );
 
-  const renderSquadFooter = useCallback(
-    ({ squadId }: { squadId: number; isFirstVisible: boolean }) => {
-      const sq = squadsById[squadId];
-      if (!sq || sq.units.length === 0) return null;
-      const b = squadId <= 4 ? 1 : 2;
-      const q = squadId <= 4 ? squadId : squadId - 4;
-      const sqSlots = commanderPilotSlots.filter((s) => s.battalionIndex === b && s.squadSlot === q);
-      const validationCatalog = pilotCatalog
-        ? {
-            ...pilotCatalog,
-            ensignDefaultsByLayer: Object.fromEntries(
-              pilotCatalog.doctrines.filter((d) => d.isEnsignDefault).map((d) => [d.brainLayer, d])
-            ),
-          }
-        : null;
-      const synergy =
-        validationCatalog && sqSlots.length > 0
-          ? evaluateSquadSynergy(b, q, sqSlots, validationCatalog)
-          : null;
+  const [pilotEnlistTarget, setPilotEnlistTarget] = useState<PilotEnlistmentTarget | null>(null);
 
-      return (
-        <div className="pt-1.5 mt-1 border-t border-white/[0.08] flex flex-col gap-1.5 font-mono text-[10px]">
-          <div className="flex flex-wrap items-center justify-between gap-1.5">
-            <span className="text-[9px] uppercase text-cyan-300 flex items-center gap-1">
-              <Users className="size-3" />
-              Optional Pilot Overrides (blank = DB Ensign Default)
-            </span>
-            {synergy && (
-              <div className="flex items-center gap-1.5 text-[9px]">
-                <span
-                  className={
-                    synergy.fullChainOfCommand
-                      ? 'px-1.5 py-0.5 rounded border border-emerald-400/60 bg-emerald-500/20 text-emerald-200 font-bold'
-                      : 'px-1.5 py-0.5 rounded border border-slate-700 text-slate-400'
-                  }
-                >
-                  {synergy.fullChainOfCommand
-                    ? 'FULL CHAIN 5/5'
-                    : `Chain ${synergy.presentChainTiers.size}/5`}
-                </span>
-                <span className="text-amber-300">
-                  Affinity {synergy.preferredMatches}/{synergy.slottedCount}
-                </span>
-              </div>
-            )}
-          </div>
+  const commanderPilotCatalog = useMemo<PlayerPilotCatalogResponse | null>(() => {
+    if (!pilotCatalog) return null;
+    return {
+      ranks: pilotCatalog.ranks,
+      doctrines: pilotCatalog.doctrines,
+      ensignDefaultsByLayer: Object.fromEntries(
+        pilotCatalog.doctrines.filter((d) => d.isEnsignDefault).map((d) => [d.brainLayer, d])
+      ),
+      skills: pilotCatalog.skills,
+      perks: pilotCatalog.perks,
+      pilots: pilotCatalog.pilots,
+      evoEdges: pilotCatalog.evoEdges,
+      factions: pilotCatalog.factions ?? snapshot.nations,
+    };
+  }, [pilotCatalog, snapshot.nations]);
 
-          <div className="grid grid-cols-1 sm:grid-cols-5 gap-1.5">
-            {sq.units.map((cls, sIdx) => {
-              const assignedId = sq.pilotIds?.[sIdx] ?? 0;
-              const isCmd = Boolean(units[cls]?.isCommandShip);
-              return (
-                <select
-                  key={`${squadId}-${sIdx}`}
-                  value={assignedId}
-                  disabled={!pilotCatalog}
-                  onChange={(e) =>
-                    handleSetSquadShipPilot(squadId, sIdx, parseInt(e.target.value, 10) || 0)
-                  }
-                  className="h-6 rounded bg-slate-950 border border-slate-700/80 px-1.5 text-[9px] font-mono text-slate-200 truncate"
-                  title={`Ship #${sIdx + 1} (${cls}) pilot override`}
-                >
-                  <option value={0}>
-                    #{sIdx + 1} {isCmd ? '[CMD] Ensign Def' : 'Ensign Default'}
-                  </option>
-                  {(pilotCatalog?.pilots ?? []).map((p) => {
-                    const rk = pilotCatalog?.ranks.find((r) => r.rankSlug === p.rankSlug);
-                    const block =
-                      validationCatalog && p.pilotId !== assignedId
-                        ? checkCandidatePilotForSlot(
-                            p,
-                            { battalionIndex: b, squadSlot: q, shipIndex: sIdx, unitClass: cls },
-                            commanderPilotSlots,
-                            validationCatalog,
-                            units
-                          )
-                        : null;
-                    return (
-                      <option key={p.pilotId} value={p.pilotId} disabled={Boolean(block)}>
-                        {rk?.abbreviation ?? p.rankSlug} · {p.name}
-                        {p.preferredUnitClass === cls ? ' ★' : ''}
-                        {block ? ' (blocked)' : ''}
-                      </option>
-                    );
-                  })}
-                </select>
-              );
-            })}
-          </div>
-        </div>
-      );
-    },
-    [squadsById, commanderPilotSlots, pilotCatalog, units, handleSetSquadShipPilot]
-  );
+  const commanderPilotValidation = useMemo(() => {
+    if (!commanderPilotCatalog) {
+      return {
+        valid: true,
+        errors: [] as string[],
+        slotErrors: new Map<string, string>(),
+        admiralCountByBattalion: { 1: 0, 2: 0 } as Record<number, number>,
+        grandAdmiralCount: 0,
+        assignedPilotIds: new Set<number>(),
+      };
+    }
+    return validateFleetPilots(commanderPilotSlots, commanderPilotCatalog, units);
+  }, [commanderPilotSlots, commanderPilotCatalog, units]);
+
+  const commanderPilotDock = useMemo<FleetDockPilotContext | undefined>(() => {
+    if (!commanderPilotCatalog) return undefined;
+    return {
+      catalog: commanderPilotCatalog,
+      slotErrors: commanderPilotValidation.slotErrors,
+      onOpenPilotEnlistment: (target) => setPilotEnlistTarget(target),
+      onClearPilot: (sqId, shipIdx) => handleSetSquadShipPilot(sqId, shipIdx, 0),
+    };
+  }, [commanderPilotCatalog, commanderPilotValidation.slotErrors, handleSetSquadShipPilot]);
 
   const inputCls =
     'h-7 rounded-none px-2 bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] focus-visible:border-[var(--spa-cyan)] text-[var(--spa-text-primary)] font-mono text-[11px] tabular-nums';
@@ -914,36 +873,12 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
 
   return (
     <div className="flex flex-col gap-3">
-      {/* Sub-Tab Switcher */}
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[var(--spa-border-subtle)]">
-        <Tabs value={tab} onValueChange={(v) => setTab(v as EditorTab)}>
-          <TabsList className="h-8 rounded-none bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] p-0.5 gap-0.5">
-            <TabsTrigger
-              value="commanders"
-              className="rounded-none px-3 font-display text-[11px] font-bold uppercase tracking-wider text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)] data-active:bg-[var(--spa-cyan)]/20 data-active:text-[var(--spa-cyan)] transition-colors duration-75 ease-linear cursor-pointer"
-            >
-              AI Naval Commanders ({snapshot.commanders.length})
-            </TabsTrigger>
-            <TabsTrigger
-              value="pilots"
-              className="rounded-none px-3 font-display text-[11px] font-bold uppercase tracking-wider text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)] data-active:bg-emerald-500/20 data-active:text-emerald-300 transition-colors duration-75 ease-linear cursor-pointer"
-            >
-              Pilot Library &amp; Creator ({pilotCatalog?.pilots.length ?? 0})
-            </TabsTrigger>
-            <TabsTrigger
-              value="lore"
-              className="rounded-none px-3 font-display text-[11px] font-bold uppercase tracking-wider text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)] data-active:bg-[var(--spa-amber)]/20 data-active:text-[var(--spa-amber)] transition-colors duration-75 ease-linear cursor-pointer"
-            >
-              Canon Lore Hierarchy
-            </TabsTrigger>
-          </TabsList>
-        </Tabs>
-
-        <div className="text-[11px] font-mono max-w-md text-right break-words">
+      {(errorMsg || statusMsg) && (
+        <div className="flex items-center justify-end pb-2 border-b border-[var(--spa-border-subtle)] text-[11px] font-mono break-words">
           {errorMsg && <span className="text-[var(--spa-crimson)]">{errorMsg}</span>}
           {!errorMsg && statusMsg && <span className="text-[var(--spa-emerald)]">{statusMsg}</span>}
         </div>
-      </div>
+      )}
 
       {/* SUB-TAB 1: AI NAVAL COMMANDER STUDIO */}
       {tab === 'commanders' && (
@@ -2060,7 +1995,25 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
             }
             getSquadFieldBindings={getSquadFieldBindings}
             renderSquadTopRightExtras={renderSquadTopRightExtras}
-            renderSquadFooter={renderSquadFooter}
+            pilotDock={commanderPilotDock}
+          />
+
+          <PilotEnlistmentModal
+            target={pilotEnlistTarget}
+            currentAssignedPilotId={
+              pilotEnlistTarget
+                ? squadsById[pilotEnlistTarget.squadId]?.pilotIds?.[pilotEnlistTarget.shipIndex] ?? 0
+                : 0
+            }
+            catalog={commanderPilotCatalog}
+            units={units}
+            activePilotSlots={commanderPilotSlots}
+            onAssign={(t, pilotId) => {
+              handleSetSquadShipPilot(t.squadId, t.shipIndex, pilotId);
+              setPilotEnlistTarget(null);
+            }}
+            onRevertToDrone={(t) => handleSetSquadShipPilot(t.squadId, t.shipIndex, 0)}
+            onClose={() => setPilotEnlistTarget(null)}
           />
         </div>
       )}
@@ -2068,6 +2021,7 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
       {/* SUB-TAB 2: CONVERGED CCG PILOT LIBRARY, KIT BUILDER, EVO TREES & CATALOGS */}
       {tab === 'pilots' && (
         <SPAPilotCreatorPanel
+          activeSubTab={activePilotSubTab}
           loreNations={snapshot.nations}
           onCatalogChanged={setPilotCatalog}
         />

@@ -9,10 +9,12 @@ import {
   type CatalogSkill,
   type PilotProfile,
   type PilotRank,
+  type UnitStatVarMeta,
 } from '../../services/pilotAdminService';
 import type { LoreNation } from '../../services/spaService';
 import { resolveNarrativeMediaUrl } from '../../utils/mediaUrl';
 import { formatUnitClassName } from '../../utils/unitFormatting';
+import { formatPerkModifierSummary } from '../../utils/unitStatModifiers';
 import { cn } from '@/lib/utils';
 import {
   Tooltip,
@@ -179,35 +181,11 @@ const PERK_CATEGORY_TAG: Record<CatalogPerk['perkCategory'], string> = {
   fleet_perk: '[FLEET]',
 };
 
-const STAT_KEY_LABELS: Record<string, { label: string; kind: 'pct' | 'flat' }> = {
-  speed_mult: { label: 'Speed', kind: 'pct' },
-  turn_rate_mult: { label: 'Turn Rate', kind: 'pct' },
-  damage_mult: { label: 'Weapon Dmg', kind: 'pct' },
-  fire_rate_mult: { label: 'Fire Rate', kind: 'pct' },
-  shield_max_mult: { label: 'Shields', kind: 'pct' },
-  hull_max_mult: { label: 'Hull', kind: 'pct' },
-  shield_regen_add: { label: 'Shield Regen', kind: 'flat' },
-  hull_regen_add: { label: 'Hull Regen', kind: 'flat' },
-  range_mult: { label: 'Range', kind: 'pct' },
-  harvest_rate_mult: { label: 'Harvest Rate', kind: 'pct' },
-  cargo_cap_mult: { label: 'Cargo Cap', kind: 'pct' },
-  heal_rate_mult: { label: 'Repair Rate', kind: 'pct' },
-  damage_taken_mult: { label: 'Dmg Taken', kind: 'pct' },
-  cooldown_reduction_pct: { label: 'Skill CDR', kind: 'pct' },
-  aux_cap_add: { label: 'Aux Cap', kind: 'flat' },
-  aux_hp_mult: { label: 'Aux HP', kind: 'pct' },
-};
-
-function formatPerkEffect(perk: CatalogPerk): string {
-  const meta = STAT_KEY_LABELS[perk.statKey];
-  if (!meta) return perk.displayName;
-  const val = perk.modifierValue;
-  const sign = val >= 0 ? '+' : '';
-  if (meta.kind === 'pct') {
-    const pct = Math.round(val * 100);
-    return `${sign}${pct}% ${meta.label}`;
-  }
-  return `${sign}${val} ${meta.label}`;
+function formatPerkEffect(
+  perk: CatalogPerk,
+  unitModifierRegistryMap?: Map<string, UnitStatVarMeta>
+): string {
+  return formatPerkModifierSummary(perk, unitModifierRegistryMap, 2);
 }
 
 export interface PilotCcgCardProps {
@@ -218,6 +196,7 @@ export interface PilotCcgCardProps {
   doctrinesById?: Map<number, CatalogDoctrine>;
   skillsById?: Map<number, CatalogSkill>;
   perksById?: Map<number, CatalogPerk>;
+  unitModifierRegistryMap?: Map<string, UnitStatVarMeta>;
   selected?: boolean;
   disabled?: boolean;
   disabledReason?: string | null;
@@ -238,6 +217,7 @@ export const PilotCcgCard: React.FC<PilotCcgCardProps> = ({
   doctrinesById,
   skillsById,
   perksById,
+  unitModifierRegistryMap,
   selected = false,
   disabled = false,
   disabledReason,
@@ -730,7 +710,7 @@ export const PilotCcgCard: React.FC<PilotCcgCardProps> = ({
                           {PERK_CATEGORY_TAG[pk.perkCategory] || '[PERK]'}
                         </span>
                         <span className="font-sans text-slate-200 truncate">
-                          {formatPerkEffect(pk)}
+                          {formatPerkEffect(pk, unitModifierRegistryMap)}
                         </span>
                       </div>
                     ))}

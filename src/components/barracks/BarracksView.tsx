@@ -6,27 +6,19 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
-  Award,
+  BookOpen,
   Check,
-  Crown,
-  GitBranch,
-  Layers,
-  Lock,
   PackageOpen,
   RefreshCw,
   Save,
-  Shield,
   Sparkles,
-  UserPlus,
-  Users,
-  X,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Switch } from '@/components/ui/switch';
-import { ChamferButton, TacticalTabBar, type TacticalTabItem } from '@/components/ui/tactical';
+import { ChamferButton, TacticalFrame } from '@/components/ui/tactical';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { useNavigationGuard, useSubmodeTag } from '../../config/shellStore';
 import {
@@ -44,21 +36,25 @@ import {
   fetchMyFleetPilots,
   fetchPlayerPilotCatalog,
   fetchPlayerPilotInventory,
+  openPilotPack,
   saveMyFleetPilots,
 } from '../../services/pilotFleetService';
 import type { PilotProfile } from '../../services/pilotAdminService';
 import type { PlayerSession } from '../../services/walletService';
 import { ALL_SQUAD_IDS } from '../../utils/groupingColors';
-import { formatUnitClassName } from '../../utils/unitFormatting';
+import { validateFleetPilots } from '../../utils/pilotFleetValidation';
 import {
-  checkCandidatePilotForSlot,
-  evaluateSquadSynergy,
-  fleetSlotKey,
-  validateFleetPilots,
-} from '../../utils/pilotFleetValidation';
-import { FleetDockCard, buildSquadsMap } from '../common/FleetDockCard';
+  FleetDockCard,
+  type FleetDockPilotContext,
+  buildSquadsMap,
+} from '../common/FleetDockCard';
 import { MenuSpaceBackdrop } from '../common/MenuSpaceBackdrop';
 import { PilotCcgCard } from '../common/PilotCcgCard';
+import {
+  PilotEnlistmentModal,
+  type PilotEnlistmentTarget,
+} from '../common/PilotEnlistmentModal';
+import { RankSymbolIcon } from '../common/RankSymbolIcon';
 import { PilotInspectEvoModal } from '../spacePiratesArena/PilotInspectEvoModal';
 
 export interface BarracksViewProps {
@@ -68,21 +64,11 @@ export interface BarracksViewProps {
   exitLabel?: string;
 }
 
-type BarracksTab = 'loadouts' | 'library';
-
 const LOADOUT_SLOTS = [1, 2, 3, 4, 5] as const;
 
 interface SlotDraft {
   name: string;
   squadsById: Record<number, SPASquadComp>;
-}
-
-interface PickingTarget {
-  squadId: number;
-  battalionIndex: number;
-  squadSlot: number;
-  shipIndex: number;
-  unitClass: string;
 }
 
 function buildDraft(
@@ -128,7 +114,6 @@ export const BarracksView: React.FC<BarracksViewProps> = ({
 }) => {
   useSubmodeTag('Barracks · Fleet & Pilot Command');
 
-  const [activeTab, setActiveTab] = useState<BarracksTab>('loadouts');
   const [config, setConfig] = useState<SPAConfigSnapshot | null>(null);
   const [pilotCatalog, setPilotCatalog] = useState<PlayerPilotCatalogResponse | null>(null);
   const [inventory, setInventory] = useState<PlayerPilotInventory | null>(null);
@@ -141,13 +126,13 @@ export const BarracksView: React.FC<BarracksViewProps> = ({
   const [saving, setSaving] = useState<boolean>(false);
   const [banner, setBanner] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
 
-  // Pilot picker modal state (CCG card picker)
-  const [pickingTarget, setPickingTarget] = useState<PickingTarget | null>(null);
-  const [pickerSearch, setPickerSearch] = useState<string>('');
-  const [pickerRank, setPickerRank] = useState<string>('all');
-  const [pickerOwnedOnly, setPickerOwnedOnly] = useState<boolean>(false);
+  // Pilot enlistment modal target
+  const [pickingTarget, setPickingTarget] = useState<PilotEnlistmentTarget | null>(null);
 
-  // Library tab filters
+  // Side-card & Library tab filters
+  const [sideCardTab, setSideCardTab] = useState<'library' | 'packs'>('library');
+  const [openingPackSlug, setOpeningPackSlug] = useState<string | null>(null);
+  const [lastPulledIds, setLastPulledIds] = useState<number[]>([]);
   const [libSearch, setLibSearch] = useState<string>('');
   const [libRank, setLibRank] = useState<string>('all');
   const [libFaction, setLibFaction] = useState<string>('all');
@@ -331,7 +316,7 @@ export const BarracksView: React.FC<BarracksViewProps> = ({
     [editSlot, pilotCatalog, config, pilotsById, ranksBySlug, markDirty]
   );
 
-  const handleAssignPilot = (target: PickingTarget, pilotId: number) => {
+  const handleAssignPilot = (target: PilotEnlistmentTarget, pilotId: number) => {
     setDraftsBySlot((prev) => {
       const draft = prev[editSlot] ?? buildDraft(editSlot);
       const sq = draft.squadsById[target.squadId];
@@ -354,26 +339,29 @@ export const BarracksView: React.FC<BarracksViewProps> = ({
     setBanner(null);
   };
 
-  const handleClearPilot = (sqId: number, shipIndex: number) => {
-    setDraftsBySlot((prev) => {
-      const draft = prev[editSlot] ?? buildDraft(editSlot);
-      const sq = draft.squadsById[sqId];
-      if (!sq) return prev;
-      const nextPids = Array.from({ length: sq.units.length }, (_, i) => sq.pilotIds?.[i] ?? 0);
-      nextPids[shipIndex] = 0;
-      return {
-        ...prev,
-        [editSlot]: {
-          ...draft,
-          squadsById: {
-            ...draft.squadsById,
-            [sqId]: { ...sq, pilotIds: nextPids },
+  const handleClearPilot = useCallback(
+    (sqId: number, shipIndex: number) => {
+      setDraftsBySlot((prev) => {
+        const draft = prev[editSlot] ?? buildDraft(editSlot);
+        const sq = draft.squadsById[sqId];
+        if (!sq) return prev;
+        const nextPids = Array.from({ length: sq.units.length }, (_, i) => sq.pilotIds?.[i] ?? 0);
+        nextPids[shipIndex] = 0;
+        return {
+          ...prev,
+          [editSlot]: {
+            ...draft,
+            squadsById: {
+              ...draft.squadsById,
+              [sqId]: { ...sq, pilotIds: nextPids },
+            },
           },
-        },
-      };
-    });
-    markDirty(editSlot);
-  };
+        };
+      });
+      markDirty(editSlot);
+    },
+    [editSlot, markDirty]
+  );
 
   const handleSaveActiveLoadout = async () => {
     if (!config) return;
@@ -439,63 +427,6 @@ export const BarracksView: React.FC<BarracksViewProps> = ({
     }
   };
 
-  // Picker candidates (CCG Card Picker)
-  const pickerCandidates = useMemo(() => {
-    if (!pilotCatalog || !config || !pickingTarget) return [];
-    const q = pickerSearch.trim().toLowerCase();
-    return pilotCatalog.pilots
-      .filter((p) => {
-        if (pickerRank !== 'all' && p.rankSlug !== pickerRank) return false;
-        const owned = getOwnedCount(p.pilotId);
-        if (pickerOwnedOnly && owned !== undefined && owned < 1) return false;
-        if (
-          q &&
-          !p.name.toLowerCase().includes(q) &&
-          !p.slug.toLowerCase().includes(q) &&
-          !p.factionSlug.toLowerCase().includes(q) &&
-          !(p.preferredUnitClass || '').toLowerCase().includes(q)
-        ) {
-          return false;
-        }
-        return true;
-      })
-      .map((p) => {
-        const blockReason = checkCandidatePilotForSlot(
-          p,
-          {
-            battalionIndex: pickingTarget.battalionIndex,
-            squadSlot: pickingTarget.squadSlot,
-            shipIndex: pickingTarget.shipIndex,
-            unitClass: pickingTarget.unitClass,
-          },
-          activePilotSlots,
-          pilotCatalog,
-          config.units
-        );
-        const preferredMatch =
-          Boolean(p.preferredUnitClass) && p.preferredUnitClass === pickingTarget.unitClass;
-        return { pilot: p, blockReason, preferredMatch };
-      })
-      .sort((a, b) => {
-        if (Boolean(a.blockReason) !== Boolean(b.blockReason)) return a.blockReason ? 1 : -1;
-        if (a.preferredMatch !== b.preferredMatch) return a.preferredMatch ? -1 : 1;
-        const ra = ranksBySlug.get(a.pilot.rankSlug)?.rankOrder ?? 0;
-        const rb = ranksBySlug.get(b.pilot.rankSlug)?.rankOrder ?? 0;
-        if (ra !== rb) return rb - ra;
-        return a.pilot.name.localeCompare(b.pilot.name);
-      });
-  }, [
-    pilotCatalog,
-    config,
-    pickingTarget,
-    pickerSearch,
-    pickerRank,
-    pickerOwnedOnly,
-    activePilotSlots,
-    ranksBySlug,
-    getOwnedCount,
-  ]);
-
   // Library cards
   const libraryFactions = useMemo(() => {
     const s = new Set<string>();
@@ -535,276 +466,59 @@ export const BarracksView: React.FC<BarracksViewProps> = ({
 
   const totalPacksOwned = Object.values(inventory?.packs ?? {}).reduce((a, b) => a + b, 0);
 
-  const renderSquadPilotFooter = useCallback(
-    ({ squadId }: { squadId: number; isFirstVisible: boolean }) => {
-      const sq = currentDraft.squadsById[squadId];
-      if (!sq || sq.units.length === 0 || !pilotCatalog || !config) return null;
+  const handleOpenPackInline = async (packSlug: string) => {
+    setOpeningPackSlug(packSlug);
+    setBanner(null);
+    setLastPulledIds([]);
+    try {
+      const res = await openPilotPack(packSlug);
+      setInventory(res.inventory);
+      setLastPulledIds(res.pulledPilotIds);
+      const pulledNames = res.pulledPilotIds
+        .map((id) => pilotsById.get(id)?.name ?? `#${id}`)
+        .join(', ');
+      setBanner({
+        kind: 'ok',
+        text: `Opened ${packSlug}: Pulled ${pulledNames} (+T1:${res.bonusResources.tier1} T2:${res.bonusResources.tier2} T3:${res.bonusResources.tier3})`,
+      });
+    } catch (err) {
+      setBanner({
+        kind: 'err',
+        text: err instanceof Error ? err.message : 'Failed to open pilot pack',
+      });
+    } finally {
+      setOpeningPackSlug(null);
+    }
+  };
 
-      const b = squadId <= 4 ? 1 : 2;
-      const q = squadId <= 4 ? squadId : squadId - 4;
-      const sqSlots = activePilotSlots.filter((s) => s.battalionIndex === b && s.squadSlot === q);
-      const synergy = evaluateSquadSynergy(b, q, sqSlots, pilotCatalog);
+  const pilotDockContext = useMemo<FleetDockPilotContext | undefined>(() => {
+    if (!pilotCatalog || !config) return undefined;
+    return {
+      catalog: pilotCatalog,
+      slotErrors: validation.slotErrors,
+      onOpenPilotEnlistment: (target) => {
+        setPickingTarget(target);
+      },
+      onClearPilot: handleClearPilot,
+      onInspectPilot: inventory
+        ? (pilotId) => {
+            setInspectPilotId(pilotId);
+            setInspectOpen(true);
+          }
+        : undefined,
+    };
+  }, [pilotCatalog, config, validation.slotErrors, handleClearPilot, inventory]);
 
-      return (
-        <div className="pt-2 mt-1 border-t border-white/[0.08] flex flex-col gap-2 font-mono">
-          {/* Squad Synergy Summary Row */}
-          <div className="flex flex-wrap items-center justify-between gap-1.5 text-[10px]">
-            <div className="flex items-center gap-1.5">
-              <span className="text-cyan-300 uppercase font-bold flex items-center gap-1">
-                <Users className="size-3" />
-                Assigned Pilots ({sqSlots.length}/{sq.units.length})
-              </span>
-              {synergy.leaderName && (
-                <Badge variant="outline" className="text-[9px] border-amber-500/50 text-amber-200">
-                  <Crown className="size-2.5 mr-1" />
-                  Lead: {synergy.leaderRankLabel} {synergy.leaderName} ({synergy.leaderPlacementPref})
-                </Badge>
-              )}
-            </div>
-            <div className="flex items-center gap-1.5">
-              <Badge
-                variant="outline"
-                className={
-                  synergy.fullChainOfCommand
-                    ? 'text-[9px] border-emerald-400 bg-emerald-500/20 text-emerald-200'
-                    : 'text-[9px] border-slate-700 text-slate-400'
-                }
-              >
-                <Sparkles className="size-2.5 mr-1" />
-                {synergy.fullChainOfCommand
-                  ? 'FULL CHAIN 5/5'
-                  : `Chain ${synergy.presentChainTiers.size}/5`}
-              </Badge>
-              <Badge variant="outline" className="text-[9px] border-cyan-500/40 text-cyan-200">
-                <Award className="size-2.5 mr-1" />
-                Affinity {synergy.preferredMatches}/{synergy.slottedCount}
-              </Badge>
-            </div>
-          </div>
-
-          {/* 5-Bay Pilot Cards Row */}
-          <div className="grid grid-cols-1 sm:grid-cols-5 gap-1.5">
-            {sq.units.map((cls, shipIdx) => {
-              const pid = sq.pilotIds?.[shipIdx] ?? 0;
-              const pilot = pid > 0 ? pilotsById.get(pid) : undefined;
-              const rank = pilot ? ranksBySlug.get(pilot.rankSlug) : undefined;
-              const unitCfg = config.units[cls];
-              const isCmdShip = Boolean(unitCfg?.isCommandShip);
-              const prefMatch = Boolean(pilot && pilot.preferredUnitClass === cls);
-              const sErr = validation.slotErrors.get(fleetSlotKey(b, q, shipIdx));
-
-              return (
-                <div
-                  key={`${squadId}-${shipIdx}`}
-                  className={`rounded border p-1.5 flex flex-col justify-between gap-1 text-[10px] ${
-                    sErr
-                      ? 'border-red-500 bg-red-950/40'
-                      : pilot
-                      ? prefMatch
-                        ? 'border-emerald-500/60 bg-emerald-950/20'
-                        : 'border-cyan-500/40 bg-slate-950/75'
-                      : 'border-slate-800 bg-slate-950/50'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-1">
-                    <span className="text-[9px] text-slate-400 truncate">
-                      #{shipIdx + 1} {unitCfg?.displayName || formatUnitClassName(cls)}
-                    </span>
-                    {isCmdShip && (
-                      <span className="text-[8px] text-amber-300 inline-flex items-center shrink-0">
-                        <Lock className="size-2.5 mr-0.5" />
-                        ADM
-                      </span>
-                    )}
-                  </div>
-
-                  {pilot ? (
-                    <div className="min-w-0">
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="font-bold text-slate-100 truncate">{pilot.name}</span>
-                        <span className="text-[8px] px-1 rounded border border-amber-500/50 text-amber-300 shrink-0">
-                          {rank?.abbreviation ?? pilot.rankSlug}
-                        </span>
-                      </div>
-                      <div className="text-[8px] mt-0.5 truncate">
-                        {prefMatch ? (
-                          <span className="text-emerald-300 font-semibold">★ Preferred Hull</span>
-                        ) : (
-                          <span className="text-slate-400">
-                            Pref:{' '}
-                            {pilot.preferredUnitClass
-                              ? formatUnitClassName(pilot.preferredUnitClass)
-                              : 'Any'}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="text-[9px] text-slate-500 italic">Ensign Default AI</div>
-                  )}
-
-                  {sErr && <div className="text-[8px] text-red-300 leading-tight">{sErr}</div>}
-
-                  <div className="flex items-center gap-1 pt-0.5">
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      onClick={() => {
-                        setPickerSearch('');
-                        setPickerRank(isCmdShip ? 'admiral' : 'all');
-                        setPickingTarget({
-                          squadId,
-                          battalionIndex: b,
-                          squadSlot: q,
-                          shipIndex: shipIdx,
-                          unitClass: cls,
-                        });
-                      }}
-                      className="h-5 px-1.5 text-[9px] font-mono border-slate-700 flex-1"
-                    >
-                      <UserPlus className="size-2.5 mr-1" />
-                      {pilot ? 'Swap' : 'Pilot'}
-                    </Button>
-                    {pilot && inventory && (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => {
-                          setInspectPilotId(pilot.pilotId);
-                          setInspectOpen(true);
-                        }}
-                        className="h-5 w-5 p-0 text-amber-300 hover:text-amber-200"
-                        title="Inspect & Evolve"
-                      >
-                        <GitBranch className="size-2.5" />
-                      </Button>
-                    )}
-                    {pilot && (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => handleClearPilot(squadId, shipIdx)}
-                        className="h-5 w-5 p-0 text-slate-400 hover:text-red-300"
-                        title="Clear pilot"
-                      >
-                        <X className="size-2.5" />
-                      </Button>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-
-          {/* Compact 5-Layer Brain Strip */}
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-1">
-            {synergy.layers.map((l) => (
-              <div
-                key={l.layer}
-                className={`px-1.5 py-0.5 rounded border text-[9px] ${
-                  l.active
-                    ? 'border-cyan-500/40 bg-cyan-950/25 text-cyan-100'
-                    : 'border-slate-800/80 bg-slate-950/40 text-slate-500'
-                }`}
-              >
-                <div className="flex justify-between">
-                  <span className="font-semibold truncate">{l.label}</span>
-                  <span>{l.active ? 'ON' : 'ENS'}</span>
-                </div>
-                <div className="text-[8px] truncate opacity-80">{l.summary}</div>
-              </div>
-            ))}
-          </div>
-        </div>
-      );
-    },
-    [currentDraft, pilotCatalog, config, activePilotSlots, pilotsById, ranksBySlug, validation, inventory]
-  );
-
-  const tabs: readonly TacticalTabItem<BarracksTab>[] = [
-    {
-      id: 'loadouts',
-      label: 'Fleet Loadouts & Squads',
-      badge: `${activePilotSlots.length}/40`,
-      icon: <Layers className="size-3.5" />,
-      accent: 'cyan',
-    },
-    {
-      id: 'library',
-      label: 'CCG Pilot Library & Packs',
-      badge: pilotCatalog?.pilots.length,
-      icon: <Shield className="size-3.5" />,
-      accent: 'amber',
-    },
-  ];
+  const showOverlayBackButton = Boolean(exitLabel && exitLabel !== 'Main Menu');
 
   return (
     <TooltipProvider delay={150}>
       <div className="relative h-full w-full flex flex-col overflow-hidden text-[var(--spa-text-primary)] select-none">
         <MenuSpaceBackdrop accentTint="cyan" />
 
-        {/* Top Barracks Bulkhead Header */}
-        <div className="relative z-10 shrink-0 px-4 sm:px-6 pt-2 spa-surface-bulkhead border-x-0 border-t-0 border-b border-[rgba(0,229,255,0.28)]">
-          <div className="max-w-7xl mx-auto flex flex-wrap items-end justify-between gap-3">
-            <div className="flex items-end gap-3">
-              <div className="pb-1.5">
-                <ChamferButton type="button" variant="telemetry" size="xs" onClick={onExit} className="h-7">
-                  <ArrowLeft className="size-3.5" />
-                  <span>{exitLabel}</span>
-                </ChamferButton>
-              </div>
-              <TacticalTabBar
-                items={tabs}
-                value={activeTab}
-                onChange={setActiveTab}
-                size="sm"
-                className="border-b-0"
-              />
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2 pb-1.5 font-mono text-[10px]">
-              {inventory && (
-                <div className="hidden md:flex items-center gap-2 px-2.5 h-7 rounded border border-slate-700/80 bg-slate-950/75">
-                  <span className="text-slate-300">T1:{inventory.resources.tier1}</span>
-                  <span className="text-cyan-300">T2:{inventory.resources.tier2}</span>
-                  <span className="text-purple-300">T3:{inventory.resources.tier3}</span>
-                </div>
-              )}
-              {pilotCatalog && inventory && (
-                <ChamferButton
-                  type="button"
-                  variant="telemetry"
-                  size="xs"
-                  onClick={() => {
-                    setInspectPilotId(pilotCatalog.pilots[0]?.pilotId ?? null);
-                    setInspectOpen(true);
-                  }}
-                  className="h-7"
-                >
-                  <PackageOpen className="size-3.5 text-amber-300" />
-                  <span>Packs ({totalPacksOwned})</span>
-                </ChamferButton>
-              )}
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={loading || saving}
-                onClick={() => void loadAll()}
-                className="h-7 px-2 border-slate-700"
-              >
-                <RefreshCw className="size-3.5" />
-              </Button>
-            </div>
-          </div>
-        </div>
-
         {/* Main Content */}
         <ScrollArea className="relative z-10 flex-1 min-h-0">
-          <main className="max-w-7xl mx-auto p-4 sm:p-5 flex flex-col gap-4">
+          <main className="max-w-[1440px] mx-auto p-3.5 sm:p-4 flex flex-col gap-3.5">
             {banner && (
               <div
                 className={`px-3 py-2 rounded border text-xs font-mono flex items-center gap-2 ${
@@ -826,11 +540,22 @@ export const BarracksView: React.FC<BarracksViewProps> = ({
               <div className="p-10 text-center font-mono text-xs text-slate-400">
                 Loading Barracks Fleet Loadouts &amp; CCG Pilot Library...
               </div>
-            ) : activeTab === 'loadouts' ? (
+            ) : (
               <div className="flex flex-col gap-3">
                 {/* Loadout Slot Selector & Save Strip */}
-                <div className="rounded border border-cyan-500/30 bg-slate-950/80 p-3 flex flex-wrap items-center justify-between gap-3">
+                <div className="rounded border border-cyan-500/30 bg-slate-950/80 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
                   <div className="flex flex-wrap items-center gap-2">
+                    {showOverlayBackButton && (
+                      <ChamferButton
+                        type="button"
+                        variant="telemetry"
+                        size="sm"
+                        onClick={onExit}
+                      >
+                        <ArrowLeft className="size-3.5" />
+                        <span>{exitLabel}</span>
+                      </ChamferButton>
+                    )}
                     <div className="flex items-center gap-1">
                       {LOADOUT_SLOTS.map((slot) => {
                         const isSaved = savedLoadouts.some((l) => l.slotIndex === slot);
@@ -841,7 +566,7 @@ export const BarracksView: React.FC<BarracksViewProps> = ({
                             key={slot}
                             type="button"
                             onClick={() => setEditSlot(slot)}
-                            className={`h-8 px-2.5 rounded border font-mono text-xs font-bold transition ${
+                            className={`h-8 px-2.5 rounded border font-mono text-xs font-bold transition cursor-pointer ${
                               active
                                 ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200'
                                 : isDirty
@@ -885,13 +610,23 @@ export const BarracksView: React.FC<BarracksViewProps> = ({
                       B1 ADM {validation.admiralCountByBattalion[1] ?? 0}/1 · B2 ADM{' '}
                       {validation.admiralCountByBattalion[2] ?? 0}/1
                     </Badge>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={loading || saving}
+                      title="Reload loadouts & pilot library"
+                      onClick={() => void loadAll()}
+                      className="h-8 w-8 p-0 border-slate-700 bg-slate-900/80 text-slate-300 hover:text-white cursor-pointer"
+                    >
+                      <RefreshCw className="size-3.5" />
+                    </Button>
                     <ChamferButton
                       type="button"
                       variant="primary"
-                      size="xs"
+                      size="sm"
                       disabled={saving || !validation.valid}
                       onClick={() => void handleSaveActiveLoadout()}
-                      className="h-8 px-3"
                     >
                       <Save className="size-3.5" />
                       <span>
@@ -908,203 +643,319 @@ export const BarracksView: React.FC<BarracksViewProps> = ({
                   </div>
                 )}
 
-                <FleetDockCard
-                  units={config.units}
-                  resources={config.resources}
-                  squadCostMultiplier={config.ruleset.squadCostMultiplier}
-                  squadsById={currentDraft.squadsById}
-                  onUpdateSquad={handleUpdateSquad}
-                  renderSquadFooter={renderSquadPilotFooter}
-                  resetKey={editSlot}
-                />
-              </div>
-            ) : (
-              /* TAB 2: CCG PILOT LIBRARY, PACKS & EVOLUTION */
-              <div className="flex flex-col gap-3">
-                <div className="rounded border border-amber-500/30 bg-slate-950/80 p-3 flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex flex-wrap items-center gap-2 flex-1">
-                    <Input
-                      value={libSearch}
-                      onChange={(e) => setLibSearch(e.target.value)}
-                      placeholder="Search pilots by name, hull, or faction..."
-                      className="h-8 w-56 text-xs font-mono bg-slate-900 border-slate-700"
-                    />
-                    <select
-                      value={libFaction}
-                      onChange={(e) => setLibFaction(e.target.value)}
-                      className="h-8 rounded bg-slate-900 border border-slate-700 px-2 text-xs font-mono text-slate-200"
-                    >
-                      <option value="all">All Factions</option>
-                      {libraryFactions.map((f) => (
-                        <option key={f} value={f}>
-                          {f}
-                        </option>
-                      ))}
-                    </select>
-                    <label className="flex items-center gap-1.5 text-xs font-mono text-slate-300">
-                      <Switch checked={libOwnedOnly} onCheckedChange={setLibOwnedOnly} />
-                      Owned Only
-                    </label>
-                  </div>
+                {/* Side-by-Side Workspace: Left Vertical 4-Squad Fleet Docker + Right Tabbed Pilot Library & Packs Card */}
+                <div className="grid grid-cols-1 xl:grid-cols-[615px_minmax(0,1fr)] gap-3.5 items-start">
+                  <FleetDockCard
+                    units={config.units}
+                    resources={config.resources}
+                    squadCostMultiplier={config.ruleset.squadCostMultiplier}
+                    squadsById={currentDraft.squadsById}
+                    onUpdateSquad={handleUpdateSquad}
+                    pilotDock={pilotDockContext}
+                    resetKey={editSlot}
+                  />
 
-                  {/* CCG Rank Filter Chips */}
-                  <div className="flex flex-wrap items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => setLibRank('all')}
-                      className={`px-2 py-1 rounded border text-[10px] font-mono uppercase ${
-                        libRank === 'all'
-                          ? 'border-amber-400 bg-amber-500/20 text-amber-200'
-                          : 'border-slate-800 bg-slate-900 text-slate-400'
-                      }`}
-                    >
-                      All ({pilotCatalog?.pilots.length ?? 0})
-                    </button>
-                    {(pilotCatalog?.ranks ?? []).map((r) => (
-                      <button
-                        key={r.rankSlug}
-                        type="button"
-                        onClick={() => setLibRank(r.rankSlug)}
-                        className={`px-2 py-1 rounded border text-[10px] font-mono uppercase ${
-                          libRank === r.rankSlug
-                            ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200'
-                            : 'border-slate-800 bg-slate-900 text-slate-400'
-                        }`}
-                      >
-                        {r.abbreviation}
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                  {/* Right Card: Pilot Library & Unopened Packs (2 Tabs) */}
+                  <TacticalFrame
+                    variant="telemetry"
+                    chamfer="md"
+                    accent="cyan"
+                    className="font-sans select-none"
+                    contentClassName="p-2.5 gap-2.5 flex flex-col"
+                  >
+                    {/* Card Header with 2 Tabs: Library | Unopened Packs */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--spa-border-dim)] pb-2">
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setSideCardTab('library')}
+                          className={`inline-flex items-center gap-1.5 h-7 px-2.5 spa-chamfer-sm border text-xs font-semibold transition cursor-pointer ${
+                            sideCardTab === 'library'
+                              ? 'border-[var(--spa-cyan)] bg-[var(--spa-cyan-dim)] text-[var(--spa-cyan)]'
+                              : 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-slate-300 hover:text-white'
+                          }`}
+                        >
+                          <BookOpen className="size-3.5" />
+                          <span>Library</span>
+                          <span className="font-mono text-[10px] opacity-80">
+                            ({libraryPilots.length})
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSideCardTab('packs')}
+                          className={`inline-flex items-center gap-1.5 h-7 px-2.5 spa-chamfer-sm border text-xs font-semibold transition cursor-pointer ${
+                            sideCardTab === 'packs'
+                              ? 'border-[var(--spa-amber)] bg-[var(--spa-amber-dim)] text-[var(--spa-amber-hot)]'
+                              : 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-slate-300 hover:text-white'
+                          }`}
+                        >
+                          <PackageOpen className="size-3.5" />
+                          <span>Unopened Packs</span>
+                          <span
+                            className={`font-mono text-[10px] px-1 rounded ${
+                              totalPacksOwned > 0
+                                ? 'bg-amber-500/25 text-amber-200'
+                                : 'opacity-70'
+                            }`}
+                          >
+                            {totalPacksOwned}
+                          </span>
+                        </button>
+                      </div>
 
-                {/* CCG Card Binder Grid */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3">
-                  {libraryPilots.map((pilot) => (
-                    <PilotCcgCard
-                      key={pilot.pilotId}
-                      pilot={pilot}
-                      rank={ranksBySlug.get(pilot.rankSlug)}
-                      faction={factionsByKey.get(pilot.factionSlug)}
-                      doctrinesById={doctrinesById}
-                      skillsById={skillsById}
-                      perksById={perksById}
-                      ownedCount={getOwnedCount(pilot.pilotId)}
-                      slottedLabel={slotLabelByPilotId.get(pilot.pilotId) ?? null}
-                      onClick={() => {
-                        setInspectPilotId(pilot.pilotId);
-                        setInspectOpen(true);
-                      }}
-                    />
-                  ))}
-                  {libraryPilots.length === 0 && (
-                    <div className="col-span-full py-12 text-center font-mono text-xs text-slate-500">
-                      No pilots match your current filter.
+                      {sideCardTab === 'library' && (
+                        <label className="flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer">
+                          <Switch checked={libOwnedOnly} onCheckedChange={setLibOwnedOnly} />
+                          Owned
+                        </label>
+                      )}
                     </div>
-                  )}
+
+                    {sideCardTab === 'library' ? (
+                      <div className="flex flex-col gap-2">
+                        {/* Compact Search + Faction + Rank SVG Filters */}
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                          <Input
+                            value={libSearch}
+                            onChange={(e) => setLibSearch(e.target.value)}
+                            placeholder="Search pilot, hull, faction..."
+                            className="h-7 text-xs bg-slate-950/90 border-slate-700"
+                          />
+                          <select
+                            aria-label="Filter library by faction"
+                            value={libFaction}
+                            onChange={(e) => setLibFaction(e.target.value)}
+                            className="h-7 rounded bg-slate-950/90 border border-slate-700 px-2 text-xs text-slate-200"
+                          >
+                            <option value="all">All Factions</option>
+                            {libraryFactions.map((f) => (
+                              <option key={f} value={f}>
+                                {factionsByKey.get(f)?.name ?? f}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => setLibRank('all')}
+                            className={`px-2 py-0.5 rounded border text-[10px] font-mono uppercase cursor-pointer ${
+                              libRank === 'all'
+                                ? 'border-amber-400 bg-amber-500/20 text-amber-200'
+                                : 'border-slate-800 bg-slate-900 text-slate-400 hover:text-slate-200'
+                            }`}
+                          >
+                            All
+                          </button>
+                          {(pilotCatalog?.ranks ?? []).map((r) => (
+                            <button
+                              key={r.rankSlug}
+                              type="button"
+                              onClick={() => setLibRank(r.rankSlug)}
+                              title={r.displayName}
+                              className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-mono uppercase cursor-pointer ${
+                                libRank === r.rankSlug
+                                  ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200'
+                                  : 'border-slate-800 bg-slate-900 text-slate-400 hover:text-slate-200'
+                              }`}
+                            >
+                              <RankSymbolIcon
+                                symbolKey={r.symbolKey}
+                                rankSlug={r.rankSlug}
+                                primaryColor={r.accentColor || undefined}
+                                secondaryColor={r.accentColorSecondary || undefined}
+                                size={11}
+                              />
+                              <span>{r.abbreviation}</span>
+                            </button>
+                          ))}
+                        </div>
+
+                        {/* Scrollable 2:3 Pilot CCG Card Grid */}
+                        <ScrollArea className="h-[545px] pr-1.5">
+                          <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-3 2xl:grid-cols-4 gap-2.5 pb-1">
+                            {libraryPilots.map((pilot) => (
+                              <PilotCcgCard
+                                key={pilot.pilotId}
+                                pilot={pilot}
+                                rank={ranksBySlug.get(pilot.rankSlug)}
+                                faction={factionsByKey.get(pilot.factionSlug)}
+                                doctrinesById={doctrinesById}
+                                skillsById={skillsById}
+                                perksById={perksById}
+                                ownedCount={getOwnedCount(pilot.pilotId)}
+                                slottedLabel={slotLabelByPilotId.get(pilot.pilotId) ?? null}
+                                compact
+                                onClick={() => {
+                                  setInspectPilotId(pilot.pilotId);
+                                  setInspectOpen(true);
+                                }}
+                              />
+                            ))}
+                            {libraryPilots.length === 0 && (
+                              <div className="col-span-full py-12 text-center text-xs text-slate-500">
+                                No pilots match this filter.
+                              </div>
+                            )}
+                          </div>
+                        </ScrollArea>
+                      </div>
+                    ) : (
+                      /* TAB 2: UNOPENED PACKS */
+                      <div className="flex flex-col gap-3">
+                        {inventory ? (
+                          <>
+                            {/* Crafting Resource Summary */}
+                            <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-slate-800 bg-slate-950/75 px-3 py-2 text-xs font-mono">
+                              <span className="text-slate-400 uppercase text-[10px]">
+                                Crafting Materials
+                              </span>
+                              <div className="flex items-center gap-3">
+                                <span className="text-slate-200">
+                                  T1: <strong>{inventory.resources.tier1}</strong>
+                                </span>
+                                <span className="text-cyan-300">
+                                  T2: <strong>{inventory.resources.tier2}</strong>
+                                </span>
+                                <span className="text-purple-300">
+                                  T3: <strong>{inventory.resources.tier3}</strong>
+                                </span>
+                              </div>
+                            </div>
+
+                            {/* Unopened Packs List */}
+                            <ScrollArea className="h-[530px] pr-1.5">
+                              <div className="flex flex-col gap-2.5 pb-1">
+                                {inventory.packConfigs.length === 0 && (
+                                  <div className="py-10 text-center text-xs text-slate-500">
+                                    No requisition pack types configured.
+                                  </div>
+                                )}
+                                {inventory.packConfigs.map((pc) => {
+                                  const qty = inventory.packs?.[pc.packSlug] ?? 0;
+                                  const isOpening = openingPackSlug === pc.packSlug;
+                                  return (
+                                    <div
+                                      key={pc.packSlug}
+                                      className={`rounded border p-3 flex flex-col gap-2 transition ${
+                                        qty > 0
+                                          ? 'border-amber-500/45 bg-amber-950/15'
+                                          : 'border-slate-800 bg-slate-950/60 opacity-75'
+                                      }`}
+                                    >
+                                      <div className="flex items-start justify-between gap-2">
+                                        <div className="min-w-0">
+                                          <div className="text-sm font-semibold text-amber-200 truncate">
+                                            {pc.displayName}
+                                          </div>
+                                          {pc.description && (
+                                            <div className="text-xs text-slate-400 mt-0.5 leading-snug">
+                                              {pc.description}
+                                            </div>
+                                          )}
+                                        </div>
+                                        <Badge
+                                          variant="outline"
+                                          className={
+                                            qty > 0
+                                              ? 'font-mono text-xs border-amber-400 text-amber-200 shrink-0'
+                                              : 'font-mono text-xs border-slate-700 text-slate-500 shrink-0'
+                                          }
+                                        >
+                                          x{qty}
+                                        </Badge>
+                                      </div>
+
+                                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-white/5">
+                                        <span className="text-[11px] font-mono text-slate-400">
+                                          {pc.cardsPerPack} pilots · +T1:{pc.tier1Grant} T2:
+                                          {pc.tier2Grant} T3:{pc.tier3Grant}
+                                        </span>
+                                        <Button
+                                          type="button"
+                                          size="sm"
+                                          disabled={openingPackSlug !== null || qty < 1}
+                                          onClick={() => void handleOpenPackInline(pc.packSlug)}
+                                          className="h-7 px-3 text-xs font-semibold bg-amber-500 text-slate-950 hover:bg-amber-400 cursor-pointer"
+                                        >
+                                          <Sparkles className="size-3.5 mr-1" />
+                                          {isOpening ? 'Opening...' : 'Open Pack'}
+                                        </Button>
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+
+                                {/* Recently Pulled Cards Showcase */}
+                                {lastPulledIds.length > 0 && (
+                                  <div className="mt-2 pt-3 border-t border-slate-800 flex flex-col gap-2">
+                                    <div className="text-xs font-semibold text-emerald-300 flex items-center gap-1.5">
+                                      <Sparkles className="size-3.5" />
+                                      Recently Pulled Pilots (Click to Inspect / Evolve)
+                                    </div>
+                                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                                      {lastPulledIds.map((pid, idx) => {
+                                        const pulled = pilotsById.get(pid);
+                                        if (!pulled) return null;
+                                        return (
+                                          <PilotCcgCard
+                                            key={`${pid}-${idx}`}
+                                            pilot={pulled}
+                                            rank={ranksBySlug.get(pulled.rankSlug)}
+                                            faction={factionsByKey.get(pulled.factionSlug)}
+                                            doctrinesById={doctrinesById}
+                                            skillsById={skillsById}
+                                            perksById={perksById}
+                                            ownedCount={getOwnedCount(pulled.pilotId)}
+                                            compact
+                                            onClick={() => {
+                                              setInspectPilotId(pulled.pilotId);
+                                              setInspectOpen(true);
+                                            }}
+                                          />
+                                        );
+                                      })}
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+                            </ScrollArea>
+                          </>
+                        ) : (
+                          <div className="py-12 text-center text-xs text-slate-500">
+                            Pack inventory unavailable.
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </TacticalFrame>
                 </div>
               </div>
             )}
           </main>
         </ScrollArea>
 
-        {/* CCG Card Picker Modal for Slotting a Ship Bay */}
-        {pickingTarget && pilotCatalog && config && (
-          <div className="fixed inset-0 z-[80] bg-black/80 flex items-center justify-center p-4">
-            <div className="w-full max-w-4xl max-h-[85vh] flex flex-col rounded border border-cyan-500/50 bg-slate-950 p-4 gap-3 shadow-2xl">
-              <div className="flex items-center justify-between border-b border-slate-800 pb-2">
-                <div className="font-mono">
-                  <div className="text-xs font-bold uppercase text-cyan-300 flex items-center gap-1.5">
-                    <Shield className="size-4" />
-                    Select Pilot Card → B{pickingTarget.battalionIndex}·S{pickingTarget.squadSlot}·Ship #
-                    {pickingTarget.shipIndex + 1} ({formatUnitClassName(pickingTarget.unitClass)})
-                  </div>
-                  {config.units[pickingTarget.unitClass]?.isCommandShip && (
-                    <div className="text-[10px] text-amber-300 mt-0.5">
-                      Command Ship Bay: Exclusively accepts Admiral / Grand Admiral pilots.
-                    </div>
-                  )}
-                </div>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => setPickingTarget(null)}
-                  className="h-7 w-7 p-0 text-slate-400"
-                >
-                  <X className="size-4" />
-                </Button>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <Input
-                  value={pickerSearch}
-                  onChange={(e) => setPickerSearch(e.target.value)}
-                  placeholder="Search pilot name, faction, or preferred hull..."
-                  className="h-8 text-xs font-mono bg-slate-900 border-slate-700 flex-1 min-w-[200px]"
-                />
-                <div className="flex flex-wrap gap-1">
-                  <button
-                    type="button"
-                    onClick={() => setPickerRank('all')}
-                    className={`px-2 py-1 rounded border text-[10px] font-mono uppercase ${
-                      pickerRank === 'all'
-                        ? 'border-amber-400 bg-amber-500/20 text-amber-200'
-                        : 'border-slate-800 bg-slate-900 text-slate-400'
-                    }`}
-                  >
-                    All
-                  </button>
-                  {pilotCatalog.ranks.map((r) => (
-                    <button
-                      key={r.rankSlug}
-                      type="button"
-                      onClick={() => setPickerRank(r.rankSlug)}
-                      className={`px-2 py-1 rounded border text-[10px] font-mono uppercase ${
-                        pickerRank === r.rankSlug
-                          ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200'
-                          : 'border-slate-800 bg-slate-900 text-slate-400'
-                      }`}
-                    >
-                      {r.abbreviation}
-                    </button>
-                  ))}
-                </div>
-                {inventory && (
-                  <label className="flex items-center gap-1.5 text-[11px] font-mono text-slate-300">
-                    <Switch checked={pickerOwnedOnly} onCheckedChange={setPickerOwnedOnly} />
-                    Owned
-                  </label>
-                )}
-              </div>
-
-              <ScrollArea className="flex-1 min-h-0 pr-1">
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 pb-1">
-                  {pickerCandidates.map(({ pilot, blockReason, preferredMatch }) => (
-                    <PilotCcgCard
-                      key={pilot.pilotId}
-                      pilot={pilot}
-                      rank={ranksBySlug.get(pilot.rankSlug)}
-                      faction={factionsByKey.get(pilot.factionSlug)}
-                      doctrinesById={doctrinesById}
-                      skillsById={skillsById}
-                      perksById={perksById}
-                      ownedCount={getOwnedCount(pilot.pilotId)}
-                      slottedLabel={slotLabelByPilotId.get(pilot.pilotId) ?? null}
-                      preferredMatch={preferredMatch}
-                      disabled={Boolean(blockReason)}
-                      disabledReason={blockReason}
-                      onClick={() => handleAssignPilot(pickingTarget, pilot.pilotId)}
-                    />
-                  ))}
-                  {pickerCandidates.length === 0 && (
-                    <div className="col-span-full py-10 text-center font-mono text-xs text-slate-500">
-                      No matching pilots found.
-                    </div>
-                  )}
-                </div>
-              </ScrollArea>
-            </div>
-          </div>
+        {/* Shared Pilot Enlistment Modal for Clicked Pilot Bay */}
+        {config && (
+          <PilotEnlistmentModal
+            target={pickingTarget}
+            currentAssignedPilotId={
+              pickingTarget
+                ? currentDraft.squadsById[pickingTarget.squadId]?.pilotIds?.[
+                    pickingTarget.shipIndex
+                  ] ?? 0
+                : 0
+            }
+            catalog={pilotCatalog}
+            units={config.units}
+            activePilotSlots={activePilotSlots}
+            inventory={inventory}
+            onAssign={handleAssignPilot}
+            onRevertToDrone={(t) => handleClearPilot(t.squadId, t.shipIndex)}
+            onClose={() => setPickingTarget(null)}
+          />
         )}
 
         {/* Pilot Inspection, Full Linear Evo Tree, Packs & Dismantle Modal */}

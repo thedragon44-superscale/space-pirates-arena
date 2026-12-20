@@ -138,6 +138,7 @@ type Unit struct {
 
 	// Decoupled Chassis Baseline & Allocation-Free Pilot Brain Runtime (60Hz hot path)
 	ChassisBase         UnitChassisBase
+	BakedBase           UnitChassisBase
 	Brain               PilotBrainRuntime
 	Skills              PilotSkillRuntime
 	OwnerAdmiralPilotID int // >0 for persistent Admiral Command Ship auxiliaries; excluded from standard ship cap

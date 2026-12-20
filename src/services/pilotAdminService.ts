@@ -57,6 +57,31 @@ export interface CatalogDoctrine {
   updatedAt?: string;
 }
 
+export type UnitStatModifierOp = 'percent' | 'flat' | 'set' | 'bool' | 'enum';
+
+export interface UnitStatModifier {
+  varKey: string;
+  op: UnitStatModifierOp;
+  value?: number;
+  boolValue?: boolean;
+  stringValue?: string;
+}
+
+export interface UnitStatVarMeta {
+  varKey: string;
+  label: string;
+  shortLabel: string;
+  category: 'vitals' | 'weapons' | 'flight' | 'sensors' | 'logistics' | 'special';
+  categoryLabel: string;
+  valueType: 'number' | 'boolean' | 'enum';
+  defaultOp: UnitStatModifierOp;
+  unit?: string;
+  enumOptions?: string[];
+  lowerIsBetter?: boolean;
+  skillOnly?: boolean;
+  perkOnly?: boolean;
+}
+
 export interface CatalogSkill {
   skillId: number;
   slug: string;
@@ -71,6 +96,7 @@ export interface CatalogSkill {
   magnitude: number;
   durationSec: number;
   cooldownSec: number;
+  modifiers?: UnitStatModifier[];
   isEnabled: boolean;
   updatedAt?: string;
 }
@@ -87,6 +113,7 @@ export interface CatalogPerk {
   scopeType: 'self' | 'squad' | 'battalion' | 'fleet' | 'command_auxiliaries';
   statKey: string;
   modifierValue: number;
+  modifiers?: UnitStatModifier[];
   isEnabled: boolean;
   updatedAt?: string;
 }
@@ -145,6 +172,7 @@ export interface PilotAdminCatalogResponse {
   evoEdges: PilotEvoEdge[];
   unitClasses: SPAUnitConfig[];
   factions?: LoreNation[];
+  unitModifierRegistry?: UnitStatVarMeta[];
 }
 
 async function handleJson<T>(res: Response): Promise<T> {

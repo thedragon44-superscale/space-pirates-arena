@@ -4,18 +4,13 @@ import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 
 import {
   BookOpen,
   Check,
-  Crown,
-  Layers,
   Music,
-  Orbit,
   Play,
   Plus,
   RefreshCw,
   RotateCcw,
   Save,
   Search,
-  Shield,
-  SlidersHorizontal,
   Square,
   Trash2,
   UploadCloud,
@@ -64,9 +59,7 @@ import { Switch } from '@/components/ui/switch';
 import {
   ChamferButton,
   TacticalKeycap,
-  TacticalTabBar,
   TelemetryWell,
-  type TacticalTabItem,
 } from '@/components/ui/tactical';
 import {
   Tooltip,
@@ -81,6 +74,12 @@ import {
   useConfigFieldHighlight,
   useVariableInfoStore,
 } from '../common/VariableInfoModal';
+import {
+  AdminNavDrawer,
+  AdminTopNavBar,
+  type AdminNavRoute,
+  getAdminSubmodeLabel,
+} from './AdminNavDrawer';
 import { SPAGameModesEditor } from './SPAGameModesEditor';
 import { SPAMediaLibraryPanel } from './SPAMediaLibraryPanel';
 import { SpacePiratesArenaLoreAIEditor } from './SpacePiratesArenaLoreAIEditor';
@@ -116,17 +115,6 @@ const RESOURCE_TIER_OPTIONS: readonly SelectOpt[] = [
 const ALL_ENV_TYPES = (Object.keys(ENV_OBJECT_TYPE_META) as EnvObjectType[]).filter(
   (t) => t !== 'command_base'
 );
-
-type SPAAdminTab = AdminConfigTab | 'media';
-
-const ADMIN_SUBMODE_LABELS: Record<SPAAdminTab, string> = {
-  rulesets: 'Rulesets',
-  resources: 'Resources',
-  units: 'Units',
-  'spawn-pools': 'Spawn Pools',
-  'lore-ai': 'Lore, Pilots & AI',
-  media: 'Media Library',
-};
 
 interface ConfigFieldBoxProps {
   fieldId: string;
@@ -259,12 +247,25 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
 }) => {
   const [spaAdminConfig, setSpaAdminConfig] = useState<SPAAdminConfigResponse | null>(null);
   const [arenaMaps, setArenaMaps] = useState<MapDefinition[]>([]);
-  const [activeTab, setActiveTab] = useState<SPAAdminTab>('rulesets');
-  const [arenaConfigSubTab, setArenaConfigSubTab] = useState<'rulesets' | 'modes'>('rulesets');
+  const [navRoute, setNavRoute] = useState<AdminNavRoute>({
+    tab: 'rulesets',
+    arenaConfigSubTab: 'rulesets',
+    loreSubTab: 'commanders',
+    pilotSubTab: 'editor',
+    mediaCategory: 'music',
+  });
+  const [navDrawerOpen, setNavDrawerOpen] = useState<boolean>(false);
   const [rulesPreviewOpen, setRulesPreviewOpen] = useState<boolean>(false);
   const [bgmPickerOpen, setBgmPickerOpen] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
+
+  const activeTab = navRoute.tab;
+  const arenaConfigSubTab = navRoute.arenaConfigSubTab;
+
+  const updateNavRoute = useCallback((patch: Partial<AdminNavRoute>) => {
+    setNavRoute((prev) => ({ ...prev, ...patch }));
+  }, []);
 
   // Ruleset editor state (supports switching & cloning multiple spa_rulesets profiles)
   const [selectedRulesetId, setSelectedRulesetId] = useState<number>(0);
@@ -288,12 +289,18 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
     useConfigFieldHighlight('res.allowedObjectTypes');
   const isAdmin = isHouseAdminRole(player.role);
 
-  useSubmodeTag(`Admin · ${ADMIN_SUBMODE_LABELS[activeTab]}`);
+  useSubmodeTag(getAdminSubmodeLabel(navRoute));
 
   // Bridge shell-mounted VariableInfoModal "Jump to Tab" navigation into this workbench
   useEffect(() => {
     const configTab: AdminConfigTab | undefined = activeTab === 'media' ? undefined : activeTab;
-    useShellStore.getState().setAdminTabBridge(configTab, (next) => setActiveTab(next));
+    useShellStore.getState().setAdminTabBridge(configTab, (next) => {
+      setNavRoute((prev) => ({
+        ...prev,
+        tab: next,
+        ...(next === 'rulesets' ? { arenaConfigSubTab: 'rulesets' as const } : {}),
+      }));
+    });
     return () => {
       useShellStore.getState().setAdminTabBridge(undefined, null);
     };
@@ -434,10 +441,10 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
   );
 
   useEffect(() => {
-    if (activeTab !== 'rulesets') {
+    if (activeTab !== 'rulesets' || arenaConfigSubTab !== 'rulesets') {
       stopBgmPreview();
     }
-  }, [activeTab, stopBgmPreview]);
+  }, [activeTab, arenaConfigSubTab, stopBgmPreview]);
 
   useEffect(() => {
     return () => {
@@ -468,12 +475,6 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
         (a, b) => (a.tierRank || 1) - (b.tierRank || 1) || a.enumCode - b.enumCode
       ),
     [spaAdminConfig?.resources]
-  );
-
-  const enabledUnitCount = useMemo(
-    () =>
-      Object.values(spaAdminConfig?.units || {}).filter((u) => u.isEnabled && !u.isBase).length,
-    [spaAdminConfig?.units]
   );
 
   const previewConfig = useMemo(() => {
@@ -630,67 +631,18 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
   const numCls =
     'h-7 px-2 spa-surface-well border-[var(--spa-border-dim)] focus-visible:border-[var(--spa-cyan)] text-[var(--spa-text-primary)] spa-tabular text-[11px]';
 
-  const tabs: readonly TacticalTabItem<SPAAdminTab>[] = [
-    {
-      id: 'rulesets',
-      label: 'Rulesets & Tuning',
-      badge: spaAdminConfig?.rulesets.length,
-      icon: <SlidersHorizontal className="size-3.5" />,
-      accent: 'amber',
-    },
-    {
-      id: 'resources',
-      label: 'Resources',
-      badge: resourcesSorted.length,
-      icon: <Layers className="size-3.5" />,
-      accent: 'amber',
-    },
-    {
-      id: 'units',
-      label: 'Units Roster',
-      badge: enabledUnitCount,
-      icon: <Shield className="size-3.5" />,
-      accent: 'amber',
-    },
-    {
-      id: 'spawn-pools',
-      label: 'Map Spawn Pools',
-      badge: arenaMaps.length,
-      icon: <Orbit className="size-3.5" />,
-      accent: 'amber',
-    },
-    {
-      id: 'lore-ai',
-      label: 'Lore, Pilots & AI',
-      icon: <Crown className="size-3.5" />,
-      accent: 'amber',
-    },
-    {
-      id: 'media',
-      label: 'Media Library',
-      badge: remoteBgmCount > 0 ? remoteBgmCount : undefined,
-      icon: <Music className="size-3.5" />,
-      accent: 'cyan',
-    },
-  ];
-
   return (
     <TooltipProvider delay={150}>
       <div className="relative h-full w-full bg-transparent text-[var(--spa-text-primary)] flex flex-col overflow-hidden select-none">
         <MenuSpaceBackdrop accentTint="amber" />
 
-        {/* Combined Bulkhead Workbench Tab & Action Bar */}
-        <div className="relative z-10 shrink-0 px-5 pt-2 spa-surface-bulkhead border-x-0 border-t-0 border-b border-[rgba(255,157,0,0.28)]">
-          <div className="max-w-7xl mx-auto flex flex-wrap items-end justify-between gap-3">
-            <TacticalTabBar
-              items={tabs}
-              value={activeTab}
-              onChange={setActiveTab}
-              size="sm"
-              className="border-b-0"
-            />
-
-            <div className="flex items-center gap-2 pb-1.5 shrink-0">
+        {/* Slim Bulkhead Hamburger + Breadcrumb & Utility Bar */}
+        <AdminTopNavBar
+          route={navRoute}
+          drawerOpen={navDrawerOpen}
+          onToggleDrawer={() => setNavDrawerOpen((v) => !v)}
+          rightActions={
+            <>
               {spaAdminConfig && (
                 <TelemetryWell
                   tone="emerald"
@@ -749,9 +701,20 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                 <RefreshCw className={`size-3 ${loading ? 'animate-spin' : ''}`} />
                 <span className="hidden sm:inline">Refresh</span>
               </ChamferButton>
-            </div>
-          </div>
-        </div>
+            </>
+          }
+        />
+
+        <AdminNavDrawer
+          open={navDrawerOpen}
+          onOpenChange={setNavDrawerOpen}
+          route={navRoute}
+          onSelectRoute={updateNavRoute}
+          activeRulesetName={spaAdminConfig?.ruleset.name}
+          onOpenSearch={() => openSearch('all')}
+          onOpenFieldManual={() => setRulesPreviewOpen(true)}
+          canOpenFieldManual={Boolean(previewConfig)}
+        />
 
         {/* Main Content: Viewport-locked split workbench for Units, ScrollArea for other tabs */}
         {activeTab === 'units' && spaAdminConfig ? (
@@ -769,13 +732,12 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                 unitTemplates={spaAdminConfig.unitTemplates}
                 resources={spaAdminConfig.resources}
                 defaultArenaMapId={spaAdminConfig.ruleset.defaultArenaMapId}
-                dialogOpen={rulesPreviewOpen}
+                dialogOpen={rulesPreviewOpen || navDrawerOpen}
                 onDirtyCountChange={setDirtyUnitCount}
                 onConfigChanged={refreshConfig}
-                onOpenGameModes={() => {
-                  setActiveTab('rulesets');
-                  setArenaConfigSubTab('modes');
-                }}
+                onOpenGameModes={() =>
+                  updateNavRoute({ tab: 'rulesets', arenaConfigSubTab: 'modes' })
+                }
               />
             </div>
           </div>
@@ -799,34 +761,6 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                 {/* TAB 1: RULESETS, GAME MODES & SIMULATION TUNING */}
                 {activeTab === 'rulesets' && rulesetDraft && (
                   <div className="flex flex-col gap-4">
-                    {/* Sub-Tab Nav: Global Rulesets vs Data-Driven Game Modes */}
-                    <div className="flex items-center gap-1.5 border-b border-white/[0.08] pb-2">
-                      <button
-                        type="button"
-                        onClick={() => setArenaConfigSubTab('rulesets')}
-                        className={cn(
-                          'h-7 px-3 border font-mono text-[10px] font-bold uppercase spa-chamfer-sm cursor-pointer transition-colors',
-                          arenaConfigSubTab === 'rulesets'
-                            ? 'bg-amber-500/15 border-amber-400 text-amber-100'
-                            : 'bg-slate-950/70 border-slate-700/80 text-slate-400 hover:text-slate-200'
-                        )}
-                      >
-                        Global Rulesets
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setArenaConfigSubTab('modes')}
-                        className={cn(
-                          'h-7 px-3 border font-mono text-[10px] font-bold uppercase spa-chamfer-sm cursor-pointer transition-colors',
-                          arenaConfigSubTab === 'modes'
-                            ? 'bg-cyan-500/15 border-cyan-400 text-cyan-100'
-                            : 'bg-slate-950/70 border-slate-700/80 text-slate-400 hover:text-slate-200'
-                        )}
-                      >
-                        Game Modes ({spaAdminConfig?.gameModes?.length ?? 0})
-                      </button>
-                    </div>
-
                     {arenaConfigSubTab === 'modes' && spaAdminConfig ? (
                       <SPAGameModesEditor
                         gameModes={spaAdminConfig.gameModes ?? []}
@@ -973,7 +907,7 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                         </h3>
                         <button
                           type="button"
-                          onClick={() => setArenaConfigSubTab('modes')}
+                          onClick={() => updateNavRoute({ arenaConfigSubTab: 'modes' })}
                           className="text-[10px] font-mono text-cyan-300/80 hover:text-cyan-200 underline underline-offset-2 cursor-pointer"
                         >
                           Economy, caps, timers, win conditions &amp; base rules live in Game Modes →
@@ -1950,6 +1884,9 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                     <SpacePiratesArenaLoreAIEditor
                       units={spaAdminConfig.units}
                       squadCostMultiplier={spaAdminConfig.ruleset.squadCostMultiplier}
+                      activeSection={navRoute.loreSubTab}
+                      onSectionChange={(loreSubTab) => updateNavRoute({ loreSubTab })}
+                      activePilotSubTab={navRoute.pilotSubTab}
                     />
                   </section>
                 )}
@@ -1957,7 +1894,7 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                 {/* TAB 6: MINIO MEDIA LIBRARY (MUSIC, VOICE, PORTRAITS, BACKDROPS) */}
                 {activeTab === 'media' && (
                   <section className="spa-surface-telemetry spa-chamfer-sm p-4">
-                    <SPAMediaLibraryPanel />
+                    <SPAMediaLibraryPanel category={navRoute.mediaCategory} />
                   </section>
                 )}
               </>

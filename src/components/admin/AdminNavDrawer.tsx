@@ -1,0 +1,692 @@
+// src/components/admin/AdminNavDrawer.tsx
+// Unified Hamburger Navigation Drawer & Slim Bulkhead Breadcrumb Bar for SPAAdminDashboard.
+// Consolidates top-level sections and nested sub-tabs into a single collapsible submenu tree.
+import React, { useEffect, useState } from 'react';
+import {
+  BookOpen,
+  ChevronDown,
+  ChevronRight,
+  Crown,
+  Gamepad2,
+  GitBranch,
+  Image as ImageIcon,
+  Layers,
+  Menu,
+  Mic,
+  Music,
+  Orbit,
+  Search,
+  Shield,
+  SlidersHorizontal,
+  Swords,
+  UserPlus,
+  UserSquare2,
+  Users,
+  Volume2,
+  X,
+} from 'lucide-react';
+import type { AdminConfigTab } from '../../constants/variableDocs';
+import type { NarrativeAssetCategory } from '../../services/campaignAdminService';
+import { cn } from '@/lib/utils';
+import { ScrollArea } from '@/components/ui/scroll-area';
+import { ChamferButton, TacticalKeycap } from '@/components/ui/tactical';
+
+export type SPAAdminTab = AdminConfigTab | 'media';
+export type ArenaConfigSubTab = 'rulesets' | 'modes';
+export type LoreAISubTab = 'commanders' | 'pilots' | 'lore';
+export type PilotCreatorSubTab = 'editor' | 'evo' | 'catalog';
+
+export interface AdminNavRoute {
+  tab: SPAAdminTab;
+  arenaConfigSubTab: ArenaConfigSubTab;
+  loreSubTab: LoreAISubTab;
+  pilotSubTab: PilotCreatorSubTab;
+  mediaCategory: NarrativeAssetCategory;
+}
+
+const ARENA_SUB_LABELS: Record<ArenaConfigSubTab, string> = {
+  rulesets: 'Global Rulesets',
+  modes: 'Game Modes',
+};
+
+const LORE_SUB_LABELS: Record<LoreAISubTab, string> = {
+  commanders: 'AI Naval Commanders',
+  pilots: 'Pilot Library & Creator',
+  lore: 'Canon Lore Hierarchy',
+};
+
+const PILOT_SUB_LABELS: Record<PilotCreatorSubTab, string> = {
+  editor: 'Pilot Studio',
+  evo: 'Evo Trees',
+  catalog: 'Ranks & Catalogs',
+};
+
+const MEDIA_CAT_LABELS: Record<NarrativeAssetCategory, string> = {
+  music: 'Music (BGM)',
+  sfx: 'Sound Effects',
+  voice: 'Voice Clips',
+  portrait: 'Portraits',
+  backdrop: 'Backdrops',
+};
+
+const TOP_TAB_META: Record<
+  SPAAdminTab,
+  { label: string; accent: 'amber' | 'cyan'; icon: React.ReactNode }
+> = {
+  rulesets: {
+    label: 'Rulesets & Tuning',
+    accent: 'amber',
+    icon: <SlidersHorizontal className="size-3.5" />,
+  },
+  resources: {
+    label: 'Resources',
+    accent: 'amber',
+    icon: <Layers className="size-3.5" />,
+  },
+  units: {
+    label: 'Units Roster',
+    accent: 'amber',
+    icon: <Shield className="size-3.5" />,
+  },
+  'spawn-pools': {
+    label: 'Map Spawn Pools',
+    accent: 'amber',
+    icon: <Orbit className="size-3.5" />,
+  },
+  'lore-ai': {
+    label: 'Lore, Pilots & AI',
+    accent: 'amber',
+    icon: <Crown className="size-3.5" />,
+  },
+  media: {
+    label: 'Media Library',
+    accent: 'cyan',
+    icon: <Music className="size-3.5" />,
+  },
+};
+
+export function getAdminBreadcrumb(route: AdminNavRoute): string[] {
+  const top = TOP_TAB_META[route.tab].label;
+  switch (route.tab) {
+    case 'rulesets':
+      return [top, ARENA_SUB_LABELS[route.arenaConfigSubTab]];
+    case 'lore-ai':
+      if (route.loreSubTab === 'pilots') {
+        return [top, 'Pilot Creator', PILOT_SUB_LABELS[route.pilotSubTab]];
+      }
+      return [top, LORE_SUB_LABELS[route.loreSubTab]];
+    case 'media':
+      return [top, MEDIA_CAT_LABELS[route.mediaCategory]];
+    default:
+      return [top];
+  }
+}
+
+export function getAdminSubmodeLabel(route: AdminNavRoute): string {
+  const parts = getAdminBreadcrumb(route);
+  if (parts.length === 1) return `Admin · ${parts[0]}`;
+  return `Admin · ${parts[parts.length - 1]}`;
+}
+
+export interface AdminTopNavBarProps {
+  route: AdminNavRoute;
+  drawerOpen: boolean;
+  onToggleDrawer: () => void;
+  rightActions?: React.ReactNode;
+}
+
+export const AdminTopNavBar: React.FC<AdminTopNavBarProps> = ({
+  route,
+  drawerOpen,
+  onToggleDrawer,
+  rightActions,
+}) => {
+  const meta = TOP_TAB_META[route.tab];
+  const crumbs = getAdminBreadcrumb(route);
+  const isCyan = meta.accent === 'cyan';
+
+  return (
+    <div className="relative z-10 shrink-0 px-4 sm:px-5 py-1.5 spa-surface-bulkhead border-x-0 border-t-0 border-b border-[rgba(255,157,0,0.28)]">
+      <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2.5">
+        {/* Left: Hamburger Trigger + Active Breadcrumb Trail */}
+        <div className="flex items-center gap-2 min-w-0">
+          <button
+            type="button"
+            onClick={onToggleDrawer}
+            aria-expanded={drawerOpen}
+            aria-controls="spa-admin-nav-drawer"
+            aria-label={drawerOpen ? 'Close admin menu' : 'Open admin menu'}
+            className={cn(
+              'inline-flex items-center gap-2 h-8 px-2.5 spa-chamfer-sm border font-display text-[10px] font-bold uppercase tracking-[0.14em] spa-snap cursor-pointer shrink-0',
+              drawerOpen
+                ? 'bg-[rgba(255,157,0,0.2)] border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)]'
+                : 'spa-surface-well border-[var(--spa-border-dim)] text-[var(--spa-text-primary)] hover:border-[var(--spa-border-amber)] hover:text-[var(--spa-amber-hot)]'
+            )}
+          >
+            {drawerOpen ? <X className="size-3.5" /> : <Menu className="size-3.5" />}
+            <span>Menu</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onToggleDrawer}
+            title="Click to switch admin section"
+            className="group flex items-center gap-1.5 min-w-0 px-2 py-1 spa-chamfer-sm border border-transparent hover:border-[var(--spa-border-dim)] hover:bg-white/[0.04] spa-snap cursor-pointer text-left"
+          >
+            <span
+              className={cn(
+                'shrink-0',
+                isCyan ? 'text-[var(--spa-cyan)]' : 'text-[var(--spa-amber-hot)]'
+              )}
+            >
+              {meta.icon}
+            </span>
+            <ol className="flex items-center gap-1 min-w-0 font-display text-[11px] uppercase tracking-[0.1em]">
+              {crumbs.map((crumb, idx) => {
+                const isLast = idx === crumbs.length - 1;
+                return (
+                  <li key={`${crumb}-${idx}`} className="flex items-center gap-1 min-w-0">
+                    {idx > 0 && (
+                      <ChevronRight className="size-3 text-[var(--spa-text-muted)] shrink-0" />
+                    )}
+                    <span
+                      className={cn(
+                        'truncate',
+                        isLast
+                          ? cn(
+                              'font-bold',
+                              isCyan
+                                ? 'text-[var(--spa-cyan)]'
+                                : 'text-[var(--spa-amber-hot)]'
+                            )
+                          : 'text-[var(--spa-text-secondary)] font-semibold hidden sm:inline'
+                      )}
+                    >
+                      {crumb}
+                    </span>
+                  </li>
+                );
+              })}
+            </ol>
+          </button>
+        </div>
+
+        {/* Right: Global Admin Utilities */}
+        {rightActions && (
+          <div className="flex items-center gap-2 shrink-0">{rightActions}</div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+export interface AdminNavDrawerProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  route: AdminNavRoute;
+  onSelectRoute: (patch: Partial<AdminNavRoute>) => void;
+  activeRulesetName?: string;
+  onOpenSearch?: () => void;
+  onOpenFieldManual?: () => void;
+  canOpenFieldManual?: boolean;
+}
+
+type ExpandableGroupKey = 'rulesets' | 'lore-ai' | 'lore-pilots' | 'media';
+
+const MEDIA_ITEMS: ReadonlyArray<{
+  id: NarrativeAssetCategory;
+  label: string;
+  icon: React.ReactNode;
+}> = [
+  { id: 'music', label: 'Music (BGM)', icon: <Music className="size-3.5" /> },
+  { id: 'sfx', label: 'Sound Effects', icon: <Volume2 className="size-3.5" /> },
+  { id: 'voice', label: 'Voice Clips', icon: <Mic className="size-3.5" /> },
+  { id: 'portrait', label: 'Portraits', icon: <UserSquare2 className="size-3.5" /> },
+  { id: 'backdrop', label: 'Backdrops', icon: <ImageIcon className="size-3.5" /> },
+];
+
+const PILOT_ITEMS: ReadonlyArray<{
+  id: PilotCreatorSubTab;
+  label: string;
+  icon: React.ReactNode;
+}> = [
+  { id: 'editor', label: 'Pilot Studio', icon: <UserPlus className="size-3" /> },
+  { id: 'evo', label: 'Evo Trees', icon: <GitBranch className="size-3" /> },
+  { id: 'catalog', label: 'Ranks & Catalogs', icon: <Layers className="size-3" /> },
+];
+
+export const AdminNavDrawer: React.FC<AdminNavDrawerProps> = ({
+  open,
+  onOpenChange,
+  route,
+  onSelectRoute,
+  activeRulesetName,
+  onOpenSearch,
+  onOpenFieldManual,
+  canOpenFieldManual = false,
+}) => {
+  const [expanded, setExpanded] = useState<Record<ExpandableGroupKey, boolean>>({
+    rulesets: true,
+    'lore-ai': false,
+    'lore-pilots': false,
+    media: false,
+  });
+
+  // Auto-expand the branch containing the current route whenever the drawer opens
+  useEffect(() => {
+    if (!open) return;
+    setExpanded((prev) => ({
+      ...prev,
+      rulesets: prev.rulesets || route.tab === 'rulesets',
+      'lore-ai': prev['lore-ai'] || route.tab === 'lore-ai',
+      'lore-pilots':
+        prev['lore-pilots'] || (route.tab === 'lore-ai' && route.loreSubTab === 'pilots'),
+      media: prev.media || route.tab === 'media',
+    }));
+  }, [open, route.tab, route.loreSubTab]);
+
+  // Close drawer on Escape key
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        onOpenChange(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onOpenChange]);
+
+  if (!open) return null;
+
+  const toggleGroup = (key: ExpandableGroupKey) => {
+    setExpanded((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const navigate = (patch: Partial<AdminNavRoute>) => {
+    onSelectRoute(patch);
+    onOpenChange(false);
+  };
+
+  return (
+    <div
+      id="spa-admin-nav-drawer"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Admin Navigation Menu"
+      className="fixed inset-0 z-50 flex"
+    >
+      {/* Backdrop Scrim */}
+      <div
+        aria-hidden="true"
+        onClick={() => onOpenChange(false)}
+        className="fixed inset-0 bg-[rgba(3,5,10,0.72)] backdrop-blur-[2px]"
+      />
+
+      {/* Left Slide-Over Tactical Panel */}
+      <aside className="relative z-10 flex flex-col w-[300px] sm:w-[324px] max-w-[88vw] h-full bg-[#0a0f1a]/98 border-r border-[rgba(255,157,0,0.38)] shadow-[16px_0_48px_rgba(0,0,0,0.85)] select-none">
+        {/* Specular top hairline */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none h-[2px] w-full bg-[linear-gradient(90deg,var(--spa-amber)_0%,var(--spa-cyan)_100%)] shrink-0"
+        />
+
+        {/* Drawer Header */}
+        <div className="shrink-0 px-4 py-3 border-b border-[var(--spa-border-dim)] bg-[#0f1624]/90 flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="font-display text-xs font-bold uppercase tracking-[0.16em] text-[var(--spa-amber-hot)]">
+              Admin Workbench
+            </div>
+            {activeRulesetName && (
+              <div className="font-mono text-[10px] text-[var(--spa-emerald)] truncate mt-0.5">
+                Active: {activeRulesetName}
+              </div>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => onOpenChange(false)}
+            aria-label="Close navigation drawer"
+            className="size-7 inline-flex items-center justify-center spa-chamfer-sm border border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-amber-hot)] hover:border-[var(--spa-border-amber)] spa-snap cursor-pointer shrink-0"
+          >
+            <X className="size-3.5" />
+          </button>
+        </div>
+
+        {/* Navigation Tree */}
+        <ScrollArea className="flex-1 min-h-0">
+          <nav aria-label="Admin sections" className="p-3 flex flex-col gap-1">
+            {/* 1. RULESETS & TUNING (Submenu) */}
+            <div>
+              <button
+                type="button"
+                onClick={() => toggleGroup('rulesets')}
+                aria-expanded={expanded.rulesets}
+                className={cn(
+                  'w-full flex items-center justify-between gap-2 px-2.5 py-2 spa-chamfer-sm border text-left spa-snap cursor-pointer',
+                  route.tab === 'rulesets'
+                    ? 'bg-[rgba(255,157,0,0.12)] border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)]'
+                    : 'border-transparent text-[var(--spa-text-primary)] hover:bg-white/[0.04] hover:border-[var(--spa-border-dim)]'
+                )}
+              >
+                <span className="flex items-center gap-2 min-w-0">
+                  <SlidersHorizontal className="size-3.5 shrink-0 text-[var(--spa-amber-hot)]" />
+                  <span className="font-display text-[11px] font-bold uppercase tracking-[0.11em] truncate">
+                    Rulesets &amp; Tuning
+                  </span>
+                </span>
+                {expanded.rulesets ? (
+                  <ChevronDown className="size-3.5 text-[var(--spa-text-muted)] shrink-0" />
+                ) : (
+                  <ChevronRight className="size-3.5 text-[var(--spa-text-muted)] shrink-0" />
+                )}
+              </button>
+
+              {expanded.rulesets && (
+                <div className="mt-1 ml-3.5 pl-2.5 border-l border-[var(--spa-border-dim)] flex flex-col gap-0.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      navigate({ tab: 'rulesets', arenaConfigSubTab: 'rulesets' })
+                    }
+                    className={cn(
+                      'w-full flex items-center gap-2 px-2.5 py-1.5 spa-chamfer-sm text-left font-mono text-[11px] spa-snap cursor-pointer',
+                      route.tab === 'rulesets' && route.arenaConfigSubTab === 'rulesets'
+                        ? 'bg-amber-500/18 text-amber-200 border border-amber-400/50'
+                        : 'border border-transparent text-[var(--spa-text-secondary)] hover:text-white hover:bg-white/[0.04]'
+                    )}
+                  >
+                    <SlidersHorizontal className="size-3 shrink-0 opacity-80" />
+                    <span className="truncate">Global Rulesets</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      navigate({ tab: 'rulesets', arenaConfigSubTab: 'modes' })
+                    }
+                    className={cn(
+                      'w-full flex items-center gap-2 px-2.5 py-1.5 spa-chamfer-sm text-left font-mono text-[11px] spa-snap cursor-pointer',
+                      route.tab === 'rulesets' && route.arenaConfigSubTab === 'modes'
+                        ? 'bg-cyan-500/18 text-cyan-200 border border-cyan-400/50'
+                        : 'border border-transparent text-[var(--spa-text-secondary)] hover:text-white hover:bg-white/[0.04]'
+                    )}
+                  >
+                    <Gamepad2 className="size-3 shrink-0 opacity-80" />
+                    <span className="truncate">Game Modes</span>
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* 2. RESOURCES (Direct) */}
+            <button
+              type="button"
+              onClick={() => navigate({ tab: 'resources' })}
+              className={cn(
+                'w-full flex items-center gap-2 px-2.5 py-2 spa-chamfer-sm border text-left spa-snap cursor-pointer',
+                route.tab === 'resources'
+                  ? 'bg-[rgba(255,157,0,0.14)] border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)]'
+                  : 'border-transparent text-[var(--spa-text-primary)] hover:bg-white/[0.04] hover:border-[var(--spa-border-dim)]'
+              )}
+            >
+              <Layers className="size-3.5 shrink-0 text-[var(--spa-amber-hot)]" />
+              <span className="font-display text-[11px] font-bold uppercase tracking-[0.11em] truncate">
+                Resources
+              </span>
+            </button>
+
+            {/* 3. UNITS ROSTER (Direct) */}
+            <button
+              type="button"
+              onClick={() => navigate({ tab: 'units' })}
+              className={cn(
+                'w-full flex items-center gap-2 px-2.5 py-2 spa-chamfer-sm border text-left spa-snap cursor-pointer',
+                route.tab === 'units'
+                  ? 'bg-[rgba(255,157,0,0.14)] border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)]'
+                  : 'border-transparent text-[var(--spa-text-primary)] hover:bg-white/[0.04] hover:border-[var(--spa-border-dim)]'
+              )}
+            >
+              <Shield className="size-3.5 shrink-0 text-[var(--spa-amber-hot)]" />
+              <span className="font-display text-[11px] font-bold uppercase tracking-[0.11em] truncate">
+                Units Roster
+              </span>
+            </button>
+
+            {/* 4. MAP SPAWN POOLS (Direct) */}
+            <button
+              type="button"
+              onClick={() => navigate({ tab: 'spawn-pools' })}
+              className={cn(
+                'w-full flex items-center gap-2 px-2.5 py-2 spa-chamfer-sm border text-left spa-snap cursor-pointer',
+                route.tab === 'spawn-pools'
+                  ? 'bg-[rgba(255,157,0,0.14)] border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)]'
+                  : 'border-transparent text-[var(--spa-text-primary)] hover:bg-white/[0.04] hover:border-[var(--spa-border-dim)]'
+              )}
+            >
+              <Orbit className="size-3.5 shrink-0 text-[var(--spa-amber-hot)]" />
+              <span className="font-display text-[11px] font-bold uppercase tracking-[0.11em] truncate">
+                Map Spawn Pools
+              </span>
+            </button>
+
+            {/* 5. LORE, PILOTS & AI (Submenu with nested Pilot Creator items) */}
+            <div>
+              <button
+                type="button"
+                onClick={() => toggleGroup('lore-ai')}
+                aria-expanded={expanded['lore-ai']}
+                className={cn(
+                  'w-full flex items-center justify-between gap-2 px-2.5 py-2 spa-chamfer-sm border text-left spa-snap cursor-pointer',
+                  route.tab === 'lore-ai'
+                    ? 'bg-[rgba(255,157,0,0.12)] border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)]'
+                    : 'border-transparent text-[var(--spa-text-primary)] hover:bg-white/[0.04] hover:border-[var(--spa-border-dim)]'
+                )}
+              >
+                <span className="flex items-center gap-2 min-w-0">
+                  <Crown className="size-3.5 shrink-0 text-[var(--spa-amber-hot)]" />
+                  <span className="font-display text-[11px] font-bold uppercase tracking-[0.11em] truncate">
+                    Lore, Pilots &amp; AI
+                  </span>
+                </span>
+                {expanded['lore-ai'] ? (
+                  <ChevronDown className="size-3.5 text-[var(--spa-text-muted)] shrink-0" />
+                ) : (
+                  <ChevronRight className="size-3.5 text-[var(--spa-text-muted)] shrink-0" />
+                )}
+              </button>
+
+              {expanded['lore-ai'] && (
+                <div className="mt-1 ml-3.5 pl-2.5 border-l border-[var(--spa-border-dim)] flex flex-col gap-0.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      navigate({ tab: 'lore-ai', loreSubTab: 'commanders' })
+                    }
+                    className={cn(
+                      'w-full flex items-center gap-2 px-2.5 py-1.5 spa-chamfer-sm text-left font-mono text-[11px] spa-snap cursor-pointer',
+                      route.tab === 'lore-ai' && route.loreSubTab === 'commanders'
+                        ? 'bg-cyan-500/18 text-cyan-200 border border-cyan-400/50'
+                        : 'border border-transparent text-[var(--spa-text-secondary)] hover:text-white hover:bg-white/[0.04]'
+                    )}
+                  >
+                    <Swords className="size-3 shrink-0 opacity-80" />
+                    <span className="truncate">AI Naval Commanders</span>
+                  </button>
+
+                  {/* Nested Pilot Library & Creator subgroup */}
+                  <div>
+                    <button
+                      type="button"
+                      onClick={() => toggleGroup('lore-pilots')}
+                      aria-expanded={expanded['lore-pilots']}
+                      className={cn(
+                        'w-full flex items-center justify-between gap-2 px-2.5 py-1.5 spa-chamfer-sm text-left font-mono text-[11px] spa-snap cursor-pointer',
+                        route.tab === 'lore-ai' && route.loreSubTab === 'pilots'
+                          ? 'bg-emerald-500/14 text-emerald-200 border border-emerald-400/40'
+                          : 'border border-transparent text-[var(--spa-text-secondary)] hover:text-white hover:bg-white/[0.04]'
+                      )}
+                    >
+                      <span className="flex items-center gap-2 truncate">
+                        <Users className="size-3 shrink-0 opacity-80" />
+                        <span className="truncate">Pilot Library &amp; Creator</span>
+                      </span>
+                      {expanded['lore-pilots'] ? (
+                        <ChevronDown className="size-3 text-[var(--spa-text-muted)] shrink-0" />
+                      ) : (
+                        <ChevronRight className="size-3 text-[var(--spa-text-muted)] shrink-0" />
+                      )}
+                    </button>
+
+                    {expanded['lore-pilots'] && (
+                      <div className="mt-0.5 ml-3 pl-2.5 border-l border-[var(--spa-border-dim)] flex flex-col gap-0.5">
+                        {PILOT_ITEMS.map((item) => {
+                          const active =
+                            route.tab === 'lore-ai' &&
+                            route.loreSubTab === 'pilots' &&
+                            route.pilotSubTab === item.id;
+                          return (
+                            <button
+                              key={item.id}
+                              type="button"
+                              onClick={() =>
+                                navigate({
+                                  tab: 'lore-ai',
+                                  loreSubTab: 'pilots',
+                                  pilotSubTab: item.id,
+                                })
+                              }
+                              className={cn(
+                                'w-full flex items-center gap-2 px-2 py-1 spa-chamfer-sm text-left font-mono text-[10.5px] spa-snap cursor-pointer',
+                                active
+                                  ? 'bg-amber-500/20 text-amber-200 border border-amber-400/55'
+                                  : 'border border-transparent text-[var(--spa-text-muted)] hover:text-slate-100 hover:bg-white/[0.04]'
+                              )}
+                            >
+                              {item.icon}
+                              <span className="truncate">{item.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => navigate({ tab: 'lore-ai', loreSubTab: 'lore' })}
+                    className={cn(
+                      'w-full flex items-center gap-2 px-2.5 py-1.5 spa-chamfer-sm text-left font-mono text-[11px] spa-snap cursor-pointer',
+                      route.tab === 'lore-ai' && route.loreSubTab === 'lore'
+                        ? 'bg-amber-500/18 text-amber-200 border border-amber-400/50'
+                        : 'border border-transparent text-[var(--spa-text-secondary)] hover:text-white hover:bg-white/[0.04]'
+                    )}
+                  >
+                    <Crown className="size-3 shrink-0 opacity-80" />
+                    <span className="truncate">Canon Lore Hierarchy</span>
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* 6. MEDIA LIBRARY (Submenu) */}
+            <div className="pt-1 mt-1 border-t border-[var(--spa-border-dim)]/60">
+              <button
+                type="button"
+                onClick={() => toggleGroup('media')}
+                aria-expanded={expanded.media}
+                className={cn(
+                  'w-full flex items-center justify-between gap-2 px-2.5 py-2 spa-chamfer-sm border text-left spa-snap cursor-pointer',
+                  route.tab === 'media'
+                    ? 'bg-[rgba(0,229,255,0.12)] border-[var(--spa-border-cyan)] text-[var(--spa-cyan)]'
+                    : 'border-transparent text-[var(--spa-text-primary)] hover:bg-white/[0.04] hover:border-[var(--spa-border-dim)]'
+                )}
+              >
+                <span className="flex items-center gap-2 min-w-0">
+                  <Music className="size-3.5 shrink-0 text-[var(--spa-cyan)]" />
+                  <span className="font-display text-[11px] font-bold uppercase tracking-[0.11em] truncate">
+                    Media Library
+                  </span>
+                </span>
+                {expanded.media ? (
+                  <ChevronDown className="size-3.5 text-[var(--spa-text-muted)] shrink-0" />
+                ) : (
+                  <ChevronRight className="size-3.5 text-[var(--spa-text-muted)] shrink-0" />
+                )}
+              </button>
+
+              {expanded.media && (
+                <div className="mt-1 ml-3.5 pl-2.5 border-l border-[var(--spa-border-dim)] flex flex-col gap-0.5">
+                  {MEDIA_ITEMS.map((item) => {
+                    const active =
+                      route.tab === 'media' && route.mediaCategory === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() =>
+                          navigate({ tab: 'media', mediaCategory: item.id })
+                        }
+                        className={cn(
+                          'w-full flex items-center gap-2 px-2.5 py-1.5 spa-chamfer-sm text-left font-mono text-[11px] spa-snap cursor-pointer',
+                          active
+                            ? 'bg-[rgba(0,229,255,0.16)] text-[var(--spa-cyan)] border border-[var(--spa-border-cyan)]'
+                            : 'border border-transparent text-[var(--spa-text-secondary)] hover:text-white hover:bg-white/[0.04]'
+                        )}
+                      >
+                        <span className="shrink-0 opacity-85">{item.icon}</span>
+                        <span className="truncate">{item.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </nav>
+        </ScrollArea>
+
+        {/* Drawer Footer Utilities */}
+        {(onOpenSearch || onOpenFieldManual) && (
+          <div className="shrink-0 p-3 border-t border-[var(--spa-border-dim)] bg-[#070b14]/90 flex flex-col gap-1.5">
+            {onOpenSearch && (
+              <ChamferButton
+                type="button"
+                variant="telemetry"
+                size="xs"
+                onClick={() => {
+                  onOpenChange(false);
+                  onOpenSearch();
+                }}
+                className="w-full h-7 justify-between"
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <Search className="size-3 text-[var(--spa-amber-hot)]" />
+                  <span>Search All Config</span>
+                </span>
+                <TacticalKeycap hotkey="Ctrl+K" size="xs" />
+              </ChamferButton>
+            )}
+            {onOpenFieldManual && (
+              <ChamferButton
+                type="button"
+                variant="telemetry"
+                size="xs"
+                disabled={!canOpenFieldManual}
+                onClick={() => {
+                  onOpenChange(false);
+                  onOpenFieldManual();
+                }}
+                className="w-full h-7 justify-start"
+              >
+                <BookOpen className="size-3 text-[var(--spa-cyan)]" />
+                <span>Field Manual Preview</span>
+              </ChamferButton>
+            )}
+          </div>
+        )}
+      </aside>
+    </div>
+  );
+};

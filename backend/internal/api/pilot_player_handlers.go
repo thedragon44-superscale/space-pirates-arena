@@ -83,6 +83,7 @@ func GetPilotCatalogHandler(w http.ResponseWriter, r *http.Request) {
 		"pilots":                pilots,
 		"evoEdges":              cat.EvoEdges,
 		"factions":              loreSnap.Nations,
+		"unitModifierRegistry":  models.GetUnitStatModifierRegistry(),
 	})
 }
 

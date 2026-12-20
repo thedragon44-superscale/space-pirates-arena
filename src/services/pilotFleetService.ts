@@ -9,6 +9,7 @@ import type {
   PilotEvoEdge,
   PilotProfile,
   PilotRank,
+  UnitStatVarMeta,
 } from './pilotAdminService';
 
 export interface PlayerFleetPilotSlot {
@@ -30,6 +31,7 @@ export interface PlayerPilotCatalogResponse {
   pilots: PilotProfile[];
   evoEdges: PilotEvoEdge[];
   factions?: LoreNation[];
+  unitModifierRegistry?: UnitStatVarMeta[];
 }
 
 async function parseJson<T>(res: Response): Promise<T> {

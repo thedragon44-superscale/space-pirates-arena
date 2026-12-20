@@ -68,14 +68,15 @@ func buildPilotAdminCatalogResponse() map[string]interface{} {
 	loreSnap := db.SnapshotLoreAI(true)
 
 	return map[string]interface{}{
-		"ranks":       cat.RanksOrdered,
-		"doctrines":   doctrines,
-		"skills":      skills,
-		"perks":       perks,
-		"pilots":      pilots,
-		"evoEdges":    cat.EvoEdges,
-		"unitClasses": unitClasses,
-		"factions":    loreSnap.Nations,
+		"ranks":                cat.RanksOrdered,
+		"doctrines":            doctrines,
+		"skills":               skills,
+		"perks":                perks,
+		"pilots":               pilots,
+		"evoEdges":             cat.EvoEdges,
+		"unitClasses":          unitClasses,
+		"factions":             loreSnap.Nations,
+		"unitModifierRegistry": models.GetUnitStatModifierRegistry(),
 	}
 }
 

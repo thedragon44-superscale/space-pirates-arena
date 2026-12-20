@@ -1,7 +1,14 @@
 // src/components/campaign/CuratedLoadoutOverlay.tsx
 // Curated 4x5 Mission Loadout Builder filtered strictly to mission.allowedUnitClassIds.
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { CampaignMission } from '../../services/campaignService';
+import {
+  type PlayerFleetPilotSlot,
+  type PlayerPilotCatalogResponse,
+  type PlayerPilotInventory,
+  fetchPlayerPilotCatalog,
+  fetchPlayerPilotInventory,
+} from '../../services/pilotFleetService';
 import {
   SPAConfigSnapshot,
   SPAPlayerLoadout,
@@ -9,6 +16,7 @@ import {
   SPAUnitConfig,
 } from '../../services/spaService';
 import { ALL_SQUAD_IDS } from '../../utils/groupingColors';
+import { validateFleetPilots } from '../../utils/pilotFleetValidation';
 import {
   ArrowLeft,
   ArrowRight,
@@ -20,8 +28,13 @@ import {
 import { formatUnitClassName, getUnitSpriteUrl } from '../../utils/unitFormatting';
 import {
   FleetDockCard,
+  type FleetDockPilotContext,
   UnitTelemetryTooltipBody,
 } from '../common/FleetDockCard';
+import {
+  PilotEnlistmentModal,
+  type PilotEnlistmentTarget,
+} from '../common/PilotEnlistmentModal';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import {
   ChamferButton,
@@ -187,6 +200,33 @@ export const CuratedLoadoutOverlay: React.FC<CuratedLoadoutOverlayProps> = ({
   const [squadsById, setSquadsById] = useState<Record<number, SPASquadComp>>(() =>
     buildDefaultCuratedSquads(allowedUnits)
   );
+  const [pilotCatalog, setPilotCatalog] = useState<PlayerPilotCatalogResponse | null>(null);
+  const [inventory, setInventory] = useState<PlayerPilotInventory | null>(null);
+  const [enlistTarget, setEnlistTarget] = useState<PilotEnlistmentTarget | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    Promise.all([
+      fetchPlayerPilotCatalog().catch(() => null),
+      fetchPlayerPilotInventory().catch(() => null),
+    ]).then(([cat, inv]) => {
+      if (!active) return;
+      if (cat) setPilotCatalog(cat);
+      if (inv) setInventory(inv);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const pilotsById = useMemo(
+    () => new Map((pilotCatalog?.pilots ?? []).map((p) => [p.pilotId, p])),
+    [pilotCatalog]
+  );
+  const ranksBySlug = useMemo(
+    () => new Map((pilotCatalog?.ranks ?? []).map((r) => [r.rankSlug, r])),
+    [pilotCatalog]
+  );
 
   const handleUpdateSquad = useCallback(
     (squadId: number, updater: (sq: SPASquadComp) => SPASquadComp) => {
@@ -195,11 +235,79 @@ export const CuratedLoadoutOverlay: React.FC<CuratedLoadoutOverlayProps> = ({
         if (!sq) return prev;
         const nextSq = updater(sq);
         if (nextSq === sq) return prev;
-        return { ...prev, [squadId]: nextSq };
+        const nextPilotIds = Array.from({ length: nextSq.units.length }, (_, idx) => {
+          const pid = nextSq.pilotIds?.[idx] ?? 0;
+          if (!pid || !pilotCatalog) return pid;
+          const unitCfg = config.units[nextSq.units[idx]];
+          const pilot = pilotsById.get(pid);
+          const rank = pilot ? ranksBySlug.get(pilot.rankSlug) : undefined;
+          if (unitCfg?.isCommandShip && rank && !rank.canPilotCommandShip) {
+            return 0;
+          }
+          return pid;
+        });
+        return { ...prev, [squadId]: { ...nextSq, pilotIds: nextPilotIds } };
       });
     },
-    []
+    [pilotCatalog, config.units, pilotsById, ranksBySlug]
   );
+
+  const activePilotSlots = useMemo<PlayerFleetPilotSlot[]>(() => {
+    const out: PlayerFleetPilotSlot[] = [];
+    for (const sqId of ALL_SQUAD_IDS) {
+      const sq = squadsById[sqId];
+      if (!sq) continue;
+      const b = sqId <= 4 ? 1 : 2;
+      const q = sqId <= 4 ? sqId : sqId - 4;
+      sq.units.forEach((cls, sIdx) => {
+        const pid = sq.pilotIds?.[sIdx] ?? 0;
+        if (pid > 0) {
+          out.push({
+            battalionIndex: b,
+            squadSlot: q,
+            shipIndex: sIdx,
+            unitClass: cls,
+            pilotId: pid,
+          });
+        }
+      });
+    }
+    return out;
+  }, [squadsById]);
+
+  const pilotValidation = useMemo(() => {
+    if (!pilotCatalog) {
+      return {
+        valid: true,
+        errors: [] as string[],
+        slotErrors: new Map<string, string>(),
+        admiralCountByBattalion: { 1: 0, 2: 0 } as Record<number, number>,
+        grandAdmiralCount: 0,
+        assignedPilotIds: new Set<number>(),
+      };
+    }
+    return validateFleetPilots(activePilotSlots, pilotCatalog, config.units);
+  }, [activePilotSlots, pilotCatalog, config.units]);
+
+  const handleSetPilot = useCallback((sqId: number, shipIndex: number, pilotId: number) => {
+    setSquadsById((prev) => {
+      const sq = prev[sqId];
+      if (!sq || shipIndex < 0 || shipIndex >= sq.units.length) return prev;
+      const nextPids = Array.from({ length: sq.units.length }, (_, i) => sq.pilotIds?.[i] ?? 0);
+      nextPids[shipIndex] = pilotId;
+      return { ...prev, [sqId]: { ...sq, pilotIds: nextPids } };
+    });
+  }, []);
+
+  const pilotDockContext = useMemo<FleetDockPilotContext | undefined>(() => {
+    if (!pilotCatalog) return undefined;
+    return {
+      catalog: pilotCatalog,
+      slotErrors: pilotValidation.slotErrors,
+      onOpenPilotEnlistment: (target) => setEnlistTarget(target),
+      onClearPilot: (sqId, shipIndex) => handleSetPilot(sqId, shipIndex, 0),
+    };
+  }, [pilotCatalog, pilotValidation.slotErrors, handleSetPilot]);
 
   const dockedSquadCount = useMemo(
     () => ALL_SQUAD_IDS.filter((id) => (squadsById[id]?.units.length ?? 0) > 0).length,
@@ -267,7 +375,7 @@ export const CuratedLoadoutOverlay: React.FC<CuratedLoadoutOverlayProps> = ({
               type="button"
               variant="primary"
               size="md"
-              disabled={launching || dockedSquadCount === 0}
+              disabled={launching || dockedSquadCount === 0 || !pilotValidation.valid}
               onClick={handleLaunch}
             >
               <span>{launching ? 'Launching Sector...' : 'Deploy to Sector'}</span>
@@ -296,6 +404,12 @@ export const CuratedLoadoutOverlay: React.FC<CuratedLoadoutOverlayProps> = ({
                   squadsById={squadsById}
                   onUpdateSquad={handleUpdateSquad}
                   deployableUnits={allowedUnits}
+                  pilotDock={pilotDockContext}
+                  statusToast={
+                    !pilotValidation.valid
+                      ? { kind: 'err', text: pilotValidation.errors[0] || 'Invalid pilot roster' }
+                      : null
+                  }
                   resetKey={mission.missionOrder}
                   headerRight={
                     <span className="h-5 px-2 inline-flex items-center spa-chamfer-sm bg-[var(--spa-emerald-dim)] border border-[var(--spa-border-emerald)] text-[var(--spa-emerald)] text-[9px] font-mono font-bold uppercase">
@@ -424,6 +538,24 @@ export const CuratedLoadoutOverlay: React.FC<CuratedLoadoutOverlayProps> = ({
             </div>
           </main>
         </ScrollArea>
+        <PilotEnlistmentModal
+          target={enlistTarget}
+          currentAssignedPilotId={
+            enlistTarget
+              ? squadsById[enlistTarget.squadId]?.pilotIds?.[enlistTarget.shipIndex] ?? 0
+              : 0
+          }
+          catalog={pilotCatalog}
+          units={config.units}
+          activePilotSlots={activePilotSlots}
+          inventory={inventory}
+          onAssign={(t, pilotId) => {
+            handleSetPilot(t.squadId, t.shipIndex, pilotId);
+            setEnlistTarget(null);
+          }}
+          onRevertToDrone={(t) => handleSetPilot(t.squadId, t.shipIndex, 0)}
+          onClose={() => setEnlistTarget(null)}
+        />
       </div>
     </TooltipProvider>
   );

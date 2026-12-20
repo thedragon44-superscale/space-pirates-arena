@@ -3,14 +3,21 @@
 // Reads all caps and rules strictly from PlayerPilotCatalogResponse (spa_pilot_ranks + catalogs).
 import type {
   CatalogDoctrine,
+  CatalogPerk,
+  CatalogSkill,
   PilotProfile,
   PilotRank,
+  UnitStatVarMeta,
 } from '../services/pilotAdminService';
 import type {
   PlayerFleetPilotSlot,
   PlayerPilotCatalogResponse,
 } from '../services/pilotFleetService';
 import type { SPAUnitConfig } from '../services/spaService';
+import {
+  buildUnitModifierRegistryMap,
+  formatPerkModifierSummary,
+} from './unitStatModifiers';
 
 export interface FleetValidationResult {
   valid: boolean;
@@ -29,17 +36,54 @@ export interface SquadBrainLayerStatus {
   summary: string;
 }
 
+export interface EmergentPerkEffect {
+  sourceName: string;
+  perkName: string;
+  statSummary: string;
+  category: CatalogPerk['perkCategory'];
+  unitClass?: string;
+}
+
+export interface EmergentSkillSummary {
+  pilotName: string;
+  skillName: string;
+  cooldownSec: number;
+  scopeType: string;
+}
+
+export interface EmergentAuxSummary {
+  pilotName: string;
+  count: number;
+  unitClass: string;
+}
+
 export interface SquadSynergySummary {
   battalionIndex: number;
   squadSlot: number;
   leaderName: string | null;
   leaderRankLabel: string | null;
+  leaderRankSlug: string | null;
+  leaderSymbolKey: string | null;
+  leaderAccentColor: string | null;
   leaderPlacementPref: string;
   fullChainOfCommand: boolean;
   presentChainTiers: Set<string>;
   preferredMatches: number;
   slottedCount: number;
+  droneCount: number;
   layers: SquadBrainLayerStatus[];
+  activeAffinityEffects: EmergentPerkEffect[];
+  activeSquadAuras: EmergentPerkEffect[];
+  activeChainPerks: EmergentPerkEffect[];
+  activeSkills: EmergentSkillSummary[];
+  auxSummaries: EmergentAuxSummary[];
+}
+
+export function formatPerkStatSummary(
+  perk: CatalogPerk,
+  registryMap?: Map<string, UnitStatVarMeta>
+): string {
+  return formatPerkModifierSummary(perk, registryMap, 2);
 }
 
 export function fleetSlotKey(b: number, q: number, s: number): string {
@@ -232,11 +276,14 @@ export function evaluateSquadSynergy(
   battalionIndex: number,
   squadSlot: number,
   squadSlots: PlayerFleetPilotSlot[],
-  catalog: PlayerPilotCatalogResponse
+  catalog: PlayerPilotCatalogResponse,
+  totalDockedUnits?: number
 ): SquadSynergySummary {
   const ranksBySlug = new Map(catalog.ranks.map((r) => [r.rankSlug, r]));
   const pilotsById = new Map(catalog.pilots.map((p) => [p.pilotId, p]));
   const doctrinesById = new Map(catalog.doctrines.map((d) => [d.doctrineId, d]));
+  const skillsById = new Map<number, CatalogSkill>(catalog.skills.map((s) => [s.skillId, s]));
+  const perksById = new Map<number, CatalogPerk>(catalog.perks.map((p) => [p.perkId, p]));
 
   const presentChainTiers = new Set<string>();
   let preferredMatches = 0;
@@ -300,41 +347,101 @@ export function evaluateSquadSynergy(
     presentChainTiers.has('captain') &&
     presentChainTiers.has('admiral');
 
+  // Collect emergent squad perks (affinities, squad auras, 5/5 chain), active skills & Admiral aux
+  const unitModRegistryMap = buildUnitModifierRegistryMap(catalog.unitModifierRegistry);
+  const activeAffinityEffects: EmergentPerkEffect[] = [];
+  const activeSquadAuras: EmergentPerkEffect[] = [];
+  const activeChainPerks: EmergentPerkEffect[] = [];
+  const activeSkills: EmergentSkillSummary[] = [];
+  const auxSummaries: EmergentAuxSummary[] = [];
+
+  for (const s of squadSlots) {
+    const pilot = pilotsById.get(s.pilotId);
+    if (!pilot) continue;
+    const rank = ranksBySlug.get(pilot.rankSlug);
+    const prefMatched = Boolean(pilot.preferredUnitClass && pilot.preferredUnitClass === s.unitClass);
+
+    if ((rank?.isAdmiralTier || rank?.canPilotCommandShip) && pilot.commandShipAuxCap > 0) {
+      auxSummaries.push({
+        pilotName: pilot.name,
+        count: pilot.commandShipAuxCap,
+        unitClass: pilot.commandShipAuxUnitClass || 'auxiliary',
+      });
+    }
+
+    for (const skId of pilot.skillIds) {
+      const sk = skillsById.get(skId);
+      if (!sk || !sk.isEnabled) continue;
+      activeSkills.push({
+        pilotName: pilot.name,
+        skillName: sk.displayName,
+        cooldownSec: sk.cooldownSec,
+        scopeType: sk.scopeType,
+      });
+    }
+
+    for (const pkId of pilot.perkIds) {
+      const pk = perksById.get(pkId);
+      if (!pk || !pk.isEnabled) continue;
+      if (pk.requiresPreferredClass && !prefMatched) continue;
+      if (pk.requiresFullChain && !fullChainOfCommand) continue;
+
+      const entry: EmergentPerkEffect = {
+        sourceName: pilot.name,
+        perkName: pk.displayName,
+        statSummary: formatPerkStatSummary(pk, unitModRegistryMap),
+        category: pk.perkCategory,
+        unitClass: s.unitClass,
+      };
+
+      if (pk.perkCategory === 'class_affinity') {
+        activeAffinityEffects.push(entry);
+      } else if (pk.perkCategory === 'squad_aura') {
+        activeSquadAuras.push(entry);
+      } else if (pk.perkCategory === 'chain_of_command' && fullChainOfCommand) {
+        activeChainPerks.push(entry);
+      }
+    }
+  }
+
+  const droneCount =
+    totalDockedUnits !== undefined ? Math.max(0, totalDockedUnits - squadSlots.length) : 0;
+
   const layers: SquadBrainLayerStatus[] = [
     {
       layer: 'macro',
-      label: 'Macro (ADM)',
+      label: 'Macro',
       active: Boolean(macroOwner),
       officerName: macroOwner?.pilot.name ?? null,
       summary: macroDoc?.macroObjective ?? 'balanced_skirmish',
     },
     {
       layer: 'tactical',
-      label: 'Tactical (CAPT)',
+      label: 'Tactical',
       active: Boolean(tactOwner),
       officerName: tactOwner?.pilot.name ?? null,
       summary: tactDoc?.tacticalManeuver ?? 'hold_engage',
     },
     {
       layer: 'targeting',
-      label: 'Targeting (CDR)',
+      label: 'Targeting',
       active: Boolean(targOwner),
       officerName: targOwner?.pilot.name ?? null,
       summary: targDoc?.targetPriority ?? 'nearest_threat',
     },
     {
       layer: 'formation',
-      label: 'Formation (LT)',
+      label: 'Formation',
       active: Boolean(formOwner),
       officerName: formOwner?.pilot.name ?? null,
       summary: formDoc?.formationShape ?? 'none',
     },
     {
       layer: 'base_loop',
-      label: 'Base Loop (ENS)',
+      label: 'Base Loop',
       active: squadSlots.length > 0,
       officerName: squadSlots.length > 0 ? `${squadSlots.length} pilot(s)` : null,
-      summary: 'personal_protocol',
+      summary: droneCount > 0 && squadSlots.length === 0 ? 'drone_protocol' : 'personal_protocol',
     },
   ];
 
@@ -343,11 +450,20 @@ export function evaluateSquadSynergy(
     squadSlot,
     leaderName: leaderPilot?.name ?? null,
     leaderRankLabel: leaderRank?.abbreviation ?? null,
+    leaderRankSlug: leaderRank?.rankSlug ?? null,
+    leaderSymbolKey: leaderRank?.symbolKey ?? null,
+    leaderAccentColor: leaderRank?.accentColor ?? null,
     leaderPlacementPref: leaderPilot?.formationPlacementPref ?? formDoc?.formationPlacement ?? 'center',
     fullChainOfCommand,
     presentChainTiers,
     preferredMatches,
     slottedCount: squadSlots.length,
+    droneCount,
     layers,
+    activeAffinityEffects,
+    activeSquadAuras,
+    activeChainPerks,
+    activeSkills,
+    auxSummaries,
   };
 }

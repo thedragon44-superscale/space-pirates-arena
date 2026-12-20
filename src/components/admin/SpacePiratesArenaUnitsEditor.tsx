@@ -62,6 +62,7 @@ import {
   useVariableInfoStore,
 } from '../common/VariableInfoModal';
 import { UnitSizeScaleModal } from './UnitSizeScaleModal';
+import { UnitCcgCard } from '../common/UnitCcgCard';
 
 export interface SpacePiratesArenaUnitsEditorProps {
   units: Record<string, SPAUnitConfig>;
@@ -1613,8 +1614,8 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
 
   return (
     <div className="flex-1 min-h-0 h-full w-full flex overflow-hidden bg-[var(--spa-bg-void)]">
-      {/* LEFT RAIL — ROSTER SIDEBAR */}
-      <aside className="w-[295px] shrink-0 border-r border-[var(--spa-border-subtle)] bg-[var(--spa-bg-surface)] flex flex-col min-h-0">
+      {/* LEFT RAIL — ROSTER SIDEBAR (2-Column Collector Card Grid) */}
+      <aside className="w-[380px] xl:w-[420px] shrink-0 border-r border-[var(--spa-border-subtle)] bg-[var(--spa-bg-surface)] flex flex-col min-h-0">
         {/* Pinned Top Controls */}
         <div className="shrink-0 p-2.5 border-b border-[var(--spa-border-subtle)] bg-[var(--spa-bg-well)] flex flex-col gap-2">
           {/* Add Hull Row */}
@@ -1726,8 +1727,8 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
           )}
         </div>
 
-        {/* Scrollable Unit Cards */}
-        <div className="flex-1 min-h-0 overflow-y-auto p-2 flex flex-col gap-1.5">
+        {/* Scrollable 2-Column Unit Collector Cards */}
+        <div className="flex-1 min-h-0 overflow-y-auto p-2.5">
           {filteredUnits.length === 0 ? (
             <div className="py-10 px-3 text-center text-[11px] font-mono text-[var(--spa-text-muted)] bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)]">
               {unitList.length === 0
@@ -1735,165 +1736,83 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
                 : 'No Arena units match the current filter.'}
             </div>
           ) : (
-            filteredUnits.map((u) => {
-              const isSelected = selectedUnitClass === u.unitClass;
-              const isBusy = busyKey === u.unitClass;
-              const draft = getDraft(u);
-              const isDirty = Boolean(drafts[u.unitClass]);
-              const sprite = getUnitSpriteUrl(u.unitClass);
-              const metrics = computeUnitMetrics(draft);
-              const isFirstNonBase = u.unitClass === firstNonBaseKey;
+            <div className="grid grid-cols-2 gap-2.5">
+              {filteredUnits.map((u) => {
+                const isSelected = selectedUnitClass === u.unitClass;
+                const isBusy = busyKey === u.unitClass;
+                const draft = getDraft(u);
+                const isDirty = Boolean(drafts[u.unitClass]);
+                const isFirstNonBase = u.unitClass === firstNonBaseKey;
 
-              return (
-                <div
-                  key={u.unitClass}
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => setSelectedUnitClass(u.unitClass)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      setSelectedUnitClass(u.unitClass);
-                    }
-                  }}
-                  className={cn(
-                    'p-2 border rounded-none cursor-pointer transition-colors duration-75 ease-linear flex flex-col gap-1.5',
-                    isSelected
-                      ? 'bg-[var(--spa-bg-elevated)] border-[var(--spa-cyan)]/75 shadow-[inset_2px_0_0_var(--spa-cyan)]'
-                      : !u.isEnabled
-                      ? 'bg-[var(--spa-bg-void)]/60 border-[var(--spa-border-subtle)] opacity-70 hover:opacity-95 hover:border-[var(--spa-border-strong)]'
-                      : 'bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] hover:border-[var(--spa-border-strong)] hover:bg-[var(--spa-bg-elevated)]'
-                  )}
-                >
-                  {/* Top Card Row: Sprite, Name, Dirty *, Cost/HQ */}
-                  <div className="flex items-center gap-2 min-w-0">
-                    <div className="size-7 shrink-0 bg-[var(--spa-bg-void)] border border-[var(--spa-border-subtle)] flex items-center justify-center">
-                      {sprite ? (
-                        <img
-                          src={sprite}
-                          alt={draft.displayName}
-                          className="size-5 object-contain"
-                        />
-                      ) : (
-                        <Shield className="size-3.5 text-[var(--spa-text-muted)]" />
-                      )}
-                    </div>
-
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-1 min-w-0">
-                        <span className="font-semibold text-xs text-[var(--spa-text-primary)] truncate">
-                          {draft.displayName || formatUnitClassName(u.unitClass)}
-                        </span>
-                        {isDirty && (
-                          <span
-                            title="Unsaved changes"
-                            className="px-1 bg-[var(--spa-amber)]/20 border border-[var(--spa-amber)]/55 font-mono text-[9px] font-bold text-[var(--spa-amber)] shrink-0"
-                          >
-                            *
-                          </span>
-                        )}
-                      </div>
-                      <div className="font-mono text-[9px] text-[var(--spa-text-secondary)] tabular-nums truncate">
-                        {Math.round(metrics.burstDps)} DPS ·{' '}
-                        {isStationaryBase(u) ? 'Bank HP' : `${metrics.ehp} EHP`}
-                      </div>
-                    </div>
-
-                    <span
-                      className={cn(
-                        'font-mono text-[11px] font-bold tabular-nums shrink-0',
-                        u.isBase ? 'text-[var(--spa-amber)]' : 'text-[var(--spa-cyan)]'
-                      )}
-                    >
-                      {u.isBase ? 'HQ' : `$${draft.resourceCost}`}
-                    </span>
-                  </div>
-
-                  {/* Bottom Card Row: Badges + Enable Switch + Remove */}
-                  <div className="flex items-center justify-between gap-1.5 pt-1 border-t border-[var(--spa-border-subtle)]">
-                    <div className="flex items-center gap-1 min-w-0">
-                      <Badge
-                        variant="outline"
-                        className="h-4 rounded-none px-1 py-0 text-[9px] font-mono bg-[var(--spa-bg-surface)] border-[var(--spa-border-subtle)] text-[var(--spa-text-secondary)] shrink-0"
-                      >
-                        {draft.weightClass}W
-                      </Badge>
-                      {u.isBase && (
-                        <Badge
-                          variant="outline"
-                          className="h-4 rounded-none px-1 py-0 text-[9px] font-mono font-bold uppercase bg-[var(--spa-amber)]/15 border-[var(--spa-amber)]/45 text-[var(--spa-amber)] shrink-0"
-                        >
-                          {u.unitClass === 'flagship' ? 'Flagship' : 'Base'}
-                        </Badge>
-                      )}
-                      {draft.isHarvester && (
-                        <Badge
-                          variant="outline"
-                          className="h-4 rounded-none px-1 py-0 text-[9px] font-mono font-bold uppercase bg-[var(--spa-emerald)]/15 border-[var(--spa-emerald)]/40 text-[var(--spa-emerald)] shrink-0"
-                        >
-                          Harv
-                        </Badge>
-                      )}
-                    </div>
-
-                    {!u.isBase && (
-                      <div
-                        className="flex items-center gap-1.5 shrink-0"
-                        onClick={(e) => e.stopPropagation()}
-                        onKeyDown={(e) => e.stopPropagation()}
-                      >
+                return (
+                  <UnitCcgCard
+                    key={u.unitClass}
+                    unit={draft}
+                    selected={isSelected}
+                    muted={!u.isEnabled}
+                    isDirty={isDirty}
+                    compact
+                    onClick={() => setSelectedUnitClass(u.unitClass)}
+                    footerAction={
+                      !u.isBase ? (
                         <div
-                          data-config-field={isFirstNonBase ? 'units.isEnabled' : undefined}
-                          className={cn(
-                            'inline-flex items-center gap-1 p-0.5 transition-all',
-                            isFirstNonBase && isEnabledHighlightClass
-                          )}
+                          className="flex items-center justify-between gap-1"
+                          onClick={(e) => e.stopPropagation()}
+                          onKeyDown={(e) => e.stopPropagation()}
                         >
-                          {(isFirstNonBase || isSelected) && (
-                            <ConfigHelpTrigger fieldKey="units.isEnabled" />
-                          )}
+                          <div
+                            data-config-field={isFirstNonBase ? 'units.isEnabled' : undefined}
+                            className={cn(
+                              'inline-flex items-center gap-1 p-0.5 transition-all',
+                              isFirstNonBase && isEnabledHighlightClass
+                            )}
+                          >
+                            {(isFirstNonBase || isSelected) && (
+                              <ConfigHelpTrigger fieldKey="units.isEnabled" />
+                            )}
+                            <Tooltip>
+                              <TooltipTrigger render={<span className="inline-flex items-center" />}>
+                                <Switch
+                                  size="sm"
+                                  checked={u.isEnabled}
+                                  disabled={isBusy}
+                                  aria-label={`Toggle ${u.displayName || u.unitClass} availability`}
+                                  onCheckedChange={(checked) => handleToggleAvailable(u, checked)}
+                                />
+                              </TooltipTrigger>
+                              <TooltipContent side="top" className="font-mono text-[10px]">
+                                {u.isEnabled ? 'Available in new rooms' : 'Disabled in new rooms'}
+                              </TooltipContent>
+                            </Tooltip>
+                          </div>
+
                           <Tooltip>
-                            <TooltipTrigger render={<span className="inline-flex items-center" />}>
-                              <Switch
-                                size="sm"
-                                checked={u.isEnabled}
-                                disabled={isBusy}
-                                aria-label={`Toggle ${u.displayName || u.unitClass} availability`}
-                                onCheckedChange={(checked) => handleToggleAvailable(u, checked)}
-                              />
+                            <TooltipTrigger
+                              render={
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="icon-xs"
+                                  disabled={isBusy}
+                                  onClick={(e) => handleDeleteUnit(u, e)}
+                                  aria-label={`Remove ${u.displayName || u.unitClass}`}
+                                  className="rounded-none bg-[var(--spa-crimson)]/12 hover:bg-[var(--spa-crimson)]/26 border-[var(--spa-crimson)]/35 text-[var(--spa-crimson)] transition-colors duration-75 ease-linear cursor-pointer"
+                                />
+                              }
+                            >
+                              <Trash2 className="size-3" />
                             </TooltipTrigger>
                             <TooltipContent side="top" className="font-mono text-[10px]">
-                              {u.isEnabled ? 'Available in new rooms' : 'Disabled in new rooms'}
+                              Remove from Arena
                             </TooltipContent>
                           </Tooltip>
                         </div>
-
-                        <Tooltip>
-                          <TooltipTrigger
-                            render={
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="icon-xs"
-                                disabled={isBusy}
-                                onClick={(e) => handleDeleteUnit(u, e)}
-                                aria-label={`Remove ${u.displayName || u.unitClass}`}
-                                className="rounded-none bg-[var(--spa-crimson)]/12 hover:bg-[var(--spa-crimson)]/26 border-[var(--spa-crimson)]/35 text-[var(--spa-crimson)] transition-colors duration-75 ease-linear cursor-pointer"
-                              />
-                            }
-                          >
-                            <Trash2 className="size-3" />
-                          </TooltipTrigger>
-                          <TooltipContent side="top" className="font-mono text-[10px]">
-                            Remove from Arena
-                          </TooltipContent>
-                        </Tooltip>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              );
-            })
+                      ) : undefined
+                    }
+                  />
+                );
+              })}
+            </div>
           )}
         </div>
       </aside>

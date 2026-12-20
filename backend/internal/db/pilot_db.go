@@ -103,7 +103,7 @@ func queryPilotCatalogSnapshot() (models.PilotCatalogSnapshot, error) {
 		SELECT skill_id, slug, display_name, description, min_rank_order,
 		       trigger_type, scope_type, effect_type,
 		       threshold_pct, radius, magnitude, duration_sec, cooldown_sec,
-		       is_enabled, updated_at
+		       COALESCE(modifiers, '[]'::jsonb), is_enabled, updated_at
 		  FROM public.spa_catalog_skills
 		 ORDER BY min_rank_order ASC, skill_id ASC
 	`)
@@ -114,13 +114,23 @@ func queryPilotCatalogSnapshot() (models.PilotCatalogSnapshot, error) {
 
 	for skillRows.Next() {
 		var s models.CatalogSkill
+		var modsRaw []byte
 		if err := skillRows.Scan(
 			&s.SkillID, &s.Slug, &s.DisplayName, &s.Description, &s.MinRankOrder,
 			&s.TriggerType, &s.ScopeType, &s.EffectType,
 			&s.ThresholdPct, &s.Radius, &s.Magnitude, &s.DurationSec, &s.CooldownSec,
-			&s.IsEnabled, &s.UpdatedAt,
+			&modsRaw, &s.IsEnabled, &s.UpdatedAt,
 		); err != nil {
 			return snap, fmt.Errorf("scan spa_catalog_skills: %w", err)
+		}
+		if len(modsRaw) > 0 {
+			_ = json.Unmarshal(modsRaw, &s.Modifiers)
+		}
+		if len(s.Modifiers) == 0 && s.EffectType != "" && s.EffectType != "unit_modifiers" {
+			s.Modifiers = models.LegacySkillToModifiers(s.EffectType, s.Magnitude)
+		}
+		if s.Modifiers == nil {
+			s.Modifiers = []models.UnitStatModifier{}
 		}
 		snap.SkillsByID[s.SkillID] = s
 	}
@@ -132,7 +142,8 @@ func queryPilotCatalogSnapshot() (models.PilotCatalogSnapshot, error) {
 	perkRows, err := Conn.Query(`
 		SELECT perk_id, slug, display_name, description, min_rank_order,
 		       perk_category, requires_preferred_class, requires_full_chain,
-		       scope_type, stat_key, modifier_value, is_enabled, updated_at
+		       scope_type, stat_key, modifier_value, COALESCE(modifiers, '[]'::jsonb),
+		       is_enabled, updated_at
 		  FROM public.spa_catalog_perks
 		 ORDER BY min_rank_order ASC, perk_id ASC
 	`)
@@ -143,12 +154,23 @@ func queryPilotCatalogSnapshot() (models.PilotCatalogSnapshot, error) {
 
 	for perkRows.Next() {
 		var p models.CatalogPerk
+		var modsRaw []byte
 		if err := perkRows.Scan(
 			&p.PerkID, &p.Slug, &p.DisplayName, &p.Description, &p.MinRankOrder,
 			&p.PerkCategory, &p.RequiresPreferredClass, &p.RequiresFullChain,
-			&p.ScopeType, &p.StatKey, &p.ModifierValue, &p.IsEnabled, &p.UpdatedAt,
+			&p.ScopeType, &p.StatKey, &p.ModifierValue, &modsRaw,
+			&p.IsEnabled, &p.UpdatedAt,
 		); err != nil {
 			return snap, fmt.Errorf("scan spa_catalog_perks: %w", err)
+		}
+		if len(modsRaw) > 0 {
+			_ = json.Unmarshal(modsRaw, &p.Modifiers)
+		}
+		if len(p.Modifiers) == 0 && p.StatKey != "" && p.StatKey != "unit_modifiers" {
+			p.Modifiers = models.LegacyPerkToModifiers(p.StatKey, p.ModifierValue)
+		}
+		if p.Modifiers == nil {
+			p.Modifiers = []models.UnitStatModifier{}
 		}
 		snap.PerksByID[p.PerkID] = p
 	}
@@ -497,33 +519,55 @@ func UpsertCatalogSkill(s *models.CatalogSkill) (int, error) {
 	if s.Slug == "" || s.DisplayName == "" {
 		return 0, fmt.Errorf("skill slug and displayName are required")
 	}
+	mods, err := models.ValidateAndNormalizeUnitModifiers(s.Modifiers, "skill")
+	if err != nil {
+		return 0, err
+	}
+	if len(mods) == 0 && s.EffectType != "" && s.EffectType != "unit_modifiers" {
+		mods = models.LegacySkillToModifiers(s.EffectType, s.Magnitude)
+	}
+	if len(mods) == 0 {
+		return 0, fmt.Errorf("skill must define at least one unit variable modifier")
+	}
+	s.Modifiers = mods
+	if strings.TrimSpace(s.EffectType) == "" {
+		s.EffectType = "unit_modifiers"
+	} else if len(mods) > 0 {
+		s.EffectType = "unit_modifiers"
+	}
+	modsRaw, err := json.Marshal(s.Modifiers)
+	if err != nil {
+		return 0, fmt.Errorf("marshal skill modifiers: %w", err)
+	}
+
 	var id int
-	var err error
 	if s.SkillID > 0 {
 		err = Conn.QueryRow(`
 			UPDATE public.spa_catalog_skills SET
 				slug = $1, display_name = $2, description = $3, min_rank_order = $4,
 				trigger_type = $5, scope_type = $6, effect_type = $7,
 				threshold_pct = $8, radius = $9, magnitude = $10,
-				duration_sec = $11, cooldown_sec = $12, is_enabled = $13, updated_at = NOW()
-			 WHERE skill_id = $14
+				duration_sec = $11, cooldown_sec = $12, modifiers = $13::jsonb,
+				is_enabled = $14, updated_at = NOW()
+			 WHERE skill_id = $15
 			 RETURNING skill_id
 		`, s.Slug, s.DisplayName, s.Description, s.MinRankOrder,
 			s.TriggerType, s.ScopeType, s.EffectType,
 			s.ThresholdPct, s.Radius, s.Magnitude,
-			s.DurationSec, s.CooldownSec, s.IsEnabled, s.SkillID).Scan(&id)
+			s.DurationSec, s.CooldownSec, string(modsRaw), s.IsEnabled, s.SkillID).Scan(&id)
 	} else {
 		err = Conn.QueryRow(`
 			INSERT INTO public.spa_catalog_skills (
 				slug, display_name, description, min_rank_order,
 				trigger_type, scope_type, effect_type,
 				threshold_pct, radius, magnitude, duration_sec, cooldown_sec,
-				is_enabled, updated_at
-			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,NOW())
+				modifiers, is_enabled, updated_at
+			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb,$14,NOW())
 			RETURNING skill_id
 		`, s.Slug, s.DisplayName, s.Description, s.MinRankOrder,
 			s.TriggerType, s.ScopeType, s.EffectType,
-			s.ThresholdPct, s.Radius, s.Magnitude, s.DurationSec, s.CooldownSec, s.IsEnabled).Scan(&id)
+			s.ThresholdPct, s.Radius, s.Magnitude, s.DurationSec, s.CooldownSec,
+			string(modsRaw), s.IsEnabled).Scan(&id)
 	}
 	if err != nil {
 		return 0, fmt.Errorf("upsert spa_catalog_skills: %w", err)
@@ -555,31 +599,47 @@ func UpsertCatalogPerk(p *models.CatalogPerk) (int, error) {
 	if p.Slug == "" || p.DisplayName == "" {
 		return 0, fmt.Errorf("perk slug and displayName are required")
 	}
+	mods, err := models.ValidateAndNormalizeUnitModifiers(p.Modifiers, "perk")
+	if err != nil {
+		return 0, err
+	}
+	if len(mods) == 0 && p.StatKey != "" && p.StatKey != "unit_modifiers" {
+		mods = models.LegacyPerkToModifiers(p.StatKey, p.ModifierValue)
+	}
+	if len(mods) == 0 {
+		return 0, fmt.Errorf("perk must define at least one unit variable modifier")
+	}
+	p.Modifiers = mods
+	p.StatKey = "unit_modifiers"
+	modsRaw, err := json.Marshal(p.Modifiers)
+	if err != nil {
+		return 0, fmt.Errorf("marshal perk modifiers: %w", err)
+	}
+
 	var id int
-	var err error
 	if p.PerkID > 0 {
 		err = Conn.QueryRow(`
 			UPDATE public.spa_catalog_perks SET
 				slug = $1, display_name = $2, description = $3, min_rank_order = $4,
 				perk_category = $5, requires_preferred_class = $6, requires_full_chain = $7,
 				scope_type = $8, stat_key = $9, modifier_value = $10,
-				is_enabled = $11, updated_at = NOW()
-			 WHERE perk_id = $12
+				modifiers = $11::jsonb, is_enabled = $12, updated_at = NOW()
+			 WHERE perk_id = $13
 			 RETURNING perk_id
 		`, p.Slug, p.DisplayName, p.Description, p.MinRankOrder,
 			p.PerkCategory, p.RequiresPreferredClass, p.RequiresFullChain,
-			p.ScopeType, p.StatKey, p.ModifierValue, p.IsEnabled, p.PerkID).Scan(&id)
+			p.ScopeType, p.StatKey, p.ModifierValue, string(modsRaw), p.IsEnabled, p.PerkID).Scan(&id)
 	} else {
 		err = Conn.QueryRow(`
 			INSERT INTO public.spa_catalog_perks (
 				slug, display_name, description, min_rank_order,
 				perk_category, requires_preferred_class, requires_full_chain,
-				scope_type, stat_key, modifier_value, is_enabled, updated_at
-			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,NOW())
+				scope_type, stat_key, modifier_value, modifiers, is_enabled, updated_at
+			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12,NOW())
 			RETURNING perk_id
 		`, p.Slug, p.DisplayName, p.Description, p.MinRankOrder,
 			p.PerkCategory, p.RequiresPreferredClass, p.RequiresFullChain,
-			p.ScopeType, p.StatKey, p.ModifierValue, p.IsEnabled).Scan(&id)
+			p.ScopeType, p.StatKey, p.ModifierValue, string(modsRaw), p.IsEnabled).Scan(&id)
 	}
 	if err != nil {
 		return 0, fmt.Errorf("upsert spa_catalog_perks: %w", err)

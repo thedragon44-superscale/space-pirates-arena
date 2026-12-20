@@ -25,6 +25,11 @@ import {
   openPilotPack,
 } from '../../services/pilotFleetService';
 import { formatUnitClassName } from '../../utils/unitFormatting';
+import {
+  buildUnitModifierRegistryMap,
+  formatPerkModifierSummary,
+  formatSkillModifierSummary,
+} from '../../utils/unitStatModifiers';
 import { PilotCcgCard } from '../common/PilotCcgCard';
 import { RankSymbolIcon } from '../common/RankSymbolIcon';
 
@@ -85,6 +90,10 @@ export const PilotInspectEvoModal: React.FC<PilotInspectEvoModalProps> = ({
   const perksById = useMemo(
     () => new Map(catalog.perks.map((p) => [p.perkId, p])),
     [catalog.perks]
+  );
+  const unitModifierRegistryMap = useMemo(
+    () => buildUnitModifierRegistryMap(catalog.unitModifierRegistry),
+    [catalog.unitModifierRegistry]
   );
 
   const slottedSet = useMemo(
@@ -505,7 +514,9 @@ export const PilotInspectEvoModal: React.FC<PilotInspectEvoModalProps> = ({
                         const s = skillsById.get(id);
                         return (
                           <Badge key={id} variant="outline" className="text-[10px] border-emerald-500/40 text-emerald-200">
-                            {s ? `${s.displayName} (${s.cooldownSec}s)` : `Skill #${id}`}
+                            {s
+                              ? `${s.displayName} (${formatSkillModifierSummary(s, unitModifierRegistryMap)} · ${s.cooldownSec}s CD)`
+                              : `Skill #${id}`}
                           </Badge>
                         );
                       })}
@@ -522,7 +533,9 @@ export const PilotInspectEvoModal: React.FC<PilotInspectEvoModalProps> = ({
                         const p = perksById.get(id);
                         return (
                           <Badge key={id} variant="outline" className="text-[10px] border-purple-500/40 text-purple-200">
-                            {p ? `${p.displayName} (${p.statKey} ${p.modifierValue >= 0 ? '+' : ''}${p.modifierValue})` : `Perk #${id}`}
+                            {p
+                              ? `${p.displayName} (${formatPerkModifierSummary(p, unitModifierRegistryMap)})`
+                              : `Perk #${id}`}
                           </Badge>
                         );
                       })}

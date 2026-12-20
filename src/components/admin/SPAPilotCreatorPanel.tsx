@@ -11,9 +11,7 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
-  GitBranch,
   Image as ImageIcon,
-  Layers,
   Palette,
   Plus,
   RefreshCw,
@@ -21,7 +19,6 @@ import {
   Save,
   Sparkles,
   Trash2,
-  UserPlus,
   Users,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
@@ -35,6 +32,13 @@ import { ColorSwatchPicker } from '../common/color/ColorSwatchPicker';
 import { PilotCcgCard } from '../common/PilotCcgCard';
 import { RANK_SYMBOL_OPTIONS, RankSymbolIcon } from '../common/RankSymbolIcon';
 import { MinioAssetUploadSlot } from './MinioAssetUploadSlot';
+import { UnitStatModifiersEditor } from './UnitStatModifiersEditor';
+import {
+  buildUnitModifierRegistryMap,
+  formatPerkModifierSummary,
+  formatSkillModifierSummary,
+  resolveUnitModifierRegistry,
+} from '../../utils/unitStatModifiers';
 import {
   type CatalogDoctrine,
   type CatalogPerk,
@@ -61,7 +65,8 @@ import {
   saveAdminSkill,
 } from '../../services/pilotAdminService';
 
-type PilotSubTab = 'editor' | 'evo' | 'catalog';
+import type { PilotCreatorSubTab } from './AdminNavDrawer';
+
 type CollapsibleCardKey = 'identity' | 'combat' | 'comms' | 'doctrines' | 'skills' | 'perks';
 
 const ALL_COLLAPSIBLE_KEYS: readonly CollapsibleCardKey[] = [
@@ -208,23 +213,6 @@ const SKILL_SCOPES = [
   'battalion',
 ];
 
-const SKILL_EFFECTS = [
-  'speed_boost',
-  'damage_boost',
-  'fire_rate_boost',
-  'shield_burst',
-  'hull_repair',
-  'shield_regen_aura',
-  'evasion_dodge',
-  'cryo_pulse',
-  'emp_disrupt',
-  'taunt_aggro',
-  'harvest_overdrive',
-  'deploy_auxiliary',
-  'focus_mark',
-  'damage_reduction',
-];
-
 const PERK_CATEGORIES: CatalogPerk['perkCategory'][] = [
   'class_affinity',
   'personal_passive',
@@ -239,25 +227,6 @@ const PERK_SCOPES: CatalogPerk['scopeType'][] = [
   'battalion',
   'fleet',
   'command_auxiliaries',
-];
-
-const PERK_STAT_KEYS = [
-  'speed_mult',
-  'turn_rate_mult',
-  'damage_mult',
-  'fire_rate_mult',
-  'shield_max_mult',
-  'hull_max_mult',
-  'shield_regen_add',
-  'hull_regen_add',
-  'range_mult',
-  'harvest_rate_mult',
-  'cargo_cap_mult',
-  'heal_rate_mult',
-  'damage_taken_mult',
-  'cooldown_reduction_pct',
-  'aux_cap_add',
-  'aux_hp_mult',
 ];
 
 function emptyPilot(defaultRankSlug = 'ensign'): PilotProfile {
@@ -321,12 +290,13 @@ function emptySkill(): CatalogSkill {
     minRankOrder: 1,
     triggerType: 'on_cooldown',
     scopeType: 'self',
-    effectType: 'speed_boost',
+    effectType: 'unit_modifiers',
     thresholdPct: 0,
     radius: 0,
-    magnitude: 0.2,
+    magnitude: 0,
     durationSec: 4,
     cooldownSec: 18,
+    modifiers: [{ varKey: 'speed', op: 'percent', value: 0.2 }],
     isEnabled: true,
   };
 }
@@ -342,8 +312,9 @@ function emptyPerk(): CatalogPerk {
     requiresPreferredClass: true,
     requiresFullChain: false,
     scopeType: 'self',
-    statKey: 'damage_mult',
-    modifierValue: 0.1,
+    statKey: 'unit_modifiers',
+    modifierValue: 0,
+    modifiers: [{ varKey: 'damagePerShot', op: 'percent', value: 0.1 }],
     isEnabled: true,
   };
 }
@@ -365,11 +336,13 @@ const sectionCardCls =
   'rounded-lg border border-slate-800 bg-slate-900/55 p-4 flex flex-col gap-3.5';
 
 export interface SPAPilotCreatorPanelProps {
+  activeSubTab: PilotCreatorSubTab;
   loreNations?: LoreNation[];
   onCatalogChanged?: (catalog: PilotAdminCatalogResponse) => void;
 }
 
 export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
+  activeSubTab,
   loreNations = [],
   onCatalogChanged,
 }) => {
@@ -378,10 +351,10 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
   const [busy, setBusy] = useState(false);
   const [statusMsg, setStatusMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
 
-  const [subTab, setSubTab] = useState<PilotSubTab>('editor');
+  const subTab = activeSubTab;
   const [openCards, setOpenCards] = useState<Record<CollapsibleCardKey, boolean>>({
-    identity: true,
-    combat: true,
+    identity: false,
+    combat: false,
     comms: false,
     doctrines: false,
     skills: false,
@@ -504,6 +477,15 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
     for (const p of catalog?.perks ?? []) m.set(p.perkId, p);
     return m;
   }, [catalog]);
+
+  const { registry: unitModifierRegistry, usingFallback: usingFallbackUnitRegistry } = useMemo(
+    () => resolveUnitModifierRegistry(catalog?.unitModifierRegistry),
+    [catalog?.unitModifierRegistry]
+  );
+  const unitModifierRegistryMap = useMemo(
+    () => buildUnitModifierRegistryMap(unitModifierRegistry),
+    [unitModifierRegistry]
+  );
 
   const selectedRank = ranksBySlug.get(pilotDraft.rankSlug);
   const selectedFaction = factionsByKey.get(pilotDraft.factionSlug);
@@ -811,7 +793,7 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
 
   return (
     <div className="flex flex-col gap-5 font-sans text-slate-100">
-      {/* Header + Sub-Tab Strip */}
+      {/* Header + Reload Action */}
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-4">
         <div>
           <h2 className="text-base font-bold tracking-wide text-amber-300 flex items-center gap-2">
@@ -823,46 +805,18 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {(
-            [
-              { id: 'editor', label: '1. Pilot Studio', icon: UserPlus },
-              { id: 'evo', label: '2. Evo Trees', icon: GitBranch },
-              { id: 'catalog', label: '3. Ranks & Catalogs', icon: Layers },
-            ] as const
-          ).map((t) => {
-            const Icon = t.icon;
-            const active = subTab === t.id;
-            return (
-              <Button
-                key={t.id}
-                type="button"
-                size="sm"
-                variant={active ? 'default' : 'outline'}
-                className={
-                  active
-                    ? 'h-9 px-3.5 text-xs font-semibold bg-amber-500 text-slate-950 hover:bg-amber-400 cursor-pointer'
-                    : 'h-9 px-3.5 text-xs font-medium border-slate-700 bg-slate-900/80 text-slate-200 hover:border-slate-500 cursor-pointer'
-                }
-                onClick={() => setSubTab(t.id)}
-              >
-                <Icon className="size-3.5 mr-1.5" />
-                {t.label}
-              </Button>
-            );
-          })}
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            className="h-9 px-2.5 border-slate-700 bg-slate-900/80 text-slate-200 hover:border-slate-500 cursor-pointer"
-            disabled={busy}
-            title="Reload catalog from server"
-            onClick={() => void loadCatalog()}
-          >
-            <RefreshCw className="size-4" />
-          </Button>
-        </div>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="h-9 px-3 border-slate-700 bg-slate-900/80 text-slate-200 hover:border-slate-500 cursor-pointer"
+          disabled={busy}
+          title="Reload catalog from server"
+          onClick={() => void loadCatalog()}
+        >
+          <RefreshCw className="size-3.5 mr-1.5" />
+          Reload Catalog
+        </Button>
       </div>
 
       {statusMsg && (
@@ -1676,7 +1630,10 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                             </Badge>
                           </div>
                           <div className="text-xs text-slate-400 mt-1 truncate">
-                            {formatEnumLabel(s.triggerType)} → {formatEnumLabel(s.effectType)} ({formatEnumLabel(s.scopeType)})
+                            {formatEnumLabel(s.triggerType)} ({formatEnumLabel(s.scopeType)}) →{' '}
+                            <span className="font-mono text-cyan-200/90">
+                              {formatSkillModifierSummary(s, unitModifierRegistryMap, 3)}
+                            </span>
                           </div>
                         </button>
                       );
@@ -1726,7 +1683,7 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                             </Badge>
                           </div>
                           <div className="text-xs text-slate-400 mt-1 truncate font-mono">
-                            {p.statKey}: {p.modifierValue >= 0 ? `+${p.modifierValue}` : p.modifierValue} ({p.scopeType})
+                            {formatPerkModifierSummary(p, unitModifierRegistryMap, 3)} ({formatEnumLabel(p.scopeType)})
                             {p.requiresPreferredClass ? ' · PrefHull' : ''}
                             {p.requiresFullChain ? ' · 5/5 Chain' : ''}
                           </div>
@@ -2445,7 +2402,12 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                   <button
                     key={s.skillId}
                     type="button"
-                    onClick={() => setSkillDraft({ ...s })}
+                    onClick={() =>
+                      setSkillDraft({
+                        ...s,
+                        modifiers: s.modifiers ? s.modifiers.map((m) => ({ ...m })) : [],
+                      })
+                    }
                     className={`p-3 rounded-md border text-left cursor-pointer transition ${
                       skillDraft.skillId === s.skillId
                         ? 'border-amber-400 bg-amber-500/15'
@@ -2458,8 +2420,11 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                         R{s.minRankOrder}+ · {s.cooldownSec}s
                       </span>
                     </div>
-                    <div className="text-xs text-slate-400 mt-0.5">
-                      {formatEnumLabel(s.triggerType)} → {formatEnumLabel(s.effectType)} ({formatEnumLabel(s.scopeType)})
+                    <div className="text-xs text-slate-400 mt-0.5 truncate">
+                      {formatEnumLabel(s.triggerType)} ({formatEnumLabel(s.scopeType)}) →{' '}
+                      <span className="font-mono text-cyan-200/90">
+                        {formatSkillModifierSummary(s, unitModifierRegistryMap, 3)}
+                      </span>
                     </div>
                   </button>
                 ))}
@@ -2478,6 +2443,15 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                   <Input
                     value={skillDraft.displayName}
                     onChange={(e) => setSkillDraft({ ...skillDraft, displayName: e.target.value })}
+                    className={inputCls}
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <Label className={fieldLabelCls}>Description</Label>
+                  <Input
+                    value={skillDraft.description}
+                    onChange={(e) => setSkillDraft({ ...skillDraft, description: e.target.value })}
+                    placeholder="Short tactical summary shown on pilot cards..."
                     className={inputCls}
                   />
                 </div>
@@ -2528,33 +2502,6 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                   </select>
                 </div>
                 <div>
-                  <Label className={fieldLabelCls}>Effect Type</Label>
-                  <select
-                    aria-label="Skill effect type"
-                    className={selectCls}
-                    value={skillDraft.effectType}
-                    onChange={(e) => setSkillDraft({ ...skillDraft, effectType: e.target.value })}
-                  >
-                    {SKILL_EFFECTS.map((x) => (
-                      <option key={x} value={x}>
-                        {formatEnumLabel(x)}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <Label className={fieldLabelCls}>Magnitude</Label>
-                  <Input
-                    type="number"
-                    step="0.05"
-                    value={skillDraft.magnitude}
-                    onChange={(e) =>
-                      setSkillDraft({ ...skillDraft, magnitude: parseFloat(e.target.value || '0') || 0 })
-                    }
-                    className={monoInputCls}
-                  />
-                </div>
-                <div>
                   <Label className={fieldLabelCls}>Cooldown (sec)</Label>
                   <Input
                     type="number"
@@ -2585,7 +2532,7 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                   />
                 </div>
                 <div>
-                  <Label className={fieldLabelCls}>Radius / Threshold %</Label>
+                  <Label className={fieldLabelCls}>Radius (px) / Threshold %</Label>
                   <div className="grid grid-cols-2 gap-2">
                     <Input
                       type="number"
@@ -2609,6 +2556,20 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                     />
                   </div>
                 </div>
+                <UnitStatModifiersEditor
+                  context="skill"
+                  modifiers={skillDraft.modifiers ?? []}
+                  registry={unitModifierRegistry}
+                  usingFallbackRegistry={usingFallbackUnitRegistry}
+                  durationSec={skillDraft.durationSec}
+                  onChange={(nextMods) =>
+                    setSkillDraft({
+                      ...skillDraft,
+                      effectType: 'unit_modifiers',
+                      modifiers: nextMods,
+                    })
+                  }
+                />
                 <div className="sm:col-span-2 flex justify-between pt-2 border-t border-slate-800">
                   {skillDraft.skillId > 0 ? (
                     <Button
@@ -2681,7 +2642,12 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                   <button
                     key={p.perkId}
                     type="button"
-                    onClick={() => setPerkDraft({ ...p })}
+                    onClick={() =>
+                      setPerkDraft({
+                        ...p,
+                        modifiers: p.modifiers ? p.modifiers.map((m) => ({ ...m })) : [],
+                      })
+                    }
                     className={`p-3 rounded-md border text-left cursor-pointer transition ${
                       perkDraft.perkId === p.perkId
                         ? 'border-amber-400 bg-amber-500/15'
@@ -2694,8 +2660,8 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                         {formatEnumLabel(p.perkCategory)} · R{p.minRankOrder}+
                       </span>
                     </div>
-                    <div className="text-xs font-mono text-slate-400 mt-0.5">
-                      {p.statKey}: {p.modifierValue} ({p.scopeType})
+                    <div className="text-xs font-mono text-slate-400 mt-0.5 truncate">
+                      {formatPerkModifierSummary(p, unitModifierRegistryMap, 3)} ({formatEnumLabel(p.scopeType)})
                     </div>
                   </button>
                 ))}
@@ -2714,6 +2680,15 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                   <Input
                     value={perkDraft.displayName}
                     onChange={(e) => setPerkDraft({ ...perkDraft, displayName: e.target.value })}
+                    className={inputCls}
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <Label className={fieldLabelCls}>Description</Label>
+                  <Input
+                    value={perkDraft.description}
+                    onChange={(e) => setPerkDraft({ ...perkDraft, description: e.target.value })}
+                    placeholder="Short passive description shown on pilot cards..."
                     className={inputCls}
                   />
                 </div>
@@ -2773,36 +2748,6 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                     ))}
                   </select>
                 </div>
-                <div>
-                  <Label className={fieldLabelCls}>Stat Key</Label>
-                  <select
-                    aria-label="Perk stat key"
-                    className={selectCls}
-                    value={perkDraft.statKey}
-                    onChange={(e) => setPerkDraft({ ...perkDraft, statKey: e.target.value })}
-                  >
-                    {PERK_STAT_KEYS.map((k) => (
-                      <option key={k} value={k}>
-                        {k}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <Label className={fieldLabelCls}>Modifier Value</Label>
-                  <Input
-                    type="number"
-                    step="0.01"
-                    value={perkDraft.modifierValue}
-                    onChange={(e) =>
-                      setPerkDraft({
-                        ...perkDraft,
-                        modifierValue: parseFloat(e.target.value || '0') || 0,
-                      })
-                    }
-                    className={monoInputCls}
-                  />
-                </div>
                 <div className="flex flex-col gap-2.5 justify-center">
                   <label className="flex items-center gap-2.5 text-sm text-slate-200 cursor-pointer">
                     <Switch
@@ -2823,6 +2768,19 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                     Requires Full 5-Rank Chain
                   </label>
                 </div>
+                <UnitStatModifiersEditor
+                  context="perk"
+                  modifiers={perkDraft.modifiers ?? []}
+                  registry={unitModifierRegistry}
+                  usingFallbackRegistry={usingFallbackUnitRegistry}
+                  onChange={(nextMods) =>
+                    setPerkDraft({
+                      ...perkDraft,
+                      statKey: 'unit_modifiers',
+                      modifiers: nextMods,
+                    })
+                  }
+                />
                 <div className="sm:col-span-2 flex justify-between pt-2 border-t border-slate-800">
                   {perkDraft.perkId > 0 ? (
                     <Button

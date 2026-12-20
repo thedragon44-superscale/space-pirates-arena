@@ -6,23 +6,38 @@ import (
 	"space-pirates-arena-server/internal/models"
 )
 
-const MaxPilotRuntimeSkills = 4
+const (
+	MaxPilotRuntimeSkills = 4
+	MaxSkillModifiers     = 16
+)
 
-// UnitChassisBase stores immutable physical ship stats from spa_unit_configs
-// so Pilot perk/aura hydration & surgical degradation recompute cleanly with zero drift.
+// UnitChassisBase stores an immutable snapshot of all tunable physical ship stats
+// from spa_unit_configs (core + ExtendedStats) so Pilot perk hydration, surgical
+// officer degradation, and temporary active skill buffs/debuffs recompute with zero drift.
 type UnitChassisBase struct {
-	Speed             float64
-	TurnRate          float64
-	DamagePerShot     float64
-	MaxCooldown       int
-	ProjectileRange   float64
-	OptimalRange      float64
-	ShieldBase        float64
-	HullBase          float64
-	ShieldRegenRate   float64
-	HealRatePerSec    float64
-	HarvestRatePerSec int32
-	CargoCapacity     int32
+	Speed               float64
+	TurnRate            float64
+	DamagePerShot       float64
+	MaxCooldown         int
+	ProjectileSpeed     float64
+	ProjectileRange     float64
+	OptimalRange        float64
+	ProjType            string
+	CanFire             bool
+	MaxAmmo             int
+	ShieldBase          float64
+	HullBase            float64
+	ShieldRegenRate     float64
+	ShieldRegenDelaySec float64
+	HealRatePerSec      float64
+	MaxHealSupply       float64
+	HarvestRatePerSec   int32
+	CargoCapacity       int32
+	RallyAuraRadius     float64
+	CryoRadius          float64
+	CryoDuration        int
+	CryoSlow            float64
+	ExtendedStats       models.SPAUnitExtendedStats
 }
 
 // ActivePilotSkill is a flat, allocation-free runtime entry for one pilot skill in the 60Hz loop.
@@ -30,14 +45,15 @@ type ActivePilotSkill struct {
 	SkillID              int
 	TriggerType          string
 	ScopeType            string
-	EffectType           string
 	ThresholdPct         float64
 	Radius               float64
-	Magnitude            float64
 	DurationTicks        int
 	CooldownTicks        int
 	CooldownRemaining    int
 	ActiveTicksRemaining int
+	Modifiers            [MaxSkillModifiers]models.UnitStatModifier
+	ModCount             int
+	HasDeployAux         bool
 }
 
 // PilotSkillRuntime stores up to MaxPilotRuntimeSkills inline (zero heap allocations per tick).
@@ -83,12 +99,12 @@ type PilotBrainRuntime struct {
 	TargetingDegraded      bool
 
 	// Layer 4: Tactical (Captain)
-	TacticalManeuver      string
-	FlankAngleDeg         float64
+	TacticalManeuver       string
+	FlankAngleDeg          float64
 	TacticalDisengageHPPct float64
-	TacticalRangeMult     float64
-	TacticalSourcePilotID int
-	TacticalDegraded      bool
+	TacticalRangeMult      float64
+	TacticalSourcePilotID  int
+	TacticalDegraded       bool
 
 	// Layer 5: Macro (Admiral / Grand Admiral)
 	MacroObjective     string
@@ -98,30 +114,20 @@ type PilotBrainRuntime struct {
 	// Full Chain of Command (all 5 distinct chain_tier_group tiers alive in squad)
 	FullChainOfCommand bool
 
-	// Baked passive stat modifiers (from preferred-class affinities, officer auras, CoC perks)
-	SpeedMult            float64
-	TurnRateMult         float64
-	DamageMult           float64
-	FireRateMult         float64
-	ShieldMaxMult        float64
-	HullMaxMult          float64
-	ShieldRegenAdd       float64
+	// Special / Admiral runtime accumulators baked from passive perks
 	HullRegenAdd         float64
-	RangeMult            float64
-	HarvestRateMult      float64
-	CargoCapMult         float64
-	HealRateMult         float64
 	DamageTakenMult      float64
 	CooldownReductionPct float64
 	AuxCapAdd            float64
 	AuxHPMult            float64
 
-	// Temporary active skill buffs (updated allocation-free inside 60Hz loop)
+	// Temporary active skill accumulators (updated allocation-free inside 60Hz loop)
 	TempSpeedMult       float64
 	TempDamageMult      float64
 	TempFireRateMult    float64
 	TempDamageTakenMult float64
 	TempHarvestMult     float64
+	ActiveSkillModDirty bool
 }
 
 // EffectiveDisengageHPPct returns the active tactical/base disengagement threshold.
@@ -150,25 +156,73 @@ func (b *PilotBrainRuntime) EffectiveRangeMult() float64 {
 	return m
 }
 
+func snapshotUnitStats(u *Unit) UnitChassisBase {
+	maxAmmo := u.AmmoRemaining
+	if maxAmmo == 0 {
+		maxAmmo = -1
+	}
+	return UnitChassisBase{
+		Speed:               u.Speed,
+		TurnRate:            u.TurnRate,
+		DamagePerShot:       u.DamagePerShot,
+		MaxCooldown:         u.MaxCooldown,
+		ProjectileSpeed:     u.ProjectileSpeed,
+		ProjectileRange:     u.ProjectileRange,
+		OptimalRange:        u.OptimalRange,
+		ProjType:            u.ProjType,
+		CanFire:             u.CanFire,
+		MaxAmmo:             maxAmmo,
+		ShieldBase:          u.ShieldBase,
+		HullBase:            u.HullBase,
+		ShieldRegenRate:     u.ShieldRegenRate,
+		ShieldRegenDelaySec: u.ShieldRegenDelaySec,
+		HealRatePerSec:      u.HealRatePerSec,
+		MaxHealSupply:       u.MaxHealSupply,
+		HarvestRatePerSec:   u.HarvestRatePerSec,
+		CargoCapacity:       u.CargoCapacity,
+		RallyAuraRadius:     u.RallyAuraRadius,
+		CryoRadius:          u.CryoRadius,
+		CryoDuration:        u.CryoDuration,
+		CryoSlow:            u.CryoSlow,
+		ExtendedStats:       u.ExtendedStats,
+	}
+}
+
+func restoreUnitFromSnapshot(u *Unit, b *UnitChassisBase) {
+	u.Speed = b.Speed
+	u.TurnRate = b.TurnRate
+	u.DamagePerShot = b.DamagePerShot
+	u.MaxCooldown = b.MaxCooldown
+	u.ProjectileSpeed = b.ProjectileSpeed
+	u.ProjectileRange = b.ProjectileRange
+	u.OptimalRange = b.OptimalRange
+	u.ProjType = b.ProjType
+	u.CanFire = b.CanFire
+	u.ShieldBase = b.ShieldBase
+	u.HullBase = b.HullBase
+	u.ShieldRegenRate = b.ShieldRegenRate
+	u.ShieldRegenDelaySec = b.ShieldRegenDelaySec
+	u.HealRatePerSec = b.HealRatePerSec
+	u.MaxHealSupply = b.MaxHealSupply
+	if b.MaxHealSupply > 0 {
+		u.RepairSupplyMax = b.MaxHealSupply
+	}
+	u.HarvestRatePerSec = b.HarvestRatePerSec
+	u.CargoCapacity = b.CargoCapacity
+	u.RallyAuraRadius = b.RallyAuraRadius
+	u.CryoRadius = b.CryoRadius
+	u.CryoDuration = b.CryoDuration
+	u.CryoSlow = b.CryoSlow
+	u.ExtendedStats = b.ExtendedStats
+}
+
 // CaptureChassisBase snapshots the immutable chassis stats of a newly spawned Unit.
 func CaptureChassisBase(u *Unit) {
 	if u == nil {
 		return
 	}
-	u.ChassisBase = UnitChassisBase{
-		Speed:             u.Speed,
-		TurnRate:          u.TurnRate,
-		DamagePerShot:     u.DamagePerShot,
-		MaxCooldown:       u.MaxCooldown,
-		ProjectileRange:   u.ProjectileRange,
-		OptimalRange:      u.OptimalRange,
-		ShieldBase:        u.ShieldBase,
-		HullBase:          u.HullBase,
-		ShieldRegenRate:   u.ShieldRegenRate,
-		HealRatePerSec:    u.HealRatePerSec,
-		HarvestRatePerSec: u.HarvestRatePerSec,
-		CargoCapacity:     u.CargoCapacity,
-	}
+	u.ChassisBase = snapshotUnitStats(u)
+	u.BakedBase = u.ChassisBase
 }
 
 // HydrateSquadBrain resolves all 5 brain layers, officer succession, preferred-class affinities,
@@ -197,14 +251,14 @@ func HydrateSquadBrain(members []*Unit, catalog *models.PilotCatalogSnapshot) {
 	// 1. Identify each living member's pilot + rank metadata, highest-ranking living officer,
 	//    distinct chain_tier_group presence, and each brain layer's living officer owner.
 	var (
-		leaderIdx      = -1
-		leaderRankOrd  int16 = -1
-		leaderPlace    string
-		hasEnsign      bool
-		hasLieutenant  bool
-		hasCommander   bool
-		hasCaptain     bool
-		hasAdmiral     bool
+		leaderIdx     = -1
+		leaderRankOrd = int16(-1)
+		leaderPlace   string
+		hasEnsign     bool
+		hasLieutenant bool
+		hasCommander  bool
+		hasCaptain    bool
+		hasAdmiral    bool
 
 		formationOwner *Unit
 		targetingOwner *Unit
@@ -313,8 +367,8 @@ func HydrateSquadBrain(members []*Unit, catalog *models.PilotCatalogSnapshot) {
 
 	fullChain := hasEnsign && hasLieutenant && hasCommander && hasCaptain && hasAdmiral
 
-	// 3. Aggregate squad-scoped perks (squad_aura + chain_of_command) from all living members
-	var squadMod bakedPerkModifiers
+	// 3. Collect squad-scoped perk modifiers (squad_aura + chain_of_command) from all living members
+	squadMods := make([]models.UnitStatModifier, 0, 8)
 	for _, u := range living {
 		pilot, ok := catalog.PilotsByID[u.Brain.PilotID]
 		if !ok {
@@ -338,7 +392,7 @@ func HydrateSquadBrain(members []*Unit, catalog *models.PilotCatalogSnapshot) {
 			if perk.RequiresFullChain && !fullChain {
 				continue
 			}
-			squadMod.add(perk.StatKey, perk.ModifierValue)
+			squadMods = append(squadMods, resolvedPerkModifiers(perk)...)
 		}
 	}
 
@@ -378,9 +432,12 @@ func HydrateSquadBrain(members []*Unit, catalog *models.PilotCatalogSnapshot) {
 
 		u.Brain.FullChainOfCommand = fullChain
 
-		// Personal + class_affinity + command_auxiliaries perks combined with squad-wide perks
-		totalMod := squadMod
-		if pilot, ok := catalog.PilotsByID[u.Brain.PilotID]; ok {
+		// Combine squad-wide perks with personal + class_affinity + command_auxiliaries perks
+		allMods := make([]models.UnitStatModifier, 0, len(squadMods)+8)
+		allMods = append(allMods, squadMods...)
+
+		pilot, hasPilot := catalog.PilotsByID[u.Brain.PilotID]
+		if hasPilot {
 			for _, perkID := range pilot.PerkIDs {
 				perk, ok := catalog.PerksByID[perkID]
 				if !ok || !perk.IsEnabled {
@@ -398,40 +455,25 @@ func HydrateSquadBrain(members []*Unit, catalog *models.PilotCatalogSnapshot) {
 				if perk.RequiresFullChain && !fullChain {
 					continue
 				}
-				totalMod.add(perk.StatKey, perk.ModifierValue)
-			}
-
-			// Hydrate runtime skills once at spawn (preserve running cooldowns on re-hydration)
-			if !wasHydrated {
-				hydrateUnitSkills(u, pilot, catalog, totalMod.cooldownReductionPct)
-			} else {
-				updateSkillCooldownCaps(u, pilot, catalog, totalMod.cooldownReductionPct)
+				allMods = append(allMods, resolvedPerkModifiers(perk)...)
 			}
 		}
 
-		// Store baked modifiers onto flat PilotBrainRuntime
-		u.Brain.SpeedMult = totalMod.speedMult
-		u.Brain.TurnRateMult = totalMod.turnRateMult
-		u.Brain.DamageMult = totalMod.damageMult
-		u.Brain.FireRateMult = totalMod.fireRateMult
-		u.Brain.ShieldMaxMult = totalMod.shieldMaxMult
-		u.Brain.HullMaxMult = totalMod.hullMaxMult
-		u.Brain.ShieldRegenAdd = totalMod.shieldRegenAdd
-		u.Brain.HullRegenAdd = totalMod.hullRegenAdd
-		u.Brain.RangeMult = totalMod.rangeMult
-		u.Brain.HarvestRateMult = totalMod.harvestRateMult
-		u.Brain.CargoCapMult = totalMod.cargoCapMult
-		u.Brain.HealRateMult = totalMod.healRateMult
-		u.Brain.DamageTakenMult = totalMod.damageTakenMult
-		u.Brain.CooldownReductionPct = totalMod.cooldownReductionPct
-		u.Brain.AuxCapAdd = totalMod.auxCapAdd
-		u.Brain.AuxHPMult = totalMod.auxHPMult
+		// Reset to immutable chassis baseline and apply all passive perk modifiers cleanly
+		applyPassiveModifiersToUnit(u, allMods, !wasHydrated)
+
+		if hasPilot {
+			// Hydrate runtime skills once at spawn (preserve running cooldowns on re-hydration)
+			if !wasHydrated {
+				hydrateUnitSkills(u, pilot, catalog, u.Brain.CooldownReductionPct)
+			} else {
+				updateSkillCooldownCaps(u, pilot, catalog, u.Brain.CooldownReductionPct)
+			}
+		}
 
 		// Sync Formation & Doctrine projection for movement/targeting subsystems
 		u.Formation = formDoc.FormationShape
 		u.Doctrine = projectBrainToDoctrineKey(u)
-
-		applyBakedBrainStats(u, !wasHydrated)
 	}
 }
 
@@ -495,14 +537,17 @@ func HydrateSoloEnsignBrain(u *Unit, catalog *models.PilotCatalogSnapshot, auxHP
 	u.Brain.MacroObjective = macroDoc.MacroObjective
 	u.Brain.MacroDegraded = true
 
+	var auxMods []models.UnitStatModifier
 	if auxHPMult != 0 {
-		u.Brain.HullMaxMult = auxHPMult
-		u.Brain.ShieldMaxMult = auxHPMult
+		auxMods = []models.UnitStatModifier{
+			{VarKey: "hullBase", Op: models.ModOpPercent, Value: auxHPMult},
+			{VarKey: "shieldBase", Op: models.ModOpPercent, Value: auxHPMult},
+		}
 	}
+	applyPassiveModifiersToUnit(u, auxMods, true)
 
 	u.Formation = formDoc.FormationShape
 	u.Doctrine = projectBrainToDoctrineKey(u)
-	applyBakedBrainStats(u, true)
 }
 
 // CountLivingAdmiralAuxiliaries returns the number of surviving auxiliary ships owned by admiralPilotID
@@ -578,21 +623,32 @@ func (r *ArenaRoom) DeployAdmiralAuxiliaryLocked(admiral *Unit) *Unit {
 
 // StepPilotSkills advances all active pilot skill timers and triggers allocation-free in the 60Hz loop.
 func (r *ArenaRoom) StepPilotSkills() {
-	// Reset temporary per-tick buff accumulators
+	// 1. Restore any unit whose live stats were temporarily modified by skills last tick,
+	//    reset per-tick temp accumulators, and tick passive hull regen perks.
 	for _, u := range r.units {
-		if u == nil || u.IsDestroyed || u.IsBase || !u.Brain.Hydrated {
+		if u == nil || u.IsDestroyed || u.IsBase {
 			continue
+		}
+		if u.Brain.ActiveSkillModDirty {
+			restoreUnitFromSnapshot(u, &u.BakedBase)
+			clampAndSyncUnitVitals(u, false)
+			u.Brain.ActiveSkillModDirty = false
 		}
 		u.Brain.TempSpeedMult = 0
 		u.Brain.TempDamageMult = 0
 		u.Brain.TempFireRateMult = 0
 		u.Brain.TempDamageTakenMult = 0
 		u.Brain.TempHarvestMult = 0
+
+		if u.Brain.Hydrated && u.Brain.HullRegenAdd > 0 && u.HullBase > 0 {
+			addUniformHull(u, u.Brain.HullRegenAdd/TickRateHz)
+		}
 	}
 
-	// Collect units with skills to avoid mutating r.units map during auxiliary spawns
+	// Collect units triggering deployAuxiliary to avoid mutating r.units map during iteration
 	var pendingAuxSpawns []*Unit
 
+	// 2. Step skill cooldowns, active durations, and new triggers
 	for _, u := range r.units {
 		if u == nil || u.IsDestroyed || u.IsBase || !u.Brain.Hydrated || u.Skills.Count == 0 {
 			continue
@@ -617,17 +673,25 @@ func (r *ArenaRoom) StepPilotSkills() {
 
 			// Trigger skill
 			sk.CooldownRemaining = sk.CooldownTicks
+			if sk.HasDeployAux {
+				pendingAuxSpawns = append(pendingAuxSpawns, u)
+			}
 			if sk.DurationTicks > 0 {
 				sk.ActiveTicksRemaining = sk.DurationTicks
 				r.applyActiveSkillTickLocked(u, sk)
 			} else {
-				if sk.EffectType == "deploy_auxiliary" {
-					pendingAuxSpawns = append(pendingAuxSpawns, u)
-				} else {
-					r.applyInstantSkillEffectLocked(u, sk)
-				}
+				r.applyInstantSkillEffectLocked(u, sk)
 			}
 		}
+	}
+
+	// 3. Clamp/sync all units that received temporary skill stat modifications this tick
+	for _, u := range r.units {
+		if u == nil || u.IsDestroyed || u.IsBase || !u.Brain.ActiveSkillModDirty {
+			continue
+		}
+		clampUnitTuningBounds(u)
+		clampAndSyncUnitVitals(u, false)
 	}
 
 	for _, adm := range pendingAuxSpawns {
@@ -638,7 +702,7 @@ func (r *ArenaRoom) StepPilotSkills() {
 func (r *ArenaRoom) shouldTriggerPilotSkillLocked(u *Unit, sk *ActivePilotSkill) bool {
 	switch sk.TriggerType {
 	case "on_cooldown":
-		if sk.EffectType == "deploy_auxiliary" {
+		if sk.HasDeployAux {
 			return u.IsCommandShip && u.Brain.IsAdmiralTier &&
 				CountLivingAdmiralAuxiliaries(r.units, u.SeatIndex, u.Brain.PilotID) < EffectiveAdmiralAuxCap(u)
 		}
@@ -666,39 +730,17 @@ func (r *ArenaRoom) shouldTriggerPilotSkillLocked(u *Unit, sk *ActivePilotSkill)
 		return u.IsHarvester && u.CargoCapacity > 0 && u.CargoHeld >= u.CargoCapacity
 	case "on_flagship_threatened":
 		return u.IsCommandShip && (averageShieldRatio(u) <= sk.ThresholdPct || averageHullRatio(u) <= sk.ThresholdPct)
+	case "on_spawn":
+		return true
 	default:
 		return false
 	}
 }
 
-func (r *ArenaRoom) applyActiveSkillTickLocked(src *Unit, sk *ActivePilotSkill) {
-	applyToUnit := func(target *Unit) {
-		switch sk.EffectType {
-		case "speed_boost", "evasion_dodge":
-			target.Brain.TempSpeedMult += sk.Magnitude
-		case "damage_boost":
-			target.Brain.TempDamageMult += sk.Magnitude
-		case "fire_rate_boost":
-			target.Brain.TempFireRateMult += sk.Magnitude
-		case "damage_reduction":
-			target.Brain.TempDamageTakenMult -= sk.Magnitude
-		case "harvest_overdrive":
-			target.Brain.TempHarvestMult += sk.Magnitude
-		case "shield_regen_aura":
-			if target.ShieldBase > 0 {
-				addUniformShield(target, sk.Magnitude/TickRateHz)
-			}
-		case "hull_repair":
-			if target.HullBase > 0 {
-				ticks := math.Max(1.0, float64(sk.DurationTicks))
-				addUniformHull(target, (target.HullBase*sk.Magnitude)/ticks)
-			}
-		}
-	}
-
+func (r *ArenaRoom) forEachSkillTargetLocked(src *Unit, sk *ActivePilotSkill, fn func(target *Unit)) {
 	switch sk.ScopeType {
 	case "self":
-		applyToUnit(src)
+		fn(src)
 	case "squad":
 		for _, u := range r.units {
 			if u == nil || u.IsDestroyed || u.IsBase || u.SeatIndex != src.SeatIndex {
@@ -707,7 +749,7 @@ func (r *ArenaRoom) applyActiveSkillTickLocked(src *Unit, sk *ActivePilotSkill) 
 			if src.SquadID > 0 && u.SquadID != src.SquadID {
 				continue
 			}
-			applyToUnit(u)
+			fn(u)
 		}
 	case "radius_allies", "battalion":
 		rSq := sk.Radius * sk.Radius
@@ -715,98 +757,642 @@ func (r *ArenaRoom) applyActiveSkillTickLocked(src *Unit, sk *ActivePilotSkill) 
 			if u == nil || u.IsDestroyed || u.IsBase || u.SeatIndex != src.SeatIndex {
 				continue
 			}
+			if sk.ScopeType == "battalion" && src.BattalionID > 0 && u.BattalionID != src.BattalionID {
+				continue
+			}
 			if sk.Radius > 0 {
 				dx, dy := u.Pos.X-src.Pos.X, u.Pos.Y-src.Pos.Y
 				if dx*dx+dy*dy > rSq {
 					continue
 				}
 			}
-			applyToUnit(u)
+			fn(u)
 		}
-	}
-}
-
-func (r *ArenaRoom) applyInstantSkillEffectLocked(src *Unit, sk *ActivePilotSkill) {
-	switch sk.EffectType {
-	case "shield_burst":
-		if sk.ScopeType == "self" {
-			addUniformShield(src, src.ShieldBase*sk.Magnitude)
+	case "command_auxiliaries":
+		if src.Brain.PilotID <= 0 {
 			return
 		}
-		rSq := sk.Radius * sk.Radius
 		for _, u := range r.units {
 			if u == nil || u.IsDestroyed || u.IsBase || u.SeatIndex != src.SeatIndex {
 				continue
 			}
-			if sk.ScopeType == "squad" && src.SquadID > 0 && u.SquadID != src.SquadID {
+			if u.OwnerAdmiralPilotID == src.Brain.PilotID {
+				fn(u)
+			}
+		}
+	case "radius_enemies":
+		rad := sk.Radius
+		if rad <= 0 {
+			rad = 240.0
+		}
+		rSq := rad * rad
+		for _, u := range r.units {
+			if u == nil || u.IsDestroyed || u.IsBase || u.SeatIndex == src.SeatIndex {
 				continue
 			}
-			if sk.Radius > 0 {
-				dx, dy := u.Pos.X-src.Pos.X, u.Pos.Y-src.Pos.Y
-				if dx*dx+dy*dy > rSq {
-					continue
-				}
+			dx, dy := u.Pos.X-src.Pos.X, u.Pos.Y-src.Pos.Y
+			if dx*dx+dy*dy <= rSq {
+				fn(u)
 			}
-			addUniformShield(u, u.ShieldBase*sk.Magnitude)
 		}
+	case "single_target":
+		if src.CachedTargetID == "" {
+			return
+		}
+		target := r.units[src.CachedTargetID]
+		if target == nil || target.IsDestroyed || target.IsBase || target.SeatIndex == src.SeatIndex {
+			return
+		}
+		if sk.Radius > 0 {
+			dx, dy := target.Pos.X-src.Pos.X, target.Pos.Y-src.Pos.Y
+			if dx*dx+dy*dy > sk.Radius*sk.Radius {
+				return
+			}
+		}
+		fn(target)
 	}
 }
 
-// --- Internal Helpers ---
-
-type bakedPerkModifiers struct {
-	speedMult            float64
-	turnRateMult         float64
-	damageMult           float64
-	fireRateMult         float64
-	shieldMaxMult        float64
-	hullMaxMult          float64
-	shieldRegenAdd       float64
-	hullRegenAdd         float64
-	rangeMult            float64
-	harvestRateMult      float64
-	cargoCapMult         float64
-	healRateMult         float64
-	damageTakenMult      float64
-	cooldownReductionPct float64
-	auxCapAdd            float64
-	auxHPMult            float64
+func (r *ArenaRoom) applyActiveSkillTickLocked(src *Unit, sk *ActivePilotSkill) {
+	if sk.ModCount == 0 {
+		return
+	}
+	durationTicks := math.Max(1.0, float64(sk.DurationTicks))
+	r.forEachSkillTargetLocked(src, sk, func(target *Unit) {
+		if target.BakedBase.HullBase <= 0 && target.HullBase > 0 {
+			CaptureChassisBase(target)
+		}
+		for i := 0; i < sk.ModCount; i++ {
+			m := sk.Modifiers[i]
+			switch m.VarKey {
+			case "special.deployAuxiliary":
+				// Handled once on trigger
+			case "special.damageTakenMult":
+				target.Brain.TempDamageTakenMult += m.Value
+			case "special.hullRegenAdd":
+				addUniformHull(target, m.Value/TickRateHz)
+			case "special.shieldBurstPct":
+				if target.ShieldBase > 0 {
+					addUniformShield(target, (target.ShieldBase*m.Value)/durationTicks)
+				}
+			case "special.hullRepairPct":
+				if target.HullBase > 0 {
+					addUniformHull(target, (target.HullBase*m.Value)/durationTicks)
+				}
+			default:
+				if applyUnitStatModifierToUnit(target, &target.BakedBase, m) {
+					target.Brain.ActiveSkillModDirty = true
+				}
+			}
+		}
+	})
 }
 
-func (m *bakedPerkModifiers) add(statKey string, val float64) {
-	switch statKey {
-	case "speed_mult":
-		m.speedMult += val
-	case "turn_rate_mult":
-		m.turnRateMult += val
-	case "damage_mult":
-		m.damageMult += val
-	case "fire_rate_mult":
-		m.fireRateMult += val
-	case "shield_max_mult":
-		m.shieldMaxMult += val
-	case "hull_max_mult":
-		m.hullMaxMult += val
-	case "shield_regen_add":
-		m.shieldRegenAdd += val
-	case "hull_regen_add":
-		m.hullRegenAdd += val
-	case "range_mult":
-		m.rangeMult += val
-	case "harvest_rate_mult":
-		m.harvestRateMult += val
-	case "cargo_cap_mult":
-		m.cargoCapMult += val
-	case "heal_rate_mult":
-		m.healRateMult += val
-	case "damage_taken_mult":
-		m.damageTakenMult += val
-	case "cooldown_reduction_pct":
-		m.cooldownReductionPct += val
-	case "aux_cap_add":
-		m.auxCapAdd += val
-	case "aux_hp_mult":
-		m.auxHPMult += val
+func (r *ArenaRoom) applyInstantSkillEffectLocked(src *Unit, sk *ActivePilotSkill) {
+	if sk.ModCount == 0 {
+		return
+	}
+	r.forEachSkillTargetLocked(src, sk, func(target *Unit) {
+		for i := 0; i < sk.ModCount; i++ {
+			m := sk.Modifiers[i]
+			switch m.VarKey {
+			case "special.shieldBurstPct":
+				if target.ShieldBase > 0 {
+					addUniformShield(target, target.ShieldBase*m.Value)
+				}
+			case "special.hullRepairPct":
+				if target.HullBase > 0 {
+					addUniformHull(target, target.HullBase*m.Value)
+				}
+			}
+		}
+	})
+}
+
+// --- Internal Helpers & Generic Unit Config Variable Modifier Engine ---
+
+func resolvedPerkModifiers(p models.CatalogPerk) []models.UnitStatModifier {
+	if len(p.Modifiers) > 0 {
+		return p.Modifiers
+	}
+	if p.StatKey != "" && p.StatKey != "unit_modifiers" {
+		return models.LegacyPerkToModifiers(p.StatKey, p.ModifierValue)
+	}
+	return nil
+}
+
+func resolvedSkillModifiers(s models.CatalogSkill) []models.UnitStatModifier {
+	if len(s.Modifiers) > 0 {
+		return s.Modifiers
+	}
+	if s.EffectType != "" && s.EffectType != "unit_modifiers" {
+		return models.LegacySkillToModifiers(s.EffectType, s.Magnitude)
+	}
+	return nil
+}
+
+func applyPassiveModifiersToUnit(u *Unit, mods []models.UnitStatModifier, isInitialSpawn bool) {
+	if u.ChassisBase.HullBase <= 0 {
+		return
+	}
+	restoreUnitFromSnapshot(u, &u.ChassisBase)
+	u.Brain.HullRegenAdd = 0
+	u.Brain.DamageTakenMult = 0
+	u.Brain.CooldownReductionPct = 0
+	u.Brain.AuxCapAdd = 0
+	u.Brain.AuxHPMult = 0
+	u.Brain.ActiveSkillModDirty = false
+
+	// Deterministic 3-pass application: percent -> flat -> set/bool
+	applyPass := func(wantOp models.UnitStatModifierOp) {
+		for _, m := range mods {
+			if m.Op != wantOp {
+				continue
+			}
+			switch m.VarKey {
+			case "special.hullRegenAdd":
+				u.Brain.HullRegenAdd += m.Value
+			case "special.damageTakenMult":
+				u.Brain.DamageTakenMult += m.Value
+			case "special.skillCdrPct":
+				u.Brain.CooldownReductionPct += m.Value
+			case "special.auxCapAdd":
+				u.Brain.AuxCapAdd += m.Value
+			case "special.auxHpMult":
+				u.Brain.AuxHPMult += m.Value
+			default:
+				applyUnitStatModifierToUnit(u, &u.ChassisBase, m)
+			}
+		}
+	}
+	applyPass(models.ModOpPercent)
+	applyPass(models.ModOpFlat)
+	applyPass(models.ModOpSet)
+	applyPass(models.ModOpBool)
+	applyPass(models.ModOpEnum)
+
+	clampUnitTuningBounds(u)
+	clampAndSyncUnitVitals(u, isInitialSpawn)
+	if isInitialSpawn {
+		if u.MaxHealSupply > 0 {
+			u.RepairSupplyMax = u.MaxHealSupply
+			u.RepairSupply = u.MaxHealSupply
+		}
+		if u.ExtendedStats.AblativePlatingDurability > 0 {
+			u.AblativeRemaining = u.ExtendedStats.AblativePlatingDurability
+		}
+	}
+	u.BakedBase = snapshotUnitStats(u)
+}
+
+func applyFloatMod(cur *float64, base float64, m models.UnitStatModifier) {
+	switch m.Op {
+	case models.ModOpPercent:
+		*cur += base * m.Value
+	case models.ModOpFlat:
+		*cur += m.Value
+	case models.ModOpSet:
+		*cur = m.Value
+	}
+}
+
+func applyIntMod(cur *int, base int, m models.UnitStatModifier) {
+	switch m.Op {
+	case models.ModOpPercent:
+		*cur += int(math.Round(float64(base) * m.Value))
+	case models.ModOpFlat:
+		*cur += int(math.Round(m.Value))
+	case models.ModOpSet:
+		*cur = int(math.Round(m.Value))
+	}
+}
+
+func applyInt32Mod(cur *int32, base int32, m models.UnitStatModifier) {
+	switch m.Op {
+	case models.ModOpPercent:
+		*cur += int32(math.Round(float64(base) * m.Value))
+	case models.ModOpFlat:
+		*cur += int32(math.Round(m.Value))
+	case models.ModOpSet:
+		*cur = int32(math.Round(m.Value))
+	}
+}
+
+func applyBoolMod(cur *bool, m models.UnitStatModifier) {
+	if m.Op == models.ModOpBool {
+		*cur = m.BoolValue
+	}
+}
+
+func applyEnumMod(cur *string, m models.UnitStatModifier) {
+	if (m.Op == models.ModOpEnum || m.Op == models.ModOpSet) && m.StringValue != "" {
+		*cur = m.StringValue
+	}
+}
+
+// applyUnitStatModifierToUnit mutates a single tunable unit config variable directly on u
+// using base for percent deltas (allocation-free). Returns true when a unit stat was matched.
+func applyUnitStatModifierToUnit(u *Unit, base *UnitChassisBase, m models.UnitStatModifier) bool {
+	ext := &u.ExtendedStats
+	bExt := &base.ExtendedStats
+
+	switch m.VarKey {
+	// --- Vitals & Armor (Core) ---
+	case "shieldBase":
+		applyFloatMod(&u.ShieldBase, base.ShieldBase, m)
+	case "hullBase":
+		applyFloatMod(&u.HullBase, base.HullBase, m)
+	case "shieldRegenRate":
+		applyFloatMod(&u.ShieldRegenRate, base.ShieldRegenRate, m)
+	case "shieldRegenDelaySec":
+		applyFloatMod(&u.ShieldRegenDelaySec, base.ShieldRegenDelaySec, m)
+	case "healRatePerSec":
+		applyFloatMod(&u.HealRatePerSec, base.HealRatePerSec, m)
+	case "maxHealSupply":
+		applyFloatMod(&u.MaxHealSupply, base.MaxHealSupply, m)
+		if u.MaxHealSupply > 0 {
+			u.RepairSupplyMax = u.MaxHealSupply
+		}
+	// --- Vitals & Armor (Extended) ---
+	case "ext.armorMitigation":
+		applyFloatMod(&ext.ArmorMitigation, bExt.ArmorMitigation, m)
+	case "ext.armorHardnessRating":
+		applyFloatMod(&ext.ArmorHardnessRating, bExt.ArmorHardnessRating, m)
+	case "ext.ablativePlatingDurability":
+		applyFloatMod(&ext.AblativePlatingDurability, bExt.AblativePlatingDurability, m)
+	case "ext.directionalShieldArc":
+		applyFloatMod(&ext.DirectionalShieldArc, bExt.DirectionalShieldArc, m)
+	case "ext.quadrantShieldingEnabled":
+		applyBoolMod(&ext.QuadrantShieldingEnabled, m)
+	case "ext.quadrantShieldPoolsEnabled":
+		applyBoolMod(&ext.QuadrantShieldPoolsEnabled, m)
+	case "ext.quadrantHullPoolsEnabled":
+		applyBoolMod(&ext.QuadrantHullPoolsEnabled, m)
+	case "ext.asymmetricVulnerabilityEnabled":
+		applyBoolMod(&ext.AsymmetricVulnerabilityEnabled, m)
+	case "ext.rearHullBoostScalingEnabled":
+		applyBoolMod(&ext.RearHullBoostScalingEnabled, m)
+
+	// --- Weapons & Thermal (Core) ---
+	case "projType":
+		applyEnumMod(&u.ProjType, m)
+	case "ext.weaponPayloadType":
+		applyEnumMod(&ext.WeaponPayloadType, m)
+	case "damagePerShot":
+		applyFloatMod(&u.DamagePerShot, base.DamagePerShot, m)
+	case "maxCooldown":
+		applyIntMod(&u.MaxCooldown, base.MaxCooldown, m)
+	case "projectileSpeed":
+		applyFloatMod(&u.ProjectileSpeed, base.ProjectileSpeed, m)
+	case "projectileRange":
+		applyFloatMod(&u.ProjectileRange, base.ProjectileRange, m)
+	case "optimalRange":
+		applyFloatMod(&u.OptimalRange, base.OptimalRange, m)
+	case "maxAmmo":
+		if u.AmmoRemaining >= 0 {
+			applyIntMod(&u.AmmoRemaining, base.MaxAmmo, m)
+		}
+	case "cryoRadius":
+		applyFloatMod(&u.CryoRadius, base.CryoRadius, m)
+	case "cryoDurationSeconds":
+		switch m.Op {
+		case models.ModOpPercent:
+			u.CryoDuration += int(math.Round(float64(base.CryoDuration) * m.Value))
+		case models.ModOpFlat:
+			u.CryoDuration += int(math.Round(m.Value * TickRateHz))
+		case models.ModOpSet:
+			u.CryoDuration = int(math.Round(m.Value * TickRateHz))
+		}
+	case "cryoSlowFactor":
+		applyFloatMod(&u.CryoSlow, base.CryoSlow, m)
+	case "canFire":
+		applyBoolMod(&u.CanFire, m)
+	// --- Weapons & Thermal (Extended) ---
+	case "ext.shieldPenetrationFactor":
+		applyFloatMod(&ext.ShieldPenetrationFactor, bExt.ShieldPenetrationFactor, m)
+	case "ext.maxRange":
+		applyFloatMod(&ext.MaxRange, bExt.MaxRange, m)
+	case "ext.engagementRangeCap":
+		applyFloatMod(&ext.EngagementRangeCap, bExt.EngagementRangeCap, m)
+	case "ext.initialOrdnanceCapacity":
+		applyIntMod(&ext.InitialOrdnanceCapacity, bExt.InitialOrdnanceCapacity, m)
+	case "ext.turretTraverseSpeed":
+		applyFloatMod(&ext.TurretTraverseSpeed, bExt.TurretTraverseSpeed, m)
+	case "ext.weaponDispersionBloom":
+		applyFloatMod(&ext.WeaponDispersionBloom, bExt.WeaponDispersionBloom, m)
+	case "ext.projectileTrackingCapability":
+		applyFloatMod(&ext.ProjectileTrackingCapability, bExt.ProjectileTrackingCapability, m)
+	case "ext.sustainedFireLimitSeconds":
+		applyFloatMod(&ext.SustainedFireLimitSeconds, bExt.SustainedFireLimitSeconds, m)
+	case "ext.barrelCoolingDurationSeconds":
+		applyFloatMod(&ext.BarrelCoolingDurationSeconds, bExt.BarrelCoolingDurationSeconds, m)
+	case "ext.burstSalvoCooldown":
+		applyFloatMod(&ext.BurstSalvoCooldown, bExt.BurstSalvoCooldown, m)
+	case "ext.beamRaycastDuration":
+		applyFloatMod(&ext.BeamRaycastDuration, bExt.BeamRaycastDuration, m)
+	case "ext.maxThermalCapacity":
+		applyFloatMod(&ext.MaxThermalCapacity, bExt.MaxThermalCapacity, m)
+	case "ext.thermalDissipationRate":
+		applyFloatMod(&ext.ThermalDissipationRate, bExt.ThermalDissipationRate, m)
+	case "ext.powerGridAllocationWeight":
+		applyFloatMod(&ext.PowerGridAllocationWeight, bExt.PowerGridAllocationWeight, m)
+	case "ext.frontQuadrantWeaponInterlock":
+		applyBoolMod(&ext.FrontQuadrantWeaponInterlock, m)
+
+	// --- Flight & Handling (Core) ---
+	case "speed":
+		applyFloatMod(&u.Speed, base.Speed, m)
+	case "turnRate":
+		applyFloatMod(&u.TurnRate, base.TurnRate, m)
+	// --- Flight & Handling (Extended) ---
+	case "ext.strafingSpeed":
+		applyFloatMod(&ext.StrafingSpeed, bExt.StrafingSpeed, m)
+	case "ext.angularVelocity":
+		applyFloatMod(&ext.AngularVelocity, bExt.AngularVelocity, m)
+	case "ext.accelerationCurve":
+		applyFloatMod(&ext.AccelerationCurve, bExt.AccelerationCurve, m)
+	case "ext.lateralThrustPower":
+		applyFloatMod(&ext.LateralThrustPower, bExt.LateralThrustPower, m)
+	case "ext.reverseThrustPower":
+		applyFloatMod(&ext.ReverseThrustPower, bExt.ReverseThrustPower, m)
+	case "ext.brakingThrustPower":
+		applyFloatMod(&ext.BrakingThrustPower, bExt.BrakingThrustPower, m)
+	case "ext.driftCoefficient":
+		applyFloatMod(&ext.DriftCoefficient, bExt.DriftCoefficient, m)
+	case "ext.inertialDamping":
+		applyFloatMod(&ext.InertialDamping, bExt.InertialDamping, m)
+	case "ext.aftQuadrantPropulsionPenalty":
+		applyBoolMod(&ext.AftQuadrantPropulsionPenalty, m)
+
+	// --- Sensors & Stealth (Extended) ---
+	case "ext.visionRange":
+		applyIntMod(&ext.VisionRange, bExt.VisionRange, m)
+	case "ext.sensorRange":
+		applyFloatMod(&ext.SensorRange, bExt.SensorRange, m)
+	case "ext.aggroRange":
+		applyFloatMod(&ext.AggroRange, bExt.AggroRange, m)
+	case "ext.squadCohesionLeashRange":
+		applyFloatMod(&ext.SquadCohesionLeashRange, bExt.SquadCohesionLeashRange, m)
+	case "ext.aggroThreatWeight":
+		applyFloatMod(&ext.AggroThreatWeight, bExt.AggroThreatWeight, m)
+	case "ext.retreatMoraleThreshold":
+		applyFloatMod(&ext.RetreatMoraleThreshold, bExt.RetreatMoraleThreshold, m)
+	case "ext.radarCrossSection":
+		applyFloatMod(&ext.RadarCrossSection, bExt.RadarCrossSection, m)
+	case "ext.sensorResolutionTier":
+		applyIntMod(&ext.SensorResolutionTier, bExt.SensorResolutionTier, m)
+	case "ext.jammingSusceptibility":
+		applyFloatMod(&ext.JammingSusceptibility, bExt.JammingSusceptibility, m)
+	case "ext.targetLockTime":
+		applyFloatMod(&ext.TargetLockTime, bExt.TargetLockTime, m)
+	case "ext.shieldGatedStealthThreshold":
+		applyFloatMod(&ext.ShieldGatedStealthThreshold, bExt.ShieldGatedStealthThreshold, m)
+	case "ext.stealthRecoveryDelaySeconds":
+		applyFloatMod(&ext.StealthRecoveryDelaySeconds, bExt.StealthRecoveryDelaySeconds, m)
+	case "ext.radarImmunityActive":
+		applyBoolMod(&ext.RadarImmunityActive, m)
+	case "ext.decloakOnActionFlag":
+		applyBoolMod(&ext.DecloakOnActionFlag, m)
+
+	// --- Logistics & Bays (Core + Extended) ---
+	case "cargoCapacity":
+		applyInt32Mod(&u.CargoCapacity, base.CargoCapacity, m)
+	case "harvestRatePerSec":
+		applyInt32Mod(&u.HarvestRatePerSec, base.HarvestRatePerSec, m)
+	case "rallyAuraRadius":
+		applyFloatMod(&u.RallyAuraRadius, base.RallyAuraRadius, m)
+	case "ext.gravitonVortexDuration":
+		applyFloatMod(&ext.GravitonVortexDuration, bExt.GravitonVortexDuration, m)
+	case "ext.warpCanisterCapacity":
+		applyIntMod(&ext.WarpCanisterCapacity, bExt.WarpCanisterCapacity, m)
+	case "ext.requiresReconTelemetry":
+		applyBoolMod(&ext.RequiresReconTelemetry, m)
+	case "ext.requiresAnchorDrone":
+		applyBoolMod(&ext.RequiresAnchorDrone, m)
+	case "ext.requiresReconAnchor":
+		applyBoolMod(&ext.RequiresReconAnchor, m)
+	case "ext.isStationaryAfterDeployment":
+		applyBoolMod(&ext.IsStationaryAfterDeployment, m)
+	case "ext.isStationaryLandmarkBound":
+		applyBoolMod(&ext.IsStationaryLandmarkBound, m)
+	case "ext.salvageableUponDestruction":
+		applyBoolMod(&ext.SalvageableUponDestruction, m)
+	case "ext.portDockingBayStatus":
+		applyBoolMod(&ext.PortDockingBayStatus, m)
+	case "ext.starboardDeploymentBayStatus":
+		applyBoolMod(&ext.StarboardDeploymentBayStatus, m)
+	case "ext.emergencyWarpEvacuationTarget":
+		applyBoolMod(&ext.EmergencyWarpEvacuationTarget, m)
+	default:
+		return false
+	}
+	return true
+}
+
+func clampUnitTuningBounds(u *Unit) {
+	if u.Speed < 0 {
+		u.Speed = 0
+	}
+	if u.TurnRate < 0 {
+		u.TurnRate = 0
+	}
+	if u.DamagePerShot < 0 {
+		u.DamagePerShot = 0
+	}
+	if u.ChassisBase.MaxCooldown > 0 && u.MaxCooldown < 1 {
+		u.MaxCooldown = 1
+	}
+	if u.ProjectileSpeed < 0 {
+		u.ProjectileSpeed = 0
+	}
+	if u.ProjectileRange < 0 {
+		u.ProjectileRange = 0
+	}
+	if u.OptimalRange < 0 {
+		u.OptimalRange = 0
+	}
+	if u.ShieldBase < 0 {
+		u.ShieldBase = 0
+	}
+	if u.HullBase < 1.0 {
+		u.HullBase = 1.0
+	}
+	if u.ShieldRegenRate < 0 {
+		u.ShieldRegenRate = 0
+	}
+	if u.ShieldRegenDelaySec < 0 {
+		u.ShieldRegenDelaySec = 0
+	}
+	if u.HealRatePerSec < 0 {
+		u.HealRatePerSec = 0
+	}
+	if u.MaxHealSupply < 0 {
+		u.MaxHealSupply = 0
+	}
+	if u.HarvestRatePerSec < 0 {
+		u.HarvestRatePerSec = 0
+	}
+	if u.CargoCapacity < 0 {
+		u.CargoCapacity = 0
+	}
+	if u.RallyAuraRadius < 0 {
+		u.RallyAuraRadius = 0
+	}
+	if u.CryoRadius < 0 {
+		u.CryoRadius = 0
+	}
+	if u.CryoDuration < 0 {
+		u.CryoDuration = 0
+	}
+	u.CryoSlow = clampFloat(u.CryoSlow, 0, 1.0)
+
+	ext := &u.ExtendedStats
+	ext.ArmorMitigation = clampFloat(ext.ArmorMitigation, 0, 0.95)
+	if ext.ArmorHardnessRating < 0 {
+		ext.ArmorHardnessRating = 0
+	}
+	if ext.AblativePlatingDurability < 0 {
+		ext.AblativePlatingDurability = 0
+	}
+	ext.DirectionalShieldArc = clampFloat(ext.DirectionalShieldArc, 0, 360)
+	if ext.StrafingSpeed < 0 {
+		ext.StrafingSpeed = 0
+	}
+	if ext.AngularVelocity < 0 {
+		ext.AngularVelocity = 0
+	}
+	if ext.LateralThrustPower < 0 {
+		ext.LateralThrustPower = 0
+	}
+	if ext.ReverseThrustPower < 0 {
+		ext.ReverseThrustPower = 0
+	}
+	ext.DriftCoefficient = clampFloat(ext.DriftCoefficient, 0, 1.0)
+	if ext.AccelerationCurve < 0 {
+		ext.AccelerationCurve = 0
+	}
+	if ext.BrakingThrustPower < 0 {
+		ext.BrakingThrustPower = 0
+	}
+	if ext.InertialDamping < 0 {
+		ext.InertialDamping = 0
+	}
+	if ext.MaxRange < 0 {
+		ext.MaxRange = 0
+	}
+	if ext.EngagementRangeCap < 0 {
+		ext.EngagementRangeCap = 0
+	}
+	if ext.TurretTraverseSpeed < 0 {
+		ext.TurretTraverseSpeed = 0
+	}
+	if ext.WeaponDispersionBloom < 0 {
+		ext.WeaponDispersionBloom = 0
+	}
+	if ext.ProjectileTrackingCapability < 0 {
+		ext.ProjectileTrackingCapability = 0
+	}
+	ext.ShieldPenetrationFactor = clampFloat(ext.ShieldPenetrationFactor, 0, 1.0)
+	if ext.SustainedFireLimitSeconds < 0 {
+		ext.SustainedFireLimitSeconds = 0
+	}
+	if ext.BarrelCoolingDurationSeconds < 0 {
+		ext.BarrelCoolingDurationSeconds = 0
+	}
+	if ext.BurstSalvoCooldown < 0 {
+		ext.BurstSalvoCooldown = 0
+	}
+	if ext.BeamRaycastDuration < 0 {
+		ext.BeamRaycastDuration = 0
+	}
+	if ext.MaxThermalCapacity < 0 {
+		ext.MaxThermalCapacity = 0
+	}
+	if ext.ThermalDissipationRate < 0 {
+		ext.ThermalDissipationRate = 0
+	}
+	if ext.PowerGridAllocationWeight < 0 {
+		ext.PowerGridAllocationWeight = 0
+	}
+	if ext.VisionRange < 0 {
+		ext.VisionRange = 0
+	}
+	if ext.SensorRange < 0 {
+		ext.SensorRange = 0
+	}
+	if ext.AggroRange < 0 {
+		ext.AggroRange = 0
+	}
+	if ext.AggroThreatWeight < 0 {
+		ext.AggroThreatWeight = 0
+	}
+	ext.RetreatMoraleThreshold = clampFloat(ext.RetreatMoraleThreshold, 0, 1.0)
+	if ext.SquadCohesionLeashRange < 0 {
+		ext.SquadCohesionLeashRange = 0
+	}
+	if ext.RadarCrossSection < 0 {
+		ext.RadarCrossSection = 0
+	}
+	if ext.SensorResolutionTier < 0 {
+		ext.SensorResolutionTier = 0
+	}
+	ext.JammingSusceptibility = clampFloat(ext.JammingSusceptibility, 0, 1.0)
+	if ext.TargetLockTime < 0 {
+		ext.TargetLockTime = 0
+	}
+	ext.ShieldGatedStealthThreshold = clampFloat(ext.ShieldGatedStealthThreshold, 0, 1.0)
+	if ext.StealthRecoveryDelaySeconds < 0 {
+		ext.StealthRecoveryDelaySeconds = 0
+	}
+	if ext.GravitonVortexDuration < 0 {
+		ext.GravitonVortexDuration = 0
+	}
+	if ext.WarpCanisterCapacity < 0 {
+		ext.WarpCanisterCapacity = 0
+	}
+}
+
+func clampAndSyncUnitVitals(u *Unit, isInitialSpawn bool) {
+	newShieldMax := math.Max(0, u.ShieldBase)
+	u.ShieldBase = newShieldMax
+	if isInitialSpawn {
+		if u.UnifiedVitals {
+			u.UnifiedShield = newShieldMax
+		} else {
+			u.Shields = NewUniformVitals(newShieldMax)
+		}
+	} else {
+		if u.UnifiedVitals {
+			if u.UnifiedShield > newShieldMax {
+				u.UnifiedShield = newShieldMax
+			}
+		} else {
+			u.Shields.Front = math.Min(u.Shields.Front, newShieldMax)
+			u.Shields.Rear = math.Min(u.Shields.Rear, newShieldMax)
+			u.Shields.Port = math.Min(u.Shields.Port, newShieldMax)
+			u.Shields.Starboard = math.Min(u.Shields.Starboard, newShieldMax)
+		}
+	}
+
+	newHullMax := math.Max(1.0, u.HullBase)
+	u.HullBase = newHullMax
+	if isInitialSpawn {
+		if u.UnifiedVitals {
+			u.UnifiedHull = newHullMax
+		} else {
+			u.Hull = NewUniformVitals(newHullMax)
+		}
+	} else {
+		if u.UnifiedVitals {
+			if u.UnifiedHull > newHullMax {
+				u.UnifiedHull = newHullMax
+			}
+		} else {
+			u.Hull.Front = math.Min(u.Hull.Front, newHullMax)
+			u.Hull.Rear = math.Min(u.Hull.Rear, newHullMax)
+			u.Hull.Port = math.Min(u.Hull.Port, newHullMax)
+			u.Hull.Starboard = math.Min(u.Hull.Starboard, newHullMax)
+		}
 	}
 }
 
@@ -841,17 +1427,27 @@ func hydrateUnitSkills(u *Unit, pilot models.PilotProfile, catalog *models.Pilot
 		if cdTicks < 1 {
 			cdTicks = 1
 		}
-		u.Skills.Slots[u.Skills.Count] = ActivePilotSkill{
+		slot := ActivePilotSkill{
 			SkillID:       sk.SkillID,
 			TriggerType:   sk.TriggerType,
 			ScopeType:     sk.ScopeType,
-			EffectType:    sk.EffectType,
 			ThresholdPct:  sk.ThresholdPct,
 			Radius:        sk.Radius,
-			Magnitude:     sk.Magnitude,
 			DurationTicks: int(math.Round(sk.DurationSec * TickRateHz)),
 			CooldownTicks: cdTicks,
 		}
+		mods := resolvedSkillModifiers(sk)
+		for _, m := range mods {
+			if slot.ModCount >= MaxSkillModifiers {
+				break
+			}
+			slot.Modifiers[slot.ModCount] = m
+			slot.ModCount++
+			if m.VarKey == "special.deployAuxiliary" {
+				slot.HasDeployAux = true
+			}
+		}
+		u.Skills.Slots[u.Skills.Count] = slot
 		u.Skills.Count++
 	}
 }
@@ -870,76 +1466,6 @@ func updateSkillCooldownCaps(u *Unit, pilot models.PilotProfile, catalog *models
 		u.Skills.Slots[i].CooldownTicks = cdTicks
 		if u.Skills.Slots[i].CooldownRemaining > cdTicks {
 			u.Skills.Slots[i].CooldownRemaining = cdTicks
-		}
-	}
-}
-
-func applyBakedBrainStats(u *Unit, isInitialSpawn bool) {
-	b := &u.ChassisBase
-	if b.HullBase <= 0 {
-		return
-	}
-	u.Speed = math.Max(0, b.Speed*(1.0+u.Brain.SpeedMult))
-	u.TurnRate = math.Max(0, b.TurnRate*(1.0+u.Brain.TurnRateMult))
-	u.DamagePerShot = math.Max(0, b.DamagePerShot*(1.0+u.Brain.DamageMult))
-	if b.MaxCooldown > 0 {
-		fireScale := math.Max(0.25, 1.0+u.Brain.FireRateMult)
-		mc := int(math.Round(float64(b.MaxCooldown) / fireScale))
-		if mc < 1 {
-			mc = 1
-		}
-		u.MaxCooldown = mc
-	}
-	rangeScale := math.Max(0.25, 1.0+u.Brain.RangeMult)
-	u.ProjectileRange = b.ProjectileRange * rangeScale
-	u.OptimalRange = b.OptimalRange * rangeScale
-	u.ShieldRegenRate = math.Max(0, b.ShieldRegenRate+u.Brain.ShieldRegenAdd)
-	u.HealRatePerSec = math.Max(0, b.HealRatePerSec*(1.0+u.Brain.HealRateMult))
-	u.HarvestRatePerSec = int32(math.Round(math.Max(0, float64(b.HarvestRatePerSec)*(1.0+u.Brain.HarvestRateMult))))
-	u.CargoCapacity = int32(math.Round(math.Max(0, float64(b.CargoCapacity)*(1.0+u.Brain.CargoCapMult))))
-
-	// Scale max shields & hull cleanly without granting free healing on officer death
-	newShieldMax := math.Max(0, b.ShieldBase*(1.0+u.Brain.ShieldMaxMult))
-	if isInitialSpawn {
-		u.ShieldBase = newShieldMax
-		if u.UnifiedVitals {
-			u.UnifiedShield = newShieldMax
-		} else {
-			u.Shields = NewUniformVitals(newShieldMax)
-		}
-	} else {
-		u.ShieldBase = newShieldMax
-		if u.UnifiedVitals {
-			if u.UnifiedShield > newShieldMax {
-				u.UnifiedShield = newShieldMax
-			}
-		} else {
-			u.Shields.Front = math.Min(u.Shields.Front, newShieldMax)
-			u.Shields.Rear = math.Min(u.Shields.Rear, newShieldMax)
-			u.Shields.Port = math.Min(u.Shields.Port, newShieldMax)
-			u.Shields.Starboard = math.Min(u.Shields.Starboard, newShieldMax)
-		}
-	}
-
-	newHullMax := math.Max(1.0, b.HullBase*(1.0+u.Brain.HullMaxMult))
-	if isInitialSpawn {
-		u.HullBase = newHullMax
-		if u.UnifiedVitals {
-			u.UnifiedHull = newHullMax
-		} else {
-			u.Hull = NewUniformVitals(newHullMax)
-		}
-	} else {
-		u.HullBase = newHullMax
-		if u.UnifiedVitals {
-			if u.UnifiedHull > newHullMax {
-				u.UnifiedHull = newHullMax
-			}
-		} else {
-			u.Hull.Front = math.Min(u.Hull.Front, newHullMax)
-			u.Hull.Rear = math.Min(u.Hull.Rear, newHullMax)
-			u.Hull.Port = math.Min(u.Hull.Port, newHullMax)
-			u.Hull.Starboard = math.Min(u.Hull.Starboard, newHullMax)
 		}
 	}
 }

@@ -402,3 +402,205 @@ func TestFlatBuffersZeroRankTells(t *testing.T) {
 		}
 	}
 }
+
+func TestComposableUnitStatModifiersPerksAndSkills(t *testing.T) {
+	cat := buildTestPilotCatalog()
+
+	// Add a multi-variable squad aura perk touching core + ExtendedStats (percent, flat, set, bool)
+	cat.PerksByID[20] = models.CatalogPerk{
+		PerkID:       20,
+		Slug:         "aura_overclock_suite",
+		DisplayName:  "Overclock Suite",
+		MinRankOrder: 4,
+		PerkCategory: "squad_aura",
+		ScopeType:    "squad",
+		StatKey:      "unit_modifiers",
+		IsEnabled:    true,
+		Modifiers: []models.UnitStatModifier{
+			{VarKey: "damagePerShot", Op: models.ModOpPercent, Value: 0.25},
+			{VarKey: "maxCooldown", Op: models.ModOpPercent, Value: -0.20},
+			{VarKey: "ext.armorMitigation", Op: models.ModOpFlat, Value: 0.15},
+			{VarKey: "ext.sensorResolutionTier", Op: models.ModOpSet, Value: 4},
+			{VarKey: "ext.radarImmunityActive", Op: models.ModOpBool, BoolValue: true},
+		},
+	}
+
+	// Add a multi-variable active ally buff skill (duration 2 ticks, cooldown 10 ticks)
+	cat.SkillsByID[30] = models.CatalogSkill{
+		SkillID:      30,
+		Slug:         "sk_afterburn_cloak",
+		DisplayName:  "Ghost Afterburn",
+		MinRankOrder: 1,
+		TriggerType:  "on_cooldown",
+		ScopeType:    "self",
+		EffectType:   "unit_modifiers",
+		DurationSec:  2.0 / float64(TickRateHz),
+		CooldownSec:  10.0 / float64(TickRateHz),
+		IsEnabled:    true,
+		Modifiers: []models.UnitStatModifier{
+			{VarKey: "speed", Op: models.ModOpPercent, Value: 0.50},
+			{VarKey: "ext.shieldPenetrationFactor", Op: models.ModOpFlat, Value: 0.30},
+			{VarKey: "ext.decloakOnActionFlag", Op: models.ModOpBool, BoolValue: false},
+			{VarKey: "projType", Op: models.ModOpEnum, StringValue: "cryo"},
+			{VarKey: "ext.weaponPayloadType", Op: models.ModOpEnum, StringValue: "cryo_flak_shell"},
+		},
+	}
+
+	// Add a multi-variable enemy debuff skill (radius_enemies)
+	cat.SkillsByID[31] = models.CatalogSkill{
+		SkillID:      31,
+		Slug:         "sk_emp_snare",
+		DisplayName:  "EMP Snare",
+		MinRankOrder: 1,
+		TriggerType:  "on_cooldown",
+		ScopeType:    "radius_enemies",
+		EffectType:   "unit_modifiers",
+		Radius:       300,
+		DurationSec:  2.0 / float64(TickRateHz),
+		CooldownSec:  10.0 / float64(TickRateHz),
+		IsEnabled:    true,
+		Modifiers: []models.UnitStatModifier{
+			{VarKey: "speed", Op: models.ModOpPercent, Value: -0.40},
+			{VarKey: "ext.weaponDispersionBloom", Op: models.ModOpFlat, Value: 2.5},
+			{VarKey: "canFire", Op: models.ModOpBool, BoolValue: false},
+		},
+	}
+
+	// Attach new perk to Captain (104) and both skills to Ensign (101)
+	captPilot := cat.PilotsByID[104]
+	captPilot.PerkIDs = []int{20}
+	cat.PilotsByID[104] = captPilot
+
+	ensPilot := cat.PilotsByID[101]
+	ensPilot.PerkIDs = nil
+	ensPilot.SkillIDs = []int{30, 31}
+	cat.PilotsByID[101] = ensPilot
+
+	cfg := models.SPAConfigSnapshot{
+		Ruleset: models.SPARuleset{
+			ArenaWidth:  2800,
+			ArenaHeight: 1400,
+			Tuning:      models.DefaultSPATuningConfig(),
+		},
+		Units:        map[string]models.SPAUnitConfig{},
+		Resources:    map[string]models.SPAResource{},
+		GameModes:    models.DefaultSPAGameModes(),
+		PilotCatalog: cat,
+	}
+	room := NewArenaRoom("mod-test", "skirmish", cfg)
+	room.mu.Lock()
+	defer room.mu.Unlock()
+
+	capt := makeTestShip(1, "assault_gunship", false, 104)
+	capt.Pos = Vec2{X: 500, Y: 500}
+	capt.CanFire = true
+	capt.ExtendedStats = models.DefaultSPAUnitExtendedStats()
+	capt.ExtendedStats.ArmorMitigation = 0.20
+	CaptureChassisBase(capt)
+
+	ens := makeTestShip(2, "assault_gunship", false, 101)
+	ens.Pos = Vec2{X: 520, Y: 500}
+	ens.ProjType = "laser"
+	ens.CanFire = true
+	ens.ExtendedStats = models.DefaultSPAUnitExtendedStats()
+	ens.ExtendedStats.ArmorMitigation = 0.20
+	ens.ExtendedStats.ShieldPenetrationFactor = 0.10
+	ens.ExtendedStats.DecloakOnActionFlag = true
+	CaptureChassisBase(ens)
+
+	// Unpiloted enemy drone inside 300px radius
+	enemy := makeTestShip(3, "viper_interceptor", false, 0)
+	enemy.SeatIndex = 1
+	enemy.SquadID = 9
+	enemy.Pos = Vec2{X: 620, Y: 500}
+	enemy.Speed = 5.0
+	enemy.CanFire = true
+	enemy.ExtendedStats = models.DefaultSPAUnitExtendedStats()
+	enemy.ExtendedStats.WeaponDispersionBloom = 1.0
+	CaptureChassisBase(enemy)
+
+	room.units[capt.ID] = capt
+	room.units[ens.ID] = ens
+	room.units[enemy.ID] = enemy
+
+	HydrateSquadBrain([]*Unit{capt, ens}, &cat)
+
+	// Verify multi-variable squad aura baked cleanly onto Ensign
+	if math.Abs(ens.DamagePerShot-125.0) > 0.01 {
+		t.Fatalf("expected DamagePerShot=125.0 (+25%%), got %.2f", ens.DamagePerShot)
+	}
+	if ens.MaxCooldown != 16 {
+		t.Fatalf("expected MaxCooldown=16 (-20%% of 20), got %d", ens.MaxCooldown)
+	}
+	if math.Abs(ens.ExtendedStats.ArmorMitigation-0.35) > 0.001 {
+		t.Fatalf("expected ArmorMitigation=0.35 (0.20+0.15), got %.3f", ens.ExtendedStats.ArmorMitigation)
+	}
+	if ens.ExtendedStats.SensorResolutionTier != 4 {
+		t.Fatalf("expected SensorResolutionTier=4 (set), got %d", ens.ExtendedStats.SensorResolutionTier)
+	}
+	if !ens.ExtendedStats.RadarImmunityActive {
+		t.Fatalf("expected RadarImmunityActive=true (bool)")
+	}
+
+	// Step 1: Both skills trigger immediately
+	room.StepPilotSkills()
+	if math.Abs(ens.Speed-3.0) > 0.01 {
+		t.Fatalf("expected active buff Speed=3.0 (+50%% of 2.0), got %.2f", ens.Speed)
+	}
+	if math.Abs(ens.ExtendedStats.ShieldPenetrationFactor-0.40) > 0.001 {
+		t.Fatalf("expected active buff ShieldPenetrationFactor=0.40 (0.10+0.30), got %.3f", ens.ExtendedStats.ShieldPenetrationFactor)
+	}
+	if ens.ExtendedStats.DecloakOnActionFlag {
+		t.Fatalf("expected active buff DecloakOnActionFlag=false")
+	}
+	if ens.ProjType != "cryo" || ens.ExtendedStats.WeaponPayloadType != "cryo_flak_shell" {
+		t.Fatalf("expected active buff ProjType=cryo & WeaponPayloadType=cryo_flak_shell, got %q / %q", ens.ProjType, ens.ExtendedStats.WeaponPayloadType)
+	}
+	if math.Abs(enemy.Speed-3.0) > 0.01 {
+		t.Fatalf("expected debuffed enemy Speed=3.0 (-40%% of 5.0), got %.2f", enemy.Speed)
+	}
+	if math.Abs(enemy.ExtendedStats.WeaponDispersionBloom-3.5) > 0.001 {
+		t.Fatalf("expected debuffed enemy WeaponDispersionBloom=3.5 (1.0+2.5), got %.3f", enemy.ExtendedStats.WeaponDispersionBloom)
+	}
+	if enemy.CanFire {
+		t.Fatalf("expected debuffed enemy CanFire=false")
+	}
+
+	// Advance past the 2-tick duration -> both buff and debuff MUST revert cleanly to BakedBase
+	room.StepPilotSkills()
+	room.StepPilotSkills()
+	room.StepPilotSkills()
+
+	if math.Abs(ens.Speed-2.0) > 0.01 {
+		t.Fatalf("expected expired buff Speed reverted to 2.0, got %.2f", ens.Speed)
+	}
+	if math.Abs(ens.ExtendedStats.ShieldPenetrationFactor-0.10) > 0.001 {
+		t.Fatalf("expected expired buff ShieldPenetrationFactor reverted to 0.10, got %.3f", ens.ExtendedStats.ShieldPenetrationFactor)
+	}
+	if !ens.ExtendedStats.DecloakOnActionFlag {
+		t.Fatalf("expected expired buff DecloakOnActionFlag reverted to true")
+	}
+	if ens.ProjType != "laser" || ens.ExtendedStats.WeaponPayloadType != "kinetic_laser" {
+		t.Fatalf("expected expired buff ProjType/WeaponPayloadType reverted to laser/kinetic_laser, got %q / %q", ens.ProjType, ens.ExtendedStats.WeaponPayloadType)
+	}
+	if math.Abs(enemy.Speed-5.0) > 0.01 {
+		t.Fatalf("expected expired enemy debuff Speed reverted to 5.0, got %.2f", enemy.Speed)
+	}
+	if math.Abs(enemy.ExtendedStats.WeaponDispersionBloom-1.0) > 0.001 {
+		t.Fatalf("expected expired enemy debuff WeaponDispersionBloom reverted to 1.0, got %.3f", enemy.ExtendedStats.WeaponDispersionBloom)
+	}
+	if !enemy.CanFire {
+		t.Fatalf("expected expired enemy debuff CanFire reverted to true")
+	}
+
+	// Kill Captain -> verify squad aura ExtendedStats & core stats strip back to ChassisBase cleanly
+	capt.IsDestroyed = true
+	HandlePilotDeathAndSuccession(capt, []*Unit{ens}, &cat)
+	if math.Abs(ens.DamagePerShot-100.0) > 0.01 || ens.MaxCooldown != 20 {
+		t.Fatalf("expected core stats stripped on Captain death (dmg=%.1f cd=%d)", ens.DamagePerShot, ens.MaxCooldown)
+	}
+	if math.Abs(ens.ExtendedStats.ArmorMitigation-0.20) > 0.001 || ens.ExtendedStats.SensorResolutionTier != 1 || ens.ExtendedStats.RadarImmunityActive {
+		t.Fatalf("expected ExtendedStats aura stripped cleanly on Captain death (mit=%.2f tier=%d radar=%v)",
+			ens.ExtendedStats.ArmorMitigation, ens.ExtendedStats.SensorResolutionTier, ens.ExtendedStats.RadarImmunityActive)
+	}
+}

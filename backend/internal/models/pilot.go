@@ -50,38 +50,40 @@ type CatalogDoctrine struct {
 
 // CatalogSkill mirrors public.spa_catalog_skills (tier-gated active/triggered combat primitives).
 type CatalogSkill struct {
-	SkillID      int       `json:"skillId"`
-	Slug         string    `json:"slug"`
-	DisplayName  string    `json:"displayName"`
-	Description  string    `json:"description"`
-	MinRankOrder int16     `json:"minRankOrder"`
-	TriggerType  string    `json:"triggerType"`
-	ScopeType    string    `json:"scopeType"`
-	EffectType   string    `json:"effectType"`
-	ThresholdPct float64   `json:"thresholdPct"`
-	Radius       float64   `json:"radius"`
-	Magnitude    float64   `json:"magnitude"`
-	DurationSec  float64   `json:"durationSec"`
-	CooldownSec  float64   `json:"cooldownSec"`
-	IsEnabled    bool      `json:"isEnabled"`
-	UpdatedAt    time.Time `json:"updatedAt,omitempty"`
+	SkillID      int                `json:"skillId"`
+	Slug         string             `json:"slug"`
+	DisplayName  string             `json:"displayName"`
+	Description  string             `json:"description"`
+	MinRankOrder int16              `json:"minRankOrder"`
+	TriggerType  string             `json:"triggerType"`
+	ScopeType    string             `json:"scopeType"`
+	EffectType   string             `json:"effectType"`
+	ThresholdPct float64            `json:"thresholdPct"`
+	Radius       float64            `json:"radius"`
+	Magnitude    float64            `json:"magnitude"`
+	DurationSec  float64            `json:"durationSec"`
+	CooldownSec  float64            `json:"cooldownSec"`
+	Modifiers    []UnitStatModifier `json:"modifiers"`
+	IsEnabled    bool               `json:"isEnabled"`
+	UpdatedAt    time.Time          `json:"updatedAt,omitempty"`
 }
 
 // CatalogPerk mirrors public.spa_catalog_perks (always-on passives, affinities, auras, CoC & fleet perks).
 type CatalogPerk struct {
-	PerkID                 int       `json:"perkId"`
-	Slug                   string    `json:"slug"`
-	DisplayName            string    `json:"displayName"`
-	Description            string    `json:"description"`
-	MinRankOrder           int16     `json:"minRankOrder"`
-	PerkCategory           string    `json:"perkCategory"`
-	RequiresPreferredClass bool      `json:"requiresPreferredClass"`
-	RequiresFullChain      bool      `json:"requiresFullChain"`
-	ScopeType              string    `json:"scopeType"`
-	StatKey                string    `json:"statKey"`
-	ModifierValue          float64   `json:"modifierValue"`
-	IsEnabled              bool      `json:"isEnabled"`
-	UpdatedAt              time.Time `json:"updatedAt,omitempty"`
+	PerkID                 int                `json:"perkId"`
+	Slug                   string             `json:"slug"`
+	DisplayName            string             `json:"displayName"`
+	Description            string             `json:"description"`
+	MinRankOrder           int16              `json:"minRankOrder"`
+	PerkCategory           string             `json:"perkCategory"`
+	RequiresPreferredClass bool               `json:"requiresPreferredClass"`
+	RequiresFullChain      bool               `json:"requiresFullChain"`
+	ScopeType              string             `json:"scopeType"`
+	StatKey                string             `json:"statKey"`
+	ModifierValue          float64            `json:"modifierValue"`
+	Modifiers              []UnitStatModifier `json:"modifiers"`
+	IsEnabled              bool               `json:"isEnabled"`
+	UpdatedAt              time.Time          `json:"updatedAt,omitempty"`
 }
 
 // PilotProfile mirrors public.spa_pilots plus pre-joined ordered kit IDs.
@@ -181,10 +183,14 @@ func ClonePilotCatalogSnapshot(src PilotCatalogSnapshot) PilotCatalogSnapshot {
 		dst.EnsignDefaultsByLayer[k] = cloneCatalogDoctrine(v)
 	}
 	for k, v := range src.SkillsByID {
-		dst.SkillsByID[k] = v
+		cp := v
+		cp.Modifiers = CloneUnitStatModifiers(v.Modifiers)
+		dst.SkillsByID[k] = cp
 	}
 	for k, v := range src.PerksByID {
-		dst.PerksByID[k] = v
+		cp := v
+		cp.Modifiers = CloneUnitStatModifiers(v.Modifiers)
+		dst.PerksByID[k] = cp
 	}
 	for k, v := range src.PilotsByID {
 		cp := v
