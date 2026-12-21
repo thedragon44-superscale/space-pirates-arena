@@ -183,7 +183,8 @@ func queryPilotCatalogSnapshot() (models.PilotCatalogSnapshot, error) {
 		SELECT pilot_id, slug, lore_character_group, name, callsign, bio, faction_slug,
 		       rank_slug, preferred_unit_class, formation_placement_pref,
 		       command_ship_aux_cap, command_ship_aux_unit_class,
-		       portrait_asset_key, COALESCE(background_asset_key, ''),
+		       portrait_asset_key, COALESCE(portrait_framing_json, '{}'::jsonb),
+		       COALESCE(background_asset_key, ''),
 		       COALESCE(card_frame_color, ''), COALESCE(card_rail_color, ''),
 		       comms_pack_key, is_starter, is_enabled, updated_at
 		  FROM public.spa_pilots
@@ -197,15 +198,21 @@ func queryPilotCatalogSnapshot() (models.PilotCatalogSnapshot, error) {
 	for pilotRows.Next() {
 		var p models.PilotProfile
 		var prefUnit, auxUnit sql.NullString
+		var portraitFramingRaw []byte
 		if err := pilotRows.Scan(
 			&p.PilotID, &p.Slug, &p.LoreCharacterGroup, &p.Name, &p.Callsign, &p.Bio, &p.FactionSlug,
 			&p.RankSlug, &prefUnit, &p.FormationPlacementPref,
 			&p.CommandShipAuxCap, &auxUnit,
-			&p.PortraitAssetKey, &p.BackgroundAssetKey,
+			&p.PortraitAssetKey, &portraitFramingRaw, &p.BackgroundAssetKey,
 			&p.CardFrameColor, &p.CardRailColor,
 			&p.CommsPackKey, &p.IsStarter, &p.IsEnabled, &p.UpdatedAt,
 		); err != nil {
 			return snap, fmt.Errorf("scan spa_pilots: %w", err)
+		}
+		if len(portraitFramingRaw) > 0 {
+			p.PortraitFraming = json.RawMessage(append([]byte(nil), portraitFramingRaw...))
+		} else {
+			p.PortraitFraming = json.RawMessage(`{}`)
 		}
 		if prefUnit.Valid {
 			p.PreferredUnitClass = prefUnit.String
@@ -683,6 +690,11 @@ func upsertPilotWithKitInTx(tx *sql.Tx, p *models.PilotProfile) (int, error) {
 		auxUnit = s
 	}
 
+	portraitFramingStr := strings.TrimSpace(string(p.PortraitFraming))
+	if portraitFramingStr == "" || !json.Valid([]byte(portraitFramingStr)) {
+		portraitFramingStr = "{}"
+	}
+
 	var pilotID int
 	var err error
 	if p.PilotID > 0 {
@@ -702,14 +714,15 @@ func upsertPilotWithKitInTx(tx *sql.Tx, p *models.PilotProfile) (int, error) {
 				faction_slug = $6, rank_slug = $7, preferred_unit_class = $8,
 				formation_placement_pref = $9, command_ship_aux_cap = $10,
 				command_ship_aux_unit_class = $11, portrait_asset_key = $12,
-				background_asset_key = $13, card_frame_color = $14, card_rail_color = $15,
-				comms_pack_key = $16, is_starter = $17, is_enabled = $18, updated_at = NOW()
-			 WHERE pilot_id = $19
+				portrait_framing_json = $13::jsonb,
+				background_asset_key = $14, card_frame_color = $15, card_rail_color = $16,
+				comms_pack_key = $17, is_starter = $18, is_enabled = $19, updated_at = NOW()
+			 WHERE pilot_id = $20
 			 RETURNING pilot_id
 		`, p.Slug, strings.TrimSpace(p.LoreCharacterGroup), p.Name, strings.TrimSpace(p.Callsign), p.Bio,
 			strings.TrimSpace(p.FactionSlug), p.RankSlug, prefUnit,
 			strings.TrimSpace(p.FormationPlacementPref), p.CommandShipAuxCap,
-			auxUnit, strings.TrimSpace(p.PortraitAssetKey),
+			auxUnit, strings.TrimSpace(p.PortraitAssetKey), portraitFramingStr,
 			strings.TrimSpace(p.BackgroundAssetKey), strings.TrimSpace(p.CardFrameColor), strings.TrimSpace(p.CardRailColor),
 			strings.TrimSpace(p.CommsPackKey), p.IsStarter, p.IsEnabled, p.PilotID).Scan(&pilotID)
 	} else {
@@ -718,14 +731,14 @@ func upsertPilotWithKitInTx(tx *sql.Tx, p *models.PilotProfile) (int, error) {
 				slug, lore_character_group, name, callsign, bio, faction_slug,
 				rank_slug, preferred_unit_class, formation_placement_pref,
 				command_ship_aux_cap, command_ship_aux_unit_class,
-				portrait_asset_key, background_asset_key, card_frame_color, card_rail_color,
+				portrait_asset_key, portrait_framing_json, background_asset_key, card_frame_color, card_rail_color,
 				comms_pack_key, is_starter, is_enabled, updated_at
-			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,NOW())
+			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb,$14,$15,$16,$17,$18,$19,NOW())
 			RETURNING pilot_id
 		`, p.Slug, strings.TrimSpace(p.LoreCharacterGroup), p.Name, strings.TrimSpace(p.Callsign), p.Bio,
 			strings.TrimSpace(p.FactionSlug), p.RankSlug, prefUnit,
 			strings.TrimSpace(p.FormationPlacementPref), p.CommandShipAuxCap,
-			auxUnit, strings.TrimSpace(p.PortraitAssetKey),
+			auxUnit, strings.TrimSpace(p.PortraitAssetKey), portraitFramingStr,
 			strings.TrimSpace(p.BackgroundAssetKey), strings.TrimSpace(p.CardFrameColor), strings.TrimSpace(p.CardRailColor),
 			strings.TrimSpace(p.CommsPackKey), p.IsStarter, p.IsEnabled).Scan(&pilotID)
 	}

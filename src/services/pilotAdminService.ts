@@ -1,6 +1,7 @@
 // src/services/pilotAdminService.ts
 import { getApiBaseUrl } from '../config';
 import { getAuthHeaders } from './walletService';
+import type { SpriteFraming } from './campaignService';
 import type { LoreNation, SPAUnitConfig } from './spaService';
 
 export type PilotBrainLayer = 'base_loop' | 'formation' | 'targeting' | 'tactical' | 'macro';
@@ -132,6 +133,7 @@ export interface PilotProfile {
   commandShipAuxCap: number;
   commandShipAuxUnitClass: string;
   portraitAssetKey: string;
+  portraitFraming?: Partial<SpriteFraming>;
   backgroundAssetKey?: string;
   cardFrameColor?: string;
   cardRailColor?: string;

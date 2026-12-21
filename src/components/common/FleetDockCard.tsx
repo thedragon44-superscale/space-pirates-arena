@@ -21,6 +21,11 @@ import {
   BATTALION_2_SQUAD_IDS,
   SQUAD_COLORS,
 } from '../../utils/groupingColors';
+import {
+  buildSpriteTransformStyle,
+  defaultSpriteFraming,
+  mergeSpriteFraming,
+} from '../campaign/factionStyles';
 import { resolveNarrativeMediaUrl } from '../../utils/mediaUrl';
 import { formatUnitClassName, getUnitSpriteUrl } from '../../utils/unitFormatting';
 import {
@@ -1014,6 +1019,12 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
                                       <img
                                         src={portraitUrl}
                                         alt={pilot.name}
+                                        style={buildSpriteTransformStyle(
+                                          mergeSpriteFraming(
+                                            defaultSpriteFraming(false),
+                                            pilot.portraitFraming
+                                          )
+                                        )}
                                         className="absolute inset-0 w-full h-full object-contain object-bottom pt-2 pointer-events-none drop-shadow-[0_2px_6px_rgba(0,0,0,0.8)]"
                                         draggable={false}
                                       />

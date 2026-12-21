@@ -17,6 +17,7 @@ import {
   RefreshCw,
   RotateCcw,
   Save,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
   Users,
@@ -25,9 +26,14 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Slider } from '@/components/ui/slider';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import type { LoreNation } from '../../services/spaService';
+import {
+  defaultSpriteFraming,
+  mergeSpriteFraming,
+} from '../campaign/factionStyles';
 import { ColorSwatchPicker } from '../common/color/ColorSwatchPicker';
 import { PilotCcgCard } from '../common/PilotCcgCard';
 import { RANK_SYMBOL_OPTIONS, RankSymbolIcon } from '../common/RankSymbolIcon';
@@ -244,6 +250,7 @@ function emptyPilot(defaultRankSlug = 'ensign'): PilotProfile {
     commandShipAuxCap: 0,
     commandShipAuxUnitClass: '',
     portraitAssetKey: '',
+    portraitFraming: defaultSpriteFraming(false),
     backgroundAssetKey: '',
     cardFrameColor: '',
     cardRailColor: '',
@@ -491,6 +498,14 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
   const selectedFaction = factionsByKey.get(pilotDraft.factionSlug);
   const selectedRankOrder = selectedRank?.rankOrder ?? 1;
   const canConfigureAux = Boolean(selectedRank?.canPilotCommandShip);
+  const activePortraitFraming = useMemo(
+    () => mergeSpriteFraming(defaultSpriteFraming(false), pilotDraft.portraitFraming),
+    [pilotDraft.portraitFraming]
+  );
+  const isCustomPortraitFraming =
+    Math.abs(activePortraitFraming.scale - 1) > 0.001 ||
+    Math.round(activePortraitFraming.offsetX) !== 0 ||
+    Math.round(activePortraitFraming.offsetY) !== 0;
 
   // Tier-gated catalog filters (strictly minRankOrder <= selectedPilotRank.rankOrder)
   const legalDoctrines = useMemo(
@@ -605,7 +620,17 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
     setBusy(true);
     setStatusMsg(null);
     try {
-      const res = await saveAdminPilot(pilotDraft);
+      const framing = mergeSpriteFraming(defaultSpriteFraming(false), pilotDraft.portraitFraming);
+      const payload: PilotProfile = {
+        ...pilotDraft,
+        portraitFraming: {
+          scale: Number(framing.scale.toFixed(2)),
+          offsetX: Math.round(framing.offsetX),
+          offsetY: Math.round(framing.offsetY),
+          flipX: false,
+        },
+      };
+      const res = await saveAdminPilot(payload);
       applyCatalogUpdate(res.catalog);
       const saved = res.catalog.pilots.find((p) => p.pilotId === res.pilotId);
       if (saved) setPilotDraft(saved);
@@ -1133,6 +1158,123 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                           }
                           onError={(msg) => setStatusMsg({ kind: 'err', text: msg })}
                         />
+                      </div>
+
+                      {/* Pilot Portrait Framing Controls (Zoom + X/Y Offset) */}
+                      <div className="rounded-md border border-slate-800 bg-slate-950/75 p-3.5 flex flex-col gap-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-300">
+                            <SlidersHorizontal className="size-3.5" />
+                            Portrait Framing (Card Zoom &amp; Offset)
+                          </div>
+                          {isCustomPortraitFraming && (
+                            <Button
+                              type="button"
+                              size="xs"
+                              variant="outline"
+                              disabled={busy}
+                              onClick={() =>
+                                setPilotDraft((prev) => ({
+                                  ...prev,
+                                  portraitFraming: defaultSpriteFraming(false),
+                                }))
+                              }
+                              className="h-6 px-2 text-[10px] font-mono border-slate-700 bg-slate-900/70 text-slate-300 hover:border-slate-500 cursor-pointer"
+                            >
+                              <RotateCcw className="size-3 mr-1" />
+                              Reset
+                            </Button>
+                          )}
+                        </div>
+
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                          <div className="flex flex-col gap-1.5">
+                            <div className="flex justify-between text-[11px] font-mono text-slate-300">
+                              <span>Scale (Zoom)</span>
+                              <span className="text-emerald-300 tabular-nums">
+                                {activePortraitFraming.scale.toFixed(2)}x
+                              </span>
+                            </div>
+                            <Slider
+                              min={50}
+                              max={300}
+                              step={5}
+                              disabled={busy}
+                              value={[Math.round(activePortraitFraming.scale * 100)]}
+                              onValueChange={(val) => {
+                                const n = Array.isArray(val) ? val[0] : val;
+                                setPilotDraft((prev) => {
+                                  const cur = mergeSpriteFraming(
+                                    defaultSpriteFraming(false),
+                                    prev.portraitFraming
+                                  );
+                                  return {
+                                    ...prev,
+                                    portraitFraming: { ...cur, scale: n / 100, flipX: false },
+                                  };
+                                });
+                              }}
+                            />
+                          </div>
+
+                          <div className="flex flex-col gap-1.5">
+                            <div className="flex justify-between text-[11px] font-mono text-slate-300">
+                              <span>X Offset</span>
+                              <span className="text-emerald-300 tabular-nums">
+                                {Math.round(activePortraitFraming.offsetX)}%
+                              </span>
+                            </div>
+                            <Slider
+                              min={-100}
+                              max={100}
+                              step={1}
+                              disabled={busy}
+                              value={[Math.round(activePortraitFraming.offsetX)]}
+                              onValueChange={(val) => {
+                                const n = Array.isArray(val) ? val[0] : val;
+                                setPilotDraft((prev) => {
+                                  const cur = mergeSpriteFraming(
+                                    defaultSpriteFraming(false),
+                                    prev.portraitFraming
+                                  );
+                                  return {
+                                    ...prev,
+                                    portraitFraming: { ...cur, offsetX: n, flipX: false },
+                                  };
+                                });
+                              }}
+                            />
+                          </div>
+
+                          <div className="flex flex-col gap-1.5">
+                            <div className="flex justify-between text-[11px] font-mono text-slate-300">
+                              <span>Y Offset</span>
+                              <span className="text-emerald-300 tabular-nums">
+                                {Math.round(activePortraitFraming.offsetY)}%
+                              </span>
+                            </div>
+                            <Slider
+                              min={-100}
+                              max={100}
+                              step={1}
+                              disabled={busy}
+                              value={[Math.round(activePortraitFraming.offsetY)]}
+                              onValueChange={(val) => {
+                                const n = Array.isArray(val) ? val[0] : val;
+                                setPilotDraft((prev) => {
+                                  const cur = mergeSpriteFraming(
+                                    defaultSpriteFraming(false),
+                                    prev.portraitFraming
+                                  );
+                                  return {
+                                    ...prev,
+                                    portraitFraming: { ...cur, offsetY: n, flipX: false },
+                                  };
+                                });
+                              }}
+                            />
+                          </div>
+                        </div>
                       </div>
 
                       {/* Color Creator Controls (Optional Per-Pilot Overrides) */}

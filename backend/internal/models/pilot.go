@@ -1,6 +1,9 @@
 package models
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
 
 // PilotRank mirrors public.spa_pilot_ranks (100% DB-driven rank hierarchy & caps).
 type PilotRank struct {
@@ -100,8 +103,9 @@ type PilotProfile struct {
 	FormationPlacementPref  string    `json:"formationPlacementPref"`
 	CommandShipAuxCap       int16     `json:"commandShipAuxCap"`
 	CommandShipAuxUnitClass string    `json:"commandShipAuxUnitClass"`
-	PortraitAssetKey        string    `json:"portraitAssetKey"`
-	BackgroundAssetKey      string    `json:"backgroundAssetKey"`
+	PortraitAssetKey        string          `json:"portraitAssetKey"`
+	PortraitFraming         json.RawMessage `json:"portraitFraming,omitempty"`
+	BackgroundAssetKey      string          `json:"backgroundAssetKey"`
 	CardFrameColor          string    `json:"cardFrameColor"`
 	CardRailColor           string    `json:"cardRailColor"`
 	CommsPackKey            string    `json:"commsPackKey"`
@@ -194,6 +198,9 @@ func ClonePilotCatalogSnapshot(src PilotCatalogSnapshot) PilotCatalogSnapshot {
 	}
 	for k, v := range src.PilotsByID {
 		cp := v
+		if len(v.PortraitFraming) > 0 {
+			cp.PortraitFraming = append(json.RawMessage(nil), v.PortraitFraming...)
+		}
 		cp.DoctrineIDs = append([]int(nil), v.DoctrineIDs...)
 		cp.SkillIDs = append([]int(nil), v.SkillIDs...)
 		cp.PerkIDs = append([]int(nil), v.PerkIDs...)

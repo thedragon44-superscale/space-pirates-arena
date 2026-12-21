@@ -21,6 +21,11 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
+import {
+  buildSpriteTransformStyle,
+  defaultSpriteFraming,
+  mergeSpriteFraming,
+} from '../campaign/factionStyles';
 import { RankSymbolIcon } from './RankSymbolIcon';
 
 export interface PilotRankVisualTheme {
@@ -234,6 +239,10 @@ export const PilotCcgCard: React.FC<PilotCcgCardProps> = ({
   const [factionIconBroken, setFactionIconBroken] = useState(false);
 
   const portraitUrl = resolveNarrativeMediaUrl(pilot.portraitAssetKey);
+  const portraitFraming = useMemo(
+    () => mergeSpriteFraming(defaultSpriteFraming(false), pilot.portraitFraming),
+    [pilot.portraitFraming]
+  );
   const backgroundUrl = resolveNarrativeMediaUrl(pilot.backgroundAssetKey);
   const factionSymbolUrl = resolveNarrativeMediaUrl(faction?.symbolAssetKey);
 
@@ -398,6 +407,7 @@ export const PilotCcgCard: React.FC<PilotCcgCardProps> = ({
                 src={portraitUrl}
                 alt={pilot.name}
                 onError={() => setPortraitBroken(true)}
+                style={buildSpriteTransformStyle(portraitFraming)}
                 className="absolute inset-x-0 bottom-0 top-[11%] w-full h-[89%] object-contain object-bottom drop-shadow-[0_6px_16px_rgba(0,0,0,0.82)] pointer-events-none"
                 draggable={false}
               />
