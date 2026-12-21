@@ -2,7 +2,7 @@
 // 4-Zone 2:3 Tactical Bulkhead Pilot CCG Card (Barracks, Collection, Pack, Evolution, Admin).
 // Strictly Chassis-vs-Brain split: NEVER displays ship hull stats (HP, Shields, Speed, Weapons, Fleet Cap).
 // 100% DB-driven colors, rank SVG symbols, faction insignia, portrait sprites & card backdrops.
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   type CatalogDoctrine,
   type CatalogPerk,
@@ -192,6 +192,116 @@ function formatPerkEffect(
 ): string {
   return formatPerkModifierSummary(perk, unitModifierRegistryMap, 2);
 }
+
+interface AutoFitPilotNameProps {
+  text: string;
+  compact: boolean;
+  hasCallsign: boolean;
+  textShadow: string;
+}
+
+const AutoFitPilotName: React.FC<AutoFitPilotNameProps> = ({
+  text,
+  compact,
+  hasCallsign,
+  textShadow,
+}) => {
+  const maxPx = compact ? 10.5 : 12.5;
+  const minSingleLinePx = compact ? 7.5 : 8.5;
+  const maxWrapPx = compact ? (hasCallsign ? 7.5 : 8.5) : hasCallsign ? 9 : 10;
+  const minWrapPx = compact ? 6 : 6.8;
+
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const measureRef = useRef<HTMLSpanElement | null>(null);
+  const [fit, setFit] = useState<{ fontSize: number; wrapped: boolean }>({
+    fontSize: maxPx,
+    wrapped: false,
+  });
+
+  useLayoutEffect(() => {
+    const compute = () => {
+      const container = containerRef.current;
+      const measure = measureRef.current;
+      if (!container || !measure) return;
+      const availW = container.clientWidth;
+      const naturalW = measure.scrollWidth;
+      if (availW <= 0 || naturalW <= 0) return;
+
+      if (naturalW <= availW) {
+        setFit((prev) =>
+          prev.fontSize === maxPx && !prev.wrapped ? prev : { fontSize: maxPx, wrapped: false }
+        );
+        return;
+      }
+
+      const singleScaled = Math.floor(((maxPx * availW) / naturalW) * 0.97 * 10) / 10;
+      if (singleScaled >= minSingleLinePx) {
+        setFit((prev) =>
+          prev.fontSize === singleScaled && !prev.wrapped
+            ? prev
+            : { fontSize: singleScaled, wrapped: false }
+        );
+        return;
+      }
+
+      // Too long for one line at minSingleLinePx: wrap cleanly to next line and shrink as needed
+      const twoLineBudget = availW * 1.85;
+      const twoLineScaled = Math.floor(((maxPx * twoLineBudget) / naturalW) * 0.97 * 10) / 10;
+      const wrapPx = Math.max(minWrapPx, Math.min(maxWrapPx, twoLineScaled));
+      setFit((prev) =>
+        prev.fontSize === wrapPx && prev.wrapped ? prev : { fontSize: wrapPx, wrapped: true }
+      );
+    };
+
+    compute();
+
+    const container = containerRef.current;
+    let ro: ResizeObserver | null = null;
+    if (container && typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(compute);
+      ro.observe(container);
+    }
+
+    let cancelled = false;
+    if (typeof document !== 'undefined' && document.fonts?.ready) {
+      void document.fonts.ready.then(() => {
+        if (!cancelled) compute();
+      });
+    }
+
+    return () => {
+      cancelled = true;
+      ro?.disconnect();
+    };
+  }, [text, compact, hasCallsign, maxPx, minSingleLinePx, maxWrapPx, minWrapPx]);
+
+  return (
+    <div ref={containerRef} className="relative w-full min-w-0">
+      {/* Invisible single-line ruler at maxPx to measure exact text width without altering card layout */}
+      <span
+        ref={measureRef}
+        aria-hidden="true"
+        className="pointer-events-none invisible absolute left-0 top-0 whitespace-nowrap font-display font-extrabold uppercase tracking-wide"
+        style={{ fontSize: `${maxPx}px` }}
+      >
+        {text}
+      </span>
+      <div
+        className={cn(
+          'font-display font-extrabold uppercase tracking-wide',
+          fit.wrapped ? 'whitespace-normal break-words leading-[1.06]' : 'whitespace-nowrap leading-tight'
+        )}
+        style={{
+          fontSize: `${fit.fontSize}px`,
+          color: '#f8fafc',
+          textShadow,
+        }}
+      >
+        {text}
+      </div>
+    </div>
+  );
+};
 
 export interface PilotCcgCardProps {
   pilot: PilotProfile;
@@ -488,20 +598,17 @@ export const PilotCcgCard: React.FC<PilotCcgCardProps> = ({
               }}
             >
               <div className="h-full flex flex-col justify-center min-w-0 py-0.5">
-                <div
-                  className={cn(
-                    'font-display font-extrabold uppercase tracking-wide truncate leading-tight',
-                    compact ? 'text-[10.5px]' : 'text-[12.5px]'
-                  )}
-                  style={{ color: '#f8fafc', textShadow: `0 1px 6px ${hexToRgba(framePrimary, 0.45)}` }}
-                >
-                  {pilot.name || 'Unnamed Pilot'}
-                </div>
+                <AutoFitPilotName
+                  text={pilot.name || 'Unnamed Pilot'}
+                  compact={compact}
+                  hasCallsign={Boolean(pilot.callsign)}
+                  textShadow={`0 1px 6px ${hexToRgba(framePrimary, 0.45)}`}
+                />
                 {pilot.callsign && (
                   <div
                     className={cn(
                       'font-mono uppercase tracking-[0.14em] truncate leading-tight mt-[1px]',
-                      compact ? 'text-[7.5px]' : 'text-[8.5px]'
+                      compact ? 'text-[7px]' : 'text-[8px]'
                     )}
                     style={{ color: framePrimary }}
                   >

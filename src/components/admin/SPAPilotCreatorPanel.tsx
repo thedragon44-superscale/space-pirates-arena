@@ -332,6 +332,38 @@ function formatEnumLabel(val: string): string {
     .replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
+function isDoctrineEligibleForRank(d: CatalogDoctrine, rank?: PilotRank): boolean {
+  if (!d.isEnabled || !rank) return false;
+  // Exclude degraded non-base_loop officer fallbacks (internal runtime fallbacks when an officer dies)
+  if (d.isEnsignDefault && d.brainLayer !== 'base_loop') return false;
+  if (d.minRankOrder > rank.rankOrder) return false;
+  return d.brainLayer === 'base_loop' || d.brainLayer === rank.brainLayer;
+}
+
+function isSkillEligibleForRank(s: CatalogSkill, rank?: PilotRank): boolean {
+  if (!s.isEnabled || !rank) return false;
+  if (s.minRankOrder === rank.rankOrder) return true;
+  // Allow Admiral-tier command ship ranks (e.g. Grand Admiral) to equip Admiral auxiliary deployment skills
+  if (rank.canPilotCommandShip && s.scopeType === 'command_auxiliaries' && s.minRankOrder <= rank.rankOrder) {
+    return true;
+  }
+  return false;
+}
+
+function isPerkEligibleForRank(p: CatalogPerk, rank?: PilotRank): boolean {
+  if (!p.isEnabled || !rank) return false;
+  if (p.minRankOrder > rank.rankOrder) return false;
+  if (p.scopeType === 'command_auxiliaries' && !rank.canPilotCommandShip) return false;
+  if (p.perkCategory === 'class_affinity') {
+    return true;
+  }
+  if (p.perkCategory === 'chain_of_command') {
+    return rank.isAdmiralTier;
+  }
+  // squad_aura, personal_passive, fleet_perk: exact rank tier match
+  return p.minRankOrder === rank.rankOrder;
+}
+
 const fieldLabelCls = 'block text-xs font-medium text-slate-200 mb-1.5';
 const inputCls =
   'h-9 w-full rounded-md bg-slate-950/90 border border-slate-700/90 px-3 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-amber-400 focus:ring-1 focus:ring-amber-400/40';
@@ -507,18 +539,47 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
     Math.round(activePortraitFraming.offsetX) !== 0 ||
     Math.round(activePortraitFraming.offsetY) !== 0;
 
-  // Tier-gated catalog filters (strictly minRankOrder <= selectedPilotRank.rankOrder)
+  // Rank-scoped catalog filters:
+  //   - Doctrines: pilot's active brain layer + base_loop (excluding degraded officer fallbacks)
+  //   - Skills: exact rank tier (+ Admiral-tier command_auxiliaries skills)
+  //   - Perks: universal class affinities + exact rank tier officer auras/passives (+ Admiral-tier CoC)
   const legalDoctrines = useMemo(
-    () => (catalog?.doctrines ?? []).filter((d) => d.isEnabled && d.minRankOrder <= selectedRankOrder),
-    [catalog, selectedRankOrder]
+    () => (catalog?.doctrines ?? []).filter((d) => isDoctrineEligibleForRank(d, selectedRank)),
+    [catalog, selectedRank]
   );
   const legalSkills = useMemo(
-    () => (catalog?.skills ?? []).filter((s) => s.isEnabled && s.minRankOrder <= selectedRankOrder),
-    [catalog, selectedRankOrder]
+    () => (catalog?.skills ?? []).filter((s) => isSkillEligibleForRank(s, selectedRank)),
+    [catalog, selectedRank]
   );
   const legalPerks = useMemo(
-    () => (catalog?.perks ?? []).filter((p) => p.isEnabled && p.minRankOrder <= selectedRankOrder),
-    [catalog, selectedRankOrder]
+    () => (catalog?.perks ?? []).filter((p) => isPerkEligibleForRank(p, selectedRank)),
+    [catalog, selectedRank]
+  );
+
+  const legalDoctrineIdSet = useMemo(
+    () => new Set(legalDoctrines.map((d) => d.doctrineId)),
+    [legalDoctrines]
+  );
+  const legalSkillIdSet = useMemo(
+    () => new Set(legalSkills.map((s) => s.skillId)),
+    [legalSkills]
+  );
+  const legalPerkIdSet = useMemo(
+    () => new Set(legalPerks.map((p) => p.perkId)),
+    [legalPerks]
+  );
+
+  const equippedLegalDoctrineCount = useMemo(
+    () => pilotDraft.doctrineIds.filter((id) => legalDoctrineIdSet.has(id)).length,
+    [pilotDraft.doctrineIds, legalDoctrineIdSet]
+  );
+  const equippedLegalSkillCount = useMemo(
+    () => pilotDraft.skillIds.filter((id) => legalSkillIdSet.has(id)).length,
+    [pilotDraft.skillIds, legalSkillIdSet]
+  );
+  const equippedLegalPerkCount = useMemo(
+    () => pilotDraft.perkIds.filter((id) => legalPerkIdSet.has(id)).length,
+    [pilotDraft.perkIds, legalPerkIdSet]
   );
 
   // Filtered pilots list
@@ -581,18 +642,23 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
 
   const handleRankChange = (nextRankSlug: string) => {
     const nextRank = ranksBySlug.get(nextRankSlug);
-    const nextOrder = nextRank?.rankOrder ?? 1;
     const allowAux = Boolean(nextRank?.canPilotCommandShip);
 
-    // Prune any equipped kit items whose minRankOrder exceeds the newly selected rank
+    // Prune any equipped kit items ineligible for the newly selected rank
     const legalDocIds = new Set(
-      (catalog?.doctrines ?? []).filter((d) => d.minRankOrder <= nextOrder).map((d) => d.doctrineId)
+      (catalog?.doctrines ?? [])
+        .filter((d) => isDoctrineEligibleForRank(d, nextRank))
+        .map((d) => d.doctrineId)
     );
     const legalSkillIds = new Set(
-      (catalog?.skills ?? []).filter((s) => s.minRankOrder <= nextOrder).map((s) => s.skillId)
+      (catalog?.skills ?? [])
+        .filter((s) => isSkillEligibleForRank(s, nextRank))
+        .map((s) => s.skillId)
     );
     const legalPerkIds = new Set(
-      (catalog?.perks ?? []).filter((p) => p.minRankOrder <= nextOrder).map((p) => p.perkId)
+      (catalog?.perks ?? [])
+        .filter((p) => isPerkEligibleForRank(p, nextRank))
+        .map((p) => p.perkId)
     );
 
     setPilotDraft((prev) => ({
@@ -623,6 +689,9 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
       const framing = mergeSpriteFraming(defaultSpriteFraming(false), pilotDraft.portraitFraming);
       const payload: PilotProfile = {
         ...pilotDraft,
+        doctrineIds: pilotDraft.doctrineIds.filter((id) => legalDoctrineIdSet.has(id)),
+        skillIds: pilotDraft.skillIds.filter((id) => legalSkillIdSet.has(id)),
+        perkIds: pilotDraft.perkIds.filter((id) => legalPerkIdSet.has(id)),
         portraitFraming: {
           scale: Number(framing.scale.toFixed(2)),
           offsetX: Math.round(framing.offsetX),
@@ -1679,20 +1748,24 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                   </div>
                 </CollapsibleSectionCard>
 
-                {/* SECTION 5 (Collapsible): Tier-Gated AI Doctrines */}
+                {/* SECTION 5 (Collapsible): Rank-Eligible AI Doctrines */}
                 <CollapsibleSectionCard
                   title="AI Doctrines"
                   titleClassName="text-amber-300"
-                  subtitle={`Tier-gated · Rank Order ≤ ${selectedRankOrder}`}
+                  subtitle={
+                    selectedRank && selectedRank.brainLayer !== 'base_loop'
+                      ? `${selectedRank.displayName} · ${formatEnumLabel(selectedRank.brainLayer)} + Base Loop`
+                      : `${selectedRank?.displayName ?? 'Rank'} · Base Loop`
+                  }
                   open={openCards.doctrines}
                   onToggle={() => toggleCard('doctrines')}
                   summary={
                     <>
                       <Badge variant="outline" className="text-[11px] font-mono border-slate-700 text-slate-300">
-                        R ≤ {selectedRankOrder} ({legalDoctrines.length})
+                        {selectedRank?.abbreviation ?? `R${selectedRankOrder}`} ({legalDoctrines.length})
                       </Badge>
                       <Badge variant="outline" className="text-[11px] border-emerald-500/40 text-emerald-300">
-                        {pilotDraft.doctrineIds.length} equipped
+                        {equippedLegalDoctrineCount} equipped
                       </Badge>
                     </>
                   }
@@ -1727,23 +1800,28 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                         </button>
                       );
                     })}
+                    {legalDoctrines.length === 0 && (
+                      <div className="col-span-full text-xs text-slate-400 py-3">
+                        No enabled doctrines configured for {selectedRank?.displayName ?? 'this rank'}.
+                      </div>
+                    )}
                   </div>
                 </CollapsibleSectionCard>
 
-                {/* SECTION 6 (Collapsible): Tier-Gated Combat Skills */}
+                {/* SECTION 6 (Collapsible): Rank-Eligible Combat Skills */}
                 <CollapsibleSectionCard
                   title="Combat Skills"
                   titleClassName="text-cyan-300"
-                  subtitle="Max 4 active in 60Hz"
+                  subtitle={`${selectedRank?.displayName ?? `Rank ${selectedRankOrder}`} tier · Max 4 active in 60Hz`}
                   open={openCards.skills}
                   onToggle={() => toggleCard('skills')}
                   summary={
                     <>
                       <Badge variant="outline" className="text-[11px] font-mono border-slate-700 text-slate-300">
-                        R ≤ {selectedRankOrder} ({legalSkills.length})
+                        {selectedRank?.abbreviation ?? `R${selectedRankOrder}`} ({legalSkills.length})
                       </Badge>
                       <Badge variant="outline" className="text-[11px] border-cyan-500/40 text-cyan-300">
-                        {pilotDraft.skillIds.length} equipped
+                        {equippedLegalSkillCount} equipped
                       </Badge>
                     </>
                   }
@@ -1780,23 +1858,28 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                         </button>
                       );
                     })}
+                    {legalSkills.length === 0 && (
+                      <div className="col-span-full text-xs text-slate-400 py-3">
+                        No enabled combat skills configured for {selectedRank?.displayName ?? 'this rank'}.
+                      </div>
+                    )}
                   </div>
                 </CollapsibleSectionCard>
 
-                {/* SECTION 7 (Collapsible): Tier-Gated Passives, Auras & Chain Perks */}
+                {/* SECTION 7 (Collapsible): Rank-Eligible Passives, Auras & Chain Perks */}
                 <CollapsibleSectionCard
                   title="Passives, Auras & Chain Perks"
                   titleClassName="text-purple-300"
-                  subtitle={`Tier-gated · Rank Order ≤ ${selectedRankOrder}`}
+                  subtitle={`${selectedRank?.displayName ?? `Rank ${selectedRankOrder}`} tier + Class Affinities`}
                   open={openCards.perks}
                   onToggle={() => toggleCard('perks')}
                   summary={
                     <>
                       <Badge variant="outline" className="text-[11px] font-mono border-slate-700 text-slate-300">
-                        R ≤ {selectedRankOrder} ({legalPerks.length})
+                        {selectedRank?.abbreviation ?? `R${selectedRankOrder}`} ({legalPerks.length})
                       </Badge>
                       <Badge variant="outline" className="text-[11px] border-purple-500/40 text-purple-300">
-                        {pilotDraft.perkIds.length} equipped
+                        {equippedLegalPerkCount} equipped
                       </Badge>
                     </>
                   }
@@ -1832,6 +1915,11 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                         </button>
                       );
                     })}
+                    {legalPerks.length === 0 && (
+                      <div className="col-span-full text-xs text-slate-400 py-3">
+                        No enabled perks configured for {selectedRank?.displayName ?? 'this rank'}.
+                      </div>
+                    )}
                   </div>
                 </CollapsibleSectionCard>
               </div>
