@@ -1,8 +1,16 @@
 // src/components/mapBuilder/blueprints/ComponentsModal.tsx
 import React, { useId, useMemo } from 'react';
-import { Plus, Trash2 } from 'lucide-react';
-import { ClusterSlotTier, EnvComponentKind, EnvComponentSpec } from '../../../services/envService';
+import { AlertTriangle, Plus, Trash2 } from 'lucide-react';
+import {
+  ClusterSlotTier,
+  ENV_OBJECT_TYPE_META,
+  EnvComponentKind,
+  EnvComponentSpec,
+  EnvObjectType,
+} from '../../../services/envService';
 import { SPAResource } from '../../../services/spaService';
+import { resolveNarrativeMediaUrl } from '../../../utils/mediaUrl';
+import { formatUnitClassName } from '../../../utils/unitFormatting';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -36,6 +44,7 @@ export interface ComponentsModalProps {
   boundsRef: React.RefObject<HTMLElement | null>;
   zIndex: number;
   onFocus: () => void;
+  objectType?: EnvObjectType;
   components: EnvComponentSpec[];
   selectedIndex: number | null;
   placementKind: EnvComponentKind;
@@ -53,6 +62,7 @@ export const ComponentsModal: React.FC<ComponentsModalProps> = ({
   boundsRef,
   zIndex,
   onFocus,
+  objectType,
   components,
   selectedIndex,
   placementKind,
@@ -66,20 +76,33 @@ export const ComponentsModal: React.FC<ComponentsModalProps> = ({
   const resourceSlotId = useId();
 
   const resourceList = useMemo(
-    () => Object.values(resources).sort((a, b) => a.enumCode - b.enumCode),
+    () =>
+      Object.values(resources).sort(
+        (a, b) => (a.tierRank || 1) - (b.tierRank || 1) || a.enumCode - b.enumCode
+      ),
     [resources]
   );
 
   const pinnedResourceOptions = useMemo<MapBuilderSelectItem[]>(
     () => [
       { value: ROLL_TIER_SENTINEL, label: 'Roll Tier' },
-      ...resourceList.map((r) => ({
-        value: r.resourceKey,
-        label: r.displayName,
-        dotColor: r.colorHex,
-      })),
+      ...resourceList.map((r) => {
+        const archetypeAllowed =
+          !objectType ||
+          !r.allowedObjectTypes ||
+          r.allowedObjectTypes.length === 0 ||
+          r.allowedObjectTypes.includes(objectType);
+        return {
+          value: r.resourceKey,
+          label: r.displayName,
+          dotColor: r.colorHex,
+          badge: archetypeAllowed ? undefined : 'UNLISTED',
+          badgeColor: archetypeAllowed ? undefined : '#f59e0b',
+          meta: formatUnitClassName(r.harvesterUnitClass),
+        };
+      }),
     ],
-    [resourceList]
+    [resourceList, objectType]
   );
 
   const selected = selectedIndex !== null ? components[selectedIndex] ?? null : null;
@@ -432,35 +455,84 @@ export const ComponentsModal: React.FC<ComponentsModalProps> = ({
 
               {/* Resource Node Settings */}
               {selected.is_node && (
-                <div className="grid grid-cols-2 gap-2">
-                  <div className="flex flex-col gap-1">
-                    <Label className="text-[10px] font-mono text-[var(--spa-text-muted)]">Slot Tier</Label>
-                    <MapBuilderSelect
-                      value={selected.slot_tier || 'any'}
-                      options={SLOT_TIER_OPTIONS}
-                      onValueChange={(val) => onPatchComponent({ slot_tier: val as ClusterSlotTier })}
-                      ariaLabel="Resource Slot Tier"
-                      title="Resource slot tier"
-                      triggerClassName="border-[var(--spa-amber)]/40"
-                    />
+                <div className="flex flex-col gap-2">
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="flex flex-col gap-1">
+                      <Label className="text-[10px] font-mono text-[var(--spa-text-muted)]">Slot Tier</Label>
+                      <MapBuilderSelect
+                        value={selected.slot_tier || 'any'}
+                        options={SLOT_TIER_OPTIONS}
+                        onValueChange={(val) => onPatchComponent({ slot_tier: val as ClusterSlotTier })}
+                        ariaLabel="Resource Slot Tier"
+                        title="Resource slot tier"
+                        triggerClassName="border-[var(--spa-amber)]/40"
+                      />
+                    </div>
+
+                    <div className="flex flex-col gap-1">
+                      <Label className="text-[10px] font-mono text-[var(--spa-text-muted)]">Pinned Resource</Label>
+                      <MapBuilderSelect
+                        value={selected.pinned_resource || ROLL_TIER_SENTINEL}
+                        options={pinnedResourceOptions}
+                        onValueChange={(val) =>
+                          onPatchComponent({
+                            pinned_resource: val === ROLL_TIER_SENTINEL ? null : val,
+                          })
+                        }
+                        ariaLabel="Pinned Resource Override"
+                        title="Pinned resource override"
+                        align="end"
+                        triggerClassName="border-[var(--spa-emerald)]/40"
+                      />
+                    </div>
                   </div>
 
-                  <div className="flex flex-col gap-1">
-                    <Label className="text-[10px] font-mono text-[var(--spa-text-muted)]">Pinned Resource</Label>
-                    <MapBuilderSelect
-                      value={selected.pinned_resource || ROLL_TIER_SENTINEL}
-                      options={pinnedResourceOptions}
-                      onValueChange={(val) =>
-                        onPatchComponent({
-                          pinned_resource: val === ROLL_TIER_SENTINEL ? null : val,
-                        })
-                      }
-                      ariaLabel="Pinned Resource Override"
-                      title="Pinned resource override"
-                      align="end"
-                      triggerClassName="border-[var(--spa-emerald)]/40"
-                    />
-                  </div>
+                  {selected.pinned_resource && resources[selected.pinned_resource] && (() => {
+                    const pinnedRes = resources[selected.pinned_resource];
+                    const iconUrl = resolveNarrativeMediaUrl(pinnedRes.imageAssetKey);
+                    const archetypeAllowed =
+                      !objectType ||
+                      !pinnedRes.allowedObjectTypes ||
+                      pinnedRes.allowedObjectTypes.length === 0 ||
+                      pinnedRes.allowedObjectTypes.includes(objectType);
+                    return (
+                      <div className="flex flex-col gap-1.5">
+                        <div className="flex items-center gap-2 px-2 py-1.5 bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] text-[10px] font-mono">
+                          {iconUrl ? (
+                            <img
+                              src={iconUrl}
+                              alt={pinnedRes.displayName}
+                              className="size-5 object-contain shrink-0"
+                            />
+                          ) : (
+                            <span
+                              className="size-2.5 shrink-0"
+                              style={{ backgroundColor: pinnedRes.colorHex }}
+                            />
+                          )}
+                          <span className="font-semibold text-[var(--spa-text-primary)] truncate">
+                            {pinnedRes.displayName}
+                          </span>
+                          <span className="text-emerald-300 shrink-0">
+                            ${pinnedRes.dollarValuePerUnit}/u
+                          </span>
+                          <span className="text-[var(--spa-text-muted)] truncate ml-auto">
+                            {formatUnitClassName(pinnedRes.harvesterUnitClass)}
+                          </span>
+                        </div>
+
+                        {!archetypeAllowed && objectType && (
+                          <div className="flex items-start gap-1.5 px-2 py-1.5 bg-amber-950/40 border border-amber-400/45 text-[10px] font-mono text-amber-200 leading-snug">
+                            <AlertTriangle className="size-3.5 text-amber-400 shrink-0 mt-0.5" />
+                            <span>
+                              <strong>{ENV_OBJECT_TYPE_META[objectType]?.label || objectType}</strong> is not enabled in{' '}
+                              <strong>{pinnedRes.displayName}</strong>&apos;s Allowed Celestial Archetypes (Admin → Resources). Enable it there so matches spawn this resource here.
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
               )}
             </>

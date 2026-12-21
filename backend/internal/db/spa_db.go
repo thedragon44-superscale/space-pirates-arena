@@ -147,12 +147,13 @@ func LoadSPAConfigCache() error {
 		SELECT
 			resource_key, enum_code, display_name, tier,
 			tier_rank, dollar_value_per_unit, COALESCE(array_to_json(allowed_object_types), '[]'::json),
-			harvester_unit_class, yield_per_sec, max_cargo_value, spawn_weight, color_hex
+			harvester_unit_class, yield_per_sec, max_cargo_value, spawn_weight, color_hex,
+			COALESCE(image_asset_key, '')
 		FROM spa_resources
 		ORDER BY tier_rank ASC, enum_code ASC
 	`)
 	if err != nil {
-		return fmt.Errorf("load spa_resources: %w", err)
+		return fmt.Errorf("load spa_resources (run migration 034 if columns missing): %w", err)
 	}
 	defer resRows.Close()
 
@@ -164,6 +165,7 @@ func LoadSPAConfigCache() error {
 			&r.ResourceKey, &r.EnumCode, &r.DisplayName, &r.Tier,
 			&r.TierRank, &r.DollarValuePerUnit, &allowedRaw,
 			&r.HarvesterUnitClass, &r.YieldPerSec, &r.MaxCargoValue, &r.SpawnWeight, &r.ColorHex,
+			&r.ImageAssetKey,
 		); err != nil {
 			return fmt.Errorf("scan spa_resources: %w", err)
 		}
@@ -1299,19 +1301,52 @@ func ListArenaMapIDs() []int {
 	return ids
 }
 
-// UpdateSPAResource updates an spa_resources tier row and refreshes SPACache.
-func UpdateSPAResource(res *models.SPAResource) error {
+func isValidSPAResourceKey(key string) bool {
+	if len(key) < 1 || len(key) > 32 {
+		return false
+	}
+	for i := 0; i < len(key); i++ {
+		c := key[i]
+		isAlphaNum := (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
+		if i == 0 && !isAlphaNum {
+			return false
+		}
+		if !isAlphaNum && c != '_' {
+			return false
+		}
+	}
+	return true
+}
+
+// UpsertSPAResource creates or updates an spa_resources row and refreshes SPACache.
+// Newly created resources automatically receive the lowest unused FlatBuffers ubyte enum_code (1..255).
+func UpsertSPAResource(res *models.SPAResource) error {
 	if Conn == nil {
 		return errors.New("database connection is nil")
 	}
-	res.ResourceKey = strings.TrimSpace(res.ResourceKey)
-	if res.ResourceKey == "" {
-		return errors.New("resourceKey is required")
+	res.ResourceKey = strings.ToLower(strings.TrimSpace(res.ResourceKey))
+	if !isValidSPAResourceKey(res.ResourceKey) {
+		return errors.New("resourceKey must be 1-32 lowercase alphanumeric/underscore characters")
 	}
+	res.DisplayName = strings.TrimSpace(res.DisplayName)
+	if res.DisplayName == "" {
+		res.DisplayName = res.ResourceKey
+	}
+	if len(res.DisplayName) > 64 {
+		res.DisplayName = res.DisplayName[:64]
+	}
+
+	res.Tier = strings.ToLower(strings.TrimSpace(res.Tier))
+	switch res.Tier {
+	case "common", "mid", "rare":
+	default:
+		res.Tier = "common"
+	}
+
 	if res.TierRank < 1 {
 		res.TierRank = 1
-	} else if res.TierRank > 5 {
-		res.TierRank = 5
+	} else if res.TierRank > 99 {
+		res.TierRank = 99
 	}
 	if res.DollarValuePerUnit < 1 {
 		res.DollarValuePerUnit = 1
@@ -1325,6 +1360,38 @@ func UpdateSPAResource(res *models.SPAResource) error {
 	if res.SpawnWeight < 1 {
 		res.SpawnWeight = 1
 	}
+	res.ColorHex = models.NormalizeHexColor(res.ColorHex, "#38bdf8")
+	res.ImageAssetKey = strings.TrimSpace(res.ImageAssetKey)
+	res.HarvesterUnitClass = strings.TrimSpace(res.HarvesterUnitClass)
+
+	// Validate harvesterUnitClass against configured harvesters when SPACache is hydrated
+	SPACache.Mu.RLock()
+	hasUnits := len(SPACache.AllUnits) > 0
+	if hasUnits {
+		if res.HarvesterUnitClass == "" {
+			// Default to mining_barge if present, otherwise first harvester unit
+			if u, ok := SPACache.AllUnits["mining_barge"]; ok && u.IsHarvester {
+				res.HarvesterUnitClass = u.UnitClass
+			} else {
+				for _, u := range SPACache.AllUnits {
+					if u.IsHarvester {
+						res.HarvesterUnitClass = u.UnitClass
+						break
+					}
+				}
+			}
+		} else {
+			u, ok := SPACache.AllUnits[res.HarvesterUnitClass]
+			if !ok || !u.IsHarvester {
+				SPACache.Mu.RUnlock()
+				return fmt.Errorf("harvesterUnitClass %q is not a configured harvester unit", res.HarvesterUnitClass)
+			}
+		}
+	}
+	SPACache.Mu.RUnlock()
+	if res.HarvesterUnitClass == "" {
+		res.HarvesterUnitClass = "mining_barge"
+	}
 
 	cleanedAllowed := make([]string, 0, len(res.AllowedObjectTypes))
 	seenType := make(map[string]bool)
@@ -1335,38 +1402,162 @@ func UpdateSPAResource(res *models.SPAResource) error {
 			cleanedAllowed = append(cleanedAllowed, t)
 		}
 	}
-	allowedJSON, err := json.Marshal(cleanedAllowed)
+	res.AllowedObjectTypes = cleanedAllowed
+
+	tx, err := Conn.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	var existingEnum int16
+	err = tx.QueryRow(`SELECT enum_code FROM spa_resources WHERE resource_key = $1`, res.ResourceKey).Scan(&existingEnum)
+	exists := err == nil
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+
+	if !exists && len(res.AllowedObjectTypes) == 0 {
+		res.AllowedObjectTypes = []string{"asteroid_cluster"}
+	}
+	allowedJSON, err := json.Marshal(res.AllowedObjectTypes)
 	if err != nil {
 		return err
 	}
 
-	_, err = Conn.Exec(`
-		UPDATE spa_resources
-		SET display_name = COALESCE(NULLIF($1, ''), display_name),
-		    tier = COALESCE(NULLIF($2, ''), tier),
-		    tier_rank = $3,
-		    dollar_value_per_unit = $4,
-		    allowed_object_types = ARRAY(SELECT jsonb_array_elements_text($5::jsonb)),
-		    harvester_unit_class = COALESCE(NULLIF($6, ''), harvester_unit_class),
-		    yield_per_sec = $7,
-		    max_cargo_value = $8,
-		    spawn_weight = $9,
-		    color_hex = COALESCE(NULLIF($10, ''), color_hex)
-		WHERE resource_key = $11
-	`,
-		strings.TrimSpace(res.DisplayName),
-		strings.TrimSpace(res.Tier),
-		res.TierRank,
-		res.DollarValuePerUnit,
-		string(allowedJSON),
-		strings.TrimSpace(res.HarvesterUnitClass),
-		res.YieldPerSec,
-		res.MaxCargoValue,
-		res.SpawnWeight,
-		strings.TrimSpace(res.ColorHex),
-		res.ResourceKey,
-	)
+	if exists {
+		res.EnumCode = existingEnum
+		_, err = tx.Exec(`
+			UPDATE spa_resources
+			SET display_name = $1,
+			    tier = $2,
+			    tier_rank = $3,
+			    dollar_value_per_unit = $4,
+			    allowed_object_types = ARRAY(SELECT jsonb_array_elements_text($5::jsonb)),
+			    harvester_unit_class = $6,
+			    yield_per_sec = $7,
+			    max_cargo_value = $8,
+			    spawn_weight = $9,
+			    color_hex = $10,
+			    image_asset_key = $11
+			WHERE resource_key = $12
+		`,
+			res.DisplayName,
+			res.Tier,
+			res.TierRank,
+			res.DollarValuePerUnit,
+			string(allowedJSON),
+			res.HarvesterUnitClass,
+			res.YieldPerSec,
+			res.MaxCargoValue,
+			res.SpawnWeight,
+			res.ColorHex,
+			res.ImageAssetKey,
+			res.ResourceKey,
+		)
+		if err != nil {
+			return err
+		}
+	} else {
+		usedCodes := make(map[int16]bool)
+		rows, qErr := tx.Query(`SELECT enum_code FROM spa_resources`)
+		if qErr != nil {
+			return qErr
+		}
+		for rows.Next() {
+			var code int16
+			if scanErr := rows.Scan(&code); scanErr == nil {
+				usedCodes[code] = true
+			}
+		}
+		rows.Close()
+
+		var assigned int16
+		for candidate := int16(1); candidate <= 255; candidate++ {
+			if !usedCodes[candidate] {
+				assigned = candidate
+				break
+			}
+		}
+		if assigned == 0 {
+			return errors.New("maximum resource limit (255) reached")
+		}
+		res.EnumCode = assigned
+
+		_, err = tx.Exec(`
+			INSERT INTO spa_resources (
+				resource_key, enum_code, display_name, tier, tier_rank,
+				dollar_value_per_unit, allowed_object_types, harvester_unit_class,
+				yield_per_sec, max_cargo_value, spawn_weight, color_hex, image_asset_key
+			) VALUES (
+				$1, $2, $3, $4, $5,
+				$6, ARRAY(SELECT jsonb_array_elements_text($7::jsonb)), $8,
+				$9, $10, $11, $12, $13
+			)
+		`,
+			res.ResourceKey,
+			res.EnumCode,
+			res.DisplayName,
+			res.Tier,
+			res.TierRank,
+			res.DollarValuePerUnit,
+			string(allowedJSON),
+			res.HarvesterUnitClass,
+			res.YieldPerSec,
+			res.MaxCargoValue,
+			res.SpawnWeight,
+			res.ColorHex,
+			res.ImageAssetKey,
+		)
+		if err != nil {
+			return err
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	return LoadSPAConfigCache()
+}
+
+// UpdateSPAResource is kept as a backwards-compatible alias for UpsertSPAResource.
+func UpdateSPAResource(res *models.SPAResource) error {
+	return UpsertSPAResource(res)
+}
+
+// DeleteSPAResource removes an spa_resources row (guarding the last remaining resource) and refreshes SPACache.
+func DeleteSPAResource(resourceKey string) error {
+	if Conn == nil {
+		return errors.New("database connection is nil")
+	}
+	key := strings.ToLower(strings.TrimSpace(resourceKey))
+	if key == "" {
+		return errors.New("resourceKey is required")
+	}
+
+	tx, err := Conn.Begin()
 	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	var totalCount int
+	if err := tx.QueryRow(`SELECT COUNT(*) FROM spa_resources`).Scan(&totalCount); err != nil {
+		return err
+	}
+	if totalCount <= 1 {
+		return errors.New("cannot delete the last remaining resource")
+	}
+
+	res, err := tx.Exec(`DELETE FROM spa_resources WHERE resource_key = $1`, key)
+	if err != nil {
+		return err
+	}
+	if affected, _ := res.RowsAffected(); affected == 0 {
+		return fmt.Errorf("resource %q not found", key)
+	}
+
+	if err := tx.Commit(); err != nil {
 		return err
 	}
 	return LoadSPAConfigCache()

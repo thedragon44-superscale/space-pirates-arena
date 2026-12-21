@@ -17,6 +17,7 @@ import {
   formatUnitClassName,
   getUnitSpriteUrl,
 } from '../../utils/unitFormatting';
+import { resolveNarrativeMediaUrl } from '../../utils/mediaUrl';
 import {
   Dialog,
   DialogContent,
@@ -762,6 +763,7 @@ export const SpacePiratesArenaRulesModal: React.FC<SpacePiratesArenaRulesModalPr
                               const specialtyHarvesterName =
                                 config.units[r.harvesterUnitClass]?.displayName ||
                                 formatUnitClassName(r.harvesterUnitClass);
+                              const iconUrl = resolveNarrativeMediaUrl(r.imageAssetKey);
                               return (
                                 <tr
                                   key={r.resourceKey}
@@ -770,9 +772,16 @@ export const SpacePiratesArenaRulesModal: React.FC<SpacePiratesArenaRulesModalPr
                                   <td className="px-3.5 py-2 font-sans font-semibold text-[var(--spa-text-primary)]">
                                     <span className="inline-flex items-center gap-2">
                                       <span
-                                        className="w-[3px] h-3.5 shrink-0"
+                                        className="w-[3px] h-4 shrink-0"
                                         style={{ backgroundColor: r.colorHex }}
                                       />
+                                      {iconUrl && (
+                                        <img
+                                          src={iconUrl}
+                                          alt={r.displayName}
+                                          className="size-5 object-contain shrink-0"
+                                        />
+                                      )}
                                       {r.displayName}
                                     </span>
                                   </td>

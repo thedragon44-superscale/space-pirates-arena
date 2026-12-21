@@ -114,7 +114,7 @@ export const BlueprintStudioView: React.FC<BlueprintStudioViewProps> = ({
     setErrorMessage(null);
     try {
       const [spaCfg, bpList] = await Promise.all([
-        fetchSPAConfig().catch(() => null),
+        fetchSPAConfig(true).catch(() => null),
         fetchEnvBlueprints(isAdmin),
       ]);
       if (spaCfg?.resources) {
@@ -139,6 +139,18 @@ export const BlueprintStudioView: React.FC<BlueprintStudioViewProps> = ({
   useEffect(() => {
     loadLibrary();
   }, [loadLibrary]);
+
+  useEffect(() => {
+    const onConfigUpdated = () => {
+      void fetchSPAConfig(true)
+        .then((cfg) => {
+          if (cfg?.resources) setResources(cfg.resources);
+        })
+        .catch(() => undefined);
+    };
+    window.addEventListener('spa:config-updated', onConfigUpdated);
+    return () => window.removeEventListener('spa:config-updated', onConfigUpdated);
+  }, []);
 
   const handleSelectBlueprint = (bp: EnvBlueprint) => {
     setDraft(cloneBlueprint(bp));
@@ -427,6 +439,7 @@ export const BlueprintStudioView: React.FC<BlueprintStudioViewProps> = ({
             boundsRef={boundsRef}
             zIndex={zIndexFor('components')}
             onFocus={() => bringToFront('components')}
+            objectType={draft.objectType}
             components={draft.components}
             selectedIndex={selectedIndex}
             placementKind={placementKind}

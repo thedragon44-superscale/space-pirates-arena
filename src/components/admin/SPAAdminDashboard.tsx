@@ -26,23 +26,19 @@ import {
 import { spAudio } from '../../audio/spacePiratesAudio';
 import type { AdminConfigTab } from '../../constants/variableDocs';
 import { useNavigationGuard, useShellStore, useSubmodeTag } from '../../config/shellStore';
-import { ENV_OBJECT_TYPE_META, EnvObjectType } from '../../services/envService';
 import { MapDefinition, fetchMaps } from '../../services/mapService';
 import {
   SPAAdminConfigResponse,
   SPARematchMapMode,
-  SPAResource,
   SPARuleset,
   SPATuningConfig,
   adminActivateSPARuleset,
   adminDeleteSPARuleset,
   adminFetchSPAConfig,
-  adminUpdateSPAResource,
   adminUpdateSPARuleset,
   defaultSPATuningConfig,
 } from '../../services/spaService';
 import { PlayerSession, isHouseAdminRole } from '../../services/walletService';
-import { formatUnitClassName } from '../../utils/unitFormatting';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -68,7 +64,6 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip';
 import { MenuSpaceBackdrop } from '../common/MenuSpaceBackdrop';
-import { ColorSwatchPicker } from '../common/color/ColorSwatchPicker';
 import {
   ConfigHelpTrigger,
   useConfigFieldHighlight,
@@ -84,6 +79,7 @@ import { SPAGameModesEditor } from './SPAGameModesEditor';
 import { SPAMediaLibraryPanel } from './SPAMediaLibraryPanel';
 import { SpacePiratesArenaLoreAIEditor } from './SpacePiratesArenaLoreAIEditor';
 import { SpacePiratesArenaMapPoolPanel } from './SpacePiratesArenaMapPoolPanel';
+import { SpacePiratesArenaResourcesEditor } from './SpacePiratesArenaResourcesEditor';
 import { SpacePiratesArenaRulesModal } from './SpacePiratesArenaRulesModal';
 import { SpacePiratesArenaUnitsEditor } from './SpacePiratesArenaUnitsEditor';
 import { MediaPickerModal } from './campaign/MediaPickerModal';
@@ -105,16 +101,6 @@ const REMATCH_MAP_OPTIONS: readonly SelectOpt[] = [
   { value: 'rotate_arena', label: 'Rotate Arena Maps', dotColor: '#fbbf24' },
   { value: 'random_arena', label: 'Random Arena Map', dotColor: '#a855f7' },
 ];
-
-const RESOURCE_TIER_OPTIONS: readonly SelectOpt[] = [
-  { value: 'common', label: 'Common', dotColor: '#94a3b8' },
-  { value: 'mid', label: 'Mid Tier', dotColor: '#38bdf8' },
-  { value: 'rare', label: 'Rare', dotColor: '#ec4899' },
-];
-
-const ALL_ENV_TYPES = (Object.keys(ENV_OBJECT_TYPE_META) as EnvObjectType[]).filter(
-  (t) => t !== 'command_base'
-);
 
 interface ConfigFieldBoxProps {
   fieldId: string;
@@ -277,16 +263,11 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
   const [previewingBgm, setPreviewingBgm] = useState<'match' | null>(null);
   const previewingBgmRef = useRef<'match' | null>(null);
 
-  // Resource editor state
-  const [resDrafts, setResDrafts] = useState<Record<string, SPAResource>>({});
+  // Resource & Unit dirty counters (for navigation guard)
+  const [dirtyResCount, setDirtyResCount] = useState<number>(0);
   const [dirtyUnitCount, setDirtyUnitCount] = useState<number>(0);
-  const [busyResKey, setBusyResKey] = useState<string | null>(null);
-  const [resMsg, setResMsg] = useState<string | null>(null);
-  const [resErr, setResErr] = useState<string | null>(null);
 
   const openSearch = useVariableInfoStore((s) => s.openSearch);
-  const { highlightClass: allowedObjHighlightClass } =
-    useConfigFieldHighlight('res.allowedObjectTypes');
   const isAdmin = isHouseAdminRole(player.role);
 
   useSubmodeTag(getAdminSubmodeLabel(navRoute));
@@ -325,7 +306,6 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
         }
       }
     }
-    const dirtyResCount = Object.keys(resDrafts).length;
     if (dirtyResCount > 0) {
       dirtyAreas.push(`${dirtyResCount} Resource draft${dirtyResCount === 1 ? '' : 's'}`);
     }
@@ -459,24 +439,6 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
   );
   const remoteBgmCount = getRemoteBgmTracks().length;
 
-  const harvesterOptions = useMemo<SelectOpt[]>(() => {
-    return Object.values(spaAdminConfig?.units || {})
-      .filter((u) => u.isHarvester)
-      .map((u) => ({
-        value: u.unitClass,
-        label: u.displayName || formatUnitClassName(u.unitClass),
-        dotColor: '#34d399',
-      }));
-  }, [spaAdminConfig?.units]);
-
-  const resourcesSorted = useMemo(
-    () =>
-      Object.values(spaAdminConfig?.resources || {}).sort(
-        (a, b) => (a.tierRank || 1) - (b.tierRank || 1) || a.enumCode - b.enumCode
-      ),
-    [spaAdminConfig?.resources]
-  );
-
   const previewConfig = useMemo(() => {
     if (!spaAdminConfig) return null;
     const enabledUnits: SPAAdminConfigResponse['units'] = {};
@@ -569,44 +531,6 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
       setRulesetErr(err instanceof Error ? err.message : 'Failed to delete ruleset');
     } finally {
       setSavingRuleset(false);
-    }
-  };
-
-  const getResDraft = (r: SPAResource): SPAResource => resDrafts[r.resourceKey] || r;
-
-  const patchResDraft = (r: SPAResource, patch: Partial<SPAResource>) => {
-    const cur = getResDraft(r);
-    setResDrafts((prev) => ({ ...prev, [r.resourceKey]: { ...cur, ...patch } }));
-    setResMsg(null);
-  };
-
-  const toggleAllowedObjType = (r: SPAResource, objType: EnvObjectType) => {
-    const cur = getResDraft(r);
-    const list = cur.allowedObjectTypes || [];
-    const next = list.includes(objType)
-      ? list.filter((t) => t !== objType)
-      : [...list, objType];
-    patchResDraft(r, { allowedObjectTypes: next });
-  };
-
-  const handleSaveResource = async (r: SPAResource) => {
-    const cur = getResDraft(r);
-    setBusyResKey(r.resourceKey);
-    setResErr(null);
-    setResMsg(null);
-    try {
-      await adminUpdateSPAResource(cur);
-      setResDrafts((prev) => {
-        const copy = { ...prev };
-        delete copy[r.resourceKey];
-        return copy;
-      });
-      await refreshConfig();
-      setResMsg(`Updated ${cur.displayName}.`);
-    } catch (err) {
-      setResErr(err instanceof Error ? err.message : 'Failed to update resource');
-    } finally {
-      setBusyResKey(null);
     }
   };
 
@@ -1610,265 +1534,14 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                   </div>
                 )}
 
-                {/* TAB 2: RESOURCES (ALL COLUMNS + ALLOWED ARCHETYPES) */}
+                {/* TAB 2: RESOURCES (CREATE, EDIT, DELETE + MINIO IMAGE PIPELINE) */}
                 {activeTab === 'resources' && (
-                  <section className="spa-surface-telemetry spa-chamfer-sm p-4 flex flex-col gap-3">
-                    <div className="flex items-center justify-between border-b border-white/[0.08] pb-2">
-                      <h3 className="font-display text-sm font-bold uppercase tracking-wider text-sky-300">
-                        5-Tier Dollar Resource Hierarchy ({resourcesSorted.length})
-                      </h3>
-                      <div className="text-xs font-mono">
-                        {resErr && <span className="text-rose-300">{resErr}</span>}
-                        {!resErr && resMsg && <span className="text-emerald-300">{resMsg}</span>}
-                      </div>
-                    </div>
-
-                    <div className="flex flex-col gap-3">
-                      {resourcesSorted.map((r, rowIdx) => {
-                        const draft = getResDraft(r);
-                        const isDirty = Boolean(resDrafts[r.resourceKey]);
-                        const isBusy = busyResKey === r.resourceKey;
-
-                        return (
-                          <div
-                            key={r.resourceKey}
-                            className="rounded-none bg-[#040814]/88 border border-white/[0.1] p-3.5 flex flex-col gap-3"
-                          >
-                            <div className="flex flex-wrap items-end gap-2.5 text-[10px]">
-                              <ConfigFieldBox
-                                fieldId={rowIdx === 0 ? 'res.colorHex' : ''}
-                                label="Color"
-                              >
-                                <ColorSwatchPicker
-                                  value={draft.colorHex || '#38bdf8'}
-                                  onChange={(hex) => patchResDraft(r, { colorHex: hex })}
-                                  title={`${draft.displayName} Color`}
-                                  ariaLabel={`${draft.displayName} Color`}
-                                  showHexLabel
-                                  onReset={
-                                    (draft.colorHex || '#38bdf8').toLowerCase() !==
-                                    (r.colorHex || '#38bdf8').toLowerCase()
-                                      ? () =>
-                                          patchResDraft(r, {
-                                            colorHex: r.colorHex || '#38bdf8',
-                                          })
-                                      : undefined
-                                  }
-                                  resetLabel="Revert Saved"
-                                />
-                              </ConfigFieldBox>
-
-                              <ConfigFieldBox
-                                fieldId={rowIdx === 0 ? 'res.displayName' : ''}
-                                label="Display Name"
-                              >
-                                <Input
-                                  type="text"
-                                  value={draft.displayName}
-                                  onChange={(e) =>
-                                    patchResDraft(r, { displayName: e.target.value })
-                                  }
-                                  className={cn(numCls, 'w-36 font-sans text-white font-semibold')}
-                                />
-                              </ConfigFieldBox>
-
-                              <ConfigFieldBox
-                                fieldId={rowIdx === 0 ? 'res.tier' : ''}
-                                label="Rarity Tier"
-                                className="w-28"
-                              >
-                                <SharpSelect
-                                  value={draft.tier}
-                                  options={RESOURCE_TIER_OPTIONS}
-                                  onValueChange={(val) =>
-                                    patchResDraft(r, { tier: val as SPAResource['tier'] })
-                                  }
-                                  ariaLabel={`${draft.displayName} Rarity Tier`}
-                                  triggerClassName="border-cyan-400/35 text-cyan-100"
-                                />
-                              </ConfigFieldBox>
-
-                              <ConfigFieldBox
-                                fieldId={rowIdx === 0 ? 'res.tierRank' : ''}
-                                label="Rank (1–5)"
-                                labelClassName="text-amber-300"
-                              >
-                                <Input
-                                  type="number"
-                                  min={1}
-                                  max={5}
-                                  value={draft.tierRank || 1}
-                                  onChange={(e) =>
-                                    patchResDraft(r, {
-                                      tierRank: Math.min(
-                                        5,
-                                        Math.max(1, Math.floor(Number(e.target.value) || 1))
-                                      ),
-                                    })
-                                  }
-                                  className={cn(numCls, 'w-14 text-amber-300 font-bold')}
-                                />
-                              </ConfigFieldBox>
-
-                              <ConfigFieldBox
-                                fieldId={rowIdx === 0 ? 'res.dollarValuePerUnit' : ''}
-                                label="$/Unit"
-                                labelClassName="text-emerald-300"
-                              >
-                                <Input
-                                  type="number"
-                                  min={1}
-                                  value={draft.dollarValuePerUnit}
-                                  onChange={(e) =>
-                                    patchResDraft(r, {
-                                      dollarValuePerUnit: Math.max(
-                                        1,
-                                        Math.floor(Number(e.target.value) || 1)
-                                      ),
-                                    })
-                                  }
-                                  className={cn(numCls, 'w-18 text-emerald-300 font-bold')}
-                                />
-                              </ConfigFieldBox>
-
-                              <ConfigFieldBox
-                                fieldId={rowIdx === 0 ? 'res.yieldPerSec' : ''}
-                                label="Yield/s"
-                              >
-                                <Input
-                                  type="number"
-                                  min={1}
-                                  value={draft.yieldPerSec}
-                                  onChange={(e) =>
-                                    patchResDraft(r, {
-                                      yieldPerSec: Math.max(
-                                        1,
-                                        Math.floor(Number(e.target.value) || 1)
-                                      ),
-                                    })
-                                  }
-                                  className={cn(numCls, 'w-16')}
-                                />
-                              </ConfigFieldBox>
-
-                              <ConfigFieldBox
-                                fieldId={rowIdx === 0 ? 'res.maxCargoValue' : ''}
-                                label="Max Cargo ($)"
-                                labelClassName="text-cyan-300"
-                              >
-                                <Input
-                                  type="number"
-                                  min={10}
-                                  step={10}
-                                  value={draft.maxCargoValue}
-                                  onChange={(e) =>
-                                    patchResDraft(r, {
-                                      maxCargoValue: Math.max(
-                                        10,
-                                        Math.floor(Number(e.target.value) || 10)
-                                      ),
-                                    })
-                                  }
-                                  className={cn(numCls, 'w-20 text-cyan-300 font-bold')}
-                                />
-                              </ConfigFieldBox>
-
-                              <ConfigFieldBox
-                                fieldId={rowIdx === 0 ? 'res.spawnWeight' : ''}
-                                label="Spawn Wt"
-                              >
-                                <Input
-                                  type="number"
-                                  min={1}
-                                  max={500}
-                                  value={draft.spawnWeight}
-                                  onChange={(e) =>
-                                    patchResDraft(r, {
-                                      spawnWeight: Math.max(
-                                        1,
-                                        Math.floor(Number(e.target.value) || 1)
-                                      ),
-                                    })
-                                  }
-                                  className={cn(numCls, 'w-16')}
-                                />
-                              </ConfigFieldBox>
-
-                              <ConfigFieldBox
-                                fieldId={rowIdx === 0 ? 'res.harvesterUnitClass' : ''}
-                                label="Required Harvester"
-                                className="w-40"
-                              >
-                                <SharpSelect
-                                  value={draft.harvesterUnitClass}
-                                  options={harvesterOptions}
-                                  onValueChange={(val) =>
-                                    patchResDraft(r, { harvesterUnitClass: val })
-                                  }
-                                  ariaLabel={`${draft.displayName} Required Harvester`}
-                                  triggerClassName="border-cyan-400/35 text-cyan-100"
-                                />
-                              </ConfigFieldBox>
-
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant={isDirty ? 'default' : 'outline'}
-                                disabled={isBusy}
-                                onClick={() => handleSaveResource(r)}
-                                className={cn(
-                                  'h-7 px-3.5 text-[10px] font-display font-bold uppercase tracking-wider cursor-pointer ml-auto',
-                                  isDirty
-                                    ? 'bg-sky-400 hover:bg-sky-300 text-slate-950'
-                                    : 'bg-white/[0.06] hover:bg-white/[0.14] border-white/12 text-slate-200'
-                                )}
-                              >
-                                <Save className="size-3" />
-                                <span>{isBusy ? '...' : isDirty ? 'Save*' : 'Save'}</span>
-                              </Button>
-                            </div>
-
-                            <div
-                              data-config-field={
-                                rowIdx === 0 ? 'res.allowedObjectTypes' : undefined
-                              }
-                              className={cn(
-                                'pt-2 border-t border-white/[0.06] flex flex-wrap items-center gap-1.5 transition-all',
-                                rowIdx === 0 && allowedObjHighlightClass && 'p-1.5 -mx-1.5',
-                                rowIdx === 0 && allowedObjHighlightClass
-                              )}
-                            >
-                              <span className="inline-flex items-center gap-1 text-[9px] font-mono uppercase text-slate-400 mr-1">
-                                <span>Allowed Celestial Archetypes:</span>
-                                <ConfigHelpTrigger fieldKey="res.allowedObjectTypes" />
-                              </span>
-                              {ALL_ENV_TYPES.map((objType) => {
-                                const active = (draft.allowedObjectTypes || []).includes(objType);
-                                const meta = ENV_OBJECT_TYPE_META[objType];
-                                return (
-                                  <Button
-                                    key={objType}
-                                    type="button"
-                                    variant="outline"
-                                    size="xs"
-                                    onClick={() => toggleAllowedObjType(r, objType)}
-                                    className={cn(
-                                      'h-5 px-2 text-[10px] font-mono cursor-pointer',
-                                      active
-                                        ? 'bg-sky-500/20 border-sky-400/70 text-sky-200 hover:bg-sky-500/30'
-                                        : 'bg-white/[0.02] border-white/[0.09] text-slate-500 hover:text-slate-300'
-                                    )}
-                                  >
-                                    {meta.short}
-                                  </Button>
-                                );
-                              })}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </section>
+                  <SpacePiratesArenaResourcesEditor
+                    resources={spaAdminConfig.resources}
+                    units={spaAdminConfig.units}
+                    onDirtyCountChange={setDirtyResCount}
+                    onConfigChanged={refreshConfig}
+                  />
                 )}
 
                 {/* TAB 4: PER-MAP FLOATING SPAWN POOLS */}

@@ -567,6 +567,20 @@ export function drawEnvObjectsOnRadar(
   }
 }
 
+export function buildResourceColorMap(
+  resources?: Record<string, { enumCode: number; colorHex?: string }>
+): Record<number, string> {
+  const merged: Record<number, string> = { ...DEFAULT_RESOURCE_COLORS };
+  if (resources) {
+    for (const r of Object.values(resources)) {
+      if (r.enumCode > 0 && r.colorHex) {
+        merged[r.enumCode] = r.colorHex;
+      }
+    }
+  }
+  return merged;
+}
+
 export function blueprintToRenderableEnvObject(params: {
   id: number;
   blueprint: EnvBlueprint;
@@ -578,8 +592,23 @@ export function blueprintToRenderableEnvObject(params: {
   velY?: number;
   parentObjectId?: number;
   orbitRadius?: number;
+  resources?: Record<string, { enumCode: number; colorHex?: string }>;
+  resourceEnumByKey?: Record<string, number>;
 }): RenderableEnvObject {
-  const { id, blueprint, posX, posY, scale, angle, velX = 0, velY = 0, parentObjectId = 0, orbitRadius = 0 } = params;
+  const {
+    id,
+    blueprint,
+    posX,
+    posY,
+    scale,
+    angle,
+    velX = 0,
+    velY = 0,
+    parentObjectId = 0,
+    orbitRadius = 0,
+    resources,
+    resourceEnumByKey,
+  } = params;
   const s = scale > 0 ? scale : 1;
   const cos = Math.cos(angle);
   const sin = Math.sin(angle);
@@ -587,6 +616,12 @@ export function blueprintToRenderableEnvObject(params: {
   const components: RenderableEnvComponent[] = blueprint.components.map((c, idx) => {
     const rdx = (c.dx * cos - c.dy * sin) * s;
     const rdy = (c.dx * sin + c.dy * cos) * s;
+    const pinnedRes = c.pinned_resource ? resources?.[c.pinned_resource] : undefined;
+    const resolvedEnum = pinnedRes
+      ? pinnedRes.enumCode
+      : c.pinned_resource
+      ? resourceEnumByKey?.[c.pinned_resource] ?? RESOURCE_KEY_TO_CODE[c.pinned_resource] ?? 0
+      : 0;
     return {
       id: id * 100 + idx + 1,
       kind: COMP_KIND_STRING_TO_CODE[c.kind] ?? ENV_COMPONENT_KIND.SolidRock,
@@ -595,8 +630,8 @@ export function blueprintToRenderableEnvObject(params: {
       radius: c.radius * s,
       innerRadius: (c.inner_radius || 0) * s,
       isNode: c.is_node,
-      resourceType: c.pinned_resource ? RESOURCE_KEY_TO_CODE[c.pinned_resource] ?? 0 : 0,
-      colorHex: c.color_hex || '',
+      resourceType: resolvedEnum,
+      colorHex: c.color_hex || pinnedRes?.colorHex || '',
     };
   });
 

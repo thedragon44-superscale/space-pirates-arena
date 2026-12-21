@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { MapDefinition, fetchMaps } from '../../services/mapService';
+import { resolveNarrativeMediaUrl } from '../../utils/mediaUrl';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import {
   ChamferButton,
@@ -406,21 +407,33 @@ export const MapPickerModal: React.FC<MapPickerModalProps> = ({
                       {selectedResources.length > 0 && (
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="text-[var(--spa-text-muted)]">|</span>
-                          {selectedResources.map((r) => (
-                            <span
-                              key={r.resourceKey}
-                              className="inline-flex items-center gap-1 text-[var(--spa-text-secondary)]"
-                            >
+                          {selectedResources.map((r) => {
+                            const label = formatResourceName(r.resourceKey, r.displayName);
+                            const iconUrl = resolveNarrativeMediaUrl(r.imageAssetKey);
+                            return (
                               <span
-                                className="size-2 rounded-full inline-block shrink-0"
-                                style={{ backgroundColor: getResourceDotColor(r) }}
-                              />
-                              <span>{formatResourceName(r.resourceKey)}</span>
-                              <strong className="text-[var(--spa-text-primary)]">
-                                {r.spawnPercent}%
-                              </strong>
-                            </span>
-                          ))}
+                                key={r.resourceKey}
+                                className="inline-flex items-center gap-1 text-[var(--spa-text-secondary)]"
+                              >
+                                {iconUrl ? (
+                                  <img
+                                    src={iconUrl}
+                                    alt={label}
+                                    className="size-3.5 object-contain shrink-0"
+                                  />
+                                ) : (
+                                  <span
+                                    className="size-2 rounded-full inline-block shrink-0"
+                                    style={{ backgroundColor: getResourceDotColor(r) }}
+                                  />
+                                )}
+                                <span>{label}</span>
+                                <strong className="text-[var(--spa-text-primary)]">
+                                  {r.spawnPercent}%
+                                </strong>
+                              </span>
+                            );
+                          })}
                         </div>
                       )}
                     </div>

@@ -669,13 +669,13 @@ export const SPA_CONFIG_DOCS: readonly VariableDoc[] = [
   {
     id: 'res.tierRank',
     key: 'tierRank',
-    label: 'Rank (1–5)',
+    label: 'Rank (1–99)',
     tab: 'resources',
     tabLabel: ADMIN_CONFIG_TAB_LABELS.resources,
     section: '2.0 Dollar Resource Tiers',
-    range: 'Integer (1–5)',
+    range: 'Integer (1–99)',
     impact:
-      'Numeric hierarchy rank determining sort order and relative economic tier (1 = lowest, 5 = highest).',
+      'Numeric hierarchy rank determining sort order and relative economic tier (1 = lowest).',
   },
   {
     id: 'res.dollarValuePerUnit',
@@ -741,6 +741,17 @@ export const SPA_CONFIG_DOCS: readonly VariableDoc[] = [
     range: 'Multi-toggle (EnvObjectType[])',
     impact:
       'Restricts which celestial object types (asteroids, nebulae, etc.) are allowed to host this resource tier.',
+  },
+  {
+    id: 'res.imageAssetKey',
+    key: 'imageAssetKey',
+    label: 'Resource Image (MinIO)',
+    tab: 'resources',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.resources,
+    section: '2.0 Dollar Resource Tiers',
+    range: 'MinIO Asset Path (PNG/WebP)',
+    impact:
+      'Optional resource icon uploaded via the shared MinIO image pipeline (auto WebP + thumbnail) and displayed across the Field Manual, Map Builder, and Map Picker.',
   },
 
   // =========================================================================

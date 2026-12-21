@@ -22,7 +22,10 @@ export interface MapSeatAnchor {
 
 export interface MapResourceShare {
   resourceKey: string;
+  displayName?: string;
+  enumCode?: number;
   colorHex: string;
+  imageAssetKey?: string;
   spawnPercent: number;
 }
 

@@ -3501,3 +3501,114 @@ func TestBaseDefenseSeatVitalsReflectFlagship(t *testing.T) {
 		t.Fatalf("destroyed-delta: expected 0/0 flagship vitals, got sh=%.0f hp=%.0f", cs.BaseShield(), cs.BaseHull())
 	}
 }
+
+func TestCustomResourceHarvesterCollectionAndFlatBuffersWire(t *testing.T) {
+	cfg := testConfig()
+	cfg.Units["grav_extractor"] = models.SPAUnitConfig{
+		UnitClass: "grav_extractor", DisplayName: "Grav Extractor", WeightClass: 4,
+		IsHarvester: true, CargoCapacity: 200, HarvestRatePerSec: 20,
+		AIBehavior: "harvester_gather_return", ShieldBase: 160, HullBase: 220,
+		Speed: 2.2, TurnRate: 0.08, IsEnabled: true,
+	}
+	const customKey = "aether_crystal"
+	const customEnum = int16(6)
+	cfg.Resources[customKey] = models.SPAResource{
+		ResourceKey:        customKey,
+		EnumCode:           customEnum,
+		DisplayName:        "Aether Crystal",
+		Tier:               "rare",
+		TierRank:           6,
+		DollarValuePerUnit: 120,
+		AllowedObjectTypes: []string{"asteroid_cluster"},
+		HarvesterUnitClass: "mining_barge",
+		YieldPerSec:        120,
+		MaxCargoValue:      400,
+		SpawnWeight:        25,
+		ColorHex:           "#f43f5e",
+		ImageAssetKey:      "/assets/narrative/portraits/aether_crystal.webp",
+	}
+
+	r := NewArenaRoom("custom-resource-parity", "pve", cfg)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.configureAISeatWithCharacterLocked(0, "", 0, 0)
+	r.configureAISeatWithCharacterLocked(1, "", 0, 0)
+	r.startMatchLocked()
+
+	// Inject a custom-resource node near Seat 0's base
+	base0 := r.units[r.seats[0].BaseUnitID]
+	base0.Pos = Vec2{X: 300, Y: 900}
+	r.world.Env.Objects = []*envphysics.ActiveEnvObject{
+		{
+			ID:             9901,
+			ObjectType:     "asteroid_cluster",
+			Center:         envphysics.Vec2{X: 460, Y: 900},
+			BoundingRadius: 60,
+			Components: []*envphysics.EnvComponent{
+				{
+					ID:               9902,
+					ObjectID:         9901,
+					Kind:             "resource_node",
+					KindCode:         envphysics.ParseComponentKind("resource_node"),
+					Pos:              envphysics.Vec2{X: 460, Y: 900},
+					Radius:           24,
+					IsNode:           true,
+					ResourceKey:      customKey,
+					ResourceEnumCode: uint8(customEnum),
+					ColorHex:         "#f43f5e",
+				},
+			},
+		},
+	}
+
+	// Non-matching harvester must ignore the custom resource node
+	wrongHarv := r.spawnUnitLocked(0, "grav_extractor", Vec2{X: 455, Y: 900}, 0, 0, false, "", "harvesting_loop", 0)
+	// Matching harvester must lock onto, mine, and deliver the custom resource
+	matchHarv := r.spawnUnitLocked(0, "mining_barge", Vec2{X: 455, Y: 900}, 0, 0, false, "", "harvesting_loop", 0)
+	matchHarv.CargoCapacity = 40
+
+	delivered := int32(0)
+	var deliveredRes SpacePiratesArena.ResourceType
+	for step := 0; step < 300; step++ {
+		r.tick++
+		StepAI(r.units, &r.seats, r.world, nil, r.config.Ruleset, r.config.Resources, r.tick, func(seatIdx int8, amount int32, _ bool, resType SpacePiratesArena.ResourceType, _ Vec2) {
+			if seatIdx == 0 {
+				delivered += amount
+				deliveredRes = resType
+			}
+		})
+		if delivered > 0 {
+			break
+		}
+	}
+
+	if wrongHarv.CargoHeld > 0 || wrongHarv.ResourceKey == customKey {
+		t.Fatalf("non-specialty harvester must not mine %q, got cargo=%d key=%q", customKey, wrongHarv.CargoHeld, wrongHarv.ResourceKey)
+	}
+	if delivered < 40 {
+		t.Fatalf("expected matching harvester to mine and deliver >=40 of custom resource %q, got %d (state=%s cargo=%d)", customKey, delivered, matchHarv.AIState, matchHarv.CargoHeld)
+	}
+	if deliveredRes != SpacePiratesArena.ResourceType(customEnum) {
+		t.Fatalf("expected delivered wire ResourceType=%d, got %d", customEnum, deliveredRes)
+	}
+
+	// Verify FlatBuffers full snapshot preserves custom ubyte ResourceType=6 on env component
+	raw := r.encodeLocked()
+	fb := SpacePiratesArena.GetRootAsSPAServerState(raw, 0)
+	foundCustomEnv := false
+	for i := 0; i < fb.EnvObjectsLength(); i++ {
+		var eo SpacePiratesArena.SPAEnvObject
+		fb.EnvObjects(&eo, i)
+		for j := 0; j < eo.ComponentsLength(); j++ {
+			var comp SpacePiratesArena.SPAEnvComponent
+			eo.Components(&comp, j)
+			if comp.ResourceType() == SpacePiratesArena.ResourceType(customEnum) {
+				foundCustomEnv = true
+			}
+		}
+	}
+	if !foundCustomEnv {
+		t.Fatalf("expected FlatBuffers SPAEnvComponent to encode custom ResourceType=%d", customEnum)
+	}
+}

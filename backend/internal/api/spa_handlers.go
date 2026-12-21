@@ -396,38 +396,57 @@ func AdminSPAAIPresetHandler(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// AdminUpdateSPAResourceHandler serves POST /api/admin/arena/sp/resource.
+// AdminUpdateSPAResourceHandler serves POST (create/update upsert) and DELETE /api/admin/arena/sp/resource.
 func AdminUpdateSPAResourceHandler(w http.ResponseWriter, r *http.Request) {
 	enableCORS(w)
 	if r.Method == "OPTIONS" {
-		return
-	}
-	if r.Method != "POST" {
-		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
 	if _, ok := requireHouseAdmin(w, r); !ok {
 		return
 	}
 
-	var req struct {
-		Resource models.SPAResource `json:"resource"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "Invalid JSON payload", http.StatusBadRequest)
-		return
-	}
+	switch r.Method {
+	case "POST":
+		var req struct {
+			Resource models.SPAResource `json:"resource"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, "Invalid JSON payload", http.StatusBadRequest)
+			return
+		}
 
-	if err := db.UpdateSPAResource(&req.Resource); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
+		if err := db.UpsertSPAResource(&req.Resource); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
 
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]interface{}{
-		"success":  true,
-		"resource": req.Resource,
-	})
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]interface{}{
+			"success":   true,
+			"resource":  req.Resource,
+			"resources": db.SnapshotSPAAdminConfig().Resources,
+		})
+
+	case "DELETE":
+		key := strings.TrimSpace(r.URL.Query().Get("resourceKey"))
+		if key == "" {
+			http.Error(w, "resourceKey is required", http.StatusBadRequest)
+			return
+		}
+		if err := db.DeleteSPAResource(key); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]interface{}{
+			"success":   true,
+			"resources": db.SnapshotSPAAdminConfig().Resources,
+		})
+
+	default:
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+	}
 }
 
 // AdminSPAUnitHandler serves POST (upsert) and DELETE /api/admin/arena/sp/unit.

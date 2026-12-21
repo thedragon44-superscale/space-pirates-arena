@@ -10,6 +10,7 @@ import {
   blueprintToRenderableEnvObject,
   drawEnvLayer,
 } from '../../utils/envRenderer';
+import { resolveNarrativeMediaUrl } from '../../utils/mediaUrl';
 import { cn } from '@/lib/utils';
 import {
   Tooltip,
@@ -33,7 +34,8 @@ const RESOURCE_KEY_TO_DEFAULT_COLOR: Record<string, string> = {
   graviton_core: DEFAULT_RESOURCE_COLORS[5],
 };
 
-export function formatResourceName(resourceKey: string): string {
+export function formatResourceName(resourceKey: string, displayName?: string): string {
+  if (displayName && displayName.trim()) return displayName.trim();
   const known = RESOURCE_LABELS[resourceKey];
   if (known) return known;
   return resourceKey
@@ -95,7 +97,8 @@ export const MapResourceProfileStrip: React.FC<MapResourceProfileStripProps> = (
       {active.map((share) => {
         const bg = getResourceDotColor(share);
         const textCls = getContrastTextClass(bg);
-        const label = formatResourceName(share.resourceKey);
+        const label = formatResourceName(share.resourceKey, share.displayName);
+        const iconUrl = resolveNarrativeMediaUrl(share.imageAssetKey);
         return (
           <Tooltip key={share.resourceKey}>
             <TooltipTrigger
@@ -114,10 +117,18 @@ export const MapResourceProfileStrip: React.FC<MapResourceProfileStripProps> = (
             </TooltipTrigger>
             <TooltipContent side="right" className="font-mono text-[10px]">
               <span className="inline-flex items-center gap-1.5">
-                <span
-                  className="size-2 rounded-full inline-block shrink-0"
-                  style={{ backgroundColor: bg }}
-                />
+                {iconUrl ? (
+                  <img
+                    src={iconUrl}
+                    alt={label}
+                    className="size-4 object-contain shrink-0"
+                  />
+                ) : (
+                  <span
+                    className="size-2 rounded-full inline-block shrink-0"
+                    style={{ backgroundColor: bg }}
+                  />
+                )}
                 <span className="font-semibold text-white">{label}</span>
                 <span className="text-slate-300 tabular-nums">{share.spawnPercent}%</span>
               </span>
@@ -165,6 +176,22 @@ export const MapPreviewCanvas: React.FC<MapPreviewCanvasProps> = ({
     return () => window.removeEventListener('resize', measure);
   }, []);
 
+  const resourceEnumByKey = useMemo<Record<string, number>>(() => {
+    const enumMap: Record<string, number> = {
+      metal: 1,
+      ore: 2,
+      isotope: 3,
+      plasma_gas: 4,
+      graviton_core: 5,
+    };
+    for (const share of map?.resourceProfile || []) {
+      if (share.enumCode && share.enumCode > 0) {
+        enumMap[share.resourceKey] = share.enumCode;
+      }
+    }
+    return enumMap;
+  }, [map?.resourceProfile]);
+
   const renderables = useMemo<RenderableEnvObject[]>(() => {
     if (!map?.placements || map.placements.length === 0) return [];
     const out: RenderableEnvObject[] = [];
@@ -183,29 +210,23 @@ export const MapPreviewCanvas: React.FC<MapPreviewCanvasProps> = ({
           velY: p.velY || 0,
           parentObjectId: p.parentPlacementId ?? 0,
           orbitRadius: p.orbitRadius || 0,
+          resourceEnumByKey,
         })
       );
     }
     return out;
-  }, [map?.placements]);
+  }, [map?.placements, resourceEnumByKey]);
 
   const colorByResourceEnum = useMemo<Record<number, string>>(() => {
     const merged: Record<number, string> = { ...DEFAULT_RESOURCE_COLORS };
-    const keyToEnum: Record<string, number> = {
-      metal: 1,
-      ore: 2,
-      isotope: 3,
-      plasma_gas: 4,
-      graviton_core: 5,
-    };
     for (const share of map?.resourceProfile || []) {
-      const code = keyToEnum[share.resourceKey];
+      const code = share.enumCode || resourceEnumByKey[share.resourceKey];
       if (code && share.colorHex) {
         merged[code] = share.colorHex;
       }
     }
     return merged;
-  }, [map?.resourceProfile]);
+  }, [map?.resourceProfile, resourceEnumByKey]);
 
   useEffect(() => {
     const canvas = canvasRef.current;

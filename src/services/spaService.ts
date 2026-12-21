@@ -251,6 +251,7 @@ export interface SPAResource {
   maxCargoValue: number;
   spawnWeight: number;
   colorHex: string;
+  imageAssetKey?: string;
 }
 
 export const MIN_SPA_UNIT_SIZE_PX = 16;
@@ -1153,17 +1154,38 @@ export async function adminDeleteSPAAIPreset(
 
 export async function adminUpdateSPAResource(
   resource: SPAResource
-): Promise<{ success: boolean; resource: SPAResource }> {
+): Promise<{ success: boolean; resource: SPAResource; resources?: Record<string, SPAResource> }> {
   const res = await fetch(`${getApiBaseUrl()}/api/admin/arena/sp/resource`, {
     method: 'POST',
     headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({ resource }),
   });
   if (!res.ok) {
-    throw new Error(await readError(res, 'Failed to update Arena resource'));
+    throw new Error(await readError(res, 'Failed to save Arena resource'));
   }
   invalidateSPAConfigCache();
-  return (await res.json()) as { success: boolean; resource: SPAResource };
+  return (await res.json()) as {
+    success: boolean;
+    resource: SPAResource;
+    resources?: Record<string, SPAResource>;
+  };
+}
+
+export async function adminDeleteSPAResource(
+  resourceKey: string
+): Promise<{ success: boolean; resources?: Record<string, SPAResource> }> {
+  const res = await fetch(
+    `${getApiBaseUrl()}/api/admin/arena/sp/resource?resourceKey=${encodeURIComponent(resourceKey)}`,
+    {
+      method: 'DELETE',
+      headers: getAuthHeaders(),
+    }
+  );
+  if (!res.ok) {
+    throw new Error(await readError(res, 'Failed to delete Arena resource'));
+  }
+  invalidateSPAConfigCache();
+  return (await res.json()) as { success: boolean; resources?: Record<string, SPAResource> };
 }
 
 export async function adminSaveSPAGameMode(

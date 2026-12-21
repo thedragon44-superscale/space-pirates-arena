@@ -237,7 +237,7 @@ type SPAResource struct {
 	EnumCode           int16    `json:"enumCode"`
 	DisplayName        string   `json:"displayName"`
 	Tier               string   `json:"tier"`
-	TierRank           int      `json:"tierRank"`           // 1 (Metal) .. 5 (Graviton Core)
+	TierRank           int      `json:"tierRank"`           // 1..99 (display / progression hierarchy)
 	DollarValuePerUnit int32    `json:"dollarValuePerUnit"` // Authoritative $ payout per harvested unit
 	AllowedObjectTypes []string `json:"allowedObjectTypes"` // Celestial archetypes allowed to yield this resource
 	HarvesterUnitClass string   `json:"harvesterUnitClass"`
@@ -245,6 +245,7 @@ type SPAResource struct {
 	MaxCargoValue      int32    `json:"maxCargoValue"` // Deprecated: harvester SPAUnitConfig.CargoCapacity is authoritative
 	SpawnWeight        int      `json:"spawnWeight"`
 	ColorHex           string   `json:"colorHex"`
+	ImageAssetKey      string   `json:"imageAssetKey"` // Optional MinIO image path (/assets/narrative/...)
 }
 
 const (

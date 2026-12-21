@@ -16,9 +16,11 @@ import { ARENA_SEAT_COLORS, getDefaultCornerAnchors } from '../../../config/aren
 import { drawCommandBasePreset } from '../../../renderer/commandBasePresets';
 import { EnvBlueprint } from '../../../services/envService';
 import { MapType } from '../../../services/mapService';
+import { SPAResource } from '../../../services/spaService';
 import {
   RenderableEnvObject,
   blueprintToRenderableEnvObject,
+  buildResourceColorMap,
   drawEnvLayer,
 } from '../../../utils/envRenderer';
 import { cn } from '@/lib/utils';
@@ -43,6 +45,7 @@ export interface MapComposerCanvasProps {
   savedMapCount: number;
   placements: EditorPlacement[];
   bpById: Map<number, EnvBlueprint>;
+  resources?: Record<string, SPAResource>;
   brushBlueprintId: number | null;
   selectedIdx: number | null;
   saving: boolean;
@@ -78,6 +81,7 @@ export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
   savedMapCount,
   placements,
   bpById,
+  resources,
   brushBlueprintId,
   selectedIdx,
   saving,
@@ -463,6 +467,7 @@ export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
         }
 
         // Build shared RenderableEnvObjects (skip command_base — drawn with procedural base presets)
+        const colorByResourceEnum = buildResourceColorMap(resources);
         const renderables: RenderableEnvObject[] = [];
         placements.forEach((p, idx) => {
           const bp = bpById.get(p.blueprintId);
@@ -482,13 +487,14 @@ export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
               velY: p.velY,
               parentObjectId: parentObjId,
               orbitRadius: p.orbitRadius,
+              resources,
             })
           );
         });
 
         // Draw identical soft + solid celestial layers via shared envRenderer.ts
-        drawEnvLayer(ctx, renderables, 'soft', now, arenaW, arenaH);
-        drawEnvLayer(ctx, renderables, 'solid', now, arenaW, arenaH);
+        drawEnvLayer(ctx, renderables, 'soft', now, arenaW, arenaH, colorByResourceEnum);
+        drawEnvLayer(ctx, renderables, 'solid', now, arenaW, arenaH, colorByResourceEnum);
 
         // Draw placed Command Base aesthetic presets + seat-colored offload safe-zone rings
         placements.forEach((p) => {
@@ -623,6 +629,7 @@ export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
     baseOffloadRadiusPx,
     placements,
     bpById,
+    resources,
     selectedIdx,
     hoveredIdx,
     previewMotion,

@@ -527,13 +527,17 @@ var canonicalResourceOrder = map[string]int{
 }
 
 func resourceSortRank(key string, res map[string]models.SPAResource) int {
+	if r, ok := res[key]; ok {
+		tierRank := r.TierRank
+		if tierRank <= 0 {
+			tierRank = 99
+		}
+		return tierRank*1000 + int(r.EnumCode)
+	}
 	if rank, ok := canonicalResourceOrder[key]; ok {
-		return rank
+		return rank * 1000
 	}
-	if r, ok := res[key]; ok && r.TierRank > 0 {
-		return 100 + r.TierRank
-	}
-	return 999
+	return 999999
 }
 
 func isResAllowedOnObjectType(r models.SPAResource, objectType string) bool {
@@ -677,11 +681,14 @@ func ComputeMapResourceProfile(
 	}
 
 	type shareItem struct {
-		key      string
-		colorHex string
-		pct      int
-		rem      float64
-		rank     int
+		key           string
+		displayName   string
+		enumCode      int16
+		colorHex      string
+		imageAssetKey string
+		pct           int
+		rem           float64
+		rank          int
 	}
 
 	items := make([]shareItem, 0, len(weights))
@@ -694,15 +701,26 @@ func ComputeMapResourceProfile(
 		fl := int(math.Floor(exact))
 		floorSum += fl
 		colorHex := "#94a3b8"
-		if r, ok := resources[key]; ok && r.ColorHex != "" {
-			colorHex = r.ColorHex
+		displayName := ""
+		var enumCode int16
+		imageAssetKey := ""
+		if r, ok := resources[key]; ok {
+			if r.ColorHex != "" {
+				colorHex = r.ColorHex
+			}
+			displayName = r.DisplayName
+			enumCode = r.EnumCode
+			imageAssetKey = r.ImageAssetKey
 		}
 		items = append(items, shareItem{
-			key:      key,
-			colorHex: colorHex,
-			pct:      fl,
-			rem:      exact - float64(fl),
-			rank:     resourceSortRank(key, resources),
+			key:           key,
+			displayName:   displayName,
+			enumCode:      enumCode,
+			colorHex:      colorHex,
+			imageAssetKey: imageAssetKey,
+			pct:           fl,
+			rem:           exact - float64(fl),
+			rank:          resourceSortRank(key, resources),
 		})
 	}
 
@@ -723,7 +741,7 @@ func ComputeMapResourceProfile(
 		}
 	}
 
-	// Filter to spawnPercent > 0 and sort consistently (metal, ore, isotope, plasma_gas, graviton_core)
+	// Filter to spawnPercent > 0 and sort by DB tierRank + enumCode
 	out := make([]models.MapResourceShare, 0, len(items))
 	sort.Slice(items, func(i, j int) bool {
 		if items[i].rank != items[j].rank {
@@ -734,9 +752,12 @@ func ComputeMapResourceProfile(
 	for _, it := range items {
 		if it.pct > 0 {
 			out = append(out, models.MapResourceShare{
-				ResourceKey:  it.key,
-				ColorHex:     it.colorHex,
-				SpawnPercent: it.pct,
+				ResourceKey:   it.key,
+				DisplayName:   it.displayName,
+				EnumCode:      it.enumCode,
+				ColorHex:      it.colorHex,
+				ImageAssetKey: it.imageAssetKey,
+				SpawnPercent:  it.pct,
 			})
 		}
 	}

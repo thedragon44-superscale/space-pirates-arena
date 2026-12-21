@@ -142,9 +142,12 @@ type UpdateMapFloatingSettingsRequest struct {
 
 // MapResourceShare describes a single resource's expected spawn share on a map preview.
 type MapResourceShare struct {
-	ResourceKey  string `json:"resourceKey"`
-	ColorHex     string `json:"colorHex"`
-	SpawnPercent int    `json:"spawnPercent"`
+	ResourceKey   string `json:"resourceKey"`
+	DisplayName   string `json:"displayName,omitempty"`
+	EnumCode      int16  `json:"enumCode,omitempty"`
+	ColorHex      string `json:"colorHex"`
+	ImageAssetKey string `json:"imageAssetKey,omitempty"`
+	SpawnPercent  int    `json:"spawnPercent"`
 }
 
 // UniversalMapSummary is returned by GET /api/maps for the Map Picker & Universal Map Builder.

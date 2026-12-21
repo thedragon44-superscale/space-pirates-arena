@@ -18,6 +18,7 @@ import {
 import { isHouseAdminRole, type PlayerSession } from '../../../services/walletService';
 import {
   BASE_HITBOX_RADIUS_FACTOR,
+  SPAResource,
   fetchSPAConfig,
   resolveArenaUnitSizePx,
 } from '../../../services/spaService';
@@ -47,6 +48,7 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
 
   const [maps, setMaps] = useState<MapDefinition[]>([]);
   const [blueprints, setBlueprints] = useState<EnvBlueprint[]>([]);
+  const [resources, setResources] = useState<Record<string, SPAResource>>({});
   const [brushBlueprintId, setBrushBlueprintId] = useState<number | null>(null);
 
   // Authoritative locked widescreen SPA viewport & base geometry (hydrated from /api/arena/sp/config)
@@ -108,12 +110,15 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
       const [mapList, bpList, spaCfg] = await Promise.all([
         fetchMaps('arena', false, false, isAdmin),
         fetchEnvBlueprints(isAdmin),
-        fetchSPAConfig().catch(() => null),
+        fetchSPAConfig(true).catch(() => null),
       ]);
       const safeMaps = mapList || [];
       const safeBps = bpList || [];
       setMaps(safeMaps);
       setBlueprints(safeBps);
+      if (spaCfg?.resources) {
+        setResources(spaCfg.resources);
+      }
       onMapCountChange?.(safeMaps.length);
       if (spaCfg?.ruleset) {
         const nextW = Math.max(1200, Math.round(spaCfg.ruleset.arenaWidth || 3200));
@@ -151,6 +156,18 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
   useEffect(() => {
     refreshAll();
   }, [refreshAll, blueprintRevision]);
+
+  useEffect(() => {
+    const onConfigUpdated = () => {
+      void fetchSPAConfig(true)
+        .then((cfg) => {
+          if (cfg?.resources) setResources(cfg.resources);
+        })
+        .catch(() => undefined);
+    };
+    window.addEventListener('spa:config-updated', onConfigUpdated);
+    return () => window.removeEventListener('spa:config-updated', onConfigUpdated);
+  }, []);
 
   const handleCreateNewMap = useCallback(
     (defaultName = 'New Arena Map') => {
@@ -496,6 +513,7 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
         savedMapCount={maps.length}
         placements={placements}
         bpById={bpById}
+        resources={resources}
         brushBlueprintId={brushBlueprintId}
         selectedIdx={selectedIdx}
         saving={saving}

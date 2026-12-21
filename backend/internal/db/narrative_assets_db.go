@@ -286,6 +286,22 @@ func FindNarrativeAssetReferences(filePath string) ([]models.NarrativeAssetRefer
 		rows.Close()
 	}
 
+	// 10. spa_resources (resource icon image_asset_key)
+	if rows, err := Conn.Query(`
+		SELECT enum_code, display_name
+		FROM spa_resources
+		WHERE image_asset_key = $1
+	`, filePath); err == nil {
+		for rows.Next() {
+			var id int
+			var lbl string
+			if rows.Scan(&id, &lbl) == nil {
+				refs = append(refs, models.NarrativeAssetReference{Table: "spa_resources", ID: id, Label: lbl})
+			}
+		}
+		rows.Close()
+	}
+
 	return refs, nil
 }
 
