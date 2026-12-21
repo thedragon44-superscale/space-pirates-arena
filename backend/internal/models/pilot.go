@@ -254,15 +254,22 @@ func clonePilotEvoEdge(e PilotEvoEdge) PilotEvoEdge {
 // --- Phase 5: CCG Economy, Packs, Inventory & Evolution Models ---
 
 type PilotPackConfig struct {
-	PackSlug        string         `json:"packSlug"`
-	DisplayName     string         `json:"displayName"`
-	Description     string         `json:"description"`
-	CardsPerPack    int16          `json:"cardsPerPack"`
-	RankWeightsJSON map[string]int `json:"rankWeights"`
-	Tier1Grant      int            `json:"tier1Grant"`
-	Tier2Grant      int            `json:"tier2Grant"`
-	Tier3Grant      int            `json:"tier3Grant"`
-	IsEnabled       bool           `json:"isEnabled"`
+	PackSlug            string         `json:"packSlug"`
+	DisplayName         string         `json:"displayName"`
+	Description         string         `json:"description"`
+	PackMode            string         `json:"packMode"` // "curated" | "weighted_random" | "hybrid"
+	CardsPerPack        int16          `json:"cardsPerPack"`
+	RankWeightsJSON     map[string]int `json:"rankWeights"`
+	GuaranteedPilotIDs  []int          `json:"guaranteedPilotIds"`
+	GuaranteedRankSlug  string         `json:"guaranteedRankSlug,omitempty"`
+	GuaranteedRankCount int16          `json:"guaranteedRankCount"`
+	GuaranteedRankExact bool           `json:"guaranteedRankExact"`
+	Tier1Grant          int            `json:"tier1Grant"`
+	Tier2Grant          int            `json:"tier2Grant"`
+	Tier3Grant          int            `json:"tier3Grant"`
+	PriceCents          int64          `json:"priceCents"`
+	IsShopListed        bool           `json:"isShopListed"`
+	IsEnabled           bool           `json:"isEnabled"`
 }
 
 type PilotDismantleYield struct {
@@ -311,4 +318,26 @@ type PilotEvolutionResult struct {
 	RemainingSourceCopy int                    `json:"remainingSourceCount"`
 	NewTargetCount      int                    `json:"newTargetCount"`
 	Inventory           PlayerPilotInventory   `json:"inventory"`
+}
+
+type AdminPilotGrantEntry struct {
+	PilotID  int  `json:"pilotId"`
+	Delta    int  `json:"delta,omitempty"`
+	SetCount *int `json:"setCount,omitempty"`
+}
+
+type AdminPackGrantEntry struct {
+	PackSlug string `json:"packSlug"`
+	Delta    int    `json:"delta,omitempty"`
+	SetCount *int   `json:"setCount,omitempty"`
+}
+
+type AdminPilotInventoryGrantRequest struct {
+	PlayerID              int                    `json:"playerId"`
+	PilotGrants           []AdminPilotGrantEntry `json:"pilotGrants,omitempty"`
+	PackGrants            []AdminPackGrantEntry  `json:"packGrants,omitempty"`
+	GrantAllEnabledPilots bool                   `json:"grantAllEnabledPilots,omitempty"`
+	Tier1Delta            int64                  `json:"tier1Delta,omitempty"`
+	Tier2Delta            int64                  `json:"tier2Delta,omitempty"`
+	Tier3Delta            int64                  `json:"tier3Delta,omitempty"`
 }

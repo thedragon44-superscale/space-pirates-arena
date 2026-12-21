@@ -66,6 +66,11 @@ func buildPilotAdminCatalogResponse() map[string]interface{} {
 	})
 
 	loreSnap := db.SnapshotLoreAI(true)
+	packConfigs, dismantleYields, err := db.ListAllPilotPackConfigsAndYields()
+	if err != nil {
+		packConfigs = []models.PilotPackConfig{}
+		dismantleYields = map[string]models.PilotDismantleYield{}
+	}
 
 	return map[string]interface{}{
 		"ranks":                cat.RanksOrdered,
@@ -77,6 +82,8 @@ func buildPilotAdminCatalogResponse() map[string]interface{} {
 		"unitClasses":          unitClasses,
 		"factions":             loreSnap.Nations,
 		"unitModifierRegistry": models.GetUnitStatModifierRegistry(),
+		"packConfigs":          packConfigs,
+		"dismantleYields":      dismantleYields,
 	}
 }
 
@@ -416,6 +423,154 @@ func AdminPilotEvoHandler(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{
 			"success": true,
 			"catalog": buildPilotAdminCatalogResponse(),
+		})
+
+	default:
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+	}
+}
+
+// AdminPilotPacksHandler serves GET / POST / PUT / DELETE /api/admin/arena/sp/pilots/packs
+// for full CRUD of DB-driven curated, weighted_random, and hybrid pilot packs.
+func AdminPilotPacksHandler(w http.ResponseWriter, r *http.Request) {
+	enableCORS(w)
+	if r.Method == http.MethodOptions {
+		return
+	}
+	if _, ok := requireHouseAdmin(w, r); !ok {
+		return
+	}
+
+	switch r.Method {
+	case http.MethodGet:
+		packs, yields, err := db.ListAllPilotPackConfigsAndYields()
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"packConfigs":     packs,
+			"dismantleYields": yields,
+		})
+
+	case http.MethodPost, http.MethodPut:
+		var req models.PilotPackConfig
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, "Invalid JSON payload", http.StatusBadRequest)
+			return
+		}
+		if err := db.UpsertPilotPackConfig(&req); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"success":  true,
+			"packSlug": req.PackSlug,
+			"catalog":  buildPilotAdminCatalogResponse(),
+		})
+
+	case http.MethodDelete:
+		slug := r.URL.Query().Get("packSlug")
+		if slug == "" {
+			slug = r.URL.Query().Get("slug")
+		}
+		if err := db.DeletePilotPackConfig(slug); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"success": true,
+			"catalog": buildPilotAdminCatalogResponse(),
+		})
+
+	default:
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+	}
+}
+
+// AdminPilotDismantleYieldsHandler serves POST / PUT /api/admin/arena/sp/pilots/dismantle-yields.
+func AdminPilotDismantleYieldsHandler(w http.ResponseWriter, r *http.Request) {
+	enableCORS(w)
+	if r.Method == http.MethodOptions {
+		return
+	}
+	if _, ok := requireHouseAdmin(w, r); !ok {
+		return
+	}
+	if r.Method != http.MethodPost && r.Method != http.MethodPut {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	var req models.PilotDismantleYield
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "Invalid JSON payload", http.StatusBadRequest)
+		return
+	}
+	if err := db.UpsertPilotDismantleYield(&req); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]interface{}{
+		"success": true,
+		"catalog": buildPilotAdminCatalogResponse(),
+	})
+}
+
+// AdminPlayerPilotInventoryHandler serves GET / POST /api/admin/arena/sp/pilots/inventory
+// allowing House/Super Admins to inspect any account's pilot/pack inventory and grant
+// packs, individual pilots, or crafting resources (defaults to caller's account when playerId is omitted).
+func AdminPlayerPilotInventoryHandler(w http.ResponseWriter, r *http.Request) {
+	enableCORS(w)
+	if r.Method == http.MethodOptions {
+		return
+	}
+	claims, ok := requireHouseAdmin(w, r)
+	if !ok {
+		return
+	}
+
+	switch r.Method {
+	case http.MethodGet:
+		targetID := claims.PlayerID
+		if raw := r.URL.Query().Get("playerId"); raw != "" {
+			parsed, err := strconv.Atoi(raw)
+			if err != nil || parsed <= 0 {
+				http.Error(w, "Invalid playerId", http.StatusBadRequest)
+				return
+			}
+			targetID = parsed
+		}
+		inv, err := db.GetPlayerPilotInventory(targetID)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(inv)
+
+	case http.MethodPost:
+		var req models.AdminPilotInventoryGrantRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, "Invalid JSON payload", http.StatusBadRequest)
+			return
+		}
+		if req.PlayerID <= 0 {
+			req.PlayerID = claims.PlayerID
+		}
+		inv, err := db.AdminGrantPlayerPilotInventoryTx(req)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"success":   true,
+			"inventory": inv,
 		})
 
 	default:

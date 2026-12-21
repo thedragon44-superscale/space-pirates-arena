@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   Copy,
   Crown,
+  Gift,
   KeyRound,
   Pencil,
   Radio,
@@ -59,6 +60,7 @@ import {
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { MenuSpaceBackdrop } from '../common/MenuSpaceBackdrop';
+import { AccountPilotInventoryModal } from './AccountPilotInventoryModal';
 
 export interface AccountsAdminDashboardProps {
   player: PlayerSession;
@@ -164,6 +166,7 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
 
   // Rotate Password Dialog state
   const [rotateTarget, setRotateTarget] = useState<PlayerProfile | null>(null);
+  const [inventoryTarget, setInventoryTarget] = useState<PlayerProfile | null>(null);
   const [rotateGenerate, setRotateGenerate] = useState<boolean>(true);
   const [rotateManualPw, setRotateManualPw] = useState<string>('');
   const [rotateBusy, setRotateBusy] = useState<boolean>(false);
@@ -940,6 +943,17 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
                               type="button"
                               size="xs"
                               variant="outline"
+                              disabled={isBusy}
+                              onClick={() => setInventoryTarget(acc)}
+                              className="h-7 px-2 bg-emerald-500/12 hover:bg-emerald-500/24 border-emerald-400/40 text-emerald-200 font-mono text-[10px] cursor-pointer"
+                            >
+                              <Gift className="size-3" />
+                              <span>Pilots &amp; Packs</span>
+                            </Button>
+                            <Button
+                              type="button"
+                              size="xs"
+                              variant="outline"
                               disabled={isOtherSuperAdmin || isBusy}
                               onClick={() => openEditDialog(acc)}
                               className="h-7 px-2 bg-white/[0.04] hover:bg-cyan-500/18 border-white/15 hover:border-cyan-400/45 text-slate-200 hover:text-cyan-100 font-mono text-[10px] cursor-pointer"
@@ -1519,6 +1533,12 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* 6. ACCOUNT PILOTS & REQUISITION PACKS GRANT DIALOG */}
+      <AccountPilotInventoryModal
+        target={inventoryTarget}
+        onClose={() => setInventoryTarget(null)}
+      />
     </div>
   );
 };

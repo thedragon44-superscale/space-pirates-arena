@@ -12,6 +12,7 @@ import {
   RefreshCw,
   Save,
   Sparkles,
+  Store,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -30,6 +31,7 @@ import {
   saveSPALoadout,
 } from '../../services/spaService';
 import {
+  type PilotPackConfig,
   type PlayerFleetPilotSlot,
   type PlayerPilotCatalogResponse,
   type PlayerPilotInventory,
@@ -130,7 +132,7 @@ export const BarracksView: React.FC<BarracksViewProps> = ({
   const [pickingTarget, setPickingTarget] = useState<PilotEnlistmentTarget | null>(null);
 
   // Side-card & Library tab filters
-  const [sideCardTab, setSideCardTab] = useState<'library' | 'packs'>('library');
+  const [sideCardTab, setSideCardTab] = useState<'library' | 'packs' | 'shop'>('library');
   const [openingPackSlug, setOpeningPackSlug] = useState<string | null>(null);
   const [lastPulledIds, setLastPulledIds] = useState<number[]>([]);
   const [libSearch, setLibSearch] = useState<string>('');
@@ -466,6 +468,29 @@ export const BarracksView: React.FC<BarracksViewProps> = ({
 
   const totalPacksOwned = Object.values(inventory?.packs ?? {}).reduce((a, b) => a + b, 0);
 
+  const shopPacks = useMemo(() => {
+    const all = inventory?.packConfigs ?? [];
+    const listed = all.filter((pc) => pc.isShopListed);
+    return listed.length > 0 ? listed : all;
+  }, [inventory]);
+
+  const formatPackSummary = (pc: PilotPackConfig): string => {
+    const fixedCount = pc.guaranteedPilotIds?.length ?? 0;
+    const randCount = pc.cardsPerPack ?? 0;
+    if (pc.packMode === 'curated') {
+      return `${fixedCount} guaranteed pilot${fixedCount === 1 ? '' : 's'}`;
+    }
+    if (pc.packMode === 'hybrid') {
+      return `${fixedCount} guaranteed + ${randCount} random`;
+    }
+    return `${randCount} random pilot${randCount === 1 ? '' : 's'}`;
+  };
+
+  const formatPackCents = (cents: number): string => {
+    const safe = Math.max(0, Math.round(cents || 0));
+    return `$${(safe / 100).toFixed(2)}`;
+  };
+
   const handleOpenPackInline = async (packSlug: string) => {
     setOpeningPackSlug(packSlug);
     setBanner(null);
@@ -663,9 +688,9 @@ export const BarracksView: React.FC<BarracksViewProps> = ({
                     className="font-sans select-none"
                     contentClassName="p-2.5 gap-2.5 flex flex-col"
                   >
-                    {/* Card Header with 2 Tabs: Library | Unopened Packs */}
+                    {/* Card Header with 3 Tabs: Library | Unopened Packs | Shop */}
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--spa-border-dim)] pb-2">
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <button
                           type="button"
                           onClick={() => setSideCardTab('library')}
@@ -700,6 +725,21 @@ export const BarracksView: React.FC<BarracksViewProps> = ({
                             }`}
                           >
                             {totalPacksOwned}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSideCardTab('shop')}
+                          className={`inline-flex items-center gap-1.5 h-7 px-2.5 spa-chamfer-sm border text-xs font-semibold transition cursor-pointer ${
+                            sideCardTab === 'shop'
+                              ? 'border-emerald-400 bg-emerald-500/18 text-emerald-200'
+                              : 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-slate-300 hover:text-white'
+                          }`}
+                        >
+                          <Store className="size-3.5" />
+                          <span>Shop</span>
+                          <span className="font-mono text-[10px] opacity-80">
+                            ({shopPacks.length})
                           </span>
                         </button>
                       </div>
@@ -802,7 +842,7 @@ export const BarracksView: React.FC<BarracksViewProps> = ({
                           </div>
                         </ScrollArea>
                       </div>
-                    ) : (
+                    ) : sideCardTab === 'packs' ? (
                       /* TAB 2: UNOPENED PACKS */
                       <div className="flex flex-col gap-3">
                         {inventory ? (
@@ -836,6 +876,10 @@ export const BarracksView: React.FC<BarracksViewProps> = ({
                                 {inventory.packConfigs.map((pc) => {
                                   const qty = inventory.packs?.[pc.packSlug] ?? 0;
                                   const isOpening = openingPackSlug === pc.packSlug;
+                                  const guaranteedIds = pc.guaranteedPilotIds ?? [];
+                                  const guaranteedRank = pc.guaranteedRankSlug
+                                    ? ranksBySlug.get(pc.guaranteedRankSlug)
+                                    : undefined;
                                   return (
                                     <div
                                       key={pc.packSlug}
@@ -847,8 +891,26 @@ export const BarracksView: React.FC<BarracksViewProps> = ({
                                     >
                                       <div className="flex items-start justify-between gap-2">
                                         <div className="min-w-0">
-                                          <div className="text-sm font-semibold text-amber-200 truncate">
-                                            {pc.displayName}
+                                          <div className="flex flex-wrap items-center gap-1.5">
+                                            <span className="text-sm font-semibold text-amber-200 truncate">
+                                              {pc.displayName}
+                                            </span>
+                                            <Badge
+                                              variant="outline"
+                                              className={
+                                                pc.packMode === 'curated'
+                                                  ? 'text-[9px] px-1.5 py-0 border-emerald-500/50 text-emerald-300 uppercase'
+                                                  : pc.packMode === 'hybrid'
+                                                  ? 'text-[9px] px-1.5 py-0 border-purple-500/50 text-purple-300 uppercase'
+                                                  : 'text-[9px] px-1.5 py-0 border-cyan-500/50 text-cyan-300 uppercase'
+                                              }
+                                            >
+                                              {pc.packMode === 'curated'
+                                                ? 'Curated'
+                                                : pc.packMode === 'hybrid'
+                                                ? 'Hybrid'
+                                                : 'Random'}
+                                            </Badge>
                                           </div>
                                           {pc.description && (
                                             <div className="text-xs text-slate-400 mt-0.5 leading-snug">
@@ -868,9 +930,55 @@ export const BarracksView: React.FC<BarracksViewProps> = ({
                                         </Badge>
                                       </div>
 
+                                      {/* Curated Guaranteed Pilots Preview */}
+                                      {guaranteedIds.length > 0 && (
+                                        <div className="flex flex-wrap items-center gap-1">
+                                          <span className="text-[10px] font-mono text-emerald-300 mr-0.5">
+                                            Includes:
+                                          </span>
+                                          {guaranteedIds.map((pid, idx) => {
+                                            const gp = pilotsById.get(pid);
+                                            const grk = gp ? ranksBySlug.get(gp.rankSlug) : undefined;
+                                            return (
+                                              <button
+                                                key={`${pid}-${idx}`}
+                                                type="button"
+                                                onClick={() => {
+                                                  setInspectPilotId(pid);
+                                                  setInspectOpen(true);
+                                                }}
+                                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-emerald-500/35 bg-emerald-950/35 text-[10px] text-emerald-100 hover:border-emerald-300 cursor-pointer"
+                                              >
+                                                <RankSymbolIcon
+                                                  symbolKey={grk?.symbolKey}
+                                                  rankSlug={gp?.rankSlug ?? 'ensign'}
+                                                  primaryColor={grk?.accentColor || undefined}
+                                                  secondaryColor={grk?.accentColorSecondary || undefined}
+                                                  size={10}
+                                                />
+                                                <span>{gp ? gp.name : `#${pid}`}</span>
+                                              </button>
+                                            );
+                                          })}
+                                        </div>
+                                      )}
+
+                                      {/* Guaranteed Rank Floor Badge */}
+                                      {pc.guaranteedRankSlug && pc.guaranteedRankCount > 0 && (
+                                        <div className="inline-flex items-center gap-1.5 text-[10px] font-mono text-amber-200">
+                                          <Sparkles className="size-3 text-amber-400 shrink-0" />
+                                          <span>
+                                            Guaranteed {pc.guaranteedRankCount}x{' '}
+                                            {pc.guaranteedRankExact ? 'Exact ' : 'At Least '}
+                                            {guaranteedRank?.displayName ?? pc.guaranteedRankSlug}
+                                            {pc.guaranteedRankExact ? '' : '+'}
+                                          </span>
+                                        </div>
+                                      )}
+
                                       <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-white/5">
                                         <span className="text-[11px] font-mono text-slate-400">
-                                          {pc.cardsPerPack} pilots · +T1:{pc.tier1Grant} T2:
+                                          {formatPackSummary(pc)} · +T1:{pc.tier1Grant} T2:
                                           {pc.tier2Grant} T3:{pc.tier3Grant}
                                         </span>
                                         <Button
@@ -928,6 +1036,174 @@ export const BarracksView: React.FC<BarracksViewProps> = ({
                             Pack inventory unavailable.
                           </div>
                         )}
+                      </div>
+                    ) : (
+                      /* TAB 3: BARRACKS PACK SHOP (Read-Only Catalog — Admin Grant & Campaign Distro) */
+                      <div className="flex flex-col gap-3">
+                        <div className="rounded border border-emerald-500/35 bg-emerald-950/20 px-3 py-2 text-[11px] font-mono text-emerald-200 flex items-start gap-2">
+                          <Store className="size-3.5 shrink-0 mt-0.5 text-emerald-400" />
+                          <span>
+                            Requisition packs are currently distributed via{' '}
+                            <strong>Campaign Rewards</strong> and{' '}
+                            <strong>Command Grants</strong>. Inspect pack rosters and drop rates
+                            below; direct shop purchases will open soon.
+                          </span>
+                        </div>
+
+                        <ScrollArea className="h-[520px] pr-1.5">
+                          <div className="flex flex-col gap-2.5 pb-1">
+                            {shopPacks.length === 0 && (
+                              <div className="py-12 text-center text-xs text-slate-500">
+                                No packs available in the catalog yet.
+                              </div>
+                            )}
+                            {shopPacks.map((pc) => {
+                              const ownedQty = inventory?.packs?.[pc.packSlug] ?? 0;
+                              const guaranteedIds = pc.guaranteedPilotIds ?? [];
+                              const guaranteedRank = pc.guaranteedRankSlug
+                                ? ranksBySlug.get(pc.guaranteedRankSlug)
+                                : undefined;
+                              const weightEntries = Object.entries(pc.rankWeights ?? {}).filter(
+                                ([, w]) => w > 0
+                              );
+                              const totalW = weightEntries.reduce((s, [, w]) => s + w, 0);
+
+                              return (
+                                <div
+                                  key={pc.packSlug}
+                                  className="rounded border border-slate-800 bg-slate-950/75 p-3 flex flex-col gap-2"
+                                >
+                                  <div className="flex items-start justify-between gap-2">
+                                    <div className="min-w-0">
+                                      <div className="flex flex-wrap items-center gap-1.5">
+                                        <span className="text-sm font-semibold text-slate-100 truncate">
+                                          {pc.displayName}
+                                        </span>
+                                        <Badge
+                                          variant="outline"
+                                          className={
+                                            pc.packMode === 'curated'
+                                              ? 'text-[9px] px-1.5 py-0 border-emerald-500/50 text-emerald-300 uppercase'
+                                              : pc.packMode === 'hybrid'
+                                              ? 'text-[9px] px-1.5 py-0 border-purple-500/50 text-purple-300 uppercase'
+                                              : 'text-[9px] px-1.5 py-0 border-cyan-500/50 text-cyan-300 uppercase'
+                                          }
+                                        >
+                                          {pc.packMode === 'curated'
+                                            ? 'Curated'
+                                            : pc.packMode === 'hybrid'
+                                            ? 'Hybrid'
+                                            : 'Random'}
+                                        </Badge>
+                                      </div>
+                                      {pc.description && (
+                                        <div className="text-xs text-slate-400 mt-0.5 leading-snug">
+                                          {pc.description}
+                                        </div>
+                                      )}
+                                    </div>
+                                    <Badge
+                                      variant="outline"
+                                      className="font-mono text-xs border-emerald-500/45 text-emerald-200 shrink-0"
+                                    >
+                                      {pc.priceCents > 0
+                                        ? formatPackCents(pc.priceCents)
+                                        : 'Reward Only'}
+                                    </Badge>
+                                  </div>
+
+                                  {guaranteedIds.length > 0 && (
+                                    <div className="flex flex-wrap items-center gap-1">
+                                      <span className="text-[10px] font-mono text-emerald-300 mr-0.5">
+                                        Guaranteed Pilots:
+                                      </span>
+                                      {guaranteedIds.map((pid, idx) => {
+                                        const gp = pilotsById.get(pid);
+                                        const grk = gp ? ranksBySlug.get(gp.rankSlug) : undefined;
+                                        return (
+                                          <button
+                                            key={`${pid}-${idx}`}
+                                            type="button"
+                                            onClick={() => {
+                                              setInspectPilotId(pid);
+                                              setInspectOpen(true);
+                                            }}
+                                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-emerald-500/35 bg-emerald-950/35 text-[10px] text-emerald-100 hover:border-emerald-300 cursor-pointer"
+                                          >
+                                            <RankSymbolIcon
+                                              symbolKey={grk?.symbolKey}
+                                              rankSlug={gp?.rankSlug ?? 'ensign'}
+                                              primaryColor={grk?.accentColor || undefined}
+                                              secondaryColor={grk?.accentColorSecondary || undefined}
+                                              size={10}
+                                            />
+                                            <span>{gp ? gp.name : `#${pid}`}</span>
+                                          </button>
+                                        );
+                                      })}
+                                    </div>
+                                  )}
+
+                                  {pc.guaranteedRankSlug && pc.guaranteedRankCount > 0 && (
+                                    <div className="inline-flex items-center gap-1.5 text-[10px] font-mono text-amber-200">
+                                      <Sparkles className="size-3 text-amber-400 shrink-0" />
+                                      <span>
+                                        Guaranteed {pc.guaranteedRankCount}x{' '}
+                                        {pc.guaranteedRankExact ? 'Exact ' : 'At Least '}
+                                        {guaranteedRank?.displayName ?? pc.guaranteedRankSlug}
+                                        {pc.guaranteedRankExact ? '' : '+'}
+                                      </span>
+                                    </div>
+                                  )}
+
+                                  {pc.packMode !== 'curated' && totalW > 0 && (
+                                    <div className="flex flex-wrap gap-1.5 text-[10px] font-mono text-slate-400">
+                                      {weightEntries.map(([rkSlug, w]) => {
+                                        const rk = ranksBySlug.get(rkSlug);
+                                        return (
+                                          <span
+                                            key={rkSlug}
+                                            className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800"
+                                          >
+                                            {rk?.abbreviation ?? rkSlug}:{' '}
+                                            <strong className="text-slate-200">
+                                              {((w / totalW) * 100).toFixed(0)}%
+                                            </strong>
+                                          </span>
+                                        );
+                                      })}
+                                    </div>
+                                  )}
+
+                                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-white/5">
+                                    <span className="text-[11px] font-mono text-slate-400">
+                                      {formatPackSummary(pc)} · +T1:{pc.tier1Grant} T2:
+                                      {pc.tier2Grant} T3:{pc.tier3Grant}
+                                    </span>
+                                    {ownedQty > 0 ? (
+                                      <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="outline"
+                                        onClick={() => setSideCardTab('packs')}
+                                        className="h-7 px-2.5 text-xs font-mono border-amber-500/50 text-amber-200 hover:bg-amber-950/40 cursor-pointer"
+                                      >
+                                        Open Owned (x{ownedQty})
+                                      </Button>
+                                    ) : (
+                                      <Badge
+                                        variant="outline"
+                                        className="font-mono text-[10px] border-slate-700 text-slate-400"
+                                      >
+                                        Campaign / Grant
+                                      </Badge>
+                                    )}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </ScrollArea>
                       </div>
                     )}
                   </TacticalFrame>

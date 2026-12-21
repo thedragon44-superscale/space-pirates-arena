@@ -1157,6 +1157,16 @@ func SavePlayerFleetPilotsTx(playerID int, slots []models.PlayerFleetPilotSlot) 
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	requiredPilotIDs := make([]int, 0, len(slots))
+	for _, s := range slots {
+		if s.PilotID > 0 {
+			requiredPilotIDs = append(requiredPilotIDs, s.PilotID)
+		}
+	}
+	if err := verifyPlayerOwnsPilotsWithQuery(tx, playerID, requiredPilotIDs, snap.PilotCatalog); err != nil {
+		return err
+	}
+
 	if _, err := tx.Exec(`DELETE FROM public.spa_player_fleet_pilots WHERE player_id = $1`, playerID); err != nil {
 		return fmt.Errorf("clear player fleet pilots: %w", err)
 	}

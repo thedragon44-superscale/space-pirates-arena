@@ -321,9 +321,21 @@ export const PilotInspectEvoModal: React.FC<PilotInspectEvoModalProps> = ({
                           </Badge>
                         </div>
                         <div className="text-[10px] text-slate-400 mt-0.5">
-                          {pc.cardsPerPack} pilots · +T1:{pc.tier1Grant} T2:{pc.tier2Grant} T3:
-                          {pc.tier3Grant}
+                          {pc.packMode === 'curated'
+                            ? `${pc.guaranteedPilotIds?.length ?? 0} curated`
+                            : pc.packMode === 'hybrid'
+                            ? `${pc.guaranteedPilotIds?.length ?? 0} fixed + ${pc.cardsPerPack} random`
+                            : `${pc.cardsPerPack} random`}{' '}
+                          · +T1:{pc.tier1Grant} T2:{pc.tier2Grant} T3:{pc.tier3Grant}
                         </div>
+                        {pc.guaranteedRankSlug && pc.guaranteedRankCount > 0 && (
+                          <div className="text-[9px] text-amber-300 mt-0.5">
+                            ★ {pc.guaranteedRankCount}x{' '}
+                            {ranksBySlug.get(pc.guaranteedRankSlug)?.abbreviation ??
+                              pc.guaranteedRankSlug}
+                            {pc.guaranteedRankExact ? '' : '+'}
+                          </div>
+                        )}
                       </div>
                       <Button
                         type="button"

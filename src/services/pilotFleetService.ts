@@ -76,15 +76,24 @@ export async function saveMyFleetPilots(slots: PlayerFleetPilotSlot[]): Promise<
 
 // --- Phase 5: CCG Economy, Packs, Inventory, Dismantle & Evolution ---
 
+export type PilotPackMode = 'curated' | 'weighted_random' | 'hybrid';
+
 export interface PilotPackConfig {
   packSlug: string;
   displayName: string;
   description: string;
+  packMode: PilotPackMode;
   cardsPerPack: number;
   rankWeights: Record<string, number>;
+  guaranteedPilotIds: number[];
+  guaranteedRankSlug?: string;
+  guaranteedRankCount: number;
+  guaranteedRankExact: boolean;
   tier1Grant: number;
   tier2Grant: number;
   tier3Grant: number;
+  priceCents: number;
+  isShopListed: boolean;
   isEnabled: boolean;
 }
 

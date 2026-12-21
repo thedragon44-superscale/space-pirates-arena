@@ -3,6 +3,11 @@ import { getApiBaseUrl } from '../config';
 import { getAuthHeaders } from './walletService';
 import type { SpriteFraming } from './campaignService';
 import type { LoreNation, SPAUnitConfig } from './spaService';
+import type {
+  PilotDismantleYield,
+  PilotPackConfig,
+  PlayerPilotInventory,
+} from './pilotFleetService';
 
 export type PilotBrainLayer = 'base_loop' | 'formation' | 'targeting' | 'tactical' | 'macro';
 export type PilotChainTierGroup = 'ensign' | 'lieutenant' | 'commander' | 'captain' | 'admiral';
@@ -175,6 +180,30 @@ export interface PilotAdminCatalogResponse {
   unitClasses: SPAUnitConfig[];
   factions?: LoreNation[];
   unitModifierRegistry?: UnitStatVarMeta[];
+  packConfigs?: PilotPackConfig[];
+  dismantleYields?: Record<string, PilotDismantleYield>;
+}
+
+export interface AdminPilotGrantEntry {
+  pilotId: number;
+  delta?: number;
+  setCount?: number;
+}
+
+export interface AdminPackGrantEntry {
+  packSlug: string;
+  delta?: number;
+  setCount?: number;
+}
+
+export interface AdminPilotInventoryGrantRequest {
+  playerId?: number;
+  pilotGrants?: AdminPilotGrantEntry[];
+  packGrants?: AdminPackGrantEntry[];
+  grantAllEnabledPilots?: boolean;
+  tier1Delta?: number;
+  tier2Delta?: number;
+  tier3Delta?: number;
 }
 
 async function handleJson<T>(res: Response): Promise<T> {
@@ -319,6 +348,60 @@ export async function deleteAdminEvoEdge(
   const res = await fetch(`${base()}/evo?id=${encodeURIComponent(String(evoId))}`, {
     method: 'DELETE',
     headers: getAuthHeaders(),
+  });
+  return handleJson(res);
+}
+
+export async function saveAdminPilotPack(
+  pack: PilotPackConfig
+): Promise<{ success: boolean; packSlug: string; catalog: PilotAdminCatalogResponse }> {
+  const res = await fetch(`${base()}/packs`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+    body: JSON.stringify(pack),
+  });
+  return handleJson(res);
+}
+
+export async function deleteAdminPilotPack(
+  packSlug: string
+): Promise<{ success: boolean; catalog: PilotAdminCatalogResponse }> {
+  const res = await fetch(`${base()}/packs?packSlug=${encodeURIComponent(packSlug)}`, {
+    method: 'DELETE',
+    headers: getAuthHeaders(),
+  });
+  return handleJson(res);
+}
+
+export async function saveAdminDismantleYield(
+  yieldCfg: PilotDismantleYield
+): Promise<{ success: boolean; catalog: PilotAdminCatalogResponse }> {
+  const res = await fetch(`${base()}/dismantle-yields`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+    body: JSON.stringify(yieldCfg),
+  });
+  return handleJson(res);
+}
+
+export async function fetchAdminPlayerPilotInventory(
+  playerId?: number
+): Promise<PlayerPilotInventory> {
+  const qs = playerId && playerId > 0 ? `?playerId=${encodeURIComponent(String(playerId))}` : '';
+  const res = await fetch(`${base()}/inventory${qs}`, {
+    method: 'GET',
+    headers: getAuthHeaders(),
+  });
+  return handleJson<PlayerPilotInventory>(res);
+}
+
+export async function adminGrantPlayerPilotInventory(
+  req: AdminPilotInventoryGrantRequest
+): Promise<{ success: boolean; inventory: PlayerPilotInventory }> {
+  const res = await fetch(`${base()}/inventory`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+    body: JSON.stringify(req),
   });
   return handleJson(res);
 }

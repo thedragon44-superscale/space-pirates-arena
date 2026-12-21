@@ -121,6 +121,9 @@ func main() {
 	http.HandleFunc("/api/admin/arena/sp/pilots/skills", api.AdminPilotSkillsHandler)
 	http.HandleFunc("/api/admin/arena/sp/pilots/perks", api.AdminPilotPerksHandler)
 	http.HandleFunc("/api/admin/arena/sp/pilots/evo", api.AdminPilotEvoHandler)
+	http.HandleFunc("/api/admin/arena/sp/pilots/packs", api.AdminPilotPacksHandler)
+	http.HandleFunc("/api/admin/arena/sp/pilots/dismantle-yields", api.AdminPilotDismantleYieldsHandler)
+	http.HandleFunc("/api/admin/arena/sp/pilots/inventory", api.AdminPlayerPilotInventoryHandler)
 
 	// --- ENVIRONMENT BLUEPRINT & ARENA MAP ROUTES ---
 

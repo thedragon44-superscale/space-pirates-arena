@@ -772,6 +772,21 @@ func SavePlayerSPALoadout(req models.SaveSPALoadoutRequest) (models.SPAPlayerLoa
 		return models.SPAPlayerLoadout{}, err
 	}
 
+	// Enforce pilot ownership server-side for every positive pilotId embedded in squads.
+	embeddedPilotIDs := make([]int, 0)
+	for _, sq := range req.Squads {
+		for _, pid := range sq.PilotIDs {
+			if pid > 0 {
+				embeddedPilotIDs = append(embeddedPilotIDs, pid)
+			}
+		}
+	}
+	if len(embeddedPilotIDs) > 0 {
+		if err := VerifyPlayerOwnsPilots(req.PlayerID, embeddedPilotIDs); err != nil {
+			return models.SPAPlayerLoadout{}, err
+		}
+	}
+
 	indivJSON, err := json.Marshal(req.IndividualUnits)
 	if err != nil {
 		return models.SPAPlayerLoadout{}, err

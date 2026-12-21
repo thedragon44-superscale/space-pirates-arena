@@ -11,6 +11,7 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  Gift,
   Image as ImageIcon,
   Palette,
   Plus,
@@ -38,6 +39,7 @@ import { ColorSwatchPicker } from '../common/color/ColorSwatchPicker';
 import { PilotCcgCard } from '../common/PilotCcgCard';
 import { RANK_SYMBOL_OPTIONS, RankSymbolIcon } from '../common/RankSymbolIcon';
 import { MinioAssetUploadSlot } from './MinioAssetUploadSlot';
+import { SPAPilotPacksEditor } from './SPAPilotPacksEditor';
 import { UnitStatModifiersEditor } from './UnitStatModifiersEditor';
 import {
   buildUnitModifierRegistryMap,
@@ -56,6 +58,7 @@ import {
   type PilotFormationPlacement,
   type PilotProfile,
   type PilotRank,
+  adminGrantPlayerPilotInventory,
   deleteAdminDoctrine,
   deleteAdminEvoEdge,
   deleteAdminPerk,
@@ -728,6 +731,26 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
     }
   };
 
+  const handleGrantPilotToSelf = async (pilot: PilotProfile) => {
+    if (pilot.pilotId <= 0) return;
+    setBusy(true);
+    setStatusMsg(null);
+    try {
+      const res = await adminGrantPlayerPilotInventory({
+        pilotGrants: [{ pilotId: pilot.pilotId, delta: 1 }],
+      });
+      const nowOwned = res.inventory.ownedCounts?.[String(pilot.pilotId)] ?? 0;
+      setStatusMsg({
+        kind: 'ok',
+        text: `Granted +1 "${pilot.name}" to your account (you now own x${nowOwned} — ready to enlist in Barracks).`,
+      });
+    } catch (err) {
+      setStatusMsg({ kind: 'err', text: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   // Single-TX creator for a full 5-rank squad + linear evo tree (Ensign -> LT -> CDR -> CAPT -> ADM)
   const handleCreateFiveRankSquadBatch = async () => {
     const slugBase = batchBaseSlug.trim().toLowerCase().replace(/[^a-z0-9_]+/g, '_');
@@ -1128,17 +1151,30 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                   {allCardsOpen ? 'Collapse Sections' : 'Expand All'}
                 </Button>
                 {pilotDraft.pilotId > 0 && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="destructive"
-                    disabled={busy}
-                    onClick={() => void handleDeletePilot(pilotDraft.pilotId)}
-                    className="h-9 px-3 text-xs font-semibold cursor-pointer"
-                  >
-                    <Trash2 className="size-3.5 mr-1.5" />
-                    Delete
-                  </Button>
+                  <>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() => void handleGrantPilotToSelf(pilotDraft)}
+                      className="h-9 px-3 text-xs font-semibold border-amber-500/50 bg-amber-950/30 text-amber-200 hover:bg-amber-950/60 cursor-pointer"
+                    >
+                      <Gift className="size-3.5 mr-1.5" />
+                      Grant +1 to Me
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="destructive"
+                      disabled={busy}
+                      onClick={() => void handleDeletePilot(pilotDraft.pilotId)}
+                      className="h-9 px-3 text-xs font-semibold cursor-pointer"
+                    >
+                      <Trash2 className="size-3.5 mr-1.5" />
+                      Delete
+                    </Button>
+                  </>
                 )}
                 <Button
                   type="button"
@@ -2106,6 +2142,17 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
             ))}
           </div>
         </div>
+      )}
+
+      {/* ==================================================================== */}
+      {/* SUB-TAB 3: REQUISITION PACK STUDIO & DISMANTLE YIELDS                */}
+      {/* ==================================================================== */}
+      {subTab === 'packs' && catalog && (
+        <SPAPilotPacksEditor
+          catalog={catalog}
+          onCatalogUpdated={applyCatalogUpdate}
+          onNotify={setStatusMsg}
+        />
       )}
 
       {/* ==================================================================== */}

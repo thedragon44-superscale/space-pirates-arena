@@ -15,6 +15,7 @@ import {
   Mic,
   Music,
   Orbit,
+  Package,
   Search,
   Shield,
   SlidersHorizontal,
@@ -34,7 +35,7 @@ import { ChamferButton, TacticalKeycap } from '@/components/ui/tactical';
 export type SPAAdminTab = AdminConfigTab | 'media';
 export type ArenaConfigSubTab = 'rulesets' | 'modes';
 export type LoreAISubTab = 'commanders' | 'pilots' | 'lore';
-export type PilotCreatorSubTab = 'editor' | 'evo' | 'catalog';
+export type PilotCreatorSubTab = 'editor' | 'evo' | 'packs' | 'catalog';
 
 export interface AdminNavRoute {
   tab: SPAAdminTab;
@@ -58,6 +59,7 @@ const LORE_SUB_LABELS: Record<LoreAISubTab, string> = {
 const PILOT_SUB_LABELS: Record<PilotCreatorSubTab, string> = {
   editor: 'Pilot Studio',
   evo: 'Evo Trees',
+  packs: 'Requisition Packs',
   catalog: 'Ranks & Catalogs',
 };
 
@@ -252,6 +254,7 @@ const PILOT_ITEMS: ReadonlyArray<{
 }> = [
   { id: 'editor', label: 'Pilot Studio', icon: <UserPlus className="size-3" /> },
   { id: 'evo', label: 'Evo Trees', icon: <GitBranch className="size-3" /> },
+  { id: 'packs', label: 'Requisition Packs', icon: <Package className="size-3" /> },
   { id: 'catalog', label: 'Ranks & Catalogs', icon: <Layers className="size-3" /> },
 ];
 
