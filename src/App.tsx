@@ -215,6 +215,17 @@ export default function App() {
     };
   }, [inMenuBgmView, menuBgmTrack, menuBgmSyncNonce]);
 
+  // If the PvP host starts the match while the player is inside a lobby overlay,
+  // hideNavCount transitions 0 -> >0; dismiss the overlay so the live match isn't trapped hidden.
+  const prevHideNavCountRef = useRef<number>(hideNavCount);
+  useEffect(() => {
+    const prev = prevHideNavCountRef.current;
+    prevHideNavCountRef.current = hideNavCount;
+    if (view === 'space-pirates-arena' && prev === 0 && hideNavCount > 0 && arenaOverlay !== null) {
+      setArenaOverlay(null);
+    }
+  }, [view, hideNavCount, arenaOverlay]);
+
   const handleLoginSuccess = (user: PlayerSession) => {
     setAuthToken(user.token || null);
     invalidateMapsCache();
@@ -304,17 +315,6 @@ export default function App() {
 
   const effectiveSubmodeTag = submodeTagOverride ?? fallbackSubmodeTag;
   const showGlobalNav = hideNavCount === 0;
-
-  // If the PvP host starts the match while the player is inside a lobby overlay,
-  // hideNavCount transitions 0 -> >0; dismiss the overlay so the live match isn't trapped hidden.
-  const prevHideNavCountRef = useRef<number>(hideNavCount);
-  useEffect(() => {
-    const prev = prevHideNavCountRef.current;
-    prevHideNavCountRef.current = hideNavCount;
-    if (view === 'space-pirates-arena' && prev === 0 && hideNavCount > 0 && arenaOverlay !== null) {
-      setArenaOverlay(null);
-    }
-  }, [view, hideNavCount, arenaOverlay]);
 
   const handleGlobalHome = () => {
     if (view === 'main-menu') return;
