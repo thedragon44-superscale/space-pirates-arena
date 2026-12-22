@@ -58,6 +58,8 @@ let loadingByUrl = new Map<string, Promise<AudioBuffer | null>>();
 let bankVersion = 0;
 let fetchedBaseUrl = '';
 let inflightFetch: Promise<void> | null = null;
+let inflightBaseUrl = '';
+let fetchSeq = 0;
 const bankListeners = new Set<() => void>();
 
 function notifyBankListeners(): void {
@@ -95,15 +97,21 @@ export function loadSfxBank(force = false): Promise<void> {
   if (!force && fetchedBaseUrl === baseUrl && inflightFetch === null) {
     return Promise.resolve();
   }
-  if (!force && inflightFetch) {
+  if (!force && inflightFetch && inflightBaseUrl === baseUrl) {
     return inflightFetch;
   }
+
+  const seq = ++fetchSeq;
+  inflightBaseUrl = baseUrl;
 
   const run = (async () => {
     try {
       const res = await fetch(`${baseUrl}/api/arena/sp/sfx-bank`);
       if (!res.ok) return;
       const body = (await res.json()) as { bindings?: SfxCueBinding[] };
+      if (seq !== fetchSeq || getApiBaseUrl().replace(/\/$/, '') !== baseUrl) {
+        return;
+      }
       const rows = Array.isArray(body?.bindings) ? body.bindings : [];
       const next = new Map<string, SfxCueBinding>();
       for (const b of rows) {
@@ -124,6 +132,7 @@ export function loadSfxBank(force = false): Promise<void> {
   return run.finally(() => {
     if (inflightFetch === run) {
       inflightFetch = null;
+      inflightBaseUrl = '';
     }
   });
 }

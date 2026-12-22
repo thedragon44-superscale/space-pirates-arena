@@ -153,6 +153,7 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
   const [openRooms, setOpenRooms] = useState<SPARoomSummary[]>([]);
   const [loadingRooms, setLoadingRooms] = useState<boolean>(false);
   const [roomBusy, setRoomBusy] = useState<boolean>(false);
+  const [roomError, setRoomError] = useState<string | null>(null);
   const [loadoutConflict, setLoadoutConflict] = useState<LoadoutConflictSummary>({
     hasConflict: false,
     reason: null,
@@ -261,6 +262,20 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
       ? activeGameMode.rules.maxResourceMeter
       : config.ruleset.maxResourceMeter;
 
+  // Auto-unready if the player switches to (or develops) a conflicted loadout while already Ready
+  useEffect(() => {
+    if (mySeat && myIsReady && loadoutConflict.hasConflict && onSetReady) {
+      onSetReady(false);
+      setDockStatusMsg({
+        kind: 'err',
+        text:
+          loadoutConflict.reason ||
+          'Un-readied: resolve glowing red squad conflicts before launching.',
+        nonce: Date.now(),
+      });
+    }
+  }, [mySeat, myIsReady, loadoutConflict, onSetReady]);
+
   const handleToggleReady = useCallback(() => {
     if (!mySeat || !onSetReady) return;
     if (!myIsReady && loadoutConflict.hasConflict) {
@@ -278,6 +293,7 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
     canManageSeats &&
     mapCompat.compatible &&
     !hasUnassignedAI &&
+    !(mySeat && loadoutConflict.hasConflict) &&
     readySeatCount >= minPlayers &&
     allHumansReady &&
     status === 'connected';
@@ -303,7 +319,7 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
         `Need at least ${minPlayers} ready Soldiers (${readySeatCount}/${minPlayers})`
       );
     }
-    if (mySeat && !myIsReady && loadoutConflict.hasConflict && loadoutConflict.reason) {
+    if (mySeat && loadoutConflict.hasConflict && loadoutConflict.reason) {
       reasons.push(loadoutConflict.reason);
     } else if (!allHumansReady) {
       reasons.push(
@@ -450,8 +466,11 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
                       disabled={roomBusy}
                       onClick={async () => {
                         setRoomBusy(true);
+                        setRoomError(null);
                         try {
                           await onCloseRoom();
+                        } catch (err) {
+                          setRoomError(err instanceof Error ? err.message : 'Failed to close room');
                         } finally {
                           setRoomBusy(false);
                         }
@@ -480,8 +499,11 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
                       disabled={roomBusy}
                       onClick={async () => {
                         setRoomBusy(true);
+                        setRoomError(null);
                         try {
                           await onLeaveRoom();
+                        } catch (err) {
+                          setRoomError(err instanceof Error ? err.message : 'Failed to leave room');
                         } finally {
                           setRoomBusy(false);
                         }
@@ -503,7 +525,10 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
                 type="button"
                 variant="telemetry"
                 size="xs"
-                onClick={() => setRoomBrowserOpen(true)}
+                onClick={() => {
+                  setRoomError(null);
+                  setRoomBrowserOpen(true);
+                }}
                 className="h-7"
               >
                 <Users className="size-3.5 text-[var(--spa-emerald)]" />
@@ -884,6 +909,18 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
 
               <ScrollArea className="flex-1 min-h-0 max-h-[62vh]">
                 <div className="p-5 flex flex-col gap-4">
+                  {roomError && (
+                    <div className="px-3 py-2 spa-chamfer-sm border border-[var(--spa-border-crimson)] bg-[var(--spa-crimson-dim)] text-[var(--spa-crimson)] font-mono text-xs flex items-center justify-between gap-2">
+                      <span>{roomError}</span>
+                      <button
+                        type="button"
+                        onClick={() => setRoomError(null)}
+                        className="text-[10px] uppercase tracking-wider underline cursor-pointer"
+                      >
+                        Dismiss
+                      </button>
+                    </div>
+                  )}
                   {onCreateRoom && (
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <button
@@ -891,9 +928,14 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
                         disabled={roomBusy}
                         onClick={async () => {
                           setRoomBusy(true);
+                          setRoomError(null);
                           try {
                             await onCreateRoom('pve');
                             setRoomBrowserOpen(false);
+                          } catch (err) {
+                            setRoomError(
+                              err instanceof Error ? err.message : 'Failed to create skirmish room'
+                            );
                           } finally {
                             setRoomBusy(false);
                           }
@@ -913,9 +955,14 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
                         disabled={roomBusy}
                         onClick={async () => {
                           setRoomBusy(true);
+                          setRoomError(null);
                           try {
                             await onCreateRoom('pvp');
                             setRoomBrowserOpen(false);
+                          } catch (err) {
+                            setRoomError(
+                              err instanceof Error ? err.message : 'Failed to create PvP room'
+                            );
                           } finally {
                             setRoomBusy(false);
                           }

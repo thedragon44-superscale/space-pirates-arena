@@ -13,6 +13,8 @@ export interface PlayVoiceOptions {
   dialogueText: string;
   fallbackDurationMs?: number;
   radioFilter?: boolean;
+  /** True for live in-match comms HUD dialogue suppressed when matchDialogueEnabled is false */
+  isMatchDialogue?: boolean;
   onComplete?: () => void;
 }
 
@@ -178,12 +180,20 @@ class NarrativeAudioController {
    */
   public playVoiceLine(opts: PlayVoiceOptions): VoicePlaybackHandle {
     const { audioMuted, matchDialogueEnabled } = useSettingsStore.getState();
-    // When match dialogue is disabled, suppress live radio comms playback, chirps, and ducking immediately.
-    if (opts.radioFilter && !matchDialogueEnabled) {
+    // When match dialogue is disabled, suppress live in-match comms playback, chirps, and ducking immediately.
+    if (opts.isMatchDialogue && !matchDialogueEnabled) {
       this.stop();
+      let cancelled = false;
+      if (opts.onComplete) {
+        queueMicrotask(() => {
+          if (!cancelled) opts.onComplete?.();
+        });
+      }
       return {
         estimatedDurationMs: 0,
-        cancel: () => {},
+        cancel: () => {
+          cancelled = true;
+        },
       };
     }
 
@@ -208,7 +218,7 @@ class NarrativeAudioController {
 
     const startFallbackTimer = (ms: number) => {
       if (this.playbackSeq !== seq) return;
-      if (routing) {
+      if (routing && opts.radioFilter) {
         this.playSquelchChirp(routing.ctx, routing.masterGain, routing.noiseBuffer, 'open');
       }
       this.activeTimerId = window.setTimeout(finish, ms);

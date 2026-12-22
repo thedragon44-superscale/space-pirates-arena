@@ -119,6 +119,7 @@ export class VfxEngine {
   private rActive = new Uint8Array(MAX_RINGS);
   private rX = new Float32Array(MAX_RINGS);
   private rY = new Float32Array(MAX_RINGS);
+  private rStartRadius = new Float32Array(MAX_RINGS);
   private rRadius = new Float32Array(MAX_RINGS);
   private rMaxRadius = new Float32Array(MAX_RINGS);
   private rLife = new Float32Array(MAX_RINGS);
@@ -227,6 +228,7 @@ export class VfxEngine {
     this.rActive[idx] = 1;
     this.rX[idx] = x;
     this.rY[idx] = y;
+    this.rStartRadius[idx] = startRadius;
     this.rRadius[idx] = startRadius;
     this.rMaxRadius[idx] = maxRadius;
     this.rLife[idx] = life;
@@ -760,9 +762,10 @@ export class VfxEngine {
       }
       this.rLife[i] = nextLife;
       const t = 1 - nextLife / this.rMaxLife[i];
-      // Ease-out cubic expansion
+      // Ease-out cubic expansion from startRadius to maxRadius
       const eased = 1 - Math.pow(1 - t, 3);
-      this.rRadius[i] = this.rMaxRadius[i] * eased;
+      this.rRadius[i] =
+        this.rStartRadius[i] + (this.rMaxRadius[i] - this.rStartRadius[i]) * eased;
     }
 
     for (let i = 0; i < MAX_SHIELD_ARCS; i++) {

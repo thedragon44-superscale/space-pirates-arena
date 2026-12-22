@@ -73,6 +73,7 @@ const LAST_MAP_STORAGE_KEY = 'spa_last_arena_map_id';
 export interface SpacePiratesArenaViewProps {
   player: PlayerSession;
   refreshNonce?: number;
+  externalOverlayOpen?: boolean;
   onExitToMenu: () => void;
   onOpenBarracks?: () => void;
   onOpenMapBuilder?: () => void;
@@ -96,6 +97,7 @@ function formatElimLabel(reason: EliminationReason): string {
 export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
   player,
   refreshNonce = 0,
+  externalOverlayOpen = false,
   onExitToMenu,
   onOpenBarracks,
   onOpenMapBuilder,
@@ -473,13 +475,13 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
 
   const handleCreateRoom = useCallback(
     async (mode: 'pve' | 'pvp') => {
+      const created = await createSPARoom(mode);
       if (isHost && matchMode === 'pvp' && roomId) {
         intentionalCloseRef.current = true;
         closeRoom();
       } else {
         leaveSeat();
       }
-      const created = await createSPARoom(mode);
       autoSeatedRoomRef.current = '';
       autoMappedRoomRef.current = '';
       setRoomId(created.roomId);
@@ -1478,43 +1480,57 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
       </div>
 
       {/* Dedicated Match Hotkeys Controller (auto-unmounts when returning to ArenaLobbyView) */}
-      <ArenaHotkeys
-        status={status}
-        hud={displayHud}
-        mySeat={displayMySeat}
-        latestStateRef={latestStateRef}
-        config={config}
-        activeLoadout={activeLoadout}
-        isPaused={matchMenuOpen}
-        isModalOpen={rulesModalOpen || mapPickerOpen || bgmPickerOpen}
-        isLobbyOpen={false}
-        showFlagshipNav={hud.skirmishMode === SkirmishMode.FlagshipBattle}
-        onSelectFlagshipNav={handleSelectFlagshipNavOptimistic}
-        onDeploySquad={handleDeploySquadWithAudio}
-        onToggleMenu={handleToggleMatchMenu}
-        escapeManagedByDialog
-      />
+      {(() => {
+        const activeGameMode =
+          config?.gameModes?.find((m) => m.modeKey === hud.gameModeKey) ?? null;
+        const showFlagshipNav =
+          Boolean(
+            activeGameMode
+              ? activeGameMode.rules.spawnFlagship
+              : hud.skirmishMode === SkirmishMode.FlagshipBattle
+          ) || Boolean(displayMySeat?.flagshipAlive);
+        return (
+          <>
+            <ArenaHotkeys
+              status={status}
+              hud={displayHud}
+              mySeat={displayMySeat}
+              latestStateRef={latestStateRef}
+              config={config}
+              activeLoadout={activeLoadout}
+              isPaused={matchMenuOpen}
+              isModalOpen={rulesModalOpen || mapPickerOpen || bgmPickerOpen || externalOverlayOpen}
+              isLobbyOpen={false}
+              showFlagshipNav={showFlagshipNav}
+              onSelectFlagshipNav={handleSelectFlagshipNavOptimistic}
+              onDeploySquad={handleDeploySquadWithAudio}
+              onToggleMenu={handleToggleMatchMenu}
+              escapeManagedByDialog
+            />
 
-      {/* Unified Bottom Strip: Command Card (Left) | Active Seat Cards (Center) | Utility Cluster (Right) */}
-      <ArenaBottomBar
-        status={status}
-        hud={displayHud}
-        myPlayerId={player.id}
-        mySeat={displayMySeat}
-        config={config}
-        activeLoadout={activeLoadout}
-        showFlagshipNav={hud.skirmishMode === SkirmishMode.FlagshipBattle}
-        flagshipNavMode={displayFlagshipNavMode}
-        onSelectFlagshipNav={handleSelectFlagshipNavOptimistic}
-        onDeploySquad={handleDeploySquadWithAudio}
-        recentDeploySlot={recentDeploySlot}
-        onOpenRules={() => setRulesModalOpen(true)}
-        canAccessDiagnostics={isDevTesterOrAdminRole(player.role)}
-        onOpenMenu={() => {
-          setConfirmExitMenu(false);
-          setMatchMenuOpen(true);
-        }}
-      />
+            {/* Unified Bottom Strip: Command Card (Left) | Active Seat Cards (Center) | Utility Cluster (Right) */}
+            <ArenaBottomBar
+              status={status}
+              hud={displayHud}
+              myPlayerId={player.id}
+              mySeat={displayMySeat}
+              config={config}
+              activeLoadout={activeLoadout}
+              showFlagshipNav={showFlagshipNav}
+              flagshipNavMode={displayFlagshipNavMode}
+              onSelectFlagshipNav={handleSelectFlagshipNavOptimistic}
+              onDeploySquad={handleDeploySquadWithAudio}
+              recentDeploySlot={recentDeploySlot}
+              onOpenRules={() => setRulesModalOpen(true)}
+              canAccessDiagnostics={isDevTesterOrAdminRole(player.role)}
+              onOpenMenu={() => {
+                setConfirmExitMenu(false);
+                setMatchMenuOpen(true);
+              }}
+            />
+          </>
+        );
+      })()}
 
       {/* Host Map Picker during Finished screen */}
       {mapPickerOpen && (

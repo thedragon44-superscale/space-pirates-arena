@@ -115,6 +115,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   const showAccountsAdmin = __ENABLE_ADMIN_TOOLS__ && isSuperAdmin;
 
   const activateOnKey = (e: React.KeyboardEvent, action: () => void) => {
+    if (e.target !== e.currentTarget) return;
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
       action();
@@ -278,6 +279,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                           e.stopPropagation();
                           onOpenMapBuilder('blueprints');
                         }}
+                        onKeyDown={(e) => e.stopPropagation()}
                         className="bg-[var(--spa-border-amber)]"
                       >
                         <span className="text-[var(--spa-amber-hot)]">Blueprints</span>
@@ -290,6 +292,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                           e.stopPropagation();
                           onOpenMapBuilder('composer');
                         }}
+                        onKeyDown={(e) => e.stopPropagation()}
                       >
                         Composer
                       </ChamferButton>

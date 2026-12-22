@@ -79,12 +79,17 @@ function buildDraft(
   fallbackFleetSlots?: PlayerFleetPilotSlot[]
 ): SlotDraft {
   const squadsById = buildSquadsMap(existing?.squads);
-  // Preserve embedded pilotIds if present; if slot 1 has none, seed from spa_player_fleet_pilots
+  // Preserve embedded pilotIds if the loadout has been saved with pilotIds (including all-drone [0, 0, ...]);
+  // only fall back to legacy spa_player_fleet_pilots for Slot 1 when no squad has a pilotIds array yet.
   let hasEmbedded = false;
   for (const id of ALL_SQUAD_IDS) {
     const found = existing?.squads.find((s) => s.id === id);
-    if (found?.pilotIds && found.pilotIds.some((pid) => pid > 0)) {
-      squadsById[id] = { ...squadsById[id], pilotIds: [...found.pilotIds] };
+    if (Array.isArray(found?.pilotIds)) {
+      const normalized = Array.from(
+        { length: squadsById[id].units.length },
+        (_, idx) => found.pilotIds?.[idx] ?? 0
+      );
+      squadsById[id] = { ...squadsById[id], pilotIds: normalized };
       hasEmbedded = true;
     } else {
       squadsById[id] = {
@@ -98,6 +103,7 @@ function buildDraft(
       const sqId = (fs.battalionIndex - 1) * 4 + fs.squadSlot;
       const sq = squadsById[sqId];
       if (!sq || fs.shipIndex < 0 || fs.shipIndex >= sq.units.length) continue;
+      if (fs.unitClass && fs.unitClass !== sq.units[fs.shipIndex]) continue;
       const pids = [...(sq.pilotIds ?? Array.from({ length: sq.units.length }, () => 0))];
       pids[fs.shipIndex] = fs.pilotId;
       squadsById[sqId] = { ...sq, pilotIds: pids };
@@ -402,6 +408,9 @@ export const BarracksView: React.FC<BarracksViewProps> = ({
         battalions: [],
       });
       await saveMyFleetPilots(activePilotSlots);
+      setInventory((prev) =>
+        prev ? { ...prev, slottedPilotIds: activePilotSlots.map((s) => s.pilotId) } : prev
+      );
 
       setSavedLoadouts((prev) => {
         const next = prev.filter((l) => l.slotIndex !== editSlot);

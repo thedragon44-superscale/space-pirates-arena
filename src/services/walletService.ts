@@ -1,6 +1,6 @@
 // src/services/walletService.ts
 // Space Pirate's Arena Authentication & Player Session Service
-import { getApiBaseUrl } from '../config';
+import { getApiBaseUrl, subscribeServerConfig } from '../config';
 
 export type PlayerRole = 'player' | 'dev_tester' | 'house_admin' | 'super_admin';
 
@@ -130,6 +130,17 @@ export function clearAuthToken(): void {
   persistAuthToken(null);
 }
 
+// Immediately wipe stored auth token whenever the active server origin changes
+// so background pollers never leak a Bearer token to a different/plaintext host.
+let lastAuthApiBaseUrl = getApiBaseUrl();
+subscribeServerConfig(() => {
+  const nextUrl = getApiBaseUrl();
+  if (nextUrl !== lastAuthApiBaseUrl) {
+    lastAuthApiBaseUrl = nextUrl;
+    clearAuthToken();
+  }
+});
+
 export function getAuthToken(): string | null {
   if (activeAuthToken) return activeAuthToken;
   try {
@@ -163,6 +174,34 @@ export function getAuthHeaders(extra?: Record<string, string>): Record<string, s
   return headers;
 }
 
+async function buildAuthHttpError(res: Response, fallbackPrefix: string): Promise<Error & { status?: number }> {
+  let detail = '';
+  try {
+    const raw = (await res.text()).trim();
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw) as { message?: unknown; error?: unknown };
+        if (typeof parsed?.message === 'string' && parsed.message.trim()) {
+          detail = parsed.message.trim();
+        } else if (typeof parsed?.error === 'string' && parsed.error.trim()) {
+          detail = parsed.error.trim();
+        } else {
+          detail = raw;
+        }
+      } catch {
+        detail = raw;
+      }
+    }
+  } catch {
+    // ignore body read errors
+  }
+  const err = new Error(detail || `${fallbackPrefix} (HTTP ${res.status})`) as Error & {
+    status?: number;
+  };
+  err.status = res.status;
+  return err;
+}
+
 export async function loginPlayer(username: string, password: string): Promise<AuthResponse> {
   const res = await fetch(`${getApiBaseUrl()}/api/login`, {
     method: 'POST',
@@ -170,7 +209,7 @@ export async function loginPlayer(username: string, password: string): Promise<A
     body: JSON.stringify({ username, password }),
   });
   if (!res.ok) {
-    throw new Error(`Login request failed (HTTP ${res.status})`);
+    throw await buildAuthHttpError(res, 'Login request failed');
   }
   const data = (await res.json()) as AuthResponse;
   if (data.success && data.token) {
@@ -186,7 +225,7 @@ export async function registerPlayer(username: string, password: string): Promis
     body: JSON.stringify({ username, password }),
   });
   if (!res.ok) {
-    throw new Error(`Registration request failed (HTTP ${res.status})`);
+    throw await buildAuthHttpError(res, 'Registration request failed');
   }
   const data = (await res.json()) as AuthResponse;
   if (data.success && data.token) {

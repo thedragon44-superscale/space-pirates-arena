@@ -5,6 +5,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Bot, Shield, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Switch } from '@/components/ui/switch';
@@ -55,12 +61,16 @@ export const PilotEnlistmentModal: React.FC<PilotEnlistmentModalProps> = ({
   const [ownedOnly, setOwnedOnly] = useState<boolean>(false);
 
   const isCmdShip = Boolean(target && units[target.unitClass]?.isCommandShip);
+  const targetBattalion = target?.battalionIndex;
+  const targetSquad = target?.squadSlot;
+  const targetShip = target?.shipIndex;
+  const targetUnitClass = target?.unitClass;
 
   useEffect(() => {
-    if (!target) return;
+    if (targetUnitClass === undefined) return;
     setSearch('');
-    setRankFilter(units[target.unitClass]?.isCommandShip ? 'admiral' : 'all');
-  }, [target, units]);
+    setRankFilter(isCmdShip ? 'admiral_tier' : 'all');
+  }, [targetBattalion, targetSquad, targetShip, targetUnitClass, isCmdShip]);
 
   const ranksBySlug = useMemo(
     () => new Map((catalog?.ranks ?? []).map((r) => [r.rankSlug, r])),
@@ -99,7 +109,11 @@ export const PilotEnlistmentModal: React.FC<PilotEnlistmentModalProps> = ({
     const q = search.trim().toLowerCase();
     return catalog.pilots
       .filter((p) => {
-        if (rankFilter !== 'all' && p.rankSlug !== rankFilter) return false;
+        if (rankFilter === 'admiral_tier') {
+          if (!ranksBySlug.get(p.rankSlug)?.canPilotCommandShip) return false;
+        } else if (rankFilter !== 'all' && p.rankSlug !== rankFilter) {
+          return false;
+        }
         const owned = getOwnedCount(p.pilotId);
         if (ownedOnly && owned !== undefined && owned < 1) return false;
         if (
@@ -149,29 +163,31 @@ export const PilotEnlistmentModal: React.FC<PilotEnlistmentModalProps> = ({
   if (!target || !catalog) return null;
 
   return (
-    <div
-      className="fixed inset-0 z-[80] bg-black/80 flex items-center justify-center p-4"
-      onClick={onClose}
+    <Dialog
+      open={Boolean(target && catalog)}
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
     >
-      <div
-        className="w-full max-w-5xl max-h-[86vh] flex flex-col rounded-lg border border-cyan-500/50 bg-slate-950 p-4 gap-3 shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
+      <DialogContent
+        showCloseButton={false}
+        className="w-[95vw] sm:max-w-5xl max-w-5xl max-h-[86vh] flex flex-col rounded-lg border border-cyan-500/50 bg-slate-950 text-slate-100 p-4 gap-3 shadow-2xl"
       >
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
           <div className="font-sans">
-            <div className="text-sm font-bold text-cyan-200 flex items-center gap-2">
+            <DialogTitle className="text-sm font-bold text-cyan-200 flex items-center gap-2">
               <Shield className="size-4 text-cyan-400" />
               Pilot Enlistment — B{target.battalionIndex}·S{target.squadSlot}·Bay #
               {target.shipIndex + 1} ({formatUnitClassName(target.unitClass)})
-            </div>
+            </DialogTitle>
             {isCmdShip ? (
-              <div className="text-xs text-amber-300 mt-0.5">
+              <DialogDescription className="text-xs text-amber-300 mt-0.5">
                 Command Ship Bay: Exclusively accepts Admiral / Grand Admiral pilots.
-              </div>
+              </DialogDescription>
             ) : (
-              <div className="text-xs text-slate-400 mt-0.5">
+              <DialogDescription className="text-xs text-slate-400 mt-0.5">
                 Enlist a pilot to command this hull, or leave unpiloted as a Drone Unit (follows squad officer behavior).
-              </div>
+              </DialogDescription>
             )}
           </div>
 
@@ -223,6 +239,19 @@ export const PilotEnlistmentModal: React.FC<PilotEnlistmentModalProps> = ({
             >
               All
             </button>
+            {catalog.ranks.some((r) => r.canPilotCommandShip) && (
+              <button
+                type="button"
+                onClick={() => setRankFilter('admiral_tier')}
+                className={`px-2 py-1 rounded border text-[10px] font-mono uppercase cursor-pointer ${
+                  rankFilter === 'admiral_tier'
+                    ? 'border-amber-400 bg-amber-500/20 text-amber-200'
+                    : 'border-slate-800 bg-slate-900 text-slate-400'
+                }`}
+              >
+                Admiral Tier
+              </button>
+            )}
             {catalog.ranks.map((r) => (
               <button
                 key={r.rankSlug}
@@ -281,7 +310,7 @@ export const PilotEnlistmentModal: React.FC<PilotEnlistmentModalProps> = ({
             )}
           </div>
         </ScrollArea>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 };

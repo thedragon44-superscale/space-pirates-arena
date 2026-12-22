@@ -166,6 +166,127 @@ const ConfigSwitchRow: React.FC<ConfigSwitchRowProps> = ({
   );
 };
 
+function clampNum(v: number, min: number, max: number | undefined, fallback: number, integer = false): number {
+  const n = Number.isFinite(v) ? v : fallback;
+  const floored = integer ? Math.floor(n) : n;
+  const lo = Math.max(min, floored);
+  return max !== undefined ? Math.min(max, lo) : lo;
+}
+
+function clampRulesetDraft(d: SPARuleset): SPARuleset {
+  const t = d.tuning;
+  return {
+    ...d,
+    squadCostMultiplier: clampNum(d.squadCostMultiplier, 0.25, 3, 1),
+    battalionCostMultiplier: clampNum(d.battalionCostMultiplier, 0.25, 3, 1),
+    deployCooldownTicks: clampNum(d.deployCooldownTicks, 0, 120, 0, true),
+    countdownSec: clampNum(d.countdownSec, 0, 30, 0, true),
+    targetClusterCount: clampNum(d.targetClusterCount, 1, 25, 1, true),
+    cargoDropPct: clampNum(d.cargoDropPct, 0, 1, 0),
+    cargoDropTtlSec: clampNum(d.cargoDropTtlSec, 5, undefined, 5),
+    fullCargoOffloadBonusPct: clampNum(d.fullCargoOffloadBonusPct, 0, 2, 0),
+    baseOffloadRadius: clampNum(d.baseOffloadRadius, 40, undefined, 40),
+    rematchCountdownSec: clampNum(d.rematchCountdownSec, 0, 15, 0, true),
+    tuning: {
+      ...t,
+      cargoPickupRadius: clampNum(t.cargoPickupRadius, 15, 200, 52),
+      cargoSeekRange: clampNum(t.cargoSeekRange, 100, 4000, 950),
+      rallyAuraRegenPerSec: clampNum(t.rallyAuraRegenPerSec, 0, 200, 0),
+      baseRallyRegenPerSec: clampNum(t.baseRallyRegenPerSec, 0, 200, 0),
+      repairSupplyMax: clampNum(t.repairSupplyMax, 50, 5000, 600),
+      healingRebindRange: clampNum(t.healingRebindRange ?? 650, 100, 3000, 650),
+      cryoDamageMult: clampNum(t.cryoDamageMult, 0.1, 5, 1.5),
+      cryoBaseDamageMult: clampNum(t.cryoBaseDamageMult, 0, 2, 0),
+      cryoMinSpeedFloor: clampNum(t.cryoMinSpeedFloor, 0.05, 0.95, 0.25),
+      squadLeashRadius: clampNum(t.squadLeashRadius, 60, 800, 210),
+      cornerBaseMargin: clampNum(t.cornerBaseMargin, 80, 420, 175),
+      openingWindowSec: clampNum(t.openingWindowSec, 0, 300, 0, true),
+      multiplayerReadyTimerSec: clampNum(t.multiplayerReadyTimerSec ?? 45, 5, 300, 45, true),
+      capitalClinchHoldPct: clampNum(t.capitalClinchHoldPct, 0.5, 1, 0.85),
+      recruitIntervalMult: clampNum(t.recruitIntervalMult, 0.3, 3, 1.35),
+      tacticianIntervalMult: clampNum(t.tacticianIntervalMult, 0.3, 3, 1.0),
+      corsairIntervalMult: clampNum(t.corsairIntervalMult, 0.3, 3, 0.72),
+    },
+  };
+}
+
+interface ClampedNumericInputProps {
+  value: number;
+  min: number;
+  max?: number;
+  step?: number;
+  fallback: number;
+  integer?: boolean;
+  className?: string;
+  onCommit: (next: number) => void;
+}
+
+const ClampedNumericInput: React.FC<ClampedNumericInputProps> = ({
+  value,
+  min,
+  max,
+  step,
+  fallback,
+  integer = false,
+  className,
+  onCommit,
+}) => {
+  const [text, setText] = useState<string>(String(value));
+  const [focused, setFocused] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (!focused) {
+      setText(String(value));
+    }
+  }, [value, focused]);
+
+  const commit = (rawStr: string) => {
+    const trimmed = rawStr.trim();
+    const parsed = trimmed === '' ? NaN : Number(trimmed);
+    const next = clampNum(parsed, min, max, fallback, integer);
+    setText(String(next));
+    onCommit(next);
+  };
+
+  return (
+    <Input
+      type="number"
+      min={min}
+      max={max}
+      step={step}
+      value={focused ? text : String(value)}
+      onFocus={() => {
+        setFocused(true);
+        setText(String(value));
+      }}
+      onChange={(e) => {
+        const nextText = e.target.value;
+        setText(nextText);
+        const trimmed = nextText.trim();
+        if (trimmed === '' || trimmed === '-' || trimmed === '.' || trimmed.endsWith('.')) {
+          return;
+        }
+        const parsed = Number(trimmed);
+        if (!Number.isFinite(parsed)) return;
+        const candidate = integer ? Math.floor(parsed) : parsed;
+        if (candidate >= min && (max === undefined || candidate <= max)) {
+          onCommit(candidate);
+        }
+      }}
+      onBlur={() => {
+        setFocused(false);
+        commit(text);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') {
+          e.currentTarget.blur();
+        }
+      }}
+      className={className}
+    />
+  );
+};
+
 interface SharpSelectProps {
   value: string;
   options: readonly SelectOpt[];
@@ -266,6 +387,14 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
   // Resource & Unit dirty counters (for navigation guard)
   const [dirtyResCount, setDirtyResCount] = useState<number>(0);
   const [dirtyUnitCount, setDirtyUnitCount] = useState<number>(0);
+  const forceHydrateRulesetRef = useRef<boolean>(false);
+  const lastHydratedRulesetRef = useRef<{ rulesetId: number; json: string } | null>(null);
+
+  useEffect(() => {
+    if (activeTab !== 'resources') {
+      setDirtyResCount(0);
+    }
+  }, [activeTab]);
 
   const openSearch = useVariableInfoStore((s) => s.openSearch);
   const isAdmin = isHouseAdminRole(player.role);
@@ -274,18 +403,27 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
 
   // Bridge shell-mounted VariableInfoModal "Jump to Tab" navigation into this workbench
   useEffect(() => {
-    const configTab: AdminConfigTab | undefined = activeTab === 'media' ? undefined : activeTab;
+    const configTab: AdminConfigTab | undefined =
+      activeTab === 'media'
+        ? undefined
+        : activeTab === 'rulesets' && arenaConfigSubTab === 'modes'
+          ? 'game-modes'
+          : activeTab;
     useShellStore.getState().setAdminTabBridge(configTab, (next) => {
-      setNavRoute((prev) => ({
-        ...prev,
-        tab: next,
-        ...(next === 'rulesets' ? { arenaConfigSubTab: 'rulesets' as const } : {}),
-      }));
+      setNavRoute((prev) =>
+        next === 'game-modes'
+          ? { ...prev, tab: 'rulesets', arenaConfigSubTab: 'modes' as const }
+          : {
+              ...prev,
+              tab: next,
+              ...(next === 'rulesets' ? { arenaConfigSubTab: 'rulesets' as const } : {}),
+            }
+      );
     });
     return () => {
       useShellStore.getState().setAdminTabBridge(undefined, null);
     };
-  }, [activeTab]);
+  }, [activeTab, arenaConfigSubTab]);
 
   // Warn via GlobalNavHeader guard if Ruleset or Resource drafts have unsaved edits
   useNavigationGuard('spa-admin', () => {
@@ -324,7 +462,7 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
       openSearch('all');
     },
     {
-      enabled: isAdmin,
+      enabled: isAdmin && !rulesPreviewOpen && !bgmPickerOpen && !navDrawerOpen,
       preventDefault: true,
       enableOnFormTags: true,
       ignoreEventWhen: (e) => e.repeat,
@@ -364,14 +502,37 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
     const found =
       spaAdminConfig.rulesets.find((r) => r.rulesetId === selectedRulesetId) ||
       spaAdminConfig.ruleset;
-    if (found) {
-      setRulesetDraft({
-        ...found,
-        bgmTrack: found.bgmTrack || BGM_TRACK_DEFAULT,
-        menuBgmTrack: found.menuBgmTrack || BGM_TRACK_NONE,
-        tuning: { ...defaultSPATuningConfig(), ...(found.tuning || {}) },
-      });
-    }
+    if (!found) return;
+    const normalized: SPARuleset = {
+      ...found,
+      bgmTrack: found.bgmTrack || BGM_TRACK_DEFAULT,
+      menuBgmTrack: found.menuBgmTrack || BGM_TRACK_NONE,
+      tuning: { ...defaultSPATuningConfig(), ...(found.tuning || {}) },
+    };
+    const nextJson = JSON.stringify(normalized);
+    const force = forceHydrateRulesetRef.current;
+    forceHydrateRulesetRef.current = false;
+
+    setRulesetDraft((prev) => {
+      const prevBaseline = lastHydratedRulesetRef.current;
+      const switchingRuleset = !prev || prev.rulesetId !== normalized.rulesetId;
+      const isDirty =
+        prev !== null &&
+        prevBaseline !== null &&
+        prevBaseline.rulesetId === prev.rulesetId &&
+        JSON.stringify(prev) !== prevBaseline.json;
+
+      if (!force && !switchingRuleset && isDirty) {
+        if (prev.isActive !== normalized.isActive) {
+          lastHydratedRulesetRef.current = { rulesetId: normalized.rulesetId, json: nextJson };
+          return { ...prev, isActive: normalized.isActive };
+        }
+        return prev;
+      }
+
+      lastHydratedRulesetRef.current = { rulesetId: normalized.rulesetId, json: nextJson };
+      return normalized;
+    });
   }, [spaAdminConfig, selectedRulesetId]);
 
   const rulesetOptions = useMemo<SelectOpt[]>(() => {
@@ -461,11 +622,14 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
 
   const handleSaveRuleset = async () => {
     if (!rulesetDraft) return;
+    const sanitized = clampRulesetDraft(rulesetDraft);
+    setRulesetDraft(sanitized);
     setSavingRuleset(true);
     setRulesetErr(null);
     setRulesetMsg(null);
     try {
-      await adminUpdateSPARuleset(rulesetDraft, false);
+      await adminUpdateSPARuleset(sanitized, false);
+      forceHydrateRulesetRef.current = true;
       await refreshConfig();
       window.dispatchEvent(new CustomEvent('spa:config-updated'));
       setRulesetMsg('Saved! Applies to new rooms & next rematch.');
@@ -478,13 +642,14 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
 
   const handleCloneRuleset = async () => {
     if (!rulesetDraft) return;
-    const targetName = cloneName.trim() || `${rulesetDraft.name} Copy`;
+    const sanitized = clampRulesetDraft(rulesetDraft);
+    const targetName = cloneName.trim() || `${sanitized.name} Copy`;
     setSavingRuleset(true);
     setRulesetErr(null);
     setRulesetMsg(null);
     try {
       const res = await adminUpdateSPARuleset(
-        { ...rulesetDraft, rulesetId: 0, name: targetName, isActive: false },
+        { ...sanitized, rulesetId: 0, name: targetName, isActive: false },
         false
       );
       setCloneName('');
@@ -840,166 +1005,142 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
 
                       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 text-[10px]">
                         <ConfigFieldBox fieldId="squadCostMultiplier" label="Squad Cost Mult">
-                          <Input
-                            type="number"
+                          <ClampedNumericInput
                             min={0.25}
                             max={3}
                             step={0.05}
+                            fallback={1}
                             value={rulesetDraft.squadCostMultiplier}
-                            onChange={(e) =>
-                              setRulesetDraft({
-                                ...rulesetDraft,
-                                squadCostMultiplier: Math.max(0.25, Number(e.target.value) || 1),
-                              })
+                            onCommit={(v) =>
+                              setRulesetDraft((prev) =>
+                                prev ? { ...prev, squadCostMultiplier: v } : prev
+                              )
                             }
                             className={numCls}
                           />
                         </ConfigFieldBox>
 
                         <ConfigFieldBox fieldId="battalionCostMultiplier" label="Battalion Mult">
-                          <Input
-                            type="number"
+                          <ClampedNumericInput
                             min={0.25}
                             max={3}
                             step={0.05}
+                            fallback={1}
                             value={rulesetDraft.battalionCostMultiplier}
-                            onChange={(e) =>
-                              setRulesetDraft({
-                                ...rulesetDraft,
-                                battalionCostMultiplier: Math.max(
-                                  0.25,
-                                  Number(e.target.value) || 1
-                                ),
-                              })
+                            onCommit={(v) =>
+                              setRulesetDraft((prev) =>
+                                prev ? { ...prev, battalionCostMultiplier: v } : prev
+                              )
                             }
                             className={numCls}
                           />
                         </ConfigFieldBox>
 
                         <ConfigFieldBox fieldId="deployCooldownTicks" label="Deploy CD (ticks)">
-                          <Input
-                            type="number"
+                          <ClampedNumericInput
                             min={0}
                             max={120}
+                            fallback={0}
+                            integer
                             value={rulesetDraft.deployCooldownTicks}
-                            onChange={(e) =>
-                              setRulesetDraft({
-                                ...rulesetDraft,
-                                deployCooldownTicks: Math.max(
-                                  0,
-                                  Math.floor(Number(e.target.value) || 0)
-                                ),
-                              })
+                            onCommit={(v) =>
+                              setRulesetDraft((prev) =>
+                                prev ? { ...prev, deployCooldownTicks: v } : prev
+                              )
                             }
                             className={numCls}
                           />
                         </ConfigFieldBox>
 
                         <ConfigFieldBox fieldId="countdownSec" label="Start Countdown (s)">
-                          <Input
-                            type="number"
+                          <ClampedNumericInput
                             min={0}
                             max={30}
+                            fallback={0}
+                            integer
                             value={rulesetDraft.countdownSec}
-                            onChange={(e) =>
-                              setRulesetDraft({
-                                ...rulesetDraft,
-                                countdownSec: Math.max(
-                                  0,
-                                  Math.floor(Number(e.target.value) || 0)
-                                ),
-                              })
+                            onCommit={(v) =>
+                              setRulesetDraft((prev) =>
+                                prev ? { ...prev, countdownSec: v } : prev
+                              )
                             }
                             className={numCls}
                           />
                         </ConfigFieldBox>
 
                         <ConfigFieldBox fieldId="targetClusterCount" label="Fallback Clusters">
-                          <Input
-                            type="number"
+                          <ClampedNumericInput
                             min={1}
                             max={25}
+                            fallback={1}
+                            integer
                             value={rulesetDraft.targetClusterCount}
-                            onChange={(e) =>
-                              setRulesetDraft({
-                                ...rulesetDraft,
-                                targetClusterCount: Math.max(
-                                  1,
-                                  Math.floor(Number(e.target.value) || 1)
-                                ),
-                              })
+                            onCommit={(v) =>
+                              setRulesetDraft((prev) =>
+                                prev ? { ...prev, targetClusterCount: v } : prev
+                              )
                             }
                             className={numCls}
                           />
                         </ConfigFieldBox>
 
                         <ConfigFieldBox fieldId="cargoDropPct" label="Cargo Drop % (0–1)">
-                          <Input
-                            type="number"
+                          <ClampedNumericInput
                             min={0}
                             max={1}
                             step={0.05}
+                            fallback={0}
                             value={rulesetDraft.cargoDropPct}
-                            onChange={(e) =>
-                              setRulesetDraft({
-                                ...rulesetDraft,
-                                cargoDropPct: Math.min(
-                                  1,
-                                  Math.max(0, Number(e.target.value) || 0)
-                                ),
-                              })
+                            onCommit={(v) =>
+                              setRulesetDraft((prev) =>
+                                prev ? { ...prev, cargoDropPct: v } : prev
+                              )
                             }
                             className={numCls}
                           />
                         </ConfigFieldBox>
 
                         <ConfigFieldBox fieldId="cargoDropTtlSec" label="Cargo TTL (s)">
-                          <Input
-                            type="number"
+                          <ClampedNumericInput
                             min={5}
                             step={5}
+                            fallback={5}
                             value={rulesetDraft.cargoDropTtlSec}
-                            onChange={(e) =>
-                              setRulesetDraft({
-                                ...rulesetDraft,
-                                cargoDropTtlSec: Math.max(5, Number(e.target.value) || 5),
-                              })
+                            onCommit={(v) =>
+                              setRulesetDraft((prev) =>
+                                prev ? { ...prev, cargoDropTtlSec: v } : prev
+                              )
                             }
                             className={numCls}
                           />
                         </ConfigFieldBox>
 
                         <ConfigFieldBox fieldId="fullCargoOffloadBonusPct" label="Full Load Bonus">
-                          <Input
-                            type="number"
+                          <ClampedNumericInput
                             min={0}
                             max={2}
                             step={0.05}
+                            fallback={0}
                             value={rulesetDraft.fullCargoOffloadBonusPct}
-                            onChange={(e) =>
-                              setRulesetDraft({
-                                ...rulesetDraft,
-                                fullCargoOffloadBonusPct: Math.max(
-                                  0,
-                                  Number(e.target.value) || 0
-                                ),
-                              })
+                            onCommit={(v) =>
+                              setRulesetDraft((prev) =>
+                                prev ? { ...prev, fullCargoOffloadBonusPct: v } : prev
+                              )
                             }
                             className={numCls}
                           />
                         </ConfigFieldBox>
 
                         <ConfigFieldBox fieldId="baseOffloadRadius" label="Offload Rad (px)">
-                          <Input
-                            type="number"
+                          <ClampedNumericInput
                             min={40}
                             step={5}
+                            fallback={40}
                             value={rulesetDraft.baseOffloadRadius}
-                            onChange={(e) =>
-                              setRulesetDraft({
-                                ...rulesetDraft,
-                                baseOffloadRadius: Math.max(40, Number(e.target.value) || 40),
-                              })
+                            onCommit={(v) =>
+                              setRulesetDraft((prev) =>
+                                prev ? { ...prev, baseOffloadRadius: v } : prev
+                              )
                             }
                             className={numCls}
                           />
@@ -1053,19 +1194,16 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                           fieldId="rematchCountdownSec"
                           label="Rematch Countdown (s)"
                         >
-                          <Input
-                            type="number"
+                          <ClampedNumericInput
                             min={0}
                             max={15}
+                            fallback={0}
+                            integer
                             value={rulesetDraft.rematchCountdownSec}
-                            onChange={(e) =>
-                              setRulesetDraft({
-                                ...rulesetDraft,
-                                rematchCountdownSec: Math.max(
-                                  0,
-                                  Math.floor(Number(e.target.value) || 0)
-                                ),
-                              })
+                            onCommit={(v) =>
+                              setRulesetDraft((prev) =>
+                                prev ? { ...prev, rematchCountdownSec: v } : prev
+                              )
                             }
                             className={numCls}
                           />
@@ -1227,29 +1365,25 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
 
                       <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3 text-[10px]">
                         <ConfigFieldBox fieldId="cargoPickupRadius" label="Cargo Pickup Rad">
-                          <Input
-                            type="number"
+                          <ClampedNumericInput
                             min={15}
                             max={200}
                             step={2}
+                            fallback={52}
                             value={rulesetDraft.tuning.cargoPickupRadius}
-                            onChange={(e) =>
-                              patchTuning({ cargoPickupRadius: Number(e.target.value) || 52 })
-                            }
+                            onCommit={(v) => patchTuning({ cargoPickupRadius: v })}
                             className={numCls}
                           />
                         </ConfigFieldBox>
 
                         <ConfigFieldBox fieldId="cargoSeekRange" label="Cargo Seek Range">
-                          <Input
-                            type="number"
+                          <ClampedNumericInput
                             min={100}
                             max={4000}
                             step={50}
+                            fallback={950}
                             value={rulesetDraft.tuning.cargoSeekRange}
-                            onChange={(e) =>
-                              patchTuning({ cargoSeekRange: Number(e.target.value) || 950 })
-                            }
+                            onCommit={(v) => patchTuning({ cargoSeekRange: v })}
                             className={numCls}
                           />
                         </ConfigFieldBox>
@@ -1259,15 +1393,13 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                           label="Ship Rally Shld/s"
                           labelClassName="text-cyan-300"
                         >
-                          <Input
-                            type="number"
+                          <ClampedNumericInput
                             min={0}
                             max={200}
                             step={1}
+                            fallback={0}
                             value={rulesetDraft.tuning.rallyAuraRegenPerSec}
-                            onChange={(e) =>
-                              patchTuning({ rallyAuraRegenPerSec: Number(e.target.value) || 0 })
-                            }
+                            onCommit={(v) => patchTuning({ rallyAuraRegenPerSec: v })}
                             className={numCls}
                           />
                         </ConfigFieldBox>
@@ -1277,15 +1409,13 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                           label="Base Rally Shld/s"
                           labelClassName="text-cyan-300"
                         >
-                          <Input
-                            type="number"
+                          <ClampedNumericInput
                             min={0}
                             max={200}
                             step={1}
+                            fallback={0}
                             value={rulesetDraft.tuning.baseRallyRegenPerSec}
-                            onChange={(e) =>
-                              patchTuning({ baseRallyRegenPerSec: Number(e.target.value) || 0 })
-                            }
+                            onCommit={(v) => patchTuning({ baseRallyRegenPerSec: v })}
                             className={numCls}
                           />
                         </ConfigFieldBox>
@@ -1295,15 +1425,13 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                           label="Repair Supply Max"
                           labelClassName="text-emerald-300"
                         >
-                          <Input
-                            type="number"
+                          <ClampedNumericInput
                             min={50}
                             max={5000}
                             step={50}
+                            fallback={600}
                             value={rulesetDraft.tuning.repairSupplyMax}
-                            onChange={(e) =>
-                              patchTuning({ repairSupplyMax: Number(e.target.value) || 600 })
-                            }
+                            onCommit={(v) => patchTuning({ repairSupplyMax: v })}
                             className={numCls}
                           />
                         </ConfigFieldBox>
@@ -1313,15 +1441,13 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                           label="Heal Rebind (px)"
                           labelClassName="text-emerald-300"
                         >
-                          <Input
-                            type="number"
+                          <ClampedNumericInput
                             min={100}
                             max={3000}
                             step={50}
+                            fallback={650}
                             value={rulesetDraft.tuning.healingRebindRange ?? 650}
-                            onChange={(e) =>
-                              patchTuning({ healingRebindRange: Number(e.target.value) || 650 })
-                            }
+                            onCommit={(v) => patchTuning({ healingRebindRange: v })}
                             className={numCls}
                           />
                         </ConfigFieldBox>
@@ -1331,15 +1457,13 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                           label="Cryo Cloud Dmg×"
                           labelClassName="text-sky-300"
                         >
-                          <Input
-                            type="number"
+                          <ClampedNumericInput
                             min={0.1}
                             max={5}
                             step={0.1}
+                            fallback={1.5}
                             value={rulesetDraft.tuning.cryoDamageMult}
-                            onChange={(e) =>
-                              patchTuning({ cryoDamageMult: Number(e.target.value) || 1.5 })
-                            }
+                            onCommit={(v) => patchTuning({ cryoDamageMult: v })}
                             className={numCls}
                           />
                         </ConfigFieldBox>
@@ -1349,15 +1473,13 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                           label="Cryo vs Base Dmg×"
                           labelClassName="text-sky-300"
                         >
-                          <Input
-                            type="number"
+                          <ClampedNumericInput
                             min={0}
                             max={2}
                             step={0.05}
+                            fallback={0}
                             value={rulesetDraft.tuning.cryoBaseDamageMult}
-                            onChange={(e) =>
-                              patchTuning({ cryoBaseDamageMult: Number(e.target.value) || 0 })
-                            }
+                            onCommit={(v) => patchTuning({ cryoBaseDamageMult: v })}
                             className={numCls}
                           />
                         </ConfigFieldBox>
@@ -1367,43 +1489,37 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                           label="Cryo Min Speed"
                           labelClassName="text-sky-300"
                         >
-                          <Input
-                            type="number"
+                          <ClampedNumericInput
                             min={0.05}
                             max={0.95}
                             step={0.05}
+                            fallback={0.25}
                             value={rulesetDraft.tuning.cryoMinSpeedFloor}
-                            onChange={(e) =>
-                              patchTuning({ cryoMinSpeedFloor: Number(e.target.value) || 0.25 })
-                            }
+                            onCommit={(v) => patchTuning({ cryoMinSpeedFloor: v })}
                             className={numCls}
                           />
                         </ConfigFieldBox>
 
                         <ConfigFieldBox fieldId="squadLeashRadius" label="Squad Leash (px)">
-                          <Input
-                            type="number"
+                          <ClampedNumericInput
                             min={60}
                             max={800}
                             step={10}
+                            fallback={210}
                             value={rulesetDraft.tuning.squadLeashRadius}
-                            onChange={(e) =>
-                              patchTuning({ squadLeashRadius: Number(e.target.value) || 210 })
-                            }
+                            onCommit={(v) => patchTuning({ squadLeashRadius: v })}
                             className={numCls}
                           />
                         </ConfigFieldBox>
 
                         <ConfigFieldBox fieldId="cornerBaseMargin" label="Base Anchor Inset">
-                          <Input
-                            type="number"
+                          <ClampedNumericInput
                             min={80}
                             max={420}
                             step={5}
+                            fallback={175}
                             value={rulesetDraft.tuning.cornerBaseMargin}
-                            onChange={(e) =>
-                              patchTuning({ cornerBaseMargin: Number(e.target.value) || 175 })
-                            }
+                            onCommit={(v) => patchTuning({ cornerBaseMargin: v })}
                             className={numCls}
                           />
                         </ConfigFieldBox>
@@ -1413,17 +1529,14 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                           label="AI Opening (s)"
                           labelClassName="text-amber-300"
                         >
-                          <Input
-                            type="number"
+                          <ClampedNumericInput
                             min={0}
                             max={300}
                             step={5}
+                            fallback={0}
+                            integer
                             value={rulesetDraft.tuning.openingWindowSec}
-                            onChange={(e) =>
-                              patchTuning({
-                                openingWindowSec: Math.floor(Number(e.target.value) || 0),
-                              })
-                            }
+                            onCommit={(v) => patchTuning({ openingWindowSec: v })}
                             className={numCls}
                           />
                         </ConfigFieldBox>
@@ -1433,17 +1546,14 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                           label="MP Ready Timer (s)"
                           labelClassName="text-cyan-300"
                         >
-                          <Input
-                            type="number"
+                          <ClampedNumericInput
                             min={5}
                             max={300}
                             step={5}
+                            fallback={45}
+                            integer
                             value={rulesetDraft.tuning.multiplayerReadyTimerSec ?? 45}
-                            onChange={(e) =>
-                              patchTuning({
-                                multiplayerReadyTimerSec: Math.floor(Number(e.target.value) || 45),
-                              })
-                            }
+                            onCommit={(v) => patchTuning({ multiplayerReadyTimerSec: v })}
                             className={numCls}
                           />
                         </ConfigFieldBox>
@@ -1453,17 +1563,13 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                           label="AI Clinch Hold %"
                           labelClassName="text-amber-300"
                         >
-                          <Input
-                            type="number"
+                          <ClampedNumericInput
                             min={0.5}
                             max={1}
                             step={0.05}
+                            fallback={0.85}
                             value={rulesetDraft.tuning.capitalClinchHoldPct}
-                            onChange={(e) =>
-                              patchTuning({
-                                capitalClinchHoldPct: Number(e.target.value) || 0.85,
-                              })
-                            }
+                            onCommit={(v) => patchTuning({ capitalClinchHoldPct: v })}
                             className={numCls}
                           />
                         </ConfigFieldBox>
@@ -1473,17 +1579,13 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                           label="Recruit Pace×"
                           labelClassName="text-amber-300"
                         >
-                          <Input
-                            type="number"
+                          <ClampedNumericInput
                             min={0.3}
                             max={3}
                             step={0.05}
+                            fallback={1.35}
                             value={rulesetDraft.tuning.recruitIntervalMult}
-                            onChange={(e) =>
-                              patchTuning({
-                                recruitIntervalMult: Number(e.target.value) || 1.35,
-                              })
-                            }
+                            onCommit={(v) => patchTuning({ recruitIntervalMult: v })}
                             className={numCls}
                           />
                         </ConfigFieldBox>
@@ -1493,17 +1595,13 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                           label="Tactician Pace×"
                           labelClassName="text-amber-300"
                         >
-                          <Input
-                            type="number"
+                          <ClampedNumericInput
                             min={0.3}
                             max={3}
                             step={0.05}
+                            fallback={1.0}
                             value={rulesetDraft.tuning.tacticianIntervalMult}
-                            onChange={(e) =>
-                              patchTuning({
-                                tacticianIntervalMult: Number(e.target.value) || 1.0,
-                              })
-                            }
+                            onCommit={(v) => patchTuning({ tacticianIntervalMult: v })}
                             className={numCls}
                           />
                         </ConfigFieldBox>
@@ -1513,17 +1611,13 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                           label="Corsair Pace×"
                           labelClassName="text-amber-300"
                         >
-                          <Input
-                            type="number"
+                          <ClampedNumericInput
                             min={0.3}
                             max={3}
                             step={0.05}
+                            fallback={0.72}
                             value={rulesetDraft.tuning.corsairIntervalMult}
-                            onChange={(e) =>
-                              patchTuning({
-                                corsairIntervalMult: Number(e.target.value) || 0.72,
-                              })
-                            }
+                            onCommit={(v) => patchTuning({ corsairIntervalMult: v })}
                             className={numCls}
                           />
                         </ConfigFieldBox>

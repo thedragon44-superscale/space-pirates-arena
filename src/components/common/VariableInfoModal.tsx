@@ -110,6 +110,7 @@ export function useConfigFieldHighlight(fieldId: string): {
 
 const TAB_ACCENT_CLASS: Record<AdminConfigTab, string> = {
   rulesets: 'bg-cyan-500/15 border-cyan-400/40 text-cyan-300',
+  'game-modes': 'bg-indigo-500/15 border-indigo-400/40 text-indigo-300',
   resources: 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300',
   units: 'bg-amber-500/15 border-amber-400/40 text-amber-300',
   'spawn-pools': 'bg-sky-500/15 border-sky-400/40 text-sky-300',

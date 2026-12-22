@@ -126,19 +126,24 @@ export class ServerClockJitterTracker {
       }
     }
 
+    const prevLastSnapshotTs = this.lastSnapshotTs;
     let snapshotTs = serverMs + this.clockOffsetMs;
-    if (snapshotTs <= this.lastSnapshotTs) {
-      snapshotTs = this.lastSnapshotTs + Math.max(1, expectedGapMs * 0.25);
+    if (snapshotTs <= prevLastSnapshotTs) {
+      snapshotTs = prevLastSnapshotTs + Math.max(1, expectedGapMs * 0.25);
     }
+    let resetHistory = false;
     if (snapshotTs > renderNowMs + 60) {
       snapshotTs = renderNowMs;
       this.clockOffsetMs = renderNowMs - serverMs;
+      if (snapshotTs <= prevLastSnapshotTs) {
+        resetHistory = true;
+      }
     }
 
     this.lastTick = tick;
     this.lastReceiptMs = receiptMs;
     this.lastSnapshotTs = snapshotTs;
-    return { snapshotTs, resetHistory: false };
+    return { snapshotTs, resetHistory };
   }
 
   public getLastSnapshotTs(): number {

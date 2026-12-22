@@ -60,8 +60,94 @@ export interface BlueprintCanvasProps {
   onToggleMoonsModal: () => void;
   onFocusMoonsModal: () => void;
   onSave: () => void;
+  hotkeysDisabled?: boolean;
   children?: React.ReactNode;
 }
+
+function isInteractiveControlTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  return Boolean(
+    target.closest(
+      'button, a, input, textarea, select, [role="button"], [role="switch"], [role="combobox"], [role="dialog"]'
+    )
+  );
+}
+
+interface BufferedMoonNumInputProps {
+  value: number;
+  min?: number;
+  fallback: number;
+  allowNegative?: boolean;
+  className?: string;
+  onCommit: (next: number) => void;
+}
+
+const BufferedMoonNumInput: React.FC<BufferedMoonNumInputProps> = ({
+  value,
+  min,
+  fallback,
+  allowNegative = false,
+  className,
+  onCommit,
+}) => {
+  const [text, setText] = useState<string>(String(value));
+  const [focused, setFocused] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (!focused) {
+      setText(String(value));
+    }
+  }, [value, focused]);
+
+  return (
+    <Input
+      type="text"
+      inputMode="decimal"
+      value={focused ? text : String(value)}
+      onFocus={() => {
+        setFocused(true);
+        setText(String(value));
+      }}
+      onChange={(e) => {
+        const nextText = e.target.value;
+        const pattern = allowNegative ? /^-?\d*\.?\d*$/ : /^\d*\.?\d*$/;
+        if (!pattern.test(nextText)) return;
+        setText(nextText);
+        if (
+          nextText === '' ||
+          nextText === '-' ||
+          nextText === '.' ||
+          nextText === '-.' ||
+          nextText.endsWith('.')
+        ) {
+          return;
+        }
+        const parsed = Number(nextText);
+        if (!Number.isFinite(parsed)) return;
+        if (min === undefined || parsed >= min) {
+          onCommit(parsed);
+        }
+      }}
+      onBlur={() => {
+        setFocused(false);
+        const trimmed = text.trim();
+        if (trimmed === '' || trimmed === '-' || trimmed === '.' || trimmed === '-.') {
+          setText(String(value));
+          return;
+        }
+        const parsed = Number(trimmed);
+        let next = Number.isFinite(parsed) ? parsed : fallback;
+        if (min !== undefined) next = Math.max(min, next);
+        setText(String(next));
+        onCommit(next);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') e.currentTarget.blur();
+      }}
+      className={className}
+    />
+  );
+};
 
 const TIER_COLORS: Record<string, string> = {
   common: '#d97706',
@@ -197,6 +283,7 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
   onToggleMoonsModal,
   onFocusMoonsModal,
   onSave,
+  hotkeysDisabled = false,
   children,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -294,6 +381,17 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
     };
   }, [previewMotion, blueprint]);
 
+  // Clear Space hold-to-pan on window blur or when a modal disables hotkeys
+  useEffect(() => {
+    if (hotkeysDisabled) setSpaceDown(false);
+  }, [hotkeysDisabled]);
+
+  useEffect(() => {
+    const handleBlur = () => setSpaceDown(false);
+    window.addEventListener('blur', handleBlur);
+    return () => window.removeEventListener('blur', handleBlur);
+  }, []);
+
   // Keyboard shortcuts: Spacebar hold-to-pan (split keydown/keyup hooks so react-hotkeys-hook fires both)
   // + Delete/Backspace to remove the selected blueprint component
   useHotkeys(
@@ -302,9 +400,11 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
       if (!e.repeat) setSpaceDown(true);
     },
     {
+      enabled: !hotkeysDisabled,
       preventDefault: true,
       keydown: true,
       keyup: false,
+      ignoreEventWhen: (e) => isInteractiveControlTarget(e.target),
     }
   );
 
@@ -312,6 +412,7 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
     'space',
     () => setSpaceDown(false),
     {
+      enabled: !hotkeysDisabled,
       keydown: false,
       keyup: true,
       enableOnFormTags: true,
@@ -319,7 +420,12 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
   );
 
   const canDeleteSelectedComponent = Boolean(
-    blueprint && !previewMotion && !testShotMode && selectedIndex !== null && blueprint.components.length > 1
+    !hotkeysDisabled &&
+      blueprint &&
+      !previewMotion &&
+      !testShotMode &&
+      selectedIndex !== null &&
+      blueprint.components.length > 1
   );
   useHotkeys(
     'delete, backspace',
@@ -331,7 +437,7 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
     {
       enabled: canDeleteSelectedComponent,
       preventDefault: true,
-      ignoreEventWhen: (e) => e.repeat,
+      ignoreEventWhen: (e) => e.repeat || isInteractiveControlTarget(e.target),
     }
   );
 
@@ -402,7 +508,11 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
       const hit = hitTestComponent(local.x, local.y);
       if (hit !== null && blueprint.components.length > 1) {
         onChangeComponents(blueprint.components.filter((_, i) => i !== hit));
-        if (selectedIndex === hit) onSelectIndex(null);
+        if (selectedIndex === hit) {
+          onSelectIndex(null);
+        } else if (selectedIndex !== null && selectedIndex > hit) {
+          onSelectIndex(selectedIndex - 1);
+        }
       }
       return;
     }
@@ -476,7 +586,8 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
     testRayDraggingRef.current = false;
   };
 
-  const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
+  const handleWheelRef = useRef<(e: WheelEvent) => void>(() => {});
+  handleWheelRef.current = (e: WheelEvent) => {
     e.preventDefault();
     if (!blueprint || previewMotion || testShotMode) return;
     const local = screenToLocal(e.clientX, e.clientY);
@@ -496,6 +607,14 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
     }
   };
 
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const onWheel = (e: WheelEvent) => handleWheelRef.current(e);
+    canvas.addEventListener('wheel', onWheel, { passive: false });
+    return () => canvas.removeEventListener('wheel', onWheel);
+  }, []);
+
   // Render loop
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -507,9 +626,11 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
 
     const draw = () => {
       const dpr = window.devicePixelRatio || 1;
-      if (canvas.width !== canvasSize.width * dpr || canvas.height !== canvasSize.height * dpr) {
-        canvas.width = canvasSize.width * dpr;
-        canvas.height = canvasSize.height * dpr;
+      const targetW = Math.round(canvasSize.width * dpr);
+      const targetH = Math.round(canvasSize.height * dpr);
+      if (canvas.width !== targetW || canvas.height !== targetH) {
+        canvas.width = targetW;
+        canvas.height = targetH;
       }
 
       ctx.save();
@@ -1178,7 +1299,6 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
           onMouseMove={handleMouseMove}
           onMouseUp={handleMouseUp}
           onMouseLeave={handleMouseUp}
-          onWheel={handleWheel}
           onContextMenu={(e) => e.preventDefault()}
         />
 
@@ -1276,14 +1396,13 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
                     <div className="grid grid-cols-3 gap-1.5 text-[10px]">
                       <div className="flex flex-col gap-0.5">
                         <Label className="text-[9px] font-mono text-[var(--spa-text-muted)]">Orbit R</Label>
-                        <Input
-                          type="number"
+                        <BufferedMoonNumInput
+                          min={60}
+                          fallback={180}
                           value={ch.orbit_radius}
-                          onChange={(e) => {
+                          onCommit={(orbit_radius) => {
                             const next = blueprint.orbitingChildren.map((x, i) =>
-                              i === idx
-                                ? { ...x, orbit_radius: Math.max(60, Number(e.target.value) || 180) }
-                                : x
+                              i === idx ? { ...x, orbit_radius } : x
                             );
                             onChangeOrbitingChildren(next);
                           }}
@@ -1292,13 +1411,13 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
                       </div>
                       <div className="flex flex-col gap-0.5">
                         <Label className="text-[9px] font-mono text-[var(--spa-text-muted)]">Speed</Label>
-                        <Input
-                          type="number"
-                          step={0.001}
+                        <BufferedMoonNumInput
+                          allowNegative
+                          fallback={0}
                           value={ch.orbit_speed}
-                          onChange={(e) => {
+                          onCommit={(orbit_speed) => {
                             const next = blueprint.orbitingChildren.map((x, i) =>
-                              i === idx ? { ...x, orbit_speed: Number(e.target.value) || 0 } : x
+                              i === idx ? { ...x, orbit_speed } : x
                             );
                             onChangeOrbitingChildren(next);
                           }}
@@ -1307,15 +1426,13 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
                       </div>
                       <div className="flex flex-col gap-0.5">
                         <Label className="text-[9px] font-mono text-[var(--spa-text-muted)]">Scale</Label>
-                        <Input
-                          type="number"
-                          step={0.05}
+                        <BufferedMoonNumInput
+                          min={0.2}
+                          fallback={1}
                           value={ch.scale}
-                          onChange={(e) => {
+                          onCommit={(scale) => {
                             const next = blueprint.orbitingChildren.map((x, i) =>
-                              i === idx
-                                ? { ...x, scale: Math.max(0.2, Number(e.target.value) || 1) }
-                                : x
+                              i === idx ? { ...x, scale } : x
                             );
                             onChangeOrbitingChildren(next);
                           }}

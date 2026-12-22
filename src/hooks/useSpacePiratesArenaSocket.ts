@@ -247,7 +247,13 @@ export function useSpacePiratesArenaSocket(
       }
     }
     if (seenCommsIdsRef.current.size > 256) {
-      seenCommsIdsRef.current.clear();
+      const activeIds = new Set(decoded.commsEvents.map((e) => e.eventId));
+      for (const id of seenCommsIdsRef.current) {
+        if (seenCommsIdsRef.current.size <= 256) break;
+        if (!activeIds.has(id)) {
+          seenCommsIdsRef.current.delete(id);
+        }
+      }
     }
     if (picked) {
       setLatestCommsEvent(picked);

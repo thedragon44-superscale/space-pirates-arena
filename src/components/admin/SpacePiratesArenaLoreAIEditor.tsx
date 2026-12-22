@@ -658,6 +658,14 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
       return;
     }
 
+    if (!commanderPilotValidation.valid) {
+      setErrorMsg(
+        commanderPilotValidation.errors[0] ||
+          'Fix invalid pilot assignments before saving this AI commander.'
+      );
+      return;
+    }
+
     const indivSet = new Set<string>();
     for (const sq of validSquads) {
       for (const cls of sq.units) {

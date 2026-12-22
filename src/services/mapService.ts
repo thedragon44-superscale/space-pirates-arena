@@ -75,9 +75,12 @@ async function readErr(res: Response, fallback: string): Promise<string> {
 const MAPS_CACHE_TTL_MS = 5 * 60 * 1000;
 const mapsCache = new Map<string, { fetchedAt: number; data: MapDefinition[] }>();
 const mapsInFlight = new Map<string, Promise<MapDefinition[]>>();
+let mapsCacheVersion = 0;
 
 export function invalidateMapsCache(): void {
+  mapsCacheVersion++;
   mapsCache.clear();
+  mapsInFlight.clear();
 }
 
 export async function fetchMaps(
@@ -115,6 +118,7 @@ export async function fetchMaps(
     }
   }
 
+  const reqVersion = mapsCacheVersion;
   const promise = (async (): Promise<MapDefinition[]> => {
     try {
       const params = new URLSearchParams();
@@ -128,7 +132,9 @@ export async function fetchMaps(
       if (!response.ok) throw new Error('Failed to fetch maps');
       const data = await response.json();
       const list = Array.isArray(data) ? (data as MapDefinition[]) : [];
-      mapsCache.set(cacheKey, { fetchedAt: Date.now(), data: list });
+      if (reqVersion === mapsCacheVersion) {
+        mapsCache.set(cacheKey, { fetchedAt: Date.now(), data: list });
+      }
       return list;
     } catch (err) {
       console.error('Error fetching maps:', err);

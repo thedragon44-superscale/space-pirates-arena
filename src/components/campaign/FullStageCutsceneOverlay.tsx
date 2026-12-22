@@ -123,25 +123,36 @@ export const FullStageCutsceneOverlay: React.FC<FullStageCutsceneOverlayProps> =
   const hasScreenShake = Boolean(stageCue.screenShake);
   const hasRadioFilter = Boolean(stageCue.radioFilter);
 
+  const typewriterRafRef = useRef<number>(0);
+  const typewriterSkippedRef = useRef<boolean>(false);
+
   // Typewriter reveal animation per beat (keyed on beatIdx + fullText so live framing slider drags never restart typing)
   useEffect(() => {
     if (!currentBeat) return;
+    typewriterSkippedRef.current = false;
     setRevealedCount(0);
     const total = fullText.length;
     if (total === 0) return;
 
     const startMs = performance.now();
-    let rafId = 0;
     const step = (now: number) => {
+      if (typewriterSkippedRef.current) return;
       const elapsedSec = (now - startMs) / 1000;
       const chars = Math.min(total, Math.floor(elapsedSec * TYPEWRITER_CHARS_PER_SEC));
       setRevealedCount(chars);
       if (chars < total) {
-        rafId = window.requestAnimationFrame(step);
+        typewriterRafRef.current = window.requestAnimationFrame(step);
+      } else {
+        typewriterRafRef.current = 0;
       }
     };
-    rafId = window.requestAnimationFrame(step);
-    return () => window.cancelAnimationFrame(rafId);
+    typewriterRafRef.current = window.requestAnimationFrame(step);
+    return () => {
+      if (typewriterRafRef.current) {
+        window.cancelAnimationFrame(typewriterRafRef.current);
+        typewriterRafRef.current = 0;
+      }
+    };
   }, [beatIdx, fullText]);
 
   // Trigger screen shake stage cue on beat entry
@@ -195,6 +206,11 @@ export const FullStageCutsceneOverlay: React.FC<FullStageCutsceneOverlayProps> =
       return;
     }
     if (!isTypingDone) {
+      typewriterSkippedRef.current = true;
+      if (typewriterRafRef.current) {
+        window.cancelAnimationFrame(typewriterRafRef.current);
+        typewriterRafRef.current = 0;
+      }
       setRevealedCount(fullText.length);
       return;
     }
@@ -225,7 +241,12 @@ export const FullStageCutsceneOverlay: React.FC<FullStageCutsceneOverlayProps> =
     {
       preventDefault: true,
       eventListenerOptions: { capture: true },
-      ignoreEventWhen: (e) => e.repeat,
+      ignoreEventWhen: (e) =>
+        e.repeat ||
+        (e.target instanceof HTMLElement &&
+          e.target.closest(
+            'button, a, input, textarea, select, [role="button"], [role="switch"], [role="slider"], [role="radio"]'
+          ) !== null),
     }
   );
 

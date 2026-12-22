@@ -1,6 +1,6 @@
 // src/components/admin/SPAGameModesEditor.tsx
 // Admin-only Game Modes tab navigation & CRUD editor inside SPAAdminDashboard Arena Config.
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Plus, RotateCcw, Save, Trash2 } from 'lucide-react';
 import { fetchMaps, type MapDefinition } from '../../services/mapService';
 import {
@@ -21,6 +21,29 @@ import {
   SelectTrigger,
 } from '@/components/ui/select';
 import { ChamferButton } from '@/components/ui/tactical';
+import { useConfigFieldHighlight } from '../common/VariableInfoModal';
+
+interface HighlightedModeFieldProps {
+  fieldId?: string;
+  className?: string;
+  children: React.ReactNode;
+}
+
+const HighlightedModeField: React.FC<HighlightedModeFieldProps> = ({
+  fieldId,
+  className,
+  children,
+}) => {
+  const { highlightClass } = useConfigFieldHighlight(fieldId ?? '');
+  return (
+    <label
+      data-config-field={fieldId}
+      className={cn(className, fieldId ? highlightClass : undefined)}
+    >
+      {children}
+    </label>
+  );
+};
 
 export interface SPAGameModesEditorProps {
   gameModes: SPAGameMode[];
@@ -120,8 +143,22 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
     };
   }, []);
 
+  const pendingCreatedKeyRef = useRef<string | null>(null);
+
   useEffect(() => {
     if (isCreatingNew) return;
+    const pendingKey = pendingCreatedKeyRef.current;
+    if (pendingKey) {
+      const pendingFound = gameModes.find((m) => m.modeKey === pendingKey);
+      if (!pendingFound) {
+        // Parent gameModes prop has not refreshed with the newly saved mode yet; preserve draft
+        return;
+      }
+      pendingCreatedKeyRef.current = null;
+      setSelectedKey(pendingFound.modeKey);
+      setDraft(cloneMode(pendingFound));
+      return;
+    }
     const found = gameModes.find((m) => m.modeKey === selectedKey) ?? gameModes[0] ?? null;
     if (found) {
       setSelectedKey(found.modeKey);
@@ -145,12 +182,14 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
   );
 
   const handleSelectMode = (modeKey: string) => {
+    pendingCreatedKeyRef.current = null;
     setIsCreatingNew(false);
     setSelectedKey(modeKey);
     setStatusMsg(null);
   };
 
   const handleNewMode = () => {
+    pendingCreatedKeyRef.current = null;
     const nextOrder =
       gameModes.reduce((max, m) => Math.max(max, m.displayOrder || 0), 0) + 10;
     const fresh = createBlankMode(nextOrder);
@@ -162,20 +201,35 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
 
   const handleSave = async () => {
     if (!draft) return;
-    if (!draft.modeKey.trim() || !draft.displayName.trim()) {
+    const trimmedKey = draft.modeKey.trim();
+    const trimmedName = draft.displayName.trim();
+    if (!trimmedKey || !trimmedName) {
       setStatusMsg({ kind: 'err', text: 'Mode Key and Display Name are required.' });
+      return;
+    }
+    if (isCreatingNew && gameModes.some((m) => m.modeKey === trimmedKey)) {
+      setStatusMsg({
+        kind: 'err',
+        text: `Mode Key "${trimmedKey}" already exists. Choose a unique key instead of overwriting an existing mode.`,
+      });
       return;
     }
     setBusy(true);
     setStatusMsg(null);
     try {
-      const res = await adminSaveSPAGameMode(draft);
-      setIsCreatingNew(false);
+      const res = await adminSaveSPAGameMode({
+        ...draft,
+        modeKey: trimmedKey,
+        displayName: trimmedName,
+      });
+      pendingCreatedKeyRef.current = res.mode.modeKey;
       setSelectedKey(res.mode.modeKey);
       setDraft(cloneMode(res.mode));
       await onModesChanged();
+      setIsCreatingNew(false);
       setStatusMsg({ kind: 'ok', text: `Saved game mode "${res.mode.displayName}".` });
     } catch (err) {
+      pendingCreatedKeyRef.current = null;
       setStatusMsg({
         kind: 'err',
         text: err instanceof Error ? err.message : 'Failed to save game mode',
@@ -438,16 +492,23 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
                     ['enableBankruptcyElimination', 'Bankruptcy Elimination'],
                   ] as const
                 ).map(([key, label]) => (
-                  <label
+                  <HighlightedModeField
                     key={key}
-                    className="flex items-center justify-between gap-2 px-2.5 py-2 border border-slate-800 bg-slate-950/60"
+                    fieldId={
+                      key === 'enableBaseDestructionVictory' ||
+                      key === 'enableCapitalVictory' ||
+                      key === 'enableBankruptcyElimination'
+                        ? key
+                        : undefined
+                    }
+                    className="flex items-center justify-between gap-2 px-2.5 py-2 border border-slate-800 bg-slate-950/60 transition-all"
                   >
                     <span className="font-mono text-[11px] text-slate-200">{label}</span>
                     <Switch
                       checked={draft.winConditions[key]}
                       onCheckedChange={(v) => patchWin({ [key]: v })}
                     />
-                  </label>
+                  </HighlightedModeField>
                 ))}
               </div>
             </section>
@@ -466,9 +527,10 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
                     ['flagshipLossDefersToBase', 'Defer Fleet to Base on Loss'],
                   ] as const
                 ).map(([key, label]) => (
-                  <label
+                  <HighlightedModeField
                     key={key}
-                    className="flex items-center justify-between gap-2 px-2 py-1.5 border border-slate-800 bg-slate-950/60"
+                    fieldId={key === 'basePointDefenseEnabled' ? key : undefined}
+                    className="flex items-center justify-between gap-2 px-2 py-1.5 border border-slate-800 bg-slate-950/60 transition-all"
                   >
                     <span className="font-mono text-[10px] text-slate-200 leading-tight">
                       {label}
@@ -477,7 +539,7 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
                       checked={draft.rules[key]}
                       onCheckedChange={(v) => patchRules({ [key]: v })}
                     />
-                  </label>
+                  </HighlightedModeField>
                 ))}
 
                 <label className="flex flex-col gap-1">
@@ -531,7 +593,7 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
               Economy, Timer &amp; Base-Defense Rules
             </h4>
             <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-5 gap-2.5">
-              <label className="flex flex-col gap-1">
+              <HighlightedModeField fieldId="startingResource" className="flex flex-col gap-1 transition-all">
                 <span className="font-mono text-[9px] uppercase text-slate-400">Start $</span>
                 <Input
                   type="number"
@@ -543,8 +605,8 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
                   }
                   className={numCls}
                 />
-              </label>
-              <label className="flex flex-col gap-1">
+              </HighlightedModeField>
+              <HighlightedModeField fieldId="maxResourceMeter" className="flex flex-col gap-1 transition-all">
                 <span className="font-mono text-[9px] uppercase text-slate-400">Victory Goal $</span>
                 <Input
                   type="number"
@@ -556,8 +618,8 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
                   }
                   className={numCls}
                 />
-              </label>
-              <label className="flex flex-col gap-1">
+              </HighlightedModeField>
+              <HighlightedModeField fieldId="passiveCapitalPerSec" className="flex flex-col gap-1 transition-all">
                 <span className="font-mono text-[9px] uppercase text-slate-400">Passive $/sec</span>
                 <Input
                   type="number"
@@ -569,8 +631,8 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
                   }
                   className={numCls}
                 />
-              </label>
-              <label className="flex flex-col gap-1">
+              </HighlightedModeField>
+              <HighlightedModeField fieldId="maxActiveUnitsPerSeat" className="flex flex-col gap-1 transition-all">
                 <span className="font-mono text-[9px] uppercase text-slate-400">Unit Cap/Seat</span>
                 <Input
                   type="number"
@@ -584,8 +646,8 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
                   }
                   className={numCls}
                 />
-              </label>
-              <label className="flex flex-col gap-1">
+              </HighlightedModeField>
+              <HighlightedModeField fieldId="matchTimeLimitSec" className="flex flex-col gap-1 transition-all">
                 <span className="font-mono text-[9px] uppercase text-slate-400">
                   Time Limit (s, 0=∞)
                 </span>
@@ -599,8 +661,8 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
                   }
                   className={numCls}
                 />
-              </label>
-              <label className="flex flex-col gap-1">
+              </HighlightedModeField>
+              <HighlightedModeField fieldId="tiebreakerMode" className="flex flex-col gap-1 transition-all">
                 <span className="font-mono text-[9px] uppercase text-slate-400">Tiebreaker</span>
                 <Select
                   value={draft.rules.tiebreakerMode || 'highest_capital'}
@@ -625,8 +687,8 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
                     <SelectItem value="sudden_death">Sudden Death</SelectItem>
                   </SelectContent>
                 </Select>
-              </label>
-              <label className="flex flex-col gap-1">
+              </HighlightedModeField>
+              <HighlightedModeField fieldId="baseSafeZoneRadius" className="flex flex-col gap-1 transition-all">
                 <span className="font-mono text-[9px] uppercase text-slate-400">Safe Zone (px)</span>
                 <Input
                   type="number"
@@ -638,8 +700,8 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
                   }
                   className={numCls}
                 />
-              </label>
-              <label className="flex flex-col gap-1">
+              </HighlightedModeField>
+              <HighlightedModeField fieldId="baseRaidDamagePerDrop" className="flex flex-col gap-1 transition-all">
                 <span className="font-mono text-[9px] uppercase text-slate-400">Raid Dmg/Drop</span>
                 <Input
                   type="number"
@@ -651,8 +713,8 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
                   }
                   className={numCls}
                 />
-              </label>
-              <label className="flex flex-col gap-1">
+              </HighlightedModeField>
+              <HighlightedModeField fieldId="baseRaidCargoValue" className="flex flex-col gap-1 transition-all">
                 <span className="font-mono text-[9px] uppercase text-slate-400">Raid Cargo $</span>
                 <Input
                   type="number"
@@ -664,8 +726,8 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
                   }
                   className={numCls}
                 />
-              </label>
-              <label className="flex flex-col gap-1">
+              </HighlightedModeField>
+              <HighlightedModeField fieldId="cargoBoxColorHex" className="flex flex-col gap-1 transition-all">
                 <span className="font-mono text-[9px] uppercase text-slate-400">Cargo Box Color</span>
                 <div className="flex items-center gap-1">
                   <input
@@ -686,7 +748,7 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
                     className={numCls}
                   />
                 </div>
-              </label>
+              </HighlightedModeField>
             </div>
           </section>
 
@@ -706,7 +768,10 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
                     Requires Base Anchors
                   </span>
                 </label>
-                <label className="flex items-center gap-1">
+                <HighlightedModeField
+                  fieldId="minPlayersToStart"
+                  className="flex items-center gap-1 transition-all"
+                >
                   <span className="font-mono text-[10px] uppercase text-slate-400">Seats</span>
                   <Input
                     type="number"
@@ -725,7 +790,7 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
                     onChange={(e) => patchDraft({ maxSeats: Math.max(draft.minSeats, Math.min(4, Number(e.target.value) || 4)) })}
                     className="h-7 w-12 px-1.5 font-mono text-xs bg-slate-950/75 border-slate-700"
                   />
-                </label>
+                </HighlightedModeField>
               </div>
             </div>
             <p className="font-mono text-[10px] text-slate-400">

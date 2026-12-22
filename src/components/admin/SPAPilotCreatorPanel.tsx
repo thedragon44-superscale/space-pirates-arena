@@ -2645,6 +2645,14 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                       try {
                         const res = await saveAdminDoctrine(doctrineDraft);
                         applyCatalogUpdate(res.catalog);
+                        const saved = res.catalog.doctrines.find(
+                          (d) => d.doctrineId === res.doctrineId
+                        );
+                        setDoctrineDraft(
+                          saved
+                            ? { ...saved }
+                            : { ...doctrineDraft, doctrineId: res.doctrineId }
+                        );
                         setStatusMsg({ kind: 'ok', text: `Saved doctrine #${res.doctrineId}` });
                       } catch (err) {
                         setStatusMsg({
@@ -2885,6 +2893,12 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                       try {
                         const res = await saveAdminSkill(skillDraft);
                         applyCatalogUpdate(res.catalog);
+                        const saved = res.catalog.skills.find((s) => s.skillId === res.skillId);
+                        setSkillDraft(
+                          saved
+                            ? { ...saved, modifiers: (saved.modifiers ?? []).map((m) => ({ ...m })) }
+                            : { ...skillDraft, skillId: res.skillId }
+                        );
                         setStatusMsg({ kind: 'ok', text: `Saved skill #${res.skillId}` });
                       } catch (err) {
                         setStatusMsg({
@@ -3096,6 +3110,12 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                       try {
                         const res = await saveAdminPerk(perkDraft);
                         applyCatalogUpdate(res.catalog);
+                        const saved = res.catalog.perks.find((p) => p.perkId === res.perkId);
+                        setPerkDraft(
+                          saved
+                            ? { ...saved, modifiers: (saved.modifiers ?? []).map((m) => ({ ...m })) }
+                            : { ...perkDraft, perkId: res.perkId }
+                        );
                         setStatusMsg({ kind: 'ok', text: `Saved perk #${res.perkId}` });
                       } catch (err) {
                         setStatusMsg({

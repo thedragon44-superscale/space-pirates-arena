@@ -525,7 +525,8 @@ export class CelestialRenderer {
           coreX = c.pos.x;
           coreY = c.pos.y;
           if (c.colorHex) coreHex = c.colorHex;
-        } else if (
+        }
+        if (
           c.kind === ENV_COMPONENT_KIND.CaveMouth ||
           c.kind === ENV_COMPONENT_KIND.CraterNode ||
           c.kind === ENV_COMPONENT_KIND.ResourceNode ||

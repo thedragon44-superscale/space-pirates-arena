@@ -580,11 +580,7 @@ export function parseGlb(buffer: ArrayBuffer): GlbParsedModel {
         roughnessFactor: pbr?.roughnessFactor ?? 0.42,
         emissiveFactor: [ef?.[0] ?? 0, ef?.[1] ?? 0, ef?.[2] ?? 0],
         baseColorImage: extractImage(doc, binBytes, pbr?.baseColorTexture),
-        ormImage: extractImage(
-          doc,
-          binBytes,
-          pbr?.metallicRoughnessTexture ?? matDef?.occlusionTexture
-        ),
+        ormImage: extractImage(doc, binBytes, pbr?.metallicRoughnessTexture),
         normalImage: extractImage(doc, binBytes, matDef?.normalTexture),
         emissiveImage: extractImage(doc, binBytes, matDef?.emissiveTexture),
       };
@@ -703,7 +699,7 @@ export interface GlbFallbackTextures {
 export function createGlbFallbackTextures(gl: WebGL2RenderingContext): GlbFallbackTextures {
   return {
     white: createSolidTexture(gl, [255, 255, 255, 255]),
-    orm: createSolidTexture(gl, [255, 160, 128, 255]),
+    orm: createSolidTexture(gl, [255, 255, 255, 255]),
     normal: createSolidTexture(gl, [128, 128, 255, 255]),
     black: createSolidTexture(gl, [0, 0, 0, 255]),
   };
@@ -770,7 +766,7 @@ export function uploadGlbToGpu(
       baseColorTex: fallbacks.white,
       ormTex: fallbacks.orm,
       normalTex: fallbacks.normal,
-      emissiveTex: fallbacks.black,
+      emissiveTex: fallbacks.white,
       ownsBaseColorTex: false,
       ownsOrmTex: false,
       ownsNormalTex: false,
@@ -890,11 +886,15 @@ export class GlbMeshCache {
     if (this.syncedGen === registryGeneration) return;
     this.syncedGen = registryGeneration;
 
-    // Remove unregistered hulls
+    // Remove unregistered hulls (both loaded meshes and in-flight loading entries)
     for (const [unitType, mesh] of this.meshes) {
       if (!registeredHullGlbUrls.has(unitType)) {
         destroyGlbGpuMesh(this.gl, mesh);
         this.meshes.delete(unitType);
+      }
+    }
+    for (const unitType of Array.from(this.loadingUrls.keys())) {
+      if (!registeredHullGlbUrls.has(unitType)) {
         this.loadingUrls.delete(unitType);
       }
     }
@@ -908,6 +908,7 @@ export class GlbMeshCache {
   }
 
   private async loadHull(unitType: string, url: string): Promise<void> {
+    let loaded = false;
     try {
       const resp = await fetch(url);
       if (!resp.ok) {
@@ -925,8 +926,13 @@ export class GlbMeshCache {
       }
       const gpuMesh = uploadGlbToGpu(this.gl, parsed, unitType, this.aniso, this.fallbacks);
       this.meshes.set(unitType, gpuMesh);
+      loaded = true;
     } catch (err) {
       console.warn(`[WEBGL2 3D] Could not load .glb for "${unitType}" (falling back to 2.5D):`, err);
+    } finally {
+      if (!loaded && this.loadingUrls.get(unitType) === url) {
+        this.loadingUrls.delete(unitType);
+      }
     }
   }
 

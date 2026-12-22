@@ -649,6 +649,15 @@ const StatSliderField: React.FC<StatSliderFieldProps> = ({
     : Number(safeVal.toFixed(4));
   const sliderVal = Math.min(displayMax, Math.max(displayMin, displayVal));
 
+  const [inputText, setInputText] = useState<string>(String(displayVal));
+  const [inputFocused, setInputFocused] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (!inputFocused) {
+      setInputText(String(displayVal));
+    }
+  }, [displayVal, inputFocused]);
+
   let deltaText: string | null = null;
   let deltaPositive = true;
   if (isDirty) {
@@ -806,11 +815,52 @@ const StatSliderField: React.FC<StatSliderFieldProps> = ({
               max={isPercent ? displayMax : undefined}
               step={displayStep}
               disabled={disabled}
-              value={displayVal}
+              value={inputFocused ? inputText : String(displayVal)}
               aria-label={label}
+              onFocus={() => {
+                setInputFocused(true);
+                setInputText(String(displayVal));
+              }}
               onChange={(e) => {
-                const raw = Number(e.target.value);
-                if (Number.isFinite(raw)) commitDisplayVal(raw);
+                const nextText = e.target.value;
+                setInputText(nextText);
+                const trimmed = nextText.trim();
+                if (
+                  trimmed === '' ||
+                  trimmed === '-' ||
+                  trimmed === '.' ||
+                  trimmed.endsWith('.')
+                ) {
+                  return;
+                }
+                const raw = Number(trimmed);
+                if (!Number.isFinite(raw)) return;
+                if (allowUnlimited && raw < 0) {
+                  commitDisplayVal(raw);
+                  return;
+                }
+                if (raw >= displayMin && (!isPercent || raw <= displayMax)) {
+                  commitDisplayVal(raw);
+                }
+              }}
+              onBlur={() => {
+                setInputFocused(false);
+                const trimmed = inputText.trim();
+                if (trimmed === '') {
+                  setInputText(String(displayVal));
+                  return;
+                }
+                const raw = Number(trimmed);
+                if (Number.isFinite(raw)) {
+                  commitDisplayVal(raw);
+                } else {
+                  setInputText(String(displayVal));
+                }
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.currentTarget.blur();
+                }
               }}
               className={cn(
                 'h-7 w-20 rounded-none px-2 bg-[var(--spa-bg-surface)] border-[var(--spa-border-subtle)] focus-visible:border-[var(--spa-cyan)] text-[var(--spa-text-primary)] font-mono text-[11px] text-right tabular-nums',

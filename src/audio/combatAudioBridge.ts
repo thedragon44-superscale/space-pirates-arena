@@ -20,6 +20,16 @@ interface TrackedAudioUnit {
   lastSeenSeq: number;
 }
 
+interface TrackedKinematicProjectile {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  seatIndex: number;
+  projType: string;
+  matched: boolean;
+}
+
 function computeUnitShieldRatio(u: SPAUnitSnapshot): number {
   const maxS = u.unifiedVitals ? u.shieldBase : u.shieldBase * 4;
   if (maxS <= 0) return -1;
@@ -32,11 +42,16 @@ function computeUnitShieldRatio(u: SPAUnitSnapshot): number {
 export class CombatAudioBridge {
   private initialized = false;
   private lastRound = -1;
+  private lastTick = -1;
   private lastIngestMs = 0;
   private seq = 0;
 
   private seenProjectileIds = new Set<string>();
   private nextProjectileIds = new Set<string>();
+  private prevKinProjectiles: TrackedKinematicProjectile[] = [];
+  private prevKinProjCount = 0;
+  private nextKinProjectiles: TrackedKinematicProjectile[] = [];
+  private nextKinProjCount = 0;
   private seenCryoIds = new Set<number>();
   private nextCryoIds = new Set<number>();
   private seenEventIds = new Set<number>();
@@ -46,14 +61,79 @@ export class CombatAudioBridge {
   public reset(): void {
     this.initialized = false;
     this.lastRound = -1;
+    this.lastTick = -1;
     this.lastIngestMs = 0;
     this.seenProjectileIds.clear();
     this.nextProjectileIds.clear();
+    this.prevKinProjCount = 0;
+    this.nextKinProjCount = 0;
     this.seenCryoIds.clear();
     this.nextCryoIds.clear();
     this.seenEventIds.clear();
     this.trackedUnits.clear();
     this.vanishedScratch.length = 0;
+  }
+
+  private matchPrevKinematicProjectile(
+    seatIndex: number,
+    projType: string,
+    x: number,
+    y: number,
+    dtSec: number
+  ): boolean {
+    let bestIdx = -1;
+    let bestDistSq = Infinity;
+    for (let j = 0; j < this.prevKinProjCount; j++) {
+      const prev = this.prevKinProjectiles[j];
+      if (prev.matched || prev.seatIndex !== seatIndex || prev.projType !== projType) continue;
+      const predX = prev.x + prev.vx * dtSec;
+      const predY = prev.y + prev.vy * dtSec;
+      const dx = x - predX;
+      const dy = y - predY;
+      const distSq = dx * dx + dy * dy;
+      const speed = Math.hypot(prev.vx, prev.vy);
+      const tol = Math.max(28, speed * dtSec * 0.45 + 18);
+      if (distSq <= tol * tol && distSq < bestDistSq) {
+        bestDistSq = distSq;
+        bestIdx = j;
+      }
+    }
+    if (bestIdx >= 0) {
+      this.prevKinProjectiles[bestIdx].matched = true;
+      return true;
+    }
+    return false;
+  }
+
+  private pushNextKinematicProjectile(
+    x: number,
+    y: number,
+    vx: number,
+    vy: number,
+    seatIndex: number,
+    projType: string
+  ): void {
+    const idx = this.nextKinProjCount++;
+    if (idx < this.nextKinProjectiles.length) {
+      const slot = this.nextKinProjectiles[idx];
+      slot.x = x;
+      slot.y = y;
+      slot.vx = vx;
+      slot.vy = vy;
+      slot.seatIndex = seatIndex;
+      slot.projType = projType;
+      slot.matched = false;
+    } else {
+      this.nextKinProjectiles.push({
+        x,
+        y,
+        vx,
+        vy,
+        seatIndex,
+        projType,
+        matched: false,
+      });
+    }
   }
 
   public ingestSnapshot(
@@ -75,16 +155,61 @@ export class CombatAudioBridge {
     const staleGap = this.lastIngestMs > 0 && nowMs - this.lastIngestMs > 1200;
     const suppressAudio = !this.initialized || resetHistory || roundChanged || staleGap;
 
+    let dtSec = 0.05;
+    if (this.lastTick >= 0 && snap.tick > this.lastTick) {
+      dtSec = Math.max(0.005, Math.min(0.35, (snap.tick - this.lastTick) / 60));
+    } else if (this.lastIngestMs > 0 && nowMs > this.lastIngestMs) {
+      dtSec = Math.max(0.005, Math.min(0.35, (nowMs - this.lastIngestMs) / 1000));
+    }
+
     this.lastRound = snap.roundNumber;
+    this.lastTick = snap.tick;
     this.lastIngestMs = nowMs;
     this.seq++;
 
-    // 1. Projectiles -> weapon launch SFX
+    // 1. Projectiles -> weapon launch SFX (handles both keyed Keyframes and anonymous compact Deltas)
     this.nextProjectileIds.clear();
+    this.nextKinProjCount = 0;
     for (let i = 0; i < snap.projectiles.length; i++) {
       const p = snap.projectiles[i];
-      this.nextProjectileIds.add(p.id);
-      if (!suppressAudio && !this.seenProjectileIds.has(p.id)) {
+      const hasId = p.id.length > 0;
+      if (hasId) {
+        this.nextProjectileIds.add(p.id);
+      }
+      this.pushNextKinematicProjectile(
+        p.pos.x,
+        p.pos.y,
+        p.vel.x,
+        p.vel.y,
+        p.seatIndex,
+        p.projType
+      );
+
+      let isNew = false;
+      if (!suppressAudio) {
+        if (hasId) {
+          if (!this.seenProjectileIds.has(p.id)) {
+            // Also check kinematic match so Delta -> Keyframe transitions do not double-fire
+            isNew = !this.matchPrevKinematicProjectile(
+              p.seatIndex,
+              p.projType,
+              p.pos.x,
+              p.pos.y,
+              dtSec
+            );
+          }
+        } else {
+          isNew = !this.matchPrevKinematicProjectile(
+            p.seatIndex,
+            p.projType,
+            p.pos.x,
+            p.pos.y,
+            dtSec
+          );
+        }
+      }
+
+      if (isNew) {
         const isEnemy = mySeatIndex >= 0 && p.seatIndex !== mySeatIndex;
         switch (p.projType) {
           case 'torpedo':
@@ -108,6 +233,12 @@ export class CombatAudioBridge {
     const tmpProj = this.seenProjectileIds;
     this.seenProjectileIds = this.nextProjectileIds;
     this.nextProjectileIds = tmpProj;
+
+    const tmpKin = this.prevKinProjectiles;
+    this.prevKinProjectiles = this.nextKinProjectiles;
+    this.nextKinProjectiles = tmpKin;
+    this.prevKinProjCount = this.nextKinProjCount;
+    this.nextKinProjCount = 0;
 
     // 2. Cryo AoE clouds -> cryo detonation SFX
     this.nextCryoIds.clear();

@@ -265,7 +265,7 @@ export function checkCandidatePilotForSlot(
   const res = validateFleetPilots(trial, catalog, units);
   if (res.valid) return null;
   const targetKey = fleetSlotKey(target.battalionIndex, target.squadSlot, target.shipIndex);
-  return res.slotErrors.get(targetKey) ?? res.errors[0] ?? 'Illegal pilot assignment.';
+  return res.slotErrors.get(targetKey) ?? null;
 }
 
 /**

@@ -21,6 +21,8 @@ let snapshot: TemplateStoreSnapshot = {
 };
 
 let fetchInFlight: Promise<void> | null = null;
+let fetchInFlightApiBase: string | null = null;
+let fetchSeq = 0;
 let loadedApiBaseUrl: string | null = null;
 
 // Direct ref-style accessor for 60fps canvas render loops without React re-renders
@@ -132,16 +134,27 @@ export async function ensureUnitTemplatesLoaded(): Promise<void> {
 }
 
 export async function refreshUnitTemplates(): Promise<void> {
-  if (fetchInFlight) return fetchInFlight;
-
   const apiBase = getApiBaseUrl();
-  fetchInFlight = fetch(`${apiBase}/api/templates`)
-    .then((res) => res.json())
+  if (fetchInFlight && fetchInFlightApiBase === apiBase) return fetchInFlight;
+
+  const seq = ++fetchSeq;
+  fetchInFlightApiBase = apiBase;
+  const req = fetch(`${apiBase}/api/templates`)
+    .then(async (res) => {
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+      return res.json();
+    })
     .then((data) => {
-      if (!data) return;
+      if (seq !== fetchSeq || getApiBaseUrl() !== apiBase) return;
+      if (!data || typeof data !== 'object' || Array.isArray(data)) return;
       const normalized: TemplateMap = {};
       Object.keys(data).forEach((key) => {
-        normalized[key] = normalizeTemplate(data[key]);
+        const entry = (data as Record<string, unknown>)[key];
+        if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
+          normalized[key] = normalizeTemplate(entry);
+        }
       });
 
       snapshot = {
@@ -156,10 +169,14 @@ export async function refreshUnitTemplates(): Promise<void> {
       console.warn('⚠️ Failed to fetch unit templates:', err);
     })
     .finally(() => {
-      fetchInFlight = null;
+      if (seq === fetchSeq) {
+        fetchInFlight = null;
+        fetchInFlightApiBase = null;
+      }
     });
 
-  return fetchInFlight;
+  fetchInFlight = req;
+  return req;
 }
 
 export function updateLiveTemplate(
@@ -231,7 +248,14 @@ export function getModifiedFields(unitId: string): Set<keyof UnitConfigConfigPay
   if (!current || !baseline) return modified;
 
   (Object.keys(current) as Array<keyof UnitConfigConfigPayload>).forEach((key) => {
-    if (current[key] !== baseline[key]) {
+    const a = current[key];
+    const b = baseline[key];
+    if (a === b) return;
+    if (a !== null && b !== null && typeof a === 'object' && typeof b === 'object') {
+      if (JSON.stringify(a) !== JSON.stringify(b)) {
+        modified.add(key);
+      }
+    } else {
       modified.add(key);
     }
   });

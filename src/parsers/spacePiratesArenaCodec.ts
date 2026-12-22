@@ -344,7 +344,7 @@ export class SPAClientStateCache {
     this.seats = [];
     this.envById.clear();
     this.envArray = [];
-    this.envVersion = 0;
+    this.envVersion++;
   }
 }
 

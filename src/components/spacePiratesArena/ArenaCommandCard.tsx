@@ -108,18 +108,28 @@ export const ArenaCommandCard: React.FC<ArenaCommandCardProps> = React.memo(
     const seatColorPalette = useSettingsStore((s) => s.seatColorPalette);
     const seatColors = getSeatPaletteColors(seatColorPalette);
     const seatColor = mySeat ? seatColors[mySeat.seatIndex] || '#00e5ff' : '#5d728e';
+    const activeGameMode = config?.gameModes?.find((m) => m.modeKey === hud.gameModeKey) ?? null;
+    const deployLocksOnFlagshipLoss = Boolean(
+      activeGameMode?.rules.spawnFlagship && activeGameMode.rules.flagshipLossLocksDeploy
+    );
+    const flagshipDeployLocked = Boolean(
+      deployLocksOnFlagshipLoss && mySeat && !mySeat.flagshipAlive
+    );
     const canCommand =
       status === 'connected' &&
       hud.phase === MatchPhase.Active &&
       !!mySeat &&
       !mySeat.eliminated &&
-      mySeat.baseAlive;
+      mySeat.baseAlive &&
+      !flagshipDeployLocked;
     const canNavCommand =
       status === 'connected' &&
       (hud.phase === MatchPhase.Active || hud.phase === MatchPhase.Countdown) &&
       !!mySeat &&
       !mySeat.eliminated &&
-      mySeat.baseAlive;
+      (hud.phase === MatchPhase.Countdown
+        ? mySeat.baseAlive || mySeat.flagshipAlive
+        : mySeat.flagshipAlive);
 
     const resCurrent = mySeat?.resourceCurrent ?? 0;
     const shipCount = mySeat?.activeUnitCount ?? 0;

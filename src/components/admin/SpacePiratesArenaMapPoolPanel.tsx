@@ -1,7 +1,7 @@
 // src/components/admin/SpacePiratesArenaMapPoolPanel.tsx
 // Sharp per-map floating celestial spawn pool editor for Space Pirate's Arena.
 // Powered by Base UI primitives + lucide-react + universal `?` Config Help & Search Highlights.
-import React, { useCallback, useEffect, useId, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Plus, Save, Trash2 } from 'lucide-react';
 import {
   ENV_OBJECT_TYPE_META,
@@ -258,26 +258,35 @@ export const SpacePiratesArenaMapPoolPanel: React.FC<SpacePiratesArenaMapPoolPan
 
   const highlightedFieldId = useVariableInfoStore((s) => s.highlightedFieldId);
 
+  const mapsRef = useRef<MapDefinition[]>(maps);
+  mapsRef.current = maps;
+
   const loadBase = useCallback(async () => {
     try {
       const [arenaMaps, bps] = await Promise.all([fetchMaps('arena'), fetchEnvBlueprints()]);
+      const enabledBps = bps.filter((b) => b.isEnabled);
+      mapsRef.current = arenaMaps;
       setMaps(arenaMaps);
-      setBlueprints(bps.filter((b) => b.isEnabled));
-      if (arenaMaps.length > 0 && selectedMapId === 0) {
-        setSelectedMapId(arenaMaps[0].id);
-        setMaxFloat(arenaMaps[0].maxFloatingObjects ?? 4);
-        setSpawnIntervalSec(arenaMaps[0].floatSpawnIntervalSec ?? 18);
+      setBlueprints(enabledBps);
+      if (arenaMaps.length > 0) {
+        setSelectedMapId((prev) =>
+          prev > 0 && arenaMaps.some((m) => m.id === prev) ? prev : arenaMaps[0].id
+        );
       }
-      if (bps.length > 0 && selectedBpId === 0) {
-        setSelectedBpId(bps[0].blueprintId);
+      if (enabledBps.length > 0) {
+        setSelectedBpId((prev) =>
+          prev > 0 && enabledBps.some((b) => b.blueprintId === prev)
+            ? prev
+            : enabledBps[0].blueprintId
+        );
       }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to load Arena maps');
     }
-  }, [selectedMapId, selectedBpId]);
+  }, []);
 
   useEffect(() => {
-    loadBase();
+    void loadBase();
   }, [loadBase]);
 
   const loadPool = useCallback(async (mapId: number) => {
@@ -295,13 +304,13 @@ export const SpacePiratesArenaMapPoolPanel: React.FC<SpacePiratesArenaMapPoolPan
 
   useEffect(() => {
     if (selectedMapId <= 0) return;
-    const m = maps.find((item) => item.id === selectedMapId);
+    const m = mapsRef.current.find((item) => item.id === selectedMapId);
     if (m) {
       setMaxFloat(m.maxFloatingObjects ?? 4);
       setSpawnIntervalSec(m.floatSpawnIntervalSec ?? 18);
     }
-    loadPool(selectedMapId);
-  }, [selectedMapId, maps, loadPool]);
+    void loadPool(selectedMapId);
+  }, [selectedMapId, loadPool]);
 
   const mapOptions = useMemo<PoolSelectOpt[]>(
     () =>

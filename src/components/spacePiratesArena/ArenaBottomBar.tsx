@@ -134,7 +134,7 @@ export const ArenaBottomBar: React.FC<ArenaBottomBarProps> = React.memo(
                   activeLoadout={activeLoadout}
                   onDeploySquad={onDeploySquad}
                   recentDeploySlot={recentDeploySlot}
-                  showFlagshipNav={showFlagshipNav}
+                  showFlagshipNav={modeSpawnsFlagship || Boolean(mySeat?.flagshipAlive)}
                   flagshipNavMode={flagshipNavMode}
                   onSelectFlagshipNav={onSelectFlagshipNav}
                 />

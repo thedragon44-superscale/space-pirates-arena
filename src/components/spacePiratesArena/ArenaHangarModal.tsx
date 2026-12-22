@@ -3,7 +3,7 @@
 // Hydrates PostgreSQL cosmetic catalog/entitlements, previews live GGX lighting + livery/trail/shield,
 // and persists equipped uint16 loadouts into db.SPACache for 60Hz FlatBuffers streaming.
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Lock, RefreshCw, Sparkles, Unlock } from 'lucide-react';
 import {
   Dialog,
@@ -70,35 +70,53 @@ export const ArenaHangarModal: React.FC<ArenaHangarModalProps> = ({
     (map: Record<string, SPACosmeticLoadout>, unitKey: string, globalMode: boolean) => {
       const globalLo = map[GLOBAL_SCOPE];
       const unitLo = !globalMode ? map[unitKey] : undefined;
-      setLiveryWireId(unitLo?.liveryWireId || globalLo?.liveryWireId || 0);
+      setLiveryWireId(
+        unitLo?.skinWireId ||
+          unitLo?.liveryWireId ||
+          globalLo?.skinWireId ||
+          globalLo?.liveryWireId ||
+          0
+      );
       setTrailWireId(unitLo?.trailWireId || globalLo?.trailWireId || 0);
       setShieldWireId(unitLo?.shieldWireId || globalLo?.shieldWireId || 0);
     },
     []
   );
 
+  const loadSeqRef = useRef<number>(0);
+
   const loadCosmetics = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
     setLoading(true);
     setStatusMsg(null);
     try {
       const data = await fetchMySPACosmetics();
+      if (loadSeqRef.current !== seq) return;
       setItems(data.items);
       setOwnedSet(new Set(data.ownedWireIds));
       setLoadoutsByUnit(data.loadoutsByUnit);
-      syncSelectedFromLoadouts(data.loadoutsByUnit, selectedUnitType, applyToAllHulls);
     } catch (err) {
+      if (loadSeqRef.current !== seq) return;
       setStatusMsg({
         kind: 'err',
         text: err instanceof Error ? err.message : 'Failed to load Hangar cosmetics',
       });
     } finally {
-      setLoading(false);
+      if (loadSeqRef.current === seq) {
+        setLoading(false);
+      }
     }
-  }, [selectedUnitType, applyToAllHulls, syncSelectedFromLoadouts]);
+  }, []);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      loadSeqRef.current++;
+      return;
+    }
     void loadCosmetics();
+    return () => {
+      loadSeqRef.current++;
+    };
   }, [open, loadCosmetics]);
 
   useEffect(() => {

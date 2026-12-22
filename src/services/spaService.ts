@@ -781,16 +781,22 @@ const SPA_CACHE_TTL_MS = 5 * 60 * 1000;
 
 let spaConfigCache: { apiBase: string; fetchedAt: number; data: SPAConfigSnapshot } | null = null;
 let spaConfigInFlight: { apiBase: string; promise: Promise<SPAConfigSnapshot> } | null = null;
+let spaConfigCacheVersion = 0;
 
 const loreAICache = new Map<string, { fetchedAt: number; data: LoreAISnapshot }>();
 const loreAIInFlight = new Map<string, Promise<LoreAISnapshot>>();
+let loreAICacheVersion = 0;
 
 export function invalidateSPAConfigCache(): void {
+  spaConfigCacheVersion++;
   spaConfigCache = null;
+  spaConfigInFlight = null;
 }
 
 export function invalidateSPALoreAICache(): void {
+  loreAICacheVersion++;
   loreAICache.clear();
+  loreAIInFlight.clear();
 }
 
 // --- REST API CALLS ---
@@ -810,6 +816,7 @@ export async function fetchSPAConfig(forceRefresh = false): Promise<SPAConfigSna
     return spaConfigInFlight.promise;
   }
 
+  const reqVersion = spaConfigCacheVersion;
   const promise = (async () => {
     const res = await fetch(`${apiBase}/api/arena/sp/config`);
     if (!res.ok) {
@@ -824,7 +831,9 @@ export async function fetchSPAConfig(forceRefresh = false): Promise<SPAConfigSna
       aiPresets: Array.isArray(data.aiPresets) ? data.aiPresets : [],
       gameModes: Array.isArray(data.gameModes) ? data.gameModes : [],
     };
-    spaConfigCache = { apiBase, fetchedAt: Date.now(), data: normalized };
+    if (reqVersion === spaConfigCacheVersion) {
+      spaConfigCache = { apiBase, fetchedAt: Date.now(), data: normalized };
+    }
     return normalized;
   })().finally(() => {
     if (spaConfigInFlight?.promise === promise) {
@@ -1578,6 +1587,7 @@ export async function fetchSPALoreAI(
   }
 
   const qs = includeDisabled ? '?includeDisabled=true' : '';
+  const reqVersion = loreAICacheVersion;
   const promise = (async () => {
     const res = await fetch(`${apiBase}/api/arena/sp/lore-ai${qs}`);
     if (!res.ok) {
@@ -1597,7 +1607,9 @@ export async function fetchSPALoreAI(
           }))
         : [],
     };
-    loreAICache.set(cacheKey, { fetchedAt: Date.now(), data: normalized });
+    if (reqVersion === loreAICacheVersion) {
+      loreAICache.set(cacheKey, { fetchedAt: Date.now(), data: normalized });
+    }
     return normalized;
   })().finally(() => {
     if (loreAIInFlight.get(cacheKey) === promise) {

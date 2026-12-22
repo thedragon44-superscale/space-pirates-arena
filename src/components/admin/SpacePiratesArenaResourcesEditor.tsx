@@ -1,7 +1,7 @@
 // src/components/admin/SpacePiratesArenaResourcesEditor.tsx
 // Admin Resource Catalog Editor: create, edit, delete PostgreSQL spa_resources rows
 // and upload/assign resource icon artwork via the shared MinIO asset pipeline.
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Plus, RotateCcw, Save, Trash2, X } from 'lucide-react';
 import { ENV_OBJECT_TYPE_META, EnvObjectType } from '../../services/envService';
 import {
@@ -221,12 +221,21 @@ export const SpacePiratesArenaResourcesEditor: React.FC<SpacePiratesArenaResourc
   const { highlightClass: imageHighlightClass } =
     useConfigFieldHighlight('res.imageAssetKey');
 
+  const onDirtyCountChangeRef = useRef(onDirtyCountChange);
+  onDirtyCountChangeRef.current = onDirtyCountChange;
+
   useEffect(() => {
     const dirtyCount =
       Object.keys(resDrafts).length +
       (createOpen && (newDraft.displayName.trim() || newDraft.resourceKey.trim()) ? 1 : 0);
     onDirtyCountChange?.(dirtyCount);
   }, [resDrafts, createOpen, newDraft.displayName, newDraft.resourceKey, onDirtyCountChange]);
+
+  useEffect(() => {
+    return () => {
+      onDirtyCountChangeRef.current?.(0);
+    };
+  }, []);
 
   const getResDraft = (r: SPAResource): SPAResource => resDrafts[r.resourceKey] || r;
 

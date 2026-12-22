@@ -32,7 +32,7 @@ import { cn } from '@/lib/utils';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { ChamferButton, TacticalKeycap } from '@/components/ui/tactical';
 
-export type SPAAdminTab = AdminConfigTab | 'media';
+export type SPAAdminTab = Exclude<AdminConfigTab, 'game-modes'> | 'media';
 export type ArenaConfigSubTab = 'rulesets' | 'modes';
 export type LoreAISubTab = 'commanders' | 'pilots' | 'lore';
 export type PilotCreatorSubTab = 'editor' | 'evo' | 'packs' | 'catalog';

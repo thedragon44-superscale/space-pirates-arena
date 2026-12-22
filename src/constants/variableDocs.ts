@@ -2,7 +2,13 @@
 // Authoritative SPA Admin Configuration Reference Dictionary (synced 1:1 with src/context_docs/config_reference.md).
 // Powers inline `?` tooltips, the universal VariableInfoModal, and the Admin Console Search Engine.
 
-export type AdminConfigTab = 'rulesets' | 'resources' | 'units' | 'spawn-pools' | 'lore-ai';
+export type AdminConfigTab =
+  | 'rulesets'
+  | 'game-modes'
+  | 'resources'
+  | 'units'
+  | 'spawn-pools'
+  | 'lore-ai';
 
 export interface VariableDoc {
   /** Unique lookup ID (prefixed when a DB key appears in multiple tabs) */
@@ -27,6 +33,7 @@ export interface VariableDoc {
 
 export const ADMIN_CONFIG_TAB_LABELS: Record<AdminConfigTab, string> = {
   rulesets: 'Rulesets & Tuning',
+  'game-modes': 'Game Modes',
   resources: 'Resources',
   units: 'Units Roster',
   'spawn-pools': 'Map Spawn Pools',
@@ -76,8 +83,8 @@ export const SPA_CONFIG_DOCS: readonly VariableDoc[] = [
     id: 'startingResource',
     key: 'startingResource',
     label: 'Start Capital ($)',
-    tab: 'rulesets',
-    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
+    tab: 'game-modes',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['game-modes'],
     section: 'Game Modes (Per-Mode)',
     range: 'Integer (>= 50, step 50)',
     impact:
@@ -88,8 +95,8 @@ export const SPA_CONFIG_DOCS: readonly VariableDoc[] = [
     id: 'maxResourceMeter',
     key: 'maxResourceMeter',
     label: 'Victory Goal ($)',
-    tab: 'rulesets',
-    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
+    tab: 'game-modes',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['game-modes'],
     section: 'Game Modes (Per-Mode)',
     range: 'Integer (>= 100, step 100)',
     impact:
@@ -100,8 +107,8 @@ export const SPA_CONFIG_DOCS: readonly VariableDoc[] = [
     id: 'passiveCapitalPerSec',
     key: 'passiveCapitalPerSec',
     label: 'Passive $/sec',
-    tab: 'rulesets',
-    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
+    tab: 'game-modes',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['game-modes'],
     section: 'Game Modes (Per-Mode)',
     range: 'Integer (>= 0)',
     impact:
@@ -112,8 +119,8 @@ export const SPA_CONFIG_DOCS: readonly VariableDoc[] = [
     id: 'maxActiveUnitsPerSeat',
     key: 'maxActiveUnitsPerSeat',
     label: 'Max Ships / Seat',
-    tab: 'rulesets',
-    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
+    tab: 'game-modes',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['game-modes'],
     section: 'Game Modes (Per-Mode)',
     range: 'Integer (1–120)',
     impact:
@@ -167,8 +174,8 @@ export const SPA_CONFIG_DOCS: readonly VariableDoc[] = [
     id: 'matchTimeLimitSec',
     key: 'matchTimeLimitSec',
     label: 'Time Limit (s, 0=∞)',
-    tab: 'rulesets',
-    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
+    tab: 'game-modes',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['game-modes'],
     section: 'Game Modes (Per-Mode)',
     range: 'Integer (>= 0, step 30)',
     impact:
@@ -179,8 +186,8 @@ export const SPA_CONFIG_DOCS: readonly VariableDoc[] = [
     id: 'tiebreakerMode',
     key: 'tiebreakerMode',
     label: 'Tiebreaker',
-    tab: 'rulesets',
-    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
+    tab: 'game-modes',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['game-modes'],
     section: 'Game Modes (Per-Mode)',
     range: 'highest_capital | highest_base_hp | sudden_death',
     impact:
@@ -191,8 +198,8 @@ export const SPA_CONFIG_DOCS: readonly VariableDoc[] = [
     id: 'minPlayersToStart',
     key: 'minSeats',
     label: 'Min Seats / Players',
-    tab: 'rulesets',
-    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
+    tab: 'game-modes',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['game-modes'],
     section: 'Game Modes (Per-Mode)',
     range: 'Integer (1–4)',
     impact:
@@ -258,8 +265,8 @@ export const SPA_CONFIG_DOCS: readonly VariableDoc[] = [
     id: 'baseSafeZoneRadius',
     key: 'baseSafeZoneRadius',
     label: 'Safe Zone (px)',
-    tab: 'rulesets',
-    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
+    tab: 'game-modes',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['game-modes'],
     section: 'Game Modes (Per-Mode)',
     range: 'Number (>= 0, step 15)',
     impact:
@@ -270,8 +277,8 @@ export const SPA_CONFIG_DOCS: readonly VariableDoc[] = [
     id: 'enableCapitalVictory',
     key: 'enableCapitalVictory',
     label: 'Capital Goal Victory',
-    tab: 'rulesets',
-    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
+    tab: 'game-modes',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['game-modes'],
     section: 'Game Modes (Per-Mode)',
     range: 'Boolean',
     impact:
@@ -282,8 +289,8 @@ export const SPA_CONFIG_DOCS: readonly VariableDoc[] = [
     id: 'enableBaseDestructionVictory',
     key: 'enableBaseDestructionVictory',
     label: 'Base Destruction Elim',
-    tab: 'rulesets',
-    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
+    tab: 'game-modes',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['game-modes'],
     section: 'Game Modes (Per-Mode)',
     range: 'Boolean',
     impact:
@@ -294,8 +301,8 @@ export const SPA_CONFIG_DOCS: readonly VariableDoc[] = [
     id: 'enableBankruptcyElimination',
     key: 'enableBankruptcyElimination',
     label: 'Bankruptcy Elim',
-    tab: 'rulesets',
-    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
+    tab: 'game-modes',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['game-modes'],
     section: 'Game Modes (Per-Mode)',
     range: 'Boolean',
     impact:
@@ -306,8 +313,8 @@ export const SPA_CONFIG_DOCS: readonly VariableDoc[] = [
     id: 'basePointDefenseEnabled',
     key: 'basePointDefenseEnabled',
     label: 'Base Point-Defense',
-    tab: 'rulesets',
-    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
+    tab: 'game-modes',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['game-modes'],
     section: 'Game Modes (Per-Mode)',
     range: 'Boolean',
     impact:
@@ -555,8 +562,8 @@ export const SPA_CONFIG_DOCS: readonly VariableDoc[] = [
     id: 'baseRaidDamagePerDrop',
     key: 'baseRaidDamagePerDrop',
     label: 'Base Raid Dmg/Drop',
-    tab: 'rulesets',
-    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
+    tab: 'game-modes',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['game-modes'],
     section: 'Game Modes (Per-Mode)',
     range: 'Number (>= 0, step 100)',
     impact:
@@ -567,8 +574,8 @@ export const SPA_CONFIG_DOCS: readonly VariableDoc[] = [
     id: 'baseRaidCargoValue',
     key: 'baseRaidCargoValue',
     label: 'Base Raid Cargo $',
-    tab: 'rulesets',
-    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
+    tab: 'game-modes',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['game-modes'],
     section: 'Game Modes (Per-Mode)',
     range: 'Integer (>= 0, step 25)',
     impact:
@@ -579,8 +586,8 @@ export const SPA_CONFIG_DOCS: readonly VariableDoc[] = [
     id: 'cargoBoxColorHex',
     key: 'cargoBoxColorHex',
     label: 'Cargo Box Color',
-    tab: 'rulesets',
-    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
+    tab: 'game-modes',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS['game-modes'],
     section: 'Game Modes (Per-Mode)',
     range: 'Hex #RRGGBB (default #22c55e)',
     impact:

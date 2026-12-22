@@ -266,40 +266,52 @@ export class WebGL2Renderer implements ViewportRenderer {
   };
 
   private onContextRestoredBound = () => {
+    const gl = this.gl;
+    if (!gl || gl.isContextLost()) return;
+
+    // Clear all invalidated GPU resource caches and instantiate fresh sub-pipelines
+    this.plumeTex.clear();
+    this.nebulaTexByBiome.clear();
+    this.envGpuCache.clear();
+    this.lastEnvColorSig = '';
+    this.neutralNormalTex = null;
+    this.quadVAO = null;
+    this.quadVBO = null;
+    this.starVAO = null;
+    this.starVBO = null;
+    this.dustVAO = null;
+    this.dustVBO = null;
+    this.backdropProg = null;
+    this.starProg = null;
+    this.dustProg = null;
+    this.unlitProg = null;
+    this.litProg = null;
+    this.addProg = null;
+
+    this.lighting = new SceneLightingCollector();
+    this.celestialRenderer = new CelestialRenderer();
+    this.ribbonTrails = new RibbonTrailBatcher();
+    this.commandBaseGpu = new CommandBaseGpuRenderer();
+    this.shipBatcher = new ShipBatcher();
+    this.meshCache = new GlbMeshCache();
+    this.shadowPass = new DirectionalShadowPass();
+    this.meshPass3D = new MeshPass3D();
+    this.shieldBatcher = new ShieldBatcher();
+    this.vfxBatcher = new VfxBatcher();
+    this.postProcess = new PostProcessPipeline();
+
+    this.initGpuResources(gl);
+    if (this.viewWidth > 0 && this.viewHeight > 0) {
+      this.resize(this.viewWidth, this.viewHeight, this.dpr);
+    }
+    if (this.envObjects.length > 0) {
+      this.setEnvObjects(this.envObjects, this.lastEnvColorMap ?? undefined);
+    }
     this.contextLost = false;
-    console.info('[WEBGL2] WebGL2 context restored.');
+    console.info('[WEBGL2] WebGL2 context restored and GPU resources reinitialized.');
   };
 
-  public init(canvas: HTMLCanvasElement, options?: ViewportRendererInitOptions): void {
-    this.canvas = canvas;
-    if (options?.backgroundColor) {
-      this.defaultBackground = options.backgroundColor;
-    }
-
-    const gl = canvas.getContext('webgl2', {
-      alpha: false,
-      antialias: false,
-      depth: false,
-      stencil: false,
-      premultipliedAlpha: false,
-      preserveDrawingBuffer: false,
-      powerPreference: 'high-performance',
-    });
-
-    if (!gl) {
-      console.error('[WEBGL2] Failed to acquire WebGL2 context on viewport canvas.');
-      return;
-    }
-
-    this.gl = gl;
-    this.queryGpuIdentity(gl);
-    const autoCapEnabled = useSettingsStore.getState().autoResolutionScale ?? true;
-    this.autoQualityTier = autoCapEnabled && this.isSoftwareRenderer ? 2 : 0;
-    this.lastAutoCapCheckMs = 0;
-    this.healthySinceMs = 0;
-    canvas.addEventListener('webglcontextlost', this.onContextLostBound, false);
-    canvas.addEventListener('webglcontextrestored', this.onContextRestoredBound, false);
-
+  private initGpuResources(gl: WebGL2RenderingContext): void {
     this.aniso = queryAnisotropicExtension(gl);
     const quad = createUnitQuadVAO(gl);
     this.quadVAO = quad.vao;
@@ -307,11 +319,6 @@ export class WebGL2Renderer implements ViewportRenderer {
     this.neutralNormalTex = createNeutralNormalTexture(gl);
     const defaultNebTex = uploadRepeatingTexture(gl, buildSeamlessNebulaTile('deep_void'));
     if (defaultNebTex) this.nebulaTexByBiome.set('deep_void', defaultNebTex);
-
-    // Preload assets early so ShipBatcher can stream decoded slices immediately
-    preloadUnitSprites();
-    preloadUnitNormalMaps();
-    preloadUnitOrmMaps();
 
     this.initStarfieldBuffer(gl);
     this.initDustBuffer(gl);
@@ -409,6 +416,44 @@ export class WebGL2Renderer implements ViewportRenderer {
         linearMode: gl.getUniformLocation(this.addProg, 'u_linearMode'),
       };
     }
+  }
+
+  public init(canvas: HTMLCanvasElement, options?: ViewportRendererInitOptions): void {
+    this.canvas = canvas;
+    if (options?.backgroundColor) {
+      this.defaultBackground = options.backgroundColor;
+    }
+
+    const gl = canvas.getContext('webgl2', {
+      alpha: false,
+      antialias: false,
+      depth: false,
+      stencil: false,
+      premultipliedAlpha: false,
+      preserveDrawingBuffer: false,
+      powerPreference: 'high-performance',
+    });
+
+    if (!gl) {
+      console.error('[WEBGL2] Failed to acquire WebGL2 context on viewport canvas.');
+      return;
+    }
+
+    this.gl = gl;
+    this.queryGpuIdentity(gl);
+    const autoCapEnabled = useSettingsStore.getState().autoResolutionScale ?? true;
+    this.autoQualityTier = autoCapEnabled && this.isSoftwareRenderer ? 2 : 0;
+    this.lastAutoCapCheckMs = 0;
+    this.healthySinceMs = 0;
+    canvas.addEventListener('webglcontextlost', this.onContextLostBound, false);
+    canvas.addEventListener('webglcontextrestored', this.onContextRestoredBound, false);
+
+    // Preload assets early so ShipBatcher can stream decoded slices immediately
+    preloadUnitSprites();
+    preloadUnitNormalMaps();
+    preloadUnitOrmMaps();
+
+    this.initGpuResources(gl);
 
     // Mount lightweight transparent 2D tactical overlay sibling canvas for crisp HUD text, bars & rings
     const parent = canvas.parentElement;
@@ -1037,17 +1082,18 @@ export class WebGL2Renderer implements ViewportRenderer {
         linearMode,
         shadowsEnabled
       );
+      // Unconditionally restore active scene FBO & scissor state in case ensureTarget/renderOffscreen changed bindings
+      if (usePostProcess) {
+        this.postProcess.beginScene(gl);
+      } else {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.viewport(0, 0, pxW, pxH);
+      }
+      if (scissorRect) {
+        gl.enable(gl.SCISSOR_TEST);
+        gl.scissor(scissorRect.x, scissorRect.y, scissorRect.w, scissorRect.h);
+      }
       if (rendered3D) {
-        if (usePostProcess) {
-          this.postProcess.beginScene(gl);
-        } else {
-          gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-          gl.viewport(0, 0, pxW, pxH);
-        }
-        if (scissorRect) {
-          gl.enable(gl.SCISSOR_TEST);
-          gl.scissor(scissorRect.x, scissorRect.y, scissorRect.w, scissorRect.h);
-        }
         this.meshPass3D.compositeToActiveTarget(gl, this.quadVAO);
       } else {
         gl.enable(gl.BLEND);

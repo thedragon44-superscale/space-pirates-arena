@@ -284,5 +284,19 @@ export async function fetchCampaignRoomResult(
   if (!res.ok) {
     throw new Error(await readHttpError(res, 'Failed to fetch campaign mission result'));
   }
-  return (await res.json()) as { ready: boolean; result: CompleteMissionResult | null };
+  const data = (await res.json()) as { ready: boolean; result: CompleteMissionResult | null };
+  return {
+    ready: Boolean(data?.ready),
+    result: data?.result
+      ? {
+          ...data.result,
+          newlyUnlockedClasses: Array.isArray(data.result.newlyUnlockedClasses)
+            ? data.result.newlyUnlockedClasses
+            : [],
+          allUnlockedClasses: Array.isArray(data.result.allUnlockedClasses)
+            ? data.result.allUnlockedClasses
+            : [],
+        }
+      : null,
+  };
 }

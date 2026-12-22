@@ -139,6 +139,7 @@ export const SPAMediaLibraryPanel: React.FC<SPAMediaLibraryPanelProps> = ({ cate
 
   // Shared HTML5 <audio> player for smooth Range-request auditioning
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const playSeqRef = useRef<number>(0);
   const [playingId, setPlayingId] = useState<number | null>(null);
   const [audioCurrentSec, setAudioCurrentSec] = useState<number>(0);
   const [audioDurationSec, setAudioDurationSec] = useState<number>(0);
@@ -159,6 +160,7 @@ export const SPAMediaLibraryPanel: React.FC<SPAMediaLibraryPanelProps> = ({ cate
   const combatCueSlots = useMemo(() => SFX_CUE_SLOTS.filter((s) => s.group === 'Combat'), []);
 
   const stopAudio = useCallback(() => {
+    playSeqRef.current++;
     if (audioRef.current) {
       audioRef.current.pause();
       audioRef.current.currentTime = 0;
@@ -168,18 +170,25 @@ export const SPAMediaLibraryPanel: React.FC<SPAMediaLibraryPanelProps> = ({ cate
     setAudioDurationSec(0);
   }, []);
 
+  const fetchSeqRef = useRef<number>(0);
+
   const fetchAssets = useCallback(async () => {
+    const seq = ++fetchSeqRef.current;
     setLoading(true);
     setError(null);
     try {
       const list = await adminListNarrativeAssets(category, query);
+      if (fetchSeqRef.current !== seq) return;
       setAssets(list);
       setBrokenById({});
       setThumbFallbackById({});
     } catch (e) {
+      if (fetchSeqRef.current !== seq) return;
       setError(e instanceof Error ? e.message : 'Failed to load media library');
     } finally {
-      setLoading(false);
+      if (fetchSeqRef.current === seq) {
+        setLoading(false);
+      }
     }
   }, [category, query]);
 
@@ -189,7 +198,10 @@ export const SPAMediaLibraryPanel: React.FC<SPAMediaLibraryPanelProps> = ({ cate
     const timer = window.setTimeout(() => {
       void fetchAssets();
     }, 160);
-    return () => window.clearTimeout(timer);
+    return () => {
+      window.clearTimeout(timer);
+      fetchSeqRef.current++;
+    };
   }, [fetchAssets, stopAudio]);
 
   useEffect(() => {
@@ -219,12 +231,16 @@ export const SPAMediaLibraryPanel: React.FC<SPAMediaLibraryPanelProps> = ({ cate
     }
     const url = resolveNarrativeMediaUrl(asset.filePath);
     if (!url) return;
+    const seq = ++playSeqRef.current;
     el.src = url;
     el.currentTime = 0;
     setPlayingId(asset.id);
     setAudioCurrentSec(0);
     setAudioDurationSec(asset.durationMs ? asset.durationMs / 1000 : 0);
-    void el.play().catch((err) => {
+    void el.play().catch((err: unknown) => {
+      if (playSeqRef.current !== seq) return;
+      if (err instanceof Error && err.name === 'AbortError') return;
+      if (err && typeof err === 'object' && 'name' in err && err.name === 'AbortError') return;
       setError(err instanceof Error ? err.message : 'Unable to play audio preview');
       stopAudio();
     });

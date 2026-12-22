@@ -117,6 +117,19 @@ export const DiagnosticsTelemetryPanel: React.FC<DiagnosticsTelemetryPanelProps>
   const [copied, setCopied] = useState<boolean>(false);
   const [pollingNow, setPollingNow] = useState<boolean>(false);
   const pollInFlightRef = useRef<boolean>(false);
+  const mountedRef = useRef<boolean>(true);
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const runBackendPoll = useCallback(async () => {
     if (pollInFlightRef.current) return;
@@ -125,21 +138,26 @@ export const DiagnosticsTelemetryPanel: React.FC<DiagnosticsTelemetryPanelProps>
     try {
       if (isAdmin) {
         const [, res] = await Promise.all([probeDiagnosticsPing(), fetchBackendTelemetry()]);
+        if (!mountedRef.current) return;
         setBackendFetchMs(res.fetchMs);
         setAdminRestricted(res.adminRestricted);
         setBackendError(res.error);
-        if (res.snapshot) {
-          setBackendSnap(res.snapshot);
-        }
+        setBackendSnap(res.snapshot ?? null);
       } else {
         await probeDiagnosticsPing();
+        if (!mountedRef.current) return;
+        setBackendSnap(null);
         setAdminRestricted(true);
         setBackendError('dev_tester, house_admin, or super_admin role required');
       }
-      setClientSnap(getClientDiagnosticsSnapshot());
+      if (mountedRef.current) {
+        setClientSnap(getClientDiagnosticsSnapshot());
+      }
     } finally {
       pollInFlightRef.current = false;
-      setPollingNow(false);
+      if (mountedRef.current) {
+        setPollingNow(false);
+      }
     }
   }, [isAdmin]);
 
@@ -182,12 +200,12 @@ export const DiagnosticsTelemetryPanel: React.FC<DiagnosticsTelemetryPanelProps>
       client: getClientDiagnosticsSnapshot(),
       backend: backendSnap,
       backendMeta: {
-        status: backendSnap
-          ? 'ok'
-          : adminRestricted
+        status: adminRestricted
           ? 'restricted'
           : backendError
           ? 'error'
+          : backendSnap
+          ? 'ok'
           : 'pending',
         adminRestricted,
         error: backendError,
@@ -196,8 +214,15 @@ export const DiagnosticsTelemetryPanel: React.FC<DiagnosticsTelemetryPanelProps>
     };
     try {
       await navigator.clipboard.writeText(JSON.stringify(report, null, 2));
+      if (!mountedRef.current) return;
       setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = window.setTimeout(() => {
+        copyTimerRef.current = null;
+        if (mountedRef.current) setCopied(false);
+      }, 1800);
     } catch {
       // ignore clipboard errors in restricted contexts
     }

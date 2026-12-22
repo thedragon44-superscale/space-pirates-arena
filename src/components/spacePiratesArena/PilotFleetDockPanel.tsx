@@ -116,13 +116,18 @@ export const PilotFleetDockPanel: React.FC<PilotFleetDockPanelProps> = ({
     }
   }, [open, loadAll]);
 
-  // Synchronize stored pilot slots' unitClass with current chassis docked in squadsById
+  // Synchronize stored pilot slots' unitClass with current chassis docked in squadsById,
+  // dropping orphaned pilot entries whose ship bay is now empty (drone ships simply have no slot entry).
   const effectiveSlots = useMemo(() => {
-    return slots.map((s) => {
+    const active: PlayerFleetPilotSlot[] = [];
+    for (const s of slots) {
       const globalSquadId = (s.battalionIndex - 1) * 4 + s.squadSlot;
       const dockedClass = squadsById[globalSquadId]?.units[s.shipIndex];
-      return dockedClass ? { ...s, unitClass: dockedClass } : s;
-    });
+      if (dockedClass) {
+        active.push({ ...s, unitClass: dockedClass });
+      }
+    }
+    return active;
   }, [slots, squadsById]);
 
   const slotMap = useMemo(() => {
@@ -229,7 +234,11 @@ export const PilotFleetDockPanel: React.FC<PilotFleetDockPanelProps> = ({
     const q = pilotSearch.trim().toLowerCase();
     return catalog.pilots
       .filter((p) => {
-        if (rankFilter !== 'all' && p.rankSlug !== rankFilter) return false;
+        if (rankFilter === 'admiral_tier') {
+          if (!ranksBySlug.get(p.rankSlug)?.canPilotCommandShip) return false;
+        } else if (rankFilter !== 'all' && p.rankSlug !== rankFilter) {
+          return false;
+        }
         if (
           q &&
           !p.name.toLowerCase().includes(q) &&
@@ -270,9 +279,15 @@ export const PilotFleetDockPanel: React.FC<PilotFleetDockPanelProps> = ({
 
   const battalionSquadSlots = [1, 2, 3, 4] as const;
 
+  const handleOuterOpenChange = (nextOpen: boolean) => {
+    if (!nextOpen && (pickingTarget || inspectOpen)) return;
+    onOpenChange(nextOpen);
+  };
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="z-[70] max-w-6xl w-[96vw] h-[88vh] flex flex-col bg-slate-950 border border-cyan-500/40 text-slate-100 p-4 gap-3">
+    <>
+      <Dialog open={open} onOpenChange={handleOuterOpenChange}>
+        <DialogContent className="sm:max-w-6xl max-w-6xl w-[96vw] h-[88vh] flex flex-col bg-slate-950 border border-cyan-500/40 text-slate-100 p-4 gap-3">
         <DialogHeader className="shrink-0 border-b border-slate-800 pb-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2 pr-6">
             <div>
@@ -450,7 +465,7 @@ export const PilotFleetDockPanel: React.FC<PilotFleetDockPanelProps> = ({
                         const dockedClass = sqComp?.units[shipIdx] || '';
                         const slotKey = fleetSlotKey(activeBattalion, sqSlot, shipIdx);
                         const assigned = slotMap.get(slotKey);
-                        const unitClass = dockedClass || assigned?.unitClass || '';
+                        const unitClass = dockedClass;
                         const unitCfg = unitClass ? units[unitClass] : undefined;
                         const pilot = assigned ? pilotsById.get(assigned.pilotId) : undefined;
                         const rank = pilot ? ranksBySlug.get(pilot.rankSlug) : undefined;
@@ -534,7 +549,7 @@ export const PilotFleetDockPanel: React.FC<PilotFleetDockPanelProps> = ({
                                 disabled={!unitClass || !catalog}
                                 onClick={() => {
                                   setPilotSearch('');
-                                  setRankFilter(isCmdShip ? 'admiral' : 'all');
+                                  setRankFilter(isCmdShip ? 'admiral_tier' : 'all');
                                   setPickingTarget({
                                     battalionIndex: activeBattalion,
                                     squadSlot: sqSlot,
@@ -609,131 +624,143 @@ export const PilotFleetDockPanel: React.FC<PilotFleetDockPanelProps> = ({
             </div>
           )}
         </ScrollArea>
+        </DialogContent>
+      </Dialog>
 
-        {/* Nested Pilot Selector Modal for Clicked Ship Bay */}
+      {/* Sibling Pilot Selector Modal for Clicked Ship Bay */}
+      <Dialog
+        open={Boolean(open && pickingTarget && catalog)}
+        onOpenChange={(next) => {
+          if (!next) setPickingTarget(null);
+        }}
+      >
         {pickingTarget && catalog && (
-          <div className="fixed inset-0 z-[80] bg-black/75 flex items-center justify-center p-4">
-            <div className="w-full max-w-2xl max-h-[80vh] flex flex-col rounded border border-amber-500/50 bg-slate-950 p-4 gap-3 shadow-2xl">
-              <div className="flex items-center justify-between border-b border-slate-800 pb-2">
-                <div className="font-mono">
-                  <div className="text-xs font-bold uppercase text-amber-300 flex items-center gap-1.5">
-                    <Shield className="size-3.5" />
-                    Assign Pilot → B{pickingTarget.battalionIndex}-S{pickingTarget.squadSlot}-Ship
-                    {pickingTarget.shipIndex + 1} ({formatUnitClassName(pickingTarget.unitClass)})
-                  </div>
-                  {units[pickingTarget.unitClass]?.isCommandShip && (
-                    <div className="text-[10px] text-amber-200 mt-0.5">
-                      Command Ship Bay: Strictly locked to Admiral-tier pilots.
-                    </div>
-                  )}
-                </div>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => setPickingTarget(null)}
-                  className="h-7 w-7 p-0 text-slate-400"
-                >
-                  <X className="size-4" />
-                </Button>
+          <DialogContent
+            showCloseButton={false}
+            className="w-[95vw] sm:max-w-2xl max-w-2xl max-h-[80vh] flex flex-col rounded border border-amber-500/50 bg-slate-950 text-slate-100 p-4 gap-3 shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-slate-800 pb-2">
+              <div className="font-mono">
+                <DialogTitle className="text-xs font-bold uppercase text-amber-300 flex items-center gap-1.5">
+                  <Shield className="size-3.5" />
+                  Assign Pilot → B{pickingTarget.battalionIndex}-S{pickingTarget.squadSlot}-Ship
+                  {pickingTarget.shipIndex + 1} ({formatUnitClassName(pickingTarget.unitClass)})
+                </DialogTitle>
+                {units[pickingTarget.unitClass]?.isCommandShip && (
+                  <DialogDescription className="text-[10px] text-amber-200 mt-0.5">
+                    Command Ship Bay: Strictly locked to Admiral-tier pilots.
+                  </DialogDescription>
+                )}
               </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() => setPickingTarget(null)}
+                className="h-7 w-7 p-0 text-slate-400"
+              >
+                <X className="size-4" />
+              </Button>
+            </div>
 
-              <div className="flex flex-wrap items-center gap-2">
-                <Input
-                  value={pilotSearch}
-                  onChange={(e) => setPilotSearch(e.target.value)}
-                  placeholder="Search pilot name, rank, or preferred hull..."
-                  className="h-8 text-xs font-mono bg-slate-900 border-slate-700 flex-1"
-                />
-                <select
-                  value={rankFilter}
-                  onChange={(e) => setRankFilter(e.target.value)}
-                  className="h-8 rounded bg-slate-900 border border-slate-700 px-2 text-xs font-mono text-slate-100"
-                >
-                  <option value="all">All Ranks</option>
-                  {catalog.ranks.map((r) => (
-                    <option key={r.rankSlug} value={r.rankSlug}>
-                      {r.displayName}
-                    </option>
-                  ))}
-                </select>
-              </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Input
+                value={pilotSearch}
+                onChange={(e) => setPilotSearch(e.target.value)}
+                placeholder="Search pilot name, rank, or preferred hull..."
+                className="h-8 text-xs font-mono bg-slate-900 border-slate-700 flex-1"
+              />
+              <select
+                value={rankFilter}
+                onChange={(e) => setRankFilter(e.target.value)}
+                className="h-8 rounded bg-slate-900 border border-slate-700 px-2 text-xs font-mono text-slate-100"
+              >
+                <option value="all">All Ranks</option>
+                {catalog.ranks.some((r) => r.canPilotCommandShip) && (
+                  <option value="admiral_tier">Admiral Tier</option>
+                )}
+                {catalog.ranks.map((r) => (
+                  <option key={r.rankSlug} value={r.rankSlug}>
+                    {r.displayName}
+                  </option>
+                ))}
+              </select>
+            </div>
 
-              <ScrollArea className="flex-1 min-h-0 pr-1">
-                <div className="flex flex-col gap-1.5">
-                  {pickerCandidates.map(({ pilot, blockReason, preferredMatch }) => {
-                    const rk = ranksBySlug.get(pilot.rankSlug);
-                    const disabled = Boolean(blockReason);
-                    return (
-                      <button
-                        key={pilot.pilotId}
-                        type="button"
-                        disabled={disabled}
-                        onClick={() => handleAssignPilot(pickingTarget, pilot.pilotId)}
-                        className={`w-full text-left p-2.5 rounded border font-mono text-xs transition ${
-                          disabled
-                            ? 'border-slate-800 bg-slate-900/30 text-slate-500 cursor-not-allowed opacity-60'
-                            : preferredMatch
-                            ? 'border-emerald-500/60 bg-emerald-950/30 text-emerald-100 hover:border-emerald-400'
-                            : 'border-slate-700 bg-slate-900/70 text-slate-100 hover:border-cyan-400'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2 min-w-0">
-                            <Badge variant="outline" className="text-[10px] border-amber-500/50 text-amber-300">
-                              {rk?.abbreviation ?? pilot.rankSlug}
+            <ScrollArea className="flex-1 min-h-0 pr-1">
+              <div className="flex flex-col gap-1.5">
+                {pickerCandidates.map(({ pilot, blockReason, preferredMatch }) => {
+                  const rk = ranksBySlug.get(pilot.rankSlug);
+                  const disabled = Boolean(blockReason);
+                  return (
+                    <button
+                      key={pilot.pilotId}
+                      type="button"
+                      disabled={disabled}
+                      onClick={() => handleAssignPilot(pickingTarget, pilot.pilotId)}
+                      className={`w-full text-left p-2.5 rounded border font-mono text-xs transition ${
+                        disabled
+                          ? 'border-slate-800 bg-slate-900/30 text-slate-500 cursor-not-allowed opacity-60'
+                          : preferredMatch
+                          ? 'border-emerald-500/60 bg-emerald-950/30 text-emerald-100 hover:border-emerald-400'
+                          : 'border-slate-700 bg-slate-900/70 text-slate-100 hover:border-cyan-400'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <Badge variant="outline" className="text-[10px] border-amber-500/50 text-amber-300">
+                            {rk?.abbreviation ?? pilot.rankSlug}
+                          </Badge>
+                          <span className="font-semibold truncate">{pilot.name}</span>
+                          {preferredMatch && (
+                            <Badge className="text-[9px] bg-emerald-500 text-slate-950">
+                              ★ Affinity Match
                             </Badge>
-                            <span className="font-semibold truncate">{pilot.name}</span>
-                            {preferredMatch && (
-                              <Badge className="text-[9px] bg-emerald-500 text-slate-950">
-                                ★ Affinity Match
-                              </Badge>
-                            )}
-                          </div>
-                          <span className="text-[10px] text-slate-400 shrink-0">
-                            #{pilot.pilotId} · {pilot.formationPlacementPref}
-                          </span>
-                        </div>
-                        <div className="text-[10px] text-slate-400 mt-1 flex items-center justify-between gap-2">
-                          <span>
-                            Pref Hull:{' '}
-                            {pilot.preferredUnitClass
-                              ? formatUnitClassName(pilot.preferredUnitClass)
-                              : 'Universal'}
-                            {pilot.commandShipAuxCap > 0
-                              ? ` · Aux Cap: ${pilot.commandShipAuxCap} (${pilot.commandShipAuxUnitClass})`
-                              : ''}
-                          </span>
-                          {blockReason && (
-                            <span className="text-red-400 truncate max-w-[300px]">{blockReason}</span>
                           )}
                         </div>
-                      </button>
-                    );
-                  })}
-                  {pickerCandidates.length === 0 && (
-                    <div className="p-6 text-center text-xs font-mono text-slate-500">
-                      No pilots match this filter. Create pilots in Admin → Pilot System first.
-                    </div>
-                  )}
-                </div>
-              </ScrollArea>
-            </div>
-          </div>
+                        <span className="text-[10px] text-slate-400 shrink-0">
+                          #{pilot.pilotId} · {pilot.formationPlacementPref}
+                        </span>
+                      </div>
+                      <div className="text-[10px] text-slate-400 mt-1 flex items-center justify-between gap-2">
+                        <span>
+                          Pref Hull:{' '}
+                          {pilot.preferredUnitClass
+                            ? formatUnitClassName(pilot.preferredUnitClass)
+                            : 'Universal'}
+                          {pilot.commandShipAuxCap > 0
+                            ? ` · Aux Cap: ${pilot.commandShipAuxCap} (${pilot.commandShipAuxUnitClass})`
+                            : ''}
+                        </span>
+                        {blockReason && (
+                          <span className="text-red-400 truncate max-w-[300px]">{blockReason}</span>
+                        )}
+                      </div>
+                    </button>
+                  );
+                })}
+                {pickerCandidates.length === 0 && (
+                  <div className="p-6 text-center text-xs font-mono text-slate-500">
+                    No pilots match this filter. Create pilots in Admin → Pilot System first.
+                  </div>
+                )}
+              </div>
+            </ScrollArea>
+          </DialogContent>
         )}
+      </Dialog>
 
-        {/* Pilot Inspection Card, Packs, Dismantle & Full Linear Evo-Tree Preview Modal */}
-        {catalog && inventory && (
-          <PilotInspectEvoModal
-            open={inspectOpen}
-            initialPilotId={inspectPilotId}
-            catalog={catalog}
-            inventory={inventory}
-            onInventoryUpdated={setInventory}
-            onClose={() => setInspectOpen(false)}
-          />
-        )}
-      </DialogContent>
-    </Dialog>
+      {/* Pilot Inspection Card, Packs, Dismantle & Full Linear Evo-Tree Preview Modal */}
+      {catalog && inventory && (
+        <PilotInspectEvoModal
+          open={open && inspectOpen}
+          initialPilotId={inspectPilotId}
+          catalog={catalog}
+          inventory={inventory}
+          onInventoryUpdated={setInventory}
+          onClose={() => setInspectOpen(false)}
+        />
+      )}
+    </>
   );
 };

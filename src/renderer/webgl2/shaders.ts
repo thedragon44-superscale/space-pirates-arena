@@ -421,17 +421,21 @@ uniform vec3 u_cam; // xy: camPos, z: zoom
 out vec2 v_uv;
 out vec2 v_worldPos;
 out float v_layer;
+flat out float v_orient;
 out vec4 v_rotBankFlashDamage;
 out vec4 v_factionPrimary;
 out vec4 v_emissiveOverride;
 
 void main() {
   float size = a_posSize.z;
+  float packedLayer = a_posSize.w;
+  float orientIdx = floor(packedLayer / 256.0 + 0.001);
+  float layer = packedLayer - orientIdx * 256.0;
   float cosR = a_rotBankFlashDamage.x;
   float sinR = a_rotBankFlashDamage.y;
   float bankRad = a_rotBankFlashDamage.z;
 
-  // 2.5D roll foreshortening along local wing axis (ready for Milestone 3 banking)
+  // 2.5D roll foreshortening along ship's true heading-local wing axis (+X = nose, +Y = wing)
   vec2 local = vec2(a_pos.x * size, a_pos.y * size * cos(bankRad));
   vec2 rotated = vec2(
     local.x * cosR - local.y * sinR,
@@ -446,9 +450,18 @@ void main() {
   );
   gl_Position = vec4(ndc, 0.0, 1.0);
 
-  v_uv = a_uv;
+  vec2 uv = a_uv;
+  if (orientIdx > 2.5) {
+    uv = vec2(1.0 - a_uv.y, a_uv.x);
+  } else if (orientIdx > 1.5) {
+    uv = vec2(1.0 - a_uv.x, 1.0 - a_uv.y);
+  } else if (orientIdx > 0.5) {
+    uv = vec2(a_uv.y, 1.0 - a_uv.x);
+  }
+  v_uv = uv;
   v_worldPos = world;
-  v_layer = a_posSize.w;
+  v_layer = layer;
+  v_orient = orientIdx;
   v_rotBankFlashDamage = a_rotBankFlashDamage;
   v_factionPrimary = a_factionPrimary;
   v_emissiveOverride = a_emissiveOverride;
@@ -462,6 +475,7 @@ precision highp sampler2DArray;
 in vec2 v_uv;
 in vec2 v_worldPos;
 in float v_layer;
+flat in float v_orient;
 in vec4 v_rotBankFlashDamage;
 in vec4 v_factionPrimary;
 in vec4 v_emissiveOverride;
@@ -569,8 +583,16 @@ void main() {
     metallic = mix(metallic, 0.15, charMask * 0.65);
   }
 
-  // Sample tangent-space 3D hull-dome + micro-panel normal, apply 2.5D bank tilt, then rotate to world
-  vec3 localN = texture(u_normalArr, uvw).rgb * 2.0 - 1.0;
+  // Sample tangent-space 3D hull-dome + micro-panel normal, align to ship-heading space, apply 2.5D bank tilt, then rotate to world
+  vec3 rawN = texture(u_normalArr, uvw).rgb * 2.0 - 1.0;
+  vec3 localN = rawN;
+  if (v_orient > 2.5) {
+    localN = vec3(rawN.y, -rawN.x, rawN.z);
+  } else if (v_orient > 1.5) {
+    localN = vec3(-rawN.x, -rawN.y, rawN.z);
+  } else if (v_orient > 0.5) {
+    localN = vec3(-rawN.y, rawN.x, rawN.z);
+  }
   float bankRad = v_rotBankFlashDamage.z;
   if (abs(bankRad) > 0.001) {
     float cb = cos(bankRad);

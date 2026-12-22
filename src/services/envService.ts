@@ -1,5 +1,6 @@
 // src/services/envService.ts
 import { getApiBaseUrl } from '../config';
+import { invalidateMapsCache } from './mapService';
 import { getAuthHeaders } from './walletService';
 
 export type SPResourceTier = 'common' | 'mid' | 'rare';
@@ -350,6 +351,7 @@ export async function saveEnvBlueprint(
     body: JSON.stringify(bp),
   });
   if (!res.ok) throw new Error(await readErr(res, 'Failed to save environment blueprint'));
+  invalidateMapsCache();
   return await res.json();
 }
 
@@ -359,6 +361,7 @@ export async function deleteEnvBlueprint(blueprintId: number): Promise<{ success
     { method: 'DELETE', headers: getAuthHeaders() }
   );
   if (!res.ok) throw new Error(await readErr(res, 'Failed to delete environment blueprint'));
+  invalidateMapsCache();
   return await res.json();
 }
 
@@ -372,6 +375,7 @@ export async function setEnvBlueprintUniversal(
     body: JSON.stringify({ blueprintId, isUniversal }),
   });
   if (!res.ok) throw new Error(await readErr(res, 'Failed to update object roster visibility'));
+  invalidateMapsCache();
   return await res.json();
 }
 
@@ -395,6 +399,7 @@ export async function saveMapEnvPlacements(
     body: JSON.stringify({ mapId, placements }),
   });
   if (!res.ok) throw new Error(await readErr(res, 'Failed to save map placements'));
+  invalidateMapsCache();
   return await res.json();
 }
 
@@ -434,6 +439,7 @@ export async function saveMapEnvSpawnPoolEntry(
     body: JSON.stringify(entry),
   });
   if (!res.ok) throw new Error(await readErr(res, 'Failed to save map floating spawn pool entry'));
+  invalidateMapsCache();
   return await res.json();
 }
 
@@ -443,6 +449,7 @@ export async function deleteMapEnvSpawnPoolEntry(poolId: number): Promise<{ succ
     { method: 'DELETE', headers: getAuthHeaders() }
   );
   if (!res.ok) throw new Error(await readErr(res, 'Failed to delete map floating spawn pool entry'));
+  invalidateMapsCache();
   return await res.json();
 }
 
@@ -457,5 +464,6 @@ export async function updateMapFloatingSettings(
     body: JSON.stringify({ mapId, maxFloatingObjects, floatSpawnIntervalSec }),
   });
   if (!res.ok) throw new Error(await readErr(res, 'Failed to update map floating settings'));
+  invalidateMapsCache();
   return await res.json();
 }

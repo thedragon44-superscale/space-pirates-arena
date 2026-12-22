@@ -137,13 +137,12 @@ out vec2 v_local;
 
 void main() {
   float aspect = u_res.x / max(1.0, u_res.y);
-  // 2.5D tilt foreshortening from pointer orbit pitch
-  float pitchScale = cos(u_pitch * 0.85);
-  vec2 local = vec2(a_pos.x, a_pos.y * pitchScale);
-
   float c = cos(u_yaw);
   float s = sin(u_yaw);
-  vec2 rot = vec2(local.x * c - local.y * s, local.x * s + local.y * c);
+  vec2 rot = vec2(a_pos.x * c - a_pos.y * s, a_pos.x * s + a_pos.y * c);
+  // 2.5D tilt foreshortening applied along screen Y after yaw rotation
+  float pitchScale = cos(u_pitch * 0.85);
+  rot.y *= pitchScale;
 
   vec2 ndc = vec2((rot.x * u_scale) / aspect, -(rot.y * u_scale));
   gl_Position = vec4(ndc, 0.0, 1.0);
@@ -288,11 +287,11 @@ float hexEdgeDist(vec2 uv) {
 
 void main() {
   if (u_mode == 0) {
-    // Animated aft engine ribbon plume extending along -Y in sprite space
-    float along = clamp((v_local.y - 0.18) / 0.82, 0.0, 1.0);
+    // Animated aft engine ribbon plume extending along -X (behind ship nose +X) within [-0.5, -0.12]
+    float along = clamp((-v_local.x - 0.12) / 0.38, 0.0, 1.0);
     if (along <= 0.0) discard;
-    float wave = sin(along * 16.0 - u_time * 14.0) * 0.025 * along;
-    float across = abs(v_local.x + wave) / max(0.08, 0.24 * (1.0 - along * 0.65));
+    float wave = sin(along * 16.0 - u_time * 14.0) * 0.02 * along;
+    float across = abs(v_local.y + wave) / max(0.04, 0.14 * (1.0 - along * 0.65));
     float core = exp(-across * across * 3.5);
     float halo = exp(-across * 1.9);
     float fade = pow(1.0 - along, 1.35) * smoothstep(0.0, 0.12, along);
@@ -540,7 +539,19 @@ export const UnitWebGLInspect: React.FC<UnitWebGLInspectProps> = ({
     effectiveShieldHex,
   ]);
 
-  // Isolated WebGL2 context lifecycle (strict full disposal on unmount)
+  const glSessionRef = useRef<{
+    gl: WebGL2RenderingContext;
+    aniso: ReturnType<typeof queryAnisotropicExtension>;
+    glbFallbacks: GlbFallbackTextures;
+    diffTex: WebGLTexture | null;
+    normTex: WebGLTexture | null;
+    ormTex: WebGLTexture | null;
+    loadedGlb: GlbGpuMesh | null;
+    rotOffset: number;
+    disposed: boolean;
+  } | null>(null);
+
+  // Isolated WebGL2 context lifecycle (strict full disposal on unmount only)
   useEffect(() => {
     if (!webgl2Supported) return;
     const canvas = canvasRef.current;
@@ -555,7 +566,6 @@ export const UnitWebGLInspect: React.FC<UnitWebGLInspectProps> = ({
     });
     if (!gl) return;
 
-    let disposed = false;
     let rafId = 0;
 
     const aniso = queryAnisotropicExtension(gl);
@@ -590,38 +600,18 @@ export const UnitWebGLInspect: React.FC<UnitWebGLInspectProps> = ({
     const fallbackNorm = createSolidGlTex(gl, [128, 128, 255, 255]);
     const fallbackOrm = createSolidGlTex(gl, [140, 128, 0, 0]);
 
-    let diffTex: WebGLTexture | null = null;
-    let normTex: WebGLTexture | null = null;
-    let ormTex: WebGLTexture | null = null;
-    let loadedGlb: GlbGpuMesh | null = null;
-
-    const uploadUnitTextures = () => {
-      if (disposed || gl.isContextLost()) return;
-      const dImg = getUnitSpriteImage(unitType);
-      const nImg = getUnitNormalImage(unitType);
-      const oImg = getUnitOrmImage(unitType);
-      if (dImg && !diffTex) diffTex = uploadMipmappedTexture(gl, dImg, aniso);
-      if (nImg && !normTex) normTex = uploadMipmappedTexture(gl, nImg, aniso);
-      if (oImg && !ormTex) ormTex = uploadMipmappedTexture(gl, oImg, aniso);
+    const session = {
+      gl,
+      aniso,
+      glbFallbacks,
+      diffTex: null as WebGLTexture | null,
+      normTex: null as WebGLTexture | null,
+      ormTex: null as WebGLTexture | null,
+      loadedGlb: null as GlbGpuMesh | null,
+      rotOffset: 0,
+      disposed: false,
     };
-
-    uploadUnitTextures();
-    void Promise.all([preloadUnitSprites(), preloadUnitNormalMaps(), preloadUnitOrmMaps()]).then(
-      uploadUnitTextures
-    );
-
-    if (effectiveGlbUrl) {
-      void fetch(effectiveGlbUrl)
-        .then((r) => (r.ok ? r.arrayBuffer() : null))
-        .then((buf) => {
-          if (!buf || disposed || gl.isContextLost()) return;
-          const parsed = parseGlb(buf);
-          loadedGlb = uploadGlbToGpu(gl, parsed, unitType, aniso, glbFallbacks);
-        })
-        .catch(() => {
-          // Graceful fallback to 2.5D PBR ship hull
-        });
-    }
+    glSessionRef.current = session;
 
     const bgLoc = bgProg
       ? {
@@ -683,12 +673,12 @@ export const UnitWebGLInspect: React.FC<UnitWebGLInspectProps> = ({
         }
       : null;
 
-    const rotOffset = getUnitRotationOffset(unitType);
     let lastTs = performance.now();
 
     const drawFrame = (now: number) => {
-      if (disposed) return;
+      if (session.disposed) return;
       rafId = requestAnimationFrame(drawFrame);
+      if (gl.isContextLost()) return;
 
       const dt = Math.min(0.05, Math.max(0.001, (now - lastTs) * 0.001));
       lastTs = now;
@@ -713,6 +703,8 @@ export const UnitWebGLInspect: React.FC<UnitWebGLInspectProps> = ({
       const sunX = Math.cos(st.sunAzimuth) * 0.72;
       const sunY = Math.sin(st.sunAzimuth) * 0.72;
       const sunZ = 0.68;
+      const loadedGlb = session.loadedGlb;
+      const rotOffset = session.rotOffset;
 
       gl.viewport(0, 0, pxW, pxH);
       gl.disable(gl.DEPTH_TEST);
@@ -738,7 +730,7 @@ export const UnitWebGLInspect: React.FC<UnitWebGLInspectProps> = ({
         gl.useProgram(fxProg);
         gl.uniform2f(fxLoc.res, pxW, pxH);
         gl.uniform1f(fxLoc.scale, 1.38 * st.zoom);
-        gl.uniform1f(fxLoc.yaw, st.yaw + rotOffset);
+        gl.uniform1f(fxLoc.yaw, st.yaw);
         gl.uniform1f(fxLoc.pitch, st.pitch);
         gl.uniform1i(fxLoc.mode, 0);
         gl.uniform3f(fxLoc.color, st.trailRgb[0], st.trailRgb[1], st.trailRgb[2]);
@@ -826,15 +818,15 @@ export const UnitWebGLInspect: React.FC<UnitWebGLInspectProps> = ({
         gl.uniform1f(shipLoc.time, tSec);
 
         gl.activeTexture(gl.TEXTURE0);
-        gl.bindTexture(gl.TEXTURE_2D, diffTex ?? fallbackDiff);
+        gl.bindTexture(gl.TEXTURE_2D, session.diffTex ?? fallbackDiff);
         gl.uniform1i(shipLoc.diffuse, 0);
 
         gl.activeTexture(gl.TEXTURE1);
-        gl.bindTexture(gl.TEXTURE_2D, normTex ?? fallbackNorm);
+        gl.bindTexture(gl.TEXTURE_2D, session.normTex ?? fallbackNorm);
         gl.uniform1i(shipLoc.normal, 1);
 
         gl.activeTexture(gl.TEXTURE2);
-        gl.bindTexture(gl.TEXTURE_2D, ormTex ?? fallbackOrm);
+        gl.bindTexture(gl.TEXTURE_2D, session.ormTex ?? fallbackOrm);
         gl.uniform1i(shipLoc.orm, 2);
 
         gl.drawArrays(gl.TRIANGLES, 0, 6);
@@ -860,15 +852,22 @@ export const UnitWebGLInspect: React.FC<UnitWebGLInspectProps> = ({
     rafId = requestAnimationFrame(drawFrame);
 
     return () => {
-      disposed = true;
+      session.disposed = true;
+      if (glSessionRef.current === session) {
+        glSessionRef.current = null;
+      }
       cancelAnimationFrame(rafId);
 
       if (!gl.isContextLost()) {
-        if (loadedGlb) destroyGlbGpuMesh(gl, loadedGlb);
+        if (session.loadedGlb) destroyGlbGpuMesh(gl, session.loadedGlb);
+        session.loadedGlb = null;
         destroyGlbFallbackTextures(gl, glbFallbacks);
-        if (diffTex) gl.deleteTexture(diffTex);
-        if (normTex) gl.deleteTexture(normTex);
-        if (ormTex) gl.deleteTexture(ormTex);
+        if (session.diffTex) gl.deleteTexture(session.diffTex);
+        if (session.normTex) gl.deleteTexture(session.normTex);
+        if (session.ormTex) gl.deleteTexture(session.ormTex);
+        session.diffTex = null;
+        session.normTex = null;
+        session.ormTex = null;
         if (fallbackDiff) gl.deleteTexture(fallbackDiff);
         if (fallbackNorm) gl.deleteTexture(fallbackNorm);
         if (fallbackOrm) gl.deleteTexture(fallbackOrm);
@@ -881,6 +880,84 @@ export const UnitWebGLInspect: React.FC<UnitWebGLInspectProps> = ({
         if (glbProg) gl.deleteProgram(glbProg);
         // Immediately release browser WebGL context slot so the main arena context is never evicted
         gl.getExtension('WEBGL_lose_context')?.loseContext();
+      }
+    };
+  }, [webgl2Supported]);
+
+  // Swap per-unit textures & .glb mesh without losing the WebGL2 context
+  useEffect(() => {
+    const session = glSessionRef.current;
+    if (!webgl2Supported || !session || session.disposed || session.gl.isContextLost()) return;
+
+    const { gl, aniso, glbFallbacks } = session;
+    let cancelled = false;
+    const abortController = new AbortController();
+
+    session.rotOffset = getUnitRotationOffset(unitType);
+
+    let localDiffTex: WebGLTexture | null = null;
+    let localNormTex: WebGLTexture | null = null;
+    let localOrmTex: WebGLTexture | null = null;
+    let localGlb: GlbGpuMesh | null = null;
+
+    const uploadUnitTextures = () => {
+      if (cancelled || session.disposed || gl.isContextLost()) return;
+      const dImg = getUnitSpriteImage(unitType);
+      const nImg = getUnitNormalImage(unitType);
+      const oImg = getUnitOrmImage(unitType);
+      if (dImg && !localDiffTex) {
+        localDiffTex = uploadMipmappedTexture(gl, dImg, aniso);
+        session.diffTex = localDiffTex;
+      }
+      if (nImg && !localNormTex) {
+        localNormTex = uploadMipmappedTexture(gl, nImg, aniso);
+        session.normTex = localNormTex;
+      }
+      if (oImg && !localOrmTex) {
+        localOrmTex = uploadMipmappedTexture(gl, oImg, aniso);
+        session.ormTex = localOrmTex;
+      }
+    };
+
+    uploadUnitTextures();
+    void Promise.all([preloadUnitSprites(), preloadUnitNormalMaps(), preloadUnitOrmMaps()]).then(
+      uploadUnitTextures
+    );
+
+    if (effectiveGlbUrl) {
+      void fetch(effectiveGlbUrl, { signal: abortController.signal })
+        .then((r) => (r.ok ? r.arrayBuffer() : null))
+        .then((buf) => {
+          if (!buf || cancelled || session.disposed || gl.isContextLost()) return;
+          const parsed = parseGlb(buf);
+          localGlb = uploadGlbToGpu(gl, parsed, unitType, aniso, glbFallbacks);
+          session.loadedGlb = localGlb;
+        })
+        .catch(() => {
+          // Graceful fallback to 2.5D PBR ship hull
+        });
+    }
+
+    return () => {
+      cancelled = true;
+      abortController.abort();
+      if (!session.disposed && !gl.isContextLost()) {
+        if (localGlb) {
+          destroyGlbGpuMesh(gl, localGlb);
+          if (session.loadedGlb === localGlb) session.loadedGlb = null;
+        }
+        if (localDiffTex) {
+          gl.deleteTexture(localDiffTex);
+          if (session.diffTex === localDiffTex) session.diffTex = null;
+        }
+        if (localNormTex) {
+          gl.deleteTexture(localNormTex);
+          if (session.normTex === localNormTex) session.normTex = null;
+        }
+        if (localOrmTex) {
+          gl.deleteTexture(localOrmTex);
+          if (session.ormTex === localOrmTex) session.ormTex = null;
+        }
       }
     };
   }, [webgl2Supported, unitType, effectiveGlbUrl]);
@@ -911,12 +988,20 @@ export const UnitWebGLInspect: React.FC<UnitWebGLInspectProps> = ({
     }
   };
 
-  const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
-    e.preventDefault();
-    const st = stateRef.current;
-    const next = st.zoom * (e.deltaY > 0 ? 0.92 : 1.08);
-    st.zoom = Math.max(0.65, Math.min(2.2, next));
-  };
+  // Attach non-passive wheel listener so preventDefault() stops ancestor scroll without browser warnings
+  useEffect(() => {
+    if (!webgl2Supported) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const st = stateRef.current;
+      const next = st.zoom * (e.deltaY > 0 ? 0.92 : 1.08);
+      st.zoom = Math.max(0.65, Math.min(2.2, next));
+    };
+    canvas.addEventListener('wheel', onWheel, { passive: false });
+    return () => canvas.removeEventListener('wheel', onWheel);
+  }, [webgl2Supported]);
 
   const handleResetView = () => {
     const st = stateRef.current;
@@ -944,7 +1029,6 @@ export const UnitWebGLInspect: React.FC<UnitWebGLInspectProps> = ({
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
             onPointerCancel={handlePointerUp}
-            onWheel={handleWheel}
             className="block h-full w-full cursor-grab active:cursor-grabbing touch-none"
           />
         ) : (

@@ -270,7 +270,7 @@ layout(location = 0) in vec2 a_pos;
 layout(location = 1) in vec2 a_uv;
 out vec2 v_uv;
 void main() {
-  v_uv = vec2(a_uv.x, 1.0 - a_uv.y);
+  v_uv = a_uv;
   gl_Position = vec4(a_pos * 2.0, 0.0, 1.0);
 }
 `;
@@ -670,6 +670,7 @@ export class MeshPass3D {
     gl.depthFunc(gl.LEQUAL);
     gl.depthMask(true);
     gl.enable(gl.CULL_FACE);
+    gl.frontFace(gl.CW);
     gl.cullFace(gl.BACK);
 
     gl.clearColor(0, 0, 0, 0);
@@ -756,6 +757,7 @@ export class MeshPass3D {
     }
 
     gl.bindVertexArray(null);
+    gl.frontFace(gl.CCW);
     gl.disable(gl.CULL_FACE);
     gl.disable(gl.DEPTH_TEST);
     return true;

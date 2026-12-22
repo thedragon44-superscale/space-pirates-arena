@@ -1,5 +1,5 @@
 // src/components/mapBuilder/composer/MapObjectsModal.tsx
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { ARENA_SEAT_COLORS } from '../../../config/arenaSeats';
 import { ENV_OBJECT_TYPE_META, EnvBlueprint } from '../../../services/envService';
@@ -13,6 +13,94 @@ import { MapBuilderSelect, MapBuilderSelectItem } from '../MapBuilderSelect';
 import { EditorPlacement } from './composerTypes';
 
 const NO_PARENT_SENTINEL = '__independent__';
+
+interface BufferedNumericInputProps {
+  value: number;
+  min?: number;
+  max?: number;
+  fallback: number;
+  allowNegative?: boolean;
+  className?: string;
+  onCommit: (next: number) => void;
+}
+
+const BufferedNumericInput: React.FC<BufferedNumericInputProps> = ({
+  value,
+  min,
+  max,
+  fallback,
+  allowNegative = false,
+  className,
+  onCommit,
+}) => {
+  const [text, setText] = useState<string>(String(value));
+  const [focused, setFocused] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (!focused) {
+      setText(String(value));
+    }
+  }, [value, focused]);
+
+  const clampVal = (n: number): number => {
+    let out = Number.isFinite(n) ? n : fallback;
+    if (min !== undefined) out = Math.max(min, out);
+    if (max !== undefined) out = Math.min(max, out);
+    return out;
+  };
+
+  return (
+    <Input
+      type="text"
+      inputMode="decimal"
+      value={focused ? text : String(value)}
+      onFocus={() => {
+        setFocused(true);
+        setText(String(value));
+      }}
+      onChange={(e) => {
+        const nextText = e.target.value;
+        const pattern = allowNegative ? /^-?\d*\.?\d*$/ : /^\d*\.?\d*$/;
+        if (!pattern.test(nextText)) return;
+        setText(nextText);
+        if (
+          nextText === '' ||
+          nextText === '-' ||
+          nextText === '.' ||
+          nextText === '-.' ||
+          nextText.endsWith('.')
+        ) {
+          return;
+        }
+        const parsed = Number(nextText);
+        if (!Number.isFinite(parsed)) return;
+        if (
+          (min === undefined || parsed >= min) &&
+          (max === undefined || parsed <= max)
+        ) {
+          onCommit(parsed);
+        }
+      }}
+      onBlur={() => {
+        setFocused(false);
+        const trimmed = text.trim();
+        if (trimmed === '' || trimmed === '-' || trimmed === '.' || trimmed === '-.') {
+          setText(String(value));
+          return;
+        }
+        const next = clampVal(Number(trimmed));
+        setText(String(next));
+        onCommit(next);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') {
+          e.currentTarget.blur();
+        }
+      }}
+      className={className}
+    />
+  );
+};
 
 export interface MapObjectsModalProps {
   isOpen: boolean;
@@ -109,10 +197,29 @@ export const MapObjectsModal: React.FC<MapObjectsModalProps> = ({
     const opts: MapBuilderSelectItem[] = [
       { value: NO_PARENT_SENTINEL, label: 'Independent (No Parent)' },
     ];
+    const byKey = new Map<string, EditorPlacement>();
+    for (const p of placements) byKey.set(p.localKey, p);
+
+    const wouldCreateCycle = (candidateKey: string): boolean => {
+      if (!selected) return false;
+      let cur: string | null | undefined = candidateKey;
+      const visited = new Set<string>([selected.localKey]);
+      while (cur) {
+        if (visited.has(cur)) return true;
+        visited.add(cur);
+        cur = byKey.get(cur)?.parentKey;
+      }
+      return false;
+    };
+
     placements.forEach((other, oIdx) => {
       if (oIdx === selectedIdx) return;
       const obp = bpById.get(other.blueprintId);
       if (obp?.objectType === 'command_base') return;
+      // Only allow root (non-parented) placements as orbital parents to match 2-pass resolution and prevent cycles
+      // (preserve selected.parentKey if already set on a legacy map so it remains visible/detachable)
+      const isCurrentParent = selected?.parentKey === other.localKey;
+      if (!isCurrentParent && (other.parentKey || wouldCreateCycle(other.localKey))) return;
       const ometa = obp ? ENV_OBJECT_TYPE_META[obp.objectType] : null;
       opts.push({
         value: other.localKey,
@@ -123,7 +230,7 @@ export const MapObjectsModal: React.FC<MapObjectsModalProps> = ({
       });
     });
     return opts;
-  }, [placements, selectedIdx, bpById]);
+  }, [placements, selectedIdx, selected, bpById]);
 
   const accentColor = selectedMeta?.color || brushMeta?.color || '#38bdf8';
 
@@ -327,29 +434,22 @@ export const MapObjectsModal: React.FC<MapObjectsModalProps> = ({
                       <Label className="text-[10px] font-mono text-[var(--spa-text-muted)]">
                         Proportional Scale
                       </Label>
-                      <Input
-                        type="number"
-                        step={0.05}
+                      <BufferedNumericInput
                         min={0.2}
                         max={4.0}
+                        fallback={1}
                         value={selected.scale}
-                        onChange={(e) =>
-                          onPatchPlacement(selectedIdx, {
-                            scale: Math.max(0.2, Math.min(4.0, Number(e.target.value) || 1)),
-                          })
-                        }
+                        onCommit={(scale) => onPatchPlacement(selectedIdx, { scale })}
                         className={cn(inputClass, 'text-[var(--spa-cyan)]')}
                       />
                     </div>
                     <div className="flex flex-col gap-1">
                       <Label className="text-[10px] font-mono text-[var(--spa-text-muted)]">Angle (rad)</Label>
-                      <Input
-                        type="number"
-                        step={0.1}
+                      <BufferedNumericInput
+                        allowNegative
+                        fallback={0}
                         value={Number(selected.angle.toFixed(2))}
-                        onChange={(e) =>
-                          onPatchPlacement(selectedIdx, { angle: Number(e.target.value) || 0 })
-                        }
+                        onCommit={(angle) => onPatchPlacement(selectedIdx, { angle })}
                         className={inputClass}
                       />
                     </div>
@@ -358,31 +458,28 @@ export const MapObjectsModal: React.FC<MapObjectsModalProps> = ({
                   <div className="grid grid-cols-2 gap-2">
                     <div className="flex flex-col gap-1">
                       <Label className="text-[10px] font-mono text-[var(--spa-text-muted)]">Drift Vel X</Label>
-                      <Input
-                        type="number"
-                        step={0.1}
+                      <BufferedNumericInput
+                        allowNegative
+                        fallback={0}
                         value={selected.velX}
-                        onChange={(e) =>
-                          onPatchPlacement(selectedIdx, { velX: Number(e.target.value) || 0 })
-                        }
+                        onCommit={(velX) => onPatchPlacement(selectedIdx, { velX })}
                         className={inputClass}
                       />
                     </div>
                     <div className="flex flex-col gap-1">
                       <Label className="text-[10px] font-mono text-[var(--spa-text-muted)]">Drift Vel Y</Label>
-                      <Input
-                        type="number"
-                        step={0.1}
+                      <BufferedNumericInput
+                        allowNegative
+                        fallback={0}
                         value={selected.velY}
-                        onChange={(e) =>
-                          onPatchPlacement(selectedIdx, { velY: Number(e.target.value) || 0 })
-                        }
+                        onCommit={(velY) => onPatchPlacement(selectedIdx, { velY })}
                         className={inputClass}
                       />
                     </div>
                   </div>
 
-                  {/* Orbital Parent Link */}
+                  {/* Orbital Parent Link (never available for Command Bases) */}
+                  {selectedBp?.objectType !== 'command_base' && (
                   <div className="pt-2.5 border-t border-[var(--spa-border-subtle)] flex flex-col gap-2">
                     <Label className="text-[10px] font-mono uppercase font-bold text-[var(--spa-amber)]">
                       Orbital Moon Link
@@ -407,28 +504,24 @@ export const MapObjectsModal: React.FC<MapObjectsModalProps> = ({
                       <div className="grid grid-cols-2 gap-2">
                         <div className="flex flex-col gap-1">
                           <Label className="text-[10px] font-mono text-[var(--spa-text-muted)]">Orbit R</Label>
-                          <Input
-                            type="number"
+                          <BufferedNumericInput
                             min={60}
+                            fallback={200}
                             value={selected.orbitRadius}
-                            onChange={(e) =>
-                              onPatchPlacement(selectedIdx, {
-                                orbitRadius: Math.max(60, Number(e.target.value) || 200),
-                              })
+                            onCommit={(orbitRadius) =>
+                              onPatchPlacement(selectedIdx, { orbitRadius })
                             }
                             className={inputClass}
                           />
                         </div>
                         <div className="flex flex-col gap-1">
                           <Label className="text-[10px] font-mono text-[var(--spa-text-muted)]">Orbit Spd</Label>
-                          <Input
-                            type="number"
-                            step={0.001}
+                          <BufferedNumericInput
+                            allowNegative
+                            fallback={0}
                             value={selected.orbitSpeed}
-                            onChange={(e) =>
-                              onPatchPlacement(selectedIdx, {
-                                orbitSpeed: Number(e.target.value) || 0,
-                              })
+                            onCommit={(orbitSpeed) =>
+                              onPatchPlacement(selectedIdx, { orbitSpeed })
                             }
                             className={inputClass}
                           />
@@ -436,6 +529,7 @@ export const MapObjectsModal: React.FC<MapObjectsModalProps> = ({
                       </div>
                     )}
                   </div>
+                  )}
             </>
           )}
         </div>

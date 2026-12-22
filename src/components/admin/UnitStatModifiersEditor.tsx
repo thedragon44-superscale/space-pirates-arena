@@ -1,6 +1,6 @@
 // src/components/admin/UnitStatModifiersEditor.tsx
 // Composable multi-variable Unit Config modifier builder for Pilot Skills & Perks.
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Plus, Search, Sliders, Trash2 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -35,6 +35,83 @@ const INSTANT_SKILL_KEYS = new Set([
   'special.shieldBurstPct',
   'special.hullRepairPct',
 ]);
+
+interface ModifierNumberInputProps {
+  value: number;
+  isPct: boolean;
+  onCommitStored: (storedVal: number) => void;
+  className?: string;
+}
+
+const ModifierNumberInput: React.FC<ModifierNumberInputProps> = ({
+  value,
+  isPct,
+  onCommitStored,
+  className,
+}) => {
+  const [text, setText] = useState<string>(String(value));
+  const [focused, setFocused] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (!focused) {
+      setText(String(value));
+    }
+  }, [value, focused]);
+
+  const toStored = (num: number) => (isPct ? Math.round(num * 100) / 10000 : num);
+
+  return (
+    <Input
+      type="text"
+      inputMode="decimal"
+      value={focused ? text : String(value)}
+      onFocus={() => {
+        setFocused(true);
+        setText(String(value));
+      }}
+      onChange={(e) => {
+        const nextText = e.target.value;
+        // Allow optional leading minus, digits, and single decimal point while typing
+        if (!/^-?\d*\.?\d*$/.test(nextText)) return;
+        setText(nextText);
+        if (
+          nextText === '' ||
+          nextText === '-' ||
+          nextText === '.' ||
+          nextText === '-.' ||
+          nextText.endsWith('.')
+        ) {
+          return;
+        }
+        const parsed = Number(nextText);
+        if (Number.isFinite(parsed)) {
+          onCommitStored(toStored(parsed));
+        }
+      }}
+      onBlur={() => {
+        setFocused(false);
+        const trimmed = text.trim();
+        if (trimmed === '' || trimmed === '-' || trimmed === '.' || trimmed === '-.') {
+          setText(String(value));
+          return;
+        }
+        const parsed = Number(trimmed);
+        if (Number.isFinite(parsed)) {
+          onCommitStored(toStored(parsed));
+          setText(String(parsed));
+        } else {
+          setText(String(value));
+        }
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') {
+          e.currentTarget.blur();
+        }
+      }}
+      className={className}
+    />
+  );
+};
 
 export interface UnitStatModifiersEditorProps {
   context: 'skill' | 'perk';
@@ -176,8 +253,15 @@ export const UnitStatModifiersEditor: React.FC<UnitStatModifiersEditorProps> = (
       });
       return;
     }
-    // Numeric variable: keep compatible op/value or adopt default
-    if (cur.op === 'bool' || cur.op === 'enum') {
+    // Numeric variable: reset to nextMeta's default op/value when switching from bool/enum,
+    // crossing special.* boundaries, or changing between mismatched default ops.
+    if (
+      cur.op === 'bool' ||
+      cur.op === 'enum' ||
+      newVarKey.startsWith('special.') ||
+      cur.varKey.startsWith('special.') ||
+      (nextMeta.defaultOp && nextMeta.defaultOp !== cur.op)
+    ) {
       updateRow(index, defaultModifierForMeta(nextMeta));
     } else {
       updateRow(index, {
@@ -348,31 +432,42 @@ export const UnitStatModifiersEditor: React.FC<UnitStatModifiersEditorProps> = (
               ) : (
                 <>
                   <div className="col-span-5 sm:col-span-3">
-                    <select
-                      aria-label={`Modifier ${idx + 1} operation`}
-                      className={selectCls}
-                      value={mod.op}
-                      onChange={(e) => {
-                        const nextOp = e.target.value as UnitStatModifierOp;
-                        updateRow(idx, { varKey: mod.varKey, op: nextOp, value: mod.value ?? 0 });
-                      }}
-                    >
-                      <option value="percent">% Percent</option>
-                      <option value="flat">+/- Flat</option>
-                      <option value="set">= Override</option>
-                    </select>
+                    {mod.varKey.startsWith('special.') ? (
+                      <select
+                        aria-label={`Modifier ${idx + 1} operation`}
+                        className={selectCls}
+                        value={meta?.defaultOp || mod.op}
+                        disabled
+                      >
+                        {(meta?.defaultOp || mod.op) === 'percent' ? (
+                          <option value="percent">% Percent</option>
+                        ) : (
+                          <option value="flat">+/- Flat</option>
+                        )}
+                      </select>
+                    ) : (
+                      <select
+                        aria-label={`Modifier ${idx + 1} operation`}
+                        className={selectCls}
+                        value={mod.op}
+                        onChange={(e) => {
+                          const nextOp = e.target.value as UnitStatModifierOp;
+                          updateRow(idx, { varKey: mod.varKey, op: nextOp, value: mod.value ?? 0 });
+                        }}
+                      >
+                        <option value="percent">% Percent</option>
+                        <option value="flat">+/- Flat</option>
+                        <option value="set">= Override</option>
+                      </select>
+                    )}
                   </div>
                   <div className="col-span-5 sm:col-span-3 relative">
-                    <Input
-                      type="number"
-                      step={isPct ? '1' : meta?.unit === '0..1' || meta?.unit === '0..0.95' || meta?.unit === 'ratio' ? '0.05' : '1'}
+                    <ModifierNumberInput
                       value={displayNum}
-                      onChange={(e) => {
-                        const raw = parseFloat(e.target.value);
-                        const num = Number.isFinite(raw) ? raw : 0;
-                        const stored = isPct ? Math.round(num * 100) / 10000 : num;
-                        updateRow(idx, { varKey: mod.varKey, op: mod.op, value: stored });
-                      }}
+                      isPct={isPct}
+                      onCommitStored={(stored) =>
+                        updateRow(idx, { varKey: mod.varKey, op: mod.op, value: stored })
+                      }
                       className="h-8 bg-slate-950 border-slate-700/90 font-mono text-xs pr-9 text-slate-100"
                     />
                     <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[10px] font-mono text-slate-400">

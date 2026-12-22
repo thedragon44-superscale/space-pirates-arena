@@ -211,11 +211,16 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
     next[target] = tmp;
     const reordered = next.map((b, i) => ({ ...b, beatOrder: i + 1 }));
     setDraft({ ...draft, beats: reordered });
-    const cues: Record<number, string> = {};
-    reordered.forEach((b, i) => {
-      cues[i] = JSON.stringify(b.stageCueJson || {});
+    setCueTextByIdx((prev) => {
+      const cues: Record<number, string> = {};
+      for (let i = 0; i < draft.beats.length; i++) {
+        cues[i] = prev[i] ?? JSON.stringify(draft.beats[i].stageCueJson || {});
+      }
+      const tmpCue = cues[idx];
+      cues[idx] = cues[target];
+      cues[target] = tmpCue;
+      return cues;
     });
-    setCueTextByIdx(cues);
   };
 
   const addBeat = () => {
@@ -241,15 +246,20 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
 
   const removeBeat = (idx: number) => {
     if (!draft) return;
-    const next = draft.beats
+    const prevBeats = draft.beats;
+    const next = prevBeats
       .filter((_, i) => i !== idx)
       .map((b, i) => ({ ...b, beatOrder: i + 1 }));
     setDraft({ ...draft, beats: next });
-    const cues: Record<number, string> = {};
-    next.forEach((b, i) => {
-      cues[i] = JSON.stringify(b.stageCueJson || {});
+    setCueTextByIdx((prev) => {
+      const cues: Record<number, string> = {};
+      let outIdx = 0;
+      for (let i = 0; i < prevBeats.length; i++) {
+        if (i === idx) continue;
+        cues[outIdx++] = prev[i] ?? JSON.stringify(prevBeats[i].stageCueJson || {});
+      }
+      return cues;
     });
-    setCueTextByIdx(cues);
   };
 
   const handleSave = async () => {
@@ -784,9 +794,18 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
                         <div className="flex items-center gap-1.5">
                           <Input
                             value={cueTextByIdx[idx] ?? '{}'}
-                            onChange={(e) =>
-                              setCueTextByIdx((prev) => ({ ...prev, [idx]: e.target.value }))
-                            }
+                            onChange={(e) => {
+                              const nextText = e.target.value;
+                              setCueTextByIdx((prev) => ({ ...prev, [idx]: nextText }));
+                              try {
+                                const parsed = JSON.parse(nextText);
+                                if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+                                  updateBeat(idx, { stageCueJson: parsed as Record<string, unknown> });
+                                }
+                              } catch {
+                                // Allow mid-edit invalid JSON in cueTextByIdx until finished typing
+                              }
+                            }}
                             placeholder='Stage cue JSON (e.g. {"radioFilter":true,"screenShake":true})'
                             className={cn(inputCls, 'font-mono flex-1 min-w-0')}
                           />
@@ -885,6 +904,7 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
             }
             parsed.backdropOverride = asset.filePath;
             setCueTextByIdx((prev) => ({ ...prev, [idx]: JSON.stringify(parsed) }));
+            updateBeat(idx, { stageCueJson: parsed });
           }
         }}
         onClose={() => setPickerTarget(null)}

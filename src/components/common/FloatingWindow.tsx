@@ -102,29 +102,37 @@ export const FloatingWindow: React.FC<FloatingWindowProps> = ({
     return clampPosition(x, y);
   }, [boundsRef, clampPosition, defaultAnchor, defaultOffset.x, defaultOffset.y]);
 
-  // Compute initial anchored position when first opened (or before user drags)
+  // Compute initial anchored position when opened or when explicit window size classes change
   useLayoutEffect(() => {
     if (!isOpen) return;
-    if (!hasDraggedRef.current || pos === null) {
-      setPos(computeAnchoredPosition());
-    } else {
-      setPos((prev) => (prev ? clampPosition(prev.x, prev.y) : computeAnchoredPosition()));
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen]);
+    setPos((prev) => {
+      const next =
+        !hasDraggedRef.current || prev === null
+          ? computeAnchoredPosition()
+          : clampPosition(prev.x, prev.y);
+      if (prev && prev.x === next.x && prev.y === next.y) return prev;
+      return next;
+    });
+  }, [isOpen, widthClass, maxHeightClass, clampPosition, computeAnchoredPosition]);
 
-  // Keep inside viewport bounds when workspace resizes
+  // Keep inside viewport bounds when workspace OR window dimensions change
   useEffect(() => {
     const bounds = boundsRef.current;
+    const win = winRef.current;
     if (!bounds || !isOpen) return;
 
     const ro = new ResizeObserver(() => {
       setPos((prev) => {
-        if (!prev || !hasDraggedRef.current) return computeAnchoredPosition();
-        return clampPosition(prev.x, prev.y);
+        const next =
+          !prev || !hasDraggedRef.current
+            ? computeAnchoredPosition()
+            : clampPosition(prev.x, prev.y);
+        if (prev && prev.x === next.x && prev.y === next.y) return prev;
+        return next;
       });
     });
     ro.observe(bounds);
+    if (win) ro.observe(win);
     return () => ro.disconnect();
   }, [boundsRef, isOpen, clampPosition, computeAnchoredPosition]);
 

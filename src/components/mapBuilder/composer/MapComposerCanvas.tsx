@@ -52,6 +52,7 @@ export interface MapComposerCanvasProps {
   dirty: boolean;
   propertiesOpen: boolean;
   objectsModalOpen: boolean;
+  hotkeysDisabled?: boolean;
   boundsRef: React.RefObject<HTMLDivElement | null>;
   onSelectIdx: (idx: number | null) => void;
   onPlaceAt: (posX: number, posY: number) => number | null;
@@ -68,6 +69,51 @@ export interface MapComposerCanvasProps {
 
 const MIN_ZOOM = 0.5;
 const MAX_ZOOM = 6.0;
+
+function resolvePlacementPositions(
+  placements: EditorPlacement[],
+  tick: number,
+  previewMotion: boolean,
+  arenaW: number,
+  arenaH: number
+): Map<string, { x: number; y: number }> {
+  const posByKey = new Map<string, { x: number; y: number }>();
+  for (const p of placements) {
+    if (!p.parentKey) {
+      let x = p.posX + p.velX * tick;
+      let y = p.posY + p.velY * tick;
+      if (previewMotion) {
+        x = ((x % arenaW) + arenaW) % arenaW;
+        y = ((y % arenaH) + arenaH) % arenaH;
+      }
+      posByKey.set(p.localKey, { x, y });
+    }
+  }
+  for (const p of placements) {
+    if (p.parentKey) {
+      const parentPos = posByKey.get(p.parentKey);
+      if (parentPos && p.orbitRadius > 0) {
+        const ang = p.angle + tick * (p.orbitSpeed || 0.005);
+        posByKey.set(p.localKey, {
+          x: parentPos.x + Math.cos(ang) * p.orbitRadius,
+          y: parentPos.y + Math.sin(ang) * p.orbitRadius,
+        });
+      } else {
+        posByKey.set(p.localKey, { x: p.posX, y: p.posY });
+      }
+    }
+  }
+  return posByKey;
+}
+
+function isInteractiveControlTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  return Boolean(
+    target.closest(
+      'button, a, input, textarea, select, [role="button"], [role="switch"], [role="combobox"], [role="dialog"]'
+    )
+  );
+}
 
 export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
   hasActiveMap,
@@ -88,6 +134,7 @@ export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
   dirty,
   propertiesOpen,
   objectsModalOpen,
+  hotkeysDisabled = false,
   boundsRef,
   onSelectIdx,
   onPlaceAt,
@@ -143,6 +190,17 @@ export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
     setPan({ x: 0, y: 0 });
   }, [editingMapId, hasActiveMap]);
 
+  // Release pan state on window blur or when a modal disables canvas hotkeys
+  useEffect(() => {
+    if (hotkeysDisabled) setSpaceDown(false);
+  }, [hotkeysDisabled]);
+
+  useEffect(() => {
+    const handleBlur = () => setSpaceDown(false);
+    window.addEventListener('blur', handleBlur);
+    return () => window.removeEventListener('blur', handleBlur);
+  }, []);
+
   // Keyboard shortcuts: Space hold-to-pan (split keydown/keyup hooks) + Delete/Backspace selected placement
   useHotkeys(
     'space',
@@ -150,9 +208,11 @@ export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
       if (!e.repeat) setSpaceDown(true);
     },
     {
+      enabled: !hotkeysDisabled,
       preventDefault: true,
       keydown: true,
       keyup: false,
+      ignoreEventWhen: (e) => isInteractiveControlTarget(e.target),
     }
   );
 
@@ -160,13 +220,16 @@ export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
     'space',
     () => setSpaceDown(false),
     {
+      enabled: !hotkeysDisabled,
       keydown: false,
       keyup: true,
       enableOnFormTags: true,
     }
   );
 
-  const canDeleteSelectedPlacement = Boolean(hasActiveMap && !previewMotion && selectedIdx !== null);
+  const canDeleteSelectedPlacement = Boolean(
+    !hotkeysDisabled && hasActiveMap && !previewMotion && selectedIdx !== null
+  );
   useHotkeys(
     'delete, backspace',
     () => {
@@ -176,7 +239,7 @@ export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
     {
       enabled: canDeleteSelectedPlacement,
       preventDefault: true,
-      ignoreEventWhen: (e) => e.repeat,
+      ignoreEventWhen: (e) => e.repeat || isInteractiveControlTarget(e.target),
     }
   );
 
@@ -184,9 +247,12 @@ export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
     const pad = 32;
     const safeW = Math.max(400, arenaW);
     const safeH = Math.max(400, arenaH);
-    const fitScale = Math.min(
-      (canvasSize.width - pad * 2) / safeW,
-      (canvasSize.height - pad * 2) / safeH
+    const fitScale = Math.max(
+      0.01,
+      Math.min(
+        Math.max(1, canvasSize.width - pad * 2) / safeW,
+        Math.max(1, canvasSize.height - pad * 2) / safeH
+      )
     );
     const scale = fitScale * zoom;
     const ox = (canvasSize.width - safeW * scale) / 2 + pan.x;
@@ -221,15 +287,17 @@ export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
     (wx: number, wy: number): number | null => {
       const { scale } = getTransform();
       const minScreenHitWorld = 16 / Math.max(0.001, scale);
+      const posByKey = resolvePlacementPositions(placements, 0, false, arenaW, arenaH);
       for (let i = placements.length - 1; i >= 0; i--) {
         const p = placements[i];
         const bp = bpById.get(p.blueprintId);
+        const pos = posByKey.get(p.localKey) || { x: p.posX, y: p.posY };
         const r = Math.max(minScreenHitWorld, getPlacementRadius(p, bp) * 0.85);
-        if (Math.hypot(wx - p.posX, wy - p.posY) <= r) return i;
+        if (Math.hypot(wx - pos.x, wy - pos.y) <= r) return i;
       }
       return null;
     },
-    [placements, bpById, getTransform, getPlacementRadius]
+    [placements, bpById, arenaW, arenaH, getTransform, getPlacementRadius]
   );
 
   const handleMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
@@ -259,8 +327,11 @@ export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
 
     const hit = hitTestPlacement(w.x, w.y);
     if (hit !== null) {
+      const hitP = placements[hit];
+      const posByKey = resolvePlacementPositions(placements, 0, false, arenaW, arenaH);
+      const visualPos = posByKey.get(hitP.localKey) || { x: hitP.posX, y: hitP.posY };
       draggingIdxRef.current = hit;
-      dragOffsetRef.current = { x: w.x - placements[hit].posX, y: w.y - placements[hit].posY };
+      dragOffsetRef.current = { x: w.x - visualPos.x, y: w.y - visualPos.y };
       onSelectIdx(hit);
     } else if (
       brushBlueprintId !== null &&
@@ -294,6 +365,22 @@ export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
 
     if (draggingIdxRef.current !== null) {
       const idx = draggingIdxRef.current;
+      const dragged = placements[idx];
+      if (dragged?.parentKey && dragged.orbitRadius > 0) {
+        const posByKey = resolvePlacementPositions(placements, 0, false, arenaW, arenaH);
+        const parentPos = posByKey.get(dragged.parentKey);
+        if (parentPos) {
+          const targetX = w.x - dragOffsetRef.current.x;
+          const targetY = w.y - dragOffsetRef.current.y;
+          const dx = targetX - parentPos.x;
+          const dy = targetY - parentPos.y;
+          onPatchPlacement(idx, {
+            orbitRadius: Math.max(20, Math.round(Math.hypot(dx, dy))),
+            angle: Number(Math.atan2(dy, dx).toFixed(3)),
+          });
+          return;
+        }
+      }
       onPatchPlacement(idx, {
         posX: Math.max(20, Math.min(arenaW - 20, Math.round(w.x - dragOffsetRef.current.x))),
         posY: Math.max(20, Math.min(arenaH - 20, Math.round(w.y - dragOffsetRef.current.y))),
@@ -349,9 +436,11 @@ export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
 
     const render = (now: number) => {
       const dpr = window.devicePixelRatio || 1;
-      if (canvas.width !== canvasSize.width * dpr || canvas.height !== canvasSize.height * dpr) {
-        canvas.width = canvasSize.width * dpr;
-        canvas.height = canvasSize.height * dpr;
+      const targetW = Math.round(canvasSize.width * dpr);
+      const targetH = Math.round(canvasSize.height * dpr);
+      if (canvas.width !== targetW || canvas.height !== targetH) {
+        canvas.width = targetW;
+        canvas.height = targetH;
       }
 
       if (previewMotion) previewTickRef.current++;
@@ -439,32 +528,7 @@ export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
         const keyToId = new Map<string, number>();
         placements.forEach((p, idx) => keyToId.set(p.localKey, idx + 1));
 
-        const posByKey = new Map<string, { x: number; y: number }>();
-        for (const p of placements) {
-          if (!p.parentKey) {
-            let x = p.posX + p.velX * tick;
-            let y = p.posY + p.velY * tick;
-            if (previewMotion) {
-              x = ((x % arenaW) + arenaW) % arenaW;
-              y = ((y % arenaH) + arenaH) % arenaH;
-            }
-            posByKey.set(p.localKey, { x, y });
-          }
-        }
-        for (const p of placements) {
-          if (p.parentKey) {
-            const parentPos = posByKey.get(p.parentKey);
-            if (parentPos && p.orbitRadius > 0) {
-              const ang = p.angle + tick * (p.orbitSpeed || 0.005);
-              posByKey.set(p.localKey, {
-                x: parentPos.x + Math.cos(ang) * p.orbitRadius,
-                y: parentPos.y + Math.sin(ang) * p.orbitRadius,
-              });
-            } else {
-              posByKey.set(p.localKey, { x: p.posX, y: p.posY });
-            }
-          }
-        }
+        const posByKey = resolvePlacementPositions(placements, tick, previewMotion, arenaW, arenaH);
 
         // Build shared RenderableEnvObjects (skip command_base — drawn with procedural base presets)
         const colorByResourceEnum = buildResourceColorMap(resources);

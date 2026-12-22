@@ -31,13 +31,19 @@ export const MissionUnlockCard: React.FC<MissionUnlockCardProps> = ({
   onNextMission,
   onReturnToSelect,
 }) => {
+  const newlyUnlocked = Array.isArray(result?.newlyUnlockedClasses)
+    ? result.newlyUnlockedClasses
+    : [];
+
   const unlockedList =
-    result && result.newlyUnlockedClasses.length > 0
-      ? result.newlyUnlockedClasses
-      : mission.rewardUnitClassIds || [];
+    newlyUnlocked.length > 0
+      ? newlyUnlocked
+      : Array.isArray(mission.rewardUnitClassIds)
+        ? mission.rewardUnitClassIds
+        : [];
 
   const wasAlreadyUnlocked = Boolean(
-    result && result.alreadyCompleted && result.newlyUnlockedClasses.length === 0
+    result && result.alreadyCompleted && newlyUnlocked.length === 0
   );
 
   return (

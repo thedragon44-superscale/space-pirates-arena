@@ -41,7 +41,9 @@ import {
   PlayerSession,
   setAuthToken,
 } from './services/walletService';
+import { getApiBaseUrl, subscribeServerConfig } from './config';
 import { invalidateMapsCache } from './services/mapService';
+import { invalidateSPAConfigCache, invalidateSPALoreAICache } from './services/spaService';
 import { BGM_TRACK_NONE } from './audio/bgmCatalog';
 import { installGlobalUiAudio } from './audio/globalUiAudio';
 import { spAudio } from './audio/spacePiratesAudio';
@@ -164,6 +166,24 @@ export default function App() {
   // Install zero-boilerplate global UI SFX listeners across all views & portals
   useEffect(() => installGlobalUiAudio(), []);
 
+  // Force re-authentication and clear server-scoped caches whenever the active server URL changes
+  const lastApiBaseUrlRef = useRef<string>(getApiBaseUrl());
+  useEffect(() => {
+    return subscribeServerConfig(() => {
+      const nextUrl = getApiBaseUrl();
+      if (nextUrl === lastApiBaseUrlRef.current) return;
+      lastApiBaseUrlRef.current = nextUrl;
+      clearAuthToken();
+      invalidateMapsCache();
+      invalidateSPAConfigCache();
+      invalidateSPALoreAICache();
+      setPlayer(null);
+      setArenaOverlay(null);
+      setTestMissionId(null);
+      setView('login');
+    });
+  }, []);
+
   // Pre-warm shared PostgreSQL unit templates once per signed-in session
   const signedInPlayerId = player?.id ?? null;
   useEffect(() => {
@@ -284,6 +304,17 @@ export default function App() {
 
   const effectiveSubmodeTag = submodeTagOverride ?? fallbackSubmodeTag;
   const showGlobalNav = hideNavCount === 0;
+
+  // If the PvP host starts the match while the player is inside a lobby overlay,
+  // hideNavCount transitions 0 -> >0; dismiss the overlay so the live match isn't trapped hidden.
+  const prevHideNavCountRef = useRef<number>(hideNavCount);
+  useEffect(() => {
+    const prev = prevHideNavCountRef.current;
+    prevHideNavCountRef.current = hideNavCount;
+    if (view === 'space-pirates-arena' && prev === 0 && hideNavCount > 0 && arenaOverlay !== null) {
+      setArenaOverlay(null);
+    }
+  }, [view, hideNavCount, arenaOverlay]);
 
   const handleGlobalHome = () => {
     if (view === 'main-menu') return;
@@ -451,6 +482,7 @@ export default function App() {
             <SpacePiratesArenaView
               player={player}
               refreshNonce={arenaRefreshNonce}
+              externalOverlayOpen={Boolean(arenaOverlay)}
               onExitToMenu={() => {
                 setArenaOverlay(null);
                 setView('main-menu');

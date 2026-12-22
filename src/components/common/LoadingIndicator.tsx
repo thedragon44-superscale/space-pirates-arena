@@ -14,7 +14,7 @@ export const LoadingIndicator: React.FC<LoadingIndicatorProps> = ({
 }) => {
   const containerStyle = fullScreen
     ? 'fixed inset-0 bg-[var(--spa-bg-void)]/95 z-[9999] flex flex-col items-center justify-center gap-4 select-none'
-    : 'w-full py-12 flex flex-col items-center justify-center gap-4';
+    : 'relative overflow-hidden w-full py-12 flex flex-col items-center justify-center gap-4';
 
   return (
     <div className={containerStyle}>

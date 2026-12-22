@@ -3,6 +3,11 @@
 // Mission Select -> Pre-Cutscene -> Curated 4x5 Loadout -> Live WebGL Match (+ Non-Blocking Comms-HUD)
 // -> Post-Cutscene -> Unlock Card -> Next Mission
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  BGM_TRACK_DEFAULT,
+  BGM_TRACK_NONE,
+  isLegacyRemovedBgmKey,
+} from '../../audio/bgmCatalog';
 import { narrativeAudio } from '../../audio/narrativeAudio';
 import { spAudio } from '../../audio/spacePiratesAudio';
 import { useSettingsStore } from '../../config/settingsStore';
@@ -254,12 +259,24 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
     }
   }, [stage, status, roomId, hud.phase, hud.seats.length, mySeat, joinSeat, player.id, startMatch]);
 
-  const campaignBgmOwnedRef = useRef<boolean>(false);
+  const campaignBgmSessionIdRef = useRef<number>(0);
+  const victoryPollTimerRef = useRef<number | null>(null);
+  const victoryPollSeqRef = useRef<number>(0);
+  const isMountedRef = useRef<boolean>(true);
 
   const stopOwnedCampaignBgm = useCallback(() => {
-    if (campaignBgmOwnedRef.current) {
-      campaignBgmOwnedRef.current = false;
-      spAudio.stopBGM();
+    const sessionId = campaignBgmSessionIdRef.current;
+    if (sessionId > 0) {
+      campaignBgmSessionIdRef.current = 0;
+      spAudio.stopBGM(sessionId);
+    }
+  }, []);
+
+  const cancelVictoryPoll = useCallback(() => {
+    victoryPollSeqRef.current++;
+    if (victoryPollTimerRef.current !== null) {
+      window.clearTimeout(victoryPollTimerRef.current);
+      victoryPollTimerRef.current = null;
     }
   }, []);
 
@@ -267,6 +284,7 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
   useEffect(() => {
     if (stage !== 'live-match') {
       prevPhaseRef.current = MatchPhase.Lobby;
+      cancelVictoryPoll();
       return;
     }
     const prev = prevPhaseRef.current;
@@ -274,11 +292,17 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
 
     if (hud.phase === MatchPhase.Active && prev !== MatchPhase.Active) {
       const ov = (currentMission?.missionOverridesJson || {}) as { battleMusicTrack?: string };
-      const customTrack = typeof ov.battleMusicTrack === 'string' ? ov.battleMusicTrack.trim() : '';
+      const rawCustom =
+        typeof ov.battleMusicTrack === 'string' ? ov.battleMusicTrack.trim() : '';
+      const validCustom =
+        rawCustom && !isLegacyRemovedBgmKey(rawCustom) ? rawCustom : '';
       const track =
-        customTrack || (currentMission && currentMission.missionOrder >= 4 ? 'boss' : 'pit');
-      campaignBgmOwnedRef.current = track !== 'none';
-      spAudio.startBGM(track);
+        validCustom || hud.bgmTrack || config?.ruleset?.bgmTrack || BGM_TRACK_DEFAULT;
+      if (!track || track === BGM_TRACK_NONE || isLegacyRemovedBgmKey(track)) {
+        stopOwnedCampaignBgm();
+      } else {
+        campaignBgmSessionIdRef.current = spAudio.startBGM(track);
+      }
     } else if (hud.phase === MatchPhase.Finished && prev !== MatchPhase.Finished) {
       stopOwnedCampaignBgm();
       narrativeAudio.stop();
@@ -288,37 +312,49 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
 
       if (humanWon && currentMission) {
         // Poll authoritative completion/unlock result recorded by backend
+        cancelVictoryPoll();
+        const pollSeq = victoryPollSeqRef.current;
+        const pollRoomId = roomId;
+        const pollMission = currentMission;
         let attempts = 0;
+        const finishVictoryTransition = () => {
+          void fetchCampaignRuntime()
+            .then((nextRuntime) => {
+              if (isMountedRef.current) {
+                setRuntime(nextRuntime);
+              }
+            })
+            .catch(() => {});
+          leaveSeat();
+          setRoomId('');
+          if (pollMission.postCutsceneId && cutsceneById.has(pollMission.postCutsceneId)) {
+            setStage('post-cutscene');
+          } else {
+            setStage('unlock-card');
+          }
+        };
         const poll = async () => {
+          if (victoryPollSeqRef.current !== pollSeq) return;
           attempts++;
           try {
-            const res = await fetchCampaignRoomResult(roomId);
+            const res = await fetchCampaignRoomResult(pollRoomId);
+            if (victoryPollSeqRef.current !== pollSeq) return;
             if (res.ready && res.result) {
               setMatchResult(res.result);
-              void fetchCampaignRuntime().then(setRuntime).catch(() => {});
-              leaveSeat();
-              setRoomId('');
-              if (currentMission.postCutsceneId && cutsceneById.has(currentMission.postCutsceneId)) {
-                setStage('post-cutscene');
-              } else {
-                setStage('unlock-card');
-              }
+              finishVictoryTransition();
               return;
             }
           } catch {
             // retry briefly
           }
+          if (victoryPollSeqRef.current !== pollSeq) return;
           if (attempts < 8) {
-            window.setTimeout(poll, 250);
+            victoryPollTimerRef.current = window.setTimeout(() => {
+              victoryPollTimerRef.current = null;
+              void poll();
+            }, 250);
           } else {
-            void fetchCampaignRuntime().then(setRuntime).catch(() => {});
-            leaveSeat();
-            setRoomId('');
-            if (currentMission.postCutsceneId && cutsceneById.has(currentMission.postCutsceneId)) {
-              setStage('post-cutscene');
-            } else {
-              setStage('unlock-card');
-            }
+            finishVictoryTransition();
           }
         };
         void poll();
@@ -326,19 +362,35 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
         setDefeatOverlayOpen(true);
       }
     }
-  }, [stage, hud.phase, hud.winnerSeatIndex, mySeat, currentMission, roomId, cutsceneById, leaveSeat]);
+  }, [
+    stage,
+    hud.phase,
+    hud.bgmTrack,
+    hud.winnerSeatIndex,
+    config,
+    mySeat,
+    currentMission,
+    roomId,
+    cutsceneById,
+    leaveSeat,
+    stopOwnedCampaignBgm,
+    cancelVictoryPoll,
+  ]);
 
   const handleTogglePauseMenu = useCallback(() => {
     setPauseMenuOpen((prev) => !prev);
   }, []);
 
-  // Cleanup audio on unmount (only stop BGM if this live campaign match started it)
+  // Cleanup audio and polling timers on unmount (only stop BGM if this live campaign match started it)
   useEffect(() => {
+    isMountedRef.current = true;
     return () => {
+      isMountedRef.current = false;
+      cancelVictoryPoll();
       stopOwnedCampaignBgm();
       narrativeAudio.stop();
     };
-  }, [stopOwnedCampaignBgm]);
+  }, [cancelVictoryPoll, stopOwnedCampaignBgm]);
 
   const handleLaunchCuratedMission = async (loadout: SPAPlayerLoadout) => {
     if (!currentMission) return;

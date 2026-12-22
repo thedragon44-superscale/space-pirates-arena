@@ -55,8 +55,10 @@ export const CommsHudOverlay: React.FC<CommsHudOverlayProps> = ({
       return;
     }
 
-    // Allow higher-or-equal priority events to preempt active low-priority chatter
+    // Allow higher-or-equal priority events to preempt active low-priority chatter;
+    // mark suppressed lower-priority events as handled so they don't replay after activeEvent finishes.
     if (activeEvent && incomingEvent.priority < activePriorityRef.current) {
+      lastHandledIdRef.current = incomingEvent.eventId;
       return;
     }
 
@@ -72,6 +74,7 @@ export const CommsHudOverlay: React.FC<CommsHudOverlayProps> = ({
       dialogueText: incomingEvent.dialogueText,
       fallbackDurationMs: incomingEvent.durationMs,
       radioFilter: true,
+      isMatchDialogue: true,
       onComplete: () => {
         setActiveEvent((cur) => (cur?.eventId === incomingEvent.eventId ? null : cur));
         activePriorityRef.current = -999;

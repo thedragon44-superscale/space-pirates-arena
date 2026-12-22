@@ -86,11 +86,24 @@ export const ArenaHotkeys: React.FC<ArenaHotkeysProps> = React.memo(
     const isMatchActive = hud.phase === MatchPhase.Active;
     const isLiveOrCountdown =
       hud.phase === MatchPhase.Active || hud.phase === MatchPhase.Countdown;
+    const activeGameMode = config?.gameModes?.find((m) => m.modeKey === hud.gameModeKey) ?? null;
+    const deployLocksOnFlagshipLoss = Boolean(
+      activeGameMode?.rules.spawnFlagship && activeGameMode.rules.flagshipLossLocksDeploy
+    );
     const seatCanAct =
       status === 'connected' && !!mySeat && !mySeat.eliminated && mySeat.baseAlive;
+    const seatCanDeploy =
+      seatCanAct && !(deployLocksOnFlagshipLoss && mySeat && !mySeat.flagshipAlive);
+    const seatCanNav =
+      status === 'connected' &&
+      !!mySeat &&
+      !mySeat.eliminated &&
+      (hud.phase === MatchPhase.Countdown
+        ? mySeat.baseAlive || mySeat.flagshipAlive
+        : mySeat.flagshipAlive);
 
     // 1. Squad deploy shortcuts (Battalion I: Q/W/E/R -> 1–4; Battalion II: Shift+Q/W/E/R -> 5–8)
-    const combatEnabled = isMatchActive && !isOverlayOpen && seatCanAct && !!activeLoadout;
+    const combatEnabled = isMatchActive && !isOverlayOpen && seatCanDeploy && !!activeLoadout;
     useHotkeys(
       'q, w, e, r, shift+q, shift+w, shift+e, shift+r',
       (event, handler) => {
@@ -107,7 +120,13 @@ export const ArenaHotkeys: React.FC<ArenaHotkeysProps> = React.memo(
           ? computeSPASquadCost(sq, config.units, config.ruleset.squadCostMultiplier)
           : 0;
         const liveSeat = latestStateRef?.current?.seats?.[mySeat.seatIndex] ?? mySeat;
-        if (liveSeat.eliminated || !liveSeat.baseAlive) return;
+        if (
+          liveSeat.eliminated ||
+          !liveSeat.baseAlive ||
+          (deployLocksOnFlagshipLoss && !liveSeat.flagshipAlive)
+        ) {
+          return;
+        }
         const resCurrent = liveSeat.resourceCurrent ?? 0;
         const shipCount = liveSeat.activeUnitCount ?? 0;
         const shipCap =
@@ -128,13 +147,20 @@ export const ArenaHotkeys: React.FC<ArenaHotkeysProps> = React.memo(
     const navEnabled =
       isLiveOrCountdown &&
       !isOverlayOpen &&
-      seatCanAct &&
+      seatCanNav &&
       showFlagshipNav &&
       !!onSelectFlagshipNav;
     useHotkeys(
       '1, 2, 3, 4',
       (_event, handler) => {
-        if (!onSelectFlagshipNav) return;
+        if (!onSelectFlagshipNav || !mySeat) return;
+        const liveSeat = latestStateRef?.current?.seats?.[mySeat.seatIndex] ?? mySeat;
+        if (
+          liveSeat.eliminated ||
+          (hud.phase === MatchPhase.Active && !liveSeat.flagshipAlive)
+        ) {
+          return;
+        }
         const matchedKey = handler.keys?.[0];
         if (!matchedKey) return;
         const nextMode = FLAGSHIP_NAV_BY_KEY[matchedKey];

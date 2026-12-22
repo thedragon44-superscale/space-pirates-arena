@@ -1,5 +1,5 @@
 // src/components/mapBuilder/blueprints/ComponentsModal.tsx
-import React, { useId, useMemo } from 'react';
+import React, { useEffect, useId, useMemo, useState } from 'react';
 import { AlertTriangle, Plus, Trash2 } from 'lucide-react';
 import {
   ClusterSlotTier,
@@ -37,6 +37,84 @@ const SLOT_TIER_OPTIONS: readonly MapBuilderSelectItem[] = [
 ];
 
 const ROLL_TIER_SENTINEL = '__roll_tier__';
+
+interface BufferedIntInputProps {
+  value: number;
+  min: number;
+  max: number;
+  allowNegative?: boolean;
+  onCommit: (next: number) => void;
+  className?: string;
+}
+
+const BufferedIntInput: React.FC<BufferedIntInputProps> = ({
+  value,
+  min,
+  max,
+  allowNegative = false,
+  onCommit,
+  className,
+}) => {
+  const [text, setText] = useState<string>(String(value));
+  const [focused, setFocused] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (!focused) {
+      setText(String(value));
+    }
+  }, [value, focused]);
+
+  const commit = () => {
+    const trimmed = text.trim();
+    if (trimmed === '' || trimmed === '-') {
+      setText(String(value));
+      return;
+    }
+    const parsed = Number(trimmed);
+    if (!Number.isFinite(parsed)) {
+      setText(String(value));
+      return;
+    }
+    const clamped = Math.max(min, Math.min(max, Math.round(parsed)));
+    setText(String(clamped));
+    if (clamped !== value) {
+      onCommit(clamped);
+    }
+  };
+
+  return (
+    <Input
+      type="text"
+      inputMode="numeric"
+      value={text}
+      onFocus={() => setFocused(true)}
+      onBlur={() => {
+        setFocused(false);
+        commit();
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') {
+          e.currentTarget.blur();
+        } else if (e.key === 'Escape') {
+          setText(String(value));
+          e.currentTarget.blur();
+        }
+      }}
+      onChange={(e) => {
+        const raw = e.target.value;
+        const pattern = allowNegative ? /^-?\d*$/ : /^\d*$/;
+        if (!pattern.test(raw)) return;
+        setText(raw);
+        if (raw === '' || raw === '-') return;
+        const parsed = Number(raw);
+        if (Number.isFinite(parsed) && parsed >= min && parsed <= max) {
+          onCommit(Math.round(parsed));
+        }
+      }}
+      className={className}
+    />
+  );
+};
 
 export interface ComponentsModalProps {
   isOpen: boolean;
@@ -161,11 +239,6 @@ export const ComponentsModal: React.FC<ComponentsModalProps> = ({
 
   const inputClass =
     'h-7 w-full rounded-none px-2 bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] focus-visible:border-[var(--spa-cyan)] text-[var(--spa-text-primary)] font-mono text-xs tabular-nums';
-
-  const num = (raw: string, fallback: number): number => {
-    const v = Number(raw);
-    return Number.isFinite(v) ? v : fallback;
-  };
 
   const canDelete = selected !== null && selectedIndex !== null && components.length > 1;
 
@@ -357,55 +430,36 @@ export const ComponentsModal: React.FC<ComponentsModalProps> = ({
               <div className="grid grid-cols-3 gap-2">
                 <div className="flex flex-col gap-1">
                   <Label className="text-[10px] font-mono text-[var(--spa-text-muted)]">Offset X</Label>
-                  <Input
-                    type="number"
+                  <BufferedIntInput
+                    key={`dx-${selectedIndex}`}
+                    value={selected.dx}
                     min={-2400}
                     max={2400}
-                    value={selected.dx}
-                    onChange={(e) =>
-                      onPatchComponent({
-                        dx: Math.max(
-                          -2400,
-                          Math.min(2400, Math.round(num(e.target.value, selected.dx)))
-                        ),
-                      })
-                    }
+                    allowNegative
+                    onCommit={(dx) => onPatchComponent({ dx })}
                     className={inputClass}
                   />
                 </div>
                 <div className="flex flex-col gap-1">
                   <Label className="text-[10px] font-mono text-[var(--spa-text-muted)]">Offset Y</Label>
-                  <Input
-                    type="number"
+                  <BufferedIntInput
+                    key={`dy-${selectedIndex}`}
+                    value={selected.dy}
                     min={-2400}
                     max={2400}
-                    value={selected.dy}
-                    onChange={(e) =>
-                      onPatchComponent({
-                        dy: Math.max(
-                          -2400,
-                          Math.min(2400, Math.round(num(e.target.value, selected.dy)))
-                        ),
-                      })
-                    }
+                    allowNegative
+                    onCommit={(dy) => onPatchComponent({ dy })}
                     className={inputClass}
                   />
                 </div>
                 <div className="flex flex-col gap-1">
                   <Label className="text-[10px] font-mono text-[var(--spa-text-muted)]">Radius (px)</Label>
-                  <Input
-                    type="number"
+                  <BufferedIntInput
+                    key={`radius-${selectedIndex}`}
+                    value={selected.radius}
                     min={12}
                     max={320}
-                    value={selected.radius}
-                    onChange={(e) =>
-                      onPatchComponent({
-                        radius: Math.max(
-                          12,
-                          Math.min(320, Math.round(num(e.target.value, selected.radius)))
-                        ),
-                      })
-                    }
+                    onCommit={(radius) => onPatchComponent({ radius })}
                     className={inputClass}
                   />
                 </div>

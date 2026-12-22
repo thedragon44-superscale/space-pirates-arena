@@ -156,6 +156,15 @@ export const UnitSizeScaleModal: React.FC<UnitSizeScaleModalProps> = ({
   const arenaW = Math.max(400, selectedMap?.width || 3200);
   const arenaH = Math.max(400, selectedMap?.height || 1800);
 
+  const [pxInputText, setPxInputText] = useState<string>(String(draftPx));
+  const [pxInputFocused, setPxInputFocused] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (!pxInputFocused) {
+      setPxInputText(String(draftPx));
+    }
+  }, [draftPx, pxInputFocused]);
+
   // Sync modal state whenever a different unit is opened
   useEffect(() => {
     if (!open || !unit) return;
@@ -868,8 +877,46 @@ export const UnitSizeScaleModal: React.FC<UnitSizeScaleModalProps> = ({
                   min={MIN_SPA_UNIT_SIZE_PX}
                   max={MAX_SPA_UNIT_SIZE_PX}
                   step={2}
-                  value={draftPx}
-                  onChange={(e) => setDraftPx(clampArenaUnitSizePx(Number(e.target.value)))}
+                  value={pxInputFocused ? pxInputText : String(draftPx)}
+                  onFocus={() => {
+                    setPxInputFocused(true);
+                    setPxInputText(String(draftPx));
+                  }}
+                  onChange={(e) => {
+                    const nextText = e.target.value;
+                    setPxInputText(nextText);
+                    const trimmed = nextText.trim();
+                    if (trimmed === '' || trimmed === '-') return;
+                    const parsed = Number(trimmed);
+                    if (
+                      Number.isFinite(parsed) &&
+                      parsed >= MIN_SPA_UNIT_SIZE_PX &&
+                      parsed <= MAX_SPA_UNIT_SIZE_PX
+                    ) {
+                      setDraftPx(clampArenaUnitSizePx(parsed));
+                    }
+                  }}
+                  onBlur={() => {
+                    setPxInputFocused(false);
+                    const trimmed = pxInputText.trim();
+                    if (trimmed === '') {
+                      setPxInputText(String(draftPx));
+                      return;
+                    }
+                    const parsed = Number(trimmed);
+                    if (Number.isFinite(parsed)) {
+                      const clamped = clampArenaUnitSizePx(parsed);
+                      setDraftPx(clamped);
+                      setPxInputText(String(clamped));
+                    } else {
+                      setPxInputText(String(draftPx));
+                    }
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.currentTarget.blur();
+                    }
+                  }}
                   aria-label="Unit size in pixels"
                   className="h-7 w-20 rounded-none pr-7 px-2 bg-[var(--spa-bg-surface)] border-[var(--spa-cyan)]/45 text-[var(--spa-cyan)] font-mono text-xs font-bold tabular-nums"
                 />

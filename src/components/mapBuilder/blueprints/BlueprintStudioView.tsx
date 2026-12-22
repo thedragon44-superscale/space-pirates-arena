@@ -65,6 +65,16 @@ export const BlueprintStudioView: React.FC<BlueprintStudioViewProps> = ({
 }) => {
   const isAdmin = isHouseAdminRole(player.role);
   const boundsRef = useRef<HTMLDivElement | null>(null);
+  const mountedRef = useRef<boolean>(true);
+  const librarySeqRef = useRef<number>(0);
+  const draftVersionRef = useRef<number>(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const [blueprints, setBlueprints] = useState<EnvBlueprint[]>([]);
   const [resources, setResources] = useState<Record<string, SPAResource>>({});
@@ -109,7 +119,8 @@ export const BlueprintStudioView: React.FC<BlueprintStudioViewProps> = ({
 
   const zIndexFor = (key: FloatingWindowKey): number => 25 + windowOrder.indexOf(key);
 
-  const loadLibrary = useCallback(async (syncDraftId?: number) => {
+  const loadLibrary = useCallback(async (syncDraftId?: number, expectedDraftVersion?: number) => {
+    const seq = ++librarySeqRef.current;
     setLoading(true);
     setErrorMessage(null);
     try {
@@ -117,12 +128,16 @@ export const BlueprintStudioView: React.FC<BlueprintStudioViewProps> = ({
         fetchSPAConfig(true).catch(() => null),
         fetchEnvBlueprints(isAdmin),
       ]);
+      if (!mountedRef.current || librarySeqRef.current !== seq) return;
       if (spaCfg?.resources) {
         setResources(spaCfg.resources);
       }
       setBlueprints(bpList);
 
-      if (syncDraftId !== undefined) {
+      if (
+        syncDraftId !== undefined &&
+        (expectedDraftVersion === undefined || draftVersionRef.current === expectedDraftVersion)
+      ) {
         const saved = bpList.find((b) => b.blueprintId === syncDraftId);
         if (saved) {
           setDraft(cloneBlueprint(saved));
@@ -130,9 +145,12 @@ export const BlueprintStudioView: React.FC<BlueprintStudioViewProps> = ({
         }
       }
     } catch (err) {
+      if (!mountedRef.current || librarySeqRef.current !== seq) return;
       setErrorMessage(err instanceof Error ? err.message : 'Failed to load blueprints');
     } finally {
-      setLoading(false);
+      if (mountedRef.current && librarySeqRef.current === seq) {
+        setLoading(false);
+      }
     }
   }, [isAdmin]);
 
@@ -144,7 +162,7 @@ export const BlueprintStudioView: React.FC<BlueprintStudioViewProps> = ({
     const onConfigUpdated = () => {
       void fetchSPAConfig(true)
         .then((cfg) => {
-          if (cfg?.resources) setResources(cfg.resources);
+          if (mountedRef.current && cfg?.resources) setResources(cfg.resources);
         })
         .catch(() => undefined);
     };
@@ -153,6 +171,7 @@ export const BlueprintStudioView: React.FC<BlueprintStudioViewProps> = ({
   }, []);
 
   const handleSelectBlueprint = (bp: EnvBlueprint) => {
+    draftVersionRef.current++;
     setDraft(cloneBlueprint(bp));
     setPlacementKind(defaultPlacementKindForArchetype(bp.objectType));
     setSelectedIndex(bp.components.length > 0 ? 0 : null);
@@ -166,6 +185,7 @@ export const BlueprintStudioView: React.FC<BlueprintStudioViewProps> = ({
   };
 
   const handleCreateNew = (objectType: EnvObjectType = 'asteroid_cluster') => {
+    draftVersionRef.current++;
     const fresh = createEmptyDraft(objectType);
     setDraft(fresh);
     setPlacementKind(defaultPlacementKindForArchetype(objectType));
@@ -180,6 +200,7 @@ export const BlueprintStudioView: React.FC<BlueprintStudioViewProps> = ({
   };
 
   const handleDuplicate = (bp: EnvBlueprint) => {
+    draftVersionRef.current++;
     const copy: EnvBlueprint = {
       ...cloneBlueprint(bp),
       blueprintId: 0,
@@ -210,6 +231,7 @@ export const BlueprintStudioView: React.FC<BlueprintStudioViewProps> = ({
 
   const handleChangeBlueprint = useCallback(
     (patch: Partial<EnvBlueprint>) => {
+      draftVersionRef.current++;
       setDraft((prev) => {
         if (!prev) return prev;
         const next = { ...prev, ...patch };
@@ -234,12 +256,12 @@ export const BlueprintStudioView: React.FC<BlueprintStudioViewProps> = ({
 
   const handleChangeObjectType = useCallback(
     (objectType: EnvObjectType) => {
-      handleChangeBlueprint({ objectType });
-      setPlacementKind(defaultPlacementKindForArchetype(objectType));
       const moonCapable =
         objectType === 'major_world' ||
         objectType === 'gas_giant' ||
         objectType === 'mineral_planetoid';
+      handleChangeBlueprint(moonCapable ? { objectType } : { objectType, orbitingChildren: [] });
+      setPlacementKind(defaultPlacementKindForArchetype(objectType));
       if (!moonCapable) {
         setMoonsModalOpen(false);
       }
@@ -283,6 +305,7 @@ export const BlueprintStudioView: React.FC<BlueprintStudioViewProps> = ({
   const handleSave = async () => {
     if (!draft) return;
     const savingAsCopy = draft.blueprintId > 0 && !canEditDraft;
+    const startDraftVersion = draftVersionRef.current;
     setSaving(true);
     setErrorMessage(null);
     setStatusMessage(null);
@@ -294,38 +317,48 @@ export const BlueprintStudioView: React.FC<BlueprintStudioViewProps> = ({
         isEnabled: true,
         boundingRadius: computeEnvBoundingRadius(draft, blueprints),
       });
+      if (!mountedRef.current) return;
       setStatusMessage(
         savingAsCopy
           ? `Saved private copy #${bpRes.blueprintId} to your account.`
           : `Saved blueprint #${bpRes.blueprintId} (Wrap R: ${bpRes.boundingRadius}px) to PostgreSQL.`
       );
-      await loadLibrary(bpRes.blueprintId);
+      await loadLibrary(bpRes.blueprintId, startDraftVersion);
+      if (!mountedRef.current) return;
       onBlueprintsChanged?.();
     } catch (err) {
+      if (!mountedRef.current) return;
       setErrorMessage(err instanceof Error ? err.message : 'Failed to save blueprint');
     } finally {
-      setSaving(false);
+      if (mountedRef.current) setSaving(false);
     }
   };
 
   const handleToggleUniversal = async (target: EnvBlueprint, nextUniversal: boolean) => {
     if (!isAdmin || target.blueprintId <= 0) return;
+    const startDraftVersion = draftVersionRef.current;
     setSaving(true);
     setErrorMessage(null);
     setStatusMessage(null);
     try {
       await setEnvBlueprintUniversal(target.blueprintId, nextUniversal);
+      if (!mountedRef.current) return;
       setStatusMessage(
         nextUniversal
           ? `"${target.name}" added to the main universal roster.`
           : `"${target.name}" moved to private.`
       );
-      await loadLibrary(draft?.blueprintId === target.blueprintId ? target.blueprintId : undefined);
+      await loadLibrary(
+        draft?.blueprintId === target.blueprintId ? target.blueprintId : undefined,
+        startDraftVersion
+      );
+      if (!mountedRef.current) return;
       onBlueprintsChanged?.();
     } catch (err) {
+      if (!mountedRef.current) return;
       setErrorMessage(err instanceof Error ? err.message : 'Failed to update object visibility');
     } finally {
-      setSaving(false);
+      if (mountedRef.current) setSaving(false);
     }
   };
 
@@ -335,8 +368,10 @@ export const BlueprintStudioView: React.FC<BlueprintStudioViewProps> = ({
     setErrorMessage(null);
     try {
       await deleteEnvBlueprint(target.blueprintId);
+      if (!mountedRef.current) return;
       setStatusMessage(`Deleted "${target.name}" and refreshed EnvCache.`);
       if (draft && draft.blueprintId === target.blueprintId) {
+        draftVersionRef.current++;
         setDraft(createEmptyDraft('asteroid_cluster'));
         setPlacementKind(defaultPlacementKindForArchetype('asteroid_cluster'));
         setSelectedIndex(null);
@@ -344,11 +379,13 @@ export const BlueprintStudioView: React.FC<BlueprintStudioViewProps> = ({
         setDirty(false);
       }
       await loadLibrary();
+      if (!mountedRef.current) return;
       onBlueprintsChanged?.();
     } catch (err) {
+      if (!mountedRef.current) return;
       setErrorMessage(err instanceof Error ? err.message : 'Failed to delete blueprint');
     } finally {
-      setSaving(false);
+      if (mountedRef.current) setSaving(false);
     }
   };
 
@@ -402,6 +439,7 @@ export const BlueprintStudioView: React.FC<BlueprintStudioViewProps> = ({
         }}
         onFocusMoonsModal={() => bringToFront('moons')}
         onSave={handleSave}
+        hotkeysDisabled={libraryModalOpen}
       >
         {/* Draggable Map Object Properties Modal */}
         {draft && (

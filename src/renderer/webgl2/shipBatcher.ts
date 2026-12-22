@@ -158,6 +158,9 @@ out float v_alpha;
 
 void main() {
   float size = a_posSize.z;
+  float packedLayer = a_posSize.w;
+  float orientIdx = floor(packedLayer / 256.0 + 0.001);
+  float layer = packedLayer - orientIdx * 256.0;
   float cosR = a_rotBankFlashDamage.x;
   float sinR = a_rotBankFlashDamage.y;
   float bankRad = a_rotBankFlashDamage.z;
@@ -178,8 +181,16 @@ void main() {
   );
   gl_Position = vec4(ndc, 0.0, 1.0);
 
-  v_uv = a_uv;
-  v_layer = a_posSize.w;
+  vec2 uv = a_uv;
+  if (orientIdx > 2.5) {
+    uv = vec2(1.0 - a_uv.y, a_uv.x);
+  } else if (orientIdx > 1.5) {
+    uv = vec2(1.0 - a_uv.x, 1.0 - a_uv.y);
+  } else if (orientIdx > 0.5) {
+    uv = vec2(a_uv.y, 1.0 - a_uv.x);
+  }
+  v_uv = uv;
+  v_layer = layer;
   v_alpha = a_factionPrimary.a;
 }
 `;
@@ -596,7 +607,9 @@ export class ShipBatcher {
       const layer = getUnitLayerIndex(u.unitType);
       if (layer < 0 || this.diffuseUploaded[layer] === 0) continue;
 
-      const rot = u.angle + getUnitRotationOffset(u.unitType);
+      const rotOffset = getUnitRotationOffset(u.unitType);
+      const orientIdx = ((Math.round(rotOffset / (Math.PI / 2)) % 4) + 4) % 4;
+      const packedLayer = layer + orientIdx * 256;
       const drawX = kin.recoil > 0 ? u.x - Math.cos(u.angle) * kin.recoil : u.x;
       const drawY = kin.recoil > 0 ? u.y - Math.sin(u.angle) * kin.recoil : u.y;
 
@@ -642,9 +655,9 @@ export class ShipBatcher {
         drawX,
         drawY,
         u.size,
-        layer,
-        Math.cos(rot),
-        Math.sin(rot),
+        packedLayer,
+        Math.cos(u.angle),
+        Math.sin(u.angle),
         kin.bankRad,
         packedDmgFlash,
         r,
@@ -669,14 +682,15 @@ export class ShipBatcher {
     if (ghost) {
       const layer = getUnitLayerIndex(ghost.unitType);
       if (layer >= 0 && this.diffuseUploaded[layer] !== 0) {
-        const rot = getUnitRotationOffset(ghost.unitType);
+        const rotOffset = getUnitRotationOffset(ghost.unitType);
+        const orientIdx = ((Math.round(rotOffset / (Math.PI / 2)) % 4) + 4) % 4;
         this.pushShip(
           ghost.x,
           ghost.y,
           ghost.size,
-          layer,
-          Math.cos(rot),
-          Math.sin(rot),
+          layer + orientIdx * 256,
+          1,
+          0,
           0,
           0,
           0.4,

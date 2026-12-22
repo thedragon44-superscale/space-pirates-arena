@@ -192,7 +192,7 @@ export class DirectionalShadowPass {
     const czLight = camX * lx + camY * ly;
 
     const invSpan = 1 / halfSpan;
-    const depthHalf = 700;
+    const depthHalf = Math.max(700, halfSpan * 1.45 + 350);
     const invDepth = 1 / depthHalf;
 
     // Column-major orthographic view-projection matrix:
@@ -251,6 +251,7 @@ export class DirectionalShadowPass {
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
     gl.viewport(0, 0, SHADOW_MAP_SIZE, SHADOW_MAP_SIZE);
+    gl.disable(gl.SCISSOR_TEST);
     gl.disable(gl.BLEND);
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LEQUAL);

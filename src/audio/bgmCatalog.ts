@@ -65,6 +65,8 @@ let optionByValue = new Map<string, BgmTrackOption>(
 let catalogVersion = 0;
 let remoteFetchBaseUrl = '';
 let remoteFetchInflight: Promise<void> | null = null;
+let remoteFetchInflightBaseUrl = '';
+let remoteFetchSeq = 0;
 const catalogListeners = new Set<() => void>();
 
 function rebuildCombinedCatalog(): void {
@@ -114,15 +116,21 @@ export function loadRemoteBgmTracks(force = false): Promise<void> {
   if (!force && remoteFetchBaseUrl === baseUrl && remoteFetchInflight === null) {
     return Promise.resolve();
   }
-  if (!force && remoteFetchInflight) {
+  if (!force && remoteFetchInflight && remoteFetchInflightBaseUrl === baseUrl) {
     return remoteFetchInflight;
   }
+
+  const seq = ++remoteFetchSeq;
+  remoteFetchInflightBaseUrl = baseUrl;
 
   const run = (async () => {
     try {
       const res = await fetch(`${baseUrl}/api/arena/sp/bgm-tracks`);
       if (!res.ok) return;
       const body = (await res.json()) as { tracks?: RemoteBgmTrackRow[] };
+      if (seq !== remoteFetchSeq || getApiBaseUrl().replace(/\/$/, '') !== baseUrl) {
+        return;
+      }
       const rows = Array.isArray(body?.tracks) ? body.tracks : [];
       const mapped: BgmTrackOption[] = [];
       for (const row of rows) {
@@ -152,6 +160,7 @@ export function loadRemoteBgmTracks(force = false): Promise<void> {
   return run.finally(() => {
     if (remoteFetchInflight === run) {
       remoteFetchInflight = null;
+      remoteFetchInflightBaseUrl = '';
     }
   });
 }

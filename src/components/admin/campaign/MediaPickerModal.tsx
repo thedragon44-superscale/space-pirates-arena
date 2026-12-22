@@ -106,6 +106,8 @@ export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
   const [audioCurrentSec, setAudioCurrentSec] = useState<number>(0);
   const [audioDurationSec, setAudioDurationSec] = useState<number>(0);
 
+  const loadSeqRef = useRef<number>(0);
+
   const stopAudio = useCallback(() => {
     if (audioRef.current) {
       audioRef.current.pause();
@@ -121,24 +123,45 @@ export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
       setCategory(initialCategory);
       setQuery('');
       setDeleteConflict(null);
-    } else if (audioRef.current) {
-      audioRef.current.pause();
-      setPlayingId(null);
+    } else {
+      loadSeqRef.current++;
+      stopAudio();
     }
-  }, [open, initialCategory]);
+  }, [open, initialCategory, stopAudio]);
+
+  useEffect(() => {
+    return () => {
+      loadSeqRef.current++;
+      const audio = audioRef.current;
+      if (audio) {
+        audio.pause();
+        audio.ontimeupdate = null;
+        audio.onloadedmetadata = null;
+        audio.onended = null;
+        audio.removeAttribute('src');
+        audio.load();
+        audioRef.current = null;
+      }
+    };
+  }, []);
 
   const loadAssets = useCallback(async () => {
     if (!open) return;
+    const seq = ++loadSeqRef.current;
     setLoading(true);
     setError(null);
     try {
       const list = await adminListNarrativeAssets(category, query);
+      if (loadSeqRef.current !== seq) return;
       setAssets(list);
       setBrokenById({});
     } catch (e) {
+      if (loadSeqRef.current !== seq) return;
       setError(e instanceof Error ? e.message : 'Failed to load narrative assets');
     } finally {
-      setLoading(false);
+      if (loadSeqRef.current === seq) {
+        setLoading(false);
+      }
     }
   }, [open, category, query]);
 
@@ -147,7 +170,10 @@ export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
     const t = window.setTimeout(() => {
       void loadAssets();
     }, 120);
-    return () => window.clearTimeout(t);
+    return () => {
+      window.clearTimeout(t);
+      loadSeqRef.current++;
+    };
   }, [open, loadAssets]);
 
   const togglePlayAudio = (asset: NarrativeAsset) => {

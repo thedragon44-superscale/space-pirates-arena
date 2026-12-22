@@ -1,6 +1,6 @@
 // src/components/admin/AccountsAdminDashboard.tsx
 // Owner-exclusive (super_admin + Admin Release) PostgreSQL Accounts, Credentials & Password Schema Dashboard.
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Check,
@@ -98,6 +98,27 @@ const ROLE_LABELS: Record<PlayerRole, string> = {
   player: 'Player',
 };
 
+const ROLE_FILTER_ITEMS: Record<RoleFilter, string> = {
+  all: 'All Roles',
+  super_admin: 'Super Admin',
+  house_admin: 'House Admin',
+  dev_tester: 'Dev Tester',
+  player: 'Player',
+};
+
+const STATUS_FILTER_ITEMS: Record<StatusFilter, string> = {
+  all: 'All Statuses',
+  online: 'Online Now',
+  active: 'Active',
+  suspended: 'Suspended',
+};
+
+const ASSIGNABLE_ROLE_ITEMS: Record<AssignableRole, string> = {
+  player: 'Player',
+  dev_tester: 'Dev Tester',
+  house_admin: 'House Admin',
+};
+
 const ROLE_BADGE_CLASSES: Record<PlayerRole, string> = {
   super_admin: 'bg-[var(--spa-crimson)]/18 border-[var(--spa-crimson)]/55 text-[var(--spa-crimson)]',
   house_admin: 'bg-[var(--spa-amber)]/18 border-[var(--spa-amber)]/50 text-[var(--spa-amber)]',
@@ -126,6 +147,13 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
 
   const [players, setPlayers] = useState<PlayerProfile[]>([]);
   const [navalRanks, setNavalRanks] = useState<LoreNavalRank[]>([]);
+  const navalRankItems = useMemo<Record<string, string>>(() => {
+    const map: Record<string, string> = { '0': 'Unassigned' };
+    for (const r of navalRanks) {
+      map[String(r.rankId)] = `${r.abbreviation} · ${r.title}`;
+    }
+    return map;
+  }, [navalRanks]);
   const [passwordSchema, setPasswordSchema] = useState<PasswordSchema>(DEFAULT_PASSWORD_SCHEMA);
   const [schemaSample, setSchemaSample] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(true);
@@ -175,26 +203,47 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
   // Password Schema Configurator Dialog state
   const [schemaOpen, setSchemaOpen] = useState<boolean>(false);
   const [schemaDraft, setSchemaDraft] = useState<PasswordSchema>(DEFAULT_PASSWORD_SCHEMA);
+  const [schemaLengthInput, setSchemaLengthInput] = useState<string>(
+    String(DEFAULT_PASSWORD_SCHEMA.length)
+  );
+  const [schemaGroupSizeInput, setSchemaGroupSizeInput] = useState<string>(
+    String(DEFAULT_PASSWORD_SCHEMA.groupSize)
+  );
   const [schemaBusy, setSchemaBusy] = useState<boolean>(false);
   const [schemaErr, setSchemaErr] = useState<string | null>(null);
+
+  const mountedRef = useRef<boolean>(true);
+  const playersVersionRef = useRef<number>(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const loadPlayers = useCallback(
     async (silent = false) => {
       if (!isSuperAdmin) return;
+      const reqVer = ++playersVersionRef.current;
       if (silent) {
         setRefreshing(true);
       } else {
         setLoading(true);
+        setError(null);
       }
-      setError(null);
       try {
         const list = await adminListPlayers();
+        if (!mountedRef.current || playersVersionRef.current !== reqVer) return;
         setPlayers(list);
       } catch (err) {
+        if (!mountedRef.current || playersVersionRef.current !== reqVer) return;
         setError(err instanceof Error ? err.message : 'Failed to load accounts');
       } finally {
-        setLoading(false);
-        setRefreshing(false);
+        if (mountedRef.current && playersVersionRef.current === reqVer) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     },
     [isSuperAdmin]
@@ -206,15 +255,18 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
     void loadPlayers(false);
     fetchSPALoreAI(false)
       .then((lore) => {
-        if (lore?.ranks) {
+        if (mountedRef.current && lore?.ranks) {
           setNavalRanks([...lore.ranks].sort((a, b) => a.rankOrder - b.rankOrder));
         }
       })
       .catch(() => {});
     adminFetchPasswordSchema()
       .then(({ schema, sample }) => {
+        if (!mountedRef.current) return;
         setPasswordSchema(schema);
         setSchemaDraft(schema);
+        setSchemaLengthInput(String(schema.length));
+        setSchemaGroupSizeInput(String(schema.groupSize));
         setSchemaSample(sample);
       })
       .catch(() => {});
@@ -249,14 +301,19 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
       setNotice(null);
       try {
         const updated = await adminUpdatePlayer(target.playerId, updates);
+        if (!mountedRef.current) return;
+        playersVersionRef.current++;
         setPlayers((prev) =>
           prev.map((row) => (row.playerId === updated.playerId ? updated : row))
         );
         setNotice(`${target.username}: ${summary}`);
       } catch (err) {
+        if (!mountedRef.current) return;
         setError(err instanceof Error ? err.message : 'Failed to update account');
       } finally {
-        setBusyById((prev) => ({ ...prev, [target.playerId]: false }));
+        if (mountedRef.current) {
+          setBusyById((prev) => ({ ...prev, [target.playerId]: false }));
+        }
       }
     },
     []
@@ -299,6 +356,8 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
         generatePassword: mintGeneratePw,
         password: mintGeneratePw ? undefined : mintManualPw,
       });
+      if (!mountedRef.current) return;
+      playersVersionRef.current++;
       setPlayers((prev) => [...prev, created]);
       setMintOpen(false);
       setNotice(`Minted account "${created.username}" (#${created.playerId}).`);
@@ -310,9 +369,10 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
         });
       }
     } catch (err) {
+      if (!mountedRef.current) return;
       setMintErr(err instanceof Error ? err.message : 'Failed to mint account');
     } finally {
-      setMintBusy(false);
+      if (mountedRef.current) setMintBusy(false);
     }
   };
 
@@ -347,13 +407,16 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
         rankId: Number.isFinite(parsedRank) && parsedRank > 0 ? parsedRank : 0,
         adminNotes: editNotes.trim(),
       });
+      if (!mountedRef.current) return;
+      playersVersionRef.current++;
       setPlayers((prev) => prev.map((row) => (row.playerId === updated.playerId ? updated : row)));
       setEditTarget(null);
       setNotice(`Updated account "${updated.username}" (#${updated.playerId}).`);
     } catch (err) {
+      if (!mountedRef.current) return;
       setEditErr(err instanceof Error ? err.message : 'Failed to update account');
     } finally {
-      setEditBusy(false);
+      if (mountedRef.current) setEditBusy(false);
     }
   };
 
@@ -384,6 +447,8 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
       if (refreshedToken) {
         persistAuthToken(refreshedToken);
       }
+      if (!mountedRef.current) return;
+      playersVersionRef.current++;
       setPlayers((prev) => prev.map((row) => (row.playerId === updated.playerId ? updated : row)));
       setRotateTarget(null);
       setNotice(
@@ -399,14 +464,17 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
         });
       }
     } catch (err) {
+      if (!mountedRef.current) return;
       setRotateErr(err instanceof Error ? err.message : 'Failed to rotate password');
     } finally {
-      setRotateBusy(false);
+      if (mountedRef.current) setRotateBusy(false);
     }
   };
 
   const openSchemaDialog = () => {
     setSchemaDraft(passwordSchema);
+    setSchemaLengthInput(String(passwordSchema.length));
+    setSchemaGroupSizeInput(String(passwordSchema.groupSize));
     setSchemaErr(null);
     setSchemaOpen(true);
   };
@@ -414,17 +482,38 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
   const handleSaveSchema = async (e: React.FormEvent) => {
     e.preventDefault();
     setSchemaErr(null);
+    const parsedLength = schemaLengthInput.trim() === '' ? NaN : Number(schemaLengthInput.trim());
+    const clampedLength = Number.isFinite(parsedLength)
+      ? Math.max(8, Math.min(64, Math.round(parsedLength)))
+      : Math.max(8, Math.min(64, schemaDraft.length));
+    const parsedGroup =
+      schemaGroupSizeInput.trim() === '' ? NaN : Number(schemaGroupSizeInput.trim());
+    const clampedGroup = Number.isFinite(parsedGroup)
+      ? Math.max(0, Math.min(16, Math.round(parsedGroup)))
+      : Math.max(0, Math.min(16, schemaDraft.groupSize));
+    const payload: PasswordSchema = {
+      ...schemaDraft,
+      length: clampedLength,
+      groupSize: clampedGroup,
+    };
+    setSchemaDraft(payload);
+    setSchemaLengthInput(String(clampedLength));
+    setSchemaGroupSizeInput(String(clampedGroup));
     setSchemaBusy(true);
     try {
-      const { schema, sample } = await adminSavePasswordSchema(schemaDraft);
+      const { schema, sample } = await adminSavePasswordSchema(payload);
+      if (!mountedRef.current) return;
       setPasswordSchema(schema);
       setSchemaDraft(schema);
+      setSchemaLengthInput(String(schema.length));
+      setSchemaGroupSizeInput(String(schema.groupSize));
       setSchemaSample(sample);
       setNotice('Saved PostgreSQL password generator schema.');
     } catch (err) {
+      if (!mountedRef.current) return;
       setSchemaErr(err instanceof Error ? err.message : 'Failed to save password schema');
     } finally {
-      setSchemaBusy(false);
+      if (mountedRef.current) setSchemaBusy(false);
     }
   };
 
@@ -729,6 +818,7 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
             </div>
 
             <Select
+              items={ROLE_FILTER_ITEMS}
               value={roleFilter}
               onValueChange={(val) => setRoleFilter((val as RoleFilter) || 'all')}
             >
@@ -745,6 +835,7 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
             </Select>
 
             <Select
+              items={STATUS_FILTER_ITEMS}
               value={statusFilter}
               onValueChange={(val) => setStatusFilter((val as StatusFilter) || 'all')}
             >
@@ -872,6 +963,7 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
                             </Badge>
                           ) : (
                             <Select
+                              items={ASSIGNABLE_ROLE_ITEMS}
                               value={acc.role}
                               disabled={isBusy}
                               onValueChange={(next) => {
@@ -1013,6 +1105,7 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
               <div className="flex flex-col gap-1.5">
                 <Label className="text-[10px] uppercase text-slate-400">Authorization Role</Label>
                 <Select
+                  items={ASSIGNABLE_ROLE_ITEMS}
                   value={mintRole}
                   onValueChange={(v) => setMintRole((v as AssignableRole) || 'player')}
                 >
@@ -1031,7 +1124,11 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
               <div className="flex flex-col gap-1.5">
                 <Label className="text-[10px] uppercase text-slate-400">Naval Rank</Label>
-                <Select value={mintRankId} onValueChange={(v) => setMintRankId(v || '0')}>
+                <Select
+                  items={navalRankItems}
+                  value={mintRankId}
+                  onValueChange={(v) => setMintRankId(v || '0')}
+                >
                   <SelectTrigger className="h-8 bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] text-xs rounded-none">
                     <SelectValue placeholder="Unassigned" />
                   </SelectTrigger>
@@ -1155,6 +1252,7 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
                     </div>
                   ) : (
                     <Select
+                      items={ASSIGNABLE_ROLE_ITEMS}
                       value={editRole}
                       onValueChange={(v) => setEditRole((v as AssignableRole) || 'player')}
                     >
@@ -1174,7 +1272,11 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
                 <div className="flex flex-col gap-1.5">
                   <Label className="text-[10px] uppercase text-slate-400">Naval Rank</Label>
-                  <Select value={editRankId} onValueChange={(v) => setEditRankId(v || '0')}>
+                  <Select
+                    items={navalRankItems}
+                    value={editRankId}
+                    onValueChange={(v) => setEditRankId(v || '0')}
+                  >
                     <SelectTrigger className="h-8 bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] text-xs rounded-none">
                       <SelectValue placeholder="Unassigned" />
                     </SelectTrigger>
@@ -1349,13 +1451,32 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
               <div className="flex flex-col gap-1">
                 <Label className="text-[10px] uppercase text-slate-400">Length (8–64)</Label>
                 <Input
-                  type="number"
-                  min={8}
-                  max={64}
-                  value={schemaDraft.length}
-                  onChange={(e) =>
-                    setSchemaDraft((prev) => ({ ...prev, length: Number(e.target.value) || 16 }))
-                  }
+                  type="text"
+                  inputMode="numeric"
+                  value={schemaLengthInput}
+                  onChange={(e) => {
+                    const raw = e.target.value;
+                    if (!/^\d*$/.test(raw)) return;
+                    setSchemaLengthInput(raw);
+                    if (raw === '') return;
+                    const parsed = Number(raw);
+                    if (Number.isFinite(parsed) && parsed >= 8 && parsed <= 64) {
+                      setSchemaDraft((prev) => ({ ...prev, length: Math.round(parsed) }));
+                    }
+                  }}
+                  onBlur={() => {
+                    const trimmed = schemaLengthInput.trim();
+                    if (trimmed === '') {
+                      setSchemaLengthInput(String(schemaDraft.length));
+                      return;
+                    }
+                    const parsed = Number(trimmed);
+                    const clamped = Number.isFinite(parsed)
+                      ? Math.max(8, Math.min(64, Math.round(parsed)))
+                      : schemaDraft.length;
+                    setSchemaLengthInput(String(clamped));
+                    setSchemaDraft((prev) => ({ ...prev, length: clamped }));
+                  }}
                   className="h-8 bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] text-xs rounded-none"
                 />
               </div>
@@ -1363,16 +1484,32 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
               <div className="flex flex-col gap-1">
                 <Label className="text-[10px] uppercase text-slate-400">Group Size (0 = off)</Label>
                 <Input
-                  type="number"
-                  min={0}
-                  max={16}
-                  value={schemaDraft.groupSize}
-                  onChange={(e) =>
-                    setSchemaDraft((prev) => ({
-                      ...prev,
-                      groupSize: Math.max(0, Number(e.target.value) || 0),
-                    }))
-                  }
+                  type="text"
+                  inputMode="numeric"
+                  value={schemaGroupSizeInput}
+                  onChange={(e) => {
+                    const raw = e.target.value;
+                    if (!/^\d*$/.test(raw)) return;
+                    setSchemaGroupSizeInput(raw);
+                    if (raw === '') return;
+                    const parsed = Number(raw);
+                    if (Number.isFinite(parsed) && parsed >= 0 && parsed <= 16) {
+                      setSchemaDraft((prev) => ({ ...prev, groupSize: Math.round(parsed) }));
+                    }
+                  }}
+                  onBlur={() => {
+                    const trimmed = schemaGroupSizeInput.trim();
+                    if (trimmed === '') {
+                      setSchemaGroupSizeInput(String(schemaDraft.groupSize));
+                      return;
+                    }
+                    const parsed = Number(trimmed);
+                    const clamped = Number.isFinite(parsed)
+                      ? Math.max(0, Math.min(16, Math.round(parsed)))
+                      : schemaDraft.groupSize;
+                    setSchemaGroupSizeInput(String(clamped));
+                    setSchemaDraft((prev) => ({ ...prev, groupSize: clamped }));
+                  }}
                   className="h-8 bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] text-xs rounded-none"
                 />
               </div>

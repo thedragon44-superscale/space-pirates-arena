@@ -68,6 +68,7 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
     selectedCampaign?.missions[0]?.id || 0
   );
   const [draft, setDraft] = useState<CampaignMission | null>(null);
+  const [isCreatingNew, setIsCreatingNew] = useState<boolean>(false);
   const [overridesText, setOverridesText] = useState<string>('{}');
   const [musicPickerOpen, setMusicPickerOpen] = useState<boolean>(false);
   const [busy, setBusy] = useState<boolean>(false);
@@ -83,22 +84,32 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
   );
 
   useEffect(() => {
-    if (!selectedCampaign) return;
+    if (!selectedCampaign) {
+      setIsCreatingNew(false);
+      setDraft(null);
+      setOverridesText('{}');
+      return;
+    }
     const found = selectedCampaign.missions.find((m) => m.id === selectedMissionId);
     if (found) {
+      setIsCreatingNew(false);
       setDraft({
         ...found,
         allowedUnitClassIds: [...(found.allowedUnitClassIds || [])],
         rewardUnitClassIds: [...(found.rewardUnitClassIds || [])],
       });
       setOverridesText(JSON.stringify(found.missionOverridesJson || {}, null, 2));
+    } else if (!isCreatingNew) {
+      setDraft(null);
+      setOverridesText('{}');
     }
-  }, [selectedCampaign, selectedMissionId]);
+  }, [selectedCampaign, selectedMissionId, isCreatingNew]);
 
   const startNewMission = () => {
     if (!selectedCampaign) return;
     const nextOrder =
       selectedCampaign.missions.reduce((max, m) => Math.max(max, m.missionOrder), 0) + 1;
+    setIsCreatingNew(true);
     setSelectedMissionId(0);
     setDraft({
       id: 0,
@@ -147,6 +158,7 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
         missionOverridesJson: parsedOverrides,
       });
       onSnapshotUpdated(res.snapshot);
+      setIsCreatingNew(false);
       setSelectedMissionId(res.id);
       setMsg(`Saved Mission 0${draft.missionOrder}: "${draft.title}".`);
     } catch (e) {
@@ -164,7 +176,13 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
       const res = await adminDeleteMission(draft.id);
       onSnapshotUpdated(res.snapshot);
       const camp = res.snapshot.campaigns.find((c) => c.id === selectedCampaignId);
-      setSelectedMissionId(camp?.missions[0]?.id || 0);
+      const nextId = camp?.missions[0]?.id || 0;
+      setIsCreatingNew(false);
+      setSelectedMissionId(nextId);
+      if (nextId === 0) {
+        setDraft(null);
+        setOverridesText('{}');
+      }
       setMsg('Deleted mission.');
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Failed to delete mission');
@@ -287,7 +305,13 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
                 const cid = Number(val);
                 setSelectedCampaignId(cid);
                 const camp = snapshot.campaigns.find((c) => c.id === cid);
-                setSelectedMissionId(camp?.missions[0]?.id || 0);
+                const nextId = camp?.missions[0]?.id || 0;
+                setIsCreatingNew(false);
+                setSelectedMissionId(nextId);
+                if (nextId === 0) {
+                  setDraft(null);
+                  setOverridesText('{}');
+                }
               }}
               ariaLabel="Select Campaign"
               triggerClassName="border-amber-400/35"
@@ -342,6 +366,7 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
                 key={m.id}
                 type="button"
                 onClick={() => {
+                  setIsCreatingNew(false);
                   setSelectedMissionId(m.id);
                   setMsg(null);
                   setErr(null);

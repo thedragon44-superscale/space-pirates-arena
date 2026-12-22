@@ -64,8 +64,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
       } else {
         setError(data.message || 'Authentication failed');
       }
-    } catch {
-      setError(`Unable to reach auth server at ${apiBaseUrl}`);
+    } catch (err) {
+      const httpStatus = (err as { status?: number } | null)?.status;
+      if (typeof httpStatus === 'number' && err instanceof Error && err.message.trim()) {
+        setError(err.message);
+      } else {
+        setError(`Unable to reach auth server at ${apiBaseUrl}`);
+      }
     } finally {
       setLoading(false);
     }

@@ -32,6 +32,7 @@ import {
   type FleetDockPilotContext,
   type LoadoutConflictSummary,
   buildSquadsMap,
+  evaluateSquadConflicts,
 } from '../common/FleetDockCard';
 
 export interface ArenaDockingCardProps {
@@ -146,14 +147,31 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = React.memo(
       return validateFleetPilots(activePilotSlots, pilotCatalog, config.units);
     }, [activePilotSlots, pilotCatalog, config.units]);
 
-    // Report pilot validation state to ArenaLobbyView
+    const chassisConflictReason = useMemo<string | null>(() => {
+      for (const sqId of ALL_SQUAD_IDS) {
+        const res = evaluateSquadConflicts(squadsById[sqId], config.units, activeMapManifest);
+        if (res.squadMapConflict || res.incompatibleSlots.size > 0) {
+          return res.reason || `Squad ${sqId} contains an invalid or disabled chassis.`;
+        }
+      }
+      return null;
+    }, [squadsById, config.units, activeMapManifest]);
+
+    // Report combined chassis + pilot validation state to ArenaLobbyView
     useEffect(() => {
       if (!onConflictChange) return;
+      if (chassisConflictReason) {
+        onConflictChange({
+          hasConflict: true,
+          reason: chassisConflictReason,
+        });
+        return;
+      }
       onConflictChange({
         hasConflict: !validation.valid,
         reason: validation.valid ? null : validation.errors[0] ?? 'Invalid fleet pilot roster.',
       });
-    }, [onConflictChange, validation]);
+    }, [onConflictChange, chassisConflictReason, validation]);
 
     const pilotDockContext = useMemo<FleetDockPilotContext | undefined>(() => {
       if (!pilotCatalog) return undefined;

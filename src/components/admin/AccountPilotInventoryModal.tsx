@@ -1,7 +1,7 @@
 // src/components/admin/AccountPilotInventoryModal.tsx
 // Accounts Admin dialog for inspecting any player's pilot/pack inventory and granting
 // requisition packs, individual pilots, or crafting resources in one click.
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Check,
@@ -65,7 +65,12 @@ export const AccountPilotInventoryModal: React.FC<AccountPilotInventoryModalProp
   const [t2Delta, setT2Delta] = useState<string>('50');
   const [t3Delta, setT3Delta] = useState<string>('10');
 
+  const loadSeqRef = useRef<number>(0);
+  const grantSeqRef = useRef<number>(0);
+  const activePlayerIdRef = useRef<number | null>(null);
+
   const loadData = useCallback(async (playerId: number) => {
+    const seq = ++loadSeqRef.current;
     setLoading(true);
     setBanner(null);
     try {
@@ -73,29 +78,45 @@ export const AccountPilotInventoryModal: React.FC<AccountPilotInventoryModalProp
         fetchAdminPilotCatalog(),
         fetchAdminPlayerPilotInventory(playerId),
       ]);
+      if (loadSeqRef.current !== seq || activePlayerIdRef.current !== playerId) return;
       setCatalog(cat);
       setInventory(inv);
     } catch (err) {
+      if (loadSeqRef.current !== seq || activePlayerIdRef.current !== playerId) return;
       setBanner({
         kind: 'err',
         text: err instanceof Error ? err.message : 'Failed to load player pilot inventory',
       });
     } finally {
-      setLoading(false);
+      if (loadSeqRef.current === seq) {
+        setLoading(false);
+      }
     }
   }, []);
 
   useEffect(() => {
+    activePlayerIdRef.current = target?.playerId ?? null;
     if (target) {
       setTab('packs');
       setPilotSearch('');
       setRankFilter('all');
       setOwnedOnly(false);
+      setBusy(false);
+      grantSeqRef.current++;
       void loadData(target.playerId);
     } else {
+      loadSeqRef.current++;
+      grantSeqRef.current++;
+      setLoading(false);
+      setBusy(false);
       setInventory(null);
       setBanner(null);
     }
+    return () => {
+      activePlayerIdRef.current = null;
+      loadSeqRef.current++;
+      grantSeqRef.current++;
+    };
   }, [target, loadData]);
 
   const ranksBySlug = useMemo(
@@ -110,16 +131,22 @@ export const AccountPilotInventoryModal: React.FC<AccountPilotInventoryModalProp
 
   const applyGrant = async (req: AdminPilotInventoryGrantRequest, successText: string) => {
     if (!target) return;
+    const playerId = target.playerId;
+    const seq = ++grantSeqRef.current;
     setBusy(true);
     setBanner(null);
     try {
-      const res = await adminGrantPlayerPilotInventory({ ...req, playerId: target.playerId });
+      const res = await adminGrantPlayerPilotInventory({ ...req, playerId });
+      if (grantSeqRef.current !== seq || activePlayerIdRef.current !== playerId) return;
       setInventory(res.inventory);
       setBanner({ kind: 'ok', text: successText });
     } catch (err) {
+      if (grantSeqRef.current !== seq || activePlayerIdRef.current !== playerId) return;
       setBanner({ kind: 'err', text: err instanceof Error ? err.message : 'Grant failed' });
     } finally {
-      setBusy(false);
+      if (grantSeqRef.current === seq) {
+        setBusy(false);
+      }
     }
   };
 
@@ -156,7 +183,7 @@ export const AccountPilotInventoryModal: React.FC<AccountPilotInventoryModalProp
 
   return (
     <Dialog open={Boolean(target)} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="z-[85] sm:max-w-3xl w-[95vw] max-h-[88vh] flex flex-col border-cyan-500/45 bg-slate-950 text-slate-100 p-5 gap-3.5">
+      <DialogContent className="sm:max-w-3xl w-[95vw] max-h-[88vh] flex flex-col border-cyan-500/45 bg-slate-950 text-slate-100 p-5 gap-3.5">
         <DialogHeader className="shrink-0 border-b border-slate-800 pb-3 pr-8">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>

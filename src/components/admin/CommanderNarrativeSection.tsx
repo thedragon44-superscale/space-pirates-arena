@@ -721,11 +721,6 @@ export const CommanderNarrativeSection: React.FC<CommanderNarrativeSectionProps>
                 placeholder="neutral / alert / smirk"
                 className={inputCls}
               />
-              <datalist id={exprListId}>
-                {expressionTagSuggestions.map((tag) => (
-                  <option key={tag} value={tag} />
-                ))}
-              </datalist>
             </div>
             <div className="sm:col-span-5 flex flex-col gap-1">
               <Label className="text-[9px] font-mono uppercase text-slate-400">Sprite Path</Label>
@@ -1464,6 +1459,12 @@ export const CommanderNarrativeSection: React.FC<CommanderNarrativeSectionProps>
         }}
         onClose={() => setBarkAudioPickerOpen(false)}
       />
+
+      <datalist id={exprListId}>
+        {expressionTagSuggestions.map((tag) => (
+          <option key={tag} value={tag} />
+        ))}
+      </datalist>
     </div>
   );
 };

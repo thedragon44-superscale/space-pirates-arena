@@ -1,6 +1,6 @@
 // src/components/spacePiratesArena/PilotInspectEvoModal.tsx
 // Pilot Inspection Card + Full Linear Evo-Tree Preview Modal + Packs & Excess Duplicate Dismantle.
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import type { PilotEvoEdge, PilotProfile } from '../../services/pilotAdminService';
@@ -58,14 +59,24 @@ export const PilotInspectEvoModal: React.FC<PilotInspectEvoModalProps> = ({
   const [banner, setBanner] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const [lastPulledIds, setLastPulledIds] = useState<number[]>([]);
 
+  const firstPilotIdRef = useRef<number>(catalog.pilots[0]?.pilotId ?? 0);
+  firstPilotIdRef.current = catalog.pilots[0]?.pilotId ?? 0;
+  const wasOpenRef = useRef<boolean>(false);
+
   useEffect(() => {
-    if (open) {
-      setSelectedPilotId(initialPilotId ?? catalog.pilots[0]?.pilotId ?? 0);
+    const justOpened = open && !wasOpenRef.current;
+    wasOpenRef.current = open;
+    if (justOpened) {
+      setSelectedPilotId(initialPilotId ?? firstPilotIdRef.current);
       setDismantleQty(1);
       setBanner(null);
       setLastPulledIds([]);
     }
-  }, [open, initialPilotId, catalog.pilots]);
+  }, [open, initialPilotId]);
+
+  useEffect(() => {
+    setDismantleQty(1);
+  }, [selectedPilotId]);
 
   const pilotsById = useMemo(
     () => new Map(catalog.pilots.map((p) => [p.pilotId, p])),
@@ -244,21 +255,24 @@ export const PilotInspectEvoModal: React.FC<PilotInspectEvoModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-[90] bg-black/80 flex items-center justify-center p-4">
-      <div className="w-full max-w-5xl max-h-[90vh] flex flex-col rounded border border-amber-500/50 bg-slate-950 text-slate-100 p-4 gap-3 shadow-2xl">
+    <Dialog open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
+      <DialogContent
+        showCloseButton={false}
+        className="w-[95vw] sm:max-w-5xl max-w-5xl max-h-[90vh] flex flex-col rounded border border-amber-500/50 bg-slate-950 text-slate-100 p-4 gap-3 shadow-2xl"
+      >
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
           <div className="font-mono">
-            <div className="text-sm font-bold uppercase text-amber-300 flex items-center gap-2">
+            <DialogTitle className="text-sm font-bold uppercase text-amber-300 flex items-center gap-2">
               <GitBranch className="size-4" />
               Pilot Inspection, Linear Evolution Tree &amp; Supply Packs
-            </div>
-            <div className="text-[11px] text-slate-400">
+            </DialogTitle>
+            <DialogDescription className="text-[11px] text-slate-400">
               Tier 1: <strong className="text-slate-100">{inventory.resources.tier1}</strong> · Tier 2:{' '}
               <strong className="text-cyan-300">{inventory.resources.tier2}</strong> · Tier 3:{' '}
               <strong className="text-purple-300">{inventory.resources.tier3}</strong> · Packs:{' '}
               <strong className="text-amber-300">{totalPacksOwned}</strong>
-            </div>
+            </DialogDescription>
           </div>
           <Button
             type="button"
@@ -644,7 +658,7 @@ export const PilotInspectEvoModal: React.FC<PilotInspectEvoModalProps> = ({
             )}
           </div>
         </ScrollArea>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 };

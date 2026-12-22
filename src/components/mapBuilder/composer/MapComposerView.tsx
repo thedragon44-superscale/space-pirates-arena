@@ -104,7 +104,21 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
 
   const zIndexFor = (key: ComposerWindowKey): number => 25 + windowOrder.indexOf(key);
 
+  const mountedRef = useRef<boolean>(true);
+  const refreshSeqRef = useRef<number>(0);
+  const mapLoadSeqRef = useRef<number>(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      refreshSeqRef.current++;
+      mapLoadSeqRef.current++;
+    };
+  }, []);
+
   const refreshAll = useCallback(async () => {
+    const seq = ++refreshSeqRef.current;
     setLoading(true);
     try {
       const [mapList, bpList, spaCfg] = await Promise.all([
@@ -112,6 +126,7 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
         fetchEnvBlueprints(isAdmin),
         fetchSPAConfig(true).catch(() => null),
       ]);
+      if (!mountedRef.current || refreshSeqRef.current !== seq) return;
       const safeMaps = mapList || [];
       const safeBps = bpList || [];
       setMaps(safeMaps);
@@ -147,9 +162,12 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
           : safeBps[0]?.blueprintId ?? null
       );
     } catch (err) {
+      if (!mountedRef.current || refreshSeqRef.current !== seq) return;
       setErrorMsg(err instanceof Error ? err.message : 'Failed to load Map Composer data');
     } finally {
-      setLoading(false);
+      if (mountedRef.current && refreshSeqRef.current === seq) {
+        setLoading(false);
+      }
     }
   }, [isAdmin, onMapCountChange]);
 
@@ -171,6 +189,7 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
 
   const handleCreateNewMap = useCallback(
     (defaultName = 'New Arena Map') => {
+      mapLoadSeqRef.current++;
       setHasActiveMap(true);
       setEditingMapId(null);
       setEditingMapOwnerId(isAdmin ? null : player.id);
@@ -194,10 +213,12 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
 
   const loadMapIntoEditor = useCallback(
     async (mapId: number) => {
+      const seq = ++mapLoadSeqRef.current;
       setErrorMsg(null);
       setStatusMsg(null);
       try {
         const detail = await fetchMapDetail(mapId);
+        if (!mountedRef.current || mapLoadSeqRef.current !== seq) return;
         if (!detail) {
           setErrorMsg(`Map #${mapId} could not be loaded.`);
           return;
@@ -381,6 +402,7 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
       return;
     }
     const savingAsCopy = editingMapId !== null && !canEditActiveMap;
+    const saveSeq = mapLoadSeqRef.current;
     setSaving(true);
     setErrorMsg(null);
     setStatusMsg(null);
@@ -420,9 +442,13 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
 
       const savedId = res.map.id;
       const updatedMaps = await fetchMaps('arena', false, true, isAdmin);
+      if (!mountedRef.current) return;
       setMaps(updatedMaps);
       onMapCountChange?.(updatedMaps.length);
-      await loadMapIntoEditor(savedId);
+      if (mapLoadSeqRef.current === saveSeq) {
+        await loadMapIntoEditor(savedId);
+        if (!mountedRef.current) return;
+      }
       setStatusMsg(
         savingAsCopy
           ? `Saved private copy "${res.map.name}" (#${savedId}) to your account.`
@@ -430,9 +456,13 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
       );
       onMapsChanged?.();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to save map');
+      if (mountedRef.current) {
+        setErrorMsg(err instanceof Error ? err.message : 'Failed to save map');
+      }
     } finally {
-      setSaving(false);
+      if (mountedRef.current) {
+        setSaving(false);
+      }
     }
   };
 
@@ -447,6 +477,7 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
         fetchMaps('arena', false, true, isAdmin),
         nextUniversal ? fetchEnvBlueprints(isAdmin) : Promise.resolve(null),
       ]);
+      if (!mountedRef.current) return;
       setMaps(updatedMaps);
       if (updatedBps) setBlueprints(updatedBps);
       onMapCountChange?.(updatedMaps.length);
@@ -460,9 +491,10 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
       );
       onMapsChanged?.();
     } catch (err) {
+      if (!mountedRef.current) return;
       setErrorMsg(err instanceof Error ? err.message : 'Failed to update map visibility');
     } finally {
-      setSaving(false);
+      if (mountedRef.current) setSaving(false);
     }
   };
 
@@ -473,11 +505,13 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
     try {
       await deleteUniversalMap(targetMapId);
       const updatedMaps = await fetchMaps('arena', false, true, isAdmin);
+      if (!mountedRef.current) return;
       setMaps(updatedMaps);
       onMapCountChange?.(updatedMaps.length);
       onMapsChanged?.();
 
       if (editingMapId === targetMapId) {
+        mapLoadSeqRef.current++;
         setHasActiveMap(true);
         setEditingMapId(null);
         setEditingMapOwnerId(isAdmin ? null : player.id);
@@ -493,9 +527,10 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
       }
       setStatusMsg(`Deleted map #${targetMapId}.`);
     } catch (err) {
+      if (!mountedRef.current) return;
       setErrorMsg(err instanceof Error ? err.message : 'Failed to delete map');
     } finally {
-      setSaving(false);
+      if (mountedRef.current) setSaving(false);
     }
   };
 
@@ -520,6 +555,7 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
         dirty={dirty}
         propertiesOpen={propertiesOpen}
         objectsModalOpen={objectsModalOpen}
+        hotkeysDisabled={libraryModalOpen}
         boundsRef={boundsRef}
         onSelectIdx={handleSelectIdx}
         onPlaceAt={handlePlaceAt}

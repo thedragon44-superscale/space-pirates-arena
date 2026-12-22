@@ -1,12 +1,21 @@
 // src/components/mapBuilder/UniversalMapBuilder.tsx
 import React, { useEffect, useState } from 'react';
-import { Orbit } from 'lucide-react';
-import { useSubmodeTag } from '../../config/shellStore';
+import { AlertTriangle, Orbit } from 'lucide-react';
+import { useShellStore, useSubmodeTag } from '../../config/shellStore';
 import { fetchMaps } from '../../services/mapService';
 import { isHouseAdminRole, type PlayerSession } from '../../services/walletService';
 import { Badge } from '@/components/ui/badge';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { TooltipProvider } from '@/components/ui/tooltip';
+import { ChamferButton } from '@/components/ui/tactical';
 import { BlueprintStudioView } from './blueprints/BlueprintStudioView';
 import { MapComposerView } from './composer/MapComposerView';
 
@@ -29,6 +38,21 @@ export const UniversalMapBuilder: React.FC<UniversalMapBuilderProps> = ({
   const [activeTab, setActiveTab] = useState<MapBuilderTab>(initialTab);
   const [mapCount, setMapCount] = useState<number>(0);
   const [blueprintRevision, setBlueprintRevision] = useState<number>(0);
+  const [pendingTabSwitch, setPendingTabSwitch] = useState<{
+    nextTab: MapBuilderTab;
+    warning: string;
+  } | null>(null);
+
+  const handleTabChange = (nextTab: MapBuilderTab) => {
+    if (nextTab === activeTab) return;
+    const guardId = activeTab === 'blueprints' ? 'blueprint-studio' : 'map-composer';
+    const warning = useShellStore.getState().navigationGuards[guardId]?.()?.trim();
+    if (warning) {
+      setPendingTabSwitch({ nextTab, warning });
+      return;
+    }
+    setActiveTab(nextTab);
+  };
 
   useSubmodeTag(activeTab === 'blueprints' ? 'Blueprints' : 'Composer');
 
@@ -62,7 +86,7 @@ export const UniversalMapBuilder: React.FC<UniversalMapBuilderProps> = ({
 
           <Tabs
             value={activeTab}
-            onValueChange={(val) => setActiveTab(val as MapBuilderTab)}
+            onValueChange={(val) => handleTabChange(val as MapBuilderTab)}
           >
             <TabsList className="h-8 rounded-none bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] p-0.5 gap-0.5">
               <TabsTrigger
@@ -109,6 +133,47 @@ export const UniversalMapBuilder: React.FC<UniversalMapBuilderProps> = ({
           />
         )}
       </div>
+
+      <Dialog
+        open={Boolean(pendingTabSwitch)}
+        onOpenChange={(open) => {
+          if (!open) setPendingTabSwitch(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-md border-[var(--spa-border-amber)]">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-[var(--spa-amber-hot)] font-display uppercase tracking-wider text-sm">
+              <AlertTriangle className="size-4 shrink-0" />
+              <span>Unsaved Studio Changes</span>
+            </DialogTitle>
+            <DialogDescription className="text-xs text-[var(--spa-text-secondary)] pt-1">
+              {pendingTabSwitch?.warning}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="gap-2 pt-2">
+            <ChamferButton
+              type="button"
+              variant="telemetry"
+              size="sm"
+              onClick={() => setPendingTabSwitch(null)}
+            >
+              Stay &amp; Keep Editing
+            </ChamferButton>
+            <ChamferButton
+              type="button"
+              variant="danger"
+              size="sm"
+              onClick={() => {
+                const target = pendingTabSwitch?.nextTab;
+                setPendingTabSwitch(null);
+                if (target) setActiveTab(target);
+              }}
+            >
+              Discard &amp; Switch Tab
+            </ChamferButton>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </TooltipProvider>
   );
 };
