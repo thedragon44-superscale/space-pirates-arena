@@ -243,6 +243,7 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
     status,
     latestStateRef,
     consumeLatestSnapshot,
+    consumeQueuedSnapshots,
     hud,
     latestCommsEvent,
     mySeat,
@@ -1131,6 +1132,7 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
           <ArenaViewport
             latestStateRef={latestStateRef}
             consumeLatestSnapshot={consumeLatestSnapshot}
+            consumeQueuedSnapshots={consumeQueuedSnapshots}
             resources={config.resources}
             units={config.units}
             mySeatIndex={mySeat?.seatIndex ?? -1}

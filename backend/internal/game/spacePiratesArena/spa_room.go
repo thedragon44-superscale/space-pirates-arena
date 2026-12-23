@@ -371,11 +371,11 @@ func HandleArenaWS(w http.ResponseWriter, req *http.Request) {
 
 const (
 	// Application-level flow control tiers for proxied TCP/Cloudflare Tunnel links:
-	// - Healthy (lead <= max(28, rttTicks+18)): full room broadcast rate (e.g. 20-30Hz) without false step-downs on 100-250ms WAN RTT
-	// - Active high-RTT / elevated lag (lastAckAt < 2s): soft ~13Hz pacing (75ms min spacing) so high-RTT
-	//   links stay smooth instead of collapsing to 1Hz probes
+	// - Healthy (lead <= max(36, rttTicks+24)): full room broadcast rate (e.g. 20-30Hz) without false step-downs on 100-250ms WAN RTT
+	// - Active high-RTT / elevated lag (lastAckAt < 2s): soft ~13Hz pacing (75ms min spacing) driven by writePump's paceTimer
+	//   so links stay smooth instead of stalling to 100ms or collapsing to 1Hz probes
 	// - Stalled / backgrounded tab (lastAckAt >= 2s OR runaway lead > 180 ticks / 3s): 750ms probe gate until SyncAck resumes
-	softStepDownLeadTicks  uint64 = 28
+	softStepDownLeadTicks  uint64 = 36
 	softPacingInterval            = 75 * time.Millisecond
 	maxUnackedLeadTicks    uint64 = 40
 	maxAdaptiveLeadTicks   uint64 = 180
@@ -383,10 +383,11 @@ const (
 	congestedProbeInterval        = 750 * time.Millisecond
 
 	// WebSocket transport liveness timers to evict half-open Wi-Fi / tunnel connections cleanly.
-	wsWriteWait    = 5 * time.Second
-	wsPongWait     = 35 * time.Second
-	wsPingInterval = 15 * time.Second
-	wsReadLimit    = 64 * 1024
+	wsWriteWait        = 5 * time.Second
+	wsPongWait         = 35 * time.Second
+	wsPingInterval     = 15 * time.Second
+	wsInitialPingDelay = 1 * time.Second
+	wsReadLimit        = 64 * 1024
 
 	// Auto-reap abandoned rooms that remain at 0 connected clients (e.g. REST room-create without WS join).
 	idleEmptyRoomMaxTicks uint64 = 120 * TickRateHz
@@ -430,7 +431,7 @@ func (c *arenaClient) deltaMinIntervalLocked(tick uint64) time.Duration {
 		return 0
 	}
 	softLead := softStepDownLeadTicks
-	if rttSoft := c.smoothedRttTicks + 18; rttSoft > softLead {
+	if rttSoft := c.smoothedRttTicks + 24; rttSoft > softLead {
 		softLead = rttSoft
 	}
 	if softLead > maxAdaptiveLeadTicks-30 {
@@ -483,12 +484,20 @@ func (c *arenaClient) recordPong(now time.Time) {
 	}
 }
 
-func (c *arenaClient) canSendDeltaNowLocked(tick uint64) bool {
+func (c *arenaClient) deltaWaitLocked(tick uint64) time.Duration {
 	minInterval := c.deltaMinIntervalLocked(tick)
-	if minInterval == 0 {
-		return true
+	if minInterval == 0 || c.lastDeltaSentAt.IsZero() {
+		return 0
 	}
-	return c.lastDeltaSentAt.IsZero() || time.Since(c.lastDeltaSentAt) >= minInterval
+	elapsed := time.Since(c.lastDeltaSentAt)
+	if elapsed >= minInterval {
+		return 0
+	}
+	return minInterval - elapsed
+}
+
+func (c *arenaClient) canSendDeltaNowLocked(tick uint64) bool {
+	return c.deltaWaitLocked(tick) == 0
 }
 
 func (c *arenaClient) signalNotifyLocked() {
@@ -559,14 +568,13 @@ func (c *arenaClient) enqueue(payload []byte, tick uint64, isFull bool, hasEnvMu
 			needsResync = true
 		}
 	} else {
-		if c.pendingDelta != nil {
+		if c.pendingDelta != nil && c.deltaWaitLocked(c.pendingDeltaTick) == 0 {
+			// Only count overwrites of unpaced frames as backpressure drops;
+			// intentional pacing coalescing (e.g. soft pacing or backgrounded tab probe) is expected.
 			dropped = true
 		}
 		c.pendingDelta = payload
 		c.pendingDeltaTick = tick
-		if c.pendingFull == nil && !c.canSendDeltaNowLocked(tick) {
-			shouldNotify = false
-		}
 	}
 	if shouldNotify {
 		c.signalNotifyLocked()
@@ -574,25 +582,30 @@ func (c *arenaClient) enqueue(payload []byte, tick uint64, isFull bool, hasEnvMu
 	return dropped, needsResync
 }
 
-func (c *arenaClient) popNextPayload() ([]byte, bool) {
+func (c *arenaClient) popNextPayloadWithWait() ([]byte, bool, time.Duration) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.pendingFull != nil {
 		p := c.pendingFull
 		c.pendingFull = nil
-		return p, true
+		return p, true, 0
 	}
 	if c.pendingDelta != nil {
-		if !c.canSendDeltaNowLocked(c.pendingDeltaTick) {
-			return nil, false
+		if wait := c.deltaWaitLocked(c.pendingDeltaTick); wait > 0 {
+			return nil, false, wait
 		}
 		p := c.pendingDelta
 		c.pendingDelta = nil
 		c.pendingDeltaTick = 0
 		c.lastDeltaSentAt = time.Now()
-		return p, true
+		return p, true, 0
 	}
-	return nil, false
+	return nil, false, 0
+}
+
+func (c *arenaClient) popNextPayload() ([]byte, bool) {
+	p, ok, _ := c.popNextPayloadWithWait()
+	return p, ok
 }
 
 func (c *arenaClient) queuedCount() int {
@@ -627,12 +640,88 @@ func (c *arenaClient) closeWithReason(code int, reason string) {
 
 func (c *arenaClient) writePump() {
 	pingTicker := time.NewTicker(wsPingInterval)
+	initialPingTimer := time.NewTimer(wsInitialPingDelay)
+	paceTimer := time.NewTimer(time.Hour)
+	if !paceTimer.Stop() {
+		select {
+		case <-paceTimer.C:
+		default:
+		}
+	}
+	paceActive := false
+	stopPaceTimer := func() {
+		if !paceActive {
+			return
+		}
+		if !paceTimer.Stop() {
+			select {
+			case <-paceTimer.C:
+			default:
+			}
+		}
+		paceActive = false
+	}
+	armPaceTimer := func(d time.Duration) {
+		if d < time.Millisecond {
+			d = time.Millisecond
+		}
+		stopPaceTimer()
+		paceTimer.Reset(d)
+		paceActive = true
+	}
 	defer func() {
 		pingTicker.Stop()
+		if !initialPingTimer.Stop() {
+			select {
+			case <-initialPingTimer.C:
+			default:
+			}
+		}
+		stopPaceTimer()
 		if c.conn != nil {
 			_ = c.conn.Close()
 		}
 	}()
+
+	flushPending := func() bool {
+		stopPaceTimer()
+		for {
+			payload, hasPayload, wait := c.popNextPayloadWithWait()
+			if !hasPayload {
+				if wait > 0 {
+					armPaceTimer(wait)
+				}
+				return true
+			}
+			writeStart := time.Now()
+			_ = c.conn.SetWriteDeadline(writeStart.Add(wsWriteWait))
+			err := c.conn.WriteMessage(websocket.BinaryMessage, payload)
+			if c.room != nil {
+				durNs := time.Since(writeStart).Nanoseconds()
+				c.room.wsWriteCount.Add(1)
+				c.room.wsWriteTotalNs.Add(durNs)
+				for {
+					prev := c.room.wsWriteMaxNs.Load()
+					if durNs <= prev || c.room.wsWriteMaxNs.CompareAndSwap(prev, durNs) {
+						break
+					}
+				}
+				if err != nil {
+					c.room.wsWriteErrors.Add(1)
+				}
+			}
+			if err != nil {
+				return false
+			}
+		}
+	}
+
+	sendPing := func() bool {
+		c.recordPingSent(time.Now())
+		_ = c.conn.SetWriteDeadline(time.Now().Add(wsWriteWait))
+		return c.conn.WriteMessage(websocket.PingMessage, nil) == nil
+	}
+
 	for {
 		select {
 		case _, ok := <-c.notify:
@@ -646,36 +735,20 @@ func (c *arenaClient) writePump() {
 				}
 				return
 			}
-			for {
-				payload, hasPayload := c.popNextPayload()
-				if !hasPayload {
-					break
-				}
-				writeStart := time.Now()
-				_ = c.conn.SetWriteDeadline(writeStart.Add(wsWriteWait))
-				err := c.conn.WriteMessage(websocket.BinaryMessage, payload)
-				if c.room != nil {
-					durNs := time.Since(writeStart).Nanoseconds()
-					c.room.wsWriteCount.Add(1)
-					c.room.wsWriteTotalNs.Add(durNs)
-					for {
-						prev := c.room.wsWriteMaxNs.Load()
-						if durNs <= prev || c.room.wsWriteMaxNs.CompareAndSwap(prev, durNs) {
-							break
-						}
-					}
-					if err != nil {
-						c.room.wsWriteErrors.Add(1)
-					}
-				}
-				if err != nil {
-					return
-				}
+			if !flushPending() {
+				return
+			}
+		case <-paceTimer.C:
+			paceActive = false
+			if !flushPending() {
+				return
+			}
+		case <-initialPingTimer.C:
+			if !sendPing() {
+				return
 			}
 		case <-pingTicker.C:
-			c.recordPingSent(time.Now())
-			_ = c.conn.SetWriteDeadline(time.Now().Add(wsWriteWait))
-			if err := c.conn.WriteMessage(websocket.PingMessage, nil); err != nil {
+			if !sendPing() {
 				return
 			}
 		}

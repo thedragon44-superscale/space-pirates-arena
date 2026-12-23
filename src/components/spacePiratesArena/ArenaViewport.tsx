@@ -7,6 +7,7 @@ import {
 } from '../../config/arenaSeats';
 import { getSeatPaletteColors, useSettingsStore } from '../../config/settingsStore';
 import { CombatAudioBridge } from '../../audio/combatAudioBridge';
+import type { SPAQueuedSnapshot } from '../../hooks/useSpacePiratesArenaSocket';
 import {
   ArenaEventKind,
   FlagshipNavMode,
@@ -108,6 +109,7 @@ function getSquadCrosshairCursor(squadSlot: number, battalion: 1 | 2): string {
 export interface ArenaViewportProps {
   latestStateRef: React.MutableRefObject<SPAServerStateSnapshot | null>;
   consumeLatestSnapshot?: () => SPAServerStateSnapshot | null;
+  consumeQueuedSnapshots?: () => readonly SPAQueuedSnapshot[];
   resources: Record<string, SPAResource>;
   units?: Record<string, SPAUnitConfig>;
   mySeatIndex?: number;
@@ -172,9 +174,10 @@ function getArenaSpriteSize(
   }
 }
 
-export const ArenaViewport: React.FC<ArenaViewportProps> = ({
+export const ArenaViewport: React.FC<ArenaViewportProps> = React.memo(({
   latestStateRef,
   consumeLatestSnapshot,
+  consumeQueuedSnapshots,
   resources,
   units: unitConfigs,
   mySeatIndex = -1,
@@ -293,7 +296,15 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
 
       try {
         const now = performance.now();
-        const snap = consumeLatestSnapshot ? consumeLatestSnapshot() : latestStateRef.current;
+        const queued = consumeQueuedSnapshots ? consumeQueuedSnapshots() : null;
+        const snap =
+          queued && queued.length > 0
+            ? queued[queued.length - 1].snapshot
+            : consumeQueuedSnapshots
+            ? latestStateRef.current
+            : consumeLatestSnapshot
+            ? consumeLatestSnapshot()
+            : latestStateRef.current;
         const arenaW = snap && snap.arenaWidth > 0 ? snap.arenaWidth : 3200;
         const arenaH = snap && snap.arenaHeight > 0 ? snap.arenaHeight : 1800;
         const resColorMap = colorMapRef.current;
@@ -399,9 +410,38 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
           }
 
           // Authoritative server-tick clock & adaptive jitter tracking for smooth unit/projectile motion
-          const isNewTick = snap.tick !== lastSnapTickRef.current;
           const clockTracker = clockTrackerRef.current;
-          if (isNewTick) {
+          if (queued && queued.length > 0) {
+            for (let qi = 0; qi < queued.length; qi++) {
+              const qSnap = queued[qi].snapshot;
+              if (qSnap.roundNumber !== snap.roundNumber || qSnap.tick === lastSnapTickRef.current) {
+                continue;
+              }
+              const qArenaW = qSnap.arenaWidth > 0 ? qSnap.arenaWidth : arenaW;
+              const sample = clockTracker.recordSnapshot(
+                qSnap.tick,
+                queued[qi].receivedAtMs,
+                now,
+                qSnap.phase === MatchPhase.Active
+              );
+              if (sample.resetHistory) {
+                unitHistoryRef.current = [];
+              }
+              combatAudioRef.current.ingestSnapshot(
+                qSnap,
+                qArenaW,
+                mySeatIndexRef.current,
+                now,
+                sample.resetHistory
+              );
+              lastSnapTickRef.current = qSnap.tick;
+              lastSnapTimeRef.current = sample.snapshotTs;
+              unitHistoryRef.current.push({ timestamp: sample.snapshotTs, units: qSnap.units });
+              if (unitHistoryRef.current.length > 24) {
+                unitHistoryRef.current.shift();
+              }
+            }
+          } else if (snap.tick !== lastSnapTickRef.current) {
             const sample = clockTracker.recordSnapshot(
               snap.tick,
               getLatestWsReceiptMs(),
@@ -809,7 +849,7 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
       resizeObserver.disconnect();
       renderer.destroy();
     };
-  }, [latestStateRef, consumeLatestSnapshot, rendererMode]);
+  }, [latestStateRef, consumeLatestSnapshot, consumeQueuedSnapshots, rendererMode]);
 
   // Apply resolutionScale changes via lightweight resize instead of tearing down WebGL2 context
   useEffect(() => {
@@ -994,4 +1034,5 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
       />
     </div>
   );
-};
+});
+ArenaViewport.displayName = 'ArenaViewport';

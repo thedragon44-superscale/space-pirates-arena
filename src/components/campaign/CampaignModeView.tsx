@@ -239,6 +239,7 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
     status,
     latestStateRef,
     consumeLatestSnapshot,
+    consumeQueuedSnapshots,
     hud,
     latestCommsEvent,
     mySeat,
@@ -804,6 +805,7 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
             <ArenaViewport
               latestStateRef={latestStateRef}
               consumeLatestSnapshot={consumeLatestSnapshot}
+              consumeQueuedSnapshots={consumeQueuedSnapshots}
               resources={config.resources}
               units={config.units}
               mySeatIndex={mySeat?.seatIndex ?? -1}

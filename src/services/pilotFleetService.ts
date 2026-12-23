@@ -42,12 +42,61 @@ async function parseJson<T>(res: Response): Promise<T> {
   return (await res.json()) as T;
 }
 
-export async function fetchPlayerPilotCatalog(): Promise<PlayerPilotCatalogResponse> {
-  const res = await fetch(`${getApiBaseUrl()}/api/arena/sp/pilots/catalog`, {
-    method: 'GET',
-    headers: getAuthHeaders(),
+const PILOT_CATALOG_CACHE_TTL_MS = 5 * 60 * 1000;
+
+let pilotCatalogCache: {
+  apiBase: string;
+  fetchedAt: number;
+  data: PlayerPilotCatalogResponse;
+} | null = null;
+let pilotCatalogInFlight: {
+  apiBase: string;
+  promise: Promise<PlayerPilotCatalogResponse>;
+} | null = null;
+let pilotCatalogVersion = 0;
+
+export function invalidatePlayerPilotCatalogCache(): void {
+  pilotCatalogVersion++;
+  pilotCatalogCache = null;
+  pilotCatalogInFlight = null;
+}
+
+export async function fetchPlayerPilotCatalog(
+  forceRefresh = false
+): Promise<PlayerPilotCatalogResponse> {
+  const apiBase = getApiBaseUrl();
+  const now = Date.now();
+  if (
+    !forceRefresh &&
+    pilotCatalogCache &&
+    pilotCatalogCache.apiBase === apiBase &&
+    now - pilotCatalogCache.fetchedAt < PILOT_CATALOG_CACHE_TTL_MS
+  ) {
+    return pilotCatalogCache.data;
+  }
+  if (!forceRefresh && pilotCatalogInFlight && pilotCatalogInFlight.apiBase === apiBase) {
+    return pilotCatalogInFlight.promise;
+  }
+
+  const reqVersion = pilotCatalogVersion;
+  const promise = (async () => {
+    const res = await fetch(`${apiBase}/api/arena/sp/pilots/catalog`, {
+      method: 'GET',
+      headers: getAuthHeaders(),
+    });
+    const data = await parseJson<PlayerPilotCatalogResponse>(res);
+    if (reqVersion === pilotCatalogVersion) {
+      pilotCatalogCache = { apiBase, fetchedAt: Date.now(), data };
+    }
+    return data;
+  })().finally(() => {
+    if (pilotCatalogInFlight?.promise === promise) {
+      pilotCatalogInFlight = null;
+    }
   });
-  return parseJson<PlayerPilotCatalogResponse>(res);
+
+  pilotCatalogInFlight = { apiBase, promise };
+  return promise;
 }
 
 export async function fetchMyFleetPilots(): Promise<{

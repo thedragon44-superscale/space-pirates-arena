@@ -1365,8 +1365,12 @@ func TestDeltaSnapshotSizeAndBroadcastDecoupling(t *testing.T) {
 	client.recordAck(101)
 	highRttTick := uint64(101) + 84 // ~1.4s RTT lead while actively acking
 	client.enqueue(deltaPayload, highRttTick, false, false)
-	if _, got := client.popNextPayload(); got {
-		t.Fatal("expected immediate back-to-back Delta on active high-RTT client to wait for softPacingInterval")
+	if _, got, wait := client.popNextPayloadWithWait(); got || wait <= 0 || wait > softPacingInterval {
+		t.Fatalf("expected active high-RTT client to return positive soft-pacing wait (<=%v), got ok=%v wait=%v", softPacingInterval, got, wait)
+	}
+	// Superseding a delta while intentionally paced must not inflate backpressure droppedFrames.
+	if dropped, _ := client.enqueue(deltaPayload, highRttTick+3, false, false); dropped {
+		t.Fatal("expected intentional soft-pacing replacement not to report backpressure drop")
 	}
 	client.mu.Lock()
 	client.lastDeltaSentAt = time.Now().Add(-softPacingInterval - 5*time.Millisecond)
@@ -1374,6 +1378,13 @@ func TestDeltaSnapshotSizeAndBroadcastDecoupling(t *testing.T) {
 	if _, got := client.popNextPayload(); !got {
 		t.Fatal("expected active high-RTT client to receive smooth soft-paced Delta after softPacingInterval")
 	}
+	// Overwriting an unpaced pending delta must still report dropped=true (true write backpressure).
+	client.recordAck(highRttTick + 3)
+	client.enqueue(deltaPayload, highRttTick+4, false, false)
+	if dropped, _ := client.enqueue(deltaPayload, highRttTick+5, false, false); !dropped {
+		t.Fatal("expected unpaced pendingDelta overwrite to report dropped=true")
+	}
+	_, _ = client.popNextPayload()
 
 	// Simulate silent/backgrounded tab (no SyncAck for > ackLivenessTimeout) -> must engage 750ms probe gate
 	client.mu.Lock()

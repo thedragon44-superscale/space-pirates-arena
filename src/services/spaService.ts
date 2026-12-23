@@ -1786,21 +1786,71 @@ export interface SPAMyCosmeticsResponse {
   loadoutsByUnit: Record<string, SPACosmeticLoadout>;
 }
 
+let spaCosmeticsCatalogCache: {
+  apiBase: string;
+  fetchedAt: number;
+  data: SPACosmeticItem[];
+} | null = null;
+let spaCosmeticsCatalogInFlight: {
+  apiBase: string;
+  promise: Promise<SPACosmeticItem[]>;
+} | null = null;
+let spaCosmeticsCatalogVersion = 0;
+
+export function invalidateSPACosmeticsCatalogCache(): void {
+  spaCosmeticsCatalogVersion++;
+  spaCosmeticsCatalogCache = null;
+  spaCosmeticsCatalogInFlight = null;
+}
+
 /**
  * Fetches active cosmetics from PostgreSQL-backed SPACache and immediately hydrates
  * the zero-string uint16 -> RGB GPU lookup table in ShipBatcher/RibbonTrails/Shields.
  */
-export async function fetchSPACosmeticsCatalog(): Promise<SPACosmeticItem[]> {
-  try {
-    const res = await fetch(`${getApiBaseUrl()}/api/arena/sp/cosmetics/catalog`);
-    if (!res.ok) return [];
-    const data = (await res.json()) as { items?: SPACosmeticItem[] };
-    const items = Array.isArray(data.items) ? data.items : [];
-    hydrateCosmeticWireTable(items);
-    return items;
-  } catch {
-    return [];
+export async function fetchSPACosmeticsCatalog(
+  forceRefresh = false
+): Promise<SPACosmeticItem[]> {
+  const apiBase = getApiBaseUrl();
+  const now = Date.now();
+  if (
+    !forceRefresh &&
+    spaCosmeticsCatalogCache &&
+    spaCosmeticsCatalogCache.apiBase === apiBase &&
+    now - spaCosmeticsCatalogCache.fetchedAt < SPA_CACHE_TTL_MS
+  ) {
+    return spaCosmeticsCatalogCache.data;
   }
+  if (
+    !forceRefresh &&
+    spaCosmeticsCatalogInFlight &&
+    spaCosmeticsCatalogInFlight.apiBase === apiBase
+  ) {
+    return spaCosmeticsCatalogInFlight.promise;
+  }
+
+  const reqVersion = spaCosmeticsCatalogVersion;
+  const promise = (async () => {
+    try {
+      const res = await fetch(`${apiBase}/api/arena/sp/cosmetics/catalog`);
+      if (!res.ok) return [];
+      const data = (await res.json()) as { items?: SPACosmeticItem[] };
+      const items = Array.isArray(data.items) ? data.items : [];
+      hydrateCosmeticWireTable(items);
+      if (reqVersion === spaCosmeticsCatalogVersion) {
+        spaCosmeticsCatalogCache = { apiBase, fetchedAt: Date.now(), data: items };
+      }
+      return items;
+    } catch {
+      return [];
+    }
+  })().finally(() => {
+    if (spaCosmeticsCatalogInFlight?.promise === promise) {
+      spaCosmeticsCatalogInFlight = null;
+    }
+  });
+
+  spaCosmeticsCatalogInFlight = { apiBase, promise };
+  return promise;
 }
 
 export async function fetchMySPACosmetics(): Promise<SPAMyCosmeticsResponse> {

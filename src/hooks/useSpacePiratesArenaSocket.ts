@@ -43,6 +43,19 @@ import {
 
 export type SPAConnectionStatus = 'idle' | 'connecting' | 'connected' | 'disconnected' | 'error';
 
+export interface SPAQueuedSnapshot {
+  snapshot: SPAServerStateSnapshot;
+  receivedAtMs: number;
+}
+
+interface PendingWsFrame {
+  buffer: ArrayBuffer;
+  receivedAtMs: number;
+  isImportant: boolean;
+}
+
+const MAX_PENDING_WS_FRAMES = 4;
+
 export interface SPAHudState {
   tick: number;
   roomId: string;
@@ -166,6 +179,7 @@ export interface UseSpacePiratesArenaSocketResult {
   status: SPAConnectionStatus;
   latestStateRef: React.MutableRefObject<SPAServerStateSnapshot | null>;
   consumeLatestSnapshot: () => SPAServerStateSnapshot | null;
+  consumeQueuedSnapshots: () => readonly SPAQueuedSnapshot[];
   hud: SPAHudState;
   latestCommsEvent: SPACommsEventSnapshot | null;
   mySeat: SPASeatSnapshot | null;
@@ -213,8 +227,8 @@ export function useSpacePiratesArenaSocket(
   playerId: number
 ): UseSpacePiratesArenaSocketResult {
   const wsRef = useRef<WebSocket | null>(null);
-  const pendingBufferRef = useRef<ArrayBuffer | null>(null);
-  const pendingImportantRef = useRef<boolean>(false);
+  const pendingQueueRef = useRef<PendingWsFrame[]>([]);
+  const decodedScratchRef = useRef<SPAQueuedSnapshot[]>([]);
   const stateCacheRef = useRef<SPAClientStateCache>(new SPAClientStateCache());
   const pendingDeploySyncUntilMsRef = useRef<number>(0);
   const latestStateRef = useRef<SPAServerStateSnapshot | null>(null);
@@ -351,7 +365,7 @@ export function useSpacePiratesArenaSocket(
     if (ws.bufferedAmount > 8192) return;
     const now = performance.now();
     if (!force && tick === lastAckSentTickRef.current) return;
-    if (!force && now - lastAckSentMsRef.current < 75) return;
+    if (!force && now - lastAckSentMsRef.current < 45) return;
     lastAckSentMsRef.current = now;
     if (tick > 0) {
       lastAckSentTickRef.current = tick;
@@ -359,43 +373,54 @@ export function useSpacePiratesArenaSocket(
     ws.send(encodeSPASyncAck(tick));
   }, []);
 
-  const consumeLatestSnapshot = useCallback((): SPAServerStateSnapshot | null => {
-    lastViewportConsumeMsRef.current = performance.now();
-    const buf = pendingBufferRef.current;
-    if (!buf) return latestStateRef.current;
-    pendingBufferRef.current = null;
-    pendingImportantRef.current = false;
+  const consumeQueuedSnapshots = useCallback((): readonly SPAQueuedSnapshot[] => {
+    const now = performance.now();
+    lastViewportConsumeMsRef.current = now;
+    const out = decodedScratchRef.current;
+    out.length = 0;
 
-    const decoded = decodeSPAServerState(buf, stateCacheRef.current);
-    if (!decoded) return latestStateRef.current;
+    const queue = pendingQueueRef.current;
+    if (queue.length === 0) return out;
 
-    recordWsDecodedTick(decoded.tick);
-    sendSyncAck(decoded.tick, false);
-    latestStateRef.current = decoded;
-    dispatchNewComms(decoded);
+    let lastDecoded: SPAServerStateSnapshot | null = null;
+    for (let i = 0; i < queue.length; i++) {
+      const item = queue[i];
+      const decoded = decodeSPAServerState(item.buffer, stateCacheRef.current);
+      if (!decoded) continue;
+      recordWsDecodedTick(decoded.tick);
+      latestStateRef.current = decoded;
+      dispatchNewComms(decoded);
+      out.push({ snapshot: decoded, receivedAtMs: item.receivedAtMs });
+      lastDecoded = decoded;
+    }
+    queue.length = 0;
+
+    if (!lastDecoded) return out;
+
+    sendSyncAck(lastDecoded.tick, false);
 
     const prev = lastHudSnapshotRef.current;
-    const now = lastViewportConsumeMsRef.current;
     const deployConfirmSync =
-      now <= pendingDeploySyncUntilMsRef.current && seatsTelemetryChanged(prev.seats, decoded.seats);
+      now <= pendingDeploySyncUntilMsRef.current &&
+      seatsTelemetryChanged(prev.seats, lastDecoded.seats);
     if (deployConfirmSync) {
       pendingDeploySyncUntilMsRef.current = 0;
     }
 
     const urgentChange =
       deployConfirmSync ||
-      prev.phase !== decoded.phase ||
-      prev.winnerSeatIndex !== decoded.winnerSeatIndex ||
-      prev.mapId !== decoded.mapId ||
-      prev.skirmishMode !== decoded.skirmishMode ||
-      prev.gameModeKey !== decoded.gameModeKey ||
-      prev.bgmTrack !== decoded.bgmTrack ||
-      prev.readyCountdownSec !== decoded.readyCountdownSec ||
-      prev.hostSeatIndex !== decoded.hostSeatIndex ||
-      prev.roundNumber !== decoded.roundNumber ||
-      (decoded.phase === MatchPhase.Countdown &&
-        Math.ceil(prev.countdownTicks / 60) !== Math.ceil(decoded.countdownTicks / 60)) ||
-      seatsChangedStructurally(prev.seats, decoded.seats);
+      prev.phase !== lastDecoded.phase ||
+      prev.winnerSeatIndex !== lastDecoded.winnerSeatIndex ||
+      prev.mapId !== lastDecoded.mapId ||
+      prev.skirmishMode !== lastDecoded.skirmishMode ||
+      prev.gameModeKey !== lastDecoded.gameModeKey ||
+      prev.bgmTrack !== lastDecoded.bgmTrack ||
+      prev.readyCountdownSec !== lastDecoded.readyCountdownSec ||
+      prev.hostSeatIndex !== lastDecoded.hostSeatIndex ||
+      prev.roundNumber !== lastDecoded.roundNumber ||
+      (lastDecoded.phase === MatchPhase.Countdown &&
+        Math.ceil(prev.countdownTicks / 60) !== Math.ceil(lastDecoded.countdownTicks / 60)) ||
+      seatsChangedStructurally(prev.seats, lastDecoded.seats);
 
     if (urgentChange) {
       if (urgentTimerRef.current === null) {
@@ -410,8 +435,13 @@ export function useSpacePiratesArenaSocket(
       hudDirtyRef.current = true;
     }
 
-    return decoded;
+    return out;
   }, [dispatchNewComms, sendSyncAck, syncHudFromDecoded]);
+
+  const consumeLatestSnapshot = useCallback((): SPAServerStateSnapshot | null => {
+    consumeQueuedSnapshots();
+    return latestStateRef.current;
+  }, [consumeQueuedSnapshots]);
 
   useEffect(() => {
     if (!roomId) {
@@ -427,8 +457,7 @@ export function useSpacePiratesArenaSocket(
     let closedByCleanup = false;
     let everOpened = false;
     let reconnectTimer: number | null = null;
-    pendingBufferRef.current = null;
-    pendingImportantRef.current = false;
+    pendingQueueRef.current.length = 0;
     stateCacheRef.current.reset();
     latestStateRef.current = null;
     seenCommsIdsRef.current.clear();
@@ -488,17 +517,25 @@ export function useSpacePiratesArenaSocket(
           sendSyncAck(0, true);
         }
       }
-      if (pendingBufferRef.current) {
-        const buf = pendingBufferRef.current;
-        pendingBufferRef.current = null;
-        pendingImportantRef.current = false;
-        const decoded = decodeSPAServerState(buf, stateCacheRef.current);
-        if (decoded) {
-          recordWsDecodedTick(decoded.tick);
-          sendSyncAck(decoded.tick, false);
-          latestStateRef.current = decoded;
-          dispatchNewComms(decoded);
-          syncHudFromDecoded(decoded, false);
+      if (pendingQueueRef.current.length > 0) {
+        const queue = pendingQueueRef.current;
+        const lastIdx = queue.length - 1;
+        let lastDecoded: SPAServerStateSnapshot | null = null;
+        for (let i = 0; i <= lastIdx; i++) {
+          const item = queue[i];
+          if (i < lastIdx && !item.isImportant) continue;
+          const decoded = decodeSPAServerState(item.buffer, stateCacheRef.current);
+          if (decoded) {
+            recordWsDecodedTick(decoded.tick);
+            latestStateRef.current = decoded;
+            dispatchNewComms(decoded);
+            lastDecoded = decoded;
+          }
+        }
+        queue.length = 0;
+        if (lastDecoded) {
+          sendSyncAck(lastDecoded.tick, false);
+          syncHudFromDecoded(lastDecoded, false);
           return;
         }
       }
@@ -510,8 +547,7 @@ export function useSpacePiratesArenaSocket(
     const connect = () => {
       if (closedByCleanup) return;
       stateCacheRef.current.reset();
-      pendingBufferRef.current = null;
-      pendingImportantRef.current = false;
+      pendingQueueRef.current.length = 0;
       setStatus('connecting');
       recordWsStatus('connecting', roomId);
 
@@ -549,34 +585,39 @@ export function useSpacePiratesArenaSocket(
           now - lastViewportConsumeMsRef.current <= 250;
 
         if (viewportActive) {
-          // O(1) latest-frame coalescing while ArenaViewport is ticking at 60Hz.
-          // If an unconsumed Full Sync or env-mutation frame would be overwritten, ingest it into
-          // stateCacheRef first so static metadata / floating env spawns are never lost.
-          const prevBuf = pendingBufferRef.current;
-          const overwrittenPrev = prevBuf !== null;
-          if (prevBuf && pendingImportantRef.current) {
-            const ingested = decodeSPAServerState(prevBuf, stateCacheRef.current);
-            if (ingested) {
-              recordWsDecodedTick(ingested.tick);
-              latestStateRef.current = ingested;
-              dispatchNewComms(ingested);
+          // Bounded FIFO queue preserves 2-4 packet WAN TCP bursts for smooth interpolation
+          // and accurate per-packet arrival timestamps; only coalesce oldest frame on genuine backlog.
+          const { isFull, hasEnvMutation } = peekSPAServerStateImportance(event.data);
+          const isImportant = isFull || hasEnvMutation;
+          const queue = pendingQueueRef.current;
+          let coalesced = false;
+          if (queue.length >= MAX_PENDING_WS_FRAMES) {
+            const dropped = queue.shift()!;
+            coalesced = true;
+            if (dropped.isImportant) {
+              const ingested = decodeSPAServerState(dropped.buffer, stateCacheRef.current);
+              if (ingested) {
+                recordWsDecodedTick(ingested.tick);
+                latestStateRef.current = ingested;
+                dispatchNewComms(ingested);
+              }
             }
           }
-          const { isFull, hasEnvMutation } = peekSPAServerStateImportance(event.data);
-          pendingBufferRef.current = event.data;
-          pendingImportantRef.current = isFull || hasEnvMutation;
-          recordWsMessage(event.data.byteLength, overwrittenPrev);
+          queue.push({ buffer: event.data, receivedAtMs: now, isImportant });
+          recordWsMessage(event.data.byteLength, coalesced);
           return;
         }
 
         // In Lobby (viewport unmounted), decode lightweight snapshots immediately
         // so frames don't coalesce behind the 180ms timer, and only trigger React state updates on real diffs.
-        const overwrittenPrev = pendingBufferRef.current !== null;
-        if (pendingBufferRef.current && pendingImportantRef.current) {
-          decodeSPAServerState(pendingBufferRef.current, stateCacheRef.current);
+        const queue = pendingQueueRef.current;
+        const overwrittenPrev = queue.length > 0;
+        for (let i = 0; i < queue.length; i++) {
+          if (queue[i].isImportant) {
+            decodeSPAServerState(queue[i].buffer, stateCacheRef.current);
+          }
         }
-        pendingBufferRef.current = null;
-        pendingImportantRef.current = false;
+        queue.length = 0;
         recordWsMessage(event.data.byteLength, overwrittenPrev);
 
         const decoded = decodeSPAServerState(event.data, stateCacheRef.current);
@@ -653,7 +694,7 @@ export function useSpacePiratesArenaSocket(
         document.removeEventListener('visibilitychange', handleVisibilityChange);
       }
       recordWsStatus('idle', '');
-      pendingBufferRef.current = null;
+      pendingQueueRef.current.length = 0;
       window.clearInterval(hudIntervalId);
       if (urgentTimerRef.current !== null) {
         window.clearTimeout(urgentTimerRef.current);
@@ -848,6 +889,7 @@ export function useSpacePiratesArenaSocket(
     status,
     latestStateRef,
     consumeLatestSnapshot,
+    consumeQueuedSnapshots,
     hud,
     latestCommsEvent,
     mySeat,
