@@ -3817,3 +3817,247 @@ func TestCustomResourceHarvesterCollectionAndFlatBuffersWire(t *testing.T) {
 		t.Fatalf("expected FlatBuffers SPAEnvComponent to encode custom ResourceType=%d", customEnum)
 	}
 }
+
+func TestFlagshipRightOfWayAndSameFactionPeerYielding(t *testing.T) {
+	cfg := testConfig()
+	cfg.Units["flagship"] = models.SPAUnitConfig{
+		UnitClass: "flagship", DisplayName: "Command Flagship", WeightClass: 10, UnitSizePx: 110.0,
+		IsBase: true, UnifiedVitals: true, IsCommandShip: true,
+		AIBehavior: "flagship_hold", ProjType: "laser", CanFire: true,
+		ShieldBase: 10000, HullBase: 14000, Speed: 2.4, TurnRate: 0.25,
+		DamagePerShot: 55, MaxCooldown: 16, ProjectileSpeed: 24, ProjectileRange: 460, OptimalRange: 340,
+		RallyAuraRadius: 320, IsEnabled: true,
+	}
+
+	r := NewArenaRoom("flagship-row-room", "pve", cfg)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.skirmishMode = SpacePiratesArena.SkirmishModeFlagshipBattle
+	r.world.Env.Objects = nil
+	r.seats[0].Kind = SpacePiratesArena.SeatKindHuman
+	r.seats[0].Occupied = true
+	r.seats[0].PlayerID = 77
+	r.seats[0].Username = "Admiral"
+	r.seats[0].Loadout = models.SPAPlayerLoadout{Name: "Admiral"}
+	r.configureAISeatWithCharacterLocked(1, "", 0, 0)
+	r.startMatchLocked()
+
+	// Remove enemy base so friendly units stay parked/hovering in place unless yielding
+	delete(r.units, r.seats[1].BaseUnitID)
+	if r.seats[1].FlagshipUnitID != "" {
+		delete(r.units, r.seats[1].FlagshipUnitID)
+	}
+
+	// Ensure seat 0 has a mobile flagship at (600, 900) flying straight east under manual thrust
+	flag := r.units[r.seats[0].FlagshipUnitID]
+	if flag == nil {
+		flag = r.spawnUnitLocked(0, "flagship", Vec2{X: 600, Y: 900}, 0, 0, false, "", "", 0)
+		r.seats[0].FlagshipUnitID = flag.ID
+		r.seats[0].HasFlagship = true
+		r.seats[0].FlagshipAlive = true
+	}
+	flag.Pos = Vec2{X: 600, Y: 900}
+	flag.Vel = Vec2{X: 2.4, Y: 0}
+	flag.Angle = 0
+
+	// 1. Place a dense wall of heavy friendly ships directly across the Flagship's eastbound flight lane
+	blockers := []*Unit{
+		r.spawnUnitLocked(0, "torpedo_bomber", Vec2{X: 760, Y: 900}, 0, 0, false, "", "skirmish_seek", 0),
+		r.spawnUnitLocked(0, "torpedo_bomber", Vec2{X: 760, Y: 840}, 0, 0, false, "", "skirmish_seek", 0),
+		r.spawnUnitLocked(0, "torpedo_bomber", Vec2{X: 760, Y: 960}, 0, 0, false, "", "skirmish_seek", 0),
+		r.spawnUnitLocked(0, "torpedo_bomber", Vec2{X: 840, Y: 900}, 0, 0, false, "", "skirmish_seek", 0),
+	}
+
+	// Simulate 140 ticks of uninterrupted forward manual thrust; Flagship should glide through unimpeded
+	for step := 0; step < 140; step++ {
+		r.tick++
+		r.seats[0].ManualMoveForward = 1.0
+		r.seats[0].ManualMoveStrafe = 0.0
+		r.seats[0].ManualHasAim = true
+		r.seats[0].ManualAimX = flag.Pos.X + 400
+		r.seats[0].ManualAimY = 900
+		r.seats[0].ManualLastInputTick = r.tick
+
+		prevVx := flag.Vel.X
+		StepAI(r.units, &r.seats, r.world, nil, r.config.Ruleset, r.config.Resources, r.tick, nil)
+		r.resolveSeparationLocked()
+
+		if flag.Vel.X < prevVx-0.15 {
+			t.Fatalf("tick %d: friendly units braked mobile flagship (vx %.3f -> %.3f)", step, prevVx, flag.Vel.X)
+		}
+		for _, b := range blockers {
+			minD := UnitHitboxRadius(flag) + UnitHitboxRadius(b)
+			if d := math.Hypot(b.Pos.X-flag.Pos.X, b.Pos.Y-flag.Pos.Y); d < minD-0.6 {
+				t.Fatalf("tick %d: blocker overlapped flagship (d=%.2f < minD=%.2f)", step, d, minD)
+			}
+		}
+	}
+	// At speed 2.4 over 140 ticks (~336px), Flagship should cleanly clear past X=900
+	if flag.Pos.X < 900.0 {
+		t.Fatalf("expected flagship to fly unimpeded past friendly wall (X>=900), stalled at pos=%+v", flag.Pos)
+	}
+
+	// 2. Hard-contact separation directly on Flagship bow must apply 0% pushback/braking to Flagship
+	flag.Pos = Vec2{X: 1400, Y: 900}
+	flag.Vel = Vec2{X: 2.4, Y: 0}
+	allyOnBow := r.spawnUnitLocked(0, "torpedo_bomber", Vec2{X: 1420, Y: 900}, 0, 0, false, "", "skirmish_seek", 0)
+	allyOnBow.Vel = Vec2{X: -1.5, Y: 0}
+	origFlagPos := flag.Pos
+	origFlagVel := flag.Vel
+	r.resolveSeparationLocked()
+	if flag.Pos != origFlagPos {
+		t.Fatalf("mobile flagship must not be pushed back by own-faction ally: %+v -> %+v", origFlagPos, flag.Pos)
+	}
+	if flag.Vel != origFlagVel {
+		t.Fatalf("mobile flagship velocity must not be braked by own-faction ally: %+v -> %+v", origFlagVel, flag.Vel)
+	}
+	if d := math.Hypot(allyOnBow.Pos.X-flag.Pos.X, allyOnBow.Pos.Y-flag.Pos.Y); d < UnitHitboxRadius(flag)+UnitHitboxRadius(allyOnBow)-0.5 {
+		t.Fatalf("ally on bow still overlaps flagship after separation: d=%.2f", d)
+	}
+
+	// 3. Same-faction peer yielding: faster transiting ship flows past hovering friendly peers without stalling
+	peerA := r.spawnUnitLocked(0, "viper_interceptor", Vec2{X: 1000, Y: 1400}, 0, 0, false, "", "skirmish_seek", 0)
+	peerA.Speed = 3.2
+	peerA.Vel = Vec2{X: 3.2, Y: 0}
+	peerA.Angle = 0
+	parked := r.spawnUnitLocked(0, "torpedo_bomber", Vec2{X: 1070, Y: 1400}, 0, 0, false, "", "skirmish_seek", 0)
+	parked.Vel = Vec2{}
+	origParkedY := parked.Pos.Y
+
+	allPeerTest := []*Unit{peerA, parked}
+	var noBases [MaxSeats]*Unit
+	var noSpawns [MaxSeats]Vec2
+	for tick := 0; tick < 35; tick++ {
+		// Maintain peerA's eastbound cruise intent (matching moveShip RCS blending on both axes)
+		peerA.Vel.X += (3.2 - peerA.Vel.X) * rcsVelocityBlend
+		peerA.Vel.Y += (0.0 - peerA.Vel.Y) * rcsVelocityBlend
+		applyLocalUnitAvoidance(allPeerTest, noBases, noSpawns, r.world)
+		peerA.Pos.X += peerA.Vel.X
+		peerA.Pos.Y += peerA.Vel.Y
+		parked.Pos.X += parked.Vel.X
+		parked.Pos.Y += parked.Vel.Y
+		r.resolveSeparationLocked()
+	}
+	if math.Abs(parked.Pos.Y-origParkedY) < 10.0 {
+		t.Fatalf("expected hovering teammate to step laterally out of faster ally's lane, deltaY=%.2f", math.Abs(parked.Pos.Y-origParkedY))
+	}
+	if peerA.Pos.X < 1090.0 {
+		t.Fatalf("expected faster ally to pass cleanly through hovering teammate without stalling, pos=%+v", peerA.Pos)
+	}
+}
+
+func TestFlagshipAftFlankLaunchBaysAndEgress(t *testing.T) {
+	cfg := testConfig()
+	cfg.Units["flagship"] = models.SPAUnitConfig{
+		UnitClass: "flagship", DisplayName: "Command Flagship", WeightClass: 10, UnitSizePx: 110.0,
+		IsBase: true, UnifiedVitals: true, IsCommandShip: true,
+		AIBehavior: "flagship_hold", ProjType: "laser", CanFire: true,
+		ShieldBase: 10000, HullBase: 14000, Speed: 2.4, TurnRate: 0.25,
+		DamagePerShot: 55, MaxCooldown: 16, ProjectileSpeed: 24, ProjectileRange: 460, OptimalRange: 340,
+		RallyAuraRadius: 320, IsEnabled: true,
+	}
+
+	r := NewArenaRoom("flagship-launch-bays-room", "pve", cfg)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.skirmishMode = SpacePiratesArena.SkirmishModeFlagshipBattle
+	r.world.Env.Objects = nil
+	r.seats[0].Kind = SpacePiratesArena.SeatKindHuman
+	r.seats[0].Occupied = true
+	r.seats[0].PlayerID = 88
+	r.seats[0].Username = "Admiral"
+	r.seats[0].Loadout = models.SPAPlayerLoadout{
+		Name: "LaunchTest",
+		Squads: []models.SPASquadComp{
+			{
+				ID:         1,
+				Name:       "Alpha Wing",
+				Units:      []string{"viper_interceptor", "viper_interceptor", "torpedo_bomber", "viper_interceptor"},
+				LeaderSlot: 0,
+				Formation:  "wedge",
+				Doctrine:   "skirmish_seek",
+			},
+		},
+	}
+	r.configureAISeatWithCharacterLocked(1, "", 0, 0)
+	r.startMatchLocked()
+
+	flag := r.units[r.seats[0].FlagshipUnitID]
+	if flag == nil {
+		t.Fatal("expected seat 0 mobile flagship to spawn")
+	}
+	flag.Pos = Vec2{X: 1400, Y: 900}
+	flag.Angle = 0
+	flag.Vel = Vec2{X: 2.2, Y: 0} // moving east -> aft/flank bays are west/north-west/south-west
+	r.seats[0].ResourceCurrent = 5000
+	r.seats[0].DeployCooldown = 0
+
+	if !r.deploySquadLocked(0, 1) {
+		t.Fatal("expected squad deployment from mobile flagship to succeed")
+	}
+
+	flagR := UnitHitboxRadius(flag)
+	var launched []*Unit
+	for _, u := range r.units {
+		if u.SeatIndex == 0 && !u.IsBase {
+			launched = append(launched, u)
+		}
+	}
+	if len(launched) != 4 {
+		t.Fatalf("expected 4 launched squad units, got %d", len(launched))
+	}
+
+	for _, u := range launched {
+		dx := u.Pos.X - flag.Pos.X
+		dy := u.Pos.Y - flag.Pos.Y
+		dist := math.Hypot(dx, dy)
+		minClear := flagR + UnitHitboxRadius(u) + 38.0
+		if dist < minClear {
+			t.Fatalf("unit %s spawned too close to flagship hull: dist=%.1f < %.1f", u.ID, dist, minClear)
+		}
+		// Must stay outside forward travel bow cone (travelHeading = 0 -> dot <= cos(75deg) ~ 0.26)
+		cosRel := dx / dist
+		if cosRel > 0.26 {
+			t.Fatalf("unit %s spawned inside flagship forward bow cone (pos=%+v, flag=%+v, cos=%.2f)", u.ID, u.Pos, flag.Pos, cosRel)
+		}
+		// Outward launch egress velocity & heading
+		velDot := u.Vel.X*(dx/dist) + u.Vel.Y*(dy/dist)
+		if velDot < u.Speed*0.5 {
+			t.Fatalf("unit %s missing outward launch egress velocity (velDot=%.2f, speed=%.2f)", u.ID, velDot, u.Speed)
+		}
+	}
+	for i := 0; i < len(launched); i++ {
+		for j := i + 1; j < len(launched); j++ {
+			minD := UnitHitboxRadius(launched[i]) + UnitHitboxRadius(launched[j])
+			d := math.Hypot(launched[j].Pos.X-launched[i].Pos.X, launched[j].Pos.Y-launched[i].Pos.Y)
+			if d < minD-0.5 {
+				t.Fatalf("launched units %s and %s overlapped: d=%.2f < minD=%.2f", launched[i].ID, launched[j].ID, d, minD)
+			}
+		}
+	}
+
+	// Wall-backed fallback: back the Flagship against the west arena wall facing east;
+	// aft is out of bounds so launches must spill cleanly to open north/south flanks within bounds.
+	for _, u := range launched {
+		delete(r.units, u.ID)
+	}
+	flag.Pos = Vec2{X: 105, Y: 900}
+	flag.Vel = Vec2{X: 2.0, Y: 0}
+	flag.Angle = 0
+	r.seats[0].DeployCooldown = 0
+	if !r.deploySquadLocked(0, 1) {
+		t.Fatal("expected wall-backed squad deployment to succeed")
+	}
+	for _, u := range r.units {
+		if u.SeatIndex != 0 || u.IsBase {
+			continue
+		}
+		edgePad := math.Max(40.0, UnitHitboxRadius(u)+8.0)
+		if u.Pos.X < edgePad-0.5 || u.Pos.X > r.world.ArenaWidth-edgePad+0.5 || u.Pos.Y < edgePad-0.5 || u.Pos.Y > r.world.ArenaHeight-edgePad+0.5 {
+			t.Fatalf("wall-backed launch spawned out of bounds: pos=%+v", u.Pos)
+		}
+		if d := math.Hypot(u.Pos.X-flag.Pos.X, u.Pos.Y-flag.Pos.Y); d < flagR+UnitHitboxRadius(u) {
+			t.Fatalf("wall-backed launch overlapped flagship: d=%.1f", d)
+		}
+	}
+}

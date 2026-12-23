@@ -1,0 +1,12 @@
+alert
+determined
+dismissive
+furious
+grim
+neutral
+rattled
+shocked
+skeptical
+smirk
+taunt
+triumphant

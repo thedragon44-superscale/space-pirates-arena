@@ -2811,8 +2811,11 @@ func (r *ArenaRoom) deployIndividualUnitLocked(seatIdx int8, unitClass string) b
 	s.ResourceCurrent -= cfg.ResourceCost
 	s.DeployCooldown = r.config.Ruleset.DeployCooldownTicks
 	u := r.spawnUnitLocked(seatIdx, unitClass, r.launchPointForClassLocked(seatIdx, 0, 1, unitClass), 0, 0, false, "", "", 0)
-	if u != nil && len(r.config.PilotCatalog.EnsignDefaultsByLayer) > 0 {
-		HydrateSoloEnsignBrain(u, &r.config.PilotCatalog, 0)
+	if u != nil {
+		r.applyFlagshipLaunchEgressLocked(seatIdx, u)
+		if len(r.config.PilotCatalog.EnsignDefaultsByLayer) > 0 {
+			HydrateSoloEnsignBrain(u, &r.config.PilotCatalog, 0)
+		}
 	}
 	return true
 }
@@ -2869,6 +2872,7 @@ func (r *ArenaRoom) deploySquadLocked(seatIdx int8, squadID int) bool {
 		}
 		spawned := r.spawnUnitLocked(seatIdx, cls, r.launchPointForUnitLocked(seatIdx, i, len(sq.Units), cls, isLeader), runtimeSquadID, 0, isLeader, sq.Formation, sq.Doctrine, offset)
 		if spawned != nil {
+			r.applyFlagshipLaunchEgressLocked(seatIdx, spawned)
 			spawned.DockID = sq.ID
 			spawned.DoctrineTargetRef = targetRef
 			if i < len(sq.PilotIDs) && sq.PilotIDs[i] > 0 {
@@ -2935,11 +2939,13 @@ func (r *ArenaRoom) deployBattalionLocked(seatIdx int8, battalionID int) bool {
 	runtimeBattID := r.nextRuntimeGroupID()
 	idx := 0
 	if bt.CommandUnit != "" {
-		r.spawnUnitLocked(seatIdx, bt.CommandUnit, r.launchPointForClassLocked(seatIdx, idx, shipCount, bt.CommandUnit), 0, runtimeBattID, false, "", doctrine, 0)
+		u := r.spawnUnitLocked(seatIdx, bt.CommandUnit, r.launchPointForClassLocked(seatIdx, idx, shipCount, bt.CommandUnit), 0, runtimeBattID, false, "", doctrine, 0)
+		r.applyFlagshipLaunchEgressLocked(seatIdx, u)
 		idx++
 	}
 	for _, cls := range bt.Units {
-		r.spawnUnitLocked(seatIdx, cls, r.launchPointForClassLocked(seatIdx, idx, shipCount, cls), 0, runtimeBattID, false, "", doctrine, 0)
+		u := r.spawnUnitLocked(seatIdx, cls, r.launchPointForClassLocked(seatIdx, idx, shipCount, cls), 0, runtimeBattID, false, "", doctrine, 0)
+		r.applyFlagshipLaunchEgressLocked(seatIdx, u)
 		idx++
 	}
 	return true
@@ -2959,6 +2965,32 @@ func (r *ArenaRoom) launchPointForClassLocked(seatIdx int8, i, n int, unitClass 
 	return r.launchPointForUnitLocked(seatIdx, i, n, unitClass, false)
 }
 
+// applyFlagshipLaunchEgressLocked orients a ship deployed from a mobile Flagship outward along
+// its aft/flank bay exit vector with initial egress velocity so it peels clear of the hull on tick 1.
+func (r *ArenaRoom) applyFlagshipLaunchEgressLocked(seatIdx int8, u *Unit) {
+	if u == nil || u.IsBase || u.Speed <= 0 || u.ExtendedStats.IsStationaryAfterDeployment {
+		return
+	}
+	anchor := r.PrimaryAnchorLocked(seatIdx)
+	if !isMobileFlagship(anchor) {
+		return
+	}
+	dx := u.Pos.X - anchor.Pos.X
+	dy := u.Pos.Y - anchor.Pos.Y
+	var exitAngle float64
+	if dx*dx+dy*dy > 1e-4 {
+		exitAngle = math.Atan2(dy, dx)
+	} else {
+		exitAngle = normalizeAngle(anchor.Angle + math.Pi)
+	}
+	u.Angle = exitAngle
+	launchSpd := u.Speed * 0.65
+	u.Vel = Vec2{
+		X: math.Cos(exitAngle) * launchSpd,
+		Y: math.Sin(exitAngle) * launchSpd,
+	}
+}
+
 func (r *ArenaRoom) launchPointForUnitLocked(seatIdx int8, i, n int, unitClass string, isLeader bool) Vec2 {
 	tuning := models.NormalizeSPATuningConfig(r.config.Ruleset.Tuning)
 	spawns := r.world.ResolveSeatAnchors(tuning.CornerBaseMargin)
@@ -2966,11 +2998,21 @@ func (r *ArenaRoom) launchPointForUnitLocked(seatIdx int8, i, n int, unitClass s
 	cx, cy := r.world.ArenaWidth*0.5, r.world.ArenaHeight*0.5
 	heading := math.Atan2(cy-base.Y, cx-base.X)
 	baseR := UnitHitboxRadius(&Unit{UnitType: "corner_base", IsBase: true, WeightClass: 10})
+	mobileFlagLaunch := false
+	travelHeading := heading
 	if anchor := r.PrimaryAnchorLocked(seatIdx); anchor != nil {
 		base = anchor.Pos
 		baseR = UnitHitboxRadius(anchor)
-		if anchor.Speed > 0 {
-			heading = anchor.Angle
+		if isMobileFlagship(anchor) {
+			mobileFlagLaunch = true
+			if math.Hypot(anchor.Vel.X, anchor.Vel.Y) > 0.15 {
+				travelHeading = math.Atan2(anchor.Vel.Y, anchor.Vel.X)
+			} else {
+				travelHeading = anchor.Angle
+			}
+			// Launch from aft/flank bays opposite the Flagship's travel direction so deployments
+			// never materialize across the bow and stifle movement.
+			heading = normalizeAngle(travelHeading + math.Pi)
 		} else {
 			heading = math.Atan2(cy-base.Y, cx-base.X)
 		}
@@ -2990,16 +3032,24 @@ func (r *ArenaRoom) launchPointForUnitLocked(seatIdx int8, i, n int, unitClass s
 
 	edgePad := math.Max(40.0, shipR+8.0)
 	baseClearance := math.Max(95.0, baseR+shipR+14.0)
+	radialStep := shipR*2.0 + 10.0
+	if mobileFlagLaunch {
+		baseClearance = math.Max(118.0, baseR+shipR+42.0)
+		radialStep = shipR*2.0 + 14.0
+	}
 	// Angular spacing wide enough that adjacent outer faction rings do not overlap along the launch arc.
 	angStep := math.Max(0.34, (shipR*2.0+8.0)/math.Max(baseClearance, 1.0))
 	if angStep > 0.72 {
 		angStep = 0.72
 	}
-	radialStep := shipR*2.0 + 10.0
 
 	spread := 0.0
 	if n > 1 {
 		spread = (float64(i) - float64(n-1)/2.0) * angStep
+		if mobileFlagLaunch {
+			// Keep primary formation spread within the aft/flank semicircle (±85° of aft).
+			spread = clampFloat(spread, -1.48, 1.48)
+		}
 	}
 	baseRingOffset := float64(i%2) * (shipR + 8.0)
 
@@ -3039,29 +3089,49 @@ func (r *ArenaRoom) launchPointForUnitLocked(seatIdx int8, i, n int, unitClass s
 		return true
 	}
 
-	// Probe primary arc first, then expand outward in concentric rings & alternating angles until clear.
-	for ring := 0; ring < 5; ring++ {
-		dist := baseClearance + baseRingOffset + float64(ring)*radialStep
-		ringAngStep := math.Max(0.24, (shipR*2.0+6.0)/math.Max(dist, 1.0))
-		for step := 0; step <= 8; step++ {
-			if step == 0 {
-				ang := heading + spread
-				px := base.X + math.Cos(ang)*dist
-				py := base.Y + math.Sin(ang)*dist
-				if isSpotClear(px, py) {
-					return Vec2{X: px, Y: py}
+	// Probe helper: when forbidForwardCone is true (primary pass for mobile Flagships), reject
+	// candidate angles inside the Flagship's ±79° forward bow/travel cone so ships always prefer
+	// aft & port/starboard flank bays before ever falling back to forward space.
+	probeConcentric := func(forbidForwardCone bool) (Vec2, bool) {
+		const bowExclusionRad = 1.38 // ~79 degrees on each side of travelHeading
+		for ring := 0; ring < 5; ring++ {
+			dist := baseClearance + baseRingOffset + float64(ring)*radialStep
+			ringAngStep := math.Max(0.24, (shipR*2.0+6.0)/math.Max(dist, 1.0))
+			for step := 0; step <= 10; step++ {
+				if step == 0 {
+					ang := normalizeAngle(heading + spread)
+					if !forbidForwardCone || angleDiffAbs(ang, travelHeading) >= bowExclusionRad {
+						px := base.X + math.Cos(ang)*dist
+						py := base.Y + math.Sin(ang)*dist
+						if isSpotClear(px, py) {
+							return Vec2{X: px, Y: py}, true
+						}
+					}
+					continue
 				}
-				continue
-			}
-			for _, sign := range [2]float64{1.0, -1.0} {
-				ang := heading + spread + sign*float64(step)*ringAngStep
-				px := base.X + math.Cos(ang)*dist
-				py := base.Y + math.Sin(ang)*dist
-				if isSpotClear(px, py) {
-					return Vec2{X: px, Y: py}
+				for _, sign := range [2]float64{1.0, -1.0} {
+					ang := normalizeAngle(heading + spread + sign*float64(step)*ringAngStep)
+					if forbidForwardCone && angleDiffAbs(ang, travelHeading) < bowExclusionRad {
+						continue
+					}
+					px := base.X + math.Cos(ang)*dist
+					py := base.Y + math.Sin(ang)*dist
+					if isSpotClear(px, py) {
+						return Vec2{X: px, Y: py}, true
+					}
 				}
 			}
 		}
+		return Vec2{}, false
+	}
+
+	if mobileFlagLaunch {
+		if pt, ok := probeConcentric(true); ok {
+			return pt
+		}
+	}
+	if pt, ok := probeConcentric(false); ok {
+		return pt
 	}
 
 	// Fallback if launch bay is densely saturated: clamp primary slot and nudge clear of solid rocks.
@@ -3523,7 +3593,7 @@ func (r *ArenaRoom) resolveSeparationLocked() {
 		list = append(list, u)
 		radii = append(radii, UnitHitboxRadius(u))
 		im := 0.0
-		isImmovable := u.ExtendedStats.IsStationaryAfterDeployment || (u.IsBase && u.Speed <= 0)
+		isImmovable := (u.ExtendedStats.IsStationaryAfterDeployment && !isMobileFlagship(u)) || (u.IsBase && u.Speed <= 0)
 		if !isImmovable {
 			w := float64(u.WeightClass)
 			if w < 1.0 {
@@ -3606,24 +3676,69 @@ func (r *ArenaRoom) resolveSeparationLocked() {
 					maxPen = pen
 				}
 
-				// Same-faction right-of-way: returning harvesters displace 90% of overlap onto
-				// mobile non-base, non-returning friendly ships so clusters never pin a harvester.
+				// Same-faction right-of-way hierarchy:
+				//  1. Mobile Flagship: 100% displaced onto own-faction ally (0% pushback/braking on Flagship)
+				//  2. Returning Harvester: 95% displaced onto lower-tier friendly ships
+				//  3. Same-faction peers: faster transiting unit biases displacement onto slower/hovering ally
+				//     and all same-faction mobile overlaps deflect tangentially instead of dead-stopping.
 				effImA, effImB := imA, imB
 				var lateralTarget *Unit
-				var lateralHarv *Unit
+				var lateralMaster *Unit
+				lateralSlideFactor := 0.0
+				sameFactionMobile := false
+				peerSymmetricSlide := false
 				if a.SeatIndex == b.SeatIndex && imA > 0 && imB > 0 {
+					aFlag := isMobileFlagship(a)
+					bFlag := isMobileFlagship(b)
 					aRet := isReturningHarvester(a)
 					bRet := isReturningHarvester(b)
-					if aRet && !bRet && !b.IsBase {
-						effImA = imSum * 0.10
-						effImB = imSum * 0.90
+					if aFlag && !b.IsBase {
+						effImA = 0
+						effImB = imSum
 						lateralTarget = b
-						lateralHarv = a
-					} else if bRet && !aRet && !a.IsBase {
-						effImB = imSum * 0.10
-						effImA = imSum * 0.90
+						lateralMaster = a
+						lateralSlideFactor = 0.60
+						sameFactionMobile = true
+					} else if bFlag && !a.IsBase {
+						effImB = 0
+						effImA = imSum
 						lateralTarget = a
-						lateralHarv = b
+						lateralMaster = b
+						lateralSlideFactor = 0.60
+						sameFactionMobile = true
+					} else if aRet && !bRet && !b.IsBase {
+						effImA = imSum * 0.05
+						effImB = imSum * 0.95
+						lateralTarget = b
+						lateralMaster = a
+						lateralSlideFactor = 0.40
+						sameFactionMobile = true
+					} else if bRet && !aRet && !a.IsBase {
+						effImB = imSum * 0.05
+						effImA = imSum * 0.95
+						lateralTarget = a
+						lateralMaster = b
+						lateralSlideFactor = 0.40
+						sameFactionMobile = true
+					} else if !a.IsBase && !b.IsBase {
+						sameFactionMobile = true
+						spdA := math.Hypot(a.Vel.X, a.Vel.Y)
+						spdB := math.Hypot(b.Vel.X, b.Vel.Y)
+						if spdA > spdB+0.30 {
+							effImA = imSum * 0.22
+							effImB = imSum * 0.78
+							lateralTarget = b
+							lateralMaster = a
+							lateralSlideFactor = 0.34
+						} else if spdB > spdA+0.30 {
+							effImB = imSum * 0.22
+							effImA = imSum * 0.78
+							lateralTarget = a
+							lateralMaster = b
+							lateralSlideFactor = 0.34
+						} else {
+							peerSymmetricSlide = true
+						}
 					}
 				}
 
@@ -3640,31 +3755,108 @@ func (r *ArenaRoom) resolveSeparationLocked() {
 					b.Pos.Y += ny * shift
 					moved[j] = true
 				}
-				if lateralTarget != nil && lateralHarv != nil {
-					hx, hy := math.Cos(lateralHarv.Angle), math.Sin(lateralHarv.Angle)
-					cross := hx*(lateralTarget.Pos.Y-lateralHarv.Pos.Y) - hy*(lateralTarget.Pos.X-lateralHarv.Pos.X)
+				if lateralTarget != nil && lateralMaster != nil && lateralSlideFactor > 0 {
+					mSpd := math.Hypot(lateralMaster.Vel.X, lateralMaster.Vel.Y)
+					var hx, hy float64
+					if mSpd > 0.12 {
+						hx, hy = lateralMaster.Vel.X/mSpd, lateralMaster.Vel.Y/mSpd
+					} else {
+						hx, hy = math.Cos(lateralMaster.Angle), math.Sin(lateralMaster.Angle)
+					}
+					cross := hx*(lateralTarget.Pos.Y-lateralMaster.Pos.Y) - hy*(lateralTarget.Pos.X-lateralMaster.Pos.X)
 					side := 1.0
 					if cross < -1e-3 || (math.Abs(cross) <= 1e-3 && lateralTarget.SeqID%2 == 1) {
 						side = -1.0
 					}
-					slide := pen * 0.35
-					lateralTarget.Pos.X += -hy * side * slide
-					lateralTarget.Pos.Y += hx * side * slide
+					px, py := -hy*side, hx*side
+					if hasWorld {
+						targetRad := radii[j]
+						if lateralTarget == a {
+							targetRad = radii[i]
+						}
+						wallPad := math.Max(34.0, targetRad+10.0)
+						probe := math.Max(48.0, targetRad*1.5)
+						tx := lateralTarget.Pos.X + px*probe
+						ty := lateralTarget.Pos.Y + py*probe
+						if tx < wallPad || tx > r.world.ArenaWidth-wallPad || ty < wallPad || ty > r.world.ArenaHeight-wallPad {
+							ax2 := lateralTarget.Pos.X - px*probe
+							ay2 := lateralTarget.Pos.Y - py*probe
+							if ax2 >= wallPad && ax2 <= r.world.ArenaWidth-wallPad && ay2 >= wallPad && ay2 <= r.world.ArenaHeight-wallPad {
+								px, py = -px, -py
+							}
+						}
+					}
+					slide := pen * lateralSlideFactor
+					lateralTarget.Pos.X += px * slide
+					lateralTarget.Pos.Y += py * slide
+					if lateralTarget == a {
+						moved[i] = true
+					} else {
+						moved[j] = true
+					}
+				} else if peerSymmetricSlide {
+					tx, ty := -ny, nx
+					slide := pen * 0.20
+					a.Pos.X += tx * slide
+					a.Pos.Y += ty * slide
+					b.Pos.X -= tx * slide
+					b.Pos.Y -= ty * slide
+					moved[i] = true
+					moved[j] = true
 				}
 
-				// Cancel closing normal velocity so contacting units slide smoothly without jitter.
+				// Resolve closing normal velocity: hostile/base contacts cancel closing normal velocity;
+				// same-faction mobile pairs deflect closing velocity tangentially to preserve momentum.
 				rvx := b.Vel.X - a.Vel.X
 				rvy := b.Vel.Y - a.Vel.Y
 				vn := rvx*nx + rvy*ny
 				if vn < 0 {
 					imp := -vn / imSum
-					if effImA > 0 {
-						a.Vel.X -= nx * imp * effImA
-						a.Vel.Y -= ny * imp * effImA
-					}
-					if effImB > 0 {
-						b.Vel.X += nx * imp * effImB
-						b.Vel.Y += ny * imp * effImB
+					if sameFactionMobile {
+						tx, ty := -ny, nx
+						if effImA > 0 {
+							origSpd := math.Hypot(a.Vel.X, a.Vel.Y)
+							dv := imp * effImA
+							a.Vel.X -= nx * dv
+							a.Vel.Y -= ny * dv
+							tSign := 1.0
+							if a.Vel.X*tx+a.Vel.Y*ty < -1e-4 {
+								tSign = -1.0
+							}
+							a.Vel.X += tx * tSign * dv * 0.75
+							a.Vel.Y += ty * tSign * dv * 0.75
+							maxSpd := math.Max(origSpd, a.Speed*1.18)
+							if curSpd := math.Hypot(a.Vel.X, a.Vel.Y); curSpd > maxSpd && maxSpd > 0 {
+								a.Vel.X = (a.Vel.X / curSpd) * maxSpd
+								a.Vel.Y = (a.Vel.Y / curSpd) * maxSpd
+							}
+						}
+						if effImB > 0 {
+							origSpd := math.Hypot(b.Vel.X, b.Vel.Y)
+							dv := imp * effImB
+							b.Vel.X += nx * dv
+							b.Vel.Y += ny * dv
+							tSign := -1.0
+							if b.Vel.X*tx+b.Vel.Y*ty > 1e-4 {
+								tSign = 1.0
+							}
+							b.Vel.X += tx * tSign * dv * 0.75
+							b.Vel.Y += ty * tSign * dv * 0.75
+							maxSpd := math.Max(origSpd, b.Speed*1.18)
+							if curSpd := math.Hypot(b.Vel.X, b.Vel.Y); curSpd > maxSpd && maxSpd > 0 {
+								b.Vel.X = (b.Vel.X / curSpd) * maxSpd
+								b.Vel.Y = (b.Vel.Y / curSpd) * maxSpd
+							}
+						}
+					} else {
+						if effImA > 0 {
+							a.Vel.X -= nx * imp * effImA
+							a.Vel.Y -= ny * imp * effImA
+						}
+						if effImB > 0 {
+							b.Vel.X += nx * imp * effImB
+							b.Vel.Y += ny * imp * effImB
+						}
 					}
 				}
 			}
