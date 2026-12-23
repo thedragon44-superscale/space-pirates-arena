@@ -136,6 +136,8 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
     baseResource: number;
     baseUnits: number;
   } | null>(null);
+  const pendingDeployRef = useRef<{ cost: number; units: number } | null>(null);
+  const lastDeployMsRef = useRef<number>(0);
   const pendingDeployTimerRef = useRef<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [bootRetryNonce, setBootRetryNonce] = useState<number>(0);
@@ -453,6 +455,7 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
         window.clearTimeout(pendingDeployTimerRef.current);
         pendingDeployTimerRef.current = null;
       }
+      pendingDeployRef.current = null;
       setPendingDeploy(null);
     }
   }, [pendingDeploy, hud.phase, hud.roundNumber, mySeat]);
@@ -533,6 +536,7 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
 
   const handleDeploySquadWithAudio = useCallback(
     (compId: number) => {
+      lastDeployMsRef.current = performance.now();
       spAudio.unlock();
       spAudio.playDeployUnit(4, 1);
       setRecentDeploySlot(compId);
@@ -550,6 +554,10 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
         if (sq && sq.units.length > 0) {
           const cost = computeSPASquadCost(sq, config.units, config.ruleset.squadCostMultiplier);
           if (cost > 0) {
+            const prevSync = pendingDeployRef.current;
+            pendingDeployRef.current = prevSync
+              ? { cost: prevSync.cost + cost, units: prevSync.units + sq.units.length }
+              : { cost, units: sq.units.length };
             setPendingDeploy((prev) =>
               prev
                 ? {
@@ -569,6 +577,7 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
             }
             pendingDeployTimerRef.current = window.setTimeout(() => {
               pendingDeployTimerRef.current = null;
+              pendingDeployRef.current = null;
               setPendingDeploy(null);
             }, 400);
           }
@@ -669,6 +678,13 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
     ) {
       return;
     }
+    const cooldownTicks = config?.ruleset.deployCooldownTicks ?? 0;
+    if (cooldownTicks > 0 && lastDeployMsRef.current > 0) {
+      const minIntervalMs = (cooldownTicks * 1000) / 60 - 10;
+      if (performance.now() - lastDeployMsRef.current < minIntervalMs) {
+        return;
+      }
+    }
     const sq = activeLoadout.squads.find((s) => s.id === selectedSquadSlot);
     if (!sq || sq.units.length === 0) return;
     const cost = config
@@ -682,8 +698,10 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
     ) {
       return;
     }
-    const resCurrent = liveSeat.resourceCurrent ?? 0;
-    const shipCount = liveSeat.activeUnitCount ?? 0;
+    const pendingCost = pendingDeployRef.current?.cost ?? 0;
+    const pendingUnits = pendingDeployRef.current?.units ?? 0;
+    const resCurrent = Math.max(0, (liveSeat.resourceCurrent ?? 0) - pendingCost);
+    const shipCount = (liveSeat.activeUnitCount ?? 0) + pendingUnits;
     const shipCap =
       latestStateRef.current?.maxActiveUnitsPerSeat || hud.maxActiveUnitsPerSeat || 40;
     if (cost > 0 && resCurrent >= cost && shipCount + sq.units.length <= shipCap) {
@@ -808,14 +826,19 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
     };
   }, [manualFlagshipEnabled, flushFlagshipInput]);
 
-  // Reset active battalion & highlighted squad to Battalion I first populated slot on Lobby / Countdown
+  // Reset active battalion, highlighted squad, and stale flagship aim on Lobby / Countdown / Finished / round change
   useEffect(() => {
-    if (hud.phase === MatchPhase.Lobby || hud.phase === MatchPhase.Countdown) {
-      setActiveBattalion(1);
-      const populated = getPopulatedRowsForBattalion(1);
-      setSelectedSquadRow(populated.length > 0 ? populated[0] : 0);
+    if (hud.phase === MatchPhase.Lobby || hud.phase === MatchPhase.Countdown || hud.phase === MatchPhase.Finished) {
+      flagshipInputRef.current.hasAim = false;
+      flagshipInputRef.current.aimX = 0;
+      flagshipInputRef.current.aimY = 0;
+      if (hud.phase !== MatchPhase.Finished) {
+        setActiveBattalion(1);
+        const populated = getPopulatedRowsForBattalion(1);
+        setSelectedSquadRow(populated.length > 0 ? populated[0] : 0);
+      }
     }
-  }, [hud.phase, hud.roundNumber, getPopulatedRowsForBattalion]);
+  }, [hud.phase, hud.roundNumber, roomId, getPopulatedRowsForBattalion]);
 
   const displayMySeat = useMemo<SPASeatSnapshot | null>(() => {
     if (!mySeat || !pendingDeploy) return mySeat;
@@ -838,6 +861,35 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
       ),
     };
   }, [hud, displayMySeat, pendingDeploy]);
+
+  const selectedSquadPill = useMemo(() => {
+    const sq = activeLoadout?.squads.find((s) => s.id === selectedSquadSlot);
+    if (!sq || sq.units.length === 0) {
+      return { name: '', cost: 0, affordable: false };
+    }
+    const cost = config
+      ? computeSPASquadCost(sq, config.units, config.ruleset.squadCostMultiplier)
+      : 0;
+    const shipCap = hud.maxActiveUnitsPerSeat || 40;
+    const affordable = Boolean(
+      displayMySeat &&
+        !displayMySeat.eliminated &&
+        displayMySeat.baseAlive &&
+        !(hud.phase === MatchPhase.Active && deployLocksOnFlagshipLoss && !displayMySeat.flagshipAlive) &&
+        cost > 0 &&
+        displayMySeat.resourceCurrent >= cost &&
+        displayMySeat.activeUnitCount + sq.units.length <= shipCap
+    );
+    return { name: sq.name || `Squad ${sq.id}`, cost, affordable };
+  }, [
+    activeLoadout,
+    selectedSquadSlot,
+    config,
+    displayMySeat,
+    hud.maxActiveUnitsPerSeat,
+    hud.phase,
+    deployLocksOnFlagshipLoss,
+  ]);
 
   const handleSelectLoadoutSlot = useCallback(
     (slot: number) => {
@@ -1139,6 +1191,9 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
             manualControlEnabled={manualFlagshipEnabled}
             onFlagshipAimChange={handleFlagshipAimChange}
             selectedSquadSlot={selectedSquadSlot}
+            selectedSquadName={selectedSquadPill.name}
+            selectedSquadCost={selectedSquadPill.cost}
+            selectedSquadAffordable={selectedSquadPill.affordable}
             activeBattalion={activeBattalion}
             deployControlsEnabled={deployControlsEnabled}
             onScrollSquad={handleScrollSquad}
@@ -1709,6 +1764,8 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
               hud={displayHud}
               mySeat={displayMySeat}
               latestStateRef={latestStateRef}
+              pendingDeployRef={pendingDeployRef}
+              lastDeployMsRef={lastDeployMsRef}
               config={config}
               activeLoadout={activeLoadout}
               activeBattalion={activeBattalion}

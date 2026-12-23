@@ -21,9 +21,7 @@ import {
   peekSPAServerStateImportance,
   encodeSPACloseRoom,
   encodeSPAConfigureSeat,
-  encodeSPADeployBattalion,
   encodeSPADeploySquad,
-  encodeSPADeployUnit,
   encodeSPAJoinSeat,
   encodeSPALeaveSeat,
   encodeSPARematch,
@@ -216,9 +214,7 @@ export interface UseSpacePiratesArenaSocketResult {
   startMatch: () => void;
   resetMatch: () => void;
   rematch: () => void;
-  deployUnit: (unitType: string) => void;
   deploySquad: (compId: number) => void;
-  deployBattalion: (compId: number) => void;
 }
 
 export function useSpacePiratesArenaSocket(
@@ -409,6 +405,7 @@ export function useSpacePiratesArenaSocket(
 
     const urgentChange =
       deployConfirmSync ||
+      prev.roomId !== (lastDecoded.roomId || roomIdRef.current) ||
       prev.phase !== lastDecoded.phase ||
       prev.winnerSeatIndex !== lastDecoded.winnerSeatIndex ||
       prev.mapId !== lastDecoded.mapId ||
@@ -417,7 +414,10 @@ export function useSpacePiratesArenaSocket(
       prev.bgmTrack !== lastDecoded.bgmTrack ||
       prev.readyCountdownSec !== lastDecoded.readyCountdownSec ||
       prev.hostSeatIndex !== lastDecoded.hostSeatIndex ||
+      prev.hostPlayerId !== lastDecoded.hostPlayerId ||
+      prev.roomOpen !== lastDecoded.roomOpen ||
       prev.roundNumber !== lastDecoded.roundNumber ||
+      prev.campaignMissionId !== lastDecoded.campaignMissionId ||
       (lastDecoded.phase === MatchPhase.Countdown &&
         Math.ceil(prev.countdownTicks / 60) !== Math.ceil(lastDecoded.countdownTicks / 60)) ||
       seatsChangedStructurally(prev.seats, lastDecoded.seats);
@@ -548,6 +548,8 @@ export function useSpacePiratesArenaSocket(
       if (closedByCleanup) return;
       stateCacheRef.current.reset();
       pendingQueueRef.current.length = 0;
+      lastAckSentTickRef.current = -1;
+      lastAckSentMsRef.current = 0;
       setStatus('connecting');
       recordWsStatus('connecting', roomId);
 
@@ -844,24 +846,10 @@ export function useSpacePiratesArenaSocket(
     sendBinary(encodeSPARematch());
   }, [sendBinary]);
 
-  const deployUnit = useCallback(
-    (unitType: string) => {
-      sendBinary(encodeSPADeployUnit(unitType));
-    },
-    [sendBinary]
-  );
-
   const deploySquad = useCallback(
     (compId: number) => {
       pendingDeploySyncUntilMsRef.current = performance.now() + 450;
       sendBinary(encodeSPADeploySquad(compId));
-    },
-    [sendBinary]
-  );
-
-  const deployBattalion = useCallback(
-    (compId: number) => {
-      sendBinary(encodeSPADeployBattalion(compId));
     },
     [sendBinary]
   );
@@ -912,8 +900,6 @@ export function useSpacePiratesArenaSocket(
     startMatch,
     resetMatch,
     rematch,
-    deployUnit,
     deploySquad,
-    deployBattalion,
   };
 }

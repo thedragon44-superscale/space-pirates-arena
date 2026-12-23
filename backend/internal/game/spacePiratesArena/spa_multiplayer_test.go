@@ -12,6 +12,7 @@ import (
 	"space-pirates-arena-server/internal/auth"
 	"space-pirates-arena-server/internal/db"
 	SpacePiratesArena "space-pirates-arena-server/internal/generated/SpacePiratesArena"
+	"space-pirates-arena-server/internal/models"
 
 	flatbuffers "github.com/google/flatbuffers/go"
 	"github.com/gorilla/websocket"
@@ -226,13 +227,17 @@ func TestPvPMultiplayerEndToEndAndHostDisconnectClosesRoom(t *testing.T) {
 		return s0.Occupied() && s0.PlayerId() == 201 && s1.Occupied() && s1.PlayerId() == 202 && st.HostPlayerId() == 201 && st.RoomOpen()
 	})
 
-	// 6. Same guest account cannot take a second seat from another socket
+	// 6. Same guest account dialing from a second socket seamlessly replaces the old session
+	// (preventing ghost input drops / delayed auto-forfeits on reconnect) and still cannot take a second seat.
 	dupGuestWS, _, err := dialArenaWS(fmt.Sprintf("%s?roomId=%s&mode=pvp&token=%s", wsBase, roomID, guestTok))
 	if err != nil {
 		t.Fatalf("dup guest dial failed: %v", err)
 	}
 	defer dupGuestWS.Close()
-	_ = dupGuestWS.WriteMessage(websocket.BinaryMessage, encodeTestAction(func(b *flatbuffers.Builder) {
+	drainForCloseCode(t, guestWS, 2*time.Second, WSCloseCodeSessionReplaced)
+	guestWS = dupGuestWS
+
+	_ = guestWS.WriteMessage(websocket.BinaryMessage, encodeTestAction(func(b *flatbuffers.Builder) {
 		SpacePiratesArena.SPAClientActionAddAction(b, SpacePiratesArena.ClientActionTypeJoinSeat)
 		SpacePiratesArena.SPAClientActionAddSeatIndex(b, 2)
 		SpacePiratesArena.SPAClientActionAddLoadoutSlot(b, 0)
@@ -243,8 +248,11 @@ func TestPvPMultiplayerEndToEndAndHostDisconnectClosesRoom(t *testing.T) {
 		room.mu.Unlock()
 		t.Fatal("duplicate account must not occupy a second seat")
 	}
+	if !room.seats[1].Occupied || room.seats[1].PlayerID != 202 || room.seatConn[1] == nil {
+		room.mu.Unlock()
+		t.Fatal("expected replaced guest session to retain seat 1 ownership")
+	}
 	room.mu.Unlock()
-	_ = dupGuestWS.Close()
 
 	// 7. Guest cannot lock the room; host can lock & reopen it
 	_ = guestWS.WriteMessage(websocket.BinaryMessage, encodeTestAction(func(b *flatbuffers.Builder) {
@@ -298,7 +306,7 @@ func TestPvPMultiplayerEndToEndAndHostDisconnectClosesRoom(t *testing.T) {
 		SpacePiratesArena.SPAClientActionAddSeatIndex(b, 0)
 		SpacePiratesArena.SPAClientActionAddLoadoutSlot(b, 0)
 	}))
-	readUntilState(t, hostWS, 2*time.Second, "host reseated", func(st *SpacePiratesArena.SPAServerState) bool {
+	readUntilState(t, guestWS, 2*time.Second, "host reseated", func(st *SpacePiratesArena.SPAServerState) bool {
 		return st.SnapshotKind() == SpacePiratesArena.SnapshotKindFull && st.HostSeatIndex() == 0
 	})
 
@@ -593,5 +601,186 @@ func TestPvEHostTransientDisconnectSurvivesGraceAndRebinds(t *testing.T) {
 	room.reapIfStillEmpty()
 	if GetRoom(roomID) != nil {
 		t.Fatal("expected PvE room to be reaped after grace window expires")
+	}
+}
+
+func TestCampaignRoomAutoStartAndReconnectGrace(t *testing.T) {
+	installTestSPACache(t)
+
+	srv := httptest.NewServer(http.HandlerFunc(HandleArenaWS))
+	defer srv.Close()
+	wsBase := "ws" + strings.TrimPrefix(srv.URL, "http")
+
+	tok, err := auth.SignToken(701, "CampaignPilot", "player")
+	if err != nil {
+		t.Fatalf("sign token: %v", err)
+	}
+
+	roomID := "cmp-autostart-test"
+	mission := models.CampaignMission{
+		ID:           1,
+		CampaignID:   1,
+		MissionOrder: 1,
+		Title:        "Test Mission",
+	}
+	room := CreateCampaignRoom(roomID, 701, mission, nil)
+	t.Cleanup(func() {
+		if r := GetRoom(roomID); r != nil {
+			r.closeRoom("test_cleanup", WSCloseCodeRoomClosed)
+		}
+	})
+
+	room.mu.Lock()
+	if room.hostPlayerID != 701 {
+		room.mu.Unlock()
+		t.Fatalf("expected CreateCampaignRoom to set hostPlayerID=701, got %d", room.hostPlayerID)
+	}
+	room.mu.Unlock()
+
+	ws1, _, err := dialArenaWS(fmt.Sprintf("%s?roomId=%s&mode=pve&token=%s", wsBase, roomID, tok))
+	if err != nil {
+		t.Fatalf("campaign dial failed: %v", err)
+	}
+
+	// Join Seat 0, mark Ready, and StartMatch (mirroring CampaignModeView flow).
+	_ = ws1.WriteMessage(websocket.BinaryMessage, encodeTestAction(func(b *flatbuffers.Builder) {
+		SpacePiratesArena.SPAClientActionAddAction(b, SpacePiratesArena.ClientActionTypeJoinSeat)
+		SpacePiratesArena.SPAClientActionAddSeatIndex(b, 0)
+		SpacePiratesArena.SPAClientActionAddLoadoutSlot(b, 1)
+	}))
+	_ = ws1.WriteMessage(websocket.BinaryMessage, encodeTestAction(func(b *flatbuffers.Builder) {
+		SpacePiratesArena.SPAClientActionAddAction(b, SpacePiratesArena.ClientActionTypeSetReady)
+		SpacePiratesArena.SPAClientActionAddReady(b, true)
+	}))
+	_ = ws1.WriteMessage(websocket.BinaryMessage, encodeTestAction(func(b *flatbuffers.Builder) {
+		SpacePiratesArena.SPAClientActionAddAction(b, SpacePiratesArena.ClientActionTypeStartMatch)
+	}))
+
+	waitForCondition(t, 2*time.Second, "campaign match enters Countdown/Active", func() bool {
+		room.mu.Lock()
+		defer room.mu.Unlock()
+		return room.phase == SpacePiratesArena.MatchPhaseCountdown || room.phase == SpacePiratesArena.MatchPhaseActive
+	})
+
+	// Transient WS drop must retain campaign room & seat during PvE grace window and rebind on reconnect.
+	_ = ws1.Close()
+	waitForCondition(t, 2*time.Second, "campaign room retained during grace", func() bool {
+		room.mu.Lock()
+		defer room.mu.Unlock()
+		return len(room.clients) == 0 && !room.stopped && room.seats[0].Occupied && !room.seats[0].Eliminated
+	})
+
+	ws2, _, err := dialArenaWS(fmt.Sprintf("%s?roomId=%s&mode=pve&token=%s", wsBase, roomID, tok))
+	if err != nil {
+		t.Fatalf("campaign reconnect failed: %v", err)
+	}
+	defer ws2.Close()
+	waitForCondition(t, 2*time.Second, "campaign seat rebound after reconnect", func() bool {
+		room.mu.Lock()
+		defer room.mu.Unlock()
+		return room.hostClient != nil && room.seatConn[0] == room.hostClient && !room.seats[0].Eliminated
+	})
+}
+
+func TestPrivatePvEAndCampaignWSAccessControl(t *testing.T) {
+	installTestSPACache(t)
+
+	srv := httptest.NewServer(http.HandlerFunc(HandleArenaWS))
+	defer srv.Close()
+	wsBase := "ws" + strings.TrimPrefix(srv.URL, "http")
+
+	ownerTok, _ := auth.SignToken(801, "OwnerPilot", "player")
+	intruderTok, _ := auth.SignToken(802, "IntruderPilot", "player")
+
+	pveID := "pve-private-acl"
+	CreateRoomForHost(pveID, "pve", 801, "OwnerPilot")
+	t.Cleanup(func() {
+		if r := GetRoom(pveID); r != nil {
+			r.closeRoom("test_cleanup", WSCloseCodeRoomClosed)
+		}
+	})
+
+	// Non-owner must be rejected with 403 on private PvE room.
+	if c, resp, err := dialArenaWS(fmt.Sprintf("%s?roomId=%s&mode=pve&token=%s", wsBase, pveID, intruderTok)); err == nil {
+		_ = c.Close()
+		t.Fatal("expected intruder dial to private PvE room to fail")
+	} else if resp == nil || resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected 403 for intruder on private PvE room, got resp=%v err=%v", resp, err)
+	}
+
+	// Owner connects cleanly.
+	ownerWS, _, err := dialArenaWS(fmt.Sprintf("%s?roomId=%s&mode=pve&token=%s", wsBase, pveID, ownerTok))
+	if err != nil {
+		t.Fatalf("expected owner dial to succeed, got %v", err)
+	}
+	_ = ownerWS.Close()
+
+	// Non-owner must also be rejected with 403 on Campaign room.
+	cmpID := "cmp-private-acl"
+	CreateCampaignRoom(cmpID, 801, models.CampaignMission{ID: 1, CampaignID: 1, MissionOrder: 1, Title: "ACL"}, nil)
+	t.Cleanup(func() {
+		if r := GetRoom(cmpID); r != nil {
+			r.closeRoom("test_cleanup", WSCloseCodeRoomClosed)
+		}
+	})
+	if c, resp, err := dialArenaWS(fmt.Sprintf("%s?roomId=%s&mode=pve&token=%s", wsBase, cmpID, intruderTok)); err == nil {
+		_ = c.Close()
+		t.Fatal("expected intruder dial to Campaign room to fail")
+	} else if resp == nil || resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected 403 for intruder on Campaign room, got resp=%v err=%v", resp, err)
+	}
+}
+
+func TestSelectLoadoutDefaultSlotAndAdmiralActiveCountParity(t *testing.T) {
+	cfg := testConfig()
+	r := NewArenaRoom("loadout-admiral-parity", "pve", cfg)
+	client := &arenaClient{authPlayerID: 901, authUsername: "Captain"}
+
+	// Join Seat 0 with a custom loadout, then switch to an unsaved slot (slot 2 -> StarterDefaultLoadout).
+	r.mu.Lock()
+	r.clients[client] = true
+	customLoadout := models.SPAPlayerLoadout{
+		SlotIndex: 1,
+		Name:      "Custom Strike",
+		Squads:    []models.SPASquadComp{{ID: 1, Name: "Custom Sq", Units: []string{"viper_interceptor"}}},
+	}
+	r.handleJoinSeatLocked(client, 0, 1, customLoadout)
+	r.seats[0].IsReady = true
+	r.mu.Unlock()
+
+	r.handleAction(client, DecodedClientAction{
+		Action:      SpacePiratesArena.ClientActionTypeSelectLoadout,
+		LoadoutSlot: 2,
+	})
+
+	r.mu.Lock()
+	if r.seats[0].LoadoutSlot != 2 {
+		r.mu.Unlock()
+		t.Fatalf("expected SelectLoadout to switch to slot 2 (StarterDefault), got slot %d (%q)", r.seats[0].LoadoutSlot, r.seats[0].Loadout.Name)
+	}
+	if r.seats[0].IsReady {
+		r.mu.Unlock()
+		t.Fatal("expected SelectLoadout slot change in Lobby to reset IsReady")
+	}
+
+	// Verify Admiral auxiliary (OwnerAdmiralPilotID > 0) is excluded from both Full and Delta activeUnitCount.
+	r.units["u1"] = &Unit{ID: "u1", SeqID: 1, UnitType: "viper_interceptor", SeatIndex: 0}
+	r.units["u2"] = &Unit{ID: "u2", SeqID: 2, UnitType: "battalion_command_ship", SeatIndex: 0, OwnerAdmiralPilotID: 42}
+	fullBytes := r.encodeLocked()
+	deltaBytes := r.encodeDeltaLocked(nil, nil)
+	r.mu.Unlock()
+
+	fullSt := SpacePiratesArena.GetRootAsSPAServerState(fullBytes, 0)
+	var fullSeat SpacePiratesArena.SPASeatState
+	fullSt.Seats(&fullSeat, 0)
+	if fullSeat.ActiveUnitCount() != 1 {
+		t.Fatalf("expected full snapshot ActiveUnitCount=1 (excluding Admiral auxiliary), got %d", fullSeat.ActiveUnitCount())
+	}
+
+	deltaSt := SpacePiratesArena.GetRootAsSPAServerState(deltaBytes, 0)
+	var deltaSeat SpacePiratesArena.SPACompactSeat
+	deltaSt.CompactSeats(&deltaSeat, 0)
+	if deltaSeat.ActiveUnitCount() != 1 {
+		t.Fatalf("expected delta snapshot ActiveUnitCount=1 (excluding Admiral auxiliary), got %d", deltaSeat.ActiveUnitCount())
 	}
 }

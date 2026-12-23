@@ -167,6 +167,10 @@ export class ServerClockJitterTracker {
     return this.lastSnapshotTs;
   }
 
+  public getObservedBroadcastGapMs(): number {
+    return this.ewmaGapMs;
+  }
+
   public getEffectiveRenderDelayMs(
     baseDelayMs: number,
     renderNowMs: number,
@@ -328,14 +332,15 @@ function lerpAngle(a: number, b: number, t: number): number {
 
 /**
  * Low-latency jitter-buffered interpolation for a single unit (typically the piloted ship).
- * Using a tight ~20ms delay absorbs Wi-Fi arrival phase drift between 60Hz server ticks
- * and 60Hz requestAnimationFrame without velocity extrapolation overshoot.
+ * Matches the observed broadcast interval so 20-30Hz snapshots bracket cleanly without freezing,
+ * and applies tight bounded velocity/angular dead-reckoning (<=28ms) if a packet arrives slightly late.
  */
 export function getInterpolatedUnitById<T extends InterpolatableUnit>(
   serverHistory: InterpolationSnapshot<T>[],
   unitId: string,
   renderTime: number,
-  delayMs = 20
+  delayMs = 38,
+  maxExtrapMs = 28
 ): { x: number; y: number; angle: number } | null {
   const len = serverHistory.length;
   if (len === 0) return null;
@@ -357,7 +362,33 @@ export function getInterpolatedUnitById<T extends InterpolatableUnit>(
   const last = serverHistory[len - 1];
   if (targetTime >= last.timestamp) {
     const u = findUnit(last);
-    return u ? { x: u.pos.x, y: u.pos.y, angle: u.angle } : null;
+    if (!u) return null;
+    const overshootMs = Math.min(maxExtrapMs, targetTime - last.timestamp);
+    if (overshootMs <= 0.5) {
+      return { x: u.pos.x, y: u.pos.y, angle: u.angle };
+    }
+    const extrapTicks = overshootMs * 0.06;
+    const vx = u.vel?.x || 0;
+    const vy = u.vel?.y || 0;
+    let angle = u.angle;
+    const prevSnap = serverHistory[len - 2];
+    const dtMs = last.timestamp - prevSnap.timestamp;
+    if (dtMs > 4 && dtMs < 150) {
+      const uPrev = findUnit(prevSnap);
+      if (uPrev) {
+        const twoPi = Math.PI * 2;
+        let angDiff = (u.angle - uPrev.angle) % twoPi;
+        if (angDiff > Math.PI) angDiff -= twoPi;
+        if (angDiff < -Math.PI) angDiff += twoPi;
+        const angStep = Math.max(-0.12, Math.min(0.12, (angDiff / dtMs) * overshootMs));
+        angle = u.angle + angStep;
+      }
+    }
+    return {
+      x: u.pos.x + vx * extrapTicks,
+      y: u.pos.y + vy * extrapTicks,
+      angle,
+    };
   }
 
   const first = serverHistory[0];

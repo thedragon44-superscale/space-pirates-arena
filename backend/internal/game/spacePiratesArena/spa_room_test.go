@@ -1078,6 +1078,42 @@ func TestHumanFlagshipManualControl(t *testing.T) {
 		!decoded.ManualFire || !decoded.HasAim {
 		t.Fatalf("unexpected decoded SetFlagshipInput: %+v", decoded)
 	}
+
+	// 8. Aiming into off-arena margin preserves exact heading angle (no 0..ArenaWidth wall distortion)
+	r.mu.Lock()
+	flag0.Pos = Vec2{X: 100, Y: 900}
+	flag0.Angle = math.Pi
+	flag0.Vel = Vec2{}
+	r.mu.Unlock()
+	r.handleAction(human, DecodedClientAction{
+		Action:      SpacePiratesArena.ClientActionTypeSetFlagshipInput,
+		MoveForward: 0,
+		MoveStrafe:  0,
+		AimX:        -200,
+		AimY:        1100,
+		HasAim:      true,
+	})
+	r.mu.Lock()
+	if r.seats[0].ManualAimX != -200 || r.seats[0].ManualAimY != 1100 {
+		r.mu.Unlock()
+		t.Fatalf("expected off-arena aim (-200, 1100) preserved, got (%.1f, %.1f)", r.seats[0].ManualAimX, r.seats[0].ManualAimY)
+	}
+
+	// 9. Pushing against left arena wall cancels outward wall-normal velocity cleanly
+	edgePad := math.Max(28.0, UnitHitboxRadius(flag0)+4.0)
+	flag0.Pos = Vec2{X: edgePad, Y: 900}
+	flag0.Angle = math.Pi
+	flag0.Vel = Vec2{X: -4.0, Y: 0}
+	r.seats[0].ManualMoveForward = 1
+	r.seats[0].ManualMoveStrafe = 0
+	r.seats[0].ManualHasAim = false
+	r.seats[0].ManualLastInputTick = r.tick
+	stepFlagshipManual(flag0, &r.seats[0], r.world, models.NormalizeSPATuningConfig(r.config.Ruleset.Tuning), r.tick)
+	if flag0.Vel.X != 0 {
+		r.mu.Unlock()
+		t.Fatalf("expected outward wall-normal velocity Vel.X=0 at left boundary, got %.3f", flag0.Vel.X)
+	}
+	r.mu.Unlock()
 }
 
 func TestAICommanderFlagshipNavTelemetryTriggers(t *testing.T) {

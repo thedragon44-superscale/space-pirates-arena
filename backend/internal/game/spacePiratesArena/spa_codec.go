@@ -408,7 +408,9 @@ func (c *Codec) encodeDeltaState(snap ServerStateSnapshot) []byte {
 					baseHull[u.SeatIndex] = float32(u.UnifiedHull)
 				}
 			} else {
-				activeCounts[u.SeatIndex]++
+				if u.OwnerAdmiralPilotID <= 0 {
+					activeCounts[u.SeatIndex]++
+				}
 				if u.IsHarvester {
 					harvesterCounts[u.SeatIndex]++
 					inTransitCargo[u.SeatIndex] += u.CargoHeld
@@ -709,7 +711,9 @@ func (c *Codec) encodeFullState(snap ServerStateSnapshot) []byte {
 					baseHullMax[u.SeatIndex] = float32(u.HullBase)
 				}
 			} else {
-				activeCounts[u.SeatIndex]++
+				if u.OwnerAdmiralPilotID <= 0 {
+					activeCounts[u.SeatIndex]++
+				}
 				if u.IsHarvester {
 					harvesterCounts[u.SeatIndex]++
 					inTransitCargo[u.SeatIndex] += u.CargoHeld

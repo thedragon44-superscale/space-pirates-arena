@@ -349,11 +349,18 @@ func HandleArenaWS(w http.ResponseWriter, req *http.Request) {
 	}
 	room.mu.Lock()
 	stopped := room.stopped
+	privateDenied := room.matchMode == "pve" &&
+		((room.hostPlayerID > 0 && claims.PlayerID != room.hostPlayerID) ||
+			(room.campaignPlayerID > 0 && claims.PlayerID != room.campaignPlayerID))
 	waitingForHost := room.matchMode == "pvp" && room.hostPlayerID > 0 && room.hostClient == nil && claims.PlayerID != room.hostPlayerID
 	lockedOut := room.matchMode == "pvp" && !room.roomOpen && claims.PlayerID != room.hostPlayerID
 	room.mu.Unlock()
 	if stopped {
 		http.Error(w, "Room not found or already closed", http.StatusNotFound)
+		return
+	}
+	if privateDenied {
+		http.Error(w, "Forbidden: private room belongs to another player", http.StatusForbidden)
 		return
 	}
 	if waitingForHost {
@@ -1215,12 +1222,21 @@ func (r *ArenaRoom) HandleWSWithAuth(w http.ResponseWriter, req *http.Request, a
 		notify:       make(chan struct{}, 1),
 	}
 
-	var replacedHost *arenaClient
+	var replacedClients []*arenaClient
 	r.mu.Lock()
 	if r.stopped {
 		r.mu.Unlock()
 		_ = conn.SetWriteDeadline(time.Now().Add(time.Second))
 		_ = conn.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(WSCloseCodeRoomClosed, "room_closed"))
+		_ = conn.Close()
+		return
+	}
+	if r.matchMode == "pve" &&
+		((r.hostPlayerID > 0 && authPlayerID != r.hostPlayerID) ||
+			(r.campaignPlayerID > 0 && authPlayerID != r.campaignPlayerID)) {
+		r.mu.Unlock()
+		_ = conn.SetWriteDeadline(time.Now().Add(time.Second))
+		_ = conn.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(WSCloseCodeRoomLocked, "room_locked"))
 		_ = conn.Close()
 		return
 	}
@@ -1235,18 +1251,45 @@ func (r *ArenaRoom) HandleWSWithAuth(w http.ResponseWriter, req *http.Request, a
 		_ = conn.Close()
 		return
 	}
-	if r.hostPlayerID > 0 && authPlayerID == r.hostPlayerID {
-		if r.hostClient != nil && r.hostClient != client {
-			replacedHost = r.hostClient
-			for i := 0; i < MaxSeats; i++ {
-				if r.seatConn[i] == replacedHost {
-					r.seatConn[i] = client
+	// Replace any existing live/half-open connection for the same authenticated player (host or guest)
+	// so reconnects and second tabs seamlessly transfer seat ownership without ghost input blackholes
+	// or delayed auto-forfeits when the stale socket eventually times out.
+	if authPlayerID > 0 {
+		for existing := range r.clients {
+			if existing != client && existing.authPlayerID == authPlayerID {
+				replacedClients = append(replacedClients, existing)
+				delete(r.clients, existing)
+				for i := 0; i < MaxSeats; i++ {
+					if r.seatConn[i] == existing {
+						r.seatConn[i] = client
+					}
+				}
+				if r.hostClient == existing {
+					r.hostClient = client
 				}
 			}
-		} else if r.hostClient == nil {
-			// Rebind any retained seat belonging to a reconnecting PvE host within the grace window.
+		}
+		// Rebind any retained seat belonging to a reconnecting player within the grace window.
+		for i := 0; i < MaxSeats; i++ {
+			if r.seats[i].Occupied && r.seats[i].Kind == SpacePiratesArena.SeatKindHuman && r.seats[i].PlayerID == authPlayerID && r.seatConn[i] == nil {
+				r.seatConn[i] = client
+			}
+		}
+	}
+	if r.hostPlayerID > 0 && authPlayerID == r.hostPlayerID {
+		if r.hostClient != nil && r.hostClient != client {
+			alreadyListed := false
+			for _, rc := range replacedClients {
+				if rc == r.hostClient {
+					alreadyListed = true
+					break
+				}
+			}
+			if !alreadyListed {
+				replacedClients = append(replacedClients, r.hostClient)
+			}
 			for i := 0; i < MaxSeats; i++ {
-				if r.seats[i].Occupied && r.seats[i].Kind == SpacePiratesArena.SeatKindHuman && r.seats[i].PlayerID == authPlayerID {
+				if r.seatConn[i] == r.hostClient {
 					r.seatConn[i] = client
 				}
 			}
@@ -1261,15 +1304,15 @@ func (r *ArenaRoom) HandleWSWithAuth(w http.ResponseWriter, req *http.Request, a
 	r.emptyTicks = 0
 	r.stateDirty = true
 	r.mu.Unlock()
-	if replacedHost != nil {
-		replacedHost.closeWithReason(WSCloseCodeSessionReplaced, "replaced_by_new_session")
+	for _, oldClient := range replacedClients {
+		oldClient.closeWithReason(WSCloseCodeSessionReplaced, "replaced_by_new_session")
 	}
 	go client.writePump()
 
 	defer func() {
 		roomsMu.Lock()
 		r.mu.Lock()
-		if r.stopped {
+		if r.stopped || !r.clients[client] {
 			r.mu.Unlock()
 			roomsMu.Unlock()
 			client.closeSend()
@@ -1358,15 +1401,19 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 		if client.authPlayerID <= 0 {
 			return
 		}
-		loadout := r.resolvePlayerLoadout(client.authPlayerID, act.LoadoutSlot)
+		r.mu.Lock()
+		cfgSnap := r.config
+		r.mu.Unlock()
+		loadout, _, _ := r.resolvePlayerLoadoutForConfig(client.authPlayerID, act.LoadoutSlot, cfgSnap)
 		// Warm player's cosmetic entitlements & loadouts off-tick so 60Hz snapshots stay zero-SQL
 		_, _ = db.WarmPlayerCosmeticsCache(client.authPlayerID)
 		r.mu.Lock()
-		r.handleJoinSeatLocked(client, act.SeatIndex, act.LoadoutSlot, loadout)
-		if r.phase == SpacePiratesArena.MatchPhaseLobby {
-			r.resetLobbyReadyLocked()
+		if r.handleJoinSeatLocked(client, act.SeatIndex, act.LoadoutSlot, loadout) {
+			if r.phase == SpacePiratesArena.MatchPhaseLobby {
+				r.resetLobbyReadyLocked()
+			}
+			r.markStaticDirtyLocked()
 		}
-		r.markStaticDirtyLocked()
 		r.mu.Unlock()
 
 	case SpacePiratesArena.ClientActionTypeLeaveSeat:
@@ -1384,12 +1431,19 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 		if client.authPlayerID <= 0 {
 			return
 		}
-		loadout, hasSaved := r.resolvePlayerLoadoutWithSaved(client.authPlayerID, act.LoadoutSlot)
+		r.mu.Lock()
+		cfgSnap := r.config
+		r.mu.Unlock()
+		loadout, _, fetchFailed := r.resolvePlayerLoadoutForConfig(client.authPlayerID, act.LoadoutSlot, cfgSnap)
 		r.mu.Lock()
 		if idx := r.findSeatByClientLocked(client); idx >= 0 &&
 			(r.phase == SpacePiratesArena.MatchPhaseLobby || r.phase == SpacePiratesArena.MatchPhaseFinished) {
-			if hasSaved || len(r.seats[idx].Loadout.Squads) == 0 {
+			if !fetchFailed || len(r.seats[idx].Loadout.Squads) == 0 {
+				prevSlot := r.seats[idx].LoadoutSlot
 				r.applyLoadoutLocked(idx, act.LoadoutSlot, loadout)
+				if r.phase == SpacePiratesArena.MatchPhaseLobby && prevSlot != act.LoadoutSlot {
+					r.seats[idx].IsReady = false
+				}
 			}
 			r.markStaticDirtyLocked()
 		}
@@ -1402,6 +1456,9 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 			isSelfHumanCharPick := myIdx >= 0 && myIdx == act.SeatIndex && act.SeatKind == SpacePiratesArena.SeatKindHuman
 			if r.canControlRoomLocked(client) || isSelfHumanCharPick {
 				r.handleConfigureSeatLocked(client, act)
+				if !isSelfHumanCharPick {
+					r.resetLobbyReadyLocked()
+				}
 				r.markStaticDirtyLocked()
 			}
 		}
@@ -1567,22 +1624,8 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 		return
 
 	case SpacePiratesArena.ClientActionTypeSetFlagshipNav:
-		r.mu.Lock()
-		if r.phase == SpacePiratesArena.MatchPhaseActive || r.phase == SpacePiratesArena.MatchPhaseCountdown {
-			if idx := r.findSeatByClientLocked(client); idx >= 0 && !r.seats[idx].Eliminated &&
-				r.seats[idx].Kind == SpacePiratesArena.SeatKindAI &&
-				(r.seats[idx].FlagshipAlive || (r.skirmishMode == SpacePiratesArena.SkirmishModeFlagshipBattle && r.seats[idx].BaseAlive)) {
-				mode := act.FlagshipNavMode
-				if mode == SpacePiratesArena.FlagshipNavModeHold ||
-					mode == SpacePiratesArena.FlagshipNavModeAdvance ||
-					mode == SpacePiratesArena.FlagshipNavModeSupport ||
-					mode == SpacePiratesArena.FlagshipNavModeEvade {
-					r.seats[idx].FlagshipNavMode = mode
-					r.stateDirty = true
-				}
-			}
-		}
-		r.mu.Unlock()
+		// Human flagships are piloted manually via SetFlagshipInput; AI stances come from commander nav configs.
+		return
 
 	case SpacePiratesArena.ClientActionTypeSetFlagshipInput:
 		r.mu.Lock()
@@ -1622,8 +1665,10 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 					ax := float64(act.AimX)
 					ay := float64(act.AimY)
 					if !math.IsNaN(ax) && !math.IsInf(ax, 0) && !math.IsNaN(ay) && !math.IsInf(ay, 0) {
-						s.ManualAimX = clampFloat(ax, 0, r.world.ArenaWidth)
-						s.ManualAimY = clampFloat(ay, 0, r.world.ArenaHeight)
+						// Allow generous off-arena margin so aiming into letterboxed margins near edges
+						// preserves the exact heading angle instead of distorting toward the wall.
+						s.ManualAimX = clampFloat(ax, -r.world.ArenaWidth, r.world.ArenaWidth*2.0)
+						s.ManualAimY = clampFloat(ay, -r.world.ArenaHeight, r.world.ArenaHeight*2.0)
 						s.ManualHasAim = true
 					}
 				}
@@ -1654,21 +1699,24 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 	}
 }
 
-// resolvePlayerLoadoutWithSaved loads a saved Arena Garage slot (1..5) or falls back to the DB starter preset,
+// resolvePlayerLoadoutForConfig loads a saved Arena Garage slot (1..5) or falls back to the DB starter preset,
 // and overlays the player's 40-slot spa_player_fleet_pilots roster (strictly outside the 60Hz tick loop).
-func (r *ArenaRoom) resolvePlayerLoadoutWithSaved(playerID int, slot uint8) (models.SPAPlayerLoadout, bool) {
+// fetchFailed is true only when a PostgreSQL lookup returned an actual error (not when a slot is simply unsaved).
+func (r *ArenaRoom) resolvePlayerLoadoutForConfig(playerID int, slot uint8, cfg models.SPAConfigSnapshot) (models.SPAPlayerLoadout, bool, bool) {
 	var loadout models.SPAPlayerLoadout
 	hasSaved := false
+	fetchFailed := false
 	if slot >= 1 && slot <= 5 {
 		if l, err := db.GetPlayerSPALoadoutSlot(playerID, int(slot)); err == nil && l != nil && len(l.Squads) > 0 {
 			loadout = *l
 			hasSaved = true
 		} else if err != nil {
+			fetchFailed = true
 			log.Printf("⚠️ Arena[%s] loadout fetch failed for player %d slot %d: %v", r.roomID, playerID, slot, err)
 		}
 	}
 	if !hasSaved {
-		loadout = db.StarterDefaultLoadout(r.config)
+		loadout = db.StarterDefaultLoadout(cfg)
 	}
 	// If the chosen Barracks loadout slot already carries per-loadout PilotIDs, respect them directly;
 	// otherwise fall back to the player's legacy spa_player_fleet_pilots table (outside 60Hz tick).
@@ -1690,6 +1738,12 @@ func (r *ArenaRoom) resolvePlayerLoadoutWithSaved(playerID int, slot uint8) (mod
 			hasSaved = true
 		}
 	}
+	return loadout, hasSaved, fetchFailed
+}
+
+// resolvePlayerLoadoutWithSaved loads a saved Arena Garage slot (1..5) or falls back to the DB starter preset.
+func (r *ArenaRoom) resolvePlayerLoadoutWithSaved(playerID int, slot uint8) (models.SPAPlayerLoadout, bool) {
+	loadout, hasSaved, _ := r.resolvePlayerLoadoutForConfig(playerID, slot, r.config)
 	return loadout, hasSaved
 }
 
@@ -1988,16 +2042,16 @@ func (r *ArenaRoom) canControlRoomLocked(client *arenaClient) bool {
 	return r.hostPlayerID == 0 && r.hostSeat < 0
 }
 
-func (r *ArenaRoom) handleJoinSeatLocked(client *arenaClient, preferred int8, slot uint8, loadout models.SPAPlayerLoadout) {
+func (r *ArenaRoom) handleJoinSeatLocked(client *arenaClient, preferred int8, slot uint8, loadout models.SPAPlayerLoadout) bool {
 	if r.phase != SpacePiratesArena.MatchPhaseLobby {
-		return
+		return false
 	}
 	if r.findSeatByClientLocked(client) >= 0 {
-		return
+		return false
 	}
 	for i := 0; i < MaxSeats; i++ {
 		if r.seats[i].Occupied && r.seats[i].PlayerID == client.authPlayerID {
-			return // same account already seated in this room
+			return false // same account already seated in this room
 		}
 	}
 
@@ -2021,7 +2075,7 @@ func (r *ArenaRoom) handleJoinSeatLocked(client *arenaClient, preferred int8, sl
 		}
 	}
 	if target < 0 {
-		return
+		return false
 	}
 
 	s := &r.seats[target]
@@ -2037,6 +2091,7 @@ func (r *ArenaRoom) handleJoinSeatLocked(client *arenaClient, preferred int8, sl
 	if (r.hostPlayerID > 0 && client.authPlayerID == r.hostPlayerID) || (r.hostPlayerID == 0 && r.hostSeat < 0) {
 		r.hostSeat = target
 	}
+	return true
 }
 
 func (r *ArenaRoom) applyLoadoutLocked(seatIdx int8, slot uint8, loadout models.SPAPlayerLoadout) {
@@ -2598,9 +2653,9 @@ func (r *ArenaRoom) handleRematch(client *arenaClient) {
 	}
 	refreshed := make([]refreshedSeat, 0, len(refreshReqs))
 	for _, req := range refreshReqs {
-		if req.isHuman && req.playerID > 0 && req.loadoutSlot >= 1 && req.loadoutSlot <= 5 {
-			if l, err := db.GetPlayerSPALoadoutSlot(req.playerID, int(req.loadoutSlot)); err == nil && l != nil && len(l.IndividualUnits) > 0 {
-				refreshed = append(refreshed, refreshedSeat{idx: req.idx, hasLoadout: true, slot: req.loadoutSlot, loadout: *l})
+		if req.isHuman && req.playerID > 0 {
+			if l, _, fetchFailed := r.resolvePlayerLoadoutForConfig(req.playerID, req.loadoutSlot, nextCfg); !fetchFailed && len(l.Squads) > 0 {
+				refreshed = append(refreshed, refreshedSeat{idx: req.idx, hasLoadout: true, slot: req.loadoutSlot, loadout: l})
 			}
 		} else if !req.isHuman && req.aiCommanderID > 0 {
 			if cmd, ok := db.GetSPAAICommander(req.aiCommanderID); ok && cmd.IsEnabled {
@@ -2609,10 +2664,18 @@ func (r *ArenaRoom) handleRematch(client *arenaClient) {
 		}
 	}
 
-	// 5. Commit rematch atomically under room lock
+	// 5. Commit rematch atomically under room lock (re-check phase to prevent TOCTOU races)
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if !r.canControlRoomLocked(client) {
+	if r.stopped || !r.canControlRoomLocked(client) {
+		return
+	}
+	stillCanRematch := r.phase == SpacePiratesArena.MatchPhaseFinished ||
+		(r.matchMode == "pve" && (r.phase == SpacePiratesArena.MatchPhaseActive || r.phase == SpacePiratesArena.MatchPhaseCountdown))
+	if !stillCanRematch {
+		return
+	}
+	if r.phase == SpacePiratesArena.MatchPhaseFinished && !r.config.Ruleset.AllowInstantRematch {
 		return
 	}
 	r.config = nextCfg
@@ -2680,8 +2743,22 @@ func (r *ArenaRoom) resetToLobbyLocked() {
 		s.Eliminated = false
 		s.EliminationReason = SpacePiratesArena.EliminationReasonNone
 		s.BaseUnitID, s.BaseAlive = "", false
+		s.FlagshipUnitID = ""
+		s.HasFlagship = false
+		s.FlagshipShieldMax = 0
+		s.FlagshipHullMax = 0
+		s.FlagshipAlive = false
+		s.BaseRaidDamageAccum = 0
+		s.ManualMoveForward = 0
+		s.ManualMoveStrafe = 0
+		s.ManualAimX = 0
+		s.ManualAimY = 0
+		s.ManualHasAim = false
+		s.ManualFire = false
+		s.ManualLastInputTick = 0
 		s.TotalHarvested, s.TotalStolen, s.Kills, s.Losses, s.SeriesWins = 0, 0, 0, 0, 0
 	}
+	r.enforceMapSeatMaskLocked()
 }
 
 // --- DEPLOYMENT (INTEGER RESOURCE COST + 40-SHIP CAP) ---
@@ -4182,6 +4259,7 @@ func (r *ArenaRoom) eliminateSeatLocked(seatIdx int8, reason SpacePiratesArena.E
 	if !keepDerelictBase {
 		s.BaseAlive = false
 	}
+	r.markStaticDirtyLocked()
 
 	// Remaining fleet scuttles; harvesters spill their cargo as stealable dollar pods
 	ttl := int(math.Round(r.config.Ruleset.CargoDropTTLSec * TickRateHz))

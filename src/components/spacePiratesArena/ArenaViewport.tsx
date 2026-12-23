@@ -1,5 +1,5 @@
 // src/components/spacePiratesArena/ArenaViewport.tsx
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import {
   ARENA_SEAT_COLORS,
   CARDINAL_SEATS,
@@ -58,51 +58,35 @@ export { ARENA_SEAT_COLORS };
 
 const SEAT_PLUME_COLORS: readonly GlowColor[] = CARDINAL_SEATS.map((s) => s.plumeColor);
 
-const squadCursorCache = new Map<string, string>();
+const aimDotCursorCache = new Map<string, string>();
 
 /**
- * Generates a 32x32 hardware-cursor SVG data URL with hotspot at (16, 16) where the
- * Roman numeral "I" (Battalion I) or "II" (Battalion II) IS the crosshair, colored to
- * match the highlighted squad. Battalion II adds a bold pure-black outline (with a thin
- * outer rim for visibility over dark space) to signify Battalion II.
+ * Generates a crisp 16x16 hardware-cursor aiming dot centered at hotspot (8, 8)
+ * colored to match the currently highlighted squad, keeping 0ms aiming precision
+ * while the GPU-composited squad pill floats cleanly beneath it.
  */
-function getSquadCrosshairCursor(squadSlot: number, battalion: 1 | 2): string {
+function getAimDotCursor(squadSlot: number, battalion: 1 | 2): string {
   const spec = SQUAD_COLORS[squadSlot] || SQUAD_COLORS[battalion === 2 ? 5 : 1];
   const hex = spec.hex;
   const key = `${battalion}:${hex}`;
-  const cached = squadCursorCache.get(key);
+  const cached = aimDotCursorCache.get(key);
   if (cached) return cached;
 
-  let svg: string;
-  if (battalion === 1) {
-    // Battalion I: crisp squad-colored "I" crosshair + side aim ticks + bright pinpoint center
-    const shape =
-      'M11 4.5 H21 V7.5 H17.5 V24.5 H21 V27.5 H11 V24.5 H14.5 V7.5 H11 Z ' +
-      'M2 14.8 H8.5 V17.2 H2 Z M23.5 14.8 H30 V17.2 H23.5 Z';
-    svg =
-      `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">` +
-      `<path d="${shape}" fill="none" stroke="rgba(2,6,23,0.75)" stroke-width="2" stroke-linejoin="miter"/>` +
-      `<path d="${shape}" fill="${hex}"/>` +
-      `<circle cx="16" cy="16" r="1.4" fill="#ffffff"/>` +
-      `</svg>`;
-  } else {
-    // Battalion II: squad-colored "II" crosshair with unmistakable thick black outline + crisp outer rim
-    const shape =
-      'M8.5 5 H23.5 V7.8 H21 V24.2 H23.5 V27 H8.5 V24.2 H11 V7.8 H8.5 Z ' +
-      'M13.8 7.8 H18.2 V24.2 H13.8 Z ' +
-      'M2.8 14.9 H6.2 V17.1 H2.8 Z M25.8 14.9 H29.2 V17.1 H25.8 Z';
-    svg =
-      `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">` +
-      `<path d="${shape}" fill-rule="evenodd" fill="none" stroke="rgba(255,255,255,0.65)" stroke-width="4.4" stroke-linejoin="miter"/>` +
-      `<path d="${shape}" fill-rule="evenodd" fill="none" stroke="#000000" stroke-width="3.0" stroke-linejoin="miter"/>` +
-      `<path d="${shape}" fill-rule="evenodd" fill="${hex}"/>` +
-      `<circle cx="16" cy="16" r="2.1" fill="#000000"/>` +
-      `<circle cx="16" cy="16" r="1.15" fill="#ffffff"/>` +
-      `</svg>`;
-  }
+  const ringStroke = battalion === 2 ? '#000000' : 'rgba(2,6,23,0.85)';
+  const outerRim =
+    battalion === 2
+      ? `<circle cx="8" cy="8" r="5.6" fill="none" stroke="rgba(255,255,255,0.6)" stroke-width="1"/>`
+      : '';
+  const svg =
+    `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">` +
+    outerRim +
+    `<circle cx="8" cy="8" r="4.4" fill="${ringStroke}"/>` +
+    `<circle cx="8" cy="8" r="3.0" fill="${hex}"/>` +
+    `<circle cx="8" cy="8" r="1.2" fill="#ffffff"/>` +
+    `</svg>`;
 
-  const cursorUrl = `url("data:image/svg+xml,${encodeURIComponent(svg)}") 16 16, crosshair`;
-  squadCursorCache.set(key, cursorUrl);
+  const cursorUrl = `url("data:image/svg+xml,${encodeURIComponent(svg)}") 8 8, crosshair`;
+  aimDotCursorCache.set(key, cursorUrl);
   return cursorUrl;
 }
 
@@ -115,9 +99,15 @@ export interface ArenaViewportProps {
   mySeatIndex?: number;
   manualControlEnabled?: boolean;
   onFlagshipAimChange?: (aimX: number, aimY: number, isFiring: boolean, immediate?: boolean) => void;
-  /** Currently highlighted squad slot (1..8) for mouse-wheel selection & crosshair color */
+  /** Currently highlighted squad slot (1..8) for mouse-wheel selection & pill accent color */
   selectedSquadSlot?: number;
-  /** Currently active battalion (1 or 2) rendered as "I" or "II" crosshair */
+  /** Display name of the currently highlighted squad shown inside the reticle pill */
+  selectedSquadName?: string;
+  /** Deploy cost ($) of the currently highlighted squad shown inside the reticle pill */
+  selectedSquadCost?: number;
+  /** Whether the currently highlighted squad can be deployed right now */
+  selectedSquadAffordable?: boolean;
+  /** Currently active battalion (1 = squad-colored border, 2 = black outline on pill) */
   activeBattalion?: 1 | 2;
   /** True when mouse-wheel squad highlight, middle-click battalion toggle, and right-click deploy are active */
   deployControlsEnabled?: boolean;
@@ -184,6 +174,9 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = React.memo(({
   manualControlEnabled = false,
   onFlagshipAimChange,
   selectedSquadSlot = 1,
+  selectedSquadName = '',
+  selectedSquadCost = 0,
+  selectedSquadAffordable = false,
   activeBattalion = 1,
   deployControlsEnabled = false,
   onScrollSquad,
@@ -192,6 +185,12 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = React.memo(({
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const pillRef = useRef<HTMLDivElement | null>(null);
+  const pointerLocalRef = useRef<{ x: number; y: number; inside: boolean }>({
+    x: 0,
+    y: 0,
+    inside: false,
+  });
   const rendererRef = useRef<ViewportRenderer | null>(null);
   const canvasRectRef = useRef<{ left: number; top: number; width: number; height: number } | null>(null);
   const isFiringRef = useRef<boolean>(false);
@@ -546,8 +545,8 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = React.memo(({
             let ux = u.pos.x;
             let uy = u.pos.y;
             let uAngle = u.angle;
-            // Use tight ~20ms jitter-buffered interpolation for the human player's own piloted flagship
-            // instead of the 75-250ms adaptive fleet delay so WASD/mouse feel responsive.
+            // Use low-latency broadcast-matched interpolation (24..48ms + bounded velocity dead-reckoning)
+            // for the human player's own piloted flagship so WASD/mouse steering is both responsive and stutter-free.
             if (
               isMobileFlagship &&
               manualControlRef.current &&
@@ -555,7 +554,16 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = React.memo(({
               u.seatIndex === activeMySeat &&
               unitHistoryRef.current.length > 0
             ) {
-              const fastPose = getInterpolatedUnitById(unitHistoryRef.current, u.id, now, 20);
+              const flagshipDelayMs = Math.min(
+                effectiveRenderDelay,
+                Math.max(24, Math.min(48, clockTracker.getObservedBroadcastGapMs() + 6))
+              );
+              const fastPose = getInterpolatedUnitById(
+                unitHistoryRef.current,
+                u.id,
+                now,
+                flagshipDelayMs
+              );
               if (fastPose) {
                 ux = fastPose.x;
                 uy = fastPose.y;
@@ -862,6 +870,8 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = React.memo(({
     renderer.resize(Math.max(320, Math.floor(r.width)), Math.max(240, Math.floor(r.height)));
   }, [resolutionScale]);
 
+  const releaseFireRef = useRef<() => void>(() => {});
+
   useEffect(() => {
     const releaseFire = () => {
       if (!isFiringRef.current) return;
@@ -870,16 +880,22 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = React.memo(({
         onAimChangeRef.current?.(lastAimRef.current.x, lastAimRef.current.y, false, true);
       }
     };
+    releaseFireRef.current = releaseFire;
     const handlePointerUp = (e: PointerEvent) => {
       if (e.button === 0) releaseFire();
+    };
+    const handleVisibility = () => {
+      if (document.hidden) releaseFire();
     };
     window.addEventListener('pointerup', handlePointerUp);
     window.addEventListener('pointercancel', releaseFire);
     window.addEventListener('blur', releaseFire);
+    document.addEventListener('visibilitychange', handleVisibility);
     return () => {
       window.removeEventListener('pointerup', handlePointerUp);
       window.removeEventListener('pointercancel', releaseFire);
       window.removeEventListener('blur', releaseFire);
+      document.removeEventListener('visibilitychange', handleVisibility);
     };
   }, []);
 
@@ -927,15 +943,27 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = React.memo(({
           onAimChangeRef.current?.(lastAimRef.current.x, lastAimRef.current.y, false, true);
         }
       }
+      lastAimRef.current.valid = false;
       return;
     }
 
     const handleWindowPointerMove = (e: PointerEvent) => {
       if (!manualControlRef.current) return;
-      const pt = clientToWorldPoint(e.clientX, e.clientY, !isFiringRef.current);
-      if (!pt) return;
+      // Self-heal if LMB was released outside the window without delivering pointerup.
+      let fireReleased = false;
+      if (isFiringRef.current && (e.buttons & 1) === 0) {
+        isFiringRef.current = false;
+        fireReleased = true;
+      }
+      const pt = clientToWorldPoint(e.clientX, e.clientY, !isFiringRef.current && !fireReleased);
+      if (!pt) {
+        if (fireReleased && lastAimRef.current.valid) {
+          onAimChangeRef.current?.(lastAimRef.current.x, lastAimRef.current.y, false, true);
+        }
+        return;
+      }
       lastAimRef.current = { x: pt.x, y: pt.y, valid: true };
-      onAimChangeRef.current?.(pt.x, pt.y, isFiringRef.current, false);
+      onAimChangeRef.current?.(pt.x, pt.y, isFiringRef.current, fireReleased);
     };
 
     window.addEventListener('pointermove', handleWindowPointerMove, { passive: true });
@@ -965,12 +993,107 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = React.memo(({
     };
   }, []);
 
+  // Position the GPU-composited squad-name pill directly via style.transform (zero React re-renders).
+  const syncReticlePillPosition = () => {
+    const pill = pillRef.current;
+    if (!pill) return;
+    const ptr = pointerLocalRef.current;
+    const rect = canvasRectRef.current;
+    if (!deployControlsRef.current || !ptr.inside || !rect) {
+      pill.style.opacity = '0';
+      return;
+    }
+    const pillW = pill.offsetWidth || 96;
+    const pillH = pill.offsetHeight || 20;
+    const margin = 8;
+    const x = Math.max(margin, Math.min(rect.width - pillW - margin, ptr.x - pillW * 0.5));
+    const flipAbove = ptr.y + 14 + pillH + margin > rect.height;
+    const y = flipAbove
+      ? Math.max(margin, ptr.y - 14 - pillH)
+      : Math.max(margin, ptr.y + 14);
+    pill.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0)`;
+    pill.style.opacity = '1';
+  };
+
+  // Re-center pill synchronously before paint if squad name/cost width or affordability changes without moving mouse.
+  useLayoutEffect(() => {
+    if (!deployControlsEnabled || !selectedSquadName) {
+      if (pillRef.current) pillRef.current.style.opacity = '0';
+      return;
+    }
+    syncReticlePillPosition();
+  }, [
+    deployControlsEnabled,
+    selectedSquadSlot,
+    selectedSquadName,
+    selectedSquadCost,
+    selectedSquadAffordable,
+    activeBattalion,
+  ]);
+
+  // Track pointer position inside canvas container for the reticle pill (zero React re-renders).
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+
+    const updateFromPointer = (e: PointerEvent) => {
+      if (!deployControlsRef.current) {
+        pointerLocalRef.current.inside = false;
+        if (pillRef.current) pillRef.current.style.opacity = '0';
+        return;
+      }
+      let rect = canvasRectRef.current;
+      if (!rect) {
+        const domRect = container.getBoundingClientRect();
+        if (domRect.width <= 0 || domRect.height <= 0) return;
+        rect = {
+          left: domRect.left,
+          top: domRect.top,
+          width: domRect.width,
+          height: domRect.height,
+        };
+        canvasRectRef.current = rect;
+      }
+      const lx = e.clientX - rect.left;
+      const ly = e.clientY - rect.top;
+      const inside = lx >= 0 && lx <= rect.width && ly >= 0 && ly <= rect.height;
+      pointerLocalRef.current = { x: lx, y: ly, inside };
+      syncReticlePillPosition();
+    };
+
+    const hidePill = () => {
+      pointerLocalRef.current.inside = false;
+      if (pillRef.current) pillRef.current.style.opacity = '0';
+    };
+
+    const handleVisibility = () => {
+      if (document.hidden) hidePill();
+    };
+
+    container.addEventListener('pointermove', updateFromPointer, { passive: true });
+    container.addEventListener('pointerenter', updateFromPointer, { passive: true });
+    container.addEventListener('pointerleave', hidePill);
+    window.addEventListener('blur', hidePill);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      container.removeEventListener('pointermove', updateFromPointer);
+      container.removeEventListener('pointerenter', updateFromPointer);
+      container.removeEventListener('pointerleave', hidePill);
+      window.removeEventListener('blur', hidePill);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, []);
+
   const handleCanvasContextMenu = (e: React.MouseEvent) => {
     e.preventDefault();
   };
 
+  const squadColorSpec =
+    SQUAD_COLORS[selectedSquadSlot] || SQUAD_COLORS[activeBattalion === 2 ? 5 : 1];
+  const squadHex = squadColorSpec.hex;
+  const showReticlePill = deployControlsEnabled && Boolean(selectedSquadName);
   const canvasCursor = deployControlsEnabled
-    ? getSquadCrosshairCursor(selectedSquadSlot, activeBattalion)
+    ? getAimDotCursor(selectedSquadSlot, activeBattalion)
     : 'crosshair';
 
   return (
@@ -995,6 +1118,9 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = React.memo(({
             e.preventDefault();
           }
         }}
+        onLostPointerCapture={() => {
+          releaseFireRef.current();
+        }}
         onPointerDown={(e) => {
           if (e.button === 1) {
             if (!deployControlsRef.current) return;
@@ -1009,6 +1135,11 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = React.memo(({
             return;
           }
           if (!manualControlRef.current || e.button !== 0) return;
+          try {
+            e.currentTarget.setPointerCapture(e.pointerId);
+          } catch {
+            // ignore pointer capture failures on synthetic/unsupported events
+          }
           const canvas = canvasRef.current;
           if (canvas) {
             const domRect = canvas.getBoundingClientRect();
@@ -1032,6 +1163,53 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = React.memo(({
         }}
         className="block w-full h-full"
       />
+
+      {/* GPU-composited Squad-Name Reticle Pill (tracks aim dot with zero React re-renders) */}
+      {showReticlePill && (
+        <div
+          ref={pillRef}
+          aria-hidden="true"
+          className="pointer-events-none absolute top-0 left-0 z-10 opacity-0 inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 leading-none whitespace-nowrap will-change-transform"
+          style={{
+            backgroundColor: selectedSquadAffordable
+              ? 'rgba(5, 9, 18, 0.88)'
+              : 'rgba(5, 8, 15, 0.72)',
+            border:
+              activeBattalion === 2
+                ? '2px solid #000000'
+                : `1.5px solid ${selectedSquadAffordable ? squadHex : `${squadHex}88`}`,
+            boxShadow:
+              activeBattalion === 2
+                ? `0 0 0 1px rgba(255, 255, 255, 0.55), inset 0 0 0 1.5px ${
+                    selectedSquadAffordable ? squadHex : `${squadHex}88`
+                  }, 0 2px 8px rgba(0, 0, 0, 0.75)`
+                : `0 0 8px ${squadHex}44, 0 2px 6px rgba(0, 0, 0, 0.65)`,
+          }}
+        >
+          <span
+            className="size-1.5 rounded-full shrink-0"
+            style={{ backgroundColor: squadHex, opacity: selectedSquadAffordable ? 1 : 0.55 }}
+          />
+          <span
+            className={`font-display text-[10px] font-bold uppercase tracking-wide max-w-[132px] truncate ${
+              selectedSquadAffordable ? 'text-white' : 'text-[var(--spa-text-secondary)]'
+            }`}
+          >
+            {selectedSquadName}
+          </span>
+          {selectedSquadCost > 0 && (
+            <span
+              className={`font-mono text-[10px] font-bold spa-tabular shrink-0 ${
+                selectedSquadAffordable
+                  ? 'text-[var(--spa-amber-hot)]'
+                  : 'text-[var(--spa-text-muted)]'
+              }`}
+            >
+              ${selectedSquadCost}
+            </span>
+          )}
+        </div>
+      )}
     </div>
   );
 });

@@ -243,14 +243,49 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
     hud,
     latestCommsEvent,
     mySeat,
+    roomClosedReason,
     joinSeat,
     leaveSeat,
+    setReady,
     startMatch,
     deploySquad,
     sendFlagshipInput,
   } = useSpacePiratesArenaSocket(stage === 'live-match' ? roomId : '', 'pve', player.id);
 
   const selectedSquadSlot = activeBattalion === 1 ? selectedSquadRow + 1 : selectedSquadRow + 5;
+
+  const selectedSquadPill = useMemo(() => {
+    const sq = activeLoadout?.squads.find((s) => s.id === selectedSquadSlot);
+    if (!sq || sq.units.length === 0) {
+      return { name: '', cost: 0, affordable: false };
+    }
+    const cost = config
+      ? computeSPASquadCost(sq, config.units, config.ruleset.squadCostMultiplier)
+      : 0;
+    const shipCap = hud.maxActiveUnitsPerSeat || 40;
+    const modeForPill = config?.gameModes?.find((m) => m.modeKey === hud.gameModeKey) ?? null;
+    const locksOnLoss = Boolean(
+      modeForPill?.rules.spawnFlagship && modeForPill.rules.flagshipLossLocksDeploy
+    );
+    const affordable = Boolean(
+      mySeat &&
+        !mySeat.eliminated &&
+        mySeat.baseAlive &&
+        !(hud.phase === MatchPhase.Active && locksOnLoss && !mySeat.flagshipAlive) &&
+        cost > 0 &&
+        mySeat.resourceCurrent >= cost &&
+        mySeat.activeUnitCount + sq.units.length <= shipCap
+    );
+    return { name: sq.name || `Squad ${sq.id}`, cost, affordable };
+  }, [
+    activeLoadout,
+    selectedSquadSlot,
+    config,
+    mySeat,
+    hud.maxActiveUnitsPerSeat,
+    hud.gameModeKey,
+    hud.phase,
+  ]);
 
   const getPopulatedRowsForBattalion = useCallback(
     (bat: 1 | 2): number[] => {
@@ -313,7 +348,8 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
         ? activeGameModeForPilot.rules.spawnFlagship
         : hud.skirmishMode === SkirmishMode.FlagshipBattle
     ) || Boolean(mySeat?.flagshipAlive);
-  const isOverlayOpenForPilot = pauseMenuOpen || rulesModalOpen || defeatOverlayOpen;
+  const isOverlayOpenForPilot =
+    pauseMenuOpen || rulesModalOpen || defeatOverlayOpen || Boolean(roomClosedReason);
   const deployControlsEnabled =
     stage === 'live-match' &&
     status === 'connected' &&
@@ -431,14 +467,19 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
   }, [manualFlagshipEnabled, flushFlagshipInput]);
 
   useEffect(() => {
-    if (hud.phase === MatchPhase.Lobby || hud.phase === MatchPhase.Countdown) {
-      setActiveBattalion(1);
-      const populated = getPopulatedRowsForBattalion(1);
-      setSelectedSquadRow(populated.length > 0 ? populated[0] : 0);
+    if (hud.phase === MatchPhase.Lobby || hud.phase === MatchPhase.Countdown || hud.phase === MatchPhase.Finished) {
+      flagshipInputRef.current.hasAim = false;
+      flagshipInputRef.current.aimX = 0;
+      flagshipInputRef.current.aimY = 0;
+      if (hud.phase !== MatchPhase.Finished) {
+        setActiveBattalion(1);
+        const populated = getPopulatedRowsForBattalion(1);
+        setSelectedSquadRow(populated.length > 0 ? populated[0] : 0);
+      }
     }
-  }, [hud.phase, hud.roundNumber, getPopulatedRowsForBattalion]);
+  }, [hud.phase, hud.roundNumber, roomId, getPopulatedRowsForBattalion]);
 
-  // Auto-join Seat 0 & auto-start campaign match as soon as connected
+  // Auto-join Seat 0, mark ready, & auto-start campaign match as soon as connected
   useEffect(() => {
     if (stage !== 'live-match' || status !== 'connected' || !roomId) return;
     if (
@@ -458,9 +499,23 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
     ) {
       autoStartedRoomRef.current = roomId;
       spAudio.unlock();
+      if (!mySeat.isReady) {
+        setReady(true);
+      }
       startMatch();
     }
-  }, [stage, status, roomId, hud.phase, hud.seats.length, mySeat, joinSeat, player.id, startMatch]);
+  }, [
+    stage,
+    status,
+    roomId,
+    hud.phase,
+    hud.seats.length,
+    mySeat,
+    joinSeat,
+    player.id,
+    setReady,
+    startMatch,
+  ]);
 
   const campaignBgmSessionIdRef = useRef<number>(0);
   const victoryPollTimerRef = useRef<number | null>(null);
@@ -580,6 +635,14 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
     cancelVictoryPoll,
   ]);
 
+  useEffect(() => {
+    if (roomClosedReason) {
+      stopOwnedCampaignBgm();
+      narrativeAudio.stop();
+      setPauseMenuOpen(false);
+    }
+  }, [roomClosedReason, stopOwnedCampaignBgm]);
+
   const handleTogglePauseMenu = useCallback(() => {
     setPauseMenuOpen((prev) => !prev);
   }, []);
@@ -619,8 +682,11 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
     }
   };
 
+  const lastDeployMsRef = useRef<number>(0);
+
   const handleDeploySquadWithAudio = useCallback(
     (compId: number) => {
+      lastDeployMsRef.current = performance.now();
       spAudio.unlock();
       spAudio.playDeployUnit(4, 1);
       setRecentDeploySlot(compId);
@@ -648,6 +714,13 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
       !mySeat
     ) {
       return;
+    }
+    const cooldownTicks = config?.ruleset.deployCooldownTicks ?? 0;
+    if (cooldownTicks > 0 && lastDeployMsRef.current > 0) {
+      const minIntervalMs = (cooldownTicks * 1000) / 60 - 10;
+      if (performance.now() - lastDeployMsRef.current < minIntervalMs) {
+        return;
+      }
     }
     const sq = activeLoadout.squads.find((s) => s.id === selectedSquadSlot);
     if (!sq || sq.units.length === 0) return;
@@ -812,6 +885,9 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
               manualControlEnabled={manualFlagshipEnabled}
               onFlagshipAimChange={handleFlagshipAimChange}
               selectedSquadSlot={selectedSquadSlot}
+              selectedSquadName={selectedSquadPill.name}
+              selectedSquadCost={selectedSquadPill.cost}
+              selectedSquadAffordable={selectedSquadPill.affordable}
               activeBattalion={activeBattalion}
               deployControlsEnabled={deployControlsEnabled}
               onScrollSquad={handleScrollSquad}
@@ -842,6 +918,52 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
                 </div>
                 <div className="font-display text-5xl font-extrabold text-[var(--spa-text-primary)] mt-1 spa-tabular">
                   {hud.phase === MatchPhase.Countdown ? countdownSec : 'SYNCING'}
+                </div>
+              </TacticalFrame>
+            </div>
+          )}
+
+          {/* Connection Lost / Room Closed Overlay */}
+          {roomClosedReason && !defeatOverlayOpen && (
+            <div className="pointer-events-auto absolute inset-0 bg-[rgba(3,5,10,0.88)] flex items-center justify-center p-4 z-40">
+              <TacticalFrame
+                variant="bulkhead"
+                chamfer="lg"
+                accent="amber"
+                className="w-full max-w-md shadow-[0_24px_64px_rgba(0,0,0,0.88)]"
+                contentClassName="p-6 text-center gap-4"
+              >
+                <div className="text-[10px] font-mono uppercase tracking-[0.2em] text-[var(--spa-amber-hot)]">
+                  Mission Link Interrupted
+                </div>
+                <p className="text-xs leading-relaxed text-[var(--spa-text-secondary)]">
+                  {roomClosedReason}
+                </p>
+                <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+                  <ChamferButton
+                    type="button"
+                    variant="primary"
+                    size="md"
+                    onClick={() => {
+                      setRoomId('');
+                      setStage('curated-loadout');
+                    }}
+                  >
+                    <RotateCcw className="size-3.5" />
+                    <span>Refit &amp; Retry</span>
+                  </ChamferButton>
+                  <ChamferButton
+                    type="button"
+                    variant="ghost"
+                    size="md"
+                    onClick={() => {
+                      setRoomId('');
+                      setStage('mission-select');
+                    }}
+                    className="bg-[var(--spa-border-dim)]"
+                  >
+                    Mission Select
+                  </ChamferButton>
                 </div>
               </TacticalFrame>
             </div>
@@ -995,12 +1117,13 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
           hud={hud}
           mySeat={mySeat}
           latestStateRef={latestStateRef}
+          lastDeployMsRef={lastDeployMsRef}
           config={config}
           activeLoadout={activeLoadout}
           activeBattalion={activeBattalion}
           onToggleBattalion={handleToggleBattalion}
           isPaused={pauseMenuOpen}
-          isModalOpen={rulesModalOpen || defeatOverlayOpen}
+          isModalOpen={rulesModalOpen || defeatOverlayOpen || Boolean(roomClosedReason)}
           isLobbyOpen={false}
           manualFlagshipEnabled={manualFlagshipEnabled}
           onFlagshipMoveChange={handleFlagshipMoveChange}

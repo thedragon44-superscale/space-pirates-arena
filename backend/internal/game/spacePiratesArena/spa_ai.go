@@ -646,6 +646,19 @@ func stepFlagshipManual(
 	}
 
 	clampUnitPos(u, world)
+	// Cancel outward wall-normal velocity when pressed against an arena boundary so sliding
+	// along walls and reversing off edges is crisp and client dead-reckoning never pushes past bounds.
+	edgePad := math.Max(28.0, UnitHitboxRadius(u)+4.0)
+	if u.Pos.X <= edgePad && u.Vel.X < 0 {
+		u.Vel.X = 0
+	} else if u.Pos.X >= world.ArenaWidth-edgePad && u.Vel.X > 0 {
+		u.Vel.X = 0
+	}
+	if u.Pos.Y <= edgePad && u.Vel.Y < 0 {
+		u.Vel.Y = 0
+	} else if u.Pos.Y >= world.ArenaHeight-edgePad && u.Vel.Y > 0 {
+		u.Vel.Y = 0
+	}
 
 	if firing && u.CanFire {
 		u.IsFiring = true

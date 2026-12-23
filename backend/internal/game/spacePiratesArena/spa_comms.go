@@ -507,6 +507,7 @@ func CreateCampaignRoom(
 
 	room := NewArenaRoom(roomID, "pve", cfg)
 	room.mu.Lock()
+	room.hostPlayerID = playerID
 	room.campaignMission = &mission
 	room.campaignMissionID = mission.ID
 	room.campaignPlayerID = playerID

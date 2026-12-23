@@ -18,11 +18,26 @@ import {
   computeSPASquadCost,
 } from '../../services/spaService';
 
+const SQUAD_SLOT_BY_CODE: Record<string, number> = {
+  Digit1: 1,
+  Digit2: 2,
+  Digit3: 3,
+  Digit4: 4,
+  Numpad1: 1,
+  Numpad2: 2,
+  Numpad3: 3,
+  Numpad4: 4,
+};
+
 const SQUAD_SLOT_BY_KEY: Record<string, number> = {
   '1': 1,
   '2': 2,
   '3': 3,
   '4': 4,
+};
+
+const resolveSquadDigitSlot = (e: KeyboardEvent): number | null => {
+  return SQUAD_SLOT_BY_CODE[e.code] ?? SQUAD_SLOT_BY_KEY[e.key] ?? null;
 };
 
 const isRepeatKeyEvent = (e: KeyboardEvent): boolean => e.repeat;
@@ -59,6 +74,10 @@ export interface ArenaHotkeysProps {
   mySeat: SPASeatSnapshot | null;
   /** Live unthrottled snapshot ref so deploy hotkeys never stall behind the 180ms React HUD throttle */
   latestStateRef?: React.MutableRefObject<SPAServerStateSnapshot | null>;
+  /** Synchronous in-flight optimistic deploy totals to prevent rapid double-deploy before server echo */
+  pendingDeployRef?: React.RefObject<{ cost: number; units: number } | null>;
+  /** Timestamp (performance.now()) of last local deploy for server deployCooldownTicks parity */
+  lastDeployMsRef?: React.RefObject<number>;
   config: SPAConfigSnapshot | null;
   activeLoadout: SPAPlayerLoadout | null;
   /** Currently toggled battalion (1 = slots 1–4, 2 = slots 5–8) */
@@ -91,6 +110,8 @@ export const ArenaHotkeys: React.FC<ArenaHotkeysProps> = React.memo(
     hud,
     mySeat,
     latestStateRef,
+    pendingDeployRef,
+    lastDeployMsRef,
     config,
     activeLoadout,
     activeBattalion,
@@ -128,17 +149,27 @@ export const ArenaHotkeys: React.FC<ArenaHotkeysProps> = React.memo(
         ? mySeat.flagshipAlive || mySeat.baseAlive
         : mySeat.flagshipAlive);
 
-    // 1. Squad deploy shortcuts (1–4 deploy active battalion: I -> slots 1–4, II -> slots 5–8)
+    // 1. Squad deploy shortcuts (physical Digit1–Digit4 / Numpad1–4 deploy active battalion:
+    // I -> slots 1–4, II -> slots 5–8; works on non-QWERTY layouts and even if Shift is held).
     const combatEnabled = isMatchActive && !isOverlayOpen && seatCanDeploy && !!activeLoadout;
-    useHotkeys(
-      '1, 2, 3, 4',
-      (_event, handler) => {
-        if (!activeLoadout || !mySeat) return;
-        const matchedKey = handler.keys?.[0];
-        const baseSlot = matchedKey ? SQUAD_SLOT_BY_KEY[matchedKey] : undefined;
-        if (!baseSlot) return;
-        const slotNum = activeBattalion === 2 ? baseSlot + 4 : baseSlot;
+    useEffect(() => {
+      if (!combatEnabled) return;
+      const handleKeyDown = (e: KeyboardEvent) => {
+        if (e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
+        if (isEditableTarget(e.target)) return;
+        const baseSlot = resolveSquadDigitSlot(e);
+        if (!baseSlot || !activeLoadout || !mySeat) return;
+        e.preventDefault();
 
+        const cooldownTicks = config?.ruleset.deployCooldownTicks ?? 0;
+        if (cooldownTicks > 0 && lastDeployMsRef?.current) {
+          const minIntervalMs = (cooldownTicks * 1000) / 60 - 10;
+          if (performance.now() - lastDeployMsRef.current < minIntervalMs) {
+            return;
+          }
+        }
+
+        const slotNum = activeBattalion === 2 ? baseSlot + 4 : baseSlot;
         const sq = activeLoadout.squads.find((s) => s.id === slotNum);
         if (!sq || sq.units.length === 0) return;
 
@@ -153,28 +184,46 @@ export const ArenaHotkeys: React.FC<ArenaHotkeysProps> = React.memo(
         ) {
           return;
         }
-        const resCurrent = liveSeat.resourceCurrent ?? 0;
-        const shipCount = liveSeat.activeUnitCount ?? 0;
+        const pendingCost = pendingDeployRef?.current?.cost ?? 0;
+        const pendingUnits = pendingDeployRef?.current?.units ?? 0;
+        const resCurrent = Math.max(0, (liveSeat.resourceCurrent ?? 0) - pendingCost);
+        const shipCount = (liveSeat.activeUnitCount ?? 0) + pendingUnits;
         const shipCap =
           latestStateRef?.current?.maxActiveUnitsPerSeat || hud.maxActiveUnitsPerSeat || 40;
 
         if (cost > 0 && resCurrent >= cost && shipCount + sq.units.length <= shipCap) {
           onDeploySquad(sq.id);
         }
-      },
-      {
-        enabled: combatEnabled,
-        preventDefault: true,
-        ignoreEventWhen: isRepeatKeyEvent,
-      }
-    );
+      };
+      window.addEventListener('keydown', handleKeyDown);
+      return () => {
+        window.removeEventListener('keydown', handleKeyDown);
+      };
+    }, [
+      combatEnabled,
+      activeLoadout,
+      mySeat,
+      activeBattalion,
+      config,
+      latestStateRef,
+      pendingDeployRef,
+      lastDeployMsRef,
+      deployLocksOnFlagshipLoss,
+      hud.maxActiveUnitsPerSeat,
+      onDeploySquad,
+    ]);
 
-    // 2. Shift key toggles active battalion (Battalion I <-> Battalion II)
-    const shiftToggleEnabled = isMatchActive && !isOverlayOpen && seatCanDeploy && !!activeLoadout;
+    // 2. Shift key toggles active battalion (Battalion I <-> Battalion II) during both Countdown & Active
+    // (matching Middle-Click, Scroll Wheel, and Command Card header toggles).
+    const seatCanToggleBattalion =
+      seatCanAct && !(isMatchActive && deployLocksOnFlagshipLoss && mySeat && !mySeat.flagshipAlive);
+    const shiftToggleEnabled =
+      isLiveOrCountdown && !isOverlayOpen && seatCanToggleBattalion && !!activeLoadout;
     useEffect(() => {
       if (!shiftToggleEnabled) return;
       const handleKeyDown = (e: KeyboardEvent) => {
         if (e.key !== 'Shift' || e.repeat) return;
+        if (e.ctrlKey || e.altKey || e.metaKey) return;
         if (isEditableTarget(e.target)) return;
         onToggleBattalion();
       };
@@ -227,6 +276,7 @@ export const ArenaHotkeys: React.FC<ArenaHotkeysProps> = React.memo(
       }
 
       const handleKeyDown = (e: KeyboardEvent) => {
+        if (e.ctrlKey || e.altKey || e.metaKey) return;
         if (isEditableTarget(e.target)) return;
         const key = resolveWasdKey(e);
         if (!key) return;
