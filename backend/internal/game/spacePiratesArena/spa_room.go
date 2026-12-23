@@ -1497,6 +1497,7 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 		r.mu.Lock()
 		if r.phase == SpacePiratesArena.MatchPhaseActive || r.phase == SpacePiratesArena.MatchPhaseCountdown {
 			if idx := r.findSeatByClientLocked(client); idx >= 0 && !r.seats[idx].Eliminated &&
+				r.seats[idx].Kind == SpacePiratesArena.SeatKindAI &&
 				(r.seats[idx].FlagshipAlive || (r.skirmishMode == SpacePiratesArena.SkirmishModeFlagshipBattle && r.seats[idx].BaseAlive)) {
 				mode := act.FlagshipNavMode
 				if mode == SpacePiratesArena.FlagshipNavModeHold ||
@@ -1505,6 +1506,47 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 					mode == SpacePiratesArena.FlagshipNavModeEvade {
 					r.seats[idx].FlagshipNavMode = mode
 					r.stateDirty = true
+				}
+			}
+		}
+		r.mu.Unlock()
+
+	case SpacePiratesArena.ClientActionTypeSetFlagshipInput:
+		r.mu.Lock()
+		if r.phase == SpacePiratesArena.MatchPhaseActive || r.phase == SpacePiratesArena.MatchPhaseCountdown {
+			if idx := r.findSeatByClientLocked(client); idx >= 0 &&
+				r.seats[idx].Kind == SpacePiratesArena.SeatKindHuman &&
+				!r.seats[idx].Eliminated &&
+				(r.seats[idx].FlagshipAlive || r.seats[idx].BaseAlive) {
+				s := &r.seats[idx]
+				fwd := float64(act.MoveForward)
+				strafe := float64(act.MoveStrafe)
+				if !math.IsNaN(fwd) && !math.IsInf(fwd, 0) && !math.IsNaN(strafe) && !math.IsInf(strafe, 0) {
+					fwd = clampFloat(fwd, -1.0, 1.0)
+					strafe = clampFloat(strafe, -1.0, 1.0)
+					if mag := math.Hypot(fwd, strafe); mag > 1.0 {
+						fwd /= mag
+						strafe /= mag
+					}
+					if r.phase == SpacePiratesArena.MatchPhaseActive {
+						s.ManualMoveForward = fwd
+						s.ManualMoveStrafe = strafe
+						s.ManualFire = act.ManualFire
+					} else {
+						s.ManualMoveForward = 0
+						s.ManualMoveStrafe = 0
+						s.ManualFire = false
+					}
+					s.ManualLastInputTick = r.tick
+				}
+				if act.HasAim {
+					ax := float64(act.AimX)
+					ay := float64(act.AimY)
+					if !math.IsNaN(ax) && !math.IsInf(ax, 0) && !math.IsNaN(ay) && !math.IsInf(ay, 0) {
+						s.ManualAimX = clampFloat(ax, 0, r.world.ArenaWidth)
+						s.ManualAimY = clampFloat(ay, 0, r.world.ArenaHeight)
+						s.ManualHasAim = true
+					}
 				}
 			}
 		}
@@ -2276,6 +2318,13 @@ func (r *ArenaRoom) beginRoundLocked(countdownSec int) bool {
 		if s.Kind == SpacePiratesArena.SeatKindAI {
 			s.FlagshipNavMode = parseFlagshipNavMode(r.effectiveFlagshipNavConfig(s).DefaultStance)
 		}
+		s.ManualMoveForward = 0
+		s.ManualMoveStrafe = 0
+		s.ManualAimX = 0
+		s.ManualAimY = 0
+		s.ManualHasAim = false
+		s.ManualFire = false
+		s.ManualLastInputTick = 0
 		s.NextNavEvalTick = 0
 		s.NavStanceSinceTick = r.tick
 		s.TotalHarvested, s.TotalStolen, s.Kills, s.Losses = 0, 0, 0, 0
@@ -2297,6 +2346,7 @@ func (r *ArenaRoom) beginRoundLocked(countdownSec int) bool {
 			base.IsCommandShip = true
 			base.VisualPreset = basePreset
 			if baseClass == "flagship" {
+				base.ExtendedStats.IsStationaryAfterDeployment = false
 				if base.UnifiedShield <= 0 && base.ShieldBase > 0 {
 					base.UnifiedShield = base.ShieldBase
 				}
@@ -2333,6 +2383,7 @@ func (r *ArenaRoom) beginRoundLocked(countdownSec int) bool {
 						flag.IsBase = true
 						flag.UnifiedVitals = true
 						flag.IsCommandShip = true
+						flag.ExtendedStats.IsStationaryAfterDeployment = false
 						if flag.UnifiedShield <= 0 && flag.ShieldBase > 0 {
 							flag.UnifiedShield = flag.ShieldBase
 						}
@@ -3951,6 +4002,7 @@ func (r *ArenaRoom) cleanupDestroyedLocked() {
 			s := &r.seats[u.SeatIndex]
 			if s.FlagshipUnitID != "" && u.ID == s.FlagshipUnitID {
 				s.FlagshipAlive = false
+				r.markStaticDirtyLocked()
 				if s.BaseUnitID == u.ID {
 					s.BaseAlive = false
 				} else if r.activeGameModeLocked().Rules.FlagshipLossDefersToBase && s.BaseAlive {

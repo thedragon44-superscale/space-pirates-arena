@@ -393,10 +393,14 @@ export const PilotCcgCard: React.FC<PilotCcgCardProps> = ({
     .map((w) => w[0]?.toUpperCase() ?? '')
     .join('');
 
-  // Resolve Zone D kit entries from catalog maps
+  // Resolve Zone D kit entries from catalog maps (guard against null arrays from backend snapshots)
+  const doctrineIds = Array.isArray(pilot.doctrineIds) ? pilot.doctrineIds : [];
+  const skillIds = Array.isArray(pilot.skillIds) ? pilot.skillIds : [];
+  const perkIds = Array.isArray(pilot.perkIds) ? pilot.perkIds : [];
+
   const primaryDoctrine = useMemo(() => {
     if (!doctrinesById) return null;
-    for (const id of pilot.doctrineIds) {
+    for (const id of doctrineIds) {
       const d = doctrinesById.get(id);
       if (d) return d;
     }
@@ -405,14 +409,14 @@ export const PilotCcgCard: React.FC<PilotCcgCardProps> = ({
 
   const resolvedSkills = useMemo(() => {
     if (!skillsById) return [];
-    return pilot.skillIds
+    return skillIds
       .map((id) => skillsById.get(id))
       .filter((s): s is CatalogSkill => Boolean(s));
   }, [skillsById, pilot.skillIds]);
 
   const resolvedPerks = useMemo(() => {
     if (!perksById) return [];
-    return pilot.perkIds
+    return perkIds
       .map((id) => perksById.get(id))
       .filter((p): p is CatalogPerk => Boolean(p));
   }, [perksById, pilot.perkIds]);
@@ -787,8 +791,8 @@ export const PilotCcgCard: React.FC<PilotCcgCardProps> = ({
                   <span className="font-sans text-slate-100 truncate">
                     {primaryDoctrine
                       ? primaryDoctrine.displayName
-                      : pilot.doctrineIds.length > 0
-                      ? `${pilot.doctrineIds.length} Equipped`
+                      : doctrineIds.length > 0
+                      ? `${doctrineIds.length} Equipped`
                       : 'Base Standard'}
                   </span>
                 </div>
@@ -813,7 +817,7 @@ export const PilotCcgCard: React.FC<PilotCcgCardProps> = ({
                     </span>
                   ) : (
                     <span className="font-sans text-slate-400 truncate">
-                      {pilot.skillIds.length > 0 ? `${pilot.skillIds.length} Active` : 'None'}
+                      {skillIds.length > 0 ? `${skillIds.length} Active` : 'None'}
                     </span>
                   )}
                 </div>
@@ -832,13 +836,13 @@ export const PilotCcgCard: React.FC<PilotCcgCardProps> = ({
                       </div>
                     ))}
                   </div>
-                ) : pilot.perkIds.length > 0 ? (
+                ) : perkIds.length > 0 ? (
                   <div className="flex items-baseline gap-1 min-w-0 leading-snug">
                     <span className="font-mono font-bold text-purple-300 shrink-0 text-[0.82em]">
                       [PERKS]
                     </span>
                     <span className="font-sans text-slate-300 truncate">
-                      {pilot.perkIds.length} Passive{pilot.perkIds.length === 1 ? '' : 's'}
+                      {perkIds.length} Passive{perkIds.length === 1 ? '' : 's'}
                     </span>
                   </div>
                 ) : null}

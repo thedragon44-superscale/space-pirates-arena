@@ -44,6 +44,8 @@ export interface ArenaBottomBarProps {
   activeLoadout: SPAPlayerLoadout | null;
   missionLabel?: string;
   onDeploySquad: (compId: number) => void;
+  activeBattalion?: 1 | 2;
+  onToggleBattalion?: () => void;
   recentDeploySlot?: number | null;
   onOpenRules: () => void;
   onOpenMenu: () => void;
@@ -77,6 +79,8 @@ export const ArenaBottomBar: React.FC<ArenaBottomBarProps> = React.memo(
     activeLoadout,
     missionLabel,
     onDeploySquad,
+    activeBattalion = 1,
+    onToggleBattalion,
     recentDeploySlot = null,
     onOpenRules,
     onOpenMenu,
@@ -133,8 +137,10 @@ export const ArenaBottomBar: React.FC<ArenaBottomBarProps> = React.memo(
                   config={config}
                   activeLoadout={activeLoadout}
                   onDeploySquad={onDeploySquad}
+                  activeBattalion={activeBattalion}
+                  onToggleBattalion={onToggleBattalion}
                   recentDeploySlot={recentDeploySlot}
-                  showFlagshipNav={modeSpawnsFlagship || Boolean(mySeat?.flagshipAlive)}
+                  showFlagshipNav={showFlagshipNav}
                   flagshipNavMode={flagshipNavMode}
                   onSelectFlagshipNav={onSelectFlagshipNav}
                 />

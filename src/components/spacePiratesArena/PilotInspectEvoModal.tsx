@@ -516,10 +516,10 @@ export const PilotInspectEvoModal: React.FC<PilotInspectEvoModalProps> = ({
                   <div>
                     <div className="text-[10px] uppercase text-cyan-300 mb-1">Doctrines</div>
                     <div className="flex flex-wrap gap-1.5">
-                      {pilot.doctrineIds.length === 0 && (
+                      {(pilot.doctrineIds ?? []).length === 0 && (
                         <span className="text-[10px] text-slate-500">Ensign default layer</span>
                       )}
-                      {pilot.doctrineIds.map((id) => {
+                      {(pilot.doctrineIds ?? []).map((id) => {
                         const d = doctrinesById.get(id);
                         return (
                           <Badge key={id} variant="outline" className="text-[10px] border-cyan-500/40 text-cyan-200">
@@ -533,10 +533,10 @@ export const PilotInspectEvoModal: React.FC<PilotInspectEvoModalProps> = ({
                   <div>
                     <div className="text-[10px] uppercase text-emerald-300 mb-1">Active Skills</div>
                     <div className="flex flex-wrap gap-1.5">
-                      {pilot.skillIds.length === 0 && (
+                      {(pilot.skillIds ?? []).length === 0 && (
                         <span className="text-[10px] text-slate-500">None</span>
                       )}
-                      {pilot.skillIds.map((id) => {
+                      {(pilot.skillIds ?? []).map((id) => {
                         const s = skillsById.get(id);
                         return (
                           <Badge key={id} variant="outline" className="text-[10px] border-emerald-500/40 text-emerald-200">
@@ -552,10 +552,10 @@ export const PilotInspectEvoModal: React.FC<PilotInspectEvoModalProps> = ({
                   <div>
                     <div className="text-[10px] uppercase text-purple-300 mb-1">Passives &amp; Perks</div>
                     <div className="flex flex-wrap gap-1.5">
-                      {pilot.perkIds.length === 0 && (
+                      {(pilot.perkIds ?? []).length === 0 && (
                         <span className="text-[10px] text-slate-500">None</span>
                       )}
-                      {pilot.perkIds.map((id) => {
+                      {(pilot.perkIds ?? []).map((id) => {
                         const p = perksById.get(id);
                         return (
                           <Badge key={id} variant="outline" className="text-[10px] border-purple-500/40 text-purple-200">

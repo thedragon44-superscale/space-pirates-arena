@@ -527,7 +527,7 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
                 I
               </TooltipTrigger>
               <TooltipContent side="top" className="font-mono text-[10px]">
-                Battalion I · Keys Q–R ({battalionCounts.b1}/4)
+                Battalion I · Keys 1–4 ({battalionCounts.b1}/4)
               </TooltipContent>
             </Tooltip>
 
@@ -545,7 +545,7 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
                 II
               </TooltipTrigger>
               <TooltipContent side="top" className="font-mono text-[10px]">
-                Battalion II · Keys Shift+Q–R ({battalionCounts.b2}/4) · Black-Bordered
+                Battalion II · Shift → Keys 1–4 ({battalionCounts.b2}/4) · Black-Bordered
               </TooltipContent>
             </Tooltip>
           </ToggleGroup>
@@ -884,21 +884,24 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
                               .join('')
                           : '';
 
-                        const pilotDoctrines = pilot
-                          ? pilot.doctrineIds
-                              .map((id) => pilotLookups.doctrinesById.get(id))
-                              .filter((d): d is NonNullable<typeof d> => Boolean(d))
-                          : [];
-                        const pilotSkills = pilot
-                          ? pilot.skillIds
-                              .map((id) => pilotLookups.skillsById.get(id))
-                              .filter((s): s is NonNullable<typeof s> => Boolean(s))
-                          : [];
-                        const pilotPerks = pilot
-                          ? pilot.perkIds
-                              .map((id) => pilotLookups.perksById.get(id))
-                              .filter((p): p is NonNullable<typeof p> => Boolean(p))
-                          : [];
+                        const pilotDoctrines =
+                          pilot && Array.isArray(pilot.doctrineIds)
+                            ? pilot.doctrineIds
+                                .map((id) => pilotLookups.doctrinesById.get(id))
+                                .filter((d): d is NonNullable<typeof d> => Boolean(d))
+                            : [];
+                        const pilotSkills =
+                          pilot && Array.isArray(pilot.skillIds)
+                            ? pilot.skillIds
+                                .map((id) => pilotLookups.skillsById.get(id))
+                                .filter((s): s is NonNullable<typeof s> => Boolean(s))
+                            : [];
+                        const pilotPerks =
+                          pilot && Array.isArray(pilot.perkIds)
+                            ? pilot.perkIds
+                                .map((id) => pilotLookups.perksById.get(id))
+                                .filter((p): p is NonNullable<typeof p> => Boolean(p))
+                            : [];
 
                         const openEnlist = () => {
                           if (readOnly) return;

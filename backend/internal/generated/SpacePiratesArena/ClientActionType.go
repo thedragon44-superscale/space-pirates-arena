@@ -7,75 +7,78 @@ import "strconv"
 type ClientActionType byte
 
 const (
-	ClientActionTypeNone            ClientActionType = 0
-	ClientActionTypeJoinSeat        ClientActionType = 1
-	ClientActionTypeLeaveSeat       ClientActionType = 2
-	ClientActionTypeConfigureSeat   ClientActionType = 3
-	ClientActionTypeSelectLoadout   ClientActionType = 4
-	ClientActionTypeStartMatch      ClientActionType = 5
-	ClientActionTypeDeployUnit      ClientActionType = 6
-	ClientActionTypeDeploySquad     ClientActionType = 7
-	ClientActionTypeDeployBattalion ClientActionType = 8
-	ClientActionTypeResetMatch      ClientActionType = 9
-	ClientActionTypeSetMap          ClientActionType = 10
-	ClientActionTypeRematch         ClientActionType = 11
-	ClientActionTypeSetSkirmishMode ClientActionType = 12
-	ClientActionTypeSetFlagshipNav  ClientActionType = 13
-	ClientActionTypeSyncAck         ClientActionType = 14
-	ClientActionTypeSetBgmTrack     ClientActionType = 15
-	ClientActionTypeSetReady        ClientActionType = 16
-	ClientActionTypeStartReadyTimer ClientActionType = 17
-	ClientActionTypeSetGameMode     ClientActionType = 18
-	ClientActionTypeCloseRoom       ClientActionType = 19
-	ClientActionTypeSetRoomOpen     ClientActionType = 20
+	ClientActionTypeNone             ClientActionType = 0
+	ClientActionTypeJoinSeat         ClientActionType = 1
+	ClientActionTypeLeaveSeat        ClientActionType = 2
+	ClientActionTypeConfigureSeat    ClientActionType = 3
+	ClientActionTypeSelectLoadout    ClientActionType = 4
+	ClientActionTypeStartMatch       ClientActionType = 5
+	ClientActionTypeDeployUnit       ClientActionType = 6
+	ClientActionTypeDeploySquad      ClientActionType = 7
+	ClientActionTypeDeployBattalion  ClientActionType = 8
+	ClientActionTypeResetMatch       ClientActionType = 9
+	ClientActionTypeSetMap           ClientActionType = 10
+	ClientActionTypeRematch          ClientActionType = 11
+	ClientActionTypeSetSkirmishMode  ClientActionType = 12
+	ClientActionTypeSetFlagshipNav   ClientActionType = 13
+	ClientActionTypeSyncAck          ClientActionType = 14
+	ClientActionTypeSetBgmTrack      ClientActionType = 15
+	ClientActionTypeSetReady         ClientActionType = 16
+	ClientActionTypeStartReadyTimer  ClientActionType = 17
+	ClientActionTypeSetGameMode      ClientActionType = 18
+	ClientActionTypeCloseRoom        ClientActionType = 19
+	ClientActionTypeSetRoomOpen      ClientActionType = 20
+	ClientActionTypeSetFlagshipInput ClientActionType = 21
 )
 
 var EnumNamesClientActionType = map[ClientActionType]string{
-	ClientActionTypeNone:            "None",
-	ClientActionTypeJoinSeat:        "JoinSeat",
-	ClientActionTypeLeaveSeat:       "LeaveSeat",
-	ClientActionTypeConfigureSeat:   "ConfigureSeat",
-	ClientActionTypeSelectLoadout:   "SelectLoadout",
-	ClientActionTypeStartMatch:      "StartMatch",
-	ClientActionTypeDeployUnit:      "DeployUnit",
-	ClientActionTypeDeploySquad:     "DeploySquad",
-	ClientActionTypeDeployBattalion: "DeployBattalion",
-	ClientActionTypeResetMatch:      "ResetMatch",
-	ClientActionTypeSetMap:          "SetMap",
-	ClientActionTypeRematch:         "Rematch",
-	ClientActionTypeSetSkirmishMode: "SetSkirmishMode",
-	ClientActionTypeSetFlagshipNav:  "SetFlagshipNav",
-	ClientActionTypeSyncAck:         "SyncAck",
-	ClientActionTypeSetBgmTrack:     "SetBgmTrack",
-	ClientActionTypeSetReady:        "SetReady",
-	ClientActionTypeStartReadyTimer: "StartReadyTimer",
-	ClientActionTypeSetGameMode:     "SetGameMode",
-	ClientActionTypeCloseRoom:       "CloseRoom",
-	ClientActionTypeSetRoomOpen:     "SetRoomOpen",
+	ClientActionTypeNone:             "None",
+	ClientActionTypeJoinSeat:         "JoinSeat",
+	ClientActionTypeLeaveSeat:        "LeaveSeat",
+	ClientActionTypeConfigureSeat:    "ConfigureSeat",
+	ClientActionTypeSelectLoadout:    "SelectLoadout",
+	ClientActionTypeStartMatch:       "StartMatch",
+	ClientActionTypeDeployUnit:       "DeployUnit",
+	ClientActionTypeDeploySquad:      "DeploySquad",
+	ClientActionTypeDeployBattalion:  "DeployBattalion",
+	ClientActionTypeResetMatch:       "ResetMatch",
+	ClientActionTypeSetMap:           "SetMap",
+	ClientActionTypeRematch:          "Rematch",
+	ClientActionTypeSetSkirmishMode:  "SetSkirmishMode",
+	ClientActionTypeSetFlagshipNav:   "SetFlagshipNav",
+	ClientActionTypeSyncAck:          "SyncAck",
+	ClientActionTypeSetBgmTrack:      "SetBgmTrack",
+	ClientActionTypeSetReady:         "SetReady",
+	ClientActionTypeStartReadyTimer:  "StartReadyTimer",
+	ClientActionTypeSetGameMode:      "SetGameMode",
+	ClientActionTypeCloseRoom:        "CloseRoom",
+	ClientActionTypeSetRoomOpen:      "SetRoomOpen",
+	ClientActionTypeSetFlagshipInput: "SetFlagshipInput",
 }
 
 var EnumValuesClientActionType = map[string]ClientActionType{
-	"None":            ClientActionTypeNone,
-	"JoinSeat":        ClientActionTypeJoinSeat,
-	"LeaveSeat":       ClientActionTypeLeaveSeat,
-	"ConfigureSeat":   ClientActionTypeConfigureSeat,
-	"SelectLoadout":   ClientActionTypeSelectLoadout,
-	"StartMatch":      ClientActionTypeStartMatch,
-	"DeployUnit":      ClientActionTypeDeployUnit,
-	"DeploySquad":     ClientActionTypeDeploySquad,
-	"DeployBattalion": ClientActionTypeDeployBattalion,
-	"ResetMatch":      ClientActionTypeResetMatch,
-	"SetMap":          ClientActionTypeSetMap,
-	"Rematch":         ClientActionTypeRematch,
-	"SetSkirmishMode": ClientActionTypeSetSkirmishMode,
-	"SetFlagshipNav":  ClientActionTypeSetFlagshipNav,
-	"SyncAck":         ClientActionTypeSyncAck,
-	"SetBgmTrack":     ClientActionTypeSetBgmTrack,
-	"SetReady":        ClientActionTypeSetReady,
-	"StartReadyTimer": ClientActionTypeStartReadyTimer,
-	"SetGameMode":     ClientActionTypeSetGameMode,
-	"CloseRoom":       ClientActionTypeCloseRoom,
-	"SetRoomOpen":     ClientActionTypeSetRoomOpen,
+	"None":             ClientActionTypeNone,
+	"JoinSeat":         ClientActionTypeJoinSeat,
+	"LeaveSeat":        ClientActionTypeLeaveSeat,
+	"ConfigureSeat":    ClientActionTypeConfigureSeat,
+	"SelectLoadout":    ClientActionTypeSelectLoadout,
+	"StartMatch":       ClientActionTypeStartMatch,
+	"DeployUnit":       ClientActionTypeDeployUnit,
+	"DeploySquad":      ClientActionTypeDeploySquad,
+	"DeployBattalion":  ClientActionTypeDeployBattalion,
+	"ResetMatch":       ClientActionTypeResetMatch,
+	"SetMap":           ClientActionTypeSetMap,
+	"Rematch":          ClientActionTypeRematch,
+	"SetSkirmishMode":  ClientActionTypeSetSkirmishMode,
+	"SetFlagshipNav":   ClientActionTypeSetFlagshipNav,
+	"SyncAck":          ClientActionTypeSyncAck,
+	"SetBgmTrack":      ClientActionTypeSetBgmTrack,
+	"SetReady":         ClientActionTypeSetReady,
+	"StartReadyTimer":  ClientActionTypeStartReadyTimer,
+	"SetGameMode":      ClientActionTypeSetGameMode,
+	"CloseRoom":        ClientActionTypeCloseRoom,
+	"SetRoomOpen":      ClientActionTypeSetRoomOpen,
+	"SetFlagshipInput": ClientActionTypeSetFlagshipInput,
 }
 
 func (v ClientActionType) String() string {

@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	flatbuffers "github.com/google/flatbuffers/go"
 	"space-pirates-arena-server/internal/game/envphysics"
 	SpacePiratesArena "space-pirates-arena-server/internal/generated/SpacePiratesArena"
 	"space-pirates-arena-server/internal/models"
@@ -813,9 +814,7 @@ func TestFlagshipNavModesSupportEvadeCoverAndLiveDeployment(t *testing.T) {
 	}
 	r.enforceMapSeatMaskLocked()
 
-	human := &arenaClient{authPlayerID: 10, authUsername: "captain"}
-	r.clients[human] = true
-	r.handleJoinSeatLocked(human, 0, 1, models.SPAPlayerLoadout{Name: "Test"})
+	r.configureAISeatWithCharacterLocked(0, "", 0, 0)
 	r.configureAISeatWithCharacterLocked(1, "", 0, 0)
 	r.startMatchLocked()
 
@@ -832,18 +831,9 @@ func TestFlagshipNavModesSupportEvadeCoverAndLiveDeployment(t *testing.T) {
 		t.Fatalf("expected default nav Hold, got %v", r.seats[0].FlagshipNavMode)
 	}
 	startPos := flag0.Pos
-	r.mu.Unlock()
 
-	// 2. Send SetFlagshipNav(Advance) via handleAction and step simulation -> moves closer to enemy flagship
-	r.handleAction(human, DecodedClientAction{
-		Action:          SpacePiratesArena.ClientActionTypeSetFlagshipNav,
-		FlagshipNavMode: SpacePiratesArena.FlagshipNavModeAdvance,
-	})
-	r.mu.Lock()
-	if r.seats[0].FlagshipNavMode != SpacePiratesArena.FlagshipNavModeAdvance {
-		r.mu.Unlock()
-		t.Fatalf("expected Advance nav mode, got %v", r.seats[0].FlagshipNavMode)
-	}
+	// 2. AI commander switches to Advance -> moves closer to enemy flagship
+	r.seats[0].FlagshipNavMode = SpacePiratesArena.FlagshipNavModeAdvance
 	for step := 0; step < 60; step++ {
 		r.tick++
 		r.stepActiveLocked(nil)
@@ -919,6 +909,174 @@ func TestFlagshipNavModesSupportEvadeCoverAndLiveDeployment(t *testing.T) {
 	st.Seats(&fbSeat0, 0)
 	if fbSeat0.FlagshipNavMode() != SpacePiratesArena.FlagshipNavModeEvade {
 		t.Fatalf("expected FlatBuffers seat 0 flagship_nav_mode=Evade, got %v", fbSeat0.FlagshipNavMode())
+	}
+}
+
+func TestHumanFlagshipManualControl(t *testing.T) {
+	cfg := testConfig()
+	cfg.Units["flagship"] = models.SPAUnitConfig{
+		UnitClass: "flagship", DisplayName: "Command Flagship", WeightClass: 9,
+		IsBase: true, UnifiedVitals: true, IsCommandShip: true,
+		AIBehavior: "flagship_hold", ProjType: "laser", CanFire: true,
+		ShieldBase: 10000, HullBase: 14000, Speed: 2.5, TurnRate: 0.25,
+		DamagePerShot: 55, MaxCooldown: 16, ProjectileSpeed: 24, ProjectileRange: 460, OptimalRange: 340,
+		RallyAuraRadius: 320, IsEnabled: true,
+	}
+
+	r := NewArenaRoom("flagship-manual-room", "pve", cfg)
+	r.mu.Lock()
+	r.skirmishMode = SpacePiratesArena.SkirmishModeFlagshipBattle
+	r.world.Env.Objects = nil
+	r.world.Env.SeatAnchors = map[int]models.MapSeatAnchor{
+		0: {SeatIndex: 0, PosX: 1200, PosY: 900},
+		1: {SeatIndex: 1, PosX: 2400, PosY: 900},
+	}
+	r.enforceMapSeatMaskLocked()
+
+	human := &arenaClient{authPlayerID: 42, authUsername: "pilot"}
+	r.clients[human] = true
+	r.handleJoinSeatLocked(human, 0, 1, models.SPAPlayerLoadout{Name: "Manual"})
+	r.configureAISeatWithCharacterLocked(1, "", 0, 0)
+	r.startMatchLocked()
+	// Put room directly into Active phase for deterministic input testing
+	r.phase = SpacePiratesArena.MatchPhaseActive
+	r.countdownTicks = 0
+	flag0 := r.units[r.seats[0].BaseUnitID]
+	if flag0 == nil {
+		r.mu.Unlock()
+		t.Fatal("expected human flagship to spawn")
+	}
+	flag0.Pos = Vec2{X: 1200, Y: 900}
+	flag0.Vel = Vec2{}
+	flag0.Angle = 0
+	r.mu.Unlock()
+
+	// 1. SetFlagshipNav from a human client is ignored (human always pilots manually)
+	r.handleAction(human, DecodedClientAction{
+		Action:          SpacePiratesArena.ClientActionTypeSetFlagshipNav,
+		FlagshipNavMode: SpacePiratesArena.FlagshipNavModeAdvance,
+	})
+	r.mu.Lock()
+	if r.seats[0].FlagshipNavMode != SpacePiratesArena.FlagshipNavModeHold {
+		r.mu.Unlock()
+		t.Fatalf("expected human SetFlagshipNav to be ignored, got %v", r.seats[0].FlagshipNavMode)
+	}
+	r.mu.Unlock()
+
+	// 2. Aim North (up, -Y) and press W -> moves toward smaller Y (ship-relative forward)
+	r.handleAction(human, DecodedClientAction{
+		Action:      SpacePiratesArena.ClientActionTypeSetFlagshipInput,
+		MoveForward: 1,
+		MoveStrafe:  0,
+		AimX:        1200,
+		AimY:        400,
+		HasAim:      true,
+		ManualFire:  true,
+	})
+	r.mu.Lock()
+	for step := 0; step < 25; step++ {
+		r.tick++
+		r.seats[0].ManualLastInputTick = r.tick
+		r.stepActiveLocked(nil)
+	}
+	if flag0.Pos.Y >= 870 {
+		r.mu.Unlock()
+		t.Fatalf("expected W while aiming north to move up (-Y), got pos %+v angle %.2f", flag0.Pos, flag0.Angle)
+	}
+	if len(r.projectiles) == 0 {
+		r.mu.Unlock()
+		t.Fatal("expected left-click manual fire to spawn projectiles")
+	}
+
+	// 3. Press S while still aiming north -> reverses toward larger Y (+Y)
+	startReverseY := flag0.Pos.Y
+	r.mu.Unlock()
+	r.handleAction(human, DecodedClientAction{
+		Action:      SpacePiratesArena.ClientActionTypeSetFlagshipInput,
+		MoveForward: -1,
+		MoveStrafe:  0,
+		AimX:        1200,
+		AimY:        400,
+		HasAim:      true,
+		ManualFire:  false,
+	})
+	r.mu.Lock()
+	for step := 0; step < 30; step++ {
+		r.tick++
+		r.seats[0].ManualLastInputTick = r.tick
+		r.stepActiveLocked(nil)
+	}
+	if flag0.Pos.Y <= startReverseY+10 {
+		r.mu.Unlock()
+		t.Fatalf("expected S while aiming north to reverse south (+Y), startY=%.1f nowY=%.1f", startReverseY, flag0.Pos.Y)
+	}
+
+	// 4. Reject NaN input safely
+	prevFwd := r.seats[0].ManualMoveForward
+	r.mu.Unlock()
+	r.handleAction(human, DecodedClientAction{
+		Action:      SpacePiratesArena.ClientActionTypeSetFlagshipInput,
+		MoveForward: float32(math.NaN()),
+		MoveStrafe:  0,
+	})
+	r.mu.Lock()
+	if r.seats[0].ManualMoveForward != prevFwd {
+		r.mu.Unlock()
+		t.Fatal("expected NaN flagship input to be ignored")
+	}
+
+	// 5. Deadman timeout clears thrust & fire when no fresh packets arrive
+	r.seats[0].ManualMoveForward = 1
+	r.seats[0].ManualFire = true
+	r.seats[0].ManualLastInputTick = r.tick
+	r.tick += flagshipManualDeadmanTicks + 5
+	stepFlagshipManual(flag0, &r.seats[0], r.world, models.NormalizeSPATuningConfig(r.config.Ruleset.Tuning), r.tick)
+	if flag0.IsFiring {
+		r.mu.Unlock()
+		t.Fatal("expected deadman timeout to stop firing")
+	}
+
+	// 6. Legacy IsStationaryAfterDeployment extended stat must not freeze a piloted flagship
+	flag0.ExtendedStats.IsStationaryAfterDeployment = true
+	flag0.Angle = 0
+	flag0.Vel = Vec2{}
+	startX := flag0.Pos.X
+	r.seats[0].ManualMoveForward = 1
+	r.seats[0].ManualMoveStrafe = 0
+	r.seats[0].ManualHasAim = false
+	r.seats[0].ManualLastInputTick = r.tick
+	for step := 0; step < 10; step++ {
+		r.tick++
+		r.seats[0].ManualLastInputTick = r.tick
+		stepFlagshipManual(flag0, &r.seats[0], r.world, models.NormalizeSPATuningConfig(r.config.Ruleset.Tuning), r.tick)
+	}
+	if flag0.Pos.X <= startX+5 {
+		r.mu.Unlock()
+		t.Fatalf("expected piloted flagship to move even with IsStationaryAfterDeployment, startX=%.1f nowX=%.1f", startX, flag0.Pos.X)
+	}
+	r.mu.Unlock()
+
+	// 7. FlatBuffers wire round-trip for SetFlagshipInput
+	fb := flatbuffers.NewBuilder(128)
+	SpacePiratesArena.SPAClientActionStart(fb)
+	SpacePiratesArena.SPAClientActionAddAction(fb, SpacePiratesArena.ClientActionTypeSetFlagshipInput)
+	SpacePiratesArena.SPAClientActionAddMoveForward(fb, 1.0)
+	SpacePiratesArena.SPAClientActionAddMoveStrafe(fb, -0.5)
+	SpacePiratesArena.SPAClientActionAddAimX(fb, 1345.5)
+	SpacePiratesArena.SPAClientActionAddAimY(fb, 678.25)
+	SpacePiratesArena.SPAClientActionAddManualFire(fb, true)
+	SpacePiratesArena.SPAClientActionAddHasAim(fb, true)
+	root := SpacePiratesArena.SPAClientActionEnd(fb)
+	fb.Finish(root)
+	decoded, err := DecodeClientAction(fb.FinishedBytes())
+	if err != nil {
+		t.Fatalf("DecodeClientAction(SetFlagshipInput) failed: %v", err)
+	}
+	if decoded.Action != SpacePiratesArena.ClientActionTypeSetFlagshipInput ||
+		decoded.MoveForward != 1.0 || decoded.MoveStrafe != -0.5 ||
+		decoded.AimX != 1345.5 || decoded.AimY != 678.25 ||
+		!decoded.ManualFire || !decoded.HasAim {
+		t.Fatalf("unexpected decoded SetFlagshipInput: %+v", decoded)
 	}
 }
 

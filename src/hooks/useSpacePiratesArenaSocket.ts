@@ -31,6 +31,7 @@ import {
   encodeSPAResetMatch,
   encodeSPASelectLoadout,
   encodeSPASetBgmTrack,
+  encodeSPASetFlagshipInput,
   encodeSPASetFlagshipNav,
   encodeSPASetGameMode,
   encodeSPASetMap,
@@ -130,6 +131,7 @@ function seatsChangedStructurally(
       a.anchorAvailable !== b.anchorAvailable ||
       a.baseVisualPreset !== b.baseVisualPreset ||
       a.flagshipNavMode !== b.flagshipNavMode ||
+      a.flagshipAlive !== b.flagshipAlive ||
       a.isReady !== b.isReady
     ) {
       return true;
@@ -189,6 +191,14 @@ export interface UseSpacePiratesArenaSocketResult {
   setGameMode: (modeKey: string) => void;
   setBgmTrack: (track: string) => void;
   setFlagshipNav: (mode: FlagshipNavMode) => void;
+  sendFlagshipInput: (
+    moveForward: number,
+    moveStrafe: number,
+    aimX: number,
+    aimY: number,
+    hasAim: boolean,
+    manualFire: boolean
+  ) => void;
   selectLoadout: (loadoutSlot: number) => void;
   setReady: (ready: boolean) => void;
   startReadyTimer: () => void;
@@ -753,6 +763,25 @@ export function useSpacePiratesArenaSocket(
     [sendBinary]
   );
 
+  const sendFlagshipInput = useCallback(
+    (
+      moveForward: number,
+      moveStrafe: number,
+      aimX: number,
+      aimY: number,
+      hasAim: boolean,
+      manualFire: boolean
+    ) => {
+      const ws = wsRef.current;
+      if (!ws || ws.readyState !== WebSocket.OPEN) return;
+      if (ws.bufferedAmount > 8192) return;
+      sendBinary(
+        encodeSPASetFlagshipInput(moveForward, moveStrafe, aimX, aimY, hasAim, manualFire)
+      );
+    },
+    [sendBinary]
+  );
+
   const selectLoadout = useCallback(
     (loadoutSlot: number) => {
       sendBinary(encodeSPASelectLoadout(loadoutSlot));
@@ -844,6 +873,7 @@ export function useSpacePiratesArenaSocket(
     setGameMode,
     setBgmTrack,
     setFlagshipNav,
+    sendFlagshipInput,
     selectLoadout,
     setReady,
     startReadyTimer,

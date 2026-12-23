@@ -75,6 +75,13 @@ type Seat struct {
 	BaseRaidDamageAccum float64
 	IsReady             bool
 	FlagshipNavMode     SpacePiratesArena.FlagshipNavMode
+	ManualMoveForward   float64
+	ManualMoveStrafe    float64
+	ManualAimX          float64
+	ManualAimY          float64
+	ManualHasAim        bool
+	ManualFire          bool
+	ManualLastInputTick uint64
 	Eliminated          bool
 	EliminationReason   SpacePiratesArena.EliminationReason
 	DeployCooldown      int

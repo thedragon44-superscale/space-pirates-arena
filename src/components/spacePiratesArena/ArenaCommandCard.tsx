@@ -34,13 +34,11 @@ interface FlagshipNavOption {
   Icon: React.ComponentType<{ className?: string }>;
 }
 
-const SQUAD_DEPLOY_KEYS = ['Q', 'W', 'E', 'R'] as const;
+const SQUAD_DEPLOY_KEYS = ['1', '2', '3', '4'] as const;
 
 const getSquadHotkey = (slotNum: number): { compact: string; full: string } => {
-  const letter = SQUAD_DEPLOY_KEYS[(slotNum - 1) % 4] ?? String(slotNum);
-  return slotNum > 4
-    ? { compact: `⇧${letter}`, full: `Shift+${letter}` }
-    : { compact: letter, full: letter };
+  const num = SQUAD_DEPLOY_KEYS[(slotNum - 1) % 4] ?? String(slotNum);
+  return { compact: num, full: slotNum > 4 ? `Shift → ${num}` : num };
 };
 
 const FLAGSHIP_NAV_OPTIONS: readonly FlagshipNavOption[] = [
@@ -81,6 +79,10 @@ export interface ArenaCommandCardProps {
   config: SPAConfigSnapshot | null;
   activeLoadout: SPAPlayerLoadout | null;
   onDeploySquad: (compId: number) => void;
+  /** Currently active battalion for 1–4 hotkeys (toggle with Shift) */
+  activeBattalion?: 1 | 2;
+  /** Toggle active battalion callback when clicking the header pill */
+  onToggleBattalion?: () => void;
   /** Slot ID (1..8) currently flashing from an immediate local deploy click/hotkey */
   recentDeploySlot?: number | null;
   /** Flagship Battle 4x1 nav column (hidden when not in Flagship Battle) */
@@ -99,6 +101,8 @@ export const ArenaCommandCard: React.FC<ArenaCommandCardProps> = React.memo(
     config,
     activeLoadout,
     onDeploySquad,
+    activeBattalion = 1,
+    onToggleBattalion,
     recentDeploySlot = null,
     showFlagshipNav = false,
     flagshipNavMode = FlagshipNavMode.Hold,
@@ -142,8 +146,12 @@ export const ArenaCommandCard: React.FC<ArenaCommandCardProps> = React.memo(
 
     const rowHeightClass = embedded ? 'h-6' : 'h-7';
 
-    const renderSquadColumn = (slotIds: readonly number[], isBlackBordered: boolean) => (
-      <div className="flex flex-col gap-1 w-[152px]">
+    const renderSquadColumn = (slotIds: readonly number[], isBlackBordered: boolean, isActiveBat: boolean) => (
+      <div
+        className={`flex flex-col gap-1 w-[152px] transition-opacity ${
+          isActiveBat ? 'opacity-100' : 'opacity-55'
+        }`}
+      >
         {slotIds.map((slotNum) => {
           const sq = activeLoadout?.squads.find((s) => s.id === slotNum);
           const color = SQUAD_COLORS[slotNum] || SQUAD_COLORS[0];
@@ -166,8 +174,8 @@ export const ArenaCommandCard: React.FC<ArenaCommandCardProps> = React.memo(
                 />
                 <div className="flex items-center gap-1.5 min-w-0">
                   <TacticalKeycap
-                    hotkey={hotkey.compact}
-                    title={hotkey.full}
+                    hotkey={isActiveBat ? hotkey.compact : '·'}
+                    title={isActiveBat ? hotkey.full : 'Press Shift to toggle battalion'}
                     size="xs"
                     className="opacity-65 shrink-0 whitespace-nowrap"
                   />
@@ -227,10 +235,10 @@ export const ArenaCommandCard: React.FC<ArenaCommandCardProps> = React.memo(
 
               <div className="flex items-center gap-1.5 min-w-0 flex-1">
                 <TacticalKeycap
-                  hotkey={hotkey.compact}
-                  title={hotkey.full}
+                  hotkey={isActiveBat ? hotkey.compact : '·'}
+                  title={isActiveBat ? hotkey.full : 'Press Shift to toggle battalion'}
                   size="xs"
-                  active={justDeployed}
+                  active={justDeployed || (isActiveBat && affordable)}
                   tone="cyan"
                   className={
                     isBlackBordered && !justDeployed
@@ -270,10 +278,44 @@ export const ArenaCommandCard: React.FC<ArenaCommandCardProps> = React.memo(
       >
         {/* Slim 1-Line Header */}
         <div className="flex items-center justify-between gap-2 px-0.5 pb-1 mb-1 border-b border-[var(--spa-border-dim)] text-[9px] font-mono leading-none">
-          <div className="flex items-center gap-2 text-[var(--spa-text-muted)] uppercase tracking-[0.12em]">
-            <span className="font-bold text-[var(--spa-text-secondary)]">BAT I</span>
-            <span>|</span>
-            <span className="font-bold text-[var(--spa-text-secondary)]">BAT II</span>
+          <div className="flex items-center gap-1.5 text-[var(--spa-text-muted)] uppercase tracking-[0.12em]">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onToggleBattalion?.();
+              }}
+              title="Toggle active battalion for 1–4 hotkeys (Shift)"
+              className={`font-bold cursor-pointer hover:text-[var(--spa-cyan)] ${
+                activeBattalion === 1 ? 'text-[var(--spa-cyan)]' : 'text-[var(--spa-text-muted)]'
+              }`}
+            >
+              BAT I
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onToggleBattalion?.();
+              }}
+              title="Toggle active battalion for 1–4 hotkeys (Shift)"
+              className="px-1 py-[1px] border border-[var(--spa-border-dim)] bg-[rgba(8,13,24,0.9)] text-[8px] font-bold text-[var(--spa-text-secondary)] hover:border-[var(--spa-cyan)] hover:text-[var(--spa-cyan)] cursor-pointer"
+            >
+              ⇧
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onToggleBattalion?.();
+              }}
+              title="Toggle active battalion for 1–4 hotkeys (Shift)"
+              className={`font-bold cursor-pointer hover:text-[var(--spa-cyan)] ${
+                activeBattalion === 2 ? 'text-[var(--spa-cyan)]' : 'text-[var(--spa-text-muted)]'
+              }`}
+            >
+              BAT II
+            </button>
             {showFlagshipNav && (
               <>
                 <span>|</span>
@@ -297,8 +339,8 @@ export const ArenaCommandCard: React.FC<ArenaCommandCardProps> = React.memo(
         {/* Main Body: Left (4x2 Battalions) + Right (4x1 Flagship Nav Single-Select Group) */}
         <div className="flex items-stretch gap-1.5">
           <div className="flex items-stretch gap-1">
-            {renderSquadColumn(BATTALION_1_SQUAD_IDS, false)}
-            {renderSquadColumn(BATTALION_2_SQUAD_IDS, true)}
+            {renderSquadColumn(BATTALION_1_SQUAD_IDS, false, activeBattalion === 1)}
+            {renderSquadColumn(BATTALION_2_SQUAD_IDS, true, activeBattalion === 2)}
           </div>
 
           {showFlagshipNav && (

@@ -322,7 +322,7 @@ export function evaluateSquadSynergy(
 
   const pickDoc = (pilot: PilotProfile | undefined, layer: string): CatalogDoctrine | undefined => {
     if (pilot) {
-      for (const did of pilot.doctrineIds) {
+      for (const did of pilot.doctrineIds ?? []) {
         const d = doctrinesById.get(did);
         if (d && d.brainLayer === layer) return d;
       }
@@ -369,7 +369,7 @@ export function evaluateSquadSynergy(
       });
     }
 
-    for (const skId of pilot.skillIds) {
+    for (const skId of pilot.skillIds ?? []) {
       const sk = skillsById.get(skId);
       if (!sk || !sk.isEnabled) continue;
       activeSkills.push({
@@ -380,7 +380,7 @@ export function evaluateSquadSynergy(
       });
     }
 
-    for (const pkId of pilot.perkIds) {
+    for (const pkId of pilot.perkIds ?? []) {
       const pk = perksById.get(pkId);
       if (!pk || !pk.isEnabled) continue;
       if (pk.requiresPreferredClass && !prefMatched) continue;

@@ -85,7 +85,8 @@ enum ClientActionType : ubyte {
   StartReadyTimer = 17,
   SetGameMode = 18,
   CloseRoom = 19,
-  SetRoomOpen = 20
+  SetRoomOpen = 20,
+  SetFlagshipInput = 21
 }
 
 enum ArenaEventKind : ubyte {
@@ -457,6 +458,12 @@ table SPAClientAction {
   ready: bool;
   game_mode_key: string;
   room_open: bool = true;
+  move_forward: float;
+  move_strafe: float;
+  aim_x: float;
+  aim_y: float;
+  manual_fire: bool;
+  has_aim: bool;
 }
 
 root_type SPAServerState;

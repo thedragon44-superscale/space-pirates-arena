@@ -253,8 +253,80 @@ func (rcv *SPAClientAction) MutateRoomOpen(n bool) bool {
 	return rcv._tab.MutateBoolSlot(40, n)
 }
 
+func (rcv *SPAClientAction) MoveForward() float32 {
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(42))
+	if o != 0 {
+		return rcv._tab.GetFloat32(o + rcv._tab.Pos)
+	}
+	return 0.0
+}
+
+func (rcv *SPAClientAction) MutateMoveForward(n float32) bool {
+	return rcv._tab.MutateFloat32Slot(42, n)
+}
+
+func (rcv *SPAClientAction) MoveStrafe() float32 {
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(44))
+	if o != 0 {
+		return rcv._tab.GetFloat32(o + rcv._tab.Pos)
+	}
+	return 0.0
+}
+
+func (rcv *SPAClientAction) MutateMoveStrafe(n float32) bool {
+	return rcv._tab.MutateFloat32Slot(44, n)
+}
+
+func (rcv *SPAClientAction) AimX() float32 {
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(46))
+	if o != 0 {
+		return rcv._tab.GetFloat32(o + rcv._tab.Pos)
+	}
+	return 0.0
+}
+
+func (rcv *SPAClientAction) MutateAimX(n float32) bool {
+	return rcv._tab.MutateFloat32Slot(46, n)
+}
+
+func (rcv *SPAClientAction) AimY() float32 {
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(48))
+	if o != 0 {
+		return rcv._tab.GetFloat32(o + rcv._tab.Pos)
+	}
+	return 0.0
+}
+
+func (rcv *SPAClientAction) MutateAimY(n float32) bool {
+	return rcv._tab.MutateFloat32Slot(48, n)
+}
+
+func (rcv *SPAClientAction) ManualFire() bool {
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(50))
+	if o != 0 {
+		return rcv._tab.GetBool(o + rcv._tab.Pos)
+	}
+	return false
+}
+
+func (rcv *SPAClientAction) MutateManualFire(n bool) bool {
+	return rcv._tab.MutateBoolSlot(50, n)
+}
+
+func (rcv *SPAClientAction) HasAim() bool {
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(52))
+	if o != 0 {
+		return rcv._tab.GetBool(o + rcv._tab.Pos)
+	}
+	return false
+}
+
+func (rcv *SPAClientAction) MutateHasAim(n bool) bool {
+	return rcv._tab.MutateBoolSlot(52, n)
+}
+
 func SPAClientActionStart(builder *flatbuffers.Builder) {
-	builder.StartObject(19)
+	builder.StartObject(25)
 }
 func SPAClientActionAddAction(builder *flatbuffers.Builder, action ClientActionType) {
 	builder.PrependByteSlot(0, byte(action), 0)
@@ -312,6 +384,24 @@ func SPAClientActionAddGameModeKey(builder *flatbuffers.Builder, gameModeKey fla
 }
 func SPAClientActionAddRoomOpen(builder *flatbuffers.Builder, roomOpen bool) {
 	builder.PrependBoolSlot(18, roomOpen, true)
+}
+func SPAClientActionAddMoveForward(builder *flatbuffers.Builder, moveForward float32) {
+	builder.PrependFloat32Slot(19, moveForward, 0.0)
+}
+func SPAClientActionAddMoveStrafe(builder *flatbuffers.Builder, moveStrafe float32) {
+	builder.PrependFloat32Slot(20, moveStrafe, 0.0)
+}
+func SPAClientActionAddAimX(builder *flatbuffers.Builder, aimX float32) {
+	builder.PrependFloat32Slot(21, aimX, 0.0)
+}
+func SPAClientActionAddAimY(builder *flatbuffers.Builder, aimY float32) {
+	builder.PrependFloat32Slot(22, aimY, 0.0)
+}
+func SPAClientActionAddManualFire(builder *flatbuffers.Builder, manualFire bool) {
+	builder.PrependBoolSlot(23, manualFire, false)
+}
+func SPAClientActionAddHasAim(builder *flatbuffers.Builder, hasAim bool) {
+	builder.PrependBoolSlot(24, hasAim, false)
 }
 func SPAClientActionEnd(builder *flatbuffers.Builder) flatbuffers.UOffsetT {
 	return builder.EndObject()

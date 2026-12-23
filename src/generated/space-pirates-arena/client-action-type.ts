@@ -23,5 +23,6 @@ export enum ClientActionType {
   StartReadyTimer = 17,
   SetGameMode = 18,
   CloseRoom = 19,
-  SetRoomOpen = 20
+  SetRoomOpen = 20,
+  SetFlagshipInput = 21
 }

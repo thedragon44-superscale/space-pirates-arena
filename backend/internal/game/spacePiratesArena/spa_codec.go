@@ -79,6 +79,12 @@ type DecodedClientAction struct {
 	Ready           bool
 	GameModeKey     string
 	RoomOpen        bool
+	MoveForward     float32
+	MoveStrafe      float32
+	AimX            float32
+	AimY            float32
+	ManualFire      bool
+	HasAim          bool
 }
 
 // Codec reuses a FlatBuffers builder and scratch offset slices to keep 60Hz encoding low-allocation.
@@ -1038,7 +1044,8 @@ func DecodeClientAction(payload []byte) (DecodedClientAction, error) {
 			SpacePiratesArena.ClientActionTypeStartReadyTimer,
 			SpacePiratesArena.ClientActionTypeSetGameMode,
 			SpacePiratesArena.ClientActionTypeCloseRoom,
-			SpacePiratesArena.ClientActionTypeSetRoomOpen:
+			SpacePiratesArena.ClientActionTypeSetRoomOpen,
+			SpacePiratesArena.ClientActionTypeSetFlagshipInput:
 		default:
 			parseErr = fmt.Errorf("%w: %d", ErrUnknownClientAction, act)
 			return
@@ -1064,6 +1071,12 @@ func DecodeClientAction(payload []byte) (DecodedClientAction, error) {
 			Ready:           msg.Ready(),
 			GameModeKey:     string(msg.GameModeKey()),
 			RoomOpen:        msg.RoomOpen(),
+			MoveForward:     msg.MoveForward(),
+			MoveStrafe:      msg.MoveStrafe(),
+			AimX:            msg.AimX(),
+			AimY:            msg.AimY(),
+			ManualFire:      msg.ManualFire(),
+			HasAim:          msg.HasAim(),
 		}
 	}()
 

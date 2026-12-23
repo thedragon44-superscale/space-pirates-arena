@@ -132,8 +132,38 @@ roomOpen():boolean {
   return offset ? !!this.bb!.readInt8(this.bb_pos + offset) : true;
 }
 
+moveForward():number {
+  const offset = this.bb!.__offset(this.bb_pos, 42);
+  return offset ? this.bb!.readFloat32(this.bb_pos + offset) : 0.0;
+}
+
+moveStrafe():number {
+  const offset = this.bb!.__offset(this.bb_pos, 44);
+  return offset ? this.bb!.readFloat32(this.bb_pos + offset) : 0.0;
+}
+
+aimX():number {
+  const offset = this.bb!.__offset(this.bb_pos, 46);
+  return offset ? this.bb!.readFloat32(this.bb_pos + offset) : 0.0;
+}
+
+aimY():number {
+  const offset = this.bb!.__offset(this.bb_pos, 48);
+  return offset ? this.bb!.readFloat32(this.bb_pos + offset) : 0.0;
+}
+
+manualFire():boolean {
+  const offset = this.bb!.__offset(this.bb_pos, 50);
+  return offset ? !!this.bb!.readInt8(this.bb_pos + offset) : false;
+}
+
+hasAim():boolean {
+  const offset = this.bb!.__offset(this.bb_pos, 52);
+  return offset ? !!this.bb!.readInt8(this.bb_pos + offset) : false;
+}
+
 static startSPAClientAction(builder:flatbuffers.Builder) {
-  builder.startObject(19);
+  builder.startObject(25);
 }
 
 static addAction(builder:flatbuffers.Builder, action:ClientActionType) {
@@ -212,12 +242,36 @@ static addRoomOpen(builder:flatbuffers.Builder, roomOpen:boolean) {
   builder.addFieldInt8(18, +roomOpen, +true);
 }
 
+static addMoveForward(builder:flatbuffers.Builder, moveForward:number) {
+  builder.addFieldFloat32(19, moveForward, 0.0);
+}
+
+static addMoveStrafe(builder:flatbuffers.Builder, moveStrafe:number) {
+  builder.addFieldFloat32(20, moveStrafe, 0.0);
+}
+
+static addAimX(builder:flatbuffers.Builder, aimX:number) {
+  builder.addFieldFloat32(21, aimX, 0.0);
+}
+
+static addAimY(builder:flatbuffers.Builder, aimY:number) {
+  builder.addFieldFloat32(22, aimY, 0.0);
+}
+
+static addManualFire(builder:flatbuffers.Builder, manualFire:boolean) {
+  builder.addFieldInt8(23, +manualFire, +false);
+}
+
+static addHasAim(builder:flatbuffers.Builder, hasAim:boolean) {
+  builder.addFieldInt8(24, +hasAim, +false);
+}
+
 static endSPAClientAction(builder:flatbuffers.Builder):flatbuffers.Offset {
   const offset = builder.endObject();
   return offset;
 }
 
-static createSPAClientAction(builder:flatbuffers.Builder, action:ClientActionType, playerId:number, seatIndex:number, seatKind:SeatKind, aiDifficulty:AIDifficulty, aiPresetKeyOffset:flatbuffers.Offset, loadoutSlot:number, unitTypeOffset:flatbuffers.Offset, compId:number, mapId:number, aiCommanderId:number, characterId:number, skirmishMode:SkirmishMode, flagshipNavMode:FlagshipNavMode, ackTick:bigint, bgmTrackOffset:flatbuffers.Offset, ready:boolean, gameModeKeyOffset:flatbuffers.Offset, roomOpen:boolean):flatbuffers.Offset {
+static createSPAClientAction(builder:flatbuffers.Builder, action:ClientActionType, playerId:number, seatIndex:number, seatKind:SeatKind, aiDifficulty:AIDifficulty, aiPresetKeyOffset:flatbuffers.Offset, loadoutSlot:number, unitTypeOffset:flatbuffers.Offset, compId:number, mapId:number, aiCommanderId:number, characterId:number, skirmishMode:SkirmishMode, flagshipNavMode:FlagshipNavMode, ackTick:bigint, bgmTrackOffset:flatbuffers.Offset, ready:boolean, gameModeKeyOffset:flatbuffers.Offset, roomOpen:boolean, moveForward:number, moveStrafe:number, aimX:number, aimY:number, manualFire:boolean, hasAim:boolean):flatbuffers.Offset {
   SPAClientAction.startSPAClientAction(builder);
   SPAClientAction.addAction(builder, action);
   SPAClientAction.addPlayerId(builder, playerId);
@@ -238,6 +292,12 @@ static createSPAClientAction(builder:flatbuffers.Builder, action:ClientActionTyp
   SPAClientAction.addReady(builder, ready);
   SPAClientAction.addGameModeKey(builder, gameModeKeyOffset);
   SPAClientAction.addRoomOpen(builder, roomOpen);
+  SPAClientAction.addMoveForward(builder, moveForward);
+  SPAClientAction.addMoveStrafe(builder, moveStrafe);
+  SPAClientAction.addAimX(builder, aimX);
+  SPAClientAction.addAimY(builder, aimY);
+  SPAClientAction.addManualFire(builder, manualFire);
+  SPAClientAction.addHasAim(builder, hasAim);
   return SPAClientAction.endSPAClientAction(builder);
 }
 }

@@ -28,6 +28,7 @@ import {
   recordInterpolationStats,
 } from '../../services/diagnosticsCollector';
 import { createViewportRenderer } from '../../renderer/createRenderer';
+import { screenToWorld } from '../../renderer/viewportCamera';
 import {
   InterpolationSnapshot,
   InterpolationTelemetryOut,
@@ -60,6 +61,9 @@ export interface ArenaViewportProps {
   resources: Record<string, SPAResource>;
   units?: Record<string, SPAUnitConfig>;
   mySeatIndex?: number;
+  manualControlEnabled?: boolean;
+  onFlagshipAimChange?: (aimX: number, aimY: number, isFiring: boolean, immediate?: boolean) => void;
+  onRightClickMenu?: () => void;
 }
 
 interface FloatingArenaPopup {
@@ -116,9 +120,20 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
   resources,
   units: unitConfigs,
   mySeatIndex = -1,
+  manualControlEnabled = false,
+  onFlagshipAimChange,
+  onRightClickMenu,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const isFiringRef = useRef<boolean>(false);
+  const lastAimRef = useRef<{ x: number; y: number; valid: boolean }>({ x: 0, y: 0, valid: false });
+  const manualControlRef = useRef<boolean>(manualControlEnabled);
+  manualControlRef.current = manualControlEnabled;
+  const onAimChangeRef = useRef(onFlagshipAimChange);
+  onAimChangeRef.current = onFlagshipAimChange;
+  const onRightClickRef = useRef(onRightClickMenu);
+  onRightClickRef.current = onRightClickMenu;
   const seenEventIdsRef = useRef<Set<number>>(new Set());
   const activePopupsRef = useRef<FloatingArenaPopup[]>([]);
   const unitHistoryRef = useRef<InterpolationSnapshot<SPAUnitSnapshot>[]>([]);
@@ -403,16 +418,20 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
                   : 0;
               let baseTitle = 'BASE';
               if (isMobileFlagship) {
-                const seatNav = snap.seats[u.seatIndex]?.flagshipNavMode;
-                const navTag =
-                  seatNav === FlagshipNavMode.Advance
-                    ? 'ADV'
-                    : seatNav === FlagshipNavMode.Support
-                    ? 'SUP'
-                    : seatNav === FlagshipNavMode.Evade
-                    ? 'EVD'
-                    : 'HOLD';
-                baseTitle = `FLAGSHIP [${navTag}]`;
+                if (unitSeat?.kind === SeatKind.Human) {
+                  baseTitle = 'FLAGSHIP [PILOT]';
+                } else {
+                  const seatNav = unitSeat?.flagshipNavMode;
+                  const navTag =
+                    seatNav === FlagshipNavMode.Advance
+                      ? 'ADV'
+                      : seatNav === FlagshipNavMode.Support
+                      ? 'SUP'
+                      : seatNav === FlagshipNavMode.Evade
+                      ? 'EVD'
+                      : 'HOLD';
+                  baseTitle = `FLAGSHIP [${navTag}]`;
+                }
               }
               labels.push({
                 text: `${baseTitle} · SH ${shPct}% · HP ${hpPct}%`,
@@ -677,16 +696,99 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
     };
   }, [latestStateRef, consumeLatestSnapshot, rendererMode, resolutionScale]);
 
+  useEffect(() => {
+    const releaseFire = () => {
+      if (!isFiringRef.current) return;
+      isFiringRef.current = false;
+      if (lastAimRef.current.valid) {
+        onAimChangeRef.current?.(lastAimRef.current.x, lastAimRef.current.y, false, true);
+      }
+    };
+    const handlePointerUp = (e: PointerEvent) => {
+      if (e.button === 0) releaseFire();
+    };
+    window.addEventListener('pointerup', handlePointerUp);
+    window.addEventListener('blur', releaseFire);
+    return () => {
+      window.removeEventListener('pointerup', handlePointerUp);
+      window.removeEventListener('blur', releaseFire);
+    };
+  }, []);
+
+  const clientToWorldPoint = (clientX: number, clientY: number) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return null;
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    const snap = latestStateRef.current;
+    const arenaW = snap && snap.arenaWidth > 0 ? snap.arenaWidth : 3200;
+    const arenaH = snap && snap.arenaHeight > 0 ? snap.arenaHeight : 1800;
+    return screenToWorld(
+      clientX - rect.left,
+      clientY - rect.top,
+      { mode: 'fit', arenaWidth: arenaW, arenaHeight: arenaH, padding: { top: 0, right: 0, bottom: 0, left: 0 } },
+      rect.width,
+      rect.height
+    );
+  };
+
+  useEffect(() => {
+    if (!manualControlEnabled) {
+      if (isFiringRef.current) {
+        isFiringRef.current = false;
+        if (lastAimRef.current.valid) {
+          onAimChangeRef.current?.(lastAimRef.current.x, lastAimRef.current.y, false, true);
+        }
+      }
+      return;
+    }
+
+    const handleWindowPointerMove = (e: PointerEvent) => {
+      if (!manualControlRef.current) return;
+      const pt = clientToWorldPoint(e.clientX, e.clientY);
+      if (!pt) return;
+      lastAimRef.current = { x: pt.x, y: pt.y, valid: true };
+      onAimChangeRef.current?.(pt.x, pt.y, isFiringRef.current, false);
+    };
+
+    window.addEventListener('pointermove', handleWindowPointerMove, { passive: true });
+    return () => {
+      window.removeEventListener('pointermove', handleWindowPointerMove);
+    };
+  }, [manualControlEnabled]);
+
+  const handleCanvasContextMenu = (e: React.MouseEvent) => {
+    e.preventDefault();
+    if (isFiringRef.current) {
+      isFiringRef.current = false;
+      if (lastAimRef.current.valid) {
+        onAimChangeRef.current?.(lastAimRef.current.x, lastAimRef.current.y, false, true);
+      }
+    }
+    onRightClickRef.current?.();
+  };
+
   return (
     <div
       ref={containerRef}
       className="relative flex-1 w-full h-full overflow-hidden bg-slate-950 select-none"
-      onContextMenu={(e) => e.preventDefault()}
+      onContextMenu={handleCanvasContextMenu}
     >
       <canvas
         key={rendererMode}
         ref={canvasRef}
-        onContextMenu={(e) => e.preventDefault()}
+        onContextMenu={handleCanvasContextMenu}
+        onPointerDown={(e) => {
+          if (!manualControlRef.current || e.button !== 0) return;
+          const pt = clientToWorldPoint(e.clientX, e.clientY);
+          if (pt) {
+            lastAimRef.current = { x: pt.x, y: pt.y, valid: true };
+          }
+          isFiringRef.current = true;
+          if (lastAimRef.current.valid) {
+            onAimChangeRef.current?.(lastAimRef.current.x, lastAimRef.current.y, true, true);
+          }
+        }}
         className="block w-full h-full cursor-crosshair"
       />
     </div>

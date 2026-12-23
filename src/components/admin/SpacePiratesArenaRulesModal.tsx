@@ -57,7 +57,7 @@ interface FlagshipNavBinding {
   Icon: React.ComponentType<{ className?: string }>;
 }
 
-const SQUAD_DEPLOY_KEYS = ['Q', 'W', 'E', 'R'] as const;
+const SQUAD_DEPLOY_KEYS = ['1', '2', '3', '4'] as const;
 
 const FLAGSHIP_NAV_BINDINGS: readonly FlagshipNavBinding[] = [
   {
@@ -817,22 +817,25 @@ export const SpacePiratesArenaRulesModal: React.FC<SpacePiratesArenaRulesModalPr
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <h3 className="font-display text-base font-bold uppercase tracking-[0.1em] text-[var(--spa-cyan)] flex items-center gap-2">
                             <Keyboard className="size-4" />
-                            <span>Squad Deployment Hotkeys (Q–R / Shift+Q–R)</span>
+                            <span>Squad Deployment Hotkeys (1–4 / Shift Toggle)</span>
                           </h3>
                           <span className="text-[10px] font-mono text-[var(--spa-text-secondary)]">
-                            <strong className="text-[var(--spa-text-primary)]">Q–R</strong> (Bat I)
-                            ·{' '}
-                            <strong className="text-[var(--spa-text-primary)]">Shift+Q–R</strong>{' '}
-                            (Bat II) · Active Match Only
+                            <strong className="text-[var(--spa-text-primary)]">1–4</strong> Deploy
+                            · <strong className="text-[var(--spa-text-primary)]">Shift</strong>{' '}
+                            Toggle Bat I / II ·{' '}
+                            <strong className="text-[var(--spa-text-primary)]">WASD + Mouse</strong>{' '}
+                            Pilot Flagship ·{' '}
+                            <strong className="text-[var(--spa-text-primary)]">LMB</strong> Fire ·{' '}
+                            <strong className="text-[var(--spa-text-primary)]">RMB</strong> Menu
                           </span>
                         </div>
 
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                          {/* Battalion I (Q–R) */}
+                          {/* Battalion I (1–4) */}
                           <TelemetryWell contentClassName="p-3.5 flex flex-col gap-2.5">
                             <div className="flex items-center justify-between border-b border-[var(--spa-border-dim)] pb-1.5">
                               <span className="font-display text-xs font-bold uppercase tracking-wider text-[var(--spa-text-primary)]">
-                                Battalion I · Keys Q–R
+                                Battalion I · Keys 1–4
                               </span>
                               <span className="text-[10px] font-mono text-[var(--spa-text-muted)]">
                                 Left Column
@@ -861,11 +864,11 @@ export const SpacePiratesArenaRulesModal: React.FC<SpacePiratesArenaRulesModalPr
                             </div>
                           </TelemetryWell>
 
-                          {/* Battalion II (Shift+Q–R) */}
+                          {/* Battalion II (Shift Toggle + 1–4) */}
                           <TelemetryWell contentClassName="p-3.5 flex flex-col gap-2.5">
                             <div className="flex items-center justify-between border-b border-[var(--spa-border-dim)] pb-1.5">
                               <span className="font-display text-xs font-bold uppercase tracking-wider text-[var(--spa-text-primary)]">
-                                Battalion II · Keys Shift+Q–R
+                                Battalion II · Shift → Keys 1–4
                               </span>
                               <span className="text-[10px] font-mono text-[var(--spa-text-muted)]">
                                 Right Column · Black-Bordered
@@ -874,7 +877,7 @@ export const SpacePiratesArenaRulesModal: React.FC<SpacePiratesArenaRulesModalPr
                             <div className="grid grid-cols-2 gap-2">
                               {BATTALION_2_SQUAD_IDS.map((sqId) => {
                                 const color = SQUAD_COLORS[sqId] || SQUAD_COLORS[0];
-                                const hotkey = `Shift+${SQUAD_DEPLOY_KEYS[(sqId - 1) % 4]}`;
+                                const hotkey = SQUAD_DEPLOY_KEYS[(sqId - 1) % 4];
                                 return (
                                   <div
                                     key={sqId}

@@ -201,9 +201,12 @@ func ClonePilotCatalogSnapshot(src PilotCatalogSnapshot) PilotCatalogSnapshot {
 		if len(v.PortraitFraming) > 0 {
 			cp.PortraitFraming = append(json.RawMessage(nil), v.PortraitFraming...)
 		}
-		cp.DoctrineIDs = append([]int(nil), v.DoctrineIDs...)
-		cp.SkillIDs = append([]int(nil), v.SkillIDs...)
-		cp.PerkIDs = append([]int(nil), v.PerkIDs...)
+		cp.DoctrineIDs = make([]int, len(v.DoctrineIDs))
+		copy(cp.DoctrineIDs, v.DoctrineIDs)
+		cp.SkillIDs = make([]int, len(v.SkillIDs))
+		copy(cp.SkillIDs, v.SkillIDs)
+		cp.PerkIDs = make([]int, len(v.PerkIDs))
+		copy(cp.PerkIDs, v.PerkIDs)
 		dst.PilotsByID[k] = cp
 	}
 	for k, v := range src.PilotsBySlug {

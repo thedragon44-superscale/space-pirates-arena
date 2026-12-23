@@ -13,7 +13,7 @@ import { spAudio } from '../../audio/spacePiratesAudio';
 import { useSettingsStore } from '../../config/settingsStore';
 import { useHideGlobalNav, useSubmodeTag } from '../../config/shellStore';
 import { useSpacePiratesArenaSocket } from '../../hooks/useSpacePiratesArenaSocket';
-import { MatchPhase } from '../../parsers/spacePiratesArenaCodec';
+import { MatchPhase, SkirmishMode } from '../../parsers/spacePiratesArenaCodec';
 import {
   CampaignMission,
   CampaignRuntimeSnapshot,
@@ -115,7 +115,18 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
   const [defeatOverlayOpen, setDefeatOverlayOpen] = useState<boolean>(false);
   const [rulesModalOpen, setRulesModalOpen] = useState<boolean>(false);
   const [pauseMenuOpen, setPauseMenuOpen] = useState<boolean>(false);
+  const [activeBattalion, setActiveBattalion] = useState<1 | 2>(1);
   const [recentDeploySlot, setRecentDeploySlot] = useState<number | null>(null);
+  const flagshipInputRef = useRef({
+    moveForward: 0,
+    moveStrafe: 0,
+    aimX: 0,
+    aimY: 0,
+    hasAim: false,
+    manualFire: false,
+  });
+  const lastFlagshipSendMsRef = useRef<number>(0);
+  const flagshipTrailingTimerRef = useRef<number | null>(null);
   const deployPulseTimerRef = useRef<number | null>(null);
   const matchDialogueEnabled = useSettingsStore((s) => s.matchDialogueEnabled);
   const setSetting = useSettingsStore((s) => s.setSetting);
@@ -233,7 +244,120 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
     leaveSeat,
     startMatch,
     deploySquad,
+    sendFlagshipInput,
   } = useSpacePiratesArenaSocket(stage === 'live-match' ? roomId : '', 'pve', player.id);
+
+  const handleToggleBattalion = useCallback(() => {
+    setActiveBattalion((prev) => (prev === 1 ? 2 : 1));
+  }, []);
+
+  const activeGameModeForPilot = config?.gameModes?.find((m) => m.modeKey === hud.gameModeKey) ?? null;
+  const modeHasFlagship =
+    Boolean(
+      activeGameModeForPilot
+        ? activeGameModeForPilot.rules.spawnFlagship
+        : hud.skirmishMode === SkirmishMode.FlagshipBattle
+    ) || Boolean(mySeat?.flagshipAlive);
+  const isOverlayOpenForPilot = pauseMenuOpen || rulesModalOpen || defeatOverlayOpen;
+  const manualFlagshipEnabled =
+    stage === 'live-match' &&
+    status === 'connected' &&
+    modeHasFlagship &&
+    !isOverlayOpenForPilot &&
+    (hud.phase === MatchPhase.Active || hud.phase === MatchPhase.Countdown) &&
+    Boolean(mySeat && !mySeat.eliminated && (mySeat.flagshipAlive || (modeHasFlagship && mySeat.baseAlive)));
+
+  const flushFlagshipInput = useCallback(
+    (force = false) => {
+      const now = performance.now();
+      const elapsed = now - lastFlagshipSendMsRef.current;
+      if (!force && elapsed < 40) {
+        if (flagshipTrailingTimerRef.current === null) {
+          flagshipTrailingTimerRef.current = window.setTimeout(() => {
+            flagshipTrailingTimerRef.current = null;
+            lastFlagshipSendMsRef.current = performance.now();
+            const inp = flagshipInputRef.current;
+            sendFlagshipInput(
+              inp.moveForward,
+              inp.moveStrafe,
+              inp.aimX,
+              inp.aimY,
+              inp.hasAim,
+              inp.manualFire
+            );
+          }, Math.max(8, 40 - elapsed));
+        }
+        return;
+      }
+      if (flagshipTrailingTimerRef.current !== null) {
+        window.clearTimeout(flagshipTrailingTimerRef.current);
+        flagshipTrailingTimerRef.current = null;
+      }
+      lastFlagshipSendMsRef.current = now;
+      const inp = flagshipInputRef.current;
+      sendFlagshipInput(
+        inp.moveForward,
+        inp.moveStrafe,
+        inp.aimX,
+        inp.aimY,
+        inp.hasAim,
+        inp.manualFire
+      );
+    },
+    [sendFlagshipInput]
+  );
+
+  const handleFlagshipMoveChange = useCallback(
+    (moveForward: number, moveStrafe: number) => {
+      flagshipInputRef.current.moveForward = moveForward;
+      flagshipInputRef.current.moveStrafe = moveStrafe;
+      flushFlagshipInput(true);
+    },
+    [flushFlagshipInput]
+  );
+
+  const handleFlagshipAimChange = useCallback(
+    (aimX: number, aimY: number, isFiring: boolean, immediate = false) => {
+      flagshipInputRef.current.aimX = aimX;
+      flagshipInputRef.current.aimY = aimY;
+      flagshipInputRef.current.hasAim = true;
+      flagshipInputRef.current.manualFire = isFiring;
+      flushFlagshipInput(immediate);
+    },
+    [flushFlagshipInput]
+  );
+
+  useEffect(() => {
+    if (!manualFlagshipEnabled) {
+      const inp = flagshipInputRef.current;
+      if (inp.moveForward !== 0 || inp.moveStrafe !== 0 || inp.manualFire) {
+        inp.moveForward = 0;
+        inp.moveStrafe = 0;
+        inp.manualFire = false;
+        flushFlagshipInput(true);
+      }
+      return;
+    }
+    const timer = window.setInterval(() => {
+      const inp = flagshipInputRef.current;
+      if (inp.moveForward !== 0 || inp.moveStrafe !== 0 || inp.manualFire) {
+        flushFlagshipInput(true);
+      }
+    }, 50);
+    return () => {
+      window.clearInterval(timer);
+      if (flagshipTrailingTimerRef.current !== null) {
+        window.clearTimeout(flagshipTrailingTimerRef.current);
+        flagshipTrailingTimerRef.current = null;
+      }
+    };
+  }, [manualFlagshipEnabled, flushFlagshipInput]);
+
+  useEffect(() => {
+    if (hud.phase === MatchPhase.Lobby || hud.phase === MatchPhase.Countdown) {
+      setActiveBattalion(1);
+    }
+  }, [hud.phase, hud.roundNumber]);
 
   // Auto-join Seat 0 & auto-start campaign match as soon as connected
   useEffect(() => {
@@ -556,6 +680,14 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
               consumeLatestSnapshot={consumeLatestSnapshot}
               resources={config.resources}
               units={config.units}
+              mySeatIndex={mySeat?.seatIndex ?? -1}
+              manualControlEnabled={manualFlagshipEnabled}
+              onFlagshipAimChange={handleFlagshipAimChange}
+              onRightClickMenu={
+                hud.phase === MatchPhase.Active || hud.phase === MatchPhase.Countdown
+                  ? handleTogglePauseMenu
+                  : undefined
+              }
             />
           </div>
 
@@ -736,9 +868,13 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
           latestStateRef={latestStateRef}
           config={config}
           activeLoadout={activeLoadout}
+          activeBattalion={activeBattalion}
+          onToggleBattalion={handleToggleBattalion}
           isPaused={pauseMenuOpen}
           isModalOpen={rulesModalOpen || defeatOverlayOpen}
           isLobbyOpen={false}
+          manualFlagshipEnabled={manualFlagshipEnabled}
+          onFlagshipMoveChange={handleFlagshipMoveChange}
           onDeploySquad={handleDeploySquadWithAudio}
           onToggleMenu={handleTogglePauseMenu}
           escapeManagedByDialog
@@ -752,6 +888,9 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
           mySeat={mySeat}
           config={config}
           activeLoadout={activeLoadout}
+          activeBattalion={activeBattalion}
+          onToggleBattalion={handleToggleBattalion}
+          showFlagshipNav={false}
           missionLabel={`M0${currentMission.missionOrder} · ${currentMission.title}`}
           onDeploySquad={handleDeploySquadWithAudio}
           recentDeploySlot={recentDeploySlot}

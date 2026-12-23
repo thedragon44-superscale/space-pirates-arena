@@ -315,11 +315,15 @@ func StepAI(
 		stepUnitShieldRegen(u, currentTick)
 		if u.IsBase {
 			if u.Speed > 0 {
-				var navMode SpacePiratesArena.FlagshipNavMode
-				if u.SeatIndex >= 0 && int(u.SeatIndex) < MaxSeats {
-					navMode = seats[u.SeatIndex].FlagshipNavMode
+				if u.SeatIndex >= 0 && int(u.SeatIndex) < MaxSeats && seats[u.SeatIndex].Kind == SpacePiratesArena.SeatKindHuman {
+					stepFlagshipManual(u, &seats[u.SeatIndex], world, tuning, currentTick)
+				} else {
+					var navMode SpacePiratesArena.FlagshipNavMode
+					if u.SeatIndex >= 0 && int(u.SeatIndex) < MaxSeats {
+						navMode = seats[u.SeatIndex].FlagshipNavMode
+					}
+					stepFlagshipAI(u, navMode, spawns[u.SeatIndex], &unitsBySeat, world, ruleset, tuning, currentTick)
 				}
-				stepFlagshipAI(u, navMode, spawns[u.SeatIndex], &unitsBySeat, world, ruleset, tuning, currentTick)
 			} else {
 				stepBaseAI(u, &unitsBySeat, world, ruleset, currentTick)
 			}
@@ -562,8 +566,91 @@ func stepBaseAI(u *Unit, unitsBySeat *[MaxSeats][]*Unit, world *WorldState, rule
 }
 
 // ============================================================================
-// 1b. MOBILE FLAGSHIP AI (HOLD / ADVANCE / SUPPORT / EVADE)
+// 1b. MOBILE FLAGSHIP MANUAL CONTROL (HUMAN PLAYERS) & AI (HOLD / ADVANCE / SUPPORT / EVADE)
 // ============================================================================
+
+const flagshipManualDeadmanTicks = TickRateHz / 2 // 0.5s deadman timeout (30 ticks at 60Hz)
+
+func stepFlagshipManual(
+	u *Unit,
+	seat *Seat,
+	world *WorldState,
+	tuning models.SPATuningConfig,
+	currentTick uint64,
+) {
+	u.AIState = "PILOT"
+	u.IsFiring = false
+
+	// Mobile flagships (u.Speed > 0) must remain pilotable even if legacy extended_stats
+	// marks IsStationaryAfterDeployment.
+	speedScale := 1.0
+	if u.ExtendedStats.IsStationaryAfterDeployment {
+		u.ExtendedStats.IsStationaryAfterDeployment = false
+		speedScale = unitEnvSpeedScale(u, world, tuning)
+		u.ExtendedStats.IsStationaryAfterDeployment = true
+	} else {
+		speedScale = unitEnvSpeedScale(u, world, tuning)
+	}
+	effSpeed := u.Speed * speedScale
+	turnRate := math.Max(0.03, u.TurnRate) * 1.5
+
+	// Rotate toward mouse world target (kept active even between movement pulses so ship tracks cursor;
+	// 16px deadzone prevents rapid 180-degree oscillation when flying directly over the pointer).
+	if seat.ManualHasAim {
+		dx := seat.ManualAimX - u.Pos.X
+		dy := seat.ManualAimY - u.Pos.Y
+		if dx*dx+dy*dy > 256.0 {
+			desiredAngle := math.Atan2(dy, dx)
+			u.Angle = rotateTowards(u.Angle, desiredAngle, turnRate)
+		}
+	}
+
+	// Deadman timeout: zero thrust & fire if client stopped sending input packets
+	// (e.g. lost connection, blurred tab, or opened a modal without final zero frame).
+	inputFresh := seat.ManualLastInputTick > 0 && currentTick <= seat.ManualLastInputTick+flagshipManualDeadmanTicks
+	fwd := 0.0
+	strafe := 0.0
+	firing := false
+	if inputFresh {
+		fwd = seat.ManualMoveForward
+		strafe = seat.ManualMoveStrafe
+		firing = seat.ManualFire
+	}
+
+	// Clamp & normalize directional vector so diagonal W+A/W+D never exceeds 1.0x speed
+	mag := math.Hypot(fwd, strafe)
+	if mag > 1.0 {
+		fwd /= mag
+		strafe /= mag
+	}
+
+	// Ship-relative thrust in Y-down screen/world coordinates:
+	//   forward (W = +1, S = -1) -> (cos(a), sin(a))
+	//   strafe  (D = +1, A = -1) -> (-sin(a), cos(a))  [visually right of heading in Y-down]
+	const flagshipVelBlend = 0.16
+	if fwd != 0 || strafe != 0 {
+		cosA := math.Cos(u.Angle)
+		sinA := math.Sin(u.Angle)
+		dirX := cosA*fwd - sinA*strafe
+		dirY := sinA*fwd + cosA*strafe
+		targetVx := dirX*effSpeed + u.EnvAccel.X
+		targetVy := dirY*effSpeed + u.EnvAccel.Y
+		u.Vel.X += (targetVx - u.Vel.X) * flagshipVelBlend
+		u.Vel.Y += (targetVy - u.Vel.Y) * flagshipVelBlend
+	} else {
+		u.Vel.X = u.Vel.X*0.85 + u.EnvAccel.X*flagshipVelBlend
+		u.Vel.Y = u.Vel.Y*0.85 + u.EnvAccel.Y*flagshipVelBlend
+		if math.Hypot(u.Vel.X, u.Vel.Y) < 0.05 {
+			u.Vel = Vec2{}
+		}
+	}
+
+	clampUnitPos(u, world)
+
+	if firing && u.CanFire {
+		u.IsFiring = true
+	}
+}
 
 func stepFlagshipAI(
 	u *Unit,

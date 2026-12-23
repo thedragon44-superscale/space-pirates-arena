@@ -287,6 +287,12 @@ export interface SPAClientActionParams {
   ready?: boolean;
   gameModeKey?: string;
   roomOpen?: boolean;
+  moveForward?: number;
+  moveStrafe?: number;
+  aimX?: number;
+  aimY?: number;
+  manualFire?: boolean;
+  hasAim?: boolean;
 }
 
 // Compact unit bitmask constants (matching backend/internal/game/spacePiratesArena/spa_types.go)
@@ -1149,6 +1155,24 @@ export function encodeSPAClientAction(
   if (params.roomOpen !== undefined) {
     SPAClientAction.addRoomOpen(builder, params.roomOpen);
   }
+  if (params.moveForward !== undefined) {
+    SPAClientAction.addMoveForward(builder, params.moveForward);
+  }
+  if (params.moveStrafe !== undefined) {
+    SPAClientAction.addMoveStrafe(builder, params.moveStrafe);
+  }
+  if (params.aimX !== undefined) {
+    SPAClientAction.addAimX(builder, params.aimX);
+  }
+  if (params.aimY !== undefined) {
+    SPAClientAction.addAimY(builder, params.aimY);
+  }
+  if (params.manualFire !== undefined) {
+    SPAClientAction.addManualFire(builder, params.manualFire);
+  }
+  if (params.hasAim !== undefined) {
+    SPAClientAction.addHasAim(builder, params.hasAim);
+  }
 
   const root = SPAClientAction.endSPAClientAction(builder);
   builder.finish(root);
@@ -1255,6 +1279,25 @@ export function encodeSPASetFlagshipNav(
   return encodeSPAClientAction({
     action: ClientActionType.SetFlagshipNav,
     flagshipNavMode,
+  });
+}
+
+export function encodeSPASetFlagshipInput(
+  moveForward: number,
+  moveStrafe: number,
+  aimX: number,
+  aimY: number,
+  hasAim: boolean,
+  manualFire: boolean
+): Uint8Array<ArrayBuffer> {
+  return encodeSPAClientAction({
+    action: ClientActionType.SetFlagshipInput,
+    moveForward,
+    moveStrafe,
+    aimX,
+    aimY,
+    hasAim,
+    manualFire,
   });
 }
 
