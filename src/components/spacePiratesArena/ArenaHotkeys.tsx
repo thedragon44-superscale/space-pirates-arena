@@ -124,7 +124,9 @@ export const ArenaHotkeys: React.FC<ArenaHotkeysProps> = React.memo(
       status === 'connected' &&
       !!mySeat &&
       !mySeat.eliminated &&
-      (mySeat.flagshipAlive || mySeat.baseAlive);
+      (hud.phase === MatchPhase.Countdown
+        ? mySeat.flagshipAlive || mySeat.baseAlive
+        : mySeat.flagshipAlive);
 
     // 1. Squad deploy shortcuts (1–4 deploy active battalion: I -> slots 1–4, II -> slots 5–8)
     const combatEnabled = isMatchActive && !isOverlayOpen && seatCanDeploy && !!activeLoadout;

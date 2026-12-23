@@ -1,13 +1,11 @@
 // src/components/spacePiratesArena/ArenaCommandCard.tsx
 import React from 'react';
-import { Anchor, Navigation, Shield, Swords } from 'lucide-react';
 import { getSeatPaletteColors, useSettingsStore } from '../../config/settingsStore';
 import {
   SPAConnectionStatus,
   SPAHudState,
 } from '../../hooks/useSpacePiratesArenaSocket';
 import {
-  FlagshipNavMode,
   MatchPhase,
   SPASeatSnapshot,
 } from '../../parsers/spacePiratesArenaCodec';
@@ -22,17 +20,6 @@ import {
   SQUAD_COLORS,
 } from '../../utils/groupingColors';
 import { TacticalKeycap } from '@/components/ui/tactical';
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
-
-export { FlagshipNavMode };
-
-interface FlagshipNavOption {
-  mode: FlagshipNavMode;
-  hotkey: string;
-  label: string;
-  accentHex: string;
-  Icon: React.ComponentType<{ className?: string }>;
-}
 
 const SQUAD_DEPLOY_KEYS = ['1', '2', '3', '4'] as const;
 
@@ -41,37 +28,6 @@ const getSquadHotkey = (slotNum: number): { compact: string; full: string } => {
   return { compact: num, full: slotNum > 4 ? `Shift → ${num}` : num };
 };
 
-const FLAGSHIP_NAV_OPTIONS: readonly FlagshipNavOption[] = [
-  {
-    mode: FlagshipNavMode.Hold,
-    hotkey: '1',
-    label: 'HOLD',
-    accentHex: '#00e5ff',
-    Icon: Anchor,
-  },
-  {
-    mode: FlagshipNavMode.Advance,
-    hotkey: '2',
-    label: 'ADVANCE',
-    accentHex: '#ff9d00',
-    Icon: Swords,
-  },
-  {
-    mode: FlagshipNavMode.Support,
-    hotkey: '3',
-    label: 'SUPPORT',
-    accentHex: '#10e898',
-    Icon: Shield,
-  },
-  {
-    mode: FlagshipNavMode.Evade,
-    hotkey: '4',
-    label: 'EVADE',
-    accentHex: '#ff2a85',
-    Icon: Navigation,
-  },
-];
-
 export interface ArenaCommandCardProps {
   status: SPAConnectionStatus;
   hud: SPAHudState;
@@ -79,16 +35,14 @@ export interface ArenaCommandCardProps {
   config: SPAConfigSnapshot | null;
   activeLoadout: SPAPlayerLoadout | null;
   onDeploySquad: (compId: number) => void;
-  /** Currently active battalion for 1–4 hotkeys (toggle with Shift) */
+  /** Currently active battalion for scroll/right-click & 1–4 hotkeys (toggle with Middle-Click / Shift) */
   activeBattalion?: 1 | 2;
+  /** Currently highlighted squad slot (1..8) targeted by scroll wheel & right-click deploy */
+  selectedSquadSlot?: number;
   /** Toggle active battalion callback when clicking the header pill */
   onToggleBattalion?: () => void;
   /** Slot ID (1..8) currently flashing from an immediate local deploy click/hotkey */
   recentDeploySlot?: number | null;
-  /** Flagship Battle 4x1 nav column (hidden when not in Flagship Battle) */
-  showFlagshipNav?: boolean;
-  flagshipNavMode?: FlagshipNavMode;
-  onSelectFlagshipNav?: (mode: FlagshipNavMode) => void;
   /** When true, render flush/inline inside ArenaBottomBar with ultra-slim 24px rows */
   embedded?: boolean;
 }
@@ -102,11 +56,9 @@ export const ArenaCommandCard: React.FC<ArenaCommandCardProps> = React.memo(
     activeLoadout,
     onDeploySquad,
     activeBattalion = 1,
+    selectedSquadSlot = 1,
     onToggleBattalion,
     recentDeploySlot = null,
-    showFlagshipNav = false,
-    flagshipNavMode = FlagshipNavMode.Hold,
-    onSelectFlagshipNav,
     embedded = false,
   }) => {
     const seatColorPalette = useSettingsStore((s) => s.seatColorPalette);
@@ -126,14 +78,6 @@ export const ArenaCommandCard: React.FC<ArenaCommandCardProps> = React.memo(
       !mySeat.eliminated &&
       mySeat.baseAlive &&
       !flagshipDeployLocked;
-    const canNavCommand =
-      status === 'connected' &&
-      (hud.phase === MatchPhase.Active || hud.phase === MatchPhase.Countdown) &&
-      !!mySeat &&
-      !mySeat.eliminated &&
-      (hud.phase === MatchPhase.Countdown
-        ? mySeat.baseAlive || mySeat.flagshipAlive
-        : mySeat.flagshipAlive);
 
     const resCurrent = mySeat?.resourceCurrent ?? 0;
     const shipCount = mySeat?.activeUnitCount ?? 0;
@@ -192,23 +136,27 @@ export const ArenaCommandCard: React.FC<ArenaCommandCardProps> = React.memo(
           const capBlocked = shipCount + sq.units.length > shipCap;
           const affordable = canCommand && cost > 0 && resCurrent >= cost && !capBlocked;
           const justDeployed = recentDeploySlot === slotNum;
+          const isSelected = selectedSquadSlot === slotNum;
 
           return (
             <button
               key={slotNum}
               type="button"
               disabled={!affordable && !justDeployed}
-              aria-label={`Deploy ${sq.name} (${hotkey.full}, $${cost})`}
+              aria-label={`Deploy ${sq.name} (${hotkey.full} / Right-Click, $${cost})`}
+              aria-current={isSelected ? 'true' : undefined}
               onClick={(e) => {
                 e.currentTarget.blur();
                 if (affordable) {
                   onDeploySquad(sq.id);
                 }
               }}
-              className={`${rowHeightClass} relative w-full pl-2 pr-1.5 border inline-flex items-center justify-between gap-1.5 spa-snap cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed hover:brightness-125`}
+              className={`${rowHeightClass} relative w-full pl-2 pr-1.5 border inline-flex items-center justify-between gap-1.5 spa-snap cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed hover:brightness-125`}
               style={{
                 backgroundColor: justDeployed
                   ? `${color.hex}44`
+                  : isSelected
+                  ? `${color.hex}2b`
                   : affordable
                   ? 'rgba(8, 13, 24, 0.94)'
                   : 'rgba(5, 8, 15, 0.85)',
@@ -216,29 +164,41 @@ export const ArenaCommandCard: React.FC<ArenaCommandCardProps> = React.memo(
                   ? '#00e5ff'
                   : isBlackBordered
                   ? '#000000'
+                  : isSelected
+                  ? color.hex
                   : affordable
-                  ? `${color.hex}cc`
+                  ? `${color.hex}99`
                   : 'rgba(120, 155, 195, 0.22)',
                 boxShadow: justDeployed
                   ? 'inset 0 0 0 1px #00e5ff'
+                  : isSelected && isBlackBordered
+                  ? `inset 0 0 0 2px ${color.hex}, 0 0 8px ${color.hex}66`
+                  : isSelected
+                  ? `inset 0 0 0 1px ${color.hex}, 0 0 8px ${color.hex}55`
                   : isBlackBordered
                   ? `inset 0 0 0 1px ${affordable ? color.hex : `${color.hex}55`}`
                   : undefined,
               }}
             >
-              {/* Localized 3px left-edge squad color bar */}
+              {/* Localized left-edge squad color bar (wider when highlighted by scroll wheel) */}
               <span
                 aria-hidden="true"
-                className="pointer-events-none absolute inset-y-0 left-0 w-[3px]"
+                className={`pointer-events-none absolute inset-y-0 left-0 ${isSelected ? 'w-[4px]' : 'w-[3px]'}`}
                 style={{ backgroundColor: color.hex }}
               />
 
               <div className="flex items-center gap-1.5 min-w-0 flex-1">
                 <TacticalKeycap
-                  hotkey={isActiveBat ? hotkey.compact : '·'}
-                  title={isActiveBat ? hotkey.full : 'Press Shift to toggle battalion'}
+                  hotkey={isActiveBat ? (isSelected ? '▸' : hotkey.compact) : '·'}
+                  title={
+                    isSelected
+                      ? `Highlighted for Right-Click deploy (Scroll to switch · ${hotkey.full})`
+                      : isActiveBat
+                      ? `${hotkey.full} · Scroll to select for Right-Click`
+                      : 'Middle-Click or press Shift to toggle battalion'
+                  }
                   size="xs"
-                  active={justDeployed || (isActiveBat && affordable)}
+                  active={justDeployed || isSelected || (isActiveBat && affordable)}
                   tone="cyan"
                   className={
                     isBlackBordered && !justDeployed
@@ -246,7 +206,11 @@ export const ArenaCommandCard: React.FC<ArenaCommandCardProps> = React.memo(
                       : 'shrink-0 whitespace-nowrap'
                   }
                 />
-                <span className="font-display text-[10px] font-bold uppercase tracking-tight text-[var(--spa-text-primary)] truncate leading-none">
+                <span
+                  className={`font-display text-[10px] font-bold uppercase tracking-tight truncate leading-none ${
+                    isSelected ? 'text-white' : 'text-[var(--spa-text-primary)]'
+                  }`}
+                >
                   {sq.name}
                 </span>
               </div>
@@ -285,7 +249,7 @@ export const ArenaCommandCard: React.FC<ArenaCommandCardProps> = React.memo(
                 e.currentTarget.blur();
                 onToggleBattalion?.();
               }}
-              title="Toggle active battalion for 1–4 hotkeys (Shift)"
+              title="Toggle active battalion (Middle-Click / Shift)"
               className={`font-bold cursor-pointer hover:text-[var(--spa-cyan)] ${
                 activeBattalion === 1 ? 'text-[var(--spa-cyan)]' : 'text-[var(--spa-text-muted)]'
               }`}
@@ -298,7 +262,7 @@ export const ArenaCommandCard: React.FC<ArenaCommandCardProps> = React.memo(
                 e.currentTarget.blur();
                 onToggleBattalion?.();
               }}
-              title="Toggle active battalion for 1–4 hotkeys (Shift)"
+              title="Toggle active battalion (Middle-Click / Shift)"
               className="px-1 py-[1px] border border-[var(--spa-border-dim)] bg-[rgba(8,13,24,0.9)] text-[8px] font-bold text-[var(--spa-text-secondary)] hover:border-[var(--spa-cyan)] hover:text-[var(--spa-cyan)] cursor-pointer"
             >
               ⇧
@@ -309,19 +273,13 @@ export const ArenaCommandCard: React.FC<ArenaCommandCardProps> = React.memo(
                 e.currentTarget.blur();
                 onToggleBattalion?.();
               }}
-              title="Toggle active battalion for 1–4 hotkeys (Shift)"
+              title="Toggle active battalion (Middle-Click / Shift)"
               className={`font-bold cursor-pointer hover:text-[var(--spa-cyan)] ${
                 activeBattalion === 2 ? 'text-[var(--spa-cyan)]' : 'text-[var(--spa-text-muted)]'
               }`}
             >
               BAT II
             </button>
-            {showFlagshipNav && (
-              <>
-                <span>|</span>
-                <span className="font-bold text-[var(--spa-cyan)]">NAV</span>
-              </>
-            )}
           </div>
           <div className="flex items-center gap-2 shrink-0 spa-tabular">
             <span className="font-bold text-[var(--spa-amber-hot)]">
@@ -336,73 +294,10 @@ export const ArenaCommandCard: React.FC<ArenaCommandCardProps> = React.memo(
           </div>
         </div>
 
-        {/* Main Body: Left (4x2 Battalions) + Right (4x1 Flagship Nav Single-Select Group) */}
-        <div className="flex items-stretch gap-1.5">
-          <div className="flex items-stretch gap-1">
-            {renderSquadColumn(BATTALION_1_SQUAD_IDS, false, activeBattalion === 1)}
-            {renderSquadColumn(BATTALION_2_SQUAD_IDS, true, activeBattalion === 2)}
-          </div>
-
-          {showFlagshipNav && (
-            <ToggleGroup
-              orientation="vertical"
-              multiple={false}
-              disabled={!canNavCommand}
-              spacing={1}
-              value={[String(flagshipNavMode)]}
-              onValueChange={(nextValues) => {
-                if (nextValues.length === 0) return;
-                const nextMode = Number(nextValues[0]) as FlagshipNavMode;
-                if (!Number.isNaN(nextMode)) {
-                  onSelectFlagshipNav?.(nextMode);
-                }
-              }}
-              aria-label="Flagship Navigation Doctrine"
-              className="flex flex-col gap-1 w-11 pl-1.5 border-l border-[var(--spa-border-dim)]"
-            >
-              {FLAGSHIP_NAV_OPTIONS.map((opt) => {
-                const active = flagshipNavMode === opt.mode;
-                const IconComp = opt.Icon;
-                return (
-                  <ToggleGroupItem
-                    key={opt.mode}
-                    value={String(opt.mode)}
-                    variant="outline"
-                    aria-label={`${opt.label} (${opt.hotkey})`}
-                    onClick={(e) => {
-                      e.currentTarget.blur();
-                    }}
-                    className={`${rowHeightClass} relative w-full min-w-0 px-1 rounded-none border inline-flex items-center justify-between gap-0.5 spa-snap cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
-                      active
-                        ? 'text-white'
-                        : 'bg-[rgba(8,12,22,0.88)] hover:bg-[rgba(16,23,38,0.94)] border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]'
-                    }`}
-                    style={
-                      active
-                        ? {
-                            backgroundColor: `${opt.accentHex}29`,
-                            borderColor: opt.accentHex,
-                            color: '#ffffff',
-                          }
-                        : undefined
-                    }
-                  >
-                    {active && (
-                      <span
-                        aria-hidden="true"
-                        className="pointer-events-none absolute inset-x-0 top-0 h-[2px]"
-                        style={{ backgroundColor: opt.accentHex }}
-                      />
-                    )}
-                    <span className="spa-tabular text-[8px] font-extrabold leading-none opacity-85">
-                      {opt.hotkey}
-                    </span>
-                    <IconComp className="size-3 shrink-0" />
-                  </ToggleGroupItem>
-                );
-              })}
-            </ToggleGroup>
-          )}
+        {/* Main Body: 4x2 Battalions */}
+        <div className="flex items-stretch gap-1">
+          {renderSquadColumn(BATTALION_1_SQUAD_IDS, false, activeBattalion === 1)}
+          {renderSquadColumn(BATTALION_2_SQUAD_IDS, true, activeBattalion === 2)}
         </div>
       </div>
     );

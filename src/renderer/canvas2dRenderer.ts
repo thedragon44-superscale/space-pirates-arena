@@ -1489,7 +1489,7 @@ export class Canvas2DRenderer implements ViewportRenderer {
 
       ctx.beginPath();
       ctx.arc(rn.x, rn.y, rn.radius, 0, Math.PI * 2);
-      ctx.fillStyle = rn.depleted ? 'rgba(71, 85, 105, 0.14)' : `${rn.color}20`;
+      ctx.fillStyle = rn.depleted ? 'rgba(71, 85, 105, 0.14)' : hexToRgba(rn.color, 0.125, '#38bdf8');
       ctx.fill();
       ctx.strokeStyle = rn.depleted ? 'rgba(100, 116, 139, 0.55)' : rn.color;
       ctx.lineWidth = 2 * zoomStrokeMult;

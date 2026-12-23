@@ -750,13 +750,14 @@ function decodeDeltaServerState(
   }
 
   // 4. Incremental Env Objects: removals, newly spawned floaters, and moving poses
-  let envDirty = false;
+  // Only additions/removals change topology & GPU texture caches; routine envPoses mutate cached objects in place.
+  let envTopologyDirty = false;
   const remLen = state.removedEnvIdsLength();
   if (remLen > 0) {
     for (let i = 0; i < remLen; i++) {
       const id = state.removedEnvIds(i);
       if (id !== null && cache.envById.delete(id)) {
-        envDirty = true;
+        envTopologyDirty = true;
       }
     }
   }
@@ -766,7 +767,7 @@ function decodeDeltaServerState(
     for (let i = 0; i < added.length; i++) {
       cache.envById.set(added[i].id, added[i]);
     }
-    envDirty = true;
+    envTopologyDirty = true;
   }
 
   const poseLen = state.envPosesLength();
@@ -801,11 +802,10 @@ function decodeDeltaServerState(
         c.vel.x = ovx;
         c.vel.y = ovy;
       }
-      envDirty = true;
     }
   }
 
-  if (envDirty) {
+  if (envTopologyDirty) {
     cache.envArray = Array.from(cache.envById.values());
     cache.envVersion++;
   }

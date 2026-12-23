@@ -2,7 +2,6 @@
 // Instanced native WebGL2 3D mesh pass with DEPTH_COMPONENT24 FBO, pixel-aligned tactical
 // tilted projection, Cook-Torrance GGX PBR shading, LightsBlock UBO, and 3x3 PCF sun shadows.
 
-import { getUnitRotationOffset } from '../spriteRegistry';
 import type { WorldBounds } from '../viewportCamera';
 import type { RenderUnit } from '../viewportRenderer';
 import { createProgram } from './glUtils';
@@ -589,7 +588,7 @@ export class MeshPass3D {
           this.kinematics.set(u.id, kin);
         }
 
-        const rot = u.angle + getUnitRotationOffset(u.unitType);
+        const rot = u.angle;
         const rgb = u.factionColor
           ? resolveCachedHexRGB(u.factionColor, u.faction === 'enemy' ? GLOW_RGB.rose : GLOW_RGB.cyan)
           : u.faction === 'enemy'

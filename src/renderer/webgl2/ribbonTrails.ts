@@ -389,9 +389,9 @@ export class RibbonTrailBatcher {
 
       const count = this.slotCount[slot];
       if (count === 0) {
-        if (this.slotLastSeenFrame[slot] !== this.frameSeq) {
-          this.releaseSlot(slot);
-        }
+        // Release expired slots for both destroyed units and stationary units whose tail faded out.
+        // Actively moving units always emit at least 1 node in Step 2 before Step 3 executes.
+        this.releaseSlot(slot);
         continue;
       }
 

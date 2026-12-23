@@ -7,7 +7,6 @@ import { useHideGlobalNav } from '../../config/shellStore';
 import { useSpacePiratesArenaSocket } from '../../hooks/useSpacePiratesArenaSocket';
 import {
   EliminationReason,
-  FlagshipNavMode,
   MatchPhase,
   SPASeatSnapshot,
   SeatKind,
@@ -118,6 +117,7 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
   const [confirmExitMenu, setConfirmExitMenu] = useState<boolean>(false);
   const [selectedLoadoutSlot, setSelectedLoadoutSlot] = useState<number>(1);
   const [activeBattalion, setActiveBattalion] = useState<1 | 2>(1);
+  const [selectedSquadRow, setSelectedSquadRow] = useState<number>(0);
   const [recentDeploySlot, setRecentDeploySlot] = useState<number | null>(null);
   const flagshipInputRef = useRef({
     moveForward: 0,
@@ -137,8 +137,6 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
     baseUnits: number;
   } | null>(null);
   const pendingDeployTimerRef = useRef<number | null>(null);
-  const [pendingNavMode, setPendingNavMode] = useState<FlagshipNavMode | null>(null);
-  const pendingNavTimerRef = useRef<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [bootRetryNonce, setBootRetryNonce] = useState<number>(0);
 
@@ -260,7 +258,6 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
     setSkirmishMode,
     setGameMode,
     setBgmTrack,
-    setFlagshipNav,
     sendFlagshipInput,
     selectLoadout,
     setReady,
@@ -439,9 +436,6 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
       if (pendingDeployTimerRef.current !== null) {
         window.clearTimeout(pendingDeployTimerRef.current);
       }
-      if (pendingNavTimerRef.current !== null) {
-        window.clearTimeout(pendingNavTimerRef.current);
-      }
     };
   }, []);
 
@@ -461,20 +455,6 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
       setPendingDeploy(null);
     }
   }, [pendingDeploy, hud.phase, hud.roundNumber, mySeat]);
-
-  // Reconcile optimistic Flagship nav stance as soon as authoritative echo matches or match exits active/countdown
-  useEffect(() => {
-    if (pendingNavMode === null) return;
-    const inNavPhase =
-      hud.phase === MatchPhase.Active || hud.phase === MatchPhase.Countdown;
-    if (!inNavPhase || !mySeat || mySeat.flagshipNavMode === pendingNavMode) {
-      if (pendingNavTimerRef.current !== null) {
-        window.clearTimeout(pendingNavTimerRef.current);
-        pendingNavTimerRef.current = null;
-      }
-      setPendingNavMode(null);
-    }
-  }, [pendingNavMode, hud.phase, hud.roundNumber, mySeat]);
 
   const handleToggleMatchMenu = useCallback(() => {
     setConfirmExitMenu(false);
@@ -594,16 +574,71 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
         }
       }
 
+      setActiveBattalion(compId > 4 ? 2 : 1);
+      setSelectedSquadRow((compId - 1) % 4);
       deploySquad(compId);
     },
     [deploySquad, config, activeLoadout, mySeat, hud.phase]
   );
 
+  const selectedSquadSlot = activeBattalion === 1 ? selectedSquadRow + 1 : selectedSquadRow + 5;
+
+  const getPopulatedRowsForBattalion = useCallback(
+    (bat: 1 | 2): number[] => {
+      if (!activeLoadout) return [];
+      const base = bat === 1 ? 1 : 5;
+      const rows: number[] = [];
+      for (let r = 0; r < 4; r++) {
+        const sq = activeLoadout.squads.find((s) => s.id === base + r);
+        if (sq && sq.units.length > 0) rows.push(r);
+      }
+      return rows;
+    },
+    [activeLoadout]
+  );
+
   const handleToggleBattalion = useCallback(() => {
-    setActiveBattalion((prev) => (prev === 1 ? 2 : 1));
-  }, []);
+    setActiveBattalion((prevBat) => {
+      const nextBat: 1 | 2 = prevBat === 1 ? 2 : 1;
+      const populated = getPopulatedRowsForBattalion(nextBat);
+      if (populated.length > 0) {
+        setSelectedSquadRow((prevRow) =>
+          populated.includes(prevRow) ? prevRow : populated[0]
+        );
+      }
+      return nextBat;
+    });
+  }, [getPopulatedRowsForBattalion]);
+
+  const handleScrollSquad = useCallback(
+    (delta: 1 | -1) => {
+      const populated = getPopulatedRowsForBattalion(activeBattalion);
+      setSelectedSquadRow((prevRow) => {
+        if (populated.length === 0) {
+          return (prevRow + delta + 4) % 4;
+        }
+        const idx = populated.indexOf(prevRow);
+        if (idx === -1) {
+          return delta > 0 ? populated[0] : populated[populated.length - 1];
+        }
+        return populated[(idx + delta + populated.length) % populated.length];
+      });
+    },
+    [activeBattalion, getPopulatedRowsForBattalion]
+  );
+
+  // Keep highlighted squad row pointing at a populated slot when loadout changes
+  useEffect(() => {
+    const populated = getPopulatedRowsForBattalion(activeBattalion);
+    if (populated.length > 0 && !populated.includes(selectedSquadRow)) {
+      setSelectedSquadRow(populated[0]);
+    }
+  }, [activeBattalion, selectedSquadRow, getPopulatedRowsForBattalion]);
 
   const activeGameModeForPilot = config?.gameModes?.find((m) => m.modeKey === hud.gameModeKey) ?? null;
+  const deployLocksOnFlagshipLoss = Boolean(
+    activeGameModeForPilot?.rules.spawnFlagship && activeGameModeForPilot.rules.flagshipLossLocksDeploy
+  );
   const modeHasFlagship =
     Boolean(
       activeGameModeForPilot
@@ -612,12 +647,73 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
     ) || Boolean(mySeat?.flagshipAlive);
   const isOverlayOpenForPilot =
     matchMenuOpen || rulesModalOpen || mapPickerOpen || bgmPickerOpen || externalOverlayOpen;
+  const deployControlsEnabled =
+    status === 'connected' &&
+    !isOverlayOpenForPilot &&
+    (hud.phase === MatchPhase.Active || hud.phase === MatchPhase.Countdown) &&
+    Boolean(
+      mySeat &&
+        !mySeat.eliminated &&
+        mySeat.baseAlive &&
+        !(hud.phase === MatchPhase.Active && deployLocksOnFlagshipLoss && !mySeat.flagshipAlive)
+    );
+
+  const handleRightClickDeploy = useCallback(() => {
+    if (
+      status !== 'connected' ||
+      hud.phase !== MatchPhase.Active ||
+      isOverlayOpenForPilot ||
+      !activeLoadout ||
+      !mySeat
+    ) {
+      return;
+    }
+    const sq = activeLoadout.squads.find((s) => s.id === selectedSquadSlot);
+    if (!sq || sq.units.length === 0) return;
+    const cost = config
+      ? computeSPASquadCost(sq, config.units, config.ruleset.squadCostMultiplier)
+      : 0;
+    const liveSeat = latestStateRef.current?.seats?.[mySeat.seatIndex] ?? mySeat;
+    if (
+      liveSeat.eliminated ||
+      !liveSeat.baseAlive ||
+      (deployLocksOnFlagshipLoss && !liveSeat.flagshipAlive)
+    ) {
+      return;
+    }
+    const resCurrent = liveSeat.resourceCurrent ?? 0;
+    const shipCount = liveSeat.activeUnitCount ?? 0;
+    const shipCap =
+      latestStateRef.current?.maxActiveUnitsPerSeat || hud.maxActiveUnitsPerSeat || 40;
+    if (cost > 0 && resCurrent >= cost && shipCount + sq.units.length <= shipCap) {
+      handleDeploySquadWithAudio(sq.id);
+    }
+  }, [
+    status,
+    hud.phase,
+    hud.maxActiveUnitsPerSeat,
+    isOverlayOpenForPilot,
+    activeLoadout,
+    mySeat,
+    selectedSquadSlot,
+    config,
+    latestStateRef,
+    deployLocksOnFlagshipLoss,
+    handleDeploySquadWithAudio,
+  ]);
+  const hasLiveFlagship = Boolean(
+    mySeat &&
+      !mySeat.eliminated &&
+      (hud.phase === MatchPhase.Countdown
+        ? mySeat.flagshipAlive || (modeHasFlagship && mySeat.baseAlive)
+        : mySeat.flagshipAlive)
+  );
   const manualFlagshipEnabled =
     status === 'connected' &&
     modeHasFlagship &&
     !isOverlayOpenForPilot &&
     (hud.phase === MatchPhase.Active || hud.phase === MatchPhase.Countdown) &&
-    Boolean(mySeat && !mySeat.eliminated && (mySeat.flagshipAlive || (modeHasFlagship && mySeat.baseAlive)));
+    hasLiveFlagship;
 
   const flushFlagshipInput = useCallback(
     (force = false) => {
@@ -683,6 +779,10 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
   // and immediately zero thrust/fire if overlay opens or match leaves Active.
   useEffect(() => {
     if (!manualFlagshipEnabled) {
+      if (flagshipTrailingTimerRef.current !== null) {
+        window.clearTimeout(flagshipTrailingTimerRef.current);
+        flagshipTrailingTimerRef.current = null;
+      }
       const inp = flagshipInputRef.current;
       if (inp.moveForward !== 0 || inp.moveStrafe !== 0 || inp.manualFire) {
         inp.moveForward = 0;
@@ -707,27 +807,14 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
     };
   }, [manualFlagshipEnabled, flushFlagshipInput]);
 
-  // Reset active battalion to I whenever a new round starts or returning to Lobby
+  // Reset active battalion & highlighted squad to Battalion I first populated slot on Lobby / Countdown
   useEffect(() => {
     if (hud.phase === MatchPhase.Lobby || hud.phase === MatchPhase.Countdown) {
       setActiveBattalion(1);
+      const populated = getPopulatedRowsForBattalion(1);
+      setSelectedSquadRow(populated.length > 0 ? populated[0] : 0);
     }
-  }, [hud.phase, hud.roundNumber]);
-
-  const handleSelectFlagshipNavOptimistic = useCallback(
-    (mode: FlagshipNavMode) => {
-      setPendingNavMode(mode);
-      if (pendingNavTimerRef.current !== null) {
-        window.clearTimeout(pendingNavTimerRef.current);
-      }
-      pendingNavTimerRef.current = window.setTimeout(() => {
-        pendingNavTimerRef.current = null;
-        setPendingNavMode(null);
-      }, 400);
-      setFlagshipNav(mode);
-    },
-    [setFlagshipNav]
-  );
+  }, [hud.phase, hud.roundNumber, getPopulatedRowsForBattalion]);
 
   const displayMySeat = useMemo<SPASeatSnapshot | null>(() => {
     if (!mySeat || !pendingDeploy) return mySeat;
@@ -750,9 +837,6 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
       ),
     };
   }, [hud, displayMySeat, pendingDeploy]);
-
-  const displayFlagshipNavMode =
-    pendingNavMode ?? mySeat?.flagshipNavMode ?? FlagshipNavMode.Hold;
 
   const handleSelectLoadoutSlot = useCallback(
     (slot: number) => {
@@ -1052,11 +1136,12 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
             mySeatIndex={mySeat?.seatIndex ?? -1}
             manualControlEnabled={manualFlagshipEnabled}
             onFlagshipAimChange={handleFlagshipAimChange}
-            onRightClickMenu={
-              hud.phase === MatchPhase.Active || hud.phase === MatchPhase.Countdown
-                ? handleToggleMatchMenu
-                : undefined
-            }
+            selectedSquadSlot={selectedSquadSlot}
+            activeBattalion={activeBattalion}
+            deployControlsEnabled={deployControlsEnabled}
+            onScrollSquad={handleScrollSquad}
+            onToggleBattalion={handleToggleBattalion}
+            onRightClickDeploy={handleRightClickDeploy}
           />
         </div>
 
@@ -1645,10 +1730,8 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
               config={config}
               activeLoadout={activeLoadout}
               activeBattalion={activeBattalion}
+              selectedSquadSlot={selectedSquadSlot}
               onToggleBattalion={handleToggleBattalion}
-              showFlagshipNav={false}
-              flagshipNavMode={displayFlagshipNavMode}
-              onSelectFlagshipNav={handleSelectFlagshipNavOptimistic}
               onDeploySquad={handleDeploySquadWithAudio}
               recentDeploySlot={recentDeploySlot}
               onOpenRules={() => setRulesModalOpen(true)}

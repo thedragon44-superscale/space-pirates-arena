@@ -18,6 +18,23 @@ const SERVER_TICK_MS = 1000 / 60;
 const MAX_ADAPTIVE_RENDER_DELAY_MS = 250;
 const _olderById = new Map<string, InterpolatableUnit>();
 
+interface InterpScratchSlot {
+  unit: Record<string, unknown>;
+  pos: { x: number; y: number };
+  vel: { x: number; y: number };
+}
+const _interpOut: InterpolatableUnit[] = [];
+const _interpSlots: InterpScratchSlot[] = [];
+
+function borrowInterpSlot(index: number): InterpScratchSlot {
+  let slot = _interpSlots[index];
+  if (!slot) {
+    slot = { unit: {}, pos: { x: 0, y: 0 }, vel: { x: 0, y: 0 } };
+    _interpSlots[index] = slot;
+  }
+  return slot;
+}
+
 export interface InterpolationTelemetryOut {
   starved: boolean;
   overshootMs: number;
@@ -225,18 +242,25 @@ export function getInterpolatedUnits<T extends InterpolatableUnit>(
     const extrapTicks = extrapMs * 0.06; // server vel is px per 60Hz tick
     if (extrapTicks <= 0.01) return last.units;
 
-    return last.units.map((u) => {
+    const lastUnits = last.units;
+    const count = lastUnits.length;
+    _interpOut.length = count;
+    for (let i = 0; i < count; i++) {
+      const u = lastUnits[i];
       const vx = u.vel?.x || 0;
       const vy = u.vel?.y || 0;
-      if (vx === 0 && vy === 0) return u;
-      return {
-        ...u,
-        pos: {
-          x: u.pos.x + vx * extrapTicks,
-          y: u.pos.y + vy * extrapTicks,
-        },
-      };
-    });
+      if (vx === 0 && vy === 0) {
+        _interpOut[i] = u;
+        continue;
+      }
+      const slot = borrowInterpSlot(i);
+      Object.assign(slot.unit, u);
+      slot.pos.x = u.pos.x + vx * extrapTicks;
+      slot.pos.y = u.pos.y + vy * extrapTicks;
+      slot.unit.pos = slot.pos;
+      _interpOut[i] = slot.unit as unknown as InterpolatableUnit;
+    }
+    return _interpOut as T[];
   }
 
   // Locate the two snapshots bracketing targetTime
@@ -264,28 +288,34 @@ export function getInterpolatedUnits<T extends InterpolatableUnit>(
     _olderById.set(u.id, u);
   }
 
-  return newer.units.map((newUnit) => {
+  const newerUnits = newer.units;
+  const count = newerUnits.length;
+  _interpOut.length = count;
+  for (let i = 0; i < count; i++) {
+    const newUnit = newerUnits[i];
     const oldUnit = _olderById.get(newUnit.id) as T | undefined;
-    if (!oldUnit) return newUnit;
-
-    const interpolated: T = {
-      ...newUnit,
-      pos: {
-        x: oldUnit.pos.x + (newUnit.pos.x - oldUnit.pos.x) * alpha,
-        y: oldUnit.pos.y + (newUnit.pos.y - oldUnit.pos.y) * alpha,
-      },
-      angle: lerpAngle(oldUnit.angle, newUnit.angle, alpha),
-    };
-
-    if (oldUnit.vel && newUnit.vel) {
-      interpolated.vel = {
-        x: oldUnit.vel.x + (newUnit.vel.x - oldUnit.vel.x) * alpha,
-        y: oldUnit.vel.y + (newUnit.vel.y - oldUnit.vel.y) * alpha,
-      };
+    if (!oldUnit) {
+      _interpOut[i] = newUnit;
+      continue;
     }
 
-    return interpolated;
-  });
+    const slot = borrowInterpSlot(i);
+    Object.assign(slot.unit, newUnit);
+    slot.pos.x = oldUnit.pos.x + (newUnit.pos.x - oldUnit.pos.x) * alpha;
+    slot.pos.y = oldUnit.pos.y + (newUnit.pos.y - oldUnit.pos.y) * alpha;
+    slot.unit.pos = slot.pos;
+    slot.unit.angle = lerpAngle(oldUnit.angle, newUnit.angle, alpha);
+
+    if (oldUnit.vel && newUnit.vel) {
+      slot.vel.x = oldUnit.vel.x + (newUnit.vel.x - oldUnit.vel.x) * alpha;
+      slot.vel.y = oldUnit.vel.y + (newUnit.vel.y - oldUnit.vel.y) * alpha;
+      slot.unit.vel = slot.vel;
+    }
+
+    _interpOut[i] = slot.unit as unknown as InterpolatableUnit;
+  }
+
+  return _interpOut as T[];
 }
 
 function lerpAngle(a: number, b: number, t: number): number {

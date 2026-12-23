@@ -51,6 +51,12 @@ const ghostHpMap = new Map<string, GhostHpState>();
 let lastGhostUpdateMs = 0;
 let lastGhostPruneMs = 0;
 
+export function resetTacticalOverlayState(): void {
+  ghostHpMap.clear();
+  lastGhostUpdateMs = 0;
+  lastGhostPruneMs = 0;
+}
+
 function sampleGhostHpRatio(
   unitId: string,
   ratio: number,
@@ -262,6 +268,7 @@ export function renderTacticalOverlay2D(
   });
   ctx.restore();
 
+  let lastUnitLabelFont = '';
   for (let i = 0; i < frame.units.length; i++) {
     const u = frame.units[i];
     const pad = Math.max(u.size, 120);
@@ -455,7 +462,6 @@ export function renderTacticalOverlay2D(
     }
 
     if (u.labels && u.labels.length > 0) {
-      ctx.save();
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.lineJoin = 'round';
@@ -465,14 +471,17 @@ export function renderTacticalOverlay2D(
         const lbl = u.labels[l];
         const stack = selectLabelFontStack(lbl.text, lbl.fontSize);
         const weight = lbl.bold === false ? '500' : '700';
-        ctx.font = `${weight} ${lbl.fontSize}px ${stack}`;
+        const nextFont = `${weight} ${lbl.fontSize}px ${stack}`;
+        if (nextFont !== lastUnitLabelFont) {
+          ctx.font = nextFont;
+          lastUnitLabelFont = nextFont;
+        }
         const lx = Math.round(u.x);
         const ly = Math.round(u.y + lbl.yOffset);
         ctx.strokeText(lbl.text, lx, ly);
         ctx.fillStyle = lbl.color;
         ctx.fillText(lbl.text, lx, ly);
       }
-      ctx.restore();
     }
   }
 
@@ -734,7 +743,7 @@ function drawResourceNodes2D(
 
     ctx.beginPath();
     ctx.arc(rn.x, rn.y, rn.radius, 0, Math.PI * 2);
-    ctx.fillStyle = rn.depleted ? 'rgba(71, 85, 105, 0.14)' : `${rn.color}1e`;
+    ctx.fillStyle = rn.depleted ? 'rgba(71, 85, 105, 0.14)' : hexToRgba(rn.color, 0.12, '#38bdf8');
     ctx.fill();
     ctx.strokeStyle = rn.depleted ? 'rgba(100, 116, 139, 0.55)' : rn.color;
     ctx.lineWidth = 2 * zoomStrokeMult;
@@ -958,11 +967,16 @@ function drawFloatingTexts2D(
   ctx.lineJoin = 'round';
   ctx.strokeStyle = 'rgba(2, 6, 23, 0.92)';
   ctx.lineWidth = Math.max(2.6, 3 * zoomStrokeMult);
+  let lastFloatFont = '';
   for (let i = 0; i < texts.length; i++) {
     const t = texts[i];
     ctx.globalAlpha = Math.max(0, Math.min(1, t.alpha));
     const stack = selectLabelFontStack(t.text, t.fontSize);
-    ctx.font = `700 ${t.fontSize}px ${stack}`;
+    const nextFont = `700 ${t.fontSize}px ${stack}`;
+    if (nextFont !== lastFloatFont) {
+      ctx.font = nextFont;
+      lastFloatFont = nextFont;
+    }
     const lx = Math.round(t.x);
     const ly = Math.round(t.y);
     ctx.strokeText(t.text, lx, ly);

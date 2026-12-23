@@ -33,7 +33,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
-import { ArenaCommandCard, FlagshipNavMode } from './ArenaCommandCard';
+import { ArenaCommandCard } from './ArenaCommandCard';
 
 export interface ArenaBottomBarProps {
   status: SPAConnectionStatus;
@@ -45,15 +45,12 @@ export interface ArenaBottomBarProps {
   missionLabel?: string;
   onDeploySquad: (compId: number) => void;
   activeBattalion?: 1 | 2;
+  selectedSquadSlot?: number;
   onToggleBattalion?: () => void;
   recentDeploySlot?: number | null;
   onOpenRules: () => void;
   onOpenMenu: () => void;
   canAccessDiagnostics?: boolean;
-  /** Flagship Battle 4x1 nav column props (hidden when not in Flagship Battle) */
-  showFlagshipNav?: boolean;
-  flagshipNavMode?: FlagshipNavMode;
-  onSelectFlagshipNav?: (mode: FlagshipNavMode) => void;
 }
 
 function formatEliminationLabel(reason: EliminationReason): string {
@@ -80,14 +77,12 @@ export const ArenaBottomBar: React.FC<ArenaBottomBarProps> = React.memo(
     missionLabel,
     onDeploySquad,
     activeBattalion = 1,
+    selectedSquadSlot = 1,
     onToggleBattalion,
     recentDeploySlot = null,
     onOpenRules,
     onOpenMenu,
     canAccessDiagnostics = false,
-    showFlagshipNav = false,
-    flagshipNavMode = FlagshipNavMode.Hold,
-    onSelectFlagshipNav,
   }) => {
     const audioMuted = useSettingsStore((s) => s.audioMuted);
     const matchDialogueEnabled = useSettingsStore((s) => s.matchDialogueEnabled);
@@ -110,7 +105,7 @@ export const ArenaBottomBar: React.FC<ArenaBottomBarProps> = React.memo(
     const activeGameMode = config?.gameModes?.find((m) => m.modeKey === hud.gameModeKey) ?? null;
     const modeSpawnsFlagship = activeGameMode
       ? activeGameMode.rules.spawnFlagship
-      : hud.skirmishMode === SkirmishMode.FlagshipBattle || Boolean(showFlagshipNav);
+      : hud.skirmishMode === SkirmishMode.FlagshipBattle;
 
     // Only render active seats on the current map
     const activeSeats = hud.seats.filter(
@@ -126,7 +121,7 @@ export const ArenaBottomBar: React.FC<ArenaBottomBarProps> = React.memo(
           />
 
           <div className="flex items-center justify-between gap-2.5 min-w-0">
-            {/* Far Left: Ultra-Compact Command Card (4x2 Battalions + optional 4x1 Flagship Nav) */}
+            {/* Far Left: Ultra-Compact Command Card (4x2 Battalions) */}
             {mySeat && (
               <div className="shrink-0 pr-2.5 border-r border-[var(--spa-border-dim)]">
                 <ArenaCommandCard
@@ -138,11 +133,9 @@ export const ArenaBottomBar: React.FC<ArenaBottomBarProps> = React.memo(
                   activeLoadout={activeLoadout}
                   onDeploySquad={onDeploySquad}
                   activeBattalion={activeBattalion}
+                  selectedSquadSlot={selectedSquadSlot}
                   onToggleBattalion={onToggleBattalion}
                   recentDeploySlot={recentDeploySlot}
-                  showFlagshipNav={showFlagshipNav}
-                  flagshipNavMode={flagshipNavMode}
-                  onSelectFlagshipNav={onSelectFlagshipNav}
                 />
               </div>
             )}

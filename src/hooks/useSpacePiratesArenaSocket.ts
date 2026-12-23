@@ -9,7 +9,6 @@ import {
 import { getAuthToken } from '../services/walletService';
 import {
   AIDifficulty,
-  FlagshipNavMode,
   MatchPhase,
   SPAClientStateCache,
   SPACommsEventSnapshot,
@@ -32,7 +31,6 @@ import {
   encodeSPASelectLoadout,
   encodeSPASetBgmTrack,
   encodeSPASetFlagshipInput,
-  encodeSPASetFlagshipNav,
   encodeSPASetGameMode,
   encodeSPASetMap,
   encodeSPASetReady,
@@ -190,7 +188,6 @@ export interface UseSpacePiratesArenaSocketResult {
   setSkirmishMode: (mode: SkirmishMode) => void;
   setGameMode: (modeKey: string) => void;
   setBgmTrack: (track: string) => void;
-  setFlagshipNav: (mode: FlagshipNavMode) => void;
   sendFlagshipInput: (
     moveForward: number,
     moveStrafe: number,
@@ -756,13 +753,6 @@ export function useSpacePiratesArenaSocket(
     [sendBinary]
   );
 
-  const setFlagshipNav = useCallback(
-    (mode: FlagshipNavMode) => {
-      sendBinary(encodeSPASetFlagshipNav(mode));
-    },
-    [sendBinary]
-  );
-
   const sendFlagshipInput = useCallback(
     (
       moveForward: number,
@@ -774,7 +764,8 @@ export function useSpacePiratesArenaSocket(
     ) => {
       const ws = wsRef.current;
       if (!ws || ws.readyState !== WebSocket.OPEN) return;
-      if (ws.bufferedAmount > 8192) return;
+      const isStopFrame = moveForward === 0 && moveStrafe === 0 && !manualFire;
+      if (!isStopFrame && ws.bufferedAmount > 8192) return;
       sendBinary(
         encodeSPASetFlagshipInput(moveForward, moveStrafe, aimX, aimY, hasAim, manualFire)
       );
@@ -872,7 +863,6 @@ export function useSpacePiratesArenaSocket(
     setSkirmishMode,
     setGameMode,
     setBgmTrack,
-    setFlagshipNav,
     sendFlagshipInput,
     selectLoadout,
     setReady,

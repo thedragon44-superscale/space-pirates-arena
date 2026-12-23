@@ -48,7 +48,6 @@ import type {
   ViewportRendererInitOptions,
 } from '../viewportRenderer';
 import { VfxEngine } from '../vfxEngine';
-import { GlowColor, getPlumeSprite } from '../vfxSprites';
 import {
   CelestialRenderer,
   generateEnvNormalTexture,
@@ -73,7 +72,6 @@ import {
   SceneLightingCollector,
 } from './sceneLighting';
 import {
-  ADDITIVE_SPRITE_FS,
   BACKDROP_FS,
   BACKDROP_VS,
   DUST_FS,
@@ -90,7 +88,7 @@ import { ShieldBatcher } from './shieldShaders';
 import { DirectionalShadowPass } from './shadowPass';
 import { ShipBatcher } from './shipBatcher';
 import { VfxBatcher } from './vfxBatcher';
-import { renderTacticalOverlay2D } from './webgl2TacticalOverlay';
+import { renderTacticalOverlay2D, resetTacticalOverlayState } from './webgl2TacticalOverlay';
 
 const STAR_COUNT = 260;
 const DUST_COUNT = 140;
@@ -161,17 +159,6 @@ interface LitLocations {
   linearMode: WebGLUniformLocation | null;
 }
 
-interface AddSpriteLocations {
-  viewSize: WebGLUniformLocation | null;
-  cam: WebGLUniformLocation | null;
-  spritePos: WebGLUniformLocation | null;
-  spriteSize: WebGLUniformLocation | null;
-  rot: WebGLUniformLocation | null;
-  tex: WebGLUniformLocation | null;
-  tint: WebGLUniformLocation | null;
-  linearMode: WebGLUniformLocation | null;
-}
-
 function deterministicRand(seed: number): number {
   const x = Math.sin(seed * 12.9898 + 78.233) * 43758.5453;
   return x - Math.floor(x);
@@ -220,17 +207,12 @@ export class WebGL2Renderer implements ViewportRenderer {
   private dustProg: WebGLProgram | null = null;
   private unlitProg: WebGLProgram | null = null;
   private litProg: WebGLProgram | null = null;
-  private addProg: WebGLProgram | null = null;
 
   private backdropLoc!: BackdropLocations;
   private starLoc!: StarfieldLocations;
   private dustLoc!: StarfieldLocations;
   private unlitLoc!: UnlitLocations;
   private litLoc!: LitLocations;
-  private addLoc!: AddSpriteLocations;
-
-  // GPU texture cache for thruster plumes
-  private plumeTex = new Map<GlowColor, WebGLTexture>();
 
   // EnvObject GPU cache (baked once on map load via shared Canvas2D baker, then mipmapped on GPU)
   private envObjects: readonly RenderableEnvObject[] = [];
@@ -270,7 +252,6 @@ export class WebGL2Renderer implements ViewportRenderer {
     if (!gl || gl.isContextLost()) return;
 
     // Clear all invalidated GPU resource caches and instantiate fresh sub-pipelines
-    this.plumeTex.clear();
     this.nebulaTexByBiome.clear();
     this.envGpuCache.clear();
     this.lastEnvColorSig = '';
@@ -286,7 +267,6 @@ export class WebGL2Renderer implements ViewportRenderer {
     this.dustProg = null;
     this.unlitProg = null;
     this.litProg = null;
-    this.addProg = null;
 
     this.lighting = new SceneLightingCollector();
     this.celestialRenderer = new CelestialRenderer();
@@ -341,7 +321,6 @@ export class WebGL2Renderer implements ViewportRenderer {
     this.dustProg = createProgram(gl, DUST_VS, DUST_FS);
     this.unlitProg = createProgram(gl, LIT_SPRITE_VS, UNLIT_SPRITE_FS);
     this.litProg = createProgram(gl, LIT_SPRITE_VS, LIT_SPRITE_FS);
-    this.addProg = createProgram(gl, LIT_SPRITE_VS, ADDITIVE_SPRITE_FS);
 
     if (this.backdropProg) {
       this.backdropLoc = {
@@ -401,19 +380,6 @@ export class WebGL2Renderer implements ViewportRenderer {
         rimStrength: gl.getUniformLocation(this.litProg, 'u_rimStrength'),
         specStrength: gl.getUniformLocation(this.litProg, 'u_specStrength'),
         linearMode: gl.getUniformLocation(this.litProg, 'u_linearMode'),
-      };
-    }
-
-    if (this.addProg) {
-      this.addLoc = {
-        viewSize: gl.getUniformLocation(this.addProg, 'u_viewSize'),
-        cam: gl.getUniformLocation(this.addProg, 'u_cam'),
-        spritePos: gl.getUniformLocation(this.addProg, 'u_spritePos'),
-        spriteSize: gl.getUniformLocation(this.addProg, 'u_spriteSize'),
-        rot: gl.getUniformLocation(this.addProg, 'u_rot'),
-        tex: gl.getUniformLocation(this.addProg, 'u_tex'),
-        tint: gl.getUniformLocation(this.addProg, 'u_tint'),
-        linearMode: gl.getUniformLocation(this.addProg, 'u_linearMode'),
       };
     }
   }
@@ -611,7 +577,7 @@ export class WebGL2Renderer implements ViewportRenderer {
         : activeTier >= 1
         ? Math.min(uncappedDpr, 1)
         : uncappedDpr;
-    const nextOverlayDpr = nextDpr < 1 ? 1 : nextDpr;
+    const nextOverlayDpr = activeTier >= 3 ? nextDpr : nextDpr < 1 ? 1 : nextDpr;
 
     this.viewWidth = nextW;
     this.viewHeight = nextH;
@@ -775,14 +741,13 @@ export class WebGL2Renderer implements ViewportRenderer {
 
     const stats = getGpuBoundFrameStats();
     const thresholdMs = this.autoQualityTier === 0 ? 30 : 26;
-    const gpuBound =
+    const sustainedSlowFrames =
       this.isSoftwareRenderer ||
       (stats.frameCount >= 45 &&
         stats.renderCount >= 30 &&
-        stats.frameAvgMs > thresholdMs &&
-        stats.renderAvgMs < 10);
+        stats.frameAvgMs > thresholdMs);
 
-    if (gpuBound) {
+    if (sustainedSlowFrames) {
       this.healthySinceMs = 0;
       if (this.autoQualityTier < 3) {
         let nextTier: 0 | 1 | 2 | 3 = (this.autoQualityTier + 1) as 1 | 2 | 3;
@@ -1002,7 +967,7 @@ export class WebGL2Renderer implements ViewportRenderer {
       this.drawSolidEnvPassGL(gl, bounds);
     }
 
-    // --- PASS 3: GPU Tapered Thruster Ribbon Trails + Additive Engine Plumes (Behind Ships) ---
+    // --- PASS 3: GPU Tapered Thruster Ribbon Trails + 1-Draw-Call Instanced Engine Plumes (Behind Ships) ---
     this.ribbonTrails.render(
       gl,
       frame.units,
@@ -1015,17 +980,19 @@ export class WebGL2Renderer implements ViewportRenderer {
       bounds,
       linearMode
     );
+    this.vfxBatcher.renderPlumes(
+      gl,
+      frame.units,
+      frame.now,
+      w,
+      h,
+      camX,
+      camY,
+      scale,
+      bounds,
+      linearMode
+    );
     gl.bindVertexArray(this.quadVAO);
-
-    if (this.addProg) {
-      gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
-      gl.useProgram(this.addProg);
-      gl.uniform2f(this.addLoc.viewSize, w, h);
-      gl.uniform3f(this.addLoc.cam, camX, camY, scale);
-      gl.uniform1i(this.addLoc.tex, 0);
-      gl.uniform1f(this.addLoc.linearMode, linearMode);
-      this.drawUnitPlumesGL(gl, frame.units, frame.now, bounds);
-    }
 
     // --- PASS 4a: GPU-Lit Command Bases & 3D Cargo Crates (GGX + 32-light UBO + HDR Emissive) ---
     this.commandBaseGpu.render(
@@ -1176,7 +1143,6 @@ export class WebGL2Renderer implements ViewportRenderer {
 
     const gl = this.gl;
     if (gl) {
-      for (const tex of this.plumeTex.values()) gl.deleteTexture(tex);
       for (const entry of this.envGpuCache.values()) {
         gl.deleteTexture(entry.texture);
         if (entry.normalTexture) gl.deleteTexture(entry.normalTexture);
@@ -1194,7 +1160,6 @@ export class WebGL2Renderer implements ViewportRenderer {
       if (this.dustProg) gl.deleteProgram(this.dustProg);
       if (this.unlitProg) gl.deleteProgram(this.unlitProg);
       if (this.litProg) gl.deleteProgram(this.litProg);
-      if (this.addProg) gl.deleteProgram(this.addProg);
       this.celestialRenderer.destroy(gl);
       this.ribbonTrails.destroy(gl);
       this.commandBaseGpu.destroy(gl);
@@ -1208,7 +1173,6 @@ export class WebGL2Renderer implements ViewportRenderer {
       this.postProcess.destroy(gl);
     }
 
-    this.plumeTex.clear();
     this.nebulaTexByBiome.clear();
     this.envBiomeHint = undefined;
     this.envGpuCache.clear();
@@ -1216,6 +1180,7 @@ export class WebGL2Renderer implements ViewportRenderer {
     this.lastEnvColorMap = null;
     this.healthySinceMs = 0;
     this.vfxEngine.reset();
+    resetTacticalOverlayState();
 
     if (this.overlayCanvas && this.overlayCanvas.parentElement) {
       this.overlayCanvas.parentElement.removeChild(this.overlayCanvas);
@@ -1227,14 +1192,6 @@ export class WebGL2Renderer implements ViewportRenderer {
   }
 
   // --- INTERNAL GPU HELPERS ---
-
-  private getPlumeTexture(gl: WebGL2RenderingContext, color: GlowColor): WebGLTexture | null {
-    const existing = this.plumeTex.get(color);
-    if (existing) return existing;
-    const tex = uploadMipmappedTexture(gl, getPlumeSprite(color), this.aniso);
-    if (tex) this.plumeTex.set(color, tex);
-    return tex;
-  }
 
   private bindLitPassUniforms(
     gl: WebGL2RenderingContext,
@@ -1335,82 +1292,6 @@ export class WebGL2Renderer implements ViewportRenderer {
       gl.uniform2f(this.litLoc.spriteSize, r * 2, r * 2);
       gl.uniform2f(this.litLoc.rot, Math.cos(obj.angle), Math.sin(obj.angle));
       gl.drawArrays(gl.TRIANGLES, 0, 6);
-    }
-  }
-
-  private drawUnitPlumesGL(
-    gl: WebGL2RenderingContext,
-    units: readonly RenderUnit[],
-    now: number,
-    bounds: WorldBounds
-  ): void {
-    gl.activeTexture(gl.TEXTURE0);
-    let lastTex: WebGLTexture | null = null;
-
-    for (let i = 0; i < units.length; i++) {
-      const u = units[i];
-      if (u.baseVisualPreset) continue;
-      const pad = Math.max(u.size, 120);
-      if (
-        u.x + pad < bounds.minX ||
-        u.x - pad > bounds.maxX ||
-        u.y + pad < bounds.minY ||
-        u.y - pad > bounds.maxY
-      ) {
-        continue;
-      }
-
-      const rawSpd = Math.hypot(u.vx ?? 0, u.vy ?? 0);
-      const spd = rawSpd * (u.thrustScale ?? 1);
-      if (!u.thrustFlames && spd <= 0.65) continue;
-
-      const cos = Math.cos(u.angle);
-      const sin = Math.sin(u.angle);
-      const fwdDot = rawSpd > 0.01 ? ((u.vx ?? 0) * cos + (u.vy ?? 0) * sin) / rawSpd : 1;
-      const speedNorm = Math.min(1.0, spd / 9.0);
-      const thrustIntensity = u.thrustFlames
-        ? Math.max(0.75, speedNorm)
-        : speedNorm * (fwdDot > -0.25 ? 0.85 : 0.45);
-      if (thrustIntensity <= 0.08) continue;
-
-      const flicker = 0.88 + 0.18 * Math.sin(now * 0.045 + i * 2.3);
-      const plumeColor: GlowColor = u.plumeColor ?? (u.faction === 'enemy' ? 'rose' : 'cyan');
-      const tex = this.getPlumeTexture(gl, plumeColor);
-      if (!tex) continue;
-
-      if (tex !== lastTex) {
-        gl.bindTexture(gl.TEXTURE_2D, tex);
-        lastTex = tex;
-      }
-
-      const plumeLen = u.size * (0.44 + 0.62 * thrustIntensity) * flicker;
-      const plumeThick = u.size * (0.25 + 0.14 * thrustIntensity);
-      const aftCenter = u.size * 0.34 + plumeLen * 0.5;
-      const isTwin = u.size >= 64 || u.thrustFlames;
-      const alpha = Math.min(0.95, (u.alpha ?? 1) * (0.58 + 0.42 * thrustIntensity));
-
-      gl.uniform2f(this.addLoc.spriteSize, plumeLen, plumeThick);
-      gl.uniform2f(this.addLoc.rot, cos, sin);
-      gl.uniform4f(this.addLoc.tint, 1.15, 1.15, 1.15, alpha);
-
-      if (isTwin) {
-        const side = u.size * 0.135;
-        gl.uniform2f(
-          this.addLoc.spritePos,
-          u.x - cos * aftCenter - sin * side,
-          u.y - sin * aftCenter + cos * side
-        );
-        gl.drawArrays(gl.TRIANGLES, 0, 6);
-        gl.uniform2f(
-          this.addLoc.spritePos,
-          u.x - cos * aftCenter + sin * side,
-          u.y - sin * aftCenter - cos * side
-        );
-        gl.drawArrays(gl.TRIANGLES, 0, 6);
-      } else {
-        gl.uniform2f(this.addLoc.spritePos, u.x - cos * aftCenter, u.y - sin * aftCenter);
-        gl.drawArrays(gl.TRIANGLES, 0, 6);
-      }
     }
   }
 }

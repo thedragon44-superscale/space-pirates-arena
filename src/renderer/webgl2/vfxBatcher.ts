@@ -21,6 +21,7 @@ import { ACCENT_CRYO_RGB, GLOW_RGB, resolveCachedHexRGB } from './sceneLighting'
 import { INSTANCED_VFX_FS, INSTANCED_VFX_VS } from './shaders';
 
 const MAX_VFX_INSTANCES = 3072;
+const MAX_PLUME_INSTANCES = 512;
 const FLOATS_PER_INSTANCE = 16;
 
 type VfxInstanceMode = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
@@ -63,21 +64,27 @@ interface InstancedVfxLocations {
 export class VfxBatcher {
   private instVAO: WebGLVertexArrayObject | null = null;
   private instVBO: WebGLBuffer | null = null;
+  private plumeVAO: WebGLVertexArrayObject | null = null;
+  private plumeVBO: WebGLBuffer | null = null;
   private prog: WebGLProgram | null = null;
   private loc: InstancedVfxLocations | null = null;
 
   private readonly instData = new Float32Array(MAX_VFX_INSTANCES * FLOATS_PER_INSTANCE);
   private instCount = 0;
+  private readonly plumeData = new Float32Array(MAX_PLUME_INSTANCES * FLOATS_PER_INSTANCE);
+  private plumeCount = 0;
 
-  public init(gl: WebGL2RenderingContext, quadVBO: WebGLBuffer | null): void {
-    if (!quadVBO) return;
-
+  private createInstancedVAO(
+    gl: WebGL2RenderingContext,
+    quadVBO: WebGLBuffer,
+    byteLength: number
+  ): { vao: WebGLVertexArrayObject; vbo: WebGLBuffer } | null {
     const vao = gl.createVertexArray();
     const vbo = gl.createBuffer();
     if (!vao || !vbo) {
       if (vao) gl.deleteVertexArray(vao);
       if (vbo) gl.deleteBuffer(vbo);
-      return;
+      return null;
     }
 
     gl.bindVertexArray(vao);
@@ -91,7 +98,7 @@ export class VfxBatcher {
 
     // Per-instance attributes (divisor 1)
     gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
-    gl.bufferData(gl.ARRAY_BUFFER, this.instData.byteLength, gl.DYNAMIC_DRAW);
+    gl.bufferData(gl.ARRAY_BUFFER, byteLength, gl.DYNAMIC_DRAW);
 
     const stride = FLOATS_PER_INSTANCE * 4;
     // location 2: vec4 a_instPosSize
@@ -112,8 +119,22 @@ export class VfxBatcher {
     gl.vertexAttribDivisor(5, 1);
 
     gl.bindVertexArray(null);
-    this.instVAO = vao;
-    this.instVBO = vbo;
+    return { vao, vbo };
+  }
+
+  public init(gl: WebGL2RenderingContext, quadVBO: WebGLBuffer | null): void {
+    if (!quadVBO) return;
+
+    const main = this.createInstancedVAO(gl, quadVBO, this.instData.byteLength);
+    if (!main) return;
+    this.instVAO = main.vao;
+    this.instVBO = main.vbo;
+
+    const plume = this.createInstancedVAO(gl, quadVBO, this.plumeData.byteLength);
+    if (plume) {
+      this.plumeVAO = plume.vao;
+      this.plumeVBO = plume.vbo;
+    }
 
     this.prog = createProgram(gl, INSTANCED_VFX_VS, INSTANCED_VFX_FS);
     if (this.prog) {
@@ -124,6 +145,161 @@ export class VfxBatcher {
         linearMode: gl.getUniformLocation(this.prog, 'u_linearMode'),
       };
     }
+  }
+
+  private pushPlume(
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    cosR: number,
+    sinR: number,
+    r: number,
+    g: number,
+    b: number,
+    alpha: number,
+    phase: number
+  ): void {
+    if (this.plumeCount >= MAX_PLUME_INSTANCES) return;
+    const o = this.plumeCount * FLOATS_PER_INSTANCE;
+    const d = this.plumeData;
+    d[o] = x;
+    d[o + 1] = y;
+    d[o + 2] = w;
+    d[o + 3] = h;
+    d[o + 4] = cosR;
+    d[o + 5] = sinR;
+    d[o + 6] = w / Math.max(1, h);
+    d[o + 7] = 0; // Mode 0: tapered glowing plasma plume (thickest at +X nozzle, tapered aft to -X)
+    d[o + 8] = r;
+    d[o + 9] = g;
+    d[o + 10] = b;
+    d[o + 11] = alpha;
+    d[o + 12] = 1.0;
+    d[o + 13] = 0.98;
+    d[o + 14] = 0.95;
+    d[o + 15] = phase;
+    this.plumeCount++;
+  }
+
+  /**
+   * Pass 3 single-draw-call GPU-instanced engine thruster plumes (drawn behind ship hulls).
+   * Uses a dedicated VBO so Pass 3 and Pass 5 never contend on the same dynamic GPU buffer.
+   */
+  public renderPlumes(
+    gl: WebGL2RenderingContext,
+    units: readonly RenderUnit[],
+    now: number,
+    w: number,
+    h: number,
+    camX: number,
+    camY: number,
+    scale: number,
+    bounds: WorldBounds,
+    linearMode: number
+  ): void {
+    if (!this.prog || !this.loc || !this.plumeVAO || !this.plumeVBO) return;
+
+    this.plumeCount = 0;
+    for (let i = 0; i < units.length; i++) {
+      const u = units[i];
+      if (u.baseVisualPreset) continue;
+      const pad = Math.max(u.size, 120);
+      if (
+        u.x + pad < bounds.minX ||
+        u.x - pad > bounds.maxX ||
+        u.y + pad < bounds.minY ||
+        u.y - pad > bounds.maxY
+      ) {
+        continue;
+      }
+
+      const rawSpd = Math.hypot(u.vx ?? 0, u.vy ?? 0);
+      const spd = rawSpd * (u.thrustScale ?? 1);
+      if (!u.thrustFlames && spd <= 0.65) continue;
+
+      const cos = Math.cos(u.angle);
+      const sin = Math.sin(u.angle);
+      const fwdDot = rawSpd > 0.01 ? ((u.vx ?? 0) * cos + (u.vy ?? 0) * sin) / rawSpd : 1;
+      const speedNorm = Math.min(1.0, spd / 9.0);
+      const thrustIntensity = u.thrustFlames
+        ? Math.max(0.75, speedNorm)
+        : speedNorm * (fwdDot > -0.25 ? 0.85 : 0.45);
+      if (thrustIntensity <= 0.08) continue;
+
+      const flicker = 0.88 + 0.18 * Math.sin(now * 0.045 + i * 2.3);
+      const plumeKey = u.plumeColor ?? (u.faction === 'enemy' ? 'rose' : 'cyan');
+      const rgb = GLOW_RGB[plumeKey] ?? GLOW_RGB.cyan;
+
+      const plumeLen = u.size * (0.44 + 0.62 * thrustIntensity) * flicker;
+      const plumeThick = u.size * (0.25 + 0.14 * thrustIntensity);
+      const aftCenter = u.size * 0.34 + plumeLen * 0.5;
+      const isTwin = u.size >= 64 || u.thrustFlames;
+      const alpha = Math.min(0.95, (u.alpha ?? 1) * (0.58 + 0.42 * thrustIntensity));
+      const phase = (i * 0.23) % 1;
+
+      if (isTwin) {
+        const side = u.size * 0.135;
+        this.pushPlume(
+          u.x - cos * aftCenter - sin * side,
+          u.y - sin * aftCenter + cos * side,
+          plumeLen,
+          plumeThick,
+          cos,
+          sin,
+          rgb[0],
+          rgb[1],
+          rgb[2],
+          alpha,
+          phase
+        );
+        this.pushPlume(
+          u.x - cos * aftCenter + sin * side,
+          u.y - sin * aftCenter - cos * side,
+          plumeLen,
+          plumeThick,
+          cos,
+          sin,
+          rgb[0],
+          rgb[1],
+          rgb[2],
+          alpha,
+          (phase + 0.5) % 1
+        );
+      } else {
+        this.pushPlume(
+          u.x - cos * aftCenter,
+          u.y - sin * aftCenter,
+          plumeLen,
+          plumeThick,
+          cos,
+          sin,
+          rgb[0],
+          rgb[1],
+          rgb[2],
+          alpha,
+          phase
+        );
+      }
+    }
+
+    if (this.plumeCount <= 0) return;
+
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+    gl.bindVertexArray(this.plumeVAO);
+    gl.useProgram(this.prog);
+    gl.uniform2f(this.loc.viewSize, w, h);
+    gl.uniform3f(this.loc.cam, camX, camY, scale);
+    gl.uniform1f(this.loc.time, (now * 0.001) % 3600);
+    gl.uniform1f(this.loc.linearMode, linearMode);
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.plumeVBO);
+    gl.bufferSubData(
+      gl.ARRAY_BUFFER,
+      0,
+      this.plumeData.subarray(0, this.plumeCount * FLOATS_PER_INSTANCE)
+    );
+    gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, this.plumeCount);
   }
 
   public render(
@@ -185,12 +361,17 @@ export class VfxBatcher {
   public destroy(gl: WebGL2RenderingContext): void {
     if (this.instVBO) gl.deleteBuffer(this.instVBO);
     if (this.instVAO) gl.deleteVertexArray(this.instVAO);
+    if (this.plumeVBO) gl.deleteBuffer(this.plumeVBO);
+    if (this.plumeVAO) gl.deleteVertexArray(this.plumeVAO);
     if (this.prog) gl.deleteProgram(this.prog);
     this.instVBO = null;
     this.instVAO = null;
+    this.plumeVBO = null;
+    this.plumeVAO = null;
     this.prog = null;
     this.loc = null;
     this.instCount = 0;
+    this.plumeCount = 0;
   }
 
   private pushInstance(

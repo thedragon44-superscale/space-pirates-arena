@@ -33,11 +33,13 @@ import {
   InterpolationSnapshot,
   InterpolationTelemetryOut,
   ServerClockJitterTracker,
+  getInterpolatedUnitById,
   getInterpolatedUnits,
 } from '../../renderer/interpolation';
 import { getUnitSpriteSize } from '../../renderer/spriteRegistry';
 import type { GlowColor } from '../../renderer/vfxSprites';
 import { DEFAULT_CARGO_BOX_COLOR, resolveCargoBoxColor } from '../../renderer/cargoBoxVector';
+import { SQUAD_COLORS } from '../../utils/groupingColors';
 import type {
   RenderBeacon,
   RenderCargoBox,
@@ -55,6 +57,54 @@ export { ARENA_SEAT_COLORS };
 
 const SEAT_PLUME_COLORS: readonly GlowColor[] = CARDINAL_SEATS.map((s) => s.plumeColor);
 
+const squadCursorCache = new Map<string, string>();
+
+/**
+ * Generates a 32x32 hardware-cursor SVG data URL with hotspot at (16, 16) where the
+ * Roman numeral "I" (Battalion I) or "II" (Battalion II) IS the crosshair, colored to
+ * match the highlighted squad. Battalion II adds a bold pure-black outline (with a thin
+ * outer rim for visibility over dark space) to signify Battalion II.
+ */
+function getSquadCrosshairCursor(squadSlot: number, battalion: 1 | 2): string {
+  const spec = SQUAD_COLORS[squadSlot] || SQUAD_COLORS[battalion === 2 ? 5 : 1];
+  const hex = spec.hex;
+  const key = `${battalion}:${hex}`;
+  const cached = squadCursorCache.get(key);
+  if (cached) return cached;
+
+  let svg: string;
+  if (battalion === 1) {
+    // Battalion I: crisp squad-colored "I" crosshair + side aim ticks + bright pinpoint center
+    const shape =
+      'M11 4.5 H21 V7.5 H17.5 V24.5 H21 V27.5 H11 V24.5 H14.5 V7.5 H11 Z ' +
+      'M2 14.8 H8.5 V17.2 H2 Z M23.5 14.8 H30 V17.2 H23.5 Z';
+    svg =
+      `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">` +
+      `<path d="${shape}" fill="none" stroke="rgba(2,6,23,0.75)" stroke-width="2" stroke-linejoin="miter"/>` +
+      `<path d="${shape}" fill="${hex}"/>` +
+      `<circle cx="16" cy="16" r="1.4" fill="#ffffff"/>` +
+      `</svg>`;
+  } else {
+    // Battalion II: squad-colored "II" crosshair with unmistakable thick black outline + crisp outer rim
+    const shape =
+      'M8.5 5 H23.5 V7.8 H21 V24.2 H23.5 V27 H8.5 V24.2 H11 V7.8 H8.5 Z ' +
+      'M13.8 7.8 H18.2 V24.2 H13.8 Z ' +
+      'M2.8 14.9 H6.2 V17.1 H2.8 Z M25.8 14.9 H29.2 V17.1 H25.8 Z';
+    svg =
+      `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">` +
+      `<path d="${shape}" fill-rule="evenodd" fill="none" stroke="rgba(255,255,255,0.65)" stroke-width="4.4" stroke-linejoin="miter"/>` +
+      `<path d="${shape}" fill-rule="evenodd" fill="none" stroke="#000000" stroke-width="3.0" stroke-linejoin="miter"/>` +
+      `<path d="${shape}" fill-rule="evenodd" fill="${hex}"/>` +
+      `<circle cx="16" cy="16" r="2.1" fill="#000000"/>` +
+      `<circle cx="16" cy="16" r="1.15" fill="#ffffff"/>` +
+      `</svg>`;
+  }
+
+  const cursorUrl = `url("data:image/svg+xml,${encodeURIComponent(svg)}") 16 16, crosshair`;
+  squadCursorCache.set(key, cursorUrl);
+  return cursorUrl;
+}
+
 export interface ArenaViewportProps {
   latestStateRef: React.MutableRefObject<SPAServerStateSnapshot | null>;
   consumeLatestSnapshot?: () => SPAServerStateSnapshot | null;
@@ -63,7 +113,15 @@ export interface ArenaViewportProps {
   mySeatIndex?: number;
   manualControlEnabled?: boolean;
   onFlagshipAimChange?: (aimX: number, aimY: number, isFiring: boolean, immediate?: boolean) => void;
-  onRightClickMenu?: () => void;
+  /** Currently highlighted squad slot (1..8) for mouse-wheel selection & crosshair color */
+  selectedSquadSlot?: number;
+  /** Currently active battalion (1 or 2) rendered as "I" or "II" crosshair */
+  activeBattalion?: 1 | 2;
+  /** True when mouse-wheel squad highlight, middle-click battalion toggle, and right-click deploy are active */
+  deployControlsEnabled?: boolean;
+  onScrollSquad?: (delta: 1 | -1) => void;
+  onToggleBattalion?: () => void;
+  onRightClickDeploy?: () => void;
 }
 
 interface FloatingArenaPopup {
@@ -122,18 +180,32 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
   mySeatIndex = -1,
   manualControlEnabled = false,
   onFlagshipAimChange,
-  onRightClickMenu,
+  selectedSquadSlot = 1,
+  activeBattalion = 1,
+  deployControlsEnabled = false,
+  onScrollSquad,
+  onToggleBattalion,
+  onRightClickDeploy,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const rendererRef = useRef<ViewportRenderer | null>(null);
+  const canvasRectRef = useRef<{ left: number; top: number; width: number; height: number } | null>(null);
   const isFiringRef = useRef<boolean>(false);
   const lastAimRef = useRef<{ x: number; y: number; valid: boolean }>({ x: 0, y: 0, valid: false });
   const manualControlRef = useRef<boolean>(manualControlEnabled);
   manualControlRef.current = manualControlEnabled;
   const onAimChangeRef = useRef(onFlagshipAimChange);
   onAimChangeRef.current = onFlagshipAimChange;
-  const onRightClickRef = useRef(onRightClickMenu);
-  onRightClickRef.current = onRightClickMenu;
+  const deployControlsRef = useRef<boolean>(deployControlsEnabled);
+  deployControlsRef.current = deployControlsEnabled;
+  const onScrollSquadRef = useRef(onScrollSquad);
+  onScrollSquadRef.current = onScrollSquad;
+  const onToggleBattalionRef = useRef(onToggleBattalion);
+  onToggleBattalionRef.current = onToggleBattalion;
+  const onRightClickDeployRef = useRef(onRightClickDeploy);
+  onRightClickDeployRef.current = onRightClickDeploy;
+  const lastWheelStepMsRef = useRef<number>(0);
   const seenEventIdsRef = useRef<Set<number>>(new Set());
   const activePopupsRef = useRef<FloatingArenaPopup[]>([]);
   const unitHistoryRef = useRef<InterpolationSnapshot<SPAUnitSnapshot>[]>([]);
@@ -193,11 +265,17 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
 
     const renderer: ViewportRenderer = createViewportRenderer();
     renderer.init(canvas, { backgroundColor: '#050811' });
+    rendererRef.current = renderer;
     recordArenaViewportMount(1);
 
     const syncSize = () => {
       if (destroyed) return;
       const r = container.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) {
+        canvasRectRef.current = null;
+        return;
+      }
+      canvasRectRef.current = { left: r.left, top: r.top, width: r.width, height: r.height };
       renderer.resize(Math.max(320, Math.floor(r.width)), Math.max(240, Math.floor(r.height)));
     };
     syncSize();
@@ -207,6 +285,11 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
     const renderLoop = () => {
       if (destroyed) return;
       rafId = requestAnimationFrame(renderLoop);
+
+      // Pause 60Hz WebGL2/Canvas2D work when hidden (display: none) behind overlays
+      if (container.clientWidth <= 0 || container.clientHeight <= 0) {
+        return;
+      }
 
       try {
         const now = performance.now();
@@ -349,7 +432,14 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
             now,
             adaptiveRenderDelay
           );
-          const sinceSnapTicks = Math.min(4.5, Math.max(0, (now - lastSnapTimeRef.current) * 0.06));
+          const ownProjLeadTicks = Math.min(
+            2.0,
+            Math.max(0, (now - Math.min(20, effectiveRenderDelay) - lastSnapTimeRef.current) * 0.06)
+          );
+          const fleetProjLeadTicks = Math.min(
+            1.5,
+            Math.max(0, (now - Math.min(40, effectiveRenderDelay) - lastSnapTimeRef.current) * 0.06)
+          );
 
           // 5. Projectiles
           for (let i = 0; i < snap.projectiles.length; i++) {
@@ -367,9 +457,13 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
                 : p.projType === 'ion'
                 ? 'ion'
                 : 'laser';
+            const projLeadTicks =
+              manualControlRef.current && activeMySeat >= 0 && p.seatIndex === activeMySeat
+                ? ownProjLeadTicks
+                : fleetProjLeadTicks;
             projectiles.push({
-              x: p.pos.x + p.vel.x * sinceSnapTicks,
-              y: p.pos.y + p.vel.y * sinceSnapTicks,
+              x: p.pos.x + p.vel.x * projLeadTicks,
+              y: p.pos.y + p.vel.y * projLeadTicks,
               vx: p.vel.x,
               vy: p.vel.y,
               kind,
@@ -409,6 +503,25 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
             const labels: RenderUnitLabel[] = [];
 
             const isMobileFlagship = u.isBase && u.unitType === 'flagship';
+            let ux = u.pos.x;
+            let uy = u.pos.y;
+            let uAngle = u.angle;
+            // Use tight ~20ms jitter-buffered interpolation for the human player's own piloted flagship
+            // instead of the 75-250ms adaptive fleet delay so WASD/mouse feel responsive.
+            if (
+              isMobileFlagship &&
+              manualControlRef.current &&
+              activeMySeat >= 0 &&
+              u.seatIndex === activeMySeat &&
+              unitHistoryRef.current.length > 0
+            ) {
+              const fastPose = getInterpolatedUnitById(unitHistoryRef.current, u.id, now, 20);
+              if (fastPose) {
+                ux = fastPose.x;
+                uy = fastPose.y;
+                uAngle = fastPose.angle;
+              }
+            }
             if (u.isBase) {
               const hpPct =
                 u.hullBase > 0 ? Math.max(0, Math.round((u.unifiedHull / u.hullBase) * 100)) : 0;
@@ -540,8 +653,8 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
             units.push({
               id: u.id,
               unitType: u.isBase ? 'flagship' : u.unitType,
-              x: u.pos.x,
-              y: u.pos.y,
+              x: ux,
+              y: uy,
               vx: u.vel.x,
               vy: u.vel.y,
               faction: resolveSeatFaction(u.seatIndex),
@@ -549,7 +662,7 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
               isFiring: u.isFiring,
               hpRatio,
               shieldRatio,
-              angle: u.angle,
+              angle: uAngle,
               size,
               alpha: u.isStealthed ? 0.45 : 1,
               fallbackColor: seatColor,
@@ -688,13 +801,26 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
 
     return () => {
       destroyed = true;
+      rendererRef.current = null;
+      canvasRectRef.current = null;
       combatAudioRef.current.reset();
       recordArenaViewportMount(-1);
       cancelAnimationFrame(rafId);
       resizeObserver.disconnect();
       renderer.destroy();
     };
-  }, [latestStateRef, consumeLatestSnapshot, rendererMode, resolutionScale]);
+  }, [latestStateRef, consumeLatestSnapshot, rendererMode]);
+
+  // Apply resolutionScale changes via lightweight resize instead of tearing down WebGL2 context
+  useEffect(() => {
+    const renderer = rendererRef.current;
+    const container = containerRef.current;
+    if (!renderer || !container) return;
+    const r = container.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) return;
+    canvasRectRef.current = { left: r.left, top: r.top, width: r.width, height: r.height };
+    renderer.resize(Math.max(320, Math.floor(r.width)), Math.max(240, Math.floor(r.height)));
+  }, [resolutionScale]);
 
   useEffect(() => {
     const releaseFire = () => {
@@ -708,24 +834,45 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
       if (e.button === 0) releaseFire();
     };
     window.addEventListener('pointerup', handlePointerUp);
+    window.addEventListener('pointercancel', releaseFire);
     window.addEventListener('blur', releaseFire);
     return () => {
       window.removeEventListener('pointerup', handlePointerUp);
+      window.removeEventListener('pointercancel', releaseFire);
       window.removeEventListener('blur', releaseFire);
     };
   }, []);
 
-  const clientToWorldPoint = (clientX: number, clientY: number) => {
-    const canvas = canvasRef.current;
-    if (!canvas) return null;
-    const rect = canvas.getBoundingClientRect();
+  const clientToWorldPoint = (clientX: number, clientY: number, requireInside = false) => {
+    let rect = canvasRectRef.current;
+    if (!rect) {
+      const canvas = canvasRef.current;
+      if (!canvas) return null;
+      const domRect = canvas.getBoundingClientRect();
+      if (domRect.width <= 0 || domRect.height <= 0) return null;
+      rect = {
+        left: domRect.left,
+        top: domRect.top,
+        width: domRect.width,
+        height: domRect.height,
+      };
+      canvasRectRef.current = rect;
+    }
     if (rect.width <= 0 || rect.height <= 0) return null;
+    const localX = clientX - rect.left;
+    const localY = clientY - rect.top;
+    if (
+      requireInside &&
+      (localX < 0 || localX > rect.width || localY < 0 || localY > rect.height)
+    ) {
+      return null;
+    }
     const snap = latestStateRef.current;
     const arenaW = snap && snap.arenaWidth > 0 ? snap.arenaWidth : 3200;
     const arenaH = snap && snap.arenaHeight > 0 ? snap.arenaHeight : 1800;
     return screenToWorld(
-      clientX - rect.left,
-      clientY - rect.top,
+      localX,
+      localY,
       { mode: 'fit', arenaWidth: arenaW, arenaHeight: arenaH, padding: { top: 0, right: 0, bottom: 0, left: 0 } },
       rect.width,
       rect.height
@@ -745,7 +892,7 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
 
     const handleWindowPointerMove = (e: PointerEvent) => {
       if (!manualControlRef.current) return;
-      const pt = clientToWorldPoint(e.clientX, e.clientY);
+      const pt = clientToWorldPoint(e.clientX, e.clientY, !isFiringRef.current);
       if (!pt) return;
       lastAimRef.current = { x: pt.x, y: pt.y, valid: true };
       onAimChangeRef.current?.(pt.x, pt.y, isFiringRef.current, false);
@@ -757,16 +904,34 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
     };
   }, [manualControlEnabled]);
 
+  // Native non-passive wheel listener on container so scroll-wheel squad selection prevents default scrolling cleanly.
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+
+    const handleWheel = (e: WheelEvent) => {
+      if (!deployControlsRef.current) return;
+      e.preventDefault();
+      if (Math.abs(e.deltaY) < 1) return;
+      const nowMs = performance.now();
+      if (nowMs - lastWheelStepMsRef.current < 45) return;
+      lastWheelStepMsRef.current = nowMs;
+      onScrollSquadRef.current?.(e.deltaY > 0 ? 1 : -1);
+    };
+
+    container.addEventListener('wheel', handleWheel, { passive: false });
+    return () => {
+      container.removeEventListener('wheel', handleWheel);
+    };
+  }, []);
+
   const handleCanvasContextMenu = (e: React.MouseEvent) => {
     e.preventDefault();
-    if (isFiringRef.current) {
-      isFiringRef.current = false;
-      if (lastAimRef.current.valid) {
-        onAimChangeRef.current?.(lastAimRef.current.x, lastAimRef.current.y, false, true);
-      }
-    }
-    onRightClickRef.current?.();
   };
+
+  const canvasCursor = deployControlsEnabled
+    ? getSquadCrosshairCursor(selectedSquadSlot, activeBattalion)
+    : 'crosshair';
 
   return (
     <div
@@ -777,10 +942,46 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
       <canvas
         key={rendererMode}
         ref={canvasRef}
+        style={{ cursor: canvasCursor }}
         onContextMenu={handleCanvasContextMenu}
+        onMouseDown={(e) => {
+          // Block browser middle-click autoscroll indicator when toggling battalion with scroll wheel press
+          if (e.button === 1 && deployControlsRef.current) {
+            e.preventDefault();
+          }
+        }}
+        onAuxClick={(e) => {
+          if (e.button === 1 && deployControlsRef.current) {
+            e.preventDefault();
+          }
+        }}
         onPointerDown={(e) => {
+          if (e.button === 1) {
+            if (!deployControlsRef.current) return;
+            e.preventDefault();
+            onToggleBattalionRef.current?.();
+            return;
+          }
+          if (e.button === 2) {
+            if (!deployControlsRef.current) return;
+            e.preventDefault();
+            onRightClickDeployRef.current?.();
+            return;
+          }
           if (!manualControlRef.current || e.button !== 0) return;
-          const pt = clientToWorldPoint(e.clientX, e.clientY);
+          const canvas = canvasRef.current;
+          if (canvas) {
+            const domRect = canvas.getBoundingClientRect();
+            if (domRect.width > 0 && domRect.height > 0) {
+              canvasRectRef.current = {
+                left: domRect.left,
+                top: domRect.top,
+                width: domRect.width,
+                height: domRect.height,
+              };
+            }
+          }
+          const pt = clientToWorldPoint(e.clientX, e.clientY, false);
           if (pt) {
             lastAimRef.current = { x: pt.x, y: pt.y, valid: true };
           }
@@ -789,7 +990,7 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = ({
             onAimChangeRef.current?.(lastAimRef.current.x, lastAimRef.current.y, true, true);
           }
         }}
-        className="block w-full h-full cursor-crosshair"
+        className="block w-full h-full"
       />
     </div>
   );

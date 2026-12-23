@@ -1517,7 +1517,7 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 			if idx := r.findSeatByClientLocked(client); idx >= 0 &&
 				r.seats[idx].Kind == SpacePiratesArena.SeatKindHuman &&
 				!r.seats[idx].Eliminated &&
-				(r.seats[idx].FlagshipAlive || r.seats[idx].BaseAlive) {
+				(r.seats[idx].FlagshipAlive || (r.phase == SpacePiratesArena.MatchPhaseCountdown && r.seats[idx].BaseAlive)) {
 				s := &r.seats[idx]
 				fwd := float64(act.MoveForward)
 				strafe := float64(act.MoveStrafe)
@@ -1529,9 +1529,15 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 						strafe /= mag
 					}
 					if r.phase == SpacePiratesArena.MatchPhaseActive {
+						changed := math.Abs(s.ManualMoveForward-fwd) > 0.01 ||
+							math.Abs(s.ManualMoveStrafe-strafe) > 0.01 ||
+							s.ManualFire != act.ManualFire
 						s.ManualMoveForward = fwd
 						s.ManualMoveStrafe = strafe
 						s.ManualFire = act.ManualFire
+						if changed {
+							r.stateDirty = true
+						}
 					} else {
 						s.ManualMoveForward = 0
 						s.ManualMoveStrafe = 0

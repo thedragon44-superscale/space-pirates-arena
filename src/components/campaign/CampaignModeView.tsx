@@ -28,6 +28,7 @@ import {
   LoreAISnapshot,
   SPAConfigSnapshot,
   SPAPlayerLoadout,
+  computeSPASquadCost,
   fetchSPAConfig,
   fetchSPALoreAI,
 } from '../../services/spaService';
@@ -116,6 +117,7 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
   const [rulesModalOpen, setRulesModalOpen] = useState<boolean>(false);
   const [pauseMenuOpen, setPauseMenuOpen] = useState<boolean>(false);
   const [activeBattalion, setActiveBattalion] = useState<1 | 2>(1);
+  const [selectedSquadRow, setSelectedSquadRow] = useState<number>(0);
   const [recentDeploySlot, setRecentDeploySlot] = useState<number | null>(null);
   const flagshipInputRef = useRef({
     moveForward: 0,
@@ -247,11 +249,63 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
     sendFlagshipInput,
   } = useSpacePiratesArenaSocket(stage === 'live-match' ? roomId : '', 'pve', player.id);
 
+  const selectedSquadSlot = activeBattalion === 1 ? selectedSquadRow + 1 : selectedSquadRow + 5;
+
+  const getPopulatedRowsForBattalion = useCallback(
+    (bat: 1 | 2): number[] => {
+      if (!activeLoadout) return [];
+      const base = bat === 1 ? 1 : 5;
+      const rows: number[] = [];
+      for (let r = 0; r < 4; r++) {
+        const sq = activeLoadout.squads.find((s) => s.id === base + r);
+        if (sq && sq.units.length > 0) rows.push(r);
+      }
+      return rows;
+    },
+    [activeLoadout]
+  );
+
   const handleToggleBattalion = useCallback(() => {
-    setActiveBattalion((prev) => (prev === 1 ? 2 : 1));
-  }, []);
+    setActiveBattalion((prevBat) => {
+      const nextBat: 1 | 2 = prevBat === 1 ? 2 : 1;
+      const populated = getPopulatedRowsForBattalion(nextBat);
+      if (populated.length > 0) {
+        setSelectedSquadRow((prevRow) =>
+          populated.includes(prevRow) ? prevRow : populated[0]
+        );
+      }
+      return nextBat;
+    });
+  }, [getPopulatedRowsForBattalion]);
+
+  const handleScrollSquad = useCallback(
+    (delta: 1 | -1) => {
+      const populated = getPopulatedRowsForBattalion(activeBattalion);
+      setSelectedSquadRow((prevRow) => {
+        if (populated.length === 0) {
+          return (prevRow + delta + 4) % 4;
+        }
+        const idx = populated.indexOf(prevRow);
+        if (idx === -1) {
+          return delta > 0 ? populated[0] : populated[populated.length - 1];
+        }
+        return populated[(idx + delta + populated.length) % populated.length];
+      });
+    },
+    [activeBattalion, getPopulatedRowsForBattalion]
+  );
+
+  useEffect(() => {
+    const populated = getPopulatedRowsForBattalion(activeBattalion);
+    if (populated.length > 0 && !populated.includes(selectedSquadRow)) {
+      setSelectedSquadRow(populated[0]);
+    }
+  }, [activeBattalion, selectedSquadRow, getPopulatedRowsForBattalion]);
 
   const activeGameModeForPilot = config?.gameModes?.find((m) => m.modeKey === hud.gameModeKey) ?? null;
+  const deployLocksOnFlagshipLoss = Boolean(
+    activeGameModeForPilot?.rules.spawnFlagship && activeGameModeForPilot.rules.flagshipLossLocksDeploy
+  );
   const modeHasFlagship =
     Boolean(
       activeGameModeForPilot
@@ -259,13 +313,31 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
         : hud.skirmishMode === SkirmishMode.FlagshipBattle
     ) || Boolean(mySeat?.flagshipAlive);
   const isOverlayOpenForPilot = pauseMenuOpen || rulesModalOpen || defeatOverlayOpen;
+  const deployControlsEnabled =
+    stage === 'live-match' &&
+    status === 'connected' &&
+    !isOverlayOpenForPilot &&
+    (hud.phase === MatchPhase.Active || hud.phase === MatchPhase.Countdown) &&
+    Boolean(
+      mySeat &&
+        !mySeat.eliminated &&
+        mySeat.baseAlive &&
+        !(hud.phase === MatchPhase.Active && deployLocksOnFlagshipLoss && !mySeat.flagshipAlive)
+    );
+  const hasLiveFlagship = Boolean(
+    mySeat &&
+      !mySeat.eliminated &&
+      (hud.phase === MatchPhase.Countdown
+        ? mySeat.flagshipAlive || (modeHasFlagship && mySeat.baseAlive)
+        : mySeat.flagshipAlive)
+  );
   const manualFlagshipEnabled =
     stage === 'live-match' &&
     status === 'connected' &&
     modeHasFlagship &&
     !isOverlayOpenForPilot &&
     (hud.phase === MatchPhase.Active || hud.phase === MatchPhase.Countdown) &&
-    Boolean(mySeat && !mySeat.eliminated && (mySeat.flagshipAlive || (modeHasFlagship && mySeat.baseAlive)));
+    hasLiveFlagship;
 
   const flushFlagshipInput = useCallback(
     (force = false) => {
@@ -329,6 +401,10 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
 
   useEffect(() => {
     if (!manualFlagshipEnabled) {
+      if (flagshipTrailingTimerRef.current !== null) {
+        window.clearTimeout(flagshipTrailingTimerRef.current);
+        flagshipTrailingTimerRef.current = null;
+      }
       const inp = flagshipInputRef.current;
       if (inp.moveForward !== 0 || inp.moveStrafe !== 0 || inp.manualFire) {
         inp.moveForward = 0;
@@ -356,8 +432,10 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
   useEffect(() => {
     if (hud.phase === MatchPhase.Lobby || hud.phase === MatchPhase.Countdown) {
       setActiveBattalion(1);
+      const populated = getPopulatedRowsForBattalion(1);
+      setSelectedSquadRow(populated.length > 0 ? populated[0] : 0);
     }
-  }, [hud.phase, hud.roundNumber]);
+  }, [hud.phase, hud.roundNumber, getPopulatedRowsForBattalion]);
 
   // Auto-join Seat 0 & auto-start campaign match as soon as connected
   useEffect(() => {
@@ -552,10 +630,58 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
         deployPulseTimerRef.current = null;
         setRecentDeploySlot(null);
       }, 220);
+      setActiveBattalion(compId > 4 ? 2 : 1);
+      setSelectedSquadRow((compId - 1) % 4);
       deploySquad(compId);
     },
     [deploySquad]
   );
+
+  const handleRightClickDeploy = useCallback(() => {
+    if (
+      stage !== 'live-match' ||
+      status !== 'connected' ||
+      hud.phase !== MatchPhase.Active ||
+      isOverlayOpenForPilot ||
+      !activeLoadout ||
+      !mySeat
+    ) {
+      return;
+    }
+    const sq = activeLoadout.squads.find((s) => s.id === selectedSquadSlot);
+    if (!sq || sq.units.length === 0) return;
+    const cost = config
+      ? computeSPASquadCost(sq, config.units, config.ruleset.squadCostMultiplier)
+      : 0;
+    const liveSeat = latestStateRef.current?.seats?.[mySeat.seatIndex] ?? mySeat;
+    if (
+      liveSeat.eliminated ||
+      !liveSeat.baseAlive ||
+      (deployLocksOnFlagshipLoss && !liveSeat.flagshipAlive)
+    ) {
+      return;
+    }
+    const resCurrent = liveSeat.resourceCurrent ?? 0;
+    const shipCount = liveSeat.activeUnitCount ?? 0;
+    const shipCap =
+      latestStateRef.current?.maxActiveUnitsPerSeat || hud.maxActiveUnitsPerSeat || 40;
+    if (cost > 0 && resCurrent >= cost && shipCount + sq.units.length <= shipCap) {
+      handleDeploySquadWithAudio(sq.id);
+    }
+  }, [
+    stage,
+    status,
+    hud.phase,
+    hud.maxActiveUnitsPerSeat,
+    isOverlayOpenForPilot,
+    activeLoadout,
+    mySeat,
+    selectedSquadSlot,
+    config,
+    latestStateRef,
+    deployLocksOnFlagshipLoss,
+    handleDeploySquadWithAudio,
+  ]);
 
   useEffect(() => {
     return () => {
@@ -683,11 +809,12 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
               mySeatIndex={mySeat?.seatIndex ?? -1}
               manualControlEnabled={manualFlagshipEnabled}
               onFlagshipAimChange={handleFlagshipAimChange}
-              onRightClickMenu={
-                hud.phase === MatchPhase.Active || hud.phase === MatchPhase.Countdown
-                  ? handleTogglePauseMenu
-                  : undefined
-              }
+              selectedSquadSlot={selectedSquadSlot}
+              activeBattalion={activeBattalion}
+              deployControlsEnabled={deployControlsEnabled}
+              onScrollSquad={handleScrollSquad}
+              onToggleBattalion={handleToggleBattalion}
+              onRightClickDeploy={handleRightClickDeploy}
             />
           </div>
 
@@ -889,8 +1016,8 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
           config={config}
           activeLoadout={activeLoadout}
           activeBattalion={activeBattalion}
+          selectedSquadSlot={selectedSquadSlot}
           onToggleBattalion={handleToggleBattalion}
-          showFlagshipNav={false}
           missionLabel={`M0${currentMission.missionOrder} · ${currentMission.title}`}
           onDeploySquad={handleDeploySquadWithAudio}
           recentDeploySlot={recentDeploySlot}
