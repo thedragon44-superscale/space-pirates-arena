@@ -1,22 +1,26 @@
 // src/components/comms/E2EECommsView.tsx
-// True End-to-End Encrypted Direct Messaging Hub (WebCrypto ECDH P-256 + HKDF-SHA256 + AES-256-GCM).
-// Decoupled Recovery PIN preserves full multi-epoch message history across login password rotations
-// and device switches. Real-time WS uses single-use 30s tickets, exponential backoff, and gap backfill.
+// Unified Fleet Comms Social Hub:
+//   - Standard (TLS-encrypted) Direct Messaging ready immediately with zero setup
+//   - Opt-In E2EE Secret Direct Messaging (WebCrypto ECDH P-256 + HKDF-SHA256 + AES-256-GCM)
+//   - Friends & Social Graph (requests, presence, blocking, DM privacy)
+//   - Game Parties (Squads) + Party Chat + Arena Lobby Invite cards
+//   - Persistent Group Chats
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
-  Check,
-  CheckCheck,
+  Hash,
   KeyRound,
   Lock,
   MessageSquare,
   RefreshCw,
   Search,
   Send,
+  Shield,
   ShieldAlert,
   ShieldCheck,
   Unlock,
   UserPlus,
+  Users,
   Wifi,
   WifiOff,
   X,
@@ -47,18 +51,28 @@ import {
   type E2EEKeyBundle,
   type E2EEPublicKeyView,
   type E2EEUserDirectoryEntry,
-  buildCommsWSUrl,
+  type MessageReactionSummary,
   fetchCommsInbox,
   fetchConversationMessages,
   fetchMyE2EEKeys,
   fetchPeerE2EEKeys,
   fetchPublicKeysBatch,
   markConversationRead,
-  mintCommsWSTicket,
   searchCommsUsers,
   uploadE2EEKeyBundle,
   useCommsBadgeStore,
 } from '../../services/commsService';
+import {
+  type CommsChannelSummary,
+  deleteE2EEMessage,
+  editE2EEMessage,
+  fetchMyChannels,
+  fetchMyParty,
+  openDirectChannel,
+  subscribeCommsWsEvents,
+  toggleMessageReaction,
+  useCommsRealtimeStore,
+} from '../../services/commsSocialService';
 import {
   type StoredIdentityRecord,
   computeSafetyNumber,
@@ -71,6 +85,12 @@ import {
 } from '../../services/e2eeClient';
 import type { PlayerSession } from '../../services/walletService';
 import { MenuSpaceBackdrop } from '../common/MenuSpaceBackdrop';
+import { CommsChannelThread } from './CommsChannelThread';
+import { CommsFriendsPanel } from './CommsFriendsPanel';
+import { CommsGroupsPanel } from './CommsGroupsPanel';
+import { CommsMessageBubble } from './CommsMessageBubble';
+import { CommsPartyPanel } from './CommsPartyPanel';
+import { CommsPresencePopover, PresenceDot } from './CommsPresenceControls';
 import { cn } from '@/lib/utils';
 
 export interface E2EECommsViewProps {
@@ -79,7 +99,12 @@ export interface E2EECommsViewProps {
   onExit: () => void;
   /** When mounted inside the persistent slide-over cockpit drawer, preserve underlying submode breadcrumb. */
   drawerMode?: boolean;
+  /** Invoked when a player clicks "Join" on an Arena Lobby Invite card in chat. */
+  onJoinArenaRoom?: (roomId: string) => void;
 }
+
+type MainCommsTab = 'messages' | 'friends' | 'party' | 'groups';
+type VaultStatus = 'loading' | 'needs_setup' | 'needs_unlock' | 'ready';
 
 interface DecryptedChatMessage {
   id: number;
@@ -89,79 +114,129 @@ interface DecryptedChatMessage {
   receiverId: number;
   senderKeyVersion: number;
   receiverKeyVersion: number;
+  replyToId?: number | null;
+  editedAt?: string | null;
+  deletedAt?: string | null;
+  reactions?: MessageReactionSummary[];
   createdAt: string;
   plaintext: string;
   decryptionError?: boolean;
   pending?: boolean;
 }
 
-type VaultStatus = 'loading' | 'needs_setup' | 'needs_unlock' | 'ready';
+type ActiveDMSelection =
+  | {
+      mode: 'standard';
+      channel: CommsChannelSummary;
+      peerId: number;
+      peerUsername: string;
+      peerRankTitle?: string;
+    }
+  | {
+      mode: 'e2ee';
+      peerId: number;
+      peerUsername: string;
+      peerRankTitle?: string;
+    };
+
+interface UnifiedInboxRow {
+  key: string;
+  mode: 'standard' | 'e2ee';
+  peerId: number;
+  peerUsername: string;
+  peerRankTitle?: string;
+  peerPresence?: string;
+  unreadCount: number;
+  lastMessageAt?: string | null;
+  preview: string;
+  channel?: CommsChannelSummary;
+}
 
 export const E2EECommsView: React.FC<E2EECommsViewProps> = ({
   player,
   exitLabel = 'Main Menu',
   onExit,
   drawerMode = false,
+  onJoinArenaRoom,
 }) => {
-  useSubmodeTag('Encrypted Comms', !drawerMode);
+  useSubmodeTag('Fleet Comms', !drawerMode);
 
   const serverScope = getApiBaseUrl();
-  const setGlobalUnread = useCommsBadgeStore((s) => s.setUnreadCount);
+  const badgeSummary = useCommsBadgeStore((s) => s.summary);
+  const refreshBadges = useCommsBadgeStore((s) => s.refreshUnreadCount);
 
-  // Vault / Identity Key state (supports multi-epoch local keys so full history decrypts)
+  const wsConnected = useCommsRealtimeStore((s) => s.wsConnected);
+  const reconnectNonce = useCommsRealtimeStore((s) => s.reconnectNonce);
+  const presenceMap = useCommsRealtimeStore((s) => s.presenceByPlayerId);
+  const sendWsFrame = useCommsRealtimeStore((s) => s.sendFrame);
+  const connectRealtime = useCommsRealtimeStore((s) => s.connect);
+
+  // Ensure singleton realtime WS uplink is connected
+  useEffect(() => {
+    connectRealtime(player.id);
+  }, [player.id, connectRealtime]);
+
+  const [activeTab, setActiveTab] = useState<MainCommsTab>('messages');
+  const [activePartyId, setActivePartyId] = useState<number | null>(null);
+
+  // Opt-In E2EE Key Vault state (never blocks Standard TLS DMs, Friends, Party, or Groups!)
   const [vaultStatus, setVaultStatus] = useState<VaultStatus>('loading');
+  const [vaultModalOpen, setVaultModalOpen] = useState(false);
   const [serverActiveKey, setServerActiveKey] = useState<E2EEKeyBundle | null>(null);
   const [serverHistoricalKeys, setServerHistoricalKeys] = useState<E2EEKeyBundle[]>([]);
   const localKeysRef = useRef<Map<number, StoredIdentityRecord>>(new Map());
   const [localKeysNonce, setLocalKeysNonce] = useState(0);
 
-  // Setup / Unlock form
+  // Vault modal form
   const [pinInput, setPinInput] = useState('');
   const [pinConfirm, setPinConfirm] = useState('');
   const [vaultError, setVaultError] = useState<string | null>(null);
   const [vaultBusy, setVaultBusy] = useState(false);
 
-  // Inbox & Directory
-  const [conversations, setConversations] = useState<E2EEInboxConversation[]>([]);
-  const [inboxPreviews, setInboxPreviews] = useState<Record<number, string>>({});
+  // Unified Inbox State (Standard TLS DMs + Opt-In E2EE Secret DMs)
+  const [standardDMs, setStandardDMs] = useState<CommsChannelSummary[]>([]);
+  const [e2eeInbox, setE2eeInbox] = useState<E2EEInboxConversation[]>([]);
+  const [e2eePreviews, setE2eePreviews] = useState<Record<number, string>>({});
   const [peerKeysCache, setPeerKeysCache] = useState<Record<number, E2EEPublicKeyView[]>>({});
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<E2EEUserDirectoryEntry[]>([]);
   const [searchingUsers, setSearchingUsers] = useState(false);
 
-  // Active Chat Thread
-  const [selectedPeer, setSelectedPeer] = useState<{
-    playerId: number;
-    username: string;
-    rankTitle?: string;
-  } | null>(null);
+  // Active DM Selection (either Standard TLS or Opt-In E2EE)
+  const [activeDM, setActiveDM] = useState<ActiveDMSelection | null>(null);
+
+  // Active E2EE Thread State
   const [peerActiveKey, setPeerActiveKey] = useState<E2EEPublicKeyView | null>(null);
-  const [messages, setMessages] = useState<DecryptedChatMessage[]>([]);
-  const [hasMoreHistory, setHasMoreHistory] = useState(false);
-  const [nextBeforeId, setNextBeforeId] = useState<number | null>(null);
-  const [loadingThread, setLoadingThread] = useState(false);
-  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [e2eeMessages, setE2eeMessages] = useState<DecryptedChatMessage[]>([]);
+  const [hasMoreE2EE, setHasMoreE2EE] = useState(false);
+  const [nextBeforeE2EE, setNextBeforeE2EE] = useState<number | null>(null);
+  const [loadingE2EE, setLoadingE2EE] = useState(false);
+  const [loadingOlderE2EE, setLoadingOlderE2EE] = useState(false);
   const [peerLastReadId, setPeerLastReadId] = useState(0);
   const [peerTyping, setPeerTyping] = useState(false);
-
-  // Composer & WS status
+  const [e2eeReplyTo, setE2eeReplyTo] = useState<DecryptedChatMessage | null>(null);
   const [draftText, setDraftText] = useState('');
-  const [sending, setSending] = useState(false);
+  const [sendingE2EE, setSendingE2EE] = useState(false);
   const [threadError, setThreadError] = useState<string | null>(null);
-  const [wsConnected, setWsConnected] = useState(false);
 
   // Safety Number Dialog
   const [safetyModalOpen, setSafetyModalOpen] = useState(false);
   const [safetyBlocks, setSafetyBlocks] = useState<string[]>([]);
 
-  const wsRef = useRef<WebSocket | null>(null);
-  const selectedPeerRef = useRef(selectedPeer);
-  selectedPeerRef.current = selectedPeer;
+  const activeDMRef = useRef(activeDM);
+  activeDMRef.current = activeDM;
   const peerKeysCacheRef = useRef(peerKeysCache);
   peerKeysCacheRef.current = peerKeysCache;
-  const lastSeenMsgIdRef = useRef<number>(0);
+  const lastSeenE2EEMsgIdRef = useRef<number>(0);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Load initial active party ID so Friends panel can offer "Invite to Party"
+  useEffect(() => {
+    void fetchMyParty()
+      .then((p) => setActivePartyId(p?.id ?? null))
+      .catch(() => {});
+  }, []);
 
   // Decrypt helper using local multi-epoch private keys + peer public keys across epochs
   const decryptEnvelope = useCallback(
@@ -169,6 +244,9 @@ export const E2EECommsView: React.FC<E2EECommsViewProps> = ({
       env: E2EEEncryptedMessage,
       peerKeysList: E2EEPublicKeyView[]
     ): Promise<DecryptedChatMessage> => {
+      if (env.deletedAt) {
+        return { ...env, plaintext: '', decryptionError: false };
+      }
       const isSender = env.senderId === player.id;
       const myVer = isSender ? env.senderKeyVersion : env.receiverKeyVersion;
       const peerVer = isSender ? env.receiverKeyVersion : env.senderKeyVersion;
@@ -181,7 +259,7 @@ export const E2EECommsView: React.FC<E2EECommsViewProps> = ({
       if (!myLocal || !peerPub) {
         return {
           ...env,
-          plaintext: `Encrypted with a previous key (v${myVer}/v${peerVer})`,
+          plaintext: `Encrypted with key epoch v${myVer}/v${peerVer}`,
           decryptionError: true,
         };
       }
@@ -203,7 +281,7 @@ export const E2EECommsView: React.FC<E2EECommsViewProps> = ({
       } catch {
         return {
           ...env,
-          plaintext: `Encrypted with a previous key (v${myVer}/v${peerVer})`,
+          plaintext: `Encrypted with key epoch v${myVer}/v${peerVer}`,
           decryptionError: true,
         };
       }
@@ -211,7 +289,7 @@ export const E2EECommsView: React.FC<E2EECommsViewProps> = ({
     [player.id]
   );
 
-  // 1. Initialize E2EE Key Vault on mount (IndexedDB survives login password rotations!)
+  // 1. Quietly check E2EE Key Vault status in background (never blocks regular UI!)
   const initVault = useCallback(async () => {
     setVaultStatus('loading');
     setVaultError(null);
@@ -227,17 +305,12 @@ export const E2EECommsView: React.FC<E2EECommsViewProps> = ({
 
       if (!serverRes.activeKey) {
         setVaultStatus('needs_setup');
-        return;
-      }
-
-      const activeLocal = localMap.get(serverRes.activeKey.keyVersion);
-      if (activeLocal) {
+      } else if (localMap.get(serverRes.activeKey.keyVersion)) {
         setVaultStatus('ready');
       } else {
         setVaultStatus('needs_unlock');
       }
-    } catch (e) {
-      setVaultError(e instanceof Error ? e.message : 'Failed to initialize E2EE vault.');
+    } catch {
       setVaultStatus('needs_setup');
     }
   }, [player.id, serverScope]);
@@ -246,7 +319,7 @@ export const E2EECommsView: React.FC<E2EECommsViewProps> = ({
     void initVault();
   }, [initVault]);
 
-  // First-time E2EE key creation or deliberate rotation with decoupled Recovery PIN
+  // Opt-In E2EE key creation / rotation
   const handleCreateOrRotateKey = async (rotate: boolean) => {
     if (vaultBusy) return;
     setVaultError(null);
@@ -292,6 +365,7 @@ export const E2EECommsView: React.FC<E2EECommsViewProps> = ({
       setPinInput('');
       setPinConfirm('');
       setVaultStatus('ready');
+      setVaultModalOpen(false);
     } catch (e) {
       setVaultError(e instanceof Error ? e.message : 'Failed to create E2EE identity key.');
     } finally {
@@ -299,12 +373,12 @@ export const E2EECommsView: React.FC<E2EECommsViewProps> = ({
     }
   };
 
-  // Unlock existing server backup (restores ACTIVE + ALL HISTORICAL epochs for full message history!)
+  // Unlock existing E2EE backup
   const handleUnlockBackup = async () => {
     if (vaultBusy || !serverActiveKey) return;
     setVaultError(null);
     if (!pinInput.trim()) {
-      setVaultError('Enter your Recovery Passphrase/PIN to unlock your message history.');
+      setVaultError('Enter your Recovery Passphrase/PIN to unlock E2EE history.');
       return;
     }
 
@@ -327,7 +401,6 @@ export const E2EECommsView: React.FC<E2EECommsViewProps> = ({
         privateKey: activePriv,
       });
 
-      // Also unwrap any historical key epochs that share the same Recovery PIN so older history decrypts seamlessly
       for (const hist of serverHistoricalKeys) {
         if (localKeysRef.current.has(hist.keyVersion) || !hist.encryptedPrivateKey) continue;
         try {
@@ -348,13 +421,14 @@ export const E2EECommsView: React.FC<E2EECommsViewProps> = ({
             privateKey: histPriv,
           });
         } catch {
-          // Historical epoch used a different passphrase; skip cleanly
+          // Skip historical epoch with different PIN
         }
       }
 
       setLocalKeysNonce((n) => n + 1);
       setPinInput('');
       setVaultStatus('ready');
+      setVaultModalOpen(false);
     } catch (e) {
       setVaultError(e instanceof Error ? e.message : 'Failed to unlock E2EE backup.');
     } finally {
@@ -362,41 +436,48 @@ export const E2EECommsView: React.FC<E2EECommsViewProps> = ({
     }
   };
 
-  // 2. Load Inbox & Client-Side Decrypt Last-Message Previews (batch public key fetch)
+  // 2. Load Unified Inbox (Standard TLS DMs + Opt-In E2EE DMs)
   const loadInbox = useCallback(async () => {
-    if (vaultStatus !== 'ready') return;
     try {
-      const convs = await fetchCommsInbox(50);
-      setConversations(convs);
-      const totalUnread = convs.reduce((sum, c) => sum + (c.unreadCount || 0), 0);
-      setGlobalUnread(totalUnread);
+      const [stdChannels, e2eeConvs] = await Promise.all([
+        fetchMyChannels('dm').catch(() => [] as CommsChannelSummary[]),
+        fetchCommsInbox(50).catch(() => [] as E2EEInboxConversation[]),
+      ]);
+      setStandardDMs(stdChannels);
+      setE2eeInbox(e2eeConvs);
+      void refreshBadges();
 
-      const peerIds = convs.map((c) => c.peerPlayerId);
-      const batchKeys = peerIds.length > 0 ? await fetchPublicKeysBatch(peerIds) : {};
-      setPeerKeysCache((prev) => ({ ...prev, ...batchKeys }));
+      if (vaultStatus === 'ready' && e2eeConvs.length > 0) {
+        const peerIds = e2eeConvs.map((c) => c.peerPlayerId);
+        const batchKeys = await fetchPublicKeysBatch(peerIds).catch(
+          () => ({}) as Record<number, E2EEPublicKeyView[]>
+        );
+        setPeerKeysCache((prev) => ({ ...prev, ...batchKeys }));
 
-      const previews: Record<number, string> = {};
-      for (const c of convs) {
-        if (!c.lastMessage) continue;
-        const pKeys = batchKeys[c.peerPlayerId] ?? (c.peerActiveKey ? [c.peerActiveKey] : []);
-        const dec = await decryptEnvelope(c.lastMessage, pKeys);
-        previews[c.conversationId] = dec.decryptionError ? '🔒 Encrypted message' : dec.plaintext;
+        const previews: Record<number, string> = {};
+        for (const c of e2eeConvs) {
+          if (!c.lastMessage) continue;
+          if (c.lastMessage.deletedAt) {
+            previews[c.conversationId] = 'Message unsent';
+            continue;
+          }
+          const pKeys = batchKeys[c.peerPlayerId] ?? (c.peerActiveKey ? [c.peerActiveKey] : []);
+          const dec = await decryptEnvelope(c.lastMessage, pKeys);
+          previews[c.conversationId] = dec.decryptionError ? '🔒 Encrypted message' : dec.plaintext;
+        }
+        setE2eePreviews(previews);
       }
-      setInboxPreviews(previews);
     } catch {
       // Non-fatal
     }
-  }, [vaultStatus, decryptEnvelope, setGlobalUnread]);
+  }, [vaultStatus, decryptEnvelope, refreshBadges]);
 
   useEffect(() => {
-    if (vaultStatus === 'ready') {
-      void loadInbox();
-    }
-  }, [vaultStatus, localKeysNonce, loadInbox]);
+    void loadInbox();
+  }, [loadInbox, localKeysNonce]);
 
-  // 3. Debounced Commander Directory Search (280ms + AbortController)
+  // 3. Debounced Commander Search (Messages sidebar)
   useEffect(() => {
-    if (vaultStatus !== 'ready') return;
     const q = searchQuery.trim();
     if (!q) {
       setSearchResults([]);
@@ -416,23 +497,59 @@ export const E2EECommsView: React.FC<E2EECommsViewProps> = ({
         .finally(() => {
           if (!controller.signal.aborted) setSearchingUsers(false);
         });
-    }, 280);
+    }, 260);
 
     return () => {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [searchQuery, vaultStatus]);
+  }, [searchQuery]);
 
-  // 4. Open a Peer Conversation Thread
-  const openThread = useCallback(
+  // 4A. Open Standard (TLS) DM Thread (Default — zero E2EE friction!)
+  const openStandardDMThread = useCallback(
     async (peer: { playerId: number; username: string; rankTitle?: string }) => {
-      setSelectedPeer(peer);
+      setActiveTab('messages');
+      setThreadError(null);
+      try {
+        const ch = await openDirectChannel(peer.playerId);
+        setActiveDM({
+          mode: 'standard',
+          channel: ch,
+          peerId: peer.playerId,
+          peerUsername: peer.username,
+          peerRankTitle: peer.rankTitle,
+        });
+        void loadInbox();
+      } catch (e) {
+        setThreadError(e instanceof Error ? e.message : 'Failed to open direct message channel.');
+      }
+    },
+    [loadInbox]
+  );
+
+  // 4B. Open Opt-In E2EE Secret DM Thread
+  const openE2EEThread = useCallback(
+    async (peer: { playerId: number; username: string; rankTitle?: string }) => {
+      setActiveTab('messages');
+      setActiveDM({
+        mode: 'e2ee',
+        peerId: peer.playerId,
+        peerUsername: peer.username,
+        peerRankTitle: peer.rankTitle,
+      });
       setThreadError(null);
       setPeerTyping(false);
-      setLoadingThread(true);
-      setMessages([]);
-      lastSeenMsgIdRef.current = 0;
+      setE2eeReplyTo(null);
+
+      if (vaultStatus !== 'ready') {
+        setE2eeMessages([]);
+        setPeerActiveKey(null);
+        return;
+      }
+
+      setLoadingE2EE(true);
+      setE2eeMessages([]);
+      lastSeenE2EEMsgIdRef.current = 0;
 
       try {
         const [peerKeysRes, page] = await Promise.all([
@@ -444,271 +561,268 @@ export const E2EECommsView: React.FC<E2EECommsViewProps> = ({
         setPeerKeysCache((prev) => ({ ...prev, [peer.playerId]: pKeys }));
 
         const decrypted = await Promise.all(page.messages.map((m) => decryptEnvelope(m, pKeys)));
-        setMessages(decrypted);
-        setHasMoreHistory(Boolean(page.hasMore));
-        setNextBeforeId(page.nextBeforeId ?? null);
+        setE2eeMessages(decrypted);
+        setHasMoreE2EE(Boolean(page.hasMore));
+        setNextBeforeE2EE(page.nextBeforeId ?? null);
         setPeerLastReadId(page.peerLastReadId ?? 0);
 
         if (decrypted.length > 0) {
           const latestId = decrypted[decrypted.length - 1].id;
-          lastSeenMsgIdRef.current = latestId;
+          lastSeenE2EEMsgIdRef.current = latestId;
           void markConversationRead(peer.playerId, latestId)
             .then(() => void loadInbox())
             .catch(() => {});
         }
         setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: 'auto' }), 30);
       } catch (e) {
-        setThreadError(e instanceof Error ? e.message : 'Failed to open encrypted conversation.');
+        setThreadError(e instanceof Error ? e.message : 'Failed to open E2EE thread.');
       } finally {
-        setLoadingThread(false);
+        setLoadingE2EE(false);
       }
     },
-    [decryptEnvelope, loadInbox]
+    [vaultStatus, decryptEnvelope, loadInbox]
   );
 
-  // Load older cursor page
-  const handleLoadOlder = async () => {
-    if (!selectedPeer || !hasMoreHistory || !nextBeforeId || loadingOlder) return;
-    setLoadingOlder(true);
-    try {
-      const page = await fetchConversationMessages(selectedPeer.playerId, {
-        beforeId: nextBeforeId,
-        limit: 50,
-      });
-      const pKeys = peerKeysCacheRef.current[selectedPeer.playerId] ?? [];
-      const older = await Promise.all(page.messages.map((m) => decryptEnvelope(m, pKeys)));
-      setMessages((prev) => {
-        const seen = new Set(prev.map((m) => m.id || m.clientMsgId));
-        const uniqueOlder = older.filter((m) => !seen.has(m.id || m.clientMsgId));
-        return [...uniqueOlder, ...prev];
-      });
-      setHasMoreHistory(Boolean(page.hasMore));
-      setNextBeforeId(page.nextBeforeId ?? null);
-    } finally {
-      setLoadingOlder(false);
-    }
-  };
-
-  // 5. Persistent Auto-Reconnecting WebSocket (/ws/comms?ticket=...) with Exponential Backoff & Gap Backfill
+  // Re-open active E2EE thread automatically once user unlocks/initializes their vault
   useEffect(() => {
-    if (vaultStatus !== 'ready') return;
-    let disposed = false;
-    let attempt = 0;
-    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
-    let pingTimer: ReturnType<typeof setInterval> | null = null;
+    if (vaultStatus === 'ready' && activeDM?.mode === 'e2ee') {
+      void openE2EEThread({
+        playerId: activeDM.peerId,
+        username: activeDM.peerUsername,
+        rankTitle: activeDM.peerRankTitle,
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [vaultStatus, localKeysNonce]);
 
-    const connect = async () => {
-      if (disposed) return;
-      try {
-        const { ticket } = await mintCommsWSTicket();
-        if (disposed) return;
-        const ws = new WebSocket(buildCommsWSUrl(ticket));
-        wsRef.current = ws;
+  // Gap backfill on reconnect for active E2EE thread
+  useEffect(() => {
+    if (reconnectNonce === 0 || vaultStatus !== 'ready') return;
+    const cur = activeDMRef.current;
+    if (!cur || cur.mode !== 'e2ee' || lastSeenE2EEMsgIdRef.current <= 0) return;
 
-        ws.onopen = () => {
-          if (disposed) {
-            ws.close();
-            return;
-          }
-          const wasReconnect = attempt > 0;
-          attempt = 0;
-          setWsConnected(true);
+    void fetchConversationMessages(cur.peerId, {
+      afterId: lastSeenE2EEMsgIdRef.current,
+      limit: 100,
+    }).then(async (page) => {
+      const pKeys = peerKeysCacheRef.current[cur.peerId] ?? [];
+      const fresh = await Promise.all(page.messages.map((m) => decryptEnvelope(m, pKeys)));
+      if (fresh.length === 0) return;
+      lastSeenE2EEMsgIdRef.current = Math.max(
+        lastSeenE2EEMsgIdRef.current,
+        fresh[fresh.length - 1].id
+      );
+      setE2eeMessages((prev) => {
+        const byId = new Map<string | number, DecryptedChatMessage>();
+        for (const m of prev) byId.set(m.id || m.clientMsgId, m);
+        for (const m of fresh) byId.set(m.id || m.clientMsgId, m);
+        return Array.from(byId.values()).sort((a, b) => a.id - b.id);
+      });
+    });
+  }, [reconnectNonce, vaultStatus, decryptEnvelope]);
 
-          // Gap backfill on reconnect for currently open conversation
-          const activePeer = selectedPeerRef.current;
-          if (wasReconnect && activePeer && lastSeenMsgIdRef.current > 0) {
-            void fetchConversationMessages(activePeer.playerId, {
-              afterId: lastSeenMsgIdRef.current,
-              limit: 100,
-            }).then(async (page) => {
-              const pKeys = peerKeysCacheRef.current[activePeer.playerId] ?? [];
-              const fresh = await Promise.all(page.messages.map((m) => decryptEnvelope(m, pKeys)));
-              if (fresh.length === 0) return;
-              lastSeenMsgIdRef.current = Math.max(
-                lastSeenMsgIdRef.current,
-                fresh[fresh.length - 1].id
-              );
-              setMessages((prev) => {
-                const byId = new Map<string | number, DecryptedChatMessage>();
-                for (const m of prev) byId.set(m.id || m.clientMsgId, m);
-                for (const m of fresh) byId.set(m.id || m.clientMsgId, m);
-                return Array.from(byId.values()).sort((a, b) => a.id - b.id);
-              });
-            });
-          }
+  // 5. Subscribe to Shared Singleton Realtime WS Events for Inbox & Active E2EE Thread
+  useEffect(() => {
+    return subscribeCommsWsEvents(async (frame) => {
+      if (frame.type === 'channel.message.new' || frame.type === 'channel.read') {
+        void loadInbox();
+        return;
+      }
 
-          pingTimer = setInterval(() => {
-            if (ws.readyState === WebSocket.OPEN) {
-              ws.send(JSON.stringify({ type: 'ping' }));
+      if (
+        (frame.type === 'message.new' ||
+          frame.type === 'message.edited' ||
+          frame.type === 'message.deleted') &&
+        frame.message
+      ) {
+        const env = frame.message as E2EEEncryptedMessage;
+        const peerId = env.senderId === player.id ? env.receiverId : env.senderId;
+
+        if (vaultStatus === 'ready') {
+          let pKeys = peerKeysCacheRef.current[peerId];
+          const neededVer =
+            env.senderId === player.id ? env.receiverKeyVersion : env.senderKeyVersion;
+          if (!pKeys || !pKeys.some((k) => k.keyVersion === neededVer)) {
+            try {
+              const fetched = await fetchPeerE2EEKeys(peerId);
+              pKeys = fetched.publicKeys ?? [];
+              setPeerKeysCache((prev) => ({ ...prev, [peerId]: pKeys! }));
+            } catch {
+              pKeys = pKeys ?? [];
             }
-          }, 25_000);
-        };
-
-        ws.onmessage = async (ev) => {
-          let frame: Record<string, unknown>;
-          try {
-            frame = JSON.parse(String(ev.data)) as Record<string, unknown>;
-          } catch {
-            return;
           }
+          const dec = await decryptEnvelope(env, pKeys);
 
-          if (frame.type === 'message.new' && frame.message) {
-            const env = frame.message as E2EEEncryptedMessage;
-            const peerId = env.senderId === player.id ? env.receiverId : env.senderId;
-
-            let pKeys = peerKeysCacheRef.current[peerId];
-            if (!pKeys || !pKeys.some((k) => k.keyVersion === (env.senderId === player.id ? env.receiverKeyVersion : env.senderKeyVersion))) {
-              try {
-                const fetched = await fetchPeerE2EEKeys(peerId);
-                pKeys = fetched.publicKeys ?? [];
-                setPeerKeysCache((prev) => ({ ...prev, [peerId]: pKeys! }));
-              } catch {
-                pKeys = pKeys ?? [];
-              }
-            }
-
-            const dec = await decryptEnvelope(env, pKeys);
-
-            if (selectedPeerRef.current?.playerId === peerId) {
-              lastSeenMsgIdRef.current = Math.max(lastSeenMsgIdRef.current, dec.id);
-              setMessages((prev) => {
-                // Deduplicate optimistic pending message by clientMsgId or confirmed id
+          const cur = activeDMRef.current;
+          if (cur?.mode === 'e2ee' && cur.peerId === peerId) {
+            if (frame.type === 'message.new') {
+              lastSeenE2EEMsgIdRef.current = Math.max(lastSeenE2EEMsgIdRef.current, dec.id);
+              setE2eeMessages((prev) => {
                 const filtered = prev.filter(
                   (m) => m.id !== dec.id && m.clientMsgId !== dec.clientMsgId
                 );
                 return [...filtered, dec].sort((a, b) => (a.id || 9e15) - (b.id || 9e15));
               });
               setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' }), 30);
-
-              if (env.receiverId === player.id && ws.readyState === WebSocket.OPEN) {
-                ws.send(JSON.stringify({ type: 'read', peerId, upToMessageId: dec.id }));
+              if (env.receiverId === player.id) {
+                sendWsFrame({ type: 'read', peerId, upToMessageId: dec.id });
               }
+            } else {
+              setE2eeMessages((prev) =>
+                prev.map((m) => (m.id === dec.id ? { ...dec, reactions: m.reactions } : m))
+              );
             }
-
-            void loadInbox();
-          } else if (frame.type === 'conversation.read') {
-            const readerId = Number(frame.readerId);
-            const lastReadId = Number(frame.lastReadId);
-            if (selectedPeerRef.current?.playerId === readerId && lastReadId > 0) {
-              setPeerLastReadId((prev) => Math.max(prev, lastReadId));
-            }
-            if (readerId === player.id) {
-              void loadInbox();
-            }
-          } else if (frame.type === 'typing') {
-            const senderId = Number(frame.senderId);
-            if (selectedPeerRef.current?.playerId === senderId) {
-              setPeerTyping(Boolean(frame.isTyping));
-              if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
-              if (frame.isTyping) {
-                typingTimeoutRef.current = setTimeout(() => setPeerTyping(false), 3500);
-              }
-            }
-          } else if (frame.type === 'error' && frame.detail) {
-            setThreadError(String(frame.detail));
           }
-        };
-
-        ws.onclose = () => {
-          setWsConnected(false);
-          if (pingTimer) {
-            clearInterval(pingTimer);
-            pingTimer = null;
+        }
+        void loadInbox();
+      } else if (frame.type === 'conversation.read') {
+        const readerId = Number(frame.readerId);
+        const lastReadId = Number(frame.lastReadId);
+        const cur = activeDMRef.current;
+        if (cur?.mode === 'e2ee' && cur.peerId === readerId && lastReadId > 0) {
+          setPeerLastReadId((prev) => Math.max(prev, lastReadId));
+        }
+        if (readerId === player.id) {
+          void loadInbox();
+        }
+      } else if (frame.type === 'typing') {
+        const senderId = Number(frame.senderId);
+        const cur = activeDMRef.current;
+        if (cur?.mode === 'e2ee' && cur.peerId === senderId) {
+          setPeerTyping(Boolean(frame.isTyping));
+          if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
+          if (frame.isTyping) {
+            typingTimeoutRef.current = setTimeout(() => setPeerTyping(false), 3500);
           }
-          if (disposed) return;
-          // Exponential backoff with jitter: 1s -> 2s -> 4s -> max 30s
-          const base = Math.min(30_000, 1000 * Math.pow(2, attempt));
-          const jitter = Math.floor(Math.random() * 600);
-          attempt += 1;
-          reconnectTimer = setTimeout(() => void connect(), base + jitter);
-        };
-      } catch {
-        if (disposed) return;
-        const base = Math.min(30_000, 1000 * Math.pow(2, attempt));
-        attempt += 1;
-        reconnectTimer = setTimeout(() => void connect(), base);
+        }
+      } else if (frame.type === 'reaction.updated' && frame.scope === 'e2ee_dm') {
+        const msgId = Number(frame.messageId);
+        const raw = (frame.reactions as MessageReactionSummary[] | undefined) ?? [];
+        const normalized = raw.map((r) => ({
+          ...r,
+          meReacted: Array.isArray(r.playerIds) && r.playerIds.includes(player.id),
+        }));
+        setE2eeMessages((prev) =>
+          prev.map((m) => (m.id === msgId ? { ...m, reactions: normalized } : m))
+        );
+      } else if (frame.type === 'error' && frame.detail) {
+        setThreadError(String(frame.detail));
       }
-    };
+    });
+  }, [player.id, vaultStatus, decryptEnvelope, loadInbox, sendWsFrame]);
 
-    void connect();
+  // Load older E2EE history
+  const handleLoadOlderE2EE = async () => {
+    if (!activeDM || activeDM.mode !== 'e2ee' || !hasMoreE2EE || !nextBeforeE2EE || loadingOlderE2EE)
+      return;
+    setLoadingOlderE2EE(true);
+    try {
+      const page = await fetchConversationMessages(activeDM.peerId, {
+        beforeId: nextBeforeE2EE,
+        limit: 50,
+      });
+      const pKeys = peerKeysCacheRef.current[activeDM.peerId] ?? [];
+      const older = await Promise.all(page.messages.map((m) => decryptEnvelope(m, pKeys)));
+      setE2eeMessages((prev) => {
+        const seen = new Set(prev.map((m) => m.id || m.clientMsgId));
+        return [...older.filter((m) => !seen.has(m.id || m.clientMsgId)), ...prev];
+      });
+      setHasMoreE2EE(Boolean(page.hasMore));
+      setNextBeforeE2EE(page.nextBeforeId ?? null);
+    } finally {
+      setLoadingOlderE2EE(false);
+    }
+  };
 
-    return () => {
-      disposed = true;
-      if (reconnectTimer) clearTimeout(reconnectTimer);
-      if (pingTimer) clearInterval(pingTimer);
-      if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
-      if (wsRef.current) {
-        wsRef.current.close();
-        wsRef.current = null;
-      }
-    };
-  }, [vaultStatus, player.id, decryptEnvelope, loadInbox]);
-
-  // 6. Encrypt & Send Message over WS
-  const handleSendMessage = async (e: React.FormEvent) => {
+  // Send E2EE message
+  const handleSendE2EE = async (e: React.FormEvent) => {
     e.preventDefault();
     const body = draftText.trim();
-    if (!body || !selectedPeer || !serverActiveKey || !peerActiveKey || sending) return;
+    if (!body || !activeDM || activeDM.mode !== 'e2ee' || !serverActiveKey || !peerActiveKey || sendingE2EE)
+      return;
 
     const myLocal = localKeysRef.current.get(serverActiveKey.keyVersion);
     if (!myLocal) {
       setThreadError('Local E2EE private key is locked.');
       return;
     }
-    const ws = wsRef.current;
-    if (!ws || ws.readyState !== WebSocket.OPEN) {
-      setThreadError('Encrypted uplink is reconnecting — please retry in a moment.');
-      return;
-    }
 
-    setSending(true);
+    setSendingE2EE(true);
     setThreadError(null);
+    const replyId = e2eeReplyTo?.id ?? null;
     try {
       const enc = await encryptDirectMessage({
         plaintext: body,
         senderId: player.id,
-        receiverId: selectedPeer.playerId,
+        receiverId: activeDM.peerId,
         senderKeyVersion: serverActiveKey.keyVersion,
         receiverKeyVersion: peerActiveKey.keyVersion,
         myPrivateKey: myLocal.privateKey,
         peerPublicKeyJwk: peerActiveKey.publicKeyJwk,
       });
 
-      // Optimistic local bubble (replaced atomically when message.new arrives with server id)
-      setMessages((prev) => [
+      const sent = sendWsFrame({
+        type: 'message.send',
+        clientMsgId: enc.clientMsgId,
+        receiverId: activeDM.peerId,
+        ciphertext: enc.ciphertext,
+        iv: enc.iv,
+        senderKeyVersion: enc.senderKeyVersion,
+        receiverKeyVersion: enc.receiverKeyVersion,
+        replyToId: replyId,
+      });
+      if (!sent) {
+        setThreadError('Encrypted uplink is reconnecting — please retry in a moment.');
+        return;
+      }
+
+      setE2eeMessages((prev) => [
         ...prev,
         {
           id: 0,
           clientMsgId: enc.clientMsgId,
           conversationId: 0,
           senderId: player.id,
-          receiverId: selectedPeer.playerId,
+          receiverId: activeDM.peerId,
           senderKeyVersion: enc.senderKeyVersion,
           receiverKeyVersion: enc.receiverKeyVersion,
+          replyToId: replyId,
           createdAt: new Date().toISOString(),
           plaintext: body,
           pending: true,
         },
       ]);
       setDraftText('');
+      setE2eeReplyTo(null);
       setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' }), 20);
-
-      ws.send(
-        JSON.stringify({
-          type: 'message.send',
-          clientMsgId: enc.clientMsgId,
-          receiverId: selectedPeer.playerId,
-          ciphertext: enc.ciphertext,
-          iv: enc.iv,
-          senderKeyVersion: enc.senderKeyVersion,
-          receiverKeyVersion: enc.receiverKeyVersion,
-        })
-      );
     } catch (err) {
       setThreadError(err instanceof Error ? err.message : 'Encryption failed.');
     } finally {
-      setSending(false);
+      setSendingE2EE(false);
     }
+  };
+
+  // Edit an E2EE message (re-encrypt with original clientMsgId so canonical AAD stays intact)
+  const handleEditE2EEMessage = async (msg: DecryptedChatMessage, newPlaintext: string) => {
+    if (!activeDM || activeDM.mode !== 'e2ee' || !serverActiveKey || !peerActiveKey) return;
+    const myLocal = localKeysRef.current.get(serverActiveKey.keyVersion);
+    if (!myLocal) throw new Error('Vault locked');
+    const enc = await encryptDirectMessage({
+      plaintext: newPlaintext,
+      senderId: player.id,
+      receiverId: activeDM.peerId,
+      senderKeyVersion: serverActiveKey.keyVersion,
+      receiverKeyVersion: peerActiveKey.keyVersion,
+      myPrivateKey: myLocal.privateKey,
+      peerPublicKeyJwk: peerActiveKey.publicKeyJwk,
+      clientMsgId: msg.clientMsgId,
+    });
+    await editE2EEMessage(activeDM.peerId, msg.id, {
+      ciphertext: enc.ciphertext,
+      iv: enc.iv,
+      senderKeyVersion: enc.senderKeyVersion,
+      receiverKeyVersion: enc.receiverKeyVersion,
+    });
   };
 
   const handleOpenSafetyNumber = async () => {
@@ -725,22 +839,191 @@ export const E2EECommsView: React.FC<E2EECommsViewProps> = ({
     }
   };
 
-  const myLastSentId = useMemo(() => {
-    for (let i = messages.length - 1; i >= 0; i--) {
-      if (messages[i].senderId === player.id && messages[i].id > 0) {
-        return messages[i].id;
+  // Merge Standard TLS DMs and Opt-In E2EE Secret DMs into one chronological inbox
+  const unifiedInbox = useMemo<UnifiedInboxRow[]>(() => {
+    const rows: UnifiedInboxRow[] = [];
+    for (const ch of standardDMs) {
+      if (!ch.peerPlayerId) continue;
+      rows.push({
+        key: `std:${ch.id}`,
+        mode: 'standard',
+        peerId: ch.peerPlayerId,
+        peerUsername: ch.peerUsername || ch.name,
+        peerRankTitle: ch.peerRankTitle,
+        peerPresence: presenceMap[ch.peerPlayerId]?.effectiveState ?? ch.peerPresence,
+        unreadCount: ch.unreadCount,
+        lastMessageAt: ch.lastMessageAt ?? ch.createdAt,
+        preview: ch.lastMessage
+          ? ch.lastMessage.deletedAt
+            ? 'Message unsent'
+            : ch.lastMessage.body
+          : 'Standard TLS direct message',
+        channel: ch,
+      });
+    }
+    for (const c of e2eeInbox) {
+      rows.push({
+        key: `e2ee:${c.conversationId}`,
+        mode: 'e2ee',
+        peerId: c.peerPlayerId,
+        peerUsername: c.peerUsername,
+        peerRankTitle: c.peerRankTitle,
+        peerPresence: presenceMap[c.peerPlayerId]?.effectiveState,
+        unreadCount: c.unreadCount,
+        lastMessageAt: c.lastMessageAt,
+        preview:
+          vaultStatus === 'ready'
+            ? e2eePreviews[c.conversationId] || '🔒 Encrypted secret chat'
+            : '🔒 Opt-in E2EE thread (unlock vault to read)',
+      });
+    }
+    rows.sort((a, b) => {
+      const ta = a.lastMessageAt ? Date.parse(a.lastMessageAt) : 0;
+      const tb = b.lastMessageAt ? Date.parse(b.lastMessageAt) : 0;
+      return tb - ta;
+    });
+    return rows;
+  }, [standardDMs, e2eeInbox, e2eePreviews, vaultStatus, presenceMap]);
+
+  const myLastSentE2EEId = useMemo(() => {
+    for (let i = e2eeMessages.length - 1; i >= 0; i--) {
+      if (e2eeMessages[i].senderId === player.id && e2eeMessages[i].id > 0) {
+        return e2eeMessages[i].id;
       }
     }
     return 0;
-  }, [messages, player.id]);
+  }, [e2eeMessages, player.id]);
+
+  const e2eeMsgById = useMemo(() => {
+    const map = new Map<number, DecryptedChatMessage>();
+    for (const m of e2eeMessages) {
+      if (m.id > 0) map.set(m.id, m);
+    }
+    return map;
+  }, [e2eeMessages]);
+
+  const dmTotalBadge = badgeSummary.dmStandardUnread + badgeSummary.dmE2eeUnread;
+  const partyTotalBadge = badgeSummary.partyUnread + badgeSummary.pendingChannelInvites;
+
+  const renderVaultCard = (inModal: boolean) => (
+    <TacticalFrame
+      variant="bulkhead"
+      chamfer="lg"
+      accent="emerald"
+      className={inModal ? 'w-full' : 'w-full max-w-md'}
+      contentClassName="p-5 gap-4"
+    >
+      <div className="flex items-center gap-2.5 border-b border-[var(--spa-border-dim)] pb-3 pr-6">
+        {vaultStatus === 'needs_setup' ? (
+          <KeyRound className="size-5 text-emerald-400 shrink-0" />
+        ) : (
+          <Unlock className="size-5 text-amber-400 shrink-0" />
+        )}
+        <div>
+          <h2 className="font-display text-base font-bold uppercase tracking-wider text-slate-100">
+            {vaultStatus === 'needs_setup'
+              ? 'Opt In to E2EE Secret DMs'
+              : 'Unlock E2EE Key Vault'}
+          </h2>
+          <p className="text-[11px] font-mono text-slate-400">
+            {vaultStatus === 'needs_setup'
+              ? 'Create a Recovery Passphrase/PIN independent of your login password.'
+              : 'Enter your Recovery Passphrase/PIN to unwrap your private key on this device.'}
+          </p>
+        </div>
+      </div>
+
+      <TelemetryWell tone="cyan" compact>
+        <p className="text-[11px] font-mono text-slate-300 leading-relaxed">
+          Standard (TLS) DMs, Friends, Party Chat, and Group Chats work without this vault.
+          Opting in enables <strong>zero-knowledge client-side E2EE</strong> (ECDH P-256 + AES-256-GCM)
+          for Secret DM threads.
+        </p>
+      </TelemetryWell>
+
+      {vaultError && (
+        <div className="px-3 py-2 rounded border border-rose-500/50 bg-rose-950/40 font-mono text-xs text-rose-200">
+          {vaultError}
+        </div>
+      )}
+
+      <form
+        className="flex flex-col gap-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (vaultStatus === 'needs_setup') {
+            void handleCreateOrRotateKey(false);
+          } else {
+            void handleUnlockBackup();
+          }
+        }}
+      >
+        <div className="flex flex-col gap-1">
+          <Label className="text-[10px] font-mono uppercase text-slate-400">
+            Recovery Passphrase / PIN (min 6 chars)
+          </Label>
+          <Input
+            type="password"
+            autoComplete={vaultStatus === 'needs_setup' ? 'new-password' : 'current-password'}
+            value={pinInput}
+            onChange={(e) => setPinInput(e.target.value)}
+            placeholder="Enter Recovery Passphrase..."
+            className="h-9 text-xs font-mono bg-slate-950 border-slate-700"
+          />
+        </div>
+
+        {vaultStatus === 'needs_setup' && (
+          <div className="flex flex-col gap-1">
+            <Label className="text-[10px] font-mono uppercase text-slate-400">
+              Confirm Recovery Passphrase / PIN
+            </Label>
+            <Input
+              type="password"
+              autoComplete="new-password"
+              value={pinConfirm}
+              onChange={(e) => setPinConfirm(e.target.value)}
+              placeholder="Re-enter Recovery Passphrase..."
+              className="h-9 text-xs font-mono bg-slate-950 border-slate-700"
+            />
+          </div>
+        )}
+
+        {vaultStatus === 'needs_setup' ? (
+          <ChamferButton type="submit" variant="primary" size="md" disabled={vaultBusy}>
+            <ShieldCheck className="size-4" />
+            <span>{vaultBusy ? 'Generating ECDH Keypair...' : 'Enable E2EE & Save Backup'}</span>
+          </ChamferButton>
+        ) : (
+          <div className="flex flex-col gap-2">
+            <ChamferButton type="submit" variant="primary" size="md" disabled={vaultBusy}>
+              <Unlock className="size-4" />
+              <span>{vaultBusy ? 'Unwrapping Private Key...' : 'Unlock E2EE History'}</span>
+            </ChamferButton>
+            <button
+              type="button"
+              onClick={() => {
+                setVaultStatus('needs_setup');
+                setVaultError(null);
+                setPinInput('');
+                setPinConfirm('');
+              }}
+              className="text-[11px] font-mono text-slate-400 hover:text-amber-300 underline cursor-pointer pt-1"
+            >
+              Forgot Recovery Passphrase? Generate a new key epoch (older E2EE messages stay locked)
+            </button>
+          </div>
+        )}
+      </form>
+    </TacticalFrame>
+  );
 
   return (
     <div className="relative h-full w-full flex flex-col overflow-hidden bg-[#05070d]">
       {!drawerMode && <MenuSpaceBackdrop accentTint="cyan" />}
 
-      {/* Standardized h-10 SecondaryWorkbenchBar */}
+      {/* Top Workbench Header */}
       <SecondaryWorkbenchBar
-        accent="emerald"
+        accent="cyan"
         left={
           <>
             {!drawerMode && (
@@ -750,496 +1033,544 @@ export const E2EECommsView: React.FC<E2EECommsViewProps> = ({
               </ChamferButton>
             )}
             <div className="flex items-center gap-2 min-w-0">
-              <Lock className="size-3.5 text-[var(--spa-emerald)] shrink-0" />
+              <MessageSquare className="size-3.5 text-[var(--spa-cyan)] shrink-0" />
               <span className="font-display text-xs sm:text-sm font-bold uppercase tracking-[0.12em] text-[var(--spa-text-primary)] truncate">
-                Encrypted Fleet Comms
+                Fleet Comms
               </span>
-              <span className="hidden lg:inline text-[10px] font-mono text-[var(--spa-text-muted)] truncate">
-                · ECDH P-256 · HKDF-SHA256 · AES-256-GCM
-              </span>
+              {vaultStatus === 'ready' && serverActiveKey && (
+                <Badge
+                  variant="outline"
+                  className="hidden sm:inline-flex h-5 rounded-none font-mono text-[9px] border-emerald-500/45 text-emerald-300 gap-1"
+                >
+                  <Lock className="size-2.5" />
+                  E2EE v{serverActiveKey.keyVersion}
+                </Badge>
+              )}
             </div>
           </>
         }
         right={
           <>
+            <CommsPresencePopover
+              hasLocalE2EE={vaultStatus === 'ready'}
+              onOpenE2EESetup={() => setVaultModalOpen(true)}
+            />
             <Badge
               variant="outline"
               className={cn(
-                'h-6 rounded-none font-mono text-[10px] uppercase px-2 py-0 flex items-center gap-1.5',
+                'h-6 rounded-none font-mono text-[10px] uppercase px-2 py-0 flex items-center gap-1',
                 wsConnected
                   ? 'border-[var(--spa-border-emerald)] text-[var(--spa-emerald)] bg-[var(--spa-emerald-dim)]'
                   : 'border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)] bg-[var(--spa-amber-dim)]'
               )}
             >
               {wsConnected ? <Wifi className="size-3" /> : <WifiOff className="size-3" />}
-              <span>{wsConnected ? 'Live Uplink' : 'Connecting...'}</span>
+              <span className="hidden sm:inline">{wsConnected ? 'Live' : 'Sync'}</span>
             </Badge>
-            {serverActiveKey && (
-              <Badge
-                variant="outline"
-                className="h-6 rounded-none font-mono text-[10px] border-[var(--spa-border-cyan)] text-[var(--spa-cyan)] spa-tabular"
-              >
-                Key v{serverActiveKey.keyVersion}
-              </Badge>
-            )}
           </>
         }
       />
 
-      {/* Main Content Area */}
-      {vaultStatus === 'loading' ? (
-        <div className="relative z-10 flex-1 flex items-center justify-center font-mono text-xs uppercase tracking-[0.2em] text-[var(--spa-cyan)]">
-          Initializing Local WebCrypto Key Vault...
-        </div>
-      ) : vaultStatus === 'needs_setup' || vaultStatus === 'needs_unlock' ? (
-        <div className="relative z-10 flex-1 flex items-center justify-center p-4">
-          <TacticalFrame
-            variant="bulkhead"
-            chamfer="lg"
-            accent="emerald"
-            className="w-full max-w-md"
-            contentClassName="p-6 gap-4"
-          >
-            <div className="flex items-center gap-2.5 border-b border-[var(--spa-border-dim)] pb-3">
-              {vaultStatus === 'needs_setup' ? (
-                <KeyRound className="size-5 text-emerald-400 shrink-0" />
-              ) : (
-                <Unlock className="size-5 text-amber-400 shrink-0" />
+      {/* Primary Social Navigation Tabs */}
+      <div className="relative z-10 shrink-0 px-3 py-1.5 border-b border-[var(--spa-border-dim)] bg-[rgba(6,10,18,0.92)] flex items-center gap-1.5 overflow-x-auto">
+        {(
+          [
+            ['messages', 'Messages', MessageSquare, dmTotalBadge],
+            ['friends', 'Friends', UserPlus, badgeSummary.pendingFriendRequests],
+            ['party', 'Party', Users, partyTotalBadge],
+            ['groups', 'Groups', Hash, badgeSummary.groupUnread],
+          ] as const
+        ).map(([key, label, Icon, badge]) => {
+          const active = activeTab === key;
+          return (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setActiveTab(key)}
+              className={cn(
+                'inline-flex items-center gap-1.5 px-3 py-1.5 spa-chamfer-sm border text-[11px] font-display uppercase tracking-wider cursor-pointer spa-snap shrink-0',
+                active
+                  ? 'bg-[rgba(0,229,255,0.16)] border-[var(--spa-cyan)] text-cyan-200'
+                  : 'bg-slate-950/70 border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-600'
               )}
-              <div>
-                <h2 className="font-display text-base font-bold uppercase tracking-wider text-slate-100">
-                  {vaultStatus === 'needs_setup'
-                    ? 'Initialize E2EE Key Vault'
-                    : 'Unlock Encrypted Message History'}
-                </h2>
-                <p className="text-[11px] font-mono text-slate-400">
-                  {vaultStatus === 'needs_setup'
-                    ? 'Create a Recovery Passphrase/PIN independent of your login password.'
-                    : 'Enter your Recovery Passphrase/PIN to unwrap your private key on this device.'}
-                </p>
-              </div>
-            </div>
-
-            <TelemetryWell tone="cyan" compact>
-              <p className="text-[11px] font-mono text-slate-300 leading-relaxed">
-                Your Recovery Passphrase/PIN is <strong>separate from your account password</strong>.
-                Even if an Admin rotates your login password, your full encrypted message history stays intact.
-                The server never sees your passphrase or private key.
-              </p>
-            </TelemetryWell>
-
-            {vaultError && (
-              <div className="px-3 py-2 rounded border border-rose-500/50 bg-rose-950/40 font-mono text-xs text-rose-200">
-                {vaultError}
-              </div>
-            )}
-
-            <form
-              className="flex flex-col gap-3"
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (vaultStatus === 'needs_setup') {
-                  void handleCreateOrRotateKey(false);
-                } else {
-                  void handleUnlockBackup();
-                }
-              }}
             >
-              <div className="flex flex-col gap-1">
-                <Label className="text-[10px] font-mono uppercase text-slate-400">
-                  Recovery Passphrase / PIN (min 6 chars)
-                </Label>
-                <Input
-                  type="password"
-                  autoComplete={vaultStatus === 'needs_setup' ? 'new-password' : 'current-password'}
-                  value={pinInput}
-                  onChange={(e) => setPinInput(e.target.value)}
-                  placeholder="Enter Recovery Passphrase..."
-                  className="h-9 text-xs font-mono bg-slate-950 border-slate-700"
-                />
-              </div>
+              <Icon className="size-3.5" />
+              <span>{label}</span>
+              {badge > 0 && (
+                <span className="px-1.5 py-0 rounded-full bg-[var(--spa-cyan)] text-slate-950 font-mono text-[9px] font-bold">
+                  {badge > 99 ? '99+' : badge}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
 
-              {vaultStatus === 'needs_setup' && (
-                <div className="flex flex-col gap-1">
-                  <Label className="text-[10px] font-mono uppercase text-slate-400">
-                    Confirm Recovery Passphrase / PIN
-                  </Label>
+      {/* Main Workspace */}
+      <div className="relative z-10 flex-1 min-h-0 flex flex-col overflow-hidden">
+        {activeTab === 'friends' ? (
+          <CommsFriendsPanel
+            activePartyId={activePartyId}
+            onStartStandardDM={(peer) => void openStandardDMThread(peer)}
+            onStartE2EEDM={(peer) => void openE2EEThread(peer)}
+          />
+        ) : activeTab === 'party' ? (
+          <CommsPartyPanel
+            playerId={player.id}
+            onPartyChanged={(p) => setActivePartyId(p?.id ?? null)}
+            onJoinArenaRoom={onJoinArenaRoom}
+          />
+        ) : activeTab === 'groups' ? (
+          <CommsGroupsPanel playerId={player.id} onJoinArenaRoom={onJoinArenaRoom} />
+        ) : (
+          /* MESSAGES TAB: Dual-Mode DMs (Standard TLS Default + Opt-In E2EE Secret) */
+          <div className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-12 overflow-hidden">
+            {/* LEFT PANE: Unified DM Inbox & Commander Search */}
+            <aside className="md:col-span-4 lg:col-span-3 border-r border-[var(--spa-border-dim)] bg-[rgba(5,9,17,0.85)] flex flex-col min-h-0">
+              <div className="p-2.5 border-b border-[var(--spa-border-dim)] flex items-center gap-1.5">
+                <div className="relative flex-1">
+                  <Search className="size-3.5 text-[var(--spa-text-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <Input
-                    type="password"
-                    autoComplete="new-password"
-                    value={pinConfirm}
-                    onChange={(e) => setPinConfirm(e.target.value)}
-                    placeholder="Re-enter Recovery Passphrase..."
-                    className="h-9 text-xs font-mono bg-slate-950 border-slate-700"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Message commander..."
+                    className="h-8 pl-8 pr-7 text-xs font-mono bg-slate-950/90 border-[var(--spa-border-dim)]"
                   />
-                </div>
-              )}
-
-              {vaultStatus === 'needs_setup' ? (
-                <ChamferButton
-                  type="submit"
-                  variant="primary"
-                  size="md"
-                  disabled={vaultBusy}
-                >
-                  <ShieldCheck className="size-4" />
-                  <span>{vaultBusy ? 'Generating ECDH Keypair...' : 'Generate Keys & Backup'}</span>
-                </ChamferButton>
-              ) : (
-                <div className="flex flex-col gap-2">
-                  <ChamferButton
-                    type="submit"
-                    variant="primary"
-                    size="md"
-                    disabled={vaultBusy}
-                  >
-                    <Unlock className="size-4" />
-                    <span>{vaultBusy ? 'Unwrapping Private Key...' : 'Unlock Full Message History'}</span>
-                  </ChamferButton>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setVaultStatus('needs_setup');
-                      setVaultError(null);
-                      setPinInput('');
-                      setPinConfirm('');
-                    }}
-                    className="text-[11px] font-mono text-slate-400 hover:text-amber-300 underline cursor-pointer pt-1"
-                  >
-                    Forgot Recovery Passphrase? Generate a new key epoch (older messages stay locked)
-                  </button>
-                </div>
-              )}
-            </form>
-          </TacticalFrame>
-        </div>
-      ) : (
-        <div className="relative z-10 flex-1 min-h-0 grid grid-cols-1 md:grid-cols-12 overflow-hidden">
-          {/* LEFT PANE: Inbox & Commander Search */}
-          <aside className="md:col-span-4 lg:col-span-3 border-r border-[var(--spa-border-dim)] bg-[rgba(5,9,17,0.85)] flex flex-col min-h-0">
-            <div className="p-3 border-b border-[var(--spa-border-dim)] flex items-center gap-2">
-              <div className="relative flex-1">
-                <Search className="size-3.5 text-[var(--spa-text-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <Input
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Find commander to message..."
-                  className="h-8 pl-8 pr-7 text-xs font-mono bg-slate-950/90 border-[var(--spa-border-dim)]"
-                />
-                {searchQuery && (
-                  <button
-                    type="button"
-                    onClick={() => setSearchQuery('')}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white cursor-pointer"
-                  >
-                    <X className="size-3.5" />
-                  </button>
-                )}
-              </div>
-              <Button
-                type="button"
-                size="icon"
-                variant="outline"
-                className="size-8 border-slate-800 bg-slate-950/80"
-                onClick={() => void loadInbox()}
-                title="Refresh Inbox"
-              >
-                <RefreshCw className="size-3.5" />
-              </Button>
-            </div>
-
-            <ScrollArea className="flex-1 min-h-0">
-              {/* Commander Directory Search Results */}
-              {searchQuery.trim() ? (
-                <div className="p-2 flex flex-col gap-1">
-                  <div className="px-2 py-1 text-[10px] font-mono uppercase tracking-wider text-cyan-300">
-                    {searchingUsers ? 'Searching Commanders...' : 'Start Encrypted DM'}
-                  </div>
-                  {searchResults.map((u) => (
+                  {searchQuery && (
                     <button
-                      key={u.playerId}
                       type="button"
-                      onClick={() => {
-                        setSearchQuery('');
-                        void openThread({
-                          playerId: u.playerId,
-                          username: u.username,
-                          rankTitle: u.rankTitle,
-                        });
-                      }}
-                      className="w-full text-left p-2.5 rounded border border-transparent hover:border-cyan-500/40 hover:bg-cyan-500/10 flex items-center justify-between gap-2 cursor-pointer"
+                      onClick={() => setSearchQuery('')}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white cursor-pointer"
                     >
-                      <div className="min-w-0">
-                        <div className="text-xs font-semibold text-slate-100 truncate">
-                          {u.username}
-                        </div>
-                        {u.rankTitle && (
-                          <div className="text-[10px] font-mono text-slate-400 truncate">
-                            {u.rankTitle}
-                          </div>
-                        )}
-                      </div>
-                      <Badge
-                        variant="outline"
-                        className={cn(
-                          'text-[9px] font-mono shrink-0',
-                          u.hasE2eeKey
-                            ? 'border-emerald-500/50 text-emerald-300'
-                            : 'border-slate-700 text-slate-500'
-                        )}
-                      >
-                        {u.hasE2eeKey ? 'E2EE Ready' : 'Not Enrolled'}
-                      </Badge>
+                      <X className="size-3.5" />
                     </button>
-                  ))}
-                  {!searchingUsers && searchResults.length === 0 && (
-                    <div className="py-6 text-center text-xs font-mono text-slate-500">
-                      No commanders found matching &quot;{searchQuery}&quot;.
-                    </div>
                   )}
                 </div>
-              ) : (
-                <div className="p-2 flex flex-col gap-1">
-                  {conversations.map((c) => {
-                    const active = selectedPeer?.playerId === c.peerPlayerId;
-                    const preview = inboxPreviews[c.conversationId] || '🔒 Encrypted conversation';
-                    return (
-                      <button
-                        key={c.conversationId}
-                        type="button"
-                        onClick={() =>
-                          void openThread({
-                            playerId: c.peerPlayerId,
-                            username: c.peerUsername,
-                            rankTitle: c.peerRankTitle,
-                          })
-                        }
-                        className={cn(
-                          'w-full text-left p-2.5 spa-chamfer-sm border flex flex-col gap-1 cursor-pointer spa-snap',
-                          active
-                            ? 'bg-[rgba(0,229,255,0.14)] border-[var(--spa-cyan)]'
-                            : 'bg-[rgba(8,12,22,0.65)] border-transparent hover:border-[var(--spa-border-dim)]'
-                        )}
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-bold text-slate-100 truncate">
-                            {c.peerUsername}
-                          </span>
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            {c.unreadCount > 0 && (
-                              <span className="px-1.5 py-0 rounded-full bg-[var(--spa-cyan)] text-slate-950 font-mono text-[9px] font-bold">
-                                {c.unreadCount}
-                              </span>
-                            )}
-                            {c.lastMessageAt && (
-                              <span className="text-[9px] font-mono text-slate-500">
-                                {new Date(c.lastMessageAt).toLocaleTimeString([], {
-                                  hour: '2-digit',
-                                  minute: '2-digit',
-                                })}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                        <div className="text-[11px] font-mono text-slate-400 truncate">
-                          {preview}
-                        </div>
-                      </button>
-                    );
-                  })}
-                  {conversations.length === 0 && (
-                    <div className="py-10 px-3 text-center flex flex-col items-center gap-2 text-slate-500">
-                      <UserPlus className="size-6 opacity-60" />
-                      <div className="text-xs font-mono">
-                        No encrypted threads yet. Search for a commander above to start messaging.
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-            </ScrollArea>
-          </aside>
-
-          {/* RIGHT PANE: Encrypted Thread */}
-          <section className="md:col-span-8 lg:col-span-9 flex flex-col min-h-0 bg-[rgba(4,7,14,0.72)]">
-            {!selectedPeer ? (
-              <div className="flex-1 flex flex-col items-center justify-center p-6 text-center gap-3 text-slate-400">
-                <MessageSquare className="size-10 text-[var(--spa-cyan)]/60" />
-                <div className="font-display text-sm uppercase tracking-wider text-slate-200">
-                  Select a Conversation or Start a New Secure Channel
-                </div>
-                <p className="text-xs font-mono max-w-md text-slate-500">
-                  Every message is encrypted in your browser with AES-256-GCM before leaving your device.
-                </p>
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="outline"
+                  className="size-8 border-slate-800 bg-slate-950/80"
+                  onClick={() => void loadInbox()}
+                  title="Refresh Inbox"
+                >
+                  <RefreshCw className="size-3.5" />
+                </Button>
               </div>
-            ) : (
-              <>
-                {/* Sticky Peer Header */}
-                <div className="shrink-0 px-4 py-2.5 border-b border-[var(--spa-border-dim)] bg-[rgba(7,12,22,0.9)] flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className="font-display text-sm font-bold uppercase tracking-wider text-slate-100 truncate">
-                        {selectedPeer.username}
-                      </span>
-                      {selectedPeer.rankTitle && (
-                        <Badge variant="outline" className="text-[9px] font-mono border-slate-700 text-slate-300">
-                          {selectedPeer.rankTitle}
-                        </Badge>
-                      )}
-                    </div>
-                    <div className="text-[10px] font-mono text-slate-400 flex items-center gap-1.5 mt-0.5">
-                      {peerActiveKey ? (
-                        <>
-                          <ShieldCheck className="size-3 text-emerald-400" />
-                          <span className="text-emerald-300">
-                            E2EE Active (ECDH P-256 · Peer Key v{peerActiveKey.keyVersion})
-                          </span>
-                        </>
-                      ) : (
-                        <>
-                          <ShieldAlert className="size-3 text-amber-400" />
-                          <span className="text-amber-300">
-                            Recipient has not initialized their E2EE Key Vault yet
-                          </span>
-                        </>
-                      )}
-                    </div>
-                  </div>
 
-                  {peerActiveKey && serverActiveKey && (
-                    <ChamferButton
-                      type="button"
-                      variant="telemetry"
-                      size="xs"
-                      onClick={() => void handleOpenSafetyNumber()}
-                    >
-                      <ShieldCheck className="size-3" />
-                      <span>Safety Number</span>
-                    </ChamferButton>
-                  )}
-                </div>
-
-                {/* Messages Scroll Area */}
-                <ScrollArea className="flex-1 min-h-0 px-4 py-3">
-                  <div className="flex flex-col gap-2.5 max-w-4xl mx-auto">
-                    {hasMoreHistory && (
-                      <div className="flex justify-center pb-2">
-                        <Button
+              <ScrollArea className="flex-1 min-h-0">
+                {searchQuery.trim() ? (
+                  <div className="p-2 flex flex-col gap-1">
+                    <div className="px-2 py-1 text-[10px] font-mono uppercase tracking-wider text-cyan-300">
+                      {searchingUsers ? 'Searching Commanders...' : 'Start Direct Message'}
+                    </div>
+                    {searchResults.map((u) => (
+                      <div
+                        key={u.playerId}
+                        className="p-2 rounded border border-slate-800/80 hover:border-cyan-500/40 bg-slate-950/70 flex items-center justify-between gap-1.5"
+                      >
+                        <button
                           type="button"
-                          size="xs"
-                          variant="outline"
-                          disabled={loadingOlder}
-                          onClick={() => void handleLoadOlder()}
-                          className="font-mono text-[10px] border-slate-700 text-slate-300 cursor-pointer"
+                          onClick={() => {
+                            setSearchQuery('');
+                            void openStandardDMThread({
+                              playerId: u.playerId,
+                              username: u.username,
+                              rankTitle: u.rankTitle,
+                            });
+                          }}
+                          className="flex-1 min-w-0 text-left flex items-center gap-2 cursor-pointer"
                         >
-                          {loadingOlder ? 'Loading Older...' : 'Load Older Messages'}
-                        </Button>
-                      </div>
-                    )}
-
-                    {loadingThread && (
-                      <div className="py-8 text-center font-mono text-xs text-slate-400">
-                        Decrypting message history...
-                      </div>
-                    )}
-
-                    {messages.map((m) => {
-                      const mine = m.senderId === player.id;
-                      const isReadByPeer = mine && m.id > 0 && peerLastReadId >= m.id;
-                      return (
-                        <div
-                          key={m.id || m.clientMsgId}
-                          className={cn('flex flex-col max-w-[82%]', mine ? 'self-end items-end' : 'self-start items-start')}
-                        >
-                          <div
-                            className={cn(
-                              'px-3 py-2 spa-chamfer-sm border text-xs leading-relaxed break-words whitespace-pre-wrap',
-                              m.decryptionError
-                                ? 'bg-slate-900/70 border-slate-700 text-slate-400 italic font-mono'
-                                : mine
-                                  ? 'bg-[rgba(0,229,255,0.16)] border-[var(--spa-border-cyan)] text-slate-100'
-                                  : 'bg-[rgba(15,23,42,0.88)] border-[var(--spa-border-dim)] text-slate-100'
-                            )}
+                          <PresenceDot
+                            state={presenceMap[u.playerId]?.effectiveState ?? u.presenceStatus}
+                          />
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold text-slate-100 truncate">
+                              {u.username}
+                            </div>
+                            <div className="text-[10px] font-mono text-slate-400 truncate">
+                              {u.rankTitle || 'Standard TLS DM'}
+                            </div>
+                          </div>
+                        </button>
+                        {u.hasE2eeKey && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSearchQuery('');
+                              void openE2EEThread({
+                                playerId: u.playerId,
+                                username: u.username,
+                                rankTitle: u.rankTitle,
+                              });
+                            }}
+                            className="p-1.5 rounded border border-emerald-500/40 bg-emerald-950/40 text-emerald-300 hover:bg-emerald-900/50 cursor-pointer shrink-0"
+                            title="Start Opt-In E2EE Secret Chat"
                           >
-                            {m.plaintext}
-                          </div>
-                          <div className="flex items-center gap-1 mt-0.5 text-[9px] font-mono text-slate-500">
-                            <span>
-                              {new Date(m.createdAt).toLocaleTimeString([], {
-                                hour: '2-digit',
-                                minute: '2-digit',
-                              })}
+                            <Lock className="size-3" />
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                    {!searchingUsers && searchResults.length === 0 && (
+                      <div className="py-6 text-center text-xs font-mono text-slate-500">
+                        No commanders found matching &quot;{searchQuery}&quot;.
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="p-2 flex flex-col gap-1">
+                    {unifiedInbox.map((item) => {
+                      const active =
+                        activeDM?.mode === item.mode && activeDM?.peerId === item.peerId;
+                      return (
+                        <button
+                          key={item.key}
+                          type="button"
+                          onClick={() => {
+                            if (item.mode === 'standard' && item.channel) {
+                              setActiveDM({
+                                mode: 'standard',
+                                channel: item.channel,
+                                peerId: item.peerId,
+                                peerUsername: item.peerUsername,
+                                peerRankTitle: item.peerRankTitle,
+                              });
+                            } else {
+                              void openE2EEThread({
+                                playerId: item.peerId,
+                                username: item.peerUsername,
+                                rankTitle: item.peerRankTitle,
+                              });
+                            }
+                          }}
+                          className={cn(
+                            'w-full text-left p-2.5 spa-chamfer-sm border flex flex-col gap-1 cursor-pointer spa-snap',
+                            active
+                              ? item.mode === 'e2ee'
+                                ? 'bg-[rgba(16,185,129,0.14)] border-[var(--spa-emerald)]'
+                                : 'bg-[rgba(0,229,255,0.14)] border-[var(--spa-cyan)]'
+                              : 'bg-[rgba(8,12,22,0.65)] border-transparent hover:border-[var(--spa-border-dim)]'
+                          )}
+                        >
+                          <div className="flex items-center justify-between gap-1.5">
+                            <span className="flex items-center gap-1.5 min-w-0">
+                              <PresenceDot state={item.peerPresence} />
+                              <span className="text-xs font-bold text-slate-100 truncate">
+                                {item.peerUsername}
+                              </span>
                             </span>
-                            {mine && m.id === myLastSentId && (
-                              isReadByPeer ? (
-                                <CheckCheck className="size-3 text-cyan-400" />
-                              ) : (
-                                <Check className="size-3 text-slate-500" />
-                              )
-                            )}
+                            <div className="flex items-center gap-1 shrink-0">
+                              {item.mode === 'e2ee' && (
+                                <Lock className="size-2.5 text-emerald-400" />
+                              )}
+                              {item.unreadCount > 0 && (
+                                <span className="px-1.5 py-0 rounded-full bg-[var(--spa-cyan)] text-slate-950 font-mono text-[9px] font-bold">
+                                  {item.unreadCount}
+                                </span>
+                              )}
+                              {item.lastMessageAt && (
+                                <span className="text-[9px] font-mono text-slate-500">
+                                  {new Date(item.lastMessageAt).toLocaleTimeString([], {
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                  })}
+                                </span>
+                              )}
+                            </div>
                           </div>
-                        </div>
+                          <div className="text-[11px] font-mono text-slate-400 truncate">
+                            {item.preview}
+                          </div>
+                        </button>
                       );
                     })}
-
-                    {peerTyping && (
-                      <div className="text-[11px] font-mono text-cyan-300 animate-pulse">
-                        {selectedPeer.username} is typing...
+                    {unifiedInbox.length === 0 && (
+                      <div className="py-10 px-3 text-center flex flex-col items-center gap-2 text-slate-500">
+                        <MessageSquare className="size-6 opacity-60" />
+                        <div className="text-xs font-mono">
+                          No conversations yet. Search for any commander above to send a Standard TLS DM or opt into E2EE.
+                        </div>
                       </div>
                     )}
-                    <div ref={bottomRef} />
-                  </div>
-                </ScrollArea>
-
-                {threadError && (
-                  <div className="mx-4 mb-2 px-3 py-1.5 rounded border border-rose-500/45 bg-rose-950/40 font-mono text-xs text-rose-200">
-                    {threadError}
                   </div>
                 )}
+              </ScrollArea>
+            </aside>
 
-                {/* Encrypted Message Composer */}
-                <form
-                  onSubmit={(e) => void handleSendMessage(e)}
-                  className="shrink-0 p-3 border-t border-[var(--spa-border-dim)] bg-[rgba(7,12,22,0.92)] flex items-center gap-2"
-                >
-                  <Input
-                    value={draftText}
-                    disabled={!peerActiveKey || sending}
-                    onChange={(e) => {
-                      setDraftText(e.target.value);
-                      if (wsRef.current?.readyState === WebSocket.OPEN && selectedPeer) {
-                        wsRef.current.send(
-                          JSON.stringify({
-                            type: 'typing',
-                            receiverId: selectedPeer.playerId,
-                            isTyping: e.target.value.trim().length > 0,
-                          })
-                        );
-                      }
-                    }}
-                    placeholder={
-                      peerActiveKey
-                        ? `Send end-to-end encrypted message to ${selectedPeer.username}...`
-                        : `${selectedPeer.username} must open Encrypted Comms once to publish their public key.`
-                    }
-                    className="h-9 text-xs font-mono bg-slate-950 border-slate-700"
-                  />
+            {/* RIGHT PANE: Active Standard (TLS) DM or Opt-In E2EE Secret DM */}
+            <section className="md:col-span-8 lg:col-span-9 flex flex-col min-h-0 bg-[rgba(4,7,14,0.72)]">
+              {!activeDM ? (
+                <div className="flex-1 flex flex-col items-center justify-center p-6 text-center gap-3 text-slate-400">
+                  <MessageSquare className="size-10 text-[var(--spa-cyan)]/60" />
+                  <div className="font-display text-sm uppercase tracking-wider text-slate-200">
+                    Direct Messaging Ready
+                  </div>
+                  <p className="text-xs font-mono max-w-md text-slate-500">
+                    Send regular TLS-encrypted DMs immediately to any commander, or opt into{' '}
+                    <span className="text-emerald-300">End-to-End Encrypted Secret DMs</span>{' '}
+                    whenever you want zero-knowledge encryption.
+                  </p>
+                </div>
+              ) : activeDM.mode === 'standard' ? (
+                <CommsChannelThread
+                  playerId={player.id}
+                  channel={activeDM.channel}
+                  onChannelMutated={() => void loadInbox()}
+                  onSwitchToE2EE={(peer) => void openE2EEThread(peer)}
+                  onJoinArenaRoom={onJoinArenaRoom}
+                />
+              ) : vaultStatus !== 'ready' ? (
+                /* Opt-In E2EE Vault Gate (only shown when user explicitly switches to E2EE mode) */
+                <div className="flex-1 flex flex-col items-center justify-center p-4 gap-3 overflow-y-auto">
+                  {renderVaultCard(false)}
                   <ChamferButton
-                    type="submit"
-                    variant="primary"
-                    size="sm"
-                    disabled={!peerActiveKey || !draftText.trim() || sending}
+                    type="button"
+                    variant="ghost"
+                    size="xs"
+                    onClick={() =>
+                      void openStandardDMThread({
+                        playerId: activeDM.peerId,
+                        username: activeDM.peerUsername,
+                        rankTitle: activeDM.peerRankTitle,
+                      })
+                    }
                   >
-                    <Send className="size-3.5" />
-                    <span>Send</span>
+                    <Shield className="size-3 text-cyan-400" />
+                    <span>Use Standard TLS DM with {activeDM.peerUsername} instead</span>
                   </ChamferButton>
-                </form>
-              </>
-            )}
-          </section>
-        </div>
-      )}
+                </div>
+              ) : (
+                /* Active Opt-In E2EE Secret DM Thread */
+                <>
+                  <div className="shrink-0 px-4 py-2.5 border-b border-emerald-500/30 bg-[rgba(7,14,22,0.92)] flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0 flex items-center gap-2.5">
+                      <PresenceDot state={presenceMap[activeDM.peerId]?.effectiveState} size="md" />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="font-display text-sm font-bold uppercase tracking-wider text-slate-100 truncate">
+                            {activeDM.peerUsername}
+                          </span>
+                          <Badge variant="outline" className="text-[9px] font-mono border-emerald-500/50 text-emerald-300">
+                            <Lock className="size-2.5 mr-0.5" />
+                            E2EE Secret
+                          </Badge>
+                        </div>
+                        <div className="text-[10px] font-mono text-slate-400 flex items-center gap-1.5 mt-0.5">
+                          {peerActiveKey ? (
+                            <>
+                              <ShieldCheck className="size-3 text-emerald-400" />
+                              <span className="text-emerald-300">
+                                ECDH P-256 · AES-256-GCM · Peer Key v{peerActiveKey.keyVersion}
+                              </span>
+                            </>
+                          ) : (
+                            <>
+                              <ShieldAlert className="size-3 text-amber-400" />
+                              <span className="text-amber-300">
+                                {activeDM.peerUsername} has not opted into E2EE yet — switch to Standard TLS DM to message them now
+                              </span>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      <ChamferButton
+                        type="button"
+                        variant="ghost"
+                        size="xs"
+                        onClick={() =>
+                          void openStandardDMThread({
+                            playerId: activeDM.peerId,
+                            username: activeDM.peerUsername,
+                            rankTitle: activeDM.peerRankTitle,
+                          })
+                        }
+                      >
+                        <Shield className="size-3 text-cyan-400" />
+                        <span>Standard TLS</span>
+                      </ChamferButton>
+                      {peerActiveKey && serverActiveKey && (
+                        <ChamferButton
+                          type="button"
+                          variant="telemetry"
+                          size="xs"
+                          onClick={() => void handleOpenSafetyNumber()}
+                        >
+                          <ShieldCheck className="size-3" />
+                          <span>Safety #</span>
+                        </ChamferButton>
+                      )}
+                    </div>
+                  </div>
+
+                  <ScrollArea className="flex-1 min-h-0 px-4 py-3">
+                    <div className="flex flex-col gap-2.5 max-w-4xl mx-auto">
+                      {hasMoreE2EE && (
+                        <div className="flex justify-center pb-2">
+                          <Button
+                            type="button"
+                            size="xs"
+                            variant="outline"
+                            disabled={loadingOlderE2EE}
+                            onClick={() => void handleLoadOlderE2EE()}
+                            className="font-mono text-[10px] border-slate-700 text-slate-300 cursor-pointer"
+                          >
+                            {loadingOlderE2EE ? 'Loading Older...' : 'Load Older Messages'}
+                          </Button>
+                        </div>
+                      )}
+
+                      {loadingE2EE && (
+                        <div className="py-8 text-center font-mono text-xs text-slate-400">
+                          Decrypting message history...
+                        </div>
+                      )}
+
+                      {e2eeMessages.map((m) => {
+                        const mine = m.senderId === player.id;
+                        const replied = m.replyToId ? e2eeMsgById.get(m.replyToId) : undefined;
+                        return (
+                          <CommsMessageBubble
+                            key={m.id || m.clientMsgId}
+                            id={m.id}
+                            mine={mine}
+                            isEncrypted
+                            body={m.plaintext}
+                            createdAt={m.createdAt}
+                            editedAt={m.editedAt}
+                            deletedAt={m.deletedAt}
+                            decryptionError={m.decryptionError}
+                            pending={m.pending}
+                            replyPreview={replied?.deletedAt ? '(deleted message)' : replied?.plaintext}
+                            replySenderName={
+                              replied
+                                ? replied.senderId === player.id
+                                  ? 'You'
+                                  : activeDM.peerUsername
+                                : undefined
+                            }
+                            reactions={m.reactions}
+                            showReadReceipt={mine && m.id === myLastSentE2EEId}
+                            isReadByPeer={peerLastReadId >= m.id}
+                            onReply={() => setE2eeReplyTo(m)}
+                            onReact={(emoji) => {
+                              void toggleMessageReaction('e2ee_dm', m.id, emoji).catch((e) =>
+                                setThreadError(e instanceof Error ? e.message : 'Reaction failed')
+                              );
+                            }}
+                            onEdit={async (newText) => {
+                              await handleEditE2EEMessage(m, newText);
+                            }}
+                            onDelete={async () => {
+                              await deleteE2EEMessage(activeDM.peerId, m.id);
+                            }}
+                          />
+                        );
+                      })}
+
+                      {peerTyping && (
+                        <div className="text-[11px] font-mono text-emerald-300 animate-pulse">
+                          {activeDM.peerUsername} is typing...
+                        </div>
+                      )}
+                      <div ref={bottomRef} />
+                    </div>
+                  </ScrollArea>
+
+                  {threadError && (
+                    <div className="mx-4 mb-2 px-3 py-1.5 rounded border border-rose-500/45 bg-rose-950/40 font-mono text-xs text-rose-200 flex items-center justify-between">
+                      <span>{threadError}</span>
+                      <button type="button" onClick={() => setThreadError(null)} className="cursor-pointer">
+                        <X className="size-3" />
+                      </button>
+                    </div>
+                  )}
+
+                  {e2eeReplyTo && (
+                    <div className="mx-3 mt-1 px-2.5 py-1.5 bg-slate-900/90 border-l-2 border-emerald-400 flex items-center justify-between gap-2 text-[11px] font-mono text-slate-300">
+                      <div className="min-w-0 truncate">
+                        <span className="text-emerald-300 mr-1">
+                          Replying to {e2eeReplyTo.senderId === player.id ? 'yourself' : activeDM.peerUsername}:
+                        </span>
+                        <span className="text-slate-400">{e2eeReplyTo.plaintext}</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setE2eeReplyTo(null)}
+                        className="text-slate-400 hover:text-white cursor-pointer shrink-0"
+                      >
+                        <X className="size-3.5" />
+                      </button>
+                    </div>
+                  )}
+
+                  <form
+                    onSubmit={(e) => void handleSendE2EE(e)}
+                    className="shrink-0 p-3 border-t border-emerald-500/25 bg-[rgba(7,12,22,0.92)] flex items-center gap-2"
+                  >
+                    <Input
+                      value={draftText}
+                      disabled={!peerActiveKey || sendingE2EE}
+                      onChange={(e) => {
+                        setDraftText(e.target.value);
+                        sendWsFrame({
+                          type: 'typing',
+                          receiverId: activeDM.peerId,
+                          isTyping: e.target.value.trim().length > 0,
+                        });
+                      }}
+                      placeholder={
+                        peerActiveKey
+                          ? `Send E2EE secret message to ${activeDM.peerUsername}...`
+                          : `${activeDM.peerUsername} hasn't opted into E2EE — click "Standard TLS" above to chat now.`
+                      }
+                      className="h-9 text-xs font-mono bg-slate-950 border-slate-700"
+                    />
+                    <ChamferButton
+                      type="submit"
+                      variant="primary"
+                      size="sm"
+                      disabled={!peerActiveKey || !draftText.trim() || sendingE2EE}
+                    >
+                      <Send className="size-3.5" />
+                      <span>Send</span>
+                    </ChamferButton>
+                  </form>
+                </>
+              )}
+            </section>
+          </div>
+        )}
+      </div>
+
+      {/* On-Demand Opt-In E2EE Vault Dialog */}
+      <Dialog open={vaultModalOpen} onOpenChange={setVaultModalOpen}>
+        <DialogContent className="sm:max-w-md border-0 bg-transparent p-0 shadow-none">
+          <DialogHeader className="sr-only">
+            <DialogTitle>E2EE Key Vault</DialogTitle>
+            <DialogDescription>Opt in to or unlock your End-to-End Encrypted DM Vault.</DialogDescription>
+          </DialogHeader>
+          {vaultStatus === 'ready' ? (
+            <TacticalFrame variant="bulkhead" chamfer="lg" accent="emerald" contentClassName="p-5 gap-3">
+              <div className="flex items-center gap-2 border-b border-[var(--spa-border-dim)] pb-2">
+                <ShieldCheck className="size-5 text-emerald-400" />
+                <span className="font-display text-sm font-bold uppercase text-slate-100">
+                  E2EE Key Vault Active (v{serverActiveKey?.keyVersion ?? 1})
+                </span>
+              </div>
+              <p className="text-xs font-mono text-slate-300 leading-relaxed">
+                Your non-extractable ECDH P-256 identity key is unlocked on this device. You can
+                freely switch between Standard TLS DMs and Opt-In E2EE Secret DMs in any thread.
+              </p>
+            </TacticalFrame>
+          ) : (
+            renderVaultCard(true)
+          )}
+        </DialogContent>
+      </Dialog>
 
       {/* Safety Number Verification Dialog */}
       <Dialog open={safetyModalOpen} onOpenChange={setSafetyModalOpen}>
@@ -1251,12 +1582,12 @@ export const E2EECommsView: React.FC<E2EECommsViewProps> = ({
                 <span>Out-of-Band MITM Verification</span>
               </DialogDescription>
               <DialogTitle className="font-display text-base font-bold uppercase tracking-wider text-slate-100">
-                Safety Number with {selectedPeer?.username}
+                Safety Number with {activeDM?.peerUsername}
               </DialogTitle>
             </DialogHeader>
 
             <p className="text-xs font-mono text-slate-400 leading-relaxed">
-              Compare these 12 verification blocks with <strong>{selectedPeer?.username}</strong>.
+              Compare these 12 verification blocks with <strong>{activeDM?.peerUsername}</strong>.
               If they match identically, your ECDH P-256 public keys have not been substituted.
             </p>
 

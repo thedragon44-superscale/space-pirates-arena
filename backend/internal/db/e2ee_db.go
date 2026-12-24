@@ -234,6 +234,14 @@ func UpsertUserKeyBundleTx(playerID int, req models.E2EEUploadKeyRequest) (*mode
 		}
 	}
 
+	if _, err := tx.Exec(`
+		INSERT INTO public.player_social_settings (player_id, e2ee_opt_in, updated_at)
+		VALUES ($1, TRUE, NOW())
+		ON CONFLICT (player_id) DO UPDATE SET e2ee_opt_in = TRUE, updated_at = NOW()
+	`, playerID); err != nil {
+		return nil, err
+	}
+
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
@@ -420,6 +428,21 @@ func SaveEncryptedMessageTx(
 	senderKeyVersion int,
 	receiverKeyVersion int,
 ) (*models.E2EEEncryptedMessage, bool, error) {
+	return SaveEncryptedMessageWithReplyTx(senderID, receiverID, clientMsgID, ciphertext, iv, senderKeyVersion, receiverKeyVersion, nil)
+}
+
+// SaveEncryptedMessageWithReplyTx persists an opaque AES-GCM envelope with optional reply metadata
+// while enforcing player blocks and recipient DM privacy settings.
+func SaveEncryptedMessageWithReplyTx(
+	senderID int,
+	receiverID int,
+	clientMsgID string,
+	ciphertext string,
+	iv string,
+	senderKeyVersion int,
+	receiverKeyVersion int,
+	replyToID *int64,
+) (*models.E2EEEncryptedMessage, bool, error) {
 	if Conn == nil {
 		return nil, false, errors.New("database connection not initialized")
 	}
@@ -449,19 +472,40 @@ func SaveEncryptedMessageTx(
 		return nil, false, ErrRecipientNotFound
 	}
 
+	// Enforce block list & recipient DM privacy preference.
+	if err := checkDMAllowedTx(tx, senderID, receiverID); err != nil {
+		return nil, false, err
+	}
+
 	// Idempotent deduplication by (sender_id, client_msg_id).
 	var existing models.E2EEEncryptedMessage
+	var exReply sql.NullInt64
+	var exEdited, exDeleted sql.NullTime
 	err = tx.QueryRow(`
 		SELECT id, client_msg_id, conversation_id, sender_id, receiver_id,
-		       ciphertext, iv, sender_key_version, receiver_key_version, created_at
+		       ciphertext, iv, sender_key_version, receiver_key_version,
+		       reply_to_id, edited_at, deleted_at, created_at
 		  FROM public.e2ee_messages
 		 WHERE sender_id = $1 AND client_msg_id = $2
 	`, senderID, clientMsgID).Scan(
 		&existing.ID, &existing.ClientMsgID, &existing.ConversationID,
 		&existing.SenderID, &existing.ReceiverID, &existing.Ciphertext, &existing.IV,
-		&existing.SenderKeyVersion, &existing.ReceiverKeyVersion, &existing.CreatedAt,
+		&existing.SenderKeyVersion, &existing.ReceiverKeyVersion,
+		&exReply, &exEdited, &exDeleted, &existing.CreatedAt,
 	)
 	if err == nil {
+		if exReply.Valid {
+			v := exReply.Int64
+			existing.ReplyToID = &v
+		}
+		if exEdited.Valid {
+			t := exEdited.Time
+			existing.EditedAt = &t
+		}
+		if exDeleted.Valid {
+			t := exDeleted.Time
+			existing.DeletedAt = &t
+		}
 		_ = tx.Commit()
 		return &existing, true, nil
 	}
@@ -474,20 +518,34 @@ func SaveEncryptedMessageTx(
 		return nil, false, err
 	}
 
+	var replyArg any
+	if replyToID != nil && *replyToID > 0 {
+		var okReply bool
+		_ = tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM public.e2ee_messages WHERE id = $1 AND conversation_id = $2)`, *replyToID, convID).Scan(&okReply)
+		if okReply {
+			replyArg = *replyToID
+		}
+	}
+
 	var saved models.E2EEEncryptedMessage
+	var sReply sql.NullInt64
 	if err := tx.QueryRow(`
 		INSERT INTO public.e2ee_messages (
 			client_msg_id, conversation_id, sender_id, receiver_id,
-			ciphertext, iv, sender_key_version, receiver_key_version
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+			ciphertext, iv, sender_key_version, receiver_key_version, reply_to_id
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 		RETURNING id, client_msg_id, conversation_id, sender_id, receiver_id,
-		          ciphertext, iv, sender_key_version, receiver_key_version, created_at
-	`, clientMsgID, convID, senderID, receiverID, ciphertext, iv, senderKeyVersion, receiverKeyVersion).Scan(
+		          ciphertext, iv, sender_key_version, receiver_key_version, reply_to_id, created_at
+	`, clientMsgID, convID, senderID, receiverID, ciphertext, iv, senderKeyVersion, receiverKeyVersion, replyArg).Scan(
 		&saved.ID, &saved.ClientMsgID, &saved.ConversationID,
 		&saved.SenderID, &saved.ReceiverID, &saved.Ciphertext, &saved.IV,
-		&saved.SenderKeyVersion, &saved.ReceiverKeyVersion, &saved.CreatedAt,
+		&saved.SenderKeyVersion, &saved.ReceiverKeyVersion, &sReply, &saved.CreatedAt,
 	); err != nil {
 		return nil, false, err
+	}
+	if sReply.Valid {
+		v := sReply.Int64
+		saved.ReplyToID = &v
 	}
 
 	// Advance conversation last_message metadata and sender's own last_read_id.
@@ -518,6 +576,129 @@ func SaveEncryptedMessageTx(
 	return &saved, false, nil
 }
 
+// EditEncryptedMessageTx replaces ciphertext + IV on an E2EE message owned by senderID.
+func EditEncryptedMessageTx(
+	senderID int,
+	messageID int64,
+	ciphertext string,
+	iv string,
+	senderKeyVersion int,
+	receiverKeyVersion int,
+) (*models.E2EEEncryptedMessage, error) {
+	if Conn == nil {
+		return nil, errors.New("database connection not initialized")
+	}
+	var existingClientMsgID string
+	var ownerID int
+	var deletedAt sql.NullTime
+	err := Conn.QueryRow(`
+		SELECT client_msg_id, sender_id, deleted_at
+		  FROM public.e2ee_messages
+		 WHERE id = $1
+	`, messageID).Scan(&existingClientMsgID, &ownerID, &deletedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrMessageNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	if ownerID != senderID {
+		return nil, ErrNotMessageOwner
+	}
+	if deletedAt.Valid {
+		return nil, ErrCannotEditDeletedMsg
+	}
+	if err := ValidateEncryptedEnvelope(ciphertext, iv, existingClientMsgID, senderKeyVersion, receiverKeyVersion); err != nil {
+		return nil, err
+	}
+
+	var m models.E2EEEncryptedMessage
+	var replyTo sql.NullInt64
+	var editedAt, delAt sql.NullTime
+	err = Conn.QueryRow(`
+		UPDATE public.e2ee_messages
+		   SET ciphertext           = $1,
+		       iv                   = $2,
+		       sender_key_version   = $3,
+		       receiver_key_version = $4,
+		       edited_at            = NOW()
+		 WHERE id = $5
+		RETURNING id, client_msg_id, conversation_id, sender_id, receiver_id,
+		          ciphertext, iv, sender_key_version, receiver_key_version,
+		          reply_to_id, edited_at, deleted_at, created_at
+	`, strings.TrimSpace(ciphertext), strings.TrimSpace(iv), senderKeyVersion, receiverKeyVersion, messageID).Scan(
+		&m.ID, &m.ClientMsgID, &m.ConversationID, &m.SenderID, &m.ReceiverID,
+		&m.Ciphertext, &m.IV, &m.SenderKeyVersion, &m.ReceiverKeyVersion,
+		&replyTo, &editedAt, &delAt, &m.CreatedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	if replyTo.Valid {
+		v := replyTo.Int64
+		m.ReplyToID = &v
+	}
+	if editedAt.Valid {
+		t := editedAt.Time
+		m.EditedAt = &t
+	}
+	if delAt.Valid {
+		t := delAt.Time
+		m.DeletedAt = &t
+	}
+	return &m, nil
+}
+
+// DeleteEncryptedMessageTx wipes ciphertext and marks an E2EE message as unsent.
+func DeleteEncryptedMessageTx(senderID int, messageID int64) (*models.E2EEEncryptedMessage, error) {
+	if Conn == nil {
+		return nil, errors.New("database connection not initialized")
+	}
+	var ownerID int
+	err := Conn.QueryRow(`SELECT sender_id FROM public.e2ee_messages WHERE id = $1`, messageID).Scan(&ownerID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrMessageNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	if ownerID != senderID {
+		return nil, ErrNotMessageOwner
+	}
+
+	var m models.E2EEEncryptedMessage
+	var replyTo sql.NullInt64
+	var editedAt, delAt sql.NullTime
+	err = Conn.QueryRow(`
+		UPDATE public.e2ee_messages
+		   SET ciphertext = '', deleted_at = NOW()
+		 WHERE id = $1
+		RETURNING id, client_msg_id, conversation_id, sender_id, receiver_id,
+		          ciphertext, iv, sender_key_version, receiver_key_version,
+		          reply_to_id, edited_at, deleted_at, created_at
+	`, messageID).Scan(
+		&m.ID, &m.ClientMsgID, &m.ConversationID, &m.SenderID, &m.ReceiverID,
+		&m.Ciphertext, &m.IV, &m.SenderKeyVersion, &m.ReceiverKeyVersion,
+		&replyTo, &editedAt, &delAt, &m.CreatedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	if replyTo.Valid {
+		v := replyTo.Int64
+		m.ReplyToID = &v
+	}
+	if editedAt.Valid {
+		t := editedAt.Time
+		m.EditedAt = &t
+	}
+	if delAt.Valid {
+		t := delAt.Time
+		m.DeletedAt = &t
+	}
+	return &m, nil
+}
+
 // ListInboxConversations returns active conversations ordered by recent activity without scanning full message history (PERF-02).
 func ListInboxConversations(playerID int, limit int) ([]models.E2EEInboxConversation, error) {
 	if Conn == nil {
@@ -540,10 +721,11 @@ func ListInboxConversations(playerID int, limit int) ([]models.E2EEInboxConversa
 		          FROM public.e2ee_messages u
 		         WHERE u.conversation_id = c.id
 		           AND u.receiver_id = $1
+		           AND u.deleted_at IS NULL
 		           AND u.id > (CASE WHEN c.participant_a_id = $1 THEN c.participant_a_last_read_id ELSE c.participant_b_last_read_id END)
 		       ) AS unread_count,
 		       m.id, m.client_msg_id, m.sender_id, m.receiver_id, m.ciphertext, m.iv,
-		       m.sender_key_version, m.receiver_key_version, m.created_at,
+		       m.sender_key_version, m.receiver_key_version, m.edited_at, m.deleted_at, m.created_at,
 		       k.key_version, k.algorithm, k.public_key_jwk, k.created_at
 		  FROM public.e2ee_conversations c
 		  JOIN public.players p
@@ -567,7 +749,7 @@ func ListInboxConversations(playerID int, limit int) ([]models.E2EEInboxConversa
 		var msgID sql.NullInt64
 		var msgClientID, msgCT, msgIV sql.NullString
 		var msgSender, msgReceiver, msgSenderKV, msgReceiverKV sql.NullInt64
-		var msgCreated sql.NullTime
+		var msgEdited, msgDeleted, msgCreated sql.NullTime
 		var keyVer sql.NullInt64
 		var keyAlg, keyJWK sql.NullString
 		var keyCreated sql.NullTime
@@ -577,7 +759,7 @@ func ListInboxConversations(playerID int, limit int) ([]models.E2EEInboxConversa
 			&item.PeerRankTitle, &item.PeerRankAbbreviation,
 			&item.MyLastReadID, &item.PeerLastReadID, &lastAt, &item.UnreadCount,
 			&msgID, &msgClientID, &msgSender, &msgReceiver, &msgCT, &msgIV,
-			&msgSenderKV, &msgReceiverKV, &msgCreated,
+			&msgSenderKV, &msgReceiverKV, &msgEdited, &msgDeleted, &msgCreated,
 			&keyVer, &keyAlg, &keyJWK, &keyCreated,
 		); err != nil {
 			return nil, err
@@ -587,7 +769,7 @@ func ListInboxConversations(playerID int, limit int) ([]models.E2EEInboxConversa
 			item.LastMessageAt = &t
 		}
 		if msgID.Valid {
-			item.LastMessage = &models.E2EEEncryptedMessage{
+			lm := &models.E2EEEncryptedMessage{
 				ID:                 msgID.Int64,
 				ClientMsgID:        msgClientID.String,
 				ConversationID:     item.ConversationID,
@@ -599,6 +781,15 @@ func ListInboxConversations(playerID int, limit int) ([]models.E2EEInboxConversa
 				ReceiverKeyVersion: int(msgReceiverKV.Int64),
 				CreatedAt:          msgCreated.Time,
 			}
+			if msgEdited.Valid {
+				t := msgEdited.Time
+				lm.EditedAt = &t
+			}
+			if msgDeleted.Valid {
+				t := msgDeleted.Time
+				lm.DeletedAt = &t
+			}
+			item.LastMessage = lm
 		}
 		if keyVer.Valid && keyJWK.Valid {
 			item.PeerActiveKey = &models.E2EEPublicKeyView{
@@ -675,7 +866,8 @@ func ListConversationMessages(
 		// Reconnect gap backfill in ascending chronological order.
 		rows, err = Conn.Query(`
 			SELECT id, client_msg_id, conversation_id, sender_id, receiver_id,
-			       ciphertext, iv, sender_key_version, receiver_key_version, created_at
+			       ciphertext, iv, sender_key_version, receiver_key_version,
+			       reply_to_id, edited_at, deleted_at, created_at
 			  FROM public.e2ee_messages
 			 WHERE conversation_id = $1 AND id > $2
 			 ORDER BY id ASC
@@ -684,7 +876,8 @@ func ListConversationMessages(
 	} else if beforeID > 0 {
 		rows, err = Conn.Query(`
 			SELECT id, client_msg_id, conversation_id, sender_id, receiver_id,
-			       ciphertext, iv, sender_key_version, receiver_key_version, created_at
+			       ciphertext, iv, sender_key_version, receiver_key_version,
+			       reply_to_id, edited_at, deleted_at, created_at
 			  FROM public.e2ee_messages
 			 WHERE conversation_id = $1 AND id < $2
 			 ORDER BY id DESC
@@ -693,7 +886,8 @@ func ListConversationMessages(
 	} else {
 		rows, err = Conn.Query(`
 			SELECT id, client_msg_id, conversation_id, sender_id, receiver_id,
-			       ciphertext, iv, sender_key_version, receiver_key_version, created_at
+			       ciphertext, iv, sender_key_version, receiver_key_version,
+			       reply_to_id, edited_at, deleted_at, created_at
 			  FROM public.e2ee_messages
 			 WHERE conversation_id = $1
 			 ORDER BY id DESC
@@ -706,15 +900,32 @@ func ListConversationMessages(
 	defer rows.Close()
 
 	msgs := make([]models.E2EEEncryptedMessage, 0, limit+1)
+	msgIDs := make([]int64, 0, limit+1)
 	for rows.Next() {
 		var m models.E2EEEncryptedMessage
+		var replyTo sql.NullInt64
+		var editedAt, deletedAt sql.NullTime
 		if err := rows.Scan(
 			&m.ID, &m.ClientMsgID, &m.ConversationID, &m.SenderID, &m.ReceiverID,
-			&m.Ciphertext, &m.IV, &m.SenderKeyVersion, &m.ReceiverKeyVersion, &m.CreatedAt,
+			&m.Ciphertext, &m.IV, &m.SenderKeyVersion, &m.ReceiverKeyVersion,
+			&replyTo, &editedAt, &deletedAt, &m.CreatedAt,
 		); err != nil {
 			return nil, err
 		}
+		if replyTo.Valid {
+			v := replyTo.Int64
+			m.ReplyToID = &v
+		}
+		if editedAt.Valid {
+			t := editedAt.Time
+			m.EditedAt = &t
+		}
+		if deletedAt.Valid {
+			t := deletedAt.Time
+			m.DeletedAt = &t
+		}
 		msgs = append(msgs, m)
+		msgIDs = append(msgIDs, m.ID)
 	}
 
 	hasMore := false
@@ -726,6 +937,14 @@ func ListConversationMessages(
 		// Reverse DESC results into ascending chronological order for chat display.
 		for i, j := 0, len(msgs)-1; i < j; i, j = i+1, j-1 {
 			msgs[i], msgs[j] = msgs[j], msgs[i]
+		}
+	}
+
+	if rxMap, err := LoadReactionsBatch(models.ReactionScopeE2EEDM, msgIDs, playerID); err == nil {
+		for i := range msgs {
+			if rx, ok := rxMap[msgs[i].ID]; ok {
+				msgs[i].Reactions = rx
+			}
 		}
 	}
 
@@ -796,7 +1015,7 @@ func MarkConversationRead(playerID, peerID int, upToMessageID int64) (convID int
 	return convID, lastReadID, err
 }
 
-// SearchCommsUsers searches active players by username prefix/substring for starting new E2EE DMs.
+// SearchCommsUsers searches active players by username prefix/substring for DMs, friends, or party invites.
 func SearchCommsUsers(excludePlayerID int, query string, limit int) ([]models.E2EEUserDirectoryEntry, error) {
 	if Conn == nil {
 		return nil, errors.New("database connection not initialized")
@@ -806,30 +1025,41 @@ func SearchCommsUsers(excludePlayerID int, query string, limit int) ([]models.E2
 	}
 	q := strings.TrimSpace(query)
 
+	baseQuery := `
+		SELECT p.id, p.username, COALESCE(r.title, ''), COALESCE(r.abbreviation, ''),
+		       COALESCE(k.key_version, 0),
+		       COALESCE(ss.e2ee_opt_in, FALSE),
+		       COALESCE(ss.presence_status, 'online'),
+		       COALESCE(ss.custom_status, ''),
+		       CASE
+		           WHEN blk_me.blocked_id IS NOT NULL THEN 'blocked'
+		           WHEN rel.status = 'accepted' THEN 'friend'
+		           WHEN rel.status = 'pending' AND rel.requester_id = $1 THEN 'pending_out'
+		           WHEN rel.status = 'pending' THEN 'pending_in'
+		           ELSE 'none'
+		       END AS rel_status
+		  FROM public.players p
+		  LEFT JOIN public.lore_naval_ranks r ON r.rank_id = p.rank_id
+		  LEFT JOIN public.e2ee_user_key_bundles k ON k.player_id = p.id AND k.is_active = TRUE
+		  LEFT JOIN public.player_social_settings ss ON ss.player_id = p.id
+		  LEFT JOIN public.player_blocks blk_me ON blk_me.blocker_id = $1 AND blk_me.blocked_id = p.id
+		  LEFT JOIN public.player_relationships rel
+		    ON rel.user_low_id = LEAST($1, p.id) AND rel.user_high_id = GREATEST($1, p.id)
+		 WHERE p.is_active = TRUE AND p.id != $1
+	`
+
 	var (
 		rows *sql.Rows
 		err  error
 	)
 	if q == "" {
-		rows, err = Conn.Query(`
-			SELECT p.id, p.username, COALESCE(r.title, ''), COALESCE(r.abbreviation, ''),
-			       COALESCE(k.key_version, 0)
-			  FROM public.players p
-			  LEFT JOIN public.lore_naval_ranks r ON r.rank_id = p.rank_id
-			  LEFT JOIN public.e2ee_user_key_bundles k ON k.player_id = p.id AND k.is_active = TRUE
-			 WHERE p.is_active = TRUE AND p.id != $1
-			 ORDER BY (k.key_version IS NOT NULL) DESC, p.username ASC
+		rows, err = Conn.Query(baseQuery+`
+			 ORDER BY (rel.status = 'accepted') DESC, p.username ASC
 			 LIMIT $2
 		`, excludePlayerID, limit)
 	} else {
-		rows, err = Conn.Query(`
-			SELECT p.id, p.username, COALESCE(r.title, ''), COALESCE(r.abbreviation, ''),
-			       COALESCE(k.key_version, 0)
-			  FROM public.players p
-			  LEFT JOIN public.lore_naval_ranks r ON r.rank_id = p.rank_id
-			  LEFT JOIN public.e2ee_user_key_bundles k ON k.player_id = p.id AND k.is_active = TRUE
-			 WHERE p.is_active = TRUE AND p.id != $1 AND p.username ILIKE $2
-			 ORDER BY (k.key_version IS NOT NULL) DESC, p.username ASC
+		rows, err = Conn.Query(baseQuery+` AND p.username ILIKE $2
+			 ORDER BY (rel.status = 'accepted') DESC, p.username ASC
 			 LIMIT $3
 		`, excludePlayerID, "%"+q+"%", limit)
 	}
@@ -842,7 +1072,10 @@ func SearchCommsUsers(excludePlayerID int, query string, limit int) ([]models.E2
 	for rows.Next() {
 		var u models.E2EEUserDirectoryEntry
 		var activeVer int
-		if err := rows.Scan(&u.PlayerID, &u.Username, &u.RankTitle, &u.RankAbbreviation, &activeVer); err != nil {
+		if err := rows.Scan(
+			&u.PlayerID, &u.Username, &u.RankTitle, &u.RankAbbreviation,
+			&activeVer, &u.E2EEOptIn, &u.PresenceStatus, &u.CustomStatus, &u.RelationshipStatus,
+		); err != nil {
 			return nil, err
 		}
 		if activeVer > 0 {
@@ -866,6 +1099,7 @@ func GetTotalUnreadCommsCount(playerID int) (int, error) {
 			   FROM public.e2ee_messages m
 			  WHERE m.conversation_id = c.id
 			    AND m.receiver_id = $1
+			    AND m.deleted_at IS NULL
 			    AND m.id > (CASE WHEN c.participant_a_id = $1 THEN c.participant_a_last_read_id ELSE c.participant_b_last_read_id END))
 		), 0)
 		  FROM public.e2ee_conversations c

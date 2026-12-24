@@ -1,0 +1,666 @@
+// src/components/comms/CommsChannelThread.tsx
+// Reusable real-time chat thread for Standard (TLS) DMs, Party Chat, and Group Chats.
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Ban,
+  Bell,
+  BellOff,
+  Lock,
+  Rocket,
+  Send,
+  Shield,
+  UserPlus,
+  X,
+} from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { ScrollArea } from '@/components/ui/scroll-area';
+import { ChamferButton } from '@/components/ui/tactical';
+import { generateClientMsgId } from '../../services/e2eeClient';
+import { type SPARoomSummary, fetchSPARooms } from '../../services/spaService';
+import type { MessageReactionSummary } from '../../services/commsService';
+import {
+  type CommsChannelMessage,
+  type CommsChannelSummary,
+  blockPlayer,
+  deleteChannelMessage,
+  editChannelMessage,
+  fetchChannelMessages,
+  markChannelReadHttp,
+  sendChannelMessageHttp,
+  sendFriendRequest,
+  setChannelMuted,
+  subscribeCommsWsEvents,
+  toggleMessageReaction,
+  useCommsRealtimeStore,
+} from '../../services/commsSocialService';
+import { CommsMessageBubble } from './CommsMessageBubble';
+import { PresenceDot, formatPresenceLabel } from './CommsPresenceControls';
+
+export interface CommsChannelThreadProps {
+  playerId: number;
+  channel: CommsChannelSummary;
+  hideHeader?: boolean;
+  onChannelMutated?: () => void;
+  onSwitchToE2EE?: (peer: { playerId: number; username: string; rankTitle?: string }) => void;
+  onJoinArenaRoom?: (roomId: string) => void;
+  headerActions?: React.ReactNode;
+}
+
+export const CommsChannelThread: React.FC<CommsChannelThreadProps> = ({
+  playerId,
+  channel,
+  hideHeader = false,
+  onChannelMutated,
+  onSwitchToE2EE,
+  onJoinArenaRoom,
+  headerActions,
+}) => {
+  const sendWsFrame = useCommsRealtimeStore((s) => s.sendFrame);
+  const reconnectNonce = useCommsRealtimeStore((s) => s.reconnectNonce);
+  const presenceMap = useCommsRealtimeStore((s) => s.presenceByPlayerId);
+
+  const [messages, setMessages] = useState<CommsChannelMessage[]>([]);
+  const [hasMore, setHasMore] = useState(false);
+  const [nextBeforeId, setNextBeforeId] = useState<number | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [peerLastReadId, setPeerLastReadId] = useState(channel.peerLastReadId ?? 0);
+  const [isMuted, setIsMuted] = useState(channel.myIsMuted);
+
+  const [draft, setDraft] = useState('');
+  const [replyTo, setReplyTo] = useState<CommsChannelMessage | null>(null);
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [typingUsers, setTypingUsers] = useState<Record<number, string>>({});
+
+  // Arena Lobby Invite Picker
+  const [lobbyPopoverOpen, setLobbyPopoverOpen] = useState(false);
+  const [rooms, setRooms] = useState<SPARoomSummary[]>([]);
+  const [loadingRooms, setLoadingRooms] = useState(false);
+  const [manualRoomId, setManualRoomId] = useState('');
+
+  const lastSeenIdRef = useRef<number>(0);
+  const bottomRef = useRef<HTMLDivElement | null>(null);
+  const typingTimersRef = useRef<Map<number, ReturnType<typeof setTimeout>>>(new Map());
+
+  useEffect(() => {
+    setIsMuted(channel.myIsMuted);
+  }, [channel.id, channel.myIsMuted]);
+
+  // Initial load on channel switch
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setError(null);
+    setMessages([]);
+    setReplyTo(null);
+    setTypingUsers({});
+    lastSeenIdRef.current = 0;
+
+    fetchChannelMessages(channel.id, { limit: 50 })
+      .then((page) => {
+        if (!active) return;
+        setMessages(page.messages);
+        setHasMore(Boolean(page.hasMore));
+        setNextBeforeId(page.nextBeforeId ?? null);
+        setPeerLastReadId(page.peerLastReadId ?? 0);
+        if (page.messages.length > 0) {
+          const latestId = page.messages[page.messages.length - 1].id;
+          lastSeenIdRef.current = latestId;
+          void markChannelReadHttp(channel.id, latestId)
+            .then(() => onChannelMutated?.())
+            .catch(() => {});
+        }
+        setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: 'auto' }), 30);
+      })
+      .catch((e) => {
+        if (active) setError(e instanceof Error ? e.message : 'Failed to load messages.');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [channel.id, onChannelMutated]);
+
+  // Reconnect gap backfill
+  useEffect(() => {
+    if (reconnectNonce === 0 || lastSeenIdRef.current <= 0) return;
+    void fetchChannelMessages(channel.id, { afterId: lastSeenIdRef.current, limit: 100 })
+      .then((page) => {
+        if (page.messages.length === 0) return;
+        lastSeenIdRef.current = Math.max(
+          lastSeenIdRef.current,
+          page.messages[page.messages.length - 1].id
+        );
+        setMessages((prev) => {
+          const byKey = new Map<string | number, CommsChannelMessage>();
+          for (const m of prev) byKey.set(m.id || m.clientMsgId, m);
+          for (const m of page.messages) byKey.set(m.id || m.clientMsgId, m);
+          return Array.from(byKey.values()).sort((a, b) => a.id - b.id);
+        });
+      })
+      .catch(() => {});
+  }, [reconnectNonce, channel.id]);
+
+  // Real-time WS event listener
+  useEffect(() => {
+    const timersMap = typingTimersRef.current;
+    const unsub = subscribeCommsWsEvents((frame) => {
+      if (frame.type === 'channel.message.new' && frame.message) {
+        const msg = frame.message as CommsChannelMessage;
+        if (msg.channelId !== channel.id) return;
+        lastSeenIdRef.current = Math.max(lastSeenIdRef.current, msg.id);
+        setMessages((prev) => {
+          const filtered = prev.filter(
+            (m) => m.id !== msg.id && m.clientMsgId !== msg.clientMsgId
+          );
+          return [...filtered, msg].sort((a, b) => (a.id || 9e15) - (b.id || 9e15));
+        });
+        setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' }), 30);
+        if (msg.senderId !== playerId) {
+          sendWsFrame({ type: 'channel.read', channelId: channel.id, upToMessageId: msg.id });
+        }
+        onChannelMutated?.();
+      } else if (
+        (frame.type === 'channel.message.edited' || frame.type === 'channel.message.deleted') &&
+        frame.message
+      ) {
+        const updated = frame.message as CommsChannelMessage;
+        if (updated.channelId !== channel.id) return;
+        setMessages((prev) => prev.map((m) => (m.id === updated.id ? updated : m)));
+        onChannelMutated?.();
+      } else if (frame.type === 'channel.read') {
+        if (Number(frame.channelId) !== channel.id) return;
+        const readerId = Number(frame.readerId);
+        const lastRead = Number(frame.lastReadId);
+        if (readerId !== playerId && lastRead > 0) {
+          setPeerLastReadId((prev) => Math.max(prev, lastRead));
+        }
+      } else if (frame.type === 'channel.typing') {
+        if (Number(frame.channelId) !== channel.id) return;
+        const sid = Number(frame.senderId);
+        const sname = String(frame.senderUsername || 'Commander');
+        if (sid === playerId) return;
+        const prevTimer = timersMap.get(sid);
+        if (prevTimer) clearTimeout(prevTimer);
+        if (frame.isTyping) {
+          setTypingUsers((prev) => ({ ...prev, [sid]: sname }));
+          timersMap.set(
+            sid,
+            setTimeout(() => {
+              setTypingUsers((prev) => {
+                const next = { ...prev };
+                delete next[sid];
+                return next;
+              });
+              timersMap.delete(sid);
+            }, 3500)
+          );
+        } else {
+          setTypingUsers((prev) => {
+            const next = { ...prev };
+            delete next[sid];
+            return next;
+          });
+        }
+      } else if (
+        frame.type === 'reaction.updated' &&
+        frame.scope === 'channel' &&
+        Number(frame.targetId) === channel.id
+      ) {
+        const msgId = Number(frame.messageId);
+        const raw = (frame.reactions as MessageReactionSummary[] | undefined) ?? [];
+        // Recompute meReacted for local viewer
+        const normalized = raw.map((r) => ({
+          ...r,
+          meReacted: Array.isArray(r.playerIds) && r.playerIds.includes(playerId),
+        }));
+        setMessages((prev) =>
+          prev.map((m) => (m.id === msgId ? { ...m, reactions: normalized } : m))
+        );
+      }
+    });
+
+    return () => {
+      unsub();
+      timersMap.forEach((t) => clearTimeout(t));
+      timersMap.clear();
+    };
+  }, [channel.id, playerId, sendWsFrame, onChannelMutated]);
+
+  const handleLoadOlder = async () => {
+    if (!hasMore || !nextBeforeId || loadingOlder) return;
+    setLoadingOlder(true);
+    try {
+      const page = await fetchChannelMessages(channel.id, { beforeId: nextBeforeId, limit: 50 });
+      setMessages((prev) => {
+        const seen = new Set(prev.map((m) => m.id || m.clientMsgId));
+        return [...page.messages.filter((m) => !seen.has(m.id || m.clientMsgId)), ...prev];
+      });
+      setHasMore(Boolean(page.hasMore));
+      setNextBeforeId(page.nextBeforeId ?? null);
+    } finally {
+      setLoadingOlder(false);
+    }
+  };
+
+  const dispatchMessage = useCallback(
+    async (
+      body: string,
+      msgType: 'text' | 'lobby_invite' = 'text',
+      metadata?: Record<string, unknown>
+    ) => {
+      const trimmed = body.trim();
+      if (!trimmed || sending) return;
+      setSending(true);
+      setError(null);
+      const clientMsgId = generateClientMsgId();
+      const replyId = replyTo?.id ?? null;
+
+      // Optimistic bubble
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: 0,
+          clientMsgId,
+          channelId: channel.id,
+          senderId: playerId,
+          msgType,
+          body: trimmed,
+          metadata: metadata ?? null,
+          replyToId: replyId,
+          replyPreview: replyTo?.body,
+          replySenderName: replyTo?.senderUsername,
+          createdAt: new Date().toISOString(),
+          pending: true,
+        },
+      ]);
+      setReplyTo(null);
+      setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' }), 20);
+
+      try {
+        const sentViaWs = sendWsFrame({
+          type: 'channel.message.send',
+          channelId: channel.id,
+          clientMsgId,
+          msgType,
+          body: trimmed,
+          metadata,
+          replyToId: replyId,
+        });
+        if (!sentViaWs) {
+          const saved = await sendChannelMessageHttp(channel.id, {
+            clientMsgId,
+            msgType,
+            body: trimmed,
+            metadata,
+            replyToId: replyId,
+          });
+          setMessages((prev) => {
+            const filtered = prev.filter(
+              (m) => m.id !== saved.id && m.clientMsgId !== saved.clientMsgId
+            );
+            return [...filtered, saved].sort((a, b) => a.id - b.id);
+          });
+          onChannelMutated?.();
+        }
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'Failed to send message.');
+        setMessages((prev) => prev.filter((m) => m.clientMsgId !== clientMsgId));
+      } finally {
+        setSending(false);
+      }
+    },
+    [channel.id, playerId, replyTo, sending, sendWsFrame, onChannelMutated]
+  );
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!draft.trim()) return;
+    const text = draft;
+    setDraft('');
+    sendWsFrame({ type: 'channel.typing', channelId: channel.id, isTyping: false });
+    await dispatchMessage(text, 'text');
+  };
+
+  const openLobbyInvitePicker = () => {
+    setLobbyPopoverOpen(true);
+    setLoadingRooms(true);
+    fetchSPARooms()
+      .then((list) => setRooms(list))
+      .catch(() => setRooms([]))
+      .finally(() => setLoadingRooms(false));
+  };
+
+  const myLastSentId = useMemo(() => {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      if (messages[i].senderId === playerId && messages[i].id > 0) return messages[i].id;
+    }
+    return 0;
+  }, [messages, playerId]);
+
+  const peerLivePresence =
+    channel.peerPlayerId && presenceMap[channel.peerPlayerId]
+      ? presenceMap[channel.peerPlayerId].effectiveState
+      : channel.peerPresence;
+  const peerLiveCustom =
+    channel.peerPlayerId && presenceMap[channel.peerPlayerId]
+      ? presenceMap[channel.peerPlayerId].customStatus
+      : channel.peerCustomStatus;
+
+  const typingList = Object.values(typingUsers);
+
+  return (
+    <div className="flex-1 min-h-0 flex flex-col bg-[rgba(4,7,14,0.72)]">
+      {/* Header */}
+      {!hideHeader && (
+        <div className="shrink-0 px-4 py-2.5 border-b border-[var(--spa-border-dim)] bg-[rgba(7,12,22,0.9)] flex flex-wrap items-center justify-between gap-2">
+          <div className="min-w-0 flex items-center gap-2.5">
+            {channel.kind === 'dm' && <PresenceDot state={peerLivePresence} size="md" />}
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <span className="font-display text-sm font-bold uppercase tracking-wider text-slate-100 truncate">
+                  {channel.kind === 'dm' ? channel.peerUsername || channel.name : channel.name}
+                </span>
+                {channel.kind === 'dm' && (
+                  <Badge variant="outline" className="text-[9px] font-mono border-cyan-500/40 text-cyan-300">
+                    <Shield className="size-2.5 mr-0.5" />
+                    TLS
+                  </Badge>
+                )}
+                {channel.kind !== 'dm' && (
+                  <Badge variant="outline" className="text-[9px] font-mono border-slate-700 text-slate-300">
+                    {channel.memberCount} members
+                  </Badge>
+                )}
+              </div>
+              <div className="text-[10px] font-mono text-slate-400 truncate">
+                {channel.kind === 'dm'
+                  ? `${formatPresenceLabel(peerLivePresence)}${peerLiveCustom ? ` · ${peerLiveCustom}` : ''}`
+                  : channel.kind === 'party'
+                    ? 'Live Squad Channel · TLS-Encrypted'
+                    : 'Group Channel · TLS-Encrypted'}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            {channel.kind === 'dm' && channel.peerPlayerId && onSwitchToE2EE && (
+              <ChamferButton
+                type="button"
+                variant="telemetry"
+                size="xs"
+                onClick={() =>
+                  onSwitchToE2EE({
+                    playerId: channel.peerPlayerId!,
+                    username: channel.peerUsername || channel.name,
+                    rankTitle: channel.peerRankTitle,
+                  })
+                }
+                title="Switch to Opt-In End-to-End Encrypted Secret Channel"
+              >
+                <Lock className="size-3 text-emerald-400" />
+                <span>E2EE Mode</span>
+              </ChamferButton>
+            )}
+            {channel.kind === 'dm' && channel.peerPlayerId && (
+              <>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void sendFriendRequest(channel.peerPlayerId!)
+                      .then(() => setError(null))
+                      .catch((e) => setError(e instanceof Error ? e.message : 'Request failed'))
+                  }
+                  className="p-1.5 text-slate-400 hover:text-cyan-300 cursor-pointer"
+                  title="Send Friend Request"
+                >
+                  <UserPlus className="size-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void blockPlayer(channel.peerPlayerId!)
+                      .then(() => onChannelMutated?.())
+                      .catch((e) => setError(e instanceof Error ? e.message : 'Block failed'))
+                  }
+                  className="p-1.5 text-slate-400 hover:text-rose-400 cursor-pointer"
+                  title="Block Commander"
+                >
+                  <Ban className="size-3.5" />
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                const next = !isMuted;
+                setIsMuted(next);
+                void setChannelMuted(channel.id, next)
+                  .then(() => onChannelMutated?.())
+                  .catch(() => setIsMuted(!next));
+              }}
+              className="p-1.5 text-slate-400 hover:text-amber-300 cursor-pointer"
+              title={isMuted ? 'Unmute Channel' : 'Mute Channel Notifications'}
+            >
+              {isMuted ? <BellOff className="size-3.5 text-amber-400" /> : <Bell className="size-3.5" />}
+            </button>
+            {headerActions}
+          </div>
+        </div>
+      )}
+
+      {/* Messages Scroll Area */}
+      <ScrollArea className="flex-1 min-h-0 px-4 py-3">
+        <div className="flex flex-col gap-2.5 max-w-4xl mx-auto">
+          {hasMore && (
+            <div className="flex justify-center pb-2">
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                disabled={loadingOlder}
+                onClick={() => void handleLoadOlder()}
+                className="font-mono text-[10px] border-slate-700 text-slate-300 cursor-pointer"
+              >
+                {loadingOlder ? 'Loading Older...' : 'Load Older Messages'}
+              </Button>
+            </div>
+          )}
+
+          {loading && (
+            <div className="py-8 text-center font-mono text-xs text-slate-400">
+              Loading channel transmission log...
+            </div>
+          )}
+
+          {!loading && messages.length === 0 && (
+            <div className="py-8 text-center font-mono text-xs text-slate-500">
+              No messages yet. Say hello or drop an Arena Lobby invite below!
+            </div>
+          )}
+
+          {messages.map((m) => (
+            <CommsMessageBubble
+              key={m.id || m.clientMsgId}
+              id={m.id}
+              mine={m.senderId === playerId}
+              senderName={m.senderUsername}
+              showSenderName={channel.kind !== 'dm'}
+              msgType={m.msgType}
+              body={m.body}
+              metadata={m.metadata}
+              createdAt={m.createdAt}
+              editedAt={m.editedAt}
+              deletedAt={m.deletedAt}
+              pending={m.pending}
+              replyPreview={m.replyPreview}
+              replySenderName={m.replySenderName}
+              reactions={m.reactions}
+              showReadReceipt={channel.kind === 'dm' && m.id === myLastSentId}
+              isReadByPeer={peerLastReadId >= m.id}
+              onReply={() => setReplyTo(m)}
+              onReact={(emoji) => {
+                void toggleMessageReaction('channel', m.id, emoji).catch((e) =>
+                  setError(e instanceof Error ? e.message : 'Reaction failed')
+                );
+              }}
+              onEdit={async (newText) => {
+                await editChannelMessage(channel.id, m.id, newText);
+              }}
+              onDelete={async () => {
+                await deleteChannelMessage(channel.id, m.id);
+              }}
+              onJoinRoom={onJoinArenaRoom}
+            />
+          ))}
+
+          {typingList.length > 0 && (
+            <div className="text-[11px] font-mono text-cyan-300 animate-pulse">
+              {typingList.join(', ')} {typingList.length === 1 ? 'is' : 'are'} typing...
+            </div>
+          )}
+          <div ref={bottomRef} />
+        </div>
+      </ScrollArea>
+
+      {error && (
+        <div className="mx-4 mb-2 px-3 py-1.5 rounded border border-rose-500/45 bg-rose-950/40 font-mono text-xs text-rose-200 flex items-center justify-between">
+          <span>{error}</span>
+          <button type="button" onClick={() => setError(null)} className="cursor-pointer">
+            <X className="size-3" />
+          </button>
+        </div>
+      )}
+
+      {/* Reply Quote Bar */}
+      {replyTo && (
+        <div className="mx-3 mt-1 px-2.5 py-1.5 bg-slate-900/90 border-l-2 border-cyan-400 flex items-center justify-between gap-2 text-[11px] font-mono text-slate-300">
+          <div className="min-w-0 truncate">
+            <span className="text-cyan-300 mr-1">
+              Replying to {replyTo.senderUsername || 'message'}:
+            </span>
+            <span className="text-slate-400">{replyTo.body}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setReplyTo(null)}
+            className="text-slate-400 hover:text-white cursor-pointer shrink-0"
+          >
+            <X className="size-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Composer */}
+      <form
+        onSubmit={(e) => void handleSubmit(e)}
+        className="shrink-0 p-3 border-t border-[var(--spa-border-dim)] bg-[rgba(7,12,22,0.92)] flex items-center gap-2"
+      >
+        {/* Arena Lobby Invite Popover */}
+        <Popover open={lobbyPopoverOpen} onOpenChange={setLobbyPopoverOpen}>
+          <PopoverTrigger
+            onClick={openLobbyInvitePicker}
+            className="inline-flex items-center justify-center size-9 spa-chamfer-sm border border-slate-700 bg-slate-950 hover:border-amber-400/70 text-amber-300 cursor-pointer shrink-0"
+            title="Send Arena Lobby Invite"
+          >
+            <Rocket className="size-4" />
+          </PopoverTrigger>
+          <PopoverContent side="top" align="start" className="w-72 p-3 gap-2.5 border border-amber-500/40">
+            <div className="font-display text-xs font-bold uppercase tracking-wider text-amber-300">
+              Send Arena Room Invite
+            </div>
+            {loadingRooms ? (
+              <div className="text-[11px] font-mono text-slate-400 py-2">Scanning open lobbies...</div>
+            ) : rooms.length > 0 ? (
+              <div className="flex flex-col gap-1.5 max-h-40 overflow-y-auto">
+                {rooms.map((rm) => (
+                  <button
+                    key={rm.roomId}
+                    type="button"
+                    onClick={() => {
+                      setLobbyPopoverOpen(false);
+                      void dispatchMessage(
+                        `Join my Arena lobby (${rm.roomId})!`,
+                        'lobby_invite',
+                        {
+                          roomId: rm.roomId,
+                          modeName: rm.matchMode?.toUpperCase() || 'PVP',
+                          mapName: rm.hostUsername ? `Host: ${rm.hostUsername}` : undefined,
+                        }
+                      );
+                    }}
+                    className="text-left px-2 py-1.5 spa-chamfer-sm border border-slate-800 hover:border-amber-400/60 bg-slate-950/80 cursor-pointer"
+                  >
+                    <div className="text-xs font-mono font-bold text-amber-200">
+                      Room {rm.roomId} ({rm.humanCount}/{rm.humanCount + rm.aiCount + rm.openSlots})
+                    </div>
+                    <div className="text-[10px] font-mono text-slate-400 truncate">
+                      {rm.matchMode?.toUpperCase() || 'PVP'} · {rm.hostUsername || 'Open Lobby'}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <div className="text-[11px] font-mono text-slate-500">
+                No active public rooms found. Enter a Room ID below:
+              </div>
+            )}
+
+            <div className="flex items-center gap-1.5 pt-1 border-t border-slate-800">
+              <Input
+                value={manualRoomId}
+                onChange={(e) => setManualRoomId(e.target.value)}
+                placeholder="Room ID..."
+                className="h-7 text-xs font-mono bg-slate-950 border-slate-700"
+              />
+              <ChamferButton
+                type="button"
+                variant="primary"
+                size="xs"
+                disabled={!manualRoomId.trim()}
+                onClick={() => {
+                  const rid = manualRoomId.trim();
+                  setManualRoomId('');
+                  setLobbyPopoverOpen(false);
+                  void dispatchMessage(`Join Arena Room ${rid}!`, 'lobby_invite', { roomId: rid });
+                }}
+              >
+                Send
+              </ChamferButton>
+            </div>
+          </PopoverContent>
+        </Popover>
+
+        <Input
+          value={draft}
+          disabled={sending}
+          onChange={(e) => {
+            setDraft(e.target.value);
+            sendWsFrame({
+              type: 'channel.typing',
+              channelId: channel.id,
+              isTyping: e.target.value.trim().length > 0,
+            });
+          }}
+          placeholder={
+            channel.kind === 'dm'
+              ? `Message ${channel.peerUsername || channel.name} (TLS-encrypted)...`
+              : `Message #${channel.name}...`
+          }
+          className="h-9 text-xs font-mono bg-slate-950 border-slate-700"
+        />
+        <ChamferButton type="submit" variant="primary" size="sm" disabled={!draft.trim() || sending}>
+          <Send className="size-3.5" />
+          <span>Send</span>
+        </ChamferButton>
+      </form>
+    </div>
+  );
+};

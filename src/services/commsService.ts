@@ -45,6 +45,13 @@ export interface E2EEPeerKeysResponse {
   publicKeys: E2EEPublicKeyView[];
 }
 
+export interface MessageReactionSummary {
+  emoji: string;
+  count: number;
+  playerIds: number[];
+  meReacted: boolean;
+}
+
 export interface E2EEEncryptedMessage {
   id: number;
   clientMsgId: string;
@@ -55,6 +62,10 @@ export interface E2EEEncryptedMessage {
   iv: string;
   senderKeyVersion: number;
   receiverKeyVersion: number;
+  replyToId?: number | null;
+  editedAt?: string | null;
+  deletedAt?: string | null;
+  reactions?: MessageReactionSummary[];
   createdAt: string;
 }
 
@@ -89,7 +100,21 @@ export interface E2EEUserDirectoryEntry {
   rankTitle?: string;
   rankAbbreviation?: string;
   hasE2eeKey: boolean;
+  e2eeOptIn?: boolean;
   activeKeyVersion?: number;
+  relationshipStatus?: 'none' | 'friend' | 'pending_in' | 'pending_out' | 'blocked';
+  presenceStatus?: string;
+  customStatus?: string;
+}
+
+export interface CommsBadgeSummary {
+  dmStandardUnread: number;
+  dmE2eeUnread: number;
+  partyUnread: number;
+  groupUnread: number;
+  pendingFriendRequests: number;
+  pendingChannelInvites: number;
+  totalUnread: number;
 }
 
 async function readErr(res: Response, fallback: string): Promise<string> {
@@ -167,13 +192,40 @@ export async function fetchCommsInbox(limit = 50): Promise<E2EEInboxConversation
   return Array.isArray(data?.conversations) ? data.conversations : [];
 }
 
-export async function fetchCommsUnreadCount(): Promise<number> {
+export async function fetchCommsUnreadSummary(): Promise<CommsBadgeSummary> {
+  const empty: CommsBadgeSummary = {
+    dmStandardUnread: 0,
+    dmE2eeUnread: 0,
+    partyUnread: 0,
+    groupUnread: 0,
+    pendingFriendRequests: 0,
+    pendingChannelInvites: 0,
+    totalUnread: 0,
+  };
   const res = await fetch(`${getApiBaseUrl()}/api/comms/unread`, {
     headers: getAuthHeaders(),
   });
-  if (!res.ok) return 0;
+  if (!res.ok) return empty;
   const data = await res.json();
-  return typeof data?.unreadCount === 'number' ? data.unreadCount : 0;
+  if (data?.summary && typeof data.summary === 'object') {
+    const s = data.summary as Partial<CommsBadgeSummary>;
+    return {
+      dmStandardUnread: Math.max(0, Math.trunc(s.dmStandardUnread ?? 0)),
+      dmE2eeUnread: Math.max(0, Math.trunc(s.dmE2eeUnread ?? 0)),
+      partyUnread: Math.max(0, Math.trunc(s.partyUnread ?? 0)),
+      groupUnread: Math.max(0, Math.trunc(s.groupUnread ?? 0)),
+      pendingFriendRequests: Math.max(0, Math.trunc(s.pendingFriendRequests ?? 0)),
+      pendingChannelInvites: Math.max(0, Math.trunc(s.pendingChannelInvites ?? 0)),
+      totalUnread: Math.max(0, Math.trunc(s.totalUnread ?? data.unreadCount ?? 0)),
+    };
+  }
+  const count = typeof data?.unreadCount === 'number' ? Math.max(0, Math.trunc(data.unreadCount)) : 0;
+  return { ...empty, dmE2eeUnread: count, totalUnread: count };
+}
+
+export async function fetchCommsUnreadCount(): Promise<number> {
+  const s = await fetchCommsUnreadSummary();
+  return s.totalUnread;
 }
 
 export async function searchCommsUsers(
@@ -222,24 +274,45 @@ export async function markConversationRead(
   return res.json();
 }
 
-// Lightweight Zustand badge store for GlobalNavHeader unread indicator
+// Lightweight Zustand badge store for GlobalNavHeader & Fleet Comms tab indicators
 interface CommsBadgeState {
   unreadCount: number;
+  summary: CommsBadgeSummary;
   setUnreadCount: (count: number) => void;
+  setSummary: (summary: CommsBadgeSummary) => void;
   refreshUnreadCount: () => Promise<void>;
   reset: () => void;
 }
 
+const EMPTY_BADGE_SUMMARY: CommsBadgeSummary = {
+  dmStandardUnread: 0,
+  dmE2eeUnread: 0,
+  partyUnread: 0,
+  groupUnread: 0,
+  pendingFriendRequests: 0,
+  pendingChannelInvites: 0,
+  totalUnread: 0,
+};
+
 export const useCommsBadgeStore = create<CommsBadgeState>((set) => ({
   unreadCount: 0,
+  summary: EMPTY_BADGE_SUMMARY,
   setUnreadCount: (count) => set({ unreadCount: Math.max(0, Math.trunc(count)) }),
+  setSummary: (summary) =>
+    set({
+      summary,
+      unreadCount: Math.max(0, Math.trunc(summary.totalUnread)),
+    }),
   refreshUnreadCount: async () => {
     try {
-      const count = await fetchCommsUnreadCount();
-      set({ unreadCount: Math.max(0, Math.trunc(count)) });
+      const summary = await fetchCommsUnreadSummary();
+      set({
+        summary,
+        unreadCount: Math.max(0, Math.trunc(summary.totalUnread)),
+      });
     } catch {
-      // Non-fatal if migration 038 isn't applied yet
+      // Non-fatal if migration isn't applied yet
     }
   },
-  reset: () => set({ unreadCount: 0 }),
+  reset: () => set({ unreadCount: 0, summary: EMPTY_BADGE_SUMMARY }),
 }));

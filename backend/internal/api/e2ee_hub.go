@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"space-pirates-arena-server/internal/db"
+	"space-pirates-arena-server/internal/models"
 
 	"github.com/gorilla/websocket"
 )
@@ -120,17 +121,23 @@ func newCommsHub() *commsHub {
 
 func (h *commsHub) register(c *commsClient) {
 	h.mu.Lock()
-	defer h.mu.Unlock()
 	set := h.clients[c.playerID]
+	wasOffline := len(set) == 0
 	if set == nil {
 		set = make(map[*commsClient]struct{})
 		h.clients[c.playerID] = set
 	}
 	set[c] = struct{}{}
+	h.mu.Unlock()
+
+	if wasOffline && db.Conn != nil {
+		go h.notifyPresenceToPeers(c.playerID)
+	}
 }
 
 func (h *commsHub) unregister(c *commsClient) {
 	h.mu.Lock()
+	nowOffline := false
 	if set, ok := h.clients[c.playerID]; ok {
 		if _, exists := set[c]; exists {
 			delete(set, c)
@@ -138,15 +145,133 @@ func (h *commsHub) unregister(c *commsClient) {
 		}
 		if len(set) == 0 {
 			delete(h.clients, c.playerID)
+			nowOffline = true
 		}
 	}
 	h.mu.Unlock()
+
+	if nowOffline && db.Conn != nil {
+		pid := c.playerID
+		go func() {
+			db.TouchPlayerLastSeen(pid)
+			h.notifyPresenceToPeers(pid)
+		}()
+	}
 }
 
 func (h *commsHub) connectionCount(playerID int) int {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 	return len(h.clients[playerID])
+}
+
+func (h *commsHub) isPlayerConnected(playerID int) bool {
+	return h.connectionCount(playerID) > 0
+}
+
+// resolveEffectivePresence combines live WS connectivity with preferred status and game activity.
+func (h *commsHub) resolveEffectivePresence(playerID int, preferredStatus, activityStatus string) string {
+	if !h.isPlayerConnected(playerID) {
+		return models.PresenceOffline
+	}
+	switch preferredStatus {
+	case models.PresenceInvisible:
+		return models.PresenceOffline
+	case models.PresenceDND:
+		return models.PresenceDND
+	case models.PresenceAway:
+		return models.PresenceAway
+	}
+	switch activityStatus {
+	case "in_match":
+		return "in_match"
+	case "in_lobby":
+		return "in_lobby"
+	}
+	return models.PresenceOnline
+}
+
+// broadcastToPlayers fans out a single marshaled event to a deduplicated list of player IDs.
+func (h *commsHub) broadcastToPlayers(playerIDs []int, payload any) {
+	if len(playerIDs) == 0 {
+		return
+	}
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return
+	}
+	seen := make(map[int]struct{}, len(playerIDs))
+	var targets []*commsClient
+
+	h.mu.RLock()
+	for _, pid := range playerIDs {
+		if pid <= 0 {
+			continue
+		}
+		if _, dup := seen[pid]; dup {
+			continue
+		}
+		seen[pid] = struct{}{}
+		for c := range h.clients[pid] {
+			targets = append(targets, c)
+		}
+	}
+	h.mu.RUnlock()
+
+	if len(targets) == 0 {
+		return
+	}
+	var stale []*commsClient
+	for _, c := range targets {
+		select {
+		case c.send <- raw:
+		default:
+			stale = append(stale, c)
+		}
+	}
+	for _, c := range stale {
+		h.unregister(c)
+	}
+}
+
+// notifyPresenceToPeers broadcasts playerID's live presence to all friends, active channel peers, and self tabs.
+func (h *commsHub) notifyPresenceToPeers(playerID int) {
+	if db.Conn == nil || playerID <= 0 {
+		return
+	}
+	settings, err := db.GetPlayerSocialSettings(playerID)
+	if err != nil {
+		return
+	}
+	effective := h.resolveEffectivePresence(playerID, settings.PresenceStatus, settings.ActivityStatus)
+	view := models.PlayerPresenceView{
+		PlayerID:       playerID,
+		EffectiveState: effective,
+		ActivityStatus: settings.ActivityStatus,
+		CustomStatus:   settings.CustomStatus,
+		LastSeenAt:     settings.LastSeenAt,
+	}
+
+	recipients := []int{playerID}
+	if friends, err := db.GetFriendIDs(playerID); err == nil {
+		recipients = append(recipients, friends...)
+	}
+	if channels, err := db.ListMyChannels(playerID, ""); err == nil {
+		for _, ch := range channels {
+			if ch.Kind == models.ChannelKindDM && ch.PeerPlayerID > 0 {
+				recipients = append(recipients, ch.PeerPlayerID)
+			} else if ch.Kind == models.ChannelKindParty || ch.Kind == models.ChannelKindGroup {
+				if mids, err := db.GetChannelMemberIDs(ch.ID); err == nil {
+					recipients = append(recipients, mids...)
+				}
+			}
+		}
+	}
+
+	h.broadcastToPlayers(recipients, map[string]any{
+		"type":     "presence.update",
+		"presence": view,
+	})
 }
 
 // broadcastToPlayer fans out an event to ALL open tabs of playerID without blocking the caller.
@@ -242,16 +367,24 @@ func (c *commsClient) writePump() {
 }
 
 type commsInboundFrame struct {
-	Type               string `json:"type"`
-	ClientMsgID        string `json:"clientMsgId"`
-	ReceiverID         int    `json:"receiverId"`
-	PeerID             int    `json:"peerId"`
-	Ciphertext         string `json:"ciphertext"`
-	IV                 string `json:"iv"`
-	SenderKeyVersion   int    `json:"senderKeyVersion"`
-	ReceiverKeyVersion int    `json:"receiverKeyVersion"`
-	IsTyping           bool   `json:"isTyping"`
-	UpToMessageID      int64  `json:"upToMessageId"`
+	Type               string          `json:"type"`
+	ClientMsgID        string          `json:"clientMsgId"`
+	ReceiverID         int             `json:"receiverId"`
+	PeerID             int             `json:"peerId"`
+	ChannelID          int64           `json:"channelId"`
+	Ciphertext         string          `json:"ciphertext"`
+	IV                 string          `json:"iv"`
+	SenderKeyVersion   int             `json:"senderKeyVersion"`
+	ReceiverKeyVersion int             `json:"receiverKeyVersion"`
+	MsgType            string          `json:"msgType"`
+	Body               string          `json:"body"`
+	Metadata           json.RawMessage `json:"metadata"`
+	ReplyToID          *int64          `json:"replyToId"`
+	IsTyping           bool            `json:"isTyping"`
+	UpToMessageID      int64           `json:"upToMessageId"`
+	PresenceStatus     *string         `json:"presenceStatus"`
+	ActivityStatus     *string         `json:"activityStatus"`
+	CustomStatus       *string         `json:"customStatus"`
 }
 
 func (c *commsClient) readPump() {
@@ -332,7 +465,7 @@ func (c *commsClient) readPump() {
 				continue
 			}
 
-			saved, _, err := db.SaveEncryptedMessageTx(
+			saved, _, err := db.SaveEncryptedMessageWithReplyTx(
 				c.playerID,
 				frame.ReceiverID,
 				frame.ClientMsgID,
@@ -340,6 +473,7 @@ func (c *commsClient) readPump() {
 				frame.IV,
 				frame.SenderKeyVersion,
 				frame.ReceiverKeyVersion,
+				frame.ReplyToID,
 			)
 			if err != nil {
 				c.sendDirectJSON(map[string]any{
@@ -367,6 +501,98 @@ func (c *commsClient) readPump() {
 			}
 			c.hub.broadcastToPlayer(saved.ReceiverID, newEvt)
 			c.hub.broadcastToPlayer(saved.SenderID, newEvt)
+
+		case "channel.message.send":
+			if !commsRateLimiter.Allow(rateLimitKeyForPlayer("ws_ch_msg", c.playerID)) {
+				c.sendDirectJSON(map[string]any{
+					"type":        "error",
+					"code":        "rate_limited",
+					"clientMsgId": frame.ClientMsgID,
+					"detail":      "Too many messages sent too quickly",
+				})
+				continue
+			}
+			saved, memberIDs, err := db.SendChannelMessageTx(
+				c.playerID,
+				frame.ChannelID,
+				frame.ClientMsgID,
+				frame.MsgType,
+				frame.Body,
+				frame.Metadata,
+				frame.ReplyToID,
+			)
+			if err != nil {
+				c.sendDirectJSON(map[string]any{
+					"type":        "error",
+					"code":        "channel_send_failed",
+					"clientMsgId": frame.ClientMsgID,
+					"detail":      err.Error(),
+				})
+				continue
+			}
+			c.sendDirectJSON(map[string]any{
+				"type":        "channel.message.ack",
+				"clientMsgId": saved.ClientMsgID,
+				"id":          saved.ID,
+				"channelId":   saved.ChannelID,
+				"createdAt":   saved.CreatedAt,
+			})
+			c.hub.broadcastToPlayers(memberIDs, map[string]any{
+				"type":    "channel.message.new",
+				"message": saved,
+			})
+
+		case "channel.typing":
+			if frame.ChannelID <= 0 {
+				continue
+			}
+			memberIDs, err := db.GetChannelMemberIDs(frame.ChannelID)
+			if err != nil || len(memberIDs) == 0 {
+				continue
+			}
+			isMember := false
+			others := make([]int, 0, len(memberIDs))
+			for _, id := range memberIDs {
+				if id == c.playerID {
+					isMember = true
+				} else {
+					others = append(others, id)
+				}
+			}
+			if !isMember {
+				continue
+			}
+			c.hub.broadcastToPlayers(others, map[string]any{
+				"type":           "channel.typing",
+				"channelId":      frame.ChannelID,
+				"senderId":       c.playerID,
+				"senderUsername": c.username,
+				"isTyping":       frame.IsTyping,
+			})
+
+		case "channel.read":
+			if frame.ChannelID <= 0 {
+				continue
+			}
+			lastRead, err := db.MarkChannelRead(c.playerID, frame.ChannelID, frame.UpToMessageID)
+			if err == nil && lastRead > 0 {
+				memberIDs, _ := db.GetChannelMemberIDs(frame.ChannelID)
+				c.hub.broadcastToPlayers(memberIDs, map[string]any{
+					"type":       "channel.read",
+					"channelId":  frame.ChannelID,
+					"readerId":   c.playerID,
+					"lastReadId": lastRead,
+				})
+			}
+
+		case "presence.set":
+			if _, err := db.UpdatePlayerSocialSettings(c.playerID, models.UpdateSocialSettingsRequest{
+				PresenceStatus: frame.PresenceStatus,
+				ActivityStatus: frame.ActivityStatus,
+				CustomStatus:   frame.CustomStatus,
+			}); err == nil {
+				go c.hub.notifyPresenceToPeers(c.playerID)
+			}
 
 		default:
 			c.sendDirectJSON(map[string]any{

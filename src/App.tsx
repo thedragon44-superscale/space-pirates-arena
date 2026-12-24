@@ -35,6 +35,7 @@ import { useShellStore } from './config/shellStore';
 import { useSettingsStore } from './config/settingsStore';
 import { useStoreCartStore } from './config/storeCartStore';
 import { useCommsBadgeStore } from './services/commsService';
+import { useCommsRealtimeStore } from './services/commsSocialService';
 import { clearE2EEMemoryCache } from './services/e2eeClient';
 import {
   clearAuthToken,
@@ -130,6 +131,7 @@ export default function App() {
   const [view, setView] = useState<AppView>('login');
   const [mapBuilderInitialTab, setMapBuilderInitialTab] = useState<MapBuilderTab>('composer');
   const [arenaOpenBrowserOnMount, setArenaOpenBrowserOnMount] = useState<boolean>(false);
+  const [pendingJoinRoomId, setPendingJoinRoomId] = useState<string | null>(null);
   const [arenaOverlay, setArenaOverlay] = useState<ArenaOverlay>(null);
   const [commsDrawerOpen, setCommsDrawerOpen] = useState<boolean>(false);
   const [commsDrawerExpanded, setCommsDrawerExpanded] = useState<boolean>(false);
@@ -196,6 +198,7 @@ export default function App() {
       lastApiBaseUrlRef.current = nextUrl;
       clearAuthToken();
       clearE2EEMemoryCache();
+      useCommsRealtimeStore.getState().disconnect();
       useCommsBadgeStore.getState().reset();
       useStoreCartStore.getState().resetOnLogout();
       invalidateMapsCache();
@@ -210,13 +213,27 @@ export default function App() {
     });
   }, []);
 
-  // Pre-warm shared PostgreSQL unit templates once per signed-in session
+  // Pre-warm shared PostgreSQL unit templates & connect persistent Fleet Comms WS uplink once per session
   const signedInPlayerId = player?.id ?? null;
   useEffect(() => {
     if (signedInPlayerId !== null) {
       void ensureUnitTemplatesLoaded();
+      useCommsRealtimeStore.getState().connect(signedInPlayerId);
+      return () => {
+        useCommsRealtimeStore.getState().disconnect();
+      };
     }
+    useCommsRealtimeStore.getState().disconnect();
+    return undefined;
   }, [signedInPlayerId]);
+
+  // Keep live gaming presence activity synced ('in_match' | 'in_lobby' | '')
+  useEffect(() => {
+    if (signedInPlayerId === null) return;
+    const activity: '' | 'in_lobby' | 'in_match' =
+      hideNavCount > 0 ? 'in_match' : view === 'space-pirates-arena' ? 'in_lobby' : '';
+    useCommsRealtimeStore.getState().setActivityStatus(activity);
+  }, [signedInPlayerId, view, hideNavCount]);
 
   // Resume global menu BGM when an inline track preview (Lobby modal / Admin dash) stops
   useEffect(() => {
@@ -273,6 +290,7 @@ export default function App() {
   const handleLogout = () => {
     clearAuthToken();
     clearE2EEMemoryCache();
+    useCommsRealtimeStore.getState().disconnect();
     useCommsBadgeStore.getState().reset();
     useStoreCartStore.getState().resetOnLogout();
     invalidateMapsCache();
@@ -490,6 +508,17 @@ export default function App() {
     setView('space-pirates-arena');
   };
 
+  const handleJoinArenaRoomFromComms = (roomId: string) => {
+    const clean = roomId.trim();
+    if (!clean) return;
+    setCommsDrawerOpen(false);
+    setCommsDrawerExpanded(false);
+    setArenaOverlay(null);
+    setArenaOpenBrowserOnMount(false);
+    setPendingJoinRoomId(clean);
+    setView('space-pirates-arena');
+  };
+
   const renderActiveView = (): React.ReactNode => {
     if (view === 'main-menu') {
       return (
@@ -539,6 +568,7 @@ export default function App() {
           player={player}
           exitLabel="Main Menu"
           onExit={() => setView('main-menu')}
+          onJoinArenaRoom={handleJoinArenaRoomFromComms}
         />
       );
     }
@@ -624,6 +654,8 @@ export default function App() {
               externalOverlayOpen={Boolean(arenaOverlay)}
               initialOpenRoomBrowser={arenaOpenBrowserOnMount}
               onConsumedInitialRoomBrowser={() => setArenaOpenBrowserOnMount(false)}
+              initialJoinRoomId={pendingJoinRoomId}
+              onConsumedInitialJoinRoom={() => setPendingJoinRoomId(null)}
               onExitToMenu={() => {
                 setArenaOverlay(null);
                 setArenaOpenBrowserOnMount(false);
@@ -807,8 +839,8 @@ export default function App() {
             }`}
           >
             <div className="shrink-0 h-8 px-3 bg-[var(--spa-bg-deck)] border-b border-[var(--spa-border-dim)] flex items-center justify-between gap-2 select-none">
-              <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--spa-emerald)]">
-                Tactical Comms Channel · Live Overlay
+              <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--spa-cyan)]">
+                Fleet Comms · Live Overlay
               </span>
               <div className="flex items-center gap-1">
                 <button
@@ -846,6 +878,7 @@ export default function App() {
                 drawerMode
                 exitLabel="Close Comms"
                 onExit={() => setCommsDrawerOpen(false)}
+                onJoinArenaRoom={handleJoinArenaRoomFromComms}
               />
             </div>
           </aside>

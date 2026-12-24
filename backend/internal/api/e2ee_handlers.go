@@ -177,7 +177,7 @@ func CommsInboxHandler(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(map[string]any{"conversations": conversations})
 }
 
-// CommsUnreadHandler serves GET /api/comms/unread.
+// CommsUnreadHandler serves GET /api/comms/unread (returns total unreadCount + breakdown summary).
 func CommsUnreadHandler(w http.ResponseWriter, r *http.Request) {
 	enableCORSForRequest(w, r)
 	if r.Method == http.MethodOptions {
@@ -192,13 +192,16 @@ func CommsUnreadHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	count, err := db.GetTotalUnreadCommsCount(claims.PlayerID)
+	summary, err := db.GetCommsBadgeSummary(claims.PlayerID)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{"unreadCount": count})
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"unreadCount": summary.TotalUnread,
+		"summary":     summary,
+	})
 }
 
 // CommsUsersHandler serves GET /api/comms/users?q=...
@@ -223,13 +226,18 @@ func CommsUsersHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	for i := range users {
+		users[i].PresenceStatus = globalCommsHub.resolveEffectivePresence(users[i].PlayerID, users[i].PresenceStatus, "")
+	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{"users": users})
 }
 
 // CommsConversationsHandler serves:
-//   - GET  /api/comms/conversations/{peerId}/messages?beforeId=&afterId=&limit=
-//   - POST /api/comms/conversations/{peerId}/read
+//   - GET    /api/comms/conversations/{peerId}/messages?beforeId=&afterId=&limit=
+//   - POST   /api/comms/conversations/{peerId}/read
+//   - PATCH  /api/comms/conversations/{peerId}/messages/{msgId}
+//   - DELETE /api/comms/conversations/{peerId}/messages/{msgId}
 func CommsConversationsHandler(w http.ResponseWriter, r *http.Request) {
 	enableCORSForRequest(w, r)
 	if r.Method == http.MethodOptions {
@@ -242,7 +250,7 @@ func CommsConversationsHandler(w http.ResponseWriter, r *http.Request) {
 
 	rest := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/comms/conversations/"), "/")
 	parts := strings.Split(rest, "/")
-	if len(parts) != 2 {
+	if len(parts) < 2 || len(parts) > 3 {
 		http.NotFound(w, r)
 		return
 	}
@@ -254,6 +262,60 @@ func CommsConversationsHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	action := parts[1]
+	if len(parts) == 3 && action == "messages" {
+		msgID, err := strconv.ParseInt(parts[2], 10, 64)
+		if err != nil || msgID <= 0 {
+			http.Error(w, "Valid messageId required", http.StatusBadRequest)
+			return
+		}
+		switch r.Method {
+		case http.MethodPatch:
+			r.Body = http.MaxBytesReader(w, r.Body, maxE2EEJSONBytes)
+			var req struct {
+				Ciphertext         string `json:"ciphertext"`
+				IV                 string `json:"iv"`
+				SenderKeyVersion   int    `json:"senderKeyVersion"`
+				ReceiverKeyVersion int    `json:"receiverKeyVersion"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				http.Error(w, "Invalid JSON payload", http.StatusBadRequest)
+				return
+			}
+			updated, err := db.EditEncryptedMessageTx(
+				claims.PlayerID, msgID, req.Ciphertext, req.IV, req.SenderKeyVersion, req.ReceiverKeyVersion,
+			)
+			if err != nil {
+				writeSocialError(w, err)
+				return
+			}
+			evt := map[string]any{"type": "message.edited", "message": updated}
+			globalCommsHub.broadcastToPlayers([]int{updated.SenderID, updated.ReceiverID}, evt)
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(updated)
+			return
+
+		case http.MethodDelete:
+			deleted, err := db.DeleteEncryptedMessageTx(claims.PlayerID, msgID)
+			if err != nil {
+				writeSocialError(w, err)
+				return
+			}
+			evt := map[string]any{"type": "message.deleted", "message": deleted}
+			globalCommsHub.broadcastToPlayers([]int{deleted.SenderID, deleted.ReceiverID}, evt)
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(deleted)
+			return
+
+		default:
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+	}
+
+	if len(parts) != 2 {
+		http.NotFound(w, r)
+		return
+	}
 	switch action {
 	case "messages":
 		if r.Method != http.MethodGet {

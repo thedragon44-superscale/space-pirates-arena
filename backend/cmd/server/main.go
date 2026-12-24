@@ -167,7 +167,7 @@ func main() {
 	http.HandleFunc("/api/admin/store/promos", api.AdminStorePromosHandler)
 	http.HandleFunc("/api/admin/store/orders", api.AdminStoreOrdersHandler)
 
-	// --- E2EE DIRECT MESSAGING ROUTES ---
+	// --- FLEET COMMS: E2EE DMs, STANDARD TLS DMs, FRIENDS, PARTIES & GROUPS ---
 
 	http.HandleFunc("/api/e2ee/keys", api.E2EEKeysHandler)
 	http.HandleFunc("/api/e2ee/keys/", api.E2EEKeysSubpathHandler)
@@ -176,6 +176,17 @@ func main() {
 	http.HandleFunc("/api/comms/unread", api.CommsUnreadHandler)
 	http.HandleFunc("/api/comms/users", api.CommsUsersHandler)
 	http.HandleFunc("/api/comms/conversations/", api.CommsConversationsHandler)
+	http.HandleFunc("/api/comms/settings", api.CommsSettingsHandler)
+	http.HandleFunc("/api/comms/friends", api.CommsFriendsHandler)
+	http.HandleFunc("/api/comms/friends/", api.CommsFriendsSubpathHandler)
+	http.HandleFunc("/api/comms/blocks/", api.CommsBlocksSubpathHandler)
+	http.HandleFunc("/api/comms/dm/", api.CommsDirectChannelHandler)
+	http.HandleFunc("/api/comms/party", api.CommsPartyHandler)
+	http.HandleFunc("/api/comms/channels", api.CommsChannelsHandler)
+	http.HandleFunc("/api/comms/channels/", api.CommsChannelsSubpathHandler)
+	http.HandleFunc("/api/comms/invites", api.CommsInvitesHandler)
+	http.HandleFunc("/api/comms/invites/", api.CommsInvitesSubpathHandler)
+	http.HandleFunc("/api/comms/reactions", api.CommsReactionsHandler)
 
 	// --- MASTER UNIT TEMPLATES (Used by SPA Admin Units Editor) ---
 

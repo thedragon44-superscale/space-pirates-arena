@@ -102,6 +102,17 @@ func TestE2EEProtectedRoutesRejectUnauthenticated(t *testing.T) {
 		{http.MethodGet, "/api/comms/unread", CommsUnreadHandler},
 		{http.MethodGet, "/api/comms/users", CommsUsersHandler},
 		{http.MethodGet, "/api/comms/conversations/2/messages", CommsConversationsHandler},
+		{http.MethodGet, "/api/comms/settings", CommsSettingsHandler},
+		{http.MethodGet, "/api/comms/friends", CommsFriendsHandler},
+		{http.MethodPost, "/api/comms/friends/request", CommsFriendsSubpathHandler},
+		{http.MethodPost, "/api/comms/blocks/2", CommsBlocksSubpathHandler},
+		{http.MethodPost, "/api/comms/dm/2", CommsDirectChannelHandler},
+		{http.MethodGet, "/api/comms/party", CommsPartyHandler},
+		{http.MethodGet, "/api/comms/channels", CommsChannelsHandler},
+		{http.MethodGet, "/api/comms/channels/1/messages", CommsChannelsSubpathHandler},
+		{http.MethodGet, "/api/comms/invites", CommsInvitesHandler},
+		{http.MethodPost, "/api/comms/invites/1/respond", CommsInvitesSubpathHandler},
+		{http.MethodPost, "/api/comms/reactions", CommsReactionsHandler},
 	}
 
 	for _, tc := range cases {
@@ -111,5 +122,50 @@ func TestE2EEProtectedRoutesRejectUnauthenticated(t *testing.T) {
 		if rec.Code != http.StatusUnauthorized {
 			t.Errorf("%s %s without token: expected 401, got %d", tc.method, tc.path, rec.Code)
 		}
+	}
+}
+
+func TestCommsHubPresenceAndDeduplicatedFanout(t *testing.T) {
+	hub := newCommsHub()
+
+	if got := hub.resolveEffectivePresence(10, "online", ""); got != "offline" {
+		t.Fatalf("expected offline when disconnected, got %q", got)
+	}
+
+	c1 := &commsClient{hub: hub, playerID: 10, username: "vega", send: make(chan []byte, 4)}
+	c2 := &commsClient{hub: hub, playerID: 10, username: "vega", send: make(chan []byte, 4)}
+	c3 := &commsClient{hub: hub, playerID: 20, username: "nova", send: make(chan []byte, 4)}
+	hub.register(c1)
+	hub.register(c2)
+	hub.register(c3)
+
+	if got := hub.resolveEffectivePresence(10, "online", ""); got != "online" {
+		t.Fatalf("expected online, got %q", got)
+	}
+	if got := hub.resolveEffectivePresence(10, "online", "in_match"); got != "in_match" {
+		t.Fatalf("expected in_match, got %q", got)
+	}
+	if got := hub.resolveEffectivePresence(10, "dnd", "in_match"); got != "dnd" {
+		t.Fatalf("expected dnd to take precedence, got %q", got)
+	}
+	if got := hub.resolveEffectivePresence(10, "invisible", ""); got != "offline" {
+		t.Fatalf("expected invisible to resolve as offline, got %q", got)
+	}
+
+	// Duplicate player IDs in fanout should only deliver once per socket
+	hub.broadcastToPlayers([]int{10, 10, 20, 10}, map[string]any{"type": "channel.message.new", "id": 77})
+	if len(c1.send) != 1 || len(c2.send) != 1 || len(c3.send) != 1 {
+		t.Fatalf("expected exactly 1 frame per socket, got c1=%d c2=%d c3=%d", len(c1.send), len(c2.send), len(c3.send))
+	}
+
+	// Closing 1 of 2 tabs keeps player 10 online
+	hub.unregister(c1)
+	if !hub.isPlayerConnected(10) {
+		t.Fatal("expected player 10 to remain connected while second tab is open")
+	}
+	// Closing last tab drops player 10 offline
+	hub.unregister(c2)
+	if hub.resolveEffectivePresence(10, "online", "") != "offline" {
+		t.Fatal("expected player 10 to transition offline after last tab closes")
 	}
 }

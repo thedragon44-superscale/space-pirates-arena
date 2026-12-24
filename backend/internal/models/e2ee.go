@@ -66,16 +66,20 @@ type E2EEUploadKeyRequest struct {
 
 // E2EEEncryptedMessage mirrors public.e2ee_messages (strictly opaque AES-256-GCM ciphertext).
 type E2EEEncryptedMessage struct {
-	ID                 int64     `json:"id"`
-	ClientMsgID        string    `json:"clientMsgId"`
-	ConversationID     int64     `json:"conversationId"`
-	SenderID           int       `json:"senderId"`
-	ReceiverID         int       `json:"receiverId"`
-	Ciphertext         string    `json:"ciphertext"`
-	IV                 string    `json:"iv"`
-	SenderKeyVersion   int       `json:"senderKeyVersion"`
-	ReceiverKeyVersion int       `json:"receiverKeyVersion"`
-	CreatedAt          time.Time `json:"createdAt"`
+	ID                 int64                    `json:"id"`
+	ClientMsgID        string                   `json:"clientMsgId"`
+	ConversationID     int64                    `json:"conversationId"`
+	SenderID           int                      `json:"senderId"`
+	ReceiverID         int                      `json:"receiverId"`
+	Ciphertext         string                   `json:"ciphertext"`
+	IV                 string                   `json:"iv"`
+	SenderKeyVersion   int                      `json:"senderKeyVersion"`
+	ReceiverKeyVersion int                      `json:"receiverKeyVersion"`
+	ReplyToID          *int64                   `json:"replyToId,omitempty"`
+	EditedAt           *time.Time               `json:"editedAt,omitempty"`
+	DeletedAt          *time.Time               `json:"deletedAt,omitempty"`
+	Reactions          []MessageReactionSummary `json:"reactions,omitempty"`
+	CreatedAt          time.Time                `json:"createdAt"`
 }
 
 // E2EEInboxConversation summarizes one active peer conversation for the Inbox view.
@@ -106,12 +110,16 @@ type E2EEMessagesPageResponse struct {
 	PeerLastReadID int64                  `json:"peerLastReadId"`
 }
 
-// E2EEUserDirectoryEntry represents a searchable active commander for starting a new E2EE DM.
+// E2EEUserDirectoryEntry represents a searchable active commander for starting a DM or friend request.
 type E2EEUserDirectoryEntry struct {
-	PlayerID         int    `json:"playerId"`
-	Username         string `json:"username"`
-	RankTitle        string `json:"rankTitle,omitempty"`
-	RankAbbreviation string `json:"rankAbbreviation,omitempty"`
-	HasE2EEKey       bool   `json:"hasE2eeKey"`
-	ActiveKeyVersion int    `json:"activeKeyVersion,omitempty"`
+	PlayerID           int    `json:"playerId"`
+	Username           string `json:"username"`
+	RankTitle          string `json:"rankTitle,omitempty"`
+	RankAbbreviation   string `json:"rankAbbreviation,omitempty"`
+	HasE2EEKey         bool   `json:"hasE2eeKey"`
+	E2EEOptIn          bool   `json:"e2eeOptIn"`
+	ActiveKeyVersion   int    `json:"activeKeyVersion,omitempty"`
+	RelationshipStatus string `json:"relationshipStatus,omitempty"` // none | friend | pending_in | pending_out | blocked
+	PresenceStatus     string `json:"presenceStatus,omitempty"`
+	CustomStatus       string `json:"customStatus,omitempty"`
 }

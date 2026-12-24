@@ -75,6 +75,8 @@ export interface SpacePiratesArenaViewProps {
   externalOverlayOpen?: boolean;
   initialOpenRoomBrowser?: boolean;
   onConsumedInitialRoomBrowser?: () => void;
+  initialJoinRoomId?: string | null;
+  onConsumedInitialJoinRoom?: () => void;
   onExitToMenu: () => void;
   onOpenBarracks?: () => void;
   onOpenMapBuilder?: () => void;
@@ -101,6 +103,8 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
   externalOverlayOpen = false,
   initialOpenRoomBrowser = false,
   onConsumedInitialRoomBrowser,
+  initialJoinRoomId = null,
+  onConsumedInitialJoinRoom,
   onExitToMenu,
   onOpenBarracks,
   onOpenMapBuilder,
@@ -172,19 +176,27 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
     setError(null);
     setLoadoutsReady(false);
 
-    createSPARoom('pve')
-      .then((room) => {
-        if (!active) return;
-        setRoomId(room.roomId);
-        setMatchMode(room.mode);
-      })
-      .catch((err) => {
-        if (active) {
-          setError(
-            err instanceof Error ? err.message : "Failed to initialize Space Pirate's Arena room"
-          );
-        }
-      });
+    if (initialJoinRoomId && !isRetry) {
+      autoSeatedRoomRef.current = initialJoinRoomId;
+      autoMappedRoomRef.current = initialJoinRoomId;
+      setRoomId(initialJoinRoomId);
+      setMatchMode('pvp');
+      onConsumedInitialJoinRoom?.();
+    } else {
+      createSPARoom('pve')
+        .then((room) => {
+          if (!active) return;
+          setRoomId(room.roomId);
+          setMatchMode(room.mode);
+        })
+        .catch((err) => {
+          if (active) {
+            setError(
+              err instanceof Error ? err.message : "Failed to initialize Space Pirate's Arena room"
+            );
+          }
+        });
+    }
 
     Promise.all([
       fetchSPAConfig(isRetry),
@@ -505,6 +517,13 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
     },
     [isHost, matchMode, roomId, closeRoom, leaveSeat]
   );
+
+  // Allow joining an invited Arena room while SpacePiratesArenaView is already mounted
+  useEffect(() => {
+    if (!initialJoinRoomId || initialJoinRoomId === roomId) return;
+    handleJoinExistingRoom(initialJoinRoomId, 'pvp');
+    onConsumedInitialJoinRoom?.();
+  }, [initialJoinRoomId, roomId, handleJoinExistingRoom, onConsumedInitialJoinRoom]);
 
   const handleCloseRoom = useCallback(async () => {
     const closingId = roomId;
