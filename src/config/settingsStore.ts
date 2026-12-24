@@ -4,6 +4,7 @@ import { persist } from 'zustand/middleware';
 
 export type RendererMode = 'webgl2' | 'canvas2d';
 export type ResolutionScale = '1x' | '1.5x' | 'native';
+export type MatchHudSide = 'right' | 'left';
 export type VideoPreset = 'esports' | 'balanced' | 'ultra' | 'custom';
 export type SelectableVideoPreset = Exclude<VideoPreset, 'custom'>;
 export type SeatColorPalette =
@@ -182,6 +183,8 @@ interface DeveloperSettings {
   musicVolume: number;              // 0.0 .. 1.0 background music volume
   menuBgmTrack: string;             // Local per-client menu BGM ("none", "pit", "boss", or "bundled:<file>.mp3")
   matchDialogueEnabled: boolean;    // Persisted match_dialogue_enabled toggle for live Comms-HUD & voice barks
+  matchHudSide: MatchHudSide;       // Persisted broadcast sidebar dock edge ('right' | 'left')
+  showMatchControlsRibbon: boolean; // Persisted bottom-center dismissible match controls strip
   renderDelay: number;              // Base/fixed interpolation buffer delay (ms); 75ms gives ~25ms jitter headroom at 20Hz combat broadcasts
   adaptiveRenderDelay: boolean;     // Smoothly expand renderDelay up to 250ms during WAN jitter/stalls (false = fixed renderDelay)
   debugCollisions: boolean;         // Toggle bounding box wireframes
@@ -206,6 +209,8 @@ const DEFAULT_SETTINGS = {
   musicVolume: 0.35,
   menuBgmTrack: 'none',
   matchDialogueEnabled: readInitialMatchDialogueEnabled(),
+  matchHudSide: 'right' as MatchHudSide,
+  showMatchControlsRibbon: true,
   renderDelay: 75,
   adaptiveRenderDelay: true,
   debugCollisions: false,

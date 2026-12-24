@@ -325,6 +325,22 @@
   background-color: var(--spa-cyan-dim) !important;
 }
 
+@keyframes spa-cooldown-sweep {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+.spa-cooldown-bar {
+  transform-origin: left center;
+  animation-name: spa-cooldown-sweep;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .spa-snap,
   .spa-btn-deck,
@@ -333,5 +349,8 @@
   }
   .spa-btn-deck:active:not(:disabled) {
     transform: none !important;
+  }
+  .spa-cooldown-bar {
+    animation-duration: 0ms !important;
   }
 }

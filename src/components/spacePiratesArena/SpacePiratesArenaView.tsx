@@ -4,6 +4,7 @@ import { BGM_TRACK_DEFAULT, BGM_TRACK_NONE } from '../../audio/bgmCatalog';
 import { spAudio } from '../../audio/spacePiratesAudio';
 import { getSeatPaletteColors, useSettingsStore } from '../../config/settingsStore';
 import { useHideGlobalNav } from '../../config/shellStore';
+import { useMatchTelemetryStream } from '../../hooks/useMatchTelemetryStream';
 import { useSpacePiratesArenaSocket } from '../../hooks/useSpacePiratesArenaSocket';
 import {
   EliminationReason,
@@ -30,7 +31,6 @@ import { PlayerSession, isDevTesterOrAdminRole } from '../../services/walletServ
 import { SpacePiratesArenaRulesModal } from '../admin/SpacePiratesArenaRulesModal';
 import { MapPickerModal } from '../common/MapPickerModal';
 import {
-  BookOpen,
   Clock,
   Crown,
   LogOut,
@@ -127,6 +127,10 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
   const [activeBattalion, setActiveBattalion] = useState<1 | 2>(1);
   const [selectedSquadRow, setSelectedSquadRow] = useState<number>(0);
   const [recentDeploySlot, setRecentDeploySlot] = useState<number | null>(null);
+  const [deployCooldown, setDeployCooldown] = useState<{ endMs: number; durationMs: number }>({
+    endMs: 0,
+    durationMs: 0,
+  });
   const flagshipInputRef = useRef({
     moveForward: 0,
     moveStrafe: 0,
@@ -164,6 +168,8 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
   const sfxVolume = useSettingsStore((s) => s.sfxVolume);
   const musicVolume = useSettingsStore((s) => s.musicVolume);
   const matchDialogueEnabled = useSettingsStore((s) => s.matchDialogueEnabled);
+  const matchHudSide = useSettingsStore((s) => s.matchHudSide);
+  const showMatchControlsRibbon = useSettingsStore((s) => s.showMatchControlsRibbon);
   const seatColorPalette = useSettingsStore((s) => s.seatColorPalette);
   const seatColors = useMemo(() => getSeatPaletteColors(seatColorPalette), [seatColorPalette]);
   const setSetting = useSettingsStore((s) => s.setSetting);
@@ -557,9 +563,22 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
     }
   }, [leaveSeat, onExitToMenu]);
 
+  const { events: telemetryEvents, pushDeployEcho } = useMatchTelemetryStream({
+    hud,
+    mySeatIndex: mySeat?.seatIndex ?? -1,
+    latestStateRef,
+    config,
+  });
+
   const handleDeploySquadWithAudio = useCallback(
     (compId: number) => {
-      lastDeployMsRef.current = performance.now();
+      const nowMs = performance.now();
+      lastDeployMsRef.current = nowMs;
+      const cooldownTicks = config?.ruleset.deployCooldownTicks ?? 0;
+      if (cooldownTicks > 0) {
+        const durationMs = (cooldownTicks * 1000) / 60;
+        setDeployCooldown({ endMs: nowMs + durationMs, durationMs });
+      }
       spAudio.unlock();
       spAudio.playDeployUnit(4, 1);
       setRecentDeploySlot(compId);
@@ -577,6 +596,7 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
         if (sq && sq.units.length > 0) {
           const cost = computeSPASquadCost(sq, config.units, config.ruleset.squadCostMultiplier);
           if (cost > 0) {
+            pushDeployEcho(sq.name || `Squad ${sq.id}`, cost);
             const prevSync = pendingDeployRef.current;
             pendingDeployRef.current = prevSync
               ? { cost: prevSync.cost + cost, units: prevSync.units + sq.units.length }
@@ -611,7 +631,7 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
       setSelectedSquadRow((compId - 1) % 4);
       deploySquad(compId);
     },
-    [deploySquad, config, activeLoadout, mySeat, hud.phase]
+    [deploySquad, config, activeLoadout, mySeat, hud.phase, pushDeployEcho]
   );
 
   const selectedSquadSlot = activeBattalion === 1 ? selectedSquadRow + 1 : selectedSquadRow + 5;
@@ -849,12 +869,13 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
     };
   }, [manualFlagshipEnabled, flushFlagshipInput]);
 
-  // Reset active battalion, highlighted squad, and stale flagship aim on Lobby / Countdown / Finished / round change
+  // Reset active battalion, highlighted squad, deploy cooldown, and stale flagship aim on Lobby / Countdown / Finished / round change
   useEffect(() => {
     if (hud.phase === MatchPhase.Lobby || hud.phase === MatchPhase.Countdown || hud.phase === MatchPhase.Finished) {
       flagshipInputRef.current.hasAim = false;
       flagshipInputRef.current.aimX = 0;
       flagshipInputRef.current.aimY = 0;
+      setDeployCooldown({ endMs: 0, durationMs: 0 });
       if (hud.phase !== MatchPhase.Finished) {
         setActiveBattalion(1);
         const populated = getPopulatedRowsForBattalion(1);
@@ -888,22 +909,31 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
   const selectedSquadPill = useMemo(() => {
     const sq = activeLoadout?.squads.find((s) => s.id === selectedSquadSlot);
     if (!sq || sq.units.length === 0) {
-      return { name: '', cost: 0, affordable: false };
+      return { name: '', cost: 0, affordable: false, capBlocked: false, locked: false };
     }
     const cost = config
       ? computeSPASquadCost(sq, config.units, config.ruleset.squadCostMultiplier)
       : 0;
     const shipCap = hud.maxActiveUnitsPerSeat || 40;
+    const locked = Boolean(
+      displayMySeat &&
+        hud.phase === MatchPhase.Active &&
+        deployLocksOnFlagshipLoss &&
+        !displayMySeat.flagshipAlive
+    );
+    const capBlocked = Boolean(
+      displayMySeat && displayMySeat.activeUnitCount + sq.units.length > shipCap
+    );
     const affordable = Boolean(
       displayMySeat &&
         !displayMySeat.eliminated &&
         displayMySeat.baseAlive &&
-        !(hud.phase === MatchPhase.Active && deployLocksOnFlagshipLoss && !displayMySeat.flagshipAlive) &&
+        !locked &&
+        !capBlocked &&
         cost > 0 &&
-        displayMySeat.resourceCurrent >= cost &&
-        displayMySeat.activeUnitCount + sq.units.length <= shipCap
+        displayMySeat.resourceCurrent >= cost
     );
-    return { name: sq.name || `Squad ${sq.id}`, cost, affordable };
+    return { name: sq.name || `Squad ${sq.id}`, cost, affordable, capBlocked, locked };
   }, [
     activeLoadout,
     selectedSquadSlot,
@@ -1202,9 +1232,13 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
   const finalTimeStr = `${Math.floor(finalElapsedSec / 60)}:${String(finalElapsedSec % 60).padStart(2, '0')}`;
 
   return (
-    <div className="fixed inset-0 w-screen h-screen bg-slate-950 overflow-hidden select-none flex flex-col">
-      {/* Full-Bleed Playable Arena Canvas (100% unobstructed above the unified bottom bar) */}
-      <div className="relative flex-1 min-h-0 w-full">
+    <div
+      className={`fixed inset-0 w-screen h-screen bg-[#06070a] overflow-hidden select-none flex ${
+        matchHudSide === 'left' ? 'flex-row-reverse' : 'flex-row'
+      }`}
+    >
+      {/* Full-Bleed Playable Arena Canvas (auto-adapts to sidebar width via ResizeObserver) */}
+      <div className="relative flex-1 min-w-0 min-h-0 h-full">
         <div className="absolute inset-0">
           <ArenaViewport
             latestStateRef={latestStateRef}
@@ -1219,6 +1253,8 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
             selectedSquadName={selectedSquadPill.name}
             selectedSquadCost={selectedSquadPill.cost}
             selectedSquadAffordable={selectedSquadPill.affordable}
+            selectedSquadCapBlocked={selectedSquadPill.capBlocked}
+            selectedSquadLocked={selectedSquadPill.locked}
             activeBattalion={activeBattalion}
             deployControlsEnabled={deployControlsEnabled}
             onScrollSquad={handleScrollSquad}
@@ -1518,7 +1554,6 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
         <Dialog
           open={
             matchMenuOpen &&
-            !rulesModalOpen &&
             (hud.phase === MatchPhase.Active || hud.phase === MatchPhase.Countdown)
           }
           onOpenChange={(open) => {
@@ -1629,6 +1664,56 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
                     {Math.round(musicVolume * 100)}%
                   </span>
                 </div>
+
+                {/* Match HUD Dock Side & Controls Ribbon */}
+                <div className="flex items-center justify-between gap-3 pt-2 border-t border-[var(--spa-border-dim)]">
+                  <Label className="text-[var(--spa-text-secondary)] uppercase text-[10px] tracking-wider">
+                    HUD Dock
+                  </Label>
+                  <div className="inline-flex border-2 border-[#2b3040] bg-[#06070a]">
+                    <button
+                      type="button"
+                      onClick={() => setSetting('matchHudSide', 'left')}
+                      className={`px-2.5 py-1 font-mono text-[10px] font-bold uppercase spa-snap cursor-pointer ${
+                        matchHudSide === 'left'
+                          ? 'bg-[#00e5ff] text-[#06070a]'
+                          : 'text-[#9aa3b5] hover:text-[#f4f5f0]'
+                      }`}
+                    >
+                      LEFT
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSetting('matchHudSide', 'right')}
+                      className={`px-2.5 py-1 font-mono text-[10px] font-bold uppercase spa-snap cursor-pointer ${
+                        matchHudSide === 'right'
+                          ? 'bg-[#00e5ff] text-[#06070a]'
+                          : 'text-[#9aa3b5] hover:text-[#f4f5f0]'
+                      }`}
+                    >
+                      RIGHT
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-3">
+                  <Label
+                    htmlFor="spa-pause-controls-ribbon"
+                    className="text-[var(--spa-text-secondary)] uppercase text-[10px] tracking-wider cursor-pointer"
+                  >
+                    Controls Ribbon
+                  </Label>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[10px] uppercase text-[var(--spa-text-muted)]">
+                      {showMatchControlsRibbon ? 'On' : 'Off'}
+                    </span>
+                    <Switch
+                      id="spa-pause-controls-ribbon"
+                      checked={showMatchControlsRibbon}
+                      onCheckedChange={(checked) => setSetting('showMatchControlsRibbon', checked)}
+                    />
+                  </div>
+                </div>
               </TelemetryWell>
 
               <div className="flex flex-col gap-2">
@@ -1673,33 +1758,21 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
                   </ChamferButton>
                 )}
 
-                <div className="grid grid-cols-2 gap-2">
+                {onOpenSettings && (
                   <ChamferButton
                     type="button"
                     variant="ghost"
                     size="sm"
-                    onClick={() => setRulesModalOpen(true)}
+                    onClick={() => {
+                      setMatchMenuOpen(false);
+                      onOpenSettings();
+                    }}
                     className="w-full bg-[var(--spa-border-dim)]"
                   >
-                    <BookOpen className="size-3.5 text-[var(--spa-cyan)]" />
-                    <span>Field Manual</span>
+                    <SlidersHorizontal className="size-3.5 text-[var(--spa-amber-hot)]" />
+                    <span>Engine Settings</span>
                   </ChamferButton>
-                  {onOpenSettings && (
-                    <ChamferButton
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => {
-                        setMatchMenuOpen(false);
-                        onOpenSettings();
-                      }}
-                      className="w-full bg-[var(--spa-border-dim)]"
-                    >
-                      <SlidersHorizontal className="size-3.5 text-[var(--spa-amber-hot)]" />
-                      <span>Engine</span>
-                    </ChamferButton>
-                  )}
-                </div>
+                )}
 
                 {!confirmExitMenu ? (
                   <ChamferButton
@@ -1781,53 +1854,50 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
       </div>
 
       {/* Dedicated Match Hotkeys Controller (auto-unmounts when returning to ArenaLobbyView) */}
-      {(() => {
-        return (
-          <>
-            <ArenaHotkeys
-              status={status}
-              hud={displayHud}
-              mySeat={displayMySeat}
-              latestStateRef={latestStateRef}
-              pendingDeployRef={pendingDeployRef}
-              lastDeployMsRef={lastDeployMsRef}
-              config={config}
-              activeLoadout={activeLoadout}
-              activeBattalion={activeBattalion}
-              onToggleBattalion={handleToggleBattalion}
-              isPaused={matchMenuOpen}
-              isModalOpen={rulesModalOpen || mapPickerOpen || bgmPickerOpen || externalOverlayOpen}
-              isLobbyOpen={false}
-              manualFlagshipEnabled={manualFlagshipEnabled}
-              onFlagshipMoveChange={handleFlagshipMoveChange}
-              onDeploySquad={handleDeploySquadWithAudio}
-              onToggleMenu={handleToggleMatchMenu}
-              escapeManagedByDialog
-            />
+      <ArenaHotkeys
+        status={status}
+        hud={displayHud}
+        mySeat={displayMySeat}
+        latestStateRef={latestStateRef}
+        pendingDeployRef={pendingDeployRef}
+        lastDeployMsRef={lastDeployMsRef}
+        config={config}
+        activeLoadout={activeLoadout}
+        activeBattalion={activeBattalion}
+        onToggleBattalion={handleToggleBattalion}
+        isPaused={matchMenuOpen}
+        isModalOpen={mapPickerOpen || bgmPickerOpen || externalOverlayOpen}
+        isLobbyOpen={false}
+        manualFlagshipEnabled={manualFlagshipEnabled}
+        onFlagshipMoveChange={handleFlagshipMoveChange}
+        onDeploySquad={handleDeploySquadWithAudio}
+        onToggleMenu={handleToggleMatchMenu}
+        escapeManagedByDialog
+      />
 
-            {/* Unified Bottom Strip: Command Card (Left) | Active Seat Cards (Center) | Utility Cluster (Right) */}
-            <ArenaBottomBar
-              status={status}
-              hud={displayHud}
-              myPlayerId={player.id}
-              mySeat={displayMySeat}
-              config={config}
-              activeLoadout={activeLoadout}
-              activeBattalion={activeBattalion}
-              selectedSquadSlot={selectedSquadSlot}
-              onToggleBattalion={handleToggleBattalion}
-              onDeploySquad={handleDeploySquadWithAudio}
-              recentDeploySlot={recentDeploySlot}
-              onOpenRules={() => setRulesModalOpen(true)}
-              canAccessDiagnostics={isDevTesterOrAdminRole(player.role)}
-              onOpenMenu={() => {
-                setConfirmExitMenu(false);
-                setMatchMenuOpen(true);
-              }}
-            />
-          </>
-        );
-      })()}
+      {/* Docked Toonami Broadcast Sidebar (Left or Right via matchHudSide) */}
+      <ArenaBottomBar
+        status={status}
+        hud={displayHud}
+        myPlayerId={player.id}
+        mySeat={displayMySeat}
+        config={config}
+        activeLoadout={activeLoadout}
+        activeBattalion={activeBattalion}
+        selectedSquadSlot={selectedSquadSlot}
+        onToggleBattalion={handleToggleBattalion}
+        onDeploySquad={handleDeploySquadWithAudio}
+        recentDeploySlot={recentDeploySlot}
+        dockSide={matchHudSide}
+        telemetryEvents={telemetryEvents}
+        deployCooldownEndMs={deployCooldown.endMs}
+        deployCooldownDurationMs={deployCooldown.durationMs}
+        canAccessDiagnostics={isDevTesterOrAdminRole(player.role)}
+        onOpenMenu={() => {
+          setConfirmExitMenu(false);
+          setMatchMenuOpen(true);
+        }}
+      />
 
       {/* Host Map Picker during Finished screen */}
       {mapPickerOpen && (
@@ -1847,13 +1917,6 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
           }}
         />
       )}
-
-      <SpacePiratesArenaRulesModal
-        open={rulesModalOpen}
-        onClose={() => setRulesModalOpen(false)}
-        config={rulesPreviewConfig}
-        activeMode={activeGameMode}
-      />
     </div>
   );
 };

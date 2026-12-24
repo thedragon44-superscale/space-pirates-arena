@@ -107,6 +107,10 @@ export interface ArenaViewportProps {
   selectedSquadCost?: number;
   /** Whether the currently highlighted squad can be deployed right now */
   selectedSquadAffordable?: boolean;
+  /** True when active ship count + squad size exceeds seat unit cap */
+  selectedSquadCapBlocked?: boolean;
+  /** True when deploy is locked due to flagship loss */
+  selectedSquadLocked?: boolean;
   /** Currently active battalion (1 = squad-colored border, 2 = black outline on pill) */
   activeBattalion?: 1 | 2;
   /** True when mouse-wheel squad highlight, middle-click battalion toggle, and right-click deploy are active */
@@ -177,6 +181,8 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = React.memo(({
   selectedSquadName = '',
   selectedSquadCost = 0,
   selectedSquadAffordable = false,
+  selectedSquadCapBlocked = false,
+  selectedSquadLocked = false,
   activeBattalion = 1,
   deployControlsEnabled = false,
   onScrollSquad,
@@ -218,6 +224,8 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = React.memo(({
   const lastSnapTimeRef = useRef<number>(0);
   const rendererMode = useSettingsStore((s) => s.rendererMode);
   const resolutionScale = useSettingsStore((s) => s.resolutionScale);
+  const showMatchControlsRibbon = useSettingsStore((s) => s.showMatchControlsRibbon);
+  const setSetting = useSettingsStore((s) => s.setSetting);
 
   const colorByResourceEnum = useMemo(() => {
     const map: Record<number, string> = {
@@ -1028,6 +1036,8 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = React.memo(({
     selectedSquadName,
     selectedSquadCost,
     selectedSquadAffordable,
+    selectedSquadCapBlocked,
+    selectedSquadLocked,
     activeBattalion,
   ]);
 
@@ -1164,35 +1174,35 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = React.memo(({
         className="block w-full h-full"
       />
 
-      {/* GPU-composited Squad-Name Reticle Pill (tracks aim dot with zero React re-renders) */}
+      {/* GPU-composited Toonami Squad Reticle Pill (tracks aim dot with zero React re-renders) */}
       {showReticlePill && (
         <div
           ref={pillRef}
           aria-hidden="true"
-          className="pointer-events-none absolute top-0 left-0 z-10 opacity-0 inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 leading-none whitespace-nowrap will-change-transform"
+          className="pointer-events-none absolute top-0 left-0 z-10 opacity-0 inline-flex items-center gap-1.5 rounded-none px-2 py-0.5 leading-none whitespace-nowrap will-change-transform"
           style={{
-            backgroundColor: selectedSquadAffordable
-              ? 'rgba(5, 9, 18, 0.88)'
-              : 'rgba(5, 8, 15, 0.72)',
-            border:
+            backgroundColor: selectedSquadAffordable ? '#06070a' : '#08090e',
+            borderWidth: 2,
+            borderStyle: 'solid',
+            borderColor:
               activeBattalion === 2
-                ? '2px solid #000000'
-                : `1.5px solid ${selectedSquadAffordable ? squadHex : `${squadHex}88`}`,
+                ? '#06070a'
+                : selectedSquadAffordable
+                ? squadHex
+                : '#2b3040',
             boxShadow:
               activeBattalion === 2
-                ? `0 0 0 1px rgba(255, 255, 255, 0.55), inset 0 0 0 1.5px ${
-                    selectedSquadAffordable ? squadHex : `${squadHex}88`
-                  }, 0 2px 8px rgba(0, 0, 0, 0.75)`
-                : `0 0 8px ${squadHex}44, 0 2px 6px rgba(0, 0, 0, 0.65)`,
+                ? `inset 0 0 0 1px ${selectedSquadAffordable ? squadHex : '#2b3040'}, 2px 2px 0px #000000`
+                : '2px 2px 0px #000000',
           }}
         >
           <span
-            className="size-1.5 rounded-full shrink-0"
-            style={{ backgroundColor: squadHex, opacity: selectedSquadAffordable ? 1 : 0.55 }}
+            className="size-2 rounded-none shrink-0"
+            style={{ backgroundColor: squadHex, opacity: selectedSquadAffordable ? 1 : 0.5 }}
           />
           <span
-            className={`font-display text-[10px] font-bold uppercase tracking-wide max-w-[132px] truncate ${
-              selectedSquadAffordable ? 'text-white' : 'text-[var(--spa-text-secondary)]'
+            className={`font-mono text-[10px] font-bold uppercase tracking-wide max-w-[132px] truncate ${
+              selectedSquadAffordable ? 'text-[#f4f5f0]' : 'text-[#9aa3b5]'
             }`}
           >
             {selectedSquadName}
@@ -1200,14 +1210,47 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = React.memo(({
           {selectedSquadCost > 0 && (
             <span
               className={`font-mono text-[10px] font-bold spa-tabular shrink-0 ${
-                selectedSquadAffordable
-                  ? 'text-[var(--spa-amber-hot)]'
-                  : 'text-[var(--spa-text-muted)]'
+                selectedSquadAffordable ? 'text-[#ffb000]' : 'text-[#5c6475]'
               }`}
             >
               ${selectedSquadCost}
             </span>
           )}
+          {selectedSquadLocked ? (
+            <span className="px-1 py-0.5 bg-[#ff3b5c] text-[#06070a] font-mono text-[8px] font-extrabold leading-none shrink-0">
+              [LOCK]
+            </span>
+          ) : selectedSquadCapBlocked ? (
+            <span className="px-1 py-0.5 bg-[#ffb000] text-[#06070a] font-mono text-[8px] font-extrabold leading-none shrink-0">
+              [CAP]
+            </span>
+          ) : null}
+        </div>
+      )}
+
+      {/* Dismissible Bottom-Center Controls Ribbon */}
+      {showMatchControlsRibbon && deployControlsEnabled && (
+        <div className="pointer-events-none absolute bottom-2.5 inset-x-0 z-10 flex justify-center px-3">
+          <div className="inline-flex items-center gap-2 bg-[#0c0e14] border-2 border-[#2b3040] px-2.5 py-1 shadow-[3px_3px_0px_#000000] font-mono text-[10px] text-[#9aa3b5] uppercase tracking-wide">
+            <span className="truncate">
+              <strong className="text-[#00e5ff]">[WASD]</strong> PILOT ·{' '}
+              <strong className="text-[#00e5ff]">[LMB]</strong> FIRE ·{' '}
+              <strong className="text-[#00e5ff]">[SCROLL]</strong> SQUAD ·{' '}
+              <strong className="text-[#00e5ff]">[RMB]</strong> DEPLOY ·{' '}
+              <strong className="text-[#00e5ff]">[SHIFT]</strong> BAT I/II
+            </span>
+            <button
+              type="button"
+              aria-label="Dismiss Controls Ribbon"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                setSetting('showMatchControlsRibbon', false);
+              }}
+              className="pointer-events-auto ml-1 px-1 py-0.5 border border-[#2b3040] bg-[#08090e] text-[#f4f5f0] hover:border-[#00e5ff] hover:text-[#00e5ff] leading-none spa-snap cursor-pointer shrink-0"
+            >
+              ×
+            </button>
+          </div>
         </div>
       )}
     </div>

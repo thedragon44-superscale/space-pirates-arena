@@ -46,7 +46,6 @@ import {
   computeSPASquadCost,
 } from '../../services/spaService';
 import { cn } from '@/lib/utils';
-import { Badge } from '@/components/ui/badge';
 import {
   Dialog,
   DialogContent,
@@ -60,6 +59,7 @@ import {
   ChamferButton,
   TacticalFrame,
   TelemetryWell,
+  getUnitDisplayRotationDeg,
 } from '@/components/ui/tactical';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import {
@@ -336,6 +336,57 @@ interface PickerTarget {
   replaceSlotIdx: number | null;
 }
 
+const FORMATION_DOT_COORDS: Record<SPASquadFormation, readonly [number, number][]> = {
+  wedge: [[14, 3], [9, 7], [19, 7], [4, 12], [24, 12]],
+  line: [[4, 8], [9, 8], [14, 8], [19, 8], [24, 8]],
+  flank: [[4, 4], [4, 12], [14, 8], [24, 4], [24, 12]],
+  guard: [[14, 8], [8, 4], [20, 4], [8, 12], [20, 12]],
+  column: [[14, 2], [14, 5], [14, 8], [14, 11], [14, 14]],
+  diamond: [[14, 3], [8, 8], [20, 8], [14, 13], [14, 8]],
+  echelon_left: [[23, 3], [19, 5.5], [14, 8], [9, 10.5], [5, 13]],
+  echelon_right: [[5, 3], [9, 5.5], [14, 8], [19, 10.5], [23, 13]],
+  phalanx: [[7, 5], [14, 5], [21, 5], [10, 11], [18, 11]],
+  crescent: [[5, 11], [9, 6], [14, 4], [19, 6], [23, 11]],
+};
+
+function resolveFormationOption(
+  summary: string | undefined,
+  fallback: SPASquadFormation | undefined
+): TacticalOption<SPASquadFormation> {
+  const norm = (summary || '').toLowerCase().replace(/[^a-z0-9]+/g, '_');
+  const bySummary = FORMATION_OPTIONS.find(
+    (o) => norm.includes(o.value) || norm.includes(o.label.toLowerCase().replace(/\s+/g, '_'))
+  );
+  if (bySummary) return bySummary;
+  return FORMATION_OPTIONS.find((o) => o.value === fallback) ?? FORMATION_OPTIONS[0];
+}
+
+function resolveDoctrineOption(
+  summaries: string[],
+  fallback: SPASquadDoctrine | undefined
+): TacticalOption<SPASquadDoctrine> {
+  for (const s of summaries) {
+    const norm = s.toLowerCase().replace(/[^a-z0-9]+/g, '_');
+    const match = DOCTRINE_OPTIONS.find(
+      (o) => norm.includes(o.value) || norm.includes(o.label.toLowerCase().replace(/\s+/g, '_'))
+    );
+    if (match) return match;
+  }
+  return DOCTRINE_OPTIONS.find((o) => o.value === fallback) ?? DOCTRINE_OPTIONS[0];
+}
+
+const BLUEPRINT_GRID_STYLE: React.CSSProperties = {
+  backgroundColor: 'rgba(6, 13, 26, 0.94)',
+  backgroundImage:
+    'linear-gradient(to right, rgba(34,211,238,0.11) 1px, transparent 1px), linear-gradient(to bottom, rgba(34,211,238,0.11) 1px, transparent 1px)',
+  backgroundSize: '10px 10px',
+};
+
+const HANGAR_SCRIM_STYLE: React.CSSProperties = {
+  backgroundImage:
+    'linear-gradient(180deg, rgba(5,8,15,0.68) 0%, rgba(5,8,15,0.82) 55%, rgba(5,8,15,0.90) 100%), repeating-linear-gradient(0deg, rgba(255,255,255,0.028) 0px, rgba(255,255,255,0.028) 1px, transparent 1px, transparent 3px)',
+};
+
 export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
   units,
   resources: _resources,
@@ -358,9 +409,13 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
 }) => {
   const [activeBattalion, setActiveBattalion] = useState<1 | 2>(1);
   const [pickerTarget, setPickerTarget] = useState<PickerTarget | null>(null);
+  const [dragState, setDragState] = useState<{ squadId: number; fromIdx: number } | null>(null);
+  const [dragOverSlot, setDragOverSlot] = useState<{ squadId: number; slotIdx: number } | null>(null);
 
   useEffect(() => {
     setPickerTarget(null);
+    setDragState(null);
+    setDragOverSlot(null);
   }, [resetKey]);
 
   const deployableUnits = useMemo<SPAUnitConfig[]>(() => {
@@ -369,6 +424,21 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
       .filter((u) => u.isEnabled && !u.isBase)
       .sort((a, b) => a.weightClass - b.weightClass || a.resourceCost - b.resourceCost);
   }, [deployableUnitsProp, units]);
+
+  const unitStatMax = useMemo(() => {
+    let maxShield = 1;
+    let maxHull = 1;
+    let maxDps = 1;
+    let maxCargo = 1;
+    for (const u of deployableUnits) {
+      if (u.shieldBase > maxShield) maxShield = u.shieldBase;
+      if (u.hullBase > maxHull) maxHull = u.hullBase;
+      const d = computeUnitDps(u);
+      if (d > maxDps) maxDps = d;
+      if (u.cargoCapacity > maxCargo) maxCargo = u.cargoCapacity;
+    }
+    return { maxShield, maxHull, maxDps, maxCargo };
+  }, [deployableUnits]);
 
   const compatiblePickerUnits = deployableUnits;
 
@@ -386,6 +456,27 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
     }
     return { b1, b2 };
   }, [squadsById]);
+
+  const battalionTelemetry = useMemo(() => {
+    const bySquad: Record<number, { ehp: number; dps: number }> = {};
+    let maxEhp = 1;
+    let maxDps = 1;
+    for (const sqId of visibleSquadIds) {
+      const sqUnits = squadsById[sqId]?.units || [];
+      let ehp = 0;
+      let dps = 0;
+      for (const cls of sqUnits) {
+        const cfg = units[cls];
+        if (!cfg) continue;
+        ehp += Math.max(0, cfg.shieldBase) + Math.max(0, cfg.hullBase);
+        dps += computeUnitDps(cfg);
+      }
+      bySquad[sqId] = { ehp: Math.round(ehp), dps: Math.round(dps) };
+      if (ehp > maxEhp) maxEhp = ehp;
+      if (dps > maxDps) maxDps = dps;
+    }
+    return { bySquad, maxEhp, maxDps };
+  }, [visibleSquadIds, squadsById, units]);
 
   const handleUpdateSquadMeta = (
     squadId: number,
@@ -476,6 +567,54 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
     }));
   };
 
+  const handleDropSwapSlot = (squadId: number, fromIdx: number, toIdx: number) => {
+    if (readOnly || !onUpdateSquad || fromIdx === toIdx) return;
+    onUpdateSquad(squadId, (sq) => {
+      const len = sq.units.length;
+      if (fromIdx < 0 || fromIdx >= len) return sq;
+      const clampedTo = Math.max(0, Math.min(toIdx, len - 1));
+      if (fromIdx === clampedTo) return sq;
+
+      const nextUnits = [...sq.units];
+      const normPilots = Array.from({ length: len }, (_, i) => sq.pilotIds?.[i] ?? 0);
+
+      if (toIdx >= len) {
+        const [movedUnit] = nextUnits.splice(fromIdx, 1);
+        const [movedPilot] = normPilots.splice(fromIdx, 1);
+        nextUnits.push(movedUnit);
+        normPilots.push(movedPilot);
+        let nextLeader = sq.leaderSlot;
+        if (sq.leaderSlot === fromIdx) {
+          nextLeader = len - 1;
+        } else if (sq.leaderSlot > fromIdx) {
+          nextLeader = sq.leaderSlot - 1;
+        }
+        return {
+          ...sq,
+          units: nextUnits,
+          pilotIds: normPilots,
+          leaderSlot: Math.max(0, Math.min(nextLeader, len - 1)),
+        };
+      }
+
+      [nextUnits[fromIdx], nextUnits[clampedTo]] = [nextUnits[clampedTo], nextUnits[fromIdx]];
+      [normPilots[fromIdx], normPilots[clampedTo]] = [normPilots[clampedTo], normPilots[fromIdx]];
+      let nextLeader = sq.leaderSlot;
+      if (sq.leaderSlot === fromIdx) {
+        nextLeader = clampedTo;
+      } else if (sq.leaderSlot === clampedTo) {
+        nextLeader = fromIdx;
+      }
+
+      return {
+        ...sq,
+        units: nextUnits,
+        pilotIds: normPilots,
+        leaderSlot: Math.max(0, Math.min(nextLeader, len - 1)),
+      };
+    });
+  };
+
   const pickerSquadUnits = pickerTarget ? squadsById[pickerTarget.squadId]?.units || [] : [];
   const replacingUnitClass =
     pickerTarget && pickerTarget.replaceSlotIdx !== null
@@ -488,10 +627,26 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
       chamfer="md"
       accent="amber"
       className={cn('font-mono select-none', className)}
-      contentClassName="relative p-2.5 gap-1.5"
+      contentClassName="relative overflow-hidden p-2.5 gap-1.5"
     >
-      {/* Compact Header & Inline Battalion Toggle (I / II) */}
-      <div className="flex flex-wrap justify-between items-center gap-2 border-b border-[var(--spa-border-dim)] pb-1.5">
+      {/* z-0: Static Hangar Bay Backdrop */}
+      <img
+        src="/assets/ui/hangar_bay_backdrop.webp"
+        alt=""
+        aria-hidden="true"
+        draggable={false}
+        className="pointer-events-none absolute inset-0 z-0 w-full h-full object-cover object-center opacity-35"
+      />
+
+      {/* z-[1]: Smoked Dark Tactical Scrim + 3px Horizontal Scanlines */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 z-[1]"
+        style={HANGAR_SCRIM_STYLE}
+      />
+
+      {/* Compact Header & Strict I / II Battalion Toggle */}
+      <div className="relative z-10 flex flex-wrap justify-between items-center gap-2 border-b border-[var(--spa-border-dim)] pb-1.5">
         <div className="flex items-center gap-2">
           <div className="size-6 spa-surface-well spa-chamfer-sm flex items-center justify-center text-[var(--spa-amber-hot)] shrink-0">
             <Anchor className="size-3.5" />
@@ -500,7 +655,7 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
             {title}
           </h2>
 
-          {/* Compact Inline Battalion Toggle (I / II) — uniform 1px border, ring cue for II */}
+          {/* Strict I / II Inline Battalion Toggle — uniform 1px border, ring cue for II */}
           <ToggleGroup
             multiple={false}
             spacing={1}
@@ -510,6 +665,8 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
               const val = nextValues[0];
               if (val === '1' || val === '2') {
                 setActiveBattalion(Number(val) as 1 | 2);
+                setDragState(null);
+                setDragOverSlot(null);
               }
             }}
             aria-label="Active Battalion"
@@ -581,11 +738,10 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
         </TelemetryWell>
       )}
 
-      {/* Squad Docking Bays (Active Battalion: 4 Squads × 5 Pilot/Hull Bays) */}
-      {/* Uniform 1px border across both battalions; Battalion II uses ring so dimensions stay locked */}
+      {/* Squad Docking Bays (Active Battalion: 4 Squads × 5 Sync-Pair Bays + Telemetry Spine) */}
       <div
         className={cn(
-          'flex flex-col gap-1.5 p-1.5 spa-surface-well border spa-snap',
+          'relative z-10 flex flex-col gap-1.5 p-1.5 bg-[rgba(6,10,18,0.66)] border spa-snap',
           activeBattalion === 2
             ? 'border-black ring-2 ring-black/90 outline outline-1 outline-[rgba(0,229,255,0.28)]'
             : 'border-[var(--spa-border-dim)]'
@@ -608,13 +764,13 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
             });
             const footerExtras = renderSquadFooter?.({ squadId: sqId, isFirstVisible });
 
-            // While the pilot catalog is still loading, hold exact Pilot-First bay geometry
+            // Loading skeleton matching exact Sync-Pair + Telemetry Spine geometry
             if (!pilotDock || !pilotLookups) {
               return (
                 <div
                   key={sqId}
                   className={cn(
-                    'relative spa-surface-telemetry-fill pl-2.5 pr-2 py-1.5 border flex flex-col gap-1.5',
+                    'relative bg-[rgba(9,14,26,0.78)] pl-2.5 pr-2 py-1.5 border flex flex-col gap-1.5',
                     sqStyle.hasBlackBorder
                       ? 'border-black ring-1 ring-white/15'
                       : 'border-[var(--spa-border-dim)]'
@@ -628,7 +784,7 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
                   <div className="flex items-center justify-between gap-2 min-w-0">
                     <div className="flex items-center gap-1.5 min-w-0">
                       <span
-                        className={`size-4.5 inline-flex items-center justify-center spa-tabular text-[10px] font-black leading-none shrink-0 border ${chipTextClass} ${
+                        className={`size-4 inline-flex items-center justify-center spa-tabular text-[9px] font-black leading-none shrink-0 border ${chipTextClass} ${
                           sqStyle.hasBlackBorder
                             ? 'border-black ring-1 ring-white/35'
                             : 'border-transparent'
@@ -637,30 +793,29 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
                       >
                         {sqId}
                       </span>
-                      <span className="h-5 px-1 inline-flex items-center text-[11px] font-bold text-[var(--spa-text-primary)] truncate">
+                      <span className="h-5 px-1 inline-flex items-center text-[11px] font-sans font-semibold text-[var(--spa-text-primary)] truncate">
                         {sq?.name ?? `Squad ${sqId}`}
                       </span>
                     </div>
-                    <span className="text-[10px] font-mono text-[var(--spa-text-muted)] animate-pulse">
+                    <span className="text-[10px] font-mono text-[var(--spa-text-muted)]">
                       Syncing pilots...
                     </span>
                   </div>
 
-                  <div className="flex flex-col sm:flex-row items-stretch sm:items-start gap-2.5">
-                    <div className="flex items-start gap-1.5 shrink-0 overflow-x-auto pb-0.5 sm:pb-0">
+                  <div className="flex flex-col sm:flex-row items-stretch gap-2">
+                    <div className="flex-1 min-w-0 grid grid-cols-5 gap-1.5">
                       {FORMATION_SLOTS.map((slotIdx) => (
                         <div
                           key={slotIdx}
-                          className="flex flex-col gap-1 w-[64px] sm:w-[68px] shrink-0 animate-pulse"
-                        >
-                          <div className="w-full aspect-[2/3] rounded border border-slate-800/90 bg-slate-950/75" />
-                          <div className="h-[22px] w-full rounded-full border border-slate-800/80 bg-slate-900/70" />
-                        </div>
+                          className="h-[124px] sm:h-[130px] rounded border border-slate-800/80 bg-slate-950/65"
+                        />
                       ))}
                     </div>
-                    <div className="flex-1 min-w-0 flex flex-col gap-1.5 py-1 animate-pulse">
-                      <div className="h-4 w-28 rounded bg-slate-900/75 border border-slate-800/70" />
-                      <div className="h-4 w-24 rounded bg-slate-900/60 border border-slate-800/60" />
+                    <div className="w-full sm:w-[96px] shrink-0 flex flex-col justify-between gap-1.5 py-0.5">
+                      <div className="h-2 w-full rounded bg-slate-900/75" />
+                      <div className="h-6 w-full rounded bg-slate-900/65" />
+                      <div className="h-6 w-full rounded bg-slate-900/60" />
+                      <div className="h-10 w-full rounded bg-slate-900/55" />
                     </div>
                   </div>
                 </div>
@@ -668,12 +823,15 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
             }
 
             // =================================================================
-            // CANONICAL PILOT-FIRST SQUAD CARD
+            // CANONICAL CCG SYNC-PAIR SQUAD CARD
             // =================================================================
             {
               const bIdx = sqId <= 4 ? 1 : 2;
               const qSlot = sqId <= 4 ? sqId : sqId - 4;
               const sqPilotSlots: PlayerFleetPilotSlot[] = [];
+              let activeLeaderShipIndex: number | null = null;
+              let activeLeaderRankOrder = -Infinity;
+
               squadUnits.forEach((cls, sIdx) => {
                 const pid = sq?.pilotIds?.[sIdx] ?? 0;
                 if (pid > 0) {
@@ -684,6 +842,12 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
                     unitClass: cls,
                     pilotId: pid,
                   });
+                  const p = pilotLookups.pilotsById.get(pid);
+                  const r = p ? pilotLookups.ranksBySlug.get(p.rankSlug) : undefined;
+                  if (r && r.rankOrder > activeLeaderRankOrder) {
+                    activeLeaderRankOrder = r.rankOrder;
+                    activeLeaderShipIndex = sIdx;
+                  }
                 }
               });
 
@@ -698,13 +862,33 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
               const behaviorLayers = synergy.layers.filter(
                 (l) => l.layer !== 'base_loop' && l.summary && l.summary !== 'none'
               );
+              const formationLayer = synergy.layers.find((l) => l.layer === 'formation');
+              const formationOpt = resolveFormationOption(formationLayer?.summary, sq?.formation);
+              const doctrineOpt = resolveDoctrineOption(
+                behaviorLayers
+                  .filter((l) => l.layer !== 'formation')
+                  .map((l) => l.summary),
+                sq?.doctrine
+              );
+              const formationDots = FORMATION_DOT_COORDS[formationOpt.value];
+              const sqTelemetry = battalionTelemetry.bySquad[sqId] ?? { ehp: 0, dps: 0 };
+              const ehpPct = Math.min(
+                100,
+                Math.round((sqTelemetry.ehp / battalionTelemetry.maxEhp) * 100)
+              );
+              const dpsPct = Math.min(
+                100,
+                Math.round((sqTelemetry.dps / battalionTelemetry.maxDps) * 100)
+              );
+              const auxTotalCount = synergy.auxSummaries.reduce((acc, ax) => acc + ax.count, 0);
+
               const thumbClip =
                 'polygon(6px 0, calc(100% - 6px) 0, 100% 6px, 100% calc(100% - 6px), calc(100% - 6px) 100%, 6px 100%, 0 calc(100% - 6px), 0 6px)';
 
               return (
                 <div
                   key={sqId}
-                  className={`group/squad relative spa-surface-telemetry-fill pl-2.5 pr-2 py-1.5 border flex flex-col gap-1.5 spa-snap ${
+                  className={`group/squad relative bg-[rgba(9,14,26,0.78)] pl-2.5 pr-2 py-1.5 border flex flex-col gap-1.5 spa-snap ${
                     sqStyle.hasBlackBorder
                       ? 'border-black ring-1 ring-white/15'
                       : 'border-[var(--spa-border-dim)]'
@@ -716,12 +900,12 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
                     style={{ backgroundColor: sqStyle.hex }}
                   />
 
-                  {/* Compact Single-Line Header Strip */}
+                  {/* Minimal Single-Line Squad Header Strip */}
                   <div className="flex flex-wrap items-center justify-between gap-1.5 min-h-5">
                     <div
                       data-config-field={bindings?.name?.fieldId}
                       className={cn(
-                        'flex flex-wrap items-center gap-1.5 min-w-0 spa-snap',
+                        'flex items-center gap-1.5 min-w-0 spa-snap',
                         bindings?.name?.highlightClass
                       )}
                     >
@@ -737,7 +921,7 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
                       </span>
 
                       {readOnly ? (
-                        <span className="h-5 px-1 inline-flex items-center text-[11px] font-sans font-semibold text-[var(--spa-text-primary)] truncate max-w-[130px]">
+                        <span className="h-5 px-1 inline-flex items-center text-[11px] font-sans font-semibold text-[var(--spa-text-primary)] truncate max-w-[160px]">
                           {sq?.name || `Squad ${sqId}`}
                         </span>
                       ) : (
@@ -747,58 +931,8 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
                           value={sq?.name ?? `Squad ${sqId}`}
                           onChange={(e) => handleUpdateSquadMeta(sqId, { name: e.target.value })}
                           aria-label={`Squad ${sqId} Label`}
-                          className="h-5 px-1 py-0 bg-transparent border-transparent hover:bg-[var(--spa-surface-well)] hover:border-[var(--spa-border-dim)] focus-visible:bg-[var(--spa-surface-well)] focus-visible:border-[var(--spa-cyan)] text-[11px] font-sans font-semibold text-[var(--spa-text-primary)] w-28 sm:w-32 spa-snap"
+                          className="h-5 px-1 py-0 bg-transparent border-transparent hover:bg-[var(--spa-surface-well)] hover:border-[var(--spa-border-dim)] focus-visible:bg-[var(--spa-surface-well)] focus-visible:border-[var(--spa-cyan)] text-[11px] font-sans font-semibold text-[var(--spa-text-primary)] w-32 sm:w-40 spa-snap"
                         />
-                      )}
-
-                      {squadUnits.length > 0 &&
-                        (synergy.leaderName ? (
-                          <span className="inline-flex items-center gap-1 px-1.5 h-4 rounded bg-amber-950/50 border border-amber-500/35 text-[9.5px] font-sans text-amber-100">
-                            <RankSymbolIcon
-                              symbolKey={synergy.leaderSymbolKey}
-                              rankSlug={synergy.leaderRankSlug}
-                              primaryColor={synergy.leaderAccentColor || '#fbbf24'}
-                              size={10}
-                            />
-                            <span className="font-medium truncate max-w-[100px]">
-                              {synergy.leaderName}
-                            </span>
-                            <span className="text-[8.5px] font-mono text-amber-300/80 uppercase">
-                              · {formatSnakeLabel(synergy.leaderPlacementPref)}
-                            </span>
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 px-1.5 h-4 rounded bg-slate-900/90 border border-slate-700 text-[9.5px] font-sans text-slate-300">
-                            <Bot className="size-2.5 text-slate-400" />
-                            <span>Drone Squad</span>
-                          </span>
-                        ))}
-
-                      {squadUnits.length > 0 && (
-                        <Badge
-                          variant="outline"
-                          className={cn(
-                            'text-[8.5px] font-mono px-1.5 py-0 h-4',
-                            synergy.fullChainOfCommand
-                              ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200'
-                              : 'border-slate-700/90 text-slate-400'
-                          )}
-                        >
-                          <Sparkles className="size-2 mr-0.5" />
-                          {synergy.fullChainOfCommand
-                            ? '5/5 CHAIN'
-                            : `${synergy.presentChainTiers.size}/5`}
-                        </Badge>
-                      )}
-
-                      {synergy.droneCount > 0 && (
-                        <Badge
-                          variant="outline"
-                          className="text-[8.5px] font-mono px-1.5 py-0 h-4 border-slate-700/90 bg-slate-900/80 text-slate-300"
-                        >
-                          <Bot className="size-2.5 mr-0.5 text-slate-400" />
-                          {synergy.droneCount} {synergy.droneCount === 1 ? 'Drone' : 'Drones'}
-                        </Badge>
                       )}
                     </div>
 
@@ -839,17 +973,25 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
                     </div>
                   </div>
 
-                  {/* Compact Row: 5 Larger 2:3 Pilot Card Thumbnails + Vertical Stack of Emergent Properties */}
-                  <div className="flex flex-col sm:flex-row items-stretch sm:items-start gap-2.5">
-                    {/* Left: 5 Compact 2:3 Pilot Card Thumbnails (+15% larger) + Rapid Docker Hull Pills */}
-                    <div className="flex items-start gap-1.5 shrink-0 overflow-x-auto pb-0.5 sm:pb-0">
+                  {/* Row Body: 5-Column Fused Sync-Pair CCG Bays + 96px Right-Hand Telemetry Spine */}
+                  <div className="flex flex-col sm:flex-row items-stretch gap-2">
+                    {/* Left: 5-Column Fused Sync-Pair Bay Grid */}
+                    <div
+                      data-config-field={bindings?.units?.fieldId}
+                      className={cn(
+                        'flex-1 min-w-0 grid grid-cols-5 gap-1.5',
+                        bindings?.units?.highlightClass
+                      )}
+                    >
                       {FORMATION_SLOTS.map((slotIdx) => {
                         const unitClass = squadUnits[slotIdx];
                         const cfg = unitClass ? units[unitClass] : null;
                         const pid = sq?.pilotIds?.[slotIdx] ?? 0;
                         const pilot = pid > 0 ? pilotLookups.pilotsById.get(pid) : undefined;
                         const rank = pilot ? pilotLookups.ranksBySlug.get(pilot.rankSlug) : undefined;
-                        const faction = pilot ? pilotLookups.factionsByKey.get(pilot.factionSlug) : undefined;
+                        const faction = pilot
+                          ? pilotLookups.factionsByKey.get(pilot.factionSlug)
+                          : undefined;
                         const slotKey = fleetSlotKey(bIdx, qSlot, slotIdx);
                         const slotErr = pilotDock.slotErrors.get(slotKey);
                         const isSlotConflict =
@@ -858,10 +1000,13 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
                         const prefMatched = Boolean(
                           pilot && unitClass && pilot.preferredUnitClass === unitClass
                         );
+                        const isLeaderSlot =
+                          pilot !== undefined && activeLeaderShipIndex === slotIdx;
                         const spriteUrl = unitClass ? getUnitSpriteUrl(unitClass) : '';
                         const hullDisplayName = cfg
                           ? cfg.displayName || formatUnitClassName(unitClass)
                           : '';
+                        const spriteRotDeg = unitClass ? getUnitDisplayRotationDeg(unitClass) : 0;
 
                         const frameCol =
                           (pilot?.cardFrameColor || '').trim() ||
@@ -875,8 +1020,12 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
                           (pilot?.cardRailColor || '').trim() ||
                           (faction?.accentColor || '').trim() ||
                           '#38bdf8';
-                        const portraitUrl = pilot ? resolveNarrativeMediaUrl(pilot.portraitAssetKey) : '';
-                        const bgUrl = pilot ? resolveNarrativeMediaUrl(pilot.backgroundAssetKey) : '';
+                        const portraitUrl = pilot
+                          ? resolveNarrativeMediaUrl(pilot.portraitAssetKey)
+                          : '';
+                        const bgUrl = pilot
+                          ? resolveNarrativeMediaUrl(pilot.backgroundAssetKey)
+                          : '';
                         const initials = pilot
                           ? pilot.name
                               .split(/\s+/)
@@ -905,6 +1054,35 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
                                 .filter((p): p is NonNullable<typeof p> => Boolean(p))
                             : [];
 
+                        const unitDps = cfg ? computeUnitDps(cfg) : 0;
+                        const useCargoBar = Boolean(
+                          cfg && (cfg.isHarvester || (unitDps === 0 && cfg.cargoCapacity > 0))
+                        );
+                        const shieldBarPct = cfg
+                          ? Math.min(100, Math.round((cfg.shieldBase / unitStatMax.maxShield) * 100))
+                          : 0;
+                        const hullBarPct = cfg
+                          ? Math.min(100, Math.round((cfg.hullBase / unitStatMax.maxHull) * 100))
+                          : 0;
+                        const thirdBarPct = cfg
+                          ? useCargoBar
+                            ? Math.min(
+                                100,
+                                Math.round((cfg.cargoCapacity / unitStatMax.maxCargo) * 100)
+                              )
+                            : Math.min(100, Math.round((unitDps / unitStatMax.maxDps) * 100))
+                          : 0;
+
+                        const isDraggable = !readOnly && Boolean(unitClass);
+                        const isDraggingSelf =
+                          dragState?.squadId === sqId && dragState?.fromIdx === slotIdx;
+                        const isDropTarget =
+                          dragState !== null &&
+                          dragState.squadId === sqId &&
+                          dragState.fromIdx !== slotIdx &&
+                          dragOverSlot?.squadId === sqId &&
+                          dragOverSlot?.slotIdx === slotIdx;
+
                         const openEnlist = () => {
                           if (readOnly) return;
                           if (!unitClass) {
@@ -920,599 +1098,1001 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
                           });
                         };
 
+                        const openHullDocker = () => {
+                          if (readOnly) return;
+                          setPickerTarget({
+                            squadId: sqId,
+                            replaceSlotIdx: unitClass ? slotIdx : null,
+                          });
+                        };
+
                         return (
-                          <div key={slotIdx} className="flex flex-col gap-1 w-[64px] sm:w-[68px] shrink-0">
-                            {/* TOP 2:3 PILOT CARD THUMBNAIL (Outline + Portrait + Rank SVG Only; Telemetry in Tooltip) */}
-                            <Tooltip>
-                              <TooltipTrigger
-                                render={
-                                  <div
-                                    role={readOnly ? undefined : 'button'}
-                                    tabIndex={readOnly ? undefined : 0}
-                                    onClick={readOnly ? undefined : openEnlist}
-                                    onKeyDown={
-                                      readOnly
-                                        ? undefined
-                                        : (e) => {
-                                            if (e.key === 'Enter' || e.key === ' ') {
-                                              e.preventDefault();
-                                              openEnlist();
+                          <div
+                            key={slotIdx}
+                            draggable={isDraggable}
+                            onDragStart={(e) => {
+                              if (!isDraggable) return;
+                              setDragState({ squadId: sqId, fromIdx: slotIdx });
+                              e.dataTransfer.effectAllowed = 'move';
+                              try {
+                                e.dataTransfer.setData(
+                                  'text/plain',
+                                  `${sqId}:${slotIdx}`
+                                );
+                              } catch {
+                                // Ignore dataTransfer errors in restricted environments
+                              }
+                            }}
+                            onDragOver={(e) => {
+                              if (!dragState || dragState.squadId !== sqId) return;
+                              e.preventDefault();
+                              e.dataTransfer.dropEffect = 'move';
+                              if (
+                                dragOverSlot?.squadId !== sqId ||
+                                dragOverSlot?.slotIdx !== slotIdx
+                              ) {
+                                setDragOverSlot({ squadId: sqId, slotIdx });
+                              }
+                            }}
+                            onDragLeave={() => {
+                              if (
+                                dragOverSlot?.squadId === sqId &&
+                                dragOverSlot?.slotIdx === slotIdx
+                              ) {
+                                setDragOverSlot(null);
+                              }
+                            }}
+                            onDrop={(e) => {
+                              if (!dragState || dragState.squadId !== sqId) return;
+                              e.preventDefault();
+                              const fromIdx = dragState.fromIdx;
+                              setDragState(null);
+                              setDragOverSlot(null);
+                              handleDropSwapSlot(sqId, fromIdx, slotIdx);
+                            }}
+                            onDragEnd={() => {
+                              setDragState(null);
+                              setDragOverSlot(null);
+                            }}
+                            className={cn(
+                              'relative h-[124px] sm:h-[130px] min-w-0 transition-opacity select-none',
+                              isDraggingSelf && 'opacity-45',
+                              isDropTarget &&
+                                'outline outline-2 outline-cyan-400 outline-offset-1 rounded-[4px]'
+                            )}
+                          >
+                            {unitClass && cfg ? (
+                              /* FUSED SYNC-PAIR OR HOLO-BLUEPRINT DRONE CARD */
+                              <div
+                                style={{
+                                  clipPath: thumbClip,
+                                  background:
+                                    slotErr || isSlotConflict
+                                      ? '#f87171'
+                                      : pilot
+                                      ? `linear-gradient(155deg, ${frameCol} 0%, ${frameSec} 55%, ${frameCol} 100%)`
+                                      : isCmdShip
+                                      ? 'linear-gradient(155deg, #f59e0b 0%, #b45309 100%)'
+                                      : 'linear-gradient(155deg, #334155 0%, #1e293b 100%)',
+                                  padding: pilot ? '2px' : '1px',
+                                }}
+                                className={cn(
+                                  'w-full h-full transition',
+                                  !readOnly && 'hover:brightness-110'
+                                )}
+                              >
+                                <div
+                                  className="relative w-full h-full flex flex-col overflow-hidden bg-[#070b14]"
+                                  style={{ clipPath: thumbClip }}
+                                >
+                                  {pilot ? (
+                                    /* =======================================
+                                       UPPER ~68% PILOT ZONE (SYNC-PAIR)
+                                       ======================================= */
+                                    <Tooltip>
+                                      <TooltipTrigger
+                                        render={
+                                          <div
+                                            role={readOnly ? undefined : 'button'}
+                                            tabIndex={readOnly ? undefined : 0}
+                                            onClick={readOnly ? undefined : openEnlist}
+                                            onKeyDown={
+                                              readOnly
+                                                ? undefined
+                                                : (e) => {
+                                                    if (e.key === 'Enter' || e.key === ' ') {
+                                                      e.preventDefault();
+                                                      openEnlist();
+                                                    }
+                                                  }
                                             }
-                                          }
-                                    }
-                                    aria-label={
-                                      pilot
-                                        ? `${readOnly ? '' : 'Swap pilot '}${pilot.name} in Squad ${sqId} bay ${slotIdx + 1}`
-                                        : unitClass
-                                        ? `${readOnly ? 'Drone ' : 'Enlist pilot for drone '}${hullDisplayName} in Squad ${sqId} bay ${slotIdx + 1}`
-                                        : `${readOnly ? 'Empty bay' : `Dock unit into Squad ${sqId} bay ${slotIdx + 1}`}`
-                                    }
-                                    style={
-                                      pilot
-                                        ? {
-                                            clipPath: thumbClip,
+                                            aria-label={`${readOnly ? '' : 'Swap pilot '}${pilot.name} in Squad ${sqId} bay ${slotIdx + 1}`}
+                                            className={cn(
+                                              'group/pbay relative flex-[68] min-h-0 w-full overflow-hidden bg-[#070b14]',
+                                              readOnly ? 'cursor-default' : 'cursor-pointer'
+                                            )}
+                                          />
+                                        }
+                                      >
+                                        {bgUrl && (
+                                          <img
+                                            src={bgUrl}
+                                            alt=""
+                                            aria-hidden="true"
+                                            className="absolute inset-0 w-full h-full object-cover opacity-75 pointer-events-none"
+                                            draggable={false}
+                                          />
+                                        )}
+                                        <div
+                                          className="absolute inset-0 pointer-events-none"
+                                          style={{
                                             background:
-                                              slotErr || isSlotConflict
-                                                ? '#f87171'
-                                                : `linear-gradient(155deg, ${frameCol} 0%, ${frameSec} 55%, ${frameCol} 100%)`,
-                                            padding: '2px',
-                                          }
-                                        : { clipPath: thumbClip }
-                                    }
+                                              'linear-gradient(180deg, rgba(6,10,18,0.38) 0%, rgba(6,10,18,0.08) 52%, rgba(6,10,18,0.62) 100%)',
+                                          }}
+                                        />
+
+                                        {/* Left & Right Faction Energy Rails */}
+                                        <span
+                                          aria-hidden="true"
+                                          className="absolute left-[2px] top-[16%] bottom-[12%] w-[2px] rounded-full z-10 pointer-events-none"
+                                          style={{ backgroundColor: railCol }}
+                                        />
+                                        <span
+                                          aria-hidden="true"
+                                          className="absolute right-[2px] top-[16%] bottom-[12%] w-[2px] rounded-full z-10 pointer-events-none"
+                                          style={{ backgroundColor: railCol }}
+                                        />
+
+                                        {/* Portrait or Initials */}
+                                        {portraitUrl ? (
+                                          <img
+                                            src={portraitUrl}
+                                            alt={pilot.name}
+                                            style={buildSpriteTransformStyle(
+                                              mergeSpriteFraming(
+                                                defaultSpriteFraming(false),
+                                                pilot.portraitFraming
+                                              )
+                                            )}
+                                            className="absolute inset-0 w-full h-full object-contain object-bottom pt-1.5 pointer-events-none drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)]"
+                                            draggable={false}
+                                          />
+                                        ) : (
+                                          <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                                            <span
+                                              className="font-display font-black text-sm tracking-tight"
+                                              style={{ color: frameCol }}
+                                            >
+                                              {initials || 'PL'}
+                                            </span>
+                                          </div>
+                                        )}
+
+                                        {/* Top-Left Affinity ★ & Commander Crown Pips */}
+                                        {(prefMatched || isLeaderSlot) && (
+                                          <div className="absolute top-[3px] left-[3px] z-10 flex flex-col gap-0.5 pointer-events-none">
+                                            {prefMatched && (
+                                              <span
+                                                aria-hidden="true"
+                                                className="size-3.5 rounded-full bg-emerald-950/95 border border-emerald-400/90 flex items-center justify-center text-[8px] leading-none text-emerald-300 shadow"
+                                              >
+                                                ★
+                                              </span>
+                                            )}
+                                            {isLeaderSlot && (
+                                              <span
+                                                aria-hidden="true"
+                                                className="size-3.5 rounded-full bg-amber-950/95 border border-amber-400/90 flex items-center justify-center text-amber-300 shadow"
+                                              >
+                                                <Crown className="size-2" />
+                                              </span>
+                                            )}
+                                          </div>
+                                        )}
+
+                                        {/* Top-Right Riveted Rank Medallion */}
+                                        <div
+                                          className="absolute top-[2px] right-[2px] z-10 size-[20px] rounded-full border flex items-center justify-center bg-[#080c16]/95 shadow pointer-events-none"
+                                          style={{ borderColor: frameCol }}
+                                        >
+                                          <RankSymbolIcon
+                                            symbolKey={rank?.symbolKey}
+                                            rankSlug={pilot.rankSlug}
+                                            primaryColor={frameCol}
+                                            secondaryColor={frameSec}
+                                            size={12}
+                                            variant="medallion"
+                                          />
+                                        </div>
+
+                                        {/* Bottom-Right Hover Inspect / Clear Micro-Buttons */}
+                                        {!readOnly &&
+                                          (pilotDock.onInspectPilot || pilotDock.onClearPilot) && (
+                                            <div className="absolute bottom-[3px] right-[3px] z-20 flex items-center gap-0.5 opacity-0 group-hover/pbay:opacity-100 focus-within:opacity-100 transition-opacity">
+                                              {pilotDock.onInspectPilot && (
+                                                <button
+                                                  type="button"
+                                                  onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    pilotDock.onInspectPilot?.(pilot.pilotId);
+                                                  }}
+                                                  aria-label={`Inspect ${pilot.name}`}
+                                                  className="size-4 rounded bg-slate-950/95 border border-amber-400/70 flex items-center justify-center text-amber-300 hover:bg-amber-500 hover:text-slate-950 cursor-pointer"
+                                                >
+                                                  <GitBranch className="size-2.5" />
+                                                </button>
+                                              )}
+                                              {pilotDock.onClearPilot && (
+                                                <button
+                                                  type="button"
+                                                  onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    pilotDock.onClearPilot?.(sqId, slotIdx);
+                                                  }}
+                                                  aria-label={`Unassign ${pilot.name} (revert to Drone)`}
+                                                  className="size-4 rounded bg-slate-950/95 border border-rose-500/70 flex items-center justify-center text-rose-300 hover:bg-rose-500 hover:text-white cursor-pointer"
+                                                >
+                                                  <X className="size-2.5" />
+                                                </button>
+                                              )}
+                                            </div>
+                                          )}
+                                      </TooltipTrigger>
+
+                                      <TooltipContent side="top" className="w-64 font-sans text-xs p-2.5">
+                                        {slotErr && (
+                                          <div className="mb-1.5 px-1.5 py-1 rounded bg-rose-950/90 border border-rose-400/70 text-[10px] font-mono text-rose-200">
+                                            {slotErr}
+                                          </div>
+                                        )}
+                                        <div className="flex flex-col gap-1.5">
+                                          <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-1">
+                                            <div className="min-w-0">
+                                              <div className="font-semibold text-white truncate flex items-center gap-1">
+                                                {isLeaderSlot && (
+                                                  <Crown className="size-3 text-amber-300 shrink-0" />
+                                                )}
+                                                <span className="truncate">{pilot.name}</span>
+                                              </div>
+                                              {pilot.callsign && (
+                                                <div
+                                                  className="font-mono text-[9.5px] uppercase tracking-wider truncate"
+                                                  style={{ color: frameCol }}
+                                                >
+                                                  {pilot.callsign}
+                                                </div>
+                                              )}
+                                            </div>
+                                            <div className="flex items-center gap-1 shrink-0">
+                                              <RankSymbolIcon
+                                                symbolKey={rank?.symbolKey}
+                                                rankSlug={pilot.rankSlug}
+                                                primaryColor={frameCol}
+                                                secondaryColor={frameSec}
+                                                size={15}
+                                              />
+                                              <span className="font-mono text-[10px] text-amber-200">
+                                                {rank?.displayName ?? pilot.rankSlug}
+                                              </span>
+                                            </div>
+                                          </div>
+
+                                          <div className="flex flex-wrap items-center justify-between gap-1 text-[10.5px] text-slate-300">
+                                            <span>
+                                              {faction?.name || formatSnakeLabel(pilot.factionSlug)}
+                                            </span>
+                                            <span className="font-mono text-[9.5px] uppercase text-slate-400">
+                                              {formatSnakeLabel(pilot.formationPlacementPref)}
+                                            </span>
+                                          </div>
+
+                                          <div className="text-[10.5px]">
+                                            {prefMatched ? (
+                                              <span className="text-emerald-300 font-medium">
+                                                ★ Preferred Hull Affinity Active ({hullDisplayName})
+                                              </span>
+                                            ) : pilot.preferredUnitClass ? (
+                                              <span className="text-slate-400">
+                                                Prefers {formatUnitClassName(pilot.preferredUnitClass)}
+                                              </span>
+                                            ) : (
+                                              <span className="text-slate-400">
+                                                Universal Hull Affinity
+                                              </span>
+                                            )}
+                                          </div>
+
+                                          {(rank?.isAdmiralTier || rank?.canPilotCommandShip) &&
+                                            pilot.commandShipAuxCap > 0 && (
+                                              <div className="text-[10px] font-mono text-amber-300">
+                                                AUX {pilot.commandShipAuxCap}×{' '}
+                                                {formatUnitClassName(pilot.commandShipAuxUnitClass)}
+                                              </div>
+                                            )}
+
+                                          {pilotDoctrines.length > 0 && (
+                                            <div className="border-t border-white/10 pt-1 text-[10.5px] text-cyan-200">
+                                              <span className="font-mono text-[9px] uppercase text-slate-400 mr-1">
+                                                Doctrine:
+                                              </span>
+                                              {pilotDoctrines.map((d) => d.displayName).join(', ')}
+                                            </div>
+                                          )}
+
+                                          {pilotSkills.length > 0 && (
+                                            <div className="text-[10.5px] text-emerald-200">
+                                              <span className="font-mono text-[9px] uppercase text-slate-400 mr-1">
+                                                Skills:
+                                              </span>
+                                              {pilotSkills
+                                                .map(
+                                                  (s) =>
+                                                    `${s.displayName} (${Math.round(s.cooldownSec)}s)`
+                                                )
+                                                .join(', ')}
+                                            </div>
+                                          )}
+
+                                          {pilotPerks.length > 0 && (
+                                            <div className="flex flex-col gap-0.5 text-[10px] text-purple-200">
+                                              {pilotPerks.map((pk) => (
+                                                <div key={pk.perkId} className="truncate">
+                                                  <span className="font-mono text-[9px] text-purple-300 mr-1">
+                                                    [{formatSnakeLabel(pk.perkCategory)}]
+                                                  </span>
+                                                  {formatPerkStatSummary(pk)}
+                                                </div>
+                                              ))}
+                                            </div>
+                                          )}
+
+                                          {!readOnly && (
+                                            <div className="border-t border-white/10 pt-1 text-[9.5px] text-slate-400">
+                                              Click to enlist · Drag bay to reorder · × to revert to Drone
+                                            </div>
+                                          )}
+                                        </div>
+                                      </TooltipContent>
+                                    </Tooltip>
+                                  ) : (
+                                    /* =======================================
+                                       HOLO-BLUEPRINT DRONE STATE (UPPER ~68%)
+                                       ======================================= */
+                                    <Tooltip>
+                                      <TooltipTrigger
+                                        render={
+                                          <div
+                                            role={readOnly ? undefined : 'button'}
+                                            tabIndex={readOnly ? undefined : 0}
+                                            onClick={readOnly ? undefined : openEnlist}
+                                            onKeyDown={
+                                              readOnly
+                                                ? undefined
+                                                : (e) => {
+                                                    if (e.key === 'Enter' || e.key === ' ') {
+                                                      e.preventDefault();
+                                                      openEnlist();
+                                                    }
+                                                  }
+                                            }
+                                            aria-label={`${readOnly ? 'Drone ' : 'Enlist pilot for drone '}${hullDisplayName} in Squad ${sqId} bay ${slotIdx + 1}`}
+                                            style={BLUEPRINT_GRID_STYLE}
+                                            className={cn(
+                                              'group/pbay relative flex-[68] min-h-0 w-full flex items-center justify-center overflow-hidden',
+                                              readOnly ? 'cursor-default' : 'cursor-pointer'
+                                            )}
+                                          />
+                                        }
+                                      >
+                                        {spriteUrl ? (
+                                          <img
+                                            src={spriteUrl}
+                                            alt={hullDisplayName}
+                                            style={{
+                                              transform: `rotate(${spriteRotDeg}deg)`,
+                                            }}
+                                            className="size-11 sm:size-12 object-contain pointer-events-none opacity-90 drop-shadow-[0_0_8px_rgba(34,211,238,0.35)]"
+                                            draggable={false}
+                                          />
+                                        ) : (
+                                          <span className="font-mono text-[10px] font-bold uppercase text-cyan-200/80">
+                                            {hullDisplayName.slice(0, 3)}
+                                          </span>
+                                        )}
+
+                                        {/* Top-Right Bot or Command Lock Pip */}
+                                        <span
+                                          aria-hidden="true"
+                                          className={cn(
+                                            'absolute top-[3px] right-[3px] z-10 size-[18px] rounded-full border flex items-center justify-center shadow pointer-events-none',
+                                            isCmdShip
+                                              ? 'bg-amber-950/95 border-amber-400/90 text-amber-300'
+                                              : 'bg-slate-950/90 border-cyan-500/50 text-cyan-300/90'
+                                          )}
+                                        >
+                                          {isCmdShip ? (
+                                            <Lock className="size-2.5" />
+                                          ) : (
+                                            <Bot className="size-2.5" />
+                                          )}
+                                        </span>
+                                      </TooltipTrigger>
+
+                                      <TooltipContent side="top" className="w-64 font-sans text-xs p-2.5">
+                                        {slotErr && (
+                                          <div className="mb-1.5 px-1.5 py-1 rounded bg-rose-950/90 border border-rose-400/70 text-[10px] font-mono text-rose-200">
+                                            {slotErr}
+                                          </div>
+                                        )}
+                                        <div className="flex flex-col gap-1">
+                                          <div className="font-semibold text-cyan-200">
+                                            {isCmdShip
+                                              ? 'Command Ship (Admiral Required)'
+                                              : `Drone Bay · ${hullDisplayName}`}
+                                          </div>
+                                          {!isCmdShip &&
+                                            (() => {
+                                              const droneFallbackLabel = resolveDroneFallbackLabel(
+                                                unitClass,
+                                                units,
+                                                pilotDock.catalog
+                                              );
+                                              return droneFallbackLabel ? (
+                                                <div className="font-mono text-[10px] text-cyan-300/90 leading-snug">
+                                                  {droneFallbackLabel}
+                                                </div>
+                                              ) : null;
+                                            })()}
+                                          <div className="text-[11px] text-slate-300 leading-snug">
+                                            {isCmdShip
+                                              ? readOnly
+                                                ? 'Command Ships require an Admiral-tier pilot (configure in Barracks).'
+                                                : 'Command Ships require an Admiral-tier pilot. Click to enlist.'
+                                              : readOnly
+                                              ? 'Unpiloted drones fall back to squad officer AI behavior (or class drone protocol if unled).'
+                                              : 'Click upper blueprint to enlist a pilot · Click hull plate below to swap chassis · Drag bay to reorder.'}
+                                          </div>
+                                        </div>
+                                      </TooltipContent>
+                                    </Tooltip>
+                                  )}
+
+                                  {/* 2px AFFINITY SEAM */}
+                                  <div
+                                    aria-hidden="true"
                                     className={cn(
-                                      'group/pbay relative w-full aspect-[2/3] transition select-none',
-                                      readOnly ? 'cursor-default' : 'cursor-pointer',
-                                      pilot
-                                        ? readOnly
-                                          ? ''
-                                          : 'hover:brightness-115 hover:-translate-y-0.5'
-                                        : unitClass
-                                        ? isCmdShip
-                                          ? cn(
-                                              'border border-amber-500/65 bg-amber-950/25',
-                                              !readOnly && 'hover:border-amber-400'
-                                            )
-                                          : cn(
-                                              'border border-slate-700/90 bg-slate-950/90',
-                                              !readOnly && 'hover:border-cyan-400/80 hover:bg-slate-900'
-                                            )
-                                        : cn(
-                                            'border border-dashed border-slate-800 bg-slate-950/45',
-                                            !readOnly && 'hover:border-cyan-500/60 hover:bg-slate-900/50'
-                                          )
+                                      'h-[2px] shrink-0 w-full',
+                                      prefMatched
+                                        ? 'bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.8)]'
+                                        : pilot
+                                        ? 'bg-slate-800/95'
+                                        : 'bg-cyan-500/25'
                                     )}
                                   />
-                                }
-                              >
-                                {pilot ? (
-                                  <div
-                                    className="relative w-full h-full overflow-hidden bg-[#070b14]"
-                                    style={{ clipPath: thumbClip }}
-                                  >
-                                    {/* Backdrop */}
-                                    {bgUrl && (
-                                      <img
-                                        src={bgUrl}
-                                        alt=""
-                                        aria-hidden="true"
-                                        className="absolute inset-0 w-full h-full object-cover opacity-75 pointer-events-none"
-                                        draggable={false}
-                                      />
-                                    )}
-                                    <div
-                                      className="absolute inset-0 pointer-events-none"
-                                      style={{
-                                        background:
-                                          'linear-gradient(180deg, rgba(6,10,18,0.4) 0%, rgba(6,10,18,0.08) 50%, rgba(6,10,18,0.55) 100%)',
-                                      }}
-                                    />
 
-                                    {/* Left & Right Faction Energy Rails */}
-                                    <span
-                                      aria-hidden="true"
-                                      className="absolute left-[2px] top-[18%] bottom-[14%] w-[2px] rounded-full z-10 pointer-events-none"
-                                      style={{ backgroundColor: railCol }}
-                                    />
-                                    <span
-                                      aria-hidden="true"
-                                      className="absolute right-[2px] top-[18%] bottom-[14%] w-[2px] rounded-full z-10 pointer-events-none"
-                                      style={{ backgroundColor: railCol }}
-                                    />
-
-                                    {/* Full-Bleed Portrait or Initials */}
-                                    {portraitUrl ? (
-                                      <img
-                                        src={portraitUrl}
-                                        alt={pilot.name}
-                                        style={buildSpriteTransformStyle(
-                                          mergeSpriteFraming(
-                                            defaultSpriteFraming(false),
-                                            pilot.portraitFraming
-                                          )
-                                        )}
-                                        className="absolute inset-0 w-full h-full object-contain object-bottom pt-2 pointer-events-none drop-shadow-[0_2px_6px_rgba(0,0,0,0.8)]"
-                                        draggable={false}
-                                      />
-                                    ) : (
-                                      <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                                        <span
-                                          className="font-display font-black text-sm tracking-tight"
-                                          style={{ color: frameCol }}
-                                        >
-                                          {initials || 'PL'}
-                                        </span>
-                                      </div>
-                                    )}
-
-                                    {/* Top-Left Subtle Affinity Star Dot */}
-                                    {prefMatched && (
-                                      <span
-                                        aria-hidden="true"
-                                        className="absolute top-[3px] left-[3px] z-10 size-3.5 rounded-full bg-emerald-950/95 border border-emerald-400/90 flex items-center justify-center text-[8px] text-emerald-300 shadow"
-                                      >
-                                        ★
-                                      </span>
-                                    )}
-
-                                    {/* Top-Right Riveted Rank SVG Medallion */}
-                                    <div
-                                      className="absolute top-[2px] right-[2px] z-10 size-[21px] rounded-full border flex items-center justify-center bg-[#080c16]/95 shadow"
-                                      style={{ borderColor: frameCol }}
-                                    >
-                                      <RankSymbolIcon
-                                        symbolKey={rank?.symbolKey}
-                                        rankSlug={pilot.rankSlug}
-                                        primaryColor={frameCol}
-                                        secondaryColor={frameSec}
-                                        size={13}
-                                        variant="medallion"
-                                      />
-                                    </div>
-
-                                    {/* Bottom-Right Hover Actions (Inspect & Revert to Drone) */}
-                                    {!readOnly && (pilotDock.onInspectPilot || pilotDock.onClearPilot) && (
-                                      <div className="absolute bottom-[3px] right-[3px] z-20 flex items-center gap-0.5 opacity-0 group-hover/pbay:opacity-100 focus-within:opacity-100 transition-opacity">
-                                        {pilotDock.onInspectPilot && (
-                                          <button
-                                            type="button"
-                                            onClick={(e) => {
-                                              e.stopPropagation();
-                                              pilotDock.onInspectPilot?.(pilot.pilotId);
-                                            }}
-                                            aria-label={`Inspect ${pilot.name}`}
-                                            className="size-4 rounded bg-slate-950/95 border border-amber-400/70 flex items-center justify-center text-amber-300 hover:bg-amber-500 hover:text-slate-950 cursor-pointer"
-                                          >
-                                            <GitBranch className="size-2.5" />
-                                          </button>
-                                        )}
-                                        {pilotDock.onClearPilot && (
-                                          <button
-                                            type="button"
-                                            onClick={(e) => {
-                                              e.stopPropagation();
-                                              pilotDock.onClearPilot?.(sqId, slotIdx);
-                                            }}
-                                            aria-label={`Unassign ${pilot.name} (revert to Drone)`}
-                                            className="size-4 rounded bg-slate-950/95 border border-rose-500/70 flex items-center justify-center text-rose-300 hover:bg-rose-500 hover:text-white cursor-pointer"
-                                          >
-                                            <X className="size-2.5" />
-                                          </button>
-                                        )}
-                                      </div>
-                                    )}
-                                  </div>
-                                ) : unitClass ? (
-                                  /* 2:3 Drone Unit Slot */
-                                  <div className="w-full h-full flex flex-col items-center justify-center gap-1 p-1 text-center">
-                                    {isCmdShip ? (
-                                      <>
-                                        <Lock className="size-3.5 text-amber-400" />
-                                        <span className="font-mono text-[8.5px] font-bold uppercase text-amber-300 leading-none">
-                                          ADM
-                                        </span>
-                                      </>
-                                    ) : (
-                                      <>
-                                        <Bot className="size-4 text-slate-400 group-hover/pbay:text-cyan-300 transition-colors" />
-                                        <span className="font-mono text-[8px] font-bold uppercase tracking-wider text-slate-400 group-hover/pbay:text-cyan-200 leading-none">
-                                          DRONE
-                                        </span>
-                                      </>
-                                    )}
-                                  </div>
-                                ) : (
-                                  /* 2:3 Empty Bay Slot */
-                                  <div className="w-full h-full flex items-center justify-center text-slate-700 group-hover/pbay:text-cyan-400 transition-colors">
-                                    {readOnly ? (
-                                      <span className="font-mono text-[8px] uppercase text-slate-600">—</span>
-                                    ) : (
-                                      <Plus className="size-4" />
-                                    )}
-                                  </div>
-                                )}
-                              </TooltipTrigger>
-
-                              {/* Rich Pilot / Drone Telemetry Tooltip */}
-                              <TooltipContent side="top" className="w-64 font-sans text-xs p-2.5">
-                                {slotErr && (
-                                  <div className="mb-1.5 px-1.5 py-1 rounded bg-rose-950/90 border border-rose-400/70 text-[10px] font-mono text-rose-200">
-                                    {slotErr}
-                                  </div>
-                                )}
-                                {pilot ? (
-                                  <div className="flex flex-col gap-1.5">
-                                    <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-1">
-                                      <div className="min-w-0">
-                                        <div className="font-semibold text-white truncate">
-                                          {pilot.name}
-                                        </div>
-                                        {pilot.callsign && (
-                                          <div
-                                            className="font-mono text-[9.5px] uppercase tracking-wider truncate"
-                                            style={{ color: frameCol }}
-                                          >
-                                            {pilot.callsign}
-                                          </div>
-                                        )}
-                                      </div>
-                                      <div className="flex items-center gap-1 shrink-0">
-                                        <RankSymbolIcon
-                                          symbolKey={rank?.symbolKey}
-                                          rankSlug={pilot.rankSlug}
-                                          primaryColor={frameCol}
-                                          secondaryColor={frameSec}
-                                          size={15}
+                                  {/* LOWER ~32% RECESSED HULL BAY PLATE (RAPID DOCKER TRIGGER) */}
+                                  <Tooltip>
+                                    <TooltipTrigger
+                                      render={
+                                        <div
+                                          role={readOnly ? undefined : 'button'}
+                                          tabIndex={readOnly ? undefined : 0}
+                                          onClick={readOnly ? undefined : openHullDocker}
+                                          onKeyDown={
+                                            readOnly
+                                              ? undefined
+                                              : (e) => {
+                                                  if (e.key === 'Enter' || e.key === ' ') {
+                                                    e.preventDefault();
+                                                    openHullDocker();
+                                                  }
+                                                }
+                                          }
+                                          aria-label={
+                                            readOnly
+                                              ? `${hullDisplayName} in Squad ${sqId} bay ${slotIdx + 1}`
+                                              : `Rapid Docker: swap ${hullDisplayName} in Squad ${sqId} bay ${slotIdx + 1}`
+                                          }
+                                          className={cn(
+                                            'group/hull relative flex-[32] min-h-0 w-full flex items-center justify-center px-1 border-t border-white/5',
+                                            readOnly ? 'cursor-default' : 'cursor-pointer',
+                                            isSlotConflict
+                                              ? 'bg-red-950/70'
+                                              : prefMatched
+                                              ? 'bg-gradient-to-b from-emerald-950/50 to-[#050810] hover:from-emerald-900/55'
+                                              : 'bg-gradient-to-b from-slate-900/95 to-[#050810] hover:from-slate-800/95'
+                                          )}
                                         />
-                                        <span className="font-mono text-[10px] text-amber-200">
-                                          {rank?.displayName ?? pilot.rankSlug}
-                                        </span>
-                                      </div>
-                                    </div>
-
-                                    <div className="flex flex-wrap items-center justify-between gap-1 text-[10.5px] text-slate-300">
-                                      <span>{faction?.name || formatSnakeLabel(pilot.factionSlug)}</span>
-                                      <span className="font-mono text-[9.5px] uppercase text-slate-400">
-                                        {formatSnakeLabel(pilot.formationPlacementPref)}
-                                      </span>
-                                    </div>
-
-                                    <div className="text-[10.5px]">
-                                      {prefMatched ? (
-                                        <span className="text-emerald-300 font-medium">
-                                          ★ Preferred Hull Affinity Active ({hullDisplayName})
-                                        </span>
-                                      ) : pilot.preferredUnitClass ? (
-                                        <span className="text-slate-400">
-                                          Prefers {formatUnitClassName(pilot.preferredUnitClass)}
-                                        </span>
+                                      }
+                                    >
+                                      {pilot ? (
+                                        spriteUrl ? (
+                                          <img
+                                            src={spriteUrl}
+                                            alt={hullDisplayName}
+                                            style={{
+                                              transform: `rotate(${spriteRotDeg}deg)`,
+                                            }}
+                                            className="size-7 sm:size-8 object-contain pointer-events-none drop-shadow-[0_1px_4px_rgba(0,0,0,0.9)]"
+                                            draggable={false}
+                                          />
+                                        ) : (
+                                          <span className="font-mono text-[9px] font-bold uppercase text-slate-300">
+                                            {hullDisplayName.slice(0, 3)}
+                                          </span>
+                                        )
                                       ) : (
-                                        <span className="text-slate-400">Universal Hull Affinity</span>
-                                      )}
-                                    </div>
-
-                                    {(rank?.isAdmiralTier || rank?.canPilotCommandShip) &&
-                                      pilot.commandShipAuxCap > 0 && (
-                                        <div className="text-[10px] font-mono text-amber-300">
-                                          AUX {pilot.commandShipAuxCap}×{' '}
-                                          {formatUnitClassName(pilot.commandShipAuxUnitClass)}
-                                        </div>
+                                        <span className="font-mono text-[9.5px] font-bold spa-tabular text-amber-300/90 pointer-events-none">
+                                          ${cfg.resourceCost}
+                                        </span>
                                       )}
 
-                                    {pilotDoctrines.length > 0 && (
-                                      <div className="border-t border-white/10 pt-1 text-[10.5px] text-cyan-200">
-                                        <span className="font-mono text-[9px] uppercase text-slate-400 mr-1">
-                                          Doctrine:
-                                        </span>
-                                        {pilotDoctrines.map((d) => d.displayName).join(', ')}
-                                      </div>
-                                    )}
-
-                                    {pilotSkills.length > 0 && (
-                                      <div className="text-[10.5px] text-emerald-200">
-                                        <span className="font-mono text-[9px] uppercase text-slate-400 mr-1">
-                                          Skills:
-                                        </span>
-                                        {pilotSkills
-                                          .map((s) => `${s.displayName} (${Math.round(s.cooldownSec)}s)`)
-                                          .join(', ')}
-                                      </div>
-                                    )}
-
-                                    {pilotPerks.length > 0 && (
-                                      <div className="flex flex-col gap-0.5 text-[10px] text-purple-200">
-                                        {pilotPerks.map((pk) => (
-                                          <div key={pk.perkId} className="truncate">
-                                            <span className="font-mono text-[9px] text-purple-300 mr-1">
-                                              [{formatSnakeLabel(pk.perkCategory)}]
-                                            </span>
-                                            {formatPerkStatSummary(pk)}
-                                          </div>
-                                        ))}
-                                      </div>
-                                    )}
-
-                                    {!readOnly && (
-                                      <div className="border-t border-white/10 pt-1 text-[9.5px] text-slate-400">
-                                        Click card to open Pilot Enlistment · × to revert to Drone
-                                      </div>
-                                    )}
-                                  </div>
-                                ) : unitClass ? (
-                                  <div className="flex flex-col gap-1">
-                                    <div className="font-semibold text-cyan-200">
-                                      {isCmdShip ? 'Command Ship (Admiral Required)' : 'Drone Unit'}
-                                    </div>
-                                    {!isCmdShip && (() => {
-                                      const droneFallbackLabel = resolveDroneFallbackLabel(
-                                        unitClass,
-                                        units,
-                                        pilotDock.catalog
-                                      );
-                                      return droneFallbackLabel ? (
-                                        <div className="font-mono text-[10px] text-cyan-300/90 leading-snug">
-                                          {droneFallbackLabel}
+                                      {!readOnly && (
+                                        <button
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            handleUndockSquadUnit(sqId, slotIdx);
+                                          }}
+                                          aria-label={`Undock ${hullDisplayName}`}
+                                          className="absolute top-1 right-1 size-3.5 rounded-full bg-slate-950/90 border border-slate-700/80 flex items-center justify-center text-slate-300 hover:bg-rose-500 hover:border-rose-400 hover:text-white opacity-0 group-hover/hull:opacity-100 focus-visible:opacity-100 transition cursor-pointer"
+                                        >
+                                          <X className="size-2.5" />
+                                        </button>
+                                      )}
+                                    </TooltipTrigger>
+                                    <TooltipContent side="bottom" className="w-56 p-2.5">
+                                      {isSlotConflict && conflict.reason && (
+                                        <div className="mb-1.5 px-1.5 py-1 border border-red-400/70 bg-red-600/25 font-mono text-[9px] font-bold text-red-200 leading-snug">
+                                          {conflict.reason}
                                         </div>
-                                      ) : null;
-                                    })()}
-                                    <div className="text-[11px] text-slate-300 leading-snug">
-                                      {isCmdShip
-                                        ? readOnly
-                                          ? 'Command Ships require an Admiral-tier pilot (configure in Barracks).'
-                                          : 'Command Ships require an Admiral-tier pilot. Click to enlist.'
-                                        : readOnly
-                                        ? 'Unpiloted drones fall back to squad officer AI behavior (or class drone protocol if unled).'
-                                        : 'Unpiloted drones fall back to squad officer AI behavior (or class drone protocol if unled). Click to enlist a pilot.'}
+                                      )}
+                                      <UnitTelemetryTooltipBody unit={cfg} />
+                                    </TooltipContent>
+                                  </Tooltip>
+
+                                  {/* 3-SEGMENT MICRO-TELEMETRY FOOTER (3px bars) */}
+                                  <div
+                                    aria-hidden="true"
+                                    className="h-[3px] shrink-0 w-full flex gap-[1px] bg-slate-950"
+                                  >
+                                    <div className="flex-1 h-full bg-slate-900/90 overflow-hidden">
+                                      <div
+                                        className="h-full bg-sky-400"
+                                        style={{ width: `${shieldBarPct}%` }}
+                                      />
+                                    </div>
+                                    <div className="flex-1 h-full bg-slate-900/90 overflow-hidden">
+                                      <div
+                                        className="h-full bg-emerald-400"
+                                        style={{ width: `${hullBarPct}%` }}
+                                      />
+                                    </div>
+                                    <div className="flex-1 h-full bg-slate-900/90 overflow-hidden">
+                                      <div
+                                        className={cn(
+                                          'h-full',
+                                          useCargoBar ? 'bg-amber-400' : 'bg-orange-400'
+                                        )}
+                                        style={{ width: `${thirdBarPct}%` }}
+                                      />
                                     </div>
                                   </div>
-                                ) : (
-                                  <div className="text-[11px] text-slate-300">
-                                    {readOnly
-                                      ? 'Empty bay (configure squads in Barracks).'
-                                      : 'Click to dock a ship hull via Rapid Docker.'}
-                                  </div>
-                                )}
-                              </TooltipContent>
-                            </Tooltip>
-
-                            {/* BOTTOM CLICKABLE HULL PILL (Rapid Docker Trigger) */}
-                            {unitClass && cfg ? (
+                                </div>
+                              </div>
+                            ) : (
+                              /* EMPTY HANGAR BAY SLOT */
                               <Tooltip>
                                 <TooltipTrigger
                                   render={
-                                    <div
-                                      role={readOnly ? undefined : 'button'}
-                                      tabIndex={readOnly ? undefined : 0}
-                                      onClick={
-                                        readOnly
-                                          ? undefined
-                                          : () =>
-                                              setPickerTarget({
-                                                squadId: sqId,
-                                                replaceSlotIdx: slotIdx,
-                                              })
-                                      }
-                                      onKeyDown={
-                                        readOnly
-                                          ? undefined
-                                          : (e) => {
-                                              if (e.key === 'Enter' || e.key === ' ') {
-                                                e.preventDefault();
-                                                setPickerTarget({
-                                                  squadId: sqId,
-                                                  replaceSlotIdx: slotIdx,
-                                                });
-                                              }
-                                            }
-                                      }
+                                    <button
+                                      type="button"
+                                      disabled={readOnly}
+                                      onClick={readOnly ? undefined : openHullDocker}
                                       aria-label={
                                         readOnly
-                                          ? `${hullDisplayName} in Squad ${sqId} bay ${slotIdx + 1}`
-                                          : `Rapid Docker: swap ${hullDisplayName} in Squad ${sqId} bay ${slotIdx + 1}`
+                                          ? `Empty bay ${slotIdx + 1} in Squad ${sqId}`
+                                          : `Rapid Docker: dock hull into Squad ${sqId} bay ${slotIdx + 1}`
                                       }
+                                      style={{ clipPath: thumbClip }}
                                       className={cn(
-                                        'group/pill relative h-[22px] w-full rounded-full border px-1.5 flex items-center justify-center transition select-none',
-                                        readOnly ? 'cursor-default' : 'cursor-pointer',
-                                        isSlotConflict
-                                          ? 'border-red-400 bg-red-950/60 text-red-100'
-                                          : prefMatched
-                                          ? cn(
-                                              'border-emerald-500/75 bg-emerald-950/45 text-emerald-100',
-                                              !readOnly && 'hover:border-emerald-300'
-                                            )
-                                          : cn(
-                                              'border-slate-700/90 bg-slate-900/95 text-slate-200',
-                                              !readOnly && 'hover:border-cyan-400 hover:bg-slate-800'
-                                            )
+                                        'w-full h-full border border-dashed border-slate-800/90 bg-[rgba(5,9,17,0.48)] flex items-center justify-center transition',
+                                        readOnly
+                                          ? 'cursor-default text-slate-700'
+                                          : 'cursor-pointer text-slate-600 hover:border-cyan-500/70 hover:text-cyan-300 hover:bg-cyan-950/20'
                                       )}
                                     />
                                   }
                                 >
-                                  {spriteUrl ? (
-                                    <img
-                                      src={spriteUrl}
-                                      alt={hullDisplayName}
-                                      className="size-4 object-contain pointer-events-none"
-                                      draggable={false}
-                                    />
+                                  {readOnly ? (
+                                    <span className="font-mono text-[10px] text-slate-700">—</span>
                                   ) : (
-                                    <span className="font-mono text-[9px] font-bold uppercase text-slate-300">
-                                      {hullDisplayName.slice(0, 3)}
-                                    </span>
-                                  )}
-                                  {!readOnly && (
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        handleUndockSquadUnit(sqId, slotIdx);
-                                      }}
-                                      aria-label={`Undock ${hullDisplayName}`}
-                                      className="absolute right-1 size-3.5 rounded-full flex items-center justify-center text-slate-400 hover:bg-rose-500 hover:text-white opacity-0 group-hover/pill:opacity-100 focus-visible:opacity-100 transition cursor-pointer"
-                                    >
-                                      <X className="size-2.5" />
-                                    </button>
+                                    <Plus className="size-4" />
                                   )}
                                 </TooltipTrigger>
-                                <TooltipContent side="bottom" className="w-56 p-2.5">
-                                  {isSlotConflict && conflict.reason && (
-                                    <div className="mb-1.5 px-1.5 py-1 border border-red-400/70 bg-red-600/25 font-mono text-[9px] font-bold text-red-200 leading-snug">
-                                      {conflict.reason}
-                                    </div>
-                                  )}
-                                  <UnitTelemetryTooltipBody unit={cfg} />
+                                <TooltipContent side="top" className="font-sans text-[11px]">
+                                  {readOnly
+                                    ? 'Empty bay (configure squads in Barracks).'
+                                    : 'Click to dock a ship hull via Rapid Docker.'}
                                 </TooltipContent>
                               </Tooltip>
-                            ) : readOnly ? (
-                              <div className="h-[22px] w-full rounded-full border border-dashed border-slate-800/70 bg-slate-950/35" />
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setPickerTarget({ squadId: sqId, replaceSlotIdx: null })
-                                }
-                                aria-label={`Rapid Docker: dock hull into Squad ${sqId} bay ${slotIdx + 1}`}
-                                className="h-[22px] w-full rounded-full border border-dashed border-slate-700/90 bg-slate-950/70 flex items-center justify-center text-slate-400 hover:border-cyan-400 hover:text-cyan-200 hover:bg-cyan-950/30 transition cursor-pointer"
-                              >
-                                <Plus className="size-3" />
-                              </button>
                             )}
                           </div>
                         );
                       })}
                     </div>
 
-                    {/* Right: Tight Vertical Stack of Emergent Squad Properties */}
-                    <div className="flex-1 min-w-0 flex flex-col gap-1 font-sans">
+                    {/* Right-Hand Telemetry Spine (~96px) */}
+                    <div className="w-full sm:w-[96px] shrink-0 flex flex-row sm:flex-col justify-between gap-1.5 border-t sm:border-t-0 sm:border-l border-white/10 pt-1.5 sm:pt-0 sm:pl-2">
                       {squadUnits.length === 0 ? (
-                        <div className="text-[11px] text-slate-500 py-2">
-                          {readOnly ? (
-                            'Empty squad'
-                          ) : (
-                            <>
-                              Click <strong className="text-slate-300">+</strong> to add hulls, then click a bay to enlist a pilot.
-                            </>
-                          )}
+                        <div className="w-full h-full flex items-center justify-center text-[10px] font-mono text-slate-600">
+                          —
                         </div>
                       ) : (
                         <>
-                          {/* Vertical Stack: Value-Only Emergent Behavior Pills */}
-                          <div className="flex flex-col gap-1">
-                            {behaviorLayers.map((l) => (
-                              <Tooltip key={l.layer}>
-                                <TooltipTrigger
-                                  render={
-                                    <div
+                          {/* 1. 5-Pip Chain-of-Command LED */}
+                          <Tooltip>
+                            <TooltipTrigger
+                              render={
+                                <div className="flex flex-col gap-0.5 cursor-default min-w-[72px] sm:min-w-0" />
+                              }
+                            >
+                              <div className="flex items-center justify-between text-[8px] font-mono uppercase text-slate-400 leading-none">
+                                <span>CHAIN</span>
+                                <span
+                                  className={cn(
+                                    'font-bold spa-tabular',
+                                    synergy.fullChainOfCommand
+                                      ? 'text-emerald-300'
+                                      : 'text-slate-300'
+                                  )}
+                                >
+                                  {synergy.presentChainTiers.size}/5
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-[2px]">
+                                {FORMATION_SLOTS.map((pipIdx) => {
+                                  const lit = pipIdx < synergy.presentChainTiers.size;
+                                  return (
+                                    <span
+                                      key={pipIdx}
                                       className={cn(
-                                        'px-2 py-0.5 rounded border text-[10px] font-medium cursor-default leading-tight truncate',
-                                        l.active
-                                          ? 'border-cyan-500/45 bg-cyan-950/35 text-cyan-100'
-                                          : 'border-slate-800 bg-slate-900/60 text-slate-400'
+                                        'h-1.5 flex-1 rounded-[1px]',
+                                        lit
+                                          ? synergy.fullChainOfCommand
+                                            ? 'bg-emerald-400 shadow-[0_0_4px_rgba(52,211,153,0.75)]'
+                                            : 'bg-amber-400'
+                                          : 'bg-slate-800/90'
                                       )}
                                     />
-                                  }
-                                >
-                                  {formatSnakeLabel(l.summary)}
-                                </TooltipTrigger>
-                                <TooltipContent side="top" className="font-sans text-[11px]">
-                                  <strong>{l.label}:</strong>{' '}
-                                  {l.active
-                                    ? `${formatSnakeLabel(l.summary)} (${l.officerName})`
-                                    : `${formatSnakeLabel(l.summary)} (Drone fallback)`}
-                                </TooltipContent>
-                              </Tooltip>
-                            ))}
+                                  );
+                                })}
+                              </div>
+                            </TooltipTrigger>
+                            <TooltipContent side="left" className="w-56 font-sans text-[11px]">
+                              <div className="font-semibold text-white mb-0.5">
+                                Chain of Command ({synergy.presentChainTiers.size}/5)
+                              </div>
+                              {synergy.leaderName ? (
+                                <div className="text-amber-200 text-[10.5px]">
+                                  Lead: {synergy.leaderName} ·{' '}
+                                  {formatSnakeLabel(synergy.leaderPlacementPref)}
+                                </div>
+                              ) : (
+                                <div className="text-slate-400 text-[10.5px]">
+                                  Unled Drone Squad
+                                </div>
+                              )}
+                              {synergy.fullChainOfCommand && (
+                                <div className="text-emerald-300 text-[10px] mt-0.5">
+                                  Full 5/5 Chain of Command Active
+                                </div>
+                              )}
+                            </TooltipContent>
+                          </Tooltip>
 
-                            {/* Active Emergent Effects Stacked Vertically Below Behavior */}
-                            {synergy.activeAffinityEffects.map((ef, i) => (
-                              <Tooltip key={`aff-${i}`}>
-                                <TooltipTrigger
-                                  render={
-                                    <div className="flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-950/60 border border-emerald-500/50 text-[10px] font-medium text-emerald-200 cursor-default leading-tight truncate" />
-                                  }
-                                >
-                                  <Award className="size-2.5 text-emerald-300 shrink-0" />
-                                  <span className="truncate">{ef.statSummary}</span>
-                                </TooltipTrigger>
-                                <TooltipContent side="top" className="font-sans text-[11px]">
-                                  <strong>{ef.perkName}</strong> · {ef.sourceName} affinity
-                                </TooltipContent>
-                              </Tooltip>
-                            ))}
+                          {/* 2. Formation 5-Dot Inline SVG + Doctrine Color Dot */}
+                          <Tooltip>
+                            <TooltipTrigger
+                              render={
+                                <div className="h-6 px-1.5 rounded bg-slate-950/75 border border-slate-800/90 flex items-center justify-between gap-1 cursor-default shrink-0" />
+                              }
+                            >
+                              <svg
+                                viewBox="0 0 28 16"
+                                className="w-7 h-4 shrink-0"
+                                aria-hidden="true"
+                              >
+                                {formationDots.map(([cx, cy], idx) => (
+                                  <circle
+                                    key={idx}
+                                    cx={cx}
+                                    cy={cy}
+                                    r={idx === 0 ? 1.8 : 1.4}
+                                    fill={
+                                      idx < squadUnits.length
+                                        ? formationOpt.dotColor
+                                        : 'rgba(148,163,184,0.28)'
+                                    }
+                                  />
+                                ))}
+                              </svg>
+                              <span
+                                aria-hidden="true"
+                                className="size-2.5 rounded-full border border-black/80 shrink-0"
+                                style={{ backgroundColor: doctrineOpt.dotColor }}
+                              />
+                            </TooltipTrigger>
+                            <TooltipContent side="left" className="w-60 font-sans text-[11px] p-2">
+                              <div className="font-mono text-[9.5px] uppercase text-slate-400 mb-1">
+                                Tactical Behavior Stack
+                              </div>
+                              {behaviorLayers.length > 0 ? (
+                                <div className="flex flex-col gap-1">
+                                  {behaviorLayers.map((l) => (
+                                    <div key={l.layer} className="leading-snug">
+                                      <span className="text-slate-400">{l.label}: </span>
+                                      <span
+                                        className={
+                                          l.active ? 'text-cyan-200 font-medium' : 'text-slate-300'
+                                        }
+                                      >
+                                        {formatSnakeLabel(l.summary)}
+                                      </span>
+                                      <span className="text-[10px] text-slate-500">
+                                        {' '}
+                                        ({l.active ? l.officerName : 'Drone'})
+                                      </span>
+                                    </div>
+                                  ))}
+                                </div>
+                              ) : (
+                                <div className="text-slate-300">
+                                  {formationOpt.label} · {doctrineOpt.label}
+                                </div>
+                              )}
+                            </TooltipContent>
+                          </Tooltip>
 
-                            {synergy.activeSquadAuras.map((ef, i) => (
-                              <Tooltip key={`aura-${i}`}>
-                                <TooltipTrigger
-                                  render={
-                                    <div className="flex items-center gap-1 px-2 py-0.5 rounded bg-cyan-950/60 border border-cyan-500/50 text-[10px] font-medium text-cyan-200 cursor-default leading-tight truncate" />
-                                  }
-                                >
-                                  <Crown className="size-2.5 text-cyan-300 shrink-0" />
-                                  <span className="truncate">{ef.statSummary}</span>
-                                </TooltipTrigger>
-                                <TooltipContent side="top" className="font-sans text-[11px]">
-                                  <strong>{ef.perkName}</strong> · Squad Aura from {ef.sourceName}
-                                </TooltipContent>
-                              </Tooltip>
-                            ))}
+                          {/* 3. Squad EHP & DPS Bars (Battalion-Normalized) */}
+                          <Tooltip>
+                            <TooltipTrigger
+                              render={
+                                <div className="flex flex-col gap-1 cursor-default min-w-[76px] sm:min-w-0" />
+                              }
+                            >
+                              <div className="flex items-center gap-1">
+                                <span className="w-5 text-[7.5px] font-mono font-bold text-emerald-300/90 leading-none">
+                                  EHP
+                                </span>
+                                <div className="flex-1 h-1.5 bg-slate-900/90 rounded-[1px] overflow-hidden">
+                                  <div
+                                    className="h-full bg-gradient-to-r from-sky-400 to-emerald-400"
+                                    style={{ width: `${ehpPct}%` }}
+                                  />
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-1">
+                                <span className="w-5 text-[7.5px] font-mono font-bold text-orange-300/90 leading-none">
+                                  DPS
+                                </span>
+                                <div className="flex-1 h-1.5 bg-slate-900/90 rounded-[1px] overflow-hidden">
+                                  <div
+                                    className="h-full bg-gradient-to-r from-amber-400 to-orange-400"
+                                    style={{ width: `${dpsPct}%` }}
+                                  />
+                                </div>
+                              </div>
+                            </TooltipTrigger>
+                            <TooltipContent side="left" className="font-mono text-[10px]">
+                              <div>EHP: {sqTelemetry.ehp.toLocaleString()}</div>
+                              <div>DPS: {sqTelemetry.dps.toLocaleString()}/s</div>
+                            </TooltipContent>
+                          </Tooltip>
 
-                            {synergy.activeChainPerks.map((ef, i) => (
-                              <div
-                                key={`coc-${i}`}
-                                className="flex items-center gap-1 px-2 py-0.5 rounded bg-amber-950/60 border border-amber-400/60 text-[10px] font-semibold text-amber-200 leading-tight truncate"
+                          {/* 4. Compact 2×3 Icon-Count Medallions */}
+                          <div className="grid grid-cols-3 gap-1 shrink-0">
+                            {/* Affinity */}
+                            <Tooltip>
+                              <TooltipTrigger
+                                render={
+                                  <div
+                                    className={cn(
+                                      'h-4.5 px-1 rounded border flex items-center justify-center gap-0.5 text-[8.5px] font-mono spa-tabular cursor-default',
+                                      synergy.activeAffinityEffects.length > 0
+                                        ? 'border-emerald-500/60 bg-emerald-950/60 text-emerald-200'
+                                        : 'border-slate-800/80 bg-slate-950/50 text-slate-600'
+                                    )}
+                                  />
+                                }
+                              >
+                                <Award className="size-2.5 shrink-0" />
+                                <span>{synergy.activeAffinityEffects.length}</span>
+                              </TooltipTrigger>
+                              <TooltipContent side="left" className="w-56 font-sans text-[11px]">
+                                <div className="font-semibold text-emerald-200 mb-0.5">
+                                  Hull Affinities ({synergy.activeAffinityEffects.length})
+                                </div>
+                                {synergy.activeAffinityEffects.length > 0 ? (
+                                  synergy.activeAffinityEffects.map((ef, i) => (
+                                    <div key={i} className="text-[10.5px] text-slate-200">
+                                      <strong>{ef.perkName}</strong> ({ef.sourceName}): {ef.statSummary}
+                                    </div>
+                                  ))
+                                ) : (
+                                  <div className="text-slate-400">No active affinity perks</div>
+                                )}
+                              </TooltipContent>
+                            </Tooltip>
+
+                            {/* Squad Auras */}
+                            <Tooltip>
+                              <TooltipTrigger
+                                render={
+                                  <div
+                                    className={cn(
+                                      'h-4.5 px-1 rounded border flex items-center justify-center gap-0.5 text-[8.5px] font-mono spa-tabular cursor-default',
+                                      synergy.activeSquadAuras.length > 0
+                                        ? 'border-cyan-500/60 bg-cyan-950/60 text-cyan-200'
+                                        : 'border-slate-800/80 bg-slate-950/50 text-slate-600'
+                                    )}
+                                  />
+                                }
+                              >
+                                <Crown className="size-2.5 shrink-0" />
+                                <span>{synergy.activeSquadAuras.length}</span>
+                              </TooltipTrigger>
+                              <TooltipContent side="left" className="w-56 font-sans text-[11px]">
+                                <div className="font-semibold text-cyan-200 mb-0.5">
+                                  Squad Auras ({synergy.activeSquadAuras.length})
+                                </div>
+                                {synergy.activeSquadAuras.length > 0 ? (
+                                  synergy.activeSquadAuras.map((ef, i) => (
+                                    <div key={i} className="text-[10.5px] text-slate-200">
+                                      <strong>{ef.perkName}</strong> ({ef.sourceName}): {ef.statSummary}
+                                    </div>
+                                  ))
+                                ) : (
+                                  <div className="text-slate-400">No active squad auras</div>
+                                )}
+                              </TooltipContent>
+                            </Tooltip>
+
+                            {/* Chain Perks */}
+                            <Tooltip>
+                              <TooltipTrigger
+                                render={
+                                  <div
+                                    className={cn(
+                                      'h-4.5 px-1 rounded border flex items-center justify-center gap-0.5 text-[8.5px] font-mono spa-tabular cursor-default',
+                                      synergy.activeChainPerks.length > 0
+                                        ? 'border-amber-400/70 bg-amber-950/60 text-amber-200'
+                                        : 'border-slate-800/80 bg-slate-950/50 text-slate-600'
+                                    )}
+                                  />
+                                }
                               >
                                 <Sparkles className="size-2.5 shrink-0" />
-                                <span className="truncate">5/5 {ef.statSummary}</span>
-                              </div>
-                            ))}
-
-                            {synergy.auxSummaries.map((ax, i) => (
-                              <div
-                                key={`aux-${i}`}
-                                className="flex items-center gap-1 px-2 py-0.5 rounded bg-amber-950/45 border border-amber-500/45 text-[10px] font-mono text-amber-200 leading-tight truncate"
-                              >
-                                <span className="truncate">
-                                  {ax.count}× {formatUnitClassName(ax.unitClass)}
-                                </span>
-                              </div>
-                            ))}
-
-                            {synergy.activeSkills.slice(0, 2).map((sk, i) => (
-                              <div
-                                key={`sk-${i}`}
-                                className="flex items-center gap-1 px-2 py-0.5 rounded bg-indigo-950/55 border border-indigo-400/40 text-[10px] text-indigo-200 leading-tight truncate"
-                              >
-                                <Zap className="size-2.5 text-indigo-300 shrink-0" />
-                                <span className="truncate">
-                                  {sk.skillName} ({Math.round(sk.cooldownSec)}s)
-                                </span>
-                              </div>
-                            ))}
-                            {synergy.activeSkills.length > 2 && (
-                              <div className="text-[9.5px] font-mono text-slate-400 px-1">
-                                +{synergy.activeSkills.length - 2} more skills
-                              </div>
-                            )}
-
-                            {synergy.droneCount > 0 && (() => {
-                              const droneSummary =
-                                synergy.slottedCount > 0
-                                  ? 'Drones follow squad'
-                                  : resolveSquadDroneFallbackSummary(
-                                      squadUnits,
-                                      sq?.pilotIds,
-                                      units,
-                                      pilotDock.catalog
-                                    );
-                              return (
-                                <div
-                                  title={droneSummary}
-                                  className="text-[9.5px] text-slate-400 flex items-center gap-1 px-1 pt-0.5"
-                                >
-                                  <Bot className="size-2.5 shrink-0" />
-                                  <span className="truncate">{droneSummary}</span>
+                                <span>{synergy.activeChainPerks.length}</span>
+                              </TooltipTrigger>
+                              <TooltipContent side="left" className="w-56 font-sans text-[11px]">
+                                <div className="font-semibold text-amber-200 mb-0.5">
+                                  Chain Perks ({synergy.activeChainPerks.length})
                                 </div>
-                              );
-                            })()}
+                                {synergy.activeChainPerks.length > 0 ? (
+                                  synergy.activeChainPerks.map((ef, i) => (
+                                    <div key={i} className="text-[10.5px] text-slate-200">
+                                      5/5 {ef.statSummary}
+                                    </div>
+                                  ))
+                                ) : (
+                                  <div className="text-slate-400">
+                                    Requires 5/5 Chain of Command
+                                  </div>
+                                )}
+                              </TooltipContent>
+                            </Tooltip>
+
+                            {/* Active Skills */}
+                            <Tooltip>
+                              <TooltipTrigger
+                                render={
+                                  <div
+                                    className={cn(
+                                      'h-4.5 px-1 rounded border flex items-center justify-center gap-0.5 text-[8.5px] font-mono spa-tabular cursor-default',
+                                      synergy.activeSkills.length > 0
+                                        ? 'border-indigo-400/60 bg-indigo-950/60 text-indigo-200'
+                                        : 'border-slate-800/80 bg-slate-950/50 text-slate-600'
+                                    )}
+                                  />
+                                }
+                              >
+                                <Zap className="size-2.5 shrink-0" />
+                                <span>{synergy.activeSkills.length}</span>
+                              </TooltipTrigger>
+                              <TooltipContent side="left" className="w-56 font-sans text-[11px]">
+                                <div className="font-semibold text-indigo-200 mb-0.5">
+                                  Active Skills ({synergy.activeSkills.length})
+                                </div>
+                                {synergy.activeSkills.length > 0 ? (
+                                  synergy.activeSkills.map((sk, i) => (
+                                    <div key={i} className="text-[10.5px] text-slate-200">
+                                      {sk.skillName} ({Math.round(sk.cooldownSec)}s)
+                                    </div>
+                                  ))
+                                ) : (
+                                  <div className="text-slate-400">No active pilot skills</div>
+                                )}
+                              </TooltipContent>
+                            </Tooltip>
+
+                            {/* Drones */}
+                            <Tooltip>
+                              <TooltipTrigger
+                                render={
+                                  <div
+                                    className={cn(
+                                      'h-4.5 px-1 rounded border flex items-center justify-center gap-0.5 text-[8.5px] font-mono spa-tabular cursor-default',
+                                      synergy.droneCount > 0
+                                        ? 'border-slate-600 bg-slate-900/80 text-slate-200'
+                                        : 'border-slate-800/80 bg-slate-950/50 text-slate-600'
+                                    )}
+                                  />
+                                }
+                              >
+                                <Bot className="size-2.5 shrink-0" />
+                                <span>{synergy.droneCount}</span>
+                              </TooltipTrigger>
+                              <TooltipContent side="left" className="w-56 font-sans text-[11px]">
+                                <div className="font-semibold text-slate-200 mb-0.5">
+                                  Unpiloted Drones ({synergy.droneCount})
+                                </div>
+                                <div className="text-[10.5px] text-slate-300">
+                                  {synergy.droneCount === 0
+                                    ? 'All hulls piloted'
+                                    : synergy.slottedCount > 0
+                                    ? 'Drones follow squad officer AI'
+                                    : resolveSquadDroneFallbackSummary(
+                                        squadUnits,
+                                        sq?.pilotIds,
+                                        units,
+                                        pilotDock.catalog
+                                      )}
+                                </div>
+                              </TooltipContent>
+                            </Tooltip>
+
+                            {/* Auxiliary Craft */}
+                            <Tooltip>
+                              <TooltipTrigger
+                                render={
+                                  <div
+                                    className={cn(
+                                      'h-4.5 px-1 rounded border flex items-center justify-center text-[8.5px] font-mono spa-tabular cursor-default',
+                                      auxTotalCount > 0
+                                        ? 'border-amber-500/60 bg-amber-950/50 text-amber-200'
+                                        : 'border-slate-800/80 bg-slate-950/50 text-slate-600'
+                                    )}
+                                  />
+                                }
+                              >
+                                <span>×{auxTotalCount}</span>
+                              </TooltipTrigger>
+                              <TooltipContent side="left" className="w-56 font-sans text-[11px]">
+                                <div className="font-semibold text-amber-200 mb-0.5">
+                                  Auxiliary Craft (×{auxTotalCount})
+                                </div>
+                                {synergy.auxSummaries.length > 0 ? (
+                                  synergy.auxSummaries.map((ax, i) => (
+                                    <div key={i} className="text-[10.5px] text-slate-200">
+                                      {ax.count}× {formatUnitClassName(ax.unitClass)}
+                                    </div>
+                                  ))
+                                ) : (
+                                  <div className="text-slate-400">No command ship auxiliaries</div>
+                                )}
+                              </TooltipContent>
+                            </Tooltip>
                           </div>
                         </>
                       )}
