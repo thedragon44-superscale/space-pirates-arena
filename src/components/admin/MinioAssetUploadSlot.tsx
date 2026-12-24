@@ -3,15 +3,17 @@
 // Uses the exact game-wide pipeline: client-side optimizeImageForUpload (WebP + resize + 256px thumb)
 // -> adminUploadNarrativeAsset (/api/admin/arena/sp/narrative-assets -> MinIO).
 import React, { useEffect, useRef, useState } from 'react';
-import { FolderOpen, ImageOff, RefreshCw, UploadCloud, X } from 'lucide-react';
+import { FolderOpen, ImageOff, RefreshCw, Scissors, UploadCloud, X } from 'lucide-react';
 import {
   type NarrativeAsset,
   adminUploadNarrativeAsset,
 } from '../../services/campaignAdminService';
+import type { AssetAspectPreset, CutoutMode } from '../../utils/assetAlphaProcessor';
 import { formatCompactBytes, optimizeImageForUpload } from '../../utils/imageOptimize';
 import { resolveNarrativeMediaUrl, withMediaRetryParam } from '../../utils/mediaUrl';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
+import { AlphaCutoutDialog } from '@/components/shared/AlphaCutoutDialog';
 import { MediaPickerModal } from './campaign/MediaPickerModal';
 
 export interface MinioAssetUploadSlotProps {
@@ -24,6 +26,10 @@ export interface MinioAssetUploadSlotProps {
   compact?: boolean;
   disabled?: boolean;
   pickerTitle?: string;
+  enableAlphaCutout?: boolean;
+  defaultCutoutMode?: CutoutMode;
+  defaultCutoutAspect?: AssetAspectPreset;
+  maxCutoutDim?: number;
   onChange: (nextPath: string) => void;
   onError?: (msg: string) => void;
   className?: string;
@@ -53,6 +59,10 @@ export const MinioAssetUploadSlot: React.FC<MinioAssetUploadSlotProps> = ({
   compact = false,
   disabled = false,
   pickerTitle,
+  enableAlphaCutout = category === 'portrait',
+  defaultCutoutMode = 'solid_key',
+  defaultCutoutAspect = 'portrait_3_4',
+  maxCutoutDim = 1024,
   onChange,
   onError,
   className,
@@ -65,6 +75,8 @@ export const MinioAssetUploadSlot: React.FC<MinioAssetUploadSlotProps> = ({
   const [imgError, setImgError] = useState(false);
   const [retryNonce, setRetryNonce] = useState(0);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [cutoutOpen, setCutoutOpen] = useState(false);
+  const [pendingFile, setPendingFile] = useState<File | null>(null);
 
   const resolvedUrl = resolveNarrativeMediaUrl(value);
   const hasImage = Boolean(resolvedUrl);
@@ -74,25 +86,25 @@ export const MinioAssetUploadSlot: React.FC<MinioAssetUploadSlotProps> = ({
     setRetryNonce(0);
   }, [value]);
 
-  const handleFile = async (file: File | undefined | null) => {
-    if (!file || disabled || uploading) return;
+  const uploadFinalAsset = async (
+    file: File,
+    thumbnail?: File,
+    originalBytes?: number
+  ) => {
     setUploading(true);
     setProgressPct(0);
     setSizeNote(null);
     try {
-      const opt = await optimizeImageForUpload(file, category);
       const asset: NarrativeAsset = await adminUploadNarrativeAsset({
-        file: opt.file,
-        thumbnail: opt.thumbnail,
+        file,
+        thumbnail,
         category,
         label: cleanLabelFromFilename(file.name),
         tags,
         onProgress: (pct) => setProgressPct(pct),
       });
-      if (opt.optimized) {
-        setSizeNote(
-          `${formatCompactBytes(opt.originalBytes)} → ${formatCompactBytes(opt.finalBytes)}`
-        );
+      if (originalBytes && originalBytes > file.size) {
+        setSizeNote(`${formatCompactBytes(originalBytes)} → ${formatCompactBytes(file.size)}`);
       }
       setImgError(false);
       setRetryNonce(0);
@@ -100,10 +112,27 @@ export const MinioAssetUploadSlot: React.FC<MinioAssetUploadSlotProps> = ({
     } catch (e) {
       const msg = e instanceof Error ? e.message : `Failed to upload ${label}`;
       onError?.(msg);
+      throw e;
     } finally {
       setUploading(false);
       setProgressPct(0);
       if (inputRef.current) inputRef.current.value = '';
+    }
+  };
+
+  const handleFile = async (file: File | undefined | null) => {
+    if (!file || disabled || uploading) return;
+    if (enableAlphaCutout) {
+      setPendingFile(file);
+      setCutoutOpen(true);
+      if (inputRef.current) inputRef.current.value = '';
+      return;
+    }
+    try {
+      const opt = await optimizeImageForUpload(file, category);
+      await uploadFinalAsset(opt.file, opt.thumbnail, opt.optimized ? opt.originalBytes : undefined);
+    } catch {
+      // handled inside uploadFinalAsset
     }
   };
 
@@ -135,6 +164,23 @@ export const MinioAssetUploadSlot: React.FC<MinioAssetUploadSlotProps> = ({
             <FolderOpen className="size-3 mr-1" />
             Library
           </Button>
+          {enableAlphaCutout && hasImage && (
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              disabled={disabled || uploading}
+              onClick={() => {
+                setPendingFile(null);
+                setCutoutOpen(true);
+              }}
+              title="Remove background / edit alpha on existing asset"
+              className="h-6 px-2 text-[10px] border-cyan-500/40 bg-cyan-950/30 text-cyan-200 hover:border-cyan-400 cursor-pointer"
+            >
+              <Scissors className="size-3 mr-1" />
+              Cutout
+            </Button>
+          )}
           {hasImage && (
             <Button
               type="button"
@@ -199,7 +245,7 @@ export const MinioAssetUploadSlot: React.FC<MinioAssetUploadSlotProps> = ({
         <input
           ref={inputRef}
           type="file"
-          accept={ACCEPT_BY_CAT[category]}
+          accept={enableAlphaCutout ? ACCEPT_BY_CAT.backdrop : ACCEPT_BY_CAT[category]}
           className="hidden"
           onChange={(e) => {
             const file = e.target.files?.[0];
@@ -306,6 +352,25 @@ export const MinioAssetUploadSlot: React.FC<MinioAssetUploadSlotProps> = ({
         }}
         onClose={() => setPickerOpen(false)}
       />
+
+      {enableAlphaCutout && cutoutOpen && (
+        <AlphaCutoutDialog
+          open={cutoutOpen}
+          onOpenChange={(nextOpen) => {
+            setCutoutOpen(nextOpen);
+            if (!nextOpen) setPendingFile(null);
+          }}
+          title={`Alpha Cutout — ${label}`}
+          initialFile={pendingFile}
+          sourceUrl={pendingFile ? null : resolvedUrl || null}
+          defaultMode={defaultCutoutMode}
+          defaultAspect={defaultCutoutAspect}
+          maxDim={maxCutoutDim}
+          onConfirm={(file, thumb) =>
+            uploadFinalAsset(file, thumb, pendingFile?.size)
+          }
+        />
+      )}
     </div>
   );
 };

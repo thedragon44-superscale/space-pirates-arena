@@ -21,7 +21,11 @@ import {
   adminUploadNarrativeAsset,
 } from '@/services/campaignAdminService';
 import type { SpriteFraming } from '@/services/campaignService';
-import type { AssetAspectPreset, CutoutMode } from '@/utils/assetAlphaProcessor';
+import {
+  type AssetAspectPreset,
+  type CutoutMode,
+  processAssetAlpha,
+} from '@/utils/assetAlphaProcessor';
 import { formatCompactBytes, optimizeImageForUpload } from '@/utils/imageOptimize';
 import { resolveNarrativeMediaUrl, withMediaRetryParam } from '@/utils/mediaUrl';
 import { cn } from '@/lib/utils';
@@ -106,7 +110,10 @@ export const TacticalMediaSlot: React.FC<TacticalMediaSlotProps> = ({
     category ?? (variant === 'audio' ? 'voice' : variant === 'backdrop' ? 'backdrop' : 'portrait');
   const isImage = effectiveCategory === 'portrait' || effectiveCategory === 'backdrop';
   const isBatch = variant === 'batch';
-  const alphaEnabled = !isBatch && effectiveCategory === 'portrait' && (alphaCutout?.enabled ?? true);
+  const wantsAlpha =
+    alphaCutout?.enabled !== undefined ? alphaCutout.enabled : effectiveCategory === 'portrait';
+  const alphaEnabled = !isBatch && isImage && wantsAlpha;
+  const batchAlphaAvailable = isBatch && isImage && wantsAlpha;
 
   const inputRef = useRef<HTMLInputElement | null>(null);
   const dragDepthRef = useRef<number>(0);
@@ -122,6 +129,9 @@ export const TacticalMediaSlot: React.FC<TacticalMediaSlotProps> = ({
   const [pickerOpen, setPickerOpen] = useState(false);
   const [cutoutOpen, setCutoutOpen] = useState(false);
   const [pendingCutoutFile, setPendingCutoutFile] = useState<File | null>(null);
+  const [batchCutoutMode, setBatchCutoutMode] = useState<CutoutMode>(
+    alphaCutout?.defaultMode ?? 'none'
+  );
   const [batchQueue, setBatchQueue] = useState<BatchQueueItem[]>([]);
 
   const resolvedUrl = resolveNarrativeMediaUrl(value);
@@ -137,7 +147,18 @@ export const TacticalMediaSlot: React.FC<TacticalMediaSlotProps> = ({
     let thumbnail: File | undefined;
     let savedNote: string | null = null;
 
-    if (effectiveCategory === 'portrait' || effectiveCategory === 'backdrop') {
+    if (batchAlphaAvailable && batchCutoutMode !== 'none') {
+      const processed = await processAssetAlpha(file, {
+        mode: batchCutoutMode,
+        aspectPreset: alphaCutout?.defaultAspect ?? 'portrait_3_4',
+        maxDim: alphaCutout?.maxDim ?? 1024,
+        filename: file.name,
+        generateThumbnail: true,
+      });
+      uploadFile = processed.file;
+      thumbnail = processed.thumbnail;
+      savedNote = `ALPHA-${batchCutoutMode === 'ai' ? 'AI' : 'KEY'} | ${formatCompactBytes(processed.bytes)}`;
+    } else if (effectiveCategory === 'portrait' || effectiveCategory === 'backdrop') {
       const opt = await optimizeImageForUpload(file, effectiveCategory);
       uploadFile = opt.file;
       thumbnail = opt.thumbnail;
@@ -277,18 +298,46 @@ export const TacticalMediaSlot: React.FC<TacticalMediaSlotProps> = ({
       )}
     >
       {/* Header Row */}
-      {(label || savingsBadge) && (
+      {(label || savingsBadge || batchAlphaAvailable) && (
         <div className="flex flex-wrap items-center justify-between gap-1.5">
           {label && (
             <span className="font-mono text-[10px] font-bold uppercase tracking-[0.1em] text-[var(--spa-text-secondary)]">
               [{label}]
             </span>
           )}
-          {savingsBadge && (
-            <span className="px-1.5 py-0.5 rounded-none bg-[var(--spa-emerald)] text-[#06070a] font-mono text-[9px] font-bold uppercase">
-              [{savingsBadge}]
-            </span>
-          )}
+          <div className="flex items-center gap-1.5 ml-auto">
+            {batchAlphaAvailable && (
+              <button
+                type="button"
+                disabled={disabled || uploading}
+                onClick={() =>
+                  setBatchCutoutMode((prev) =>
+                    prev === 'none' ? 'solid_key' : prev === 'solid_key' ? 'ai' : 'none'
+                  )
+                }
+                title="Cycle batch background removal mode: OFF → Solid-BG Key → AI Cutout"
+                className={cn(
+                  'h-5 px-1.5 rounded-none border font-mono text-[9px] font-bold uppercase spa-snap cursor-pointer disabled:opacity-40',
+                  batchCutoutMode === 'none'
+                    ? 'border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)] text-[var(--spa-text-muted)]'
+                    : batchCutoutMode === 'solid_key'
+                    ? 'border-[var(--spa-cyan)] bg-[var(--spa-cyan-dim)] text-[var(--spa-cyan)]'
+                    : 'border-[var(--spa-amber)] bg-[var(--spa-amber-dim)] text-[var(--spa-amber-hot)]'
+                )}
+              >
+                {batchCutoutMode === 'none'
+                  ? 'BG CUTOUT: OFF'
+                  : batchCutoutMode === 'solid_key'
+                  ? 'BG CUTOUT: KEY'
+                  : 'BG CUTOUT: AI'}
+              </button>
+            )}
+            {savingsBadge && (
+              <span className="px-1.5 py-0.5 rounded-none bg-[var(--spa-emerald)] text-[#06070a] font-mono text-[9px] font-bold uppercase">
+                [{savingsBadge}]
+              </span>
+            )}
+          </div>
         </div>
       )}
 
@@ -297,7 +346,10 @@ export const TacticalMediaSlot: React.FC<TacticalMediaSlotProps> = ({
         ref={inputRef}
         type="file"
         multiple={isBatch}
-        accept={getAcceptForCategory(effectiveCategory, alphaEnabled)}
+        accept={getAcceptForCategory(
+          effectiveCategory,
+          alphaEnabled || (batchAlphaAvailable && batchCutoutMode !== 'none')
+        )}
         disabled={disabled}
         className="hidden"
         onChange={(e) => {

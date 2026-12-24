@@ -56,6 +56,7 @@ interface UploadItemState {
   filename: string;
   progress: number;
   status: 'uploading' | 'done' | 'error';
+  stageNote?: string;
   sizeNote?: string;
   error?: string;
 }
@@ -104,6 +105,10 @@ export const AssetDropzone: React.FC<AssetDropzoneProps> = ({
     category === 'portrait' && cutoutMode !== 'none'
       ? '.png,.webp,.jpg,.jpeg,image/png,image/webp,image/jpeg'
       : spec.accept;
+  const effectiveHint =
+    category === 'portrait' && cutoutMode !== 'none'
+      ? '.png, .webp, .jpg (alpha cutout → RGBA WebP, max 12 MB)'
+      : spec.hint;
 
   const handleFiles = async (fileList: FileList | File[]) => {
     if (busyRef.current) return;
@@ -139,12 +144,26 @@ export const AssetDropzone: React.FC<AssetDropzoneProps> = ({
         let thumbnailFile: File | undefined;
         let sizeNote: string | undefined;
         if (category === 'portrait' && cutoutMode !== 'none') {
+          setQueue((prev) =>
+            prev.map((q) =>
+              q.id === itemId
+                ? { ...q, stageNote: cutoutMode === 'ai' ? 'AI 0%' : 'KEYING...' }
+                : q
+            )
+          );
           const processed = await processAssetAlpha(f, {
             mode: cutoutMode,
             aspectPreset: 'portrait_3_4',
             maxDim: 1024,
             filename: f.name,
             generateThumbnail: true,
+            onProgress: (_stage, pct) => {
+              setQueue((prev) =>
+                prev.map((q) =>
+                  q.id === itemId ? { ...q, stageNote: `AI ${pct}%` } : q
+                )
+              );
+            },
           });
           uploadFile = processed.file;
           thumbnailFile = processed.thumbnail;
@@ -153,7 +172,9 @@ export const AssetDropzone: React.FC<AssetDropzoneProps> = ({
           })`;
           setQueue((prev) =>
             prev.map((q) =>
-              q.id === itemId ? { ...q, filename: processed.file.name, sizeNote } : q
+              q.id === itemId
+                ? { ...q, filename: processed.file.name, stageNote: undefined, sizeNote }
+                : q
             )
           );
         } else if (autoOptimize && isImageCategory) {
@@ -297,8 +318,34 @@ export const AssetDropzone: React.FC<AssetDropzoneProps> = ({
 
             <div className="flex items-center gap-2 shrink-0 ml-auto">
               <span className="text-[10px] font-mono text-[var(--spa-text-secondary)] hidden sm:inline">
-                {spec.hint}
+                {effectiveHint}
               </span>
+              {category === 'portrait' && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setCutoutMode((prev) =>
+                      prev === 'none' ? 'solid_key' : prev === 'solid_key' ? 'ai' : 'none'
+                    );
+                  }}
+                  title="Cycle batch background removal mode: OFF → Solid-BG Key → AI Cutout"
+                  className={cn(
+                    'h-6 px-2 rounded-none border-2 text-[9px] font-mono font-bold uppercase shrink-0 spa-snap cursor-pointer',
+                    cutoutMode === 'none'
+                      ? 'bg-[var(--spa-surface-bulkhead)] border-[var(--spa-border-dim)] text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)]'
+                      : cutoutMode === 'solid_key'
+                      ? 'bg-[var(--spa-cyan-dim)] border-[var(--spa-cyan)] text-[var(--spa-cyan)]'
+                      : 'bg-[var(--spa-amber-dim)] border-[var(--spa-amber)] text-[var(--spa-amber-hot)]'
+                  )}
+                >
+                  {cutoutMode === 'none'
+                    ? 'CUTOUT: OFF'
+                    : cutoutMode === 'solid_key'
+                    ? 'CUTOUT: KEY'
+                    : 'CUTOUT: AI'}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={(e) => {
@@ -334,7 +381,7 @@ export const AssetDropzone: React.FC<AssetDropzoneProps> = ({
                 ? `Release to Upload ${spec.title}`
                 : `Drop ${spec.title} Here or Click to Browse`}
             </div>
-            <div className="text-[10px] font-mono text-[var(--spa-text-secondary)]">{spec.hint}</div>
+            <div className="text-[10px] font-mono text-[var(--spa-text-secondary)]">{effectiveHint}</div>
           </>
         )}
       </div>
@@ -445,7 +492,9 @@ export const AssetDropzone: React.FC<AssetDropzoneProps> = ({
                       <span className="truncate">{item.error}</span>
                     </span>
                   ) : (
-                    <span className="text-[var(--spa-cyan)] spa-tabular shrink-0">{item.progress}%</span>
+                    <span className="text-[var(--spa-cyan)] spa-tabular shrink-0">
+                      {item.stageNote ? item.stageNote : `${item.progress}%`}
+                    </span>
                   )}
                 </div>
                 {item.status === 'uploading' && (

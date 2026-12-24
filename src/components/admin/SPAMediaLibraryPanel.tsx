@@ -11,6 +11,7 @@ import {
   Mic,
   Music,
   RefreshCw,
+  Scissors,
   Search,
   UploadCloud,
   UserSquare2,
@@ -25,6 +26,7 @@ import {
   adminDeleteSfxBinding,
   adminListNarrativeAssets,
   adminPutSfxBinding,
+  adminUploadNarrativeAsset,
 } from '../../services/campaignAdminService';
 import { loadRemoteBgmTracks } from '../../audio/bgmCatalog';
 import {
@@ -37,6 +39,7 @@ import { resolveNarrativeMediaUrl, withMediaRetryParam } from '../../utils/media
 import { useAdminAudioStore } from '../../stores/useAdminAudioStore';
 import { cn } from '@/lib/utils';
 import { Input } from '@/components/ui/input';
+import { AlphaCutoutDialog } from '@/components/shared/AlphaCutoutDialog';
 import { AssetDropzone } from './campaign/AssetDropzone';
 import {
   DeckButton,
@@ -113,6 +116,15 @@ function formatCodecBadge(mimeType?: string, filePath?: string): string {
   return 'FILE';
 }
 
+function cleanLabelFromFilename(filename: string): string {
+  const stem = filename.replace(/\.[^.]+$/, '');
+  return stem
+    .replace(/[_-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/\b\w/g, (m) => m.toUpperCase());
+}
+
 export interface SPAMediaLibraryPanelProps {
   category: NarrativeAssetCategory;
 }
@@ -138,6 +150,11 @@ export const SPAMediaLibraryPanel: React.FC<SPAMediaLibraryPanelProps> = ({ cate
   } | null>(null);
   const [busyBindingAssetId, setBusyBindingAssetId] = useState<number | null>(null);
   const [armedUnbind, setArmedUnbind] = useState<{ assetId: number; cueKey: string } | null>(null);
+  const [cutoutTarget, setCutoutTarget] = useState<
+    | null
+    | { kind: 'new' }
+    | { kind: 'existing'; asset: NarrativeAsset }
+  >(null);
 
   const sfxBankVersion = useSfxBankVersion();
   const sfxBindings = useMemo(() => getSfxBindingsList(), [sfxBankVersion]);
@@ -166,6 +183,7 @@ export const SPAMediaLibraryPanel: React.FC<SPAMediaLibraryPanelProps> = ({ cate
     setTagFilter('ALL');
     setUnassignedOnly(false);
     setArmedUnbind(null);
+    setCutoutTarget(null);
   }, [category]);
 
   const fetchSeqRef = useRef<number>(0);
@@ -416,6 +434,19 @@ export const SPAMediaLibraryPanel: React.FC<SPAMediaLibraryPanelProps> = ({ cate
                 </button>
               )}
             </div>
+
+            {!isAudioCategory && (
+              <DeckButton
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => setCutoutTarget({ kind: 'new' })}
+                title="Open interactive Alpha Cutout Studio to snip background before uploading"
+              >
+                <Scissors className="size-3.5 text-[var(--spa-cyan)]" />
+                <span>Snip &amp; Upload</span>
+              </DeckButton>
+            )}
 
             <DeckButton
               type="button"
@@ -833,6 +864,15 @@ export const SPAMediaLibraryPanel: React.FC<SPAMediaLibraryPanelProps> = ({ cate
                         <DeckIconButton
                           type="button"
                           variant="secondary"
+                          onClick={() => setCutoutTarget({ kind: 'existing', asset })}
+                          title="Remove background / alpha cutout"
+                          ariaLabel={`Alpha cutout for ${asset.label}`}
+                        >
+                          <Scissors className="size-3 text-[var(--spa-cyan)]" />
+                        </DeckIconButton>
+                        <DeckIconButton
+                          type="button"
+                          variant="secondary"
                           onClick={() => void handleCopyPath(asset)}
                           title="Copy URL"
                           ariaLabel={`Copy URL for ${asset.label}`}
@@ -858,6 +898,49 @@ export const SPAMediaLibraryPanel: React.FC<SPAMediaLibraryPanelProps> = ({ cate
           </div>
         )}
       </div>
+
+      {cutoutTarget && !isAudioCategory && (
+        <AlphaCutoutDialog
+          open={Boolean(cutoutTarget)}
+          onOpenChange={(open) => {
+            if (!open) setCutoutTarget(null);
+          }}
+          title={
+            cutoutTarget.kind === 'existing'
+              ? `Alpha Cutout — ${cutoutTarget.asset.label}`
+              : `Snip & Upload — ${activeCategoryMeta.label}`
+          }
+          sourceUrl={
+            cutoutTarget.kind === 'existing'
+              ? resolveNarrativeMediaUrl(cutoutTarget.asset.filePath)
+              : null
+          }
+          sourceFilename={
+            cutoutTarget.kind === 'existing'
+              ? `${cutoutTarget.asset.slug || cutoutTarget.asset.label}.webp`
+              : undefined
+          }
+          defaultMode="solid_key"
+          defaultAspect={category === 'portrait' ? 'portrait_3_4' : 'free'}
+          maxDim={category === 'portrait' ? 1024 : 1920}
+          confirmLabel={
+            cutoutTarget.kind === 'existing' ? 'Upload Cutout Copy' : 'Confirm & Upload WebP'
+          }
+          onConfirm={async (file, thumbnail) => {
+            const created = await adminUploadNarrativeAsset({
+              file,
+              thumbnail,
+              category,
+              label:
+                cutoutTarget.kind === 'existing'
+                  ? `${cutoutTarget.asset.label} (Cutout)`
+                  : cleanLabelFromFilename(file.name),
+              tags: cutoutTarget.kind === 'existing' ? cutoutTarget.asset.tags : [],
+            });
+            setAssets((prev) => [created, ...prev]);
+          }}
+        />
+      )}
     </div>
   );
 };

@@ -2,7 +2,7 @@
 // Interactive portrait preview frame that acts directly as a click-to-upload and
 // drag-and-drop upload/replace target with live SpriteFraming preview.
 import React, { useEffect, useRef, useState } from 'react';
-import { ImageOff, RefreshCw, UploadCloud } from 'lucide-react';
+import { ImageOff, RefreshCw, Scissors, UploadCloud } from 'lucide-react';
 import {
   NarrativeAsset,
   adminUploadNarrativeAsset,
@@ -280,6 +280,23 @@ export const PortraitUploadFrame: React.FC<PortraitUploadFrameProps> = ({
             {dragging ? 'Drop Image' : compact ? 'Replace' : 'Click / Drop Replace'}
           </span>
         </div>
+      )}
+
+      {/* Re-Cutout Existing Portrait Trigger */}
+      {hasImage && enableAlphaCutout && !uploading && !disabled && (
+        <button
+          type="button"
+          title="Edit alpha / remove background on existing portrait"
+          aria-label={`Edit alpha cutout for ${alt}`}
+          onClick={(e) => {
+            e.stopPropagation();
+            setPendingFile(null);
+            setCutoutOpen(true);
+          }}
+          className="absolute top-1 right-1 z-10 size-6 inline-flex items-center justify-center rounded-none border border-cyan-400/60 bg-[#040814]/85 text-cyan-300 hover:bg-cyan-400 hover:text-[#040814] opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity cursor-pointer"
+        >
+          <Scissors className="size-3" />
+        </button>
       )}
 
       {/* Upload Progress Overlay */}
