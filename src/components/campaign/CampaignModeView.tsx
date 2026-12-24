@@ -12,6 +12,7 @@ import { narrativeAudio } from '../../audio/narrativeAudio';
 import { spAudio } from '../../audio/spacePiratesAudio';
 import { useSettingsStore } from '../../config/settingsStore';
 import { useHideGlobalNav, useSubmodeTag } from '../../config/shellStore';
+import { useMatchTelemetryStream } from '../../hooks/useMatchTelemetryStream';
 import { useSpacePiratesArenaSocket } from '../../hooks/useSpacePiratesArenaSocket';
 import { MatchPhase, SkirmishMode } from '../../parsers/spacePiratesArenaCodec';
 import {
@@ -30,6 +31,8 @@ import {
   SPAPlayerLoadout,
   computeSPASquadCost,
   fetchSPAConfig,
+  fetchSPACosmeticKits,
+  fetchSPACosmeticsCatalog,
   fetchSPALoreAI,
 } from '../../services/spaService';
 import {
@@ -133,6 +136,7 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
   const flagshipTrailingTimerRef = useRef<number | null>(null);
   const deployPulseTimerRef = useRef<number | null>(null);
   const matchDialogueEnabled = useSettingsStore((s) => s.matchDialogueEnabled);
+  const matchHudSide = useSettingsStore((s) => s.matchHudSide);
   const setSetting = useSettingsStore((s) => s.setSetting);
 
   const autoJoinedRoomRef = useRef<string>('');
@@ -164,6 +168,11 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
   useEffect(() => {
     loadAll();
   }, [loadAll]);
+
+  useEffect(() => {
+    void fetchSPACosmeticsCatalog();
+    void fetchSPACosmeticKits();
+  }, []);
 
   const activeCampaign = useMemo(() => {
     if (!runtime || runtime.campaigns.length === 0) return null;
@@ -254,12 +263,19 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
     sendFlagshipInput,
   } = useSpacePiratesArenaSocket(stage === 'live-match' ? roomId : '', 'pve', player.id);
 
+  const { events: telemetryEvents } = useMatchTelemetryStream({
+    hud,
+    mySeatIndex: mySeat?.seatIndex ?? -1,
+    latestStateRef,
+    config,
+  });
+
   const selectedSquadSlot = activeBattalion === 1 ? selectedSquadRow + 1 : selectedSquadRow + 5;
 
   const selectedSquadPill = useMemo(() => {
     const sq = activeLoadout?.squads.find((s) => s.id === selectedSquadSlot);
     if (!sq || sq.units.length === 0) {
-      return { name: '', cost: 0, affordable: false };
+      return { name: '', cost: 0, affordable: false, capBlocked: false, locked: false };
     }
     const cost = config
       ? computeSPASquadCost(sq, config.units, config.ruleset.squadCostMultiplier)
@@ -269,16 +285,25 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
     const locksOnLoss = Boolean(
       modeForPill?.rules.spawnFlagship && modeForPill.rules.flagshipLossLocksDeploy
     );
+    const locked = Boolean(
+      mySeat &&
+        hud.phase === MatchPhase.Active &&
+        locksOnLoss &&
+        !mySeat.flagshipAlive
+    );
+    const capBlocked = Boolean(
+      mySeat && mySeat.activeUnitCount + sq.units.length > shipCap
+    );
     const affordable = Boolean(
       mySeat &&
         !mySeat.eliminated &&
         mySeat.baseAlive &&
-        !(hud.phase === MatchPhase.Active && locksOnLoss && !mySeat.flagshipAlive) &&
+        !locked &&
+        !capBlocked &&
         cost > 0 &&
-        mySeat.resourceCurrent >= cost &&
-        mySeat.activeUnitCount + sq.units.length <= shipCap
+        mySeat.resourceCurrent >= cost
     );
-    return { name: sq.name || `Squad ${sq.id}`, cost, affordable };
+    return { name: sq.name || `Squad ${sq.id}`, cost, affordable, capBlocked, locked };
   }, [
     activeLoadout,
     selectedSquadSlot,
@@ -488,7 +513,7 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
       hud.phase === MatchPhase.Lobby &&
       !mySeat &&
       autoJoinedRoomRef.current !== roomId &&
-      hud.seats.length >= 4
+      hud.seats.length > 0
     ) {
       autoJoinedRoomRef.current = roomId;
       joinSeat(player.id, 0, 1);
@@ -499,11 +524,12 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
       mySeat &&
       autoStartedRoomRef.current !== roomId
     ) {
-      autoStartedRoomRef.current = roomId;
       spAudio.unlock();
       if (!mySeat.isReady) {
         setReady(true);
+        return;
       }
+      autoStartedRoomRef.current = roomId;
       startMatch();
     }
   }, [
@@ -873,9 +899,13 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
   if (stage === 'live-match' && currentMission) {
     const countdownSec = Math.ceil(hud.countdownTicks / 60);
     return (
-      <div className="fixed inset-0 w-screen h-screen bg-slate-950 overflow-hidden select-none flex flex-col">
-        {/* Live 60Hz Direct WebGL Arena Canvas — 100% unobstructed above the unified bottom bar */}
-        <div className="relative flex-1 min-h-0 w-full">
+      <div
+        className={`fixed inset-0 w-screen h-screen bg-[#06070a] overflow-hidden select-none flex ${
+          matchHudSide === 'left' ? 'flex-row-reverse' : 'flex-row'
+        }`}
+      >
+        {/* Live 60Hz Direct WebGL Arena Canvas — auto-adapts beside the docked sidebar */}
+        <div className="relative flex-1 min-w-0 min-h-0 h-full">
           <div className="absolute inset-0">
             <ArenaViewport
               latestStateRef={latestStateRef}
@@ -890,6 +920,8 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
               selectedSquadName={selectedSquadPill.name}
               selectedSquadCost={selectedSquadPill.cost}
               selectedSquadAffordable={selectedSquadPill.affordable}
+              selectedSquadCapBlocked={selectedSquadPill.capBlocked}
+              selectedSquadLocked={selectedSquadPill.locked}
               activeBattalion={activeBattalion}
               deployControlsEnabled={deployControlsEnabled}
               onScrollSquad={handleScrollSquad}
@@ -1134,7 +1166,7 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
           escapeManagedByDialog
         />
 
-        {/* Unified Bottom Strip: Command Card (Left) | Active Seat Cards (Center) | Campaign Utility Cluster (Right) */}
+        {/* Docked Toonami Broadcast Sidebar (Left or Right via matchHudSide) */}
         <ArenaBottomBar
           status={status}
           hud={hud}
@@ -1148,6 +1180,8 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
           missionLabel={`M0${currentMission.missionOrder} · ${currentMission.title}`}
           onDeploySquad={handleDeploySquadWithAudio}
           recentDeploySlot={recentDeploySlot}
+          dockSide={matchHudSide}
+          telemetryEvents={telemetryEvents}
           onOpenRules={() => setRulesModalOpen(true)}
           canAccessDiagnostics={isDevTesterOrAdminRole(player.role)}
           onOpenMenu={() => setPauseMenuOpen((prev) => !prev)}
