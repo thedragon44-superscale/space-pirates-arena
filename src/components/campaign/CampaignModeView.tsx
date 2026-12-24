@@ -20,21 +20,43 @@ import {
   CampaignRuntimeSnapshot,
   CompleteMissionResult,
   Cutscene,
+  PlayerCampaignLoadout,
   fetchCampaignRoomResult,
   fetchCampaignRuntime,
   launchCampaignMission,
+  savePlayerCampaignLoadout,
 } from '../../services/campaignService';
+import {
+  type PlayerFleetPilotSlot,
+  type PlayerPilotCatalogResponse,
+  type PlayerPilotInventory,
+  fetchPlayerPilotCatalog,
+  fetchPlayerPilotInventory,
+} from '../../services/pilotFleetService';
 import { MapDefinition, fetchMaps } from '../../services/mapService';
 import {
   LoreAISnapshot,
   SPAConfigSnapshot,
   SPAPlayerLoadout,
+  SPASquadComp,
+  SPAUnitConfig,
   computeSPASquadCost,
   fetchSPAConfig,
   fetchSPACosmeticKits,
   fetchSPACosmeticsCatalog,
   fetchSPALoreAI,
 } from '../../services/spaService';
+import { ALL_SQUAD_IDS } from '../../utils/groupingColors';
+import { validateFleetPilots } from '../../utils/pilotFleetValidation';
+import {
+  FleetDockCard,
+  type FleetDockPilotContext,
+  buildSquadsMap,
+} from '../common/FleetDockCard';
+import {
+  PilotEnlistmentModal,
+  type PilotEnlistmentTarget,
+} from '../common/PilotEnlistmentModal';
 import {
   PlayerSession,
   isDevTesterOrAdminRole,
@@ -47,8 +69,10 @@ import {
   Lock,
   Map as MapIcon,
   RotateCcw,
+  Save,
   Shield,
   Star,
+  Users,
 } from 'lucide-react';
 import { formatUnitClassName, getUnitSpriteUrl } from '../../utils/unitFormatting';
 import { SpacePiratesArenaRulesModal } from '../admin/SpacePiratesArenaRulesModal';
@@ -112,6 +136,15 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
   const [error, setError] = useState<string | null>(null);
 
   const [stage, setStage] = useState<CampaignStage>('mission-select');
+  const [lobbyTab, setLobbyTab] = useState<'missions' | 'docker'>('missions');
+  const [selectedCampaignSlot, setSelectedCampaignSlot] = useState<number>(1);
+  const [dockerSquads, setDockerSquads] = useState<Record<number, SPASquadComp>>(() => buildSquadsMap());
+  const [dockerName, setDockerName] = useState<string>('Campaign Fleet 01');
+  const [dockerSaving, setDockerSaving] = useState<boolean>(false);
+  const [dockerToast, setDockerToast] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const [pilotCatalog, setPilotCatalog] = useState<PlayerPilotCatalogResponse | null>(null);
+  const [pilotInventory, setPilotInventory] = useState<PlayerPilotInventory | null>(null);
+  const [enlistTarget, setEnlistTarget] = useState<PilotEnlistmentTarget | null>(null);
   const [selectedMissionId, setSelectedMissionId] = useState<number>(0);
   const [activeLoadout, setActiveLoadout] = useState<SPAPlayerLoadout | null>(null);
   const [roomId, setRoomId] = useState<string>('');
@@ -172,6 +205,13 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
   useEffect(() => {
     void fetchSPACosmeticsCatalog();
     void fetchSPACosmeticKits();
+    Promise.all([
+      fetchPlayerPilotCatalog().catch(() => null),
+      fetchPlayerPilotInventory().catch(() => null),
+    ]).then(([cat, inv]) => {
+      if (cat) setPilotCatalog(cat);
+      if (inv) setPilotInventory(inv);
+    });
   }, []);
 
   const activeCampaign = useMemo(() => {
@@ -208,6 +248,136 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
     if (!currentMission) return null;
     return orderedMissions.find((m) => m.missionOrder === currentMission.missionOrder + 1) || null;
   }, [currentMission, orderedMissions]);
+
+  const activeCampaignLoadouts = useMemo<PlayerCampaignLoadout[]>(() => {
+    if (!activeCampaign) return [];
+    return (runtime?.campaignLoadouts || []).filter((l) => l.campaignId === activeCampaign.id);
+  }, [runtime?.campaignLoadouts, activeCampaign]);
+
+  // Hulls available in the Campaign Fleet Docker: Mission 1 starters + account unlocks (or all for admin)
+  const campaignUnlockedUnits = useMemo<SPAUnitConfig[]>(() => {
+    if (!config) return [];
+    const admin = isHouseAdminRole(player.role);
+    const unlockedSet = new Set<string>();
+    for (const u of runtime?.unlockedClasses || []) unlockedSet.add(u.unitClassId);
+    const m1 = orderedMissions[0];
+    for (const cls of m1?.allowedUnitClassIds || []) unlockedSet.add(cls);
+    for (const m of orderedMissions) {
+      if (completedMissionIds.has(m.id)) {
+        for (const cls of m.allowedUnitClassIds || []) unlockedSet.add(cls);
+      }
+    }
+    return Object.values(config.units)
+      .filter((u) => u.isEnabled && !u.isBase && (admin || unlockedSet.size === 0 || unlockedSet.has(u.unitClass)))
+      .sort((a, b) => {
+        if (a.isHarvester !== b.isHarvester) return a.isHarvester ? -1 : 1;
+        return a.weightClass - b.weightClass || a.resourceCost - b.resourceCost;
+      });
+  }, [config, player.role, runtime?.unlockedClasses, orderedMissions, completedMissionIds]);
+
+  useEffect(() => {
+    const saved = activeCampaignLoadouts.find((l) => l.slotIndex === selectedCampaignSlot);
+    setDockerSquads(buildSquadsMap(saved?.squads));
+    setDockerName(saved?.name || `Campaign Fleet 0${selectedCampaignSlot}`);
+    setDockerToast(null);
+  }, [activeCampaign?.id, selectedCampaignSlot, activeCampaignLoadouts]);
+
+  const dockerPilotSlots = useMemo<PlayerFleetPilotSlot[]>(() => {
+    const out: PlayerFleetPilotSlot[] = [];
+    for (const sqId of ALL_SQUAD_IDS) {
+      const sq = dockerSquads[sqId];
+      if (!sq) continue;
+      const b = sqId <= 4 ? 1 : 2;
+      const q = sqId <= 4 ? sqId : sqId - 4;
+      sq.units.forEach((cls, sIdx) => {
+        const pid = sq.pilotIds?.[sIdx] ?? 0;
+        if (pid > 0) {
+          out.push({ battalionIndex: b, squadSlot: q, shipIndex: sIdx, unitClass: cls, pilotId: pid });
+        }
+      });
+    }
+    return out;
+  }, [dockerSquads]);
+
+  const dockerPilotValidation = useMemo(() => {
+    if (!pilotCatalog || !config) {
+      return {
+        valid: true,
+        errors: [] as string[],
+        slotErrors: new Map<string, string>(),
+        admiralCountByBattalion: { 1: 0, 2: 0 } as Record<number, number>,
+        grandAdmiralCount: 0,
+        assignedPilotIds: new Set<number>(),
+      };
+    }
+    return validateFleetPilots(dockerPilotSlots, pilotCatalog, config.units);
+  }, [dockerPilotSlots, pilotCatalog, config]);
+
+  const handleSetDockerPilot = useCallback((sqId: number, shipIndex: number, pilotId: number) => {
+    setDockerSquads((prev) => {
+      const sq = prev[sqId];
+      if (!sq || shipIndex < 0 || shipIndex >= sq.units.length) return prev;
+      const nextPids = Array.from({ length: sq.units.length }, (_, i) => sq.pilotIds?.[i] ?? 0);
+      nextPids[shipIndex] = pilotId;
+      return { ...prev, [sqId]: { ...sq, pilotIds: nextPids } };
+    });
+  }, []);
+
+  const handleUpdateDockerSquad = useCallback(
+    (squadId: number, updater: (sq: SPASquadComp) => SPASquadComp) => {
+      setDockerSquads((prev) => {
+        const sq = prev[squadId];
+        if (!sq) return prev;
+        const nextSq = updater(sq);
+        if (nextSq === sq) return prev;
+        const nextPids = Array.from({ length: nextSq.units.length }, (_, i) => nextSq.pilotIds?.[i] ?? 0);
+        return { ...prev, [squadId]: { ...nextSq, pilotIds: nextPids } };
+      });
+    },
+    []
+  );
+
+  const dockerPilotContext = useMemo<FleetDockPilotContext | undefined>(() => {
+    if (!pilotCatalog) return undefined;
+    return {
+      catalog: pilotCatalog,
+      slotErrors: dockerPilotValidation.slotErrors,
+      onOpenPilotEnlistment: (target) => setEnlistTarget(target),
+      onClearPilot: (sqId, shipIndex) => handleSetDockerPilot(sqId, shipIndex, 0),
+    };
+  }, [pilotCatalog, dockerPilotValidation.slotErrors, handleSetDockerPilot]);
+
+  const handleSaveCampaignLoadout = async () => {
+    if (!activeCampaign || !dockerPilotValidation.valid) return;
+    setDockerSaving(true);
+    setDockerToast(null);
+    try {
+      const squads = ALL_SQUAD_IDS.map((id) => dockerSquads[id])
+        .filter((sq): sq is SPASquadComp => Boolean(sq && sq.units.length > 0))
+        .map((sq) => ({ ...sq, name: sq.name.trim() || `Squad ${sq.id}` }));
+      const res = await savePlayerCampaignLoadout({
+        campaignId: activeCampaign.id,
+        slotIndex: selectedCampaignSlot,
+        name: dockerName.trim() || `Campaign Fleet 0${selectedCampaignSlot}`,
+        squads,
+      });
+      setRuntime((prev) => {
+        if (!prev) return prev;
+        const others = prev.campaignLoadouts.filter(
+          (l) => !(l.campaignId === activeCampaign.id && l.slotIndex === selectedCampaignSlot)
+        );
+        return { ...prev, campaignLoadouts: [...others, res.loadout] };
+      });
+      setDockerToast({ kind: 'ok', text: `Saved "${res.loadout.name}" to Slot 0${selectedCampaignSlot}.` });
+    } catch (e) {
+      setDockerToast({
+        kind: 'err',
+        text: e instanceof Error ? e.message : 'Failed to save campaign loadout',
+      });
+    } finally {
+      setDockerSaving(false);
+    }
+  };
 
   useHideGlobalNav(stage === 'live-match');
   useSubmodeTag(
@@ -844,12 +1014,19 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
     }
   }
 
-  // STAGE 3: CURATED 4x5 LOADOUT
+  // STAGE 3: MISSION SETUP & CAMPAIGN LOADOUT SELECTOR
   if (stage === 'curated-loadout' && currentMission) {
     return (
       <CuratedLoadoutOverlay
         mission={currentMission}
         config={config}
+        campaignLoadouts={activeCampaignLoadouts}
+        selectedSlot={selectedCampaignSlot}
+        onSelectSlot={setSelectedCampaignSlot}
+        onOpenFleetDocker={() => {
+          setLobbyTab('docker');
+          setStage('mission-select');
+        }}
         launching={launching}
         launchError={launchError}
         onBack={() => setStage('mission-select')}
@@ -1237,6 +1414,30 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
               </span>
             </>
           }
+          center={
+            <div className="flex items-center gap-1.5">
+              <ChamferButton
+                type="button"
+                variant={lobbyTab === 'missions' ? 'primary' : 'telemetry'}
+                size="xs"
+                onClick={() => setLobbyTab('missions')}
+                className="h-7"
+              >
+                <MapIcon className="size-3" />
+                <span>Missions</span>
+              </ChamferButton>
+              <ChamferButton
+                type="button"
+                variant={lobbyTab === 'docker' ? 'primary' : 'telemetry'}
+                size="xs"
+                onClick={() => setLobbyTab('docker')}
+                className="h-7"
+              >
+                <Users className="size-3" />
+                <span>Fleet Docker</span>
+              </ChamferButton>
+            </div>
+          }
           right={
             <>
               <TelemetryWell
@@ -1264,6 +1465,93 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
 
         <ScrollArea className="relative z-10 flex-1 min-h-0">
           <main className="p-6">
+            {lobbyTab === 'docker' ? (
+              <div className="max-w-6xl mx-auto flex flex-col gap-4">
+                <TacticalFrame
+                  variant="bulkhead"
+                  chamfer="md"
+                  accent="cyan"
+                  contentClassName="p-4 flex flex-wrap items-center justify-between gap-3"
+                >
+                  <div className="flex flex-wrap items-center gap-2">
+                    {[1, 2, 3, 4, 5].map((slot) => {
+                      const saved = activeCampaignLoadouts.find((l) => l.slotIndex === slot);
+                      const active = selectedCampaignSlot === slot;
+                      return (
+                        <ChamferButton
+                          key={slot}
+                          type="button"
+                          variant={active ? 'primary' : 'telemetry'}
+                          size="xs"
+                          onClick={() => setSelectedCampaignSlot(slot)}
+                        >
+                          <span>Slot 0{slot}{saved ? ' ●' : ''}</span>
+                        </ChamferButton>
+                      );
+                    })}
+                    <input
+                      type="text"
+                      value={dockerName}
+                      onChange={(e) => setDockerName(e.target.value)}
+                      placeholder={`Campaign Fleet 0${selectedCampaignSlot}`}
+                      className="spa-input-deck h-8 px-2.5 font-mono text-xs w-52"
+                    />
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <span className="text-[10px] font-mono text-[var(--spa-emerald)] uppercase">
+                      {campaignUnlockedUnits.length} Unlocked Hulls
+                    </span>
+                    <ChamferButton
+                      type="button"
+                      variant="primary"
+                      size="sm"
+                      disabled={dockerSaving || !dockerPilotValidation.valid}
+                      onClick={() => void handleSaveCampaignLoadout()}
+                    >
+                      <Save className="size-3.5" />
+                      <span>{dockerSaving ? 'Saving...' : 'Save Campaign Loadout'}</span>
+                    </ChamferButton>
+                  </div>
+                </TacticalFrame>
+
+                <FleetDockCard
+                  units={config.units}
+                  resources={config.resources}
+                  squadCostMultiplier={config.ruleset.squadCostMultiplier}
+                  squadsById={dockerSquads}
+                  onUpdateSquad={handleUpdateDockerSquad}
+                  deployableUnits={campaignUnlockedUnits}
+                  pilotDock={dockerPilotContext}
+                  statusToast={
+                    dockerToast ??
+                    (!dockerPilotValidation.valid
+                      ? { kind: 'err', text: dockerPilotValidation.errors[0] || 'Invalid pilot roster' }
+                      : null)
+                  }
+                  resetKey={selectedCampaignSlot}
+                />
+
+                <PilotEnlistmentModal
+                  target={enlistTarget}
+                  currentAssignedPilotId={
+                    enlistTarget
+                      ? dockerSquads[enlistTarget.squadId]?.pilotIds?.[enlistTarget.shipIndex] ?? 0
+                      : 0
+                  }
+                  catalog={pilotCatalog}
+                  units={config.units}
+                  activePilotSlots={dockerPilotSlots}
+                  inventory={pilotInventory}
+                  onAssign={(t, pilotId) => {
+                    handleSetDockerPilot(t.squadId, t.shipIndex, pilotId);
+                    setEnlistTarget(null);
+                  }}
+                  onRevertToDrone={(t) => handleSetDockerPilot(t.squadId, t.shipIndex, 0)}
+                  onClose={() => setEnlistTarget(null)}
+                />
+              </div>
+            ) : (
             <div className="max-w-6xl mx-auto flex flex-col gap-4">
               {orderedMissions.map((m) => {
                 const completed = completedMissionIds.has(m.id);
@@ -1462,6 +1750,7 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
                 );
               })}
             </div>
+            )}
           </main>
         </ScrollArea>
       </div>

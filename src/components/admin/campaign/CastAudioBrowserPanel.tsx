@@ -63,6 +63,7 @@ export interface CastAudioBrowserPanelProps {
   nations: LoreNation[];
   onSnapshotUpdated: (next: CampaignAdminSnapshot) => void;
   onMediaRefresh: () => void;
+  onDirtyChange?: (dirty: boolean) => void;
 }
 
 const FRAME_STYLES = Object.keys(FACTION_FRAME_THEMES);
@@ -79,6 +80,7 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
   nations,
   onSnapshotUpdated,
   onMediaRefresh,
+  onDirtyChange,
 }) => {
   const [selectedCharId, setSelectedCharId] = useState<number>(snapshot.characters[0]?.id || 0);
   const [busy, setBusy] = useState<boolean>(false);
@@ -142,6 +144,40 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
   useEffect(() => {
     setBrokenImgByKey({});
   }, [snapshot.characters]);
+
+  const isDirty = useMemo(() => {
+    if (!selectedChar) {
+      return Boolean(slug.trim() || name.trim() || portraitBasePath.trim());
+    }
+    return (
+      slug !== selectedChar.slug ||
+      name !== selectedChar.name ||
+      factionId !== (selectedChar.factionId ? String(selectedChar.factionId) : '') ||
+      frameStyle !== (selectedChar.frameStyle || 'corsair') ||
+      voiceProfile !== (selectedChar.voiceProfile || 'standard_radio') ||
+      portraitBasePath !== (selectedChar.portraitBasePath || '')
+    );
+  }, [selectedChar, slug, name, factionId, frameStyle, voiceProfile, portraitBasePath]);
+
+  useEffect(() => {
+    onDirtyChange?.(isDirty);
+  }, [isDirty, onDirtyChange]);
+
+  useEffect(() => {
+    return () => {
+      onDirtyChange?.(false);
+    };
+  }, [onDirtyChange]);
+
+  useEffect(() => {
+    if (!selectedChar) return;
+    setSlug(selectedChar.slug);
+    setName(selectedChar.name);
+    setFactionId(selectedChar.factionId ? String(selectedChar.factionId) : '');
+    setFrameStyle(selectedChar.frameStyle || 'corsair');
+    setVoiceProfile(selectedChar.voiceProfile || 'standard_radio');
+    setPortraitBasePath(selectedChar.portraitBasePath || '');
+  }, [selectedChar]);
 
   const loadRegistryAssets = useCallback(async () => {
     try {
@@ -381,6 +417,11 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
     }));
   }, [portraitAssets]);
 
+  const bundledAudioFiles = useMemo(() => {
+    const uploadedPaths = new Set(voiceAssets.map((a) => a.filePath));
+    return media.audioFiles.filter((f) => !uploadedPaths.has(f));
+  }, [voiceAssets, media.audioFiles]);
+
   return (
     <div className="flex-1 min-h-0 overflow-hidden grid grid-cols-1 lg:grid-cols-12 gap-4">
       {/* Left: Cast Roster (Independent Scroll) */}
@@ -497,7 +538,7 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
                 type="button"
                 size="md"
                 variant="primary"
-                disabled={busy}
+                disabled={busy || !slug.trim() || !name.trim()}
                 onClick={() => void handleSaveCharacter()}
               >
                 <Save className="size-3.5" />
@@ -1032,7 +1073,7 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-[var(--spa-border-dim)] pb-2">
             <div>
               <h3 className="font-display text-sm font-bold uppercase tracking-[0.1em] text-[var(--spa-magenta)]">
-                Voice &amp; Audio Registry ({voiceAssets.length} uploaded · {media.audioFiles.length}{' '}
+                Voice &amp; Audio Registry ({voiceAssets.length} uploaded · {bundledAudioFiles.length}{' '}
                 bundled)
               </h3>
               <p className="text-[10px] font-mono text-[var(--spa-text-secondary)]">
@@ -1073,7 +1114,7 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
                 showVolume={false}
               />
             ))}
-            {media.audioFiles.map((file) => (
+            {bundledAudioFiles.map((file) => (
               <TacticalAudioStrip
                 key={file}
                 src={file}

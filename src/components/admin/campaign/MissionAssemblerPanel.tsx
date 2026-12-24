@@ -47,6 +47,8 @@ export interface MissionAssemblerPanelProps {
   units: Record<string, SPAUnitConfig>;
   commanders: SPAAICommander[];
   onSnapshotUpdated: (next: CampaignAdminSnapshot) => void;
+  onMediaRefresh?: () => void;
+  onDirtyChange?: (dirty: boolean) => void;
   onLaunchTestMission: (missionId: number) => void;
 }
 
@@ -102,6 +104,23 @@ const MISSION_OVERRIDE_FIELDS: readonly MissionOverrideFieldDef[] = [
     defaultValue: true,
     helpKey: 'enableCapitalVictory',
   },
+  {
+    key: 'enableBaseDestructionVictory',
+    label: 'Base Destruction Victory',
+    type: 'boolean',
+    defaultValue: true,
+  },
+  {
+    key: 'passiveCapitalPerSec',
+    label: 'Passive Capital / sec',
+    type: 'number',
+    min: 0,
+    max: 500,
+    step: 5,
+    integer: true,
+    unit: '$/s',
+    defaultValue: 0,
+  },
 ];
 
 function cloneMission(m: CampaignMission): CampaignMission {
@@ -120,6 +139,8 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
   units,
   commanders,
   onSnapshotUpdated,
+  onMediaRefresh,
+  onDirtyChange,
   onLaunchTestMission,
 }) => {
   const [selectedCampaignId, setSelectedCampaignId] = useState<number>(
@@ -148,6 +169,7 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
     | { kind: 'mission'; missionId: number }
     | { kind: 'new' }
     | { kind: 'campaign'; campaignId: number }
+    | { kind: 'test-launch'; missionId: number }
   >(null);
   const [busy, setBusy] = useState<boolean>(false);
   const [msg, setMsg] = useState<string | null>(null);
@@ -193,8 +215,10 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
     } else {
       draftStack.reset(null);
     }
+    // Only re-hydrate when switching campaign/mission or exiting creation mode
+    // (avoids wiping unsaved mission edits when toggling campaign Open Beta flag)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedCampaign, selectedMissionId, savedMission, isCreatingNew]);
+  }, [selectedCampaign?.id, selectedMissionId, isCreatingNew]);
 
   const dirtyCount = useMemo(() => {
     if (!draft) return 0;
@@ -215,6 +239,16 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
     return c;
   }, [draft, isCreatingNew, savedMission]);
 
+  useEffect(() => {
+    onDirtyChange?.(dirtyCount > 0);
+  }, [dirtyCount, onDirtyChange]);
+
+  useEffect(() => {
+    return () => {
+      onDirtyChange?.(false);
+    };
+  }, [onDirtyChange]);
+
   const updateDraft = (updater: (prev: CampaignMission) => CampaignMission) => {
     draftStack.push((prev) => (prev ? updater(prev) : prev));
     setMsg(null);
@@ -225,7 +259,12 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
       | { kind: 'mission'; missionId: number }
       | { kind: 'new' }
       | { kind: 'campaign'; campaignId: number }
+      | { kind: 'test-launch'; missionId: number }
   ) => {
+    if (act.kind === 'test-launch') {
+      onLaunchTestMission(act.missionId);
+      return;
+    }
     setMsg(null);
     setErr(null);
     setOverridesJsonValid(true);
@@ -267,6 +306,7 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
       | { kind: 'mission'; missionId: number }
       | { kind: 'new' }
       | { kind: 'campaign'; campaignId: number }
+      | { kind: 'test-launch'; missionId: number }
   ) => {
     if (act.kind === 'mission' && !isCreatingNew && act.missionId === selectedMissionId) return;
     if (act.kind === 'campaign' && act.campaignId === selectedCampaignId) return;
@@ -289,9 +329,16 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
         missionOverridesJson: draft.missionOverridesJson || {},
       });
       onSnapshotUpdated(res.snapshot);
+      const savedCamp = res.snapshot.campaigns.find((c) => c.id === draft.campaignId);
+      const savedNext = savedCamp?.missions.find((m) => m.id === res.id) ?? null;
+      if (savedNext) {
+        draftStack.reset(cloneMission(savedNext));
+      }
       setIsCreatingNew(false);
       setSelectedMissionId(res.id);
-      setMsg(`Saved Mission 0${draft.missionOrder}: "${draft.title}".`);
+      setMsg(
+        `Saved Mission ${String(draft.missionOrder).padStart(2, '0')}: "${draft.title}".`
+      );
       return true;
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Failed to save mission');
@@ -456,6 +503,7 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
             type="button"
             size="md"
             variant="emerald"
+            disabled={!selectedCampaign}
             onClick={() => requestAction({ kind: 'new' })}
           >
             <Plus className="size-3.5" />
@@ -492,7 +540,7 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-mono text-[10px] font-bold uppercase text-[var(--spa-cyan)] spa-tabular">
-                    Mission 0{m.missionOrder}
+                    Mission {String(m.missionOrder).padStart(2, '0')}
                   </span>
                   <span className="text-[10px] font-mono text-[var(--spa-amber-hot)] spa-tabular">
                     +{m.rewardUnitClassIds.length} unlocks
@@ -526,7 +574,9 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
                         type="button"
                         size="md"
                         variant="emerald"
-                        onClick={() => onLaunchTestMission(draft.id)}
+                        onClick={() =>
+                          requestAction({ kind: 'test-launch', missionId: draft.id })
+                        }
                       >
                         <span>Launch Test Mission</span>
                         <ArrowRight className="size-3.5" />
@@ -791,7 +841,10 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
         title="Choose Mission Battle Music Track"
         currentValue={currentBattleMusicTrack}
         onSelect={(asset) => setBattleMusicTrack(asset.filePath)}
-        onClose={() => setMusicPickerOpen(false)}
+        onClose={() => {
+          setMusicPickerOpen(false);
+          onMediaRefresh?.();
+        }}
       />
 
       <AdminConfirmDialog
@@ -802,7 +855,11 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
         impactItems={
           draft
             ? [
-                { label: 'Mission', value: `0${draft.missionOrder}: ${draft.title}`, tone: 'danger' },
+                {
+                  label: 'Mission',
+                  value: `${String(draft.missionOrder).padStart(2, '0')}: ${draft.title}`,
+                  tone: 'danger',
+                },
                 { label: 'Allowed Hulls', value: String(draft.allowedUnitClassIds.length) },
                 { label: 'Reward Unlocks', value: String(draft.rewardUnitClassIds.length) },
               ]

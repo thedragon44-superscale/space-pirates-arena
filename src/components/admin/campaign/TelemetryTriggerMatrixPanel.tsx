@@ -2,13 +2,15 @@
 // Panel 3 of Admin Campaign Builder: Toonami Broadcast Deck Telemetry Trigger Matrix.
 // 100% data-driven speaker labels (zero hardcoded character fallbacks), TacticalCombobox
 // (zero <datalist>), TacticalAudioStrip auditioning, and InlineConfirmArm delete safety.
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Pencil, Plus, Radio, Save, Volume2 } from 'lucide-react';
 import { SPACommsEventSnapshot } from '../../../parsers/spacePiratesArenaCodec';
 import {
   CampaignAdminSnapshot,
+  NarrativeAsset,
   StudioMediaListing,
   adminDeleteTelemetryBark,
+  adminListNarrativeAssets,
   adminSaveTelemetryBark,
 } from '../../../services/campaignAdminService';
 import {
@@ -40,6 +42,8 @@ export interface TelemetryTriggerMatrixPanelProps {
   commanders: SPAAICommander[];
   nations: LoreNation[];
   onSnapshotUpdated: (next: CampaignAdminSnapshot) => void;
+  onMediaRefresh?: () => void;
+  onDirtyChange?: (dirty: boolean) => void;
 }
 
 const ALLY_XO_SENTINEL = '__ally_xo__';
@@ -51,6 +55,8 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
   commanders,
   nations,
   onSnapshotUpdated,
+  onMediaRefresh,
+  onDirtyChange,
 }) => {
   const [selectedTrigger, setSelectedTrigger] = useState<string>(SEMANTIC_TRIGGER_META[0].key);
   const [filterCommander, setFilterCommander] = useState<string>('all');
@@ -61,6 +67,30 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
   const [busy, setBusy] = useState<boolean>(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [voiceAssets, setVoiceAssets] = useState<NarrativeAsset[]>([]);
+
+  const loadVoiceAssets = useCallback(async () => {
+    try {
+      const voices = await adminListNarrativeAssets('voice');
+      setVoiceAssets(voices);
+    } catch {
+      // non-fatal
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadVoiceAssets();
+  }, [loadVoiceAssets]);
+
+  useEffect(() => {
+    onDirtyChange?.(editingBark !== null);
+  }, [editingBark, onDirtyChange]);
+
+  useEffect(() => {
+    return () => {
+      onDirtyChange?.(false);
+    };
+  }, [onDirtyChange]);
 
   const countByTrigger = useMemo(() => {
     const map: Record<string, number> = {};
@@ -76,6 +106,7 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
       .filter((b) => {
         if (filterCommander === 'all') return true;
         if (filterCommander === 'ally') return b.commanderId === null && b.factionId === null;
+        if (filterCommander === 'faction') return b.commanderId === null && b.factionId !== null;
         return String(b.commanderId ?? '') === filterCommander;
       })
       .sort((a, b) => b.priority - a.priority || a.id - b.id);
@@ -108,13 +139,13 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
         isCommander: true,
       };
     }
+    if (bk.factionId) {
+      const nation = nations.find((n) => n.nationId === bk.factionId);
+      if (nation) return { label: `Faction · ${nation.name}`, isCommander: true };
+    }
     const ch = resolveCharacterForBark(bk);
     if (ch) {
       return { label: `Ally · ${ch.name}`, isCommander: false };
-    }
-    if (bk.factionId) {
-      const nation = nations.find((n) => n.nationId === bk.factionId);
-      if (nation) return { label: `Faction · ${nation.name}`, isCommander: false };
     }
     return { label: 'Unassigned Speaker', isCommander: false };
   };
@@ -122,10 +153,11 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
   const triggerLiveHudTest = (bk: TelemetryBark) => {
     const ch = resolveCharacterForBark(bk);
     const wantTag = (bk.expressionTag || 'neutral').toLowerCase().trim();
+    const exprs = Array.isArray(ch?.expressions) ? ch.expressions : [];
     const matchedExpr =
-      ch?.expressions.find((e) => e.expressionTag.toLowerCase().trim() === wantTag) ||
-      ch?.expressions.find((e) => e.expressionTag.toLowerCase().trim() === 'neutral') ||
-      ch?.expressions[0];
+      exprs.find((e) => e.expressionTag.toLowerCase().trim() === wantTag) ||
+      exprs.find((e) => e.expressionTag.toLowerCase().trim() === 'neutral') ||
+      exprs[0];
     const framingJson =
       matchedExpr?.framingJson && Object.keys(matchedExpr.framingJson).length > 0
         ? JSON.stringify(matchedExpr.framingJson)
@@ -206,6 +238,7 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
     return [
       { value: 'all', label: 'All Speakers', colorDot: '#00e5ff' },
       { value: 'ally', label: 'Ally / Global', colorDot: '#00ff88' },
+      { value: 'faction', label: 'Faction-Scoped', colorDot: '#ffaa00' },
       ...commanders.map((c) => ({
         value: String(c.commanderId),
         label: `${c.rankAbbr ? `${c.rankAbbr}. ` : ''}${c.name}`,
@@ -239,7 +272,7 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
   const expressionOptions = useMemo<TacticalComboboxOption[]>(() => {
     const tags = new Set<string>(['neutral', 'alert', 'smirk', 'damaged', 'victory']);
     for (const ch of snapshot.characters) {
-      for (const ex of ch.expressions) {
+      for (const ex of ch.expressions || []) {
         if (ex.expressionTag) tags.add(ex.expressionTag);
       }
     }
@@ -251,15 +284,34 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
   }, [snapshot.characters]);
 
   const audioComboboxOptions = useMemo<TacticalComboboxOption[]>(() => {
-    return media.audioFiles.map((f) => ({
-      value: f,
-      label: f.split('/').pop() || f,
-      group: 'VOICE CLIPS',
-      meta: f,
-      audioPath: f,
-      dotColor: '#00ff88',
-    }));
-  }, [media.audioFiles]);
+    const seen = new Set<string>();
+    const opts: TacticalComboboxOption[] = [];
+    for (const a of voiceAssets) {
+      if (seen.has(a.filePath)) continue;
+      seen.add(a.filePath);
+      opts.push({
+        value: a.filePath,
+        label: a.label || a.filePath.split('/').pop() || a.filePath,
+        group: 'UPLOADED VOICE',
+        meta: a.filePath,
+        audioPath: a.filePath,
+        dotColor: '#00ff88',
+      });
+    }
+    for (const f of media.audioFiles) {
+      if (seen.has(f)) continue;
+      seen.add(f);
+      opts.push({
+        value: f,
+        label: f.split('/').pop() || f,
+        group: 'BUNDLED VOICE',
+        meta: f,
+        audioPath: f,
+        dotColor: '#00e5ff',
+      });
+    }
+    return opts;
+  }, [voiceAssets, media.audioFiles]);
 
   return (
     <div className="flex-1 min-h-0 overflow-hidden flex flex-col gap-3">
@@ -621,7 +673,11 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
         onSelect={(asset) => {
           setEditingBark((prev) => (prev ? { ...prev, audioPath: asset.filePath } : prev));
         }}
-        onClose={() => setBarkAudioPickerOpen(false)}
+        onClose={() => {
+          setBarkAudioPickerOpen(false);
+          void loadVoiceAssets();
+          onMediaRefresh?.();
+        }}
       />
     </div>
   );

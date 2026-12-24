@@ -884,7 +884,6 @@ export default function App() {
           onSelectPlay={handleGlobalPlay}
           onSelectFleet={handleGlobalFleet}
           onSelectArmory={handleGlobalArmory}
-          onOpenWallet={handleOpenWallet}
           onToggleComms={handleToggleComms}
           onOpenClientSettings={() => useClientSettingsUiStore.getState().openSidebar()}
           onSelectDeckOpsSuite={handleSelectDeckOpsSuite}

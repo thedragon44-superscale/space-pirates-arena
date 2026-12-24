@@ -76,6 +76,7 @@ func main() {
 	// --- CAMPAIGN & NARRATIVE RUNTIME ROUTES ---
 
 	http.HandleFunc("/api/campaign/runtime", api.GetCampaignRuntimeHandler)
+	http.HandleFunc("/api/campaign/loadouts", api.SavePlayerCampaignLoadoutHandler)
 	http.HandleFunc("/api/campaign/missions/launch", api.LaunchCampaignMissionHandler)
 	http.HandleFunc("/api/campaign/rooms/result", api.GetCampaignRoomResultHandler)
 

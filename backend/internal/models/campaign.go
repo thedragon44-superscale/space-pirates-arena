@@ -186,13 +186,25 @@ type CompleteMissionResult struct {
 	Score                MissionBestScore       `json:"score"`
 }
 
-// CampaignRuntimeSnapshot bundles player-visible campaign definitions, cutscenes, cast, and progress.
+// PlayerCampaignLoadout mirrors a row in public.player_campaign_loadouts (5 slots per campaign per account).
+type PlayerCampaignLoadout struct {
+	LoadoutID  int            `json:"loadoutId"`
+	PlayerID   int            `json:"playerId"`
+	CampaignID int            `json:"campaignId"`
+	SlotIndex  int            `json:"slotIndex"`
+	Name       string         `json:"name"`
+	Squads     []SPASquadComp `json:"squads"`
+	UpdatedAt  time.Time      `json:"updatedAt,omitempty"`
+}
+
+// CampaignRuntimeSnapshot bundles player-visible campaign definitions, cutscenes, cast, progress, and saved campaign loadouts.
 type CampaignRuntimeSnapshot struct {
-	Campaigns       []Campaign              `json:"campaigns"`
-	Characters      []NarrativeCharacter    `json:"characters"`
-	Cutscenes       []Cutscene              `json:"cutscenes"`
-	Progress        []PlayerMissionProgress `json:"progress"`
-	UnlockedClasses []PlayerUnlockedClass   `json:"unlockedClasses"`
+	Campaigns        []Campaign              `json:"campaigns"`
+	Characters       []NarrativeCharacter    `json:"characters"`
+	Cutscenes        []Cutscene              `json:"cutscenes"`
+	Progress         []PlayerMissionProgress `json:"progress"`
+	UnlockedClasses  []PlayerUnlockedClass   `json:"unlockedClasses"`
+	CampaignLoadouts []PlayerCampaignLoadout `json:"campaignLoadouts"`
 }
 
 // CampaignAdminSnapshot bundles all narrative & campaign authoring tables for the studio builder.

@@ -23,7 +23,7 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import type { DeckOpsSuiteId } from '../../common/DeckOpsSwitcher';
 import { EngineeringBayBackdrop, EngineeringSuitePills } from '../EngineeringSuiteBar';
-import { DeckButton } from '../ui';
+import { AdminConfirmDialog, DeckButton } from '../ui';
 import { CastAudioBrowserPanel } from './CastAudioBrowserPanel';
 import { CutsceneSequencerPanel } from './CutsceneSequencerPanel';
 import { MissionAssemblerPanel } from './MissionAssemblerPanel';
@@ -60,6 +60,10 @@ export const CampaignBuilderStudio: React.FC<CampaignBuilderStudioProps> = ({
   const [maps, setMaps] = useState<MapDefinition[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
+  const [activePanelDirty, setActivePanelDirty] = useState<boolean>(false);
+  const [pendingNav, setPendingNav] = useState<
+    null | { kind: 'panel'; panel: BuilderPanel } | { kind: 'refresh' }
+  >(null);
 
   const isAdmin = isHouseAdminRole(player.role);
 
@@ -94,6 +98,38 @@ export const CampaignBuilderStudio: React.FC<CampaignBuilderStudioProps> = ({
   const refreshMedia = useCallback(() => {
     void adminFetchCampaignMedia().then(setMedia).catch(() => {});
   }, []);
+
+  const requestPanelChange = useCallback(
+    (nextPanel: BuilderPanel) => {
+      if (nextPanel === panel) return;
+      if (activePanelDirty) {
+        setPendingNav({ kind: 'panel', panel: nextPanel });
+        return;
+      }
+      setPanel(nextPanel);
+    },
+    [panel, activePanelDirty]
+  );
+
+  const requestRefreshAll = useCallback(() => {
+    if (activePanelDirty) {
+      setPendingNav({ kind: 'refresh' });
+      return;
+    }
+    void refreshAll();
+  }, [activePanelDirty, refreshAll]);
+
+  const confirmDiscardAndProceed = useCallback(() => {
+    const target = pendingNav;
+    setPendingNav(null);
+    setActivePanelDirty(false);
+    if (!target) return;
+    if (target.kind === 'panel') {
+      setPanel(target.panel);
+    } else {
+      void refreshAll();
+    }
+  }, [pendingNav, refreshAll]);
 
   if (!isAdmin) {
     return (
@@ -168,7 +204,7 @@ export const CampaignBuilderStudio: React.FC<CampaignBuilderStudioProps> = ({
                   <button
                     key={t.id}
                     type="button"
-                    onClick={() => setPanel(t.id)}
+                    onClick={() => requestPanelChange(t.id)}
                     className={cn(
                       'inline-flex items-center gap-1.5 h-7 px-2.5 rounded-none border-2 font-mono text-[10px] font-bold uppercase tracking-[0.08em] spa-snap cursor-pointer whitespace-nowrap',
                       active
@@ -201,7 +237,7 @@ export const CampaignBuilderStudio: React.FC<CampaignBuilderStudioProps> = ({
               type="button"
               size="sm"
               variant="secondary"
-              onClick={refreshAll}
+              onClick={requestRefreshAll}
               className="shrink-0"
             >
               <RefreshCw className={cn('size-3', loading && 'animate-spin')} />
@@ -234,6 +270,7 @@ export const CampaignBuilderStudio: React.FC<CampaignBuilderStudioProps> = ({
                     nations={loreAI?.nations || []}
                     onSnapshotUpdated={setSnapshot}
                     onMediaRefresh={refreshMedia}
+                    onDirtyChange={setActivePanelDirty}
                   />
                 )}
 
@@ -242,6 +279,8 @@ export const CampaignBuilderStudio: React.FC<CampaignBuilderStudioProps> = ({
                     snapshot={snapshot}
                     media={media}
                     onSnapshotUpdated={setSnapshot}
+                    onMediaRefresh={refreshMedia}
+                    onDirtyChange={setActivePanelDirty}
                   />
                 )}
 
@@ -252,6 +291,8 @@ export const CampaignBuilderStudio: React.FC<CampaignBuilderStudioProps> = ({
                     commanders={loreAI?.commanders || []}
                     nations={loreAI?.nations || []}
                     onSnapshotUpdated={setSnapshot}
+                    onMediaRefresh={refreshMedia}
+                    onDirtyChange={setActivePanelDirty}
                   />
                 )}
 
@@ -263,6 +304,8 @@ export const CampaignBuilderStudio: React.FC<CampaignBuilderStudioProps> = ({
                     units={spaConfig?.units || {}}
                     commanders={loreAI?.commanders || []}
                     onSnapshotUpdated={setSnapshot}
+                    onMediaRefresh={refreshMedia}
+                    onDirtyChange={setActivePanelDirty}
                     onLaunchTestMission={onLaunchTestMission}
                   />
                 )}
@@ -270,6 +313,23 @@ export const CampaignBuilderStudio: React.FC<CampaignBuilderStudioProps> = ({
             )}
           </main>
         </div>
+
+        <AdminConfirmDialog
+          open={pendingNav !== null}
+          accent="amber"
+          title="Discard Unsaved Changes?"
+          description={
+            pendingNav?.kind === 'refresh'
+              ? 'Refreshing from PostgreSQL will overwrite uncommitted edits in the active panel.'
+              : `Switching to ${
+                  pendingNav?.kind === 'panel' ? PANEL_SUBMODE_LABELS[pendingNav.panel] : ''
+                } will discard uncommitted edits in ${PANEL_SUBMODE_LABELS[panel]}.`
+          }
+          confirmLabel={pendingNav?.kind === 'refresh' ? 'Discard & Refresh' : 'Discard & Switch'}
+          busy={loading}
+          onCancel={() => setPendingNav(null)}
+          onConfirm={confirmDiscardAndProceed}
+        />
       </div>
     </TooltipProvider>
   );

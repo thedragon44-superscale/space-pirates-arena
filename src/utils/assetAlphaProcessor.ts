@@ -18,6 +18,8 @@ export interface SolidBgKeyOptions {
 }
 
 export interface AiCutoutOptions {
+  /** Maximum edge sent to ONNX (ISNet runs at 1024px internally; default 1024). */
+  maxDim?: number;
   /** Optional self-hosted WASM/model directory (e.g. '/vendor/bg-removal/'). */
   publicPath?: string;
   /** Optional progress callback receiving (stageKey, progressPct 0..100). */
@@ -288,15 +290,52 @@ export function removeSolidBackground(
   return out;
 }
 
+async function downscaleBlobForAi(input: Blob | File, maxDim = 1024): Promise<Blob> {
+  const cap = Math.max(64, Math.round(maxDim));
+  const decoded = await decodeBlobToImageData(input);
+  const longest = Math.max(decoded.width, decoded.height);
+  if (longest <= cap) {
+    return input;
+  }
+  const scale = cap / longest;
+  const outW = Math.max(1, Math.round(decoded.width * scale));
+  const outH = Math.max(1, Math.round(decoded.height * scale));
+
+  const srcCanvas = document.createElement('canvas');
+  srcCanvas.width = decoded.width;
+  srcCanvas.height = decoded.height;
+  const srcCtx = srcCanvas.getContext('2d');
+  if (!srcCtx) return input;
+  srcCtx.putImageData(decoded, 0, 0);
+
+  const dstCanvas = document.createElement('canvas');
+  dstCanvas.width = outW;
+  dstCanvas.height = outH;
+  const dstCtx = dstCanvas.getContext('2d');
+  if (!dstCtx) return input;
+  dstCtx.imageSmoothingEnabled = true;
+  dstCtx.imageSmoothingQuality = 'high';
+  dstCtx.drawImage(srcCanvas, 0, 0, outW, outH);
+
+  const resized = await canvasToBlob(dstCanvas, 'image/png');
+  return resized && resized.size > 0 ? resized : input;
+}
+
 /**
- * Mode B — AI Cutout (lazy-loaded ONNX WebGPU/WASM):
- * Dynamically imports `@imgly/background-removal` only when invoked.
- * Uses `isnet_fp16` with automatic fallback to `isnet_quint8`.
+ * Mode B — AI Cutout (lazy-loaded ONNX WASM, admin builds only):
+ * Tree-shaken out of player builds via `__ENABLE_ADMIN_TOOLS__`.
+ * Pre-downscales to `maxDim` (1024px) and forces quantized `isnet_quint8` on CPU
+ * to avoid tab OOM and Linux WebGPU/Vulkan crashes.
  */
 export async function removeBackgroundAI(
   input: Blob | File,
   options: AiCutoutOptions = {}
 ): Promise<ImageData> {
+  if (!__ENABLE_ADMIN_TOOLS__) {
+    throw new Error('AI background removal is disabled in player builds. Use Solid Key mode instead.');
+  }
+
+  const preparedInput = await downscaleBlobForAi(input, options.maxDim ?? 1024);
   const { removeBackground } = await import('@imgly/background-removal');
 
   const progressCb = options.onProgress
@@ -306,24 +345,13 @@ export async function removeBackgroundAI(
       }
     : undefined;
 
-  const baseConfig = {
+  const pngBlob = await removeBackground(preparedInput, {
+    model: 'isnet_quint8',
+    device: 'cpu',
     output: { format: 'image/png' as const },
     ...(options.publicPath ? { publicPath: options.publicPath } : {}),
     ...(progressCb ? { progress: progressCb } : {}),
-  };
-
-  let pngBlob: Blob;
-  try {
-    pngBlob = await removeBackground(input, {
-      ...baseConfig,
-      model: 'isnet_fp16',
-    });
-  } catch {
-    pngBlob = await removeBackground(input, {
-      ...baseConfig,
-      model: 'isnet_quint8',
-    });
-  }
+  });
 
   return decodeBlobToImageData(pngBlob);
 }
@@ -700,6 +728,7 @@ export async function processAssetAlpha(
   let working: ImageData;
   if (options.mode === 'ai') {
     working = await removeBackgroundAI(input, {
+      maxDim: options.maxDim,
       publicPath: options.publicPath,
       onProgress: options.onProgress,
     });

@@ -1,7 +1,7 @@
 // src/components/admin/campaign/AssetDropzone.tsx
 // Toonami Broadcast Deck batch media uploader scoped to a NarrativeAssetCategory.
 // Flicker-free dragDepthRef, keyboard-focusable, WebP savings badge, and batch queue CLEAR.
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Check, Tag, UploadCloud, X } from 'lucide-react';
 import {
   NarrativeAsset,
@@ -77,14 +77,26 @@ export const AssetDropzone: React.FC<AssetDropzoneProps> = ({
 }) => {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const dragDepthRef = useRef<number>(0);
+  const busyRef = useRef<boolean>(false);
+  const defaultTagsKey = defaultTags.join(', ');
   const [dragging, setDragging] = useState<boolean>(false);
-  const [tagsInput, setTagsInput] = useState<string>(defaultTags.join(', '));
+  const [tagsInput, setTagsInput] = useState<string>(defaultTagsKey);
   const [labelOverride, setLabelOverride] = useState<string>('');
   const [showMeta, setShowMeta] = useState<boolean>(!compact);
   const [autoOptimize, setAutoOptimize] = useState<boolean>(true);
   const [cutoutMode, setCutoutMode] = useState<CutoutMode>('none');
   const [queue, setQueue] = useState<UploadItemState[]>([]);
   const [busy, setBusy] = useState<boolean>(false);
+
+  useEffect(() => {
+    setTagsInput(defaultTagsKey);
+  }, [defaultTagsKey]);
+
+  useEffect(() => {
+    if (category !== 'portrait') {
+      setCutoutMode('none');
+    }
+  }, [category]);
 
   const spec = CATEGORY_SPEC[category];
   const isImageCategory = category === 'portrait' || category === 'backdrop';
@@ -94,6 +106,7 @@ export const AssetDropzone: React.FC<AssetDropzoneProps> = ({
       : spec.accept;
 
   const handleFiles = async (fileList: FileList | File[]) => {
+    if (busyRef.current) return;
     const files = Array.from(fileList);
     if (files.length === 0) return;
 
@@ -108,6 +121,7 @@ export const AssetDropzone: React.FC<AssetDropzoneProps> = ({
       progress: 0,
       status: 'uploading',
     }));
+    busyRef.current = true;
     setQueue(batch);
     setBusy(true);
 
@@ -182,6 +196,7 @@ export const AssetDropzone: React.FC<AssetDropzoneProps> = ({
       }
     }
 
+    busyRef.current = false;
     setBusy(false);
     if (created.length > 0) {
       setLabelOverride('');
@@ -202,6 +217,7 @@ export const AssetDropzone: React.FC<AssetDropzoneProps> = ({
         tabIndex={0}
         aria-label={`Upload ${spec.title}`}
         onKeyDown={(e) => {
+          if (busyRef.current) return;
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
             inputRef.current?.click();
@@ -210,6 +226,7 @@ export const AssetDropzone: React.FC<AssetDropzoneProps> = ({
         onDragEnter={(e) => {
           e.preventDefault();
           e.stopPropagation();
+          if (busyRef.current) return;
           dragDepthRef.current++;
           setDragging(true);
         }}
@@ -228,11 +245,14 @@ export const AssetDropzone: React.FC<AssetDropzoneProps> = ({
           e.stopPropagation();
           dragDepthRef.current = 0;
           setDragging(false);
+          if (busyRef.current) return;
           if (e.dataTransfer?.files?.length) {
             void handleFiles(e.dataTransfer.files);
           }
         }}
-        onClick={() => inputRef.current?.click()}
+        onClick={() => {
+          if (!busyRef.current) inputRef.current?.click();
+        }}
         className={cn(
           'rounded-none border-2 border-dashed spa-snap cursor-pointer outline-none focus-visible:border-[var(--spa-cyan)]',
           compact
@@ -247,6 +267,7 @@ export const AssetDropzone: React.FC<AssetDropzoneProps> = ({
           ref={inputRef}
           type="file"
           multiple
+          disabled={busy}
           accept={effectiveAccept}
           className="hidden"
           onChange={(e) => {

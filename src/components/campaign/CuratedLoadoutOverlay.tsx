@@ -1,13 +1,11 @@
 // src/components/campaign/CuratedLoadoutOverlay.tsx
 // Curated 4x5 Mission Loadout Builder filtered strictly to mission.allowedUnitClassIds.
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { CampaignMission } from '../../services/campaignService';
+import React, { useEffect, useMemo, useState } from 'react';
+import { CampaignMission, PlayerCampaignLoadout } from '../../services/campaignService';
 import {
   type PlayerFleetPilotSlot,
   type PlayerPilotCatalogResponse,
-  type PlayerPilotInventory,
   fetchPlayerPilotCatalog,
-  fetchPlayerPilotInventory,
 } from '../../services/pilotFleetService';
 import {
   SPAConfigSnapshot,
@@ -18,29 +16,29 @@ import {
 import { ALL_SQUAD_IDS } from '../../utils/groupingColors';
 import { validateFleetPilots } from '../../utils/pilotFleetValidation';
 import {
+  AlertTriangle,
   ArrowLeft,
   ArrowRight,
   Lock,
-  RotateCcw,
   Shield,
   Star,
+  Users,
 } from 'lucide-react';
 import { formatUnitClassName, getUnitSpriteUrl } from '../../utils/unitFormatting';
 import {
   FleetDockCard,
   type FleetDockPilotContext,
   UnitTelemetryTooltipBody,
+  buildSquadsMap,
 } from '../common/FleetDockCard';
-import {
-  PilotEnlistmentModal,
-  type PilotEnlistmentTarget,
-} from '../common/PilotEnlistmentModal';
+import { Badge } from '@/components/ui/badge';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import {
   ChamferButton,
   TacticalFrame,
   TelemetryWell,
 } from '@/components/ui/tactical';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import {
   Tooltip,
   TooltipContent,
@@ -48,9 +46,15 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip';
 
+const LOADOUT_SLOTS = [1, 2, 3, 4, 5] as const;
+
 export interface CuratedLoadoutOverlayProps {
   mission: CampaignMission;
   config: SPAConfigSnapshot;
+  campaignLoadouts: PlayerCampaignLoadout[];
+  selectedSlot: number;
+  onSelectSlot: (slot: number) => void;
+  onOpenFleetDocker: () => void;
   launching: boolean;
   launchError: string | null;
   onBack: () => void;
@@ -171,11 +175,17 @@ function buildDefaultCuratedSquads(allowedUnits: SPAUnitConfig[]): Record<number
 export const CuratedLoadoutOverlay: React.FC<CuratedLoadoutOverlayProps> = ({
   mission,
   config,
+  campaignLoadouts,
+  selectedSlot,
+  onSelectSlot,
+  onOpenFleetDocker,
   launching,
   launchError,
   onBack,
   onLaunch,
 }) => {
+  const activeSlot = selectedSlot >= 1 && selectedSlot <= 5 ? selectedSlot : 1;
+
   const allowedSet = useMemo(
     () => new Set(mission.allowedUnitClassIds || []),
     [mission.allowedUnitClassIds]
@@ -197,60 +207,46 @@ export const CuratedLoadoutOverlay: React.FC<CuratedLoadoutOverlayProps> = ({
       .sort((a, b) => a.weightClass - b.weightClass || a.resourceCost - b.resourceCost);
   }, [config.units, allowedSet]);
 
-  const [squadsById, setSquadsById] = useState<Record<number, SPASquadComp>>(() =>
-    buildDefaultCuratedSquads(allowedUnits)
-  );
   const [pilotCatalog, setPilotCatalog] = useState<PlayerPilotCatalogResponse | null>(null);
-  const [inventory, setInventory] = useState<PlayerPilotInventory | null>(null);
-  const [enlistTarget, setEnlistTarget] = useState<PilotEnlistmentTarget | null>(null);
 
   useEffect(() => {
     let active = true;
-    Promise.all([
-      fetchPlayerPilotCatalog().catch(() => null),
-      fetchPlayerPilotInventory().catch(() => null),
-    ]).then(([cat, inv]) => {
-      if (!active) return;
-      if (cat) setPilotCatalog(cat);
-      if (inv) setInventory(inv);
-    });
+    fetchPlayerPilotCatalog()
+      .then((cat) => {
+        if (active) setPilotCatalog(cat);
+      })
+      .catch(() => {});
     return () => {
       active = false;
     };
   }, []);
 
-  const pilotsById = useMemo(
-    () => new Map((pilotCatalog?.pilots ?? []).map((p) => [p.pilotId, p])),
-    [pilotCatalog]
-  );
-  const ranksBySlug = useMemo(
-    () => new Map((pilotCatalog?.ranks ?? []).map((r) => [r.rankSlug, r])),
-    [pilotCatalog]
+  const selectedLoadout = useMemo(
+    () => campaignLoadouts.find((l) => l.slotIndex === activeSlot) ?? null,
+    [campaignLoadouts, activeSlot]
   );
 
-  const handleUpdateSquad = useCallback(
-    (squadId: number, updater: (sq: SPASquadComp) => SPASquadComp) => {
-      setSquadsById((prev) => {
-        const sq = prev[squadId];
-        if (!sq) return prev;
-        const nextSq = updater(sq);
-        if (nextSq === sq) return prev;
-        const nextPilotIds = Array.from({ length: nextSq.units.length }, (_, idx) => {
-          const pid = nextSq.pilotIds?.[idx] ?? 0;
-          if (!pid || !pilotCatalog) return pid;
-          const unitCfg = config.units[nextSq.units[idx]];
-          const pilot = pilotsById.get(pid);
-          const rank = pilot ? ranksBySlug.get(pilot.rankSlug) : undefined;
-          if (unitCfg?.isCommandShip && rank && !rank.canPilotCommandShip) {
-            return 0;
-          }
-          return pid;
-        });
-        return { ...prev, [squadId]: { ...nextSq, pilotIds: nextPilotIds } };
-      });
-    },
-    [pilotCatalog, config.units, pilotsById, ranksBySlug]
+  const hasConfiguredFleet = useMemo(
+    () => Boolean(selectedLoadout?.squads?.some((sq) => sq.units && sq.units.length > 0)),
+    [selectedLoadout]
   );
+
+  const squadsById = useMemo<Record<number, SPASquadComp>>(
+    () => (hasConfiguredFleet ? buildSquadsMap(selectedLoadout?.squads) : buildDefaultCuratedSquads(allowedUnits)),
+    [hasConfiguredFleet, selectedLoadout, allowedUnits]
+  );
+
+  const restrictedHullsInSlot = useMemo<string[]>(() => {
+    if (!hasConfiguredFleet || allowedSet.size === 0) return [];
+    const bad = new Set<string>();
+    for (const sqId of ALL_SQUAD_IDS) {
+      const sq = squadsById[sqId];
+      for (const cls of sq?.units ?? []) {
+        if (!allowedSet.has(cls)) bad.add(cls);
+      }
+    }
+    return Array.from(bad);
+  }, [hasConfiguredFleet, allowedSet, squadsById]);
 
   const activePilotSlots = useMemo<PlayerFleetPilotSlot[]>(() => {
     const out: PlayerFleetPilotSlot[] = [];
@@ -289,30 +285,24 @@ export const CuratedLoadoutOverlay: React.FC<CuratedLoadoutOverlayProps> = ({
     return validateFleetPilots(activePilotSlots, pilotCatalog, config.units);
   }, [activePilotSlots, pilotCatalog, config.units]);
 
-  const handleSetPilot = useCallback((sqId: number, shipIndex: number, pilotId: number) => {
-    setSquadsById((prev) => {
-      const sq = prev[sqId];
-      if (!sq || shipIndex < 0 || shipIndex >= sq.units.length) return prev;
-      const nextPids = Array.from({ length: sq.units.length }, (_, i) => sq.pilotIds?.[i] ?? 0);
-      nextPids[shipIndex] = pilotId;
-      return { ...prev, [sqId]: { ...sq, pilotIds: nextPids } };
-    });
-  }, []);
-
   const pilotDockContext = useMemo<FleetDockPilotContext | undefined>(() => {
     if (!pilotCatalog) return undefined;
     return {
       catalog: pilotCatalog,
       slotErrors: pilotValidation.slotErrors,
-      onOpenPilotEnlistment: (target) => setEnlistTarget(target),
-      onClearPilot: (sqId, shipIndex) => handleSetPilot(sqId, shipIndex, 0),
     };
-  }, [pilotCatalog, pilotValidation.slotErrors, handleSetPilot]);
+  }, [pilotCatalog, pilotValidation.slotErrors]);
 
   const dockedSquadCount = useMemo(
     () => ALL_SQUAD_IDS.filter((id) => (squadsById[id]?.units.length ?? 0) > 0).length,
     [squadsById]
   );
+
+  const canLaunch =
+    !launching &&
+    dockedSquadCount > 0 &&
+    pilotValidation.valid &&
+    restrictedHullsInSlot.length === 0;
 
   const handleLaunch = () => {
     const validSquads = ALL_SQUAD_IDS.map((id) => squadsById[id])
@@ -324,10 +314,10 @@ export const CuratedLoadoutOverlay: React.FC<CuratedLoadoutOverlayProps> = ({
 
     const individualUnits = allowedUnits.slice(0, 8).map((u) => u.unitClass);
     const loadout: SPAPlayerLoadout = {
-      loadoutId: 0,
-      playerId: 0,
-      slotIndex: 1,
-      name: `Mission ${mission.missionOrder} Strike Fleet`,
+      loadoutId: selectedLoadout?.loadoutId ?? 0,
+      playerId: selectedLoadout?.playerId ?? 0,
+      slotIndex: activeSlot,
+      name: selectedLoadout?.name || `Mission ${mission.missionOrder} Strike Fleet`,
       individualUnits,
       squads: validSquads,
       battalions: [],
@@ -353,13 +343,12 @@ export const CuratedLoadoutOverlay: React.FC<CuratedLoadoutOverlayProps> = ({
           <div className="flex items-center gap-2">
             <ChamferButton
               type="button"
-              variant="ghost"
+              variant="telemetry"
               size="sm"
-              onClick={() => setSquadsById(buildDefaultCuratedSquads(allowedUnits))}
-              className="bg-[var(--spa-border-dim)]"
+              onClick={onOpenFleetDocker}
             >
-              <RotateCcw className="size-3.5" />
-              <span>Auto-Fill Recommended</span>
+              <Users className="size-3.5" />
+              <span>Campaign Fleet Docker</span>
             </ChamferButton>
             <ChamferButton
               type="button"
@@ -375,7 +364,7 @@ export const CuratedLoadoutOverlay: React.FC<CuratedLoadoutOverlayProps> = ({
               type="button"
               variant="primary"
               size="md"
-              disabled={launching || dockedSquadCount === 0 || !pilotValidation.valid}
+              disabled={!canLaunch}
               onClick={handleLaunch}
             >
               <span>{launching ? 'Launching Sector...' : 'Deploy to Sector'}</span>
@@ -396,25 +385,91 @@ export const CuratedLoadoutOverlay: React.FC<CuratedLoadoutOverlayProps> = ({
         <ScrollArea className="flex-1 min-h-0">
           <main className="p-6">
             <div className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-              {/* Left: Global FleetDockCard filtered to Authorized Mission Hulls */}
-              <div className="lg:col-span-7">
+              {/* Left: Arena-Style Campaign Loadout Selector (Slots 01-05) */}
+              <div className="lg:col-span-7 flex flex-col gap-3">
+                {restrictedHullsInSlot.length > 0 && (
+                  <TelemetryWell
+                    tone="danger"
+                    contentClassName="px-3.5 py-2.5 flex items-center gap-2 text-xs text-[#ffb4c2]"
+                  >
+                    <AlertTriangle className="size-4 shrink-0 text-[var(--spa-danger)]" />
+                    <span>
+                      Slot 0{activeSlot} contains hulls restricted in OP-0{mission.missionOrder}:{' '}
+                      <strong>
+                        {restrictedHullsInSlot.map((c) => formatUnitClassName(c)).join(', ')}
+                      </strong>
+                      . Switch slots or edit in Campaign Fleet Docker.
+                    </span>
+                  </TelemetryWell>
+                )}
+
                 <FleetDockCard
                   units={config.units}
+                  resources={config.resources}
                   squadCostMultiplier={config.ruleset.squadCostMultiplier}
                   squadsById={squadsById}
-                  onUpdateSquad={handleUpdateSquad}
-                  deployableUnits={allowedUnits}
                   pilotDock={pilotDockContext}
+                  readOnly
+                  title={
+                    hasConfiguredFleet && selectedLoadout
+                      ? selectedLoadout.name
+                      : `Slot 0${activeSlot} (Default Recommended)`
+                  }
                   statusToast={
                     !pilotValidation.valid
                       ? { kind: 'err', text: pilotValidation.errors[0] || 'Invalid pilot roster' }
                       : null
                   }
-                  resetKey={mission.missionOrder}
+                  resetKey={activeSlot}
                   headerRight={
-                    <span className="h-5 px-2 inline-flex items-center spa-chamfer-sm bg-[var(--spa-emerald-dim)] border border-[var(--spa-border-emerald)] text-[var(--spa-emerald)] text-[9px] font-mono font-bold uppercase">
-                      {allowedUnits.length} Authorized Hull{allowedUnits.length === 1 ? '' : 's'}
-                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Badge
+                        variant="outline"
+                        className="font-mono text-[9px] border-cyan-500/40 text-cyan-200"
+                      >
+                        {activePilotSlots.length}/40 Pilots
+                      </Badge>
+                      <ToggleGroup
+                        multiple={false}
+                        spacing={1}
+                        value={[String(activeSlot)]}
+                        onValueChange={(nextValues) => {
+                          if (nextValues.length === 0) return;
+                          const slot = Number(nextValues[0]);
+                          if (Number.isInteger(slot) && slot >= 1 && slot <= 5 && slot !== activeSlot) {
+                            onSelectSlot(slot);
+                          }
+                        }}
+                        aria-label="Select Campaign Loadout Slot"
+                        className="gap-1"
+                      >
+                        {LOADOUT_SLOTS.map((slot) => {
+                          const saved = campaignLoadouts.find((l) => l.slotIndex === slot);
+                          return (
+                            <Tooltip key={slot}>
+                              <TooltipTrigger
+                                render={
+                                  <ToggleGroupItem
+                                    value={String(slot)}
+                                    variant="outline"
+                                    size="xs"
+                                    className="relative h-6 w-7 px-0 spa-chamfer-sm text-[9px] font-black uppercase bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)] text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)] data-pressed:bg-[var(--spa-cyan-dim)] data-pressed:border-[var(--spa-cyan)] data-pressed:text-[var(--spa-cyan)] spa-snap cursor-pointer"
+                                  />
+                                }
+                              >
+                                <span>0{slot}</span>
+                                {saved && (
+                                  <span className="absolute top-0.5 right-0.5 size-1 bg-[var(--spa-cyan)]" />
+                                )}
+                              </TooltipTrigger>
+                              <TooltipContent side="top" className="font-mono text-[10px]">
+                                {saved ? saved.name : `Slot 0${slot} (Empty — uses recommended fleet)`}
+                              </TooltipContent>
+                            </Tooltip>
+                          );
+                        })}
+                      </ToggleGroup>
+                    </div>
                   }
                 />
               </div>
@@ -538,25 +593,7 @@ export const CuratedLoadoutOverlay: React.FC<CuratedLoadoutOverlayProps> = ({
             </div>
           </main>
         </ScrollArea>
-        <PilotEnlistmentModal
-          target={enlistTarget}
-          currentAssignedPilotId={
-            enlistTarget
-              ? squadsById[enlistTarget.squadId]?.pilotIds?.[enlistTarget.shipIndex] ?? 0
-              : 0
-          }
-          catalog={pilotCatalog}
-          units={config.units}
-          activePilotSlots={activePilotSlots}
-          inventory={inventory}
-          onAssign={(t, pilotId) => {
-            handleSetPilot(t.squadId, t.shipIndex, pilotId);
-            setEnlistTarget(null);
-          }}
-          onRevertToDrone={(t) => handleSetPilot(t.squadId, t.shipIndex, 0)}
-          onClose={() => setEnlistTarget(null)}
-        />
-      </div>
+        </div>
     </TooltipProvider>
   );
 };

@@ -2,7 +2,7 @@
 // Panel 2 of Admin Campaign Builder: Toonami Broadcast Deck Cutscene Sequencer.
 // StageCueBuilder + collapsible ValidatedJsonDrawer, TacticalCombobox (zero <datalist>),
 // TacticalAudioStrip beat audition, dirty/undo + WorkbenchCommitBar, and Tier 1/2 confirmations.
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -17,9 +17,11 @@ import {
 } from 'lucide-react';
 import {
   CampaignAdminSnapshot,
+  NarrativeAsset,
   NarrativeAssetCategory,
   StudioMediaListing,
   adminDeleteCutscene,
+  adminListNarrativeAssets,
   adminSaveCutscene,
 } from '../../../services/campaignAdminService';
 import {
@@ -59,6 +61,8 @@ export interface CutsceneSequencerPanelProps {
   snapshot: CampaignAdminSnapshot;
   media: StudioMediaListing;
   onSnapshotUpdated: (next: CampaignAdminSnapshot) => void;
+  onMediaRefresh?: () => void;
+  onDirtyChange?: (dirty: boolean) => void;
 }
 
 const BACKDROP_PRESETS = [
@@ -92,6 +96,8 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
   snapshot,
   media,
   onSnapshotUpdated,
+  onMediaRefresh,
+  onDirtyChange,
 }) => {
   const [selectedId, setSelectedId] = useState<number>(snapshot.cutscenes[0]?.id || 0);
   const draftStack = useUndoStack<Cutscene | null>(
@@ -114,6 +120,25 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
   const [busy, setBusy] = useState<boolean>(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [voiceAssets, setVoiceAssets] = useState<NarrativeAsset[]>([]);
+  const [musicAssets, setMusicAssets] = useState<NarrativeAsset[]>([]);
+
+  const loadRegistryMedia = useCallback(async () => {
+    try {
+      const [voices, tracks] = await Promise.all([
+        adminListNarrativeAssets('voice'),
+        adminListNarrativeAssets('music'),
+      ]);
+      setVoiceAssets(voices);
+      setMusicAssets(tracks);
+    } catch {
+      // non-fatal
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadRegistryMedia();
+  }, [loadRegistryMedia]);
 
   const savedCutscene = useMemo(
     () => (selectedId > 0 ? snapshot.cutscenes.find((c) => c.id === selectedId) ?? null : null),
@@ -147,6 +172,16 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
     [invalidCueMap]
   );
 
+  useEffect(() => {
+    onDirtyChange?.(dirtyCount > 0);
+  }, [dirtyCount, onDirtyChange]);
+
+  useEffect(() => {
+    return () => {
+      onDirtyChange?.(false);
+    };
+  }, [onDirtyChange]);
+
   const updateDraft = (updater: (prev: Cutscene) => Cutscene) => {
     draftStack.push((prev) => (prev ? updater(prev) : prev));
     setMsg(null);
@@ -165,7 +200,7 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
         slug: `cutscene_${Date.now().toString(36)}`,
         title: 'New Tactical Cutscene',
         defaultBackdropPath: 'nebula_cyan',
-        musicTrack: 'pit',
+        musicTrack: '',
         beats: [
           {
             id: 0,
@@ -261,6 +296,14 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
       next[target] = tmp;
       return { ...prev, beats: next.map((b, i) => ({ ...b, beatOrder: i + 1 })) };
     });
+    setInvalidCueMap((prev) => {
+      const next = { ...prev };
+      const a = Boolean(prev[idx]);
+      const b = Boolean(prev[target]);
+      next[idx] = b;
+      next[target] = a;
+      return next;
+    });
   };
 
   const addBeat = () => {
@@ -291,7 +334,15 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
         .filter((_, i) => i !== idx)
         .map((b, i) => ({ ...b, beatOrder: i + 1 })),
     }));
-    setInvalidCueMap({});
+    setInvalidCueMap((prev) => {
+      const next: Record<number, boolean> = {};
+      for (const [k, v] of Object.entries(prev)) {
+        const n = Number(k);
+        if (n < idx) next[n] = v;
+        else if (n > idx) next[n - 1] = v;
+      }
+      return next;
+    });
   };
 
   const handleSave = async (): Promise<boolean> => {
@@ -385,22 +436,49 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
   }, []);
 
   const musicComboboxOptions = useMemo<TacticalComboboxOption[]>(() => {
+    const uploaded: TacticalComboboxOption[] = musicAssets.map((m) => ({
+      value: m.filePath,
+      label: m.label || m.filePath.split('/').pop() || m.filePath,
+      group: 'UPLOADED MUSIC',
+      meta: m.filePath,
+      audioPath: m.filePath,
+      dotColor: '#ff2e97',
+    }));
     return [
-      { value: 'pit', label: 'PIT (Default)', group: 'PRESETS', dotColor: '#ffaa00' },
-      { value: 'boss', label: 'BOSS', group: 'PRESETS', dotColor: '#ff3355' },
+      { value: 'none', label: 'NONE (Silent)', group: 'PRESETS', dotColor: '#7b8799' },
+      ...uploaded,
     ];
-  }, []);
+  }, [musicAssets]);
 
   const voiceComboboxOptions = useMemo<TacticalComboboxOption[]>(() => {
-    return media.audioFiles.map((f) => ({
-      value: f,
-      label: f.split('/').pop() || f,
-      group: 'VOICE CLIPS',
-      meta: f,
-      audioPath: f,
-      dotColor: '#00ff88',
-    }));
-  }, [media.audioFiles]);
+    const seen = new Set<string>();
+    const opts: TacticalComboboxOption[] = [];
+    for (const a of voiceAssets) {
+      if (seen.has(a.filePath)) continue;
+      seen.add(a.filePath);
+      opts.push({
+        value: a.filePath,
+        label: a.label || a.filePath.split('/').pop() || a.filePath,
+        group: 'UPLOADED VOICE',
+        meta: a.filePath,
+        audioPath: a.filePath,
+        dotColor: '#00ff88',
+      });
+    }
+    for (const f of media.audioFiles) {
+      if (seen.has(f)) continue;
+      seen.add(f);
+      opts.push({
+        value: f,
+        label: f.split('/').pop() || f,
+        group: 'BUNDLED VOICE',
+        meta: f,
+        audioPath: f,
+        dotColor: '#00e5ff',
+      });
+    }
+    return opts;
+  }, [voiceAssets, media.audioFiles]);
 
   return (
     <div className="flex-1 min-h-0 overflow-hidden grid grid-cols-1 lg:grid-cols-12 gap-4">
@@ -578,7 +656,7 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
                     const summary = formatFramingSummary(cueObj);
                     return (
                       <div
-                        key={idx}
+                        key={beat.id > 0 ? `beat-${beat.id}` : `new-${idx}`}
                         className="p-3.5 rounded-none bg-[var(--spa-surface-well)] border-2 border-[var(--spa-border-dim)] flex flex-col gap-3"
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -875,6 +953,9 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
             ? draft?.musicTrack
             : pickerTarget?.kind === 'beat-audio'
             ? draft?.beats[pickerTarget.beatIdx]?.audioPath
+            : pickerTarget?.kind === 'beat-backdrop'
+            ? ((draft?.beats[pickerTarget.beatIdx]?.stageCueJson || {}) as CutsceneStageCue)
+                .backdropOverride
             : undefined
         }
         onSelect={(asset) => {
@@ -893,7 +974,11 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
             });
           }
         }}
-        onClose={() => setPickerTarget(null)}
+        onClose={() => {
+          setPickerTarget(null);
+          void loadRegistryMedia();
+          onMediaRefresh?.();
+        }}
       />
 
       <AdminConfirmDialog

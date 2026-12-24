@@ -1,7 +1,7 @@
 // src/services/campaignService.ts
 // Player-runtime Campaign & Dual-Mode Narrative API client (no admin CRUD endpoints).
 import { getApiBaseUrl } from '../config';
-import { SPAPlayerLoadout, fetchWithTimeout, readHttpError } from './spaService';
+import { SPAPlayerLoadout, SPASquadComp, fetchWithTimeout, readHttpError } from './spaService';
 import { getAuthHeaders } from './walletService';
 
 export const SEMANTIC_TRIGGER_META = [
@@ -184,12 +184,23 @@ export interface CompleteMissionResult {
   score: MissionBestScore;
 }
 
+export interface PlayerCampaignLoadout {
+  loadoutId: number;
+  playerId: number;
+  campaignId: number;
+  slotIndex: number;
+  name: string;
+  squads: SPASquadComp[];
+  updatedAt?: string;
+}
+
 export interface CampaignRuntimeSnapshot {
   campaigns: Campaign[];
   characters: NarrativeCharacter[];
   cutscenes: Cutscene[];
   progress: PlayerMissionProgress[];
   unlockedClasses: PlayerUnlockedClass[];
+  campaignLoadouts: PlayerCampaignLoadout[];
 }
 
 export interface LaunchCampaignMissionResponse {
@@ -246,7 +257,30 @@ export async function fetchCampaignRuntime(): Promise<CampaignRuntimeSnapshot> {
     cutscenes: normalizeCampaignCutscenes(data.cutscenes),
     progress: Array.isArray(data.progress) ? data.progress : [],
     unlockedClasses: Array.isArray(data.unlockedClasses) ? data.unlockedClasses : [],
+    campaignLoadouts: Array.isArray(data.campaignLoadouts)
+      ? data.campaignLoadouts.map((l) => ({
+          ...l,
+          squads: Array.isArray(l.squads) ? l.squads : [],
+        }))
+      : [],
   };
+}
+
+export async function savePlayerCampaignLoadout(req: {
+  campaignId: number;
+  slotIndex: number;
+  name: string;
+  squads: SPASquadComp[];
+}): Promise<{ success: boolean; loadout: PlayerCampaignLoadout }> {
+  const res = await fetch(`${getApiBaseUrl()}/api/campaign/loadouts`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(req),
+  });
+  if (!res.ok) {
+    throw new Error(await readHttpError(res, 'Failed to save campaign loadout'));
+  }
+  return (await res.json()) as { success: boolean; loadout: PlayerCampaignLoadout };
 }
 
 export async function launchCampaignMission(

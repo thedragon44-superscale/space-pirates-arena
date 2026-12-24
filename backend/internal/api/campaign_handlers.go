@@ -61,16 +61,116 @@ func GetCampaignRuntimeHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	campLoadouts, err := db.GetPlayerCampaignLoadouts(claims.PlayerID)
+	if err != nil {
+		campLoadouts = make([]models.PlayerCampaignLoadout, 0)
+	}
 
 	resp := models.CampaignRuntimeSnapshot{
-		Campaigns:       snap.Campaigns,
-		Characters:      snap.Characters,
-		Cutscenes:       snap.Cutscenes,
-		Progress:        progress,
-		UnlockedClasses: unlocks,
+		Campaigns:        snap.Campaigns,
+		Characters:       snap.Characters,
+		Cutscenes:        snap.Cutscenes,
+		Progress:         progress,
+		UnlockedClasses:  unlocks,
+		CampaignLoadouts: campLoadouts,
 	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(resp)
+}
+
+// SavePlayerCampaignLoadoutHandler serves POST /api/campaign/loadouts.
+// Validates unit classes & slotted pilots and persists one per-campaign loadout slot (1..5).
+func SavePlayerCampaignLoadoutHandler(w http.ResponseWriter, r *http.Request) {
+	enableCORS(w)
+	if r.Method == "OPTIONS" {
+		return
+	}
+	if r.Method != "POST" {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	claims, ok := requireAuthClaims(w, r)
+	if !ok {
+		return
+	}
+	if !db.SPACache.Loaded {
+		http.Error(w, "Space Pirate's Arena config not loaded", http.StatusServiceUnavailable)
+		return
+	}
+
+	var req struct {
+		CampaignID int                   `json:"campaignId"`
+		SlotIndex  int                   `json:"slotIndex"`
+		Name       string                `json:"name"`
+		Squads     []models.SPASquadComp `json:"squads"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.CampaignID <= 0 {
+		http.Error(w, "Valid campaignId and slotIndex (1..5) are required", http.StatusBadRequest)
+		return
+	}
+	if req.SlotIndex < 1 || req.SlotIndex > 5 {
+		http.Error(w, "slotIndex must be between 1 and 5", http.StatusBadRequest)
+		return
+	}
+
+	cfgSnap := db.SnapshotSPAConfig()
+	var pilotSlots []models.PlayerFleetPilotSlot
+	var requiredPilotIDs []int
+	for _, sq := range req.Squads {
+		if sq.ID < 1 || sq.ID > 8 {
+			http.Error(w, "Invalid squad id (must be 1..8)", http.StatusBadRequest)
+			return
+		}
+		if len(sq.Units) > 5 {
+			http.Error(w, "Squad cannot exceed 5 units", http.StatusBadRequest)
+			return
+		}
+		for shipIdx, cls := range sq.Units {
+			uCfg, exists := cfgSnap.Units[cls]
+			if !exists || !uCfg.IsEnabled || uCfg.IsBase {
+				http.Error(w, "Invalid or disabled unit class: "+cls, http.StatusBadRequest)
+				return
+			}
+			if shipIdx < len(sq.PilotIDs) && sq.PilotIDs[shipIdx] > 0 {
+				battIdx := int16(1)
+				sqSlot := int16(sq.ID)
+				if sq.ID > 4 {
+					battIdx = 2
+					sqSlot = int16(sq.ID - 4)
+				}
+				pid := sq.PilotIDs[shipIdx]
+				pilotSlots = append(pilotSlots, models.PlayerFleetPilotSlot{
+					BattalionIndex: battIdx,
+					SquadSlot:      sqSlot,
+					ShipIndex:      int16(shipIdx),
+					UnitClass:      cls,
+					PilotID:        pid,
+				})
+				requiredPilotIDs = append(requiredPilotIDs, pid)
+			}
+		}
+	}
+	if len(pilotSlots) > 0 {
+		if err := db.ValidatePlayerFleetPilots(pilotSlots, cfgSnap.PilotCatalog, cfgSnap.Units); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		if err := db.VerifyPlayerOwnsPilots(claims.PlayerID, requiredPilotIDs); err != nil {
+			http.Error(w, err.Error(), http.StatusForbidden)
+			return
+		}
+	}
+
+	saved, err := db.UpsertPlayerCampaignLoadout(claims.PlayerID, req.CampaignID, req.SlotIndex, req.Name, req.Squads)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"success": true,
+		"loadout": saved,
+	})
 }
 
 // LaunchCampaignMissionHandler serves POST /api/campaign/missions/launch.
@@ -163,6 +263,48 @@ func LaunchCampaignMissionHandler(w http.ResponseWriter, r *http.Request) {
 		for _, cls := range req.Loadout.IndividualUnits {
 			if !allowed[cls] {
 				http.Error(w, "Individual roster contains unit class not allowed in this mission: "+cls, http.StatusBadRequest)
+				return
+			}
+		}
+	}
+
+	// Validate any slotted pilots in the curated campaign loadout against DB rank caps & ownership
+	if req.Loadout != nil {
+		var pilotSlots []models.PlayerFleetPilotSlot
+		var requiredPilotIDs []int
+		for _, sq := range req.Loadout.Squads {
+			for shipIdx, pid := range sq.PilotIDs {
+				if pid <= 0 {
+					continue
+				}
+				if sq.ID < 1 || sq.ID > 8 || shipIdx < 0 || shipIdx >= len(sq.Units) {
+					http.Error(w, "Invalid pilot slot position in campaign loadout", http.StatusBadRequest)
+					return
+				}
+				battIdx := int16(1)
+				sqSlot := int16(sq.ID)
+				if sq.ID > 4 {
+					battIdx = 2
+					sqSlot = int16(sq.ID - 4)
+				}
+				pilotSlots = append(pilotSlots, models.PlayerFleetPilotSlot{
+					BattalionIndex: battIdx,
+					SquadSlot:      sqSlot,
+					ShipIndex:      int16(shipIdx),
+					UnitClass:      sq.Units[shipIdx],
+					PilotID:        pid,
+				})
+				requiredPilotIDs = append(requiredPilotIDs, pid)
+			}
+		}
+		if len(pilotSlots) > 0 {
+			cfgSnap := db.SnapshotSPAConfig()
+			if err := db.ValidatePlayerFleetPilots(pilotSlots, cfgSnap.PilotCatalog, cfgSnap.Units); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			if err := db.VerifyPlayerOwnsPilots(claims.PlayerID, requiredPilotIDs); err != nil {
+				http.Error(w, err.Error(), http.StatusForbidden)
 				return
 			}
 		}

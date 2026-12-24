@@ -2175,6 +2175,9 @@ func (r *ArenaRoom) sanitizeLoadoutForCampaignLocked(loadout models.SPAPlayerLoa
 		if valid {
 			sqCopy := sq
 			sqCopy.Units = append([]string(nil), sq.Units...)
+			if len(sq.PilotIDs) > 0 {
+				sqCopy.PilotIDs = append([]int(nil), sq.PilotIDs...)
+			}
 			clean.Squads = append(clean.Squads, sqCopy)
 		}
 	}

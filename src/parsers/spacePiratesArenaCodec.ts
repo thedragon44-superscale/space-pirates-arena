@@ -1,5 +1,5 @@
 // src/parsers/spacePiratesArenaCodec.ts
-import * as flatbuffersNS from 'flatbuffers';
+import { Builder, ByteBuffer } from 'flatbuffers';
 import { AIDifficulty } from '../generated/space-pirates-arena/aidifficulty';
 import { ArenaEventKind } from '../generated/space-pirates-arena/arena-event-kind';
 import { CardinalSeat } from '../generated/space-pirates-arena/cardinal-seat';
@@ -52,10 +52,7 @@ export {
   WinReason,
 };
 
-// Safe interop fallback for Vite / CJS bundling of flatbuffers
-const FB = (flatbuffersNS as any).Flatbuffers || flatbuffersNS;
-const ByteBuffer = FB.ByteBuffer || (flatbuffersNS as any).ByteBuffer;
-const Builder = FB.Builder || flatbuffersNS.Builder;
+
 
 export interface SPAVec2 {
   x: number;

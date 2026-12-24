@@ -5,7 +5,6 @@
 import React, { useMemo } from 'react';
 import {
   Check,
-  Coins,
   Crosshair,
   Crown,
   HelpCircle,
@@ -27,7 +26,6 @@ import { spAudio } from '../../audio/spacePiratesAudio';
 import { useSettingsStore } from '../../config/settingsStore';
 import { useStoreCartStore } from '../../config/storeCartStore';
 import { useCommsBadgeStore } from '../../services/commsService';
-import { formatSpaceBucks } from '../../services/storeService';
 import spaIcon from '../../assets/spa_icon_128.png';
 import {
   isHouseAdminRole,
@@ -66,7 +64,6 @@ export interface GlobalNavHeaderProps {
   onSelectPlay: () => void;
   onSelectFleet: () => void;
   onSelectArmory: () => void;
-  onOpenWallet: () => void;
   onToggleComms: () => void;
   onOpenClientSettings: () => void;
   onSelectDeckOpsSuite: (suite: DeckOpsSuiteId) => void;
@@ -83,7 +80,6 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
   onSelectPlay,
   onSelectFleet,
   onSelectArmory,
-  onOpenWallet,
   onToggleComms,
   onOpenClientSettings,
   onSelectDeckOpsSuite,
@@ -92,7 +88,6 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
   const openConfigHelp = useVariableInfoStore((s) => s.openSearch);
   const menuBgmTrack = useSettingsStore((s) => s.menuBgmTrack) || BGM_TRACK_NONE;
   const setSetting = useSettingsStore((s) => s.setSetting);
-  const balanceCents = useStoreCartStore((s) => s.balanceCents);
   const cartCount = useStoreCartStore((s) => s.items.reduce((sum, x) => sum + x.quantity, 0));
   const unopenedPacksCount = useStoreCartStore((s) => s.unopenedPacksCount);
   const commsUnread = useCommsBadgeStore((s) => s.unreadCount);
@@ -276,25 +271,6 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
 
         {/* Right Zone: Telemetry & Utility Cluster */}
         <div className="flex items-center justify-end gap-1.5 min-w-0 flex-1">
-          {/* Space Bucks Wallet Pill */}
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <button
-                  type="button"
-                  onClick={onOpenWallet}
-                  className="hidden sm:inline-flex items-center gap-1.5 h-8 px-2.5 spa-chamfer-sm border border-[var(--spa-border-amber)] bg-[rgba(255,157,0,0.12)] hover:bg-[rgba(255,157,0,0.2)] text-[var(--spa-amber-hot)] font-mono text-[11px] font-bold spa-tabular spa-snap cursor-pointer shrink-0"
-                />
-              }
-            >
-              <Coins className="size-3.5 shrink-0" />
-              <span>{formatSpaceBucks(balanceCents)}</span>
-            </TooltipTrigger>
-            <TooltipContent side="bottom" className="font-mono text-[10px]">
-              Space Bucks Wallet — Open Top-Up &amp; Ledger
-            </TooltipContent>
-          </Tooltip>
-
           {/* Commander Identity Well — opens right-side Account & Client Settings Sidebar */}
           <Tooltip>
             <TooltipTrigger
