@@ -20,7 +20,6 @@ import {
 import { PlayerSession, isHouseAdminRole } from '../../../services/walletService';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { ScrollArea } from '@/components/ui/scroll-area';
 import {
   ChamferButton,
   SecondaryWorkbenchBar,
@@ -208,11 +207,11 @@ export const CampaignBuilderStudio: React.FC<CampaignBuilderStudioProps> = ({
           }
         />
 
-        {/* Panel Viewport */}
-        <ScrollArea className="relative z-10 flex-1 min-h-0">
-          <main className="max-w-7xl mx-auto w-full px-5 py-5 flex flex-col gap-4">
+        {/* Viewport-Locked Panel Workspace */}
+        <div className="relative z-10 flex-1 min-h-0 overflow-hidden flex flex-col">
+          <main className="max-w-7xl mx-auto w-full px-5 py-4 flex-1 min-h-0 flex flex-col gap-3 overflow-hidden">
             {error && (
-              <div className="p-3 rounded-none bg-[var(--spa-danger)]/15 border border-[var(--spa-danger)]/50 text-[var(--spa-danger)] text-xs font-mono">
+              <div className="shrink-0 p-3 spa-chamfer-sm bg-[var(--spa-danger)]/15 border border-[var(--spa-danger)]/50 text-[var(--spa-danger)] text-xs font-mono">
                 {error}
               </div>
             )}
@@ -267,7 +266,7 @@ export const CampaignBuilderStudio: React.FC<CampaignBuilderStudioProps> = ({
               </>
             )}
           </main>
-        </ScrollArea>
+        </div>
       </div>
     </TooltipProvider>
   );

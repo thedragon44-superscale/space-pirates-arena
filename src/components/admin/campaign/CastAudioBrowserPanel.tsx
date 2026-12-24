@@ -357,10 +357,10 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
     'h-8 rounded-none px-2.5 bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] focus-visible:border-[var(--spa-amber)] text-xs text-[var(--spa-text-primary)]';
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-      {/* Left: Cast Roster */}
-      <div className="lg:col-span-4 bg-[var(--spa-surface-bulkhead)] border border-[var(--spa-border-dim)] rounded-none p-4 flex flex-col gap-3">
-        <div className="flex items-center justify-between border-b border-[var(--spa-border-dim)] pb-2">
+    <div className="flex-1 min-h-0 overflow-hidden grid grid-cols-1 lg:grid-cols-12 gap-4">
+      {/* Left: Cast Roster (Independent Scroll) */}
+      <div className="lg:col-span-4 min-h-0 bg-[var(--spa-surface-bulkhead)] border border-[var(--spa-border-dim)] spa-chamfer-sm p-4 flex flex-col gap-3 overflow-hidden">
+        <div className="shrink-0 flex items-center justify-between border-b border-[var(--spa-border-dim)] pb-2">
           <h3 className="font-display text-sm font-bold uppercase tracking-wider text-amber-300">
             Narrative Cast ({snapshot.characters.length})
           </h3>
@@ -376,7 +376,7 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
           </Button>
         </div>
 
-        <ScrollArea className="max-h-[540px] pr-1">
+        <ScrollArea className="flex-1 min-h-0 pr-1">
           <div className="flex flex-col gap-2">
             {snapshot.characters.map((c) => {
               const theme = getFactionTheme(c.frameStyle);
@@ -439,8 +439,8 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
         </ScrollArea>
       </div>
 
-      {/* Right: Character & Expressions Editor + Audio Browser */}
-      <div className="lg:col-span-8 flex flex-col gap-4">
+      {/* Right: Character & Expressions Editor + Audio Browser (Independent Scroll) */}
+      <div className="lg:col-span-8 min-h-0 overflow-y-auto pr-1 flex flex-col gap-4">
         {err && (
           <div className="p-3 rounded-none bg-rose-500/15 border border-rose-400/45 text-rose-200 text-xs font-mono">
             {err}

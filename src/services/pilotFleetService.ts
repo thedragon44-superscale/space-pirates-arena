@@ -26,6 +26,7 @@ export interface PlayerPilotCatalogResponse {
   ranks: PilotRank[];
   doctrines: CatalogDoctrine[];
   ensignDefaultsByLayer: Record<string, CatalogDoctrine>;
+  droneFallbacksBySlug?: Record<string, CatalogDoctrine>;
   skills: CatalogSkill[];
   perks: CatalogPerk[];
   pilots: PilotProfile[];

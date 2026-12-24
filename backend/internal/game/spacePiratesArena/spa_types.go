@@ -137,6 +137,7 @@ type Unit struct {
 	BattalionID         int32
 	Formation           string
 	Doctrine            string
+	DefaultBaseLoopSlug string
 	DoctrineTargetRef   string
 	HealFallbackSquadID int32 // Runtime SquadID currently trailed when healing_loop bound dock is wiped/out of range
 	SlotOffset          int

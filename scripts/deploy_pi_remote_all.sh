@@ -107,18 +107,33 @@ echo "==========================================================================
 if [[ "$DO_GIT" == true ]]; then
   echo ""
   echo "==> [1/4] Syncing Git repository..."
+  CURRENT_BRANCH="$(git branch --show-current)"
+  HAS_UPSTREAM=true
+  if ! git rev-parse --abbrev-ref --symbolic-full-name '@{u}' >/dev/null 2>&1; then
+    HAS_UPSTREAM=false
+  fi
+
   if [[ -n "$(git status --porcelain)" ]]; then
     git status -sb
     git add -A
     git commit -m "$COMMIT_MSG"
-    git push
-  else
-    AHEAD="$(git rev-list --count '@{u}..HEAD' 2>/dev/null || echo 0)"
-    if [[ "$AHEAD" -gt 0 ]]; then
-      echo "Working tree clean; pushing ${AHEAD} unpushed commit(s)..."
+    if [[ "$HAS_UPSTREAM" == true ]]; then
       git push
     else
-      echo "Git working tree is clean and up to date with upstream."
+      git push -u origin "${CURRENT_BRANCH}"
+    fi
+  else
+    if [[ "$HAS_UPSTREAM" == false ]]; then
+      echo "No upstream configured for '${CURRENT_BRANCH}'; pushing with -u origin..."
+      git push -u origin "${CURRENT_BRANCH}"
+    else
+      AHEAD="$(git rev-list --count '@{u}..HEAD' 2>/dev/null || echo 0)"
+      if [[ "$AHEAD" -gt 0 ]]; then
+        echo "Working tree clean; pushing ${AHEAD} unpushed commit(s)..."
+        git push
+      else
+        echo "Git working tree is clean and up to date with upstream."
+      fi
     fi
   fi
 else

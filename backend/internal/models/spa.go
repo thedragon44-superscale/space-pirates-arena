@@ -615,6 +615,7 @@ type SPAUnitConfig struct {
 	CryoSlowFactor      float64              `json:"cryoSlowFactor"`
 	RallyAuraRadius     float64              `json:"rallyAuraRadius"`
 	IsEnabled           bool                 `json:"isEnabled"`
+	DefaultBaseLoopSlug string               `json:"defaultBaseLoopSlug,omitempty"`
 	CompatibleDoctrines []string             `json:"compatibleDoctrines"`
 	ExtendedStats       SPAUnitExtendedStats `json:"extendedStats"`
 }

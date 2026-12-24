@@ -42,6 +42,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
+import { ChamferButton, TacticalFrame } from '@/components/ui/tactical';
 import { AssetDropzone } from './AssetDropzone';
 
 export interface MediaPickerModalProps {
@@ -245,7 +246,14 @@ export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
         }
       }}
     >
-      <DialogContent className="sm:max-w-5xl max-h-[88vh] flex flex-col border-[var(--spa-cyan)]/45 bg-[var(--spa-surface-bulkhead)] p-0 gap-0 overflow-hidden select-none">
+      <DialogContent className="sm:max-w-5xl max-h-[88vh] p-0 border-0 bg-transparent shadow-none gap-0 overflow-hidden select-none flex flex-col">
+        <TacticalFrame
+          variant="bulkhead"
+          chamfer="md"
+          accent="cyan"
+          className="w-full max-h-[88vh] flex flex-col"
+          contentClassName="flex flex-col flex-1 min-h-0"
+        >
         {/* Header */}
         <DialogHeader className="shrink-0 px-5 py-3.5 bg-[var(--spa-surface-well)] border-b border-[var(--spa-border-dim)] pr-12">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -259,32 +267,27 @@ export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
             </div>
 
             <div className="flex items-center gap-2">
-              <Button
+              <ChamferButton
                 type="button"
                 size="sm"
-                variant={showUpload ? 'default' : 'outline'}
+                variant={showUpload ? 'primary' : 'telemetry'}
                 onClick={() => setShowUpload((v) => !v)}
-                className={cn(
-                  'h-8 rounded-none px-3 font-display text-xs font-bold uppercase tracking-wider transition-colors duration-75 ease-linear cursor-pointer',
-                  showUpload
-                    ? 'bg-[var(--spa-emerald)] hover:bg-[var(--spa-emerald)]/90 text-slate-950'
-                    : 'bg-[var(--spa-emerald)]/18 hover:bg-[var(--spa-emerald)]/28 border-[var(--spa-emerald)]/50 text-[var(--spa-emerald)]'
-                )}
+                className="h-8"
               >
                 <Plus className="size-3.5" />
                 <span>{showUpload ? 'Hide Uploader' : 'Upload New'}</span>
-              </Button>
+              </ChamferButton>
 
               <Tooltip>
                 <TooltipTrigger
                   render={
-                    <Button
+                    <ChamferButton
                       type="button"
-                      size="icon-sm"
-                      variant="outline"
+                      size="xs"
+                      variant="ghost"
                       onClick={() => void loadAssets()}
                       aria-label="Refresh assets"
-                      className="rounded-none bg-[var(--spa-surface-bulkhead)] hover:bg-[var(--spa-surface-smoked-hover)] border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] cursor-pointer"
+                      className="h-8 w-8 p-0 bg-[var(--spa-border-dim)]"
                     />
                   }
                 >
@@ -308,12 +311,12 @@ export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
               setDeleteConflict(null);
             }}
           >
-            <TabsList className="h-8 rounded-none bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)] p-0.5 gap-0.5">
+            <TabsList className="h-8 spa-chamfer-sm bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)] p-0.5 gap-0.5">
               {TABS.map((t) => (
                 <TabsTrigger
                   key={t.id}
                   value={t.id}
-                  className="rounded-none px-3 font-display text-xs font-bold uppercase tracking-wider text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)] data-active:bg-[var(--spa-cyan)]/20 data-active:text-[var(--spa-cyan)] transition-colors duration-75 ease-linear cursor-pointer"
+                  className="spa-chamfer-sm px-3 font-display text-xs font-bold uppercase tracking-wider text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)] data-active:bg-[var(--spa-cyan)]/20 data-active:text-[var(--spa-cyan)] spa-snap cursor-pointer"
                 >
                   {t.label}
                 </TabsTrigger>
@@ -359,30 +362,30 @@ export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
 
         {/* Reference Conflict Warning Banner */}
         {deleteConflict && (
-          <div className="shrink-0 mx-5 mt-3 p-3.5 rounded-none bg-amber-500/14 border border-amber-400/55 flex flex-col gap-2">
+          <div className="shrink-0 mx-5 mt-3 p-3.5 spa-chamfer-sm bg-amber-500/14 border border-amber-400/55 flex flex-col gap-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 text-xs font-mono font-bold text-amber-200">
                 <AlertTriangle className="size-3.5 shrink-0" />
                 <span>{deleteConflict.message}</span>
               </span>
               <div className="flex items-center gap-2">
-                <Button
+                <ChamferButton
                   type="button"
                   size="xs"
+                  variant="danger"
                   onClick={() => void handleDelete(deleteConflict.asset, true)}
-                  className="bg-rose-500 hover:bg-rose-400 text-white font-mono text-[10px] font-bold uppercase cursor-pointer"
                 >
                   Force Delete
-                </Button>
-                <Button
+                </ChamferButton>
+                <ChamferButton
                   type="button"
                   size="xs"
-                  variant="outline"
+                  variant="ghost"
                   onClick={() => setDeleteConflict(null)}
-                  className="bg-white/10 border-white/15 text-slate-200 font-mono text-[10px] uppercase cursor-pointer"
+                  className="bg-[var(--spa-border-dim)]"
                 >
                   Cancel
-                </Button>
+                </ChamferButton>
               </div>
             </div>
             <div className="flex flex-wrap gap-1.5 text-[10px] font-mono text-amber-100/90">
@@ -417,15 +420,15 @@ export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
                 <div className="text-xs font-mono text-slate-400">
                   No {category} assets found{query ? ` matching "${query}"` : ''}.
                 </div>
-                <Button
+                <ChamferButton
                   type="button"
                   size="sm"
+                  variant="primary"
                   onClick={() => setShowUpload(true)}
-                  className="bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-display text-xs font-extrabold uppercase tracking-wider cursor-pointer"
                 >
                   <Plus className="size-3.5" />
                   <span>Upload {category} Assets</span>
-                </Button>
+                </ChamferButton>
               </div>
             ) : isImageCategory ? (
               /* VISUAL IMAGE GRID (Backdrops & Portraits) */
@@ -442,7 +445,7 @@ export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
                     <div
                       key={asset.id}
                       className={cn(
-                        'group rounded-none overflow-hidden border-2 bg-[var(--spa-surface-well)] flex flex-col transition-colors duration-75 ease-linear',
+                        'group spa-chamfer-sm overflow-hidden border-2 bg-[var(--spa-surface-well)] flex flex-col spa-snap',
                         selected
                           ? 'border-[var(--spa-emerald)] shadow-[0_0_20px_rgba(16,185,129,0.22)]'
                           : brokenUrl
@@ -570,19 +573,19 @@ export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
                           </div>
                         )}
                         <div className="pt-1.5 border-t border-white/[0.08] flex items-center justify-between gap-1.5">
-                          <Button
+                          <ChamferButton
                             type="button"
                             size="xs"
-                            variant="outline"
+                            variant={selected ? 'primary' : 'telemetry'}
                             onClick={() => {
                               stopAudio();
                               onSelect(asset);
                               onClose();
                             }}
-                            className="flex-1 bg-cyan-400/20 hover:bg-cyan-400/35 border-cyan-400/45 text-cyan-100 font-display text-[10px] font-bold uppercase cursor-pointer"
+                            className="flex-1"
                           >
-                            Assign
-                          </Button>
+                            {selected ? 'Assigned' : 'Assign'}
+                          </ChamferButton>
                           <Tooltip>
                             <TooltipTrigger
                               render={
@@ -629,7 +632,7 @@ export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
                     <div
                       key={asset.id}
                       className={cn(
-                        'p-3 rounded-none border-2 bg-[var(--spa-surface-well)] flex flex-col sm:flex-row sm:items-center gap-3 transition-colors duration-75 ease-linear',
+                        'p-3 spa-chamfer-sm border-2 bg-[var(--spa-surface-well)] flex flex-col sm:flex-row sm:items-center gap-3 spa-snap',
                         selected
                           ? 'border-[var(--spa-emerald)] shadow-[0_0_16px_rgba(16,185,129,0.18)]'
                           : 'border-[var(--spa-border-dim)] hover:border-[var(--spa-cyan)]/50'
@@ -722,18 +725,19 @@ export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
 
                       {/* Assign & Delete Actions */}
                       <div className="flex items-center gap-1.5 shrink-0">
-                        <Button
+                        <ChamferButton
                           type="button"
                           size="sm"
+                          variant={selected ? 'primary' : 'telemetry'}
                           onClick={() => {
                             stopAudio();
                             onSelect(asset);
                             onClose();
                           }}
-                          className="h-8 px-3.5 bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-display text-xs font-extrabold uppercase tracking-wider cursor-pointer"
+                          className="h-8"
                         >
                           {selected ? 'Assigned' : 'Assign'}
-                        </Button>
+                        </ChamferButton>
                         <Tooltip>
                           <TooltipTrigger
                             render={
@@ -761,6 +765,7 @@ export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
             )}
           </div>
         </ScrollArea>
+        </TacticalFrame>
       </DialogContent>
     </Dialog>
   );

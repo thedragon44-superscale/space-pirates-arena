@@ -276,6 +276,7 @@ function emptyDoctrine(): CatalogDoctrine {
     brainLayer: 'base_loop',
     minRankOrder: 1,
     isEnsignDefault: false,
+    isDroneFallback: false,
     aggression: 0.5,
     caution: 0.5,
     cohesionWeight: 0.5,
@@ -336,8 +337,64 @@ function formatEnumLabel(val: string): string {
     .replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
+function isDegradedOfficerDefault(d: CatalogDoctrine): boolean {
+  return Boolean(d.isEnsignDefault) && d.brainLayer !== 'base_loop';
+}
+
+function isPersonalOrOfficerDoctrine(d: CatalogDoctrine): boolean {
+  return !d.isDroneFallback && !isDegradedOfficerDefault(d);
+}
+
+function validateDoctrineDraft(d: CatalogDoctrine, allDoctrines: CatalogDoctrine[]): string | null {
+  if (!d.slug.trim()) return 'Slug is required.';
+  if (!d.displayName.trim()) return 'Display Name is required.';
+  if (d.minRankOrder < 1 || d.minRankOrder > 6) return 'Min Rank Order must be between 1 and 6.';
+  const unitRanges: Array<[string, number]> = [
+    ['Aggression', d.aggression],
+    ['Caution', d.caution],
+    ['Cohesion Weight', d.cohesionWeight],
+    ['Disengage HP %', d.disengageHpPct],
+  ];
+  for (const [label, val] of unitRanges) {
+    if (!Number.isFinite(val) || val < 0 || val > 1) {
+      return `${label} must be between 0.0 and 1.0.`;
+    }
+  }
+  if (!Number.isFinite(d.engagementRangeMult) || d.engagementRangeMult <= 0 || d.engagementRangeMult > 3) {
+    return 'Engagement Range Mult must be > 0.0 and ≤ 3.0.';
+  }
+  if (!Number.isFinite(d.flankAngleDeg) || d.flankAngleDeg < 0 || d.flankAngleDeg > 180) {
+    return 'Flank Angle must be between 0° and 180°.';
+  }
+  if (!Number.isFinite(d.spacingPx) || d.spacingPx < 0 || d.spacingPx > 500) {
+    return 'Spacing (px) must be between 0 and 500.';
+  }
+  if (d.isEnsignDefault && d.isDroneFallback) {
+    return 'A doctrine cannot be both an Ensign Default and a Drone Fallback.';
+  }
+  if (d.isEnsignDefault && d.minRankOrder !== 1) {
+    return 'Ensign Default doctrines must use Min Rank Order = 1.';
+  }
+  if (d.isEnsignDefault) {
+    const conflict = allDoctrines.find(
+      (other) =>
+        other.isEnsignDefault &&
+        other.brainLayer === d.brainLayer &&
+        other.doctrineId !== d.doctrineId
+    );
+    if (conflict) {
+      return `Brain layer "${d.brainLayer}" already has an Ensign Default (${conflict.slug}).`;
+    }
+  }
+  return null;
+}
+
+type DoctrineFilterKey = 'all' | 'degraded' | 'drone' | `rank:${number}`;
+
 function isDoctrineEligibleForRank(d: CatalogDoctrine, rank?: PilotRank): boolean {
   if (!d.isEnabled || !rank) return false;
+  // Exclude class-locked drone fallback doctrines from pilot loadout pickers
+  if (d.isDroneFallback) return false;
   // Exclude degraded non-base_loop officer fallbacks (internal runtime fallbacks when an officer dies)
   if (d.isEnsignDefault && d.brainLayer !== 'base_loop') return false;
   if (d.minRankOrder > rank.rankOrder) return false;
@@ -433,6 +490,7 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
 
   // Catalog sub-editor state
   const [catalogView, setCatalogView] = useState<'ranks' | 'doctrines' | 'skills' | 'perks'>('ranks');
+  const [doctrineFilter, setDoctrineFilter] = useState<DoctrineFilterKey>('all');
   const [rankDraft, setRankDraft] = useState<PilotRank | null>(null);
   const [doctrineDraft, setDoctrineDraft] = useState<CatalogDoctrine>(() => emptyDoctrine());
   const [skillDraft, setSkillDraft] = useState<CatalogSkill>(() => emptySkill());
@@ -495,6 +553,39 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
     return m;
   }, [catalog]);
 
+  const savedPilot = useMemo(() => {
+    if (!catalog || pilotDraft.pilotId <= 0) return null;
+    return catalog.pilots.find((p) => p.pilotId === pilotDraft.pilotId) ?? null;
+  }, [catalog, pilotDraft.pilotId]);
+
+  const isPilotFieldDirty = <K extends keyof PilotProfile>(key: K): boolean => {
+    if (!savedPilot) return false;
+    return JSON.stringify(pilotDraft[key]) !== JSON.stringify(savedPilot[key]);
+  };
+
+  const pilotDirtyCount = useMemo(() => {
+    if (!savedPilot) return 0;
+    const keys: Array<keyof PilotProfile> = [
+      'name',
+      'callsign',
+      'rankSlug',
+      'factionSlug',
+      'slug',
+      'loreCharacterGroup',
+      'bio',
+      'portraitAssetKey',
+      'backgroundAssetKey',
+      'cardFrameColor',
+      'cardRailColor',
+      'formationPlacementPref',
+      'preferredUnitClass',
+      'doctrineIds',
+      'skillIds',
+      'perkIds',
+    ];
+    return keys.filter((k) => JSON.stringify(pilotDraft[k]) !== JSON.stringify(savedPilot[k])).length;
+  }, [savedPilot, pilotDraft]);
+
   const pilotsById = useMemo(() => {
     const m = new Map<number, PilotProfile>();
     for (const p of catalog?.pilots ?? []) m.set(p.pilotId, p);
@@ -506,6 +597,57 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
     for (const d of catalog?.doctrines ?? []) m.set(d.doctrineId, d);
     return m;
   }, [catalog]);
+
+  // Dynamic per-rank & category doctrine counts (zero hardcoded numbers)
+  const doctrineCounts = useMemo(() => {
+    const byRankOrder = new Map<number, number>();
+    let degraded = 0;
+    let drone = 0;
+    const list = catalog?.doctrines ?? [];
+    for (const d of list) {
+      if (d.isDroneFallback) {
+        drone++;
+      } else if (isDegradedOfficerDefault(d)) {
+        degraded++;
+      } else {
+        byRankOrder.set(d.minRankOrder, (byRankOrder.get(d.minRankOrder) ?? 0) + 1);
+      }
+    }
+    return {
+      total: list.length,
+      byRankOrder,
+      degraded,
+      drone,
+    };
+  }, [catalog?.doctrines]);
+
+  const filteredCatalogDoctrines = useMemo(() => {
+    const list = catalog?.doctrines ?? [];
+    if (doctrineFilter === 'all') return list;
+    if (doctrineFilter === 'degraded') return list.filter(isDegradedOfficerDefault);
+    if (doctrineFilter === 'drone') return list.filter((d) => Boolean(d.isDroneFallback));
+    if (doctrineFilter.startsWith('rank:')) {
+      const rankOrd = parseInt(doctrineFilter.slice(5), 10);
+      return list.filter((d) => isPersonalOrOfficerDoctrine(d) && d.minRankOrder === rankOrd);
+    }
+    return list;
+  }, [catalog?.doctrines, doctrineFilter]);
+
+  const doctrineValidationError = useMemo(
+    () => validateDoctrineDraft(doctrineDraft, catalog?.doctrines ?? []),
+    [doctrineDraft, catalog?.doctrines]
+  );
+
+  const layerHasOtherEnsignDefault = useMemo(
+    () =>
+      (catalog?.doctrines ?? []).some(
+        (d) =>
+          d.isEnsignDefault &&
+          d.brainLayer === doctrineDraft.brainLayer &&
+          d.doctrineId !== doctrineDraft.doctrineId
+      ),
+    [catalog?.doctrines, doctrineDraft.brainLayer, doctrineDraft.doctrineId]
+  );
 
   const skillsById = useMemo(() => {
     const m = new Map<number, CatalogSkill>();
@@ -777,10 +919,19 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
     const pilotsToCreate: PilotProfile[] = evolvableRanks.map((rk) => {
       const layerDoc =
         catalog.doctrines.find(
-          (d) => d.isEnabled && d.brainLayer === rk.brainLayer && d.minRankOrder <= rk.rankOrder && !d.isEnsignDefault
+          (d) =>
+            d.isEnabled &&
+            !d.isDroneFallback &&
+            d.brainLayer === rk.brainLayer &&
+            d.minRankOrder <= rk.rankOrder &&
+            !d.isEnsignDefault
         ) ??
         catalog.doctrines.find(
-          (d) => d.isEnabled && d.brainLayer === rk.brainLayer && d.minRankOrder <= rk.rankOrder
+          (d) =>
+            d.isEnabled &&
+            !d.isDroneFallback &&
+            d.brainLayer === rk.brainLayer &&
+            d.minRankOrder <= rk.rankOrder
         );
       const tierSkill = catalog.skills.find((s) => s.isEnabled && s.minRankOrder === rk.rankOrder);
       const tierPerk = catalog.perks.find(
@@ -1141,6 +1292,19 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
+                {pilotDirtyCount > 0 && savedPilot && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => setPilotDraft({ ...savedPilot })}
+                    className="h-9 px-3 text-xs font-mono font-semibold border-amber-400/60 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25 cursor-pointer"
+                  >
+                    <RotateCcw className="size-3.5 mr-1.5" />
+                    Revert ({pilotDirtyCount})
+                  </Button>
+                )}
                 <Button
                   type="button"
                   size="sm"
@@ -1520,28 +1684,68 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                   }
                 >
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div>
-                      <Label className={fieldLabelCls}>Display Name *</Label>
+                    <div className={isPilotFieldDirty('name') ? 'ring-1 ring-amber-400/70 bg-amber-500/[0.06] spa-chamfer-sm p-1.5 -m-1.5' : undefined}>
+                      <div className="flex items-center justify-between gap-1">
+                        <Label className={fieldLabelCls}>Display Name *</Label>
+                        {isPilotFieldDirty('name') && savedPilot && (
+                          <button
+                            type="button"
+                            title="Undo name change"
+                            onClick={() => setPilotDraft({ ...pilotDraft, name: savedPilot.name })}
+                            className="inline-flex items-center gap-0.5 px-1 h-4 bg-amber-500/18 hover:bg-amber-500/32 border border-amber-400/50 text-[9px] font-mono text-amber-200 cursor-pointer"
+                          >
+                            <span>MOD</span>
+                            <RotateCcw className="size-2.5" />
+                          </button>
+                        )}
+                      </div>
                       <Input
                         value={pilotDraft.name}
                         onChange={(e) => setPilotDraft({ ...pilotDraft, name: e.target.value })}
                         placeholder="e.g. Vance Kestrel"
-                        className={inputCls}
+                        className={`${inputCls} ${isPilotFieldDirty('name') ? 'border-amber-400/80 text-amber-200' : ''}`}
                       />
                     </div>
-                    <div>
-                      <Label className={fieldLabelCls}>Callsign</Label>
+                    <div className={isPilotFieldDirty('callsign') ? 'ring-1 ring-amber-400/70 bg-amber-500/[0.06] spa-chamfer-sm p-1.5 -m-1.5' : undefined}>
+                      <div className="flex items-center justify-between gap-1">
+                        <Label className={fieldLabelCls}>Callsign</Label>
+                        {isPilotFieldDirty('callsign') && savedPilot && (
+                          <button
+                            type="button"
+                            title="Undo callsign change"
+                            onClick={() => setPilotDraft({ ...pilotDraft, callsign: savedPilot.callsign })}
+                            className="inline-flex items-center gap-0.5 px-1 h-4 bg-amber-500/18 hover:bg-amber-500/32 border border-amber-400/50 text-[9px] font-mono text-amber-200 cursor-pointer"
+                          >
+                            <span>MOD</span>
+                            <RotateCcw className="size-2.5" />
+                          </button>
+                        )}
+                      </div>
                       <Input
                         value={pilotDraft.callsign}
                         onChange={(e) => setPilotDraft({ ...pilotDraft, callsign: e.target.value })}
                         placeholder="e.g. IRON HAWK"
-                        className={inputCls}
+                        className={`${inputCls} ${isPilotFieldDirty('callsign') ? 'border-amber-400/80 text-amber-200' : ''}`}
                       />
                     </div>
-                    <div>
-                      <Label className={fieldLabelCls}>Rank (DB-Driven) *</Label>
+                    <div className={isPilotFieldDirty('rankSlug') ? 'ring-1 ring-amber-400/70 bg-amber-500/[0.06] spa-chamfer-sm p-1.5 -m-1.5' : undefined}>
+                      <div className="flex items-center justify-between gap-1">
+                        <Label className={fieldLabelCls}>Rank (DB-Driven) *</Label>
+                        {isPilotFieldDirty('rankSlug') && savedPilot && (
+                          <button
+                            type="button"
+                            title="Undo rank change"
+                            onClick={() => handleRankChange(savedPilot.rankSlug)}
+                            className="inline-flex items-center gap-0.5 px-1 h-4 bg-amber-500/18 hover:bg-amber-500/32 border border-amber-400/50 text-[9px] font-mono text-amber-200 cursor-pointer"
+                          >
+                            <span>{savedPilot.rankSlug}→{pilotDraft.rankSlug}</span>
+                            <RotateCcw className="size-2.5" />
+                          </button>
+                        )}
+                      </div>
                       <TacticalSelect
                         accent="amber"
+                        dirty={isPilotFieldDirty('rankSlug')}
                         ariaLabel="Pilot rank"
                         value={pilotDraft.rankSlug}
                         onValueChange={handleRankChange}
@@ -1553,11 +1757,25 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                         }))}
                       />
                     </div>
-                    <div>
-                      <Label className={fieldLabelCls}>Faction (Canon Lore Nation)</Label>
+                    <div className={isPilotFieldDirty('factionSlug') ? 'ring-1 ring-amber-400/70 bg-amber-500/[0.06] spa-chamfer-sm p-1.5 -m-1.5' : undefined}>
+                      <div className="flex items-center justify-between gap-1">
+                        <Label className={fieldLabelCls}>Faction (Canon Lore Nation)</Label>
+                        {isPilotFieldDirty('factionSlug') && savedPilot && (
+                          <button
+                            type="button"
+                            title="Undo faction change"
+                            onClick={() => setPilotDraft({ ...pilotDraft, factionSlug: savedPilot.factionSlug })}
+                            className="inline-flex items-center gap-0.5 px-1 h-4 bg-amber-500/18 hover:bg-amber-500/32 border border-amber-400/50 text-[9px] font-mono text-amber-200 cursor-pointer"
+                          >
+                            <span>MOD</span>
+                            <RotateCcw className="size-2.5" />
+                          </button>
+                        )}
+                      </div>
                       {effectiveFactions.length > 0 ? (
                         <TacticalSelect
                           accent="amber"
+                          dirty={isPilotFieldDirty('factionSlug')}
                           ariaLabel="Pilot faction"
                           value={pilotDraft.factionSlug}
                           onValueChange={(val) =>
@@ -1583,34 +1801,75 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                         />
                       )}
                     </div>
-                    <div>
-                      <Label className={fieldLabelCls}>Unique Slug *</Label>
+                    <div className={isPilotFieldDirty('slug') ? 'ring-1 ring-amber-400/70 bg-amber-500/[0.06] spa-chamfer-sm p-1.5 -m-1.5' : undefined}>
+                      <div className="flex items-center justify-between gap-1">
+                        <Label className={fieldLabelCls}>Unique Slug *</Label>
+                        {isPilotFieldDirty('slug') && savedPilot && (
+                          <button
+                            type="button"
+                            title="Undo slug change"
+                            onClick={() => setPilotDraft({ ...pilotDraft, slug: savedPilot.slug })}
+                            className="inline-flex items-center gap-0.5 px-1 h-4 bg-amber-500/18 hover:bg-amber-500/32 border border-amber-400/50 text-[9px] font-mono text-amber-200 cursor-pointer"
+                          >
+                            <span>MOD</span>
+                            <RotateCcw className="size-2.5" />
+                          </button>
+                        )}
+                      </div>
                       <Input
                         value={pilotDraft.slug}
                         onChange={(e) => setPilotDraft({ ...pilotDraft, slug: e.target.value })}
                         placeholder="e.g. vance_kestrel_captain"
-                        className={monoInputCls}
+                        className={`${monoInputCls} ${isPilotFieldDirty('slug') ? 'border-amber-400/80 text-amber-200' : ''}`}
                       />
                     </div>
-                    <div>
-                      <Label className={fieldLabelCls}>Lore Character Group</Label>
+                    <div className={isPilotFieldDirty('loreCharacterGroup') ? 'ring-1 ring-amber-400/70 bg-amber-500/[0.06] spa-chamfer-sm p-1.5 -m-1.5' : undefined}>
+                      <div className="flex items-center justify-between gap-1">
+                        <Label className={fieldLabelCls}>Lore Character Group</Label>
+                        {isPilotFieldDirty('loreCharacterGroup') && savedPilot && (
+                          <button
+                            type="button"
+                            title="Undo lore group change"
+                            onClick={() => setPilotDraft({ ...pilotDraft, loreCharacterGroup: savedPilot.loreCharacterGroup })}
+                            className="inline-flex items-center gap-0.5 px-1 h-4 bg-amber-500/18 hover:bg-amber-500/32 border border-amber-400/50 text-[9px] font-mono text-amber-200 cursor-pointer"
+                          >
+                            <span>MOD</span>
+                            <RotateCcw className="size-2.5" />
+                          </button>
+                        )}
+                      </div>
                       <Input
                         value={pilotDraft.loreCharacterGroup}
                         onChange={(e) =>
                           setPilotDraft({ ...pilotDraft, loreCharacterGroup: e.target.value })
                         }
                         placeholder="e.g. vance_kestrel (links promotions)"
-                        className={monoInputCls}
+                        className={`${monoInputCls} ${isPilotFieldDirty('loreCharacterGroup') ? 'border-amber-400/80 text-amber-200' : ''}`}
                       />
                     </div>
-                    <div className="md:col-span-2">
-                      <Label className={fieldLabelCls}>Bio / Tactical Lore</Label>
+                    <div className={`md:col-span-2 ${isPilotFieldDirty('bio') ? 'ring-1 ring-amber-400/70 bg-amber-500/[0.06] spa-chamfer-sm p-1.5 -m-1.5' : ''}`}>
+                      <div className="flex items-center justify-between gap-1">
+                        <Label className={fieldLabelCls}>Bio / Tactical Lore</Label>
+                        {isPilotFieldDirty('bio') && savedPilot && (
+                          <button
+                            type="button"
+                            title="Undo bio change"
+                            onClick={() => setPilotDraft({ ...pilotDraft, bio: savedPilot.bio })}
+                            className="inline-flex items-center gap-0.5 px-1 h-4 bg-amber-500/18 hover:bg-amber-500/32 border border-amber-400/50 text-[9px] font-mono text-amber-200 cursor-pointer"
+                          >
+                            <span>MOD</span>
+                            <RotateCcw className="size-2.5" />
+                          </button>
+                        )}
+                      </div>
                       <Textarea
                         value={pilotDraft.bio}
                         onChange={(e) => setPilotDraft({ ...pilotDraft, bio: e.target.value })}
                         placeholder="Background dossier shown in inspection modals..."
                         rows={2}
-                        className="w-full rounded-md bg-slate-950/90 border border-slate-700/90 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
+                        className={`w-full rounded-md bg-slate-950/90 border px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-amber-400 ${
+                          isPilotFieldDirty('bio') ? 'border-amber-400/80 text-amber-200' : 'border-slate-700/90'
+                        }`}
                       />
                     </div>
                   </div>
@@ -2193,46 +2452,111 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
           {catalogView === 'ranks' && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
               <div className="lg:col-span-5 flex flex-col gap-2">
-                {catalog.ranks.map((r) => (
-                  <button
-                    key={r.rankSlug}
-                    type="button"
-                    onClick={() => setRankDraft({ ...r })}
-                    className={`p-3 rounded-lg border text-left transition cursor-pointer flex items-center gap-3 ${
-                      rankDraft?.rankSlug === r.rankSlug
-                        ? 'border-amber-400 bg-amber-500/15'
-                        : 'border-slate-800 bg-slate-900/60 hover:border-slate-600'
-                    }`}
-                  >
+                {catalog.ranks.map((r) => {
+                  const personalCount = doctrineCounts.byRankOrder.get(r.rankOrder) ?? 0;
+                  return (
                     <div
-                      className="size-10 rounded-full border-2 flex items-center justify-center shrink-0 bg-slate-950"
-                      style={{ borderColor: r.accentColor || '#64748b' }}
+                      key={r.rankSlug}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => setRankDraft({ ...r })}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          setRankDraft({ ...r });
+                        }
+                      }}
+                      className={`p-3 rounded-lg border text-left transition cursor-pointer flex items-center gap-3 ${
+                        rankDraft?.rankSlug === r.rankSlug
+                          ? 'border-amber-400 bg-amber-500/15'
+                          : 'border-slate-800 bg-slate-900/60 hover:border-slate-600'
+                      }`}
                     >
-                      <RankSymbolIcon
-                        symbolKey={r.symbolKey}
-                        rankSlug={r.rankSlug}
-                        primaryColor={r.accentColor || undefined}
-                        secondaryColor={r.accentColorSecondary || undefined}
-                        size={24}
-                        variant="medallion"
-                      />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-sm font-semibold text-slate-100 truncate">
-                          {r.rankOrder}. {r.displayName}
-                        </span>
-                        <span className="text-xs font-mono text-amber-300 shrink-0">
-                          {formatEnumLabel(r.brainLayer)}
-                        </span>
+                      <div
+                        className="size-10 rounded-full border-2 flex items-center justify-center shrink-0 bg-slate-950"
+                        style={{ borderColor: r.accentColor || '#64748b' }}
+                      >
+                        <RankSymbolIcon
+                          symbolKey={r.symbolKey}
+                          rankSlug={r.rankSlug}
+                          primaryColor={r.accentColor || undefined}
+                          secondaryColor={r.accentColorSecondary || undefined}
+                          size={24}
+                          variant="medallion"
+                        />
                       </div>
-                      <div className="text-xs text-slate-400 mt-0.5 font-mono">
-                        Squad {r.maxPerSquad} · Batt {r.maxPerBattalion ?? '∞'} · Fleet{' '}
-                        {r.maxPerFleet ?? '∞'} · CmdShip:{r.canPilotCommandShip ? 'Y' : 'N'}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-sm font-semibold text-slate-100 truncate">
+                            {r.rankOrder}. {r.displayName} ({r.abbreviation})
+                          </span>
+                          <span className="text-xs font-mono text-amber-300 shrink-0">
+                            {formatEnumLabel(r.brainLayer)}
+                          </span>
+                        </div>
+                        <div className="text-xs text-slate-400 mt-0.5 font-mono">
+                          Squad {r.maxPerSquad} · Batt {r.maxPerBattalion ?? '∞'} · Fleet{' '}
+                          {r.maxPerFleet ?? '∞'} · CmdShip:{r.canPilotCommandShip ? 'Y' : 'N'}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setDoctrineFilter(`rank:${r.rankOrder}`);
+                              setCatalogView('doctrines');
+                            }}
+                            className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-mono font-medium bg-amber-500/15 text-amber-200 border border-amber-500/35 hover:bg-amber-500/25 transition cursor-pointer"
+                            title={`Filter Doctrine Catalog to ${r.displayName} (${r.brainLayer})`}
+                          >
+                            {personalCount} {r.rankOrder === 1 ? 'personal' : 'officer'}
+                          </button>
+                          {r.rankOrder === 1 && doctrineCounts.degraded > 0 && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setDoctrineFilter('degraded');
+                                setCatalogView('doctrines');
+                              }}
+                              className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-mono font-medium bg-orange-500/15 text-orange-200 border border-orange-500/35 hover:bg-orange-500/25 transition cursor-pointer"
+                              title="Filter Doctrine Catalog to Degraded Officer Defaults"
+                            >
+                              +{doctrineCounts.degraded} degraded
+                            </button>
+                          )}
+                          {r.rankOrder === 1 && doctrineCounts.drone > 0 && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setDoctrineFilter('drone');
+                                setCatalogView('doctrines');
+                              }}
+                              className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-mono font-medium bg-cyan-500/15 text-cyan-200 border border-cyan-500/35 hover:bg-cyan-500/25 transition cursor-pointer"
+                              title="Filter Doctrine Catalog to Class-Locked Drone Fallbacks"
+                            >
+                              +{doctrineCounts.drone} drone
+                            </button>
+                          )}
+                        </div>
                       </div>
                     </div>
+                  );
+                })}
+                <div className="text-[11px] font-mono text-slate-400 px-1 pt-1 flex items-center justify-between">
+                  <span>Total catalog doctrines: {doctrineCounts.total}</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDoctrineFilter('all');
+                      setCatalogView('doctrines');
+                    }}
+                    className="text-amber-300 hover:text-amber-200 underline cursor-pointer"
+                  >
+                    View all →
                   </button>
-                ))}
+                </div>
               </div>
 
               {rankDraft && (
@@ -2439,195 +2763,515 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
           )}
 
           {catalogView === 'doctrines' && (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-              <div className="lg:col-span-5 flex flex-col gap-2 max-h-[520px] overflow-y-auto pr-1">
-                <Button
+            <div className="flex flex-col gap-3.5">
+              {/* Quick Filter Pills (100% DB-driven from spa_pilot_ranks + spa_catalog_doctrines) */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
                   type="button"
-                  size="sm"
-                  onClick={() => setDoctrineDraft(emptyDoctrine())}
-                  className="h-8 text-xs font-semibold bg-amber-500 text-slate-950 hover:bg-amber-400 cursor-pointer"
+                  onClick={() => setDoctrineFilter('all')}
+                  className={`h-7 px-2.5 rounded-md text-xs font-mono border transition cursor-pointer ${
+                    doctrineFilter === 'all'
+                      ? 'bg-amber-500 text-slate-950 border-amber-400 font-semibold'
+                      : 'bg-slate-900/80 text-slate-300 border-slate-700 hover:border-slate-500'
+                  }`}
                 >
-                  <Plus className="size-3.5 mr-1" /> New Doctrine
-                </Button>
-                {catalog.doctrines.map((d) => (
-                  <button
-                    key={d.doctrineId}
-                    type="button"
-                    onClick={() => setDoctrineDraft({ ...d })}
-                    className={`p-3 rounded-md border text-left cursor-pointer transition ${
-                      doctrineDraft.doctrineId === d.doctrineId
-                        ? 'border-amber-400 bg-amber-500/15'
-                        : 'border-slate-800 bg-slate-900/60 hover:border-slate-600'
-                    }`}
-                  >
-                    <div className="flex justify-between gap-2">
-                      <span className="text-sm font-semibold text-slate-100">{d.displayName}</span>
-                      <span className="text-xs font-mono text-amber-300 shrink-0">
-                        {formatEnumLabel(d.brainLayer)} · R{d.minRankOrder}+
-                      </span>
-                    </div>
-                    <div className="text-xs font-mono text-slate-400 mt-0.5">
-                      {d.slug} {d.isEnsignDefault ? '· [ENSIGN FALLBACK]' : ''}
-                    </div>
-                  </button>
-                ))}
+                  All ({doctrineCounts.total})
+                </button>
+                {catalog.ranks.map((r) => {
+                  const key: DoctrineFilterKey = `rank:${r.rankOrder}`;
+                  const cnt = doctrineCounts.byRankOrder.get(r.rankOrder) ?? 0;
+                  return (
+                    <button
+                      key={r.rankSlug}
+                      type="button"
+                      onClick={() => setDoctrineFilter(key)}
+                      className={`h-7 px-2.5 rounded-md text-xs font-mono border transition cursor-pointer ${
+                        doctrineFilter === key
+                          ? 'bg-amber-500 text-slate-950 border-amber-400 font-semibold'
+                          : 'bg-slate-900/80 text-slate-300 border-slate-700 hover:border-slate-500'
+                      }`}
+                    >
+                      {r.abbreviation} ({r.brainLayer}) · {cnt}
+                    </button>
+                  );
+                })}
+                <button
+                  type="button"
+                  onClick={() => setDoctrineFilter('degraded')}
+                  className={`h-7 px-2.5 rounded-md text-xs font-mono border transition cursor-pointer ${
+                    doctrineFilter === 'degraded'
+                      ? 'bg-orange-500 text-slate-950 border-orange-400 font-semibold'
+                      : 'bg-slate-900/80 text-orange-200 border-orange-500/40 hover:border-orange-400'
+                  }`}
+                >
+                  Degraded Defaults ({doctrineCounts.degraded})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDoctrineFilter('drone')}
+                  className={`h-7 px-2.5 rounded-md text-xs font-mono border transition cursor-pointer ${
+                    doctrineFilter === 'drone'
+                      ? 'bg-cyan-500 text-slate-950 border-cyan-400 font-semibold'
+                      : 'bg-slate-900/80 text-cyan-200 border-cyan-500/40 hover:border-cyan-400'
+                  }`}
+                >
+                  Drone Fallbacks ({doctrineCounts.drone})
+                </button>
               </div>
-              <div className="lg:col-span-7 rounded-lg border border-slate-800 bg-slate-950/75 p-5 grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <Label className={fieldLabelCls}>Slug</Label>
-                  <Input
-                    value={doctrineDraft.slug}
-                    onChange={(e) => setDoctrineDraft({ ...doctrineDraft, slug: e.target.value })}
-                    className={monoInputCls}
-                  />
+
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+                <div className="lg:col-span-5 flex flex-col gap-2 max-h-[620px] overflow-y-auto pr-1">
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => setDoctrineDraft(emptyDoctrine())}
+                    className="h-8 text-xs font-semibold bg-amber-500 text-slate-950 hover:bg-amber-400 cursor-pointer shrink-0"
+                  >
+                    <Plus className="size-3.5 mr-1" /> New Doctrine
+                  </Button>
+                  {filteredCatalogDoctrines.map((d) => (
+                    <button
+                      key={d.doctrineId}
+                      type="button"
+                      onClick={() => setDoctrineDraft({ ...d })}
+                      className={`p-3 rounded-md border text-left cursor-pointer transition ${
+                        doctrineDraft.doctrineId === d.doctrineId
+                          ? 'border-amber-400 bg-amber-500/15'
+                          : 'border-slate-800 bg-slate-900/60 hover:border-slate-600'
+                      }`}
+                    >
+                      <div className="flex justify-between gap-2 items-start">
+                        <span className="text-sm font-semibold text-slate-100">{d.displayName}</span>
+                        <span className="text-xs font-mono text-amber-300 shrink-0">
+                          {formatEnumLabel(d.brainLayer)} · R{d.minRankOrder}+
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                        <span className="text-xs font-mono text-slate-400">{d.slug}</span>
+                        {isDegradedOfficerDefault(d) && (
+                          <Badge className="h-4 px-1.5 text-[10px] bg-orange-500/20 text-orange-200 border border-orange-500/40">
+                            Degraded Default
+                          </Badge>
+                        )}
+                        {d.isEnsignDefault && d.brainLayer === 'base_loop' && (
+                          <Badge className="h-4 px-1.5 text-[10px] bg-sky-500/20 text-sky-200 border border-sky-500/40">
+                            Default Base Loop
+                          </Badge>
+                        )}
+                        {d.isDroneFallback && (
+                          <Badge className="h-4 px-1.5 text-[10px] bg-cyan-500/20 text-cyan-200 border border-cyan-500/40">
+                            Drone Fallback
+                          </Badge>
+                        )}
+                        {!d.isEnabled && (
+                          <Badge className="h-4 px-1.5 text-[10px] bg-slate-700/60 text-slate-300 border border-slate-600">
+                            Disabled
+                          </Badge>
+                        )}
+                      </div>
+                    </button>
+                  ))}
+                  {filteredCatalogDoctrines.length === 0 && (
+                    <div className="p-4 rounded-md border border-dashed border-slate-800 text-xs text-slate-400 text-center">
+                      No doctrines match this filter.
+                    </div>
+                  )}
                 </div>
-                <div>
-                  <Label className={fieldLabelCls}>Display Name</Label>
-                  <Input
-                    value={doctrineDraft.displayName}
-                    onChange={(e) =>
-                      setDoctrineDraft({ ...doctrineDraft, displayName: e.target.value })
-                    }
-                    className={inputCls}
-                  />
-                </div>
-                <div>
-                  <Label className={fieldLabelCls}>Brain Layer</Label>
-                  <TacticalSelect
-                    accent="amber"
-                    ariaLabel="Doctrine brain layer"
-                    value={doctrineDraft.brainLayer}
-                    onValueChange={(val) =>
-                      setDoctrineDraft({
-                        ...doctrineDraft,
-                        brainLayer: val as PilotBrainLayer,
-                      })
-                    }
-                    options={BRAIN_LAYERS.map((l) => ({
-                      value: l,
-                      label: formatEnumLabel(l),
-                    }))}
-                  />
-                </div>
-                <div>
-                  <Label className={fieldLabelCls}>Min Rank Order</Label>
-                  <Input
-                    type="number"
-                    min={1}
-                    max={6}
-                    value={doctrineDraft.minRankOrder}
-                    onChange={(e) =>
-                      setDoctrineDraft({
-                        ...doctrineDraft,
-                        minRankOrder: parseInt(e.target.value || '1', 10) || 1,
-                      })
-                    }
-                    className={monoInputCls}
-                  />
-                </div>
-                <div>
-                  <Label className={fieldLabelCls}>Target Priority</Label>
-                  <TacticalSelect
-                    accent="amber"
-                    ariaLabel="Target priority"
-                    value={doctrineDraft.targetPriority}
-                    onValueChange={(val) =>
-                      setDoctrineDraft({ ...doctrineDraft, targetPriority: val })
-                    }
-                    options={TARGET_PRIORITIES.map((x) => ({
-                      value: x,
-                      label: formatEnumLabel(x),
-                    }))}
-                  />
-                </div>
-                <div>
-                  <Label className={fieldLabelCls}>Tactical Maneuver</Label>
-                  <TacticalSelect
-                    accent="amber"
-                    ariaLabel="Tactical maneuver"
-                    value={doctrineDraft.tacticalManeuver}
-                    onValueChange={(val) =>
-                      setDoctrineDraft({ ...doctrineDraft, tacticalManeuver: val })
-                    }
-                    options={TACTICAL_MANEUVERS.map((x) => ({
-                      value: x,
-                      label: formatEnumLabel(x),
-                    }))}
-                  />
-                </div>
-                <div>
-                  <Label className={fieldLabelCls}>Macro Objective</Label>
-                  <TacticalSelect
-                    accent="amber"
-                    ariaLabel="Macro objective"
-                    value={doctrineDraft.macroObjective}
-                    onValueChange={(val) =>
-                      setDoctrineDraft({ ...doctrineDraft, macroObjective: val })
-                    }
-                    options={MACRO_OBJECTIVES.map((x) => ({
-                      value: x,
-                      label: formatEnumLabel(x),
-                    }))}
-                  />
-                </div>
-                <div>
-                  <Label className={fieldLabelCls}>Formation Shape</Label>
-                  <TacticalSelect
-                    accent="amber"
-                    ariaLabel="Formation shape"
-                    value={doctrineDraft.formationShape}
-                    onValueChange={(val) =>
-                      setDoctrineDraft({ ...doctrineDraft, formationShape: val })
-                    }
-                    options={FORMATION_SHAPES.map((x) => ({
-                      value: x,
-                      label: formatEnumLabel(x),
-                    }))}
-                  />
-                </div>
-                <div>
-                  <Label className={fieldLabelCls}>Spacing (px)</Label>
-                  <Input
-                    type="number"
-                    value={doctrineDraft.spacingPx}
-                    onChange={(e) =>
-                      setDoctrineDraft({
-                        ...doctrineDraft,
-                        spacingPx: parseFloat(e.target.value || '72') || 0,
-                      })
-                    }
-                    className={monoInputCls}
-                  />
-                </div>
-                <div>
-                  <Label className={fieldLabelCls}>Disengage HP % (0..1)</Label>
-                  <Input
-                    type="number"
-                    step="0.05"
-                    value={doctrineDraft.disengageHpPct}
-                    onChange={(e) =>
-                      setDoctrineDraft({
-                        ...doctrineDraft,
-                        disengageHpPct: parseFloat(e.target.value || '0') || 0,
-                      })
-                    }
-                    className={monoInputCls}
-                  />
-                </div>
-                <div className="sm:col-span-2 flex justify-between pt-2 border-t border-slate-800">
-                  {doctrineDraft.doctrineId > 0 && !doctrineDraft.isEnsignDefault ? (
+
+                <div className="lg:col-span-7 rounded-lg border border-slate-800 bg-slate-950/75 p-5 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <Label className={fieldLabelCls}>Slug</Label>
+                    <Input
+                      value={doctrineDraft.slug}
+                      onChange={(e) => setDoctrineDraft({ ...doctrineDraft, slug: e.target.value })}
+                      className={monoInputCls}
+                    />
+                  </div>
+                  <div>
+                    <Label className={fieldLabelCls}>Display Name</Label>
+                    <Input
+                      value={doctrineDraft.displayName}
+                      onChange={(e) =>
+                        setDoctrineDraft({ ...doctrineDraft, displayName: e.target.value })
+                      }
+                      className={inputCls}
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <Label className={fieldLabelCls}>Description</Label>
+                    <Textarea
+                      rows={2}
+                      value={doctrineDraft.description}
+                      onChange={(e) =>
+                        setDoctrineDraft({ ...doctrineDraft, description: e.target.value })
+                      }
+                      placeholder="Concise operational summary of this AI doctrine..."
+                      className="w-full rounded-md bg-slate-950/90 border border-slate-700/90 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-amber-400 focus:ring-1 focus:ring-amber-400/40"
+                    />
+                  </div>
+                  <div>
+                    <Label className={fieldLabelCls}>Brain Layer</Label>
+                    <TacticalSelect
+                      accent="amber"
+                      ariaLabel="Doctrine brain layer"
+                      value={doctrineDraft.brainLayer}
+                      onValueChange={(val) =>
+                        setDoctrineDraft({
+                          ...doctrineDraft,
+                          brainLayer: val as PilotBrainLayer,
+                        })
+                      }
+                      options={BRAIN_LAYERS.map((l) => ({
+                        value: l,
+                        label: formatEnumLabel(l),
+                      }))}
+                    />
+                  </div>
+                  <div>
+                    <Label className={fieldLabelCls}>Min Rank Order (1..6)</Label>
+                    <Input
+                      type="number"
+                      min={1}
+                      max={6}
+                      disabled={doctrineDraft.isEnsignDefault}
+                      value={doctrineDraft.minRankOrder}
+                      onChange={(e) =>
+                        setDoctrineDraft({
+                          ...doctrineDraft,
+                          minRankOrder: parseInt(e.target.value || '1', 10) || 1,
+                        })
+                      }
+                      className={monoInputCls}
+                    />
+                  </div>
+                  <div>
+                    <Label className={fieldLabelCls}>Target Priority</Label>
+                    <TacticalSelect
+                      accent="amber"
+                      ariaLabel="Target priority"
+                      value={doctrineDraft.targetPriority}
+                      onValueChange={(val) =>
+                        setDoctrineDraft({ ...doctrineDraft, targetPriority: val })
+                      }
+                      options={TARGET_PRIORITIES.map((x) => ({
+                        value: x,
+                        label: formatEnumLabel(x),
+                      }))}
+                    />
+                  </div>
+                  <div>
+                    <Label className={fieldLabelCls}>Tactical Maneuver</Label>
+                    <TacticalSelect
+                      accent="amber"
+                      ariaLabel="Tactical maneuver"
+                      value={doctrineDraft.tacticalManeuver}
+                      onValueChange={(val) =>
+                        setDoctrineDraft({ ...doctrineDraft, tacticalManeuver: val })
+                      }
+                      options={TACTICAL_MANEUVERS.map((x) => ({
+                        value: x,
+                        label: formatEnumLabel(x),
+                      }))}
+                    />
+                  </div>
+                  <div>
+                    <Label className={fieldLabelCls}>Macro Objective</Label>
+                    <TacticalSelect
+                      accent="amber"
+                      ariaLabel="Macro objective"
+                      value={doctrineDraft.macroObjective}
+                      onValueChange={(val) =>
+                        setDoctrineDraft({ ...doctrineDraft, macroObjective: val })
+                      }
+                      options={MACRO_OBJECTIVES.map((x) => ({
+                        value: x,
+                        label: formatEnumLabel(x),
+                      }))}
+                    />
+                  </div>
+                  <div>
+                    <Label className={fieldLabelCls}>Formation Shape</Label>
+                    <TacticalSelect
+                      accent="amber"
+                      ariaLabel="Formation shape"
+                      value={doctrineDraft.formationShape}
+                      onValueChange={(val) =>
+                        setDoctrineDraft({ ...doctrineDraft, formationShape: val })
+                      }
+                      options={FORMATION_SHAPES.map((x) => ({
+                        value: x,
+                        label: formatEnumLabel(x),
+                      }))}
+                    />
+                  </div>
+                  <div>
+                    <Label className={fieldLabelCls}>Formation Placement</Label>
+                    <TacticalSelect
+                      accent="amber"
+                      ariaLabel="Formation placement"
+                      value={doctrineDraft.formationPlacement}
+                      onValueChange={(val) =>
+                        setDoctrineDraft({
+                          ...doctrineDraft,
+                          formationPlacement: val as PilotFormationPlacement,
+                        })
+                      }
+                      options={PLACEMENT_OPTIONS.map((x) => ({
+                        value: x,
+                        label: formatEnumLabel(x),
+                      }))}
+                    />
+                  </div>
+                  <div>
+                    <Label className={fieldLabelCls}>Spacing (px, 0..500)</Label>
+                    <Input
+                      type="number"
+                      min={0}
+                      max={500}
+                      step={2}
+                      value={doctrineDraft.spacingPx}
+                      onChange={(e) =>
+                        setDoctrineDraft({
+                          ...doctrineDraft,
+                          spacingPx: parseFloat(e.target.value),
+                        })
+                      }
+                      className={monoInputCls}
+                    />
+                  </div>
+                  <div>
+                    <Label className={fieldLabelCls}>Aggression (0..1)</Label>
+                    <Input
+                      type="number"
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      value={doctrineDraft.aggression}
+                      onChange={(e) =>
+                        setDoctrineDraft({
+                          ...doctrineDraft,
+                          aggression: parseFloat(e.target.value),
+                        })
+                      }
+                      className={monoInputCls}
+                    />
+                  </div>
+                  <div>
+                    <Label className={fieldLabelCls}>Caution (0..1)</Label>
+                    <Input
+                      type="number"
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      value={doctrineDraft.caution}
+                      onChange={(e) =>
+                        setDoctrineDraft({
+                          ...doctrineDraft,
+                          caution: parseFloat(e.target.value),
+                        })
+                      }
+                      className={monoInputCls}
+                    />
+                  </div>
+                  <div>
+                    <Label className={fieldLabelCls}>Cohesion Weight (0..1)</Label>
+                    <Input
+                      type="number"
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      value={doctrineDraft.cohesionWeight}
+                      onChange={(e) =>
+                        setDoctrineDraft({
+                          ...doctrineDraft,
+                          cohesionWeight: parseFloat(e.target.value),
+                        })
+                      }
+                      className={monoInputCls}
+                    />
+                  </div>
+                  <div>
+                    <Label className={fieldLabelCls}>Disengage HP % (0..1)</Label>
+                    <Input
+                      type="number"
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      value={doctrineDraft.disengageHpPct}
+                      onChange={(e) =>
+                        setDoctrineDraft({
+                          ...doctrineDraft,
+                          disengageHpPct: parseFloat(e.target.value),
+                        })
+                      }
+                      className={monoInputCls}
+                    />
+                  </div>
+                  <div>
+                    <Label className={fieldLabelCls}>Engagement Range Mult (&gt;0..3)</Label>
+                    <Input
+                      type="number"
+                      min={0.05}
+                      max={3}
+                      step={0.05}
+                      value={doctrineDraft.engagementRangeMult}
+                      onChange={(e) =>
+                        setDoctrineDraft({
+                          ...doctrineDraft,
+                          engagementRangeMult: parseFloat(e.target.value),
+                        })
+                      }
+                      className={monoInputCls}
+                    />
+                  </div>
+                  <div>
+                    <Label className={fieldLabelCls}>Flank Angle (°, 0..180)</Label>
+                    <Input
+                      type="number"
+                      min={0}
+                      max={180}
+                      step={5}
+                      value={doctrineDraft.flankAngleDeg}
+                      onChange={(e) =>
+                        setDoctrineDraft({
+                          ...doctrineDraft,
+                          flankAngleDeg: parseFloat(e.target.value),
+                        })
+                      }
+                      className={monoInputCls}
+                    />
+                  </div>
+
+                  {/* Guarded System Flags */}
+                  <div className="sm:col-span-2 rounded-md border border-slate-800 bg-slate-900/55 p-3 flex flex-wrap items-center gap-5">
+                    <label className="flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
+                      <Switch
+                        checked={doctrineDraft.isEnabled}
+                        onCheckedChange={(v) =>
+                          setDoctrineDraft({ ...doctrineDraft, isEnabled: v })
+                        }
+                      />
+                      Enabled
+                    </label>
+                    <label
+                      className={`flex items-center gap-2 text-xs ${
+                        Boolean(doctrineDraft.isDroneFallback) ||
+                        (!doctrineDraft.isEnsignDefault && layerHasOtherEnsignDefault)
+                          ? 'text-slate-500 cursor-not-allowed'
+                          : 'text-orange-200 cursor-pointer'
+                      }`}
+                      title={
+                        !doctrineDraft.isEnsignDefault && layerHasOtherEnsignDefault
+                          ? `Brain layer "${doctrineDraft.brainLayer}" already has an Ensign Default`
+                          : 'System fallback doctrine (unique per brain layer, minRankOrder=1)'
+                      }
+                    >
+                      <Switch
+                        checked={doctrineDraft.isEnsignDefault}
+                        disabled={
+                          Boolean(doctrineDraft.isDroneFallback) ||
+                          (!doctrineDraft.isEnsignDefault && layerHasOtherEnsignDefault)
+                        }
+                        onCheckedChange={(v) =>
+                          setDoctrineDraft({
+                            ...doctrineDraft,
+                            isEnsignDefault: v,
+                            minRankOrder: v ? 1 : doctrineDraft.minRankOrder,
+                          })
+                        }
+                      />
+                      Ensign Default
+                    </label>
+                    <label
+                      className={`flex items-center gap-2 text-xs ${
+                        doctrineDraft.isEnsignDefault
+                          ? 'text-slate-500 cursor-not-allowed'
+                          : 'text-cyan-200 cursor-pointer'
+                      }`}
+                      title="Class-locked fallback hidden from pilot loadout pickers"
+                    >
+                      <Switch
+                        checked={Boolean(doctrineDraft.isDroneFallback)}
+                        disabled={doctrineDraft.isEnsignDefault}
+                        onCheckedChange={(v) =>
+                          setDoctrineDraft({
+                            ...doctrineDraft,
+                            isDroneFallback: v,
+                            minRankOrder: v ? 1 : doctrineDraft.minRankOrder,
+                          })
+                        }
+                      />
+                      Drone Fallback
+                    </label>
+                  </div>
+
+                  {doctrineValidationError && (
+                    <div className="sm:col-span-2 rounded-md border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-200 flex items-center gap-2">
+                      <AlertTriangle className="size-3.5 shrink-0" />
+                      <span>{doctrineValidationError}</span>
+                    </div>
+                  )}
+
+                  <div className="sm:col-span-2 flex items-center justify-between gap-2 pt-2 border-t border-slate-800">
+                    {doctrineDraft.doctrineId > 0 &&
+                    !doctrineDraft.isEnsignDefault &&
+                    !doctrineDraft.isDroneFallback ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="destructive"
+                        disabled={busy}
+                        onClick={async () => {
+                          setBusy(true);
+                          try {
+                            const res = await deleteAdminDoctrine(doctrineDraft.doctrineId);
+                            applyCatalogUpdate(res.catalog);
+                            setDoctrineDraft(emptyDoctrine());
+                            setStatusMsg({ kind: 'ok', text: 'Deleted doctrine' });
+                          } catch (err) {
+                            setStatusMsg({
+                              kind: 'err',
+                              text: err instanceof Error ? err.message : String(err),
+                            });
+                          } finally {
+                            setBusy(false);
+                          }
+                        }}
+                      >
+                        <Trash2 className="size-3.5 mr-1.5" /> Delete
+                      </Button>
+                    ) : (
+                      <div className="text-[11px] text-slate-400">
+                        {doctrineDraft.doctrineId > 0 &&
+                          (doctrineDraft.isEnsignDefault
+                            ? 'Protected: Ensign Default fallback cannot be deleted.'
+                            : doctrineDraft.isDroneFallback
+                            ? 'Protected: Class-locked Drone Fallback cannot be deleted.'
+                            : '')}
+                      </div>
+                    )}
                     <Button
                       type="button"
                       size="sm"
-                      variant="destructive"
-                      disabled={busy}
+                      disabled={busy || Boolean(doctrineValidationError)}
                       onClick={async () => {
+                        if (doctrineValidationError) {
+                          setStatusMsg({ kind: 'err', text: doctrineValidationError });
+                          return;
+                        }
                         setBusy(true);
                         try {
-                          const res = await deleteAdminDoctrine(doctrineDraft.doctrineId);
+                          const res = await saveAdminDoctrine(doctrineDraft);
                           applyCatalogUpdate(res.catalog);
-                          setDoctrineDraft(emptyDoctrine());
-                          setStatusMsg({ kind: 'ok', text: 'Deleted doctrine' });
+                          const saved = res.catalog.doctrines.find(
+                            (d) => d.doctrineId === res.doctrineId
+                          );
+                          setDoctrineDraft(
+                            saved
+                              ? { ...saved }
+                              : { ...doctrineDraft, doctrineId: res.doctrineId }
+                          );
+                          setStatusMsg({ kind: 'ok', text: `Saved doctrine #${res.doctrineId}` });
                         } catch (err) {
                           setStatusMsg({
                             kind: 'err',
@@ -2637,43 +3281,11 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                           setBusy(false);
                         }
                       }}
+                      className="h-9 px-4 text-xs font-semibold bg-emerald-500 text-slate-950 hover:bg-emerald-400 cursor-pointer"
                     >
-                      <Trash2 className="size-3.5 mr-1.5" /> Delete
+                      <Save className="size-3.5 mr-1.5" /> Save Doctrine
                     </Button>
-                  ) : (
-                    <div />
-                  )}
-                  <Button
-                    type="button"
-                    size="sm"
-                    disabled={busy}
-                    onClick={async () => {
-                      setBusy(true);
-                      try {
-                        const res = await saveAdminDoctrine(doctrineDraft);
-                        applyCatalogUpdate(res.catalog);
-                        const saved = res.catalog.doctrines.find(
-                          (d) => d.doctrineId === res.doctrineId
-                        );
-                        setDoctrineDraft(
-                          saved
-                            ? { ...saved }
-                            : { ...doctrineDraft, doctrineId: res.doctrineId }
-                        );
-                        setStatusMsg({ kind: 'ok', text: `Saved doctrine #${res.doctrineId}` });
-                      } catch (err) {
-                        setStatusMsg({
-                          kind: 'err',
-                          text: err instanceof Error ? err.message : String(err),
-                        });
-                      } finally {
-                        setBusy(false);
-                      }
-                    }}
-                    className="h-9 px-4 text-xs font-semibold bg-emerald-500 text-slate-950 hover:bg-emerald-400 cursor-pointer"
-                  >
-                    <Save className="size-3.5 mr-1.5" /> Save Doctrine
-                  </Button>
+                  </div>
                 </div>
               </div>
             </div>

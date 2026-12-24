@@ -2,7 +2,7 @@
 // Unified fixed-height (48px) inside-the-cockpit command strip shared across all non-match viewports.
 // Consolidates primary navigation into 4 chamfered canopy tabs (PLAY, FLEET, ARMORY, COMMS)
 // plus the role/build-flag gated Deck Ops Engineering Bay switcher.
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Check,
   Coins,
@@ -11,6 +11,8 @@ import {
   HelpCircle,
   Lock,
   LogOut,
+  Maximize2,
+  Minimize2,
   Music,
   ShoppingBag,
   Users,
@@ -52,6 +54,11 @@ import {
 } from '@/components/ui/tooltip';
 import { DeckOpsSwitcher, type DeckOpsSuiteId } from './DeckOpsSwitcher';
 import { useVariableInfoStore } from './VariableInfoModal';
+import {
+  getFullscreenState,
+  subscribeFullscreenChange,
+  toggleFullscreen,
+} from '../../utils/fullscreen';
 
 export type GlobalNavMode = 'play' | 'fleet' | 'armory' | null;
 
@@ -102,6 +109,25 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
   );
   const menuBgmActive = menuBgmTrack !== BGM_TRACK_NONE;
   const menuBgmLabel = getBgmTrackLabel(menuBgmTrack, BGM_TRACK_NONE);
+
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  useEffect(() => {
+    let mounted = true;
+    getFullscreenState().then((full) => {
+      if (mounted) setIsFullscreen(full);
+    });
+    const unsubscribe = subscribeFullscreenChange(setIsFullscreen);
+    return () => {
+      mounted = false;
+      unsubscribe();
+    };
+  }, []);
+
+  const handleToggleFullscreen = async () => {
+    const next = await toggleFullscreen();
+    setIsFullscreen(next);
+  };
 
   return (
     <TooltipProvider delay={150}>
@@ -419,6 +445,36 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
             </TooltipTrigger>
             <TooltipContent side="bottom" className="font-mono text-[10px]">
               Variable &amp; Config Reference
+            </TooltipContent>
+          </Tooltip>
+
+          {/* Fullscreen Toggle */}
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <button
+                  type="button"
+                  onClick={handleToggleFullscreen}
+                  title={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
+                  aria-label={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
+                  aria-pressed={isFullscreen}
+                  className={cn(
+                    'size-8 inline-flex items-center justify-center spa-chamfer-sm border spa-snap cursor-pointer shrink-0',
+                    isFullscreen
+                      ? 'bg-[rgba(0,229,255,0.16)] border-[var(--spa-border-cyan)] text-[var(--spa-cyan)] hover:brightness-110'
+                      : 'bg-[rgba(8,12,22,0.86)] border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-cyan)] hover:bg-[var(--spa-cyan-dim)] hover:text-[var(--spa-cyan)]'
+                  )}
+                />
+              }
+            >
+              {isFullscreen ? (
+                <Minimize2 className="size-3.5" />
+              ) : (
+                <Maximize2 className="size-3.5" />
+              )}
+            </TooltipTrigger>
+            <TooltipContent side="bottom" className="font-mono text-[10px]">
+              {isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
             </TooltipContent>
           </Tooltip>
 

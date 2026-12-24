@@ -533,6 +533,7 @@ export interface SPAUnitConfig {
   cryoSlowFactor: number;
   rallyAuraRadius: number;
   isEnabled: boolean;
+  defaultBaseLoopSlug?: string | null;
   compatibleDoctrines?: SPASquadDoctrine[];
   extendedStats: SPAUnitExtendedStats;
 }

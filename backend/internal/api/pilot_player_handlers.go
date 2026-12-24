@@ -24,10 +24,18 @@ func GetPilotCatalogHandler(w http.ResponseWriter, r *http.Request) {
 	cat := db.SnapshotPilotCatalog()
 
 	doctrines := make([]models.CatalogDoctrine, 0, len(cat.DoctrinesByID))
+	droneFallbacksBySlug := make(map[string]models.CatalogDoctrine)
 	for _, d := range cat.DoctrinesByID {
-		if d.IsEnabled {
-			doctrines = append(doctrines, d)
+		if !d.IsEnabled {
+			continue
 		}
+		if d.IsDroneFallback {
+			if d.Slug != "" {
+				droneFallbacksBySlug[d.Slug] = d
+			}
+			continue
+		}
+		doctrines = append(doctrines, d)
 	}
 	sort.Slice(doctrines, func(i, j int) bool {
 		if doctrines[i].MinRankOrder != doctrines[j].MinRankOrder {
@@ -78,6 +86,7 @@ func GetPilotCatalogHandler(w http.ResponseWriter, r *http.Request) {
 		"ranks":                 cat.RanksOrdered,
 		"doctrines":             doctrines,
 		"ensignDefaultsByLayer": cat.EnsignDefaultsByLayer,
+		"droneFallbacksBySlug":  droneFallbacksBySlug,
 		"skills":                skills,
 		"perks":                 perks,
 		"pilots":                pilots,

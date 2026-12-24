@@ -2030,6 +2030,13 @@ func stepCombatUnitAIWithSquad(
 		}
 	}
 
+	// Non-firing shield walls (e.g., aegis_wall) hold a forward Bulwark Screen vector
+	// between their active friendly anchor and the nearest hostile threat instead of strafe-orbiting.
+	if !u.CanFire && !u.IsHarvester && !isRepairUnit(u) && !u.IsBase {
+		stepBulwarkScreenAI(u, bases, homeSpawn, unitsBySeat, effSpeed, world)
+		return
+	}
+
 	// Resolve squad leader target for coordinated squad focus-fire
 	leaderTargetID := ""
 	if squadLeader != nil && !squadLeader.IsDestroyed && squadLeader.ID != u.ID && !squadLeader.IsHarvester {
@@ -2066,7 +2073,9 @@ func stepCombatUnitAIWithSquad(
 
 	if squadHarvester != nil && !squadHarvester.IsDestroyed {
 		escortVIP = squadHarvester
-	} else if behavior == "base" && u.DoctrineTargetRef == "ally" {
+	} else if isBrainFlagshipEscort(u) && !isBrainEnemyBaseSiege(u) {
+		setAnchorFallback(580.0)
+	} else if behavior == "base" && (u.DoctrineTargetRef == "ally" || isBrainHomeDefense(u)) && !isBrainEnemyBaseSiege(u) {
 		if myStationaryBase := findSeatStationaryBase(u.SeatIndex, unitsBySeat); myStationaryBase != nil {
 			escortVIP = myStationaryBase
 			escortPeelRange = 580.0
@@ -2449,7 +2458,7 @@ func selectHostileTargetWithCtx(
 ) *Unit {
 	// base ("enemy"): strictly hunt the nearest living enemy stationary Command Base
 	// even while enemy Flagships are alive; fall back to nearest enemy PrimaryAnchor when none exist.
-	if behavior == "base" && u.DoctrineTargetRef != "ally" {
+	if behavior == "base" && (isBrainEnemyBaseSiege(u) || (u.DoctrineTargetRef != "ally" && !isBrainHomeDefense(u))) {
 		var nearestBase *Unit
 		nearestBaseDistSq := math.MaxFloat64
 		var nearestFallback *Unit
@@ -2581,6 +2590,14 @@ func selectHostileTargetWithCtx(
 				} else if other.IsBase {
 					score += 420.0
 				}
+			case "cargo_hunter":
+				if other.CargoHeld > 0 {
+					score -= 560.0 + float64(other.CargoHeld)*2.0
+				} else if other.IsHarvester {
+					score -= 240.0
+				} else if other.IsBase {
+					score += 420.0
+				}
 			case "assault_base":
 				if other.IsBase {
 					score -= 640.0
@@ -2607,12 +2624,15 @@ func selectHostileTargetWithCtx(
 					score += 900.0
 				} else {
 					defendAnchor := myBase
-					if behavior == "base" {
+					if behavior == "base" && !isBrainFlagshipEscort(u) {
 						if sb := findSeatStationaryBase(u.SeatIndex, unitsBySeat); sb != nil {
 							defendAnchor = sb
 						}
 					}
 					if defendAnchor != nil && !defendAnchor.IsDestroyed {
+						if defendAnchor.LastAttackerID != "" && defendAnchor.LastAttackerID == other.ID {
+							score -= 680.0
+						}
 						bdx := other.Pos.X - defendAnchor.Pos.X
 						bdy := other.Pos.Y - defendAnchor.Pos.Y
 						bDist := math.Sqrt(bdx*bdx + bdy*bdy)
@@ -2654,6 +2674,31 @@ func selectHostileTargetWithCtx(
 				}
 				if other.IsBase {
 					score += 220.0
+				}
+			}
+
+			// Pilot Brain explicit targeting priority overrides (Commander / Rank-1 base_loop / Admiral)
+			if u.Brain.Hydrated {
+				switch u.Brain.TargetPriority {
+				case "highest_dps":
+					if !other.IsBase && other.CanFire {
+						dps := other.DamagePerShot * TickRateHz / math.Max(1.0, float64(other.MaxCooldown))
+						score -= math.Min(360.0, dps*1.8)
+					}
+				case "lowest_hp":
+					if !other.IsBase {
+						score -= (1.0 - combinedHealthRatio(other)) * 520.0
+					}
+				case "healers":
+					if isRepairUnit(other) {
+						score -= 640.0
+					}
+				case "focus_leader_target":
+					if leaderTargetID != "" && other.ID == leaderTargetID && d <= focusRange {
+						score -= 920.0
+					} else if !other.IsBase {
+						score -= (1.0 - combinedHealthRatio(other)) * 520.0
+					}
 				}
 			}
 
@@ -3060,6 +3105,11 @@ func engageTargetWithLOS(u *Unit, target *Unit, dist float64, effSpeed float64, 
 			kiteFrac = 0.22
 		case "disengage_regroup":
 			kiteFrac = 0.62
+		default:
+			if u.Brain.TacticalDegraded {
+				// 0.48 baseline; scales up for standoff/sniper fallbacks, down for brawl/bulwark fallbacks.
+				kiteFrac = clampFloat(0.48+(u.Brain.EffectiveRangeMult()-1.0)*1.0+(u.Brain.BaseLoopCaution-0.35)*0.25, 0.35, 0.75)
+			}
 		}
 	} else if u.Doctrine == "standoff_sniper" {
 		kiteFrac = 0.72
@@ -3067,18 +3117,18 @@ func engageTargetWithLOS(u *Unit, target *Unit, dist float64, effSpeed float64, 
 	if dist > optRange {
 		closeDir := getCloseCourse()
 		if u.Brain.Hydrated && u.Brain.FlankAngleDeg > 0 && dist > optRange*1.05 {
-			flankRad := u.Brain.FlankAngleDeg * math.Pi / 180.0
+			flankRad := clampFloat(u.Brain.FlankAngleDeg, 0, 75.0) * math.Pi / 180.0
 			switch u.Brain.TacticalManeuver {
 			case "flank_left":
-				closeDir = steerAroundSolidObstacles(u, toTarget-flankRad*0.5, world)
+				closeDir = steerAroundSolidObstacles(u, toTarget-flankRad, world)
 			case "flank_right":
-				closeDir = steerAroundSolidObstacles(u, toTarget+flankRad*0.5, world)
+				closeDir = steerAroundSolidObstacles(u, toTarget+flankRad, world)
 			case "pincer_flank":
 				sign := 1.0
 				if u.SlotOffset%2 == 1 {
 					sign = -1.0
 				}
-				closeDir = steerAroundSolidObstacles(u, toTarget+sign*flankRad*0.5, world)
+				closeDir = steerAroundSolidObstacles(u, toTarget+sign*flankRad*0.75, world)
 			}
 		}
 		applyDecoupledThrust(u, closeDir, effSpeed)
@@ -3096,6 +3146,14 @@ func engageTargetWithLOS(u *Unit, target *Unit, dist float64, effSpeed float64, 
 			}
 		}
 		strafeDir := float64(u.FlankSide)
+		if u.Brain.Hydrated {
+			switch u.Brain.TacticalManeuver {
+			case "flank_left":
+				strafeDir = -1.0
+			case "flank_right":
+				strafeDir = 1.0
+			}
+		}
 		orbitCourse := steerAroundSolidObstacles(u, toTarget+strafeDir*(math.Pi*0.48), world)
 		applyDecoupledThrust(u, orbitCourse, effSpeed*0.65)
 	}
@@ -3310,6 +3368,129 @@ func findBestFriendlyHarvesterByClassToEscort(u *Unit, filterClass string, allie
 		combatCtx.harvEscortsBySeat[u.SeatIndex][best.ID]++
 	}
 	return best
+}
+
+func isBrainFlagshipEscort(u *Unit) bool {
+	if !u.Brain.Hydrated {
+		return false
+	}
+	return u.Brain.TargetPriority == "ally_base_defense" && u.Brain.MacroObjective == "escort_convoy"
+}
+
+func isBrainHomeDefense(u *Unit) bool {
+	if !u.Brain.Hydrated {
+		return false
+	}
+	if u.Brain.TargetPriority == "ally_base_defense" {
+		return true
+	}
+	return u.Brain.MacroObjective == "home_defense" && u.Brain.TargetPriority != "enemy_base"
+}
+
+func isBrainEnemyBaseSiege(u *Unit) bool {
+	if !u.Brain.Hydrated {
+		return false
+	}
+	return u.Brain.TargetPriority == "enemy_base" || u.Brain.MacroObjective == "base_siege"
+}
+
+// stepBulwarkScreenAI drives non-firing shield walls (e.g. aegis_wall): computes a screen
+// intercept point spacing_px ahead of the active friendly squad centroid (or PrimaryAnchor)
+// along the normalized vector toward the closest hostile threat and holds position facing it.
+func stepBulwarkScreenAI(
+	u *Unit,
+	bases [MaxSeats]*Unit,
+	homeSpawn Vec2,
+	unitsBySeat *[MaxSeats][]*Unit,
+	effSpeed float64,
+	world *WorldState,
+) {
+	anchorPos := homeSpawn
+	anchorRadius := 0.0
+	hasSquadAnchor := false
+
+	if u.SquadID > 0 && u.SeatIndex >= 0 && int(u.SeatIndex) < MaxSeats {
+		var sumX, sumY float64
+		count := 0
+		for _, ally := range unitsBySeat[u.SeatIndex] {
+			if ally == nil || ally.IsDestroyed || ally.IsBase || ally.ID == u.ID || ally.SquadID != u.SquadID || !ally.CanFire {
+				continue
+			}
+			sumX += ally.Pos.X
+			sumY += ally.Pos.Y
+			count++
+		}
+		if count == 0 {
+			for _, ally := range unitsBySeat[u.SeatIndex] {
+				if ally == nil || ally.IsDestroyed || ally.IsBase || ally.ID == u.ID || ally.SquadID != u.SquadID {
+					continue
+				}
+				sumX += ally.Pos.X
+				sumY += ally.Pos.Y
+				count++
+			}
+		}
+		if count > 0 {
+			anchorPos = Vec2{X: sumX / float64(count), Y: sumY / float64(count)}
+			hasSquadAnchor = true
+		}
+	}
+
+	if !hasSquadAnchor && u.SeatIndex >= 0 && int(u.SeatIndex) < MaxSeats {
+		if primaryAnchor := bases[u.SeatIndex]; primaryAnchor != nil && !primaryAnchor.IsDestroyed {
+			anchorPos = primaryAnchor.Pos
+			anchorRadius = UnitHitboxRadius(primaryAnchor)
+		}
+	}
+
+	var closestThreat *Unit
+	closestDistSq := math.MaxFloat64
+	for seatIdx := int8(0); seatIdx < MaxSeats; seatIdx++ {
+		if seatIdx == u.SeatIndex {
+			continue
+		}
+		for _, other := range unitsBySeat[seatIdx] {
+			if other == nil || other.IsDestroyed {
+				continue
+			}
+			dx := other.Pos.X - anchorPos.X
+			dy := other.Pos.Y - anchorPos.Y
+			if dSq := dx*dx + dy*dy; dSq < closestDistSq {
+				closestDistSq = dSq
+				closestThreat = other
+			}
+		}
+	}
+
+	u.AIState = "SCREEN"
+	if closestThreat == nil {
+		holdAtPrimaryAnchor(u, bases[u.SeatIndex], homeSpawn, effSpeed, nil, world)
+		u.AIState = "SCREEN"
+		return
+	}
+
+	spacingPx := 62.0
+	if u.Brain.Hydrated && u.Brain.FormationSpacingPx > 0 {
+		spacingPx = u.Brain.FormationSpacingPx
+	}
+	screenOffset := anchorRadius + UnitHitboxRadius(u) + spacingPx
+
+	dx := closestThreat.Pos.X - anchorPos.X
+	dy := closestThreat.Pos.Y - anchorPos.Y
+	dist := math.Hypot(dx, dy)
+	screenPt := anchorPos
+	if dist > 1e-3 {
+		screenPt = Vec2{
+			X: anchorPos.X + (dx/dist)*screenOffset,
+			Y: anchorPos.Y + (dy/dist)*screenOffset,
+		}
+	}
+
+	// Face the incoming threat to present forward shields
+	threatAngle := math.Atan2(closestThreat.Pos.Y-u.Pos.Y, closestThreat.Pos.X-u.Pos.X)
+	u.Angle = rotateTowards(u.Angle, threatAngle, u.TurnRate)
+	moveTowardsPointDecoupled(u, screenPt, effSpeed, 14.0, false, world)
+	clampUnitPos(u, world)
 }
 
 // holdAtPrimaryAnchor orbits the faction's PrimaryAnchor (or homeSpawn) when a squad's doctrine target is absent.
@@ -3656,7 +3837,17 @@ func computeFormationSlot(leader, follower *Unit, formation string, slotIdx int)
 		ang := arcAngles[(slotIdx-1)%4]
 		localX = (1.0 - math.Cos(ang)) * arcR * 1.15
 		localY = math.Sin(ang) * arcR
-	case "skirmish_spread", "none":
+	case "skirmish_spread":
+		// Wide staggered anti-AoE grid/arc maximizing inter-ship dispersion against splash/cryo
+		spreadR := math.Max(90.0, spacing)
+		row := float64((slotIdx - 1) / 2)
+		staggerX := -row * spreadR * 0.85
+		if slotIdx%2 == 0 {
+			staggerX -= spreadR * 0.35
+		}
+		localX = staggerX
+		localY = side * (rank * spreadR * 1.15)
+	case "none":
 		// Loose degraded Ensign scatter
 		step := math.Max(64.0, spacing*1.15)
 		localX = -rank * step * 0.70
@@ -4528,6 +4719,13 @@ func averageHullRatio(u *Unit) float64 {
 	}
 	avg := (u.Hull.Front + u.Hull.Rear + u.Hull.Port + u.Hull.Starboard) / 4.0
 	return clampFloat(avg/u.HullBase, 0, 1)
+}
+
+func combinedHealthRatio(u *Unit) float64 {
+	if u.ShieldBase > 0 {
+		return clampFloat(averageHullRatio(u)*0.65+averageShieldRatio(u)*0.35, 0, 1)
+	}
+	return averageHullRatio(u)
 }
 
 func formatSeatLabel(seatIdx int8) string {

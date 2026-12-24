@@ -43,17 +43,21 @@ const OBJECT_TYPE_OPTIONS: readonly TacticalSelectOption[] = EDITABLE_OBJECT_TYP
   };
 });
 
-const MOTION_MODE_OPTIONS: readonly TacticalSelectOption[] = [
-  { value: 'drift_wrap', label: 'Drift & Whole-Object Wrap', badge: 'DRIFT' },
-  { value: 'static', label: 'Static Landmark', badge: 'STATIC' },
-  { value: 'orbital', label: 'Orbital Child', badge: 'ORBIT' },
-  { value: 'transient_transit', label: 'Transient Transit (Comet)', badge: 'COMET' },
+const MOTION_MODE_SEGMENTS: ReadonlyArray<{ value: EnvMotionMode; label: string; title: string }> = [
+  { value: 'drift_wrap', label: 'Drift', title: 'Drift & Whole-Object Wrap' },
+  { value: 'static', label: 'Static', title: 'Static Landmark' },
+  { value: 'orbital', label: 'Orbit', title: 'Orbital Child' },
+  { value: 'transient_transit', label: 'Comet', title: 'Transient Transit (Comet)' },
 ];
 
-const PROJECTILE_BEHAVIOR_OPTIONS: readonly TacticalSelectOption[] = [
-  { value: 'block', label: 'Block' },
-  { value: 'pass', label: 'Pass Through' },
-  { value: 'refract', label: 'Refract (Rift)' },
+const PROJECTILE_BEHAVIOR_SEGMENTS: ReadonlyArray<{
+  value: ProjectileBehavior;
+  label: string;
+  title: string;
+}> = [
+  { value: 'block', label: 'Block', title: 'Block projectiles' },
+  { value: 'pass', label: 'Pass', title: 'Pass through' },
+  { value: 'refract', label: 'Refract', title: 'Refract (Rift)' },
 ];
 
 const IMMUNITY_OPTIONS = ['plasma_skimmer', 'grav_extractor', 'mining_barge', 'flagship'];
@@ -250,14 +254,33 @@ export const MapObjectPropertiesModal: React.FC<MapObjectPropertiesModalProps> =
           <div className="text-[10px] uppercase tracking-[0.12em] text-[var(--spa-text-secondary)] font-bold">
             Motion &amp; Proportional Scale
           </div>
-          <TacticalSelect
-            value={mot.mode}
-            options={MOTION_MODE_OPTIONS}
-            onValueChange={(val) => patchMotion({ mode: val as EnvMotionMode })}
-            ariaLabel="Blueprint Motion Mode"
-            title="Blueprint motion mode"
-            triggerClassName="border-[var(--spa-cyan)]/40"
-          />
+          <div
+            role="radiogroup"
+            aria-label="Blueprint Motion Mode"
+            className="grid grid-cols-4 gap-0.5 p-0.5 spa-chamfer-sm bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)]"
+          >
+            {MOTION_MODE_SEGMENTS.map((opt) => {
+              const active = mot.mode === opt.value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  title={opt.title}
+                  onClick={() => patchMotion({ mode: opt.value })}
+                  className={cn(
+                    'h-7 px-1 spa-chamfer-sm font-mono text-[10px] uppercase tracking-wider spa-snap cursor-pointer',
+                    active
+                      ? 'bg-[var(--spa-cyan)]/22 text-[var(--spa-cyan)] font-bold border border-[var(--spa-cyan)]/55'
+                      : 'text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)] border border-transparent'
+                  )}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
 
           <div className="grid grid-cols-2 gap-2">
             <div className="flex flex-col gap-1">
@@ -383,21 +406,38 @@ export const MapObjectPropertiesModal: React.FC<MapObjectPropertiesModalProps> =
             Physics, Cover &amp; Stealth Profile
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
-            <div className="flex flex-col gap-1">
+          <div className="grid grid-cols-12 gap-2 items-end">
+            <div className="col-span-8 flex flex-col gap-1">
               <Label className="text-[10px] font-mono text-[var(--spa-text-muted)]">Projectiles</Label>
-              <TacticalSelect
-                value={phys.projectile_behavior}
-                options={PROJECTILE_BEHAVIOR_OPTIONS}
-                onValueChange={(val) =>
-                  patchPhysics({ projectile_behavior: val as ProjectileBehavior })
-                }
-                ariaLabel="Projectile Collision Behavior"
-                title="Projectile collision behavior"
-                triggerClassName="h-7 border-[var(--spa-cyan)]/40"
-              />
+              <div
+                role="radiogroup"
+                aria-label="Projectile Collision Behavior"
+                className="grid grid-cols-3 gap-0.5 p-0.5 spa-chamfer-sm bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)]"
+              >
+                {PROJECTILE_BEHAVIOR_SEGMENTS.map((opt) => {
+                  const active = phys.projectile_behavior === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      title={opt.title}
+                      onClick={() => patchPhysics({ projectile_behavior: opt.value })}
+                      className={cn(
+                        'h-6 px-1 spa-chamfer-sm font-mono text-[9px] uppercase tracking-wider spa-snap cursor-pointer',
+                        active
+                          ? 'bg-[var(--spa-cyan)]/22 text-[var(--spa-cyan)] font-bold border border-[var(--spa-cyan)]/55'
+                          : 'text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)] border border-transparent'
+                      )}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-            <div className="flex flex-col gap-1">
+            <div className="col-span-4 flex flex-col gap-1">
               <Label className="text-[10px] font-mono text-slate-500">Refract (rad)</Label>
               <Input
                 type="number"
@@ -559,30 +599,37 @@ export const MapObjectPropertiesModal: React.FC<MapObjectPropertiesModalProps> =
             </Badge>
           </div>
 
-          {/* Unit Class Immunities */}
+          {/* Unit Class Immunities (Interactive Chip Matrix) */}
           <div>
-            <Label className="text-[10px] font-mono text-[var(--spa-text-muted)] mb-1.5 block">
-              Field Immune Unit Classes
-            </Label>
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex items-center justify-between mb-1.5">
+              <Label className="text-[10px] font-mono text-[var(--spa-text-muted)]">
+                Field-Immune Hulls ({(phys.immune_unit_classes || []).length}/{IMMUNITY_OPTIONS.length})
+              </Label>
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
               {IMMUNITY_OPTIONS.map((cls) => {
                 const active = (phys.immune_unit_classes || []).includes(cls);
                 return (
-                  <Button
+                  <button
                     key={cls}
                     type="button"
-                    size="xs"
-                    variant="outline"
+                    aria-pressed={active}
                     onClick={() => toggleImmunity(cls)}
                     className={cn(
-                      'h-6 rounded-none px-2 text-[10px] font-mono transition-colors duration-75 ease-linear cursor-pointer',
+                      'h-7 spa-chamfer-sm border px-2 text-[10px] font-mono flex items-center justify-between gap-1.5 spa-snap cursor-pointer',
                       active
-                        ? 'bg-[var(--spa-emerald)]/18 border-[var(--spa-emerald)] text-[var(--spa-emerald)] font-bold hover:bg-[var(--spa-emerald)]/28'
-                        : 'bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]'
+                        ? 'bg-[var(--spa-emerald)]/18 border-[var(--spa-emerald)] text-[var(--spa-emerald)] font-bold'
+                        : 'bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)] hover:border-[var(--spa-border-bright)]'
                     )}
                   >
-                    {cls}
-                  </Button>
+                    <span className="truncate">{cls}</span>
+                    <span
+                      className={cn(
+                        'size-1.5 shrink-0',
+                        active ? 'bg-[var(--spa-emerald)]' : 'bg-[var(--spa-border-dim)]'
+                      )}
+                    />
+                  </button>
                 );
               })}
             </div>

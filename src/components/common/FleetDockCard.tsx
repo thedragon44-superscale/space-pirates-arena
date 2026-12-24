@@ -32,6 +32,8 @@ import {
   evaluateSquadSynergy,
   fleetSlotKey,
   formatPerkStatSummary,
+  resolveDroneFallbackLabel,
+  resolveSquadDroneFallbackSummary,
 } from '../../utils/pilotFleetValidation';
 import { ENV_OBJECT_TYPE_META, EnvObjectType } from '../../services/envService';
 import type { PlayerFleetPilotSlot, PlayerPilotCatalogResponse } from '../../services/pilotFleetService';
@@ -1240,14 +1242,26 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
                                     <div className="font-semibold text-cyan-200">
                                       {isCmdShip ? 'Command Ship (Admiral Required)' : 'Drone Unit'}
                                     </div>
+                                    {!isCmdShip && (() => {
+                                      const droneFallbackLabel = resolveDroneFallbackLabel(
+                                        unitClass,
+                                        units,
+                                        pilotDock.catalog
+                                      );
+                                      return droneFallbackLabel ? (
+                                        <div className="font-mono text-[10px] text-cyan-300/90 leading-snug">
+                                          {droneFallbackLabel}
+                                        </div>
+                                      ) : null;
+                                    })()}
                                     <div className="text-[11px] text-slate-300 leading-snug">
                                       {isCmdShip
                                         ? readOnly
                                           ? 'Command Ships require an Admiral-tier pilot (configure in Barracks).'
                                           : 'Command Ships require an Admiral-tier pilot. Click to enlist.'
                                         : readOnly
-                                        ? 'Unpiloted drones fall back to squad officer AI behavior (or base drone protocol if unled).'
-                                        : 'Unpiloted drones fall back to squad officer AI behavior (or base drone protocol if unled). Click to enlist a pilot.'}
+                                        ? 'Unpiloted drones fall back to squad officer AI behavior (or class drone protocol if unled).'
+                                        : 'Unpiloted drones fall back to squad officer AI behavior (or class drone protocol if unled). Click to enlist a pilot.'}
                                     </div>
                                   </div>
                                 ) : (
@@ -1479,16 +1493,26 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
                               </div>
                             )}
 
-                            {synergy.droneCount > 0 && (
-                              <div className="text-[9.5px] text-slate-400 flex items-center gap-1 px-1 pt-0.5">
-                                <Bot className="size-2.5 shrink-0" />
-                                <span className="truncate">
-                                  {synergy.slottedCount > 0
-                                    ? 'Drones follow squad'
-                                    : 'Base drone protocol'}
-                                </span>
-                              </div>
-                            )}
+                            {synergy.droneCount > 0 && (() => {
+                              const droneSummary =
+                                synergy.slottedCount > 0
+                                  ? 'Drones follow squad'
+                                  : resolveSquadDroneFallbackSummary(
+                                      squadUnits,
+                                      sq?.pilotIds,
+                                      units,
+                                      pilotDock.catalog
+                                    );
+                              return (
+                                <div
+                                  title={droneSummary}
+                                  className="text-[9.5px] text-slate-400 flex items-center gap-1 px-1 pt-0.5"
+                                >
+                                  <Bot className="size-2.5 shrink-0" />
+                                  <span className="truncate">{droneSummary}</span>
+                                </div>
+                              );
+                            })()}
                           </div>
                         </>
                       )}

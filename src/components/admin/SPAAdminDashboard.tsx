@@ -111,6 +111,9 @@ interface ConfigFieldBoxProps {
   label: string;
   labelClassName?: string;
   className?: string;
+  dirty?: boolean;
+  deltaLabel?: string;
+  onUndo?: () => void;
   children: React.ReactNode;
 }
 
@@ -119,19 +122,40 @@ const ConfigFieldBox: React.FC<ConfigFieldBoxProps> = ({
   label,
   labelClassName = 'text-slate-400',
   className,
+  dirty,
+  deltaLabel,
+  onUndo,
   children,
 }) => {
   const { highlightClass } = useConfigFieldHighlight(fieldId);
   return (
     <div
       data-config-field={fieldId}
-      className={cn('flex flex-col gap-1 p-1 -m-1 transition-all', highlightClass, className)}
+      className={cn(
+        'flex flex-col gap-1 p-1 -m-1 transition-all',
+        dirty && 'ring-1 ring-amber-400/75 bg-amber-500/[0.06] spa-chamfer-sm',
+        highlightClass,
+        className
+      )}
     >
       <div className="flex items-center justify-between gap-1">
         <Label className={cn('font-mono text-[10px] uppercase tracking-wide', labelClassName)}>
           {label}
         </Label>
-        <ConfigHelpTrigger fieldKey={fieldId} />
+        <div className="flex items-center gap-1 shrink-0">
+          {dirty && onUndo && (
+            <button
+              type="button"
+              title={deltaLabel ? `Undo (${deltaLabel})` : 'Undo change'}
+              onClick={onUndo}
+              className="inline-flex items-center gap-0.5 px-1 h-4 bg-amber-500/18 hover:bg-amber-500/32 border border-amber-400/50 text-[8px] font-mono text-amber-200 cursor-pointer spa-tabular"
+            >
+              {deltaLabel && <span className="max-w-[78px] truncate">{deltaLabel}</span>}
+              <RotateCcw className="size-2.5 shrink-0" />
+            </button>
+          )}
+          <ConfigHelpTrigger fieldKey={fieldId} />
+        </div>
       </div>
       {children}
     </div>
@@ -568,6 +592,28 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
     setRulesetMsg(null);
   };
 
+  const savedRuleset = useMemo(
+    () =>
+      spaAdminConfig?.rulesets.find((r) => r.rulesetId === rulesetDraft?.rulesetId) ?? null,
+    [spaAdminConfig, rulesetDraft?.rulesetId]
+  );
+
+  const rsDirty = <K extends keyof SPARuleset>(key: K): boolean =>
+    Boolean(savedRuleset && rulesetDraft && rulesetDraft[key] !== savedRuleset[key]);
+
+  const tnDirty = <K extends keyof SPATuningConfig>(key: K): boolean =>
+    Boolean(
+      savedRuleset &&
+        rulesetDraft &&
+        (rulesetDraft.tuning[key] ?? 0) !== (savedRuleset.tuning[key] ?? 0)
+    );
+
+  const fmtRsDelta = (a: number | undefined, b: number | undefined): string => {
+    const x = a ?? 0;
+    const y = b ?? 0;
+    return `${x}→${y}`;
+  };
+
   const handleSaveRuleset = async () => {
     if (!rulesetDraft) return;
     const sanitized = clampRulesetDraft(rulesetDraft);
@@ -964,6 +1010,13 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                         fieldId="name"
                         label="Profile Name"
                         className="flex-1 min-w-[200px]"
+                        dirty={rsDirty('name')}
+                        deltaLabel="MOD"
+                        onUndo={
+                          savedRuleset
+                            ? () => setRulesetDraft((p) => (p ? { ...p, name: savedRuleset.name } : p))
+                            : undefined
+                        }
                       >
                         <Input
                           type="text"
@@ -973,7 +1026,10 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                             setRulesetDraft({ ...rulesetDraft, name: e.target.value })
                           }
                           aria-label="Profile Name"
-                          className="h-8 px-2.5 bg-[#040814]/95 border-white/12 text-white text-xs font-semibold"
+                          className={cn(
+                            'h-8 px-2.5 bg-[#040814]/95 border-white/12 text-white text-xs font-semibold',
+                            rsDirty('name') && 'border-amber-400/80 text-amber-200'
+                          )}
                         />
                       </ConfigFieldBox>
 
@@ -981,6 +1037,26 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                         data-config-field="isActive"
                         className="flex flex-wrap items-center gap-2"
                       >
+                        {rulesetDirty && savedRuleset && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={savingRuleset}
+                            onClick={() => {
+                              setRulesetDraft({
+                                ...savedRuleset,
+                                tuning: { ...savedRuleset.tuning },
+                              });
+                              setRulesetMsg(null);
+                              setRulesetErr(null);
+                            }}
+                            className="h-8 px-2.5 border-amber-400/55 bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 font-mono text-[10px] uppercase cursor-pointer"
+                          >
+                            <RotateCcw className="size-3" />
+                            <span>Revert All</span>
+                          </Button>
+                        )}
                         {!rulesetDraft.isActive ? (
                           <Button
                             type="button"
@@ -1085,7 +1161,13 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                       </div>
 
                       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 text-[10px]">
-                        <ConfigFieldBox fieldId="squadCostMultiplier" label="Squad Cost Mult">
+                        <ConfigFieldBox
+                          fieldId="squadCostMultiplier"
+                          label="Squad Cost Mult"
+                          dirty={rsDirty('squadCostMultiplier')}
+                          deltaLabel={fmtRsDelta(savedRuleset?.squadCostMultiplier, rulesetDraft.squadCostMultiplier)}
+                          onUndo={savedRuleset ? () => setRulesetDraft((p) => (p ? { ...p, squadCostMultiplier: savedRuleset.squadCostMultiplier } : p)) : undefined}
+                        >
                           <ClampedNumericInput
                             min={0.25}
                             max={3}
@@ -1097,11 +1179,17 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                                 prev ? { ...prev, squadCostMultiplier: v } : prev
                               )
                             }
-                            className={numCls}
+                            className={cn(numCls, rsDirty('squadCostMultiplier') && 'border-amber-400/80 text-amber-200')}
                           />
                         </ConfigFieldBox>
 
-                        <ConfigFieldBox fieldId="battalionCostMultiplier" label="Battalion Mult">
+                        <ConfigFieldBox
+                          fieldId="battalionCostMultiplier"
+                          label="Battalion Mult"
+                          dirty={rsDirty('battalionCostMultiplier')}
+                          deltaLabel={fmtRsDelta(savedRuleset?.battalionCostMultiplier, rulesetDraft.battalionCostMultiplier)}
+                          onUndo={savedRuleset ? () => setRulesetDraft((p) => (p ? { ...p, battalionCostMultiplier: savedRuleset.battalionCostMultiplier } : p)) : undefined}
+                        >
                           <ClampedNumericInput
                             min={0.25}
                             max={3}
@@ -1113,11 +1201,17 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                                 prev ? { ...prev, battalionCostMultiplier: v } : prev
                               )
                             }
-                            className={numCls}
+                            className={cn(numCls, rsDirty('battalionCostMultiplier') && 'border-amber-400/80 text-amber-200')}
                           />
                         </ConfigFieldBox>
 
-                        <ConfigFieldBox fieldId="deployCooldownTicks" label="Deploy CD (ticks)">
+                        <ConfigFieldBox
+                          fieldId="deployCooldownTicks"
+                          label="Deploy CD (ticks)"
+                          dirty={rsDirty('deployCooldownTicks')}
+                          deltaLabel={fmtRsDelta(savedRuleset?.deployCooldownTicks, rulesetDraft.deployCooldownTicks)}
+                          onUndo={savedRuleset ? () => setRulesetDraft((p) => (p ? { ...p, deployCooldownTicks: savedRuleset.deployCooldownTicks } : p)) : undefined}
+                        >
                           <ClampedNumericInput
                             min={0}
                             max={120}
@@ -1129,11 +1223,17 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                                 prev ? { ...prev, deployCooldownTicks: v } : prev
                               )
                             }
-                            className={numCls}
+                            className={cn(numCls, rsDirty('deployCooldownTicks') && 'border-amber-400/80 text-amber-200')}
                           />
                         </ConfigFieldBox>
 
-                        <ConfigFieldBox fieldId="countdownSec" label="Start Countdown (s)">
+                        <ConfigFieldBox
+                          fieldId="countdownSec"
+                          label="Start Countdown (s)"
+                          dirty={rsDirty('countdownSec')}
+                          deltaLabel={fmtRsDelta(savedRuleset?.countdownSec, rulesetDraft.countdownSec)}
+                          onUndo={savedRuleset ? () => setRulesetDraft((p) => (p ? { ...p, countdownSec: savedRuleset.countdownSec } : p)) : undefined}
+                        >
                           <ClampedNumericInput
                             min={0}
                             max={30}
@@ -1145,11 +1245,17 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                                 prev ? { ...prev, countdownSec: v } : prev
                               )
                             }
-                            className={numCls}
+                            className={cn(numCls, rsDirty('countdownSec') && 'border-amber-400/80 text-amber-200')}
                           />
                         </ConfigFieldBox>
 
-                        <ConfigFieldBox fieldId="targetClusterCount" label="Fallback Clusters">
+                        <ConfigFieldBox
+                          fieldId="targetClusterCount"
+                          label="Fallback Clusters"
+                          dirty={rsDirty('targetClusterCount')}
+                          deltaLabel={fmtRsDelta(savedRuleset?.targetClusterCount, rulesetDraft.targetClusterCount)}
+                          onUndo={savedRuleset ? () => setRulesetDraft((p) => (p ? { ...p, targetClusterCount: savedRuleset.targetClusterCount } : p)) : undefined}
+                        >
                           <ClampedNumericInput
                             min={1}
                             max={25}
@@ -1161,11 +1267,17 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                                 prev ? { ...prev, targetClusterCount: v } : prev
                               )
                             }
-                            className={numCls}
+                            className={cn(numCls, rsDirty('targetClusterCount') && 'border-amber-400/80 text-amber-200')}
                           />
                         </ConfigFieldBox>
 
-                        <ConfigFieldBox fieldId="cargoDropPct" label="Cargo Drop % (0–1)">
+                        <ConfigFieldBox
+                          fieldId="cargoDropPct"
+                          label="Cargo Drop % (0–1)"
+                          dirty={rsDirty('cargoDropPct')}
+                          deltaLabel={fmtRsDelta(savedRuleset?.cargoDropPct, rulesetDraft.cargoDropPct)}
+                          onUndo={savedRuleset ? () => setRulesetDraft((p) => (p ? { ...p, cargoDropPct: savedRuleset.cargoDropPct } : p)) : undefined}
+                        >
                           <ClampedNumericInput
                             min={0}
                             max={1}
@@ -1177,11 +1289,17 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                                 prev ? { ...prev, cargoDropPct: v } : prev
                               )
                             }
-                            className={numCls}
+                            className={cn(numCls, rsDirty('cargoDropPct') && 'border-amber-400/80 text-amber-200')}
                           />
                         </ConfigFieldBox>
 
-                        <ConfigFieldBox fieldId="cargoDropTtlSec" label="Cargo TTL (s)">
+                        <ConfigFieldBox
+                          fieldId="cargoDropTtlSec"
+                          label="Cargo TTL (s)"
+                          dirty={rsDirty('cargoDropTtlSec')}
+                          deltaLabel={fmtRsDelta(savedRuleset?.cargoDropTtlSec, rulesetDraft.cargoDropTtlSec)}
+                          onUndo={savedRuleset ? () => setRulesetDraft((p) => (p ? { ...p, cargoDropTtlSec: savedRuleset.cargoDropTtlSec } : p)) : undefined}
+                        >
                           <ClampedNumericInput
                             min={5}
                             step={5}
@@ -1192,11 +1310,17 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                                 prev ? { ...prev, cargoDropTtlSec: v } : prev
                               )
                             }
-                            className={numCls}
+                            className={cn(numCls, rsDirty('cargoDropTtlSec') && 'border-amber-400/80 text-amber-200')}
                           />
                         </ConfigFieldBox>
 
-                        <ConfigFieldBox fieldId="fullCargoOffloadBonusPct" label="Full Load Bonus">
+                        <ConfigFieldBox
+                          fieldId="fullCargoOffloadBonusPct"
+                          label="Full Load Bonus"
+                          dirty={rsDirty('fullCargoOffloadBonusPct')}
+                          deltaLabel={fmtRsDelta(savedRuleset?.fullCargoOffloadBonusPct, rulesetDraft.fullCargoOffloadBonusPct)}
+                          onUndo={savedRuleset ? () => setRulesetDraft((p) => (p ? { ...p, fullCargoOffloadBonusPct: savedRuleset.fullCargoOffloadBonusPct } : p)) : undefined}
+                        >
                           <ClampedNumericInput
                             min={0}
                             max={2}
@@ -1208,11 +1332,17 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                                 prev ? { ...prev, fullCargoOffloadBonusPct: v } : prev
                               )
                             }
-                            className={numCls}
+                            className={cn(numCls, rsDirty('fullCargoOffloadBonusPct') && 'border-amber-400/80 text-amber-200')}
                           />
                         </ConfigFieldBox>
 
-                        <ConfigFieldBox fieldId="baseOffloadRadius" label="Offload Rad (px)">
+                        <ConfigFieldBox
+                          fieldId="baseOffloadRadius"
+                          label="Offload Rad (px)"
+                          dirty={rsDirty('baseOffloadRadius')}
+                          deltaLabel={fmtRsDelta(savedRuleset?.baseOffloadRadius, rulesetDraft.baseOffloadRadius)}
+                          onUndo={savedRuleset ? () => setRulesetDraft((p) => (p ? { ...p, baseOffloadRadius: savedRuleset.baseOffloadRadius } : p)) : undefined}
+                        >
                           <ClampedNumericInput
                             min={40}
                             step={5}
@@ -1223,7 +1353,7 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                                 prev ? { ...prev, baseOffloadRadius: v } : prev
                               )
                             }
-                            className={numCls}
+                            className={cn(numCls, rsDirty('baseOffloadRadius') && 'border-amber-400/80 text-amber-200')}
                           />
                         </ConfigFieldBox>
                       </div>
@@ -1240,9 +1370,13 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                           fieldId="defaultArenaMapId"
                           label="Default Arena Map"
                           labelClassName="text-cyan-300"
+                          dirty={rsDirty('defaultArenaMapId')}
+                          deltaLabel="MOD"
+                          onUndo={savedRuleset ? () => setRulesetDraft((p) => (p ? { ...p, defaultArenaMapId: savedRuleset.defaultArenaMapId } : p)) : undefined}
                         >
                           <TacticalSelect
                             compact
+                            dirty={rsDirty('defaultArenaMapId')}
                             value={String(rulesetDraft.defaultArenaMapId || 0)}
                             options={defaultMapOptions.map((o) => ({
                               value: o.value,
@@ -1262,30 +1396,56 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                           fieldId="rematchMapMode"
                           label="Rematch Map Behavior"
                           labelClassName="text-amber-300"
+                          dirty={rsDirty('rematchMapMode')}
+                          deltaLabel="MOD"
+                          onUndo={savedRuleset ? () => setRulesetDraft((p) => (p ? { ...p, rematchMapMode: savedRuleset.rematchMapMode } : p)) : undefined}
                         >
-                          <TacticalSelect
-                            compact
-                            value={rulesetDraft.rematchMapMode || 'same'}
-                            options={REMATCH_MAP_OPTIONS.map((o) => ({
-                              value: o.value,
-                              label: o.label,
-                              colorDot: o.dotColor,
-                            }))}
-                            onValueChange={(val) =>
-                              setRulesetDraft({
-                                ...rulesetDraft,
-                                rematchMapMode: val as SPARematchMapMode,
-                              })
-                            }
-                            ariaLabel="Rematch Map Behavior"
-                            accent="amber"
-                            triggerClassName="border-amber-400/35 text-amber-100"
-                          />
+                          <div
+                            role="radiogroup"
+                            aria-label="Rematch Map Behavior"
+                            className="grid grid-cols-3 gap-0.5 p-0.5 spa-chamfer-sm bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)]"
+                          >
+                            {REMATCH_MAP_OPTIONS.map((opt) => {
+                              const active = (rulesetDraft.rematchMapMode || 'same') === opt.value;
+                              const shortLabel =
+                                opt.value === 'same'
+                                  ? 'Same'
+                                  : opt.value === 'rotate_arena'
+                                  ? 'Rotate'
+                                  : 'Random';
+                              return (
+                                <button
+                                  key={opt.value}
+                                  type="button"
+                                  role="radio"
+                                  aria-checked={active}
+                                  title={opt.label}
+                                  onClick={() =>
+                                    setRulesetDraft({
+                                      ...rulesetDraft,
+                                      rematchMapMode: opt.value as SPARematchMapMode,
+                                    })
+                                  }
+                                  className={cn(
+                                    'h-6 px-1 spa-chamfer-sm font-mono text-[9px] uppercase spa-snap cursor-pointer',
+                                    active
+                                      ? 'bg-amber-500/22 border border-amber-400/60 text-amber-200 font-bold'
+                                      : 'border border-transparent text-slate-400 hover:text-slate-100'
+                                  )}
+                                >
+                                  {shortLabel}
+                                </button>
+                              );
+                            })}
+                          </div>
                         </ConfigFieldBox>
 
                         <ConfigFieldBox
                           fieldId="rematchCountdownSec"
                           label="Rematch Countdown (s)"
+                          dirty={rsDirty('rematchCountdownSec')}
+                          deltaLabel={fmtRsDelta(savedRuleset?.rematchCountdownSec, rulesetDraft.rematchCountdownSec)}
+                          onUndo={savedRuleset ? () => setRulesetDraft((p) => (p ? { ...p, rematchCountdownSec: savedRuleset.rematchCountdownSec } : p)) : undefined}
                         >
                           <ClampedNumericInput
                             min={0}
@@ -1298,7 +1458,7 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                                 prev ? { ...prev, rematchCountdownSec: v } : prev
                               )
                             }
-                            className={numCls}
+                            className={cn(numCls, rsDirty('rematchCountdownSec') && 'border-amber-400/80 text-amber-200')}
                           />
                         </ConfigFieldBox>
 
@@ -1342,12 +1502,16 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                             label="Default Arena Match BGM"
                             labelClassName="text-cyan-300"
                             className="sm:col-span-2 lg:col-span-2"
+                            dirty={rsDirty('bgmTrack')}
+                            deltaLabel="MOD"
+                            onUndo={savedRuleset ? () => setRulesetDraft((p) => (p ? { ...p, bgmTrack: savedRuleset.bgmTrack } : p)) : undefined}
                           >
                             <div className="flex items-center gap-1.5">
                               <div className="flex-1 min-w-0">
                                 <TacticalSelect
                                   compact
                                   searchable
+                                  dirty={rsDirty('bgmTrack')}
                                   value={rulesetDraft.bgmTrack || BGM_TRACK_DEFAULT}
                                   options={matchBgmOptions.map((o) => ({
                                     value: o.value,
@@ -1464,7 +1628,13 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                       </p>
 
                       <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3 text-[10px]">
-                        <ConfigFieldBox fieldId="cargoPickupRadius" label="Cargo Pickup Rad">
+                        <ConfigFieldBox
+                          fieldId="cargoPickupRadius"
+                          label="Cargo Pickup Rad"
+                          dirty={tnDirty('cargoPickupRadius')}
+                          deltaLabel={fmtRsDelta(savedRuleset?.tuning.cargoPickupRadius, rulesetDraft.tuning.cargoPickupRadius)}
+                          onUndo={savedRuleset ? () => patchTuning({ cargoPickupRadius: savedRuleset.tuning.cargoPickupRadius }) : undefined}
+                        >
                           <ClampedNumericInput
                             min={15}
                             max={200}
@@ -1472,11 +1642,17 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                             fallback={52}
                             value={rulesetDraft.tuning.cargoPickupRadius}
                             onCommit={(v) => patchTuning({ cargoPickupRadius: v })}
-                            className={numCls}
+                            className={cn(numCls, tnDirty('cargoPickupRadius') && 'border-amber-400/80 text-amber-200')}
                           />
                         </ConfigFieldBox>
 
-                        <ConfigFieldBox fieldId="cargoSeekRange" label="Cargo Seek Range">
+                        <ConfigFieldBox
+                          fieldId="cargoSeekRange"
+                          label="Cargo Seek Range"
+                          dirty={tnDirty('cargoSeekRange')}
+                          deltaLabel={fmtRsDelta(savedRuleset?.tuning.cargoSeekRange, rulesetDraft.tuning.cargoSeekRange)}
+                          onUndo={savedRuleset ? () => patchTuning({ cargoSeekRange: savedRuleset.tuning.cargoSeekRange }) : undefined}
+                        >
                           <ClampedNumericInput
                             min={100}
                             max={4000}
@@ -1484,7 +1660,7 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                             fallback={950}
                             value={rulesetDraft.tuning.cargoSeekRange}
                             onCommit={(v) => patchTuning({ cargoSeekRange: v })}
-                            className={numCls}
+                            className={cn(numCls, tnDirty('cargoSeekRange') && 'border-amber-400/80 text-amber-200')}
                           />
                         </ConfigFieldBox>
 
@@ -1492,6 +1668,9 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                           fieldId="rallyAuraRegenPerSec"
                           label="Ship Rally Shld/s"
                           labelClassName="text-cyan-300"
+                          dirty={tnDirty('rallyAuraRegenPerSec')}
+                          deltaLabel={fmtRsDelta(savedRuleset?.tuning.rallyAuraRegenPerSec, rulesetDraft.tuning.rallyAuraRegenPerSec)}
+                          onUndo={savedRuleset ? () => patchTuning({ rallyAuraRegenPerSec: savedRuleset.tuning.rallyAuraRegenPerSec }) : undefined}
                         >
                           <ClampedNumericInput
                             min={0}
@@ -1500,7 +1679,7 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                             fallback={0}
                             value={rulesetDraft.tuning.rallyAuraRegenPerSec}
                             onCommit={(v) => patchTuning({ rallyAuraRegenPerSec: v })}
-                            className={numCls}
+                            className={cn(numCls, tnDirty('rallyAuraRegenPerSec') && 'border-amber-400/80 text-amber-200')}
                           />
                         </ConfigFieldBox>
 
@@ -1508,6 +1687,9 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                           fieldId="baseRallyRegenPerSec"
                           label="Base Rally Shld/s"
                           labelClassName="text-cyan-300"
+                          dirty={tnDirty('baseRallyRegenPerSec')}
+                          deltaLabel={fmtRsDelta(savedRuleset?.tuning.baseRallyRegenPerSec, rulesetDraft.tuning.baseRallyRegenPerSec)}
+                          onUndo={savedRuleset ? () => patchTuning({ baseRallyRegenPerSec: savedRuleset.tuning.baseRallyRegenPerSec }) : undefined}
                         >
                           <ClampedNumericInput
                             min={0}
@@ -1516,7 +1698,7 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                             fallback={0}
                             value={rulesetDraft.tuning.baseRallyRegenPerSec}
                             onCommit={(v) => patchTuning({ baseRallyRegenPerSec: v })}
-                            className={numCls}
+                            className={cn(numCls, tnDirty('baseRallyRegenPerSec') && 'border-amber-400/80 text-amber-200')}
                           />
                         </ConfigFieldBox>
 
@@ -1524,6 +1706,9 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                           fieldId="repairSupplyMax"
                           label="Repair Supply Max"
                           labelClassName="text-emerald-300"
+                          dirty={tnDirty('repairSupplyMax')}
+                          deltaLabel={fmtRsDelta(savedRuleset?.tuning.repairSupplyMax, rulesetDraft.tuning.repairSupplyMax)}
+                          onUndo={savedRuleset ? () => patchTuning({ repairSupplyMax: savedRuleset.tuning.repairSupplyMax }) : undefined}
                         >
                           <ClampedNumericInput
                             min={50}
@@ -1532,7 +1717,7 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                             fallback={600}
                             value={rulesetDraft.tuning.repairSupplyMax}
                             onCommit={(v) => patchTuning({ repairSupplyMax: v })}
-                            className={numCls}
+                            className={cn(numCls, tnDirty('repairSupplyMax') && 'border-amber-400/80 text-amber-200')}
                           />
                         </ConfigFieldBox>
 
@@ -1540,6 +1725,9 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                           fieldId="healingRebindRange"
                           label="Heal Rebind (px)"
                           labelClassName="text-emerald-300"
+                          dirty={tnDirty('healingRebindRange')}
+                          deltaLabel={fmtRsDelta(savedRuleset?.tuning.healingRebindRange ?? 650, rulesetDraft.tuning.healingRebindRange ?? 650)}
+                          onUndo={savedRuleset ? () => patchTuning({ healingRebindRange: savedRuleset.tuning.healingRebindRange ?? 650 }) : undefined}
                         >
                           <ClampedNumericInput
                             min={100}
@@ -1548,7 +1736,7 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                             fallback={650}
                             value={rulesetDraft.tuning.healingRebindRange ?? 650}
                             onCommit={(v) => patchTuning({ healingRebindRange: v })}
-                            className={numCls}
+                            className={cn(numCls, tnDirty('healingRebindRange') && 'border-amber-400/80 text-amber-200')}
                           />
                         </ConfigFieldBox>
 
@@ -1556,6 +1744,9 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                           fieldId="cryoDamageMult"
                           label="Cryo Cloud Dmg×"
                           labelClassName="text-sky-300"
+                          dirty={tnDirty('cryoDamageMult')}
+                          deltaLabel={fmtRsDelta(savedRuleset?.tuning.cryoDamageMult, rulesetDraft.tuning.cryoDamageMult)}
+                          onUndo={savedRuleset ? () => patchTuning({ cryoDamageMult: savedRuleset.tuning.cryoDamageMult }) : undefined}
                         >
                           <ClampedNumericInput
                             min={0.1}
@@ -1564,7 +1755,7 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                             fallback={1.5}
                             value={rulesetDraft.tuning.cryoDamageMult}
                             onCommit={(v) => patchTuning({ cryoDamageMult: v })}
-                            className={numCls}
+                            className={cn(numCls, tnDirty('cryoDamageMult') && 'border-amber-400/80 text-amber-200')}
                           />
                         </ConfigFieldBox>
 
@@ -1572,6 +1763,9 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                           fieldId="cryoBaseDamageMult"
                           label="Cryo vs Base Dmg×"
                           labelClassName="text-sky-300"
+                          dirty={tnDirty('cryoBaseDamageMult')}
+                          deltaLabel={fmtRsDelta(savedRuleset?.tuning.cryoBaseDamageMult, rulesetDraft.tuning.cryoBaseDamageMult)}
+                          onUndo={savedRuleset ? () => patchTuning({ cryoBaseDamageMult: savedRuleset.tuning.cryoBaseDamageMult }) : undefined}
                         >
                           <ClampedNumericInput
                             min={0}
@@ -1580,7 +1774,7 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                             fallback={0}
                             value={rulesetDraft.tuning.cryoBaseDamageMult}
                             onCommit={(v) => patchTuning({ cryoBaseDamageMult: v })}
-                            className={numCls}
+                            className={cn(numCls, tnDirty('cryoBaseDamageMult') && 'border-amber-400/80 text-amber-200')}
                           />
                         </ConfigFieldBox>
 
@@ -1588,6 +1782,9 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                           fieldId="cryoMinSpeedFloor"
                           label="Cryo Min Speed"
                           labelClassName="text-sky-300"
+                          dirty={tnDirty('cryoMinSpeedFloor')}
+                          deltaLabel={fmtRsDelta(savedRuleset?.tuning.cryoMinSpeedFloor, rulesetDraft.tuning.cryoMinSpeedFloor)}
+                          onUndo={savedRuleset ? () => patchTuning({ cryoMinSpeedFloor: savedRuleset.tuning.cryoMinSpeedFloor }) : undefined}
                         >
                           <ClampedNumericInput
                             min={0.05}
@@ -1596,11 +1793,17 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                             fallback={0.25}
                             value={rulesetDraft.tuning.cryoMinSpeedFloor}
                             onCommit={(v) => patchTuning({ cryoMinSpeedFloor: v })}
-                            className={numCls}
+                            className={cn(numCls, tnDirty('cryoMinSpeedFloor') && 'border-amber-400/80 text-amber-200')}
                           />
                         </ConfigFieldBox>
 
-                        <ConfigFieldBox fieldId="squadLeashRadius" label="Squad Leash (px)">
+                        <ConfigFieldBox
+                          fieldId="squadLeashRadius"
+                          label="Squad Leash (px)"
+                          dirty={tnDirty('squadLeashRadius')}
+                          deltaLabel={fmtRsDelta(savedRuleset?.tuning.squadLeashRadius, rulesetDraft.tuning.squadLeashRadius)}
+                          onUndo={savedRuleset ? () => patchTuning({ squadLeashRadius: savedRuleset.tuning.squadLeashRadius }) : undefined}
+                        >
                           <ClampedNumericInput
                             min={60}
                             max={800}
@@ -1608,11 +1811,17 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                             fallback={210}
                             value={rulesetDraft.tuning.squadLeashRadius}
                             onCommit={(v) => patchTuning({ squadLeashRadius: v })}
-                            className={numCls}
+                            className={cn(numCls, tnDirty('squadLeashRadius') && 'border-amber-400/80 text-amber-200')}
                           />
                         </ConfigFieldBox>
 
-                        <ConfigFieldBox fieldId="cornerBaseMargin" label="Base Anchor Inset">
+                        <ConfigFieldBox
+                          fieldId="cornerBaseMargin"
+                          label="Base Anchor Inset"
+                          dirty={tnDirty('cornerBaseMargin')}
+                          deltaLabel={fmtRsDelta(savedRuleset?.tuning.cornerBaseMargin, rulesetDraft.tuning.cornerBaseMargin)}
+                          onUndo={savedRuleset ? () => patchTuning({ cornerBaseMargin: savedRuleset.tuning.cornerBaseMargin }) : undefined}
+                        >
                           <ClampedNumericInput
                             min={80}
                             max={420}
@@ -1620,7 +1829,7 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                             fallback={175}
                             value={rulesetDraft.tuning.cornerBaseMargin}
                             onCommit={(v) => patchTuning({ cornerBaseMargin: v })}
-                            className={numCls}
+                            className={cn(numCls, tnDirty('cornerBaseMargin') && 'border-amber-400/80 text-amber-200')}
                           />
                         </ConfigFieldBox>
 
@@ -1628,6 +1837,9 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                           fieldId="openingWindowSec"
                           label="AI Opening (s)"
                           labelClassName="text-amber-300"
+                          dirty={tnDirty('openingWindowSec')}
+                          deltaLabel={fmtRsDelta(savedRuleset?.tuning.openingWindowSec, rulesetDraft.tuning.openingWindowSec)}
+                          onUndo={savedRuleset ? () => patchTuning({ openingWindowSec: savedRuleset.tuning.openingWindowSec }) : undefined}
                         >
                           <ClampedNumericInput
                             min={0}
@@ -1637,7 +1849,7 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                             integer
                             value={rulesetDraft.tuning.openingWindowSec}
                             onCommit={(v) => patchTuning({ openingWindowSec: v })}
-                            className={numCls}
+                            className={cn(numCls, tnDirty('openingWindowSec') && 'border-amber-400/80 text-amber-200')}
                           />
                         </ConfigFieldBox>
 
@@ -1645,6 +1857,9 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                           fieldId="multiplayerReadyTimerSec"
                           label="MP Ready Timer (s)"
                           labelClassName="text-cyan-300"
+                          dirty={tnDirty('multiplayerReadyTimerSec')}
+                          deltaLabel={fmtRsDelta(savedRuleset?.tuning.multiplayerReadyTimerSec ?? 45, rulesetDraft.tuning.multiplayerReadyTimerSec ?? 45)}
+                          onUndo={savedRuleset ? () => patchTuning({ multiplayerReadyTimerSec: savedRuleset.tuning.multiplayerReadyTimerSec ?? 45 }) : undefined}
                         >
                           <ClampedNumericInput
                             min={5}
@@ -1654,7 +1869,7 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                             integer
                             value={rulesetDraft.tuning.multiplayerReadyTimerSec ?? 45}
                             onCommit={(v) => patchTuning({ multiplayerReadyTimerSec: v })}
-                            className={numCls}
+                            className={cn(numCls, tnDirty('multiplayerReadyTimerSec') && 'border-amber-400/80 text-amber-200')}
                           />
                         </ConfigFieldBox>
 
@@ -1662,6 +1877,9 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                           fieldId="capitalClinchHoldPct"
                           label="AI Clinch Hold %"
                           labelClassName="text-amber-300"
+                          dirty={tnDirty('capitalClinchHoldPct')}
+                          deltaLabel={fmtRsDelta(savedRuleset?.tuning.capitalClinchHoldPct, rulesetDraft.tuning.capitalClinchHoldPct)}
+                          onUndo={savedRuleset ? () => patchTuning({ capitalClinchHoldPct: savedRuleset.tuning.capitalClinchHoldPct }) : undefined}
                         >
                           <ClampedNumericInput
                             min={0.5}
@@ -1670,7 +1888,7 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                             fallback={0.85}
                             value={rulesetDraft.tuning.capitalClinchHoldPct}
                             onCommit={(v) => patchTuning({ capitalClinchHoldPct: v })}
-                            className={numCls}
+                            className={cn(numCls, tnDirty('capitalClinchHoldPct') && 'border-amber-400/80 text-amber-200')}
                           />
                         </ConfigFieldBox>
 
@@ -1678,6 +1896,9 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                           fieldId="recruitIntervalMult"
                           label="Recruit Pace×"
                           labelClassName="text-amber-300"
+                          dirty={tnDirty('recruitIntervalMult')}
+                          deltaLabel={fmtRsDelta(savedRuleset?.tuning.recruitIntervalMult, rulesetDraft.tuning.recruitIntervalMult)}
+                          onUndo={savedRuleset ? () => patchTuning({ recruitIntervalMult: savedRuleset.tuning.recruitIntervalMult }) : undefined}
                         >
                           <ClampedNumericInput
                             min={0.3}
@@ -1686,7 +1907,7 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                             fallback={1.35}
                             value={rulesetDraft.tuning.recruitIntervalMult}
                             onCommit={(v) => patchTuning({ recruitIntervalMult: v })}
-                            className={numCls}
+                            className={cn(numCls, tnDirty('recruitIntervalMult') && 'border-amber-400/80 text-amber-200')}
                           />
                         </ConfigFieldBox>
 
@@ -1694,6 +1915,9 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                           fieldId="tacticianIntervalMult"
                           label="Tactician Pace×"
                           labelClassName="text-amber-300"
+                          dirty={tnDirty('tacticianIntervalMult')}
+                          deltaLabel={fmtRsDelta(savedRuleset?.tuning.tacticianIntervalMult, rulesetDraft.tuning.tacticianIntervalMult)}
+                          onUndo={savedRuleset ? () => patchTuning({ tacticianIntervalMult: savedRuleset.tuning.tacticianIntervalMult }) : undefined}
                         >
                           <ClampedNumericInput
                             min={0.3}
@@ -1702,7 +1926,7 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                             fallback={1.0}
                             value={rulesetDraft.tuning.tacticianIntervalMult}
                             onCommit={(v) => patchTuning({ tacticianIntervalMult: v })}
-                            className={numCls}
+                            className={cn(numCls, tnDirty('tacticianIntervalMult') && 'border-amber-400/80 text-amber-200')}
                           />
                         </ConfigFieldBox>
 
@@ -1710,6 +1934,9 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                           fieldId="corsairIntervalMult"
                           label="Corsair Pace×"
                           labelClassName="text-amber-300"
+                          dirty={tnDirty('corsairIntervalMult')}
+                          deltaLabel={fmtRsDelta(savedRuleset?.tuning.corsairIntervalMult, rulesetDraft.tuning.corsairIntervalMult)}
+                          onUndo={savedRuleset ? () => patchTuning({ corsairIntervalMult: savedRuleset.tuning.corsairIntervalMult }) : undefined}
                         >
                           <ClampedNumericInput
                             min={0.3}
@@ -1718,7 +1945,7 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                             fallback={0.72}
                             value={rulesetDraft.tuning.corsairIntervalMult}
                             onCommit={(v) => patchTuning({ corsairIntervalMult: v })}
-                            className={numCls}
+                            className={cn(numCls, tnDirty('corsairIntervalMult') && 'border-amber-400/80 text-amber-200')}
                           />
                         </ConfigFieldBox>
                       </div>

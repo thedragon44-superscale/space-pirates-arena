@@ -222,9 +222,9 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
     'h-8 rounded-none px-2.5 bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] focus-visible:border-[var(--spa-cyan)] text-xs text-[var(--spa-text-primary)]';
 
   return (
-    <div className="flex flex-col gap-4">
-      {/* Semantic Trigger Matrix Selector Strip */}
-      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+    <div className="flex-1 min-h-0 overflow-hidden flex flex-col gap-3">
+      {/* Semantic Trigger Matrix Selector Strip (Pinned) */}
+      <section className="shrink-0 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
         {SEMANTIC_TRIGGER_META.map((t) => {
           const active = selectedTrigger === t.key;
           return (
@@ -271,9 +271,9 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
         </div>
       )}
 
-      {/* Bark Pool Table & Filter Bar */}
-      <section className="bg-[var(--spa-surface-bulkhead)] border border-[var(--spa-border-dim)] rounded-none p-4 flex flex-col gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--spa-border-dim)] pb-2.5">
+      {/* Bark Pool Table & Filter Bar (Viewport-Locked Independent Scroll) */}
+      <section className="flex-1 min-h-0 overflow-hidden bg-[var(--spa-surface-bulkhead)] border border-[var(--spa-border-dim)] spa-chamfer-sm p-4 flex flex-col gap-3">
+        <div className="shrink-0 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--spa-border-dim)] pb-2.5">
           <div className="flex flex-wrap items-center gap-2.5">
             <h3 className="font-display text-sm font-bold uppercase tracking-wider text-cyan-300">
               Bark Pool: {selectedTrigger}
@@ -507,8 +507,8 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
           </div>
         )}
 
-        {/* Existing Bark Rows */}
-        <div className="flex flex-col gap-2">
+        {/* Existing Bark Rows (Independent Scroll) */}
+        <div className="flex-1 min-h-0 overflow-y-auto pr-1 flex flex-col gap-2">
           {filteredBarks.map((bk) => {
             const cmd = commanders.find((c) => c.commanderId === bk.commanderId);
             return (

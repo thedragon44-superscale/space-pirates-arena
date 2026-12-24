@@ -387,11 +387,12 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
   return (
     <TooltipProvider delay={150}>
       <div className="relative h-full w-full bg-transparent text-[var(--spa-text-primary)] flex flex-col overflow-hidden select-none">
-        {/* Live Space Windshield & Cockpit Canopy Frame */}
+        {/* Live Space Windshield & 4-Corner Cockpit Canopy Frame (fits cleanly between bar & footer) */}
         <MenuSpaceBackdrop accentTint={readyCountdownSec > 0 ? 'amber' : 'cyan'} />
         <CockpitCanopyOverlay
           accent={readyCountdownSec > 0 ? 'amber' : 'cyan'}
           showBottomCowling={false}
+          className="top-10 bottom-[56px]"
         />
 
         {/* Standardized h-10 Room Utility Sub-Bar */}

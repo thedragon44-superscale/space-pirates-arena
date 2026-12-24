@@ -293,10 +293,10 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
     'h-8 rounded-none px-2.5 bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] focus-visible:border-[var(--spa-amber)] text-xs text-[var(--spa-text-primary)]';
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-      {/* Left: Campaign & 5-Mission List */}
-      <div className="lg:col-span-4 bg-[var(--spa-surface-bulkhead)] border border-[var(--spa-border-dim)] rounded-none p-4 flex flex-col gap-3">
-        <div className="flex items-center justify-between gap-2 border-b border-[var(--spa-border-dim)] pb-2.5">
+    <div className="flex-1 min-h-0 overflow-hidden grid grid-cols-1 lg:grid-cols-12 gap-4">
+      {/* Left: Campaign & 5-Mission List (Independent Scroll) */}
+      <div className="lg:col-span-4 min-h-0 bg-[var(--spa-surface-bulkhead)] border border-[var(--spa-border-dim)] spa-chamfer-sm p-4 flex flex-col gap-3 overflow-hidden">
+        <div className="shrink-0 flex items-center justify-between gap-2 border-b border-[var(--spa-border-dim)] pb-2.5">
           <div className="flex-1 min-w-0">
             <TacticalSelect accent="amber"
               value={selectedCampaign ? String(selectedCampaign.id) : ''}
@@ -357,7 +357,7 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
           </div>
         )}
 
-        <div className="flex flex-col gap-2">
+        <div className="flex-1 min-h-0 overflow-y-auto pr-1 flex flex-col gap-2">
           {(selectedCampaign?.missions || [])
             .slice()
             .sort((a, b) => a.missionOrder - b.missionOrder)
@@ -397,8 +397,8 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
         </div>
       </div>
 
-      {/* Right: Mission Assembler Form */}
-      <div className="lg:col-span-8 flex flex-col gap-4">
+      {/* Right: Mission Assembler Form (Independent Scroll) */}
+      <div className="lg:col-span-8 min-h-0 overflow-y-auto pr-1 flex flex-col gap-4">
         {err && (
           <div className="p-3 rounded-none bg-rose-500/15 border border-rose-400/45 text-rose-200 text-xs font-mono">
             {err}
@@ -620,60 +620,97 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
               </div>
             </section>
 
-            {/* Allowed Loadout Classes & Victory Reward Unlocks */}
-            <section className="bg-[var(--spa-surface-bulkhead)] border border-[var(--spa-border-dim)] rounded-none p-4 grid grid-cols-1 md:grid-cols-2 gap-4">
+            {/* Allowed Loadout Classes & Victory Reward Unlocks (Interactive Chip Matrices) */}
+            <section className="bg-[var(--spa-surface-bulkhead)] border border-[var(--spa-border-dim)] spa-chamfer-sm p-4 grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="flex flex-col gap-2">
-                <h4 className="font-display text-xs font-bold uppercase tracking-wider text-emerald-300">
-                  Allowed Loadout Unit Classes ({draft.allowedUnitClassIds.length})
-                </h4>
-                <div className="flex flex-wrap gap-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <h4 className="font-display text-xs font-bold uppercase tracking-wider text-emerald-300 spa-tabular">
+                    Allowed Loadout Hulls ({draft.allowedUnitClassIds.length}/{deployableUnits.length})
+                  </h4>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDraft({
+                          ...draft,
+                          allowedUnitClassIds: deployableUnits.map((u) => u.unitClass),
+                        })
+                      }
+                      className="h-5 px-1.5 spa-chamfer-sm border border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] hover:border-[var(--spa-emerald)]/55 text-[9px] font-mono uppercase text-[var(--spa-text-secondary)] hover:text-[var(--spa-emerald)] cursor-pointer spa-snap"
+                    >
+                      All
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDraft({ ...draft, allowedUnitClassIds: [] })}
+                      className="h-5 px-1.5 spa-chamfer-sm border border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] hover:border-[var(--spa-danger)]/55 text-[9px] font-mono uppercase text-[var(--spa-text-secondary)] hover:text-[var(--spa-danger)] cursor-pointer spa-snap"
+                    >
+                      Clear
+                    </button>
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
                   {deployableUnits.map((u) => {
                     const active = draft.allowedUnitClassIds.includes(u.unitClass);
                     return (
-                      <Button
+                      <button
                         key={u.unitClass}
                         type="button"
-                        size="xs"
-                        variant="outline"
+                        aria-pressed={active}
                         onClick={() => toggleClassInList('allowedUnitClassIds', u.unitClass)}
                         className={cn(
-                          'h-6 px-2 font-mono text-[10px] cursor-pointer',
+                          'h-7 px-2 spa-chamfer-sm border font-mono text-[10px] inline-flex items-center justify-between gap-1.5 text-left spa-snap cursor-pointer',
                           active
-                            ? 'bg-emerald-500/20 border-emerald-400/65 text-emerald-100 font-bold hover:bg-emerald-500/30'
-                            : 'bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]'
+                            ? 'bg-emerald-500/20 border-emerald-400/70 text-emerald-100 font-bold'
+                            : 'bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)] hover:border-[var(--spa-border-bright)]'
                         )}
                       >
-                        {u.weightClass}W · {u.displayName || formatUnitClassName(u.unitClass)}
-                      </Button>
+                        <span className="truncate">
+                          {u.displayName || formatUnitClassName(u.unitClass)}
+                        </span>
+                        <span className="shrink-0 text-[9px] opacity-75 spa-tabular">
+                          {u.weightClass}W
+                        </span>
+                      </button>
                     );
                   })}
                 </div>
               </div>
 
               <div className="flex flex-col gap-2">
-                <h4 className="font-display text-xs font-bold uppercase tracking-wider text-amber-300">
-                  Victory Reward Unlocks ({draft.rewardUnitClassIds.length})
-                </h4>
-                <div className="flex flex-wrap gap-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <h4 className="font-display text-xs font-bold uppercase tracking-wider text-amber-300 spa-tabular">
+                    Victory Reward Unlocks ({draft.rewardUnitClassIds.length})
+                  </h4>
+                  <button
+                    type="button"
+                    onClick={() => setDraft({ ...draft, rewardUnitClassIds: [] })}
+                    className="h-5 px-1.5 spa-chamfer-sm border border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] hover:border-[var(--spa-danger)]/55 text-[9px] font-mono uppercase text-[var(--spa-text-secondary)] hover:text-[var(--spa-danger)] cursor-pointer spa-snap"
+                  >
+                    Clear
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
                   {deployableUnits.map((u) => {
                     const active = draft.rewardUnitClassIds.includes(u.unitClass);
                     return (
-                      <Button
+                      <button
                         key={u.unitClass}
                         type="button"
-                        size="xs"
-                        variant="outline"
+                        aria-pressed={active}
                         onClick={() => toggleClassInList('rewardUnitClassIds', u.unitClass)}
                         className={cn(
-                          'h-6 px-2 font-mono text-[10px] cursor-pointer',
+                          'h-7 px-2 spa-chamfer-sm border font-mono text-[10px] inline-flex items-center gap-1.5 text-left spa-snap cursor-pointer',
                           active
-                            ? 'bg-amber-500/22 border-amber-400/70 text-amber-100 font-bold hover:bg-amber-500/32'
-                            : 'bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]'
+                            ? 'bg-amber-500/22 border-amber-400/70 text-amber-100 font-bold'
+                            : 'bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)] hover:border-[var(--spa-border-bright)]'
                         )}
                       >
-                        <Star className="size-2.5" />
-                        <span>{u.displayName || formatUnitClassName(u.unitClass)}</span>
-                      </Button>
+                        <Star className={cn('size-2.5 shrink-0', active ? 'text-amber-300' : 'opacity-40')} />
+                        <span className="truncate">
+                          {u.displayName || formatUnitClassName(u.unitClass)}
+                        </span>
+                      </button>
                     );
                   })}
                 </div>

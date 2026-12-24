@@ -63,6 +63,9 @@ interface FieldBoxProps {
   label: string;
   labelClassName?: string;
   className?: string;
+  dirty?: boolean;
+  deltaLabel?: string;
+  onUndo?: () => void;
   children: React.ReactNode;
 }
 
@@ -71,19 +74,40 @@ const FieldBox: React.FC<FieldBoxProps> = ({
   label,
   labelClassName = 'text-slate-400',
   className,
+  dirty,
+  deltaLabel,
+  onUndo,
   children,
 }) => {
   const { highlightClass } = useConfigFieldHighlight(fieldId);
   return (
     <div
       data-config-field={fieldId || undefined}
-      className={cn('flex flex-col gap-1 p-1 -m-1 transition-all', highlightClass, className)}
+      className={cn(
+        'flex flex-col gap-1 p-1 -m-1 transition-all',
+        dirty && 'ring-1 ring-amber-400/75 bg-amber-500/[0.06] spa-chamfer-sm',
+        highlightClass,
+        className
+      )}
     >
       <div className="flex items-center justify-between gap-1">
         <Label className={cn('font-mono text-[10px] uppercase tracking-wide', labelClassName)}>
           {label}
         </Label>
-        {fieldId && <ConfigHelpTrigger fieldKey={fieldId} />}
+        <div className="flex items-center gap-1 shrink-0">
+          {dirty && onUndo && (
+            <button
+              type="button"
+              title={deltaLabel ? `Undo (${deltaLabel})` : 'Undo change'}
+              onClick={onUndo}
+              className="inline-flex items-center gap-0.5 px-1 h-4 bg-amber-500/18 hover:bg-amber-500/32 border border-amber-400/50 text-[8px] font-mono text-amber-200 cursor-pointer spa-tabular"
+            >
+              {deltaLabel && <span className="max-w-[78px] truncate">{deltaLabel}</span>}
+              <RotateCcw className="size-2.5 shrink-0" />
+            </button>
+          )}
+          {fieldId && <ConfigHelpTrigger fieldKey={fieldId} />}
+        </div>
       </div>
       {children}
     </div>
@@ -437,16 +461,35 @@ export const SpacePiratesArenaResourcesEditor: React.FC<SpacePiratesArenaResourc
                   />
                 </FieldBox>
 
-                <FieldBox fieldId="" label="Rarity Tier" className="w-28">
-                  <TacticalSelect compact
-                    value={newDraft.tier}
-                    options={RESOURCE_TIER_OPTIONS}
-                    onValueChange={(val) =>
-                      setNewDraft((p) => ({ ...p, tier: val as SPAResource['tier'] }))
-                    }
-                    ariaLabel="New Resource Rarity Tier"
-                    triggerClassName="border-cyan-400/35 text-cyan-100"
-                  />
+                <FieldBox fieldId="" label="Rarity Tier">
+                  <div
+                    role="radiogroup"
+                    aria-label="New Resource Rarity Tier"
+                    className="inline-flex gap-0.5 p-0.5 spa-chamfer-sm bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)]"
+                  >
+                    {RESOURCE_TIER_OPTIONS.map((opt) => {
+                      const active = newDraft.tier === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          onClick={() =>
+                            setNewDraft((p) => ({ ...p, tier: opt.value as SPAResource['tier'] }))
+                          }
+                          className={cn(
+                            'h-6 px-2 spa-chamfer-sm font-mono text-[9px] uppercase spa-snap cursor-pointer',
+                            active
+                              ? 'bg-cyan-500/22 border border-cyan-400/60 text-cyan-100 font-bold'
+                              : 'border border-transparent text-slate-400 hover:text-slate-100'
+                          )}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </FieldBox>
 
                 <FieldBox fieldId="" label="Rank (1–99)" labelClassName="text-amber-300">
@@ -736,6 +779,9 @@ export const SpacePiratesArenaResourcesEditor: React.FC<SpacePiratesArenaResourc
                     <FieldBox
                       fieldId={rowIdx === 0 ? 'res.displayName' : ''}
                       label="Display Name"
+                      dirty={draft.displayName !== r.displayName}
+                      deltaLabel="MOD"
+                      onUndo={() => patchResDraft(r, { displayName: r.displayName })}
                     >
                       <Input
                         type="text"
@@ -744,30 +790,58 @@ export const SpacePiratesArenaResourcesEditor: React.FC<SpacePiratesArenaResourc
                         onChange={(e) =>
                           patchResDraft(r, { displayName: e.target.value })
                         }
-                        className={cn(numCls, 'w-36 font-sans text-white font-semibold')}
+                        className={cn(
+                          numCls,
+                          'w-36 font-sans text-white font-semibold',
+                          draft.displayName !== r.displayName && 'border-amber-400/80 text-amber-200'
+                        )}
                       />
                     </FieldBox>
 
                     <FieldBox
                       fieldId={rowIdx === 0 ? 'res.tier' : ''}
                       label="Rarity Tier"
-                      className="w-28"
+                      dirty={draft.tier !== r.tier}
+                      deltaLabel={`${r.tier}→${draft.tier}`}
+                      onUndo={() => patchResDraft(r, { tier: r.tier })}
                     >
-                      <TacticalSelect compact
-                        value={draft.tier}
-                        options={RESOURCE_TIER_OPTIONS}
-                        onValueChange={(val) =>
-                          patchResDraft(r, { tier: val as SPAResource['tier'] })
-                        }
-                        ariaLabel={`${draft.displayName} Rarity Tier`}
-                        triggerClassName="border-cyan-400/35 text-cyan-100"
-                      />
+                      <div
+                        role="radiogroup"
+                        aria-label={`${draft.displayName} Rarity Tier`}
+                        className="inline-flex gap-0.5 p-0.5 spa-chamfer-sm bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)]"
+                      >
+                        {RESOURCE_TIER_OPTIONS.map((opt) => {
+                          const active = draft.tier === opt.value;
+                          return (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              role="radio"
+                              aria-checked={active}
+                              onClick={() =>
+                                patchResDraft(r, { tier: opt.value as SPAResource['tier'] })
+                              }
+                              className={cn(
+                                'h-6 px-2 spa-chamfer-sm font-mono text-[9px] uppercase spa-snap cursor-pointer',
+                                active
+                                  ? 'bg-cyan-500/22 border border-cyan-400/60 text-cyan-100 font-bold'
+                                  : 'border border-transparent text-slate-400 hover:text-slate-100'
+                              )}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
                     </FieldBox>
 
                     <FieldBox
                       fieldId={rowIdx === 0 ? 'res.tierRank' : ''}
                       label="Rank (1–99)"
                       labelClassName="text-amber-300"
+                      dirty={(draft.tierRank || 1) !== (r.tierRank || 1)}
+                      deltaLabel={`${r.tierRank || 1}→${draft.tierRank || 1}`}
+                      onUndo={() => patchResDraft(r, { tierRank: r.tierRank || 1 })}
                     >
                       <Input
                         type="number"
@@ -782,7 +856,11 @@ export const SpacePiratesArenaResourcesEditor: React.FC<SpacePiratesArenaResourc
                             ),
                           })
                         }
-                        className={cn(numCls, 'w-14 text-amber-300 font-bold')}
+                        className={cn(
+                          numCls,
+                          'w-14 text-amber-300 font-bold',
+                          (draft.tierRank || 1) !== (r.tierRank || 1) && 'border-amber-400/80'
+                        )}
                       />
                     </FieldBox>
 
@@ -790,6 +868,9 @@ export const SpacePiratesArenaResourcesEditor: React.FC<SpacePiratesArenaResourc
                       fieldId={rowIdx === 0 ? 'res.dollarValuePerUnit' : ''}
                       label="$/Unit"
                       labelClassName="text-emerald-300"
+                      dirty={draft.dollarValuePerUnit !== r.dollarValuePerUnit}
+                      deltaLabel={`${r.dollarValuePerUnit}→${draft.dollarValuePerUnit}`}
+                      onUndo={() => patchResDraft(r, { dollarValuePerUnit: r.dollarValuePerUnit })}
                     >
                       <Input
                         type="number"
@@ -803,13 +884,20 @@ export const SpacePiratesArenaResourcesEditor: React.FC<SpacePiratesArenaResourc
                             ),
                           })
                         }
-                        className={cn(numCls, 'w-18 text-emerald-300 font-bold')}
+                        className={cn(
+                          numCls,
+                          'w-18 text-emerald-300 font-bold',
+                          draft.dollarValuePerUnit !== r.dollarValuePerUnit && 'border-amber-400/80 text-amber-200'
+                        )}
                       />
                     </FieldBox>
 
                     <FieldBox
                       fieldId={rowIdx === 0 ? 'res.yieldPerSec' : ''}
                       label="Yield/s"
+                      dirty={draft.yieldPerSec !== r.yieldPerSec}
+                      deltaLabel={`${r.yieldPerSec}→${draft.yieldPerSec}`}
+                      onUndo={() => patchResDraft(r, { yieldPerSec: r.yieldPerSec })}
                     >
                       <Input
                         type="number"
@@ -823,7 +911,11 @@ export const SpacePiratesArenaResourcesEditor: React.FC<SpacePiratesArenaResourc
                             ),
                           })
                         }
-                        className={cn(numCls, 'w-16')}
+                        className={cn(
+                          numCls,
+                          'w-16',
+                          draft.yieldPerSec !== r.yieldPerSec && 'border-amber-400/80 text-amber-200'
+                        )}
                       />
                     </FieldBox>
 
@@ -831,6 +923,9 @@ export const SpacePiratesArenaResourcesEditor: React.FC<SpacePiratesArenaResourc
                       fieldId={rowIdx === 0 ? 'res.maxCargoValue' : ''}
                       label="Max Cargo ($)"
                       labelClassName="text-cyan-300"
+                      dirty={draft.maxCargoValue !== r.maxCargoValue}
+                      deltaLabel={`${r.maxCargoValue}→${draft.maxCargoValue}`}
+                      onUndo={() => patchResDraft(r, { maxCargoValue: r.maxCargoValue })}
                     >
                       <Input
                         type="number"
@@ -845,13 +940,20 @@ export const SpacePiratesArenaResourcesEditor: React.FC<SpacePiratesArenaResourc
                             ),
                           })
                         }
-                        className={cn(numCls, 'w-20 text-cyan-300 font-bold')}
+                        className={cn(
+                          numCls,
+                          'w-20 text-cyan-300 font-bold',
+                          draft.maxCargoValue !== r.maxCargoValue && 'border-amber-400/80 text-amber-200'
+                        )}
                       />
                     </FieldBox>
 
                     <FieldBox
                       fieldId={rowIdx === 0 ? 'res.spawnWeight' : ''}
                       label="Spawn Wt"
+                      dirty={draft.spawnWeight !== r.spawnWeight}
+                      deltaLabel={`${r.spawnWeight}→${draft.spawnWeight}`}
+                      onUndo={() => patchResDraft(r, { spawnWeight: r.spawnWeight })}
                     >
                       <Input
                         type="number"
@@ -866,7 +968,11 @@ export const SpacePiratesArenaResourcesEditor: React.FC<SpacePiratesArenaResourc
                             ),
                           })
                         }
-                        className={cn(numCls, 'w-16')}
+                        className={cn(
+                          numCls,
+                          'w-16',
+                          draft.spawnWeight !== r.spawnWeight && 'border-amber-400/80 text-amber-200'
+                        )}
                       />
                     </FieldBox>
 
@@ -874,8 +980,12 @@ export const SpacePiratesArenaResourcesEditor: React.FC<SpacePiratesArenaResourc
                       fieldId={rowIdx === 0 ? 'res.harvesterUnitClass' : ''}
                       label="Required Harvester"
                       className="w-40"
+                      dirty={draft.harvesterUnitClass !== r.harvesterUnitClass}
+                      deltaLabel="MOD"
+                      onUndo={() => patchResDraft(r, { harvesterUnitClass: r.harvesterUnitClass })}
                     >
                       <TacticalSelect compact
+                        dirty={draft.harvesterUnitClass !== r.harvesterUnitClass}
                         value={draft.harvesterUnitClass}
                         options={harvesterOptions}
                         onValueChange={(val) =>
@@ -893,35 +1003,58 @@ export const SpacePiratesArenaResourcesEditor: React.FC<SpacePiratesArenaResourc
                     }
                     className={cn(
                       'pt-2 border-t border-white/[0.06] flex flex-wrap items-center gap-1.5 transition-all',
+                      JSON.stringify([...(draft.allowedObjectTypes || [])].sort()) !==
+                        JSON.stringify([...(r.allowedObjectTypes || [])].sort()) &&
+                        'ring-1 ring-amber-400/65 bg-amber-500/[0.05] spa-chamfer-sm p-1.5 -mx-1.5',
                       rowIdx === 0 && allowedObjHighlightClass && 'p-1.5 -mx-1.5',
                       rowIdx === 0 && allowedObjHighlightClass
                     )}
                   >
-                    <span className="inline-flex items-center gap-1 text-[9px] font-mono uppercase text-slate-400 mr-1">
-                      <span>Allowed Celestial Archetypes:</span>
+                    <span className="inline-flex items-center gap-1 text-[9px] font-mono uppercase text-slate-400 mr-1 spa-tabular">
+                      <span>
+                        Allowed Celestial Archetypes ({(draft.allowedObjectTypes || []).length}/
+                        {ALL_ENV_TYPES.length}):
+                      </span>
                       <ConfigHelpTrigger fieldKey="res.allowedObjectTypes" />
                     </span>
                     {ALL_ENV_TYPES.map((objType) => {
                       const active = (draft.allowedObjectTypes || []).includes(objType);
                       const meta = ENV_OBJECT_TYPE_META[objType];
                       return (
-                        <Button
+                        <button
                           key={objType}
                           type="button"
-                          variant="outline"
-                          size="xs"
+                          aria-pressed={active}
                           onClick={() => toggleAllowedObjType(r, objType)}
                           className={cn(
-                            'h-5 px-2 text-[10px] font-mono cursor-pointer',
+                            'h-6 px-2 spa-chamfer-sm border text-[10px] font-mono inline-flex items-center gap-1.5 spa-snap cursor-pointer',
                             active
-                              ? 'bg-sky-500/20 border-sky-400/70 text-sky-200 hover:bg-sky-500/30'
-                              : 'bg-white/[0.02] border-white/[0.09] text-slate-500 hover:text-slate-300'
+                              ? 'bg-sky-500/20 border-sky-400/70 text-sky-100 font-bold'
+                              : 'bg-white/[0.02] border-white/[0.09] text-slate-500 hover:text-slate-200 hover:border-white/25'
                           )}
                         >
-                          {meta.short}
-                        </Button>
+                          <span
+                            className="size-1.5 shrink-0"
+                            style={{ backgroundColor: active ? meta.color : '#475569' }}
+                          />
+                          <span>{meta.short}</span>
+                        </button>
                       );
                     })}
+                    {JSON.stringify([...(draft.allowedObjectTypes || [])].sort()) !==
+                      JSON.stringify([...(r.allowedObjectTypes || [])].sort()) && (
+                      <button
+                        type="button"
+                        title="Undo archetype changes"
+                        onClick={() =>
+                          patchResDraft(r, { allowedObjectTypes: [...(r.allowedObjectTypes || [])] })
+                        }
+                        className="ml-auto h-5 px-1.5 spa-chamfer-sm bg-amber-500/18 hover:bg-amber-500/32 border border-amber-400/50 text-[9px] font-mono text-amber-200 inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <RotateCcw className="size-2.5" />
+                        <span>Undo</span>
+                      </button>
+                    )}
                   </div>
                 </div>
 

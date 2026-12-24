@@ -46,6 +46,7 @@ export interface CatalogDoctrine {
   brainLayer: PilotBrainLayer;
   minRankOrder: number;
   isEnsignDefault: boolean;
+  isDroneFallback?: boolean;
   aggression: number;
   caution: number;
   cohesionWeight: number;

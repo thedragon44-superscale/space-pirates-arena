@@ -400,7 +400,17 @@ func HydrateSquadBrain(members []*Unit, catalog *models.PilotCatalogSnapshot) {
 	for _, u := range living {
 		wasHydrated := u.Brain.Hydrated
 
-		baseDoc, _, _ := resolveLayerDoctrine(u, "base_loop", catalog)
+		var baseDoc models.CatalogDoctrine
+		usedDroneFallback := false
+		usedCustomBaseLoop := false
+		if u.Brain.PilotID == 0 {
+			baseDoc, usedDroneFallback = resolveDroneBaseLoopDoctrine(u, catalog)
+		} else {
+			var basePilotID int
+			var baseDegraded bool
+			baseDoc, basePilotID, baseDegraded = resolveLayerDoctrine(u, "base_loop", catalog)
+			usedCustomBaseLoop = basePilotID > 0 && !baseDegraded && !baseDoc.IsEnsignDefault
+		}
 
 		u.Brain.Hydrated = true
 		u.Brain.BaseLoopAggression = baseDoc.Aggression
@@ -409,24 +419,55 @@ func HydrateSquadBrain(members []*Unit, catalog *models.PilotCatalogSnapshot) {
 		u.Brain.BaseLoopDisengageHPPct = baseDoc.DisengageHPPct
 		u.Brain.BaseLoopRangeMult = baseDoc.EngagementRangeMult
 
+		effFormSpacing := formDoc.SpacingPx
+		effLeaderPlace := leaderPlace
+		effTargetPriority := targDoc.TargetPriority
+		effTactManeuver := tactDoc.TacticalManeuver
+		effFlankAngle := tactDoc.FlankAngleDeg
+		effMacroObjective := macroDoc.MacroObjective
+		if usedDroneFallback || usedCustomBaseLoop {
+			if formDegraded {
+				if baseDoc.SpacingPx > 0 {
+					effFormSpacing = baseDoc.SpacingPx
+				}
+				if baseDoc.FormationPlacement != "" {
+					effLeaderPlace = baseDoc.FormationPlacement
+				}
+			}
+			if targDegraded && baseDoc.TargetPriority != "" {
+				effTargetPriority = baseDoc.TargetPriority
+			}
+			if tactDegraded {
+				if baseDoc.TacticalManeuver != "" {
+					effTactManeuver = baseDoc.TacticalManeuver
+				}
+				if baseDoc.FlankAngleDeg > 0 {
+					effFlankAngle = baseDoc.FlankAngleDeg
+				}
+			}
+			if macroDegraded && baseDoc.MacroObjective != "" {
+				effMacroObjective = baseDoc.MacroObjective
+			}
+		}
+
 		u.Brain.FormationShape = formDoc.FormationShape
-		u.Brain.FormationSpacingPx = formDoc.SpacingPx
-		u.Brain.LeaderPlacementPref = leaderPlace
+		u.Brain.FormationSpacingPx = effFormSpacing
+		u.Brain.LeaderPlacementPref = effLeaderPlace
 		u.Brain.FormationSourcePilotID = formPilotID
 		u.Brain.FormationDegraded = formDegraded
 
-		u.Brain.TargetPriority = targDoc.TargetPriority
+		u.Brain.TargetPriority = effTargetPriority
 		u.Brain.TargetingSourcePilotID = targPilotID
 		u.Brain.TargetingDegraded = targDegraded
 
-		u.Brain.TacticalManeuver = tactDoc.TacticalManeuver
-		u.Brain.FlankAngleDeg = tactDoc.FlankAngleDeg
+		u.Brain.TacticalManeuver = effTactManeuver
+		u.Brain.FlankAngleDeg = effFlankAngle
 		u.Brain.TacticalDisengageHPPct = tactDoc.DisengageHPPct
 		u.Brain.TacticalRangeMult = tactDoc.EngagementRangeMult
 		u.Brain.TacticalSourcePilotID = tactPilotID
 		u.Brain.TacticalDegraded = tactDegraded
 
-		u.Brain.MacroObjective = macroDoc.MacroObjective
+		u.Brain.MacroObjective = effMacroObjective
 		u.Brain.MacroSourcePilotID = macroPilotID
 		u.Brain.MacroDegraded = macroDegraded
 
@@ -507,7 +548,7 @@ func HydrateSoloEnsignBrain(u *Unit, catalog *models.PilotCatalogSnapshot, auxHP
 	if u.ChassisBase.HullBase <= 0 && u.HullBase > 0 {
 		CaptureChassisBase(u)
 	}
-	baseDoc := catalog.EnsignDefaultsByLayer["base_loop"]
+	baseDoc, usedDroneFallback := resolveDroneBaseLoopDoctrine(u, catalog)
 	formDoc := catalog.EnsignDefaultsByLayer["formation"]
 	targDoc := catalog.EnsignDefaultsByLayer["targeting"]
 	tactDoc := catalog.EnsignDefaultsByLayer["tactical"]
@@ -536,6 +577,27 @@ func HydrateSoloEnsignBrain(u *Unit, catalog *models.PilotCatalogSnapshot, auxHP
 
 	u.Brain.MacroObjective = macroDoc.MacroObjective
 	u.Brain.MacroDegraded = true
+
+	if usedDroneFallback {
+		if baseDoc.SpacingPx > 0 {
+			u.Brain.FormationSpacingPx = baseDoc.SpacingPx
+		}
+		if baseDoc.FormationPlacement != "" {
+			u.Brain.LeaderPlacementPref = baseDoc.FormationPlacement
+		}
+		if baseDoc.TargetPriority != "" {
+			u.Brain.TargetPriority = baseDoc.TargetPriority
+		}
+		if baseDoc.TacticalManeuver != "" {
+			u.Brain.TacticalManeuver = baseDoc.TacticalManeuver
+		}
+		if baseDoc.FlankAngleDeg > 0 {
+			u.Brain.FlankAngleDeg = baseDoc.FlankAngleDeg
+		}
+		if baseDoc.MacroObjective != "" {
+			u.Brain.MacroObjective = baseDoc.MacroObjective
+		}
+	}
 
 	var auxMods []models.UnitStatModifier
 	if auxHPMult != 0 {
@@ -1394,6 +1456,27 @@ func clampAndSyncUnitVitals(u *Unit, isInitialSpawn bool) {
 			u.Hull.Starboard = math.Min(u.Hull.Starboard, newHullMax)
 		}
 	}
+}
+
+func resolveDroneBaseLoopDoctrine(u *Unit, catalog *models.PilotCatalogSnapshot) (models.CatalogDoctrine, bool) {
+	if u != nil && catalog != nil && u.Brain.PilotID == 0 && u.DefaultBaseLoopSlug != "" {
+		if catalog.DoctrinesBySlug != nil {
+			if doc, ok := catalog.DoctrinesBySlug[u.DefaultBaseLoopSlug]; ok && doc.IsEnabled && doc.BrainLayer == "base_loop" {
+				return doc, true
+			}
+		}
+		for _, doc := range catalog.DoctrinesByID {
+			if doc.Slug == u.DefaultBaseLoopSlug && doc.IsEnabled && doc.BrainLayer == "base_loop" {
+				return doc, true
+			}
+		}
+	}
+	if catalog != nil {
+		if defDoc, ok := catalog.EnsignDefaultsByLayer["base_loop"]; ok {
+			return defDoc, false
+		}
+	}
+	return models.CatalogDoctrine{BrainLayer: "base_loop"}, false
 }
 
 func resolveLayerDoctrine(owner *Unit, layer string, catalog *models.PilotCatalogSnapshot) (models.CatalogDoctrine, int, bool) {

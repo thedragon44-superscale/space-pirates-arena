@@ -46,6 +46,7 @@ func buildTestPilotCatalog() models.PilotCatalogSnapshot {
 	}
 	for _, d := range doctrines {
 		cat.DoctrinesByID[d.DoctrineID] = d
+		cat.DoctrinesBySlug[d.Slug] = d
 		if d.IsEnsignDefault {
 			cat.EnsignDefaultsByLayer[d.BrainLayer] = d
 		}
@@ -602,5 +603,536 @@ func TestComposableUnitStatModifiersPerksAndSkills(t *testing.T) {
 	if math.Abs(ens.ExtendedStats.ArmorMitigation-0.20) > 0.001 || ens.ExtendedStats.SensorResolutionTier != 1 || ens.ExtendedStats.RadarImmunityActive {
 		t.Fatalf("expected ExtendedStats aura stripped cleanly on Captain death (mit=%.2f tier=%d radar=%v)",
 			ens.ExtendedStats.ArmorMitigation, ens.ExtendedStats.SensorResolutionTier, ens.ExtendedStats.RadarImmunityActive)
+	}
+}
+
+func TestDroneFallbackBaseLoopHydration(t *testing.T) {
+	cat := buildTestPilotCatalog()
+
+	sniperDoc := models.CatalogDoctrine{
+		DoctrineID:          201,
+		Slug:                "drone_fallback_sniper",
+		DisplayName:         "Drone: Sniper Standoff",
+		BrainLayer:          "base_loop",
+		MinRankOrder:        1,
+		IsDroneFallback:     true,
+		Aggression:          0.60,
+		Caution:             0.70,
+		CohesionWeight:      0.65,
+		DisengageHPPct:      0.30,
+		EngagementRangeMult: 1.20,
+		SpacingPx:           88.0,
+		TargetPriority:      "highest_dps",
+		TacticalManeuver:    "kite_standoff",
+		MacroObjective:      "balanced_skirmish",
+		FormationShape:      "none",
+		FormationPlacement:  "rear",
+		IsEnabled:           true,
+	}
+	siegeDoc := models.CatalogDoctrine{
+		DoctrineID:          202,
+		Slug:                "drone_fallback_siege",
+		DisplayName:         "Drone: Citadel Siege",
+		BrainLayer:          "base_loop",
+		MinRankOrder:        1,
+		IsDroneFallback:     true,
+		Aggression:          0.75,
+		Caution:             0.30,
+		CohesionWeight:      0.70,
+		DisengageHPPct:      0.15,
+		EngagementRangeMult: 1.10,
+		SpacingPx:           72.0,
+		TargetPriority:      "enemy_base",
+		TacticalManeuver:    "hold_engage",
+		MacroObjective:      "base_siege",
+		FormationShape:      "none",
+		FormationPlacement:  "center",
+		IsEnabled:           true,
+	}
+	cat.DoctrinesByID[sniperDoc.DoctrineID] = sniperDoc
+	cat.DoctrinesByID[siegeDoc.DoctrineID] = siegeDoc
+	cat.DoctrinesBySlug[sniperDoc.Slug] = sniperDoc
+	cat.DoctrinesBySlug[siegeDoc.Slug] = siegeDoc
+
+	// 1. Solo unpiloted lancer_corvette hydrates its class-locked drone fallback
+	soloSniper := makeTestShip(1, "lancer_corvette", false, 0)
+	soloSniper.DefaultBaseLoopSlug = "drone_fallback_sniper"
+	HydrateSoloEnsignBrain(soloSniper, &cat, 0.25)
+	if math.Abs(soloSniper.Brain.BaseLoopRangeMult-1.20) > 0.001 || math.Abs(soloSniper.Brain.BaseLoopCaution-0.70) > 0.001 {
+		t.Fatalf("expected solo sniper base_loop (rangeMult=1.20, caution=0.70), got (%.2f, %.2f)",
+			soloSniper.Brain.BaseLoopRangeMult, soloSniper.Brain.BaseLoopCaution)
+	}
+	if soloSniper.Brain.TargetPriority != "highest_dps" || soloSniper.Brain.TacticalManeuver != "kite_standoff" || !soloSniper.Brain.TacticalDegraded {
+		t.Fatalf("expected solo sniper degraded fallback priority/maneuver, got %q/%q (degraded=%v)",
+			soloSniper.Brain.TargetPriority, soloSniper.Brain.TacticalManeuver, soloSniper.Brain.TacticalDegraded)
+	}
+	// Verify AuxHPMult preserved (HullBase 200 * 1.25 = 250)
+	if math.Abs(soloSniper.HullBase-250.0) > 0.01 {
+		t.Fatalf("expected AuxHPMult +25%% HullBase=250.0, got %.2f", soloSniper.HullBase)
+	}
+
+	// 2. Unpiloted torpedo_bomber in a piloted squad receives its class-locked base_loop
+	//    while still inheriting living officers' formation/targeting/tactical/macro layers
+	lt := makeTestShip(2, "viper_interceptor", false, 102)
+	cmdr := makeTestShip(3, "lancer_corvette", false, 103)
+	capt := makeTestShip(4, "assault_gunship", false, 104)
+	adm := makeTestShip(5, "battalion_command_ship", true, 105)
+	droneBomber := makeTestShip(6, "torpedo_bomber", false, 0)
+	droneBomber.DefaultBaseLoopSlug = "drone_fallback_siege"
+
+	HydrateSquadBrain([]*Unit{lt, cmdr, capt, adm, droneBomber}, &cat)
+
+	if math.Abs(droneBomber.Brain.BaseLoopRangeMult-1.10) > 0.001 || math.Abs(droneBomber.Brain.BaseLoopAggression-0.75) > 0.001 {
+		t.Fatalf("expected mixed-squad drone base_loop from drone_fallback_siege, got rangeMult=%.2f aggr=%.2f",
+			droneBomber.Brain.BaseLoopRangeMult, droneBomber.Brain.BaseLoopAggression)
+	}
+	if droneBomber.Brain.FormationShape != "phalanx" || droneBomber.Brain.FormationDegraded {
+		t.Fatalf("expected mixed-squad drone to inherit Lieutenant formation 'phalanx', got %q (degraded=%v)",
+			droneBomber.Brain.FormationShape, droneBomber.Brain.FormationDegraded)
+	}
+	if droneBomber.Brain.TargetPriority != "harvesters" || droneBomber.Brain.TargetingDegraded {
+		t.Fatalf("expected mixed-squad drone to inherit Commander targeting 'harvesters', got %q (degraded=%v)",
+			droneBomber.Brain.TargetPriority, droneBomber.Brain.TargetingDegraded)
+	}
+	if droneBomber.Brain.TacticalManeuver != "pincer_flank" || droneBomber.Brain.TacticalDegraded {
+		t.Fatalf("expected mixed-squad drone to inherit Captain tactical 'pincer_flank', got %q (degraded=%v)",
+			droneBomber.Brain.TacticalManeuver, droneBomber.Brain.TacticalDegraded)
+	}
+	if droneBomber.Brain.MacroObjective != "flagship_spearhead" || droneBomber.Brain.MacroDegraded {
+		t.Fatalf("expected mixed-squad drone to inherit Admiral macro 'flagship_spearhead', got %q (degraded=%v)",
+			droneBomber.Brain.MacroObjective, droneBomber.Brain.MacroDegraded)
+	}
+
+	// 3. Unpiloted unit without DefaultBaseLoopSlug falls back to ensign_default_base_loop
+	unsetDrone := makeTestShip(7, "ion_interceptor", false, 0)
+	HydrateSoloEnsignBrain(unsetDrone, &cat, 0)
+	if math.Abs(unsetDrone.Brain.BaseLoopAggression-0.55) > 0.001 || unsetDrone.Brain.TargetPriority != "nearest_threat" {
+		t.Fatalf("expected unset drone to fall back to ensign_default_base_loop, got aggr=%.2f target=%q",
+			unsetDrone.Brain.BaseLoopAggression, unsetDrone.Brain.TargetPriority)
+	}
+}
+
+func TestDroneFallback60HzBehaviors(t *testing.T) {
+	cat := buildTestPilotCatalog()
+	bulwarkDoc := models.CatalogDoctrine{
+		DoctrineID: 210, Slug: "drone_fallback_bulwark", BrainLayer: "base_loop", MinRankOrder: 1,
+		IsDroneFallback: true, Aggression: 0.40, Caution: 0.50, CohesionWeight: 0.85,
+		DisengageHPPct: 0.15, EngagementRangeMult: 0.85, SpacingPx: 62.0,
+		TargetPriority: "nearest_threat", TacticalManeuver: "screen_intercept",
+		MacroObjective: "home_defense", FormationShape: "none", FormationPlacement: "vanguard", IsEnabled: true,
+	}
+	sniperDoc := models.CatalogDoctrine{
+		DoctrineID: 211, Slug: "drone_fallback_sniper", BrainLayer: "base_loop", MinRankOrder: 1,
+		IsDroneFallback: true, Aggression: 0.60, Caution: 0.70, CohesionWeight: 0.65,
+		DisengageHPPct: 0.30, EngagementRangeMult: 1.20, SpacingPx: 88.0,
+		TargetPriority: "highest_dps", TacticalManeuver: "kite_standoff",
+		MacroObjective: "balanced_skirmish", FormationShape: "none", FormationPlacement: "rear", IsEnabled: true,
+	}
+	siegeDoc := models.CatalogDoctrine{
+		DoctrineID: 212, Slug: "drone_fallback_siege", BrainLayer: "base_loop", MinRankOrder: 1,
+		IsDroneFallback: true, Aggression: 0.75, Caution: 0.30, CohesionWeight: 0.70,
+		DisengageHPPct: 0.15, EngagementRangeMult: 1.10, SpacingPx: 72.0,
+		TargetPriority: "enemy_base", TacticalManeuver: "hold_engage",
+		MacroObjective: "base_siege", FormationShape: "none", FormationPlacement: "center", IsEnabled: true,
+	}
+	for _, d := range []models.CatalogDoctrine{bulwarkDoc, sniperDoc, siegeDoc} {
+		cat.DoctrinesByID[d.DoctrineID] = d
+		cat.DoctrinesBySlug[d.Slug] = d
+	}
+
+	tuning := models.DefaultSPATuningConfig()
+	world := NewWorldState(2000, 2000, 0, nil)
+	var seats [MaxSeats]Seat
+
+	// 1. Unpiloted aegis_wall holds a forward screen vector instead of strafe-orbiting
+	myAnchor := makeTestShip(1, "corner_base", false, 0)
+	myAnchor.IsBase = true
+	myAnchor.Pos = Vec2{X: 300, Y: 500}
+	wall := makeTestShip(2, "aegis_wall", false, 0)
+	wall.CanFire = false
+	wall.SquadID = 0
+	wall.Pos = Vec2{X: 320, Y: 500}
+	wall.DefaultBaseLoopSlug = "drone_fallback_bulwark"
+	HydrateSoloEnsignBrain(wall, &cat, 0)
+
+	enemyThreat := makeTestShip(3, "ion_interceptor", false, 0)
+	enemyThreat.SeatIndex = 1
+	enemyThreat.CanFire = true
+	enemyThreat.Pos = Vec2{X: 900, Y: 500}
+
+	var bases [MaxSeats]*Unit
+	bases[0] = myAnchor
+	var unitsBySeat [MaxSeats][]*Unit
+	unitsBySeat[0] = []*Unit{myAnchor, wall}
+	unitsBySeat[1] = []*Unit{enemyThreat}
+	allUnits := map[string]*Unit{myAnchor.ID: myAnchor, wall.ID: wall, enemyThreat.ID: enemyThreat}
+
+	stepCombatUnitAIWithSquad(wall, nil, nil, 0, nil, bases, myAnchor.Pos, allUnits, &unitsBySeat, &seats, world, tuning, 10, nil)
+	if wall.AIState != "SCREEN" {
+		t.Fatalf("expected unpiloted aegis_wall AIState='SCREEN', got %q", wall.AIState)
+	}
+	if wall.Vel.X <= 0 {
+		t.Fatalf("expected aegis_wall to advance toward forward screen point (+X toward threat), got vel=(%.2f, %.2f)", wall.Vel.X, wall.Vel.Y)
+	}
+
+	// 2. Unpiloted lancer_corvette kites at standoff (~70% of optimal_range) instead of waiting until 48%
+	sniper := makeTestShip(4, "lancer_corvette", false, 0)
+	sniper.CanFire = true
+	sniper.ProjectileRange = 500
+	sniper.OptimalRange = 350
+	sniper.ProjectileSpeed = 24
+	sniper.Pos = Vec2{X: 500, Y: 500}
+	sniper.DefaultBaseLoopSlug = "drone_fallback_sniper"
+	CaptureChassisBase(sniper)
+	HydrateSoloEnsignBrain(sniper, &cat, 0)
+	// Effective optRange = min(500, 350*1.20) = 420; dynamic kiteFrac = 0.75 -> peels when dist < 315.
+	// Place enemy at dist=260 (~62% of effective optRange, well above legacy 48% = 201.6).
+	closeEnemy := makeTestShip(5, "ion_interceptor", false, 0)
+	closeEnemy.SeatIndex = 1
+	closeEnemy.CanFire = true
+	closeEnemy.Pos = Vec2{X: 760, Y: 500}
+	engageTargetWithLOS(sniper, closeEnemy, 260, sniper.Speed, world)
+	if sniper.AIState != "KITE" {
+		t.Fatalf("expected unpiloted lancer_corvette to KITE at standoff dist=260, got AIState=%q", sniper.AIState)
+	}
+
+	// 3. Unpiloted torpedo_bomber prioritizes enemy Command Base over closer interceptor
+	bomber := makeTestShip(6, "torpedo_bomber", false, 0)
+	bomber.CanFire = true
+	bomber.Pos = Vec2{X: 400, Y: 500}
+	bomber.DefaultBaseLoopSlug = "drone_fallback_siege"
+	HydrateSoloEnsignBrain(bomber, &cat, 0)
+
+	enemyBase := makeTestShip(7, "corner_base", false, 0)
+	enemyBase.SeatIndex = 1
+	enemyBase.IsBase = true
+	enemyBase.Pos = Vec2{X: 1400, Y: 500}
+	enemyInterceptor := makeTestShip(8, "ion_interceptor", false, 0)
+	enemyInterceptor.SeatIndex = 1
+	enemyInterceptor.CanFire = true
+	enemyInterceptor.Pos = Vec2{X: 520, Y: 500}
+
+	bases[1] = enemyBase
+	unitsBySeat[1] = []*Unit{enemyBase, enemyInterceptor}
+	chosen := selectHostileTargetWithCtx(bomber, projectBrainToDoctrineKey(bomber), "", bases, &unitsBySeat, &seats, world, nil)
+	if chosen == nil || chosen.ID != enemyBase.ID {
+		t.Fatalf("expected unpiloted torpedo_bomber to target enemy base %q, got %v", enemyBase.ID, chosen)
+	}
+
+	// 4. Utility-loop protection: harvester & repair ship stay locked under Admiral macro
+	adm := makeTestShip(9, "battalion_command_ship", true, 105)
+	harv := makeTestShip(10, "mining_barge", false, 0)
+	harv.IsHarvester = true
+	repair := makeTestShip(11, "aegis_repair", false, 0)
+	repair.HealRatePerSec = 18
+	CaptureChassisBase(repair)
+	HydrateSquadBrain([]*Unit{adm, harv, repair}, &cat)
+	if harv.Doctrine != "harvesting_loop" {
+		t.Fatalf("expected harvester locked to 'harvesting_loop', got %q", harv.Doctrine)
+	}
+	if repair.Doctrine != "healing_loop" {
+		t.Fatalf("expected repair ship locked to 'healing_loop', got %q", repair.Doctrine)
+	}
+}
+
+func TestOfficerDoctrineExpansion60HzBehaviors(t *testing.T) {
+	cat := buildTestPilotCatalog()
+
+	// Seed representative doctrines from Migration 040
+	addDoc := func(d models.CatalogDoctrine) {
+		cat.DoctrinesByID[d.DoctrineID] = d
+		cat.DoctrinesBySlug[d.Slug] = d
+	}
+	addDoc(models.CatalogDoctrine{
+		DoctrineID: 301, Slug: "ensign_harvester_escort_loop", BrainLayer: "base_loop", MinRankOrder: 1,
+		Aggression: 0.60, Caution: 0.55, CohesionWeight: 0.70, DisengageHPPct: 0.25, EngagementRangeMult: 1.00,
+		SpacingPx: 74, TargetPriority: "ally_harvester_escort", TacticalManeuver: "screen_intercept",
+		MacroObjective: "escort_convoy", FormationShape: "none", FormationPlacement: "vanguard", IsEnabled: true,
+	})
+	addDoc(models.CatalogDoctrine{
+		DoctrineID: 302, Slug: "ensign_flagship_escort_loop", BrainLayer: "base_loop", MinRankOrder: 1,
+		Aggression: 0.60, Caution: 0.50, CohesionWeight: 0.75, DisengageHPPct: 0.20, EngagementRangeMult: 1.00,
+		SpacingPx: 72, TargetPriority: "ally_base_defense", TacticalManeuver: "screen_intercept",
+		MacroObjective: "escort_convoy", FormationShape: "none", FormationPlacement: "anchor", IsEnabled: true,
+	})
+	addDoc(models.CatalogDoctrine{
+		DoctrineID: 303, Slug: "ensign_base_defense_loop", BrainLayer: "base_loop", MinRankOrder: 1,
+		Aggression: 0.55, Caution: 0.50, CohesionWeight: 0.75, DisengageHPPct: 0.15, EngagementRangeMult: 1.05,
+		SpacingPx: 72, TargetPriority: "ally_base_defense", TacticalManeuver: "hold_engage",
+		MacroObjective: "home_defense", FormationShape: "none", FormationPlacement: "anchor", IsEnabled: true,
+	})
+	addDoc(models.CatalogDoctrine{
+		DoctrineID: 304, Slug: "ensign_skirmisher_loop", BrainLayer: "base_loop", MinRankOrder: 1,
+		Aggression: 0.70, Caution: 0.45, CohesionWeight: 0.45, DisengageHPPct: 0.35, EngagementRangeMult: 1.05,
+		FlankAngleDeg: 30, SpacingPx: 92, TargetPriority: "nearest_threat", TacticalManeuver: "flank_right",
+		MacroObjective: "balanced_skirmish", FormationShape: "none", FormationPlacement: "flank_right", IsEnabled: true,
+	})
+	addDoc(models.CatalogDoctrine{
+		DoctrineID: 310, Slug: "lt_formation_column", BrainLayer: "formation", MinRankOrder: 2,
+		SpacingPx: 58, FormationShape: "column", FormationPlacement: "vanguard",
+		TargetPriority: "nearest_threat", TacticalManeuver: "hold_engage", MacroObjective: "flagship_spearhead", IsEnabled: true,
+	})
+	addDoc(models.CatalogDoctrine{
+		DoctrineID: 311, Slug: "lt_formation_skirmish_spread", BrainLayer: "formation", MinRankOrder: 2,
+		SpacingPx: 110, FormationShape: "skirmish_spread", FormationPlacement: "center",
+		TargetPriority: "nearest_threat", TacticalManeuver: "kite_standoff", MacroObjective: "balanced_skirmish", IsEnabled: true,
+	})
+	addDoc(models.CatalogDoctrine{
+		DoctrineID: 312, Slug: "lt_formation_diamond", BrainLayer: "formation", MinRankOrder: 2,
+		SpacingPx: 72, FormationShape: "diamond", FormationPlacement: "anchor",
+		TargetPriority: "ally_harvester_escort", TacticalManeuver: "screen_intercept", MacroObjective: "escort_convoy", IsEnabled: true,
+	})
+	addDoc(models.CatalogDoctrine{
+		DoctrineID: 320, Slug: "cdr_target_highest_dps", BrainLayer: "targeting", MinRankOrder: 3,
+		TargetPriority: "highest_dps", TacticalManeuver: "hold_engage", MacroObjective: "balanced_skirmish",
+		FormationShape: "none", FormationPlacement: "center", IsEnabled: true,
+	})
+	addDoc(models.CatalogDoctrine{
+		DoctrineID: 321, Slug: "cdr_target_focus_leader", BrainLayer: "targeting", MinRankOrder: 3,
+		TargetPriority: "focus_leader_target", TacticalManeuver: "hold_engage", MacroObjective: "flagship_spearhead",
+		FormationShape: "none", FormationPlacement: "center", IsEnabled: true,
+	})
+	addDoc(models.CatalogDoctrine{
+		DoctrineID: 330, Slug: "capt_tactical_flank_left", BrainLayer: "tactical", MinRankOrder: 4,
+		FlankAngleDeg: 55, TacticalManeuver: "flank_left", TargetPriority: "nearest_threat",
+		MacroObjective: "balanced_skirmish", FormationShape: "none", FormationPlacement: "flank_left", IsEnabled: true,
+	})
+	addDoc(models.CatalogDoctrine{
+		DoctrineID: 331, Slug: "capt_tactical_flank_right", BrainLayer: "tactical", MinRankOrder: 4,
+		FlankAngleDeg: 55, TacticalManeuver: "flank_right", TargetPriority: "nearest_threat",
+		MacroObjective: "balanced_skirmish", FormationShape: "none", FormationPlacement: "flank_right", IsEnabled: true,
+	})
+
+	// Register test pilots for Rank-1 custom loops & higher officers
+	cat.PilotsByID[201] = models.PilotProfile{PilotID: 201, Slug: "p_ens_harv_escort", RankSlug: "ensign", DoctrineIDs: []int{301}, IsEnabled: true}
+	cat.PilotsByID[202] = models.PilotProfile{PilotID: 202, Slug: "p_ens_flag_escort", RankSlug: "ensign", DoctrineIDs: []int{302}, IsEnabled: true}
+	cat.PilotsByID[203] = models.PilotProfile{PilotID: 203, Slug: "p_ens_base_def", RankSlug: "ensign", DoctrineIDs: []int{303}, IsEnabled: true}
+	cat.PilotsByID[204] = models.PilotProfile{PilotID: 204, Slug: "p_ens_skirm", RankSlug: "ensign", DoctrineIDs: []int{304}, IsEnabled: true}
+	cat.PilotsByID[220] = models.PilotProfile{PilotID: 220, Slug: "p_cdr_dps", RankSlug: "commander", DoctrineIDs: []int{320}, IsEnabled: true}
+	cat.PilotsByID[221] = models.PilotProfile{PilotID: 221, Slug: "p_cdr_focus", RankSlug: "commander", DoctrineIDs: []int{321}, IsEnabled: true}
+	cat.PilotsByID[230] = models.PilotProfile{PilotID: 230, Slug: "p_capt_left", RankSlug: "captain", DoctrineIDs: []int{330}, IsEnabled: true}
+	cat.PilotsByID[231] = models.PilotProfile{PilotID: 231, Slug: "p_capt_right", RankSlug: "captain", DoctrineIDs: []int{331}, IsEnabled: true}
+
+	// Verify ClonePilotCatalogSnapshot preserves DoctrinesBySlug
+	cloned := models.ClonePilotCatalogSnapshot(cat)
+	if _, ok := cloned.DoctrinesBySlug["ensign_flagship_escort_loop"]; !ok {
+		t.Fatalf("expected ClonePilotCatalogSnapshot to preserve DoctrinesBySlug")
+	}
+
+	world := NewWorldState(2400, 2400, 0, nil)
+	tuning := models.DefaultSPATuningConfig()
+	var seats [MaxSeats]Seat
+
+	// 1. Piloted Rank-1 base_loop doctrines propagate into degraded layers & lock to distinct anchors
+	myStationaryBase := makeTestShip(1, "corner_base", false, 0)
+	myStationaryBase.IsBase = true
+	myStationaryBase.Pos = Vec2{X: 250, Y: 250}
+
+	myFlagship := makeTestShip(2, "flagship", false, 0)
+	myFlagship.IsBase = true
+	myFlagship.Pos = Vec2{X: 1100, Y: 1100}
+
+	myHarv := makeTestShip(3, "mining_barge", false, 0)
+	myHarv.IsHarvester = true
+	myHarv.Pos = Vec2{X: 900, Y: 400}
+
+	ensHarvEscort := makeTestShip(4, "command_escort", true, 201)
+	ensHarvEscort.CanFire = true
+	ensHarvEscort.SquadID = 11
+	ensHarvEscort.Pos = Vec2{X: 600, Y: 400}
+	CaptureChassisBase(ensHarvEscort)
+	HydrateSquadBrain([]*Unit{ensHarvEscort}, &cat)
+	if ensHarvEscort.Brain.TargetPriority != "ally_harvester_escort" || ensHarvEscort.Doctrine != "harvester_escort" {
+		t.Fatalf("expected ensign_harvester_escort_loop hydrated as harvester_escort, got tp=%q doc=%q",
+			ensHarvEscort.Brain.TargetPriority, ensHarvEscort.Doctrine)
+	}
+
+	ensFlagEscort := makeTestShip(5, "command_escort", true, 202)
+	ensFlagEscort.CanFire = true
+	ensFlagEscort.SquadID = 12
+	ensFlagEscort.Pos = Vec2{X: 650, Y: 650}
+	CaptureChassisBase(ensFlagEscort)
+	HydrateSquadBrain([]*Unit{ensFlagEscort}, &cat)
+	if !isBrainFlagshipEscort(ensFlagEscort) {
+		t.Fatalf("expected ensign_flagship_escort_loop to satisfy isBrainFlagshipEscort")
+	}
+
+	ensBaseDef := makeTestShip(6, "command_escort", true, 203)
+	ensBaseDef.CanFire = true
+	ensBaseDef.SquadID = 13
+	ensBaseDef.Pos = Vec2{X: 700, Y: 700}
+	CaptureChassisBase(ensBaseDef)
+	HydrateSquadBrain([]*Unit{ensBaseDef}, &cat)
+	if isBrainFlagshipEscort(ensBaseDef) || !isBrainHomeDefense(ensBaseDef) {
+		t.Fatalf("expected ensign_base_defense_loop to satisfy home defense (not flagship escort)")
+	}
+
+	// Distant enemy outside all peel radii ensures escorts tether to their respective anchors
+	farEnemy := makeTestShip(7, "ion_interceptor", false, 0)
+	farEnemy.SeatIndex = 1
+	farEnemy.CanFire = true
+	farEnemy.Pos = Vec2{X: 2200, Y: 2200}
+
+	var bases [MaxSeats]*Unit
+	bases[0] = myFlagship // PrimaryAnchor is Flagship while alive
+	var unitsBySeat [MaxSeats][]*Unit
+	unitsBySeat[0] = []*Unit{myStationaryBase, myFlagship, myHarv, ensHarvEscort, ensFlagEscort, ensBaseDef}
+	unitsBySeat[1] = []*Unit{farEnemy}
+	allUnits := map[string]*Unit{
+		myStationaryBase.ID: myStationaryBase,
+		myFlagship.ID:       myFlagship,
+		myHarv.ID:           myHarv,
+		ensHarvEscort.ID:    ensHarvEscort,
+		ensFlagEscort.ID:    ensFlagEscort,
+		ensBaseDef.ID:       ensBaseDef,
+		farEnemy.ID:         farEnemy,
+	}
+
+	stepCombatUnitAIWithSquad(ensHarvEscort, nil, nil, 0, nil, bases, myStationaryBase.Pos, allUnits, &unitsBySeat, &seats, world, tuning, 10, nil)
+	stepCombatUnitAIWithSquad(ensFlagEscort, nil, nil, 0, nil, bases, myStationaryBase.Pos, allUnits, &unitsBySeat, &seats, world, tuning, 10, nil)
+	stepCombatUnitAIWithSquad(ensBaseDef, nil, nil, 0, nil, bases, myStationaryBase.Pos, allUnits, &unitsBySeat, &seats, world, tuning, 10, nil)
+
+	if ensHarvEscort.AIState != "ESCORT" || ensHarvEscort.Vel.X <= 0 {
+		t.Fatalf("expected ensign_harvester_escort_loop to tether toward harvester (+X), got state=%q vel=(%.2f,%.2f)",
+			ensHarvEscort.AIState, ensHarvEscort.Vel.X, ensHarvEscort.Vel.Y)
+	}
+	if ensFlagEscort.AIState != "ESCORT" || ensFlagEscort.Vel.X <= 0 || ensFlagEscort.Vel.Y <= 0 {
+		t.Fatalf("expected ensign_flagship_escort_loop to tether toward Flagship (+X,+Y), got state=%q vel=(%.2f,%.2f)",
+			ensFlagEscort.AIState, ensFlagEscort.Vel.X, ensFlagEscort.Vel.Y)
+	}
+	if ensBaseDef.AIState != "ESCORT" || ensBaseDef.Vel.X >= 0 || ensBaseDef.Vel.Y >= 0 {
+		t.Fatalf("expected ensign_base_defense_loop to tether toward stationary base (-X,-Y), got state=%q vel=(%.2f,%.2f)",
+			ensBaseDef.AIState, ensBaseDef.Vel.X, ensBaseDef.Vel.Y)
+	}
+
+	// 2. Formations: column, diamond, and skirmish_spread produce distinct geometries
+	formLead := makeTestShip(10, "assault_gunship", true, 101)
+	formLead.Pos = Vec2{X: 1000, Y: 1000}
+	formLead.Angle = 0
+	formLead.FormationHeading = 0
+	formLead.HasFormHeading = true
+	formLead.Brain.Hydrated = true
+	formLead.Brain.LeaderPlacementPref = "vanguard"
+	formLead.Brain.FormationSpacingPx = 110
+	wing1 := makeTestShip(11, "ion_interceptor", false, 0)
+	wing2 := makeTestShip(12, "ion_interceptor", false, 0)
+
+	col1 := computeFormationSlot(formLead, wing1, "column", 1)
+	col2 := computeFormationSlot(formLead, wing2, "column", 2)
+	if col1.Y != formLead.Pos.Y || col2.Y != formLead.Pos.Y || col2.X >= col1.X {
+		t.Fatalf("expected column formation single-file behind leader, got slot1=%v slot2=%v", col1, col2)
+	}
+
+	dia1 := computeFormationSlot(formLead, wing1, "diamond", 1)
+	dia3 := computeFormationSlot(formLead, wing1, "diamond", 3)
+	dia4 := computeFormationSlot(formLead, wing1, "diamond", 4)
+	if dia3.X <= formLead.Pos.X || dia4.X >= formLead.Pos.X || dia1.Y <= formLead.Pos.Y {
+		t.Fatalf("expected diamond 4-point geometry, got s1=%v s3=%v s4=%v", dia1, dia3, dia4)
+	}
+
+	spread1 := computeFormationSlot(formLead, wing1, "skirmish_spread", 1)
+	spread2 := computeFormationSlot(formLead, wing2, "skirmish_spread", 2)
+	none1 := computeFormationSlot(formLead, wing1, "none", 1)
+	if spread1.X == spread2.X || spread1 == none1 {
+		t.Fatalf("expected skirmish_spread staggered and distinct from none, got spread1=%v spread2=%v none1=%v", spread1, spread2, none1)
+	}
+
+	// 3. Targeting: highest_dps, focus_leader_target (with lowest_hp fallback), and ally_base_defense attacker lock
+	dpsShooter := makeTestShip(20, "lancer_corvette", true, 220)
+	dpsShooter.CanFire = true
+	dpsShooter.Pos = Vec2{X: 500, Y: 500}
+	CaptureChassisBase(dpsShooter)
+	HydrateSquadBrain([]*Unit{dpsShooter}, &cat)
+
+	lowDps := makeTestShip(21, "ion_interceptor", false, 0)
+	lowDps.SeatIndex = 1
+	lowDps.CanFire = true
+	lowDps.DamagePerShot = 8
+	lowDps.MaxCooldown = 30
+	lowDps.Pos = Vec2{X: 720, Y: 500}
+
+	highDps := makeTestShip(22, "assault_gunship", false, 0)
+	highDps.SeatIndex = 1
+	highDps.CanFire = true
+	highDps.DamagePerShot = 45
+	highDps.MaxCooldown = 12
+	highDps.Pos = Vec2{X: 760, Y: 500}
+
+	unitsBySeat[1] = []*Unit{lowDps, highDps}
+	if pick := selectHostileTargetWithCtx(dpsShooter, projectBrainToDoctrineKey(dpsShooter), "", bases, &unitsBySeat, &seats, world, nil); pick == nil || pick.ID != highDps.ID {
+		t.Fatalf("expected highest_dps to pick highDps %q, got %v", highDps.ID, pick)
+	}
+
+	focusCdr := makeTestShip(23, "assault_gunship", true, 221)
+	focusCdr.CanFire = true
+	focusCdr.Pos = Vec2{X: 500, Y: 500}
+	CaptureChassisBase(focusCdr)
+	HydrateSquadBrain([]*Unit{focusCdr}, &cat)
+
+	// With leader target set, focus_leader_target locks onto leader's CachedTargetID
+	if pick := selectHostileTargetWithCtx(focusCdr, projectBrainToDoctrineKey(focusCdr), lowDps.ID, bases, &unitsBySeat, &seats, world, nil); pick == nil || pick.ID != lowDps.ID {
+		t.Fatalf("expected focus_leader_target to lock leader target %q, got %v", lowDps.ID, pick)
+	}
+
+	// Without leader target, focus_leader_target falls back to lowest_hp
+	highDps.Hull = NewUniformVitals(highDps.HullBase * 0.20)
+	highDps.Shields = NewUniformVitals(0)
+	if pick := selectHostileTargetWithCtx(focusCdr, projectBrainToDoctrineKey(focusCdr), "", bases, &unitsBySeat, &seats, world, nil); pick == nil || pick.ID != highDps.ID {
+		t.Fatalf("expected focus_leader_target without leader target to fall back to lowest_hp %q, got %v", highDps.ID, pick)
+	}
+
+	// ally_base_defense prioritizes hostile actively damaging the anchor
+	myStationaryBase.LastAttackerID = lowDps.ID
+	lowDps.Pos = Vec2{X: 560, Y: 250}
+	highDps.Pos = Vec2{X: 520, Y: 250}
+	if pick := selectHostileTargetWithCtx(ensBaseDef, projectBrainToDoctrineKey(ensBaseDef), "", bases, &unitsBySeat, &seats, world, nil); pick == nil || pick.ID != lowDps.ID {
+		t.Fatalf("expected ally_base_defense to prioritize active base attacker %q, got %v", lowDps.ID, pick)
+	}
+
+	// 4. Tactical Maneuvers: flank_left vs flank_right produce opposite lateral approach & orbit vectors
+	leftShip := makeTestShip(30, "ion_interceptor", true, 230)
+	leftShip.CanFire = true
+	leftShip.Pos = Vec2{X: 500, Y: 500}
+	leftShip.ProjectileRange = 300
+	leftShip.OptimalRange = 200
+	CaptureChassisBase(leftShip)
+	HydrateSquadBrain([]*Unit{leftShip}, &cat)
+
+	rightShip := makeTestShip(31, "ion_interceptor", true, 231)
+	rightShip.CanFire = true
+	rightShip.Pos = Vec2{X: 500, Y: 500}
+	rightShip.ProjectileRange = 300
+	rightShip.OptimalRange = 200
+	CaptureChassisBase(rightShip)
+	HydrateSquadBrain([]*Unit{rightShip}, &cat)
+
+	skirmEnsign := makeTestShip(32, "ion_interceptor", true, 204)
+	skirmEnsign.CanFire = true
+	skirmEnsign.Pos = Vec2{X: 500, Y: 500}
+	skirmEnsign.ProjectileRange = 300
+	skirmEnsign.OptimalRange = 200
+	CaptureChassisBase(skirmEnsign)
+	HydrateSquadBrain([]*Unit{skirmEnsign}, &cat)
+	if skirmEnsign.Brain.TacticalManeuver != "flank_right" || skirmEnsign.Brain.FlankAngleDeg != 30 {
+		t.Fatalf("expected ensign_skirmisher_loop to inherit flank_right/30deg, got %q/%.1f",
+			skirmEnsign.Brain.TacticalManeuver, skirmEnsign.Brain.FlankAngleDeg)
+	}
+
+	flankTarget := makeTestShip(33, "assault_gunship", false, 0)
+	flankTarget.SeatIndex = 1
+	flankTarget.Pos = Vec2{X: 900, Y: 500}
+
+	engageTargetWithLOS(leftShip, flankTarget, 400, leftShip.Speed, world)
+	engageTargetWithLOS(rightShip, flankTarget, 400, rightShip.Speed, world)
+	engageTargetWithLOS(skirmEnsign, flankTarget, 400, skirmEnsign.Speed, world)
+
+	if leftShip.Vel.Y >= 0 {
+		t.Fatalf("expected flank_left approach toward +X target to deflect -Y (port), got vel=(%.2f,%.2f)", leftShip.Vel.X, leftShip.Vel.Y)
+	}
+	if rightShip.Vel.Y <= 0 {
+		t.Fatalf("expected flank_right approach toward +X target to deflect +Y (starboard), got vel=(%.2f,%.2f)", rightShip.Vel.X, rightShip.Vel.Y)
+	}
+	if skirmEnsign.Vel.Y <= 0 {
+		t.Fatalf("expected ensign_skirmisher_loop (flank_right 30deg) to deflect +Y, got vel=(%.2f,%.2f)", skirmEnsign.Vel.X, skirmEnsign.Vel.Y)
 	}
 }

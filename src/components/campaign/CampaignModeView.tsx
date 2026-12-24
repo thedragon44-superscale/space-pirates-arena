@@ -1170,7 +1170,7 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
     <TooltipProvider delay={150}>
       <div className="relative h-full w-full bg-transparent text-[var(--spa-text-primary)] flex flex-col overflow-hidden select-none">
         <MenuSpaceBackdrop accentTint="cyan" />
-        <CockpitCanopyOverlay accent="amber" />
+        <CockpitCanopyOverlay accent="amber" className="top-10" />
 
         {/* Translucent Combat Flash plasma wash over starfield */}
         <div

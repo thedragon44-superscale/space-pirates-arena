@@ -334,10 +334,10 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
     'h-8 rounded-none px-2.5 bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] focus-visible:border-[var(--spa-cyan)] text-xs text-[var(--spa-text-primary)]';
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-      {/* Left: Cutscene List */}
-      <div className="lg:col-span-3 bg-[var(--spa-surface-bulkhead)] border border-[var(--spa-border-dim)] rounded-none p-4 flex flex-col gap-3">
-        <div className="flex items-center justify-between border-b border-[var(--spa-border-dim)] pb-2">
+    <div className="flex-1 min-h-0 overflow-hidden grid grid-cols-1 lg:grid-cols-12 gap-4">
+      {/* Left: Cutscene List (Independent Scroll) */}
+      <div className="lg:col-span-3 min-h-0 bg-[var(--spa-surface-bulkhead)] border border-[var(--spa-border-dim)] spa-chamfer-sm p-4 flex flex-col gap-3 overflow-hidden">
+        <div className="shrink-0 flex items-center justify-between border-b border-[var(--spa-border-dim)] pb-2">
           <h3 className="font-display text-sm font-bold uppercase tracking-wider text-amber-300">
             Cutscenes ({snapshot.cutscenes.length})
           </h3>
@@ -353,7 +353,7 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
           </Button>
         </div>
 
-        <ScrollArea className="max-h-[560px] pr-1">
+        <ScrollArea className="flex-1 min-h-0 pr-1">
           <div className="flex flex-col gap-1.5">
             {snapshot.cutscenes.map((cs) => (
               <button
@@ -383,8 +383,8 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
         </ScrollArea>
       </div>
 
-      {/* Right: Sequencer Editor */}
-      <div className="lg:col-span-9 flex flex-col gap-4">
+      {/* Right: Sequencer Editor (Independent Scroll) */}
+      <div className="lg:col-span-9 min-h-0 overflow-y-auto pr-1 flex flex-col gap-4">
         {err && (
           <div className="p-3 rounded-none bg-rose-500/15 border border-rose-400/45 text-rose-200 text-xs font-mono">
             {err}

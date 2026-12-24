@@ -3207,6 +3207,7 @@ func (r *ArenaRoom) spawnUnitLocked(
 		BattalionID:         battalionID,
 		Formation:           formation,
 		Doctrine:            doctrine,
+		DefaultBaseLoopSlug: cfg.DefaultBaseLoopSlug,
 		SlotOffset:          slotOffset,
 		AIState:             "LAUNCH",
 		MaxCooldown:         cfg.MaxCooldown,

@@ -194,10 +194,10 @@ export const AssetDropzone: React.FC<AssetDropzoneProps> = ({
         }}
         onClick={() => inputRef.current?.click()}
         className={cn(
-          'rounded-none border-dashed transition-colors duration-75 ease-linear cursor-pointer',
+          'spa-chamfer-sm border-dashed spa-snap cursor-pointer',
           compact
-            ? 'border px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2 text-left'
-            : 'border-2 px-4 py-3 flex flex-col items-center justify-center text-center gap-1',
+            ? 'border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-left'
+            : 'border-2 px-4 py-3.5 flex flex-col items-center justify-center text-center gap-1',
           dragging
             ? 'bg-[var(--spa-emerald)]/15 border-[var(--spa-emerald)] shadow-[0_0_20px_rgba(16,185,129,0.2)]'
             : 'bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] hover:border-[var(--spa-cyan)]/60 hover:bg-[var(--spa-surface-smoked-hover)]'
@@ -244,7 +244,7 @@ export const AssetDropzone: React.FC<AssetDropzoneProps> = ({
                 aria-expanded={showMeta}
                 title="Toggle optional label and tags fields"
                 className={cn(
-                  'inline-flex items-center gap-1 h-5 px-1.5 rounded-none border text-[9px] font-mono uppercase transition-colors duration-75 ease-linear cursor-pointer',
+                  'inline-flex items-center gap-1 h-5 px-2 spa-chamfer-sm border text-[9px] font-mono uppercase spa-snap cursor-pointer',
                   showMeta
                     ? 'bg-[var(--spa-cyan)]/18 border-[var(--spa-cyan)]/55 text-[var(--spa-cyan)]'
                     : 'bg-[var(--spa-surface-bulkhead)] hover:bg-[var(--spa-surface-smoked-hover)] border-[var(--spa-border-dim)] text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)]'
@@ -295,7 +295,7 @@ export const AssetDropzone: React.FC<AssetDropzoneProps> = ({
               onClick={() => setAutoOptimize((v) => !v)}
               title="Automatically resize & compress images to WebP before upload for faster loading"
               className={cn(
-                'h-6 px-2 rounded-none border text-[9px] font-mono uppercase shrink-0 transition-colors duration-75 ease-linear cursor-pointer',
+                'h-6 px-2.5 spa-chamfer-sm border text-[9px] font-mono uppercase shrink-0 spa-snap cursor-pointer',
                 autoOptimize
                   ? 'bg-[var(--spa-emerald)]/18 border-[var(--spa-emerald)]/55 text-[var(--spa-emerald)]'
                   : 'bg-[var(--spa-surface-bulkhead)] border-[var(--spa-border-dim)] text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)]'
@@ -314,13 +314,13 @@ export const AssetDropzone: React.FC<AssetDropzoneProps> = ({
             {queue.map((item) => (
               <div
                 key={item.id}
-                className="px-2 py-1 rounded-none bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)] flex flex-col gap-1"
+                className="px-2.5 py-1.5 spa-chamfer-sm bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)] flex flex-col gap-1"
               >
                 <div className="flex items-center justify-between gap-2 text-[10px] font-mono">
                   <div className="flex items-center gap-2 min-w-0">
                     <span className="text-[var(--spa-text-primary)] truncate">{item.filename}</span>
                     {item.sizeNote && (
-                      <span className="text-[9px] text-[var(--spa-cyan)] shrink-0 tabular-nums">
+                      <span className="text-[9px] text-[var(--spa-cyan)] shrink-0 spa-tabular">
                         ({item.sizeNote})
                       </span>
                     )}
@@ -339,11 +339,11 @@ export const AssetDropzone: React.FC<AssetDropzoneProps> = ({
                       <span className="truncate">{item.error}</span>
                     </span>
                   ) : (
-                    <span className="text-[var(--spa-cyan)] tabular-nums shrink-0">{item.progress}%</span>
+                    <span className="text-[var(--spa-cyan)] spa-tabular shrink-0">{item.progress}%</span>
                   )}
                 </div>
                 {item.status === 'uploading' && (
-                  <div className="h-1 w-full rounded-none bg-[var(--spa-surface-bulkhead)] overflow-hidden">
+                  <div className="h-1 w-full bg-[var(--spa-surface-bulkhead)] overflow-hidden">
                     <div
                       className="h-full bg-[var(--spa-emerald)] transition-all duration-75 ease-linear"
                       style={{ width: `${item.progress}%` }}

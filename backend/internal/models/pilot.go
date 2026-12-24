@@ -34,6 +34,7 @@ type CatalogDoctrine struct {
 	BrainLayer          string                 `json:"brainLayer"`
 	MinRankOrder        int16                  `json:"minRankOrder"`
 	IsEnsignDefault     bool                   `json:"isEnsignDefault"`
+	IsDroneFallback     bool                   `json:"isDroneFallback"`
 	Aggression          float64                `json:"aggression"`
 	Caution             float64                `json:"caution"`
 	CohesionWeight      float64                `json:"cohesionWeight"`
@@ -144,6 +145,7 @@ type PilotCatalogSnapshot struct {
 	RanksBySlug           map[string]PilotRank       `json:"ranksBySlug"`
 	RanksOrdered          []PilotRank                `json:"ranksOrdered"`
 	DoctrinesByID         map[int]CatalogDoctrine    `json:"doctrinesById"`
+	DoctrinesBySlug       map[string]CatalogDoctrine `json:"doctrinesBySlug,omitempty"`
 	EnsignDefaultsByLayer map[string]CatalogDoctrine `json:"ensignDefaultsByLayer"`
 	SkillsByID            map[int]CatalogSkill       `json:"skillsById"`
 	PerksByID             map[int]CatalogPerk        `json:"perksById"`
@@ -159,6 +161,7 @@ func NewEmptyPilotCatalogSnapshot() PilotCatalogSnapshot {
 		RanksBySlug:           make(map[string]PilotRank),
 		RanksOrdered:          make([]PilotRank, 0),
 		DoctrinesByID:         make(map[int]CatalogDoctrine),
+		DoctrinesBySlug:       make(map[string]CatalogDoctrine),
 		EnsignDefaultsByLayer: make(map[string]CatalogDoctrine),
 		SkillsByID:            make(map[int]CatalogSkill),
 		PerksByID:             make(map[int]CatalogPerk),
@@ -181,7 +184,16 @@ func ClonePilotCatalogSnapshot(src PilotCatalogSnapshot) PilotCatalogSnapshot {
 		dst.RanksOrdered[i] = clonePilotRank(r)
 	}
 	for k, v := range src.DoctrinesByID {
-		dst.DoctrinesByID[k] = cloneCatalogDoctrine(v)
+		cp := cloneCatalogDoctrine(v)
+		dst.DoctrinesByID[k] = cp
+		if cp.Slug != "" {
+			dst.DoctrinesBySlug[cp.Slug] = cp
+		}
+	}
+	for k, v := range src.DoctrinesBySlug {
+		if _, exists := dst.DoctrinesBySlug[k]; !exists {
+			dst.DoctrinesBySlug[k] = cloneCatalogDoctrine(v)
+		}
 	}
 	for k, v := range src.EnsignDefaultsByLayer {
 		dst.EnsignDefaultsByLayer[k] = cloneCatalogDoctrine(v)

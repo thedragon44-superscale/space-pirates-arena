@@ -126,6 +126,9 @@ interface LoreFieldBoxProps {
   labelClassName?: string;
   className?: string;
   title?: string;
+  dirty?: boolean;
+  deltaLabel?: string;
+  onUndo?: () => void;
   children: React.ReactNode;
 }
 
@@ -135,6 +138,9 @@ const LoreFieldBox: React.FC<LoreFieldBoxProps> = ({
   labelClassName = 'text-slate-400',
   className,
   title,
+  dirty,
+  deltaLabel,
+  onUndo,
   children,
 }) => {
   const { highlightClass } = useConfigFieldHighlight(fieldId);
@@ -142,13 +148,31 @@ const LoreFieldBox: React.FC<LoreFieldBoxProps> = ({
     <div
       data-config-field={fieldId}
       title={title}
-      className={cn('flex flex-col gap-1 p-1 -m-1 transition-all', highlightClass, className)}
+      className={cn(
+        'flex flex-col gap-1 p-1 -m-1 transition-all',
+        dirty && 'ring-1 ring-amber-400/75 bg-amber-500/[0.06] spa-chamfer-sm',
+        highlightClass,
+        className
+      )}
     >
       <div className="flex items-center justify-between gap-1">
         <Label className={cn('font-mono text-[9px] uppercase tracking-wide', labelClassName)}>
           {label}
         </Label>
-        <ConfigHelpTrigger fieldKey={fieldId} />
+        <div className="flex items-center gap-1 shrink-0">
+          {dirty && onUndo && (
+            <button
+              type="button"
+              title={deltaLabel ? `Undo (${deltaLabel})` : 'Undo change'}
+              onClick={onUndo}
+              className="inline-flex items-center gap-0.5 px-1 h-4 bg-amber-500/18 hover:bg-amber-500/32 border border-amber-400/50 text-[8px] font-mono text-amber-200 cursor-pointer spa-tabular"
+            >
+              {deltaLabel && <span className="max-w-[78px] truncate">{deltaLabel}</span>}
+              <RotateCcw className="size-2.5 shrink-0" />
+            </button>
+          )}
+          <ConfigHelpTrigger fieldKey={fieldId} />
+        </div>
       </div>
       {children}
     </div>
@@ -916,6 +940,28 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
             />
 
             <div className="ml-auto flex items-center gap-1.5">
+              {selectedCommander &&
+                (cmdName !== selectedCommander.name ||
+                  cmdCallsign !== selectedCommander.callsign ||
+                  cmdBio !== selectedCommander.bio ||
+                  cmdNavyId !== selectedCommander.navyId ||
+                  cmdRankId !== selectedCommander.rankId ||
+                  cmdEnabled !== selectedCommander.isEnabled ||
+                  cmdProfile.deployTempo !== selectedCommander.deployProfile.deployTempo ||
+                  cmdProfile.openingDoctrine !== selectedCommander.deployProfile.openingDoctrine ||
+                  cmdProfile.squadRotation !== selectedCommander.deployProfile.squadRotation) && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => hydrateCommanderDraft(selectedCommander, snapshot)}
+                    className="h-7 rounded-none px-2.5 bg-amber-500/15 hover:bg-amber-500/25 border-amber-400/55 text-amber-200 text-[10px] font-mono uppercase cursor-pointer"
+                  >
+                    <RotateCcw className="size-3" />
+                    <span>Revert</span>
+                  </Button>
+                )}
               {selectedCmdId > 0 && (
                 <Button
                   type="button"
@@ -944,28 +990,57 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
 
           {/* 5.1 Identity & Lore Assignment */}
           <div className="rounded-none bg-[var(--spa-surface-bulkhead)] border border-[var(--spa-border-dim)] p-3.5 grid grid-cols-1 sm:grid-cols-4 gap-3 text-[10px]">
-            <LoreFieldBox fieldId="lore.name" label="Commander Name" labelClassName="text-cyan-300">
+            <LoreFieldBox
+              fieldId="lore.name"
+              label="Commander Name"
+              labelClassName="text-cyan-300"
+              dirty={Boolean(selectedCommander && cmdName !== selectedCommander.name)}
+              deltaLabel="MOD"
+              onUndo={selectedCommander ? () => setCmdName(selectedCommander.name) : undefined}
+            >
               <Input
                 type="text"
                 value={cmdName}
                 onChange={(e) => setCmdName(e.target.value)}
                 placeholder="e.g. Vexara Solis"
-                className={cn(inputCls, 'font-sans text-white font-semibold')}
+                className={cn(
+                  inputCls,
+                  'font-sans text-white font-semibold',
+                  selectedCommander && cmdName !== selectedCommander.name && 'border-amber-400/80 text-amber-200'
+                )}
               />
             </LoreFieldBox>
 
-            <LoreFieldBox fieldId="lore.callsign" label="Callsign">
+            <LoreFieldBox
+              fieldId="lore.callsign"
+              label="Callsign"
+              dirty={Boolean(selectedCommander && cmdCallsign !== selectedCommander.callsign)}
+              deltaLabel="MOD"
+              onUndo={selectedCommander ? () => setCmdCallsign(selectedCommander.callsign) : undefined}
+            >
               <Input
                 type="text"
                 value={cmdCallsign}
                 onChange={(e) => setCmdCallsign(e.target.value)}
                 placeholder="e.g. Iron Tide"
-                className={cn(inputCls, 'font-sans')}
+                className={cn(
+                  inputCls,
+                  'font-sans',
+                  selectedCommander && cmdCallsign !== selectedCommander.callsign && 'border-amber-400/80 text-amber-200'
+                )}
               />
             </LoreFieldBox>
 
-            <LoreFieldBox fieldId="lore.navyId" label="Navy" labelClassName="text-amber-300">
+            <LoreFieldBox
+              fieldId="lore.navyId"
+              label="Navy"
+              labelClassName="text-amber-300"
+              dirty={Boolean(selectedCommander && cmdNavyId !== selectedCommander.navyId)}
+              deltaLabel="MOD"
+              onUndo={selectedCommander ? () => setCmdNavyId(selectedCommander.navyId) : undefined}
+            >
               <TacticalSelect compact
+                dirty={Boolean(selectedCommander && cmdNavyId !== selectedCommander.navyId)}
                 value={String(cmdNavyId)}
                 options={navyOptions}
                 onValueChange={(val) => setCmdNavyId(Number(val))}
@@ -975,8 +1050,16 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
               />
             </LoreFieldBox>
 
-            <LoreFieldBox fieldId="lore.rankId" label="Naval Rank" labelClassName="text-sky-300">
+            <LoreFieldBox
+              fieldId="lore.rankId"
+              label="Naval Rank"
+              labelClassName="text-sky-300"
+              dirty={Boolean(selectedCommander && cmdRankId !== selectedCommander.rankId)}
+              deltaLabel="MOD"
+              onUndo={selectedCommander ? () => setCmdRankId(selectedCommander.rankId) : undefined}
+            >
               <TacticalSelect compact
+                dirty={Boolean(selectedCommander && cmdRankId !== selectedCommander.rankId)}
                 value={String(cmdRankId)}
                 options={rankOptions}
                 onValueChange={(val) => setCmdRankId(Number(val))}
@@ -1239,8 +1322,16 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
 
             {/* Row 1: Core Tempo, Opening, Rotation & Economy Pacing */}
             <div className="flex flex-wrap items-end gap-3 text-[10px]">
-              <LoreFieldBox fieldId="lore.deployTempo" label="Deploy Tempo" className="w-36">
+              <LoreFieldBox
+                fieldId="lore.deployTempo"
+                label="Deploy Tempo"
+                className="w-36"
+                dirty={Boolean(selectedCommander && cmdProfile.deployTempo !== selectedCommander.deployProfile.deployTempo)}
+                deltaLabel="MOD"
+                onUndo={selectedCommander ? () => setCmdProfile((p) => ({ ...p, deployTempo: selectedCommander.deployProfile.deployTempo })) : undefined}
+              >
                 <TacticalSelect compact
+                  dirty={Boolean(selectedCommander && cmdProfile.deployTempo !== selectedCommander.deployProfile.deployTempo)}
                   value={cmdProfile.deployTempo}
                   options={TEMPO_OPTIONS}
                   onValueChange={(val) =>
@@ -1251,8 +1342,16 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
                 />
               </LoreFieldBox>
 
-              <LoreFieldBox fieldId="lore.openingDoctrine" label="Opening Style" className="w-36">
+              <LoreFieldBox
+                fieldId="lore.openingDoctrine"
+                label="Opening Style"
+                className="w-36"
+                dirty={Boolean(selectedCommander && cmdProfile.openingDoctrine !== selectedCommander.deployProfile.openingDoctrine)}
+                deltaLabel="MOD"
+                onUndo={selectedCommander ? () => setCmdProfile((p) => ({ ...p, openingDoctrine: selectedCommander.deployProfile.openingDoctrine })) : undefined}
+              >
                 <TacticalSelect compact
+                  dirty={Boolean(selectedCommander && cmdProfile.openingDoctrine !== selectedCommander.deployProfile.openingDoctrine)}
                   value={cmdProfile.openingDoctrine}
                   options={OPENING_OPTIONS}
                   onValueChange={(val) =>

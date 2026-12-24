@@ -185,13 +185,14 @@ func LoadSPAConfigCache() error {
 			speed, turn_rate,
 			damage_per_shot, max_cooldown, projectile_speed, projectile_range, optimal_range,
 			max_ammo, cryo_radius, cryo_duration_seconds, cryo_slow_factor, rally_aura_radius, is_enabled,
+			COALESCE(default_base_loop_slug, ''),
 			COALESCE(compatible_doctrines, '[]'::jsonb),
 			COALESCE(extended_stats, '{}'::jsonb)
 		FROM spa_unit_configs
 		ORDER BY weight_class ASC, resource_cost ASC, unit_class ASC
 	`)
 	if err != nil {
-		return fmt.Errorf("load spa_unit_configs (run migration 014/021 if columns missing): %w", err)
+		return fmt.Errorf("load spa_unit_configs (run migration 014/021/039 if columns missing): %w", err)
 	}
 	defer unitRows.Close()
 
@@ -209,7 +210,7 @@ func LoadSPAConfigCache() error {
 			&u.Speed, &u.TurnRate,
 			&u.DamagePerShot, &u.MaxCooldown, &u.ProjectileSpeed, &u.ProjectileRange, &u.OptimalRange,
 			&u.MaxAmmo, &u.CryoRadius, &u.CryoDurationSeconds, &u.CryoSlowFactor, &u.RallyAuraRadius, &u.IsEnabled,
-			&compatRaw, &extRaw,
+			&u.DefaultBaseLoopSlug, &compatRaw, &extRaw,
 		); err != nil {
 			return fmt.Errorf("scan spa_unit_configs: %w", err)
 		}
@@ -1695,6 +1696,7 @@ func NormalizeSPAUnitConfig(u models.SPAUnitConfig) models.SPAUnitConfig {
 			u.HarvestRatePerSec = 10
 		}
 	}
+	u.DefaultBaseLoopSlug = strings.TrimSpace(u.DefaultBaseLoopSlug)
 	u.CompatibleDoctrines = models.NormalizeSPACompatibleDoctrines(u.CompatibleDoctrines, u.IsBase, u.IsHarvester, u.HealRatePerSec)
 	return u
 }
@@ -1728,7 +1730,7 @@ func UpsertSPAUnitConfig(u *models.SPAUnitConfig) error {
 			speed, turn_rate,
 			damage_per_shot, max_cooldown, projectile_speed, projectile_range, optimal_range,
 			max_ammo, cryo_radius, cryo_duration_seconds, cryo_slow_factor, rally_aura_radius,
-			is_enabled, compatible_doctrines, extended_stats, updated_at
+			is_enabled, default_base_loop_slug, compatible_doctrines, extended_stats, updated_at
 		) VALUES (
 			$1,$2,$3,$4,$5,$6,
 			$7,$8,$9,$10,
@@ -1738,7 +1740,7 @@ func UpsertSPAUnitConfig(u *models.SPAUnitConfig) error {
 			$22,$23,
 			$24,$25,$26,$27,$28,
 			$29,$30,$31,$32,$33,
-			$34,$35::jsonb,$36::jsonb,NOW()
+			$34,NULLIF($35, ''),$36::jsonb,$37::jsonb,NOW()
 		)
 		ON CONFLICT (unit_class)
 		DO UPDATE SET
@@ -1775,6 +1777,7 @@ func UpsertSPAUnitConfig(u *models.SPAUnitConfig) error {
 			cryo_slow_factor = EXCLUDED.cryo_slow_factor,
 			rally_aura_radius = EXCLUDED.rally_aura_radius,
 			is_enabled = EXCLUDED.is_enabled,
+			default_base_loop_slug = COALESCE(EXCLUDED.default_base_loop_slug, spa_unit_configs.default_base_loop_slug),
 			compatible_doctrines = EXCLUDED.compatible_doctrines,
 			extended_stats = EXCLUDED.extended_stats,
 			updated_at = NOW()
@@ -1787,7 +1790,7 @@ func UpsertSPAUnitConfig(u *models.SPAUnitConfig) error {
 		hydrated.Speed, hydrated.TurnRate,
 		hydrated.DamagePerShot, hydrated.MaxCooldown, hydrated.ProjectileSpeed, hydrated.ProjectileRange, hydrated.OptimalRange,
 		hydrated.MaxAmmo, hydrated.CryoRadius, hydrated.CryoDurationSeconds, hydrated.CryoSlowFactor, hydrated.RallyAuraRadius,
-		hydrated.IsEnabled, string(compatJSON), string(extJSON),
+		hydrated.IsEnabled, hydrated.DefaultBaseLoopSlug, string(compatJSON), string(extJSON),
 	)
 	if err != nil {
 		return err

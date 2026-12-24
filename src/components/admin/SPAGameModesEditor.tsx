@@ -14,34 +14,58 @@ import { formatUnitClassName, getUnitSpriteUrl } from '../../utils/unitFormattin
 import { cn } from '@/lib/utils';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-} from '@/components/ui/select';
 import { ChamferButton } from '@/components/ui/tactical';
 import { useConfigFieldHighlight } from '../common/VariableInfoModal';
 
 interface HighlightedModeFieldProps {
   fieldId?: string;
   className?: string;
+  dirty?: boolean;
+  deltaLabel?: string;
+  onUndo?: () => void;
   children: React.ReactNode;
 }
 
 const HighlightedModeField: React.FC<HighlightedModeFieldProps> = ({
   fieldId,
   className,
+  dirty,
+  deltaLabel,
+  onUndo,
   children,
 }) => {
   const { highlightClass } = useConfigFieldHighlight(fieldId ?? '');
   return (
-    <label
+    <div
       data-config-field={fieldId}
-      className={cn(className, fieldId ? highlightClass : undefined)}
+      className={cn(
+        'relative',
+        dirty && 'ring-1 ring-amber-400/70 bg-amber-500/[0.06] spa-chamfer-sm p-1 -m-1',
+        className,
+        fieldId ? highlightClass : undefined
+      )}
     >
       {children}
-    </label>
+      {dirty && (deltaLabel || onUndo) && (
+        <div className="mt-0.5 flex items-center justify-between gap-1 text-[9px] font-mono text-amber-300 spa-tabular">
+          <span className="truncate">{deltaLabel || 'MOD'}</span>
+          {onUndo && (
+            <button
+              type="button"
+              title="Undo field change"
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                onUndo();
+              }}
+              className="inline-flex items-center gap-0.5 px-1 h-4 bg-amber-500/18 hover:bg-amber-500/32 border border-amber-400/50 text-amber-200 cursor-pointer shrink-0"
+            >
+              <RotateCcw className="size-2.5" />
+            </button>
+          )}
+        </div>
+      )}
+    </div>
   );
 };
 
@@ -172,6 +196,49 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
     () => gameModes.find((m) => m.modeKey === selectedKey) ?? null,
     [gameModes, selectedKey]
   );
+
+  const isRuleDirty = <K extends keyof SPAGameMode['rules']>(key: K): boolean =>
+    Boolean(!isCreatingNew && savedSelected && draft && draft.rules[key] !== savedSelected.rules[key]);
+
+  const isWinDirty = <K extends keyof SPAGameMode['winConditions']>(key: K): boolean =>
+    Boolean(
+      !isCreatingNew &&
+        savedSelected &&
+        draft &&
+        draft.winConditions[key] !== savedSelected.winConditions[key]
+    );
+
+  const isTopDirty = <K extends keyof SPAGameMode>(key: K): boolean =>
+    Boolean(!isCreatingNew && savedSelected && draft && draft[key] !== savedSelected[key]);
+
+  const fmtNumDelta = (savedVal: number | undefined, curVal: number | undefined): string => {
+    const a = savedVal ?? 0;
+    const b = curVal ?? 0;
+    const diff = b - a;
+    return `${a} → ${b} (${diff > 0 ? `+${diff}` : diff})`;
+  };
+
+  const dirtyFieldCount = useMemo(() => {
+    if (isCreatingNew || !savedSelected || !draft) return 0;
+    let count = 0;
+    if (draft.displayName !== savedSelected.displayName) count++;
+    if (draft.description !== savedSelected.description) count++;
+    if (draft.accentColor !== savedSelected.accentColor) count++;
+    if (draft.displayOrder !== savedSelected.displayOrder) count++;
+    if (draft.isEnabled !== savedSelected.isEnabled) count++;
+    if (draft.requiresBaseAnchors !== savedSelected.requiresBaseAnchors) count++;
+    if (draft.minSeats !== savedSelected.minSeats || draft.maxSeats !== savedSelected.maxSeats) count++;
+    if (draft.showcaseScene !== savedSelected.showcaseScene) count++;
+    if (JSON.stringify(draft.compatibleMapIds) !== JSON.stringify(savedSelected.compatibleMapIds)) count++;
+    if (JSON.stringify(draft.showcaseUnits) !== JSON.stringify(savedSelected.showcaseUnits)) count++;
+    for (const k of Object.keys(draft.rules) as Array<keyof SPAGameMode['rules']>) {
+      if (draft.rules[k] !== savedSelected.rules[k]) count++;
+    }
+    for (const k of Object.keys(draft.winConditions) as Array<keyof SPAGameMode['winConditions']>) {
+      if (draft.winConditions[k] !== savedSelected.winConditions[k]) count++;
+    }
+    return count;
+  }, [isCreatingNew, savedSelected, draft]);
 
   const showcaseCandidates = useMemo(
     () =>
@@ -355,9 +422,16 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
           {/* Identity & Actions */}
           <section className="spa-surface-telemetry spa-chamfer-sm p-4 flex flex-col gap-3">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] pb-2">
-              <h3 className="font-display text-sm font-bold uppercase tracking-wider text-cyan-300">
-                {isCreatingNew ? 'Create New Game Mode' : `Mode Settings · ${draft.displayName}`}
-              </h3>
+              <div className="flex items-center gap-2">
+                <h3 className="font-display text-sm font-bold uppercase tracking-wider text-cyan-300">
+                  {isCreatingNew ? 'Create New Game Mode' : `Mode Settings · ${draft.displayName}`}
+                </h3>
+                {dirtyFieldCount > 0 && (
+                  <span className="px-2 py-0.5 spa-chamfer-sm bg-amber-500/20 border border-amber-400/60 font-mono text-[10px] font-bold uppercase text-amber-200 spa-tabular">
+                    {dirtyFieldCount} Modified
+                  </span>
+                )}
+              </div>
               <div className="flex items-center gap-2">
                 {!isCreatingNew && savedSelected && (
                   <ChamferButton
@@ -501,13 +575,26 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
                         ? key
                         : undefined
                     }
-                    className="flex items-center justify-between gap-2 px-2.5 py-2 border border-slate-800 bg-slate-950/60 transition-all"
+                    dirty={isWinDirty(key)}
+                    deltaLabel={
+                      savedSelected
+                        ? `${savedSelected.winConditions[key] ? 'ON' : 'OFF'} → ${draft.winConditions[key] ? 'ON' : 'OFF'}`
+                        : undefined
+                    }
+                    onUndo={
+                      savedSelected
+                        ? () => patchWin({ [key]: savedSelected.winConditions[key] })
+                        : undefined
+                    }
+                    className="flex flex-col px-2.5 py-2 border border-slate-800 bg-slate-950/60 transition-all"
                   >
-                    <span className="font-mono text-[11px] text-slate-200">{label}</span>
-                    <Switch
-                      checked={draft.winConditions[key]}
-                      onCheckedChange={(v) => patchWin({ [key]: v })}
-                    />
+                    <label className="flex items-center justify-between gap-2 cursor-pointer">
+                      <span className="font-mono text-[11px] text-slate-200">{label}</span>
+                      <Switch
+                        checked={draft.winConditions[key]}
+                        onCheckedChange={(v) => patchWin({ [key]: v })}
+                      />
+                    </label>
                   </HighlightedModeField>
                 ))}
               </div>
@@ -530,59 +617,121 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
                   <HighlightedModeField
                     key={key}
                     fieldId={key === 'basePointDefenseEnabled' ? key : undefined}
-                    className="flex items-center justify-between gap-2 px-2 py-1.5 border border-slate-800 bg-slate-950/60 transition-all"
+                    dirty={isRuleDirty(key)}
+                    deltaLabel={
+                      savedSelected
+                        ? `${savedSelected.rules[key] ? 'ON' : 'OFF'} → ${draft.rules[key] ? 'ON' : 'OFF'}`
+                        : undefined
+                    }
+                    onUndo={
+                      savedSelected ? () => patchRules({ [key]: savedSelected.rules[key] }) : undefined
+                    }
+                    className="flex flex-col px-2 py-1.5 border border-slate-800 bg-slate-950/60 transition-all"
                   >
-                    <span className="font-mono text-[10px] text-slate-200 leading-tight">
-                      {label}
-                    </span>
-                    <Switch
-                      checked={draft.rules[key]}
-                      onCheckedChange={(v) => patchRules({ [key]: v })}
-                    />
+                    <label className="flex items-center justify-between gap-2 cursor-pointer">
+                      <span className="font-mono text-[10px] text-slate-200 leading-tight">
+                        {label}
+                      </span>
+                      <Switch
+                        checked={draft.rules[key]}
+                        onCheckedChange={(v) => patchRules({ [key]: v })}
+                      />
+                    </label>
                   </HighlightedModeField>
                 ))}
 
-                <label className="flex flex-col gap-1">
+                <HighlightedModeField
+                  dirty={isRuleDirty('resourceHolder')}
+                  deltaLabel={
+                    savedSelected
+                      ? `${savedSelected.rules.resourceHolder} → ${draft.rules.resourceHolder}`
+                      : undefined
+                  }
+                  onUndo={
+                    savedSelected
+                      ? () => patchRules({ resourceHolder: savedSelected.rules.resourceHolder })
+                      : undefined
+                  }
+                  className="flex flex-col gap-1"
+                >
                   <span className="font-mono text-[9px] uppercase text-slate-400">
                     Resource Holder
                   </span>
-                  <Select
-                    value={draft.rules.resourceHolder}
-                    onValueChange={(v) => {
-                      if (v === 'base' || v === 'flagship') patchRules({ resourceHolder: v });
-                    }}
+                  <div
+                    role="radiogroup"
+                    aria-label="Resource Holder"
+                    className="grid grid-cols-2 gap-0.5 p-0.5 spa-chamfer-sm bg-slate-950/85 border border-slate-700/80"
                   >
-                    <SelectTrigger size="sm" className={numCls}>
-                      <span className="uppercase">{draft.rules.resourceHolder}</span>
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="base">Base</SelectItem>
-                      <SelectItem value="flagship">Flagship</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </label>
+                    {(['base', 'flagship'] as const).map((opt) => {
+                      const active = draft.rules.resourceHolder === opt;
+                      return (
+                        <button
+                          key={opt}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          onClick={() => patchRules({ resourceHolder: opt })}
+                          className={cn(
+                            'h-6 px-1.5 spa-chamfer-sm font-mono text-[10px] uppercase spa-snap cursor-pointer',
+                            active
+                              ? 'bg-emerald-500/22 border border-emerald-400/60 text-emerald-200 font-bold'
+                              : 'border border-transparent text-slate-400 hover:text-slate-100'
+                          )}
+                        >
+                          {opt}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </HighlightedModeField>
 
-                <label className="flex flex-col gap-1">
+                <HighlightedModeField
+                  dirty={isRuleDirty('harvesterDeliveryTarget')}
+                  deltaLabel={
+                    savedSelected
+                      ? `${savedSelected.rules.harvesterDeliveryTarget} → ${draft.rules.harvesterDeliveryTarget}`
+                      : undefined
+                  }
+                  onUndo={
+                    savedSelected
+                      ? () =>
+                          patchRules({
+                            harvesterDeliveryTarget: savedSelected.rules.harvesterDeliveryTarget,
+                          })
+                      : undefined
+                  }
+                  className="flex flex-col gap-1"
+                >
                   <span className="font-mono text-[9px] uppercase text-slate-400">
                     Harvester Delivery
                   </span>
-                  <Select
-                    value={draft.rules.harvesterDeliveryTarget}
-                    onValueChange={(v) => {
-                      if (v === 'base' || v === 'flagship') {
-                        patchRules({ harvesterDeliveryTarget: v });
-                      }
-                    }}
+                  <div
+                    role="radiogroup"
+                    aria-label="Harvester Delivery"
+                    className="grid grid-cols-2 gap-0.5 p-0.5 spa-chamfer-sm bg-slate-950/85 border border-slate-700/80"
                   >
-                    <SelectTrigger size="sm" className={numCls}>
-                      <span className="uppercase">{draft.rules.harvesterDeliveryTarget}</span>
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="base">Base</SelectItem>
-                      <SelectItem value="flagship">Flagship</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </label>
+                    {(['base', 'flagship'] as const).map((opt) => {
+                      const active = draft.rules.harvesterDeliveryTarget === opt;
+                      return (
+                        <button
+                          key={opt}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          onClick={() => patchRules({ harvesterDeliveryTarget: opt })}
+                          className={cn(
+                            'h-6 px-1.5 spa-chamfer-sm font-mono text-[10px] uppercase spa-snap cursor-pointer',
+                            active
+                              ? 'bg-emerald-500/22 border border-emerald-400/60 text-emerald-200 font-bold'
+                              : 'border border-transparent text-slate-400 hover:text-slate-100'
+                          )}
+                        >
+                          {opt}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </HighlightedModeField>
               </div>
             </section>
           </div>
@@ -593,7 +742,13 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
               Economy, Timer &amp; Base-Defense Rules
             </h4>
             <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-5 gap-2.5">
-              <HighlightedModeField fieldId="startingResource" className="flex flex-col gap-1 transition-all">
+              <HighlightedModeField
+                fieldId="startingResource"
+                dirty={isRuleDirty('startingResource')}
+                deltaLabel={fmtNumDelta(savedSelected?.rules.startingResource, draft.rules.startingResource)}
+                onUndo={savedSelected ? () => patchRules({ startingResource: savedSelected.rules.startingResource }) : undefined}
+                className="flex flex-col gap-1 transition-all"
+              >
                 <span className="font-mono text-[9px] uppercase text-slate-400">Start $</span>
                 <Input
                   type="number"
@@ -603,10 +758,16 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
                   onChange={(e) =>
                     patchRules({ startingResource: Math.max(50, Math.floor(Number(e.target.value) || 50)) })
                   }
-                  className={numCls}
+                  className={cn(numCls, isRuleDirty('startingResource') && 'border-amber-400/80 text-amber-200')}
                 />
               </HighlightedModeField>
-              <HighlightedModeField fieldId="maxResourceMeter" className="flex flex-col gap-1 transition-all">
+              <HighlightedModeField
+                fieldId="maxResourceMeter"
+                dirty={isRuleDirty('maxResourceMeter')}
+                deltaLabel={fmtNumDelta(savedSelected?.rules.maxResourceMeter, draft.rules.maxResourceMeter)}
+                onUndo={savedSelected ? () => patchRules({ maxResourceMeter: savedSelected.rules.maxResourceMeter }) : undefined}
+                className="flex flex-col gap-1 transition-all"
+              >
                 <span className="font-mono text-[9px] uppercase text-slate-400">Victory Goal $</span>
                 <Input
                   type="number"
@@ -616,10 +777,16 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
                   onChange={(e) =>
                     patchRules({ maxResourceMeter: Math.max(100, Math.floor(Number(e.target.value) || 100)) })
                   }
-                  className={numCls}
+                  className={cn(numCls, isRuleDirty('maxResourceMeter') && 'border-amber-400/80 text-amber-200')}
                 />
               </HighlightedModeField>
-              <HighlightedModeField fieldId="passiveCapitalPerSec" className="flex flex-col gap-1 transition-all">
+              <HighlightedModeField
+                fieldId="passiveCapitalPerSec"
+                dirty={isRuleDirty('passiveCapitalPerSec')}
+                deltaLabel={fmtNumDelta(savedSelected?.rules.passiveCapitalPerSec, draft.rules.passiveCapitalPerSec)}
+                onUndo={savedSelected ? () => patchRules({ passiveCapitalPerSec: savedSelected.rules.passiveCapitalPerSec ?? 0 }) : undefined}
+                className="flex flex-col gap-1 transition-all"
+              >
                 <span className="font-mono text-[9px] uppercase text-slate-400">Passive $/sec</span>
                 <Input
                   type="number"
@@ -629,10 +796,16 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
                   onChange={(e) =>
                     patchRules({ passiveCapitalPerSec: Math.max(0, Math.floor(Number(e.target.value) || 0)) })
                   }
-                  className={numCls}
+                  className={cn(numCls, isRuleDirty('passiveCapitalPerSec') && 'border-amber-400/80 text-amber-200')}
                 />
               </HighlightedModeField>
-              <HighlightedModeField fieldId="maxActiveUnitsPerSeat" className="flex flex-col gap-1 transition-all">
+              <HighlightedModeField
+                fieldId="maxActiveUnitsPerSeat"
+                dirty={isRuleDirty('maxActiveUnitsPerSeat')}
+                deltaLabel={fmtNumDelta(savedSelected?.rules.maxActiveUnitsPerSeat, draft.rules.maxActiveUnitsPerSeat)}
+                onUndo={savedSelected ? () => patchRules({ maxActiveUnitsPerSeat: savedSelected.rules.maxActiveUnitsPerSeat }) : undefined}
+                className="flex flex-col gap-1 transition-all"
+              >
                 <span className="font-mono text-[9px] uppercase text-slate-400">Unit Cap/Seat</span>
                 <Input
                   type="number"
@@ -644,10 +817,16 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
                       maxActiveUnitsPerSeat: Math.min(120, Math.max(1, Math.floor(Number(e.target.value) || 1))),
                     })
                   }
-                  className={numCls}
+                  className={cn(numCls, isRuleDirty('maxActiveUnitsPerSeat') && 'border-amber-400/80 text-amber-200')}
                 />
               </HighlightedModeField>
-              <HighlightedModeField fieldId="matchTimeLimitSec" className="flex flex-col gap-1 transition-all">
+              <HighlightedModeField
+                fieldId="matchTimeLimitSec"
+                dirty={isRuleDirty('matchTimeLimitSec')}
+                deltaLabel={fmtNumDelta(savedSelected?.rules.matchTimeLimitSec, draft.rules.matchTimeLimitSec)}
+                onUndo={savedSelected ? () => patchRules({ matchTimeLimitSec: Math.max(0, savedSelected.rules.matchTimeLimitSec ?? 0) }) : undefined}
+                className="flex flex-col gap-1 transition-all"
+              >
                 <span className="font-mono text-[9px] uppercase text-slate-400">
                   Time Limit (s, 0=∞)
                 </span>
@@ -659,36 +838,61 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
                   onChange={(e) =>
                     patchRules({ matchTimeLimitSec: Math.max(0, Math.floor(Number(e.target.value) || 0)) })
                   }
-                  className={numCls}
+                  className={cn(numCls, isRuleDirty('matchTimeLimitSec') && 'border-amber-400/80 text-amber-200')}
                 />
               </HighlightedModeField>
-              <HighlightedModeField fieldId="tiebreakerMode" className="flex flex-col gap-1 transition-all">
+              <HighlightedModeField
+                fieldId="tiebreakerMode"
+                dirty={isRuleDirty('tiebreakerMode')}
+                deltaLabel={
+                  savedSelected
+                    ? `${savedSelected.rules.tiebreakerMode} → ${draft.rules.tiebreakerMode}`
+                    : undefined
+                }
+                onUndo={savedSelected ? () => patchRules({ tiebreakerMode: savedSelected.rules.tiebreakerMode || 'highest_capital' }) : undefined}
+                className="flex flex-col gap-1 transition-all sm:col-span-2"
+              >
                 <span className="font-mono text-[9px] uppercase text-slate-400">Tiebreaker</span>
-                <Select
-                  value={draft.rules.tiebreakerMode || 'highest_capital'}
-                  onValueChange={(v) => {
-                    if (v === 'highest_capital' || v === 'highest_base_hp' || v === 'sudden_death') {
-                      patchRules({ tiebreakerMode: v });
-                    }
-                  }}
+                <div
+                  role="radiogroup"
+                  aria-label="Tiebreaker Mode"
+                  className="grid grid-cols-3 gap-0.5 p-0.5 spa-chamfer-sm bg-slate-950/85 border border-slate-700/80"
                 >
-                  <SelectTrigger size="sm" className={numCls}>
-                    <span className="truncate">
-                      {draft.rules.tiebreakerMode === 'highest_base_hp'
-                        ? 'Highest Base HP'
-                        : draft.rules.tiebreakerMode === 'sudden_death'
-                          ? 'Sudden Death'
-                          : 'Highest Capital ($)'}
-                    </span>
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="highest_capital">Highest Capital ($)</SelectItem>
-                    <SelectItem value="highest_base_hp">Highest Base HP</SelectItem>
-                    <SelectItem value="sudden_death">Sudden Death</SelectItem>
-                  </SelectContent>
-                </Select>
+                  {(
+                    [
+                      { value: 'highest_capital', label: 'Capital $' },
+                      { value: 'highest_base_hp', label: 'Base HP' },
+                      { value: 'sudden_death', label: 'Sudden Death' },
+                    ] as const
+                  ).map((opt) => {
+                    const active = (draft.rules.tiebreakerMode || 'highest_capital') === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        onClick={() => patchRules({ tiebreakerMode: opt.value })}
+                        className={cn(
+                          'h-6 px-1.5 spa-chamfer-sm font-mono text-[9px] uppercase spa-snap cursor-pointer truncate',
+                          active
+                            ? 'bg-sky-500/22 border border-sky-400/60 text-sky-200 font-bold'
+                            : 'border border-transparent text-slate-400 hover:text-slate-100'
+                        )}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
               </HighlightedModeField>
-              <HighlightedModeField fieldId="baseSafeZoneRadius" className="flex flex-col gap-1 transition-all">
+              <HighlightedModeField
+                fieldId="baseSafeZoneRadius"
+                dirty={isRuleDirty('baseSafeZoneRadius')}
+                deltaLabel={fmtNumDelta(savedSelected?.rules.baseSafeZoneRadius, draft.rules.baseSafeZoneRadius)}
+                onUndo={savedSelected ? () => patchRules({ baseSafeZoneRadius: savedSelected.rules.baseSafeZoneRadius ?? 0 }) : undefined}
+                className="flex flex-col gap-1 transition-all"
+              >
                 <span className="font-mono text-[9px] uppercase text-slate-400">Safe Zone (px)</span>
                 <Input
                   type="number"
@@ -698,10 +902,16 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
                   onChange={(e) =>
                     patchRules({ baseSafeZoneRadius: Math.max(0, Number(e.target.value) || 0) })
                   }
-                  className={numCls}
+                  className={cn(numCls, isRuleDirty('baseSafeZoneRadius') && 'border-amber-400/80 text-amber-200')}
                 />
               </HighlightedModeField>
-              <HighlightedModeField fieldId="baseRaidDamagePerDrop" className="flex flex-col gap-1 transition-all">
+              <HighlightedModeField
+                fieldId="baseRaidDamagePerDrop"
+                dirty={isRuleDirty('baseRaidDamagePerDrop')}
+                deltaLabel={fmtNumDelta(savedSelected?.rules.baseRaidDamagePerDrop, draft.rules.baseRaidDamagePerDrop)}
+                onUndo={savedSelected ? () => patchRules({ baseRaidDamagePerDrop: savedSelected.rules.baseRaidDamagePerDrop }) : undefined}
+                className="flex flex-col gap-1 transition-all"
+              >
                 <span className="font-mono text-[9px] uppercase text-slate-400">Raid Dmg/Drop</span>
                 <Input
                   type="number"
@@ -711,10 +921,16 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
                   onChange={(e) =>
                     patchRules({ baseRaidDamagePerDrop: Math.max(0, Number(e.target.value) || 0) })
                   }
-                  className={numCls}
+                  className={cn(numCls, isRuleDirty('baseRaidDamagePerDrop') && 'border-amber-400/80 text-amber-200')}
                 />
               </HighlightedModeField>
-              <HighlightedModeField fieldId="baseRaidCargoValue" className="flex flex-col gap-1 transition-all">
+              <HighlightedModeField
+                fieldId="baseRaidCargoValue"
+                dirty={isRuleDirty('baseRaidCargoValue')}
+                deltaLabel={fmtNumDelta(savedSelected?.rules.baseRaidCargoValue, draft.rules.baseRaidCargoValue)}
+                onUndo={savedSelected ? () => patchRules({ baseRaidCargoValue: savedSelected.rules.baseRaidCargoValue }) : undefined}
+                className="flex flex-col gap-1 transition-all"
+              >
                 <span className="font-mono text-[9px] uppercase text-slate-400">Raid Cargo $</span>
                 <Input
                   type="number"
@@ -724,10 +940,16 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
                   onChange={(e) =>
                     patchRules({ baseRaidCargoValue: Math.max(0, Number(e.target.value) || 0) })
                   }
-                  className={numCls}
+                  className={cn(numCls, isRuleDirty('baseRaidCargoValue') && 'border-amber-400/80 text-amber-200')}
                 />
               </HighlightedModeField>
-              <HighlightedModeField fieldId="cargoBoxColorHex" className="flex flex-col gap-1 transition-all">
+              <HighlightedModeField
+                fieldId="cargoBoxColorHex"
+                dirty={isRuleDirty('cargoBoxColorHex')}
+                deltaLabel={savedSelected ? `${savedSelected.rules.cargoBoxColorHex} → ${draft.rules.cargoBoxColorHex}` : undefined}
+                onUndo={savedSelected ? () => patchRules({ cargoBoxColorHex: savedSelected.rules.cargoBoxColorHex }) : undefined}
+                className="flex flex-col gap-1 transition-all"
+              >
                 <span className="font-mono text-[9px] uppercase text-slate-400">Cargo Box Color</span>
                 <div className="flex items-center gap-1">
                   <input
@@ -827,23 +1049,53 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
               <h4 className="font-display text-xs font-bold uppercase tracking-wider text-cyan-300">
                 Lobby Mode Card Vignette ({draft.showcaseUnits.length}/6 Units)
               </h4>
-              <Select
-                value={draft.showcaseScene}
-                onValueChange={(v) => {
-                  if (v === 'battle' || v === 'logistics' || v === 'siege') {
-                    patchDraft({ showcaseScene: v as SPAGameModeShowcaseScene });
-                  }
-                }}
-              >
-                <SelectTrigger size="sm" className={cn(numCls, 'w-36')}>
-                  <span className="uppercase">{draft.showcaseScene} Scene</span>
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="battle">Battle Skirmish</SelectItem>
-                  <SelectItem value="logistics">Logistics Loop</SelectItem>
-                  <SelectItem value="siege">Base Siege</SelectItem>
-                </SelectContent>
-              </Select>
+              <div className="flex items-center gap-2">
+                <div
+                  role="radiogroup"
+                  aria-label="Lobby Showcase Scene"
+                  className={cn(
+                    'inline-flex gap-0.5 p-0.5 spa-chamfer-sm bg-slate-950/85 border',
+                    isTopDirty('showcaseScene') ? 'border-amber-400/70' : 'border-slate-700/80'
+                  )}
+                >
+                  {(
+                    [
+                      { value: 'battle', label: 'Battle' },
+                      { value: 'logistics', label: 'Logistics' },
+                      { value: 'siege', label: 'Siege' },
+                    ] as const
+                  ).map((opt) => {
+                    const active = draft.showcaseScene === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        onClick={() => patchDraft({ showcaseScene: opt.value as SPAGameModeShowcaseScene })}
+                        className={cn(
+                          'h-6 px-2.5 spa-chamfer-sm font-mono text-[10px] uppercase spa-snap cursor-pointer',
+                          active
+                            ? 'bg-cyan-500/22 border border-cyan-400/60 text-cyan-200 font-bold'
+                            : 'border border-transparent text-slate-400 hover:text-slate-100'
+                        )}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                {isTopDirty('showcaseScene') && savedSelected && (
+                  <button
+                    type="button"
+                    title="Undo showcase scene change"
+                    onClick={() => patchDraft({ showcaseScene: savedSelected.showcaseScene })}
+                    className="h-6 px-1.5 spa-chamfer-sm bg-amber-500/18 hover:bg-amber-500/32 border border-amber-400/50 text-amber-200 cursor-pointer"
+                  >
+                    <RotateCcw className="size-3" />
+                  </button>
+                )}
+              </div>
             </div>
             <div className="flex flex-wrap gap-1.5">
               {showcaseCandidates.map((u) => {
@@ -853,11 +1105,12 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
                   <button
                     key={u.unitClass}
                     type="button"
+                    aria-pressed={active}
                     onClick={() => toggleShowcaseUnit(u.unitClass)}
                     className={cn(
-                      'inline-flex items-center gap-1.5 px-2 py-1 border font-mono text-[10px] cursor-pointer transition-colors',
+                      'inline-flex items-center gap-1.5 px-2.5 py-1 spa-chamfer-sm border font-mono text-[10px] cursor-pointer spa-snap',
                       active
-                        ? 'bg-cyan-500/20 border-cyan-400 text-cyan-100'
+                        ? 'bg-cyan-500/20 border-cyan-400 text-cyan-100 font-bold'
                         : 'bg-slate-950/60 border-slate-700/80 text-slate-400 hover:border-slate-500'
                     )}
                   >

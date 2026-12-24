@@ -62,7 +62,7 @@ func queryPilotCatalogSnapshot() (models.PilotCatalogSnapshot, error) {
 	// 2. Doctrines
 	docRows, err := Conn.Query(`
 		SELECT doctrine_id, slug, display_name, description, brain_layer, min_rank_order,
-		       is_ensign_default, aggression, caution, cohesion_weight, disengage_hp_pct,
+		       is_ensign_default, is_drone_fallback, aggression, caution, cohesion_weight, disengage_hp_pct,
 		       engagement_range_mult, flank_angle_deg, spacing_px,
 		       target_priority, tactical_maneuver, macro_objective,
 		       formation_shape, formation_placement, extra_params, is_enabled, updated_at
@@ -79,7 +79,7 @@ func queryPilotCatalogSnapshot() (models.PilotCatalogSnapshot, error) {
 		var extraRaw []byte
 		if err := docRows.Scan(
 			&d.DoctrineID, &d.Slug, &d.DisplayName, &d.Description, &d.BrainLayer, &d.MinRankOrder,
-			&d.IsEnsignDefault, &d.Aggression, &d.Caution, &d.CohesionWeight, &d.DisengageHPPct,
+			&d.IsEnsignDefault, &d.IsDroneFallback, &d.Aggression, &d.Caution, &d.CohesionWeight, &d.DisengageHPPct,
 			&d.EngagementRangeMult, &d.FlankAngleDeg, &d.SpacingPx,
 			&d.TargetPriority, &d.TacticalManeuver, &d.MacroObjective,
 			&d.FormationShape, &d.FormationPlacement, &extraRaw, &d.IsEnabled, &d.UpdatedAt,
@@ -90,6 +90,9 @@ func queryPilotCatalogSnapshot() (models.PilotCatalogSnapshot, error) {
 			_ = json.Unmarshal(extraRaw, &d.ExtraParams)
 		}
 		snap.DoctrinesByID[d.DoctrineID] = d
+		if d.Slug != "" {
+			snap.DoctrinesBySlug[d.Slug] = d
+		}
 		if d.IsEnsignDefault && d.IsEnabled {
 			snap.EnsignDefaultsByLayer[d.BrainLayer] = d
 		}
@@ -448,6 +451,39 @@ func UpsertCatalogDoctrine(d *models.CatalogDoctrine) (int, error) {
 	if d.Slug == "" || d.DisplayName == "" {
 		return 0, fmt.Errorf("doctrine slug and displayName are required")
 	}
+	if d.Aggression < 0 || d.Aggression > 1 ||
+		d.Caution < 0 || d.Caution > 1 ||
+		d.CohesionWeight < 0 || d.CohesionWeight > 1 ||
+		d.DisengageHPPct < 0 || d.DisengageHPPct > 1 {
+		return 0, fmt.Errorf("aggression, caution, cohesionWeight, and disengageHpPct must be within [0.0, 1.0]")
+	}
+	if d.EngagementRangeMult <= 0 || d.EngagementRangeMult > 3.0 {
+		return 0, fmt.Errorf("engagementRangeMult must be within (0.0, 3.0]")
+	}
+	if d.FlankAngleDeg < 0 || d.FlankAngleDeg > 180.0 {
+		return 0, fmt.Errorf("flankAngleDeg must be within [0.0, 180.0]")
+	}
+	if d.SpacingPx < 0 || d.SpacingPx > 500.0 {
+		return 0, fmt.Errorf("spacingPx must be within [0.0, 500.0]")
+	}
+	if d.IsEnsignDefault && d.IsDroneFallback {
+		return 0, fmt.Errorf("a doctrine cannot be both isEnsignDefault and isDroneFallback")
+	}
+	if d.IsEnsignDefault && d.MinRankOrder != 1 {
+		return 0, fmt.Errorf("isEnsignDefault doctrines must have minRankOrder = 1")
+	}
+	if d.IsEnsignDefault {
+		var existingID int
+		err := Conn.QueryRow(`
+			SELECT doctrine_id
+			  FROM public.spa_catalog_doctrines
+			 WHERE brain_layer = $1 AND is_ensign_default = TRUE AND doctrine_id <> $2
+			 LIMIT 1
+		`, d.BrainLayer, d.DoctrineID).Scan(&existingID)
+		if err == nil && existingID > 0 {
+			return 0, fmt.Errorf("brain_layer %q already has an is_ensign_default doctrine (#%d)", d.BrainLayer, existingID)
+		}
+	}
 	extraRaw, err := json.Marshal(d.ExtraParams)
 	if err != nil || d.ExtraParams == nil {
 		extraRaw = []byte("{}")
@@ -458,16 +494,16 @@ func UpsertCatalogDoctrine(d *models.CatalogDoctrine) (int, error) {
 		err = Conn.QueryRow(`
 			UPDATE public.spa_catalog_doctrines SET
 				slug = $1, display_name = $2, description = $3, brain_layer = $4,
-				min_rank_order = $5, is_ensign_default = $6,
-				aggression = $7, caution = $8, cohesion_weight = $9, disengage_hp_pct = $10,
-				engagement_range_mult = $11, flank_angle_deg = $12, spacing_px = $13,
-				target_priority = $14, tactical_maneuver = $15, macro_objective = $16,
-				formation_shape = $17, formation_placement = $18,
-				extra_params = $19::jsonb, is_enabled = $20, updated_at = NOW()
-			 WHERE doctrine_id = $21
+				min_rank_order = $5, is_ensign_default = $6, is_drone_fallback = $7,
+				aggression = $8, caution = $9, cohesion_weight = $10, disengage_hp_pct = $11,
+				engagement_range_mult = $12, flank_angle_deg = $13, spacing_px = $14,
+				target_priority = $15, tactical_maneuver = $16, macro_objective = $17,
+				formation_shape = $18, formation_placement = $19,
+				extra_params = $20::jsonb, is_enabled = $21, updated_at = NOW()
+			 WHERE doctrine_id = $22
 			 RETURNING doctrine_id
 		`, d.Slug, d.DisplayName, d.Description, d.BrainLayer,
-			d.MinRankOrder, d.IsEnsignDefault,
+			d.MinRankOrder, d.IsEnsignDefault, d.IsDroneFallback,
 			d.Aggression, d.Caution, d.CohesionWeight, d.DisengageHPPct,
 			d.EngagementRangeMult, d.FlankAngleDeg, d.SpacingPx,
 			d.TargetPriority, d.TacticalManeuver, d.MacroObjective,
@@ -476,14 +512,14 @@ func UpsertCatalogDoctrine(d *models.CatalogDoctrine) (int, error) {
 	} else {
 		err = Conn.QueryRow(`
 			INSERT INTO public.spa_catalog_doctrines (
-				slug, display_name, description, brain_layer, min_rank_order, is_ensign_default,
+				slug, display_name, description, brain_layer, min_rank_order, is_ensign_default, is_drone_fallback,
 				aggression, caution, cohesion_weight, disengage_hp_pct,
 				engagement_range_mult, flank_angle_deg, spacing_px,
 				target_priority, tactical_maneuver, macro_objective,
 				formation_shape, formation_placement, extra_params, is_enabled, updated_at
-			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19::jsonb,$20,NOW())
+			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20::jsonb,$21,NOW())
 			RETURNING doctrine_id
-		`, d.Slug, d.DisplayName, d.Description, d.BrainLayer, d.MinRankOrder, d.IsEnsignDefault,
+		`, d.Slug, d.DisplayName, d.Description, d.BrainLayer, d.MinRankOrder, d.IsEnsignDefault, d.IsDroneFallback,
 			d.Aggression, d.Caution, d.CohesionWeight, d.DisengageHPPct,
 			d.EngagementRangeMult, d.FlankAngleDeg, d.SpacingPx,
 			d.TargetPriority, d.TacticalManeuver, d.MacroObjective,
@@ -503,12 +539,15 @@ func DeleteCatalogDoctrine(id int) error {
 	if Conn == nil {
 		return fmt.Errorf("database connection not initialized")
 	}
-	var isDef bool
-	if err := Conn.QueryRow(`SELECT is_ensign_default FROM public.spa_catalog_doctrines WHERE doctrine_id = $1`, id).Scan(&isDef); err != nil {
+	var isDef, isDrone bool
+	if err := Conn.QueryRow(`SELECT is_ensign_default, is_drone_fallback FROM public.spa_catalog_doctrines WHERE doctrine_id = $1`, id).Scan(&isDef, &isDrone); err != nil {
 		return fmt.Errorf("doctrine not found: %w", err)
 	}
 	if isDef {
 		return fmt.Errorf("cannot delete an is_ensign_default fallback doctrine")
+	}
+	if isDrone {
+		return fmt.Errorf("cannot delete an is_drone_fallback system doctrine")
 	}
 	if _, err := Conn.Exec(`DELETE FROM public.spa_catalog_doctrines WHERE doctrine_id = $1`, id); err != nil {
 		return fmt.Errorf("delete spa_catalog_doctrines: %w", err)

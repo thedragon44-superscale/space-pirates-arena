@@ -427,7 +427,7 @@ export const SPAStorefrontAdminPanel: React.FC = () => {
                       key={l.id}
                       onClick={() => selectListingForEdit(l)}
                       className={cn(
-                        'p-2.5 rounded border flex items-center gap-2.5 cursor-pointer transition-colors',
+                        'p-2.5 spa-chamfer-sm border flex items-center gap-2.5 cursor-pointer spa-snap',
                         selected
                           ? 'bg-amber-500/12 border-amber-400/60'
                           : 'bg-slate-950/75 border-slate-800 hover:border-slate-700'
@@ -505,7 +505,7 @@ export const SPAStorefrontAdminPanel: React.FC = () => {
           </div>
 
           {/* Listing Editor Form */}
-          <div className="lg:col-span-7 bg-slate-950/75 border border-slate-800 rounded p-4 flex flex-col gap-3">
+          <div className="lg:col-span-7 bg-slate-950/75 border border-slate-800 spa-chamfer-sm p-4 flex flex-col gap-3">
             <div className="flex items-center justify-between border-b border-slate-800 pb-2">
               <span className="font-display text-xs font-bold uppercase tracking-wider text-amber-200">
                 {draft.id ? `Edit Listing #${draft.id}` : 'Create New Storefront Listing'}
@@ -518,25 +518,49 @@ export const SPAStorefrontAdminPanel: React.FC = () => {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="flex flex-col gap-1">
                 <Label className="text-[10px] font-mono uppercase text-slate-400">Item Type</Label>
-                <TacticalSelect
-                  accent="amber"
-                  ariaLabel="Listing Item Type"
-                  value={draft.itemType}
-                  disabled={Boolean(draft.id)}
-                  onValueChange={(val) =>
-                    setDraft({
-                      ...draft,
-                      itemType: val as 'pilot_pack' | 'pilot',
-                      packSlug: '',
-                      pilotId: '',
-                      category: val === 'pilot' ? 'pilots' : 'packs',
-                    })
-                  }
-                  options={[
-                    { value: 'pilot_pack', label: 'Pilot Card Pack' },
-                    { value: 'pilot', label: 'Individual Pilot' },
-                  ]}
-                />
+                <div
+                  role="radiogroup"
+                  aria-label="Listing Item Type"
+                  className={cn(
+                    'grid grid-cols-2 gap-0.5 p-0.5 spa-chamfer-sm bg-slate-900 border border-slate-700',
+                    Boolean(draft.id) && 'opacity-65 pointer-events-none'
+                  )}
+                >
+                  {(
+                    [
+                      { value: 'pilot_pack', label: 'Pilot Card Pack' },
+                      { value: 'pilot', label: 'Individual Pilot' },
+                    ] as const
+                  ).map((opt) => {
+                    const active = draft.itemType === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        disabled={Boolean(draft.id)}
+                        onClick={() =>
+                          setDraft({
+                            ...draft,
+                            itemType: opt.value,
+                            packSlug: '',
+                            pilotId: '',
+                            category: opt.value === 'pilot' ? 'pilots' : 'packs',
+                          })
+                        }
+                        className={cn(
+                          'h-7 px-2 spa-chamfer-sm font-mono text-[10px] uppercase tracking-wider spa-snap cursor-pointer',
+                          active
+                            ? 'bg-amber-500/22 border border-amber-400/60 text-amber-200 font-bold'
+                            : 'border border-transparent text-slate-400 hover:text-slate-100'
+                        )}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               <div className="flex flex-col gap-1">

@@ -17,6 +17,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Switch } from '@/components/ui/switch';
+import { ChamferButton, TacticalFrame } from '@/components/ui/tactical';
 import {
   type SpaceBucksBundle,
   type WalletSummary,
@@ -113,20 +114,27 @@ export const AccountSpaceBucksModal: React.FC<AccountSpaceBucksModalProps> = ({
 
   return (
     <Dialog open={target !== null} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="sm:max-w-lg bg-[#090e1a] border border-amber-500/40 text-slate-100">
-        <DialogHeader>
-          <DialogDescription className="font-mono text-[10px] uppercase tracking-[0.15em] text-amber-300 flex items-center gap-1.5">
+      <DialogContent className="sm:max-w-lg p-0 border-0 bg-transparent shadow-none text-[var(--spa-text-primary)]">
+        <TacticalFrame
+          variant="bulkhead"
+          chamfer="md"
+          accent="amber"
+          className="w-full"
+          contentClassName="p-5 flex flex-col gap-4"
+        >
+        <DialogHeader className="border-b border-[var(--spa-border-dim)] pb-3 pr-8">
+          <DialogDescription className="font-mono text-[10px] uppercase tracking-[0.15em] text-[var(--spa-amber)] flex items-center gap-1.5">
             <Coins className="size-3.5" />
             <span>Super-Admin Space Bucks Treasury · 1:1 USD Parity</span>
           </DialogDescription>
-          <DialogTitle className="font-display text-base uppercase tracking-wider">
+          <DialogTitle className="font-display text-base uppercase tracking-wider spa-tabular">
             {target?.username} — {formatSpaceBucks(summary?.balanceCents ?? target?.balanceCents ?? 0)}
           </DialogTitle>
         </DialogHeader>
 
         {statusMsg && (
           <div
-            className={`px-3 py-2 rounded border font-mono text-xs ${
+            className={`px-3 py-2 spa-chamfer-sm border font-mono text-xs ${
               statusMsg.kind === 'ok'
                 ? 'bg-emerald-950/40 border-emerald-500/45 text-emerald-200'
                 : 'bg-rose-950/40 border-rose-500/45 text-rose-200'
@@ -138,68 +146,69 @@ export const AccountSpaceBucksModal: React.FC<AccountSpaceBucksModalProps> = ({
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div className="flex flex-col gap-1">
-            <Label className="text-[10px] font-mono uppercase text-slate-400">Amount (Space Bucks)</Label>
+            <Label className="text-[10px] font-mono uppercase text-[var(--spa-text-secondary)]">Amount (Space Bucks)</Label>
             <Input
               type="number"
               min="0.01"
               step="0.01"
               value={amountSB}
               onChange={(e) => setAmountSB(e.target.value)}
-              className="h-8 text-xs font-mono bg-slate-950 border-slate-700"
+              className="h-8 rounded-none text-xs font-mono spa-tabular bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)]"
             />
           </div>
           <div className="flex flex-col gap-1">
-            <Label className="text-[10px] font-mono uppercase text-slate-400">Reason Tag</Label>
+            <Label className="text-[10px] font-mono uppercase text-[var(--spa-text-secondary)]">Reason Tag</Label>
             <Input
               value={reason}
               onChange={(e) => setReason(e.target.value)}
-              className="h-8 text-xs font-mono bg-slate-950 border-slate-700"
+              className="h-8 rounded-none text-xs font-mono bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)]"
             />
           </div>
         </div>
 
         <div className="flex flex-col gap-1">
-          <Label className="text-[10px] font-mono uppercase text-slate-400">Audit Note</Label>
+          <Label className="text-[10px] font-mono uppercase text-[var(--spa-text-secondary)]">Audit Note</Label>
           <Input
             value={note}
             onChange={(e) => setNote(e.target.value)}
             placeholder="e.g., Founder grant / Tournament prize / Correction"
-            className="h-8 text-xs font-mono bg-slate-950 border-slate-700"
+            className="h-8 rounded-none text-xs font-mono bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)]"
           />
         </div>
 
         <div className="flex items-center gap-2">
-          <Button
+          <ChamferButton
             type="button"
             size="sm"
+            variant="primary"
             disabled={saving}
             onClick={() => void handleAdjust(1)}
-            className="flex-1 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-mono text-xs font-bold cursor-pointer"
+            className="flex-1"
           >
             <Plus className="size-3.5" />
             <span>Mint / Grant Space Bucks</span>
-          </Button>
-          <Button
+          </ChamferButton>
+          <ChamferButton
             type="button"
             size="sm"
-            variant="destructive"
+            variant="danger"
             disabled={saving}
             onClick={() => void handleAdjust(-1)}
-            className="flex-1 font-mono text-xs font-bold cursor-pointer"
+            className="flex-1"
           >
             <Minus className="size-3.5" />
             <span>Debit Space Bucks</span>
-          </Button>
+          </ChamferButton>
         </div>
 
-        <div className="flex flex-col gap-1.5 pt-2 border-t border-slate-800">
-          <div className="flex items-center justify-between text-[10px] font-mono uppercase text-slate-400">
+        <div className="flex flex-col gap-1.5 pt-2 border-t border-[var(--spa-border-dim)]">
+          <div className="flex items-center justify-between text-[10px] font-mono uppercase text-[var(--spa-text-secondary)]">
             <span>Immutable Ledger History</span>
             {loading && <RefreshCw className="size-3 animate-spin" />}
           </div>
-          <ScrollArea className="max-h-52 rounded border border-slate-800 bg-slate-950/75 p-2">
+          <ScrollArea className="max-h-52 spa-chamfer-sm border border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] p-2">
             {(summary?.ledger ?? []).length === 0 ? (
-              <div className="py-5 text-center font-mono text-[11px] text-slate-500">
+              <div className="py-5 text-center font-mono text-[11px] text-[var(--spa-text-muted)]">
                 No transactions yet.
               </div>
             ) : (
@@ -215,7 +224,7 @@ export const AccountSpaceBucksModal: React.FC<AccountSpaceBucksModalProps> = ({
                         {e.actorUsername ? ` · by ${e.actorUsername}` : ''}
                       </div>
                     </div>
-                    <div className="text-right shrink-0">
+                    <div className="text-right shrink-0 spa-tabular">
                       <div className={e.deltaCents >= 0 ? 'text-emerald-300 font-bold' : 'text-rose-300 font-bold'}>
                         {e.deltaCents >= 0 ? '+' : ''}
                         {formatSpaceBucks(e.deltaCents)}
@@ -230,6 +239,7 @@ export const AccountSpaceBucksModal: React.FC<AccountSpaceBucksModalProps> = ({
             )}
           </ScrollArea>
         </div>
+        </TacticalFrame>
       </DialogContent>
     </Dialog>
   );
@@ -299,9 +309,16 @@ export const SpaceBucksBundlesModal: React.FC<SpaceBucksBundlesModalProps> = ({
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="sm:max-w-xl bg-[#090e1a] border border-amber-500/40 text-slate-100">
-        <DialogHeader>
-          <DialogDescription className="font-mono text-[10px] uppercase tracking-[0.15em] text-amber-300 flex items-center justify-between pr-6">
+      <DialogContent className="sm:max-w-xl p-0 border-0 bg-transparent shadow-none text-[var(--spa-text-primary)]">
+        <TacticalFrame
+          variant="bulkhead"
+          chamfer="md"
+          accent="amber"
+          className="w-full"
+          contentClassName="p-5 flex flex-col gap-4"
+        >
+        <DialogHeader className="border-b border-[var(--spa-border-dim)] pb-3 pr-8">
+          <DialogDescription className="font-mono text-[10px] uppercase tracking-[0.15em] text-[var(--spa-amber)] flex items-center justify-between pr-4">
             <span>Super-Admin Space Bucks Top-Up Bundles (1:1 USD)</span>
             <Badge
               variant="outline"
@@ -320,7 +337,7 @@ export const SpaceBucksBundlesModal: React.FC<SpaceBucksBundlesModalProps> = ({
         </DialogHeader>
 
         {msg && (
-          <div className="px-3 py-2 rounded border border-rose-500/45 bg-rose-950/40 font-mono text-xs text-rose-200">
+          <div className="px-3 py-2 spa-chamfer-sm border border-rose-500/45 bg-rose-950/40 font-mono text-xs text-rose-200">
             {msg}
           </div>
         )}
@@ -330,13 +347,13 @@ export const SpaceBucksBundlesModal: React.FC<SpaceBucksBundlesModalProps> = ({
             placeholder="slug (sb_2500)"
             value={slug}
             onChange={(e) => setSlug(e.target.value)}
-            className="h-8 text-xs font-mono bg-slate-950 border-slate-700"
+            className="h-8 rounded-none text-xs font-mono bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)]"
           />
           <Input
             placeholder="25.00 Space Bucks"
             value={displayName}
             onChange={(e) => setDisplayName(e.target.value)}
-            className="h-8 text-xs font-mono bg-slate-950 border-slate-700"
+            className="h-8 rounded-none text-xs font-mono bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)]"
           />
           <Input
             type="number"
@@ -345,7 +362,7 @@ export const SpaceBucksBundlesModal: React.FC<SpaceBucksBundlesModalProps> = ({
             placeholder="USD (1:1 SB)"
             value={usdDollars}
             onChange={(e) => setUsdDollars(e.target.value)}
-            className="h-8 text-xs font-mono bg-slate-950 border-slate-700"
+            className="h-8 rounded-none text-xs font-mono spa-tabular bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)]"
           />
           <Input
             type="number"
@@ -354,7 +371,7 @@ export const SpaceBucksBundlesModal: React.FC<SpaceBucksBundlesModalProps> = ({
             placeholder="Bonus SB"
             value={bonusDollars}
             onChange={(e) => setBonusDollars(e.target.value)}
-            className="h-8 text-xs font-mono bg-slate-950 border-slate-700"
+            className="h-8 rounded-none text-xs font-mono spa-tabular bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)]"
           />
         </div>
         <div className="flex items-center justify-between">
@@ -362,15 +379,15 @@ export const SpaceBucksBundlesModal: React.FC<SpaceBucksBundlesModalProps> = ({
             <Switch checked={active} onCheckedChange={setActive} />
             <span>Active for Purchase</span>
           </label>
-          <Button
+          <ChamferButton
             type="button"
             size="sm"
+            variant="primary"
             disabled={saving || !slug.trim() || !displayName.trim()}
             onClick={() => void handleSave()}
-            className="bg-amber-500 hover:bg-amber-400 text-slate-950 font-mono text-xs font-bold cursor-pointer"
           >
             Save Bundle
-          </Button>
+          </ChamferButton>
         </div>
 
         <ScrollArea className="max-h-60 pr-2">
@@ -378,14 +395,14 @@ export const SpaceBucksBundlesModal: React.FC<SpaceBucksBundlesModalProps> = ({
             {bundles.map((b) => (
               <div
                 key={b.slug}
-                className="p-2.5 rounded border border-slate-800 bg-slate-950/75 flex items-center justify-between gap-2 text-xs font-mono"
+                className="p-2.5 spa-chamfer-sm border border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] flex items-center justify-between gap-2 text-xs font-mono"
               >
                 <div>
                   <div className="font-bold text-amber-200">
                     {b.displayName}{' '}
                     <span className="text-slate-500 font-normal">({b.slug})</span>
                   </div>
-                  <div className="text-[11px] text-slate-400">
+                  <div className="text-[11px] text-slate-400 spa-tabular">
                     {formatUsdCents(b.usdCents)} USD → {formatSpaceBucks(b.spaceBucksCents)}
                     {b.bonusCents > 0 ? ` (+${formatSpaceBucks(b.bonusCents)} bonus)` : ''}
                   </div>
@@ -411,6 +428,7 @@ export const SpaceBucksBundlesModal: React.FC<SpaceBucksBundlesModalProps> = ({
             ))}
           </div>
         </ScrollArea>
+        </TacticalFrame>
       </DialogContent>
     </Dialog>
   );

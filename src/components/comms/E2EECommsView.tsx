@@ -834,13 +834,24 @@ export const E2EECommsView: React.FC<E2EECommsViewProps> = ({
               </div>
             )}
 
-            <div className="flex flex-col gap-3">
+            <form
+              className="flex flex-col gap-3"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (vaultStatus === 'needs_setup') {
+                  void handleCreateOrRotateKey(false);
+                } else {
+                  void handleUnlockBackup();
+                }
+              }}
+            >
               <div className="flex flex-col gap-1">
                 <Label className="text-[10px] font-mono uppercase text-slate-400">
                   Recovery Passphrase / PIN (min 6 chars)
                 </Label>
                 <Input
                   type="password"
+                  autoComplete={vaultStatus === 'needs_setup' ? 'new-password' : 'current-password'}
                   value={pinInput}
                   onChange={(e) => setPinInput(e.target.value)}
                   placeholder="Enter Recovery Passphrase..."
@@ -855,6 +866,7 @@ export const E2EECommsView: React.FC<E2EECommsViewProps> = ({
                   </Label>
                   <Input
                     type="password"
+                    autoComplete="new-password"
                     value={pinConfirm}
                     onChange={(e) => setPinConfirm(e.target.value)}
                     placeholder="Re-enter Recovery Passphrase..."
@@ -865,11 +877,10 @@ export const E2EECommsView: React.FC<E2EECommsViewProps> = ({
 
               {vaultStatus === 'needs_setup' ? (
                 <ChamferButton
-                  type="button"
+                  type="submit"
                   variant="primary"
                   size="md"
                   disabled={vaultBusy}
-                  onClick={() => void handleCreateOrRotateKey(false)}
                 >
                   <ShieldCheck className="size-4" />
                   <span>{vaultBusy ? 'Generating ECDH Keypair...' : 'Generate Keys & Backup'}</span>
@@ -877,11 +888,10 @@ export const E2EECommsView: React.FC<E2EECommsViewProps> = ({
               ) : (
                 <div className="flex flex-col gap-2">
                   <ChamferButton
-                    type="button"
+                    type="submit"
                     variant="primary"
                     size="md"
                     disabled={vaultBusy}
-                    onClick={() => void handleUnlockBackup()}
                   >
                     <Unlock className="size-4" />
                     <span>{vaultBusy ? 'Unwrapping Private Key...' : 'Unlock Full Message History'}</span>
@@ -901,7 +911,7 @@ export const E2EECommsView: React.FC<E2EECommsViewProps> = ({
                   </button>
                 </div>
               )}
-            </div>
+            </form>
           </TacticalFrame>
         </div>
       ) : (

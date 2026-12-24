@@ -86,6 +86,59 @@ export function formatPerkStatSummary(
   return formatPerkModifierSummary(perk, registryMap, 2);
 }
 
+function formatDroneFallbackName(displayName: string): string {
+  return displayName.replace(/^drone:\s*/i, '').trim() || displayName.trim();
+}
+
+/**
+ * Resolves the class-locked drone fallback base_loop display label for a unit hull
+ * (e.g. "Drone fallback: Sniper Standoff"), returning null if unset or unavailable.
+ */
+export function resolveDroneFallbackLabel(
+  unitClass: string,
+  units?: Record<string, SPAUnitConfig>,
+  catalog?: PlayerPilotCatalogResponse
+): string | null {
+  const slug = units?.[unitClass]?.defaultBaseLoopSlug?.trim();
+  if (!slug || !catalog) return null;
+  const doc =
+    catalog.droneFallbacksBySlug?.[slug] ??
+    catalog.doctrines.find((d) => d.slug === slug);
+  if (!doc?.displayName) return null;
+  return `Drone fallback: ${formatDroneFallbackName(doc.displayName)}`;
+}
+
+/**
+ * Resolves a concise squad-level drone fallback label for unpiloted hulls in a squad,
+ * falling back to "Base drone protocol" when no class-locked fallback metadata is present.
+ */
+export function resolveSquadDroneFallbackSummary(
+  squadUnits: string[],
+  pilotIds: number[] | undefined,
+  units?: Record<string, SPAUnitConfig>,
+  catalog?: PlayerPilotCatalogResponse
+): string {
+  if (!catalog || !units) return 'Base drone protocol';
+  const names: string[] = [];
+  const seen = new Set<string>();
+  squadUnits.forEach((cls, idx) => {
+    if ((pilotIds?.[idx] ?? 0) > 0) return;
+    const slug = units[cls]?.defaultBaseLoopSlug?.trim();
+    if (!slug) return;
+    const doc =
+      catalog.droneFallbacksBySlug?.[slug] ??
+      catalog.doctrines.find((d) => d.slug === slug);
+    if (!doc?.displayName) return;
+    const shortName = formatDroneFallbackName(doc.displayName);
+    if (shortName && !seen.has(shortName)) {
+      seen.add(shortName);
+      names.push(shortName);
+    }
+  });
+  if (names.length === 0) return 'Base drone protocol';
+  return `Drone fallback: ${names.join(' / ')}`;
+}
+
 export function fleetSlotKey(b: number, q: number, s: number): string {
   return `${b}-${q}-${s}`;
 }
@@ -324,7 +377,7 @@ export function evaluateSquadSynergy(
     if (pilot) {
       for (const did of pilot.doctrineIds ?? []) {
         const d = doctrinesById.get(did);
-        if (d && d.brainLayer === layer) return d;
+        if (d && !d.isDroneFallback && d.brainLayer === layer) return d;
       }
     }
     return catalog.ensignDefaultsByLayer[layer];
