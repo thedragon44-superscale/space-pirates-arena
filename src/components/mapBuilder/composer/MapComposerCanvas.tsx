@@ -1,13 +1,18 @@
 // src/components/mapBuilder/composer/MapComposerCanvas.tsx
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Grid2x2,
   Layers,
   Map as MapIcon,
+  MousePointer2,
   Play,
   Plus,
+  PlusCircle,
+  Redo2,
   Save,
   SlidersHorizontal,
   Square,
+  Undo2,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
@@ -32,6 +37,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip';
 import { ChamferButton } from '@/components/ui/tactical';
+import { type CanvasToolMode, isInteractiveControlTarget } from '../shared/editorHotkeys';
 import { EditorPlacement, MAP_TYPE_META } from './composerTypes';
 
 export interface MapComposerCanvasProps {
@@ -49,6 +55,19 @@ export interface MapComposerCanvasProps {
   resources?: Record<string, SPAResource>;
   brushBlueprintId: number | null;
   selectedIdx: number | null;
+  viewResetKey: number;
+  toolMode: CanvasToolMode;
+  onChangeToolMode: (mode: CanvasToolMode) => void;
+  snapGrid: number;
+  onChangeSnapGrid: (grid: number) => void;
+  canUndo: boolean;
+  canRedo: boolean;
+  onUndo: () => void;
+  onRedo: () => void;
+  onDuplicateSelected: () => void;
+  onNudgeSelected: (dx: number, dy: number) => void;
+  onCommitHistorySnapshot: () => void;
+  onReplacePlacement: (idx: number, patch: Partial<EditorPlacement>) => void;
   saving: boolean;
   dirty: boolean;
   propertiesOpen: boolean;
@@ -70,6 +89,7 @@ export interface MapComposerCanvasProps {
 
 const MIN_ZOOM = 0.5;
 const MAX_ZOOM = 6.0;
+const SNAP_STEPS = [0, 50, 100] as const;
 
 function resolvePlacementPositions(
   placements: EditorPlacement[],
@@ -94,7 +114,7 @@ function resolvePlacementPositions(
     if (p.parentKey) {
       const parentPos = posByKey.get(p.parentKey);
       if (parentPos && p.orbitRadius > 0) {
-        const ang = p.angle + tick * (p.orbitSpeed || 0.005);
+        const ang = p.angle + tick * (p.orbitSpeed ?? 0.005);
         posByKey.set(p.localKey, {
           x: parentPos.x + Math.cos(ang) * p.orbitRadius,
           y: parentPos.y + Math.sin(ang) * p.orbitRadius,
@@ -105,15 +125,6 @@ function resolvePlacementPositions(
     }
   }
   return posByKey;
-}
-
-function isInteractiveControlTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  return Boolean(
-    target.closest(
-      'button, a, input, textarea, select, [role="button"], [role="switch"], [role="combobox"], [role="dialog"]'
-    )
-  );
 }
 
 export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
@@ -131,6 +142,19 @@ export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
   resources,
   brushBlueprintId,
   selectedIdx,
+  viewResetKey,
+  toolMode,
+  onChangeToolMode,
+  snapGrid,
+  onChangeSnapGrid,
+  canUndo,
+  canRedo,
+  onUndo,
+  onRedo,
+  onDuplicateSelected,
+  onNudgeSelected,
+  onCommitHistorySnapshot,
+  onReplacePlacement,
   saving,
   dirty,
   propertiesOpen,
@@ -157,8 +181,12 @@ export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
   const [spaceDown, setSpaceDown] = useState<boolean>(false);
   const [previewMotion, setPreviewMotion] = useState<boolean>(false);
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
+  const [hoveredScaleHandle, setHoveredScaleHandle] = useState<boolean>(false);
+  const [cursorWorld, setCursorWorld] = useState<{ x: number; y: number } | null>(null);
 
   const draggingIdxRef = useRef<number | null>(null);
+  const scalingIdxRef = useRef<number | null>(null);
+  const dragSnapshottedRef = useRef<boolean>(false);
   const dragOffsetRef = useRef({ x: 0, y: 0 });
   const panningRef = useRef<{
     startClientX: number;
@@ -167,6 +195,17 @@ export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
     originY: number;
   } | null>(null);
   const previewTickRef = useRef<number>(0);
+
+  const snapCoord = useCallback(
+    (v: number): number => (snapGrid > 0 ? Math.round(v / snapGrid) * snapGrid : Math.round(v)),
+    [snapGrid]
+  );
+
+  const cycleSnapGrid = useCallback(() => {
+    const idx = SNAP_STEPS.indexOf(snapGrid as (typeof SNAP_STEPS)[number]);
+    const next = SNAP_STEPS[(idx + 1) % SNAP_STEPS.length];
+    onChangeSnapGrid(next);
+  }, [snapGrid, onChangeSnapGrid]);
 
   // Sync canvas dimensions to full workspace bounds
   useEffect(() => {
@@ -184,12 +223,12 @@ export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
     return () => ro.disconnect();
   }, [boundsRef]);
 
-  // Reset camera & motion preview when switching maps or dimensions dramatically
+  // Reset camera & motion preview ONLY when switching/creating a map
   useEffect(() => {
     setPreviewMotion(false);
     setZoom(1.0);
     setPan({ x: 0, y: 0 });
-  }, [editingMapId, hasActiveMap]);
+  }, [viewResetKey]);
 
   // Release pan state on window blur or when a modal disables canvas hotkeys
   useEffect(() => {
@@ -202,7 +241,7 @@ export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
     return () => window.removeEventListener('blur', handleBlur);
   }, []);
 
-  // Keyboard shortcuts: Space hold-to-pan (split keydown/keyup hooks) + Delete/Backspace selected placement
+  // Keyboard shortcuts
   useHotkeys(
     'space',
     (e) => {
@@ -227,6 +266,117 @@ export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
       enableOnFormTags: true,
     }
   );
+
+  useHotkeys(
+    'v',
+    () => onChangeToolMode('select'),
+    {
+      enabled: !hotkeysDisabled && hasActiveMap && !previewMotion,
+      preventDefault: true,
+      ignoreEventWhen: (e) => e.repeat || e.metaKey || e.ctrlKey || e.altKey || isInteractiveControlTarget(e.target),
+    }
+  );
+
+  useHotkeys(
+    'p',
+    () => onChangeToolMode('place'),
+    {
+      enabled: !hotkeysDisabled && hasActiveMap && !previewMotion,
+      preventDefault: true,
+      ignoreEventWhen: (e) => e.repeat || e.metaKey || e.ctrlKey || e.altKey || isInteractiveControlTarget(e.target),
+    }
+  );
+
+  useHotkeys(
+    'escape',
+    () => {
+      if (toolMode === 'place') {
+        onChangeToolMode('select');
+        return;
+      }
+      onSelectIdx(null);
+    },
+    {
+      enabled: !hotkeysDisabled && hasActiveMap,
+      preventDefault: true,
+      ignoreEventWhen: (e) => e.repeat || isInteractiveControlTarget(e.target),
+    }
+  );
+
+  useHotkeys(
+    'mod+z',
+    () => onUndo(),
+    {
+      enabled: !hotkeysDisabled && hasActiveMap && !previewMotion && canUndo,
+      preventDefault: true,
+      ignoreEventWhen: (e) => isInteractiveControlTarget(e.target),
+    }
+  );
+
+  useHotkeys(
+    'mod+shift+z',
+    () => onRedo(),
+    {
+      enabled: !hotkeysDisabled && hasActiveMap && !previewMotion && canRedo,
+      preventDefault: true,
+      ignoreEventWhen: (e) => isInteractiveControlTarget(e.target),
+    }
+  );
+
+  useHotkeys(
+    'mod+d',
+    () => onDuplicateSelected(),
+    {
+      enabled: !hotkeysDisabled && hasActiveMap && !previewMotion && selectedIdx !== null,
+      preventDefault: true,
+      ignoreEventWhen: (e) => e.repeat || isInteractiveControlTarget(e.target),
+    }
+  );
+
+  const canNudgeSelected = Boolean(
+    !hotkeysDisabled && hasActiveMap && !previewMotion && selectedIdx !== null
+  );
+
+  useHotkeys('up', () => onNudgeSelected(0, -1), {
+    enabled: canNudgeSelected,
+    preventDefault: true,
+    ignoreEventWhen: (e) => e.metaKey || e.ctrlKey || e.altKey || isInteractiveControlTarget(e.target),
+  });
+  useHotkeys('down', () => onNudgeSelected(0, 1), {
+    enabled: canNudgeSelected,
+    preventDefault: true,
+    ignoreEventWhen: (e) => e.metaKey || e.ctrlKey || e.altKey || isInteractiveControlTarget(e.target),
+  });
+  useHotkeys('left', () => onNudgeSelected(-1, 0), {
+    enabled: canNudgeSelected,
+    preventDefault: true,
+    ignoreEventWhen: (e) => e.metaKey || e.ctrlKey || e.altKey || isInteractiveControlTarget(e.target),
+  });
+  useHotkeys('right', () => onNudgeSelected(1, 0), {
+    enabled: canNudgeSelected,
+    preventDefault: true,
+    ignoreEventWhen: (e) => e.metaKey || e.ctrlKey || e.altKey || isInteractiveControlTarget(e.target),
+  });
+  useHotkeys('shift+up', () => onNudgeSelected(0, -10), {
+    enabled: canNudgeSelected,
+    preventDefault: true,
+    ignoreEventWhen: (e) => e.metaKey || e.ctrlKey || e.altKey || isInteractiveControlTarget(e.target),
+  });
+  useHotkeys('shift+down', () => onNudgeSelected(0, 10), {
+    enabled: canNudgeSelected,
+    preventDefault: true,
+    ignoreEventWhen: (e) => e.metaKey || e.ctrlKey || e.altKey || isInteractiveControlTarget(e.target),
+  });
+  useHotkeys('shift+left', () => onNudgeSelected(-10, 0), {
+    enabled: canNudgeSelected,
+    preventDefault: true,
+    ignoreEventWhen: (e) => e.metaKey || e.ctrlKey || e.altKey || isInteractiveControlTarget(e.target),
+  });
+  useHotkeys('shift+right', () => onNudgeSelected(10, 0), {
+    enabled: canNudgeSelected,
+    preventDefault: true,
+    ignoreEventWhen: (e) => e.metaKey || e.ctrlKey || e.altKey || isInteractiveControlTarget(e.target),
+  });
 
   const canDeleteSelectedPlacement = Boolean(
     !hotkeysDisabled && hasActiveMap && !previewMotion && selectedIdx !== null
@@ -258,7 +408,7 @@ export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
     const scale = fitScale * zoom;
     const ox = (canvasSize.width - safeW * scale) / 2 + pan.x;
     const oy = (canvasSize.height - safeH * scale) / 2 + pan.y;
-    return { scale, ox, oy };
+    return { scale, fitScale, safeW, safeH, ox, oy };
   }, [canvasSize.width, canvasSize.height, arenaW, arenaH, zoom, pan.x, pan.y]);
 
   const screenToWorld = useCallback(
@@ -275,13 +425,33 @@ export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
     [getTransform]
   );
 
-  const getPlacementRadius = useCallback(
-    (p: EditorPlacement, bp?: EnvBlueprint): number => {
-      const baseR =
-        bp?.objectType === 'command_base' ? baseUnitRadiusPx : bp?.boundingRadius || 80;
-      return baseR * (p.scale || 1);
-    },
+  const getPlacementBaseRadius = useCallback(
+    (bp?: EnvBlueprint): number =>
+      bp?.objectType === 'command_base' ? baseUnitRadiusPx : bp?.boundingRadius || 80,
     [baseUnitRadiusPx]
+  );
+
+  const getPlacementRadius = useCallback(
+    (p: EditorPlacement, bp?: EnvBlueprint): number =>
+      getPlacementBaseRadius(bp) * (p.scale || 1),
+    [getPlacementBaseRadius]
+  );
+
+  const hitTestScaleHandle = useCallback(
+    (wx: number, wy: number): boolean => {
+      if (selectedIdx === null) return false;
+      const sel = placements[selectedIdx];
+      if (!sel) return false;
+      const { scale } = getTransform();
+      const posByKey = resolvePlacementPositions(placements, 0, false, arenaW, arenaH);
+      const pos = posByKey.get(sel.localKey) || { x: sel.posX, y: sel.posY };
+      const br = getPlacementRadius(sel, bpById.get(sel.blueprintId));
+      const hx = pos.x + br;
+      const hy = pos.y;
+      const tol = Math.max(12, 14 / Math.max(0.001, scale));
+      return Math.hypot(wx - hx, wy - hy) <= tol;
+    },
+    [selectedIdx, placements, arenaW, arenaH, bpById, getTransform, getPlacementRadius]
   );
 
   const hitTestPlacement = useCallback(
@@ -326,28 +496,39 @@ export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
     }
     if (e.button !== 0) return;
 
+    if (toolMode === 'place') {
+      if (
+        brushBlueprintId !== null &&
+        w.x >= 0 &&
+        w.x <= arenaW &&
+        w.y >= 0 &&
+        w.y <= arenaH
+      ) {
+        const clampedX = Math.max(40, Math.min(arenaW - 40, snapCoord(w.x)));
+        const clampedY = Math.max(40, Math.min(arenaH - 40, snapCoord(w.y)));
+        onPlaceAt(clampedX, clampedY);
+      }
+      return;
+    }
+
+    // Select mode: check scale handle on selected placement first
+    if (selectedIdx !== null && hitTestScaleHandle(w.x, w.y)) {
+      scalingIdxRef.current = selectedIdx;
+      dragSnapshottedRef.current = false;
+      return;
+    }
+
     const hit = hitTestPlacement(w.x, w.y);
     if (hit !== null) {
       const hitP = placements[hit];
       const posByKey = resolvePlacementPositions(placements, 0, false, arenaW, arenaH);
       const visualPos = posByKey.get(hitP.localKey) || { x: hitP.posX, y: hitP.posY };
       draggingIdxRef.current = hit;
+      dragSnapshottedRef.current = false;
       dragOffsetRef.current = { x: w.x - visualPos.x, y: w.y - visualPos.y };
       onSelectIdx(hit);
-    } else if (
-      brushBlueprintId !== null &&
-      w.x >= 0 &&
-      w.x <= arenaW &&
-      w.y >= 0 &&
-      w.y <= arenaH
-    ) {
-      const clampedX = Math.max(40, Math.min(arenaW - 40, Math.round(w.x)));
-      const clampedY = Math.max(40, Math.min(arenaH - 40, Math.round(w.y)));
-      const newIdx = onPlaceAt(clampedX, clampedY);
-      if (newIdx !== null) {
-        draggingIdxRef.current = newIdx;
-        dragOffsetRef.current = { x: 0, y: 0 };
-      }
+    } else {
+      onSelectIdx(null);
     }
   };
 
@@ -364,58 +545,144 @@ export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
     if (!hasActiveMap || previewMotion) return;
     const w = screenToWorld(e.clientX, e.clientY);
 
-    if (draggingIdxRef.current !== null) {
-      const idx = draggingIdxRef.current;
-      const dragged = placements[idx];
-      if (dragged?.parentKey && dragged.orbitRadius > 0) {
-        const posByKey = resolvePlacementPositions(placements, 0, false, arenaW, arenaH);
-        const parentPos = posByKey.get(dragged.parentKey);
-        if (parentPos) {
-          const targetX = w.x - dragOffsetRef.current.x;
-          const targetY = w.y - dragOffsetRef.current.y;
-          const dx = targetX - parentPos.x;
-          const dy = targetY - parentPos.y;
-          onPatchPlacement(idx, {
-            orbitRadius: Math.max(20, Math.round(Math.hypot(dx, dy))),
-            angle: Number(Math.atan2(dy, dx).toFixed(3)),
-          });
-          return;
+    if (scalingIdxRef.current !== null) {
+      const idx = scalingIdxRef.current;
+      const target = placements[idx];
+      if (!target) return;
+      const posByKey = resolvePlacementPositions(placements, 0, false, arenaW, arenaH);
+      const pos = posByKey.get(target.localKey) || { x: target.posX, y: target.posY };
+      const baseR = Math.max(10, getPlacementBaseRadius(bpById.get(target.blueprintId)));
+      const nextScale = Math.max(
+        0.2,
+        Math.min(4.0, Number((Math.hypot(w.x - pos.x, w.y - pos.y) / baseR).toFixed(2)))
+      );
+      if (nextScale !== target.scale) {
+        if (!dragSnapshottedRef.current) {
+          onCommitHistorySnapshot();
+          dragSnapshottedRef.current = true;
         }
+        onReplacePlacement(idx, { scale: nextScale });
       }
-      onPatchPlacement(idx, {
-        posX: Math.max(20, Math.min(arenaW - 20, Math.round(w.x - dragOffsetRef.current.x))),
-        posY: Math.max(20, Math.min(arenaH - 20, Math.round(w.y - dragOffsetRef.current.y))),
-      });
       return;
     }
 
-    setHoveredIdx(hitTestPlacement(w.x, w.y));
+    if (draggingIdxRef.current !== null) {
+      const idx = draggingIdxRef.current;
+      const dragged = placements[idx];
+      if (!dragged) return;
+      const targetX = Math.max(
+        20,
+        Math.min(arenaW - 20, snapCoord(w.x - dragOffsetRef.current.x))
+      );
+      const targetY = Math.max(
+        20,
+        Math.min(arenaH - 20, snapCoord(w.y - dragOffsetRef.current.y))
+      );
+      if (dragged.parentKey && dragged.orbitRadius > 0) {
+        const posByKey = resolvePlacementPositions(placements, 0, false, arenaW, arenaH);
+        const parentPos = posByKey.get(dragged.parentKey);
+        if (parentPos) {
+          const dx = targetX - parentPos.x;
+          const dy = targetY - parentPos.y;
+          const nextOrbitR = Math.max(20, Math.round(Math.hypot(dx, dy)));
+          const nextAngle = Number(Math.atan2(dy, dx).toFixed(3));
+          const nextPosX = Math.round(targetX);
+          const nextPosY = Math.round(targetY);
+          if (
+            nextOrbitR !== dragged.orbitRadius ||
+            nextAngle !== dragged.angle ||
+            nextPosX !== dragged.posX ||
+            nextPosY !== dragged.posY
+          ) {
+            if (!dragSnapshottedRef.current) {
+              onCommitHistorySnapshot();
+              dragSnapshottedRef.current = true;
+            }
+            onReplacePlacement(idx, {
+              orbitRadius: nextOrbitR,
+              angle: nextAngle,
+              posX: nextPosX,
+              posY: nextPosY,
+            });
+          }
+          return;
+        }
+      }
+      if (targetX !== dragged.posX || targetY !== dragged.posY) {
+        if (!dragSnapshottedRef.current) {
+          onCommitHistorySnapshot();
+          dragSnapshottedRef.current = true;
+        }
+        onReplacePlacement(idx, { posX: targetX, posY: targetY });
+      }
+      return;
+    }
+
+    if (toolMode === 'place') {
+      if (w.x >= 0 && w.x <= arenaW && w.y >= 0 && w.y <= arenaH) {
+        setCursorWorld({
+          x: Math.max(40, Math.min(arenaW - 40, snapCoord(w.x))),
+          y: Math.max(40, Math.min(arenaH - 40, snapCoord(w.y))),
+        });
+      } else {
+        setCursorWorld(null);
+      }
+      setHoveredIdx(null);
+      setHoveredScaleHandle(false);
+    } else {
+      setCursorWorld(null);
+      const overHandle = hitTestScaleHandle(w.x, w.y);
+      setHoveredScaleHandle(overHandle);
+      setHoveredIdx(overHandle ? selectedIdx : hitTestPlacement(w.x, w.y));
+    }
   };
 
   const handleMouseUp = () => {
     panningRef.current = null;
     draggingIdxRef.current = null;
+    scalingIdxRef.current = null;
+    dragSnapshottedRef.current = false;
+  };
+
+  const handleMouseLeave = () => {
+    handleMouseUp();
+    setCursorWorld(null);
+    setHoveredScaleHandle(false);
   };
 
   const handleWheelRef = useRef<(e: WheelEvent) => void>(() => {});
   handleWheelRef.current = (e: WheelEvent) => {
     e.preventDefault();
     if (!hasActiveMap || previewMotion) return;
-    const w = screenToWorld(e.clientX, e.clientY);
-    const targetIdx = draggingIdxRef.current ?? hitTestPlacement(w.x, w.y);
-    if (targetIdx !== null && placements[targetIdx]) {
+
+    if (e.shiftKey && selectedIdx !== null && placements[selectedIdx]) {
+      const cur = placements[selectedIdx];
       const delta = e.deltaY < 0 ? 0.08 : -0.08;
-      const nextScale = Math.max(
-        0.2,
-        Math.min(4.0, Number((placements[targetIdx].scale + delta).toFixed(2)))
-      );
-      onPatchPlacement(targetIdx, { scale: nextScale });
-      if (selectedIdx !== targetIdx) onSelectIdx(targetIdx);
-    } else {
-      setZoom((z) =>
-        Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Number((z * (e.deltaY < 0 ? 1.15 : 0.87)).toFixed(2))))
-      );
+      const nextScale = Math.max(0.2, Math.min(4.0, Number((cur.scale + delta).toFixed(2))));
+      if (nextScale !== cur.scale) {
+        onPatchPlacement(selectedIdx, { scale: nextScale });
+      }
+      return;
     }
+
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    const mouseX = e.clientX - rect.left;
+    const mouseY = e.clientY - rect.top;
+    const { scale, fitScale, safeW, safeH, ox, oy } = getTransform();
+    const factor = e.deltaY < 0 ? 1.15 : 0.87;
+    const nextZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Number((zoom * factor).toFixed(3))));
+    if (nextZoom === zoom) return;
+
+    const worldX = (mouseX - ox) / scale;
+    const worldY = (mouseY - oy) / scale;
+    const nextScale = fitScale * nextZoom;
+    setZoom(nextZoom);
+    setPan({
+      x: Math.round(mouseX - worldX * nextScale - (canvasSize.width - safeW * nextScale) / 2),
+      y: Math.round(mouseY - worldY * nextScale - (canvasSize.height - safeH * nextScale) / 2),
+    });
   };
 
   useEffect(() => {
@@ -641,6 +908,19 @@ export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
             ctx.arc(pos.x, pos.y, br + (isSel ? 8 / scale : 4 / scale), 0, Math.PI * 2);
             ctx.stroke();
             ctx.setLineDash([]);
+
+            if (isSel && toolMode === 'select' && !previewMotion) {
+              const hx = pos.x + br;
+              const hy = pos.y;
+              const handleR = 6 / scale;
+              ctx.fillStyle = hoveredScaleHandle ? '#ffffff' : '#38bdf8';
+              ctx.strokeStyle = '#060a12';
+              ctx.lineWidth = 1.6 / scale;
+              ctx.beginPath();
+              ctx.arc(hx, hy, handleR, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.stroke();
+            }
             ctx.restore();
           }
 
@@ -653,6 +933,33 @@ export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
             pos.y + br + 16 / scale
           );
         });
+
+        // Place-mode ghost preview at cursor
+        if (toolMode === 'place' && !previewMotion && cursorWorld && brushBlueprintId !== null) {
+          const ghostBp = bpById.get(brushBlueprintId);
+          if (ghostBp) {
+            const gr = getPlacementBaseRadius(ghostBp);
+            ctx.save();
+            ctx.fillStyle = 'rgba(251, 191, 36, 0.12)';
+            ctx.strokeStyle = 'rgba(251, 191, 36, 0.85)';
+            ctx.lineWidth = 2 / scale;
+            ctx.setLineDash([7 / scale, 4 / scale]);
+            ctx.beginPath();
+            ctx.arc(cursorWorld.x, cursorWorld.y, gr, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.fillStyle = '#fde68a';
+            ctx.font = `700 ${11 / scale}px ui-monospace, monospace`;
+            ctx.textAlign = 'center';
+            ctx.fillText(
+              `+ ${ghostBp.name} (${cursorWorld.x}, ${cursorWorld.y})`,
+              cursorWorld.x,
+              cursorWorld.y + gr + 16 / scale
+            );
+            ctx.restore();
+          }
+        }
 
         ctx.restore();
       } else {
@@ -697,8 +1004,13 @@ export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
     resources,
     selectedIdx,
     hoveredIdx,
+    hoveredScaleHandle,
+    toolMode,
+    brushBlueprintId,
+    cursorWorld,
     previewMotion,
     getTransform,
+    getPlacementBaseRadius,
     getPlacementRadius,
   ]);
 
@@ -776,6 +1088,114 @@ export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
         {/* Right: Object Placement, Floating Modal Toggles, Zoom & Preview */}
         {hasActiveMap && (
           <div className="flex flex-wrap items-center gap-1.5">
+            {/* Explicit Select / Place Tool Toggle */}
+            <div
+              role="radiogroup"
+              aria-label="Arena Canvas Tool Mode"
+              className="inline-flex items-center p-0.5 bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)]"
+            >
+              <button
+                type="button"
+                role="radio"
+                aria-checked={toolMode === 'select'}
+                disabled={previewMotion}
+                onClick={() => onChangeToolMode('select')}
+                title="Select, drag & scale placed objects (V)"
+                className={cn(
+                  'h-6 px-2 inline-flex items-center gap-1 font-mono text-[10px] font-bold uppercase tracking-wider transition-colors duration-75 ease-linear cursor-pointer',
+                  toolMode === 'select'
+                    ? 'bg-[var(--spa-cyan)]/22 text-[var(--spa-cyan)] border border-[var(--spa-cyan)]/55'
+                    : 'text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)] border border-transparent'
+                )}
+              >
+                <MousePointer2 className="size-3" />
+                <span>Select (V)</span>
+              </button>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={toolMode === 'place'}
+                disabled={previewMotion}
+                onClick={() => onChangeToolMode('place')}
+                title={
+                  brushBp
+                    ? `Click anywhere inside arena to place ${brushBp.name} (P)`
+                    : 'Place mode (P)'
+                }
+                className={cn(
+                  'h-6 px-2 inline-flex items-center gap-1 font-mono text-[10px] font-bold uppercase tracking-wider transition-colors duration-75 ease-linear cursor-pointer',
+                  toolMode === 'place'
+                    ? 'bg-[var(--spa-amber)]/22 text-[var(--spa-amber)] border border-[var(--spa-amber)]/55'
+                    : 'text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)] border border-transparent'
+                )}
+              >
+                <PlusCircle className="size-3" />
+                <span>Place (P)</span>
+              </button>
+            </div>
+
+            {/* Undo / Redo */}
+            <div className="inline-flex items-center">
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      type="button"
+                      size="icon-xs"
+                      variant="outline"
+                      disabled={!canUndo || previewMotion}
+                      onClick={onUndo}
+                      aria-label="Undo"
+                      className="h-7 w-7 rounded-none bg-[var(--spa-surface-well)] hover:bg-[var(--spa-surface-smoked-hover)] border-[var(--spa-border-dim)] text-[var(--spa-text-primary)] transition-colors duration-75 ease-linear cursor-pointer"
+                    />
+                  }
+                >
+                  <Undo2 className="size-3.5" />
+                </TooltipTrigger>
+                <TooltipContent side="bottom" className="font-mono text-[10px]">
+                  Undo (Ctrl+Z)
+                </TooltipContent>
+              </Tooltip>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      type="button"
+                      size="icon-xs"
+                      variant="outline"
+                      disabled={!canRedo || previewMotion}
+                      onClick={onRedo}
+                      aria-label="Redo"
+                      className="h-7 w-7 rounded-none -ml-px bg-[var(--spa-surface-well)] hover:bg-[var(--spa-surface-smoked-hover)] border-[var(--spa-border-dim)] text-[var(--spa-text-primary)] transition-colors duration-75 ease-linear cursor-pointer"
+                    />
+                  }
+                >
+                  <Redo2 className="size-3.5" />
+                </TooltipTrigger>
+                <TooltipContent side="bottom" className="font-mono text-[10px]">
+                  Redo (Ctrl+Shift+Z)
+                </TooltipContent>
+              </Tooltip>
+            </div>
+
+            {/* Snap Grid Cycle */}
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={cycleSnapGrid}
+              title="Cycle placement & drag snap grid (Off / 50px / 100px)"
+              className={cn(
+                'h-7 rounded-none px-2 font-mono text-[11px] tabular-nums transition-colors duration-75 ease-linear cursor-pointer',
+                snapGrid > 0
+                  ? 'bg-[var(--spa-cyan)]/18 border-[var(--spa-cyan)]/60 text-[var(--spa-cyan)] hover:bg-[var(--spa-cyan)]/28'
+                  : 'bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)]'
+              )}
+            >
+              <Grid2x2 className="size-3" />
+              <span>{snapGrid > 0 ? `Snap ${snapGrid}px` : 'Snap Off'}</span>
+            </Button>
+
             <ChamferButton
               type="button"
               size="xs"
@@ -924,14 +1344,18 @@ export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
               ? 'cursor-grab active:cursor-grabbing'
               : !hasActiveMap || previewMotion
               ? 'cursor-default'
+              : toolMode === 'place'
+              ? 'cursor-crosshair'
+              : hoveredScaleHandle || scalingIdxRef.current !== null
+              ? 'cursor-ew-resize'
               : hoveredIdx !== null
               ? 'cursor-grab'
-              : 'cursor-crosshair'
+              : 'cursor-default'
           }`}
           onMouseDown={handleMouseDown}
           onMouseMove={handleMouseMove}
           onMouseUp={handleMouseUp}
-          onMouseLeave={handleMouseUp}
+          onMouseLeave={handleMouseLeave}
           onContextMenu={(e) => e.preventDefault()}
         />
 
@@ -984,9 +1408,11 @@ export const MapComposerCanvas: React.FC<MapComposerCanvasProps> = ({
           <div className="pointer-events-none absolute bottom-3 left-3 px-2.5 py-1.5 rounded-none bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)] text-[11px] text-[var(--spa-text-secondary)] z-10">
             {previewMotion
               ? 'Live arena preview: orbital moons, spin & drift trajectories'
-              : brushBp
-              ? `Click arena to place "${brushBp.name}" · Drag to move · Scroll object to scale or empty space to zoom · Space/Middle-drag to pan · Right-click or Del to remove`
-              : 'Create an object blueprint in Tab 1 first to place objects on this map'}
+              : !brushBp
+              ? 'Create an object blueprint in Tab 1 first to place objects on this map'
+              : toolMode === 'place'
+              ? `Place Mode (P): Click arena to place "${brushBp.name}" · Scroll to zoom · Space/Middle-drag to pan · V or Esc for Select`
+              : 'Select Mode (V): Drag to move · Drag edge handle or Shift+Scroll to scale · Scroll to zoom · Arrows nudge · Ctrl+D duplicate · Del/Right-click remove'}
           </div>
         )}
       </div>

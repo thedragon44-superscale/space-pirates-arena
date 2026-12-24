@@ -1,20 +1,18 @@
 // src/components/admin/SPAAdminDashboard.tsx
 // Full-width Space Pirate's Arena Database-Driven Admin Workbench.
-import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   BookOpen,
   Check,
   ChevronRight,
+  Copy,
   Menu,
   Music,
-  Play,
   Plus,
   RefreshCw,
   RotateCcw,
-  Save,
   Search,
-  Square,
   Trash2,
   UploadCloud,
 } from 'lucide-react';
@@ -23,12 +21,18 @@ import {
   BGM_TRACK_DEFAULT,
   BGM_TRACK_NONE,
   getBgmOptionsWithFallback,
+  getBgmTrackLabel,
   getRemoteBgmTracks,
+  isLegacyRemovedBgmKey,
   useBgmCatalogVersion,
 } from '../../audio/bgmCatalog';
-import { spAudio } from '../../audio/spacePiratesAudio';
 import type { AdminConfigTab } from '../../constants/variableDocs';
-import { useNavigationGuard, useShellStore, useSubmodeTag } from '../../config/shellStore';
+import {
+  useNavigationGuard,
+  useShellStore,
+  useSubmodeTag,
+  useWorkspaceDirty,
+} from '../../config/shellStore';
 import { MapDefinition, fetchMaps } from '../../services/mapService';
 import {
   SPAAdminConfigResponse,
@@ -42,18 +46,16 @@ import {
   defaultSPATuningConfig,
 } from '../../services/spaService';
 import { PlayerSession, isHouseAdminRole } from '../../services/walletService';
+import { useAdminAudioStore } from '../../stores/useAdminAudioStore';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import { Switch } from '@/components/ui/switch';
 import {
   ChamferButton,
   SecondaryWorkbenchBar,
   TacticalKeycap,
-  TacticalSelect,
   TelemetryWell,
 } from '@/components/ui/tactical';
 import {
@@ -86,6 +88,24 @@ import { SpacePiratesArenaResourcesEditor } from './SpacePiratesArenaResourcesEd
 import { SpacePiratesArenaRulesModal } from './SpacePiratesArenaRulesModal';
 import { SpacePiratesArenaUnitsEditor } from './SpacePiratesArenaUnitsEditor';
 import { MediaPickerModal } from './campaign/MediaPickerModal';
+import {
+  AdminConfirmDialog,
+  DeckButton,
+  DeckIconButton,
+  InlineConfirmArm,
+  TacticalAudioStrip,
+  TacticalCombobox,
+  type TacticalComboboxOption,
+  TacticalField,
+  TacticalNumberInput,
+  TacticalSegmentedControl,
+  TacticalSelect,
+  TacticalSliderField,
+  TacticalSwitchRow,
+  UnsavedChangesGuardDialog,
+  WorkbenchCommitBar,
+  useUndoStack,
+} from './ui';
 
 export interface SPAAdminDashboardProps {
   player: PlayerSession;
@@ -100,96 +120,116 @@ interface SelectOpt {
   dotColor?: string;
 }
 
-const REMATCH_MAP_OPTIONS: readonly SelectOpt[] = [
-  { value: 'same', label: 'Keep Same Map', dotColor: '#38bdf8' },
-  { value: 'rotate_arena', label: 'Rotate Arena Maps', dotColor: '#fbbf24' },
-  { value: 'random_arena', label: 'Random Arena Map', dotColor: '#a855f7' },
+const REMATCH_MAP_SEGMENTS: ReadonlyArray<{
+  value: SPARematchMapMode;
+  label: string;
+  title: string;
+}> = [
+  { value: 'same', label: 'Same', title: 'Keep Same Map' },
+  { value: 'rotate_arena', label: 'Rotate', title: 'Rotate Arena Maps' },
+  { value: 'random_arena', label: 'Random', title: 'Random Arena Map' },
 ];
 
-interface ConfigFieldBoxProps {
-  fieldId: string;
-  label: string;
-  labelClassName?: string;
-  className?: string;
-  dirty?: boolean;
-  deltaLabel?: string;
+const RULESET_DIFF_KEYS: ReadonlyArray<keyof SPARuleset> = [
+  'name',
+  'squadCostMultiplier',
+  'battalionCostMultiplier',
+  'deployCooldownTicks',
+  'countdownSec',
+  'targetClusterCount',
+  'cargoDropPct',
+  'cargoDropTtlSec',
+  'fullCargoOffloadBonusPct',
+  'baseOffloadRadius',
+  'defaultArenaMapId',
+  'rematchMapMode',
+  'rematchCountdownSec',
+  'allowInstantRematch',
+  'reloadConfigOnRematch',
+  'bgmTrack',
+];
+
+const TUNING_DIFF_KEYS: ReadonlyArray<keyof SPATuningConfig> = [
+  'cargoPickupRadius',
+  'cargoSeekRange',
+  'rallyAuraRegenPerSec',
+  'baseRallyRegenPerSec',
+  'repairSupplyMax',
+  'healingRebindRange',
+  'cryoDamageMult',
+  'cryoBaseDamageMult',
+  'cryoMinSpeedFloor',
+  'squadLeashRadius',
+  'cornerBaseMargin',
+  'openingWindowSec',
+  'multiplayerReadyTimerSec',
+  'capitalClinchHoldPct',
+  'recruitIntervalMult',
+  'tacticianIntervalMult',
+  'corsairIntervalMult',
+];
+
+function normalizeRuleset(r: SPARuleset): SPARuleset {
+  return {
+    ...r,
+    bgmTrack: r.bgmTrack || BGM_TRACK_DEFAULT,
+    menuBgmTrack: r.menuBgmTrack || BGM_TRACK_NONE,
+    tuning: { ...defaultSPATuningConfig(), ...(r.tuning || {}) },
+  };
+}
+
+function countRulesetChanges(draft: SPARuleset | null, saved: SPARuleset | null): number {
+  if (!draft || !saved) return 0;
+  let count = 0;
+  for (const k of RULESET_DIFF_KEYS) {
+    if (draft[k] !== saved[k]) count++;
+  }
+  for (const k of TUNING_DIFF_KEYS) {
+    if ((draft.tuning[k] ?? 0) !== (saved.tuning[k] ?? 0)) count++;
+  }
+  return count;
+}
+
+const ProfileNameInputField: React.FC<{
+  value: string;
+  dirty: boolean;
+  onChange: (next: string) => void;
   onUndo?: () => void;
-  children: React.ReactNode;
-}
-
-const ConfigFieldBox: React.FC<ConfigFieldBoxProps> = ({
-  fieldId,
-  label,
-  labelClassName = 'text-slate-400',
-  className,
-  dirty,
-  deltaLabel,
-  onUndo,
-  children,
-}) => {
-  const { highlightClass } = useConfigFieldHighlight(fieldId);
+}> = ({ value, dirty, onChange, onUndo }) => {
+  const { highlightClass } = useConfigFieldHighlight('name');
   return (
     <div
-      data-config-field={fieldId}
+      data-config-field="name"
       className={cn(
-        'flex flex-col gap-1 p-1 -m-1 transition-all',
-        dirty && 'ring-1 ring-amber-400/75 bg-amber-500/[0.06] spa-chamfer-sm',
-        highlightClass,
-        className
-      )}
-    >
-      <div className="flex items-center justify-between gap-1">
-        <Label className={cn('font-mono text-[10px] uppercase tracking-wide', labelClassName)}>
-          {label}
-        </Label>
-        <div className="flex items-center gap-1 shrink-0">
-          {dirty && onUndo && (
-            <button
-              type="button"
-              title={deltaLabel ? `Undo (${deltaLabel})` : 'Undo change'}
-              onClick={onUndo}
-              className="inline-flex items-center gap-0.5 px-1 h-4 bg-amber-500/18 hover:bg-amber-500/32 border border-amber-400/50 text-[8px] font-mono text-amber-200 cursor-pointer spa-tabular"
-            >
-              {deltaLabel && <span className="max-w-[78px] truncate">{deltaLabel}</span>}
-              <RotateCcw className="size-2.5 shrink-0" />
-            </button>
-          )}
-          <ConfigHelpTrigger fieldKey={fieldId} />
-        </div>
-      </div>
-      {children}
-    </div>
-  );
-};
-
-interface ConfigSwitchRowProps {
-  fieldId: string;
-  label: string;
-  checked: boolean;
-  onCheckedChange: (checked: boolean) => void;
-}
-
-const ConfigSwitchRow: React.FC<ConfigSwitchRowProps> = ({
-  fieldId,
-  label,
-  checked,
-  onCheckedChange,
-}) => {
-  const id = useId();
-  const { highlightClass } = useConfigFieldHighlight(fieldId);
-  return (
-    <div
-      data-config-field={fieldId}
-      className={cn(
-        'inline-flex items-center gap-2 px-2.5 py-1.5 spa-surface-well spa-chamfer-sm spa-snap',
+        'flex items-center gap-1.5 flex-1 min-w-[180px] max-w-[340px]',
         highlightClass
       )}
     >
-      <Switch id={id} size="sm" checked={checked} onCheckedChange={onCheckedChange} />
-      <Label htmlFor={id} className="font-mono text-[11px] text-slate-200 cursor-pointer">
-        {label}
-      </Label>
-      <ConfigHelpTrigger fieldKey={fieldId} />
+      <div className="relative flex-1 min-w-0 flex items-center">
+        <input
+          type="text"
+          maxLength={96}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          aria-label="Profile Name"
+          placeholder="Ruleset Profile Name..."
+          className={cn(
+            'spa-input-deck h-8 w-full px-2.5 text-xs font-display font-bold uppercase tracking-wide',
+            dirty && 'border-l-4 border-l-[var(--spa-amber)] text-[var(--spa-amber-hot)]'
+          )}
+        />
+      </div>
+      {dirty && onUndo && (
+        <button
+          type="button"
+          title="Undo profile name change"
+          onClick={onUndo}
+          className="inline-flex h-8 w-8 items-center justify-center rounded-none border-2 border-[var(--spa-amber)] bg-[var(--spa-amber-dim)] text-[var(--spa-amber-hot)] hover:bg-[var(--spa-amber)] hover:text-[#06070a] spa-snap cursor-pointer shrink-0"
+        >
+          <RotateCcw className="size-3.5" />
+        </button>
+      )}
+      <ConfigHelpTrigger fieldKey="name" />
     </div>
   );
 };
@@ -238,83 +278,6 @@ function clampRulesetDraft(d: SPARuleset): SPARuleset {
   };
 }
 
-interface ClampedNumericInputProps {
-  value: number;
-  min: number;
-  max?: number;
-  step?: number;
-  fallback: number;
-  integer?: boolean;
-  className?: string;
-  onCommit: (next: number) => void;
-}
-
-const ClampedNumericInput: React.FC<ClampedNumericInputProps> = ({
-  value,
-  min,
-  max,
-  step,
-  fallback,
-  integer = false,
-  className,
-  onCommit,
-}) => {
-  const [text, setText] = useState<string>(String(value));
-  const [focused, setFocused] = useState<boolean>(false);
-
-  useEffect(() => {
-    if (!focused) {
-      setText(String(value));
-    }
-  }, [value, focused]);
-
-  const commit = (rawStr: string) => {
-    const trimmed = rawStr.trim();
-    const parsed = trimmed === '' ? NaN : Number(trimmed);
-    const next = clampNum(parsed, min, max, fallback, integer);
-    setText(String(next));
-    onCommit(next);
-  };
-
-  return (
-    <Input
-      type="number"
-      min={min}
-      max={max}
-      step={step}
-      value={focused ? text : String(value)}
-      onFocus={() => {
-        setFocused(true);
-        setText(String(value));
-      }}
-      onChange={(e) => {
-        const nextText = e.target.value;
-        setText(nextText);
-        const trimmed = nextText.trim();
-        if (trimmed === '' || trimmed === '-' || trimmed === '.' || trimmed.endsWith('.')) {
-          return;
-        }
-        const parsed = Number(trimmed);
-        if (!Number.isFinite(parsed)) return;
-        const candidate = integer ? Math.floor(parsed) : parsed;
-        if (candidate >= min && (max === undefined || candidate <= max)) {
-          onCommit(candidate);
-        }
-      }}
-      onBlur={() => {
-        setFocused(false);
-        commit(text);
-      }}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') {
-          e.currentTarget.blur();
-        }
-      }}
-      className={className}
-    />
-  );
-};
-
 export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
   player,
   backLabel = 'Command Bridge',
@@ -348,19 +311,29 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
 
   // Ruleset editor state (supports switching & cloning multiple spa_rulesets profiles)
   const [selectedRulesetId, setSelectedRulesetId] = useState<number>(0);
-  const [rulesetDraft, setRulesetDraft] = useState<SPARuleset | null>(null);
+  const draftStack = useUndoStack<SPARuleset | null>(null);
+  const rulesetDraft = draftStack.state;
+  const [clonePopoverOpen, setClonePopoverOpen] = useState<boolean>(false);
   const [cloneName, setCloneName] = useState<string>('');
   const [savingRuleset, setSavingRuleset] = useState<boolean>(false);
   const [rulesetMsg, setRulesetMsg] = useState<string | null>(null);
   const [rulesetErr, setRulesetErr] = useState<string | null>(null);
-  const [previewingBgm, setPreviewingBgm] = useState<'match' | null>(null);
-  const previewingBgmRef = useRef<'match' | null>(null);
+  const [pendingRulesetId, setPendingRulesetId] = useState<number | null>(null);
+  const [confirmAction, setConfirmAction] = useState<'delete' | 'activate' | null>(null);
 
   // Resource & Unit dirty counters (for navigation guard)
   const [dirtyResCount, setDirtyResCount] = useState<number>(0);
   const [dirtyUnitCount, setDirtyUnitCount] = useState<number>(0);
   const forceHydrateRulesetRef = useRef<boolean>(false);
   const lastHydratedRulesetRef = useRef<{ rulesetId: number; json: string } | null>(null);
+
+  const commitDraftEdit = useCallback(
+    (updater: (prev: SPARuleset) => SPARuleset) => {
+      draftStack.push((prev) => (prev ? updater(prev) : prev));
+      setRulesetMsg(null);
+    },
+    [draftStack]
+  );
 
   useEffect(() => {
     if (activeTab !== 'resources') {
@@ -372,6 +345,21 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
   const isAdmin = isHouseAdminRole(player.role);
 
   useSubmodeTag(getAdminSubmodeLabel(navRoute));
+
+  const savedRuleset = useMemo(() => {
+    if (!spaAdminConfig || !rulesetDraft) return null;
+    const raw =
+      spaAdminConfig.rulesets.find((r) => r.rulesetId === rulesetDraft.rulesetId) ?? null;
+    return raw ? normalizeRuleset(raw) : null;
+  }, [spaAdminConfig, rulesetDraft?.rulesetId]);
+
+  const dirtyFieldCount = useMemo(
+    () => countRulesetChanges(rulesetDraft, savedRuleset),
+    [rulesetDraft, savedRuleset]
+  );
+  const rulesetDirty = dirtyFieldCount > 0;
+
+  useWorkspaceDirty('rulesets', dirtyFieldCount);
 
   // Bridge shell-mounted VariableInfoModal "Jump to Tab" navigation into this workbench
   useEffect(() => {
@@ -400,21 +388,8 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
   // Warn via GlobalNavHeader guard if Ruleset or Resource drafts have unsaved edits
   useNavigationGuard('spa-admin', () => {
     const dirtyAreas: string[] = [];
-    if (spaAdminConfig && rulesetDraft) {
-      const saved =
-        spaAdminConfig.rulesets.find((r) => r.rulesetId === rulesetDraft.rulesetId) ||
-        spaAdminConfig.ruleset;
-      if (saved) {
-        const normalizedSaved: SPARuleset = {
-          ...saved,
-          bgmTrack: saved.bgmTrack || BGM_TRACK_DEFAULT,
-          menuBgmTrack: saved.menuBgmTrack || BGM_TRACK_NONE,
-          tuning: { ...defaultSPATuningConfig(), ...(saved.tuning || {}) },
-        };
-        if (JSON.stringify(rulesetDraft) !== JSON.stringify(normalizedSaved)) {
-          dirtyAreas.push(`Ruleset "${rulesetDraft.name}"`);
-        }
-      }
+    if (rulesetDirty && rulesetDraft) {
+      dirtyAreas.push(`Ruleset "${rulesetDraft.name}"`);
     }
     if (dirtyResCount > 0) {
       dirtyAreas.push(`${dirtyResCount} Resource draft${dirtyResCount === 1 ? '' : 's'}`);
@@ -427,6 +402,13 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
       : null;
   });
 
+  const anyModalOpen =
+    rulesPreviewOpen ||
+    bgmPickerOpen ||
+    navDrawerOpen ||
+    confirmAction !== null ||
+    pendingRulesetId !== null;
+
   // Ctrl+K / Cmd+K opens the Admin Config Search Engine from any tab
   useHotkeys(
     'mod+k',
@@ -434,7 +416,7 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
       openSearch('all');
     },
     {
-      enabled: isAdmin && !rulesPreviewOpen && !bgmPickerOpen && !navDrawerOpen,
+      enabled: isAdmin && !anyModalOpen,
       preventDefault: true,
       enableOnFormTags: true,
       ignoreEventWhen: (e) => e.repeat,
@@ -475,102 +457,94 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
       spaAdminConfig.rulesets.find((r) => r.rulesetId === selectedRulesetId) ||
       spaAdminConfig.ruleset;
     if (!found) return;
-    const normalized: SPARuleset = {
-      ...found,
-      bgmTrack: found.bgmTrack || BGM_TRACK_DEFAULT,
-      menuBgmTrack: found.menuBgmTrack || BGM_TRACK_NONE,
-      tuning: { ...defaultSPATuningConfig(), ...(found.tuning || {}) },
-    };
+    const normalized = normalizeRuleset(found);
     const nextJson = JSON.stringify(normalized);
     const force = forceHydrateRulesetRef.current;
     forceHydrateRulesetRef.current = false;
 
-    setRulesetDraft((prev) => {
-      const prevBaseline = lastHydratedRulesetRef.current;
-      const switchingRuleset = !prev || prev.rulesetId !== normalized.rulesetId;
-      const isDirty =
-        prev !== null &&
-        prevBaseline !== null &&
-        prevBaseline.rulesetId === prev.rulesetId &&
-        JSON.stringify(prev) !== prevBaseline.json;
+    const prev = draftStack.state;
+    const prevBaseline = lastHydratedRulesetRef.current;
+    const switchingRuleset = !prev || prev.rulesetId !== normalized.rulesetId;
+    const isDirtyNow =
+      prev !== null &&
+      prevBaseline !== null &&
+      prevBaseline.rulesetId === prev.rulesetId &&
+      JSON.stringify(prev) !== prevBaseline.json;
 
-      if (!force && !switchingRuleset && isDirty) {
-        if (prev.isActive !== normalized.isActive) {
-          lastHydratedRulesetRef.current = { rulesetId: normalized.rulesetId, json: nextJson };
-          return { ...prev, isActive: normalized.isActive };
-        }
-        return prev;
+    if (!force && !switchingRuleset && isDirtyNow) {
+      if (prev.isActive !== normalized.isActive) {
+        lastHydratedRulesetRef.current = { rulesetId: normalized.rulesetId, json: nextJson };
+        draftStack.replace((p) => (p ? { ...p, isActive: normalized.isActive } : p));
       }
+      return;
+    }
 
-      lastHydratedRulesetRef.current = { rulesetId: normalized.rulesetId, json: nextJson };
-      return normalized;
-    });
+    lastHydratedRulesetRef.current = { rulesetId: normalized.rulesetId, json: nextJson };
+    draftStack.reset(normalized);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [spaAdminConfig, selectedRulesetId]);
 
   const rulesetOptions = useMemo<SelectOpt[]>(() => {
     return (spaAdminConfig?.rulesets || []).map((r) => ({
       value: String(r.rulesetId),
       label: `${r.name}${r.isActive ? ' ★ Active' : ''}`,
-      dotColor: r.isActive ? '#34d399' : '#94a3b8',
+      dotColor: r.isActive ? '#00ff88' : '#7b8799',
     }));
   }, [spaAdminConfig?.rulesets]);
 
   const defaultMapOptions = useMemo<SelectOpt[]>(() => {
     const opts: SelectOpt[] = [
-      { value: '0', label: 'None (Manual Pick in Lobby)', dotColor: '#94a3b8' },
+      { value: '0', label: 'None (Manual Pick in Lobby)', dotColor: '#7b8799' },
     ];
     for (const m of arenaMaps) {
       opts.push({
         value: String(m.id),
         label: `${m.name} (${Math.round(m.width)}×${Math.round(m.height)})`,
-        dotColor: '#38bdf8',
+        dotColor: '#00e5ff',
       });
     }
     return opts;
   }, [arenaMaps]);
 
-  const stopBgmPreview = useCallback(() => {
-    if (previewingBgmRef.current !== null) {
-      previewingBgmRef.current = null;
-      setPreviewingBgm(null);
-      spAudio.stopBGM();
-      window.dispatchEvent(new CustomEvent('spa:menu-bgm-sync'));
-    }
-  }, []);
-
-  const toggleBgmPreview = useCallback(
-    (field: 'match', track: string) => {
-      const normalized = (track || '').trim() || BGM_TRACK_NONE;
-      if (previewingBgmRef.current === field || normalized === BGM_TRACK_NONE) {
-        stopBgmPreview();
-        return;
-      }
-      previewingBgmRef.current = field;
-      setPreviewingBgm(field);
-      spAudio.unlock();
-      spAudio.startBGM(normalized);
-    },
-    [stopBgmPreview]
-  );
-
   useEffect(() => {
     if (activeTab !== 'rulesets' || arenaConfigSubTab !== 'rulesets') {
-      stopBgmPreview();
+      useAdminAudioStore.getState().stop();
     }
-  }, [activeTab, arenaConfigSubTab, stopBgmPreview]);
+  }, [activeTab, arenaConfigSubTab]);
 
   useEffect(() => {
     return () => {
-      stopBgmPreview();
+      useAdminAudioStore.getState().stop();
     };
-  }, [stopBgmPreview]);
+  }, []);
 
   const bgmVersion = useBgmCatalogVersion();
-  const matchBgmOptions = useMemo<readonly SelectOpt[]>(
-    () => getBgmOptionsWithFallback(rulesetDraft?.bgmTrack, true),
-    [rulesetDraft?.bgmTrack, bgmVersion]
-  );
+  const matchBgmComboboxOptions = useMemo<TacticalComboboxOption[]>(() => {
+    return getBgmOptionsWithFallback(rulesetDraft?.bgmTrack, true).map((o) => {
+      const isPlayable = o.value !== BGM_TRACK_NONE && !isLegacyRemovedBgmKey(o.value);
+      return {
+        value: o.value,
+        label: o.label,
+        group:
+          o.source === 'builtin'
+            ? 'BUILTIN'
+            : o.source === 'remote'
+            ? 'MINIO LIBRARY'
+            : 'CUSTOM / LEGACY',
+        badge: o.source === 'remote' ? 'OPUS' : o.source === 'missing' ? 'MISSING' : undefined,
+        meta: o.filename,
+        dotColor: o.dotColor,
+        audioPath: isPlayable ? o.value : undefined,
+      };
+    });
+  }, [rulesetDraft?.bgmTrack, bgmVersion]);
   const remoteBgmCount = getRemoteBgmTracks().length;
+
+  const activeBgmAudioSrc = useMemo(() => {
+    const track = (rulesetDraft?.bgmTrack || BGM_TRACK_DEFAULT).trim();
+    if (!track || track === BGM_TRACK_NONE || isLegacyRemovedBgmKey(track)) return null;
+    return track;
+  }, [rulesetDraft?.bgmTrack]);
 
   const previewConfig = useMemo(() => {
     if (!spaAdminConfig) return null;
@@ -585,17 +559,11 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
     };
   }, [spaAdminConfig]);
 
-  const patchTuning = (patch: Partial<SPATuningConfig>) => {
-    setRulesetDraft((prev) =>
-      prev ? { ...prev, tuning: { ...prev.tuning, ...patch } } : prev
-    );
-    setRulesetMsg(null);
-  };
-
-  const savedRuleset = useMemo(
-    () =>
-      spaAdminConfig?.rulesets.find((r) => r.rulesetId === rulesetDraft?.rulesetId) ?? null,
-    [spaAdminConfig, rulesetDraft?.rulesetId]
+  const patchTuning = useCallback(
+    (patch: Partial<SPATuningConfig>) => {
+      commitDraftEdit((prev) => ({ ...prev, tuning: { ...prev.tuning, ...patch } }));
+    },
+    [commitDraftEdit]
   );
 
   const rsDirty = <K extends keyof SPARuleset>(key: K): boolean =>
@@ -614,10 +582,10 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
     return `${x}→${y}`;
   };
 
-  const handleSaveRuleset = async () => {
-    if (!rulesetDraft) return;
+  const handleSaveRuleset = async (): Promise<boolean> => {
+    if (!rulesetDraft) return false;
     const sanitized = clampRulesetDraft(rulesetDraft);
-    setRulesetDraft(sanitized);
+    draftStack.replace(sanitized);
     setSavingRuleset(true);
     setRulesetErr(null);
     setRulesetMsg(null);
@@ -627,11 +595,31 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
       await refreshConfig();
       window.dispatchEvent(new CustomEvent('spa:config-updated'));
       setRulesetMsg('Saved! Applies to new rooms & next rematch.');
+      return true;
     } catch (err) {
       setRulesetErr(err instanceof Error ? err.message : 'Failed to save Arena ruleset');
+      return false;
     } finally {
       setSavingRuleset(false);
     }
+  };
+
+  const handleDiscardRuleset = () => {
+    if (!savedRuleset) return;
+    draftStack.reset(normalizeRuleset(savedRuleset));
+    setRulesetMsg(null);
+    setRulesetErr(null);
+  };
+
+  const handleSelectRulesetProfile = (nextId: number) => {
+    if (nextId === selectedRulesetId) return;
+    if (rulesetDirty) {
+      setPendingRulesetId(nextId);
+      return;
+    }
+    setSelectedRulesetId(nextId);
+    setRulesetMsg(null);
+    setRulesetErr(null);
   };
 
   const handleCloneRuleset = async () => {
@@ -647,6 +635,7 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
         false
       );
       setCloneName('');
+      setClonePopoverOpen(false);
       await refreshConfig();
       if (res.ruleset?.rulesetId) {
         setSelectedRulesetId(res.ruleset.rulesetId);
@@ -666,6 +655,7 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
     setRulesetMsg(null);
     try {
       await adminActivateSPARuleset(rulesetDraft.rulesetId);
+      setConfirmAction(null);
       await refreshConfig();
       window.dispatchEvent(new CustomEvent('spa:config-updated'));
       setRulesetMsg(`Activated "${rulesetDraft.name}" as live Arena ruleset.`);
@@ -683,6 +673,7 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
     setRulesetMsg(null);
     try {
       await adminDeleteSPARuleset(rulesetDraft.rulesetId);
+      setConfirmAction(null);
       setSelectedRulesetId(0);
       await refreshConfig();
       setRulesetMsg('Deleted inactive ruleset profile.');
@@ -695,8 +686,8 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
 
   if (!isAdmin) {
     return (
-      <div className="relative h-full w-full bg-[#050811] text-slate-100 flex flex-col items-center justify-center gap-4 p-6">
-        <div className="text-rose-300 font-display text-xl font-bold uppercase tracking-wider">
+      <div className="relative h-full w-full bg-[#06070a] text-[var(--spa-text-primary)] flex flex-col items-center justify-center gap-4 p-6">
+        <div className="text-[var(--spa-danger)] font-display text-xl font-bold uppercase tracking-wider">
           Admin Access Required
         </div>
         <Button
@@ -710,38 +701,6 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
       </div>
     );
   }
-
-  const rulesetDirty = useMemo(() => {
-    if (!rulesetDraft || !spaAdminConfig) return false;
-    const src = (spaAdminConfig.rulesets || []).find(
-      (r) => r.rulesetId === rulesetDraft.rulesetId
-    );
-    if (!src) return false;
-    return JSON.stringify(rulesetDraft) !== JSON.stringify(src);
-  }, [rulesetDraft, spaAdminConfig]);
-
-  useHotkeys(
-    'ctrl+s, meta+s',
-    (e) => {
-      if (
-        activeTab === 'rulesets' &&
-        arenaConfigSubTab === 'rulesets' &&
-        rulesetDraft &&
-        rulesetDirty &&
-        !savingRuleset &&
-        !rulesPreviewOpen &&
-        !bgmPickerOpen
-      ) {
-        e.preventDefault();
-        void handleSaveRuleset();
-      }
-    },
-    { enableOnFormTags: true },
-    [activeTab, arenaConfigSubTab, rulesetDraft, rulesetDirty, savingRuleset, rulesPreviewOpen, bgmPickerOpen]
-  );
-
-  const numCls =
-    'h-7 px-2 spa-surface-well border-[var(--spa-border-dim)] focus-visible:border-[var(--spa-cyan)] text-[var(--spa-text-primary)] spa-tabular text-[11px]';
 
   const breadcrumbParts = getAdminBreadcrumb(navRoute);
 
@@ -878,25 +837,19 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                 <RefreshCw className={`size-3 ${loading ? 'animate-spin' : ''}`} />
               </ChamferButton>
 
-              {activeTab === 'rulesets' && arenaConfigSubTab === 'rulesets' && rulesetDraft && (
-                <ChamferButton
-                  type="button"
-                  variant={rulesetDirty ? 'primary' : 'telemetry'}
-                  size="xs"
-                  disabled={savingRuleset || !rulesetDirty}
-                  onClick={() => void handleSaveRuleset()}
-                  className="h-7"
+              {activeTab === 'rulesets' && arenaConfigSubTab === 'rulesets' && dirtyFieldCount > 0 && (
+                <Badge
+                  variant="outline"
+                  className="h-7 rounded-none px-2 font-mono text-[10px] border-[var(--spa-amber)] bg-[var(--spa-amber-dim)] text-[var(--spa-amber-hot)] spa-tabular"
                 >
-                  <Save className="size-3" />
-                  <span>{savingRuleset ? 'Saving...' : rulesetDirty ? 'Save*' : 'Saved'}</span>
-                  <TacticalKeycap hotkey="Ctrl+S" size="xs" className="hidden xl:inline-flex" />
-                </ChamferButton>
+                  {dirtyFieldCount} Dirty
+                </Badge>
               )}
 
               {activeTab === 'units' && dirtyUnitCount > 0 && (
                 <Badge
                   variant="outline"
-                  className="h-7 rounded-none px-2 font-mono text-[10px] border-[var(--spa-border-amber)] bg-[var(--spa-amber-dim)] text-[var(--spa-amber-hot)] spa-tabular"
+                  className="h-7 rounded-none px-2 font-mono text-[10px] border-[var(--spa-amber)] bg-[var(--spa-amber-dim)] text-[var(--spa-amber-hot)] spa-tabular"
                 >
                   {dirtyUnitCount} Dirty
                 </Badge>
@@ -952,6 +905,1014 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                   />
                 </div>
               </div>
+            ) : activeTab === 'rulesets' && arenaConfigSubTab === 'rulesets' && spaAdminConfig && rulesetDraft ? (
+              <div className="flex-1 min-h-0 w-full flex flex-col overflow-hidden">
+                {/* Sticky h-12 Profile Bar (Uniform h-8 controls + Clone Popover) */}
+                <div className="shrink-0 z-20 min-h-12 border-b-2 border-[var(--spa-border-dim)] bg-[var(--spa-surface-bulkhead)] px-4 py-2 flex flex-wrap items-center gap-2.5">
+                  <div
+                    data-config-field="rulesetId"
+                    className="flex items-center gap-1.5 min-w-[230px]"
+                  >
+                    <span className="font-mono text-[9px] font-bold uppercase tracking-[0.12em] text-[var(--spa-amber-hot)] shrink-0">
+                      [PROFILE]
+                    </span>
+                    <div className="flex-1 min-w-[180px]">
+                      <TacticalSelect
+                        size="md"
+                        value={String(rulesetDraft.rulesetId)}
+                        options={rulesetOptions.map((o) => ({
+                          value: o.value,
+                          label: o.label,
+                          colorDot: o.dotColor,
+                        }))}
+                        onValueChange={(val) => handleSelectRulesetProfile(Number(val))}
+                        ariaLabel="Ruleset Profile"
+                        accent="amber"
+                      />
+                    </div>
+                    <ConfigHelpTrigger fieldKey="rulesetId" />
+                  </div>
+
+                  <ProfileNameInputField
+                    value={rulesetDraft.name}
+                    dirty={rsDirty('name')}
+                    onChange={(next) =>
+                      commitDraftEdit((prev) => ({ ...prev, name: next }))
+                    }
+                    onUndo={
+                      savedRuleset
+                        ? () =>
+                            commitDraftEdit((prev) => ({
+                              ...prev,
+                              name: savedRuleset.name,
+                            }))
+                        : undefined
+                    }
+                  />
+
+                  <div
+                    data-config-field="isActive"
+                    className="ml-auto flex flex-wrap items-center gap-2"
+                  >
+                    {/* Clone Profile Popover */}
+                    <Popover open={clonePopoverOpen} onOpenChange={setClonePopoverOpen}>
+                      <PopoverTrigger
+                        render={
+                          <DeckButton
+                            type="button"
+                            variant="secondary"
+                            size="md"
+                            disabled={savingRuleset}
+                          />
+                        }
+                      >
+                        <Copy className="size-3.5" />
+                        <span>Clone</span>
+                      </PopoverTrigger>
+                      <PopoverContent
+                        align="end"
+                        sideOffset={6}
+                        className="z-[110] w-72 rounded-none border-2 border-[var(--spa-border-bright)] bg-[var(--spa-surface-bulkhead)] p-3 shadow-[4px_4px_0px_#000000]"
+                      >
+                        <div className="flex flex-col gap-2">
+                          <div className="font-mono text-[10px] font-bold uppercase tracking-[0.12em] text-[var(--spa-cyan)]">
+                            [CLONE AS NEW PROFILE]
+                          </div>
+                          <input
+                            type="text"
+                            maxLength={96}
+                            value={cloneName}
+                            onChange={(e) => setCloneName(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                void handleCloneRuleset();
+                              }
+                            }}
+                            placeholder={`${rulesetDraft.name} Copy`}
+                            aria-label="Clone Profile Name"
+                            className="spa-input-deck h-8 w-full px-2.5 text-xs"
+                          />
+                          <div className="flex items-center justify-end gap-1.5 pt-1">
+                            <DeckButton
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => setClonePopoverOpen(false)}
+                            >
+                              Cancel
+                            </DeckButton>
+                            <DeckButton
+                              type="button"
+                              variant="primary"
+                              size="sm"
+                              disabled={savingRuleset}
+                              onClick={() => void handleCloneRuleset()}
+                            >
+                              <Plus className="size-3" />
+                              <span>Create Clone</span>
+                            </DeckButton>
+                          </div>
+                        </div>
+                      </PopoverContent>
+                    </Popover>
+
+                    {!rulesetDraft.isActive ? (
+                      <DeckButton
+                        type="button"
+                        variant="emerald"
+                        size="md"
+                        disabled={savingRuleset}
+                        onClick={() => setConfirmAction('activate')}
+                      >
+                        <Check className="size-3.5" />
+                        <span>Set Active</span>
+                      </DeckButton>
+                    ) : (
+                      <span className="inline-flex h-8 items-center gap-1.5 px-2.5 rounded-none border-2 border-[var(--spa-emerald)] bg-[var(--spa-emerald-dim)] font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--spa-emerald)]">
+                        <Check className="size-3.5" />
+                        <span>LIVE ACTIVE</span>
+                      </span>
+                    )}
+
+                    {!rulesetDraft.isActive && (
+                      <DeckIconButton
+                        type="button"
+                        variant="danger"
+                        size="md"
+                        disabled={savingRuleset}
+                        ariaLabel="Delete Inactive Profile"
+                        title="Delete Inactive Profile"
+                        onClick={() => setConfirmAction('delete')}
+                      >
+                        <Trash2 className="size-3.5" />
+                      </DeckIconButton>
+                    )}
+                  </div>
+                </div>
+
+                {/* Scrollable Ruleset Deck Body */}
+                <div className="flex-1 min-h-0 overflow-y-auto px-5 py-4">
+                  <div className="max-w-7xl mx-auto w-full flex flex-col gap-4 pb-2">
+                    {error && (
+                      <TelemetryWell tone="danger" contentClassName="p-3 text-[#ffb4c2] text-xs">
+                        {error}
+                      </TelemetryWell>
+                    )}
+
+                    {/* 1. Core Deployment, Pacing & Cargo Laws */}
+                    <section className="rounded-none border-2 border-[var(--spa-border-dim)] bg-[var(--spa-surface-bulkhead)] p-4 flex flex-col gap-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-[var(--spa-border-dim)] pb-2">
+                        <h3 className="font-display text-sm font-bold uppercase tracking-[0.1em] text-[var(--spa-cyan)]">
+                          1. Core Deployment, Pacing &amp; Cargo Laws
+                        </h3>
+                        <button
+                          type="button"
+                          onClick={() => updateNavRoute({ arenaConfigSubTab: 'modes' })}
+                          className="text-[10px] font-mono font-bold uppercase tracking-wider text-[var(--spa-cyan)] hover:underline underline-offset-2 cursor-pointer"
+                        >
+                          Economy, caps, timers &amp; win conditions live in Game Modes →
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+                        <TacticalField
+                          fieldId="squadCostMultiplier"
+                          helpKey="squadCostMultiplier"
+                          label="Squad Cost Mult"
+                          dirty={rsDirty('squadCostMultiplier')}
+                          delta={fmtRsDelta(savedRuleset?.squadCostMultiplier, rulesetDraft.squadCostMultiplier)}
+                          onUndo={savedRuleset ? () => commitDraftEdit((p) => ({ ...p, squadCostMultiplier: savedRuleset.squadCostMultiplier })) : undefined}
+                        >
+                          <TacticalNumberInput
+                            min={0.25}
+                            max={3}
+                            step={0.05}
+                            fallback={1}
+                            unit="×"
+                            scrubbable
+                            dirty={rsDirty('squadCostMultiplier')}
+                            value={rulesetDraft.squadCostMultiplier}
+                            onCommit={(v) => commitDraftEdit((p) => ({ ...p, squadCostMultiplier: v }))}
+                          />
+                        </TacticalField>
+
+                        <TacticalField
+                          fieldId="battalionCostMultiplier"
+                          helpKey="battalionCostMultiplier"
+                          label="Battalion Mult"
+                          dirty={rsDirty('battalionCostMultiplier')}
+                          delta={fmtRsDelta(savedRuleset?.battalionCostMultiplier, rulesetDraft.battalionCostMultiplier)}
+                          onUndo={savedRuleset ? () => commitDraftEdit((p) => ({ ...p, battalionCostMultiplier: savedRuleset.battalionCostMultiplier })) : undefined}
+                        >
+                          <TacticalNumberInput
+                            min={0.25}
+                            max={3}
+                            step={0.05}
+                            fallback={1}
+                            unit="×"
+                            scrubbable
+                            dirty={rsDirty('battalionCostMultiplier')}
+                            value={rulesetDraft.battalionCostMultiplier}
+                            onCommit={(v) => commitDraftEdit((p) => ({ ...p, battalionCostMultiplier: v }))}
+                          />
+                        </TacticalField>
+
+                        <TacticalField
+                          fieldId="deployCooldownTicks"
+                          helpKey="deployCooldownTicks"
+                          label="Deploy Cooldown"
+                          dirty={rsDirty('deployCooldownTicks')}
+                          delta={fmtRsDelta(savedRuleset?.deployCooldownTicks, rulesetDraft.deployCooldownTicks)}
+                          onUndo={savedRuleset ? () => commitDraftEdit((p) => ({ ...p, deployCooldownTicks: savedRuleset.deployCooldownTicks })) : undefined}
+                        >
+                          <TacticalNumberInput
+                            min={0}
+                            max={120}
+                            step={1}
+                            fallback={0}
+                            integer
+                            unit="tks"
+                            scrubbable
+                            dirty={rsDirty('deployCooldownTicks')}
+                            value={rulesetDraft.deployCooldownTicks}
+                            onCommit={(v) => commitDraftEdit((p) => ({ ...p, deployCooldownTicks: v }))}
+                          />
+                        </TacticalField>
+
+                        <TacticalField
+                          fieldId="countdownSec"
+                          helpKey="countdownSec"
+                          label="Start Countdown"
+                          dirty={rsDirty('countdownSec')}
+                          delta={fmtRsDelta(savedRuleset?.countdownSec, rulesetDraft.countdownSec)}
+                          onUndo={savedRuleset ? () => commitDraftEdit((p) => ({ ...p, countdownSec: savedRuleset.countdownSec })) : undefined}
+                        >
+                          <TacticalNumberInput
+                            min={0}
+                            max={30}
+                            step={1}
+                            fallback={0}
+                            integer
+                            unit="s"
+                            scrubbable
+                            dirty={rsDirty('countdownSec')}
+                            value={rulesetDraft.countdownSec}
+                            onCommit={(v) => commitDraftEdit((p) => ({ ...p, countdownSec: v }))}
+                          />
+                        </TacticalField>
+
+                        <TacticalField
+                          fieldId="targetClusterCount"
+                          helpKey="targetClusterCount"
+                          label="Fallback Clusters"
+                          dirty={rsDirty('targetClusterCount')}
+                          delta={fmtRsDelta(savedRuleset?.targetClusterCount, rulesetDraft.targetClusterCount)}
+                          onUndo={savedRuleset ? () => commitDraftEdit((p) => ({ ...p, targetClusterCount: savedRuleset.targetClusterCount })) : undefined}
+                        >
+                          <TacticalNumberInput
+                            min={1}
+                            max={25}
+                            step={1}
+                            fallback={1}
+                            integer
+                            unit="cls"
+                            scrubbable
+                            dirty={rsDirty('targetClusterCount')}
+                            value={rulesetDraft.targetClusterCount}
+                            onCommit={(v) => commitDraftEdit((p) => ({ ...p, targetClusterCount: v }))}
+                          />
+                        </TacticalField>
+
+                        <TacticalField
+                          fieldId="cargoDropPct"
+                          helpKey="cargoDropPct"
+                          label="Cargo Drop Ratio"
+                          dirty={rsDirty('cargoDropPct')}
+                          delta={fmtRsDelta(savedRuleset?.cargoDropPct, rulesetDraft.cargoDropPct)}
+                          onUndo={savedRuleset ? () => commitDraftEdit((p) => ({ ...p, cargoDropPct: savedRuleset.cargoDropPct })) : undefined}
+                        >
+                          <TacticalNumberInput
+                            min={0}
+                            max={1}
+                            step={0.05}
+                            fallback={0}
+                            unit="0–1"
+                            scrubbable
+                            dirty={rsDirty('cargoDropPct')}
+                            value={rulesetDraft.cargoDropPct}
+                            onCommit={(v) => commitDraftEdit((p) => ({ ...p, cargoDropPct: v }))}
+                          />
+                        </TacticalField>
+
+                        <TacticalField
+                          fieldId="cargoDropTtlSec"
+                          helpKey="cargoDropTtlSec"
+                          label="Cargo Drop TTL"
+                          dirty={rsDirty('cargoDropTtlSec')}
+                          delta={fmtRsDelta(savedRuleset?.cargoDropTtlSec, rulesetDraft.cargoDropTtlSec)}
+                          onUndo={savedRuleset ? () => commitDraftEdit((p) => ({ ...p, cargoDropTtlSec: savedRuleset.cargoDropTtlSec })) : undefined}
+                        >
+                          <TacticalNumberInput
+                            min={5}
+                            step={5}
+                            fallback={5}
+                            unit="s"
+                            scrubbable
+                            dirty={rsDirty('cargoDropTtlSec')}
+                            value={rulesetDraft.cargoDropTtlSec}
+                            onCommit={(v) => commitDraftEdit((p) => ({ ...p, cargoDropTtlSec: v }))}
+                          />
+                        </TacticalField>
+
+                        <TacticalField
+                          fieldId="fullCargoOffloadBonusPct"
+                          helpKey="fullCargoOffloadBonusPct"
+                          label="Full Load Bonus"
+                          dirty={rsDirty('fullCargoOffloadBonusPct')}
+                          delta={fmtRsDelta(savedRuleset?.fullCargoOffloadBonusPct, rulesetDraft.fullCargoOffloadBonusPct)}
+                          onUndo={savedRuleset ? () => commitDraftEdit((p) => ({ ...p, fullCargoOffloadBonusPct: savedRuleset.fullCargoOffloadBonusPct })) : undefined}
+                        >
+                          <TacticalNumberInput
+                            min={0}
+                            max={2}
+                            step={0.05}
+                            fallback={0}
+                            unit="×"
+                            scrubbable
+                            dirty={rsDirty('fullCargoOffloadBonusPct')}
+                            value={rulesetDraft.fullCargoOffloadBonusPct}
+                            onCommit={(v) => commitDraftEdit((p) => ({ ...p, fullCargoOffloadBonusPct: v }))}
+                          />
+                        </TacticalField>
+
+                        <TacticalField
+                          fieldId="baseOffloadRadius"
+                          helpKey="baseOffloadRadius"
+                          label="Base Offload Rad"
+                          dirty={rsDirty('baseOffloadRadius')}
+                          delta={fmtRsDelta(savedRuleset?.baseOffloadRadius, rulesetDraft.baseOffloadRadius)}
+                          onUndo={savedRuleset ? () => commitDraftEdit((p) => ({ ...p, baseOffloadRadius: savedRuleset.baseOffloadRadius })) : undefined}
+                        >
+                          <TacticalNumberInput
+                            min={40}
+                            step={5}
+                            fallback={40}
+                            unit="px"
+                            scrubbable
+                            dirty={rsDirty('baseOffloadRadius')}
+                            value={rulesetDraft.baseOffloadRadius}
+                            onCommit={(v) => commitDraftEdit((p) => ({ ...p, baseOffloadRadius: v }))}
+                          />
+                        </TacticalField>
+                      </div>
+                    </section>
+
+                    {/* 2. Rematch Lifecycle, Lobby Defaults & Background Music */}
+                    <section className="rounded-none border-2 border-[var(--spa-border-dim)] bg-[var(--spa-surface-bulkhead)] p-4 flex flex-col gap-3">
+                      <h3 className="font-display text-sm font-bold uppercase tracking-[0.1em] text-[var(--spa-amber-hot)] border-b-2 border-[var(--spa-border-dim)] pb-2">
+                        2. Rematch Loop, Lobby Defaults &amp; Audio
+                      </h3>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                        <TacticalField
+                          fieldId="defaultArenaMapId"
+                          helpKey="defaultArenaMapId"
+                          label="Default Arena Map"
+                          dirty={rsDirty('defaultArenaMapId')}
+                          delta="MOD"
+                          onUndo={savedRuleset ? () => commitDraftEdit((p) => ({ ...p, defaultArenaMapId: savedRuleset.defaultArenaMapId })) : undefined}
+                        >
+                          <TacticalSelect
+                            size="sm"
+                            searchable
+                            dirty={rsDirty('defaultArenaMapId')}
+                            value={String(rulesetDraft.defaultArenaMapId || 0)}
+                            options={defaultMapOptions.map((o) => ({
+                              value: o.value,
+                              label: o.label,
+                              colorDot: o.dotColor,
+                            }))}
+                            onValueChange={(val) =>
+                              commitDraftEdit((p) => ({ ...p, defaultArenaMapId: Number(val) }))
+                            }
+                            ariaLabel="Default Arena Map"
+                            accent="cyan"
+                          />
+                        </TacticalField>
+
+                        <TacticalField
+                          fieldId="rematchMapMode"
+                          helpKey="rematchMapMode"
+                          label="Rematch Map Behavior"
+                          dirty={rsDirty('rematchMapMode')}
+                          delta="MOD"
+                          onUndo={savedRuleset ? () => commitDraftEdit((p) => ({ ...p, rematchMapMode: savedRuleset.rematchMapMode })) : undefined}
+                        >
+                          <TacticalSegmentedControl
+                            value={rulesetDraft.rematchMapMode || 'same'}
+                            onValueChange={(next) =>
+                              commitDraftEdit((p) => ({ ...p, rematchMapMode: next }))
+                            }
+                            options={REMATCH_MAP_SEGMENTS}
+                            accent="amber"
+                            size="sm"
+                            fullWidth
+                            ariaLabel="Rematch Map Behavior"
+                          />
+                        </TacticalField>
+
+                        <TacticalField
+                          fieldId="rematchCountdownSec"
+                          helpKey="rematchCountdownSec"
+                          label="Rematch Countdown"
+                          dirty={rsDirty('rematchCountdownSec')}
+                          delta={fmtRsDelta(savedRuleset?.rematchCountdownSec, rulesetDraft.rematchCountdownSec)}
+                          onUndo={savedRuleset ? () => commitDraftEdit((p) => ({ ...p, rematchCountdownSec: savedRuleset.rematchCountdownSec })) : undefined}
+                        >
+                          <TacticalNumberInput
+                            min={0}
+                            max={15}
+                            step={1}
+                            fallback={0}
+                            integer
+                            unit="s"
+                            scrubbable
+                            dirty={rsDirty('rematchCountdownSec')}
+                            value={rulesetDraft.rematchCountdownSec}
+                            onCommit={(v) => commitDraftEdit((p) => ({ ...p, rematchCountdownSec: v }))}
+                          />
+                        </TacticalField>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                        <TacticalSwitchRow
+                          fieldId="allowInstantRematch"
+                          helpKey="allowInstantRematch"
+                          label="Allow Instant Rematch"
+                          description="Enable post-match rematch vote & countdown"
+                          size="sm"
+                          accent="emerald"
+                          checked={rulesetDraft.allowInstantRematch}
+                          dirty={rsDirty('allowInstantRematch')}
+                          baselineChecked={savedRuleset?.allowInstantRematch}
+                          onCheckedChange={(checked) =>
+                            commitDraftEdit((p) => ({ ...p, allowInstantRematch: checked }))
+                          }
+                          onUndo={
+                            savedRuleset
+                              ? () =>
+                                  commitDraftEdit((p) => ({
+                                    ...p,
+                                    allowInstantRematch: savedRuleset.allowInstantRematch,
+                                  }))
+                              : undefined
+                          }
+                        />
+                        <TacticalSwitchRow
+                          fieldId="reloadConfigOnRematch"
+                          helpKey="reloadConfigOnRematch"
+                          label="Reload Live DB on Rematch"
+                          description="Hot-reload ruleset, unit & resource caches between rounds"
+                          size="sm"
+                          accent="cyan"
+                          checked={rulesetDraft.reloadConfigOnRematch}
+                          dirty={rsDirty('reloadConfigOnRematch')}
+                          baselineChecked={savedRuleset?.reloadConfigOnRematch}
+                          onCheckedChange={(checked) =>
+                            commitDraftEdit((p) => ({ ...p, reloadConfigOnRematch: checked }))
+                          }
+                          onUndo={
+                            savedRuleset
+                              ? () =>
+                                  commitDraftEdit((p) => ({
+                                    ...p,
+                                    reloadConfigOnRematch: savedRuleset.reloadConfigOnRematch,
+                                  }))
+                              : undefined
+                          }
+                        />
+                      </div>
+
+                      {/* Background Music Combobox + Broadcast Audio Strip */}
+                      <div className="pt-3 border-t-2 border-[var(--spa-border-dim)] flex flex-col gap-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px]">
+                          <span className="inline-flex items-center gap-1.5 uppercase tracking-[0.1em] text-[var(--spa-emerald)] font-bold">
+                            <Music className="size-3.5" />
+                            <span>Background Music (BGM)</span>
+                          </span>
+                          <span className="text-[var(--spa-text-secondary)] spa-tabular">
+                            {remoteBgmCount} MinIO/server track{remoteBgmCount === 1 ? '' : 's'}
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-end">
+                          <TacticalField
+                            fieldId="bgmTrack"
+                            helpKey="bgmTrack"
+                            label="Default Arena Match BGM"
+                            className="lg:col-span-6"
+                            dirty={rsDirty('bgmTrack')}
+                            delta="MOD"
+                            onUndo={
+                              savedRuleset
+                                ? () =>
+                                    commitDraftEdit((p) => ({
+                                      ...p,
+                                      bgmTrack: savedRuleset.bgmTrack,
+                                    }))
+                                : undefined
+                            }
+                          >
+                            <div className="flex items-center gap-2">
+                              <div className="flex-1 min-w-0">
+                                <TacticalCombobox
+                                  value={rulesetDraft.bgmTrack || BGM_TRACK_DEFAULT}
+                                  onChange={(val) => {
+                                    commitDraftEdit((p) => ({
+                                      ...p,
+                                      bgmTrack: val || BGM_TRACK_NONE,
+                                    }));
+                                  }}
+                                  options={matchBgmComboboxOptions}
+                                  allowClear={false}
+                                  size="sm"
+                                  dirty={rsDirty('bgmTrack')}
+                                  searchPlaceholder="Filter BGM tracks..."
+                                  ariaLabel="Default Arena Match BGM"
+                                />
+                              </div>
+                              <DeckButton
+                                type="button"
+                                variant="emerald"
+                                size="sm"
+                                onClick={() => {
+                                  useAdminAudioStore.getState().stop();
+                                  setBgmPickerOpen(true);
+                                }}
+                                title="Upload new Opus BGM to MinIO or browse Music Library"
+                              >
+                                <UploadCloud className="size-3" />
+                                <span>Upload / Pick</span>
+                              </DeckButton>
+                            </div>
+                          </TacticalField>
+
+                          <div className="lg:col-span-6">
+                            <TacticalAudioStrip
+                              src={activeBgmAudioSrc}
+                              label={getBgmTrackLabel(rulesetDraft.bgmTrack)}
+                              showRadioToggle={false}
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    </section>
+
+                    {/* 3. Deep Simulation & AI Tuning — Decomposed into 5 Sub-Decks */}
+                    <section className="rounded-none border-2 border-[var(--spa-border-dim)] bg-[var(--spa-surface-bulkhead)] p-4 flex flex-col gap-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-[var(--spa-border-dim)] pb-2">
+                        <h3 className="font-display text-sm font-bold uppercase tracking-[0.1em] text-[var(--spa-emerald)]">
+                          3. Simulation, Support, Cryo &amp; AI Scaling Tuning
+                        </h3>
+                        <InlineConfirmArm
+                          iconOnly={false}
+                          label="Reset Tuning"
+                          confirmPrompt="RESET ALL 17?"
+                          ariaLabel="Reset all 17 tuning parameters to defaults"
+                          onConfirm={() => patchTuning(defaultSPATuningConfig())}
+                        />
+                      </div>
+
+                      <div className="font-mono text-[10px] text-[var(--spa-emerald)] bg-[var(--spa-emerald-dim)] border-2 border-[var(--spa-emerald)]/40 px-3 py-2">
+                        [LOCKED LAW] Harvesters strictly mine their assigned resource class only,
+                        fill to 100% cargo capacity before detaching from a node, and receive
+                        active right-of-way from friendly ships while returning.
+                      </div>
+
+                      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
+                        {/* Sub-deck 3A: Cargo Logistics */}
+                        <div className="rounded-none border-2 border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] p-3 flex flex-col gap-2.5">
+                          <div className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--spa-cyan)] border-b border-[var(--spa-border-dim)] pb-1.5">
+                            [3A // CARGO LOGISTICS]
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <TacticalField
+                              fieldId="cargoPickupRadius"
+                              helpKey="cargoPickupRadius"
+                              label="Cargo Pickup Rad"
+                              dirty={tnDirty('cargoPickupRadius')}
+                              delta={fmtRsDelta(savedRuleset?.tuning.cargoPickupRadius, rulesetDraft.tuning.cargoPickupRadius)}
+                              onUndo={savedRuleset ? () => patchTuning({ cargoPickupRadius: savedRuleset.tuning.cargoPickupRadius }) : undefined}
+                            >
+                              <TacticalNumberInput
+                                min={15}
+                                max={200}
+                                step={2}
+                                fallback={52}
+                                unit="px"
+                                scrubbable
+                                dirty={tnDirty('cargoPickupRadius')}
+                                value={rulesetDraft.tuning.cargoPickupRadius}
+                                onCommit={(v) => patchTuning({ cargoPickupRadius: v })}
+                              />
+                            </TacticalField>
+
+                            <TacticalField
+                              fieldId="cargoSeekRange"
+                              helpKey="cargoSeekRange"
+                              label="Cargo Seek Range"
+                              dirty={tnDirty('cargoSeekRange')}
+                              delta={fmtRsDelta(savedRuleset?.tuning.cargoSeekRange, rulesetDraft.tuning.cargoSeekRange)}
+                              onUndo={savedRuleset ? () => patchTuning({ cargoSeekRange: savedRuleset.tuning.cargoSeekRange }) : undefined}
+                            >
+                              <TacticalNumberInput
+                                min={100}
+                                max={4000}
+                                step={50}
+                                fallback={950}
+                                unit="px"
+                                scrubbable
+                                dirty={tnDirty('cargoSeekRange')}
+                                value={rulesetDraft.tuning.cargoSeekRange}
+                                onCommit={(v) => patchTuning({ cargoSeekRange: v })}
+                              />
+                            </TacticalField>
+                          </div>
+                        </div>
+
+                        {/* Sub-deck 3B: Rally & Repair */}
+                        <div className="rounded-none border-2 border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] p-3 flex flex-col gap-2.5">
+                          <div className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--spa-emerald)] border-b border-[var(--spa-border-dim)] pb-1.5">
+                            [3B // RALLY &amp; REPAIR]
+                          </div>
+                          <div className="grid grid-cols-2 gap-3">
+                            <TacticalField
+                              fieldId="rallyAuraRegenPerSec"
+                              helpKey="rallyAuraRegenPerSec"
+                              label="Ship Rally Regen"
+                              dirty={tnDirty('rallyAuraRegenPerSec')}
+                              delta={fmtRsDelta(savedRuleset?.tuning.rallyAuraRegenPerSec, rulesetDraft.tuning.rallyAuraRegenPerSec)}
+                              onUndo={savedRuleset ? () => patchTuning({ rallyAuraRegenPerSec: savedRuleset.tuning.rallyAuraRegenPerSec }) : undefined}
+                            >
+                              <TacticalNumberInput
+                                min={0}
+                                max={200}
+                                step={1}
+                                fallback={0}
+                                unit="sh/s"
+                                scrubbable
+                                dirty={tnDirty('rallyAuraRegenPerSec')}
+                                value={rulesetDraft.tuning.rallyAuraRegenPerSec}
+                                onCommit={(v) => patchTuning({ rallyAuraRegenPerSec: v })}
+                              />
+                            </TacticalField>
+
+                            <TacticalField
+                              fieldId="baseRallyRegenPerSec"
+                              helpKey="baseRallyRegenPerSec"
+                              label="Base Rally Regen"
+                              dirty={tnDirty('baseRallyRegenPerSec')}
+                              delta={fmtRsDelta(savedRuleset?.tuning.baseRallyRegenPerSec, rulesetDraft.tuning.baseRallyRegenPerSec)}
+                              onUndo={savedRuleset ? () => patchTuning({ baseRallyRegenPerSec: savedRuleset.tuning.baseRallyRegenPerSec }) : undefined}
+                            >
+                              <TacticalNumberInput
+                                min={0}
+                                max={200}
+                                step={1}
+                                fallback={0}
+                                unit="sh/s"
+                                scrubbable
+                                dirty={tnDirty('baseRallyRegenPerSec')}
+                                value={rulesetDraft.tuning.baseRallyRegenPerSec}
+                                onCommit={(v) => patchTuning({ baseRallyRegenPerSec: v })}
+                              />
+                            </TacticalField>
+
+                            <TacticalField
+                              fieldId="repairSupplyMax"
+                              helpKey="repairSupplyMax"
+                              label="Repair Supply Max"
+                              dirty={tnDirty('repairSupplyMax')}
+                              delta={fmtRsDelta(savedRuleset?.tuning.repairSupplyMax, rulesetDraft.tuning.repairSupplyMax)}
+                              onUndo={savedRuleset ? () => patchTuning({ repairSupplyMax: savedRuleset.tuning.repairSupplyMax }) : undefined}
+                            >
+                              <TacticalNumberInput
+                                min={50}
+                                max={5000}
+                                step={50}
+                                fallback={600}
+                                unit="hp"
+                                scrubbable
+                                dirty={tnDirty('repairSupplyMax')}
+                                value={rulesetDraft.tuning.repairSupplyMax}
+                                onCommit={(v) => patchTuning({ repairSupplyMax: v })}
+                              />
+                            </TacticalField>
+
+                            <TacticalField
+                              fieldId="healingRebindRange"
+                              helpKey="healingRebindRange"
+                              label="Heal Rebind Range"
+                              dirty={tnDirty('healingRebindRange')}
+                              delta={fmtRsDelta(savedRuleset?.tuning.healingRebindRange ?? 650, rulesetDraft.tuning.healingRebindRange ?? 650)}
+                              onUndo={savedRuleset ? () => patchTuning({ healingRebindRange: savedRuleset.tuning.healingRebindRange ?? 650 }) : undefined}
+                            >
+                              <TacticalNumberInput
+                                min={100}
+                                max={3000}
+                                step={50}
+                                fallback={650}
+                                unit="px"
+                                scrubbable
+                                dirty={tnDirty('healingRebindRange')}
+                                value={rulesetDraft.tuning.healingRebindRange ?? 650}
+                                onCommit={(v) => patchTuning({ healingRebindRange: v })}
+                              />
+                            </TacticalField>
+                          </div>
+                        </div>
+
+                        {/* Sub-deck 3C: Cryo Physics */}
+                        <div className="rounded-none border-2 border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] p-3 flex flex-col gap-2.5">
+                          <div className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--spa-cyan)] border-b border-[var(--spa-border-dim)] pb-1.5">
+                            [3C // CRYO PHYSICS]
+                          </div>
+                          <div className="flex flex-col gap-2.5">
+                            <TacticalSliderField
+                              fieldId="cryoDamageMult"
+                              helpKey="cryoDamageMult"
+                              label="Cryo Cloud Damage Mult"
+                              min={0.1}
+                              max={5}
+                              step={0.1}
+                              unit="×"
+                              accent="cyan"
+                              dirty={tnDirty('cryoDamageMult')}
+                              delta={fmtRsDelta(savedRuleset?.tuning.cryoDamageMult, rulesetDraft.tuning.cryoDamageMult)}
+                              onUndo={savedRuleset ? () => patchTuning({ cryoDamageMult: savedRuleset.tuning.cryoDamageMult }) : undefined}
+                              value={rulesetDraft.tuning.cryoDamageMult}
+                              onChange={(v) => patchTuning({ cryoDamageMult: v })}
+                            />
+
+                            <TacticalSliderField
+                              fieldId="cryoBaseDamageMult"
+                              helpKey="cryoBaseDamageMult"
+                              label="Cryo vs Base Damage Mult"
+                              min={0}
+                              max={2}
+                              step={0.05}
+                              unit="×"
+                              accent="cyan"
+                              dirty={tnDirty('cryoBaseDamageMult')}
+                              delta={fmtRsDelta(savedRuleset?.tuning.cryoBaseDamageMult, rulesetDraft.tuning.cryoBaseDamageMult)}
+                              onUndo={savedRuleset ? () => patchTuning({ cryoBaseDamageMult: savedRuleset.tuning.cryoBaseDamageMult }) : undefined}
+                              value={rulesetDraft.tuning.cryoBaseDamageMult}
+                              onChange={(v) => patchTuning({ cryoBaseDamageMult: v })}
+                            />
+
+                            <TacticalSliderField
+                              fieldId="cryoMinSpeedFloor"
+                              helpKey="cryoMinSpeedFloor"
+                              label="Cryo Min Speed Floor"
+                              min={0.05}
+                              max={0.95}
+                              step={0.05}
+                              unit="×"
+                              accent="cyan"
+                              dirty={tnDirty('cryoMinSpeedFloor')}
+                              delta={fmtRsDelta(savedRuleset?.tuning.cryoMinSpeedFloor, rulesetDraft.tuning.cryoMinSpeedFloor)}
+                              onUndo={savedRuleset ? () => patchTuning({ cryoMinSpeedFloor: savedRuleset.tuning.cryoMinSpeedFloor }) : undefined}
+                              value={rulesetDraft.tuning.cryoMinSpeedFloor}
+                              onChange={(v) => patchTuning({ cryoMinSpeedFloor: v })}
+                            />
+                          </div>
+                        </div>
+
+                        {/* Sub-deck 3D: Arena Geometry & Timers */}
+                        <div className="rounded-none border-2 border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] p-3 flex flex-col gap-2.5">
+                          <div className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--spa-text-secondary)] border-b border-[var(--spa-border-dim)] pb-1.5">
+                            [3D // ARENA GEOMETRY &amp; TIMERS]
+                          </div>
+                          <div className="grid grid-cols-2 gap-3">
+                            <TacticalField
+                              fieldId="squadLeashRadius"
+                              helpKey="squadLeashRadius"
+                              label="Squad Leash Rad"
+                              dirty={tnDirty('squadLeashRadius')}
+                              delta={fmtRsDelta(savedRuleset?.tuning.squadLeashRadius, rulesetDraft.tuning.squadLeashRadius)}
+                              onUndo={savedRuleset ? () => patchTuning({ squadLeashRadius: savedRuleset.tuning.squadLeashRadius }) : undefined}
+                            >
+                              <TacticalNumberInput
+                                min={60}
+                                max={800}
+                                step={10}
+                                fallback={210}
+                                unit="px"
+                                scrubbable
+                                dirty={tnDirty('squadLeashRadius')}
+                                value={rulesetDraft.tuning.squadLeashRadius}
+                                onCommit={(v) => patchTuning({ squadLeashRadius: v })}
+                              />
+                            </TacticalField>
+
+                            <TacticalField
+                              fieldId="cornerBaseMargin"
+                              helpKey="cornerBaseMargin"
+                              label="Base Anchor Inset"
+                              dirty={tnDirty('cornerBaseMargin')}
+                              delta={fmtRsDelta(savedRuleset?.tuning.cornerBaseMargin, rulesetDraft.tuning.cornerBaseMargin)}
+                              onUndo={savedRuleset ? () => patchTuning({ cornerBaseMargin: savedRuleset.tuning.cornerBaseMargin }) : undefined}
+                            >
+                              <TacticalNumberInput
+                                min={80}
+                                max={420}
+                                step={5}
+                                fallback={175}
+                                unit="px"
+                                scrubbable
+                                dirty={tnDirty('cornerBaseMargin')}
+                                value={rulesetDraft.tuning.cornerBaseMargin}
+                                onCommit={(v) => patchTuning({ cornerBaseMargin: v })}
+                              />
+                            </TacticalField>
+
+                            <TacticalField
+                              fieldId="openingWindowSec"
+                              helpKey="openingWindowSec"
+                              label="AI Opening Window"
+                              dirty={tnDirty('openingWindowSec')}
+                              delta={fmtRsDelta(savedRuleset?.tuning.openingWindowSec, rulesetDraft.tuning.openingWindowSec)}
+                              onUndo={savedRuleset ? () => patchTuning({ openingWindowSec: savedRuleset.tuning.openingWindowSec }) : undefined}
+                            >
+                              <TacticalNumberInput
+                                min={0}
+                                max={300}
+                                step={5}
+                                fallback={0}
+                                integer
+                                unit="s"
+                                scrubbable
+                                dirty={tnDirty('openingWindowSec')}
+                                value={rulesetDraft.tuning.openingWindowSec}
+                                onCommit={(v) => patchTuning({ openingWindowSec: v })}
+                              />
+                            </TacticalField>
+
+                            <TacticalField
+                              fieldId="multiplayerReadyTimerSec"
+                              helpKey="multiplayerReadyTimerSec"
+                              label="MP Ready Timer"
+                              dirty={tnDirty('multiplayerReadyTimerSec')}
+                              delta={fmtRsDelta(savedRuleset?.tuning.multiplayerReadyTimerSec ?? 45, rulesetDraft.tuning.multiplayerReadyTimerSec ?? 45)}
+                              onUndo={savedRuleset ? () => patchTuning({ multiplayerReadyTimerSec: savedRuleset.tuning.multiplayerReadyTimerSec ?? 45 }) : undefined}
+                            >
+                              <TacticalNumberInput
+                                min={5}
+                                max={300}
+                                step={5}
+                                fallback={45}
+                                integer
+                                unit="s"
+                                scrubbable
+                                dirty={tnDirty('multiplayerReadyTimerSec')}
+                                value={rulesetDraft.tuning.multiplayerReadyTimerSec ?? 45}
+                                onCommit={(v) => patchTuning({ multiplayerReadyTimerSec: v })}
+                              />
+                            </TacticalField>
+                          </div>
+                        </div>
+
+                        {/* Sub-deck 3E: AI Difficulty Curves (Full Width) */}
+                        <div className="lg:col-span-2 rounded-none border-2 border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] p-3 flex flex-col gap-2.5">
+                          <div className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--spa-amber-hot)] border-b border-[var(--spa-border-dim)] pb-1.5">
+                            [3E // AI DIFFICULTY CURVES]
+                          </div>
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                            <TacticalSliderField
+                              fieldId="capitalClinchHoldPct"
+                              helpKey="capitalClinchHoldPct"
+                              label="AI Capital Clinch Hold"
+                              min={0.5}
+                              max={1}
+                              step={0.05}
+                              unit="ratio"
+                              accent="amber"
+                              dirty={tnDirty('capitalClinchHoldPct')}
+                              delta={fmtRsDelta(savedRuleset?.tuning.capitalClinchHoldPct, rulesetDraft.tuning.capitalClinchHoldPct)}
+                              onUndo={savedRuleset ? () => patchTuning({ capitalClinchHoldPct: savedRuleset.tuning.capitalClinchHoldPct }) : undefined}
+                              value={rulesetDraft.tuning.capitalClinchHoldPct}
+                              onChange={(v) => patchTuning({ capitalClinchHoldPct: v })}
+                            />
+
+                            <TacticalSliderField
+                              fieldId="recruitIntervalMult"
+                              helpKey="recruitIntervalMult"
+                              label="Recruit Decision Pace"
+                              min={0.3}
+                              max={3}
+                              step={0.05}
+                              unit="×"
+                              accent="amber"
+                              dirty={tnDirty('recruitIntervalMult')}
+                              delta={fmtRsDelta(savedRuleset?.tuning.recruitIntervalMult, rulesetDraft.tuning.recruitIntervalMult)}
+                              onUndo={savedRuleset ? () => patchTuning({ recruitIntervalMult: savedRuleset.tuning.recruitIntervalMult }) : undefined}
+                              value={rulesetDraft.tuning.recruitIntervalMult}
+                              onChange={(v) => patchTuning({ recruitIntervalMult: v })}
+                            />
+
+                            <TacticalSliderField
+                              fieldId="tacticianIntervalMult"
+                              helpKey="tacticianIntervalMult"
+                              label="Tactician Decision Pace"
+                              min={0.3}
+                              max={3}
+                              step={0.05}
+                              unit="×"
+                              accent="amber"
+                              dirty={tnDirty('tacticianIntervalMult')}
+                              delta={fmtRsDelta(savedRuleset?.tuning.tacticianIntervalMult, rulesetDraft.tuning.tacticianIntervalMult)}
+                              onUndo={savedRuleset ? () => patchTuning({ tacticianIntervalMult: savedRuleset.tuning.tacticianIntervalMult }) : undefined}
+                              value={rulesetDraft.tuning.tacticianIntervalMult}
+                              onChange={(v) => patchTuning({ tacticianIntervalMult: v })}
+                            />
+
+                            <TacticalSliderField
+                              fieldId="corsairIntervalMult"
+                              helpKey="corsairIntervalMult"
+                              label="Corsair Decision Pace"
+                              min={0.3}
+                              max={3}
+                              step={0.05}
+                              unit="×"
+                              accent="amber"
+                              dirty={tnDirty('corsairIntervalMult')}
+                              delta={fmtRsDelta(savedRuleset?.tuning.corsairIntervalMult, rulesetDraft.tuning.corsairIntervalMult)}
+                              onUndo={savedRuleset ? () => patchTuning({ corsairIntervalMult: savedRuleset.tuning.corsairIntervalMult }) : undefined}
+                              value={rulesetDraft.tuning.corsairIntervalMult}
+                              onChange={(v) => patchTuning({ corsairIntervalMult: v })}
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    </section>
+                  </div>
+                </div>
+
+                {/* Docked Broadcast Deck Commit Bar */}
+                <WorkbenchCommitBar
+                  alwaysVisible
+                  dirtyCount={dirtyFieldCount}
+                  saving={savingRuleset}
+                  statusMessage={rulesetMsg}
+                  errorMessage={rulesetErr}
+                  onDismissToast={() => {
+                    setRulesetMsg(null);
+                    setRulesetErr(null);
+                  }}
+                  canUndo={draftStack.canUndo}
+                  onUndo={() => draftStack.undo()}
+                  onDiscard={handleDiscardRuleset}
+                  onCommit={() => void handleSaveRuleset()}
+                  commitLabel="COMMIT RULESET"
+                  hotkeysDisabled={anyModalOpen || clonePopoverOpen}
+                />
+              </div>
+            ) : activeTab === 'rulesets' && arenaConfigSubTab === 'modes' && spaAdminConfig ? (
+              <div className="flex-1 min-h-0 w-full flex flex-col overflow-hidden">
+                <SPAGameModesEditor
+                  gameModes={spaAdminConfig.gameModes ?? []}
+                  units={spaAdminConfig.units}
+                  onModesChanged={refreshConfig}
+                />
+              </div>
+            ) : activeTab === 'resources' && spaAdminConfig ? (
+              <div className="flex-1 min-h-0 w-full flex flex-col overflow-hidden">
+                <SpacePiratesArenaResourcesEditor
+                  resources={spaAdminConfig.resources}
+                  units={spaAdminConfig.units}
+                  onDirtyCountChange={setDirtyResCount}
+                  onConfigChanged={refreshConfig}
+                />
+              </div>
+            ) : activeTab === 'lore-ai' && spaAdminConfig ? (
+              <div className="flex-1 min-h-0 w-full flex flex-col overflow-hidden">
+                <SpacePiratesArenaLoreAIEditor
+                  units={spaAdminConfig.units}
+                  squadCostMultiplier={spaAdminConfig.ruleset.squadCostMultiplier}
+                  activeSection={navRoute.loreSubTab}
+                  onSectionChange={(loreSubTab) => updateNavRoute({ loreSubTab })}
+                  activePilotSubTab={navRoute.pilotSubTab}
+                />
+              </div>
+            ) : activeTab === 'store' && spaAdminConfig ? (
+              <div className="flex-1 min-h-0 w-full flex flex-col overflow-hidden">
+                <SPAStorefrontAdminPanel />
+              </div>
+            ) : activeTab === 'media' && spaAdminConfig ? (
+              <div className="flex-1 min-h-0 w-full flex flex-col overflow-hidden">
+                <SPAMediaLibraryPanel category={navRoute.mediaCategory} />
+              </div>
             ) : (
             <ScrollArea className="flex-1 min-h-0">
           <main className="max-w-7xl mx-auto w-full px-5 py-5 flex flex-col gap-4">
@@ -962,1040 +1923,18 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
             )}
 
             {!spaAdminConfig ? (
-              <div className="py-16 text-center text-xs font-mono text-slate-400">
+              <div className="py-16 text-center text-xs font-mono text-[var(--spa-text-secondary)]">
                 {loading
                   ? "Loading Space Pirate's Arena database configuration..."
                   : 'No configuration loaded.'}
               </div>
             ) : (
               <>
-                {/* TAB 1: RULESETS, GAME MODES & SIMULATION TUNING */}
-                {activeTab === 'rulesets' && rulesetDraft && (
-                  <div className="flex flex-col gap-4">
-                    {arenaConfigSubTab === 'modes' && spaAdminConfig ? (
-                      <SPAGameModesEditor
-                        gameModes={spaAdminConfig.gameModes ?? []}
-                        units={spaAdminConfig.units}
-                        onModesChanged={refreshConfig}
-                      />
-                    ) : (
-                    <>
-                    {/* Profile Selector & Actions Bar */}
-                    <section className="spa-surface-telemetry spa-chamfer-sm p-4 flex flex-wrap items-end gap-3">
-                      <ConfigFieldBox
-                        fieldId="rulesetId"
-                        label="Ruleset Profile"
-                        labelClassName="text-amber-300"
-                        className="min-w-[240px]"
-                      >
-                        <TacticalSelect
-                          value={String(rulesetDraft.rulesetId)}
-                          options={rulesetOptions.map((o) => ({
-                            value: o.value,
-                            label: o.label,
-                            colorDot: o.dotColor,
-                          }))}
-                          onValueChange={(val) => {
-                            setSelectedRulesetId(Number(val));
-                            setRulesetMsg(null);
-                            setRulesetErr(null);
-                          }}
-                          ariaLabel="Ruleset Profile"
-                          accent="amber"
-                          triggerClassName="h-8 border-amber-400/40 text-amber-100"
-                        />
-                      </ConfigFieldBox>
-
-                      <ConfigFieldBox
-                        fieldId="name"
-                        label="Profile Name"
-                        className="flex-1 min-w-[200px]"
-                        dirty={rsDirty('name')}
-                        deltaLabel="MOD"
-                        onUndo={
-                          savedRuleset
-                            ? () => setRulesetDraft((p) => (p ? { ...p, name: savedRuleset.name } : p))
-                            : undefined
-                        }
-                      >
-                        <Input
-                          type="text"
-                          maxLength={96}
-                          value={rulesetDraft.name}
-                          onChange={(e) =>
-                            setRulesetDraft({ ...rulesetDraft, name: e.target.value })
-                          }
-                          aria-label="Profile Name"
-                          className={cn(
-                            'h-8 px-2.5 bg-[#040814]/95 border-white/12 text-white text-xs font-semibold',
-                            rsDirty('name') && 'border-amber-400/80 text-amber-200'
-                          )}
-                        />
-                      </ConfigFieldBox>
-
-                      <div
-                        data-config-field="isActive"
-                        className="flex flex-wrap items-center gap-2"
-                      >
-                        {rulesetDirty && savedRuleset && (
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            disabled={savingRuleset}
-                            onClick={() => {
-                              setRulesetDraft({
-                                ...savedRuleset,
-                                tuning: { ...savedRuleset.tuning },
-                              });
-                              setRulesetMsg(null);
-                              setRulesetErr(null);
-                            }}
-                            className="h-8 px-2.5 border-amber-400/55 bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 font-mono text-[10px] uppercase cursor-pointer"
-                          >
-                            <RotateCcw className="size-3" />
-                            <span>Revert All</span>
-                          </Button>
-                        )}
-                        {!rulesetDraft.isActive ? (
-                          <Button
-                            type="button"
-                            size="default"
-                            disabled={savingRuleset}
-                            onClick={handleActivateRuleset}
-                            className="bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-display text-xs font-bold uppercase tracking-wider cursor-pointer"
-                          >
-                            <Check className="size-3.5" />
-                            <span>Set Active</span>
-                          </Button>
-                        ) : (
-                          <Badge
-                            variant="outline"
-                            className="h-8 px-3 bg-emerald-500/15 border-emerald-400/45 text-emerald-300 text-[10px] font-bold"
-                          >
-                            <Check className="size-3" />
-                            <span>Live Active Profile</span>
-                          </Badge>
-                        )}
-
-                        <Button
-                          type="button"
-                          size="default"
-                          disabled={savingRuleset}
-                          onClick={handleSaveRuleset}
-                          className="px-4 bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-display text-xs font-bold uppercase tracking-wider cursor-pointer"
-                        >
-                          <Save className="size-3.5" />
-                          <span>{savingRuleset ? 'Saving...' : 'Save Changes'}</span>
-                        </Button>
-
-                        {!rulesetDraft.isActive && (
-                          <Tooltip>
-                            <TooltipTrigger
-                              render={
-                                <Button
-                                  type="button"
-                                  variant="destructive"
-                                  size="icon"
-                                  disabled={savingRuleset}
-                                  onClick={handleDeleteRuleset}
-                                  aria-label="Delete Inactive Profile"
-                                  className="border border-rose-400/40 bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 cursor-pointer"
-                                />
-                              }
-                            >
-                              <Trash2 className="size-3.5" />
-                            </TooltipTrigger>
-                            <TooltipContent side="top" className="font-mono text-[10px]">
-                              Delete Inactive Profile
-                            </TooltipContent>
-                          </Tooltip>
-                        )}
-                      </div>
-
-                      {/* Clone to New Profile */}
-                      <div className="w-full pt-3 border-t border-white/[0.08] flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <Input
-                            type="text"
-                            value={cloneName}
-                            onChange={(e) => setCloneName(e.target.value)}
-                            placeholder="New profile name (e.g. Blitz Mode)..."
-                            aria-label="Clone Profile Name"
-                            className="h-7 px-2.5 bg-[#040814]/95 border-white/12 text-xs text-slate-200 w-64"
-                          />
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            disabled={savingRuleset}
-                            onClick={handleCloneRuleset}
-                            className="bg-white/[0.06] hover:bg-white/[0.14] border-white/15 font-display text-xs font-bold uppercase tracking-wider text-slate-200 cursor-pointer"
-                          >
-                            <Plus className="size-3.5" />
-                            <span>Clone as New Profile</span>
-                          </Button>
-                        </div>
-                        <div className="text-xs font-mono">
-                          {rulesetErr && <span className="text-rose-300">{rulesetErr}</span>}
-                          {!rulesetErr && rulesetMsg && (
-                            <span className="text-emerald-300">{rulesetMsg}</span>
-                          )}
-                        </div>
-                      </div>
-                    </section>
-
-                    {/* 1.1 Core Deployment, Pacing & Cargo Laws */}
-                    <section className="spa-surface-telemetry spa-chamfer-sm p-4 flex flex-col gap-3">
-                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] pb-2">
-                        <h3 className="font-display text-sm font-bold uppercase tracking-wider text-cyan-300">
-                          1. Core Deployment, Pacing &amp; Cargo Laws
-                        </h3>
-                        <button
-                          type="button"
-                          onClick={() => updateNavRoute({ arenaConfigSubTab: 'modes' })}
-                          className="text-[10px] font-mono text-cyan-300/80 hover:text-cyan-200 underline underline-offset-2 cursor-pointer"
-                        >
-                          Economy, caps, timers, win conditions &amp; base rules live in Game Modes →
-                        </button>
-                      </div>
-
-                      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 text-[10px]">
-                        <ConfigFieldBox
-                          fieldId="squadCostMultiplier"
-                          label="Squad Cost Mult"
-                          dirty={rsDirty('squadCostMultiplier')}
-                          deltaLabel={fmtRsDelta(savedRuleset?.squadCostMultiplier, rulesetDraft.squadCostMultiplier)}
-                          onUndo={savedRuleset ? () => setRulesetDraft((p) => (p ? { ...p, squadCostMultiplier: savedRuleset.squadCostMultiplier } : p)) : undefined}
-                        >
-                          <ClampedNumericInput
-                            min={0.25}
-                            max={3}
-                            step={0.05}
-                            fallback={1}
-                            value={rulesetDraft.squadCostMultiplier}
-                            onCommit={(v) =>
-                              setRulesetDraft((prev) =>
-                                prev ? { ...prev, squadCostMultiplier: v } : prev
-                              )
-                            }
-                            className={cn(numCls, rsDirty('squadCostMultiplier') && 'border-amber-400/80 text-amber-200')}
-                          />
-                        </ConfigFieldBox>
-
-                        <ConfigFieldBox
-                          fieldId="battalionCostMultiplier"
-                          label="Battalion Mult"
-                          dirty={rsDirty('battalionCostMultiplier')}
-                          deltaLabel={fmtRsDelta(savedRuleset?.battalionCostMultiplier, rulesetDraft.battalionCostMultiplier)}
-                          onUndo={savedRuleset ? () => setRulesetDraft((p) => (p ? { ...p, battalionCostMultiplier: savedRuleset.battalionCostMultiplier } : p)) : undefined}
-                        >
-                          <ClampedNumericInput
-                            min={0.25}
-                            max={3}
-                            step={0.05}
-                            fallback={1}
-                            value={rulesetDraft.battalionCostMultiplier}
-                            onCommit={(v) =>
-                              setRulesetDraft((prev) =>
-                                prev ? { ...prev, battalionCostMultiplier: v } : prev
-                              )
-                            }
-                            className={cn(numCls, rsDirty('battalionCostMultiplier') && 'border-amber-400/80 text-amber-200')}
-                          />
-                        </ConfigFieldBox>
-
-                        <ConfigFieldBox
-                          fieldId="deployCooldownTicks"
-                          label="Deploy CD (ticks)"
-                          dirty={rsDirty('deployCooldownTicks')}
-                          deltaLabel={fmtRsDelta(savedRuleset?.deployCooldownTicks, rulesetDraft.deployCooldownTicks)}
-                          onUndo={savedRuleset ? () => setRulesetDraft((p) => (p ? { ...p, deployCooldownTicks: savedRuleset.deployCooldownTicks } : p)) : undefined}
-                        >
-                          <ClampedNumericInput
-                            min={0}
-                            max={120}
-                            fallback={0}
-                            integer
-                            value={rulesetDraft.deployCooldownTicks}
-                            onCommit={(v) =>
-                              setRulesetDraft((prev) =>
-                                prev ? { ...prev, deployCooldownTicks: v } : prev
-                              )
-                            }
-                            className={cn(numCls, rsDirty('deployCooldownTicks') && 'border-amber-400/80 text-amber-200')}
-                          />
-                        </ConfigFieldBox>
-
-                        <ConfigFieldBox
-                          fieldId="countdownSec"
-                          label="Start Countdown (s)"
-                          dirty={rsDirty('countdownSec')}
-                          deltaLabel={fmtRsDelta(savedRuleset?.countdownSec, rulesetDraft.countdownSec)}
-                          onUndo={savedRuleset ? () => setRulesetDraft((p) => (p ? { ...p, countdownSec: savedRuleset.countdownSec } : p)) : undefined}
-                        >
-                          <ClampedNumericInput
-                            min={0}
-                            max={30}
-                            fallback={0}
-                            integer
-                            value={rulesetDraft.countdownSec}
-                            onCommit={(v) =>
-                              setRulesetDraft((prev) =>
-                                prev ? { ...prev, countdownSec: v } : prev
-                              )
-                            }
-                            className={cn(numCls, rsDirty('countdownSec') && 'border-amber-400/80 text-amber-200')}
-                          />
-                        </ConfigFieldBox>
-
-                        <ConfigFieldBox
-                          fieldId="targetClusterCount"
-                          label="Fallback Clusters"
-                          dirty={rsDirty('targetClusterCount')}
-                          deltaLabel={fmtRsDelta(savedRuleset?.targetClusterCount, rulesetDraft.targetClusterCount)}
-                          onUndo={savedRuleset ? () => setRulesetDraft((p) => (p ? { ...p, targetClusterCount: savedRuleset.targetClusterCount } : p)) : undefined}
-                        >
-                          <ClampedNumericInput
-                            min={1}
-                            max={25}
-                            fallback={1}
-                            integer
-                            value={rulesetDraft.targetClusterCount}
-                            onCommit={(v) =>
-                              setRulesetDraft((prev) =>
-                                prev ? { ...prev, targetClusterCount: v } : prev
-                              )
-                            }
-                            className={cn(numCls, rsDirty('targetClusterCount') && 'border-amber-400/80 text-amber-200')}
-                          />
-                        </ConfigFieldBox>
-
-                        <ConfigFieldBox
-                          fieldId="cargoDropPct"
-                          label="Cargo Drop % (0–1)"
-                          dirty={rsDirty('cargoDropPct')}
-                          deltaLabel={fmtRsDelta(savedRuleset?.cargoDropPct, rulesetDraft.cargoDropPct)}
-                          onUndo={savedRuleset ? () => setRulesetDraft((p) => (p ? { ...p, cargoDropPct: savedRuleset.cargoDropPct } : p)) : undefined}
-                        >
-                          <ClampedNumericInput
-                            min={0}
-                            max={1}
-                            step={0.05}
-                            fallback={0}
-                            value={rulesetDraft.cargoDropPct}
-                            onCommit={(v) =>
-                              setRulesetDraft((prev) =>
-                                prev ? { ...prev, cargoDropPct: v } : prev
-                              )
-                            }
-                            className={cn(numCls, rsDirty('cargoDropPct') && 'border-amber-400/80 text-amber-200')}
-                          />
-                        </ConfigFieldBox>
-
-                        <ConfigFieldBox
-                          fieldId="cargoDropTtlSec"
-                          label="Cargo TTL (s)"
-                          dirty={rsDirty('cargoDropTtlSec')}
-                          deltaLabel={fmtRsDelta(savedRuleset?.cargoDropTtlSec, rulesetDraft.cargoDropTtlSec)}
-                          onUndo={savedRuleset ? () => setRulesetDraft((p) => (p ? { ...p, cargoDropTtlSec: savedRuleset.cargoDropTtlSec } : p)) : undefined}
-                        >
-                          <ClampedNumericInput
-                            min={5}
-                            step={5}
-                            fallback={5}
-                            value={rulesetDraft.cargoDropTtlSec}
-                            onCommit={(v) =>
-                              setRulesetDraft((prev) =>
-                                prev ? { ...prev, cargoDropTtlSec: v } : prev
-                              )
-                            }
-                            className={cn(numCls, rsDirty('cargoDropTtlSec') && 'border-amber-400/80 text-amber-200')}
-                          />
-                        </ConfigFieldBox>
-
-                        <ConfigFieldBox
-                          fieldId="fullCargoOffloadBonusPct"
-                          label="Full Load Bonus"
-                          dirty={rsDirty('fullCargoOffloadBonusPct')}
-                          deltaLabel={fmtRsDelta(savedRuleset?.fullCargoOffloadBonusPct, rulesetDraft.fullCargoOffloadBonusPct)}
-                          onUndo={savedRuleset ? () => setRulesetDraft((p) => (p ? { ...p, fullCargoOffloadBonusPct: savedRuleset.fullCargoOffloadBonusPct } : p)) : undefined}
-                        >
-                          <ClampedNumericInput
-                            min={0}
-                            max={2}
-                            step={0.05}
-                            fallback={0}
-                            value={rulesetDraft.fullCargoOffloadBonusPct}
-                            onCommit={(v) =>
-                              setRulesetDraft((prev) =>
-                                prev ? { ...prev, fullCargoOffloadBonusPct: v } : prev
-                              )
-                            }
-                            className={cn(numCls, rsDirty('fullCargoOffloadBonusPct') && 'border-amber-400/80 text-amber-200')}
-                          />
-                        </ConfigFieldBox>
-
-                        <ConfigFieldBox
-                          fieldId="baseOffloadRadius"
-                          label="Offload Rad (px)"
-                          dirty={rsDirty('baseOffloadRadius')}
-                          deltaLabel={fmtRsDelta(savedRuleset?.baseOffloadRadius, rulesetDraft.baseOffloadRadius)}
-                          onUndo={savedRuleset ? () => setRulesetDraft((p) => (p ? { ...p, baseOffloadRadius: savedRuleset.baseOffloadRadius } : p)) : undefined}
-                        >
-                          <ClampedNumericInput
-                            min={40}
-                            step={5}
-                            fallback={40}
-                            value={rulesetDraft.baseOffloadRadius}
-                            onCommit={(v) =>
-                              setRulesetDraft((prev) =>
-                                prev ? { ...prev, baseOffloadRadius: v } : prev
-                              )
-                            }
-                            className={cn(numCls, rsDirty('baseOffloadRadius') && 'border-amber-400/80 text-amber-200')}
-                          />
-                        </ConfigFieldBox>
-                      </div>
-                    </section>
-
-                    {/* 1.2 Rematch Lifecycle & Default Arena Map */}
-                    <section className="spa-surface-telemetry spa-chamfer-sm p-4 flex flex-col gap-3">
-                      <h3 className="font-display text-sm font-bold uppercase tracking-wider text-amber-300 border-b border-white/[0.08] pb-2">
-                        2. Rematch Loop &amp; Lobby Defaults
-                      </h3>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-[10px]">
-                        <ConfigFieldBox
-                          fieldId="defaultArenaMapId"
-                          label="Default Arena Map"
-                          labelClassName="text-cyan-300"
-                          dirty={rsDirty('defaultArenaMapId')}
-                          deltaLabel="MOD"
-                          onUndo={savedRuleset ? () => setRulesetDraft((p) => (p ? { ...p, defaultArenaMapId: savedRuleset.defaultArenaMapId } : p)) : undefined}
-                        >
-                          <TacticalSelect
-                            compact
-                            dirty={rsDirty('defaultArenaMapId')}
-                            value={String(rulesetDraft.defaultArenaMapId || 0)}
-                            options={defaultMapOptions.map((o) => ({
-                              value: o.value,
-                              label: o.label,
-                              colorDot: o.dotColor,
-                            }))}
-                            onValueChange={(val) =>
-                              setRulesetDraft({ ...rulesetDraft, defaultArenaMapId: Number(val) })
-                            }
-                            ariaLabel="Default Arena Map"
-                            accent="cyan"
-                            triggerClassName="border-cyan-400/35 text-cyan-100"
-                          />
-                        </ConfigFieldBox>
-
-                        <ConfigFieldBox
-                          fieldId="rematchMapMode"
-                          label="Rematch Map Behavior"
-                          labelClassName="text-amber-300"
-                          dirty={rsDirty('rematchMapMode')}
-                          deltaLabel="MOD"
-                          onUndo={savedRuleset ? () => setRulesetDraft((p) => (p ? { ...p, rematchMapMode: savedRuleset.rematchMapMode } : p)) : undefined}
-                        >
-                          <div
-                            role="radiogroup"
-                            aria-label="Rematch Map Behavior"
-                            className="grid grid-cols-3 gap-0.5 p-0.5 spa-chamfer-sm bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)]"
-                          >
-                            {REMATCH_MAP_OPTIONS.map((opt) => {
-                              const active = (rulesetDraft.rematchMapMode || 'same') === opt.value;
-                              const shortLabel =
-                                opt.value === 'same'
-                                  ? 'Same'
-                                  : opt.value === 'rotate_arena'
-                                  ? 'Rotate'
-                                  : 'Random';
-                              return (
-                                <button
-                                  key={opt.value}
-                                  type="button"
-                                  role="radio"
-                                  aria-checked={active}
-                                  title={opt.label}
-                                  onClick={() =>
-                                    setRulesetDraft({
-                                      ...rulesetDraft,
-                                      rematchMapMode: opt.value as SPARematchMapMode,
-                                    })
-                                  }
-                                  className={cn(
-                                    'h-6 px-1 spa-chamfer-sm font-mono text-[9px] uppercase spa-snap cursor-pointer',
-                                    active
-                                      ? 'bg-amber-500/22 border border-amber-400/60 text-amber-200 font-bold'
-                                      : 'border border-transparent text-slate-400 hover:text-slate-100'
-                                  )}
-                                >
-                                  {shortLabel}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </ConfigFieldBox>
-
-                        <ConfigFieldBox
-                          fieldId="rematchCountdownSec"
-                          label="Rematch Countdown (s)"
-                          dirty={rsDirty('rematchCountdownSec')}
-                          deltaLabel={fmtRsDelta(savedRuleset?.rematchCountdownSec, rulesetDraft.rematchCountdownSec)}
-                          onUndo={savedRuleset ? () => setRulesetDraft((p) => (p ? { ...p, rematchCountdownSec: savedRuleset.rematchCountdownSec } : p)) : undefined}
-                        >
-                          <ClampedNumericInput
-                            min={0}
-                            max={15}
-                            fallback={0}
-                            integer
-                            value={rulesetDraft.rematchCountdownSec}
-                            onCommit={(v) =>
-                              setRulesetDraft((prev) =>
-                                prev ? { ...prev, rematchCountdownSec: v } : prev
-                              )
-                            }
-                            className={cn(numCls, rsDirty('rematchCountdownSec') && 'border-amber-400/80 text-amber-200')}
-                          />
-                        </ConfigFieldBox>
-
-                        <div className="flex flex-col justify-end gap-1.5">
-                          <ConfigSwitchRow
-                            fieldId="allowInstantRematch"
-                            label="Allow Instant Rematch"
-                            checked={rulesetDraft.allowInstantRematch}
-                            onCheckedChange={(checked) =>
-                              setRulesetDraft({ ...rulesetDraft, allowInstantRematch: checked })
-                            }
-                          />
-                          <ConfigSwitchRow
-                            fieldId="reloadConfigOnRematch"
-                            label="Reload Live DB on Rematch"
-                            checked={rulesetDraft.reloadConfigOnRematch}
-                            onCheckedChange={(checked) =>
-                              setRulesetDraft({
-                                ...rulesetDraft,
-                                reloadConfigOnRematch: checked,
-                              })
-                            }
-                          />
-                        </div>
-                      </div>
-
-                      <div className="pt-3 border-t border-white/[0.06] flex flex-col gap-2">
-                        <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono">
-                          <span className="inline-flex items-center gap-1.5 uppercase tracking-wider text-emerald-300 font-semibold">
-                            <Music className="size-3" />
-                            <span>Background Music (BGM)</span>
-                          </span>
-                          <span className="text-slate-400">
-                            {remoteBgmCount} MinIO/server track{remoteBgmCount === 1 ? '' : 's'}
-                          </span>
-                        </div>
-
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-[10px]">
-                          <ConfigFieldBox
-                            fieldId="bgmTrack"
-                            label="Default Arena Match BGM"
-                            labelClassName="text-cyan-300"
-                            className="sm:col-span-2 lg:col-span-2"
-                            dirty={rsDirty('bgmTrack')}
-                            deltaLabel="MOD"
-                            onUndo={savedRuleset ? () => setRulesetDraft((p) => (p ? { ...p, bgmTrack: savedRuleset.bgmTrack } : p)) : undefined}
-                          >
-                            <div className="flex items-center gap-1.5">
-                              <div className="flex-1 min-w-0">
-                                <TacticalSelect
-                                  compact
-                                  searchable
-                                  dirty={rsDirty('bgmTrack')}
-                                  value={rulesetDraft.bgmTrack || BGM_TRACK_DEFAULT}
-                                  options={matchBgmOptions.map((o) => ({
-                                    value: o.value,
-                                    label: o.label,
-                                    colorDot: o.dotColor,
-                                  }))}
-                                  onValueChange={(val) => {
-                                    setRulesetDraft({ ...rulesetDraft, bgmTrack: val });
-                                    setRulesetMsg(null);
-                                    if (previewingBgmRef.current === 'match') {
-                                      if (val === BGM_TRACK_NONE) {
-                                        stopBgmPreview();
-                                      } else {
-                                        spAudio.startBGM(val);
-                                      }
-                                    }
-                                  }}
-                                  ariaLabel="Default Arena Match BGM"
-                                  accent="cyan"
-                                  triggerClassName="border-cyan-400/35 text-cyan-100"
-                                />
-                              </div>
-                              <Tooltip>
-                                <TooltipTrigger
-                                  render={
-                                    <Button
-                                      type="button"
-                                      variant="outline"
-                                      size="icon"
-                                      disabled={
-                                        (rulesetDraft.bgmTrack || BGM_TRACK_DEFAULT) ===
-                                          BGM_TRACK_NONE && previewingBgm !== 'match'
-                                      }
-                                      onClick={() =>
-                                        toggleBgmPreview(
-                                          'match',
-                                          rulesetDraft.bgmTrack || BGM_TRACK_DEFAULT
-                                        )
-                                      }
-                                      aria-label={
-                                        previewingBgm === 'match'
-                                          ? 'Stop Match BGM Preview'
-                                          : 'Preview Match BGM'
-                                      }
-                                      className={cn(
-                                        'h-7 w-7 shrink-0 cursor-pointer',
-                                        previewingBgm === 'match'
-                                          ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200 hover:bg-cyan-500/30'
-                                          : 'spa-surface-well border-[var(--spa-border-dim)] text-slate-200 hover:border-cyan-400/60'
-                                      )}
-                                    />
-                                  }
-                                >
-                                  {previewingBgm === 'match' ? (
-                                    <Square className="size-3 fill-current" />
-                                  ) : (
-                                    <Play className="size-3 fill-current" />
-                                  )}
-                                </TooltipTrigger>
-                                <TooltipContent side="top" className="font-mono text-[10px]">
-                                  {previewingBgm === 'match' ? 'Stop Preview' : 'Preview Track'}
-                                </TooltipContent>
-                              </Tooltip>
-                              <Tooltip>
-                                <TooltipTrigger
-                                  render={
-                                    <Button
-                                      type="button"
-                                      variant="outline"
-                                      size="xs"
-                                      onClick={() => {
-                                        stopBgmPreview();
-                                        setBgmPickerOpen(true);
-                                      }}
-                                      className="h-7 px-2 shrink-0 bg-emerald-500/15 border-emerald-400/50 text-emerald-200 hover:bg-emerald-500/25 font-mono text-[10px] uppercase cursor-pointer"
-                                    />
-                                  }
-                                >
-                                  <UploadCloud className="size-3" />
-                                  <span>Upload / Pick</span>
-                                </TooltipTrigger>
-                                <TooltipContent side="top" className="font-mono text-[10px]">
-                                  Upload new Opus BGM to MinIO or browse Music Library
-                                </TooltipContent>
-                              </Tooltip>
-                            </div>
-                          </ConfigFieldBox>
-                        </div>
-                      </div>
-                    </section>
-
-                    {/* 1.3 Deep Simulation & AI Tuning (JSONB) */}
-                    <section className="spa-surface-telemetry spa-chamfer-sm p-4 flex flex-col gap-3">
-                      <div className="flex items-center justify-between border-b border-white/[0.08] pb-2">
-                        <h3 className="font-display text-sm font-bold uppercase tracking-wider text-emerald-300">
-                          3. Simulation, Support, Cryo &amp; AI Scaling Tuning
-                        </h3>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="xs"
-                          onClick={() => patchTuning(defaultSPATuningConfig())}
-                          className="text-[10px] font-mono text-slate-400 hover:text-cyan-300 cursor-pointer"
-                        >
-                          <RotateCcw className="size-3" />
-                          <span>Reset Tuning to Defaults</span>
-                        </Button>
-                      </div>
-
-                      <p className="text-[10px] font-mono text-emerald-300/80 bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-1.5 rounded">
-                        Global Harvester Rules (locked): harvesters strictly mine their assigned
-                        resource class only, fill to 100% cargo capacity before detaching from a
-                        node, and receive active right-of-way from friendly ships while returning.
-                      </p>
-
-                      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3 text-[10px]">
-                        <ConfigFieldBox
-                          fieldId="cargoPickupRadius"
-                          label="Cargo Pickup Rad"
-                          dirty={tnDirty('cargoPickupRadius')}
-                          deltaLabel={fmtRsDelta(savedRuleset?.tuning.cargoPickupRadius, rulesetDraft.tuning.cargoPickupRadius)}
-                          onUndo={savedRuleset ? () => patchTuning({ cargoPickupRadius: savedRuleset.tuning.cargoPickupRadius }) : undefined}
-                        >
-                          <ClampedNumericInput
-                            min={15}
-                            max={200}
-                            step={2}
-                            fallback={52}
-                            value={rulesetDraft.tuning.cargoPickupRadius}
-                            onCommit={(v) => patchTuning({ cargoPickupRadius: v })}
-                            className={cn(numCls, tnDirty('cargoPickupRadius') && 'border-amber-400/80 text-amber-200')}
-                          />
-                        </ConfigFieldBox>
-
-                        <ConfigFieldBox
-                          fieldId="cargoSeekRange"
-                          label="Cargo Seek Range"
-                          dirty={tnDirty('cargoSeekRange')}
-                          deltaLabel={fmtRsDelta(savedRuleset?.tuning.cargoSeekRange, rulesetDraft.tuning.cargoSeekRange)}
-                          onUndo={savedRuleset ? () => patchTuning({ cargoSeekRange: savedRuleset.tuning.cargoSeekRange }) : undefined}
-                        >
-                          <ClampedNumericInput
-                            min={100}
-                            max={4000}
-                            step={50}
-                            fallback={950}
-                            value={rulesetDraft.tuning.cargoSeekRange}
-                            onCommit={(v) => patchTuning({ cargoSeekRange: v })}
-                            className={cn(numCls, tnDirty('cargoSeekRange') && 'border-amber-400/80 text-amber-200')}
-                          />
-                        </ConfigFieldBox>
-
-                        <ConfigFieldBox
-                          fieldId="rallyAuraRegenPerSec"
-                          label="Ship Rally Shld/s"
-                          labelClassName="text-cyan-300"
-                          dirty={tnDirty('rallyAuraRegenPerSec')}
-                          deltaLabel={fmtRsDelta(savedRuleset?.tuning.rallyAuraRegenPerSec, rulesetDraft.tuning.rallyAuraRegenPerSec)}
-                          onUndo={savedRuleset ? () => patchTuning({ rallyAuraRegenPerSec: savedRuleset.tuning.rallyAuraRegenPerSec }) : undefined}
-                        >
-                          <ClampedNumericInput
-                            min={0}
-                            max={200}
-                            step={1}
-                            fallback={0}
-                            value={rulesetDraft.tuning.rallyAuraRegenPerSec}
-                            onCommit={(v) => patchTuning({ rallyAuraRegenPerSec: v })}
-                            className={cn(numCls, tnDirty('rallyAuraRegenPerSec') && 'border-amber-400/80 text-amber-200')}
-                          />
-                        </ConfigFieldBox>
-
-                        <ConfigFieldBox
-                          fieldId="baseRallyRegenPerSec"
-                          label="Base Rally Shld/s"
-                          labelClassName="text-cyan-300"
-                          dirty={tnDirty('baseRallyRegenPerSec')}
-                          deltaLabel={fmtRsDelta(savedRuleset?.tuning.baseRallyRegenPerSec, rulesetDraft.tuning.baseRallyRegenPerSec)}
-                          onUndo={savedRuleset ? () => patchTuning({ baseRallyRegenPerSec: savedRuleset.tuning.baseRallyRegenPerSec }) : undefined}
-                        >
-                          <ClampedNumericInput
-                            min={0}
-                            max={200}
-                            step={1}
-                            fallback={0}
-                            value={rulesetDraft.tuning.baseRallyRegenPerSec}
-                            onCommit={(v) => patchTuning({ baseRallyRegenPerSec: v })}
-                            className={cn(numCls, tnDirty('baseRallyRegenPerSec') && 'border-amber-400/80 text-amber-200')}
-                          />
-                        </ConfigFieldBox>
-
-                        <ConfigFieldBox
-                          fieldId="repairSupplyMax"
-                          label="Repair Supply Max"
-                          labelClassName="text-emerald-300"
-                          dirty={tnDirty('repairSupplyMax')}
-                          deltaLabel={fmtRsDelta(savedRuleset?.tuning.repairSupplyMax, rulesetDraft.tuning.repairSupplyMax)}
-                          onUndo={savedRuleset ? () => patchTuning({ repairSupplyMax: savedRuleset.tuning.repairSupplyMax }) : undefined}
-                        >
-                          <ClampedNumericInput
-                            min={50}
-                            max={5000}
-                            step={50}
-                            fallback={600}
-                            value={rulesetDraft.tuning.repairSupplyMax}
-                            onCommit={(v) => patchTuning({ repairSupplyMax: v })}
-                            className={cn(numCls, tnDirty('repairSupplyMax') && 'border-amber-400/80 text-amber-200')}
-                          />
-                        </ConfigFieldBox>
-
-                        <ConfigFieldBox
-                          fieldId="healingRebindRange"
-                          label="Heal Rebind (px)"
-                          labelClassName="text-emerald-300"
-                          dirty={tnDirty('healingRebindRange')}
-                          deltaLabel={fmtRsDelta(savedRuleset?.tuning.healingRebindRange ?? 650, rulesetDraft.tuning.healingRebindRange ?? 650)}
-                          onUndo={savedRuleset ? () => patchTuning({ healingRebindRange: savedRuleset.tuning.healingRebindRange ?? 650 }) : undefined}
-                        >
-                          <ClampedNumericInput
-                            min={100}
-                            max={3000}
-                            step={50}
-                            fallback={650}
-                            value={rulesetDraft.tuning.healingRebindRange ?? 650}
-                            onCommit={(v) => patchTuning({ healingRebindRange: v })}
-                            className={cn(numCls, tnDirty('healingRebindRange') && 'border-amber-400/80 text-amber-200')}
-                          />
-                        </ConfigFieldBox>
-
-                        <ConfigFieldBox
-                          fieldId="cryoDamageMult"
-                          label="Cryo Cloud Dmg×"
-                          labelClassName="text-sky-300"
-                          dirty={tnDirty('cryoDamageMult')}
-                          deltaLabel={fmtRsDelta(savedRuleset?.tuning.cryoDamageMult, rulesetDraft.tuning.cryoDamageMult)}
-                          onUndo={savedRuleset ? () => patchTuning({ cryoDamageMult: savedRuleset.tuning.cryoDamageMult }) : undefined}
-                        >
-                          <ClampedNumericInput
-                            min={0.1}
-                            max={5}
-                            step={0.1}
-                            fallback={1.5}
-                            value={rulesetDraft.tuning.cryoDamageMult}
-                            onCommit={(v) => patchTuning({ cryoDamageMult: v })}
-                            className={cn(numCls, tnDirty('cryoDamageMult') && 'border-amber-400/80 text-amber-200')}
-                          />
-                        </ConfigFieldBox>
-
-                        <ConfigFieldBox
-                          fieldId="cryoBaseDamageMult"
-                          label="Cryo vs Base Dmg×"
-                          labelClassName="text-sky-300"
-                          dirty={tnDirty('cryoBaseDamageMult')}
-                          deltaLabel={fmtRsDelta(savedRuleset?.tuning.cryoBaseDamageMult, rulesetDraft.tuning.cryoBaseDamageMult)}
-                          onUndo={savedRuleset ? () => patchTuning({ cryoBaseDamageMult: savedRuleset.tuning.cryoBaseDamageMult }) : undefined}
-                        >
-                          <ClampedNumericInput
-                            min={0}
-                            max={2}
-                            step={0.05}
-                            fallback={0}
-                            value={rulesetDraft.tuning.cryoBaseDamageMult}
-                            onCommit={(v) => patchTuning({ cryoBaseDamageMult: v })}
-                            className={cn(numCls, tnDirty('cryoBaseDamageMult') && 'border-amber-400/80 text-amber-200')}
-                          />
-                        </ConfigFieldBox>
-
-                        <ConfigFieldBox
-                          fieldId="cryoMinSpeedFloor"
-                          label="Cryo Min Speed"
-                          labelClassName="text-sky-300"
-                          dirty={tnDirty('cryoMinSpeedFloor')}
-                          deltaLabel={fmtRsDelta(savedRuleset?.tuning.cryoMinSpeedFloor, rulesetDraft.tuning.cryoMinSpeedFloor)}
-                          onUndo={savedRuleset ? () => patchTuning({ cryoMinSpeedFloor: savedRuleset.tuning.cryoMinSpeedFloor }) : undefined}
-                        >
-                          <ClampedNumericInput
-                            min={0.05}
-                            max={0.95}
-                            step={0.05}
-                            fallback={0.25}
-                            value={rulesetDraft.tuning.cryoMinSpeedFloor}
-                            onCommit={(v) => patchTuning({ cryoMinSpeedFloor: v })}
-                            className={cn(numCls, tnDirty('cryoMinSpeedFloor') && 'border-amber-400/80 text-amber-200')}
-                          />
-                        </ConfigFieldBox>
-
-                        <ConfigFieldBox
-                          fieldId="squadLeashRadius"
-                          label="Squad Leash (px)"
-                          dirty={tnDirty('squadLeashRadius')}
-                          deltaLabel={fmtRsDelta(savedRuleset?.tuning.squadLeashRadius, rulesetDraft.tuning.squadLeashRadius)}
-                          onUndo={savedRuleset ? () => patchTuning({ squadLeashRadius: savedRuleset.tuning.squadLeashRadius }) : undefined}
-                        >
-                          <ClampedNumericInput
-                            min={60}
-                            max={800}
-                            step={10}
-                            fallback={210}
-                            value={rulesetDraft.tuning.squadLeashRadius}
-                            onCommit={(v) => patchTuning({ squadLeashRadius: v })}
-                            className={cn(numCls, tnDirty('squadLeashRadius') && 'border-amber-400/80 text-amber-200')}
-                          />
-                        </ConfigFieldBox>
-
-                        <ConfigFieldBox
-                          fieldId="cornerBaseMargin"
-                          label="Base Anchor Inset"
-                          dirty={tnDirty('cornerBaseMargin')}
-                          deltaLabel={fmtRsDelta(savedRuleset?.tuning.cornerBaseMargin, rulesetDraft.tuning.cornerBaseMargin)}
-                          onUndo={savedRuleset ? () => patchTuning({ cornerBaseMargin: savedRuleset.tuning.cornerBaseMargin }) : undefined}
-                        >
-                          <ClampedNumericInput
-                            min={80}
-                            max={420}
-                            step={5}
-                            fallback={175}
-                            value={rulesetDraft.tuning.cornerBaseMargin}
-                            onCommit={(v) => patchTuning({ cornerBaseMargin: v })}
-                            className={cn(numCls, tnDirty('cornerBaseMargin') && 'border-amber-400/80 text-amber-200')}
-                          />
-                        </ConfigFieldBox>
-
-                        <ConfigFieldBox
-                          fieldId="openingWindowSec"
-                          label="AI Opening (s)"
-                          labelClassName="text-amber-300"
-                          dirty={tnDirty('openingWindowSec')}
-                          deltaLabel={fmtRsDelta(savedRuleset?.tuning.openingWindowSec, rulesetDraft.tuning.openingWindowSec)}
-                          onUndo={savedRuleset ? () => patchTuning({ openingWindowSec: savedRuleset.tuning.openingWindowSec }) : undefined}
-                        >
-                          <ClampedNumericInput
-                            min={0}
-                            max={300}
-                            step={5}
-                            fallback={0}
-                            integer
-                            value={rulesetDraft.tuning.openingWindowSec}
-                            onCommit={(v) => patchTuning({ openingWindowSec: v })}
-                            className={cn(numCls, tnDirty('openingWindowSec') && 'border-amber-400/80 text-amber-200')}
-                          />
-                        </ConfigFieldBox>
-
-                        <ConfigFieldBox
-                          fieldId="multiplayerReadyTimerSec"
-                          label="MP Ready Timer (s)"
-                          labelClassName="text-cyan-300"
-                          dirty={tnDirty('multiplayerReadyTimerSec')}
-                          deltaLabel={fmtRsDelta(savedRuleset?.tuning.multiplayerReadyTimerSec ?? 45, rulesetDraft.tuning.multiplayerReadyTimerSec ?? 45)}
-                          onUndo={savedRuleset ? () => patchTuning({ multiplayerReadyTimerSec: savedRuleset.tuning.multiplayerReadyTimerSec ?? 45 }) : undefined}
-                        >
-                          <ClampedNumericInput
-                            min={5}
-                            max={300}
-                            step={5}
-                            fallback={45}
-                            integer
-                            value={rulesetDraft.tuning.multiplayerReadyTimerSec ?? 45}
-                            onCommit={(v) => patchTuning({ multiplayerReadyTimerSec: v })}
-                            className={cn(numCls, tnDirty('multiplayerReadyTimerSec') && 'border-amber-400/80 text-amber-200')}
-                          />
-                        </ConfigFieldBox>
-
-                        <ConfigFieldBox
-                          fieldId="capitalClinchHoldPct"
-                          label="AI Clinch Hold %"
-                          labelClassName="text-amber-300"
-                          dirty={tnDirty('capitalClinchHoldPct')}
-                          deltaLabel={fmtRsDelta(savedRuleset?.tuning.capitalClinchHoldPct, rulesetDraft.tuning.capitalClinchHoldPct)}
-                          onUndo={savedRuleset ? () => patchTuning({ capitalClinchHoldPct: savedRuleset.tuning.capitalClinchHoldPct }) : undefined}
-                        >
-                          <ClampedNumericInput
-                            min={0.5}
-                            max={1}
-                            step={0.05}
-                            fallback={0.85}
-                            value={rulesetDraft.tuning.capitalClinchHoldPct}
-                            onCommit={(v) => patchTuning({ capitalClinchHoldPct: v })}
-                            className={cn(numCls, tnDirty('capitalClinchHoldPct') && 'border-amber-400/80 text-amber-200')}
-                          />
-                        </ConfigFieldBox>
-
-                        <ConfigFieldBox
-                          fieldId="recruitIntervalMult"
-                          label="Recruit Pace×"
-                          labelClassName="text-amber-300"
-                          dirty={tnDirty('recruitIntervalMult')}
-                          deltaLabel={fmtRsDelta(savedRuleset?.tuning.recruitIntervalMult, rulesetDraft.tuning.recruitIntervalMult)}
-                          onUndo={savedRuleset ? () => patchTuning({ recruitIntervalMult: savedRuleset.tuning.recruitIntervalMult }) : undefined}
-                        >
-                          <ClampedNumericInput
-                            min={0.3}
-                            max={3}
-                            step={0.05}
-                            fallback={1.35}
-                            value={rulesetDraft.tuning.recruitIntervalMult}
-                            onCommit={(v) => patchTuning({ recruitIntervalMult: v })}
-                            className={cn(numCls, tnDirty('recruitIntervalMult') && 'border-amber-400/80 text-amber-200')}
-                          />
-                        </ConfigFieldBox>
-
-                        <ConfigFieldBox
-                          fieldId="tacticianIntervalMult"
-                          label="Tactician Pace×"
-                          labelClassName="text-amber-300"
-                          dirty={tnDirty('tacticianIntervalMult')}
-                          deltaLabel={fmtRsDelta(savedRuleset?.tuning.tacticianIntervalMult, rulesetDraft.tuning.tacticianIntervalMult)}
-                          onUndo={savedRuleset ? () => patchTuning({ tacticianIntervalMult: savedRuleset.tuning.tacticianIntervalMult }) : undefined}
-                        >
-                          <ClampedNumericInput
-                            min={0.3}
-                            max={3}
-                            step={0.05}
-                            fallback={1.0}
-                            value={rulesetDraft.tuning.tacticianIntervalMult}
-                            onCommit={(v) => patchTuning({ tacticianIntervalMult: v })}
-                            className={cn(numCls, tnDirty('tacticianIntervalMult') && 'border-amber-400/80 text-amber-200')}
-                          />
-                        </ConfigFieldBox>
-
-                        <ConfigFieldBox
-                          fieldId="corsairIntervalMult"
-                          label="Corsair Pace×"
-                          labelClassName="text-amber-300"
-                          dirty={tnDirty('corsairIntervalMult')}
-                          deltaLabel={fmtRsDelta(savedRuleset?.tuning.corsairIntervalMult, rulesetDraft.tuning.corsairIntervalMult)}
-                          onUndo={savedRuleset ? () => patchTuning({ corsairIntervalMult: savedRuleset.tuning.corsairIntervalMult }) : undefined}
-                        >
-                          <ClampedNumericInput
-                            min={0.3}
-                            max={3}
-                            step={0.05}
-                            fallback={0.72}
-                            value={rulesetDraft.tuning.corsairIntervalMult}
-                            onCommit={(v) => patchTuning({ corsairIntervalMult: v })}
-                            className={cn(numCls, tnDirty('corsairIntervalMult') && 'border-amber-400/80 text-amber-200')}
-                          />
-                        </ConfigFieldBox>
-                      </div>
-                    </section>
-                    </>
-                    )}
-                  </div>
-                )}
-
-                {/* TAB 2: RESOURCES (CREATE, EDIT, DELETE + MINIO IMAGE PIPELINE) */}
-                {activeTab === 'resources' && (
-                  <SpacePiratesArenaResourcesEditor
-                    resources={spaAdminConfig.resources}
-                    units={spaAdminConfig.units}
-                    onDirtyCountChange={setDirtyResCount}
-                    onConfigChanged={refreshConfig}
-                  />
-                )}
 
                 {/* TAB 4: PER-MAP FLOATING SPAWN POOLS */}
                 {activeTab === 'spawn-pools' && (
                   <section className="spa-surface-telemetry spa-chamfer-sm p-4">
                     <SpacePiratesArenaMapPoolPanel onChanged={() => void refreshConfig()} />
-                  </section>
-                )}
-
-                {/* TAB 5: LORE & AI NAVAL COMMANDERS */}
-                {activeTab === 'lore-ai' && (
-                  <section className="spa-surface-telemetry spa-chamfer-sm p-4">
-                    <SpacePiratesArenaLoreAIEditor
-                      units={spaAdminConfig.units}
-                      squadCostMultiplier={spaAdminConfig.ruleset.squadCostMultiplier}
-                      activeSection={navRoute.loreSubTab}
-                      onSectionChange={(loreSubTab) => updateNavRoute({ loreSubTab })}
-                      activePilotSubTab={navRoute.pilotSubTab}
-                    />
-                  </section>
-                )}
-
-                {/* TAB 6: MINIO MEDIA LIBRARY (MUSIC, VOICE, PORTRAITS, BACKDROPS) */}
-                {activeTab === 'media' && (
-                  <section className="spa-surface-telemetry spa-chamfer-sm p-4">
-                    <SPAMediaLibraryPanel category={navRoute.mediaCategory} />
-                  </section>
-                )}
-
-                {/* TAB 7: STOREFRONT & PROMO MANAGER */}
-                {activeTab === 'store' && (
-                  <section className="spa-surface-telemetry spa-chamfer-sm p-4">
-                    <SPAStorefrontAdminPanel />
                   </section>
                 )}
               </>
@@ -2010,6 +1949,7 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
           open={rulesPreviewOpen}
           onClose={() => setRulesPreviewOpen(false)}
           config={previewConfig}
+          availableModes={spaAdminConfig?.gameModes}
         />
 
         <MediaPickerModal
@@ -2019,11 +1959,82 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
           currentValue={rulesetDraft?.bgmTrack || BGM_TRACK_DEFAULT}
           onSelect={(asset) => {
             if (rulesetDraft) {
-              setRulesetDraft({ ...rulesetDraft, bgmTrack: asset.filePath });
-              setRulesetMsg(null);
+              commitDraftEdit((p) => ({ ...p, bgmTrack: asset.filePath }));
             }
           }}
           onClose={() => setBgmPickerOpen(false)}
+        />
+
+        <AdminConfirmDialog
+          open={confirmAction === 'delete' && Boolean(rulesetDraft)}
+          accent="danger"
+          title="Delete Inactive Ruleset Profile"
+          description="Permanently delete this inactive ruleset profile from PostgreSQL. Live matches will not be affected."
+          impactItems={
+            rulesetDraft
+              ? [
+                  { label: 'Profile Name', value: rulesetDraft.name, tone: 'danger' },
+                  { label: 'Ruleset ID', value: `#${rulesetDraft.rulesetId}` },
+                ]
+              : undefined
+          }
+          confirmLabel="Delete Profile"
+          busy={savingRuleset}
+          onCancel={() => setConfirmAction(null)}
+          onConfirm={() => void handleDeleteRuleset()}
+        />
+
+        <AdminConfirmDialog
+          open={confirmAction === 'activate' && Boolean(rulesetDraft)}
+          accent="amber"
+          title="Activate Live Arena Ruleset"
+          description="Switch the live Arena server ruleset to this profile. Applies immediately to new matches and next rematches."
+          impactItems={
+            rulesetDraft && spaAdminConfig
+              ? [
+                  { label: 'Current Live', value: spaAdminConfig.ruleset.name },
+                  { label: 'New Live', value: rulesetDraft.name, tone: 'emerald' },
+                  ...(rulesetDirty
+                    ? [
+                        {
+                          label: 'Unsaved Draft Note',
+                          value: `${dirtyFieldCount} uncommitted local edits will remain in draft`,
+                          tone: 'amber' as const,
+                        },
+                      ]
+                    : []),
+                ]
+              : undefined
+          }
+          confirmLabel="Activate Profile"
+          busy={savingRuleset}
+          onCancel={() => setConfirmAction(null)}
+          onConfirm={() => void handleActivateRuleset()}
+        />
+
+        <UnsavedChangesGuardDialog
+          open={pendingRulesetId !== null}
+          title="Unsaved Ruleset Changes"
+          description={`Ruleset "${rulesetDraft?.name || 'Profile'}" has ${dirtyFieldCount} uncommitted ${dirtyFieldCount === 1 ? 'change' : 'changes'}. Save or discard before switching profiles?`}
+          saving={savingRuleset}
+          onCancel={() => setPendingRulesetId(null)}
+          onDiscardAndContinue={() => {
+            const target = pendingRulesetId;
+            setPendingRulesetId(null);
+            if (target !== null) {
+              setSelectedRulesetId(target);
+              setRulesetMsg(null);
+              setRulesetErr(null);
+            }
+          }}
+          onSaveAndContinue={async () => {
+            const target = pendingRulesetId;
+            const ok = await handleSaveRuleset();
+            if (ok && target !== null) {
+              setPendingRulesetId(null);
+              setSelectedRulesetId(target);
+            }
+          }}
         />
       </div>
     </TooltipProvider>

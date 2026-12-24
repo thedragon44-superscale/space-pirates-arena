@@ -1,106 +1,18 @@
 // src/components/mapBuilder/composer/MapObjectsModal.tsx
-import React, { useEffect, useMemo, useState } from 'react';
-import { Plus, Trash2 } from 'lucide-react';
+import React, { useMemo } from 'react';
+import { Copy, Plus, Trash2 } from 'lucide-react';
 import { ARENA_SEAT_COLORS } from '../../../config/arenaSeats';
 import { ENV_OBJECT_TYPE_META, EnvBlueprint } from '../../../services/envService';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { FloatingWindow } from '../../common/FloatingWindow';
 import { TacticalSelect, type TacticalSelectOption } from '@/components/ui/tactical';
+import { BufferedNumberInput } from '../shared/BufferedNumberInput';
 import { EditorPlacement } from './composerTypes';
 
 const NO_PARENT_SENTINEL = '__independent__';
-
-interface BufferedNumericInputProps {
-  value: number;
-  min?: number;
-  max?: number;
-  fallback: number;
-  allowNegative?: boolean;
-  className?: string;
-  onCommit: (next: number) => void;
-}
-
-const BufferedNumericInput: React.FC<BufferedNumericInputProps> = ({
-  value,
-  min,
-  max,
-  fallback,
-  allowNegative = false,
-  className,
-  onCommit,
-}) => {
-  const [text, setText] = useState<string>(String(value));
-  const [focused, setFocused] = useState<boolean>(false);
-
-  useEffect(() => {
-    if (!focused) {
-      setText(String(value));
-    }
-  }, [value, focused]);
-
-  const clampVal = (n: number): number => {
-    let out = Number.isFinite(n) ? n : fallback;
-    if (min !== undefined) out = Math.max(min, out);
-    if (max !== undefined) out = Math.min(max, out);
-    return out;
-  };
-
-  return (
-    <Input
-      type="text"
-      inputMode="decimal"
-      value={focused ? text : String(value)}
-      onFocus={() => {
-        setFocused(true);
-        setText(String(value));
-      }}
-      onChange={(e) => {
-        const nextText = e.target.value;
-        const pattern = allowNegative ? /^-?\d*\.?\d*$/ : /^\d*\.?\d*$/;
-        if (!pattern.test(nextText)) return;
-        setText(nextText);
-        if (
-          nextText === '' ||
-          nextText === '-' ||
-          nextText === '.' ||
-          nextText === '-.' ||
-          nextText.endsWith('.')
-        ) {
-          return;
-        }
-        const parsed = Number(nextText);
-        if (!Number.isFinite(parsed)) return;
-        if (
-          (min === undefined || parsed >= min) &&
-          (max === undefined || parsed <= max)
-        ) {
-          onCommit(parsed);
-        }
-      }}
-      onBlur={() => {
-        setFocused(false);
-        const trimmed = text.trim();
-        if (trimmed === '' || trimmed === '-' || trimmed === '.' || trimmed === '-.') {
-          setText(String(value));
-          return;
-        }
-        const next = clampVal(Number(trimmed));
-        setText(String(next));
-        onCommit(next);
-      }}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') {
-          e.currentTarget.blur();
-        }
-      }}
-      className={className}
-    />
-  );
-};
 
 export interface MapObjectsModalProps {
   isOpen: boolean;
@@ -117,6 +29,7 @@ export interface MapObjectsModalProps {
   onAddObject: () => void;
   onSelectIdx: (idx: number | null) => void;
   onPatchPlacement: (idx: number, patch: Partial<EditorPlacement>) => void;
+  onDuplicatePlacement: () => void;
   onRemovePlacement: (idx: number) => void;
 }
 
@@ -135,6 +48,7 @@ export const MapObjectsModal: React.FC<MapObjectsModalProps> = ({
   onAddObject,
   onSelectIdx,
   onPatchPlacement,
+  onDuplicatePlacement,
   onRemovePlacement,
 }) => {
   const blueprintOptions = useMemo<TacticalSelectOption[]>(() => {
@@ -272,16 +186,29 @@ export const MapObjectsModal: React.FC<MapObjectsModalProps> = ({
       maxHeightClass="max-h-[calc(100%-32px)]"
       footer={
         selected && selectedIdx !== null ? (
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            onClick={() => onRemovePlacement(selectedIdx)}
-            className="w-full rounded-none bg-[var(--spa-danger)]/12 hover:bg-[var(--spa-danger)]/25 border-[var(--spa-danger)]/40 text-[var(--spa-danger)] font-mono font-bold text-[11px] uppercase tracking-wider transition-colors duration-75 ease-linear cursor-pointer"
-          >
-            <Trash2 className="size-3.5" />
-            <span>Remove Object #{selectedIdx + 1}</span>
-          </Button>
+          <div className="grid grid-cols-2 gap-1.5">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={onDuplicatePlacement}
+              title="Duplicate selected object (Ctrl+D)"
+              className="w-full rounded-none bg-[var(--spa-cyan)]/12 hover:bg-[var(--spa-cyan)]/24 border-[var(--spa-cyan)]/40 text-[var(--spa-cyan)] font-mono font-bold text-[11px] uppercase tracking-wider transition-colors duration-75 ease-linear cursor-pointer"
+            >
+              <Copy className="size-3.5" />
+              <span>Duplicate</span>
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => onRemovePlacement(selectedIdx)}
+              className="w-full rounded-none bg-[var(--spa-danger)]/12 hover:bg-[var(--spa-danger)]/25 border-[var(--spa-danger)]/40 text-[var(--spa-danger)] font-mono font-bold text-[11px] uppercase tracking-wider transition-colors duration-75 ease-linear cursor-pointer"
+            >
+              <Trash2 className="size-3.5" />
+              <span>Remove #{selectedIdx + 1}</span>
+            </Button>
+          </div>
         ) : undefined
       }
     >
@@ -386,23 +313,27 @@ export const MapObjectsModal: React.FC<MapObjectsModalProps> = ({
               <div className="grid grid-cols-2 gap-2">
                 <div className="flex flex-col gap-1">
                   <Label className="text-[10px] font-mono text-[var(--spa-text-muted)]">Pos X</Label>
-                  <Input
-                    type="number"
+                  <BufferedNumberInput
+                    key={`posX-${selectedIdx}`}
+                    integer
+                    min={0}
+                    fallback={Math.round(selected.posX)}
                     value={Math.round(selected.posX)}
-                    onChange={(e) =>
-                      onPatchPlacement(selectedIdx, { posX: Number(e.target.value) || 0 })
-                    }
+                    onCommit={(posX) => onPatchPlacement(selectedIdx, { posX })}
+                    ariaLabel="Position X"
                     className={inputClass}
                   />
                 </div>
                 <div className="flex flex-col gap-1">
                   <Label className="text-[10px] font-mono text-[var(--spa-text-muted)]">Pos Y</Label>
-                  <Input
-                    type="number"
+                  <BufferedNumberInput
+                    key={`posY-${selectedIdx}`}
+                    integer
+                    min={0}
+                    fallback={Math.round(selected.posY)}
                     value={Math.round(selected.posY)}
-                    onChange={(e) =>
-                      onPatchPlacement(selectedIdx, { posY: Number(e.target.value) || 0 })
-                    }
+                    onCommit={(posY) => onPatchPlacement(selectedIdx, { posY })}
+                    ariaLabel="Position Y"
                     className={inputClass}
                   />
                 </div>
@@ -434,22 +365,26 @@ export const MapObjectsModal: React.FC<MapObjectsModalProps> = ({
                       <Label className="text-[10px] font-mono text-[var(--spa-text-muted)]">
                         Proportional Scale
                       </Label>
-                      <BufferedNumericInput
+                      <BufferedNumberInput
+                        key={`scale-${selectedIdx}`}
                         min={0.2}
                         max={4.0}
                         fallback={1}
                         value={selected.scale}
                         onCommit={(scale) => onPatchPlacement(selectedIdx, { scale })}
+                        ariaLabel="Proportional Scale"
                         className={cn(inputClass, 'text-[var(--spa-cyan)]')}
                       />
                     </div>
                     <div className="flex flex-col gap-1">
                       <Label className="text-[10px] font-mono text-[var(--spa-text-muted)]">Angle (rad)</Label>
-                      <BufferedNumericInput
+                      <BufferedNumberInput
+                        key={`angle-${selectedIdx}`}
                         allowNegative
                         fallback={0}
                         value={Number(selected.angle.toFixed(2))}
                         onCommit={(angle) => onPatchPlacement(selectedIdx, { angle })}
+                        ariaLabel="Angle (rad)"
                         className={inputClass}
                       />
                     </div>
@@ -458,21 +393,25 @@ export const MapObjectsModal: React.FC<MapObjectsModalProps> = ({
                   <div className="grid grid-cols-2 gap-2">
                     <div className="flex flex-col gap-1">
                       <Label className="text-[10px] font-mono text-[var(--spa-text-muted)]">Drift Vel X</Label>
-                      <BufferedNumericInput
+                      <BufferedNumberInput
+                        key={`velX-${selectedIdx}`}
                         allowNegative
                         fallback={0}
                         value={selected.velX}
                         onCommit={(velX) => onPatchPlacement(selectedIdx, { velX })}
+                        ariaLabel="Drift Velocity X"
                         className={inputClass}
                       />
                     </div>
                     <div className="flex flex-col gap-1">
                       <Label className="text-[10px] font-mono text-[var(--spa-text-muted)]">Drift Vel Y</Label>
-                      <BufferedNumericInput
+                      <BufferedNumberInput
+                        key={`velY-${selectedIdx}`}
                         allowNegative
                         fallback={0}
                         value={selected.velY}
                         onCommit={(velY) => onPatchPlacement(selectedIdx, { velY })}
+                        ariaLabel="Drift Velocity Y"
                         className={inputClass}
                       />
                     </div>
@@ -504,25 +443,29 @@ export const MapObjectsModal: React.FC<MapObjectsModalProps> = ({
                       <div className="grid grid-cols-2 gap-2">
                         <div className="flex flex-col gap-1">
                           <Label className="text-[10px] font-mono text-[var(--spa-text-muted)]">Orbit R</Label>
-                          <BufferedNumericInput
+                          <BufferedNumberInput
+                            key={`orbitR-${selectedIdx}`}
                             min={60}
                             fallback={200}
                             value={selected.orbitRadius}
                             onCommit={(orbitRadius) =>
                               onPatchPlacement(selectedIdx, { orbitRadius })
                             }
+                            ariaLabel="Orbit Radius"
                             className={inputClass}
                           />
                         </div>
                         <div className="flex flex-col gap-1">
                           <Label className="text-[10px] font-mono text-[var(--spa-text-muted)]">Orbit Spd</Label>
-                          <BufferedNumericInput
+                          <BufferedNumberInput
+                            key={`orbitSpd-${selectedIdx}`}
                             allowNegative
                             fallback={0}
                             value={selected.orbitSpeed}
                             onCommit={(orbitSpeed) =>
                               onPatchPlacement(selectedIdx, { orbitSpeed })
                             }
+                            ariaLabel="Orbit Speed"
                             className={inputClass}
                           />
                         </div>

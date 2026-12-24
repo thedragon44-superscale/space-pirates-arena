@@ -1,0 +1,122 @@
+// src/components/admin/ui/ValidatedJsonDrawer.tsx
+// Collapsible Broadcast Deck JSONB editor with live syntax validation badge.
+// Exposes onValidityChange so parent forms disable Save instead of silently discarding bad JSON.
+import React, { useEffect, useState } from 'react';
+import { AlertTriangle, Check, ChevronDown, ChevronRight, Code2 } from 'lucide-react';
+import { cn } from '@/lib/utils';
+
+export interface ValidatedJsonDrawerProps {
+  label: string;
+  value: unknown;
+  onChangeValid: (parsed: unknown) => void;
+  onValidityChange?: (isValid: boolean) => void;
+  defaultOpen?: boolean;
+  rows?: number;
+  disabled?: boolean;
+  className?: string;
+}
+
+function safeStringify(val: unknown): string {
+  try {
+    return JSON.stringify(val ?? {}, null, 2);
+  } catch {
+    return '{}';
+  }
+}
+
+export const ValidatedJsonDrawer: React.FC<ValidatedJsonDrawerProps> = ({
+  label,
+  value,
+  onChangeValid,
+  onValidityChange,
+  defaultOpen = false,
+  rows = 6,
+  disabled = false,
+  className,
+}) => {
+  const [open, setOpen] = useState(defaultOpen);
+  const [text, setText] = useState<string>(() => safeStringify(value));
+  const [parseError, setParseError] = useState<string | null>(null);
+  const [focused, setFocused] = useState(false);
+
+  useEffect(() => {
+    if (!focused) {
+      setText(safeStringify(value));
+      setParseError(null);
+      onValidityChange?.(true);
+    }
+  }, [value, focused, onValidityChange]);
+
+  const handleChange = (nextText: string) => {
+    setText(nextText);
+    const trimmed = nextText.trim();
+    if (!trimmed) {
+      setParseError('JSON cannot be empty (use {} or [])');
+      onValidityChange?.(false);
+      return;
+    }
+    try {
+      const parsed = JSON.parse(trimmed);
+      setParseError(null);
+      onValidityChange?.(true);
+      onChangeValid(parsed);
+    } catch (err) {
+      setParseError(err instanceof Error ? err.message : 'Invalid JSON');
+      onValidityChange?.(false);
+    }
+  };
+
+  return (
+    <div
+      className={cn(
+        'flex flex-col rounded-none border-2 bg-[var(--spa-surface-well)]',
+        parseError ? 'border-[var(--spa-danger)]' : 'border-[var(--spa-border-dim)]',
+        className
+      )}
+    >
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        className="flex items-center justify-between gap-2 px-2.5 py-1.5 bg-[var(--spa-bg-deck)] hover:bg-[var(--spa-surface-bulkhead)] font-mono text-[10px] font-bold uppercase tracking-[0.1em] text-[var(--spa-text-secondary)] spa-snap cursor-pointer"
+      >
+        <span className="flex items-center gap-1.5 min-w-0 truncate">
+          {open ? <ChevronDown className="size-3.5 shrink-0" /> : <ChevronRight className="size-3.5 shrink-0" />}
+          <Code2 className="size-3.5 text-[var(--spa-cyan)] shrink-0" />
+          <span className="truncate">[{label}]</span>
+        </span>
+
+        {parseError ? (
+          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-[var(--spa-danger)] text-[#06070a] text-[9px] font-bold shrink-0">
+            <AlertTriangle className="size-2.5" />
+            <span>INVALID JSON</span>
+          </span>
+        ) : (
+          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-[var(--spa-emerald)] text-[#06070a] text-[9px] font-bold shrink-0">
+            <Check className="size-2.5" />
+            <span>VALID JSON</span>
+          </span>
+        )}
+      </button>
+
+      {open && (
+        <div className="flex flex-col gap-1.5 p-2 border-t-2 border-[var(--spa-border-dim)]">
+          <textarea
+            rows={rows}
+            disabled={disabled}
+            spellCheck={false}
+            value={text}
+            onFocus={() => setFocused(true)}
+            onBlur={() => setFocused(false)}
+            onChange={(e) => handleChange(e.target.value)}
+            className="w-full p-2 rounded-none border-2 border-[var(--spa-border-dim)] focus:border-[var(--spa-cyan)] bg-[var(--spa-bg-obsidian)] font-mono text-[11px] leading-relaxed text-[var(--spa-text-primary)] select-text outline-none resize-y disabled:opacity-50"
+          />
+          {parseError && (
+            <div className="px-2 py-1 rounded-none border border-[var(--spa-danger)] bg-[var(--spa-danger-dim)] font-mono text-[10px] text-[var(--spa-danger)]">
+              {parseError}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};

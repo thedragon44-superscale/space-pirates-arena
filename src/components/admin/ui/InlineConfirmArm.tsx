@@ -1,0 +1,99 @@
+// src/components/admin/ui/InlineConfirmArm.tsx
+// Tier 1 inline destructive safety: morphs delete trigger into `CONFIRM? [YES] [NO]` (h-7, auto-disarms after 4s or blur).
+import React, { useEffect, useRef, useState } from 'react';
+import { Trash2 } from 'lucide-react';
+import { cn } from '@/lib/utils';
+
+export interface InlineConfirmArmProps {
+  onConfirm: () => void;
+  label?: string;
+  confirmPrompt?: string;
+  disabled?: boolean;
+  busy?: boolean;
+  autoDisarmMs?: number;
+  iconOnly?: boolean;
+  ariaLabel?: string;
+  className?: string;
+}
+
+export const InlineConfirmArm: React.FC<InlineConfirmArmProps> = ({
+  onConfirm,
+  label = 'Remove',
+  confirmPrompt = 'CONFIRM?',
+  disabled = false,
+  busy = false,
+  autoDisarmMs = 4000,
+  iconOnly = true,
+  ariaLabel = 'Delete item',
+  className,
+}) => {
+  const [armed, setArmed] = useState(false);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!armed) return;
+    const timer = window.setTimeout(() => setArmed(false), autoDisarmMs);
+    return () => window.clearTimeout(timer);
+  }, [armed, autoDisarmMs]);
+
+  if (!armed) {
+    return (
+      <button
+        type="button"
+        disabled={disabled || busy}
+        aria-label={ariaLabel}
+        title={ariaLabel}
+        onClick={(e) => {
+          e.stopPropagation();
+          setArmed(true);
+        }}
+        className={cn(
+          'inline-flex items-center justify-center gap-1 rounded-none border-2 border-[var(--spa-danger)]/55 bg-[var(--spa-danger-dim)] text-[var(--spa-danger)] hover:bg-[var(--spa-danger)] hover:text-[#06070a] font-mono text-[10px] font-bold uppercase spa-snap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shrink-0',
+          iconOnly ? 'h-7 w-7' : 'h-7 px-2',
+          className
+        )}
+      >
+        <Trash2 className="size-3.5" />
+        {!iconOnly && <span>{label}</span>}
+      </button>
+    );
+  }
+
+  return (
+    <div
+      ref={containerRef}
+      tabIndex={-1}
+      onBlur={(e) => {
+        if (!containerRef.current?.contains(e.relatedTarget as Node | null)) {
+          setArmed(false);
+        }
+      }}
+      onClick={(e) => e.stopPropagation()}
+      className={cn(
+        'inline-flex items-center gap-1 h-7 px-1.5 rounded-none border-2 border-[var(--spa-danger)] bg-[#06070a] font-mono text-[9px] font-bold uppercase shrink-0',
+        className
+      )}
+    >
+      <span className="text-[var(--spa-danger)] tracking-wider px-0.5">{confirmPrompt}</span>
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => {
+          setArmed(false);
+          onConfirm();
+        }}
+        className="h-5 px-1.5 rounded-none bg-[var(--spa-danger)] text-[#06070a] hover:brightness-110 font-bold cursor-pointer disabled:opacity-40"
+      >
+        [YES]
+      </button>
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => setArmed(false)}
+        className="h-5 px-1.5 rounded-none border border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)] font-bold cursor-pointer"
+      >
+        [NO]
+      </button>
+    </div>
+  );
+};

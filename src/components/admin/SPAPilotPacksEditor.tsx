@@ -1,26 +1,22 @@
 // src/components/admin/SPAPilotPacksEditor.tsx
-// Admin Requisition Pack Studio & Dismantle Yield Editor.
-// Supports Curated (fixed roster), Weighted Random (with optional guaranteed rank/rarity slot),
-// and Hybrid packs, plus 1-click self-grants for instant Barracks testing.
+// Broadcast Deck Requisition Pack Studio & Dismantle Yield Editor.
+// TacticalSegmentedControl mode, live horizontal drop-probability stacked bar + validation,
+// TacticalCurrencyInput (exact integer cents), unified WorkbenchCommitBar (Pack + Dismantle Yields),
+// and Tier 2 AdminConfirmDialog replacing window.confirm.
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   Gift,
   Package,
   Plus,
   Recycle,
-  Save,
   Search,
   Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Switch } from '@/components/ui/switch';
-import { Textarea } from '@/components/ui/textarea';
-import { TacticalSelect } from '@/components/ui/tactical';
+import { cn } from '@/lib/utils';
+import { useNavigationGuard, useWorkspaceDirty } from '../../config/shellStore';
 import {
   type PilotAdminCatalogResponse,
   type PilotProfile,
@@ -35,6 +31,20 @@ import type {
   PilotPackMode,
 } from '../../services/pilotFleetService';
 import { RankSymbolIcon } from '../common/RankSymbolIcon';
+import {
+  AdminConfirmDialog,
+  DeckButton,
+  TacticalCurrencyInput,
+  TacticalField,
+  TacticalNumberInput,
+  TacticalSegmentedControl,
+  TacticalSelect,
+  TacticalSwitchRow,
+  UnsavedChangesGuardDialog,
+  WorkbenchCommitBar,
+  formatCentsToDollars,
+  useUndoStack,
+} from '@/components/admin/ui';
 
 export interface SPAPilotPacksEditorProps {
   catalog: PilotAdminCatalogResponse;
@@ -49,29 +59,48 @@ const PACK_MODES: ReadonlyArray<{
 }> = [
   {
     value: 'curated',
-    label: 'Curated Roster',
+    label: 'CURATED',
     hint: 'Opening grants every specific pilot listed in this pack.',
   },
   {
     value: 'weighted_random',
-    label: 'Weighted Random',
+    label: 'WEIGHTED RANDOM',
     hint: 'Rolls random pilots by rank weights, with optional guaranteed rank slot.',
   },
   {
     value: 'hybrid',
-    label: 'Hybrid (Curated + Random)',
+    label: 'HYBRID',
     hint: 'Grants all listed pilots PLUS random weighted draws.',
   },
 ];
 
-function createBlankPackDraft(): PilotPackConfig {
+function clonePack(pc: PilotPackConfig): PilotPackConfig {
+  return {
+    ...pc,
+    packMode: pc.packMode || 'weighted_random',
+    rankWeights: { ...(pc.rankWeights ?? {}) },
+    guaranteedPilotIds: [...(pc.guaranteedPilotIds ?? [])],
+    guaranteedRankSlug: pc.guaranteedRankSlug ?? '',
+    guaranteedRankCount: pc.guaranteedRankCount ?? 0,
+    guaranteedRankExact: Boolean(pc.guaranteedRankExact),
+    priceCents: Math.trunc(pc.priceCents ?? 0),
+    isShopListed: Boolean(pc.isShopListed),
+    isEnabled: Boolean(pc.isEnabled),
+  };
+}
+
+function createBlankPackDraft(ranks: PilotAdminCatalogResponse['ranks']): PilotPackConfig {
+  const rankWeights: Record<string, number> = {};
+  ranks.forEach((r, idx) => {
+    rankWeights[r.rankSlug] = idx === 0 ? 60 : idx === 1 ? 25 : idx === 2 ? 10 : idx === 3 ? 5 : 0;
+  });
   return {
     packSlug: '',
     displayName: '',
     description: '',
     packMode: 'curated',
     cardsPerPack: 0,
-    rankWeights: { ensign: 60, lieutenant: 25, commander: 10, captain: 5 },
+    rankWeights,
     guaranteedPilotIds: [],
     guaranteedRankSlug: '',
     guaranteedRankCount: 0,
@@ -85,10 +114,33 @@ function createBlankPackDraft(): PilotPackConfig {
   };
 }
 
-function formatCents(cents: number): string {
-  const safe = Math.max(0, Math.round(cents || 0));
-  return `$${(safe / 100).toFixed(2)}`;
+function buildYieldMap(catalog: PilotAdminCatalogResponse): Record<string, PilotDismantleYield> {
+  const next: Record<string, PilotDismantleYield> = {};
+  for (const r of catalog.ranks) {
+    const existing = catalog.dismantleYields?.[r.rankSlug];
+    next[r.rankSlug] = existing
+      ? { ...existing }
+      : { rankSlug: r.rankSlug, tier1Yield: 0, tier2Yield: 0, tier3Yield: 0 };
+  }
+  return next;
 }
+
+function packsEqual(a: PilotPackConfig, b: PilotPackConfig): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+function yieldsEqual(a?: PilotDismantleYield, b?: PilotDismantleYield): boolean {
+  if (!a || !b) return false;
+  return (
+    a.tier1Yield === b.tier1Yield &&
+    a.tier2Yield === b.tier2Yield &&
+    a.tier3Yield === b.tier3Yield
+  );
+}
+
+type PendingAction =
+  | { type: 'select'; pack: PilotPackConfig }
+  | { type: 'new' };
 
 export const SPAPilotPacksEditor: React.FC<SPAPilotPacksEditorProps> = ({
   catalog,
@@ -98,30 +150,36 @@ export const SPAPilotPacksEditor: React.FC<SPAPilotPacksEditorProps> = ({
   const packConfigs = catalog.packConfigs ?? [];
   const [selectedSlug, setSelectedSlug] = useState<string>(packConfigs[0]?.packSlug ?? '');
   const [isCreatingNew, setIsCreatingNew] = useState<boolean>(packConfigs.length === 0);
-  const [draft, setDraft] = useState<PilotPackConfig>(() =>
-    packConfigs[0] ? { ...packConfigs[0] } : createBlankPackDraft()
+
+  const initialPack = packConfigs[0]
+    ? clonePack(packConfigs[0])
+    : createBlankPackDraft(catalog.ranks);
+
+  const [packBaseline, setPackBaseline] = useState<PilotPackConfig>(initialPack);
+  const packHistory = useUndoStack<PilotPackConfig>(initialPack, 50);
+  const draft = packHistory.state;
+
+  const [yieldBaseline, setYieldBaseline] = useState<Record<string, PilotDismantleYield>>(() =>
+    buildYieldMap(catalog)
   );
-  const [priceDollarsText, setPriceDollarsText] = useState<string>(() =>
-    ((packConfigs[0]?.priceCents ?? 0) / 100).toFixed(2)
+  const [yieldDrafts, setYieldDrafts] = useState<Record<string, PilotDismantleYield>>(() =>
+    buildYieldMap(catalog)
   );
+
   const [busy, setBusy] = useState<boolean>(false);
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState<boolean>(false);
+  const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
 
   // Pilot picker filters for curated roster
   const [pilotSearch, setPilotSearch] = useState<string>('');
   const [pilotRankFilter, setPilotRankFilter] = useState<string>('all');
 
-  // Local dismantle yield drafts keyed by rankSlug
-  const [yieldDrafts, setYieldDrafts] = useState<Record<string, PilotDismantleYield>>({});
-
   useEffect(() => {
-    const next: Record<string, PilotDismantleYield> = {};
-    for (const r of catalog.ranks) {
-      const existing = catalog.dismantleYields?.[r.rankSlug];
-      next[r.rankSlug] = existing
-        ? { ...existing }
-        : { rankSlug: r.rankSlug, tier1Yield: 0, tier2Yield: 0, tier3Yield: 0 };
-    }
-    setYieldDrafts(next);
+    const fresh = buildYieldMap(catalog);
+    setYieldBaseline(fresh);
+    setYieldDrafts(fresh);
   }, [catalog.ranks, catalog.dismantleYields]);
 
   const pilotsById = useMemo(() => {
@@ -135,31 +193,60 @@ export const SPAPilotPacksEditor: React.FC<SPAPilotPacksEditorProps> = ({
     [catalog.ranks]
   );
 
-  const selectPack = (pc: PilotPackConfig) => {
+  const applySelectPack = (pc: PilotPackConfig) => {
+    const cloned = clonePack(pc);
     setIsCreatingNew(false);
-    setSelectedSlug(pc.packSlug);
-    setDraft({
-      ...pc,
-      packMode: pc.packMode || 'weighted_random',
-      rankWeights: { ...(pc.rankWeights ?? {}) },
-      guaranteedPilotIds: [...(pc.guaranteedPilotIds ?? [])],
-      guaranteedRankSlug: pc.guaranteedRankSlug ?? '',
-      guaranteedRankCount: pc.guaranteedRankCount ?? 0,
-      guaranteedRankExact: Boolean(pc.guaranteedRankExact),
-      priceCents: pc.priceCents ?? 0,
-      isShopListed: Boolean(pc.isShopListed),
-    });
-    setPriceDollarsText(((pc.priceCents ?? 0) / 100).toFixed(2));
+    setSelectedSlug(cloned.packSlug);
+    setPackBaseline(cloned);
+    packHistory.reset(cloned);
+    setStatusMsg(null);
+    setErrorMsg(null);
     onNotify(null);
   };
 
-  const startNewPack = () => {
+  const applyStartNewPack = () => {
+    const blank = createBlankPackDraft(catalog.ranks);
     setIsCreatingNew(true);
     setSelectedSlug('');
-    const blank = createBlankPackDraft();
-    setDraft(blank);
-    setPriceDollarsText('0.00');
+    setPackBaseline(blank);
+    packHistory.reset(blank);
+    setStatusMsg(null);
+    setErrorMsg(null);
     onNotify(null);
+  };
+
+  const packDirty = !packsEqual(draft, packBaseline);
+  const dirtyYieldSlugs = useMemo(() => {
+    return catalog.ranks
+      .map((r) => r.rankSlug)
+      .filter((slug) => !yieldsEqual(yieldDrafts[slug], yieldBaseline[slug]));
+  }, [catalog.ranks, yieldDrafts, yieldBaseline]);
+
+  const dirtyCount = (packDirty ? 1 : 0) + dirtyYieldSlugs.length;
+
+  useWorkspaceDirty('pilot-packs', dirtyCount);
+  useNavigationGuard('pilot-packs', () =>
+    dirtyCount > 0
+      ? `You have ${dirtyCount} unsaved Requisition Pack / Yield change${dirtyCount === 1 ? '' : 's'}.`
+      : null
+  );
+
+  const requestSelectPack = (pc: PilotPackConfig) => {
+    if (!isCreatingNew && selectedSlug === pc.packSlug) return;
+    if (packDirty) {
+      setPendingAction({ type: 'select', pack: pc });
+      return;
+    }
+    applySelectPack(pc);
+  };
+
+  const requestStartNewPack = () => {
+    if (isCreatingNew && !packDirty) return;
+    if (packDirty) {
+      setPendingAction({ type: 'new' });
+      return;
+    }
+    applyStartNewPack();
   };
 
   const filteredPilots = useMemo(() => {
@@ -192,79 +279,143 @@ export const SPAPilotPacksEditor: React.FC<SPAPilotPacksEditorProps> = ({
     [draft.rankWeights]
   );
 
+  const showCurated = draft.packMode === 'curated' || draft.packMode === 'hybrid';
+  const showRandom = draft.packMode === 'weighted_random' || draft.packMode === 'hybrid';
+
+  // Validation: prevent empty curated roster or zero total random weights
+  const validationError = useMemo<string | null>(() => {
+    if (packDirty || isCreatingNew) {
+      if (!draft.packSlug.trim()) return 'PACK SLUG REQUIRED';
+      if (!draft.displayName.trim()) return 'DISPLAY NAME REQUIRED';
+      if (showCurated && (draft.guaranteedPilotIds?.length ?? 0) === 0) {
+        return 'CURATED ROSTER EMPTY — ADD AT LEAST 1 PILOT';
+      }
+      if (showRandom && draft.cardsPerPack < 1) {
+        return 'RANDOM DRAWS MUST BE >= 1';
+      }
+      if (showRandom && totalWeight <= 0) {
+        return 'TOTAL DROP WEIGHT IS 0 — SET AT LEAST ONE RANK WEIGHT > 0';
+      }
+    }
+    return null;
+  }, [
+    packDirty,
+    isCreatingNew,
+    draft.packSlug,
+    draft.displayName,
+    draft.guaranteedPilotIds,
+    draft.cardsPerPack,
+    showCurated,
+    showRandom,
+    totalWeight,
+  ]);
+
+  const patchDraft = (patch: Partial<PilotPackConfig>) => {
+    packHistory.push((prev) => ({ ...prev, ...patch }));
+    setStatusMsg(null);
+    setErrorMsg(null);
+  };
+
   const handleModeChange = (mode: PilotPackMode) => {
-    setDraft((prev) => ({
+    packHistory.push((prev) => ({
       ...prev,
       packMode: mode,
-      cardsPerPack:
-        mode === 'curated' ? 0 : prev.cardsPerPack < 1 ? 3 : prev.cardsPerPack,
+      cardsPerPack: mode === 'curated' ? 0 : prev.cardsPerPack < 1 ? 3 : prev.cardsPerPack,
       guaranteedRankSlug: mode === 'curated' ? '' : prev.guaranteedRankSlug,
       guaranteedRankCount: mode === 'curated' ? 0 : prev.guaranteedRankCount,
     }));
   };
 
-  const handleAddGuaranteedPilot = (pilotId: number) => {
-    setDraft((prev) => ({
-      ...prev,
-      guaranteedPilotIds: [...(prev.guaranteedPilotIds ?? []), pilotId],
-    }));
-  };
-
-  const handleRemoveGuaranteedPilotAt = (idx: number) => {
-    setDraft((prev) => ({
-      ...prev,
-      guaranteedPilotIds: (prev.guaranteedPilotIds ?? []).filter((_, i) => i !== idx),
-    }));
-  };
-
-  const handleSavePack = async () => {
-    const parsedDollars = Number.parseFloat(priceDollarsText || '0');
-    const safePriceCents = Number.isFinite(parsedDollars)
-      ? Math.max(0, Math.round(parsedDollars * 100))
-      : 0;
-
-    const payload: PilotPackConfig = {
-      ...draft,
-      packSlug: draft.packSlug.trim().toLowerCase(),
-      displayName: draft.displayName.trim(),
-      description: draft.description.trim(),
-      priceCents: safePriceCents,
-    };
-
+  const handleCommitAll = async (): Promise<boolean> => {
+    if (validationError || dirtyCount === 0) return false;
     setBusy(true);
+    setErrorMsg(null);
+    setStatusMsg(null);
     onNotify(null);
     try {
-      const res = await saveAdminPilotPack(payload);
-      onCatalogUpdated(res.catalog);
-      const saved = (res.catalog.packConfigs ?? []).find((p) => p.packSlug === res.packSlug);
-      if (saved) selectPack(saved);
-      onNotify({ kind: 'ok', text: `Saved pack "${payload.displayName}" (${res.packSlug}).` });
+      let latestCatalog = catalog;
+      let savedPackSlug = selectedSlug;
+
+      if (packDirty) {
+        const payload: PilotPackConfig = {
+          ...draft,
+          packSlug: draft.packSlug.trim().toLowerCase(),
+          displayName: draft.displayName.trim(),
+          description: draft.description.trim(),
+          priceCents: Math.max(0, Math.trunc(draft.priceCents || 0)),
+        };
+        const res = await saveAdminPilotPack(payload);
+        latestCatalog = res.catalog;
+        savedPackSlug = res.packSlug;
+      }
+
+      for (const slug of dirtyYieldSlugs) {
+        const y = yieldDrafts[slug];
+        if (!y) continue;
+        const res = await saveAdminDismantleYield(y);
+        latestCatalog = res.catalog;
+      }
+
+      onCatalogUpdated(latestCatalog);
+
+      if (packDirty) {
+        const saved = (latestCatalog.packConfigs ?? []).find((p) => p.packSlug === savedPackSlug);
+        if (saved) {
+          const cloned = clonePack(saved);
+          setIsCreatingNew(false);
+          setSelectedSlug(cloned.packSlug);
+          setPackBaseline(cloned);
+          packHistory.reset(cloned);
+        }
+      }
+
+      if (dirtyYieldSlugs.length > 0) {
+        const freshYields = buildYieldMap(latestCatalog);
+        setYieldBaseline(freshYields);
+        setYieldDrafts(freshYields);
+      }
+
+      const summaryParts: string[] = [];
+      if (packDirty) summaryParts.push(`pack "${draft.displayName.trim()}"`);
+      if (dirtyYieldSlugs.length > 0) {
+        summaryParts.push(`${dirtyYieldSlugs.length} dismantle yield(s)`);
+      }
+      const msg = `Committed ${summaryParts.join(' & ')}.`;
+      setStatusMsg(msg);
+      onNotify({ kind: 'ok', text: msg });
+      return true;
     } catch (err) {
-      onNotify({ kind: 'err', text: err instanceof Error ? err.message : 'Failed to save pack' });
+      const msg = err instanceof Error ? err.message : 'Failed to commit pack changes';
+      setErrorMsg(msg);
+      onNotify({ kind: 'err', text: msg });
+      return false;
     } finally {
       setBusy(false);
     }
   };
 
-  const handleDeletePack = async () => {
+  const handleConfirmDeletePack = async () => {
     if (!draft.packSlug || isCreatingNew) return;
-    if (!window.confirm(`Delete requisition pack "${draft.displayName}" (${draft.packSlug})?`)) {
-      return;
-    }
     setBusy(true);
+    setErrorMsg(null);
     onNotify(null);
     try {
       const res = await deleteAdminPilotPack(draft.packSlug);
+      setConfirmDeleteOpen(false);
       onCatalogUpdated(res.catalog);
       const remaining = res.catalog.packConfigs ?? [];
       if (remaining[0]) {
-        selectPack(remaining[0]);
+        applySelectPack(remaining[0]);
       } else {
-        startNewPack();
+        applyStartNewPack();
       }
-      onNotify({ kind: 'ok', text: `Deleted pack "${draft.packSlug}".` });
+      const msg = `Deleted pack "${draft.packSlug}".`;
+      setStatusMsg(msg);
+      onNotify({ kind: 'ok', text: msg });
     } catch (err) {
-      onNotify({ kind: 'err', text: err instanceof Error ? err.message : 'Failed to delete pack' });
+      const msg = err instanceof Error ? err.message : 'Failed to delete pack';
+      setErrorMsg(msg);
+      onNotify({ kind: 'err', text: msg });
     } finally {
       setBusy(false);
     }
@@ -272,647 +423,806 @@ export const SPAPilotPacksEditor: React.FC<SPAPilotPacksEditorProps> = ({
 
   const handleGrantPackToSelf = async (packSlug: string, qty = 1) => {
     setBusy(true);
+    setErrorMsg(null);
     onNotify(null);
     try {
       const res = await adminGrantPlayerPilotInventory({
         packGrants: [{ packSlug, delta: qty }],
       });
       const nowQty = res.inventory.packs?.[packSlug] ?? 0;
-      onNotify({
-        kind: 'ok',
-        text: `Granted +${qty} "${packSlug}" to your account (you now have x${nowQty} unopened in Barracks).`,
-      });
+      const msg = `Granted +${qty} "${packSlug}" to your account (x${nowQty} unopened in Barracks).`;
+      setStatusMsg(msg);
+      onNotify({ kind: 'ok', text: msg });
     } catch (err) {
-      onNotify({ kind: 'err', text: err instanceof Error ? err.message : 'Failed to grant pack' });
+      const msg = err instanceof Error ? err.message : 'Failed to grant pack';
+      setErrorMsg(msg);
+      onNotify({ kind: 'err', text: msg });
     } finally {
       setBusy(false);
     }
   };
 
-  const handleSaveYield = async (rankSlug: string) => {
-    const y = yieldDrafts[rankSlug];
-    if (!y) return;
-    setBusy(true);
-    onNotify(null);
-    try {
-      const res = await saveAdminDismantleYield(y);
-      onCatalogUpdated(res.catalog);
-      onNotify({ kind: 'ok', text: `Updated dismantle yields for ${rankSlug}.` });
-    } catch (err) {
-      onNotify({ kind: 'err', text: err instanceof Error ? err.message : 'Failed to save yield' });
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const showCurated = draft.packMode === 'curated' || draft.packMode === 'hybrid';
-  const showRandom = draft.packMode === 'weighted_random' || draft.packMode === 'hybrid';
+  const activeModeMeta = PACK_MODES.find((m) => m.value === draft.packMode) ?? PACK_MODES[0];
 
   return (
-    <div className="flex flex-col gap-5">
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-        {/* LEFT: Configured Packs Roster */}
-        <div className="lg:col-span-4 rounded-lg border border-slate-800 bg-slate-900/60 p-3.5 flex flex-col gap-3">
-          <div className="flex items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
-            <div className="flex items-center gap-2 text-sm font-semibold text-amber-300">
-              <Package className="size-4" />
-              <span>Requisition Packs ({packConfigs.length})</span>
+    <div className="flex flex-col flex-1 min-h-0 gap-3">
+      <div className="flex-1 min-h-0 overflow-y-auto flex flex-col gap-4 pr-0.5">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+          {/* LEFT: Configured Packs Roster */}
+          <div className="lg:col-span-4 rounded-none border-2 border-[var(--spa-border-dim)] bg-[var(--spa-surface-bulkhead)] p-3 flex flex-col gap-3">
+            <div className="flex items-center justify-between gap-2 border-b-2 border-[var(--spa-border-dim)] pb-2">
+              <div className="flex items-center gap-2 font-mono text-xs font-bold uppercase tracking-wider text-[var(--spa-amber-hot)]">
+                <Package className="size-4" />
+                <span>[PACKS ({packConfigs.length})]</span>
+              </div>
+              <DeckButton size="sm" variant="primary" onClick={requestStartNewPack}>
+                <Plus className="size-3.5" />
+                <span>New Pack</span>
+              </DeckButton>
             </div>
-            <Button
-              type="button"
-              size="sm"
-              onClick={startNewPack}
-              className="h-7 px-2.5 text-xs font-semibold bg-amber-500 text-slate-950 hover:bg-amber-400 cursor-pointer"
-            >
-              <Plus className="size-3.5 mr-1" />
-              New Pack
-            </Button>
-          </div>
 
-          <div className="flex flex-col gap-2 max-h-[540px] overflow-y-auto pr-1">
-            {packConfigs.map((pc) => {
-              const active = !isCreatingNew && selectedSlug === pc.packSlug;
-              const modeLabel =
-                pc.packMode === 'curated'
-                  ? `Curated (${pc.guaranteedPilotIds?.length ?? 0})`
-                  : pc.packMode === 'hybrid'
-                  ? `Hybrid (${pc.guaranteedPilotIds?.length ?? 0}+${pc.cardsPerPack})`
-                  : `Random (${pc.cardsPerPack})`;
-              return (
-                <div
-                  key={pc.packSlug}
-                  onClick={() => selectPack(pc)}
-                  className={`rounded-md border p-2.5 cursor-pointer transition flex flex-col gap-1.5 ${
-                    active
-                      ? 'border-amber-400 bg-amber-500/12 text-amber-100'
-                      : 'border-slate-800 bg-slate-950/60 text-slate-300 hover:border-slate-600'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-xs truncate">{pc.displayName}</span>
-                    <Badge
-                      variant="outline"
-                      className={
-                        pc.packMode === 'curated'
-                          ? 'text-[10px] border-emerald-500/50 text-emerald-300 shrink-0'
-                          : pc.packMode === 'hybrid'
-                          ? 'text-[10px] border-purple-500/50 text-purple-300 shrink-0'
-                          : 'text-[10px] border-cyan-500/50 text-cyan-300 shrink-0'
+            <div className="flex flex-col gap-2 max-h-[540px] overflow-y-auto pr-1">
+              {packConfigs.map((pc) => {
+                const active = !isCreatingNew && selectedSlug === pc.packSlug;
+                const modeLabel =
+                  pc.packMode === 'curated'
+                    ? `CURATED (${pc.guaranteedPilotIds?.length ?? 0})`
+                    : pc.packMode === 'hybrid'
+                    ? `HYBRID (${pc.guaranteedPilotIds?.length ?? 0}+${pc.cardsPerPack})`
+                    : `RANDOM (${pc.cardsPerPack})`;
+                return (
+                  <div
+                    key={pc.packSlug}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => requestSelectPack(pc)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        requestSelectPack(pc);
                       }
-                    >
-                      {modeLabel}
-                    </Badge>
-                  </div>
-                  <div className="flex items-center justify-between gap-2 text-[10px] font-mono text-slate-400">
-                    <span className="truncate">{pc.packSlug}</span>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      {pc.guaranteedRankSlug && pc.guaranteedRankCount > 0 && (
-                        <span className="text-amber-300">
-                          ★{pc.guaranteedRankCount} {pc.guaranteedRankSlug}
-                          {pc.guaranteedRankExact ? '' : '+'}
-                        </span>
-                      )}
-                      {!pc.isEnabled && <span className="text-rose-400">OFF</span>}
+                    }}
+                    className={cn(
+                      'rounded-none border-2 p-2.5 cursor-pointer spa-snap flex flex-col gap-1.5',
+                      active
+                        ? 'border-[var(--spa-amber)] bg-[var(--spa-amber-dim)] text-[var(--spa-text-primary)]'
+                        : 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-bright)]'
+                    )}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono font-bold text-xs text-[var(--spa-text-primary)] truncate">
+                        {pc.displayName}
+                      </span>
+                      <span
+                        className={cn(
+                          'px-1.5 py-0.5 rounded-none font-mono text-[9px] font-bold uppercase shrink-0',
+                          pc.packMode === 'curated'
+                            ? 'bg-[var(--spa-emerald)] text-[#06070a]'
+                            : pc.packMode === 'hybrid'
+                            ? 'bg-[var(--spa-magenta)] text-[#06070a]'
+                            : 'bg-[var(--spa-cyan)] text-[#06070a]'
+                        )}
+                      >
+                        {modeLabel}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 text-[10px] font-mono text-[var(--spa-text-muted)]">
+                      <span className="truncate">{pc.packSlug}</span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {pc.guaranteedRankSlug && pc.guaranteedRankCount > 0 && (
+                          <span className="text-[var(--spa-amber-hot)] font-bold">
+                            ★{pc.guaranteedRankCount} {pc.guaranteedRankSlug}
+                            {pc.guaranteedRankExact ? '' : '+'}
+                          </span>
+                        )}
+                        {!pc.isEnabled && (
+                          <span className="px-1 bg-[var(--spa-danger)] text-[#06070a] font-bold text-[9px]">
+                            OFF
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between gap-1.5 pt-1.5 border-t border-[var(--spa-border-dim)]">
+                      <span className="text-[10px] font-mono text-[var(--spa-amber-hot)] spa-tabular font-bold">
+                        {pc.priceCents > 0
+                          ? `$${formatCentsToDollars(pc.priceCents)}`
+                          : 'REWARD / GRANT'}
+                      </span>
+                      <DeckButton
+                        size="sm"
+                        variant="emerald"
+                        disabled={busy}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void handleGrantPackToSelf(pc.packSlug, 1);
+                        }}
+                      >
+                        <Gift className="size-3" />
+                        <span>+1 to Me</span>
+                      </DeckButton>
                     </div>
                   </div>
-                  <div className="flex items-center justify-between gap-1.5 pt-1 border-t border-white/5">
-                    <span className="text-[10px] font-mono text-slate-500">
-                      {pc.priceCents > 0 ? formatCents(pc.priceCents) : 'Reward / Grant'}
-                    </span>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      disabled={busy}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        void handleGrantPackToSelf(pc.packSlug, 1);
-                      }}
-                      className="h-6 px-2 text-[10px] font-mono border-emerald-500/45 text-emerald-300 hover:bg-emerald-950/50 cursor-pointer"
-                    >
-                      <Gift className="size-3 mr-1" />
-                      +1 to Me
-                    </Button>
-                  </div>
-                </div>
-              );
-            })}
-            {packConfigs.length === 0 && (
-              <div className="py-8 text-center text-xs text-slate-500">
-                No requisition packs yet. Click New Pack to create one.
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* RIGHT: Pack Config Editor */}
-        <div className="lg:col-span-8 rounded-lg border border-slate-800 bg-slate-900/60 p-4 flex flex-col gap-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
-            <div>
-              <div className="text-sm font-semibold text-cyan-300">
-                {isCreatingNew ? 'Create New Requisition Pack' : `Edit Pack: ${draft.displayName}`}
-              </div>
-              <div className="text-xs text-slate-400 mt-0.5">
-                Configure curated fixed rosters, random rank-weighted drops with guaranteed rank floors, or both.
-              </div>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              {!isCreatingNew && draft.packSlug && (
-                <>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={busy}
-                    onClick={() => void handleGrantPackToSelf(draft.packSlug, 1)}
-                    className="h-8 px-2.5 text-xs font-semibold border-emerald-500/50 text-emerald-200 hover:bg-emerald-950/40 cursor-pointer"
-                  >
-                    <Gift className="size-3.5 mr-1" />
-                    Grant +1 to Me
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="destructive"
-                    disabled={busy}
-                    onClick={() => void handleDeletePack()}
-                    className="h-8 px-2.5 text-xs font-semibold cursor-pointer"
-                  >
-                    <Trash2 className="size-3.5 mr-1" />
-                    Delete
-                  </Button>
-                </>
-              )}
-              <Button
-                type="button"
-                size="sm"
-                disabled={busy}
-                onClick={() => void handleSavePack()}
-                className="h-8 px-3.5 text-xs font-semibold bg-emerald-500 text-slate-950 hover:bg-emerald-400 cursor-pointer"
-              >
-                <Save className="size-3.5 mr-1.5" />
-                Save Pack
-              </Button>
-            </div>
-          </div>
-
-          {/* Core Identity */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="flex flex-col gap-1">
-              <Label className="text-xs text-slate-300">Pack Slug (unique ID)</Label>
-              <Input
-                value={draft.packSlug}
-                disabled={!isCreatingNew}
-                onChange={(e) =>
-                  setDraft({
-                    ...draft,
-                    packSlug: e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, '_'),
-                  })
-                }
-                placeholder="e.g. starter_squad_pack"
-                className="h-8 text-xs font-mono bg-slate-950 border-slate-700"
-              />
-            </div>
-            <div className="flex flex-col gap-1">
-              <Label className="text-xs text-slate-300">Display Name</Label>
-              <Input
-                value={draft.displayName}
-                onChange={(e) => setDraft({ ...draft, displayName: e.target.value })}
-                placeholder="e.g. Vanguard Starter Pack"
-                className="h-8 text-xs bg-slate-950 border-slate-700"
-              />
-            </div>
-            <div className="sm:col-span-2 flex flex-col gap-1">
-              <Label className="text-xs text-slate-300">Description</Label>
-              <Textarea
-                rows={2}
-                value={draft.description}
-                onChange={(e) => setDraft({ ...draft, description: e.target.value })}
-                placeholder="Shown to players in Barracks Unopened Packs & Shop."
-                className="text-xs bg-slate-950 border-slate-700"
-              />
-            </div>
-          </div>
-
-          {/* Pack Mode Selector */}
-          <div className="flex flex-col gap-1.5">
-            <Label className="text-xs text-slate-300">Pack Distribution Mode</Label>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              {PACK_MODES.map((m) => {
-                const active = draft.packMode === m.value;
-                return (
-                  <button
-                    key={m.value}
-                    type="button"
-                    onClick={() => handleModeChange(m.value)}
-                    className={`rounded-md border p-2.5 text-left transition cursor-pointer ${
-                      active
-                        ? 'border-amber-400 bg-amber-500/15 text-amber-100'
-                        : 'border-slate-800 bg-slate-950/70 text-slate-300 hover:border-slate-600'
-                    }`}
-                  >
-                    <div className="text-xs font-semibold">{m.label}</div>
-                    <div className="text-[11px] text-slate-400 mt-0.5 leading-snug">{m.hint}</div>
-                  </button>
                 );
               })}
+              {packConfigs.length === 0 && (
+                <div className="py-8 text-center font-mono text-xs text-[var(--spa-text-muted)]">
+                  No requisition packs yet. Click New Pack to create one.
+                </div>
+              )}
             </div>
           </div>
 
-          {/* CURATED ROSTER BUILDER */}
-          {showCurated && (
-            <div className="rounded-md border border-emerald-500/35 bg-emerald-950/15 p-3.5 flex flex-col gap-3">
-              <div className="flex items-center justify-between gap-2">
-                <div className="text-xs font-semibold text-emerald-300">
-                  Guaranteed Curated Pilots ({draft.guaranteedPilotIds?.length ?? 0} selected)
+          {/* RIGHT: Pack Config Editor */}
+          <div className="lg:col-span-8 rounded-none border-2 border-[var(--spa-border-dim)] bg-[var(--spa-surface-bulkhead)] p-4 flex flex-col gap-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-[var(--spa-border-dim)] pb-3">
+              <div>
+                <div className="font-display text-sm font-bold uppercase tracking-[0.1em] text-[var(--spa-cyan)]">
+                  {isCreatingNew
+                    ? 'Create New Requisition Pack'
+                    : `Edit Pack: ${draft.displayName}`}
                 </div>
-                {(draft.guaranteedPilotIds?.length ?? 0) > 0 && (
-                  <Button
-                    type="button"
+                <div className="font-sans text-xs text-[var(--spa-text-secondary)] mt-0.5">
+                  Configure curated fixed rosters, random rank-weighted drops with guaranteed rank floors, or both.
+                </div>
+              </div>
+              {!isCreatingNew && draft.packSlug && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <DeckButton
                     size="sm"
-                    variant="ghost"
-                    onClick={() => setDraft({ ...draft, guaranteedPilotIds: [] })}
-                    className="h-6 px-2 text-[11px] text-slate-400 hover:text-rose-300 cursor-pointer"
+                    variant="emerald"
+                    disabled={busy}
+                    onClick={() => void handleGrantPackToSelf(draft.packSlug, 1)}
                   >
-                    Clear All
-                  </Button>
-                )}
-              </div>
-
-              {/* Selected pilot chips */}
-              <div className="flex flex-wrap gap-1.5 min-h-[32px] p-2 rounded border border-slate-800 bg-slate-950/75">
-                {(draft.guaranteedPilotIds ?? []).length === 0 ? (
-                  <span className="text-xs text-slate-500">
-                    Click pilots below to include them in this pack. Opening the pack grants every listed pilot.
-                  </span>
-                ) : (
-                  (draft.guaranteedPilotIds ?? []).map((pid, idx) => {
-                    const p = pilotsById.get(pid);
-                    const rk = p ? ranksBySlug.get(p.rankSlug) : undefined;
-                    return (
-                      <span
-                        key={`${pid}-${idx}`}
-                        className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded border border-emerald-500/45 bg-emerald-950/50 text-xs text-emerald-100"
-                      >
-                        <RankSymbolIcon
-                          symbolKey={rk?.symbolKey}
-                          rankSlug={p?.rankSlug ?? 'ensign'}
-                          primaryColor={rk?.accentColor || undefined}
-                          secondaryColor={rk?.accentColorSecondary || undefined}
-                          size={11}
-                        />
-                        <span>{p ? p.name : `#${pid}`}</span>
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveGuaranteedPilotAt(idx)}
-                          aria-label="Remove pilot from pack"
-                          className="text-emerald-300/70 hover:text-rose-300 cursor-pointer"
-                        >
-                          <X className="size-3" />
-                        </button>
-                      </span>
-                    );
-                  })
-                )}
-              </div>
-
-              {/* Pilot picker */}
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="relative flex-1 min-w-[180px]">
-                  <Search className="size-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-                  <Input
-                    value={pilotSearch}
-                    onChange={(e) => setPilotSearch(e.target.value)}
-                    placeholder="Filter pilots to add..."
-                    className="h-7 pl-8 text-xs bg-slate-950 border-slate-700"
-                  />
+                    <Gift className="size-3.5" />
+                    <span>Grant +1 to Me</span>
+                  </DeckButton>
+                  <DeckButton
+                    size="sm"
+                    variant="danger"
+                    disabled={busy}
+                    onClick={() => setConfirmDeleteOpen(true)}
+                  >
+                    <Trash2 className="size-3.5" />
+                    <span>Delete</span>
+                  </DeckButton>
                 </div>
-                <TacticalSelect
-                  compact
-                  ariaLabel="Filter pilots by rank"
-                  value={pilotRankFilter}
-                  onValueChange={setPilotRankFilter}
-                  options={[
-                    { value: 'all', label: 'All Ranks' },
-                    ...catalog.ranks.map((r) => ({
-                      value: r.rankSlug,
-                      label: r.displayName,
-                      colorDot: r.accentColor || undefined,
-                    })),
-                  ]}
-                  className="w-40"
+              )}
+            </div>
+
+            {/* Core Identity */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <TacticalField
+                label="Pack Slug (Unique ID)"
+                dirty={draft.packSlug !== packBaseline.packSlug}
+                locked={!isCreatingNew}
+                lockedReason="Pack slug is immutable after creation"
+              >
+                <input
+                  type="text"
+                  value={draft.packSlug}
+                  disabled={!isCreatingNew}
+                  onChange={(e) =>
+                    patchDraft({
+                      packSlug: e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, '_'),
+                    })
+                  }
+                  placeholder="e.g. starter_squad_pack"
+                  className="spa-input-deck h-8 w-full px-2 font-mono text-xs disabled:opacity-50"
                 />
-              </div>
+              </TacticalField>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-1.5 max-h-[210px] overflow-y-auto pr-1">
-                {filteredPilots.map((p) => {
-                  const rk = ranksBySlug.get(p.rankSlug);
-                  const countInPack = (draft.guaranteedPilotIds ?? []).filter(
-                    (id) => id === p.pilotId
-                  ).length;
-                  return (
-                    <button
-                      key={p.pilotId}
-                      type="button"
-                      onClick={() => handleAddGuaranteedPilot(p.pilotId)}
-                      className={`px-2.5 py-1.5 rounded border text-left text-xs flex items-center justify-between gap-2 transition cursor-pointer ${
-                        countInPack > 0
-                          ? 'border-emerald-400/70 bg-emerald-950/35 text-emerald-100'
-                          : 'border-slate-800 bg-slate-950/80 text-slate-200 hover:border-cyan-400/60'
-                      }`}
-                    >
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <RankSymbolIcon
-                          symbolKey={rk?.symbolKey}
-                          rankSlug={p.rankSlug}
-                          primaryColor={rk?.accentColor || undefined}
-                          secondaryColor={rk?.accentColorSecondary || undefined}
-                          size={12}
-                        />
-                        <span className="truncate font-medium">{p.name}</span>
-                      </div>
-                      <span className="font-mono text-[10px] text-emerald-300 shrink-0">
-                        {countInPack > 0 ? `x${countInPack} +` : '+ Add'}
-                      </span>
-                    </button>
-                  );
-                })}
-                {filteredPilots.length === 0 && (
-                  <div className="col-span-full py-4 text-center text-xs text-slate-500">
-                    No enabled pilots match this filter.
-                  </div>
-                )}
-              </div>
+              <TacticalField
+                label="Display Name"
+                dirty={draft.displayName !== packBaseline.displayName}
+                onUndo={() => patchDraft({ displayName: packBaseline.displayName })}
+              >
+                <input
+                  type="text"
+                  value={draft.displayName}
+                  onChange={(e) => patchDraft({ displayName: e.target.value })}
+                  placeholder="e.g. Vanguard Starter Pack"
+                  className="spa-input-deck h-8 w-full px-2 font-sans text-xs font-semibold"
+                />
+              </TacticalField>
+
+              <TacticalField
+                label="Description"
+                dirty={draft.description !== packBaseline.description}
+                onUndo={() => patchDraft({ description: packBaseline.description })}
+                className="sm:col-span-2"
+              >
+                <textarea
+                  rows={2}
+                  value={draft.description}
+                  onChange={(e) => patchDraft({ description: e.target.value })}
+                  placeholder="Shown to players in Barracks Unopened Packs & Shop."
+                  className="spa-input-deck w-full p-2 font-sans text-xs resize-y"
+                />
+              </TacticalField>
             </div>
-          )}
 
-          {/* WEIGHTED RANDOM + GUARANTEED RANK SLOT */}
-          {showRandom && (
-            <div className="rounded-md border border-cyan-500/35 bg-cyan-950/10 p-3.5 flex flex-col gap-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="text-xs font-semibold text-cyan-300 flex items-center gap-1.5">
-                  <Sparkles className="size-3.5" />
-                  Random Weighted Pulls &amp; Guaranteed Rank Floor
-                </div>
-                <div className="flex items-center gap-2">
-                  <Label className="text-xs text-slate-300">Random Draws / Pack</Label>
-                  <Input
-                    type="number"
-                    min={1}
-                    max={20}
-                    value={draft.cardsPerPack}
-                    onChange={(e) =>
-                      setDraft({
-                        ...draft,
-                        cardsPerPack: Math.max(0, Math.min(20, parseInt(e.target.value || '0', 10) || 0)),
-                      })
-                    }
-                    className="h-7 w-20 text-xs font-mono bg-slate-950 border-slate-700"
-                  />
-                </div>
-              </div>
-
-              {/* Guaranteed Rank Slot */}
-              <div className="rounded border border-amber-500/30 bg-amber-950/15 p-2.5 grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
-                <div className="flex flex-col gap-1">
-                  <Label className="text-[11px] text-amber-200">Guaranteed Rank / Rarity Slot</Label>
-                  <TacticalSelect
-                    compact
-                    accent="amber"
-                    ariaLabel="Guaranteed rank slot"
-                    value={draft.guaranteedRankSlug || '__none__'}
-                    onValueChange={(val) => {
-                      const slug = val === '__none__' ? '' : val;
-                      setDraft({
-                        ...draft,
-                        guaranteedRankSlug: slug,
-                        guaranteedRankCount: slug ? Math.max(1, draft.guaranteedRankCount || 1) : 0,
-                      });
-                    }}
-                    options={[
-                      { value: '__none__', label: 'None (Pure Weights)' },
-                      ...catalog.ranks.map((r) => ({
-                        value: r.rankSlug,
-                        label: r.displayName,
-                        badge: r.abbreviation,
-                        colorDot: r.accentColor || undefined,
-                      })),
-                    ]}
-                  />
-                </div>
-
-                <div className="flex flex-col gap-1">
-                  <Label className="text-[11px] text-amber-200">Guaranteed Slots</Label>
-                  <Input
-                    type="number"
-                    min={0}
-                    max={Math.max(1, draft.cardsPerPack)}
-                    disabled={!draft.guaranteedRankSlug}
-                    value={draft.guaranteedRankCount}
-                    onChange={(e) =>
-                      setDraft({
-                        ...draft,
-                        guaranteedRankCount: Math.max(
-                          0,
-                          Math.min(draft.cardsPerPack || 20, parseInt(e.target.value || '0', 10) || 0)
-                        ),
-                      })
-                    }
-                    className="h-7 text-xs font-mono bg-slate-950 border-slate-700"
-                  />
-                </div>
-
-                <label className="flex items-center gap-2 text-xs text-amber-100 h-7 cursor-pointer">
-                  <Switch
-                    disabled={!draft.guaranteedRankSlug}
-                    checked={Boolean(draft.guaranteedRankExact)}
-                    onCheckedChange={(v) => setDraft({ ...draft, guaranteedRankExact: v })}
-                  />
-                  <span>{draft.guaranteedRankExact ? 'Exact Rank Only' : 'At Least Rank (≥)'}</span>
-                </label>
-              </div>
-
-              {/* Per-Rank Drop Weights */}
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2">
-                {catalog.ranks.map((r) => {
-                  const w = draft.rankWeights?.[r.rankSlug] ?? 0;
-                  const pct = totalWeight > 0 ? ((w / totalWeight) * 100).toFixed(1) : '0.0';
-                  return (
-                    <div
-                      key={r.rankSlug}
-                      className="rounded border border-slate-800 bg-slate-950/75 p-2 flex flex-col gap-1"
-                    >
-                      <div className="flex items-center justify-between gap-1 text-[10px] font-mono">
-                        <span className="inline-flex items-center gap-1 text-slate-200 font-semibold">
-                          <RankSymbolIcon
-                            symbolKey={r.symbolKey}
-                            rankSlug={r.rankSlug}
-                            primaryColor={r.accentColor || undefined}
-                            secondaryColor={r.accentColorSecondary || undefined}
-                            size={11}
-                          />
-                          {r.abbreviation}
-                        </span>
-                        <span className="text-cyan-300">{pct}%</span>
-                      </div>
-                      <Input
-                        type="number"
-                        min={0}
-                        value={w}
-                        onChange={(e) => {
-                          const val = Math.max(0, parseInt(e.target.value || '0', 10) || 0);
-                          setDraft({
-                            ...draft,
-                            rankWeights: { ...(draft.rankWeights ?? {}), [r.rankSlug]: val },
-                          });
-                        }}
-                        className="h-7 text-xs font-mono bg-slate-900 border-slate-700"
-                      />
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {/* Crafting Grants, Price (Integer Cents) & Visibility */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1 border-t border-slate-800">
-            <div className="flex flex-col gap-1">
-              <Label className="text-[11px] text-slate-400">Bonus T1 Scrap</Label>
-              <Input
-                type="number"
-                min={0}
-                value={draft.tier1Grant}
-                onChange={(e) =>
-                  setDraft({ ...draft, tier1Grant: Math.max(0, parseInt(e.target.value || '0', 10) || 0) })
-                }
-                className="h-8 text-xs font-mono bg-slate-950 border-slate-700"
+            {/* Pack Mode TacticalSegmentedControl */}
+            <TacticalField
+              label="Pack Distribution Mode"
+              dirty={draft.packMode !== packBaseline.packMode}
+              onUndo={() => patchDraft({ packMode: packBaseline.packMode })}
+              hint={activeModeMeta.hint}
+            >
+              <TacticalSegmentedControl
+                value={draft.packMode}
+                onValueChange={handleModeChange}
+                options={PACK_MODES.map((m) => ({
+                  value: m.value,
+                  label: m.label,
+                  title: m.hint,
+                }))}
+                accent="amber"
+                size="md"
+                fullWidth
+                ariaLabel="Pack Distribution Mode"
               />
-            </div>
-            <div className="flex flex-col gap-1">
-              <Label className="text-[11px] text-cyan-300">Bonus T2 Cores</Label>
-              <Input
-                type="number"
-                min={0}
-                value={draft.tier2Grant}
-                onChange={(e) =>
-                  setDraft({ ...draft, tier2Grant: Math.max(0, parseInt(e.target.value || '0', 10) || 0) })
-                }
-                className="h-8 text-xs font-mono bg-slate-950 border-slate-700"
-              />
-            </div>
-            <div className="flex flex-col gap-1">
-              <Label className="text-[11px] text-purple-300">Bonus T3 Relics</Label>
-              <Input
-                type="number"
-                min={0}
-                value={draft.tier3Grant}
-                onChange={(e) =>
-                  setDraft({ ...draft, tier3Grant: Math.max(0, parseInt(e.target.value || '0', 10) || 0) })
-                }
-                className="h-8 text-xs font-mono bg-slate-950 border-slate-700"
-              />
-            </div>
-            <div className="flex flex-col gap-1">
-              <Label className="text-[11px] text-amber-300">Shop Price (USD → cents)</Label>
-              <Input
-                type="number"
-                step="0.01"
-                min={0}
-                value={priceDollarsText}
-                onChange={(e) => setPriceDollarsText(e.target.value)}
-                className="h-8 text-xs font-mono bg-slate-950 border-slate-700"
-              />
-            </div>
-          </div>
+            </TacticalField>
 
-          <div className="flex flex-wrap items-center gap-6 pt-1">
-            <label className="flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
-              <Switch
-                checked={draft.isEnabled}
-                onCheckedChange={(v) => setDraft({ ...draft, isEnabled: v })}
-              />
-              <span>Pack Enabled (can be granted &amp; opened)</span>
-            </label>
-            <label className="flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
-              <Switch
-                checked={Boolean(draft.isShopListed)}
-                onCheckedChange={(v) => setDraft({ ...draft, isShopListed: v })}
-              />
-              <span>Show in Barracks Shop Catalog</span>
-            </label>
-          </div>
-        </div>
-      </div>
-
-      {/* BOTTOM: Per-Rank Duplicate Dismantle Yields */}
-      <div className="rounded-lg border border-slate-800 bg-slate-900/60 p-4 flex flex-col gap-3">
-        <div className="flex items-center gap-2 text-sm font-semibold text-cyan-300 border-b border-slate-800 pb-2">
-          <Recycle className="size-4" />
-          <span>Duplicate Dismantle Yields (Per Excess Copy)</span>
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-          {catalog.ranks.map((r) => {
-            const yd = yieldDrafts[r.rankSlug] ?? {
-              rankSlug: r.rankSlug,
-              tier1Yield: 0,
-              tier2Yield: 0,
-              tier3Yield: 0,
-            };
-            return (
+            {/* CURATED ROSTER BUILDER */}
+            {showCurated && (
               <div
-                key={r.rankSlug}
-                className="rounded border border-slate-800 bg-slate-950/70 p-2.5 flex flex-col gap-2"
+                className={cn(
+                  'rounded-none border-2 bg-[var(--spa-surface-well)] p-3 flex flex-col gap-3',
+                  (draft.guaranteedPilotIds?.length ?? 0) === 0
+                    ? 'border-[var(--spa-danger)]'
+                    : 'border-[var(--spa-emerald)]/60'
+                )}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-100">
-                    <RankSymbolIcon
-                      symbolKey={r.symbolKey}
-                      rankSlug={r.rankSlug}
-                      primaryColor={r.accentColor || undefined}
-                      secondaryColor={r.accentColorSecondary || undefined}
-                      size={13}
-                    />
-                    {r.displayName}
+                  <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--spa-emerald)]">
+                    [GUARANTEED CURATED PILOTS: {draft.guaranteedPilotIds?.length ?? 0}]
                   </span>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={busy}
-                    onClick={() => void handleSaveYield(r.rankSlug)}
-                    className="h-6 px-2 text-[10px] border-cyan-500/45 text-cyan-200 hover:bg-cyan-950/50 cursor-pointer"
-                  >
-                    Save
-                  </Button>
+                  {(draft.guaranteedPilotIds?.length ?? 0) > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => patchDraft({ guaranteedPilotIds: [] })}
+                      className="font-mono text-[10px] font-bold uppercase text-[var(--spa-text-muted)] hover:text-[var(--spa-danger)] cursor-pointer"
+                    >
+                      [CLEAR ALL]
+                    </button>
+                  )}
                 </div>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {(['tier1Yield', 'tier2Yield', 'tier3Yield'] as const).map((field, i) => (
-                    <div key={field} className="flex flex-col gap-0.5">
-                      <span className="text-[10px] font-mono text-slate-400">T{i + 1}</span>
-                      <Input
-                        type="number"
-                        min={0}
+
+                {/* Selected pilot chips */}
+                <div className="flex flex-wrap gap-1.5 min-h-[36px] p-2 rounded-none border-2 border-[var(--spa-border-dim)] bg-[var(--spa-bg-obsidian)]">
+                  {(draft.guaranteedPilotIds ?? []).length === 0 ? (
+                    <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-[var(--spa-danger)]">
+                      <AlertTriangle className="size-3.5 shrink-0" />
+                      <span>
+                        Curated roster is empty. Click pilots below to include at least 1 pilot.
+                      </span>
+                    </span>
+                  ) : (
+                    (draft.guaranteedPilotIds ?? []).map((pid, idx) => {
+                      const p = pilotsById.get(pid);
+                      const rk = p ? ranksBySlug.get(p.rankSlug) : undefined;
+                      return (
+                        <span
+                          key={`${pid}-${idx}`}
+                          className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-none border-2 border-[var(--spa-emerald)] bg-[var(--spa-emerald-dim)] font-mono text-[11px] font-bold text-[var(--spa-text-primary)]"
+                        >
+                          <RankSymbolIcon
+                            symbolKey={rk?.symbolKey}
+                            rankSlug={p?.rankSlug ?? 'ensign'}
+                            primaryColor={rk?.accentColor || undefined}
+                            secondaryColor={rk?.accentColorSecondary || undefined}
+                            size={11}
+                          />
+                          <span>{p ? p.name : `#${pid}`}</span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              patchDraft({
+                                guaranteedPilotIds: (draft.guaranteedPilotIds ?? []).filter(
+                                  (_, i) => i !== idx
+                                ),
+                              })
+                            }
+                            aria-label="Remove pilot from pack"
+                            className="text-[var(--spa-emerald)] hover:text-[var(--spa-danger)] cursor-pointer"
+                          >
+                            <X className="size-3" />
+                          </button>
+                        </span>
+                      );
+                    })
+                  )}
+                </div>
+
+                {/* Pilot picker */}
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="relative flex-1 min-w-[180px]">
+                    <Search className="size-3.5 text-[var(--spa-text-muted)] absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={pilotSearch}
+                      onChange={(e) => setPilotSearch(e.target.value)}
+                      placeholder="Filter pilots to add..."
+                      className="spa-input-deck h-7 w-full pl-7 pr-2 font-mono text-[11px]"
+                    />
+                  </div>
+                  <div className="w-44">
+                    <TacticalSelect
+                      compact
+                      ariaLabel="Filter pilots by rank"
+                      value={pilotRankFilter}
+                      onValueChange={setPilotRankFilter}
+                      options={[
+                        { value: 'all', label: 'All Ranks' },
+                        ...catalog.ranks.map((r) => ({
+                          value: r.rankSlug,
+                          label: r.displayName,
+                          colorDot: r.accentColor || undefined,
+                        })),
+                      ]}
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-1.5 max-h-[210px] overflow-y-auto pr-1">
+                  {filteredPilots.map((p) => {
+                    const rk = ranksBySlug.get(p.rankSlug);
+                    const countInPack = (draft.guaranteedPilotIds ?? []).filter(
+                      (id) => id === p.pilotId
+                    ).length;
+                    return (
+                      <button
+                        key={p.pilotId}
+                        type="button"
+                        onClick={() =>
+                          patchDraft({
+                            guaranteedPilotIds: [...(draft.guaranteedPilotIds ?? []), p.pilotId],
+                          })
+                        }
+                        className={cn(
+                          'h-7 px-2 rounded-none border-2 text-left font-mono text-[11px] flex items-center justify-between gap-2 spa-snap cursor-pointer',
+                          countInPack > 0
+                            ? 'border-[var(--spa-emerald)] bg-[var(--spa-emerald-dim)] text-[var(--spa-text-primary)]'
+                            : 'border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)] text-[var(--spa-text-secondary)] hover:border-[var(--spa-cyan)] hover:text-[var(--spa-text-primary)]'
+                        )}
+                      >
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <RankSymbolIcon
+                            symbolKey={rk?.symbolKey}
+                            rankSlug={p.rankSlug}
+                            primaryColor={rk?.accentColor || undefined}
+                            secondaryColor={rk?.accentColorSecondary || undefined}
+                            size={12}
+                          />
+                          <span className="truncate font-semibold">{p.name}</span>
+                        </div>
+                        <span className="font-mono text-[10px] font-bold text-[var(--spa-emerald)] shrink-0">
+                          {countInPack > 0 ? `×${countInPack} +` : '+ ADD'}
+                        </span>
+                      </button>
+                    );
+                  })}
+                  {filteredPilots.length === 0 && (
+                    <div className="col-span-full py-4 text-center font-mono text-xs text-[var(--spa-text-muted)]">
+                      No enabled pilots match this filter.
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* WEIGHTED RANDOM + GUARANTEED RANK SLOT + LIVE STACKED DROP BAR */}
+            {showRandom && (
+              <div
+                className={cn(
+                  'rounded-none border-2 bg-[var(--spa-surface-well)] p-3 flex flex-col gap-3',
+                  totalWeight <= 0 ? 'border-[var(--spa-danger)]' : 'border-[var(--spa-cyan)]/60'
+                )}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--spa-cyan)] flex items-center gap-1.5">
+                    <Sparkles className="size-3.5" />
+                    <span>[RANDOM WEIGHTED PULLS &amp; GUARANTEED RANK FLOOR]</span>
+                  </span>
+                  <div className="w-40">
+                    <TacticalNumberInput
+                      value={draft.cardsPerPack}
+                      min={1}
+                      max={20}
+                      integer
+                      unit="DRAWS"
+                      size="sm"
+                      ariaLabel="Random Draws Per Pack"
+                      onCommit={(cardsPerPack) => patchDraft({ cardsPerPack })}
+                    />
+                  </div>
+                </div>
+
+                {/* Live Horizontal Drop-Probability Stacked Bar */}
+                <div className="flex flex-col gap-1">
+                  <div className="flex items-center justify-between font-mono text-[9px] uppercase text-[var(--spa-text-muted)]">
+                    <span>[LIVE DROP PROBABILITY DISTRIBUTION]</span>
+                    <span
+                      className={cn(
+                        'font-bold spa-tabular',
+                        totalWeight <= 0 ? 'text-[var(--spa-danger)]' : 'text-[var(--spa-cyan)]'
+                      )}
+                    >
+                      TOTAL WEIGHT: {totalWeight}
+                    </span>
+                  </div>
+                  {totalWeight <= 0 ? (
+                    <div className="h-5 px-2 flex items-center gap-1.5 rounded-none border-2 border-[var(--spa-danger)] bg-[var(--spa-danger-dim)] font-mono text-[10px] font-bold text-[var(--spa-danger)]">
+                      <AlertTriangle className="size-3 shrink-0" />
+                      <span>ZERO TOTAL WEIGHT — SET AT LEAST ONE RANK WEIGHT ABOVE 0</span>
+                    </div>
+                  ) : (
+                    <div className="h-5 w-full flex rounded-none border-2 border-[var(--spa-border-dim)] bg-[var(--spa-bg-obsidian)] overflow-hidden">
+                      {catalog.ranks.map((r) => {
+                        const w = Math.max(0, draft.rankWeights?.[r.rankSlug] ?? 0);
+                        if (w <= 0) return null;
+                        const pct = (w / totalWeight) * 100;
+                        return (
+                          <div
+                            key={r.rankSlug}
+                            title={`${r.displayName}: ${pct.toFixed(1)}% (weight ${w})`}
+                            style={{
+                              width: `${pct}%`,
+                              backgroundColor: r.accentColor || '#00e5ff',
+                            }}
+                            className="h-full flex items-center justify-center overflow-hidden border-r border-[#06070a] last:border-r-0"
+                          >
+                            {pct >= 9 && (
+                              <span className="font-mono text-[9px] font-bold text-[#06070a] truncate px-1 spa-tabular">
+                                {r.abbreviation} {Math.round(pct)}%
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* Guaranteed Rank Slot */}
+                <div className="rounded-none border-2 border-[var(--spa-amber)]/50 bg-[var(--spa-bg-deck)] p-2.5 grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
+                  <TacticalField label="Guaranteed Rank Slot">
+                    <TacticalSelect
+                      compact
+                      accent="amber"
+                      ariaLabel="Guaranteed rank slot"
+                      value={draft.guaranteedRankSlug || '__none__'}
+                      onValueChange={(val) => {
+                        const slug = val === '__none__' ? '' : val;
+                        patchDraft({
+                          guaranteedRankSlug: slug,
+                          guaranteedRankCount: slug ? Math.max(1, draft.guaranteedRankCount || 1) : 0,
+                        });
+                      }}
+                      options={[
+                        { value: '__none__', label: 'None (Pure Weights)' },
+                        ...catalog.ranks.map((r) => ({
+                          value: r.rankSlug,
+                          label: r.displayName,
+                          badge: r.abbreviation,
+                          colorDot: r.accentColor || undefined,
+                        })),
+                      ]}
+                    />
+                  </TacticalField>
+
+                  <TacticalField label="Guaranteed Slots" locked={!draft.guaranteedRankSlug}>
+                    <TacticalNumberInput
+                      value={draft.guaranteedRankCount}
+                      min={0}
+                      max={Math.max(1, draft.cardsPerPack)}
+                      integer
+                      disabled={!draft.guaranteedRankSlug}
+                      size="sm"
+                      ariaLabel="Guaranteed Slots"
+                      onCommit={(guaranteedRankCount) => patchDraft({ guaranteedRankCount })}
+                    />
+                  </TacticalField>
+
+                  <TacticalSwitchRow
+                    label={draft.guaranteedRankExact ? 'Exact Rank Only' : 'At Least Rank (≥)'}
+                    checked={Boolean(draft.guaranteedRankExact)}
+                    onCheckedChange={(guaranteedRankExact) => patchDraft({ guaranteedRankExact })}
+                    size="sm"
+                    accent="amber"
+                    onLabel="EXACT"
+                    offLabel="MIN ≥"
+                    disabled={!draft.guaranteedRankSlug}
+                  />
+                </div>
+
+                {/* Per-Rank Drop Weights */}
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2">
+                  {catalog.ranks.map((r) => {
+                    const w = draft.rankWeights?.[r.rankSlug] ?? 0;
+                    const pct = totalWeight > 0 ? ((w / totalWeight) * 100).toFixed(1) : '0.0';
+                    return (
+                      <div
+                        key={r.rankSlug}
+                        className="rounded-none border-2 border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)] p-2 flex flex-col gap-1.5"
+                      >
+                        <div className="flex items-center justify-between gap-1 font-mono text-[10px]">
+                          <span className="inline-flex items-center gap-1 text-[var(--spa-text-primary)] font-bold">
+                            <RankSymbolIcon
+                              symbolKey={r.symbolKey}
+                              rankSlug={r.rankSlug}
+                              primaryColor={r.accentColor || undefined}
+                              secondaryColor={r.accentColorSecondary || undefined}
+                              size={11}
+                            />
+                            {r.abbreviation}
+                          </span>
+                          <span className="text-[var(--spa-cyan)] font-bold spa-tabular">
+                            {pct}%
+                          </span>
+                        </div>
+                        <TacticalNumberInput
+                          value={w}
+                          min={0}
+                          integer
+                          size="sm"
+                          ariaLabel={`${r.displayName} drop weight`}
+                          onCommit={(val) =>
+                            patchDraft({
+                              rankWeights: { ...(draft.rankWeights ?? {}), [r.rankSlug]: val },
+                            })
+                          }
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Crafting Grants & Exact Integer-Cents Shop Price */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 pt-2 border-t-2 border-[var(--spa-border-dim)]">
+              <TacticalField
+                label="Bonus T1 Scrap"
+                dirty={draft.tier1Grant !== packBaseline.tier1Grant}
+                onUndo={() => patchDraft({ tier1Grant: packBaseline.tier1Grant })}
+              >
+                <TacticalNumberInput
+                  value={draft.tier1Grant}
+                  min={0}
+                  integer
+                  unit="T1"
+                  size="sm"
+                  onCommit={(tier1Grant) => patchDraft({ tier1Grant })}
+                  ariaLabel="Bonus T1 Scrap"
+                />
+              </TacticalField>
+
+              <TacticalField
+                label="Bonus T2 Cores"
+                dirty={draft.tier2Grant !== packBaseline.tier2Grant}
+                onUndo={() => patchDraft({ tier2Grant: packBaseline.tier2Grant })}
+              >
+                <TacticalNumberInput
+                  value={draft.tier2Grant}
+                  min={0}
+                  integer
+                  unit="T2"
+                  size="sm"
+                  onCommit={(tier2Grant) => patchDraft({ tier2Grant })}
+                  ariaLabel="Bonus T2 Cores"
+                />
+              </TacticalField>
+
+              <TacticalField
+                label="Bonus T3 Relics"
+                dirty={draft.tier3Grant !== packBaseline.tier3Grant}
+                onUndo={() => patchDraft({ tier3Grant: packBaseline.tier3Grant })}
+              >
+                <TacticalNumberInput
+                  value={draft.tier3Grant}
+                  min={0}
+                  integer
+                  unit="T3"
+                  size="sm"
+                  onCommit={(tier3Grant) => patchDraft({ tier3Grant })}
+                  ariaLabel="Bonus T3 Relics"
+                />
+              </TacticalField>
+
+              <TacticalField
+                label="Shop Price"
+                dirty={draft.priceCents !== packBaseline.priceCents}
+                onUndo={() => patchDraft({ priceCents: packBaseline.priceCents })}
+              >
+                <TacticalCurrencyInput
+                  valueCents={draft.priceCents}
+                  onCommitCents={(priceCents) => patchDraft({ priceCents })}
+                  minCents={0}
+                  size="sm"
+                  ariaLabel="Pack Shop Price in Space Bucks"
+                />
+              </TacticalField>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <TacticalSwitchRow
+                label="Pack Enabled"
+                description="Can be granted & opened in Barracks"
+                checked={draft.isEnabled}
+                onCheckedChange={(isEnabled) => patchDraft({ isEnabled })}
+                size="sm"
+                accent="emerald"
+                dirty={draft.isEnabled !== packBaseline.isEnabled}
+                baselineChecked={packBaseline.isEnabled}
+                onUndo={() => patchDraft({ isEnabled: packBaseline.isEnabled })}
+              />
+              <TacticalSwitchRow
+                label="Shop Catalog Listed"
+                description="Visible for direct Space Bucks purchase"
+                checked={Boolean(draft.isShopListed)}
+                onCheckedChange={(isShopListed) => patchDraft({ isShopListed })}
+                size="sm"
+                accent="amber"
+                dirty={Boolean(draft.isShopListed) !== Boolean(packBaseline.isShopListed)}
+                baselineChecked={Boolean(packBaseline.isShopListed)}
+                onUndo={() => patchDraft({ isShopListed: Boolean(packBaseline.isShopListed) })}
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* BOTTOM: Per-Rank Duplicate Dismantle Yields (Unified into WorkbenchCommitBar) */}
+        <div className="rounded-none border-2 border-[var(--spa-border-dim)] bg-[var(--spa-surface-bulkhead)] p-3.5 flex flex-col gap-3">
+          <div className="flex items-center justify-between gap-2 border-b-2 border-[var(--spa-border-dim)] pb-2">
+            <div className="flex items-center gap-2 font-mono text-xs font-bold uppercase tracking-wider text-[var(--spa-cyan)]">
+              <Recycle className="size-4" />
+              <span>[DUPLICATE DISMANTLE YIELDS (PER EXCESS COPY)]</span>
+            </div>
+            <span className="font-mono text-[10px] uppercase text-[var(--spa-text-muted)]">
+              SAVED WITH COMMIT BAR (CTRL+S)
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            {catalog.ranks.map((r) => {
+              const yd = yieldDrafts[r.rankSlug] ?? {
+                rankSlug: r.rankSlug,
+                tier1Yield: 0,
+                tier2Yield: 0,
+                tier3Yield: 0,
+              };
+              const baseYd = yieldBaseline[r.rankSlug];
+              const isYieldDirty = !yieldsEqual(yd, baseYd);
+
+              return (
+                <div
+                  key={r.rankSlug}
+                  className={cn(
+                    'rounded-none border-2 border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] p-2.5 flex flex-col gap-2',
+                    isYieldDirty && 'spa-field-dirty'
+                  )}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 font-mono text-xs font-bold text-[var(--spa-text-primary)]">
+                      <RankSymbolIcon
+                        symbolKey={r.symbolKey}
+                        rankSlug={r.rankSlug}
+                        primaryColor={r.accentColor || undefined}
+                        secondaryColor={r.accentColorSecondary || undefined}
+                        size={13}
+                      />
+                      {r.displayName}
+                    </span>
+                    {isYieldDirty && (
+                      <span className="px-1.5 py-0.5 bg-[var(--spa-amber)] text-[#06070a] font-mono text-[9px] font-bold uppercase">
+                        [MODIFIED]
+                      </span>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {(['tier1Yield', 'tier2Yield', 'tier3Yield'] as const).map((field, i) => (
+                      <TacticalNumberInput
+                        key={field}
                         value={yd[field]}
-                        onChange={(e) =>
+                        min={0}
+                        integer
+                        unit={`T${i + 1}`}
+                        size="sm"
+                        ariaLabel={`${r.displayName} Tier ${i + 1} dismantle yield`}
+                        onCommit={(val) =>
                           setYieldDrafts((prev) => ({
                             ...prev,
                             [r.rankSlug]: {
                               ...yd,
-                              [field]: Math.max(0, parseInt(e.target.value || '0', 10) || 0),
+                              [field]: val,
                             },
                           }))
                         }
-                        className="h-7 text-xs font-mono bg-slate-900 border-slate-700"
                       />
-                    </div>
-                  ))}
+                    ))}
+                  </div>
                 </div>
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
         </div>
       </div>
+
+      {/* Unified Bottom Chyron Commit Bar */}
+      <WorkbenchCommitBar
+        dirtyCount={dirtyCount}
+        saving={busy}
+        invalidReason={validationError}
+        statusMessage={statusMsg}
+        errorMessage={errorMsg}
+        onDismissToast={() => {
+          setStatusMsg(null);
+          setErrorMsg(null);
+        }}
+        canUndo={packHistory.canUndo}
+        onUndo={packHistory.undo}
+        onDiscard={() => {
+          packHistory.reset(packBaseline);
+          setYieldDrafts(yieldBaseline);
+        }}
+        onCommit={() => void handleCommitAll()}
+        hotkeysDisabled={confirmDeleteOpen || pendingAction !== null}
+      />
+
+      {/* Tier 2 Pack Delete Confirmation */}
+      <AdminConfirmDialog
+        open={confirmDeleteOpen}
+        title="Delete Requisition Pack"
+        description={`Permanently delete requisition pack "${draft.displayName}" from PostgreSQL?`}
+        accent="danger"
+        confirmLabel="Delete Pack"
+        busy={busy}
+        impactItems={[
+          { label: 'Pack Slug', value: draft.packSlug, tone: 'danger' },
+          { label: 'Distribution Mode', value: draft.packMode.toUpperCase() },
+          {
+            label: 'Shop Price',
+            value:
+              draft.priceCents > 0
+                ? `$${formatCentsToDollars(draft.priceCents)}`
+                : 'Reward / Grant',
+            tone: 'amber',
+          },
+          {
+            label: 'Shop Listed',
+            value: draft.isShopListed ? 'YES (LIVE IN SHOP)' : 'NO',
+            tone: draft.isShopListed ? 'danger' : 'default',
+          },
+        ]}
+        onCancel={() => setConfirmDeleteOpen(false)}
+        onConfirm={() => void handleConfirmDeletePack()}
+      />
+
+      {/* Unsaved Pack Switch Guard */}
+      <UnsavedChangesGuardDialog
+        open={pendingAction !== null}
+        title="Unsaved Pack Changes"
+        description={`You have unsaved edits on "${draft.displayName || 'New Pack'}". Save before switching?`}
+        saving={busy}
+        canSave={!validationError}
+        onCancel={() => setPendingAction(null)}
+        onDiscardAndContinue={() => {
+          const act = pendingAction;
+          setPendingAction(null);
+          if (act?.type === 'select') applySelectPack(act.pack);
+          else if (act?.type === 'new') applyStartNewPack();
+        }}
+        onSaveAndContinue={async () => {
+          const act = pendingAction;
+          const ok = await handleCommitAll();
+          if (ok) {
+            setPendingAction(null);
+            if (act?.type === 'select') applySelectPack(act.pack);
+            else if (act?.type === 'new') applyStartNewPack();
+          }
+        }}
+      />
     </div>
   );
 };

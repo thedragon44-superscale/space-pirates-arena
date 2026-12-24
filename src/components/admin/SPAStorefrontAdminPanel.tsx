@@ -1,30 +1,28 @@
 // src/components/admin/SPAStorefrontAdminPanel.tsx
-// Admin Storefront & Promo Manager (house_admin / super_admin only; tree-shaken from player builds).
-// Manages Pilot Card Pack & Individual Pilot listings (synced 1:1 with spa_pilot_pack_configs),
-// single Featured Drop pin, Promo Codes, and Space Bucks Order Audit log.
+// Toonami Broadcast Deck Storefront & Promo Manager (house_admin / super_admin only).
+// Integer-cents TacticalCurrencyInput pricing, TacticalDateTimePicker (zero datetime-local),
+// exposed SKU & sortOrder, click-to-edit Promos, searchable/paginated Orders audit,
+// and Tier 1/2 delete confirmations.
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Check,
-  Coins,
+  ChevronLeft,
+  ChevronRight,
   Package,
   Plus,
   Receipt,
   RefreshCw,
+  Search,
   ShoppingBag,
   Sparkles,
   Star,
   Tag,
   Trash2,
   UserCheck,
+  X,
 } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { ScrollArea } from '@/components/ui/scroll-area';
-import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
-import { TacticalSelect } from '@/components/ui/tactical';
+import { TacticalTabBar, type TacticalTabItem } from '@/components/ui/tactical';
 import {
   type PilotProfile,
   fetchAdminPilotCatalog,
@@ -46,8 +44,22 @@ import {
   formatSpaceBucks,
 } from '../../services/storeService';
 import { resolveNarrativeMediaUrl } from '../../utils/mediaUrl';
-import { MinioAssetUploadSlot } from './MinioAssetUploadSlot';
 import { cn } from '@/lib/utils';
+import {
+  AdminConfirmDialog,
+  DeckButton,
+  DeckIconButton,
+  InlineConfirmArm,
+  TacticalCurrencyInput,
+  TacticalDateTimePicker,
+  TacticalField,
+  TacticalMediaSlot,
+  TacticalNumberInput,
+  TacticalSegmentedControl,
+  TacticalSelect,
+  TacticalSwitch,
+  TacticalSwitchRow,
+} from './ui';
 
 type AdminStoreSubTab = 'listings' | 'promos' | 'orders';
 
@@ -60,7 +72,7 @@ interface ListingDraft {
   title: string;
   description: string;
   category: string;
-  priceDollars: string;
+  priceCents: number;
   imageUrl: string;
   stockText: string;
   isActive: boolean;
@@ -76,7 +88,7 @@ const EMPTY_LISTING_DRAFT: ListingDraft = {
   title: '',
   description: '',
   category: 'packs',
-  priceDollars: '4.99',
+  priceCents: 499,
   imageUrl: '',
   stockText: '',
   isActive: true,
@@ -84,11 +96,12 @@ const EMPTY_LISTING_DRAFT: ListingDraft = {
   sortOrder: 0,
 };
 
-function parseDollarsToCents(raw: string): number {
-  const num = Number.parseFloat(raw.trim());
-  if (!Number.isFinite(num) || num < 0) return 0;
-  return Math.round(num * 100);
-}
+const ITEM_TYPE_SEGMENTS = [
+  { value: 'pilot_pack', label: 'Pilot Card Pack' },
+  { value: 'pilot', label: 'Individual Pilot' },
+] as const;
+
+const ORDERS_PER_PAGE = 15;
 
 export const SPAStorefrontAdminPanel: React.FC = () => {
   const [subTab, setSubTab] = useState<AdminStoreSubTab>('listings');
@@ -99,25 +112,35 @@ export const SPAStorefrontAdminPanel: React.FC = () => {
   const [listings, setListings] = useState<StoreListing[]>([]);
   const [promos, setPromos] = useState<StorePromoCode[]>([]);
   const [orders, setOrders] = useState<StoreOrder[]>([]);
+  const [orderFetchLimit, setOrderFetchLimit] = useState<number>(120);
   const [packConfigs, setPackConfigs] = useState<PilotPackConfig[]>([]);
   const [pilots, setPilots] = useState<PilotProfile[]>([]);
 
+  const [listingSearch, setListingSearch] = useState('');
   const [draft, setDraft] = useState<ListingDraft>(EMPTY_LISTING_DRAFT);
+  const [deleteListingTarget, setDeleteListingTarget] = useState<StoreListing | null>(null);
 
-  // Promo form
+  // Promo form (click-to-edit enabled)
+  const [editingPromoId, setEditingPromoId] = useState<number | null>(null);
   const [promoCode, setPromoCode] = useState('');
-  const [promoPct, setPromoPct] = useState('15');
+  const [promoPct, setPromoPct] = useState<number>(15);
   const [promoMaxUses, setPromoMaxUses] = useState('');
   const [promoExpires, setPromoExpires] = useState('');
   const [promoActive, setPromoActive] = useState(true);
 
-  const loadAll = useCallback(async () => {
+  // Orders search, filter & pagination
+  const [orderQuery, setOrderQuery] = useState('');
+  const [orderStatusFilter, setOrderStatusFilter] = useState<string>('all');
+  const [orderPage, setOrderPage] = useState<number>(1);
+
+  const loadAll = useCallback(async (limitOverride?: number) => {
     setLoading(true);
+    const lim = limitOverride ?? orderFetchLimit;
     try {
       const [ls, pr, ords, pilotCat] = await Promise.all([
         adminListStoreListings(),
         adminListStorePromos(),
-        adminListStoreOrders('all', 60),
+        adminListStoreOrders('all', lim),
         fetchAdminPilotCatalog().catch(() => null),
       ]);
       setListings(ls);
@@ -135,7 +158,7 @@ export const SPAStorefrontAdminPanel: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [orderFetchLimit]);
 
   useEffect(() => {
     void loadAll();
@@ -145,6 +168,19 @@ export const SPAStorefrontAdminPanel: React.FC = () => {
     () => [...pilots].sort((a, b) => a.name.localeCompare(b.name)),
     [pilots]
   );
+
+  const filteredListings = useMemo(() => {
+    const q = listingSearch.trim().toLowerCase();
+    return [...listings]
+      .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || a.id - b.id)
+      .filter(
+        (l) =>
+          !q ||
+          l.title.toLowerCase().includes(q) ||
+          l.sku.toLowerCase().includes(q) ||
+          l.category.toLowerCase().includes(q)
+      );
+  }, [listings, listingSearch]);
 
   const selectListingForEdit = (l: StoreListing) => {
     setDraft({
@@ -156,7 +192,7 @@ export const SPAStorefrontAdminPanel: React.FC = () => {
       title: l.title,
       description: l.description,
       category: l.category || (l.itemType === 'pilot' ? 'pilots' : 'packs'),
-      priceDollars: (l.priceCents / 100).toFixed(2),
+      priceCents: Math.max(0, Math.trunc(l.priceCents ?? 0)),
       imageUrl: l.imageUrl || '',
       stockText: l.stockQuantity != null ? String(l.stockQuantity) : '',
       isActive: l.isActive,
@@ -178,7 +214,7 @@ export const SPAStorefrontAdminPanel: React.FC = () => {
         title: pc?.displayName || prev.title,
         description: pc?.description || prev.description,
         category: 'packs',
-        priceDollars: pc ? ((pc.priceCents ?? 0) / 100).toFixed(2) : prev.priceDollars,
+        priceCents: pc ? Math.max(0, Math.trunc(pc.priceCents ?? 0)) : prev.priceCents,
       }));
     } else {
       const pid = Number.parseInt(targetVal, 10);
@@ -218,7 +254,7 @@ export const SPAStorefrontAdminPanel: React.FC = () => {
         title: draft.title.trim(),
         description: draft.description.trim(),
         category: draft.category.trim() || (draft.itemType === 'pilot' ? 'pilots' : 'packs'),
-        priceCents: parseDollarsToCents(draft.priceDollars),
+        priceCents: Math.max(0, Math.trunc(draft.priceCents)),
         imageUrl: draft.imageUrl.trim(),
         stockQuantity: stockNum,
         isActive: draft.isActive,
@@ -229,7 +265,10 @@ export const SPAStorefrontAdminPanel: React.FC = () => {
       const saved = await adminUpsertStoreListing(payload);
       await loadAll();
       selectListingForEdit(saved);
-      setNotice({ kind: 'ok', text: `Saved listing "${saved.title}" (${formatSpaceBucks(saved.priceCents)}).` });
+      setNotice({
+        kind: 'ok',
+        text: `Saved listing "${saved.title}" (${formatSpaceBucks(saved.priceCents)}).`,
+      });
     } catch (e) {
       setNotice({
         kind: 'err',
@@ -254,11 +293,14 @@ export const SPAStorefrontAdminPanel: React.FC = () => {
     }
   };
 
-  const handleDeleteListing = async (l: StoreListing) => {
+  const handleConfirmDeleteListing = async () => {
+    if (!deleteListingTarget) return;
+    const l = deleteListingTarget;
     setSaving(true);
     setNotice(null);
     try {
       await adminDeleteStoreListing(l.id);
+      setDeleteListingTarget(null);
       if (draft.id === l.id) setDraft(EMPTY_LISTING_DRAFT);
       await loadAll();
       setNotice({ kind: 'ok', text: `Deleted listing "${l.title}".` });
@@ -269,11 +311,30 @@ export const SPAStorefrontAdminPanel: React.FC = () => {
     }
   };
 
+  const selectPromoForEdit = (p: StorePromoCode) => {
+    setEditingPromoId(p.id);
+    setPromoCode(p.code);
+    setPromoPct(p.discountPercent);
+    setPromoMaxUses(p.maxUses != null ? String(p.maxUses) : '');
+    setPromoExpires(p.expiresAt ? new Date(p.expiresAt).toISOString() : '');
+    setPromoActive(p.isActive);
+    setNotice(null);
+  };
+
+  const resetPromoForm = () => {
+    setEditingPromoId(null);
+    setPromoCode('');
+    setPromoPct(15);
+    setPromoMaxUses('');
+    setPromoExpires('');
+    setPromoActive(true);
+  };
+
   const handleSavePromo = async () => {
     setSaving(true);
     setNotice(null);
     try {
-      const pct = Number.parseInt(promoPct, 10);
+      const pct = Math.trunc(promoPct);
       if (!Number.isInteger(pct) || pct < 1 || pct > 100) {
         throw new Error('Discount percent must be between 1 and 100.');
       }
@@ -289,11 +350,12 @@ export const SPAStorefrontAdminPanel: React.FC = () => {
         maxUses,
         expiresAt,
       });
-      setPromoCode('');
-      setPromoMaxUses('');
-      setPromoExpires('');
+      resetPromoForm();
       await loadAll();
-      setNotice({ kind: 'ok', text: `Saved promo code ${saved.code} (${saved.discountPercent}% OFF).` });
+      setNotice({
+        kind: 'ok',
+        text: `Saved promo code ${saved.code} (${saved.discountPercent}% OFF).`,
+      });
     } catch (e) {
       setNotice({ kind: 'err', text: e instanceof Error ? e.message : 'Failed to save promo code.' });
     } finally {
@@ -323,6 +385,7 @@ export const SPAStorefrontAdminPanel: React.FC = () => {
     setSaving(true);
     try {
       await adminDeleteStorePromo(p.id);
+      if (editingPromoId === p.id) resetPromoForm();
       await loadAll();
       setNotice({ kind: 'ok', text: `Deleted promo code ${p.code}.` });
     } catch (e) {
@@ -332,372 +395,471 @@ export const SPAStorefrontAdminPanel: React.FC = () => {
     }
   };
 
-  return (
-    <div className="flex flex-col gap-4">
-      {/* Header & Sub-Tabs */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--spa-border-dim)] pb-3">
-        <div className="flex items-center gap-2">
-          <ShoppingBag className="size-4 text-[var(--spa-amber-hot)]" />
-          <div>
-            <h2 className="font-display text-sm font-bold uppercase tracking-[0.14em] text-slate-100">
-              Storefront &amp; Promo Manager
-            </h2>
-            <p className="text-[11px] font-mono text-slate-400">
-              Pilot Card Packs (two-way synced with Requisition Packs) &amp; Individual Pilot Listings · Priced in Space Bucks
-            </p>
-          </div>
-        </div>
+  // Orders filtering & pagination
+  const orderStatuses = useMemo(() => {
+    const set = new Set<string>(['completed']);
+    for (const o of orders) {
+      if (o.status) set.add(o.status.toLowerCase());
+    }
+    return [
+      { value: 'all', label: `All (${orders.length})` },
+      ...Array.from(set).map((s) => ({
+        value: s,
+        label: s.toUpperCase(),
+      })),
+    ];
+  }, [orders]);
 
-        <div className="flex items-center gap-1.5">
-          {(
-            [
-              { id: 'listings', label: `Listings (${listings.length})`, icon: <Package className="size-3.5" /> },
-              { id: 'promos', label: `Promos (${promos.length})`, icon: <Tag className="size-3.5" /> },
-              { id: 'orders', label: `Orders (${orders.length})`, icon: <Receipt className="size-3.5" /> },
-            ] as const
-          ).map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setSubTab(t.id)}
-              className={cn(
-                'h-8 px-3 spa-chamfer-sm border font-mono text-[11px] inline-flex items-center gap-1.5 cursor-pointer spa-snap',
-                subTab === t.id
-                  ? 'bg-amber-500/18 border-amber-400/60 text-amber-200'
-                  : 'bg-slate-950/70 border-slate-800 text-slate-400 hover:text-slate-100'
-              )}
-            >
-              {t.icon}
-              <span>{t.label}</span>
-            </button>
-          ))}
-          <Button
+  const filteredOrders = useMemo(() => {
+    const q = orderQuery.trim().toLowerCase();
+    return orders.filter((o) => {
+      if (orderStatusFilter !== 'all' && o.status.toLowerCase() !== orderStatusFilter) {
+        return false;
+      }
+      if (!q) return true;
+      const inItems = o.items.some((it) => it.titleSnapshot.toLowerCase().includes(q));
+      return (
+        String(o.id).includes(q) ||
+        (o.buyerUsername || '').toLowerCase().includes(q) ||
+        (o.promoCodeSnapshot || '').toLowerCase().includes(q) ||
+        inItems
+      );
+    });
+  }, [orders, orderQuery, orderStatusFilter]);
+
+  const totalOrderPages = Math.max(1, Math.ceil(filteredOrders.length / ORDERS_PER_PAGE));
+  const clampedOrderPage = Math.min(orderPage, totalOrderPages);
+  const pagedOrders = useMemo(() => {
+    const start = (clampedOrderPage - 1) * ORDERS_PER_PAGE;
+    return filteredOrders.slice(start, start + ORDERS_PER_PAGE);
+  }, [filteredOrders, clampedOrderPage]);
+
+  useEffect(() => {
+    setOrderPage(1);
+  }, [orderQuery, orderStatusFilter]);
+
+  const storeTabItems = useMemo<TacticalTabItem<AdminStoreSubTab>[]>(
+    () => [
+      {
+        id: 'listings',
+        label: 'Listings',
+        icon: <Package className="size-3.5" />,
+        badge: listings.length,
+        accent: 'amber',
+      },
+      {
+        id: 'promos',
+        label: 'Promos',
+        icon: <Tag className="size-3.5" />,
+        badge: promos.length,
+        accent: 'emerald',
+      },
+      {
+        id: 'orders',
+        label: 'Orders Audit',
+        icon: <Receipt className="size-3.5" />,
+        badge: orders.length,
+        accent: 'cyan',
+      },
+    ],
+    [listings.length, promos.length, orders.length]
+  );
+
+  return (
+    <div className="flex-1 min-h-0 w-full flex flex-col overflow-hidden">
+      {/* Sticky Broadcast Deck Header & Tab Bar */}
+      <div className="shrink-0 z-20 border-b-2 border-[var(--spa-border-dim)] bg-[var(--spa-surface-bulkhead)] px-4 pt-2.5 flex flex-col gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2">
+            <ShoppingBag className="size-4 text-[var(--spa-amber-hot)]" />
+            <div>
+              <h2 className="font-display text-sm font-bold uppercase tracking-[0.12em] text-[var(--spa-text-primary)]">
+                Storefront &amp; Promo Manager
+              </h2>
+              <p className="text-[10px] font-mono text-[var(--spa-text-secondary)]">
+                Pilot Card Packs (2-way synced with Requisition Packs) &amp; Individual Pilot
+                Listings · Integer-Cents Space Bucks
+              </p>
+            </div>
+          </div>
+
+          <DeckButton
             type="button"
-            size="icon"
-            variant="outline"
-            className="h-8 w-8 border-slate-700 bg-slate-950/70"
+            size="sm"
+            variant="secondary"
             onClick={() => void loadAll()}
           >
-            <RefreshCw className={cn('size-3.5', loading && 'animate-spin')} />
-          </Button>
+            <RefreshCw className={cn('size-3', loading && 'animate-spin')} />
+            <span>Reload</span>
+          </DeckButton>
         </div>
+
+        <TacticalTabBar
+          items={storeTabItems}
+          value={subTab}
+          onChange={setSubTab}
+          size="sm"
+          className="-mx-4 px-4"
+        />
       </div>
 
+      {/* Notice Banner */}
       {notice && (
         <div
           className={cn(
-            'px-3 py-2 rounded border font-mono text-xs',
+            'shrink-0 px-4 py-2 border-b-2 font-mono text-xs flex items-center justify-between gap-2',
             notice.kind === 'ok'
-              ? 'bg-emerald-950/40 border-emerald-500/45 text-emerald-200'
-              : 'bg-rose-950/40 border-rose-500/45 text-rose-200'
+              ? 'bg-[var(--spa-emerald-dim)] border-[var(--spa-emerald)] text-[var(--spa-emerald)]'
+              : 'bg-[var(--spa-danger-dim)] border-[var(--spa-danger)] text-[var(--spa-danger)]'
           )}
         >
-          {notice.text}
+          <span>{notice.text}</span>
+          <button
+            type="button"
+            onClick={() => setNotice(null)}
+            className="opacity-70 hover:opacity-100 cursor-pointer"
+          >
+            <X className="size-3.5" />
+          </button>
         </div>
       )}
 
       {/* TAB 1: LISTINGS */}
       {subTab === 'listings' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-          {/* Existing Listings List */}
-          <div className="lg:col-span-5 flex flex-col gap-2">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-mono uppercase tracking-wider text-slate-400">
-                Catalog Items
-              </span>
-              <Button
+        <div className="flex-1 min-h-0 overflow-hidden grid grid-cols-1 lg:grid-cols-12 gap-0">
+          {/* Left: Catalog List */}
+          <div className="lg:col-span-5 min-h-0 flex flex-col border-b-2 lg:border-b-0 lg:border-r-2 border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)]">
+            <div className="shrink-0 p-3 border-b-2 border-[var(--spa-border-dim)] bg-[var(--spa-surface-bulkhead)] flex items-center gap-2">
+              <div className="relative flex-1 min-w-0">
+                <Search className="size-3.5 text-[var(--spa-text-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={listingSearch}
+                  onChange={(e) => setListingSearch(e.target.value)}
+                  placeholder="Filter listings by title, SKU..."
+                  className="spa-input-deck h-7 w-full pl-8 pr-7 font-mono text-[11px]"
+                />
+                {listingSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setListingSearch('')}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)] cursor-pointer"
+                  >
+                    <X className="size-3" />
+                  </button>
+                )}
+              </div>
+              <DeckButton
                 type="button"
-                size="xs"
-                variant="outline"
+                size="sm"
+                variant="primary"
                 onClick={() => setDraft(EMPTY_LISTING_DRAFT)}
-                className="h-7 px-2 border-cyan-500/45 text-cyan-200 font-mono text-[10px] cursor-pointer"
               >
                 <Plus className="size-3" />
-                <span>New Listing</span>
-              </Button>
+                <span>New</span>
+              </DeckButton>
             </div>
 
-            <ScrollArea className="max-h-[540px] pr-2">
-              <div className="flex flex-col gap-2">
-                {listings.map((l) => {
-                  const selected = draft.id === l.id;
-                  const thumb = resolveNarrativeMediaUrl(l.thumbnailUrl || l.imageUrl || l.pilot?.portraitAssetKey || '');
-                  return (
-                    <div
-                      key={l.id}
-                      onClick={() => selectListingForEdit(l)}
-                      className={cn(
-                        'p-2.5 spa-chamfer-sm border flex items-center gap-2.5 cursor-pointer spa-snap',
-                        selected
-                          ? 'bg-amber-500/12 border-amber-400/60'
-                          : 'bg-slate-950/75 border-slate-800 hover:border-slate-700'
+            <div className="flex-1 min-h-0 overflow-y-auto p-3 flex flex-col gap-2">
+              {filteredListings.map((l) => {
+                const selected = draft.id === l.id;
+                const thumb = resolveNarrativeMediaUrl(
+                  l.thumbnailUrl || l.imageUrl || l.pilot?.portraitAssetKey || ''
+                );
+                return (
+                  <div
+                    key={l.id}
+                    onClick={() => selectListingForEdit(l)}
+                    className={cn(
+                      'p-2.5 rounded-none border-2 flex items-center gap-2.5 cursor-pointer spa-snap',
+                      selected
+                        ? 'bg-[var(--spa-amber-dim)] border-[var(--spa-amber)] border-l-4'
+                        : 'bg-[var(--spa-surface-bulkhead)] border-[var(--spa-border-dim)] hover:border-[var(--spa-border-bright)]'
+                    )}
+                  >
+                    <div className="size-11 rounded-none bg-[#06070a] border-2 border-[var(--spa-border-dim)] flex items-center justify-center overflow-hidden shrink-0">
+                      {thumb ? (
+                        <img src={thumb} alt={l.title} className="w-full h-full object-contain" />
+                      ) : l.itemType === 'pilot_pack' ? (
+                        <Package className="size-5 text-[var(--spa-cyan)]" />
+                      ) : (
+                        <UserCheck className="size-5 text-[var(--spa-magenta)]" />
                       )}
-                    >
-                      <div className="size-11 rounded bg-slate-900 border border-slate-800 flex items-center justify-center overflow-hidden shrink-0">
-                        {thumb ? (
-                          <img src={thumb} alt={l.title} className="w-full h-full object-contain" />
-                        ) : l.itemType === 'pilot_pack' ? (
-                          <Package className="size-5 text-cyan-400/70" />
-                        ) : (
-                          <UserCheck className="size-5 text-fuchsia-400/70" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-mono text-xs font-bold text-[var(--spa-text-primary)] truncate">
+                          {l.title}
+                        </span>
+                        {l.isFeatured && (
+                          <span className="px-1 py-0.5 bg-[var(--spa-amber)] text-[#06070a] font-mono text-[8px] font-bold uppercase inline-flex items-center gap-0.5 shrink-0">
+                            <Sparkles className="size-2.5" />
+                            FEATURED
+                          </span>
+                        )}
+                        {!l.isActive && (
+                          <span className="px-1 py-0.5 bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)] font-mono text-[8px] font-bold uppercase text-[var(--spa-text-muted)] shrink-0">
+                            HIDDEN
+                          </span>
                         )}
                       </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-xs font-semibold text-slate-100 truncate">
-                            {l.title}
-                          </span>
-                          {l.isFeatured && (
-                            <Badge variant="outline" className="text-[9px] px-1 py-0 border-amber-400/60 text-amber-300">
-                              <Sparkles className="size-2.5 mr-0.5" />
-                              Featured
-                            </Badge>
-                          )}
-                          {!l.isActive && (
-                            <Badge variant="outline" className="text-[9px] px-1 py-0 border-slate-600 text-slate-400">
-                              Hidden
-                            </Badge>
-                          )}
-                        </div>
-                        <div className="text-[10px] font-mono text-slate-400 flex items-center gap-2 mt-0.5">
-                          <span className="text-amber-300 font-bold">{formatSpaceBucks(l.priceCents)}</span>
-                          <span>· {l.itemType === 'pilot_pack' ? 'Pack' : 'Pilot'}</span>
-                          <span>· {l.stockQuantity != null ? `${l.stockQuantity} left` : '∞'}</span>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
-                        <Button
-                          type="button"
-                          size="icon"
-                          variant="ghost"
-                          title="Pin as Featured Drop"
-                          disabled={saving || l.isFeatured}
-                          onClick={() => void handleSetFeatured(l.id)}
-                          className={cn(
-                            'size-7 cursor-pointer',
-                            l.isFeatured ? 'text-amber-400' : 'text-slate-500 hover:text-amber-300'
-                          )}
-                        >
-                          <Star className="size-3.5" />
-                        </Button>
-                        <Button
-                          type="button"
-                          size="icon"
-                          variant="ghost"
-                          title="Delete Listing"
-                          disabled={saving}
-                          onClick={() => void handleDeleteListing(l)}
-                          className="size-7 text-rose-400 hover:text-rose-300 cursor-pointer"
-                        >
-                          <Trash2 className="size-3.5" />
-                        </Button>
+                      <div className="text-[10px] font-mono text-[var(--spa-text-secondary)] flex flex-wrap items-center gap-1.5 mt-0.5 spa-tabular">
+                        <span className="text-[var(--spa-amber-hot)] font-bold">
+                          {formatSpaceBucks(l.priceCents)}
+                        </span>
+                        <span>· {l.itemType === 'pilot_pack' ? 'PACK' : 'PILOT'}</span>
+                        <span>· #{l.sortOrder ?? 0}</span>
+                        <span>· {l.stockQuantity != null ? `${l.stockQuantity} left` : '∞'}</span>
                       </div>
                     </div>
-                  );
-                })}
-                {listings.length === 0 && !loading && (
-                  <div className="text-xs font-mono text-slate-500 py-8 text-center border border-dashed border-slate-800 rounded">
-                    No storefront listings yet. Create one on the right.
+                    <div
+                      className="flex items-center gap-1 shrink-0"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <DeckIconButton
+                        type="button"
+                        size="sm"
+                        variant={l.isFeatured ? 'amber' : 'secondary'}
+                        disabled={saving || l.isFeatured}
+                        ariaLabel="Pin as Featured Drop"
+                        title="Pin as Featured Drop"
+                        onClick={() => void handleSetFeatured(l.id)}
+                      >
+                        <Star className="size-3" />
+                      </DeckIconButton>
+                      <DeckIconButton
+                        type="button"
+                        size="sm"
+                        variant="danger"
+                        disabled={saving}
+                        ariaLabel={`Delete listing ${l.title}`}
+                        title="Delete Listing"
+                        onClick={() => setDeleteListingTarget(l)}
+                      >
+                        <Trash2 className="size-3" />
+                      </DeckIconButton>
+                    </div>
                   </div>
-                )}
-              </div>
-            </ScrollArea>
-          </div>
-
-          {/* Listing Editor Form */}
-          <div className="lg:col-span-7 bg-slate-950/75 border border-slate-800 spa-chamfer-sm p-4 flex flex-col gap-3">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-2">
-              <span className="font-display text-xs font-bold uppercase tracking-wider text-amber-200">
-                {draft.id ? `Edit Listing #${draft.id}` : 'Create New Storefront Listing'}
-              </span>
-              {draft.id && (
-                <span className="font-mono text-[10px] text-slate-500">{draft.sku}</span>
+                );
+              })}
+              {filteredListings.length === 0 && !loading && (
+                <div className="text-xs font-mono text-[var(--spa-text-muted)] py-8 text-center border-2 border-dashed border-[var(--spa-border-dim)]">
+                  No storefront listings match. Create one on the right.
+                </div>
               )}
             </div>
+          </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="flex flex-col gap-1">
-                <Label className="text-[10px] font-mono uppercase text-slate-400">Item Type</Label>
-                <div
-                  role="radiogroup"
-                  aria-label="Listing Item Type"
-                  className={cn(
-                    'grid grid-cols-2 gap-0.5 p-0.5 spa-chamfer-sm bg-slate-900 border border-slate-700',
-                    Boolean(draft.id) && 'opacity-65 pointer-events-none'
-                  )}
-                >
-                  {(
-                    [
-                      { value: 'pilot_pack', label: 'Pilot Card Pack' },
-                      { value: 'pilot', label: 'Individual Pilot' },
-                    ] as const
-                  ).map((opt) => {
-                    const active = draft.itemType === opt.value;
-                    return (
-                      <button
-                        key={opt.value}
-                        type="button"
-                        role="radio"
-                        aria-checked={active}
-                        disabled={Boolean(draft.id)}
-                        onClick={() =>
-                          setDraft({
-                            ...draft,
-                            itemType: opt.value,
-                            packSlug: '',
-                            pilotId: '',
-                            category: opt.value === 'pilot' ? 'pilots' : 'packs',
-                          })
-                        }
-                        className={cn(
-                          'h-7 px-2 spa-chamfer-sm font-mono text-[10px] uppercase tracking-wider spa-snap cursor-pointer',
-                          active
-                            ? 'bg-amber-500/22 border border-amber-400/60 text-amber-200 font-bold'
-                            : 'border border-transparent text-slate-400 hover:text-slate-100'
-                        )}
-                      >
-                        {opt.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="flex flex-col gap-1">
-                <Label className="text-[10px] font-mono uppercase text-slate-400">
-                  {draft.itemType === 'pilot_pack' ? 'Linked Requisition Pack' : 'Linked Pilot'}
-                </Label>
-                {draft.itemType === 'pilot_pack' ? (
-                  <TacticalSelect
-                    searchable
-                    accent="amber"
-                    ariaLabel="Linked Requisition Pack"
-                    value={draft.packSlug}
-                    placeholder="-- Select Pack --"
-                    disabled={Boolean(draft.id)}
-                    onValueChange={(val) => handleTargetSelection('pilot_pack', val)}
-                    options={packConfigs.map((pc) => ({
-                      value: pc.packSlug,
-                      label: pc.displayName,
-                      metaRight: pc.packSlug,
-                    }))}
-                  />
-                ) : (
-                  <TacticalSelect
-                    searchable
-                    accent="amber"
-                    ariaLabel="Linked Pilot"
-                    value={draft.pilotId}
-                    placeholder="-- Select Pilot --"
-                    disabled={Boolean(draft.id)}
-                    onValueChange={(val) => handleTargetSelection('pilot', val)}
-                    options={sortedPilots.map((p) => ({
-                      value: String(p.pilotId),
-                      label: p.name,
-                      badge: p.rankSlug,
-                    }))}
-                  />
+          {/* Right: Listing Editor Form */}
+          <div className="lg:col-span-7 min-h-0 overflow-y-auto p-4 bg-[var(--spa-bg-obsidian)]">
+            <div className="rounded-none border-2 border-[var(--spa-border-dim)] bg-[var(--spa-surface-bulkhead)] p-4 flex flex-col gap-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-[var(--spa-border-dim)] pb-2">
+                <span className="font-display text-xs font-bold uppercase tracking-[0.12em] text-[var(--spa-amber-hot)]">
+                  {draft.id ? `Edit Listing #${draft.id}` : 'Create New Storefront Listing'}
+                </span>
+                {draft.id && (
+                  <span className="px-2 py-0.5 bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)] font-mono text-[10px] text-[var(--spa-cyan)] select-text">
+                    SKU: {draft.sku}
+                  </span>
                 )}
               </div>
 
-              <div className="flex flex-col gap-1">
-                <Label className="text-[10px] font-mono uppercase text-slate-400">Display Title</Label>
-                <Input
-                  value={draft.title}
-                  onChange={(e) => setDraft({ ...draft, title: e.target.value })}
-                  className="h-8 text-xs font-mono bg-slate-900 border-slate-700"
-                />
-              </div>
-
-              <div className="flex flex-col gap-1">
-                <Label className="text-[10px] font-mono uppercase text-slate-400">
-                  Price (Space Bucks, 1:1 USD)
-                </Label>
-                <div className="relative">
-                  <Coins className="size-3.5 text-amber-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-                  <Input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={draft.priceDollars}
-                    onChange={(e) => setDraft({ ...draft, priceDollars: e.target.value })}
-                    className="h-8 pl-8 text-xs font-mono bg-slate-900 border-slate-700"
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <TacticalField
+                  label="Item Type"
+                  locked={Boolean(draft.id)}
+                  lockedReason="Item type is immutable after creation"
+                >
+                  <TacticalSegmentedControl
+                    value={draft.itemType}
+                    disabled={Boolean(draft.id)}
+                    onValueChange={(next) =>
+                      setDraft({
+                        ...draft,
+                        itemType: next,
+                        packSlug: '',
+                        pilotId: '',
+                        category: next === 'pilot' ? 'pilots' : 'packs',
+                      })
+                    }
+                    options={ITEM_TYPE_SEGMENTS}
+                    accent="amber"
+                    size="sm"
+                    fullWidth
+                    ariaLabel="Listing Item Type"
                   />
+                </TacticalField>
+
+                <TacticalField
+                  label={draft.itemType === 'pilot_pack' ? 'Linked Requisition Pack' : 'Linked Pilot'}
+                  locked={Boolean(draft.id)}
+                >
+                  {draft.itemType === 'pilot_pack' ? (
+                    <TacticalSelect
+                      size="sm"
+                      searchable
+                      accent="amber"
+                      ariaLabel="Linked Requisition Pack"
+                      value={draft.packSlug}
+                      placeholder="-- Select Pack --"
+                      disabled={Boolean(draft.id)}
+                      onValueChange={(val) => handleTargetSelection('pilot_pack', val)}
+                      options={packConfigs.map((pc) => ({
+                        value: pc.packSlug,
+                        label: pc.displayName,
+                        metaRight: pc.packSlug,
+                      }))}
+                    />
+                  ) : (
+                    <TacticalSelect
+                      size="sm"
+                      searchable
+                      accent="amber"
+                      ariaLabel="Linked Pilot"
+                      value={draft.pilotId}
+                      placeholder="-- Select Pilot --"
+                      disabled={Boolean(draft.id)}
+                      onValueChange={(val) => handleTargetSelection('pilot', val)}
+                      options={sortedPilots.map((p) => ({
+                        value: String(p.pilotId),
+                        label: p.name,
+                        badge: p.rankSlug,
+                      }))}
+                    />
+                  )}
+                </TacticalField>
+
+                <TacticalField label="Display Title">
+                  <input
+                    type="text"
+                    value={draft.title}
+                    onChange={(e) => setDraft({ ...draft, title: e.target.value })}
+                    className="spa-input-deck h-8 w-full px-2.5 font-mono text-xs"
+                  />
+                </TacticalField>
+
+                <TacticalField
+                  label="SKU Identifier"
+                  locked={Boolean(draft.id)}
+                  lockedReason="SKU is locked on existing listings"
+                >
+                  <input
+                    type="text"
+                    disabled={Boolean(draft.id)}
+                    value={draft.sku}
+                    onChange={(e) => setDraft({ ...draft, sku: e.target.value })}
+                    placeholder="pack:starter_pack or pilot:12"
+                    className="spa-input-deck h-8 w-full px-2.5 font-mono text-xs disabled:opacity-55"
+                  />
+                </TacticalField>
+
+                <TacticalField label="Price (Space Bucks · Exact Integer Cents)">
+                  <TacticalCurrencyInput
+                    valueCents={draft.priceCents}
+                    onCommitCents={(cents) => setDraft({ ...draft, priceCents: cents })}
+                    minCents={0}
+                    size="md"
+                    quickIncrementsCents={[100, 500, 1000]}
+                    ariaLabel="Listing Price in Space Bucks"
+                  />
+                </TacticalField>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <TacticalField label="Stock (Blank = ∞)">
+                    <input
+                      type="number"
+                      min="0"
+                      placeholder="Unlimited"
+                      value={draft.stockText}
+                      onChange={(e) => setDraft({ ...draft, stockText: e.target.value })}
+                      className="spa-input-deck h-8 w-full px-2.5 font-mono text-xs spa-tabular"
+                    />
+                  </TacticalField>
+
+                  <TacticalField label="Sort Order">
+                    <TacticalNumberInput
+                      min={0}
+                      max={999}
+                      step={1}
+                      integer
+                      unit="#"
+                      size="md"
+                      scrubbable
+                      value={draft.sortOrder}
+                      onCommit={(v) => setDraft({ ...draft, sortOrder: v })}
+                    />
+                  </TacticalField>
                 </div>
+
+                <TacticalField label="Category" className="sm:col-span-2">
+                  <input
+                    type="text"
+                    value={draft.category}
+                    onChange={(e) => setDraft({ ...draft, category: e.target.value })}
+                    className="spa-input-deck h-8 w-full px-2.5 font-mono text-xs"
+                  />
+                </TacticalField>
               </div>
 
-              <div className="flex flex-col gap-1">
-                <Label className="text-[10px] font-mono uppercase text-slate-400">
-                  Stock Limit (Blank = Unlimited)
-                </Label>
-                <Input
-                  type="number"
-                  min="0"
-                  placeholder="Unlimited"
-                  value={draft.stockText}
-                  onChange={(e) => setDraft({ ...draft, stockText: e.target.value })}
-                  className="h-8 text-xs font-mono bg-slate-900 border-slate-700"
+              <TacticalField label="Description">
+                <Textarea
+                  rows={2}
+                  value={draft.description}
+                  onChange={(e) => setDraft({ ...draft, description: e.target.value })}
+                  className="spa-input-deck min-h-[56px] w-full p-2 font-mono text-xs resize-y"
                 />
-              </div>
+              </TacticalField>
 
-              <div className="flex flex-col gap-1">
-                <Label className="text-[10px] font-mono uppercase text-slate-400">Category</Label>
-                <Input
-                  value={draft.category}
-                  onChange={(e) => setDraft({ ...draft, category: e.target.value })}
-                  className="h-8 text-xs font-mono bg-slate-900 border-slate-700"
-                />
-              </div>
-            </div>
-
-            <div className="flex flex-col gap-1">
-              <Label className="text-[10px] font-mono uppercase text-slate-400">Description</Label>
-              <Textarea
-                rows={2}
-                value={draft.description}
-                onChange={(e) => setDraft({ ...draft, description: e.target.value })}
-                className="text-xs font-mono bg-slate-900 border-slate-700"
+              <TacticalMediaSlot
+                variant="portrait"
+                category="portrait"
+                label="Storefront Card Artwork (MinIO WebP Pipeline)"
+                compact
+                value={draft.imageUrl}
+                tags={['storefront', draft.itemType]}
+                onChange={(nextPath) => setDraft({ ...draft, imageUrl: nextPath })}
+                onError={(msg) => setNotice({ kind: 'err', text: msg })}
               />
-            </div>
 
-            <MinioAssetUploadSlot
-              label="Storefront Card Artwork (MinIO WebP Pipeline)"
-              category="portrait"
-              compact
-              value={draft.imageUrl}
-              tags={['storefront', draft.itemType]}
-              onChange={(nextPath) => setDraft({ ...draft, imageUrl: nextPath })}
-              onError={(msg) => setNotice({ kind: 'err', text: msg })}
-            />
-
-            <div className="flex flex-wrap items-center gap-5 pt-1">
-              <label className="flex items-center gap-2 text-xs font-mono text-slate-200 cursor-pointer">
-                <Switch
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                <TacticalSwitchRow
+                  label="Active in Storefront"
+                  size="sm"
+                  accent="emerald"
                   checked={draft.isActive}
                   onCheckedChange={(v) => setDraft({ ...draft, isActive: v })}
                 />
-                <span>Active in Storefront</span>
-              </label>
-              <label className="flex items-center gap-2 text-xs font-mono text-amber-200 cursor-pointer">
-                <Switch
+                <TacticalSwitchRow
+                  label="Pin as Featured Drop"
+                  size="sm"
+                  accent="amber"
                   checked={draft.isFeatured}
                   onCheckedChange={(v) => setDraft({ ...draft, isFeatured: v })}
                 />
-                <span>Pin as Featured Drop</span>
-              </label>
-            </div>
+              </div>
 
-            <div className="flex justify-end pt-2 border-t border-slate-800">
-              <Button
-                type="button"
-                size="sm"
-                disabled={saving}
-                onClick={() => void handleSaveListing()}
-                className="bg-amber-500 hover:bg-amber-400 text-slate-950 font-mono text-xs font-bold cursor-pointer"
-              >
-                <Check className="size-3.5" />
-                <span>{saving ? 'Saving...' : draft.id ? 'Update Listing' : 'Publish Listing'}</span>
-              </Button>
+              <div className="flex justify-end gap-2 pt-3 border-t-2 border-[var(--spa-border-dim)]">
+                {draft.id && (
+                  <DeckButton
+                    type="button"
+                    size="md"
+                    variant="ghost"
+                    onClick={() => setDraft(EMPTY_LISTING_DRAFT)}
+                  >
+                    Cancel Edit
+                  </DeckButton>
+                )}
+                <DeckButton
+                  type="button"
+                  size="md"
+                  variant="amber"
+                  disabled={saving}
+                  onClick={() => void handleSaveListing()}
+                >
+                  <Check className="size-3.5" />
+                  <span>{saving ? 'Saving...' : draft.id ? 'Update Listing' : 'Publish Listing'}</span>
+                </DeckButton>
+              </div>
             </div>
           </div>
         </div>
@@ -705,108 +867,149 @@ export const SPAStorefrontAdminPanel: React.FC = () => {
 
       {/* TAB 2: PROMO CODES */}
       {subTab === 'promos' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-          <div className="lg:col-span-5 bg-slate-950/75 border border-slate-800 rounded p-4 flex flex-col gap-3">
-            <div className="font-display text-xs font-bold uppercase tracking-wider text-amber-200 border-b border-slate-800 pb-2">
-              Create / Update Promo Code
-            </div>
-            <div className="flex flex-col gap-1">
-              <Label className="text-[10px] font-mono uppercase text-slate-400">Code</Label>
-              <Input
-                value={promoCode}
-                onChange={(e) => setPromoCode(e.target.value.toUpperCase())}
-                placeholder="FLEET20"
-                className="h-8 text-xs font-mono uppercase bg-slate-900 border-slate-700"
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              <div className="flex flex-col gap-1">
-                <Label className="text-[10px] font-mono uppercase text-slate-400">Discount % (1–100)</Label>
-                <Input
-                  type="number"
-                  min="1"
-                  max="100"
-                  value={promoPct}
-                  onChange={(e) => setPromoPct(e.target.value)}
-                  className="h-8 text-xs font-mono bg-slate-900 border-slate-700"
-                />
+        <div className="flex-1 min-h-0 overflow-hidden grid grid-cols-1 lg:grid-cols-12 gap-0">
+          {/* Left: Promo Form */}
+          <div className="lg:col-span-5 min-h-0 overflow-y-auto p-4 border-b-2 lg:border-b-0 lg:border-r-2 border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)]">
+            <div className="rounded-none border-2 border-[var(--spa-border-dim)] bg-[var(--spa-surface-bulkhead)] p-4 flex flex-col gap-3">
+              <div className="flex items-center justify-between border-b-2 border-[var(--spa-border-dim)] pb-2">
+                <span className="font-display text-xs font-bold uppercase tracking-[0.12em] text-[var(--spa-emerald)]">
+                  {editingPromoId ? `Edit Promo: ${promoCode}` : 'Create Promo Code'}
+                </span>
+                {editingPromoId && (
+                  <DeckButton type="button" size="sm" variant="ghost" onClick={resetPromoForm}>
+                    New Promo
+                  </DeckButton>
+                )}
               </div>
-              <div className="flex flex-col gap-1">
-                <Label className="text-[10px] font-mono uppercase text-slate-400">Max Uses (Blank = ∞)</Label>
-                <Input
-                  type="number"
-                  min="1"
-                  value={promoMaxUses}
-                  onChange={(e) => setPromoMaxUses(e.target.value)}
-                  placeholder="Unlimited"
-                  className="h-8 text-xs font-mono bg-slate-900 border-slate-700"
+
+              <TacticalField label="Promo Code">
+                <input
+                  type="text"
+                  value={promoCode}
+                  onChange={(e) => setPromoCode(e.target.value.toUpperCase())}
+                  placeholder="FLEET20"
+                  className="spa-input-deck h-8 w-full px-2.5 font-mono text-xs font-bold uppercase"
                 />
+              </TacticalField>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <TacticalField label="Discount % (1–100)">
+                  <TacticalNumberInput
+                    min={1}
+                    max={100}
+                    step={5}
+                    integer
+                    unit="%"
+                    size="md"
+                    scrubbable
+                    value={promoPct}
+                    onCommit={(v) => setPromoPct(v)}
+                  />
+                </TacticalField>
+
+                <TacticalField label="Max Uses (Blank = ∞)">
+                  <input
+                    type="number"
+                    min="1"
+                    value={promoMaxUses}
+                    onChange={(e) => setPromoMaxUses(e.target.value)}
+                    placeholder="Unlimited"
+                    className="spa-input-deck h-8 w-full px-2.5 font-mono text-xs spa-tabular"
+                  />
+                </TacticalField>
               </div>
-            </div>
-            <div className="flex flex-col gap-1">
-              <Label className="text-[10px] font-mono uppercase text-slate-400">Expires At (Optional)</Label>
-              <Input
-                type="datetime-local"
-                value={promoExpires}
-                onChange={(e) => setPromoExpires(e.target.value)}
-                className="h-8 text-xs font-mono bg-slate-900 border-slate-700"
+
+              <TacticalField label="Expires At (Optional · UTC)">
+                <TacticalDateTimePicker
+                  value={promoExpires}
+                  onChange={setPromoExpires}
+                  size="md"
+                  placeholder="NO EXPIRY"
+                  ariaLabel="Promo Code Expiration"
+                />
+              </TacticalField>
+
+              <TacticalSwitchRow
+                label="Promo Active"
+                size="sm"
+                accent="emerald"
+                checked={promoActive}
+                onCheckedChange={setPromoActive}
               />
+
+              <DeckButton
+                type="button"
+                size="md"
+                variant="emerald"
+                disabled={saving || !promoCode.trim()}
+                onClick={() => void handleSavePromo()}
+                className="w-full"
+              >
+                <Check className="size-3.5" />
+                <span>{editingPromoId ? 'Update Promo Code' : 'Save Promo Code'}</span>
+              </DeckButton>
             </div>
-            <label className="flex items-center gap-2 text-xs font-mono text-slate-200 cursor-pointer">
-              <Switch checked={promoActive} onCheckedChange={setPromoActive} />
-              <span>Active</span>
-            </label>
-            <Button
-              type="button"
-              size="sm"
-              disabled={saving || !promoCode.trim()}
-              onClick={() => void handleSavePromo()}
-              className="bg-amber-500 hover:bg-amber-400 text-slate-950 font-mono text-xs font-bold cursor-pointer"
-            >
-              Save Promo Code
-            </Button>
           </div>
 
-          <div className="lg:col-span-7 flex flex-col gap-2">
-            {promos.map((p) => (
-              <div
-                key={p.id}
-                className="p-3 rounded border border-slate-800 bg-slate-950/75 flex items-center justify-between gap-3"
-              >
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono font-bold text-sm text-amber-200">{p.code}</span>
-                    <Badge variant="outline" className="font-mono text-[10px] border-emerald-500/50 text-emerald-300">
-                      {p.discountPercent}% OFF
-                    </Badge>
-                    {!p.isActive && (
-                      <Badge variant="outline" className="font-mono text-[10px] border-rose-500/50 text-rose-300">
-                        Inactive
-                      </Badge>
-                    )}
+          {/* Right: Click-to-Edit Promo List */}
+          <div className="lg:col-span-7 min-h-0 overflow-y-auto p-4 flex flex-col gap-2">
+            {promos.map((p) => {
+              const isSelected = editingPromoId === p.id;
+              return (
+                <div
+                  key={p.id}
+                  onClick={() => selectPromoForEdit(p)}
+                  className={cn(
+                    'p-3 rounded-none border-2 flex items-center justify-between gap-3 cursor-pointer spa-snap',
+                    isSelected
+                      ? 'bg-[var(--spa-emerald-dim)] border-[var(--spa-emerald)] border-l-4'
+                      : 'bg-[var(--spa-surface-bulkhead)] border-[var(--spa-border-dim)] hover:border-[var(--spa-border-bright)]'
+                  )}
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono font-bold text-sm text-[var(--spa-amber-hot)] select-text">
+                        {p.code}
+                      </span>
+                      <span className="px-1.5 py-0.5 bg-[var(--spa-emerald-dim)] border border-[var(--spa-emerald)] font-mono text-[10px] font-bold text-[var(--spa-emerald)]">
+                        {p.discountPercent}% OFF
+                      </span>
+                      {!p.isActive && (
+                        <span className="px-1.5 py-0.5 bg-[var(--spa-danger-dim)] border border-[var(--spa-danger)] font-mono text-[10px] font-bold uppercase text-[var(--spa-danger)]">
+                          INACTIVE
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[11px] font-mono text-[var(--spa-text-secondary)] mt-0.5 spa-tabular">
+                      Used {p.usageCount}
+                      {p.maxUses != null ? ` / ${p.maxUses}` : ' / ∞'}
+                      {p.expiresAt ? ` · Expires ${new Date(p.expiresAt).toLocaleString()}` : ' · No Expiry'}
+                    </div>
                   </div>
-                  <div className="text-[11px] font-mono text-slate-400 mt-0.5">
-                    Used {p.usageCount}
-                    {p.maxUses != null ? ` / ${p.maxUses}` : ' / ∞'}
-                    {p.expiresAt ? ` · Expires ${new Date(p.expiresAt).toLocaleString()}` : ''}
-                  </div>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Switch checked={p.isActive} onCheckedChange={() => void handleTogglePromo(p)} />
-                  <Button
-                    type="button"
-                    size="icon"
-                    variant="ghost"
-                    onClick={() => void handleDeletePromo(p)}
-                    className="size-7 text-rose-400 hover:text-rose-300 cursor-pointer"
+                  <div
+                    className="flex items-center gap-2 shrink-0"
+                    onClick={(e) => e.stopPropagation()}
                   >
-                    <Trash2 className="size-3.5" />
-                  </Button>
+                    <TacticalSwitch
+                      size="sm"
+                      accent="emerald"
+                      checked={p.isActive}
+                      onCheckedChange={() => void handleTogglePromo(p)}
+                      ariaLabel={`Toggle promo ${p.code}`}
+                    />
+                    <InlineConfirmArm
+                      iconOnly
+                      disabled={saving}
+                      confirmPrompt="DEL?"
+                      ariaLabel={`Delete promo ${p.code}`}
+                      onConfirm={() => void handleDeletePromo(p)}
+                    />
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
             {promos.length === 0 && (
-              <div className="text-xs font-mono text-slate-500 py-8 text-center border border-dashed border-slate-800 rounded">
+              <div className="text-xs font-mono text-[var(--spa-text-muted)] py-10 text-center border-2 border-dashed border-[var(--spa-border-dim)]">
                 No promo codes created yet.
               </div>
             )}
@@ -814,46 +1017,163 @@ export const SPAStorefrontAdminPanel: React.FC = () => {
         </div>
       )}
 
-      {/* TAB 3: ORDERS AUDIT */}
+      {/* TAB 3: ORDERS AUDIT (Searchable, Filterable & Paginated) */}
       {subTab === 'orders' && (
-        <ScrollArea className="max-h-[540px]">
-          <div className="flex flex-col gap-2">
-            {orders.map((o) => (
+        <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+          {/* Orders Filter Bar */}
+          <div className="shrink-0 px-4 py-2.5 border-b-2 border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)] flex flex-wrap items-center justify-between gap-2.5">
+            <div className="relative flex-1 min-w-[200px] max-w-md">
+              <Search className="size-3.5 text-[var(--spa-text-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={orderQuery}
+                onChange={(e) => setOrderQuery(e.target.value)}
+                placeholder="Search order #, buyer, item, or promo code..."
+                className="spa-input-deck h-7 w-full pl-8 pr-7 font-mono text-[11px]"
+              />
+              {orderQuery && (
+                <button
+                  type="button"
+                  onClick={() => setOrderQuery('')}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)] cursor-pointer"
+                >
+                  <X className="size-3" />
+                </button>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <TacticalSegmentedControl
+                value={orderStatusFilter}
+                onValueChange={setOrderStatusFilter}
+                options={orderStatuses}
+                accent="cyan"
+                size="sm"
+                ariaLabel="Order Status Filter"
+              />
+              {orders.length >= orderFetchLimit && (
+                <DeckButton
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  disabled={loading}
+                  onClick={() => {
+                    const nextLimit = orderFetchLimit + 100;
+                    setOrderFetchLimit(nextLimit);
+                    void loadAll(nextLimit);
+                  }}
+                >
+                  Load More ({orderFetchLimit}+)
+                </DeckButton>
+              )}
+            </div>
+          </div>
+
+          {/* Scrollable Order Rows */}
+          <div className="flex-1 min-h-0 overflow-y-auto p-4 flex flex-col gap-2">
+            {pagedOrders.map((o) => (
               <div
                 key={o.id}
-                className="p-3 rounded border border-slate-800 bg-slate-950/75 flex flex-col gap-1.5"
+                className="p-3 rounded-none border-2 border-[var(--spa-border-dim)] bg-[var(--spa-surface-bulkhead)] flex flex-col gap-1.5"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
                   <div className="flex items-center gap-2">
-                    <span className="font-bold text-slate-100">Order #{o.id}</span>
-                    <span className="text-cyan-300">{o.buyerUsername || `Player #${o.buyerId}`}</span>
-                    <Badge variant="outline" className="text-[10px] border-emerald-500/45 text-emerald-300 uppercase">
+                    <span className="font-bold text-[var(--spa-text-primary)] select-text">
+                      Order #{o.id}
+                    </span>
+                    <span className="text-[var(--spa-cyan)] select-text">
+                      {o.buyerUsername || `Player #${o.buyerId}`}
+                    </span>
+                    <span className="px-1.5 py-0.5 bg-[var(--spa-emerald-dim)] border border-[var(--spa-emerald)] text-[10px] font-bold text-[var(--spa-emerald)] uppercase">
                       {o.status}
-                    </Badge>
+                    </span>
                   </div>
-                  <span className="font-bold text-amber-300">{formatSpaceBucks(o.totalCents)}</span>
+                  <span className="font-bold text-[var(--spa-amber-hot)] spa-tabular">
+                    {formatSpaceBucks(o.totalCents)}
+                  </span>
                 </div>
-                <div className="text-[10px] font-mono text-slate-400">
+                <div className="text-[10px] font-mono text-[var(--spa-text-secondary)]">
                   {new Date(o.createdAt).toLocaleString()}
-                  {o.promoCodeSnapshot ? ` · Promo ${o.promoCodeSnapshot} (-${formatSpaceBucks(o.discountCents)})` : ''}
+                  {o.promoCodeSnapshot
+                    ? ` · Promo ${o.promoCodeSnapshot} (-${formatSpaceBucks(o.discountCents)})`
+                    : ''}
                 </div>
                 <div className="flex flex-wrap gap-1.5 pt-1">
                   {o.items.map((it) => (
-                    <Badge key={it.id} variant="outline" className="font-mono text-[10px] border-slate-700 text-slate-300">
+                    <span
+                      key={it.id}
+                      className="px-2 py-0.5 bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)] font-mono text-[10px] text-[var(--spa-text-primary)] spa-tabular"
+                    >
                       {it.quantity}x {it.titleSnapshot} ({formatSpaceBucks(it.unitPriceCents)})
-                    </Badge>
+                    </span>
                   ))}
                 </div>
               </div>
             ))}
-            {orders.length === 0 && (
-              <div className="text-xs font-mono text-slate-500 py-8 text-center border border-dashed border-slate-800 rounded">
-                No storefront orders recorded yet.
+            {pagedOrders.length === 0 && (
+              <div className="text-xs font-mono text-[var(--spa-text-muted)] py-10 text-center border-2 border-dashed border-[var(--spa-border-dim)]">
+                No storefront orders match current filters.
               </div>
             )}
           </div>
-        </ScrollArea>
+
+          {/* Pagination Footer */}
+          <div className="shrink-0 px-4 py-2 border-t-2 border-[var(--spa-border-dim)] bg-[var(--spa-surface-bulkhead)] flex items-center justify-between font-mono text-[11px] text-[var(--spa-text-secondary)] spa-tabular">
+            <span>
+              Showing {pagedOrders.length} of {filteredOrders.length} matching orders
+            </span>
+            <div className="flex items-center gap-1.5">
+              <DeckIconButton
+                type="button"
+                size="sm"
+                variant="secondary"
+                disabled={clampedOrderPage <= 1}
+                ariaLabel="Previous page"
+                onClick={() => setOrderPage((p) => Math.max(1, p - 1))}
+              >
+                <ChevronLeft className="size-3.5" />
+              </DeckIconButton>
+              <span className="px-2 font-bold text-[var(--spa-text-primary)]">
+                PAGE {clampedOrderPage} / {totalOrderPages}
+              </span>
+              <DeckIconButton
+                type="button"
+                size="sm"
+                variant="secondary"
+                disabled={clampedOrderPage >= totalOrderPages}
+                ariaLabel="Next page"
+                onClick={() => setOrderPage((p) => Math.min(totalOrderPages, p + 1))}
+              >
+                <ChevronRight className="size-3.5" />
+              </DeckIconButton>
+            </div>
+          </div>
+        </div>
       )}
+
+      {/* Tier 2 Listing Delete Confirmation */}
+      <AdminConfirmDialog
+        open={deleteListingTarget !== null}
+        accent="danger"
+        title="Delete Storefront Listing"
+        description="Permanently remove this listing from the player Storefront. Existing player purchases and order audit rows remain intact."
+        impactItems={
+          deleteListingTarget
+            ? [
+                { label: 'Title', value: deleteListingTarget.title, tone: 'danger' },
+                { label: 'SKU', value: deleteListingTarget.sku },
+                { label: 'Price', value: formatSpaceBucks(deleteListingTarget.priceCents), tone: 'amber' },
+                ...(deleteListingTarget.isFeatured
+                  ? [{ label: 'Featured Pin', value: 'CURRENTLY FEATURED', tone: 'danger' as const }]
+                  : []),
+              ]
+            : undefined
+        }
+        confirmLabel="Delete Listing"
+        busy={saving}
+        onCancel={() => setDeleteListingTarget(null)}
+        onConfirm={() => void handleConfirmDeleteListing()}
+      />
     </div>
   );
 };

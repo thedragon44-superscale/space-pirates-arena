@@ -12,6 +12,7 @@ interface ShellStoreState {
   submodeOwner: symbol | null;
   hideNavCount: number;
   navigationGuards: Record<string, NavigationGuardCheck>;
+  dirtyWorkspaces: Record<string, number>;
   activeAdminTab: AdminConfigTab | undefined;
   onNavigateAdminTab: ((tab: AdminConfigTab) => void) | null;
 
@@ -21,6 +22,8 @@ interface ShellStoreState {
   popHideGlobalNav: () => void;
   registerNavigationGuard: (id: string, check: NavigationGuardCheck) => void;
   unregisterNavigationGuard: (id: string) => void;
+  setWorkspaceDirtyCount: (id: string, count: number) => void;
+  clearWorkspaceDirtyCount: (id: string) => void;
   getActiveNavigationWarnings: (excludeIds?: string[]) => string[];
   setAdminTabBridge: (
     activeAdminTab: AdminConfigTab | undefined,
@@ -33,6 +36,7 @@ export const useShellStore = create<ShellStoreState>((set, get) => ({
   submodeOwner: null,
   hideNavCount: 0,
   navigationGuards: {},
+  dirtyWorkspaces: {},
   activeAdminTab: undefined,
   onNavigateAdminTab: null,
 
@@ -64,6 +68,27 @@ export const useShellStore = create<ShellStoreState>((set, get) => ({
       const next = { ...state.navigationGuards };
       delete next[id];
       return { navigationGuards: next };
+    }),
+
+  setWorkspaceDirtyCount: (id, count) =>
+    set((state) => {
+      const normalized = Math.max(0, Math.trunc(count));
+      if (normalized === 0) {
+        if (!(id in state.dirtyWorkspaces)) return state;
+        const next = { ...state.dirtyWorkspaces };
+        delete next[id];
+        return { dirtyWorkspaces: next };
+      }
+      if (state.dirtyWorkspaces[id] === normalized) return state;
+      return { dirtyWorkspaces: { ...state.dirtyWorkspaces, [id]: normalized } };
+    }),
+
+  clearWorkspaceDirtyCount: (id) =>
+    set((state) => {
+      if (!(id in state.dirtyWorkspaces)) return state;
+      const next = { ...state.dirtyWorkspaces };
+      delete next[id];
+      return { dirtyWorkspaces: next };
     }),
 
   getActiveNavigationWarnings: (excludeIds) => {
@@ -130,6 +155,22 @@ export function useNavigationGuard(id: string, check: NavigationGuardCheck): voi
     useShellStore.getState().registerNavigationGuard(id, () => checkRef.current());
     return () => {
       useShellStore.getState().unregisterNavigationGuard(id);
+    };
+  }, [id]);
+}
+
+/**
+ * Publishes an admin workspace's dirty count so AdminEngineeringRail and EngineeringSuiteBar
+ * can display 6px amber dirty pips without prop drilling.
+ */
+export function useWorkspaceDirty(id: string, dirtyCount: number): void {
+  useEffect(() => {
+    useShellStore.getState().setWorkspaceDirtyCount(id, dirtyCount);
+  }, [id, dirtyCount]);
+
+  useEffect(() => {
+    return () => {
+      useShellStore.getState().clearWorkspaceDirtyCount(id);
     };
   }, [id]);
 }

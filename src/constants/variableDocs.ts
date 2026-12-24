@@ -864,28 +864,6 @@ export const SPA_CONFIG_DOCS: readonly VariableDoc[] = [
       'Authoritative world-pixel diameter on the Arena map. Drives both rendered sprite/overlay size and 1:1 backend collision hitbox radius (0.39× for ships, 0.475× for procedural Command Bases). Click to preview and size live against a ratio-scaled Arena map.',
   },
   {
-    id: 'units.aiBehavior',
-    key: 'aiBehavior',
-    label: 'AI Behavior',
-    tab: 'units',
-    tabLabel: ADMIN_CONFIG_TAB_LABELS.units,
-    section: 'Identity & AI',
-    range: 'SPA_AI_BEHAVIORS Selector',
-    impact:
-      'Autonomous tactical protocol executed when this ship is deployed individually (e.g., harvester_gather_return, aegis_repair, cryo_support, skirmish_seek).',
-  },
-  {
-    id: 'units.compatibleDoctrines',
-    key: 'compatibleDoctrines',
-    label: 'Compatible Squad Doctrines',
-    tab: 'units',
-    tabLabel: ADMIN_CONFIG_TAB_LABELS.units,
-    section: 'Identity & AI',
-    range: 'Array of 8 SPASquadDoctrine keys',
-    impact:
-      'Data-driven list of squad doctrines this blueprint can execute. Drives Rapid Docker filtering, non-destructive red-glow conflict indicators, and AI deploy-time gating.',
-  },
-  {
     id: 'units.rallyAuraRadius',
     key: 'rallyAuraRadius',
     label: 'Aura / Heal Rad',

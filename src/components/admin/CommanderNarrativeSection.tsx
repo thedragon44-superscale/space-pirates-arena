@@ -1,22 +1,20 @@
 // src/components/admin/CommanderNarrativeSection.tsx
-// Embedded Expression Sprite Uploader, Sprite Framing Editor, and Telemetry Trigger Bark Matrix
-// for the AI Naval Commander Identity card in SpacePiratesArenaLoreAIEditor.
-import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+// Broadcast Deck Expression Sprite Uploader, Sprite Framing Editor, and Telemetry Trigger Bark Matrix
+// for the AI Naval Commander Studio in SpacePiratesArenaLoreAIEditor.
+// Zero <datalist> leaks (all TacticalCombobox), h-7 aligned controls, TacticalAudioStrip, InlineConfirmArm.
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   FlipHorizontal2,
   Image as ImageIcon,
   ImageOff,
   Pencil,
-  Play,
   Plus,
   Radio,
   RefreshCw,
   RotateCcw,
   Save,
-  Trash2,
   Volume2,
 } from 'lucide-react';
-import { narrativeAudio } from '../../audio/narrativeAudio';
 import { SPACommsEventSnapshot } from '../../parsers/spacePiratesArenaCodec';
 import {
   CampaignAdminSnapshot,
@@ -40,19 +38,7 @@ import {
 import { LoreNation, SPAAICommander } from '../../services/spaService';
 import { resolveNarrativeMediaUrl, withMediaRetryParam } from '../../utils/mediaUrl';
 import { cn } from '@/lib/utils';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Slider } from '@/components/ui/slider';
-import { Switch } from '@/components/ui/switch';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from '@/components/ui/tooltip';
 import { CommsHudOverlay } from '../campaign/CommsHudOverlay';
 import {
   buildSpriteTransformStyle,
@@ -61,9 +47,22 @@ import {
   mergeSpriteFraming,
   resolvePortraitPath,
 } from '../campaign/factionStyles';
-import { TacticalSelect, type TacticalSelectOption } from '@/components/ui/tactical';
 import { MediaPickerModal } from './campaign/MediaPickerModal';
 import { PortraitUploadFrame } from './PortraitUploadFrame';
+import {
+  DeckButton,
+  DeckIconButton,
+  InlineConfirmArm,
+  TacticalAudioStrip,
+  TacticalCombobox,
+  type TacticalComboboxOption,
+  TacticalField,
+  TacticalNumberInput,
+  TacticalSegmentedControl,
+  TacticalSelect,
+  TacticalSliderField,
+  TacticalSwitchRow,
+} from './ui';
 
 export interface CommanderNarrativeSectionProps {
   commander: SPAAICommander | null;
@@ -72,6 +71,8 @@ export interface CommanderNarrativeSectionProps {
   campaignError: string | null;
   media: StudioMediaListing;
   nations: LoreNation[];
+  /** When controlled by the parent 5-tab Dossier bar, renders only the active section with zero nested tabs */
+  activeMode?: 'expressions' | 'barks';
   onCampaignSnapshotUpdated: (next: CampaignAdminSnapshot) => void;
   onMediaRefresh: () => void;
 }
@@ -79,6 +80,11 @@ export interface CommanderNarrativeSectionProps {
 type NarrativeSubTab = 'expressions' | 'barks';
 
 const NO_FACTION_SENTINEL = '__no_faction__';
+
+const FRAMING_VIEWPORT_OPTIONS = [
+  { value: 'comms', label: 'Comms-HUD Crop' },
+  { value: 'stage', label: 'Full-Stage Default' },
+] as const;
 
 function findLinkedCharacter(
   commander: SPAAICommander | null,
@@ -114,15 +120,13 @@ export const CommanderNarrativeSection: React.FC<CommanderNarrativeSectionProps>
   campaignError,
   media,
   nations,
+  activeMode,
   onCampaignSnapshotUpdated,
   onMediaRefresh,
 }) => {
-  const oncePerMatchId = useId();
-  const exprListId = useId();
-  const portraitDatalistId = useId();
-  const barkAudioDatalistId = useId();
+  const [internalSubTab, setInternalSubTab] = useState<NarrativeSubTab>('expressions');
+  const subTab: NarrativeSubTab = activeMode ?? internalSubTab;
 
-  const [subTab, setSubTab] = useState<NarrativeSubTab>('expressions');
   const [busy, setBusy] = useState<boolean>(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -198,21 +202,65 @@ export const CommanderNarrativeSection: React.FC<CommanderNarrativeSectionProps>
     return tags;
   }, [commander?.name, linkedChar?.slug, frameStyle]);
 
-  const expressionTagSuggestions = useMemo(() => {
+  const expressionTagOptions = useMemo<TacticalComboboxOption[]>(() => {
     const set = new Set<string>(['neutral', 'alert', 'smirk', 'damaged', 'victory']);
     for (const ex of expressions) {
       if (ex.expressionTag) set.add(ex.expressionTag);
     }
-    return Array.from(set);
+    return Array.from(set).map((tag) => {
+      const hasSprite = expressions.some(
+        (e) => e.expressionTag.toLowerCase() === tag.toLowerCase()
+      );
+      return {
+        value: tag,
+        label: tag.toUpperCase(),
+        group: hasSprite ? 'ASSIGNED EXPRESSIONS' : 'STANDARD TAGS',
+        badge: hasSprite ? 'MAPPED' : undefined,
+        dotColor: hasSprite ? '#00ff88' : '#7b8799',
+      };
+    });
   }, [expressions]);
 
-  const barkFactionOptions = useMemo<TacticalSelectOption[]>(() => {
+  const portraitComboboxOptions = useMemo<TacticalComboboxOption[]>(() => {
+    const opts: TacticalComboboxOption[] = portraitAssets.map((p) => ({
+      value: p.filePath,
+      label: p.label || p.filePath.split('/').pop() || p.filePath,
+      group: 'PORTRAIT LIBRARY',
+      meta: p.filePath,
+      thumbnailPath: p.filePath,
+    }));
+    for (const p of media.portraits) {
+      if (!opts.some((o) => o.value === p)) {
+        opts.push({
+          value: p,
+          label: p.split('/').pop() || p,
+          group: 'STUDIO PORTRAITS',
+          meta: p,
+          thumbnailPath: p,
+        });
+      }
+    }
+    return opts;
+  }, [portraitAssets, media.portraits]);
+
+  const barkAudioComboboxOptions = useMemo<TacticalComboboxOption[]>(() => {
+    return media.audioFiles.map((file) => ({
+      value: file,
+      label: file.split('/').pop() || file,
+      group: 'VOICE CLIPS',
+      meta: file,
+      audioPath: file,
+      dotColor: '#00e5ff',
+    }));
+  }, [media.audioFiles]);
+
+  const barkFactionOptions = useMemo(() => {
     return [
-      { value: NO_FACTION_SENTINEL, label: 'None / Match Commander', dotColor: '#64748b' },
+      { value: NO_FACTION_SENTINEL, label: 'None / Match Commander', colorDot: '#7b8799' },
       ...nations.map((n) => ({
         value: String(n.nationId),
         label: n.name,
-        dotColor: n.accentColor || '#38bdf8',
+        colorDot: n.accentColor || '#00e5ff',
       })),
     ];
   }, [nations]);
@@ -245,7 +293,7 @@ export const CommanderNarrativeSection: React.FC<CommanderNarrativeSectionProps>
     void loadPortraitRegistry();
   }, [loadPortraitRegistry]);
 
-  // Reset editor drafts when switching selected commander (or when initial campaign snapshot finishes loading)
+  // Reset editor drafts when switching selected commander
   const lastHydratedKeyRef = useRef<string>('');
   useEffect(() => {
     const key = `${commander?.commanderId ?? 0}:${campaignSnapshot ? 'ready' : 'loading'}`;
@@ -467,60 +515,47 @@ export const CommanderNarrativeSection: React.FC<CommanderNarrativeSectionProps>
     }
   };
 
-  const inputCls =
-    'h-7 rounded-none px-2 bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] focus-visible:border-[var(--spa-cyan)] text-[var(--spa-text-primary)] font-mono text-[11px] tabular-nums';
-
   if (!commander) {
     return (
-      <div className="sm:col-span-4 pt-3 border-t border-white/[0.08]">
-        <div className="p-3 rounded-none bg-[var(--spa-surface-well)] border border-dashed border-white/15 text-[11px] font-mono text-slate-400">
-          Click <span className="text-amber-300 font-bold">Save Commander</span> first to configure
-          Expression Sprites, Sprite Framing, and Telemetry Trigger Barks for this commander.
-        </div>
+      <div className="p-4 rounded-none bg-[var(--spa-surface-well)] border-2 border-dashed border-[var(--spa-border-dim)] text-xs font-mono text-[var(--spa-text-secondary)]">
+        Click <span className="text-[var(--spa-amber-hot)] font-bold">COMMIT COMMANDER</span> first
+        to configure Expression Sprites, Sprite Framing, and Telemetry Trigger Barks for this
+        commander.
       </div>
     );
   }
 
   return (
-    <div className="sm:col-span-4 pt-3 border-t border-white/[0.08] flex flex-col gap-3">
-      {/* Internal 2-Tab Bar Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <Tabs value={subTab} onValueChange={(v) => setSubTab(v as NarrativeSubTab)}>
-          <TabsList className="h-8 rounded-none bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)] p-0.5 gap-0.5">
-            <TabsTrigger
-              value="expressions"
-              className="rounded-none px-3 font-display text-[11px] font-bold uppercase tracking-wider text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)] data-active:bg-[var(--spa-emerald)]/20 data-active:text-[var(--spa-emerald)] transition-colors duration-75 ease-linear cursor-pointer gap-1.5"
-            >
-              <span>Expressions &amp; Framing</span>
-              <Badge
-                variant="outline"
-                className="h-4 rounded-none px-1.5 py-0 text-[9px] font-mono bg-black/40 border-white/15 text-emerald-200 tabular-nums"
-              >
-                {expressions.length}
-              </Badge>
-            </TabsTrigger>
-            <TabsTrigger
-              value="barks"
-              className="rounded-none px-3 font-display text-[11px] font-bold uppercase tracking-wider text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)] data-active:bg-[var(--spa-amber)]/20 data-active:text-[var(--spa-amber)] transition-colors duration-75 ease-linear cursor-pointer gap-1.5"
-            >
-              <span>Telemetry Barks</span>
-              <Badge
-                variant="outline"
-                className="h-4 rounded-none px-1.5 py-0 text-[9px] font-mono bg-black/40 border-white/15 text-amber-200 tabular-nums"
-              >
-                {commanderBarks.length}
-              </Badge>
-            </TabsTrigger>
-          </TabsList>
-        </Tabs>
+    <div className="flex flex-col gap-3">
+      {/* Standalone Header (only shows switcher when not controlled by parent 5-tab bar) */}
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b-2 border-[var(--spa-border-dim)]">
+        {!activeMode ? (
+          <TacticalSegmentedControl
+            value={subTab}
+            onValueChange={(v) => setInternalSubTab(v as NarrativeSubTab)}
+            options={[
+              { value: 'expressions', label: `Expressions (${expressions.length})` },
+              { value: 'barks', label: `Telemetry Barks (${commanderBarks.length})` },
+            ]}
+            accent="emerald"
+            size="sm"
+            ariaLabel="Commander Narrative View"
+          />
+        ) : (
+          <span className="font-display text-xs font-bold uppercase tracking-[0.12em] text-[var(--spa-emerald)]">
+            {subTab === 'expressions'
+              ? `Expression Sprites & Framing (${expressions.length})`
+              : `Telemetry Trigger Bark Matrix (${commanderBarks.length})`}
+          </span>
+        )}
 
-        <div className="flex items-center gap-2 text-[10px] font-mono">
+        <div className="flex items-center gap-2 font-mono text-[10px]">
           {linkedChar ? (
-            <span className="text-slate-400">
-              Cast Link: <span className="text-cyan-300">{linkedChar.slug}</span>
+            <span className="text-[var(--spa-text-secondary)]">
+              CAST LINK: <span className="text-[var(--spa-cyan)] font-bold">{linkedChar.slug}</span>
             </span>
           ) : (
-            <span className="text-slate-500">
+            <span className="text-[var(--spa-text-muted)]">
               Cast profile auto-links on first expression save
             </span>
           )}
@@ -528,39 +563,34 @@ export const CommanderNarrativeSection: React.FC<CommanderNarrativeSectionProps>
       </div>
 
       {campaignLoading && !campaignSnapshot && (
-        <div className="p-3 rounded-none bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)] text-[11px] font-mono text-slate-400">
+        <div className="p-3 rounded-none bg-[var(--spa-surface-well)] border-2 border-[var(--spa-border-dim)] text-[11px] font-mono text-[var(--spa-text-secondary)]">
           Loading narrative expressions &amp; telemetry barks...
         </div>
       )}
 
-      {campaignError && (
-        <div className="p-2.5 rounded-none bg-rose-500/15 border border-rose-400/45 text-rose-200 text-[11px] font-mono">
-          {campaignError}
-        </div>
-      )}
-
-      {err && (
-        <div className="p-2.5 rounded-none bg-rose-500/15 border border-rose-400/45 text-rose-200 text-[11px] font-mono">
-          {err}
+      {(campaignError || err) && (
+        <div className="p-2.5 rounded-none bg-[var(--spa-danger-dim)] border-2 border-[var(--spa-danger)] text-[var(--spa-danger)] text-[11px] font-mono">
+          {err || campaignError}
         </div>
       )}
       {msg && (
-        <div className="p-2.5 rounded-none bg-emerald-500/15 border border-emerald-400/45 text-emerald-200 text-[11px] font-mono">
+        <div className="p-2.5 rounded-none bg-[var(--spa-emerald-dim)] border-2 border-[var(--spa-emerald)] text-[var(--spa-emerald)] text-[11px] font-mono">
           {msg}
         </div>
       )}
 
-      {/* TAB 1: EXPRESSION SPRITE UPLOADER + SPRITE FRAMING */}
+      {/* MODE 1: EXPRESSION SPRITE UPLOADER + SPRITE FRAMING */}
       {subTab === 'expressions' && (
-        <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-3.5">
           {expressions.length === 0 ? (
-            <div className="p-3 rounded-none bg-[#040814]/80 border border-dashed border-white/12 text-[11px] font-mono text-slate-400">
+            <div className="p-3 rounded-none bg-[var(--spa-surface-well)] border-2 border-dashed border-[var(--spa-border-dim)] text-[11px] font-mono text-[var(--spa-text-secondary)]">
               No expression sprites assigned yet. Click or drop an image onto either preview frame
-              below (or click <span className="text-cyan-300 font-bold">Portrait</span>) to assign
-              one to <span className="text-emerald-300 font-bold">{exprTag || 'neutral'}</span>.
+              below (or click <span className="text-[var(--spa-cyan)] font-bold">Portrait</span>) to
+              assign one to{' '}
+              <span className="text-[var(--spa-emerald)] font-bold">{exprTag || 'neutral'}</span>.
             </div>
           ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-5 gap-2.5">
               {expressions.map((ex) => {
                 const isEditing =
                   ex.expressionTag.toLowerCase().trim() === exprTag.toLowerCase().trim();
@@ -579,31 +609,31 @@ export const CommanderNarrativeSection: React.FC<CommanderNarrativeSectionProps>
                     key={ex.id}
                     onClick={() => loadExpressionIntoEditor(ex)}
                     className={cn(
-                      'rounded-none border p-2 flex flex-col gap-1.5 cursor-pointer transition-colors',
+                      'rounded-none border-2 p-2 flex flex-col gap-1.5 cursor-pointer spa-snap',
                       isEditing
-                        ? 'bg-[var(--spa-emerald)]/12 border-[var(--spa-emerald)]/75'
+                        ? 'bg-[var(--spa-emerald-dim)] border-[var(--spa-emerald)]'
                         : exprBrokenUrl
-                        ? 'bg-[var(--spa-surface-well)] border-[var(--spa-danger)]/55'
+                        ? 'bg-[var(--spa-surface-well)] border-[var(--spa-danger)]'
                         : 'bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] hover:border-[var(--spa-border-bright)]'
                     )}
                   >
-                    <div className="relative aspect-[5/6] rounded-none overflow-hidden bg-black/40 border border-white/5">
+                    <div className="relative aspect-[5/6] rounded-none overflow-hidden bg-[#06070a] border border-[var(--spa-border-dim)]">
                       {ex.spritePath && exprBrokenUrl ? (
-                        <div className="w-full h-full bg-rose-950/35 p-2 flex flex-col items-center justify-center text-center gap-1">
-                          <ImageOff className="size-4 text-rose-300 shrink-0" />
-                          <span className="font-mono text-[9px] font-bold uppercase text-rose-200">
-                            Load Failed
+                        <div className="w-full h-full bg-[var(--spa-danger-dim)] p-2 flex flex-col items-center justify-center text-center gap-1">
+                          <ImageOff className="size-4 text-[var(--spa-danger)] shrink-0" />
+                          <span className="font-mono text-[9px] font-bold uppercase text-[var(--spa-danger)]">
+                            LOAD FAILED
                           </span>
                           <span
                             title={exprBrokenUrl}
-                            className="w-full font-mono text-[8px] text-rose-200/80 truncate"
+                            className="w-full font-mono text-[8px] text-[var(--spa-text-secondary)] truncate"
                           >
                             {exprBrokenUrl}
                           </span>
-                          <Button
+                          <DeckButton
                             type="button"
-                            size="xs"
-                            variant="outline"
+                            size="sm"
+                            variant="danger"
                             onClick={(e) => {
                               e.stopPropagation();
                               setBrokenImgByKey((prev) => {
@@ -616,11 +646,10 @@ export const CommanderNarrativeSection: React.FC<CommanderNarrativeSectionProps>
                                 [exprKey]: (prev[exprKey] || 0) + 1,
                               }));
                             }}
-                            className="mt-0.5 h-5 px-1.5 bg-rose-500/20 hover:bg-rose-500/35 border-rose-400/50 text-rose-100 font-mono text-[9px] uppercase cursor-pointer"
                           >
                             <RefreshCw className="size-2.5" />
                             <span>Retry</span>
-                          </Button>
+                          </DeckButton>
                         </div>
                       ) : ex.spritePath ? (
                         <img
@@ -637,69 +666,42 @@ export const CommanderNarrativeSection: React.FC<CommanderNarrativeSectionProps>
                         />
                       ) : null}
                       {framed && (
-                        <Badge
-                          variant="outline"
-                          className="absolute top-1 left-1 h-4 px-1.5 py-0 bg-black/80 border-cyan-400/50 text-[8px] font-mono font-bold uppercase text-cyan-200"
-                        >
-                          Framed
-                        </Badge>
+                        <span className="absolute top-1 left-1 px-1.5 py-0.5 bg-[#06070a] border border-[var(--spa-cyan)] text-[8px] font-mono font-bold uppercase text-[var(--spa-cyan)]">
+                          FRAMED
+                        </span>
                       )}
                     </div>
 
                     <div className="flex items-center justify-between gap-1">
-                      <span className="font-mono text-[11px] font-bold text-cyan-200 uppercase truncate">
+                      <span className="font-mono text-[11px] font-bold text-[var(--spa-cyan)] uppercase truncate">
                         {ex.expressionTag}
                       </span>
-                      <div className="flex items-center gap-0.5 shrink-0">
-                        <Tooltip>
-                          <TooltipTrigger
-                            render={
-                              <Button
-                                type="button"
-                                size="icon-xs"
-                                variant="ghost"
-                                disabled={busy}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  loadExpressionIntoEditor(ex);
-                                  setSwapTargetExpr(ex);
-                                  setPortraitPickerOpen(true);
-                                }}
-                                aria-label={`Swap image for ${ex.expressionTag}`}
-                                className="size-5 text-cyan-300 hover:text-cyan-100 hover:bg-cyan-500/20 cursor-pointer"
-                              />
-                            }
-                          >
-                            <ImageIcon className="size-3" />
-                          </TooltipTrigger>
-                          <TooltipContent side="top" className="font-mono text-[10px]">
-                            Swap Portrait Image
-                          </TooltipContent>
-                        </Tooltip>
-
-                        <Tooltip>
-                          <TooltipTrigger
-                            render={
-                              <Button
-                                type="button"
-                                size="icon-xs"
-                                variant="ghost"
-                                disabled={busy}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  void handleDeleteExpression(ex);
-                                }}
-                                aria-label={`Delete expression ${ex.expressionTag}`}
-                                className="size-5 text-rose-300 hover:text-rose-200 hover:bg-rose-500/20 cursor-pointer"
-                              />
-                            }
-                          >
-                            <Trash2 className="size-3" />
-                          </TooltipTrigger>
-                          <TooltipContent side="top" className="font-mono text-[10px]">
-                            Delete Expression
-                          </TooltipContent>
-                        </Tooltip>
+                      <div
+                        className="flex items-center gap-1 shrink-0"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <DeckIconButton
+                          type="button"
+                          size="sm"
+                          variant="secondary"
+                          disabled={busy}
+                          ariaLabel={`Swap image for ${ex.expressionTag}`}
+                          title="Swap Portrait Image"
+                          onClick={() => {
+                            loadExpressionIntoEditor(ex);
+                            setSwapTargetExpr(ex);
+                            setPortraitPickerOpen(true);
+                          }}
+                        >
+                          <ImageIcon className="size-3" />
+                        </DeckIconButton>
+                        <InlineConfirmArm
+                          iconOnly
+                          disabled={busy}
+                          confirmPrompt="DEL?"
+                          ariaLabel={`Delete expression ${ex.expressionTag}`}
+                          onConfirm={() => void handleDeleteExpression(ex)}
+                        />
                       </div>
                     </div>
                   </div>
@@ -708,106 +710,101 @@ export const CommanderNarrativeSection: React.FC<CommanderNarrativeSectionProps>
             </div>
           )}
 
-          {/* Expression Tag + Path Controls */}
-          <div className="pt-2 border-t border-[var(--spa-border-dim)] grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
-            <div className="sm:col-span-3 flex flex-col gap-1">
-              <Label className="text-[9px] font-mono uppercase text-slate-400">
-                Expression Tag
-              </Label>
-              <Input
-                list={exprListId}
+          {/* Expression Tag + Path Controls (Zero <datalist> — TacticalCombobox) */}
+          <div className="pt-2 border-t-2 border-[var(--spa-border-dim)] grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+            <TacticalField label="Expression Tag" className="sm:col-span-3">
+              <TacticalCombobox
                 value={exprTag}
-                onChange={(e) => setExprTag(e.target.value)}
+                onChange={(val) => setExprTag(val)}
+                options={expressionTagOptions}
+                creatable
+                createLabelPrefix="TAG"
+                allowClear={false}
+                size="sm"
                 placeholder="neutral / alert / smirk"
-                className={inputCls}
+                searchPlaceholder="Filter or create tag..."
+                ariaLabel="Expression Tag"
               />
-            </div>
-            <div className="sm:col-span-5 flex flex-col gap-1">
-              <Label className="text-[9px] font-mono uppercase text-slate-400">Sprite Path</Label>
-              <Input
-                list={portraitDatalistId}
+            </TacticalField>
+
+            <TacticalField label="Sprite Path" className="sm:col-span-5">
+              <TacticalCombobox
                 value={exprPath}
-                onChange={(e) => setExprPath(e.target.value)}
+                onChange={(val) => setExprPath(val)}
+                options={portraitComboboxOptions}
+                creatable
+                createLabelPrefix="PATH"
+                size="sm"
                 placeholder="/assets/narrative/portraits/..."
-                className={inputCls}
+                searchPlaceholder="Search portrait assets or type path..."
+                ariaLabel="Expression Sprite Path"
               />
-              <datalist id={portraitDatalistId}>
-                {portraitAssets.map((p) => (
-                  <option key={p.id} value={p.filePath}>
-                    {p.label}
-                  </option>
-                ))}
-              </datalist>
+            </TacticalField>
+
+            <div className="sm:col-span-2">
+              <DeckButton
+                type="button"
+                size="sm"
+                variant="secondary"
+                className="w-full"
+                onClick={() => {
+                  setSwapTargetExpr(null);
+                  setPortraitPickerOpen(true);
+                }}
+              >
+                <ImageIcon className="size-3" />
+                <span>Library</span>
+              </DeckButton>
             </div>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() => {
-                setSwapTargetExpr(null);
-                setPortraitPickerOpen(true);
-              }}
-              className="sm:col-span-2 h-7 rounded-none bg-cyan-500/20 hover:bg-cyan-500/30 border-cyan-400/50 text-cyan-200 font-display text-[10px] font-bold uppercase cursor-pointer"
-            >
-              <ImageIcon className="size-3" />
-              <span>Portrait</span>
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              disabled={busy || !exprTag.trim() || !exprPath.trim()}
-              onClick={handleSaveExpression}
-              className="sm:col-span-2 h-7 rounded-none bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-display text-[11px] font-bold uppercase cursor-pointer"
-            >
-              <Save className="size-3" />
-              <span>Save Expr</span>
-            </Button>
+
+            <div className="sm:col-span-2">
+              <DeckButton
+                type="button"
+                size="sm"
+                variant="emerald"
+                className="w-full"
+                disabled={busy || !exprTag.trim() || !exprPath.trim()}
+                onClick={() => void handleSaveExpression()}
+              >
+                <Save className="size-3" />
+                <span>Save Expr</span>
+              </DeckButton>
+            </div>
           </div>
 
           {/* Interactive Per-Sprite Framing Editor (Comms-HUD Crop + Full-Stage Default) */}
-          <div className="rounded-none border border-[var(--spa-cyan)]/35 bg-[var(--spa-surface-well)] p-3 flex flex-col gap-3">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--spa-border-dim)] pb-2">
+          <div className="rounded-none border-2 border-[var(--spa-cyan)]/45 bg-[var(--spa-surface-well)] p-3.5 flex flex-col gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-[var(--spa-border-dim)] pb-2">
               <div>
-                <div className="font-display text-xs font-bold uppercase tracking-wider text-cyan-200">
+                <div className="font-display text-xs font-bold uppercase tracking-[0.1em] text-[var(--spa-cyan)]">
                   Sprite Framing · &quot;{exprTag || 'neutral'}&quot;
                 </div>
-                <div className="text-[10px] font-mono text-slate-400">
-                  Click or drop an image directly onto either frame to upload/replace the sprite for
-                  &quot;{exprTag || 'neutral'}&quot;.
+                <div className="text-[10px] font-mono text-[var(--spa-text-secondary)]">
+                  Click or drop an image onto either frame to upload/replace the sprite for &quot;
+                  {exprTag || 'neutral'}&quot;.
                 </div>
               </div>
-              <Tabs
+              <TacticalSegmentedControl
                 value={framingTab}
-                onValueChange={(v) => setFramingTab(v as 'comms' | 'stage')}
-              >
-                <TabsList className="h-7 rounded-none bg-[var(--spa-surface-bulkhead)] border border-[var(--spa-border-dim)] p-0.5 gap-0.5">
-                  <TabsTrigger
-                    value="comms"
-                    className="rounded-none px-2.5 font-mono text-[10px] uppercase text-slate-300 data-active:bg-emerald-400 data-active:text-slate-950 font-bold cursor-pointer"
-                  >
-                    Comms-HUD Crop
-                  </TabsTrigger>
-                  <TabsTrigger
-                    value="stage"
-                    className="rounded-none px-2.5 font-mono text-[10px] uppercase text-slate-300 data-active:bg-cyan-400 data-active:text-slate-950 font-bold cursor-pointer"
-                  >
-                    Full-Stage Default
-                  </TabsTrigger>
-                </TabsList>
-              </Tabs>
+                onValueChange={(v) => setFramingTab(v)}
+                options={FRAMING_VIEWPORT_OPTIONS}
+                accent={framingTab === 'comms' ? 'emerald' : 'cyan'}
+                size="sm"
+                ariaLabel="Sprite Framing Viewport"
+              />
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-3.5 items-center">
               {/* Live Side-by-Side Interactive Upload/Framing Previews */}
               <div className="md:col-span-5 flex flex-col gap-2">
-                <div className="flex items-end justify-center gap-3 p-2.5 rounded-none bg-black/45 border border-white/10">
+                <div className="flex items-end justify-center gap-3 p-3 rounded-none bg-[#06070a] border-2 border-[var(--spa-border-dim)]">
                   {/* Comms-HUD Corner Window Mockup */}
                   <div
                     className={cn(
-                      'flex flex-col items-center gap-1 p-1.5 rounded-none border transition-colors',
+                      'flex flex-col items-center gap-1 p-1.5 rounded-none border-2 spa-snap',
                       framingTab === 'comms'
-                        ? 'border-emerald-400/80 bg-emerald-500/10'
-                        : 'border-white/10 bg-white/[0.02] hover:border-white/25'
+                        ? 'border-[var(--spa-emerald)] bg-[var(--spa-emerald-dim)]'
+                        : 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] hover:border-[var(--spa-border-bright)]'
                     )}
                   >
                     <PortraitUploadFrame
@@ -839,19 +836,19 @@ export const CommanderNarrativeSection: React.FC<CommanderNarrativeSectionProps>
                     <button
                       type="button"
                       onClick={() => setFramingTab('comms')}
-                      className="text-[9px] font-mono uppercase text-emerald-200 hover:text-emerald-100 cursor-pointer"
+                      className="text-[9px] font-mono font-bold uppercase text-[var(--spa-emerald)] cursor-pointer"
                     >
-                      Comms-HUD
+                      COMMS-HUD
                     </button>
                   </div>
 
                   {/* Full-Stage Cutscene Frame Mockup */}
                   <div
                     className={cn(
-                      'flex flex-col items-center gap-1 p-1.5 rounded-none border transition-colors',
+                      'flex flex-col items-center gap-1 p-1.5 rounded-none border-2 spa-snap',
                       framingTab === 'stage'
-                        ? 'border-cyan-400/80 bg-cyan-500/10'
-                        : 'border-white/10 bg-white/[0.02] hover:border-white/25'
+                        ? 'border-[var(--spa-cyan)] bg-[var(--spa-cyan-dim)]'
+                        : 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] hover:border-[var(--spa-border-bright)]'
                     )}
                   >
                     <PortraitUploadFrame
@@ -883,154 +880,114 @@ export const CommanderNarrativeSection: React.FC<CommanderNarrativeSectionProps>
                     <button
                       type="button"
                       onClick={() => setFramingTab('stage')}
-                      className="text-[9px] font-mono uppercase text-cyan-200 hover:text-cyan-100 cursor-pointer"
+                      className="text-[9px] font-mono font-bold uppercase text-[var(--spa-cyan)] cursor-pointer"
                     >
-                      Full-Stage
+                      FULL-STAGE
                     </button>
                   </div>
                 </div>
               </div>
 
-              {/* Sliders + Presets */}
-              <div className="md:col-span-7 flex flex-col gap-3">
-                <div className="flex flex-col gap-1.5">
-                  <div className="flex justify-between text-[10px] font-mono text-slate-300">
-                    <span>Scale (Zoom)</span>
-                    <span className="text-cyan-300 tabular-nums">
-                      {activeFraming.scale.toFixed(2)}x
-                    </span>
-                  </div>
-                  <Slider
-                    min={50}
-                    max={300}
-                    step={5}
-                    value={[Math.round(activeFraming.scale * 100)]}
-                    onValueChange={(val) => {
-                      const n = Array.isArray(val) ? val[0] : val;
-                      setActiveFraming({ scale: n / 100 });
-                    }}
+              {/* Broadcast Deck Sliders + Presets */}
+              <div className="md:col-span-7 flex flex-col gap-2.5">
+                <TacticalSliderField
+                  label="Scale (Zoom)"
+                  min={50}
+                  max={300}
+                  step={5}
+                  integer
+                  unit="%"
+                  accent={framingTab === 'comms' ? 'emerald' : 'cyan'}
+                  value={Math.round(activeFraming.scale * 100)}
+                  onChange={(pct) => setActiveFraming({ scale: pct / 100 })}
+                />
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <TacticalSliderField
+                    label="X Offset"
+                    min={-100}
+                    max={100}
+                    step={1}
+                    integer
+                    unit="%"
+                    accent={framingTab === 'comms' ? 'emerald' : 'cyan'}
+                    value={Math.round(activeFraming.offsetX)}
+                    onChange={(v) => setActiveFraming({ offsetX: v })}
+                  />
+
+                  <TacticalSliderField
+                    label="Y Offset"
+                    min={-100}
+                    max={100}
+                    step={1}
+                    integer
+                    unit="%"
+                    accent={framingTab === 'comms' ? 'emerald' : 'cyan'}
+                    value={Math.round(activeFraming.offsetY)}
+                    onChange={(v) => setActiveFraming({ offsetY: v })}
                   />
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="flex flex-col gap-1.5">
-                    <div className="flex justify-between text-[10px] font-mono text-slate-300">
-                      <span>X Offset</span>
-                      <span className="text-cyan-300 tabular-nums">
-                        {Math.round(activeFraming.offsetX)}%
-                      </span>
-                    </div>
-                    <Slider
-                      min={-100}
-                      max={100}
-                      step={1}
-                      value={[Math.round(activeFraming.offsetX)]}
-                      onValueChange={(val) => {
-                        const n = Array.isArray(val) ? val[0] : val;
-                        setActiveFraming({ offsetX: n });
-                      }}
-                    />
-                  </div>
-
-                  <div className="flex flex-col gap-1.5">
-                    <div className="flex justify-between text-[10px] font-mono text-slate-300">
-                      <span>Y Offset</span>
-                      <span className="text-cyan-300 tabular-nums">
-                        {Math.round(activeFraming.offsetY)}%
-                      </span>
-                    </div>
-                    <Slider
-                      min={-100}
-                      max={100}
-                      step={1}
-                      value={[Math.round(activeFraming.offsetY)]}
-                      onValueChange={(val) => {
-                        const n = Array.isArray(val) ? val[0] : val;
-                        setActiveFraming({ offsetY: n });
-                      }}
-                    />
-                  </div>
-                </div>
-
                 <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                  <Button
+                  <DeckButton
                     type="button"
-                    size="xs"
-                    variant="outline"
+                    size="sm"
+                    variant={activeFraming.flipX ? 'amber' : 'secondary'}
                     onClick={() => setActiveFraming({ flipX: !activeFraming.flipX })}
-                    className={cn(
-                      'font-mono text-[10px] font-bold uppercase cursor-pointer',
-                      activeFraming.flipX
-                        ? 'bg-amber-400/20 border-amber-400/65 text-amber-200 hover:bg-amber-400/30'
-                        : 'bg-white/5 border-white/15 text-slate-300 hover:bg-white/10'
-                    )}
                   >
                     <FlipHorizontal2 className="size-3" />
-                    <span>Flip {activeFraming.flipX ? 'ON' : 'OFF'}</span>
-                  </Button>
+                    <span>Flip X: {activeFraming.flipX ? 'ON' : 'OFF'}</span>
+                  </DeckButton>
 
                   {framingTab === 'comms' ? (
                     <>
-                      <Button
+                      <DeckButton
                         type="button"
-                        size="xs"
-                        variant="outline"
-                        onClick={() =>
-                          setActiveFraming({ scale: 1.9, offsetX: 0, offsetY: 34 })
-                        }
-                        className="bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-400/40 text-emerald-200 font-mono text-[10px] cursor-pointer"
+                        size="sm"
+                        variant="emerald"
+                        onClick={() => setActiveFraming({ scale: 1.9, offsetX: 0, offsetY: 34 })}
                       >
-                        Full-Body → Headshot
-                      </Button>
-                      <Button
+                        Headshot
+                      </DeckButton>
+                      <DeckButton
                         type="button"
-                        size="xs"
-                        variant="outline"
-                        onClick={() =>
-                          setActiveFraming({ scale: 1.35, offsetX: 0, offsetY: 16 })
-                        }
-                        className="bg-white/5 hover:bg-white/10 border-white/15 text-slate-200 font-mono text-[10px] cursor-pointer"
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => setActiveFraming({ scale: 1.35, offsetX: 0, offsetY: 16 })}
                       >
                         Chest Bust
-                      </Button>
+                      </DeckButton>
                     </>
                   ) : (
                     <>
-                      <Button
+                      <DeckButton
                         type="button"
-                        size="xs"
-                        variant="outline"
-                        onClick={() =>
-                          setActiveFraming({ scale: 1.15, offsetX: 0, offsetY: 8 })
-                        }
-                        className="bg-cyan-500/15 hover:bg-cyan-500/25 border-cyan-400/40 text-cyan-200 font-mono text-[10px] cursor-pointer"
+                        size="sm"
+                        variant="primary"
+                        onClick={() => setActiveFraming({ scale: 1.15, offsetX: 0, offsetY: 8 })}
                       >
                         3/4 Standing
-                      </Button>
-                      <Button
+                      </DeckButton>
+                      <DeckButton
                         type="button"
-                        size="xs"
-                        variant="outline"
-                        onClick={() =>
-                          setActiveFraming({ scale: 1.45, offsetX: 0, offsetY: 22 })
-                        }
-                        className="bg-white/5 hover:bg-white/10 border-white/15 text-slate-200 font-mono text-[10px] cursor-pointer"
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => setActiveFraming({ scale: 1.45, offsetX: 0, offsetY: 22 })}
                       >
-                        Dramatic Close-Up
-                      </Button>
+                        Close-Up
+                      </DeckButton>
                     </>
                   )}
 
-                  <Button
+                  <DeckButton
                     type="button"
-                    size="xs"
-                    variant="outline"
+                    size="sm"
+                    variant="ghost"
                     onClick={() => setActiveFraming(defaultSpriteFraming(false))}
-                    className="bg-white/5 hover:bg-white/10 border-white/15 text-slate-400 font-mono text-[10px] cursor-pointer"
                   >
                     <RotateCcw className="size-3" />
                     <span>Reset</span>
-                  </Button>
+                  </DeckButton>
                 </div>
               </div>
             </div>
@@ -1038,7 +995,7 @@ export const CommanderNarrativeSection: React.FC<CommanderNarrativeSectionProps>
         </div>
       )}
 
-      {/* TAB 2: TELEMETRY TRIGGER BARK MATRIX (SCOPED TO SELECTED COMMANDER) */}
+      {/* MODE 2: TELEMETRY TRIGGER BARK MATRIX (SCOPED TO SELECTED COMMANDER) */}
       {subTab === 'barks' && (
         <div className="flex flex-col gap-3">
           {/* Semantic Trigger Matrix Selector Strip */}
@@ -1054,104 +1011,102 @@ export const CommanderNarrativeSection: React.FC<CommanderNarrativeSectionProps>
                     setEditingBark(null);
                   }}
                   className={cn(
-                    'p-2.5 rounded-none border text-left transition-colors duration-75 ease-linear cursor-pointer',
+                    'p-2.5 rounded-none border-2 text-left spa-snap cursor-pointer',
                     active
-                      ? 'bg-[var(--spa-amber)]/14 border-[var(--spa-amber)]/75 shadow-[0_0_16px_rgba(245,158,11,0.12)]'
-                      : 'bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] hover:border-[var(--spa-border-bright)] hover:bg-[var(--spa-surface-smoked-hover)]'
+                      ? 'bg-[var(--spa-amber-dim)] border-[var(--spa-amber)]'
+                      : 'bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] hover:border-[var(--spa-border-bright)]'
                   )}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-display text-[11px] font-bold uppercase tracking-wider text-white">
+                    <span className="font-display text-[11px] font-bold uppercase tracking-wider text-[var(--spa-text-primary)]">
                       {t.label}
                     </span>
-                    <Badge
-                      variant="outline"
-                      className="h-4 px-1.5 py-0 text-[9px] font-mono bg-black/40 border-white/12 text-cyan-300 tabular-nums"
+                    <span
+                      className={cn(
+                        'px-1.5 py-0.5 text-[9px] font-mono font-bold uppercase spa-tabular',
+                        active
+                          ? 'bg-[var(--spa-amber)] text-[#06070a]'
+                          : 'bg-[var(--spa-bg-deck)] border border-[var(--spa-border-dim)] text-[var(--spa-cyan)]'
+                      )}
                     >
-                      {countByTrigger[t.key] || 0} barks
-                    </Badge>
+                      {countByTrigger[t.key] || 0} BARKS
+                    </span>
                   </div>
-                  <div className="text-[9px] font-mono text-amber-300/80 mt-0.5">{t.key}</div>
-                  <p className="text-[10px] text-slate-400 mt-1 leading-snug">{t.description}</p>
+                  <div className="text-[9px] font-mono text-[var(--spa-amber-hot)] mt-0.5">
+                    {t.key}
+                  </div>
+                  <p className="text-[10px] text-[var(--spa-text-secondary)] mt-1 leading-snug">
+                    {t.description}
+                  </p>
                 </button>
               );
             })}
           </div>
 
           {/* Bark Pool Header + List */}
-          <div className="rounded-none bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)] p-3 flex flex-col gap-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--spa-border-dim)] pb-2">
+          <div className="rounded-none bg-[var(--spa-surface-well)] border-2 border-[var(--spa-border-dim)] p-3.5 flex flex-col gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-[var(--spa-border-dim)] pb-2">
               <div className="flex items-center gap-2">
-                <span className="font-display text-xs font-bold uppercase tracking-wider text-cyan-300">
+                <span className="font-display text-xs font-bold uppercase tracking-[0.1em] text-[var(--spa-cyan)]">
                   Bark Pool: {selectedTrigger}
                 </span>
-                <Badge
-                  variant="outline"
-                  className="h-4 px-1.5 py-0 text-[9px] font-mono bg-amber-500/15 border-amber-400/40 text-amber-200 uppercase"
-                >
+                <span className="px-2 py-0.5 rounded-none border border-[var(--spa-amber)] bg-[var(--spa-amber-dim)] font-mono text-[9px] font-bold uppercase text-[var(--spa-amber-hot)]">
                   {commander.rankAbbr ? `${commander.rankAbbr}. ` : ''}
                   {commander.name}
-                </Badge>
+                </span>
               </div>
-              <Button
-                type="button"
-                size="xs"
-                onClick={openNewBark}
-                className="h-7 rounded-none px-2.5 bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-display text-[11px] font-extrabold uppercase tracking-wider cursor-pointer"
-              >
+              <DeckButton type="button" size="sm" variant="emerald" onClick={openNewBark}>
                 <Plus className="size-3" />
                 <span>Add Bark</span>
-              </Button>
+              </DeckButton>
             </div>
 
-            {/* Inline Bark Editor */}
+            {/* Inline Bark Editor (All h-7 aligned controls) */}
             {editingBark && (
-              <div className="p-3 rounded-none bg-[var(--spa-surface-smoked-hover)] border-2 border-[var(--spa-cyan)]/55 flex flex-col gap-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-display text-[11px] font-bold uppercase tracking-wider text-cyan-300">
+              <div className="p-3.5 rounded-none bg-[var(--spa-surface-bulkhead)] border-2 border-[var(--spa-cyan)] flex flex-col gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-[var(--spa-border-dim)] pb-2">
+                  <span className="font-display text-xs font-bold uppercase tracking-[0.1em] text-[var(--spa-cyan)]">
                     {editingBark.id > 0
                       ? `Editing Bark #${editingBark.id}`
                       : 'Create New Telemetry Bark'}
                   </span>
                   <div className="flex items-center gap-1.5">
-                    <Button
+                    <DeckButton
                       type="button"
-                      size="xs"
-                      variant="outline"
+                      size="sm"
+                      variant="emerald"
                       onClick={() => triggerLiveHudTest(editingBark)}
-                      className="rounded-none bg-emerald-500/20 hover:bg-emerald-500/30 border-emerald-400/50 text-emerald-200 font-mono text-[10px] font-bold uppercase cursor-pointer"
                     >
                       <Radio className="size-3" />
                       <span>Test Comms-HUD</span>
-                    </Button>
-                    <Button
+                    </DeckButton>
+                    <DeckButton
                       type="button"
-                      size="xs"
+                      size="sm"
+                      variant="amber"
                       disabled={busy || !editingBark.lineText.trim()}
-                      onClick={handleSaveBark}
-                      className="rounded-none px-2.5 bg-amber-400 hover:bg-amber-300 text-slate-950 font-display text-[11px] font-extrabold uppercase cursor-pointer"
+                      onClick={() => void handleSaveBark()}
                     >
                       <Save className="size-3" />
                       <span>Save Bark</span>
-                    </Button>
-                    <Button
+                    </DeckButton>
+                    <DeckButton
                       type="button"
-                      size="xs"
-                      variant="outline"
+                      size="sm"
+                      variant="ghost"
                       onClick={() => setEditingBark(null)}
-                      className="rounded-none bg-white/10 border-white/15 font-mono text-[10px] text-slate-300 cursor-pointer"
                     >
                       Cancel
-                    </Button>
+                    </DeckButton>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
-                  <div className="sm:col-span-2 flex flex-col gap-1">
-                    <Label className="text-[9px] font-mono uppercase text-slate-400">
-                      Faction Override
-                    </Label>
-                    <TacticalSelect accent="amber"
+                {/* Row 1: Aligned h-7 controls */}
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                  <TacticalField label="Faction Override" className="sm:col-span-5">
+                    <TacticalSelect
+                      size="sm"
+                      accent="amber"
                       value={
                         editingBark.factionId ? String(editingBark.factionId) : NO_FACTION_SENTINEL
                       }
@@ -1163,133 +1118,96 @@ export const CommanderNarrativeSection: React.FC<CommanderNarrativeSectionProps>
                         })
                       }
                       ariaLabel="Bark Faction Override"
-                      triggerClassName="border-amber-400/35"
                     />
-                  </div>
+                  </TacticalField>
 
-                  <div className="flex flex-col gap-1">
-                    <Label className="text-[9px] font-mono uppercase text-slate-400">
-                      Expression
-                    </Label>
-                    <Input
-                      list={exprListId}
+                  <TacticalField label="Expression" className="sm:col-span-4">
+                    <TacticalCombobox
                       value={editingBark.expressionTag}
-                      onChange={(e) =>
-                        setEditingBark({ ...editingBark, expressionTag: e.target.value })
-                      }
-                      className={inputCls}
+                      onChange={(val) => setEditingBark({ ...editingBark, expressionTag: val })}
+                      options={expressionTagOptions}
+                      creatable
+                      createLabelPrefix="TAG"
+                      allowClear={false}
+                      size="sm"
+                      placeholder="alert"
+                      ariaLabel="Bark Expression Tag"
                     />
-                  </div>
+                  </TacticalField>
 
-                  <div className="flex flex-col gap-1">
-                    <Label className="text-[9px] font-mono uppercase text-slate-400">Priority</Label>
-                    <Input
-                      type="number"
+                  <TacticalField label="Priority" className="sm:col-span-3">
+                    <TacticalNumberInput
+                      min={0}
+                      max={999}
+                      step={5}
+                      integer
+                      unit="pri"
+                      scrubbable
                       value={editingBark.priority}
-                      onChange={(e) =>
-                        setEditingBark({ ...editingBark, priority: Number(e.target.value) || 0 })
-                      }
-                      className={inputCls}
+                      onCommit={(v) => setEditingBark({ ...editingBark, priority: v })}
                     />
-                  </div>
+                  </TacticalField>
                 </div>
 
-                <Textarea
-                  rows={2}
-                  value={editingBark.lineText}
-                  onChange={(e) => setEditingBark({ ...editingBark, lineText: e.target.value })}
-                  placeholder="Mid-battle radio line..."
-                  className="min-h-0 rounded-none p-2 bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] focus-visible:border-[var(--spa-cyan)] text-xs text-[var(--spa-text-primary)]"
-                />
+                <TacticalField label="Dialogue Radio Line">
+                  <Textarea
+                    rows={2}
+                    value={editingBark.lineText}
+                    onChange={(e) => setEditingBark({ ...editingBark, lineText: e.target.value })}
+                    placeholder="Mid-battle radio line..."
+                    className="spa-input-deck min-h-[54px] w-full p-2 font-mono text-xs resize-y"
+                  />
+                </TacticalField>
 
-                <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 items-end">
-                  <div className="sm:col-span-2 flex flex-col gap-1">
-                    <Label className="text-[9px] font-mono uppercase text-slate-400">
-                      Voice Audio (.ogg / .opus / .wav / .mp3)
-                    </Label>
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+                  <TacticalField
+                    label="Voice Audio (.ogg / .opus / .wav / .mp3)"
+                    className="sm:col-span-6"
+                  >
                     <div className="flex items-center gap-1.5">
-                      <Input
-                        list={barkAudioDatalistId}
-                        value={editingBark.audioPath}
-                        onChange={(e) =>
-                          setEditingBark({ ...editingBark, audioPath: e.target.value })
-                        }
-                        placeholder="/assets/narrative/voice/bark.ogg"
-                        className={cn(inputCls, 'flex-1 min-w-0')}
-                      />
-                      {editingBark.audioPath && (
-                        <Tooltip>
-                          <TooltipTrigger
-                            render={
-                              <Button
-                                type="button"
-                                size="icon-xs"
-                                variant="outline"
-                                onClick={() =>
-                                  narrativeAudio.playVoiceLine({
-                                    audioPath: editingBark.audioPath,
-                                    dialogueText: editingBark.lineText,
-                                    radioFilter: true,
-                                  })
-                                }
-                                aria-label="Audition bark clip"
-                                className="h-7 w-7 rounded-none bg-emerald-500/20 hover:bg-emerald-500/30 border-emerald-400/45 text-emerald-200 cursor-pointer shrink-0"
-                              />
-                            }
-                          >
-                            <Play className="size-3" />
-                          </TooltipTrigger>
-                          <TooltipContent side="top" className="font-mono text-[10px]">
-                            Audition Bark Clip
-                          </TooltipContent>
-                        </Tooltip>
-                      )}
-                      <Button
+                      <div className="flex-1 min-w-0">
+                        <TacticalCombobox
+                          value={editingBark.audioPath}
+                          onChange={(val) => setEditingBark({ ...editingBark, audioPath: val })}
+                          options={barkAudioComboboxOptions}
+                          creatable
+                          createLabelPrefix="CLIP"
+                          size="sm"
+                          placeholder="/assets/narrative/voice/bark.ogg"
+                          searchPlaceholder="Search voice clips..."
+                          ariaLabel="Bark Voice Audio"
+                        />
+                      </div>
+                      <DeckButton
                         type="button"
-                        size="xs"
-                        variant="outline"
+                        size="sm"
+                        variant="magenta"
                         onClick={() => setBarkAudioPickerOpen(true)}
-                        className="h-7 rounded-none px-2 bg-purple-500/20 hover:bg-purple-500/30 border-purple-400/50 text-purple-200 font-mono text-[10px] font-bold uppercase cursor-pointer shrink-0"
                       >
                         <Volume2 className="size-3" />
-                        <span>Audio</span>
-                      </Button>
+                        <span>Library</span>
+                      </DeckButton>
                     </div>
-                    <datalist id={barkAudioDatalistId}>
-                      {media.audioFiles.map((f) => (
-                        <option key={f} value={f} />
-                      ))}
-                    </datalist>
-                  </div>
+                  </TacticalField>
 
-                  <div className="flex flex-col gap-1">
-                    <Label className="text-[9px] font-mono uppercase text-slate-400">
-                      Cooldown (sec)
-                    </Label>
-                    <Input
-                      type="number"
+                  <TacticalField label="Cooldown" className="sm:col-span-3">
+                    <TacticalNumberInput
                       min={0}
+                      max={600}
+                      step={5}
+                      integer
+                      unit="s"
+                      scrubbable
                       value={editingBark.cooldownSec}
-                      onChange={(e) =>
-                        setEditingBark({
-                          ...editingBark,
-                          cooldownSec: Math.max(0, Number(e.target.value) || 0),
-                        })
-                      }
-                      className={inputCls}
+                      onCommit={(v) => setEditingBark({ ...editingBark, cooldownSec: v })}
                     />
-                  </div>
+                  </TacticalField>
 
-                  <div className="flex items-center justify-between gap-2 h-7 px-2.5 rounded-none bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)]">
-                    <Label
-                      htmlFor={oncePerMatchId}
-                      className="text-[10px] font-mono text-slate-200 cursor-pointer"
-                    >
-                      Once / Match
-                    </Label>
-                    <Switch
-                      id={oncePerMatchId}
+                  <div className="sm:col-span-3">
+                    <TacticalSwitchRow
+                      label="Once / Match"
                       size="sm"
+                      accent="magenta"
                       checked={editingBark.oncePerMatch}
                       onCheckedChange={(checked) =>
                         setEditingBark({ ...editingBark, oncePerMatch: checked })
@@ -1297,6 +1215,14 @@ export const CommanderNarrativeSection: React.FC<CommanderNarrativeSectionProps>
                     />
                   </div>
                 </div>
+
+                {editingBark.audioPath && (
+                  <TacticalAudioStrip
+                    src={editingBark.audioPath}
+                    label="BARK VOICE AUDITION"
+                    defaultRadioFilter
+                  />
+                )}
               </div>
             )}
 
@@ -1305,97 +1231,72 @@ export const CommanderNarrativeSection: React.FC<CommanderNarrativeSectionProps>
               {filteredBarks.map((bk) => (
                 <div
                   key={bk.id}
-                  className="p-2.5 rounded-none bg-[var(--spa-surface-bulkhead)] border border-[var(--spa-border-dim)] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                  className="p-2.5 rounded-none bg-[var(--spa-surface-bulkhead)] border-2 border-[var(--spa-border-dim)] flex flex-col gap-2"
                 >
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono">
-                      <Badge
-                        variant="outline"
-                        className="h-4 px-1.5 py-0 text-[9px] font-mono bg-white/[0.04] border-white/12 text-cyan-300 uppercase"
-                      >
-                        {bk.expressionTag}
-                      </Badge>
-                      <span className="text-slate-400 tabular-nums">PRI {bk.priority}</span>
-                      <span className="text-slate-600">·</span>
-                      <span className="text-slate-400 tabular-nums">CD {bk.cooldownSec}s</span>
-                      {bk.oncePerMatch && (
-                        <Badge
-                          variant="outline"
-                          className="h-4 px-1.5 py-0 text-[9px] font-mono bg-purple-500/15 border-purple-400/35 text-purple-200"
-                        >
-                          ONCE
-                        </Badge>
-                      )}
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono">
+                        <span className="px-1.5 py-0.5 bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)] text-[var(--spa-cyan)] font-bold uppercase">
+                          {bk.expressionTag}
+                        </span>
+                        <span className="text-[var(--spa-text-secondary)] spa-tabular">
+                          PRI {bk.priority}
+                        </span>
+                        <span className="text-[var(--spa-text-muted)]">·</span>
+                        <span className="text-[var(--spa-text-secondary)] spa-tabular">
+                          CD {bk.cooldownSec}s
+                        </span>
+                        {bk.oncePerMatch && (
+                          <span className="px-1.5 py-0.5 bg-[var(--spa-magenta-dim)] border border-[var(--spa-magenta)] text-[var(--spa-magenta)] font-bold uppercase text-[9px]">
+                            ONCE
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-[var(--spa-text-primary)] mt-1">{bk.lineText}</p>
                     </div>
-                    <p className="text-xs text-slate-100 mt-1">{bk.lineText}</p>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <DeckButton
+                        type="button"
+                        size="sm"
+                        variant="emerald"
+                        onClick={() => triggerLiveHudTest(bk)}
+                      >
+                        <Radio className="size-3" />
+                        <span>Live Test</span>
+                      </DeckButton>
+                      <DeckButton
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => setEditingBark({ ...bk })}
+                      >
+                        <Pencil className="size-2.5" />
+                        <span>Edit</span>
+                      </DeckButton>
+                      <InlineConfirmArm
+                        iconOnly
+                        disabled={busy}
+                        confirmPrompt="DEL?"
+                        ariaLabel={`Delete bark ${bk.id}`}
+                        onConfirm={() => void handleDeleteBark(bk.id)}
+                      />
+                    </div>
                   </div>
 
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    {bk.audioPath && (
-                      <Button
-                        type="button"
-                        size="xs"
-                        variant="outline"
-                        onClick={() =>
-                          narrativeAudio.playVoiceLine({
-                            audioPath: bk.audioPath,
-                            dialogueText: bk.lineText,
-                            radioFilter: true,
-                          })
-                        }
-                        title={`Audition ${bk.audioPath}`}
-                        className="rounded-none bg-purple-500/18 hover:bg-purple-500/28 border-purple-400/45 text-purple-200 font-mono text-[10px] cursor-pointer"
-                      >
-                        <Play className="size-2.5" />
-                        <span>Audio</span>
-                      </Button>
-                    )}
-                    <Button
-                      type="button"
-                      size="xs"
-                      variant="outline"
-                      onClick={() => triggerLiveHudTest(bk)}
-                      className="rounded-none bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-400/40 text-emerald-200 font-mono text-[10px] font-bold uppercase cursor-pointer"
-                    >
-                      <Radio className="size-3" />
-                      <span>Live Test</span>
-                    </Button>
-                    <Button
-                      type="button"
-                      size="xs"
-                      variant="outline"
-                      onClick={() => setEditingBark({ ...bk })}
-                      className="rounded-none bg-cyan-500/15 hover:bg-cyan-500/25 border-cyan-400/40 text-cyan-200 font-mono text-[10px] uppercase cursor-pointer"
-                    >
-                      <Pencil className="size-2.5" />
-                      <span>Edit</span>
-                    </Button>
-                    <Tooltip>
-                      <TooltipTrigger
-                        render={
-                          <Button
-                            type="button"
-                            size="icon-xs"
-                            variant="outline"
-                            disabled={busy}
-                            onClick={() => void handleDeleteBark(bk.id)}
-                            aria-label={`Delete bark ${bk.id}`}
-                            className="rounded-none bg-rose-500/15 hover:bg-rose-500/25 border-rose-400/35 text-rose-300 cursor-pointer"
-                          />
-                        }
-                      >
-                        <Trash2 className="size-3" />
-                      </TooltipTrigger>
-                      <TooltipContent side="top" className="font-mono text-[10px]">
-                        Delete Bark
-                      </TooltipContent>
-                    </Tooltip>
-                  </div>
+                  {bk.audioPath && (
+                    <TacticalAudioStrip
+                      src={bk.audioPath}
+                      compact
+                      defaultRadioFilter
+                      showVolume={false}
+                    />
+                  )}
                 </div>
               ))}
 
               {filteredBarks.length === 0 && (
-                <div className="py-6 text-center text-[11px] font-mono text-slate-500">
+                <div className="py-6 text-center text-[11px] font-mono text-[var(--spa-text-muted)]">
                   No barks mapped for {selectedTrigger} on this commander. Click &quot;+ Add
                   Bark&quot; above.
                 </div>
@@ -1459,12 +1360,6 @@ export const CommanderNarrativeSection: React.FC<CommanderNarrativeSectionProps>
         }}
         onClose={() => setBarkAudioPickerOpen(false)}
       />
-
-      <datalist id={exprListId}>
-        {expressionTagSuggestions.map((tag) => (
-          <option key={tag} value={tag} />
-        ))}
-      </datalist>
     </div>
   );
 };

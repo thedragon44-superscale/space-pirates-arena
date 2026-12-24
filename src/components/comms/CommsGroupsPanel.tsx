@@ -105,12 +105,12 @@ export const CommsGroupsPanel: React.FC<CommsGroupsPanelProps> = ({
       if (
         frame.type === 'channel.updated' ||
         frame.type === 'channel.message.new' ||
-        frame.type === 'channel.read'
+        (frame.type === 'channel.read' && Number(frame.readerId) === playerId)
       ) {
         void loadGroups();
       }
     });
-  }, [loadGroups]);
+  }, [loadGroups, playerId]);
 
   const openCreateModal = () => {
     setNewName('');

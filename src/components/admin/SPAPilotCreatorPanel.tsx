@@ -9,16 +9,12 @@ import {
   AlertTriangle,
   ArrowRight,
   Check,
-  ChevronDown,
-  ChevronRight,
   Gift,
-  Image as ImageIcon,
   Palette,
   Plus,
   RefreshCw,
   RotateCcw,
   Save,
-  SlidersHorizontal,
   Sparkles,
   Trash2,
   Users,
@@ -27,10 +23,25 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Slider } from '@/components/ui/slider';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
-import { TacticalSelect } from '@/components/ui/tactical';
+import { TacticalTabBar, type TacticalTabItem } from '@/components/ui/tactical';
+import { cn } from '@/lib/utils';
+import { useNavigationGuard, useWorkspaceDirty } from '../../config/shellStore';
+import {
+  AdminConfirmDialog,
+  DeckButton,
+  DeckIconButton,
+  InlineConfirmArm,
+  SpriteFramingDeck,
+  TacticalMediaSlot,
+  TacticalNumberInput,
+  TacticalSelect,
+  TacticalSliderField,
+  TacticalSwitchRow,
+  UnsavedChangesGuardDialog,
+  WorkbenchCommitBar,
+} from '@/components/admin/ui';
 import type { LoreNation } from '../../services/spaService';
 import {
   defaultSpriteFraming,
@@ -39,7 +50,6 @@ import {
 import { ColorSwatchPicker } from '../common/color/ColorSwatchPicker';
 import { PilotCcgCard } from '../common/PilotCcgCard';
 import { RANK_SYMBOL_OPTIONS, RankSymbolIcon } from '../common/RankSymbolIcon';
-import { MinioAssetUploadSlot } from './MinioAssetUploadSlot';
 import { SPAPilotPacksEditor } from './SPAPilotPacksEditor';
 import { UnitStatModifiersEditor } from './UnitStatModifiersEditor';
 import {
@@ -77,63 +87,20 @@ import {
 
 import type { PilotCreatorSubTab } from './AdminNavDrawer';
 
-type CollapsibleCardKey = 'identity' | 'combat' | 'comms' | 'doctrines' | 'skills' | 'perks';
+type PilotInspectorTab =
+  | 'identity'
+  | 'framing'
+  | 'combat'
+  | 'comms'
+  | 'doctrines'
+  | 'skills'
+  | 'perks';
 
-const ALL_COLLAPSIBLE_KEYS: readonly CollapsibleCardKey[] = [
-  'identity',
-  'combat',
-  'comms',
-  'doctrines',
-  'skills',
-  'perks',
-];
-
-interface CollapsibleSectionCardProps {
-  title: string;
-  titleClassName?: string;
-  subtitle?: string;
-  open: boolean;
-  onToggle: () => void;
-  summary?: React.ReactNode;
-  children: React.ReactNode;
-}
-
-const CollapsibleSectionCard: React.FC<CollapsibleSectionCardProps> = ({
-  title,
-  titleClassName = 'text-amber-300',
-  subtitle,
-  open,
-  onToggle,
-  summary,
-  children,
-}) => (
-  <div className="rounded-lg border border-slate-800 bg-slate-900/55 overflow-hidden">
-    <button
-      type="button"
-      aria-expanded={open}
-      onClick={onToggle}
-      className="w-full px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-left hover:bg-slate-800/45 transition-colors cursor-pointer"
-    >
-      <div className="flex items-center gap-2 min-w-0">
-        {open ? (
-          <ChevronDown className="size-4 text-slate-400 shrink-0" />
-        ) : (
-          <ChevronRight className="size-4 text-slate-400 shrink-0" />
-        )}
-        <span className={`text-sm font-semibold ${titleClassName}`}>{title}</span>
-        {subtitle && (
-          <span className="text-xs font-normal text-slate-400 hidden sm:inline">{subtitle}</span>
-        )}
-      </div>
-      {summary && <div className="flex flex-wrap items-center gap-1.5 shrink-0">{summary}</div>}
-    </button>
-    {open && (
-      <div className="px-4 pb-4 pt-3.5 border-t border-slate-800 flex flex-col gap-3.5">
-        {children}
-      </div>
-    )}
-  </div>
-);
+type PendingConfirmDelete =
+  | { kind: 'pilot'; id: number; name: string; slug: string }
+  | { kind: 'doctrine'; id: number; name: string; slug: string }
+  | { kind: 'skill'; id: number; name: string; slug: string }
+  | { kind: 'perk'; id: number; name: string; slug: string };
 
 const PLACEMENT_OPTIONS: PilotFormationPlacement[] = [
   'vanguard',
@@ -425,13 +392,12 @@ function isPerkEligibleForRank(p: CatalogPerk, rank?: PilotRank): boolean {
   return p.minRankOrder === rank.rankOrder;
 }
 
-const fieldLabelCls = 'block text-xs font-medium text-slate-200 mb-1.5';
+const fieldLabelCls =
+  'block font-mono text-[10px] font-bold uppercase tracking-[0.1em] text-[var(--spa-text-secondary)] mb-1';
 const inputCls =
-  'h-9 w-full rounded-md bg-slate-950/90 border border-slate-700/90 px-3 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-amber-400 focus:ring-1 focus:ring-amber-400/40';
+  'spa-input-deck h-8 w-full px-2.5 text-xs placeholder:text-[var(--spa-text-muted)]';
 const monoInputCls =
-  'h-9 w-full rounded-md bg-slate-950/90 border border-slate-700/90 px-3 text-xs font-mono text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-amber-400 focus:ring-1 focus:ring-amber-400/40';
-const sectionCardCls =
-  'rounded-lg border border-slate-800 bg-slate-900/55 p-4 flex flex-col gap-3.5';
+  'spa-input-deck h-8 w-full px-2.5 text-xs font-mono spa-tabular placeholder:text-[var(--spa-text-muted)]';
 
 export interface SPAPilotCreatorPanelProps {
   activeSubTab: PilotCreatorSubTab;
@@ -450,26 +416,11 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
   const [statusMsg, setStatusMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
 
   const subTab = activeSubTab;
-  const [openCards, setOpenCards] = useState<Record<CollapsibleCardKey, boolean>>({
-    identity: false,
-    combat: false,
-    comms: false,
-    doctrines: false,
-    skills: false,
-    perks: false,
-  });
-  const toggleCard = (key: CollapsibleCardKey) =>
-    setOpenCards((prev) => ({ ...prev, [key]: !prev[key] }));
-  const allCardsOpen = ALL_COLLAPSIBLE_KEYS.every((k) => openCards[k]);
-  const setAllCardsOpen = (next: boolean) =>
-    setOpenCards({
-      identity: next,
-      combat: next,
-      comms: next,
-      doctrines: next,
-      skills: next,
-      perks: next,
-    });
+  const [inspectorTab, setInspectorTab] = useState<PilotInspectorTab>('identity');
+  const [pendingConfirmDelete, setPendingConfirmDelete] = useState<PendingConfirmDelete | null>(
+    null
+  );
+  const [pendingPilotSwitch, setPendingPilotSwitch] = useState<PilotProfile | null>(null);
   const [pilotDraft, setPilotDraft] = useState<PilotProfile>(() => emptyPilot('ensign'));
   const [searchFilter, setSearchFilter] = useState('');
   const [libraryRankFilter, setLibraryRankFilter] = useState<string>('all');
@@ -678,10 +629,6 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
     () => mergeSpriteFraming(defaultSpriteFraming(false), pilotDraft.portraitFraming),
     [pilotDraft.portraitFraming]
   );
-  const isCustomPortraitFraming =
-    Math.abs(activePortraitFraming.scale - 1) > 0.001 ||
-    Math.round(activePortraitFraming.offsetX) !== 0 ||
-    Math.round(activePortraitFraming.offsetY) !== 0;
 
   // Rank-scoped catalog filters:
   //   - Doctrines: pilot's active brain layer + base_loop (excluding degraded officer fallbacks)
@@ -826,7 +773,7 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
     });
   };
 
-  const handleSavePilot = async () => {
+  const handleSavePilot = async (): Promise<boolean> => {
     setBusy(true);
     setStatusMsg(null);
     try {
@@ -840,7 +787,7 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
           scale: Number(framing.scale.toFixed(2)),
           offsetX: Math.round(framing.offsetX),
           offsetY: Math.round(framing.offsetY),
-          flipX: false,
+          flipX: Boolean(framing.flipX),
         },
       };
       const res = await saveAdminPilot(payload);
@@ -848,6 +795,45 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
       const saved = res.catalog.pilots.find((p) => p.pilotId === res.pilotId);
       if (saved) setPilotDraft(saved);
       setStatusMsg({ kind: 'ok', text: `Saved pilot #${res.pilotId} (${pilotDraft.name})` });
+      return true;
+    } catch (err) {
+      setStatusMsg({ kind: 'err', text: err instanceof Error ? err.message : String(err) });
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const executeConfirmedDelete = async () => {
+    if (!pendingConfirmDelete) return;
+    const target = pendingConfirmDelete;
+    setBusy(true);
+    setStatusMsg(null);
+    try {
+      if (target.kind === 'pilot') {
+        const res = await deleteAdminPilot(target.id);
+        applyCatalogUpdate(res.catalog);
+        if (pilotDraft.pilotId === target.id) {
+          setPilotDraft(emptyPilot(res.catalog.ranks[0]?.rankSlug ?? 'ensign'));
+        }
+        setStatusMsg({ kind: 'ok', text: `Deleted pilot "${target.name}" (#${target.id})` });
+      } else if (target.kind === 'doctrine') {
+        const res = await deleteAdminDoctrine(target.id);
+        applyCatalogUpdate(res.catalog);
+        setDoctrineDraft(emptyDoctrine());
+        setStatusMsg({ kind: 'ok', text: `Deleted doctrine "${target.name}"` });
+      } else if (target.kind === 'skill') {
+        const res = await deleteAdminSkill(target.id);
+        applyCatalogUpdate(res.catalog);
+        setSkillDraft(emptySkill());
+        setStatusMsg({ kind: 'ok', text: `Deleted skill "${target.name}"` });
+      } else if (target.kind === 'perk') {
+        const res = await deleteAdminPerk(target.id);
+        applyCatalogUpdate(res.catalog);
+        setPerkDraft(emptyPerk());
+        setStatusMsg({ kind: 'ok', text: `Deleted perk "${target.name}"` });
+      }
+      setPendingConfirmDelete(null);
     } catch (err) {
       setStatusMsg({ kind: 'err', text: err instanceof Error ? err.message : String(err) });
     } finally {
@@ -855,21 +841,13 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
     }
   };
 
-  const handleDeletePilot = async (pilotId: number) => {
-    setBusy(true);
-    setStatusMsg(null);
-    try {
-      const res = await deleteAdminPilot(pilotId);
-      applyCatalogUpdate(res.catalog);
-      if (pilotDraft.pilotId === pilotId) {
-        setPilotDraft(emptyPilot(res.catalog.ranks[0]?.rankSlug ?? 'ensign'));
-      }
-      setStatusMsg({ kind: 'ok', text: `Deleted pilot #${pilotId}` });
-    } catch (err) {
-      setStatusMsg({ kind: 'err', text: err instanceof Error ? err.message : String(err) });
-    } finally {
-      setBusy(false);
+  const requestSelectPilot = (nextPilot: PilotProfile) => {
+    if (nextPilot.pilotId > 0 && nextPilot.pilotId === pilotDraft.pilotId) return;
+    if (pilotDirtyCount > 0) {
+      setPendingPilotSwitch(nextPilot);
+      return;
     }
+    setPilotDraft({ ...nextPilot });
   };
 
   const handleGrantPilotToSelf = async (pilot: PilotProfile) => {
@@ -1050,49 +1028,83 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
     }
   };
 
+  useWorkspaceDirty('pilot-editor', subTab === 'editor' ? pilotDirtyCount : 0);
+  useNavigationGuard('pilot-editor', () =>
+    subTab === 'editor' && pilotDirtyCount > 0
+      ? `You have ${pilotDirtyCount} unsaved edit(s) on pilot "${pilotDraft.name || 'New Pilot'}".`
+      : null
+  );
+
+  const inspectorTabItems = useMemo<readonly TacticalTabItem<PilotInspectorTab>[]>(
+    () => [
+      { id: 'identity', label: 'Identity', accent: 'amber' },
+      { id: 'framing', label: 'Framing', accent: 'cyan' },
+      { id: 'combat', label: 'Combat Role', accent: 'emerald' },
+      { id: 'comms', label: 'Comms', accent: 'cyan' },
+      {
+        id: 'doctrines',
+        label: 'Doctrines',
+        badge: equippedLegalDoctrineCount,
+        accent: 'amber',
+      },
+      {
+        id: 'skills',
+        label: 'Skills',
+        badge: equippedLegalSkillCount,
+        accent: 'cyan',
+      },
+      {
+        id: 'perks',
+        label: 'Perks',
+        badge: equippedLegalPerkCount,
+        accent: 'magenta',
+      },
+    ],
+    [equippedLegalDoctrineCount, equippedLegalSkillCount, equippedLegalPerkCount]
+  );
+
   if (loading && !catalog) {
     return (
-      <div className="p-8 text-sm text-slate-300">
+      <div className="p-8 font-mono text-xs text-[var(--spa-text-secondary)]">
         Loading Pilot System catalog from PostgreSQL...
       </div>
     );
   }
 
   return (
-    <div className="flex flex-col gap-5 font-sans text-slate-100">
+    <div className="flex flex-col flex-1 min-h-0 gap-3 font-sans text-[var(--spa-text-primary)]">
       {/* Header + Reload Action */}
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-4">
+      <div className="shrink-0 flex flex-wrap items-center justify-between gap-3 border-b-2 border-[var(--spa-border-dim)] pb-2.5">
         <div>
-          <h2 className="text-base font-bold tracking-wide text-amber-300 flex items-center gap-2">
-            <Users className="size-5" />
-            Pilot Creator &amp; Card Studio
+          <h2 className="font-display text-sm font-bold uppercase tracking-[0.12em] text-[var(--spa-amber-hot)] flex items-center gap-2">
+            <Users className="size-4" />
+            <span>Pilot Creator &amp; Card Studio</span>
           </h2>
-          <p className="text-xs text-slate-400 mt-0.5">
+          <p className="font-mono text-[10px] text-[var(--spa-text-secondary)] mt-0.5">
             Upload pilot sprites &amp; card backdrops to MinIO, customize colors, configure tier-gated kits, and manage ranks.
           </p>
         </div>
 
-        <Button
-          type="button"
+        <DeckButton
           size="sm"
           variant="outline"
-          className="h-9 px-3 border-slate-700 bg-slate-900/80 text-slate-200 hover:border-slate-500 cursor-pointer"
           disabled={busy}
           title="Reload catalog from server"
           onClick={() => void loadCatalog()}
         >
-          <RefreshCw className="size-3.5 mr-1.5" />
-          Reload Catalog
-        </Button>
+          <RefreshCw className="size-3.5" />
+          <span>Reload Catalog</span>
+        </DeckButton>
       </div>
 
-      {statusMsg && (
+      {statusMsg && subTab !== 'editor' && (
         <div
-          className={`px-4 py-2.5 rounded-lg border text-sm flex items-center gap-2.5 ${
+          className={cn(
+            'shrink-0 px-3 py-2 rounded-none border-2 font-mono text-xs flex items-center gap-2',
             statusMsg.kind === 'ok'
-              ? 'bg-emerald-950/60 border-emerald-500/50 text-emerald-200'
-              : 'bg-rose-950/60 border-rose-500/50 text-rose-200'
-          }`}
+              ? 'bg-[var(--spa-emerald-dim)] border-[var(--spa-emerald)] text-[var(--spa-emerald)]'
+              : 'bg-[var(--spa-danger-dim)] border-[var(--spa-danger)] text-[var(--spa-danger)]'
+          )}
         >
           {statusMsg.kind === 'ok' ? (
             <Check className="size-4 shrink-0" />
@@ -1104,142 +1116,49 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
       )}
 
       {/* ==================================================================== */}
-      {/* SUB-TAB 1: PILOT STUDIO (LIBRARY + ARTWORK + IDENTITY + KIT)         */}
+      {/* SUB-TAB 1: 3-COLUMN PILOT STUDIO (280px LIB | 260px CARD | TABS)     */}
       {/* ==================================================================== */}
       {subTab === 'editor' && catalog && (
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-          {/* Left CCG Pilot Library Column */}
-          <div className="xl:col-span-4 flex flex-col gap-3.5 rounded-lg border border-slate-800 bg-slate-950/75 p-4">
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <h3 className="text-sm font-semibold text-amber-300">
-                  Pilot Library
-                </h3>
-                <p className="text-xs text-slate-400">
-                  Showing {filteredPilots.length} of {catalog.pilots.length} pilots
-                </p>
-              </div>
-              <Button
-                type="button"
-                size="sm"
-                className="h-8 px-3 text-xs font-semibold bg-amber-500 text-slate-950 hover:bg-amber-400 cursor-pointer"
-                onClick={() => setPilotDraft(emptyPilot(catalog.ranks[0]?.rankSlug ?? 'ensign'))}
-              >
-                <Plus className="size-3.5 mr-1" />
-                New Pilot
-              </Button>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <Input
-                value={searchFilter}
-                onChange={(e) => setSearchFilter(e.target.value)}
-                placeholder="Search name, callsign, hull..."
-                className="h-9 text-xs bg-slate-900 border-slate-700 text-slate-100"
-              />
-              <TacticalSelect
-                ariaLabel="Filter by faction"
-                value={libraryFactionFilter}
-                onValueChange={setLibraryFactionFilter}
-                options={[
-                  { value: 'all', label: 'All Factions' },
-                  { value: 'independent', label: 'Independent / Corsair' },
-                  ...effectiveFactions.map((n) => ({
-                    value: n.nationKey,
-                    label: n.name,
-                    colorDot: n.accentColor || undefined,
-                  })),
-                ]}
-              />
-            </div>
-
-            {/* Rank Filter Chips with SVG Icons */}
-            <div className="flex flex-wrap gap-1.5">
-              <button
-                type="button"
-                onClick={() => setLibraryRankFilter('all')}
-                className={`px-2.5 py-1 rounded-md border text-xs font-medium cursor-pointer transition ${
-                  libraryRankFilter === 'all'
-                    ? 'border-amber-400 bg-amber-500/20 text-amber-200'
-                    : 'border-slate-800 bg-slate-900/70 text-slate-300 hover:border-slate-600'
-                }`}
-              >
-                All
-              </button>
-              {catalog.ranks.map((r) => (
-                <button
-                  key={r.rankSlug}
-                  type="button"
-                  onClick={() => setLibraryRankFilter(r.rankSlug)}
-                  title={r.displayName}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-xs font-medium cursor-pointer transition ${
-                    libraryRankFilter === r.rankSlug
-                      ? 'border-cyan-400 bg-cyan-500/20 text-cyan-100'
-                      : 'border-slate-800 bg-slate-900/70 text-slate-300 hover:border-slate-600'
-                  }`}
-                >
-                  <RankSymbolIcon
-                    symbolKey={r.symbolKey}
-                    rankSlug={r.rankSlug}
-                    primaryColor={r.accentColor || undefined}
-                    secondaryColor={r.accentColorSecondary || undefined}
-                    size={13}
-                  />
-                  <span>{r.abbreviation}</span>
-                </button>
-              ))}
-            </div>
-
-            {/* 2:3 Pilot CCG Card Grid */}
-            <div className="grid grid-cols-2 gap-3 max-h-[600px] overflow-y-auto pr-1 py-0.5">
-              {filteredPilots.map((p) => (
-                <PilotCcgCard
-                  key={p.pilotId}
-                  pilot={p}
-                  rank={ranksBySlug.get(p.rankSlug)}
-                  faction={factionsByKey.get(p.factionSlug)}
-                  factionLabel={nationLabelsByKey.get(p.factionSlug) ?? p.factionSlug}
-                  doctrinesById={doctrinesById}
-                  skillsById={skillsById}
-                  perksById={perksById}
-                  selected={p.pilotId === pilotDraft.pilotId}
-                  compact
-                  onClick={() => setPilotDraft({ ...p })}
-                />
-              ))}
-              {filteredPilots.length === 0 && (
-                <div className="col-span-2 text-xs text-slate-400 py-8 text-center">
-                  No pilots match this filter. Create a new pilot or generate a 5-rank squad below.
+        <div className="flex-1 min-h-0 flex flex-col gap-3">
+          <div className="flex-1 min-h-0 flex flex-col xl:flex-row gap-3 items-stretch overflow-y-auto xl:overflow-hidden">
+            {/* COL 1 (280px): Pilot Library */}
+            <aside className="xl:w-[280px] shrink-0 flex flex-col gap-2.5 rounded-none border-2 border-[var(--spa-border-dim)] bg-[var(--spa-surface-bulkhead)] p-3 xl:min-h-0">
+              <div className="flex items-center justify-between gap-2 pb-2 border-b-2 border-[var(--spa-border-dim)]">
+                <div className="min-w-0">
+                  <h3 className="font-mono text-[11px] font-bold uppercase tracking-wider text-[var(--spa-amber-hot)]">
+                    [PILOT LIBRARY]
+                  </h3>
+                  <p className="font-mono text-[9px] text-[var(--spa-text-muted)] spa-tabular">
+                    {filteredPilots.length} / {catalog.pilots.length} PILOTS
+                  </p>
                 </div>
-              )}
-            </div>
+                <DeckButton
+                  size="sm"
+                  variant="primary"
+                  onClick={() =>
+                    requestSelectPilot(emptyPilot(catalog.ranks[0]?.rankSlug ?? 'ensign'))
+                  }
+                >
+                  <Plus className="size-3" />
+                  <span>New</span>
+                </DeckButton>
+              </div>
 
-            {/* Single-TX 5-Rank Squad + Evo Tree Quick Builder */}
-            <div className="mt-1 pt-3.5 border-t border-slate-800 flex flex-col gap-2.5">
-              <div className="text-xs font-semibold text-cyan-300 flex items-center gap-1.5">
-                <Sparkles className="size-4" />
-                Quick 5-Rank Squad + Evo Tree Generator
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <Input
-                  value={batchBaseSlug}
-                  onChange={(e) => setBatchBaseSlug(e.target.value)}
-                  placeholder="slug_prefix (e.g. kestrel)"
-                  className="h-8 text-xs font-mono bg-slate-900 border-slate-700"
+              <div className="flex flex-col gap-1.5">
+                <input
+                  type="text"
+                  value={searchFilter}
+                  onChange={(e) => setSearchFilter(e.target.value)}
+                  placeholder="Search name, callsign, hull..."
+                  className="spa-input-deck h-7 w-full px-2 font-mono text-[11px]"
                 />
-                <Input
-                  value={batchBaseName}
-                  onChange={(e) => setBatchBaseName(e.target.value)}
-                  placeholder="Name (e.g. Vance Kestrel)"
-                  className="h-8 text-xs bg-slate-900 border-slate-700"
-                />
-              </div>
-              <div className="flex items-center gap-2">
                 <TacticalSelect
-                  ariaLabel="Batch faction"
-                  value={batchFaction}
-                  onValueChange={setBatchFaction}
+                  compact
+                  ariaLabel="Filter by faction"
+                  value={libraryFactionFilter}
+                  onValueChange={setLibraryFactionFilter}
                   options={[
+                    { value: 'all', label: 'All Factions' },
                     { value: 'independent', label: 'Independent / Corsair' },
                     ...effectiveFactions.map((n) => ({
                       value: n.nationKey,
@@ -1247,444 +1166,354 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                       colorDot: n.accentColor || undefined,
                     })),
                   ]}
-                  className="flex-1"
                 />
-                <Button
+              </div>
+
+              {/* Rank Filter Chips */}
+              <div className="flex flex-wrap gap-1">
+                <button
                   type="button"
-                  size="sm"
-                  disabled={busy}
-                  onClick={() => void handleCreateFiveRankSquadBatch()}
-                  className="h-8 px-3 text-xs font-semibold bg-cyan-500 text-slate-950 hover:bg-cyan-400 shrink-0 cursor-pointer"
+                  onClick={() => setLibraryRankFilter('all')}
+                  className={cn(
+                    'h-6 px-2 rounded-none border-2 font-mono text-[9px] font-bold uppercase cursor-pointer spa-snap',
+                    libraryRankFilter === 'all'
+                      ? 'border-[var(--spa-amber)] bg-[var(--spa-amber)] text-[#06070a]'
+                      : 'border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)] text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-bright)]'
+                  )}
                 >
-                  Create 5-Rank TX
-                </Button>
-              </div>
-            </div>
-          </div>
-
-          {/* Right Editor Column */}
-          <div className="xl:col-span-8 flex flex-col gap-5 rounded-lg border border-slate-800 bg-slate-950/75 p-5">
-            {/* Editor Sticky Action Bar */}
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3.5">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <RankSymbolIcon
-                  symbolKey={selectedRank?.symbolKey}
-                  rankSlug={pilotDraft.rankSlug}
-                  primaryColor={pilotDraft.cardFrameColor || selectedRank?.accentColor || undefined}
-                  secondaryColor={selectedRank?.accentColorSecondary || undefined}
-                  size={24}
-                />
-                <div className="min-w-0">
-                  <div className="text-sm font-bold text-slate-100 truncate">
-                    {pilotDraft.pilotId > 0
-                      ? `Editing: ${pilotDraft.name || `Pilot #${pilotDraft.pilotId}`}`
-                      : 'Creating New Pilot'}
-                  </div>
-                  <div className="text-xs text-slate-400">
-                    {pilotDraft.pilotId > 0 ? `ID #${pilotDraft.pilotId} · ` : ''}
-                    {selectedRank
-                      ? `${selectedRank.displayName} (Rank Order ${selectedRank.rankOrder} · ${formatEnumLabel(
-                          selectedRank.brainLayer
-                        )})`
-                      : pilotDraft.rankSlug}
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                {pilotDirtyCount > 0 && savedPilot && (
-                  <Button
+                  ALL
+                </button>
+                {catalog.ranks.map((r) => (
+                  <button
+                    key={r.rankSlug}
                     type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={busy}
-                    onClick={() => setPilotDraft({ ...savedPilot })}
-                    className="h-9 px-3 text-xs font-mono font-semibold border-amber-400/60 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25 cursor-pointer"
+                    onClick={() => setLibraryRankFilter(r.rankSlug)}
+                    title={r.displayName}
+                    className={cn(
+                      'h-6 px-1.5 inline-flex items-center gap-1 rounded-none border-2 font-mono text-[9px] font-bold uppercase cursor-pointer spa-snap',
+                      libraryRankFilter === r.rankSlug
+                        ? 'border-[var(--spa-cyan)] bg-[var(--spa-cyan)] text-[#06070a]'
+                        : 'border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)] text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-bright)]'
+                    )}
                   >
-                    <RotateCcw className="size-3.5 mr-1.5" />
-                    Revert ({pilotDirtyCount})
-                  </Button>
+                    <RankSymbolIcon
+                      symbolKey={r.symbolKey}
+                      rankSlug={r.rankSlug}
+                      primaryColor={
+                        libraryRankFilter === r.rankSlug ? '#06070a' : r.accentColor || undefined
+                      }
+                      secondaryColor={r.accentColorSecondary || undefined}
+                      size={11}
+                    />
+                    <span>{r.abbreviation}</span>
+                  </button>
+                ))}
+              </div>
+
+              {/* 2:3 Pilot CCG Card Grid */}
+              <div className="grid grid-cols-2 gap-2 flex-1 min-h-[240px] overflow-y-auto pr-1 py-0.5">
+                {filteredPilots.map((p) => (
+                  <PilotCcgCard
+                    key={p.pilotId}
+                    pilot={p}
+                    rank={ranksBySlug.get(p.rankSlug)}
+                    faction={factionsByKey.get(p.factionSlug)}
+                    factionLabel={nationLabelsByKey.get(p.factionSlug) ?? p.factionSlug}
+                    doctrinesById={doctrinesById}
+                    skillsById={skillsById}
+                    perksById={perksById}
+                    selected={p.pilotId === pilotDraft.pilotId}
+                    compact
+                    onClick={() => requestSelectPilot(p)}
+                  />
+                ))}
+                {filteredPilots.length === 0 && (
+                  <div className="col-span-2 font-mono text-[11px] text-[var(--spa-text-muted)] py-8 text-center">
+                    No pilots match this filter.
+                  </div>
                 )}
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => setAllCardsOpen(!allCardsOpen)}
-                  className="h-9 px-3 text-xs font-medium border-slate-700 bg-slate-900/80 text-slate-200 hover:border-slate-500 cursor-pointer"
-                >
-                  {allCardsOpen ? 'Collapse Sections' : 'Expand All'}
-                </Button>
-                {pilotDraft.pilotId > 0 && (
-                  <>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      disabled={busy}
-                      onClick={() => void handleGrantPilotToSelf(pilotDraft)}
-                      className="h-9 px-3 text-xs font-semibold border-amber-500/50 bg-amber-950/30 text-amber-200 hover:bg-amber-950/60 cursor-pointer"
-                    >
-                      <Gift className="size-3.5 mr-1.5" />
-                      Grant +1 to Me
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="destructive"
-                      disabled={busy}
-                      onClick={() => void handleDeletePilot(pilotDraft.pilotId)}
-                      className="h-9 px-3 text-xs font-semibold cursor-pointer"
-                    >
-                      <Trash2 className="size-3.5 mr-1.5" />
-                      Delete
-                    </Button>
-                  </>
-                )}
-                <Button
-                  type="button"
-                  size="sm"
-                  disabled={busy}
-                  onClick={() => void handleSavePilot()}
-                  className="h-9 px-4 text-xs font-semibold bg-emerald-500 text-slate-950 hover:bg-emerald-400 cursor-pointer"
-                >
-                  <Save className="size-3.5 mr-1.5" />
-                  Save Pilot &amp; Kit
-                </Button>
+              </div>
+
+              {/* Single-TX 5-Rank Squad + Evo Tree Quick Builder */}
+              <div className="pt-2.5 border-t-2 border-[var(--spa-border-dim)] flex flex-col gap-1.5 shrink-0">
+                <div className="font-mono text-[10px] font-bold uppercase text-[var(--spa-cyan)] flex items-center gap-1.5">
+                  <Sparkles className="size-3.5" />
+                  <span>[5-RANK SQUAD TX]</span>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <input
+                    type="text"
+                    value={batchBaseSlug}
+                    onChange={(e) => setBatchBaseSlug(e.target.value)}
+                    placeholder="slug_prefix"
+                    className="spa-input-deck h-7 px-2 font-mono text-[10px]"
+                  />
+                  <input
+                    type="text"
+                    value={batchBaseName}
+                    onChange={(e) => setBatchBaseName(e.target.value)}
+                    placeholder="Squad Name"
+                    className="spa-input-deck h-7 px-2 text-[11px]"
+                  />
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <div className="flex-1 min-w-0">
+                    <TacticalSelect
+                      compact
+                      ariaLabel="Batch faction"
+                      value={batchFaction}
+                      onValueChange={setBatchFaction}
+                      options={[
+                        { value: 'independent', label: 'Independent' },
+                        ...effectiveFactions.map((n) => ({
+                          value: n.nationKey,
+                          label: n.name,
+                          colorDot: n.accentColor || undefined,
+                        })),
+                      ]}
+                    />
+                  </div>
+                  <DeckButton
+                    size="sm"
+                    variant="cyan"
+                    disabled={busy}
+                    onClick={() => void handleCreateFiveRankSquadBatch()}
+                  >
+                    TX
+                  </DeckButton>
+                </div>
+              </div>
+            </aside>
+
+            {/* COL 2 (Sticky 260px): Live CCG Card Preview + TacticalMediaSlots + Card Colors */}
+            <div className="xl:w-[260px] shrink-0 flex flex-col gap-3 rounded-none border-2 border-[var(--spa-border-dim)] bg-[var(--spa-surface-bulkhead)] p-3 xl:overflow-y-auto">
+              <div className="flex flex-col items-center gap-1.5">
+                <div className="w-full max-w-[232px]">
+                  <PilotCcgCard
+                    pilot={pilotDraft}
+                    rank={selectedRank}
+                    faction={selectedFaction}
+                    factionLabel={
+                      nationLabelsByKey.get(pilotDraft.factionSlug) ?? pilotDraft.factionSlug
+                    }
+                    doctrinesById={doctrinesById}
+                    skillsById={skillsById}
+                    perksById={perksById}
+                  />
+                </div>
+                <span className="font-mono text-[9px] font-bold uppercase text-[var(--spa-text-muted)]">
+                  [LIVE 2:3 BULKHEAD CARD]
+                </span>
+              </div>
+
+              <TacticalMediaSlot
+                variant="portrait"
+                category="portrait"
+                label="Pilot Sprite"
+                helperText="PNG/WebP (max 1024px)"
+                value={pilotDraft.portraitAssetKey}
+                framing={activePortraitFraming}
+                tags={[
+                  'pilot',
+                  pilotDraft.slug || 'draft',
+                  pilotDraft.factionSlug || 'independent',
+                ]}
+                fit="contain"
+                compact
+                disabled={busy}
+                pickerTitle="Select Pilot Sprite Asset"
+                onChange={(path) =>
+                  setPilotDraft((prev) => ({ ...prev, portraitAssetKey: path }))
+                }
+                onError={(msg) => setStatusMsg({ kind: 'err', text: msg })}
+              />
+
+              <TacticalMediaSlot
+                variant="backdrop"
+                category="backdrop"
+                label="Card Backdrop"
+                helperText="Bridge / deep-space bg"
+                value={pilotDraft.backgroundAssetKey || ''}
+                tags={[
+                  'pilot_bg',
+                  pilotDraft.slug || 'draft',
+                  pilotDraft.factionSlug || 'independent',
+                ]}
+                fit="cover"
+                compact
+                disabled={busy}
+                pickerTitle="Select Pilot Card Background"
+                onChange={(path) =>
+                  setPilotDraft((prev) => ({ ...prev, backgroundAssetKey: path }))
+                }
+                onError={(msg) => setStatusMsg({ kind: 'err', text: msg })}
+              />
+
+              {/* Compact Card Color Overrides */}
+              <div className="rounded-none border-2 border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] p-2 flex flex-col gap-2">
+                <div className="flex items-center gap-1.5 font-mono text-[9px] font-bold uppercase text-[var(--spa-amber-hot)]">
+                  <Palette className="size-3" />
+                  <span>[CARD COLOR OVERRIDES]</span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-[10px] text-[var(--spa-text-secondary)]">
+                    FRAME
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <ColorSwatchPicker
+                      value={
+                        pilotDraft.cardFrameColor || selectedRank?.accentColor || '#9aa3b5'
+                      }
+                      onChange={(hex) =>
+                        setPilotDraft((prev) => ({ ...prev, cardFrameColor: hex }))
+                      }
+                      title="Pilot Card Frame Color"
+                      showHexLabel
+                    />
+                    {pilotDraft.cardFrameColor && (
+                      <DeckIconButton
+                        size="sm"
+                        variant="outline"
+                        title="Inherit Rank color"
+                        onClick={() =>
+                          setPilotDraft((prev) => ({ ...prev, cardFrameColor: '' }))
+                        }
+                      >
+                        <RotateCcw className="size-3" />
+                      </DeckIconButton>
+                    )}
+                  </div>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-[10px] text-[var(--spa-text-secondary)]">
+                    RAIL
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <ColorSwatchPicker
+                      value={
+                        pilotDraft.cardRailColor || selectedFaction?.accentColor || '#00e5ff'
+                      }
+                      onChange={(hex) =>
+                        setPilotDraft((prev) => ({ ...prev, cardRailColor: hex }))
+                      }
+                      title="Pilot Card Side-Rail Color"
+                      showHexLabel
+                    />
+                    {pilotDraft.cardRailColor && (
+                      <DeckIconButton
+                        size="sm"
+                        variant="outline"
+                        title="Inherit Faction color"
+                        onClick={() =>
+                          setPilotDraft((prev) => ({ ...prev, cardRailColor: '' }))
+                        }
+                      >
+                        <RotateCcw className="size-3" />
+                      </DeckIconButton>
+                    )}
+                  </div>
+                </div>
               </div>
             </div>
 
-            <div className="flex flex-col gap-4">
-              {/* SECTION 1 (Always Expanded): Live 2:3 Card Preview + MinIO Artwork Uploads + Color Creator */}
-              <div className={sectionCardCls}>
-                  <div className="flex items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
-                    <div className="flex items-center gap-2 text-sm font-semibold text-cyan-300">
-                      <ImageIcon className="size-4" />
-                      Card Artwork (MinIO) &amp; Live Preview
+            {/* COL 3 (Right Fluid Pane): Tabbed Inspector (Replaces 6 Default-Closed Accordions) */}
+            <div className="flex-1 min-w-0 flex flex-col rounded-none border-2 border-[var(--spa-border-dim)] bg-[var(--spa-surface-bulkhead)] overflow-hidden">
+              {/* Pilot Header & Quick Actions */}
+              <div className="shrink-0 px-4 py-2.5 border-b-2 border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)] flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <RankSymbolIcon
+                    symbolKey={selectedRank?.symbolKey}
+                    rankSlug={pilotDraft.rankSlug}
+                    primaryColor={
+                      pilotDraft.cardFrameColor || selectedRank?.accentColor || undefined
+                    }
+                    secondaryColor={selectedRank?.accentColorSecondary || undefined}
+                    size={22}
+                  />
+                  <div className="min-w-0">
+                    <div className="font-display text-sm font-bold uppercase tracking-wider text-[var(--spa-text-primary)] truncate">
+                      {pilotDraft.pilotId > 0
+                        ? pilotDraft.name || `Pilot #${pilotDraft.pilotId}`
+                        : 'Creating New Pilot'}
                     </div>
-                    <span className="text-xs text-slate-400">
-                      Auto-resized &amp; converted to WebP before upload
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-                    {/* Live 2:3 Card Preview */}
-                    <div className="lg:col-span-4 flex flex-col items-center gap-2">
-                      <div className="w-full max-w-[235px]">
-                        <PilotCcgCard
-                          pilot={pilotDraft}
-                          rank={selectedRank}
-                          faction={selectedFaction}
-                          factionLabel={
-                            nationLabelsByKey.get(pilotDraft.factionSlug) ?? pilotDraft.factionSlug
-                          }
-                          doctrinesById={doctrinesById}
-                          skillsById={skillsById}
-                          perksById={perksById}
-                        />
-                      </div>
-                      <span className="text-[11px] text-slate-400 text-center">
-                        Live 2:3 Bulkhead Card Preview
-                      </span>
-                    </div>
-
-                    {/* Upload Slots & Card Color Creator */}
-                    <div className="lg:col-span-8 flex flex-col gap-4">
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        <MinioAssetUploadSlot
-                          label="Pilot Sprite Asset"
-                          helperText="Transparent PNG/WebP character portrait (max 1024px)"
-                          category="portrait"
-                          value={pilotDraft.portraitAssetKey}
-                          tags={[
-                            'pilot',
-                            pilotDraft.slug || 'draft',
-                            pilotDraft.factionSlug || 'independent',
-                          ]}
-                          fit="contain"
-                          disabled={busy}
-                          pickerTitle="Select Pilot Sprite Asset"
-                          onChange={(path) =>
-                            setPilotDraft((prev) => ({ ...prev, portraitAssetKey: path }))
-                          }
-                          onError={(msg) => setStatusMsg({ kind: 'err', text: msg })}
-                        />
-
-                        <MinioAssetUploadSlot
-                          label="Card Background Image"
-                          helperText="Starship bridge / deep-space card backdrop (max 1920px)"
-                          category="backdrop"
-                          value={pilotDraft.backgroundAssetKey || ''}
-                          tags={[
-                            'pilot_bg',
-                            pilotDraft.slug || 'draft',
-                            pilotDraft.factionSlug || 'independent',
-                          ]}
-                          fit="cover"
-                          disabled={busy}
-                          pickerTitle="Select Pilot Card Background"
-                          onChange={(path) =>
-                            setPilotDraft((prev) => ({ ...prev, backgroundAssetKey: path }))
-                          }
-                          onError={(msg) => setStatusMsg({ kind: 'err', text: msg })}
-                        />
-                      </div>
-
-                      {/* Pilot Portrait Framing Controls (Zoom + X/Y Offset) */}
-                      <div className="rounded-md border border-slate-800 bg-slate-950/75 p-3.5 flex flex-col gap-3">
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-300">
-                            <SlidersHorizontal className="size-3.5" />
-                            Portrait Framing (Card Zoom &amp; Offset)
-                          </div>
-                          {isCustomPortraitFraming && (
-                            <Button
-                              type="button"
-                              size="xs"
-                              variant="outline"
-                              disabled={busy}
-                              onClick={() =>
-                                setPilotDraft((prev) => ({
-                                  ...prev,
-                                  portraitFraming: defaultSpriteFraming(false),
-                                }))
-                              }
-                              className="h-6 px-2 text-[10px] font-mono border-slate-700 bg-slate-900/70 text-slate-300 hover:border-slate-500 cursor-pointer"
-                            >
-                              <RotateCcw className="size-3 mr-1" />
-                              Reset
-                            </Button>
-                          )}
-                        </div>
-
-                        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                          <div className="flex flex-col gap-1.5">
-                            <div className="flex justify-between text-[11px] font-mono text-slate-300">
-                              <span>Scale (Zoom)</span>
-                              <span className="text-emerald-300 tabular-nums">
-                                {activePortraitFraming.scale.toFixed(2)}x
-                              </span>
-                            </div>
-                            <Slider
-                              min={50}
-                              max={300}
-                              step={5}
-                              disabled={busy}
-                              value={[Math.round(activePortraitFraming.scale * 100)]}
-                              onValueChange={(val) => {
-                                const n = Array.isArray(val) ? val[0] : val;
-                                setPilotDraft((prev) => {
-                                  const cur = mergeSpriteFraming(
-                                    defaultSpriteFraming(false),
-                                    prev.portraitFraming
-                                  );
-                                  return {
-                                    ...prev,
-                                    portraitFraming: { ...cur, scale: n / 100, flipX: false },
-                                  };
-                                });
-                              }}
-                            />
-                          </div>
-
-                          <div className="flex flex-col gap-1.5">
-                            <div className="flex justify-between text-[11px] font-mono text-slate-300">
-                              <span>X Offset</span>
-                              <span className="text-emerald-300 tabular-nums">
-                                {Math.round(activePortraitFraming.offsetX)}%
-                              </span>
-                            </div>
-                            <Slider
-                              min={-100}
-                              max={100}
-                              step={1}
-                              disabled={busy}
-                              value={[Math.round(activePortraitFraming.offsetX)]}
-                              onValueChange={(val) => {
-                                const n = Array.isArray(val) ? val[0] : val;
-                                setPilotDraft((prev) => {
-                                  const cur = mergeSpriteFraming(
-                                    defaultSpriteFraming(false),
-                                    prev.portraitFraming
-                                  );
-                                  return {
-                                    ...prev,
-                                    portraitFraming: { ...cur, offsetX: n, flipX: false },
-                                  };
-                                });
-                              }}
-                            />
-                          </div>
-
-                          <div className="flex flex-col gap-1.5">
-                            <div className="flex justify-between text-[11px] font-mono text-slate-300">
-                              <span>Y Offset</span>
-                              <span className="text-emerald-300 tabular-nums">
-                                {Math.round(activePortraitFraming.offsetY)}%
-                              </span>
-                            </div>
-                            <Slider
-                              min={-100}
-                              max={100}
-                              step={1}
-                              disabled={busy}
-                              value={[Math.round(activePortraitFraming.offsetY)]}
-                              onValueChange={(val) => {
-                                const n = Array.isArray(val) ? val[0] : val;
-                                setPilotDraft((prev) => {
-                                  const cur = mergeSpriteFraming(
-                                    defaultSpriteFraming(false),
-                                    prev.portraitFraming
-                                  );
-                                  return {
-                                    ...prev,
-                                    portraitFraming: { ...cur, offsetY: n, flipX: false },
-                                  };
-                                });
-                              }}
-                            />
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Color Creator Controls (Optional Per-Pilot Overrides) */}
-                      <div className="rounded-md border border-slate-800 bg-slate-950/75 p-3.5 flex flex-col gap-3">
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-300">
-                            <Palette className="size-3.5" />
-                            Card Color Overrides (Color Creator)
-                          </div>
-                          <span className="text-[11px] text-slate-400">
-                            Leave default to inherit Rank &amp; Faction colors
-                          </span>
-                        </div>
-
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                          <div className="flex items-center justify-between gap-2 rounded border border-slate-800 bg-slate-900/60 px-3 py-2">
-                            <div className="min-w-0">
-                              <div className="text-xs font-medium text-slate-200">
-                                Bulkhead Frame Color
-                              </div>
-                              <div className="text-[11px] text-slate-400 truncate">
-                                {pilotDraft.cardFrameColor
-                                  ? 'Custom override'
-                                  : `Inherits ${selectedRank?.displayName ?? 'Rank'}`}
-                              </div>
-                            </div>
-                            <div className="flex items-center gap-1.5 shrink-0">
-                              <ColorSwatchPicker
-                                value={
-                                  pilotDraft.cardFrameColor ||
-                                  selectedRank?.accentColor ||
-                                  '#94a3b8'
-                                }
-                                onChange={(hex) =>
-                                  setPilotDraft((prev) => ({ ...prev, cardFrameColor: hex }))
-                                }
-                                title="Pilot Card Frame Color"
-                                showHexLabel
-                                onReset={
-                                  pilotDraft.cardFrameColor
-                                    ? () =>
-                                        setPilotDraft((prev) => ({
-                                          ...prev,
-                                          cardFrameColor: '',
-                                        }))
-                                    : undefined
-                                }
-                                resetLabel="Inherit Rank Color"
-                              />
-                              {pilotDraft.cardFrameColor && (
-                                <Button
-                                  type="button"
-                                  size="icon-xs"
-                                  variant="outline"
-                                  title="Reset to Rank color"
-                                  onClick={() =>
-                                    setPilotDraft((prev) => ({ ...prev, cardFrameColor: '' }))
-                                  }
-                                  className="h-7 w-7 border-slate-700 text-slate-300 cursor-pointer"
-                                >
-                                  <RotateCcw className="size-3" />
-                                </Button>
-                              )}
-                            </div>
-                          </div>
-
-                          <div className="flex items-center justify-between gap-2 rounded border border-slate-800 bg-slate-900/60 px-3 py-2">
-                            <div className="min-w-0">
-                              <div className="text-xs font-medium text-slate-200">
-                                Side-Rail Accent Color
-                              </div>
-                              <div className="text-[11px] text-slate-400 truncate">
-                                {pilotDraft.cardRailColor
-                                  ? 'Custom override'
-                                  : `Inherits ${selectedFaction?.name ?? 'Faction'}`}
-                              </div>
-                            </div>
-                            <div className="flex items-center gap-1.5 shrink-0">
-                              <ColorSwatchPicker
-                                value={
-                                  pilotDraft.cardRailColor ||
-                                  selectedFaction?.accentColor ||
-                                  '#38bdf8'
-                                }
-                                onChange={(hex) =>
-                                  setPilotDraft((prev) => ({ ...prev, cardRailColor: hex }))
-                                }
-                                title="Pilot Card Side-Rail Color"
-                                showHexLabel
-                                onReset={
-                                  pilotDraft.cardRailColor
-                                    ? () =>
-                                        setPilotDraft((prev) => ({
-                                          ...prev,
-                                          cardRailColor: '',
-                                        }))
-                                    : undefined
-                                }
-                                resetLabel="Inherit Faction Color"
-                              />
-                              {pilotDraft.cardRailColor && (
-                                <Button
-                                  type="button"
-                                  size="icon-xs"
-                                  variant="outline"
-                                  title="Reset to Faction color"
-                                  onClick={() =>
-                                    setPilotDraft((prev) => ({ ...prev, cardRailColor: '' }))
-                                  }
-                                  className="h-7 w-7 border-slate-700 text-slate-300 cursor-pointer"
-                                >
-                                  <RotateCcw className="size-3" />
-                                </Button>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-                      </div>
+                    <div className="font-mono text-[10px] text-[var(--spa-text-secondary)] truncate">
+                      {pilotDraft.pilotId > 0 ? `#${pilotDraft.pilotId} · ` : ''}
+                      {selectedRank
+                        ? `${selectedRank.displayName} (R${selectedRank.rankOrder} · ${formatEnumLabel(
+                            selectedRank.brainLayer
+                          )})`
+                        : pilotDraft.rankSlug}
                     </div>
                   </div>
                 </div>
 
-                {/* SECTION 2 (Collapsible): Pilot Identity & Lore */}
-                <CollapsibleSectionCard
-                  title="Pilot Identity & Lore"
-                  titleClassName="text-amber-300"
-                  open={openCards.identity}
-                  onToggle={() => toggleCard('identity')}
-                  summary={
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {pilotDraft.pilotId > 0 && (
                     <>
-                      <Badge variant="outline" className="text-[11px] font-mono border-amber-500/40 text-amber-200">
-                        {selectedRank?.displayName ?? pilotDraft.rankSlug}
-                      </Badge>
-                      <Badge variant="outline" className="text-[11px] border-slate-700 text-slate-300">
-                        {nationLabelsByKey.get(pilotDraft.factionSlug) ?? pilotDraft.factionSlug}
-                      </Badge>
+                      <DeckButton
+                        size="sm"
+                        variant="emerald"
+                        disabled={busy}
+                        onClick={() => void handleGrantPilotToSelf(pilotDraft)}
+                      >
+                        <Gift className="size-3" />
+                        <span>Grant +1</span>
+                      </DeckButton>
+                      <DeckButton
+                        size="sm"
+                        variant="danger"
+                        disabled={busy}
+                        onClick={() =>
+                          setPendingConfirmDelete({
+                            kind: 'pilot',
+                            id: pilotDraft.pilotId,
+                            name: pilotDraft.name || `Pilot #${pilotDraft.pilotId}`,
+                            slug: pilotDraft.slug,
+                          })
+                        }
+                      >
+                        <Trash2 className="size-3" />
+                        <span>Delete</span>
+                      </DeckButton>
                     </>
-                  }
-                >
+                  )}
+                </div>
+              </div>
+
+              {/* TacticalTabBar replacing 6 accordions */}
+              <div className="shrink-0 px-3 pt-2 bg-[var(--spa-surface-well)] border-b-2 border-[var(--spa-border-dim)]">
+                <TacticalTabBar
+                  items={inspectorTabItems}
+                  value={inspectorTab}
+                  onChange={setInspectorTab}
+                  size="sm"
+                  className="border-b-0"
+                />
+              </div>
+
+              {/* Active Inspector Tab Body */}
+              <div className="flex-1 min-h-0 overflow-y-auto p-4 flex flex-col gap-4">
+                {/* TAB: FRAMING (SpriteFramingDeck with Flip X) */}
+                {inspectorTab === 'framing' && (
+                  <SpriteFramingDeck
+                    imagePath={pilotDraft.portraitAssetKey}
+                    framing={activePortraitFraming}
+                    defaultViewport="ccg"
+                    disabled={busy}
+                    alt={pilotDraft.name || 'Pilot sprite'}
+                    onChange={(nextFraming) =>
+                      setPilotDraft((prev) => ({
+                        ...prev,
+                        portraitFraming: nextFraming,
+                      }))
+                    }
+                  />
+                )}
+
+                {/* TAB: IDENTITY & LORE */}
+                {inspectorTab === 'identity' && (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div className={isPilotFieldDirty('name') ? 'ring-1 ring-amber-400/70 bg-amber-500/[0.06] spa-chamfer-sm p-1.5 -m-1.5' : undefined}>
+                    <div className={isPilotFieldDirty('name') ? 'spa-field-dirty p-1.5 -m-1.5' : undefined}>
                       <div className="flex items-center justify-between gap-1">
                         <Label className={fieldLabelCls}>Display Name *</Label>
                         {isPilotFieldDirty('name') && savedPilot && (
@@ -1866,39 +1695,23 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                         value={pilotDraft.bio}
                         onChange={(e) => setPilotDraft({ ...pilotDraft, bio: e.target.value })}
                         placeholder="Background dossier shown in inspection modals..."
-                        rows={2}
-                        className={`w-full rounded-md bg-slate-950/90 border px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-amber-400 ${
-                          isPilotFieldDirty('bio') ? 'border-amber-400/80 text-amber-200' : 'border-slate-700/90'
-                        }`}
+                        rows={3}
+                        className={cn(
+                          'spa-input-deck w-full p-2 text-xs',
+                          isPilotFieldDirty('bio') && 'spa-field-dirty'
+                        )}
                       />
                     </div>
                   </div>
-                </CollapsibleSectionCard>
+                )}
 
-                {/* SECTION 3 (Collapsible): Combat Role & Command Ship Auxiliaries */}
-                <CollapsibleSectionCard
-                  title="Combat Role & Command Ship Auxiliaries"
-                  titleClassName="text-emerald-300"
-                  open={openCards.combat}
-                  onToggle={() => toggleCard('combat')}
-                  summary={
-                    <>
-                      <Badge variant="outline" className="text-[11px] border-slate-700 text-slate-200">
-                        {pilotDraft.preferredUnitClass || 'Universal'} ·{' '}
-                        {formatEnumLabel(pilotDraft.formationPlacementPref)}
-                      </Badge>
-                      {canConfigureAux && pilotDraft.commandShipAuxCap > 0 && (
-                        <Badge variant="outline" className="text-[11px] font-mono border-amber-500/40 text-amber-200">
-                          AUX {pilotDraft.commandShipAuxCap}×
-                        </Badge>
-                      )}
-                    </>
-                  }
-                >
+                {/* TAB: COMBAT ROLE & COMMAND SHIP AUXILIARIES */}
+                {inspectorTab === 'combat' && (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div>
                       <Label className={fieldLabelCls}>Preferred Unit Class (Affinity)</Label>
                       <TacticalSelect
+                        compact
                         searchable
                         accent="amber"
                         ariaLabel="Preferred unit class"
@@ -1922,6 +1735,7 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                     <div>
                       <Label className={fieldLabelCls}>Formation Placement Preference</Label>
                       <TacticalSelect
+                        compact
                         accent="amber"
                         ariaLabel="Formation placement"
                         value={pilotDraft.formationPlacementPref}
@@ -1939,34 +1753,34 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                     </div>
 
                     {/* Admiral-Tier Command Ship Auxiliaries */}
-                    <div className="md:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-4 p-3.5 rounded-md border border-amber-500/25 bg-amber-950/15">
+                    <div
+                      className={cn(
+                        'md:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-none border-2 border-[var(--spa-amber)]/50 bg-[var(--spa-surface-well)]',
+                        !canConfigureAux && 'spa-hazard-hatch opacity-75'
+                      )}
+                    >
                       <div>
-                        <Label className="block text-xs font-medium text-amber-200 mb-1.5">
-                          Command Ship Aux Cap{' '}
-                          {!canConfigureAux && (
-                            <span className="text-slate-400 font-normal">(Admiral-Tier Only)</span>
-                          )}
+                        <Label className={fieldLabelCls}>
+                          Command Ship Aux Cap {!canConfigureAux && '(ADMIRAL-TIER ONLY)'}
                         </Label>
-                        <Input
-                          type="number"
+                        <TacticalNumberInput
+                          value={pilotDraft.commandShipAuxCap}
                           min={0}
                           max={12}
+                          integer
+                          unit="AUX"
+                          size="sm"
                           disabled={!canConfigureAux}
-                          value={pilotDraft.commandShipAuxCap}
-                          onChange={(e) =>
-                            setPilotDraft({
-                              ...pilotDraft,
-                              commandShipAuxCap: Math.max(0, parseInt(e.target.value || '0', 10) || 0),
-                            })
+                          ariaLabel="Command Ship Aux Cap"
+                          onCommit={(commandShipAuxCap) =>
+                            setPilotDraft({ ...pilotDraft, commandShipAuxCap })
                           }
-                          className={monoInputCls}
                         />
                       </div>
                       <div>
-                        <Label className="block text-xs font-medium text-amber-200 mb-1.5">
-                          Command Ship Aux Unit Class
-                        </Label>
+                        <Label className={fieldLabelCls}>Command Ship Aux Unit Class</Label>
                         <TacticalSelect
+                          compact
                           searchable
                           accent="amber"
                           ariaLabel="Command ship aux unit class"
@@ -1990,38 +1804,15 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                       </div>
                     </div>
                   </div>
-                </CollapsibleSectionCard>
+                )}
 
-                {/* SECTION 4 (Collapsible): Comms & Availability */}
-                <CollapsibleSectionCard
-                  title="Comms & Availability"
-                  titleClassName="text-slate-200"
-                  open={openCards.comms}
-                  onToggle={() => toggleCard('comms')}
-                  summary={
-                    <>
-                      <Badge
-                        variant="outline"
-                        className={
-                          pilotDraft.isEnabled
-                            ? 'text-[11px] border-emerald-500/40 text-emerald-300'
-                            : 'text-[11px] border-rose-500/40 text-rose-300'
-                        }
-                      >
-                        {pilotDraft.isEnabled ? 'Enabled' : 'Disabled'}
-                      </Badge>
-                      {pilotDraft.isStarter && (
-                        <Badge variant="outline" className="text-[11px] border-cyan-500/40 text-cyan-200">
-                          Starter
-                        </Badge>
-                      )}
-                    </>
-                  }
-                >
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-center">
+                {/* TAB: COMMS & AVAILABILITY */}
+                {inspectorTab === 'comms' && (
+                  <div className="flex flex-col gap-3">
                     <div>
                       <Label className={fieldLabelCls}>Comms Pack Key</Label>
-                      <Input
+                      <input
+                        type="text"
                         value={pilotDraft.commsPackKey}
                         onChange={(e) =>
                           setPilotDraft({ ...pilotDraft, commsPackKey: e.target.value })
@@ -2030,201 +1821,208 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                         className={monoInputCls}
                       />
                     </div>
-                    <div className="flex flex-wrap items-center gap-6 pt-2 md:pt-5">
-                      <label className="flex items-center gap-2.5 text-sm text-slate-200 cursor-pointer">
-                        <Switch
-                          checked={pilotDraft.isStarter}
-                          onCheckedChange={(v) => setPilotDraft({ ...pilotDraft, isStarter: v })}
-                        />
-                        Starter Roster
-                      </label>
-                      <label className="flex items-center gap-2.5 text-sm text-slate-200 cursor-pointer">
-                        <Switch
-                          checked={pilotDraft.isEnabled}
-                          onCheckedChange={(v) => setPilotDraft({ ...pilotDraft, isEnabled: v })}
-                        />
-                        Enabled in Game
-                      </label>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <TacticalSwitchRow
+                        label="Starter Roster"
+                        description="Included in new player starter grants"
+                        checked={pilotDraft.isStarter}
+                        onCheckedChange={(v) => setPilotDraft({ ...pilotDraft, isStarter: v })}
+                        size="sm"
+                        accent="cyan"
+                      />
+                      <TacticalSwitchRow
+                        label="Enabled In Game"
+                        description="Available for Barracks, Packs & Missions"
+                        checked={pilotDraft.isEnabled}
+                        onCheckedChange={(v) => setPilotDraft({ ...pilotDraft, isEnabled: v })}
+                        size="sm"
+                        accent="emerald"
+                      />
                     </div>
                   </div>
-                </CollapsibleSectionCard>
+                )}
 
-                {/* SECTION 5 (Collapsible): Rank-Eligible AI Doctrines */}
-                <CollapsibleSectionCard
-                  title="AI Doctrines"
-                  titleClassName="text-amber-300"
-                  subtitle={
-                    selectedRank && selectedRank.brainLayer !== 'base_loop'
-                      ? `${selectedRank.displayName} · ${formatEnumLabel(selectedRank.brainLayer)} + Base Loop`
-                      : `${selectedRank?.displayName ?? 'Rank'} · Base Loop`
-                  }
-                  open={openCards.doctrines}
-                  onToggle={() => toggleCard('doctrines')}
-                  summary={
-                    <>
-                      <Badge variant="outline" className="text-[11px] font-mono border-slate-700 text-slate-300">
-                        {selectedRank?.abbreviation ?? `R${selectedRankOrder}`} ({legalDoctrines.length})
-                      </Badge>
-                      <Badge variant="outline" className="text-[11px] border-emerald-500/40 text-emerald-300">
-                        {equippedLegalDoctrineCount} equipped
-                      </Badge>
-                    </>
-                  }
-                >
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 max-h-64 overflow-y-auto pr-1">
-                    {legalDoctrines.map((d) => {
-                      const on = pilotDraft.doctrineIds.includes(d.doctrineId);
-                      return (
-                        <button
-                          key={d.doctrineId}
-                          type="button"
-                          onClick={() => toggleId('doctrineIds', d.doctrineId)}
-                          className={`p-3 rounded-md border text-left transition cursor-pointer ${
-                            on
-                              ? 'border-emerald-400 bg-emerald-500/15 text-emerald-50'
-                              : 'border-slate-800 bg-slate-950/70 text-slate-200 hover:border-slate-600'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-sm font-semibold truncate flex items-center gap-1.5">
-                              {on && <Check className="size-3.5 text-emerald-400 shrink-0" />}
-                              {d.displayName}
-                            </span>
-                            <Badge variant="outline" className="text-[10px] font-mono shrink-0">
-                              {formatEnumLabel(d.brainLayer)} · R{d.minRankOrder}+
-                            </Badge>
-                          </div>
-                          <div className="text-xs text-slate-400 mt-1 truncate">
-                            {d.formationShape !== 'none' ? `${formatEnumLabel(d.formationShape)} · ` : ''}
-                            Target: {formatEnumLabel(d.targetPriority)} · {formatEnumLabel(d.tacticalManeuver)}
-                          </div>
-                        </button>
-                      );
-                    })}
-                    {legalDoctrines.length === 0 && (
-                      <div className="col-span-full text-xs text-slate-400 py-3">
-                        No enabled doctrines configured for {selectedRank?.displayName ?? 'this rank'}.
-                      </div>
-                    )}
+                {/* TAB: RANK-ELIGIBLE AI DOCTRINES */}
+                {inspectorTab === 'doctrines' && (
+                  <div className="flex flex-col gap-2.5">
+                    <div className="flex items-center justify-between gap-2 font-mono text-[10px] text-[var(--spa-text-secondary)]">
+                      <span>
+                        [{selectedRank?.displayName ?? 'RANK'} · {legalDoctrines.length} ELIGIBLE]
+                      </span>
+                      <span className="px-1.5 py-0.5 bg-[var(--spa-emerald)] text-[#06070a] font-bold">
+                        [{equippedLegalDoctrineCount} EQUIPPED]
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                      {legalDoctrines.map((d) => {
+                        const on = pilotDraft.doctrineIds.includes(d.doctrineId);
+                        return (
+                          <button
+                            key={d.doctrineId}
+                            type="button"
+                            onClick={() => toggleId('doctrineIds', d.doctrineId)}
+                            className={cn(
+                              'p-2.5 rounded-none border-2 text-left spa-snap cursor-pointer',
+                              on
+                                ? 'border-[var(--spa-emerald)] bg-[var(--spa-emerald-dim)] text-[var(--spa-text-primary)]'
+                                : 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-bright)]'
+                            )}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-mono text-xs font-bold truncate flex items-center gap-1.5">
+                                {on && <Check className="size-3.5 text-[var(--spa-emerald)] shrink-0" />}
+                                {d.displayName}
+                              </span>
+                              <span className="px-1 py-0.5 bg-[var(--spa-bg-deck)] border border-[var(--spa-border-dim)] font-mono text-[9px] uppercase shrink-0">
+                                {formatEnumLabel(d.brainLayer)} · R{d.minRankOrder}+
+                              </span>
+                            </div>
+                            <div className="font-mono text-[10px] text-[var(--spa-text-muted)] mt-1 truncate">
+                              {d.formationShape !== 'none'
+                                ? `${formatEnumLabel(d.formationShape)} · `
+                                : ''}
+                              {formatEnumLabel(d.targetPriority)} · {formatEnumLabel(d.tacticalManeuver)}
+                            </div>
+                          </button>
+                        );
+                      })}
+                      {legalDoctrines.length === 0 && (
+                        <div className="col-span-full font-mono text-xs text-[var(--spa-text-muted)] py-4">
+                          No enabled doctrines configured for {selectedRank?.displayName ?? 'this rank'}.
+                        </div>
+                      )}
+                    </div>
                   </div>
-                </CollapsibleSectionCard>
+                )}
 
-                {/* SECTION 6 (Collapsible): Rank-Eligible Combat Skills */}
-                <CollapsibleSectionCard
-                  title="Combat Skills"
-                  titleClassName="text-cyan-300"
-                  subtitle={`${selectedRank?.displayName ?? `Rank ${selectedRankOrder}`} tier · Max 4 active in 60Hz`}
-                  open={openCards.skills}
-                  onToggle={() => toggleCard('skills')}
-                  summary={
-                    <>
-                      <Badge variant="outline" className="text-[11px] font-mono border-slate-700 text-slate-300">
-                        {selectedRank?.abbreviation ?? `R${selectedRankOrder}`} ({legalSkills.length})
-                      </Badge>
-                      <Badge variant="outline" className="text-[11px] border-cyan-500/40 text-cyan-300">
-                        {equippedLegalSkillCount} equipped
-                      </Badge>
-                    </>
-                  }
-                >
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 max-h-56 overflow-y-auto pr-1">
-                    {legalSkills.map((s) => {
-                      const on = pilotDraft.skillIds.includes(s.skillId);
-                      return (
-                        <button
-                          key={s.skillId}
-                          type="button"
-                          onClick={() => toggleId('skillIds', s.skillId)}
-                          className={`p-3 rounded-md border text-left transition cursor-pointer ${
-                            on
-                              ? 'border-cyan-400 bg-cyan-500/15 text-cyan-50'
-                              : 'border-slate-800 bg-slate-950/70 text-slate-200 hover:border-slate-600'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-sm font-semibold truncate flex items-center gap-1.5">
-                              {on && <Check className="size-3.5 text-cyan-400 shrink-0" />}
-                              {s.displayName}
-                            </span>
-                            <Badge variant="outline" className="text-[10px] font-mono shrink-0">
-                              R{s.minRankOrder}+ · {s.cooldownSec}s CD
-                            </Badge>
-                          </div>
-                          <div className="text-xs text-slate-400 mt-1 truncate">
-                            {formatEnumLabel(s.triggerType)} ({formatEnumLabel(s.scopeType)}) →{' '}
-                            <span className="font-mono text-cyan-200/90">
-                              {formatSkillModifierSummary(s, unitModifierRegistryMap, 3)}
-                            </span>
-                          </div>
-                        </button>
-                      );
-                    })}
-                    {legalSkills.length === 0 && (
-                      <div className="col-span-full text-xs text-slate-400 py-3">
-                        No enabled combat skills configured for {selectedRank?.displayName ?? 'this rank'}.
-                      </div>
-                    )}
+                {/* TAB: RANK-ELIGIBLE COMBAT SKILLS */}
+                {inspectorTab === 'skills' && (
+                  <div className="flex flex-col gap-2.5">
+                    <div className="flex items-center justify-between gap-2 font-mono text-[10px] text-[var(--spa-text-secondary)]">
+                      <span>
+                        [{selectedRank?.displayName ?? `R${selectedRankOrder}`} · MAX 4 ACTIVE IN 60HZ]
+                      </span>
+                      <span className="px-1.5 py-0.5 bg-[var(--spa-cyan)] text-[#06070a] font-bold">
+                        [{equippedLegalSkillCount} EQUIPPED]
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                      {legalSkills.map((s) => {
+                        const on = pilotDraft.skillIds.includes(s.skillId);
+                        return (
+                          <button
+                            key={s.skillId}
+                            type="button"
+                            onClick={() => toggleId('skillIds', s.skillId)}
+                            className={cn(
+                              'p-2.5 rounded-none border-2 text-left spa-snap cursor-pointer',
+                              on
+                                ? 'border-[var(--spa-cyan)] bg-[var(--spa-cyan-dim)] text-[var(--spa-text-primary)]'
+                                : 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-bright)]'
+                            )}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-mono text-xs font-bold truncate flex items-center gap-1.5">
+                                {on && <Check className="size-3.5 text-[var(--spa-cyan)] shrink-0" />}
+                                {s.displayName}
+                              </span>
+                              <span className="px-1 py-0.5 bg-[var(--spa-bg-deck)] border border-[var(--spa-border-dim)] font-mono text-[9px] shrink-0">
+                                R{s.minRankOrder}+ · {s.cooldownSec}s CD
+                              </span>
+                            </div>
+                            <div className="font-mono text-[10px] text-[var(--spa-text-muted)] mt-1 truncate">
+                              {formatEnumLabel(s.triggerType)} ({formatEnumLabel(s.scopeType)}) →{' '}
+                              <span className="text-[var(--spa-cyan)]">
+                                {formatSkillModifierSummary(s, unitModifierRegistryMap, 3)}
+                              </span>
+                            </div>
+                          </button>
+                        );
+                      })}
+                      {legalSkills.length === 0 && (
+                        <div className="col-span-full font-mono text-xs text-[var(--spa-text-muted)] py-4">
+                          No enabled combat skills configured for {selectedRank?.displayName ?? 'this rank'}.
+                        </div>
+                      )}
+                    </div>
                   </div>
-                </CollapsibleSectionCard>
+                )}
 
-                {/* SECTION 7 (Collapsible): Rank-Eligible Passives, Auras & Chain Perks */}
-                <CollapsibleSectionCard
-                  title="Passives, Auras & Chain Perks"
-                  titleClassName="text-purple-300"
-                  subtitle={`${selectedRank?.displayName ?? `Rank ${selectedRankOrder}`} tier + Class Affinities`}
-                  open={openCards.perks}
-                  onToggle={() => toggleCard('perks')}
-                  summary={
-                    <>
-                      <Badge variant="outline" className="text-[11px] font-mono border-slate-700 text-slate-300">
-                        {selectedRank?.abbreviation ?? `R${selectedRankOrder}`} ({legalPerks.length})
-                      </Badge>
-                      <Badge variant="outline" className="text-[11px] border-purple-500/40 text-purple-300">
-                        {equippedLegalPerkCount} equipped
-                      </Badge>
-                    </>
-                  }
-                >
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 max-h-56 overflow-y-auto pr-1">
-                    {legalPerks.map((p) => {
-                      const on = pilotDraft.perkIds.includes(p.perkId);
-                      return (
-                        <button
-                          key={p.perkId}
-                          type="button"
-                          onClick={() => toggleId('perkIds', p.perkId)}
-                          className={`p-3 rounded-md border text-left transition cursor-pointer ${
-                            on
-                              ? 'border-purple-400 bg-purple-500/15 text-purple-50'
-                              : 'border-slate-800 bg-slate-950/70 text-slate-200 hover:border-slate-600'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-sm font-semibold truncate flex items-center gap-1.5">
-                              {on && <Check className="size-3.5 text-purple-400 shrink-0" />}
-                              {p.displayName}
-                            </span>
-                            <Badge variant="outline" className="text-[10px] font-mono shrink-0">
-                              {formatEnumLabel(p.perkCategory)} · R{p.minRankOrder}+
-                            </Badge>
-                          </div>
-                          <div className="text-xs text-slate-400 mt-1 truncate font-mono">
-                            {formatPerkModifierSummary(p, unitModifierRegistryMap, 3)} ({formatEnumLabel(p.scopeType)})
-                            {p.requiresPreferredClass ? ' · PrefHull' : ''}
-                            {p.requiresFullChain ? ' · 5/5 Chain' : ''}
-                          </div>
-                        </button>
-                      );
-                    })}
-                    {legalPerks.length === 0 && (
-                      <div className="col-span-full text-xs text-slate-400 py-3">
-                        No enabled perks configured for {selectedRank?.displayName ?? 'this rank'}.
-                      </div>
-                    )}
+                {/* TAB: RANK-ELIGIBLE PASSIVES, AURAS & CHAIN PERKS */}
+                {inspectorTab === 'perks' && (
+                  <div className="flex flex-col gap-2.5">
+                    <div className="flex items-center justify-between gap-2 font-mono text-[10px] text-[var(--spa-text-secondary)]">
+                      <span>
+                        [{selectedRank?.displayName ?? `R${selectedRankOrder}`} · PASSIVES &amp; CHAIN PERKS]
+                      </span>
+                      <span className="px-1.5 py-0.5 bg-[var(--spa-magenta)] text-[#06070a] font-bold">
+                        [{equippedLegalPerkCount} EQUIPPED]
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                      {legalPerks.map((p) => {
+                        const on = pilotDraft.perkIds.includes(p.perkId);
+                        return (
+                          <button
+                            key={p.perkId}
+                            type="button"
+                            onClick={() => toggleId('perkIds', p.perkId)}
+                            className={cn(
+                              'p-2.5 rounded-none border-2 text-left spa-snap cursor-pointer',
+                              on
+                                ? 'border-[var(--spa-magenta)] bg-[var(--spa-magenta-dim)] text-[var(--spa-text-primary)]'
+                                : 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-bright)]'
+                            )}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-mono text-xs font-bold truncate flex items-center gap-1.5">
+                                {on && <Check className="size-3.5 text-[var(--spa-magenta)] shrink-0" />}
+                                {p.displayName}
+                              </span>
+                              <span className="px-1 py-0.5 bg-[var(--spa-bg-deck)] border border-[var(--spa-border-dim)] font-mono text-[9px] shrink-0">
+                                {formatEnumLabel(p.perkCategory)} · R{p.minRankOrder}+
+                              </span>
+                            </div>
+                            <div className="font-mono text-[10px] text-[var(--spa-text-muted)] mt-1 truncate">
+                              {formatPerkModifierSummary(p, unitModifierRegistryMap, 3)} (
+                              {formatEnumLabel(p.scopeType)})
+                              {p.requiresPreferredClass ? ' · PrefHull' : ''}
+                              {p.requiresFullChain ? ' · 5/5 Chain' : ''}
+                            </div>
+                          </button>
+                        );
+                      })}
+                      {legalPerks.length === 0 && (
+                        <div className="col-span-full font-mono text-xs text-[var(--spa-text-muted)] py-4">
+                          No enabled perks configured for {selectedRank?.displayName ?? 'this rank'}.
+                        </div>
+                      )}
+                    </div>
                   </div>
-                </CollapsibleSectionCard>
+                )}
               </div>
+            </div>
           </div>
+
+          {/* Bottom Chyron Commit Bar for Pilot Studio */}
+          <WorkbenchCommitBar
+            dirtyCount={
+              pilotDirtyCount > 0
+                ? pilotDirtyCount
+                : pilotDraft.pilotId === 0 && pilotDraft.name.trim()
+                ? 1
+                : 0
+            }
+            saving={busy}
+            statusMessage={statusMsg?.kind === 'ok' ? statusMsg.text : null}
+            errorMessage={statusMsg?.kind === 'err' ? statusMsg.text : null}
+            onDismissToast={() => setStatusMsg(null)}
+            onDiscard={savedPilot ? () => setPilotDraft({ ...savedPilot }) : undefined}
+            onCommit={() => void handleSavePilot()}
+            commitLabel="SAVE PILOT"
+            alwaysVisible
+            hotkeysDisabled={pendingConfirmDelete !== null || pendingPilotSwitch !== null}
+          />
         </div>
       )}
 
@@ -2394,15 +2192,12 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                                   .join(' ')}`
                               : ''}
                           </span>
-                          <button
-                            type="button"
-                            title="Delete evolution edge"
+                          <InlineConfirmArm
                             disabled={busy}
-                            onClick={() => void handleDeleteEvoEdge(edge.evoId)}
-                            className="ml-1 text-rose-400 hover:text-rose-300 cursor-pointer"
-                          >
-                            <Trash2 className="size-3.5" />
-                          </button>
+                            onConfirm={() => void handleDeleteEvoEdge(edge.evoId)}
+                            ariaLabel={`Delete evolution edge #${edge.evoId}`}
+                            className="ml-1"
+                          />
                         </div>
                       )}
                     </React.Fragment>
@@ -3022,125 +2817,82 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                       }))}
                     />
                   </div>
-                  <div>
-                    <Label className={fieldLabelCls}>Spacing (px, 0..500)</Label>
-                    <Input
-                      type="number"
-                      min={0}
-                      max={500}
-                      step={2}
-                      value={doctrineDraft.spacingPx}
-                      onChange={(e) =>
-                        setDoctrineDraft({
-                          ...doctrineDraft,
-                          spacingPx: parseFloat(e.target.value),
-                        })
-                      }
-                      className={monoInputCls}
-                    />
-                  </div>
-                  <div>
-                    <Label className={fieldLabelCls}>Aggression (0..1)</Label>
-                    <Input
-                      type="number"
-                      min={0}
-                      max={1}
-                      step={0.05}
-                      value={doctrineDraft.aggression}
-                      onChange={(e) =>
-                        setDoctrineDraft({
-                          ...doctrineDraft,
-                          aggression: parseFloat(e.target.value),
-                        })
-                      }
-                      className={monoInputCls}
-                    />
-                  </div>
-                  <div>
-                    <Label className={fieldLabelCls}>Caution (0..1)</Label>
-                    <Input
-                      type="number"
-                      min={0}
-                      max={1}
-                      step={0.05}
-                      value={doctrineDraft.caution}
-                      onChange={(e) =>
-                        setDoctrineDraft({
-                          ...doctrineDraft,
-                          caution: parseFloat(e.target.value),
-                        })
-                      }
-                      className={monoInputCls}
-                    />
-                  </div>
-                  <div>
-                    <Label className={fieldLabelCls}>Cohesion Weight (0..1)</Label>
-                    <Input
-                      type="number"
-                      min={0}
-                      max={1}
-                      step={0.05}
-                      value={doctrineDraft.cohesionWeight}
-                      onChange={(e) =>
-                        setDoctrineDraft({
-                          ...doctrineDraft,
-                          cohesionWeight: parseFloat(e.target.value),
-                        })
-                      }
-                      className={monoInputCls}
-                    />
-                  </div>
-                  <div>
-                    <Label className={fieldLabelCls}>Disengage HP % (0..1)</Label>
-                    <Input
-                      type="number"
-                      min={0}
-                      max={1}
-                      step={0.05}
-                      value={doctrineDraft.disengageHpPct}
-                      onChange={(e) =>
-                        setDoctrineDraft({
-                          ...doctrineDraft,
-                          disengageHpPct: parseFloat(e.target.value),
-                        })
-                      }
-                      className={monoInputCls}
-                    />
-                  </div>
-                  <div>
-                    <Label className={fieldLabelCls}>Engagement Range Mult (&gt;0..3)</Label>
-                    <Input
-                      type="number"
-                      min={0.05}
-                      max={3}
-                      step={0.05}
-                      value={doctrineDraft.engagementRangeMult}
-                      onChange={(e) =>
-                        setDoctrineDraft({
-                          ...doctrineDraft,
-                          engagementRangeMult: parseFloat(e.target.value),
-                        })
-                      }
-                      className={monoInputCls}
-                    />
-                  </div>
-                  <div>
-                    <Label className={fieldLabelCls}>Flank Angle (°, 0..180)</Label>
-                    <Input
-                      type="number"
-                      min={0}
-                      max={180}
-                      step={5}
-                      value={doctrineDraft.flankAngleDeg}
-                      onChange={(e) =>
-                        setDoctrineDraft({
-                          ...doctrineDraft,
-                          flankAngleDeg: parseFloat(e.target.value),
-                        })
-                      }
-                      className={monoInputCls}
-                    />
-                  </div>
+                  <TacticalSliderField
+                    label="Spacing"
+                    value={doctrineDraft.spacingPx}
+                    onChange={(spacingPx) => setDoctrineDraft({ ...doctrineDraft, spacingPx })}
+                    min={0}
+                    max={500}
+                    step={2}
+                    integer
+                    unit="PX"
+                    accent="cyan"
+                  />
+                  <TacticalSliderField
+                    label="Aggression"
+                    value={doctrineDraft.aggression}
+                    onChange={(aggression) => setDoctrineDraft({ ...doctrineDraft, aggression })}
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    accent="amber"
+                  />
+                  <TacticalSliderField
+                    label="Caution"
+                    value={doctrineDraft.caution}
+                    onChange={(caution) => setDoctrineDraft({ ...doctrineDraft, caution })}
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    accent="cyan"
+                  />
+                  <TacticalSliderField
+                    label="Cohesion Weight"
+                    value={doctrineDraft.cohesionWeight}
+                    onChange={(cohesionWeight) =>
+                      setDoctrineDraft({ ...doctrineDraft, cohesionWeight })
+                    }
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    accent="emerald"
+                  />
+                  <TacticalSliderField
+                    label="Disengage HP %"
+                    value={doctrineDraft.disengageHpPct}
+                    onChange={(disengageHpPct) =>
+                      setDoctrineDraft({ ...doctrineDraft, disengageHpPct })
+                    }
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    accent="magenta"
+                  />
+                  <TacticalSliderField
+                    label="Engagement Range Mult"
+                    value={doctrineDraft.engagementRangeMult}
+                    onChange={(engagementRangeMult) =>
+                      setDoctrineDraft({ ...doctrineDraft, engagementRangeMult })
+                    }
+                    min={0.05}
+                    max={3}
+                    step={0.05}
+                    unit="×"
+                    accent="cyan"
+                  />
+                  <TacticalSliderField
+                    label="Flank Angle"
+                    value={doctrineDraft.flankAngleDeg}
+                    onChange={(flankAngleDeg) =>
+                      setDoctrineDraft({ ...doctrineDraft, flankAngleDeg })
+                    }
+                    min={0}
+                    max={180}
+                    step={5}
+                    integer
+                    unit="DEG"
+                    accent="amber"
+                  />
 
                   {/* Guarded System Flags */}
                   <div className="sm:col-span-2 rounded-md border border-slate-800 bg-slate-900/55 p-3 flex flex-wrap items-center gap-5">
@@ -3216,30 +2968,22 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                     {doctrineDraft.doctrineId > 0 &&
                     !doctrineDraft.isEnsignDefault &&
                     !doctrineDraft.isDroneFallback ? (
-                      <Button
-                        type="button"
+                      <DeckButton
                         size="sm"
-                        variant="destructive"
+                        variant="danger"
                         disabled={busy}
-                        onClick={async () => {
-                          setBusy(true);
-                          try {
-                            const res = await deleteAdminDoctrine(doctrineDraft.doctrineId);
-                            applyCatalogUpdate(res.catalog);
-                            setDoctrineDraft(emptyDoctrine());
-                            setStatusMsg({ kind: 'ok', text: 'Deleted doctrine' });
-                          } catch (err) {
-                            setStatusMsg({
-                              kind: 'err',
-                              text: err instanceof Error ? err.message : String(err),
-                            });
-                          } finally {
-                            setBusy(false);
-                          }
-                        }}
+                        onClick={() =>
+                          setPendingConfirmDelete({
+                            kind: 'doctrine',
+                            id: doctrineDraft.doctrineId,
+                            name: doctrineDraft.displayName || doctrineDraft.slug,
+                            slug: doctrineDraft.slug,
+                          })
+                        }
                       >
-                        <Trash2 className="size-3.5 mr-1.5" /> Delete
-                      </Button>
+                        <Trash2 className="size-3.5" />
+                        <span>Delete</span>
+                      </DeckButton>
                     ) : (
                       <div className="text-[11px] text-slate-400">
                         {doctrineDraft.doctrineId > 0 &&
@@ -3472,30 +3216,22 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                 />
                 <div className="sm:col-span-2 flex justify-between pt-2 border-t border-slate-800">
                   {skillDraft.skillId > 0 ? (
-                    <Button
-                      type="button"
+                    <DeckButton
                       size="sm"
-                      variant="destructive"
+                      variant="danger"
                       disabled={busy}
-                      onClick={async () => {
-                        setBusy(true);
-                        try {
-                          const res = await deleteAdminSkill(skillDraft.skillId);
-                          applyCatalogUpdate(res.catalog);
-                          setSkillDraft(emptySkill());
-                          setStatusMsg({ kind: 'ok', text: 'Deleted skill' });
-                        } catch (err) {
-                          setStatusMsg({
-                            kind: 'err',
-                            text: err instanceof Error ? err.message : String(err),
-                          });
-                        } finally {
-                          setBusy(false);
-                        }
-                      }}
+                      onClick={() =>
+                        setPendingConfirmDelete({
+                          kind: 'skill',
+                          id: skillDraft.skillId,
+                          name: skillDraft.displayName || skillDraft.slug,
+                          slug: skillDraft.slug,
+                        })
+                      }
                     >
-                      <Trash2 className="size-3.5 mr-1.5" /> Delete
-                    </Button>
+                      <Trash2 className="size-3.5" />
+                      <span>Delete</span>
+                    </DeckButton>
                   ) : (
                     <div />
                   )}
@@ -3685,30 +3421,22 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                 />
                 <div className="sm:col-span-2 flex justify-between pt-2 border-t border-slate-800">
                   {perkDraft.perkId > 0 ? (
-                    <Button
-                      type="button"
+                    <DeckButton
                       size="sm"
-                      variant="destructive"
+                      variant="danger"
                       disabled={busy}
-                      onClick={async () => {
-                        setBusy(true);
-                        try {
-                          const res = await deleteAdminPerk(perkDraft.perkId);
-                          applyCatalogUpdate(res.catalog);
-                          setPerkDraft(emptyPerk());
-                          setStatusMsg({ kind: 'ok', text: 'Deleted perk' });
-                        } catch (err) {
-                          setStatusMsg({
-                            kind: 'err',
-                            text: err instanceof Error ? err.message : String(err),
-                          });
-                        } finally {
-                          setBusy(false);
-                        }
-                      }}
+                      onClick={() =>
+                        setPendingConfirmDelete({
+                          kind: 'perk',
+                          id: perkDraft.perkId,
+                          name: perkDraft.displayName || perkDraft.slug,
+                          slug: perkDraft.slug,
+                        })
+                      }
                     >
-                      <Trash2 className="size-3.5 mr-1.5" /> Delete
-                    </Button>
+                      <Trash2 className="size-3.5" />
+                      <span>Delete</span>
+                    </DeckButton>
                   ) : (
                     <div />
                   )}
@@ -3737,7 +3465,7 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                         setBusy(false);
                       }
                     }}
-                    className="h-9 px-4 text-xs font-semibold bg-emerald-500 text-slate-950 hover:bg-emerald-400 cursor-pointer"
+                    className="h-8 px-4 rounded-none text-xs font-mono font-bold uppercase bg-[var(--spa-emerald)] text-[#06070a] hover:brightness-110 cursor-pointer"
                   >
                     <Save className="size-3.5 mr-1.5" /> Save Perk
                   </Button>
@@ -3747,6 +3475,62 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
           )}
         </div>
       )}
+
+      {/* Tier 2 Destructive Confirmation Dialog (Pilot / Doctrine / Skill / Perk) */}
+      <AdminConfirmDialog
+        open={pendingConfirmDelete !== null}
+        title={
+          pendingConfirmDelete
+            ? `Delete ${pendingConfirmDelete.kind.toUpperCase()}`
+            : 'Confirm Delete'
+        }
+        description={
+          pendingConfirmDelete
+            ? `Permanently delete ${pendingConfirmDelete.kind} "${pendingConfirmDelete.name}" from PostgreSQL?`
+            : ''
+        }
+        accent="danger"
+        confirmLabel={
+          pendingConfirmDelete ? `Delete ${pendingConfirmDelete.kind}` : 'Delete'
+        }
+        busy={busy}
+        impactItems={
+          pendingConfirmDelete
+            ? [
+                { label: 'Record Type', value: pendingConfirmDelete.kind.toUpperCase() },
+                { label: 'Name', value: pendingConfirmDelete.name, tone: 'danger' },
+                {
+                  label: 'Slug / ID',
+                  value: `${pendingConfirmDelete.slug} (#${pendingConfirmDelete.id})`,
+                },
+              ]
+            : undefined
+        }
+        onCancel={() => setPendingConfirmDelete(null)}
+        onConfirm={() => void executeConfirmedDelete()}
+      />
+
+      {/* Unsaved Pilot Switch Guard */}
+      <UnsavedChangesGuardDialog
+        open={pendingPilotSwitch !== null}
+        title="Unsaved Pilot Changes"
+        description={`You have ${pilotDirtyCount} unsaved edit(s) on "${pilotDraft.name || 'New Pilot'}". Save before switching pilots?`}
+        saving={busy}
+        onCancel={() => setPendingPilotSwitch(null)}
+        onDiscardAndContinue={() => {
+          const next = pendingPilotSwitch;
+          setPendingPilotSwitch(null);
+          if (next) setPilotDraft({ ...next });
+        }}
+        onSaveAndContinue={async () => {
+          const next = pendingPilotSwitch;
+          const ok = await handleSavePilot();
+          if (ok && next) {
+            setPendingPilotSwitch(null);
+            setPilotDraft({ ...next });
+          }
+        }}
+      />
     </div>
   );
 };

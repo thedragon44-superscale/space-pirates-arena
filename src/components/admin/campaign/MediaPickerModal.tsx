@@ -1,18 +1,15 @@
 // src/components/admin/campaign/MediaPickerModal.tsx
-// Admin-only Media Picker Modal with category filter tabs, search, visual image grid
-// (thumbnails + dimensions + file size), inline HTML5 audio auditioning with progress scrubbers,
-// integrated batch <AssetDropzone />, reference-conflict delete guard, and one-click assignment.
+// Toonami Broadcast Deck Media Picker Modal with 5 category tabs (Backdrops | Portraits | Voice | Music | SFX),
+// search, visual image grid, TacticalAudioStrip auditioning, integrated <AssetDropzone />,
+// Tier 1 delete arm + reference-conflict force delete guard.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Check,
   ImageOff,
-  Pause,
-  Play,
   Plus,
   RefreshCw,
   Search,
-  Trash2,
   X,
 } from 'lucide-react';
 import {
@@ -22,10 +19,9 @@ import {
   adminDeleteNarrativeAsset,
   adminListNarrativeAssets,
 } from '../../../services/campaignAdminService';
+import { useAdminAudioStore } from '../../../stores/useAdminAudioStore';
 import { resolveNarrativeMediaUrl, withMediaRetryParam } from '../../../utils/mediaUrl';
 import { cn } from '@/lib/utils';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
 import {
   Dialog,
   DialogContent,
@@ -33,16 +29,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
-import { ScrollArea } from '@/components/ui/scroll-area';
-import { Slider } from '@/components/ui/slider';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { TacticalFrame, TacticalTabBar, type TacticalTabItem } from '@/components/ui/tactical';
 import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from '@/components/ui/tooltip';
-import { ChamferButton, TacticalFrame } from '@/components/ui/tactical';
+  DeckButton,
+  DeckIconButton,
+  InlineConfirmArm,
+  TacticalAudioStrip,
+} from '../ui';
 import { AssetDropzone } from './AssetDropzone';
 
 export interface MediaPickerModalProps {
@@ -54,11 +47,12 @@ export interface MediaPickerModalProps {
   onClose: () => void;
 }
 
-const TABS: Array<{ id: NarrativeAssetCategory; label: string }> = [
-  { id: 'backdrop', label: 'Backdrops' },
-  { id: 'portrait', label: 'Portraits' },
-  { id: 'voice', label: 'Voice Clips' },
-  { id: 'music', label: 'Music' },
+const CATEGORY_TABS: readonly TacticalTabItem<NarrativeAssetCategory>[] = [
+  { id: 'backdrop', label: 'Backdrops', accent: 'cyan' },
+  { id: 'portrait', label: 'Portraits', accent: 'emerald' },
+  { id: 'voice', label: 'Voice Clips', accent: 'amber' },
+  { id: 'music', label: 'Music', accent: 'cyan' },
+  { id: 'sfx', label: 'SFX', accent: 'magenta' },
 ];
 
 function formatBytes(bytes: number): string {
@@ -94,29 +88,16 @@ export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
   const [thumbFallbackById, setThumbFallbackById] = useState<Record<number, boolean>>({});
   const [retryNonceById, setRetryNonceById] = useState<Record<number, number>>({});
 
-  // Conflict confirmation state when deleting a referenced asset
   const [deleteConflict, setDeleteConflict] = useState<{
     asset: NarrativeAsset;
     message: string;
     references: NarrativeAssetReference[];
   } | null>(null);
 
-  // Shared HTML5 <audio> audition state (uses Go server Accept-Ranges for smooth seeking)
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-  const [playingId, setPlayingId] = useState<number | null>(null);
-  const [audioCurrentSec, setAudioCurrentSec] = useState<number>(0);
-  const [audioDurationSec, setAudioDurationSec] = useState<number>(0);
-
   const loadSeqRef = useRef<number>(0);
 
   const stopAudio = useCallback(() => {
-    if (audioRef.current) {
-      audioRef.current.pause();
-      audioRef.current.currentTime = 0;
-    }
-    setPlayingId(null);
-    setAudioCurrentSec(0);
-    setAudioDurationSec(0);
+    useAdminAudioStore.getState().stop();
   }, []);
 
   useEffect(() => {
@@ -133,18 +114,9 @@ export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
   useEffect(() => {
     return () => {
       loadSeqRef.current++;
-      const audio = audioRef.current;
-      if (audio) {
-        audio.pause();
-        audio.ontimeupdate = null;
-        audio.onloadedmetadata = null;
-        audio.onended = null;
-        audio.removeAttribute('src');
-        audio.load();
-        audioRef.current = null;
-      }
+      stopAudio();
     };
-  }, []);
+  }, [stopAudio]);
 
   const loadAssets = useCallback(async () => {
     if (!open) return;
@@ -177,43 +149,6 @@ export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
     };
   }, [open, loadAssets]);
 
-  const togglePlayAudio = (asset: NarrativeAsset) => {
-    if (!audioRef.current) {
-      const a = new Audio();
-      a.preload = 'metadata';
-      a.ontimeupdate = () => setAudioCurrentSec(a.currentTime || 0);
-      a.onloadedmetadata = () => setAudioDurationSec(isFinite(a.duration) ? a.duration : 0);
-      a.onended = () => {
-        setPlayingId(null);
-        setAudioCurrentSec(0);
-      };
-      audioRef.current = a;
-    }
-    const audio = audioRef.current;
-    if (playingId === asset.id) {
-      audio.pause();
-      setPlayingId(null);
-      return;
-    }
-    const url = resolveNarrativeMediaUrl(asset.filePath);
-    if (audio.src !== url) {
-      audio.src = url;
-      setAudioCurrentSec(0);
-      setAudioDurationSec(asset.durationMs ? asset.durationMs / 1000 : 0);
-    }
-    setPlayingId(asset.id);
-    void audio.play().catch((err) => {
-      setError(`Audio playback failed: ${err instanceof Error ? err.message : String(err)}`);
-      setPlayingId(null);
-    });
-  };
-
-  const handleSeek = (asset: NarrativeAsset, nextSec: number) => {
-    if (playingId !== asset.id || !audioRef.current) return;
-    audioRef.current.currentTime = nextSec;
-    setAudioCurrentSec(nextSec);
-  };
-
   const handleDelete = async (asset: NarrativeAsset, force = false) => {
     setError(null);
     try {
@@ -226,7 +161,9 @@ export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
         });
         return;
       }
-      if (playingId === asset.id) stopAudio();
+      if (useAdminAudioStore.getState().activeSrc === asset.filePath) {
+        stopAudio();
+      }
       setDeleteConflict(null);
       await loadAssets();
     } catch (e) {
@@ -246,189 +183,166 @@ export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
         }
       }}
     >
-      <DialogContent className="sm:max-w-5xl max-h-[88vh] p-0 border-0 bg-transparent shadow-none gap-0 overflow-hidden select-none flex flex-col">
+      <DialogContent className="sm:max-w-5xl w-[95vw] h-[86vh] max-h-[86vh] p-0 border-0 bg-transparent shadow-none gap-0 overflow-hidden select-none flex flex-col">
         <TacticalFrame
           variant="bulkhead"
           chamfer="md"
           accent="cyan"
-          className="w-full max-h-[88vh] flex flex-col"
-          contentClassName="flex flex-col flex-1 min-h-0"
+          className="w-full h-full flex flex-col overflow-hidden shadow-[4px_4px_0px_#000000]"
+          contentClassName="flex flex-col flex-1 min-h-0 overflow-hidden"
         >
-        {/* Header */}
-        <DialogHeader className="shrink-0 px-5 py-3.5 bg-[var(--spa-surface-well)] border-b border-[var(--spa-border-dim)] pr-12">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <DialogDescription className="text-[10px] font-mono uppercase tracking-[0.2em] text-[var(--spa-cyan)]">
-                Narrative Media Registry
-              </DialogDescription>
-              <DialogTitle className="font-display text-lg font-bold uppercase tracking-[0.1em] text-[var(--spa-text-primary)]">
-                {title || 'Select or Upload Media Asset'}
-              </DialogTitle>
-            </div>
+          {/* Header */}
+          <DialogHeader className="shrink-0 px-5 py-3.5 bg-[var(--spa-surface-well)] border-b-2 border-[var(--spa-border-dim)] pr-12">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <DialogDescription className="text-[10px] font-mono uppercase tracking-[0.2em] text-[var(--spa-cyan)]">
+                  Narrative Media Registry
+                </DialogDescription>
+                <DialogTitle className="font-display text-lg font-bold uppercase tracking-[0.1em] text-[var(--spa-text-primary)]">
+                  {title || 'Select or Upload Media Asset'}
+                </DialogTitle>
+              </div>
 
-            <div className="flex items-center gap-2">
-              <ChamferButton
-                type="button"
-                size="sm"
-                variant={showUpload ? 'primary' : 'telemetry'}
-                onClick={() => setShowUpload((v) => !v)}
-                className="h-8"
-              >
-                <Plus className="size-3.5" />
-                <span>{showUpload ? 'Hide Uploader' : 'Upload New'}</span>
-              </ChamferButton>
+              <div className="flex items-center gap-2">
+                <DeckButton
+                  type="button"
+                  size="md"
+                  variant={showUpload ? 'primary' : 'secondary'}
+                  onClick={() => setShowUpload((v) => !v)}
+                >
+                  <Plus className="size-3.5" />
+                  <span>{showUpload ? 'Hide Uploader' : 'Upload New'}</span>
+                </DeckButton>
 
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <ChamferButton
-                      type="button"
-                      size="xs"
-                      variant="ghost"
-                      onClick={() => void loadAssets()}
-                      aria-label="Refresh assets"
-                      className="h-8 w-8 p-0 bg-[var(--spa-border-dim)]"
-                    />
-                  }
+                <DeckIconButton
+                  type="button"
+                  size="md"
+                  variant="secondary"
+                  ariaLabel="Refresh assets"
+                  title="Refresh Assets"
+                  onClick={() => void loadAssets()}
                 >
                   <RefreshCw className={cn('size-3.5', loading && 'animate-spin')} />
-                </TooltipTrigger>
-                <TooltipContent side="bottom" className="font-mono text-[10px]">
-                  Refresh Assets
-                </TooltipContent>
-              </Tooltip>
-            </div>
-          </div>
-        </DialogHeader>
-
-        {/* Filter Tabs & Search Bar */}
-        <div className="shrink-0 px-5 py-2.5 bg-[var(--spa-bg-obsidian)]/75 border-b border-[var(--spa-border-dim)] flex flex-wrap items-center justify-between gap-3">
-          <Tabs
-            value={category}
-            onValueChange={(val) => {
-              stopAudio();
-              setCategory(val as NarrativeAssetCategory);
-              setDeleteConflict(null);
-            }}
-          >
-            <TabsList className="h-8 spa-chamfer-sm bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)] p-0.5 gap-0.5">
-              {TABS.map((t) => (
-                <TabsTrigger
-                  key={t.id}
-                  value={t.id}
-                  className="spa-chamfer-sm px-3 font-display text-xs font-bold uppercase tracking-wider text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)] data-active:bg-[var(--spa-cyan)]/20 data-active:text-[var(--spa-cyan)] spa-snap cursor-pointer"
-                >
-                  {t.label}
-                </TabsTrigger>
-              ))}
-            </TabsList>
-          </Tabs>
-
-          <div className="relative flex items-center w-full sm:w-72">
-            <Search className="pointer-events-none absolute left-2.5 size-3.5 text-[var(--spa-text-muted)]" />
-            <Input
-              type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search label, slug, or tags..."
-              aria-label="Search narrative media assets"
-              className="h-8 rounded-none pl-8 pr-7 bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] focus-visible:border-[var(--spa-cyan)] text-xs text-[var(--spa-text-primary)]"
-            />
-            {query && (
-              <button
-                type="button"
-                aria-label="Clear search"
-                onClick={() => setQuery('')}
-                className="absolute right-2 size-4 flex items-center justify-center text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)] cursor-pointer"
-              >
-                <X className="size-3" />
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* Collapsible Batch Upload Dropzone */}
-        {showUpload && (
-          <div className="shrink-0 px-5 py-2 bg-[var(--spa-surface-smoked-hover)] border-b border-[var(--spa-border-dim)]">
-            <AssetDropzone
-              category={category}
-              compact
-              onUploaded={() => {
-                void loadAssets();
-              }}
-            />
-          </div>
-        )}
-
-        {/* Reference Conflict Warning Banner */}
-        {deleteConflict && (
-          <div className="shrink-0 mx-5 mt-3 p-3.5 spa-chamfer-sm bg-amber-500/14 border border-amber-400/55 flex flex-col gap-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 text-xs font-mono font-bold text-amber-200">
-                <AlertTriangle className="size-3.5 shrink-0" />
-                <span>{deleteConflict.message}</span>
-              </span>
-              <div className="flex items-center gap-2">
-                <ChamferButton
-                  type="button"
-                  size="xs"
-                  variant="danger"
-                  onClick={() => void handleDelete(deleteConflict.asset, true)}
-                >
-                  Force Delete
-                </ChamferButton>
-                <ChamferButton
-                  type="button"
-                  size="xs"
-                  variant="ghost"
-                  onClick={() => setDeleteConflict(null)}
-                  className="bg-[var(--spa-border-dim)]"
-                >
-                  Cancel
-                </ChamferButton>
+                </DeckIconButton>
               </div>
             </div>
-            <div className="flex flex-wrap gap-1.5 text-[10px] font-mono text-amber-100/90">
-              {deleteConflict.references.map((r, idx) => (
-                <Badge
-                  key={idx}
-                  variant="outline"
-                  className="h-5 px-2 bg-black/40 border-amber-400/30 text-amber-100 normal-case"
+          </DialogHeader>
+
+          {/* Filter Tabs & Search Bar */}
+          <div className="shrink-0 px-5 py-2 bg-[var(--spa-bg-deck)] border-b-2 border-[var(--spa-border-dim)] flex flex-wrap items-center justify-between gap-3">
+            <TacticalTabBar
+              items={CATEGORY_TABS}
+              value={category}
+              onChange={(val) => {
+                stopAudio();
+                setCategory(val);
+                setDeleteConflict(null);
+              }}
+              size="sm"
+            />
+
+            <div className="relative flex items-center w-full sm:w-72">
+              <Search className="pointer-events-none absolute left-2.5 size-3.5 text-[var(--spa-text-muted)]" />
+              <input
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search label, slug, or tags..."
+                aria-label="Search narrative media assets"
+                className="spa-input-deck h-8 w-full pl-8 pr-7 font-mono text-xs"
+              />
+              {query && (
+                <button
+                  type="button"
+                  aria-label="Clear search"
+                  onClick={() => setQuery('')}
+                  className="absolute right-2 size-4 flex items-center justify-center text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)] cursor-pointer"
                 >
-                  {r.table} #{r.id}: {r.label}
-                </Badge>
-              ))}
+                  <X className="size-3" />
+                </button>
+              )}
             </div>
           </div>
-        )}
 
-        {error && (
-          <div className="shrink-0 mx-5 mt-3 p-2.5 rounded-none bg-rose-500/15 border border-rose-400/45 text-rose-200 text-xs font-mono">
-            {error}
-          </div>
-        )}
+          {/* Collapsible Batch Upload Dropzone */}
+          {showUpload && (
+            <div className="shrink-0 px-5 py-2.5 bg-[var(--spa-surface-bulkhead)] border-b-2 border-[var(--spa-border-dim)]">
+              <AssetDropzone
+                category={category}
+                compact
+                onUploaded={() => {
+                  void loadAssets();
+                }}
+              />
+            </div>
+          )}
 
-        {/* Main Asset Grid / Audio List */}
-        <ScrollArea className="flex-1 min-h-0 max-h-[60vh]">
-          <div className="p-5">
+          {/* Reference Conflict Warning Banner */}
+          {deleteConflict && (
+            <div className="shrink-0 mx-5 mt-3 p-3.5 rounded-none bg-[var(--spa-amber-dim)] border-2 border-[var(--spa-amber)] flex flex-col gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-mono font-bold text-[var(--spa-amber-hot)]">
+                  <AlertTriangle className="size-3.5 shrink-0" />
+                  <span>{deleteConflict.message}</span>
+                </span>
+                <div className="flex items-center gap-2">
+                  <DeckButton
+                    type="button"
+                    size="sm"
+                    variant="danger"
+                    onClick={() => void handleDelete(deleteConflict.asset, true)}
+                  >
+                    Force Delete
+                  </DeckButton>
+                  <DeckButton
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setDeleteConflict(null)}
+                  >
+                    Cancel
+                  </DeckButton>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-1.5 text-[10px] font-mono">
+                {deleteConflict.references.map((r, idx) => (
+                  <span
+                    key={idx}
+                    className="px-2 py-0.5 bg-[#06070a] border border-[var(--spa-amber)] text-[var(--spa-amber-hot)]"
+                  >
+                    {r.table} #{r.id}: {r.label}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {error && (
+            <div className="shrink-0 mx-5 mt-3 p-2.5 rounded-none bg-[var(--spa-danger-dim)] border-2 border-[var(--spa-danger)] text-[var(--spa-danger)] text-xs font-mono">
+              {error}
+            </div>
+          )}
+
+          {/* Main Asset Grid / Audio List (Viewport-Locked Scroll) */}
+          <div className="flex-1 min-h-0 overflow-y-auto p-5">
             {loading && assets.length === 0 ? (
-              <div className="py-14 text-center text-xs font-mono text-slate-400">
+              <div className="py-14 text-center text-xs font-mono text-[var(--spa-text-secondary)]">
                 Loading {category} registry...
               </div>
             ) : assets.length === 0 ? (
               <div className="py-12 flex flex-col items-center justify-center gap-3 text-center">
-                <div className="text-xs font-mono text-slate-400">
+                <div className="text-xs font-mono text-[var(--spa-text-secondary)]">
                   No {category} assets found{query ? ` matching "${query}"` : ''}.
                 </div>
-                <ChamferButton
+                <DeckButton
                   type="button"
-                  size="sm"
+                  size="md"
                   variant="primary"
                   onClick={() => setShowUpload(true)}
                 >
                   <Plus className="size-3.5" />
-                  <span>Upload {category} Assets</span>
-                </ChamferButton>
+                  <span>Upload {category.toUpperCase()} Assets</span>
+                </DeckButton>
               </div>
             ) : isImageCategory ? (
               /* VISUAL IMAGE GRID (Backdrops & Portraits) */
@@ -445,35 +359,35 @@ export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
                     <div
                       key={asset.id}
                       className={cn(
-                        'group spa-chamfer-sm overflow-hidden border-2 bg-[var(--spa-surface-well)] flex flex-col spa-snap',
+                        'group rounded-none overflow-hidden border-2 bg-[var(--spa-surface-well)] flex flex-col spa-snap',
                         selected
-                          ? 'border-[var(--spa-emerald)] shadow-[0_0_20px_rgba(16,185,129,0.22)]'
+                          ? 'border-[var(--spa-emerald)]'
                           : brokenUrl
-                          ? 'border-[var(--spa-danger)]/60'
-                          : 'border-[var(--spa-border-dim)] hover:border-[var(--spa-cyan)]/65'
+                          ? 'border-[var(--spa-danger)]'
+                          : 'border-[var(--spa-border-dim)] hover:border-[var(--spa-cyan)]'
                       )}
                     >
                       {brokenUrl ? (
                         <div
                           className={cn(
-                            'relative w-full overflow-hidden bg-rose-950/35 border-b border-rose-400/30 p-3 flex flex-col items-center justify-center text-center gap-1.5',
+                            'relative w-full overflow-hidden bg-[var(--spa-danger-dim)] border-b-2 border-[var(--spa-danger)] p-3 flex flex-col items-center justify-center text-center gap-1.5',
                             category === 'backdrop' ? 'aspect-video' : 'aspect-[5/6]'
                           )}
                         >
-                          <ImageOff className="size-6 text-rose-300 shrink-0" />
-                          <div className="font-display text-[11px] font-bold uppercase tracking-wider text-rose-200">
+                          <ImageOff className="size-6 text-[var(--spa-danger)] shrink-0" />
+                          <div className="font-display text-[11px] font-bold uppercase tracking-wider text-[var(--spa-danger)]">
                             Image Failed to Load
                           </div>
                           <div
                             title={brokenUrl}
-                            className="w-full text-[9px] font-mono text-rose-200/80 break-all line-clamp-2 px-1"
+                            className="w-full text-[9px] font-mono text-[var(--spa-text-secondary)] break-all line-clamp-2 px-1"
                           >
                             {brokenUrl}
                           </div>
-                          <Button
+                          <DeckButton
                             type="button"
-                            size="xs"
-                            variant="outline"
+                            size="sm"
+                            variant="danger"
                             onClick={() => {
                               setBrokenById((prev) => {
                                 const next = { ...prev };
@@ -485,16 +399,15 @@ export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
                                 [asset.id]: (prev[asset.id] || 0) + 1,
                               }));
                             }}
-                            className="mt-1 h-6 px-2.5 bg-rose-500/20 hover:bg-rose-500/35 border-rose-400/50 text-rose-100 font-mono text-[10px] uppercase cursor-pointer"
                           >
                             <RefreshCw className="size-2.5" />
                             <span>Retry</span>
-                          </Button>
+                          </DeckButton>
                           {selected && (
-                            <Badge className="absolute top-2 left-2 h-5 px-2 bg-emerald-500 text-slate-950 text-[9px] font-mono font-bold uppercase gap-1">
+                            <span className="absolute top-2 left-2 px-2 py-0.5 bg-[var(--spa-emerald)] text-[#06070a] text-[9px] font-mono font-bold uppercase inline-flex items-center gap-1">
                               <Check className="size-2.5" />
-                              <span>Assigned</span>
-                            </Badge>
+                              <span>ASSIGNED</span>
+                            </span>
                           )}
                         </div>
                       ) : (
@@ -506,7 +419,7 @@ export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
                             onClose();
                           }}
                           className={cn(
-                            'relative w-full overflow-hidden bg-black/50 cursor-pointer',
+                            'relative w-full overflow-hidden bg-[#06070a] cursor-pointer',
                             category === 'backdrop' ? 'aspect-video' : 'aspect-[5/6]'
                           )}
                         >
@@ -539,22 +452,22 @@ export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
                             className="w-full h-full object-cover"
                           />
                           {selected && (
-                            <Badge className="absolute top-2 left-2 h-5 px-2 bg-emerald-500 text-slate-950 text-[9px] font-mono font-bold uppercase gap-1">
+                            <span className="absolute top-2 left-2 px-2 py-0.5 bg-[var(--spa-emerald)] text-[#06070a] text-[9px] font-mono font-bold uppercase inline-flex items-center gap-1">
                               <Check className="size-2.5" />
-                              <span>Assigned</span>
-                            </Badge>
+                              <span>ASSIGNED</span>
+                            </span>
                           )}
                         </button>
                       )}
 
                       <div className="p-2.5 flex flex-col gap-1.5">
-                        <div className="font-display text-xs font-bold uppercase text-white truncate">
+                        <div className="font-display text-xs font-bold uppercase text-[var(--spa-text-primary)] truncate">
                           {asset.label}
                         </div>
-                        <div className="flex items-center justify-between text-[10px] font-mono text-slate-400 tabular-nums">
-                          <span className={brokenUrl ? 'text-rose-300 font-bold uppercase' : undefined}>
+                        <div className="flex items-center justify-between text-[10px] font-mono text-[var(--spa-text-secondary)] spa-tabular">
+                          <span className={brokenUrl ? 'text-[var(--spa-danger)] font-bold uppercase' : undefined}>
                             {brokenUrl
-                              ? 'Load Error'
+                              ? 'LOAD ERROR'
                               : dimsById[asset.id] || asset.mimeType.replace('image/', '')}
                           </span>
                           <span>{formatBytes(asset.fileSizeBytes)}</span>
@@ -562,21 +475,20 @@ export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
                         {asset.tags.length > 0 && (
                           <div className="flex flex-wrap gap-1">
                             {asset.tags.slice(0, 3).map((tag) => (
-                              <Badge
+                              <span
                                 key={tag}
-                                variant="outline"
-                                className="h-4 px-1.5 py-0 bg-white/[0.04] border-white/10 text-[9px] font-mono text-cyan-300 normal-case"
+                                className="px-1.5 py-0.5 bg-[var(--spa-bg-deck)] border border-[var(--spa-border-dim)] text-[9px] font-mono text-[var(--spa-cyan)]"
                               >
                                 #{tag}
-                              </Badge>
+                              </span>
                             ))}
                           </div>
                         )}
-                        <div className="pt-1.5 border-t border-white/[0.08] flex items-center justify-between gap-1.5">
-                          <ChamferButton
+                        <div className="pt-1.5 border-t border-[var(--spa-border-dim)] flex items-center justify-between gap-1.5">
+                          <DeckButton
                             type="button"
-                            size="xs"
-                            variant={selected ? 'primary' : 'telemetry'}
+                            size="sm"
+                            variant={selected ? 'emerald' : 'secondary'}
                             onClick={() => {
                               stopAudio();
                               onSelect(asset);
@@ -585,26 +497,13 @@ export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
                             className="flex-1"
                           >
                             {selected ? 'Assigned' : 'Assign'}
-                          </ChamferButton>
-                          <Tooltip>
-                            <TooltipTrigger
-                              render={
-                                <Button
-                                  type="button"
-                                  size="icon-xs"
-                                  variant="outline"
-                                  onClick={() => void handleDelete(asset)}
-                                  aria-label={`Delete ${asset.label}`}
-                                  className="bg-rose-500/15 hover:bg-rose-500/28 border-rose-400/35 text-rose-300 cursor-pointer"
-                                />
-                              }
-                            >
-                              <Trash2 className="size-3" />
-                            </TooltipTrigger>
-                            <TooltipContent side="top" className="font-mono text-[10px]">
-                              Delete Asset
-                            </TooltipContent>
-                          </Tooltip>
+                          </DeckButton>
+                          <InlineConfirmArm
+                            iconOnly
+                            confirmPrompt="DEL?"
+                            ariaLabel={`Delete ${asset.label}`}
+                            onConfirm={() => void handleDelete(asset)}
+                          />
                         </div>
                       </div>
                     </div>
@@ -612,151 +511,74 @@ export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
                 })}
               </div>
             ) : (
-              /* AUDIO LIST (Voice Clips & Music) */
+              /* AUDIO LIST (Voice Clips, Music & SFX via TacticalAudioStrip) */
               <div className="flex flex-col gap-2.5">
                 {assets.map((asset) => {
                   const selected = currentValue === asset.filePath;
-                  const isPlaying = playingId === asset.id;
-                  const durSec =
-                    isPlaying && audioDurationSec > 0
-                      ? audioDurationSec
-                      : asset.durationMs
-                      ? asset.durationMs / 1000
-                      : 0;
-                  const maxTicks = Math.max(1, Math.round((durSec || 1) * 20));
-                  const valTicks = isPlaying
-                    ? Math.min(maxTicks, Math.round(audioCurrentSec * 20))
-                    : 0;
-
                   return (
                     <div
                       key={asset.id}
                       className={cn(
-                        'p-3 spa-chamfer-sm border-2 bg-[var(--spa-surface-well)] flex flex-col sm:flex-row sm:items-center gap-3 spa-snap',
+                        'p-3 rounded-none border-2 bg-[var(--spa-surface-well)] flex flex-col gap-2 spa-snap',
                         selected
-                          ? 'border-[var(--spa-emerald)] shadow-[0_0_16px_rgba(16,185,129,0.18)]'
-                          : 'border-[var(--spa-border-dim)] hover:border-[var(--spa-cyan)]/50'
+                          ? 'border-[var(--spa-emerald)]'
+                          : 'border-[var(--spa-border-dim)] hover:border-[var(--spa-cyan)]'
                       )}
                     >
-                      {/* Play / Pause Button */}
-                      <Tooltip>
-                        <TooltipTrigger
-                          render={
-                            <Button
-                              type="button"
-                              size="icon"
-                              variant={isPlaying ? 'default' : 'outline'}
-                              onClick={() => togglePlayAudio(asset)}
-                              aria-label={isPlaying ? `Pause ${asset.label}` : `Play ${asset.label}`}
-                              className={cn(
-                                'size-9 shrink-0 cursor-pointer',
-                                isPlaying
-                                  ? 'bg-emerald-400 hover:bg-emerald-300 text-slate-950'
-                                  : 'bg-cyan-500/15 hover:bg-cyan-500/28 border-cyan-400/45 text-cyan-200'
-                              )}
-                            />
-                          }
-                        >
-                          {isPlaying ? <Pause className="size-4" /> : <Play className="size-4" />}
-                        </TooltipTrigger>
-                        <TooltipContent side="top" className="font-mono text-[10px]">
-                          {isPlaying ? 'Pause' : 'Play'}
-                        </TooltipContent>
-                      </Tooltip>
-
-                      {/* Label + Scrubber + Meta */}
-                      <div className="flex-1 min-w-0 flex flex-col gap-1.5">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex items-center gap-2 min-w-0">
-                            <span className="font-display text-sm font-bold uppercase text-white truncate">
-                              {asset.label}
-                            </span>
-                            <span className="text-[10px] font-mono text-cyan-300 tabular-nums">
-                              {formatDurationMs(
-                                isPlaying && audioDurationSec > 0
-                                  ? Math.round(audioDurationSec * 1000)
-                                  : asset.durationMs
-                              )}
-                            </span>
-                            <span className="text-[10px] font-mono text-slate-500 tabular-nums">
-                              {formatBytes(asset.fileSizeBytes)}
-                            </span>
-                          </div>
-                          <span className="text-[10px] font-mono text-slate-500 truncate max-w-[260px]">
-                            {asset.filePath}
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="min-w-0 flex items-center gap-2">
+                          <span className="font-display text-sm font-bold uppercase text-[var(--spa-text-primary)] truncate">
+                            {asset.label}
+                          </span>
+                          <span className="text-[10px] font-mono text-[var(--spa-cyan)] spa-tabular">
+                            {formatDurationMs(asset.durationMs)}
+                          </span>
+                          <span className="text-[10px] font-mono text-[var(--spa-text-muted)] spa-tabular">
+                            {formatBytes(asset.fileSizeBytes)}
                           </span>
                         </div>
-
-                        {/* Audio Progress Scrubber */}
-                        <div className="flex items-center gap-2.5">
-                          <span className="text-[10px] font-mono text-slate-400 w-10 tabular-nums">
-                            {isPlaying
-                              ? formatDurationMs(Math.round(audioCurrentSec * 1000))
-                              : '0:00.0'}
-                          </span>
-                          <Slider
-                            min={0}
-                            max={maxTicks}
-                            step={1}
-                            value={[valTicks]}
-                            disabled={!isPlaying}
-                            onValueChange={(val) => {
-                              const n = Array.isArray(val) ? val[0] : val;
-                              handleSeek(asset, n / 20);
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <DeckButton
+                            type="button"
+                            size="sm"
+                            variant={selected ? 'emerald' : 'primary'}
+                            onClick={() => {
+                              stopAudio();
+                              onSelect(asset);
+                              onClose();
                             }}
-                            className="flex-1"
+                          >
+                            {selected ? 'Assigned' : 'Assign'}
+                          </DeckButton>
+                          <InlineConfirmArm
+                            iconOnly
+                            confirmPrompt="DEL?"
+                            ariaLabel={`Delete ${asset.label}`}
+                            onConfirm={() => void handleDelete(asset)}
                           />
                         </div>
-
-                        {asset.tags.length > 0 && (
-                          <div className="flex flex-wrap gap-1">
-                            {asset.tags.map((tag) => (
-                              <Badge
-                                key={tag}
-                                variant="outline"
-                                className="h-4 px-1.5 py-0 bg-white/[0.04] border-white/10 text-[9px] font-mono text-purple-300 normal-case"
-                              >
-                                #{tag}
-                              </Badge>
-                            ))}
-                          </div>
-                        )}
                       </div>
 
-                      {/* Assign & Delete Actions */}
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <ChamferButton
-                          type="button"
-                          size="sm"
-                          variant={selected ? 'primary' : 'telemetry'}
-                          onClick={() => {
-                            stopAudio();
-                            onSelect(asset);
-                            onClose();
-                          }}
-                          className="h-8"
-                        >
-                          {selected ? 'Assigned' : 'Assign'}
-                        </ChamferButton>
-                        <Tooltip>
-                          <TooltipTrigger
-                            render={
-                              <Button
-                                type="button"
-                                size="icon-sm"
-                                variant="outline"
-                                onClick={() => void handleDelete(asset)}
-                                aria-label={`Delete ${asset.label}`}
-                                className="bg-rose-500/15 hover:bg-rose-500/28 border-rose-400/35 text-rose-300 cursor-pointer"
-                              />
-                            }
-                          >
-                            <Trash2 className="size-3.5" />
-                          </TooltipTrigger>
-                          <TooltipContent side="top" className="font-mono text-[10px]">
-                            Delete Audio Asset
-                          </TooltipContent>
-                        </Tooltip>
+                      <TacticalAudioStrip
+                        src={asset.filePath}
+                        showRadioToggle={category === 'voice'}
+                        defaultRadioFilter={category === 'voice'}
+                      />
+
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap gap-1">
+                          {asset.tags.map((tag) => (
+                            <span
+                              key={tag}
+                              className="px-1.5 py-0.5 bg-[var(--spa-bg-deck)] border border-[var(--spa-border-dim)] text-[9px] font-mono text-[var(--spa-magenta)]"
+                            >
+                              #{tag}
+                            </span>
+                          ))}
+                        </div>
+                        <span className="text-[10px] font-mono text-[var(--spa-text-muted)] truncate max-w-[300px] select-text">
+                          {asset.filePath}
+                        </span>
                       </div>
                     </div>
                   );
@@ -764,7 +586,6 @@ export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
               </div>
             )}
           </div>
-        </ScrollArea>
         </TacticalFrame>
       </DialogContent>
     </Dialog>

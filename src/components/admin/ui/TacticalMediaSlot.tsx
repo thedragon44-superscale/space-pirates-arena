@@ -1,0 +1,505 @@
+// src/components/admin/ui/TacticalMediaSlot.tsx
+// Unified Broadcast Deck media upload & picker slot merging PortraitUploadFrame,
+// MinioAssetUploadSlot, and AssetDropzone (variants: portrait | backdrop | audio | batch).
+// Keyboard-focusable, dragDepthRef flicker-free, h-7 action bar, WebP savings badge, resilient Retry.
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  Check,
+  Copy,
+  FolderOpen,
+  ImageOff,
+  Music,
+  RefreshCw,
+  Trash2,
+  UploadCloud,
+  X,
+} from 'lucide-react';
+import {
+  type NarrativeAsset,
+  type NarrativeAssetCategory,
+  adminUploadNarrativeAsset,
+} from '@/services/campaignAdminService';
+import type { SpriteFraming } from '@/services/campaignService';
+import { formatCompactBytes, optimizeImageForUpload } from '@/utils/imageOptimize';
+import { resolveNarrativeMediaUrl, withMediaRetryParam } from '@/utils/mediaUrl';
+import { cn } from '@/lib/utils';
+import { MediaPickerModal } from '../campaign/MediaPickerModal';
+import { TacticalAudioStrip } from './TacticalAudioStrip';
+
+export type TacticalMediaVariant = 'portrait' | 'backdrop' | 'audio' | 'batch';
+
+interface BatchQueueItem {
+  id: string;
+  filename: string;
+  status: 'uploading' | 'done' | 'error';
+  progressPct: number;
+  note?: string;
+}
+
+export interface TacticalMediaSlotProps {
+  variant: TacticalMediaVariant;
+  category?: NarrativeAssetCategory;
+  label?: string;
+  helperText?: string;
+  value?: string;
+  framing?: SpriteFraming;
+  tags?: string[];
+  fit?: 'contain' | 'cover';
+  compact?: boolean;
+  disabled?: boolean;
+  pickerTitle?: string;
+  onChange?: (nextPath: string) => void;
+  onUploaded?: (asset: NarrativeAsset) => void;
+  onError?: (msg: string) => void;
+  className?: string;
+}
+
+function cleanLabelFromFilename(filename: string): string {
+  const stem = filename.replace(/\.[^.]+$/, '');
+  return stem
+    .replace(/[_-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/\b\w/g, (m) => m.toUpperCase());
+}
+
+function getAcceptForCategory(cat: NarrativeAssetCategory): string {
+  if (cat === 'portrait') return '.png,.webp,image/png,image/webp';
+  if (cat === 'backdrop') return '.png,.webp,.jpg,.jpeg,image/png,image/webp,image/jpeg';
+  return '.ogg,.opus,.mp3,.wav,audio/ogg,audio/mpeg,audio/wav';
+}
+
+export const TacticalMediaSlot: React.FC<TacticalMediaSlotProps> = ({
+  variant,
+  category,
+  label,
+  helperText,
+  value = '',
+  framing,
+  tags = [],
+  fit = variant === 'portrait' ? 'contain' : 'cover',
+  compact = false,
+  disabled = false,
+  pickerTitle,
+  onChange,
+  onUploaded,
+  onError,
+  className,
+}) => {
+  const effectiveCategory: NarrativeAssetCategory =
+    category ?? (variant === 'audio' ? 'voice' : variant === 'backdrop' ? 'backdrop' : 'portrait');
+  const isImage = effectiveCategory === 'portrait' || effectiveCategory === 'backdrop';
+  const isBatch = variant === 'batch';
+
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const dragDepthRef = useRef<number>(0);
+
+  const [dragging, setDragging] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [progressPct, setProgressPct] = useState(0);
+  const [savingsBadge, setSavingsBadge] = useState<string | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [imgError, setImgError] = useState(false);
+  const [retryNonce, setRetryNonce] = useState(0);
+  const [copied, setCopied] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [batchQueue, setBatchQueue] = useState<BatchQueueItem[]>([]);
+
+  const resolvedUrl = resolveNarrativeMediaUrl(value);
+  const hasValue = Boolean(value.trim());
+
+  useEffect(() => {
+    setImgError(false);
+    setRetryNonce(0);
+  }, [value]);
+
+  const uploadSingleFile = async (file: File): Promise<NarrativeAsset> => {
+    let uploadFile = file;
+    let thumbnail: File | undefined;
+    let savedNote: string | null = null;
+
+    if (effectiveCategory === 'portrait' || effectiveCategory === 'backdrop') {
+      const opt = await optimizeImageForUpload(file, effectiveCategory);
+      uploadFile = opt.file;
+      thumbnail = opt.thumbnail;
+      if (opt.originalBytes > 0 && opt.finalBytes < opt.originalBytes) {
+        const pct = Math.round(((opt.originalBytes - opt.finalBytes) / opt.originalBytes) * 100);
+        savedNote = `AUTO-WEBP ON | -${pct}% (${formatCompactBytes(opt.finalBytes)})`;
+      } else {
+        savedNote = `AUTO-WEBP ON | ${formatCompactBytes(opt.finalBytes)}`;
+      }
+    }
+
+    const asset = await adminUploadNarrativeAsset({
+      file: uploadFile,
+      thumbnail,
+      category: effectiveCategory,
+      label: cleanLabelFromFilename(file.name),
+      tags,
+      onProgress: (pct) => setProgressPct(pct),
+    });
+
+    if (savedNote) setSavingsBadge(savedNote);
+    return asset;
+  };
+
+  const handleFiles = async (fileList: FileList | File[] | null | undefined) => {
+    if (!fileList || fileList.length === 0 || disabled || uploading) return;
+    const files = Array.from(fileList);
+    setUploadError(null);
+
+    if (isBatch) {
+      setUploading(true);
+      for (const file of files) {
+        const itemId = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+        setBatchQueue((prev) => [
+          { id: itemId, filename: file.name, status: 'uploading', progressPct: 0 },
+          ...prev,
+        ]);
+        try {
+          const asset = await uploadSingleFile(file);
+          setBatchQueue((prev) =>
+            prev.map((q) =>
+              q.id === itemId
+                ? { ...q, status: 'done', progressPct: 100, note: asset.filePath }
+                : q
+            )
+          );
+          onUploaded?.(asset);
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : 'Upload failed';
+          setBatchQueue((prev) =>
+            prev.map((q) => (q.id === itemId ? { ...q, status: 'error', note: msg } : q))
+          );
+          onError?.(msg);
+        }
+      }
+      setUploading(false);
+      return;
+    }
+
+    const file = files[0];
+    setUploading(true);
+    setProgressPct(0);
+    setSavingsBadge(null);
+    try {
+      const asset = await uploadSingleFile(file);
+      setImgError(false);
+      setRetryNonce(0);
+      onChange?.(asset.filePath);
+      onUploaded?.(asset);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Upload failed';
+      setUploadError(msg);
+      onError?.(msg);
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleCopyPath = async () => {
+    if (!value) return;
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1500);
+    } catch {
+      // clipboard unavailable
+    }
+  };
+
+  const previewTransformStyle: React.CSSProperties | undefined = framing
+    ? {
+        transform: `translate(${framing.offsetX}%, ${framing.offsetY}%) scale(${framing.scale})${
+          framing.flipX ? ' scaleX(-1)' : ''
+        }`,
+      }
+    : undefined;
+
+  return (
+    <div
+      className={cn(
+        'flex flex-col gap-2 rounded-none border-2 border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] p-2',
+        className
+      )}
+    >
+      {/* Header Row */}
+      {(label || savingsBadge) && (
+        <div className="flex flex-wrap items-center justify-between gap-1.5">
+          {label && (
+            <span className="font-mono text-[10px] font-bold uppercase tracking-[0.1em] text-[var(--spa-text-secondary)]">
+              [{label}]
+            </span>
+          )}
+          {savingsBadge && (
+            <span className="px-1.5 py-0.5 rounded-none bg-[var(--spa-emerald)] text-[#06070a] font-mono text-[9px] font-bold uppercase">
+              [{savingsBadge}]
+            </span>
+          )}
+        </div>
+      )}
+
+      {/* Hidden File Input */}
+      <input
+        ref={inputRef}
+        type="file"
+        multiple={isBatch}
+        accept={getAcceptForCategory(effectiveCategory)}
+        disabled={disabled}
+        className="hidden"
+        onChange={(e) => {
+          void handleFiles(e.target.files);
+          e.target.value = '';
+        }}
+      />
+
+      {/* Keyboard-Focusable Dropzone / Preview Frame */}
+      <div
+        role="button"
+        tabIndex={disabled ? -1 : 0}
+        aria-label={label ? `Upload ${label}` : 'Upload media asset'}
+        onClick={() => {
+          if (!disabled && !uploading) inputRef.current?.click();
+        }}
+        onKeyDown={(e) => {
+          if (disabled || uploading) return;
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            inputRef.current?.click();
+          }
+        }}
+        onDragEnter={(e) => {
+          e.preventDefault();
+          dragDepthRef.current += 1;
+          if (!disabled) setDragging(true);
+        }}
+        onDragOver={(e) => {
+          e.preventDefault();
+        }}
+        onDragLeave={(e) => {
+          e.preventDefault();
+          dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+          if (dragDepthRef.current === 0) setDragging(false);
+        }}
+        onDrop={(e) => {
+          e.preventDefault();
+          dragDepthRef.current = 0;
+          setDragging(false);
+          if (!disabled) void handleFiles(e.dataTransfer.files);
+        }}
+        className={cn(
+          'relative w-full overflow-hidden rounded-none border-2 border-dashed bg-[var(--spa-bg-obsidian)] flex items-center justify-center cursor-pointer outline-none focus-visible:border-[var(--spa-cyan)] focus-visible:shadow-[2px_2px_0px_var(--spa-cyan)] spa-snap',
+          dragging
+            ? 'border-[var(--spa-cyan)] bg-[var(--spa-cyan-dim)]'
+            : 'border-[var(--spa-border-dim)] hover:border-[var(--spa-border-bright)]',
+          compact ? 'min-h-[84px]' : isBatch ? 'min-h-[104px]' : 'min-h-[140px]',
+          disabled && 'opacity-50 pointer-events-none'
+        )}
+      >
+        {isImage && !isBatch && resolvedUrl && !imgError ? (
+          <img
+            src={retryNonce > 0 ? withMediaRetryParam(resolvedUrl, retryNonce) : resolvedUrl}
+            alt={label || 'Asset preview'}
+            style={previewTransformStyle}
+            onError={() => setImgError(true)}
+            className={cn(
+              'w-full h-full max-h-[220px] select-none pointer-events-none',
+              fit === 'contain' ? 'object-contain' : 'object-cover'
+            )}
+          />
+        ) : isImage && !isBatch && resolvedUrl && imgError ? (
+          <div className="flex flex-col items-center gap-1.5 p-3 text-center">
+            <ImageOff className="size-5 text-[var(--spa-danger)]" />
+            <span className="font-mono text-[10px] font-bold uppercase text-[var(--spa-danger)]">
+              Preview Failed to Load
+            </span>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setImgError(false);
+                setRetryNonce((n) => n + 1);
+              }}
+              className="h-7 px-2.5 inline-flex items-center gap-1 rounded-none border-2 border-[var(--spa-cyan)] bg-[var(--spa-cyan-dim)] text-[var(--spa-cyan)] font-mono text-[10px] font-bold uppercase cursor-pointer"
+            >
+              <RefreshCw className="size-3" />
+              <span>Retry</span>
+            </button>
+          </div>
+        ) : (
+          <div className="flex flex-col items-center gap-1 p-3 text-center">
+            {effectiveCategory === 'music' ||
+            effectiveCategory === 'sfx' ||
+            effectiveCategory === 'voice' ? (
+              <Music className="size-5 text-[var(--spa-cyan)]" />
+            ) : (
+              <UploadCloud className="size-5 text-[var(--spa-amber)]" />
+            )}
+            <span className="font-mono text-[10px] font-bold uppercase text-[var(--spa-text-primary)]">
+              {dragging
+                ? 'Drop Files to Upload'
+                : isBatch
+                ? 'Click or Drop Batch Assets'
+                : hasValue
+                ? 'Click or Drop to Replace'
+                : 'Click or Drop to Upload'}
+            </span>
+            {helperText && (
+              <span className="font-mono text-[9px] text-[var(--spa-text-muted)]">
+                {helperText}
+              </span>
+            )}
+          </div>
+        )}
+
+        {/* Upload Progress Bar Overlay */}
+        {uploading && (
+          <div className="absolute inset-0 bg-[#06070a]/90 flex flex-col items-center justify-center gap-2 p-4">
+            <span className="font-mono text-[10px] font-bold uppercase text-[var(--spa-cyan)] spa-tabular">
+              UPLOADING... {Math.round(progressPct)}%
+            </span>
+            <div className="w-full max-w-[180px] spa-meter-track">
+              <div
+                className="h-full bg-[var(--spa-cyan)]"
+                style={{ width: `${Math.max(4, Math.min(100, progressPct))}%` }}
+              />
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Audio Audition Strip for audio variant */}
+      {variant === 'audio' && hasValue && (
+        <TacticalAudioStrip src={value} compact={compact} />
+      )}
+
+      {/* Unified h-7 Action Bar (non-batch) */}
+      {!isBatch && (
+        <div className="flex flex-wrap items-center gap-1">
+          <button
+            type="button"
+            disabled={disabled || uploading}
+            onClick={() => inputRef.current?.click()}
+            className="h-7 px-2 inline-flex items-center gap-1 rounded-none border-2 border-[var(--spa-amber)] bg-[var(--spa-amber-dim)] hover:bg-[var(--spa-amber)] text-[var(--spa-amber-hot)] hover:text-[#06070a] font-mono text-[10px] font-bold uppercase spa-snap cursor-pointer disabled:opacity-40"
+          >
+            <UploadCloud className="size-3" />
+            <span>Upload</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={() => setPickerOpen(true)}
+            className="h-7 px-2 inline-flex items-center gap-1 rounded-none border-2 border-[var(--spa-cyan)] bg-[var(--spa-cyan-dim)] hover:bg-[var(--spa-cyan)] text-[var(--spa-cyan)] hover:text-[#06070a] font-mono text-[10px] font-bold uppercase spa-snap cursor-pointer disabled:opacity-40"
+          >
+            <FolderOpen className="size-3" />
+            <span>Library</span>
+          </button>
+
+          {hasValue && (
+            <>
+              <button
+                type="button"
+                onClick={() => void handleCopyPath()}
+                title={value}
+                className="h-7 px-2 inline-flex items-center gap-1 rounded-none border-2 border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)] hover:border-[var(--spa-border-bright)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)] font-mono text-[10px] font-bold uppercase spa-snap cursor-pointer"
+              >
+                {copied ? (
+                  <Check className="size-3 text-[var(--spa-emerald)]" />
+                ) : (
+                  <Copy className="size-3" />
+                )}
+                <span>{copied ? 'Copied' : 'Copy'}</span>
+              </button>
+
+              {onChange && (
+                <button
+                  type="button"
+                  disabled={disabled}
+                  onClick={() => {
+                    onChange('');
+                    setSavingsBadge(null);
+                  }}
+                  className="h-7 px-2 ml-auto inline-flex items-center gap-1 rounded-none border-2 border-[var(--spa-danger)]/60 bg-[var(--spa-danger-dim)] hover:bg-[var(--spa-danger)] text-[var(--spa-danger)] hover:text-[#06070a] font-mono text-[10px] font-bold uppercase spa-snap cursor-pointer disabled:opacity-40"
+                >
+                  <Trash2 className="size-3" />
+                  <span>Clear</span>
+                </button>
+              )}
+            </>
+          )}
+        </div>
+      )}
+
+      {/* Resilient Upload Error Banner */}
+      {uploadError && (
+        <div className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-none border-2 border-[var(--spa-danger)] bg-[var(--spa-danger-dim)] font-mono text-[10px] text-[var(--spa-danger)]">
+          <span className="break-words">{uploadError}</span>
+          <button
+            type="button"
+            onClick={() => setUploadError(null)}
+            aria-label="Dismiss error"
+            className="shrink-0 hover:text-white cursor-pointer"
+          >
+            <X className="size-3" />
+          </button>
+        </div>
+      )}
+
+      {/* Batch Upload Queue with CLEAR action */}
+      {isBatch && batchQueue.length > 0 && (
+        <div className="flex flex-col gap-1 border-t-2 border-[var(--spa-border-dim)] pt-2">
+          <div className="flex items-center justify-between">
+            <span className="font-mono text-[9px] font-bold uppercase text-[var(--spa-text-muted)]">
+              [QUEUE: {batchQueue.length}]
+            </span>
+            <button
+              type="button"
+              disabled={uploading}
+              onClick={() => setBatchQueue([])}
+              className="font-mono text-[9px] font-bold uppercase text-[var(--spa-text-secondary)] hover:text-[var(--spa-danger)] disabled:opacity-40 cursor-pointer"
+            >
+              [CLEAR]
+            </button>
+          </div>
+          <div className="max-h-28 overflow-y-auto flex flex-col gap-1">
+            {batchQueue.map((item) => (
+              <div
+                key={item.id}
+                className="flex items-center justify-between gap-2 px-2 py-1 bg-[var(--spa-bg-deck)] border border-[var(--spa-border-dim)] font-mono text-[10px]"
+              >
+                <span className="truncate text-[var(--spa-text-primary)]">{item.filename}</span>
+                <span
+                  className={cn(
+                    'uppercase font-bold shrink-0',
+                    item.status === 'done' && 'text-[var(--spa-emerald)]',
+                    item.status === 'error' && 'text-[var(--spa-danger)]',
+                    item.status === 'uploading' && 'text-[var(--spa-cyan)]'
+                  )}
+                >
+                  {item.status === 'uploading' ? `${item.progressPct}%` : item.status}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Media Library Picker Modal */}
+      {pickerOpen && (
+        <MediaPickerModal
+          open={pickerOpen}
+          initialCategory={effectiveCategory}
+          title={pickerTitle || `Select ${label || effectiveCategory}`}
+          currentValue={value}
+          onSelect={(asset) => {
+            onChange?.(asset.filePath);
+            onUploaded?.(asset);
+            setPickerOpen(false);
+          }}
+          onClose={() => setPickerOpen(false)}
+        />
+      )}
+    </div>
+  );
+};

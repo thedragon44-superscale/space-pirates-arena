@@ -36,13 +36,24 @@ import {
   toggleMessageReaction,
   useCommsRealtimeStore,
 } from '../../services/commsSocialService';
-import { CommsMessageBubble } from './CommsMessageBubble';
+import {
+  CommsMessageBubble,
+  CommsTypingBubble,
+  type MessageDeliveryStatus,
+  computeMessageLayout,
+  formatMessageDividerLabel,
+} from './CommsMessageBubble';
 import { PresenceDot, formatPresenceLabel } from './CommsPresenceControls';
+
+type ThreadChannelMessage = CommsChannelMessage & {
+  deliveryStatus?: MessageDeliveryStatus;
+};
 
 export interface CommsChannelThreadProps {
   playerId: number;
   channel: CommsChannelSummary;
   hideHeader?: boolean;
+  compactMode?: boolean;
   onChannelMutated?: () => void;
   onSwitchToE2EE?: (peer: { playerId: number; username: string; rankTitle?: string }) => void;
   onJoinArenaRoom?: (roomId: string) => void;
@@ -53,6 +64,7 @@ export const CommsChannelThread: React.FC<CommsChannelThreadProps> = ({
   playerId,
   channel,
   hideHeader = false,
+  compactMode = false,
   onChannelMutated,
   onSwitchToE2EE,
   onJoinArenaRoom,
@@ -62,7 +74,7 @@ export const CommsChannelThread: React.FC<CommsChannelThreadProps> = ({
   const reconnectNonce = useCommsRealtimeStore((s) => s.reconnectNonce);
   const presenceMap = useCommsRealtimeStore((s) => s.presenceByPlayerId);
 
-  const [messages, setMessages] = useState<CommsChannelMessage[]>([]);
+  const [messages, setMessages] = useState<ThreadChannelMessage[]>([]);
   const [hasMore, setHasMore] = useState(false);
   const [nextBeforeId, setNextBeforeId] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
@@ -82,6 +94,8 @@ export const CommsChannelThread: React.FC<CommsChannelThreadProps> = ({
   const [loadingRooms, setLoadingRooms] = useState(false);
   const [manualRoomId, setManualRoomId] = useState('');
 
+  const onChannelMutatedRef = useRef(onChannelMutated);
+  onChannelMutatedRef.current = onChannelMutated;
   const lastSeenIdRef = useRef<number>(0);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const typingTimersRef = useRef<Map<number, ReturnType<typeof setTimeout>>>(new Map());
@@ -90,7 +104,7 @@ export const CommsChannelThread: React.FC<CommsChannelThreadProps> = ({
     setIsMuted(channel.myIsMuted);
   }, [channel.id, channel.myIsMuted]);
 
-  // Initial load on channel switch
+  // Initial load strictly on channel.id change (never re-fires on parent re-renders)
   useEffect(() => {
     let active = true;
     setLoading(true);
@@ -110,9 +124,11 @@ export const CommsChannelThread: React.FC<CommsChannelThreadProps> = ({
         if (page.messages.length > 0) {
           const latestId = page.messages[page.messages.length - 1].id;
           lastSeenIdRef.current = latestId;
-          void markChannelReadHttp(channel.id, latestId)
-            .then(() => onChannelMutated?.())
-            .catch(() => {});
+          if (latestId > (page.myLastReadId ?? 0)) {
+            void markChannelReadHttp(channel.id, latestId)
+              .then(() => onChannelMutatedRef.current?.())
+              .catch(() => {});
+          }
         }
         setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: 'auto' }), 30);
       })
@@ -126,7 +142,7 @@ export const CommsChannelThread: React.FC<CommsChannelThreadProps> = ({
     return () => {
       active = false;
     };
-  }, [channel.id, onChannelMutated]);
+  }, [channel.id]);
 
   // Reconnect gap backfill
   useEffect(() => {
@@ -152,6 +168,24 @@ export const CommsChannelThread: React.FC<CommsChannelThreadProps> = ({
   useEffect(() => {
     const timersMap = typingTimersRef.current;
     const unsub = subscribeCommsWsEvents((frame) => {
+      if (frame.type === 'channel.message.ack' && frame.clientMsgId) {
+        const ackClientId = String(frame.clientMsgId);
+        const ackId = Number(frame.messageId || frame.id || 0);
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.clientMsgId === ackClientId
+              ? {
+                  ...m,
+                  id: ackId > 0 ? ackId : m.id,
+                  pending: false,
+                  deliveryStatus: 'sent',
+                }
+              : m
+          )
+        );
+        return;
+      }
+
       if (frame.type === 'channel.message.new' && frame.message) {
         const msg = frame.message as CommsChannelMessage;
         if (msg.channelId !== channel.id) return;
@@ -160,13 +194,23 @@ export const CommsChannelThread: React.FC<CommsChannelThreadProps> = ({
           const filtered = prev.filter(
             (m) => m.id !== msg.id && m.clientMsgId !== msg.clientMsgId
           );
-          return [...filtered, msg].sort((a, b) => (a.id || 9e15) - (b.id || 9e15));
+          const nextMsg: ThreadChannelMessage = { ...msg, pending: false, deliveryStatus: 'sent' };
+          return [...filtered, nextMsg].sort((a, b) => (a.id || 9e15) - (b.id || 9e15));
         });
         setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' }), 30);
         if (msg.senderId !== playerId) {
           sendWsFrame({ type: 'channel.read', channelId: channel.id, upToMessageId: msg.id });
         }
-        onChannelMutated?.();
+        onChannelMutatedRef.current?.();
+      } else if (frame.type === 'error' && frame.clientMsgId) {
+        const failedClientId = String(frame.clientMsgId);
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.clientMsgId === failedClientId
+              ? { ...m, pending: false, deliveryStatus: 'failed' }
+              : m
+          )
+        );
       } else if (
         (frame.type === 'channel.message.edited' || frame.type === 'channel.message.deleted') &&
         frame.message
@@ -174,7 +218,7 @@ export const CommsChannelThread: React.FC<CommsChannelThreadProps> = ({
         const updated = frame.message as CommsChannelMessage;
         if (updated.channelId !== channel.id) return;
         setMessages((prev) => prev.map((m) => (m.id === updated.id ? updated : m)));
-        onChannelMutated?.();
+        onChannelMutatedRef.current?.();
       } else if (frame.type === 'channel.read') {
         if (Number(frame.channelId) !== channel.id) return;
         const readerId = Number(frame.readerId);
@@ -232,7 +276,7 @@ export const CommsChannelThread: React.FC<CommsChannelThreadProps> = ({
       timersMap.forEach((t) => clearTimeout(t));
       timersMap.clear();
     };
-  }, [channel.id, playerId, sendWsFrame, onChannelMutated]);
+  }, [channel.id, playerId, sendWsFrame]);
 
   const handleLoadOlder = async () => {
     if (!hasMore || !nextBeforeId || loadingOlder) return;
@@ -254,35 +298,50 @@ export const CommsChannelThread: React.FC<CommsChannelThreadProps> = ({
     async (
       body: string,
       msgType: 'text' | 'lobby_invite' = 'text',
-      metadata?: Record<string, unknown>
+      metadata?: Record<string, unknown>,
+      existingClientMsgId?: string,
+      overrideReplyToId?: number | null
     ) => {
       const trimmed = body.trim();
       if (!trimmed || sending) return;
       setSending(true);
       setError(null);
-      const clientMsgId = generateClientMsgId();
-      const replyId = replyTo?.id ?? null;
+      const clientMsgId = existingClientMsgId || generateClientMsgId();
+      const replyId = overrideReplyToId !== undefined ? overrideReplyToId : (replyTo?.id ?? null);
 
-      // Optimistic bubble
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: 0,
-          clientMsgId,
-          channelId: channel.id,
-          senderId: playerId,
-          msgType,
-          body: trimmed,
-          metadata: metadata ?? null,
-          replyToId: replyId,
-          replyPreview: replyTo?.body,
-          replySenderName: replyTo?.senderUsername,
-          createdAt: new Date().toISOString(),
-          pending: true,
-        },
-      ]);
-      setReplyTo(null);
-      setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' }), 20);
+      // Optimistic bubble (update in-place on retry, append on new send)
+      setMessages((prev) => {
+        const exists = prev.some((m) => m.clientMsgId === clientMsgId);
+        if (exists) {
+          return prev.map((m) =>
+            m.clientMsgId === clientMsgId
+              ? { ...m, pending: true, deliveryStatus: 'sending' }
+              : m
+          );
+        }
+        return [
+          ...prev,
+          {
+            id: 0,
+            clientMsgId,
+            channelId: channel.id,
+            senderId: playerId,
+            msgType,
+            body: trimmed,
+            metadata: metadata ?? null,
+            replyToId: replyId,
+            replyPreview: replyTo?.body,
+            replySenderName: replyTo?.senderUsername,
+            createdAt: new Date().toISOString(),
+            pending: true,
+            deliveryStatus: 'sending',
+          },
+        ];
+      });
+      if (!existingClientMsgId) {
+        setReplyTo(null);
+        setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' }), 20);
+      }
 
       try {
         const sentViaWs = sendWsFrame({
@@ -306,18 +365,29 @@ export const CommsChannelThread: React.FC<CommsChannelThreadProps> = ({
             const filtered = prev.filter(
               (m) => m.id !== saved.id && m.clientMsgId !== saved.clientMsgId
             );
-            return [...filtered, saved].sort((a, b) => a.id - b.id);
+            const savedMsg: ThreadChannelMessage = {
+              ...saved,
+              pending: false,
+              deliveryStatus: 'sent',
+            };
+            return [...filtered, savedMsg].sort((a, b) => (a.id || 9e15) - (b.id || 9e15));
           });
-          onChannelMutated?.();
+          onChannelMutatedRef.current?.();
         }
       } catch (e) {
         setError(e instanceof Error ? e.message : 'Failed to send message.');
-        setMessages((prev) => prev.filter((m) => m.clientMsgId !== clientMsgId));
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.clientMsgId === clientMsgId
+              ? { ...m, pending: false, deliveryStatus: 'failed' }
+              : m
+          )
+        );
       } finally {
         setSending(false);
       }
     },
-    [channel.id, playerId, replyTo, sending, sendWsFrame, onChannelMutated]
+    [channel.id, playerId, replyTo, sending, sendWsFrame]
   );
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -338,12 +408,16 @@ export const CommsChannelThread: React.FC<CommsChannelThreadProps> = ({
       .finally(() => setLoadingRooms(false));
   };
 
-  const myLastSentId = useMemo(() => {
+  const lastReadOwnMsgId = useMemo(() => {
+    if (peerLastReadId <= 0) return 0;
     for (let i = messages.length - 1; i >= 0; i--) {
-      if (messages[i].senderId === playerId && messages[i].id > 0) return messages[i].id;
+      const m = messages[i];
+      if (m.senderId === playerId && m.id > 0 && m.id <= peerLastReadId) {
+        return m.id;
+      }
     }
     return 0;
-  }, [messages, playerId]);
+  }, [messages, playerId, peerLastReadId]);
 
   const peerLivePresence =
     channel.peerPlayerId && presenceMap[channel.peerPlayerId]
@@ -457,8 +531,8 @@ export const CommsChannelThread: React.FC<CommsChannelThreadProps> = ({
       )}
 
       {/* Messages Scroll Area */}
-      <ScrollArea className="flex-1 min-h-0 px-4 py-3">
-        <div className="flex flex-col gap-2.5 max-w-4xl mx-auto">
+      <ScrollArea className={compactMode ? 'flex-1 min-h-0 px-2.5 py-2' : 'flex-1 min-h-0 px-4 py-3'}>
+        <div className={compactMode ? 'flex flex-col' : 'flex flex-col max-w-4xl mx-auto'}>
           {hasMore && (
             <div className="flex justify-center pb-2">
               <Button
@@ -486,46 +560,88 @@ export const CommsChannelThread: React.FC<CommsChannelThreadProps> = ({
             </div>
           )}
 
-          {messages.map((m) => (
-            <CommsMessageBubble
-              key={m.id || m.clientMsgId}
-              id={m.id}
-              mine={m.senderId === playerId}
-              senderName={m.senderUsername}
-              showSenderName={channel.kind !== 'dm'}
-              msgType={m.msgType}
-              body={m.body}
-              metadata={m.metadata}
-              createdAt={m.createdAt}
-              editedAt={m.editedAt}
-              deletedAt={m.deletedAt}
-              pending={m.pending}
-              replyPreview={m.replyPreview}
-              replySenderName={m.replySenderName}
-              reactions={m.reactions}
-              showReadReceipt={channel.kind === 'dm' && m.id === myLastSentId}
-              isReadByPeer={peerLastReadId >= m.id}
-              onReply={() => setReplyTo(m)}
-              onReact={(emoji) => {
-                void toggleMessageReaction('channel', m.id, emoji).catch((e) =>
-                  setError(e instanceof Error ? e.message : 'Reaction failed')
-                );
-              }}
-              onEdit={async (newText) => {
-                await editChannelMessage(channel.id, m.id, newText);
-              }}
-              onDelete={async () => {
-                await deleteChannelMessage(channel.id, m.id);
-              }}
-              onJoinRoom={onJoinArenaRoom}
-            />
-          ))}
+          {messages.map((m, idx) => {
+            const { clusterPosition, showTimeDivider, isClusterStart } = computeMessageLayout(
+              messages,
+              idx
+            );
+            const peerReadAnchor =
+              channel.kind === 'dm' && m.id > 0 && m.id === lastReadOwnMsgId
+                ? [
+                    {
+                      playerId: channel.peerPlayerId,
+                      username: channel.peerUsername || channel.name,
+                    },
+                  ]
+                : undefined;
 
-          {typingList.length > 0 && (
-            <div className="text-[11px] font-mono text-cyan-300 animate-pulse">
-              {typingList.join(', ')} {typingList.length === 1 ? 'is' : 'are'} typing...
-            </div>
-          )}
+            return (
+              <React.Fragment key={m.id || m.clientMsgId}>
+                {showTimeDivider && (
+                  <div className="self-center my-3 px-2.5 py-0.5 rounded-full bg-slate-900/70 border border-slate-800/80 font-mono text-[9px] uppercase tracking-wider text-slate-500 select-none">
+                    {formatMessageDividerLabel(m.createdAt)}
+                  </div>
+                )}
+                <div
+                  className={
+                    idx === 0 || showTimeDivider
+                      ? 'flex flex-col'
+                      : isClusterStart
+                        ? 'mt-3 flex flex-col'
+                        : 'mt-0.5 flex flex-col'
+                  }
+                >
+                  <CommsMessageBubble
+                    id={m.id}
+                    mine={m.senderId === playerId}
+                    senderName={m.senderUsername || (channel.kind === 'dm' ? channel.peerUsername : undefined)}
+                    showSenderName={channel.kind !== 'dm'}
+                    showPeerAvatar={!compactMode && channel.kind !== 'dm'}
+                    clusterPosition={clusterPosition}
+                    msgType={m.msgType}
+                    body={m.body}
+                    metadata={m.metadata}
+                    createdAt={m.createdAt}
+                    editedAt={m.editedAt}
+                    deletedAt={m.deletedAt}
+                    pending={m.pending}
+                    deliveryStatus={m.deliveryStatus}
+                    replyPreview={m.replyPreview}
+                    replySenderName={m.replySenderName}
+                    reactions={m.reactions}
+                    readByPeers={peerReadAnchor}
+                    onReply={() => setReplyTo(m)}
+                    onReact={(emoji) => {
+                      void toggleMessageReaction('channel', m.id, emoji).catch((e) =>
+                        setError(e instanceof Error ? e.message : 'Reaction failed')
+                      );
+                    }}
+                    onEdit={async (newText) => {
+                      await editChannelMessage(channel.id, m.id, newText);
+                    }}
+                    onDelete={async () => {
+                      await deleteChannelMessage(channel.id, m.id);
+                    }}
+                    onRetry={
+                      m.deliveryStatus === 'failed'
+                        ? () =>
+                            void dispatchMessage(
+                              m.body,
+                              m.msgType === 'lobby_invite' ? 'lobby_invite' : 'text',
+                              (m.metadata as Record<string, unknown> | undefined) ?? undefined,
+                              m.clientMsgId,
+                              m.replyToId ?? null
+                            )
+                        : undefined
+                    }
+                    onJoinRoom={onJoinArenaRoom}
+                  />
+                </div>
+              </React.Fragment>
+            );
+          })}
+
+          <CommsTypingBubble names={typingList} />
           <div ref={bottomRef} />
         </div>
       </ScrollArea>
@@ -561,16 +677,24 @@ export const CommsChannelThread: React.FC<CommsChannelThreadProps> = ({
       {/* Composer */}
       <form
         onSubmit={(e) => void handleSubmit(e)}
-        className="shrink-0 p-3 border-t border-[var(--spa-border-dim)] bg-[rgba(7,12,22,0.92)] flex items-center gap-2"
+        className={
+          compactMode
+            ? 'shrink-0 p-2 border-t border-[var(--spa-border-dim)] bg-[rgba(7,12,22,0.92)] flex items-center gap-1.5'
+            : 'shrink-0 p-3 border-t border-[var(--spa-border-dim)] bg-[rgba(7,12,22,0.92)] flex items-center gap-2'
+        }
       >
         {/* Arena Lobby Invite Popover */}
         <Popover open={lobbyPopoverOpen} onOpenChange={setLobbyPopoverOpen}>
           <PopoverTrigger
             onClick={openLobbyInvitePicker}
-            className="inline-flex items-center justify-center size-9 spa-chamfer-sm border border-slate-700 bg-slate-950 hover:border-amber-400/70 text-amber-300 cursor-pointer shrink-0"
+            className={
+              compactMode
+                ? 'inline-flex items-center justify-center size-8 spa-chamfer-sm border border-slate-700 bg-slate-950 hover:border-amber-400/70 text-amber-300 cursor-pointer shrink-0'
+                : 'inline-flex items-center justify-center size-9 spa-chamfer-sm border border-slate-700 bg-slate-950 hover:border-amber-400/70 text-amber-300 cursor-pointer shrink-0'
+            }
             title="Send Arena Lobby Invite"
           >
-            <Rocket className="size-4" />
+            <Rocket className={compactMode ? 'size-3.5' : 'size-4'} />
           </PopoverTrigger>
           <PopoverContent side="top" align="start" className="w-72 p-3 gap-2.5 border border-amber-500/40">
             <div className="font-display text-xs font-bold uppercase tracking-wider text-amber-300">
@@ -650,15 +774,26 @@ export const CommsChannelThread: React.FC<CommsChannelThreadProps> = ({
             });
           }}
           placeholder={
-            channel.kind === 'dm'
-              ? `Message ${channel.peerUsername || channel.name} (TLS-encrypted)...`
-              : `Message #${channel.name}...`
+            compactMode
+              ? 'Message...'
+              : channel.kind === 'dm'
+                ? `Message ${channel.peerUsername || channel.name} (TLS-encrypted)...`
+                : `Message #${channel.name}...`
           }
-          className="h-9 text-xs font-mono bg-slate-950 border-slate-700"
+          className={
+            compactMode
+              ? 'h-8 text-xs font-mono bg-slate-950 border-slate-700'
+              : 'h-9 text-xs font-mono bg-slate-950 border-slate-700'
+          }
         />
-        <ChamferButton type="submit" variant="primary" size="sm" disabled={!draft.trim() || sending}>
+        <ChamferButton
+          type="submit"
+          variant="primary"
+          size={compactMode ? 'xs' : 'sm'}
+          disabled={!draft.trim() || sending}
+        >
           <Send className="size-3.5" />
-          <span>Send</span>
+          {!compactMode && <span>Send</span>}
         </ChamferButton>
       </form>
     </div>

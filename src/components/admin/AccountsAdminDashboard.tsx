@@ -11,6 +11,9 @@ import {
   Coins,
   Copy,
   Crown,
+  Dices,
+  Eye,
+  EyeOff,
   Gift,
   HelpCircle,
   KeyRound,
@@ -54,7 +57,6 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import {
   Popover,
   PopoverContent,
@@ -63,13 +65,6 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from '@/components/ui/popover';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import {
@@ -84,6 +79,15 @@ import type { DeckOpsSuiteId } from '../common/DeckOpsSwitcher';
 import { AccountPilotInventoryModal } from './AccountPilotInventoryModal';
 import { AccountSpaceBucksModal, SpaceBucksBundlesModal } from './AccountSpaceBucksModal';
 import { EngineeringBayBackdrop, EngineeringSuitePills } from './EngineeringSuiteBar';
+import {
+  AdminConfirmDialog,
+  DeckButton,
+  TacticalField,
+  TacticalNumberInput,
+  TacticalSegmentedControl,
+  TacticalSelect,
+  TacticalSwitchRow,
+} from './ui';
 
 export interface AccountsAdminDashboardProps {
   player: PlayerSession;
@@ -92,10 +96,68 @@ export interface AccountsAdminDashboardProps {
 }
 
 type AssignableRole = Exclude<PlayerRole, 'super_admin'>;
-type RoleFilter = 'all' | PlayerRole;
+type RoleFilter = 'all' | 'admins' | PlayerRole;
 type StatusFilter = 'all' | 'online' | 'active' | 'suspended';
 type SortField = 'id' | 'username' | 'presence' | 'role' | 'balance' | 'lastLogin';
 type SortDir = 'asc' | 'desc';
+
+type PendingAdminPromotion =
+  | { kind: 'row'; target: PlayerProfile; nextRole: AssignableRole }
+  | { kind: 'edit'; target: PlayerProfile }
+  | { kind: 'mint'; username: string };
+
+function generateDryRunPassword(schema: PasswordSchema, seed: number): string {
+  const stripAmb = (s: string) => (schema.excludeAmbiguous ? s.replace(/[O0Il1]/g, '') : s);
+  const upper = stripAmb('ABCDEFGHIJKLMNOPQRSTUVWXYZ') || 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+  const lower = stripAmb('abcdefghijklmnopqrstuvwxyz') || 'abcdefghijkmnopqrstuvwxyz';
+  const digits = stripAmb('0123456789') || '23456789';
+  const symbols = stripAmb(schema.symbols || '!@#$%^&*-_=+') || '!@#$%^&*';
+
+  let state = (seed * 1664525 + 1013904223) >>> 0;
+  const pick = (pool: string): string => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return pool[state % pool.length] ?? 'X';
+  };
+
+  const prefix = schema.prefix || '';
+  const pattern = (schema.customPattern || '').trim();
+  if (pattern) {
+    const alnum = upper + lower + digits;
+    let body = '';
+    for (const ch of pattern) {
+      if (ch === 'U') body += pick(upper);
+      else if (ch === 'L') body += pick(lower);
+      else if (ch === 'd') body += pick(digits);
+      else if (ch === 'S') body += pick(symbols);
+      else if (ch === 'A') body += pick(alnum);
+      else body += ch;
+    }
+    return prefix + body;
+  }
+
+  let pool = '';
+  if (schema.includeUppercase) pool += upper;
+  if (schema.includeLowercase) pool += lower;
+  if (schema.includeDigits) pool += digits;
+  if (schema.includeSymbols) pool += symbols;
+  if (!pool) pool = upper + lower + digits;
+
+  const len = Math.max(8, Math.min(64, Math.round(schema.length || 16)));
+  let raw = '';
+  for (let i = 0; i < len; i++) {
+    raw += pick(pool);
+  }
+  const grp = Math.max(0, Math.min(16, Math.round(schema.groupSize || 0)));
+  const sep = schema.groupSeparator ?? '-';
+  if (grp > 0 && sep) {
+    const chunks: string[] = [];
+    for (let i = 0; i < raw.length; i += grp) {
+      chunks.push(raw.slice(i, i + grp));
+    }
+    return prefix + chunks.join(sep);
+  }
+  return prefix + raw;
+}
 
 const ROLE_SORT_WEIGHT: Record<PlayerRole, number> = {
   super_admin: 4,
@@ -131,19 +193,27 @@ const ROLE_LABELS: Record<PlayerRole, string> = {
   player: 'Player',
 };
 
-const ROLE_FILTER_ITEMS: Record<RoleFilter, string> = {
-  all: 'All Roles',
-  super_admin: 'Super Admin',
-  house_admin: 'House Admin',
-  dev_tester: 'Dev Tester',
-  player: 'Player',
-};
+const ROLE_FILTER_OPTIONS = [
+  { value: 'all', label: 'All Roles', colorDot: '#7b8799' },
+  { value: 'admins', label: 'Admins (House + Super)', colorDot: '#ffaa00' },
+  { value: 'super_admin', label: 'Super Admin', colorDot: '#ff3355' },
+  { value: 'house_admin', label: 'House Admin', colorDot: '#ffaa00' },
+  { value: 'dev_tester', label: 'Dev Tester', colorDot: '#00e5ff' },
+  { value: 'player', label: 'Player', colorDot: '#7b8799' },
+];
 
-const ASSIGNABLE_ROLE_ITEMS: Record<AssignableRole, string> = {
-  player: 'Player',
-  dev_tester: 'Dev Tester',
-  house_admin: 'House Admin',
-};
+const ASSIGNABLE_ROLE_OPTIONS = [
+  { value: 'player', label: 'Player', colorDot: '#7b8799' },
+  { value: 'dev_tester', label: 'Dev Tester', colorDot: '#00e5ff' },
+  { value: 'house_admin', label: 'House Admin', colorDot: '#ffaa00' },
+];
+
+const STATUS_FILTER_SEGMENTS = [
+  { value: 'all' as const, label: 'All' },
+  { value: 'online' as const, label: 'Online' },
+  { value: 'active' as const, label: 'Active' },
+  { value: 'suspended' as const, label: 'Suspended' },
+];
 
 const ROLE_BADGE_CLASSES: Record<PlayerRole, string> = {
   super_admin: 'bg-[var(--spa-danger)]/18 border-[var(--spa-danger)]/55 text-[var(--spa-danger)]',
@@ -188,15 +258,20 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
 
   const [players, setPlayers] = useState<PlayerProfile[]>([]);
   const [navalRanks, setNavalRanks] = useState<LoreNavalRank[]>([]);
-  const navalRankItems = useMemo<Record<string, string>>(() => {
-    const map: Record<string, string> = { '0': 'Unassigned' };
-    for (const r of navalRanks) {
-      map[String(r.rankId)] = `${r.abbreviation} · ${r.title}`;
-    }
-    return map;
-  }, [navalRanks]);
+  const navalRankOptions = useMemo(
+    () => [
+      { value: '0', label: 'Unassigned', colorDot: '#7b8799' },
+      ...navalRanks.map((r) => ({
+        value: String(r.rankId),
+        label: `${r.abbreviation} · ${r.title}`,
+        colorDot: '#00e5ff',
+      })),
+    ],
+    [navalRanks]
+  );
   const [passwordSchema, setPasswordSchema] = useState<PasswordSchema>(DEFAULT_PASSWORD_SCHEMA);
   const [schemaSample, setSchemaSample] = useState<string>('');
+  const [dryRunSeed, setDryRunSeed] = useState<number>(1);
   const [loading, setLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [autoPoll, setAutoPoll] = useState<boolean>(true);
@@ -212,6 +287,8 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
   const [sortField, setSortField] = useState<SortField>('id');
   const [sortDir, setSortDir] = useState<SortDir>('asc');
   const [confirmSuspendTarget, setConfirmSuspendTarget] = useState<PlayerProfile | null>(null);
+  const [pendingAdminPromotion, setPendingAdminPromotion] =
+    useState<PendingAdminPromotion | null>(null);
 
   // Mint Account Dialog state
   const [mintOpen, setMintOpen] = useState<boolean>(false);
@@ -222,6 +299,7 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
   const [mintNotes, setMintNotes] = useState<string>('');
   const [mintGeneratePw, setMintGeneratePw] = useState<boolean>(true);
   const [mintManualPw, setMintManualPw] = useState<string>('');
+  const [showMintPw, setShowMintPw] = useState<boolean>(false);
   const [mintBusy, setMintBusy] = useState<boolean>(false);
   const [mintErr, setMintErr] = useState<string | null>(null);
 
@@ -242,20 +320,20 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
   const [bundlesModalOpen, setBundlesModalOpen] = useState(false);
   const [rotateGenerate, setRotateGenerate] = useState<boolean>(true);
   const [rotateManualPw, setRotateManualPw] = useState<string>('');
+  const [showRotatePw, setShowRotatePw] = useState<boolean>(false);
   const [rotateBusy, setRotateBusy] = useState<boolean>(false);
   const [rotateErr, setRotateErr] = useState<string | null>(null);
 
   // Password Schema Configurator Dialog state
   const [schemaOpen, setSchemaOpen] = useState<boolean>(false);
   const [schemaDraft, setSchemaDraft] = useState<PasswordSchema>(DEFAULT_PASSWORD_SCHEMA);
-  const [schemaLengthInput, setSchemaLengthInput] = useState<string>(
-    String(DEFAULT_PASSWORD_SCHEMA.length)
-  );
-  const [schemaGroupSizeInput, setSchemaGroupSizeInput] = useState<string>(
-    String(DEFAULT_PASSWORD_SCHEMA.groupSize)
-  );
   const [schemaBusy, setSchemaBusy] = useState<boolean>(false);
   const [schemaErr, setSchemaErr] = useState<string | null>(null);
+
+  const schemaDryRunPreview = useMemo(
+    () => generateDryRunPassword(schemaDraft, dryRunSeed),
+    [schemaDraft, dryRunSeed]
+  );
 
   const mountedRef = useRef<boolean>(true);
   const playersVersionRef = useRef<number>(0);
@@ -310,8 +388,6 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
         if (!mountedRef.current) return;
         setPasswordSchema(schema);
         setSchemaDraft(schema);
-        setSchemaLengthInput(String(schema.length));
-        setSchemaGroupSizeInput(String(schema.groupSize));
         setSchemaSample(sample);
       })
       .catch(() => {});
@@ -372,23 +448,13 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
     setMintNotes('');
     setMintGeneratePw(true);
     setMintManualPw('');
+    setShowMintPw(false);
     setMintErr(null);
     setMintOpen(true);
   };
 
-  const handleMintSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setMintErr(null);
+  const executeMintAccount = async () => {
     const trimmed = mintUsername.trim();
-    if (trimmed.length < 3) {
-      setMintErr('Username must be at least 3 characters.');
-      return;
-    }
-    if (!mintGeneratePw && mintManualPw.length < 4) {
-      setMintErr('Manual password must be at least 4 characters.');
-      return;
-    }
-
     setMintBusy(true);
     try {
       const parsedRank = Number(mintRankId);
@@ -421,6 +487,25 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
     }
   };
 
+  const handleMintSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setMintErr(null);
+    const trimmed = mintUsername.trim();
+    if (trimmed.length < 3) {
+      setMintErr('Username must be at least 3 characters.');
+      return;
+    }
+    if (!mintGeneratePw && mintManualPw.length < 4) {
+      setMintErr('Manual password must be at least 4 characters.');
+      return;
+    }
+    if (mintRole === 'house_admin') {
+      setPendingAdminPromotion({ kind: 'mint', username: trimmed });
+      return;
+    }
+    await executeMintAccount();
+  };
+
   const openEditDialog = (acc: PlayerProfile) => {
     setEditTarget(acc);
     setEditUsername(acc.username);
@@ -431,16 +516,9 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
     setEditErr(null);
   };
 
-  const handleEditSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const executeEditAccount = async () => {
     if (!editTarget) return;
-    setEditErr(null);
     const trimmed = editUsername.trim();
-    if (trimmed.length < 3) {
-      setEditErr('Username must be at least 3 characters.');
-      return;
-    }
-
     setEditBusy(true);
     try {
       const isProtected = editTarget.role === 'super_admin' || editTarget.playerId === player.id;
@@ -465,10 +543,28 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
     }
   };
 
+  const handleEditSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editTarget) return;
+    setEditErr(null);
+    const trimmed = editUsername.trim();
+    if (trimmed.length < 3) {
+      setEditErr('Username must be at least 3 characters.');
+      return;
+    }
+    const isProtected = editTarget.role === 'super_admin' || editTarget.playerId === player.id;
+    if (!isProtected && editRole === 'house_admin' && editTarget.role !== 'house_admin') {
+      setPendingAdminPromotion({ kind: 'edit', target: editTarget });
+      return;
+    }
+    await executeEditAccount();
+  };
+
   const openRotateDialog = (acc: PlayerProfile) => {
     setRotateTarget(acc);
     setRotateGenerate(true);
     setRotateManualPw('');
+    setShowRotatePw(false);
     setRotateErr(null);
   };
 
@@ -518,8 +614,7 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
 
   const openSchemaDialog = () => {
     setSchemaDraft(passwordSchema);
-    setSchemaLengthInput(String(passwordSchema.length));
-    setSchemaGroupSizeInput(String(passwordSchema.groupSize));
+    setDryRunSeed((s) => s + 1);
     setSchemaErr(null);
     setSchemaOpen(true);
   };
@@ -527,31 +622,18 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
   const handleSaveSchema = async (e: React.FormEvent) => {
     e.preventDefault();
     setSchemaErr(null);
-    const parsedLength = schemaLengthInput.trim() === '' ? NaN : Number(schemaLengthInput.trim());
-    const clampedLength = Number.isFinite(parsedLength)
-      ? Math.max(8, Math.min(64, Math.round(parsedLength)))
-      : Math.max(8, Math.min(64, schemaDraft.length));
-    const parsedGroup =
-      schemaGroupSizeInput.trim() === '' ? NaN : Number(schemaGroupSizeInput.trim());
-    const clampedGroup = Number.isFinite(parsedGroup)
-      ? Math.max(0, Math.min(16, Math.round(parsedGroup)))
-      : Math.max(0, Math.min(16, schemaDraft.groupSize));
     const payload: PasswordSchema = {
       ...schemaDraft,
-      length: clampedLength,
-      groupSize: clampedGroup,
+      length: Math.max(8, Math.min(64, Math.round(schemaDraft.length || 16))),
+      groupSize: Math.max(0, Math.min(16, Math.round(schemaDraft.groupSize || 0))),
     };
     setSchemaDraft(payload);
-    setSchemaLengthInput(String(clampedLength));
-    setSchemaGroupSizeInput(String(clampedGroup));
     setSchemaBusy(true);
     try {
       const { schema, sample } = await adminSavePasswordSchema(payload);
       if (!mountedRef.current) return;
       setPasswordSchema(schema);
       setSchemaDraft(schema);
-      setSchemaLengthInput(String(schema.length));
-      setSchemaGroupSizeInput(String(schema.groupSize));
       setSchemaSample(sample);
       setNotice('Saved PostgreSQL password generator schema.');
     } catch (err) {
@@ -602,7 +684,11 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
   const filteredPlayers = useMemo(() => {
     const q = search.trim().toLowerCase();
     const list = players.filter((p) => {
-      if (roleFilter !== 'all' && p.role !== roleFilter) return false;
+      if (roleFilter === 'admins') {
+        if (p.role !== 'house_admin' && p.role !== 'super_admin') return false;
+      } else if (roleFilter !== 'all' && p.role !== roleFilter) {
+        return false;
+      }
       if (statusFilter === 'online' && !p.online) return false;
       if (statusFilter === 'active' && !p.isActive) return false;
       if (statusFilter === 'suspended' && p.isActive) return false;
@@ -801,7 +887,7 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
                 }`}
                 title="Filter online accounts"
               >
-                <Radio className={`size-3.5 ${stats.online > 0 ? 'animate-pulse' : ''}`} />
+                <Radio className="size-3.5" />
                 <span className="uppercase tracking-[0.1em] text-[10px]">Online</span>
                 <span className="font-display font-extrabold text-sm spa-tabular">
                   {stats.online}
@@ -870,14 +956,14 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
               <button
                 type="button"
                 onClick={() =>
-                  setRoleFilter((cur) => (cur === 'house_admin' ? 'all' : 'house_admin'))
+                  setRoleFilter((cur) => (cur === 'admins' ? 'all' : 'admins'))
                 }
                 className={`h-8 px-2.5 spa-chamfer-sm border flex items-center gap-2 font-mono text-[11px] spa-snap cursor-pointer ${
-                  roleFilter === 'house_admin'
+                  roleFilter === 'admins'
                     ? 'bg-[var(--spa-amber)]/18 border-[var(--spa-amber)]/70 text-[var(--spa-amber)]'
                     : 'bg-[var(--spa-surface-bulkhead)] border-[var(--spa-amber)]/30 text-[var(--spa-amber)] hover:border-[var(--spa-amber)]/55'
                 }`}
-                title="Filter House Admins (count includes Super Admins)"
+                title="Filter all Admins (House Admin + Super Admin)"
               >
                 <Crown className="size-3.5" />
                 <span className="uppercase tracking-[0.1em] text-[10px]">Admins</span>
@@ -1112,50 +1198,26 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
                 )}
               </div>
 
-              <Select
-                items={ROLE_FILTER_ITEMS}
-                value={roleFilter}
-                onValueChange={(val) => setRoleFilter((val as RoleFilter) || 'all')}
-              >
-                <SelectTrigger className="h-8 w-[142px] bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] text-xs font-mono rounded-none">
-                  <SelectValue placeholder="All Roles" />
-                </SelectTrigger>
-                <SelectContent className="font-mono text-xs">
-                  <SelectItem value="all">All Roles</SelectItem>
-                  <SelectItem value="super_admin">Super Admin</SelectItem>
-                  <SelectItem value="house_admin">House Admin</SelectItem>
-                  <SelectItem value="dev_tester">Dev Tester</SelectItem>
-                  <SelectItem value="player">Player</SelectItem>
-                </SelectContent>
-              </Select>
+              <div className="w-[180px]">
+                <TacticalSelect
+                  size="md"
+                  accent="amber"
+                  value={roleFilter}
+                  options={ROLE_FILTER_OPTIONS}
+                  onValueChange={(val) => setRoleFilter((val as RoleFilter) || 'all')}
+                  ariaLabel="Filter by Role"
+                />
+              </div>
 
               {/* 4-Option Segmented Status Filter */}
-              <div className="inline-flex items-center spa-chamfer-sm bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)] p-0.5 gap-0.5">
-                {(
-                  [
-                    { id: 'all', label: 'All' },
-                    { id: 'online', label: 'Online' },
-                    { id: 'active', label: 'Active' },
-                    { id: 'suspended', label: 'Suspended' },
-                  ] as const
-                ).map((opt) => {
-                  const active = statusFilter === opt.id;
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => setStatusFilter(opt.id)}
-                      className={`h-7 px-2.5 spa-chamfer-sm font-mono text-[10px] uppercase tracking-wider spa-snap cursor-pointer ${
-                        active
-                          ? 'bg-[var(--spa-cyan)]/22 text-[var(--spa-cyan)] font-bold'
-                          : 'text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)]'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  );
-                })}
-              </div>
+              <TacticalSegmentedControl
+                value={statusFilter}
+                onValueChange={setStatusFilter}
+                options={STATUS_FILTER_SEGMENTS}
+                accent="cyan"
+                size="md"
+                ariaLabel="Filter by Account Status"
+              />
 
               {hasActiveFilters && (
                 <button
@@ -1407,31 +1469,33 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
                               {ROLE_LABELS[acc.role]}
                             </Badge>
                           ) : (
-                            <Select
-                              items={ASSIGNABLE_ROLE_ITEMS}
-                              value={acc.role}
-                              disabled={isBusy}
-                              onValueChange={(next) => {
-                                const nextRole = next as AssignableRole;
-                                if (!nextRole || nextRole === acc.role) return;
-                                void applyQuickRowUpdate(
-                                  acc,
-                                  { role: nextRole },
-                                  `role updated to ${ROLE_LABELS[nextRole]}`
-                                );
-                              }}
-                            >
-                              <SelectTrigger
-                                className={`h-7 w-[118px] rounded-none border text-[11px] font-bold ${ROLE_BADGE_CLASSES[acc.role]}`}
-                              >
-                                <SelectValue />
-                              </SelectTrigger>
-                              <SelectContent className="bg-[var(--spa-bg-obsidian)] border-[var(--spa-border-dim)] font-mono text-xs">
-                                <SelectItem value="player">Player</SelectItem>
-                                <SelectItem value="dev_tester">Dev Tester</SelectItem>
-                                <SelectItem value="house_admin">House Admin</SelectItem>
-                              </SelectContent>
-                            </Select>
+                            <div className="w-[132px]">
+                              <TacticalSelect
+                                size="sm"
+                                accent={acc.role === 'house_admin' ? 'amber' : 'cyan'}
+                                value={acc.role}
+                                disabled={isBusy}
+                                options={ASSIGNABLE_ROLE_OPTIONS}
+                                ariaLabel={`Role for ${acc.username}`}
+                                onValueChange={(next) => {
+                                  const nextRole = next as AssignableRole;
+                                  if (!nextRole || nextRole === acc.role) return;
+                                  if (nextRole === 'house_admin' && acc.role !== 'house_admin') {
+                                    setPendingAdminPromotion({
+                                      kind: 'row',
+                                      target: acc,
+                                      nextRole,
+                                    });
+                                    return;
+                                  }
+                                  void applyQuickRowUpdate(
+                                    acc,
+                                    { role: nextRole },
+                                    `role updated to ${ROLE_LABELS[nextRole]}`
+                                  );
+                                }}
+                              />
+                            </div>
                           )}
                         </td>
 
@@ -1612,125 +1676,119 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
 
           <form onSubmit={handleMintSubmit} className="flex flex-col gap-3.5 font-mono text-xs">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="flex flex-col gap-1.5">
-                <Label className="text-[10px] uppercase text-slate-400">Username</Label>
+              <TacticalField label="Username">
                 <Input
                   value={mintUsername}
                   onChange={(e) => setMintUsername(e.target.value)}
                   placeholder="tester01"
                   required
-                  className="h-8 bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] text-xs rounded-none"
+                  className="spa-input-deck h-8 text-xs rounded-none"
                 />
-              </div>
+              </TacticalField>
 
-              <div className="flex flex-col gap-1.5">
-                <Label className="text-[10px] uppercase text-slate-400">Authorization Role</Label>
-                <Select
-                  items={ASSIGNABLE_ROLE_ITEMS}
+              <TacticalField label="Authorization Role">
+                <TacticalSelect
+                  size="md"
+                  accent={mintRole === 'house_admin' ? 'amber' : 'cyan'}
                   value={mintRole}
+                  options={ASSIGNABLE_ROLE_OPTIONS}
                   onValueChange={(v) => setMintRole((v as AssignableRole) || 'player')}
-                >
-                  <SelectTrigger className="h-8 bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] text-xs rounded-none">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent className="bg-[#070c18] border-white/15 font-mono text-xs">
-                    <SelectItem value="player">Player</SelectItem>
-                    <SelectItem value="dev_tester">Dev Tester</SelectItem>
-                    <SelectItem value="house_admin">House Admin</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
+                  ariaLabel="New Account Authorization Role"
+                />
+              </TacticalField>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
-              <div className="flex flex-col gap-1.5">
-                <Label className="text-[10px] uppercase text-slate-400">Naval Rank</Label>
-                <Select
-                  items={navalRankItems}
+              <TacticalField label="Naval Rank">
+                <TacticalSelect
+                  size="md"
+                  searchable
+                  accent="cyan"
                   value={mintRankId}
+                  options={navalRankOptions}
                   onValueChange={(v) => setMintRankId(v || '0')}
-                >
-                  <SelectTrigger className="h-8 bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] text-xs rounded-none">
-                    <SelectValue placeholder="Unassigned" />
-                  </SelectTrigger>
-                  <SelectContent className="bg-[#070c18] border-white/15 font-mono text-xs">
-                    <SelectItem value="0">Unassigned</SelectItem>
-                    {navalRanks.map((r) => (
-                      <SelectItem key={r.rankId} value={String(r.rankId)}>
-                        {r.abbreviation} · {r.title}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
+                  ariaLabel="New Account Naval Rank"
+                  placeholder="Unassigned"
+                />
+              </TacticalField>
 
-              <label className="h-8 px-2.5 bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)] flex items-center justify-between cursor-pointer">
-                <span className="text-[11px] text-slate-300">Account Active</span>
-                <Switch checked={mintActive} onCheckedChange={setMintActive} />
-              </label>
+              <TacticalSwitchRow
+                label="Account Active"
+                size="sm"
+                accent="emerald"
+                checked={mintActive}
+                onCheckedChange={setMintActive}
+              />
             </div>
 
-            <div className="flex flex-col gap-2 p-3 bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)]">
-              <label className="flex items-center justify-between cursor-pointer">
-                <span className="text-[11px] text-amber-200 font-bold">
-                  Auto-Generate via Active Password Schema
-                </span>
-                <Switch checked={mintGeneratePw} onCheckedChange={setMintGeneratePw} />
-              </label>
+            <div className="flex flex-col gap-2 p-3 bg-[var(--spa-surface-well)] border-2 border-[var(--spa-border-dim)]">
+              <TacticalSwitchRow
+                label="Auto-Generate via Active Password Schema"
+                size="sm"
+                accent="amber"
+                checked={mintGeneratePw}
+                onCheckedChange={setMintGeneratePw}
+              />
               {mintGeneratePw ? (
-                <div className="text-[10px] text-slate-400">
-                  Uses server <code className="text-cyan-300">crypto/rand</code> + your saved schema
-                  (e.g. <code className="text-amber-200">{schemaSample || 'SPA-****'}</code>).
+                <div className="text-[10px] text-[var(--spa-text-secondary)]">
+                  Uses server <code className="text-[var(--spa-cyan)]">crypto/rand</code> + your saved schema
+                  (e.g. <code className="text-[var(--spa-amber-hot)]">{schemaSample || 'SPA-****'}</code>).
                   One-time password will be displayed after creation.
                 </div>
               ) : (
-                <Input
-                  type="text"
-                  value={mintManualPw}
-                  onChange={(e) => setMintManualPw(e.target.value)}
-                  placeholder="Enter initial password (min 4 chars)..."
-                  className="h-8 bg-[#070c18] border-white/15 text-xs rounded-none"
-                />
+                <div className="relative flex items-center">
+                  <Input
+                    type={showMintPw ? 'text' : 'password'}
+                    value={mintManualPw}
+                    onChange={(e) => setMintManualPw(e.target.value)}
+                    placeholder="Enter initial password (min 4 chars)..."
+                    className="spa-input-deck h-8 pr-9 text-xs rounded-none w-full"
+                  />
+                  <button
+                    type="button"
+                    aria-label={showMintPw ? 'Hide password' : 'Show password'}
+                    onClick={() => setShowMintPw((v) => !v)}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--spa-text-secondary)] hover:text-[var(--spa-cyan)] cursor-pointer"
+                  >
+                    {showMintPw ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
+                  </button>
+                </div>
               )}
             </div>
 
-            <div className="flex flex-col gap-1.5">
-              <Label className="text-[10px] uppercase text-slate-400">
-                Private Admin Notes (super_admin only)
-              </Label>
+            <TacticalField label="Private Admin Notes (super_admin only)">
               <Textarea
                 value={mintNotes}
                 onChange={(e) => setMintNotes(e.target.value)}
                 rows={2}
                 placeholder="e.g., Friend dev tester account"
-                className="bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] text-xs rounded-none"
+                className="spa-input-deck text-xs rounded-none"
               />
-            </div>
+            </TacticalField>
 
             {mintErr && (
-              <div className="px-2.5 py-1.5 bg-rose-500/15 border border-rose-400/45 text-rose-200 text-[11px]">
+              <div className="px-2.5 py-1.5 bg-[var(--spa-danger-dim)] border-2 border-[var(--spa-danger)] text-[var(--spa-danger)] text-[11px]">
                 {mintErr}
               </div>
             )}
 
             <DialogFooter className="gap-2 pt-1">
-              <ChamferButton
+              <DeckButton
                 type="button"
-                size="sm"
+                size="md"
                 variant="ghost"
                 onClick={() => setMintOpen(false)}
-                className="bg-[var(--spa-border-dim)]"
               >
                 Cancel
-              </ChamferButton>
-              <ChamferButton
+              </DeckButton>
+              <DeckButton
                 type="submit"
-                size="sm"
-                variant="primary"
+                size="md"
+                variant="emerald"
                 disabled={mintBusy}
               >
                 {mintBusy ? 'Minting...' : 'Mint Account'}
-              </ChamferButton>
+              </DeckButton>
             </DialogFooter>
           </form>
           </TacticalFrame>
@@ -1765,109 +1823,89 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
           {editTarget && (
             <form onSubmit={handleEditSubmit} className="flex flex-col gap-3.5 font-mono text-xs">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="flex flex-col gap-1.5">
-                  <Label className="text-[10px] uppercase text-slate-400">Username</Label>
+                <TacticalField label="Username">
                   <Input
                     value={editUsername}
                     onChange={(e) => setEditUsername(e.target.value)}
                     required
-                    className="h-8 bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] text-xs rounded-none"
+                    className="spa-input-deck h-8 text-xs rounded-none"
                   />
-                </div>
+                </TacticalField>
 
-                <div className="flex flex-col gap-1.5">
-                  <Label className="text-[10px] uppercase text-slate-400">Authorization Role</Label>
+                <TacticalField label="Authorization Role">
                   {editTarget.role === 'super_admin' || editTarget.playerId === player.id ? (
-                    <div className="h-8 px-2.5 bg-[#040814] border border-rose-400/35 text-rose-200 flex items-center text-[11px] font-bold">
+                    <div className="h-8 px-2.5 bg-[var(--spa-bg-obsidian)] border-2 border-[var(--spa-danger)]/55 text-[var(--spa-danger)] flex items-center text-[11px] font-bold">
                       {ROLE_LABELS[editTarget.role]} (Protected)
                     </div>
                   ) : (
-                    <Select
-                      items={ASSIGNABLE_ROLE_ITEMS}
+                    <TacticalSelect
+                      size="md"
+                      accent={editRole === 'house_admin' ? 'amber' : 'cyan'}
                       value={editRole}
+                      options={ASSIGNABLE_ROLE_OPTIONS}
                       onValueChange={(v) => setEditRole((v as AssignableRole) || 'player')}
-                    >
-                      <SelectTrigger className="h-8 bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] text-xs rounded-none">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent className="bg-[#070c18] border-white/15 font-mono text-xs">
-                        <SelectItem value="player">Player</SelectItem>
-                        <SelectItem value="dev_tester">Dev Tester</SelectItem>
-                        <SelectItem value="house_admin">House Admin</SelectItem>
-                      </SelectContent>
-                    </Select>
+                      ariaLabel="Edit Account Authorization Role"
+                    />
                   )}
-                </div>
+                </TacticalField>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
-                <div className="flex flex-col gap-1.5">
-                  <Label className="text-[10px] uppercase text-slate-400">Naval Rank</Label>
-                  <Select
-                    items={navalRankItems}
+                <TacticalField label="Naval Rank">
+                  <TacticalSelect
+                    size="md"
+                    searchable
+                    accent="cyan"
                     value={editRankId}
+                    options={navalRankOptions}
                     onValueChange={(v) => setEditRankId(v || '0')}
-                  >
-                    <SelectTrigger className="h-8 bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] text-xs rounded-none">
-                      <SelectValue placeholder="Unassigned" />
-                    </SelectTrigger>
-                    <SelectContent className="bg-[#070c18] border-white/15 font-mono text-xs">
-                      <SelectItem value="0">Unassigned</SelectItem>
-                      {navalRanks.map((r) => (
-                        <SelectItem key={r.rankId} value={String(r.rankId)}>
-                          {r.abbreviation} · {r.title}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <label className="h-8 px-2.5 bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)] flex items-center justify-between cursor-pointer">
-                  <span className="text-[11px] text-slate-300">Account Active</span>
-                  <Switch
-                    checked={editActive}
-                    disabled={editTarget.role === 'super_admin' || editTarget.playerId === player.id}
-                    onCheckedChange={setEditActive}
+                    ariaLabel="Edit Account Naval Rank"
+                    placeholder="Unassigned"
                   />
-                </label>
+                </TacticalField>
+
+                <TacticalSwitchRow
+                  label="Account Active"
+                  size="sm"
+                  accent="emerald"
+                  checked={editActive}
+                  disabled={editTarget.role === 'super_admin' || editTarget.playerId === player.id}
+                  onCheckedChange={setEditActive}
+                />
               </div>
 
-              <div className="flex flex-col gap-1.5">
-                <Label className="text-[10px] uppercase text-slate-400">
-                  Private Admin Notes (super_admin only)
-                </Label>
+              <TacticalField label="Private Admin Notes (super_admin only)">
                 <Textarea
                   value={editNotes}
                   onChange={(e) => setEditNotes(e.target.value)}
                   rows={2}
-                  className="bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] text-xs rounded-none"
+                  className="spa-input-deck text-xs rounded-none"
                 />
-              </div>
+              </TacticalField>
 
               {editErr && (
-                <div className="px-2.5 py-1.5 bg-rose-500/15 border border-rose-400/45 text-rose-200 text-[11px]">
+                <div className="px-2.5 py-1.5 bg-[var(--spa-danger-dim)] border-2 border-[var(--spa-danger)] text-[var(--spa-danger)] text-[11px]">
                   {editErr}
                 </div>
               )}
 
               <DialogFooter className="gap-2 pt-1">
-                <ChamferButton
+                <DeckButton
                   type="button"
-                  size="sm"
+                  size="md"
                   variant="ghost"
                   onClick={() => setEditTarget(null)}
-                  className="bg-[var(--spa-border-dim)]"
                 >
                   Cancel
-                </ChamferButton>
-                <ChamferButton
+                </DeckButton>
+                <DeckButton
                   type="submit"
-                  size="sm"
-                  variant="telemetry"
+                  size="md"
+                  variant="primary"
                   disabled={editBusy}
                 >
                   {editBusy ? 'Saving...' : 'Save Credentials'}
-                </ChamferButton>
+                </DeckButton>
               </DialogFooter>
             </form>
           )}
@@ -1902,66 +1940,77 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
 
           {rotateTarget && (
             <form onSubmit={handleRotateSubmit} className="flex flex-col gap-3.5 font-mono text-xs">
-              <p className="text-[11px] text-slate-300 leading-relaxed">
+              <p className="text-[11px] text-[var(--spa-text-secondary)] leading-relaxed">
                 Rotating this password immediately bumps{' '}
-                <code className="text-amber-200">token_version</code> in PostgreSQL, invalidating
-                every existing session token for{' '}
-                <strong className="text-white">{rotateTarget.username}</strong>.
+                <code className="text-[var(--spa-amber-hot)]">token_version</code> in PostgreSQL,
+                invalidating every existing session token for{' '}
+                <strong className="text-[var(--spa-text-primary)]">{rotateTarget.username}</strong>.
                 {rotateTarget.playerId === player.id && (
-                  <span className="text-emerald-300">
+                  <span className="text-[var(--spa-emerald)]">
                     {' '}
                     Your current browser session will stay logged in with a refreshed token.
                   </span>
                 )}
               </p>
 
-              <div className="flex flex-col gap-2 p-3 bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)]">
-                <label className="flex items-center justify-between cursor-pointer">
-                  <span className="text-[11px] text-amber-200 font-bold">
-                    Generate Random via Schema
-                  </span>
-                  <Switch checked={rotateGenerate} onCheckedChange={setRotateGenerate} />
-                </label>
+              <div className="flex flex-col gap-2 p-3 bg-[var(--spa-surface-well)] border-2 border-[var(--spa-border-dim)]">
+                <TacticalSwitchRow
+                  label="Generate Random via Schema"
+                  size="sm"
+                  accent="amber"
+                  checked={rotateGenerate}
+                  onCheckedChange={setRotateGenerate}
+                />
                 {rotateGenerate ? (
-                  <div className="text-[10px] text-slate-400">
+                  <div className="text-[10px] text-[var(--spa-text-secondary)]">
                     Server generates a fresh cryptographic password from your active PostgreSQL
-                    schema (sample: <code className="text-amber-200">{schemaSample || '—'}</code>).
+                    schema (sample:{' '}
+                    <code className="text-[var(--spa-amber-hot)]">{schemaSample || '—'}</code>).
                   </div>
                 ) : (
-                  <Input
-                    type="text"
-                    value={rotateManualPw}
-                    onChange={(e) => setRotateManualPw(e.target.value)}
-                    placeholder="Enter new password (min 4 chars)..."
-                    className="h-8 bg-[#070c18] border-white/15 text-xs rounded-none"
-                  />
+                  <div className="relative flex items-center">
+                    <Input
+                      type={showRotatePw ? 'text' : 'password'}
+                      value={rotateManualPw}
+                      onChange={(e) => setRotateManualPw(e.target.value)}
+                      placeholder="Enter new password (min 4 chars)..."
+                      className="spa-input-deck h-8 pr-9 text-xs rounded-none w-full"
+                    />
+                    <button
+                      type="button"
+                      aria-label={showRotatePw ? 'Hide password' : 'Show password'}
+                      onClick={() => setShowRotatePw((v) => !v)}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--spa-text-secondary)] hover:text-[var(--spa-cyan)] cursor-pointer"
+                    >
+                      {showRotatePw ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
+                    </button>
+                  </div>
                 )}
               </div>
 
               {rotateErr && (
-                <div className="px-2.5 py-1.5 bg-rose-500/15 border border-rose-400/45 text-rose-200 text-[11px]">
+                <div className="px-2.5 py-1.5 bg-[var(--spa-danger-dim)] border-2 border-[var(--spa-danger)] text-[var(--spa-danger)] text-[11px]">
                   {rotateErr}
                 </div>
               )}
 
               <DialogFooter className="gap-2 pt-1">
-                <ChamferButton
+                <DeckButton
                   type="button"
-                  size="sm"
+                  size="md"
                   variant="ghost"
                   onClick={() => setRotateTarget(null)}
-                  className="bg-[var(--spa-border-dim)]"
                 >
                   Cancel
-                </ChamferButton>
-                <ChamferButton
+                </DeckButton>
+                <DeckButton
                   type="submit"
-                  size="sm"
-                  variant="primary"
+                  size="md"
+                  variant="amber"
                   disabled={rotateBusy}
                 >
                   {rotateBusy ? 'Rotating...' : 'Rotate Password'}
-                </ChamferButton>
+                </DeckButton>
               </DialogFooter>
             </form>
           )}
@@ -1990,83 +2039,65 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
           </DialogHeader>
 
           <form onSubmit={handleSaveSchema} className="flex flex-col gap-3.5 font-mono text-xs">
-            {/* Live Sample Preview */}
-            <div className="px-3 py-2.5 bg-[#040814] border border-amber-400/30 flex items-center justify-between gap-2">
-              <span className="text-[10px] uppercase text-slate-400">Live Server Preview:</span>
-              <code className="text-sm font-bold text-amber-200 select-text truncate">
-                {schemaSample || 'Save schema to generate preview'}
+            {/* Live Dry-Run Client Preview + Saved Server Sample */}
+            <div className="p-3 bg-[var(--spa-bg-obsidian)] border-2 border-[var(--spa-amber)] flex flex-col gap-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10px] font-bold uppercase tracking-[0.1em] text-[var(--spa-amber-hot)]">
+                  [LIVE DRY-RUN PREVIEW]
+                </span>
+                <DeckButton
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => setDryRunSeed((s) => s + 1)}
+                >
+                  <Dices className="size-3" />
+                  <span>Regenerate</span>
+                </DeckButton>
+              </div>
+              <code className="text-sm font-bold text-[var(--spa-cyan)] select-text break-all">
+                {schemaDryRunPreview}
               </code>
+              {schemaSample && (
+                <div className="text-[10px] text-[var(--spa-text-muted)] pt-1 border-t border-[var(--spa-border-dim)] flex items-center justify-between gap-2">
+                  <span>SAVED SERVER SAMPLE:</span>
+                  <code className="text-[var(--spa-amber-hot)] select-text truncate">
+                    {schemaSample}
+                  </code>
+                </div>
+              )}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div className="flex flex-col gap-1">
-                <Label className="text-[10px] uppercase text-slate-400">Length (8–64)</Label>
-                <Input
-                  type="text"
-                  inputMode="numeric"
-                  value={schemaLengthInput}
-                  onChange={(e) => {
-                    const raw = e.target.value;
-                    if (!/^\d*$/.test(raw)) return;
-                    setSchemaLengthInput(raw);
-                    if (raw === '') return;
-                    const parsed = Number(raw);
-                    if (Number.isFinite(parsed) && parsed >= 8 && parsed <= 64) {
-                      setSchemaDraft((prev) => ({ ...prev, length: Math.round(parsed) }));
-                    }
-                  }}
-                  onBlur={() => {
-                    const trimmed = schemaLengthInput.trim();
-                    if (trimmed === '') {
-                      setSchemaLengthInput(String(schemaDraft.length));
-                      return;
-                    }
-                    const parsed = Number(trimmed);
-                    const clamped = Number.isFinite(parsed)
-                      ? Math.max(8, Math.min(64, Math.round(parsed)))
-                      : schemaDraft.length;
-                    setSchemaLengthInput(String(clamped));
-                    setSchemaDraft((prev) => ({ ...prev, length: clamped }));
-                  }}
-                  className="h-8 bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] text-xs rounded-none"
+              <TacticalField label="Length (8–64)">
+                <TacticalNumberInput
+                  min={8}
+                  max={64}
+                  step={1}
+                  integer
+                  unit="ch"
+                  size="md"
+                  scrubbable
+                  value={schemaDraft.length}
+                  onCommit={(v) => setSchemaDraft((prev) => ({ ...prev, length: v }))}
                 />
-              </div>
+              </TacticalField>
 
-              <div className="flex flex-col gap-1">
-                <Label className="text-[10px] uppercase text-slate-400">Group Size (0 = off)</Label>
-                <Input
-                  type="text"
-                  inputMode="numeric"
-                  value={schemaGroupSizeInput}
-                  onChange={(e) => {
-                    const raw = e.target.value;
-                    if (!/^\d*$/.test(raw)) return;
-                    setSchemaGroupSizeInput(raw);
-                    if (raw === '') return;
-                    const parsed = Number(raw);
-                    if (Number.isFinite(parsed) && parsed >= 0 && parsed <= 16) {
-                      setSchemaDraft((prev) => ({ ...prev, groupSize: Math.round(parsed) }));
-                    }
-                  }}
-                  onBlur={() => {
-                    const trimmed = schemaGroupSizeInput.trim();
-                    if (trimmed === '') {
-                      setSchemaGroupSizeInput(String(schemaDraft.groupSize));
-                      return;
-                    }
-                    const parsed = Number(trimmed);
-                    const clamped = Number.isFinite(parsed)
-                      ? Math.max(0, Math.min(16, Math.round(parsed)))
-                      : schemaDraft.groupSize;
-                    setSchemaGroupSizeInput(String(clamped));
-                    setSchemaDraft((prev) => ({ ...prev, groupSize: clamped }));
-                  }}
-                  className="h-8 bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] text-xs rounded-none"
+              <TacticalField label="Group Size (0 = off)">
+                <TacticalNumberInput
+                  min={0}
+                  max={16}
+                  step={1}
+                  integer
+                  unit="grp"
+                  size="md"
+                  scrubbable
+                  value={schemaDraft.groupSize}
+                  onCommit={(v) => setSchemaDraft((prev) => ({ ...prev, groupSize: v }))}
                 />
-              </div>
+              </TacticalField>
 
-              <div className="flex flex-col gap-1">
-                <Label className="text-[10px] uppercase text-slate-400">Group Separator</Label>
+              <TacticalField label="Group Separator">
                 <Input
                   value={schemaDraft.groupSeparator}
                   maxLength={4}
@@ -2074,32 +2105,30 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
                     setSchemaDraft((prev) => ({ ...prev, groupSeparator: e.target.value }))
                   }
                   placeholder="-"
-                  className="h-8 bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] text-xs rounded-none"
+                  className="spa-input-deck h-8 text-xs rounded-none"
                 />
-              </div>
+              </TacticalField>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="flex flex-col gap-1">
-                <Label className="text-[10px] uppercase text-slate-400">Literal Prefix</Label>
+              <TacticalField label="Literal Prefix">
                 <Input
                   value={schemaDraft.prefix}
                   maxLength={24}
                   onChange={(e) => setSchemaDraft((prev) => ({ ...prev, prefix: e.target.value }))}
                   placeholder="Optional (e.g. SPA-)"
-                  className="h-8 bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] text-xs rounded-none"
+                  className="spa-input-deck h-8 text-xs rounded-none"
                 />
-              </div>
+              </TacticalField>
 
-              <div className="flex flex-col gap-1">
-                <Label className="text-[10px] uppercase text-slate-400">Allowed Symbols</Label>
+              <TacticalField label="Allowed Symbols">
                 <Input
                   value={schemaDraft.symbols}
                   onChange={(e) => setSchemaDraft((prev) => ({ ...prev, symbols: e.target.value }))}
                   placeholder="!@#$%^&*-_=+"
-                  className="h-8 bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] text-xs rounded-none"
+                  className="spa-input-deck h-8 text-xs rounded-none"
                 />
-              </div>
+              </TacticalField>
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
@@ -2112,23 +2141,21 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
                   ['excludeAmbiguous', 'No O/0/I/l/1'],
                 ] as const
               ).map(([key, label]) => (
-                <label
+                <TacticalSwitchRow
                   key={key}
-                  className="px-2.5 py-1.5 bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)] flex items-center justify-between gap-2 cursor-pointer text-[11px] text-slate-300"
-                >
-                  <span>{label}</span>
-                  <Switch
-                    checked={schemaDraft[key]}
-                    onCheckedChange={(v) => setSchemaDraft((prev) => ({ ...prev, [key]: v }))}
-                  />
-                </label>
+                  label={label}
+                  size="sm"
+                  accent="cyan"
+                  checked={schemaDraft[key]}
+                  onCheckedChange={(v) => setSchemaDraft((prev) => ({ ...prev, [key]: v }))}
+                />
               ))}
             </div>
 
-            <div className="flex flex-col gap-1">
-              <Label className="text-[10px] uppercase text-slate-400">
-                Custom Pattern Override (Optional — Overrides Length/Grouping When Set)
-              </Label>
+            <TacticalField
+              label="Custom Pattern Override (Optional)"
+              hint="Tokens: U=upper, L=lower, d=digit, S=symbol, A=alphanumeric; other chars kept verbatim."
+            >
               <Input
                 value={schemaDraft.customPattern}
                 maxLength={80}
@@ -2136,41 +2163,33 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
                   setSchemaDraft((prev) => ({ ...prev, customPattern: e.target.value }))
                 }
                 placeholder="e.g. UUU-LLLL-dddd-SS (leave blank for standard length mode)"
-                className="h-8 bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] text-xs rounded-none"
+                className="spa-input-deck h-8 text-xs rounded-none"
               />
-              <div className="text-[10px] text-slate-500">
-                Tokens: <code className="text-slate-300">U</code>=upper,{' '}
-                <code className="text-slate-300">L</code>=lower,{' '}
-                <code className="text-slate-300">d</code>=digit,{' '}
-                <code className="text-slate-300">S</code>=symbol,{' '}
-                <code className="text-slate-300">A</code>=alphanumeric; other chars kept verbatim.
-              </div>
-            </div>
+            </TacticalField>
 
             {schemaErr && (
-              <div className="px-2.5 py-1.5 bg-rose-500/15 border border-rose-400/45 text-rose-200 text-[11px]">
+              <div className="px-2.5 py-1.5 bg-[var(--spa-danger-dim)] border-2 border-[var(--spa-danger)] text-[var(--spa-danger)] text-[11px]">
                 {schemaErr}
               </div>
             )}
 
             <DialogFooter className="gap-2 pt-1">
-              <ChamferButton
+              <DeckButton
                 type="button"
-                size="sm"
+                size="md"
                 variant="ghost"
                 onClick={() => setSchemaOpen(false)}
-                className="bg-[var(--spa-border-dim)]"
               >
                 Close
-              </ChamferButton>
-              <ChamferButton
+              </DeckButton>
+              <DeckButton
                 type="submit"
-                size="sm"
-                variant="primary"
+                size="md"
+                variant="amber"
                 disabled={schemaBusy}
               >
-                {schemaBusy ? 'Saving...' : 'Save & Generate Preview'}
-              </ChamferButton>
+                {schemaBusy ? 'Saving...' : 'Save Schema'}
+              </DeckButton>
             </DialogFooter>
           </form>
           </TacticalFrame>
@@ -2178,61 +2197,88 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
       </Dialog>
 
       {/* 5. SUSPEND CONFIRMATION DIALOG */}
-      <Dialog
+      <AdminConfirmDialog
         open={confirmSuspendTarget !== null}
-        onOpenChange={(open) => {
-          if (!open) setConfirmSuspendTarget(null);
+        accent="danger"
+        title={confirmSuspendTarget ? `Suspend ${confirmSuspendTarget.username}?` : 'Suspend Account'}
+        description="Suspending this account immediately blocks login, WebSocket room entry, and all authenticated API calls in PostgreSQL until you reactivate it."
+        impactItems={
+          confirmSuspendTarget
+            ? [
+                {
+                  label: 'Account',
+                  value: `${confirmSuspendTarget.username} (#${confirmSuspendTarget.playerId})`,
+                  tone: 'danger',
+                },
+                { label: 'Role', value: ROLE_LABELS[confirmSuspendTarget.role] },
+                {
+                  label: 'Live Status',
+                  value: confirmSuspendTarget.online ? 'CURRENTLY ONLINE' : 'Offline',
+                  tone: confirmSuspendTarget.online ? 'amber' : 'default',
+                },
+              ]
+            : undefined
+        }
+        confirmLabel="Suspend Account"
+        onCancel={() => setConfirmSuspendTarget(null)}
+        onConfirm={() => {
+          const target = confirmSuspendTarget;
+          setConfirmSuspendTarget(null);
+          if (target) {
+            void applyQuickRowUpdate(target, { isActive: false }, 'account suspended');
+          }
         }}
-      >
-        <DialogContent className="sm:max-w-md max-h-[90vh] p-0 border-0 bg-transparent shadow-none overflow-hidden">
-          <TacticalFrame
-            variant="bulkhead"
-            chamfer="md"
-            accent="magenta"
-            className="w-full max-h-[90vh]"
-            contentClassName="p-6 flex flex-col gap-4 overflow-y-auto"
-          >
-          <DialogHeader className="border-b border-[var(--spa-border-dim)] pb-3 pr-8">
-            <DialogDescription className="text-[10px] font-mono uppercase tracking-[0.16em] text-[var(--spa-danger)] flex items-center gap-1.5">
-              <ShieldAlert className="size-3.5" />
-              <span>Revoke Account Access</span>
-            </DialogDescription>
-            <DialogTitle className="font-display text-lg font-bold uppercase tracking-wider text-[var(--spa-text-primary)]">
-              Suspend {confirmSuspendTarget?.username}?
-            </DialogTitle>
-          </DialogHeader>
-          <p className="text-xs text-slate-300 leading-relaxed">
-            Suspending this account immediately blocks login, WebSocket room entry, and all
-            authenticated API calls in PostgreSQL until you reactivate it.
-          </p>
-          <DialogFooter className="gap-2">
-            <ChamferButton
-              type="button"
-              size="sm"
-              variant="ghost"
-              onClick={() => setConfirmSuspendTarget(null)}
-              className="bg-[var(--spa-border-dim)]"
-            >
-              Cancel
-            </ChamferButton>
-            <ChamferButton
-              type="button"
-              size="sm"
-              variant="danger"
-              onClick={() => {
-                const target = confirmSuspendTarget;
-                setConfirmSuspendTarget(null);
-                if (target) {
-                  void applyQuickRowUpdate(target, { isActive: false }, 'account suspended');
-                }
-              }}
-            >
-              Suspend Account
-            </ChamferButton>
-          </DialogFooter>
-          </TacticalFrame>
-        </DialogContent>
-      </Dialog>
+      />
+
+      {/* 5B. ADMIN ROLE PROMOTION CONFIRMATION DIALOG (Magenta Security Tier) */}
+      <AdminConfirmDialog
+        open={pendingAdminPromotion !== null}
+        accent="magenta"
+        title="Confirm House Admin Elevation"
+        description="Granting House Admin privileges unlocks SPA Admin rulesets, Unit/Pilot/Storefront editors, Campaign Studio, and destructive Map editing."
+        impactItems={
+          pendingAdminPromotion
+            ? pendingAdminPromotion.kind === 'mint'
+              ? [
+                  { label: 'New Account', value: pendingAdminPromotion.username, tone: 'magenta' },
+                  { label: 'Assigned Role', value: 'House Admin', tone: 'amber' },
+                  { label: 'Access Scope', value: 'SPA Admin + Campaign Studio + Map Edit/Delete' },
+                ]
+              : [
+                  {
+                    label: 'Account',
+                    value: `${pendingAdminPromotion.target.username} (#${pendingAdminPromotion.target.playerId})`,
+                    tone: 'magenta',
+                  },
+                  {
+                    label: 'Role Change',
+                    value: `${ROLE_LABELS[pendingAdminPromotion.target.role]} → House Admin`,
+                    tone: 'amber',
+                  },
+                  { label: 'Access Scope', value: 'SPA Admin + Campaign Studio + Map Edit/Delete' },
+                ]
+            : undefined
+        }
+        confirmLabel="Grant House Admin"
+        busy={mintBusy || editBusy}
+        onCancel={() => setPendingAdminPromotion(null)}
+        onConfirm={async () => {
+          const pending = pendingAdminPromotion;
+          setPendingAdminPromotion(null);
+          if (!pending) return;
+          if (pending.kind === 'row') {
+            await applyQuickRowUpdate(
+              pending.target,
+              { role: pending.nextRole },
+              `role updated to ${ROLE_LABELS[pending.nextRole]}`
+            );
+          } else if (pending.kind === 'edit') {
+            await executeEditAccount();
+          } else {
+            await executeMintAccount();
+          }
+        }}
+      />
 
       {/* 6. ACCOUNT PILOTS & REQUISITION PACKS GRANT DIALOG */}
       <AccountPilotInventoryModal

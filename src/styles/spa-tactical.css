@@ -4,41 +4,47 @@
  */
 
 :root {
-  /* Core Obsidian & Gunmetal Surfaces */
-  --spa-bg-obsidian: #05070d;
-  --spa-bg-deck: #0a0e17;
-  --spa-surface-bulkhead: #111622;
-  --spa-surface-smoked: rgba(11, 16, 26, 0.86);
-  --spa-surface-smoked-hover: rgba(16, 23, 38, 0.92);
-  --spa-surface-well: rgba(4, 7, 13, 0.88);
+  /* Toonami Broadcast Deck — Core Surfaces */
+  --spa-bg-obsidian: #06070a;
+  --spa-bg-deck: #0c0e14;
+  --spa-surface-bulkhead: #12141c;
+  --spa-surface-smoked: rgba(12, 14, 20, 0.92);
+  --spa-surface-smoked-hover: rgba(20, 24, 34, 0.96);
+  --spa-surface-well: #08090e;
 
-  /* Specular & Structural Borders */
-  --spa-border-dim: rgba(120, 155, 195, 0.22);
-  --spa-border-bright: rgba(165, 210, 255, 0.42);
-  --spa-border-cyan: rgba(0, 229, 255, 0.55);
-  --spa-border-magenta: rgba(255, 42, 133, 0.55);
-  --spa-border-amber: rgba(255, 160, 0, 0.72);
-  --spa-border-emerald: rgba(16, 232, 152, 0.55);
-  --spa-border-danger: rgba(255, 59, 92, 0.72);
+  /* Ink & Structural Borders */
+  --spa-border-dim: #2b3040;
+  --spa-border-bright: #f4f5f0;
+  --spa-border-cyan: rgba(0, 229, 255, 0.72);
+  --spa-border-magenta: rgba(255, 46, 122, 0.72);
+  --spa-border-amber: rgba(255, 176, 0, 0.82);
+  --spa-border-emerald: rgba(34, 245, 158, 0.72);
+  --spa-border-danger: rgba(255, 59, 92, 0.82);
 
-  /* Signature Telemetry & CTA Accents */
+  /* Suite & Semantic Signal Accents */
   --spa-cyan: #00e5ff;
   --spa-cyan-hot: #5ef2ff;
   --spa-cyan-dim: rgba(0, 229, 255, 0.14);
-  --spa-magenta: #ff2a85;
-  --spa-magenta-dim: rgba(255, 42, 133, 0.14);
-  --spa-amber: #ff9d00;
-  --spa-amber-hot: #ffb700;
-  --spa-amber-dim: rgba(255, 157, 0, 0.16);
-  --spa-emerald: #10e898;
-  --spa-emerald-dim: rgba(16, 232, 152, 0.14);
+  --spa-magenta: #ff2e7a;
+  --spa-magenta-dim: rgba(255, 46, 122, 0.14);
+  --spa-amber: #ffb000;
+  --spa-amber-hot: #ffc933;
+  --spa-amber-dim: rgba(255, 176, 0, 0.14);
+  --spa-emerald: #22f59e;
+  --spa-emerald-dim: rgba(34, 245, 158, 0.14);
   --spa-danger: #ff3b5c;
   --spa-danger-dim: rgba(255, 59, 92, 0.16);
 
   /* Text Hierarchy */
-  --spa-text-primary: #eef5ff;
-  --spa-text-secondary: #9ab0cc;
-  --spa-text-muted: #5d728e;
+  --spa-text-primary: #f4f5f0;
+  --spa-text-secondary: #9aa3b5;
+  --spa-text-muted: #5c6475;
+
+  /* Hard-Offset Zero-Blur Broadcast Shadows */
+  --spa-shadow-hard: 3px 3px 0px #000000;
+  --spa-shadow-hard-lg: 4px 4px 0px #000000;
+  --spa-shadow-focus-cyan: 2px 2px 0px var(--spa-cyan);
+  --spa-shadow-focus-amber: 2px 2px 0px var(--spa-amber);
 
   /* Typography (100% locally bundled via @fontsource) */
   --spa-font-display: 'Orbitron', 'Chakra Petch', sans-serif;
@@ -233,7 +239,99 @@
 }
 
 .spa-snap {
-  transition-property: color, background-color, border-color, opacity, filter;
+  transition-property: color, background-color, border-color, opacity, filter, transform, box-shadow;
   transition-duration: 75ms;
   transition-timing-function: linear;
+}
+
+/* ---------------------------------------------------------
+   TOONAMI BROADCAST DECK UTILITIES (Zero Blur, Hard-Offset)
+   --------------------------------------------------------- */
+.spa-btn-deck {
+  border-width: 2px;
+  border-style: solid;
+  box-shadow: var(--spa-shadow-hard);
+  transition-property: color, background-color, border-color, transform, box-shadow;
+  transition-duration: 75ms;
+  transition-timing-function: linear;
+}
+
+.spa-btn-deck:active:not(:disabled) {
+  transform: translate(2px, 2px);
+  box-shadow: 1px 1px 0px #000000;
+}
+
+.spa-hazard-hatch {
+  background-image: repeating-linear-gradient(
+    45deg,
+    rgba(255, 176, 0, 0.09) 0px,
+    rgba(255, 176, 0, 0.09) 6px,
+    transparent 6px,
+    transparent 12px
+  );
+}
+
+.spa-hazard-hatch-danger {
+  background-image: repeating-linear-gradient(
+    45deg,
+    rgba(255, 59, 92, 0.12) 0px,
+    rgba(255, 59, 92, 0.12) 6px,
+    transparent 6px,
+    transparent 12px
+  );
+}
+
+.spa-meter-track {
+  height: 10px;
+  background-color: var(--spa-bg-obsidian);
+  border: 2px solid var(--spa-border-dim);
+  background-image: repeating-linear-gradient(
+    90deg,
+    transparent 0px,
+    transparent 9px,
+    rgba(255, 255, 255, 0.08) 9px,
+    rgba(255, 255, 255, 0.08) 10px
+  );
+}
+
+.spa-input-deck {
+  border-radius: 0;
+  border-width: 2px;
+  border-style: solid;
+  border-color: var(--spa-border-dim);
+  background-color: var(--spa-surface-well);
+  color: var(--spa-text-primary);
+  outline: none;
+  transition-property: border-color, box-shadow, background-color;
+  transition-duration: 75ms;
+  transition-timing-function: linear;
+}
+
+.spa-input-deck:focus,
+.spa-input-deck:focus-within {
+  border-color: var(--spa-cyan);
+  box-shadow: var(--spa-shadow-focus-cyan);
+}
+
+.spa-field-dirty {
+  border-left-width: 4px !important;
+  border-left-color: var(--spa-amber) !important;
+  background-color: rgba(255, 176, 0, 0.07) !important;
+}
+
+.spa-field-highlight {
+  border-color: var(--spa-cyan) !important;
+  box-shadow: inset 0 0 0 2px var(--spa-cyan) !important;
+  background-color: var(--spa-cyan-dim) !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spa-snap,
+  .spa-btn-deck,
+  .spa-input-deck {
+    transition-duration: 0ms !important;
+  }
+  .spa-btn-deck:active:not(:disabled) {
+    transform: none !important;
+  }
 }

@@ -31,7 +31,6 @@ export interface UniversalMapBuilderProps {
 export const UniversalMapBuilder: React.FC<UniversalMapBuilderProps> = ({
   player,
   initialTab = 'composer',
-  onExit,
   onMapsChanged,
 }) => {
   const isAdmin = isHouseAdminRole(player.role);
@@ -125,7 +124,6 @@ export const UniversalMapBuilder: React.FC<UniversalMapBuilderProps> = ({
           <BlueprintStudioView
             embedded
             player={player}
-            onBack={onExit}
             onBlueprintsChanged={() => setBlueprintRevision((r) => r + 1)}
           />
         ) : (

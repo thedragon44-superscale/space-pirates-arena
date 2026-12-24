@@ -31,9 +31,16 @@ import {
   X,
 } from 'lucide-react';
 import type { AdminConfigTab } from '../../constants/variableDocs';
+import { useShellStore } from '../../config/shellStore';
 import type { NarrativeAssetCategory } from '../../services/campaignAdminService';
 import { cn } from '@/lib/utils';
 import { ScrollArea } from '@/components/ui/scroll-area';
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from '@/components/ui/tooltip';
 import { ChamferButton, TacticalKeycap } from '@/components/ui/tactical';
 
 export type SPAAdminTab = Exclude<AdminConfigTab, 'game-modes'> | 'media' | 'store';
@@ -729,6 +736,7 @@ export interface AdminEngineeringRailProps {
   onToggleExpanded: () => void;
   route: AdminNavRoute;
   onSelectRoute: (patch: Partial<AdminNavRoute>) => void;
+  dirtyWorkspaceIds?: ReadonlySet<string>;
 }
 
 interface RailWorkspaceItem {
@@ -942,110 +950,174 @@ export const AdminEngineeringRail: React.FC<AdminEngineeringRailProps> = ({
   onToggleExpanded,
   route,
   onSelectRoute,
+  dirtyWorkspaceIds,
 }) => {
+  const dirtyWorkspaces = useShellStore((s) => s.dirtyWorkspaces);
+
+  const isItemDirty = (itemId: string): boolean =>
+    Boolean(dirtyWorkspaceIds?.has(itemId) || (dirtyWorkspaces[itemId] ?? 0) > 0);
+
   return (
-    <aside
-      aria-label="SPA Admin Engineering Rail"
-      className={cn(
-        'hidden md:flex flex-col shrink-0 h-full bg-[#090d17] border-r border-[var(--spa-border-dim)] select-none z-20 transition-[width] duration-75 ease-linear',
-        expanded ? 'w-[260px]' : 'w-[52px]'
-      )}
-    >
-      {/* Rail Header / Collapse Toggle */}
-      <div
+    <TooltipProvider delay={120}>
+      <aside
+        aria-label="SPA Admin Engineering Rail"
         className={cn(
-          'shrink-0 h-9 border-b border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)] flex items-center',
-          expanded ? 'justify-between px-3' : 'justify-center px-1'
+          'hidden md:flex flex-col shrink-0 h-full bg-[var(--spa-bg-obsidian)] border-r-2 border-[var(--spa-border-dim)] select-none z-20 transition-[width] duration-75 ease-linear',
+          expanded ? 'w-[260px]' : 'w-[52px]'
         )}
       >
-        {expanded && (
-          <span className="font-display text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--spa-amber-hot)] truncate">
-            Engineering Bays
-          </span>
-        )}
-        <button
-          type="button"
-          onClick={onToggleExpanded}
-          title={expanded ? 'Collapse Engineering Rail (52px)' : 'Expand Engineering Rail (260px)'}
-          aria-label={expanded ? 'Collapse Engineering Rail' : 'Expand Engineering Rail'}
-          className="size-7 inline-flex items-center justify-center spa-chamfer-sm border border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-amber)] hover:text-[var(--spa-amber-hot)] spa-snap cursor-pointer"
-        >
-          {expanded ? (
-            <PanelLeftClose className="size-3.5" />
-          ) : (
-            <PanelLeftOpen className="size-3.5" />
+        {/* Rail Header / Collapse Toggle */}
+        <div
+          className={cn(
+            'shrink-0 h-9 border-b-2 border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)] flex items-center',
+            expanded ? 'justify-between px-3' : 'justify-center px-1'
           )}
-        </button>
-      </div>
-
-      {/* Grouped 5-Bay Workspace Tree */}
-      <ScrollArea className="flex-1 min-h-0">
-        <nav className={cn('flex flex-col gap-2 py-2', expanded ? 'px-2' : 'px-1.5')}>
-          {RAIL_BAYS.map((bay, bayIdx) => (
-            <div key={bay.id} className="flex flex-col gap-0.5">
+        >
+          {expanded && (
+            <span className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--spa-amber-hot)] truncate">
+              [ENGINEERING BAYS]
+            </span>
+          )}
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <button
+                  type="button"
+                  onClick={onToggleExpanded}
+                  aria-label={expanded ? 'Collapse Engineering Rail' : 'Expand Engineering Rail'}
+                  className="size-7 inline-flex items-center justify-center rounded-none border-2 border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-[var(--spa-text-secondary)] hover:border-[var(--spa-amber)] hover:text-[var(--spa-amber-hot)] spa-snap cursor-pointer"
+                />
+              }
+            >
               {expanded ? (
-                <div className="px-2 pt-1 pb-0.5 font-mono text-[9px] font-bold uppercase tracking-[0.16em] text-[var(--spa-text-muted)]">
-                  {bay.title}
-                </div>
+                <PanelLeftClose className="size-3.5" />
               ) : (
-                bayIdx > 0 && <div className="h-px bg-[var(--spa-border-dim)] my-1 mx-1" />
+                <PanelLeftOpen className="size-3.5" />
               )}
-
-              {bay.items.map((item) => {
-                const active = item.isActive(route);
-                const activeStyles =
-                  item.accent === 'cyan'
-                    ? 'bg-[var(--spa-cyan-dim)] border-[var(--spa-border-cyan)] text-[var(--spa-cyan)]'
-                    : 'bg-[var(--spa-amber-dim)] border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)]';
-
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    title={item.label}
-                    aria-label={item.label}
-                    aria-current={active ? 'page' : undefined}
-                    onClick={() => onSelectRoute(item.patch)}
-                    className={cn(
-                      'relative flex items-center spa-chamfer-sm border spa-snap cursor-pointer',
-                      expanded
-                        ? 'h-8 px-2.5 gap-2.5 text-left w-full'
-                        : 'h-8 w-9 mx-auto justify-center',
-                      active
-                        ? activeStyles
-                        : 'border-transparent bg-transparent text-[var(--spa-text-secondary)] hover:bg-[var(--spa-surface-well)] hover:border-[var(--spa-border-dim)] hover:text-[var(--spa-text-primary)]'
-                    )}
-                  >
-                    {active && (
-                      <span
-                        aria-hidden="true"
-                        className={cn(
-                          'absolute left-0 top-1 bottom-1 w-[2px]',
-                          item.accent === 'cyan' ? 'bg-[var(--spa-cyan)]' : 'bg-[var(--spa-amber)]'
-                        )}
-                      />
-                    )}
-                    <span className="shrink-0">{item.icon}</span>
-                    {expanded && (
-                      <span className="font-mono text-[11px] font-semibold truncate">
-                        {item.label}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          ))}
-        </nav>
-      </ScrollArea>
-
-      {/* Bottom Collapse Hint */}
-      {expanded && (
-        <div className="shrink-0 px-3 py-1.5 border-t border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)] flex items-center justify-between text-[9px] font-mono text-[var(--spa-text-muted)]">
-          <span>14 Workspaces · 5 Bays</span>
-          <ChevronLeft className="size-3" />
+            </TooltipTrigger>
+            <TooltipContent
+              side="right"
+              className="z-[110] rounded-none border-2 border-[var(--spa-border-bright)] bg-[var(--spa-surface-bulkhead)] shadow-[3px_3px_0px_#000000] font-mono text-[10px] font-bold uppercase"
+            >
+              {expanded ? 'Collapse Rail (52px)' : 'Expand Rail (260px)'}
+            </TooltipContent>
+          </Tooltip>
         </div>
-      )}
-    </aside>
+
+        {/* Grouped 5-Bay Workspace Tree */}
+        <ScrollArea className="flex-1 min-h-0">
+          <nav className={cn('flex flex-col gap-2 py-2', expanded ? 'px-2' : 'px-1.5')}>
+            {RAIL_BAYS.map((bay, bayIdx) => {
+              const bayDirty = bay.items.some((it) => isItemDirty(it.id));
+              return (
+                <div key={bay.id} className="flex flex-col gap-0.5">
+                  {expanded ? (
+                    <div className="px-2 pt-1 pb-0.5 flex items-center justify-between gap-1.5 font-mono text-[9px] font-bold uppercase tracking-[0.14em] text-[var(--spa-text-muted)]">
+                      <span>[{bay.title}]</span>
+                      {bayDirty && (
+                        <span
+                          aria-label={`${bay.title} has unsaved changes`}
+                          className="size-1.5 rounded-none bg-[var(--spa-amber)] shrink-0"
+                        />
+                      )}
+                    </div>
+                  ) : (
+                    bayIdx > 0 && (
+                      <div className="relative flex items-center justify-center my-1 mx-1">
+                        <div className="w-full h-[2px] bg-[var(--spa-border-dim)]" />
+                        {bayDirty && (
+                          <span
+                            aria-label={`${bay.title} has unsaved changes`}
+                            className="absolute size-1.5 rounded-none bg-[var(--spa-amber)]"
+                          />
+                        )}
+                      </div>
+                    )
+                  )}
+
+                  {bay.items.map((item) => {
+                    const active = item.isActive(route);
+                    const dirty = isItemDirty(item.id);
+                    const activeStyles =
+                      item.accent === 'cyan'
+                        ? 'bg-[var(--spa-cyan)] border-[var(--spa-cyan)] text-[#06070a]'
+                        : 'bg-[var(--spa-amber)] border-[var(--spa-amber)] text-[#06070a]';
+
+                    const buttonEl = (
+                      <button
+                        type="button"
+                        aria-label={item.label}
+                        aria-current={active ? 'page' : undefined}
+                        onClick={() => onSelectRoute(item.patch)}
+                        className={cn(
+                          'relative flex items-center rounded-none border-2 spa-snap cursor-pointer',
+                          expanded
+                            ? 'h-8 px-2.5 gap-2.5 text-left w-full'
+                            : 'h-8 w-9 mx-auto justify-center',
+                          active
+                            ? activeStyles
+                            : 'border-transparent bg-transparent text-[var(--spa-text-secondary)] hover:bg-[var(--spa-surface-well)] hover:border-[var(--spa-border-dim)] hover:text-[var(--spa-text-primary)]'
+                        )}
+                      >
+                        <span className="shrink-0">{item.icon}</span>
+                        {expanded && (
+                          <span
+                            className={cn(
+                              'font-mono text-[11px] truncate',
+                              active ? 'font-bold' : 'font-semibold'
+                            )}
+                          >
+                            {item.label}
+                          </span>
+                        )}
+                        {dirty && (
+                          <span
+                            aria-label="Unsaved changes"
+                            className={cn(
+                              'size-1.5 rounded-none shrink-0',
+                              expanded ? 'ml-auto' : 'absolute top-1 right-1',
+                              active ? 'bg-[#06070a]' : 'bg-[var(--spa-amber)]'
+                            )}
+                          />
+                        )}
+                      </button>
+                    );
+
+                    if (expanded) {
+                      return <React.Fragment key={item.id}>{buttonEl}</React.Fragment>;
+                    }
+
+                    return (
+                      <Tooltip key={item.id}>
+                        <TooltipTrigger render={buttonEl} />
+                        <TooltipContent
+                          side="right"
+                          className="z-[110] rounded-none border-2 border-[var(--spa-border-bright)] bg-[var(--spa-surface-bulkhead)] shadow-[3px_3px_0px_#000000] font-mono text-[10px] font-bold uppercase flex items-center gap-1.5"
+                        >
+                          <span>{item.label}</span>
+                          {dirty && (
+                            <span className="px-1 bg-[var(--spa-amber)] text-[#06070a] text-[9px]">
+                              UNSAVED
+                            </span>
+                          )}
+                        </TooltipContent>
+                      </Tooltip>
+                    );
+                  })}
+                </div>
+              );
+            })}
+          </nav>
+        </ScrollArea>
+
+        {/* Bottom Collapse Hint */}
+        {expanded && (
+          <div className="shrink-0 px-3 py-1.5 border-t-2 border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)] flex items-center justify-between text-[9px] font-mono text-[var(--spa-text-muted)]">
+            <span>[14 WORKSPACES · 5 BAYS]</span>
+            <ChevronLeft className="size-3" />
+          </div>
+        )}
+      </aside>
+    </TooltipProvider>
   );
 };

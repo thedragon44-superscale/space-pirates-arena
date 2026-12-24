@@ -1,6 +1,6 @@
 // src/components/comms/CommsPartyPanel.tsx
 // Game Party (Squad) management + pending Party/Group Invites + embedded live Party Chat.
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Check,
   CheckCircle2,
@@ -61,18 +61,21 @@ export const CommsPartyPanel: React.FC<CommsPartyPanelProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [inviteOpen, setInviteOpen] = useState(false);
 
+  const onPartyChangedRef = useRef(onPartyChanged);
+  onPartyChangedRef.current = onPartyChanged;
+
   const loadPartyState = useCallback(async () => {
     try {
       const [p, invs] = await Promise.all([fetchMyParty(), fetchPendingInvites()]);
       setParty(p);
       setInvites(invs);
-      onPartyChanged?.(p);
+      onPartyChangedRef.current?.(p);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to load party state.');
     } finally {
       setLoading(false);
     }
-  }, [onPartyChanged]);
+  }, []);
 
   useEffect(() => {
     void loadPartyState();

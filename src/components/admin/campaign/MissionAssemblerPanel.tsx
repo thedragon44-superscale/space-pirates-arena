@@ -1,9 +1,9 @@
 // src/components/admin/campaign/MissionAssemblerPanel.tsx
-// Panel 4 of Admin Campaign Builder: Mission Assembler
-// Configure the 5 beta missions (map, ruleset, AI commander, pre/post cutscenes,
-// allowed loadout classes, victory reward classes, overrides) + Launch Test Mission!
-import React, { useEffect, useId, useMemo, useState } from 'react';
-import { ArrowRight, Music, Plus, Save, Star, Trash2 } from 'lucide-react';
+// Panel 4 of Admin Campaign Builder: Toonami Broadcast Deck Mission Assembler.
+// Structured MissionOverridesBuilder + ValidatedJsonDrawer, TacticalChipMatrix loadouts/rewards,
+// TacticalAudioStrip battle music preview, dirty/undo + WorkbenchCommitBar & Tier 2 delete confirmation.
+import React, { useEffect, useMemo, useState } from 'react';
+import { ArrowRight, Music, Plus, Trash2 } from 'lucide-react';
 import {
   CampaignAdminSnapshot,
   adminDeleteMission,
@@ -17,20 +17,27 @@ import {
   SPARuleset,
   SPAUnitConfig,
 } from '../../../services/spaService';
-import { formatUnitClassName } from '../../../utils/unitFormatting';
+import { formatUnitClassName, getUnitSpriteUrl } from '../../../utils/unitFormatting';
 import { cn } from '@/lib/utils';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from '@/components/ui/tooltip';
-import { TacticalSelect, type TacticalSelectOption } from '@/components/ui/tactical';
+  AdminConfirmDialog,
+  DeckButton,
+  DeckIconButton,
+  MissionOverridesBuilder,
+  type MissionOverrideFieldDef,
+  TacticalAudioStrip,
+  TacticalChipMatrix,
+  type TacticalChipOption,
+  TacticalField,
+  TacticalNumberInput,
+  TacticalSegmentedControl,
+  TacticalSelect,
+  TacticalSwitchRow,
+  UnsavedChangesGuardDialog,
+  WorkbenchCommitBar,
+  useUndoStack,
+} from '../ui';
 import { MediaPickerModal } from './MediaPickerModal';
 
 export interface MissionAssemblerPanelProps {
@@ -45,6 +52,67 @@ export interface MissionAssemblerPanelProps {
 
 const DEFAULT_SENTINEL = '__default__';
 
+const AI_DIFFICULTY_OPTIONS = [
+  { value: 'recruit', label: 'Recruit' },
+  { value: 'tactician', label: 'Tactician' },
+  { value: 'corsair', label: 'Corsair' },
+] as const;
+
+const MISSION_OVERRIDE_FIELDS: readonly MissionOverrideFieldDef[] = [
+  {
+    key: 'startingResource',
+    label: 'Starting Capital',
+    type: 'number',
+    min: 50,
+    max: 50000,
+    step: 50,
+    integer: true,
+    unit: '$',
+    defaultValue: 1000,
+    helpKey: 'startingResource',
+  },
+  {
+    key: 'maxResourceMeter',
+    label: 'Victory Capital Goal',
+    type: 'number',
+    min: 100,
+    max: 100000,
+    step: 100,
+    integer: true,
+    unit: '$',
+    defaultValue: 5000,
+    helpKey: 'maxResourceMeter',
+  },
+  {
+    key: 'matchTimeLimitSec',
+    label: 'Time Limit (0=∞)',
+    type: 'number',
+    min: 0,
+    max: 3600,
+    step: 30,
+    integer: true,
+    unit: 's',
+    defaultValue: 0,
+    helpKey: 'matchTimeLimitSec',
+  },
+  {
+    key: 'enableCapitalVictory',
+    label: 'Capital Goal Victory',
+    type: 'boolean',
+    defaultValue: true,
+    helpKey: 'enableCapitalVictory',
+  },
+];
+
+function cloneMission(m: CampaignMission): CampaignMission {
+  return {
+    ...m,
+    allowedUnitClassIds: [...(m.allowedUnitClassIds || [])],
+    rewardUnitClassIds: [...(m.rewardUnitClassIds || [])],
+    missionOverridesJson: m.missionOverridesJson ? { ...m.missionOverridesJson } : {},
+  };
+}
+
 export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
   snapshot,
   maps,
@@ -54,7 +122,6 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
   onSnapshotUpdated,
   onLaunchTestMission,
 }) => {
-  const betaSwitchId = useId();
   const [selectedCampaignId, setSelectedCampaignId] = useState<number>(
     snapshot.campaigns[0]?.id || 0
   );
@@ -67,10 +134,21 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
   const [selectedMissionId, setSelectedMissionId] = useState<number>(
     selectedCampaign?.missions[0]?.id || 0
   );
-  const [draft, setDraft] = useState<CampaignMission | null>(null);
+  const draftStack = useUndoStack<CampaignMission | null>(
+    selectedCampaign?.missions[0] ? cloneMission(selectedCampaign.missions[0]) : null
+  );
+  const draft = draftStack.state;
+
   const [isCreatingNew, setIsCreatingNew] = useState<boolean>(false);
-  const [overridesText, setOverridesText] = useState<string>('{}');
+  const [overridesJsonValid, setOverridesJsonValid] = useState<boolean>(true);
   const [musicPickerOpen, setMusicPickerOpen] = useState<boolean>(false);
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState<boolean>(false);
+  const [pendingAction, setPendingAction] = useState<
+    | null
+    | { kind: 'mission'; missionId: number }
+    | { kind: 'new' }
+    | { kind: 'campaign'; campaignId: number }
+  >(null);
   const [busy, setBusy] = useState<boolean>(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -83,106 +161,159 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
     [units]
   );
 
+  const unitChipOptions = useMemo<TacticalChipOption[]>(
+    () =>
+      deployableUnits.map((u) => ({
+        value: u.unitClass,
+        label: u.displayName || formatUnitClassName(u.unitClass),
+        badge: `${u.weightClass}W`,
+        iconUrl: getUnitSpriteUrl(u.unitClass) || undefined,
+      })),
+    [deployableUnits]
+  );
+
+  const savedMission = useMemo(
+    () =>
+      !isCreatingNew && selectedCampaign
+        ? selectedCampaign.missions.find((m) => m.id === selectedMissionId) ?? null
+        : null,
+    [isCreatingNew, selectedCampaign, selectedMissionId]
+  );
+
   useEffect(() => {
     if (!selectedCampaign) {
       setIsCreatingNew(false);
-      setDraft(null);
-      setOverridesText('{}');
+      draftStack.reset(null);
       return;
     }
-    const found = selectedCampaign.missions.find((m) => m.id === selectedMissionId);
-    if (found) {
-      setIsCreatingNew(false);
-      setDraft({
-        ...found,
-        allowedUnitClassIds: [...(found.allowedUnitClassIds || [])],
-        rewardUnitClassIds: [...(found.rewardUnitClassIds || [])],
-      });
-      setOverridesText(JSON.stringify(found.missionOverridesJson || {}, null, 2));
-    } else if (!isCreatingNew) {
-      setDraft(null);
-      setOverridesText('{}');
+    if (isCreatingNew) return;
+    if (savedMission) {
+      draftStack.reset(cloneMission(savedMission));
+      setOverridesJsonValid(true);
+    } else {
+      draftStack.reset(null);
     }
-  }, [selectedCampaign, selectedMissionId, isCreatingNew]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedCampaign, selectedMissionId, savedMission, isCreatingNew]);
 
-  const startNewMission = () => {
-    if (!selectedCampaign) return;
-    const nextOrder =
-      selectedCampaign.missions.reduce((max, m) => Math.max(max, m.missionOrder), 0) + 1;
-    setIsCreatingNew(true);
-    setSelectedMissionId(0);
-    setDraft({
-      id: 0,
-      campaignId: selectedCampaign.id,
-      missionOrder: nextOrder,
-      title: `Mission ${nextOrder}`,
-      briefingText: '',
-      mapId: maps[0]?.id ?? null,
-      rulesetId: rulesets[0]?.rulesetId ?? null,
-      enemyCommanderId: commanders[0]?.commanderId ?? null,
-      preCutsceneId: null,
-      postCutsceneId: null,
-      allowedUnitClassIds: ['mining_barge', 'viper_interceptor'],
-      rewardUnitClassIds: [],
-      missionOverridesJson: {},
-    });
-    setOverridesText('{\n  "aiDifficulty": "tactician"\n}');
+  const dirtyCount = useMemo(() => {
+    if (!draft) return 0;
+    if (isCreatingNew || !savedMission) return 1;
+    const base = cloneMission(savedMission);
+    let c = 0;
+    if (draft.missionOrder !== base.missionOrder) c++;
+    if (draft.title !== base.title) c++;
+    if (draft.briefingText !== base.briefingText) c++;
+    if (draft.mapId !== base.mapId) c++;
+    if (draft.rulesetId !== base.rulesetId) c++;
+    if (draft.enemyCommanderId !== base.enemyCommanderId) c++;
+    if (draft.preCutsceneId !== base.preCutsceneId) c++;
+    if (draft.postCutsceneId !== base.postCutsceneId) c++;
+    if (JSON.stringify(draft.allowedUnitClassIds) !== JSON.stringify(base.allowedUnitClassIds)) c++;
+    if (JSON.stringify(draft.rewardUnitClassIds) !== JSON.stringify(base.rewardUnitClassIds)) c++;
+    if (JSON.stringify(draft.missionOverridesJson) !== JSON.stringify(base.missionOverridesJson)) c++;
+    return c;
+  }, [draft, isCreatingNew, savedMission]);
+
+  const updateDraft = (updater: (prev: CampaignMission) => CampaignMission) => {
+    draftStack.push((prev) => (prev ? updater(prev) : prev));
+    setMsg(null);
+  };
+
+  const executeAction = (
+    act:
+      | { kind: 'mission'; missionId: number }
+      | { kind: 'new' }
+      | { kind: 'campaign'; campaignId: number }
+  ) => {
     setMsg(null);
     setErr(null);
+    setOverridesJsonValid(true);
+    if (act.kind === 'mission') {
+      setIsCreatingNew(false);
+      setSelectedMissionId(act.missionId);
+    } else if (act.kind === 'campaign') {
+      setSelectedCampaignId(act.campaignId);
+      const camp = snapshot.campaigns.find((c) => c.id === act.campaignId);
+      const nextId = camp?.missions[0]?.id || 0;
+      setIsCreatingNew(false);
+      setSelectedMissionId(nextId);
+      if (nextId === 0) draftStack.reset(null);
+    } else if (selectedCampaign) {
+      const nextOrder =
+        selectedCampaign.missions.reduce((max, m) => Math.max(max, m.missionOrder), 0) + 1;
+      setIsCreatingNew(true);
+      setSelectedMissionId(0);
+      draftStack.reset({
+        id: 0,
+        campaignId: selectedCampaign.id,
+        missionOrder: nextOrder,
+        title: `Mission ${nextOrder}`,
+        briefingText: '',
+        mapId: maps[0]?.id ?? null,
+        rulesetId: rulesets[0]?.rulesetId ?? null,
+        enemyCommanderId: commanders[0]?.commanderId ?? null,
+        preCutsceneId: null,
+        postCutsceneId: null,
+        allowedUnitClassIds: deployableUnits.slice(0, 2).map((u) => u.unitClass),
+        rewardUnitClassIds: [],
+        missionOverridesJson: { aiDifficulty: 'tactician' },
+      });
+    }
   };
 
-  const toggleClassInList = (field: 'allowedUnitClassIds' | 'rewardUnitClassIds', cls: string) => {
-    setDraft((prev) => {
-      if (!prev) return prev;
-      const cur = prev[field] || [];
-      const next = cur.includes(cls) ? cur.filter((x) => x !== cls) : [...cur, cls];
-      return { ...prev, [field]: next };
-    });
+  const requestAction = (
+    act:
+      | { kind: 'mission'; missionId: number }
+      | { kind: 'new' }
+      | { kind: 'campaign'; campaignId: number }
+  ) => {
+    if (act.kind === 'mission' && !isCreatingNew && act.missionId === selectedMissionId) return;
+    if (act.kind === 'campaign' && act.campaignId === selectedCampaignId) return;
+    if (dirtyCount > 0) {
+      setPendingAction(act);
+      return;
+    }
+    executeAction(act);
   };
 
-  const handleSaveMission = async () => {
-    if (!draft) return;
+  const handleSaveMission = async (): Promise<boolean> => {
+    if (!draft || !overridesJsonValid) return false;
     setBusy(true);
     setErr(null);
     setMsg(null);
     try {
-      let parsedOverrides: Record<string, unknown> = {};
-      try {
-        parsedOverrides = JSON.parse(overridesText || '{}');
-      } catch {
-        throw new Error('Mission Overrides must be valid JSON');
-      }
       const res = await adminSaveMission({
         ...draft,
         id: draft.id > 0 ? draft.id : undefined,
-        missionOverridesJson: parsedOverrides,
+        missionOverridesJson: draft.missionOverridesJson || {},
       });
       onSnapshotUpdated(res.snapshot);
       setIsCreatingNew(false);
       setSelectedMissionId(res.id);
       setMsg(`Saved Mission 0${draft.missionOrder}: "${draft.title}".`);
+      return true;
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Failed to save mission');
+      return false;
     } finally {
       setBusy(false);
     }
   };
 
-  const handleDeleteMission = async () => {
+  const handleConfirmDeleteMission = async () => {
     if (!draft || draft.id <= 0) return;
     setBusy(true);
     setErr(null);
     try {
       const res = await adminDeleteMission(draft.id);
+      setDeleteDialogOpen(false);
       onSnapshotUpdated(res.snapshot);
       const camp = res.snapshot.campaigns.find((c) => c.id === selectedCampaignId);
       const nextId = camp?.missions[0]?.id || 0;
       setIsCreatingNew(false);
       setSelectedMissionId(nextId);
-      if (nextId === 0) {
-        setDraft(null);
-        setOverridesText('{}');
-      }
+      if (nextId === 0) draftStack.reset(null);
       setMsg('Deleted mission.');
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Failed to delete mission');
@@ -191,28 +322,39 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
     }
   };
 
-  const currentBattleMusicTrack = useMemo(() => {
-    try {
-      const parsed = JSON.parse(overridesText || '{}') as { battleMusicTrack?: string };
-      return typeof parsed.battleMusicTrack === 'string' ? parsed.battleMusicTrack : '';
-    } catch {
-      return '';
+  const handleDiscard = () => {
+    setMsg(null);
+    setErr(null);
+    setOverridesJsonValid(true);
+    if (isCreatingNew) {
+      const first = selectedCampaign?.missions[0] ?? null;
+      setIsCreatingNew(false);
+      setSelectedMissionId(first?.id || 0);
+      draftStack.reset(first ? cloneMission(first) : null);
+    } else if (savedMission) {
+      draftStack.reset(cloneMission(savedMission));
     }
-  }, [overridesText]);
+  };
+
+  const overridesObj = (draft?.missionOverridesJson || {}) as Record<string, unknown>;
+  const currentBattleMusicTrack =
+    typeof overridesObj.battleMusicTrack === 'string' ? overridesObj.battleMusicTrack : '';
+  const currentAiDifficulty =
+    overridesObj.aiDifficulty === 'recruit' ||
+    overridesObj.aiDifficulty === 'tactician' ||
+    overridesObj.aiDifficulty === 'corsair'
+      ? overridesObj.aiDifficulty
+      : 'tactician';
+
+  const patchOverrides = (nextOverrides: Record<string, unknown>) => {
+    updateDraft((p) => ({ ...p, missionOverridesJson: nextOverrides }));
+  };
 
   const setBattleMusicTrack = (trackPath: string) => {
-    let parsed: Record<string, unknown> = {};
-    try {
-      parsed = JSON.parse(overridesText || '{}');
-    } catch {
-      parsed = {};
-    }
-    if (trackPath.trim()) {
-      parsed.battleMusicTrack = trackPath.trim();
-    } else {
-      delete parsed.battleMusicTrack;
-    }
-    setOverridesText(JSON.stringify(parsed, null, 2));
+    const next = { ...overridesObj };
+    if (trackPath.trim()) next.battleMusicTrack = trackPath.trim();
+    else delete next.battleMusicTrack;
+    patchOverrides(next);
   };
 
   const handleToggleBetaFlag = async (nextBeta: boolean) => {
@@ -235,126 +377,101 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
     }
   };
 
-  const campaignOptions = useMemo<TacticalSelectOption[]>(() => {
+  const campaignOptions = useMemo(() => {
     return snapshot.campaigns.map((c) => ({
       value: String(c.id),
       label: c.title,
       badge: c.isOpenBeta ? 'Open Beta' : undefined,
-      dotColor: c.isOpenBeta ? '#34d399' : '#94a3b8',
+      colorDot: c.isOpenBeta ? '#00ff88' : '#7b8799',
     }));
   }, [snapshot.campaigns]);
 
-  const mapOptions = useMemo<TacticalSelectOption[]>(() => {
+  const mapOptions = useMemo(() => {
     return [
-      { value: DEFAULT_SENTINEL, label: 'Default Sector', dotColor: '#64748b' },
+      { value: DEFAULT_SENTINEL, label: 'Default Sector', colorDot: '#7b8799' },
       ...maps.map((m) => ({
         value: String(m.id),
         label: `#${m.id} · ${m.name}`,
-        dotColor: '#38bdf8',
+        colorDot: '#00e5ff',
       })),
     ];
   }, [maps]);
 
-  const rulesetOptions = useMemo<TacticalSelectOption[]>(() => {
+  const rulesetOptions = useMemo(() => {
     return [
-      { value: DEFAULT_SENTINEL, label: 'Active Ruleset', dotColor: '#64748b' },
+      { value: DEFAULT_SENTINEL, label: 'Active Ruleset', colorDot: '#7b8799' },
       ...rulesets.map((rs) => ({
         value: String(rs.rulesetId),
         label: `#${rs.rulesetId} · ${rs.name}`,
-        dotColor: rs.isActive ? '#34d399' : '#fbbf24',
+        colorDot: rs.isActive ? '#00ff88' : '#ffaa00',
       })),
     ];
   }, [rulesets]);
 
-  const commanderOptions = useMemo<TacticalSelectOption[]>(() => {
+  const commanderOptions = useMemo(() => {
     return [
-      { value: DEFAULT_SENTINEL, label: 'Default AI', dotColor: '#64748b' },
+      { value: DEFAULT_SENTINEL, label: 'Default AI', colorDot: '#7b8799' },
       ...commanders.map((c) => ({
         value: String(c.commanderId),
         label: `${c.rankAbbr ? `${c.rankAbbr}. ` : ''}${c.name}`,
         meta: c.navyName || 'AI Commander',
-        dotColor: c.navyAccentColor || '#fbbf24',
+        colorDot: c.navyAccentColor || '#ffaa00',
       })),
     ];
   }, [commanders]);
 
-  const cutsceneOptions = useMemo<TacticalSelectOption[]>(() => {
+  const cutsceneOptions = useMemo(() => {
     return [
-      { value: DEFAULT_SENTINEL, label: 'None', dotColor: '#64748b' },
+      { value: DEFAULT_SENTINEL, label: 'None', colorDot: '#7b8799' },
       ...snapshot.cutscenes.map((cs) => ({
         value: String(cs.id),
         label: `#${cs.id} · ${cs.title}`,
-        dotColor: '#a855f7',
+        colorDot: '#ff2e97',
       })),
     ];
   }, [snapshot.cutscenes]);
 
-  const inputCls =
-    'h-8 rounded-none px-2.5 bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] focus-visible:border-[var(--spa-amber)] text-xs text-[var(--spa-text-primary)]';
+  const playableBattleMusic =
+    currentBattleMusicTrack &&
+    (currentBattleMusicTrack.startsWith('/') || currentBattleMusicTrack.startsWith('http'))
+      ? currentBattleMusicTrack
+      : null;
 
   return (
     <div className="flex-1 min-h-0 overflow-hidden grid grid-cols-1 lg:grid-cols-12 gap-4">
-      {/* Left: Campaign & 5-Mission List (Independent Scroll) */}
-      <div className="lg:col-span-4 min-h-0 bg-[var(--spa-surface-bulkhead)] border border-[var(--spa-border-dim)] spa-chamfer-sm p-4 flex flex-col gap-3 overflow-hidden">
-        <div className="shrink-0 flex items-center justify-between gap-2 border-b border-[var(--spa-border-dim)] pb-2.5">
+      {/* Left: Campaign & Mission List */}
+      <div className="lg:col-span-4 min-h-0 bg-[var(--spa-surface-bulkhead)] border-2 border-[var(--spa-border-dim)] p-4 flex flex-col gap-3 overflow-hidden">
+        <div className="shrink-0 flex items-center justify-between gap-2 border-b-2 border-[var(--spa-border-dim)] pb-2.5">
           <div className="flex-1 min-w-0">
-            <TacticalSelect accent="amber"
+            <TacticalSelect
+              size="md"
+              accent="amber"
               value={selectedCampaign ? String(selectedCampaign.id) : ''}
               options={campaignOptions}
-              onValueChange={(val) => {
-                const cid = Number(val);
-                setSelectedCampaignId(cid);
-                const camp = snapshot.campaigns.find((c) => c.id === cid);
-                const nextId = camp?.missions[0]?.id || 0;
-                setIsCreatingNew(false);
-                setSelectedMissionId(nextId);
-                if (nextId === 0) {
-                  setDraft(null);
-                  setOverridesText('{}');
-                }
-              }}
+              onValueChange={(val) => requestAction({ kind: 'campaign', campaignId: Number(val) })}
               ariaLabel="Select Campaign"
-              triggerClassName="border-amber-400/35"
             />
           </div>
-          <Button
+          <DeckButton
             type="button"
-            size="sm"
-            variant="outline"
-            onClick={startNewMission}
-            className="h-8 px-2.5 bg-emerald-500/20 hover:bg-emerald-500/30 border-emerald-400/45 text-emerald-200 font-mono text-[10px] font-bold uppercase cursor-pointer shrink-0"
+            size="md"
+            variant="emerald"
+            onClick={() => requestAction({ kind: 'new' })}
           >
-            <Plus className="size-3" />
+            <Plus className="size-3.5" />
             <span>Mission</span>
-          </Button>
+          </DeckButton>
         </div>
 
         {selectedCampaign && (
-          <div className="flex items-center justify-between px-2.5 py-2 rounded-none bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)] text-[10px] font-mono">
-            <Label htmlFor={betaSwitchId} className="text-slate-300 font-mono text-[10px] cursor-pointer">
-              Open Beta Active
-            </Label>
-            <div className="flex items-center gap-2">
-              <Badge
-                variant="outline"
-                className={cn(
-                  'h-4 px-1.5 py-0 text-[9px] font-mono uppercase',
-                  selectedCampaign.isOpenBeta
-                    ? 'bg-emerald-500/20 border-emerald-400/45 text-emerald-200'
-                    : 'bg-white/5 border-white/15 text-slate-400'
-                )}
-              >
-                {selectedCampaign.isOpenBeta ? 'YES' : 'NO'}
-              </Badge>
-              <Switch
-                id={betaSwitchId}
-                size="sm"
-                disabled={busy}
-                checked={selectedCampaign.isOpenBeta}
-                onCheckedChange={(checked) => void handleToggleBetaFlag(checked)}
-              />
-            </div>
-          </div>
+          <TacticalSwitchRow
+            label="Open Beta Active"
+            size="sm"
+            accent="emerald"
+            disabled={busy}
+            checked={selectedCampaign.isOpenBeta}
+            onCheckedChange={(checked) => void handleToggleBetaFlag(checked)}
+          />
         )}
 
         <div className="flex-1 min-h-0 overflow-y-auto pr-1 flex flex-col gap-2">
@@ -365,31 +482,26 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
               <button
                 key={m.id}
                 type="button"
-                onClick={() => {
-                  setIsCreatingNew(false);
-                  setSelectedMissionId(m.id);
-                  setMsg(null);
-                  setErr(null);
-                }}
+                onClick={() => requestAction({ kind: 'mission', missionId: m.id })}
                 className={cn(
-                  'p-3 rounded-none border text-left transition-colors duration-75 ease-linear cursor-pointer',
-                  m.id === selectedMissionId
-                    ? 'bg-[var(--spa-amber)]/14 border-[var(--spa-amber)]/75'
-                    : 'bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] hover:border-[var(--spa-border-bright)] hover:bg-[var(--spa-surface-smoked-hover)]'
+                  'p-3 rounded-none border-2 text-left spa-snap cursor-pointer',
+                  !isCreatingNew && m.id === selectedMissionId
+                    ? 'bg-[var(--spa-amber-dim)] border-[var(--spa-amber)] border-l-4'
+                    : 'bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] hover:border-[var(--spa-border-bright)]'
                 )}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-[10px] font-bold uppercase text-cyan-300 tabular-nums">
+                  <span className="font-mono text-[10px] font-bold uppercase text-[var(--spa-cyan)] spa-tabular">
                     Mission 0{m.missionOrder}
                   </span>
-                  <span className="text-[10px] font-mono text-amber-300 tabular-nums">
+                  <span className="text-[10px] font-mono text-[var(--spa-amber-hot)] spa-tabular">
                     +{m.rewardUnitClassIds.length} unlocks
                   </span>
                 </div>
-                <div className="font-display text-sm font-bold uppercase text-white truncate mt-0.5">
+                <div className="font-display text-sm font-bold uppercase text-[var(--spa-text-primary)] truncate mt-0.5">
                   {m.title}
                 </div>
-                <div className="text-[10px] font-mono text-slate-400 mt-0.5 tabular-nums">
+                <div className="text-[10px] font-mono text-[var(--spa-text-secondary)] mt-0.5 spa-tabular">
                   Allowed: {m.allowedUnitClassIds.length} hulls · Map #{m.mapId ?? '—'}
                 </div>
               </button>
@@ -397,342 +509,277 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
         </div>
       </div>
 
-      {/* Right: Mission Assembler Form (Independent Scroll) */}
-      <div className="lg:col-span-8 min-h-0 overflow-y-auto pr-1 flex flex-col gap-4">
-        {err && (
-          <div className="p-3 rounded-none bg-rose-500/15 border border-rose-400/45 text-rose-200 text-xs font-mono">
-            {err}
-          </div>
-        )}
-        {msg && (
-          <div className="p-3 rounded-none bg-emerald-500/15 border border-emerald-400/45 text-emerald-200 text-xs font-mono">
-            {msg}
-          </div>
-        )}
-
+      {/* Right: Viewport-Locked Mission Form + Docked WorkbenchCommitBar */}
+      <div className="lg:col-span-8 min-h-0 flex flex-col overflow-hidden border-2 border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)]">
         {draft ? (
           <>
-            <section className="bg-[var(--spa-surface-bulkhead)] border border-[var(--spa-border-dim)] rounded-none p-4 flex flex-col gap-3">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--spa-border-dim)] pb-2">
-                <h3 className="font-display text-sm font-bold uppercase tracking-wider text-cyan-300">
-                  Mission Configuration
-                </h3>
-                <div className="flex flex-wrap items-center gap-2">
-                  {draft.id > 0 && (
-                    <Button
-                      type="button"
-                      size="sm"
-                      onClick={() => onLaunchTestMission(draft.id)}
-                      className="h-8 px-3.5 bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-display text-xs font-extrabold uppercase tracking-wider cursor-pointer"
-                    >
-                      <span>Launch Test Mission</span>
-                      <ArrowRight className="size-3.5" />
-                    </Button>
-                  )}
-                  <Button
-                    type="button"
-                    size="sm"
-                    disabled={busy}
-                    onClick={handleSaveMission}
-                    className="h-8 px-4 bg-amber-400 hover:bg-amber-300 text-slate-950 font-display text-xs font-extrabold uppercase tracking-wider cursor-pointer"
-                  >
-                    <Save className="size-3.5" />
-                    <span>Save Mission</span>
-                  </Button>
-                  {draft.id > 0 && (
-                    <Tooltip>
-                      <TooltipTrigger
-                        render={
-                          <Button
-                            type="button"
-                            size="icon-sm"
-                            variant="outline"
-                            disabled={busy}
-                            onClick={handleDeleteMission}
-                            aria-label="Delete mission"
-                            className="bg-rose-500/15 hover:bg-rose-500/25 border-rose-400/40 text-rose-300 cursor-pointer"
-                          />
-                        }
+            <div className="flex-1 min-h-0 overflow-y-auto p-4 flex flex-col gap-4">
+              {/* Mission Core Settings */}
+              <section className="bg-[var(--spa-surface-bulkhead)] border-2 border-[var(--spa-border-dim)] p-4 flex flex-col gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-[var(--spa-border-dim)] pb-2">
+                  <h3 className="font-display text-sm font-bold uppercase tracking-[0.1em] text-[var(--spa-cyan)]">
+                    Mission Configuration
+                  </h3>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {draft.id > 0 && (
+                      <DeckButton
+                        type="button"
+                        size="md"
+                        variant="emerald"
+                        onClick={() => onLaunchTestMission(draft.id)}
+                      >
+                        <span>Launch Test Mission</span>
+                        <ArrowRight className="size-3.5" />
+                      </DeckButton>
+                    )}
+                    {draft.id > 0 && (
+                      <DeckIconButton
+                        type="button"
+                        size="md"
+                        variant="danger"
+                        disabled={busy}
+                        ariaLabel="Delete mission"
+                        title="Delete Mission"
+                        onClick={() => setDeleteDialogOpen(true)}
                       >
                         <Trash2 className="size-3.5" />
-                      </TooltipTrigger>
-                      <TooltipContent side="top" className="font-mono text-[10px]">
-                        Delete Mission
-                      </TooltipContent>
-                    </Tooltip>
-                  )}
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-6 gap-3">
-                <div className="flex flex-col gap-1">
-                  <Label className="text-[10px] font-mono uppercase text-slate-400">Order</Label>
-                  <Input
-                    type="number"
-                    min={1}
-                    value={draft.missionOrder}
-                    onChange={(e) =>
-                      setDraft({
-                        ...draft,
-                        missionOrder: Math.max(1, Number(e.target.value) || 1),
-                      })
-                    }
-                    className={cn(inputCls, 'font-mono tabular-nums')}
-                  />
-                </div>
-                <div className="sm:col-span-5 flex flex-col gap-1">
-                  <Label className="text-[10px] font-mono uppercase text-slate-400">
-                    Mission Title
-                  </Label>
-                  <Input
-                    value={draft.title}
-                    onChange={(e) => setDraft({ ...draft, title: e.target.value })}
-                    className={inputCls}
-                  />
-                </div>
-              </div>
-
-              <div className="flex flex-col gap-1">
-                <Label className="text-[10px] font-mono uppercase text-slate-400">
-                  Briefing Text
-                </Label>
-                <Textarea
-                  rows={2}
-                  value={draft.briefingText}
-                  onChange={(e) => setDraft({ ...draft, briefingText: e.target.value })}
-                  className="min-h-0 rounded-none p-2.5 bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] focus-visible:border-[var(--spa-amber)] text-xs text-[var(--spa-text-primary)]"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div className="flex flex-col gap-1">
-                  <Label className="text-[10px] font-mono uppercase text-slate-400">
-                    Arena Map
-                  </Label>
-                  <TacticalSelect accent="amber"
-                    value={draft.mapId ? String(draft.mapId) : DEFAULT_SENTINEL}
-                    options={mapOptions}
-                    onValueChange={(val) =>
-                      setDraft({ ...draft, mapId: val === DEFAULT_SENTINEL ? null : Number(val) })
-                    }
-                    ariaLabel="Mission Arena Map"
-                    triggerClassName="border-sky-400/35"
-                  />
+                      </DeckIconButton>
+                    )}
+                  </div>
                 </div>
 
-                <div className="flex flex-col gap-1">
-                  <Label className="text-[10px] font-mono uppercase text-slate-400">
-                    Ruleset Profile
-                  </Label>
-                  <TacticalSelect accent="amber"
-                    value={draft.rulesetId ? String(draft.rulesetId) : DEFAULT_SENTINEL}
-                    options={rulesetOptions}
-                    onValueChange={(val) =>
-                      setDraft({
-                        ...draft,
-                        rulesetId: val === DEFAULT_SENTINEL ? null : Number(val),
-                      })
-                    }
-                    ariaLabel="Mission Ruleset Profile"
-                    triggerClassName="border-emerald-400/35"
-                  />
-                </div>
-
-                <div className="flex flex-col gap-1">
-                  <Label className="text-[10px] font-mono uppercase text-slate-400">
-                    Enemy AI Commander
-                  </Label>
-                  <TacticalSelect accent="amber"
-                    value={
-                      draft.enemyCommanderId ? String(draft.enemyCommanderId) : DEFAULT_SENTINEL
-                    }
-                    options={commanderOptions}
-                    onValueChange={(val) =>
-                      setDraft({
-                        ...draft,
-                        enemyCommanderId: val === DEFAULT_SENTINEL ? null : Number(val),
-                      })
-                    }
-                    ariaLabel="Mission Enemy AI Commander"
-                    triggerClassName="border-amber-400/35"
-                  />
-                </div>
-
-                <div className="flex flex-col gap-1">
-                  <Label className="text-[10px] font-mono uppercase text-slate-400">
-                    Pre-Match Cutscene
-                  </Label>
-                  <TacticalSelect accent="amber"
-                    value={draft.preCutsceneId ? String(draft.preCutsceneId) : DEFAULT_SENTINEL}
-                    options={cutsceneOptions}
-                    onValueChange={(val) =>
-                      setDraft({
-                        ...draft,
-                        preCutsceneId: val === DEFAULT_SENTINEL ? null : Number(val),
-                      })
-                    }
-                    ariaLabel="Pre-Match Cutscene"
-                    triggerClassName="border-cyan-400/35"
-                  />
-                </div>
-
-                <div className="flex flex-col gap-1">
-                  <Label className="text-[10px] font-mono uppercase text-slate-400">
-                    Post-Victory Cutscene
-                  </Label>
-                  <TacticalSelect accent="amber"
-                    value={draft.postCutsceneId ? String(draft.postCutsceneId) : DEFAULT_SENTINEL}
-                    options={cutsceneOptions}
-                    onValueChange={(val) =>
-                      setDraft({
-                        ...draft,
-                        postCutsceneId: val === DEFAULT_SENTINEL ? null : Number(val),
-                      })
-                    }
-                    ariaLabel="Post-Victory Cutscene"
-                    triggerClassName="border-cyan-400/35"
-                  />
-                </div>
-
-                <div className="flex flex-col gap-1">
-                  <Label className="text-[10px] font-mono uppercase text-purple-300">
-                    Battle Music Track
-                  </Label>
-                  <div className="flex gap-1.5">
-                    <Input
-                      value={currentBattleMusicTrack}
-                      onChange={(e) => setBattleMusicTrack(e.target.value)}
-                      placeholder="Default (pit/boss) or /assets/narrative/music/..."
-                      className={cn(inputCls, 'font-mono flex-1 min-w-0')}
+                <div className="grid grid-cols-1 sm:grid-cols-6 gap-3">
+                  <TacticalField label="Order">
+                    <TacticalNumberInput
+                      min={1}
+                      max={99}
+                      step={1}
+                      integer
+                      unit="#"
+                      size="md"
+                      scrubbable
+                      value={draft.missionOrder}
+                      onCommit={(v) => updateDraft((p) => ({ ...p, missionOrder: v }))}
                     />
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      onClick={() => setMusicPickerOpen(true)}
-                      className="h-8 px-2.5 bg-purple-500/20 hover:bg-purple-500/30 border-purple-400/50 text-purple-200 font-mono text-[10px] font-bold uppercase cursor-pointer shrink-0"
-                    >
-                      <Music className="size-3" />
-                      <span>Track</span>
-                    </Button>
-                  </div>
-                </div>
-              </div>
-            </section>
+                  </TacticalField>
 
-            {/* Allowed Loadout Classes & Victory Reward Unlocks (Interactive Chip Matrices) */}
-            <section className="bg-[var(--spa-surface-bulkhead)] border border-[var(--spa-border-dim)] spa-chamfer-sm p-4 grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="flex flex-col gap-2">
-                <div className="flex items-center justify-between gap-2">
-                  <h4 className="font-display text-xs font-bold uppercase tracking-wider text-emerald-300 spa-tabular">
-                    Allowed Loadout Hulls ({draft.allowedUnitClassIds.length}/{deployableUnits.length})
-                  </h4>
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setDraft({
-                          ...draft,
-                          allowedUnitClassIds: deployableUnits.map((u) => u.unitClass),
-                        })
+                  <TacticalField label="Mission Title" className="sm:col-span-5">
+                    <input
+                      type="text"
+                      value={draft.title}
+                      onChange={(e) => updateDraft((p) => ({ ...p, title: e.target.value }))}
+                      className="spa-input-deck h-8 w-full px-2.5 text-xs font-semibold"
+                    />
+                  </TacticalField>
+                </div>
+
+                <TacticalField label="Briefing Text">
+                  <Textarea
+                    rows={2}
+                    value={draft.briefingText}
+                    onChange={(e) => updateDraft((p) => ({ ...p, briefingText: e.target.value }))}
+                    className="spa-input-deck min-h-[54px] p-2.5 text-xs resize-y"
+                  />
+                </TacticalField>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <TacticalField label="Arena Map">
+                    <TacticalSelect
+                      size="md"
+                      searchable
+                      accent="cyan"
+                      value={draft.mapId ? String(draft.mapId) : DEFAULT_SENTINEL}
+                      options={mapOptions}
+                      onValueChange={(val) =>
+                        updateDraft((p) => ({
+                          ...p,
+                          mapId: val === DEFAULT_SENTINEL ? null : Number(val),
+                        }))
                       }
-                      className="h-5 px-1.5 spa-chamfer-sm border border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] hover:border-[var(--spa-emerald)]/55 text-[9px] font-mono uppercase text-[var(--spa-text-secondary)] hover:text-[var(--spa-emerald)] cursor-pointer spa-snap"
-                    >
-                      All
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setDraft({ ...draft, allowedUnitClassIds: [] })}
-                      className="h-5 px-1.5 spa-chamfer-sm border border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] hover:border-[var(--spa-danger)]/55 text-[9px] font-mono uppercase text-[var(--spa-text-secondary)] hover:text-[var(--spa-danger)] cursor-pointer spa-snap"
-                    >
-                      Clear
-                    </button>
+                      ariaLabel="Mission Arena Map"
+                    />
+                  </TacticalField>
+
+                  <TacticalField label="Ruleset Profile">
+                    <TacticalSelect
+                      size="md"
+                      accent="emerald"
+                      value={draft.rulesetId ? String(draft.rulesetId) : DEFAULT_SENTINEL}
+                      options={rulesetOptions}
+                      onValueChange={(val) =>
+                        updateDraft((p) => ({
+                          ...p,
+                          rulesetId: val === DEFAULT_SENTINEL ? null : Number(val),
+                        }))
+                      }
+                      ariaLabel="Mission Ruleset Profile"
+                    />
+                  </TacticalField>
+
+                  <TacticalField label="Enemy AI Commander">
+                    <TacticalSelect
+                      size="md"
+                      searchable
+                      accent="amber"
+                      value={
+                        draft.enemyCommanderId ? String(draft.enemyCommanderId) : DEFAULT_SENTINEL
+                      }
+                      options={commanderOptions}
+                      onValueChange={(val) =>
+                        updateDraft((p) => ({
+                          ...p,
+                          enemyCommanderId: val === DEFAULT_SENTINEL ? null : Number(val),
+                        }))
+                      }
+                      ariaLabel="Mission Enemy AI Commander"
+                    />
+                  </TacticalField>
+
+                  <TacticalField label="Pre-Match Cutscene">
+                    <TacticalSelect
+                      size="md"
+                      searchable
+                      accent="magenta"
+                      value={draft.preCutsceneId ? String(draft.preCutsceneId) : DEFAULT_SENTINEL}
+                      options={cutsceneOptions}
+                      onValueChange={(val) =>
+                        updateDraft((p) => ({
+                          ...p,
+                          preCutsceneId: val === DEFAULT_SENTINEL ? null : Number(val),
+                        }))
+                      }
+                      ariaLabel="Pre-Match Cutscene"
+                    />
+                  </TacticalField>
+
+                  <TacticalField label="Post-Victory Cutscene">
+                    <TacticalSelect
+                      size="md"
+                      searchable
+                      accent="magenta"
+                      value={draft.postCutsceneId ? String(draft.postCutsceneId) : DEFAULT_SENTINEL}
+                      options={cutsceneOptions}
+                      onValueChange={(val) =>
+                        updateDraft((p) => ({
+                          ...p,
+                          postCutsceneId: val === DEFAULT_SENTINEL ? null : Number(val),
+                        }))
+                      }
+                      ariaLabel="Post-Victory Cutscene"
+                    />
+                  </TacticalField>
+
+                  <TacticalField label="Battle Music Track">
+                    <div className="flex gap-1.5">
+                      <input
+                        type="text"
+                        value={currentBattleMusicTrack}
+                        onChange={(e) => setBattleMusicTrack(e.target.value)}
+                        placeholder="Default or /assets/..."
+                        className="spa-input-deck h-8 flex-1 min-w-0 px-2 font-mono text-xs"
+                      />
+                      <DeckButton
+                        type="button"
+                        size="md"
+                        variant="magenta"
+                        onClick={() => setMusicPickerOpen(true)}
+                      >
+                        <Music className="size-3" />
+                        <span>Track</span>
+                      </DeckButton>
+                    </div>
+                  </TacticalField>
+                </div>
+
+                {playableBattleMusic && (
+                  <TacticalAudioStrip
+                    src={playableBattleMusic}
+                    label="MISSION BATTLE MUSIC"
+                    showRadioToggle={false}
+                  />
+                )}
+              </section>
+
+              {/* Allowed Loadout Hulls & Victory Reward Unlocks (TacticalChipMatrix) */}
+              <section className="bg-[var(--spa-surface-bulkhead)] border-2 border-[var(--spa-border-dim)] p-4 grid grid-cols-1 md:grid-cols-2 gap-4">
+                <TacticalChipMatrix
+                  label="ALLOWED LOADOUT HULLS"
+                  options={unitChipOptions}
+                  selectedValues={draft.allowedUnitClassIds}
+                  onChange={(next) =>
+                    updateDraft((p) => ({ ...p, allowedUnitClassIds: next }))
+                  }
+                  accent="emerald"
+                  columnsClassName="grid-cols-2"
+                />
+
+                <TacticalChipMatrix
+                  label="VICTORY REWARD UNLOCKS"
+                  options={unitChipOptions}
+                  selectedValues={draft.rewardUnitClassIds}
+                  onChange={(next) =>
+                    updateDraft((p) => ({ ...p, rewardUnitClassIds: next }))
+                  }
+                  accent="amber"
+                  columnsClassName="grid-cols-2"
+                />
+              </section>
+
+              {/* Structured Mission Overrides + Collapsible Raw JSON Drawer */}
+              <section className="bg-[var(--spa-surface-bulkhead)] border-2 border-[var(--spa-border-dim)] p-4 flex flex-col gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-[var(--spa-border-dim)] pb-2">
+                  <span className="font-display text-xs font-bold uppercase tracking-[0.12em] text-[var(--spa-cyan)]">
+                    Mission Ruleset Overrides
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-[10px] font-bold uppercase text-[var(--spa-text-secondary)]">
+                      AI Difficulty:
+                    </span>
+                    <TacticalSegmentedControl
+                      value={currentAiDifficulty}
+                      onValueChange={(val) =>
+                        patchOverrides({ ...overridesObj, aiDifficulty: val })
+                      }
+                      options={AI_DIFFICULTY_OPTIONS}
+                      accent="amber"
+                      size="sm"
+                      ariaLabel="Mission AI Difficulty"
+                    />
                   </div>
                 </div>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {deployableUnits.map((u) => {
-                    const active = draft.allowedUnitClassIds.includes(u.unitClass);
-                    return (
-                      <button
-                        key={u.unitClass}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => toggleClassInList('allowedUnitClassIds', u.unitClass)}
-                        className={cn(
-                          'h-7 px-2 spa-chamfer-sm border font-mono text-[10px] inline-flex items-center justify-between gap-1.5 text-left spa-snap cursor-pointer',
-                          active
-                            ? 'bg-emerald-500/20 border-emerald-400/70 text-emerald-100 font-bold'
-                            : 'bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)] hover:border-[var(--spa-border-bright)]'
-                        )}
-                      >
-                        <span className="truncate">
-                          {u.displayName || formatUnitClassName(u.unitClass)}
-                        </span>
-                        <span className="shrink-0 text-[9px] opacity-75 spa-tabular">
-                          {u.weightClass}W
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
 
-              <div className="flex flex-col gap-2">
-                <div className="flex items-center justify-between gap-2">
-                  <h4 className="font-display text-xs font-bold uppercase tracking-wider text-amber-300 spa-tabular">
-                    Victory Reward Unlocks ({draft.rewardUnitClassIds.length})
-                  </h4>
-                  <button
-                    type="button"
-                    onClick={() => setDraft({ ...draft, rewardUnitClassIds: [] })}
-                    className="h-5 px-1.5 spa-chamfer-sm border border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] hover:border-[var(--spa-danger)]/55 text-[9px] font-mono uppercase text-[var(--spa-text-secondary)] hover:text-[var(--spa-danger)] cursor-pointer spa-snap"
-                  >
-                    Clear
-                  </button>
-                </div>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {deployableUnits.map((u) => {
-                    const active = draft.rewardUnitClassIds.includes(u.unitClass);
-                    return (
-                      <button
-                        key={u.unitClass}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => toggleClassInList('rewardUnitClassIds', u.unitClass)}
-                        className={cn(
-                          'h-7 px-2 spa-chamfer-sm border font-mono text-[10px] inline-flex items-center gap-1.5 text-left spa-snap cursor-pointer',
-                          active
-                            ? 'bg-amber-500/22 border-amber-400/70 text-amber-100 font-bold'
-                            : 'bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)] hover:border-[var(--spa-border-bright)]'
-                        )}
-                      >
-                        <Star className={cn('size-2.5 shrink-0', active ? 'text-amber-300' : 'opacity-40')} />
-                        <span className="truncate">
-                          {u.displayName || formatUnitClassName(u.unitClass)}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </section>
+                <MissionOverridesBuilder
+                  overrides={overridesObj}
+                  onChange={patchOverrides}
+                  fields={MISSION_OVERRIDE_FIELDS}
+                  onJsonValidityChange={setOverridesJsonValid}
+                />
+              </section>
+            </div>
 
-            {/* Mission Overrides JSON */}
-            <section className="bg-[var(--spa-surface-bulkhead)] border border-[var(--spa-border-dim)] rounded-none p-4 flex flex-col gap-2">
-              <Label className="text-[10px] font-mono uppercase text-slate-400">
-                Mission Overrides JSON (aiDifficulty, startingResource, maxResourceMeter,
-                matchTimeLimitSec, enableCapitalVictory)
-              </Label>
-              <Textarea
-                rows={4}
-                value={overridesText}
-                onChange={(e) => setOverridesText(e.target.value)}
-                className="min-h-0 rounded-none p-2.5 bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] focus-visible:border-[var(--spa-cyan)] font-mono text-xs text-[var(--spa-cyan)]"
-              />
-            </section>
+            <WorkbenchCommitBar
+              alwaysVisible
+              dirtyCount={dirtyCount}
+              saving={busy}
+              hasInvalidJson={!overridesJsonValid}
+              statusMessage={msg}
+              errorMessage={err}
+              onDismissToast={() => {
+                setMsg(null);
+                setErr(null);
+              }}
+              canUndo={draftStack.canUndo}
+              onUndo={() => draftStack.undo()}
+              onDiscard={handleDiscard}
+              onCommit={() => void handleSaveMission()}
+              commitLabel={draft.id > 0 ? 'COMMIT MISSION' : 'CREATE MISSION'}
+              hotkeysDisabled={
+                musicPickerOpen || deleteDialogOpen || pendingAction !== null
+              }
+            />
           </>
         ) : (
-          <div className="bg-[var(--spa-surface-bulkhead)] border border-[var(--spa-border-dim)] rounded-none p-10 text-center text-xs font-mono text-slate-400">
+          <div className="flex-1 flex items-center justify-center text-xs font-mono text-[var(--spa-text-muted)]">
             Select a mission or create a new one.
           </div>
         )}
@@ -745,6 +792,48 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
         currentValue={currentBattleMusicTrack}
         onSelect={(asset) => setBattleMusicTrack(asset.filePath)}
         onClose={() => setMusicPickerOpen(false)}
+      />
+
+      <AdminConfirmDialog
+        open={deleteDialogOpen && Boolean(draft)}
+        accent="danger"
+        title="Delete Campaign Mission"
+        description="Permanently delete this mission from PostgreSQL. Player campaign progress referencing it will adjust to remaining missions."
+        impactItems={
+          draft
+            ? [
+                { label: 'Mission', value: `0${draft.missionOrder}: ${draft.title}`, tone: 'danger' },
+                { label: 'Allowed Hulls', value: String(draft.allowedUnitClassIds.length) },
+                { label: 'Reward Unlocks', value: String(draft.rewardUnitClassIds.length) },
+              ]
+            : undefined
+        }
+        confirmLabel="Delete Mission"
+        busy={busy}
+        onCancel={() => setDeleteDialogOpen(false)}
+        onConfirm={() => void handleConfirmDeleteMission()}
+      />
+
+      <UnsavedChangesGuardDialog
+        open={pendingAction !== null}
+        title="Unsaved Mission Changes"
+        description={`Mission "${draft?.title || 'Draft'}" has ${dirtyCount} uncommitted ${dirtyCount === 1 ? 'change' : 'changes'}. Save or discard before switching?`}
+        saving={busy}
+        canSave={overridesJsonValid}
+        onCancel={() => setPendingAction(null)}
+        onDiscardAndContinue={() => {
+          const act = pendingAction;
+          setPendingAction(null);
+          if (act) executeAction(act);
+        }}
+        onSaveAndContinue={async () => {
+          const act = pendingAction;
+          const ok = await handleSaveMission();
+          if (ok && act) {
+            setPendingAction(null);
+            executeAction(act);
+          }
+        }}
       />
     </div>
   );

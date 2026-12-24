@@ -1,5 +1,6 @@
 // src/components/admin/campaign/AssetDropzone.tsx
-// Admin-only drag-and-drop & click-to-browse batch media uploader scoped to a NarrativeAssetCategory.
+// Toonami Broadcast Deck batch media uploader scoped to a NarrativeAssetCategory.
+// Flicker-free dragDepthRef, keyboard-focusable, WebP savings badge, and batch queue CLEAR.
 import React, { useRef, useState } from 'react';
 import { Check, Tag, UploadCloud, X } from 'lucide-react';
 import {
@@ -10,8 +11,6 @@ import {
 import { formatCompactBytes, optimizeImageForUpload } from '../../../utils/imageOptimize';
 import { loadRemoteBgmTracks } from '../../../audio/bgmCatalog';
 import { cn } from '@/lib/utils';
-import { Input } from '@/components/ui/input';
-import { ScrollArea } from '@/components/ui/scroll-area';
 
 export interface AssetDropzoneProps {
   category: NarrativeAssetCategory;
@@ -76,6 +75,7 @@ export const AssetDropzone: React.FC<AssetDropzoneProps> = ({
   onUploaded,
 }) => {
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const dragDepthRef = useRef<number>(0);
   const [dragging, setDragging] = useState<boolean>(false);
   const [tagsInput, setTagsInput] = useState<string>(defaultTags.join(', '));
   const [labelOverride, setLabelOverride] = useState<string>('');
@@ -174,19 +174,35 @@ export const AssetDropzone: React.FC<AssetDropzoneProps> = ({
   return (
     <div className={cn('flex flex-col', compact ? 'gap-1.5' : 'gap-2')}>
       <div
+        role="button"
+        tabIndex={0}
+        aria-label={`Upload ${spec.title}`}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            inputRef.current?.click();
+          }
+        }}
+        onDragEnter={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          dragDepthRef.current++;
+          setDragging(true);
+        }}
         onDragOver={(e) => {
           e.preventDefault();
           e.stopPropagation();
-          setDragging(true);
         }}
         onDragLeave={(e) => {
           e.preventDefault();
           e.stopPropagation();
-          setDragging(false);
+          dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+          if (dragDepthRef.current === 0) setDragging(false);
         }}
         onDrop={(e) => {
           e.preventDefault();
           e.stopPropagation();
+          dragDepthRef.current = 0;
           setDragging(false);
           if (e.dataTransfer?.files?.length) {
             void handleFiles(e.dataTransfer.files);
@@ -194,13 +210,13 @@ export const AssetDropzone: React.FC<AssetDropzoneProps> = ({
         }}
         onClick={() => inputRef.current?.click()}
         className={cn(
-          'spa-chamfer-sm border-dashed spa-snap cursor-pointer',
+          'rounded-none border-2 border-dashed spa-snap cursor-pointer outline-none focus-visible:border-[var(--spa-cyan)]',
           compact
-            ? 'border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-left'
-            : 'border-2 px-4 py-3.5 flex flex-col items-center justify-center text-center gap-1',
+            ? 'px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-left'
+            : 'px-4 py-3.5 flex flex-col items-center justify-center text-center gap-1',
           dragging
-            ? 'bg-[var(--spa-emerald)]/15 border-[var(--spa-emerald)] shadow-[0_0_20px_rgba(16,185,129,0.2)]'
-            : 'bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] hover:border-[var(--spa-cyan)]/60 hover:bg-[var(--spa-surface-smoked-hover)]'
+            ? 'bg-[var(--spa-emerald-dim)] border-[var(--spa-emerald)]'
+            : 'bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] hover:border-[var(--spa-cyan)]'
         )}
       >
         <input
@@ -220,7 +236,10 @@ export const AssetDropzone: React.FC<AssetDropzoneProps> = ({
           <>
             <div className="flex items-center gap-2 min-w-0">
               <UploadCloud
-                className={cn('size-4 shrink-0', dragging ? 'text-[var(--spa-emerald)]' : 'text-[var(--spa-cyan)]')}
+                className={cn(
+                  'size-4 shrink-0',
+                  dragging ? 'text-[var(--spa-emerald)]' : 'text-[var(--spa-cyan)]'
+                )}
               />
               <span className="font-display text-[11px] font-bold uppercase tracking-wider text-[var(--spa-cyan)] truncate">
                 {busy
@@ -244,10 +263,10 @@ export const AssetDropzone: React.FC<AssetDropzoneProps> = ({
                 aria-expanded={showMeta}
                 title="Toggle optional label and tags fields"
                 className={cn(
-                  'inline-flex items-center gap-1 h-5 px-2 spa-chamfer-sm border text-[9px] font-mono uppercase spa-snap cursor-pointer',
+                  'inline-flex items-center gap-1 h-6 px-2 rounded-none border-2 text-[9px] font-mono font-bold uppercase spa-snap cursor-pointer',
                   showMeta
-                    ? 'bg-[var(--spa-cyan)]/18 border-[var(--spa-cyan)]/55 text-[var(--spa-cyan)]'
-                    : 'bg-[var(--spa-surface-bulkhead)] hover:bg-[var(--spa-surface-smoked-hover)] border-[var(--spa-border-dim)] text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)]'
+                    ? 'bg-[var(--spa-cyan)] border-[var(--spa-cyan)] text-[#06070a]'
+                    : 'bg-[var(--spa-surface-bulkhead)] border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-bright)]'
                 )}
               >
                 <Tag className="size-2.5" />
@@ -257,7 +276,12 @@ export const AssetDropzone: React.FC<AssetDropzoneProps> = ({
           </>
         ) : (
           <>
-            <UploadCloud className={cn('size-4', dragging ? 'text-[var(--spa-emerald)]' : 'text-[var(--spa-cyan)]')} />
+            <UploadCloud
+              className={cn(
+                'size-4',
+                dragging ? 'text-[var(--spa-emerald)]' : 'text-[var(--spa-cyan)]'
+              )}
+            />
             <div className="font-display text-xs font-bold uppercase tracking-wider text-[var(--spa-cyan)]">
               {busy
                 ? `Uploading ${spec.title}...`
@@ -273,48 +297,60 @@ export const AssetDropzone: React.FC<AssetDropzoneProps> = ({
       {/* Optional Label & Tags Metadata Row */}
       {showMeta && (
         <div className="flex flex-wrap items-center gap-1.5">
-          <Input
+          <input
             type="text"
             value={labelOverride}
             onChange={(e) => setLabelOverride(e.target.value)}
             placeholder="Optional label (auto-fills from filename)"
             aria-label="Optional upload label"
-            className="h-6 rounded-none px-2 flex-1 min-w-[160px] bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] focus-visible:border-[var(--spa-cyan)] text-[10px] text-[var(--spa-text-primary)]"
+            className="spa-input-deck h-7 px-2 flex-1 min-w-[160px] text-[10px] font-mono"
           />
-          <Input
+          <input
             type="text"
             value={tagsInput}
             onChange={(e) => setTagsInput(e.target.value)}
             placeholder="Optional tags (comma-separated)"
             aria-label="Optional upload tags"
-            className="h-6 rounded-none px-2 flex-1 min-w-[160px] bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] focus-visible:border-[var(--spa-cyan)] text-[10px] font-mono text-[var(--spa-text-primary)]"
+            className="spa-input-deck h-7 px-2 flex-1 min-w-[160px] text-[10px] font-mono"
           />
           {isImageCategory && (
             <button
               type="button"
               onClick={() => setAutoOptimize((v) => !v)}
-              title="Automatically resize & compress images to WebP before upload for faster loading"
+              title="Automatically resize & compress images to WebP before upload"
               className={cn(
-                'h-6 px-2.5 spa-chamfer-sm border text-[9px] font-mono uppercase shrink-0 spa-snap cursor-pointer',
+                'h-7 px-2.5 rounded-none border-2 text-[9px] font-mono font-bold uppercase shrink-0 spa-snap cursor-pointer',
                 autoOptimize
-                  ? 'bg-[var(--spa-emerald)]/18 border-[var(--spa-emerald)]/55 text-[var(--spa-emerald)]'
+                  ? 'bg-[var(--spa-emerald-dim)] border-[var(--spa-emerald)] text-[var(--spa-emerald)]'
                   : 'bg-[var(--spa-surface-bulkhead)] border-[var(--spa-border-dim)] text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)]'
               )}
             >
-              {autoOptimize ? 'Auto-WebP: ON' : 'Original PNG'}
+              {autoOptimize ? 'AUTO-WEBP: ON' : 'ORIGINAL PNG'}
             </button>
           )}
         </div>
       )}
 
-      {/* Batch Upload Progress List */}
+      {/* Batch Upload Progress List + CLEAR */}
       {queue.length > 0 && (
-        <ScrollArea className={cn('pr-1', compact ? 'max-h-24' : 'max-h-32')}>
-          <div className="flex flex-col gap-1">
+        <div className="flex flex-col gap-1">
+          <div className="flex items-center justify-between font-mono text-[9px] uppercase text-[var(--spa-text-muted)] px-0.5">
+            <span>UPLOAD QUEUE ({queue.length})</span>
+            {!busy && (
+              <button
+                type="button"
+                onClick={() => setQueue([])}
+                className="font-bold text-[var(--spa-text-secondary)] hover:text-[var(--spa-danger)] cursor-pointer"
+              >
+                [CLEAR]
+              </button>
+            )}
+          </div>
+          <div className={cn('overflow-y-auto flex flex-col gap-1', compact ? 'max-h-24' : 'max-h-32')}>
             {queue.map((item) => (
               <div
                 key={item.id}
-                className="px-2.5 py-1.5 spa-chamfer-sm bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)] flex flex-col gap-1"
+                className="px-2.5 py-1.5 rounded-none bg-[var(--spa-surface-well)] border-2 border-[var(--spa-border-dim)] flex flex-col gap-1"
               >
                 <div className="flex items-center justify-between gap-2 text-[10px] font-mono">
                   <div className="flex items-center gap-2 min-w-0">
@@ -328,7 +364,7 @@ export const AssetDropzone: React.FC<AssetDropzoneProps> = ({
                   {item.status === 'done' ? (
                     <span className="inline-flex items-center gap-1 text-[var(--spa-emerald)] font-bold shrink-0">
                       <Check className="size-3" />
-                      <span>Uploaded</span>
+                      <span>UPLOADED</span>
                     </span>
                   ) : item.status === 'error' ? (
                     <span
@@ -343,7 +379,7 @@ export const AssetDropzone: React.FC<AssetDropzoneProps> = ({
                   )}
                 </div>
                 {item.status === 'uploading' && (
-                  <div className="h-1 w-full bg-[var(--spa-surface-bulkhead)] overflow-hidden">
+                  <div className="h-1.5 w-full bg-[var(--spa-surface-bulkhead)] overflow-hidden">
                     <div
                       className="h-full bg-[var(--spa-emerald)] transition-all duration-75 ease-linear"
                       style={{ width: `${item.progress}%` }}
@@ -353,7 +389,7 @@ export const AssetDropzone: React.FC<AssetDropzoneProps> = ({
               </div>
             ))}
           </div>
-        </ScrollArea>
+        </div>
       )}
     </div>
   );

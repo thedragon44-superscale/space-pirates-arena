@@ -1,6 +1,6 @@
 // src/components/mapBuilder/blueprints/MapObjectPropertiesModal.tsx
 import React, { useId } from 'react';
-import { Globe, Lock, Save, Trash2 } from 'lucide-react';
+import { Globe, Lock, RotateCcw, Save, Trash2 } from 'lucide-react';
 import {
   ENV_OBJECT_TYPE_META,
   EnvBlueprint,
@@ -19,6 +19,7 @@ import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { FloatingWindow } from '../../common/FloatingWindow';
 import { TacticalSelect, type TacticalSelectOption } from '@/components/ui/tactical';
+import { BufferedNumberInput } from '../shared/BufferedNumberInput';
 
 const EDITABLE_OBJECT_TYPES: EnvObjectType[] = [
   'asteroid_cluster',
@@ -78,6 +79,7 @@ export interface MapObjectPropertiesModalProps {
   errorMessage: string | null;
   onChangeBlueprint: (patch: Partial<EnvBlueprint>) => void;
   onChangeObjectType: (objectType: EnvObjectType) => void;
+  onApplyArchetypeDefaults?: () => void;
   onSave: () => void;
   onToggleUniversal?: () => void;
   onDelete: () => void;
@@ -99,6 +101,7 @@ export const MapObjectPropertiesModal: React.FC<MapObjectPropertiesModalProps> =
   errorMessage,
   onChangeBlueprint,
   onChangeObjectType,
+  onApplyArchetypeDefaults,
   onSave,
   onToggleUniversal,
   onDelete,
@@ -111,11 +114,6 @@ export const MapObjectPropertiesModal: React.FC<MapObjectPropertiesModalProps> =
   const meta = ENV_OBJECT_TYPE_META[blueprint.objectType];
   const phys = blueprint.physicsProfile;
   const mot = blueprint.motionProfile;
-
-  const num = (raw: string, fallback: number): number => {
-    const v = Number(raw);
-    return Number.isFinite(v) ? v : fallback;
-  };
 
   const patchPhysics = (p: Partial<EnvPhysicsProfile>) =>
     onChangeBlueprint({ physicsProfile: { ...phys, ...p } });
@@ -236,9 +234,22 @@ export const MapObjectPropertiesModal: React.FC<MapObjectPropertiesModalProps> =
             className="h-8 rounded-none px-2.5 bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] focus-visible:border-[var(--spa-cyan)] text-[var(--spa-text-primary)] font-sans text-xs font-semibold"
           />
 
-          <Label className="text-[10px] font-mono uppercase tracking-[0.12em] text-[var(--spa-text-secondary)] font-bold mt-1.5">
-            Object Type
-          </Label>
+          <div className="flex items-center justify-between gap-2 mt-1.5">
+            <Label className="text-[10px] font-mono uppercase tracking-[0.12em] text-[var(--spa-text-secondary)] font-bold">
+              Object Type
+            </Label>
+            {blueprint.blueprintId > 0 && onApplyArchetypeDefaults && (
+              <button
+                type="button"
+                onClick={onApplyArchetypeDefaults}
+                title="Reset Physics/Motion to Archetype Defaults"
+                className="inline-flex items-center gap-1 text-[9px] font-mono uppercase tracking-wider text-[var(--spa-cyan)] hover:text-[var(--spa-cyan-hot)] cursor-pointer transition-colors duration-75 ease-linear"
+              >
+                <RotateCcw className="size-2.5" />
+                <span>Reset Defaults</span>
+              </button>
+            )}
+          </div>
           <TacticalSelect
             value={blueprint.objectType}
             options={OBJECT_TYPE_OPTIONS}
@@ -285,32 +296,29 @@ export const MapObjectPropertiesModal: React.FC<MapObjectPropertiesModalProps> =
           <div className="grid grid-cols-2 gap-2">
             <div className="flex flex-col gap-1">
               <Label className="text-[10px] font-mono text-slate-500">Scale Min</Label>
-              <Input
-                type="number"
-                step={0.05}
+              <BufferedNumberInput
                 min={0.25}
                 max={3.0}
+                fallback={mot.scale_min}
                 value={mot.scale_min}
-                onChange={(e) => {
-                  const v = Math.max(0.25, num(e.target.value, mot.scale_min));
-                  patchMotion({ scale_min: v, scale_max: Math.max(v, mot.scale_max) });
-                }}
+                onCommit={(v) =>
+                  patchMotion({ scale_min: v, scale_max: Math.max(v, mot.scale_max) })
+                }
+                ariaLabel="Scale Min"
                 className={inputClass}
               />
             </div>
             <div className="flex flex-col gap-1">
               <Label className="text-[10px] font-mono text-slate-500">Scale Max</Label>
-              <Input
-                type="number"
-                step={0.05}
-                min={0.25}
+              <BufferedNumberInput
+                min={mot.scale_min}
                 max={3.0}
+                fallback={mot.scale_max}
                 value={mot.scale_max}
-                onChange={(e) =>
-                  patchMotion({
-                    scale_max: Math.max(mot.scale_min, num(e.target.value, mot.scale_max)),
-                  })
+                onCommit={(v) =>
+                  patchMotion({ scale_max: Math.max(mot.scale_min, v) })
                 }
+                ariaLabel="Scale Max"
                 className={inputClass}
               />
             </div>
@@ -319,32 +327,29 @@ export const MapObjectPropertiesModal: React.FC<MapObjectPropertiesModalProps> =
           <div className="grid grid-cols-2 gap-2">
             <div className="flex flex-col gap-1">
               <Label className="text-[10px] font-mono text-slate-500">Speed Min</Label>
-              <Input
-                type="number"
-                step={0.05}
+              <BufferedNumberInput
                 min={0}
                 max={15}
+                fallback={mot.speed_min}
                 value={mot.speed_min}
-                onChange={(e) => {
-                  const v = Math.max(0, num(e.target.value, mot.speed_min));
-                  patchMotion({ speed_min: v, speed_max: Math.max(v, mot.speed_max) });
-                }}
+                onCommit={(v) =>
+                  patchMotion({ speed_min: v, speed_max: Math.max(v, mot.speed_max) })
+                }
+                ariaLabel="Speed Min"
                 className={inputClass}
               />
             </div>
             <div className="flex flex-col gap-1">
               <Label className="text-[10px] font-mono text-slate-500">Speed Max</Label>
-              <Input
-                type="number"
-                step={0.05}
-                min={0}
+              <BufferedNumberInput
+                min={mot.speed_min}
                 max={15}
+                fallback={mot.speed_max}
                 value={mot.speed_max}
-                onChange={(e) =>
-                  patchMotion({
-                    speed_max: Math.max(mot.speed_min, num(e.target.value, mot.speed_max)),
-                  })
+                onCommit={(v) =>
+                  patchMotion({ speed_max: Math.max(mot.speed_min, v) })
                 }
+                ariaLabel="Speed Max"
                 className={inputClass}
               />
             </div>
@@ -353,47 +358,43 @@ export const MapObjectPropertiesModal: React.FC<MapObjectPropertiesModalProps> =
           <div className="grid grid-cols-3 gap-2">
             <div className="flex flex-col gap-1">
               <Label className="text-[10px] font-mono text-slate-500">Spin</Label>
-              <Input
-                type="number"
-                step={0.0005}
+              <BufferedNumberInput
                 min={0}
                 max={0.1}
+                fallback={mot.spin_rate}
                 value={mot.spin_rate}
-                onChange={(e) =>
-                  patchMotion({ spin_rate: Math.max(0, num(e.target.value, mot.spin_rate)) })
-                }
+                onCommit={(spin_rate) => patchMotion({ spin_rate })}
+                ariaLabel="Spin Rate"
                 className={inputClass}
               />
             </div>
             <div className="flex flex-col gap-1">
               <Label className="text-[10px] font-mono text-slate-500">Min Wraps</Label>
-              <Input
-                type="number"
+              <BufferedNumberInput
+                integer
                 min={0}
                 max={10}
+                fallback={mot.min_wraps}
                 value={mot.min_wraps}
-                onChange={(e) => {
-                  const v = Math.max(0, Math.floor(num(e.target.value, mot.min_wraps)));
-                  patchMotion({ min_wraps: v, max_wraps: Math.max(v, mot.max_wraps) });
-                }}
+                onCommit={(v) =>
+                  patchMotion({ min_wraps: v, max_wraps: Math.max(v, mot.max_wraps) })
+                }
+                ariaLabel="Min Wraps"
                 className={inputClass}
               />
             </div>
             <div className="flex flex-col gap-1">
               <Label className="text-[10px] font-mono text-slate-500">Max Wraps</Label>
-              <Input
-                type="number"
-                min={0}
+              <BufferedNumberInput
+                integer
+                min={mot.min_wraps}
                 max={10}
+                fallback={mot.max_wraps}
                 value={mot.max_wraps}
-                onChange={(e) =>
-                  patchMotion({
-                    max_wraps: Math.max(
-                      mot.min_wraps,
-                      Math.floor(num(e.target.value, mot.max_wraps))
-                    ),
-                  })
+                onCommit={(v) =>
+                  patchMotion({ max_wraps: Math.max(mot.min_wraps, v) })
                 }
+                ariaLabel="Max Wraps"
                 className={inputClass}
               />
             </div>
@@ -439,13 +440,13 @@ export const MapObjectPropertiesModal: React.FC<MapObjectPropertiesModalProps> =
             </div>
             <div className="col-span-4 flex flex-col gap-1">
               <Label className="text-[10px] font-mono text-slate-500">Refract (rad)</Label>
-              <Input
-                type="number"
-                step={0.05}
+              <BufferedNumberInput
                 min={0}
                 max={1.5}
+                fallback={0}
                 value={phys.refract_angle_rad}
-                onChange={(e) => patchPhysics({ refract_angle_rad: num(e.target.value, 0) })}
+                onCommit={(refract_angle_rad) => patchPhysics({ refract_angle_rad })}
+                ariaLabel="Refract Angle (rad)"
                 className={inputClass}
               />
             </div>
@@ -454,29 +455,25 @@ export const MapObjectPropertiesModal: React.FC<MapObjectPropertiesModalProps> =
           <div className="grid grid-cols-2 gap-2">
             <div className="flex flex-col gap-1">
               <Label className="text-[10px] font-mono text-slate-500">Gravity Str</Label>
-              <Input
-                type="number"
-                step={0.01}
+              <BufferedNumberInput
                 min={0}
                 max={0.5}
+                fallback={0}
                 value={phys.gravity_strength}
-                onChange={(e) =>
-                  patchPhysics({ gravity_strength: Math.max(0, num(e.target.value, 0)) })
-                }
+                onCommit={(gravity_strength) => patchPhysics({ gravity_strength })}
+                ariaLabel="Gravity Strength"
                 className={inputClass}
               />
             </div>
             <div className="flex flex-col gap-1">
               <Label className="text-[10px] font-mono text-slate-500">Gravity R (px)</Label>
-              <Input
-                type="number"
-                step={10}
+              <BufferedNumberInput
                 min={0}
                 max={600}
+                fallback={0}
                 value={phys.gravity_radius}
-                onChange={(e) =>
-                  patchPhysics({ gravity_radius: Math.max(0, num(e.target.value, 0)) })
-                }
+                onCommit={(gravity_radius) => patchPhysics({ gravity_radius })}
+                ariaLabel="Gravity Radius (px)"
                 className={inputClass}
               />
             </div>
@@ -485,29 +482,25 @@ export const MapObjectPropertiesModal: React.FC<MapObjectPropertiesModalProps> =
           <div className="grid grid-cols-2 gap-2">
             <div className="flex flex-col gap-1">
               <Label className="text-[10px] font-mono text-slate-500">Repulsion Str</Label>
-              <Input
-                type="number"
-                step={0.01}
+              <BufferedNumberInput
                 min={0}
                 max={0.5}
+                fallback={0}
                 value={phys.repulsion_strength}
-                onChange={(e) =>
-                  patchPhysics({ repulsion_strength: Math.max(0, num(e.target.value, 0)) })
-                }
+                onCommit={(repulsion_strength) => patchPhysics({ repulsion_strength })}
+                ariaLabel="Repulsion Strength"
                 className={inputClass}
               />
             </div>
             <div className="flex flex-col gap-1">
               <Label className="text-[10px] font-mono text-slate-500">Repulsion R</Label>
-              <Input
-                type="number"
-                step={10}
+              <BufferedNumberInput
                 min={0}
                 max={600}
+                fallback={0}
                 value={phys.repulsion_radius}
-                onChange={(e) =>
-                  patchPhysics({ repulsion_radius: Math.max(0, num(e.target.value, 0)) })
-                }
+                onCommit={(repulsion_radius) => patchPhysics({ repulsion_radius })}
+                ariaLabel="Repulsion Radius"
                 className={inputClass}
               />
             </div>
@@ -516,48 +509,39 @@ export const MapObjectPropertiesModal: React.FC<MapObjectPropertiesModalProps> =
           <div className="grid grid-cols-3 gap-2">
             <div className="flex flex-col gap-1">
               <Label className="text-[10px] font-mono text-slate-500">Drag (0-1)</Label>
-              <Input
-                type="number"
-                step={0.05}
+              <BufferedNumberInput
                 min={0}
                 max={0.9}
+                fallback={0}
                 value={phys.drag_factor}
-                onChange={(e) =>
-                  patchPhysics({ drag_factor: Math.max(0, Math.min(0.9, num(e.target.value, 0))) })
-                }
+                onCommit={(drag_factor) => patchPhysics({ drag_factor })}
+                ariaLabel="Drag Factor"
                 className={inputClass}
               />
             </div>
             <div className="flex flex-col gap-1">
               <Label className="text-[10px] font-mono text-slate-500">Drag Max W</Label>
-              <Input
-                type="number"
+              <BufferedNumberInput
+                integer
                 min={0}
                 max={5}
+                fallback={0}
                 value={phys.drag_max_weight}
-                onChange={(e) =>
-                  patchPhysics({
-                    drag_max_weight: Math.max(0, Math.min(5, Math.floor(num(e.target.value, 0)))),
-                  })
-                }
+                onCommit={(drag_max_weight) => patchPhysics({ drag_max_weight })}
+                ariaLabel="Drag Max Weight"
                 className={inputClass}
               />
             </div>
             <div className="flex flex-col gap-1">
               <Label className="text-[10px] font-mono text-slate-500">Passable W</Label>
-              <Input
-                type="number"
+              <BufferedNumberInput
+                integer
                 min={0}
                 max={5}
+                fallback={0}
                 value={phys.max_passable_weight}
-                onChange={(e) =>
-                  patchPhysics({
-                    max_passable_weight: Math.max(
-                      0,
-                      Math.min(5, Math.floor(num(e.target.value, 0)))
-                    ),
-                  })
-                }
+                onCommit={(max_passable_weight) => patchPhysics({ max_passable_weight })}
+                ariaLabel="Max Passable Weight"
                 className={inputClass}
               />
             </div>

@@ -1,25 +1,23 @@
 // src/components/comms/E2EECommsView.tsx
-// Unified Fleet Comms Social Hub:
-//   - Standard (TLS-encrypted) Direct Messaging ready immediately with zero setup
-//   - Opt-In E2EE Secret Direct Messaging (WebCrypto ECDH P-256 + HKDF-SHA256 + AES-256-GCM)
-//   - Friends & Social Graph (requests, presence, blocking, DM privacy)
-//   - Game Parties (Squads) + Party Chat + Arena Lobby Invite cards
-//   - Persistent Group Chats
+// 3-Pane Fleet Comms Tactical Workspace:
+//   - Pane 1 (Left Rail, 310px): CommsInboxRail (Presence, Active Strip, Party Pin, Requests, Deduplicated Inbox, Directory)
+//   - Pane 2 (Center, flex-1): Unified 56px Header + Standard/Party/Group Thread or Opt-In E2EE Secret Thread
+//   - Pane 3 (Right, 272px collapsible): CommsContextInspector (DM Intel / Party Squad Roster / Group Roster)
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Hash,
+  Info,
   KeyRound,
   Lock,
   MessageSquare,
-  RefreshCw,
-  Search,
+  PictureInPicture2,
+  Rocket,
   Send,
   Shield,
   ShieldAlert,
   ShieldCheck,
   Unlock,
-  UserPlus,
   Users,
   Wifi,
   WifiOff,
@@ -36,6 +34,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import {
   ChamferButton,
@@ -50,7 +49,6 @@ import {
   type E2EEInboxConversation,
   type E2EEKeyBundle,
   type E2EEPublicKeyView,
-  type E2EEUserDirectoryEntry,
   type MessageReactionSummary,
   fetchCommsInbox,
   fetchConversationMessages,
@@ -58,17 +56,21 @@ import {
   fetchPeerE2EEKeys,
   fetchPublicKeysBatch,
   markConversationRead,
-  searchCommsUsers,
   uploadE2EEKeyBundle,
   useCommsBadgeStore,
 } from '../../services/commsService';
 import {
+  type CommsChannelInvite,
   type CommsChannelSummary,
+  type FriendsOverviewResponse,
   deleteE2EEMessage,
   editE2EEMessage,
+  fetchFriendsOverview,
   fetchMyChannels,
   fetchMyParty,
+  fetchPendingInvites,
   openDirectChannel,
+  sendChannelMessageHttp,
   subscribeCommsWsEvents,
   toggleMessageReaction,
   useCommsRealtimeStore,
@@ -79,31 +81,41 @@ import {
   decryptDirectMessage,
   encryptDirectMessage,
   generateAndWrapIdentityKey,
+  generateClientMsgId,
   loadAllLocalPrivateKeys,
   saveLocalPrivateKey,
   unwrapEncryptedPrivateKey,
 } from '../../services/e2eeClient';
+import { type SPARoomSummary, fetchSPARooms } from '../../services/spaService';
 import type { PlayerSession } from '../../services/walletService';
+import {
+  type CommsThreadTarget,
+  useCommsUiStore,
+} from '../../stores/useCommsUiStore';
 import { MenuSpaceBackdrop } from '../common/MenuSpaceBackdrop';
 import { CommsChannelThread } from './CommsChannelThread';
-import { CommsFriendsPanel } from './CommsFriendsPanel';
-import { CommsGroupsPanel } from './CommsGroupsPanel';
-import { CommsMessageBubble } from './CommsMessageBubble';
-import { CommsPartyPanel } from './CommsPartyPanel';
-import { CommsPresencePopover, PresenceDot } from './CommsPresenceControls';
+import { CommsContextInspector } from './CommsContextInspector';
+import { CommsInboxRail } from './CommsInboxRail';
+import {
+  CommsMessageBubble,
+  CommsTypingBubble,
+  type MessageDeliveryStatus,
+  computeMessageLayout,
+  formatMessageDividerLabel,
+} from './CommsMessageBubble';
+import { PresenceDot, formatPresenceLabel } from './CommsPresenceControls';
 import { cn } from '@/lib/utils';
 
 export interface E2EECommsViewProps {
   player: PlayerSession;
   exitLabel?: string;
   onExit: () => void;
-  /** When mounted inside the persistent slide-over cockpit drawer, preserve underlying submode breadcrumb. */
+  /** When mounted inside FleetCommsModal, preserve underlying submode breadcrumb and omit full-page bar. */
   drawerMode?: boolean;
   /** Invoked when a player clicks "Join" on an Arena Lobby Invite card in chat. */
   onJoinArenaRoom?: (roomId: string) => void;
 }
 
-type MainCommsTab = 'messages' | 'friends' | 'party' | 'groups';
 type VaultStatus = 'loading' | 'needs_setup' | 'needs_unlock' | 'ready';
 
 interface DecryptedChatMessage {
@@ -122,34 +134,15 @@ interface DecryptedChatMessage {
   plaintext: string;
   decryptionError?: boolean;
   pending?: boolean;
+  deliveryStatus?: MessageDeliveryStatus;
 }
 
-type ActiveDMSelection =
-  | {
-      mode: 'standard';
-      channel: CommsChannelSummary;
-      peerId: number;
-      peerUsername: string;
-      peerRankTitle?: string;
-    }
-  | {
-      mode: 'e2ee';
-      peerId: number;
-      peerUsername: string;
-      peerRankTitle?: string;
-    };
-
-interface UnifiedInboxRow {
-  key: string;
-  mode: 'standard' | 'e2ee';
-  peerId: number;
-  peerUsername: string;
-  peerRankTitle?: string;
-  peerPresence?: string;
-  unreadCount: number;
-  lastMessageAt?: string | null;
-  preview: string;
-  channel?: CommsChannelSummary;
+interface CachedPeerInfo {
+  playerId: number;
+  username: string;
+  rankTitle?: string;
+  presenceStatus?: string;
+  customStatus?: string;
 }
 
 export const E2EECommsView: React.FC<E2EECommsViewProps> = ({
@@ -162,7 +155,6 @@ export const E2EECommsView: React.FC<E2EECommsViewProps> = ({
   useSubmodeTag('Fleet Comms', !drawerMode);
 
   const serverScope = getApiBaseUrl();
-  const badgeSummary = useCommsBadgeStore((s) => s.summary);
   const refreshBadges = useCommsBadgeStore((s) => s.refreshUnreadCount);
 
   const wsConnected = useCommsRealtimeStore((s) => s.wsConnected);
@@ -171,15 +163,20 @@ export const E2EECommsView: React.FC<E2EECommsViewProps> = ({
   const sendWsFrame = useCommsRealtimeStore((s) => s.sendFrame);
   const connectRealtime = useCommsRealtimeStore((s) => s.connect);
 
+  // Shared Modal / Dock UI Store
+  const activeTarget = useCommsUiStore((s) => s.activeTarget);
+  const setActiveTarget = useCommsUiStore((s) => s.setActiveTarget);
+  const setDmMode = useCommsUiStore((s) => s.setDmMode);
+  const inspectorOpen = useCommsUiStore((s) => s.inspectorOpen);
+  const toggleInspector = useCommsUiStore((s) => s.toggleInspector);
+  const popOutToDock = useCommsUiStore((s) => s.popOutToDock);
+
   // Ensure singleton realtime WS uplink is connected
   useEffect(() => {
     connectRealtime(player.id);
   }, [player.id, connectRealtime]);
 
-  const [activeTab, setActiveTab] = useState<MainCommsTab>('messages');
-  const [activePartyId, setActivePartyId] = useState<number | null>(null);
-
-  // Opt-In E2EE Key Vault state (never blocks Standard TLS DMs, Friends, Party, or Groups!)
+  // Opt-In E2EE Key Vault state (never blocks Standard TLS DMs, Friends, Party, or Groups)
   const [vaultStatus, setVaultStatus] = useState<VaultStatus>('loading');
   const [vaultModalOpen, setVaultModalOpen] = useState(false);
   const [serverActiveKey, setServerActiveKey] = useState<E2EEKeyBundle | null>(null);
@@ -187,23 +184,30 @@ export const E2EECommsView: React.FC<E2EECommsViewProps> = ({
   const localKeysRef = useRef<Map<number, StoredIdentityRecord>>(new Map());
   const [localKeysNonce, setLocalKeysNonce] = useState(0);
 
-  // Vault modal form
+  // Vault unlock/setup form
   const [pinInput, setPinInput] = useState('');
   const [pinConfirm, setPinConfirm] = useState('');
   const [vaultError, setVaultError] = useState<string | null>(null);
   const [vaultBusy, setVaultBusy] = useState(false);
 
-  // Unified Inbox State (Standard TLS DMs + Opt-In E2EE Secret DMs)
+  // Unified Social & Channel State
+  const [friendsOverview, setFriendsOverview] = useState<FriendsOverviewResponse>({
+    friends: [],
+    incomingRequests: [],
+    outgoingRequests: [],
+    blocked: [],
+  });
+  const [pendingInvites, setPendingInvites] = useState<CommsChannelInvite[]>([]);
+  const [activeParty, setActiveParty] = useState<CommsChannelSummary | null>(null);
   const [standardDMs, setStandardDMs] = useState<CommsChannelSummary[]>([]);
+  const [groups, setGroups] = useState<CommsChannelSummary[]>([]);
   const [e2eeInbox, setE2eeInbox] = useState<E2EEInboxConversation[]>([]);
   const [e2eePreviews, setE2eePreviews] = useState<Record<number, string>>({});
   const [peerKeysCache, setPeerKeysCache] = useState<Record<number, E2EEPublicKeyView[]>>({});
-  const [searchQuery, setSearchQuery] = useState('');
-  const [searchResults, setSearchResults] = useState<E2EEUserDirectoryEntry[]>([]);
-  const [searchingUsers, setSearchingUsers] = useState(false);
-
-  // Active DM Selection (either Standard TLS or Opt-In E2EE)
-  const [activeDM, setActiveDM] = useState<ActiveDMSelection | null>(null);
+  const [peerInfoById, setPeerInfoById] = useState<Record<number, CachedPeerInfo>>({});
+  const [ephemeralDmChannels, setEphemeralDmChannels] = useState<
+    Record<number, CommsChannelSummary>
+  >({});
 
   // Active E2EE Thread State
   const [peerActiveKey, setPeerActiveKey] = useState<E2EEPublicKeyView | null>(null);
@@ -219,24 +223,26 @@ export const E2EECommsView: React.FC<E2EECommsViewProps> = ({
   const [sendingE2EE, setSendingE2EE] = useState(false);
   const [threadError, setThreadError] = useState<string | null>(null);
 
+  // Header Arena Lobby Invite Popover
+  const [headerInviteOpen, setHeaderInviteOpen] = useState(false);
+  const [headerRooms, setHeaderRooms] = useState<SPARoomSummary[]>([]);
+  const [loadingHeaderRooms, setLoadingHeaderRooms] = useState(false);
+  const [headerManualRoomId, setHeaderManualRoomId] = useState('');
+  const [sendingHeaderInvite, setSendingHeaderInvite] = useState(false);
+
   // Safety Number Dialog
   const [safetyModalOpen, setSafetyModalOpen] = useState(false);
   const [safetyBlocks, setSafetyBlocks] = useState<string[]>([]);
 
-  const activeDMRef = useRef(activeDM);
-  activeDMRef.current = activeDM;
+  // Refs for callback/effect stability (Hard Invariant #1)
+  const activeTargetRef = useRef<CommsThreadTarget | null>(activeTarget);
+  activeTargetRef.current = activeTarget;
   const peerKeysCacheRef = useRef(peerKeysCache);
   peerKeysCacheRef.current = peerKeysCache;
+  const e2eeLoadSeqRef = useRef<number>(0);
   const lastSeenE2EEMsgIdRef = useRef<number>(0);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  // Load initial active party ID so Friends panel can offer "Invite to Party"
-  useEffect(() => {
-    void fetchMyParty()
-      .then((p) => setActivePartyId(p?.id ?? null))
-      .catch(() => {});
-  }, []);
 
   // Decrypt helper using local multi-epoch private keys + peer public keys across epochs
   const decryptEnvelope = useCallback(
@@ -289,7 +295,7 @@ export const E2EECommsView: React.FC<E2EECommsViewProps> = ({
     [player.id]
   );
 
-  // 1. Quietly check E2EE Key Vault status in background (never blocks regular UI!)
+  // 1. Quietly check E2EE Key Vault status in background
   const initVault = useCallback(async () => {
     setVaultStatus('loading');
     setVaultError(null);
@@ -319,7 +325,118 @@ export const E2EECommsView: React.FC<E2EECommsViewProps> = ({
     void initVault();
   }, [initVault]);
 
-  // Opt-In E2EE key creation / rotation
+  // 2. Load Social Graph, Party, Pending Invites, Channels, and E2EE Inbox
+  const loadSocialState = useCallback(async () => {
+    try {
+      const [friendsRes, invitesRes, partyRes] = await Promise.all([
+        fetchFriendsOverview().catch(() => ({
+          friends: [],
+          incomingRequests: [],
+          outgoingRequests: [],
+          blocked: [],
+        })),
+        fetchPendingInvites().catch(() => [] as CommsChannelInvite[]),
+        fetchMyParty().catch(() => null),
+      ]);
+      setFriendsOverview(friendsRes);
+      setPendingInvites(invitesRes);
+      setActiveParty(partyRes);
+
+      if (friendsRes.friends.length > 0) {
+        setPeerInfoById((prev) => {
+          const next = { ...prev };
+          for (const f of friendsRes.friends) {
+            next[f.playerId] = {
+              playerId: f.playerId,
+              username: f.username,
+              rankTitle: f.rankTitle,
+              presenceStatus: f.presenceStatus,
+              customStatus: f.customStatus,
+            };
+          }
+          return next;
+        });
+      }
+    } catch {
+      // Non-fatal
+    }
+  }, []);
+
+  const loadInbox = useCallback(async () => {
+    try {
+      const [stdChannels, groupChannels, e2eeConvs] = await Promise.all([
+        fetchMyChannels('dm').catch(() => [] as CommsChannelSummary[]),
+        fetchMyChannels('group').catch(() => [] as CommsChannelSummary[]),
+        fetchCommsInbox(50).catch(() => [] as E2EEInboxConversation[]),
+      ]);
+      setStandardDMs(stdChannels);
+      setGroups(groupChannels);
+      setE2eeInbox(e2eeConvs);
+      void refreshBadges();
+
+      setPeerInfoById((prev) => {
+        const next = { ...prev };
+        for (const ch of stdChannels) {
+          if (ch.peerPlayerId) {
+            next[ch.peerPlayerId] = {
+              ...next[ch.peerPlayerId],
+              playerId: ch.peerPlayerId,
+              username: ch.peerUsername || next[ch.peerPlayerId]?.username || ch.name,
+              rankTitle: ch.peerRankTitle ?? next[ch.peerPlayerId]?.rankTitle,
+              presenceStatus: ch.peerPresence ?? next[ch.peerPlayerId]?.presenceStatus,
+            };
+          }
+        }
+        for (const c of e2eeConvs) {
+          next[c.peerPlayerId] = {
+            ...next[c.peerPlayerId],
+            playerId: c.peerPlayerId,
+            username: c.peerUsername,
+            rankTitle: c.peerRankTitle ?? next[c.peerPlayerId]?.rankTitle,
+          };
+        }
+        return next;
+      });
+
+      if (vaultStatus === 'ready' && e2eeConvs.length > 0) {
+        const peerIds = e2eeConvs.map((c) => c.peerPlayerId);
+        const batchKeys = await fetchPublicKeysBatch(peerIds).catch(
+          () => ({}) as Record<number, E2EEPublicKeyView[]>
+        );
+        setPeerKeysCache((prev) => ({ ...prev, ...batchKeys }));
+
+        const previews: Record<number, string> = {};
+        for (const c of e2eeConvs) {
+          if (!c.lastMessage) continue;
+          if (c.lastMessage.deletedAt) {
+            previews[c.conversationId] = 'Message unsent';
+            continue;
+          }
+          const pKeys = batchKeys[c.peerPlayerId] ?? (c.peerActiveKey ? [c.peerActiveKey] : []);
+          const dec = await decryptEnvelope(c.lastMessage, pKeys);
+          previews[c.conversationId] = dec.decryptionError ? '🔒 Encrypted message' : dec.plaintext;
+        }
+        setE2eePreviews(previews);
+      }
+    } catch {
+      // Non-fatal
+    }
+  }, [vaultStatus, decryptEnvelope, refreshBadges]);
+
+  const loadInboxRef = useRef(loadInbox);
+  loadInboxRef.current = loadInbox;
+  const loadSocialStateRef = useRef(loadSocialState);
+  loadSocialStateRef.current = loadSocialState;
+
+  useEffect(() => {
+    void loadSocialState();
+  }, [loadSocialState]);
+
+  useEffect(() => {
+    void loadInbox();
+  }, [loadInbox, localKeysNonce]);
+
+  // 3. Opt-In E2EE Key Vault Actions
   const handleCreateOrRotateKey = async (rotate: boolean) => {
     if (vaultBusy) return;
     setVaultError(null);
@@ -373,7 +490,6 @@ export const E2EECommsView: React.FC<E2EECommsViewProps> = ({
     }
   };
 
-  // Unlock existing E2EE backup
   const handleUnlockBackup = async () => {
     if (vaultBusy || !serverActiveKey) return;
     setVaultError(null);
@@ -436,107 +552,88 @@ export const E2EECommsView: React.FC<E2EECommsViewProps> = ({
     }
   };
 
-  // 2. Load Unified Inbox (Standard TLS DMs + Opt-In E2EE DMs)
-  const loadInbox = useCallback(async () => {
+  // 4. Thread Selection & Standard/E2EE Resolution
+  const ensureStandardDMChannel = useCallback(async (peerId: number) => {
     try {
-      const [stdChannels, e2eeConvs] = await Promise.all([
-        fetchMyChannels('dm').catch(() => [] as CommsChannelSummary[]),
-        fetchCommsInbox(50).catch(() => [] as E2EEInboxConversation[]),
-      ]);
-      setStandardDMs(stdChannels);
-      setE2eeInbox(e2eeConvs);
-      void refreshBadges();
-
-      if (vaultStatus === 'ready' && e2eeConvs.length > 0) {
-        const peerIds = e2eeConvs.map((c) => c.peerPlayerId);
-        const batchKeys = await fetchPublicKeysBatch(peerIds).catch(
-          () => ({}) as Record<number, E2EEPublicKeyView[]>
-        );
-        setPeerKeysCache((prev) => ({ ...prev, ...batchKeys }));
-
-        const previews: Record<number, string> = {};
-        for (const c of e2eeConvs) {
-          if (!c.lastMessage) continue;
-          if (c.lastMessage.deletedAt) {
-            previews[c.conversationId] = 'Message unsent';
-            continue;
-          }
-          const pKeys = batchKeys[c.peerPlayerId] ?? (c.peerActiveKey ? [c.peerActiveKey] : []);
-          const dec = await decryptEnvelope(c.lastMessage, pKeys);
-          previews[c.conversationId] = dec.decryptionError ? '🔒 Encrypted message' : dec.plaintext;
-        }
-        setE2eePreviews(previews);
-      }
-    } catch {
-      // Non-fatal
+      const ch = await openDirectChannel(peerId);
+      setEphemeralDmChannels((prev) => ({ ...prev, [peerId]: ch }));
+      setStandardDMs((prev) => {
+        if (prev.some((c) => c.id === ch.id)) return prev;
+        return [ch, ...prev];
+      });
+      return ch;
+    } catch (e) {
+      setThreadError(e instanceof Error ? e.message : 'Failed to open direct message channel.');
+      return null;
     }
-  }, [vaultStatus, decryptEnvelope, refreshBadges]);
+  }, []);
 
-  useEffect(() => {
-    void loadInbox();
-  }, [loadInbox, localKeysNonce]);
-
-  // 3. Debounced Commander Search (Messages sidebar)
-  useEffect(() => {
-    const q = searchQuery.trim();
-    if (!q) {
-      setSearchResults([]);
-      setSearchingUsers(false);
-      return;
-    }
-    const controller = new AbortController();
-    const timer = setTimeout(() => {
-      setSearchingUsers(true);
-      searchCommsUsers(q, controller.signal)
-        .then((users) => {
-          if (!controller.signal.aborted) setSearchResults(users);
-        })
-        .catch(() => {
-          if (!controller.signal.aborted) setSearchResults([]);
-        })
-        .finally(() => {
-          if (!controller.signal.aborted) setSearchingUsers(false);
-        });
-    }, 260);
-
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-    };
-  }, [searchQuery]);
-
-  // 4A. Open Standard (TLS) DM Thread (Default — zero E2EE friction!)
-  const openStandardDMThread = useCallback(
-    async (peer: { playerId: number; username: string; rankTitle?: string }) => {
-      setActiveTab('messages');
+  const handleSelectPeerDM = useCallback(
+    async (peer: {
+      playerId: number;
+      username: string;
+      rankTitle?: string;
+      preferredMode?: 'standard' | 'e2ee';
+      channelId?: number;
+    }) => {
       setThreadError(null);
-      try {
-        const ch = await openDirectChannel(peer.playerId);
-        setActiveDM({
-          mode: 'standard',
-          channel: ch,
-          peerId: peer.playerId,
-          peerUsername: peer.username,
-          peerRankTitle: peer.rankTitle,
-        });
-        void loadInbox();
-      } catch (e) {
-        setThreadError(e instanceof Error ? e.message : 'Failed to open direct message channel.');
+      setPeerInfoById((prev) => ({
+        ...prev,
+        [peer.playerId]: {
+          ...prev[peer.playerId],
+          playerId: peer.playerId,
+          username: peer.username,
+          rankTitle: peer.rankTitle ?? prev[peer.playerId]?.rankTitle,
+        },
+      }));
+
+      const mode = peer.preferredMode ?? 'standard';
+      if (mode === 'standard') {
+        let chId = peer.channelId;
+        if (!chId) {
+          const existing =
+            standardDMs.find((c) => c.peerPlayerId === peer.playerId) ??
+            ephemeralDmChannels[peer.playerId];
+          if (existing) {
+            chId = existing.id;
+          } else {
+            const opened = await ensureStandardDMChannel(peer.playerId);
+            chId = opened?.id;
+          }
+        }
+        setActiveTarget({ kind: 'dm', peerId: peer.playerId, mode: 'standard', channelId: chId });
+      } else {
+        setActiveTarget({ kind: 'dm', peerId: peer.playerId, mode: 'e2ee', channelId: peer.channelId });
       }
     },
-    [loadInbox]
+    [standardDMs, ephemeralDmChannels, ensureStandardDMChannel, setActiveTarget]
   );
 
-  // 4B. Open Opt-In E2EE Secret DM Thread
-  const openE2EEThread = useCallback(
-    async (peer: { playerId: number; username: string; rankTitle?: string }) => {
-      setActiveTab('messages');
-      setActiveDM({
-        mode: 'e2ee',
-        peerId: peer.playerId,
-        peerUsername: peer.username,
-        peerRankTitle: peer.rankTitle,
-      });
+  const handleSelectChannel = useCallback(
+    (kind: 'party' | 'group', channel: CommsChannelSummary) => {
+      setThreadError(null);
+      setActiveTarget({ kind, channelId: channel.id });
+    },
+    [setActiveTarget]
+  );
+
+  // Resolve standard DM channel automatically if activeTarget was set externally (e.g. expandFromDock)
+  const activeDmPeerId = activeTarget?.kind === 'dm' ? activeTarget.peerId : null;
+  const activeDmMode = activeTarget?.kind === 'dm' ? activeTarget.mode : null;
+
+  useEffect(() => {
+    if (activeDmPeerId === null || activeDmMode !== 'standard') return;
+    const hasChannel =
+      standardDMs.some((c) => c.peerPlayerId === activeDmPeerId) ||
+      Boolean(ephemeralDmChannels[activeDmPeerId]);
+    if (!hasChannel) {
+      void ensureStandardDMChannel(activeDmPeerId);
+    }
+  }, [activeDmPeerId, activeDmMode, standardDMs, ephemeralDmChannels, ensureStandardDMChannel]);
+
+  // Load E2EE thread whenever activeTarget points to an E2EE DM (or vault unlocks)
+  const loadE2EEThread = useCallback(
+    async (peerId: number) => {
       setThreadError(null);
       setPeerTyping(false);
       setE2eeReplyTo(null);
@@ -547,59 +644,75 @@ export const E2EECommsView: React.FC<E2EECommsViewProps> = ({
         return;
       }
 
+      const seq = ++e2eeLoadSeqRef.current;
       setLoadingE2EE(true);
       setE2eeMessages([]);
       lastSeenE2EEMsgIdRef.current = 0;
 
       try {
         const [peerKeysRes, page] = await Promise.all([
-          fetchPeerE2EEKeys(peer.playerId),
-          fetchConversationMessages(peer.playerId, { limit: 50 }),
+          fetchPeerE2EEKeys(peerId),
+          fetchConversationMessages(peerId, { limit: 50 }),
         ]);
+        if (e2eeLoadSeqRef.current !== seq) return;
         const pKeys = peerKeysRes.publicKeys ?? [];
         setPeerActiveKey(peerKeysRes.activeKey ?? null);
-        setPeerKeysCache((prev) => ({ ...prev, [peer.playerId]: pKeys }));
+        setPeerKeysCache((prev) => ({ ...prev, [peerId]: pKeys }));
 
         const decrypted = await Promise.all(page.messages.map((m) => decryptEnvelope(m, pKeys)));
+        if (e2eeLoadSeqRef.current !== seq) return;
         setE2eeMessages(decrypted);
         setHasMoreE2EE(Boolean(page.hasMore));
         setNextBeforeE2EE(page.nextBeforeId ?? null);
         setPeerLastReadId(page.peerLastReadId ?? 0);
 
+        // Hard Invariant #2: Monotonic Read Receipts
         if (decrypted.length > 0) {
           const latestId = decrypted[decrypted.length - 1].id;
           lastSeenE2EEMsgIdRef.current = latestId;
-          void markConversationRead(peer.playerId, latestId)
-            .then(() => void loadInbox())
-            .catch(() => {});
+          if (latestId > (page.myLastReadId ?? 0)) {
+            void markConversationRead(peerId, latestId)
+              .then(() => void loadInboxRef.current())
+              .catch(() => {});
+          }
         }
         setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: 'auto' }), 30);
       } catch (e) {
-        setThreadError(e instanceof Error ? e.message : 'Failed to open E2EE thread.');
+        if (e2eeLoadSeqRef.current === seq) {
+          setThreadError(e instanceof Error ? e.message : 'Failed to open E2EE thread.');
+        }
       } finally {
-        setLoadingE2EE(false);
+        if (e2eeLoadSeqRef.current === seq) {
+          setLoadingE2EE(false);
+        }
       }
     },
-    [vaultStatus, decryptEnvelope, loadInbox]
+    [vaultStatus, decryptEnvelope]
   );
 
-  // Re-open active E2EE thread automatically once user unlocks/initializes their vault
   useEffect(() => {
-    if (vaultStatus === 'ready' && activeDM?.mode === 'e2ee') {
-      void openE2EEThread({
-        playerId: activeDM.peerId,
-        username: activeDM.peerUsername,
-        rankTitle: activeDM.peerRankTitle,
-      });
+    if (activeDmPeerId !== null && activeDmMode === 'e2ee') {
+      void loadE2EEThread(activeDmPeerId);
+    } else if (activeDmPeerId !== null && activeDmMode === 'standard' && vaultStatus === 'ready') {
+      // Quietly fetch peer active E2EE key so Safety Number button works cleanly if available
+      void fetchPeerE2EEKeys(activeDmPeerId)
+        .then((res) => {
+          setPeerActiveKey(res.activeKey ?? null);
+          setPeerKeysCache((prev) => ({ ...prev, [activeDmPeerId]: res.publicKeys ?? [] }));
+        })
+        .catch(() => setPeerActiveKey(null));
+    } else {
+      setPeerActiveKey(null);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [vaultStatus, localKeysNonce]);
+  }, [activeDmPeerId, activeDmMode, vaultStatus, localKeysNonce, loadE2EEThread]);
 
   // Gap backfill on reconnect for active E2EE thread
   useEffect(() => {
     if (reconnectNonce === 0 || vaultStatus !== 'ready') return;
-    const cur = activeDMRef.current;
-    if (!cur || cur.mode !== 'e2ee' || lastSeenE2EEMsgIdRef.current <= 0) return;
+    const cur = activeTargetRef.current;
+    if (!cur || cur.kind !== 'dm' || cur.mode !== 'e2ee' || lastSeenE2EEMsgIdRef.current <= 0) {
+      return;
+    }
 
     void fetchConversationMessages(cur.peerId, {
       afterId: lastSeenE2EEMsgIdRef.current,
@@ -621,11 +734,45 @@ export const E2EECommsView: React.FC<E2EECommsViewProps> = ({
     });
   }, [reconnectNonce, vaultStatus, decryptEnvelope]);
 
-  // 5. Subscribe to Shared Singleton Realtime WS Events for Inbox & Active E2EE Thread
+  // 5. Subscribe to Shared Singleton Realtime WS Events
   useEffect(() => {
     return subscribeCommsWsEvents(async (frame) => {
-      if (frame.type === 'channel.message.new' || frame.type === 'channel.read') {
-        void loadInbox();
+      if (frame.type === 'channel.message.new') {
+        void loadInboxRef.current();
+        return;
+      }
+      if (frame.type === 'channel.read') {
+        // Hard Invariant #2: ignore peer channel.read when refreshing caller's own inbox
+        if (Number(frame.readerId) === player.id) {
+          void loadInboxRef.current();
+        }
+        return;
+      }
+      if (frame.type === 'channel.updated' || frame.type === 'channel.invite') {
+        void loadSocialStateRef.current();
+        void loadInboxRef.current();
+        return;
+      }
+      if (frame.type === 'friend.updated') {
+        void loadSocialStateRef.current();
+        return;
+      }
+
+      if (frame.type === 'message.ack' && frame.clientMsgId) {
+        const ackClientId = String(frame.clientMsgId);
+        const ackId = Number(frame.messageId || frame.id || 0);
+        setE2eeMessages((prev) =>
+          prev.map((m) =>
+            m.clientMsgId === ackClientId
+              ? {
+                  ...m,
+                  id: ackId > 0 ? ackId : m.id,
+                  pending: false,
+                  deliveryStatus: 'sent',
+                }
+              : m
+          )
+        );
         return;
       }
 
@@ -653,8 +800,8 @@ export const E2EECommsView: React.FC<E2EECommsViewProps> = ({
           }
           const dec = await decryptEnvelope(env, pKeys);
 
-          const cur = activeDMRef.current;
-          if (cur?.mode === 'e2ee' && cur.peerId === peerId) {
+          const cur = activeTargetRef.current;
+          if (cur?.kind === 'dm' && cur.mode === 'e2ee' && cur.peerId === peerId) {
             if (frame.type === 'message.new') {
               lastSeenE2EEMsgIdRef.current = Math.max(lastSeenE2EEMsgIdRef.current, dec.id);
               setE2eeMessages((prev) => {
@@ -674,21 +821,21 @@ export const E2EECommsView: React.FC<E2EECommsViewProps> = ({
             }
           }
         }
-        void loadInbox();
+        void loadInboxRef.current();
       } else if (frame.type === 'conversation.read') {
         const readerId = Number(frame.readerId);
         const lastReadId = Number(frame.lastReadId);
-        const cur = activeDMRef.current;
-        if (cur?.mode === 'e2ee' && cur.peerId === readerId && lastReadId > 0) {
+        const cur = activeTargetRef.current;
+        if (cur?.kind === 'dm' && cur.mode === 'e2ee' && cur.peerId === readerId && lastReadId > 0) {
           setPeerLastReadId((prev) => Math.max(prev, lastReadId));
         }
         if (readerId === player.id) {
-          void loadInbox();
+          void loadInboxRef.current();
         }
       } else if (frame.type === 'typing') {
         const senderId = Number(frame.senderId);
-        const cur = activeDMRef.current;
-        if (cur?.mode === 'e2ee' && cur.peerId === senderId) {
+        const cur = activeTargetRef.current;
+        if (cur?.kind === 'dm' && cur.mode === 'e2ee' && cur.peerId === senderId) {
           setPeerTyping(Boolean(frame.isTyping));
           if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
           if (frame.isTyping) {
@@ -705,23 +852,43 @@ export const E2EECommsView: React.FC<E2EECommsViewProps> = ({
         setE2eeMessages((prev) =>
           prev.map((m) => (m.id === msgId ? { ...m, reactions: normalized } : m))
         );
-      } else if (frame.type === 'error' && frame.detail) {
-        setThreadError(String(frame.detail));
+      } else if (frame.type === 'error') {
+        if (frame.clientMsgId) {
+          const failedClientId = String(frame.clientMsgId);
+          setE2eeMessages((prev) =>
+            prev.map((m) =>
+              m.clientMsgId === failedClientId
+                ? { ...m, pending: false, deliveryStatus: 'failed' }
+                : m
+            )
+          );
+        }
+        if (frame.detail) {
+          setThreadError(String(frame.detail));
+        }
       }
     });
-  }, [player.id, vaultStatus, decryptEnvelope, loadInbox, sendWsFrame]);
+  }, [player.id, vaultStatus, decryptEnvelope, sendWsFrame]);
 
-  // Load older E2EE history
+  // 6. E2EE Message Operations
   const handleLoadOlderE2EE = async () => {
-    if (!activeDM || activeDM.mode !== 'e2ee' || !hasMoreE2EE || !nextBeforeE2EE || loadingOlderE2EE)
+    if (
+      !activeTarget ||
+      activeTarget.kind !== 'dm' ||
+      activeTarget.mode !== 'e2ee' ||
+      !hasMoreE2EE ||
+      !nextBeforeE2EE ||
+      loadingOlderE2EE
+    ) {
       return;
+    }
     setLoadingOlderE2EE(true);
     try {
-      const page = await fetchConversationMessages(activeDM.peerId, {
+      const page = await fetchConversationMessages(activeTarget.peerId, {
         beforeId: nextBeforeE2EE,
         limit: 50,
       });
-      const pKeys = peerKeysCacheRef.current[activeDM.peerId] ?? [];
+      const pKeys = peerKeysCacheRef.current[activeTarget.peerId] ?? [];
       const older = await Promise.all(page.messages.map((m) => decryptEnvelope(m, pKeys)));
       setE2eeMessages((prev) => {
         const seen = new Set(prev.map((m) => m.id || m.clientMsgId));
@@ -734,12 +901,22 @@ export const E2EECommsView: React.FC<E2EECommsViewProps> = ({
     }
   };
 
-  // Send E2EE message
-  const handleSendE2EE = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const body = draftText.trim();
-    if (!body || !activeDM || activeDM.mode !== 'e2ee' || !serverActiveKey || !peerActiveKey || sendingE2EE)
+  const sendE2EEPlaintext = async (
+    body: string,
+    replyId: number | null,
+    existingClientMsgId?: string
+  ) => {
+    if (
+      !body ||
+      !activeTarget ||
+      activeTarget.kind !== 'dm' ||
+      activeTarget.mode !== 'e2ee' ||
+      !serverActiveKey ||
+      !peerActiveKey ||
+      sendingE2EE
+    ) {
       return;
+    }
 
     const myLocal = localKeysRef.current.get(serverActiveKey.keyVersion);
     if (!myLocal) {
@@ -747,24 +924,60 @@ export const E2EECommsView: React.FC<E2EECommsViewProps> = ({
       return;
     }
 
+    const clientMsgId = existingClientMsgId || generateClientMsgId();
     setSendingE2EE(true);
     setThreadError(null);
-    const replyId = e2eeReplyTo?.id ?? null;
+
+    // Optimistic append / retry update
+    setE2eeMessages((prev) => {
+      const exists = prev.some((m) => m.clientMsgId === clientMsgId);
+      if (exists) {
+        return prev.map((m) =>
+          m.clientMsgId === clientMsgId
+            ? { ...m, pending: true, deliveryStatus: 'sending' }
+            : m
+        );
+      }
+      return [
+        ...prev,
+        {
+          id: 0,
+          clientMsgId,
+          conversationId: 0,
+          senderId: player.id,
+          receiverId: activeTarget.peerId,
+          senderKeyVersion: serverActiveKey.keyVersion,
+          receiverKeyVersion: peerActiveKey.keyVersion,
+          replyToId: replyId,
+          createdAt: new Date().toISOString(),
+          plaintext: body,
+          pending: true,
+          deliveryStatus: 'sending',
+        },
+      ];
+    });
+    if (!existingClientMsgId) {
+      setDraftText('');
+      setE2eeReplyTo(null);
+      setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' }), 20);
+    }
+
     try {
       const enc = await encryptDirectMessage({
         plaintext: body,
         senderId: player.id,
-        receiverId: activeDM.peerId,
+        receiverId: activeTarget.peerId,
         senderKeyVersion: serverActiveKey.keyVersion,
         receiverKeyVersion: peerActiveKey.keyVersion,
         myPrivateKey: myLocal.privateKey,
         peerPublicKeyJwk: peerActiveKey.publicKeyJwk,
+        clientMsgId,
       });
 
       const sent = sendWsFrame({
         type: 'message.send',
         clientMsgId: enc.clientMsgId,
-        receiverId: activeDM.peerId,
+        receiverId: activeTarget.peerId,
         ciphertext: enc.ciphertext,
         iv: enc.iv,
         senderKeyVersion: enc.senderKeyVersion,
@@ -772,52 +985,60 @@ export const E2EECommsView: React.FC<E2EECommsViewProps> = ({
         replyToId: replyId,
       });
       if (!sent) {
-        setThreadError('Encrypted uplink is reconnecting — please retry in a moment.');
-        return;
+        setThreadError('Encrypted uplink is reconnecting — click Retry once connected.');
+        setE2eeMessages((prev) =>
+          prev.map((m) =>
+            m.clientMsgId === clientMsgId
+              ? { ...m, pending: false, deliveryStatus: 'failed' }
+              : m
+          )
+        );
       }
-
-      setE2eeMessages((prev) => [
-        ...prev,
-        {
-          id: 0,
-          clientMsgId: enc.clientMsgId,
-          conversationId: 0,
-          senderId: player.id,
-          receiverId: activeDM.peerId,
-          senderKeyVersion: enc.senderKeyVersion,
-          receiverKeyVersion: enc.receiverKeyVersion,
-          replyToId: replyId,
-          createdAt: new Date().toISOString(),
-          plaintext: body,
-          pending: true,
-        },
-      ]);
-      setDraftText('');
-      setE2eeReplyTo(null);
-      setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' }), 20);
     } catch (err) {
       setThreadError(err instanceof Error ? err.message : 'Encryption failed.');
+      setE2eeMessages((prev) =>
+        prev.map((m) =>
+          m.clientMsgId === clientMsgId
+            ? { ...m, pending: false, deliveryStatus: 'failed' }
+            : m
+        )
+      );
     } finally {
       setSendingE2EE(false);
     }
   };
 
-  // Edit an E2EE message (re-encrypt with original clientMsgId so canonical AAD stays intact)
+  const handleSendE2EE = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const body = draftText.trim();
+    if (!body) return;
+    await sendE2EEPlaintext(body, e2eeReplyTo?.id ?? null);
+  };
+
+  // Hard Invariant #3: E2EE Edit MUST reuse original clientMsgId so canonical AAD stays intact
   const handleEditE2EEMessage = async (msg: DecryptedChatMessage, newPlaintext: string) => {
-    if (!activeDM || activeDM.mode !== 'e2ee' || !serverActiveKey || !peerActiveKey) return;
+    if (
+      !activeTarget ||
+      activeTarget.kind !== 'dm' ||
+      activeTarget.mode !== 'e2ee' ||
+      !serverActiveKey ||
+      !peerActiveKey
+    ) {
+      return;
+    }
     const myLocal = localKeysRef.current.get(serverActiveKey.keyVersion);
     if (!myLocal) throw new Error('Vault locked');
     const enc = await encryptDirectMessage({
       plaintext: newPlaintext,
       senderId: player.id,
-      receiverId: activeDM.peerId,
+      receiverId: activeTarget.peerId,
       senderKeyVersion: serverActiveKey.keyVersion,
       receiverKeyVersion: peerActiveKey.keyVersion,
       myPrivateKey: myLocal.privateKey,
       peerPublicKeyJwk: peerActiveKey.publicKeyJwk,
       clientMsgId: msg.clientMsgId,
     });
-    await editE2EEMessage(activeDM.peerId, msg.id, {
+    await editE2EEMessage(activeTarget.peerId, msg.id, {
       ciphertext: enc.ciphertext,
       iv: enc.iv,
       senderKeyVersion: enc.senderKeyVersion,
@@ -839,60 +1060,186 @@ export const E2EECommsView: React.FC<E2EECommsViewProps> = ({
     }
   };
 
-  // Merge Standard TLS DMs and Opt-In E2EE Secret DMs into one chronological inbox
-  const unifiedInbox = useMemo<UnifiedInboxRow[]>(() => {
-    const rows: UnifiedInboxRow[] = [];
-    for (const ch of standardDMs) {
-      if (!ch.peerPlayerId) continue;
-      rows.push({
-        key: `std:${ch.id}`,
-        mode: 'standard',
-        peerId: ch.peerPlayerId,
-        peerUsername: ch.peerUsername || ch.name,
-        peerRankTitle: ch.peerRankTitle,
-        peerPresence: presenceMap[ch.peerPlayerId]?.effectiveState ?? ch.peerPresence,
-        unreadCount: ch.unreadCount,
-        lastMessageAt: ch.lastMessageAt ?? ch.createdAt,
-        preview: ch.lastMessage
-          ? ch.lastMessage.deletedAt
-            ? 'Message unsent'
-            : ch.lastMessage.body
-          : 'Standard TLS direct message',
-        channel: ch,
-      });
+  // 7. Derived Active Channel & Header Metadata
+  const resolvedChannel: CommsChannelSummary | null = useMemo(() => {
+    if (!activeTarget) return null;
+    if (activeTarget.kind === 'party') {
+      if (activeParty && activeParty.id === activeTarget.channelId) return activeParty;
+      return activeParty;
     }
-    for (const c of e2eeInbox) {
-      rows.push({
-        key: `e2ee:${c.conversationId}`,
-        mode: 'e2ee',
-        peerId: c.peerPlayerId,
-        peerUsername: c.peerUsername,
-        peerRankTitle: c.peerRankTitle,
-        peerPresence: presenceMap[c.peerPlayerId]?.effectiveState,
-        unreadCount: c.unreadCount,
-        lastMessageAt: c.lastMessageAt,
-        preview:
-          vaultStatus === 'ready'
-            ? e2eePreviews[c.conversationId] || '🔒 Encrypted secret chat'
-            : '🔒 Opt-in E2EE thread (unlock vault to read)',
-      });
+    if (activeTarget.kind === 'group') {
+      return groups.find((g) => g.id === activeTarget.channelId) ?? null;
     }
-    rows.sort((a, b) => {
-      const ta = a.lastMessageAt ? Date.parse(a.lastMessageAt) : 0;
-      const tb = b.lastMessageAt ? Date.parse(b.lastMessageAt) : 0;
-      return tb - ta;
-    });
-    return rows;
-  }, [standardDMs, e2eeInbox, e2eePreviews, vaultStatus, presenceMap]);
+    return (
+      standardDMs.find(
+        (c) =>
+          (activeTarget.channelId && c.id === activeTarget.channelId) ||
+          c.peerPlayerId === activeTarget.peerId
+      ) ??
+      ephemeralDmChannels[activeTarget.peerId] ??
+      null
+    );
+  }, [activeTarget, activeParty, groups, standardDMs, ephemeralDmChannels]);
 
-  const myLastSentE2EEId = useMemo(() => {
+  const activePeerInfo: CachedPeerInfo | null = useMemo(() => {
+    if (!activeTarget || activeTarget.kind !== 'dm') return null;
+    const cached = peerInfoById[activeTarget.peerId];
+    const friend = friendsOverview.friends.find((f) => f.playerId === activeTarget.peerId);
+    const e2eeRow = e2eeInbox.find((c) => c.peerPlayerId === activeTarget.peerId);
+    return {
+      playerId: activeTarget.peerId,
+      username:
+        cached?.username ||
+        friend?.username ||
+        resolvedChannel?.peerUsername ||
+        e2eeRow?.peerUsername ||
+        `Commander #${activeTarget.peerId}`,
+      rankTitle:
+        cached?.rankTitle ||
+        friend?.rankTitle ||
+        resolvedChannel?.peerRankTitle ||
+        e2eeRow?.peerRankTitle,
+      presenceStatus:
+        friend?.presenceStatus || resolvedChannel?.peerPresence || cached?.presenceStatus,
+      customStatus: friend?.customStatus || cached?.customStatus,
+    };
+  }, [activeTarget, peerInfoById, friendsOverview.friends, resolvedChannel, e2eeInbox]);
+
+  const activeHeaderTitle = useMemo(() => {
+    if (!activeTarget) return '';
+    if (activeTarget.kind === 'dm') return activePeerInfo?.username ?? 'Commander';
+    if (activeTarget.kind === 'party') return resolvedChannel?.name ?? 'Battle Party';
+    return resolvedChannel?.name ?? 'Group Channel';
+  }, [activeTarget, activePeerInfo, resolvedChannel]);
+
+  const activeHeaderSubtitle = useMemo(() => {
+    if (!activeTarget) return '';
+    if (activeTarget.kind === 'dm') {
+      const live = presenceMap[activeTarget.peerId];
+      const state = live?.effectiveState ?? activePeerInfo?.presenceStatus ?? 'offline';
+      const custom = (live?.customStatus ?? activePeerInfo?.customStatus ?? '').trim();
+      const base = formatPresenceLabel(state);
+      return custom ? `${base} · ${custom}` : base;
+    }
+    if (activeTarget.kind === 'party') {
+      const members = resolvedChannel?.members ?? [];
+      const ready = members.filter((m) => m.isReady).length;
+      const total = resolvedChannel?.memberCount ?? members.length;
+      return `${ready}/${total} Ready · Battle Party`;
+    }
+    return `${resolvedChannel?.memberCount ?? 0} members`;
+  }, [activeTarget, presenceMap, activePeerInfo, resolvedChannel]);
+
+  // Header Lobby Invite Picker
+  const openHeaderLobbyPicker = () => {
+    setHeaderInviteOpen(true);
+    setLoadingHeaderRooms(true);
+    fetchSPARooms()
+      .then((res) => setHeaderRooms(res))
+      .catch(() => setHeaderRooms([]))
+      .finally(() => setLoadingHeaderRooms(false));
+  };
+
+  const sendHeaderLobbyInvite = async (
+    roomId: string,
+    modeName?: string,
+    mapName?: string
+  ) => {
+    if (!activeTarget || sendingHeaderInvite) return;
+    const cleanRoomId = roomId.trim();
+    if (!cleanRoomId) return;
+
+    setSendingHeaderInvite(true);
+    setHeaderInviteOpen(false);
+    setThreadError(null);
+    try {
+      let channelIdToSend: number | undefined;
+      if (activeTarget.kind === 'party' || activeTarget.kind === 'group') {
+        channelIdToSend = activeTarget.channelId;
+      } else {
+        const ch = resolvedChannel ?? (await ensureStandardDMChannel(activeTarget.peerId));
+        channelIdToSend = ch?.id;
+        if (activeTarget.mode === 'e2ee' && ch) {
+          setDmMode(activeTarget.peerId, 'standard');
+        }
+      }
+      if (!channelIdToSend) {
+        setThreadError('Unable to resolve channel for lobby invite.');
+        return;
+      }
+      const clientMsgId = generateClientMsgId();
+      const body = `Join my Arena lobby (${cleanRoomId})!`;
+      const metadata = { roomId: cleanRoomId, modeName, mapName };
+      const sentViaWs = sendWsFrame({
+        type: 'channel.message.send',
+        channelId: channelIdToSend,
+        clientMsgId,
+        msgType: 'lobby_invite',
+        body,
+        metadata,
+      });
+      if (!sentViaWs) {
+        await sendChannelMessageHttp(channelIdToSend, {
+          clientMsgId,
+          msgType: 'lobby_invite',
+          body,
+          metadata,
+        });
+      }
+      void loadInboxRef.current();
+    } catch (e) {
+      setThreadError(e instanceof Error ? e.message : 'Failed to send lobby invite.');
+    } finally {
+      setSendingHeaderInvite(false);
+    }
+  };
+
+  const handleSwitchDmMode = useCallback(
+    async (mode: 'standard' | 'e2ee') => {
+      if (!activeTarget || activeTarget.kind !== 'dm') return;
+      if (mode === 'standard') {
+        const existing =
+          standardDMs.find((c) => c.peerPlayerId === activeTarget.peerId) ??
+          ephemeralDmChannels[activeTarget.peerId];
+        const ch = existing ?? (await ensureStandardDMChannel(activeTarget.peerId));
+        setActiveTarget({
+          kind: 'dm',
+          peerId: activeTarget.peerId,
+          mode: 'standard',
+          channelId: ch?.id,
+        });
+      } else {
+        setDmMode(activeTarget.peerId, 'e2ee');
+      }
+    },
+    [activeTarget, standardDMs, ephemeralDmChannels, ensureStandardDMChannel, setActiveTarget, setDmMode]
+  );
+
+  const handleChannelMutatedStable = useCallback(() => {
+    void loadInboxRef.current();
+    void loadSocialStateRef.current();
+  }, []);
+
+  const handleSocialMutatedStable = useCallback(() => {
+    void loadSocialStateRef.current();
+  }, []);
+
+  const handleChannelLeftStable = useCallback(() => {
+    setActiveTarget(null);
+    void loadSocialStateRef.current();
+    void loadInboxRef.current();
+  }, [setActiveTarget]);
+
+  const lastReadOwnE2EEId = useMemo(() => {
+    if (peerLastReadId <= 0) return 0;
     for (let i = e2eeMessages.length - 1; i >= 0; i--) {
-      if (e2eeMessages[i].senderId === player.id && e2eeMessages[i].id > 0) {
-        return e2eeMessages[i].id;
+      const m = e2eeMessages[i];
+      if (m.senderId === player.id && m.id > 0 && m.id <= peerLastReadId) {
+        return m.id;
       }
     }
     return 0;
-  }, [e2eeMessages, player.id]);
+  }, [e2eeMessages, player.id, peerLastReadId]);
 
   const e2eeMsgById = useMemo(() => {
     const map = new Map<number, DecryptedChatMessage>();
@@ -901,9 +1248,6 @@ export const E2EECommsView: React.FC<E2EECommsViewProps> = ({
     }
     return map;
   }, [e2eeMessages]);
-
-  const dmTotalBadge = badgeSummary.dmStandardUnread + badgeSummary.dmE2eeUnread;
-  const partyTotalBadge = badgeSummary.partyUnread + badgeSummary.pendingChannelInvites;
 
   const renderVaultCard = (inModal: boolean) => (
     <TacticalFrame
@@ -1017,44 +1361,34 @@ export const E2EECommsView: React.FC<E2EECommsViewProps> = ({
     </TacticalFrame>
   );
 
+  const liveDmPresence =
+    activeTarget?.kind === 'dm'
+      ? presenceMap[activeTarget.peerId]?.effectiveState ?? activePeerInfo?.presenceStatus
+      : undefined;
+
   return (
     <div className="relative h-full w-full flex flex-col overflow-hidden bg-[#05070d]">
       {!drawerMode && <MenuSpaceBackdrop accentTint="cyan" />}
 
-      {/* Top Workbench Header */}
-      <SecondaryWorkbenchBar
-        accent="cyan"
-        left={
-          <>
-            {!drawerMode && (
+      {/* Standalone Full-Page Header Bar (hidden inside FleetCommsModal) */}
+      {!drawerMode && (
+        <SecondaryWorkbenchBar
+          accent="cyan"
+          left={
+            <>
               <ChamferButton type="button" variant="ghost" size="xs" onClick={onExit}>
                 <ArrowLeft className="size-3.5" />
                 <span>{exitLabel}</span>
               </ChamferButton>
-            )}
-            <div className="flex items-center gap-2 min-w-0">
-              <MessageSquare className="size-3.5 text-[var(--spa-cyan)] shrink-0" />
-              <span className="font-display text-xs sm:text-sm font-bold uppercase tracking-[0.12em] text-[var(--spa-text-primary)] truncate">
-                Fleet Comms
-              </span>
-              {vaultStatus === 'ready' && serverActiveKey && (
-                <Badge
-                  variant="outline"
-                  className="hidden sm:inline-flex h-5 rounded-none font-mono text-[9px] border-emerald-500/45 text-emerald-300 gap-1"
-                >
-                  <Lock className="size-2.5" />
-                  E2EE v{serverActiveKey.keyVersion}
-                </Badge>
-              )}
-            </div>
-          </>
-        }
-        right={
-          <>
-            <CommsPresencePopover
-              hasLocalE2EE={vaultStatus === 'ready'}
-              onOpenE2EESetup={() => setVaultModalOpen(true)}
-            />
+              <div className="flex items-center gap-2 min-w-0">
+                <MessageSquare className="size-3.5 text-[var(--spa-cyan)] shrink-0" />
+                <span className="font-display text-xs sm:text-sm font-bold uppercase tracking-[0.12em] text-[var(--spa-text-primary)] truncate">
+                  Fleet Comms
+                </span>
+              </div>
+            </>
+          }
+          right={
             <Badge
               variant="outline"
               className={cn(
@@ -1065,484 +1399,508 @@ export const E2EECommsView: React.FC<E2EECommsViewProps> = ({
               )}
             >
               {wsConnected ? <Wifi className="size-3" /> : <WifiOff className="size-3" />}
-              <span className="hidden sm:inline">{wsConnected ? 'Live' : 'Sync'}</span>
+              <span>{wsConnected ? 'Live' : 'Sync'}</span>
             </Badge>
-          </>
-        }
-      />
+          }
+        />
+      )}
 
-      {/* Primary Social Navigation Tabs */}
-      <div className="relative z-10 shrink-0 px-3 py-1.5 border-b border-[var(--spa-border-dim)] bg-[rgba(6,10,18,0.92)] flex items-center gap-1.5 overflow-x-auto">
-        {(
-          [
-            ['messages', 'Messages', MessageSquare, dmTotalBadge],
-            ['friends', 'Friends', UserPlus, badgeSummary.pendingFriendRequests],
-            ['party', 'Party', Users, partyTotalBadge],
-            ['groups', 'Groups', Hash, badgeSummary.groupUnread],
-          ] as const
-        ).map(([key, label, Icon, badge]) => {
-          const active = activeTab === key;
-          return (
-            <button
-              key={key}
-              type="button"
-              onClick={() => setActiveTab(key)}
-              className={cn(
-                'inline-flex items-center gap-1.5 px-3 py-1.5 spa-chamfer-sm border text-[11px] font-display uppercase tracking-wider cursor-pointer spa-snap shrink-0',
-                active
-                  ? 'bg-[rgba(0,229,255,0.16)] border-[var(--spa-cyan)] text-cyan-200'
-                  : 'bg-slate-950/70 border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-600'
-              )}
-            >
-              <Icon className="size-3.5" />
-              <span>{label}</span>
-              {badge > 0 && (
-                <span className="px-1.5 py-0 rounded-full bg-[var(--spa-cyan)] text-slate-950 font-mono text-[9px] font-bold">
-                  {badge > 99 ? '99+' : badge}
-                </span>
-              )}
-            </button>
-          );
-        })}
-      </div>
+      {/* 3-Pane Tactical Workspace */}
+      <div className="relative z-10 flex-1 min-h-0 flex overflow-hidden">
+        {/* PANE 1: Left Inbox & Directory Rail (310px) */}
+        <CommsInboxRail
+          friendsOverview={friendsOverview}
+          pendingInvites={pendingInvites}
+          activeParty={activeParty}
+          standardDMs={standardDMs}
+          e2eeInbox={e2eeInbox}
+          e2eePreviews={e2eePreviews}
+          groups={groups}
+          vaultReady={vaultStatus === 'ready'}
+          onOpenE2EESetup={() => setVaultModalOpen(true)}
+          onSelectPeerDM={(peer) => void handleSelectPeerDM(peer)}
+          onSelectChannel={handleSelectChannel}
+          onRefreshSocial={() => {
+            void loadSocialState();
+            void loadInbox();
+          }}
+          onPartyCreated={(party) => {
+            setActiveParty(party);
+            setActiveTarget({ kind: 'party', channelId: party.id });
+            void loadSocialState();
+          }}
+          onGroupCreated={(group) => {
+            setGroups((prev) => [group, ...prev.filter((g) => g.id !== group.id)]);
+            setActiveTarget({ kind: 'group', channelId: group.id });
+            void loadInbox();
+          }}
+        />
 
-      {/* Main Workspace */}
-      <div className="relative z-10 flex-1 min-h-0 flex flex-col overflow-hidden">
-        {activeTab === 'friends' ? (
-          <CommsFriendsPanel
-            activePartyId={activePartyId}
-            onStartStandardDM={(peer) => void openStandardDMThread(peer)}
-            onStartE2EEDM={(peer) => void openE2EEThread(peer)}
-          />
-        ) : activeTab === 'party' ? (
-          <CommsPartyPanel
-            playerId={player.id}
-            onPartyChanged={(p) => setActivePartyId(p?.id ?? null)}
-            onJoinArenaRoom={onJoinArenaRoom}
-          />
-        ) : activeTab === 'groups' ? (
-          <CommsGroupsPanel playerId={player.id} onJoinArenaRoom={onJoinArenaRoom} />
-        ) : (
-          /* MESSAGES TAB: Dual-Mode DMs (Standard TLS Default + Opt-In E2EE Secret) */
-          <div className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-12 overflow-hidden">
-            {/* LEFT PANE: Unified DM Inbox & Commander Search */}
-            <aside className="md:col-span-4 lg:col-span-3 border-r border-[var(--spa-border-dim)] bg-[rgba(5,9,17,0.85)] flex flex-col min-h-0">
-              <div className="p-2.5 border-b border-[var(--spa-border-dim)] flex items-center gap-1.5">
-                <div className="relative flex-1">
-                  <Search className="size-3.5 text-[var(--spa-text-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <Input
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Message commander..."
-                    className="h-8 pl-8 pr-7 text-xs font-mono bg-slate-950/90 border-[var(--spa-border-dim)]"
-                  />
-                  {searchQuery && (
-                    <button
-                      type="button"
-                      onClick={() => setSearchQuery('')}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white cursor-pointer"
-                    >
-                      <X className="size-3.5" />
-                    </button>
-                  )}
-                </div>
-                <Button
-                  type="button"
-                  size="icon"
-                  variant="outline"
-                  className="size-8 border-slate-800 bg-slate-950/80"
-                  onClick={() => void loadInbox()}
-                  title="Refresh Inbox"
-                >
-                  <RefreshCw className="size-3.5" />
-                </Button>
+        {/* PANE 2: Center Thread Pane (flex-1) */}
+        <section className="flex-1 min-w-0 flex flex-col bg-[rgba(4,7,14,0.82)] overflow-hidden">
+          {!activeTarget ? (
+            <div className="flex-1 flex flex-col items-center justify-center p-6 text-center gap-3 text-slate-400">
+              <div className="size-12 rounded-full border border-cyan-500/35 bg-cyan-950/25 flex items-center justify-center text-[var(--spa-cyan)]">
+                <MessageSquare className="size-5" />
               </div>
-
-              <ScrollArea className="flex-1 min-h-0">
-                {searchQuery.trim() ? (
-                  <div className="p-2 flex flex-col gap-1">
-                    <div className="px-2 py-1 text-[10px] font-mono uppercase tracking-wider text-cyan-300">
-                      {searchingUsers ? 'Searching Commanders...' : 'Start Direct Message'}
-                    </div>
-                    {searchResults.map((u) => (
-                      <div
-                        key={u.playerId}
-                        className="p-2 rounded border border-slate-800/80 hover:border-cyan-500/40 bg-slate-950/70 flex items-center justify-between gap-1.5"
-                      >
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSearchQuery('');
-                            void openStandardDMThread({
-                              playerId: u.playerId,
-                              username: u.username,
-                              rankTitle: u.rankTitle,
-                            });
-                          }}
-                          className="flex-1 min-w-0 text-left flex items-center gap-2 cursor-pointer"
-                        >
-                          <PresenceDot
-                            state={presenceMap[u.playerId]?.effectiveState ?? u.presenceStatus}
-                          />
-                          <div className="min-w-0">
-                            <div className="text-xs font-semibold text-slate-100 truncate">
-                              {u.username}
-                            </div>
-                            <div className="text-[10px] font-mono text-slate-400 truncate">
-                              {u.rankTitle || 'Standard TLS DM'}
-                            </div>
-                          </div>
-                        </button>
-                        {u.hasE2eeKey && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setSearchQuery('');
-                              void openE2EEThread({
-                                playerId: u.playerId,
-                                username: u.username,
-                                rankTitle: u.rankTitle,
-                              });
-                            }}
-                            className="p-1.5 rounded border border-emerald-500/40 bg-emerald-950/40 text-emerald-300 hover:bg-emerald-900/50 cursor-pointer shrink-0"
-                            title="Start Opt-In E2EE Secret Chat"
-                          >
-                            <Lock className="size-3" />
-                          </button>
-                        )}
-                      </div>
-                    ))}
-                    {!searchingUsers && searchResults.length === 0 && (
-                      <div className="py-6 text-center text-xs font-mono text-slate-500">
-                        No commanders found matching &quot;{searchQuery}&quot;.
-                      </div>
+              <div className="font-display text-sm uppercase tracking-[0.14em] text-slate-200">
+                Fleet Comms Ready
+              </div>
+              <p className="text-xs font-mono max-w-sm text-slate-500 leading-relaxed">
+                Select a conversation on the left, click an active friend, or press{' '}
+                <span className="text-cyan-300">Ctrl+K</span> to message any commander over
+                Standard TLS or opt-in E2EE.
+              </p>
+            </div>
+          ) : (
+            <>
+              {/* Unified 56px Thread Header */}
+              <header className="shrink-0 h-14 px-3.5 border-b border-[var(--spa-border-dim)] bg-[rgba(7,12,22,0.94)] flex items-center justify-between gap-2">
+                {/* Left Identity */}
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="relative size-9 rounded-full bg-slate-900 border border-slate-700/90 flex items-center justify-center font-display text-xs font-bold text-cyan-100 shrink-0">
+                    {activeTarget.kind === 'party' ? (
+                      <Users className="size-4 text-amber-300" />
+                    ) : activeTarget.kind === 'group' ? (
+                      <Hash className="size-4 text-cyan-300" />
+                    ) : (
+                      <span>{(activeHeaderTitle || '?').slice(0, 1).toUpperCase()}</span>
+                    )}
+                    {activeTarget.kind === 'dm' && (
+                      <PresenceDot
+                        state={liveDmPresence}
+                        size="sm"
+                        className="absolute -bottom-0.5 -right-0.5 ring-2 ring-[#070c16]"
+                      />
                     )}
                   </div>
-                ) : (
-                  <div className="p-2 flex flex-col gap-1">
-                    {unifiedInbox.map((item) => {
-                      const active =
-                        activeDM?.mode === item.mode && activeDM?.peerId === item.peerId;
-                      return (
-                        <button
-                          key={item.key}
-                          type="button"
-                          onClick={() => {
-                            if (item.mode === 'standard' && item.channel) {
-                              setActiveDM({
-                                mode: 'standard',
-                                channel: item.channel,
-                                peerId: item.peerId,
-                                peerUsername: item.peerUsername,
-                                peerRankTitle: item.peerRankTitle,
-                              });
-                            } else {
-                              void openE2EEThread({
-                                playerId: item.peerId,
-                                username: item.peerUsername,
-                                rankTitle: item.peerRankTitle,
-                              });
-                            }
-                          }}
-                          className={cn(
-                            'w-full text-left p-2.5 spa-chamfer-sm border flex flex-col gap-1 cursor-pointer spa-snap',
-                            active
-                              ? item.mode === 'e2ee'
-                                ? 'bg-[rgba(16,185,129,0.14)] border-[var(--spa-emerald)]'
-                                : 'bg-[rgba(0,229,255,0.14)] border-[var(--spa-cyan)]'
-                              : 'bg-[rgba(8,12,22,0.65)] border-transparent hover:border-[var(--spa-border-dim)]'
-                          )}
-                        >
-                          <div className="flex items-center justify-between gap-1.5">
-                            <span className="flex items-center gap-1.5 min-w-0">
-                              <PresenceDot state={item.peerPresence} />
-                              <span className="text-xs font-bold text-slate-100 truncate">
-                                {item.peerUsername}
-                              </span>
-                            </span>
-                            <div className="flex items-center gap-1 shrink-0">
-                              {item.mode === 'e2ee' && (
-                                <Lock className="size-2.5 text-emerald-400" />
-                              )}
-                              {item.unreadCount > 0 && (
-                                <span className="px-1.5 py-0 rounded-full bg-[var(--spa-cyan)] text-slate-950 font-mono text-[9px] font-bold">
-                                  {item.unreadCount}
-                                </span>
-                              )}
-                              {item.lastMessageAt && (
-                                <span className="text-[9px] font-mono text-slate-500">
-                                  {new Date(item.lastMessageAt).toLocaleTimeString([], {
-                                    hour: '2-digit',
-                                    minute: '2-digit',
-                                  })}
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                          <div className="text-[11px] font-mono text-slate-400 truncate">
-                            {item.preview}
-                          </div>
-                        </button>
-                      );
-                    })}
-                    {unifiedInbox.length === 0 && (
-                      <div className="py-10 px-3 text-center flex flex-col items-center gap-2 text-slate-500">
-                        <MessageSquare className="size-6 opacity-60" />
-                        <div className="text-xs font-mono">
-                          No conversations yet. Search for any commander above to send a Standard TLS DM or opt into E2EE.
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </ScrollArea>
-            </aside>
 
-            {/* RIGHT PANE: Active Standard (TLS) DM or Opt-In E2EE Secret DM */}
-            <section className="md:col-span-8 lg:col-span-9 flex flex-col min-h-0 bg-[rgba(4,7,14,0.72)]">
-              {!activeDM ? (
-                <div className="flex-1 flex flex-col items-center justify-center p-6 text-center gap-3 text-slate-400">
-                  <MessageSquare className="size-10 text-[var(--spa-cyan)]/60" />
-                  <div className="font-display text-sm uppercase tracking-wider text-slate-200">
-                    Direct Messaging Ready
-                  </div>
-                  <p className="text-xs font-mono max-w-md text-slate-500">
-                    Send regular TLS-encrypted DMs immediately to any commander, or opt into{' '}
-                    <span className="text-emerald-300">End-to-End Encrypted Secret DMs</span>{' '}
-                    whenever you want zero-knowledge encryption.
-                  </p>
-                </div>
-              ) : activeDM.mode === 'standard' ? (
-                <CommsChannelThread
-                  playerId={player.id}
-                  channel={activeDM.channel}
-                  onChannelMutated={() => void loadInbox()}
-                  onSwitchToE2EE={(peer) => void openE2EEThread(peer)}
-                  onJoinArenaRoom={onJoinArenaRoom}
-                />
-              ) : vaultStatus !== 'ready' ? (
-                /* Opt-In E2EE Vault Gate (only shown when user explicitly switches to E2EE mode) */
-                <div className="flex-1 flex flex-col items-center justify-center p-4 gap-3 overflow-y-auto">
-                  {renderVaultCard(false)}
-                  <ChamferButton
-                    type="button"
-                    variant="ghost"
-                    size="xs"
-                    onClick={() =>
-                      void openStandardDMThread({
-                        playerId: activeDM.peerId,
-                        username: activeDM.peerUsername,
-                        rankTitle: activeDM.peerRankTitle,
-                      })
-                    }
-                  >
-                    <Shield className="size-3 text-cyan-400" />
-                    <span>Use Standard TLS DM with {activeDM.peerUsername} instead</span>
-                  </ChamferButton>
-                </div>
-              ) : (
-                /* Active Opt-In E2EE Secret DM Thread */
-                <>
-                  <div className="shrink-0 px-4 py-2.5 border-b border-emerald-500/30 bg-[rgba(7,14,22,0.92)] flex flex-wrap items-center justify-between gap-2">
-                    <div className="min-w-0 flex items-center gap-2.5">
-                      <PresenceDot state={presenceMap[activeDM.peerId]?.effectiveState} size="md" />
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="font-display text-sm font-bold uppercase tracking-wider text-slate-100 truncate">
-                            {activeDM.peerUsername}
-                          </span>
-                          <Badge variant="outline" className="text-[9px] font-mono border-emerald-500/50 text-emerald-300">
-                            <Lock className="size-2.5 mr-0.5" />
-                            E2EE Secret
-                          </Badge>
-                        </div>
-                        <div className="text-[10px] font-mono text-slate-400 flex items-center gap-1.5 mt-0.5">
-                          {peerActiveKey ? (
-                            <>
-                              <ShieldCheck className="size-3 text-emerald-400" />
-                              <span className="text-emerald-300">
-                                ECDH P-256 · AES-256-GCM · Peer Key v{peerActiveKey.keyVersion}
-                              </span>
-                            </>
-                          ) : (
-                            <>
-                              <ShieldAlert className="size-3 text-amber-400" />
-                              <span className="text-amber-300">
-                                {activeDM.peerUsername} has not opted into E2EE yet — switch to Standard TLS DM to message them now
-                              </span>
-                            </>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-
+                  <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
-                      <ChamferButton
-                        type="button"
-                        variant="ghost"
-                        size="xs"
-                        onClick={() =>
-                          void openStandardDMThread({
-                            playerId: activeDM.peerId,
-                            username: activeDM.peerUsername,
-                            rankTitle: activeDM.peerRankTitle,
-                          })
-                        }
-                      >
-                        <Shield className="size-3 text-cyan-400" />
-                        <span>Standard TLS</span>
-                      </ChamferButton>
-                      {peerActiveKey && serverActiveKey && (
-                        <ChamferButton
-                          type="button"
-                          variant="telemetry"
-                          size="xs"
-                          onClick={() => void handleOpenSafetyNumber()}
+                      <span className="font-display text-sm font-bold uppercase tracking-wider text-slate-100 truncate">
+                        {activeHeaderTitle}
+                      </span>
+                      {activeTarget.kind === 'dm' && activeTarget.mode === 'e2ee' && (
+                        <Badge
+                          variant="outline"
+                          className="h-4 px-1.5 rounded-none font-mono text-[9px] border-emerald-500/50 text-emerald-300 gap-0.5 shrink-0"
                         >
-                          <ShieldCheck className="size-3" />
-                          <span>Safety #</span>
-                        </ChamferButton>
+                          <Lock className="size-2.5" />
+                          E2EE
+                        </Badge>
                       )}
+                    </div>
+                    <div className="font-mono text-[10px] text-slate-400 truncate">
+                      {activeHeaderSubtitle}
                     </div>
                   </div>
+                </div>
 
-                  <ScrollArea className="flex-1 min-h-0 px-4 py-3">
-                    <div className="flex flex-col gap-2.5 max-w-4xl mx-auto">
-                      {hasMoreE2EE && (
-                        <div className="flex justify-center pb-2">
-                          <Button
-                            type="button"
-                            size="xs"
-                            variant="outline"
-                            disabled={loadingOlderE2EE}
-                            onClick={() => void handleLoadOlderE2EE()}
-                            className="font-mono text-[10px] border-slate-700 text-slate-300 cursor-pointer"
-                          >
-                            {loadingOlderE2EE ? 'Loading Older...' : 'Load Older Messages'}
-                          </Button>
-                        </div>
-                      )}
-
-                      {loadingE2EE && (
-                        <div className="py-8 text-center font-mono text-xs text-slate-400">
-                          Decrypting message history...
-                        </div>
-                      )}
-
-                      {e2eeMessages.map((m) => {
-                        const mine = m.senderId === player.id;
-                        const replied = m.replyToId ? e2eeMsgById.get(m.replyToId) : undefined;
-                        return (
-                          <CommsMessageBubble
-                            key={m.id || m.clientMsgId}
-                            id={m.id}
-                            mine={mine}
-                            isEncrypted
-                            body={m.plaintext}
-                            createdAt={m.createdAt}
-                            editedAt={m.editedAt}
-                            deletedAt={m.deletedAt}
-                            decryptionError={m.decryptionError}
-                            pending={m.pending}
-                            replyPreview={replied?.deletedAt ? '(deleted message)' : replied?.plaintext}
-                            replySenderName={
-                              replied
-                                ? replied.senderId === player.id
-                                  ? 'You'
-                                  : activeDM.peerUsername
-                                : undefined
-                            }
-                            reactions={m.reactions}
-                            showReadReceipt={mine && m.id === myLastSentE2EEId}
-                            isReadByPeer={peerLastReadId >= m.id}
-                            onReply={() => setE2eeReplyTo(m)}
-                            onReact={(emoji) => {
-                              void toggleMessageReaction('e2ee_dm', m.id, emoji).catch((e) =>
-                                setThreadError(e instanceof Error ? e.message : 'Reaction failed')
-                              );
-                            }}
-                            onEdit={async (newText) => {
-                              await handleEditE2EEMessage(m, newText);
-                            }}
-                            onDelete={async () => {
-                              await deleteE2EEMessage(activeDM.peerId, m.id);
-                            }}
-                          />
-                        );
-                      })}
-
-                      {peerTyping && (
-                        <div className="text-[11px] font-mono text-emerald-300 animate-pulse">
-                          {activeDM.peerUsername} is typing...
-                        </div>
-                      )}
-                      <div ref={bottomRef} />
-                    </div>
-                  </ScrollArea>
-
-                  {threadError && (
-                    <div className="mx-4 mb-2 px-3 py-1.5 rounded border border-rose-500/45 bg-rose-950/40 font-mono text-xs text-rose-200 flex items-center justify-between">
-                      <span>{threadError}</span>
-                      <button type="button" onClick={() => setThreadError(null)} className="cursor-pointer">
-                        <X className="size-3" />
-                      </button>
-                    </div>
-                  )}
-
-                  {e2eeReplyTo && (
-                    <div className="mx-3 mt-1 px-2.5 py-1.5 bg-slate-900/90 border-l-2 border-emerald-400 flex items-center justify-between gap-2 text-[11px] font-mono text-slate-300">
-                      <div className="min-w-0 truncate">
-                        <span className="text-emerald-300 mr-1">
-                          Replying to {e2eeReplyTo.senderId === player.id ? 'yourself' : activeDM.peerUsername}:
-                        </span>
-                        <span className="text-slate-400">{e2eeReplyTo.plaintext}</span>
-                      </div>
+                {/* Right Thread Controls */}
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {/* DM Mode Switch (DMs only) */}
+                  {activeTarget.kind === 'dm' && (
+                    <div className="inline-flex items-center p-0.5 bg-slate-950 border border-slate-800 spa-chamfer-sm">
                       <button
                         type="button"
-                        onClick={() => setE2eeReplyTo(null)}
-                        className="text-slate-400 hover:text-white cursor-pointer shrink-0"
+                        onClick={() => void handleSwitchDmMode('standard')}
+                        className={cn(
+                          'px-2 py-1 font-mono text-[10px] uppercase cursor-pointer spa-snap',
+                          activeTarget.mode === 'standard'
+                            ? 'bg-[rgba(0,229,255,0.18)] text-cyan-200 font-bold'
+                            : 'text-slate-400 hover:text-slate-200'
+                        )}
                       >
-                        <X className="size-3.5" />
+                        Standard
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleSwitchDmMode('e2ee')}
+                        className={cn(
+                          'inline-flex items-center gap-1 px-2 py-1 font-mono text-[10px] uppercase cursor-pointer spa-snap',
+                          activeTarget.mode === 'e2ee'
+                            ? 'bg-[rgba(16,185,129,0.2)] text-emerald-200 font-bold'
+                            : 'text-slate-400 hover:text-slate-200'
+                        )}
+                      >
+                        <Lock className="size-2.5" />
+                        <span>E2EE</span>
                       </button>
                     </div>
                   )}
 
-                  <form
-                    onSubmit={(e) => void handleSendE2EE(e)}
-                    className="shrink-0 p-3 border-t border-emerald-500/25 bg-[rgba(7,12,22,0.92)] flex items-center gap-2"
-                  >
-                    <Input
-                      value={draftText}
-                      disabled={!peerActiveKey || sendingE2EE}
-                      onChange={(e) => {
-                        setDraftText(e.target.value);
-                        sendWsFrame({
-                          type: 'typing',
-                          receiverId: activeDM.peerId,
-                          isTyping: e.target.value.trim().length > 0,
-                        });
-                      }}
-                      placeholder={
-                        peerActiveKey
-                          ? `Send E2EE secret message to ${activeDM.peerUsername}...`
-                          : `${activeDM.peerUsername} hasn't opted into E2EE — click "Standard TLS" above to chat now.`
-                      }
-                      className="h-9 text-xs font-mono bg-slate-950 border-slate-700"
-                    />
-                    <ChamferButton
-                      type="submit"
-                      variant="primary"
-                      size="sm"
-                      disabled={!peerActiveKey || !draftText.trim() || sendingE2EE}
+                  {/* Invite to Lobby Popover */}
+                  <Popover open={headerInviteOpen} onOpenChange={setHeaderInviteOpen}>
+                    <PopoverTrigger
+                      onClick={openHeaderLobbyPicker}
+                      title="Invite to Arena Lobby"
+                      className="inline-flex items-center justify-center size-8 spa-chamfer-sm border border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] hover:border-amber-400/70 text-amber-300 spa-snap cursor-pointer"
                     >
-                      <Send className="size-3.5" />
-                      <span>Send</span>
+                      <Rocket className="size-3.5" />
+                    </PopoverTrigger>
+                    <PopoverContent
+                      align="end"
+                      className="w-72 p-3 gap-2.5 border border-amber-500/40"
+                    >
+                      <div className="font-display text-xs font-bold uppercase tracking-wider text-amber-300">
+                        Invite to Arena Lobby
+                      </div>
+                      {loadingHeaderRooms ? (
+                        <div className="text-[11px] font-mono text-slate-400 py-2">
+                          Scanning open lobbies...
+                        </div>
+                      ) : headerRooms.length > 0 ? (
+                        <div className="flex flex-col gap-1.5 max-h-40 overflow-y-auto">
+                          {headerRooms.map((rm) => (
+                            <button
+                              key={rm.roomId}
+                              type="button"
+                              onClick={() =>
+                                void sendHeaderLobbyInvite(
+                                  rm.roomId,
+                                  rm.matchMode?.toUpperCase() || 'PVP',
+                                  rm.hostUsername ? `Host: ${rm.hostUsername}` : undefined
+                                )
+                              }
+                              className="text-left px-2 py-1.5 spa-chamfer-sm border border-slate-800 hover:border-amber-400/60 bg-slate-950/80 cursor-pointer"
+                            >
+                              <div className="text-xs font-mono font-bold text-amber-200">
+                                Room {rm.roomId} ({rm.humanCount}/
+                                {rm.humanCount + rm.aiCount + rm.openSlots})
+                              </div>
+                              <div className="text-[10px] font-mono text-slate-400 truncate">
+                                {rm.matchMode?.toUpperCase() || 'PVP'} ·{' '}
+                                {rm.hostUsername || 'Open Lobby'}
+                              </div>
+                            </button>
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="text-[11px] font-mono text-slate-500">
+                          No active public rooms found. Enter a Room ID below:
+                        </div>
+                      )}
+
+                      <div className="flex items-center gap-1.5 pt-1 border-t border-slate-800">
+                        <Input
+                          value={headerManualRoomId}
+                          onChange={(e) => setHeaderManualRoomId(e.target.value)}
+                          placeholder="Room ID..."
+                          className="h-7 text-xs font-mono bg-slate-950 border-slate-700"
+                        />
+                        <ChamferButton
+                          type="button"
+                          variant="primary"
+                          size="xs"
+                          disabled={!headerManualRoomId.trim() || sendingHeaderInvite}
+                          onClick={() => {
+                            const rid = headerManualRoomId.trim();
+                            setHeaderManualRoomId('');
+                            void sendHeaderLobbyInvite(rid);
+                          }}
+                        >
+                          Send
+                        </ChamferButton>
+                      </div>
+                    </PopoverContent>
+                  </Popover>
+
+                  {/* Pop Out to Lobby Dock */}
+                  {drawerMode && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const dockTarget: CommsThreadTarget =
+                          activeTarget.kind === 'dm' && resolvedChannel
+                            ? { ...activeTarget, channelId: resolvedChannel.id }
+                            : activeTarget;
+                        popOutToDock(dockTarget, activeHeaderTitle);
+                      }}
+                      title="Pop Out to Lobby Dock"
+                      aria-label="Pop Out to Lobby Dock"
+                      className="inline-flex items-center justify-center size-8 spa-chamfer-sm border border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] hover:border-[var(--spa-border-cyan)] text-slate-300 hover:text-cyan-200 spa-snap cursor-pointer"
+                    >
+                      <PictureInPicture2 className="size-3.5" />
+                    </button>
+                  )}
+
+                  {/* Toggle Context Inspector */}
+                  <button
+                    type="button"
+                    onClick={toggleInspector}
+                    title={inspectorOpen ? 'Hide Inspector' : 'Show Inspector'}
+                    aria-pressed={inspectorOpen}
+                    className={cn(
+                      'inline-flex items-center justify-center size-8 spa-chamfer-sm border spa-snap cursor-pointer',
+                      inspectorOpen
+                        ? 'bg-[rgba(0,229,255,0.16)] border-[var(--spa-cyan)] text-cyan-200'
+                        : 'bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] text-slate-300 hover:border-[var(--spa-border-cyan)] hover:text-cyan-200'
+                    )}
+                  >
+                    <Info className="size-3.5" />
+                  </button>
+                </div>
+              </header>
+
+              {/* Thread Body */}
+              {activeTarget.kind === 'dm' && activeTarget.mode === 'e2ee' ? (
+                vaultStatus !== 'ready' ? (
+                  /* Inline Centered E2EE PIN Unlock / Setup Card */
+                  <div className="flex-1 flex flex-col items-center justify-center p-4 gap-3 overflow-y-auto">
+                    {renderVaultCard(false)}
+                    <ChamferButton
+                      type="button"
+                      variant="ghost"
+                      size="xs"
+                      onClick={() => void handleSwitchDmMode('standard')}
+                    >
+                      <Shield className="size-3 text-cyan-400" />
+                      <span>Use Standard TLS DM with {activeHeaderTitle} instead</span>
                     </ChamferButton>
-                  </form>
-                </>
+                  </div>
+                ) : (
+                  /* Unlocked E2EE Thread */
+                  <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+                    {!peerActiveKey && !loadingE2EE && (
+                      <div className="shrink-0 px-3.5 py-2 border-b border-amber-500/35 bg-amber-950/25 flex items-center justify-between gap-2 text-[11px] font-mono text-amber-200">
+                        <span className="flex items-center gap-1.5 truncate">
+                          <ShieldAlert className="size-3.5 shrink-0 text-amber-400" />
+                          <span className="truncate">
+                            {activeHeaderTitle} has not opted into E2EE yet — switch to Standard TLS to chat now.
+                          </span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => void handleSwitchDmMode('standard')}
+                          className="shrink-0 px-2 py-0.5 rounded border border-cyan-500/50 bg-cyan-950/40 text-cyan-200 hover:bg-cyan-900/50 text-[10px] cursor-pointer"
+                        >
+                          Switch to Standard
+                        </button>
+                      </div>
+                    )}
+
+                    <ScrollArea className="flex-1 min-h-0 px-4 py-3">
+                      <div className="flex flex-col max-w-4xl mx-auto">
+                        {hasMoreE2EE && (
+                          <div className="flex justify-center pb-2">
+                            <Button
+                              type="button"
+                              size="xs"
+                              variant="outline"
+                              disabled={loadingOlderE2EE}
+                              onClick={() => void handleLoadOlderE2EE()}
+                              className="font-mono text-[10px] border-slate-700 text-slate-300 cursor-pointer"
+                            >
+                              {loadingOlderE2EE ? 'Loading Older...' : 'Load Older Messages'}
+                            </Button>
+                          </div>
+                        )}
+
+                        {loadingE2EE && (
+                          <div className="py-8 text-center font-mono text-xs text-slate-400">
+                            Decrypting message history...
+                          </div>
+                        )}
+
+                        {!loadingE2EE && e2eeMessages.length === 0 && (
+                          <div className="py-8 text-center font-mono text-xs text-slate-500">
+                            End-to-end encrypted channel ready. Messages are encrypted client-side.
+                          </div>
+                        )}
+
+                        {e2eeMessages.map((m, idx) => {
+                          const mine = m.senderId === player.id;
+                          const replied = m.replyToId ? e2eeMsgById.get(m.replyToId) : undefined;
+                          const { clusterPosition, showTimeDivider, isClusterStart } =
+                            computeMessageLayout(e2eeMessages, idx);
+                          const peerReadAnchor =
+                            mine && m.id > 0 && m.id === lastReadOwnE2EEId
+                              ? [{ playerId: activeTarget.peerId, username: activeHeaderTitle }]
+                              : undefined;
+
+                          return (
+                            <React.Fragment key={m.id || m.clientMsgId}>
+                              {showTimeDivider && (
+                                <div className="self-center my-3 px-2.5 py-0.5 rounded-full bg-slate-900/70 border border-slate-800/80 font-mono text-[9px] uppercase tracking-wider text-slate-500 select-none">
+                                  {formatMessageDividerLabel(m.createdAt)}
+                                </div>
+                              )}
+                              <div
+                                className={
+                                  idx === 0 || showTimeDivider
+                                    ? 'flex flex-col'
+                                    : isClusterStart
+                                      ? 'mt-3 flex flex-col'
+                                      : 'mt-0.5 flex flex-col'
+                                }
+                              >
+                                <CommsMessageBubble
+                                  id={m.id}
+                                  mine={mine}
+                                  senderName={mine ? player.username : activeHeaderTitle}
+                                  clusterPosition={clusterPosition}
+                                  isEncrypted
+                                  body={m.plaintext}
+                                  createdAt={m.createdAt}
+                                  editedAt={m.editedAt}
+                                  deletedAt={m.deletedAt}
+                                  decryptionError={m.decryptionError}
+                                  pending={m.pending}
+                                  deliveryStatus={m.deliveryStatus}
+                                  replyPreview={
+                                    replied?.deletedAt ? '(deleted message)' : replied?.plaintext
+                                  }
+                                  replySenderName={
+                                    replied
+                                      ? replied.senderId === player.id
+                                        ? 'You'
+                                        : activeHeaderTitle
+                                      : undefined
+                                  }
+                                  reactions={m.reactions}
+                                  readByPeers={peerReadAnchor}
+                                  onReply={() => setE2eeReplyTo(m)}
+                                  onReact={(emoji) => {
+                                    void toggleMessageReaction('e2ee_dm', m.id, emoji).catch((e) =>
+                                      setThreadError(
+                                        e instanceof Error ? e.message : 'Reaction failed'
+                                      )
+                                    );
+                                  }}
+                                  onEdit={async (newText) => {
+                                    await handleEditE2EEMessage(m, newText);
+                                  }}
+                                  onDelete={async () => {
+                                    await deleteE2EEMessage(activeTarget.peerId, m.id);
+                                  }}
+                                  onRetry={
+                                    m.deliveryStatus === 'failed'
+                                      ? () =>
+                                          void sendE2EEPlaintext(
+                                            m.plaintext,
+                                            m.replyToId ?? null,
+                                            m.clientMsgId
+                                          )
+                                      : undefined
+                                  }
+                                />
+                              </div>
+                            </React.Fragment>
+                          );
+                        })}
+
+                        <CommsTypingBubble
+                          names={peerTyping ? [activeHeaderTitle] : []}
+                          encrypted
+                        />
+                        <div ref={bottomRef} />
+                      </div>
+                    </ScrollArea>
+
+                    {threadError && (
+                      <div className="mx-4 mb-2 px-3 py-1.5 rounded border border-rose-500/45 bg-rose-950/40 font-mono text-xs text-rose-200 flex items-center justify-between">
+                        <span>{threadError}</span>
+                        <button
+                          type="button"
+                          onClick={() => setThreadError(null)}
+                          className="cursor-pointer"
+                        >
+                          <X className="size-3" />
+                        </button>
+                      </div>
+                    )}
+
+                    {e2eeReplyTo && (
+                      <div className="mx-3 mt-1 px-2.5 py-1.5 bg-slate-900/90 border-l-2 border-emerald-400 flex items-center justify-between gap-2 text-[11px] font-mono text-slate-300">
+                        <div className="min-w-0 truncate">
+                          <span className="text-emerald-300 mr-1">
+                            Replying to{' '}
+                            {e2eeReplyTo.senderId === player.id ? 'yourself' : activeHeaderTitle}:
+                          </span>
+                          <span className="text-slate-400">{e2eeReplyTo.plaintext}</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setE2eeReplyTo(null)}
+                          className="text-slate-400 hover:text-white cursor-pointer shrink-0"
+                        >
+                          <X className="size-3.5" />
+                        </button>
+                      </div>
+                    )}
+
+                    <form
+                      onSubmit={(e) => void handleSendE2EE(e)}
+                      className="shrink-0 p-3 border-t border-emerald-500/25 bg-[rgba(7,12,22,0.92)] flex items-center gap-2"
+                    >
+                      <Input
+                        value={draftText}
+                        disabled={!peerActiveKey || sendingE2EE}
+                        onChange={(e) => {
+                          setDraftText(e.target.value);
+                          sendWsFrame({
+                            type: 'typing',
+                            receiverId: activeTarget.peerId,
+                            isTyping: e.target.value.trim().length > 0,
+                          });
+                        }}
+                        placeholder={
+                          peerActiveKey
+                            ? `Send E2EE secret message to ${activeHeaderTitle}...`
+                            : `${activeHeaderTitle} hasn't opted into E2EE — switch to Standard above.`
+                        }
+                        className="h-9 text-xs font-mono bg-slate-950 border-slate-700"
+                      />
+                      <ChamferButton
+                        type="submit"
+                        variant="primary"
+                        size="sm"
+                        disabled={!peerActiveKey || !draftText.trim() || sendingE2EE}
+                      >
+                        <Send className="size-3.5" />
+                        <span>Send</span>
+                      </ChamferButton>
+                    </form>
+                  </div>
+                )
+              ) : resolvedChannel ? (
+                /* Standard DM, Party, or Group Thread */
+                <CommsChannelThread
+                  playerId={player.id}
+                  channel={resolvedChannel}
+                  hideHeader
+                  onChannelMutated={handleChannelMutatedStable}
+                  onJoinArenaRoom={onJoinArenaRoom}
+                />
+              ) : (
+                <div className="flex-1 flex items-center justify-center p-6 font-mono text-xs text-slate-400">
+                  Linking channel telemetry...
+                </div>
               )}
-            </section>
-          </div>
+            </>
+          )}
+        </section>
+
+        {/* PANE 3: Right Context Inspector (272px, collapsible) */}
+        {inspectorOpen && activeTarget && (
+          <CommsContextInspector
+            playerId={player.id}
+            target={activeTarget}
+            peerInfo={activePeerInfo}
+            channel={resolvedChannel}
+            friendsOverview={friendsOverview}
+            canVerifySafetyNumber={Boolean(
+              activeTarget.kind === 'dm' &&
+                vaultStatus === 'ready' &&
+                serverActiveKey &&
+                peerActiveKey
+            )}
+            onSwitchDmMode={(mode) => void handleSwitchDmMode(mode)}
+            onOpenSafetyNumber={() => void handleOpenSafetyNumber()}
+            onChannelMutated={handleChannelMutatedStable}
+            onSocialMutated={handleSocialMutatedStable}
+            onChannelLeft={handleChannelLeftStable}
+          />
         )}
       </div>
 
@@ -1551,10 +1909,17 @@ export const E2EECommsView: React.FC<E2EECommsViewProps> = ({
         <DialogContent className="sm:max-w-md border-0 bg-transparent p-0 shadow-none">
           <DialogHeader className="sr-only">
             <DialogTitle>E2EE Key Vault</DialogTitle>
-            <DialogDescription>Opt in to or unlock your End-to-End Encrypted DM Vault.</DialogDescription>
+            <DialogDescription>
+              Opt in to or unlock your End-to-End Encrypted DM Vault.
+            </DialogDescription>
           </DialogHeader>
           {vaultStatus === 'ready' ? (
-            <TacticalFrame variant="bulkhead" chamfer="lg" accent="emerald" contentClassName="p-5 gap-3">
+            <TacticalFrame
+              variant="bulkhead"
+              chamfer="lg"
+              accent="emerald"
+              contentClassName="p-5 gap-3"
+            >
               <div className="flex items-center gap-2 border-b border-[var(--spa-border-dim)] pb-2">
                 <ShieldCheck className="size-5 text-emerald-400" />
                 <span className="font-display text-sm font-bold uppercase text-slate-100">
@@ -1575,20 +1940,25 @@ export const E2EECommsView: React.FC<E2EECommsViewProps> = ({
       {/* Safety Number Verification Dialog */}
       <Dialog open={safetyModalOpen} onOpenChange={setSafetyModalOpen}>
         <DialogContent className="sm:max-w-md border-0 bg-transparent p-0 shadow-none">
-          <TacticalFrame variant="bulkhead" chamfer="lg" accent="emerald" contentClassName="p-5 gap-4">
+          <TacticalFrame
+            variant="bulkhead"
+            chamfer="lg"
+            accent="emerald"
+            contentClassName="p-5 gap-4"
+          >
             <DialogHeader className="border-b border-[var(--spa-border-dim)] pb-3 pr-8">
               <DialogDescription className="text-[10px] font-mono uppercase tracking-[0.16em] text-emerald-300 flex items-center gap-1.5">
                 <ShieldCheck className="size-3.5" />
                 <span>Out-of-Band MITM Verification</span>
               </DialogDescription>
               <DialogTitle className="font-display text-base font-bold uppercase tracking-wider text-slate-100">
-                Safety Number with {activeDM?.peerUsername}
+                Safety Number with {activeHeaderTitle}
               </DialogTitle>
             </DialogHeader>
 
             <p className="text-xs font-mono text-slate-400 leading-relaxed">
-              Compare these 12 verification blocks with <strong>{activeDM?.peerUsername}</strong>.
-              If they match identically, your ECDH P-256 public keys have not been substituted.
+              Compare these 12 verification blocks with <strong>{activeHeaderTitle}</strong>. If
+              they match identically, your ECDH P-256 public keys have not been substituted.
             </p>
 
             <div className="grid grid-cols-3 gap-2 spa-surface-well spa-chamfer-sm p-3 border border-emerald-500/35 font-mono text-sm font-bold text-emerald-200 text-center tracking-widest">

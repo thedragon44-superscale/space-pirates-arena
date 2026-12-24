@@ -87,7 +87,8 @@ export async function fetchMaps(
   mapType?: MapType,
   includePreview = false,
   forceRefresh = false,
-  includePrivate = false
+  includePrivate = false,
+  throwOnError = false
 ): Promise<MapDefinition[]> {
   const apiBase = getApiBaseUrl();
   const tok = getAuthToken();
@@ -95,6 +96,14 @@ export async function fetchMaps(
   const privFlag = includePrivate ? '1' : '0';
   const cacheKey = `${apiBase}|${authScope}|${mapType || 'all'}|${includePreview ? '1' : '0'}|${privFlag}`;
   const now = Date.now();
+
+  const handleErrors = (p: Promise<MapDefinition[]>): Promise<MapDefinition[]> =>
+    throwOnError
+      ? p
+      : p.catch((err) => {
+          console.error('Error fetching maps:', err);
+          return [];
+        });
 
   if (!forceRefresh) {
     const cached = mapsCache.get(cacheKey);
@@ -109,37 +118,34 @@ export async function fetchMaps(
       }
       const previewInFlight = mapsInFlight.get(previewKey);
       if (previewInFlight) {
-        return previewInFlight;
+        return handleErrors(previewInFlight);
       }
     }
     const existing = mapsInFlight.get(cacheKey);
     if (existing) {
-      return existing;
+      return handleErrors(existing);
     }
   }
 
   const reqVersion = mapsCacheVersion;
   const promise = (async (): Promise<MapDefinition[]> => {
-    try {
-      const params = new URLSearchParams();
-      if (mapType) params.set('mapType', mapType);
-      if (includePreview) params.set('includePreview', 'true');
-      if (includePrivate) params.set('includePrivate', 'true');
-      const qs = params.toString() ? `?${params.toString()}` : '';
-      const response = await fetch(`${apiBase}/api/maps${qs}`, {
-        headers: getAuthHeaders(),
-      });
-      if (!response.ok) throw new Error('Failed to fetch maps');
-      const data = await response.json();
-      const list = Array.isArray(data) ? (data as MapDefinition[]) : [];
-      if (reqVersion === mapsCacheVersion) {
-        mapsCache.set(cacheKey, { fetchedAt: Date.now(), data: list });
-      }
-      return list;
-    } catch (err) {
-      console.error('Error fetching maps:', err);
-      return [];
+    const params = new URLSearchParams();
+    if (mapType) params.set('mapType', mapType);
+    if (includePreview) params.set('includePreview', 'true');
+    if (includePrivate) params.set('includePrivate', 'true');
+    const qs = params.toString() ? `?${params.toString()}` : '';
+    const response = await fetch(`${apiBase}/api/maps${qs}`, {
+      headers: getAuthHeaders(),
+    });
+    if (!response.ok) {
+      throw new Error(await readErr(response, 'Failed to fetch maps'));
     }
+    const data = await response.json();
+    const list = Array.isArray(data) ? (data as MapDefinition[]) : [];
+    if (reqVersion === mapsCacheVersion) {
+      mapsCache.set(cacheKey, { fetchedAt: Date.now(), data: list });
+    }
+    return list;
   })().finally(() => {
     if (mapsInFlight.get(cacheKey) === promise) {
       mapsInFlight.delete(cacheKey);
@@ -147,7 +153,7 @@ export async function fetchMaps(
   });
 
   mapsInFlight.set(cacheKey, promise);
-  return promise;
+  return handleErrors(promise);
 }
 
 export async function fetchMapDetail(mapId: number, roomId?: string): Promise<MapDefinition | null> {

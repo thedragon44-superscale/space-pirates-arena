@@ -102,19 +102,17 @@ export function useConfigFieldHighlight(fieldId: string): {
   const isHighlighted = useVariableInfoStore((s) => s.highlightedFieldId === fieldId);
   return {
     isHighlighted,
-    highlightClass: isHighlighted
-      ? 'ring-2 ring-cyan-400 bg-cyan-500/15 shadow-[0_0_20px_rgba(34,211,238,0.28)]'
-      : '',
+    highlightClass: isHighlighted ? 'spa-field-highlight' : '',
   };
 }
 
 const TAB_ACCENT_CLASS: Record<AdminConfigTab, string> = {
-  rulesets: 'bg-cyan-500/15 border-cyan-400/40 text-cyan-300',
-  'game-modes': 'bg-indigo-500/15 border-indigo-400/40 text-indigo-300',
-  resources: 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300',
-  units: 'bg-amber-500/15 border-amber-400/40 text-amber-300',
-  'spawn-pools': 'bg-sky-500/15 border-sky-400/40 text-sky-300',
-  'lore-ai': 'bg-purple-500/15 border-purple-400/40 text-purple-300',
+  rulesets: 'bg-[var(--spa-cyan-dim)] border-[var(--spa-cyan)] text-[var(--spa-cyan)]',
+  'game-modes': 'bg-[var(--spa-magenta-dim)] border-[var(--spa-magenta)] text-[var(--spa-magenta)]',
+  resources: 'bg-[var(--spa-emerald-dim)] border-[var(--spa-emerald)] text-[var(--spa-emerald)]',
+  units: 'bg-[var(--spa-amber-dim)] border-[var(--spa-amber)] text-[var(--spa-amber-hot)]',
+  'spawn-pools': 'bg-[var(--spa-cyan-dim)] border-[var(--spa-border-cyan)] text-[var(--spa-cyan)]',
+  'lore-ai': 'bg-[var(--spa-magenta-dim)] border-[var(--spa-border-magenta)] text-[var(--spa-magenta)]',
 };
 
 export interface ConfigHelpTriggerProps {
@@ -146,7 +144,7 @@ export const ConfigHelpTrigger: React.FC<ConfigHelpTriggerProps> = React.memo(
                 openDoc(doc.id);
               }}
               className={cn(
-                'inline-flex size-3.5 shrink-0 items-center justify-center rounded-none text-slate-500 hover:text-cyan-300 transition-colors cursor-pointer align-middle',
+                'inline-flex size-4 shrink-0 items-center justify-center rounded-none text-[var(--spa-text-muted)] hover:text-[var(--spa-cyan)] spa-snap cursor-pointer align-middle',
                 className
               )}
             />
@@ -154,17 +152,22 @@ export const ConfigHelpTrigger: React.FC<ConfigHelpTriggerProps> = React.memo(
         >
           <HelpCircle className="size-3" />
         </TooltipTrigger>
-        <TooltipContent side="top" className="w-64 p-2.5 font-mono text-[10px]">
+        <TooltipContent
+          side="top"
+          className="z-[110] w-64 p-2.5 rounded-none border-2 border-[var(--spa-border-bright)] bg-[var(--spa-surface-bulkhead)] shadow-[3px_3px_0px_#000000] font-mono text-[10px]"
+        >
           <div className="flex flex-col gap-1">
-            <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-1">
-              <span className="font-display text-xs font-bold uppercase text-white truncate">
+            <div className="flex items-center justify-between gap-2 border-b border-[var(--spa-border-dim)] pb-1">
+              <span className="font-display text-xs font-bold uppercase text-[var(--spa-text-primary)] truncate">
                 {doc.label}
               </span>
-              <span className="text-[9px] text-cyan-300 shrink-0">{doc.key}</span>
+              <span className="text-[9px] text-[var(--spa-cyan)] shrink-0">{doc.key}</span>
             </div>
-            <div className="text-[9px] text-amber-300 font-semibold">{doc.range}</div>
-            <p className="font-sans text-[11px] leading-snug text-slate-300">{doc.impact}</p>
-            <div className="pt-1 border-t border-white/10 text-[9px] text-slate-400">
+            <div className="text-[9px] text-[var(--spa-amber-hot)] font-bold">{doc.range}</div>
+            <p className="font-sans text-[11px] leading-snug text-[var(--spa-text-secondary)]">
+              {doc.impact}
+            </p>
+            <div className="pt-1 border-t border-[var(--spa-border-dim)] text-[9px] text-[var(--spa-text-muted)]">
               Click ? to open full Config Reference
             </div>
           </div>
@@ -246,6 +249,7 @@ export const VariableInfoModal: React.FC<VariableInfoModalProps> = ({
   }, [highlightedFieldId, open, clearHighlight]);
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const resultRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const [highlightIdx, setHighlightIdx] = useState<number>(0);
 
   const results = useMemo<VariableDoc[]>(
@@ -294,13 +298,13 @@ export const VariableInfoModal: React.FC<VariableInfoModalProps> = ({
         if (!nextOpen) close();
       }}
     >
-      <DialogContent className="sm:max-w-4xl max-h-[86vh] flex flex-col border-0 bg-transparent p-0 shadow-none select-none">
+      <DialogContent className="sm:max-w-4xl h-[82vh] max-h-[82vh] flex flex-col border-0 bg-transparent p-0 shadow-none select-none">
         <TacticalFrame
           variant="bulkhead"
           chamfer="lg"
           accent="cyan"
-          className="max-h-[86vh] min-h-0 shadow-[0_24px_64px_rgba(0,0,0,0.9)]"
-          contentClassName="flex flex-col overflow-hidden"
+          className="flex-1 min-h-0 max-h-[82vh] shadow-[4px_4px_0px_#000000]"
+          contentClassName="flex flex-col flex-1 min-h-0 overflow-hidden"
         >
           {/* Header */}
           <DialogHeader className="shrink-0 px-5 py-3.5 bg-[rgba(8,12,22,0.95)] border-b border-[var(--spa-border-dim)] pr-12">
@@ -337,16 +341,23 @@ export const VariableInfoModal: React.FC<VariableInfoModalProps> = ({
                     const next = Math.min(results.length - 1, highlightIdx + 1);
                     setHighlightIdx(next);
                     if (results[next]) setSelectedDocId(results[next].id);
+                    resultRefs.current[next]?.scrollIntoView({ block: 'nearest' });
                   } else if (e.key === 'ArrowUp') {
                     e.preventDefault();
                     const prev = Math.max(0, highlightIdx - 1);
                     setHighlightIdx(prev);
                     if (results[prev]) setSelectedDocId(results[prev].id);
+                    resultRefs.current[prev]?.scrollIntoView({ block: 'nearest' });
+                  } else if (e.key === 'Enter' && activeDoc && onNavigateTab) {
+                    e.preventDefault();
+                    highlightField(activeDoc.id);
+                    onNavigateTab(activeDoc.tab);
+                    close();
                   }
                 }}
                 placeholder="Search variables by name, DB key, range, or effect (e.g. cryo, harvester, clinch, leash, wraps)..."
                 aria-label="Search SPA Admin configuration variables"
-                className="h-9 pl-8 pr-8 spa-surface-well border-[var(--spa-border-cyan)] focus-visible:border-[var(--spa-cyan)] font-mono text-xs text-[var(--spa-text-primary)]"
+                className="h-8 pl-8 pr-8 rounded-none border-2 border-[var(--spa-border-cyan)] bg-[var(--spa-surface-well)] focus-visible:border-[var(--spa-cyan)] font-mono text-xs text-[var(--spa-text-primary)]"
               />
               {query && (
                 <button
@@ -382,9 +393,9 @@ export const VariableInfoModal: React.FC<VariableInfoModalProps> = ({
           </div>
 
           {/* Split Pane: Left Ranked Search Results | Right Full Variable Detail */}
-          <div className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-12">
+          <div className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-12 overflow-hidden">
             {/* Left Results List */}
-            <ScrollArea className="md:col-span-5 max-h-[52vh] border-b md:border-b-0 md:border-r border-[var(--spa-border-dim)] bg-[rgba(4,7,13,0.9)]">
+            <ScrollArea className="md:col-span-5 flex-1 min-h-0 h-full border-b-2 md:border-b-0 md:border-r-2 border-[var(--spa-border-dim)] bg-[var(--spa-bg-obsidian)]">
               {results.length === 0 ? (
                 <div className="p-6 text-center font-mono text-xs text-[var(--spa-text-muted)]">
                   No variables match &ldquo;{query}&rdquo;.
@@ -396,6 +407,9 @@ export const VariableInfoModal: React.FC<VariableInfoModalProps> = ({
                     return (
                       <button
                         key={doc.id}
+                        ref={(el) => {
+                          resultRefs.current[idx] = el;
+                        }}
                         type="button"
                         onClick={() => {
                           setSelectedDocId(doc.id);
@@ -404,8 +418,8 @@ export const VariableInfoModal: React.FC<VariableInfoModalProps> = ({
                         className={cn(
                           'w-full px-3.5 py-2.5 text-left spa-snap cursor-pointer flex flex-col gap-0.5',
                           isActive
-                            ? 'bg-[var(--spa-cyan-dim)] border-l-[3px] border-l-[var(--spa-cyan)]'
-                            : 'hover:bg-[rgba(16,23,38,0.7)] border-l-[3px] border-l-transparent'
+                            ? 'bg-[var(--spa-cyan-dim)] border-l-4 border-l-[var(--spa-cyan)]'
+                            : 'hover:bg-[var(--spa-bg-deck)] border-l-4 border-l-transparent'
                         )}
                       >
                         <div className="flex items-center justify-between gap-2">
@@ -415,7 +429,7 @@ export const VariableInfoModal: React.FC<VariableInfoModalProps> = ({
                           <Badge
                             variant="outline"
                             className={cn(
-                              'h-4 px-1 py-0 text-[8px] shrink-0',
+                              'h-4 rounded-none px-1 py-0 text-[8px] font-mono font-bold uppercase shrink-0',
                               TAB_ACCENT_CLASS[doc.tab]
                             )}
                           >
@@ -436,7 +450,7 @@ export const VariableInfoModal: React.FC<VariableInfoModalProps> = ({
             </ScrollArea>
 
             {/* Right Variable Inspector */}
-            <ScrollArea className="md:col-span-7 max-h-[52vh] bg-[rgba(10,14,24,0.96)]">
+            <ScrollArea className="md:col-span-7 flex-1 min-h-0 h-full bg-[var(--spa-bg-deck)]">
               {activeDoc ? (
                 <div className="p-5 flex flex-col gap-4">
                   <div className="border-b border-[var(--spa-border-dim)] pb-3.5 flex flex-col gap-2">

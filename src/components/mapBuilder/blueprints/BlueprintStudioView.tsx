@@ -1,5 +1,5 @@
 // src/components/mapBuilder/blueprints/BlueprintStudioView.tsx
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { useNavigationGuard } from '../../../config/shellStore';
 import { SPAResource, fetchSPAConfig } from '../../../services/spaService';
@@ -17,6 +17,9 @@ import {
   saveEnvBlueprint,
   setEnvBlueprintUniversal,
 } from '../../../services/envService';
+import { ConfirmDeleteDialog } from '../shared/ConfirmDeleteDialog';
+import { type CanvasToolMode } from '../shared/editorHotkeys';
+import { useUndoStack } from '../shared/useUndoStack';
 import { BlueprintCanvas } from './BlueprintCanvas';
 import { BlueprintLibraryModal } from './BlueprintLibraryModal';
 import { ComponentsModal } from './ComponentsModal';
@@ -35,6 +38,29 @@ export interface BlueprintStudioViewProps {
 }
 
 type FloatingWindowKey = 'properties' | 'components' | 'moons';
+
+interface BlueprintGeometryState {
+  components: EnvComponentSpec[];
+  orbitingChildren: OrbitingChildSpec[];
+}
+
+const ALL_EDITABLE_TYPES: EnvObjectType[] = [
+  'asteroid_cluster',
+  'asteroid_belt',
+  'mineral_planetoid',
+  'major_world',
+  'gas_giant',
+  'nebula_field',
+  'singularity_rift',
+  'moon',
+  'comet',
+];
+
+const DEFAULT_BLANK_NAMES = new Set<string>(
+  ALL_EDITABLE_TYPES.map((t) => createBlankBlueprint(t).name)
+);
+
+const MAX_OFFSET = 2400;
 
 function cloneBlueprint(bp: EnvBlueprint): EnvBlueprint {
   return {
@@ -83,12 +109,20 @@ export const BlueprintStudioView: React.FC<BlueprintStudioViewProps> = ({
   const [draft, setDraft] = useState<EnvBlueprint | null>(() =>
     createEmptyDraft('asteroid_cluster')
   );
+  const geometryHistory = useUndoStack<BlueprintGeometryState>(
+    { components: [], orbitingChildren: [] },
+    50
+  );
+  const [viewResetKey, setViewResetKey] = useState<number>(0);
+  const [toolMode, setToolMode] = useState<CanvasToolMode>('place');
+  const [snapGrid, setSnapGrid] = useState<number>(0);
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
   const [placementKind, setPlacementKind] = useState<EnvComponentKind>(
     defaultPlacementKindForArchetype('asteroid_cluster')
   );
 
   const [libraryModalOpen, setLibraryModalOpen] = useState<boolean>(false);
+  const [pendingDeleteBlueprint, setPendingDeleteBlueprint] = useState<EnvBlueprint | null>(null);
 
   // Both Map Object Properties and Components are open by default
   const [propertiesOpen, setPropertiesOpen] = useState<boolean>(true);
@@ -106,8 +140,28 @@ export const BlueprintStudioView: React.FC<BlueprintStudioViewProps> = ({
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
+  const activeDraft = useMemo<EnvBlueprint | null>(() => {
+    if (!draft) return null;
+    const merged: EnvBlueprint = {
+      ...draft,
+      components: geometryHistory.state.components,
+      orbitingChildren: geometryHistory.state.orbitingChildren,
+    };
+    return {
+      ...merged,
+      boundingRadius: computeEnvBoundingRadius(merged, blueprints),
+    };
+  }, [draft, geometryHistory.state, blueprints]);
+
+  useEffect(() => {
+    const count = geometryHistory.state.components.length;
+    if (selectedIndex !== null && selectedIndex >= count) {
+      setSelectedIndex(count > 0 ? count - 1 : null);
+    }
+  }, [selectedIndex, geometryHistory.state.components.length]);
+
   useNavigationGuard('blueprint-studio', () =>
-    dirty ? `You have unsaved Object Blueprint changes${draft?.name ? ` ("${draft.name}")` : ''}.` : null
+    dirty ? `You have unsaved Object Blueprint changes${activeDraft?.name ? ` ("${activeDraft.name}")` : ''}.` : null
   );
 
   const bringToFront = useCallback((key: FloatingWindowKey) => {
@@ -140,7 +194,19 @@ export const BlueprintStudioView: React.FC<BlueprintStudioViewProps> = ({
       ) {
         const saved = bpList.find((b) => b.blueprintId === syncDraftId);
         if (saved) {
-          setDraft(cloneBlueprint(saved));
+          setDraft((prev) => {
+            const cloned = cloneBlueprint(saved);
+            if (!prev) return cloned;
+            return {
+              ...prev,
+              blueprintId: cloned.blueprintId,
+              isUniversal: cloned.isUniversal,
+              ownerPlayerId: cloned.ownerPlayerId,
+              ownerUsername: cloned.ownerUsername,
+              isEnabled: cloned.isEnabled,
+              boundingRadius: cloned.boundingRadius,
+            };
+          });
           setDirty(false);
         }
       }
@@ -172,9 +238,16 @@ export const BlueprintStudioView: React.FC<BlueprintStudioViewProps> = ({
 
   const handleSelectBlueprint = (bp: EnvBlueprint) => {
     draftVersionRef.current++;
-    setDraft(cloneBlueprint(bp));
+    const cloned = cloneBlueprint(bp);
+    setDraft(cloned);
+    geometryHistory.reset({
+      components: cloned.components,
+      orbitingChildren: cloned.orbitingChildren,
+    });
+    setViewResetKey((k) => k + 1);
+    setToolMode(cloned.components.length > 0 ? 'select' : 'place');
     setPlacementKind(defaultPlacementKindForArchetype(bp.objectType));
-    setSelectedIndex(bp.components.length > 0 ? 0 : null);
+    setSelectedIndex(cloned.components.length > 0 ? 0 : null);
     setComponentsModalOpen(true);
     setPropertiesOpen(true);
     setMoonsModalOpen(false);
@@ -188,6 +261,9 @@ export const BlueprintStudioView: React.FC<BlueprintStudioViewProps> = ({
     draftVersionRef.current++;
     const fresh = createEmptyDraft(objectType);
     setDraft(fresh);
+    geometryHistory.reset({ components: [], orbitingChildren: [] });
+    setViewResetKey((k) => k + 1);
+    setToolMode('place');
     setPlacementKind(defaultPlacementKindForArchetype(objectType));
     setSelectedIndex(null);
     setComponentsModalOpen(true);
@@ -208,6 +284,12 @@ export const BlueprintStudioView: React.FC<BlueprintStudioViewProps> = ({
       isEnabled: true,
     };
     setDraft(copy);
+    geometryHistory.reset({
+      components: copy.components,
+      orbitingChildren: copy.orbitingChildren,
+    });
+    setViewResetKey((k) => k + 1);
+    setToolMode(copy.components.length > 0 ? 'select' : 'place');
     setPlacementKind(defaultPlacementKindForArchetype(bp.objectType));
     setSelectedIndex(copy.components.length > 0 ? 0 : null);
     setComponentsModalOpen(true);
@@ -234,25 +316,75 @@ export const BlueprintStudioView: React.FC<BlueprintStudioViewProps> = ({
       draftVersionRef.current++;
       setDraft((prev) => {
         if (!prev) return prev;
-        const next = { ...prev, ...patch };
-        next.boundingRadius = computeEnvBoundingRadius(next, blueprints);
-        return next;
+        return { ...prev, ...patch };
       });
       setDirty(true);
       setStatusMessage(null);
     },
-    [blueprints]
+    []
   );
 
   const handleChangeComponents = useCallback(
-    (components: EnvComponentSpec[]) => handleChangeBlueprint({ components }),
-    [handleChangeBlueprint]
+    (components: EnvComponentSpec[]) => {
+      draftVersionRef.current++;
+      geometryHistory.push((prev) => ({
+        ...prev,
+        components: components.map((c) => ({ ...c })),
+      }));
+      setDirty(true);
+      setStatusMessage(null);
+    },
+    [geometryHistory.push]
   );
 
-  const handleChangeOrbitingChildren = useCallback(
-    (orbitingChildren: OrbitingChildSpec[]) => handleChangeBlueprint({ orbitingChildren }),
-    [handleChangeBlueprint]
+  const handleReplaceComponents = useCallback(
+    (components: EnvComponentSpec[]) => {
+      draftVersionRef.current++;
+      geometryHistory.replace((prev) => ({
+        ...prev,
+        components: components.map((c) => ({ ...c })),
+      }));
+      setDirty(true);
+      setStatusMessage(null);
+    },
+    [geometryHistory.replace]
   );
+
+  const handleCommitHistorySnapshot = useCallback(() => {
+    geometryHistory.push((prev) => ({
+      components: prev.components.map((c) => ({ ...c })),
+      orbitingChildren: prev.orbitingChildren.map((ch) => ({ ...ch })),
+    }));
+  }, [geometryHistory.push]);
+
+  const handleChangeOrbitingChildren = useCallback(
+    (orbitingChildren: OrbitingChildSpec[]) => {
+      draftVersionRef.current++;
+      geometryHistory.push((prev) => ({
+        ...prev,
+        orbitingChildren: orbitingChildren.map((ch) => ({ ...ch })),
+      }));
+      setDirty(true);
+      setStatusMessage(null);
+    },
+    [geometryHistory.push]
+  );
+
+  const handleUndo = useCallback(() => {
+    if (!geometryHistory.canUndo) return;
+    draftVersionRef.current++;
+    geometryHistory.undo();
+    setDirty(true);
+    setStatusMessage(null);
+  }, [geometryHistory.canUndo, geometryHistory.undo]);
+
+  const handleRedo = useCallback(() => {
+    if (!geometryHistory.canRedo) return;
+    draftVersionRef.current++;
+    geometryHistory.redo();
+    setDirty(true);
+    setStatusMessage(null);
+  }, [geometryHistory.canRedo, geometryHistory.redo]);
 
   const handleChangeObjectType = useCallback(
     (objectType: EnvObjectType) => {
@@ -260,62 +392,122 @@ export const BlueprintStudioView: React.FC<BlueprintStudioViewProps> = ({
         objectType === 'major_world' ||
         objectType === 'gas_giant' ||
         objectType === 'mineral_planetoid';
-      handleChangeBlueprint(moonCapable ? { objectType } : { objectType, orbitingChildren: [] });
+      const patch: Partial<EnvBlueprint> = { objectType };
+      if (activeDraft && activeDraft.blueprintId <= 0) {
+        const defaults = createBlankBlueprint(objectType);
+        patch.physicsProfile = {
+          ...defaults.physicsProfile,
+          immune_unit_classes: [...(defaults.physicsProfile.immune_unit_classes || [])],
+        };
+        patch.motionProfile = { ...defaults.motionProfile };
+        if (!activeDraft.name.trim() || DEFAULT_BLANK_NAMES.has(activeDraft.name)) {
+          patch.name = defaults.name;
+        }
+      }
+      handleChangeBlueprint(patch);
+      if (!moonCapable && geometryHistory.state.orbitingChildren.length > 0) {
+        geometryHistory.push((prev) => ({ ...prev, orbitingChildren: [] }));
+      }
       setPlacementKind(defaultPlacementKindForArchetype(objectType));
       if (!moonCapable) {
         setMoonsModalOpen(false);
       }
     },
-    [handleChangeBlueprint]
+    [activeDraft, geometryHistory.state.orbitingChildren.length, geometryHistory.push, handleChangeBlueprint]
   );
 
+  const handleApplyArchetypeDefaults = useCallback(() => {
+    if (!activeDraft) return;
+    const defaults = createBlankBlueprint(activeDraft.objectType);
+    handleChangeBlueprint({
+      physicsProfile: {
+        ...defaults.physicsProfile,
+        immune_unit_classes: [...(defaults.physicsProfile.immune_unit_classes || [])],
+      },
+      motionProfile: { ...defaults.motionProfile },
+    });
+    setStatusMessage('Reset physics & motion to archetype defaults.');
+  }, [activeDraft, handleChangeBlueprint]);
+
   const handleAddComponent = useCallback(() => {
-    if (!draft) return;
-    const probe = createComponentByKind(placementKind, 0, 0, draft.components.length + 1);
-    const pos = findNextSpawnOffset(draft.components, probe.radius);
+    if (!activeDraft) return;
+    const probe = createComponentByKind(placementKind, 0, 0, activeDraft.components.length + 1);
+    const pos = findNextSpawnOffset(activeDraft.components, probe.radius);
     const nextComp: EnvComponentSpec = { ...probe, dx: pos.dx, dy: pos.dy };
-    const next = [...draft.components, nextComp];
+    const next = [...activeDraft.components, nextComp];
     handleChangeComponents(next);
     setSelectedIndex(next.length - 1);
     if (componentsModalOpen) bringToFront('components');
-  }, [draft, placementKind, handleChangeComponents, componentsModalOpen, bringToFront]);
+  }, [activeDraft, placementKind, handleChangeComponents, componentsModalOpen, bringToFront]);
 
   const handlePatchSelectedComponent = useCallback(
     (patch: Partial<EnvComponentSpec>) => {
-      if (!draft || selectedIndex === null) return;
+      if (!activeDraft || selectedIndex === null) return;
       handleChangeComponents(
-        draft.components.map((c, i) => (i === selectedIndex ? { ...c, ...patch } : c))
+        activeDraft.components.map((c, i) => (i === selectedIndex ? { ...c, ...patch } : c))
       );
     },
-    [draft, selectedIndex, handleChangeComponents]
+    [activeDraft, selectedIndex, handleChangeComponents]
   );
 
   const handleDeleteSelectedComponent = useCallback(() => {
-    if (!draft || selectedIndex === null || draft.components.length <= 1) return;
-    handleChangeComponents(draft.components.filter((_, i) => i !== selectedIndex));
+    if (!activeDraft || selectedIndex === null || activeDraft.components.length === 0) return;
+    handleChangeComponents(activeDraft.components.filter((_, i) => i !== selectedIndex));
     setSelectedIndex(null);
-  }, [draft, selectedIndex, handleChangeComponents]);
+  }, [activeDraft, selectedIndex, handleChangeComponents]);
+
+  const handleDuplicateSelectedComponent = useCallback(() => {
+    if (!activeDraft || selectedIndex === null) return;
+    const src = activeDraft.components[selectedIndex];
+    if (!src) return;
+    const clone: EnvComponentSpec = {
+      ...src,
+      dx: Math.max(-MAX_OFFSET, Math.min(MAX_OFFSET, src.dx + 24)),
+      dy: Math.max(-MAX_OFFSET, Math.min(MAX_OFFSET, src.dy + 24)),
+    };
+    const next = [...activeDraft.components, clone];
+    handleChangeComponents(next);
+    setSelectedIndex(next.length - 1);
+    if (componentsModalOpen) bringToFront('components');
+  }, [activeDraft, selectedIndex, handleChangeComponents, componentsModalOpen, bringToFront]);
+
+  const handleNudgeSelectedComponent = useCallback(
+    (dx: number, dy: number) => {
+      if (!activeDraft || selectedIndex === null) return;
+      const src = activeDraft.components[selectedIndex];
+      if (!src) return;
+      const nextDx = Math.max(-MAX_OFFSET, Math.min(MAX_OFFSET, src.dx + dx));
+      const nextDy = Math.max(-MAX_OFFSET, Math.min(MAX_OFFSET, src.dy + dy));
+      if (nextDx === src.dx && nextDy === src.dy) return;
+      handleChangeComponents(
+        activeDraft.components.map((c, i) =>
+          i === selectedIndex ? { ...c, dx: nextDx, dy: nextDy } : c
+        )
+      );
+    },
+    [activeDraft, selectedIndex, handleChangeComponents]
+  );
 
   const canEditDraft =
-    !draft ||
-    draft.blueprintId <= 0 ||
+    !activeDraft ||
+    activeDraft.blueprintId <= 0 ||
     isAdmin ||
-    (draft.isUniversal === false && draft.ownerPlayerId === player.id);
+    (activeDraft.isUniversal === false && activeDraft.ownerPlayerId === player.id);
 
   const handleSave = async () => {
-    if (!draft) return;
-    const savingAsCopy = draft.blueprintId > 0 && !canEditDraft;
+    if (!activeDraft) return;
+    const savingAsCopy = activeDraft.blueprintId > 0 && !canEditDraft;
     const startDraftVersion = draftVersionRef.current;
     setSaving(true);
     setErrorMessage(null);
     setStatusMessage(null);
     try {
       const bpRes = await saveEnvBlueprint({
-        ...draft,
-        blueprintId: savingAsCopy ? 0 : draft.blueprintId,
-        name: draft.name.trim(),
+        ...activeDraft,
+        blueprintId: savingAsCopy ? 0 : activeDraft.blueprintId,
+        name: activeDraft.name.trim(),
         isEnabled: true,
-        boundingRadius: computeEnvBoundingRadius(draft, blueprints),
+        boundingRadius: computeEnvBoundingRadius(activeDraft, blueprints),
       });
       if (!mountedRef.current) return;
       setStatusMessage(
@@ -349,7 +541,7 @@ export const BlueprintStudioView: React.FC<BlueprintStudioViewProps> = ({
           : `"${target.name}" moved to private.`
       );
       await loadLibrary(
-        draft?.blueprintId === target.blueprintId ? target.blueprintId : undefined,
+        activeDraft?.blueprintId === target.blueprintId ? target.blueprintId : undefined,
         startDraftVersion
       );
       if (!mountedRef.current) return;
@@ -362,17 +554,27 @@ export const BlueprintStudioView: React.FC<BlueprintStudioViewProps> = ({
     }
   };
 
-  const handleDelete = async (target: EnvBlueprint) => {
+  const handleRequestDelete = (target: EnvBlueprint) => {
     if (target.blueprintId <= 0) return;
+    setPendingDeleteBlueprint(target);
+  };
+
+  const handleConfirmDelete = async () => {
+    const target = pendingDeleteBlueprint;
+    if (!target || target.blueprintId <= 0) return;
     setSaving(true);
     setErrorMessage(null);
     try {
       await deleteEnvBlueprint(target.blueprintId);
       if (!mountedRef.current) return;
+      setPendingDeleteBlueprint(null);
       setStatusMessage(`Deleted "${target.name}" and refreshed EnvCache.`);
-      if (draft && draft.blueprintId === target.blueprintId) {
+      if (activeDraft && activeDraft.blueprintId === target.blueprintId) {
         draftVersionRef.current++;
         setDraft(createEmptyDraft('asteroid_cluster'));
+        geometryHistory.reset({ components: [], orbitingChildren: [] });
+        setViewResetKey((k) => k + 1);
+        setToolMode('place');
         setPlacementKind(defaultPlacementKindForArchetype('asteroid_cluster'));
         setSelectedIndex(null);
         setMoonsModalOpen(false);
@@ -398,11 +600,24 @@ export const BlueprintStudioView: React.FC<BlueprintStudioViewProps> = ({
       }
     >
       <BlueprintCanvas
-        blueprint={draft}
+        blueprint={activeDraft}
         allBlueprints={blueprints}
         resources={resources}
         selectedIndex={selectedIndex}
         placementKind={placementKind}
+        viewResetKey={viewResetKey}
+        toolMode={toolMode}
+        onChangeToolMode={setToolMode}
+        snapGrid={snapGrid}
+        onChangeSnapGrid={setSnapGrid}
+        canUndo={geometryHistory.canUndo}
+        canRedo={geometryHistory.canRedo}
+        onUndo={handleUndo}
+        onRedo={handleRedo}
+        onDuplicateSelected={handleDuplicateSelectedComponent}
+        onNudgeSelected={handleNudgeSelectedComponent}
+        onCommitHistorySnapshot={handleCommitHistorySnapshot}
+        onReplaceComponents={handleReplaceComponents}
         saving={saving}
         dirty={dirty}
         propertiesOpen={propertiesOpen}
@@ -439,17 +654,17 @@ export const BlueprintStudioView: React.FC<BlueprintStudioViewProps> = ({
         }}
         onFocusMoonsModal={() => bringToFront('moons')}
         onSave={handleSave}
-        hotkeysDisabled={libraryModalOpen}
+        hotkeysDisabled={libraryModalOpen || pendingDeleteBlueprint !== null}
       >
         {/* Draggable Map Object Properties Modal */}
-        {draft && (
+        {activeDraft && (
           <MapObjectPropertiesModal
             isOpen={propertiesOpen}
             onClose={() => setPropertiesOpen(false)}
             boundsRef={boundsRef}
             zIndex={zIndexFor('properties')}
             onFocus={() => bringToFront('properties')}
-            blueprint={draft}
+            blueprint={activeDraft}
             allBlueprints={blueprints}
             isAdmin={isAdmin}
             canEdit={canEditDraft}
@@ -459,26 +674,27 @@ export const BlueprintStudioView: React.FC<BlueprintStudioViewProps> = ({
             errorMessage={errorMessage}
             onChangeBlueprint={handleChangeBlueprint}
             onChangeObjectType={handleChangeObjectType}
+            onApplyArchetypeDefaults={handleApplyArchetypeDefaults}
             onSave={handleSave}
             onToggleUniversal={
-              isAdmin && draft.blueprintId > 0
-                ? () => handleToggleUniversal(draft, draft.isUniversal === false)
+              isAdmin && activeDraft.blueprintId > 0
+                ? () => handleToggleUniversal(activeDraft, activeDraft.isUniversal === false)
                 : undefined
             }
-            onDelete={() => handleDelete(draft)}
+            onDelete={() => handleRequestDelete(activeDraft)}
           />
         )}
 
         {/* Draggable Components Modal (Open by default, synced with canvas selection) */}
-        {draft && (
+        {activeDraft && (
           <ComponentsModal
             isOpen={componentsModalOpen}
             onClose={() => setComponentsModalOpen(false)}
             boundsRef={boundsRef}
             zIndex={zIndexFor('components')}
             onFocus={() => bringToFront('components')}
-            objectType={draft.objectType}
-            components={draft.components}
+            objectType={activeDraft.objectType}
+            components={activeDraft.components}
             selectedIndex={selectedIndex}
             placementKind={placementKind}
             resources={resources}
@@ -486,6 +702,7 @@ export const BlueprintStudioView: React.FC<BlueprintStudioViewProps> = ({
             onSelectIndex={handleSelectIndex}
             onAddComponent={handleAddComponent}
             onPatchComponent={handlePatchSelectedComponent}
+            onDuplicateComponent={handleDuplicateSelectedComponent}
             onDeleteComponent={handleDeleteSelectedComponent}
           />
         )}
@@ -495,16 +712,30 @@ export const BlueprintStudioView: React.FC<BlueprintStudioViewProps> = ({
       <BlueprintLibraryModal
         isOpen={libraryModalOpen}
         blueprints={blueprints}
-        activeBlueprintId={draft?.blueprintId ?? null}
+        activeBlueprintId={activeDraft?.blueprintId ?? null}
         currentPlayerId={player.id}
         isAdmin={isAdmin}
         loading={loading}
         onSelect={handleSelectBlueprint}
         onDuplicate={handleDuplicate}
-        onDelete={handleDelete}
+        onDelete={handleRequestDelete}
         onToggleUniversal={isAdmin ? handleToggleUniversal : undefined}
         onOpenNewPicker={() => handleCreateNew()}
         onClose={() => setLibraryModalOpen(false)}
+      />
+
+      <ConfirmDeleteDialog
+        open={pendingDeleteBlueprint !== null}
+        title="Delete Blueprint"
+        description={
+          pendingDeleteBlueprint
+            ? `Permanently delete "${pendingDeleteBlueprint.name}" (Blueprint #${pendingDeleteBlueprint.blueprintId}) from PostgreSQL? Any maps referencing this object will lose it.`
+            : ''
+        }
+        confirmLabel="Delete Blueprint"
+        busy={saving}
+        onCancel={() => setPendingDeleteBlueprint(null)}
+        onConfirm={handleConfirmDelete}
       />
     </div>
   );

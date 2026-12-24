@@ -1,6 +1,6 @@
 // src/components/admin/SpacePiratesArenaRulesModal.tsx
 // Read-only, 100% PostgreSQL-driven Space Pirate's Arena Rules, Economy, Roster & Controls Modal.
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Anchor, BookOpen, Keyboard, Navigation, Shield, Swords } from 'lucide-react';
 import {
   SPAGameMode,
@@ -33,6 +33,7 @@ import {
   TelemetryWell,
   type TacticalTabItem,
 } from '@/components/ui/tactical';
+import { TacticalSelect } from './ui';
 
 export interface SpacePiratesArenaRulesConfig {
   ruleset: SPARuleset;
@@ -45,6 +46,7 @@ export interface SpacePiratesArenaRulesModalProps {
   onClose: () => void;
   config: SpacePiratesArenaRulesConfig | null;
   activeMode?: SPAGameMode | null;
+  availableModes?: SPAGameMode[];
 }
 
 type RulesTabId = 'rules' | 'fleet' | 'resources' | 'controls';
@@ -95,8 +97,37 @@ export const SpacePiratesArenaRulesModal: React.FC<SpacePiratesArenaRulesModalPr
   onClose,
   config,
   activeMode = null,
+  availableModes,
 }) => {
   const [activeTab, setActiveTab] = useState<RulesTabId>('rules');
+  const [previewModeKey, setPreviewModeKey] = useState<string>(
+    activeMode?.modeKey || '__core__'
+  );
+
+  useEffect(() => {
+    if (open) {
+      setPreviewModeKey(activeMode?.modeKey || '__core__');
+    }
+  }, [open, activeMode?.modeKey]);
+
+  const modePreviewOptions = useMemo(() => {
+    if (!availableModes || availableModes.length === 0) return [];
+    return [
+      { value: '__core__', label: 'Core Ruleset (Base)', badge: 'BASE' },
+      ...availableModes.map((m) => ({
+        value: m.modeKey,
+        label: m.displayName,
+        badge: m.isEnabled ? 'LIVE' : 'OFF',
+        colorDot: m.isEnabled ? 'var(--spa-emerald)' : 'var(--spa-text-muted)',
+      })),
+    ];
+  }, [availableModes]);
+
+  const effectiveMode = useMemo<SPAGameMode | null>(() => {
+    if (!availableModes || availableModes.length === 0) return activeMode;
+    if (previewModeKey === '__core__') return null;
+    return availableModes.find((m) => m.modeKey === previewModeKey) ?? activeMode;
+  }, [activeMode, availableModes, previewModeKey]);
 
   const { cornerBase, flagshipUnit, harvesters, combatUnits, resources } = useMemo(() => {
     const all = Object.values(config?.units || {}).filter((u) => u.isEnabled);
@@ -171,7 +202,7 @@ export const SpacePiratesArenaRulesModal: React.FC<SpacePiratesArenaRulesModalPr
               <div className="min-w-0">
                 <DialogDescription className="text-[10px] font-mono font-bold uppercase tracking-[0.16em] text-[var(--spa-cyan)]">
                   Arena Field Manual · Live PostgreSQL Rules
-                  {activeMode ? ` · ${activeMode.displayName}` : rs ? ` · ${rs.name}` : ''}
+                  {effectiveMode ? ` · ${effectiveMode.displayName}` : rs ? ` · ${rs.name}` : ''}
                 </DialogDescription>
                 <DialogTitle className="font-display text-xl sm:text-2xl font-bold uppercase tracking-[0.08em] text-[var(--spa-text-primary)] leading-tight truncate">
                   Space Pirate&apos;s Arena — Rules, Economy &amp; Roster
@@ -187,7 +218,7 @@ export const SpacePiratesArenaRulesModal: React.FC<SpacePiratesArenaRulesModalPr
           ) : (
             <div className="flex-1 min-h-0 flex flex-col">
               {/* Interlocking Chamfered 4-Tab Bar */}
-              <div className="shrink-0 px-6 pt-2.5 bg-[rgba(6,10,18,0.94)] flex flex-wrap items-end justify-between gap-3 border-b border-[var(--spa-border-dim)]">
+              <div className="shrink-0 px-6 pt-2.5 pb-2 bg-[var(--spa-surface-bulkhead)] flex flex-wrap items-center justify-between gap-3 border-b-2 border-[var(--spa-border-dim)]">
                 <TacticalTabBar
                   items={tabItems}
                   value={activeTab}
@@ -196,12 +227,29 @@ export const SpacePiratesArenaRulesModal: React.FC<SpacePiratesArenaRulesModalPr
                   className="border-b-0"
                 />
 
-                <span className="hidden sm:inline pb-2 text-[10px] font-mono text-[var(--spa-text-muted)]">
-                  {activeMode ? 'Active Mode: ' : 'Core Laws: '}
-                  <strong className="text-[var(--spa-text-primary)]">
-                    {activeMode ? activeMode.displayName : rs.name}
-                  </strong>
-                </span>
+                {modePreviewOptions.length > 0 ? (
+                  <div className="flex items-center gap-2">
+                    <span className="text-[10px] font-mono uppercase tracking-wider text-[var(--spa-text-muted)]">
+                      Preview Mode
+                    </span>
+                    <TacticalSelect
+                      size="sm"
+                      accent="cyan"
+                      value={previewModeKey}
+                      onValueChange={setPreviewModeKey}
+                      options={modePreviewOptions}
+                      ariaLabel="Preview game mode rules"
+                      className="w-56"
+                    />
+                  </div>
+                ) : (
+                  <span className="hidden sm:inline text-[10px] font-mono text-[var(--spa-text-muted)]">
+                    {effectiveMode ? 'Active Mode: ' : 'Core Laws: '}
+                    <strong className="text-[var(--spa-text-primary)] select-text">
+                      {effectiveMode ? effectiveMode.displayName : rs.name}
+                    </strong>
+                  </span>
+                )}
               </div>
 
               <ScrollArea className="flex-1 min-h-0">
@@ -212,49 +260,49 @@ export const SpacePiratesArenaRulesModal: React.FC<SpacePiratesArenaRulesModalPr
                       <section className="flex flex-col gap-3">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <h3 className="font-display text-base font-bold uppercase tracking-[0.1em] text-[var(--spa-cyan)]">
-                            {activeMode
-                              ? `${activeMode.displayName} — Rules & Victory Conditions`
+                            {effectiveMode
+                              ? `${effectiveMode.displayName} — Rules & Victory Conditions`
                               : 'Core Laws & Victory Conditions'}
                           </h3>
                           <div className="flex flex-wrap items-center gap-1.5 font-mono text-[9px] uppercase">
-                            {activeMode ? (
+                            {effectiveMode ? (
                               <>
                                 <span
                                   className={
-                                    activeMode.winConditions.enableCapitalVictory
+                                    effectiveMode.winConditions.enableCapitalVictory
                                       ? 'h-5 px-2 inline-flex items-center spa-chamfer-sm bg-[var(--spa-emerald-dim)] border border-[var(--spa-border-emerald)] text-[var(--spa-emerald)] font-bold'
                                       : 'h-5 px-2 inline-flex items-center spa-chamfer-sm spa-surface-well text-[var(--spa-text-muted)]'
                                   }
                                 >
                                   Capital Victory:{' '}
-                                  {activeMode.winConditions.enableCapitalVictory ? 'ON' : 'OFF'}
+                                  {effectiveMode.winConditions.enableCapitalVictory ? 'ON' : 'OFF'}
                                 </span>
                                 <span
                                   className={
-                                    activeMode.winConditions.enableBaseDestructionVictory
+                                    effectiveMode.winConditions.enableBaseDestructionVictory
                                       ? 'h-5 px-2 inline-flex items-center spa-chamfer-sm bg-[var(--spa-amber-dim)] border border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)] font-bold'
                                       : 'h-5 px-2 inline-flex items-center spa-chamfer-sm spa-surface-well text-[var(--spa-text-muted)]'
                                   }
                                 >
                                   Base Elim:{' '}
-                                  {activeMode.winConditions.enableBaseDestructionVictory
+                                  {effectiveMode.winConditions.enableBaseDestructionVictory
                                     ? 'ON'
                                     : 'OFF'}
                                 </span>
-                                {activeMode.winConditions.enableFlagshipEliminationVictory && (
+                                {effectiveMode.winConditions.enableFlagshipEliminationVictory && (
                                   <span className="h-5 px-2 inline-flex items-center spa-chamfer-sm bg-[var(--spa-amber-dim)] border border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)] font-bold">
                                     Flagship Elim: ON
                                   </span>
                                 )}
                                 <span
                                   className={
-                                    activeMode.winConditions.enableBankruptcyElimination
-                                      ? 'h-5 px-2 inline-flex items-center spa-chamfer-sm bg-[var(--spa-danger-dim)] border border-[var(--spa-border-danger)] text-[#ff9bb0] font-bold'
+                                    effectiveMode.winConditions.enableBankruptcyElimination
+                                      ? 'h-5 px-2 inline-flex items-center spa-chamfer-sm bg-[var(--spa-danger-dim)] border border-[var(--spa-border-danger)] text-[var(--spa-danger)] font-bold'
                                       : 'h-5 px-2 inline-flex items-center spa-chamfer-sm spa-surface-well text-[var(--spa-text-muted)]'
                                   }
                                 >
                                   Bankruptcy Elim:{' '}
-                                  {activeMode.winConditions.enableBankruptcyElimination
+                                  {effectiveMode.winConditions.enableBankruptcyElimination
                                     ? 'ON'
                                     : 'OFF'}
                                 </span>
@@ -267,27 +315,27 @@ export const SpacePiratesArenaRulesModal: React.FC<SpacePiratesArenaRulesModalPr
                           </div>
                         </div>
 
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs text-[var(--spa-text-secondary)] leading-relaxed">
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs text-[var(--spa-text-secondary)] leading-relaxed select-text">
                           <TelemetryWell contentClassName="p-3.5 flex flex-col gap-1.5 font-sans">
                             <div className="font-display text-xs font-bold uppercase tracking-wider text-[var(--spa-text-primary)]">
                               Dollar Capital Economy &amp; Victory Race
                             </div>
                             <p>
-                              {activeMode ? (
+                              {effectiveMode ? (
                                 <>
                                   Commanders start with{' '}
                                   <strong className="spa-tabular text-[var(--spa-cyan)]">
                                     $
-                                    {(activeMode.rules.startingResource > 0
-                                      ? activeMode.rules.startingResource
+                                    {(effectiveMode.rules.startingResource > 0
+                                      ? effectiveMode.rules.startingResource
                                       : rs.startingResource
                                     ).toLocaleString()}
                                   </strong>{' '}
-                                  {(activeMode.rules.passiveCapitalPerSec ?? 0) > 0 && (
+                                  {(effectiveMode.rules.passiveCapitalPerSec ?? 0) > 0 && (
                                     <>
                                       (+
                                       <strong className="spa-tabular text-[var(--spa-emerald)]">
-                                        ${activeMode.rules.passiveCapitalPerSec}/s
+                                        ${effectiveMode.rules.passiveCapitalPerSec}/s
                                       </strong>{' '}
                                       passive drip){' '}
                                     </>
@@ -295,18 +343,18 @@ export const SpacePiratesArenaRulesModal: React.FC<SpacePiratesArenaRulesModalPr
                                   with a capital meter cap of{' '}
                                   <strong className="spa-tabular text-[var(--spa-emerald)]">
                                     $
-                                    {(activeMode.rules.maxResourceMeter > 0
-                                      ? activeMode.rules.maxResourceMeter
+                                    {(effectiveMode.rules.maxResourceMeter > 0
+                                      ? effectiveMode.rules.maxResourceMeter
                                       : rs.maxResourceMeter
                                     ).toLocaleString()}
                                   </strong>{' '}
-                                  {activeMode.winConditions.enableCapitalVictory
+                                  {effectiveMode.winConditions.enableCapitalVictory
                                     ? '(reaching the cap wins immediately)'
                                     : '(capital victory disabled in this mode)'}
                                   . Up to{' '}
                                   <strong className="spa-tabular text-[var(--spa-amber-hot)]">
-                                    {activeMode.rules.maxActiveUnitsPerSeat > 0
-                                      ? activeMode.rules.maxActiveUnitsPerSeat
+                                    {effectiveMode.rules.maxActiveUnitsPerSeat > 0
+                                      ? effectiveMode.rules.maxActiveUnitsPerSeat
                                       : rs.maxActiveUnitsPerSeat}
                                   </strong>{' '}
                                   active ships may be fielded per commander.{' '}
@@ -386,9 +434,9 @@ export const SpacePiratesArenaRulesModal: React.FC<SpacePiratesArenaRulesModalPr
                               </strong>{' '}
                               · Time limit:{' '}
                               <strong className="spa-tabular text-[var(--spa-amber-hot)]">
-                                {activeMode
-                                  ? activeMode.rules.matchTimeLimitSec > 0
-                                    ? `${activeMode.rules.matchTimeLimitSec}s`
+                                {effectiveMode
+                                  ? effectiveMode.rules.matchTimeLimitSec > 0
+                                    ? `${effectiveMode.rules.matchTimeLimitSec}s`
                                     : 'Unlimited'
                                   : 'Per Game Mode'}
                               </strong>{' '}
@@ -424,16 +472,16 @@ export const SpacePiratesArenaRulesModal: React.FC<SpacePiratesArenaRulesModalPr
                                   BANK HEALTH
                                 </span>
                               </div>
-                              <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-[var(--spa-text-secondary)] spa-tabular">
+                              <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-[var(--spa-text-secondary)] spa-tabular select-text">
                                 <span>
                                   Health:{' '}
                                   <strong className="text-[var(--spa-emerald)]">
-                                    {activeMode
-                                      ? `Held Bank ($${(activeMode.rules.startingResource > 0
-                                          ? activeMode.rules.startingResource
+                                    {effectiveMode
+                                      ? `Held Bank ($${(effectiveMode.rules.startingResource > 0
+                                          ? effectiveMode.rules.startingResource
                                           : rs.startingResource
-                                        ).toLocaleString()} / $${(activeMode.rules.maxResourceMeter > 0
-                                          ? activeMode.rules.maxResourceMeter
+                                        ).toLocaleString()} / $${(effectiveMode.rules.maxResourceMeter > 0
+                                          ? effectiveMode.rules.maxResourceMeter
                                           : rs.maxResourceMeter
                                         ).toLocaleString()})`
                                       : 'Held Bank Balance (Per Mode)'}
@@ -442,7 +490,7 @@ export const SpacePiratesArenaRulesModal: React.FC<SpacePiratesArenaRulesModalPr
                                 <span>
                                   PD Weapon:{' '}
                                   {cornerBase.canFire ? (
-                                    activeMode && !activeMode.rules.basePointDefenseEnabled ? (
+                                    effectiveMode && !effectiveMode.rules.basePointDefenseEnabled ? (
                                       <strong className="text-[var(--spa-text-muted)] uppercase">
                                         Disabled in Mode
                                       </strong>
@@ -450,7 +498,7 @@ export const SpacePiratesArenaRulesModal: React.FC<SpacePiratesArenaRulesModalPr
                                       <strong className="text-[var(--spa-amber-hot)]">
                                         {cornerBase.damagePerShot} dmg / {cornerBase.maxCooldown}t (
                                         {cornerBase.projectileRange}px)
-                                        {!activeMode ? ' · Mode-gated' : ''}
+                                        {!effectiveMode ? ' · Mode-gated' : ''}
                                       </strong>
                                     )
                                   ) : (
@@ -476,7 +524,7 @@ export const SpacePiratesArenaRulesModal: React.FC<SpacePiratesArenaRulesModalPr
                             >
                               <div className="flex items-center gap-2.5">
                                 {flagshipSprite && (
-                                  <div className="size-10 spa-chamfer-sm bg-[#080d18] border border-[var(--spa-border-amber)] flex items-center justify-center shrink-0">
+                                  <div className="size-10 spa-chamfer-sm bg-[var(--spa-surface-void)] border border-[var(--spa-border-amber)] flex items-center justify-center shrink-0">
                                     <img
                                       src={flagshipSprite}
                                       alt={flagshipUnit.displayName}
@@ -495,7 +543,7 @@ export const SpacePiratesArenaRulesModal: React.FC<SpacePiratesArenaRulesModalPr
                                   MOBILE COMMAND
                                 </span>
                               </div>
-                              <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-[var(--spa-text-secondary)] spa-tabular">
+                              <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-[var(--spa-text-secondary)] spa-tabular select-text">
                                 <span>
                                   Shield:{' '}
                                   <strong className="text-[var(--spa-cyan)]">
@@ -587,7 +635,7 @@ export const SpacePiratesArenaRulesModal: React.FC<SpacePiratesArenaRulesModalPr
                                 tone="emerald"
                                 contentClassName="p-3 flex items-center gap-2.5"
                               >
-                                <div className="size-10 spa-chamfer-sm bg-[#080d18] border border-[var(--spa-border-emerald)] flex items-center justify-center shrink-0">
+                                <div className="size-10 spa-chamfer-sm bg-[var(--spa-surface-void)] border border-[var(--spa-border-emerald)] flex items-center justify-center shrink-0">
                                   {sprite ? (
                                     <img
                                       src={sprite}
@@ -599,7 +647,7 @@ export const SpacePiratesArenaRulesModal: React.FC<SpacePiratesArenaRulesModalPr
                                     <Shield className="size-4 text-[var(--spa-emerald)]" />
                                   )}
                                 </div>
-                                <div className="min-w-0 flex-1">
+                                <div className="min-w-0 flex-1 select-text">
                                   <div className="flex items-center justify-between gap-1">
                                     <span className="font-display text-xs font-bold uppercase text-[var(--spa-text-primary)] truncate">
                                       {u.displayName}
@@ -639,7 +687,7 @@ export const SpacePiratesArenaRulesModal: React.FC<SpacePiratesArenaRulesModalPr
                                 key={u.unitClass}
                                 contentClassName="p-3 flex items-start gap-3"
                               >
-                                <div className="size-11 spa-chamfer-sm bg-[#080d18] border border-[var(--spa-border-cyan)] flex items-center justify-center shrink-0">
+                                <div className="size-11 spa-chamfer-sm bg-[var(--spa-surface-void)] border border-[var(--spa-border-cyan)] flex items-center justify-center shrink-0">
                                   {sprite ? (
                                     <img
                                       src={sprite}
@@ -651,7 +699,7 @@ export const SpacePiratesArenaRulesModal: React.FC<SpacePiratesArenaRulesModalPr
                                     <Shield className="size-4 text-[var(--spa-cyan)]" />
                                   )}
                                 </div>
-                                <div className="min-w-0 flex-1">
+                                <div className="min-w-0 flex-1 select-text">
                                   <div className="flex items-center justify-between gap-2">
                                     <div className="flex items-center gap-1.5 min-w-0">
                                       <span className="font-display text-sm font-bold uppercase tracking-wide text-[var(--spa-text-primary)] truncate">
@@ -746,8 +794,8 @@ export const SpacePiratesArenaRulesModal: React.FC<SpacePiratesArenaRulesModalPr
                       <h3 className="font-display text-base font-bold uppercase tracking-[0.1em] text-[var(--spa-amber-hot)]">
                         Drifting Resource Tiers ({resources.length})
                       </h3>
-                      <div className="spa-surface-well spa-chamfer-sm overflow-hidden">
-                        <table className="w-full text-left text-xs border-collapse">
+                      <div className="spa-surface-well border-2 border-[var(--spa-border-dim)] overflow-x-auto select-text">
+                        <table className="w-full min-w-[600px] text-left text-xs border-collapse">
                           <thead className="bg-[rgba(17,22,34,0.88)] text-[10px] font-mono uppercase tracking-wider text-[var(--spa-text-muted)] border-b border-[var(--spa-border-dim)]">
                             <tr>
                               <th className="px-3.5 py-2">Resource</th>

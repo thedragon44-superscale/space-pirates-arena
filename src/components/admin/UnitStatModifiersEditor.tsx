@@ -1,12 +1,17 @@
 // src/components/admin/UnitStatModifiersEditor.tsx
-// Composable multi-variable Unit Config modifier builder for Pilot Skills & Perks.
-import React, { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, Plus, Search, Sliders, Trash2 } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { TacticalSelect } from '@/components/ui/tactical';
+// Broadcast Deck Dialect-A composable multi-variable Unit Config modifier builder for Pilot Skills & Perks.
+// Single grouped TacticalCombobox, duplicate-variable guard, polarity-colored rows, full units, dirty/undo.
+import React, { useMemo, useRef } from 'react';
+import { AlertTriangle, RotateCcw, Sliders } from 'lucide-react';
+import { cn } from '@/lib/utils';
+import {
+  InlineConfirmArm,
+  TacticalCombobox,
+  TacticalNumberInput,
+  TacticalSegmentedControl,
+  TacticalSelect,
+  type TacticalComboboxOption,
+} from '@/components/admin/ui';
 import type {
   UnitStatModifier,
   UnitStatModifierOp,
@@ -21,98 +26,11 @@ import {
 
 const MAX_MODIFIERS = 16;
 
-const CATEGORY_ORDER: readonly { id: string; label: string; short: string }[] = [
-  { id: 'all', label: 'All Variables', short: 'All' },
-  { id: 'vitals', label: 'Vitals & Armor', short: 'Vitals' },
-  { id: 'weapons', label: 'Weapons & Thermal', short: 'Weapons' },
-  { id: 'flight', label: 'Flight & Handling', short: 'Flight' },
-  { id: 'sensors', label: 'Sensors & Stealth', short: 'Sensors' },
-  { id: 'logistics', label: 'Logistics & Bays', short: 'Logistics' },
-  { id: 'special', label: 'Special / Admiral', short: 'Special' },
-];
-
 const INSTANT_SKILL_KEYS = new Set([
   'special.deployAuxiliary',
   'special.shieldBurstPct',
   'special.hullRepairPct',
 ]);
-
-interface ModifierNumberInputProps {
-  value: number;
-  isPct: boolean;
-  onCommitStored: (storedVal: number) => void;
-  className?: string;
-}
-
-const ModifierNumberInput: React.FC<ModifierNumberInputProps> = ({
-  value,
-  isPct,
-  onCommitStored,
-  className,
-}) => {
-  const [text, setText] = useState<string>(String(value));
-  const [focused, setFocused] = useState<boolean>(false);
-
-  useEffect(() => {
-    if (!focused) {
-      setText(String(value));
-    }
-  }, [value, focused]);
-
-  const toStored = (num: number) => (isPct ? Math.round(num * 100) / 10000 : num);
-
-  return (
-    <Input
-      type="text"
-      inputMode="decimal"
-      value={focused ? text : String(value)}
-      onFocus={() => {
-        setFocused(true);
-        setText(String(value));
-      }}
-      onChange={(e) => {
-        const nextText = e.target.value;
-        // Allow optional leading minus, digits, and single decimal point while typing
-        if (!/^-?\d*\.?\d*$/.test(nextText)) return;
-        setText(nextText);
-        if (
-          nextText === '' ||
-          nextText === '-' ||
-          nextText === '.' ||
-          nextText === '-.' ||
-          nextText.endsWith('.')
-        ) {
-          return;
-        }
-        const parsed = Number(nextText);
-        if (Number.isFinite(parsed)) {
-          onCommitStored(toStored(parsed));
-        }
-      }}
-      onBlur={() => {
-        setFocused(false);
-        const trimmed = text.trim();
-        if (trimmed === '' || trimmed === '-' || trimmed === '.' || trimmed === '-.') {
-          setText(String(value));
-          return;
-        }
-        const parsed = Number(trimmed);
-        if (Number.isFinite(parsed)) {
-          onCommitStored(toStored(parsed));
-          setText(String(parsed));
-        } else {
-          setText(String(value));
-        }
-      }}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') {
-          e.currentTarget.blur();
-        }
-      }}
-      className={className}
-    />
-  );
-};
 
 export interface UnitStatModifiersEditorProps {
   context: 'skill' | 'perk';
@@ -121,6 +39,8 @@ export interface UnitStatModifiersEditorProps {
   usingFallbackRegistry?: boolean;
   onChange: (next: UnitStatModifier[]) => void;
   durationSec?: number;
+  /** Optional baseline list for row-level dirty indicators & single-click undo */
+  baselineModifiers?: UnitStatModifier[];
 }
 
 function defaultModifierForMeta(meta: UnitStatVarMeta): UnitStatModifier {
@@ -135,9 +55,26 @@ function defaultModifierForMeta(meta: UnitStatVarMeta): UnitStatModifier {
     };
   }
   const op: UnitStatModifierOp = meta.defaultOp === 'flat' ? 'flat' : 'percent';
-  const defaultVal = op === 'percent' ? (meta.lowerIsBetter ? -0.15 : 0.15) : meta.unit === 'ratio' ? 0.15 : 1;
+  const defaultVal =
+    op === 'percent' ? (meta.lowerIsBetter ? -0.15 : 0.15) : meta.unit === 'ratio' ? 0.15 : 1;
   return { varKey: meta.varKey, op, value: defaultVal };
 }
+
+function modifiersEqual(a?: UnitStatModifier, b?: UnitStatModifier): boolean {
+  if (!a || !b) return false;
+  return (
+    a.varKey === b.varKey &&
+    a.op === b.op &&
+    (a.value ?? 0) === (b.value ?? 0) &&
+    Boolean(a.boolValue) === Boolean(b.boolValue) &&
+    (a.stringValue ?? '') === (b.stringValue ?? '')
+  );
+}
+
+const BOOL_SEGMENT_OPTIONS = [
+  { value: 'true', label: 'TRUE (ON)' },
+  { value: 'false', label: 'FALSE (OFF)' },
+] as const;
 
 export const UnitStatModifiersEditor: React.FC<UnitStatModifiersEditorProps> = ({
   context,
@@ -146,16 +83,13 @@ export const UnitStatModifiersEditor: React.FC<UnitStatModifiersEditorProps> = (
   usingFallbackRegistry = false,
   onChange,
   durationSec,
+  baselineModifiers,
 }) => {
-  const [categoryFilter, setCategoryFilter] = useState<string>('all');
-  const [search, setSearch] = useState<string>('');
-  const [pickerVarKey, setPickerVarKey] = useState<string>('');
+  const initialBaselineRef = useRef<UnitStatModifier[]>(modifiers);
+  const effectiveBaseline = baselineModifiers ?? initialBaselineRef.current;
 
   const eligibleRegistry = useMemo(
-    () =>
-      registry.filter((m) =>
-        context === 'skill' ? !m.perkOnly : !m.skillOnly
-      ),
+    () => registry.filter((m) => (context === 'skill' ? !m.perkOnly : !m.skillOnly)),
     [registry, context]
   );
 
@@ -164,56 +98,47 @@ export const UnitStatModifiersEditor: React.FC<UnitStatModifiersEditorProps> = (
     [eligibleRegistry]
   );
 
-  const filteredRegistry = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return eligibleRegistry.filter((m) => {
-      if (categoryFilter !== 'all' && m.category !== categoryFilter) return false;
-      if (!q) return true;
-      return (
-        m.label.toLowerCase().includes(q) ||
-        m.shortLabel.toLowerCase().includes(q) ||
-        m.varKey.toLowerCase().includes(q) ||
-        m.categoryLabel.toLowerCase().includes(q)
-      );
-    });
-  }, [eligibleRegistry, categoryFilter, search]);
+  const usedVarKeys = useMemo(() => new Set(modifiers.map((m) => m.varKey)), [modifiers]);
 
-  const groupedAll = useMemo(() => {
-    const groups = new Map<string, { label: string; items: UnitStatVarMeta[] }>();
-    for (const item of eligibleRegistry) {
-      let g = groups.get(item.category);
-      if (!g) {
-        g = { label: item.categoryLabel, items: [] };
-        groups.set(item.category, g);
-      }
-      g.items.push(item);
-    }
-    return Array.from(groups.values());
+  const baselineByKey = useMemo(() => {
+    const map = new Map<string, UnitStatModifier>();
+    for (const m of effectiveBaseline) map.set(m.varKey, m);
+    return map;
+  }, [effectiveBaseline]);
+
+  const addComboboxOptions = useMemo<TacticalComboboxOption[]>(() => {
+    return eligibleRegistry.map((item) => {
+      const alreadyAdded = usedVarKeys.has(item.varKey);
+      const typeTag =
+        item.valueType === 'boolean'
+          ? 'BOOL'
+          : item.valueType === 'enum'
+          ? 'ENUM'
+          : item.unit || item.defaultOp?.toUpperCase() || 'NUM';
+      return {
+        value: item.varKey,
+        label: item.label,
+        group: item.categoryLabel,
+        badge: alreadyAdded ? 'ADDED' : typeTag,
+        meta: item.varKey,
+        searchText: `${item.shortLabel} ${item.unit ?? ''}`,
+        disabled: alreadyAdded,
+      };
+    });
+  }, [eligibleRegistry, usedVarKeys]);
+
+  const rowSelectOptions = useMemo(() => {
+    return eligibleRegistry.map((item) => ({
+      value: item.varKey,
+      label: `${item.label}${item.unit ? ` (${item.unit})` : ''}`,
+      badge: item.categoryLabel,
+      searchText: `${item.varKey} ${item.shortLabel}`,
+    }));
   }, [eligibleRegistry]);
 
-  const groupedFiltered = useMemo(() => {
-    const groups = new Map<string, { label: string; items: UnitStatVarMeta[] }>();
-    for (const item of filteredRegistry) {
-      let g = groups.get(item.category);
-      if (!g) {
-        g = { label: item.categoryLabel, items: [] };
-        groups.set(item.category, g);
-      }
-      g.items.push(item);
-    }
-    return Array.from(groups.values());
-  }, [filteredRegistry]);
-
-  const effectivePickerKey = useMemo(() => {
-    if (pickerVarKey && filteredRegistry.some((m) => m.varKey === pickerVarKey)) {
-      return pickerVarKey;
-    }
-    return filteredRegistry[0]?.varKey ?? eligibleRegistry[0]?.varKey ?? '';
-  }, [pickerVarKey, filteredRegistry, eligibleRegistry]);
-
   const addVariable = (varKey: string) => {
-    if (modifiers.length >= MAX_MODIFIERS) return;
-    const meta = registryMap.get(varKey) ?? eligibleRegistry[0];
+    if (!varKey || modifiers.length >= MAX_MODIFIERS || usedVarKeys.has(varKey)) return;
+    const meta = registryMap.get(varKey);
     if (!meta) return;
     onChange([...modifiers, defaultModifierForMeta(meta)]);
   };
@@ -230,6 +155,10 @@ export const UnitStatModifiersEditor: React.FC<UnitStatModifiersEditorProps> = (
 
   const handleRowVarChange = (index: number, newVarKey: string) => {
     const cur = modifiers[index];
+    if (!cur || newVarKey === cur.varKey) return;
+    // Duplicate-variable guard across rows
+    if (modifiers.some((m, i) => i !== index && m.varKey === newVarKey)) return;
+
     const nextMeta = registryMap.get(newVarKey);
     if (!nextMeta) {
       updateRow(index, { ...cur, varKey: newVarKey });
@@ -254,8 +183,6 @@ export const UnitStatModifiersEditor: React.FC<UnitStatModifiersEditorProps> = (
       });
       return;
     }
-    // Numeric variable: reset to nextMeta's default op/value when switching from bool/enum,
-    // crossing special.* boundaries, or changing between mismatched default ops.
     if (
       cur.op === 'bool' ||
       cur.op === 'enum' ||
@@ -278,39 +205,67 @@ export const UnitStatModifiersEditor: React.FC<UnitStatModifiersEditorProps> = (
     (durationSec ?? 0) <= 0 &&
     modifiers.some((m) => !INSTANT_SKILL_KEYS.has(m.varKey));
 
+  const isDirtyList =
+    modifiers.length !== effectiveBaseline.length ||
+    modifiers.some((m, i) => !modifiersEqual(m, effectiveBaseline[i]));
+
   return (
-    <div className="sm:col-span-2 rounded-lg border border-slate-800 bg-slate-900/55 p-3.5 flex flex-col gap-3">
-      {/* Header + Count */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <div
+      className={cn(
+        'sm:col-span-2 rounded-none border-2 border-[var(--spa-border-dim)] bg-[var(--spa-surface-bulkhead)] p-3 flex flex-col gap-3',
+        isDirtyList && 'border-l-4 border-l-[var(--spa-amber)]'
+      )}
+    >
+      {/* Header + Count + Undo All */}
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b-2 border-[var(--spa-border-dim)]">
         <div className="flex items-center gap-2">
-          <Sliders className="size-3.5 text-amber-400" />
-          <Label className="text-xs font-semibold uppercase tracking-wide text-amber-300 m-0">
-            Unit Tuning Variable Modifiers
-          </Label>
-          <Badge variant="outline" className="text-[10px] font-mono border-slate-700 text-slate-300">
-            {modifiers.length}/{MAX_MODIFIERS}
-          </Badge>
+          <Sliders className="size-3.5 text-[var(--spa-amber)]" />
+          <span className="font-mono text-[11px] font-bold uppercase tracking-[0.12em] text-[var(--spa-amber-hot)]">
+            [UNIT TUNING VARIABLE MODIFIERS]
+          </span>
+          <span className="px-1.5 py-0.5 rounded-none bg-[var(--spa-bg-deck)] border border-[var(--spa-border-dim)] font-mono text-[10px] font-bold text-[var(--spa-text-primary)] spa-tabular">
+            [{modifiers.length}/{MAX_MODIFIERS}]
+          </span>
         </div>
-        <span className="text-[11px] text-slate-400">
-          Mix &amp; match any unit config variables ({eligibleRegistry.length} available)
-        </span>
+
+        <div className="flex items-center gap-2">
+          <span className="font-mono text-[10px] uppercase text-[var(--spa-text-muted)] spa-tabular">
+            {eligibleRegistry.length} VARS
+          </span>
+          {isDirtyList && (
+            <button
+              type="button"
+              onClick={() => onChange(effectiveBaseline.map((m) => ({ ...m })))}
+              className="h-6 px-1.5 inline-flex items-center gap-1 rounded-none border border-[var(--spa-amber)] bg-[var(--spa-bg-deck)] hover:bg-[var(--spa-amber)] text-[var(--spa-amber-hot)] hover:text-[#06070a] font-mono text-[9px] font-bold uppercase spa-snap cursor-pointer"
+            >
+              <RotateCcw className="size-2.5" />
+              <span>[RESET]</span>
+            </button>
+          )}
+        </div>
       </div>
 
-      {/* Live Preview Chips */}
+      {/* Live Inverted Polarity Preview Chips */}
       {modifiers.length > 0 && (
-        <div className="flex flex-wrap gap-1.5 rounded-md border border-slate-800/90 bg-slate-950/75 px-2.5 py-2">
+        <div className="flex flex-wrap gap-1.5 rounded-none border-2 border-[var(--spa-border-dim)] bg-[var(--spa-bg-obsidian)] px-2.5 py-2">
           {modifiers.map((m, idx) => {
             const tone = classifyUnitStatModifierTone(m, registryMap);
             const cls =
               tone === 'buff'
-                ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200'
+                ? 'bg-[var(--spa-emerald)] text-[#06070a]'
                 : tone === 'debuff'
-                  ? 'border-rose-500/40 bg-rose-500/10 text-rose-200'
-                  : 'border-cyan-500/40 bg-cyan-500/10 text-cyan-200';
+                ? 'bg-[var(--spa-danger)] text-[#06070a]'
+                : 'bg-[var(--spa-cyan)] text-[#06070a]';
             return (
-              <Badge key={`${m.varKey}-${idx}`} variant="outline" className={`text-[11px] font-mono ${cls}`}>
-                {formatUnitStatModifier(m, registryMap)}
-              </Badge>
+              <span
+                key={`${m.varKey}-${idx}`}
+                className={cn(
+                  'px-1.5 py-0.5 rounded-none font-mono text-[10px] font-bold uppercase spa-tabular',
+                  cls
+                )}
+              >
+                [{formatUnitStatModifier(m, registryMap)}]
+              </span>
             );
           })}
         </div>
@@ -318,30 +273,57 @@ export const UnitStatModifiersEditor: React.FC<UnitStatModifiersEditorProps> = (
 
       {/* Backend binary staleness notice */}
       {usingFallbackRegistry && (
-        <div className="flex items-center gap-2 rounded-md border border-amber-500/45 bg-amber-950/40 px-2.5 py-1.5 text-[11px] text-amber-200">
-          <AlertTriangle className="size-3.5 shrink-0 text-amber-400" />
-          Using client variable catalog fallback — rebuild &amp; restart the Go backend binary on the target server so saved variable modifiers persist and simulate.
+        <div className="flex items-center gap-2 rounded-none border-2 border-[var(--spa-amber)] bg-[var(--spa-amber-dim)] px-2.5 py-1.5 font-mono text-[10px] text-[var(--spa-amber-hot)]">
+          <AlertTriangle className="size-3.5 shrink-0" />
+          <span>
+            Using client variable catalog fallback — rebuild &amp; restart the Go backend binary so saved variable modifiers persist and simulate.
+          </span>
         </div>
       )}
 
       {/* Duration hint for skills with unit stat modifiers */}
       {needsDurationWarning && (
-        <div className="flex items-center gap-2 rounded-md border border-amber-500/40 bg-amber-950/35 px-2.5 py-1.5 text-[11px] text-amber-200">
-          <AlertTriangle className="size-3.5 shrink-0 text-amber-400" />
-          Unit stat buffs/debuffs require Duration &gt; 0 sec to stay active when triggered.
+        <div className="flex items-center gap-2 rounded-none border-2 border-[var(--spa-amber)] bg-[var(--spa-amber-dim)] px-2.5 py-1.5 font-mono text-[10px] text-[var(--spa-amber-hot)]">
+          <AlertTriangle className="size-3.5 shrink-0" />
+          <span>
+            Unit stat buffs/debuffs require Duration &gt; 0 sec to stay active when triggered.
+          </span>
         </div>
       )}
 
+      {/* Single Grouped Combobox Adder (Dialect A — replaces redundant pills + search + select + add) */}
+      <div className="flex items-center gap-2">
+        <div className="flex-1 min-w-0">
+          <TacticalCombobox
+            value=""
+            onChange={addVariable}
+            options={addComboboxOptions}
+            placeholder={
+              modifiers.length >= MAX_MODIFIERS
+                ? `Maximum ${MAX_MODIFIERS} modifiers reached`
+                : '+ Search & add unit tuning variable...'
+            }
+            searchPlaceholder="Filter by variable name, subsystem, or key..."
+            emptyText="No eligible variables match"
+            allowClear={false}
+            size="md"
+            disabled={modifiers.length >= MAX_MODIFIERS || eligibleRegistry.length === 0}
+            ariaLabel="Add unit tuning variable modifier"
+          />
+        </div>
+      </div>
+
       {/* Active Modifier Rows */}
-      <div className="flex flex-col gap-2">
+      <div className="flex flex-col gap-1.5">
         {modifiers.length === 0 && (
-          <div className="rounded-md border border-dashed border-slate-700/80 bg-slate-950/40 px-3 py-4 text-center text-xs text-slate-400">
-            No unit variable modifiers yet. Pick a variable below and click <strong className="text-slate-200">Add Variable</strong>.
+          <div className="rounded-none border-2 border-dashed border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] px-3 py-4 text-center font-mono text-[11px] text-[var(--spa-text-muted)]">
+            No unit variable modifiers configured. Select a variable from the combobox above to add one.
           </div>
         )}
 
         {modifiers.map((mod, idx) => {
           const meta = registryMap.get(mod.varKey);
+          const tone = classifyUnitStatModifierTone(mod, registryMap);
           const isBool = meta?.valueType === 'boolean' || mod.op === 'bool';
           const isEnum = meta?.valueType === 'enum' || mod.op === 'enum';
           const isPct = !isBool && !isEnum && mod.op === 'percent';
@@ -349,213 +331,166 @@ export const UnitStatModifiersEditor: React.FC<UnitStatModifiersEditorProps> = (
             ? Math.round((mod.value ?? 0) * 10000) / 100
             : mod.value ?? 0;
 
+          const baseRow = baselineByKey.get(mod.varKey);
+          const rowDirty = !baseRow || !modifiersEqual(mod, baseRow);
+
+          const polarityBorder =
+            tone === 'buff'
+              ? 'border-l-[var(--spa-emerald)]'
+              : tone === 'debuff'
+              ? 'border-l-[var(--spa-danger)]'
+              : 'border-l-[var(--spa-cyan)]';
+
+          const rowOptions = [
+            ...(!meta
+              ? [{ value: mod.varKey, label: `${mod.varKey} (custom)`, badge: 'CUSTOM' }]
+              : []),
+            ...rowSelectOptions.map((opt) => ({
+              ...opt,
+              disabled: opt.value !== mod.varKey && usedVarKeys.has(opt.value),
+            })),
+          ];
+
+          const fullUnit = isPct ? '%' : meta?.unit || undefined;
+
           return (
             <div
               key={`${idx}-${mod.varKey}`}
-              className="grid grid-cols-12 gap-2 items-center rounded-md border border-slate-800 bg-slate-950/80 p-2"
+              className={cn(
+                'grid grid-cols-12 gap-2 items-center rounded-none border-2 border-[var(--spa-border-dim)] border-l-4 bg-[var(--spa-surface-well)] p-2 spa-snap',
+                polarityBorder
+              )}
             >
               {/* Variable selector */}
-              <div className="col-span-12 sm:col-span-5">
+              <div className="col-span-12 sm:col-span-5 min-w-0">
                 <TacticalSelect
+                  compact
                   searchable
+                  dirty={rowDirty}
                   ariaLabel={`Modifier ${idx + 1} variable`}
                   value={mod.varKey}
                   onValueChange={(val) => handleRowVarChange(idx, val)}
-                  options={[
-                    ...(!meta
-                      ? [{ value: mod.varKey, label: `${mod.varKey} (custom)`, badge: 'CUSTOM' }]
-                      : []),
-                    ...groupedAll.flatMap((grp) =>
-                      grp.items.map((item) => ({
-                        value: item.varKey,
-                        label: `${item.label}${item.unit ? ` (${item.unit})` : ''}`,
-                        badge: grp.label,
-                      }))
-                    ),
-                  ]}
+                  options={rowOptions}
                 />
               </div>
 
               {/* Operation + Value */}
               {isBool ? (
-                <div className="col-span-10 sm:col-span-6 flex items-center gap-1.5">
-                  <span className="text-[11px] font-mono text-slate-400 px-1.5">SET</span>
-                  <button
-                    type="button"
-                    onClick={() => updateRow(idx, { varKey: mod.varKey, op: 'bool', boolValue: true })}
-                    className={`flex-1 h-8 rounded-md border text-xs font-mono font-semibold cursor-pointer transition ${
-                      mod.boolValue
-                        ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200'
-                        : 'border-slate-700 bg-slate-900/70 text-slate-400 hover:border-slate-500'
-                    }`}
-                  >
-                    TRUE (ON)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => updateRow(idx, { varKey: mod.varKey, op: 'bool', boolValue: false })}
-                    className={`flex-1 h-8 rounded-md border text-xs font-mono font-semibold cursor-pointer transition ${
-                      !mod.boolValue
-                        ? 'border-rose-400 bg-rose-500/20 text-rose-200'
-                        : 'border-slate-700 bg-slate-900/70 text-slate-400 hover:border-slate-500'
-                    }`}
-                  >
-                    FALSE (OFF)
-                  </button>
+                <div className="col-span-9 sm:col-span-5 flex items-center gap-1.5">
+                  <span className="font-mono text-[10px] font-bold uppercase text-[var(--spa-text-muted)] shrink-0">
+                    [SET]
+                  </span>
+                  <TacticalSegmentedControl
+                    value={mod.boolValue ? 'true' : 'false'}
+                    onValueChange={(v) =>
+                      updateRow(idx, { varKey: mod.varKey, op: 'bool', boolValue: v === 'true' })
+                    }
+                    options={BOOL_SEGMENT_OPTIONS}
+                    accent={mod.boolValue ? 'emerald' : 'danger'}
+                    size="sm"
+                    fullWidth
+                    ariaLabel={`Modifier ${idx + 1} boolean value`}
+                  />
                 </div>
               ) : isEnum ? (
-                <div className="col-span-10 sm:col-span-6 flex items-center gap-1.5">
-                  <span className="text-[11px] font-mono text-slate-400 px-1.5 shrink-0">SET</span>
-                  <TacticalSelect
-                    ariaLabel={`Modifier ${idx + 1} option`}
-                    value={mod.stringValue ?? meta?.enumOptions?.[0] ?? ''}
-                    onValueChange={(val) =>
-                      updateRow(idx, {
-                        varKey: mod.varKey,
-                        op: 'enum',
-                        stringValue: val,
-                      })
-                    }
-                    options={(meta?.enumOptions ?? []).map((opt) => ({
-                      value: opt,
-                      label: formatEnumOptionLabel(opt),
-                    }))}
-                  />
+                <div className="col-span-9 sm:col-span-5 flex items-center gap-1.5">
+                  <span className="font-mono text-[10px] font-bold uppercase text-[var(--spa-text-muted)] shrink-0">
+                    [SET]
+                  </span>
+                  <div className="flex-1 min-w-0">
+                    <TacticalSelect
+                      compact
+                      ariaLabel={`Modifier ${idx + 1} option`}
+                      value={mod.stringValue ?? meta?.enumOptions?.[0] ?? ''}
+                      onValueChange={(val) =>
+                        updateRow(idx, {
+                          varKey: mod.varKey,
+                          op: 'enum',
+                          stringValue: val,
+                        })
+                      }
+                      options={(meta?.enumOptions ?? []).map((opt) => ({
+                        value: opt,
+                        label: formatEnumOptionLabel(opt),
+                      }))}
+                    />
+                  </div>
                 </div>
               ) : (
                 <>
-                  <div className="col-span-5 sm:col-span-3">
+                  <div className="col-span-5 sm:col-span-2">
                     {mod.varKey.startsWith('special.') ? (
                       <TacticalSelect
+                        compact
                         ariaLabel={`Modifier ${idx + 1} operation`}
                         value={meta?.defaultOp || mod.op}
                         onValueChange={() => {}}
                         disabled
                         options={[
                           (meta?.defaultOp || mod.op) === 'percent'
-                            ? { value: 'percent', label: '% Percent' }
+                            ? { value: 'percent', label: '% Pct' }
                             : { value: 'flat', label: '+/- Flat' },
                         ]}
                       />
                     ) : (
                       <TacticalSelect
+                        compact
                         ariaLabel={`Modifier ${idx + 1} operation`}
                         value={mod.op}
                         onValueChange={(val) => {
                           const nextOp = val as UnitStatModifierOp;
-                          updateRow(idx, { varKey: mod.varKey, op: nextOp, value: mod.value ?? 0 });
+                          updateRow(idx, {
+                            varKey: mod.varKey,
+                            op: nextOp,
+                            value: mod.value ?? 0,
+                          });
                         }}
                         options={[
-                          { value: 'percent', label: '% Percent' },
+                          { value: 'percent', label: '% Pct' },
                           { value: 'flat', label: '+/- Flat' },
-                          { value: 'set', label: '= Override' },
+                          { value: 'set', label: '= Set' },
                         ]}
                       />
                     )}
                   </div>
-                  <div className="col-span-5 sm:col-span-3 relative">
-                    <ModifierNumberInput
+                  <div className="col-span-4 sm:col-span-3">
+                    <TacticalNumberInput
                       value={displayNum}
-                      isPct={isPct}
-                      onCommitStored={(stored) =>
-                        updateRow(idx, { varKey: mod.varKey, op: mod.op, value: stored })
-                      }
-                      className="h-8 bg-slate-950 border-slate-700/90 font-mono text-xs pr-9 text-slate-100"
+                      allowNegative
+                      unit={fullUnit}
+                      size="sm"
+                      dirty={rowDirty}
+                      ariaLabel={`${meta?.label || mod.varKey} value`}
+                      onCommit={(num) => {
+                        const stored = isPct ? Math.round(num * 100) / 10000 : num;
+                        updateRow(idx, { varKey: mod.varKey, op: mod.op, value: stored });
+                      }}
                     />
-                    <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[10px] font-mono text-slate-400">
-                      {isPct ? '%' : meta?.unit && meta.unit.length <= 5 ? meta.unit : ''}
-                    </span>
                   </div>
                 </>
               )}
 
-              {/* Remove row */}
-              <div className="col-span-2 sm:col-span-1 flex justify-end">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => removeRow(idx)}
-                  aria-label={`Remove modifier ${idx + 1}`}
-                  className="h-8 w-8 p-0 text-slate-400 hover:text-rose-300 hover:bg-rose-950/40 cursor-pointer"
-                >
-                  <Trash2 className="size-3.5" />
-                </Button>
+              {/* Row Undo & Tier 1 Inline Confirm Delete */}
+              <div className="col-span-3 sm:col-span-2 flex items-center justify-end gap-1">
+                {baseRow && rowDirty && (
+                  <button
+                    type="button"
+                    aria-label={`Revert ${meta?.label || mod.varKey}`}
+                    title="Revert modifier to baseline"
+                    onClick={() => updateRow(idx, { ...baseRow })}
+                    className="inline-flex h-7 w-7 items-center justify-center rounded-none border-2 border-[var(--spa-amber)]/60 bg-[var(--spa-bg-deck)] text-[var(--spa-amber)] hover:bg-[var(--spa-amber)] hover:text-[#06070a] spa-snap cursor-pointer shrink-0"
+                  >
+                    <RotateCcw className="size-3" />
+                  </button>
+                )}
+                <InlineConfirmArm
+                  onConfirm={() => removeRow(idx)}
+                  ariaLabel={`Remove modifier ${meta?.label || mod.varKey}`}
+                />
               </div>
             </div>
           );
         })}
-      </div>
-
-      {/* Add Variable Bar with Subsystem Filter & Search */}
-      <div className="rounded-md border border-slate-800/90 bg-slate-950/60 p-2.5 flex flex-col gap-2">
-        <div className="flex flex-wrap gap-1">
-          {CATEGORY_ORDER.map((cat) => {
-            const active = categoryFilter === cat.id;
-            return (
-              <button
-                key={cat.id}
-                type="button"
-                onClick={() => setCategoryFilter(cat.id)}
-                className={`px-2 py-0.5 rounded text-[11px] font-medium transition cursor-pointer border ${
-                  active
-                    ? 'border-amber-400/70 bg-amber-500/20 text-amber-200'
-                    : 'border-slate-800 bg-slate-900/70 text-slate-400 hover:text-slate-200 hover:border-slate-600'
-                }`}
-              >
-                {cat.short}
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
-          <div className="sm:col-span-4 relative">
-            <Search className="size-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <Input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search variable..."
-              className="h-8 pl-8 bg-slate-950 border-slate-700/90 text-xs text-slate-100 placeholder:text-slate-500"
-            />
-          </div>
-          <div className="sm:col-span-5">
-            <TacticalSelect
-              searchable
-              ariaLabel="Variable to add"
-              value={effectivePickerKey}
-              emptyText="No matching variables"
-              onValueChange={setPickerVarKey}
-              disabled={filteredRegistry.length === 0}
-              options={groupedFiltered.flatMap((grp) =>
-                grp.items.map((item) => ({
-                  value: item.varKey,
-                  label: `${item.label}${
-                    item.valueType === 'boolean'
-                      ? ' [Bool]'
-                      : item.valueType === 'enum'
-                        ? ' [Enum]'
-                        : item.unit
-                          ? ` (${item.unit})`
-                          : ''
-                  }`,
-                  badge: grp.label,
-                }))
-              )}
-            />
-          </div>
-          <div className="sm:col-span-3">
-            <Button
-              type="button"
-              size="sm"
-              disabled={!effectivePickerKey || modifiers.length >= MAX_MODIFIERS}
-              onClick={() => addVariable(effectivePickerKey)}
-              className="h-8 w-full text-xs font-semibold bg-amber-500/90 text-slate-950 hover:bg-amber-400 cursor-pointer"
-            >
-              <Plus className="size-3.5 mr-1" /> Add Variable
-            </Button>
-          </div>
-        </div>
       </div>
     </div>
   );

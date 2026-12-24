@@ -1,10 +1,9 @@
 // src/components/admin/campaign/TelemetryTriggerMatrixPanel.tsx
-// Panel 3 of Admin Campaign Builder: Telemetry Trigger Matrix
-// Map the 6 semantic combat hooks to telemetry_barks pools, tune cooldowns/priorities,
-// and test live Comms-HUD popups using the real CommsHudOverlay!
-import React, { useId, useMemo, useState } from 'react';
-import { Pencil, Play, Plus, Radio, Save, Trash2, Volume2 } from 'lucide-react';
-import { narrativeAudio } from '../../../audio/narrativeAudio';
+// Panel 3 of Admin Campaign Builder: Toonami Broadcast Deck Telemetry Trigger Matrix.
+// 100% data-driven speaker labels (zero hardcoded character fallbacks), TacticalCombobox
+// (zero <datalist>), TacticalAudioStrip auditioning, and InlineConfirmArm delete safety.
+import React, { useMemo, useState } from 'react';
+import { Pencil, Plus, Radio, Save, Volume2 } from 'lucide-react';
 import { SPACommsEventSnapshot } from '../../../parsers/spacePiratesArenaCodec';
 import {
   CampaignAdminSnapshot,
@@ -19,20 +18,20 @@ import {
 } from '../../../services/campaignService';
 import { LoreNation, SPAAICommander } from '../../../services/spaService';
 import { cn } from '@/lib/utils';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from '@/components/ui/tooltip';
 import { CommsHudOverlay } from '../../campaign/CommsHudOverlay';
 import { resolvePortraitPath } from '../../campaign/factionStyles';
-import { TacticalSelect, type TacticalSelectOption } from '@/components/ui/tactical';
+import {
+  DeckButton,
+  InlineConfirmArm,
+  TacticalAudioStrip,
+  TacticalCombobox,
+  type TacticalComboboxOption,
+  TacticalField,
+  TacticalNumberInput,
+  TacticalSelect,
+  TacticalSwitchRow,
+} from '../ui';
 import { MediaPickerModal } from './MediaPickerModal';
 
 export interface TelemetryTriggerMatrixPanelProps {
@@ -53,7 +52,6 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
   nations,
   onSnapshotUpdated,
 }) => {
-  const oncePerMatchId = useId();
   const [selectedTrigger, setSelectedTrigger] = useState<string>(SEMANTIC_TRIGGER_META[0].key);
   const [filterCommander, setFilterCommander] = useState<string>('all');
   const [editingBark, setEditingBark] = useState<TelemetryBark | null>(null);
@@ -101,6 +99,26 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
     return snapshot.characters.find((ch) => ch.factionId === null) || snapshot.characters[0] || null;
   };
 
+  // Pure DB-driven speaker label (zero hardcoded names)
+  const resolveSpeakerBadgeLabel = (bk: TelemetryBark): { label: string; isCommander: boolean } => {
+    const cmd = commanders.find((c) => c.commanderId === bk.commanderId);
+    if (cmd) {
+      return {
+        label: `${cmd.rankAbbr ? `${cmd.rankAbbr}. ` : ''}${cmd.name}`,
+        isCommander: true,
+      };
+    }
+    const ch = resolveCharacterForBark(bk);
+    if (ch) {
+      return { label: `Ally · ${ch.name}`, isCommander: false };
+    }
+    if (bk.factionId) {
+      const nation = nations.find((n) => n.nationId === bk.factionId);
+      if (nation) return { label: `Faction · ${nation.name}`, isCommander: false };
+    }
+    return { label: 'Unassigned Speaker', isCommander: false };
+  };
+
   const triggerLiveHudTest = (bk: TelemetryBark) => {
     const ch = resolveCharacterForBark(bk);
     const wantTag = (bk.expressionTag || 'neutral').toLowerCase().trim();
@@ -123,7 +141,7 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
       audioPath: bk.audioPath || '',
       priority: bk.priority,
       durationMs: Math.max(3000, Math.min(7000, 2200 + bk.lineText.split(/\s+/).length * 260)),
-      characterName: ch?.name || (bk.commanderId ? `Commander #${bk.commanderId}` : 'Fleet XO'),
+      characterName: ch?.name || (bk.commanderId ? `Commander #${bk.commanderId}` : 'Ally Speaker'),
       frameStyle: ch?.frameStyle || 'corsair',
       portraitPath: resolvePortraitPath(ch, bk.expressionTag),
       side: bk.commanderId || bk.factionId ? 'enemy' : 'ally',
@@ -184,42 +202,64 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
     }
   };
 
-  const speakerFilterOptions = useMemo<TacticalSelectOption[]>(() => {
+  const speakerFilterOptions = useMemo(() => {
     return [
-      { value: 'all', label: 'All Speakers', dotColor: '#38bdf8' },
-      { value: 'ally', label: 'Ally XO (Global)', dotColor: '#34d399' },
+      { value: 'all', label: 'All Speakers', colorDot: '#00e5ff' },
+      { value: 'ally', label: 'Ally / Global', colorDot: '#00ff88' },
       ...commanders.map((c) => ({
         value: String(c.commanderId),
         label: `${c.rankAbbr ? `${c.rankAbbr}. ` : ''}${c.name}`,
-        dotColor: c.navyAccentColor || '#fbbf24',
+        colorDot: c.navyAccentColor || '#ffaa00',
       })),
     ];
   }, [commanders]);
 
-  const barkCommanderOptions = useMemo<TacticalSelectOption[]>(() => {
+  const barkCommanderOptions = useMemo(() => {
     return [
-      { value: ALLY_XO_SENTINEL, label: 'Ally XO / Global', dotColor: '#34d399' },
+      { value: ALLY_XO_SENTINEL, label: 'Ally / Global', colorDot: '#00ff88' },
       ...commanders.map((c) => ({
         value: String(c.commanderId),
         label: `${c.rankAbbr ? `${c.rankAbbr}. ` : ''}${c.name}`,
-        dotColor: c.navyAccentColor || '#fbbf24',
+        colorDot: c.navyAccentColor || '#ffaa00',
       })),
     ];
   }, [commanders]);
 
-  const barkFactionOptions = useMemo<TacticalSelectOption[]>(() => {
+  const barkFactionOptions = useMemo(() => {
     return [
-      { value: NO_FACTION_SENTINEL, label: 'None / Match Commander', dotColor: '#64748b' },
+      { value: NO_FACTION_SENTINEL, label: 'None / Match Commander', colorDot: '#7b8799' },
       ...nations.map((n) => ({
         value: String(n.nationId),
         label: n.name,
-        dotColor: n.accentColor || '#38bdf8',
+        colorDot: n.accentColor || '#00e5ff',
       })),
     ];
   }, [nations]);
 
-  const inputCls =
-    'h-8 rounded-none px-2.5 bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] focus-visible:border-[var(--spa-cyan)] text-xs text-[var(--spa-text-primary)]';
+  const expressionOptions = useMemo<TacticalComboboxOption[]>(() => {
+    const tags = new Set<string>(['neutral', 'alert', 'smirk', 'damaged', 'victory']);
+    for (const ch of snapshot.characters) {
+      for (const ex of ch.expressions) {
+        if (ex.expressionTag) tags.add(ex.expressionTag);
+      }
+    }
+    return Array.from(tags).map((t) => ({
+      value: t,
+      label: t.toUpperCase(),
+      dotColor: '#00e5ff',
+    }));
+  }, [snapshot.characters]);
+
+  const audioComboboxOptions = useMemo<TacticalComboboxOption[]>(() => {
+    return media.audioFiles.map((f) => ({
+      value: f,
+      label: f.split('/').pop() || f,
+      group: 'VOICE CLIPS',
+      meta: f,
+      audioPath: f,
+      dotColor: '#00ff88',
+    }));
+  }, [media.audioFiles]);
 
   return (
     <div className="flex-1 min-h-0 overflow-hidden flex flex-col gap-3">
@@ -236,116 +276,117 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
                 setEditingBark(null);
               }}
               className={cn(
-                'p-3 rounded-none border text-left transition-colors duration-75 ease-linear cursor-pointer',
+                'p-3 rounded-none border-2 text-left spa-snap cursor-pointer',
                 active
-                  ? 'bg-[var(--spa-amber)]/14 border-[var(--spa-amber)]/75 shadow-[0_0_20px_rgba(245,158,11,0.14)]'
-                  : 'bg-[var(--spa-surface-bulkhead)] border-[var(--spa-border-dim)] hover:border-[var(--spa-border-bright)] hover:bg-[var(--spa-surface-smoked-hover)]'
+                  ? 'bg-[var(--spa-amber-dim)] border-[var(--spa-amber)]'
+                  : 'bg-[var(--spa-surface-bulkhead)] border-[var(--spa-border-dim)] hover:border-[var(--spa-border-bright)]'
               )}
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="font-display text-xs font-bold uppercase tracking-wider text-white">
+                <span className="font-display text-xs font-bold uppercase tracking-wider text-[var(--spa-text-primary)]">
                   {t.label}
                 </span>
-                <Badge
-                  variant="outline"
-                  className="h-4 px-1.5 py-0 text-[9px] font-mono bg-black/40 border-white/12 text-cyan-300 tabular-nums"
+                <span
+                  className={cn(
+                    'px-1.5 py-0.5 text-[9px] font-mono font-bold uppercase spa-tabular',
+                    active
+                      ? 'bg-[var(--spa-amber)] text-[#06070a]'
+                      : 'bg-[var(--spa-bg-deck)] border border-[var(--spa-border-dim)] text-[var(--spa-cyan)]'
+                  )}
                 >
-                  {countByTrigger[t.key] || 0} barks
-                </Badge>
+                  {countByTrigger[t.key] || 0} BARKS
+                </span>
               </div>
-              <div className="text-[10px] font-mono text-amber-300/80 mt-0.5">{t.key}</div>
-              <p className="text-[11px] text-slate-400 mt-1 leading-snug">{t.description}</p>
+              <div className="text-[10px] font-mono text-[var(--spa-amber-hot)] mt-0.5">{t.key}</div>
+              <p className="text-[11px] text-[var(--spa-text-secondary)] mt-1 leading-snug">
+                {t.description}
+              </p>
             </button>
           );
         })}
       </section>
 
       {err && (
-        <div className="p-3 rounded-none bg-rose-500/15 border border-rose-400/45 text-rose-200 text-xs font-mono">
+        <div className="shrink-0 p-3 rounded-none bg-[var(--spa-danger-dim)] border-2 border-[var(--spa-danger)] text-[var(--spa-danger)] text-xs font-mono">
           {err}
         </div>
       )}
       {msg && (
-        <div className="p-3 rounded-none bg-emerald-500/15 border border-emerald-400/45 text-emerald-200 text-xs font-mono">
+        <div className="shrink-0 p-3 rounded-none bg-[var(--spa-emerald-dim)] border-2 border-[var(--spa-emerald)] text-[var(--spa-emerald)] text-xs font-mono">
           {msg}
         </div>
       )}
 
       {/* Bark Pool Table & Filter Bar (Viewport-Locked Independent Scroll) */}
-      <section className="flex-1 min-h-0 overflow-hidden bg-[var(--spa-surface-bulkhead)] border border-[var(--spa-border-dim)] spa-chamfer-sm p-4 flex flex-col gap-3">
-        <div className="shrink-0 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--spa-border-dim)] pb-2.5">
+      <section className="flex-1 min-h-0 overflow-hidden bg-[var(--spa-surface-bulkhead)] border-2 border-[var(--spa-border-dim)] p-4 flex flex-col gap-3">
+        <div className="shrink-0 flex flex-wrap items-center justify-between gap-3 border-b-2 border-[var(--spa-border-dim)] pb-2.5">
           <div className="flex flex-wrap items-center gap-2.5">
-            <h3 className="font-display text-sm font-bold uppercase tracking-wider text-cyan-300">
+            <h3 className="font-display text-sm font-bold uppercase tracking-[0.1em] text-[var(--spa-cyan)]">
               Bark Pool: {selectedTrigger}
             </h3>
             <div className="w-56">
-              <TacticalSelect accent="amber"
+              <TacticalSelect
+                size="sm"
+                searchable
+                accent="cyan"
                 value={filterCommander}
                 options={speakerFilterOptions}
                 onValueChange={setFilterCommander}
                 ariaLabel="Filter Barks by Speaker"
-                triggerClassName="border-cyan-400/35"
               />
             </div>
           </div>
 
-          <Button
-            type="button"
-            size="sm"
-            onClick={openNewBark}
-            className="h-8 px-3 bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-display text-xs font-extrabold uppercase tracking-wider cursor-pointer"
-          >
+          <DeckButton type="button" size="md" variant="emerald" onClick={openNewBark}>
             <Plus className="size-3.5" />
             <span>Add Bark</span>
-          </Button>
+          </DeckButton>
         </div>
 
         {/* Inline Bark Editor */}
         {editingBark && (
-          <div className="p-4 rounded-none bg-[var(--spa-surface-smoked-hover)] border-2 border-[var(--spa-cyan)]/55 flex flex-col gap-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-display text-xs font-bold uppercase tracking-wider text-cyan-300">
+          <div className="shrink-0 p-4 rounded-none bg-[var(--spa-surface-well)] border-2 border-[var(--spa-cyan)] flex flex-col gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-[var(--spa-border-dim)] pb-2">
+              <span className="font-display text-xs font-bold uppercase tracking-[0.1em] text-[var(--spa-cyan)]">
                 {editingBark.id > 0 ? `Editing Bark #${editingBark.id}` : 'Create New Telemetry Bark'}
               </span>
               <div className="flex items-center gap-2">
-                <Button
+                <DeckButton
                   type="button"
-                  size="xs"
-                  variant="outline"
+                  size="sm"
+                  variant="emerald"
                   onClick={() => triggerLiveHudTest(editingBark)}
-                  className="bg-emerald-500/20 hover:bg-emerald-500/30 border-emerald-400/50 text-emerald-200 font-mono text-[10px] font-bold uppercase cursor-pointer"
                 >
                   <Radio className="size-3" />
                   <span>Test Comms-HUD</span>
-                </Button>
-                <Button
+                </DeckButton>
+                <DeckButton
                   type="button"
-                  size="xs"
-                  disabled={busy}
-                  onClick={handleSaveBark}
-                  className="px-3 bg-amber-400 hover:bg-amber-300 text-slate-950 font-display text-xs font-extrabold uppercase cursor-pointer"
+                  size="sm"
+                  variant="amber"
+                  disabled={busy || !editingBark.lineText.trim()}
+                  onClick={() => void handleSaveBark()}
                 >
                   <Save className="size-3" />
                   <span>Save Bark</span>
-                </Button>
-                <Button
+                </DeckButton>
+                <DeckButton
                   type="button"
-                  size="xs"
-                  variant="outline"
+                  size="sm"
+                  variant="ghost"
                   onClick={() => setEditingBark(null)}
-                  className="bg-white/10 border-white/15 font-mono text-[10px] text-slate-300 cursor-pointer"
                 >
                   Cancel
-                </Button>
+                </DeckButton>
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-6 gap-2.5">
-              <div className="sm:col-span-2 flex flex-col gap-1">
-                <Label className="text-[10px] font-mono uppercase text-slate-400">
-                  Commander (empty = Ally XO)
-                </Label>
-                <TacticalSelect accent="amber"
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+              <TacticalField label="Commander (empty = Ally/Global)" className="sm:col-span-4">
+                <TacticalSelect
+                  size="sm"
+                  searchable
+                  accent="cyan"
                   value={editingBark.commanderId ? String(editingBark.commanderId) : ALLY_XO_SENTINEL}
                   options={barkCommanderOptions}
                   onValueChange={(val) =>
@@ -355,15 +396,13 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
                     })
                   }
                   ariaLabel="Bark Speaker Commander"
-                  triggerClassName="border-cyan-400/35"
                 />
-              </div>
+              </TacticalField>
 
-              <div className="sm:col-span-2 flex flex-col gap-1">
-                <Label className="text-[10px] font-mono uppercase text-slate-400">
-                  Faction Override
-                </Label>
-                <TacticalSelect accent="amber"
+              <TacticalField label="Faction Override" className="sm:col-span-4">
+                <TacticalSelect
+                  size="sm"
+                  accent="amber"
                   value={editingBark.factionId ? String(editingBark.factionId) : NO_FACTION_SENTINEL}
                   options={barkFactionOptions}
                   onValueChange={(val) =>
@@ -373,130 +412,95 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
                     })
                   }
                   ariaLabel="Bark Faction Override"
-                  triggerClassName="border-amber-400/35"
                 />
-              </div>
+              </TacticalField>
 
-              <div className="flex flex-col gap-1">
-                <Label className="text-[10px] font-mono uppercase text-slate-400">Expression</Label>
-                <Input
+              <TacticalField label="Expression" className="sm:col-span-2">
+                <TacticalCombobox
                   value={editingBark.expressionTag}
-                  onChange={(e) =>
-                    setEditingBark({ ...editingBark, expressionTag: e.target.value })
-                  }
-                  className={cn(inputCls, 'font-mono')}
+                  onChange={(val) => setEditingBark({ ...editingBark, expressionTag: val })}
+                  options={expressionOptions}
+                  creatable
+                  createLabelPrefix="TAG"
+                  allowClear={false}
+                  size="sm"
+                  ariaLabel="Bark Expression Tag"
                 />
-              </div>
+              </TacticalField>
 
-              <div className="flex flex-col gap-1">
-                <Label className="text-[10px] font-mono uppercase text-slate-400">Priority</Label>
-                <Input
-                  type="number"
+              <TacticalField label="Priority" className="sm:col-span-2">
+                <TacticalNumberInput
+                  min={0}
+                  max={999}
+                  step={5}
+                  integer
+                  unit="pri"
+                  scrubbable
                   value={editingBark.priority}
-                  onChange={(e) =>
-                    setEditingBark({ ...editingBark, priority: Number(e.target.value) || 0 })
-                  }
-                  className={cn(inputCls, 'font-mono tabular-nums')}
+                  onCommit={(v) => setEditingBark({ ...editingBark, priority: v })}
                 />
-              </div>
+              </TacticalField>
             </div>
 
-            <Textarea
-              rows={2}
-              value={editingBark.lineText}
-              onChange={(e) => setEditingBark({ ...editingBark, lineText: e.target.value })}
-              placeholder="Mid-battle radio line..."
-              className="min-h-0 rounded-none p-2.5 bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] focus-visible:border-[var(--spa-cyan)] text-xs text-[var(--spa-text-primary)]"
-            />
+            <TacticalField label="Dialogue Radio Line">
+              <Textarea
+                rows={2}
+                value={editingBark.lineText}
+                onChange={(e) => setEditingBark({ ...editingBark, lineText: e.target.value })}
+                placeholder="Mid-battle radio line..."
+                className="spa-input-deck min-h-[54px] w-full p-2.5 font-mono text-xs resize-y"
+              />
+            </TacticalField>
 
-            <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 items-end">
-              <div className="sm:col-span-2 flex flex-col gap-1">
-                <Label className="text-[10px] font-mono uppercase text-slate-400">
-                  Voice Audio (.ogg / .opus / .wav / .mp3)
-                </Label>
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+              <TacticalField
+                label="Voice Audio (.ogg / .opus / .wav / .mp3)"
+                className="sm:col-span-6"
+              >
                 <div className="flex items-center gap-1.5">
-                  <Input
-                    list="bark-audio-list"
-                    value={editingBark.audioPath}
-                    onChange={(e) =>
-                      setEditingBark({ ...editingBark, audioPath: e.target.value })
-                    }
-                    placeholder="/assets/narrative/voice/bark.ogg"
-                    className={cn(inputCls, 'font-mono flex-1 min-w-0')}
-                  />
-                  {editingBark.audioPath && (
-                    <Tooltip>
-                      <TooltipTrigger
-                        render={
-                          <Button
-                            type="button"
-                            size="icon-sm"
-                            variant="outline"
-                            onClick={() =>
-                              narrativeAudio.playVoiceLine({
-                                audioPath: editingBark.audioPath,
-                                dialogueText: editingBark.lineText,
-                                radioFilter: true,
-                              })
-                            }
-                            aria-label="Audition bark clip"
-                            className="bg-emerald-500/20 hover:bg-emerald-500/30 border-emerald-400/45 text-emerald-200 cursor-pointer shrink-0"
-                          />
-                        }
-                      >
-                        <Play className="size-3" />
-                      </TooltipTrigger>
-                      <TooltipContent side="top" className="font-mono text-[10px]">
-                        Audition Bark Clip
-                      </TooltipContent>
-                    </Tooltip>
-                  )}
-                  <Button
+                  <div className="flex-1 min-w-0">
+                    <TacticalCombobox
+                      value={editingBark.audioPath}
+                      onChange={(val) => setEditingBark({ ...editingBark, audioPath: val })}
+                      options={audioComboboxOptions}
+                      creatable
+                      createLabelPrefix="CLIP"
+                      size="sm"
+                      placeholder="/assets/narrative/voice/bark.ogg"
+                      searchPlaceholder="Search voice clips..."
+                      ariaLabel="Bark Voice Audio"
+                    />
+                  </div>
+                  <DeckButton
                     type="button"
                     size="sm"
-                    variant="outline"
+                    variant="magenta"
                     onClick={() => setBarkAudioPickerOpen(true)}
-                    className="h-8 px-2.5 bg-purple-500/20 hover:bg-purple-500/30 border-purple-400/50 text-purple-200 font-mono text-[10px] font-bold uppercase cursor-pointer shrink-0"
                   >
                     <Volume2 className="size-3" />
-                    <span>Audio</span>
-                  </Button>
+                    <span>Library</span>
+                  </DeckButton>
                 </div>
-                <datalist id="bark-audio-list">
-                  {media.audioFiles.map((f) => (
-                    <option key={f} value={f} />
-                  ))}
-                </datalist>
-              </div>
+              </TacticalField>
 
-              <div className="flex flex-col gap-1">
-                <Label className="text-[10px] font-mono uppercase text-slate-400">
-                  Cooldown (sec)
-                </Label>
-                <Input
-                  type="number"
+              <TacticalField label="Cooldown" className="sm:col-span-3">
+                <TacticalNumberInput
                   min={0}
+                  max={600}
+                  step={5}
+                  integer
+                  unit="s"
+                  scrubbable
                   value={editingBark.cooldownSec}
-                  onChange={(e) =>
-                    setEditingBark({
-                      ...editingBark,
-                      cooldownSec: Math.max(0, Number(e.target.value) || 0),
-                    })
-                  }
-                  className={cn(inputCls, 'font-mono tabular-nums')}
+                  onCommit={(v) => setEditingBark({ ...editingBark, cooldownSec: v })}
                 />
-              </div>
+              </TacticalField>
 
-              <div className="flex items-center justify-between gap-2 h-8 px-3 rounded-none bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)]">
-                <Label
-                  htmlFor={oncePerMatchId}
-                  className="text-xs font-mono text-slate-200 cursor-pointer"
-                >
-                  Once / Match
-                </Label>
-                <Switch
-                  id={oncePerMatchId}
+              <div className="sm:col-span-3">
+                <TacticalSwitchRow
+                  label="Once / Match"
                   size="sm"
+                  accent="magenta"
                   checked={editingBark.oncePerMatch}
                   onCheckedChange={(checked) =>
                     setEditingBark({ ...editingBark, oncePerMatch: checked })
@@ -504,121 +508,101 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
                 />
               </div>
             </div>
+
+            {editingBark.audioPath && (
+              <TacticalAudioStrip
+                src={editingBark.audioPath}
+                label="BARK VOICE AUDITION"
+                defaultRadioFilter
+              />
+            )}
           </div>
         )}
 
         {/* Existing Bark Rows (Independent Scroll) */}
         <div className="flex-1 min-h-0 overflow-y-auto pr-1 flex flex-col gap-2">
           {filteredBarks.map((bk) => {
-            const cmd = commanders.find((c) => c.commanderId === bk.commanderId);
+            const speaker = resolveSpeakerBadgeLabel(bk);
             return (
               <div
                 key={bk.id}
-                className="p-3 rounded-none bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                className="p-3 rounded-none bg-[var(--spa-surface-well)] border-2 border-[var(--spa-border-dim)] flex flex-col gap-2"
               >
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono">
-                    <Badge
-                      variant="outline"
-                      className={cn(
-                        'h-4 px-1.5 py-0 text-[9px] font-mono font-bold uppercase',
-                        cmd
-                          ? 'bg-amber-500/15 border-amber-400/40 text-amber-200'
-                          : 'bg-emerald-500/15 border-emerald-400/40 text-emerald-200'
-                      )}
-                    >
-                      {cmd
-                        ? `${cmd.rankAbbr ? `${cmd.rankAbbr}. ` : ''}${cmd.name}`
-                        : 'Ally XO (Mara Vey)'}
-                    </Badge>
-                    <Badge
-                      variant="outline"
-                      className="h-4 px-1.5 py-0 text-[9px] font-mono bg-white/[0.04] border-white/12 text-cyan-300 uppercase"
-                    >
-                      {bk.expressionTag}
-                    </Badge>
-                    <span className="text-slate-400 tabular-nums">PRI {bk.priority}</span>
-                    <span className="text-slate-600">·</span>
-                    <span className="text-slate-400 tabular-nums">CD {bk.cooldownSec}s</span>
-                    {bk.oncePerMatch && (
-                      <Badge
-                        variant="outline"
-                        className="h-4 px-1.5 py-0 text-[9px] font-mono bg-purple-500/15 border-purple-400/35 text-purple-200"
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono">
+                      <span
+                        className={cn(
+                          'px-1.5 py-0.5 border font-bold uppercase text-[9px]',
+                          speaker.isCommander
+                            ? 'bg-[var(--spa-amber-dim)] border-[var(--spa-amber)] text-[var(--spa-amber-hot)]'
+                            : 'bg-[var(--spa-emerald-dim)] border-[var(--spa-emerald)] text-[var(--spa-emerald)]'
+                        )}
                       >
-                        ONCE
-                      </Badge>
-                    )}
+                        {speaker.label}
+                      </span>
+                      <span className="px-1.5 py-0.5 bg-[var(--spa-bg-deck)] border border-[var(--spa-border-dim)] text-[var(--spa-cyan)] font-bold uppercase text-[9px]">
+                        {bk.expressionTag}
+                      </span>
+                      <span className="text-[var(--spa-text-secondary)] spa-tabular">
+                        PRI {bk.priority}
+                      </span>
+                      <span className="text-[var(--spa-text-muted)]">·</span>
+                      <span className="text-[var(--spa-text-secondary)] spa-tabular">
+                        CD {bk.cooldownSec}s
+                      </span>
+                      {bk.oncePerMatch && (
+                        <span className="px-1.5 py-0.5 bg-[var(--spa-magenta-dim)] border border-[var(--spa-magenta)] text-[var(--spa-magenta)] font-bold uppercase text-[9px]">
+                          ONCE
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-[var(--spa-text-primary)] mt-1">{bk.lineText}</p>
                   </div>
-                  <p className="text-xs text-slate-100 mt-1">{bk.lineText}</p>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <DeckButton
+                      type="button"
+                      size="sm"
+                      variant="emerald"
+                      onClick={() => triggerLiveHudTest(bk)}
+                    >
+                      <Radio className="size-3" />
+                      <span>Live Test</span>
+                    </DeckButton>
+                    <DeckButton
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => setEditingBark({ ...bk })}
+                    >
+                      <Pencil className="size-2.5" />
+                      <span>Edit</span>
+                    </DeckButton>
+                    <InlineConfirmArm
+                      iconOnly
+                      disabled={busy}
+                      confirmPrompt="DEL?"
+                      ariaLabel={`Delete bark ${bk.id}`}
+                      onConfirm={() => void handleDeleteBark(bk.id)}
+                    />
+                  </div>
                 </div>
 
-                <div className="flex items-center gap-1.5 shrink-0">
-                  {bk.audioPath && (
-                    <Button
-                      type="button"
-                      size="xs"
-                      variant="outline"
-                      onClick={() =>
-                        narrativeAudio.playVoiceLine({
-                          audioPath: bk.audioPath,
-                          dialogueText: bk.lineText,
-                          radioFilter: true,
-                        })
-                      }
-                      title={`Audition ${bk.audioPath}`}
-                      className="bg-purple-500/18 hover:bg-purple-500/28 border-purple-400/45 text-purple-200 font-mono text-[10px] cursor-pointer"
-                    >
-                      <Play className="size-2.5" />
-                      <span>Audio</span>
-                    </Button>
-                  )}
-                  <Button
-                    type="button"
-                    size="xs"
-                    variant="outline"
-                    onClick={() => triggerLiveHudTest(bk)}
-                    className="bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-400/40 text-emerald-200 font-mono text-[10px] font-bold uppercase cursor-pointer"
-                  >
-                    <Radio className="size-3" />
-                    <span>Live Test</span>
-                  </Button>
-                  <Button
-                    type="button"
-                    size="xs"
-                    variant="outline"
-                    onClick={() => setEditingBark({ ...bk })}
-                    className="bg-cyan-500/15 hover:bg-cyan-500/25 border-cyan-400/40 text-cyan-200 font-mono text-[10px] uppercase cursor-pointer"
-                  >
-                    <Pencil className="size-2.5" />
-                    <span>Edit</span>
-                  </Button>
-                  <Tooltip>
-                    <TooltipTrigger
-                      render={
-                        <Button
-                          type="button"
-                          size="icon-xs"
-                          variant="outline"
-                          disabled={busy}
-                          onClick={() => handleDeleteBark(bk.id)}
-                          aria-label={`Delete bark ${bk.id}`}
-                          className="bg-rose-500/15 hover:bg-rose-500/25 border-rose-400/35 text-rose-300 cursor-pointer"
-                        />
-                      }
-                    >
-                      <Trash2 className="size-3" />
-                    </TooltipTrigger>
-                    <TooltipContent side="top" className="font-mono text-[10px]">
-                      Delete Bark
-                    </TooltipContent>
-                  </Tooltip>
-                </div>
+                {bk.audioPath && (
+                  <TacticalAudioStrip
+                    src={bk.audioPath}
+                    compact
+                    defaultRadioFilter
+                    showVolume={false}
+                  />
+                )}
               </div>
             );
           })}
 
           {filteredBarks.length === 0 && (
-            <div className="py-8 text-center text-xs font-mono text-slate-500">
+            <div className="py-8 text-center text-xs font-mono text-[var(--spa-text-muted)]">
               No barks mapped for {selectedTrigger}. Click &quot;+ Add Bark&quot; above.
             </div>
           )}

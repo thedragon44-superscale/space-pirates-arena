@@ -9,6 +9,7 @@ import {
   UserCog,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { useShellStore } from '../../config/shellStore';
 import type { DeckOpsSuiteId } from '../common/DeckOpsSwitcher';
 import {
   isDevTesterOrAdminRole,
@@ -44,6 +45,8 @@ export const EngineeringSuitePills: React.FC<EngineeringSuitePillsProps> = ({
   activeSuite,
   onSelectSuite,
 }) => {
+  const dirtyWorkspaces = useShellStore((s) => s.dirtyWorkspaces);
+
   if (!__ENABLE_ADMIN_TOOLS__ || !onSelectSuite || !player) return null;
 
   const canDev = isDevTesterOrAdminRole(player.role);
@@ -52,12 +55,35 @@ export const EngineeringSuitePills: React.FC<EngineeringSuitePillsProps> = ({
 
   if (!canDev) return null;
 
+  const hasSuiteDirty = (suiteId: DeckOpsSuiteId): boolean => {
+    const keys = Object.keys(dirtyWorkspaces);
+    if (suiteId === 'spa-admin') {
+      return keys.some(
+        (k) =>
+          !k.startsWith('campaign') &&
+          !k.startsWith('accounts') &&
+          !k.startsWith('dev') &&
+          dirtyWorkspaces[k] > 0
+      );
+    }
+    if (suiteId === 'campaign-builder') {
+      return keys.some((k) => k.startsWith('campaign') && dirtyWorkspaces[k] > 0);
+    }
+    if (suiteId === 'accounts-admin') {
+      return keys.some((k) => k.startsWith('accounts') && dirtyWorkspaces[k] > 0);
+    }
+    if (suiteId === 'developer-settings') {
+      return keys.some((k) => k.startsWith('dev') && dirtyWorkspaces[k] > 0);
+    }
+    return false;
+  };
+
   const suites: Array<{
     id: DeckOpsSuiteId;
     label: string;
     shortLabel: string;
     icon: React.ReactNode;
-    accent: 'amber' | 'danger' | 'cyan';
+    accent: 'amber' | 'magenta' | 'cyan';
     visible: boolean;
   }> = [
     {
@@ -81,7 +107,7 @@ export const EngineeringSuitePills: React.FC<EngineeringSuitePillsProps> = ({
       label: 'Accounts',
       shortLabel: 'Accounts',
       icon: <UserCog className="size-3" />,
-      accent: 'danger',
+      accent: 'magenta',
       visible: canSuper,
     },
     {
@@ -101,12 +127,13 @@ export const EngineeringSuitePills: React.FC<EngineeringSuitePillsProps> = ({
     <div className="hidden lg:flex items-center gap-1 shrink-0">
       {visibleSuites.map((s) => {
         const active = s.id === activeSuite;
+        const dirty = hasSuiteDirty(s.id);
         const activeCls =
-          s.accent === 'danger'
-            ? 'border-[var(--spa-danger)] bg-[var(--spa-danger-dim)] text-[var(--spa-danger)]'
+          s.accent === 'magenta'
+            ? 'border-[var(--spa-magenta)] bg-[var(--spa-magenta)] text-[#06070a]'
             : s.accent === 'cyan'
-            ? 'border-[var(--spa-cyan)] bg-[var(--spa-cyan-dim)] text-[var(--spa-cyan)]'
-            : 'border-[var(--spa-amber)] bg-[var(--spa-amber-dim)] text-[var(--spa-amber-hot)]';
+            ? 'border-[var(--spa-cyan)] bg-[var(--spa-cyan)] text-[#06070a]'
+            : 'border-[var(--spa-amber)] bg-[var(--spa-amber)] text-[#06070a]';
         return (
           <button
             key={s.id}
@@ -115,7 +142,7 @@ export const EngineeringSuitePills: React.FC<EngineeringSuitePillsProps> = ({
               if (!active) onSelectSuite(s.id);
             }}
             className={cn(
-              'inline-flex items-center gap-1 h-6 px-2 spa-chamfer-sm border font-display text-[9px] font-bold uppercase tracking-[0.1em] spa-snap cursor-pointer whitespace-nowrap',
+              'relative inline-flex items-center gap-1.5 h-7 px-2.5 rounded-none border-2 font-mono text-[10px] font-bold uppercase tracking-[0.08em] spa-snap cursor-pointer whitespace-nowrap',
               active
                 ? activeCls
                 : 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)] hover:border-[var(--spa-border-bright)]'
@@ -124,6 +151,15 @@ export const EngineeringSuitePills: React.FC<EngineeringSuitePillsProps> = ({
             {s.icon}
             <span className="hidden xl:inline">{s.label}</span>
             <span className="xl:hidden">{s.shortLabel}</span>
+            {dirty && (
+              <span
+                aria-label="Unsaved changes"
+                className={cn(
+                  'size-1.5 rounded-none shrink-0',
+                  active ? 'bg-[#06070a]' : 'bg-[var(--spa-amber)]'
+                )}
+              />
+            )}
           </button>
         );
       })}

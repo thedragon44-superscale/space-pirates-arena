@@ -38,12 +38,14 @@ type FriendsSubTab = 'online' | 'all' | 'pending' | 'blocked';
 
 export interface CommsFriendsPanelProps {
   activePartyId?: number | null;
+  compact?: boolean;
   onStartStandardDM: (peer: { playerId: number; username: string; rankTitle?: string }) => void;
   onStartE2EEDM: (peer: { playerId: number; username: string; rankTitle?: string }) => void;
 }
 
 export const CommsFriendsPanel: React.FC<CommsFriendsPanelProps> = ({
   activePartyId,
+  compact = false,
   onStartStandardDM,
   onStartE2EEDM,
 }) => {
@@ -158,15 +160,20 @@ export const CommsFriendsPanel: React.FC<CommsFriendsPanelProps> = ({
   return (
     <div className="flex-1 min-h-0 flex flex-col bg-[rgba(4,7,14,0.78)]">
       {/* Top Bar: Sub-tabs + Add Commander Search */}
-      <div className="shrink-0 p-3 border-b border-[var(--spa-border-dim)] bg-[rgba(7,12,22,0.9)] flex flex-col gap-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-1">
+      <div
+        className={cn(
+          'shrink-0 border-b border-[var(--spa-border-dim)] bg-[rgba(7,12,22,0.9)] flex flex-col gap-2',
+          compact ? 'p-2' : 'p-3 gap-2.5'
+        )}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-1.5">
+          <div className={cn('flex items-center gap-1', compact && 'flex-wrap w-full')}>
             {(
               [
-                ['online', `Online (${onlineFriends.length})`],
+                ['online', compact ? `On (${onlineFriends.length})` : `Online (${onlineFriends.length})`],
                 ['all', `All (${overview.friends.length})`],
-                ['pending', `Pending (${pendingCount})`],
-                ['blocked', `Blocked (${overview.blocked.length})`],
+                ['pending', compact ? `Req (${pendingCount})` : `Pending (${pendingCount})`],
+                ['blocked', compact ? `Blk (${overview.blocked.length})` : `Blocked (${overview.blocked.length})`],
               ] as const
             ).map(([key, label]) => (
               <button
@@ -174,7 +181,8 @@ export const CommsFriendsPanel: React.FC<CommsFriendsPanelProps> = ({
                 type="button"
                 onClick={() => setSubTab(key)}
                 className={cn(
-                  'px-2.5 py-1 spa-chamfer-sm border text-[11px] font-mono uppercase cursor-pointer spa-snap',
+                  'spa-chamfer-sm border font-mono uppercase cursor-pointer spa-snap',
+                  compact ? 'px-1.5 py-0.5 text-[10px]' : 'px-2.5 py-1 text-[11px]',
                   subTab === key
                     ? 'bg-[rgba(0,229,255,0.16)] border-[var(--spa-cyan)] text-cyan-200'
                     : 'bg-slate-950/70 border-slate-800 text-slate-400 hover:border-slate-600'
@@ -185,7 +193,7 @@ export const CommsFriendsPanel: React.FC<CommsFriendsPanelProps> = ({
             ))}
           </div>
 
-          <div className="relative w-full sm:w-64">
+          <div className={cn('relative', compact ? 'w-full' : 'w-full sm:w-64')}>
             <Search className="size-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <Input
               value={searchQuery}

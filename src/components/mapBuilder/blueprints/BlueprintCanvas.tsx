@@ -2,12 +2,18 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Crosshair,
+  Grid2x2,
   Layers,
+  Maximize2,
+  MousePointer2,
   Play,
   Plus,
+  PlusCircle,
+  Redo2,
   Save,
   SlidersHorizontal,
   Square,
+  Undo2,
   X,
   ZoomIn,
   ZoomOut,
@@ -25,7 +31,6 @@ import {
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
   Tooltip,
@@ -35,6 +40,8 @@ import {
 import { ChamferButton } from '@/components/ui/tactical';
 import { FloatingWindow } from '../../common/FloatingWindow';
 import { TacticalSelect } from '@/components/ui/tactical';
+import { BufferedNumberInput } from '../shared/BufferedNumberInput';
+import { type CanvasToolMode, isInteractiveControlTarget } from '../shared/editorHotkeys';
 import { COMPONENT_KIND_META, createComponentByKind } from './componentMeta';
 
 export interface BlueprintCanvasProps {
@@ -43,6 +50,19 @@ export interface BlueprintCanvasProps {
   resources: Record<string, SPAResource>;
   selectedIndex: number | null;
   placementKind: EnvComponentKind;
+  viewResetKey: number;
+  toolMode: CanvasToolMode;
+  onChangeToolMode: (mode: CanvasToolMode) => void;
+  snapGrid: number;
+  onChangeSnapGrid: (grid: number) => void;
+  canUndo: boolean;
+  canRedo: boolean;
+  onUndo: () => void;
+  onRedo: () => void;
+  onDuplicateSelected: () => void;
+  onNudgeSelected: (dx: number, dy: number) => void;
+  onCommitHistorySnapshot: () => void;
+  onReplaceComponents: (components: EnvComponentSpec[]) => void;
   saving: boolean;
   dirty: boolean;
   propertiesOpen: boolean;
@@ -65,90 +85,18 @@ export interface BlueprintCanvasProps {
   children?: React.ReactNode;
 }
 
-function isInteractiveControlTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  return Boolean(
-    target.closest(
-      'button, a, input, textarea, select, [role="button"], [role="switch"], [role="combobox"], [role="dialog"]'
-    )
-  );
-}
+const SOLID_COLLIDER_KINDS = new Set<EnvComponentKind>([
+  'solid_rock',
+  'solid_core',
+  'resource_node',
+  'crater_node',
+  'cave_mouth',
+  'gas_core',
+  'rift_core',
+  'comet_core',
+]);
 
-interface BufferedMoonNumInputProps {
-  value: number;
-  min?: number;
-  fallback: number;
-  allowNegative?: boolean;
-  className?: string;
-  onCommit: (next: number) => void;
-}
-
-const BufferedMoonNumInput: React.FC<BufferedMoonNumInputProps> = ({
-  value,
-  min,
-  fallback,
-  allowNegative = false,
-  className,
-  onCommit,
-}) => {
-  const [text, setText] = useState<string>(String(value));
-  const [focused, setFocused] = useState<boolean>(false);
-
-  useEffect(() => {
-    if (!focused) {
-      setText(String(value));
-    }
-  }, [value, focused]);
-
-  return (
-    <Input
-      type="text"
-      inputMode="decimal"
-      value={focused ? text : String(value)}
-      onFocus={() => {
-        setFocused(true);
-        setText(String(value));
-      }}
-      onChange={(e) => {
-        const nextText = e.target.value;
-        const pattern = allowNegative ? /^-?\d*\.?\d*$/ : /^\d*\.?\d*$/;
-        if (!pattern.test(nextText)) return;
-        setText(nextText);
-        if (
-          nextText === '' ||
-          nextText === '-' ||
-          nextText === '.' ||
-          nextText === '-.' ||
-          nextText.endsWith('.')
-        ) {
-          return;
-        }
-        const parsed = Number(nextText);
-        if (!Number.isFinite(parsed)) return;
-        if (min === undefined || parsed >= min) {
-          onCommit(parsed);
-        }
-      }}
-      onBlur={() => {
-        setFocused(false);
-        const trimmed = text.trim();
-        if (trimmed === '' || trimmed === '-' || trimmed === '.' || trimmed === '-.') {
-          setText(String(value));
-          return;
-        }
-        const parsed = Number(trimmed);
-        let next = Number.isFinite(parsed) ? parsed : fallback;
-        if (min !== undefined) next = Math.max(min, next);
-        setText(String(next));
-        onCommit(next);
-      }}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') e.currentTarget.blur();
-      }}
-      className={className}
-    />
-  );
-};
+const SNAP_STEPS = [0, 10, 25] as const;
 
 const TIER_COLORS: Record<string, string> = {
   common: '#d97706',
@@ -202,7 +150,11 @@ function traceTestShot(
   let vy = (dy / dist) * 6;
   let x = start.x;
   let y = start.y;
-  let refracted = false;
+  let refractedFallback = false;
+  const refractedRifts = new Set<number>();
+  const riftFields = bp.components
+    .map((c, idx) => ({ c, idx }))
+    .filter(({ c }) => c.kind === 'rift_field');
   let outcome: 'clear' | 'blocked' | 'refracted' = 'clear';
   const points: RayPoint[] = [{ x, y }];
 
@@ -211,37 +163,44 @@ function traceTestShot(
     y += vy;
 
     if (
-      !refracted &&
       bp.physicsProfile.projectile_behavior === 'refract' &&
       bp.physicsProfile.refract_angle_rad !== 0
     ) {
-      const rField = bp.components.find((c) => c.kind === 'rift_field');
-      const rRad = rField ? rField.radius : bp.physicsProfile.repulsion_radius;
-      const fx = rField ? rField.dx : 0;
-      const fy = rField ? rField.dy : 0;
-      if (rRad > 0 && Math.hypot(x - fx, y - fy) <= rRad) {
-        const cross = (x - fx) * vy - (y - fy) * vx;
-        const sign = cross >= 0 ? 1 : -1;
-        const ang = Math.atan2(vy, vx) + sign * bp.physicsProfile.refract_angle_rad;
-        const spd = Math.hypot(vx, vy);
-        vx = Math.cos(ang) * spd;
-        vy = Math.sin(ang) * spd;
-        refracted = true;
-        outcome = 'refracted';
-        points.push({ x, y });
+      if (riftFields.length > 0) {
+        for (const { c: rField, idx } of riftFields) {
+          if (refractedRifts.has(idx)) continue;
+          if (rField.radius > 0 && Math.hypot(x - rField.dx, y - rField.dy) <= rField.radius) {
+            const cross = (x - rField.dx) * vy - (y - rField.dy) * vx;
+            const sign = cross >= 0 ? 1 : -1;
+            const ang = Math.atan2(vy, vx) + sign * bp.physicsProfile.refract_angle_rad;
+            const spd = Math.hypot(vx, vy);
+            vx = Math.cos(ang) * spd;
+            vy = Math.sin(ang) * spd;
+            refractedRifts.add(idx);
+            outcome = 'refracted';
+            points.push({ x, y });
+          }
+        }
+      } else if (!refractedFallback) {
+        const rRad = bp.physicsProfile.repulsion_radius;
+        if (rRad > 0 && Math.hypot(x, y) <= rRad) {
+          const cross = x * vy - y * vx;
+          const sign = cross >= 0 ? 1 : -1;
+          const ang = Math.atan2(vy, vx) + sign * bp.physicsProfile.refract_angle_rad;
+          const spd = Math.hypot(vx, vy);
+          vx = Math.cos(ang) * spd;
+          vy = Math.sin(ang) * spd;
+          refractedFallback = true;
+          outcome = 'refracted';
+          points.push({ x, y });
+        }
       }
     }
 
     if (bp.physicsProfile.projectile_behavior === 'block') {
       let hit = false;
       for (const c of bp.components) {
-        if (
-          c.kind === 'solid_rock' ||
-          c.kind === 'solid_core' ||
-          c.kind === 'resource_node' ||
-          c.kind === 'crater_node' ||
-          c.kind === 'cave_mouth'
-        ) {
+        if (SOLID_COLLIDER_KINDS.has(c.kind)) {
           if (Math.hypot(x - c.dx, y - c.dy) <= c.radius) {
             hit = true;
             break;
@@ -266,6 +225,19 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
   resources,
   selectedIndex,
   placementKind,
+  viewResetKey,
+  toolMode,
+  onChangeToolMode,
+  snapGrid,
+  onChangeSnapGrid,
+  canUndo,
+  canRedo,
+  onUndo,
+  onRedo,
+  onDuplicateSelected,
+  onNudgeSelected,
+  onCommitHistorySnapshot,
+  onReplaceComponents,
   saving,
   dirty,
   propertiesOpen,
@@ -288,6 +260,8 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
   children,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const blueprintRef = useRef<EnvBlueprint | null>(blueprint);
+  blueprintRef.current = blueprint;
 
   const [canvasSize, setCanvasSize] = useState({ width: 1024, height: 640 });
   const [zoom, setZoom] = useState<number>(1.0);
@@ -298,11 +272,15 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
   const [previewMotion, setPreviewMotion] = useState<boolean>(false);
   const [testShotMode, setTestShotMode] = useState<boolean>(false);
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
+  const [hoveredResizeHandle, setHoveredResizeHandle] = useState<boolean>(false);
+  const [cursorWorld, setCursorWorld] = useState<RayPoint | null>(null);
 
   const [testRay, setTestRay] = useState<{ start: RayPoint; end: RayPoint } | null>(null);
   const testRayDraggingRef = useRef<boolean>(false);
 
   const draggingIndexRef = useRef<number | null>(null);
+  const resizingIndexRef = useRef<number | null>(null);
+  const dragSnapshottedRef = useRef<boolean>(false);
   const dragOffsetRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const panningRef = useRef<{
     startClientX: number;
@@ -315,6 +293,11 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
   const boundingRadius = useMemo(
     () => (blueprint ? computeEnvBoundingRadius(blueprint, allBlueprints) : 0),
     [blueprint, allBlueprints]
+  );
+
+  const editableBlueprintCount = useMemo(
+    () => allBlueprints.filter((b) => b.objectType !== 'command_base').length,
+    [allBlueprints]
   );
 
   const moonBlueprints = useMemo(
@@ -338,6 +321,28 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
     [blueprint]
   );
 
+  const snapCoord = useCallback(
+    (v: number): number => (snapGrid > 0 ? Math.round(v / snapGrid) * snapGrid : Math.round(v)),
+    [snapGrid]
+  );
+
+  const handleFitView = useCallback(() => {
+    const targetSpan = Math.max(boundingRadius, 80) * 2.4;
+    const minDim = Math.max(200, Math.min(canvasSize.width, canvasSize.height));
+    const nextZoom = Math.max(
+      MIN_ZOOM,
+      Math.min(MAX_ZOOM, Number((minDim / targetSpan).toFixed(2)))
+    );
+    setZoom(nextZoom);
+    setPan({ x: 0, y: 0 });
+  }, [boundingRadius, canvasSize.width, canvasSize.height]);
+
+  const cycleSnapGrid = useCallback(() => {
+    const idx = SNAP_STEPS.indexOf(snapGrid as (typeof SNAP_STEPS)[number]);
+    const next = SNAP_STEPS[(idx + 1) % SNAP_STEPS.length];
+    onChangeSnapGrid(next);
+  }, [snapGrid, onChangeSnapGrid]);
+
   // Sync canvas dimensions to full workspace container
   useEffect(() => {
     const el = boundsRef.current;
@@ -354,22 +359,23 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
     return () => ro.disconnect();
   }, [boundsRef]);
 
-  // Reset motion preview & test ray when switching blueprint
+  // Reset camera, motion preview & test ray ONLY when explicitly switching/creating a blueprint
   useEffect(() => {
     setPreviewMotion(false);
     setTestShotMode(false);
     setTestRay(null);
     setPan({ x: 0, y: 0 });
     setZoom(1.0);
-  }, [blueprint?.blueprintId, blueprint?.objectType]);
+  }, [viewResetKey]);
 
-  // Preview motion initialization
+  // Preview motion initialization (read latest motionProfile via ref so live edits don't reset position)
   useEffect(() => {
-    if (!previewMotion || !blueprint) {
+    const bp = blueprintRef.current;
+    if (!previewMotion || !bp) {
       previewRef.current = { x: 0, y: 0, angle: 0, tick: 0, vx: 0, vy: 0 };
       return;
     }
-    const mot = blueprint.motionProfile;
+    const mot = bp.motionProfile;
     const avgSpd = Math.max(0.15, (mot.speed_min + mot.speed_max) / 2);
     const boost = mot.mode === 'transient_transit' ? 1.0 : 1.7;
     previewRef.current = {
@@ -380,7 +386,7 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
       vx: Math.cos(0.35) * avgSpd * boost,
       vy: Math.sin(0.35) * avgSpd * boost,
     };
-  }, [previewMotion, blueprint]);
+  }, [previewMotion]);
 
   // Clear Space hold-to-pan on window blur or when a modal disables hotkeys
   useEffect(() => {
@@ -393,8 +399,7 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
     return () => window.removeEventListener('blur', handleBlur);
   }, []);
 
-  // Keyboard shortcuts: Spacebar hold-to-pan (split keydown/keyup hooks so react-hotkeys-hook fires both)
-  // + Delete/Backspace to remove the selected blueprint component
+  // Keyboard shortcuts
   useHotkeys(
     'space',
     (e) => {
@@ -420,18 +425,133 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
     }
   );
 
+  useHotkeys(
+    'v',
+    () => onChangeToolMode('select'),
+    {
+      enabled: !hotkeysDisabled && Boolean(blueprint) && !previewMotion && !testShotMode,
+      preventDefault: true,
+      ignoreEventWhen: (e) => e.repeat || e.metaKey || e.ctrlKey || e.altKey || isInteractiveControlTarget(e.target),
+    }
+  );
+
+  useHotkeys(
+    'p',
+    () => onChangeToolMode('place'),
+    {
+      enabled: !hotkeysDisabled && Boolean(blueprint) && !previewMotion && !testShotMode,
+      preventDefault: true,
+      ignoreEventWhen: (e) => e.repeat || e.metaKey || e.ctrlKey || e.altKey || isInteractiveControlTarget(e.target),
+    }
+  );
+
+  useHotkeys(
+    'escape',
+    () => {
+      if (testShotMode) {
+        setTestShotMode(false);
+        return;
+      }
+      if (toolMode === 'place') {
+        onChangeToolMode('select');
+        return;
+      }
+      onSelectIndex(null);
+    },
+    {
+      enabled: !hotkeysDisabled && Boolean(blueprint),
+      preventDefault: true,
+      ignoreEventWhen: (e) => e.repeat || isInteractiveControlTarget(e.target),
+    }
+  );
+
+  useHotkeys(
+    'mod+z',
+    () => onUndo(),
+    {
+      enabled: !hotkeysDisabled && Boolean(blueprint) && !previewMotion && canUndo,
+      preventDefault: true,
+      ignoreEventWhen: (e) => isInteractiveControlTarget(e.target),
+    }
+  );
+
+  useHotkeys(
+    'mod+shift+z',
+    () => onRedo(),
+    {
+      enabled: !hotkeysDisabled && Boolean(blueprint) && !previewMotion && canRedo,
+      preventDefault: true,
+      ignoreEventWhen: (e) => isInteractiveControlTarget(e.target),
+    }
+  );
+
+  useHotkeys(
+    'mod+d',
+    () => onDuplicateSelected(),
+    {
+      enabled: !hotkeysDisabled && Boolean(blueprint) && !previewMotion && !testShotMode && selectedIndex !== null,
+      preventDefault: true,
+      ignoreEventWhen: (e) => e.repeat || isInteractiveControlTarget(e.target),
+    }
+  );
+
+  const canNudgeSelected = Boolean(
+    !hotkeysDisabled && blueprint && !previewMotion && !testShotMode && selectedIndex !== null
+  );
+
+  useHotkeys('up', () => onNudgeSelected(0, -1), {
+    enabled: canNudgeSelected,
+    preventDefault: true,
+    ignoreEventWhen: (e) => e.metaKey || e.ctrlKey || e.altKey || isInteractiveControlTarget(e.target),
+  });
+  useHotkeys('down', () => onNudgeSelected(0, 1), {
+    enabled: canNudgeSelected,
+    preventDefault: true,
+    ignoreEventWhen: (e) => e.metaKey || e.ctrlKey || e.altKey || isInteractiveControlTarget(e.target),
+  });
+  useHotkeys('left', () => onNudgeSelected(-1, 0), {
+    enabled: canNudgeSelected,
+    preventDefault: true,
+    ignoreEventWhen: (e) => e.metaKey || e.ctrlKey || e.altKey || isInteractiveControlTarget(e.target),
+  });
+  useHotkeys('right', () => onNudgeSelected(1, 0), {
+    enabled: canNudgeSelected,
+    preventDefault: true,
+    ignoreEventWhen: (e) => e.metaKey || e.ctrlKey || e.altKey || isInteractiveControlTarget(e.target),
+  });
+  useHotkeys('shift+up', () => onNudgeSelected(0, -10), {
+    enabled: canNudgeSelected,
+    preventDefault: true,
+    ignoreEventWhen: (e) => e.metaKey || e.ctrlKey || e.altKey || isInteractiveControlTarget(e.target),
+  });
+  useHotkeys('shift+down', () => onNudgeSelected(0, 10), {
+    enabled: canNudgeSelected,
+    preventDefault: true,
+    ignoreEventWhen: (e) => e.metaKey || e.ctrlKey || e.altKey || isInteractiveControlTarget(e.target),
+  });
+  useHotkeys('shift+left', () => onNudgeSelected(-10, 0), {
+    enabled: canNudgeSelected,
+    preventDefault: true,
+    ignoreEventWhen: (e) => e.metaKey || e.ctrlKey || e.altKey || isInteractiveControlTarget(e.target),
+  });
+  useHotkeys('shift+right', () => onNudgeSelected(10, 0), {
+    enabled: canNudgeSelected,
+    preventDefault: true,
+    ignoreEventWhen: (e) => e.metaKey || e.ctrlKey || e.altKey || isInteractiveControlTarget(e.target),
+  });
+
   const canDeleteSelectedComponent = Boolean(
     !hotkeysDisabled &&
       blueprint &&
       !previewMotion &&
       !testShotMode &&
       selectedIndex !== null &&
-      blueprint.components.length > 1
+      blueprint.components.length >= 1
   );
   useHotkeys(
     'delete, backspace',
     () => {
-      if (!blueprint || selectedIndex === null || blueprint.components.length <= 1) return;
+      if (!blueprint || selectedIndex === null || blueprint.components.length === 0) return;
       onChangeComponents(blueprint.components.filter((_, i) => i !== selectedIndex));
       onSelectIndex(null);
     },
@@ -455,22 +575,36 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
     [canvasSize.width, canvasSize.height, pan.x, pan.y, zoom]
   );
 
-  // Hit-test smallest/topmost component first so inner cores/nodes stay clickable
+  // Hit-test smallest/topmost component first using screen-space tolerance
   const hitTestComponent = useCallback(
     (lx: number, ly: number): number | null => {
       if (!blueprint) return null;
+      const hitPad = Math.max(4, 14 / zoom);
       let bestIdx: number | null = null;
       let bestRad = Infinity;
       blueprint.components.forEach((c, idx) => {
         const d = Math.hypot(lx - c.dx, ly - c.dy);
-        if (d <= c.radius + 4 && c.radius < bestRad) {
+        if (d <= c.radius + hitPad && c.radius <= bestRad) {
           bestRad = c.radius;
           bestIdx = idx;
         }
       });
       return bestIdx;
     },
-    [blueprint]
+    [blueprint, zoom]
+  );
+
+  const hitTestResizeHandle = useCallback(
+    (lx: number, ly: number): boolean => {
+      if (!blueprint || selectedIndex === null) return false;
+      const sel = blueprint.components[selectedIndex];
+      if (!sel) return false;
+      const hx = sel.dx + sel.radius;
+      const hy = sel.dy;
+      const tol = Math.max(8, 12 / zoom);
+      return Math.hypot(lx - hx, ly - hy) <= tol;
+    },
+    [blueprint, selectedIndex, zoom]
   );
 
   const patchComponent = useCallback(
@@ -479,6 +613,14 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
       onChangeComponents(blueprint.components.map((c, i) => (i === idx ? { ...c, ...patch } : c)));
     },
     [blueprint, onChangeComponents]
+  );
+
+  const replaceComponent = useCallback(
+    (idx: number, patch: Partial<EnvComponentSpec>) => {
+      if (!blueprint) return;
+      onReplaceComponents(blueprint.components.map((c, i) => (i === idx ? { ...c, ...patch } : c)));
+    },
+    [blueprint, onReplaceComponents]
   );
 
   const handleMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
@@ -507,7 +649,7 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
 
     if (e.button === 2) {
       const hit = hitTestComponent(local.x, local.y);
-      if (hit !== null && blueprint.components.length > 1) {
+      if (hit !== null) {
         onChangeComponents(blueprint.components.filter((_, i) => i !== hit));
         if (selectedIndex === hit) {
           onSelectIndex(null);
@@ -519,17 +661,9 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
     }
     if (e.button !== 0) return;
 
-    const hit = hitTestComponent(local.x, local.y);
-    if (hit !== null) {
-      draggingIndexRef.current = hit;
-      dragOffsetRef.current = {
-        x: local.x - blueprint.components[hit].dx,
-        y: local.y - blueprint.components[hit].dy,
-      };
-      onSelectIndex(hit);
-    } else {
-      const clampedX = Math.max(-MAX_OFFSET, Math.min(MAX_OFFSET, Math.round(local.x)));
-      const clampedY = Math.max(-MAX_OFFSET, Math.min(MAX_OFFSET, Math.round(local.y)));
+    if (toolMode === 'place') {
+      const clampedX = Math.max(-MAX_OFFSET, Math.min(MAX_OFFSET, snapCoord(local.x)));
+      const clampedY = Math.max(-MAX_OFFSET, Math.min(MAX_OFFSET, snapCoord(local.y)));
       const nextComp = createComponentByKind(
         placementKind,
         clampedX,
@@ -539,8 +673,27 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
       const next = [...blueprint.components, nextComp];
       onChangeComponents(next);
       onSelectIndex(next.length - 1);
-      draggingIndexRef.current = next.length - 1;
-      dragOffsetRef.current = { x: 0, y: 0 };
+      return;
+    }
+
+    // Select mode: check resize handle on selected component first
+    if (selectedIndex !== null && hitTestResizeHandle(local.x, local.y)) {
+      resizingIndexRef.current = selectedIndex;
+      dragSnapshottedRef.current = false;
+      return;
+    }
+
+    const hit = hitTestComponent(local.x, local.y);
+    if (hit !== null) {
+      draggingIndexRef.current = hit;
+      dragSnapshottedRef.current = false;
+      dragOffsetRef.current = {
+        x: local.x - blueprint.components[hit].dx,
+        y: local.y - blueprint.components[hit].dy,
+      };
+      onSelectIndex(hit);
+    } else {
+      onSelectIndex(null);
     }
   };
 
@@ -564,48 +717,105 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
       return;
     }
 
-    if (draggingIndexRef.current !== null) {
-      const idx = draggingIndexRef.current;
-      const clampedX = Math.max(
-        -MAX_OFFSET,
-        Math.min(MAX_OFFSET, Math.round(local.x - dragOffsetRef.current.x))
-      );
-      const clampedY = Math.max(
-        -MAX_OFFSET,
-        Math.min(MAX_OFFSET, Math.round(local.y - dragOffsetRef.current.y))
-      );
-      patchComponent(idx, { dx: clampedX, dy: clampedY });
+    if (resizingIndexRef.current !== null) {
+      const idx = resizingIndexRef.current;
+      const comp = blueprint.components[idx];
+      if (!comp) return;
+      const rawR = Math.hypot(local.x - comp.dx, local.y - comp.dy);
+      const snappedR = snapGrid > 0 ? Math.round(rawR / snapGrid) * snapGrid : Math.round(rawR);
+      const nextR = Math.max(12, Math.min(320, snappedR));
+      if (nextR !== comp.radius) {
+        if (!dragSnapshottedRef.current) {
+          onCommitHistorySnapshot();
+          dragSnapshottedRef.current = true;
+        }
+        replaceComponent(idx, { radius: nextR });
+      }
       return;
     }
 
-    setHoveredIndex(hitTestComponent(local.x, local.y));
+    if (draggingIndexRef.current !== null) {
+      const idx = draggingIndexRef.current;
+      const comp = blueprint.components[idx];
+      if (!comp) return;
+      const clampedX = Math.max(
+        -MAX_OFFSET,
+        Math.min(MAX_OFFSET, snapCoord(local.x - dragOffsetRef.current.x))
+      );
+      const clampedY = Math.max(
+        -MAX_OFFSET,
+        Math.min(MAX_OFFSET, snapCoord(local.y - dragOffsetRef.current.y))
+      );
+      if (clampedX !== comp.dx || clampedY !== comp.dy) {
+        if (!dragSnapshottedRef.current) {
+          onCommitHistorySnapshot();
+          dragSnapshottedRef.current = true;
+        }
+        replaceComponent(idx, { dx: clampedX, dy: clampedY });
+      }
+      return;
+    }
+
+    if (toolMode === 'place') {
+      setCursorWorld({
+        x: Math.max(-MAX_OFFSET, Math.min(MAX_OFFSET, snapCoord(local.x))),
+        y: Math.max(-MAX_OFFSET, Math.min(MAX_OFFSET, snapCoord(local.y))),
+      });
+      setHoveredIndex(null);
+      setHoveredResizeHandle(false);
+    } else {
+      setCursorWorld(null);
+      const overHandle = hitTestResizeHandle(local.x, local.y);
+      setHoveredResizeHandle(overHandle);
+      setHoveredIndex(overHandle ? selectedIndex : hitTestComponent(local.x, local.y));
+    }
   };
 
   const handleMouseUp = () => {
     panningRef.current = null;
     draggingIndexRef.current = null;
+    resizingIndexRef.current = null;
+    dragSnapshottedRef.current = false;
     testRayDraggingRef.current = false;
+  };
+
+  const handleMouseLeave = () => {
+    handleMouseUp();
+    setCursorWorld(null);
+    setHoveredResizeHandle(false);
   };
 
   const handleWheelRef = useRef<(e: WheelEvent) => void>(() => {});
   handleWheelRef.current = (e: WheelEvent) => {
     e.preventDefault();
     if (!blueprint || previewMotion || testShotMode) return;
-    const local = screenToLocal(e.clientX, e.clientY);
-    const hovered = hitTestComponent(local.x, local.y);
-    if (hovered !== null && blueprint.components[hovered]) {
+
+    if (e.shiftKey && selectedIndex !== null && blueprint.components[selectedIndex]) {
+      const cur = blueprint.components[selectedIndex];
       const delta = e.deltaY < 0 ? 4 : -4;
-      const nextR = Math.max(
-        12,
-        Math.min(320, Math.round(blueprint.components[hovered].radius + delta))
-      );
-      patchComponent(hovered, { radius: nextR });
-      if (selectedIndex !== hovered) onSelectIndex(hovered);
-    } else {
-      setZoom((z) =>
-        Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Number((z * (e.deltaY < 0 ? 1.1 : 0.9)).toFixed(2))))
-      );
+      const nextR = Math.max(12, Math.min(320, Math.round(cur.radius + delta)));
+      if (nextR !== cur.radius) {
+        patchComponent(selectedIndex, { radius: nextR });
+      }
+      return;
     }
+
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    const mouseX = e.clientX - rect.left;
+    const mouseY = e.clientY - rect.top;
+    const factor = e.deltaY < 0 ? 1.1 : 0.9;
+    const nextZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Number((zoom * factor).toFixed(3))));
+    if (nextZoom === zoom) return;
+
+    const worldX = (mouseX - (canvasSize.width / 2 + pan.x)) / zoom;
+    const worldY = (mouseY - (canvasSize.height / 2 + pan.y)) / zoom;
+    setZoom(nextZoom);
+    setPan({
+      x: Math.round(mouseX - canvasSize.width / 2 - worldX * nextZoom),
+      y: Math.round(mouseY - canvasSize.height / 2 - worldY * nextZoom),
+    });
   };
 
   useEffect(() => {
@@ -861,6 +1071,19 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
             ctx.arc(c.dx, c.dy, c.radius + 6 / zoom, 0, Math.PI * 2);
             ctx.stroke();
             ctx.setLineDash([]);
+
+            if (toolMode === 'select' && !testShotMode) {
+              const hx = c.dx + c.radius;
+              const hy = c.dy;
+              const handleR = 5.5 / zoom;
+              ctx.fillStyle = hoveredResizeHandle ? '#ffffff' : '#38bdf8';
+              ctx.strokeStyle = '#060a12';
+              ctx.lineWidth = 1.5 / zoom;
+              ctx.beginPath();
+              ctx.arc(hx, hy, handleR, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.stroke();
+            }
           }
 
           const kindLabel = (COMPONENT_KIND_META[c.kind]?.short || c.kind).toUpperCase();
@@ -871,11 +1094,34 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
           ctx.restore();
         }
 
+        // Place-Mode Cursor Ghost Preview
+        if (toolMode === 'place' && !previewMotion && !testShotMode && cursorWorld) {
+          const ghostMeta = COMPONENT_KIND_META[placementKind] || COMPONENT_KIND_META.solid_rock;
+          const gr = ghostMeta.defaultRadius;
+          ctx.save();
+          ctx.fillStyle = `${ghostMeta.defaultColor}22`;
+          ctx.strokeStyle = `${ghostMeta.defaultColor}cc`;
+          ctx.lineWidth = 1.8 / zoom;
+          ctx.setLineDash([6 / zoom, 4 / zoom]);
+          ctx.beginPath();
+          ctx.arc(cursorWorld.x, cursorWorld.y, gr, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.fillStyle = '#e2e8f0';
+          ctx.font = `700 ${9 / zoom}px ui-monospace, monospace`;
+          ctx.textAlign = 'center';
+          ctx.fillText(
+            `+ ${ghostMeta.short.toUpperCase()} (${cursorWorld.x}, ${cursorWorld.y})`,
+            cursorWorld.x,
+            cursorWorld.y + gr + 13 / zoom
+          );
+          ctx.restore();
+        }
+
         // 1W/2W Corridor Gap Overlay
         if (showCorridorOverlay && !previewMotion) {
-          const solids = blueprint.components.filter(
-            (c) => c.kind === 'solid_rock' || c.kind === 'resource_node'
-          );
+          const solids = blueprint.components.filter((c) => SOLID_COLLIDER_KINDS.has(c.kind));
           for (let i = 0; i < solids.length; i++) {
             for (let j = i + 1; j < solids.length; j++) {
               const a = solids[i];
@@ -990,6 +1236,10 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
     boundingRadius,
     selectedIndex,
     hoveredIndex,
+    hoveredResizeHandle,
+    toolMode,
+    placementKind,
+    cursorWorld,
     resources,
   ]);
 
@@ -1021,7 +1271,7 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
             className="shrink-0"
           >
             <Layers className="size-3.5" />
-            <span>Load ({allBlueprints.length})</span>
+            <span>Load ({editableBlueprintCount})</span>
           </ChamferButton>
 
           {blueprint && meta && (
@@ -1067,6 +1317,110 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
         {/* Right: Building Controls, Floating Modal Toggles & Viewport Tools */}
         {blueprint && (
           <div className="flex flex-wrap items-center gap-1.5">
+            {/* Explicit Select / Place Tool Toggle */}
+            <div
+              role="radiogroup"
+              aria-label="Canvas Tool Mode"
+              className="inline-flex items-center p-0.5 bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)]"
+            >
+              <button
+                type="button"
+                role="radio"
+                aria-checked={toolMode === 'select'}
+                disabled={previewMotion}
+                onClick={() => onChangeToolMode('select')}
+                title="Select, move & resize components (V)"
+                className={cn(
+                  'h-6 px-2 inline-flex items-center gap-1 font-mono text-[10px] font-bold uppercase tracking-wider transition-colors duration-75 ease-linear cursor-pointer',
+                  toolMode === 'select'
+                    ? 'bg-[var(--spa-cyan)]/22 text-[var(--spa-cyan)] border border-[var(--spa-cyan)]/55'
+                    : 'text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)] border border-transparent'
+                )}
+              >
+                <MousePointer2 className="size-3" />
+                <span>Select (V)</span>
+              </button>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={toolMode === 'place'}
+                disabled={previewMotion}
+                onClick={() => onChangeToolMode('place')}
+                title={`Click anywhere on canvas to place ${placementMeta.label} (P)`}
+                className={cn(
+                  'h-6 px-2 inline-flex items-center gap-1 font-mono text-[10px] font-bold uppercase tracking-wider transition-colors duration-75 ease-linear cursor-pointer',
+                  toolMode === 'place'
+                    ? 'bg-[var(--spa-amber)]/22 text-[var(--spa-amber)] border border-[var(--spa-amber)]/55'
+                    : 'text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)] border border-transparent'
+                )}
+              >
+                <PlusCircle className="size-3" />
+                <span>Place (P)</span>
+              </button>
+            </div>
+
+            {/* Undo / Redo */}
+            <div className="inline-flex items-center">
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      type="button"
+                      size="icon-xs"
+                      variant="outline"
+                      disabled={!canUndo || previewMotion}
+                      onClick={onUndo}
+                      aria-label="Undo"
+                      className="h-7 w-7 rounded-none bg-[var(--spa-surface-well)] hover:bg-[var(--spa-surface-smoked-hover)] border-[var(--spa-border-dim)] text-[var(--spa-text-primary)] transition-colors duration-75 ease-linear cursor-pointer"
+                    />
+                  }
+                >
+                  <Undo2 className="size-3.5" />
+                </TooltipTrigger>
+                <TooltipContent side="bottom" className="font-mono text-[10px]">
+                  Undo (Ctrl+Z)
+                </TooltipContent>
+              </Tooltip>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      type="button"
+                      size="icon-xs"
+                      variant="outline"
+                      disabled={!canRedo || previewMotion}
+                      onClick={onRedo}
+                      aria-label="Redo"
+                      className="h-7 w-7 rounded-none -ml-px bg-[var(--spa-surface-well)] hover:bg-[var(--spa-surface-smoked-hover)] border-[var(--spa-border-dim)] text-[var(--spa-text-primary)] transition-colors duration-75 ease-linear cursor-pointer"
+                    />
+                  }
+                >
+                  <Redo2 className="size-3.5" />
+                </TooltipTrigger>
+                <TooltipContent side="bottom" className="font-mono text-[10px]">
+                  Redo (Ctrl+Shift+Z)
+                </TooltipContent>
+              </Tooltip>
+            </div>
+
+            {/* Snap Grid Cycle */}
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={cycleSnapGrid}
+              title="Cycle placement & drag snap grid (Off / 10px / 25px)"
+              className={cn(
+                'h-7 rounded-none px-2 font-mono text-[11px] tabular-nums transition-colors duration-75 ease-linear cursor-pointer',
+                snapGrid > 0
+                  ? 'bg-[var(--spa-cyan)]/18 border-[var(--spa-cyan)]/60 text-[var(--spa-cyan)] hover:bg-[var(--spa-cyan)]/28'
+                  : 'bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)]'
+              )}
+            >
+              <Grid2x2 className="size-3" />
+              <span>{snapGrid > 0 ? `Snap ${snapGrid}px` : 'Snap Off'}</span>
+            </Button>
+
             <ChamferButton
               type="button"
               size="xs"
@@ -1201,6 +1555,26 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
                   Zoom In
                 </TooltipContent>
               </Tooltip>
+
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={handleFitView}
+                      className="h-7 rounded-none px-2 -ml-px bg-[var(--spa-surface-well)] hover:bg-[var(--spa-surface-smoked-hover)] border-[var(--spa-border-dim)] text-[var(--spa-text-primary)] font-mono text-[11px] transition-colors duration-75 ease-linear cursor-pointer"
+                    />
+                  }
+                >
+                  <Maximize2 className="size-3" />
+                  <span>Fit</span>
+                </TooltipTrigger>
+                <TooltipContent side="bottom" className="font-mono text-[10px]">
+                  Fit Blueprint to Viewport
+                </TooltipContent>
+              </Tooltip>
             </div>
 
             {/* Visual Helpers & Simulation Toggles */}
@@ -1285,16 +1659,18 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
               ? 'cursor-grab active:cursor-grabbing'
               : !blueprint || previewMotion
               ? 'cursor-default'
-              : testShotMode
+              : testShotMode || toolMode === 'place'
               ? 'cursor-crosshair'
+              : hoveredResizeHandle || resizingIndexRef.current !== null
+              ? 'cursor-ew-resize'
               : hoveredIndex !== null
               ? 'cursor-grab'
-              : 'cursor-crosshair'
+              : 'cursor-default'
           }`}
           onMouseDown={handleMouseDown}
           onMouseMove={handleMouseMove}
           onMouseUp={handleMouseUp}
-          onMouseLeave={handleMouseUp}
+          onMouseLeave={handleMouseLeave}
           onContextMenu={(e) => e.preventDefault()}
         />
 
@@ -1392,7 +1768,7 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
                     <div className="grid grid-cols-3 gap-1.5 text-[10px]">
                       <div className="flex flex-col gap-0.5">
                         <Label className="text-[9px] font-mono text-[var(--spa-text-muted)]">Orbit R</Label>
-                        <BufferedMoonNumInput
+                        <BufferedNumberInput
                           min={60}
                           fallback={180}
                           value={ch.orbit_radius}
@@ -1407,7 +1783,7 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
                       </div>
                       <div className="flex flex-col gap-0.5">
                         <Label className="text-[9px] font-mono text-[var(--spa-text-muted)]">Speed</Label>
-                        <BufferedMoonNumInput
+                        <BufferedNumberInput
                           allowNegative
                           fallback={0}
                           value={ch.orbit_speed}
@@ -1422,7 +1798,7 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
                       </div>
                       <div className="flex flex-col gap-0.5">
                         <Label className="text-[9px] font-mono text-[var(--spa-text-muted)]">Scale</Label>
-                        <BufferedMoonNumInput
+                        <BufferedNumberInput
                           min={0.2}
                           fallback={1}
                           value={ch.scale}
@@ -1450,10 +1826,12 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
         {blueprint && (
           <div className="pointer-events-none absolute bottom-3 left-3 px-2.5 py-1.5 rounded-none bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)] text-[11px] text-[var(--spa-text-secondary)] z-10">
             {testShotMode
-              ? 'Test Shot Mode: Click & drag from outside the object to trace cover blocking or Rift refraction'
+              ? 'Test Shot Mode: Click & drag from outside the object to trace cover blocking or Rift refraction · Esc to exit'
               : previewMotion
               ? 'Live rigid drift, spin & orbiting moon preview'
-              : `Click empty space to place ${placementMeta.label} · Drag to move · Scroll to resize · Space/Middle-drag to pan · Right-click or Del to remove`}
+              : toolMode === 'place'
+              ? `Place Mode (P): Click anywhere to place ${placementMeta.label} · Scroll to zoom · Space/Middle-drag to pan · V or Esc for Select`
+              : 'Select Mode (V): Drag to move · Drag edge handle or Shift+Scroll to resize · Scroll to zoom · Arrows nudge · Ctrl+D duplicate · Del/Right-click remove'}
           </div>
         )}
       </div>

@@ -260,32 +260,41 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
             )}
           </button>
 
-          {/* 4. COMMS (Emerald Slide-Over Drawer Toggle) */}
-          <button
-            type="button"
-            onClick={onToggleComms}
-            aria-pressed={commsDrawerOpen}
-            className={cn(
-              'relative h-full px-3.5 sm:px-5 inline-flex items-center gap-1.5 spa-chamfer-tab font-display text-[11px] font-bold uppercase tracking-[0.14em] spa-snap cursor-pointer',
-              commsDrawerOpen
-                ? 'bg-[rgba(16,232,152,0.16)] text-[var(--spa-emerald)] border border-[var(--spa-border-emerald)] border-b-0'
-                : 'bg-[rgba(5,8,15,0.72)] text-[var(--spa-text-secondary)] border border-[var(--spa-border-dim)] border-b-0 hover:text-[var(--spa-text-primary)] hover:bg-[rgba(16,23,38,0.92)]'
-            )}
-          >
-            {commsDrawerOpen && (
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] bg-[var(--spa-emerald)]"
-              />
-            )}
-            <Lock className="size-3.5" />
-            <span>Comms</span>
-            {commsUnread > 0 && (
-              <span className="ml-0.5 px-1.5 py-0 rounded-full bg-[var(--spa-emerald)] text-[#05070d] font-mono text-[9px] font-bold leading-4 spa-tabular">
-                {commsUnread}
-              </span>
-            )}
-          </button>
+          {/* 4. COMMS (Emerald Tactical Modal Toggle) */}
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <button
+                  type="button"
+                  onClick={onToggleComms}
+                  aria-pressed={commsDrawerOpen}
+                  className={cn(
+                    'relative h-full px-3.5 sm:px-5 inline-flex items-center gap-1.5 spa-chamfer-tab font-display text-[11px] font-bold uppercase tracking-[0.14em] spa-snap cursor-pointer',
+                    commsDrawerOpen
+                      ? 'bg-[rgba(16,232,152,0.16)] text-[var(--spa-emerald)] border border-[var(--spa-border-emerald)] border-b-0'
+                      : 'bg-[rgba(5,8,15,0.72)] text-[var(--spa-text-secondary)] border border-[var(--spa-border-dim)] border-b-0 hover:text-[var(--spa-text-primary)] hover:bg-[rgba(16,23,38,0.92)]'
+                  )}
+                />
+              }
+            >
+              {commsDrawerOpen && (
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] bg-[var(--spa-emerald)]"
+                />
+              )}
+              <Lock className="size-3.5" />
+              <span>Comms</span>
+              {commsUnread > 0 && (
+                <span className="ml-0.5 px-1.5 py-0 rounded-full bg-[var(--spa-emerald)] text-[#05070d] font-mono text-[9px] font-bold leading-4 spa-tabular">
+                  {commsUnread}
+                </span>
+              )}
+            </TooltipTrigger>
+            <TooltipContent side="bottom" className="font-mono text-[10px]">
+              Fleet Comms Terminal (Ctrl+K)
+            </TooltipContent>
+          </Tooltip>
         </nav>
 
         {/* Right Zone: Telemetry & Utility Cluster */}

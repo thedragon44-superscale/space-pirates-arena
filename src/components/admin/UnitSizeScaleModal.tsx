@@ -6,8 +6,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Crosshair,
   Maximize2,
-  Minus,
-  Plus,
   RotateCcw,
   Save,
   ZoomIn,
@@ -39,8 +37,6 @@ import {
 } from '../../utils/envRenderer';
 import { formatUnitClassName, getUnitSpriteUrl } from '../../utils/unitFormatting';
 import { cn } from '@/lib/utils';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
 import {
   Dialog,
   DialogContent,
@@ -49,16 +45,15 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
+import { Slider as SliderPrimitive } from '@base-ui/react/slider';
+import { TacticalFrame } from '@/components/ui/tactical';
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-} from '@/components/ui/select';
-import { Slider } from '@/components/ui/slider';
-import { Switch } from '@/components/ui/switch';
+  DeckButton,
+  DeckIconButton,
+  TacticalNumberInput,
+  TacticalSelect,
+  TacticalSwitch,
+} from '@/components/admin/ui';
 
 const NO_COMPARE_VALUE = '__none__';
 const MIN_ZOOM = 1.0;
@@ -73,7 +68,7 @@ export interface UnitSizeScaleModalProps {
   saving?: boolean;
   onClose: () => void;
   onApply: (nextSizePx: number) => void;
-  onApplyAndSave?: (nextSizePx: number) => Promise<void> | void;
+  onApplyAndSave?: (nextSizePx: number) => Promise<boolean | void> | boolean | void;
 }
 
 type DragMode = 'move' | 'resize' | 'pan' | null;
@@ -95,7 +90,9 @@ export const UnitSizeScaleModal: React.FC<UnitSizeScaleModalProps> = ({
   const [maps, setMaps] = useState<MapDefinition[]>([]);
   const [loadingMaps, setLoadingMaps] = useState<boolean>(false);
   const [selectedMapId, setSelectedMapId] = useState<number>(0);
+  const [initialUnitPx, setInitialUnitPx] = useState<number>(56);
   const [draftPx, setDraftPx] = useState<number>(56);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [compareUnitClass, setCompareUnitClass] = useState<string>(NO_COMPARE_VALUE);
   const [showHitbox, setShowHitbox] = useState<boolean>(true);
   const [spritesReadyTick, setSpritesReadyTick] = useState<number>(0);
@@ -156,15 +153,6 @@ export const UnitSizeScaleModal: React.FC<UnitSizeScaleModalProps> = ({
   const arenaW = Math.max(400, selectedMap?.width || 3200);
   const arenaH = Math.max(400, selectedMap?.height || 1800);
 
-  const [pxInputText, setPxInputText] = useState<string>(String(draftPx));
-  const [pxInputFocused, setPxInputFocused] = useState<boolean>(false);
-
-  useEffect(() => {
-    if (!pxInputFocused) {
-      setPxInputText(String(draftPx));
-    }
-  }, [draftPx, pxInputFocused]);
-
   // Sync modal state whenever a different unit is opened
   useEffect(() => {
     if (!open || !unit) return;
@@ -174,7 +162,9 @@ export const UnitSizeScaleModal: React.FC<UnitSizeScaleModalProps> = ({
       unit.isBase,
       unit.weightClass
     );
+    setInitialUnitPx(initialPx);
     setDraftPx(initialPx);
+    setSaveError(null);
     setZoom(1.0);
     setPan({ x: 0, y: 0 });
     setUnitPos({ x: arenaW * 0.5, y: arenaH * 0.5 });
@@ -262,7 +252,7 @@ export const UnitSizeScaleModal: React.FC<UnitSizeScaleModalProps> = ({
     const scale = fitScale * zoom;
     const ox = (canvasDim.w - arenaW * scale) * 0.5 + pan.x;
     const oy = (canvasDim.h - arenaH * scale) * 0.5 + pan.y;
-    return { scale, ox, oy };
+    return { scale, fitScale, ox, oy };
   }, [canvasDim.w, canvasDim.h, arenaW, arenaH, zoom, pan.x, pan.y]);
 
   const screenToWorld = useCallback(
@@ -607,35 +597,88 @@ export const UnitSizeScaleModal: React.FC<UnitSizeScaleModalProps> = ({
     dragModeRef.current = null;
   };
 
-  const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
+  // Non-passive cursor-centered wheel zoom (Shift+Wheel resizes unit directly)
+  const wheelHandlerRef = useRef<(e: WheelEvent) => void>(() => {});
+  wheelHandlerRef.current = (e: WheelEvent) => {
     e.preventDefault();
-    const w = screenToWorld(e.clientX, e.clientY);
-    const zone = hitTestUnit(w.x, w.y);
-    if (zone === 'unit' || zone === 'handle') {
-      const step = e.shiftKey ? 6 : 2;
-      const delta = e.deltaY < 0 ? step : -step;
+    if (!canvasEl) return;
+    if (e.shiftKey) {
+      const delta = e.deltaY < 0 ? 4 : -4;
       setDraftPx((prev) => clampArenaUnitSizePx(prev + delta));
-    } else {
-      setZoom((prev) => {
-        const next = Math.max(
-          MIN_ZOOM,
-          Math.min(MAX_ZOOM, Number((prev * (e.deltaY < 0 ? 1.15 : 0.87)).toFixed(2)))
-        );
-        if (next <= 1.01) setPan({ x: 0, y: 0 });
-        return next;
-      });
+      return;
     }
+
+    const rect = canvasEl.getBoundingClientRect();
+    const scaleX = rect.width > 0 && canvasDim.w > 0 ? canvasDim.w / rect.width : 1;
+    const scaleY = rect.height > 0 && canvasDim.h > 0 ? canvasDim.h / rect.height : 1;
+    const localX = (e.clientX - rect.left) * scaleX;
+    const localY = (e.clientY - rect.top) * scaleY;
+    const { scale, fitScale, ox, oy } = getTransform();
+
+    const factor = e.deltaY < 0 ? 1.15 : 0.87;
+    const nextZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Number((zoom * factor).toFixed(3))));
+    if (nextZoom === zoom) return;
+
+    if (nextZoom <= 1.01) {
+      setZoom(1.0);
+      setPan({ x: 0, y: 0 });
+      return;
+    }
+
+    const worldX = (localX - ox) / scale;
+    const worldY = (localY - oy) / scale;
+    const nextScale = fitScale * nextZoom;
+    setZoom(nextZoom);
+    setPan({
+      x: Math.round(localX - worldX * nextScale - (canvasDim.w - arenaW * nextScale) * 0.5),
+      y: Math.round(localY - worldY * nextScale - (canvasDim.h - arenaH * nextScale) * 0.5),
+    });
   };
+
+  useEffect(() => {
+    if (!open || !canvasEl) return;
+    const onWheel = (e: WheelEvent) => wheelHandlerRef.current(e);
+    canvasEl.addEventListener('wheel', onWheel, { passive: false });
+    return () => canvasEl.removeEventListener('wheel', onWheel);
+  }, [open, canvasEl]);
 
   const compareOptions = useMemo(() => {
     return Object.values(allUnits)
       .filter((u) => !unit || u.unitClass !== unit.unitClass)
+      .map((u) => ({
+        unit: u,
+        resolvedPx: resolveArenaUnitSizePx(u.unitClass, u.unitSizePx, u.isBase, u.weightClass),
+      }))
       .sort((a, b) => {
-        if (a.isBase !== b.isBase) return a.isBase ? -1 : 1;
-        return b.unitSizePx - a.unitSizePx || a.unitClass.localeCompare(b.unitClass);
+        if (a.unit.isBase !== b.unit.isBase) return a.unit.isBase ? -1 : 1;
+        return b.resolvedPx - a.resolvedPx || a.unit.unitClass.localeCompare(b.unit.unitClass);
       });
   }, [allUnits, unit]);
 
+  const mapSelectOptions = useMemo(
+    () =>
+      maps.map((m) => ({
+        value: String(m.id),
+        label: m.name,
+        metaRight: `${m.width}×${m.height}`,
+      })),
+    [maps]
+  );
+
+  const compareSelectOptions = useMemo(
+    () => [
+      { value: NO_COMPARE_VALUE, label: 'None' },
+      ...compareOptions.map(({ unit: opt, resolvedPx }) => ({
+        value: opt.unitClass,
+        label: opt.displayName || formatUnitClassName(opt.unitClass),
+        badge: opt.isBase ? 'BASE' : `${opt.weightClass}W`,
+        metaRight: `${Math.round(resolvedPx)}px`,
+      })),
+    ],
+    [compareOptions]
+  );
+
+  const deltaPx = draftPx - initialUnitPx;
   const widthPct = ((draftPx / arenaW) * 100).toFixed(2);
   const heightPct = ((draftPx / arenaH) * 100).toFixed(2);
   const spriteThumb = unit ? getUnitSpriteUrl(unit.unitClass) : null;
@@ -653,375 +696,316 @@ export const UnitSizeScaleModal: React.FC<UnitSizeScaleModalProps> = ({
     <Dialog
       open={open}
       onOpenChange={(nextOpen) => {
-        if (!nextOpen) onClose();
+        if (!nextOpen && !saving) onClose();
       }}
     >
-      <DialogContent className="sm:max-w-[820px] max-h-[92vh] overflow-y-auto p-4 bg-[var(--spa-surface-bulkhead)] border-[var(--spa-cyan)]/45 text-[var(--spa-text-primary)] gap-3">
-        <DialogHeader className="pr-8">
-          <div className="flex items-center gap-2">
-            {spriteThumb && (
-              <img src={spriteThumb} alt="" className="size-6 object-contain shrink-0" />
-            )}
-            <DialogTitle className="text-sm text-[var(--spa-cyan)] flex items-center gap-2">
-              <span>Unit Map Scale</span>
+      <DialogContent
+        showCloseButton={!saving}
+        className="sm:max-w-[840px] max-h-[92vh] border-0 bg-transparent p-0 shadow-none"
+      >
+        <TacticalFrame
+          variant="bulkhead"
+          chamfer="md"
+          accent="cyan"
+          className="max-h-[92vh] shadow-[4px_4px_0px_#000000]"
+          contentClassName="flex flex-col max-h-[92vh] overflow-y-auto p-4 gap-3 bg-[var(--spa-surface-bulkhead)] text-[var(--spa-text-primary)]"
+        >
+          <DialogHeader className="pr-8 border-b-2 border-[var(--spa-border-dim)] pb-2.5">
+            <div className="flex items-center gap-2">
+              {spriteThumb && (
+                <img src={spriteThumb} alt="" className="size-6 object-contain shrink-0" />
+              )}
+              <DialogTitle className="text-sm text-[var(--spa-cyan)] flex items-center gap-2">
+                <span>[UNIT MAP SCALE]</span>
+                {unit && (
+                  <span className="text-[var(--spa-text-primary)] font-semibold normal-case tracking-normal">
+                    · {unit.displayName || formatUnitClassName(unit.unitClass)}
+                  </span>
+                )}
+              </DialogTitle>
               {unit && (
-                <span className="text-[var(--spa-text-primary)] font-semibold normal-case tracking-normal">
-                  · {unit.displayName || formatUnitClassName(unit.unitClass)}
+                <span className="px-1.5 py-0.5 rounded-none border border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)] font-mono text-[9px] font-bold uppercase text-[var(--spa-text-secondary)]">
+                  [{unit.weightClass}W]
                 </span>
               )}
-            </DialogTitle>
-            {unit && (
-              <Badge
-                variant="outline"
-                className="h-4 rounded-none px-1.5 py-0 text-[9px] font-mono bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)]"
-              >
-                {unit.weightClass}W
-              </Badge>
-            )}
-          </div>
-          <DialogDescription className="font-mono text-[10px] text-[var(--spa-text-secondary)]">
-            Scaled 1:1 to full Arena map aspect ratio ({arenaW}×{arenaH} world px). Drag the hull
-            to test asteroid lanes or scroll/drag its edge handle to resize.
-          </DialogDescription>
-        </DialogHeader>
-
-        {/* Top Map & Comparison Toolbar */}
-        <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono">
-          <div className="flex items-center gap-1.5">
-            <Label className="text-[10px] uppercase text-[var(--spa-text-muted)]">Reference Map</Label>
-            <Select
-              value={selectedMap ? String(selectedMap.id) : ''}
-              onValueChange={(val) => {
-                const id = Number(val);
-                if (Number.isInteger(id) && id > 0) setSelectedMapId(id);
-              }}
-              disabled={loadingMaps || maps.length === 0}
-            >
-              <SelectTrigger
-                size="sm"
-                aria-label="Select Reference Arena Map"
-                className="h-7 w-48 rounded-none px-2 text-[11px] font-mono bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] text-[var(--spa-cyan)]"
-              >
-                <span className="truncate">
-                  {loadingMaps
-                    ? 'Loading maps...'
-                    : selectedMap
-                    ? `${selectedMap.name} (${selectedMap.width}×${selectedMap.height})`
-                    : 'Default 3200×1800'}
+              {deltaPx !== 0 && (
+                <span
+                  className={cn(
+                    'px-1.5 py-0.5 rounded-none font-mono text-[9px] font-bold uppercase spa-tabular',
+                    deltaPx > 0
+                      ? 'bg-[var(--spa-emerald)] text-[#06070a]'
+                      : 'bg-[var(--spa-danger)] text-[#06070a]'
+                  )}
+                >
+                  [{deltaPx > 0 ? `+${deltaPx}` : deltaPx}px]
                 </span>
-              </SelectTrigger>
-              <SelectContent align="start">
-                {maps.map((m) => (
-                  <SelectItem key={m.id} value={String(m.id)} className="font-mono text-[11px]">
-                    <span className="truncate">{m.name}</span>
-                    <span className="ml-auto pl-2 text-[9px] text-[var(--spa-text-muted)] tabular-nums">
-                      {m.width}×{m.height}
-                    </span>
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-
-          <div className="flex items-center gap-1.5">
-            <Label className="text-[10px] uppercase text-[var(--spa-text-muted)]">Compare</Label>
-            <Select
-              value={compareUnitClass}
-              onValueChange={(val) => {
-                if (val) setCompareUnitClass(val);
-              }}
-            >
-              <SelectTrigger
-                size="sm"
-                aria-label="Select Comparison Unit"
-                className="h-7 w-44 rounded-none px-2 text-[11px] font-mono bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] text-violet-200"
-              >
-                <span className="truncate">
-                  {compareUnit
-                    ? `${compareUnit.displayName || formatUnitClassName(compareUnit.unitClass)} (${Math.round(compareUnitPx)}px)`
-                    : 'None'}
-                </span>
-              </SelectTrigger>
-              <SelectContent align="start">
-                <SelectItem value={NO_COMPARE_VALUE} className="font-mono text-[11px]">
-                  None
-                </SelectItem>
-                {compareOptions.map((opt) => (
-                  <SelectItem
-                    key={opt.unitClass}
-                    value={opt.unitClass}
-                    className="font-mono text-[11px]"
-                  >
-                    <span className="truncate">
-                      {opt.displayName || formatUnitClassName(opt.unitClass)}
-                    </span>
-                    <span className="ml-auto pl-2 text-[9px] text-[var(--spa-text-muted)] tabular-nums">
-                      {Math.round(opt.unitSizePx)}px
-                    </span>
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-
-          <div className="inline-flex items-center gap-1.5 h-7 px-2 bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)]">
-            <Switch
-              id="unit-size-hitbox-toggle"
-              size="sm"
-              checked={showHitbox}
-              onCheckedChange={setShowHitbox}
-            />
-            <Label
-              htmlFor="unit-size-hitbox-toggle"
-              className="text-[10px] font-mono uppercase text-[var(--spa-amber)] cursor-pointer"
-            >
-              Hitbox
-            </Label>
-          </div>
-
-          <div className="flex items-center gap-1 ml-auto">
-            <Button
-              type="button"
-              size="icon-xs"
-              variant="outline"
-              onClick={() =>
-                setZoom((z) => {
-                  const n = Math.max(MIN_ZOOM, Number((z / 1.25).toFixed(2)));
-                  if (n <= 1.01) setPan({ x: 0, y: 0 });
-                  return n;
-                })
-              }
-              aria-label="Zoom out map"
-              className="rounded-none bg-[var(--spa-surface-well)] hover:bg-[var(--spa-surface-smoked-hover)] border-[var(--spa-border-dim)] text-[var(--spa-text-primary)] transition-colors duration-75 ease-linear cursor-pointer"
-            >
-              <ZoomOut className="size-3" />
-            </Button>
-            <Button
-              type="button"
-              size="xs"
-              variant="outline"
-              onClick={() => {
-                setZoom(1.0);
-                setPan({ x: 0, y: 0 });
-              }}
-              className="h-6 rounded-none px-1.5 font-mono text-[10px] bg-[var(--spa-surface-well)] hover:bg-[var(--spa-surface-smoked-hover)] border-[var(--spa-border-dim)] text-[var(--spa-text-primary)] tabular-nums transition-colors duration-75 ease-linear cursor-pointer"
-            >
-              <Maximize2 className="size-2.5" />
-              <span>{Math.round(zoom * 100)}%</span>
-            </Button>
-            <Button
-              type="button"
-              size="icon-xs"
-              variant="outline"
-              onClick={() =>
-                setZoom((z) => Math.min(MAX_ZOOM, Number((z * 1.25).toFixed(2))))
-              }
-              aria-label="Zoom in map"
-              className="rounded-none bg-[var(--spa-surface-well)] hover:bg-[var(--spa-surface-smoked-hover)] border-[var(--spa-border-dim)] text-[var(--spa-text-primary)] transition-colors duration-75 ease-linear cursor-pointer"
-            >
-              <ZoomIn className="size-3" />
-            </Button>
-          </div>
-        </div>
-
-        {/* Full-Map Aspect-Ratio Scaled Preview Canvas */}
-        <div className="w-full bg-[var(--spa-bg-obsidian)] border border-[var(--spa-border-dim)] p-1.5">
-          <div
-            ref={setContainerEl}
-            className="relative w-full h-[360px] sm:h-[410px] max-h-[48vh] min-h-[240px] overflow-hidden"
-          >
-            <canvas
-              ref={setCanvasEl}
-              onMouseDown={handleMouseDown}
-              onMouseMove={handleMouseMove}
-              onMouseUp={handleMouseUp}
-              onMouseLeave={handleMouseUp}
-              onWheel={handleWheel}
-              className={cn('block w-full h-full select-none', cursorClass)}
-            />
-
-            <div className="pointer-events-none absolute bottom-1.5 left-2 px-2 py-0.5 bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)] text-[9px] font-mono text-[var(--spa-text-secondary)]">
-              Drag hull to test gaps · Scroll on hull or drag edge handle to resize · Scroll map to
-              zoom
+              )}
             </div>
+            <DialogDescription className="font-mono text-[10px] text-[var(--spa-text-secondary)]">
+              Scaled 1:1 to Arena map aspect ratio ({arenaW}×{arenaH} world px). Drag hull to test
+              lanes, drag edge handle or Shift+Scroll to resize, Scroll to zoom toward cursor.
+            </DialogDescription>
+          </DialogHeader>
 
-            <button
-              type="button"
-              onClick={() => setUnitPos({ x: arenaW * 0.5, y: arenaH * 0.5 })}
-              title="Center unit on map"
-              className="absolute bottom-1.5 right-2 inline-flex items-center gap-1 px-1.5 py-0.5 bg-[var(--spa-surface-well)] hover:bg-[var(--spa-cyan)]/20 border border-[var(--spa-border-dim)] text-[9px] font-mono text-[var(--spa-text-secondary)] hover:text-[var(--spa-cyan)] transition-colors duration-75 ease-linear cursor-pointer"
-            >
-              <Crosshair className="size-2.5" />
-              <span>Center</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Size Slider + Direct Pixel Controls + Ratio Readout */}
-        <div className="flex flex-col gap-2.5 p-3 bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)]">
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="flex items-center gap-1.5 shrink-0">
-              <Button
-                type="button"
-                size="icon-xs"
-                variant="outline"
-                onClick={() => setDraftPx((p) => clampArenaUnitSizePx(p - 2))}
-                aria-label="Decrease unit size by 2px"
-                className="rounded-none bg-[var(--spa-surface-bulkhead)] hover:bg-[var(--spa-surface-smoked-hover)] border-[var(--spa-border-dim)] text-[var(--spa-text-primary)] cursor-pointer"
-              >
-                <Minus className="size-3" />
-              </Button>
-              <div className="relative flex items-center">
-                <Input
-                  type="number"
-                  min={MIN_SPA_UNIT_SIZE_PX}
-                  max={MAX_SPA_UNIT_SIZE_PX}
-                  step={2}
-                  value={pxInputFocused ? pxInputText : String(draftPx)}
-                  onFocus={() => {
-                    setPxInputFocused(true);
-                    setPxInputText(String(draftPx));
+          {/* Top Map & Comparison Toolbar */}
+          <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono">
+            <div className="flex items-center gap-1.5">
+              <span className="text-[10px] uppercase font-bold text-[var(--spa-text-muted)]">
+                [MAP]
+              </span>
+              <div className="w-52">
+                <TacticalSelect
+                  compact
+                  searchable
+                  accent="cyan"
+                  ariaLabel="Select Reference Arena Map"
+                  disabled={loadingMaps || maps.length === 0}
+                  value={selectedMap ? String(selectedMap.id) : ''}
+                  placeholder={loadingMaps ? 'Loading maps...' : 'Default 3200×1800'}
+                  options={mapSelectOptions}
+                  onValueChange={(val) => {
+                    const id = Number(val);
+                    if (Number.isInteger(id) && id > 0) setSelectedMapId(id);
                   }}
-                  onChange={(e) => {
-                    const nextText = e.target.value;
-                    setPxInputText(nextText);
-                    const trimmed = nextText.trim();
-                    if (trimmed === '' || trimmed === '-') return;
-                    const parsed = Number(trimmed);
-                    if (
-                      Number.isFinite(parsed) &&
-                      parsed >= MIN_SPA_UNIT_SIZE_PX &&
-                      parsed <= MAX_SPA_UNIT_SIZE_PX
-                    ) {
-                      setDraftPx(clampArenaUnitSizePx(parsed));
-                    }
-                  }}
-                  onBlur={() => {
-                    setPxInputFocused(false);
-                    const trimmed = pxInputText.trim();
-                    if (trimmed === '') {
-                      setPxInputText(String(draftPx));
-                      return;
-                    }
-                    const parsed = Number(trimmed);
-                    if (Number.isFinite(parsed)) {
-                      const clamped = clampArenaUnitSizePx(parsed);
-                      setDraftPx(clamped);
-                      setPxInputText(String(clamped));
-                    } else {
-                      setPxInputText(String(draftPx));
-                    }
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.currentTarget.blur();
-                    }
-                  }}
-                  aria-label="Unit size in pixels"
-                  className="h-7 w-20 rounded-none pr-7 px-2 bg-[var(--spa-surface-bulkhead)] border-[var(--spa-cyan)]/45 text-[var(--spa-cyan)] font-mono text-xs font-bold tabular-nums"
                 />
-                <span className="pointer-events-none absolute right-2 text-[10px] font-mono text-[var(--spa-text-muted)]">
-                  px
-                </span>
               </div>
-              <Button
-                type="button"
-                size="icon-xs"
-                variant="outline"
-                onClick={() => setDraftPx((p) => clampArenaUnitSizePx(p + 2))}
-                aria-label="Increase unit size by 2px"
-                className="rounded-none bg-[var(--spa-surface-bulkhead)] hover:bg-[var(--spa-surface-smoked-hover)] border-[var(--spa-border-dim)] text-[var(--spa-text-primary)] cursor-pointer"
-              >
-                <Plus className="size-3" />
-              </Button>
             </div>
 
-            <div className="flex-1 min-w-[180px] px-1">
-              <Slider
-                value={[draftPx]}
-                min={MIN_SPA_UNIT_SIZE_PX}
-                max={MAX_SPA_UNIT_SIZE_PX}
-                step={2}
-                onValueChange={(val) => {
-                  const next = Array.isArray(val) ? val[0] : val;
-                  if (typeof next === 'number') setDraftPx(clampArenaUnitSizePx(next));
-                }}
-                aria-label="Unit diameter in pixels"
+            <div className="flex items-center gap-1.5">
+              <span className="text-[10px] uppercase font-bold text-[var(--spa-text-muted)]">
+                [COMPARE]
+              </span>
+              <div className="w-48">
+                <TacticalSelect
+                  compact
+                  searchable
+                  accent="magenta"
+                  ariaLabel="Select Comparison Unit"
+                  value={compareUnitClass}
+                  options={compareSelectOptions}
+                  onValueChange={setCompareUnitClass}
+                />
+              </div>
+            </div>
+
+            <div className="inline-flex items-center gap-1.5 h-7 px-2 rounded-none bg-[var(--spa-surface-well)] border-2 border-[var(--spa-border-dim)]">
+              <span className="text-[10px] font-mono font-bold uppercase text-[var(--spa-amber)]">
+                [HITBOX]
+              </span>
+              <TacticalSwitch
+                size="sm"
+                accent="amber"
+                checked={showHitbox}
+                onCheckedChange={setShowHitbox}
+                ariaLabel="Toggle hitbox preview"
               />
             </div>
 
-            <Button
-              type="button"
-              size="xs"
-              variant="outline"
-              onClick={() => setDraftPx(baseDefaultPx)}
-              className="h-7 rounded-none px-2 font-mono text-[10px] bg-[var(--spa-surface-bulkhead)] hover:bg-[var(--spa-surface-smoked-hover)] border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)] transition-colors duration-75 ease-linear cursor-pointer shrink-0"
-            >
-              <RotateCcw className="size-3" />
-              <span>Default ({baseDefaultPx}px)</span>
-            </Button>
+            <div className="flex items-center gap-1 ml-auto">
+              <DeckIconButton
+                size="sm"
+                variant="outline"
+                onClick={() =>
+                  setZoom((z) => {
+                    const n = Math.max(MIN_ZOOM, Number((z / 1.25).toFixed(2)));
+                    if (n <= 1.01) setPan({ x: 0, y: 0 });
+                    return n;
+                  })
+                }
+                aria-label="Zoom out map"
+              >
+                <ZoomOut className="size-3.5" />
+              </DeckIconButton>
+              <DeckButton
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  setZoom(1.0);
+                  setPan({ x: 0, y: 0 });
+                }}
+              >
+                <Maximize2 className="size-3" />
+                <span className="spa-tabular">{Math.round(zoom * 100)}%</span>
+              </DeckButton>
+              <DeckIconButton
+                size="sm"
+                variant="outline"
+                onClick={() =>
+                  setZoom((z) => Math.min(MAX_ZOOM, Number((z * 1.25).toFixed(2))))
+                }
+                aria-label="Zoom in map"
+              >
+                <ZoomIn className="size-3.5" />
+              </DeckIconButton>
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono text-[var(--spa-text-secondary)] pt-1 border-t border-[var(--spa-border-dim)] tabular-nums">
-            <div className="flex flex-wrap items-center gap-3">
-              <span>
-                Diameter: <strong className="text-[var(--spa-cyan)]">{draftPx} px</strong>
-              </span>
-              <span>
-                Hitbox Radius: <strong className="text-[var(--spa-amber)]">{hitboxRadius} px</strong>
-              </span>
-              <span>
-                Map Ratio:{' '}
-                <strong className="text-[var(--spa-text-primary)]">
-                  {widthPct}% W · {heightPct}% H
-                </strong>
+          {/* Full-Map Aspect-Ratio Scaled Preview Canvas */}
+          <div className="w-full bg-[var(--spa-bg-obsidian)] border-2 border-[var(--spa-border-dim)] p-1.5">
+            <div
+              ref={setContainerEl}
+              className="relative w-full h-[360px] sm:h-[410px] max-h-[48vh] min-h-[240px] overflow-hidden"
+            >
+              <canvas
+                ref={setCanvasEl}
+                onMouseDown={handleMouseDown}
+                onMouseMove={handleMouseMove}
+                onMouseUp={handleMouseUp}
+                onMouseLeave={handleMouseUp}
+                className={cn('block w-full h-full select-none', cursorClass)}
+              />
+
+              <div className="pointer-events-none absolute bottom-1.5 left-2 px-2 py-0.5 bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)] text-[9px] font-mono text-[var(--spa-text-secondary)]">
+                Drag hull to test gaps · Drag edge handle or Shift+Scroll to resize · Scroll to zoom
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setUnitPos({ x: arenaW * 0.5, y: arenaH * 0.5 })}
+                title="Center unit on map"
+                className="absolute bottom-1.5 right-2 inline-flex items-center gap-1 px-2 py-0.5 bg-[var(--spa-surface-well)] hover:bg-[var(--spa-cyan)] hover:text-[#06070a] border border-[var(--spa-border-dim)] text-[9px] font-mono font-bold uppercase text-[var(--spa-text-secondary)] spa-snap cursor-pointer"
+              >
+                <Crosshair className="size-2.5" />
+                <span>Center</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Size Slider + Direct Pixel Controls + Revert / Default + Ratio Readout */}
+          <div className="flex flex-col gap-2.5 p-3 bg-[var(--spa-surface-well)] border-2 border-[var(--spa-border-dim)]">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="w-36 shrink-0">
+                <TacticalNumberInput
+                  value={draftPx}
+                  min={MIN_SPA_UNIT_SIZE_PX}
+                  max={MAX_SPA_UNIT_SIZE_PX}
+                  step={2}
+                  integer
+                  unit="PX"
+                  size="sm"
+                  showSteppers
+                  dirty={deltaPx !== 0}
+                  ariaLabel="Unit size in pixels"
+                  onCommit={(next) => setDraftPx(clampArenaUnitSizePx(next))}
+                />
+              </div>
+
+              <div className="flex-1 min-w-[160px] px-1">
+                <SliderPrimitive.Root
+                  value={draftPx}
+                  min={MIN_SPA_UNIT_SIZE_PX}
+                  max={MAX_SPA_UNIT_SIZE_PX}
+                  step={2}
+                  onValueChange={(val) => {
+                    const next = Array.isArray(val) ? Number(val[0]) : Number(val);
+                    if (Number.isFinite(next)) setDraftPx(clampArenaUnitSizePx(next));
+                  }}
+                  className="w-full"
+                >
+                  <SliderPrimitive.Control className="relative flex w-full touch-none items-center select-none">
+                    <SliderPrimitive.Track className="spa-meter-track relative grow overflow-hidden rounded-none w-full">
+                      <SliderPrimitive.Indicator className="h-full bg-[var(--spa-cyan)]" />
+                    </SliderPrimitive.Track>
+                    <SliderPrimitive.Thumb
+                      aria-label="Unit diameter in pixels"
+                      className="relative flex items-center justify-center w-[12px] h-[18px] shrink-0 cursor-pointer rounded-none border-2 border-[var(--spa-cyan)] bg-[#0c0e14] shadow-[2px_2px_0px_#000000] outline-none"
+                    >
+                      <span className="block w-[2px] h-[10px] bg-[var(--spa-border-bright)]" />
+                    </SliderPrimitive.Thumb>
+                  </SliderPrimitive.Control>
+                </SliderPrimitive.Root>
+              </div>
+
+              {deltaPx !== 0 && (
+                <DeckButton
+                  size="sm"
+                  variant="amber"
+                  onClick={() => setDraftPx(initialUnitPx)}
+                >
+                  <RotateCcw className="size-3" />
+                  <span>Revert ({initialUnitPx}px)</span>
+                </DeckButton>
+              )}
+
+              <DeckButton
+                size="sm"
+                variant="outline"
+                onClick={() => setDraftPx(baseDefaultPx)}
+              >
+                <RotateCcw className="size-3" />
+                <span>Default ({baseDefaultPx}px)</span>
+              </DeckButton>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono text-[var(--spa-text-secondary)] pt-1.5 border-t border-[var(--spa-border-dim)] spa-tabular">
+              <div className="flex flex-wrap items-center gap-3">
+                <span>
+                  DIAMETER: <strong className="text-[var(--spa-cyan)]">{draftPx} px</strong>
+                </span>
+                <span>
+                  HITBOX RADIUS: <strong className="text-[var(--spa-amber)]">{hitboxRadius} px</strong>
+                </span>
+                <span>
+                  MAP RATIO:{' '}
+                  <strong className="text-[var(--spa-text-primary)]">
+                    {widthPct}% W · {heightPct}% H
+                  </strong>
+                </span>
+              </div>
+              <span className="text-[var(--spa-text-muted)]">
+                RANGE: {MIN_SPA_UNIT_SIZE_PX}–{MAX_SPA_UNIT_SIZE_PX} PX
               </span>
             </div>
-            <span className="text-[var(--spa-text-muted)]">
-              Range: {MIN_SPA_UNIT_SIZE_PX}–{MAX_SPA_UNIT_SIZE_PX} px
-            </span>
           </div>
-        </div>
 
-        <DialogFooter className="gap-2">
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            onClick={onClose}
-            className="h-8 rounded-none px-3 font-mono text-[11px] uppercase bg-[var(--spa-surface-well)] hover:bg-[var(--spa-surface-smoked-hover)] border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] cursor-pointer"
-          >
-            Cancel
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={saving}
-            onClick={() => {
-              onApply(draftPx);
-              onClose();
-            }}
-            className="h-8 rounded-none px-3.5 font-display font-bold text-[11px] uppercase tracking-wider bg-[var(--spa-cyan)]/18 hover:bg-[var(--spa-cyan)]/30 border-[var(--spa-cyan)]/50 text-[var(--spa-cyan)] transition-colors duration-75 ease-linear cursor-pointer"
-          >
-            Apply to Draft
-          </Button>
-          {onApplyAndSave && (
-            <Button
-              type="button"
-              size="sm"
+          {saveError && (
+            <div className="px-3 py-2 rounded-none border-2 border-[var(--spa-danger)] bg-[var(--spa-danger-dim)] font-mono text-[11px] font-semibold text-[var(--spa-danger)]">
+              {saveError}
+            </div>
+          )}
+
+          <DialogFooter className="gap-2 pt-1">
+            <DeckButton size="md" variant="outline" disabled={saving} onClick={onClose}>
+              Cancel
+            </DeckButton>
+            <DeckButton
+              size="md"
+              variant="cyan"
               disabled={saving}
-              onClick={async () => {
-                await onApplyAndSave(draftPx);
+              onClick={() => {
+                onApply(draftPx);
                 onClose();
               }}
-              className="h-8 rounded-none px-4 font-display font-bold text-[11px] uppercase tracking-wider bg-[var(--spa-cyan)] hover:bg-[var(--spa-cyan-hot)] text-slate-950 transition-colors duration-75 ease-linear cursor-pointer"
             >
-              <Save className="size-3.5" />
-              <span>{saving ? 'Saving...' : 'Apply & Save'}</span>
-            </Button>
-          )}
-        </DialogFooter>
+              Apply to Draft
+            </DeckButton>
+            {onApplyAndSave && (
+              <DeckButton
+                size="md"
+                variant="primary"
+                disabled={saving}
+                onClick={async () => {
+                  setSaveError(null);
+                  try {
+                    const res = await onApplyAndSave(draftPx);
+                    if (res !== false) {
+                      onClose();
+                    } else {
+                      setSaveError('Save failed — review error details and try again.');
+                    }
+                  } catch (err) {
+                    setSaveError(
+                      err instanceof Error ? err.message : 'Failed to save unit scale'
+                    );
+                  }
+                }}
+              >
+                <Save className="size-3.5" />
+                <span>{saving ? 'SAVING...' : 'Apply & Save'}</span>
+              </DeckButton>
+            )}
+          </DialogFooter>
+        </TacticalFrame>
       </DialogContent>
     </Dialog>
   );

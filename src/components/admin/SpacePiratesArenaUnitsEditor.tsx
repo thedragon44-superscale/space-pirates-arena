@@ -1,27 +1,21 @@
-import { TacticalSelect } from '@/components/ui/tactical';
 // src/components/admin/SpacePiratesArenaUnitsEditor.tsx
 // Master-Detail Split Workbench for Space Pirate's Arena units (spa_unit_configs + all 64 extended_stats).
-// Powered by Base UI primitives + lucide-react + universal `?` Config Help & Ctrl+K Search Highlights.
-import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+// Powered by Toonami Broadcast Deck UI primitives + universal `?` Config Help & Ctrl+K Search Highlights.
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
-  CheckCircle2,
   Cpu,
   Crosshair,
   Maximize2,
   Package,
   Plus,
   Radar,
-  RotateCcw,
-  Save,
   Search,
   Shield,
   Trash2,
-  Undo2,
   Wind,
   X,
 } from 'lucide-react';
-import { useHotkeys } from 'react-hotkeys-hook';
 import {
   MAX_SPA_UNIT_SIZE_PX,
   MIN_SPA_UNIT_SIZE_PX,
@@ -37,15 +31,9 @@ import {
   getDefaultArenaUnitSizePx,
   resolveArenaUnitSizePx,
 } from '../../services/spaService';
+import { useWorkspaceDirty } from '../../config/shellStore';
 import { formatUnitClassName, getUnitSpriteUrl } from '../../utils/unitFormatting';
 import { cn } from '@/lib/utils';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Slider } from '@/components/ui/slider';
-import { Switch } from '@/components/ui/switch';
-import { Textarea } from '@/components/ui/textarea';
 import {
   Tooltip,
   TooltipContent,
@@ -56,6 +44,18 @@ import {
   useConfigFieldHighlight,
   useVariableInfoStore,
 } from '../common/VariableInfoModal';
+import {
+  AdminConfirmDialog,
+  DeckButton,
+  DeckIconButton,
+  TacticalField,
+  TacticalSelect,
+  TacticalSliderField,
+  TacticalSwitch,
+  TacticalSwitchRow,
+  ValidatedJsonDrawer,
+  WorkbenchCommitBar,
+} from '@/components/admin/ui';
 import { UnitSizeScaleModal } from './UnitSizeScaleModal';
 import { UnitCcgCard } from '../common/UnitCcgCard';
 
@@ -478,23 +478,26 @@ interface SubsystemCardProps {
   subtitle?: string;
   accentClass?: string;
   fullWidth?: boolean;
+  /** Optional hazard-hatched lock banner rendered when a subsystem is inactive (e.g., !canFire) */
+  disabledBanner?: string;
   children: React.ReactNode;
 }
 
 const SubsystemCard: React.FC<SubsystemCardProps> = ({
   title,
   subtitle,
-  accentClass = 'bg-cyan-400',
+  accentClass = 'bg-[var(--spa-cyan)]',
   fullWidth = false,
+  disabledBanner,
   children,
 }) => (
   <section
     className={cn(
-      'spa-surface-telemetry spa-chamfer-sm border border-[var(--spa-border-dim)] flex flex-col overflow-hidden',
+      'rounded-none border-2 border-[var(--spa-border-dim)] bg-[var(--spa-surface-bulkhead)] flex flex-col overflow-hidden',
       fullWidth && 'lg:col-span-2'
     )}
   >
-    <header className="px-3.5 py-2 bg-[var(--spa-bg-deck)] border-b border-[var(--spa-border-dim)] flex items-center justify-between gap-2">
+    <header className="px-3.5 py-2 bg-[var(--spa-bg-deck)] border-b-2 border-[var(--spa-border-dim)] flex items-center justify-between gap-2">
       <div className="flex items-center gap-2 min-w-0">
         <span className={cn('w-1.5 h-3.5 shrink-0', accentClass)} />
         <h3 className="font-display text-xs font-bold uppercase tracking-[0.12em] text-[var(--spa-text-primary)] truncate">
@@ -507,7 +510,20 @@ const SubsystemCard: React.FC<SubsystemCardProps> = ({
         </span>
       )}
     </header>
-    <div className="p-3.5 flex flex-col gap-2.5">{children}</div>
+    {disabledBanner && (
+      <div className="spa-hazard-hatch px-3.5 py-2 border-b-2 border-[var(--spa-amber)]/50 flex items-center gap-2 font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--spa-amber-hot)]">
+        <AlertTriangle className="size-3.5 shrink-0" />
+        <span>[{disabledBanner}]</span>
+      </div>
+    )}
+    <div
+      className={cn(
+        'p-3 flex flex-col gap-2',
+        disabledBanner && 'opacity-50 pointer-events-none select-none'
+      )}
+    >
+      {children}
+    </div>
   </section>
 );
 
@@ -544,13 +560,11 @@ const StatSliderField: React.FC<StatSliderFieldProps> = ({
   isPercent = false,
   allowUnlimited = false,
   unlimitedResetValue = 100,
-  labelClassName = 'text-slate-300',
   disabled = false,
   extraAction,
   onChange,
   onRevert,
 }) => {
-  const { highlightClass } = useConfigFieldHighlight(fieldId);
   const safeVal = Number.isFinite(value) ? value : min;
   const safeSaved = Number.isFinite(savedValue) ? savedValue : min;
   const isUnlimited = allowUnlimited && safeVal < 0;
@@ -559,34 +573,22 @@ const StatSliderField: React.FC<StatSliderFieldProps> = ({
   const displayMin = isPercent ? Math.round(min * 100) : min;
   const displayMax = isPercent ? Math.round(max * 100) : max;
   const displayStep = isPercent ? Math.max(1, Math.round(step * 100)) : step;
-  const displayVal = isPercent
+  const displayVal = isUnlimited
+    ? -1
+    : isPercent
     ? Number((safeVal * 100).toFixed(1))
     : integer
     ? Math.round(safeVal)
     : Number(safeVal.toFixed(4));
-  const sliderVal = Math.min(displayMax, Math.max(displayMin, displayVal));
-
-  const [inputText, setInputText] = useState<string>(String(displayVal));
-  const [inputFocused, setInputFocused] = useState<boolean>(false);
-
-  useEffect(() => {
-    if (!inputFocused) {
-      setInputText(String(displayVal));
-    }
-  }, [displayVal, inputFocused]);
 
   let deltaText: string | null = null;
-  let deltaPositive = true;
   if (isDirty) {
     if (allowUnlimited && safeVal < 0 && safeSaved >= 0) {
       deltaText = '→ ∞';
-      deltaPositive = true;
     } else if (allowUnlimited && safeVal >= 0 && safeSaved < 0) {
       deltaText = `→ ${formatNumberCompact(displayVal)}${unit || ''}`;
-      deltaPositive = false;
     } else {
       const diff = isPercent ? (safeVal - safeSaved) * 100 : safeVal - safeSaved;
-      deltaPositive = diff >= 0;
       const sign = diff >= 0 ? '+' : '';
       deltaText = `${sign}${formatNumberCompact(diff, isPercent ? 1 : 2)}${
         isPercent ? '%' : unit ? unit : ''
@@ -594,205 +596,51 @@ const StatSliderField: React.FC<StatSliderFieldProps> = ({
     }
   }
 
+  const baselineLabel =
+    allowUnlimited && safeSaved < 0
+      ? '∞'
+      : isPercent
+      ? `${Math.round(safeSaved * 100)}%`
+      : `${formatNumberCompact(safeSaved)}${unit ? ` ${unit}` : ''}`;
+
   const commitDisplayVal = (nextDisplay: number) => {
     if (!Number.isFinite(nextDisplay)) return;
     if (allowUnlimited && nextDisplay < 0) {
       onChange(-1);
       return;
     }
-    const clampedMin = Math.max(displayMin, nextDisplay);
+    const clamped = Math.max(displayMin, Math.min(displayMax, nextDisplay));
     if (isPercent) {
-      const clampedPct = Math.min(displayMax, clampedMin);
-      onChange(Number((clampedPct / 100).toFixed(4)));
+      onChange(Number((clamped / 100).toFixed(4)));
     } else {
-      const normalized = integer ? Math.round(clampedMin) : Number(clampedMin.toFixed(4));
-      onChange(normalized);
+      onChange(integer ? Math.round(clamped) : Number(clamped.toFixed(4)));
     }
   };
 
   return (
-    <div
-      data-config-field={fieldId}
-      className={cn(
-        'flex flex-col gap-1.5 px-2.5 py-2 border border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] transition-colors duration-75 ease-linear',
-        isDirty && 'border-l-2 border-l-[var(--spa-amber)] bg-[var(--spa-amber)]/[0.06]',
-        disabled && 'opacity-50',
-        highlightClass
-      )}
-    >
-      <div className="flex items-center justify-between gap-1.5">
-        <div className="flex items-center gap-1.5 min-w-0">
-          <Label
-            className={cn(
-              'font-mono text-[10px] uppercase tracking-wide truncate',
-              labelClassName
-            )}
-          >
-            {label}
-          </Label>
-          <ConfigHelpTrigger fieldKey={fieldId} />
-        </div>
-
-        <div className="flex items-center gap-1 shrink-0">
-          {deltaText && (
-            <span
-              className={cn(
-                'px-1 py-0.25 text-[9px] font-mono tabular-nums border',
-                deltaPositive
-                  ? 'bg-[var(--spa-emerald)]/15 border-[var(--spa-emerald)]/40 text-[var(--spa-emerald)]'
-                  : 'bg-[var(--spa-danger)]/15 border-[var(--spa-danger)]/40 text-[var(--spa-danger)]'
-              )}
-            >
-              {deltaText}
-            </span>
-          )}
-
-          {isDirty && (
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <button
-                    type="button"
-                    disabled={disabled}
-                    onClick={onRevert}
-                    aria-label={`Revert ${label}`}
-                    className="size-5 flex items-center justify-center border border-[var(--spa-amber)]/40 bg-[var(--spa-amber)]/12 hover:bg-[var(--spa-amber)]/25 text-[var(--spa-amber)] transition-colors duration-75 ease-linear cursor-pointer"
-                  />
-                }
-              >
-                <Undo2 className="size-3" />
-              </TooltipTrigger>
-              <TooltipContent side="top" className="font-mono text-[10px]">
-                Revert to saved ({allowUnlimited && safeSaved < 0 ? '∞' : isPercent ? `${Math.round(safeSaved * 100)}%` : formatNumberCompact(safeSaved)})
-              </TooltipContent>
-            </Tooltip>
-          )}
-
-          {allowUnlimited && (
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <button
-                    type="button"
-                    disabled={disabled}
-                    onClick={() => onChange(isUnlimited ? unlimitedResetValue : -1)}
-                    aria-label={`Toggle unlimited ${label}`}
-                    className={cn(
-                      'h-5 px-1.5 flex items-center justify-center font-mono text-[10px] border cursor-pointer transition-colors duration-75 ease-linear',
-                      isUnlimited
-                        ? 'bg-[var(--spa-emerald)]/20 border-[var(--spa-emerald)]/60 text-[var(--spa-emerald)] font-bold'
-                        : 'bg-[var(--spa-surface-bulkhead)] border-[var(--spa-border-dim)] text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)] hover:border-[var(--spa-border-bright)]'
-                    )}
-                  />
-                }
-              >
-                ∞
-              </TooltipTrigger>
-              <TooltipContent side="top" className="font-mono text-[10px]">
-                {isUnlimited ? 'Switch to finite capacity' : 'Set to unlimited (-1)'}
-              </TooltipContent>
-            </Tooltip>
-          )}
-
-          {extraAction}
-        </div>
-      </div>
-
-      {isUnlimited ? (
-        <div className="flex items-center justify-between h-7 px-2.5 bg-[var(--spa-emerald)]/[0.08] border border-[var(--spa-emerald)]/30 font-mono text-[10px] text-[var(--spa-emerald)]">
-          <span>∞ UNLIMITED SUPPLY (-1)</span>
-          <button
-            type="button"
-            disabled={disabled}
-            onClick={() => onChange(unlimitedResetValue)}
-            className="text-[9px] uppercase text-[var(--spa-emerald)] hover:text-[var(--spa-text-primary)] underline cursor-pointer"
-          >
-            Set Cap
-          </button>
-        </div>
-      ) : (
-        <div className="flex items-center gap-2.5">
-          <div className="flex-1 min-w-0 py-1">
-            <Slider
-              value={[sliderVal]}
-              min={displayMin}
-              max={displayMax}
-              step={displayStep}
-              disabled={disabled}
-              onValueChange={(val) => {
-                const next = Array.isArray(val) ? val[0] : val;
-                if (typeof next === 'number') commitDisplayVal(next);
-              }}
-            />
-          </div>
-          <div className="relative flex items-center shrink-0">
-            <Input
-              type="number"
-              min={allowUnlimited ? -1 : displayMin}
-              max={isPercent ? displayMax : undefined}
-              step={displayStep}
-              disabled={disabled}
-              value={inputFocused ? inputText : String(displayVal)}
-              aria-label={label}
-              onFocus={() => {
-                setInputFocused(true);
-                setInputText(String(displayVal));
-              }}
-              onChange={(e) => {
-                const nextText = e.target.value;
-                setInputText(nextText);
-                const trimmed = nextText.trim();
-                if (
-                  trimmed === '' ||
-                  trimmed === '-' ||
-                  trimmed === '.' ||
-                  trimmed.endsWith('.')
-                ) {
-                  return;
-                }
-                const raw = Number(trimmed);
-                if (!Number.isFinite(raw)) return;
-                if (allowUnlimited && raw < 0) {
-                  commitDisplayVal(raw);
-                  return;
-                }
-                if (raw >= displayMin && (!isPercent || raw <= displayMax)) {
-                  commitDisplayVal(raw);
-                }
-              }}
-              onBlur={() => {
-                setInputFocused(false);
-                const trimmed = inputText.trim();
-                if (trimmed === '') {
-                  setInputText(String(displayVal));
-                  return;
-                }
-                const raw = Number(trimmed);
-                if (Number.isFinite(raw)) {
-                  commitDisplayVal(raw);
-                } else {
-                  setInputText(String(displayVal));
-                }
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.currentTarget.blur();
-                }
-              }}
-              className={cn(
-                'h-7 w-20 rounded-none px-2 bg-[var(--spa-surface-bulkhead)] border-[var(--spa-border-dim)] focus-visible:border-[var(--spa-cyan)] text-[var(--spa-text-primary)] font-mono text-[11px] text-right tabular-nums',
-                unit && 'pr-6'
-              )}
-            />
-            {unit && (
-              <span className="pointer-events-none absolute right-1.5 font-mono text-[9px] text-[var(--spa-text-muted)]">
-                {unit}
-              </span>
-            )}
-          </div>
-        </div>
-      )}
-    </div>
+    <TacticalSliderField
+      label={label}
+      fieldId={fieldId}
+      helpKey={fieldId}
+      value={displayVal}
+      onChange={commitDisplayVal}
+      min={displayMin}
+      max={displayMax}
+      step={displayStep}
+      integer={integer || isPercent}
+      unit={isPercent ? '%' : unit}
+      accent="cyan"
+      size="sm"
+      dirty={isDirty}
+      delta={deltaText}
+      baselineLabel={baselineLabel}
+      onUndo={onRevert}
+      locked={disabled}
+      allowUnlimited={allowUnlimited}
+      unlimitedValue={-1}
+      defaultFiniteValue={unlimitedResetValue}
+      utilitySlot={extraAction}
+    />
   );
 };
 
@@ -813,70 +661,23 @@ const StatSwitchField: React.FC<StatSwitchFieldProps> = ({
   checked,
   savedChecked,
   disabled = false,
-  labelClassName = 'text-slate-200',
   onCheckedChange,
   onRevert,
-}) => {
-  const id = useId();
-  const { highlightClass } = useConfigFieldHighlight(fieldId);
-  const isDirty = checked !== savedChecked;
-
-  return (
-    <div
-      data-config-field={fieldId}
-      className={cn(
-        'flex items-center justify-between gap-2 px-2.5 py-1.5 border border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] transition-colors duration-75 ease-linear',
-        isDirty && 'border-l-2 border-l-[var(--spa-amber)] bg-[var(--spa-amber)]/[0.06]',
-        disabled && 'opacity-50',
-        highlightClass
-      )}
-    >
-      <div className="flex items-center gap-1.5 min-w-0">
-        <Label
-          htmlFor={id}
-          className={cn(
-            'font-mono text-[10px] uppercase tracking-wide truncate',
-            disabled ? 'cursor-not-allowed' : 'cursor-pointer',
-            labelClassName
-          )}
-        >
-          {label}
-        </Label>
-        <ConfigHelpTrigger fieldKey={fieldId} />
-      </div>
-
-      <div className="flex items-center gap-1.5 shrink-0">
-        {isDirty && (
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <button
-                  type="button"
-                  disabled={disabled}
-                  onClick={onRevert}
-                  aria-label={`Revert ${label}`}
-                  className="size-5 flex items-center justify-center border border-[var(--spa-amber)]/40 bg-[var(--spa-amber)]/12 hover:bg-[var(--spa-amber)]/25 text-[var(--spa-amber)] transition-colors duration-75 ease-linear cursor-pointer"
-                />
-              }
-            >
-              <Undo2 className="size-3" />
-            </TooltipTrigger>
-            <TooltipContent side="top" className="font-mono text-[10px]">
-              Revert to {savedChecked ? 'ON' : 'OFF'}
-            </TooltipContent>
-          </Tooltip>
-        )}
-        <Switch
-          id={id}
-          size="sm"
-          checked={checked}
-          disabled={disabled}
-          onCheckedChange={onCheckedChange}
-        />
-      </div>
-    </div>
-  );
-};
+}) => (
+  <TacticalSwitchRow
+    fieldId={fieldId}
+    helpKey={fieldId}
+    label={label}
+    checked={checked}
+    baselineChecked={savedChecked}
+    dirty={checked !== savedChecked}
+    disabled={disabled}
+    size="sm"
+    accent="emerald"
+    onCheckedChange={onCheckedChange}
+    onUndo={onRevert}
+  />
+);
 
 interface StatJsonFieldProps {
   fieldId: string;
@@ -886,6 +687,7 @@ interface StatJsonFieldProps {
   savedValue: Record<string, unknown>;
   onChange: (next: Record<string, unknown>) => void;
   onRevert: () => void;
+  onValidityChange?: (fieldId: string, valid: boolean) => void;
 }
 
 const StatJsonField: React.FC<StatJsonFieldProps> = ({
@@ -896,90 +698,51 @@ const StatJsonField: React.FC<StatJsonFieldProps> = ({
   savedValue,
   onChange,
   onRevert,
+  onValidityChange,
 }) => {
   const { highlightClass } = useConfigFieldHighlight(fieldId);
   const serialized = JSON.stringify(value || {}, null, 2);
   const savedSerialized = JSON.stringify(savedValue || {}, null, 2);
   const isDirty = serialized !== savedSerialized;
-  const [text, setText] = useState<string>(serialized);
-  const [parseErr, setParseErr] = useState<string | null>(null);
-
-  useEffect(() => {
-    setText(serialized);
-    setParseErr(null);
-  }, [unitKey, serialized]);
 
   return (
     <div
       data-config-field={fieldId}
       className={cn(
-        'flex flex-col gap-1.5 p-2.5 border border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] transition-colors duration-75 ease-linear',
-        isDirty && 'border-l-2 border-l-[var(--spa-amber)] bg-[var(--spa-amber)]/[0.06]',
+        'flex flex-col gap-1',
+        isDirty && 'spa-field-dirty p-1',
         highlightClass
       )}
     >
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 min-w-0">
-          <Label className="font-mono text-[10px] uppercase tracking-wide text-[var(--spa-text-secondary)] truncate">
-            {label}
-          </Label>
+      <div className="flex items-center justify-between gap-2 px-1">
+        <div className="flex items-center gap-1.5">
           <ConfigHelpTrigger fieldKey={fieldId} />
+          <span className="font-mono text-[9px] uppercase text-[var(--spa-text-muted)]">
+            {fieldId}
+          </span>
         </div>
-
-        <div className="flex items-center gap-1.5 shrink-0">
-          {parseErr ? (
-            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-[var(--spa-danger)]/15 border border-[var(--spa-danger)]/45 font-mono text-[9px] text-[var(--spa-danger)]">
-              <AlertTriangle className="size-2.5" />
-              <span>{parseErr}</span>
-            </span>
-          ) : (
-            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-[var(--spa-emerald)]/12 border border-[var(--spa-emerald)]/35 font-mono text-[9px] text-[var(--spa-emerald)]">
-              <CheckCircle2 className="size-2.5" />
-              <span>VALID JSON</span>
-            </span>
-          )}
-
-          {isDirty && (
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <button
-                    type="button"
-                    onClick={onRevert}
-                    aria-label={`Revert ${label}`}
-                    className="size-5 flex items-center justify-center border border-[var(--spa-amber)]/40 bg-[var(--spa-amber)]/12 hover:bg-[var(--spa-amber)]/25 text-[var(--spa-amber)] transition-colors duration-75 ease-linear cursor-pointer"
-                  />
-                }
-              >
-                <Undo2 className="size-3" />
-              </TooltipTrigger>
-              <TooltipContent side="top" className="font-mono text-[10px]">
-                Revert JSON to saved
-              </TooltipContent>
-            </Tooltip>
-          )}
-        </div>
+        {isDirty && (
+          <button
+            type="button"
+            onClick={onRevert}
+            className="font-mono text-[9px] font-bold uppercase text-[var(--spa-amber)] hover:text-[var(--spa-amber-hot)] cursor-pointer"
+          >
+            [REVERT JSON]
+          </button>
+        )}
       </div>
-
-      <Textarea
+      <ValidatedJsonDrawer
+        key={`${unitKey}-${fieldId}`}
+        label={label}
+        value={value}
+        defaultOpen
         rows={4}
-        value={text}
-        onChange={(e) => {
-          const nextText = e.target.value;
-          setText(nextText);
-          try {
-            const parsed = JSON.parse(nextText);
-            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-              setParseErr(null);
-              onChange(parsed as Record<string, unknown>);
-            } else {
-              setParseErr('Must be JSON object {...}');
-            }
-          } catch {
-            setParseErr('Invalid JSON (unsaved)');
+        onChangeValid={(parsed) => {
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            onChange(parsed as Record<string, unknown>);
           }
         }}
-        className="min-h-[82px] rounded-none px-2.5 py-2 bg-[var(--spa-bg-obsidian)] border-[var(--spa-border-dim)] focus-visible:border-[var(--spa-cyan)] font-mono text-[11px] text-[var(--spa-text-primary)] leading-snug"
+        onValidityChange={(valid) => onValidityChange?.(fieldId, valid)}
       />
     </div>
   );
@@ -998,51 +761,19 @@ const StatGenericBox: React.FC<StatGenericBoxProps> = ({
   fieldId,
   label,
   isDirty,
-  labelClassName = 'text-[var(--spa-text-secondary)]',
   onRevert,
   children,
-}) => {
-  const { highlightClass } = useConfigFieldHighlight(fieldId);
-  return (
-    <div
-      data-config-field={fieldId}
-      className={cn(
-        'flex flex-col gap-1.5 px-2.5 py-2 border border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] transition-colors duration-75 ease-linear',
-        isDirty && 'border-l-2 border-l-[var(--spa-amber)] bg-[var(--spa-amber)]/[0.06]',
-        highlightClass
-      )}
-    >
-      <div className="flex items-center justify-between gap-1.5">
-        <div className="flex items-center gap-1.5 min-w-0">
-          <Label className={cn('font-mono text-[10px] uppercase tracking-wide truncate', labelClassName)}>
-            {label}
-          </Label>
-          <ConfigHelpTrigger fieldKey={fieldId} />
-        </div>
-        {isDirty && (
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <button
-                  type="button"
-                  onClick={onRevert}
-                  aria-label={`Revert ${label}`}
-                  className="size-5 flex items-center justify-center border border-[var(--spa-amber)]/40 bg-[var(--spa-amber)]/12 hover:bg-[var(--spa-amber)]/25 text-[var(--spa-amber)] transition-colors duration-75 ease-linear cursor-pointer shrink-0"
-                />
-              }
-            >
-              <Undo2 className="size-3" />
-            </TooltipTrigger>
-            <TooltipContent side="top" className="font-mono text-[10px]">
-              Revert to saved
-            </TooltipContent>
-          </Tooltip>
-        )}
-      </div>
-      {children}
-    </div>
-  );
-};
+}) => (
+  <TacticalField
+    fieldId={fieldId}
+    helpKey={fieldId}
+    label={label}
+    dirty={isDirty}
+    onUndo={onRevert}
+  >
+    {children}
+  </TacticalField>
+);
 
 // --- MAIN WORKBENCH COMPONENT ---
 
@@ -1062,6 +793,8 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
   const [compareUnitClass, setCompareUnitClass] = useState<string>(NO_COMPARE_VALUE);
   const [drafts, setDrafts] = useState<Record<string, SPAUnitConfig>>({});
   const [sizeModalUnitClass, setSizeModalUnitClass] = useState<string | null>(null);
+  const [pendingDeleteUnit, setPendingDeleteUnit] = useState<SPAUnitConfig | null>(null);
+  const [invalidJsonMap, setInvalidJsonMap] = useState<Record<string, boolean>>({});
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -1073,6 +806,7 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
   draftsRef.current = drafts;
 
   const dirtyUnitCount = Object.keys(drafts).length;
+  useWorkspaceDirty('units', dirtyUnitCount);
   useEffect(() => {
     onDirtyCountChange?.(dirtyUnitCount);
   }, [dirtyUnitCount, onDirtyCountChange]);
@@ -1082,6 +816,25 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
       onDirtyCountChange?.(0);
     };
   }, [onDirtyCountChange]);
+
+  useEffect(() => {
+    setInvalidJsonMap({});
+  }, [selectedUnitClass]);
+
+  const handleJsonValidity = useCallback((fieldId: string, valid: boolean) => {
+    setInvalidJsonMap((prev) => {
+      if (valid) {
+        if (!(fieldId in prev)) return prev;
+        const copy = { ...prev };
+        delete copy[fieldId];
+        return copy;
+      }
+      if (prev[fieldId] === true) return prev;
+      return { ...prev, [fieldId]: true };
+    });
+  }, []);
+
+  const hasInvalidJson = Object.keys(invalidJsonMap).length > 0;
 
   const highlightedFieldId = useVariableInfoStore((s) => s.highlightedFieldId);
   const infoModalOpen = useVariableInfoStore((s) => s.open);
@@ -1411,6 +1164,7 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
 
   const handleSaveUnit = useCallback(
     async (u: SPAUnitConfig) => {
+      if (hasInvalidJson) return;
       const cur = draftsRef.current[u.unitClass] || u;
       setBusyKey(u.unitClass);
       setErrorMsg(null);
@@ -1430,17 +1184,39 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
         setBusyKey(null);
       }
     },
-    [onConfigChanged]
+    [onConfigChanged, hasInvalidJson]
   );
 
-  const handleDeleteUnit = async (u: SPAUnitConfig, e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (u.isBase) return;
+  const handleSaveAllUnits = useCallback(async () => {
+    if (hasInvalidJson) return;
+    const dirtyEntries = Object.values(draftsRef.current);
+    if (dirtyEntries.length === 0) return;
+    setBusyKey('__all__');
+    setErrorMsg(null);
+    setStatusMsg(null);
+    try {
+      for (const cur of dirtyEntries) {
+        await adminSaveSPAUnit(cur);
+      }
+      setDrafts({});
+      await onConfigChanged();
+      setStatusMsg(`Saved ${dirtyEntries.length} modified hull(s) to PostgreSQL.`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to save all units');
+    } finally {
+      setBusyKey(null);
+    }
+  }, [onConfigChanged, hasInvalidJson]);
+
+  const handleConfirmDeleteUnit = async () => {
+    const u = pendingDeleteUnit;
+    if (!u || u.isBase) return;
     setBusyKey(u.unitClass);
     setErrorMsg(null);
     setStatusMsg(null);
     try {
       await adminDeleteSPAUnit(u.unitClass);
+      setPendingDeleteUnit(null);
       setDrafts((prev) => {
         const copy = { ...prev };
         delete copy[u.unitClass];
@@ -1478,28 +1254,8 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
   }, [activeDirtyFields]);
 
   const activeIsDirty = activeDirtyFields.size > 0;
-  const activeIsBusy = Boolean(selectedUnit && busyKey === selectedUnit.unitClass);
-
-  // Ctrl+S / Cmd+S saves the currently selected unit (gated when any Dialog/Modal is open)
-  useHotkeys(
-    'mod+s',
-    () => {
-      if (selectedUnit && busyKey !== selectedUnit.unitClass) {
-        void handleSaveUnit(selectedUnit);
-      }
-    },
-    {
-      enabled:
-        Boolean(selectedUnit) &&
-        !dialogOpen &&
-        !sizeModalUnitClass &&
-        !infoModalOpen &&
-        busyKey !== selectedUnit?.unitClass,
-      preventDefault: true,
-      enableOnFormTags: true,
-      ignoreEventWhen: (e) => e.repeat,
-    },
-    [selectedUnit, dialogOpen, sizeModalUnitClass, infoModalOpen, busyKey, handleSaveUnit]
+  const activeIsBusy = Boolean(
+    busyKey === '__all__' || (selectedUnit && busyKey === selectedUnit.unitClass)
   );
 
   const compareOptions = useMemo<UnitSelectOpt[]>(() => {
@@ -1581,44 +1337,46 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
 
   return (
     <div className="flex-1 min-h-0 h-full w-full flex overflow-hidden bg-[var(--spa-bg-obsidian)]">
-      {/* LEFT RAIL — ROSTER SIDEBAR (2-Column Collector Card Grid) */}
-      <aside className="w-[380px] xl:w-[420px] shrink-0 border-r border-[var(--spa-border-dim)] bg-[var(--spa-surface-bulkhead)] flex flex-col min-h-0">
+      {/* LEFT RAIL — ROSTER SIDEBAR (Tightened 300px / xl:360px) */}
+      <aside className="w-[300px] xl:w-[360px] shrink-0 border-r-2 border-[var(--spa-border-dim)] bg-[var(--spa-surface-bulkhead)] flex flex-col min-h-0">
         {/* Pinned Top Controls */}
-        <div className="shrink-0 p-2.5 border-b border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] flex flex-col gap-2">
+        <div className="shrink-0 p-2.5 border-b-2 border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] flex flex-col gap-2">
           {/* Add Hull Row */}
           <div className="flex items-center gap-1.5">
             <div className="flex-1 min-w-0">
-              <TacticalSelect compact
+              <TacticalSelect
+                compact
+                searchable
+                accent="cyan"
                 value={activeTemplateKey}
                 options={templateOptions}
                 onValueChange={setSelectedTemplate}
                 ariaLabel="Select Hull Template"
                 placeholder="Select hull..."
-                triggerClassName="border-[var(--spa-cyan)]/40 text-[var(--spa-cyan)]"
               />
             </div>
-            <Button
-              type="button"
+            <DeckButton
               size="sm"
+              variant="cyan"
               disabled={!activeTemplateKey || busyKey === 'add'}
               onClick={handleAddUnit}
-              className="h-7 rounded-none px-2.5 bg-[var(--spa-cyan)] hover:bg-[var(--spa-cyan-hot)] text-slate-950 font-display text-[11px] font-bold uppercase tracking-wider transition-colors duration-75 ease-linear cursor-pointer shrink-0"
+              className="shrink-0"
             >
               <Plus className="size-3.5" />
               <span>{busyKey === 'add' ? '...' : 'Add'}</span>
-            </Button>
+            </DeckButton>
           </div>
 
           {/* Search Input */}
           <div className="relative flex items-center">
             <Search className="pointer-events-none absolute left-2 size-3 text-[var(--spa-text-muted)]" />
-            <Input
+            <input
               type="text"
               value={rosterSearch}
               onChange={(e) => setRosterSearch(e.target.value)}
               placeholder="Filter roster..."
               aria-label="Filter Arena units roster"
-              className="h-7 rounded-none pl-7 pr-6 bg-[var(--spa-surface-bulkhead)] border-[var(--spa-border-dim)] focus-visible:border-[var(--spa-cyan)] font-mono text-[11px] text-[var(--spa-text-primary)]"
+              className="spa-input-deck h-7 w-full pl-7 pr-6 font-mono text-[11px]"
             />
             {rosterSearch && (
               <button
@@ -1640,25 +1398,25 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
                   id: 'all',
                   label: 'All',
                   count: filterCounts.all,
-                  activeCls: 'bg-[var(--spa-cyan)]/18 border-[var(--spa-cyan)]/60 text-[var(--spa-cyan)]',
+                  activeCls: 'bg-[var(--spa-cyan)] border-[var(--spa-cyan)] text-[#06070a]',
                 },
                 {
                   id: 'combat',
                   label: 'Combat',
                   count: filterCounts.combat,
-                  activeCls: 'bg-[var(--spa-amber)]/18 border-[var(--spa-amber)]/60 text-[var(--spa-amber)]',
+                  activeCls: 'bg-[var(--spa-amber)] border-[var(--spa-amber)] text-[#06070a]',
                 },
                 {
                   id: 'harvesters',
-                  label: 'Harvesters',
+                  label: 'Harv',
                   count: filterCounts.harvesters,
-                  activeCls: 'bg-[var(--spa-emerald)]/18 border-[var(--spa-emerald)]/60 text-[var(--spa-emerald)]',
+                  activeCls: 'bg-[var(--spa-emerald)] border-[var(--spa-emerald)] text-[#06070a]',
                 },
                 {
                   id: 'disabled',
-                  label: 'Disabled',
+                  label: 'Off',
                   count: filterCounts.disabled,
-                  activeCls: 'bg-[var(--spa-danger)]/18 border-[var(--spa-danger)]/60 text-[var(--spa-danger)]',
+                  activeCls: 'bg-[var(--spa-danger)] border-[var(--spa-danger)] text-[#06070a]',
                 },
               ] as const
             ).map((pill) => {
@@ -1669,29 +1427,18 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
                   type="button"
                   onClick={() => setRosterFilter(pill.id)}
                   className={cn(
-                    'h-6 px-1 flex items-center justify-center gap-0.5 border font-mono text-[9px] uppercase tracking-tight cursor-pointer transition-colors duration-75 ease-linear truncate',
+                    'h-7 px-1 flex items-center justify-center gap-0.5 rounded-none border-2 font-mono text-[9px] font-bold uppercase tracking-tight cursor-pointer spa-snap truncate',
                     active
                       ? pill.activeCls
-                      : 'bg-[var(--spa-surface-bulkhead)] border-[var(--spa-border-dim)] text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)] hover:border-[var(--spa-border-bright)]'
+                      : 'bg-[var(--spa-bg-deck)] border-[var(--spa-border-dim)] text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)] hover:border-[var(--spa-border-bright)]'
                   )}
                 >
                   <span className="truncate">{pill.label}</span>
-                  <span className="text-[8px] opacity-75 tabular-nums">{pill.count}</span>
+                  <span className="text-[8px] opacity-80 spa-tabular">{pill.count}</span>
                 </button>
               );
             })}
           </div>
-
-          {errorMsg && (
-            <div className="px-2 py-1 bg-[var(--spa-danger)]/14 border border-[var(--spa-danger)]/45 font-mono text-[10px] text-[var(--spa-danger)]">
-              {errorMsg}
-            </div>
-          )}
-          {!errorMsg && statusMsg && (
-            <div className="px-2 py-1 bg-[var(--spa-emerald)]/12 border border-[var(--spa-emerald)]/40 font-mono text-[10px] text-[var(--spa-emerald)]">
-              {statusMsg}
-            </div>
-          )}
         </div>
 
         {/* Scrollable 2-Column Unit Collector Cards */}
@@ -1739,15 +1486,16 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
                             )}
                             <Tooltip>
                               <TooltipTrigger render={<span className="inline-flex items-center" />}>
-                                <Switch
+                                <TacticalSwitch
                                   size="sm"
+                                  accent="emerald"
                                   checked={u.isEnabled}
                                   disabled={isBusy}
-                                  aria-label={`Toggle ${u.displayName || u.unitClass} availability`}
+                                  ariaLabel={`Toggle ${u.displayName || u.unitClass} availability`}
                                   onCheckedChange={(checked) => handleToggleAvailable(u, checked)}
                                 />
                               </TooltipTrigger>
-                              <TooltipContent side="top" className="font-mono text-[10px]">
+                              <TooltipContent side="top" className="z-[110] font-mono text-[10px]">
                                 {u.isEnabled ? 'Available in new rooms' : 'Disabled in new rooms'}
                               </TooltipContent>
                             </Tooltip>
@@ -1756,20 +1504,21 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
                           <Tooltip>
                             <TooltipTrigger
                               render={
-                                <Button
-                                  type="button"
-                                  variant="outline"
-                                  size="icon-xs"
+                                <DeckIconButton
+                                  size="sm"
+                                  variant="danger"
                                   disabled={isBusy}
-                                  onClick={(e) => handleDeleteUnit(u, e)}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setPendingDeleteUnit(u);
+                                  }}
                                   aria-label={`Remove ${u.displayName || u.unitClass}`}
-                                  className="rounded-none bg-[var(--spa-danger)]/12 hover:bg-[var(--spa-danger)]/26 border-[var(--spa-danger)]/35 text-[var(--spa-danger)] transition-colors duration-75 ease-linear cursor-pointer"
                                 />
                               }
                             >
                               <Trash2 className="size-3" />
                             </TooltipTrigger>
-                            <TooltipContent side="top" className="font-mono text-[10px]">
+                            <TooltipContent side="top" className="z-[110] font-mono text-[10px]">
                               Remove from Arena
                             </TooltipContent>
                           </Tooltip>
@@ -1814,27 +1563,18 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
                       <h2 className="font-display text-base font-bold uppercase tracking-[0.1em] text-[var(--spa-text-primary)] truncate">
                         {activeDraft.displayName || formatUnitClassName(selectedUnit.unitClass)}
                       </h2>
-                      <Badge
-                        variant="outline"
-                        className="h-4 rounded-none px-1.5 py-0 text-[9px] font-mono bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)]"
-                      >
-                        {activeDraft.weightClass}W
-                      </Badge>
+                      <span className="px-1.5 py-0.5 rounded-none border border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)] font-mono text-[9px] font-bold text-[var(--spa-text-secondary)]">
+                        [{activeDraft.weightClass}W]
+                      </span>
                       {activeDraft.isBase && (
-                        <Badge
-                          variant="outline"
-                          className="h-4 rounded-none px-1.5 py-0 text-[9px] font-mono font-bold uppercase bg-[var(--spa-amber)]/15 border-[var(--spa-amber)]/45 text-[var(--spa-amber)]"
-                        >
-                          {activeDraft.unitClass === 'flagship' ? 'Mobile Flagship' : 'Citadel Base'}
-                        </Badge>
+                        <span className="px-1.5 py-0.5 rounded-none bg-[var(--spa-amber)] text-[#06070a] font-mono text-[9px] font-bold uppercase">
+                          [{activeDraft.unitClass === 'flagship' ? 'MOBILE FLAGSHIP' : 'CITADEL BASE'}]
+                        </span>
                       )}
                       {activeIsDirty && (
-                        <Badge
-                          variant="outline"
-                          className="h-4 rounded-none px-1.5 py-0 text-[9px] font-mono font-bold uppercase bg-[var(--spa-amber)]/18 border-[var(--spa-amber)]/60 text-[var(--spa-amber)]"
-                        >
-                          Unsaved Changes ({activeDirtyFields.size})
-                        </Badge>
+                        <span className="px-1.5 py-0.5 rounded-none bg-[var(--spa-amber)] text-[#06070a] font-mono text-[9px] font-bold uppercase spa-tabular">
+                          [UNSAVED: {activeDirtyFields.size}]
+                        </span>
                       )}
                     </div>
                     <div className="font-mono text-[10px] text-[var(--spa-text-secondary)] truncate">
@@ -1843,68 +1583,33 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
                   </div>
                 </div>
 
-                {/* Action Cluster */}
+                {/* Utility Action Cluster (Save/Discard docked in WorkbenchCommitBar) */}
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  <Button
-                    type="button"
+                  <DeckButton
                     size="sm"
-                    variant="outline"
+                    variant="cyan"
                     onClick={() => setSizeModalUnitClass(selectedUnit.unitClass)}
-                    className="h-7 rounded-none px-2.5 bg-[var(--spa-surface-well)] hover:bg-[var(--spa-cyan)]/18 border-[var(--spa-cyan)]/45 text-[var(--spa-cyan)] font-mono text-[11px] tabular-nums transition-colors duration-75 ease-linear cursor-pointer"
                   >
-                    <Maximize2 className="size-3 text-[var(--spa-cyan)]" />
-                    <span>Map Scale ({Math.round(activeResolvedPx)}px)</span>
-                  </Button>
+                    <Maximize2 className="size-3" />
+                    <span className="spa-tabular">Map Scale ({Math.round(activeResolvedPx)}px)</span>
+                  </DeckButton>
 
                   <div className="flex items-center gap-1.5">
-                    <span className="font-mono text-[10px] uppercase text-[var(--spa-text-muted)]">Compare:</span>
-                    <div className="w-40">
-                      <TacticalSelect compact
+                    <span className="font-mono text-[10px] font-bold uppercase text-[var(--spa-text-muted)]">
+                      [COMPARE]
+                    </span>
+                    <div className="w-44">
+                      <TacticalSelect
+                        compact
+                        searchable
+                        accent="magenta"
                         value={compareUnit ? compareUnit.unitClass : NO_COMPARE_VALUE}
                         options={compareOptions}
                         onValueChange={setCompareUnitClass}
                         ariaLabel="Compare against another unit"
-                        triggerClassName="border-violet-400/40 text-violet-200"
                       />
                     </div>
                   </div>
-
-                  {activeIsDirty && (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      disabled={activeIsBusy}
-                      onClick={() => discardDraft(selectedUnit.unitClass)}
-                      className="h-7 rounded-none px-2.5 bg-[var(--spa-surface-well)] hover:bg-[var(--spa-danger)]/15 border-[var(--spa-border-dim)] hover:border-[var(--spa-danger)]/45 text-[var(--spa-text-secondary)] hover:text-[var(--spa-danger)] font-mono text-[11px] transition-colors duration-75 ease-linear cursor-pointer"
-                    >
-                      <RotateCcw className="size-3" />
-                      <span>Discard</span>
-                    </Button>
-                  )}
-
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={activeIsDirty ? 'default' : 'outline'}
-                    disabled={activeIsBusy}
-                    onClick={() => handleSaveUnit(selectedUnit)}
-                    className={cn(
-                      'h-7 rounded-none px-3 font-display text-[11px] font-bold uppercase tracking-wider transition-colors duration-75 ease-linear cursor-pointer',
-                      activeIsDirty
-                        ? 'bg-[var(--spa-cyan)] hover:bg-[var(--spa-cyan-hot)] text-slate-950'
-                        : 'bg-[var(--spa-surface-well)] hover:bg-[var(--spa-surface-smoked-hover)] border-[var(--spa-border-dim)] text-[var(--spa-text-primary)]'
-                    )}
-                  >
-                    <Save className="size-3.5" />
-                    <span>
-                      {activeIsBusy
-                        ? 'Saving...'
-                        : activeIsDirty
-                        ? 'Save* (Ctrl+S)'
-                        : 'Save (Ctrl+S)'}
-                    </span>
-                  </Button>
                 </div>
               </div>
 
@@ -2007,12 +1712,9 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
                       Range Envelope
                     </span>
                     {activeMetrics.outRangesSensors && (
-                      <Badge
-                        variant="outline"
-                        className="h-4 rounded-none px-1 py-0 text-[8px] font-mono font-bold bg-[var(--spa-danger)]/20 border-[var(--spa-danger)]/60 text-[var(--spa-danger)]"
-                      >
-                        WPN &gt; SNS
-                      </Badge>
+                      <span className="px-1.5 py-0.5 rounded-none bg-[var(--spa-danger)] text-[#06070a] text-[8px] font-mono font-bold uppercase">
+                        [WPN &gt; SNS]
+                      </span>
                     )}
                   </div>
 
@@ -2124,12 +1826,12 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
                         isDirty={activeDraft.displayName !== selectedUnit.displayName}
                         onRevert={() => patchDraft(selectedUnit, { displayName: selectedUnit.displayName })}
                       >
-                        <Input
+                        <input
                           type="text"
                           maxLength={64}
                           value={activeDraft.displayName}
                           onChange={(e) => patchDraft(selectedUnit, { displayName: e.target.value })}
-                          className="h-7 px-2 bg-[#060c1b] border-white/12 focus-visible:border-cyan-400/70 text-white text-xs font-semibold"
+                          className="spa-input-deck h-7 w-full px-2 text-xs font-semibold"
                         />
                       </StatGenericBox>
 
@@ -2139,12 +1841,12 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
                         isDirty={activeDraft.roleTag !== selectedUnit.roleTag}
                         onRevert={() => patchDraft(selectedUnit, { roleTag: selectedUnit.roleTag })}
                       >
-                        <Input
+                        <input
                           type="text"
                           maxLength={48}
                           value={activeDraft.roleTag}
                           onChange={(e) => patchDraft(selectedUnit, { roleTag: e.target.value })}
-                          className="h-7 px-2 bg-[#060c1b] border-white/12 focus-visible:border-cyan-400/70 text-slate-200 text-xs"
+                          className="spa-input-deck h-7 w-full px-2 text-xs"
                         />
                       </StatGenericBox>
 
@@ -2390,15 +2092,9 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
                       </p>
                       {onOpenGameModes && (
                         <div>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={onOpenGameModes}
-                            className="bg-amber-500/15 hover:bg-amber-500/25 border-amber-400/50 text-amber-200 font-display text-xs font-bold uppercase tracking-wider cursor-pointer"
-                          >
+                          <DeckButton size="sm" variant="amber" onClick={onOpenGameModes}>
                             Open Game Modes →
-                          </Button>
+                          </DeckButton>
                         </div>
                       )}
                     </div>
@@ -2671,6 +2367,7 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
                         unitKey={selectedUnit.unitClass}
                         value={activeExt.subsystemVulnerabilityMask}
                         savedValue={savedExt.subsystemVulnerabilityMask}
+                        onValidityChange={handleJsonValidity}
                         onChange={(v) =>
                           patchExtDraft(selectedUnit, { subsystemVulnerabilityMask: v })
                         }
@@ -2938,7 +2635,12 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
                       <SubsystemCard
                         title="Ballistics & Penetration"
                         subtitle="Ordnance, Tracking & Interlocks"
-                        accentClass="bg-orange-400"
+                        accentClass="bg-[var(--spa-amber)]"
+                        disabledBanner={
+                          !activeDraft.canFire
+                            ? 'UNARMED HULL — ENABLE "CAN FIRE" TO ACTIVATE BALLISTICS'
+                            : undefined
+                        }
                       >
                         <StatSliderField
                           fieldId="units.ext.shieldPenetrationFactor"
@@ -3081,7 +2783,12 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
                       <SubsystemCard
                         title="Thermal & Power Grid"
                         subtitle="Heat Cycle, Burst & Reactor Load"
-                        accentClass="bg-rose-400"
+                        accentClass="bg-[var(--spa-danger)]"
+                        disabledBanner={
+                          !activeDraft.canFire
+                            ? 'UNARMED HULL — ENABLE "CAN FIRE" TO ACTIVATE THERMAL GRID'
+                            : undefined
+                        }
                       >
                         <StatSliderField
                           fieldId="units.ext.sustainedFireLimitSeconds"
@@ -3217,6 +2924,7 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
                         unitKey={selectedUnit.unitClass}
                         value={activeExt.payloadConfig}
                         savedValue={savedExt.payloadConfig}
+                        onValidityChange={handleJsonValidity}
                         onChange={(v) => patchExtDraft(selectedUnit, { payloadConfig: v })}
                         onRevert={() =>
                           patchExtDraft(selectedUnit, { payloadConfig: savedExt.payloadConfig })
@@ -3670,12 +3378,17 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
                     <SubsystemCard
                       title="Harvesting, Aura & Special Systems"
                       subtitle="Cargo, Support & Exotic Modules"
-                      accentClass="bg-teal-400"
+                      accentClass="bg-[var(--spa-emerald)]"
                     >
+                      {!activeDraft.isHarvester && (
+                        <div className="spa-hazard-hatch px-2.5 py-1.5 border-2 border-[var(--spa-amber)]/50 font-mono text-[10px] font-bold uppercase text-[var(--spa-amber-hot)]">
+                          [NON-HARVESTER HULL — HARVESTING FIELDS LOCKED (ENABLE IS_HARVESTER IN IDENTITY TAB)]
+                        </div>
+                      )}
                       <StatSliderField
                         fieldId="units.cargoCapacity"
                         label="Cargo Capacity"
-                        labelClassName="text-emerald-300"
+                        disabled={!activeDraft.isHarvester}
                         value={activeDraft.cargoCapacity}
                         savedValue={selectedUnit.cargoCapacity}
                         min={0}
@@ -3690,7 +3403,7 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
                       <StatSliderField
                         fieldId="units.harvestRatePerSec"
                         label="Harvest Rate"
-                        labelClassName="text-emerald-300"
+                        disabled={!activeDraft.isHarvester}
                         value={activeDraft.harvestRatePerSec}
                         savedValue={selectedUnit.harvestRatePerSec}
                         min={0}
@@ -3708,7 +3421,6 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
                       <StatSliderField
                         fieldId="units.rallyAuraRadius"
                         label="Rally / Heal Aura Radius"
-                        labelClassName="text-teal-300"
                         value={activeDraft.rallyAuraRadius}
                         savedValue={selectedUnit.rallyAuraRadius}
                         min={0}
@@ -3726,6 +3438,7 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
                       <StatSliderField
                         fieldId="units.ext.resourceHarvestingType"
                         label="Resource Harvesting Type ID"
+                        disabled={!activeDraft.isHarvester}
                         value={activeExt.resourceHarvestingType}
                         savedValue={savedExt.resourceHarvestingType}
                         min={0}
@@ -3926,6 +3639,7 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
                           unitKey={selectedUnit.unitClass}
                           value={activeExt.repairResourceRequirementMask}
                           savedValue={savedExt.repairResourceRequirementMask}
+                          onValidityChange={handleJsonValidity}
                           onChange={(v) =>
                             patchExtDraft(selectedUnit, { repairResourceRequirementMask: v })
                           }
@@ -3942,6 +3656,7 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
                           unitKey={selectedUnit.unitClass}
                           value={activeExt.wreckageProfile}
                           savedValue={savedExt.wreckageProfile}
+                          onValidityChange={handleJsonValidity}
                           onChange={(v) => patchExtDraft(selectedUnit, { wreckageProfile: v })}
                           onRevert={() =>
                             patchExtDraft(selectedUnit, {
@@ -3955,9 +3670,65 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
                 )}
               </div>
             </div>
+
+            {/* Bottom Chyron Commit Bar (with Save All + JSON validity lock + unified toast) */}
+            <WorkbenchCommitBar
+              dirtyCount={activeDirtyFields.size}
+              saving={activeIsBusy}
+              hasInvalidJson={hasInvalidJson}
+              statusMessage={statusMsg}
+              errorMessage={errorMsg}
+              onDismissToast={() => {
+                setStatusMsg(null);
+                setErrorMsg(null);
+              }}
+              onDiscard={() => discardDraft(selectedUnit.unitClass)}
+              onCommit={() => void handleSaveUnit(selectedUnit)}
+              saveAllCount={dirtyUnitCount}
+              onSaveAll={() => void handleSaveAllUnits()}
+              alwaysVisible
+              hotkeysDisabled={
+                dialogOpen ||
+                Boolean(sizeModalUnitClass) ||
+                infoModalOpen ||
+                pendingDeleteUnit !== null
+              }
+            />
           </>
         )}
       </div>
+
+      {/* Tier 2 Roster Unit Delete Confirmation */}
+      <AdminConfirmDialog
+        open={pendingDeleteUnit !== null}
+        title="Remove Hull From Arena Roster"
+        description={
+          pendingDeleteUnit
+            ? `Permanently remove "${
+                pendingDeleteUnit.displayName || formatUnitClassName(pendingDeleteUnit.unitClass)
+              }" from the SPA Arena unit catalog in PostgreSQL?`
+            : ''
+        }
+        accent="danger"
+        confirmLabel="Remove Hull"
+        busy={Boolean(pendingDeleteUnit && busyKey === pendingDeleteUnit.unitClass)}
+        impactItems={
+          pendingDeleteUnit
+            ? [
+                { label: 'Unit Class', value: pendingDeleteUnit.unitClass, tone: 'danger' },
+                { label: 'Weight Class', value: `${pendingDeleteUnit.weightClass}W` },
+                { label: 'Resource Cost', value: `${pendingDeleteUnit.resourceCost}` },
+                {
+                  label: 'Active In Rooms',
+                  value: pendingDeleteUnit.isEnabled ? 'YES (ENABLED)' : 'DISABLED',
+                  tone: pendingDeleteUnit.isEnabled ? 'amber' : 'default',
+                },
+              ]
+            : undefined
+        }
+        onCancel={() => setPendingDeleteUnit(null)}
+        onConfirm={() => void handleConfirmDeleteUnit()}
+      />
 
       {/* Map Scale Ratio Modal */}
       <UnitSizeScaleModal
@@ -3977,7 +3748,7 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
           patchDraft(units[sizeModalUnitClass], { unitSizePx: nextPx });
         }}
         onApplyAndSave={async (nextPx) => {
-          if (!sizeModalUnitClass || !units[sizeModalUnitClass]) return;
+          if (!sizeModalUnitClass || !units[sizeModalUnitClass]) return false;
           const baseUnit = units[sizeModalUnitClass];
           const nextUnit: SPAUnitConfig = { ...getDraft(baseUnit), unitSizePx: nextPx };
           setBusyKey(baseUnit.unitClass);
@@ -3994,8 +3765,11 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
             setStatusMsg(
               `Saved ${nextUnit.displayName || formatUnitClassName(baseUnit.unitClass)} size (${Math.round(nextPx)}px, new rooms).`
             );
+            return true;
           } catch (err) {
-            setErrorMsg(err instanceof Error ? err.message : 'Failed to save unit size');
+            const msg = err instanceof Error ? err.message : 'Failed to save unit size';
+            setErrorMsg(msg);
+            throw new Error(msg);
           } finally {
             setBusyKey(null);
           }

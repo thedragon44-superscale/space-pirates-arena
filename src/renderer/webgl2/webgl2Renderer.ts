@@ -170,6 +170,13 @@ function detectIntegratedGpu(renderer: string | null, isSoftware: boolean): bool
   return /intel|uhd|iris|hd graphics|radeon\(tm\) graphics|vega \d|apple/i.test(renderer);
 }
 
+function detectLowBandwidthMobileGpu(renderer: string | null): boolean {
+  if (!renderer) return false;
+  return /\b(9[1234]0m[x]?|8[234]0m|7[1234]0m|mx1[135]0|mx2[35]0|mx3[35]0|gt\s*7[123]0)\b/i.test(
+    renderer
+  );
+}
+
 export class WebGL2Renderer implements ViewportRenderer {
   private canvas: HTMLCanvasElement | null = null;
   private gl: WebGL2RenderingContext | null = null;
@@ -186,6 +193,7 @@ export class WebGL2Renderer implements ViewportRenderer {
   private webglVendor: string | null = null;
   private isSoftwareRenderer = false;
   private isIntegratedGpu = true;
+  private isLowBandwidthGpu = true;
   private autoQualityTier: 0 | 1 | 2 | 3 = 0;
   private lastAutoCapCheckMs = 0;
   private healthySinceMs = 0;
@@ -563,6 +571,8 @@ export class WebGL2Renderer implements ViewportRenderer {
     }
     this.isSoftwareRenderer = detectSoftwareRenderer(this.webglRenderer);
     this.isIntegratedGpu = detectIntegratedGpu(this.webglRenderer, this.isSoftwareRenderer);
+    this.isLowBandwidthGpu =
+      this.isIntegratedGpu || detectLowBandwidthMobileGpu(this.webglRenderer);
   }
 
   public resize(width: number, height: number, dpr?: number): void {
@@ -573,11 +583,11 @@ export class WebGL2Renderer implements ViewportRenderer {
     const activeTier = autoCapEnabled ? this.autoQualityTier : 0;
     const nextDpr =
       activeTier >= 3
-        ? 0.75
-        : activeTier >= 1
-        ? Math.min(uncappedDpr, 1)
+        ? this.isSoftwareRenderer
+          ? 0.75
+          : Math.min(uncappedDpr, 1)
         : uncappedDpr;
-    const nextOverlayDpr = activeTier >= 3 ? nextDpr : nextDpr < 1 ? 1 : nextDpr;
+    const nextOverlayDpr = nextDpr < 1 ? 1 : nextDpr;
 
     this.viewWidth = nextW;
     this.viewHeight = nextH;
@@ -750,10 +760,7 @@ export class WebGL2Renderer implements ViewportRenderer {
     if (sustainedSlowFrames) {
       this.healthySinceMs = 0;
       if (this.autoQualityTier < 3) {
-        let nextTier: 0 | 1 | 2 | 3 = (this.autoQualityTier + 1) as 1 | 2 | 3;
-        if (nextTier === 1 && this.dpr <= 1) {
-          nextTier = 2;
-        }
+        const nextTier: 0 | 1 | 2 | 3 = (this.autoQualityTier + 1) as 1 | 2 | 3;
         this.autoQualityTier = nextTier;
         this.resize(w, h);
       }
@@ -802,16 +809,29 @@ export class WebGL2Renderer implements ViewportRenderer {
 
     const activeTier = autoCapEnabled ? this.autoQualityTier : 0;
     const dynamicLightingEnabled = settings.dynamicLighting ?? true;
-    const baseMaxLights = this.isIntegratedGpu ? DEFAULT_INTEGRATED_MAX_LIGHTS : MAX_LIGHTS;
-    const maxDynamicLights = activeTier >= 2 ? 6 : activeTier >= 1 ? Math.min(8, baseMaxLights) : baseMaxLights;
+    const baseMaxLights = this.isLowBandwidthGpu ? DEFAULT_INTEGRATED_MAX_LIGHTS : MAX_LIGHTS;
+    const maxDynamicLights =
+      activeTier >= 2
+        ? 6
+        : activeTier >= 1
+        ? Math.min(8, baseMaxLights)
+        : baseMaxLights;
+
     const postProcessBypassed = activeTier >= 2;
     const bloomIntensity = postProcessBypassed
       ? 0
       : Math.max(0, Math.min(1.5, settings.bloomIntensity ?? 0.65));
-    const spaceDistortionEnabled = !postProcessBypassed && (settings.spaceDistortion ?? true);
-    const fxaaEnabled = !postProcessBypassed && (settings.fxaaEnabled ?? true);
+    const spaceDistortionEnabled =
+      activeTier === 0 && (settings.spaceDistortion ?? true);
+    // Skip FXAA automatically at Tier 1+ or on high-DPR low-bandwidth GPUs where physical pixel density already hides aliasing
+    const fxaaEnabled =
+      activeTier === 0 &&
+      !(this.isLowBandwidthGpu && this.dpr >= 1.5) &&
+      (settings.fxaaEnabled ?? true);
     const shadowsEnabled =
-      (settings.groundingShadows ?? true) && activeTier < 2 && !this.isSoftwareRenderer;
+      (settings.groundingShadows ?? true) &&
+      activeTier === 0 &&
+      !this.isSoftwareRenderer;
     const allyVfxOpacity = settings.allyVfxOpacity ?? 1.0;
     const enemyVfxOpacity = settings.enemyVfxOpacity ?? 1.0;
 
@@ -834,7 +854,10 @@ export class WebGL2Renderer implements ViewportRenderer {
         )
       : 0;
 
-    const usePostProcess = !postProcessBypassed && this.postProcess.isReady();
+    const needsPostProcess =
+      bloomIntensity > 0.001 || spaceDistortionEnabled || fxaaEnabled;
+    const usePostProcess =
+      !postProcessBypassed && needsPostProcess && this.postProcess.isReady();
     const linearMode = usePostProcess ? 1.0 : 0.0;
 
     const pxW = Math.round(w * this.dpr);

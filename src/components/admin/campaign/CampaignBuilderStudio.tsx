@@ -1,5 +1,5 @@
 // src/components/admin/campaign/CampaignBuilderStudio.tsx
-// Internal Studio 4-Panel Campaign Builder (strictly gated behind __ENABLE_ADMIN_TOOLS__ + house_admin).
+// Toonami Broadcast Deck 4-Panel Campaign Builder (strictly gated behind __ENABLE_ADMIN_TOOLS__ + house_admin).
 // Panels: 1. Cast & Audio Browser | 2. Cutscene Sequencer | 3. Telemetry Trigger Matrix | 4. Mission Assembler
 import React, { useCallback, useEffect, useState } from 'react';
 import { BookOpen, Crown, Layers, RefreshCw, SlidersHorizontal } from 'lucide-react';
@@ -18,15 +18,12 @@ import {
   fetchSPALoreAI,
 } from '../../../services/spaService';
 import { PlayerSession, isHouseAdminRole } from '../../../services/walletService';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import {
-  ChamferButton,
-  SecondaryWorkbenchBar,
-} from '@/components/ui/tactical';
+import { SecondaryWorkbenchBar } from '@/components/ui/tactical';
 import { TooltipProvider } from '@/components/ui/tooltip';
+import { cn } from '@/lib/utils';
 import type { DeckOpsSuiteId } from '../../common/DeckOpsSwitcher';
 import { EngineeringBayBackdrop, EngineeringSuitePills } from '../EngineeringSuiteBar';
+import { DeckButton } from '../ui';
 import { CastAudioBrowserPanel } from './CastAudioBrowserPanel';
 import { CutsceneSequencerPanel } from './CutsceneSequencerPanel';
 import { MissionAssemblerPanel } from './MissionAssemblerPanel';
@@ -104,19 +101,20 @@ export const CampaignBuilderStudio: React.FC<CampaignBuilderStudioProps> = ({
         <div className="text-[var(--spa-danger)] font-display text-xl font-bold uppercase tracking-[0.12em]">
           Studio Admin Access Required
         </div>
-        <Button
-          type="button"
-          variant="outline"
-          onClick={onExit}
-          className="rounded-none bg-[var(--spa-surface-bulkhead)] hover:bg-[var(--spa-surface-smoked-hover)] border-[var(--spa-border-dim)] text-[var(--spa-text-primary)] font-mono text-xs uppercase transition-colors duration-75 ease-linear cursor-pointer"
-        >
+        <DeckButton type="button" variant="outline" size="md" onClick={onExit}>
           Command Bridge
-        </Button>
+        </DeckButton>
       </div>
     );
   }
 
-  const tabs: Array<{ id: BuilderPanel; label: string; shortLabel: string; count?: number; icon: React.ReactNode }> = [
+  const tabs: Array<{
+    id: BuilderPanel;
+    label: string;
+    shortLabel: string;
+    count?: number;
+    icon: React.ReactNode;
+  }> = [
     {
       id: 'cast',
       label: '1. Cast & Audio',
@@ -148,11 +146,11 @@ export const CampaignBuilderStudio: React.FC<CampaignBuilderStudioProps> = ({
   ];
 
   return (
-    <TooltipProvider>
-      <div className="relative h-full w-full bg-[#05070d] text-[var(--spa-text-primary)] flex flex-col overflow-hidden select-none">
+    <TooltipProvider delay={150}>
+      <div className="relative h-full w-full bg-[#06070a] text-[var(--spa-text-primary)] flex flex-col overflow-hidden select-none">
         <EngineeringBayBackdrop />
 
-        {/* Standardized h-10 SecondaryWorkbenchBar with Amber 4-Step Pipeline Bar */}
+        {/* Standardized h-10 SecondaryWorkbenchBar with Broadcast Deck Pipeline Pills */}
         <SecondaryWorkbenchBar
           accent="amber"
           left={
@@ -171,22 +169,27 @@ export const CampaignBuilderStudio: React.FC<CampaignBuilderStudioProps> = ({
                     key={t.id}
                     type="button"
                     onClick={() => setPanel(t.id)}
-                    className={`inline-flex items-center gap-1.5 h-7 px-2.5 spa-chamfer-sm border font-display text-[10px] font-bold uppercase tracking-[0.09em] spa-snap cursor-pointer whitespace-nowrap ${
+                    className={cn(
+                      'inline-flex items-center gap-1.5 h-7 px-2.5 rounded-none border-2 font-mono text-[10px] font-bold uppercase tracking-[0.08em] spa-snap cursor-pointer whitespace-nowrap',
                       active
-                        ? 'border-[var(--spa-amber)] bg-[var(--spa-amber-dim)] text-[var(--spa-amber-hot)]'
-                        : 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]'
-                    }`}
+                        ? 'border-[var(--spa-amber)] bg-[var(--spa-amber)] text-[#06070a]'
+                        : 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-bright)] hover:text-[var(--spa-text-primary)]'
+                    )}
                   >
                     {t.icon}
                     <span className="hidden xl:inline">{t.label}</span>
                     <span className="xl:hidden">{t.shortLabel}</span>
                     {t.count !== undefined && (
-                      <Badge
-                        variant="outline"
-                        className="h-4 rounded-none px-1 py-0 text-[9px] font-mono bg-[var(--spa-surface-bulkhead)] border-[var(--spa-border-dim)] text-inherit spa-tabular"
+                      <span
+                        className={cn(
+                          'px-1 py-0 text-[9px] font-mono font-bold spa-tabular',
+                          active
+                            ? 'bg-[#06070a]/20 text-[#06070a]'
+                            : 'bg-[var(--spa-bg-deck)] border border-[var(--spa-border-dim)] text-[var(--spa-text-primary)]'
+                        )}
                       >
                         {t.count}
-                      </Badge>
+                      </span>
                     )}
                   </button>
                 );
@@ -194,16 +197,16 @@ export const CampaignBuilderStudio: React.FC<CampaignBuilderStudioProps> = ({
             </div>
           }
           right={
-            <ChamferButton
+            <DeckButton
               type="button"
-              size="xs"
-              variant="telemetry"
+              size="sm"
+              variant="secondary"
               onClick={refreshAll}
-              className="h-7 shrink-0"
+              className="shrink-0"
             >
-              <RefreshCw className={`size-3 ${loading ? 'animate-spin' : ''}`} />
+              <RefreshCw className={cn('size-3', loading && 'animate-spin')} />
               <span className="hidden sm:inline">Refresh</span>
-            </ChamferButton>
+            </DeckButton>
           }
         />
 
@@ -211,13 +214,13 @@ export const CampaignBuilderStudio: React.FC<CampaignBuilderStudioProps> = ({
         <div className="relative z-10 flex-1 min-h-0 overflow-hidden flex flex-col">
           <main className="max-w-7xl mx-auto w-full px-5 py-4 flex-1 min-h-0 flex flex-col gap-3 overflow-hidden">
             {error && (
-              <div className="shrink-0 p-3 spa-chamfer-sm bg-[var(--spa-danger)]/15 border border-[var(--spa-danger)]/50 text-[var(--spa-danger)] text-xs font-mono">
+              <div className="shrink-0 p-3 rounded-none bg-[var(--spa-danger-dim)] border-2 border-[var(--spa-danger)] text-[var(--spa-danger)] text-xs font-mono">
                 {error}
               </div>
             )}
 
             {!snapshot ? (
-              <div className="py-16 text-center text-xs font-mono text-[var(--spa-text-secondary)]">
+              <div className="flex-1 flex items-center justify-center text-xs font-mono text-[var(--spa-text-secondary)]">
                 {loading
                   ? 'Loading Campaign & Narrative PostgreSQL tables...'
                   : 'No campaign data loaded.'}

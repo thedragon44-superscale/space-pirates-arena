@@ -1,6 +1,7 @@
 // src/components/admin/campaign/CastAudioBrowserPanel.tsx
-// Panel 1 of Admin Campaign Builder: Cast & Audio Browser
-// Manage narrative_characters, narrative_expressions, portrait uploads, and .ogg/.opus voice clips.
+// Panel 1 of Admin Campaign Builder: Toonami Broadcast Deck Cast & Audio Browser.
+// TacticalCombobox (zero <datalist>), TacticalSliderField framing studio, TacticalAudioStrip
+// voice audition, AdminConfirmDialog for Character delete & InlineConfirmArm for Expression delete.
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   FlipHorizontal2,
@@ -8,14 +9,11 @@ import {
   Image as ImageIcon,
   ImageOff,
   Plus,
-  Radio,
   RefreshCw,
   RotateCcw,
   Save,
   Trash2,
-  Volume2,
 } from 'lucide-react';
-import { narrativeAudio } from '../../../audio/narrativeAudio';
 import {
   CampaignAdminSnapshot,
   NarrativeAsset,
@@ -35,18 +33,6 @@ import {
 import { LoreNation } from '../../../services/spaService';
 import { resolveNarrativeMediaUrl, withMediaRetryParam } from '../../../utils/mediaUrl';
 import { cn } from '@/lib/utils';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { ScrollArea } from '@/components/ui/scroll-area';
-import { Slider } from '@/components/ui/slider';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from '@/components/ui/tooltip';
 import {
   FACTION_FRAME_THEMES,
   buildSpriteTransformStyle,
@@ -55,8 +41,20 @@ import {
   mergeSpriteFraming,
   resolvePortraitPath,
 } from '../../campaign/factionStyles';
+import {
+  AdminConfirmDialog,
+  DeckButton,
+  DeckIconButton,
+  InlineConfirmArm,
+  TacticalAudioStrip,
+  TacticalCombobox,
+  type TacticalComboboxOption,
+  TacticalField,
+  TacticalSegmentedControl,
+  TacticalSelect,
+  TacticalSliderField,
+} from '../ui';
 import { AssetDropzone } from './AssetDropzone';
-import { TacticalSelect, type TacticalSelectOption } from '@/components/ui/tactical';
 import { MediaPickerModal } from './MediaPickerModal';
 
 export interface CastAudioBrowserPanelProps {
@@ -70,6 +68,11 @@ export interface CastAudioBrowserPanelProps {
 const FRAME_STYLES = Object.keys(FACTION_FRAME_THEMES);
 const NEUTRAL_FACTION_SENTINEL = '__neutral__';
 
+const FRAMING_VIEWPORT_OPTIONS = [
+  { value: 'comms' as const, label: 'Comms-HUD Crop' },
+  { value: 'stage' as const, label: 'Full-Stage Default' },
+];
+
 export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
   snapshot,
   media,
@@ -81,6 +84,7 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
   const [busy, setBusy] = useState<boolean>(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [deleteCharOpen, setDeleteCharOpen] = useState<boolean>(false);
 
   const selectedChar = useMemo<NarrativeCharacter | null>(
     () => snapshot.characters.find((c) => c.id === selectedCharId) || null,
@@ -101,7 +105,7 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
     selectedChar?.portraitBasePath || ''
   );
 
-  // Expression editor fields (including per-sprite framing for Full-Stage & Comms-HUD)
+  // Expression editor fields
   const [exprTag, setExprTag] = useState<string>(
     selectedChar?.expressions?.[0]?.expressionTag || 'neutral'
   );
@@ -148,7 +152,7 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
       setPortraitAssets(portraits);
       setVoiceAssets(voices);
     } catch {
-      // non-fatal if migration 005 hasn't run yet
+      // non-fatal
     }
   }, []);
 
@@ -220,11 +224,13 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
     }
   };
 
-  const handleDeleteCharacter = async (id: number) => {
+  const handleConfirmDeleteCharacter = async () => {
+    if (selectedCharId <= 0) return;
     setBusy(true);
     setErr(null);
     try {
-      const res = await adminDeleteCharacter(id);
+      const res = await adminDeleteCharacter(selectedCharId);
+      setDeleteCharOpen(false);
       onSnapshotUpdated(res.snapshot);
       selectCharacter(res.snapshot.characters[0] || null);
       setMsg('Deleted character.');
@@ -334,494 +340,470 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
     return check(cfg.stage) || check(cfg.comms);
   };
 
-  const factionOptions = useMemo<TacticalSelectOption[]>(() => {
+  const factionOptions = useMemo(() => {
     return [
-      { value: NEUTRAL_FACTION_SENTINEL, label: 'Free Corsair / Neutral', dotColor: '#34d399' },
+      { value: NEUTRAL_FACTION_SENTINEL, label: 'Free Corsair / Neutral', colorDot: '#00ff88' },
       ...nations.map((n) => ({
         value: String(n.nationId),
         label: n.name,
-        dotColor: n.accentColor || '#38bdf8',
+        colorDot: n.accentColor || '#00e5ff',
       })),
     ];
   }, [nations]);
 
-  const frameStyleOptions = useMemo<TacticalSelectOption[]>(() => {
+  const frameStyleOptions = useMemo(() => {
     return FRAME_STYLES.map((st) => ({
       value: st,
       label: `${FACTION_FRAME_THEMES[st].label} (${st})`,
-      dotColor: FACTION_FRAME_THEMES[st].accentHex,
+      colorDot: FACTION_FRAME_THEMES[st].accentHex,
     }));
   }, []);
 
-  const inputCls =
-    'h-8 rounded-none px-2.5 bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] focus-visible:border-[var(--spa-amber)] text-xs text-[var(--spa-text-primary)]';
+  const expressionTagOptions = useMemo<TacticalComboboxOption[]>(() => {
+    const tags = new Set<string>(['neutral', 'alert', 'smirk', 'damaged', 'victory']);
+    for (const ex of selectedChar?.expressions || []) {
+      if (ex.expressionTag) tags.add(ex.expressionTag);
+    }
+    return Array.from(tags).map((t) => ({
+      value: t,
+      label: t.toUpperCase(),
+      dotColor: '#00ff88',
+    }));
+  }, [selectedChar?.expressions]);
+
+  const portraitComboboxOptions = useMemo<TacticalComboboxOption[]>(() => {
+    return portraitAssets.map((p) => ({
+      value: p.filePath,
+      label: p.label || p.filePath.split('/').pop() || p.filePath,
+      group: 'PORTRAITS',
+      meta: p.filePath,
+      thumbnailPath: p.filePath,
+    }));
+  }, [portraitAssets]);
 
   return (
     <div className="flex-1 min-h-0 overflow-hidden grid grid-cols-1 lg:grid-cols-12 gap-4">
       {/* Left: Cast Roster (Independent Scroll) */}
-      <div className="lg:col-span-4 min-h-0 bg-[var(--spa-surface-bulkhead)] border border-[var(--spa-border-dim)] spa-chamfer-sm p-4 flex flex-col gap-3 overflow-hidden">
-        <div className="shrink-0 flex items-center justify-between border-b border-[var(--spa-border-dim)] pb-2">
-          <h3 className="font-display text-sm font-bold uppercase tracking-wider text-amber-300">
+      <div className="lg:col-span-4 min-h-0 bg-[var(--spa-surface-bulkhead)] border-2 border-[var(--spa-border-dim)] p-4 flex flex-col gap-3 overflow-hidden">
+        <div className="shrink-0 flex items-center justify-between border-b-2 border-[var(--spa-border-dim)] pb-2">
+          <h3 className="font-display text-sm font-bold uppercase tracking-[0.1em] text-[var(--spa-amber-hot)]">
             Narrative Cast ({snapshot.characters.length})
           </h3>
-          <Button
+          <DeckButton
             type="button"
-            size="xs"
-            variant="outline"
+            size="sm"
+            variant="emerald"
             onClick={() => selectCharacter(null)}
-            className="bg-emerald-500/20 hover:bg-emerald-500/30 border-emerald-400/45 text-emerald-200 font-mono text-[10px] font-bold uppercase cursor-pointer"
           >
             <Plus className="size-3" />
             <span>New</span>
-          </Button>
+          </DeckButton>
         </div>
 
-        <ScrollArea className="flex-1 min-h-0 pr-1">
-          <div className="flex flex-col gap-2">
-            {snapshot.characters.map((c) => {
-              const theme = getFactionTheme(c.frameStyle);
-              const active = c.id === selectedCharId;
-              const thumb = resolvePortraitPath(c, 'neutral');
-              const rosterKey = `char-${c.id}`;
-              const rosterBroken = Boolean(brokenImgByKey[rosterKey]);
-              return (
-                <button
-                  key={c.id}
-                  type="button"
-                  onClick={() => selectCharacter(c)}
+        <div className="flex-1 min-h-0 overflow-y-auto pr-1 flex flex-col gap-2">
+          {snapshot.characters.map((c) => {
+            const theme = getFactionTheme(c.frameStyle);
+            const active = c.id === selectedCharId;
+            const thumb = resolvePortraitPath(c, 'neutral');
+            const rosterKey = `char-${c.id}`;
+            const rosterBroken = Boolean(brokenImgByKey[rosterKey]);
+            return (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => selectCharacter(c)}
+                className={cn(
+                  'p-2.5 rounded-none border-2 text-left flex items-center gap-3 spa-snap cursor-pointer',
+                  active
+                    ? 'bg-[var(--spa-amber-dim)] border-[var(--spa-amber)] border-l-4'
+                    : 'bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] hover:border-[var(--spa-border-bright)]'
+                )}
+              >
+                <div
                   className={cn(
-                    'p-2.5 rounded-none border text-left flex items-center gap-3 transition-colors duration-75 ease-linear cursor-pointer',
-                    active
-                      ? 'bg-[var(--spa-amber)]/14 border-[var(--spa-amber)]/75'
-                      : 'bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] hover:border-[var(--spa-border-bright)] hover:bg-[var(--spa-surface-smoked-hover)]'
+                    'w-11 h-12 rounded-none overflow-hidden border-2 shrink-0 bg-[#06070a]',
+                    rosterBroken ? 'border-[var(--spa-danger)] bg-[var(--spa-danger-dim)]' : theme.borderClass
                   )}
                 >
-                  <div
-                    className={cn(
-                      'w-11 h-12 rounded-none overflow-hidden border shrink-0 bg-[#040814]',
-                      rosterBroken ? 'border-rose-400/60 bg-rose-950/35' : theme.borderClass
-                    )}
-                  >
-                    {thumb && !rosterBroken ? (
-                      <img
-                        src={thumb}
-                        alt={c.name}
-                        onError={() =>
-                          setBrokenImgByKey((prev) => ({ ...prev, [rosterKey]: thumb }))
-                        }
-                        className="w-full h-full object-cover"
-                      />
-                    ) : rosterBroken ? (
-                      <div
-                        title={`Image failed to load: ${brokenImgByKey[rosterKey]}`}
-                        className="w-full h-full flex items-center justify-center text-rose-300"
-                      >
-                        <ImageOff className="size-4" />
-                      </div>
-                    ) : (
-                      <div className="w-full h-full flex items-center justify-center font-display text-xs font-extrabold uppercase text-slate-500">
-                        {(c.name.trim().split(/\s+/).slice(-1)[0] || c.slug || '?').slice(0, 2)}
-                      </div>
-                    )}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="font-display text-sm font-bold uppercase text-white truncate">
-                      {c.name}
+                  {thumb && !rosterBroken ? (
+                    <img
+                      src={thumb}
+                      alt={c.name}
+                      onError={() =>
+                        setBrokenImgByKey((prev) => ({ ...prev, [rosterKey]: thumb }))
+                      }
+                      className="w-full h-full object-cover"
+                    />
+                  ) : rosterBroken ? (
+                    <div
+                      title={`Image failed to load: ${brokenImgByKey[rosterKey]}`}
+                      className="w-full h-full flex items-center justify-center text-[var(--spa-danger)]"
+                    >
+                      <ImageOff className="size-4" />
                     </div>
-                    <div className="text-[10px] font-mono text-slate-400 truncate">
-                      {c.slug} · {theme.label} · {(c.expressions || []).length} expr
+                  ) : (
+                    <div className="w-full h-full flex items-center justify-center font-display text-xs font-extrabold uppercase text-[var(--spa-text-muted)]">
+                      {(c.name.trim().split(/\s+/).slice(-1)[0] || c.slug || '?').slice(0, 2)}
                     </div>
+                  )}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="font-display text-sm font-bold uppercase text-[var(--spa-text-primary)] truncate">
+                    {c.name}
                   </div>
-                </button>
-              );
-            })}
-          </div>
-        </ScrollArea>
+                  <div className="text-[10px] font-mono text-[var(--spa-text-secondary)] truncate">
+                    {c.slug} · {theme.label} · {(c.expressions || []).length} expr
+                  </div>
+                </div>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* Right: Character & Expressions Editor + Audio Browser (Independent Scroll) */}
       <div className="lg:col-span-8 min-h-0 overflow-y-auto pr-1 flex flex-col gap-4">
         {err && (
-          <div className="p-3 rounded-none bg-rose-500/15 border border-rose-400/45 text-rose-200 text-xs font-mono">
+          <div className="p-3 rounded-none bg-[var(--spa-danger-dim)] border-2 border-[var(--spa-danger)] text-[var(--spa-danger)] text-xs font-mono">
             {err}
           </div>
         )}
         {msg && (
-          <div className="p-3 rounded-none bg-emerald-500/15 border border-emerald-400/45 text-emerald-200 text-xs font-mono">
+          <div className="p-3 rounded-none bg-[var(--spa-emerald-dim)] border-2 border-[var(--spa-emerald)] text-[var(--spa-emerald)] text-xs font-mono">
             {msg}
           </div>
         )}
 
         {/* Character Form */}
-        <section className="bg-[var(--spa-surface-bulkhead)] border border-[var(--spa-border-dim)] rounded-none p-4 flex flex-col gap-3">
-          <div className="flex items-center justify-between border-b border-[var(--spa-border-dim)] pb-2">
-            <h3 className="font-display text-sm font-bold uppercase tracking-wider text-cyan-300">
+        <section className="bg-[var(--spa-surface-bulkhead)] border-2 border-[var(--spa-border-dim)] rounded-none p-4 flex flex-col gap-3">
+          <div className="flex items-center justify-between border-b-2 border-[var(--spa-border-dim)] pb-2">
+            <h3 className="font-display text-sm font-bold uppercase tracking-[0.1em] text-[var(--spa-cyan)]">
               {selectedCharId > 0 ? `Edit Character #${selectedCharId}` : 'Create New Character'}
             </h3>
             <div className="flex items-center gap-2">
               {selectedCharId > 0 && (
-                <Button
+                <DeckButton
                   type="button"
-                  size="xs"
-                  variant="outline"
+                  size="sm"
+                  variant="danger"
                   disabled={busy}
-                  onClick={() => handleDeleteCharacter(selectedCharId)}
-                  className="bg-rose-500/15 hover:bg-rose-500/25 border-rose-400/40 text-rose-300 font-mono text-[10px] uppercase cursor-pointer"
+                  onClick={() => setDeleteCharOpen(true)}
                 >
                   <Trash2 className="size-3" />
                   <span>Delete</span>
-                </Button>
+                </DeckButton>
               )}
-              <Button
+              <DeckButton
                 type="button"
-                size="sm"
+                size="md"
+                variant="primary"
                 disabled={busy}
-                onClick={handleSaveCharacter}
-                className="h-8 px-4 bg-amber-400 hover:bg-amber-300 text-slate-950 font-display text-xs font-extrabold uppercase tracking-wider cursor-pointer"
+                onClick={() => void handleSaveCharacter()}
               >
                 <Save className="size-3.5" />
                 <span>Save Character</span>
-              </Button>
+              </DeckButton>
             </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div className="flex flex-col gap-1">
-              <Label className="text-[10px] font-mono uppercase text-slate-400">Slug</Label>
-              <Input
+            <TacticalField label="Slug">
+              <input
+                type="text"
                 value={slug}
                 onChange={(e) => setSlug(e.target.value)}
-                placeholder="mara_vey"
-                className={cn(inputCls, 'font-mono')}
+                placeholder="character_slug"
+                className="spa-input-deck h-8 w-full px-2.5 font-mono text-xs"
               />
-            </div>
-            <div className="flex flex-col gap-1">
-              <Label className="text-[10px] font-mono uppercase text-slate-400">Display Name</Label>
-              <Input
+            </TacticalField>
+
+            <TacticalField label="Display Name">
+              <input
+                type="text"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="Capt. Mara Vey"
-                className={inputCls}
+                placeholder="Display Name"
+                className="spa-input-deck h-8 w-full px-2.5 text-xs"
               />
-            </div>
-            <div className="flex flex-col gap-1">
-              <Label className="text-[10px] font-mono uppercase text-slate-400">
-                Faction (Lore Nation)
-              </Label>
-              <TacticalSelect accent="amber"
+            </TacticalField>
+
+            <TacticalField label="Faction (Lore Nation)">
+              <TacticalSelect
+                size="md"
+                accent="amber"
                 value={factionId || NEUTRAL_FACTION_SENTINEL}
                 options={factionOptions}
                 onValueChange={(val) => setFactionId(val === NEUTRAL_FACTION_SENTINEL ? '' : val)}
                 ariaLabel="Character Faction"
               />
-            </div>
-            <div className="flex flex-col gap-1">
-              <Label className="text-[10px] font-mono uppercase text-slate-400">Frame Style</Label>
-              <TacticalSelect accent="amber"
+            </TacticalField>
+
+            <TacticalField label="Frame Style">
+              <TacticalSelect
+                size="md"
+                accent="amber"
                 value={frameStyle}
                 options={frameStyleOptions}
                 onValueChange={setFrameStyle}
                 ariaLabel="Character Frame Style"
               />
-            </div>
-            <div className="flex flex-col gap-1">
-              <Label className="text-[10px] font-mono uppercase text-slate-400">Voice Profile</Label>
-              <Input
+            </TacticalField>
+
+            <TacticalField label="Voice Profile">
+              <input
+                type="text"
                 value={voiceProfile}
                 onChange={(e) => setVoiceProfile(e.target.value)}
                 placeholder="tactical_xo_calm"
-                className={cn(inputCls, 'font-mono')}
+                className="spa-input-deck h-8 w-full px-2.5 font-mono text-xs"
               />
-            </div>
-            <div className="flex flex-col gap-1">
-              <Label className="text-[10px] font-mono uppercase text-slate-400">
-                Portrait Base Path (Optional)
-              </Label>
-              <Input
+            </TacticalField>
+
+            <TacticalField label="Portrait Base Path (Optional)">
+              <input
+                type="text"
                 value={portraitBasePath}
                 onChange={(e) => setPortraitBasePath(e.target.value)}
                 placeholder="Optional (leave blank for uploaded sprites)"
-                className={cn(inputCls, 'font-mono')}
+                className="spa-input-deck h-8 w-full px-2.5 font-mono text-xs"
               />
-            </div>
+            </TacticalField>
           </div>
         </section>
 
         {/* Expression Sprites */}
         {selectedChar && (
-          <section className="bg-[var(--spa-surface-bulkhead)] border border-[var(--spa-border-dim)] rounded-none p-4 flex flex-col gap-3">
-            <h3 className="font-display text-sm font-bold uppercase tracking-wider text-emerald-300 border-b border-[var(--spa-border-dim)] pb-2">
+          <section className="bg-[var(--spa-surface-bulkhead)] border-2 border-[var(--spa-border-dim)] rounded-none p-4 flex flex-col gap-3">
+            <h3 className="font-display text-sm font-bold uppercase tracking-[0.1em] text-[var(--spa-emerald)] border-b-2 border-[var(--spa-border-dim)] pb-2">
               Expression Sprites ({(selectedChar.expressions || []).length})
             </h3>
 
             {(selectedChar.expressions || []).length === 0 ? (
-              <div className="p-3 rounded-none bg-[#040814]/80 border border-dashed border-white/12 text-[11px] font-mono text-slate-400">
+              <div className="p-3 rounded-none bg-[var(--spa-surface-well)] border-2 border-dashed border-[var(--spa-border-dim)] text-[11px] font-mono text-[var(--spa-text-secondary)]">
                 No expression sprites assigned yet. Upload a portrait below or click{' '}
-                <span className="text-cyan-300 font-bold">Portrait</span> to assign one to{' '}
-                <span className="text-emerald-300 font-bold">{exprTag || 'neutral'}</span>.
+                <span className="text-[var(--spa-cyan)] font-bold">Library</span> to assign one to{' '}
+                <span className="text-[var(--spa-emerald)] font-bold">{exprTag || 'neutral'}</span>.
               </div>
             ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              {(selectedChar.expressions || []).map((ex) => {
-                const isEditing =
-                  ex.expressionTag.toLowerCase().trim() === exprTag.toLowerCase().trim();
-                const thumbFraming = mergeSpriteFraming(
-                  defaultSpriteFraming(false),
-                  ex.framingJson?.stage
-                );
-                const framed = hasCustomFraming(ex.framingJson);
-                const exprKey = `expr-${ex.id}`;
-                const exprBaseUrl = resolveNarrativeMediaUrl(ex.spritePath);
-                const exprSrc = withMediaRetryParam(exprBaseUrl, imgRetryByKey[exprKey] || 0);
-                const exprBrokenUrl = brokenImgByKey[exprKey];
-                return (
-                  <div
-                    key={ex.id}
-                    onClick={() => loadExpressionIntoEditor(ex)}
-                    className={cn(
-                      'rounded-none border p-2 flex flex-col gap-1.5 cursor-pointer transition-colors',
-                      isEditing
-                        ? 'bg-[var(--spa-emerald)]/12 border-[var(--spa-emerald)]/75'
-                        : exprBrokenUrl
-                        ? 'bg-[var(--spa-surface-well)] border-[var(--spa-danger)]/55'
-                        : 'bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] hover:border-[var(--spa-border-bright)]'
-                    )}
-                  >
-                    <div className="relative aspect-[5/6] rounded-none overflow-hidden bg-black/40 border border-white/5">
-                      {ex.spritePath && exprBrokenUrl ? (
-                        <div className="w-full h-full bg-rose-950/35 p-2 flex flex-col items-center justify-center text-center gap-1">
-                          <ImageOff className="size-4 text-rose-300 shrink-0" />
-                          <span className="font-mono text-[9px] font-bold uppercase text-rose-200">
-                            Load Failed
-                          </span>
-                          <span
-                            title={exprBrokenUrl}
-                            className="w-full font-mono text-[8px] text-rose-200/80 truncate"
-                          >
-                            {exprBrokenUrl}
-                          </span>
-                          <Button
-                            type="button"
-                            size="xs"
-                            variant="outline"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setBrokenImgByKey((prev) => {
-                                const next = { ...prev };
-                                delete next[exprKey];
-                                return next;
-                              });
-                              setImgRetryByKey((prev) => ({
-                                ...prev,
-                                [exprKey]: (prev[exprKey] || 0) + 1,
-                              }));
-                            }}
-                            className="mt-0.5 h-5 px-1.5 bg-rose-500/20 hover:bg-rose-500/35 border-rose-400/50 text-rose-100 font-mono text-[9px] uppercase cursor-pointer"
-                          >
-                            <RefreshCw className="size-2.5" />
-                            <span>Retry</span>
-                          </Button>
-                        </div>
-                      ) : ex.spritePath ? (
-                        <img
-                          src={exprSrc}
-                          alt={ex.expressionTag}
-                          onError={() =>
-                            setBrokenImgByKey((prev) => ({
-                              ...prev,
-                              [exprKey]: exprBaseUrl || ex.spritePath,
-                            }))
-                          }
-                          style={buildSpriteTransformStyle(thumbFraming)}
-                          className="w-full h-full object-cover object-top"
-                        />
-                      ) : null}
-                      {framed && (
-                        <Badge
-                          variant="outline"
-                          className="absolute top-1 left-1 h-4 px-1.5 py-0 bg-black/80 border-cyan-400/50 text-[8px] font-mono font-bold uppercase text-cyan-200"
-                        >
-                          Framed
-                        </Badge>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                {(selectedChar.expressions || []).map((ex) => {
+                  const isEditing =
+                    ex.expressionTag.toLowerCase().trim() === exprTag.toLowerCase().trim();
+                  const thumbFraming = mergeSpriteFraming(
+                    defaultSpriteFraming(false),
+                    ex.framingJson?.stage
+                  );
+                  const framed = hasCustomFraming(ex.framingJson);
+                  const exprKey = `expr-${ex.id}`;
+                  const exprBaseUrl = resolveNarrativeMediaUrl(ex.spritePath);
+                  const exprSrc = withMediaRetryParam(exprBaseUrl, imgRetryByKey[exprKey] || 0);
+                  const exprBrokenUrl = brokenImgByKey[exprKey];
+                  return (
+                    <div
+                      key={ex.id}
+                      onClick={() => loadExpressionIntoEditor(ex)}
+                      className={cn(
+                        'rounded-none border-2 p-2 flex flex-col gap-1.5 cursor-pointer spa-snap',
+                        isEditing
+                          ? 'bg-[var(--spa-emerald-dim)] border-[var(--spa-emerald)]'
+                          : exprBrokenUrl
+                          ? 'bg-[var(--spa-surface-well)] border-[var(--spa-danger)]'
+                          : 'bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] hover:border-[var(--spa-border-bright)]'
                       )}
-                    </div>
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="font-mono text-[11px] font-bold text-cyan-200 uppercase truncate">
-                        {ex.expressionTag}
-                      </span>
-                      <div className="flex items-center gap-0.5 shrink-0">
-                        <Tooltip>
-                          <TooltipTrigger
-                            render={
-                              <Button
-                                type="button"
-                                size="icon-xs"
-                                variant="ghost"
-                                disabled={busy}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  loadExpressionIntoEditor(ex);
-                                  setSwapTargetExpr(ex);
-                                  setPickerOpen('portrait');
-                                }}
-                                aria-label={`Swap image for ${ex.expressionTag}`}
-                                className="size-5 text-cyan-300 hover:text-cyan-100 hover:bg-cyan-500/20 cursor-pointer"
-                              />
+                    >
+                      <div className="relative aspect-[5/6] rounded-none overflow-hidden bg-[#06070a] border border-[var(--spa-border-dim)]">
+                        {ex.spritePath && exprBrokenUrl ? (
+                          <div className="w-full h-full bg-[var(--spa-danger-dim)] p-2 flex flex-col items-center justify-center text-center gap-1">
+                            <ImageOff className="size-4 text-[var(--spa-danger)] shrink-0" />
+                            <span className="font-mono text-[9px] font-bold uppercase text-[var(--spa-danger)]">
+                              LOAD FAILED
+                            </span>
+                            <DeckButton
+                              type="button"
+                              size="sm"
+                              variant="danger"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setBrokenImgByKey((prev) => {
+                                  const next = { ...prev };
+                                  delete next[exprKey];
+                                  return next;
+                                });
+                                setImgRetryByKey((prev) => ({
+                                  ...prev,
+                                  [exprKey]: (prev[exprKey] || 0) + 1,
+                                }));
+                              }}
+                            >
+                              <RefreshCw className="size-2.5" />
+                              <span>Retry</span>
+                            </DeckButton>
+                          </div>
+                        ) : ex.spritePath ? (
+                          <img
+                            src={exprSrc}
+                            alt={ex.expressionTag}
+                            onError={() =>
+                              setBrokenImgByKey((prev) => ({
+                                ...prev,
+                                [exprKey]: exprBaseUrl || ex.spritePath,
+                              }))
                             }
+                            style={buildSpriteTransformStyle(thumbFraming)}
+                            className="w-full h-full object-cover object-top"
+                          />
+                        ) : null}
+                        {framed && (
+                          <span className="absolute top-1 left-1 px-1.5 py-0.5 bg-[#06070a] border border-[var(--spa-cyan)] text-[8px] font-mono font-bold uppercase text-[var(--spa-cyan)]">
+                            FRAMED
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="font-mono text-[11px] font-bold text-[var(--spa-cyan)] uppercase truncate">
+                          {ex.expressionTag}
+                        </span>
+                        <div
+                          className="flex items-center gap-1 shrink-0"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <DeckIconButton
+                            type="button"
+                            size="sm"
+                            variant="secondary"
+                            disabled={busy}
+                            ariaLabel={`Swap image for ${ex.expressionTag}`}
+                            title="Swap Portrait Image"
+                            onClick={() => {
+                              loadExpressionIntoEditor(ex);
+                              setSwapTargetExpr(ex);
+                              setPickerOpen('portrait');
+                            }}
                           >
                             <ImageIcon className="size-3" />
-                          </TooltipTrigger>
-                          <TooltipContent side="top" className="font-mono text-[10px]">
-                            Swap Portrait Image
-                          </TooltipContent>
-                        </Tooltip>
-                        <Tooltip>
-                          <TooltipTrigger
-                            render={
-                              <Button
-                                type="button"
-                                size="icon-xs"
-                                variant="ghost"
-                                disabled={busy}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  void handleDeleteExpression(ex);
-                                }}
-                                aria-label={`Delete expression ${ex.expressionTag}`}
-                                className="size-5 text-rose-300 hover:text-rose-200 hover:bg-rose-500/20 cursor-pointer"
-                              />
-                            }
-                          >
-                            <Trash2 className="size-3" />
-                          </TooltipTrigger>
-                          <TooltipContent side="top" className="font-mono text-[10px]">
-                            Delete Expression
-                          </TooltipContent>
-                        </Tooltip>
+                          </DeckIconButton>
+                          <InlineConfirmArm
+                            iconOnly
+                            disabled={busy}
+                            confirmPrompt="DEL?"
+                            ariaLabel={`Delete expression ${ex.expressionTag}`}
+                            onConfirm={() => void handleDeleteExpression(ex)}
+                          />
+                        </div>
                       </div>
                     </div>
-                  </div>
-                );
-              })}
-            </div>
+                  );
+                })}
+              </div>
             )}
 
-            <div className="pt-2 border-t border-[var(--spa-border-dim)] grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
-              <div className="sm:col-span-3 flex flex-col gap-1">
-                <Label className="text-[10px] font-mono uppercase text-slate-400">
-                  Expression Tag
-                </Label>
-                <Input
+            {/* Expression Tag + Path Comboboxes (zero <datalist>) */}
+            <div className="pt-2 border-t-2 border-[var(--spa-border-dim)] grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+              <TacticalField label="Expression Tag" className="sm:col-span-3">
+                <TacticalCombobox
                   value={exprTag}
-                  onChange={(e) => setExprTag(e.target.value)}
-                  placeholder="neutral / alert / smirk"
-                  className={cn(inputCls, 'font-mono')}
+                  onChange={setExprTag}
+                  options={expressionTagOptions}
+                  creatable
+                  createLabelPrefix="TAG"
+                  allowClear={false}
+                  size="sm"
+                  ariaLabel="Expression Tag"
                 />
-              </div>
-              <div className="sm:col-span-5 flex flex-col gap-1">
-                <Label className="text-[10px] font-mono uppercase text-slate-400">
-                  Sprite Path
-                </Label>
-                <Input
-                  list="studio-portraits-list"
+              </TacticalField>
+
+              <TacticalField label="Sprite Path" className="sm:col-span-5">
+                <TacticalCombobox
                   value={exprPath}
-                  onChange={(e) => setExprPath(e.target.value)}
+                  onChange={setExprPath}
+                  options={portraitComboboxOptions}
+                  creatable
+                  createLabelPrefix="PATH"
+                  size="sm"
                   placeholder="/assets/narrative/portraits/..."
-                  className={cn(inputCls, 'font-mono')}
+                  searchPlaceholder="Search portraits..."
+                  ariaLabel="Expression Sprite Path"
                 />
-                <datalist id="studio-portraits-list">
-                  {portraitAssets.map((p) => (
-                    <option key={p.id} value={p.filePath}>
-                      {p.label}
-                    </option>
-                  ))}
-                </datalist>
+              </TacticalField>
+
+              <div className="sm:col-span-2">
+                <DeckButton
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  className="w-full"
+                  onClick={() => {
+                    setSwapTargetExpr(null);
+                    setPickerOpen('portrait');
+                  }}
+                >
+                  <ImageIcon className="size-3" />
+                  <span>Library</span>
+                </DeckButton>
               </div>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => {
-                  setSwapTargetExpr(null);
-                  setPickerOpen('portrait');
-                }}
-                className="sm:col-span-2 h-8 bg-cyan-500/20 hover:bg-cyan-500/30 border-cyan-400/50 text-cyan-200 font-display text-[11px] font-bold uppercase cursor-pointer"
-              >
-                <ImageIcon className="size-3" />
-                <span>Portrait</span>
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                disabled={busy || !exprTag.trim() || !exprPath.trim()}
-                onClick={handleAddExpression}
-                className="sm:col-span-2 h-8 bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-display text-xs font-bold uppercase cursor-pointer"
-              >
-                <Save className="size-3" />
-                <span>Save Expr</span>
-              </Button>
+
+              <div className="sm:col-span-2">
+                <DeckButton
+                  type="button"
+                  size="sm"
+                  variant="emerald"
+                  className="w-full"
+                  disabled={busy || !exprTag.trim() || !exprPath.trim()}
+                  onClick={() => void handleAddExpression()}
+                >
+                  <Save className="size-3" />
+                  <span>Save Expr</span>
+                </DeckButton>
+              </div>
             </div>
 
-            {/* Interactive Per-Sprite Framing Editor (Comms-HUD Corner Crop + Full-Stage Default) */}
-            <div className="rounded-none border border-[var(--spa-cyan)]/35 bg-[var(--spa-surface-well)] p-3.5 flex flex-col gap-3">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--spa-border-dim)] pb-2">
+            {/* Interactive Per-Sprite Framing Editor */}
+            <div className="rounded-none border-2 border-[var(--spa-cyan)]/45 bg-[var(--spa-surface-well)] p-3.5 flex flex-col gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-[var(--spa-border-dim)] pb-2">
                 <div>
-                  <div className="font-display text-xs font-bold uppercase tracking-wider text-cyan-200">
+                  <div className="font-display text-xs font-bold uppercase tracking-[0.1em] text-[var(--spa-cyan)]">
                     Sprite Framing · &quot;{exprTag || 'neutral'}&quot;
                   </div>
-                  <div className="text-[10px] font-mono text-slate-400">
-                    Frame head-and-shoulders for the compact Comms-HUD corner box or full-body
-                    default for cutscenes using the same sprite file.
+                  <div className="text-[10px] font-mono text-[var(--spa-text-secondary)]">
+                    Frame head-and-shoulders for Comms-HUD or full-body default for Cutscenes.
                   </div>
                 </div>
-                <Tabs
+                <TacticalSegmentedControl
                   value={framingTab}
-                  onValueChange={(v) => setFramingTab(v as 'comms' | 'stage')}
-                >
-                  <TabsList className="h-7 rounded-none bg-[var(--spa-surface-bulkhead)] border border-[var(--spa-border-dim)] p-0.5 gap-0.5">
-                    <TabsTrigger
-                      value="comms"
-                      className="px-2.5 font-mono text-[10px] uppercase text-slate-300 data-active:bg-emerald-400 data-active:text-slate-950 font-bold cursor-pointer"
-                    >
-                      Comms-HUD Crop
-                    </TabsTrigger>
-                    <TabsTrigger
-                      value="stage"
-                      className="px-2.5 font-mono text-[10px] uppercase text-slate-300 data-active:bg-cyan-400 data-active:text-slate-950 font-bold cursor-pointer"
-                    >
-                      Full-Stage Default
-                    </TabsTrigger>
-                  </TabsList>
-                </Tabs>
+                  onValueChange={setFramingTab}
+                  options={FRAMING_VIEWPORT_OPTIONS}
+                  accent={framingTab === 'comms' ? 'emerald' : 'cyan'}
+                  size="sm"
+                  ariaLabel="Sprite Framing Viewport"
+                />
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-3.5 items-center">
                 {/* Live Side-by-Side Previews */}
                 <div className="md:col-span-5 flex flex-col gap-2">
-                  <div className="flex items-end justify-center gap-3 p-2.5 rounded-none bg-black/45 border border-white/10">
-                    {/* Comms-HUD Corner Window Mockup */}
+                  <div className="flex items-end justify-center gap-3 p-3 rounded-none bg-[#06070a] border-2 border-[var(--spa-border-dim)]">
                     <button
                       type="button"
                       onClick={() => setFramingTab('comms')}
                       className={cn(
-                        'flex flex-col items-center gap-1 p-1.5 rounded-none border transition-colors cursor-pointer',
+                        'flex flex-col items-center gap-1 p-1.5 rounded-none border-2 spa-snap cursor-pointer',
                         framingTab === 'comms'
-                          ? 'border-emerald-400/80 bg-emerald-500/10'
-                          : 'border-white/10 bg-white/[0.02] hover:border-white/25'
+                          ? 'border-[var(--spa-emerald)] bg-[var(--spa-emerald-dim)]'
+                          : 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] hover:border-[var(--spa-border-bright)]'
                       )}
                     >
                       <div
                         className={cn(
-                          'w-16 h-20 rounded-none overflow-hidden border bg-[#060c1a]',
+                          'w-16 h-20 rounded-none overflow-hidden border bg-[#06070a]',
                           previewImgErrorUrl
-                            ? 'border-rose-400/70 bg-rose-950/35'
+                            ? 'border-[var(--spa-danger)] bg-[var(--spa-danger-dim)]'
                             : getFactionTheme(frameStyle).borderClass
                         )}
                       >
                         {exprPath && previewImgErrorUrl ? (
-                          <div className="w-full h-full flex flex-col items-center justify-center gap-0.5 text-rose-300">
+                          <div className="w-full h-full flex flex-col items-center justify-center gap-0.5 text-[var(--spa-danger)]">
                             <ImageOff className="size-4" />
-                            <span className="text-[8px] font-mono uppercase">Error</span>
+                            <span className="text-[8px] font-mono uppercase">ERR</span>
                           </div>
                         ) : exprPath ? (
                           <img
@@ -837,41 +819,38 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
                             className="w-full h-full object-cover object-top"
                           />
                         ) : (
-                          <div className="w-full h-full flex items-center justify-center text-[9px] font-mono text-slate-500">
+                          <div className="w-full h-full flex items-center justify-center text-[9px] font-mono text-[var(--spa-text-muted)]">
                             HUD
                           </div>
                         )}
                       </div>
-                      <span className="text-[9px] font-mono uppercase text-emerald-200">
-                        Comms-HUD
+                      <span className="text-[9px] font-mono font-bold uppercase text-[var(--spa-emerald)]">
+                        COMMS-HUD
                       </span>
                     </button>
 
-                    {/* Full-Stage Cutscene Frame Mockup */}
                     <button
                       type="button"
                       onClick={() => setFramingTab('stage')}
                       className={cn(
-                        'flex flex-col items-center gap-1 p-1.5 rounded-none border transition-colors cursor-pointer',
+                        'flex flex-col items-center gap-1 p-1.5 rounded-none border-2 spa-snap cursor-pointer',
                         framingTab === 'stage'
-                          ? 'border-cyan-400/80 bg-cyan-500/10'
-                          : 'border-white/10 bg-white/[0.02] hover:border-white/25'
+                          ? 'border-[var(--spa-cyan)] bg-[var(--spa-cyan-dim)]'
+                          : 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] hover:border-[var(--spa-border-bright)]'
                       )}
                     >
                       <div
                         className={cn(
-                          'w-28 h-36 rounded-none overflow-hidden border bg-[#060c1a]',
+                          'w-28 h-36 rounded-none overflow-hidden border bg-[#06070a]',
                           previewImgErrorUrl
-                            ? 'border-rose-400/70 bg-rose-950/35'
+                            ? 'border-[var(--spa-danger)] bg-[var(--spa-danger-dim)]'
                             : getFactionTheme(frameStyle).borderClass
                         )}
                       >
                         {exprPath && previewImgErrorUrl ? (
-                          <div className="w-full h-full p-2 flex flex-col items-center justify-center text-center gap-1 text-rose-300">
+                          <div className="w-full h-full p-2 flex flex-col items-center justify-center text-center gap-1 text-[var(--spa-danger)]">
                             <ImageOff className="size-5" />
-                            <span className="text-[9px] font-mono font-bold uppercase text-rose-200">
-                              Load Failed
-                            </span>
+                            <span className="text-[9px] font-mono font-bold uppercase">LOAD ERR</span>
                           </div>
                         ) : exprPath ? (
                           <img
@@ -887,190 +866,142 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
                             className="w-full h-full object-cover object-top"
                           />
                         ) : (
-                          <div className="w-full h-full flex items-center justify-center text-[9px] font-mono text-slate-500">
+                          <div className="w-full h-full flex items-center justify-center text-[9px] font-mono text-[var(--spa-text-muted)]">
                             STAGE
                           </div>
                         )}
                       </div>
-                      <span className="text-[9px] font-mono uppercase text-cyan-200">
-                        Full-Stage
+                      <span className="text-[9px] font-mono font-bold uppercase text-[var(--spa-cyan)]">
+                        FULL-STAGE
                       </span>
                     </button>
                   </div>
 
                   {previewImgErrorUrl && (
-                    <div className="p-2 rounded-none bg-rose-500/14 border border-rose-400/45 flex items-center justify-between gap-2 text-[10px] font-mono text-rose-200">
-                      <div className="min-w-0 flex-1">
-                        <div className="font-bold uppercase text-[9px] text-rose-300">
-                          Portrait Image Failed to Load
-                        </div>
-                        <div title={previewImgErrorUrl} className="truncate text-[9px] text-rose-200/85">
-                          {previewImgErrorUrl}
-                        </div>
-                      </div>
-                      <Button
+                    <div className="p-2 rounded-none bg-[var(--spa-danger-dim)] border-2 border-[var(--spa-danger)] flex items-center justify-between gap-2 text-[10px] font-mono text-[var(--spa-danger)]">
+                      <span className="truncate">{previewImgErrorUrl}</span>
+                      <DeckButton
                         type="button"
-                        size="xs"
-                        variant="outline"
+                        size="sm"
+                        variant="danger"
                         onClick={() => {
                           setPreviewImgErrorUrl(null);
                           setPreviewRetryNonce((n) => n + 1);
                         }}
-                        className="h-6 px-2 bg-rose-500/20 hover:bg-rose-500/35 border-rose-400/50 text-rose-100 font-mono text-[9px] uppercase shrink-0 cursor-pointer"
                       >
                         <RefreshCw className="size-2.5" />
                         <span>Retry</span>
-                      </Button>
+                      </DeckButton>
                     </div>
                   )}
                 </div>
 
-                {/* Sliders + Presets */}
-                <div className="md:col-span-7 flex flex-col gap-3">
-                  <div className="flex flex-col gap-1.5">
-                    <div className="flex justify-between text-[10px] font-mono text-slate-300">
-                      <span>Scale (Zoom)</span>
-                      <span className="text-cyan-300 tabular-nums">
-                        {activeFraming.scale.toFixed(2)}x
-                      </span>
-                    </div>
-                    <Slider
-                      min={50}
-                      max={300}
-                      step={5}
-                      value={[Math.round(activeFraming.scale * 100)]}
-                      onValueChange={(val) => {
-                        const n = Array.isArray(val) ? val[0] : val;
-                        setActiveFraming({ scale: n / 100 });
-                      }}
+                {/* Broadcast Deck Sliders + Presets */}
+                <div className="md:col-span-7 flex flex-col gap-2.5">
+                  <TacticalSliderField
+                    label="Scale (Zoom)"
+                    min={50}
+                    max={300}
+                    step={5}
+                    integer
+                    unit="%"
+                    accent={framingTab === 'comms' ? 'emerald' : 'cyan'}
+                    value={Math.round(activeFraming.scale * 100)}
+                    onChange={(pct) => setActiveFraming({ scale: pct / 100 })}
+                  />
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <TacticalSliderField
+                      label="X Offset"
+                      min={-100}
+                      max={100}
+                      step={1}
+                      integer
+                      unit="%"
+                      accent={framingTab === 'comms' ? 'emerald' : 'cyan'}
+                      value={Math.round(activeFraming.offsetX)}
+                      onChange={(v) => setActiveFraming({ offsetX: v })}
+                    />
+
+                    <TacticalSliderField
+                      label="Y Offset"
+                      min={-100}
+                      max={100}
+                      step={1}
+                      integer
+                      unit="%"
+                      accent={framingTab === 'comms' ? 'emerald' : 'cyan'}
+                      value={Math.round(activeFraming.offsetY)}
+                      onChange={(v) => setActiveFraming({ offsetY: v })}
                     />
                   </div>
 
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="flex flex-col gap-1.5">
-                      <div className="flex justify-between text-[10px] font-mono text-slate-300">
-                        <span>X Offset</span>
-                        <span className="text-cyan-300 tabular-nums">
-                          {Math.round(activeFraming.offsetX)}%
-                        </span>
-                      </div>
-                      <Slider
-                        min={-100}
-                        max={100}
-                        step={1}
-                        value={[Math.round(activeFraming.offsetX)]}
-                        onValueChange={(val) => {
-                          const n = Array.isArray(val) ? val[0] : val;
-                          setActiveFraming({ offsetX: n });
-                        }}
-                      />
-                    </div>
-
-                    <div className="flex flex-col gap-1.5">
-                      <div className="flex justify-between text-[10px] font-mono text-slate-300">
-                        <span>Y Offset</span>
-                        <span className="text-cyan-300 tabular-nums">
-                          {Math.round(activeFraming.offsetY)}%
-                        </span>
-                      </div>
-                      <Slider
-                        min={-100}
-                        max={100}
-                        step={1}
-                        value={[Math.round(activeFraming.offsetY)]}
-                        onValueChange={(val) => {
-                          const n = Array.isArray(val) ? val[0] : val;
-                          setActiveFraming({ offsetY: n });
-                        }}
-                      />
-                    </div>
-                  </div>
-
                   <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                    <Button
+                    <DeckButton
                       type="button"
-                      size="xs"
-                      variant="outline"
+                      size="sm"
+                      variant={activeFraming.flipX ? 'amber' : 'secondary'}
                       onClick={() => setActiveFraming({ flipX: !activeFraming.flipX })}
-                      className={cn(
-                        'font-mono text-[10px] font-bold uppercase cursor-pointer',
-                        activeFraming.flipX
-                          ? 'bg-amber-400/20 border-amber-400/65 text-amber-200 hover:bg-amber-400/30'
-                          : 'bg-white/5 border-white/15 text-slate-300 hover:bg-white/10'
-                      )}
                     >
                       <FlipHorizontal2 className="size-3" />
-                      <span>Flip {activeFraming.flipX ? 'ON' : 'OFF'}</span>
-                    </Button>
+                      <span>Flip X: {activeFraming.flipX ? 'ON' : 'OFF'}</span>
+                    </DeckButton>
 
                     {framingTab === 'comms' ? (
                       <>
-                        <Button
+                        <DeckButton
                           type="button"
-                          size="xs"
-                          variant="outline"
-                          onClick={() =>
-                            setActiveFraming({ scale: 1.9, offsetX: 0, offsetY: 34 })
-                          }
-                          className="bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-400/40 text-emerald-200 font-mono text-[10px] cursor-pointer"
+                          size="sm"
+                          variant="emerald"
+                          onClick={() => setActiveFraming({ scale: 1.9, offsetX: 0, offsetY: 34 })}
                         >
-                          Full-Body → Headshot
-                        </Button>
-                        <Button
+                          Headshot
+                        </DeckButton>
+                        <DeckButton
                           type="button"
-                          size="xs"
-                          variant="outline"
-                          onClick={() =>
-                            setActiveFraming({ scale: 1.35, offsetX: 0, offsetY: 16 })
-                          }
-                          className="bg-white/5 hover:bg-white/10 border-white/15 text-slate-200 font-mono text-[10px] cursor-pointer"
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => setActiveFraming({ scale: 1.35, offsetX: 0, offsetY: 16 })}
                         >
                           Chest Bust
-                        </Button>
+                        </DeckButton>
                       </>
                     ) : (
                       <>
-                        <Button
+                        <DeckButton
                           type="button"
-                          size="xs"
-                          variant="outline"
-                          onClick={() =>
-                            setActiveFraming({ scale: 1.15, offsetX: 0, offsetY: 8 })
-                          }
-                          className="bg-cyan-500/15 hover:bg-cyan-500/25 border-cyan-400/40 text-cyan-200 font-mono text-[10px] cursor-pointer"
+                          size="sm"
+                          variant="primary"
+                          onClick={() => setActiveFraming({ scale: 1.15, offsetX: 0, offsetY: 8 })}
                         >
                           3/4 Standing
-                        </Button>
-                        <Button
+                        </DeckButton>
+                        <DeckButton
                           type="button"
-                          size="xs"
-                          variant="outline"
-                          onClick={() =>
-                            setActiveFraming({ scale: 1.45, offsetX: 0, offsetY: 22 })
-                          }
-                          className="bg-white/5 hover:bg-white/10 border-white/15 text-slate-200 font-mono text-[10px] cursor-pointer"
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => setActiveFraming({ scale: 1.45, offsetX: 0, offsetY: 22 })}
                         >
-                          Dramatic Close-Up
-                        </Button>
+                          Close-Up
+                        </DeckButton>
                       </>
                     )}
 
-                    <Button
+                    <DeckButton
                       type="button"
-                      size="xs"
-                      variant="outline"
+                      size="sm"
+                      variant="ghost"
                       onClick={() => setActiveFraming(defaultSpriteFraming(false))}
-                      className="bg-white/5 hover:bg-white/10 border-white/15 text-slate-400 font-mono text-[10px] cursor-pointer"
                     >
                       <RotateCcw className="size-3" />
                       <span>Reset</span>
-                    </Button>
+                    </DeckButton>
                   </div>
                 </div>
               </div>
             </div>
 
-            <div className="pt-2 border-t border-[var(--spa-border-dim)]">
+            <div className="pt-2 border-t-2 border-[var(--spa-border-dim)]">
               <AssetDropzone
                 category="portrait"
                 compact
@@ -1096,29 +1027,28 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
           </section>
         )}
 
-        {/* Voice Audio Library (.ogg / .opus) */}
-        <section className="bg-[var(--spa-surface-bulkhead)] border border-[var(--spa-border-dim)] rounded-none p-4 flex flex-col gap-3">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--spa-border-dim)] pb-2">
+        {/* Voice Audio Library via TacticalAudioStrip */}
+        <section className="bg-[var(--spa-surface-bulkhead)] border-2 border-[var(--spa-border-dim)] rounded-none p-4 flex flex-col gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-[var(--spa-border-dim)] pb-2">
             <div>
-              <h3 className="font-display text-sm font-bold uppercase tracking-wider text-purple-300">
+              <h3 className="font-display text-sm font-bold uppercase tracking-[0.1em] text-[var(--spa-magenta)]">
                 Voice &amp; Audio Registry ({voiceAssets.length} uploaded · {media.audioFiles.length}{' '}
                 bundled)
               </h3>
-              <p className="text-[10px] font-mono text-slate-400">
+              <p className="text-[10px] font-mono text-[var(--spa-text-secondary)]">
                 Batch drop .ogg / .opus / .wav / .mp3 voice clips and audition clean or with
-                tactical radio squelch.
+                tactical radio bandpass.
               </p>
             </div>
-            <Button
+            <DeckButton
               type="button"
-              size="xs"
-              variant="outline"
+              size="sm"
+              variant="magenta"
               onClick={() => setPickerOpen('voice')}
-              className="bg-purple-500/20 hover:bg-purple-500/30 border-purple-400/45 text-purple-200 font-mono text-[10px] font-bold uppercase cursor-pointer"
             >
               <FolderOpen className="size-3" />
-              <span>Open Media Library</span>
-            </Button>
+              <span>Media Library</span>
+            </DeckButton>
           </div>
 
           <AssetDropzone
@@ -1132,102 +1062,28 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
             }}
           />
 
-          <ScrollArea className="max-h-52 pr-1">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {voiceAssets.map((asset) => (
-                <div
-                  key={`reg-${asset.id}`}
-                  className="px-3 py-2 rounded-none bg-[var(--spa-surface-well)] border border-purple-400/30 flex items-center justify-between gap-2"
-                >
-                  <div className="min-w-0">
-                    <div className="font-display text-xs font-bold text-white truncate">
-                      {asset.label}
-                    </div>
-                    <div className="font-mono text-[10px] text-slate-400 truncate">
-                      {asset.durationMs ? `${(asset.durationMs / 1000).toFixed(1)}s · ` : ''}
-                      {asset.filePath}
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-1 shrink-0">
-                    <Button
-                      type="button"
-                      size="xs"
-                      variant="outline"
-                      onClick={() =>
-                        narrativeAudio.playVoiceLine({
-                          audioPath: asset.filePath,
-                          dialogueText: asset.label,
-                          radioFilter: false,
-                        })
-                      }
-                      className="h-6 px-2 bg-cyan-500/18 hover:bg-cyan-500/30 border-cyan-400/40 text-cyan-200 font-mono text-[10px] cursor-pointer"
-                    >
-                      <Volume2 className="size-2.5" />
-                      <span>Clean</span>
-                    </Button>
-                    <Button
-                      type="button"
-                      size="xs"
-                      variant="outline"
-                      onClick={() =>
-                        narrativeAudio.playVoiceLine({
-                          audioPath: asset.filePath,
-                          dialogueText: asset.label,
-                          radioFilter: true,
-                        })
-                      }
-                      className="h-6 px-2 bg-amber-500/18 hover:bg-amber-500/30 border-amber-400/40 text-amber-200 font-mono text-[10px] cursor-pointer"
-                    >
-                      <Radio className="size-2.5" />
-                      <span>Radio</span>
-                    </Button>
-                  </div>
-                </div>
-              ))}
-              {media.audioFiles.map((file) => (
-                <div
-                  key={file}
-                  className="px-3 py-2 rounded-none bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)] flex items-center justify-between gap-2"
-                >
-                  <span className="font-mono text-[11px] text-slate-200 truncate">{file}</span>
-                  <div className="flex items-center gap-1 shrink-0">
-                    <Button
-                      type="button"
-                      size="xs"
-                      variant="outline"
-                      onClick={() =>
-                        narrativeAudio.playVoiceLine({
-                          audioPath: file,
-                          dialogueText: file,
-                          radioFilter: false,
-                        })
-                      }
-                      className="h-6 px-2 bg-cyan-500/18 hover:bg-cyan-500/30 border-cyan-400/40 text-cyan-200 font-mono text-[10px] cursor-pointer"
-                    >
-                      <Volume2 className="size-2.5" />
-                      <span>Clean</span>
-                    </Button>
-                    <Button
-                      type="button"
-                      size="xs"
-                      variant="outline"
-                      onClick={() =>
-                        narrativeAudio.playVoiceLine({
-                          audioPath: file,
-                          dialogueText: file,
-                          radioFilter: true,
-                        })
-                      }
-                      className="h-6 px-2 bg-amber-500/18 hover:bg-amber-500/30 border-amber-400/40 text-amber-200 font-mono text-[10px] cursor-pointer"
-                    >
-                      <Radio className="size-2.5" />
-                      <span>Radio</span>
-                    </Button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </ScrollArea>
+          <div className="max-h-64 overflow-y-auto pr-1 grid grid-cols-1 md:grid-cols-2 gap-2">
+            {voiceAssets.map((asset) => (
+              <TacticalAudioStrip
+                key={`reg-${asset.id}`}
+                src={asset.filePath}
+                label={asset.label}
+                compact
+                showRadioToggle
+                showVolume={false}
+              />
+            ))}
+            {media.audioFiles.map((file) => (
+              <TacticalAudioStrip
+                key={file}
+                src={file}
+                label={file.split('/').pop() || file}
+                compact
+                showRadioToggle
+                showVolume={false}
+              />
+            ))}
+          </div>
         </section>
       </div>
 
@@ -1266,12 +1122,6 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
               comms: nextComms,
               successMessage: `Assigned "${asset.label}" to expression "${targetTag}".`,
             });
-          } else {
-            narrativeAudio.playVoiceLine({
-              audioPath: asset.filePath,
-              dialogueText: asset.label,
-              radioFilter: true,
-            });
           }
           setSwapTargetExpr(null);
           void loadRegistryAssets();
@@ -1280,6 +1130,26 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
           setSwapTargetExpr(null);
           setPickerOpen(null);
         }}
+      />
+
+      <AdminConfirmDialog
+        open={deleteCharOpen && Boolean(selectedChar)}
+        accent="danger"
+        title="Delete Narrative Character"
+        description="Permanently delete this character and all linked expression sprites from PostgreSQL."
+        impactItems={
+          selectedChar
+            ? [
+                { label: 'Character', value: selectedChar.name, tone: 'danger' },
+                { label: 'Slug', value: selectedChar.slug },
+                { label: 'Expressions', value: String((selectedChar.expressions || []).length), tone: 'amber' },
+              ]
+            : undefined
+        }
+        confirmLabel="Delete Character"
+        busy={busy}
+        onCancel={() => setDeleteCharOpen(false)}
+        onConfirm={() => void handleConfirmDeleteCharacter()}
       />
     </div>
   );

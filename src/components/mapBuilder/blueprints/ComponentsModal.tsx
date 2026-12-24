@@ -1,6 +1,6 @@
 // src/components/mapBuilder/blueprints/ComponentsModal.tsx
-import React, { useEffect, useId, useMemo, useState } from 'react';
-import { AlertTriangle, Plus, Trash2 } from 'lucide-react';
+import React, { useId, useMemo } from 'react';
+import { AlertTriangle, Copy, Plus, Trash2 } from 'lucide-react';
 import {
   ClusterSlotTier,
   ENV_OBJECT_TYPE_META,
@@ -14,12 +14,12 @@ import { formatUnitClassName } from '../../../utils/unitFormatting';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { FloatingWindow } from '../../common/FloatingWindow';
 import { ColorSwatchPicker } from '../../common/color/ColorSwatchPicker';
 import { TacticalSelect, type TacticalSelectOption } from '@/components/ui/tactical';
+import { BufferedNumberInput } from '../shared/BufferedNumberInput';
 import { COMPONENT_KIND_META, PLACEMENT_COMPONENT_OPTIONS } from './componentMeta';
 
 const TIER_COLORS: Record<string, string> = {
@@ -38,84 +38,6 @@ const SLOT_TIER_OPTIONS: readonly TacticalSelectOption[] = [
 
 const ROLL_TIER_SENTINEL = '__roll_tier__';
 
-interface BufferedIntInputProps {
-  value: number;
-  min: number;
-  max: number;
-  allowNegative?: boolean;
-  onCommit: (next: number) => void;
-  className?: string;
-}
-
-const BufferedIntInput: React.FC<BufferedIntInputProps> = ({
-  value,
-  min,
-  max,
-  allowNegative = false,
-  onCommit,
-  className,
-}) => {
-  const [text, setText] = useState<string>(String(value));
-  const [focused, setFocused] = useState<boolean>(false);
-
-  useEffect(() => {
-    if (!focused) {
-      setText(String(value));
-    }
-  }, [value, focused]);
-
-  const commit = () => {
-    const trimmed = text.trim();
-    if (trimmed === '' || trimmed === '-') {
-      setText(String(value));
-      return;
-    }
-    const parsed = Number(trimmed);
-    if (!Number.isFinite(parsed)) {
-      setText(String(value));
-      return;
-    }
-    const clamped = Math.max(min, Math.min(max, Math.round(parsed)));
-    setText(String(clamped));
-    if (clamped !== value) {
-      onCommit(clamped);
-    }
-  };
-
-  return (
-    <Input
-      type="text"
-      inputMode="numeric"
-      value={text}
-      onFocus={() => setFocused(true)}
-      onBlur={() => {
-        setFocused(false);
-        commit();
-      }}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') {
-          e.currentTarget.blur();
-        } else if (e.key === 'Escape') {
-          setText(String(value));
-          e.currentTarget.blur();
-        }
-      }}
-      onChange={(e) => {
-        const raw = e.target.value;
-        const pattern = allowNegative ? /^-?\d*$/ : /^\d*$/;
-        if (!pattern.test(raw)) return;
-        setText(raw);
-        if (raw === '' || raw === '-') return;
-        const parsed = Number(raw);
-        if (Number.isFinite(parsed) && parsed >= min && parsed <= max) {
-          onCommit(Math.round(parsed));
-        }
-      }}
-      className={className}
-    />
-  );
-};
-
 export interface ComponentsModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -131,6 +53,7 @@ export interface ComponentsModalProps {
   onSelectIndex: (idx: number | null) => void;
   onAddComponent: () => void;
   onPatchComponent: (patch: Partial<EnvComponentSpec>) => void;
+  onDuplicateComponent: () => void;
   onDeleteComponent: () => void;
 }
 
@@ -149,6 +72,7 @@ export const ComponentsModal: React.FC<ComponentsModalProps> = ({
   onSelectIndex,
   onAddComponent,
   onPatchComponent,
+  onDuplicateComponent,
   onDeleteComponent,
 }) => {
   const resourceSlotId = useId();
@@ -240,7 +164,7 @@ export const ComponentsModal: React.FC<ComponentsModalProps> = ({
   const inputClass =
     'h-7 w-full rounded-none px-2 bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] focus-visible:border-[var(--spa-cyan)] text-[var(--spa-text-primary)] font-mono text-xs tabular-nums';
 
-  const canDelete = selected !== null && selectedIndex !== null && components.length > 1;
+  const canDelete = selected !== null && selectedIndex !== null && components.length >= 1;
 
   return (
     <FloatingWindow
@@ -279,16 +203,29 @@ export const ComponentsModal: React.FC<ComponentsModalProps> = ({
       maxHeightClass="max-h-[calc(100%-32px)]"
       footer={
         canDelete && selectedIndex !== null ? (
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            onClick={onDeleteComponent}
-            className="w-full rounded-none bg-[var(--spa-danger)]/12 hover:bg-[var(--spa-danger)]/25 border-[var(--spa-danger)]/40 text-[var(--spa-danger)] font-mono font-bold text-[11px] uppercase tracking-wider transition-colors duration-75 ease-linear cursor-pointer"
-          >
-            <Trash2 className="size-3.5" />
-            <span>Delete Component #{selectedIndex + 1}</span>
-          </Button>
+          <div className="grid grid-cols-2 gap-1.5">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={onDuplicateComponent}
+              title="Duplicate selected component (Ctrl+D)"
+              className="w-full rounded-none bg-[var(--spa-cyan)]/12 hover:bg-[var(--spa-cyan)]/24 border-[var(--spa-cyan)]/40 text-[var(--spa-cyan)] font-mono font-bold text-[11px] uppercase tracking-wider transition-colors duration-75 ease-linear cursor-pointer"
+            >
+              <Copy className="size-3.5" />
+              <span>Duplicate</span>
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={onDeleteComponent}
+              className="w-full rounded-none bg-[var(--spa-danger)]/12 hover:bg-[var(--spa-danger)]/25 border-[var(--spa-danger)]/40 text-[var(--spa-danger)] font-mono font-bold text-[11px] uppercase tracking-wider transition-colors duration-75 ease-linear cursor-pointer"
+            >
+              <Trash2 className="size-3.5" />
+              <span>Delete #{selectedIndex + 1}</span>
+            </Button>
+          </div>
         ) : undefined
       }
     >
@@ -430,11 +367,12 @@ export const ComponentsModal: React.FC<ComponentsModalProps> = ({
               <div className="grid grid-cols-3 gap-2">
                 <div className="flex flex-col gap-1">
                   <Label className="text-[10px] font-mono text-[var(--spa-text-muted)]">Offset X</Label>
-                  <BufferedIntInput
+                  <BufferedNumberInput
                     key={`dx-${selectedIndex}`}
                     value={selected.dx}
                     min={-2400}
                     max={2400}
+                    integer
                     allowNegative
                     onCommit={(dx) => onPatchComponent({ dx })}
                     className={inputClass}
@@ -442,11 +380,12 @@ export const ComponentsModal: React.FC<ComponentsModalProps> = ({
                 </div>
                 <div className="flex flex-col gap-1">
                   <Label className="text-[10px] font-mono text-[var(--spa-text-muted)]">Offset Y</Label>
-                  <BufferedIntInput
+                  <BufferedNumberInput
                     key={`dy-${selectedIndex}`}
                     value={selected.dy}
                     min={-2400}
                     max={2400}
+                    integer
                     allowNegative
                     onCommit={(dy) => onPatchComponent({ dy })}
                     className={inputClass}
@@ -454,11 +393,12 @@ export const ComponentsModal: React.FC<ComponentsModalProps> = ({
                 </div>
                 <div className="flex flex-col gap-1">
                   <Label className="text-[10px] font-mono text-[var(--spa-text-muted)]">Radius (px)</Label>
-                  <BufferedIntInput
+                  <BufferedNumberInput
                     key={`radius-${selectedIndex}`}
                     value={selected.radius}
                     min={12}
                     max={320}
+                    integer
                     onCommit={(radius) => onPatchComponent({ radius })}
                     className={inputClass}
                   />

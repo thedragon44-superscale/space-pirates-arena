@@ -22,6 +22,9 @@ import {
   fetchSPAConfig,
   resolveArenaUnitSizePx,
 } from '../../../services/spaService';
+import { ConfirmDeleteDialog } from '../shared/ConfirmDeleteDialog';
+import { type CanvasToolMode } from '../shared/editorHotkeys';
+import { useUndoStack } from '../shared/useUndoStack';
 import { MapComposerCanvas } from './MapComposerCanvas';
 import { MapLibraryModal } from './MapLibraryModal';
 import { MapObjectsModal } from './MapObjectsModal';
@@ -70,11 +73,18 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
   const [mapDescription, setMapDescription] = useState<string>('');
   const [arenaW, setArenaW] = useState<number>(3200);
   const [arenaH, setArenaH] = useState<number>(1800);
-  const [placements, setPlacements] = useState<EditorPlacement[]>([]);
+  const placementsHistory = useUndoStack<EditorPlacement[]>([], 50);
+  const placements = placementsHistory.state;
   const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
+  const [viewResetKey, setViewResetKey] = useState<number>(0);
+  const [toolMode, setToolMode] = useState<CanvasToolMode>('place');
+  const [snapGrid, setSnapGrid] = useState<number>(0);
 
   // Modal visibility & focus stacking
   const [libraryModalOpen, setLibraryModalOpen] = useState<boolean>(false);
+  const [pendingDeleteMap, setPendingDeleteMap] = useState<{ id: number; name: string } | null>(
+    null
+  );
   const [propertiesOpen, setPropertiesOpen] = useState<boolean>(true);
   const [objectsModalOpen, setObjectsModalOpen] = useState<boolean>(true);
   const [windowOrder, setWindowOrder] = useState<ComposerWindowKey[]>(['properties', 'objects']);
@@ -84,6 +94,12 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
   const [dirty, setDirty] = useState<boolean>(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (selectedIdx !== null && selectedIdx >= placements.length) {
+      setSelectedIdx(placements.length > 0 ? placements.length - 1 : null);
+    }
+  }, [selectedIdx, placements.length]);
 
   useNavigationGuard('map-composer', () =>
     dirty ? `You have unsaved Map Composer changes ("${mapName}").` : null
@@ -122,7 +138,7 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
     setLoading(true);
     try {
       const [mapList, bpList, spaCfg] = await Promise.all([
-        fetchMaps('arena', false, false, isAdmin),
+        fetchMaps('arena', false, false, isAdmin, true),
         fetchEnvBlueprints(isAdmin),
         fetchSPAConfig(true).catch(() => null),
       ]);
@@ -199,7 +215,9 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
       setMapDescription('');
       setArenaW(spaArenaWidth);
       setArenaH(spaArenaHeight);
-      setPlacements([]);
+      placementsHistory.reset([]);
+      setViewResetKey((k) => k + 1);
+      setToolMode('place');
       setSelectedIdx(null);
       setLibraryModalOpen(false);
       setPropertiesOpen(true);
@@ -208,7 +226,7 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
       setStatusMsg(null);
       setErrorMsg(null);
     },
-    [spaArenaWidth, spaArenaHeight, isAdmin, player.id, player.username]
+    [spaArenaWidth, spaArenaHeight, isAdmin, player.id, player.username, placementsHistory.reset]
   );
 
   const loadMapIntoEditor = useCallback(
@@ -233,43 +251,71 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
         setArenaW(spaArenaWidth);
         setArenaH(spaArenaHeight);
 
-      const list = detail.placements || [];
-      const idToKey = new Map<number, string>();
-      list.forEach((p, idx) => idToKey.set(p.placementId, `p_${p.placementId}_${idx}`));
+        const list = detail.placements || [];
+        const idToKey = new Map<number, string>();
+        list.forEach((p, idx) => idToKey.set(p.placementId, `p_${p.placementId}_${idx}`));
 
-      const mapped: EditorPlacement[] = list.map((p, idx) => {
-        const ov = p.overrides as Record<string, unknown> | undefined;
-        const rawSeat = ov?.seatIndex ?? ov?.seat_index;
-        const seatIndex =
-          typeof rawSeat === 'number' && Number.isInteger(rawSeat) && rawSeat >= 0 && rawSeat < 4
-            ? rawSeat
-            : undefined;
-        return {
-          localKey: idToKey.get(p.placementId) || `p_${idx}`,
-          placementId: p.placementId,
-          blueprintId: p.blueprintId,
-          posX: p.posX,
-          posY: p.posY,
-          scale: p.scale || 1,
-          angle: p.angle || 0,
-          velX: p.velX || 0,
-          velY: p.velY || 0,
-          parentKey: p.parentPlacementId ? idToKey.get(p.parentPlacementId) || null : null,
-          orbitRadius: p.orbitRadius || 0,
-          orbitSpeed: p.orbitSpeed || 0,
-          seatIndex,
-        };
-      });
-      setPlacements(mapped);
-      setSelectedIdx(mapped.length > 0 ? 0 : null);
-      setPropertiesOpen(true);
-      setObjectsModalOpen(true);
-      setLibraryModalOpen(false);
-      setDirty(false);
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to load map detail');
-    }
-  }, [spaArenaWidth, spaArenaHeight]);
+        const usedCommandBaseSeats = new Set<number>();
+        const parsedSeats: Array<number | undefined> = list.map((p) => {
+          const ov = p.overrides as Record<string, unknown> | undefined;
+          const rawSeat = ov?.seatIndex ?? ov?.seat_index;
+          const validSeat =
+            typeof rawSeat === 'number' && Number.isInteger(rawSeat) && rawSeat >= 0 && rawSeat < 4
+              ? rawSeat
+              : undefined;
+          const isBase =
+            bpById.get(p.blueprintId)?.objectType === 'command_base' ||
+            p.blueprint?.objectType === 'command_base';
+          if (isBase && validSeat !== undefined) {
+            usedCommandBaseSeats.add(validSeat);
+          }
+          return validSeat;
+        });
+
+        const mapped: EditorPlacement[] = list.map((p, idx) => {
+          const isBase =
+            bpById.get(p.blueprintId)?.objectType === 'command_base' ||
+            p.blueprint?.objectType === 'command_base';
+          let seatIndex = parsedSeats[idx];
+          if (isBase && seatIndex === undefined) {
+            for (let s = 0; s < 4; s++) {
+              if (!usedCommandBaseSeats.has(s)) {
+                seatIndex = s;
+                usedCommandBaseSeats.add(s);
+                break;
+              }
+            }
+          }
+          return {
+            localKey: idToKey.get(p.placementId) || `p_${idx}`,
+            placementId: p.placementId,
+            blueprintId: p.blueprintId,
+            posX: p.posX,
+            posY: p.posY,
+            scale: p.scale || 1,
+            angle: p.angle || 0,
+            velX: p.velX || 0,
+            velY: p.velY || 0,
+            parentKey: p.parentPlacementId ? idToKey.get(p.parentPlacementId) || null : null,
+            orbitRadius: p.orbitRadius || 0,
+            orbitSpeed: p.orbitSpeed || 0,
+            seatIndex,
+          };
+        });
+        placementsHistory.reset(mapped);
+        setViewResetKey((k) => k + 1);
+        setToolMode(mapped.length > 0 ? 'select' : 'place');
+        setSelectedIdx(mapped.length > 0 ? 0 : null);
+        setPropertiesOpen(true);
+        setObjectsModalOpen(true);
+        setLibraryModalOpen(false);
+        setDirty(false);
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : 'Failed to load map detail');
+      }
+    },
+    [spaArenaWidth, spaArenaHeight, bpById, placementsHistory.reset]
+  );
 
   const handleSelectIdx = useCallback(
     (idx: number | null) => {
@@ -324,7 +370,7 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
         orbitSpeed: 0,
         seatIndex: assignedSeat,
       };
-      setPlacements((prev) => [...prev, created]);
+      placementsHistory.push((prev) => [...prev, created]);
       setSelectedIdx(newIndex);
       setDirty(true);
       setErrorMsg(null);
@@ -332,7 +378,7 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
       if (objectsModalOpen) bringToFront('objects');
       return newIndex;
     },
-    [brushBlueprintId, bpById, placements, objectsModalOpen, bringToFront]
+    [brushBlueprintId, bpById, placements, placementsHistory.push, objectsModalOpen, bringToFront]
   );
 
   const handleAddObject = useCallback(() => {
@@ -346,49 +392,188 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
     handlePlaceAt(pt.posX, pt.posY);
   }, [brushBlueprintId, bpById, baseUnitRadiusPx, arenaW, arenaH, placements, handlePlaceAt]);
 
-  const handlePatchPlacement = useCallback(
-    (idx: number, patch: Partial<EditorPlacement>) => {
-      setPlacements((prev) => {
-        const current = prev[idx];
-        if (!current) return prev;
-        // If reassigning a command_base seatIndex, cleanly swap with any base occupying the target seat
-        if (patch.seatIndex !== undefined && patch.seatIndex !== current.seatIndex) {
-          const targetSeat = patch.seatIndex;
-          const prevSeat = current.seatIndex;
-          return prev.map((p, i) => {
-            if (i === idx) return { ...p, ...patch };
-            const pbp = bpById.get(p.blueprintId);
-            if (pbp?.objectType === 'command_base' && p.seatIndex === targetSeat) {
-              return { ...p, seatIndex: prevSeat };
-            }
-            return p;
-          });
-        }
-        return prev.map((p, i) => (i === idx ? { ...p, ...patch } : p));
-      });
-      setDirty(true);
-      setStatusMsg(null);
+  const applyPlacementPatch = useCallback(
+    (prev: EditorPlacement[], idx: number, patch: Partial<EditorPlacement>): EditorPlacement[] => {
+      const current = prev[idx];
+      if (!current) return prev;
+      // If reassigning a command_base seatIndex, cleanly swap with any base occupying the target seat
+      if (patch.seatIndex !== undefined && patch.seatIndex !== current.seatIndex) {
+        const targetSeat = patch.seatIndex;
+        const prevSeat = current.seatIndex;
+        return prev.map((p, i) => {
+          if (i === idx) return { ...p, ...patch };
+          const pbp = bpById.get(p.blueprintId);
+          if (pbp?.objectType === 'command_base' && p.seatIndex === targetSeat) {
+            return { ...p, seatIndex: prevSeat };
+          }
+          return p;
+        });
+      }
+      return prev.map((p, i) => (i === idx ? { ...p, ...patch } : p));
     },
     [bpById]
   );
 
-  const handleRemovePlacement = useCallback((idx: number) => {
-    setPlacements((prev) => {
-      const target = prev[idx];
-      if (!target) return prev;
-      const removedKey = target.localKey;
-      return prev
-        .filter((_, i) => i !== idx)
-        .map((p) => (p.parentKey === removedKey ? { ...p, parentKey: null, orbitRadius: 0 } : p));
-    });
-    setSelectedIdx((prevSel) => {
-      if (prevSel === null) return null;
-      if (prevSel === idx) return null;
-      return prevSel > idx ? prevSel - 1 : prevSel;
-    });
+  const handlePatchPlacement = useCallback(
+    (idx: number, patch: Partial<EditorPlacement>) => {
+      placementsHistory.push((prev) => applyPlacementPatch(prev, idx, patch));
+      setDirty(true);
+      setStatusMsg(null);
+    },
+    [placementsHistory.push, applyPlacementPatch]
+  );
+
+  const handleReplacePlacement = useCallback(
+    (idx: number, patch: Partial<EditorPlacement>) => {
+      placementsHistory.replace((prev) => applyPlacementPatch(prev, idx, patch));
+      setDirty(true);
+      setStatusMsg(null);
+    },
+    [placementsHistory.replace, applyPlacementPatch]
+  );
+
+  const handleCommitHistorySnapshot = useCallback(() => {
+    placementsHistory.push((prev) => prev.map((p) => ({ ...p })));
+  }, [placementsHistory.push]);
+
+  const handleUndo = useCallback(() => {
+    if (!placementsHistory.canUndo) return;
+    placementsHistory.undo();
     setDirty(true);
     setStatusMsg(null);
-  }, []);
+  }, [placementsHistory.canUndo, placementsHistory.undo]);
+
+  const handleRedo = useCallback(() => {
+    if (!placementsHistory.canRedo) return;
+    placementsHistory.redo();
+    setDirty(true);
+    setStatusMsg(null);
+  }, [placementsHistory.canRedo, placementsHistory.redo]);
+
+  const handleRemovePlacement = useCallback(
+    (idx: number) => {
+      placementsHistory.push((prev) => {
+        const target = prev[idx];
+        if (!target) return prev;
+        const removedKey = target.localKey;
+        return prev
+          .filter((_, i) => i !== idx)
+          .map((p) => (p.parentKey === removedKey ? { ...p, parentKey: null, orbitRadius: 0 } : p));
+      });
+      setSelectedIdx((prevSel) => {
+        if (prevSel === null) return null;
+        if (prevSel === idx) return null;
+        return prevSel > idx ? prevSel - 1 : prevSel;
+      });
+      setDirty(true);
+      setStatusMsg(null);
+    },
+    [placementsHistory.push]
+  );
+
+  const handleDuplicateSelectedPlacement = useCallback(() => {
+    if (selectedIdx === null) return;
+    const src = placements[selectedIdx];
+    if (!src) return;
+    const bp = bpById.get(src.blueprintId);
+    let assignedSeat = src.seatIndex;
+    if (bp?.objectType === 'command_base') {
+      const usedSeats = new Set<number>();
+      for (const p of placements) {
+        const pbp = bpById.get(p.blueprintId);
+        if (pbp?.objectType === 'command_base' && p.seatIndex !== undefined) {
+          usedSeats.add(p.seatIndex);
+        }
+      }
+      let nextSeat = -1;
+      for (let s = 0; s < 4; s++) {
+        if (!usedSeats.has(s)) {
+          nextSeat = s;
+          break;
+        }
+      }
+      if (nextSeat < 0) {
+        setErrorMsg('Maximum 4 Command Bases (Seats 1–4) allowed per map.');
+        return;
+      }
+      assignedSeat = nextSeat;
+    }
+
+    const nextIdx = placements.length;
+    let nextPosX = Math.max(20, Math.min(arenaW - 20, Math.round(src.posX + 40)));
+    let nextPosY = Math.max(20, Math.min(arenaH - 20, Math.round(src.posY + 40)));
+    let nextAngle = src.angle;
+    if (src.parentKey && src.orbitRadius > 0) {
+      const parent = placements.find((p) => p.localKey === src.parentKey);
+      nextAngle = Number((src.angle + 0.35).toFixed(3));
+      if (parent) {
+        nextPosX = Math.max(
+          20,
+          Math.min(arenaW - 20, Math.round(parent.posX + Math.cos(nextAngle) * src.orbitRadius))
+        );
+        nextPosY = Math.max(
+          20,
+          Math.min(arenaH - 20, Math.round(parent.posY + Math.sin(nextAngle) * src.orbitRadius))
+        );
+      }
+    }
+
+    const clone: EditorPlacement = {
+      ...src,
+      localKey: `dup_${Date.now().toString(36)}_${nextIdx}`,
+      placementId: 0,
+      posX: nextPosX,
+      posY: nextPosY,
+      angle: nextAngle,
+      seatIndex: assignedSeat,
+    };
+    placementsHistory.push((prev) => [...prev, clone]);
+    setSelectedIdx(nextIdx);
+    setDirty(true);
+    setErrorMsg(null);
+    setStatusMsg(null);
+    if (objectsModalOpen) bringToFront('objects');
+  }, [
+    selectedIdx,
+    placements,
+    bpById,
+    arenaW,
+    arenaH,
+    placementsHistory.push,
+    objectsModalOpen,
+    bringToFront,
+  ]);
+
+  const handleNudgeSelectedPlacement = useCallback(
+    (dx: number, dy: number) => {
+      if (selectedIdx === null) return;
+      const src = placements[selectedIdx];
+      if (!src) return;
+      if (src.parentKey && src.orbitRadius > 0) {
+        const parent = placements.find((p) => p.localKey === src.parentKey);
+        if (parent) {
+          const curX = parent.posX + Math.cos(src.angle) * src.orbitRadius;
+          const curY = parent.posY + Math.sin(src.angle) * src.orbitRadius;
+          const targetX = Math.max(20, Math.min(arenaW - 20, Math.round(curX + dx)));
+          const targetY = Math.max(20, Math.min(arenaH - 20, Math.round(curY + dy)));
+          const relX = targetX - parent.posX;
+          const relY = targetY - parent.posY;
+          handlePatchPlacement(selectedIdx, {
+            posX: targetX,
+            posY: targetY,
+            orbitRadius: Math.max(20, Math.round(Math.hypot(relX, relY))),
+            angle: Number(Math.atan2(relY, relX).toFixed(3)),
+          });
+          return;
+        }
+      }
+      const nextX = Math.max(20, Math.min(arenaW - 20, Math.round(src.posX + dx)));
+      const nextY = Math.max(20, Math.min(arenaH - 20, Math.round(src.posY + dy)));
+      if (nextX === src.posX && nextY === src.posY) return;
+      handlePatchPlacement(selectedIdx, { posX: nextX, posY: nextY });
+    },
+    [selectedIdx, placements, arenaW, arenaH, handlePatchPlacement]
+  );
 
   const canEditActiveMap =
     editingMapId === null ||
@@ -403,6 +588,7 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
     }
     const savingAsCopy = editingMapId !== null && !canEditActiveMap;
     const saveSeq = mapLoadSeqRef.current;
+    const savedCount = placements.length;
     setSaving(true);
     setErrorMsg(null);
     setStatusMsg(null);
@@ -441,14 +627,35 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
       });
 
       const savedId = res.map.id;
-      const updatedMaps = await fetchMaps('arena', false, true, isAdmin);
+      const [updatedMaps, savedDetail] = await Promise.all([
+        fetchMaps('arena', false, true, isAdmin),
+        res.map.placements ? Promise.resolve(res.map) : fetchMapDetail(savedId),
+      ]);
       if (!mountedRef.current) return;
       setMaps(updatedMaps);
       onMapCountChange?.(updatedMaps.length);
+
       if (mapLoadSeqRef.current === saveSeq) {
-        await loadMapIntoEditor(savedId);
-        if (!mountedRef.current) return;
+        const metaSrc = savedDetail || res.map;
+        setEditingMapId(savedId);
+        setEditingMapOwnerId(metaSrc.ownerPlayerId ?? (isAdmin ? null : player.id));
+        setEditingMapOwnerUsername(metaSrc.ownerUsername || (isAdmin ? '' : player.username));
+        setEditingMapIsUniversal(metaSrc.isUniversal ?? isAdmin);
+        setMapName(metaSrc.name || trimmedName);
+        const syncedPlacements = metaSrc.placements || [];
+        if (syncedPlacements.length === savedCount && savedCount > 0) {
+          placementsHistory.replace((prev) =>
+            prev.length === syncedPlacements.length
+              ? prev.map((p, i) => ({
+                  ...p,
+                  placementId: syncedPlacements[i]?.placementId ?? p.placementId,
+                }))
+              : prev
+          );
+        }
+        setDirty(false);
       }
+
       setStatusMsg(
         savingAsCopy
           ? `Saved private copy "${res.map.name}" (#${savedId}) to your account.`
@@ -498,19 +705,32 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
     }
   };
 
-  const handleDeleteMap = async (targetMapId: number) => {
+  const handleRequestDeleteMap = useCallback(
+    (targetMapId: number) => {
+      const found = maps.find((m) => m.id === targetMapId);
+      const name =
+        found?.name || (editingMapId === targetMapId ? mapName : `Map #${targetMapId}`);
+      setPendingDeleteMap({ id: targetMapId, name });
+    },
+    [maps, editingMapId, mapName]
+  );
+
+  const handleConfirmDeleteMap = async () => {
+    const target = pendingDeleteMap;
+    if (!target) return;
     setSaving(true);
     setErrorMsg(null);
     setStatusMsg(null);
     try {
-      await deleteUniversalMap(targetMapId);
+      await deleteUniversalMap(target.id);
       const updatedMaps = await fetchMaps('arena', false, true, isAdmin);
       if (!mountedRef.current) return;
+      setPendingDeleteMap(null);
       setMaps(updatedMaps);
       onMapCountChange?.(updatedMaps.length);
       onMapsChanged?.();
 
-      if (editingMapId === targetMapId) {
+      if (editingMapId === target.id) {
         mapLoadSeqRef.current++;
         setHasActiveMap(true);
         setEditingMapId(null);
@@ -521,11 +741,13 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
         setMapDescription('');
         setArenaW(spaArenaWidth);
         setArenaH(spaArenaHeight);
-        setPlacements([]);
+        placementsHistory.reset([]);
+        setViewResetKey((k) => k + 1);
+        setToolMode('place');
         setSelectedIdx(null);
         setDirty(false);
       }
-      setStatusMsg(`Deleted map #${targetMapId}.`);
+      setStatusMsg(`Deleted map #${target.id}.`);
     } catch (err) {
       if (!mountedRef.current) return;
       setErrorMsg(err instanceof Error ? err.message : 'Failed to delete map');
@@ -551,11 +773,24 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
         resources={resources}
         brushBlueprintId={brushBlueprintId}
         selectedIdx={selectedIdx}
+        viewResetKey={viewResetKey}
+        toolMode={toolMode}
+        onChangeToolMode={setToolMode}
+        snapGrid={snapGrid}
+        onChangeSnapGrid={setSnapGrid}
+        canUndo={placementsHistory.canUndo}
+        canRedo={placementsHistory.canRedo}
+        onUndo={handleUndo}
+        onRedo={handleRedo}
+        onDuplicateSelected={handleDuplicateSelectedPlacement}
+        onNudgeSelected={handleNudgeSelectedPlacement}
+        onCommitHistorySnapshot={handleCommitHistorySnapshot}
+        onReplacePlacement={handleReplacePlacement}
         saving={saving}
         dirty={dirty}
         propertiesOpen={propertiesOpen}
         objectsModalOpen={objectsModalOpen}
-        hotkeysDisabled={libraryModalOpen}
+        hotkeysDisabled={libraryModalOpen || pendingDeleteMap !== null}
         boundsRef={boundsRef}
         onSelectIdx={handleSelectIdx}
         onPlaceAt={handlePlaceAt}
@@ -620,7 +855,7 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
                 : undefined
             }
             onDelete={() => {
-              if (editingMapId !== null) handleDeleteMap(editingMapId);
+              if (editingMapId !== null) handleRequestDeleteMap(editingMapId);
             }}
           />
         )}
@@ -642,6 +877,7 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
             onAddObject={handleAddObject}
             onSelectIdx={handleSelectIdx}
             onPatchPlacement={handlePatchPlacement}
+            onDuplicatePlacement={handleDuplicateSelectedPlacement}
             onRemovePlacement={handleRemovePlacement}
           />
         )}
@@ -656,10 +892,24 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
         isAdmin={isAdmin}
         loading={loading}
         onSelectMap={loadMapIntoEditor}
-        onDeleteMap={handleDeleteMap}
+        onDeleteMap={handleRequestDeleteMap}
         onToggleUniversal={isAdmin ? handleToggleMapUniversal : undefined}
         onOpenNewModal={() => handleCreateNewMap()}
         onClose={() => setLibraryModalOpen(false)}
+      />
+
+      <ConfirmDeleteDialog
+        open={pendingDeleteMap !== null}
+        title="Delete Sector Map"
+        description={
+          pendingDeleteMap
+            ? `Permanently delete "${pendingDeleteMap.name}" (Map #${pendingDeleteMap.id}) and all its placed objects from PostgreSQL?`
+            : ''
+        }
+        confirmLabel="Delete Map"
+        busy={saving}
+        onCancel={() => setPendingDeleteMap(null)}
+        onConfirm={handleConfirmDeleteMap}
       />
     </div>
   );
