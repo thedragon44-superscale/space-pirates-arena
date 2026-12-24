@@ -40,6 +40,7 @@ import { resolveNarrativeMediaUrl, withMediaRetryParam } from '../../utils/media
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { TacticalSelect } from '@/components/ui/tactical';
 import { Input } from '@/components/ui/input';
 import { Slider } from '@/components/ui/slider';
 import { AssetDropzone } from './campaign/AssetDropzone';
@@ -575,35 +576,33 @@ export const SPAMediaLibraryPanel: React.FC<SPAMediaLibraryPanelProps> = ({ cate
 
                   <div className="flex items-center gap-1.5 shrink-0">
                     {category === 'sfx' && (
-                      <select
+                      <TacticalSelect
+                        compact
+                        searchable
+                        accent="cyan"
                         value=""
+                        placeholder="+ Assign Cue..."
                         disabled={busyBindingAssetId === asset.id}
-                        aria-label={`Assign ${asset.label} to SFX cue`}
-                        onChange={(e) => {
-                          const cueKey = e.target.value;
-                          e.currentTarget.value = '';
+                        ariaLabel={`Assign ${asset.label} to SFX cue`}
+                        onValueChange={(cueKey) => {
                           if (cueKey) {
                             void handleAssignSfxCue(asset, cueKey);
                           }
                         }}
-                        className="h-7 px-2 bg-[#040814] border border-cyan-400/40 text-cyan-200 text-[10px] font-mono uppercase cursor-pointer focus:outline-none focus:border-cyan-300"
-                      >
-                        <option value="">+ Assign Cue...</option>
-                        <optgroup label="UI Cues">
-                          {uiCueSlots.map((slot) => (
-                            <option key={slot.cueKey} value={slot.cueKey}>
-                              {slot.cueKey} ({slot.label})
-                            </option>
-                          ))}
-                        </optgroup>
-                        <optgroup label="Combat Cues">
-                          {combatCueSlots.map((slot) => (
-                            <option key={slot.cueKey} value={slot.cueKey}>
-                              {slot.cueKey} ({slot.label})
-                            </option>
-                          ))}
-                        </optgroup>
-                      </select>
+                        options={[
+                          ...uiCueSlots.map((slot) => ({
+                            value: slot.cueKey,
+                            label: `${slot.cueKey} (${slot.label})`,
+                            badge: 'UI',
+                          })),
+                          ...combatCueSlots.map((slot) => ({
+                            value: slot.cueKey,
+                            label: `${slot.cueKey} (${slot.label})`,
+                            badge: 'COMBAT',
+                          })),
+                        ]}
+                        className="w-44"
+                      />
                     )}
                     <Button
                       type="button"
@@ -676,7 +675,7 @@ export const SPAMediaLibraryPanel: React.FC<SPAMediaLibraryPanelProps> = ({ cate
             return (
               <div
                 key={asset.id}
-                className="rounded-none overflow-hidden border bg-[var(--spa-bg-well)] border-[var(--spa-border-dim)] hover:border-[var(--spa-border-cyan)] flex flex-col transition-colors"
+                className="rounded-none overflow-hidden border bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] hover:border-[var(--spa-border-cyan)] flex flex-col transition-colors"
               >
                 {brokenUrl ? (
                   <div

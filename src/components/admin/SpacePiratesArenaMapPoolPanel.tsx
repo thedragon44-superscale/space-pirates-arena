@@ -1,3 +1,4 @@
+import { TacticalSelect } from '@/components/ui/tactical';
 // src/components/admin/SpacePiratesArenaMapPoolPanel.tsx
 // Sharp per-map floating celestial spawn pool editor for Space Pirate's Arena.
 // Powered by Base UI primitives + lucide-react + universal `?` Config Help & Search Highlights.
@@ -19,12 +20,6 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-} from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import {
   Tooltip,
@@ -57,76 +52,6 @@ const PER_ENTRY_POOL_FIELDS = new Set([
   'pool.wraps',
   'pool.isEnabled',
 ]);
-
-interface SharpPoolSelectProps {
-  value: string;
-  options: readonly PoolSelectOpt[];
-  onValueChange: (val: string) => void;
-  ariaLabel: string;
-  placeholder?: string;
-  triggerClassName?: string;
-}
-
-const SharpPoolSelect: React.FC<SharpPoolSelectProps> = ({
-  value,
-  options,
-  onValueChange,
-  ariaLabel,
-  placeholder = 'Select...',
-  triggerClassName,
-}) => {
-  const activeOpt = options.find((o) => o.value === value);
-  return (
-    <Select
-      value={value}
-      onValueChange={(val) => {
-        if (val) onValueChange(val);
-      }}
-    >
-      <SelectTrigger
-        size="sm"
-        aria-label={ariaLabel}
-        className={cn(
-          'h-7 w-full rounded-none px-2 text-[11px] font-mono bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] text-[var(--spa-text-primary)] hover:border-[var(--spa-cyan)]/60 transition-colors duration-75 ease-linear',
-          triggerClassName
-        )}
-      >
-        <span className="flex items-center gap-1.5 min-w-0 truncate">
-          {activeOpt?.dotColor && (
-            <span
-              className="size-1.5 rounded-none shrink-0"
-              style={{ backgroundColor: activeOpt.dotColor }}
-            />
-          )}
-          <span className="truncate">{activeOpt?.label ?? (value || placeholder)}</span>
-          {activeOpt?.badge && (
-            <span className="px-1 bg-[var(--spa-bg-surface)] border border-[var(--spa-border-subtle)] text-[9px] text-[var(--spa-text-secondary)] shrink-0">
-              {activeOpt.badge}
-            </span>
-          )}
-        </span>
-      </SelectTrigger>
-      <SelectContent align="start">
-        {options.map((opt) => (
-          <SelectItem key={opt.value} value={opt.value} className="font-mono text-[11px]">
-            {opt.dotColor && (
-              <span
-                className="size-1.5 rounded-none shrink-0"
-                style={{ backgroundColor: opt.dotColor }}
-              />
-            )}
-            <span className="truncate">{opt.label}</span>
-            {opt.badge && (
-              <span className="ml-auto pl-2 px-1 bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] text-[9px] text-[var(--spa-text-secondary)] shrink-0">
-                {opt.badge}
-              </span>
-            )}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
-  );
-};
 
 interface PoolFieldBoxProps {
   fieldId: string;
@@ -215,7 +140,7 @@ const PoolSwitchCell: React.FC<PoolSwitchCellProps> = ({
     <div
       data-config-field={isFirstRow ? 'pool.isEnabled' : undefined}
       className={cn(
-        'inline-flex items-center gap-1.5 h-7 px-2 bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] transition-all',
+        'inline-flex items-center gap-1.5 h-7 px-2 bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)] transition-all',
         isFirstRow && highlightClass
       )}
     >
@@ -446,7 +371,7 @@ export const SpacePiratesArenaMapPoolPanel: React.FC<SpacePiratesArenaMapPoolPan
   };
 
   const numCls =
-    'h-7 rounded-none px-1.5 bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] focus-visible:border-[var(--spa-cyan)] text-[var(--spa-text-primary)] font-mono text-[11px] tabular-nums';
+    'h-7 rounded-none px-1.5 bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] focus-visible:border-[var(--spa-cyan)] text-[var(--spa-text-primary)] font-mono text-[11px] tabular-nums';
 
   const highlightEmptyPool =
     poolEntries.length === 0 &&
@@ -454,7 +379,7 @@ export const SpacePiratesArenaMapPoolPanel: React.FC<SpacePiratesArenaMapPoolPan
 
   if (maps.length === 0) {
     return (
-      <div className="py-8 text-center text-xs font-mono text-[var(--spa-text-secondary)] bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)]">
+      <div className="py-8 text-center text-xs font-mono text-[var(--spa-text-secondary)] bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)]">
         No Arena maps found. Create an Arena map in the Universal Map Builder first.
       </div>
     );
@@ -463,12 +388,12 @@ export const SpacePiratesArenaMapPoolPanel: React.FC<SpacePiratesArenaMapPoolPan
   return (
     <div className="flex flex-col gap-3">
       {/* 4.1 Map Selector + Floating Cap/Interval */}
-      <div className="rounded-none bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] p-3.5 flex flex-wrap items-end gap-3">
+      <div className="rounded-none bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)] p-3.5 flex flex-wrap items-end gap-3">
         <div className="flex flex-col gap-1 min-w-[240px] flex-1">
           <Label className="font-mono text-[9px] uppercase tracking-wide text-[var(--spa-cyan)]">
             Arena Map
           </Label>
-          <SharpPoolSelect
+          <TacticalSelect compact
             value={String(selectedMapId)}
             options={mapOptions}
             onValueChange={(val) => setSelectedMapId(Number(val))}
@@ -514,7 +439,7 @@ export const SpacePiratesArenaMapPoolPanel: React.FC<SpacePiratesArenaMapPoolPan
           size="sm"
           disabled={busy}
           onClick={handleSaveFloatingSettings}
-          className="h-7 rounded-none px-3.5 bg-[var(--spa-cyan)] hover:bg-[var(--spa-cyan-hi)] text-slate-950 font-display text-[11px] font-bold uppercase tracking-wider transition-colors duration-75 ease-linear cursor-pointer shrink-0"
+          className="h-7 rounded-none px-3.5 bg-[var(--spa-cyan)] hover:bg-[var(--spa-cyan-hot)] text-slate-950 font-display text-[11px] font-bold uppercase tracking-wider transition-colors duration-75 ease-linear cursor-pointer shrink-0"
         >
           <Save className="size-3.5" />
           <span>Save Cap</span>
@@ -522,14 +447,14 @@ export const SpacePiratesArenaMapPoolPanel: React.FC<SpacePiratesArenaMapPoolPan
       </div>
 
       {/* Add Blueprint to Map Pool */}
-      <div className="flex flex-wrap items-end gap-2.5 pb-2 border-b border-[var(--spa-border-subtle)]">
+      <div className="flex flex-wrap items-end gap-2.5 pb-2 border-b border-[var(--spa-border-dim)]">
         <PoolFieldBox
           fieldId="pool.blueprintId"
           label="Celestial Blueprint"
           labelClassName="text-[var(--spa-cyan)]"
           className="w-64"
         >
-          <SharpPoolSelect
+          <TacticalSelect compact
             value={String(selectedBpId)}
             options={blueprintOptions}
             onValueChange={(val) => setSelectedBpId(Number(val))}
@@ -544,18 +469,18 @@ export const SpacePiratesArenaMapPoolPanel: React.FC<SpacePiratesArenaMapPoolPan
           size="sm"
           disabled={busy || selectedBpId <= 0}
           onClick={handleAddEntry}
-          className="h-7 rounded-none px-3 bg-[var(--spa-cyan)] hover:bg-[var(--spa-cyan-hi)] text-slate-950 font-display text-[11px] font-bold uppercase tracking-wider transition-colors duration-75 ease-linear cursor-pointer shrink-0"
+          className="h-7 rounded-none px-3 bg-[var(--spa-cyan)] hover:bg-[var(--spa-cyan-hot)] text-slate-950 font-display text-[11px] font-bold uppercase tracking-wider transition-colors duration-75 ease-linear cursor-pointer shrink-0"
         >
           <Plus className="size-3.5" />
           <span>Add to Map Pool</span>
         </Button>
 
         <div className="ml-auto flex items-center gap-2 text-[11px] font-mono">
-          {errorMsg && <span className="text-[var(--spa-crimson)]">{errorMsg}</span>}
+          {errorMsg && <span className="text-[var(--spa-danger)]">{errorMsg}</span>}
           {!errorMsg && statusMsg && <span className="text-[var(--spa-emerald)]">{statusMsg}</span>}
           <Badge
             variant="outline"
-            className="h-5 rounded-none px-2 text-[9px] bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] text-[var(--spa-text-secondary)]"
+            className="h-5 rounded-none px-2 text-[9px] bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)]"
           >
             {poolEntries.length} Pool Entr{poolEntries.length === 1 ? 'y' : 'ies'}
           </Badge>
@@ -568,7 +493,7 @@ export const SpacePiratesArenaMapPoolPanel: React.FC<SpacePiratesArenaMapPoolPan
           <div
             data-config-field={highlightEmptyPool ? highlightedFieldId ?? undefined : undefined}
             className={cn(
-              'py-7 px-4 text-center rounded-none border border-dashed border-[var(--spa-border-subtle)] bg-[var(--spa-bg-well)] text-xs font-mono text-[var(--spa-text-secondary)] transition-all',
+              'py-7 px-4 text-center rounded-none border border-dashed border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-xs font-mono text-[var(--spa-text-secondary)] transition-all',
               highlightEmptyPool &&
                 'ring-2 ring-[var(--spa-cyan)] bg-[var(--spa-cyan)]/12 border-[var(--spa-cyan)]/60 shadow-[0_0_20px_rgba(34,211,238,0.28)] text-[var(--spa-cyan)]'
             )}
@@ -599,8 +524,8 @@ export const SpacePiratesArenaMapPoolPanel: React.FC<SpacePiratesArenaMapPoolPan
                 className={cn(
                   'px-3 py-2 rounded-none border flex flex-wrap items-center justify-between gap-2 text-xs transition-colors duration-75 ease-linear',
                   entry.isEnabled
-                    ? 'bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] hover:border-[var(--spa-border-strong)]'
-                    : 'bg-[var(--spa-bg-void)]/60 border-[var(--spa-border-subtle)] opacity-70'
+                    ? 'bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] hover:border-[var(--spa-border-bright)]'
+                    : 'bg-[var(--spa-bg-obsidian)]/60 border-[var(--spa-border-dim)] opacity-70'
                 )}
               >
                 <div className="flex items-center gap-2 min-w-0">
@@ -611,7 +536,7 @@ export const SpacePiratesArenaMapPoolPanel: React.FC<SpacePiratesArenaMapPoolPan
                   <span className="font-semibold text-[var(--spa-text-primary)] truncate">{entryName}</span>
                   <Badge
                     variant="outline"
-                    className="h-4 rounded-none px-1.5 py-0 text-[9px] font-mono bg-[var(--spa-bg-surface)] border-[var(--spa-border-subtle)] text-[var(--spa-text-secondary)] shrink-0"
+                    className="h-4 rounded-none px-1.5 py-0 text-[9px] font-mono bg-[var(--spa-surface-bulkhead)] border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] shrink-0"
                   >
                     {meta?.short || 'Object'}
                   </Badge>
@@ -625,7 +550,7 @@ export const SpacePiratesArenaMapPoolPanel: React.FC<SpacePiratesArenaMapPoolPan
                   ) : (
                     <Badge
                       variant="outline"
-                      className="h-4 rounded-none px-1.5 py-0 text-[9px] font-mono bg-[var(--spa-bg-surface)] border-[var(--spa-border-subtle)] text-[var(--spa-text-muted)] shrink-0"
+                      className="h-4 rounded-none px-1.5 py-0 text-[9px] font-mono bg-[var(--spa-surface-bulkhead)] border-[var(--spa-border-dim)] text-[var(--spa-text-muted)] shrink-0"
                     >
                       OFF
                     </Badge>
@@ -813,7 +738,7 @@ export const SpacePiratesArenaMapPoolPanel: React.FC<SpacePiratesArenaMapPoolPan
                           disabled={busy}
                           onClick={() => handleDeleteEntry(entry.poolId)}
                           aria-label={`Remove ${entryName} from map pool`}
-                          className="h-7 w-7 rounded-none bg-[var(--spa-crimson)]/12 hover:bg-[var(--spa-crimson)]/26 border-[var(--spa-crimson)]/35 text-[var(--spa-crimson)] transition-colors duration-75 ease-linear cursor-pointer"
+                          className="h-7 w-7 rounded-none bg-[var(--spa-danger)]/12 hover:bg-[var(--spa-danger)]/26 border-[var(--spa-danger)]/35 text-[var(--spa-danger)] transition-colors duration-75 ease-linear cursor-pointer"
                         />
                       }
                     >

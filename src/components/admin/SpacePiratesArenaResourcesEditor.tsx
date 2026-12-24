@@ -1,3 +1,4 @@
+import { TacticalSelect } from '@/components/ui/tactical';
 // src/components/admin/SpacePiratesArenaResourcesEditor.tsx
 // Admin Resource Catalog Editor: create, edit, delete PostgreSQL spa_resources rows
 // and upload/assign resource icon artwork via the shared MinIO asset pipeline.
@@ -16,12 +17,6 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-} from '@/components/ui/select';
 import { ColorSwatchPicker } from '../common/color/ColorSwatchPicker';
 import {
   ConfigHelpTrigger,
@@ -92,64 +87,6 @@ const FieldBox: React.FC<FieldBoxProps> = ({
       </div>
       {children}
     </div>
-  );
-};
-
-interface SharpSelectProps {
-  value: string;
-  options: readonly SelectOpt[];
-  onValueChange: (val: string) => void;
-  ariaLabel: string;
-  triggerClassName?: string;
-}
-
-const SharpSelect: React.FC<SharpSelectProps> = ({
-  value,
-  options,
-  onValueChange,
-  ariaLabel,
-  triggerClassName,
-}) => {
-  const activeOpt = options.find((o) => o.value === value) || options[0];
-  return (
-    <Select
-      value={value}
-      onValueChange={(val) => {
-        if (val) onValueChange(val);
-      }}
-    >
-      <SelectTrigger
-        size="sm"
-        aria-label={ariaLabel}
-        className={cn(
-          'h-7 w-full px-2 text-[11px] font-mono spa-surface-well border-[var(--spa-border-dim)] text-[var(--spa-text-primary)] hover:border-[var(--spa-border-cyan)]',
-          triggerClassName
-        )}
-      >
-        <span className="flex items-center gap-1.5 min-w-0 truncate">
-          {activeOpt?.dotColor && (
-            <span
-              className="size-1.5 rounded-none shrink-0"
-              style={{ backgroundColor: activeOpt.dotColor }}
-            />
-          )}
-          <span className="truncate">{activeOpt?.label ?? value}</span>
-        </span>
-      </SelectTrigger>
-      <SelectContent align="start">
-        {options.map((opt) => (
-          <SelectItem key={opt.value} value={opt.value} className="font-mono text-[11px]">
-            {opt.dotColor && (
-              <span
-                className="size-1.5 rounded-none shrink-0"
-                style={{ backgroundColor: opt.dotColor }}
-              />
-            )}
-            <span>{opt.label}</span>
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
   );
 };
 
@@ -501,7 +438,7 @@ export const SpacePiratesArenaResourcesEditor: React.FC<SpacePiratesArenaResourc
                 </FieldBox>
 
                 <FieldBox fieldId="" label="Rarity Tier" className="w-28">
-                  <SharpSelect
+                  <TacticalSelect compact
                     value={newDraft.tier}
                     options={RESOURCE_TIER_OPTIONS}
                     onValueChange={(val) =>
@@ -591,7 +528,7 @@ export const SpacePiratesArenaResourcesEditor: React.FC<SpacePiratesArenaResourc
                 </FieldBox>
 
                 <FieldBox fieldId="" label="Required Harvester" className="w-40">
-                  <SharpSelect
+                  <TacticalSelect compact
                     value={newDraft.harvesterUnitClass}
                     options={harvesterOptions}
                     onValueChange={(val) =>
@@ -816,7 +753,7 @@ export const SpacePiratesArenaResourcesEditor: React.FC<SpacePiratesArenaResourc
                       label="Rarity Tier"
                       className="w-28"
                     >
-                      <SharpSelect
+                      <TacticalSelect compact
                         value={draft.tier}
                         options={RESOURCE_TIER_OPTIONS}
                         onValueChange={(val) =>
@@ -938,7 +875,7 @@ export const SpacePiratesArenaResourcesEditor: React.FC<SpacePiratesArenaResourc
                       label="Required Harvester"
                       className="w-40"
                     >
-                      <SharpSelect
+                      <TacticalSelect compact
                         value={draft.harvesterUnitClass}
                         options={harvesterOptions}
                         onValueChange={(val) =>

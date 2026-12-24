@@ -30,7 +30,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
-import { CampaignSelect, CampaignSelectItem } from './CampaignSelect';
+import { TacticalSelect, type TacticalSelectOption } from '@/components/ui/tactical';
 import { MediaPickerModal } from './MediaPickerModal';
 
 export interface MissionAssemblerPanelProps {
@@ -235,7 +235,7 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
     }
   };
 
-  const campaignOptions = useMemo<CampaignSelectItem[]>(() => {
+  const campaignOptions = useMemo<TacticalSelectOption[]>(() => {
     return snapshot.campaigns.map((c) => ({
       value: String(c.id),
       label: c.title,
@@ -244,7 +244,7 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
     }));
   }, [snapshot.campaigns]);
 
-  const mapOptions = useMemo<CampaignSelectItem[]>(() => {
+  const mapOptions = useMemo<TacticalSelectOption[]>(() => {
     return [
       { value: DEFAULT_SENTINEL, label: 'Default Sector', dotColor: '#64748b' },
       ...maps.map((m) => ({
@@ -255,7 +255,7 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
     ];
   }, [maps]);
 
-  const rulesetOptions = useMemo<CampaignSelectItem[]>(() => {
+  const rulesetOptions = useMemo<TacticalSelectOption[]>(() => {
     return [
       { value: DEFAULT_SENTINEL, label: 'Active Ruleset', dotColor: '#64748b' },
       ...rulesets.map((rs) => ({
@@ -266,7 +266,7 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
     ];
   }, [rulesets]);
 
-  const commanderOptions = useMemo<CampaignSelectItem[]>(() => {
+  const commanderOptions = useMemo<TacticalSelectOption[]>(() => {
     return [
       { value: DEFAULT_SENTINEL, label: 'Default AI', dotColor: '#64748b' },
       ...commanders.map((c) => ({
@@ -278,7 +278,7 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
     ];
   }, [commanders]);
 
-  const cutsceneOptions = useMemo<CampaignSelectItem[]>(() => {
+  const cutsceneOptions = useMemo<TacticalSelectOption[]>(() => {
     return [
       { value: DEFAULT_SENTINEL, label: 'None', dotColor: '#64748b' },
       ...snapshot.cutscenes.map((cs) => ({
@@ -290,15 +290,15 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
   }, [snapshot.cutscenes]);
 
   const inputCls =
-    'h-8 rounded-none px-2.5 bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] focus-visible:border-[var(--spa-amber)] text-xs text-[var(--spa-text-primary)]';
+    'h-8 rounded-none px-2.5 bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] focus-visible:border-[var(--spa-amber)] text-xs text-[var(--spa-text-primary)]';
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
       {/* Left: Campaign & 5-Mission List */}
-      <div className="lg:col-span-4 bg-[var(--spa-bg-surface)] border border-[var(--spa-border-subtle)] rounded-none p-4 flex flex-col gap-3">
-        <div className="flex items-center justify-between gap-2 border-b border-[var(--spa-border-subtle)] pb-2.5">
+      <div className="lg:col-span-4 bg-[var(--spa-surface-bulkhead)] border border-[var(--spa-border-dim)] rounded-none p-4 flex flex-col gap-3">
+        <div className="flex items-center justify-between gap-2 border-b border-[var(--spa-border-dim)] pb-2.5">
           <div className="flex-1 min-w-0">
-            <CampaignSelect
+            <TacticalSelect accent="amber"
               value={selectedCampaign ? String(selectedCampaign.id) : ''}
               options={campaignOptions}
               onValueChange={(val) => {
@@ -330,7 +330,7 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
         </div>
 
         {selectedCampaign && (
-          <div className="flex items-center justify-between px-2.5 py-2 rounded-none bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] text-[10px] font-mono">
+          <div className="flex items-center justify-between px-2.5 py-2 rounded-none bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)] text-[10px] font-mono">
             <Label htmlFor={betaSwitchId} className="text-slate-300 font-mono text-[10px] cursor-pointer">
               Open Beta Active
             </Label>
@@ -375,7 +375,7 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
                   'p-3 rounded-none border text-left transition-colors duration-75 ease-linear cursor-pointer',
                   m.id === selectedMissionId
                     ? 'bg-[var(--spa-amber)]/14 border-[var(--spa-amber)]/75'
-                    : 'bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] hover:border-[var(--spa-border-strong)] hover:bg-[var(--spa-bg-elevated)]'
+                    : 'bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] hover:border-[var(--spa-border-bright)] hover:bg-[var(--spa-surface-smoked-hover)]'
                 )}
               >
                 <div className="flex items-center justify-between gap-2">
@@ -412,8 +412,8 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
 
         {draft ? (
           <>
-            <section className="bg-[var(--spa-bg-surface)] border border-[var(--spa-border-subtle)] rounded-none p-4 flex flex-col gap-3">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--spa-border-subtle)] pb-2">
+            <section className="bg-[var(--spa-surface-bulkhead)] border border-[var(--spa-border-dim)] rounded-none p-4 flex flex-col gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--spa-border-dim)] pb-2">
                 <h3 className="font-display text-sm font-bold uppercase tracking-wider text-cyan-300">
                   Mission Configuration
                 </h3>
@@ -500,7 +500,7 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
                   rows={2}
                   value={draft.briefingText}
                   onChange={(e) => setDraft({ ...draft, briefingText: e.target.value })}
-                  className="min-h-0 rounded-none p-2.5 bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] focus-visible:border-[var(--spa-amber)] text-xs text-[var(--spa-text-primary)]"
+                  className="min-h-0 rounded-none p-2.5 bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] focus-visible:border-[var(--spa-amber)] text-xs text-[var(--spa-text-primary)]"
                 />
               </div>
 
@@ -509,7 +509,7 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
                   <Label className="text-[10px] font-mono uppercase text-slate-400">
                     Arena Map
                   </Label>
-                  <CampaignSelect
+                  <TacticalSelect accent="amber"
                     value={draft.mapId ? String(draft.mapId) : DEFAULT_SENTINEL}
                     options={mapOptions}
                     onValueChange={(val) =>
@@ -524,7 +524,7 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
                   <Label className="text-[10px] font-mono uppercase text-slate-400">
                     Ruleset Profile
                   </Label>
-                  <CampaignSelect
+                  <TacticalSelect accent="amber"
                     value={draft.rulesetId ? String(draft.rulesetId) : DEFAULT_SENTINEL}
                     options={rulesetOptions}
                     onValueChange={(val) =>
@@ -542,7 +542,7 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
                   <Label className="text-[10px] font-mono uppercase text-slate-400">
                     Enemy AI Commander
                   </Label>
-                  <CampaignSelect
+                  <TacticalSelect accent="amber"
                     value={
                       draft.enemyCommanderId ? String(draft.enemyCommanderId) : DEFAULT_SENTINEL
                     }
@@ -562,7 +562,7 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
                   <Label className="text-[10px] font-mono uppercase text-slate-400">
                     Pre-Match Cutscene
                   </Label>
-                  <CampaignSelect
+                  <TacticalSelect accent="amber"
                     value={draft.preCutsceneId ? String(draft.preCutsceneId) : DEFAULT_SENTINEL}
                     options={cutsceneOptions}
                     onValueChange={(val) =>
@@ -580,7 +580,7 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
                   <Label className="text-[10px] font-mono uppercase text-slate-400">
                     Post-Victory Cutscene
                   </Label>
-                  <CampaignSelect
+                  <TacticalSelect accent="amber"
                     value={draft.postCutsceneId ? String(draft.postCutsceneId) : DEFAULT_SENTINEL}
                     options={cutsceneOptions}
                     onValueChange={(val) =>
@@ -621,7 +621,7 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
             </section>
 
             {/* Allowed Loadout Classes & Victory Reward Unlocks */}
-            <section className="bg-[var(--spa-bg-surface)] border border-[var(--spa-border-subtle)] rounded-none p-4 grid grid-cols-1 md:grid-cols-2 gap-4">
+            <section className="bg-[var(--spa-surface-bulkhead)] border border-[var(--spa-border-dim)] rounded-none p-4 grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="flex flex-col gap-2">
                 <h4 className="font-display text-xs font-bold uppercase tracking-wider text-emerald-300">
                   Allowed Loadout Unit Classes ({draft.allowedUnitClassIds.length})
@@ -640,7 +640,7 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
                           'h-6 px-2 font-mono text-[10px] cursor-pointer',
                           active
                             ? 'bg-emerald-500/20 border-emerald-400/65 text-emerald-100 font-bold hover:bg-emerald-500/30'
-                            : 'bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]'
+                            : 'bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]'
                         )}
                       >
                         {u.weightClass}W · {u.displayName || formatUnitClassName(u.unitClass)}
@@ -668,7 +668,7 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
                           'h-6 px-2 font-mono text-[10px] cursor-pointer',
                           active
                             ? 'bg-amber-500/22 border-amber-400/70 text-amber-100 font-bold hover:bg-amber-500/32'
-                            : 'bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]'
+                            : 'bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]'
                         )}
                       >
                         <Star className="size-2.5" />
@@ -681,7 +681,7 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
             </section>
 
             {/* Mission Overrides JSON */}
-            <section className="bg-[var(--spa-bg-surface)] border border-[var(--spa-border-subtle)] rounded-none p-4 flex flex-col gap-2">
+            <section className="bg-[var(--spa-surface-bulkhead)] border border-[var(--spa-border-dim)] rounded-none p-4 flex flex-col gap-2">
               <Label className="text-[10px] font-mono uppercase text-slate-400">
                 Mission Overrides JSON (aiDifficulty, startingResource, maxResourceMeter,
                 matchTimeLimitSec, enableCapitalVictory)
@@ -690,12 +690,12 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
                 rows={4}
                 value={overridesText}
                 onChange={(e) => setOverridesText(e.target.value)}
-                className="min-h-0 rounded-none p-2.5 bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] focus-visible:border-[var(--spa-cyan)] font-mono text-xs text-[var(--spa-cyan)]"
+                className="min-h-0 rounded-none p-2.5 bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] focus-visible:border-[var(--spa-cyan)] font-mono text-xs text-[var(--spa-cyan)]"
               />
             </section>
           </>
         ) : (
-          <div className="bg-[var(--spa-bg-surface)] border border-[var(--spa-border-subtle)] rounded-none p-10 text-center text-xs font-mono text-slate-400">
+          <div className="bg-[var(--spa-surface-bulkhead)] border border-[var(--spa-border-dim)] rounded-none p-10 text-center text-xs font-mono text-slate-400">
             Select a mission or create a new one.
           </div>
         )}

@@ -32,8 +32,9 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
+import { ChamferButton } from '@/components/ui/tactical';
 import { FloatingWindow } from '../../common/FloatingWindow';
-import { MapBuilderSelect } from '../MapBuilderSelect';
+import { TacticalSelect } from '@/components/ui/tactical';
 import { COMPONENT_KIND_META, createComponentByKind } from './componentMeta';
 
 export interface BlueprintCanvasProps {
@@ -996,35 +997,36 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
   const placementMeta = COMPONENT_KIND_META[placementKind] || COMPONENT_KIND_META.solid_rock;
 
   return (
-    <div className="relative flex flex-col flex-1 min-h-0 w-full bg-[var(--spa-bg-void)] select-none overflow-hidden font-mono">
+    <div className="relative flex flex-col flex-1 min-h-0 w-full bg-[var(--spa-bg-obsidian)] select-none overflow-hidden font-mono">
       {/* Unified Canvas-First Top Toolbar */}
-      <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 bg-[var(--spa-bg-surface)] border-b border-[var(--spa-border-subtle)] text-xs text-[var(--spa-text-secondary)] z-20">
+      <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 bg-[var(--spa-surface-bulkhead)] border-b border-[var(--spa-border-dim)] text-xs text-[var(--spa-text-secondary)] z-20">
         {/* Left: Primary Blueprint Actions & Active Object Identity */}
         <div className="flex flex-wrap items-center gap-2 min-w-0">
-          <Button
+          <ChamferButton
             type="button"
-            size="sm"
+            size="xs"
+            variant="primary"
             onClick={onOpenNewModal}
-            className="h-7 rounded-none px-3 bg-[var(--spa-amber)] hover:bg-[var(--spa-amber-hi)] text-slate-950 font-display text-xs font-bold uppercase tracking-[0.1em] transition-colors duration-75 ease-linear cursor-pointer shrink-0"
+            className="shrink-0"
           >
             <Plus className="size-3.5" />
             <span>New Celestial Blueprint</span>
-          </Button>
+          </ChamferButton>
 
-          <Button
+          <ChamferButton
             type="button"
-            size="sm"
-            variant="outline"
+            size="xs"
+            variant="telemetry"
             onClick={onOpenLibraryModal}
-            className="h-7 rounded-none px-2.5 bg-[var(--spa-bg-well)] hover:bg-[var(--spa-bg-elevated)] border-[var(--spa-border-subtle)] text-[var(--spa-text-primary)] font-mono text-[11px] font-semibold transition-colors duration-75 ease-linear cursor-pointer shrink-0"
+            className="shrink-0"
           >
             <Layers className="size-3.5" />
             <span>Load ({allBlueprints.length})</span>
-          </Button>
+          </ChamferButton>
 
           {blueprint && meta && (
             <>
-              <div className="h-4 w-px bg-[var(--spa-border-subtle)] mx-0.5 hidden sm:block" />
+              <div className="h-4 w-px bg-[var(--spa-border-dim)] mx-0.5 hidden sm:block" />
 
               <div className="flex items-center gap-2 min-w-0">
                 <span
@@ -1036,7 +1038,7 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
                 </span>
                 <Badge
                   variant="outline"
-                  className="h-4 rounded-none px-1.5 py-0 text-[9px] font-mono font-bold uppercase bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] shrink-0"
+                  className="h-4 rounded-none px-1.5 py-0 text-[9px] font-mono font-bold uppercase bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] shrink-0"
                   style={{ color: meta.color }}
                 >
                   {meta.short}
@@ -1047,22 +1049,17 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
                 </span>
               </div>
 
-              <Button
+              <ChamferButton
                 type="button"
-                size="sm"
-                variant={dirty ? 'default' : 'outline'}
+                size="xs"
+                variant={dirty ? 'primary' : 'telemetry'}
                 disabled={saving || !blueprint.name.trim() || blueprint.components.length === 0}
                 onClick={onSave}
-                className={cn(
-                  'h-7 rounded-none px-2.5 font-display text-xs font-bold uppercase tracking-[0.1em] transition-colors duration-75 ease-linear cursor-pointer shrink-0',
-                  dirty
-                    ? 'bg-[var(--spa-cyan)] hover:bg-[var(--spa-cyan-hi)] text-slate-950'
-                    : 'bg-[var(--spa-bg-well)] hover:bg-[var(--spa-bg-elevated)] border-[var(--spa-border-subtle)] text-[var(--spa-text-primary)]'
-                )}
+                className="shrink-0"
               >
                 <Save className="size-3" />
                 <span>{saving ? 'Saving...' : dirty ? 'Save*' : 'Save'}</span>
-              </Button>
+              </ChamferButton>
             </>
           )}
         </div>
@@ -1070,20 +1067,19 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
         {/* Right: Building Controls, Floating Modal Toggles & Viewport Tools */}
         {blueprint && (
           <div className="flex flex-wrap items-center gap-1.5">
-            <Button
+            <ChamferButton
               type="button"
-              size="sm"
-              variant="outline"
+              size="xs"
+              variant="telemetry"
               disabled={previewMotion}
               onClick={onAddComponent}
-              className="h-7 rounded-none px-2.5 bg-[var(--spa-cyan)]/14 hover:bg-[var(--spa-cyan)]/26 border-[var(--spa-cyan)]/45 text-[var(--spa-cyan)] font-mono font-semibold text-[11px] transition-colors duration-75 ease-linear cursor-pointer"
               title={`Add ${placementMeta.label} to this map object (unlimited)`}
             >
               <Plus className="size-3" />
               <span>Add Component</span>
-            </Button>
+            </ChamferButton>
 
-            <div className="h-4 w-px bg-[var(--spa-border-subtle)] mx-0.5" />
+            <div className="h-4 w-px bg-[var(--spa-border-dim)] mx-0.5" />
 
             {/* Floating Modal Toggles */}
             <Button
@@ -1095,7 +1091,7 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
                 'h-7 rounded-none px-2.5 font-mono text-[11px] font-semibold transition-colors duration-75 ease-linear cursor-pointer',
                 propertiesOpen
                   ? 'bg-[var(--spa-cyan)]/18 border-[var(--spa-cyan)]/65 text-[var(--spa-cyan)] hover:bg-[var(--spa-cyan)]/28'
-                  : 'bg-[var(--spa-bg-well)] hover:bg-[var(--spa-bg-elevated)] border-[var(--spa-border-subtle)] text-[var(--spa-text-secondary)]'
+                  : 'bg-[var(--spa-surface-well)] hover:bg-[var(--spa-surface-smoked-hover)] border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)]'
               )}
               title="Toggle Map Object Properties window"
             >
@@ -1112,7 +1108,7 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
                 'h-7 rounded-none px-2.5 font-mono text-[11px] font-semibold transition-colors duration-75 ease-linear cursor-pointer',
                 componentsModalOpen
                   ? 'bg-[var(--spa-amber)]/18 border-[var(--spa-amber)]/65 text-[var(--spa-amber)] hover:bg-[var(--spa-amber)]/28'
-                  : 'bg-[var(--spa-bg-well)] hover:bg-[var(--spa-bg-elevated)] border-[var(--spa-border-subtle)] text-[var(--spa-text-secondary)]'
+                  : 'bg-[var(--spa-surface-well)] hover:bg-[var(--spa-surface-smoked-hover)] border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)]'
               )}
               title="Toggle Components window"
             >
@@ -1129,14 +1125,14 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
                   'h-7 rounded-none px-2.5 font-mono text-[11px] font-semibold transition-colors duration-75 ease-linear cursor-pointer',
                   moonsModalOpen
                     ? 'bg-[var(--spa-amber)]/18 border-[var(--spa-amber)]/65 text-[var(--spa-amber)] hover:bg-[var(--spa-amber)]/28'
-                    : 'bg-[var(--spa-bg-well)] hover:bg-[var(--spa-bg-elevated)] border-[var(--spa-border-subtle)] text-[var(--spa-text-secondary)]'
+                    : 'bg-[var(--spa-surface-well)] hover:bg-[var(--spa-surface-smoked-hover)] border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)]'
                 )}
               >
                 Moons ({blueprint.orbitingChildren.length})
               </Button>
             )}
 
-            <div className="h-4 w-px bg-[var(--spa-border-subtle)] mx-0.5 hidden md:block" />
+            <div className="h-4 w-px bg-[var(--spa-border-dim)] mx-0.5 hidden md:block" />
 
             {/* Zoom Controls */}
             <div className="inline-flex items-center">
@@ -1151,7 +1147,7 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
                         setZoom((z) => Math.max(MIN_ZOOM, Number((z - 0.15).toFixed(2))))
                       }
                       aria-label="Zoom out"
-                      className="h-7 w-7 rounded-none bg-[var(--spa-bg-well)] hover:bg-[var(--spa-bg-elevated)] border-[var(--spa-border-subtle)] text-[var(--spa-text-primary)] transition-colors duration-75 ease-linear cursor-pointer"
+                      className="h-7 w-7 rounded-none bg-[var(--spa-surface-well)] hover:bg-[var(--spa-surface-smoked-hover)] border-[var(--spa-border-dim)] text-[var(--spa-text-primary)] transition-colors duration-75 ease-linear cursor-pointer"
                     />
                   }
                 >
@@ -1173,7 +1169,7 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
                         setZoom(1.0);
                         setPan({ x: 0, y: 0 });
                       }}
-                      className="h-7 rounded-none px-2 -mx-px bg-[var(--spa-bg-well)] hover:bg-[var(--spa-bg-elevated)] border-[var(--spa-border-subtle)] text-[var(--spa-text-primary)] font-mono text-[11px] tabular-nums transition-colors duration-75 ease-linear cursor-pointer"
+                      className="h-7 rounded-none px-2 -mx-px bg-[var(--spa-surface-well)] hover:bg-[var(--spa-surface-smoked-hover)] border-[var(--spa-border-dim)] text-[var(--spa-text-primary)] font-mono text-[11px] tabular-nums transition-colors duration-75 ease-linear cursor-pointer"
                     />
                   }
                 >
@@ -1195,7 +1191,7 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
                         setZoom((z) => Math.min(MAX_ZOOM, Number((z + 0.15).toFixed(2))))
                       }
                       aria-label="Zoom in"
-                      className="h-7 w-7 rounded-none bg-[var(--spa-bg-well)] hover:bg-[var(--spa-bg-elevated)] border-[var(--spa-border-subtle)] text-[var(--spa-text-primary)] transition-colors duration-75 ease-linear cursor-pointer"
+                      className="h-7 w-7 rounded-none bg-[var(--spa-surface-well)] hover:bg-[var(--spa-surface-smoked-hover)] border-[var(--spa-border-dim)] text-[var(--spa-text-primary)] transition-colors duration-75 ease-linear cursor-pointer"
                     />
                   }
                 >
@@ -1217,7 +1213,7 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
                 'h-7 rounded-none px-2 font-mono text-[11px] transition-colors duration-75 ease-linear cursor-pointer',
                 showShipGhost
                   ? 'bg-[var(--spa-cyan)]/18 border-[var(--spa-cyan)]/60 text-[var(--spa-cyan)] hover:bg-[var(--spa-cyan)]/28'
-                  : 'bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)]'
+                  : 'bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)]'
               )}
             >
               Scale Ghost
@@ -1232,7 +1228,7 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
                 'h-7 rounded-none px-2 font-mono text-[11px] transition-colors duration-75 ease-linear cursor-pointer',
                 showCorridorOverlay
                   ? 'bg-[var(--spa-emerald)]/18 border-[var(--spa-emerald)]/60 text-[var(--spa-emerald)] hover:bg-[var(--spa-emerald)]/28'
-                  : 'bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)]'
+                  : 'bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)]'
               )}
             >
               1W/2W Gaps
@@ -1249,8 +1245,8 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
               className={cn(
                 'h-7 rounded-none px-2.5 font-mono font-bold text-[11px] transition-colors duration-75 ease-linear cursor-pointer',
                 testShotMode
-                  ? 'bg-[var(--spa-crimson)]/18 border-[var(--spa-crimson)] text-[var(--spa-crimson)] hover:bg-[var(--spa-crimson)]/28'
-                  : 'bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] text-[var(--spa-text-primary)] hover:bg-[var(--spa-bg-elevated)]'
+                  ? 'bg-[var(--spa-danger)]/18 border-[var(--spa-danger)] text-[var(--spa-danger)] hover:bg-[var(--spa-danger)]/28'
+                  : 'bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] text-[var(--spa-text-primary)] hover:bg-[var(--spa-surface-smoked-hover)]'
               )}
             >
               <Crosshair className="size-3" />
@@ -1269,7 +1265,7 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
                 'h-7 rounded-none px-2.5 font-mono font-bold text-[11px] transition-colors duration-75 ease-linear cursor-pointer',
                 previewMotion
                   ? 'bg-[var(--spa-emerald)]/18 border-[var(--spa-emerald)] text-[var(--spa-emerald)] hover:bg-[var(--spa-emerald)]/28'
-                  : 'bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] text-[var(--spa-text-primary)] hover:bg-[var(--spa-bg-elevated)]'
+                  : 'bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] text-[var(--spa-text-primary)] hover:bg-[var(--spa-surface-smoked-hover)]'
               )}
             >
               {previewMotion ? <Square className="size-3" /> : <Play className="size-3" />}
@@ -1338,7 +1334,7 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
                     },
                   ]);
                 }}
-                className="w-full h-7 rounded-none bg-[var(--spa-amber)] hover:bg-[var(--spa-amber-hi)] text-slate-950 font-display font-bold text-xs uppercase tracking-[0.1em] transition-colors duration-75 ease-linear cursor-pointer"
+                className="w-full h-7 rounded-none bg-[var(--spa-amber)] hover:bg-[var(--spa-amber-hot)] text-slate-950 font-display font-bold text-xs uppercase tracking-[0.1em] transition-colors duration-75 ease-linear cursor-pointer"
               >
                 <Plus className="size-3.5" />
                 <span>Attach Moon</span>
@@ -1356,11 +1352,11 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
                 blueprint.orbitingChildren.map((ch, idx) => (
                   <div
                     key={idx}
-                    className="p-2.5 rounded-none bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] flex flex-col gap-2"
+                    className="p-2.5 rounded-none bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)] flex flex-col gap-2"
                   >
                     <div className="flex items-center justify-between gap-1.5">
                       <div className="flex-1 min-w-0">
-                        <MapBuilderSelect
+                        <TacticalSelect
                           value={String(ch.child_blueprint_id)}
                           options={moonBlueprints.map((m) => ({
                             value: String(m.blueprintId),
@@ -1388,7 +1384,7 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
                           )
                         }
                         aria-label="Detach orbiting moon"
-                        className="h-7 w-7 rounded-none bg-[var(--spa-crimson)]/15 hover:bg-[var(--spa-crimson)]/28 border-[var(--spa-crimson)]/35 text-[var(--spa-crimson)] transition-colors duration-75 ease-linear cursor-pointer shrink-0"
+                        className="h-7 w-7 rounded-none bg-[var(--spa-danger)]/15 hover:bg-[var(--spa-danger)]/28 border-[var(--spa-danger)]/35 text-[var(--spa-danger)] transition-colors duration-75 ease-linear cursor-pointer shrink-0"
                       >
                         <X className="size-3" />
                       </Button>
@@ -1406,7 +1402,7 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
                             );
                             onChangeOrbitingChildren(next);
                           }}
-                          className="h-6 rounded-none px-1.5 bg-[var(--spa-bg-surface)] border-[var(--spa-border-subtle)] text-[11px] font-mono text-[var(--spa-text-primary)] tabular-nums"
+                          className="h-6 rounded-none px-1.5 bg-[var(--spa-surface-bulkhead)] border-[var(--spa-border-dim)] text-[11px] font-mono text-[var(--spa-text-primary)] tabular-nums"
                         />
                       </div>
                       <div className="flex flex-col gap-0.5">
@@ -1421,7 +1417,7 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
                             );
                             onChangeOrbitingChildren(next);
                           }}
-                          className="h-6 rounded-none px-1.5 bg-[var(--spa-bg-surface)] border-[var(--spa-border-subtle)] text-[11px] font-mono text-[var(--spa-text-primary)] tabular-nums"
+                          className="h-6 rounded-none px-1.5 bg-[var(--spa-surface-bulkhead)] border-[var(--spa-border-dim)] text-[11px] font-mono text-[var(--spa-text-primary)] tabular-nums"
                         />
                       </div>
                       <div className="flex flex-col gap-0.5">
@@ -1436,7 +1432,7 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
                             );
                             onChangeOrbitingChildren(next);
                           }}
-                          className="h-6 rounded-none px-1.5 bg-[var(--spa-bg-surface)] border-[var(--spa-border-subtle)] text-[11px] font-mono text-[var(--spa-text-primary)] tabular-nums"
+                          className="h-6 rounded-none px-1.5 bg-[var(--spa-surface-bulkhead)] border-[var(--spa-border-dim)] text-[11px] font-mono text-[var(--spa-text-primary)] tabular-nums"
                         />
                       </div>
                     </div>
@@ -1452,7 +1448,7 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
 
         {/* Hint bar */}
         {blueprint && (
-          <div className="pointer-events-none absolute bottom-3 left-3 px-2.5 py-1.5 rounded-none bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] text-[11px] text-[var(--spa-text-secondary)] z-10">
+          <div className="pointer-events-none absolute bottom-3 left-3 px-2.5 py-1.5 rounded-none bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)] text-[11px] text-[var(--spa-text-secondary)] z-10">
             {testShotMode
               ? 'Test Shot Mode: Click & drag from outside the object to trace cover blocking or Rift refraction'
               : previewMotion

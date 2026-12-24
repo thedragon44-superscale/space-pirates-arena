@@ -106,9 +106,9 @@ export const BlueprintLibraryModal: React.FC<BlueprintLibraryModalProps> = ({
         if (!nextOpen) onClose();
       }}
     >
-      <DialogContent className="sm:max-w-4xl h-[78vh] flex flex-col border-[var(--spa-cyan)]/45 bg-[var(--spa-bg-surface)] p-0 gap-0 overflow-hidden select-none">
+      <DialogContent className="sm:max-w-4xl h-[78vh] flex flex-col border-[var(--spa-cyan)]/45 bg-[var(--spa-surface-bulkhead)] p-0 gap-0 overflow-hidden select-none">
         {/* Header */}
-        <DialogHeader className="shrink-0 px-5 py-3.5 bg-[var(--spa-bg-well)] border-b border-[var(--spa-border-subtle)] pr-12">
+        <DialogHeader className="shrink-0 px-5 py-3.5 bg-[var(--spa-surface-well)] border-b border-[var(--spa-border-dim)] pr-12">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
               <div className="size-9 rounded-none bg-[var(--spa-cyan)]/15 border border-[var(--spa-cyan)]/45 text-[var(--spa-cyan)] flex items-center justify-center shrink-0">
@@ -133,7 +133,7 @@ export const BlueprintLibraryModal: React.FC<BlueprintLibraryModalProps> = ({
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder="Search blueprints..."
                   aria-label="Search saved blueprints"
-                  className="h-8 rounded-none pl-8 pr-7 bg-[var(--spa-bg-surface)] border-[var(--spa-border-subtle)] focus-visible:border-[var(--spa-cyan)] font-mono text-xs text-[var(--spa-text-primary)]"
+                  className="h-8 rounded-none pl-8 pr-7 bg-[var(--spa-surface-bulkhead)] border-[var(--spa-border-dim)] focus-visible:border-[var(--spa-cyan)] font-mono text-xs text-[var(--spa-text-primary)]"
                 />
                 {query && (
                   <button
@@ -151,7 +151,7 @@ export const BlueprintLibraryModal: React.FC<BlueprintLibraryModalProps> = ({
                 type="button"
                 size="sm"
                 onClick={onOpenNewPicker}
-                className="h-8 rounded-none px-3 bg-[var(--spa-amber)] hover:bg-[var(--spa-amber-hi)] text-slate-950 font-display text-xs font-bold uppercase tracking-[0.1em] transition-colors duration-75 ease-linear cursor-pointer shrink-0"
+                className="h-8 rounded-none px-3 bg-[var(--spa-amber)] hover:bg-[var(--spa-amber-hot)] text-slate-950 font-display text-xs font-bold uppercase tracking-[0.1em] transition-colors duration-75 ease-linear cursor-pointer shrink-0"
               >
                 <Plus className="size-3.5" />
                 <span>New Blueprint</span>
@@ -161,7 +161,7 @@ export const BlueprintLibraryModal: React.FC<BlueprintLibraryModalProps> = ({
         </DialogHeader>
 
         {/* Visibility Scope & Archetype Filter Bar */}
-        <div className="shrink-0 px-5 py-2.5 border-b border-[var(--spa-border-subtle)] bg-[var(--spa-bg-void)]/70 flex flex-col gap-1.5">
+        <div className="shrink-0 px-5 py-2.5 border-b border-[var(--spa-border-dim)] bg-[var(--spa-bg-obsidian)]/70 flex flex-col gap-1.5">
           <ToggleGroup
             multiple={false}
             value={[scope]}
@@ -172,19 +172,19 @@ export const BlueprintLibraryModal: React.FC<BlueprintLibraryModalProps> = ({
           >
             <ToggleGroupItem
               value="all"
-              className="h-6 rounded-none px-2.5 text-[10px] font-mono font-bold uppercase bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)] data-[pressed]:bg-[var(--spa-cyan)] data-[pressed]:border-[var(--spa-cyan)] data-[pressed]:text-slate-950 transition-colors duration-75 ease-linear cursor-pointer"
+              className="h-6 rounded-none px-2.5 text-[10px] font-mono font-bold uppercase bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)] data-[pressed]:bg-[var(--spa-cyan)] data-[pressed]:border-[var(--spa-cyan)] data-[pressed]:text-slate-950 transition-colors duration-75 ease-linear cursor-pointer"
             >
               All ({editableBlueprints.length})
             </ToggleGroupItem>
             <ToggleGroupItem
               value="roster"
-              className="h-6 rounded-none px-2.5 text-[10px] font-mono font-bold uppercase bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)] data-[pressed]:bg-[var(--spa-cyan)] data-[pressed]:border-[var(--spa-cyan)] data-[pressed]:text-slate-950 transition-colors duration-75 ease-linear cursor-pointer"
+              className="h-6 rounded-none px-2.5 text-[10px] font-mono font-bold uppercase bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)] data-[pressed]:bg-[var(--spa-cyan)] data-[pressed]:border-[var(--spa-cyan)] data-[pressed]:text-slate-950 transition-colors duration-75 ease-linear cursor-pointer"
             >
               Roster ({rosterCount})
             </ToggleGroupItem>
             <ToggleGroupItem
               value="private"
-              className="h-6 rounded-none px-2.5 text-[10px] font-mono font-bold uppercase bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)] data-[pressed]:bg-[var(--spa-amber)] data-[pressed]:border-[var(--spa-amber)] data-[pressed]:text-slate-950 transition-colors duration-75 ease-linear cursor-pointer"
+              className="h-6 rounded-none px-2.5 text-[10px] font-mono font-bold uppercase bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)] data-[pressed]:bg-[var(--spa-amber)] data-[pressed]:border-[var(--spa-amber)] data-[pressed]:text-slate-950 transition-colors duration-75 ease-linear cursor-pointer"
             >
               {isAdmin ? `Private (${privateCount})` : `My Objects (${privateCount})`}
             </ToggleGroupItem>
@@ -200,7 +200,7 @@ export const BlueprintLibraryModal: React.FC<BlueprintLibraryModalProps> = ({
           >
             <ToggleGroupItem
               value="all"
-              className="h-6 rounded-none px-2.5 text-[10px] font-mono font-bold uppercase bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)] data-[pressed]:bg-[var(--spa-cyan)] data-[pressed]:border-[var(--spa-cyan)] data-[pressed]:text-slate-950 transition-colors duration-75 ease-linear cursor-pointer"
+              className="h-6 rounded-none px-2.5 text-[10px] font-mono font-bold uppercase bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)] data-[pressed]:bg-[var(--spa-cyan)] data-[pressed]:border-[var(--spa-cyan)] data-[pressed]:text-slate-950 transition-colors duration-75 ease-linear cursor-pointer"
             >
               All ({editableBlueprints.length})
             </ToggleGroupItem>
@@ -211,7 +211,7 @@ export const BlueprintLibraryModal: React.FC<BlueprintLibraryModalProps> = ({
                 <ToggleGroupItem
                   key={t}
                   value={t}
-                  className="h-6 rounded-none px-2.5 text-[10px] font-mono font-bold bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)] data-[pressed]:bg-[var(--spa-cyan)] data-[pressed]:border-[var(--spa-cyan)] data-[pressed]:text-slate-950 transition-colors duration-75 ease-linear cursor-pointer"
+                  className="h-6 rounded-none px-2.5 text-[10px] font-mono font-bold bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)] data-[pressed]:bg-[var(--spa-cyan)] data-[pressed]:border-[var(--spa-cyan)] data-[pressed]:text-slate-950 transition-colors duration-75 ease-linear cursor-pointer"
                 >
                   {meta.short}
                   {count > 0 ? ` (${count})` : ''}
@@ -260,7 +260,7 @@ export const BlueprintLibraryModal: React.FC<BlueprintLibraryModalProps> = ({
                         'p-3.5 rounded-none border cursor-pointer transition-colors duration-75 ease-linear flex flex-col justify-between gap-2.5',
                         isSelected
                           ? 'bg-[var(--spa-cyan)]/14 border-[var(--spa-cyan)]/75 shadow-[0_0_18px_rgba(34,211,238,0.16)]'
-                          : 'bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] hover:border-[var(--spa-border-strong)] hover:bg-[var(--spa-bg-elevated)]'
+                          : 'bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] hover:border-[var(--spa-border-bright)] hover:bg-[var(--spa-surface-smoked-hover)]'
                       )}
                       style={{ borderLeftColor: meta.color, borderLeftWidth: 3 }}
                     >
@@ -271,7 +271,7 @@ export const BlueprintLibraryModal: React.FC<BlueprintLibraryModalProps> = ({
                           </div>
                           <Badge
                             variant="outline"
-                            className="h-4 rounded-none px-1.5 py-0 text-[9px] font-mono bg-[var(--spa-bg-surface)] border-[var(--spa-border-subtle)] text-[var(--spa-text-muted)] shrink-0 tabular-nums"
+                            className="h-4 rounded-none px-1.5 py-0 text-[9px] font-mono bg-[var(--spa-surface-bulkhead)] border-[var(--spa-border-dim)] text-[var(--spa-text-muted)] shrink-0 tabular-nums"
                           >
                             #{bp.blueprintId}
                           </Badge>
@@ -316,7 +316,7 @@ export const BlueprintLibraryModal: React.FC<BlueprintLibraryModalProps> = ({
                       </div>
 
                       <div
-                        className="flex items-center gap-1.5 pt-2 border-t border-[var(--spa-border-subtle)]"
+                        className="flex items-center gap-1.5 pt-2 border-t border-[var(--spa-border-dim)]"
                         onClick={(e) => e.stopPropagation()}
                       >
                         <Button
@@ -333,7 +333,7 @@ export const BlueprintLibraryModal: React.FC<BlueprintLibraryModalProps> = ({
                           size="xs"
                           variant="outline"
                           onClick={() => onDuplicate(bp)}
-                          className="flex-1 rounded-none bg-[var(--spa-bg-surface)] hover:bg-[var(--spa-bg-elevated)] border-[var(--spa-border-subtle)] text-[10px] font-mono text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)] font-semibold transition-colors duration-75 ease-linear cursor-pointer"
+                          className="flex-1 rounded-none bg-[var(--spa-surface-bulkhead)] hover:bg-[var(--spa-surface-smoked-hover)] border-[var(--spa-border-dim)] text-[10px] font-mono text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)] font-semibold transition-colors duration-75 ease-linear cursor-pointer"
                         >
                           <Copy className="size-2.5" />
                           <span>Copy</span>
@@ -351,7 +351,7 @@ export const BlueprintLibraryModal: React.FC<BlueprintLibraryModalProps> = ({
                                   className={cn(
                                     'rounded-none transition-colors duration-75 ease-linear cursor-pointer',
                                     isUniv
-                                      ? 'bg-[var(--spa-bg-surface)] hover:bg-[var(--spa-bg-elevated)] border-[var(--spa-border-subtle)] text-[var(--spa-text-secondary)]'
+                                      ? 'bg-[var(--spa-surface-bulkhead)] hover:bg-[var(--spa-surface-smoked-hover)] border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)]'
                                       : 'bg-[var(--spa-cyan)]/15 hover:bg-[var(--spa-cyan)]/28 border-[var(--spa-cyan)]/45 text-[var(--spa-cyan)]'
                                   )}
                                 />
@@ -374,7 +374,7 @@ export const BlueprintLibraryModal: React.FC<BlueprintLibraryModalProps> = ({
                                   variant="outline"
                                   onClick={() => onDelete(bp)}
                                   aria-label={`Delete ${bp.name}`}
-                                  className="rounded-none bg-[var(--spa-crimson)]/12 hover:bg-[var(--spa-crimson)]/28 border-[var(--spa-crimson)]/35 text-[var(--spa-crimson)] transition-colors duration-75 ease-linear cursor-pointer"
+                                  className="rounded-none bg-[var(--spa-danger)]/12 hover:bg-[var(--spa-danger)]/28 border-[var(--spa-danger)]/35 text-[var(--spa-danger)] transition-colors duration-75 ease-linear cursor-pointer"
                                 />
                               }
                             >

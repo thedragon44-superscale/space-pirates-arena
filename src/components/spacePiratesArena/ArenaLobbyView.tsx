@@ -51,9 +51,12 @@ import {
 import { ScrollArea } from '@/components/ui/scroll-area';
 import {
   ChamferButton,
+  CockpitCanopyOverlay,
+  SecondaryWorkbenchBar,
   TacticalFrame,
   TelemetryWell,
 } from '@/components/ui/tactical';
+import { MenuSpaceBackdrop } from '../common/MenuSpaceBackdrop';
 import {
   Tooltip,
   TooltipContent,
@@ -84,6 +87,8 @@ export interface ArenaLobbyViewProps {
   mySeat: SPASeatSnapshot | null;
   isHost: boolean;
   roomOpen?: boolean;
+  initialOpenRoomBrowser?: boolean;
+  onConsumedInitialRoomBrowser?: () => void;
   onSetRoomOpen?: (open: boolean) => void;
   onCloseRoom?: () => Promise<void> | void;
   onLeaveRoom?: () => Promise<void> | void;
@@ -130,6 +135,8 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
   mySeat,
   isHost,
   roomOpen = true,
+  initialOpenRoomBrowser = false,
+  onConsumedInitialRoomBrowser,
   onSetRoomOpen,
   onCloseRoom,
   onLeaveRoom,
@@ -148,7 +155,13 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
   onStartReadyTimer,
   onStartMatch,
 }) => {
-  const [roomBrowserOpen, setRoomBrowserOpen] = useState<boolean>(false);
+  const [roomBrowserOpen, setRoomBrowserOpen] = useState<boolean>(initialOpenRoomBrowser);
+  useEffect(() => {
+    if (initialOpenRoomBrowser) {
+      setRoomBrowserOpen(true);
+      onConsumedInitialRoomBrowser?.();
+    }
+  }, [initialOpenRoomBrowser, onConsumedInitialRoomBrowser]);
   const [modePickerOpen, setModePickerOpen] = useState<boolean>(false);
   const [openRooms, setOpenRooms] = useState<SPARoomSummary[]>([]);
   const [loadingRooms, setLoadingRooms] = useState<boolean>(false);
@@ -373,274 +386,283 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
 
   return (
     <TooltipProvider delay={150}>
-      <div className="h-full w-full bg-transparent text-[var(--spa-text-primary)] flex flex-col overflow-hidden select-none">
-        {/* Slim Bulkhead Room Utility Sub-Bar */}
-        <div className="shrink-0 h-10 px-4 sm:px-5 spa-surface-bulkhead border-x-0 border-t-0 border-b border-[var(--spa-border-dim)] flex items-center justify-between gap-3">
-          {/* Left: Room Code, Match Mode Tag & Connection Pip */}
-          <div className="flex items-center gap-2.5 min-w-0">
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <span
-                    className={`size-2 shrink-0 ${statusDotClass}`}
-                    aria-label={`Connection status: ${status}`}
-                  />
+      <div className="relative h-full w-full bg-transparent text-[var(--spa-text-primary)] flex flex-col overflow-hidden select-none">
+        {/* Live Space Windshield & Cockpit Canopy Frame */}
+        <MenuSpaceBackdrop accentTint={readyCountdownSec > 0 ? 'amber' : 'cyan'} />
+        <CockpitCanopyOverlay
+          accent={readyCountdownSec > 0 ? 'amber' : 'cyan'}
+          showBottomCowling={false}
+        />
+
+        {/* Standardized h-10 Room Utility Sub-Bar */}
+        <SecondaryWorkbenchBar
+          accent={readyCountdownSec > 0 ? 'amber' : 'cyan'}
+          left={
+            <>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <span
+                      className={`size-2 shrink-0 ${statusDotClass}`}
+                      aria-label={`Connection status: ${status}`}
+                    />
+                  }
+                />
+                <TooltipContent side="bottom" className="font-mono text-[10px] uppercase">
+                  Arena Link: {status}
+                </TooltipContent>
+              </Tooltip>
+
+              <span className="font-display text-xs sm:text-sm font-bold uppercase tracking-[0.12em] text-[var(--spa-text-primary)] truncate">
+                {roomId || 'Connecting...'}
+              </span>
+
+              <span
+                className={
+                  matchMode === 'pvp'
+                    ? 'h-5 px-2 inline-flex items-center spa-chamfer-sm bg-[var(--spa-emerald-dim)] border border-[var(--spa-border-emerald)] text-[var(--spa-emerald)] text-[9px] font-mono font-bold uppercase tracking-wider shrink-0'
+                    : 'h-5 px-2 inline-flex items-center spa-chamfer-sm bg-[var(--spa-cyan-dim)] border border-[var(--spa-border-cyan)] text-[var(--spa-cyan)] text-[9px] font-mono font-bold uppercase tracking-wider shrink-0'
                 }
-              />
-              <TooltipContent side="bottom" className="font-mono text-[10px] uppercase">
-                Arena Link: {status}
-              </TooltipContent>
-            </Tooltip>
-
-            <span className="font-display text-xs sm:text-sm font-bold uppercase tracking-[0.12em] text-[var(--spa-text-primary)] truncate">
-              {roomId || 'Connecting...'}
-            </span>
-
-            <span
-              className={
-                matchMode === 'pvp'
-                  ? 'h-5 px-2 inline-flex items-center spa-chamfer-sm bg-[var(--spa-emerald-dim)] border border-[var(--spa-border-emerald)] text-[var(--spa-emerald)] text-[9px] font-mono font-bold uppercase tracking-wider shrink-0'
-                  : 'h-5 px-2 inline-flex items-center spa-chamfer-sm bg-[var(--spa-cyan-dim)] border border-[var(--spa-border-cyan)] text-[var(--spa-cyan)] text-[9px] font-mono font-bold uppercase tracking-wider shrink-0'
-              }
-            >
-              {matchMode.toUpperCase()}
-            </span>
-
-            {matchMode === 'pvp' && isHost && (
-              <span className="h-5 px-2 inline-flex items-center spa-chamfer-sm bg-[var(--spa-amber-dim)] border border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)] text-[9px] font-mono font-bold uppercase tracking-wider shrink-0">
-                HOST
-              </span>
-            )}
-
-            {matchMode === 'pvp' && !roomOpen && (
-              <span className="h-5 px-2 inline-flex items-center gap-1 spa-chamfer-sm bg-[var(--spa-danger-dim)] border border-[var(--spa-border-danger)] text-[#ff9bb0] text-[9px] font-mono font-bold uppercase tracking-wider shrink-0">
-                <Lock className="size-2.5" />
-                <span>LOCKED</span>
-              </span>
-            )}
-          </div>
-
-          {/* Right: PvP Host Controls, Rooms Browser, Field Manual & Comms / Audio Icon Toggles */}
-          <div className="flex items-center gap-1.5 shrink-0">
-            {matchMode === 'pvp' && isHost && onSetRoomOpen && (
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <ChamferButton
-                      type="button"
-                      variant="telemetry"
-                      size="xs"
-                      disabled={status !== 'connected'}
-                      onClick={() => onSetRoomOpen(!roomOpen)}
-                      className={
-                        roomOpen
-                          ? 'h-7'
-                          : 'h-7 border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)]'
-                      }
-                    />
-                  }
-                >
-                  {roomOpen ? (
-                    <Unlock className="size-3.5 text-[var(--spa-emerald)]" />
-                  ) : (
-                    <Lock className="size-3.5 text-[var(--spa-amber-hot)]" />
-                  )}
-                  <span className="hidden sm:inline">{roomOpen ? 'Open' : 'Locked'}</span>
-                </TooltipTrigger>
-                <TooltipContent side="bottom" className="font-mono text-[10px]">
-                  {roomOpen
-                    ? 'Room Open — Click to lock and stop new players joining'
-                    : 'Room Locked — Click to reopen for new players'}
-                </TooltipContent>
-              </Tooltip>
-            )}
-
-            {matchMode === 'pvp' && isHost && onCloseRoom && (
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <ChamferButton
-                      type="button"
-                      variant="danger"
-                      size="xs"
-                      disabled={roomBusy}
-                      onClick={async () => {
-                        setRoomBusy(true);
-                        setRoomError(null);
-                        try {
-                          await onCloseRoom();
-                        } catch (err) {
-                          setRoomError(err instanceof Error ? err.message : 'Failed to close room');
-                        } finally {
-                          setRoomBusy(false);
-                        }
-                      }}
-                      className="h-7"
-                    />
-                  }
-                >
-                  <Power className="size-3.5" />
-                  <span className="hidden sm:inline">Close Room</span>
-                </TooltipTrigger>
-                <TooltipContent side="bottom" className="font-mono text-[10px]">
-                  Close this PvP room and disconnect all guests
-                </TooltipContent>
-              </Tooltip>
-            )}
-
-            {matchMode === 'pvp' && !isHost && onLeaveRoom && (
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <ChamferButton
-                      type="button"
-                      variant="telemetry"
-                      size="xs"
-                      disabled={roomBusy}
-                      onClick={async () => {
-                        setRoomBusy(true);
-                        setRoomError(null);
-                        try {
-                          await onLeaveRoom();
-                        } catch (err) {
-                          setRoomError(err instanceof Error ? err.message : 'Failed to leave room');
-                        } finally {
-                          setRoomBusy(false);
-                        }
-                      }}
-                      className="h-7"
-                    />
-                  }
-                >
-                  <LogOut className="size-3.5 text-[var(--spa-amber-hot)]" />
-                  <span className="hidden sm:inline">Leave</span>
-                </TooltipTrigger>
-                <TooltipContent side="bottom" className="font-mono text-[10px]">
-                  Leave this PvP room and return to a private lobby
-                </TooltipContent>
-              </Tooltip>
-            )}
-            {(onCreateRoom || onJoinRoom) && (
-              <ChamferButton
-                type="button"
-                variant="telemetry"
-                size="xs"
-                onClick={() => {
-                  setRoomError(null);
-                  setRoomBrowserOpen(true);
-                }}
-                className="h-7"
               >
-                <Users className="size-3.5 text-[var(--spa-emerald)]" />
-                <span>Rooms</span>
-              </ChamferButton>
-            )}
+                {matchMode.toUpperCase()}
+              </span>
 
-            {onOpenRules && (
-              <ChamferButton
-                type="button"
-                variant="telemetry"
-                size="xs"
-                onClick={onOpenRules}
-                className="h-7"
-              >
-                <BookOpen className="size-3.5 text-[var(--spa-cyan)]" />
-                <span className="hidden sm:inline">Field Manual</span>
-              </ChamferButton>
-            )}
+              {matchMode === 'pvp' && isHost && (
+                <span className="h-5 px-2 inline-flex items-center spa-chamfer-sm bg-[var(--spa-amber-dim)] border border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)] text-[9px] font-mono font-bold uppercase tracking-wider shrink-0">
+                  HOST
+                </span>
+              )}
 
-            {onOpenBgmPicker && (
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <span className="inline-flex">
+              {matchMode === 'pvp' && !roomOpen && (
+                <span className="h-5 px-2 inline-flex items-center gap-1 spa-chamfer-sm bg-[var(--spa-danger-dim)] border border-[var(--spa-border-danger)] text-[#ff9bb0] text-[9px] font-mono font-bold uppercase tracking-wider shrink-0">
+                  <Lock className="size-2.5" />
+                  <span>LOCKED</span>
+                </span>
+              )}
+            </>
+          }
+          right={
+            <>
+              {matchMode === 'pvp' && isHost && onSetRoomOpen && (
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
                       <ChamferButton
                         type="button"
                         variant="telemetry"
                         size="xs"
-                        disabled={!canManageSeats}
-                        onClick={onOpenBgmPicker}
-                        aria-label="Select Match Background Music"
+                        disabled={status !== 'connected'}
+                        onClick={() => onSetRoomOpen(!roomOpen)}
+                        className={
+                          roomOpen
+                            ? 'h-7'
+                            : 'h-7 border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)]'
+                        }
+                      />
+                    }
+                  >
+                    {roomOpen ? (
+                      <Unlock className="size-3.5 text-[var(--spa-emerald)]" />
+                    ) : (
+                      <Lock className="size-3.5 text-[var(--spa-amber-hot)]" />
+                    )}
+                    <span className="hidden sm:inline">{roomOpen ? 'Open' : 'Locked'}</span>
+                  </TooltipTrigger>
+                  <TooltipContent side="bottom" className="font-mono text-[10px]">
+                    {roomOpen
+                      ? 'Room Open — Click to lock and stop new players joining'
+                      : 'Room Locked — Click to reopen for new players'}
+                  </TooltipContent>
+                </Tooltip>
+              )}
+
+              {matchMode === 'pvp' && isHost && onCloseRoom && (
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <ChamferButton
+                        type="button"
+                        variant="danger"
+                        size="xs"
+                        disabled={roomBusy}
+                        onClick={async () => {
+                          setRoomBusy(true);
+                          setRoomError(null);
+                          try {
+                            await onCloseRoom();
+                          } catch (err) {
+                            setRoomError(err instanceof Error ? err.message : 'Failed to close room');
+                          } finally {
+                            setRoomBusy(false);
+                          }
+                        }}
                         className="h-7"
-                      >
-                        <Music className="size-3.5 text-[var(--spa-amber-hot)]" />
-                        <span className="hidden sm:inline">BGM</span>
-                      </ChamferButton>
-                    </span>
+                      />
+                    }
+                  >
+                    <Power className="size-3.5" />
+                    <span className="hidden sm:inline">Close Room</span>
+                  </TooltipTrigger>
+                  <TooltipContent side="bottom" className="font-mono text-[10px]">
+                    Close this PvP room and disconnect all guests
+                  </TooltipContent>
+                </Tooltip>
+              )}
+
+              {matchMode === 'pvp' && !isHost && onLeaveRoom && (
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <ChamferButton
+                        type="button"
+                        variant="telemetry"
+                        size="xs"
+                        disabled={roomBusy}
+                        onClick={async () => {
+                          setRoomBusy(true);
+                          setRoomError(null);
+                          try {
+                            await onLeaveRoom();
+                          } catch (err) {
+                            setRoomError(err instanceof Error ? err.message : 'Failed to leave room');
+                          } finally {
+                            setRoomBusy(false);
+                          }
+                        }}
+                        className="h-7"
+                      />
+                    }
+                  >
+                    <LogOut className="size-3.5 text-[var(--spa-amber-hot)]" />
+                    <span className="hidden sm:inline">Leave</span>
+                  </TooltipTrigger>
+                  <TooltipContent side="bottom" className="font-mono text-[10px]">
+                    Leave this PvP room and return to a private lobby
+                  </TooltipContent>
+                </Tooltip>
+              )}
+              {(onCreateRoom || onJoinRoom) && (
+                <ChamferButton
+                  type="button"
+                  variant="telemetry"
+                  size="xs"
+                  onClick={() => {
+                    setRoomError(null);
+                    setRoomBrowserOpen(true);
+                  }}
+                  className="h-7"
+                >
+                  <Users className="size-3.5 text-[var(--spa-emerald)]" />
+                  <span>Rooms</span>
+                </ChamferButton>
+              )}
+
+              {onOpenRules && (
+                <ChamferButton
+                  type="button"
+                  variant="telemetry"
+                  size="xs"
+                  onClick={onOpenRules}
+                  className="h-7"
+                >
+                  <BookOpen className="size-3.5 text-[var(--spa-cyan)]" />
+                  <span className="hidden sm:inline">Field Manual</span>
+                </ChamferButton>
+              )}
+
+              {onOpenBgmPicker && (
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <span className="inline-flex">
+                        <ChamferButton
+                          type="button"
+                          variant="telemetry"
+                          size="xs"
+                          disabled={!canManageSeats}
+                          onClick={onOpenBgmPicker}
+                          aria-label="Select Match Background Music"
+                          className="h-7"
+                        >
+                          <Music className="size-3.5 text-[var(--spa-amber-hot)]" />
+                          <span className="hidden sm:inline">BGM</span>
+                        </ChamferButton>
+                      </span>
+                    }
+                  />
+                  <TooltipContent side="bottom" className="font-mono text-[10px]">
+                    {canManageSeats
+                      ? `Match BGM: ${activeBgmLabel} — Click to change`
+                      : `Match BGM: ${activeBgmLabel} (Host only)`}
+                  </TooltipContent>
+                </Tooltip>
+              )}
+
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <button
+                      type="button"
+                      aria-label={
+                        matchDialogueEnabled
+                          ? 'Disable Mid-Battle Comms Dialogue'
+                          : 'Enable Mid-Battle Comms Dialogue'
+                      }
+                      onClick={() =>
+                        setSetting('matchDialogueEnabled', !matchDialogueEnabled)
+                      }
+                      className={
+                        matchDialogueEnabled
+                          ? 'size-7 inline-flex items-center justify-center spa-chamfer-sm border spa-snap cursor-pointer bg-[var(--spa-emerald-dim)] border-[var(--spa-border-emerald)] text-[var(--spa-emerald)] hover:brightness-110'
+                          : 'size-7 inline-flex items-center justify-center spa-chamfer-sm border spa-snap cursor-pointer bg-[rgba(8,12,22,0.86)] border-[var(--spa-border-dim)] text-[var(--spa-text-muted)] hover:border-[var(--spa-border-bright)] hover:text-[var(--spa-text-primary)]'
+                      }
+                    />
                   }
-                />
+                >
+                  {matchDialogueEnabled ? (
+                    <MessageSquare className="size-3.5" />
+                  ) : (
+                    <MessageSquareOff className="size-3.5" />
+                  )}
+                </TooltipTrigger>
                 <TooltipContent side="bottom" className="font-mono text-[10px]">
-                  {canManageSeats
-                    ? `Match BGM: ${activeBgmLabel} — Click to change`
-                    : `Match BGM: ${activeBgmLabel} (Host only)`}
+                  {matchDialogueEnabled
+                    ? 'Comms Dialogue: ON — Click to mute'
+                    : 'Comms Dialogue: OFF — Click to enable'}
                 </TooltipContent>
               </Tooltip>
-            )}
 
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <button
-                    type="button"
-                    aria-label={
-                      matchDialogueEnabled
-                        ? 'Disable Mid-Battle Comms Dialogue'
-                        : 'Enable Mid-Battle Comms Dialogue'
-                    }
-                    onClick={() =>
-                      setSetting('matchDialogueEnabled', !matchDialogueEnabled)
-                    }
-                    className={
-                      matchDialogueEnabled
-                        ? 'size-7 inline-flex items-center justify-center spa-chamfer-sm border spa-snap cursor-pointer bg-[var(--spa-emerald-dim)] border-[var(--spa-border-emerald)] text-[var(--spa-emerald)] hover:brightness-110'
-                        : 'size-7 inline-flex items-center justify-center spa-chamfer-sm border spa-snap cursor-pointer bg-[rgba(8,12,22,0.86)] border-[var(--spa-border-dim)] text-[var(--spa-text-muted)] hover:border-[var(--spa-border-bright)] hover:text-[var(--spa-text-primary)]'
-                    }
-                  />
-                }
-              >
-                {matchDialogueEnabled ? (
-                  <MessageSquare className="size-3.5" />
-                ) : (
-                  <MessageSquareOff className="size-3.5" />
-                )}
-              </TooltipTrigger>
-              <TooltipContent side="bottom" className="font-mono text-[10px]">
-                {matchDialogueEnabled
-                  ? 'Comms Dialogue: ON — Click to mute'
-                  : 'Comms Dialogue: OFF — Click to enable'}
-              </TooltipContent>
-            </Tooltip>
-
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <button
-                    type="button"
-                    aria-label={audioMuted ? 'Unmute Audio' : 'Mute Audio'}
-                    onClick={() => setSetting('audioMuted', !audioMuted)}
-                    className={
-                      audioMuted
-                        ? 'size-7 inline-flex items-center justify-center spa-chamfer-sm border spa-snap cursor-pointer bg-[var(--spa-danger-dim)] border-[var(--spa-border-danger)] text-[#ff8aa0] hover:brightness-110'
-                        : 'size-7 inline-flex items-center justify-center spa-chamfer-sm border spa-snap cursor-pointer bg-[rgba(8,12,22,0.86)] border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-bright)] hover:text-[var(--spa-text-primary)]'
-                    }
-                  />
-                }
-              >
-                {audioMuted ? (
-                  <VolumeX className="size-3.5" />
-                ) : (
-                  <Volume2 className="size-3.5" />
-                )}
-              </TooltipTrigger>
-              <TooltipContent side="bottom" className="font-mono text-[10px]">
-                {audioMuted ? 'Audio: MUTED — Click to unmute' : 'Audio: ON — Click to mute'}
-              </TooltipContent>
-            </Tooltip>
-          </div>
-        </div>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <button
+                      type="button"
+                      aria-label={audioMuted ? 'Unmute Audio' : 'Mute Audio'}
+                      onClick={() => setSetting('audioMuted', !audioMuted)}
+                      className={
+                        audioMuted
+                          ? 'size-7 inline-flex items-center justify-center spa-chamfer-sm border spa-snap cursor-pointer bg-[var(--spa-danger-dim)] border-[var(--spa-border-danger)] text-[#ff8aa0] hover:brightness-110'
+                          : 'size-7 inline-flex items-center justify-center spa-chamfer-sm border spa-snap cursor-pointer bg-[rgba(8,12,22,0.86)] border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-bright)] hover:text-[var(--spa-text-primary)]'
+                      }
+                    />
+                  }
+                >
+                  {audioMuted ? (
+                    <VolumeX className="size-3.5" />
+                  ) : (
+                    <Volume2 className="size-3.5" />
+                  )}
+                </TooltipTrigger>
+                <TooltipContent side="bottom" className="font-mono text-[10px]">
+                  {audioMuted ? 'Audio: MUTED — Click to unmute' : 'Audio: ON — Click to mute'}
+                </TooltipContent>
+              </Tooltip>
+            </>
+          }
+        />
 
         {/* Two-Column Modular Card Workspace */}
-        <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5">
+        <div className="relative z-10 flex-1 min-h-0 overflow-y-auto p-4 sm:p-5">
           <div className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
             {/* Left Column: Map & Mode Card + Seat Roster Card */}
             <div className="lg:col-span-5 flex flex-col gap-4">
@@ -688,8 +710,8 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
           </div>
         </div>
 
-        {/* Full-Width Pinned Bottom Bulkhead Launch & Telemetry Footer */}
-        <footer className="shrink-0 px-5 py-2.5 spa-surface-bulkhead border-x-0 border-b-0 border-t border-[rgba(0,229,255,0.24)] flex flex-wrap items-center justify-between gap-4">
+        {/* Full-Width Pinned Bottom Bulkhead Launch & Telemetry Cowling */}
+        <footer className="relative z-20 shrink-0 px-5 py-2.5 spa-surface-bulkhead border-x-0 border-b-0 border-t border-[rgba(0,229,255,0.24)] flex flex-wrap items-center justify-between gap-4">
           {/* Left Zone: Basic Rules Telemetry Wells */}
           <div className="flex flex-wrap items-center gap-2 text-[11px]">
             <TelemetryWell
@@ -910,7 +932,7 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
               <ScrollArea className="flex-1 min-h-0 max-h-[62vh]">
                 <div className="p-5 flex flex-col gap-4">
                   {roomError && (
-                    <div className="px-3 py-2 spa-chamfer-sm border border-[var(--spa-border-crimson)] bg-[var(--spa-crimson-dim)] text-[var(--spa-crimson)] font-mono text-xs flex items-center justify-between gap-2">
+                    <div className="px-3 py-2 spa-chamfer-sm border border-[var(--spa-border-danger)] bg-[var(--spa-danger-dim)] text-[var(--spa-danger)] font-mono text-xs flex items-center justify-between gap-2">
                       <span>{roomError}</span>
                       <button
                         type="button"

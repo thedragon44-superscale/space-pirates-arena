@@ -84,6 +84,7 @@ func scanPlayerProfileRow(scanner interface{ Scan(...any) error }, includeAdminF
 		&p.Username,
 		&p.Role,
 		&p.IsActive,
+		&p.BalanceCents,
 		&rankID,
 		&rankTitle,
 		&rankAbbr,
@@ -121,6 +122,7 @@ func scanPlayerProfileRow(scanner interface{ Scan(...any) error }, includeAdminF
 
 const playerProfileSelectSQL = `
 	SELECT p.id, p.username, p.role, p.is_active,
+	       COALESCE(p.balance_cents, 0),
 	       p.rank_id, r.title, r.abbreviation,
 	       COALESCE(p.admin_notes, ''), p.password_updated_at, p.last_login_at, p.created_at
 	FROM players p

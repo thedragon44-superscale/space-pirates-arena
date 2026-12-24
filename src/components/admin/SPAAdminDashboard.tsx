@@ -2,8 +2,11 @@
 // Full-width Space Pirate's Arena Database-Driven Admin Workbench.
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
+  Activity,
   BookOpen,
   Check,
+  ChevronRight,
+  Menu,
   Music,
   Play,
   Plus,
@@ -45,16 +48,12 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-} from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import {
   ChamferButton,
+  SecondaryWorkbenchBar,
   TacticalKeycap,
+  TacticalSelect,
   TelemetryWell,
 } from '@/components/ui/tactical';
 import {
@@ -63,20 +62,24 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
-import { MenuSpaceBackdrop } from '../common/MenuSpaceBackdrop';
+import { useDiagnosticsModalStore } from '../../services/diagnosticsCollector';
+import type { DeckOpsSuiteId } from '../common/DeckOpsSwitcher';
 import {
   ConfigHelpTrigger,
   useConfigFieldHighlight,
   useVariableInfoStore,
 } from '../common/VariableInfoModal';
 import {
+  AdminEngineeringRail,
   AdminNavDrawer,
-  AdminTopNavBar,
   type AdminNavRoute,
+  getAdminBreadcrumb,
   getAdminSubmodeLabel,
 } from './AdminNavDrawer';
+import { EngineeringBayBackdrop, EngineeringSuitePills } from './EngineeringSuiteBar';
 import { SPAGameModesEditor } from './SPAGameModesEditor';
 import { SPAMediaLibraryPanel } from './SPAMediaLibraryPanel';
+import { SPAStorefrontAdminPanel } from './SPAStorefrontAdminPanel';
 import { SpacePiratesArenaLoreAIEditor } from './SpacePiratesArenaLoreAIEditor';
 import { SpacePiratesArenaMapPoolPanel } from './SpacePiratesArenaMapPoolPanel';
 import { SpacePiratesArenaResourcesEditor } from './SpacePiratesArenaResourcesEditor';
@@ -88,6 +91,7 @@ export interface SPAAdminDashboardProps {
   player: PlayerSession;
   backLabel?: string;
   onBackToMenu: () => void;
+  onSelectSuite?: (suite: DeckOpsSuiteId) => void;
 }
 
 interface SelectOpt {
@@ -287,71 +291,15 @@ const ClampedNumericInput: React.FC<ClampedNumericInputProps> = ({
   );
 };
 
-interface SharpSelectProps {
-  value: string;
-  options: readonly SelectOpt[];
-  onValueChange: (val: string) => void;
-  ariaLabel: string;
-  triggerClassName?: string;
-  align?: 'start' | 'center' | 'end';
-}
-
-const SharpSelect: React.FC<SharpSelectProps> = ({
-  value,
-  options,
-  onValueChange,
-  ariaLabel,
-  triggerClassName,
-  align = 'start',
-}) => {
-  const activeOpt = options.find((o) => o.value === value) || options[0];
-  return (
-    <Select
-      value={value}
-      onValueChange={(val) => {
-        if (val) onValueChange(val);
-      }}
-    >
-      <SelectTrigger
-        size="sm"
-        aria-label={ariaLabel}
-        className={cn(
-          'h-7 w-full px-2 text-[11px] font-mono spa-surface-well border-[var(--spa-border-dim)] text-[var(--spa-text-primary)] hover:border-[var(--spa-border-cyan)]',
-          triggerClassName
-        )}
-      >
-        <span className="flex items-center gap-1.5 min-w-0 truncate">
-          {activeOpt?.dotColor && (
-            <span
-              className="size-1.5 rounded-none shrink-0"
-              style={{ backgroundColor: activeOpt.dotColor }}
-            />
-          )}
-          <span className="truncate">{activeOpt?.label ?? value}</span>
-        </span>
-      </SelectTrigger>
-      <SelectContent align={align}>
-        {options.map((opt) => (
-          <SelectItem key={opt.value} value={opt.value} className="font-mono text-[11px]">
-            {opt.dotColor && (
-              <span
-                className="size-1.5 rounded-none shrink-0"
-                style={{ backgroundColor: opt.dotColor }}
-              />
-            )}
-            <span>{opt.label}</span>
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
-  );
-};
-
 export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
   player,
   backLabel = 'Command Bridge',
   onBackToMenu,
+  onSelectSuite,
 }) => {
+  const diagnosticsOpen = useDiagnosticsModalStore((s) => s.open);
+  const toggleDiagnostics = useDiagnosticsModalStore((s) => s.toggleModal);
+  const [railExpanded, setRailExpanded] = useState<boolean>(false);
   const [spaAdminConfig, setSpaAdminConfig] = useState<SPAAdminConfigResponse | null>(null);
   const [arenaMaps, setArenaMaps] = useState<MapDefinition[]>([]);
   const [navRoute, setNavRoute] = useState<AdminNavRoute>({
@@ -404,7 +352,7 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
   // Bridge shell-mounted VariableInfoModal "Jump to Tab" navigation into this workbench
   useEffect(() => {
     const configTab: AdminConfigTab | undefined =
-      activeTab === 'media'
+      activeTab === 'media' || activeTab === 'store'
         ? undefined
         : activeTab === 'rulesets' && arenaConfigSubTab === 'modes'
           ? 'game-modes'
@@ -717,26 +665,99 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
     );
   }
 
+  const rulesetDirty = useMemo(() => {
+    if (!rulesetDraft || !spaAdminConfig) return false;
+    const src = (spaAdminConfig.rulesets || []).find(
+      (r) => r.rulesetId === rulesetDraft.rulesetId
+    );
+    if (!src) return false;
+    return JSON.stringify(rulesetDraft) !== JSON.stringify(src);
+  }, [rulesetDraft, spaAdminConfig]);
+
+  useHotkeys(
+    'ctrl+s, meta+s',
+    (e) => {
+      if (
+        activeTab === 'rulesets' &&
+        arenaConfigSubTab === 'rulesets' &&
+        rulesetDraft &&
+        rulesetDirty &&
+        !savingRuleset &&
+        !rulesPreviewOpen &&
+        !bgmPickerOpen
+      ) {
+        e.preventDefault();
+        void handleSaveRuleset();
+      }
+    },
+    { enableOnFormTags: true },
+    [activeTab, arenaConfigSubTab, rulesetDraft, rulesetDirty, savingRuleset, rulesPreviewOpen, bgmPickerOpen]
+  );
+
   const numCls =
     'h-7 px-2 spa-surface-well border-[var(--spa-border-dim)] focus-visible:border-[var(--spa-cyan)] text-[var(--spa-text-primary)] spa-tabular text-[11px]';
 
+  const breadcrumbParts = getAdminBreadcrumb(navRoute);
+
   return (
     <TooltipProvider delay={150}>
-      <div className="relative h-full w-full bg-transparent text-[var(--spa-text-primary)] flex flex-col overflow-hidden select-none">
-        <MenuSpaceBackdrop accentTint="amber" />
+      <div className="relative h-full w-full bg-[#05070d] text-[var(--spa-text-primary)] flex flex-col overflow-hidden select-none">
+        <EngineeringBayBackdrop />
 
-        {/* Slim Bulkhead Hamburger + Breadcrumb & Utility Bar */}
-        <AdminTopNavBar
-          route={navRoute}
-          drawerOpen={navDrawerOpen}
-          onToggleDrawer={() => setNavDrawerOpen((v) => !v)}
-          rightActions={
+        {/* Standardized h-10 SecondaryWorkbenchBar */}
+        <SecondaryWorkbenchBar
+          accent="amber"
+          left={
+            <>
+              <button
+                type="button"
+                onClick={() => setNavDrawerOpen((v) => !v)}
+                aria-label="Open Admin Navigation Menu"
+                className="md:hidden size-7 inline-flex items-center justify-center spa-chamfer-sm border border-[var(--spa-border-amber)] bg-[var(--spa-amber-dim)] text-[var(--spa-amber-hot)] cursor-pointer shrink-0"
+              >
+                <Menu className="size-3.5" />
+              </button>
+
+              <EngineeringSuitePills
+                player={player}
+                activeSuite="spa-admin"
+                onSelectSuite={onSelectSuite}
+              />
+
+              <div className="hidden lg:block h-4 w-px bg-[var(--spa-border-dim)] shrink-0" />
+
+              <div className="flex items-center gap-1 min-w-0 font-mono text-[11px]">
+                {breadcrumbParts.map((part, idx) => (
+                  <React.Fragment key={`${part}-${idx}`}>
+                    {idx > 0 && (
+                      <ChevronRight className="size-3 text-[var(--spa-text-muted)] shrink-0" />
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (idx === 0) setRailExpanded((v) => !v);
+                      }}
+                      className={cn(
+                        'truncate cursor-pointer spa-snap',
+                        idx === breadcrumbParts.length - 1
+                          ? 'font-display font-bold uppercase tracking-[0.08em] text-[var(--spa-amber-hot)]'
+                          : 'text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]'
+                      )}
+                    >
+                      {part}
+                    </button>
+                  </React.Fragment>
+                ))}
+              </div>
+            </>
+          }
+          right={
             <>
               {spaAdminConfig && (
                 <TelemetryWell
                   tone="emerald"
                   compact
-                  className="hidden xl:inline-flex"
+                  className="hidden 2xl:inline-flex"
                   contentClassName="h-7 px-2.5 py-0 flex items-center text-[10px] text-[var(--spa-emerald)]"
                 >
                   Active: {spaAdminConfig.ruleset.name}
@@ -756,7 +777,7 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                   }
                 >
                   <Search className="size-3 text-[var(--spa-amber-hot)]" />
-                  <span className="hidden sm:inline">Search Config</span>
+                  <span className="hidden sm:inline">Search</span>
                   <TacticalKeycap
                     hotkey="Ctrl+K"
                     size="xs"
@@ -777,8 +798,28 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                 className="h-7"
               >
                 <BookOpen className="size-3 text-[var(--spa-cyan)]" />
-                <span className="hidden sm:inline">Field Manual</span>
+                <span className="hidden xl:inline">Field Manual</span>
               </ChamferButton>
+
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <ChamferButton
+                      type="button"
+                      variant={diagnosticsOpen ? 'primary' : 'ghost'}
+                      size="xs"
+                      onClick={toggleDiagnostics}
+                      className="h-7 w-7"
+                      aria-label="Toggle Pop-Out Live Diagnostics"
+                    />
+                  }
+                >
+                  <Activity className="size-3.5" />
+                </TooltipTrigger>
+                <TooltipContent side="bottom" className="font-mono text-[10px]">
+                  {diagnosticsOpen ? 'Hide Live Diagnostics' : 'Pop-Out Live Diagnostics (z-60)'}
+                </TooltipContent>
+              </Tooltip>
 
               <ChamferButton
                 type="button"
@@ -786,14 +827,39 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                 size="xs"
                 onClick={refreshConfig}
                 className="h-7 bg-[var(--spa-border-dim)]"
+                title="Reload SPA Admin configuration"
               >
                 <RefreshCw className={`size-3 ${loading ? 'animate-spin' : ''}`} />
-                <span className="hidden sm:inline">Refresh</span>
               </ChamferButton>
+
+              {activeTab === 'rulesets' && arenaConfigSubTab === 'rulesets' && rulesetDraft && (
+                <ChamferButton
+                  type="button"
+                  variant={rulesetDirty ? 'primary' : 'telemetry'}
+                  size="xs"
+                  disabled={savingRuleset || !rulesetDirty}
+                  onClick={() => void handleSaveRuleset()}
+                  className="h-7"
+                >
+                  <Save className="size-3" />
+                  <span>{savingRuleset ? 'Saving...' : rulesetDirty ? 'Save*' : 'Saved'}</span>
+                  <TacticalKeycap hotkey="Ctrl+S" size="xs" className="hidden xl:inline-flex" />
+                </ChamferButton>
+              )}
+
+              {activeTab === 'units' && dirtyUnitCount > 0 && (
+                <Badge
+                  variant="outline"
+                  className="h-7 rounded-none px-2 font-mono text-[10px] border-[var(--spa-border-amber)] bg-[var(--spa-amber-dim)] text-[var(--spa-amber-hot)] spa-tabular"
+                >
+                  {dirtyUnitCount} Dirty
+                </Badge>
+              )}
             </>
           }
         />
 
+        {/* Mobile Fallback Drawer */}
         <AdminNavDrawer
           open={navDrawerOpen}
           onOpenChange={setNavDrawerOpen}
@@ -805,33 +871,43 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
           canOpenFieldManual={Boolean(previewConfig)}
         />
 
-        {/* Main Content: Viewport-locked split workbench for Units, ScrollArea for other tabs */}
-        {activeTab === 'units' && spaAdminConfig ? (
-          <div className="relative z-10 flex-1 min-h-0 w-full flex flex-col overflow-hidden">
-            {error && (
-              <div className="shrink-0 mx-4 mt-3">
-                <TelemetryWell tone="danger" contentClassName="p-3 text-[#ffb4c2] text-xs">
-                  {error}
-                </TelemetryWell>
+        {/* Viewport-Locked Engineering Bay Split: Docked 52px/260px Rail + Active Workspace */}
+        <div className="relative z-10 flex-1 min-h-0 w-full flex overflow-hidden">
+          <AdminEngineeringRail
+            expanded={railExpanded}
+            onToggleExpanded={() => setRailExpanded((v) => !v)}
+            route={navRoute}
+            onSelectRoute={updateNavRoute}
+          />
+
+          <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
+            {/* Main Content: Viewport-locked split workbench for Units, ScrollArea for other tabs */}
+            {activeTab === 'units' && spaAdminConfig ? (
+              <div className="flex-1 min-h-0 w-full flex flex-col overflow-hidden">
+                {error && (
+                  <div className="shrink-0 mx-4 mt-3">
+                    <TelemetryWell tone="danger" contentClassName="p-3 text-[#ffb4c2] text-xs">
+                      {error}
+                    </TelemetryWell>
+                  </div>
+                )}
+                <div className="flex-1 min-h-0 w-full flex flex-col overflow-hidden">
+                  <SpacePiratesArenaUnitsEditor
+                    units={spaAdminConfig.units}
+                    unitTemplates={spaAdminConfig.unitTemplates}
+                    resources={spaAdminConfig.resources}
+                    defaultArenaMapId={spaAdminConfig.ruleset.defaultArenaMapId}
+                    dialogOpen={rulesPreviewOpen || navDrawerOpen}
+                    onDirtyCountChange={setDirtyUnitCount}
+                    onConfigChanged={refreshConfig}
+                    onOpenGameModes={() =>
+                      updateNavRoute({ tab: 'rulesets', arenaConfigSubTab: 'modes' })
+                    }
+                  />
+                </div>
               </div>
-            )}
-            <div className="flex-1 min-h-0 w-full flex flex-col overflow-hidden">
-              <SpacePiratesArenaUnitsEditor
-                units={spaAdminConfig.units}
-                unitTemplates={spaAdminConfig.unitTemplates}
-                resources={spaAdminConfig.resources}
-                defaultArenaMapId={spaAdminConfig.ruleset.defaultArenaMapId}
-                dialogOpen={rulesPreviewOpen || navDrawerOpen}
-                onDirtyCountChange={setDirtyUnitCount}
-                onConfigChanged={refreshConfig}
-                onOpenGameModes={() =>
-                  updateNavRoute({ tab: 'rulesets', arenaConfigSubTab: 'modes' })
-                }
-              />
-            </div>
-          </div>
-        ) : (
-        <ScrollArea className="relative z-10 flex-1 min-h-0">
+            ) : (
+            <ScrollArea className="flex-1 min-h-0">
           <main className="max-w-7xl mx-auto w-full px-5 py-5 flex flex-col gap-4">
             {error && (
               <TelemetryWell tone="danger" contentClassName="p-3 text-[#ffb4c2] text-xs">
@@ -866,15 +942,20 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                         labelClassName="text-amber-300"
                         className="min-w-[240px]"
                       >
-                        <SharpSelect
+                        <TacticalSelect
                           value={String(rulesetDraft.rulesetId)}
-                          options={rulesetOptions}
+                          options={rulesetOptions.map((o) => ({
+                            value: o.value,
+                            label: o.label,
+                            colorDot: o.dotColor,
+                          }))}
                           onValueChange={(val) => {
                             setSelectedRulesetId(Number(val));
                             setRulesetMsg(null);
                             setRulesetErr(null);
                           }}
                           ariaLabel="Ruleset Profile"
+                          accent="amber"
                           triggerClassName="h-8 border-amber-400/40 text-amber-100"
                         />
                       </ConfigFieldBox>
@@ -1160,13 +1241,19 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                           label="Default Arena Map"
                           labelClassName="text-cyan-300"
                         >
-                          <SharpSelect
+                          <TacticalSelect
+                            compact
                             value={String(rulesetDraft.defaultArenaMapId || 0)}
-                            options={defaultMapOptions}
+                            options={defaultMapOptions.map((o) => ({
+                              value: o.value,
+                              label: o.label,
+                              colorDot: o.dotColor,
+                            }))}
                             onValueChange={(val) =>
                               setRulesetDraft({ ...rulesetDraft, defaultArenaMapId: Number(val) })
                             }
                             ariaLabel="Default Arena Map"
+                            accent="cyan"
                             triggerClassName="border-cyan-400/35 text-cyan-100"
                           />
                         </ConfigFieldBox>
@@ -1176,9 +1263,14 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                           label="Rematch Map Behavior"
                           labelClassName="text-amber-300"
                         >
-                          <SharpSelect
+                          <TacticalSelect
+                            compact
                             value={rulesetDraft.rematchMapMode || 'same'}
-                            options={REMATCH_MAP_OPTIONS}
+                            options={REMATCH_MAP_OPTIONS.map((o) => ({
+                              value: o.value,
+                              label: o.label,
+                              colorDot: o.dotColor,
+                            }))}
                             onValueChange={(val) =>
                               setRulesetDraft({
                                 ...rulesetDraft,
@@ -1186,6 +1278,7 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                               })
                             }
                             ariaLabel="Rematch Map Behavior"
+                            accent="amber"
                             triggerClassName="border-amber-400/35 text-amber-100"
                           />
                         </ConfigFieldBox>
@@ -1252,9 +1345,15 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                           >
                             <div className="flex items-center gap-1.5">
                               <div className="flex-1 min-w-0">
-                                <SharpSelect
+                                <TacticalSelect
+                                  compact
+                                  searchable
                                   value={rulesetDraft.bgmTrack || BGM_TRACK_DEFAULT}
-                                  options={matchBgmOptions}
+                                  options={matchBgmOptions.map((o) => ({
+                                    value: o.value,
+                                    label: o.label,
+                                    colorDot: o.dotColor,
+                                  }))}
                                   onValueChange={(val) => {
                                     setRulesetDraft({ ...rulesetDraft, bgmTrack: val });
                                     setRulesetMsg(null);
@@ -1267,6 +1366,7 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                                     }
                                   }}
                                   ariaLabel="Default Arena Match BGM"
+                                  accent="cyan"
                                   triggerClassName="border-cyan-400/35 text-cyan-100"
                                 />
                               </div>
@@ -1664,11 +1764,20 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                     <SPAMediaLibraryPanel category={navRoute.mediaCategory} />
                   </section>
                 )}
+
+                {/* TAB 7: STOREFRONT & PROMO MANAGER */}
+                {activeTab === 'store' && (
+                  <section className="spa-surface-telemetry spa-chamfer-sm p-4">
+                    <SPAStorefrontAdminPanel />
+                  </section>
+                )}
               </>
             )}
           </main>
         </ScrollArea>
         )}
+          </div>
+        </div>
 
         <SpacePiratesArenaRulesModal
           open={rulesPreviewOpen}

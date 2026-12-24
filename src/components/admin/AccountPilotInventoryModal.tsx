@@ -26,6 +26,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Switch } from '@/components/ui/switch';
+import { ChamferButton, TacticalFrame, TacticalSelect } from '@/components/ui/tactical';
 import {
   type AdminPilotInventoryGrantRequest,
   type PilotAdminCatalogResponse,
@@ -183,46 +184,52 @@ export const AccountPilotInventoryModal: React.FC<AccountPilotInventoryModalProp
 
   return (
     <Dialog open={Boolean(target)} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="sm:max-w-3xl w-[95vw] max-h-[88vh] flex flex-col border-cyan-500/45 bg-slate-950 text-slate-100 p-5 gap-3.5">
-        <DialogHeader className="shrink-0 border-b border-slate-800 pb-3 pr-8">
+      <DialogContent className="sm:max-w-3xl w-[95vw] max-h-[88vh] p-0 border-0 bg-transparent shadow-none flex flex-col">
+        <TacticalFrame
+          variant="bulkhead"
+          chamfer="md"
+          accent="cyan"
+          className="w-full max-h-[88vh] shadow-[0_24px_64px_rgba(0,0,0,0.88)]"
+          contentClassName="p-5 gap-3.5 flex flex-col min-h-0"
+        >
+        <DialogHeader className="shrink-0 border-b border-[var(--spa-border-dim)] pb-3 pr-8">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <DialogTitle className="text-base font-bold text-cyan-200 flex items-center gap-2">
-                <Gift className="size-4 text-amber-400" />
+              <DialogTitle className="font-display text-base font-bold uppercase tracking-[0.08em] text-[var(--spa-cyan)] flex items-center gap-2">
+                <Gift className="size-4 text-[var(--spa-amber)]" />
                 <span>
                   Pilots &amp; Packs — {target?.username} (#{target?.playerId})
                 </span>
               </DialogTitle>
-              <DialogDescription className="text-xs font-mono text-slate-400 mt-0.5">
-                Owned Pilots: <strong className="text-emerald-300">{totalOwnedUnique}</strong> ·
-                Unopened Packs: <strong className="text-amber-300">{totalPacks}</strong> · T1:{' '}
-                <strong className="text-slate-200">{inventory?.resources.tier1 ?? 0}</strong> · T2:{' '}
-                <strong className="text-cyan-300">{inventory?.resources.tier2 ?? 0}</strong> · T3:{' '}
+              <DialogDescription className="text-xs font-mono text-[var(--spa-text-secondary)] spa-tabular mt-0.5">
+                Owned Pilots: <strong className="text-[var(--spa-emerald)]">{totalOwnedUnique}</strong> ·
+                Unopened Packs: <strong className="text-[var(--spa-amber-hot)]">{totalPacks}</strong> · T1:{' '}
+                <strong className="text-[var(--spa-text-primary)]">{inventory?.resources.tier1 ?? 0}</strong> · T2:{' '}
+                <strong className="text-[var(--spa-cyan)]">{inventory?.resources.tier2 ?? 0}</strong> · T3:{' '}
                 <strong className="text-purple-300">{inventory?.resources.tier3 ?? 0}</strong>
               </DialogDescription>
             </div>
             {target && (
-              <Button
+              <ChamferButton
                 type="button"
-                size="sm"
-                variant="outline"
+                size="xs"
+                variant="telemetry"
                 disabled={loading || busy}
                 onClick={() => void loadData(target.playerId)}
-                className="h-7 px-2.5 text-xs border-slate-700 bg-slate-900 text-slate-200 cursor-pointer"
               >
-                <RefreshCw className={`size-3.5 mr-1 ${loading ? 'animate-spin' : ''}`} />
-                Refresh
-              </Button>
+                <RefreshCw className={`size-3.5 ${loading ? 'animate-spin' : ''}`} />
+                <span>Refresh</span>
+              </ChamferButton>
             )}
           </div>
         </DialogHeader>
 
         {banner && (
           <div
-            className={`shrink-0 px-3 py-2 rounded border text-xs font-mono flex items-center gap-2 ${
+            className={`shrink-0 px-3 py-2 spa-chamfer-sm border text-xs font-mono flex items-center gap-2 ${
               banner.kind === 'ok'
-                ? 'border-emerald-500/50 bg-emerald-950/50 text-emerald-200'
-                : 'border-rose-500/50 bg-rose-950/50 text-rose-200'
+                ? 'border-[var(--spa-border-emerald)] bg-[var(--spa-emerald-dim)] text-[var(--spa-emerald)]'
+                : 'border-[var(--spa-border-danger)] bg-[var(--spa-danger-dim)] text-[var(--spa-danger)]'
             }`}
           >
             {banner.kind === 'ok' ? (
@@ -248,10 +255,10 @@ export const AccountPilotInventoryModal: React.FC<AccountPilotInventoryModalProp
                 key={t.id}
                 type="button"
                 onClick={() => setTab(t.id)}
-                className={`inline-flex items-center gap-1.5 h-8 px-3 rounded border text-xs font-semibold transition cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 h-8 px-3 spa-chamfer-sm border text-xs font-semibold spa-snap cursor-pointer ${
                   tab === t.id
-                    ? 'border-amber-400 bg-amber-500/20 text-amber-200'
-                    : 'border-slate-800 bg-slate-900/70 text-slate-400 hover:text-slate-200'
+                    ? 'border-[var(--spa-amber)] bg-[var(--spa-amber-dim)] text-[var(--spa-amber-hot)]'
+                    : 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]'
                 }`}
               >
                 {t.icon}
@@ -261,9 +268,10 @@ export const AccountPilotInventoryModal: React.FC<AccountPilotInventoryModalProp
           </div>
 
           {tab === 'pilots' && (
-            <Button
+            <ChamferButton
               type="button"
               size="sm"
+              variant="primary"
               disabled={busy || loading}
               onClick={() =>
                 void applyGrant(
@@ -271,16 +279,15 @@ export const AccountPilotInventoryModal: React.FC<AccountPilotInventoryModalProp
                   `Granted all enabled pilots to ${target?.username}.`
                 )
               }
-              className="h-8 px-3 text-xs font-semibold bg-emerald-500 text-slate-950 hover:bg-emerald-400 cursor-pointer"
             >
-              <Sparkles className="size-3.5 mr-1" />
-              Grant All Enabled Pilots
-            </Button>
+              <Sparkles className="size-3.5" />
+              <span>Grant All Enabled Pilots</span>
+            </ChamferButton>
           )}
         </div>
 
         {loading && !inventory ? (
-          <div className="py-12 text-center font-mono text-xs text-slate-400">
+          <div className="py-12 text-center font-mono text-xs text-[var(--spa-text-secondary)]">
             Loading inventory...
           </div>
         ) : (
@@ -299,30 +306,30 @@ export const AccountPilotInventoryModal: React.FC<AccountPilotInventoryModalProp
                     return (
                       <div
                         key={pc.packSlug}
-                        className="rounded border border-slate-800 bg-slate-900/65 p-3 flex flex-wrap items-center justify-between gap-3"
+                        className="spa-chamfer-sm border border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] p-3 flex flex-wrap items-center justify-between gap-3"
                       >
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-2">
-                            <span className="text-sm font-semibold text-amber-200 truncate">
+                            <span className="text-sm font-semibold text-[var(--spa-amber-hot)] truncate">
                               {pc.displayName}
                             </span>
                             <Badge
                               variant="outline"
                               className={
                                 qty > 0
-                                  ? 'font-mono text-[10px] border-amber-400 text-amber-200'
-                                  : 'font-mono text-[10px] border-slate-700 text-slate-500'
+                                  ? 'rounded-none font-mono text-[10px] border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)]'
+                                  : 'rounded-none font-mono text-[10px] border-[var(--spa-border-dim)] text-[var(--spa-text-muted)]'
                               }
                             >
                               Owned: x{qty}
                             </Badge>
                             {!pc.isEnabled && (
-                              <Badge variant="outline" className="text-[10px] border-rose-500/50 text-rose-300">
+                              <Badge variant="outline" className="rounded-none text-[10px] border-[var(--spa-border-danger)] text-[var(--spa-danger)]">
                                 Disabled
                               </Badge>
                             )}
                           </div>
-                          <div className="text-[11px] font-mono text-slate-400 mt-0.5">
+                          <div className="text-[11px] font-mono text-[var(--spa-text-secondary)] mt-0.5">
                             {pc.packSlug} · {modeSummary}
                             {pc.guaranteedRankSlug && pc.guaranteedRankCount > 0
                               ? ` · Guaranteed ${pc.guaranteedRankCount}x ${pc.guaranteedRankSlug}${pc.guaranteedRankExact ? '' : '+'}`
@@ -341,14 +348,15 @@ export const AccountPilotInventoryModal: React.FC<AccountPilotInventoryModalProp
                                 `Removed 1x ${pc.displayName} from ${target?.username}.`
                               )
                             }
-                            className="h-7 w-7 p-0 border-slate-700 text-slate-300 hover:text-rose-300 cursor-pointer"
+                            className="h-7 w-7 p-0 rounded-none border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-danger)] cursor-pointer"
                             title="Remove 1 pack"
                           >
                             <Minus className="size-3.5" />
                           </Button>
-                          <Button
+                          <ChamferButton
                             type="button"
-                            size="sm"
+                            size="xs"
+                            variant="primary"
                             disabled={busy}
                             onClick={() =>
                               void applyGrant(
@@ -356,14 +364,13 @@ export const AccountPilotInventoryModal: React.FC<AccountPilotInventoryModalProp
                                 `Granted +1 ${pc.displayName} to ${target?.username}.`
                               )
                             }
-                            className="h-7 px-2.5 text-xs font-mono font-semibold bg-amber-500 text-slate-950 hover:bg-amber-400 cursor-pointer"
                           >
                             +1
-                          </Button>
-                          <Button
+                          </ChamferButton>
+                          <ChamferButton
                             type="button"
-                            size="sm"
-                            variant="outline"
+                            size="xs"
+                            variant="telemetry"
                             disabled={busy}
                             onClick={() =>
                               void applyGrant(
@@ -371,16 +378,15 @@ export const AccountPilotInventoryModal: React.FC<AccountPilotInventoryModalProp
                                 `Granted +5 ${pc.displayName} to ${target?.username}.`
                               )
                             }
-                            className="h-7 px-2.5 text-xs font-mono border-amber-500/50 text-amber-200 hover:bg-amber-950/40 cursor-pointer"
                           >
                             +5
-                          </Button>
+                          </ChamferButton>
                         </div>
                       </div>
                     );
                   })}
                   {packList.length === 0 && (
-                    <div className="py-10 text-center text-xs text-slate-500">
+                    <div className="py-10 text-center text-xs text-[var(--spa-text-muted)]">
                       No requisition packs configured yet. Create one in Admin → Pilot Creator → Requisition Packs.
                     </div>
                   )}
@@ -392,28 +398,29 @@ export const AccountPilotInventoryModal: React.FC<AccountPilotInventoryModalProp
               <>
                 <div className="flex flex-wrap items-center gap-2">
                   <div className="relative flex-1 min-w-[180px]">
-                    <Search className="size-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                    <Search className="size-3.5 text-[var(--spa-text-muted)] absolute left-2.5 top-1/2 -translate-y-1/2" />
                     <Input
                       value={pilotSearch}
                       onChange={(e) => setPilotSearch(e.target.value)}
                       placeholder="Search pilot name, callsign, slug..."
-                      className="h-8 pl-8 text-xs bg-slate-900 border-slate-700"
+                      className="h-8 rounded-none pl-8 text-xs bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)]"
                     />
                   </div>
-                  <select
-                    aria-label="Filter pilots by rank"
+                  <TacticalSelect
+                    ariaLabel="Filter pilots by rank"
                     value={rankFilter}
-                    onChange={(e) => setRankFilter(e.target.value)}
-                    className="h-8 rounded bg-slate-900 border border-slate-700 px-2 text-xs text-slate-200"
-                  >
-                    <option value="all">All Ranks</option>
-                    {(catalog?.ranks ?? []).map((r) => (
-                      <option key={r.rankSlug} value={r.rankSlug}>
-                        {r.displayName}
-                      </option>
-                    ))}
-                  </select>
-                  <label className="flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer">
+                    onValueChange={setRankFilter}
+                    options={[
+                      { value: 'all', label: 'All Ranks' },
+                      ...(catalog?.ranks ?? []).map((r) => ({
+                        value: r.rankSlug,
+                        label: r.displayName,
+                        colorDot: r.accentColor || undefined,
+                      })),
+                    ]}
+                    className="w-40"
+                  />
+                  <label className="flex items-center gap-1.5 text-xs text-[var(--spa-text-secondary)] cursor-pointer">
                     <Switch checked={ownedOnly} onCheckedChange={setOwnedOnly} />
                     Owned
                   </label>
@@ -428,10 +435,10 @@ export const AccountPilotInventoryModal: React.FC<AccountPilotInventoryModalProp
                       return (
                         <div
                           key={p.pilotId}
-                          className={`rounded border px-3 py-2 flex flex-wrap items-center justify-between gap-2 ${
+                          className={`spa-chamfer-sm border px-3 py-2 flex flex-wrap items-center justify-between gap-2 ${
                             owned > 0
-                              ? 'border-emerald-500/35 bg-emerald-950/15'
-                              : 'border-slate-800 bg-slate-900/55'
+                              ? 'border-[var(--spa-border-emerald)] bg-[var(--spa-emerald-dim)]'
+                              : 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)]'
                           }`}
                         >
                           <div className="flex items-center gap-2 min-w-0 flex-1">
@@ -443,23 +450,23 @@ export const AccountPilotInventoryModal: React.FC<AccountPilotInventoryModalProp
                               size={15}
                             />
                             <div className="min-w-0">
-                              <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-100">
+                              <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--spa-text-primary)]">
                                 <span className="truncate">{p.name}</span>
-                                <span className="font-mono text-[10px] text-amber-300 shrink-0">
+                                <span className="font-mono text-[10px] text-[var(--spa-amber-hot)] shrink-0">
                                   {rk?.abbreviation ?? p.rankSlug}
                                 </span>
                                 {p.isStarter && (
-                                  <Badge variant="outline" className="text-[9px] px-1 py-0 border-cyan-500/50 text-cyan-300">
+                                  <Badge variant="outline" className="rounded-none text-[9px] px-1 py-0 border-[var(--spa-border-cyan)] text-[var(--spa-cyan)]">
                                     STARTER
                                   </Badge>
                                 )}
                                 {isSlotted && (
-                                  <Badge variant="outline" className="text-[9px] px-1 py-0 border-amber-500/50 text-amber-300">
+                                  <Badge variant="outline" className="rounded-none text-[9px] px-1 py-0 border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)]">
                                     SLOTTED
                                   </Badge>
                                 )}
                               </div>
-                              <div className="text-[10px] font-mono text-slate-400 truncate">
+                              <div className="text-[10px] font-mono text-[var(--spa-text-secondary)] truncate">
                                 #{p.pilotId} · {p.slug} · {p.factionSlug}
                               </div>
                             </div>
@@ -470,8 +477,8 @@ export const AccountPilotInventoryModal: React.FC<AccountPilotInventoryModalProp
                               variant="outline"
                               className={
                                 owned > 0
-                                  ? 'font-mono text-xs border-emerald-400 text-emerald-200 min-w-[44px] justify-center'
-                                  : 'font-mono text-xs border-slate-700 text-slate-500 min-w-[44px] justify-center'
+                                  ? 'rounded-none font-mono text-xs border-[var(--spa-border-emerald)] text-[var(--spa-emerald)] min-w-[44px] justify-center'
+                                  : 'rounded-none font-mono text-xs border-[var(--spa-border-dim)] text-[var(--spa-text-muted)] min-w-[44px] justify-center'
                               }
                             >
                               x{owned}
@@ -487,14 +494,15 @@ export const AccountPilotInventoryModal: React.FC<AccountPilotInventoryModalProp
                                   `Removed 1x ${p.name} from ${target?.username}.`
                                 )
                               }
-                              className="h-7 w-7 p-0 border-slate-700 text-slate-300 hover:text-rose-300 cursor-pointer"
+                              className="h-7 w-7 p-0 rounded-none border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-danger)] cursor-pointer"
                               title="Remove 1 copy"
                             >
                               <Minus className="size-3.5" />
                             </Button>
-                            <Button
+                            <ChamferButton
                               type="button"
-                              size="sm"
+                              size="xs"
+                              variant="primary"
                               disabled={busy}
                               onClick={() =>
                                 void applyGrant(
@@ -502,14 +510,14 @@ export const AccountPilotInventoryModal: React.FC<AccountPilotInventoryModalProp
                                   `Granted +1 ${p.name} to ${target?.username}.`
                                 )
                               }
-                              className="h-7 px-2.5 text-xs font-mono font-semibold bg-emerald-500 text-slate-950 hover:bg-emerald-400 cursor-pointer"
                             >
-                              <Plus className="size-3 mr-0.5" />1
-                            </Button>
-                            <Button
+                              <Plus className="size-3" />
+                              <span>1</span>
+                            </ChamferButton>
+                            <ChamferButton
                               type="button"
-                              size="sm"
-                              variant="outline"
+                              size="xs"
+                              variant="telemetry"
                               disabled={busy}
                               onClick={() =>
                                 void applyGrant(
@@ -517,16 +525,15 @@ export const AccountPilotInventoryModal: React.FC<AccountPilotInventoryModalProp
                                   `Granted +5 ${p.name} to ${target?.username}.`
                                 )
                               }
-                              className="h-7 px-2 text-xs font-mono border-emerald-500/45 text-emerald-200 hover:bg-emerald-950/40 cursor-pointer"
                             >
                               +5
-                            </Button>
+                            </ChamferButton>
                           </div>
                         </div>
                       );
                     })}
                     {filteredPilots.length === 0 && (
-                      <div className="py-10 text-center text-xs text-slate-500">
+                      <div className="py-10 text-center text-xs text-[var(--spa-text-muted)]">
                         No pilots match this filter.
                       </div>
                     )}
@@ -536,22 +543,22 @@ export const AccountPilotInventoryModal: React.FC<AccountPilotInventoryModalProp
             )}
 
             {tab === 'resources' && (
-              <div className="rounded border border-slate-800 bg-slate-900/60 p-4 flex flex-col gap-4">
-                <div className="grid grid-cols-3 gap-3 font-mono">
-                  <div className="rounded border border-slate-800 bg-slate-950/75 p-3">
-                    <div className="text-[10px] uppercase text-slate-400">Tier 1 Scrap</div>
-                    <div className="text-lg font-bold text-slate-100 mt-0.5">
+              <TacticalFrame variant="telemetry" chamfer="sm" accent="none" contentClassName="p-4 flex flex-col gap-4">
+                <div className="grid grid-cols-3 gap-3 font-mono spa-tabular">
+                  <div className="spa-chamfer-sm border border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] p-3">
+                    <div className="text-[10px] uppercase text-[var(--spa-text-secondary)]">Tier 1 Scrap</div>
+                    <div className="text-lg font-bold text-[var(--spa-text-primary)] mt-0.5">
                       {inventory?.resources.tier1 ?? 0}
                     </div>
                   </div>
-                  <div className="rounded border border-slate-800 bg-slate-950/75 p-3">
-                    <div className="text-[10px] uppercase text-cyan-400">Tier 2 Cores</div>
-                    <div className="text-lg font-bold text-cyan-200 mt-0.5">
+                  <div className="spa-chamfer-sm border border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] p-3">
+                    <div className="text-[10px] uppercase text-[var(--spa-cyan)]">Tier 2 Cores</div>
+                    <div className="text-lg font-bold text-[var(--spa-cyan)] mt-0.5">
                       {inventory?.resources.tier2 ?? 0}
                     </div>
                   </div>
-                  <div className="rounded border border-slate-800 bg-slate-950/75 p-3">
-                    <div className="text-[10px] uppercase text-purple-400">Tier 3 Relics</div>
+                  <div className="spa-chamfer-sm border border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] p-3">
+                    <div className="text-[10px] uppercase text-purple-300">Tier 3 Relics</div>
                     <div className="text-lg font-bold text-purple-200 mt-0.5">
                       {inventory?.resources.tier3 ?? 0}
                     </div>
@@ -560,21 +567,21 @@ export const AccountPilotInventoryModal: React.FC<AccountPilotInventoryModalProp
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div className="flex flex-col gap-1">
-                    <span className="text-xs text-slate-300">T1 Delta (+/-)</span>
+                    <span className="text-xs text-[var(--spa-text-secondary)]">T1 Delta (+/-)</span>
                     <Input
                       type="number"
                       value={t1Delta}
                       onChange={(e) => setT1Delta(e.target.value)}
-                      className="h-8 text-xs font-mono bg-slate-950 border-slate-700"
+                      className="h-8 rounded-none text-xs font-mono bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)]"
                     />
                   </div>
                   <div className="flex flex-col gap-1">
-                    <span className="text-xs text-cyan-300">T2 Delta (+/-)</span>
+                    <span className="text-xs text-[var(--spa-cyan)]">T2 Delta (+/-)</span>
                     <Input
                       type="number"
                       value={t2Delta}
                       onChange={(e) => setT2Delta(e.target.value)}
-                      className="h-8 text-xs font-mono bg-slate-950 border-slate-700"
+                      className="h-8 rounded-none text-xs font-mono bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)]"
                     />
                   </div>
                   <div className="flex flex-col gap-1">
@@ -583,15 +590,16 @@ export const AccountPilotInventoryModal: React.FC<AccountPilotInventoryModalProp
                       type="number"
                       value={t3Delta}
                       onChange={(e) => setT3Delta(e.target.value)}
-                      className="h-8 text-xs font-mono bg-slate-950 border-slate-700"
+                      className="h-8 rounded-none text-xs font-mono bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)]"
                     />
                   </div>
                 </div>
 
                 <div className="flex justify-end">
-                  <Button
+                  <ChamferButton
                     type="button"
                     size="sm"
+                    variant="primary"
                     disabled={busy}
                     onClick={() =>
                       void applyGrant(
@@ -603,16 +611,16 @@ export const AccountPilotInventoryModal: React.FC<AccountPilotInventoryModalProp
                         `Adjusted crafting resources for ${target?.username}.`
                       )
                     }
-                    className="h-8 px-4 text-xs font-semibold bg-cyan-500 text-slate-950 hover:bg-cyan-400 cursor-pointer"
                   >
-                    <Sparkles className="size-3.5 mr-1.5" />
-                    Apply Crafting Delta
-                  </Button>
+                    <Sparkles className="size-3.5" />
+                    <span>Apply Crafting Delta</span>
+                  </ChamferButton>
                 </div>
-              </div>
+              </TacticalFrame>
             )}
           </div>
         )}
+        </TacticalFrame>
       </DialogContent>
     </Dialog>
   );

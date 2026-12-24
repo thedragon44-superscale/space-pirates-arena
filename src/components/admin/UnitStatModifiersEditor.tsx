@@ -6,6 +6,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { TacticalSelect } from '@/components/ui/tactical';
 import type {
   UnitStatModifier,
   UnitStatModifierOp,
@@ -277,9 +278,6 @@ export const UnitStatModifiersEditor: React.FC<UnitStatModifiersEditorProps> = (
     (durationSec ?? 0) <= 0 &&
     modifiers.some((m) => !INSTANT_SKILL_KEYS.has(m.varKey));
 
-  const selectCls =
-    'h-8 w-full rounded-md bg-slate-950/95 border border-slate-700/90 px-2 text-xs text-slate-100 focus:outline-none focus:border-amber-400 cursor-pointer';
-
   return (
     <div className="sm:col-span-2 rounded-lg border border-slate-800 bg-slate-900/55 p-3.5 flex flex-col gap-3">
       {/* Header + Count */}
@@ -358,26 +356,24 @@ export const UnitStatModifiersEditor: React.FC<UnitStatModifiersEditorProps> = (
             >
               {/* Variable selector */}
               <div className="col-span-12 sm:col-span-5">
-                <select
-                  aria-label={`Modifier ${idx + 1} variable`}
-                  className={selectCls}
+                <TacticalSelect
+                  searchable
+                  ariaLabel={`Modifier ${idx + 1} variable`}
                   value={mod.varKey}
-                  onChange={(e) => handleRowVarChange(idx, e.target.value)}
-                >
-                  {!meta && (
-                    <option value={mod.varKey}>{mod.varKey} (custom)</option>
-                  )}
-                  {groupedAll.map((grp) => (
-                    <optgroup key={grp.label} label={grp.label}>
-                      {grp.items.map((item) => (
-                        <option key={item.varKey} value={item.varKey}>
-                          {item.label}
-                          {item.unit ? ` (${item.unit})` : ''}
-                        </option>
-                      ))}
-                    </optgroup>
-                  ))}
-                </select>
+                  onValueChange={(val) => handleRowVarChange(idx, val)}
+                  options={[
+                    ...(!meta
+                      ? [{ value: mod.varKey, label: `${mod.varKey} (custom)`, badge: 'CUSTOM' }]
+                      : []),
+                    ...groupedAll.flatMap((grp) =>
+                      grp.items.map((item) => ({
+                        value: item.varKey,
+                        label: `${item.label}${item.unit ? ` (${item.unit})` : ''}`,
+                        badge: grp.label,
+                      }))
+                    ),
+                  ]}
+                />
               </div>
 
               {/* Operation + Value */}
@@ -410,55 +406,51 @@ export const UnitStatModifiersEditor: React.FC<UnitStatModifiersEditorProps> = (
               ) : isEnum ? (
                 <div className="col-span-10 sm:col-span-6 flex items-center gap-1.5">
                   <span className="text-[11px] font-mono text-slate-400 px-1.5 shrink-0">SET</span>
-                  <select
-                    aria-label={`Modifier ${idx + 1} option`}
-                    className={selectCls}
+                  <TacticalSelect
+                    ariaLabel={`Modifier ${idx + 1} option`}
                     value={mod.stringValue ?? meta?.enumOptions?.[0] ?? ''}
-                    onChange={(e) =>
+                    onValueChange={(val) =>
                       updateRow(idx, {
                         varKey: mod.varKey,
                         op: 'enum',
-                        stringValue: e.target.value,
+                        stringValue: val,
                       })
                     }
-                  >
-                    {(meta?.enumOptions ?? []).map((opt) => (
-                      <option key={opt} value={opt}>
-                        {formatEnumOptionLabel(opt)}
-                      </option>
-                    ))}
-                  </select>
+                    options={(meta?.enumOptions ?? []).map((opt) => ({
+                      value: opt,
+                      label: formatEnumOptionLabel(opt),
+                    }))}
+                  />
                 </div>
               ) : (
                 <>
                   <div className="col-span-5 sm:col-span-3">
                     {mod.varKey.startsWith('special.') ? (
-                      <select
-                        aria-label={`Modifier ${idx + 1} operation`}
-                        className={selectCls}
+                      <TacticalSelect
+                        ariaLabel={`Modifier ${idx + 1} operation`}
                         value={meta?.defaultOp || mod.op}
+                        onValueChange={() => {}}
                         disabled
-                      >
-                        {(meta?.defaultOp || mod.op) === 'percent' ? (
-                          <option value="percent">% Percent</option>
-                        ) : (
-                          <option value="flat">+/- Flat</option>
-                        )}
-                      </select>
+                        options={[
+                          (meta?.defaultOp || mod.op) === 'percent'
+                            ? { value: 'percent', label: '% Percent' }
+                            : { value: 'flat', label: '+/- Flat' },
+                        ]}
+                      />
                     ) : (
-                      <select
-                        aria-label={`Modifier ${idx + 1} operation`}
-                        className={selectCls}
+                      <TacticalSelect
+                        ariaLabel={`Modifier ${idx + 1} operation`}
                         value={mod.op}
-                        onChange={(e) => {
-                          const nextOp = e.target.value as UnitStatModifierOp;
+                        onValueChange={(val) => {
+                          const nextOp = val as UnitStatModifierOp;
                           updateRow(idx, { varKey: mod.varKey, op: nextOp, value: mod.value ?? 0 });
                         }}
-                      >
-                        <option value="percent">% Percent</option>
-                        <option value="flat">+/- Flat</option>
-                        <option value="set">= Override</option>
-                      </select>
+                        options={[
+                          { value: 'percent', label: '% Percent' },
+                          { value: 'flat', label: '+/- Flat' },
+                          { value: 'set', label: '= Override' },
+                        ]}
+                      />
                     )}
                   </div>
                   <div className="col-span-5 sm:col-span-3 relative">
@@ -528,34 +520,29 @@ export const UnitStatModifiersEditor: React.FC<UnitStatModifiersEditorProps> = (
             />
           </div>
           <div className="sm:col-span-5">
-            <select
-              aria-label="Variable to add"
-              className={selectCls}
+            <TacticalSelect
+              searchable
+              ariaLabel="Variable to add"
               value={effectivePickerKey}
-              onChange={(e) => setPickerVarKey(e.target.value)}
+              emptyText="No matching variables"
+              onValueChange={setPickerVarKey}
               disabled={filteredRegistry.length === 0}
-            >
-              {filteredRegistry.length === 0 ? (
-                <option value="">No matching variables</option>
-              ) : (
-                groupedFiltered.map((grp) => (
-                  <optgroup key={grp.label} label={grp.label}>
-                    {grp.items.map((item) => (
-                      <option key={item.varKey} value={item.varKey}>
-                        {item.label}
-                        {item.valueType === 'boolean'
-                          ? ' [Bool]'
-                          : item.valueType === 'enum'
-                            ? ' [Enum]'
-                            : item.unit
-                              ? ` (${item.unit})`
-                              : ''}
-                      </option>
-                    ))}
-                  </optgroup>
-                ))
+              options={groupedFiltered.flatMap((grp) =>
+                grp.items.map((item) => ({
+                  value: item.varKey,
+                  label: `${item.label}${
+                    item.valueType === 'boolean'
+                      ? ' [Bool]'
+                      : item.valueType === 'enum'
+                        ? ' [Enum]'
+                        : item.unit
+                          ? ` (${item.unit})`
+                          : ''
+                  }`,
+                  badge: grp.label,
+                }))
               )}
-            </select>
+            />
           </div>
           <div className="sm:col-span-3">
             <Button

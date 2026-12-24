@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   Check,
   CheckCircle2,
+  Coins,
   Copy,
   Crown,
   Gift,
@@ -59,12 +60,17 @@ import {
 } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
-import { MenuSpaceBackdrop } from '../common/MenuSpaceBackdrop';
+import { ChamferButton, SecondaryWorkbenchBar } from '@/components/ui/tactical';
+import { formatSpaceBucks } from '../../services/storeService';
+import type { DeckOpsSuiteId } from '../common/DeckOpsSwitcher';
 import { AccountPilotInventoryModal } from './AccountPilotInventoryModal';
+import { AccountSpaceBucksModal, SpaceBucksBundlesModal } from './AccountSpaceBucksModal';
+import { EngineeringBayBackdrop, EngineeringSuitePills } from './EngineeringSuiteBar';
 
 export interface AccountsAdminDashboardProps {
   player: PlayerSession;
   onBackToMenu: () => void;
+  onSelectSuite?: (suite: DeckOpsSuiteId) => void;
 }
 
 type AssignableRole = Exclude<PlayerRole, 'super_admin'>;
@@ -120,10 +126,10 @@ const ASSIGNABLE_ROLE_ITEMS: Record<AssignableRole, string> = {
 };
 
 const ROLE_BADGE_CLASSES: Record<PlayerRole, string> = {
-  super_admin: 'bg-[var(--spa-crimson)]/18 border-[var(--spa-crimson)]/55 text-[var(--spa-crimson)]',
+  super_admin: 'bg-[var(--spa-danger)]/18 border-[var(--spa-danger)]/55 text-[var(--spa-danger)]',
   house_admin: 'bg-[var(--spa-amber)]/18 border-[var(--spa-amber)]/50 text-[var(--spa-amber)]',
   dev_tester: 'bg-[var(--spa-cyan)]/18 border-[var(--spa-cyan)]/50 text-[var(--spa-cyan)]',
-  player: 'bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] text-[var(--spa-text-secondary)]',
+  player: 'bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)]',
 };
 
 function formatTimestamp(iso?: string | null): string {
@@ -141,6 +147,7 @@ function formatTimestamp(iso?: string | null): string {
 export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
   player,
   onBackToMenu,
+  onSelectSuite,
 }) => {
   useSubmodeTag('Accounts Admin');
   const isSuperAdmin = isSuperAdminRole(player.role);
@@ -195,6 +202,8 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
   // Rotate Password Dialog state
   const [rotateTarget, setRotateTarget] = useState<PlayerProfile | null>(null);
   const [inventoryTarget, setInventoryTarget] = useState<PlayerProfile | null>(null);
+  const [walletTarget, setWalletTarget] = useState<PlayerProfile | null>(null);
+  const [bundlesModalOpen, setBundlesModalOpen] = useState(false);
   const [rotateGenerate, setRotateGenerate] = useState<boolean>(true);
   const [rotateManualPw, setRotateManualPw] = useState<string>('');
   const [rotateBusy, setRotateBusy] = useState<boolean>(false);
@@ -553,9 +562,9 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
 
   if (!isSuperAdmin) {
     return (
-      <div className="h-full w-full bg-[var(--spa-bg-void)] text-[var(--spa-text-primary)] flex flex-col items-center justify-center gap-4 p-6">
-        <ShieldAlert className="size-10 text-[var(--spa-crimson)]" />
-        <div className="font-display text-xl font-bold uppercase tracking-[0.12em] text-[var(--spa-crimson)]">
+      <div className="h-full w-full bg-[var(--spa-bg-obsidian)] text-[var(--spa-text-primary)] flex flex-col items-center justify-center gap-4 p-6">
+        <ShieldAlert className="size-10 text-[var(--spa-danger)]" />
+        <div className="font-display text-xl font-bold uppercase tracking-[0.12em] text-[var(--spa-danger)]">
           Super Admin Authorization Required
         </div>
         <p className="text-xs font-mono text-[var(--spa-text-secondary)] text-center max-w-md">
@@ -566,7 +575,7 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
           type="button"
           variant="outline"
           onClick={onBackToMenu}
-          className="rounded-none bg-[var(--spa-bg-surface)] hover:bg-[var(--spa-bg-elevated)] border-[var(--spa-border-subtle)] text-[var(--spa-text-primary)] transition-colors duration-75 ease-linear cursor-pointer"
+          className="rounded-none bg-[var(--spa-surface-bulkhead)] hover:bg-[var(--spa-surface-smoked-hover)] border-[var(--spa-border-dim)] text-[var(--spa-text-primary)] transition-colors duration-75 ease-linear cursor-pointer"
         >
           <ArrowLeft className="size-3.5" />
           <span>Back to Command Bridge</span>
@@ -576,81 +585,87 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
   }
 
   return (
-    <div className="relative h-full w-full overflow-hidden bg-transparent text-[var(--spa-text-primary)] flex flex-col select-none">
-      <MenuSpaceBackdrop accentTint="amber" />
+    <div className="relative h-full w-full overflow-hidden bg-[#05070d] text-[var(--spa-text-primary)] flex flex-col select-none">
+      <EngineeringBayBackdrop />
 
-      {/* Top Workbench Bar */}
-      <div className="relative z-10 shrink-0 px-5 py-3 bg-[var(--spa-bg-surface)] border-b border-[var(--spa-border-subtle)] flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={onBackToMenu}
-            className="h-8 rounded-none px-2.5 bg-[var(--spa-bg-well)] hover:bg-[var(--spa-bg-elevated)] border-[var(--spa-border-subtle)] text-[var(--spa-text-primary)] font-mono text-[11px] transition-colors duration-75 ease-linear cursor-pointer"
-          >
-            <ArrowLeft className="size-3.5" />
-            <span>Bridge</span>
-          </Button>
-          <div className="flex items-center gap-2 min-w-0">
-            <div className="size-8 bg-[var(--spa-crimson)]/18 border border-[var(--spa-crimson)]/50 text-[var(--spa-crimson)] flex items-center justify-center shrink-0">
-              <ShieldCheck className="size-4" />
+      {/* Standardized h-10 SecondaryWorkbenchBar */}
+      <SecondaryWorkbenchBar
+        accent="magenta"
+        left={
+          <>
+            <EngineeringSuitePills
+              player={player}
+              activeSuite="accounts-admin"
+              onSelectSuite={onSelectSuite}
+            />
+            <div className="hidden lg:block h-4 w-px bg-[var(--spa-border-dim)] shrink-0" />
+            <div className="flex items-center gap-2 min-w-0">
+              <ShieldCheck className="size-3.5 text-[var(--spa-danger)] shrink-0" />
+              <span className="font-display text-xs font-bold uppercase tracking-[0.1em] text-[var(--spa-text-primary)] truncate">
+                Accounts Command Ledger
+              </span>
+              <span className="hidden 2xl:inline text-[10px] font-mono text-[var(--spa-text-muted)] truncate">
+                · RBAC · {player.username}
+              </span>
             </div>
-            <div className="min-w-0">
-              <h1 className="font-display text-base sm:text-lg font-extrabold uppercase tracking-[0.1em] text-[var(--spa-text-primary)] leading-tight truncate">
-                Accounts &amp; Authorization Admin
-              </h1>
-              <div className="text-[10px] font-mono text-[var(--spa-text-secondary)] truncate">
-                PostgreSQL RBAC · Account Minting · Schema Password Rotation · Signed in as{' '}
-                <span className="text-[var(--spa-crimson)] font-bold">{player.username}</span>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            type="button"
-            size="sm"
-            onClick={openMintDialog}
-            className="h-8 rounded-none px-3 bg-[var(--spa-emerald)]/18 hover:bg-[var(--spa-emerald)]/28 border border-[var(--spa-emerald)]/50 text-[var(--spa-emerald)] font-mono text-[11px] font-bold uppercase transition-colors duration-75 ease-linear cursor-pointer"
-          >
-            <UserPlus className="size-3.5" />
-            <span>Mint Account</span>
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={openSchemaDialog}
-            className="h-8 rounded-none px-3 bg-[var(--spa-amber)]/14 hover:bg-[var(--spa-amber)]/24 border-[var(--spa-amber)]/45 text-[var(--spa-amber)] font-mono text-[11px] font-bold uppercase transition-colors duration-75 ease-linear cursor-pointer"
-          >
-            <SlidersHorizontal className="size-3.5" />
-            <span>Password Schema</span>
-          </Button>
-          <label className="inline-flex items-center gap-2 px-2 text-[11px] font-mono text-[var(--spa-text-secondary)] cursor-pointer">
-            <Switch checked={autoPoll} onCheckedChange={setAutoPoll} />
-            <span>Poll 10s</span>
-          </label>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={refreshing || loading}
-            onClick={() => void loadPlayers(true)}
-            className="h-8 rounded-none px-2.5 bg-[var(--spa-cyan)]/14 hover:bg-[var(--spa-cyan)]/24 border-[var(--spa-cyan)]/45 text-[var(--spa-cyan)] font-mono text-[11px] transition-colors duration-75 ease-linear cursor-pointer"
-          >
-            <RefreshCw className={`size-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-            <span>Refresh</span>
-          </Button>
-        </div>
-      </div>
+          </>
+        }
+        right={
+          <>
+            <ChamferButton
+              type="button"
+              variant="primary"
+              size="xs"
+              onClick={openMintDialog}
+              className="h-7"
+            >
+              <UserPlus className="size-3.5" />
+              <span>Mint Account</span>
+            </ChamferButton>
+            <ChamferButton
+              type="button"
+              variant="telemetry"
+              size="xs"
+              onClick={openSchemaDialog}
+              className="h-7"
+            >
+              <SlidersHorizontal className="size-3" />
+              <span className="hidden sm:inline">PW Schema</span>
+            </ChamferButton>
+            <label className="hidden md:inline-flex items-center gap-1.5 px-1.5 text-[10px] font-mono text-[var(--spa-text-secondary)] cursor-pointer">
+              <Switch checked={autoPoll} onCheckedChange={setAutoPoll} />
+              <span>10s</span>
+            </label>
+            <ChamferButton
+              type="button"
+              variant="telemetry"
+              size="xs"
+              onClick={() => setBundlesModalOpen(true)}
+              className="h-7"
+            >
+              <Coins className="size-3 text-[var(--spa-amber-hot)]" />
+              <span className="hidden sm:inline">Bundles</span>
+            </ChamferButton>
+            <ChamferButton
+              type="button"
+              variant="ghost"
+              size="xs"
+              disabled={refreshing || loading}
+              onClick={() => void loadPlayers(true)}
+              className="h-7 bg-[var(--spa-border-dim)]"
+              title="Refresh Accounts"
+            >
+              <RefreshCw className={`size-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+            </ChamferButton>
+          </>
+        }
+      />
 
       <ScrollArea className="relative z-10 flex-1 min-h-0">
         <div className="max-w-7xl mx-auto px-5 py-5 flex flex-col gap-4">
           {/* KPI Summary Strip */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-            <div className="bg-[var(--spa-bg-surface)] border border-[var(--spa-border-subtle)] p-3.5 flex items-center justify-between">
+            <div className="bg-[var(--spa-surface-bulkhead)] border border-[var(--spa-border-dim)] p-3.5 flex items-center justify-between">
               <div>
                 <div className="text-[10px] font-mono uppercase tracking-[0.14em] text-[var(--spa-text-secondary)]">
                   Registered Accounts
@@ -662,7 +677,7 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
               <Users className="size-5 text-[var(--spa-text-muted)]" />
             </div>
 
-            <div className="bg-[var(--spa-bg-surface)] border border-[var(--spa-emerald)]/35 p-3.5 flex items-center justify-between">
+            <div className="bg-[var(--spa-surface-bulkhead)] border border-[var(--spa-emerald)]/35 p-3.5 flex items-center justify-between">
               <div>
                 <div className="text-[10px] font-mono uppercase tracking-[0.14em] text-[var(--spa-emerald)]">
                   Online in Arena Now
@@ -674,7 +689,7 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
               <Radio className="size-5 text-[var(--spa-emerald)]" />
             </div>
 
-            <div className="bg-[var(--spa-bg-surface)] border border-[var(--spa-cyan)]/35 p-3.5 flex items-center justify-between">
+            <div className="bg-[var(--spa-surface-bulkhead)] border border-[var(--spa-cyan)]/35 p-3.5 flex items-center justify-between">
               <div>
                 <div className="text-[10px] font-mono uppercase tracking-[0.14em] text-[var(--spa-cyan)]">
                   Active / Dev Testers
@@ -689,7 +704,7 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
               <Wrench className="size-5 text-[var(--spa-cyan)]" />
             </div>
 
-            <div className="bg-[var(--spa-bg-surface)] border border-[var(--spa-amber)]/35 p-3.5 flex items-center justify-between">
+            <div className="bg-[var(--spa-surface-bulkhead)] border border-[var(--spa-amber)]/35 p-3.5 flex items-center justify-between">
               <div>
                 <div className="text-[10px] font-mono uppercase tracking-[0.14em] text-[var(--spa-amber)]">
                   Admin Accounts
@@ -704,7 +719,7 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
 
           {/* One-Time Generated Password Reveal Card */}
           {issuedCred && (
-            <div className="bg-[var(--spa-bg-surface)] border border-[var(--spa-emerald)]/60 p-4 flex flex-wrap items-center justify-between gap-3 shadow-[0_0_24px_rgba(16,185,129,0.16)]">
+            <div className="bg-[var(--spa-surface-bulkhead)] border border-[var(--spa-emerald)]/60 p-4 flex flex-wrap items-center justify-between gap-3 shadow-[0_0_24px_rgba(16,185,129,0.16)]">
               <div className="flex flex-col gap-1 min-w-0">
                 <div className="text-[10px] font-mono uppercase tracking-[0.16em] text-[var(--spa-emerald)] flex items-center gap-1.5">
                   <KeyRound className="size-3.5" />
@@ -716,7 +731,7 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
                   </span>
                   <span className="text-[var(--spa-text-secondary)]">
                     Password:{' '}
-                    <code className="px-2 py-0.5 bg-[var(--spa-bg-void)] border border-[var(--spa-emerald)]/45 text-[var(--spa-emerald)] font-bold">
+                    <code className="px-2 py-0.5 bg-[var(--spa-bg-obsidian)] border border-[var(--spa-emerald)]/45 text-[var(--spa-emerald)] font-bold">
                       {issuedCred.password}
                     </code>
                   </span>
@@ -747,7 +762,7 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
                       'pair'
                     )
                   }
-                  className="h-8 rounded-none px-2.5 bg-[var(--spa-bg-well)] hover:bg-[var(--spa-bg-elevated)] border-[var(--spa-border-subtle)] text-[var(--spa-text-primary)] font-mono text-[11px] transition-colors duration-75 ease-linear cursor-pointer"
+                  className="h-8 rounded-none px-2.5 bg-[var(--spa-surface-well)] hover:bg-[var(--spa-surface-smoked-hover)] border-[var(--spa-border-dim)] text-[var(--spa-text-primary)] font-mono text-[11px] transition-colors duration-75 ease-linear cursor-pointer"
                 >
                   {copiedKey === 'pair' ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
                   <span>{copiedKey === 'pair' ? 'Copied Pair' : 'Copy Login Pair'}</span>
@@ -758,7 +773,7 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
                   variant="outline"
                   aria-label="Dismiss credentials banner"
                   onClick={() => setIssuedCred(null)}
-                  className="size-8 rounded-none bg-[var(--spa-bg-well)] hover:bg-[var(--spa-bg-elevated)] border-[var(--spa-border-subtle)] text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)] cursor-pointer"
+                  className="size-8 rounded-none bg-[var(--spa-surface-well)] hover:bg-[var(--spa-surface-smoked-hover)] border-[var(--spa-border-dim)] text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)] cursor-pointer"
                 >
                   <X className="size-3.5" />
                 </Button>
@@ -767,7 +782,7 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
           )}
 
           {/* Role Authorization Legend */}
-          <div className="bg-[var(--spa-bg-surface)] border border-[var(--spa-border-subtle)] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-[var(--spa-text-secondary)]">
+          <div className="bg-[var(--spa-surface-bulkhead)] border border-[var(--spa-border-dim)] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-[var(--spa-text-secondary)]">
             <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
               <span>
                 <strong className="text-[var(--spa-text-primary)]">Player:</strong> Arena, Campaign, Loadouts
@@ -780,7 +795,7 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
                 Builder, Edit/Delete maps
               </span>
               <span>
-                <strong className="text-[var(--spa-crimson)]">Super Admin:</strong> + Accounts &amp; Password
+                <strong className="text-[var(--spa-danger)]">Super Admin:</strong> + Accounts &amp; Password
                 Control
               </span>
             </div>
@@ -793,7 +808,7 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
 
           {/* Feedback Banners */}
           {error && (
-            <div className="px-3.5 py-2 bg-[var(--spa-crimson)]/15 border border-[var(--spa-crimson)]/50 text-[var(--spa-crimson)] font-mono text-xs flex items-center gap-2">
+            <div className="px-3.5 py-2 bg-[var(--spa-danger)]/15 border border-[var(--spa-danger)]/50 text-[var(--spa-danger)] font-mono text-xs flex items-center gap-2">
               <ShieldAlert className="size-4 shrink-0" />
               <span>{error}</span>
             </div>
@@ -813,7 +828,7 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search username, ID, rank, notes..."
-                className="h-8 pl-8 bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] text-xs font-mono text-[var(--spa-text-primary)] rounded-none"
+                className="h-8 pl-8 bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] text-xs font-mono text-[var(--spa-text-primary)] rounded-none"
               />
             </div>
 
@@ -822,7 +837,7 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
               value={roleFilter}
               onValueChange={(val) => setRoleFilter((val as RoleFilter) || 'all')}
             >
-              <SelectTrigger className="h-8 w-[155px] bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] text-xs font-mono rounded-none">
+              <SelectTrigger className="h-8 w-[155px] bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] text-xs font-mono rounded-none">
                 <SelectValue placeholder="All Roles" />
               </SelectTrigger>
               <SelectContent className="font-mono text-xs">
@@ -839,7 +854,7 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
               value={statusFilter}
               onValueChange={(val) => setStatusFilter((val as StatusFilter) || 'all')}
             >
-              <SelectTrigger className="h-8 w-[150px] bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] text-xs font-mono rounded-none">
+              <SelectTrigger className="h-8 w-[150px] bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] text-xs font-mono rounded-none">
                 <SelectValue placeholder="All Statuses" />
               </SelectTrigger>
               <SelectContent className="font-mono text-xs">
@@ -852,9 +867,9 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
           </div>
 
           {/* Accounts Table */}
-          <div className="bg-[var(--spa-bg-surface)] border border-[var(--spa-border-subtle)] overflow-x-auto">
+          <div className="bg-[var(--spa-surface-bulkhead)] border border-[var(--spa-border-dim)] overflow-x-auto">
             <table className="w-full text-left border-collapse font-mono text-xs">
-              <thead className="bg-[var(--spa-bg-well)] border-b border-[var(--spa-border-subtle)] text-[10px] uppercase tracking-[0.14em] text-[var(--spa-text-secondary)]">
+              <thead className="bg-[var(--spa-surface-well)] border-b border-[var(--spa-border-dim)] text-[10px] uppercase tracking-[0.14em] text-[var(--spa-text-secondary)]">
                 <tr>
                   <th className="px-3 py-2.5">ID</th>
                   <th className="px-3 py-2.5">Commander</th>
@@ -1036,6 +1051,18 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
                               size="xs"
                               variant="outline"
                               disabled={isBusy}
+                              onClick={() => setWalletTarget(acc)}
+                              className="h-7 px-2 bg-amber-500/12 hover:bg-amber-500/24 border-amber-400/40 text-amber-200 font-mono text-[10px] cursor-pointer"
+                              title="Mint, Grant, or Debit Space Bucks"
+                            >
+                              <Coins className="size-3" />
+                              <span>{formatSpaceBucks(acc.balanceCents ?? 0)}</span>
+                            </Button>
+                            <Button
+                              type="button"
+                              size="xs"
+                              variant="outline"
+                              disabled={isBusy}
                               onClick={() => setInventoryTarget(acc)}
                               className="h-7 px-2 bg-emerald-500/12 hover:bg-emerald-500/24 border-emerald-400/40 text-emerald-200 font-mono text-[10px] cursor-pointer"
                             >
@@ -1078,8 +1105,8 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
 
       {/* 1. MINT NEW ACCOUNT DIALOG */}
       <Dialog open={mintOpen} onOpenChange={setMintOpen}>
-        <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto border-[var(--spa-emerald)]/45 bg-[var(--spa-bg-surface)] p-6 gap-4">
-          <DialogHeader className="border-b border-[var(--spa-border-subtle)] pb-3 pr-8">
+        <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto border-[var(--spa-emerald)]/45 bg-[var(--spa-surface-bulkhead)] p-6 gap-4">
+          <DialogHeader className="border-b border-[var(--spa-border-dim)] pb-3 pr-8">
             <DialogDescription className="text-[10px] font-mono uppercase tracking-[0.16em] text-[var(--spa-emerald)] flex items-center gap-1.5">
               <UserPlus className="size-3.5" />
               <span>PostgreSQL Account Provisioning</span>
@@ -1098,7 +1125,7 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
                   onChange={(e) => setMintUsername(e.target.value)}
                   placeholder="tester01"
                   required
-                  className="h-8 bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] text-xs rounded-none"
+                  className="h-8 bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] text-xs rounded-none"
                 />
               </div>
 
@@ -1109,7 +1136,7 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
                   value={mintRole}
                   onValueChange={(v) => setMintRole((v as AssignableRole) || 'player')}
                 >
-                  <SelectTrigger className="h-8 bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] text-xs rounded-none">
+                  <SelectTrigger className="h-8 bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] text-xs rounded-none">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent className="bg-[#070c18] border-white/15 font-mono text-xs">
@@ -1129,7 +1156,7 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
                   value={mintRankId}
                   onValueChange={(v) => setMintRankId(v || '0')}
                 >
-                  <SelectTrigger className="h-8 bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] text-xs rounded-none">
+                  <SelectTrigger className="h-8 bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] text-xs rounded-none">
                     <SelectValue placeholder="Unassigned" />
                   </SelectTrigger>
                   <SelectContent className="bg-[#070c18] border-white/15 font-mono text-xs">
@@ -1143,13 +1170,13 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
                 </Select>
               </div>
 
-              <label className="h-8 px-2.5 bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] flex items-center justify-between cursor-pointer">
+              <label className="h-8 px-2.5 bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)] flex items-center justify-between cursor-pointer">
                 <span className="text-[11px] text-slate-300">Account Active</span>
                 <Switch checked={mintActive} onCheckedChange={setMintActive} />
               </label>
             </div>
 
-            <div className="flex flex-col gap-2 p-3 bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)]">
+            <div className="flex flex-col gap-2 p-3 bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)]">
               <label className="flex items-center justify-between cursor-pointer">
                 <span className="text-[11px] text-amber-200 font-bold">
                   Auto-Generate via Active Password Schema
@@ -1182,7 +1209,7 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
                 onChange={(e) => setMintNotes(e.target.value)}
                 rows={2}
                 placeholder="e.g., Friend dev tester account"
-                className="bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] text-xs rounded-none"
+                className="bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] text-xs rounded-none"
               />
             </div>
 
@@ -1220,8 +1247,8 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
           if (!open) setEditTarget(null);
         }}
       >
-        <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto border-[var(--spa-cyan)]/45 bg-[var(--spa-bg-surface)] p-6 gap-4">
-          <DialogHeader className="border-b border-[var(--spa-border-subtle)] pb-3 pr-8">
+        <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto border-[var(--spa-cyan)]/45 bg-[var(--spa-surface-bulkhead)] p-6 gap-4">
+          <DialogHeader className="border-b border-[var(--spa-border-dim)] pb-3 pr-8">
             <DialogDescription className="text-[10px] font-mono uppercase tracking-[0.16em] text-[var(--spa-cyan)] flex items-center gap-1.5">
               <Pencil className="size-3.5" />
               <span>Account #{editTarget?.playerId}</span>
@@ -1240,7 +1267,7 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
                     value={editUsername}
                     onChange={(e) => setEditUsername(e.target.value)}
                     required
-                    className="h-8 bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] text-xs rounded-none"
+                    className="h-8 bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] text-xs rounded-none"
                   />
                 </div>
 
@@ -1256,7 +1283,7 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
                       value={editRole}
                       onValueChange={(v) => setEditRole((v as AssignableRole) || 'player')}
                     >
-                      <SelectTrigger className="h-8 bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] text-xs rounded-none">
+                      <SelectTrigger className="h-8 bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] text-xs rounded-none">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent className="bg-[#070c18] border-white/15 font-mono text-xs">
@@ -1277,7 +1304,7 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
                     value={editRankId}
                     onValueChange={(v) => setEditRankId(v || '0')}
                   >
-                    <SelectTrigger className="h-8 bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] text-xs rounded-none">
+                    <SelectTrigger className="h-8 bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] text-xs rounded-none">
                       <SelectValue placeholder="Unassigned" />
                     </SelectTrigger>
                     <SelectContent className="bg-[#070c18] border-white/15 font-mono text-xs">
@@ -1291,7 +1318,7 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
                   </Select>
                 </div>
 
-                <label className="h-8 px-2.5 bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] flex items-center justify-between cursor-pointer">
+                <label className="h-8 px-2.5 bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)] flex items-center justify-between cursor-pointer">
                   <span className="text-[11px] text-slate-300">Account Active</span>
                   <Switch
                     checked={editActive}
@@ -1309,7 +1336,7 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
                   value={editNotes}
                   onChange={(e) => setEditNotes(e.target.value)}
                   rows={2}
-                  className="bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] text-xs rounded-none"
+                  className="bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] text-xs rounded-none"
                 />
               </div>
 
@@ -1348,8 +1375,8 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
           if (!open) setRotateTarget(null);
         }}
       >
-        <DialogContent className="sm:max-w-md max-h-[90vh] overflow-y-auto border-[var(--spa-amber)]/45 bg-[var(--spa-bg-surface)] p-6 gap-4">
-          <DialogHeader className="border-b border-[var(--spa-border-subtle)] pb-3 pr-8">
+        <DialogContent className="sm:max-w-md max-h-[90vh] overflow-y-auto border-[var(--spa-amber)]/45 bg-[var(--spa-surface-bulkhead)] p-6 gap-4">
+          <DialogHeader className="border-b border-[var(--spa-border-dim)] pb-3 pr-8">
             <DialogDescription className="text-[10px] font-mono uppercase tracking-[0.16em] text-[var(--spa-amber)] flex items-center gap-1.5">
               <KeyRound className="size-3.5" />
               <span>Rotate Password &amp; Revoke Prior Sessions</span>
@@ -1374,7 +1401,7 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
                 )}
               </p>
 
-              <div className="flex flex-col gap-2 p-3 bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)]">
+              <div className="flex flex-col gap-2 p-3 bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)]">
                 <label className="flex items-center justify-between cursor-pointer">
                   <span className="text-[11px] text-amber-200 font-bold">
                     Generate Random via Schema
@@ -1427,8 +1454,8 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
 
       {/* 4. PASSWORD SCHEMA CONFIGURATOR DIALOG */}
       <Dialog open={schemaOpen} onOpenChange={setSchemaOpen}>
-        <DialogContent className="sm:max-w-xl max-h-[90vh] overflow-y-auto border-[var(--spa-amber)]/45 bg-[var(--spa-bg-surface)] p-6 gap-4">
-          <DialogHeader className="border-b border-[var(--spa-border-subtle)] pb-3 pr-8">
+        <DialogContent className="sm:max-w-xl max-h-[90vh] overflow-y-auto border-[var(--spa-amber)]/45 bg-[var(--spa-surface-bulkhead)] p-6 gap-4">
+          <DialogHeader className="border-b border-[var(--spa-border-dim)] pb-3 pr-8">
             <DialogDescription className="text-[10px] font-mono uppercase tracking-[0.16em] text-[var(--spa-amber)] flex items-center gap-1.5">
               <SlidersHorizontal className="size-3.5" />
               <span>PostgreSQL admin_password_schema</span>
@@ -1477,7 +1504,7 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
                     setSchemaLengthInput(String(clamped));
                     setSchemaDraft((prev) => ({ ...prev, length: clamped }));
                   }}
-                  className="h-8 bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] text-xs rounded-none"
+                  className="h-8 bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] text-xs rounded-none"
                 />
               </div>
 
@@ -1510,7 +1537,7 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
                     setSchemaGroupSizeInput(String(clamped));
                     setSchemaDraft((prev) => ({ ...prev, groupSize: clamped }));
                   }}
-                  className="h-8 bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] text-xs rounded-none"
+                  className="h-8 bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] text-xs rounded-none"
                 />
               </div>
 
@@ -1523,7 +1550,7 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
                     setSchemaDraft((prev) => ({ ...prev, groupSeparator: e.target.value }))
                   }
                   placeholder="-"
-                  className="h-8 bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] text-xs rounded-none"
+                  className="h-8 bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] text-xs rounded-none"
                 />
               </div>
             </div>
@@ -1536,7 +1563,7 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
                   maxLength={24}
                   onChange={(e) => setSchemaDraft((prev) => ({ ...prev, prefix: e.target.value }))}
                   placeholder="Optional (e.g. SPA-)"
-                  className="h-8 bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] text-xs rounded-none"
+                  className="h-8 bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] text-xs rounded-none"
                 />
               </div>
 
@@ -1546,7 +1573,7 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
                   value={schemaDraft.symbols}
                   onChange={(e) => setSchemaDraft((prev) => ({ ...prev, symbols: e.target.value }))}
                   placeholder="!@#$%^&*-_=+"
-                  className="h-8 bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] text-xs rounded-none"
+                  className="h-8 bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] text-xs rounded-none"
                 />
               </div>
             </div>
@@ -1563,7 +1590,7 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
               ).map(([key, label]) => (
                 <label
                   key={key}
-                  className="px-2.5 py-1.5 bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] flex items-center justify-between gap-2 cursor-pointer text-[11px] text-slate-300"
+                  className="px-2.5 py-1.5 bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)] flex items-center justify-between gap-2 cursor-pointer text-[11px] text-slate-300"
                 >
                   <span>{label}</span>
                   <Switch
@@ -1585,7 +1612,7 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
                   setSchemaDraft((prev) => ({ ...prev, customPattern: e.target.value }))
                 }
                 placeholder="e.g. UUU-LLLL-dddd-SS (leave blank for standard length mode)"
-                className="h-8 bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] text-xs rounded-none"
+                className="h-8 bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] text-xs rounded-none"
               />
               <div className="text-[10px] text-slate-500">
                 Tokens: <code className="text-slate-300">U</code>=upper,{' '}
@@ -1630,9 +1657,9 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
           if (!open) setConfirmSuspendTarget(null);
         }}
       >
-        <DialogContent className="sm:max-w-md max-h-[90vh] overflow-y-auto border-[var(--spa-crimson)]/45 bg-[var(--spa-bg-surface)] p-6 gap-4">
-          <DialogHeader className="border-b border-[var(--spa-border-subtle)] pb-3 pr-8">
-            <DialogDescription className="text-[10px] font-mono uppercase tracking-[0.16em] text-[var(--spa-crimson)] flex items-center gap-1.5">
+        <DialogContent className="sm:max-w-md max-h-[90vh] overflow-y-auto border-[var(--spa-danger)]/45 bg-[var(--spa-surface-bulkhead)] p-6 gap-4">
+          <DialogHeader className="border-b border-[var(--spa-border-dim)] pb-3 pr-8">
+            <DialogDescription className="text-[10px] font-mono uppercase tracking-[0.16em] text-[var(--spa-danger)] flex items-center gap-1.5">
               <ShieldAlert className="size-3.5" />
               <span>Revoke Account Access</span>
             </DialogDescription>
@@ -1675,6 +1702,21 @@ export const AccountsAdminDashboard: React.FC<AccountsAdminDashboardProps> = ({
       <AccountPilotInventoryModal
         target={inventoryTarget}
         onClose={() => setInventoryTarget(null)}
+      />
+
+      {/* 7. SUPER-ADMIN SPACE BUCKS TREASURY DIALOGS */}
+      <AccountSpaceBucksModal
+        target={walletTarget}
+        onClose={() => setWalletTarget(null)}
+        onBalanceUpdated={(playerId, nextBalanceCents) => {
+          setPlayers((prev) =>
+            prev.map((p) => (p.playerId === playerId ? { ...p, balanceCents: nextBalanceCents } : p))
+          );
+        }}
+      />
+      <SpaceBucksBundlesModal
+        open={bundlesModalOpen}
+        onClose={() => setBundlesModalOpen(false)}
       />
     </div>
   );

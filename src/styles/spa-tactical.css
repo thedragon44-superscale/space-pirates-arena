@@ -23,6 +23,7 @@
 
   /* Signature Telemetry & CTA Accents */
   --spa-cyan: #00e5ff;
+  --spa-cyan-hot: #5ef2ff;
   --spa-cyan-dim: rgba(0, 229, 255, 0.14);
   --spa-magenta: #ff2a85;
   --spa-magenta-dim: rgba(255, 42, 133, 0.14);

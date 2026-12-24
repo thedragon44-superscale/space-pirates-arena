@@ -5,6 +5,7 @@ import React, { useEffect, useState } from 'react';
 import {
   BookOpen,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   Crown,
   Gamepad2,
@@ -16,8 +17,11 @@ import {
   Music,
   Orbit,
   Package,
+  PanelLeftClose,
+  PanelLeftOpen,
   Search,
   Shield,
+  ShoppingBag,
   SlidersHorizontal,
   Swords,
   UserPlus,
@@ -32,7 +36,7 @@ import { cn } from '@/lib/utils';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { ChamferButton, TacticalKeycap } from '@/components/ui/tactical';
 
-export type SPAAdminTab = Exclude<AdminConfigTab, 'game-modes'> | 'media';
+export type SPAAdminTab = Exclude<AdminConfigTab, 'game-modes'> | 'media' | 'store';
 export type ArenaConfigSubTab = 'rulesets' | 'modes';
 export type LoreAISubTab = 'commanders' | 'pilots' | 'lore';
 export type PilotCreatorSubTab = 'editor' | 'evo' | 'packs' | 'catalog';
@@ -104,6 +108,11 @@ const TOP_TAB_META: Record<
     label: 'Media Library',
     accent: 'cyan',
     icon: <Music className="size-3.5" />,
+  },
+  store: {
+    label: 'Storefront & Promos',
+    accent: 'amber',
+    icon: <ShoppingBag className="size-3.5" />,
   },
 };
 
@@ -325,7 +334,7 @@ export const AdminNavDrawer: React.FC<AdminNavDrawerProps> = ({
       <div
         aria-hidden="true"
         onClick={() => onOpenChange(false)}
-        className="fixed inset-0 bg-[rgba(3,5,10,0.72)] backdrop-blur-[2px]"
+        className="fixed inset-0 bg-[rgba(3,5,10,0.82)]"
       />
 
       {/* Left Slide-Over Tactical Panel */}
@@ -647,6 +656,27 @@ export const AdminNavDrawer: React.FC<AdminNavDrawerProps> = ({
                 </div>
               )}
             </div>
+
+            {/* 7. STOREFRONT & PROMOS */}
+            <div className="pt-1 mt-1 border-t border-[var(--spa-border-dim)]/60">
+              <button
+                type="button"
+                onClick={() => navigate({ tab: 'store' })}
+                className={cn(
+                  'w-full flex items-center justify-between gap-2 px-2.5 py-2 spa-chamfer-sm border text-left spa-snap cursor-pointer',
+                  route.tab === 'store'
+                    ? 'bg-[rgba(255,157,0,0.14)] border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)]'
+                    : 'border-transparent text-[var(--spa-text-primary)] hover:bg-white/[0.04] hover:border-[var(--spa-border-dim)]'
+                )}
+              >
+                <span className="flex items-center gap-2 min-w-0">
+                  <ShoppingBag className="size-3.5 shrink-0 text-[var(--spa-amber)]" />
+                  <span className="font-display text-[11px] font-bold uppercase tracking-[0.11em] truncate">
+                    Storefront &amp; Promos
+                  </span>
+                </span>
+              </button>
+            </div>
           </nav>
         </ScrollArea>
 
@@ -691,5 +721,331 @@ export const AdminNavDrawer: React.FC<AdminNavDrawerProps> = ({
         )}
       </aside>
     </div>
+  );
+};
+
+export interface AdminEngineeringRailProps {
+  expanded: boolean;
+  onToggleExpanded: () => void;
+  route: AdminNavRoute;
+  onSelectRoute: (patch: Partial<AdminNavRoute>) => void;
+}
+
+interface RailWorkspaceItem {
+  id: string;
+  label: string;
+  shortTitle: string;
+  icon: React.ReactNode;
+  accent: 'amber' | 'cyan';
+  isActive: (route: AdminNavRoute) => boolean;
+  patch: Partial<AdminNavRoute>;
+}
+
+interface RailBayGroup {
+  id: string;
+  title: string;
+  items: RailWorkspaceItem[];
+}
+
+const RAIL_BAYS: readonly RailBayGroup[] = [
+  {
+    id: 'core-laws',
+    title: 'Core Laws',
+    items: [
+      {
+        id: 'rulesets',
+        label: 'Global Rulesets',
+        shortTitle: 'Global Rulesets',
+        icon: <SlidersHorizontal className="size-4" />,
+        accent: 'amber',
+        isActive: (r) => r.tab === 'rulesets' && r.arenaConfigSubTab === 'rulesets',
+        patch: { tab: 'rulesets', arenaConfigSubTab: 'rulesets' },
+      },
+      {
+        id: 'modes',
+        label: 'Game Modes',
+        shortTitle: 'Game Modes',
+        icon: <Gamepad2 className="size-4" />,
+        accent: 'amber',
+        isActive: (r) => r.tab === 'rulesets' && r.arenaConfigSubTab === 'modes',
+        patch: { tab: 'rulesets', arenaConfigSubTab: 'modes' },
+      },
+    ],
+  },
+  {
+    id: 'fleet-economy',
+    title: 'Fleet & Economy',
+    items: [
+      {
+        id: 'units',
+        label: 'Units Roster',
+        shortTitle: 'Units Roster',
+        icon: <Shield className="size-4" />,
+        accent: 'amber',
+        isActive: (r) => r.tab === 'units',
+        patch: { tab: 'units' },
+      },
+      {
+        id: 'resources',
+        label: 'Resources',
+        shortTitle: 'Resources',
+        icon: <Layers className="size-4" />,
+        accent: 'amber',
+        isActive: (r) => r.tab === 'resources',
+        patch: { tab: 'resources' },
+      },
+      {
+        id: 'spawn-pools',
+        label: 'Map Spawn Pools',
+        shortTitle: 'Map Spawn Pools',
+        icon: <Orbit className="size-4" />,
+        accent: 'amber',
+        isActive: (r) => r.tab === 'spawn-pools',
+        patch: { tab: 'spawn-pools' },
+      },
+    ],
+  },
+  {
+    id: 'command-lore',
+    title: 'Command & Lore',
+    items: [
+      {
+        id: 'commanders',
+        label: 'AI Naval Commanders',
+        shortTitle: 'AI Commanders',
+        icon: <Swords className="size-4" />,
+        accent: 'amber',
+        isActive: (r) => r.tab === 'lore-ai' && r.loreSubTab === 'commanders',
+        patch: { tab: 'lore-ai', loreSubTab: 'commanders' },
+      },
+      {
+        id: 'pilot-editor',
+        label: 'Pilot Studio',
+        shortTitle: 'Pilot Studio',
+        icon: <UserPlus className="size-4" />,
+        accent: 'amber',
+        isActive: (r) => r.tab === 'lore-ai' && r.loreSubTab === 'pilots' && r.pilotSubTab === 'editor',
+        patch: { tab: 'lore-ai', loreSubTab: 'pilots', pilotSubTab: 'editor' },
+      },
+      {
+        id: 'pilot-evo',
+        label: 'Evo Trees',
+        shortTitle: 'Evo Trees',
+        icon: <GitBranch className="size-4" />,
+        accent: 'amber',
+        isActive: (r) => r.tab === 'lore-ai' && r.loreSubTab === 'pilots' && r.pilotSubTab === 'evo',
+        patch: { tab: 'lore-ai', loreSubTab: 'pilots', pilotSubTab: 'evo' },
+      },
+      {
+        id: 'pilot-packs',
+        label: 'Requisition Packs',
+        shortTitle: 'Requisition Packs',
+        icon: <Package className="size-4" />,
+        accent: 'amber',
+        isActive: (r) => r.tab === 'lore-ai' && r.loreSubTab === 'pilots' && r.pilotSubTab === 'packs',
+        patch: { tab: 'lore-ai', loreSubTab: 'pilots', pilotSubTab: 'packs' },
+      },
+      {
+        id: 'pilot-catalog',
+        label: 'Ranks & Catalogs',
+        shortTitle: 'Ranks & Catalogs',
+        icon: <Users className="size-4" />,
+        accent: 'amber',
+        isActive: (r) => r.tab === 'lore-ai' && r.loreSubTab === 'pilots' && r.pilotSubTab === 'catalog',
+        patch: { tab: 'lore-ai', loreSubTab: 'pilots', pilotSubTab: 'catalog' },
+      },
+      {
+        id: 'lore-hierarchy',
+        label: 'Canon Lore Hierarchy',
+        shortTitle: 'Canon Lore',
+        icon: <Crown className="size-4" />,
+        accent: 'amber',
+        isActive: (r) => r.tab === 'lore-ai' && r.loreSubTab === 'lore',
+        patch: { tab: 'lore-ai', loreSubTab: 'lore' },
+      },
+    ],
+  },
+  {
+    id: 'commerce',
+    title: 'Commerce',
+    items: [
+      {
+        id: 'store',
+        label: 'Storefront & Promos',
+        shortTitle: 'Storefront',
+        icon: <ShoppingBag className="size-4" />,
+        accent: 'amber',
+        isActive: (r) => r.tab === 'store',
+        patch: { tab: 'store' },
+      },
+    ],
+  },
+  {
+    id: 'media-library',
+    title: 'Media Library',
+    items: [
+      {
+        id: 'media-music',
+        label: 'Music (BGM)',
+        shortTitle: 'Music',
+        icon: <Music className="size-4" />,
+        accent: 'cyan',
+        isActive: (r) => r.tab === 'media' && r.mediaCategory === 'music',
+        patch: { tab: 'media', mediaCategory: 'music' },
+      },
+      {
+        id: 'media-sfx',
+        label: 'Sound Effects',
+        shortTitle: 'SFX',
+        icon: <Volume2 className="size-4" />,
+        accent: 'cyan',
+        isActive: (r) => r.tab === 'media' && r.mediaCategory === 'sfx',
+        patch: { tab: 'media', mediaCategory: 'sfx' },
+      },
+      {
+        id: 'media-voice',
+        label: 'Voice Clips',
+        shortTitle: 'Voice',
+        icon: <Mic className="size-4" />,
+        accent: 'cyan',
+        isActive: (r) => r.tab === 'media' && r.mediaCategory === 'voice',
+        patch: { tab: 'media', mediaCategory: 'voice' },
+      },
+      {
+        id: 'media-portrait',
+        label: 'Portraits',
+        shortTitle: 'Portraits',
+        icon: <UserSquare2 className="size-4" />,
+        accent: 'cyan',
+        isActive: (r) => r.tab === 'media' && r.mediaCategory === 'portrait',
+        patch: { tab: 'media', mediaCategory: 'portrait' },
+      },
+      {
+        id: 'media-backdrop',
+        label: 'Backdrops',
+        shortTitle: 'Backdrops',
+        icon: <ImageIcon className="size-4" />,
+        accent: 'cyan',
+        isActive: (r) => r.tab === 'media' && r.mediaCategory === 'backdrop',
+        patch: { tab: 'media', mediaCategory: 'backdrop' },
+      },
+    ],
+  },
+];
+
+/**
+ * Docked 52px collapsible Engineering Rail for SPAAdminDashboard (expands to 268px grouped tree).
+ * Replaces the blocking slide-over drawer on desktop viewports while preserving mobile drawer fallback.
+ */
+export const AdminEngineeringRail: React.FC<AdminEngineeringRailProps> = ({
+  expanded,
+  onToggleExpanded,
+  route,
+  onSelectRoute,
+}) => {
+  return (
+    <aside
+      aria-label="SPA Admin Engineering Rail"
+      className={cn(
+        'hidden md:flex flex-col shrink-0 h-full bg-[#090d17] border-r border-[var(--spa-border-dim)] select-none z-20 transition-[width] duration-75 ease-linear',
+        expanded ? 'w-[260px]' : 'w-[52px]'
+      )}
+    >
+      {/* Rail Header / Collapse Toggle */}
+      <div
+        className={cn(
+          'shrink-0 h-9 border-b border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)] flex items-center',
+          expanded ? 'justify-between px-3' : 'justify-center px-1'
+        )}
+      >
+        {expanded && (
+          <span className="font-display text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--spa-amber-hot)] truncate">
+            Engineering Bays
+          </span>
+        )}
+        <button
+          type="button"
+          onClick={onToggleExpanded}
+          title={expanded ? 'Collapse Engineering Rail (52px)' : 'Expand Engineering Rail (260px)'}
+          aria-label={expanded ? 'Collapse Engineering Rail' : 'Expand Engineering Rail'}
+          className="size-7 inline-flex items-center justify-center spa-chamfer-sm border border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-amber)] hover:text-[var(--spa-amber-hot)] spa-snap cursor-pointer"
+        >
+          {expanded ? (
+            <PanelLeftClose className="size-3.5" />
+          ) : (
+            <PanelLeftOpen className="size-3.5" />
+          )}
+        </button>
+      </div>
+
+      {/* Grouped 5-Bay Workspace Tree */}
+      <ScrollArea className="flex-1 min-h-0">
+        <nav className={cn('flex flex-col gap-2 py-2', expanded ? 'px-2' : 'px-1.5')}>
+          {RAIL_BAYS.map((bay, bayIdx) => (
+            <div key={bay.id} className="flex flex-col gap-0.5">
+              {expanded ? (
+                <div className="px-2 pt-1 pb-0.5 font-mono text-[9px] font-bold uppercase tracking-[0.16em] text-[var(--spa-text-muted)]">
+                  {bay.title}
+                </div>
+              ) : (
+                bayIdx > 0 && <div className="h-px bg-[var(--spa-border-dim)] my-1 mx-1" />
+              )}
+
+              {bay.items.map((item) => {
+                const active = item.isActive(route);
+                const activeStyles =
+                  item.accent === 'cyan'
+                    ? 'bg-[var(--spa-cyan-dim)] border-[var(--spa-border-cyan)] text-[var(--spa-cyan)]'
+                    : 'bg-[var(--spa-amber-dim)] border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)]';
+
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    title={item.label}
+                    aria-label={item.label}
+                    aria-current={active ? 'page' : undefined}
+                    onClick={() => onSelectRoute(item.patch)}
+                    className={cn(
+                      'relative flex items-center spa-chamfer-sm border spa-snap cursor-pointer',
+                      expanded
+                        ? 'h-8 px-2.5 gap-2.5 text-left w-full'
+                        : 'h-8 w-9 mx-auto justify-center',
+                      active
+                        ? activeStyles
+                        : 'border-transparent bg-transparent text-[var(--spa-text-secondary)] hover:bg-[var(--spa-surface-well)] hover:border-[var(--spa-border-dim)] hover:text-[var(--spa-text-primary)]'
+                    )}
+                  >
+                    {active && (
+                      <span
+                        aria-hidden="true"
+                        className={cn(
+                          'absolute left-0 top-1 bottom-1 w-[2px]',
+                          item.accent === 'cyan' ? 'bg-[var(--spa-cyan)]' : 'bg-[var(--spa-amber)]'
+                        )}
+                      />
+                    )}
+                    <span className="shrink-0">{item.icon}</span>
+                    {expanded && (
+                      <span className="font-mono text-[11px] font-semibold truncate">
+                        {item.label}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+        </nav>
+      </ScrollArea>
+
+      {/* Bottom Collapse Hint */}
+      {expanded && (
+        <div className="shrink-0 px-3 py-1.5 border-t border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)] flex items-center justify-between text-[9px] font-mono text-[var(--spa-text-muted)]">
+          <span>14 Workspaces · 5 Bays</span>
+          <ChevronLeft className="size-3" />
+        </div>
+      )}
+    </aside>
   );
 };

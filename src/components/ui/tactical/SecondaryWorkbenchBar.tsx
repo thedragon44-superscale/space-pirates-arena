@@ -1,0 +1,56 @@
+// src/components/ui/tactical/SecondaryWorkbenchBar.tsx
+// Standardized h-10 (40px) sticky bulkhead sub-header used across Player & Engineering Bay views.
+import React from 'react';
+import { cn } from '@/lib/utils';
+
+export type SecondaryWorkbenchBarAccent = 'cyan' | 'amber' | 'magenta' | 'emerald' | 'none';
+
+export interface SecondaryWorkbenchBarProps {
+  left?: React.ReactNode;
+  center?: React.ReactNode;
+  right?: React.ReactNode;
+  accent?: SecondaryWorkbenchBarAccent;
+  className?: string;
+}
+
+const ACCENT_BOTTOM_HAIRLINE: Record<SecondaryWorkbenchBarAccent, string> = {
+  none: '',
+  cyan: 'after:bg-[linear-gradient(90deg,var(--spa-cyan)_0%,transparent_48%)]',
+  amber: 'after:bg-[linear-gradient(90deg,var(--spa-amber)_0%,transparent_48%)]',
+  magenta: 'after:bg-[linear-gradient(90deg,var(--spa-magenta)_0%,transparent_48%)]',
+  emerald: 'after:bg-[linear-gradient(90deg,var(--spa-emerald)_0%,transparent_48%)]',
+};
+
+export const SecondaryWorkbenchBar: React.FC<SecondaryWorkbenchBarProps> = ({
+  left,
+  center,
+  right,
+  accent = 'none',
+  className,
+}) => {
+  return (
+    <div
+      className={cn(
+        'sticky top-0 z-20 h-10 shrink-0 w-full px-3 sm:px-4 spa-surface-bulkhead border-x-0 border-t-0 border-b border-[var(--spa-border-dim)] flex items-center justify-between gap-2 select-none',
+        accent !== 'none' &&
+          'relative after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-[1px] after:opacity-70',
+        ACCENT_BOTTOM_HAIRLINE[accent],
+        className
+      )}
+    >
+      <div className="flex items-center gap-2 min-w-0 shrink">
+        {left}
+      </div>
+
+      {center !== undefined && (
+        <div className="flex items-center justify-center gap-1.5 min-w-0 shrink">
+          {center}
+        </div>
+      )}
+
+      <div className="flex items-center justify-end gap-1.5 min-w-0 shrink-0">
+        {right}
+      </div>
+    </div>
+  );
+};

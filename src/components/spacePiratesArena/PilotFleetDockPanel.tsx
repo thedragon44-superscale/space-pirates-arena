@@ -29,6 +29,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { ScrollArea } from '@/components/ui/scroll-area';
+import { ChamferButton, TacticalFrame, TacticalSelect } from '@/components/ui/tactical';
 import type { PilotProfile } from '../../services/pilotAdminService';
 import {
   type PlayerFleetPilotSlot,
@@ -287,97 +288,100 @@ export const PilotFleetDockPanel: React.FC<PilotFleetDockPanelProps> = ({
   return (
     <>
       <Dialog open={open} onOpenChange={handleOuterOpenChange}>
-        <DialogContent className="sm:max-w-6xl max-w-6xl w-[96vw] h-[88vh] flex flex-col bg-slate-950 border border-cyan-500/40 text-slate-100 p-4 gap-3">
-        <DialogHeader className="shrink-0 border-b border-slate-800 pb-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2 pr-6">
+        <DialogContent className="sm:max-w-6xl max-w-6xl w-[96vw] h-[88vh] p-0 border-0 bg-transparent shadow-none flex flex-col">
+        <TacticalFrame
+          variant="bulkhead"
+          chamfer="md"
+          accent="cyan"
+          className="w-full h-full shadow-[0_24px_64px_rgba(0,0,0,0.88)]"
+          contentClassName="p-4 gap-3 flex flex-col min-h-0"
+        >
+        <DialogHeader className="shrink-0 border-b border-[var(--spa-border-dim)] pb-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 pr-8">
             <div>
-              <DialogTitle className="font-mono text-sm uppercase tracking-wider text-cyan-300 flex items-center gap-2">
+              <DialogTitle className="font-display text-sm font-bold uppercase tracking-[0.1em] text-[var(--spa-cyan)] flex items-center gap-2">
                 <Users className="size-4" />
                 40-Pilot Fleet Docking Roster (2 Battalions × 4 Squads × 5 Ships)
               </DialogTitle>
-              <DialogDescription className="font-mono text-[11px] text-slate-400">
+              <DialogDescription className="font-mono text-[11px] text-[var(--spa-text-secondary)]">
                 Assign unique pilot IDs per ship bay. Active combat deployment remains capped at 15 ships (excluding Admiral auxiliaries).
               </DialogDescription>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <Badge variant="outline" className="font-mono text-[10px] border-cyan-500/50 text-cyan-200">
+              <Badge variant="outline" className="rounded-none font-mono text-[10px] border-[var(--spa-border-cyan)] text-[var(--spa-cyan)]">
                 Slotted: {effectiveSlots.length}/40
               </Badge>
-              <Badge variant="outline" className="font-mono text-[10px] border-amber-500/50 text-amber-300">
+              <Badge variant="outline" className="rounded-none font-mono text-[10px] border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)]">
                 Grand Admiral: {validation.grandAdmiralCount}/1
               </Badge>
-              <Badge variant="outline" className="font-mono text-[10px] border-purple-500/50 text-purple-300">
+              <Badge variant="outline" className="rounded-none font-mono text-[10px] border-purple-500/50 text-purple-300">
                 B1 ADM: {validation.admiralCountByBattalion[1] ?? 0}/1 · B2 ADM:{' '}
                 {validation.admiralCountByBattalion[2] ?? 0}/1
               </Badge>
               {catalog && inventory && (
-                <Button
+                <ChamferButton
                   type="button"
-                  size="sm"
-                  variant="outline"
+                  size="xs"
+                  variant="telemetry"
                   onClick={() => {
                     setInspectPilotId(catalog.pilots[0]?.pilotId ?? null);
                     setInspectOpen(true);
                   }}
-                  className="h-7 px-2.5 text-[11px] font-mono border-amber-500/50 text-amber-200 hover:bg-amber-950/40"
                 >
-                  <PackageOpen className="size-3.5 mr-1" />
-                  Packs &amp; Evo (
-                  {Object.values(inventory.packs ?? {}).reduce((a, b) => a + b, 0)})
-                </Button>
+                  <PackageOpen className="size-3.5" />
+                  <span>
+                    Packs &amp; Evo (
+                    {Object.values(inventory.packs ?? {}).reduce((a, b) => a + b, 0)})
+                  </span>
+                </ChamferButton>
               )}
-              <Button
+              <ChamferButton
                 type="button"
-                size="sm"
-                variant="outline"
+                size="xs"
+                variant="ghost"
                 disabled={loading || saving}
                 onClick={() => void loadAll()}
-                className="h-7 px-2 text-[11px] font-mono border-slate-700"
+                title="Refresh roster"
               >
                 <RefreshCw className="size-3.5" />
-              </Button>
-              <Button
+              </ChamferButton>
+              <ChamferButton
                 type="button"
-                size="sm"
+                size="xs"
+                variant="primary"
                 disabled={saving || !validation.valid}
                 onClick={() => void handleSaveFleet()}
-                className="h-7 px-3 text-[11px] font-mono bg-emerald-500 text-slate-950 hover:bg-emerald-400"
               >
-                <Save className="size-3.5 mr-1" />
-                {saving ? 'Saving...' : dirty ? 'Save Fleet*' : 'Save Fleet'}
-              </Button>
+                <Save className="size-3.5" />
+                <span>{saving ? 'Saving...' : dirty ? 'Save Fleet*' : 'Save Fleet'}</span>
+              </ChamferButton>
             </div>
           </div>
         </DialogHeader>
 
         {/* Battalion Switcher + Validation Banner */}
-        <div className="shrink-0 flex flex-wrap items-center justify-between gap-2">
+        <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 min-h-[28px]">
           <div className="flex items-center gap-1.5">
             {([1, 2] as const).map((b) => (
-              <Button
+              <ChamferButton
                 key={b}
                 type="button"
-                size="sm"
-                variant={activeBattalion === b ? 'default' : 'outline'}
+                size="xs"
+                variant={activeBattalion === b ? 'primary' : 'telemetry'}
                 onClick={() => setActiveBattalion(b)}
-                className={
-                  activeBattalion === b
-                    ? 'h-7 px-3 text-xs font-mono bg-cyan-500 text-slate-950 hover:bg-cyan-400'
-                    : 'h-7 px-3 text-xs font-mono border-slate-700 bg-slate-900 text-slate-300'
-                }
               >
                 Battalion {b === 1 ? 'I (Squads 1–4)' : 'II (Squads 5–8)'}
-              </Button>
+              </ChamferButton>
             ))}
           </div>
 
           {statusMsg && (
             <div
-              className={`px-2.5 py-1 rounded border text-[11px] font-mono flex items-center gap-1.5 ${
+              className={`px-2.5 py-1 spa-chamfer-sm border text-[11px] font-mono flex items-center gap-1.5 ${
                 statusMsg.kind === 'ok'
-                  ? 'border-emerald-500/50 bg-emerald-950/50 text-emerald-300'
-                  : 'border-red-500/50 bg-red-950/50 text-red-300'
+                  ? 'border-[var(--spa-border-emerald)] bg-[var(--spa-emerald-dim)] text-[var(--spa-emerald)]'
+                  : 'border-[var(--spa-border-danger)] bg-[var(--spa-danger-dim)] text-[var(--spa-danger)]'
               }`}
             >
               {statusMsg.kind === 'ok' ? (
@@ -390,7 +394,7 @@ export const PilotFleetDockPanel: React.FC<PilotFleetDockPanelProps> = ({
           )}
 
           {!validation.valid && (
-            <div className="px-2.5 py-1 rounded border border-red-500/60 bg-red-950/60 text-[11px] font-mono text-red-200 flex items-center gap-1.5">
+            <div className="px-2.5 py-1 spa-chamfer-sm border border-[var(--spa-border-danger)] bg-[var(--spa-danger-dim)] text-[11px] font-mono text-[var(--spa-danger)] flex items-center gap-1.5">
               <AlertTriangle className="size-3.5 shrink-0" />
               <span className="truncate max-w-[440px]">{validation.errors[0]}</span>
             </div>
@@ -400,7 +404,7 @@ export const PilotFleetDockPanel: React.FC<PilotFleetDockPanelProps> = ({
         {/* Main 4-Squad × 5-Ship Grid for Active Battalion */}
         <ScrollArea className="flex-1 min-h-0 pr-2">
           {loading && !catalog ? (
-            <div className="p-8 text-center font-mono text-xs text-slate-400">
+            <div className="p-8 text-center font-mono text-xs text-[var(--spa-text-secondary)]">
               Hydrating Pilot Roster &amp; Rank Caps...
             </div>
           ) : (
@@ -416,18 +420,21 @@ export const PilotFleetDockPanel: React.FC<PilotFleetDockPanelProps> = ({
                   : null;
 
                 return (
-                  <div
+                  <TacticalFrame
                     key={globalSquadId}
-                    className="rounded border border-slate-800 bg-slate-900/60 p-3 flex flex-col gap-2.5"
+                    variant="telemetry"
+                    chamfer="sm"
+                    accent="none"
+                    contentClassName="p-3 flex flex-col gap-2.5"
                   >
                     {/* Squad Header + Pre-Match Synergy Bar */}
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/90 pb-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--spa-border-dim)] pb-2">
                       <div className="flex items-center gap-2 font-mono text-xs">
-                        <span className="font-bold text-cyan-300">
+                        <span className="font-display font-bold uppercase tracking-[0.06em] text-[var(--spa-cyan)]">
                           B{activeBattalion} · {sqComp?.name || `Squad ${globalSquadId}`}
                         </span>
                         {synergy?.leaderName && (
-                          <Badge variant="outline" className="text-[10px] border-amber-500/50 text-amber-200">
+                          <Badge variant="outline" className="rounded-none text-[10px] border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)]">
                             <Crown className="size-3 mr-1" />
                             Lead: {synergy.leaderRankLabel} {synergy.leaderName} ({synergy.leaderPlacementPref})
                           </Badge>
@@ -441,8 +448,8 @@ export const PilotFleetDockPanel: React.FC<PilotFleetDockPanelProps> = ({
                               variant="outline"
                               className={
                                 synergy.fullChainOfCommand
-                                  ? 'text-[10px] border-emerald-400 bg-emerald-500/20 text-emerald-200'
-                                  : 'text-[10px] border-slate-700 text-slate-400'
+                                  ? 'rounded-none text-[10px] border-[var(--spa-border-emerald)] bg-[var(--spa-emerald-dim)] text-[var(--spa-emerald)]'
+                                  : 'rounded-none text-[10px] border-[var(--spa-border-dim)] text-[var(--spa-text-muted)]'
                               }
                             >
                               <Sparkles className="size-3 mr-1" />
@@ -450,7 +457,7 @@ export const PilotFleetDockPanel: React.FC<PilotFleetDockPanelProps> = ({
                                 ? 'FULL CHAIN OF COMMAND (5/5)'
                                 : `Chain ${synergy.presentChainTiers.size}/5`}
                             </Badge>
-                            <Badge variant="outline" className="text-[10px] border-cyan-500/40 text-cyan-200">
+                            <Badge variant="outline" className="rounded-none text-[10px] border-[var(--spa-border-cyan)] text-[var(--spa-cyan)]">
                               <Award className="size-3 mr-1" />
                               Affinity {synergy.preferredMatches}/{synergy.slottedCount}
                             </Badge>
@@ -477,18 +484,18 @@ export const PilotFleetDockPanel: React.FC<PilotFleetDockPanelProps> = ({
                         return (
                           <div
                             key={shipIdx}
-                            className={`rounded border p-2 flex flex-col justify-between gap-1.5 font-mono text-[11px] min-h-[108px] ${
+                            className={`spa-chamfer-sm border p-2 flex flex-col justify-between gap-1.5 font-mono text-[11px] min-h-[108px] ${
                               slotErr
-                                ? 'border-red-500 bg-red-950/40'
+                                ? 'border-[var(--spa-danger)] bg-[var(--spa-danger-dim)]'
                                 : pilot
                                 ? prefMatched
-                                  ? 'border-emerald-500/60 bg-emerald-950/20'
-                                  : 'border-cyan-500/40 bg-slate-950/75'
-                                : 'border-slate-800 bg-slate-950/50'
+                                  ? 'border-[var(--spa-border-emerald)] bg-[var(--spa-emerald-dim)]'
+                                  : 'border-[var(--spa-border-cyan)] bg-[var(--spa-surface-well)]'
+                                : 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)]'
                             }`}
                           >
                             <div className="flex items-center justify-between gap-1">
-                              <span className="text-[10px] text-slate-400 truncate">
+                              <span className="text-[10px] text-[var(--spa-text-secondary)] truncate">
                                 #{shipIdx + 1}{' '}
                                 {unitCfg?.displayName ||
                                   (unitClass ? formatUnitClassName(unitClass) : 'Empty Bay')}
@@ -496,7 +503,7 @@ export const PilotFleetDockPanel: React.FC<PilotFleetDockPanelProps> = ({
                               {isCmdShip && (
                                 <span
                                   title="Command Ship: Strictly Admiral-tier pilots only"
-                                  className="inline-flex items-center text-[9px] text-amber-300 shrink-0"
+                                  className="inline-flex items-center text-[9px] text-[var(--spa-amber-hot)] shrink-0"
                                 >
                                   <Lock className="size-2.5 mr-0.5" />
                                   ADM
@@ -507,41 +514,41 @@ export const PilotFleetDockPanel: React.FC<PilotFleetDockPanelProps> = ({
                             {pilot ? (
                               <div className="flex flex-col gap-1">
                                 <div className="flex items-center justify-between gap-1">
-                                  <span className="font-semibold text-slate-100 truncate">
+                                  <span className="font-semibold text-[var(--spa-text-primary)] truncate">
                                     {pilot.name}
                                   </span>
                                   <Badge
                                     variant="outline"
-                                    className="text-[9px] px-1 py-0 border-amber-500/50 text-amber-300 shrink-0"
+                                    className="rounded-none text-[9px] px-1 py-0 border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)] shrink-0"
                                   >
                                     {rank?.abbreviation ?? pilot.rankSlug}
                                   </Badge>
                                 </div>
                                 <div className="flex items-center justify-between gap-1 text-[9px]">
                                   {prefMatched ? (
-                                    <span className="text-emerald-300 font-semibold">
+                                    <span className="text-[var(--spa-emerald)] font-semibold">
                                       ★ Preferred Hull
                                     </span>
                                   ) : pilot.preferredUnitClass ? (
-                                    <span className="text-slate-400 truncate">
+                                    <span className="text-[var(--spa-text-secondary)] truncate">
                                       Pref: {formatUnitClassName(pilot.preferredUnitClass)}
                                     </span>
                                   ) : (
-                                    <span className="text-slate-500">Universal</span>
+                                    <span className="text-[var(--spa-text-muted)]">Universal</span>
                                   )}
                                 </div>
                               </div>
                             ) : (
-                              <div className="text-[10px] text-slate-500 italic">
+                              <div className="text-[10px] text-[var(--spa-text-muted)] italic">
                                 {unitClass ? 'No pilot assigned' : 'Dock a ship in squad first'}
                               </div>
                             )}
 
                             {slotErr && (
-                              <div className="text-[9px] text-red-300 leading-tight">{slotErr}</div>
+                              <div className="text-[9px] text-[var(--spa-danger)] leading-tight">{slotErr}</div>
                             )}
 
-                            <div className="flex items-center justify-between gap-1 pt-1 border-t border-slate-800/80">
+                            <div className="flex items-center justify-between gap-1 pt-1 border-t border-[var(--spa-border-dim)]">
                               <Button
                                 type="button"
                                 size="sm"
@@ -557,7 +564,7 @@ export const PilotFleetDockPanel: React.FC<PilotFleetDockPanelProps> = ({
                                     unitClass,
                                   });
                                 }}
-                                className="h-6 px-1.5 text-[10px] font-mono border-slate-700 flex-1"
+                                className="h-6 rounded-none px-1.5 text-[10px] font-mono border-[var(--spa-border-dim)] bg-[var(--spa-surface-bulkhead)] hover:border-[var(--spa-border-cyan)] flex-1 cursor-pointer"
                               >
                                 <UserPlus className="size-3 mr-1" />
                                 {pilot ? 'Swap' : 'Assign'}
@@ -573,7 +580,7 @@ export const PilotFleetDockPanel: React.FC<PilotFleetDockPanelProps> = ({
                                         setInspectPilotId(pilot.pilotId);
                                         setInspectOpen(true);
                                       }}
-                                      className="h-6 w-6 p-0 text-amber-300 hover:text-amber-200"
+                                      className="h-6 w-6 p-0 rounded-none text-[var(--spa-amber-hot)] hover:text-[var(--spa-amber)] cursor-pointer"
                                       title="Inspect pilot & full linear evolution tree"
                                     >
                                       <GitBranch className="size-3" />
@@ -584,7 +591,7 @@ export const PilotFleetDockPanel: React.FC<PilotFleetDockPanelProps> = ({
                                     size="sm"
                                     variant="ghost"
                                     onClick={() => handleClearSlot(activeBattalion, sqSlot, shipIdx)}
-                                    className="h-6 w-6 p-0 text-slate-400 hover:text-red-300"
+                                    className="h-6 w-6 p-0 rounded-none text-[var(--spa-text-muted)] hover:text-[var(--spa-danger)] cursor-pointer"
                                     title="Unassign pilot"
                                   >
                                     <X className="size-3" />
@@ -603,10 +610,10 @@ export const PilotFleetDockPanel: React.FC<PilotFleetDockPanelProps> = ({
                         {synergy.layers.map((l) => (
                           <div
                             key={l.layer}
-                            className={`px-2 py-1 rounded border text-[10px] font-mono ${
+                            className={`px-2 py-1 spa-chamfer-sm border text-[10px] font-mono ${
                               l.active
-                                ? 'border-cyan-500/40 bg-cyan-950/25 text-cyan-100'
-                                : 'border-slate-800 bg-slate-950/40 text-slate-500'
+                                ? 'border-[var(--spa-border-cyan)] bg-[var(--spa-cyan-dim)] text-[var(--spa-text-primary)]'
+                                : 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-[var(--spa-text-muted)]'
                             }`}
                           >
                             <div className="flex items-center justify-between">
@@ -618,12 +625,13 @@ export const PilotFleetDockPanel: React.FC<PilotFleetDockPanelProps> = ({
                         ))}
                       </div>
                     )}
-                  </div>
+                  </TacticalFrame>
                 );
               })}
             </div>
           )}
         </ScrollArea>
+        </TacticalFrame>
         </DialogContent>
       </Dialog>
 
@@ -637,30 +645,37 @@ export const PilotFleetDockPanel: React.FC<PilotFleetDockPanelProps> = ({
         {pickingTarget && catalog && (
           <DialogContent
             showCloseButton={false}
-            className="w-[95vw] sm:max-w-2xl max-w-2xl max-h-[80vh] flex flex-col rounded border border-amber-500/50 bg-slate-950 text-slate-100 p-4 gap-3 shadow-2xl"
+            className="w-[95vw] sm:max-w-2xl max-w-2xl max-h-[80vh] p-0 border-0 bg-transparent shadow-none flex flex-col"
           >
-            <div className="flex items-center justify-between border-b border-slate-800 pb-2">
+            <TacticalFrame
+              variant="bulkhead"
+              chamfer="md"
+              accent="amber"
+              className="w-full max-h-[80vh] shadow-[0_24px_64px_rgba(0,0,0,0.88)]"
+              contentClassName="p-4 gap-3 flex flex-col min-h-0"
+            >
+            <div className="flex items-center justify-between border-b border-[var(--spa-border-dim)] pb-2">
               <div className="font-mono">
-                <DialogTitle className="text-xs font-bold uppercase text-amber-300 flex items-center gap-1.5">
+                <DialogTitle className="font-display text-xs font-bold uppercase tracking-[0.08em] text-[var(--spa-amber-hot)] flex items-center gap-1.5">
                   <Shield className="size-3.5" />
                   Assign Pilot → B{pickingTarget.battalionIndex}-S{pickingTarget.squadSlot}-Ship
                   {pickingTarget.shipIndex + 1} ({formatUnitClassName(pickingTarget.unitClass)})
                 </DialogTitle>
                 {units[pickingTarget.unitClass]?.isCommandShip && (
-                  <DialogDescription className="text-[10px] text-amber-200 mt-0.5">
+                  <DialogDescription className="text-[10px] text-[var(--spa-amber-hot)] mt-0.5">
                     Command Ship Bay: Strictly locked to Admiral-tier pilots.
                   </DialogDescription>
                 )}
               </div>
-              <Button
+              <ChamferButton
                 type="button"
-                size="sm"
+                size="xs"
                 variant="ghost"
                 onClick={() => setPickingTarget(null)}
-                className="h-7 w-7 p-0 text-slate-400"
+                className="w-7"
               >
                 <X className="size-4" />
-              </Button>
+              </ChamferButton>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
@@ -668,23 +683,25 @@ export const PilotFleetDockPanel: React.FC<PilotFleetDockPanelProps> = ({
                 value={pilotSearch}
                 onChange={(e) => setPilotSearch(e.target.value)}
                 placeholder="Search pilot name, rank, or preferred hull..."
-                className="h-8 text-xs font-mono bg-slate-900 border-slate-700 flex-1"
+                className="h-8 rounded-none text-xs font-mono bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] flex-1"
               />
-              <select
+              <TacticalSelect
+                ariaLabel="Filter pilots by rank"
                 value={rankFilter}
-                onChange={(e) => setRankFilter(e.target.value)}
-                className="h-8 rounded bg-slate-900 border border-slate-700 px-2 text-xs font-mono text-slate-100"
-              >
-                <option value="all">All Ranks</option>
-                {catalog.ranks.some((r) => r.canPilotCommandShip) && (
-                  <option value="admiral_tier">Admiral Tier</option>
-                )}
-                {catalog.ranks.map((r) => (
-                  <option key={r.rankSlug} value={r.rankSlug}>
-                    {r.displayName}
-                  </option>
-                ))}
-              </select>
+                onValueChange={setRankFilter}
+                options={[
+                  { value: 'all', label: 'All Ranks' },
+                  ...(catalog.ranks.some((r) => r.canPilotCommandShip)
+                    ? [{ value: 'admiral_tier', label: 'Admiral Tier', colorDot: '#ffb700' }]
+                    : []),
+                  ...catalog.ranks.map((r) => ({
+                    value: r.rankSlug,
+                    label: r.displayName,
+                    colorDot: r.accentColor || undefined,
+                  })),
+                ]}
+                className="w-44"
+              />
             </div>
 
             <ScrollArea className="flex-1 min-h-0 pr-1">
@@ -698,31 +715,31 @@ export const PilotFleetDockPanel: React.FC<PilotFleetDockPanelProps> = ({
                       type="button"
                       disabled={disabled}
                       onClick={() => handleAssignPilot(pickingTarget, pilot.pilotId)}
-                      className={`w-full text-left p-2.5 rounded border font-mono text-xs transition ${
+                      className={`w-full text-left p-2.5 spa-chamfer-sm border font-mono text-xs spa-snap ${
                         disabled
-                          ? 'border-slate-800 bg-slate-900/30 text-slate-500 cursor-not-allowed opacity-60'
+                          ? 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-[var(--spa-text-muted)] cursor-not-allowed opacity-60'
                           : preferredMatch
-                          ? 'border-emerald-500/60 bg-emerald-950/30 text-emerald-100 hover:border-emerald-400'
-                          : 'border-slate-700 bg-slate-900/70 text-slate-100 hover:border-cyan-400'
+                          ? 'border-[var(--spa-border-emerald)] bg-[var(--spa-emerald-dim)] text-[var(--spa-text-primary)] hover:brightness-110 cursor-pointer'
+                          : 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-[var(--spa-text-primary)] hover:border-[var(--spa-border-cyan)] cursor-pointer'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2 min-w-0">
-                          <Badge variant="outline" className="text-[10px] border-amber-500/50 text-amber-300">
+                          <Badge variant="outline" className="rounded-none text-[10px] border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)]">
                             {rk?.abbreviation ?? pilot.rankSlug}
                           </Badge>
                           <span className="font-semibold truncate">{pilot.name}</span>
                           {preferredMatch && (
-                            <Badge className="text-[9px] bg-emerald-500 text-slate-950">
+                            <Badge className="rounded-none text-[9px] bg-[var(--spa-emerald)] text-[#05070d]">
                               ★ Affinity Match
                             </Badge>
                           )}
                         </div>
-                        <span className="text-[10px] text-slate-400 shrink-0">
+                        <span className="text-[10px] text-[var(--spa-text-secondary)] shrink-0">
                           #{pilot.pilotId} · {pilot.formationPlacementPref}
                         </span>
                       </div>
-                      <div className="text-[10px] text-slate-400 mt-1 flex items-center justify-between gap-2">
+                      <div className="text-[10px] text-[var(--spa-text-secondary)] mt-1 flex items-center justify-between gap-2">
                         <span>
                           Pref Hull:{' '}
                           {pilot.preferredUnitClass
@@ -733,19 +750,20 @@ export const PilotFleetDockPanel: React.FC<PilotFleetDockPanelProps> = ({
                             : ''}
                         </span>
                         {blockReason && (
-                          <span className="text-red-400 truncate max-w-[300px]">{blockReason}</span>
+                          <span className="text-[var(--spa-danger)] truncate max-w-[300px]">{blockReason}</span>
                         )}
                       </div>
                     </button>
                   );
                 })}
                 {pickerCandidates.length === 0 && (
-                  <div className="p-6 text-center text-xs font-mono text-slate-500">
+                  <div className="p-6 text-center text-xs font-mono text-[var(--spa-text-muted)]">
                     No pilots match this filter. Create pilots in Admin → Pilot System first.
                   </div>
                 )}
               </div>
             </ScrollArea>
+            </TacticalFrame>
           </DialogContent>
         )}
       </Dialog>

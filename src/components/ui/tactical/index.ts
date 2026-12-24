@@ -39,3 +39,28 @@ export type {
   UnitSpriteShowcaseProps,
   UnitSpriteSpec,
 } from './UnitSpriteShowcase';
+
+export { TacticalSelect } from './TacticalSelect';
+export type {
+  TacticalSelectProps,
+  TacticalSelectOption,
+  TacticalSelectAccent,
+} from './TacticalSelect';
+
+export { SecondaryWorkbenchBar } from './SecondaryWorkbenchBar';
+export type {
+  SecondaryWorkbenchBarProps,
+  SecondaryWorkbenchBarAccent,
+} from './SecondaryWorkbenchBar';
+
+export { CockpitCanopyOverlay } from './CockpitCanopyOverlay';
+export type {
+  CockpitCanopyOverlayProps,
+  CockpitCanopyAccent,
+} from './CockpitCanopyOverlay';
+
+export { PlayTileVignette } from './PlayTileVignette';
+export type {
+  PlayTileVignetteProps,
+  PlayTileVignetteVariant,
+} from './PlayTileVignette';

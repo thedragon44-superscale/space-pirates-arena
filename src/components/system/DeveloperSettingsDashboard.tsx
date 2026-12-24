@@ -18,6 +18,7 @@ import { Slider } from '@/components/ui/slider';
 import { Switch } from '@/components/ui/switch';
 import {
   ChamferButton,
+  SecondaryWorkbenchBar,
   TacticalFrame,
   TelemetryWell,
   UnitSpriteShowcase,
@@ -25,13 +26,17 @@ import {
 } from '@/components/ui/tactical';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { TooltipProvider } from '@/components/ui/tooltip';
-import { MenuSpaceBackdrop } from '../common/MenuSpaceBackdrop';
+import type { PlayerSession } from '../../services/walletService';
+import type { DeckOpsSuiteId } from '../common/DeckOpsSwitcher';
+import { EngineeringBayBackdrop, EngineeringSuitePills } from '../admin/EngineeringSuiteBar';
 import { DiagnosticsTelemetryPanel } from './DiagnosticsTelemetryPanel';
 import { ServerEndpointPicker } from './ServerEndpointPicker';
 
 interface DeveloperSettingsProps {
+  player?: PlayerSession;
   isAdmin?: boolean;
   onNavigateHome?: () => void;
+  onSelectSuite?: (suite: DeckOpsSuiteId) => void;
 }
 
 const VIDEO_PRESET_ORDER: readonly SelectableVideoPreset[] = ['esports', 'balanced', 'ultra'];
@@ -89,7 +94,9 @@ const ToggleSwitchRow: React.FC<ToggleSwitchRowProps> = ({
 };
 
 export const DeveloperSettingsDashboard: React.FC<DeveloperSettingsProps> = ({
+  player,
   isAdmin = false,
+  onSelectSuite,
 }) => {
   useSubmodeTag('Developer Tuning');
 
@@ -129,28 +136,41 @@ export const DeveloperSettingsDashboard: React.FC<DeveloperSettingsProps> = ({
 
   return (
     <TooltipProvider delay={150}>
-      <div className="relative h-full w-full overflow-hidden bg-transparent text-[var(--spa-text-primary)] flex flex-col select-none">
-        <MenuSpaceBackdrop accentTint="neutral" />
+      <div className="relative h-full w-full overflow-hidden bg-[#05070d] text-[var(--spa-text-primary)] flex flex-col select-none">
+        <EngineeringBayBackdrop />
 
-        {/* Slim Bulkhead Workspace Sub-Bar */}
-        <div className="relative z-10 h-10 shrink-0 px-4 sm:px-6 spa-surface-bulkhead border-x-0 border-t-0 border-b border-[var(--spa-border-dim)] flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2 min-w-0">
-            <SlidersHorizontal className="size-3.5 text-[var(--spa-amber-hot)] shrink-0" />
-            <span className="text-[11px] font-mono text-[var(--spa-text-secondary)] truncate">
-              Runtime Graphics, WebGL2 Shaders &amp; Simulation Configuration
-            </span>
-          </div>
-          <ChamferButton
-            type="button"
-            variant="ghost"
-            size="xs"
-            onClick={resetToDefaults}
-            className="bg-[var(--spa-border-dim)] shrink-0"
-          >
-            <RefreshCw className="size-3" />
-            <span>Reset Defaults</span>
-          </ChamferButton>
-        </div>
+        {/* Standardized h-10 SecondaryWorkbenchBar */}
+        <SecondaryWorkbenchBar
+          accent="cyan"
+          left={
+            <>
+              <EngineeringSuitePills
+                player={player}
+                activeSuite="developer-settings"
+                onSelectSuite={onSelectSuite}
+              />
+              {player && __ENABLE_ADMIN_TOOLS__ && (
+                <div className="hidden lg:block h-4 w-px bg-[var(--spa-border-dim)] shrink-0" />
+              )}
+              <SlidersHorizontal className="size-3.5 text-[var(--spa-cyan)] shrink-0" />
+              <span className="text-[11px] font-mono text-[var(--spa-text-secondary)] truncate">
+                Runtime Graphics, WebGL2 Shaders &amp; Simulation Configuration
+              </span>
+            </>
+          }
+          right={
+            <ChamferButton
+              type="button"
+              variant="ghost"
+              size="xs"
+              onClick={resetToDefaults}
+              className="bg-[var(--spa-border-dim)] shrink-0"
+            >
+              <RefreshCw className="size-3" />
+              <span>Reset Defaults</span>
+            </ChamferButton>
+          }
+        />
 
         {/* Main Settings Grid */}
         <ScrollArea className="relative z-10 flex-1 min-h-0">

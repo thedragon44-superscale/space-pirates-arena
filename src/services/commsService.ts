@@ -1,0 +1,245 @@
+// src/services/commsService.ts
+// E2EE Direct Messaging HTTP & WebSocket Ticket Client + Unread Badge Zustand Store.
+import { create } from 'zustand';
+import { getApiBaseUrl, getWsBaseUrl } from '../config';
+import { getAuthHeaders } from './walletService';
+
+export interface E2EEKeyBundle {
+  id: number;
+  playerId: number;
+  keyVersion: number;
+  algorithm: string;
+  publicKeyJwk: string;
+  encryptedPrivateKey?: string | null;
+  backupSalt?: string | null;
+  backupIv?: string | null;
+  backupKdf?: {
+    name?: string;
+    iterations?: number;
+    hash?: string;
+  } | null;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface E2EEMyKeysResponse {
+  activeKey: E2EEKeyBundle | null;
+  historicalKeys: E2EEKeyBundle[];
+}
+
+export interface E2EEPublicKeyView {
+  playerId: number;
+  username?: string;
+  keyVersion: number;
+  algorithm: string;
+  publicKeyJwk: string;
+  isActive: boolean;
+  createdAt: string;
+}
+
+export interface E2EEPeerKeysResponse {
+  playerId: number;
+  username: string;
+  activeKey: E2EEPublicKeyView | null;
+  publicKeys: E2EEPublicKeyView[];
+}
+
+export interface E2EEEncryptedMessage {
+  id: number;
+  clientMsgId: string;
+  conversationId: number;
+  senderId: number;
+  receiverId: number;
+  ciphertext: string;
+  iv: string;
+  senderKeyVersion: number;
+  receiverKeyVersion: number;
+  createdAt: string;
+}
+
+export interface E2EEInboxConversation {
+  conversationId: number;
+  peerPlayerId: number;
+  peerUsername: string;
+  peerRankTitle?: string;
+  peerRankAbbreviation?: string;
+  peerActiveKey?: E2EEPublicKeyView | null;
+  lastMessage?: E2EEEncryptedMessage | null;
+  myLastReadId: number;
+  peerLastReadId: number;
+  unreadCount: number;
+  lastMessageAt?: string | null;
+}
+
+export interface E2EEMessagesPageResponse {
+  conversationId: number;
+  peerPlayerId: number;
+  peerUsername: string;
+  messages: E2EEEncryptedMessage[];
+  nextBeforeId?: number | null;
+  hasMore: boolean;
+  myLastReadId: number;
+  peerLastReadId: number;
+}
+
+export interface E2EEUserDirectoryEntry {
+  playerId: number;
+  username: string;
+  rankTitle?: string;
+  rankAbbreviation?: string;
+  hasE2eeKey: boolean;
+  activeKeyVersion?: number;
+}
+
+async function readErr(res: Response, fallback: string): Promise<string> {
+  const txt = (await res.text()).trim();
+  return txt || `${fallback} (HTTP ${res.status})`;
+}
+
+export async function fetchMyE2EEKeys(): Promise<E2EEMyKeysResponse> {
+  const res = await fetch(`${getApiBaseUrl()}/api/e2ee/keys/me`, {
+    headers: getAuthHeaders(),
+  });
+  if (!res.ok) throw new Error(await readErr(res, 'Failed to fetch E2EE keys'));
+  return res.json();
+}
+
+export async function uploadE2EEKeyBundle(payload: {
+  algorithm: string;
+  publicKeyJwk: string;
+  encryptedPrivateKey?: string;
+  backupSalt?: string;
+  backupIv?: string;
+  backupKdf?: { name: 'PBKDF2'; iterations: number; hash: 'SHA-256' };
+  rotate?: boolean;
+}): Promise<E2EEKeyBundle> {
+  const res = await fetch(`${getApiBaseUrl()}/api/e2ee/keys`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw new Error(await readErr(res, 'Failed to upload E2EE key bundle'));
+  return res.json();
+}
+
+export async function fetchPeerE2EEKeys(peerPlayerId: number): Promise<E2EEPeerKeysResponse> {
+  const res = await fetch(`${getApiBaseUrl()}/api/e2ee/keys/${peerPlayerId}`, {
+    headers: getAuthHeaders(),
+  });
+  if (!res.ok) throw new Error(await readErr(res, 'Failed to fetch recipient public key'));
+  return res.json();
+}
+
+export async function fetchPublicKeysBatch(
+  playerIds: number[]
+): Promise<Record<number, E2EEPublicKeyView[]>> {
+  if (playerIds.length === 0) return {};
+  const res = await fetch(`${getApiBaseUrl()}/api/e2ee/keys/batch`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+    body: JSON.stringify({ playerIds }),
+  });
+  if (!res.ok) throw new Error(await readErr(res, 'Failed to fetch peer public keys'));
+  const data = await res.json();
+  return (data?.keysByPlayer as Record<number, E2EEPublicKeyView[]>) ?? {};
+}
+
+export async function mintCommsWSTicket(): Promise<{ ticket: string; expiresInSeconds: number }> {
+  const res = await fetch(`${getApiBaseUrl()}/api/ws/ticket`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+  });
+  if (!res.ok) throw new Error(await readErr(res, 'Failed to mint WebSocket ticket'));
+  return res.json();
+}
+
+export function buildCommsWSUrl(ticket: string): string {
+  return `${getWsBaseUrl()}/ws/comms?ticket=${encodeURIComponent(ticket)}`;
+}
+
+export async function fetchCommsInbox(limit = 50): Promise<E2EEInboxConversation[]> {
+  const res = await fetch(`${getApiBaseUrl()}/api/comms/inbox?limit=${limit}`, {
+    headers: getAuthHeaders(),
+  });
+  if (!res.ok) throw new Error(await readErr(res, 'Failed to fetch inbox'));
+  const data = await res.json();
+  return Array.isArray(data?.conversations) ? data.conversations : [];
+}
+
+export async function fetchCommsUnreadCount(): Promise<number> {
+  const res = await fetch(`${getApiBaseUrl()}/api/comms/unread`, {
+    headers: getAuthHeaders(),
+  });
+  if (!res.ok) return 0;
+  const data = await res.json();
+  return typeof data?.unreadCount === 'number' ? data.unreadCount : 0;
+}
+
+export async function searchCommsUsers(
+  query: string,
+  signal?: AbortSignal
+): Promise<E2EEUserDirectoryEntry[]> {
+  const q = new URLSearchParams();
+  if (query.trim()) q.set('q', query.trim());
+  q.set('limit', '20');
+  const res = await fetch(`${getApiBaseUrl()}/api/comms/users?${q.toString()}`, {
+    headers: getAuthHeaders(),
+    signal,
+  });
+  if (!res.ok) throw new Error(await readErr(res, 'Failed to search commanders'));
+  const data = await res.json();
+  return Array.isArray(data?.users) ? data.users : [];
+}
+
+export async function fetchConversationMessages(
+  peerId: number,
+  params: { beforeId?: number; afterId?: number; limit?: number } = {}
+): Promise<E2EEMessagesPageResponse> {
+  const q = new URLSearchParams();
+  if (params.beforeId && params.beforeId > 0) q.set('beforeId', String(params.beforeId));
+  if (params.afterId && params.afterId > 0) q.set('afterId', String(params.afterId));
+  if (params.limit && params.limit > 0) q.set('limit', String(params.limit));
+  const qs = q.toString();
+  const res = await fetch(
+    `${getApiBaseUrl()}/api/comms/conversations/${peerId}/messages${qs ? `?${qs}` : ''}`,
+    { headers: getAuthHeaders() }
+  );
+  if (!res.ok) throw new Error(await readErr(res, 'Failed to load messages'));
+  return res.json();
+}
+
+export async function markConversationRead(
+  peerId: number,
+  upToMessageId?: number
+): Promise<{ conversationId: number; lastReadId: number }> {
+  const res = await fetch(`${getApiBaseUrl()}/api/comms/conversations/${peerId}/read`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+    body: JSON.stringify({ upToMessageId: upToMessageId ?? 0 }),
+  });
+  if (!res.ok) throw new Error(await readErr(res, 'Failed to mark conversation read'));
+  return res.json();
+}
+
+// Lightweight Zustand badge store for GlobalNavHeader unread indicator
+interface CommsBadgeState {
+  unreadCount: number;
+  setUnreadCount: (count: number) => void;
+  refreshUnreadCount: () => Promise<void>;
+  reset: () => void;
+}
+
+export const useCommsBadgeStore = create<CommsBadgeState>((set) => ({
+  unreadCount: 0,
+  setUnreadCount: (count) => set({ unreadCount: Math.max(0, Math.trunc(count)) }),
+  refreshUnreadCount: async () => {
+    try {
+      const count = await fetchCommsUnreadCount();
+      set({ unreadCount: Math.max(0, Math.trunc(count)) });
+    } catch {
+      // Non-fatal if migration 038 isn't applied yet
+    }
+  },
+  reset: () => set({ unreadCount: 0 }),
+}));

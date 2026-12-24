@@ -1,27 +1,33 @@
 // src/components/barracks/BarracksView.tsx
-// Dedicated Account Barracks Hub:
-//   Tab 1: Fleet Loadouts & Squad Builder (Slots 01..05, 2 Battalions × 4 Squads × 5 Ships + 40 Unique Pilots)
-//   Tab 2: CCG Pilot Library, Requisition Packs, Dismantle & Linear Evolution
+// FLEET Command Hub (Phase 2.3):
+//   Backdrop: /assets/ui/hangar_bay_backdrop.webp + dark legibility scrim (zero backdrop-filter)
+//   Sub-Tab 1: Loadouts & Docking (615px FleetDockCard + Pilot Quick-Assign Rail)
+//   Sub-Tab 2: Pilots & Evolution (Full-width searchable CCG library + PilotInspectEvoModal)
+//   Sub-Tab 3: Hangar 3D Cosmetics (Embedded WebGL2 UnitWebGLInspect turntable workspace)
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
-  BookOpen,
   Check,
-  PackageOpen,
+  GitBranch,
+  Layers,
   RefreshCw,
   Save,
+  Search,
   Sparkles,
-  Store,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Switch } from '@/components/ui/switch';
-import { ChamferButton, TacticalFrame } from '@/components/ui/tactical';
+import {
+  ChamferButton,
+  SecondaryWorkbenchBar,
+  TacticalFrame,
+} from '@/components/ui/tactical';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { useNavigationGuard, useSubmodeTag } from '../../config/shellStore';
+import { useStoreCartStore } from '../../config/storeCartStore';
 import {
   type SPAConfigSnapshot,
   type SPAPlayerLoadout,
@@ -31,32 +37,31 @@ import {
   saveSPALoadout,
 } from '../../services/spaService';
 import {
-  type PilotPackConfig,
   type PlayerFleetPilotSlot,
   type PlayerPilotCatalogResponse,
   type PlayerPilotInventory,
   fetchMyFleetPilots,
   fetchPlayerPilotCatalog,
   fetchPlayerPilotInventory,
-  openPilotPack,
   saveMyFleetPilots,
 } from '../../services/pilotFleetService';
 import type { PilotProfile } from '../../services/pilotAdminService';
 import type { PlayerSession } from '../../services/walletService';
 import { ALL_SQUAD_IDS } from '../../utils/groupingColors';
+import { resolveNarrativeMediaUrl } from '../../utils/mediaUrl';
 import { validateFleetPilots } from '../../utils/pilotFleetValidation';
 import {
   FleetDockCard,
   type FleetDockPilotContext,
   buildSquadsMap,
 } from '../common/FleetDockCard';
-import { MenuSpaceBackdrop } from '../common/MenuSpaceBackdrop';
 import { PilotCcgCard } from '../common/PilotCcgCard';
 import {
   PilotEnlistmentModal,
   type PilotEnlistmentTarget,
 } from '../common/PilotEnlistmentModal';
 import { RankSymbolIcon } from '../common/RankSymbolIcon';
+import { ArenaHangarWorkspace } from '../spacePiratesArena/ArenaHangarModal';
 import { PilotInspectEvoModal } from '../spacePiratesArena/PilotInspectEvoModal';
 
 export interface BarracksViewProps {
@@ -65,6 +70,8 @@ export interface BarracksViewProps {
   onLoadoutsChanged?: () => void;
   exitLabel?: string;
 }
+
+type FleetSubTab = 'loadouts' | 'pilots' | 'hangar';
 
 const LOADOUT_SLOTS = [1, 2, 3, 4, 5] as const;
 
@@ -79,8 +86,6 @@ function buildDraft(
   fallbackFleetSlots?: PlayerFleetPilotSlot[]
 ): SlotDraft {
   const squadsById = buildSquadsMap(existing?.squads);
-  // Preserve embedded pilotIds if the loadout has been saved with pilotIds (including all-drone [0, 0, ...]);
-  // only fall back to legacy spa_player_fleet_pilots for Slot 1 when no squad has a pilotIds array yet.
   let hasEmbedded = false;
   for (const id of ALL_SQUAD_IDS) {
     const found = existing?.squads.find((s) => s.id === id);
@@ -120,7 +125,15 @@ export const BarracksView: React.FC<BarracksViewProps> = ({
   onLoadoutsChanged,
   exitLabel = 'Back',
 }) => {
-  useSubmodeTag('Barracks · Fleet & Pilot Command');
+  const [fleetTab, setFleetTab] = useState<FleetSubTab>('loadouts');
+
+  useSubmodeTag(
+    fleetTab === 'loadouts'
+      ? 'Fleet · Loadouts & Docking'
+      : fleetTab === 'pilots'
+      ? 'Fleet · Pilots & Evolution'
+      : 'Fleet · Hangar 3D Cosmetics'
+  );
 
   const [config, setConfig] = useState<SPAConfigSnapshot | null>(null);
   const [pilotCatalog, setPilotCatalog] = useState<PlayerPilotCatalogResponse | null>(null);
@@ -137,16 +150,14 @@ export const BarracksView: React.FC<BarracksViewProps> = ({
   // Pilot enlistment modal target
   const [pickingTarget, setPickingTarget] = useState<PilotEnlistmentTarget | null>(null);
 
-  // Side-card & Library tab filters
-  const [sideCardTab, setSideCardTab] = useState<'library' | 'packs' | 'shop'>('library');
-  const [openingPackSlug, setOpeningPackSlug] = useState<string | null>(null);
-  const [lastPulledIds, setLastPulledIds] = useState<number[]>([]);
+  // Library filters (visual Faction Crest chips + RankSymbolIcon chips)
   const [libSearch, setLibSearch] = useState<string>('');
   const [libRank, setLibRank] = useState<string>('all');
   const [libFaction, setLibFaction] = useState<string>('all');
   const [libOwnedOnly, setLibOwnedOnly] = useState<boolean>(false);
+  const [brokenCrests, setBrokenCrests] = useState<Record<string, boolean>>({});
 
-  // Inspection / Evo / Packs modal
+  // Inspection / Evo / Dismantle modal
   const [inspectPilotId, setInspectPilotId] = useState<number | null>(null);
   const [inspectOpen, setInspectOpen] = useState<boolean>(false);
 
@@ -165,7 +176,11 @@ export const BarracksView: React.FC<BarracksViewProps> = ({
       const list = loadoutsRes.loadouts ?? [];
       setSavedLoadouts(list);
       setPilotCatalog(cat);
-      if (inv) setInventory(inv);
+      if (inv) {
+        setInventory(inv);
+        const totalPacks = Object.values(inv.packs ?? {}).reduce((a, b) => a + (b > 0 ? b : 0), 0);
+        useStoreCartStore.getState().setUnopenedPacksCount(totalPacks);
+      }
 
       const nextDrafts: Record<number, SlotDraft> = {};
       for (const s of LOADOUT_SLOTS) {
@@ -233,7 +248,6 @@ export const BarracksView: React.FC<BarracksViewProps> = ({
     [inventory]
   );
 
-  // Project active slot's squads into 40-slot PlayerFleetPilotSlot[] for real-time validation & synergy
   const activePilotSlots = useMemo<PlayerFleetPilotSlot[]>(() => {
     const out: PlayerFleetPilotSlot[] = [];
     for (const sqId of ALL_SQUAD_IDS) {
@@ -296,7 +310,6 @@ export const BarracksView: React.FC<BarracksViewProps> = ({
         if (!sq) return prev;
         const nextSq = updater(sq);
         if (nextSq === sq) return prev;
-        // Keep pilotIds aligned with ship slots & clear non-Admiral if slot changed to Command Ship
         const nextPilotIds = Array.from({ length: nextSq.units.length }, (_, idx) => {
           const pid = nextSq.pilotIds?.[idx] ?? 0;
           if (!pid || !pilotCatalog || !config) return pid;
@@ -374,7 +387,10 @@ export const BarracksView: React.FC<BarracksViewProps> = ({
   const handleSaveActiveLoadout = async () => {
     if (!config) return;
     if (!validation.valid) {
-      setBanner({ kind: 'err', text: validation.errors[0] || 'Resolve fleet validation errors first.' });
+      setBanner({
+        kind: 'err',
+        text: validation.errors[0] || 'Resolve fleet validation errors first.',
+      });
       return;
     }
     const validSquads = ALL_SQUAD_IDS.map((id) => currentDraft.squadsById[id])
@@ -386,7 +402,10 @@ export const BarracksView: React.FC<BarracksViewProps> = ({
       }));
 
     if (validSquads.length === 0) {
-      setBanner({ kind: 'err', text: `Slot 0${editSlot}: Dock at least 1 squad (1–5 ships) before saving.` });
+      setBanner({
+        kind: 'err',
+        text: `Slot 0${editSlot}: Dock at least 1 squad (1–5 ships) before saving.`,
+      });
       return;
     }
 
@@ -438,7 +457,6 @@ export const BarracksView: React.FC<BarracksViewProps> = ({
     }
   };
 
-  // Library cards
   const libraryFactions = useMemo(() => {
     const s = new Set<string>();
     for (const p of pilotCatalog?.pilots ?? []) {
@@ -475,56 +493,6 @@ export const BarracksView: React.FC<BarracksViewProps> = ({
       });
   }, [pilotCatalog, libSearch, libRank, libFaction, libOwnedOnly, ranksBySlug, getOwnedCount]);
 
-  const totalPacksOwned = Object.values(inventory?.packs ?? {}).reduce((a, b) => a + b, 0);
-
-  const shopPacks = useMemo(() => {
-    const all = inventory?.packConfigs ?? [];
-    const listed = all.filter((pc) => pc.isShopListed);
-    return listed.length > 0 ? listed : all;
-  }, [inventory]);
-
-  const formatPackSummary = (pc: PilotPackConfig): string => {
-    const fixedCount = pc.guaranteedPilotIds?.length ?? 0;
-    const randCount = pc.cardsPerPack ?? 0;
-    if (pc.packMode === 'curated') {
-      return `${fixedCount} guaranteed pilot${fixedCount === 1 ? '' : 's'}`;
-    }
-    if (pc.packMode === 'hybrid') {
-      return `${fixedCount} guaranteed + ${randCount} random`;
-    }
-    return `${randCount} random pilot${randCount === 1 ? '' : 's'}`;
-  };
-
-  const formatPackCents = (cents: number): string => {
-    const safe = Math.max(0, Math.round(cents || 0));
-    return `$${(safe / 100).toFixed(2)}`;
-  };
-
-  const handleOpenPackInline = async (packSlug: string) => {
-    setOpeningPackSlug(packSlug);
-    setBanner(null);
-    setLastPulledIds([]);
-    try {
-      const res = await openPilotPack(packSlug);
-      setInventory(res.inventory);
-      setLastPulledIds(res.pulledPilotIds);
-      const pulledNames = res.pulledPilotIds
-        .map((id) => pilotsById.get(id)?.name ?? `#${id}`)
-        .join(', ');
-      setBanner({
-        kind: 'ok',
-        text: `Opened ${packSlug}: Pulled ${pulledNames} (+T1:${res.bonusResources.tier1} T2:${res.bonusResources.tier2} T3:${res.bonusResources.tier3})`,
-      });
-    } catch (err) {
-      setBanner({
-        kind: 'err',
-        text: err instanceof Error ? err.message : 'Failed to open pilot pack',
-      });
-    } finally {
-      setOpeningPackSlug(null);
-    }
-  };
-
   const pilotDockContext = useMemo<FleetDockPilotContext | undefined>(() => {
     if (!pilotCatalog || !config) return undefined;
     return {
@@ -545,140 +513,381 @@ export const BarracksView: React.FC<BarracksViewProps> = ({
 
   const showOverlayBackButton = Boolean(exitLabel && exitLabel !== 'Main Menu');
 
+  const renderVisualPilotFilters = (compact = false) => (
+    <div className="flex flex-col gap-2 shrink-0">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative flex-1 min-w-[180px]">
+          <Search className="size-3.5 text-[var(--spa-text-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Input
+            value={libSearch}
+            onChange={(e) => setLibSearch(e.target.value)}
+            placeholder="Search pilot, hull, faction..."
+            className={`rounded-none pl-8 text-xs font-mono bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] ${
+              compact ? 'h-7' : 'h-8'
+            }`}
+          />
+        </div>
+        <label className="inline-flex items-center gap-1.5 text-[11px] font-mono text-[var(--spa-text-secondary)] cursor-pointer shrink-0">
+          <Switch checked={libOwnedOnly} onCheckedChange={setLibOwnedOnly} />
+          <span>Owned</span>
+        </label>
+        <span className="font-mono text-[10px] text-[var(--spa-text-muted)] spa-tabular shrink-0">
+          {libraryPilots.length} pilots
+        </span>
+      </div>
+
+      {/* Visual Faction Crest Filter Chips (replaces native <select>) */}
+      <div className="flex flex-wrap items-center gap-1">
+        <button
+          type="button"
+          onClick={() => setLibFaction('all')}
+          className={`px-2 py-0.5 spa-chamfer-sm border text-[10px] font-mono uppercase spa-snap cursor-pointer ${
+            libFaction === 'all'
+              ? 'border-[var(--spa-amber)] bg-[var(--spa-amber-dim)] text-[var(--spa-amber-hot)]'
+              : 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]'
+          }`}
+        >
+          All Factions
+        </button>
+        {libraryFactions.map((fKey) => {
+          const faction = factionsByKey.get(fKey);
+          const name = faction?.name ?? fKey;
+          const crestUrl = resolveNarrativeMediaUrl(faction?.symbolAssetKey);
+          const accent = faction?.accentColor || '#00e5ff';
+          const active = libFaction === fKey;
+          return (
+            <button
+              key={fKey}
+              type="button"
+              onClick={() => setLibFaction(fKey)}
+              className={`inline-flex items-center gap-1.5 px-2 py-0.5 spa-chamfer-sm border text-[10px] font-mono spa-snap cursor-pointer ${
+                active
+                  ? 'border-[var(--spa-cyan)] bg-[var(--spa-cyan-dim)] text-white'
+                  : 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]'
+              }`}
+            >
+              {crestUrl && !brokenCrests[fKey] ? (
+                <img
+                  src={crestUrl}
+                  alt=""
+                  onError={() => setBrokenCrests((prev) => ({ ...prev, [fKey]: true }))}
+                  className="size-3.5 object-contain shrink-0"
+                  draggable={false}
+                />
+              ) : (
+                <span
+                  className="size-2 shrink-0"
+                  style={{ backgroundColor: accent }}
+                />
+              )}
+              <span className="truncate max-w-[110px]">{name}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Visual RankSymbolIcon Filter Chips */}
+      <div className="flex flex-wrap items-center gap-1">
+        <button
+          type="button"
+          onClick={() => setLibRank('all')}
+          className={`px-2 py-0.5 spa-chamfer-sm border text-[10px] font-mono uppercase spa-snap cursor-pointer ${
+            libRank === 'all'
+              ? 'border-[var(--spa-amber)] bg-[var(--spa-amber-dim)] text-[var(--spa-amber-hot)]'
+              : 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]'
+          }`}
+        >
+          All Ranks
+        </button>
+        {(pilotCatalog?.ranks ?? []).map((r) => (
+          <button
+            key={r.rankSlug}
+            type="button"
+            onClick={() => setLibRank(r.rankSlug)}
+            title={r.displayName}
+            className={`inline-flex items-center gap-1 px-1.5 py-0.5 spa-chamfer-sm border text-[10px] font-mono uppercase spa-snap cursor-pointer ${
+              libRank === r.rankSlug
+                ? 'border-[var(--spa-cyan)] bg-[var(--spa-cyan-dim)] text-[var(--spa-cyan)]'
+                : 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]'
+            }`}
+          >
+            <RankSymbolIcon
+              symbolKey={r.symbolKey}
+              rankSlug={r.rankSlug}
+              primaryColor={r.accentColor || undefined}
+              secondaryColor={r.accentColorSecondary || undefined}
+              size={11}
+            />
+            <span>{r.abbreviation}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+
   return (
     <TooltipProvider delay={150}>
-      <div className="relative h-full w-full flex flex-col overflow-hidden text-[var(--spa-text-primary)] select-none">
-        <MenuSpaceBackdrop accentTint="cyan" />
+      <div className="relative h-full w-full flex flex-col overflow-hidden text-[var(--spa-text-primary)] select-none bg-[#05070d]">
+        {/* Baked Drydock Gantry Backdrop + Dark Scrim (Zero backdrop-filter) */}
+        <img
+          src="/assets/ui/hangar_bay_backdrop.webp"
+          alt=""
+          aria-hidden="true"
+          draggable={false}
+          className="fixed inset-0 z-0 w-full h-full object-cover opacity-55 pointer-events-none select-none"
+        />
+        <div
+          aria-hidden="true"
+          className="fixed inset-0 z-0 pointer-events-none bg-[linear-gradient(180deg,rgba(5,7,13,0.78)_0%,rgba(6,10,18,0.68)_42%,rgba(5,7,13,0.92)_100%)]"
+        />
 
-        {/* Main Content */}
-        <ScrollArea className="relative z-10 flex-1 min-h-0">
-          <main className="max-w-[1440px] mx-auto p-3.5 sm:p-4 flex flex-col gap-3.5">
-            {banner && (
-              <div
-                className={`px-3 py-2 rounded border text-xs font-mono flex items-center gap-2 ${
-                  banner.kind === 'ok'
-                    ? 'border-emerald-500/50 bg-emerald-950/60 text-emerald-200'
-                    : 'border-red-500/50 bg-red-950/60 text-red-200'
-                }`}
-              >
-                {banner.kind === 'ok' ? (
-                  <Check className="size-3.5 shrink-0" />
-                ) : (
-                  <AlertTriangle className="size-3.5 shrink-0" />
-                )}
-                <span>{banner.text}</span>
-              </div>
-            )}
+        {/* Standardized h-10 SecondaryWorkbenchBar */}
+        <SecondaryWorkbenchBar
+          accent="amber"
+          left={
+            <>
+              {showOverlayBackButton && (
+                <ChamferButton
+                  type="button"
+                  variant="telemetry"
+                  size="xs"
+                  onClick={onExit}
+                >
+                  <ArrowLeft className="size-3.5" />
+                  <span>{exitLabel}</span>
+                </ChamferButton>
+              )}
 
-            {loading || !config ? (
-              <div className="p-10 text-center font-mono text-xs text-slate-400">
-                Loading Barracks Fleet Loadouts &amp; CCG Pilot Library...
+              <div className="flex items-center gap-1">
+                {(
+                  [
+                    {
+                      id: 'loadouts' as const,
+                      label: 'Loadouts & Docking',
+                      icon: <Layers className="size-3.5" />,
+                    },
+                    {
+                      id: 'pilots' as const,
+                      label: 'Pilots & Evolution',
+                      icon: <GitBranch className="size-3.5" />,
+                    },
+                    {
+                      id: 'hangar' as const,
+                      label: 'Hangar 3D Cosmetics',
+                      icon: <Sparkles className="size-3.5" />,
+                    },
+                  ] as const
+                ).map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setFleetTab(t.id)}
+                    className={`inline-flex items-center gap-1.5 h-7 px-2.5 spa-chamfer-sm border font-display text-[10px] font-bold uppercase tracking-[0.1em] spa-snap cursor-pointer whitespace-nowrap ${
+                      fleetTab === t.id
+                        ? 'border-[var(--spa-amber)] bg-[var(--spa-amber-dim)] text-[var(--spa-amber-hot)]'
+                        : 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]'
+                    }`}
+                  >
+                    {t.icon}
+                    <span>{t.label}</span>
+                  </button>
+                ))}
               </div>
-            ) : (
-              <div className="flex flex-col gap-3">
-                {/* Loadout Slot Selector & Save Strip */}
-                <div className="rounded border border-cyan-500/30 bg-slate-950/80 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    {showOverlayBackButton && (
-                      <ChamferButton
+            </>
+          }
+          right={
+            fleetTab === 'loadouts' ? (
+              <div className="flex items-center gap-1.5">
+                <div className="hidden lg:flex items-center gap-1">
+                  {LOADOUT_SLOTS.map((slot) => {
+                    const isSaved = savedLoadouts.some((l) => l.slotIndex === slot);
+                    const isDirty = dirtySlots.has(slot);
+                    const active = slot === editSlot;
+                    return (
+                      <button
+                        key={slot}
                         type="button"
-                        variant="telemetry"
-                        size="sm"
-                        onClick={onExit}
+                        onClick={() => setEditSlot(slot)}
+                        className={`h-7 px-2 spa-chamfer-sm border font-mono text-[11px] font-bold spa-tabular spa-snap cursor-pointer ${
+                          active
+                            ? 'border-[var(--spa-cyan)] bg-[var(--spa-cyan-dim)] text-[var(--spa-cyan)]'
+                            : isDirty
+                            ? 'border-[var(--spa-border-amber)] bg-[var(--spa-amber-dim)] text-[var(--spa-amber-hot)]'
+                            : 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]'
+                        }`}
                       >
-                        <ArrowLeft className="size-3.5" />
-                        <span>{exitLabel}</span>
-                      </ChamferButton>
-                    )}
-                    <div className="flex items-center gap-1">
-                      {LOADOUT_SLOTS.map((slot) => {
-                        const isSaved = savedLoadouts.some((l) => l.slotIndex === slot);
-                        const isDirty = dirtySlots.has(slot);
-                        const active = slot === editSlot;
-                        return (
-                          <button
-                            key={slot}
-                            type="button"
-                            onClick={() => setEditSlot(slot)}
-                            className={`h-8 px-2.5 rounded border font-mono text-xs font-bold transition cursor-pointer ${
-                              active
-                                ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200'
-                                : isDirty
-                                ? 'border-amber-400/70 bg-amber-950/40 text-amber-200'
-                                : 'border-slate-700 bg-slate-900/70 text-slate-400 hover:text-slate-200'
-                            }`}
-                          >
-                            0{slot}
-                            {isDirty ? '*' : isSaved ? '·' : ''}
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    <Input
-                      value={currentDraft.name}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setDraftsBySlot((prev) => ({
-                          ...prev,
-                          [editSlot]: {
-                            ...(prev[editSlot] ?? buildDraft(editSlot)),
-                            name: val,
-                          },
-                        }));
-                        markDirty(editSlot);
-                      }}
-                      placeholder={`Fleet Loadout 0${editSlot}`}
-                      className="h-8 w-48 sm:w-60 text-xs font-mono bg-slate-900 border-slate-700"
-                    />
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2 font-mono text-[10px]">
-                    <Badge variant="outline" className="border-cyan-500/50 text-cyan-200">
-                      Pilots {activePilotSlots.length}/40
-                    </Badge>
-                    <Badge variant="outline" className="border-rose-500/50 text-rose-200">
-                      GADM {validation.grandAdmiralCount}/1
-                    </Badge>
-                    <Badge variant="outline" className="border-amber-500/50 text-amber-200">
-                      B1 ADM {validation.admiralCountByBattalion[1] ?? 0}/1 · B2 ADM{' '}
-                      {validation.admiralCountByBattalion[2] ?? 0}/1
-                    </Badge>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      disabled={loading || saving}
-                      title="Reload loadouts & pilot library"
-                      onClick={() => void loadAll()}
-                      className="h-8 w-8 p-0 border-slate-700 bg-slate-900/80 text-slate-300 hover:text-white cursor-pointer"
-                    >
-                      <RefreshCw className="size-3.5" />
-                    </Button>
-                    <ChamferButton
-                      type="button"
-                      variant="primary"
-                      size="sm"
-                      disabled={saving || !validation.valid}
-                      onClick={() => void handleSaveActiveLoadout()}
-                    >
-                      <Save className="size-3.5" />
-                      <span>
-                        {saving ? 'Saving...' : dirtySlots.has(editSlot) ? 'Save Loadout*' : 'Save Loadout'}
-                      </span>
-                    </ChamferButton>
-                  </div>
+                        0{slot}
+                        {isDirty ? '*' : isSaved ? '·' : ''}
+                      </button>
+                    );
+                  })}
                 </div>
 
-                {!validation.valid && (
-                  <div className="px-3 py-2 rounded border border-red-500/60 bg-red-950/60 text-xs font-mono text-red-200 flex items-center gap-2">
-                    <AlertTriangle className="size-4 shrink-0" />
-                    <span>{validation.errors[0]}</span>
-                  </div>
-                )}
+                <Input
+                  value={currentDraft.name}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setDraftsBySlot((prev) => ({
+                      ...prev,
+                      [editSlot]: {
+                        ...(prev[editSlot] ?? buildDraft(editSlot)),
+                        name: val,
+                      },
+                    }));
+                    markDirty(editSlot);
+                  }}
+                  placeholder={`Fleet Loadout 0${editSlot}`}
+                  className="hidden xl:block h-7 w-40 rounded-none text-[11px] font-mono bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)]"
+                />
 
-                {/* Side-by-Side Workspace: Left Vertical 4-Squad Fleet Docker + Right Tabbed Pilot Library & Packs Card */}
-                <div className="grid grid-cols-1 xl:grid-cols-[615px_minmax(0,1fr)] gap-3.5 items-start">
+                <div className="hidden 2xl:flex items-center gap-1 font-mono text-[10px] spa-tabular">
+                  <Badge variant="outline" className="h-6 rounded-none border-[var(--spa-border-cyan)] text-[var(--spa-cyan)]">
+                    Pilots {activePilotSlots.length}/40
+                  </Badge>
+                  <Badge variant="outline" className="h-6 rounded-none border-[var(--spa-border-danger)] text-[var(--spa-danger)]">
+                    GADM {validation.grandAdmiralCount}/1
+                  </Badge>
+                  <Badge variant="outline" className="h-6 rounded-none border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)]">
+                    B1:{validation.admiralCountByBattalion[1] ?? 0}/1 · B2:{validation.admiralCountByBattalion[2] ?? 0}/1
+                  </Badge>
+                </div>
+
+                <ChamferButton
+                  type="button"
+                  size="xs"
+                  variant="ghost"
+                  disabled={loading || saving}
+                  title="Reload loadouts & pilot library"
+                  onClick={() => void loadAll()}
+                  className="w-7"
+                >
+                  <RefreshCw className={`size-3.5 ${loading ? 'animate-spin' : ''}`} />
+                </ChamferButton>
+
+                <ChamferButton
+                  type="button"
+                  variant="primary"
+                  size="xs"
+                  disabled={saving || !validation.valid}
+                  onClick={() => void handleSaveActiveLoadout()}
+                >
+                  <Save className="size-3.5" />
+                  <span>
+                    {saving ? 'Saving...' : dirtySlots.has(editSlot) ? 'Save Loadout*' : 'Save Loadout'}
+                  </span>
+                </ChamferButton>
+              </div>
+            ) : fleetTab === 'pilots' && inventory ? (
+              <div className="flex items-center gap-2 font-mono text-[10px] spa-tabular">
+                <span className="text-[var(--spa-text-muted)] uppercase hidden sm:inline">
+                  Materials:
+                </span>
+                <Badge variant="outline" className="h-6 rounded-none border-[var(--spa-border-dim)] text-[var(--spa-text-primary)]">
+                  T1: {inventory.resources.tier1}
+                </Badge>
+                <Badge variant="outline" className="h-6 rounded-none border-[var(--spa-border-cyan)] text-[var(--spa-cyan)]">
+                  T2: {inventory.resources.tier2}
+                </Badge>
+                <Badge variant="outline" className="h-6 rounded-none border-purple-500/50 text-purple-300">
+                  T3: {inventory.resources.tier3}
+                </Badge>
+              </div>
+            ) : null
+          }
+        />
+
+        {/* Viewport-Locked Master-Detail Workspace (calc(100vh - 88px)) */}
+        <div className="relative z-10 flex-1 min-h-0 overflow-hidden flex flex-col px-3.5 sm:px-4 py-3 gap-2.5 max-w-[1520px] w-full mx-auto">
+          {banner && (
+            <div
+              className={`shrink-0 px-3 py-1.5 spa-chamfer-sm border text-xs font-mono flex items-center gap-2 ${
+                banner.kind === 'ok'
+                  ? 'border-[var(--spa-border-emerald)] bg-[var(--spa-emerald-dim)] text-[var(--spa-emerald)]'
+                  : 'border-[var(--spa-border-danger)] bg-[var(--spa-danger-dim)] text-[var(--spa-danger)]'
+              }`}
+            >
+              {banner.kind === 'ok' ? (
+                <Check className="size-3.5 shrink-0" />
+              ) : (
+                <AlertTriangle className="size-3.5 shrink-0" />
+              )}
+              <span>{banner.text}</span>
+            </div>
+          )}
+
+          {loading || !config ? (
+            <div className="flex-1 flex items-center justify-center font-mono text-xs uppercase tracking-[0.16em] text-[var(--spa-cyan)]">
+              Loading Fleet Hangar, Loadouts &amp; CCG Pilot Library...
+            </div>
+          ) : fleetTab === 'loadouts' ? (
+            <div className="flex-1 min-h-0 flex flex-col gap-2.5 overflow-hidden">
+              {/* Compact responsive slot/legality strip on smaller viewports (< 2xl) */}
+              <div className="2xl:hidden shrink-0 flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 spa-surface-bulkhead spa-chamfer-sm border border-[var(--spa-border-dim)]">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="flex lg:hidden items-center gap-1">
+                    {LOADOUT_SLOTS.map((slot) => {
+                      const isSaved = savedLoadouts.some((l) => l.slotIndex === slot);
+                      const isDirty = dirtySlots.has(slot);
+                      const active = slot === editSlot;
+                      return (
+                        <button
+                          key={slot}
+                          type="button"
+                          onClick={() => setEditSlot(slot)}
+                          className={`h-7 px-2 spa-chamfer-sm border font-mono text-[11px] font-bold spa-tabular cursor-pointer ${
+                            active
+                              ? 'border-[var(--spa-cyan)] bg-[var(--spa-cyan-dim)] text-[var(--spa-cyan)]'
+                              : isDirty
+                              ? 'border-[var(--spa-border-amber)] bg-[var(--spa-amber-dim)] text-[var(--spa-amber-hot)]'
+                              : 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-[var(--spa-text-secondary)]'
+                          }`}
+                        >
+                          0{slot}
+                          {isDirty ? '*' : isSaved ? '·' : ''}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <Input
+                    value={currentDraft.name}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setDraftsBySlot((prev) => ({
+                        ...prev,
+                        [editSlot]: {
+                          ...(prev[editSlot] ?? buildDraft(editSlot)),
+                          name: val,
+                        },
+                      }));
+                      markDirty(editSlot);
+                    }}
+                    placeholder={`Fleet Loadout 0${editSlot}`}
+                    className="xl:hidden h-7 w-44 rounded-none text-[11px] font-mono bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)]"
+                  />
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px] spa-tabular">
+                  <Badge variant="outline" className="rounded-none border-[var(--spa-border-cyan)] text-[var(--spa-cyan)]">
+                    Pilots {activePilotSlots.length}/40
+                  </Badge>
+                  <Badge variant="outline" className="rounded-none border-[var(--spa-border-danger)] text-[var(--spa-danger)]">
+                    GADM {validation.grandAdmiralCount}/1
+                  </Badge>
+                  <Badge variant="outline" className="rounded-none border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)]">
+                    B1 ADM {validation.admiralCountByBattalion[1] ?? 0}/1 · B2 ADM {validation.admiralCountByBattalion[2] ?? 0}/1
+                  </Badge>
+                </div>
+              </div>
+
+              {!validation.valid && (
+                <div className="shrink-0 px-3 py-1.5 spa-chamfer-sm border border-[var(--spa-border-danger)] bg-[var(--spa-danger-dim)] text-xs font-mono text-[var(--spa-danger)] flex items-center gap-2">
+                  <AlertTriangle className="size-4 shrink-0" />
+                  <span>{validation.errors[0]}</span>
+                </div>
+              )}
+
+              {/* Locked Master-Detail Split: Left 615px FleetDockCard | Right Independent-Scroll Pilot Quick-Assign Rail */}
+              <div className="flex-1 min-h-0 grid grid-cols-1 xl:grid-cols-[615px_minmax(0,1fr)] gap-3.5 overflow-hidden">
+                <ScrollArea className="h-full min-h-0 pr-1">
                   <FleetDockCard
                     units={config.units}
                     resources={config.resources}
@@ -688,539 +897,109 @@ export const BarracksView: React.FC<BarracksViewProps> = ({
                     pilotDock={pilotDockContext}
                     resetKey={editSlot}
                   />
+                </ScrollArea>
 
-                  {/* Right Card: Pilot Library & Unopened Packs (2 Tabs) */}
-                  <TacticalFrame
-                    variant="telemetry"
-                    chamfer="md"
-                    accent="cyan"
-                    className="font-sans select-none"
-                    contentClassName="p-2.5 gap-2.5 flex flex-col"
-                  >
-                    {/* Card Header with 3 Tabs: Library | Unopened Packs | Shop */}
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--spa-border-dim)] pb-2">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => setSideCardTab('library')}
-                          className={`inline-flex items-center gap-1.5 h-7 px-2.5 spa-chamfer-sm border text-xs font-semibold transition cursor-pointer ${
-                            sideCardTab === 'library'
-                              ? 'border-[var(--spa-cyan)] bg-[var(--spa-cyan-dim)] text-[var(--spa-cyan)]'
-                              : 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-slate-300 hover:text-white'
-                          }`}
-                        >
-                          <BookOpen className="size-3.5" />
-                          <span>Library</span>
-                          <span className="font-mono text-[10px] opacity-80">
-                            ({libraryPilots.length})
-                          </span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setSideCardTab('packs')}
-                          className={`inline-flex items-center gap-1.5 h-7 px-2.5 spa-chamfer-sm border text-xs font-semibold transition cursor-pointer ${
-                            sideCardTab === 'packs'
-                              ? 'border-[var(--spa-amber)] bg-[var(--spa-amber-dim)] text-[var(--spa-amber-hot)]'
-                              : 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-slate-300 hover:text-white'
-                          }`}
-                        >
-                          <PackageOpen className="size-3.5" />
-                          <span>Unopened Packs</span>
-                          <span
-                            className={`font-mono text-[10px] px-1 rounded ${
-                              totalPacksOwned > 0
-                                ? 'bg-amber-500/25 text-amber-200'
-                                : 'opacity-70'
-                            }`}
-                          >
-                            {totalPacksOwned}
-                          </span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setSideCardTab('shop')}
-                          className={`inline-flex items-center gap-1.5 h-7 px-2.5 spa-chamfer-sm border text-xs font-semibold transition cursor-pointer ${
-                            sideCardTab === 'shop'
-                              ? 'border-emerald-400 bg-emerald-500/18 text-emerald-200'
-                              : 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-slate-300 hover:text-white'
-                          }`}
-                        >
-                          <Store className="size-3.5" />
-                          <span>Shop</span>
-                          <span className="font-mono text-[10px] opacity-80">
-                            ({shopPacks.length})
-                          </span>
-                        </button>
-                      </div>
+                <TacticalFrame
+                  variant="telemetry"
+                  chamfer="md"
+                  accent="cyan"
+                  className="h-full min-h-0 font-sans select-none"
+                  headerLeft={<span>Pilot Quick-Assign &amp; Inspection Rail</span>}
+                  headerRight={
+                    <span className="spa-tabular">{libraryPilots.length} Matching</span>
+                  }
+                  contentClassName="p-3 gap-2.5 flex flex-col min-h-0 overflow-hidden"
+                >
+                  {renderVisualPilotFilters(true)}
 
-                      {sideCardTab === 'library' && (
-                        <label className="flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer">
-                          <Switch checked={libOwnedOnly} onCheckedChange={setLibOwnedOnly} />
-                          Owned
-                        </label>
+                  <ScrollArea className="flex-1 min-h-0 pr-1.5">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 2xl:grid-cols-4 gap-2.5 pb-2">
+                      {libraryPilots.map((pilot) => (
+                        <PilotCcgCard
+                          key={pilot.pilotId}
+                          pilot={pilot}
+                          rank={ranksBySlug.get(pilot.rankSlug)}
+                          faction={factionsByKey.get(pilot.factionSlug)}
+                          doctrinesById={doctrinesById}
+                          skillsById={skillsById}
+                          perksById={perksById}
+                          ownedCount={getOwnedCount(pilot.pilotId)}
+                          slottedLabel={slotLabelByPilotId.get(pilot.pilotId) ?? null}
+                          compact
+                          onClick={() => {
+                            setInspectPilotId(pilot.pilotId);
+                            setInspectOpen(true);
+                          }}
+                        />
+                      ))}
+                      {libraryPilots.length === 0 && (
+                        <div className="col-span-full py-12 text-center text-xs font-mono text-[var(--spa-text-muted)]">
+                          No pilots match this filter.
+                        </div>
                       )}
                     </div>
-
-                    {sideCardTab === 'library' ? (
-                      <div className="flex flex-col gap-2">
-                        {/* Compact Search + Faction + Rank SVG Filters */}
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                          <Input
-                            value={libSearch}
-                            onChange={(e) => setLibSearch(e.target.value)}
-                            placeholder="Search pilot, hull, faction..."
-                            className="h-7 text-xs bg-slate-950/90 border-slate-700"
-                          />
-                          <select
-                            aria-label="Filter library by faction"
-                            value={libFaction}
-                            onChange={(e) => setLibFaction(e.target.value)}
-                            className="h-7 rounded bg-slate-950/90 border border-slate-700 px-2 text-xs text-slate-200"
-                          >
-                            <option value="all">All Factions</option>
-                            {libraryFactions.map((f) => (
-                              <option key={f} value={f}>
-                                {factionsByKey.get(f)?.name ?? f}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => setLibRank('all')}
-                            className={`px-2 py-0.5 rounded border text-[10px] font-mono uppercase cursor-pointer ${
-                              libRank === 'all'
-                                ? 'border-amber-400 bg-amber-500/20 text-amber-200'
-                                : 'border-slate-800 bg-slate-900 text-slate-400 hover:text-slate-200'
-                            }`}
-                          >
-                            All
-                          </button>
-                          {(pilotCatalog?.ranks ?? []).map((r) => (
-                            <button
-                              key={r.rankSlug}
-                              type="button"
-                              onClick={() => setLibRank(r.rankSlug)}
-                              title={r.displayName}
-                              className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-mono uppercase cursor-pointer ${
-                                libRank === r.rankSlug
-                                  ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200'
-                                  : 'border-slate-800 bg-slate-900 text-slate-400 hover:text-slate-200'
-                              }`}
-                            >
-                              <RankSymbolIcon
-                                symbolKey={r.symbolKey}
-                                rankSlug={r.rankSlug}
-                                primaryColor={r.accentColor || undefined}
-                                secondaryColor={r.accentColorSecondary || undefined}
-                                size={11}
-                              />
-                              <span>{r.abbreviation}</span>
-                            </button>
-                          ))}
-                        </div>
-
-                        {/* Scrollable 2:3 Pilot CCG Card Grid */}
-                        <ScrollArea className="h-[545px] pr-1.5">
-                          <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-3 2xl:grid-cols-4 gap-2.5 pb-1">
-                            {libraryPilots.map((pilot) => (
-                              <PilotCcgCard
-                                key={pilot.pilotId}
-                                pilot={pilot}
-                                rank={ranksBySlug.get(pilot.rankSlug)}
-                                faction={factionsByKey.get(pilot.factionSlug)}
-                                doctrinesById={doctrinesById}
-                                skillsById={skillsById}
-                                perksById={perksById}
-                                ownedCount={getOwnedCount(pilot.pilotId)}
-                                slottedLabel={slotLabelByPilotId.get(pilot.pilotId) ?? null}
-                                compact
-                                onClick={() => {
-                                  setInspectPilotId(pilot.pilotId);
-                                  setInspectOpen(true);
-                                }}
-                              />
-                            ))}
-                            {libraryPilots.length === 0 && (
-                              <div className="col-span-full py-12 text-center text-xs text-slate-500">
-                                No pilots match this filter.
-                              </div>
-                            )}
-                          </div>
-                        </ScrollArea>
-                      </div>
-                    ) : sideCardTab === 'packs' ? (
-                      /* TAB 2: UNOPENED PACKS */
-                      <div className="flex flex-col gap-3">
-                        {inventory ? (
-                          <>
-                            {/* Crafting Resource Summary */}
-                            <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-slate-800 bg-slate-950/75 px-3 py-2 text-xs font-mono">
-                              <span className="text-slate-400 uppercase text-[10px]">
-                                Crafting Materials
-                              </span>
-                              <div className="flex items-center gap-3">
-                                <span className="text-slate-200">
-                                  T1: <strong>{inventory.resources.tier1}</strong>
-                                </span>
-                                <span className="text-cyan-300">
-                                  T2: <strong>{inventory.resources.tier2}</strong>
-                                </span>
-                                <span className="text-purple-300">
-                                  T3: <strong>{inventory.resources.tier3}</strong>
-                                </span>
-                              </div>
-                            </div>
-
-                            {/* Unopened Packs List */}
-                            <ScrollArea className="h-[530px] pr-1.5">
-                              <div className="flex flex-col gap-2.5 pb-1">
-                                {inventory.packConfigs.length === 0 && (
-                                  <div className="py-10 text-center text-xs text-slate-500">
-                                    No requisition pack types configured.
-                                  </div>
-                                )}
-                                {inventory.packConfigs.map((pc) => {
-                                  const qty = inventory.packs?.[pc.packSlug] ?? 0;
-                                  const isOpening = openingPackSlug === pc.packSlug;
-                                  const guaranteedIds = pc.guaranteedPilotIds ?? [];
-                                  const guaranteedRank = pc.guaranteedRankSlug
-                                    ? ranksBySlug.get(pc.guaranteedRankSlug)
-                                    : undefined;
-                                  return (
-                                    <div
-                                      key={pc.packSlug}
-                                      className={`rounded border p-3 flex flex-col gap-2 transition ${
-                                        qty > 0
-                                          ? 'border-amber-500/45 bg-amber-950/15'
-                                          : 'border-slate-800 bg-slate-950/60 opacity-75'
-                                      }`}
-                                    >
-                                      <div className="flex items-start justify-between gap-2">
-                                        <div className="min-w-0">
-                                          <div className="flex flex-wrap items-center gap-1.5">
-                                            <span className="text-sm font-semibold text-amber-200 truncate">
-                                              {pc.displayName}
-                                            </span>
-                                            <Badge
-                                              variant="outline"
-                                              className={
-                                                pc.packMode === 'curated'
-                                                  ? 'text-[9px] px-1.5 py-0 border-emerald-500/50 text-emerald-300 uppercase'
-                                                  : pc.packMode === 'hybrid'
-                                                  ? 'text-[9px] px-1.5 py-0 border-purple-500/50 text-purple-300 uppercase'
-                                                  : 'text-[9px] px-1.5 py-0 border-cyan-500/50 text-cyan-300 uppercase'
-                                              }
-                                            >
-                                              {pc.packMode === 'curated'
-                                                ? 'Curated'
-                                                : pc.packMode === 'hybrid'
-                                                ? 'Hybrid'
-                                                : 'Random'}
-                                            </Badge>
-                                          </div>
-                                          {pc.description && (
-                                            <div className="text-xs text-slate-400 mt-0.5 leading-snug">
-                                              {pc.description}
-                                            </div>
-                                          )}
-                                        </div>
-                                        <Badge
-                                          variant="outline"
-                                          className={
-                                            qty > 0
-                                              ? 'font-mono text-xs border-amber-400 text-amber-200 shrink-0'
-                                              : 'font-mono text-xs border-slate-700 text-slate-500 shrink-0'
-                                          }
-                                        >
-                                          x{qty}
-                                        </Badge>
-                                      </div>
-
-                                      {/* Curated Guaranteed Pilots Preview */}
-                                      {guaranteedIds.length > 0 && (
-                                        <div className="flex flex-wrap items-center gap-1">
-                                          <span className="text-[10px] font-mono text-emerald-300 mr-0.5">
-                                            Includes:
-                                          </span>
-                                          {guaranteedIds.map((pid, idx) => {
-                                            const gp = pilotsById.get(pid);
-                                            const grk = gp ? ranksBySlug.get(gp.rankSlug) : undefined;
-                                            return (
-                                              <button
-                                                key={`${pid}-${idx}`}
-                                                type="button"
-                                                onClick={() => {
-                                                  setInspectPilotId(pid);
-                                                  setInspectOpen(true);
-                                                }}
-                                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-emerald-500/35 bg-emerald-950/35 text-[10px] text-emerald-100 hover:border-emerald-300 cursor-pointer"
-                                              >
-                                                <RankSymbolIcon
-                                                  symbolKey={grk?.symbolKey}
-                                                  rankSlug={gp?.rankSlug ?? 'ensign'}
-                                                  primaryColor={grk?.accentColor || undefined}
-                                                  secondaryColor={grk?.accentColorSecondary || undefined}
-                                                  size={10}
-                                                />
-                                                <span>{gp ? gp.name : `#${pid}`}</span>
-                                              </button>
-                                            );
-                                          })}
-                                        </div>
-                                      )}
-
-                                      {/* Guaranteed Rank Floor Badge */}
-                                      {pc.guaranteedRankSlug && pc.guaranteedRankCount > 0 && (
-                                        <div className="inline-flex items-center gap-1.5 text-[10px] font-mono text-amber-200">
-                                          <Sparkles className="size-3 text-amber-400 shrink-0" />
-                                          <span>
-                                            Guaranteed {pc.guaranteedRankCount}x{' '}
-                                            {pc.guaranteedRankExact ? 'Exact ' : 'At Least '}
-                                            {guaranteedRank?.displayName ?? pc.guaranteedRankSlug}
-                                            {pc.guaranteedRankExact ? '' : '+'}
-                                          </span>
-                                        </div>
-                                      )}
-
-                                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-white/5">
-                                        <span className="text-[11px] font-mono text-slate-400">
-                                          {formatPackSummary(pc)} · +T1:{pc.tier1Grant} T2:
-                                          {pc.tier2Grant} T3:{pc.tier3Grant}
-                                        </span>
-                                        <Button
-                                          type="button"
-                                          size="sm"
-                                          disabled={openingPackSlug !== null || qty < 1}
-                                          onClick={() => void handleOpenPackInline(pc.packSlug)}
-                                          className="h-7 px-3 text-xs font-semibold bg-amber-500 text-slate-950 hover:bg-amber-400 cursor-pointer"
-                                        >
-                                          <Sparkles className="size-3.5 mr-1" />
-                                          {isOpening ? 'Opening...' : 'Open Pack'}
-                                        </Button>
-                                      </div>
-                                    </div>
-                                  );
-                                })}
-
-                                {/* Recently Pulled Cards Showcase */}
-                                {lastPulledIds.length > 0 && (
-                                  <div className="mt-2 pt-3 border-t border-slate-800 flex flex-col gap-2">
-                                    <div className="text-xs font-semibold text-emerald-300 flex items-center gap-1.5">
-                                      <Sparkles className="size-3.5" />
-                                      Recently Pulled Pilots (Click to Inspect / Evolve)
-                                    </div>
-                                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                                      {lastPulledIds.map((pid, idx) => {
-                                        const pulled = pilotsById.get(pid);
-                                        if (!pulled) return null;
-                                        return (
-                                          <PilotCcgCard
-                                            key={`${pid}-${idx}`}
-                                            pilot={pulled}
-                                            rank={ranksBySlug.get(pulled.rankSlug)}
-                                            faction={factionsByKey.get(pulled.factionSlug)}
-                                            doctrinesById={doctrinesById}
-                                            skillsById={skillsById}
-                                            perksById={perksById}
-                                            ownedCount={getOwnedCount(pulled.pilotId)}
-                                            compact
-                                            onClick={() => {
-                                              setInspectPilotId(pulled.pilotId);
-                                              setInspectOpen(true);
-                                            }}
-                                          />
-                                        );
-                                      })}
-                                    </div>
-                                  </div>
-                                )}
-                              </div>
-                            </ScrollArea>
-                          </>
-                        ) : (
-                          <div className="py-12 text-center text-xs text-slate-500">
-                            Pack inventory unavailable.
-                          </div>
-                        )}
-                      </div>
-                    ) : (
-                      /* TAB 3: BARRACKS PACK SHOP (Read-Only Catalog — Admin Grant & Campaign Distro) */
-                      <div className="flex flex-col gap-3">
-                        <div className="rounded border border-emerald-500/35 bg-emerald-950/20 px-3 py-2 text-[11px] font-mono text-emerald-200 flex items-start gap-2">
-                          <Store className="size-3.5 shrink-0 mt-0.5 text-emerald-400" />
-                          <span>
-                            Requisition packs are currently distributed via{' '}
-                            <strong>Campaign Rewards</strong> and{' '}
-                            <strong>Command Grants</strong>. Inspect pack rosters and drop rates
-                            below; direct shop purchases will open soon.
-                          </span>
-                        </div>
-
-                        <ScrollArea className="h-[520px] pr-1.5">
-                          <div className="flex flex-col gap-2.5 pb-1">
-                            {shopPacks.length === 0 && (
-                              <div className="py-12 text-center text-xs text-slate-500">
-                                No packs available in the catalog yet.
-                              </div>
-                            )}
-                            {shopPacks.map((pc) => {
-                              const ownedQty = inventory?.packs?.[pc.packSlug] ?? 0;
-                              const guaranteedIds = pc.guaranteedPilotIds ?? [];
-                              const guaranteedRank = pc.guaranteedRankSlug
-                                ? ranksBySlug.get(pc.guaranteedRankSlug)
-                                : undefined;
-                              const weightEntries = Object.entries(pc.rankWeights ?? {}).filter(
-                                ([, w]) => w > 0
-                              );
-                              const totalW = weightEntries.reduce((s, [, w]) => s + w, 0);
-
-                              return (
-                                <div
-                                  key={pc.packSlug}
-                                  className="rounded border border-slate-800 bg-slate-950/75 p-3 flex flex-col gap-2"
-                                >
-                                  <div className="flex items-start justify-between gap-2">
-                                    <div className="min-w-0">
-                                      <div className="flex flex-wrap items-center gap-1.5">
-                                        <span className="text-sm font-semibold text-slate-100 truncate">
-                                          {pc.displayName}
-                                        </span>
-                                        <Badge
-                                          variant="outline"
-                                          className={
-                                            pc.packMode === 'curated'
-                                              ? 'text-[9px] px-1.5 py-0 border-emerald-500/50 text-emerald-300 uppercase'
-                                              : pc.packMode === 'hybrid'
-                                              ? 'text-[9px] px-1.5 py-0 border-purple-500/50 text-purple-300 uppercase'
-                                              : 'text-[9px] px-1.5 py-0 border-cyan-500/50 text-cyan-300 uppercase'
-                                          }
-                                        >
-                                          {pc.packMode === 'curated'
-                                            ? 'Curated'
-                                            : pc.packMode === 'hybrid'
-                                            ? 'Hybrid'
-                                            : 'Random'}
-                                        </Badge>
-                                      </div>
-                                      {pc.description && (
-                                        <div className="text-xs text-slate-400 mt-0.5 leading-snug">
-                                          {pc.description}
-                                        </div>
-                                      )}
-                                    </div>
-                                    <Badge
-                                      variant="outline"
-                                      className="font-mono text-xs border-emerald-500/45 text-emerald-200 shrink-0"
-                                    >
-                                      {pc.priceCents > 0
-                                        ? formatPackCents(pc.priceCents)
-                                        : 'Reward Only'}
-                                    </Badge>
-                                  </div>
-
-                                  {guaranteedIds.length > 0 && (
-                                    <div className="flex flex-wrap items-center gap-1">
-                                      <span className="text-[10px] font-mono text-emerald-300 mr-0.5">
-                                        Guaranteed Pilots:
-                                      </span>
-                                      {guaranteedIds.map((pid, idx) => {
-                                        const gp = pilotsById.get(pid);
-                                        const grk = gp ? ranksBySlug.get(gp.rankSlug) : undefined;
-                                        return (
-                                          <button
-                                            key={`${pid}-${idx}`}
-                                            type="button"
-                                            onClick={() => {
-                                              setInspectPilotId(pid);
-                                              setInspectOpen(true);
-                                            }}
-                                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-emerald-500/35 bg-emerald-950/35 text-[10px] text-emerald-100 hover:border-emerald-300 cursor-pointer"
-                                          >
-                                            <RankSymbolIcon
-                                              symbolKey={grk?.symbolKey}
-                                              rankSlug={gp?.rankSlug ?? 'ensign'}
-                                              primaryColor={grk?.accentColor || undefined}
-                                              secondaryColor={grk?.accentColorSecondary || undefined}
-                                              size={10}
-                                            />
-                                            <span>{gp ? gp.name : `#${pid}`}</span>
-                                          </button>
-                                        );
-                                      })}
-                                    </div>
-                                  )}
-
-                                  {pc.guaranteedRankSlug && pc.guaranteedRankCount > 0 && (
-                                    <div className="inline-flex items-center gap-1.5 text-[10px] font-mono text-amber-200">
-                                      <Sparkles className="size-3 text-amber-400 shrink-0" />
-                                      <span>
-                                        Guaranteed {pc.guaranteedRankCount}x{' '}
-                                        {pc.guaranteedRankExact ? 'Exact ' : 'At Least '}
-                                        {guaranteedRank?.displayName ?? pc.guaranteedRankSlug}
-                                        {pc.guaranteedRankExact ? '' : '+'}
-                                      </span>
-                                    </div>
-                                  )}
-
-                                  {pc.packMode !== 'curated' && totalW > 0 && (
-                                    <div className="flex flex-wrap gap-1.5 text-[10px] font-mono text-slate-400">
-                                      {weightEntries.map(([rkSlug, w]) => {
-                                        const rk = ranksBySlug.get(rkSlug);
-                                        return (
-                                          <span
-                                            key={rkSlug}
-                                            className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800"
-                                          >
-                                            {rk?.abbreviation ?? rkSlug}:{' '}
-                                            <strong className="text-slate-200">
-                                              {((w / totalW) * 100).toFixed(0)}%
-                                            </strong>
-                                          </span>
-                                        );
-                                      })}
-                                    </div>
-                                  )}
-
-                                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-white/5">
-                                    <span className="text-[11px] font-mono text-slate-400">
-                                      {formatPackSummary(pc)} · +T1:{pc.tier1Grant} T2:
-                                      {pc.tier2Grant} T3:{pc.tier3Grant}
-                                    </span>
-                                    {ownedQty > 0 ? (
-                                      <Button
-                                        type="button"
-                                        size="sm"
-                                        variant="outline"
-                                        onClick={() => setSideCardTab('packs')}
-                                        className="h-7 px-2.5 text-xs font-mono border-amber-500/50 text-amber-200 hover:bg-amber-950/40 cursor-pointer"
-                                      >
-                                        Open Owned (x{ownedQty})
-                                      </Button>
-                                    ) : (
-                                      <Badge
-                                        variant="outline"
-                                        className="font-mono text-[10px] border-slate-700 text-slate-400"
-                                      >
-                                        Campaign / Grant
-                                      </Badge>
-                                    )}
-                                  </div>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        </ScrollArea>
-                      </div>
-                    )}
-                  </TacticalFrame>
-                </div>
+                  </ScrollArea>
+                </TacticalFrame>
               </div>
-            )}
-          </main>
-        </ScrollArea>
+            </div>
+          ) : fleetTab === 'pilots' ? (
+            /* Sub-Tab 2: Full-Width Searchable Pilots & Evolution Library */
+            <TacticalFrame
+              variant="telemetry"
+              chamfer="md"
+              accent="amber"
+              className="flex-1 min-h-0 font-sans"
+              headerLeft={<span>Command Pilot Library · Click Any Card to Inspect &amp; Evolve</span>}
+              headerRight={
+                <span className="spa-tabular">{libraryPilots.length} Profiles</span>
+              }
+              contentClassName="p-3.5 gap-3 flex flex-col min-h-0 overflow-hidden"
+            >
+              {renderVisualPilotFilters(false)}
+
+              <ScrollArea className="flex-1 min-h-0 pr-2">
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3 pb-2">
+                  {libraryPilots.map((pilot) => (
+                    <PilotCcgCard
+                      key={pilot.pilotId}
+                      pilot={pilot}
+                      rank={ranksBySlug.get(pilot.rankSlug)}
+                      faction={factionsByKey.get(pilot.factionSlug)}
+                      doctrinesById={doctrinesById}
+                      skillsById={skillsById}
+                      perksById={perksById}
+                      ownedCount={getOwnedCount(pilot.pilotId)}
+                      slottedLabel={slotLabelByPilotId.get(pilot.pilotId) ?? null}
+                      compact
+                      onClick={() => {
+                        setInspectPilotId(pilot.pilotId);
+                        setInspectOpen(true);
+                      }}
+                    />
+                  ))}
+                  {libraryPilots.length === 0 && (
+                    <div className="col-span-full py-14 text-center text-xs font-mono text-[var(--spa-text-muted)]">
+                      No pilots match this filter.
+                    </div>
+                  )}
+                </div>
+              </ScrollArea>
+            </TacticalFrame>
+          ) : (
+            /* Sub-Tab 3: First-Class Embedded Hangar 3D Cosmetics Workspace */
+            <TacticalFrame
+              variant="telemetry"
+              chamfer="md"
+              accent="cyan"
+              className="flex-1 min-h-0"
+              headerLeft={<span>Hangar 3D Cosmetics Bay · Live WebGL2 Turntable</span>}
+              headerRight={<span>GGX Livery · Trail · Shield</span>}
+              contentClassName="p-3.5 flex flex-col min-h-0 overflow-hidden"
+            >
+              <ArenaHangarWorkspace units={config.units} active={fleetTab === 'hangar'} embedded />
+            </TacticalFrame>
+          )}
+        </div>
 
         {/* Shared Pilot Enlistment Modal for Clicked Pilot Bay */}
         {config && (
@@ -1243,14 +1022,21 @@ export const BarracksView: React.FC<BarracksViewProps> = ({
           />
         )}
 
-        {/* Pilot Inspection, Full Linear Evo Tree, Packs & Dismantle Modal */}
+        {/* Pilot Inspection, Full Linear Evo Tree & Dismantle Modal */}
         {pilotCatalog && inventory && (
           <PilotInspectEvoModal
             open={inspectOpen}
             initialPilotId={inspectPilotId}
             catalog={pilotCatalog}
             inventory={inventory}
-            onInventoryUpdated={setInventory}
+            onInventoryUpdated={(nextInv) => {
+              setInventory(nextInv);
+              const totalPacks = Object.values(nextInv.packs ?? {}).reduce(
+                (a, b) => a + (b > 0 ? b : 0),
+                0
+              );
+              useStoreCartStore.getState().setUnopenedPacksCount(totalPacks);
+            }}
             onClose={() => setInspectOpen(false)}
           />
         )}

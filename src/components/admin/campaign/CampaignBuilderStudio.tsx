@@ -21,9 +21,13 @@ import { PlayerSession, isHouseAdminRole } from '../../../services/walletService
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import {
+  ChamferButton,
+  SecondaryWorkbenchBar,
+} from '@/components/ui/tactical';
 import { TooltipProvider } from '@/components/ui/tooltip';
-import { MenuSpaceBackdrop } from '../../common/MenuSpaceBackdrop';
+import type { DeckOpsSuiteId } from '../../common/DeckOpsSwitcher';
+import { EngineeringBayBackdrop, EngineeringSuitePills } from '../EngineeringSuiteBar';
 import { CastAudioBrowserPanel } from './CastAudioBrowserPanel';
 import { CutsceneSequencerPanel } from './CutsceneSequencerPanel';
 import { MissionAssemblerPanel } from './MissionAssemblerPanel';
@@ -33,6 +37,7 @@ export interface CampaignBuilderStudioProps {
   player: PlayerSession;
   onExit: () => void;
   onLaunchTestMission: (missionId: number) => void;
+  onSelectSuite?: (suite: DeckOpsSuiteId) => void;
 }
 
 type BuilderPanel = 'cast' | 'cutscenes' | 'barks' | 'missions';
@@ -48,6 +53,7 @@ export const CampaignBuilderStudio: React.FC<CampaignBuilderStudioProps> = ({
   player,
   onExit,
   onLaunchTestMission,
+  onSelectSuite,
 }) => {
   const [panel, setPanel] = useState<BuilderPanel>('cast');
   useSubmodeTag(`Campaign Studio · ${PANEL_SUBMODE_LABELS[panel]}`);
@@ -95,15 +101,15 @@ export const CampaignBuilderStudio: React.FC<CampaignBuilderStudioProps> = ({
 
   if (!isAdmin) {
     return (
-      <div className="relative h-full w-full bg-[var(--spa-bg-void)] text-[var(--spa-text-primary)] flex flex-col items-center justify-center gap-4 p-6">
-        <div className="text-[var(--spa-crimson)] font-display text-xl font-bold uppercase tracking-[0.12em]">
+      <div className="relative h-full w-full bg-[var(--spa-bg-obsidian)] text-[var(--spa-text-primary)] flex flex-col items-center justify-center gap-4 p-6">
+        <div className="text-[var(--spa-danger)] font-display text-xl font-bold uppercase tracking-[0.12em]">
           Studio Admin Access Required
         </div>
         <Button
           type="button"
           variant="outline"
           onClick={onExit}
-          className="rounded-none bg-[var(--spa-bg-surface)] hover:bg-[var(--spa-bg-elevated)] border-[var(--spa-border-subtle)] text-[var(--spa-text-primary)] font-mono text-xs uppercase transition-colors duration-75 ease-linear cursor-pointer"
+          className="rounded-none bg-[var(--spa-surface-bulkhead)] hover:bg-[var(--spa-surface-smoked-hover)] border-[var(--spa-border-dim)] text-[var(--spa-text-primary)] font-mono text-xs uppercase transition-colors duration-75 ease-linear cursor-pointer"
         >
           Command Bridge
         </Button>
@@ -111,82 +117,102 @@ export const CampaignBuilderStudio: React.FC<CampaignBuilderStudioProps> = ({
     );
   }
 
-  const tabs: Array<{ id: BuilderPanel; label: string; count?: number; icon: React.ReactNode }> = [
+  const tabs: Array<{ id: BuilderPanel; label: string; shortLabel: string; count?: number; icon: React.ReactNode }> = [
     {
       id: 'cast',
-      label: '1. Cast & Audio Browser',
+      label: '1. Cast & Audio',
+      shortLabel: '1. Cast',
       count: snapshot?.characters.length,
-      icon: <Crown className="size-3.5" />,
+      icon: <Crown className="size-3" />,
     },
     {
       id: 'cutscenes',
       label: '2. Cutscene Sequencer',
+      shortLabel: '2. Cutscenes',
       count: snapshot?.cutscenes.length,
-      icon: <BookOpen className="size-3.5" />,
+      icon: <BookOpen className="size-3" />,
     },
     {
       id: 'barks',
       label: '3. Telemetry Trigger Matrix',
+      shortLabel: '3. Triggers',
       count: snapshot?.barks.length,
-      icon: <SlidersHorizontal className="size-3.5" />,
+      icon: <SlidersHorizontal className="size-3" />,
     },
     {
       id: 'missions',
       label: '4. Mission Assembler',
+      shortLabel: '4. Missions',
       count: snapshot?.campaigns.reduce((sum, c) => sum + c.missions.length, 0),
-      icon: <Layers className="size-3.5" />,
+      icon: <Layers className="size-3" />,
     },
   ];
 
   return (
     <TooltipProvider>
-      <div className="relative h-full w-full bg-transparent text-[var(--spa-text-primary)] flex flex-col overflow-hidden select-none">
-        <MenuSpaceBackdrop accentTint="amber" />
+      <div className="relative h-full w-full bg-[#05070d] text-[var(--spa-text-primary)] flex flex-col overflow-hidden select-none">
+        <EngineeringBayBackdrop />
 
-        {/* Combined 4-Panel Studio Tab & Action Bar */}
-        <div className="relative z-10 shrink-0 px-5 py-2 bg-[var(--spa-bg-surface)] border-b border-[var(--spa-border-subtle)]">
-          <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
-            <Tabs value={panel} onValueChange={(v) => setPanel(v as BuilderPanel)}>
-              <TabsList className="h-auto min-h-9 rounded-none flex-wrap bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] p-0.5 gap-1">
-                {tabs.map((t) => (
-                  <TabsTrigger
+        {/* Standardized h-10 SecondaryWorkbenchBar with Amber 4-Step Pipeline Bar */}
+        <SecondaryWorkbenchBar
+          accent="amber"
+          left={
+            <EngineeringSuitePills
+              player={player}
+              activeSuite="campaign-builder"
+              onSelectSuite={onSelectSuite}
+            />
+          }
+          center={
+            <div className="flex items-center gap-1 overflow-x-auto">
+              {tabs.map((t) => {
+                const active = panel === t.id;
+                return (
+                  <button
                     key={t.id}
-                    value={t.id}
-                    className="h-8 rounded-none px-3.5 font-display text-xs font-bold uppercase tracking-[0.1em] text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)] data-active:bg-[var(--spa-amber)]/20 data-active:text-[var(--spa-amber)] transition-colors duration-75 ease-linear cursor-pointer gap-1.5"
+                    type="button"
+                    onClick={() => setPanel(t.id)}
+                    className={`inline-flex items-center gap-1.5 h-7 px-2.5 spa-chamfer-sm border font-display text-[10px] font-bold uppercase tracking-[0.09em] spa-snap cursor-pointer whitespace-nowrap ${
+                      active
+                        ? 'border-[var(--spa-amber)] bg-[var(--spa-amber-dim)] text-[var(--spa-amber-hot)]'
+                        : 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]'
+                    }`}
                   >
                     {t.icon}
-                    <span>{t.label}</span>
+                    <span className="hidden xl:inline">{t.label}</span>
+                    <span className="xl:hidden">{t.shortLabel}</span>
                     {t.count !== undefined && (
                       <Badge
                         variant="outline"
-                        className="h-4 rounded-none px-1.5 py-0 text-[9px] font-mono bg-[var(--spa-bg-surface)] border-[var(--spa-border-subtle)] text-[var(--spa-text-secondary)] tabular-nums"
+                        className="h-4 rounded-none px-1 py-0 text-[9px] font-mono bg-[var(--spa-surface-bulkhead)] border-[var(--spa-border-dim)] text-inherit spa-tabular"
                       >
                         {t.count}
                       </Badge>
                     )}
-                  </TabsTrigger>
-                ))}
-              </TabsList>
-            </Tabs>
-
-            <Button
+                  </button>
+                );
+              })}
+            </div>
+          }
+          right={
+            <ChamferButton
               type="button"
-              size="sm"
-              variant="outline"
+              size="xs"
+              variant="telemetry"
               onClick={refreshAll}
-              className="h-8 rounded-none px-3 bg-[var(--spa-bg-well)] hover:bg-[var(--spa-bg-elevated)] border-[var(--spa-border-subtle)] text-xs font-semibold text-[var(--spa-text-primary)] transition-colors duration-75 ease-linear cursor-pointer shrink-0"
+              className="h-7 shrink-0"
             >
-              <RefreshCw className={`size-3.5 ${loading ? 'animate-spin' : ''}`} />
-              <span>Refresh</span>
-            </Button>
-          </div>
-        </div>
+              <RefreshCw className={`size-3 ${loading ? 'animate-spin' : ''}`} />
+              <span className="hidden sm:inline">Refresh</span>
+            </ChamferButton>
+          }
+        />
 
         {/* Panel Viewport */}
         <ScrollArea className="relative z-10 flex-1 min-h-0">
           <main className="max-w-7xl mx-auto w-full px-5 py-5 flex flex-col gap-4">
             {error && (
-              <div className="p-3 rounded-none bg-[var(--spa-crimson)]/15 border border-[var(--spa-crimson)]/50 text-[var(--spa-crimson)] text-xs font-mono">
+              <div className="p-3 rounded-none bg-[var(--spa-danger)]/15 border border-[var(--spa-danger)]/50 text-[var(--spa-danger)] text-xs font-mono">
                 {error}
               </div>
             )}

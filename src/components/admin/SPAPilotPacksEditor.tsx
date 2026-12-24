@@ -20,6 +20,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
+import { TacticalSelect } from '@/components/ui/tactical';
 import {
   type PilotAdminCatalogResponse,
   type PilotProfile,
@@ -586,19 +587,21 @@ export const SPAPilotPacksEditor: React.FC<SPAPilotPacksEditorProps> = ({
                     className="h-7 pl-8 text-xs bg-slate-950 border-slate-700"
                   />
                 </div>
-                <select
-                  aria-label="Filter pilots by rank"
+                <TacticalSelect
+                  compact
+                  ariaLabel="Filter pilots by rank"
                   value={pilotRankFilter}
-                  onChange={(e) => setPilotRankFilter(e.target.value)}
-                  className="h-7 rounded bg-slate-950 border border-slate-700 px-2 text-xs text-slate-200"
-                >
-                  <option value="all">All Ranks</option>
-                  {catalog.ranks.map((r) => (
-                    <option key={r.rankSlug} value={r.rankSlug}>
-                      {r.displayName}
-                    </option>
-                  ))}
-                </select>
+                  onValueChange={setPilotRankFilter}
+                  options={[
+                    { value: 'all', label: 'All Ranks' },
+                    ...catalog.ranks.map((r) => ({
+                      value: r.rankSlug,
+                      label: r.displayName,
+                      colorDot: r.accentColor || undefined,
+                    })),
+                  ]}
+                  className="w-40"
+                />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-1.5 max-h-[210px] overflow-y-auto pr-1">
@@ -673,26 +676,29 @@ export const SPAPilotPacksEditor: React.FC<SPAPilotPacksEditorProps> = ({
               <div className="rounded border border-amber-500/30 bg-amber-950/15 p-2.5 grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
                 <div className="flex flex-col gap-1">
                   <Label className="text-[11px] text-amber-200">Guaranteed Rank / Rarity Slot</Label>
-                  <select
-                    aria-label="Guaranteed rank slot"
-                    value={draft.guaranteedRankSlug ?? ''}
-                    onChange={(e) => {
-                      const slug = e.target.value;
+                  <TacticalSelect
+                    compact
+                    accent="amber"
+                    ariaLabel="Guaranteed rank slot"
+                    value={draft.guaranteedRankSlug || '__none__'}
+                    onValueChange={(val) => {
+                      const slug = val === '__none__' ? '' : val;
                       setDraft({
                         ...draft,
                         guaranteedRankSlug: slug,
                         guaranteedRankCount: slug ? Math.max(1, draft.guaranteedRankCount || 1) : 0,
                       });
                     }}
-                    className="h-7 rounded bg-slate-950 border border-slate-700 px-2 text-xs text-slate-200"
-                  >
-                    <option value="">None (Pure Weights)</option>
-                    {catalog.ranks.map((r) => (
-                      <option key={r.rankSlug} value={r.rankSlug}>
-                        {r.displayName} ({r.abbreviation})
-                      </option>
-                    ))}
-                  </select>
+                    options={[
+                      { value: '__none__', label: 'None (Pure Weights)' },
+                      ...catalog.ranks.map((r) => ({
+                        value: r.rankSlug,
+                        label: r.displayName,
+                        badge: r.abbreviation,
+                        colorDot: r.accentColor || undefined,
+                      })),
+                    ]}
+                  />
                 </div>
 
                 <div className="flex flex-col gap-1">

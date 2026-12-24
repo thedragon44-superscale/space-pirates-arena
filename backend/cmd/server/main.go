@@ -31,10 +31,12 @@ func main() {
 		log.Printf("⚠️ Failed to load Campaign & Narrative cache: %v", err)
 	}
 
-	// --- WEBSOCKET ROUTE ---
+	// --- WEBSOCKET ROUTES ---
 
 	// Dedicated pure-FlatBuffers WebSocket route for Space Pirate's Arena (PvE/PvP 2-4 seats)
 	http.HandleFunc("/ws/arena/space-pirates", spacePiratesArena.HandleArenaWS)
+	// Dedicated E2EE Direct Messaging WebSocket route (short-lived single-use ticket auth, isolated from 60Hz loop)
+	http.HandleFunc("/ws/comms", api.CommsWSHandler)
 
 	// --- AUTH & PLAYER SESSION ROUTES ---
 
@@ -136,6 +138,44 @@ func main() {
 
 	http.HandleFunc("/api/diagnostics/ping", api.DiagnosticsPingHandler)
 	http.HandleFunc("/api/diagnostics/telemetry", api.AdminDiagnosticsTelemetryHandler)
+
+	// --- SPACE BUCKS WALLET & STRIPE TOP-UP ROUTES ---
+
+	http.HandleFunc("/api/wallet/me", api.GetMyWalletHandler)
+	http.HandleFunc("/api/wallet/bundles", api.GetSpaceBucksBundlesHandler)
+	http.HandleFunc("/api/wallet/topups", api.GetMyTopupOrdersHandler)
+	http.HandleFunc("/api/wallet/topup/stripe-session", api.CreateSpaceBucksStripeSessionHandler)
+	http.HandleFunc("/api/webhooks/stripe", api.StripeWebhookHandler)
+	http.HandleFunc("/api/admin/wallet/adjust", api.SuperAdminAdjustWalletHandler)
+	http.HandleFunc("/api/admin/wallet/player", api.SuperAdminPlayerWalletHandler)
+	http.HandleFunc("/api/admin/wallet/bundles", api.SuperAdminSpaceBucksBundlesHandler)
+	http.HandleFunc("/api/admin/wallet/topups", api.SuperAdminTopupOrdersHandler)
+
+	// --- PILOT & CARD PACK STOREFRONT ROUTES ---
+
+	http.HandleFunc("/api/store/listings", api.ListStoreListingsHandler)
+	http.HandleFunc("/api/store/listings/", api.GetStoreListingBySKUHandler)
+	http.HandleFunc("/api/store/cart", api.StoreCartHandler)
+	http.HandleFunc("/api/store/cart/sync", api.StoreCartHandler)
+	http.HandleFunc("/api/store/cart/merge", api.StoreCartHandler)
+	http.HandleFunc("/api/store/promos/validate", api.ValidateStorePromoHandler)
+	http.HandleFunc("/api/store/checkout", api.StoreCheckoutHandler)
+	http.HandleFunc("/api/store/orders", api.ListMyStoreOrdersHandler)
+	http.HandleFunc("/api/store/orders/", api.GetStoreOrderByIDHandler)
+	http.HandleFunc("/api/admin/store/listings", api.AdminStoreListingsHandler)
+	http.HandleFunc("/api/admin/store/listings/featured", api.AdminStoreFeaturedListingHandler)
+	http.HandleFunc("/api/admin/store/promos", api.AdminStorePromosHandler)
+	http.HandleFunc("/api/admin/store/orders", api.AdminStoreOrdersHandler)
+
+	// --- E2EE DIRECT MESSAGING ROUTES ---
+
+	http.HandleFunc("/api/e2ee/keys", api.E2EEKeysHandler)
+	http.HandleFunc("/api/e2ee/keys/", api.E2EEKeysSubpathHandler)
+	http.HandleFunc("/api/ws/ticket", api.MintWSTicketHandler)
+	http.HandleFunc("/api/comms/inbox", api.CommsInboxHandler)
+	http.HandleFunc("/api/comms/unread", api.CommsUnreadHandler)
+	http.HandleFunc("/api/comms/users", api.CommsUsersHandler)
+	http.HandleFunc("/api/comms/conversations/", api.CommsConversationsHandler)
 
 	// --- MASTER UNIT TEMPLATES (Used by SPA Admin Units Editor) ---
 

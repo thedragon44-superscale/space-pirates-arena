@@ -1,3 +1,4 @@
+import { TacticalSelect } from '@/components/ui/tactical';
 // src/components/admin/SpacePiratesArenaLoreHierarchyPanel.tsx
 // Sharp Canon Lore Hierarchy editor (Planets, Nations, Navies, Naval Ranks)
 // plus shared Base UI <Select> helper for SPA Lore & AI Commanders.
@@ -20,12 +21,6 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-} from '@/components/ui/select';
-import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
@@ -44,78 +39,6 @@ export interface LoreSelectOpt {
   dotColor?: string;
   badge?: string;
 }
-
-export interface SharpLoreSelectProps {
-  value: string;
-  options: readonly LoreSelectOpt[];
-  onValueChange: (val: string) => void;
-  ariaLabel: string;
-  placeholder?: string;
-  triggerClassName?: string;
-  align?: 'start' | 'center' | 'end';
-}
-
-export const SharpLoreSelect: React.FC<SharpLoreSelectProps> = ({
-  value,
-  options,
-  onValueChange,
-  ariaLabel,
-  placeholder = 'Select...',
-  triggerClassName,
-  align = 'start',
-}) => {
-  const activeOpt = options.find((o) => o.value === value);
-  return (
-    <Select
-      value={value}
-      onValueChange={(val) => {
-        if (val) onValueChange(val);
-      }}
-    >
-      <SelectTrigger
-        size="sm"
-        aria-label={ariaLabel}
-        className={cn(
-          'h-7 w-full rounded-none px-2 text-[11px] font-mono bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] text-[var(--spa-text-primary)] hover:border-[var(--spa-cyan)]/60 transition-colors duration-75 ease-linear',
-          triggerClassName
-        )}
-      >
-        <span className="flex items-center gap-1.5 min-w-0 truncate">
-          {activeOpt?.dotColor && (
-            <span
-              className="size-1.5 rounded-none shrink-0"
-              style={{ backgroundColor: activeOpt.dotColor }}
-            />
-          )}
-          <span className="truncate">{activeOpt?.label ?? (value || placeholder)}</span>
-          {activeOpt?.badge && (
-            <span className="px-1 bg-[var(--spa-bg-surface)] border border-[var(--spa-border-subtle)] text-[9px] text-[var(--spa-text-secondary)] shrink-0">
-              {activeOpt.badge}
-            </span>
-          )}
-        </span>
-      </SelectTrigger>
-      <SelectContent align={align}>
-        {options.map((opt) => (
-          <SelectItem key={opt.value} value={opt.value} className="font-mono text-[11px]">
-            {opt.dotColor && (
-              <span
-                className="size-1.5 rounded-none shrink-0"
-                style={{ backgroundColor: opt.dotColor }}
-              />
-            )}
-            <span className="truncate">{opt.label}</span>
-            {opt.badge && (
-              <span className="ml-auto pl-2 px-1 bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] text-[9px] text-[var(--spa-text-secondary)] shrink-0">
-                {opt.badge}
-              </span>
-            )}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
-  );
-};
 
 export interface SpacePiratesArenaLoreHierarchyPanelProps {
   snapshot: LoreAISnapshot;
@@ -319,7 +242,7 @@ export const SpacePiratesArenaLoreHierarchyPanel: React.FC<
   };
 
   const inputCls =
-    'h-7 rounded-none px-2 bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] focus-visible:border-[var(--spa-cyan)] text-[var(--spa-text-primary)] font-mono text-[11px]';
+    'h-7 rounded-none px-2 bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] focus-visible:border-[var(--spa-cyan)] text-[var(--spa-text-primary)] font-mono text-[11px]';
 
   return (
     <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
@@ -327,11 +250,11 @@ export const SpacePiratesArenaLoreHierarchyPanel: React.FC<
       <div
         data-config-field="lore.planets"
         className={cn(
-          'rounded-none bg-[var(--spa-bg-surface)] border border-[var(--spa-border-subtle)] p-3.5 flex flex-col gap-2.5 transition-all',
+          'rounded-none bg-[var(--spa-surface-bulkhead)] border border-[var(--spa-border-dim)] p-3.5 flex flex-col gap-2.5 transition-all',
           planetsHighlight
         )}
       >
-        <div className="flex items-center justify-between gap-2 border-b border-[var(--spa-border-subtle)] pb-2">
+        <div className="flex items-center justify-between gap-2 border-b border-[var(--spa-border-dim)] pb-2">
           <span className="font-display text-xs font-bold uppercase tracking-wider text-sky-300">
             1. Planets ({snapshot.planets.length})
           </span>
@@ -372,7 +295,7 @@ export const SpacePiratesArenaLoreHierarchyPanel: React.FC<
               return isEditing && editPlanet ? (
                 <div
                   key={p.planetId}
-                  className="p-2 rounded-none bg-[var(--spa-bg-elevated)] border border-[var(--spa-cyan)]/55 flex flex-col gap-1.5"
+                  className="p-2 rounded-none bg-[var(--spa-surface-smoked-hover)] border border-[var(--spa-cyan)]/55 flex flex-col gap-1.5"
                 >
                   <div className="flex items-center gap-1.5">
                     <Input
@@ -435,7 +358,7 @@ export const SpacePiratesArenaLoreHierarchyPanel: React.FC<
               ) : (
                 <div
                   key={p.planetId}
-                  className="px-2.5 py-1.5 rounded-none bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] flex items-center justify-between gap-2"
+                  className="px-2.5 py-1.5 rounded-none bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)] flex items-center justify-between gap-2"
                 >
                   <div className="min-w-0">
                     <span className="inline-flex items-center gap-1.5 text-slate-100 font-semibold">
@@ -523,11 +446,11 @@ export const SpacePiratesArenaLoreHierarchyPanel: React.FC<
       <div
         data-config-field="lore.nations"
         className={cn(
-          'rounded-none bg-[var(--spa-bg-surface)] border border-[var(--spa-border-subtle)] p-3.5 flex flex-col gap-2.5 transition-all',
+          'rounded-none bg-[var(--spa-surface-bulkhead)] border border-[var(--spa-border-dim)] p-3.5 flex flex-col gap-2.5 transition-all',
           nationsHighlight
         )}
       >
-        <div className="flex items-center justify-between gap-2 border-b border-[var(--spa-border-subtle)] pb-2">
+        <div className="flex items-center justify-between gap-2 border-b border-[var(--spa-border-dim)] pb-2">
           <span className="font-display text-xs font-bold uppercase tracking-wider text-emerald-300">
             2. Nations ({snapshot.nations.length})
           </span>
@@ -536,7 +459,7 @@ export const SpacePiratesArenaLoreHierarchyPanel: React.FC<
 
         <div className="flex flex-wrap items-center gap-1.5">
           <div className="w-36">
-            <SharpLoreSelect
+            <TacticalSelect compact
               value={String(newNationPlanetId)}
               options={planetOptions}
               onValueChange={(val) => setNewNationPlanetId(Number(val))}
@@ -591,7 +514,7 @@ export const SpacePiratesArenaLoreHierarchyPanel: React.FC<
               return isEditing && editNation ? (
                 <div
                   key={n.nationId}
-                  className="p-2 rounded-none bg-[var(--spa-bg-elevated)] border border-[var(--spa-emerald)]/55 flex flex-col gap-1.5"
+                  className="p-2 rounded-none bg-[var(--spa-surface-smoked-hover)] border border-[var(--spa-emerald)]/55 flex flex-col gap-1.5"
                 >
                   <div className="flex items-center gap-1.5">
                     <Input
@@ -668,7 +591,7 @@ export const SpacePiratesArenaLoreHierarchyPanel: React.FC<
               ) : (
                 <div
                   key={n.nationId}
-                  className="px-2.5 py-1.5 rounded-none bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] flex items-center justify-between gap-2"
+                  className="px-2.5 py-1.5 rounded-none bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)] flex items-center justify-between gap-2"
                 >
                   <div className="min-w-0 flex items-center gap-2">
                     <div
@@ -775,11 +698,11 @@ export const SpacePiratesArenaLoreHierarchyPanel: React.FC<
       <div
         data-config-field="lore.navies"
         className={cn(
-          'rounded-none bg-[var(--spa-bg-surface)] border border-[var(--spa-border-subtle)] p-3.5 flex flex-col gap-2.5 transition-all',
+          'rounded-none bg-[var(--spa-surface-bulkhead)] border border-[var(--spa-border-dim)] p-3.5 flex flex-col gap-2.5 transition-all',
           naviesHighlight
         )}
       >
-        <div className="flex items-center justify-between gap-2 border-b border-[var(--spa-border-subtle)] pb-2">
+        <div className="flex items-center justify-between gap-2 border-b border-[var(--spa-border-dim)] pb-2">
           <span className="font-display text-xs font-bold uppercase tracking-wider text-amber-300">
             3. Navies ({snapshot.navies.length})
           </span>
@@ -788,7 +711,7 @@ export const SpacePiratesArenaLoreHierarchyPanel: React.FC<
 
         <div className="flex flex-wrap items-center gap-1.5">
           <div className="w-36">
-            <SharpLoreSelect
+            <TacticalSelect compact
               value={String(newNavyNationId)}
               options={nationOptions}
               onValueChange={(val) => setNewNavyNationId(Number(val))}
@@ -830,7 +753,7 @@ export const SpacePiratesArenaLoreHierarchyPanel: React.FC<
               return isEditing && editNavy ? (
                 <div
                   key={n.navyId}
-                  className="p-2 rounded-none bg-[var(--spa-bg-elevated)] border border-[var(--spa-amber)]/55 flex flex-col gap-1.5"
+                  className="p-2 rounded-none bg-[var(--spa-surface-smoked-hover)] border border-[var(--spa-amber)]/55 flex flex-col gap-1.5"
                 >
                   <div className="flex items-center gap-1.5">
                     <Input
@@ -893,7 +816,7 @@ export const SpacePiratesArenaLoreHierarchyPanel: React.FC<
               ) : (
                 <div
                   key={n.navyId}
-                  className="px-2.5 py-1.5 rounded-none bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] flex items-center justify-between gap-2"
+                  className="px-2.5 py-1.5 rounded-none bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)] flex items-center justify-between gap-2"
                 >
                   <div className="min-w-0">
                     <span className="inline-flex items-center gap-1.5 text-slate-100 font-semibold">
@@ -984,11 +907,11 @@ export const SpacePiratesArenaLoreHierarchyPanel: React.FC<
       <div
         data-config-field="lore.ranks"
         className={cn(
-          'rounded-none bg-[var(--spa-bg-surface)] border border-[var(--spa-border-subtle)] p-3.5 flex flex-col gap-2.5 transition-all',
+          'rounded-none bg-[var(--spa-surface-bulkhead)] border border-[var(--spa-border-dim)] p-3.5 flex flex-col gap-2.5 transition-all',
           ranksHighlight
         )}
       >
-        <div className="flex items-center justify-between gap-2 border-b border-[var(--spa-border-subtle)] pb-2">
+        <div className="flex items-center justify-between gap-2 border-b border-[var(--spa-border-dim)] pb-2">
           <span className="font-display text-xs font-bold uppercase tracking-wider text-cyan-300">
             4. Naval Ranks ({snapshot.ranks.length})
           </span>
@@ -1021,19 +944,20 @@ export const SpacePiratesArenaLoreHierarchyPanel: React.FC<
             aria-label="New rank abbreviation"
             className={cn(inputCls, 'w-22')}
           />
-          <select
-            aria-label="New rank symbol key"
-            value={newRankSymbolKey}
-            onChange={(e) => setNewRankSymbolKey(e.target.value)}
-            className="h-7 rounded-none bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] px-1.5 text-[10px] font-mono text-slate-100"
-          >
-            <option value="">Symbol...</option>
-            {RANK_SYMBOL_OPTIONS.map((opt) => (
-              <option key={opt.key} value={opt.key}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
+          <TacticalSelect
+            compact
+            ariaLabel="New rank symbol key"
+            value={newRankSymbolKey || '__none__'}
+            onValueChange={(val) => setNewRankSymbolKey(val === '__none__' ? '' : val)}
+            options={[
+              { value: '__none__', label: 'Symbol...' },
+              ...RANK_SYMBOL_OPTIONS.map((opt) => ({
+                value: opt.key,
+                label: opt.label,
+              })),
+            ]}
+            className="w-32"
+          />
           <Button
             type="button"
             size="sm"
@@ -1053,7 +977,7 @@ export const SpacePiratesArenaLoreHierarchyPanel: React.FC<
               return isEditing && editRank ? (
                 <div
                   key={r.rankId}
-                  className="p-2 rounded-none bg-[var(--spa-bg-elevated)] border border-[var(--spa-cyan)]/55 flex flex-wrap items-center gap-1.5"
+                  className="p-2 rounded-none bg-[var(--spa-surface-smoked-hover)] border border-[var(--spa-cyan)]/55 flex flex-wrap items-center gap-1.5"
                 >
                   <Input
                     type="number"
@@ -1081,19 +1005,22 @@ export const SpacePiratesArenaLoreHierarchyPanel: React.FC<
                   />
                   <div className="flex items-center gap-1">
                     <RankSymbolIcon symbolKey={editRank.symbolKey} size="sm" primaryColor="#38bdf8" />
-                    <select
-                      aria-label="Rank symbol key"
-                      value={editRank.symbolKey}
-                      onChange={(e) => setEditRank({ ...editRank, symbolKey: e.target.value })}
-                      className="h-7 rounded-none bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] px-1.5 text-[10px] font-mono text-slate-100"
-                    >
-                      <option value="">No Symbol</option>
-                      {RANK_SYMBOL_OPTIONS.map((opt) => (
-                        <option key={opt.key} value={opt.key}>
-                          {opt.label}
-                        </option>
-                      ))}
-                    </select>
+                    <TacticalSelect
+                      compact
+                      ariaLabel="Rank symbol key"
+                      value={editRank.symbolKey || '__none__'}
+                      onValueChange={(val) =>
+                        setEditRank({ ...editRank, symbolKey: val === '__none__' ? '' : val })
+                      }
+                      options={[
+                        { value: '__none__', label: 'No Symbol' },
+                        ...RANK_SYMBOL_OPTIONS.map((opt) => ({
+                          value: opt.key,
+                          label: opt.label,
+                        })),
+                      ]}
+                      className="w-32"
+                    />
                   </div>
                   <Button
                     type="button"
@@ -1132,7 +1059,7 @@ export const SpacePiratesArenaLoreHierarchyPanel: React.FC<
               ) : (
                 <div
                   key={r.rankId}
-                  className="px-2.5 py-1.5 rounded-none bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] flex items-center justify-between font-mono text-[11px]"
+                  className="px-2.5 py-1.5 rounded-none bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)] flex items-center justify-between font-mono text-[11px]"
                 >
                   <span className="inline-flex items-center gap-1.5 text-slate-100 tabular-nums truncate">
                     {r.symbolKey && (

@@ -1,3 +1,4 @@
+import { TacticalSelect } from '@/components/ui/tactical';
 // src/components/admin/SpacePiratesArenaLoreAIEditor.tsx
 // Sharp AI Naval Commander Studio & Canon Lore Hierarchy orchestrator.
 // Powered by Base UI primitives + lucide-react + universal `?` Config Help & Search Highlights.
@@ -66,7 +67,6 @@ import {
 } from '../common/VariableInfoModal';
 import {
   LoreSelectOpt,
-  SharpLoreSelect,
   SpacePiratesArenaLoreHierarchyPanel,
 } from './SpacePiratesArenaLoreHierarchyPanel';
 import { MediaPickerModal } from './campaign/MediaPickerModal';
@@ -178,7 +178,7 @@ const LoreSwitchBox: React.FC<LoreSwitchBoxProps> = ({
     <div
       data-config-field={fieldId}
       className={cn(
-        'inline-flex items-center gap-2 h-7 px-2.5 bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] transition-all',
+        'inline-flex items-center gap-2 h-7 px-2.5 bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)] transition-all',
         highlightClass,
         className
       )}
@@ -773,7 +773,7 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
             data-config-field={isFirstVisible ? 'lore.squadWeights' : undefined}
             title="Relative rotation priority weight (0 = only via Opening Sequence or Role Binding)"
             className={cn(
-              'inline-flex items-center gap-1 px-1.5 h-6 bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] text-[9px] font-mono font-bold uppercase text-[var(--spa-text-secondary)] transition-all',
+              'inline-flex items-center gap-1 px-1.5 h-6 bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)] text-[9px] font-mono font-bold uppercase text-[var(--spa-text-secondary)] transition-all',
               isFirstVisible && sqWeightHighlight
             )}
           >
@@ -795,7 +795,7 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
             data-config-field={isFirstVisible ? 'lore.squadCooldownsSec' : undefined}
             title="Optional per-squad cooldown in seconds (0–60)"
             className={cn(
-              'inline-flex items-center gap-1 px-1.5 h-6 bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] text-[9px] font-mono font-bold uppercase text-[var(--spa-text-secondary)] transition-all',
+              'inline-flex items-center gap-1 px-1.5 h-6 bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)] text-[9px] font-mono font-bold uppercase text-[var(--spa-text-secondary)] transition-all',
               isFirstVisible && sqCdHighlight
             )}
           >
@@ -869,7 +869,7 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
   }, [commanderPilotCatalog, commanderPilotValidation.slotErrors, handleSetSquadShipPilot]);
 
   const inputCls =
-    'h-7 rounded-none px-2 bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] focus-visible:border-[var(--spa-cyan)] text-[var(--spa-text-primary)] font-mono text-[11px] tabular-nums';
+    'h-7 rounded-none px-2 bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] focus-visible:border-[var(--spa-cyan)] text-[var(--spa-text-primary)] font-mono text-[11px] tabular-nums';
 
   if (loading) {
     return (
@@ -882,8 +882,8 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
   return (
     <div className="flex flex-col gap-3">
       {(errorMsg || statusMsg) && (
-        <div className="flex items-center justify-end pb-2 border-b border-[var(--spa-border-subtle)] text-[11px] font-mono break-words">
-          {errorMsg && <span className="text-[var(--spa-crimson)]">{errorMsg}</span>}
+        <div className="flex items-center justify-end pb-2 border-b border-[var(--spa-border-dim)] text-[11px] font-mono break-words">
+          {errorMsg && <span className="text-[var(--spa-danger)]">{errorMsg}</span>}
           {!errorMsg && statusMsg && <span className="text-[var(--spa-emerald)]">{statusMsg}</span>}
         </div>
       )}
@@ -894,7 +894,7 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
           {/* Commander Selector Bar */}
           <div className="flex flex-wrap items-center gap-2">
             <div className="w-72">
-              <SharpLoreSelect
+              <TacticalSelect compact
                 value={String(selectedCmdId)}
                 options={commanderOptions}
                 onValueChange={(val) => {
@@ -923,7 +923,7 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
                   variant="outline"
                   disabled={busy}
                   onClick={handleDeleteCommander}
-                  className="h-7 rounded-none px-2.5 bg-[var(--spa-crimson)]/14 hover:bg-[var(--spa-crimson)]/28 border-[var(--spa-crimson)]/45 text-[var(--spa-crimson)] text-[10px] font-display font-bold uppercase transition-colors duration-75 ease-linear cursor-pointer"
+                  className="h-7 rounded-none px-2.5 bg-[var(--spa-danger)]/14 hover:bg-[var(--spa-danger)]/28 border-[var(--spa-danger)]/45 text-[var(--spa-danger)] text-[10px] font-display font-bold uppercase transition-colors duration-75 ease-linear cursor-pointer"
                 >
                   <Trash2 className="size-3" />
                   <span>Delete</span>
@@ -934,7 +934,7 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
                 size="sm"
                 disabled={busy}
                 onClick={handleSaveCommander}
-                className="h-7 rounded-none px-3.5 bg-[var(--spa-amber)] hover:bg-[var(--spa-amber-hi)] text-slate-950 font-display text-[11px] font-bold uppercase tracking-wider transition-colors duration-75 ease-linear cursor-pointer"
+                className="h-7 rounded-none px-3.5 bg-[var(--spa-amber)] hover:bg-[var(--spa-amber-hot)] text-slate-950 font-display text-[11px] font-bold uppercase tracking-wider transition-colors duration-75 ease-linear cursor-pointer"
               >
                 <Save className="size-3.5" />
                 <span>{busy ? 'Saving...' : 'Save Commander'}</span>
@@ -943,7 +943,7 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
           </div>
 
           {/* 5.1 Identity & Lore Assignment */}
-          <div className="rounded-none bg-[var(--spa-bg-surface)] border border-[var(--spa-border-subtle)] p-3.5 grid grid-cols-1 sm:grid-cols-4 gap-3 text-[10px]">
+          <div className="rounded-none bg-[var(--spa-surface-bulkhead)] border border-[var(--spa-border-dim)] p-3.5 grid grid-cols-1 sm:grid-cols-4 gap-3 text-[10px]">
             <LoreFieldBox fieldId="lore.name" label="Commander Name" labelClassName="text-cyan-300">
               <Input
                 type="text"
@@ -965,7 +965,7 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
             </LoreFieldBox>
 
             <LoreFieldBox fieldId="lore.navyId" label="Navy" labelClassName="text-amber-300">
-              <SharpLoreSelect
+              <TacticalSelect compact
                 value={String(cmdNavyId)}
                 options={navyOptions}
                 onValueChange={(val) => setCmdNavyId(Number(val))}
@@ -976,7 +976,7 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
             </LoreFieldBox>
 
             <LoreFieldBox fieldId="lore.rankId" label="Naval Rank" labelClassName="text-sky-300">
-              <SharpLoreSelect
+              <TacticalSelect compact
                 value={String(cmdRankId)}
                 options={rankOptions}
                 onValueChange={(val) => setCmdRankId(Number(val))}
@@ -1006,7 +1006,7 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
               labelClassName="text-emerald-300"
               className="sm:col-span-4 pt-2 border-t border-white/[0.08]"
             >
-              <div className="rounded-none border border-[var(--spa-emerald)]/30 bg-[var(--spa-bg-well)] p-3 flex flex-col sm:flex-row items-start gap-4">
+              <div className="rounded-none border border-[var(--spa-emerald)]/30 bg-[var(--spa-surface-well)] p-3 flex flex-col sm:flex-row items-start gap-4">
                 {/* Interactive Main Portrait Frame (Click or Drop directly to upload / replace) */}
                 <div className="flex flex-col items-center gap-1 shrink-0">
                   <PortraitUploadFrame
@@ -1227,8 +1227,8 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
           </div>
 
           {/* 5.2 AI Strategic Deploy Profile (Squad-Only) */}
-          <div className="rounded-none bg-[var(--spa-bg-surface)] border border-[var(--spa-border-subtle)] p-3.5 flex flex-col gap-3">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--spa-border-subtle)] pb-2">
+          <div className="rounded-none bg-[var(--spa-surface-bulkhead)] border border-[var(--spa-border-dim)] p-3.5 flex flex-col gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--spa-border-dim)] pb-2">
               <span className="text-[11px] font-display font-bold uppercase tracking-[0.12em] text-[var(--spa-cyan)]">
                 AI Strategic Deploy Profile (Squad-Only Macro Brain)
               </span>
@@ -1240,7 +1240,7 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
             {/* Row 1: Core Tempo, Opening, Rotation & Economy Pacing */}
             <div className="flex flex-wrap items-end gap-3 text-[10px]">
               <LoreFieldBox fieldId="lore.deployTempo" label="Deploy Tempo" className="w-36">
-                <SharpLoreSelect
+                <TacticalSelect compact
                   value={cmdProfile.deployTempo}
                   options={TEMPO_OPTIONS}
                   onValueChange={(val) =>
@@ -1252,7 +1252,7 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
               </LoreFieldBox>
 
               <LoreFieldBox fieldId="lore.openingDoctrine" label="Opening Style" className="w-36">
-                <SharpLoreSelect
+                <TacticalSelect compact
                   value={cmdProfile.openingDoctrine}
                   options={OPENING_OPTIONS}
                   onValueChange={(val) =>
@@ -1264,7 +1264,7 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
               </LoreFieldBox>
 
               <LoreFieldBox fieldId="lore.squadRotation" label="Squad Rotation" className="w-40">
-                <SharpLoreSelect
+                <TacticalSelect compact
                   value={cmdProfile.squadRotation}
                   options={ROTATION_OPTIONS}
                   onValueChange={(val) =>
@@ -1516,7 +1516,7 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
                 label="Economy / Harvester Squad"
                 labelClassName="text-emerald-300"
               >
-                <SharpLoreSelect
+                <TacticalSelect compact
                   value={String(cmdProfile.economySquadId || 0)}
                   options={roleSquadOptions}
                   onValueChange={(val) =>
@@ -1532,7 +1532,7 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
                 label="Emergency Defense Squad"
                 labelClassName="text-cyan-300"
               >
-                <SharpLoreSelect
+                <TacticalSelect compact
                   value={String(cmdProfile.defenseSquadId || 0)}
                   options={roleSquadOptions}
                   onValueChange={(val) =>
@@ -1548,7 +1548,7 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
                 label="Leader-Raid Squad"
                 labelClassName="text-rose-300"
               >
-                <SharpLoreSelect
+                <TacticalSelect compact
                   value={String(cmdProfile.raidSquadId || 0)}
                   options={roleSquadOptions}
                   onValueChange={(val) =>
@@ -1564,7 +1564,7 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
                 label="Heavy Push / Siege Squad"
                 labelClassName="text-amber-300"
               >
-                <SharpLoreSelect
+                <TacticalSelect compact
                   value={String(cmdProfile.siegeSquadId || 0)}
                   options={roleSquadOptions}
                   onValueChange={(val) =>
@@ -1636,7 +1636,7 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
                 })}
               </div>
 
-              <div className="flex flex-wrap items-center gap-1.5 min-h-[28px] px-2 py-1 rounded-none bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)]">
+              <div className="flex flex-wrap items-center gap-1.5 min-h-[28px] px-2 py-1 rounded-none bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)]">
                 {cmdProfile.openingSequence.length === 0 ? (
                   <span className="text-[var(--spa-text-muted)] italic">
                     No scripted opening — commander starts immediately with reactive mid-game logic.
@@ -1671,8 +1671,8 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
           </div>
 
           {/* 5.3 Flagship Battle · AI Nav Telemetry Triggers */}
-          <div className="p-3.5 bg-[var(--spa-bg-surface)] rounded-none border border-[var(--spa-cyan)]/35 flex flex-col gap-3 text-[10px] font-mono">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--spa-border-subtle)] pb-2">
+          <div className="p-3.5 bg-[var(--spa-surface-bulkhead)] rounded-none border border-[var(--spa-cyan)]/35 flex flex-col gap-3 text-[10px] font-mono">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--spa-border-dim)] pb-2">
               <div>
                 <div className="font-display text-xs font-bold uppercase tracking-[0.12em] text-[var(--spa-cyan)]">
                   Flagship Battle · Nav Telemetry Triggers (HOLD / ADVANCE / SUPPORT / EVADE)
@@ -1702,7 +1702,7 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
             {/* Row 1: Default Stance, Nav Eval Cadence, Min Hold Hysteresis, HOLD Guard */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
               <LoreFieldBox fieldId="nav.defaultStance" label="Default Stance">
-                <SharpLoreSelect
+                <TacticalSelect compact
                   value={cmdFlagshipNav.defaultStance}
                   options={NAV_STANCE_OPTIONS}
                   onValueChange={(val) =>

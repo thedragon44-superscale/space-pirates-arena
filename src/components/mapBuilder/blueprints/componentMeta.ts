@@ -4,7 +4,7 @@ import {
   EnvComponentSpec,
   EnvObjectType,
 } from '../../../services/envService';
-export interface MapBuilderSelectOption {
+export interface TacticalSelectOption {
   value: string;
   label: string;
   dotColor?: string;
@@ -123,7 +123,7 @@ export const PLACEMENT_COMPONENT_KINDS: EnvComponentKind[] = [
   'comet_core',
 ];
 
-export const PLACEMENT_COMPONENT_OPTIONS: MapBuilderSelectOption[] = PLACEMENT_COMPONENT_KINDS.map(
+export const PLACEMENT_COMPONENT_OPTIONS: TacticalSelectOption[] = PLACEMENT_COMPONENT_KINDS.map(
   (kind) => {
     const meta = COMPONENT_KIND_META[kind];
     return {

@@ -49,7 +49,7 @@ import {
   mergeSpriteFraming,
   resolveExpressionFraming,
 } from '../../campaign/factionStyles';
-import { CampaignSelect, CampaignSelectItem } from './CampaignSelect';
+import { TacticalSelect, type TacticalSelectOption } from '@/components/ui/tactical';
 import { MediaPickerModal } from './MediaPickerModal';
 
 export interface CutsceneSequencerPanelProps {
@@ -308,7 +308,7 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
     }
   };
 
-  const leftCharOptions = useMemo<CampaignSelectItem[]>(() => {
+  const leftCharOptions = useMemo<TacticalSelectOption[]>(() => {
     return [
       { value: NO_CHAR_SENTINEL, label: 'Left: (None)', dotColor: '#64748b' },
       ...snapshot.characters.map((c) => ({
@@ -319,7 +319,7 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
     ];
   }, [snapshot.characters]);
 
-  const rightCharOptions = useMemo<CampaignSelectItem[]>(() => {
+  const rightCharOptions = useMemo<TacticalSelectOption[]>(() => {
     return [
       { value: NO_CHAR_SENTINEL, label: 'Right: (None)', dotColor: '#64748b' },
       ...snapshot.characters.map((c) => ({
@@ -331,13 +331,13 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
   }, [snapshot.characters]);
 
   const inputCls =
-    'h-8 rounded-none px-2.5 bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] focus-visible:border-[var(--spa-cyan)] text-xs text-[var(--spa-text-primary)]';
+    'h-8 rounded-none px-2.5 bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] focus-visible:border-[var(--spa-cyan)] text-xs text-[var(--spa-text-primary)]';
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
       {/* Left: Cutscene List */}
-      <div className="lg:col-span-3 bg-[var(--spa-bg-surface)] border border-[var(--spa-border-subtle)] rounded-none p-4 flex flex-col gap-3">
-        <div className="flex items-center justify-between border-b border-[var(--spa-border-subtle)] pb-2">
+      <div className="lg:col-span-3 bg-[var(--spa-surface-bulkhead)] border border-[var(--spa-border-dim)] rounded-none p-4 flex flex-col gap-3">
+        <div className="flex items-center justify-between border-b border-[var(--spa-border-dim)] pb-2">
           <h3 className="font-display text-sm font-bold uppercase tracking-wider text-amber-300">
             Cutscenes ({snapshot.cutscenes.length})
           </h3>
@@ -368,7 +368,7 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
                   'p-2.5 rounded-none border text-left transition-colors duration-75 ease-linear cursor-pointer',
                   cs.id === selectedId
                     ? 'bg-[var(--spa-cyan)]/14 border-[var(--spa-cyan)]/75'
-                    : 'bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] hover:border-[var(--spa-border-strong)] hover:bg-[var(--spa-bg-elevated)]'
+                    : 'bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] hover:border-[var(--spa-border-bright)] hover:bg-[var(--spa-surface-smoked-hover)]'
                 )}
               >
                 <div className="font-display text-xs font-bold uppercase text-white truncate">
@@ -398,8 +398,8 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
 
         {draft ? (
           <>
-            <section className="bg-[var(--spa-bg-surface)] border border-[var(--spa-border-subtle)] rounded-none p-4 flex flex-col gap-3">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--spa-border-subtle)] pb-2">
+            <section className="bg-[var(--spa-surface-bulkhead)] border border-[var(--spa-border-dim)] rounded-none p-4 flex flex-col gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--spa-border-dim)] pb-2">
                 <h3 className="font-display text-sm font-bold uppercase tracking-wider text-cyan-300">
                   Cutscene Metadata &amp; Live Stage Preview
                 </h3>
@@ -529,8 +529,8 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
             </section>
 
             {/* Ordered Beats */}
-            <section className="bg-[var(--spa-bg-surface)] border border-[var(--spa-border-subtle)] rounded-none p-4 flex flex-col gap-3">
-              <div className="flex items-center justify-between border-b border-[var(--spa-border-subtle)] pb-2">
+            <section className="bg-[var(--spa-surface-bulkhead)] border border-[var(--spa-border-dim)] rounded-none p-4 flex flex-col gap-3">
+              <div className="flex items-center justify-between border-b border-[var(--spa-border-dim)] pb-2">
                 <h3 className="font-display text-sm font-bold uppercase tracking-wider text-amber-300">
                   Ordered Dialogue Beats ({draft.beats.length})
                 </h3>
@@ -553,7 +553,7 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
                   return (
                     <div
                       key={idx}
-                      className="p-3.5 rounded-none bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] flex flex-col gap-2.5"
+                      className="p-3.5 rounded-none bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)] flex flex-col gap-2.5"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
@@ -571,7 +571,7 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
                               if (next.length === 0) return;
                               updateBeat(idx, { activeSide: next[0] as 'left' | 'right' });
                             }}
-                            className="rounded-none bg-[var(--spa-bg-surface)] border border-[var(--spa-border-subtle)] p-0.5 gap-0.5"
+                            className="rounded-none bg-[var(--spa-surface-bulkhead)] border border-[var(--spa-border-dim)] p-0.5 gap-0.5"
                           >
                             <ToggleGroupItem
                               value="left"
@@ -699,7 +699,7 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
                       </div>
 
                       <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 items-center">
-                        <CampaignSelect
+                        <TacticalSelect accent="amber"
                           value={beat.leftCharacterId ? String(beat.leftCharacterId) : NO_CHAR_SENTINEL}
                           options={leftCharOptions}
                           onValueChange={(val) =>
@@ -716,7 +716,7 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
                           placeholder="Left expr (neutral)"
                           className={cn(inputCls, 'font-mono')}
                         />
-                        <CampaignSelect
+                        <TacticalSelect accent="amber"
                           value={beat.rightCharacterId ? String(beat.rightCharacterId) : NO_CHAR_SENTINEL}
                           options={rightCharOptions}
                           onValueChange={(val) =>
@@ -740,7 +740,7 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
                         value={beat.dialogueText}
                         onChange={(e) => updateBeat(idx, { dialogueText: e.target.value })}
                         placeholder="Dialogue text..."
-                        className="min-h-0 rounded-none p-2.5 bg-[var(--spa-bg-surface)] border-[var(--spa-border-subtle)] focus-visible:border-[var(--spa-cyan)] text-xs text-[var(--spa-text-primary)]"
+                        className="min-h-0 rounded-none p-2.5 bg-[var(--spa-surface-bulkhead)] border-[var(--spa-border-dim)] focus-visible:border-[var(--spa-cyan)] text-xs text-[var(--spa-text-primary)]"
                       />
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -834,7 +834,7 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
             </section>
           </>
         ) : (
-          <div className="bg-[var(--spa-bg-surface)] border border-[var(--spa-border-subtle)] rounded-none p-10 text-center text-xs font-mono text-slate-400">
+          <div className="bg-[var(--spa-surface-bulkhead)] border border-[var(--spa-border-dim)] rounded-none p-10 text-center text-xs font-mono text-slate-400">
             Select a cutscene or click + New to start sequencing.
           </div>
         )}

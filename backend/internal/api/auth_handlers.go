@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"os"
 	"strings"
 
 	"space-pirates-arena-server/internal/auth"
@@ -15,9 +16,57 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
+func resolveAllowedOrigin(reqOrigin string) (origin string, vary bool) {
+	raw := strings.TrimSpace(os.Getenv("CORS_ALLOW_ORIGINS"))
+	if raw == "" || raw == "*" {
+		return "*", false
+	}
+	parts := strings.Split(raw, ",")
+	var allowed []string
+	for _, p := range parts {
+		p = strings.TrimSpace(p)
+		if p == "*" {
+			return "*", false
+		}
+		if p != "" {
+			allowed = append(allowed, p)
+		}
+	}
+	if len(allowed) == 0 {
+		return "*", false
+	}
+	reqOrigin = strings.TrimSpace(reqOrigin)
+	if reqOrigin != "" {
+		for _, a := range allowed {
+			if strings.EqualFold(a, reqOrigin) {
+				return reqOrigin, true
+			}
+		}
+		return "", true
+	}
+	if len(allowed) == 1 {
+		return allowed[0], true
+	}
+	return "", true
+}
+
 func enableCORS(w http.ResponseWriter) {
-	w.Header().Set("Access-Control-Allow-Origin", "*")
-	w.Header().Set("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
+	enableCORSForRequest(w, nil)
+}
+
+func enableCORSForRequest(w http.ResponseWriter, r *http.Request) {
+	reqOrigin := ""
+	if r != nil {
+		reqOrigin = r.Header.Get("Origin")
+	}
+	origin, vary := resolveAllowedOrigin(reqOrigin)
+	if origin != "" {
+		w.Header().Set("Access-Control-Allow-Origin", origin)
+	}
+	if vary {
+		w.Header().Add("Vary", "Origin")
+	}
+	w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
 	w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, If-None-Match")
 	w.Header().Set("Access-Control-Expose-Headers", "ETag")
 	w.Header().Set("Access-Control-Max-Age", "86400")

@@ -73,6 +73,8 @@ export interface SpacePiratesArenaViewProps {
   player: PlayerSession;
   refreshNonce?: number;
   externalOverlayOpen?: boolean;
+  initialOpenRoomBrowser?: boolean;
+  onConsumedInitialRoomBrowser?: () => void;
   onExitToMenu: () => void;
   onOpenBarracks?: () => void;
   onOpenMapBuilder?: () => void;
@@ -97,6 +99,8 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
   player,
   refreshNonce = 0,
   externalOverlayOpen = false,
+  initialOpenRoomBrowser = false,
+  onConsumedInitialRoomBrowser,
   onExitToMenu,
   onOpenBarracks,
   onOpenMapBuilder,
@@ -1110,6 +1114,8 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
           mySeat={mySeat}
           isHost={isHost}
           roomOpen={roomOpen}
+          initialOpenRoomBrowser={initialOpenRoomBrowser}
+          onConsumedInitialRoomBrowser={onConsumedInitialRoomBrowser}
           onSetRoomOpen={setRoomOpen}
           onCloseRoom={handleCloseRoom}
           onLeaveRoom={handleLeaveRoom}

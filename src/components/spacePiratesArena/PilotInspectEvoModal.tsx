@@ -13,10 +13,10 @@ import {
   X,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { ScrollArea } from '@/components/ui/scroll-area';
+import { ChamferButton, TacticalFrame, TacticalSelect } from '@/components/ui/tactical';
 import type { PilotEvoEdge, PilotProfile } from '../../services/pilotAdminService';
 import {
   type PlayerPilotCatalogResponse,
@@ -258,39 +258,47 @@ export const PilotInspectEvoModal: React.FC<PilotInspectEvoModalProps> = ({
     <Dialog open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
       <DialogContent
         showCloseButton={false}
-        className="w-[95vw] sm:max-w-5xl max-w-5xl max-h-[90vh] flex flex-col rounded border border-amber-500/50 bg-slate-950 text-slate-100 p-4 gap-3 shadow-2xl"
+        className="w-[95vw] sm:max-w-5xl max-w-5xl max-h-[90vh] p-0 border-0 bg-transparent shadow-none flex flex-col"
       >
+        <TacticalFrame
+          variant="bulkhead"
+          chamfer="md"
+          accent="amber"
+          className="w-full max-h-[90vh] shadow-[0_24px_64px_rgba(0,0,0,0.88)]"
+          contentClassName="p-4 gap-3 flex flex-col min-h-0"
+        >
         {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--spa-border-dim)] pb-2.5">
           <div className="font-mono">
-            <DialogTitle className="text-sm font-bold uppercase text-amber-300 flex items-center gap-2">
+            <DialogTitle className="font-display text-sm font-bold uppercase tracking-[0.08em] text-[var(--spa-amber-hot)] flex items-center gap-2">
               <GitBranch className="size-4" />
               Pilot Inspection, Linear Evolution Tree &amp; Supply Packs
             </DialogTitle>
-            <DialogDescription className="text-[11px] text-slate-400">
-              Tier 1: <strong className="text-slate-100">{inventory.resources.tier1}</strong> · Tier 2:{' '}
-              <strong className="text-cyan-300">{inventory.resources.tier2}</strong> · Tier 3:{' '}
+            <DialogDescription className="text-[11px] text-[var(--spa-text-secondary)] spa-tabular">
+              Tier 1: <strong className="text-[var(--spa-text-primary)]">{inventory.resources.tier1}</strong> · Tier 2:{' '}
+              <strong className="text-[var(--spa-cyan)]">{inventory.resources.tier2}</strong> · Tier 3:{' '}
               <strong className="text-purple-300">{inventory.resources.tier3}</strong> · Packs:{' '}
-              <strong className="text-amber-300">{totalPacksOwned}</strong>
+              <strong className="text-[var(--spa-amber-hot)]">{totalPacksOwned}</strong>
             </DialogDescription>
           </div>
-          <Button
+          <ChamferButton
             type="button"
-            size="sm"
+            size="xs"
             variant="ghost"
             onClick={onClose}
-            className="h-7 w-7 p-0 text-slate-400 hover:text-white"
+            aria-label="Close Pilot Inspection"
+            className="w-7"
           >
             <X className="size-4" />
-          </Button>
+          </ChamferButton>
         </div>
 
         {banner && (
           <div
-            className={`px-3 py-2 rounded border text-xs font-mono flex items-center gap-2 ${
+            className={`px-3 py-2 spa-chamfer-sm border text-xs font-mono flex items-center gap-2 ${
               banner.kind === 'ok'
-                ? 'border-emerald-500/50 bg-emerald-950/50 text-emerald-200'
-                : 'border-red-500/50 bg-red-950/50 text-red-200'
+                ? 'border-[var(--spa-border-emerald)] bg-[var(--spa-emerald-dim)] text-[var(--spa-emerald)]'
+                : 'border-[var(--spa-border-danger)] bg-[var(--spa-danger-dim)] text-[var(--spa-danger)]'
             }`}
           >
             {banner.kind === 'ok' ? (
@@ -305,8 +313,8 @@ export const PilotInspectEvoModal: React.FC<PilotInspectEvoModalProps> = ({
         <ScrollArea className="flex-1 min-h-0 pr-2">
           <div className="flex flex-col gap-4 pb-2">
             {/* 1. Unopened Pilot Packs Strip */}
-            <div className="rounded border border-slate-800 bg-slate-900/50 p-3 flex flex-col gap-2">
-              <div className="text-xs font-mono uppercase text-cyan-300 flex items-center gap-1.5">
+            <TacticalFrame variant="telemetry" chamfer="sm" accent="none" contentClassName="p-3 flex flex-col gap-2">
+              <div className="text-xs font-display font-bold uppercase tracking-[0.1em] text-[var(--spa-cyan)] flex items-center gap-1.5">
                 <PackageOpen className="size-3.5" />
                 Campaign Requisition Packs ({totalPacksOwned} unopened)
               </div>
@@ -316,25 +324,25 @@ export const PilotInspectEvoModal: React.FC<PilotInspectEvoModalProps> = ({
                   return (
                     <div
                       key={pc.packSlug}
-                      className="rounded border border-slate-800 bg-slate-950/70 p-2.5 flex flex-col justify-between gap-2 font-mono text-xs"
+                      className="spa-chamfer-sm border border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] p-2.5 flex flex-col justify-between gap-2 font-mono text-xs"
                     >
                       <div>
                         <div className="flex items-center justify-between gap-1">
-                          <span className="font-semibold text-amber-200 truncate">
+                          <span className="font-semibold text-[var(--spa-amber-hot)] truncate">
                             {pc.displayName}
                           </span>
                           <Badge
                             variant="outline"
                             className={
                               qty > 0
-                                ? 'text-[10px] border-amber-400 text-amber-200'
-                                : 'text-[10px] border-slate-700 text-slate-500'
+                                ? 'rounded-none text-[10px] border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)]'
+                                : 'rounded-none text-[10px] border-[var(--spa-border-dim)] text-[var(--spa-text-muted)]'
                             }
                           >
                             x{qty}
                           </Badge>
                         </div>
-                        <div className="text-[10px] text-slate-400 mt-0.5">
+                        <div className="text-[10px] text-[var(--spa-text-secondary)] mt-0.5">
                           {pc.packMode === 'curated'
                             ? `${pc.guaranteedPilotIds?.length ?? 0} curated`
                             : pc.packMode === 'hybrid'
@@ -343,7 +351,7 @@ export const PilotInspectEvoModal: React.FC<PilotInspectEvoModalProps> = ({
                           · +T1:{pc.tier1Grant} T2:{pc.tier2Grant} T3:{pc.tier3Grant}
                         </div>
                         {pc.guaranteedRankSlug && pc.guaranteedRankCount > 0 && (
-                          <div className="text-[9px] text-amber-300 mt-0.5">
+                          <div className="text-[9px] text-[var(--spa-amber-hot)] mt-0.5">
                             ★ {pc.guaranteedRankCount}x{' '}
                             {ranksBySlug.get(pc.guaranteedRankSlug)?.abbreviation ??
                               pc.guaranteedRankSlug}
@@ -351,22 +359,23 @@ export const PilotInspectEvoModal: React.FC<PilotInspectEvoModalProps> = ({
                           </div>
                         )}
                       </div>
-                      <Button
+                      <ChamferButton
                         type="button"
-                        size="sm"
+                        size="xs"
+                        variant="primary"
                         disabled={busy || qty < 1}
                         onClick={() => void handleOpenPack(pc.packSlug)}
-                        className="h-7 text-[11px] font-mono bg-amber-500 text-slate-950 hover:bg-amber-400"
+                        className="w-full"
                       >
                         Open Pack
-                      </Button>
+                      </ChamferButton>
                     </div>
                   );
                 })}
               </div>
               {lastPulledIds.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[11px] font-mono">
-                  <span className="text-emerald-300">Pulled:</span>
+                  <span className="text-[var(--spa-emerald)]">Pulled:</span>
                   {lastPulledIds.map((pid, idx) => {
                     const pp = pilotsById.get(pid);
                     return (
@@ -374,7 +383,7 @@ export const PilotInspectEvoModal: React.FC<PilotInspectEvoModalProps> = ({
                         key={`${pid}-${idx}`}
                         type="button"
                         onClick={() => setSelectedPilotId(pid)}
-                        className="px-2 py-0.5 rounded border border-emerald-500/50 bg-emerald-950/40 text-emerald-100 hover:border-emerald-300"
+                        className="px-2 py-0.5 spa-chamfer-sm border border-[var(--spa-border-emerald)] bg-[var(--spa-emerald-dim)] text-[var(--spa-emerald)] hover:brightness-110 cursor-pointer"
                       >
                         {pp ? `${pp.name} (${pp.rankSlug})` : `#${pid}`}
                       </button>
@@ -382,28 +391,32 @@ export const PilotInspectEvoModal: React.FC<PilotInspectEvoModalProps> = ({
                   })}
                 </div>
               )}
-            </div>
+            </TacticalFrame>
 
             {/* 2. Pilot Selector + Full Linear Evo-Tree Preview */}
-            <div className="rounded border border-slate-800 bg-slate-900/50 p-3 flex flex-col gap-3">
+            <TacticalFrame variant="telemetry" chamfer="sm" accent="none" contentClassName="p-3 flex flex-col gap-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-mono uppercase text-amber-300">
+                <span className="text-xs font-display font-bold uppercase tracking-[0.1em] text-[var(--spa-amber-hot)]">
                   Full Linear Evolution Tree Preview
                 </span>
-                <select
-                  value={selectedPilotId}
-                  onChange={(e) => setSelectedPilotId(parseInt(e.target.value, 10) || 0)}
-                  className="h-7 rounded bg-slate-950 border border-slate-700 px-2 text-xs font-mono text-slate-100"
-                >
-                  {catalog.pilots.map((p) => (
-                    <option key={p.pilotId} value={p.pilotId}>
-                      #{p.pilotId} {p.name} ({p.rankSlug}) — Owned x{getOwnedCount(p.pilotId)}
-                    </option>
-                  ))}
-                </select>
+                <TacticalSelect
+                  compact
+                  searchable
+                  accent="amber"
+                  ariaLabel="Select Pilot to Inspect"
+                  value={String(selectedPilotId)}
+                  onValueChange={(val) => setSelectedPilotId(parseInt(val, 10) || 0)}
+                  options={catalog.pilots.map((p) => ({
+                    value: String(p.pilotId),
+                    label: `#${p.pilotId} ${p.name}`,
+                    badge: p.rankSlug,
+                    metaRight: `x${getOwnedCount(p.pilotId)}`,
+                  }))}
+                  className="w-64 sm:w-80"
+                />
               </div>
 
-              <div className="flex flex-wrap items-center gap-2 p-3 rounded border border-slate-800 bg-slate-950/70">
+              <div className="flex flex-wrap items-center gap-2 p-3 spa-chamfer-sm border border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)]">
                 {linearChain.nodes.map((node, idx) => {
                   const nodeRank = ranksBySlug.get(node.rankSlug);
                   const nodeOwned = getOwnedCount(node.pilotId);
@@ -414,14 +427,14 @@ export const PilotInspectEvoModal: React.FC<PilotInspectEvoModalProps> = ({
                       <button
                         type="button"
                         onClick={() => setSelectedPilotId(node.pilotId)}
-                        className={`px-3 py-2 rounded border text-left font-mono transition min-w-[132px] ${
+                        className={`px-3 py-2 spa-chamfer-sm border text-left font-mono spa-snap min-w-[132px] cursor-pointer ${
                           isCurrent
-                            ? 'border-amber-400 bg-amber-500/20 text-amber-100 shadow'
-                            : 'border-slate-700 bg-slate-900/70 text-slate-300 hover:border-cyan-400'
+                            ? 'border-[var(--spa-amber)] bg-[var(--spa-amber-dim)] text-[var(--spa-amber-hot)] shadow'
+                            : 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-bulkhead)] text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-cyan)]'
                         }`}
                       >
                         <div className="flex items-center justify-between gap-1 text-[10px]">
-                          <span className="inline-flex items-center gap-1 text-amber-300 font-semibold">
+                          <span className="inline-flex items-center gap-1 text-[var(--spa-amber-hot)] font-semibold">
                             <RankSymbolIcon
                               symbolKey={nodeRank?.symbolKey}
                               rankSlug={node.rankSlug}
@@ -431,21 +444,21 @@ export const PilotInspectEvoModal: React.FC<PilotInspectEvoModalProps> = ({
                             />
                             <span>{nodeRank?.displayName ?? node.rankSlug}</span>
                           </span>
-                          <span className={nodeOwned > 0 ? 'text-emerald-300' : 'text-slate-500'}>
+                          <span className={nodeOwned > 0 ? 'text-[var(--spa-emerald)]' : 'text-[var(--spa-text-muted)]'}>
                             x{nodeOwned}
                           </span>
                         </div>
-                        <div className="text-xs font-semibold mt-1 truncate">{node.name}</div>
-                        <div className="text-[9px] text-slate-400 truncate">
+                        <div className="text-xs font-semibold mt-1 truncate text-[var(--spa-text-primary)]">{node.name}</div>
+                        <div className="text-[9px] text-[var(--spa-text-muted)] truncate">
                           #{node.pilotId} · {nodeRank?.brainLayer ?? ''}
                         </div>
                       </button>
 
                       {edge && (
-                        <div className="flex flex-col items-center text-[10px] font-mono text-cyan-300 px-1">
+                        <div className="flex flex-col items-center text-[10px] font-mono text-[var(--spa-cyan)] px-1">
                           <ArrowRight className="size-4" />
                           <span>{edge.dupeCost}x dupes</span>
-                          <span className="text-[9px] text-slate-400">
+                          <span className="text-[9px] text-[var(--spa-text-muted)]">
                             T1:{edge.resourceCosts?.tier1 ?? 0} T2:{edge.resourceCosts?.tier2 ?? 0} T3:
                             {edge.resourceCosts?.tier3 ?? 0}
                           </span>
@@ -455,7 +468,7 @@ export const PilotInspectEvoModal: React.FC<PilotInspectEvoModalProps> = ({
                   );
                 })}
               </div>
-            </div>
+            </TacticalFrame>
 
             {/* 3. Inspected Pilot Card + Kit Breakdown + Evolution & Dismantle Actions */}
             {pilot && (
@@ -475,17 +488,23 @@ export const PilotInspectEvoModal: React.FC<PilotInspectEvoModalProps> = ({
                 </div>
 
                 {/* Kit Breakdown */}
-                <div className="lg:col-span-5 rounded border border-slate-800 bg-slate-900/50 p-3.5 flex flex-col gap-2.5">
-                  <div className="flex items-center justify-between gap-2 border-b border-slate-800 pb-2">
+                <TacticalFrame
+                  variant="telemetry"
+                  chamfer="sm"
+                  accent="none"
+                  className="lg:col-span-5"
+                  contentClassName="p-3.5 flex flex-col gap-2.5"
+                >
+                  <div className="flex items-center justify-between gap-2 border-b border-[var(--spa-border-dim)] pb-2">
                     <div>
-                      <div className="text-sm font-bold text-slate-100 flex items-center gap-2">
-                        <Shield className="size-4 text-cyan-400" />
+                      <div className="text-sm font-bold text-[var(--spa-text-primary)] flex items-center gap-2">
+                        <Shield className="size-4 text-[var(--spa-cyan)]" />
                         {pilot.name}
-                        <Badge variant="outline" className="text-[10px] border-amber-500/50 text-amber-300">
+                        <Badge variant="outline" className="rounded-none text-[10px] border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)]">
                           {rank?.displayName ?? pilot.rankSlug}
                         </Badge>
                       </div>
-                      <div className="text-[10px] text-slate-400 mt-0.5">
+                      <div className="text-[10px] text-[var(--spa-text-secondary)] mt-0.5">
                         #{pilot.pilotId} · Faction: {pilot.factionSlug} · Placement:{' '}
                         {pilot.formationPlacementPref} · Pref Hull:{' '}
                         {pilot.preferredUnitClass
@@ -497,8 +516,8 @@ export const PilotInspectEvoModal: React.FC<PilotInspectEvoModalProps> = ({
                       variant="outline"
                       className={
                         ownedCount > 0
-                          ? 'border-emerald-500/50 text-emerald-300'
-                          : 'border-slate-700 text-slate-500'
+                          ? 'rounded-none border-[var(--spa-border-emerald)] text-[var(--spa-emerald)]'
+                          : 'rounded-none border-[var(--spa-border-dim)] text-[var(--spa-text-muted)]'
                       }
                     >
                       Owned: x{ownedCount}
@@ -507,22 +526,22 @@ export const PilotInspectEvoModal: React.FC<PilotInspectEvoModalProps> = ({
                   </div>
 
                   {pilot.commandShipAuxCap > 0 && (
-                    <div className="px-2.5 py-1.5 rounded border border-amber-500/40 bg-amber-950/25 text-[11px] text-amber-200">
+                    <div className="px-2.5 py-1.5 spa-chamfer-sm border border-[var(--spa-border-amber)] bg-[var(--spa-amber-dim)] text-[11px] text-[var(--spa-amber-hot)]">
                       Command Ship Auxiliaries: up to <strong>{pilot.commandShipAuxCap}</strong>{' '}
                       {formatUnitClassName(pilot.commandShipAuxUnitClass)} (persist across Command Ship deaths)
                     </div>
                   )}
 
                   <div>
-                    <div className="text-[10px] uppercase text-cyan-300 mb-1">Doctrines</div>
+                    <div className="text-[10px] uppercase text-[var(--spa-cyan)] mb-1">Doctrines</div>
                     <div className="flex flex-wrap gap-1.5">
                       {(pilot.doctrineIds ?? []).length === 0 && (
-                        <span className="text-[10px] text-slate-500">Ensign default layer</span>
+                        <span className="text-[10px] text-[var(--spa-text-muted)]">Ensign default layer</span>
                       )}
                       {(pilot.doctrineIds ?? []).map((id) => {
                         const d = doctrinesById.get(id);
                         return (
-                          <Badge key={id} variant="outline" className="text-[10px] border-cyan-500/40 text-cyan-200">
+                          <Badge key={id} variant="outline" className="rounded-none text-[10px] border-[var(--spa-border-cyan)] text-[var(--spa-cyan)]">
                             {d ? `${d.displayName} (${d.brainLayer})` : `Doctrine #${id}`}
                           </Badge>
                         );
@@ -531,15 +550,15 @@ export const PilotInspectEvoModal: React.FC<PilotInspectEvoModalProps> = ({
                   </div>
 
                   <div>
-                    <div className="text-[10px] uppercase text-emerald-300 mb-1">Active Skills</div>
+                    <div className="text-[10px] uppercase text-[var(--spa-emerald)] mb-1">Active Skills</div>
                     <div className="flex flex-wrap gap-1.5">
                       {(pilot.skillIds ?? []).length === 0 && (
-                        <span className="text-[10px] text-slate-500">None</span>
+                        <span className="text-[10px] text-[var(--spa-text-muted)]">None</span>
                       )}
                       {(pilot.skillIds ?? []).map((id) => {
                         const s = skillsById.get(id);
                         return (
-                          <Badge key={id} variant="outline" className="text-[10px] border-emerald-500/40 text-emerald-200">
+                          <Badge key={id} variant="outline" className="rounded-none text-[10px] border-[var(--spa-border-emerald)] text-[var(--spa-emerald)]">
                             {s
                               ? `${s.displayName} (${formatSkillModifierSummary(s, unitModifierRegistryMap)} · ${s.cooldownSec}s CD)`
                               : `Skill #${id}`}
@@ -553,12 +572,12 @@ export const PilotInspectEvoModal: React.FC<PilotInspectEvoModalProps> = ({
                     <div className="text-[10px] uppercase text-purple-300 mb-1">Passives &amp; Perks</div>
                     <div className="flex flex-wrap gap-1.5">
                       {(pilot.perkIds ?? []).length === 0 && (
-                        <span className="text-[10px] text-slate-500">None</span>
+                        <span className="text-[10px] text-[var(--spa-text-muted)]">None</span>
                       )}
                       {(pilot.perkIds ?? []).map((id) => {
                         const p = perksById.get(id);
                         return (
-                          <Badge key={id} variant="outline" className="text-[10px] border-purple-500/40 text-purple-200">
+                          <Badge key={id} variant="outline" className="rounded-none text-[10px] border-purple-500/40 text-purple-200">
                             {p
                               ? `${p.displayName} (${formatPerkModifierSummary(p, unitModifierRegistryMap)})`
                               : `Perk #${id}`}
@@ -567,61 +586,62 @@ export const PilotInspectEvoModal: React.FC<PilotInspectEvoModalProps> = ({
                       })}
                     </div>
                   </div>
-                </div>
+                </TacticalFrame>
 
                 {/* Evolution + Dismantle Action Cards */}
                 <div className="lg:col-span-4 flex flex-col gap-3">
                   {/* Permanent Evolution */}
-                  <div className="rounded border border-amber-500/40 bg-amber-950/15 p-3.5 flex flex-col gap-2">
-                    <div className="text-xs uppercase font-bold text-amber-300 flex items-center gap-1.5">
+                  <TacticalFrame variant="well" chamfer="sm" accent="amber" contentClassName="p-3.5 flex flex-col gap-2">
+                    <div className="text-xs font-display uppercase font-bold tracking-[0.08em] text-[var(--spa-amber-hot)] flex items-center gap-1.5">
                       <Sparkles className="size-3.5" />
                       Permanent Evolution
                     </div>
                     {outgoingEdge && evoTarget ? (
                       <>
-                        <div className="text-[11px] text-slate-200">
+                        <div className="text-[11px] text-[var(--spa-text-primary)]">
                           Promote → <strong>{evoTarget.name}</strong> ({evoTargetRank?.displayName ?? evoTarget.rankSlug})
                         </div>
-                        <div className="text-[10px] text-slate-400">
+                        <div className="text-[10px] text-[var(--spa-text-secondary)]">
                           Cost: <strong>{outgoingEdge.dupeCost}x</strong> {pilot.name} copies · T1:{needT1}{' '}
                           T2:{needT2} T3:{needT3}
                         </div>
-                        <div className="text-[10px] text-emerald-300">
+                        <div className="text-[10px] text-[var(--spa-emerald)]">
                           Remaining playable {pilot.name} copies after evolution:{' '}
                           <strong>x{Math.max(0, ownedCount - outgoingEdge.dupeCost)}</strong>
                           {isSlotted ? ' (slotted: requires ≥1 remaining copy)' : ''}
                         </div>
-                        <Button
+                        <ChamferButton
                           type="button"
                           size="sm"
+                          variant="primary"
                           disabled={busy || !canEvolve}
                           onClick={() => void handleEvolve()}
-                          className="h-8 text-xs font-mono bg-amber-500 text-slate-950 hover:bg-amber-400 mt-1"
+                          className="w-full mt-1"
                         >
-                          <Sparkles className="size-3.5 mr-1" />
-                          Evolve &amp; Mint {evoTargetRank?.abbreviation ?? 'Promoted'}
-                        </Button>
+                          <Sparkles className="size-3.5" />
+                          <span>Evolve &amp; Mint {evoTargetRank?.abbreviation ?? 'Promoted'}</span>
+                        </ChamferButton>
                       </>
                     ) : (
-                      <div className="text-[11px] text-slate-400">
+                      <div className="text-[11px] text-[var(--spa-text-secondary)]">
                         {pilot.rankSlug === 'grand_admiral'
                           ? 'Grand Admiral is an SS-Tier apex rank and cannot be obtained via evolution.'
                           : 'No further evolution tier configured for this pilot.'}
                       </div>
                     )}
-                  </div>
+                  </TacticalFrame>
 
                   {/* Excess Duplicate Dismantle */}
-                  <div className="rounded border border-slate-700 bg-slate-900/60 p-3.5 flex flex-col gap-2">
-                    <div className="text-xs uppercase font-bold text-cyan-300 flex items-center gap-1.5">
+                  <TacticalFrame variant="well" chamfer="sm" accent="cyan" contentClassName="p-3.5 flex flex-col gap-2">
+                    <div className="text-xs font-display uppercase font-bold tracking-[0.08em] text-[var(--spa-cyan)] flex items-center gap-1.5">
                       <Recycle className="size-3.5" />
                       Dismantle Excess Duplicates
                     </div>
-                    <div className="text-[10px] text-slate-400">
+                    <div className="text-[10px] text-[var(--spa-text-secondary)]">
                       Excess copies available: <strong>{excessCount}</strong> (1 playable copy always retained)
                     </div>
                     {dismantleYield && (
-                      <div className="text-[10px] text-cyan-200">
+                      <div className="text-[10px] text-[var(--spa-cyan)]">
                         Yield per copy: T1:+{dismantleYield.tier1Yield} · T2:+{dismantleYield.tier2Yield} · T3:+
                         {dismantleYield.tier3Yield}
                       </div>
@@ -638,26 +658,27 @@ export const PilotInspectEvoModal: React.FC<PilotInspectEvoModalProps> = ({
                             Math.max(1, Math.min(Math.max(1, excessCount), parseInt(e.target.value || '1', 10) || 1))
                           )
                         }
-                        className="h-8 w-20 text-xs font-mono bg-slate-950 border-slate-700"
+                        className="h-8 w-20 rounded-none text-xs font-mono bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)]"
                       />
-                      <Button
+                      <ChamferButton
                         type="button"
                         size="sm"
-                        variant="outline"
+                        variant="telemetry"
                         disabled={busy || excessCount < 1}
                         onClick={() => void handleDismantle()}
-                        className="h-8 flex-1 text-xs font-mono border-cyan-500/50 text-cyan-200 hover:bg-cyan-950/40"
+                        className="flex-1"
                       >
-                        <Recycle className="size-3.5 mr-1" />
-                        Dismantle Excess
-                      </Button>
+                        <Recycle className="size-3.5" />
+                        <span>Dismantle Excess</span>
+                      </ChamferButton>
                     </div>
-                  </div>
+                  </TacticalFrame>
                 </div>
               </div>
             )}
           </div>
         </ScrollArea>
+        </TacticalFrame>
       </DialogContent>
     </Dialog>
   );

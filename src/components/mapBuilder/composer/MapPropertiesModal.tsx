@@ -76,7 +76,7 @@ export const MapPropertiesModal: React.FC<MapPropertiesModalProps> = ({
         <div className="flex items-center gap-1 shrink-0">
           <Badge
             variant="outline"
-            className="h-4 rounded-none px-1.5 py-0 text-[9px] font-mono font-bold uppercase bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)]"
+            className="h-4 rounded-none px-1.5 py-0 text-[9px] font-mono font-bold uppercase bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)]"
             style={{ color: typeMeta.accent }}
           >
             {typeMeta.short}
@@ -108,7 +108,7 @@ export const MapPropertiesModal: React.FC<MapPropertiesModalProps> = ({
             size="sm"
             disabled={saving || !mapName.trim()}
             onClick={onSave}
-            className="w-full h-8 rounded-none font-display font-bold text-xs uppercase tracking-[0.12em] text-slate-950 bg-[var(--spa-amber)] hover:bg-[var(--spa-amber-hi)] transition-colors duration-75 ease-linear cursor-pointer"
+            className="w-full h-8 rounded-none font-display font-bold text-xs uppercase tracking-[0.12em] text-slate-950 bg-[var(--spa-amber)] hover:bg-[var(--spa-amber-hot)] transition-colors duration-75 ease-linear cursor-pointer"
           >
             <Save className="size-3.5" />
             <span>
@@ -145,7 +145,7 @@ export const MapPropertiesModal: React.FC<MapPropertiesModalProps> = ({
               variant="outline"
               disabled={saving}
               onClick={onDelete}
-              className="w-full h-7 rounded-none font-mono font-bold text-[11px] uppercase tracking-wider bg-[var(--spa-crimson)]/12 hover:bg-[var(--spa-crimson)]/25 border-[var(--spa-crimson)]/40 text-[var(--spa-crimson)] transition-colors duration-75 ease-linear cursor-pointer"
+              className="w-full h-7 rounded-none font-mono font-bold text-[11px] uppercase tracking-wider bg-[var(--spa-danger)]/12 hover:bg-[var(--spa-danger)]/25 border-[var(--spa-danger)]/40 text-[var(--spa-danger)] transition-colors duration-75 ease-linear cursor-pointer"
             >
               <Trash2 className="size-3" />
               <span>Delete Map</span>
@@ -156,7 +156,7 @@ export const MapPropertiesModal: React.FC<MapPropertiesModalProps> = ({
     >
       <div className="p-3.5 flex flex-col gap-3.5 text-xs font-mono">
         {/* Map Type Readout */}
-        <div className="p-2.5 rounded-none bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] flex items-center justify-between gap-2">
+        <div className="p-2.5 rounded-none bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)] flex items-center justify-between gap-2">
           <div className="min-w-0">
             <div className="text-[10px] uppercase tracking-[0.12em] text-[var(--spa-text-secondary)] font-bold">
               Map Type
@@ -173,7 +173,7 @@ export const MapPropertiesModal: React.FC<MapPropertiesModalProps> = ({
           </div>
           <Badge
             variant="outline"
-            className="h-5 rounded-none px-2 text-[10px] font-mono font-bold uppercase bg-[var(--spa-bg-surface)] border-[var(--spa-border-subtle)] shrink-0"
+            className="h-5 rounded-none px-2 text-[10px] font-mono font-bold uppercase bg-[var(--spa-surface-bulkhead)] border-[var(--spa-border-dim)] shrink-0"
             style={{ color: typeMeta.accent }}
           >
             {typeMeta.short}
@@ -191,7 +191,7 @@ export const MapPropertiesModal: React.FC<MapPropertiesModalProps> = ({
               value={mapName}
               onChange={(e) => onChangeName(e.target.value)}
               placeholder="Enter arena name..."
-              className="h-8 rounded-none px-2.5 bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] focus-visible:border-[var(--spa-cyan)] text-[var(--spa-text-primary)] font-sans text-xs font-bold"
+              className="h-8 rounded-none px-2.5 bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] focus-visible:border-[var(--spa-cyan)] text-[var(--spa-text-primary)] font-sans text-xs font-bold"
             />
           </div>
 
@@ -204,13 +204,13 @@ export const MapPropertiesModal: React.FC<MapPropertiesModalProps> = ({
               value={mapDescription}
               onChange={(e) => onChangeDescription(e.target.value)}
               placeholder="Short tactical notes for players..."
-              className="min-h-0 rounded-none px-2.5 py-1.5 bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] focus-visible:border-[var(--spa-cyan)] resize-none font-sans text-xs text-[var(--spa-text-secondary)]"
+              className="min-h-0 rounded-none px-2.5 py-1.5 bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] focus-visible:border-[var(--spa-cyan)] resize-none font-sans text-xs text-[var(--spa-text-secondary)]"
             />
           </div>
         </div>
 
         {/* Locked SPA Viewport Dimensions */}
-        <div className="flex flex-col gap-2 pt-3 border-t border-[var(--spa-border-subtle)]">
+        <div className="flex flex-col gap-2 pt-3 border-t border-[var(--spa-border-dim)]">
           <span className="text-[10px] uppercase tracking-[0.12em] text-[var(--spa-text-secondary)] font-bold">
             Fixed SPA Viewport
           </span>
@@ -222,7 +222,7 @@ export const MapPropertiesModal: React.FC<MapPropertiesModalProps> = ({
               </span>
               <Badge
                 variant="outline"
-                className="h-4 rounded-none px-1.5 py-0 text-[9px] font-mono font-bold uppercase bg-[var(--spa-bg-well)] border-[var(--spa-amber)]/40 text-[var(--spa-amber)] gap-1"
+                className="h-4 rounded-none px-1.5 py-0 text-[9px] font-mono font-bold uppercase bg-[var(--spa-surface-well)] border-[var(--spa-amber)]/40 text-[var(--spa-amber)] gap-1"
               >
                 <Lock className="size-2.5" />
                 <span>Locked</span>
@@ -235,7 +235,7 @@ export const MapPropertiesModal: React.FC<MapPropertiesModalProps> = ({
         </div>
 
         {errorMsg && (
-          <div className="p-2.5 rounded-none bg-[var(--spa-crimson)]/15 border border-[var(--spa-crimson)]/50 text-[var(--spa-crimson)] text-[11px]">
+          <div className="p-2.5 rounded-none bg-[var(--spa-danger)]/15 border border-[var(--spa-danger)]/50 text-[var(--spa-danger)] text-[11px]">
             {errorMsg}
           </div>
         )}

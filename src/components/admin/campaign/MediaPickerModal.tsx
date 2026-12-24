@@ -245,9 +245,9 @@ export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
         }
       }}
     >
-      <DialogContent className="sm:max-w-5xl max-h-[88vh] flex flex-col border-[var(--spa-cyan)]/45 bg-[var(--spa-bg-surface)] p-0 gap-0 overflow-hidden select-none">
+      <DialogContent className="sm:max-w-5xl max-h-[88vh] flex flex-col border-[var(--spa-cyan)]/45 bg-[var(--spa-surface-bulkhead)] p-0 gap-0 overflow-hidden select-none">
         {/* Header */}
-        <DialogHeader className="shrink-0 px-5 py-3.5 bg-[var(--spa-bg-well)] border-b border-[var(--spa-border-subtle)] pr-12">
+        <DialogHeader className="shrink-0 px-5 py-3.5 bg-[var(--spa-surface-well)] border-b border-[var(--spa-border-dim)] pr-12">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <DialogDescription className="text-[10px] font-mono uppercase tracking-[0.2em] text-[var(--spa-cyan)]">
@@ -284,7 +284,7 @@ export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
                       variant="outline"
                       onClick={() => void loadAssets()}
                       aria-label="Refresh assets"
-                      className="rounded-none bg-[var(--spa-bg-surface)] hover:bg-[var(--spa-bg-elevated)] border-[var(--spa-border-subtle)] text-[var(--spa-text-secondary)] cursor-pointer"
+                      className="rounded-none bg-[var(--spa-surface-bulkhead)] hover:bg-[var(--spa-surface-smoked-hover)] border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] cursor-pointer"
                     />
                   }
                 >
@@ -299,7 +299,7 @@ export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
         </DialogHeader>
 
         {/* Filter Tabs & Search Bar */}
-        <div className="shrink-0 px-5 py-2.5 bg-[var(--spa-bg-void)]/75 border-b border-[var(--spa-border-subtle)] flex flex-wrap items-center justify-between gap-3">
+        <div className="shrink-0 px-5 py-2.5 bg-[var(--spa-bg-obsidian)]/75 border-b border-[var(--spa-border-dim)] flex flex-wrap items-center justify-between gap-3">
           <Tabs
             value={category}
             onValueChange={(val) => {
@@ -308,7 +308,7 @@ export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
               setDeleteConflict(null);
             }}
           >
-            <TabsList className="h-8 rounded-none bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] p-0.5 gap-0.5">
+            <TabsList className="h-8 rounded-none bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)] p-0.5 gap-0.5">
               {TABS.map((t) => (
                 <TabsTrigger
                   key={t.id}
@@ -329,7 +329,7 @@ export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search label, slug, or tags..."
               aria-label="Search narrative media assets"
-              className="h-8 rounded-none pl-8 pr-7 bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] focus-visible:border-[var(--spa-cyan)] text-xs text-[var(--spa-text-primary)]"
+              className="h-8 rounded-none pl-8 pr-7 bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] focus-visible:border-[var(--spa-cyan)] text-xs text-[var(--spa-text-primary)]"
             />
             {query && (
               <button
@@ -346,7 +346,7 @@ export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
 
         {/* Collapsible Batch Upload Dropzone */}
         {showUpload && (
-          <div className="shrink-0 px-5 py-2 bg-[var(--spa-bg-elevated)] border-b border-[var(--spa-border-subtle)]">
+          <div className="shrink-0 px-5 py-2 bg-[var(--spa-surface-smoked-hover)] border-b border-[var(--spa-border-dim)]">
             <AssetDropzone
               category={category}
               compact
@@ -442,12 +442,12 @@ export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
                     <div
                       key={asset.id}
                       className={cn(
-                        'group rounded-none overflow-hidden border-2 bg-[var(--spa-bg-well)] flex flex-col transition-colors duration-75 ease-linear',
+                        'group rounded-none overflow-hidden border-2 bg-[var(--spa-surface-well)] flex flex-col transition-colors duration-75 ease-linear',
                         selected
                           ? 'border-[var(--spa-emerald)] shadow-[0_0_20px_rgba(16,185,129,0.22)]'
                           : brokenUrl
-                          ? 'border-[var(--spa-crimson)]/60'
-                          : 'border-[var(--spa-border-subtle)] hover:border-[var(--spa-cyan)]/65'
+                          ? 'border-[var(--spa-danger)]/60'
+                          : 'border-[var(--spa-border-dim)] hover:border-[var(--spa-cyan)]/65'
                       )}
                     >
                       {brokenUrl ? (
@@ -629,10 +629,10 @@ export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
                     <div
                       key={asset.id}
                       className={cn(
-                        'p-3 rounded-none border-2 bg-[var(--spa-bg-well)] flex flex-col sm:flex-row sm:items-center gap-3 transition-colors duration-75 ease-linear',
+                        'p-3 rounded-none border-2 bg-[var(--spa-surface-well)] flex flex-col sm:flex-row sm:items-center gap-3 transition-colors duration-75 ease-linear',
                         selected
                           ? 'border-[var(--spa-emerald)] shadow-[0_0_16px_rgba(16,185,129,0.18)]'
-                          : 'border-[var(--spa-border-subtle)] hover:border-[var(--spa-cyan)]/50'
+                          : 'border-[var(--spa-border-dim)] hover:border-[var(--spa-cyan)]/50'
                       )}
                     >
                       {/* Play / Pause Button */}

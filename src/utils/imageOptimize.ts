@@ -1,8 +1,13 @@
 // src/utils/imageOptimize.ts
-// Client-side image resize + WebP compression for admin portrait & backdrop uploads.
-// Verifies actual output magic bytes so WebViews without WebP canvas encoding (e.g. older WebKitGTK)
-// fall back cleanly to PNG/original without failing backend magic-byte validation.
+// Client-side image resize + WebP compression for admin & user image uploads (portraits,
+// backdrops, avatars, social feed posts). Verifies actual output magic bytes so WebViews
+// without WebP canvas encoding (e.g. older WebKitGTK) fall back cleanly to JPEG/PNG/original
+// without failing backend magic-byte validation.
 import type { NarrativeAssetCategory } from '../services/campaignAdminService';
+
+export type ImageOptimizeCategory = NarrativeAssetCategory | 'avatar' | 'social_post';
+
+type OptimizableImageCategory = 'portrait' | 'backdrop' | 'avatar' | 'social_post';
 
 export interface OptimizedUploadResult {
   file: File;
@@ -16,12 +21,18 @@ const THUMBNAIL_MAX_EDGE = 256;
 const THUMBNAIL_QUALITY = 0.78;
 
 const IMAGE_OPTIMIZE_PRESETS: Record<
-  'portrait' | 'backdrop',
-  { maxEdge: number; quality: number }
+  OptimizableImageCategory,
+  { maxEdge: number; quality: number; allowJpegFallback: boolean }
 > = {
-  portrait: { maxEdge: 1024, quality: 0.86 },
-  backdrop: { maxEdge: 1920, quality: 0.85 },
+  portrait: { maxEdge: 1024, quality: 0.86, allowJpegFallback: false },
+  backdrop: { maxEdge: 1920, quality: 0.85, allowJpegFallback: true },
+  avatar: { maxEdge: 512, quality: 0.86, allowJpegFallback: true },
+  social_post: { maxEdge: 1600, quality: 0.85, allowJpegFallback: true },
 };
+
+function isOptimizableImageCategory(cat: ImageOptimizeCategory): cat is OptimizableImageCategory {
+  return cat === 'portrait' || cat === 'backdrop' || cat === 'avatar' || cat === 'social_post';
+}
 
 export function formatCompactBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -116,7 +127,7 @@ async function buildThumbnailFile(
   source: { width: number; height: number; draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void },
   originalName: string,
   lastModified: number,
-  category: 'portrait' | 'backdrop',
+  allowJpegFallback: boolean,
   fullSizeBytes: number
 ): Promise<File | undefined> {
   try {
@@ -152,7 +163,7 @@ async function buildThumbnailFile(
       }
     }
 
-    if (category === 'backdrop') {
+    if (allowJpegFallback) {
       const jpegBlob = await canvasToBlob(canvas, 'image/jpeg', THUMBNAIL_QUALITY);
       if (jpegBlob && jpegBlob.size > 0 && jpegBlob.size < fullSizeBytes) {
         const fmt = await sniffBlobFormat(jpegBlob);
@@ -172,10 +183,10 @@ async function buildThumbnailFile(
 
 export async function optimizeImageForUpload(
   file: File,
-  category: NarrativeAssetCategory
+  category: ImageOptimizeCategory
 ): Promise<OptimizedUploadResult> {
   const originalBytes = file.size;
-  if (category !== 'portrait' && category !== 'backdrop') {
+  if (!isOptimizableImageCategory(category)) {
     return { file, originalBytes, finalBytes: originalBytes, optimized: false };
   }
 
@@ -227,8 +238,8 @@ export async function optimizeImageForUpload(
       }
     }
 
-    // 2. Fallback: for backdrops only, JPEG is allowed and much smaller than uncompressed PNG
-    if (!optimized && category === 'backdrop') {
+    // 2. Fallback: for backdrops & user photos, JPEG is allowed and much smaller than uncompressed PNG
+    if (!optimized && preset.allowJpegFallback) {
       const jpegBlob = await canvasToBlob(canvas, 'image/jpeg', preset.quality);
       if (jpegBlob && jpegBlob.size > 0 && jpegBlob.size < originalBytes) {
         const fmt = await sniffBlobFormat(jpegBlob);
@@ -262,7 +273,7 @@ export async function optimizeImageForUpload(
       source,
       file.name,
       file.lastModified,
-      category,
+      preset.allowJpegFallback,
       finalFile.size
     );
 

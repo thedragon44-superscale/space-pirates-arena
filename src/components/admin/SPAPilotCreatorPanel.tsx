@@ -30,6 +30,7 @@ import { Label } from '@/components/ui/label';
 import { Slider } from '@/components/ui/slider';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
+import { TacticalSelect } from '@/components/ui/tactical';
 import type { LoreNation } from '../../services/spaService';
 import {
   defaultSpriteFraming,
@@ -372,8 +373,6 @@ const inputCls =
   'h-9 w-full rounded-md bg-slate-950/90 border border-slate-700/90 px-3 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-amber-400 focus:ring-1 focus:ring-amber-400/40';
 const monoInputCls =
   'h-9 w-full rounded-md bg-slate-950/90 border border-slate-700/90 px-3 text-xs font-mono text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-amber-400 focus:ring-1 focus:ring-amber-400/40';
-const selectCls =
-  'h-9 w-full rounded-md bg-slate-950/90 border border-slate-700/90 px-2.5 text-sm text-slate-100 focus:outline-none focus:border-amber-400 focus:ring-1 focus:ring-amber-400/40 disabled:opacity-50';
 const sectionCardCls =
   'rounded-lg border border-slate-800 bg-slate-900/55 p-4 flex flex-col gap-3.5';
 
@@ -987,20 +986,20 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                 placeholder="Search name, callsign, hull..."
                 className="h-9 text-xs bg-slate-900 border-slate-700 text-slate-100"
               />
-              <select
-                aria-label="Filter by faction"
+              <TacticalSelect
+                ariaLabel="Filter by faction"
                 value={libraryFactionFilter}
-                onChange={(e) => setLibraryFactionFilter(e.target.value)}
-                className="h-9 rounded-md bg-slate-900 border border-slate-700 px-2.5 text-xs text-slate-100"
-              >
-                <option value="all">All Factions</option>
-                <option value="independent">Independent / Corsair</option>
-                {effectiveFactions.map((n) => (
-                  <option key={n.nationKey} value={n.nationKey}>
-                    {n.name}
-                  </option>
-                ))}
-              </select>
+                onValueChange={setLibraryFactionFilter}
+                options={[
+                  { value: 'all', label: 'All Factions' },
+                  { value: 'independent', label: 'Independent / Corsair' },
+                  ...effectiveFactions.map((n) => ({
+                    value: n.nationKey,
+                    label: n.name,
+                    colorDot: n.accentColor || undefined,
+                  })),
+                ]}
+              />
             </div>
 
             {/* Rank Filter Chips with SVG Icons */}
@@ -1085,19 +1084,20 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                 />
               </div>
               <div className="flex items-center gap-2">
-                <select
-                  aria-label="Batch faction"
+                <TacticalSelect
+                  ariaLabel="Batch faction"
                   value={batchFaction}
-                  onChange={(e) => setBatchFaction(e.target.value)}
-                  className="h-8 flex-1 rounded-md bg-slate-900 border border-slate-700 px-2.5 text-xs text-slate-100"
-                >
-                  <option value="independent">Independent / Corsair</option>
-                  {effectiveFactions.map((n) => (
-                    <option key={n.nationKey} value={n.nationKey}>
-                      {n.name}
-                    </option>
-                  ))}
-                </select>
+                  onValueChange={setBatchFaction}
+                  options={[
+                    { value: 'independent', label: 'Independent / Corsair' },
+                    ...effectiveFactions.map((n) => ({
+                      value: n.nationKey,
+                      label: n.name,
+                      colorDot: n.accentColor || undefined,
+                    })),
+                  ]}
+                  className="flex-1"
+                />
                 <Button
                   type="button"
                   size="sm"
@@ -1540,37 +1540,38 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                     </div>
                     <div>
                       <Label className={fieldLabelCls}>Rank (DB-Driven) *</Label>
-                      <select
-                        aria-label="Pilot rank"
-                        className={selectCls}
+                      <TacticalSelect
+                        accent="amber"
+                        ariaLabel="Pilot rank"
                         value={pilotDraft.rankSlug}
-                        onChange={(e) => handleRankChange(e.target.value)}
-                      >
-                        {catalog.ranks.map((r) => (
-                          <option key={r.rankSlug} value={r.rankSlug}>
-                            {r.rankOrder}. {r.displayName} — {formatEnumLabel(r.brainLayer)}
-                          </option>
-                        ))}
-                      </select>
+                        onValueChange={handleRankChange}
+                        options={catalog.ranks.map((r) => ({
+                          value: r.rankSlug,
+                          label: `${r.rankOrder}. ${r.displayName}`,
+                          metaRight: formatEnumLabel(r.brainLayer),
+                          colorDot: r.accentColor || undefined,
+                        }))}
+                      />
                     </div>
                     <div>
                       <Label className={fieldLabelCls}>Faction (Canon Lore Nation)</Label>
                       {effectiveFactions.length > 0 ? (
-                        <select
-                          aria-label="Pilot faction"
-                          className={selectCls}
+                        <TacticalSelect
+                          accent="amber"
+                          ariaLabel="Pilot faction"
                           value={pilotDraft.factionSlug}
-                          onChange={(e) =>
-                            setPilotDraft({ ...pilotDraft, factionSlug: e.target.value })
+                          onValueChange={(val) =>
+                            setPilotDraft({ ...pilotDraft, factionSlug: val })
                           }
-                        >
-                          <option value="independent">Independent / Corsair</option>
-                          {effectiveFactions.map((n) => (
-                            <option key={n.nationKey} value={n.nationKey}>
-                              {n.name}
-                            </option>
-                          ))}
-                        </select>
+                          options={[
+                            { value: 'independent', label: 'Independent / Corsair' },
+                            ...effectiveFactions.map((n) => ({
+                              value: n.nationKey,
+                              label: n.name,
+                              colorDot: n.accentColor || undefined,
+                            })),
+                          ]}
+                        />
                       ) : (
                         <Input
                           value={pilotDraft.factionSlug}
@@ -1638,41 +1639,44 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div>
                       <Label className={fieldLabelCls}>Preferred Unit Class (Affinity)</Label>
-                      <select
-                        aria-label="Preferred unit class"
-                        className={selectCls}
-                        value={pilotDraft.preferredUnitClass}
-                        onChange={(e) =>
-                          setPilotDraft({ ...pilotDraft, preferredUnitClass: e.target.value })
+                      <TacticalSelect
+                        searchable
+                        accent="amber"
+                        ariaLabel="Preferred unit class"
+                        value={pilotDraft.preferredUnitClass || '__none__'}
+                        onValueChange={(val) =>
+                          setPilotDraft({
+                            ...pilotDraft,
+                            preferredUnitClass: val === '__none__' ? '' : val,
+                          })
                         }
-                      >
-                        <option value="">None (Universal)</option>
-                        {catalog.unitClasses.map((u) => (
-                          <option key={u.unitClass} value={u.unitClass}>
-                            {u.displayName} ({u.unitClass})
-                          </option>
-                        ))}
-                      </select>
+                        options={[
+                          { value: '__none__', label: 'None (Universal)' },
+                          ...catalog.unitClasses.map((u) => ({
+                            value: u.unitClass,
+                            label: u.displayName,
+                            metaRight: u.unitClass,
+                          })),
+                        ]}
+                      />
                     </div>
                     <div>
                       <Label className={fieldLabelCls}>Formation Placement Preference</Label>
-                      <select
-                        aria-label="Formation placement"
-                        className={selectCls}
+                      <TacticalSelect
+                        accent="amber"
+                        ariaLabel="Formation placement"
                         value={pilotDraft.formationPlacementPref}
-                        onChange={(e) =>
+                        onValueChange={(val) =>
                           setPilotDraft({
                             ...pilotDraft,
-                            formationPlacementPref: e.target.value as PilotFormationPlacement,
+                            formationPlacementPref: val as PilotFormationPlacement,
                           })
                         }
-                      >
-                        {PLACEMENT_OPTIONS.map((p) => (
-                          <option key={p} value={p}>
-                            {formatEnumLabel(p)}
-                          </option>
-                        ))}
-                      </select>
+                        options={PLACEMENT_OPTIONS.map((p) => ({
+                          value: p,
+                          label: formatEnumLabel(p),
+                        }))}
+                      />
                     </div>
 
                     {/* Admiral-Tier Command Ship Auxiliaries */}
@@ -1703,25 +1707,27 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                         <Label className="block text-xs font-medium text-amber-200 mb-1.5">
                           Command Ship Aux Unit Class
                         </Label>
-                        <select
-                          aria-label="Command ship aux unit class"
-                          className={selectCls}
+                        <TacticalSelect
+                          searchable
+                          accent="amber"
+                          ariaLabel="Command ship aux unit class"
                           disabled={!canConfigureAux}
-                          value={pilotDraft.commandShipAuxUnitClass}
-                          onChange={(e) =>
+                          value={pilotDraft.commandShipAuxUnitClass || '__none__'}
+                          onValueChange={(val) =>
                             setPilotDraft({
                               ...pilotDraft,
-                              commandShipAuxUnitClass: e.target.value,
+                              commandShipAuxUnitClass: val === '__none__' ? '' : val,
                             })
                           }
-                        >
-                          <option value="">None</option>
-                          {catalog.unitClasses.map((u) => (
-                            <option key={u.unitClass} value={u.unitClass}>
-                              {u.displayName} ({u.unitClass})
-                            </option>
-                          ))}
-                        </select>
+                          options={[
+                            { value: '__none__', label: 'None' },
+                            ...catalog.unitClasses.map((u) => ({
+                              value: u.unitClass,
+                              label: u.displayName,
+                              metaRight: u.unitClass,
+                            })),
+                          ]}
+                        />
                       </div>
                     </div>
                   </div>
@@ -1981,39 +1987,44 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
             <div className="grid grid-cols-1 md:grid-cols-6 gap-3 items-end">
               <div className="md:col-span-2">
                 <Label className={fieldLabelCls}>Source Pilot</Label>
-                <select
-                  aria-label="Source pilot"
-                  className={selectCls}
-                  value={evoSourceId}
-                  onChange={(e) => setEvoSourceId(parseInt(e.target.value, 10) || 0)}
-                >
-                  <option value={0}>Select source pilot...</option>
-                  {catalog.pilots.map((p) => (
-                    <option key={p.pilotId} value={p.pilotId}>
-                      #{p.pilotId} {p.name} ({p.rankSlug})
-                    </option>
-                  ))}
-                </select>
+                <TacticalSelect
+                  searchable
+                  accent="amber"
+                  ariaLabel="Source pilot"
+                  value={String(evoSourceId)}
+                  onValueChange={(val) => setEvoSourceId(parseInt(val, 10) || 0)}
+                  options={[
+                    { value: '0', label: 'Select source pilot...' },
+                    ...catalog.pilots.map((p) => ({
+                      value: String(p.pilotId),
+                      label: `#${p.pilotId} ${p.name}`,
+                      badge: p.rankSlug,
+                    })),
+                  ]}
+                />
               </div>
               <div className="md:col-span-2">
                 <Label className={fieldLabelCls}>Target Pilot (Promoted)</Label>
-                <select
-                  aria-label="Target pilot"
-                  className={selectCls}
-                  value={evoTargetId}
-                  onChange={(e) => setEvoTargetId(parseInt(e.target.value, 10) || 0)}
-                >
-                  <option value={0}>Select target pilot...</option>
-                  {catalog.pilots.map((p) => {
-                    const rk = ranksBySlug.get(p.rankSlug);
-                    const blocked = p.rankSlug === 'grand_admiral' || !rk?.canEvolveInto;
-                    return (
-                      <option key={p.pilotId} value={p.pilotId} disabled={blocked}>
-                        #{p.pilotId} {p.name} ({p.rankSlug}){blocked ? ' [NO EVO]' : ''}
-                      </option>
-                    );
-                  })}
-                </select>
+                <TacticalSelect
+                  searchable
+                  accent="amber"
+                  ariaLabel="Target pilot"
+                  value={String(evoTargetId)}
+                  onValueChange={(val) => setEvoTargetId(parseInt(val, 10) || 0)}
+                  options={[
+                    { value: '0', label: 'Select target pilot...' },
+                    ...catalog.pilots.map((p) => {
+                      const rk = ranksBySlug.get(p.rankSlug);
+                      const blocked = p.rankSlug === 'grand_admiral' || !rk?.canEvolveInto;
+                      return {
+                        value: String(p.pilotId),
+                        label: `#${p.pilotId} ${p.name}${blocked ? ' [NO EVO]' : ''}`,
+                        badge: p.rankSlug,
+                        disabled: blocked,
+                      };
+                    }),
+                  ]}
+                />
               </div>
               <div>
                 <Label className={fieldLabelCls}>Duplicate Cost</Label>
@@ -2261,19 +2272,25 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                     </div>
                     <div>
                       <Label className={fieldLabelCls}>Rank Symbol SVG</Label>
-                      <select
-                        aria-label="Rank symbol SVG"
-                        className={selectCls}
-                        value={rankDraft.symbolKey || ''}
-                        onChange={(e) => setRankDraft({ ...rankDraft, symbolKey: e.target.value })}
-                      >
-                        <option value="">Default / Fallback</option>
-                        {RANK_SYMBOL_OPTIONS.map((opt) => (
-                          <option key={opt.key} value={opt.key}>
-                            {opt.label} ({opt.key})
-                          </option>
-                        ))}
-                      </select>
+                      <TacticalSelect
+                        accent="amber"
+                        ariaLabel="Rank symbol SVG"
+                        value={rankDraft.symbolKey || '__default__'}
+                        onValueChange={(val) =>
+                          setRankDraft({
+                            ...rankDraft,
+                            symbolKey: val === '__default__' ? '' : val,
+                          })
+                        }
+                        options={[
+                          { value: '__default__', label: 'Default / Fallback' },
+                          ...RANK_SYMBOL_OPTIONS.map((opt) => ({
+                            value: opt.key,
+                            label: opt.label,
+                            metaRight: opt.key,
+                          })),
+                        ]}
+                      />
                     </div>
 
                     {/* Metallic Rank Colors via Color Creator */}
@@ -2476,23 +2493,21 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                 </div>
                 <div>
                   <Label className={fieldLabelCls}>Brain Layer</Label>
-                  <select
-                    aria-label="Doctrine brain layer"
-                    className={selectCls}
+                  <TacticalSelect
+                    accent="amber"
+                    ariaLabel="Doctrine brain layer"
                     value={doctrineDraft.brainLayer}
-                    onChange={(e) =>
+                    onValueChange={(val) =>
                       setDoctrineDraft({
                         ...doctrineDraft,
-                        brainLayer: e.target.value as PilotBrainLayer,
+                        brainLayer: val as PilotBrainLayer,
                       })
                     }
-                  >
-                    {BRAIN_LAYERS.map((l) => (
-                      <option key={l} value={l}>
-                        {formatEnumLabel(l)}
-                      </option>
-                    ))}
-                  </select>
+                    options={BRAIN_LAYERS.map((l) => ({
+                      value: l,
+                      label: formatEnumLabel(l),
+                    }))}
+                  />
                 </div>
                 <div>
                   <Label className={fieldLabelCls}>Min Rank Order</Label>
@@ -2512,71 +2527,63 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                 </div>
                 <div>
                   <Label className={fieldLabelCls}>Target Priority</Label>
-                  <select
-                    aria-label="Target priority"
-                    className={selectCls}
+                  <TacticalSelect
+                    accent="amber"
+                    ariaLabel="Target priority"
                     value={doctrineDraft.targetPriority}
-                    onChange={(e) =>
-                      setDoctrineDraft({ ...doctrineDraft, targetPriority: e.target.value })
+                    onValueChange={(val) =>
+                      setDoctrineDraft({ ...doctrineDraft, targetPriority: val })
                     }
-                  >
-                    {TARGET_PRIORITIES.map((x) => (
-                      <option key={x} value={x}>
-                        {formatEnumLabel(x)}
-                      </option>
-                    ))}
-                  </select>
+                    options={TARGET_PRIORITIES.map((x) => ({
+                      value: x,
+                      label: formatEnumLabel(x),
+                    }))}
+                  />
                 </div>
                 <div>
                   <Label className={fieldLabelCls}>Tactical Maneuver</Label>
-                  <select
-                    aria-label="Tactical maneuver"
-                    className={selectCls}
+                  <TacticalSelect
+                    accent="amber"
+                    ariaLabel="Tactical maneuver"
                     value={doctrineDraft.tacticalManeuver}
-                    onChange={(e) =>
-                      setDoctrineDraft({ ...doctrineDraft, tacticalManeuver: e.target.value })
+                    onValueChange={(val) =>
+                      setDoctrineDraft({ ...doctrineDraft, tacticalManeuver: val })
                     }
-                  >
-                    {TACTICAL_MANEUVERS.map((x) => (
-                      <option key={x} value={x}>
-                        {formatEnumLabel(x)}
-                      </option>
-                    ))}
-                  </select>
+                    options={TACTICAL_MANEUVERS.map((x) => ({
+                      value: x,
+                      label: formatEnumLabel(x),
+                    }))}
+                  />
                 </div>
                 <div>
                   <Label className={fieldLabelCls}>Macro Objective</Label>
-                  <select
-                    aria-label="Macro objective"
-                    className={selectCls}
+                  <TacticalSelect
+                    accent="amber"
+                    ariaLabel="Macro objective"
                     value={doctrineDraft.macroObjective}
-                    onChange={(e) =>
-                      setDoctrineDraft({ ...doctrineDraft, macroObjective: e.target.value })
+                    onValueChange={(val) =>
+                      setDoctrineDraft({ ...doctrineDraft, macroObjective: val })
                     }
-                  >
-                    {MACRO_OBJECTIVES.map((x) => (
-                      <option key={x} value={x}>
-                        {formatEnumLabel(x)}
-                      </option>
-                    ))}
-                  </select>
+                    options={MACRO_OBJECTIVES.map((x) => ({
+                      value: x,
+                      label: formatEnumLabel(x),
+                    }))}
+                  />
                 </div>
                 <div>
                   <Label className={fieldLabelCls}>Formation Shape</Label>
-                  <select
-                    aria-label="Formation shape"
-                    className={selectCls}
+                  <TacticalSelect
+                    accent="amber"
+                    ariaLabel="Formation shape"
                     value={doctrineDraft.formationShape}
-                    onChange={(e) =>
-                      setDoctrineDraft({ ...doctrineDraft, formationShape: e.target.value })
+                    onValueChange={(val) =>
+                      setDoctrineDraft({ ...doctrineDraft, formationShape: val })
                     }
-                  >
-                    {FORMATION_SHAPES.map((x) => (
-                      <option key={x} value={x}>
-                        {formatEnumLabel(x)}
-                      </option>
-                    ))}
-                  </select>
+                    options={FORMATION_SHAPES.map((x) => ({
+                      value: x,
+                      label: formatEnumLabel(x),
+                    }))}
+                  />
                 </div>
                 <div>
                   <Label className={fieldLabelCls}>Spacing (px)</Label>
@@ -2758,33 +2765,29 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                 </div>
                 <div>
                   <Label className={fieldLabelCls}>Trigger Type</Label>
-                  <select
-                    aria-label="Skill trigger type"
-                    className={selectCls}
+                  <TacticalSelect
+                    accent="amber"
+                    ariaLabel="Skill trigger type"
                     value={skillDraft.triggerType}
-                    onChange={(e) => setSkillDraft({ ...skillDraft, triggerType: e.target.value })}
-                  >
-                    {SKILL_TRIGGERS.map((x) => (
-                      <option key={x} value={x}>
-                        {formatEnumLabel(x)}
-                      </option>
-                    ))}
-                  </select>
+                    onValueChange={(val) => setSkillDraft({ ...skillDraft, triggerType: val })}
+                    options={SKILL_TRIGGERS.map((x) => ({
+                      value: x,
+                      label: formatEnumLabel(x),
+                    }))}
+                  />
                 </div>
                 <div>
                   <Label className={fieldLabelCls}>Scope Type</Label>
-                  <select
-                    aria-label="Skill scope type"
-                    className={selectCls}
+                  <TacticalSelect
+                    accent="amber"
+                    ariaLabel="Skill scope type"
                     value={skillDraft.scopeType}
-                    onChange={(e) => setSkillDraft({ ...skillDraft, scopeType: e.target.value })}
-                  >
-                    {SKILL_SCOPES.map((x) => (
-                      <option key={x} value={x}>
-                        {formatEnumLabel(x)}
-                      </option>
-                    ))}
-                  </select>
+                    onValueChange={(val) => setSkillDraft({ ...skillDraft, scopeType: val })}
+                    options={SKILL_SCOPES.map((x) => ({
+                      value: x,
+                      label: formatEnumLabel(x),
+                    }))}
+                  />
                 </div>
                 <div>
                   <Label className={fieldLabelCls}>Cooldown (sec)</Label>
@@ -2985,23 +2988,21 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                 </div>
                 <div>
                   <Label className={fieldLabelCls}>Category</Label>
-                  <select
-                    aria-label="Perk category"
-                    className={selectCls}
+                  <TacticalSelect
+                    accent="amber"
+                    ariaLabel="Perk category"
                     value={perkDraft.perkCategory}
-                    onChange={(e) =>
+                    onValueChange={(val) =>
                       setPerkDraft({
                         ...perkDraft,
-                        perkCategory: e.target.value as CatalogPerk['perkCategory'],
+                        perkCategory: val as CatalogPerk['perkCategory'],
                       })
                     }
-                  >
-                    {PERK_CATEGORIES.map((c) => (
-                      <option key={c} value={c}>
-                        {formatEnumLabel(c)}
-                      </option>
-                    ))}
-                  </select>
+                    options={PERK_CATEGORIES.map((c) => ({
+                      value: c,
+                      label: formatEnumLabel(c),
+                    }))}
+                  />
                 </div>
                 <div>
                   <Label className={fieldLabelCls}>Min Rank Order</Label>
@@ -3021,23 +3022,21 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                 </div>
                 <div>
                   <Label className={fieldLabelCls}>Scope Type</Label>
-                  <select
-                    aria-label="Perk scope"
-                    className={selectCls}
+                  <TacticalSelect
+                    accent="amber"
+                    ariaLabel="Perk scope"
                     value={perkDraft.scopeType}
-                    onChange={(e) =>
+                    onValueChange={(val) =>
                       setPerkDraft({
                         ...perkDraft,
-                        scopeType: e.target.value as CatalogPerk['scopeType'],
+                        scopeType: val as CatalogPerk['scopeType'],
                       })
                     }
-                  >
-                    {PERK_SCOPES.map((s) => (
-                      <option key={s} value={s}>
-                        {formatEnumLabel(s)}
-                      </option>
-                    ))}
-                  </select>
+                    options={PERK_SCOPES.map((s) => ({
+                      value: s,
+                      label: formatEnumLabel(s),
+                    }))}
+                  />
                 </div>
                 <div className="flex flex-col gap-2.5 justify-center">
                   <label className="flex items-center gap-2.5 text-sm text-slate-200 cursor-pointer">

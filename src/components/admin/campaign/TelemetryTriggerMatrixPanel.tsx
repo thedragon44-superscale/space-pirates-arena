@@ -32,7 +32,7 @@ import {
 } from '@/components/ui/tooltip';
 import { CommsHudOverlay } from '../../campaign/CommsHudOverlay';
 import { resolvePortraitPath } from '../../campaign/factionStyles';
-import { CampaignSelect, CampaignSelectItem } from './CampaignSelect';
+import { TacticalSelect, type TacticalSelectOption } from '@/components/ui/tactical';
 import { MediaPickerModal } from './MediaPickerModal';
 
 export interface TelemetryTriggerMatrixPanelProps {
@@ -184,7 +184,7 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
     }
   };
 
-  const speakerFilterOptions = useMemo<CampaignSelectItem[]>(() => {
+  const speakerFilterOptions = useMemo<TacticalSelectOption[]>(() => {
     return [
       { value: 'all', label: 'All Speakers', dotColor: '#38bdf8' },
       { value: 'ally', label: 'Ally XO (Global)', dotColor: '#34d399' },
@@ -196,7 +196,7 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
     ];
   }, [commanders]);
 
-  const barkCommanderOptions = useMemo<CampaignSelectItem[]>(() => {
+  const barkCommanderOptions = useMemo<TacticalSelectOption[]>(() => {
     return [
       { value: ALLY_XO_SENTINEL, label: 'Ally XO / Global', dotColor: '#34d399' },
       ...commanders.map((c) => ({
@@ -207,7 +207,7 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
     ];
   }, [commanders]);
 
-  const barkFactionOptions = useMemo<CampaignSelectItem[]>(() => {
+  const barkFactionOptions = useMemo<TacticalSelectOption[]>(() => {
     return [
       { value: NO_FACTION_SENTINEL, label: 'None / Match Commander', dotColor: '#64748b' },
       ...nations.map((n) => ({
@@ -219,7 +219,7 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
   }, [nations]);
 
   const inputCls =
-    'h-8 rounded-none px-2.5 bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] focus-visible:border-[var(--spa-cyan)] text-xs text-[var(--spa-text-primary)]';
+    'h-8 rounded-none px-2.5 bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] focus-visible:border-[var(--spa-cyan)] text-xs text-[var(--spa-text-primary)]';
 
   return (
     <div className="flex flex-col gap-4">
@@ -239,7 +239,7 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
                 'p-3 rounded-none border text-left transition-colors duration-75 ease-linear cursor-pointer',
                 active
                   ? 'bg-[var(--spa-amber)]/14 border-[var(--spa-amber)]/75 shadow-[0_0_20px_rgba(245,158,11,0.14)]'
-                  : 'bg-[var(--spa-bg-surface)] border-[var(--spa-border-subtle)] hover:border-[var(--spa-border-strong)] hover:bg-[var(--spa-bg-elevated)]'
+                  : 'bg-[var(--spa-surface-bulkhead)] border-[var(--spa-border-dim)] hover:border-[var(--spa-border-bright)] hover:bg-[var(--spa-surface-smoked-hover)]'
               )}
             >
               <div className="flex items-center justify-between gap-2">
@@ -272,14 +272,14 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
       )}
 
       {/* Bark Pool Table & Filter Bar */}
-      <section className="bg-[var(--spa-bg-surface)] border border-[var(--spa-border-subtle)] rounded-none p-4 flex flex-col gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--spa-border-subtle)] pb-2.5">
+      <section className="bg-[var(--spa-surface-bulkhead)] border border-[var(--spa-border-dim)] rounded-none p-4 flex flex-col gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--spa-border-dim)] pb-2.5">
           <div className="flex flex-wrap items-center gap-2.5">
             <h3 className="font-display text-sm font-bold uppercase tracking-wider text-cyan-300">
               Bark Pool: {selectedTrigger}
             </h3>
             <div className="w-56">
-              <CampaignSelect
+              <TacticalSelect accent="amber"
                 value={filterCommander}
                 options={speakerFilterOptions}
                 onValueChange={setFilterCommander}
@@ -302,7 +302,7 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
 
         {/* Inline Bark Editor */}
         {editingBark && (
-          <div className="p-4 rounded-none bg-[var(--spa-bg-elevated)] border-2 border-[var(--spa-cyan)]/55 flex flex-col gap-3">
+          <div className="p-4 rounded-none bg-[var(--spa-surface-smoked-hover)] border-2 border-[var(--spa-cyan)]/55 flex flex-col gap-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-display text-xs font-bold uppercase tracking-wider text-cyan-300">
                 {editingBark.id > 0 ? `Editing Bark #${editingBark.id}` : 'Create New Telemetry Bark'}
@@ -345,7 +345,7 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
                 <Label className="text-[10px] font-mono uppercase text-slate-400">
                   Commander (empty = Ally XO)
                 </Label>
-                <CampaignSelect
+                <TacticalSelect accent="amber"
                   value={editingBark.commanderId ? String(editingBark.commanderId) : ALLY_XO_SENTINEL}
                   options={barkCommanderOptions}
                   onValueChange={(val) =>
@@ -363,7 +363,7 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
                 <Label className="text-[10px] font-mono uppercase text-slate-400">
                   Faction Override
                 </Label>
-                <CampaignSelect
+                <TacticalSelect accent="amber"
                   value={editingBark.factionId ? String(editingBark.factionId) : NO_FACTION_SENTINEL}
                   options={barkFactionOptions}
                   onValueChange={(val) =>
@@ -406,7 +406,7 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
               value={editingBark.lineText}
               onChange={(e) => setEditingBark({ ...editingBark, lineText: e.target.value })}
               placeholder="Mid-battle radio line..."
-              className="min-h-0 rounded-none p-2.5 bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] focus-visible:border-[var(--spa-cyan)] text-xs text-[var(--spa-text-primary)]"
+              className="min-h-0 rounded-none p-2.5 bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] focus-visible:border-[var(--spa-cyan)] text-xs text-[var(--spa-text-primary)]"
             />
 
             <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 items-end">
@@ -487,7 +487,7 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
                 />
               </div>
 
-              <div className="flex items-center justify-between gap-2 h-8 px-3 rounded-none bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)]">
+              <div className="flex items-center justify-between gap-2 h-8 px-3 rounded-none bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)]">
                 <Label
                   htmlFor={oncePerMatchId}
                   className="text-xs font-mono text-slate-200 cursor-pointer"
@@ -514,7 +514,7 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
             return (
               <div
                 key={bk.id}
-                className="p-3 rounded-none bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                className="p-3 rounded-none bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
               >
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono">

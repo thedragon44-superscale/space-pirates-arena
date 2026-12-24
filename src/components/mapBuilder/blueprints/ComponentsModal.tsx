@@ -19,7 +19,7 @@ import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { FloatingWindow } from '../../common/FloatingWindow';
 import { ColorSwatchPicker } from '../../common/color/ColorSwatchPicker';
-import { MapBuilderSelect, MapBuilderSelectItem } from '../MapBuilderSelect';
+import { TacticalSelect, type TacticalSelectOption } from '@/components/ui/tactical';
 import { COMPONENT_KIND_META, PLACEMENT_COMPONENT_OPTIONS } from './componentMeta';
 
 const TIER_COLORS: Record<string, string> = {
@@ -29,7 +29,7 @@ const TIER_COLORS: Record<string, string> = {
   any: '#facc15',
 };
 
-const SLOT_TIER_OPTIONS: readonly MapBuilderSelectItem[] = [
+const SLOT_TIER_OPTIONS: readonly TacticalSelectOption[] = [
   { value: 'common', label: 'Common', dotColor: TIER_COLORS.common },
   { value: 'mid', label: 'Mid', dotColor: TIER_COLORS.mid },
   { value: 'rare', label: 'Rare', dotColor: TIER_COLORS.rare },
@@ -161,7 +161,7 @@ export const ComponentsModal: React.FC<ComponentsModalProps> = ({
     [resources]
   );
 
-  const pinnedResourceOptions = useMemo<MapBuilderSelectItem[]>(
+  const pinnedResourceOptions = useMemo<TacticalSelectOption[]>(
     () => [
       { value: ROLL_TIER_SENTINEL, label: 'Roll Tier' },
       ...resourceList.map((r) => {
@@ -186,7 +186,7 @@ export const ComponentsModal: React.FC<ComponentsModalProps> = ({
   const selected = selectedIndex !== null ? components[selectedIndex] ?? null : null;
   const nodeCount = useMemo(() => components.filter((c) => c.is_node).length, [components]);
 
-  const activeComponentOptions = useMemo<MapBuilderSelectItem[]>(() => {
+  const activeComponentOptions = useMemo<TacticalSelectOption[]>(() => {
     return components.map((c, idx) => {
       const meta = COMPONENT_KIND_META[c.kind] || COMPONENT_KIND_META.solid_rock;
       const nodeColor =
@@ -207,7 +207,7 @@ export const ComponentsModal: React.FC<ComponentsModalProps> = ({
     });
   }, [components, resources]);
 
-  const selectedKindOptions = useMemo<MapBuilderSelectItem[]>(() => {
+  const selectedKindOptions = useMemo<TacticalSelectOption[]>(() => {
     if (selected?.kind === 'resource_node') {
       const legacy = COMPONENT_KIND_META.resource_node;
       return [
@@ -238,7 +238,7 @@ export const ComponentsModal: React.FC<ComponentsModalProps> = ({
       : placementMeta.defaultColor;
 
   const inputClass =
-    'h-7 w-full rounded-none px-2 bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] focus-visible:border-[var(--spa-cyan)] text-[var(--spa-text-primary)] font-mono text-xs tabular-nums';
+    'h-7 w-full rounded-none px-2 bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] focus-visible:border-[var(--spa-cyan)] text-[var(--spa-text-primary)] font-mono text-xs tabular-nums';
 
   const canDelete = selected !== null && selectedIndex !== null && components.length > 1;
 
@@ -252,7 +252,7 @@ export const ComponentsModal: React.FC<ComponentsModalProps> = ({
         selected?.is_node ? (
           <Badge
             variant="outline"
-            className="h-4 rounded-none px-1.5 py-0 text-[9px] font-mono font-bold uppercase bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] shrink-0"
+            className="h-4 rounded-none px-1.5 py-0 text-[9px] font-mono font-bold uppercase bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] shrink-0"
             style={{ color: accentColor }}
           >
             Resource Node
@@ -260,7 +260,7 @@ export const ComponentsModal: React.FC<ComponentsModalProps> = ({
         ) : (
           <Badge
             variant="outline"
-            className="h-4 rounded-none px-1.5 py-0 text-[9px] font-mono font-bold uppercase bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] shrink-0"
+            className="h-4 rounded-none px-1.5 py-0 text-[9px] font-mono font-bold uppercase bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] shrink-0"
             style={{ color: placementMeta.defaultColor }}
           >
             {placementMeta.short}
@@ -284,7 +284,7 @@ export const ComponentsModal: React.FC<ComponentsModalProps> = ({
             size="sm"
             variant="outline"
             onClick={onDeleteComponent}
-            className="w-full rounded-none bg-[var(--spa-crimson)]/12 hover:bg-[var(--spa-crimson)]/25 border-[var(--spa-crimson)]/40 text-[var(--spa-crimson)] font-mono font-bold text-[11px] uppercase tracking-wider transition-colors duration-75 ease-linear cursor-pointer"
+            className="w-full rounded-none bg-[var(--spa-danger)]/12 hover:bg-[var(--spa-danger)]/25 border-[var(--spa-danger)]/40 text-[var(--spa-danger)] font-mono font-bold text-[11px] uppercase tracking-wider transition-colors duration-75 ease-linear cursor-pointer"
           >
             <Trash2 className="size-3.5" />
             <span>Delete Component #{selectedIndex + 1}</span>
@@ -304,7 +304,7 @@ export const ComponentsModal: React.FC<ComponentsModalProps> = ({
 
           <div className="flex items-center gap-1.5">
             <div className="flex-1 min-w-0">
-              <MapBuilderSelect
+              <TacticalSelect
                 value={placementKind}
                 options={PLACEMENT_COMPONENT_OPTIONS}
                 onValueChange={(val) => onChangePlacementKind(val as EnvComponentKind)}
@@ -328,7 +328,7 @@ export const ComponentsModal: React.FC<ComponentsModalProps> = ({
         </div>
 
         {/* Section 2: Active Components Dropdown (Synced with Canvas Highlight) */}
-        <div className="flex flex-col gap-1.5 pt-3 border-t border-[var(--spa-border-subtle)]">
+        <div className="flex flex-col gap-1.5 pt-3 border-t border-[var(--spa-border-dim)]">
           <div className="flex items-center justify-between gap-2">
             <Label className="text-[10px] font-mono uppercase tracking-[0.12em] text-[var(--spa-text-secondary)] font-bold">
               Active Components ({components.length})
@@ -344,7 +344,7 @@ export const ComponentsModal: React.FC<ComponentsModalProps> = ({
             )}
           </div>
 
-          <MapBuilderSelect
+          <TacticalSelect
             value={selectedIndex !== null ? String(selectedIndex) : ''}
             options={activeComponentOptions}
             onValueChange={(val) => {
@@ -362,9 +362,9 @@ export const ComponentsModal: React.FC<ComponentsModalProps> = ({
         </div>
 
         {/* Section 3: Selected Component Inspector */}
-        <div className="pt-3 border-t border-[var(--spa-border-subtle)] flex flex-col gap-3">
+        <div className="pt-3 border-t border-[var(--spa-border-dim)] flex flex-col gap-3">
           {!selected || selectedIndex === null ? (
-            <div className="p-3 rounded-none bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] text-[11px] font-sans text-[var(--spa-text-secondary)] leading-relaxed">
+            <div className="p-3 rounded-none bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)] text-[11px] font-sans text-[var(--spa-text-secondary)] leading-relaxed">
               Select a component from{' '}
               <span className="text-[var(--spa-text-primary)] font-semibold">Active Components</span> above or click
               one on the canvas to edit its type, position, size, or toggle{' '}
@@ -386,7 +386,7 @@ export const ComponentsModal: React.FC<ComponentsModalProps> = ({
                 <Label className="text-[10px] font-mono text-[var(--spa-text-muted)] uppercase">
                   Component Type
                 </Label>
-                <MapBuilderSelect
+                <TacticalSelect
                   value={selected.kind}
                   options={selectedKindOptions}
                   onValueChange={(val) => onPatchComponent({ kind: val as EnvComponentKind })}
@@ -398,7 +398,7 @@ export const ComponentsModal: React.FC<ComponentsModalProps> = ({
 
               {/* Selected Component Color */}
               {selectedMeta && (
-                <div className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-none bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)]">
+                <div className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-none bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)]">
                   <div className="flex flex-col gap-0.5 min-w-0">
                     <Label className="text-[10px] font-mono text-[var(--spa-text-secondary)] uppercase font-bold">
                       Component Color
@@ -471,7 +471,7 @@ export const ComponentsModal: React.FC<ComponentsModalProps> = ({
                   'flex items-center justify-between px-2.5 py-2 rounded-none border transition-colors duration-75 ease-linear',
                   selected.is_node
                     ? 'bg-[var(--spa-amber)]/12 border-[var(--spa-amber)]/45'
-                    : 'bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)]'
+                    : 'bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)]'
                 )}
               >
                 <div className="flex items-center gap-2">
@@ -500,7 +500,7 @@ export const ComponentsModal: React.FC<ComponentsModalProps> = ({
                     'h-4 rounded-none px-1.5 py-0 text-[9px] font-mono font-bold uppercase',
                     selected.is_node
                       ? 'bg-[var(--spa-amber)]/15 border-[var(--spa-amber)]/45 text-[var(--spa-amber)]'
-                      : 'bg-[var(--spa-bg-surface)] border-[var(--spa-border-subtle)] text-[var(--spa-text-muted)]'
+                      : 'bg-[var(--spa-surface-bulkhead)] border-[var(--spa-border-dim)] text-[var(--spa-text-muted)]'
                   )}
                 >
                   {selected.is_node ? 'Resource Node' : 'Standard'}
@@ -513,7 +513,7 @@ export const ComponentsModal: React.FC<ComponentsModalProps> = ({
                   <div className="grid grid-cols-2 gap-2">
                     <div className="flex flex-col gap-1">
                       <Label className="text-[10px] font-mono text-[var(--spa-text-muted)]">Slot Tier</Label>
-                      <MapBuilderSelect
+                      <TacticalSelect
                         value={selected.slot_tier || 'any'}
                         options={SLOT_TIER_OPTIONS}
                         onValueChange={(val) => onPatchComponent({ slot_tier: val as ClusterSlotTier })}
@@ -525,7 +525,7 @@ export const ComponentsModal: React.FC<ComponentsModalProps> = ({
 
                     <div className="flex flex-col gap-1">
                       <Label className="text-[10px] font-mono text-[var(--spa-text-muted)]">Pinned Resource</Label>
-                      <MapBuilderSelect
+                      <TacticalSelect
                         value={selected.pinned_resource || ROLL_TIER_SENTINEL}
                         options={pinnedResourceOptions}
                         onValueChange={(val) =>
@@ -551,7 +551,7 @@ export const ComponentsModal: React.FC<ComponentsModalProps> = ({
                       pinnedRes.allowedObjectTypes.includes(objectType);
                     return (
                       <div className="flex flex-col gap-1.5">
-                        <div className="flex items-center gap-2 px-2 py-1.5 bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] text-[10px] font-mono">
+                        <div className="flex items-center gap-2 px-2 py-1.5 bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)] text-[10px] font-mono">
                           {iconUrl ? (
                             <img
                               src={iconUrl}

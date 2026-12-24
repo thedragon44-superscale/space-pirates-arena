@@ -13,12 +13,13 @@ type RegisterRequest struct {
 }
 
 type AuthResponse struct {
-	Success  bool   `json:"success"`
-	Message  string `json:"message,omitempty"`
-	PlayerID int    `json:"playerId,omitempty"`
-	Username string `json:"username,omitempty"`
-	Role     string `json:"role,omitempty"`
-	Token    string `json:"token,omitempty"`
+	Success      bool   `json:"success"`
+	Message      string `json:"message,omitempty"`
+	PlayerID     int    `json:"playerId,omitempty"`
+	Username     string `json:"username,omitempty"`
+	Role         string `json:"role,omitempty"`
+	Token        string `json:"token,omitempty"`
+	BalanceCents int64  `json:"balanceCents,omitempty"`
 }
 
 type PlayerProfile struct {
@@ -26,6 +27,7 @@ type PlayerProfile struct {
 	Username          string     `json:"username"`
 	Role              string     `json:"role"`
 	IsActive          bool       `json:"isActive"`
+	BalanceCents      int64      `json:"balanceCents"`
 	RankID            *int       `json:"rankId,omitempty"`
 	RankTitle         string     `json:"rankTitle,omitempty"`
 	RankAbbreviation  string     `json:"rankAbbreviation,omitempty"`

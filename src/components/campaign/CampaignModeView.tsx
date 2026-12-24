@@ -62,6 +62,8 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { Switch } from '@/components/ui/switch';
 import {
   ChamferButton,
+  CockpitCanopyOverlay,
+  SecondaryWorkbenchBar,
   TacticalFrame,
   TelemetryWell,
   UnitSpriteShowcase,
@@ -1168,6 +1170,7 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
     <TooltipProvider delay={150}>
       <div className="relative h-full w-full bg-transparent text-[var(--spa-text-primary)] flex flex-col overflow-hidden select-none">
         <MenuSpaceBackdrop accentTint="cyan" />
+        <CockpitCanopyOverlay accent="amber" />
 
         {/* Translucent Combat Flash plasma wash over starfield */}
         <div
@@ -1182,42 +1185,48 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
           }}
         />
 
-        {/* Compact Bulkhead Campaign Progress Sub-Bar */}
-        <div className="relative z-10 h-11 shrink-0 px-4 sm:px-6 spa-surface-bulkhead border-x-0 border-t-0 border-b border-[var(--spa-border-dim)] flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2 min-w-0">
-            <Crown className="size-3.5 text-[var(--spa-cyan)] shrink-0" />
-            <span className="font-display text-sm font-bold uppercase tracking-[0.1em] text-[var(--spa-text-primary)] truncate">
-              {activeCampaign?.title || 'Open Beta Campaign'}
-            </span>
-            <span className="hidden md:inline text-[var(--spa-text-muted)] font-mono text-xs">
-              ·
-            </span>
-            <span className="hidden md:inline text-[11px] font-mono text-[var(--spa-text-secondary)] truncate">
-              {activeCampaign?.description ||
-                '5-Mission Tactical Progression · Dual-Mode Narrative Engine'}
-            </span>
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            <TelemetryWell
-              tone="emerald"
-              compact
-              contentClassName="h-6 px-2.5 py-0 flex items-center gap-1 text-[11px] text-[var(--spa-emerald)]"
-            >
-              <span className="text-[var(--spa-text-muted)] text-[9px] uppercase">Cleared</span>
-              <strong>{completedMissionIds.size}</strong>
-              <span className="text-[var(--spa-text-muted)]">/ {orderedMissions.length}</span>
-            </TelemetryWell>
-            <TelemetryWell
-              tone="amber"
-              compact
-              contentClassName="h-6 px-2.5 py-0 flex items-center gap-1 text-[11px] text-[var(--spa-amber-hot)]"
-            >
-              <span className="text-[var(--spa-text-muted)] text-[9px] uppercase">Unlocks</span>
-              <strong>{unlockedCount}</strong>
-            </TelemetryWell>
-          </div>
-        </div>
+        {/* Standardized h-10 Campaign Progress Sub-Bar */}
+        <SecondaryWorkbenchBar
+          accent="amber"
+          left={
+            <>
+              <Crown className="size-3.5 text-[var(--spa-amber-hot)] shrink-0" />
+              <span className="font-display text-xs sm:text-sm font-bold uppercase tracking-[0.1em] text-[var(--spa-text-primary)] truncate">
+                {activeCampaign?.title || 'Open Beta Campaign'}
+              </span>
+              <span className="hidden md:inline text-[var(--spa-text-muted)] font-mono text-xs">
+                ·
+              </span>
+              <span className="hidden md:inline text-[11px] font-mono text-[var(--spa-text-secondary)] truncate">
+                {activeCampaign?.description ||
+                  '5-Mission Tactical Progression · Dual-Mode Narrative Engine'}
+              </span>
+            </>
+          }
+          right={
+            <>
+              <TelemetryWell
+                tone="emerald"
+                compact
+                contentClassName="h-6 px-2.5 py-0 flex items-center gap-1 text-[11px] text-[var(--spa-emerald)]"
+              >
+                <span className="text-[var(--spa-text-muted)] text-[9px] uppercase">Cleared</span>
+                <strong className="spa-tabular">{completedMissionIds.size}</strong>
+                <span className="text-[var(--spa-text-muted)] spa-tabular">
+                  / {orderedMissions.length}
+                </span>
+              </TelemetryWell>
+              <TelemetryWell
+                tone="amber"
+                compact
+                contentClassName="h-6 px-2.5 py-0 flex items-center gap-1 text-[11px] text-[var(--spa-amber-hot)]"
+              >
+                <span className="text-[var(--spa-text-muted)] text-[9px] uppercase">Unlocks</span>
+                <strong className="spa-tabular">{unlockedCount}</strong>
+              </TelemetryWell>
+            </>
+          }
+        />
 
         <ScrollArea className="relative z-10 flex-1 min-h-0">
           <main className="p-6">

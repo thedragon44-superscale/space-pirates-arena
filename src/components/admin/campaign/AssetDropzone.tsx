@@ -200,7 +200,7 @@ export const AssetDropzone: React.FC<AssetDropzoneProps> = ({
             : 'border-2 px-4 py-3 flex flex-col items-center justify-center text-center gap-1',
           dragging
             ? 'bg-[var(--spa-emerald)]/15 border-[var(--spa-emerald)] shadow-[0_0_20px_rgba(16,185,129,0.2)]'
-            : 'bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] hover:border-[var(--spa-cyan)]/60 hover:bg-[var(--spa-bg-elevated)]'
+            : 'bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] hover:border-[var(--spa-cyan)]/60 hover:bg-[var(--spa-surface-smoked-hover)]'
         )}
       >
         <input
@@ -247,7 +247,7 @@ export const AssetDropzone: React.FC<AssetDropzoneProps> = ({
                   'inline-flex items-center gap-1 h-5 px-1.5 rounded-none border text-[9px] font-mono uppercase transition-colors duration-75 ease-linear cursor-pointer',
                   showMeta
                     ? 'bg-[var(--spa-cyan)]/18 border-[var(--spa-cyan)]/55 text-[var(--spa-cyan)]'
-                    : 'bg-[var(--spa-bg-surface)] hover:bg-[var(--spa-bg-elevated)] border-[var(--spa-border-subtle)] text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)]'
+                    : 'bg-[var(--spa-surface-bulkhead)] hover:bg-[var(--spa-surface-smoked-hover)] border-[var(--spa-border-dim)] text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)]'
                 )}
               >
                 <Tag className="size-2.5" />
@@ -279,7 +279,7 @@ export const AssetDropzone: React.FC<AssetDropzoneProps> = ({
             onChange={(e) => setLabelOverride(e.target.value)}
             placeholder="Optional label (auto-fills from filename)"
             aria-label="Optional upload label"
-            className="h-6 rounded-none px-2 flex-1 min-w-[160px] bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] focus-visible:border-[var(--spa-cyan)] text-[10px] text-[var(--spa-text-primary)]"
+            className="h-6 rounded-none px-2 flex-1 min-w-[160px] bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] focus-visible:border-[var(--spa-cyan)] text-[10px] text-[var(--spa-text-primary)]"
           />
           <Input
             type="text"
@@ -287,7 +287,7 @@ export const AssetDropzone: React.FC<AssetDropzoneProps> = ({
             onChange={(e) => setTagsInput(e.target.value)}
             placeholder="Optional tags (comma-separated)"
             aria-label="Optional upload tags"
-            className="h-6 rounded-none px-2 flex-1 min-w-[160px] bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] focus-visible:border-[var(--spa-cyan)] text-[10px] font-mono text-[var(--spa-text-primary)]"
+            className="h-6 rounded-none px-2 flex-1 min-w-[160px] bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] focus-visible:border-[var(--spa-cyan)] text-[10px] font-mono text-[var(--spa-text-primary)]"
           />
           {isImageCategory && (
             <button
@@ -298,7 +298,7 @@ export const AssetDropzone: React.FC<AssetDropzoneProps> = ({
                 'h-6 px-2 rounded-none border text-[9px] font-mono uppercase shrink-0 transition-colors duration-75 ease-linear cursor-pointer',
                 autoOptimize
                   ? 'bg-[var(--spa-emerald)]/18 border-[var(--spa-emerald)]/55 text-[var(--spa-emerald)]'
-                  : 'bg-[var(--spa-bg-surface)] border-[var(--spa-border-subtle)] text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)]'
+                  : 'bg-[var(--spa-surface-bulkhead)] border-[var(--spa-border-dim)] text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)]'
               )}
             >
               {autoOptimize ? 'Auto-WebP: ON' : 'Original PNG'}
@@ -314,7 +314,7 @@ export const AssetDropzone: React.FC<AssetDropzoneProps> = ({
             {queue.map((item) => (
               <div
                 key={item.id}
-                className="px-2 py-1 rounded-none bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] flex flex-col gap-1"
+                className="px-2 py-1 rounded-none bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)] flex flex-col gap-1"
               >
                 <div className="flex items-center justify-between gap-2 text-[10px] font-mono">
                   <div className="flex items-center gap-2 min-w-0">
@@ -332,7 +332,7 @@ export const AssetDropzone: React.FC<AssetDropzoneProps> = ({
                     </span>
                   ) : item.status === 'error' ? (
                     <span
-                      className="inline-flex items-center gap-1 text-[var(--spa-crimson)] truncate max-w-[220px]"
+                      className="inline-flex items-center gap-1 text-[var(--spa-danger)] truncate max-w-[220px]"
                       title={item.error}
                     >
                       <X className="size-3 shrink-0" />
@@ -343,7 +343,7 @@ export const AssetDropzone: React.FC<AssetDropzoneProps> = ({
                   )}
                 </div>
                 {item.status === 'uploading' && (
-                  <div className="h-1 w-full rounded-none bg-[var(--spa-bg-surface)] overflow-hidden">
+                  <div className="h-1 w-full rounded-none bg-[var(--spa-surface-bulkhead)] overflow-hidden">
                     <div
                       className="h-full bg-[var(--spa-emerald)] transition-all duration-75 ease-linear"
                       style={{ width: `${item.progress}%` }}

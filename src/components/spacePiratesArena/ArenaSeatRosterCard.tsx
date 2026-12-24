@@ -630,7 +630,11 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
                           setPickerSeatIndex(idx);
                         }
                       }}
-                      className={`group/seat relative w-full aspect-[4/5] overflow-hidden spa-chamfer-sm spa-surface-well border border-[var(--spa-border-bright)] spa-snap ${
+                      className={`group/seat relative w-full aspect-[4/5] overflow-hidden spa-chamfer-sm spa-surface-well border spa-snap ${
+                        seat.isReady
+                          ? 'border-[var(--spa-emerald)] shadow-[inset_0_0_16px_rgba(16,232,152,0.24)]'
+                          : 'border-[var(--spa-border-bright)]'
+                      } ${
                         editable
                           ? 'cursor-pointer hover:border-[var(--spa-cyan)] hover:brightness-110'
                           : ''

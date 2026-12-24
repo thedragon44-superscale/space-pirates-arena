@@ -144,15 +144,15 @@ export const PortraitUploadFrame: React.FC<PortraitUploadFrameProps> = ({
         }
       }}
       className={cn(
-        'group relative overflow-hidden rounded-none border bg-[var(--spa-bg-void)] flex items-center justify-center select-none transition-all duration-75 ease-linear',
+        'group relative overflow-hidden rounded-none border bg-[var(--spa-bg-obsidian)] flex items-center justify-center select-none transition-all duration-75 ease-linear',
         disabled ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer',
         dragging
           ? 'border-[var(--spa-emerald)] bg-[var(--spa-emerald)]/15 shadow-[0_0_20px_rgba(16,185,129,0.28)]'
           : imgErrorUrl
-          ? 'border-[var(--spa-crimson)]/70 bg-rose-950/35'
+          ? 'border-[var(--spa-danger)]/70 bg-rose-950/35'
           : hasImage
           ? borderClassName || 'border-[var(--spa-emerald)]/60 hover:border-[var(--spa-cyan)]'
-          : 'border-dashed border-[var(--spa-border-strong)] hover:border-[var(--spa-cyan)]/75 hover:bg-[var(--spa-bg-elevated)]',
+          : 'border-dashed border-[var(--spa-border-bright)] hover:border-[var(--spa-cyan)]/75 hover:bg-[var(--spa-surface-smoked-hover)]',
         className
       )}
     >

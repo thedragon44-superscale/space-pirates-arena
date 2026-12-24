@@ -4,7 +4,7 @@
 // compile-time __ENABLE_ADMIN_TOOLS__ so player builds tree-shake and exclude them completely.
 // Arena, Campaign, Developer Tools, and Universal Map Builder are available in all builds.
 import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react';
-import { AlertTriangle } from 'lucide-react';
+import { AlertTriangle, Maximize2, Minimize2, X } from 'lucide-react';
 import {
   ChamferButton,
   TacticalFrame,
@@ -18,6 +18,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import type { DeckOpsSuiteId } from './components/common/DeckOpsSwitcher';
 import { DiagnosticsTelemetryModal } from './components/common/DiagnosticsTelemetryModal';
 import { GlobalNavHeader, type GlobalNavMode } from './components/common/GlobalNavHeader';
 import { VariableInfoModal } from './components/common/VariableInfoModal';
@@ -27,9 +28,14 @@ import { DeveloperSettingsDashboard } from './components/system/DeveloperSetting
 import { SpacePiratesArenaView } from './components/spacePiratesArena/SpacePiratesArenaView';
 import { BarracksView } from './components/barracks/BarracksView';
 import { CampaignModeView } from './components/campaign/CampaignModeView';
+import { E2EECommsView } from './components/comms/E2EECommsView';
+import { StorefrontView } from './components/store/StorefrontView';
 import type { MapBuilderTab } from './components/mapBuilder/UniversalMapBuilder';
 import { useShellStore } from './config/shellStore';
 import { useSettingsStore } from './config/settingsStore';
+import { useStoreCartStore } from './config/storeCartStore';
+import { useCommsBadgeStore } from './services/commsService';
+import { clearE2EEMemoryCache } from './services/e2eeClient';
 import {
   clearAuthToken,
   fetchCurrentPlayer,
@@ -56,6 +62,8 @@ export type AppView =
   | 'main-menu'
   | 'barracks'
   | 'campaign-mode'
+  | 'store'
+  | 'comms'
   | 'space-pirates-arena'
   | 'spa-admin'
   | 'campaign-builder'
@@ -63,7 +71,15 @@ export type AppView =
   | 'developer-settings'
   | 'universal-map-builder';
 
-type ArenaOverlay = null | 'barracks' | 'universal-map-builder' | 'spa-admin' | 'developer-settings';
+type ArenaOverlay =
+  | null
+  | 'barracks'
+  | 'store'
+  | 'universal-map-builder'
+  | 'spa-admin'
+  | 'campaign-builder'
+  | 'accounts-admin'
+  | 'developer-settings';
 
 // Compile-time guarded lazy studio tools — eliminated from player release builds
 const LazySPAAdminDashboard = __ENABLE_ADMIN_TOOLS__
@@ -113,7 +129,10 @@ export default function App() {
   const [restoringSession, setRestoringSession] = useState<boolean>(() => Boolean(getAuthToken()));
   const [view, setView] = useState<AppView>('login');
   const [mapBuilderInitialTab, setMapBuilderInitialTab] = useState<MapBuilderTab>('composer');
+  const [arenaOpenBrowserOnMount, setArenaOpenBrowserOnMount] = useState<boolean>(false);
   const [arenaOverlay, setArenaOverlay] = useState<ArenaOverlay>(null);
+  const [commsDrawerOpen, setCommsDrawerOpen] = useState<boolean>(false);
+  const [commsDrawerExpanded, setCommsDrawerExpanded] = useState<boolean>(false);
   const [arenaRefreshNonce, setArenaRefreshNonce] = useState<number>(0);
   const [testMissionId, setTestMissionId] = useState<number | null>(null);
   const [pendingNavConfirm, setPendingNavConfirm] = useState<PendingNavConfirm | null>(null);
@@ -146,6 +165,8 @@ export default function App() {
           token: savedToken,
         };
         setPlayer(verified);
+        void useStoreCartStore.getState().hydrateForPlayer(profile.balanceCents);
+        void useCommsBadgeStore.getState().refreshUnreadCount();
         setView('main-menu');
       })
       .catch(() => {
@@ -174,11 +195,16 @@ export default function App() {
       if (nextUrl === lastApiBaseUrlRef.current) return;
       lastApiBaseUrlRef.current = nextUrl;
       clearAuthToken();
+      clearE2EEMemoryCache();
+      useCommsBadgeStore.getState().reset();
+      useStoreCartStore.getState().resetOnLogout();
       invalidateMapsCache();
       invalidateSPAConfigCache();
       invalidateSPALoreAICache();
       setPlayer(null);
       setArenaOverlay(null);
+      setCommsDrawerOpen(false);
+      setCommsDrawerExpanded(false);
       setTestMissionId(null);
       setView('login');
     });
@@ -215,31 +241,45 @@ export default function App() {
     };
   }, [inMenuBgmView, menuBgmTrack, menuBgmSyncNonce]);
 
-  // If the PvP host starts the match while the player is inside a lobby overlay,
-  // hideNavCount transitions 0 -> >0; dismiss the overlay so the live match isn't trapped hidden.
+  // If the PvP host starts the match while the player is inside a lobby overlay or Comms drawer,
+  // hideNavCount transitions 0 -> >0; dismiss overlays so the live match isn't trapped hidden.
   const prevHideNavCountRef = useRef<number>(hideNavCount);
   useEffect(() => {
     const prev = prevHideNavCountRef.current;
     prevHideNavCountRef.current = hideNavCount;
-    if (view === 'space-pirates-arena' && prev === 0 && hideNavCount > 0 && arenaOverlay !== null) {
-      setArenaOverlay(null);
+    if (prev === 0 && hideNavCount > 0) {
+      if (commsDrawerOpen) {
+        setCommsDrawerOpen(false);
+      }
+      if (view === 'space-pirates-arena' && arenaOverlay !== null) {
+        setArenaOverlay(null);
+      }
     }
-  }, [view, hideNavCount, arenaOverlay]);
+  }, [view, hideNavCount, arenaOverlay, commsDrawerOpen]);
 
   const handleLoginSuccess = (user: PlayerSession) => {
     setAuthToken(user.token || null);
     invalidateMapsCache();
     setPlayer(user);
+    void useStoreCartStore.getState().hydrateForPlayer();
+    void useCommsBadgeStore.getState().refreshUnreadCount();
     setArenaOverlay(null);
+    setCommsDrawerOpen(false);
+    setCommsDrawerExpanded(false);
     setTestMissionId(null);
     setView('main-menu');
   };
 
   const handleLogout = () => {
     clearAuthToken();
+    clearE2EEMemoryCache();
+    useCommsBadgeStore.getState().reset();
+    useStoreCartStore.getState().resetOnLogout();
     invalidateMapsCache();
     setPlayer(null);
     setArenaOverlay(null);
+    setCommsDrawerOpen(false);
+    setCommsDrawerExpanded(false);
     setTestMissionId(null);
     setView('login');
   };
@@ -282,31 +322,49 @@ export default function App() {
   const playerCanAccessDev = isDevTesterOrAdminRole(player.role);
 
   const activeNavMode: GlobalNavMode =
-    view === 'space-pirates-arena' && arenaOverlay === null
-      ? 'arena'
-      : view === 'barracks' || (view === 'space-pirates-arena' && arenaOverlay === 'barracks')
-      ? 'barracks'
-      : view === 'campaign-mode'
-      ? 'campaign'
+    view === 'barracks' || (view === 'space-pirates-arena' && arenaOverlay === 'barracks')
+      ? 'fleet'
+      : view === 'store' || (view === 'space-pirates-arena' && arenaOverlay === 'store')
+      ? 'armory'
+      : view === 'main-menu' ||
+        view === 'campaign-mode' ||
+        view === 'universal-map-builder' ||
+        (view === 'space-pirates-arena' &&
+          (arenaOverlay === null || arenaOverlay === 'universal-map-builder'))
+      ? 'play'
       : null;
 
-  const isSettingsActive =
-    view === 'developer-settings' ||
-    (view === 'space-pirates-arena' && arenaOverlay === 'developer-settings');
+  const activeDeckOpsSuite: DeckOpsSuiteId | null = (() => {
+    const current = view === 'space-pirates-arena' ? arenaOverlay : view;
+    if (
+      current === 'spa-admin' ||
+      current === 'campaign-builder' ||
+      current === 'accounts-admin' ||
+      current === 'developer-settings'
+    ) {
+      return current;
+    }
+    return null;
+  })();
 
   const fallbackSubmodeTag: string | null = (() => {
     if (view === 'main-menu') return null;
     if (view === 'space-pirates-arena') {
-      if (arenaOverlay === 'barracks') return 'Barracks';
+      if (arenaOverlay === 'barracks') return 'Fleet · Barracks';
+      if (arenaOverlay === 'store') return 'Armory';
       if (arenaOverlay === 'developer-settings') return 'Developer Tuning';
-      if (arenaOverlay === 'spa-admin') return 'Admin';
+      if (arenaOverlay === 'spa-admin') return 'SPA Admin';
+      if (arenaOverlay === 'campaign-builder') return 'Campaign Studio';
+      if (arenaOverlay === 'accounts-admin') return 'Accounts Admin';
       if (arenaOverlay === 'universal-map-builder') return 'Map Builder';
-      return 'Lobby';
+      return 'Arena Lobby';
     }
     if (view === 'barracks') return 'Barracks';
+    if (view === 'store') return 'Armory';
+    if (view === 'comms') return 'Encrypted Comms';
     if (view === 'campaign-mode') return 'Campaign';
     if (view === 'developer-settings') return 'Developer Tuning';
-    if (view === 'spa-admin') return 'Admin';
+    if (view === 'spa-admin') return 'SPA Admin';
     if (view === 'campaign-builder') return 'Campaign Studio';
     if (view === 'accounts-admin') return 'Accounts Admin';
     if (view === 'universal-map-builder') return 'Map Builder';
@@ -317,6 +375,7 @@ export default function App() {
   const showGlobalNav = hideNavCount === 0;
 
   const handleGlobalHome = () => {
+    setCommsDrawerOpen(false);
     if (view === 'main-menu') return;
     runGuardedNavigation(() => {
       setArenaOverlay(null);
@@ -325,7 +384,8 @@ export default function App() {
     });
   };
 
-  const handleGlobalArena = () => {
+  const handleGlobalPlay = () => {
+    setCommsDrawerOpen(false);
     if (view === 'space-pirates-arena') {
       if (arenaOverlay !== null) {
         const shouldRefresh =
@@ -336,14 +396,16 @@ export default function App() {
       }
       return;
     }
+    if (view === 'main-menu') return;
     runGuardedNavigation(() => {
       setArenaOverlay(null);
       setTestMissionId(null);
-      setView('space-pirates-arena');
+      setView('main-menu');
     });
   };
 
-  const handleGlobalBarracks = () => {
+  const handleGlobalFleet = () => {
+    setCommsDrawerOpen(false);
     if (view === 'space-pirates-arena') {
       if (arenaOverlay === 'barracks') return;
       runGuardedNavigation(() => setArenaOverlay('barracks'), ['arena-docking']);
@@ -357,35 +419,75 @@ export default function App() {
     });
   };
 
-  const handleGlobalCampaign = () => {
-    if (view === 'campaign-mode') return;
+  const handleGlobalArmory = () => {
+    setCommsDrawerOpen(false);
+    if (view === 'space-pirates-arena') {
+      if (arenaOverlay === 'store') return;
+      runGuardedNavigation(() => setArenaOverlay('store'), ['arena-docking']);
+      return;
+    }
+    if (view === 'store') return;
     runGuardedNavigation(() => {
       setArenaOverlay(null);
       setTestMissionId(null);
-      setView('campaign-mode');
+      setView('store');
     });
   };
 
-  const handleGlobalSettings = () => {
-    if (!playerCanAccessDev) return;
-    if (view === 'space-pirates-arena') {
-      if (arenaOverlay === 'developer-settings') {
-        closeArenaOverlay(false);
-        return;
+  const handleOpenWallet = () => {
+    setCommsDrawerOpen(false);
+    const openWalletInArmory = () => {
+      if (view === 'space-pirates-arena') {
+        if (arenaOverlay !== 'store') setArenaOverlay('store');
+      } else if (view !== 'store') {
+        setArenaOverlay(null);
+        setTestMissionId(null);
+        setView('store');
       }
-      runGuardedNavigation(() => setArenaOverlay('developer-settings'), ['arena-docking']);
+      useStoreCartStore.getState().setWalletModalOpen(true);
+    };
+    if (view === 'store' || (view === 'space-pirates-arena' && arenaOverlay === 'store')) {
+      openWalletInArmory();
       return;
     }
-    if (view === 'developer-settings') return;
+    runGuardedNavigation(
+      openWalletInArmory,
+      view === 'space-pirates-arena' ? ['arena-docking'] : undefined
+    );
+  };
+
+  const handleToggleComms = () => {
+    setCommsDrawerOpen((prev) => !prev);
+  };
+
+  const handleSelectDeckOpsSuite = (suite: DeckOpsSuiteId) => {
+    if (!__ENABLE_ADMIN_TOOLS__ || !playerCanAccessDev) return;
+    if ((suite === 'spa-admin' || suite === 'campaign-builder') && !playerIsAdmin) return;
+    if (suite === 'accounts-admin' && !playerIsSuperAdmin) return;
+    setCommsDrawerOpen(false);
+
+    if (view === 'space-pirates-arena') {
+      if (arenaOverlay === suite) return;
+      runGuardedNavigation(() => setArenaOverlay(suite), ['arena-docking']);
+      return;
+    }
+    if (view === suite) return;
     runGuardedNavigation(() => {
       setArenaOverlay(null);
       setTestMissionId(null);
-      setView('developer-settings');
+      setView(suite);
     });
   };
 
   const handleGlobalLogout = () => {
     runGuardedNavigation(() => handleLogout());
+  };
+
+  const openArenaLobby = (openBrowser = false) => {
+    setArenaOpenBrowserOnMount(openBrowser);
+    setArenaOverlay(null);
+    setTestMissionId(null);
+    setView('space-pirates-arena');
   };
 
   const renderActiveView = (): React.ReactNode => {
@@ -395,10 +497,15 @@ export default function App() {
           player={player}
           onNavigate={(next) => {
             if (next === 'developer-settings' && !playerCanAccessDev) return;
+            if (next === 'space-pirates-arena') {
+              openArenaLobby(false);
+              return;
+            }
             setArenaOverlay(null);
             setTestMissionId(null);
             setView(next);
           }}
+          onOpenArenaBrowser={() => openArenaLobby(true)}
           onOpenMapBuilder={openMapBuilder}
           onLogout={handleLogout}
         />
@@ -408,6 +515,27 @@ export default function App() {
     if (view === 'barracks') {
       return (
         <BarracksView
+          player={player}
+          exitLabel="Main Menu"
+          onExit={() => setView('main-menu')}
+        />
+      );
+    }
+
+    if (view === 'store') {
+      return (
+        <StorefrontView
+          player={player}
+          exitLabel="Main Menu"
+          onExit={() => setView('main-menu')}
+          onOpenBarracks={() => setView('barracks')}
+        />
+      );
+    }
+
+    if (view === 'comms') {
+      return (
+        <E2EECommsView
           player={player}
           exitLabel="Main Menu"
           onExit={() => setView('main-menu')}
@@ -432,8 +560,10 @@ export default function App() {
     if (playerCanAccessDev && view === 'developer-settings') {
       return (
         <DeveloperSettingsDashboard
+          player={player}
           isAdmin={playerCanAccessDev}
           onNavigateHome={() => setView('main-menu')}
+          onSelectSuite={handleSelectDeckOpsSuite}
         />
       );
     }
@@ -441,7 +571,11 @@ export default function App() {
     if (__ENABLE_ADMIN_TOOLS__ && playerIsAdmin && view === 'spa-admin' && LazySPAAdminDashboard) {
       return (
         <Suspense fallback={StudioFallback}>
-          <LazySPAAdminDashboard player={player} onBackToMenu={() => setView('main-menu')} />
+          <LazySPAAdminDashboard
+            player={player}
+            onBackToMenu={() => setView('main-menu')}
+            onSelectSuite={handleSelectDeckOpsSuite}
+          />
         </Suspense>
       );
     }
@@ -452,6 +586,7 @@ export default function App() {
           <LazyCampaignBuilderStudio
             player={player}
             onExit={() => setView('main-menu')}
+            onSelectSuite={handleSelectDeckOpsSuite}
             onLaunchTestMission={(missionId) => {
               setTestMissionId(missionId);
               setView('campaign-mode');
@@ -469,7 +604,11 @@ export default function App() {
     ) {
       return (
         <Suspense fallback={StudioFallback}>
-          <LazyAccountsAdminDashboard player={player} onBackToMenu={() => setView('main-menu')} />
+          <LazyAccountsAdminDashboard
+            player={player}
+            onBackToMenu={() => setView('main-menu')}
+            onSelectSuite={handleSelectDeckOpsSuite}
+          />
         </Suspense>
       );
     }
@@ -483,8 +622,11 @@ export default function App() {
               player={player}
               refreshNonce={arenaRefreshNonce}
               externalOverlayOpen={Boolean(arenaOverlay)}
+              initialOpenRoomBrowser={arenaOpenBrowserOnMount}
+              onConsumedInitialRoomBrowser={() => setArenaOpenBrowserOnMount(false)}
               onExitToMenu={() => {
                 setArenaOverlay(null);
+                setArenaOpenBrowserOnMount(false);
                 setView('main-menu');
               }}
               onOpenBarracks={() => setArenaOverlay('barracks')}
@@ -512,6 +654,15 @@ export default function App() {
             />
           )}
 
+          {arenaOverlay === 'store' && (
+            <StorefrontView
+              player={player}
+              exitLabel="Return to Lobby"
+              onExit={() => closeArenaOverlay(true)}
+              onOpenBarracks={() => setArenaOverlay('barracks')}
+            />
+          )}
+
           {arenaOverlay === 'universal-map-builder' && (
             <Suspense fallback={StudioFallback}>
               <LazyUniversalMapBuilder
@@ -529,14 +680,48 @@ export default function App() {
                 player={player}
                 backLabel="Arena Lobby"
                 onBackToMenu={() => closeArenaOverlay(true)}
+                onSelectSuite={handleSelectDeckOpsSuite}
               />
             </Suspense>
           )}
 
+          {__ENABLE_ADMIN_TOOLS__ &&
+            playerIsAdmin &&
+            arenaOverlay === 'campaign-builder' &&
+            LazyCampaignBuilderStudio && (
+              <Suspense fallback={StudioFallback}>
+                <LazyCampaignBuilderStudio
+                  player={player}
+                  onExit={() => closeArenaOverlay(false)}
+                  onSelectSuite={handleSelectDeckOpsSuite}
+                  onLaunchTestMission={(missionId) => {
+                    setArenaOverlay(null);
+                    setTestMissionId(missionId);
+                    setView('campaign-mode');
+                  }}
+                />
+              </Suspense>
+            )}
+
+          {__ENABLE_ADMIN_TOOLS__ &&
+            playerIsSuperAdmin &&
+            arenaOverlay === 'accounts-admin' &&
+            LazyAccountsAdminDashboard && (
+              <Suspense fallback={StudioFallback}>
+                <LazyAccountsAdminDashboard
+                  player={player}
+                  onBackToMenu={() => closeArenaOverlay(false)}
+                  onSelectSuite={handleSelectDeckOpsSuite}
+                />
+              </Suspense>
+            )}
+
           {playerCanAccessDev && arenaOverlay === 'developer-settings' && (
             <DeveloperSettingsDashboard
+              player={player}
               isAdmin={playerCanAccessDev}
               onNavigateHome={() => closeArenaOverlay(false)}
+              onSelectSuite={handleSelectDeckOpsSuite}
             />
           )}
         </>
@@ -560,9 +745,14 @@ export default function App() {
         player={player}
         onNavigate={(next) => {
           if (next === 'developer-settings' && !playerCanAccessDev) return;
+          if (next === 'space-pirates-arena') {
+            openArenaLobby(false);
+            return;
+          }
           setArenaOverlay(null);
           setView(next);
         }}
+        onOpenArenaBrowser={() => openArenaLobby(true)}
         onOpenMapBuilder={openMapBuilder}
         onLogout={handleLogout}
       />
@@ -580,18 +770,87 @@ export default function App() {
         <GlobalNavHeader
           player={player}
           activeMode={activeNavMode}
+          commsDrawerOpen={commsDrawerOpen}
           submodeTag={effectiveSubmodeTag}
-          isSettingsActive={isSettingsActive}
+          activeDeckOpsSuite={activeDeckOpsSuite}
           onNavigateHome={handleGlobalHome}
-          onSelectArena={handleGlobalArena}
-          onSelectBarracks={handleGlobalBarracks}
-          onSelectCampaign={handleGlobalCampaign}
-          onOpenSettings={handleGlobalSettings}
+          onSelectPlay={handleGlobalPlay}
+          onSelectFleet={handleGlobalFleet}
+          onSelectArmory={handleGlobalArmory}
+          onOpenWallet={handleOpenWallet}
+          onToggleComms={handleToggleComms}
+          onSelectDeckOpsSuite={handleSelectDeckOpsSuite}
           onLogout={handleGlobalLogout}
         />
       )}
 
       <main className="flex-1 min-h-0 overflow-hidden relative">{renderActiveView()}</main>
+
+      {/* Persistent Right-Anchored Slide-Over Encrypted Comms Drawer (Zero Unmount of Underlying View) */}
+      {showGlobalNav && commsDrawerOpen && (
+        <div
+          role="dialog"
+          aria-modal="false"
+          aria-label="Encrypted Fleet Comms Drawer"
+          className="fixed inset-x-0 top-12 bottom-0 z-40 flex justify-end"
+        >
+          {/* Click-away scrim (zero backdrop-filter) */}
+          <div
+            aria-hidden="true"
+            onClick={() => setCommsDrawerOpen(false)}
+            className="fixed inset-x-0 top-12 bottom-0 bg-[rgba(3,5,10,0.62)]"
+          />
+
+          <aside
+            className={`relative z-10 h-full flex flex-col bg-[var(--spa-bg-obsidian)] border-l border-[var(--spa-border-emerald)] shadow-[-18px_0_48px_rgba(0,0,0,0.88)] ${
+              commsDrawerExpanded ? 'w-full' : 'w-full max-w-[760px]'
+            }`}
+          >
+            <div className="shrink-0 h-8 px-3 bg-[var(--spa-bg-deck)] border-b border-[var(--spa-border-dim)] flex items-center justify-between gap-2 select-none">
+              <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--spa-emerald)]">
+                Tactical Comms Channel · Live Overlay
+              </span>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setCommsDrawerExpanded((v) => !v)}
+                  className="inline-flex items-center gap-1 h-6 px-2 spa-chamfer-sm border border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] hover:border-[var(--spa-border-emerald)] text-[10px] font-mono text-[var(--spa-text-secondary)] hover:text-[var(--spa-emerald)] spa-snap cursor-pointer"
+                  title={commsDrawerExpanded ? 'Restore Slide-Over Drawer' : 'Expand Fullscreen'}
+                >
+                  {commsDrawerExpanded ? (
+                    <>
+                      <Minimize2 className="size-3" />
+                      <span>Dock</span>
+                    </>
+                  ) : (
+                    <>
+                      <Maximize2 className="size-3" />
+                      <span>Expand</span>
+                    </>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCommsDrawerOpen(false)}
+                  aria-label="Close Comms Drawer"
+                  className="inline-flex items-center justify-center size-6 spa-chamfer-sm border border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] hover:border-[var(--spa-border-danger)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-danger)] spa-snap cursor-pointer"
+                >
+                  <X className="size-3.5" />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 min-h-0 overflow-hidden">
+              <E2EECommsView
+                player={player}
+                drawerMode
+                exitLabel="Close Comms"
+                onExit={() => setCommsDrawerOpen(false)}
+              />
+            </div>
+          </aside>
+        </div>
+      )}
 
       {/* Shell-level global Variable & Config Reference Modal */}
       <VariableInfoModal

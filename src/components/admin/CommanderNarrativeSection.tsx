@@ -61,7 +61,7 @@ import {
   mergeSpriteFraming,
   resolvePortraitPath,
 } from '../campaign/factionStyles';
-import { CampaignSelect, CampaignSelectItem } from './campaign/CampaignSelect';
+import { TacticalSelect, type TacticalSelectOption } from '@/components/ui/tactical';
 import { MediaPickerModal } from './campaign/MediaPickerModal';
 import { PortraitUploadFrame } from './PortraitUploadFrame';
 
@@ -206,7 +206,7 @@ export const CommanderNarrativeSection: React.FC<CommanderNarrativeSectionProps>
     return Array.from(set);
   }, [expressions]);
 
-  const barkFactionOptions = useMemo<CampaignSelectItem[]>(() => {
+  const barkFactionOptions = useMemo<TacticalSelectOption[]>(() => {
     return [
       { value: NO_FACTION_SENTINEL, label: 'None / Match Commander', dotColor: '#64748b' },
       ...nations.map((n) => ({
@@ -468,12 +468,12 @@ export const CommanderNarrativeSection: React.FC<CommanderNarrativeSectionProps>
   };
 
   const inputCls =
-    'h-7 rounded-none px-2 bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] focus-visible:border-[var(--spa-cyan)] text-[var(--spa-text-primary)] font-mono text-[11px] tabular-nums';
+    'h-7 rounded-none px-2 bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] focus-visible:border-[var(--spa-cyan)] text-[var(--spa-text-primary)] font-mono text-[11px] tabular-nums';
 
   if (!commander) {
     return (
       <div className="sm:col-span-4 pt-3 border-t border-white/[0.08]">
-        <div className="p-3 rounded-none bg-[var(--spa-bg-well)] border border-dashed border-white/15 text-[11px] font-mono text-slate-400">
+        <div className="p-3 rounded-none bg-[var(--spa-surface-well)] border border-dashed border-white/15 text-[11px] font-mono text-slate-400">
           Click <span className="text-amber-300 font-bold">Save Commander</span> first to configure
           Expression Sprites, Sprite Framing, and Telemetry Trigger Barks for this commander.
         </div>
@@ -486,7 +486,7 @@ export const CommanderNarrativeSection: React.FC<CommanderNarrativeSectionProps>
       {/* Internal 2-Tab Bar Header */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Tabs value={subTab} onValueChange={(v) => setSubTab(v as NarrativeSubTab)}>
-          <TabsList className="h-8 rounded-none bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] p-0.5 gap-0.5">
+          <TabsList className="h-8 rounded-none bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)] p-0.5 gap-0.5">
             <TabsTrigger
               value="expressions"
               className="rounded-none px-3 font-display text-[11px] font-bold uppercase tracking-wider text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)] data-active:bg-[var(--spa-emerald)]/20 data-active:text-[var(--spa-emerald)] transition-colors duration-75 ease-linear cursor-pointer gap-1.5"
@@ -528,7 +528,7 @@ export const CommanderNarrativeSection: React.FC<CommanderNarrativeSectionProps>
       </div>
 
       {campaignLoading && !campaignSnapshot && (
-        <div className="p-3 rounded-none bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] text-[11px] font-mono text-slate-400">
+        <div className="p-3 rounded-none bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)] text-[11px] font-mono text-slate-400">
           Loading narrative expressions &amp; telemetry barks...
         </div>
       )}
@@ -583,8 +583,8 @@ export const CommanderNarrativeSection: React.FC<CommanderNarrativeSectionProps>
                       isEditing
                         ? 'bg-[var(--spa-emerald)]/12 border-[var(--spa-emerald)]/75'
                         : exprBrokenUrl
-                        ? 'bg-[var(--spa-bg-well)] border-[var(--spa-crimson)]/55'
-                        : 'bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] hover:border-[var(--spa-border-strong)]'
+                        ? 'bg-[var(--spa-surface-well)] border-[var(--spa-danger)]/55'
+                        : 'bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] hover:border-[var(--spa-border-bright)]'
                     )}
                   >
                     <div className="relative aspect-[5/6] rounded-none overflow-hidden bg-black/40 border border-white/5">
@@ -709,7 +709,7 @@ export const CommanderNarrativeSection: React.FC<CommanderNarrativeSectionProps>
           )}
 
           {/* Expression Tag + Path Controls */}
-          <div className="pt-2 border-t border-[var(--spa-border-subtle)] grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
+          <div className="pt-2 border-t border-[var(--spa-border-dim)] grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
             <div className="sm:col-span-3 flex flex-col gap-1">
               <Label className="text-[9px] font-mono uppercase text-slate-400">
                 Expression Tag
@@ -765,8 +765,8 @@ export const CommanderNarrativeSection: React.FC<CommanderNarrativeSectionProps>
           </div>
 
           {/* Interactive Per-Sprite Framing Editor (Comms-HUD Crop + Full-Stage Default) */}
-          <div className="rounded-none border border-[var(--spa-cyan)]/35 bg-[var(--spa-bg-well)] p-3 flex flex-col gap-3">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--spa-border-subtle)] pb-2">
+          <div className="rounded-none border border-[var(--spa-cyan)]/35 bg-[var(--spa-surface-well)] p-3 flex flex-col gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--spa-border-dim)] pb-2">
               <div>
                 <div className="font-display text-xs font-bold uppercase tracking-wider text-cyan-200">
                   Sprite Framing · &quot;{exprTag || 'neutral'}&quot;
@@ -780,7 +780,7 @@ export const CommanderNarrativeSection: React.FC<CommanderNarrativeSectionProps>
                 value={framingTab}
                 onValueChange={(v) => setFramingTab(v as 'comms' | 'stage')}
               >
-                <TabsList className="h-7 rounded-none bg-[var(--spa-bg-surface)] border border-[var(--spa-border-subtle)] p-0.5 gap-0.5">
+                <TabsList className="h-7 rounded-none bg-[var(--spa-surface-bulkhead)] border border-[var(--spa-border-dim)] p-0.5 gap-0.5">
                   <TabsTrigger
                     value="comms"
                     className="rounded-none px-2.5 font-mono text-[10px] uppercase text-slate-300 data-active:bg-emerald-400 data-active:text-slate-950 font-bold cursor-pointer"
@@ -1057,7 +1057,7 @@ export const CommanderNarrativeSection: React.FC<CommanderNarrativeSectionProps>
                     'p-2.5 rounded-none border text-left transition-colors duration-75 ease-linear cursor-pointer',
                     active
                       ? 'bg-[var(--spa-amber)]/14 border-[var(--spa-amber)]/75 shadow-[0_0_16px_rgba(245,158,11,0.12)]'
-                      : 'bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] hover:border-[var(--spa-border-strong)] hover:bg-[var(--spa-bg-elevated)]'
+                      : 'bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] hover:border-[var(--spa-border-bright)] hover:bg-[var(--spa-surface-smoked-hover)]'
                   )}
                 >
                   <div className="flex items-center justify-between gap-2">
@@ -1079,8 +1079,8 @@ export const CommanderNarrativeSection: React.FC<CommanderNarrativeSectionProps>
           </div>
 
           {/* Bark Pool Header + List */}
-          <div className="rounded-none bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] p-3 flex flex-col gap-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--spa-border-subtle)] pb-2">
+          <div className="rounded-none bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)] p-3 flex flex-col gap-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--spa-border-dim)] pb-2">
               <div className="flex items-center gap-2">
                 <span className="font-display text-xs font-bold uppercase tracking-wider text-cyan-300">
                   Bark Pool: {selectedTrigger}
@@ -1106,7 +1106,7 @@ export const CommanderNarrativeSection: React.FC<CommanderNarrativeSectionProps>
 
             {/* Inline Bark Editor */}
             {editingBark && (
-              <div className="p-3 rounded-none bg-[var(--spa-bg-elevated)] border-2 border-[var(--spa-cyan)]/55 flex flex-col gap-2.5">
+              <div className="p-3 rounded-none bg-[var(--spa-surface-smoked-hover)] border-2 border-[var(--spa-cyan)]/55 flex flex-col gap-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-display text-[11px] font-bold uppercase tracking-wider text-cyan-300">
                     {editingBark.id > 0
@@ -1151,7 +1151,7 @@ export const CommanderNarrativeSection: React.FC<CommanderNarrativeSectionProps>
                     <Label className="text-[9px] font-mono uppercase text-slate-400">
                       Faction Override
                     </Label>
-                    <CampaignSelect
+                    <TacticalSelect accent="amber"
                       value={
                         editingBark.factionId ? String(editingBark.factionId) : NO_FACTION_SENTINEL
                       }
@@ -1199,7 +1199,7 @@ export const CommanderNarrativeSection: React.FC<CommanderNarrativeSectionProps>
                   value={editingBark.lineText}
                   onChange={(e) => setEditingBark({ ...editingBark, lineText: e.target.value })}
                   placeholder="Mid-battle radio line..."
-                  className="min-h-0 rounded-none p-2 bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] focus-visible:border-[var(--spa-cyan)] text-xs text-[var(--spa-text-primary)]"
+                  className="min-h-0 rounded-none p-2 bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] focus-visible:border-[var(--spa-cyan)] text-xs text-[var(--spa-text-primary)]"
                 />
 
                 <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 items-end">
@@ -1280,7 +1280,7 @@ export const CommanderNarrativeSection: React.FC<CommanderNarrativeSectionProps>
                     />
                   </div>
 
-                  <div className="flex items-center justify-between gap-2 h-7 px-2.5 rounded-none bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)]">
+                  <div className="flex items-center justify-between gap-2 h-7 px-2.5 rounded-none bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)]">
                     <Label
                       htmlFor={oncePerMatchId}
                       className="text-[10px] font-mono text-slate-200 cursor-pointer"
@@ -1305,7 +1305,7 @@ export const CommanderNarrativeSection: React.FC<CommanderNarrativeSectionProps>
               {filteredBarks.map((bk) => (
                 <div
                   key={bk.id}
-                  className="p-2.5 rounded-none bg-[var(--spa-bg-surface)] border border-[var(--spa-border-subtle)] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                  className="p-2.5 rounded-none bg-[var(--spa-surface-bulkhead)] border border-[var(--spa-border-dim)] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
                 >
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono">

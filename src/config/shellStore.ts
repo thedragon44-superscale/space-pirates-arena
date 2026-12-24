@@ -88,19 +88,20 @@ export const useShellStore = create<ShellStoreState>((set, get) => ({
  * Sets GlobalNavHeader's dynamic submode tag while the calling component is mounted.
  * Uses an ownership symbol so unmounting a previous screen cannot clobber the next screen's tag.
  */
-export function useSubmodeTag(tag: string | null): void {
+export function useSubmodeTag(tag: string | null, enabled = true): void {
   const ownerRef = useRef<symbol | null>(null);
   if (ownerRef.current === null) {
     ownerRef.current = Symbol('submodeTag');
   }
 
   useEffect(() => {
+    if (!enabled) return;
     const owner = ownerRef.current!;
     useShellStore.getState().setSubmodeTag(tag, owner);
     return () => {
       useShellStore.getState().clearSubmodeTag(owner);
     };
-  }, [tag]);
+  }, [tag, enabled]);
 }
 
 /**

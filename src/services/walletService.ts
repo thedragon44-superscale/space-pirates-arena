@@ -41,6 +41,7 @@ export interface AuthResponse {
   username?: string;
   role?: PlayerRole;
   token?: string;
+  balanceCents?: number;
 }
 
 export interface PlayerProfile {
@@ -48,6 +49,7 @@ export interface PlayerProfile {
   username: string;
   role: PlayerRole;
   isActive: boolean;
+  balanceCents?: number;
   rankId?: number | null;
   rankTitle?: string;
   rankAbbreviation?: string;

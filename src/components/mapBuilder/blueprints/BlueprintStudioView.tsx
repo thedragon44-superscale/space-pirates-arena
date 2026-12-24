@@ -393,8 +393,8 @@ export const BlueprintStudioView: React.FC<BlueprintStudioViewProps> = ({
     <div
       className={
         embedded
-          ? 'flex-1 min-h-0 w-full flex flex-col bg-[var(--spa-bg-void)] overflow-hidden relative'
-          : 'relative h-full w-full flex flex-col bg-[var(--spa-bg-void)] overflow-hidden'
+          ? 'flex-1 min-h-0 w-full flex flex-col bg-[var(--spa-bg-obsidian)] overflow-hidden relative'
+          : 'relative h-full w-full flex flex-col bg-[var(--spa-bg-obsidian)] overflow-hidden'
       }
     >
       <BlueprintCanvas

@@ -1071,6 +1071,9 @@ func UpsertPilotPackConfig(cfg *models.PilotPackConfig) error {
 	if err != nil {
 		return fmt.Errorf("upsert spa_pilot_pack_configs (%s): %w", cfg.PackSlug, err)
 	}
+
+	// Maintain two-way parity with storefront listings when migration 037 is active.
+	syncPilotPackStoreListingBestEffort(*cfg)
 	return nil
 }
 

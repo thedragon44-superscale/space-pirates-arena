@@ -4,7 +4,6 @@
 // rank/Command Ship cap enforcement and one-click "Revert to Drone".
 import React, { useEffect, useMemo, useState } from 'react';
 import { Bot, Shield, X } from 'lucide-react';
-import { Button } from '@/components/ui/button';
 import {
   Dialog,
   DialogContent,
@@ -14,6 +13,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Switch } from '@/components/ui/switch';
+import { ChamferButton, TacticalFrame } from '@/components/ui/tactical';
 import type {
   PlayerFleetPilotSlot,
   PlayerPilotCatalogResponse,
@@ -171,21 +171,28 @@ export const PilotEnlistmentModal: React.FC<PilotEnlistmentModalProps> = ({
     >
       <DialogContent
         showCloseButton={false}
-        className="w-[95vw] sm:max-w-5xl max-w-5xl max-h-[86vh] flex flex-col rounded-lg border border-cyan-500/50 bg-slate-950 text-slate-100 p-4 gap-3 shadow-2xl"
+        className="w-[95vw] sm:max-w-5xl max-w-5xl max-h-[86vh] p-0 border-0 bg-transparent shadow-none flex flex-col"
       >
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
+        <TacticalFrame
+          variant="bulkhead"
+          chamfer="md"
+          accent="cyan"
+          className="w-full max-h-[86vh] shadow-[0_24px_64px_rgba(0,0,0,0.88)]"
+          contentClassName="p-4 gap-3 flex flex-col min-h-0"
+        >
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--spa-border-dim)] pb-2.5">
           <div className="font-sans">
-            <DialogTitle className="text-sm font-bold text-cyan-200 flex items-center gap-2">
-              <Shield className="size-4 text-cyan-400" />
+            <DialogTitle className="font-display text-sm font-bold uppercase tracking-[0.08em] text-[var(--spa-cyan)] flex items-center gap-2">
+              <Shield className="size-4 text-[var(--spa-cyan)]" />
               Pilot Enlistment — B{target.battalionIndex}·S{target.squadSlot}·Bay #
               {target.shipIndex + 1} ({formatUnitClassName(target.unitClass)})
             </DialogTitle>
             {isCmdShip ? (
-              <DialogDescription className="text-xs text-amber-300 mt-0.5">
+              <DialogDescription className="text-xs text-[var(--spa-amber-hot)] mt-0.5">
                 Command Ship Bay: Exclusively accepts Admiral / Grand Admiral pilots.
               </DialogDescription>
             ) : (
-              <DialogDescription className="text-xs text-slate-400 mt-0.5">
+              <DialogDescription className="text-xs text-[var(--spa-text-secondary)] mt-0.5">
                 Enlist a pilot to command this hull, or leave unpiloted as a Drone Unit (follows squad officer behavior).
               </DialogDescription>
             )}
@@ -193,30 +200,29 @@ export const PilotEnlistmentModal: React.FC<PilotEnlistmentModalProps> = ({
 
           <div className="flex items-center gap-2">
             {currentAssignedPilotId > 0 && (
-              <Button
+              <ChamferButton
                 type="button"
-                size="sm"
-                variant="outline"
+                size="xs"
+                variant="telemetry"
                 onClick={() => {
                   onRevertToDrone(target);
                   onClose();
                 }}
-                className="h-7 px-2.5 text-xs border-slate-700 bg-slate-900 text-slate-200 hover:border-amber-400 hover:text-amber-200 cursor-pointer"
               >
-                <Bot className="size-3.5 mr-1.5" />
-                Revert to Drone
-              </Button>
+                <Bot className="size-3.5" />
+                <span>Revert to Drone</span>
+              </ChamferButton>
             )}
-            <Button
+            <ChamferButton
               type="button"
-              size="sm"
+              size="xs"
               variant="ghost"
               onClick={onClose}
               aria-label="Close Pilot Enlistment"
-              className="h-7 w-7 p-0 text-slate-400 hover:text-white cursor-pointer"
+              className="w-7"
             >
               <X className="size-4" />
-            </Button>
+            </ChamferButton>
           </div>
         </div>
 
@@ -225,16 +231,16 @@ export const PilotEnlistmentModal: React.FC<PilotEnlistmentModalProps> = ({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search pilot name, callsign, faction, or preferred hull..."
-            className="h-8 text-xs font-sans bg-slate-900 border-slate-700 flex-1 min-w-[200px]"
+            className="h-8 rounded-none text-xs font-sans bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] flex-1 min-w-[200px]"
           />
           <div className="flex flex-wrap gap-1">
             <button
               type="button"
               onClick={() => setRankFilter('all')}
-              className={`px-2 py-1 rounded border text-[10px] font-mono uppercase cursor-pointer ${
+              className={`px-2 py-1 spa-chamfer-sm border text-[10px] font-mono uppercase cursor-pointer spa-snap ${
                 rankFilter === 'all'
-                  ? 'border-amber-400 bg-amber-500/20 text-amber-200'
-                  : 'border-slate-800 bg-slate-900 text-slate-400'
+                  ? 'border-[var(--spa-amber)] bg-[var(--spa-amber-dim)] text-[var(--spa-amber-hot)]'
+                  : 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]'
               }`}
             >
               All
@@ -243,10 +249,10 @@ export const PilotEnlistmentModal: React.FC<PilotEnlistmentModalProps> = ({
               <button
                 type="button"
                 onClick={() => setRankFilter('admiral_tier')}
-                className={`px-2 py-1 rounded border text-[10px] font-mono uppercase cursor-pointer ${
+                className={`px-2 py-1 spa-chamfer-sm border text-[10px] font-mono uppercase cursor-pointer spa-snap ${
                   rankFilter === 'admiral_tier'
-                    ? 'border-amber-400 bg-amber-500/20 text-amber-200'
-                    : 'border-slate-800 bg-slate-900 text-slate-400'
+                    ? 'border-[var(--spa-amber)] bg-[var(--spa-amber-dim)] text-[var(--spa-amber-hot)]'
+                    : 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]'
                 }`}
               >
                 Admiral Tier
@@ -258,10 +264,10 @@ export const PilotEnlistmentModal: React.FC<PilotEnlistmentModalProps> = ({
                 type="button"
                 onClick={() => setRankFilter(r.rankSlug)}
                 title={r.displayName}
-                className={`inline-flex items-center gap-1 px-2 py-1 rounded border text-[10px] font-mono uppercase cursor-pointer ${
+                className={`inline-flex items-center gap-1 px-2 py-1 spa-chamfer-sm border text-[10px] font-mono uppercase cursor-pointer spa-snap ${
                   rankFilter === r.rankSlug
-                    ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200'
-                    : 'border-slate-800 bg-slate-900 text-slate-400'
+                    ? 'border-[var(--spa-cyan)] bg-[var(--spa-cyan-dim)] text-[var(--spa-cyan)]'
+                    : 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]'
                 }`}
               >
                 <RankSymbolIcon
@@ -276,7 +282,7 @@ export const PilotEnlistmentModal: React.FC<PilotEnlistmentModalProps> = ({
             ))}
           </div>
           {inventory && (
-            <label className="flex items-center gap-1.5 text-xs font-sans text-slate-300 cursor-pointer">
+            <label className="flex items-center gap-1.5 text-xs font-sans text-[var(--spa-text-secondary)] cursor-pointer">
               <Switch checked={ownedOnly} onCheckedChange={setOwnedOnly} />
               Owned
             </label>
@@ -304,12 +310,13 @@ export const PilotEnlistmentModal: React.FC<PilotEnlistmentModalProps> = ({
               />
             ))}
             {candidates.length === 0 && (
-              <div className="col-span-full py-10 text-center font-sans text-xs text-slate-400">
+              <div className="col-span-full py-10 text-center font-sans text-xs text-[var(--spa-text-muted)]">
                 No matching pilots found.
               </div>
             )}
           </div>
         </ScrollArea>
+        </TacticalFrame>
       </DialogContent>
     </Dialog>
   );

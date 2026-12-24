@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { FloatingWindow } from '../../common/FloatingWindow';
-import { MapBuilderSelect, MapBuilderSelectItem } from '../MapBuilderSelect';
+import { TacticalSelect, type TacticalSelectOption } from '@/components/ui/tactical';
 import { EditorPlacement } from './composerTypes';
 
 const NO_PARENT_SENTINEL = '__independent__';
@@ -137,7 +137,7 @@ export const MapObjectsModal: React.FC<MapObjectsModalProps> = ({
   onPatchPlacement,
   onRemovePlacement,
 }) => {
-  const blueprintOptions = useMemo<MapBuilderSelectItem[]>(() => {
+  const blueprintOptions = useMemo<TacticalSelectOption[]>(() => {
     return blueprints.map((bp) => {
       const meta = ENV_OBJECT_TYPE_META[bp.objectType];
       return {
@@ -151,7 +151,7 @@ export const MapObjectsModal: React.FC<MapObjectsModalProps> = ({
     });
   }, [blueprints]);
 
-  const placedObjectOptions = useMemo<MapBuilderSelectItem[]>(() => {
+  const placedObjectOptions = useMemo<TacticalSelectOption[]>(() => {
     return placements.map((p, idx) => {
       const bp = bpById.get(p.blueprintId);
       const meta = bp ? ENV_OBJECT_TYPE_META[bp.objectType] : null;
@@ -174,7 +174,7 @@ export const MapObjectsModal: React.FC<MapObjectsModalProps> = ({
     });
   }, [placements, bpById]);
 
-  const seatOptions = useMemo<MapBuilderSelectItem[]>(
+  const seatOptions = useMemo<TacticalSelectOption[]>(
     () =>
       [0, 1, 2, 3].map((sIdx) => ({
         value: String(sIdx),
@@ -193,8 +193,8 @@ export const MapObjectsModal: React.FC<MapObjectsModalProps> = ({
   const brushBp = brushBlueprintId !== null ? bpById.get(brushBlueprintId) ?? null : null;
   const brushMeta = brushBp ? ENV_OBJECT_TYPE_META[brushBp.objectType] : null;
 
-  const parentOptions = useMemo<MapBuilderSelectItem[]>(() => {
-    const opts: MapBuilderSelectItem[] = [
+  const parentOptions = useMemo<TacticalSelectOption[]>(() => {
+    const opts: TacticalSelectOption[] = [
       { value: NO_PARENT_SENTINEL, label: 'Independent (No Parent)' },
     ];
     const byKey = new Map<string, EditorPlacement>();
@@ -235,7 +235,7 @@ export const MapObjectsModal: React.FC<MapObjectsModalProps> = ({
   const accentColor = selectedMeta?.color || brushMeta?.color || '#38bdf8';
 
   const inputClass =
-    'h-7 w-full rounded-none px-2 bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] focus-visible:border-[var(--spa-cyan)] text-[var(--spa-text-primary)] font-mono text-xs tabular-nums';
+    'h-7 w-full rounded-none px-2 bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] focus-visible:border-[var(--spa-cyan)] text-[var(--spa-text-primary)] font-mono text-xs tabular-nums';
 
   return (
     <FloatingWindow
@@ -245,7 +245,7 @@ export const MapObjectsModal: React.FC<MapObjectsModalProps> = ({
         selectedMeta ? (
           <Badge
             variant="outline"
-            className="h-4 rounded-none px-1.5 py-0 text-[9px] font-mono font-bold uppercase bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] shrink-0"
+            className="h-4 rounded-none px-1.5 py-0 text-[9px] font-mono font-bold uppercase bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] shrink-0"
             style={{ color: selectedMeta.color }}
           >
             {selectedMeta.short}
@@ -253,7 +253,7 @@ export const MapObjectsModal: React.FC<MapObjectsModalProps> = ({
         ) : brushMeta ? (
           <Badge
             variant="outline"
-            className="h-4 rounded-none px-1.5 py-0 text-[9px] font-mono font-bold uppercase bg-[var(--spa-bg-well)] border-[var(--spa-border-subtle)] shrink-0"
+            className="h-4 rounded-none px-1.5 py-0 text-[9px] font-mono font-bold uppercase bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] shrink-0"
             style={{ color: brushMeta.color }}
           >
             {brushMeta.short}
@@ -277,7 +277,7 @@ export const MapObjectsModal: React.FC<MapObjectsModalProps> = ({
             size="sm"
             variant="outline"
             onClick={() => onRemovePlacement(selectedIdx)}
-            className="w-full rounded-none bg-[var(--spa-crimson)]/12 hover:bg-[var(--spa-crimson)]/25 border-[var(--spa-crimson)]/40 text-[var(--spa-crimson)] font-mono font-bold text-[11px] uppercase tracking-wider transition-colors duration-75 ease-linear cursor-pointer"
+            className="w-full rounded-none bg-[var(--spa-danger)]/12 hover:bg-[var(--spa-danger)]/25 border-[var(--spa-danger)]/40 text-[var(--spa-danger)] font-mono font-bold text-[11px] uppercase tracking-wider transition-colors duration-75 ease-linear cursor-pointer"
           >
             <Trash2 className="size-3.5" />
             <span>Remove Object #{selectedIdx + 1}</span>
@@ -297,7 +297,7 @@ export const MapObjectsModal: React.FC<MapObjectsModalProps> = ({
 
           <div className="flex items-center gap-1.5">
             <div className="flex-1 min-w-0">
-              <MapBuilderSelect
+              <TacticalSelect
                 value={brushBlueprintId !== null ? String(brushBlueprintId) : ''}
                 options={blueprintOptions}
                 onValueChange={(val) => onChangeBrushBlueprintId(Number(val))}
@@ -325,7 +325,7 @@ export const MapObjectsModal: React.FC<MapObjectsModalProps> = ({
         </div>
 
         {/* Section 2: Placed Objects Dropdown (Two-Way Canvas Sync) */}
-        <div className="flex flex-col gap-1.5 pt-3 border-t border-[var(--spa-border-subtle)]">
+        <div className="flex flex-col gap-1.5 pt-3 border-t border-[var(--spa-border-dim)]">
           <div className="flex items-center justify-between gap-2">
             <Label className="text-[10px] font-mono uppercase tracking-[0.12em] text-[var(--spa-text-secondary)] font-bold">
               Placed Objects ({placements.length})
@@ -341,7 +341,7 @@ export const MapObjectsModal: React.FC<MapObjectsModalProps> = ({
             )}
           </div>
 
-          <MapBuilderSelect
+          <TacticalSelect
             value={selectedIdx !== null ? String(selectedIdx) : ''}
             options={placedObjectOptions}
             onValueChange={(val) => {
@@ -359,9 +359,9 @@ export const MapObjectsModal: React.FC<MapObjectsModalProps> = ({
         </div>
 
         {/* Section 3: Selected Placement Inspector */}
-        <div className="pt-3 border-t border-[var(--spa-border-subtle)] flex flex-col gap-3">
+        <div className="pt-3 border-t border-[var(--spa-border-dim)] flex flex-col gap-3">
           {!selected || selectedIdx === null ? (
-            <div className="p-3 rounded-none bg-[var(--spa-bg-well)] border border-[var(--spa-border-subtle)] text-[11px] font-sans text-[var(--spa-text-secondary)] leading-relaxed">
+            <div className="p-3 rounded-none bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)] text-[11px] font-sans text-[var(--spa-text-secondary)] leading-relaxed">
               Select a placed object from{' '}
               <span className="text-[var(--spa-text-primary)] font-semibold">Placed Objects</span> above or click
               one on the arena canvas to adjust its coordinates, scale, drift, or orbital parent
@@ -413,7 +413,7 @@ export const MapObjectsModal: React.FC<MapObjectsModalProps> = ({
                   <Label className="text-[10px] font-mono font-bold uppercase text-[var(--spa-cyan)]">
                     Assigned Commander Seat
                   </Label>
-                  <MapBuilderSelect
+                  <TacticalSelect
                     value={String(selected.seatIndex ?? 0)}
                     options={seatOptions}
                     onValueChange={(val) => {
@@ -480,11 +480,11 @@ export const MapObjectsModal: React.FC<MapObjectsModalProps> = ({
 
                   {/* Orbital Parent Link (never available for Command Bases) */}
                   {selectedBp?.objectType !== 'command_base' && (
-                  <div className="pt-2.5 border-t border-[var(--spa-border-subtle)] flex flex-col gap-2">
+                  <div className="pt-2.5 border-t border-[var(--spa-border-dim)] flex flex-col gap-2">
                     <Label className="text-[10px] font-mono uppercase font-bold text-[var(--spa-amber)]">
                       Orbital Moon Link
                     </Label>
-                    <MapBuilderSelect
+                    <TacticalSelect
                       value={selected.parentKey || NO_PARENT_SENTINEL}
                       options={parentOptions}
                       onValueChange={(val) => {

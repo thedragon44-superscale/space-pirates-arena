@@ -1,0 +1,266 @@
+// src/components/common/DeckOpsSwitcher.tsx
+// Role- and compile-time-gated Engineering Bay popover menu ("Deck Ops") inside GlobalNavHeader.
+import React, { useState } from 'react';
+import {
+  Activity,
+  Clapperboard,
+  Shield,
+  SlidersHorizontal,
+  UserCog,
+  Wrench,
+} from 'lucide-react';
+import { cn } from '@/lib/utils';
+import {
+  Popover,
+  PopoverContent,
+  PopoverDescription,
+  PopoverHeader,
+  PopoverTitle,
+  PopoverTrigger,
+} from '@/components/ui/popover';
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/components/ui/tooltip';
+import { useDiagnosticsModalStore } from '../../services/diagnosticsCollector';
+import {
+  isDevTesterOrAdminRole,
+  isHouseAdminRole,
+  isSuperAdminRole,
+  type PlayerSession,
+} from '../../services/walletService';
+
+export type DeckOpsSuiteId =
+  | 'spa-admin'
+  | 'campaign-builder'
+  | 'accounts-admin'
+  | 'developer-settings';
+
+export interface DeckOpsSwitcherProps {
+  player: PlayerSession;
+  activeSuite: DeckOpsSuiteId | null;
+  onSelectSuite: (suite: DeckOpsSuiteId) => void;
+}
+
+export const DeckOpsSwitcher: React.FC<DeckOpsSwitcherProps> = ({
+  player,
+  activeSuite,
+  onSelectSuite,
+}) => {
+  const [open, setOpen] = useState(false);
+  const diagnosticsOpen = useDiagnosticsModalStore((s) => s.open);
+  const toggleDiagnostics = useDiagnosticsModalStore((s) => s.toggleModal);
+
+  const canAccessDev = isDevTesterOrAdminRole(player.role);
+  const canAccessHouseAdmin = isHouseAdminRole(player.role);
+  const canAccessSuperAdmin = isSuperAdminRole(player.role);
+
+  // Strictly gated by compile-time __ENABLE_ADMIN_TOOLS__ and runtime dev/admin role
+  if (!__ENABLE_ADMIN_TOOLS__ || !canAccessDev) {
+    return null;
+  }
+
+  const hasActiveEngineeringView = activeSuite !== null || diagnosticsOpen;
+
+  const handleSelect = (suite: DeckOpsSuiteId) => {
+    setOpen(false);
+    onSelectSuite(suite);
+  };
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <PopoverTrigger
+              render={
+                <button
+                  type="button"
+                  aria-label="Deck Ops — Engineering Bay Suites"
+                  className={cn(
+                    'relative h-8 px-2.5 inline-flex items-center gap-1.5 spa-chamfer-sm border font-display text-[10px] font-bold uppercase tracking-[0.12em] spa-snap cursor-pointer shrink-0',
+                    hasActiveEngineeringView || open
+                      ? 'bg-[var(--spa-amber-dim)] border-[var(--spa-amber)] text-[var(--spa-amber-hot)]'
+                      : 'bg-[rgba(8,12,22,0.86)] border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-amber)] hover:bg-[var(--spa-amber-dim)] hover:text-[var(--spa-amber-hot)]'
+                  )}
+                />
+              }
+            />
+          }
+        >
+          <Wrench className="size-3.5 shrink-0" />
+          <span className="hidden lg:inline">Deck Ops</span>
+        </TooltipTrigger>
+        <TooltipContent side="bottom" className="font-mono text-[10px]">
+          Engineering Bay — Admin &amp; Developer Suites
+        </TooltipContent>
+      </Tooltip>
+
+      <PopoverContent
+        align="end"
+        className="w-72 p-0 gap-0 overflow-hidden spa-chamfer-sm border border-[var(--spa-border-amber)] bg-[var(--spa-surface-bulkhead)] shadow-[0_18px_46px_rgba(0,0,0,0.88)]"
+      >
+        <PopoverHeader className="px-3.5 py-2.5 border-b border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)]">
+          <PopoverTitle className="font-display text-xs font-bold uppercase tracking-[0.12em] flex items-center gap-1.5 text-[var(--spa-amber-hot)]">
+            <Wrench className="size-3.5 shrink-0" />
+            <span>Deck Ops · Engineering Bay</span>
+          </PopoverTitle>
+          <PopoverDescription className="text-[10px] font-mono text-[var(--spa-text-secondary)]">
+            Authorized suites for {player.username} ({player.role})
+          </PopoverDescription>
+        </PopoverHeader>
+
+        <div className="p-2 flex flex-col gap-1">
+          {canAccessHouseAdmin && (
+            <>
+              <button
+                type="button"
+                onClick={() => handleSelect('spa-admin')}
+                className={cn(
+                  'w-full text-left flex items-center justify-between gap-2 px-2.5 py-2 spa-chamfer-sm border spa-snap cursor-pointer',
+                  activeSuite === 'spa-admin'
+                    ? 'bg-[var(--spa-amber-dim)] border-[var(--spa-amber)] text-[var(--spa-amber-hot)]'
+                    : 'spa-surface-well border-transparent hover:border-[var(--spa-border-amber)] text-[var(--spa-text-primary)]'
+                )}
+              >
+                <span className="flex items-center gap-2 min-w-0">
+                  <Shield className="size-3.5 text-[var(--spa-amber-hot)] shrink-0" />
+                  <span className="flex flex-col min-w-0">
+                    <span className="font-display text-[11px] font-bold uppercase tracking-[0.08em] truncate">
+                      SPA Admin Dashboard
+                    </span>
+                    <span className="font-mono text-[9px] text-[var(--spa-text-muted)] truncate">
+                      Rulesets, Units, Pilots, Store &amp; Media
+                    </span>
+                  </span>
+                </span>
+                <span className="font-mono text-[9px] uppercase text-[var(--spa-amber)] shrink-0">
+                  ADMIN
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleSelect('campaign-builder')}
+                className={cn(
+                  'w-full text-left flex items-center justify-between gap-2 px-2.5 py-2 spa-chamfer-sm border spa-snap cursor-pointer',
+                  activeSuite === 'campaign-builder'
+                    ? 'bg-[var(--spa-amber-dim)] border-[var(--spa-amber)] text-[var(--spa-amber-hot)]'
+                    : 'spa-surface-well border-transparent hover:border-[var(--spa-border-amber)] text-[var(--spa-text-primary)]'
+                )}
+              >
+                <span className="flex items-center gap-2 min-w-0">
+                  <Clapperboard className="size-3.5 text-[var(--spa-amber-hot)] shrink-0" />
+                  <span className="flex flex-col min-w-0">
+                    <span className="font-display text-[11px] font-bold uppercase tracking-[0.08em] truncate">
+                      Campaign Builder Studio
+                    </span>
+                    <span className="font-mono text-[9px] text-[var(--spa-text-muted)] truncate">
+                      Cast, Cutscenes, Triggers &amp; Missions
+                    </span>
+                  </span>
+                </span>
+                <span className="font-mono text-[9px] uppercase text-[var(--spa-amber)] shrink-0">
+                  STUDIO
+                </span>
+              </button>
+            </>
+          )}
+
+          {canAccessSuperAdmin && (
+            <button
+              type="button"
+              onClick={() => handleSelect('accounts-admin')}
+              className={cn(
+                'w-full text-left flex items-center justify-between gap-2 px-2.5 py-2 spa-chamfer-sm border spa-snap cursor-pointer',
+                activeSuite === 'accounts-admin'
+                  ? 'bg-[var(--spa-danger-dim)] border-[var(--spa-danger)] text-[var(--spa-danger)]'
+                  : 'spa-surface-well border-transparent hover:border-[var(--spa-border-danger)] text-[var(--spa-text-primary)]'
+              )}
+            >
+              <span className="flex items-center gap-2 min-w-0">
+                <UserCog className="size-3.5 text-[var(--spa-danger)] shrink-0" />
+                <span className="flex flex-col min-w-0">
+                  <span className="font-display text-[11px] font-bold uppercase tracking-[0.08em] truncate">
+                    Accounts Admin
+                  </span>
+                  <span className="font-mono text-[9px] text-[var(--spa-text-muted)] truncate">
+                    Commanders, Roles, Wallet &amp; Inventory
+                  </span>
+                </span>
+              </span>
+              <span className="font-mono text-[9px] uppercase text-[var(--spa-danger)] shrink-0">
+                SUPER
+              </span>
+            </button>
+          )}
+
+          <div className="h-px bg-[var(--spa-border-dim)] my-1" />
+
+          <button
+            type="button"
+            onClick={() => handleSelect('developer-settings')}
+            className={cn(
+              'w-full text-left flex items-center justify-between gap-2 px-2.5 py-2 spa-chamfer-sm border spa-snap cursor-pointer',
+              activeSuite === 'developer-settings'
+                ? 'bg-[var(--spa-cyan-dim)] border-[var(--spa-cyan)] text-[var(--spa-cyan)]'
+                : 'spa-surface-well border-transparent hover:border-[var(--spa-border-cyan)] text-[var(--spa-text-primary)]'
+            )}
+          >
+            <span className="flex items-center gap-2 min-w-0">
+              <SlidersHorizontal className="size-3.5 text-[var(--spa-cyan)] shrink-0" />
+              <span className="flex flex-col min-w-0">
+                <span className="font-display text-[11px] font-bold uppercase tracking-[0.08em] truncate">
+                  Developer Tuning
+                </span>
+                <span className="font-mono text-[9px] text-[var(--spa-text-muted)] truncate">
+                  WebGL2, Endpoints, Netcode &amp; Debug
+                </span>
+              </span>
+            </span>
+            <span className="font-mono text-[9px] uppercase text-[var(--spa-cyan)] shrink-0">
+              DEV
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              toggleDiagnostics();
+              setOpen(false);
+            }}
+            className={cn(
+              'w-full text-left flex items-center justify-between gap-2 px-2.5 py-2 spa-chamfer-sm border spa-snap cursor-pointer',
+              diagnosticsOpen
+                ? 'bg-[var(--spa-emerald-dim)] border-[var(--spa-emerald)] text-[var(--spa-emerald)]'
+                : 'spa-surface-well border-transparent hover:border-[var(--spa-border-emerald)] text-[var(--spa-text-primary)]'
+            )}
+          >
+            <span className="flex items-center gap-2 min-w-0">
+              <Activity className="size-3.5 text-[var(--spa-emerald)] shrink-0" />
+              <span className="flex flex-col min-w-0">
+                <span className="font-display text-[11px] font-bold uppercase tracking-[0.08em] truncate">
+                  Pop-Out Live Diagnostics
+                </span>
+                <span className="font-mono text-[9px] text-[var(--spa-text-muted)] truncate">
+                  Floating Telemetry HUD (z-60)
+                </span>
+              </span>
+            </span>
+            <span
+              className={cn(
+                'px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase border shrink-0',
+                diagnosticsOpen
+                  ? 'border-[var(--spa-border-emerald)] bg-[var(--spa-emerald-dim)] text-[var(--spa-emerald)]'
+                  : 'border-[var(--spa-border-dim)] text-[var(--spa-text-muted)]'
+              )}
+            >
+              {diagnosticsOpen ? 'ON' : 'OFF'}
+            </span>
+          </button>
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+};

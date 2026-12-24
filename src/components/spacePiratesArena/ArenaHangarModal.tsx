@@ -1,5 +1,5 @@
 // src/components/spacePiratesArena/ArenaHangarModal.tsx
-// Interactive WebGL2 Hangar & Cosmetics Inspect Dialog for Space Pirate's Arena.
+// Interactive WebGL2 Hangar & Cosmetics Inspect Workspace + Quick-Modal Dialog.
 // Hydrates PostgreSQL cosmetic catalog/entitlements, previews live GGX lighting + livery/trail/shield,
 // and persists equipped uint16 loadouts into db.SPACache for 60Hz FlatBuffers streaming.
 
@@ -24,6 +24,14 @@ import {
 } from '../../services/spaService';
 import { type CosmeticInspectOption, UnitWebGLInspect } from '../UnitWebGLInspect';
 
+export interface ArenaHangarWorkspaceProps {
+  units: Record<string, SPAUnitConfig>;
+  /** Controls when cosmetic catalog fetches & WebGL2 inspector mounts. */
+  active?: boolean;
+  /** Fill available viewport height when embedded inside Barracks FLEET tab. */
+  embedded?: boolean;
+}
+
 export interface ArenaHangarModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -32,10 +40,10 @@ export interface ArenaHangarModalProps {
 
 const GLOBAL_SCOPE = '__global__';
 
-export const ArenaHangarModal: React.FC<ArenaHangarModalProps> = ({
-  open,
-  onOpenChange,
+export const ArenaHangarWorkspace: React.FC<ArenaHangarWorkspaceProps> = ({
   units,
+  active = true,
+  embedded = false,
 }) => {
   const unitList = useMemo(() => {
     const arr = Object.values(units).filter((u) => u && u.isEnabled && !u.isBase);
@@ -109,7 +117,7 @@ export const ArenaHangarModal: React.FC<ArenaHangarModalProps> = ({
   }, []);
 
   useEffect(() => {
-    if (!open) {
+    if (!active) {
       loadSeqRef.current++;
       return;
     }
@@ -117,7 +125,7 @@ export const ArenaHangarModal: React.FC<ArenaHangarModalProps> = ({
     return () => {
       loadSeqRef.current++;
     };
-  }, [open, loadCosmetics]);
+  }, [active, loadCosmetics]);
 
   useEffect(() => {
     syncSelectedFromLoadouts(loadoutsByUnit, selectedUnitType, applyToAllHulls);
@@ -230,6 +238,179 @@ export const ArenaHangarModal: React.FC<ArenaHangarModalProps> = ({
   };
 
   return (
+    <div
+      className={
+        embedded
+          ? 'grid grid-cols-1 lg:grid-cols-12 gap-3.5 h-full min-h-0'
+          : 'grid grid-cols-1 md:grid-cols-12 gap-3 p-4 overflow-y-auto'
+      }
+    >
+      {/* Left: Scrollable Hull Roster Picker */}
+      <div
+        className={
+          embedded
+            ? 'lg:col-span-3 flex flex-col gap-2 min-h-0'
+            : 'md:col-span-4 flex flex-col gap-2 min-h-0'
+        }
+      >
+        <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider text-[var(--spa-text-secondary)] shrink-0">
+          <span>Inspect Hull ({unitList.length})</span>
+          <ChamferButton
+            type="button"
+            variant="ghost"
+            size="xs"
+            disabled={loading || busy}
+            onClick={() => void loadCosmetics()}
+          >
+            <RefreshCw className={`size-3 ${loading ? 'animate-spin' : ''}`} />
+            <span>Sync</span>
+          </ChamferButton>
+        </div>
+
+        <TacticalFrame
+          variant="well"
+          chamfer="sm"
+          accent="none"
+          className={embedded ? 'flex-1 min-h-0' : 'h-[220px] md:h-[380px]'}
+          contentClassName="p-1.5 min-h-0"
+        >
+          <ScrollArea className="h-full pr-1">
+            <div className="flex flex-col gap-1">
+              {unitList.map((u) => {
+                const isSelected = u.unitClass === selectedUnitType;
+                return (
+                  <button
+                    key={u.unitClass}
+                    type="button"
+                    onClick={() => setSelectedUnitType(u.unitClass)}
+                    className={`w-full px-2.5 py-2 spa-chamfer-sm border text-left flex items-center justify-between gap-2 spa-snap cursor-pointer ${
+                      isSelected
+                        ? 'bg-[var(--spa-cyan-dim)] border-[var(--spa-cyan)] text-white'
+                        : 'bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-bright)] hover:text-white'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="font-display text-xs font-bold uppercase truncate">
+                        {u.displayName}
+                      </div>
+                      <div className="font-mono text-[10px] text-[var(--spa-text-muted)] truncate">
+                        {u.roleTag || u.unitClass}
+                      </div>
+                    </div>
+                    <span className="font-mono text-[10px] font-bold text-[var(--spa-amber-hot)] spa-tabular shrink-0">
+                      ${u.resourceCost}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </ScrollArea>
+        </TacticalFrame>
+      </div>
+
+      {/* Right: Isolated WebGL2 Live Inspector + Equip Controls */}
+      <div
+        className={
+          embedded
+            ? 'lg:col-span-9 flex flex-col gap-3 min-h-0'
+            : 'md:col-span-8 flex flex-col gap-3 min-w-0'
+        }
+      >
+        {active && (
+          <UnitWebGLInspect
+            unitType={selectedUnitType}
+            unitDisplayName={activeUnit?.displayName || selectedUnitType}
+            liveryOptions={liveryOptions}
+            trailOptions={trailOptions}
+            shieldOptions={shieldOptions}
+            selectedLiveryWireId={liveryWireId}
+            selectedTrailWireId={trailWireId}
+            selectedShieldWireId={shieldWireId}
+            onSelectLivery={setLiveryWireId}
+            onSelectTrail={setTrailWireId}
+            onSelectShield={setShieldWireId}
+            className={embedded ? 'flex-1 min-h-[380px]' : 'min-h-[340px]'}
+          />
+        )}
+
+        {items.length === 0 && !loading && (
+          <div className="spa-chamfer-sm border border-[var(--spa-border-amber)] bg-[var(--spa-amber-dim)] px-3 py-2 font-mono text-[11px] text-[var(--spa-amber-hot)] shrink-0">
+            No cosmetics loaded from server yet. Run migration{' '}
+            <code>027_spa_cosmetics.sql</code> on PostgreSQL and restart the server to seed
+            the Hangar catalog.
+          </div>
+        )}
+
+        {statusMsg && (
+          <div
+            className={`spa-chamfer-sm border px-3 py-2 font-mono text-[11px] shrink-0 ${
+              statusMsg.kind === 'ok'
+                ? 'border-[var(--spa-border-emerald)] bg-[var(--spa-emerald-dim)] text-[var(--spa-emerald)]'
+                : 'border-[var(--spa-border-danger)] bg-[var(--spa-danger-dim)] text-[var(--spa-danger)]'
+            }`}
+          >
+            {statusMsg.text}
+          </div>
+        )}
+
+        <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--spa-border-dim)]">
+          <label className="inline-flex items-center gap-2 font-mono text-[11px] text-[var(--spa-text-secondary)] cursor-pointer">
+            <input
+              type="checkbox"
+              checked={applyToAllHulls}
+              onChange={(e) => setApplyToAllHulls(e.target.checked)}
+              className="accent-cyan-400"
+            />
+            <span>Apply fleet-wide (all hulls)</span>
+          </label>
+
+          <div className="flex items-center gap-2">
+            {unownedSelected.length > 0 ? (
+              <ChamferButton
+                type="button"
+                variant="primary"
+                size="sm"
+                disabled={busy}
+                onClick={() => void handleUnlockSelected()}
+              >
+                {busy ? (
+                  <RefreshCw className="size-3.5 animate-spin" />
+                ) : (
+                  <Unlock className="size-3.5" />
+                )}
+                <span>Unlock Selected ({unownedSelected.length})</span>
+              </ChamferButton>
+            ) : (
+              <ChamferButton
+                type="button"
+                variant="primary"
+                size="sm"
+                disabled={busy || items.length === 0}
+                onClick={() => void handleEquip()}
+              >
+                {busy ? (
+                  <RefreshCw className="size-3.5 animate-spin" />
+                ) : items.length === 0 ? (
+                  <Lock className="size-3.5" />
+                ) : (
+                  <Check className="size-3.5" />
+                )}
+                <span>Equip Loadout</span>
+              </ChamferButton>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export const ArenaHangarModal: React.FC<ArenaHangarModalProps> = ({
+  open,
+  onOpenChange,
+  units,
+}) => {
+  return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         showCloseButton={false}
@@ -254,158 +435,18 @@ export const ArenaHangarModal: React.FC<ArenaHangarModalProps> = ({
                   compact uint16 loadouts.
                 </DialogDescription>
               </div>
-              <div className="flex items-center gap-1.5 shrink-0">
-                <ChamferButton
-                  type="button"
-                  variant="ghost"
-                  size="xs"
-                  disabled={loading || busy}
-                  onClick={() => void loadCosmetics()}
-                  className="bg-[var(--spa-border-dim)]"
-                >
-                  <RefreshCw className={`size-3 ${loading ? 'animate-spin' : ''}`} />
-                  <span>Sync</span>
-                </ChamferButton>
-                <ChamferButton
-                  type="button"
-                  variant="telemetry"
-                  size="xs"
-                  onClick={() => onOpenChange(false)}
-                >
-                  Close
-                </ChamferButton>
-              </div>
+              <ChamferButton
+                type="button"
+                variant="telemetry"
+                size="xs"
+                onClick={() => onOpenChange(false)}
+              >
+                Close
+              </ChamferButton>
             </div>
           </DialogHeader>
 
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-3 p-4 overflow-y-auto">
-            {/* Left: Hull Roster Picker */}
-            <div className="md:col-span-4 flex flex-col gap-2 min-h-0">
-              <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider text-[var(--spa-text-secondary)]">
-                <span>Inspect Hull</span>
-                <span>{unitList.length} Active</span>
-              </div>
-              <ScrollArea className="h-[220px] md:h-[380px] rounded border border-[var(--spa-border-dim)] bg-[rgba(7,11,20,0.85)] p-1.5">
-                <div className="flex flex-col gap-1">
-                  {unitList.map((u) => {
-                    const active = u.unitClass === selectedUnitType;
-                    return (
-                      <button
-                        key={u.unitClass}
-                        type="button"
-                        onClick={() => setSelectedUnitType(u.unitClass)}
-                        className={`w-full px-2.5 py-2 spa-chamfer-sm border text-left flex items-center justify-between gap-2 transition-colors cursor-pointer ${
-                          active
-                            ? 'bg-[var(--spa-cyan-dim)] border-[var(--spa-cyan)] text-white'
-                            : 'bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-bright)] hover:text-white'
-                        }`}
-                      >
-                        <div className="min-w-0">
-                          <div className="font-display text-xs font-bold uppercase truncate">
-                            {u.displayName}
-                          </div>
-                          <div className="font-mono text-[10px] text-[var(--spa-text-muted)] truncate">
-                            {u.roleTag || u.unitClass}
-                          </div>
-                        </div>
-                        <span className="font-mono text-[10px] font-bold text-[var(--spa-amber-hot)] shrink-0">
-                          ${u.resourceCost}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </ScrollArea>
-            </div>
-
-            {/* Right: Isolated WebGL2 Live Inspector + Equip Controls */}
-            <div className="md:col-span-8 flex flex-col gap-3 min-w-0">
-              {open && (
-                <UnitWebGLInspect
-                  unitType={selectedUnitType}
-                  unitDisplayName={activeUnit?.displayName || selectedUnitType}
-                  liveryOptions={liveryOptions}
-                  trailOptions={trailOptions}
-                  shieldOptions={shieldOptions}
-                  selectedLiveryWireId={liveryWireId}
-                  selectedTrailWireId={trailWireId}
-                  selectedShieldWireId={shieldWireId}
-                  onSelectLivery={setLiveryWireId}
-                  onSelectTrail={setTrailWireId}
-                  onSelectShield={setShieldWireId}
-                  className="min-h-[340px]"
-                />
-              )}
-
-              {items.length === 0 && !loading && (
-                <div className="rounded border border-amber-500/40 bg-amber-500/10 px-3 py-2 font-mono text-[11px] text-amber-200">
-                  No cosmetics loaded from server yet. Run migration{' '}
-                  <code>027_spa_cosmetics.sql</code> on PostgreSQL and restart the server to seed
-                  the Hangar catalog.
-                </div>
-              )}
-
-              {statusMsg && (
-                <div
-                  className={`rounded border px-3 py-2 font-mono text-[11px] ${
-                    statusMsg.kind === 'ok'
-                      ? 'border-emerald-500/50 bg-emerald-500/10 text-emerald-200'
-                      : 'border-rose-500/50 bg-rose-500/10 text-rose-200'
-                  }`}
-                >
-                  {statusMsg.text}
-                </div>
-              )}
-
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[var(--spa-border-dim)]">
-                <label className="inline-flex items-center gap-2 font-mono text-[11px] text-[var(--spa-text-secondary)] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={applyToAllHulls}
-                    onChange={(e) => setApplyToAllHulls(e.target.checked)}
-                    className="accent-cyan-400"
-                  />
-                  <span>Apply fleet-wide (all hulls)</span>
-                </label>
-
-                <div className="flex items-center gap-2">
-                  {unownedSelected.length > 0 ? (
-                    <ChamferButton
-                      type="button"
-                      variant="primary"
-                      size="xs"
-                      disabled={busy}
-                      onClick={() => void handleUnlockSelected()}
-                    >
-                      {busy ? (
-                        <RefreshCw className="size-3 animate-spin" />
-                      ) : (
-                        <Unlock className="size-3" />
-                      )}
-                      <span>Unlock Selected ({unownedSelected.length})</span>
-                    </ChamferButton>
-                  ) : (
-                    <ChamferButton
-                      type="button"
-                      variant="primary"
-                      size="xs"
-                      disabled={busy || items.length === 0}
-                      onClick={() => void handleEquip()}
-                    >
-                      {busy ? (
-                        <RefreshCw className="size-3 animate-spin" />
-                      ) : items.length === 0 ? (
-                        <Lock className="size-3" />
-                      ) : (
-                        <Check className="size-3" />
-                      )}
-                      <span>Equip Loadout</span>
-                    </ChamferButton>
-                  )}
-                </div>
-              </div>
-            </div>
-          </div>
+          <ArenaHangarWorkspace units={units} active={open} embedded={false} />
         </TacticalFrame>
       </DialogContent>
     </Dialog>
