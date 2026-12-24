@@ -3300,14 +3300,20 @@ func TestAICommanderDeployTimeGating(t *testing.T) {
 
 	strPtr := func(s string) *string { return &s }
 
-	// 1. Incompatible unit (harvester assigned to nearest_threat) -> rejected, dock stays immutable
-	badSq := models.SPASquadComp{ID: 1, Name: "Bad", Formation: "wedge", Doctrine: "nearest_threat", Units: []string{"mining_barge"}}
-	r.seats[0].Loadout.Squads = []models.SPASquadComp{badSq}
-	if r.isSquadValidForAIDeploy(0, badSq) {
-		t.Fatal("expected mining_barge in nearest_threat to be rejected by AI deploy gate")
+	// 1. Pilot-First harvester & mixed squads with default sq.Doctrine="nearest_threat" are allowed
+	//    (resource-node matching is enforced by squadHarvestersMatchActiveNodes; dock stays immutable).
+	harvSq := models.SPASquadComp{ID: 1, Name: "Harv", Formation: "wedge", Doctrine: "nearest_threat", Units: []string{"mining_barge", "viper_interceptor"}}
+	r.seats[0].Loadout.Squads = []models.SPASquadComp{harvSq}
+	if !r.isSquadValidForAIDeploy(0, harvSq) {
+		t.Fatal("expected Pilot-First mixed harvester+escort squad with default nearest_threat doctrine to pass AI deploy gate")
 	}
 	if r.seats[0].Loadout.Squads[0].Doctrine != "nearest_threat" {
 		t.Fatal("expected AI commander squad config to remain immutable")
+	}
+	// Pure repair squad with default doctrine is gated on living friendly mobile ships (seat 1 has none)
+	defaultRepairSq := models.SPASquadComp{ID: 8, Name: "Triage", Formation: "wedge", Doctrine: "nearest_threat", Units: []string{"aegis_repair"}}
+	if r.isSquadValidForAIDeploy(1, defaultRepairSq) {
+		t.Fatal("expected pure-repair squad with default nearest_threat doctrine to wait until friendly mobile ships exist")
 	}
 
 	// 2. structure_hunter skipped when object class missing, allowed when present
@@ -3353,6 +3359,161 @@ func TestAICommanderDeployTimeGating(t *testing.T) {
 	r.world.CargoDrops = append(r.world.CargoDrops, &CargoDrop{ID: 7, Amount: 50, RemainingTicks: 100})
 	if !r.isSquadValidForAIDeploy(0, cargoSq) {
 		t.Fatal("expected cargo_hunter to be allowed when cargo drop exists")
+	}
+}
+
+func TestAICommanderBaseDefenseFlagshipNavAndLowHullRecovery(t *testing.T) {
+	cfg := testConfig()
+	cfg.Units["flagship"] = models.SPAUnitConfig{
+		UnitClass: "flagship", DisplayName: "Command Flagship", WeightClass: 9,
+		IsBase: true, UnifiedVitals: true, IsCommandShip: true,
+		ProjType: "laser", CanFire: true,
+		ShieldBase: 10000, HullBase: 14000, Speed: 1.8, TurnRate: 0.08,
+		DamagePerShot: 55, MaxCooldown: 16, ProjectileSpeed: 24, ProjectileRange: 460, OptimalRange: 340,
+		RallyAuraRadius: 320, IsEnabled: true,
+	}
+	cfg.GameModes = models.DefaultSPAGameModes()
+	r := NewArenaRoom("ai-bd-nav-room", "pve", cfg)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.skirmishMode = SpacePiratesArena.SkirmishModeBaseDefense
+	r.gameModeKey = "base_defense"
+	r.world.Env.Objects = nil
+	r.configureAISeatWithCharacterLocked(0, "", 0, 0)
+	r.configureAISeatWithCharacterLocked(1, "", 0, 0)
+
+	navCfg := models.AIFlagshipNavConfig{
+		DefaultStance:               "hold",
+		EvalIntervalSec:             0.5,
+		MinHoldSec:                  1.0,
+		EvadeShieldPct:              25,
+		EvadeHullPct:                50,
+		ReengageShieldPct:           65,
+		SupportHarvesterUnderFire:   false,
+		SupportMinFriendlyEscorts:   0,
+		AdvanceFleetPowerRatio:      0,
+		AdvanceEnemyFlagshipHullPct: 45,
+		AdvanceAfterMatchSec:        0,
+		HoldWhenEnemyInRange:        false,
+	}
+	r.seats[0].AIFlagshipNavConfig = &navCfg
+	r.startMatchLocked()
+
+	// Enemy stationary base starts at 500/5000 = 10% UnifiedHull/HullBase; must NOT trigger false ADVANCE!
+	r.tick = 180
+	r.stepAIFlagshipNavLocked(0, &r.seats[0])
+	if r.seats[0].FlagshipNavMode != SpacePiratesArena.FlagshipNavModeHold {
+		t.Fatalf("expected AI flagship to ignore stationary resource-health base (10%% bank) and remain HOLD, got %v", r.seats[0].FlagshipNavMode)
+	}
+
+	// Low-hull flagship enters EVADE when damaged, then recovers back to HOLD once shields >= 80% and 3s safe
+	flag0 := r.units[r.seats[0].FlagshipUnitID]
+	if flag0 == nil {
+		t.Fatal("expected seat 0 flagship to spawn in base_defense")
+	}
+	r.tick = 240
+	flag0.UnifiedHull = flag0.HullBase * 0.40 // 40% <= EvadeHullPct (50%)
+	flag0.UnifiedShield = flag0.ShieldBase * 0.20
+	flag0.LastDamagedTick = r.tick
+	r.stepAIFlagshipNavLocked(0, &r.seats[0])
+	if r.seats[0].FlagshipNavMode != SpacePiratesArena.FlagshipNavModeEvade {
+		t.Fatalf("expected damaged low-hull flagship to enter EVADE, got %v", r.seats[0].FlagshipNavMode)
+	}
+
+	// Still under fire / low shield -> stays EVADE
+	r.tick = 320
+	flag0.UnifiedShield = flag0.ShieldBase * 0.75
+	r.stepAIFlagshipNavLocked(0, &r.seats[0])
+	if r.seats[0].FlagshipNavMode != SpacePiratesArena.FlagshipNavModeEvade {
+		t.Fatalf("expected low-hull flagship at 75%% shield (<80%%) to remain EVADE, got %v", r.seats[0].FlagshipNavMode)
+	}
+
+	// Shields recharged >= 85% and >3s since LastDamagedTick -> exits EVADE cleanly instead of permanent lock
+	r.tick = 500
+	flag0.UnifiedShield = flag0.ShieldBase * 0.85
+	r.stepAIFlagshipNavLocked(0, &r.seats[0])
+	if r.seats[0].FlagshipNavMode != SpacePiratesArena.FlagshipNavModeHold {
+		t.Fatalf("expected low-hull flagship with 85%% shield and >3s safe to exit EVADE back to HOLD, got %v", r.seats[0].FlagshipNavMode)
+	}
+}
+
+func TestAICommanderWaveHoarderOpeningDeadlockAndPilotRoles(t *testing.T) {
+	cfg := testConfig()
+	cfg.PilotCatalog = buildTestPilotCatalog()
+	cfg.Resources["ore"] = models.SPAResource{ResourceKey: "ore", EnumCode: 1, HarvesterUnitClass: "mining_barge", DollarValuePerUnit: 10, YieldPerSec: 10}
+	r := NewArenaRoom("ai-macro-test", "pve", cfg)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.world.Env.Objects = []*envphysics.ActiveEnvObject{
+		{
+			ID: 7701, IsPermanent: true, ObjectType: "asteroid_cluster", Center: envphysics.Vec2{X: 1200, Y: 900}, BoundingRadius: 60,
+			Components: []*envphysics.EnvComponent{
+				{ID: 7702, ObjectID: 7701, Kind: "resource_node", Pos: envphysics.Vec2{X: 1200, Y: 900}, Radius: 24, IsNode: true, ResourceKey: "ore", ResourceEnumCode: 1},
+			},
+		},
+	}
+	r.configureAISeatWithCharacterLocked(0, "", 0, 0)
+	r.configureAISeatWithCharacterLocked(1, "", 0, 0)
+	r.startMatchLocked()
+
+	// 1. OpeningSequence deadlock prevention: squad 1 costs $1000 (> $500 bank, 0 passive income),
+	//    while squad 2 is a harvester squad ($85) with default nearest_threat doctrine.
+	r.seats[0].ResourceCurrent = 300
+	r.seats[0].Loadout.Squads = []models.SPASquadComp{
+		{ID: 1, Name: "Heavy", Formation: "wedge", Doctrine: "nearest_threat", Units: []string{"torpedo_bomber", "torpedo_bomber", "torpedo_bomber"}},
+		{ID: 2, Name: "Miner", Formation: "wedge", Doctrine: "nearest_threat", Units: []string{"mining_barge"}},
+	}
+	prof := models.DefaultAIDeployProfile()
+	prof.OpeningSequence = []int{1}
+	prof.OpeningWindowSec = 60
+	prof.MinHarvesters = 1
+	r.seats[0].AIDeployProfile = &prof
+	r.seats[0].AIOpeningIndex = 0
+	r.decideAIDeploy(0, prof)
+	_, harvs := r.countSeatUnits(0)
+	if harvs != 1 {
+		t.Fatalf("expected OpeningSequence deadlock guard to deploy MinHarvesters squad 2, got harvs=%d", harvs)
+	}
+
+	// 2. Pilot-aware role derivation matches cdr_target_harvesters (PilotID 103) despite default sq.Doctrine="nearest_threat"
+	pilotedRaider := models.SPASquadComp{
+		ID: 3, Name: "Corsair Raiders", Formation: "wedge", Doctrine: "nearest_threat",
+		Units:    []string{"viper_interceptor"},
+		PilotIDs: []int{103}, // Cdr. Kael -> cdr_target_harvesters
+	}
+	if !r.matchesDoctrinePref(pilotedRaider, "cargo_hunter") {
+		t.Fatal("expected piloted cdr_target_harvesters squad to match cargo_hunter role despite default sq.Doctrine")
+	}
+
+	// 3. wave_hoarder burst latch: saves until WaveTargetDollars, then deploys multiple squads down to reserve
+	r.seats[1].Loadout.Squads = []models.SPASquadComp{
+		{ID: 1, Name: "Viper Pair", Formation: "wedge", Doctrine: "nearest_threat", Units: []string{"viper_interceptor", "viper_interceptor"}}, // $100
+	}
+	waveProf := models.DefaultAIDeployProfile()
+	waveProf.DeployTempo = "wave_hoarder"
+	waveProf.OpeningWindowSec = 0
+	waveProf.MinHarvesters = 0
+	waveProf.MaxHarvesters = 0
+	waveProf.EmergencyReserveDollars = 100
+	waveProf.WaveTargetDollars = 400
+	r.seats[1].AIDeployProfile = &waveProf
+
+	r.seats[1].ResourceCurrent = 350 // below waveTarget 400 -> holds
+	r.decideAIDeploy(1, waveProf)
+	if ships, _ := r.countSeatUnits(1); ships != 0 {
+		t.Fatalf("expected wave_hoarder to hold below $400, got ships=%d", ships)
+	}
+
+	r.seats[1].ResourceCurrent = 400 // crosses threshold -> latches AIWaveBurstActive and deploys #1 ($300 left)
+	r.decideAIDeploy(1, waveProf)
+	r.seats[1].DeployCooldown = 0
+	// Second decision at $300 (< 400, > reserve 100) MUST still deploy burst squad #2!
+	r.decideAIDeploy(1, waveProf)
+	if ships, _ := r.countSeatUnits(1); ships != 4 {
+		t.Fatalf("expected wave_hoarder burst latch to deploy 2 squads (4 ships), got ships=%d (cap=%d, burst=%v)",
+			ships, r.seats[1].ResourceCurrent, r.seats[1].AIWaveBurstActive)
 	}
 }
 
@@ -3490,8 +3651,8 @@ func TestBaseDefenseResourceHealthDualSpawnAndRaiding(t *testing.T) {
 	if s0.FlagshipAlive || r.canDeployLocked(0) {
 		t.Fatal("expected flagship loss to lock out deployments")
 	}
-	if def.Doctrine != "flagship" || def.DoctrineTargetRef != "ally" {
-		t.Fatalf("expected surviving unit to defer to flagship/ally base defense, got %q/%q", def.Doctrine, def.DoctrineTargetRef)
+	if !def.ForceBaseDefense || def.Doctrine != "base" || def.DoctrineTargetRef != "ally" {
+		t.Fatalf("expected surviving unit to defer to base/ally defense with ForceBaseDefense=true, got force=%v %q/%q", def.ForceBaseDefense, def.Doctrine, def.DoctrineTargetRef)
 	}
 	if s0.Eliminated {
 		t.Fatal("expected seat 0 NOT to be eliminated while surviving units remain")

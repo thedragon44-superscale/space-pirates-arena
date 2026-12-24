@@ -56,6 +56,7 @@ type Seat struct {
 	AIFlagshipNavConfig *models.AIFlagshipNavConfig
 	AISquadCursor       int
 	AIOpeningIndex      int
+	AIWaveBurstActive   bool
 	AISquadReadyTick    [8]uint64
 	NextNavEvalTick     uint64
 	NavStanceSinceTick  uint64
@@ -168,6 +169,7 @@ type Unit struct {
 	LastAttackerSeat   int8
 	LastAttackedTick   uint64
 	LastDamagedTick    uint64
+	LastKillTick       uint64
 
 	// Cryo, Rally & Repair Resupply Loop
 	CryoRadius      float64
@@ -184,6 +186,8 @@ type Unit struct {
 	DecloakedUntilTick uint64
 	EnvDragScale       float64
 	EnvAccel           Vec2
+	ImmuneGasDeep      bool
+	ImmuneRiftCore     bool
 
 	// Harvester Cargo & Pure-Harvest Loop
 	ResourceKey       string
@@ -207,6 +211,8 @@ type Unit struct {
 	AvoidSide          int8
 	AvoidHoldTicks     int
 	Reforming          bool
+	Retreating         bool
+	ForceBaseDefense   bool
 	FormationHeading   float64
 	HasFormHeading     bool
 	CachedTargetID     string
@@ -221,12 +227,13 @@ type Unit struct {
 }
 
 type Projectile struct {
-	ID            string
-	OwnerID       string
-	ShooterUnitID string
-	SeatIndex     int8
-	ProjType      string
-	Pos           Vec2
+	ID                string
+	OwnerID           string
+	ShooterUnitID     string
+	SeatIndex         int8
+	ProjType          string
+	CosmeticKitWireID uint16
+	Pos               Vec2
 	PrevPos       Vec2
 	JustSpawned   bool
 	Vel           Vec2

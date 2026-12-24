@@ -815,6 +815,9 @@ export const CommanderNarrativeSection: React.FC<CommanderNarrativeSectionProps>
                       emptyLabel="HUD"
                       compact
                       disabled={busy}
+                      defaultCutoutMode="solid_key"
+                      defaultCutoutAspect="portrait_3_4"
+                      maxCutoutDim={1024}
                       className="w-16 h-20"
                       borderClassName={getFactionTheme(frameStyle).borderClass}
                       onUploaded={(asset) => {
@@ -859,6 +862,9 @@ export const CommanderNarrativeSection: React.FC<CommanderNarrativeSectionProps>
                       emptyLabel="Upload Sprite"
                       emptySublabel="Click or Drop"
                       disabled={busy}
+                      defaultCutoutMode="solid_key"
+                      defaultCutoutAspect="portrait_3_4"
+                      maxCutoutDim={1024}
                       className="w-28 h-36"
                       borderClassName={getFactionTheme(frameStyle).borderClass}
                       onUploaded={(asset) => {

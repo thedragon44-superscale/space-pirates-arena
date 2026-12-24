@@ -324,8 +324,8 @@ func (g *harvesterNavCache) findPathWithOpts(u *Unit, dest Vec2, includeCongesti
 	}
 	g.ensureSeat(u.SeatIndex)
 
-	ignoreGasDeep := u.UnitType == "plasma_skimmer"
-	ignoreRift := u.UnitType == "grav_extractor"
+	ignoreGasDeep := isUnitImmuneGasDeep(u)
+	ignoreRift := isUnitImmuneRiftCore(u)
 	seatIdx := u.SeatIndex
 
 	sc, sr := g.worldToCell(u.Pos.X, u.Pos.Y)

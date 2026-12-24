@@ -131,8 +131,17 @@ func (rcv *SPACompactUnit) MutateCosmeticShieldId(n uint16) bool {
 	return rcv._tab.MutateUint16(rcv._tab.Pos+flatbuffers.UOffsetT(46), n)
 }
 
-func CreateSPACompactUnit(builder *flatbuffers.Builder, id uint32, unitTypeIdx uint16, flags uint16, seatIndex int8, resourceType ResourceType, shieldPctBp uint16, hullPctBp uint16, cargoCapacity uint16, pos_x float32, pos_y float32, vel_x float32, vel_y float32, angle float32, cargoHeld int32, cosmeticSkinId uint16, cosmeticLiveryId uint16, cosmeticTrailId uint16, cosmeticShieldId uint16) flatbuffers.UOffsetT {
-	builder.Prep(4, 48)
+func (rcv *SPACompactUnit) CosmeticKitId() uint16 {
+	return rcv._tab.GetUint16(rcv._tab.Pos + flatbuffers.UOffsetT(48))
+}
+func (rcv *SPACompactUnit) MutateCosmeticKitId(n uint16) bool {
+	return rcv._tab.MutateUint16(rcv._tab.Pos+flatbuffers.UOffsetT(48), n)
+}
+
+func CreateSPACompactUnit(builder *flatbuffers.Builder, id uint32, unitTypeIdx uint16, flags uint16, seatIndex int8, resourceType ResourceType, shieldPctBp uint16, hullPctBp uint16, cargoCapacity uint16, pos_x float32, pos_y float32, vel_x float32, vel_y float32, angle float32, cargoHeld int32, cosmeticSkinId uint16, cosmeticLiveryId uint16, cosmeticTrailId uint16, cosmeticShieldId uint16, cosmeticKitId uint16) flatbuffers.UOffsetT {
+	builder.Prep(4, 52)
+	builder.Pad(2)
+	builder.PrependUint16(cosmeticKitId)
 	builder.PrependUint16(cosmeticShieldId)
 	builder.PrependUint16(cosmeticTrailId)
 	builder.PrependUint16(cosmeticLiveryId)

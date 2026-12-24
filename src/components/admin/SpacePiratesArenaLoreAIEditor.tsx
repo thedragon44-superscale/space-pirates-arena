@@ -1326,6 +1326,9 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
                         tags={portraitUploadTags}
                         emptyLabel="Upload Portrait"
                         emptySublabel="Click or Drop"
+                        defaultCutoutMode="solid_key"
+                        defaultCutoutAspect="portrait_3_4"
+                        maxCutoutDim={1024}
                         className="w-28 h-36"
                         onUploaded={(asset) => {
                           updateDraft((p) => ({ ...p, portraitPath: asset.filePath }));

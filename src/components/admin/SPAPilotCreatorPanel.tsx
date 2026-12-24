@@ -52,6 +52,9 @@ import { PilotCcgCard } from '../common/PilotCcgCard';
 import { RANK_SYMBOL_OPTIONS, RankSymbolIcon } from '../common/RankSymbolIcon';
 import { SPAPilotPacksEditor } from './SPAPilotPacksEditor';
 import { UnitStatModifiersEditor } from './UnitStatModifiersEditor';
+import { PilotCosmeticKitStudio } from './PilotCosmeticKitStudio';
+import { type SPACosmeticKit, fetchSPACosmeticKits } from '../../services/spaService';
+import { invalidateSkinnedThumbnailCache } from '../../renderer/webgl2/shipThumbnailBaker';
 import {
   buildUnitModifierRegistryMap,
   formatPerkModifierSummary,
@@ -90,6 +93,7 @@ import type { PilotCreatorSubTab } from './AdminNavDrawer';
 type PilotInspectorTab =
   | 'identity'
   | 'framing'
+  | 'cosmetics'
   | 'combat'
   | 'comms'
   | 'doctrines'
@@ -159,12 +163,15 @@ const FORMATION_SHAPES = [
   'none',
   'wedge',
   'line',
-  'column',
-  'echelon',
+  'flank',
   'guard_ring',
-  'phalanx',
-  'skirmish_spread',
+  'column',
   'diamond',
+  'echelon_left',
+  'echelon_right',
+  'phalanx',
+  'crescent',
+  'skirmish_spread',
 ];
 
 const SKILL_TRIGGERS = [
@@ -417,11 +424,31 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
 
   const subTab = activeSubTab;
   const [inspectorTab, setInspectorTab] = useState<PilotInspectorTab>('identity');
+  const [cosmeticKits, setCosmeticKits] = useState<SPACosmeticKit[]>([]);
+  const [cosmeticKitDraft, setCosmeticKitDraft] = useState<SPACosmeticKit | null>(null);
+  const [cosmeticKitDirty, setCosmeticKitDirty] = useState(false);
   const [pendingConfirmDelete, setPendingConfirmDelete] = useState<PendingConfirmDelete | null>(
     null
   );
   const [pendingPilotSwitch, setPendingPilotSwitch] = useState<PilotProfile | null>(null);
   const [pilotDraft, setPilotDraft] = useState<PilotProfile>(() => emptyPilot('ensign'));
+
+  useEffect(() => {
+    void fetchSPACosmeticKits(true).then((res) => {
+      setCosmeticKits(res.kits);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!pilotDraft.cosmeticKitId) {
+      setCosmeticKitDraft(null);
+      setCosmeticKitDirty(false);
+      return;
+    }
+    const found = cosmeticKits.find((k) => k.id === pilotDraft.cosmeticKitId) ?? null;
+    setCosmeticKitDraft(found ? { ...found } : null);
+    setCosmeticKitDirty(false);
+  }, [pilotDraft.pilotId, pilotDraft.cosmeticKitId, cosmeticKits]);
   const [searchFilter, setSearchFilter] = useState('');
   const [libraryRankFilter, setLibraryRankFilter] = useState<string>('all');
   const [libraryFactionFilter, setLibraryFactionFilter] = useState<string>('all');
@@ -528,14 +555,18 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
       'backgroundAssetKey',
       'cardFrameColor',
       'cardRailColor',
+      'cosmeticKitId',
       'formationPlacementPref',
       'preferredUnitClass',
       'doctrineIds',
       'skillIds',
       'perkIds',
     ];
-    return keys.filter((k) => JSON.stringify(pilotDraft[k]) !== JSON.stringify(savedPilot[k])).length;
-  }, [savedPilot, pilotDraft]);
+    const baseDiff = keys.filter(
+      (k) => JSON.stringify(pilotDraft[k]) !== JSON.stringify(savedPilot[k])
+    ).length;
+    return baseDiff + (cosmeticKitDirty ? 1 : 0);
+  }, [savedPilot, pilotDraft, cosmeticKitDirty]);
 
   const pilotsById = useMemo(() => {
     const m = new Map<number, PilotProfile>();
@@ -790,8 +821,17 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
           flipX: Boolean(framing.flipX),
         },
       };
-      const res = await saveAdminPilot(payload);
+      const res = await saveAdminPilot(
+        payload,
+        cosmeticKitDirty && cosmeticKitDraft ? cosmeticKitDraft : null
+      );
       applyCatalogUpdate(res.catalog);
+      if (cosmeticKitDirty && cosmeticKitDraft) {
+        const refreshed = await fetchSPACosmeticKits(true);
+        setCosmeticKits(refreshed.kits);
+        invalidateSkinnedThumbnailCache();
+        setCosmeticKitDirty(false);
+      }
       const saved = res.catalog.pilots.find((p) => p.pilotId === res.pilotId);
       if (saved) setPilotDraft(saved);
       setStatusMsg({ kind: 'ok', text: `Saved pilot #${res.pilotId} (${pilotDraft.name})` });
@@ -1039,6 +1079,12 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
     () => [
       { id: 'identity', label: 'Identity', accent: 'amber' },
       { id: 'framing', label: 'Framing', accent: 'cyan' },
+      {
+        id: 'cosmetics',
+        label: 'Cosmetics & Card',
+        badge: cosmeticKitDraft ? 1 : undefined,
+        accent: 'magenta',
+      },
       { id: 'combat', label: 'Combat Role', accent: 'emerald' },
       { id: 'comms', label: 'Comms', accent: 'cyan' },
       {
@@ -1060,7 +1106,7 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
         accent: 'magenta',
       },
     ],
-    [equippedLegalDoctrineCount, equippedLegalSkillCount, equippedLegalPerkCount]
+    [equippedLegalDoctrineCount, equippedLegalSkillCount, equippedLegalPerkCount, cosmeticKitDraft]
   );
 
   if (loading && !catalog) {
@@ -1299,6 +1345,7 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                     doctrinesById={doctrinesById}
                     skillsById={skillsById}
                     perksById={perksById}
+                    cosmeticKit={cosmeticKitDraft}
                   />
                 </div>
                 <span className="font-mono text-[9px] font-bold uppercase text-[var(--spa-text-muted)]">
@@ -1310,7 +1357,7 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                 variant="portrait"
                 category="portrait"
                 label="Pilot Sprite"
-                helperText="PNG/WebP (max 1024px)"
+                helperText="PNG/JPG/WebP • AI cutout → RGBA WebP"
                 value={pilotDraft.portraitAssetKey}
                 framing={activePortraitFraming}
                 tags={[
@@ -1322,6 +1369,7 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                 compact
                 disabled={busy}
                 pickerTitle="Select Pilot Sprite Asset"
+                alphaCutout={{ defaultMode: 'ai', defaultAspect: 'portrait_3_4', maxDim: 1024 }}
                 onChange={(path) =>
                   setPilotDraft((prev) => ({ ...prev, portraitAssetKey: path }))
                 }
@@ -1507,6 +1555,42 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                         portraitFraming: nextFraming,
                       }))
                     }
+                  />
+                )}
+
+                {/* TAB: SIGNATURE COSMETICS & COLLECTOR CARD STUDIO */}
+                {inspectorTab === 'cosmetics' && (
+                  <PilotCosmeticKitStudio
+                    pilot={pilotDraft}
+                    rank={selectedRank}
+                    faction={selectedFaction}
+                    allKits={cosmeticKits}
+                    draftKit={cosmeticKitDraft}
+                    busy={busy}
+                    onChangeDraft={(next) => {
+                      setCosmeticKitDraft(next);
+                      setCosmeticKitDirty(Boolean(next));
+                    }}
+                    onBindExistingKit={(kit) => {
+                      setCosmeticKitDraft(kit);
+                      setCosmeticKitDirty(false);
+                      setPilotDraft((prev) => ({
+                        ...prev,
+                        cosmeticKitId: kit?.id ?? 0,
+                        cosmeticKitWireId: kit?.wireId ?? 0,
+                      }));
+                    }}
+                    onCatalogUpdated={(kits, boundKit) => {
+                      setCosmeticKits(kits);
+                      setCosmeticKitDraft(boundKit ? { ...boundKit } : null);
+                      setCosmeticKitDirty(false);
+                      setPilotDraft((prev) => ({
+                        ...prev,
+                        cosmeticKitId: boundKit?.id ?? 0,
+                        cosmeticKitWireId: boundKit?.wireId ?? 0,
+                      }));
+                    }}
+                    onStatus={setStatusMsg}
                   />
                 )}
 

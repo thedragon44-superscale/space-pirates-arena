@@ -239,6 +239,14 @@ func ApplyProjectileEnvPhysicsSwept(prevPos Vec2, p *Projectile, world *WorldSta
 	return blocked, hitT, Vec2{X: hitPos.X, Y: hitPos.Y}
 }
 
+func isUnitImmuneGasDeep(u *Unit) bool {
+	return u != nil && (u.ImmuneGasDeep || u.UnitType == "plasma_skimmer")
+}
+
+func isUnitImmuneRiftCore(u *Unit) bool {
+	return u != nil && (u.ImmuneRiftCore || u.UnitType == "grav_extractor")
+}
+
 // ComputeHazardAvoidanceVector steers Arena ships away from lethal Gas Giant Cores, Comets, and Rift Cores.
 // Uses object-type filtering and broad-phase squared-distance culling to stay O(1) for non-hazard objects.
 func ComputeHazardAvoidanceVector(u *Unit, world *WorldState) (Vec2, bool) {
@@ -290,14 +298,14 @@ func ComputeHazardAvoidanceVector(u *Unit, world *WorldState) (Vec2, bool) {
 				safe = c.Radius + shipR + 85.0
 				mult = 3.0
 			case "gas_deep":
-				if u.UnitType == "plasma_skimmer" {
+				if isUnitImmuneGasDeep(u) {
 					continue
 				}
 				safe = c.Radius + shipR + 28.0
 				mult = 1.5
 				isGasDeep = true
 			case "rift_core":
-				if u.UnitType == "grav_extractor" {
+				if isUnitImmuneRiftCore(u) {
 					continue
 				}
 				safe = c.Radius + shipR + 55.0

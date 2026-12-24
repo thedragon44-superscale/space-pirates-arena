@@ -466,7 +466,7 @@ func (rcv *SPAServerState) CompactUnits(obj *SPACompactUnit, j int) bool {
 	o := flatbuffers.UOffsetT(rcv._tab.Offset(64))
 	if o != 0 {
 		x := rcv._tab.Vector(o)
-		x += flatbuffers.UOffsetT(j) * 48
+		x += flatbuffers.UOffsetT(j) * 52
 		obj.Init(rcv._tab.Bytes, x)
 		return true
 	}
@@ -740,7 +740,7 @@ func SPAServerStateAddCompactUnits(builder *flatbuffers.Builder, compactUnits fl
 	builder.PrependUOffsetTSlot(30, flatbuffers.UOffsetT(compactUnits), 0)
 }
 func SPAServerStateStartCompactUnitsVector(builder *flatbuffers.Builder, numElems int) flatbuffers.UOffsetT {
-	return builder.StartVector(48, numElems, 4)
+	return builder.StartVector(52, numElems, 4)
 }
 func SPAServerStateAddCompactProjectiles(builder *flatbuffers.Builder, compactProjectiles flatbuffers.UOffsetT) {
 	builder.PrependUOffsetTSlot(31, flatbuffers.UOffsetT(compactProjectiles), 0)

@@ -81,12 +81,18 @@ cosmeticShieldId():number {
   return this.bb!.readUint16(this.bb_pos + 46);
 }
 
-static sizeOf():number {
-  return 48;
+cosmeticKitId():number {
+  return this.bb!.readUint16(this.bb_pos + 48);
 }
 
-static createSPACompactUnit(builder:flatbuffers.Builder, id: number, unit_type_idx: number, flags: number, seat_index: number, resource_type: ResourceType, shield_pct_bp: number, hull_pct_bp: number, cargo_capacity: number, pos_x: number, pos_y: number, vel_x: number, vel_y: number, angle: number, cargo_held: number, cosmetic_skin_id: number, cosmetic_livery_id: number, cosmetic_trail_id: number, cosmetic_shield_id: number):flatbuffers.Offset {
-  builder.prep(4, 48);
+static sizeOf():number {
+  return 52;
+}
+
+static createSPACompactUnit(builder:flatbuffers.Builder, id: number, unit_type_idx: number, flags: number, seat_index: number, resource_type: ResourceType, shield_pct_bp: number, hull_pct_bp: number, cargo_capacity: number, pos_x: number, pos_y: number, vel_x: number, vel_y: number, angle: number, cargo_held: number, cosmetic_skin_id: number, cosmetic_livery_id: number, cosmetic_trail_id: number, cosmetic_shield_id: number, cosmetic_kit_id: number):flatbuffers.Offset {
+  builder.prep(4, 52);
+  builder.pad(2);
+  builder.writeInt16(cosmetic_kit_id);
   builder.writeInt16(cosmetic_shield_id);
   builder.writeInt16(cosmetic_trail_id);
   builder.writeInt16(cosmetic_livery_id);

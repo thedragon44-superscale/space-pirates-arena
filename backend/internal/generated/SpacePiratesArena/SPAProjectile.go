@@ -103,8 +103,20 @@ func (rcv *SPAProjectile) Vel(obj *Vec2) *Vec2 {
 	return nil
 }
 
+func (rcv *SPAProjectile) CosmeticKitId() uint16 {
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(16))
+	if o != 0 {
+		return rcv._tab.GetUint16(o + rcv._tab.Pos)
+	}
+	return 0
+}
+
+func (rcv *SPAProjectile) MutateCosmeticKitId(n uint16) bool {
+	return rcv._tab.MutateUint16Slot(16, n)
+}
+
 func SPAProjectileStart(builder *flatbuffers.Builder) {
-	builder.StartObject(6)
+	builder.StartObject(7)
 }
 func SPAProjectileAddId(builder *flatbuffers.Builder, id flatbuffers.UOffsetT) {
 	builder.PrependUOffsetTSlot(0, flatbuffers.UOffsetT(id), 0)
@@ -123,6 +135,9 @@ func SPAProjectileAddPos(builder *flatbuffers.Builder, pos flatbuffers.UOffsetT)
 }
 func SPAProjectileAddVel(builder *flatbuffers.Builder, vel flatbuffers.UOffsetT) {
 	builder.PrependStructSlot(5, flatbuffers.UOffsetT(vel), 0)
+}
+func SPAProjectileAddCosmeticKitId(builder *flatbuffers.Builder, cosmeticKitId uint16) {
+	builder.PrependUint16Slot(6, cosmeticKitId, 0)
 }
 func SPAProjectileEnd(builder *flatbuffers.Builder) flatbuffers.UOffsetT {
 	return builder.EndObject()

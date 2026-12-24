@@ -40,12 +40,12 @@ export function formatCompactBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-function replaceExt(filename: string, nextExt: string): string {
+export function replaceExt(filename: string, nextExt: string): string {
   const stem = filename.replace(/\.[^.]+$/, '') || 'asset';
   return `${stem}${nextExt}`;
 }
 
-async function sniffBlobFormat(blob: Blob): Promise<'webp' | 'png' | 'jpeg' | 'unknown'> {
+export async function sniffBlobFormat(blob: Blob): Promise<'webp' | 'png' | 'jpeg' | 'unknown'> {
   try {
     const buf = await blob.slice(0, 12).arrayBuffer();
     const b = new Uint8Array(buf);
@@ -72,7 +72,7 @@ async function sniffBlobFormat(blob: Blob): Promise<'webp' | 'png' | 'jpeg' | 'u
   return 'unknown';
 }
 
-function canvasToBlob(
+export function canvasToBlob(
   canvas: HTMLCanvasElement,
   mimeType: string,
   quality?: number

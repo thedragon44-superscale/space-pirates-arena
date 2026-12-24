@@ -1,6 +1,7 @@
 package db
 
 import (
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -160,7 +161,7 @@ func LoadLoreAICache() error {
 	}
 	rRows.Close()
 
-	// 5. AI Naval Commanders (joined with Rank, Navy, Nation, Planet)
+	// 5. AI Naval Commanders (joined with Rank, Navy, Nation, Planet, and optional Cosmetic Kit)
 	cRows, err := Conn.Query(`
 		SELECT
 			c.commander_id, c.navy_id, c.rank_id, c.name, c.callsign, c.bio,
@@ -170,12 +171,15 @@ func LoadLoreAICache() error {
 			r.rank_order, r.title, r.abbreviation,
 			nv.name, nv.accent_color,
 			n.nation_id, n.name,
-			p.planet_id, p.name
+			p.planet_id, p.name,
+			COALESCE(c.cosmetic_kit_id, 0),
+			COALESCE(k.wire_id, 0)
 		FROM spa_ai_commanders c
 		JOIN lore_naval_ranks r ON r.rank_id = c.rank_id
 		JOIN lore_navies nv ON nv.navy_id = c.navy_id
 		JOIN lore_nations n ON n.nation_id = nv.nation_id
 		JOIN lore_planets p ON p.planet_id = n.planet_id
+		LEFT JOIN public.sp_cosmetic_kits k ON k.id = c.cosmetic_kit_id AND k.is_active = TRUE
 		ORDER BY p.planet_id ASC, nv.navy_id ASC, r.rank_order DESC, c.commander_id ASC
 	`)
 	if err != nil {
@@ -187,6 +191,7 @@ func LoadLoreAICache() error {
 	for cRows.Next() {
 		var c models.SPAAICommander
 		var portraitFramingRaw, indivRaw, squadsRaw, profileRaw, navRaw []byte
+		var kitWireID int16
 		if err := cRows.Scan(
 			&c.CommanderID, &c.NavyID, &c.RankID, &c.Name, &c.Callsign, &c.Bio,
 			&c.PortraitPath, &portraitFramingRaw,
@@ -196,9 +201,13 @@ func LoadLoreAICache() error {
 			&c.NavyName, &c.NavyAccentColor,
 			&c.NationID, &c.NationName,
 			&c.PlanetID, &c.PlanetName,
+			&c.CosmeticKitID, &kitWireID,
 		); err != nil {
 			cRows.Close()
 			return fmt.Errorf("scan spa_ai_commanders: %w", err)
+		}
+		if kitWireID > 0 {
+			c.CosmeticKitWireID = uint16(kitWireID)
 		}
 		if len(portraitFramingRaw) > 0 && json.Valid(portraitFramingRaw) {
 			c.PortraitFraming = json.RawMessage(append([]byte(nil), portraitFramingRaw...))
@@ -256,6 +265,10 @@ func cloneCommander(c models.SPAAICommander) models.SPAAICommander {
 		}
 		sqCopy.Units = make([]string, len(sq.Units))
 		copy(sqCopy.Units, sq.Units)
+		if len(sq.PilotIDs) > 0 {
+			sqCopy.PilotIDs = make([]int, len(sq.PilotIDs))
+			copy(sqCopy.PilotIDs, sq.PilotIDs)
+		}
 		cp.Squads[i] = sqCopy
 	}
 	return cp
@@ -624,6 +637,42 @@ func validateAndNormalizeAICommander(c *models.SPAAICommander) error {
 		cleanedSquads = append(cleanedSquads, sq)
 	}
 	sort.Slice(cleanedSquads, func(i, j int) bool { return cleanedSquads[i].ID < cleanedSquads[j].ID })
+
+	// Validate any embedded PilotIDs across the commander's 8 squads (40 slots) against spa_pilot_ranks
+	var embeddedPilotSlots []models.PlayerFleetPilotSlot
+	for i := range cleanedSquads {
+		sq := &cleanedSquads[i]
+		if len(sq.PilotIDs) == 0 {
+			continue
+		}
+		if len(sq.PilotIDs) > len(sq.Units) {
+			sq.PilotIDs = sq.PilotIDs[:len(sq.Units)]
+		}
+		b := int16(1)
+		q := int16(sq.ID)
+		if sq.ID > 4 {
+			b = 2
+			q = int16(sq.ID - 4)
+		}
+		for shipIdx, pid := range sq.PilotIDs {
+			if pid <= 0 {
+				continue
+			}
+			embeddedPilotSlots = append(embeddedPilotSlots, models.PlayerFleetPilotSlot{
+				BattalionIndex: b,
+				SquadSlot:      q,
+				ShipIndex:      int16(shipIdx),
+				UnitClass:      sq.Units[shipIdx],
+				PilotID:        pid,
+			})
+		}
+	}
+	if len(embeddedPilotSlots) > 0 && len(snap.PilotCatalog.RanksOrdered) > 0 {
+		if err := ValidatePlayerFleetPilots(embeddedPilotSlots, snap.PilotCatalog, snap.Units); err != nil {
+			return err
+		}
+	}
+
 	c.Squads = cleanedSquads
 	c.IndividualUnits = derivedIndiv
 	c.DeployProfile = models.NormalizeAIDeployProfile(c.DeployProfile)
@@ -660,6 +709,11 @@ func UpsertSPAAICommander(c *models.SPAAICommander) (int, error) {
 		portraitFramingStr = "{}"
 	}
 
+	var kitID sql.NullInt64
+	if c.CosmeticKitID > 0 {
+		kitID = sql.NullInt64{Int64: int64(c.CosmeticKitID), Valid: true}
+	}
+
 	var id int
 	if c.CommanderID > 0 {
 		err = Conn.QueryRow(`
@@ -667,25 +721,25 @@ func UpsertSPAAICommander(c *models.SPAAICommander) (int, error) {
 			SET navy_id = $1, rank_id = $2, name = $3, callsign = $4, bio = $5,
 			    portrait_path = $6, portrait_framing_json = $7::jsonb,
 			    individual_units = $8, squads = $9, deploy_profile = $10,
-			    flagship_nav_config = $11, is_enabled = $12, updated_at = NOW()
-			WHERE commander_id = $13
+			    flagship_nav_config = $11, is_enabled = $12, cosmetic_kit_id = $13, updated_at = NOW()
+			WHERE commander_id = $14
 			RETURNING commander_id
 		`,
 			c.NavyID, c.RankID, c.Name, c.Callsign, c.Bio,
 			c.PortraitPath, portraitFramingStr,
 			indivJSON, squadsJSON, profileJSON, navJSON,
-			c.IsEnabled, c.CommanderID,
+			c.IsEnabled, kitID, c.CommanderID,
 		).Scan(&id)
 	} else {
 		err = Conn.QueryRow(`
 			INSERT INTO spa_ai_commanders (
 				navy_id, rank_id, name, callsign, bio, portrait_path, portrait_framing_json,
-				individual_units, squads, deploy_profile, flagship_nav_config, is_enabled, updated_at
-			) VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9,$10,$11,$12,NOW())
+				individual_units, squads, deploy_profile, flagship_nav_config, is_enabled, cosmetic_kit_id, updated_at
+			) VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9,$10,$11,$12,$13,NOW())
 			RETURNING commander_id
 		`,
 			c.NavyID, c.RankID, c.Name, c.Callsign, c.Bio, c.PortraitPath, portraitFramingStr,
-			indivJSON, squadsJSON, profileJSON, navJSON, c.IsEnabled,
+			indivJSON, squadsJSON, profileJSON, navJSON, c.IsEnabled, kitID,
 		).Scan(&id)
 	}
 	if err != nil {

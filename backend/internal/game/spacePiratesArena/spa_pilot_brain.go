@@ -2,6 +2,7 @@ package spacePiratesArena
 
 import (
 	"math"
+	"sort"
 
 	"space-pirates-arena-server/internal/models"
 )
@@ -51,6 +52,8 @@ type ActivePilotSkill struct {
 	CooldownTicks        int
 	CooldownRemaining    int
 	ActiveTicksRemaining int
+	HasTriggered         bool
+	LastTriggerTick      uint64
 	Modifiers            [MaxSkillModifiers]models.UnitStatModifier
 	ModCount             int
 	HasDeployAux         bool
@@ -85,6 +88,11 @@ type PilotBrainRuntime struct {
 	BaseLoopCohesion       float64
 	BaseLoopDisengageHPPct float64
 	BaseLoopRangeMult      float64
+
+	// Blended effective behavioral weights across base_loop + all active officer layers
+	EffectiveAggression float64
+	EffectiveCaution    float64
+	EffectiveCohesion   float64
 
 	// Layer 2: Formation (Lieutenant)
 	FormationShape         string
@@ -122,12 +130,9 @@ type PilotBrainRuntime struct {
 	AuxHPMult            float64
 
 	// Temporary active skill accumulators (updated allocation-free inside 60Hz loop)
-	TempSpeedMult       float64
-	TempDamageMult      float64
-	TempFireRateMult    float64
-	TempDamageTakenMult float64
-	TempHarvestMult     float64
-	ActiveSkillModDirty bool
+	TempDamageTakenMult    float64
+	BypassShieldRegenDelay bool
+	ActiveSkillModDirty    bool
 }
 
 // EffectiveDisengageHPPct returns the active tactical/base disengagement threshold.
@@ -327,11 +332,28 @@ func HydrateSquadBrain(members []*Unit, catalog *models.PilotCatalogSnapshot) {
 			}
 		}
 
-		// Highest-ranking living officer becomes squad leader & sets formation placement preference
-		if leaderIdx < 0 ||
-			rank.RankOrder > leaderRankOrd ||
-			(rank.RankOrder == leaderRankOrd && (u.SlotOffset < living[leaderIdx].SlotOffset ||
-				(u.SlotOffset == living[leaderIdx].SlotOffset && u.SeqID < living[leaderIdx].SeqID))) {
+		// Highest-ranking living officer becomes squad leader & sets formation placement preference.
+		// On equal rank ties, prefer combat ships over harvesters/repair units, then higher WeightClass.
+		isBetterLeader := false
+		if leaderIdx < 0 {
+			isBetterLeader = true
+		} else if rank.RankOrder != leaderRankOrd {
+			isBetterLeader = rank.RankOrder > leaderRankOrd
+		} else {
+			best := living[leaderIdx]
+			candCombat := !u.IsHarvester && !isRepairUnit(u)
+			bestCombat := !best.IsHarvester && !isRepairUnit(best)
+			if candCombat != bestCombat {
+				isBetterLeader = candCombat
+			} else if u.WeightClass != best.WeightClass {
+				isBetterLeader = u.WeightClass > best.WeightClass
+			} else if u.SlotOffset != best.SlotOffset {
+				isBetterLeader = u.SlotOffset < best.SlotOffset
+			} else {
+				isBetterLeader = u.SeqID < best.SeqID
+			}
+		}
+		if isBetterLeader {
 			leaderIdx = i
 			leaderRankOrd = rank.RankOrder
 			leaderPlace = pilot.FormationPlacementPref
@@ -361,7 +383,7 @@ func HydrateSquadBrain(members []*Unit, catalog *models.PilotCatalogSnapshot) {
 	tactDoc, tactPilotID, tactDegraded := resolveLayerDoctrine(tacticalOwner, "tactical", catalog)
 	macroDoc, macroPilotID, macroDegraded := resolveLayerDoctrine(macroOwner, "macro", catalog)
 
-	if leaderPlace == "" {
+	if leaderPlace == "" || (leaderPlace == "center" && !formDegraded && formDoc.FormationPlacement != "" && formDoc.FormationPlacement != "center") {
 		leaderPlace = formDoc.FormationPlacement
 	}
 
@@ -418,6 +440,29 @@ func HydrateSquadBrain(members []*Unit, catalog *models.PilotCatalogSnapshot) {
 		u.Brain.BaseLoopCohesion = baseDoc.CohesionWeight
 		u.Brain.BaseLoopDisengageHPPct = baseDoc.DisengageHPPct
 		u.Brain.BaseLoopRangeMult = baseDoc.EngagementRangeMult
+
+		// Blend aggression, caution, and cohesion across personal base_loop + all active (non-degraded) officer layers
+		aggrSum, cautSum, cohSum := baseDoc.Aggression, baseDoc.Caution, baseDoc.CohesionWeight
+		weightSamples := 1.0
+		addLayerWeights := func(doc models.CatalogDoctrine, degraded bool) {
+			if degraded {
+				return
+			}
+			// Only include layers whose sliders were configured (avoid pulling toward 0 on minimal test fixtures)
+			if doc.Aggression > 0 || doc.Caution > 0 || doc.CohesionWeight > 0 {
+				aggrSum += doc.Aggression
+				cautSum += doc.Caution
+				cohSum += doc.CohesionWeight
+				weightSamples += 1.0
+			}
+		}
+		addLayerWeights(formDoc, formDegraded)
+		addLayerWeights(targDoc, targDegraded)
+		addLayerWeights(tactDoc, tactDegraded)
+		addLayerWeights(macroDoc, macroDegraded)
+		u.Brain.EffectiveAggression = clampFloat(aggrSum/weightSamples, 0, 1)
+		u.Brain.EffectiveCaution = clampFloat(cautSum/weightSamples, 0, 1)
+		u.Brain.EffectiveCohesion = clampFloat(cohSum/weightSamples, 0, 1)
 
 		effFormSpacing := formDoc.SpacingPx
 		effLeaderPlace := leaderPlace
@@ -560,6 +605,9 @@ func HydrateSoloEnsignBrain(u *Unit, catalog *models.PilotCatalogSnapshot, auxHP
 	u.Brain.BaseLoopCohesion = baseDoc.CohesionWeight
 	u.Brain.BaseLoopDisengageHPPct = baseDoc.DisengageHPPct
 	u.Brain.BaseLoopRangeMult = baseDoc.EngagementRangeMult
+	u.Brain.EffectiveAggression = clampFloat(baseDoc.Aggression, 0, 1)
+	u.Brain.EffectiveCaution = clampFloat(baseDoc.Caution, 0, 1)
+	u.Brain.EffectiveCohesion = clampFloat(baseDoc.CohesionWeight, 0, 1)
 
 	u.Brain.FormationShape = formDoc.FormationShape
 	u.Brain.FormationSpacingPx = formDoc.SpacingPx
@@ -683,10 +731,11 @@ func (r *ArenaRoom) DeployAdmiralAuxiliaryLocked(admiral *Unit) *Unit {
 	return aux
 }
 
-// StepPilotSkills advances all active pilot skill timers and triggers allocation-free in the 60Hz loop.
+// StepPilotSkills advances all active pilot skill timers and triggers deterministically in the 60Hz loop.
 func (r *ArenaRoom) StepPilotSkills() {
 	// 1. Restore any unit whose live stats were temporarily modified by skills last tick,
 	//    reset per-tick temp accumulators, and tick passive hull regen perks.
+	skillEmitters := make([]*Unit, 0, 16)
 	for _, u := range r.units {
 		if u == nil || u.IsDestroyed || u.IsBase {
 			continue
@@ -696,26 +745,29 @@ func (r *ArenaRoom) StepPilotSkills() {
 			clampAndSyncUnitVitals(u, false)
 			u.Brain.ActiveSkillModDirty = false
 		}
-		u.Brain.TempSpeedMult = 0
-		u.Brain.TempDamageMult = 0
-		u.Brain.TempFireRateMult = 0
 		u.Brain.TempDamageTakenMult = 0
-		u.Brain.TempHarvestMult = 0
+		u.Brain.BypassShieldRegenDelay = false
 
 		if u.Brain.Hydrated && u.Brain.HullRegenAdd > 0 && u.HullBase > 0 {
 			addUniformHull(u, u.Brain.HullRegenAdd/TickRateHz)
 		}
+		if u.Brain.Hydrated && u.Skills.Count > 0 {
+			skillEmitters = append(skillEmitters, u)
+		}
+	}
+
+	// Deterministic SeqID ordering guarantees identical outcomes when multiple skills apply ModOpSet/ModOpBool
+	if len(skillEmitters) > 1 {
+		sort.Slice(skillEmitters, func(i, j int) bool {
+			return skillEmitters[i].SeqID < skillEmitters[j].SeqID
+		})
 	}
 
 	// Collect units triggering deployAuxiliary to avoid mutating r.units map during iteration
 	var pendingAuxSpawns []*Unit
 
 	// 2. Step skill cooldowns, active durations, and new triggers
-	for _, u := range r.units {
-		if u == nil || u.IsDestroyed || u.IsBase || !u.Brain.Hydrated || u.Skills.Count == 0 {
-			continue
-		}
-
+	for _, u := range skillEmitters {
 		for i := 0; i < u.Skills.Count; i++ {
 			sk := &u.Skills.Slots[i]
 			if sk.CooldownRemaining > 0 {
@@ -734,12 +786,16 @@ func (r *ArenaRoom) StepPilotSkills() {
 			}
 
 			// Trigger skill
+			sk.HasTriggered = true
+			sk.LastTriggerTick = r.tick
 			sk.CooldownRemaining = sk.CooldownTicks
 			if sk.HasDeployAux {
 				pendingAuxSpawns = append(pendingAuxSpawns, u)
 			}
 			if sk.DurationTicks > 0 {
-				sk.ActiveTicksRemaining = sk.DurationTicks
+				// Apply tick 1 immediately and schedule remaining (DurationTicks - 1) ticks
+				// so a DurationTicks skill executes for exact DurationTicks total ticks.
+				sk.ActiveTicksRemaining = sk.DurationTicks - 1
 				r.applyActiveSkillTickLocked(u, sk)
 			} else {
 				r.applyInstantSkillEffectLocked(u, sk)
@@ -772,7 +828,7 @@ func (r *ArenaRoom) shouldTriggerPilotSkillLocked(u *Unit, sk *ActivePilotSkill)
 	case "on_low_shield":
 		return u.ShieldBase > 0 && averageShieldRatio(u) <= sk.ThresholdPct
 	case "on_low_hull":
-		return u.HullBase > 0 && averageHullRatio(u) <= sk.ThresholdPct
+		return u.HullBase > 0 && math.Min(averageHullRatio(u), minHullRatio(u)) <= sk.ThresholdPct
 	case "on_enemy_in_range", "on_squad_engaged":
 		return u.IsFiring || u.CachedTargetID != ""
 	case "on_ally_low_hp":
@@ -783,17 +839,19 @@ func (r *ArenaRoom) shouldTriggerPilotSkillLocked(u *Unit, sk *ActivePilotSkill)
 			if u.SquadID > 0 && ally.SquadID != u.SquadID {
 				continue
 			}
-			if averageHullRatio(ally) <= sk.ThresholdPct {
+			if math.Min(averageHullRatio(ally), minHullRatio(ally)) <= sk.ThresholdPct {
 				return true
 			}
 		}
 		return false
+	case "on_kill":
+		return u.LastKillTick > 0 && u.LastKillTick > sk.LastTriggerTick && r.tick <= u.LastKillTick+15
 	case "on_cargo_full":
 		return u.IsHarvester && u.CargoCapacity > 0 && u.CargoHeld >= u.CargoCapacity
 	case "on_flagship_threatened":
-		return u.IsCommandShip && (averageShieldRatio(u) <= sk.ThresholdPct || averageHullRatio(u) <= sk.ThresholdPct)
+		return u.IsCommandShip && (averageShieldRatio(u) <= sk.ThresholdPct || math.Min(averageHullRatio(u), minHullRatio(u)) <= sk.ThresholdPct)
 	case "on_spawn":
-		return true
+		return !sk.HasTriggered
 	default:
 		return false
 	}
@@ -849,7 +907,7 @@ func (r *ArenaRoom) forEachSkillTargetLocked(src *Unit, sk *ActivePilotSkill, fn
 		}
 		rSq := rad * rad
 		for _, u := range r.units {
-			if u == nil || u.IsDestroyed || u.IsBase || u.SeatIndex == src.SeatIndex {
+			if u == nil || u.IsDestroyed || isResourceHealthBase(u) || u.SeatIndex == src.SeatIndex {
 				continue
 			}
 			dx, dy := u.Pos.X-src.Pos.X, u.Pos.Y-src.Pos.Y
@@ -862,7 +920,7 @@ func (r *ArenaRoom) forEachSkillTargetLocked(src *Unit, sk *ActivePilotSkill, fn
 			return
 		}
 		target := r.units[src.CachedTargetID]
-		if target == nil || target.IsDestroyed || target.IsBase || target.SeatIndex == src.SeatIndex {
+		if target == nil || target.IsDestroyed || isResourceHealthBase(target) || target.SeatIndex == src.SeatIndex {
 			return
 		}
 		if sk.Radius > 0 {
@@ -887,8 +945,8 @@ func (r *ArenaRoom) applyActiveSkillTickLocked(src *Unit, sk *ActivePilotSkill) 
 		for i := 0; i < sk.ModCount; i++ {
 			m := sk.Modifiers[i]
 			switch m.VarKey {
-			case "special.deployAuxiliary":
-				// Handled once on trigger
+			case "special.deployAuxiliary", "maxAmmo":
+				// deployAuxiliary handled once on trigger; maxAmmo is instant/passive only (never stacks per-tick)
 			case "special.damageTakenMult":
 				target.Brain.TempDamageTakenMult += m.Value
 			case "special.hullRegenAdd":
@@ -904,6 +962,11 @@ func (r *ArenaRoom) applyActiveSkillTickLocked(src *Unit, sk *ActivePilotSkill) 
 			default:
 				if applyUnitStatModifierToUnit(target, &target.BakedBase, m) {
 					target.Brain.ActiveSkillModDirty = true
+					// Positive shieldRegenRate skill buffs (e.g. Command Rally Beacon) bypass out-of-combat
+					// ShieldRegenDelaySec so allies actively regenerate shields during combat engagements.
+					if m.VarKey == "shieldRegenRate" && m.Value > 0 && (m.Op == models.ModOpFlat || m.Op == models.ModOpPercent || m.Op == models.ModOpSet) {
+						target.Brain.BypassShieldRegenDelay = true
+					}
 				}
 			}
 		}
@@ -925,6 +988,13 @@ func (r *ArenaRoom) applyInstantSkillEffectLocked(src *Unit, sk *ActivePilotSkil
 			case "special.hullRepairPct":
 				if target.HullBase > 0 {
 					addUniformHull(target, target.HullBase*m.Value)
+				}
+			case "maxAmmo":
+				if target.AmmoRemaining >= 0 {
+					applyIntMod(&target.AmmoRemaining, target.BakedBase.MaxAmmo, m)
+					if target.AmmoRemaining < 0 {
+						target.AmmoRemaining = 0
+					}
 				}
 			}
 		}
@@ -1075,31 +1145,19 @@ func applyUnitStatModifierToUnit(u *Unit, base *UnitChassisBase, m models.UnitSt
 		if u.MaxHealSupply > 0 {
 			u.RepairSupplyMax = u.MaxHealSupply
 		}
-	// --- Vitals & Armor (Extended) ---
+	// --- Vitals & Armor (Extended — wired in 60Hz sim) ---
 	case "ext.armorMitigation":
 		applyFloatMod(&ext.ArmorMitigation, bExt.ArmorMitigation, m)
 	case "ext.armorHardnessRating":
 		applyFloatMod(&ext.ArmorHardnessRating, bExt.ArmorHardnessRating, m)
 	case "ext.ablativePlatingDurability":
 		applyFloatMod(&ext.AblativePlatingDurability, bExt.AblativePlatingDurability, m)
-	case "ext.directionalShieldArc":
-		applyFloatMod(&ext.DirectionalShieldArc, bExt.DirectionalShieldArc, m)
-	case "ext.quadrantShieldingEnabled":
-		applyBoolMod(&ext.QuadrantShieldingEnabled, m)
-	case "ext.quadrantShieldPoolsEnabled":
-		applyBoolMod(&ext.QuadrantShieldPoolsEnabled, m)
-	case "ext.quadrantHullPoolsEnabled":
-		applyBoolMod(&ext.QuadrantHullPoolsEnabled, m)
-	case "ext.asymmetricVulnerabilityEnabled":
-		applyBoolMod(&ext.AsymmetricVulnerabilityEnabled, m)
 	case "ext.rearHullBoostScalingEnabled":
 		applyBoolMod(&ext.RearHullBoostScalingEnabled, m)
 
 	// --- Weapons & Thermal (Core) ---
 	case "projType":
 		applyEnumMod(&u.ProjType, m)
-	case "ext.weaponPayloadType":
-		applyEnumMod(&ext.WeaponPayloadType, m)
 	case "damagePerShot":
 		applyFloatMod(&u.DamagePerShot, base.DamagePerShot, m)
 	case "maxCooldown":
@@ -1129,17 +1187,13 @@ func applyUnitStatModifierToUnit(u *Unit, base *UnitChassisBase, m models.UnitSt
 		applyFloatMod(&u.CryoSlow, base.CryoSlow, m)
 	case "canFire":
 		applyBoolMod(&u.CanFire, m)
-	// --- Weapons & Thermal (Extended) ---
+	// --- Weapons & Thermal (Extended — wired in 60Hz sim) ---
 	case "ext.shieldPenetrationFactor":
 		applyFloatMod(&ext.ShieldPenetrationFactor, bExt.ShieldPenetrationFactor, m)
 	case "ext.maxRange":
 		applyFloatMod(&ext.MaxRange, bExt.MaxRange, m)
 	case "ext.engagementRangeCap":
 		applyFloatMod(&ext.EngagementRangeCap, bExt.EngagementRangeCap, m)
-	case "ext.initialOrdnanceCapacity":
-		applyIntMod(&ext.InitialOrdnanceCapacity, bExt.InitialOrdnanceCapacity, m)
-	case "ext.turretTraverseSpeed":
-		applyFloatMod(&ext.TurretTraverseSpeed, bExt.TurretTraverseSpeed, m)
 	case "ext.weaponDispersionBloom":
 		applyFloatMod(&ext.WeaponDispersionBloom, bExt.WeaponDispersionBloom, m)
 	case "ext.projectileTrackingCapability":
@@ -1148,16 +1202,6 @@ func applyUnitStatModifierToUnit(u *Unit, base *UnitChassisBase, m models.UnitSt
 		applyFloatMod(&ext.SustainedFireLimitSeconds, bExt.SustainedFireLimitSeconds, m)
 	case "ext.barrelCoolingDurationSeconds":
 		applyFloatMod(&ext.BarrelCoolingDurationSeconds, bExt.BarrelCoolingDurationSeconds, m)
-	case "ext.burstSalvoCooldown":
-		applyFloatMod(&ext.BurstSalvoCooldown, bExt.BurstSalvoCooldown, m)
-	case "ext.beamRaycastDuration":
-		applyFloatMod(&ext.BeamRaycastDuration, bExt.BeamRaycastDuration, m)
-	case "ext.maxThermalCapacity":
-		applyFloatMod(&ext.MaxThermalCapacity, bExt.MaxThermalCapacity, m)
-	case "ext.thermalDissipationRate":
-		applyFloatMod(&ext.ThermalDissipationRate, bExt.ThermalDissipationRate, m)
-	case "ext.powerGridAllocationWeight":
-		applyFloatMod(&ext.PowerGridAllocationWeight, bExt.PowerGridAllocationWeight, m)
 	case "ext.frontQuadrantWeaponInterlock":
 		applyBoolMod(&ext.FrontQuadrantWeaponInterlock, m)
 
@@ -1166,11 +1210,9 @@ func applyUnitStatModifierToUnit(u *Unit, base *UnitChassisBase, m models.UnitSt
 		applyFloatMod(&u.Speed, base.Speed, m)
 	case "turnRate":
 		applyFloatMod(&u.TurnRate, base.TurnRate, m)
-	// --- Flight & Handling (Extended) ---
+	// --- Flight & Handling (Extended — wired in 60Hz sim) ---
 	case "ext.strafingSpeed":
 		applyFloatMod(&ext.StrafingSpeed, bExt.StrafingSpeed, m)
-	case "ext.angularVelocity":
-		applyFloatMod(&ext.AngularVelocity, bExt.AngularVelocity, m)
 	case "ext.accelerationCurve":
 		applyFloatMod(&ext.AccelerationCurve, bExt.AccelerationCurve, m)
 	case "ext.lateralThrustPower":
@@ -1186,7 +1228,7 @@ func applyUnitStatModifierToUnit(u *Unit, base *UnitChassisBase, m models.UnitSt
 	case "ext.aftQuadrantPropulsionPenalty":
 		applyBoolMod(&ext.AftQuadrantPropulsionPenalty, m)
 
-	// --- Sensors & Stealth (Extended) ---
+	// --- Sensors & Stealth (Extended — wired in 60Hz sim) ---
 	case "ext.visionRange":
 		applyIntMod(&ext.VisionRange, bExt.VisionRange, m)
 	case "ext.sensorRange":
@@ -1203,10 +1245,6 @@ func applyUnitStatModifierToUnit(u *Unit, base *UnitChassisBase, m models.UnitSt
 		applyFloatMod(&ext.RadarCrossSection, bExt.RadarCrossSection, m)
 	case "ext.sensorResolutionTier":
 		applyIntMod(&ext.SensorResolutionTier, bExt.SensorResolutionTier, m)
-	case "ext.jammingSusceptibility":
-		applyFloatMod(&ext.JammingSusceptibility, bExt.JammingSusceptibility, m)
-	case "ext.targetLockTime":
-		applyFloatMod(&ext.TargetLockTime, bExt.TargetLockTime, m)
 	case "ext.shieldGatedStealthThreshold":
 		applyFloatMod(&ext.ShieldGatedStealthThreshold, bExt.ShieldGatedStealthThreshold, m)
 	case "ext.stealthRecoveryDelaySeconds":
@@ -1216,35 +1254,15 @@ func applyUnitStatModifierToUnit(u *Unit, base *UnitChassisBase, m models.UnitSt
 	case "ext.decloakOnActionFlag":
 		applyBoolMod(&ext.DecloakOnActionFlag, m)
 
-	// --- Logistics & Bays (Core + Extended) ---
+	// --- Logistics & Bays (Core + Extended — wired in 60Hz sim) ---
 	case "cargoCapacity":
 		applyInt32Mod(&u.CargoCapacity, base.CargoCapacity, m)
 	case "harvestRatePerSec":
 		applyInt32Mod(&u.HarvestRatePerSec, base.HarvestRatePerSec, m)
 	case "rallyAuraRadius":
 		applyFloatMod(&u.RallyAuraRadius, base.RallyAuraRadius, m)
-	case "ext.gravitonVortexDuration":
-		applyFloatMod(&ext.GravitonVortexDuration, bExt.GravitonVortexDuration, m)
-	case "ext.warpCanisterCapacity":
-		applyIntMod(&ext.WarpCanisterCapacity, bExt.WarpCanisterCapacity, m)
-	case "ext.requiresReconTelemetry":
-		applyBoolMod(&ext.RequiresReconTelemetry, m)
-	case "ext.requiresAnchorDrone":
-		applyBoolMod(&ext.RequiresAnchorDrone, m)
-	case "ext.requiresReconAnchor":
-		applyBoolMod(&ext.RequiresReconAnchor, m)
 	case "ext.isStationaryAfterDeployment":
 		applyBoolMod(&ext.IsStationaryAfterDeployment, m)
-	case "ext.isStationaryLandmarkBound":
-		applyBoolMod(&ext.IsStationaryLandmarkBound, m)
-	case "ext.salvageableUponDestruction":
-		applyBoolMod(&ext.SalvageableUponDestruction, m)
-	case "ext.portDockingBayStatus":
-		applyBoolMod(&ext.PortDockingBayStatus, m)
-	case "ext.starboardDeploymentBayStatus":
-		applyBoolMod(&ext.StarboardDeploymentBayStatus, m)
-	case "ext.emergencyWarpEvacuationTarget":
-		applyBoolMod(&ext.EmergencyWarpEvacuationTarget, m)
 	default:
 		return false
 	}
@@ -1560,9 +1578,14 @@ func projectBrainToDoctrineKey(u *Unit) string {
 	if isRepairUnit(u) {
 		return "healing_loop"
 	}
+	if u.ForceBaseDefense {
+		return "base"
+	}
+	// MacroObjective governs strategic posture when an Admiral (or custom base_loop macro) is active;
+	// TargetPriority refines live target scoring inside selectHostileTargetWithCtx without eclipsing Macro.
 	switch u.Brain.TargetPriority {
 	case "harvesters":
-		return "resource_hunter"
+		return "harvester_hunter"
 	case "cargo_carriers":
 		return "cargo_hunter"
 	case "flagship":
@@ -1587,6 +1610,8 @@ func projectBrainToDoctrineKey(u *Unit) string {
 		return "harvester_escort"
 	case "flagship_spearhead":
 		return "flagship"
+	case "map_control":
+		return "map_control"
 	default:
 		return "nearest_threat"
 	}

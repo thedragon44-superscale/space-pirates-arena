@@ -243,7 +243,7 @@ unitTypeTableLength():number {
 
 compactUnits(index: number, obj?:SPACompactUnit):SPACompactUnit|null {
   const offset = this.bb!.__offset(this.bb_pos, 64);
-  return offset ? (obj || new SPACompactUnit()).__init(this.bb!.__vector(this.bb_pos + offset) + index * 48, this.bb!) : null;
+  return offset ? (obj || new SPACompactUnit()).__init(this.bb!.__vector(this.bb_pos + offset) + index * 52, this.bb!) : null;
 }
 
 compactUnitsLength():number {
@@ -562,7 +562,7 @@ static addCompactUnits(builder:flatbuffers.Builder, compactUnitsOffset:flatbuffe
 }
 
 static startCompactUnitsVector(builder:flatbuffers.Builder, numElems:number) {
-  builder.startVector(48, numElems, 4);
+  builder.startVector(52, numElems, 4);
 }
 
 static addCompactProjectiles(builder:flatbuffers.Builder, compactProjectilesOffset:flatbuffers.Offset) {

@@ -788,6 +788,7 @@ export const SpacePiratesArenaLoreHierarchyPanel: React.FC<
                 compact
                 disabled={busy}
                 pickerTitle="Select Faction Symbol"
+                alphaCutout={{ defaultMode: 'solid_key', defaultAspect: 'square_1_1', maxDim: 512 }}
                 onChange={setNewNationSymbolKey}
                 onError={(msg) => onError(msg)}
               />
@@ -847,6 +848,7 @@ export const SpacePiratesArenaLoreHierarchyPanel: React.FC<
                     compact
                     disabled={busy}
                     pickerTitle={`Select Faction Symbol — ${editNation.name}`}
+                    alphaCutout={{ defaultMode: 'solid_key', defaultAspect: 'square_1_1', maxDim: 512 }}
                     onChange={(path) => setEditNation({ ...editNation, symbolAssetKey: path })}
                     onError={(msg) => onError(msg)}
                   />

@@ -33,10 +33,10 @@ func (rcv *SPACompactProjectile) MutateProjKind(n ProjKind) bool {
 	return rcv._tab.MutateByte(rcv._tab.Pos+flatbuffers.UOffsetT(1), byte(n))
 }
 
-func (rcv *SPACompactProjectile) Pad0() uint16 {
+func (rcv *SPACompactProjectile) CosmeticKitId() uint16 {
 	return rcv._tab.GetUint16(rcv._tab.Pos + flatbuffers.UOffsetT(2))
 }
-func (rcv *SPACompactProjectile) MutatePad0(n uint16) bool {
+func (rcv *SPACompactProjectile) MutateCosmeticKitId(n uint16) bool {
 	return rcv._tab.MutateUint16(rcv._tab.Pos+flatbuffers.UOffsetT(2), n)
 }
 
@@ -55,7 +55,7 @@ func (rcv *SPACompactProjectile) Vel(obj *Vec2) *Vec2 {
 	return obj
 }
 
-func CreateSPACompactProjectile(builder *flatbuffers.Builder, seatIndex int8, projKind ProjKind, pad0 uint16, pos_x float32, pos_y float32, vel_x float32, vel_y float32) flatbuffers.UOffsetT {
+func CreateSPACompactProjectile(builder *flatbuffers.Builder, seatIndex int8, projKind ProjKind, cosmeticKitId uint16, pos_x float32, pos_y float32, vel_x float32, vel_y float32) flatbuffers.UOffsetT {
 	builder.Prep(4, 20)
 	builder.Prep(4, 8)
 	builder.PrependFloat32(vel_y)
@@ -63,7 +63,7 @@ func CreateSPACompactProjectile(builder *flatbuffers.Builder, seatIndex int8, pr
 	builder.Prep(4, 8)
 	builder.PrependFloat32(pos_y)
 	builder.PrependFloat32(pos_x)
-	builder.PrependUint16(pad0)
+	builder.PrependUint16(cosmeticKitId)
 	builder.PrependByte(byte(projKind))
 	builder.PrependInt8(seatIndex)
 	return builder.Offset()

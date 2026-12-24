@@ -98,8 +98,19 @@ func (r *ArenaRoom) stepAIFlagshipNavLocked(seatIdx int8, seat *Seat) {
 		hullPct = (flagship.UnifiedHull / flagship.HullBase) * 100.0
 	}
 
+	// Low-hull hysteresis: flagships have no hull regen, so once hull <= EvadeHullPct we require
+	// stronger shield recovery (>= max(ReengageShieldPct, 80%)) + 3s out of fire before re-engaging,
+	// rather than locking permanently in EVADE for the rest of the match.
+	hullCritical := cfg.EvadeHullPct > 0 && hullPct <= float64(cfg.EvadeHullPct)
+	recentlyDamaged := flagship.LastDamagedTick > 0 && r.tick <= flagship.LastDamagedTick+3*TickRateHz
+	reengageShield := float64(cfg.ReengageShieldPct)
+	if hullCritical && reengageShield < 80.0 {
+		reengageShield = 80.0
+	}
+	hullSafeToReengage := !hullCritical || (!recentlyDamaged && (flagship.ShieldBase <= 0 || shieldPct >= reengageShield))
+
 	evadeTriggered := (cfg.EvadeShieldPct > 0 && shieldPct <= float64(cfg.EvadeShieldPct)) ||
-		(cfg.EvadeHullPct > 0 && hullPct <= float64(cfg.EvadeHullPct))
+		(hullCritical && (recentlyDamaged || (flagship.ShieldBase > 0 && shieldPct < reengageShield)))
 
 	// Emergency EVADE interrupts immediately on critical vitals regardless of cadence or hold cooldown
 	if evadeTriggered && seat.FlagshipNavMode != SpacePiratesArena.FlagshipNavModeEvade {
@@ -115,10 +126,9 @@ func (r *ArenaRoom) stepAIFlagshipNavLocked(seatIdx int8, seat *Seat) {
 	}
 	seat.NextNavEvalTick = r.tick + evalTicks
 
-	// EVADE hysteresis: stay in EVADE until shields recover to reengage threshold (and hull is above critical)
+	// EVADE hysteresis: stay in EVADE until shields recover to reengage threshold (and low-hull cooldown clears)
 	if seat.FlagshipNavMode == SpacePiratesArena.FlagshipNavModeEvade {
-		hullRecovered := cfg.EvadeHullPct == 0 || hullPct > float64(cfg.EvadeHullPct)
-		if shieldPct < float64(cfg.ReengageShieldPct) || !hullRecovered {
+		if (flagship.ShieldBase > 0 && shieldPct < reengageShield) || !hullSafeToReengage {
 			return
 		}
 	}
@@ -182,11 +192,15 @@ func (r *ArenaRoom) stepAIFlagshipNavLocked(seatIdx int8, seat *Seat) {
 				enemyInRange = true
 			}
 			if u.IsBase {
-				hasEnemyFlagship = true
-				if u.HullBase > 0 {
-					eh := (u.UnifiedHull / u.HullBase) * 100.0
-					if eh < minEnemyFlagshipHullPct {
-						minEnemyFlagshipHullPct = eh
+				// Ignore stationary resource-health bases (whose UnifiedHull/HullBase mirrors starting capital, e.g. 10%)
+				// so AdvanceEnemyFlagshipHullPct evaluates only actual mobile enemy flagships.
+				if !isResourceHealthBase(u) {
+					hasEnemyFlagship = true
+					if u.HullBase > 0 {
+						eh := (u.UnifiedHull / u.HullBase) * 100.0
+						if eh < minEnemyFlagshipHullPct {
+							minEnemyFlagshipHullPct = eh
+						}
 					}
 				}
 				continue
@@ -201,9 +215,13 @@ func (r *ArenaRoom) stepAIFlagshipNavLocked(seatIdx int8, seat *Seat) {
 		}
 	}
 
-	fleetPowerRatio := myFleetPower
-	if enemyFleetPower > 0 {
-		fleetPowerRatio = myFleetPower / enemyFleetPower
+	fleetPowerRatio := 0.0
+	if myFleetPower > 0 {
+		if enemyFleetPower > 0 {
+			fleetPowerRatio = myFleetPower / enemyFleetPower
+		} else {
+			fleetPowerRatio = math.Inf(1)
+		}
 	}
 	var matchElapsedSec int
 	if r.tick > r.matchStartTick {
@@ -303,27 +321,69 @@ func (r *ArenaRoom) findSeatSquadByID(seat *Seat, squadID int) (models.SPASquadC
 	return models.SPASquadComp{}, false
 }
 
-// isSquadValidForAIDeploy enforces deploy-time compatibility & live map/game-state gating
-// without ever mutating the AI commander's immutable Admin-configured squad dock.
+func (r *ArenaRoom) squadIsPureRepair(sq models.SPASquadComp) bool {
+	if len(sq.Units) == 0 {
+		return false
+	}
+	for _, cls := range sq.Units {
+		cfg, ok := r.config.Units[cls]
+		if !ok || !cfg.IsEnabled || cfg.IsBase || cfg.IsHarvester || cfg.IsCommandShip || cfg.HealRatePerSec <= 0 {
+			return false
+		}
+	}
+	return true
+}
+
+func (r *ArenaRoom) hasLivingFriendlyMobileUnitLocked(seatIdx int8) bool {
+	for _, u := range r.units {
+		if u != nil && !u.IsDestroyed && u.SeatIndex == seatIdx && !u.IsBase {
+			return true
+		}
+	}
+	return false
+}
+
+// isSquadValidForAIDeploy enforces deploy-time unit validity & live map/game-state gating
+// for both Pilot-First squads and legacy map-doctrine squads without mutating the dock.
 func (r *ArenaRoom) isSquadValidForAIDeploy(seatIdx int8, sq models.SPASquadComp) bool {
 	if len(sq.Units) == 0 {
 		return false
 	}
+
+	// 1. Every unit in the dock must be enabled and non-base.
+	//    (Pilot-First docks do not enforce legacy sq.Doctrine unit-compatibility locks,
+	//     allowing harvester, mixed harvester+escort, and repair squads with default sq.Doctrine.)
+	for _, cls := range sq.Units {
+		cfg, ok := r.config.Units[cls]
+		if !ok || !cfg.IsEnabled || cfg.IsBase {
+			return false
+		}
+	}
+
+	// 2. Pure-repair squads require at least one living friendly mobile unit to support.
+	if r.squadIsPureRepair(sq) && !r.hasLivingFriendlyMobileUnitLocked(seatIdx) {
+		return false
+	}
+
+	// 3. Explicit map-scoped legacy squad doctrines remain gated against live map/game state
+	//    when the squad carries no pilot overrides (preserving map-driven AI gating).
+	hasPilots := false
+	for _, pid := range sq.PilotIDs {
+		if pid > 0 {
+			hasPilots = true
+			break
+		}
+	}
+	if hasPilots {
+		return true
+	}
+
 	doc, refPtr := models.NormalizeSPASquadDoctrine(sq.Doctrine, sq.DoctrineTargetRef)
 	ref := ""
 	if refPtr != nil {
 		ref = *refPtr
 	}
 
-	// 1. Every unit in the dock must be enabled and compatible with the dock's doctrine.
-	for _, cls := range sq.Units {
-		cfg, ok := r.config.Units[cls]
-		if !ok || !cfg.IsEnabled || !models.IsUnitCompatibleWithDoctrine(cfg, doc) {
-			return false
-		}
-	}
-
-	// 2. Doctrine & targetRef must be valid for the active map and current live game state.
 	switch doc {
 	case "structure_hunter":
 		if ref == "" || r.world == nil || r.world.Env == nil {
@@ -408,10 +468,154 @@ func (r *ArenaRoom) hasStationaryBaseLocked(seatIdx int8) bool {
 	return false
 }
 
-func matchesDoctrinePref(sq models.SPASquadComp, pref string) bool {
+// resolveSquadPilotRoles derives effective tactical doctrine preferences for an AI squad
+// from its slotted pilots' catalog doctrines, unpiloted drone fallbacks, and hull composition,
+// falling back to sq.Doctrine when no pilot/drone-fallback override applies.
+func (r *ArenaRoom) resolveSquadPilotRoles(sq models.SPASquadComp) map[string]bool {
+	roles := make(map[string]bool, 4)
+	cat := &r.config.PilotCatalog
+
+	addFromBrain := func(tp, macro string) {
+		switch tp {
+		case "harvesters":
+			roles["cargo_hunter"] = true
+			roles["resource_hunter"] = true
+		case "cargo_carriers":
+			roles["cargo_hunter"] = true
+		case "flagship":
+			roles["flagship:enemy"] = true
+		case "enemy_base":
+			roles["base:enemy"] = true
+		case "ally_base_defense":
+			if macro == "escort_convoy" {
+				roles["flagship:ally"] = true
+			} else {
+				roles["base:ally"] = true
+				roles["flagship:ally"] = true
+			}
+		case "ally_harvester_escort":
+			roles["harvester_escort"] = true
+		}
+		switch macro {
+		case "economic_harvest", "escort_convoy":
+			roles["harvester_escort"] = true
+		case "cargo_raid":
+			roles["cargo_hunter"] = true
+		case "base_siege":
+			roles["base:enemy"] = true
+		case "home_defense":
+			roles["base:ally"] = true
+			roles["flagship:ally"] = true
+		case "flagship_spearhead":
+			roles["flagship:enemy"] = true
+		}
+	}
+
+	// 1. Resolve squad officer layers (targeting & macro) from slotted pilots
+	var targDoc, macroDoc models.CatalogDoctrine
+	var hasTarg, hasMacro bool
+	var targRank, macroRank int16
+	var customBaseLoops []models.CatalogDoctrine
+
+	for i, cls := range sq.Units {
+		pid := 0
+		if i < len(sq.PilotIDs) {
+			pid = sq.PilotIDs[i]
+		}
+		if pid > 0 {
+			if pilot, ok := cat.PilotsByID[pid]; ok && pilot.IsEnabled {
+				if rank, ok := cat.RanksBySlug[pilot.RankSlug]; ok {
+					for _, docID := range pilot.DoctrineIDs {
+						doc, ok := cat.DoctrinesByID[docID]
+						if !ok || !doc.IsEnabled {
+							continue
+						}
+						switch doc.BrainLayer {
+						case "targeting":
+							if rank.BrainLayer == "targeting" && (!hasTarg || rank.RankOrder > targRank) {
+								targDoc, hasTarg, targRank = doc, true, rank.RankOrder
+							}
+						case "macro":
+							if rank.BrainLayer == "macro" && (!hasMacro || rank.RankOrder > macroRank) {
+								macroDoc, hasMacro, macroRank = doc, true, rank.RankOrder
+							}
+						case "base_loop":
+							if !doc.IsEnsignDefault {
+								customBaseLoops = append(customBaseLoops, doc)
+							}
+						}
+					}
+				}
+			}
+			continue
+		}
+		// Unpiloted drone fallback
+		if cfg, ok := r.config.Units[cls]; ok && cfg.DefaultBaseLoopSlug != "" {
+			if doc, ok := cat.DoctrinesBySlug[cfg.DefaultBaseLoopSlug]; ok && doc.IsEnabled {
+				customBaseLoops = append(customBaseLoops, doc)
+			}
+		}
+	}
+
+	if hasTarg || hasMacro {
+		tp := ""
+		mo := ""
+		if hasTarg {
+			tp = targDoc.TargetPriority
+		}
+		if hasMacro {
+			mo = macroDoc.MacroObjective
+		}
+		addFromBrain(tp, mo)
+	}
+	for _, baseDoc := range customBaseLoops {
+		tp := ""
+		mo := ""
+		if !hasTarg {
+			tp = baseDoc.TargetPriority
+		}
+		if !hasMacro {
+			mo = baseDoc.MacroObjective
+		}
+		addFromBrain(tp, mo)
+	}
+
+	// 2. Hull-derived utility roles
+	if r.squadHasHarvester(sq) {
+		roles["harvesting_loop"] = true
+	}
+	if r.squadIsPureRepair(sq) {
+		roles["healing_loop"] = true
+	}
+
+	// 3. Fallback to legacy sq.Doctrine when no pilot/drone specialization matched
+	if len(roles) == 0 {
+		doc, refPtr := models.NormalizeSPASquadDoctrine(sq.Doctrine, sq.DoctrineTargetRef)
+		ref := ""
+		if refPtr != nil {
+			ref = *refPtr
+		}
+		if doc == "flagship" || doc == "base" {
+			roles[doc+":"+ref] = true
+		} else {
+			roles[doc] = true
+		}
+	} else if !roles["harvesting_loop"] && !roles["healing_loop"] {
+		roles["nearest_threat"] = true
+	}
+
+	return roles
+}
+
+func (r *ArenaRoom) matchesDoctrinePref(sq models.SPASquadComp, pref string) bool {
 	if pref == "" {
 		return true
 	}
+	roles := r.resolveSquadPilotRoles(sq)
+	if roles[pref] {
+		return true
+	}
+	// Legacy direct match fallback when sq.Doctrine explicitly encodes a target
 	doc, refPtr := models.NormalizeSPASquadDoctrine(sq.Doctrine, sq.DoctrineTargetRef)
 	ref := ""
 	if refPtr != nil {
@@ -659,6 +863,12 @@ func (r *ArenaRoom) decideAIDeploy(seatIdx int8, profile models.AIDeployProfile)
 
 	// 5. Scripted Opening Build Sequence (ordered first 1..6 squad deploys — skips unconfigured,
 	// oversized, map/compatibility-invalid, or unmatched harvester docks so the queue never deadlocks)
+	minHarv := profile.MinHarvesters
+	if inOpening && profile.OpeningDoctrine == "eco_boom" {
+		minHarv = profile.MaxHarvesters
+	}
+	passiveIncome := r.effectiveRulesLocked(r.activeGameModeLocked()).PassiveCapitalPerSec
+
 	if inOpening && seat.AIOpeningIndex < len(profile.OpeningSequence) {
 		wantedID := profile.OpeningSequence[seat.AIOpeningIndex]
 		sq, exists := r.findSeatSquadByID(seat, wantedID)
@@ -669,17 +879,21 @@ func (r *ArenaRoom) decideAIDeploy(seatIdx int8, profile models.AIDeployProfile)
 				if r.deployAISquadLocked(seatIdx, sq, profile) {
 					seat.AIOpeningIndex++
 				}
+				return
 			}
-			// Hold capital until this opening squad is ready/affordable
-			return
+			// Prevent economy deadlock: if the scripted squad is unaffordable, has no harvesters,
+			// we have fewer than minHarv active harvesters, and passive income is 0, fall through
+			// to the Min Harvester Guardrail instead of stalling the whole opening window.
+			sqCost, costOK := db.ComputeSPASquadCost(sq, r.config.Units, r.config.Ruleset.SquadCostMultiplier)
+			economyStalled := costOK && sqCost > seat.ResourceCurrent && !r.squadHasHarvester(sq) && activeHarvesters < minHarv && passiveIncome <= 0
+			if !economyStalled {
+				// Hold capital until this opening squad is ready/affordable
+				return
+			}
 		}
 	}
 
 	// 6. Minimum Harvester Guardrail (may dip into emergency reserve via matching harvester-bearing squads)
-	minHarv := profile.MinHarvesters
-	if inOpening && profile.OpeningDoctrine == "eco_boom" {
-		minHarv = profile.MaxHarvesters
-	}
 	if activeHarvesters < minHarv {
 		if r.tryDeployEconomySquad(seatIdx, profile, activeShips, targetMaxShips, 0, activeHarvClasses) {
 			return
@@ -730,16 +944,35 @@ func (r *ArenaRoom) decideAIDeploy(seatIdx int8, profile models.AIDeployProfile)
 	}
 
 	// 10. Macro Combat Spending by DeployTempo & SquadRotation (strictly squad-only)
-	if activeShips >= targetMaxShips || seat.ResourceCurrent <= reserve {
+	if activeShips >= targetMaxShips {
+		seat.AIWaveBurstActive = false
 		return
 	}
 
-	if profile.DeployTempo == "wave_hoarder" {
+	combatReserve := reserve
+	switch profile.DeployTempo {
+	case "swarm_stream":
+		// Continuous pressure: spend all available capital beyond minimum harvester recovery
+		combatReserve = 0
+		seat.AIWaveBurstActive = false
+	case "wave_hoarder":
 		waveTarget := profile.WaveTargetDollars
 		if waveTarget <= 0 {
 			waveTarget = reserve + 300
 		}
-		if seat.ResourceCurrent < waveTarget {
+		if !seat.AIWaveBurstActive {
+			if seat.ResourceCurrent < waveTarget {
+				return
+			}
+			seat.AIWaveBurstActive = true
+		}
+		if seat.ResourceCurrent <= combatReserve {
+			seat.AIWaveBurstActive = false
+			return
+		}
+	default: // "adaptive"
+		seat.AIWaveBurstActive = false
+		if seat.ResourceCurrent <= combatReserve {
 			return
 		}
 	}
@@ -749,12 +982,15 @@ func (r *ArenaRoom) decideAIDeploy(seatIdx int8, profile models.AIDeployProfile)
 	if activeShips < 8 {
 		prefDoc, fallDoc = "cargo_hunter", "harvester_escort"
 	} else if profile.SiegeSquadID > 0 && profile.SquadRotation == "situational" && activeShips >= 12 {
-		if r.tryDeployExplicitSquad(seatIdx, profile.SiegeSquadID, profile, activeShips, targetMaxShips, reserve, activeHarvClasses) {
+		if r.tryDeployExplicitSquad(seatIdx, profile.SiegeSquadID, profile, activeShips, targetMaxShips, combatReserve, activeHarvClasses) {
 			return
 		}
 	}
 
-	r.tryDeploySquadByProfile(seatIdx, profile, prefDoc, fallDoc, reserve, activeShips, targetMaxShips, skipHarvesterSquads, activeHarvClasses)
+	deployed := r.tryDeploySquadByProfile(seatIdx, profile, prefDoc, fallDoc, combatReserve, activeShips, targetMaxShips, skipHarvesterSquads, activeHarvClasses)
+	if profile.DeployTempo == "wave_hoarder" && (!deployed || seat.ResourceCurrent <= combatReserve) {
+		seat.AIWaveBurstActive = false
+	}
 }
 
 func (r *ArenaRoom) tryDeploySquadByProfile(
@@ -794,6 +1030,27 @@ func (r *ArenaRoom) tryDeploySquadByProfile(
 	pickWeighted := func(list []models.SPASquadComp) (models.SPASquadComp, bool) {
 		if len(list) == 0 {
 			return models.SPASquadComp{}, false
+		}
+		// swarm_stream biases toward cheaper rapid-cycle squads to keep continuous map pressure
+		if profile.DeployTempo == "swarm_stream" && len(list) > 1 {
+			bestIdx := 0
+			bestScore := -1.0
+			for i, sq := range list {
+				w := float64(profile.SquadWeights[sq.ID-1])
+				if w <= 0 {
+					w = 1
+				}
+				cost, ok := db.ComputeSPASquadCost(sq, r.config.Units, r.config.Ruleset.SquadCostMultiplier)
+				if !ok || cost <= 0 {
+					cost = 100
+				}
+				score := (w * 100.0) / float64(cost)
+				if score > bestScore {
+					bestScore = score
+					bestIdx = i
+				}
+			}
+			return list[bestIdx], true
 		}
 		total := 0
 		for _, sq := range list {
@@ -860,7 +1117,7 @@ func (r *ArenaRoom) tryDeploySquadByProfile(
 			for _, doc := range []string{preferredDoctrine, fallbackDoctrine, ""} {
 				matches := make([]models.SPASquadComp, 0, len(seat.Loadout.Squads))
 				for _, sq := range seat.Loadout.Squads {
-					if !matchesDoctrinePref(sq, doc) {
+					if !r.matchesDoctrinePref(sq, doc) {
 						continue
 					}
 					if isCandidate(sq, doc != "", allowHarv) {

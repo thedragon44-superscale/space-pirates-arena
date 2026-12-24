@@ -5,7 +5,6 @@ import type {
   UnitStatModifier,
   UnitStatVarMeta,
 } from '../services/pilotAdminService';
-import { SPA_WEAPON_PAYLOAD_TYPES } from '../services/spaService';
 
 // Mirrors backend/internal/models/unit_stat_modifiers.go so the UI remains usable
 // even if a remote backend binary hasn't been rebuilt yet. Always prefer the server's
@@ -18,20 +17,14 @@ export const FALLBACK_UNIT_MODIFIER_REGISTRY: UnitStatVarMeta[] = [
   { varKey: 'shieldRegenDelaySec', label: 'Shield Regen Delay', shortLabel: 'Regen Delay', category: 'vitals', categoryLabel: 'Vitals & Armor', valueType: 'number', defaultOp: 'percent', unit: 'sec', lowerIsBetter: true },
   { varKey: 'healRatePerSec', label: 'Repair Output / Sec', shortLabel: 'Repair Rate', category: 'vitals', categoryLabel: 'Vitals & Armor', valueType: 'number', defaultOp: 'percent', unit: 'HP/s' },
   { varKey: 'maxHealSupply', label: 'Max Repair Supply', shortLabel: 'Heal Supply', category: 'vitals', categoryLabel: 'Vitals & Armor', valueType: 'number', defaultOp: 'percent', unit: 'HP' },
-  // Vitals & Armor (Extended)
+  // Vitals & Armor (Extended — wired in 60Hz sim)
   { varKey: 'ext.armorMitigation', label: 'Armor Mitigation', shortLabel: 'Armor Mit.', category: 'vitals', categoryLabel: 'Vitals & Armor', valueType: 'number', defaultOp: 'flat', unit: '0..0.95' },
   { varKey: 'ext.armorHardnessRating', label: 'Armor Hardness Rating', shortLabel: 'Armor Hardness', category: 'vitals', categoryLabel: 'Vitals & Armor', valueType: 'number', defaultOp: 'flat', unit: 'pts' },
-  { varKey: 'ext.ablativePlatingDurability', label: 'Ablative Plating Durability', shortLabel: 'Ablative', category: 'vitals', categoryLabel: 'Vitals & Armor', valueType: 'number', defaultOp: 'flat', unit: 'HP' },
-  { varKey: 'ext.directionalShieldArc', label: 'Directional Shield Arc', shortLabel: 'Shield Arc', category: 'vitals', categoryLabel: 'Vitals & Armor', valueType: 'number', defaultOp: 'flat', unit: 'deg' },
-  { varKey: 'ext.quadrantShieldingEnabled', label: 'Quadrant Shielding', shortLabel: 'Quad Shield', category: 'vitals', categoryLabel: 'Vitals & Armor', valueType: 'boolean', defaultOp: 'bool' },
-  { varKey: 'ext.quadrantShieldPoolsEnabled', label: 'Quadrant Shield Pools', shortLabel: 'Quad Shield Pools', category: 'vitals', categoryLabel: 'Vitals & Armor', valueType: 'boolean', defaultOp: 'bool' },
-  { varKey: 'ext.quadrantHullPoolsEnabled', label: 'Quadrant Hull Pools', shortLabel: 'Quad Hull Pools', category: 'vitals', categoryLabel: 'Vitals & Armor', valueType: 'boolean', defaultOp: 'bool' },
-  { varKey: 'ext.asymmetricVulnerabilityEnabled', label: 'Asymmetric Vulnerability', shortLabel: 'Asym. Vuln.', category: 'vitals', categoryLabel: 'Vitals & Armor', valueType: 'boolean', defaultOp: 'bool' },
+  { varKey: 'ext.ablativePlatingDurability', label: 'Ablative Plating Durability', shortLabel: 'Ablative', category: 'vitals', categoryLabel: 'Vitals & Armor', valueType: 'number', defaultOp: 'flat', unit: 'HP', perkOnly: true },
   { varKey: 'ext.rearHullBoostScalingEnabled', label: 'Rear Hull Boost Scaling', shortLabel: 'Rear Hull Boost', category: 'vitals', categoryLabel: 'Vitals & Armor', valueType: 'boolean', defaultOp: 'bool' },
 
-  // Weapons & Thermal (Core + Enum Payloads)
+  // Weapons & Thermal (Core)
   { varKey: 'projType', label: 'Projectile Type', shortLabel: 'Projectile', category: 'weapons', categoryLabel: 'Weapons & Thermal', valueType: 'enum', defaultOp: 'enum', enumOptions: ['laser', 'rotary', 'ion', 'railgun', 'torpedo', 'cryo', 'none'] },
-  { varKey: 'ext.weaponPayloadType', label: 'Weapon Payload Type', shortLabel: 'Payload', category: 'weapons', categoryLabel: 'Weapons & Thermal', valueType: 'enum', defaultOp: 'enum', enumOptions: [...SPA_WEAPON_PAYLOAD_TYPES] },
   { varKey: 'damagePerShot', label: 'Damage Per Shot', shortLabel: 'Weapon Dmg', category: 'weapons', categoryLabel: 'Weapons & Thermal', valueType: 'number', defaultOp: 'percent', unit: 'dmg' },
   { varKey: 'maxCooldown', label: 'Weapon Cooldown (Ticks)', shortLabel: 'Cooldown', category: 'weapons', categoryLabel: 'Weapons & Thermal', valueType: 'number', defaultOp: 'percent', unit: 'ticks', lowerIsBetter: true },
   { varKey: 'projectileSpeed', label: 'Projectile Speed', shortLabel: 'Proj. Speed', category: 'weapons', categoryLabel: 'Weapons & Thermal', valueType: 'number', defaultOp: 'percent', unit: 'px/t' },
@@ -42,28 +35,20 @@ export const FALLBACK_UNIT_MODIFIER_REGISTRY: UnitStatVarMeta[] = [
   { varKey: 'cryoDurationSeconds', label: 'Cryo Cloud Duration', shortLabel: 'Cryo Dur.', category: 'weapons', categoryLabel: 'Weapons & Thermal', valueType: 'number', defaultOp: 'percent', unit: 'sec' },
   { varKey: 'cryoSlowFactor', label: 'Cryo Slow Factor', shortLabel: 'Cryo Slow', category: 'weapons', categoryLabel: 'Weapons & Thermal', valueType: 'number', defaultOp: 'flat', unit: '0..1' },
   { varKey: 'canFire', label: 'Weapons Enabled', shortLabel: 'Can Fire', category: 'weapons', categoryLabel: 'Weapons & Thermal', valueType: 'boolean', defaultOp: 'bool' },
-  // Weapons & Thermal (Extended)
+  // Weapons & Thermal (Extended — wired in 60Hz sim)
   { varKey: 'ext.shieldPenetrationFactor', label: 'Shield Penetration', shortLabel: 'Shield Pen.', category: 'weapons', categoryLabel: 'Weapons & Thermal', valueType: 'number', defaultOp: 'flat', unit: '0..1' },
   { varKey: 'ext.maxRange', label: 'Max Firing Range', shortLabel: 'Max Range', category: 'weapons', categoryLabel: 'Weapons & Thermal', valueType: 'number', defaultOp: 'percent', unit: 'px' },
   { varKey: 'ext.engagementRangeCap', label: 'Engagement Range Cap', shortLabel: 'Engage Cap', category: 'weapons', categoryLabel: 'Weapons & Thermal', valueType: 'number', defaultOp: 'percent', unit: 'px' },
-  { varKey: 'ext.initialOrdnanceCapacity', label: 'Initial Ordnance Capacity', shortLabel: 'Ordnance Cap', category: 'weapons', categoryLabel: 'Weapons & Thermal', valueType: 'number', defaultOp: 'flat', unit: 'rds' },
-  { varKey: 'ext.turretTraverseSpeed', label: 'Turret Traverse Speed', shortLabel: 'Turret Speed', category: 'weapons', categoryLabel: 'Weapons & Thermal', valueType: 'number', defaultOp: 'percent', unit: 'deg/s' },
   { varKey: 'ext.weaponDispersionBloom', label: 'Weapon Dispersion Bloom', shortLabel: 'Dispersion', category: 'weapons', categoryLabel: 'Weapons & Thermal', valueType: 'number', defaultOp: 'percent', unit: 'deg', lowerIsBetter: true },
   { varKey: 'ext.projectileTrackingCapability', label: 'Projectile Tracking', shortLabel: 'Tracking', category: 'weapons', categoryLabel: 'Weapons & Thermal', valueType: 'number', defaultOp: 'flat', unit: 'pts' },
   { varKey: 'ext.sustainedFireLimitSeconds', label: 'Sustained Fire Limit', shortLabel: 'Fire Limit', category: 'weapons', categoryLabel: 'Weapons & Thermal', valueType: 'number', defaultOp: 'percent', unit: 'sec' },
   { varKey: 'ext.barrelCoolingDurationSeconds', label: 'Barrel Cooling Duration', shortLabel: 'Barrel Cool', category: 'weapons', categoryLabel: 'Weapons & Thermal', valueType: 'number', defaultOp: 'percent', unit: 'sec', lowerIsBetter: true },
-  { varKey: 'ext.burstSalvoCooldown', label: 'Burst Salvo Cooldown', shortLabel: 'Salvo CD', category: 'weapons', categoryLabel: 'Weapons & Thermal', valueType: 'number', defaultOp: 'percent', unit: 'sec', lowerIsBetter: true },
-  { varKey: 'ext.beamRaycastDuration', label: 'Beam Raycast Duration', shortLabel: 'Beam Dur.', category: 'weapons', categoryLabel: 'Weapons & Thermal', valueType: 'number', defaultOp: 'percent', unit: 'sec' },
-  { varKey: 'ext.maxThermalCapacity', label: 'Max Thermal Capacity', shortLabel: 'Thermal Cap', category: 'weapons', categoryLabel: 'Weapons & Thermal', valueType: 'number', defaultOp: 'percent', unit: 'pts' },
-  { varKey: 'ext.thermalDissipationRate', label: 'Thermal Dissipation Rate', shortLabel: 'Thermal Diss.', category: 'weapons', categoryLabel: 'Weapons & Thermal', valueType: 'number', defaultOp: 'percent', unit: 'pts/s' },
-  { varKey: 'ext.powerGridAllocationWeight', label: 'Power Grid Allocation', shortLabel: 'Power Grid', category: 'weapons', categoryLabel: 'Weapons & Thermal', valueType: 'number', defaultOp: 'percent', unit: 'wt' },
   { varKey: 'ext.frontQuadrantWeaponInterlock', label: 'Front Quadrant Weapon Interlock', shortLabel: 'Front Interlock', category: 'weapons', categoryLabel: 'Weapons & Thermal', valueType: 'boolean', defaultOp: 'bool' },
 
-  // Flight & Handling (Core + Extended)
+  // Flight & Handling (Core + Extended — wired in 60Hz sim)
   { varKey: 'speed', label: 'Max Speed', shortLabel: 'Speed', category: 'flight', categoryLabel: 'Flight & Handling', valueType: 'number', defaultOp: 'percent', unit: 'px/t' },
   { varKey: 'turnRate', label: 'Turn Rate', shortLabel: 'Turn Rate', category: 'flight', categoryLabel: 'Flight & Handling', valueType: 'number', defaultOp: 'percent', unit: 'rad/t' },
   { varKey: 'ext.strafingSpeed', label: 'Strafing Speed', shortLabel: 'Strafe Speed', category: 'flight', categoryLabel: 'Flight & Handling', valueType: 'number', defaultOp: 'percent', unit: 'mult' },
-  { varKey: 'ext.angularVelocity', label: 'Angular Velocity', shortLabel: 'Ang. Vel.', category: 'flight', categoryLabel: 'Flight & Handling', valueType: 'number', defaultOp: 'percent', unit: 'deg/s' },
   { varKey: 'ext.accelerationCurve', label: 'Acceleration Curve', shortLabel: 'Accel.', category: 'flight', categoryLabel: 'Flight & Handling', valueType: 'number', defaultOp: 'percent', unit: 'mult' },
   { varKey: 'ext.lateralThrustPower', label: 'Lateral Thrust Power', shortLabel: 'Lat. Thrust', category: 'flight', categoryLabel: 'Flight & Handling', valueType: 'number', defaultOp: 'percent', unit: 'mult' },
   { varKey: 'ext.reverseThrustPower', label: 'Reverse Thrust Power', shortLabel: 'Rev. Thrust', category: 'flight', categoryLabel: 'Flight & Handling', valueType: 'number', defaultOp: 'percent', unit: 'mult' },
@@ -72,7 +57,7 @@ export const FALLBACK_UNIT_MODIFIER_REGISTRY: UnitStatVarMeta[] = [
   { varKey: 'ext.inertialDamping', label: 'Inertial Damping', shortLabel: 'Inertial Damp.', category: 'flight', categoryLabel: 'Flight & Handling', valueType: 'number', defaultOp: 'percent', unit: 'mult' },
   { varKey: 'ext.aftQuadrantPropulsionPenalty', label: 'Aft Quadrant Propulsion Penalty', shortLabel: 'Aft Prop. Penalty', category: 'flight', categoryLabel: 'Flight & Handling', valueType: 'boolean', defaultOp: 'bool' },
 
-  // Sensors & Stealth (Extended)
+  // Sensors & Stealth (Extended — wired in 60Hz sim)
   { varKey: 'ext.visionRange', label: 'Vision Range', shortLabel: 'Vision', category: 'sensors', categoryLabel: 'Sensors & Stealth', valueType: 'number', defaultOp: 'percent', unit: 'px' },
   { varKey: 'ext.sensorRange', label: 'Sensor Range', shortLabel: 'Sensor Range', category: 'sensors', categoryLabel: 'Sensors & Stealth', valueType: 'number', defaultOp: 'percent', unit: 'px' },
   { varKey: 'ext.aggroRange', label: 'Aggro Range', shortLabel: 'Aggro Range', category: 'sensors', categoryLabel: 'Sensors & Stealth', valueType: 'number', defaultOp: 'percent', unit: 'px' },
@@ -81,28 +66,16 @@ export const FALLBACK_UNIT_MODIFIER_REGISTRY: UnitStatVarMeta[] = [
   { varKey: 'ext.retreatMoraleThreshold', label: 'Retreat Morale Threshold', shortLabel: 'Retreat Thresh.', category: 'sensors', categoryLabel: 'Sensors & Stealth', valueType: 'number', defaultOp: 'flat', unit: '0..1' },
   { varKey: 'ext.radarCrossSection', label: 'Radar Cross Section', shortLabel: 'RCS', category: 'sensors', categoryLabel: 'Sensors & Stealth', valueType: 'number', defaultOp: 'percent', unit: 'mult', lowerIsBetter: true },
   { varKey: 'ext.sensorResolutionTier', label: 'Sensor Resolution Tier', shortLabel: 'Sensor Tier', category: 'sensors', categoryLabel: 'Sensors & Stealth', valueType: 'number', defaultOp: 'flat', unit: 'tier' },
-  { varKey: 'ext.jammingSusceptibility', label: 'Jamming Susceptibility', shortLabel: 'Jam Suscept.', category: 'sensors', categoryLabel: 'Sensors & Stealth', valueType: 'number', defaultOp: 'flat', unit: '0..1', lowerIsBetter: true },
-  { varKey: 'ext.targetLockTime', label: 'Target Lock Time', shortLabel: 'Lock Time', category: 'sensors', categoryLabel: 'Sensors & Stealth', valueType: 'number', defaultOp: 'percent', unit: 'sec', lowerIsBetter: true },
   { varKey: 'ext.shieldGatedStealthThreshold', label: 'Shield-Gated Stealth Threshold', shortLabel: 'Stealth Thresh.', category: 'sensors', categoryLabel: 'Sensors & Stealth', valueType: 'number', defaultOp: 'flat', unit: '0..1' },
   { varKey: 'ext.stealthRecoveryDelaySeconds', label: 'Stealth Recovery Delay', shortLabel: 'Stealth Delay', category: 'sensors', categoryLabel: 'Sensors & Stealth', valueType: 'number', defaultOp: 'percent', unit: 'sec', lowerIsBetter: true },
   { varKey: 'ext.radarImmunityActive', label: 'Radar Immunity Active', shortLabel: 'Radar Immunity', category: 'sensors', categoryLabel: 'Sensors & Stealth', valueType: 'boolean', defaultOp: 'bool' },
   { varKey: 'ext.decloakOnActionFlag', label: 'Decloak On Action', shortLabel: 'Decloak on Fire', category: 'sensors', categoryLabel: 'Sensors & Stealth', valueType: 'boolean', defaultOp: 'bool' },
 
-  // Logistics & Bays (Core + Extended)
+  // Logistics & Bays (Core + Extended — wired in 60Hz sim)
   { varKey: 'cargoCapacity', label: 'Cargo Capacity', shortLabel: 'Cargo Cap', category: 'logistics', categoryLabel: 'Logistics & Bays', valueType: 'number', defaultOp: 'percent', unit: 'units' },
   { varKey: 'harvestRatePerSec', label: 'Harvest Rate / Sec', shortLabel: 'Harvest Rate', category: 'logistics', categoryLabel: 'Logistics & Bays', valueType: 'number', defaultOp: 'percent', unit: 'u/s' },
   { varKey: 'rallyAuraRadius', label: 'Rally Aura Radius', shortLabel: 'Rally Radius', category: 'logistics', categoryLabel: 'Logistics & Bays', valueType: 'number', defaultOp: 'percent', unit: 'px' },
-  { varKey: 'ext.gravitonVortexDuration', label: 'Graviton Vortex Duration', shortLabel: 'Vortex Dur.', category: 'logistics', categoryLabel: 'Logistics & Bays', valueType: 'number', defaultOp: 'percent', unit: 'sec' },
-  { varKey: 'ext.warpCanisterCapacity', label: 'Warp Canister Capacity', shortLabel: 'Warp Canisters', category: 'logistics', categoryLabel: 'Logistics & Bays', valueType: 'number', defaultOp: 'flat', unit: 'units' },
-  { varKey: 'ext.requiresReconTelemetry', label: 'Requires Recon Telemetry', shortLabel: 'Req. Recon', category: 'logistics', categoryLabel: 'Logistics & Bays', valueType: 'boolean', defaultOp: 'bool' },
-  { varKey: 'ext.requiresAnchorDrone', label: 'Requires Anchor Drone', shortLabel: 'Req. Anchor', category: 'logistics', categoryLabel: 'Logistics & Bays', valueType: 'boolean', defaultOp: 'bool' },
-  { varKey: 'ext.requiresReconAnchor', label: 'Requires Recon Anchor', shortLabel: 'Req. Recon Anchor', category: 'logistics', categoryLabel: 'Logistics & Bays', valueType: 'boolean', defaultOp: 'bool' },
   { varKey: 'ext.isStationaryAfterDeployment', label: 'Stationary After Deployment', shortLabel: 'Stationary', category: 'logistics', categoryLabel: 'Logistics & Bays', valueType: 'boolean', defaultOp: 'bool' },
-  { varKey: 'ext.isStationaryLandmarkBound', label: 'Stationary Landmark Bound', shortLabel: 'Landmark Bound', category: 'logistics', categoryLabel: 'Logistics & Bays', valueType: 'boolean', defaultOp: 'bool' },
-  { varKey: 'ext.salvageableUponDestruction', label: 'Salvageable Upon Destruction', shortLabel: 'Salvageable', category: 'logistics', categoryLabel: 'Logistics & Bays', valueType: 'boolean', defaultOp: 'bool' },
-  { varKey: 'ext.portDockingBayStatus', label: 'Port Docking Bay Open', shortLabel: 'Port Bay', category: 'logistics', categoryLabel: 'Logistics & Bays', valueType: 'boolean', defaultOp: 'bool' },
-  { varKey: 'ext.starboardDeploymentBayStatus', label: 'Starboard Deployment Bay Open', shortLabel: 'Starboard Bay', category: 'logistics', categoryLabel: 'Logistics & Bays', valueType: 'boolean', defaultOp: 'bool' },
-  { varKey: 'ext.emergencyWarpEvacuationTarget', label: 'Emergency Warp Evac Target', shortLabel: 'Warp Evac', category: 'logistics', categoryLabel: 'Logistics & Bays', valueType: 'boolean', defaultOp: 'bool' },
 
   // Special / Admiral Extras
   { varKey: 'special.damageTakenMult', label: 'Incoming Damage Taken Ratio', shortLabel: 'Dmg Taken', category: 'special', categoryLabel: 'Special / Admiral', valueType: 'number', defaultOp: 'flat', unit: 'ratio', lowerIsBetter: true },

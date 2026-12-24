@@ -31,6 +31,10 @@ import {
   getDefaultArenaUnitSizePx,
   resolveArenaUnitSizePx,
 } from '../../services/spaService';
+import {
+  type CatalogDoctrine,
+  fetchAdminPilotCatalog,
+} from '../../services/pilotAdminService';
 import { useWorkspaceDirty } from '../../config/shellStore';
 import { formatUnitClassName, getUnitSpriteUrl } from '../../utils/unitFormatting';
 import { cn } from '@/lib/utils';
@@ -151,7 +155,7 @@ const UNIT_FIELD_TO_TAB: Record<string, UnitSubTab> = {
   'units.resourceCost': 'identity',
   'units.weightClass': 'identity',
   'units.unitSizePx': 'identity',
-  'units.aiBehavior': 'identity',
+  'units.defaultBaseLoopSlug': 'identity',
   'units.compatibleDoctrines': 'identity',
   'units.isHarvester': 'identity',
   'units.isCommandShip': 'identity',
@@ -281,7 +285,7 @@ const CORE_COMPARED_KEYS: readonly (keyof Omit<SPAUnitConfig, 'unitClass' | 'isB
   'isCommandShip',
   'cargoCapacity',
   'harvestRatePerSec',
-  'aiBehavior',
+  'defaultBaseLoopSlug',
   'projType',
   'canFire',
   'shieldBase',
@@ -800,6 +804,38 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [rosterSearch, setRosterSearch] = useState<string>('');
   const [rosterFilter, setRosterFilter] = useState<RosterFilter>('all');
+  const [droneFallbackDoctrines, setDroneFallbackDoctrines] = useState<CatalogDoctrine[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    fetchAdminPilotCatalog()
+      .then((cat) => {
+        if (!active) return;
+        const baseLoops = (cat.doctrines || []).filter(
+          (d) => d.isEnabled && d.brainLayer === 'base_loop' && (d.isDroneFallback || d.isEnsignDefault)
+        );
+        setDroneFallbackDoctrines(baseLoops);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const droneFallbackOptions = useMemo(() => {
+    const opts: Array<{ value: string; label: string; meta?: string }> = [
+      { value: '__default__', label: 'System Default (Ensign Base Loop)' },
+    ];
+    for (const d of droneFallbackDoctrines) {
+      if (d.isEnsignDefault) continue;
+      opts.push({
+        value: d.slug,
+        label: d.displayName,
+        meta: `${d.targetPriority} · ${d.tacticalManeuver}`,
+      });
+    }
+    return opts;
+  }, [droneFallbackDoctrines]);
 
   const inspectorScrollRef = useRef<HTMLDivElement | null>(null);
   const draftsRef = useRef(drafts);
@@ -879,7 +915,7 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
       if (rosterFilter === 'harvesters' && !u.isHarvester) return false;
       if (rosterFilter === 'disabled' && u.isEnabled) return false;
       if (!q) return true;
-      const haystack = `${u.displayName} ${u.unitClass} ${u.roleTag} ${u.aiBehavior}`.toLowerCase();
+      const haystack = `${u.displayName} ${u.unitClass} ${u.roleTag} ${u.defaultBaseLoopSlug || ''}`.toLowerCase();
       return haystack.includes(q);
     });
   }, [unitList, rosterFilter, rosterSearch]);
@@ -1979,6 +2015,35 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
                           }
                         />
                       </div>
+
+                      {!selectedUnit.isBase && (
+                        <StatGenericBox
+                          fieldId="units.defaultBaseLoopSlug"
+                          label="Unpiloted Drone Fallback Behavior"
+                          isDirty={
+                            (activeDraft.defaultBaseLoopSlug || '') !==
+                            (selectedUnit.defaultBaseLoopSlug || '')
+                          }
+                          onRevert={() =>
+                            patchDraft(selectedUnit, {
+                              defaultBaseLoopSlug: selectedUnit.defaultBaseLoopSlug || '',
+                            })
+                          }
+                        >
+                          <TacticalSelect
+                            compact
+                            accent="cyan"
+                            value={activeDraft.defaultBaseLoopSlug || '__default__'}
+                            options={droneFallbackOptions}
+                            onValueChange={(val) =>
+                              patchDraft(selectedUnit, {
+                                defaultBaseLoopSlug: val === '__default__' ? '' : val,
+                              })
+                            }
+                            ariaLabel="Unpiloted Drone Fallback Behavior"
+                          />
+                        </StatGenericBox>
+                      )}
 
                       {/* Live Combat Profile Index */}
                       <div className="mt-1 p-3 bg-[#040814]/90 border border-white/[0.08] flex flex-col gap-2">

@@ -24,6 +24,7 @@ import {
   createSPARoom,
   fetchSPAConfig,
   fetchSPACosmeticsCatalog,
+  fetchSPACosmeticKits,
   fetchSPALoadouts,
   fetchSPALoreAI,
 } from '../../services/spaService';
@@ -352,9 +353,10 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
     intentionalCloseRef.current = false;
   }, [roomId]);
 
-  // Hydrate uint16 cosmetic wire lookup table from PostgreSQL catalog off the 60Hz tick
+  // Hydrate uint16 cosmetic wire & pilot cosmetic kit LUT tables from PostgreSQL catalog off the 60Hz tick
   useEffect(() => {
     void fetchSPACosmeticsCatalog();
+    void fetchSPACosmeticKits();
   }, []);
 
   // Auto-seat creator into Seat 0 when entering a newly created PvE or PvP room

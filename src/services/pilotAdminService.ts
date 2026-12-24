@@ -2,7 +2,7 @@
 import { getApiBaseUrl } from '../config';
 import { getAuthHeaders } from './walletService';
 import type { SpriteFraming } from './campaignService';
-import type { LoreNation, SPAUnitConfig } from './spaService';
+import type { LoreNation, SPACosmeticKit, SPAUnitConfig } from './spaService';
 import type {
   PilotDismantleYield,
   PilotPackConfig,
@@ -144,6 +144,8 @@ export interface PilotProfile {
   cardFrameColor?: string;
   cardRailColor?: string;
   commsPackKey: string;
+  cosmeticKitId?: number;
+  cosmeticKitWireId?: number;
   isStarter: boolean;
   isEnabled: boolean;
   doctrineIds: number[];
@@ -226,12 +228,20 @@ export async function fetchAdminPilotCatalog(): Promise<PilotAdminCatalogRespons
 }
 
 export async function saveAdminPilot(
-  pilot: PilotProfile
-): Promise<{ success: boolean; pilotId: number; catalog: PilotAdminCatalogResponse }> {
+  pilot: PilotProfile,
+  cosmeticKit?: Partial<SPACosmeticKit> | null
+): Promise<{
+  success: boolean;
+  pilotId: number;
+  catalog: PilotAdminCatalogResponse;
+  cosmeticKit?: SPACosmeticKit;
+  cosmeticCatalogVersion?: number;
+}> {
+  const payload = cosmeticKit ? { ...pilot, cosmeticKit } : pilot;
   const res = await fetch(base(), {
     method: pilot.pilotId > 0 ? 'PUT' : 'POST',
     headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
-    body: JSON.stringify(pilot),
+    body: JSON.stringify(payload),
   });
   return handleJson(res);
 }

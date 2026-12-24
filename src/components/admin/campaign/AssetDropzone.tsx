@@ -8,6 +8,7 @@ import {
   NarrativeAssetCategory,
   adminUploadNarrativeAsset,
 } from '../../../services/campaignAdminService';
+import { type CutoutMode, processAssetAlpha } from '../../../utils/assetAlphaProcessor';
 import { formatCompactBytes, optimizeImageForUpload } from '../../../utils/imageOptimize';
 import { loadRemoteBgmTracks } from '../../../audio/bgmCatalog';
 import { cn } from '@/lib/utils';
@@ -81,11 +82,16 @@ export const AssetDropzone: React.FC<AssetDropzoneProps> = ({
   const [labelOverride, setLabelOverride] = useState<string>('');
   const [showMeta, setShowMeta] = useState<boolean>(!compact);
   const [autoOptimize, setAutoOptimize] = useState<boolean>(true);
+  const [cutoutMode, setCutoutMode] = useState<CutoutMode>('none');
   const [queue, setQueue] = useState<UploadItemState[]>([]);
   const [busy, setBusy] = useState<boolean>(false);
 
   const spec = CATEGORY_SPEC[category];
   const isImageCategory = category === 'portrait' || category === 'backdrop';
+  const effectiveAccept =
+    category === 'portrait' && cutoutMode !== 'none'
+      ? '.png,.webp,.jpg,.jpeg,image/png,image/webp,image/jpeg'
+      : spec.accept;
 
   const handleFiles = async (fileList: FileList | File[]) => {
     const files = Array.from(fileList);
@@ -118,7 +124,25 @@ export const AssetDropzone: React.FC<AssetDropzoneProps> = ({
         let uploadFile = f;
         let thumbnailFile: File | undefined;
         let sizeNote: string | undefined;
-        if (autoOptimize && isImageCategory) {
+        if (category === 'portrait' && cutoutMode !== 'none') {
+          const processed = await processAssetAlpha(f, {
+            mode: cutoutMode,
+            aspectPreset: 'portrait_3_4',
+            maxDim: 1024,
+            filename: f.name,
+            generateThumbnail: true,
+          });
+          uploadFile = processed.file;
+          thumbnailFile = processed.thumbnail;
+          sizeNote = `${formatCompactBytes(f.size)} → ${formatCompactBytes(processed.bytes)} (${
+            cutoutMode === 'ai' ? 'AI' : 'KEY'
+          })`;
+          setQueue((prev) =>
+            prev.map((q) =>
+              q.id === itemId ? { ...q, filename: processed.file.name, sizeNote } : q
+            )
+          );
+        } else if (autoOptimize && isImageCategory) {
           const opt = await optimizeImageForUpload(f, category);
           uploadFile = opt.file;
           thumbnailFile = opt.thumbnail;
@@ -223,7 +247,7 @@ export const AssetDropzone: React.FC<AssetDropzoneProps> = ({
           ref={inputRef}
           type="file"
           multiple
-          accept={spec.accept}
+          accept={effectiveAccept}
           className="hidden"
           onChange={(e) => {
             if (e.target.files?.length) {
@@ -326,6 +350,31 @@ export const AssetDropzone: React.FC<AssetDropzoneProps> = ({
               )}
             >
               {autoOptimize ? 'AUTO-WEBP: ON' : 'ORIGINAL PNG'}
+            </button>
+          )}
+          {category === 'portrait' && (
+            <button
+              type="button"
+              onClick={() =>
+                setCutoutMode((prev) =>
+                  prev === 'none' ? 'solid_key' : prev === 'solid_key' ? 'ai' : 'none'
+                )
+              }
+              title="Cycle batch background removal mode: OFF → Solid-BG Key → AI Cutout"
+              className={cn(
+                'h-7 px-2.5 rounded-none border-2 text-[9px] font-mono font-bold uppercase shrink-0 spa-snap cursor-pointer',
+                cutoutMode === 'none'
+                  ? 'bg-[var(--spa-surface-bulkhead)] border-[var(--spa-border-dim)] text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)]'
+                  : cutoutMode === 'solid_key'
+                  ? 'bg-[var(--spa-cyan-dim)] border-[var(--spa-cyan)] text-[var(--spa-cyan)]'
+                  : 'bg-[var(--spa-amber-dim)] border-[var(--spa-amber)] text-[var(--spa-amber-hot)]'
+              )}
+            >
+              {cutoutMode === 'none'
+                ? 'BG CUTOUT: OFF'
+                : cutoutMode === 'solid_key'
+                ? 'BG CUTOUT: SOLID-KEY'
+                : 'BG CUTOUT: AI'}
             </button>
           )}
         </div>

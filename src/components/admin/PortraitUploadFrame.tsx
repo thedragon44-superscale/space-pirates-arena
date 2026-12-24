@@ -8,10 +8,12 @@ import {
   adminUploadNarrativeAsset,
 } from '../../services/campaignAdminService';
 import { SpriteFraming } from '../../services/campaignService';
+import type { AssetAspectPreset, CutoutMode } from '../../utils/assetAlphaProcessor';
 import { optimizeImageForUpload } from '../../utils/imageOptimize';
 import { resolveNarrativeMediaUrl, withMediaRetryParam } from '../../utils/mediaUrl';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
+import { AlphaCutoutDialog } from '@/components/shared/AlphaCutoutDialog';
 import { buildSpriteTransformStyle } from '../campaign/factionStyles';
 
 export interface PortraitUploadFrameProps {
@@ -23,12 +25,17 @@ export interface PortraitUploadFrameProps {
   emptySublabel?: string;
   compact?: boolean;
   disabled?: boolean;
+  enableAlphaCutout?: boolean;
+  defaultCutoutMode?: CutoutMode;
+  defaultCutoutAspect?: AssetAspectPreset;
+  maxCutoutDim?: number;
   className?: string;
   borderClassName?: string;
   onUploaded: (asset: NarrativeAsset) => void;
   onError?: (errMsg: string) => void;
 }
 
+const ACCEPT_PORTRAIT_ALPHA = '.png,.webp,.jpg,.jpeg,image/png,image/webp,image/jpeg';
 const ACCEPT_PORTRAIT = '.png,.webp,image/png,image/webp';
 
 function cleanLabelFromFilename(filename: string): string {
@@ -49,6 +56,10 @@ export const PortraitUploadFrame: React.FC<PortraitUploadFrameProps> = ({
   emptySublabel = 'Click or Drop',
   compact = false,
   disabled = false,
+  enableAlphaCutout = true,
+  defaultCutoutMode = 'solid_key',
+  defaultCutoutAspect = 'portrait_3_4',
+  maxCutoutDim = 1024,
   className,
   borderClassName,
   onUploaded,
@@ -60,6 +71,8 @@ export const PortraitUploadFrame: React.FC<PortraitUploadFrameProps> = ({
   const [progressPct, setProgressPct] = useState<number>(0);
   const [imgErrorUrl, setImgErrorUrl] = useState<string | null>(null);
   const [retryNonce, setRetryNonce] = useState<number>(0);
+  const [cutoutOpen, setCutoutOpen] = useState<boolean>(false);
+  const [pendingFile, setPendingFile] = useState<File | null>(null);
 
   const resolvedUrl = resolveNarrativeMediaUrl(imagePath);
 
@@ -68,15 +81,13 @@ export const PortraitUploadFrame: React.FC<PortraitUploadFrameProps> = ({
     setRetryNonce(0);
   }, [imagePath]);
 
-  const handleFile = async (file: File | undefined | null) => {
-    if (!file || disabled || uploading) return;
+  const uploadFinalPortrait = async (file: File, thumbnail?: File) => {
     setUploading(true);
     setProgressPct(0);
     try {
-      const opt = await optimizeImageForUpload(file, 'portrait');
       const asset = await adminUploadNarrativeAsset({
-        file: opt.file,
-        thumbnail: opt.thumbnail,
+        file,
+        thumbnail,
         category: 'portrait',
         label: cleanLabelFromFilename(file.name),
         tags,
@@ -88,12 +99,31 @@ export const PortraitUploadFrame: React.FC<PortraitUploadFrameProps> = ({
     } catch (e) {
       const msg = e instanceof Error ? e.message : 'Failed to upload portrait';
       onError?.(msg);
+      throw e;
     } finally {
       setUploading(false);
       setProgressPct(0);
       if (inputRef.current) {
         inputRef.current.value = '';
       }
+    }
+  };
+
+  const handleFile = async (file: File | undefined | null) => {
+    if (!file || disabled || uploading) return;
+    if (enableAlphaCutout) {
+      setPendingFile(file);
+      setCutoutOpen(true);
+      if (inputRef.current) inputRef.current.value = '';
+      return;
+    }
+    setUploading(true);
+    setProgressPct(0);
+    try {
+      const opt = await optimizeImageForUpload(file, 'portrait');
+      await uploadFinalPortrait(opt.file, opt.thumbnail);
+    } catch {
+      // handled inside uploadFinalPortrait
     }
   };
 
@@ -105,6 +135,7 @@ export const PortraitUploadFrame: React.FC<PortraitUploadFrameProps> = ({
   const hasImage = Boolean(resolvedUrl);
 
   return (
+    <>
     <div
       role="button"
       tabIndex={disabled ? -1 : 0}
@@ -112,8 +143,8 @@ export const PortraitUploadFrame: React.FC<PortraitUploadFrameProps> = ({
       aria-label={hasImage ? `Replace ${alt}` : `Upload ${alt}`}
       title={
         hasImage
-          ? 'Click or drop a .png/.webp image to replace portrait'
-          : 'Click or drop a .png/.webp image to upload portrait'
+          ? 'Click or drop an image to replace portrait (alpha cutout supported)'
+          : 'Click or drop an image to upload portrait (alpha cutout supported)'
       }
       onClick={triggerFilePicker}
       onKeyDown={(e) => {
@@ -159,7 +190,7 @@ export const PortraitUploadFrame: React.FC<PortraitUploadFrameProps> = ({
       <input
         ref={inputRef}
         type="file"
-        accept={ACCEPT_PORTRAIT}
+        accept={enableAlphaCutout ? ACCEPT_PORTRAIT_ALPHA : ACCEPT_PORTRAIT}
         className="hidden"
         onChange={(e) => {
           const file = e.target.files?.[0];
@@ -266,5 +297,23 @@ export const PortraitUploadFrame: React.FC<PortraitUploadFrameProps> = ({
         </div>
       )}
     </div>
+
+    {enableAlphaCutout && cutoutOpen && (
+      <AlphaCutoutDialog
+        open={cutoutOpen}
+        onOpenChange={(nextOpen) => {
+          setCutoutOpen(nextOpen);
+          if (!nextOpen) setPendingFile(null);
+        }}
+        title={`Alpha Cutout — ${alt}`}
+        initialFile={pendingFile}
+        sourceUrl={pendingFile ? null : resolvedUrl || null}
+        defaultMode={defaultCutoutMode}
+        defaultAspect={defaultCutoutAspect}
+        maxDim={maxCutoutDim}
+        onConfirm={uploadFinalPortrait}
+      />
+    )}
+    </>
   );
 };

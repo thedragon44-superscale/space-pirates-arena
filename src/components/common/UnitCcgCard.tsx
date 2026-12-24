@@ -6,6 +6,7 @@ import React, { useEffect, useState } from 'react';
 import { Shield } from 'lucide-react';
 import type { SPAUnitConfig } from '../../services/spaService';
 import { formatUnitClassName, getUnitSpriteUrl } from '../../utils/unitFormatting';
+import { useSkinnedUnitThumbnail } from '../../renderer/webgl2/shipThumbnailBaker';
 import { cn } from '@/lib/utils';
 
 interface UnitCardPalette {
@@ -82,6 +83,7 @@ export interface UnitCcgCardProps {
   /** Shows an unsaved-edit indicator pill in Admin Roster. */
   isDirty?: boolean;
   compact?: boolean;
+  cosmeticKitWireId?: number;
   onClick?: () => void;
   footerAction?: React.ReactNode;
   className?: string;
@@ -95,13 +97,15 @@ export const UnitCcgCard: React.FC<UnitCcgCardProps> = ({
   isCurrent = false,
   isDirty = false,
   compact = false,
+  cosmeticKitWireId,
   onClick,
   footerAction,
   className,
 }) => {
   const [spriteBroken, setSpriteBroken] = useState(false);
 
-  const spriteUrl = getUnitSpriteUrl(unit.unitClass);
+  const skinnedSpriteUrl = useSkinnedUnitThumbnail(unit.unitClass, cosmeticKitWireId);
+  const spriteUrl = skinnedSpriteUrl || getUnitSpriteUrl(unit.unitClass);
   useEffect(() => setSpriteBroken(false), [spriteUrl]);
 
   const palette = resolveUnitCardPalette(unit);

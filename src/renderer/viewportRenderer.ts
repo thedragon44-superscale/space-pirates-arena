@@ -243,6 +243,7 @@ export interface RenderUnit {
   cosmeticLiveryId?: number;
   cosmeticTrailId?: number;
   cosmeticShieldId?: number;
+  cosmeticKitId?: number;
 }
 
 export type RenderProjectileKind =
@@ -267,6 +268,7 @@ export interface RenderProjectile {
   accentColor?: string;
   radius?: number;
   faction?: RenderFaction;
+  cosmeticKitId?: number;
 }
 
 export interface RenderGhostSprite {

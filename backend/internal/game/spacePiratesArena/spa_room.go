@@ -2466,6 +2466,7 @@ func (r *ArenaRoom) beginRoundLocked(countdownSec int) bool {
 		s.PassiveCapitalAccum = 0
 		s.AISquadCursor = 0
 		s.AIOpeningIndex = 0
+		s.AIWaveBurstActive = false
 		s.AISquadReadyTick = [8]uint64{}
 		s.Eliminated = false
 		s.EliminationReason = SpacePiratesArena.EliminationReasonNone
@@ -2776,6 +2777,7 @@ func (r *ArenaRoom) resetToLobbyLocked() {
 		s.FlagshipHullMax = 0
 		s.FlagshipAlive = false
 		s.BaseRaidDamageAccum = 0
+		s.AIWaveBurstActive = false
 		s.ManualMoveForward = 0
 		s.ManualMoveStrafe = 0
 		s.ManualAimX = 0
@@ -2879,6 +2881,10 @@ func (r *ArenaRoom) deploySquadLocked(seatIdx int8, squadID int) bool {
 	s.ResourceCurrent -= cost
 	s.DeployCooldown = r.config.Ruleset.DeployCooldownTicks
 	runtimeSquadID := r.nextRuntimeGroupID()
+	battalionID := int32(1)
+	if sq.ID > 4 {
+		battalionID = 2
+	}
 	leaderIdx := sq.LeaderSlot
 	if leaderIdx < 0 || leaderIdx >= len(sq.Units) {
 		leaderIdx = 0
@@ -2897,7 +2903,7 @@ func (r *ArenaRoom) deploySquadLocked(seatIdx int8, squadID int) bool {
 			offset = slot
 			slot++
 		}
-		spawned := r.spawnUnitLocked(seatIdx, cls, r.launchPointForUnitLocked(seatIdx, i, len(sq.Units), cls, isLeader), runtimeSquadID, 0, isLeader, sq.Formation, sq.Doctrine, offset)
+		spawned := r.spawnUnitLocked(seatIdx, cls, r.launchPointForUnitLocked(seatIdx, i, len(sq.Units), cls, isLeader), runtimeSquadID, battalionID, isLeader, sq.Formation, sq.Doctrine, offset)
 		if spawned != nil {
 			r.applyFlagshipLaunchEgressLocked(seatIdx, spawned)
 			spawned.DockID = sq.ID
@@ -3276,6 +3282,22 @@ func (r *ArenaRoom) spawnUnitLocked(
 	} else {
 		u.Shields = NewUniformVitals(cfg.ShieldBase)
 		u.Hull = NewUniformVitals(cfg.HullBase)
+	}
+	// Derive data-driven environmental hazard immunities from spa_resources for specialty harvesters
+	if cfg.IsHarvester {
+		for _, res := range r.config.Resources {
+			if res.HarvesterUnitClass != unitClass {
+				continue
+			}
+			for _, objType := range res.AllowedObjectTypes {
+				switch objType {
+				case "gas_giant":
+					u.ImmuneGasDeep = true
+				case "singularity_rift":
+					u.ImmuneRiftCore = true
+				}
+			}
+		}
 	}
 	CaptureChassisBase(u)
 	r.units[u.ID] = u
@@ -4018,11 +4040,8 @@ func (r *ArenaRoom) stepWeaponsLocked() {
 		}
 
 		cd := u.MaxCooldown
-		if u.Brain.Hydrated && u.Brain.TempFireRateMult > 0 {
-			cd = int(math.Round(float64(cd) / (1.0 + u.Brain.TempFireRateMult)))
-			if cd < 1 {
-				cd = 1
-			}
+		if cd < 1 {
+			cd = 1
 		}
 		u.Cooldown = cd
 		if u.AmmoRemaining > 0 {
@@ -4076,18 +4095,27 @@ func (r *ArenaRoom) stepWeaponsLocked() {
 			life = int(math.Ceil(ballisticRange / u.ProjectileSpeed))
 		}
 		start := Vec2{X: u.Pos.X + math.Cos(launchAngle)*muzzle, Y: u.Pos.Y + math.Sin(launchAngle)*muzzle}
+		shooterPilotID := u.Brain.PilotID
+		if shooterPilotID == 0 {
+			shooterPilotID = u.OwnerAdmiralPilotID
+		}
+		var shooterSeatCmdID int
+		if u.SeatIndex >= 0 && int(u.SeatIndex) < MaxSeats {
+			shooterSeatCmdID = r.seats[u.SeatIndex].AICommanderID
+		}
 		r.projectiles = append(r.projectiles, &Projectile{
 			ID:                fmt.Sprintf("p%d", r.nextProjSeq),
 			OwnerID:           u.OwnerID,
 			ShooterUnitID:     u.ID,
 			SeatIndex:         u.SeatIndex,
 			ProjType:          u.ProjType,
+			CosmeticKitWireID: db.ResolveUnitCosmeticKitWireID(shooterPilotID, shooterSeatCmdID),
 			Pos:               start,
 			PrevPos:           start,
 			JustSpawned:       true,
 			Vel:               Vec2{X: math.Cos(launchAngle) * u.ProjectileSpeed, Y: math.Sin(launchAngle) * u.ProjectileSpeed},
 			Life:              life,
-			Damage:            u.DamagePerShot * math.Max(0.1, 1.0+u.Brain.TempDamageMult),
+			Damage:            u.DamagePerShot,
 			ShieldPenetration: u.ExtendedStats.ShieldPenetrationFactor,
 			TargetUnitID:      targetID,
 			TrackingTurnRate:  trackingTurn,
@@ -4319,14 +4347,18 @@ func (r *ArenaRoom) syncResourceHealthBasesLocked() {
 	}
 }
 
-// deferFleetToBaseDefenseLocked switches all surviving mobile faction units to base defense
-// when their Flagship is destroyed in Base Defense mode.
+// deferFleetToBaseDefenseLocked switches all surviving mobile faction combat units to base defense
+// when their Flagship is destroyed in Base Defense mode (leaving harvesters and repair units on duty).
 func (r *ArenaRoom) deferFleetToBaseDefenseLocked(seatIdx int8) {
 	for _, u := range r.units {
 		if u == nil || u.IsDestroyed || u.IsBase || u.SeatIndex != seatIdx {
 			continue
 		}
-		u.Doctrine = "flagship"
+		if u.IsHarvester || isRepairUnit(u) {
+			continue
+		}
+		u.ForceBaseDefense = true
+		u.Doctrine = "base"
 		u.DoctrineTargetRef = "ally"
 		u.CachedTargetID = ""
 		u.NextTargetEvalTick = 0
@@ -4373,6 +4405,11 @@ func (r *ArenaRoom) cleanupDestroyedLocked() {
 		}
 		if k := u.LastAttackerSeat; k >= 0 && k < MaxSeats && k != u.SeatIndex && !u.IsBase {
 			r.seats[k].Kills++
+		}
+		if u.LastAttackerID != "" && !u.IsBase {
+			if killer := r.units[u.LastAttackerID]; killer != nil && !killer.IsDestroyed && killer.SeatIndex != u.SeatIndex {
+				killer.LastKillTick = r.tick
+			}
 		}
 		if u.IsBase && u.SeatIndex >= 0 && u.SeatIndex < MaxSeats {
 			s := &r.seats[u.SeatIndex]

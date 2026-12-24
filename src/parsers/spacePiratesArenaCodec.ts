@@ -102,6 +102,7 @@ export interface SPAUnitSnapshot {
   cosmeticLiveryId?: number;
   cosmeticTrailId?: number;
   cosmeticShieldId?: number;
+  cosmeticKitId?: number;
 }
 
 export interface SPAProjectileSnapshot {
@@ -111,6 +112,7 @@ export interface SPAProjectileSnapshot {
   projType: string;
   pos: SPAVec2;
   vel: SPAVec2;
+  cosmeticKitId?: number;
 }
 
 export interface SPACryoCloudSnapshot {
@@ -201,6 +203,7 @@ export interface SPASeatSnapshot {
   cosmeticLiveryId?: number;
   cosmeticTrailId?: number;
   cosmeticShieldId?: number;
+  cosmeticKitId?: number;
 }
 
 export interface SPAArenaEventSnapshot {
@@ -637,6 +640,7 @@ function decodeDeltaServerState(
           cosmeticLiveryId: 0,
           cosmeticTrailId: 0,
           cosmeticShieldId: 0,
+          cosmeticKitId: 0,
         };
       }
     } else if (base) {
@@ -729,6 +733,7 @@ function decodeDeltaServerState(
       cosmeticLiveryId: cu.cosmeticLiveryId(),
       cosmeticTrailId: cu.cosmeticTrailId(),
       cosmeticShieldId: cu.cosmeticShieldId(),
+      cosmeticKitId: cu.cosmeticKitId(),
     };
   }
 
@@ -746,6 +751,7 @@ function decodeDeltaServerState(
       projType: PROJ_KIND_STRINGS[cp.projKind()] || 'laser',
       pos: { x: pos ? pos.x() : 0, y: pos ? pos.y() : 0 },
       vel: { x: vel ? vel.x() : 0, y: vel ? vel.y() : 0 },
+      cosmeticKitId: cp.cosmeticKitId(),
     };
   }
 
@@ -908,6 +914,7 @@ function decodeFullServerState(
       cosmeticLiveryId: u.cosmeticLiveryId(),
       cosmeticTrailId: u.cosmeticTrailId(),
       cosmeticShieldId: u.cosmeticShieldId(),
+      cosmeticKitId: u.cosmeticKitId(),
     };
   }
 
@@ -926,6 +933,7 @@ function decodeFullServerState(
       projType: p.projType() || 'laser',
       pos: { x: pos ? pos.x() : 0, y: pos ? pos.y() : 0 },
       vel: { x: vel ? vel.x() : 0, y: vel ? vel.y() : 0 },
+      cosmeticKitId: p.cosmeticKitId(),
     };
   }
 
@@ -978,6 +986,7 @@ function decodeFullServerState(
       cosmeticLiveryId: s.cosmeticLiveryId(),
       cosmeticTrailId: s.cosmeticTrailId(),
       cosmeticShieldId: s.cosmeticShieldId(),
+      cosmeticKitId: s.cosmeticKitId(),
     };
   }
 

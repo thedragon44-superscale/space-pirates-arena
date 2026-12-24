@@ -330,7 +330,8 @@ export function evaluateSquadSynergy(
   squadSlot: number,
   squadSlots: PlayerFleetPilotSlot[],
   catalog: PlayerPilotCatalogResponse,
-  totalDockedUnits?: number
+  totalDockedUnits?: number,
+  units?: Record<string, SPAUnitConfig>
 ): SquadSynergySummary {
   const ranksBySlug = new Map(catalog.ranks.map((r) => [r.rankSlug, r]));
   const pilotsById = new Map(catalog.pilots.map((p) => [p.pilotId, p]));
@@ -413,11 +414,46 @@ export function evaluateSquadSynergy(
     if (!pilot) continue;
     const rank = ranksBySlug.get(pilot.rankSlug);
     const prefMatched = Boolean(pilot.preferredUnitClass && pilot.preferredUnitClass === s.unitClass);
+    const isCommandHull = units ? Boolean(units[s.unitClass]?.isCommandShip) : true;
 
-    if ((rank?.isAdmiralTier || rank?.canPilotCommandShip) && pilot.commandShipAuxCap > 0) {
+    let auxBonus = 0;
+    for (const pkId of pilot.perkIds ?? []) {
+      const pk = perksById.get(pkId);
+      if (!pk || !pk.isEnabled) continue;
+      if (pk.perkCategory === 'fleet_perk' || pk.scopeType === 'fleet') continue;
+      if (pk.requiresPreferredClass && !prefMatched) continue;
+      if (pk.requiresFullChain && !fullChainOfCommand) continue;
+      for (const m of pk.modifiers ?? []) {
+        if (m.varKey === 'special.auxCapAdd' && typeof m.value === 'number') {
+          auxBonus += Math.round(m.value);
+        }
+      }
+      if ((!pk.modifiers || pk.modifiers.length === 0) && pk.statKey === 'aux_cap_add') {
+        auxBonus += Math.round(pk.modifierValue);
+      }
+
+      const entry: EmergentPerkEffect = {
+        sourceName: pilot.name,
+        perkName: pk.displayName,
+        statSummary: formatPerkStatSummary(pk, unitModRegistryMap),
+        category: pk.perkCategory,
+        unitClass: s.unitClass,
+      };
+
+      if (pk.perkCategory === 'class_affinity' || pk.perkCategory === 'personal_passive') {
+        activeAffinityEffects.push(entry);
+      } else if (pk.perkCategory === 'squad_aura') {
+        activeSquadAuras.push(entry);
+      } else if (pk.perkCategory === 'chain_of_command' && fullChainOfCommand) {
+        activeChainPerks.push(entry);
+      }
+    }
+
+    const totalAuxCap = Math.max(0, (pilot.commandShipAuxCap || 0) + auxBonus);
+    if ((rank?.isAdmiralTier || rank?.canPilotCommandShip) && isCommandHull && totalAuxCap > 0) {
       auxSummaries.push({
         pilotName: pilot.name,
-        count: pilot.commandShipAuxCap,
+        count: totalAuxCap,
         unitClass: pilot.commandShipAuxUnitClass || 'auxiliary',
       });
     }
@@ -432,27 +468,16 @@ export function evaluateSquadSynergy(
         scopeType: sk.scopeType,
       });
     }
+  }
 
-    for (const pkId of pilot.perkIds ?? []) {
-      const pk = perksById.get(pkId);
-      if (!pk || !pk.isEnabled) continue;
-      if (pk.requiresPreferredClass && !prefMatched) continue;
-      if (pk.requiresFullChain && !fullChainOfCommand) continue;
-
-      const entry: EmergentPerkEffect = {
-        sourceName: pilot.name,
-        perkName: pk.displayName,
-        statSummary: formatPerkStatSummary(pk, unitModRegistryMap),
-        category: pk.perkCategory,
-        unitClass: s.unitClass,
-      };
-
-      if (pk.perkCategory === 'class_affinity') {
-        activeAffinityEffects.push(entry);
-      } else if (pk.perkCategory === 'squad_aura') {
-        activeSquadAuras.push(entry);
-      } else if (pk.perkCategory === 'chain_of_command' && fullChainOfCommand) {
-        activeChainPerks.push(entry);
+  // Mirror backend HydrateSquadBrain: when officer layers are degraded, reflect leader's custom base_loop
+  let customBaseDoc: CatalogDoctrine | undefined;
+  if (leaderPilot) {
+    for (const did of leaderPilot.doctrineIds ?? []) {
+      const d = doctrinesById.get(did);
+      if (d && d.isEnabled && d.brainLayer === 'base_loop' && !d.isEnsignDefault && !d.isDroneFallback) {
+        customBaseDoc = d;
+        break;
       }
     }
   }
@@ -460,27 +485,34 @@ export function evaluateSquadSynergy(
   const droneCount =
     totalDockedUnits !== undefined ? Math.max(0, totalDockedUnits - squadSlots.length) : 0;
 
+  const effMacroSummary =
+    macroOwner?.pilot ? macroDoc?.macroObjective : (customBaseDoc?.macroObjective || macroDoc?.macroObjective);
+  const effTactSummary =
+    tactOwner?.pilot ? tactDoc?.tacticalManeuver : (customBaseDoc?.tacticalManeuver || tactDoc?.tacticalManeuver);
+  const effTargSummary =
+    targOwner?.pilot ? targDoc?.targetPriority : (customBaseDoc?.targetPriority || targDoc?.targetPriority);
+
   const layers: SquadBrainLayerStatus[] = [
     {
       layer: 'macro',
       label: 'Macro',
       active: Boolean(macroOwner),
       officerName: macroOwner?.pilot.name ?? null,
-      summary: macroDoc?.macroObjective ?? 'balanced_skirmish',
+      summary: effMacroSummary ?? 'balanced_skirmish',
     },
     {
       layer: 'tactical',
       label: 'Tactical',
       active: Boolean(tactOwner),
       officerName: tactOwner?.pilot.name ?? null,
-      summary: tactDoc?.tacticalManeuver ?? 'hold_engage',
+      summary: effTactSummary ?? 'hold_engage',
     },
     {
       layer: 'targeting',
       label: 'Targeting',
       active: Boolean(targOwner),
       officerName: targOwner?.pilot.name ?? null,
-      summary: targDoc?.targetPriority ?? 'nearest_threat',
+      summary: effTargSummary ?? 'nearest_threat',
     },
     {
       layer: 'formation',
@@ -498,6 +530,12 @@ export function evaluateSquadSynergy(
     },
   ];
 
+  const effLeaderPlacement =
+    leaderPilot?.formationPlacementPref &&
+    !(leaderPilot.formationPlacementPref === 'center' && formOwner && formDoc?.formationPlacement && formDoc.formationPlacement !== 'center')
+      ? leaderPilot.formationPlacementPref
+      : (formDoc?.formationPlacement ?? 'center');
+
   return {
     battalionIndex,
     squadSlot,
@@ -506,7 +544,7 @@ export function evaluateSquadSynergy(
     leaderRankSlug: leaderRank?.rankSlug ?? null,
     leaderSymbolKey: leaderRank?.symbolKey ?? null,
     leaderAccentColor: leaderRank?.accentColor ?? null,
-    leaderPlacementPref: leaderPilot?.formationPlacementPref ?? formDoc?.formationPlacement ?? 'center',
+    leaderPlacementPref: effLeaderPlacement,
     fullChainOfCommand,
     presentChainTiers,
     preferredMatches,

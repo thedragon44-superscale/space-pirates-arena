@@ -26,6 +26,13 @@ import {
   resolveCachedHexRGB,
 } from './sceneLighting';
 import { INSTANCED_SHIP_FS, INSTANCED_SHIP_VS } from './shaders';
+import {
+  type CosmeticKitLutGlState,
+  createCosmeticKitLutGlState,
+  destroyCosmeticKitLutGlState,
+  getCosmeticKitLutRow,
+  syncCosmeticKitLutTexture,
+} from './cosmeticKitLut';
 
 const MAX_SHIP_INSTANCES = 512;
 const FLOATS_PER_SHIP_INSTANCE = 16;
@@ -242,6 +249,8 @@ interface InstancedShipLocations {
   diffuseArr: WebGLUniformLocation | null;
   normalArr: WebGLUniformLocation | null;
   ormArr: WebGLUniformLocation | null;
+  cosmeticLut: WebGLUniformLocation | null;
+  time: WebGLUniformLocation | null;
   linearMode: WebGLUniformLocation | null;
   pbrQuality: WebGLUniformLocation | null;
 }
@@ -253,6 +262,7 @@ export class ShipBatcher {
   private loc: InstancedShipLocations | null = null;
   private shadowProg: WebGLProgram | null = null;
   private shadowLoc: ShipShadowLocations | null = null;
+  private lutState: CosmeticKitLutGlState = createCosmeticKitLutGlState();
 
   private diffuseArr: WebGLTexture | null = null;
   private normalArr: WebGLTexture | null = null;
@@ -329,7 +339,7 @@ export class ShipBatcher {
     gl.enableVertexAttribArray(4);
     gl.vertexAttribPointer(4, 4, gl.FLOAT, false, stride, 32);
     gl.vertexAttribDivisor(4, 1);
-    // location 5: vec4 a_emissiveOverride (r, g, b, cloakAmount)
+    // location 5: vec4 a_emissiveOverride (r, g, b, kitLutRow)
     gl.enableVertexAttribArray(5);
     gl.vertexAttribPointer(5, 4, gl.FLOAT, false, stride, 48);
     gl.vertexAttribDivisor(5, 1);
@@ -347,6 +357,8 @@ export class ShipBatcher {
         diffuseArr: gl.getUniformLocation(this.prog, 'u_diffuseArr'),
         normalArr: gl.getUniformLocation(this.prog, 'u_normalArr'),
         ormArr: gl.getUniformLocation(this.prog, 'u_ormArr'),
+        cosmeticLut: gl.getUniformLocation(this.prog, 'u_cosmeticLut'),
+        time: gl.getUniformLocation(this.prog, 'u_time'),
         linearMode: gl.getUniformLocation(this.prog, 'u_linearMode'),
         pbrQuality: gl.getUniformLocation(this.prog, 'uPbrQuality'),
       };
@@ -620,15 +632,18 @@ export class ShipBatcher {
       const hitFlash = kin.hitFlashMs > 0 ? Math.min(1, kin.hitFlashMs / 45) : 0;
       const packedDmgFlash = Math.round(hullDamage * 15) + hitFlash * 0.99;
 
+      const kitLutRow = getCosmeticKitLutRow(u.cosmeticKitId);
       const cosmeticLivery =
-        u.cosmeticLiveryId || u.cosmeticSkinId
+        kitLutRow === 0 && (u.cosmeticLiveryId || u.cosmeticSkinId)
           ? resolveCosmeticLiveryRgb(u.cosmeticSkinId, u.cosmeticLiveryId)
           : null;
       const cosmeticEmissive =
-        u.cosmeticLiveryId || u.cosmeticSkinId
+        kitLutRow === 0 && (u.cosmeticLiveryId || u.cosmeticSkinId)
           ? resolveCosmeticEmissiveRgb(u.cosmeticSkinId, u.cosmeticLiveryId)
           : null;
 
+      // Keep a_factionPrimary.rgb strictly as u.factionColor when a Pilot Cosmetic Kit is active
+      // so Fresnel silhouette IFF rim stays instantly readable in 2v2 and 4-player FFA.
       let r: number;
       let g: number;
       let b: number;
@@ -669,7 +684,8 @@ export class ShipBatcher {
         u.alpha ?? 1.0,
         cosmeticEmissive ? cosmeticEmissive[0] : 0,
         cosmeticEmissive ? cosmeticEmissive[1] : 0,
-        cosmeticEmissive ? cosmeticEmissive[2] : 0
+        cosmeticEmissive ? cosmeticEmissive[2] : 0,
+        kitLutRow
       );
     }
 
@@ -746,10 +762,21 @@ export class ShipBatcher {
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.ormArr);
     gl.uniform1i(this.loc.ormArr, 2);
 
+    const lutTex = syncCosmeticKitLutTexture(gl, this.lutState);
+    if (lutTex && this.loc.cosmeticLut !== null) {
+      gl.activeTexture(gl.TEXTURE3);
+      gl.bindTexture(gl.TEXTURE_2D, lutTex);
+      gl.uniform1i(this.loc.cosmeticLut, 3);
+    }
+    if (this.loc.time !== null) {
+      gl.uniform1f(this.loc.time, now * 0.001);
+    }
+
     gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, this.instCount);
   }
 
   public destroy(gl: WebGL2RenderingContext): void {
+    destroyCosmeticKitLutGlState(gl, this.lutState);
     if (this.instVBO) gl.deleteBuffer(this.instVBO);
     if (this.vao) gl.deleteVertexArray(this.vao);
     if (this.prog) gl.deleteProgram(this.prog);

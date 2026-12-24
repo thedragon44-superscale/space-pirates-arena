@@ -181,12 +181,13 @@ struct SPACompactUnit {
   cosmetic_livery_id: ushort;
   cosmetic_trail_id: ushort;
   cosmetic_shield_id: ushort;
+  cosmetic_kit_id: ushort;
 }
 
 struct SPACompactProjectile {
   seat_index: byte;
   proj_kind: ProjKind;
-  pad0: ushort;
+  cosmetic_kit_id: ushort;
   pos: Vec2;
   vel: Vec2;
 }
@@ -258,6 +259,7 @@ table SPAUnit {
   cosmetic_livery_id: ushort = 0;
   cosmetic_trail_id: ushort = 0;
   cosmetic_shield_id: ushort = 0;
+  cosmetic_kit_id: ushort = 0;
 }
 
 table SPAProjectile {
@@ -267,6 +269,7 @@ table SPAProjectile {
   proj_type: string;
   pos: Vec2;
   vel: Vec2;
+  cosmetic_kit_id: ushort = 0;
 }
 
 table SPACryoCloud {
@@ -362,6 +365,7 @@ table SPASeatState {
   cosmetic_livery_id: ushort = 0;
   cosmetic_trail_id: ushort = 0;
   cosmetic_shield_id: ushort = 0;
+  cosmetic_kit_id: ushort = 0;
 }
 
 table SPAArenaEvent {

@@ -120,22 +120,40 @@ func AdminPilotsHandler(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(buildPilotAdminCatalogResponse())
 
 	case http.MethodPost, http.MethodPut:
-		var req models.PilotProfile
+		var req struct {
+			models.PilotProfile
+			CosmeticKit *models.SPACosmeticKit `json:"cosmeticKit,omitempty"`
+		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			http.Error(w, "Invalid JSON payload", http.StatusBadRequest)
 			return
 		}
-		pilotID, err := db.UpsertPilotWithKit(&req)
+		var (
+			pilotID  int
+			savedKit *models.SPACosmeticKit
+			err      error
+		)
+		if req.CosmeticKit != nil {
+			pilotID, savedKit, err = db.UpsertPilotWithKitAndCosmetic(&req.PilotProfile, req.CosmeticKit)
+		} else {
+			pilotID, err = db.UpsertPilotWithKit(&req.PilotProfile)
+		}
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+		resp := map[string]interface{}{
 			"success": true,
 			"pilotId": pilotID,
 			"catalog": buildPilotAdminCatalogResponse(),
-		})
+		}
+		if savedKit != nil {
+			_, version := db.GetSPACosmeticKitsCatalog()
+			resp["cosmeticKit"] = savedKit
+			resp["cosmeticCatalogVersion"] = version
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(resp)
 
 	case http.MethodDelete:
 		id, err := strconv.Atoi(r.URL.Query().Get("id"))

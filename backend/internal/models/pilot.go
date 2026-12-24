@@ -110,6 +110,8 @@ type PilotProfile struct {
 	CardFrameColor          string    `json:"cardFrameColor"`
 	CardRailColor           string    `json:"cardRailColor"`
 	CommsPackKey            string    `json:"commsPackKey"`
+	CosmeticKitID           int       `json:"cosmeticKitId"`
+	CosmeticKitWireID       uint16    `json:"cosmeticKitWireId"`
 	IsStarter               bool      `json:"isStarter"`
 	IsEnabled               bool      `json:"isEnabled"`
 	DoctrineIDs             []int     `json:"doctrineIds"`

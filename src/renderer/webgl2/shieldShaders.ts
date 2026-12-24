@@ -8,9 +8,10 @@ import type { RenderUnit } from '../viewportRenderer';
 import { createProgram } from './glUtils';
 import { GLOW_RGB, resolveCachedHexRGB } from './sceneLighting';
 import { resolveCosmeticShieldRgb } from './shipBatcher';
+import { resolveCosmeticKit } from './cosmeticKitLut';
 
 const MAX_SHIELD_INSTANCES = 512;
-const FLOATS_PER_SHIELD = 16;
+const FLOATS_PER_SHIELD = 24;
 const IMPACT_DURATION_SEC = 0.38;
 
 /**
@@ -30,6 +31,8 @@ layout(location = 2) in vec4 a_posRadAngle; // xy: worldPos, z: drawRadius, w: u
 layout(location = 3) in vec4 a_quadrants;   // x: front, y: starboard, z: rear, w: port
 layout(location = 4) in vec4 a_colorAlpha;  // rgb: sRGB shield color, a: baseAlpha
 layout(location = 5) in vec4 a_impact;      // x: impactAngleRad, y: progress [0..1], z: strength [0..1], w: phaseSeed
+layout(location = 6) in vec4 a_kitParams;   // x: shieldPattern (0..3), y: hexScale, z: pulseSpeed, w: fresnelPower
+layout(location = 7) in vec4 a_impactTint;  // rgb: sRGB impact ripple tint, a: hasImpactTint (0..1)
 
 uniform vec2 u_viewSize;
 uniform vec3 u_cam; // xy: camPos, z: zoom
@@ -39,6 +42,8 @@ out float v_unitAngle;
 out vec4 v_quadrants;
 out vec4 v_colorAlpha;
 out vec4 v_impact;
+out vec4 v_kitParams;
+out vec4 v_impactTint;
 
 void main() {
   vec2 world = a_posRadAngle.xy + a_pos * (a_posRadAngle.z * 2.0);
@@ -53,6 +58,8 @@ void main() {
   v_quadrants = a_quadrants;
   v_colorAlpha = a_colorAlpha;
   v_impact = a_impact;
+  v_kitParams = a_kitParams;
+  v_impactTint = a_impactTint;
 }
 `;
 
@@ -62,8 +69,10 @@ precision mediump float;
 in vec2 v_uv;
 in float v_unitAngle;
 in vec4 v_quadrants;  // x: front, y: starboard, z: rear, w: port
-in vec4 v_colorAlpha; // rgb: sRGB color, a: baseAlpha
+in vec4 v_colorAlpha; // rgb: faction-locked sRGB color, a: baseAlpha
 in vec4 v_impact;     // x: impactAngle, y: progress, z: strength, w: phaseSeed
+in vec4 v_kitParams;  // x: pattern (0..3), y: hexScale, z: pulseSpeed, w: fresnelPower
+in vec4 v_impactTint; // rgb: impact ripple tint, a: hasTint
 
 uniform float u_time;
 uniform float u_linearMode;
@@ -86,6 +95,34 @@ float hexEdgeDist(vec2 uv) {
   vec2 ag = abs(gv);
   float d = max(ag.x, dot(ag, vec2(0.5, 0.8660254)));
   return 0.5 - d;
+}
+
+vec2 voronoiHash(vec2 p) {
+  p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)));
+  return fract(sin(p) * 43758.5453);
+}
+
+// Fast 3x3 Voronoi lattice edge metric: returns 0 at cell boundary
+float voronoiEdgeDist(vec2 uv) {
+  vec2 n = floor(uv);
+  vec2 f = fract(uv);
+  float md1 = 8.0;
+  float md2 = 8.0;
+  for (int j = -1; j <= 1; j++) {
+    for (int i = -1; i <= 1; i++) {
+      vec2 g = vec2(float(i), float(j));
+      vec2 o = voronoiHash(n + g);
+      vec2 r = g + o - f;
+      float d = dot(r, r);
+      if (d < md1) {
+        md2 = md1;
+        md1 = d;
+      } else if (d < md2) {
+        md2 = d;
+      }
+    }
+  }
+  return sqrt(md2) - sqrt(md1);
 }
 
 float wrapAngle(float a) {
@@ -118,23 +155,47 @@ void main() {
   );
   if (quadWeight < 0.01) discard;
 
-  // 2. Procedural Hexagonal Energy Lattice (rotated slowly with subtle phase shimmer)
+  // 2. Kit-Customizable Procedural Shield Pattern (0=HexGrid, 1=SmoothBubble, 2=VoronoiLattice, 3=TechRings)
+  int patternMode = int(floor(v_kitParams.x + 0.5));
+  float hexScale = max(0.2, v_kitParams.y);
+  float pulseSpeed = max(0.0, v_kitParams.z);
+  float fresnelPow = clamp(v_kitParams.w, 0.25, 8.0);
+
   float phase = v_impact.w;
-  float spin = u_time * 0.14 + phase * TWO_PI;
+  float spin = u_time * (0.14 * max(pulseSpeed, 0.15)) + phase * TWO_PI;
   float cs = cos(spin);
   float sn = sin(spin);
   vec2 rotP = vec2(p.x * cs - p.y * sn, p.x * sn + p.y * cs);
-  float edgeD = hexEdgeDist(rotP * 6.5);
-  float hexLine = 1.0 - smoothstep(0.025, 0.11, edgeD);
   float shellBand = smoothstep(0.42, 0.90, r) * smoothstep(1.0, 0.88, r);
-  float shimmer = 0.84 + 0.16 * sin(u_time * 3.4 + worldAng * 3.0 + phase * TWO_PI);
-  float hexMask = hexLine * shellBand * shimmer;
+  float shimmer = 0.84 + 0.16 * sin(u_time * 3.4 * pulseSpeed + worldAng * 3.0 + phase * TWO_PI);
 
-  // 3. Crisp Fresnel Edge Rim + Soft Outer Halo + Subtle Interior Shell Wash
-  float rimCore = exp(-abs(r - 0.86) * 24.0);
-  float rimGlow = exp(-abs(r - 0.86) * 8.5) * 0.42;
+  float patternLine = 0.0;
+  if (patternMode == 0) {
+    // 0: HexGrid
+    float edgeD = hexEdgeDist(rotP * (6.5 * hexScale));
+    patternLine = 1.0 - smoothstep(0.025, 0.11, edgeD);
+  } else if (patternMode == 1) {
+    // 1: SmoothBubble (subtle iridescent energy wave, no hard cells)
+    float wave = 0.5 + 0.5 * sin(r * 14.0 * hexScale - u_time * 3.2 * pulseSpeed + phase * TWO_PI);
+    patternLine = wave * 0.42;
+  } else if (patternMode == 2) {
+    // 2: VoronoiLattice
+    float vEdge = voronoiEdgeDist(rotP * (4.2 * hexScale));
+    patternLine = 1.0 - smoothstep(0.03, 0.14, vEdge);
+  } else {
+    // 3: TechRings (concentric segmented telemetry rings + radial ticks)
+    float rings = 1.0 - smoothstep(0.06, 0.16, abs(fract(r * 5.0 * hexScale - u_time * 0.35 * pulseSpeed) - 0.5));
+    float segs = step(0.18, fract((worldAng / TWO_PI) * 12.0 * hexScale + phase));
+    patternLine = rings * (0.35 + 0.65 * segs);
+  }
+  float hexMask = patternLine * shellBand * shimmer;
+
+  // 3. Crisp Fresnel Edge Rim (modulated by kit fresnelPower) + Soft Outer Halo + Interior Shell Wash
+  float fresnelSharp = clamp(fresnelPow / 2.4, 0.35, 2.5);
+  float rimCore = exp(-abs(r - 0.86) * (24.0 * fresnelSharp));
+  float rimGlow = exp(-abs(r - 0.86) * (8.5 * sqrt(fresnelSharp))) * 0.42;
   float outerFalloff = smoothstep(1.0, 0.86, r);
-  float interiorWash = smoothstep(0.28, 0.86, r) * 0.11 * outerFalloff;
+  float interiorWash = pow(clamp(smoothstep(0.28, 0.86, r), 0.0, 1.0), fresnelPow * 0.55) * 0.14 * outerFalloff;
 
   // 4. Localized Impact Ripple Wave expanding from exact rim hit point
   float impactStrength = v_impact.z;
@@ -148,20 +209,24 @@ void main() {
     float waveFront = exp(-abs(dHit - prog * 1.45) * 18.0);
     float hitFlash = exp(-dHit * 5.2) * (1.0 - prog);
     rippleEnergy = (waveFront * 0.95 + hitFlash * 1.15) * impactStrength * outerFalloff;
-    rippleHexBoost = (waveFront * 1.25 + hitFlash * 0.85) * hexLine * impactStrength * smoothstep(1.0, 0.84, r);
+    rippleHexBoost = (waveFront * 1.25 + hitFlash * 0.85) * max(patternLine, 0.35) * impactStrength * smoothstep(1.0, 0.84, r);
   }
 
-  // 5. Linear / Direct-sRGB HDR Color Output
+  // 5. Linear / Direct-sRGB HDR Color Output (resting RGB strictly locked to faction IFF!)
   vec3 baseCol = v_colorAlpha.rgb;
+  vec3 impactCol = v_impactTint.rgb;
   if (u_linearMode > 0.5) {
     baseCol = pow(max(baseCol, vec3(0.0)), vec3(2.2));
+    impactCol = pow(max(impactCol, vec3(0.0)), vec3(2.2));
   }
   float hdrGain = u_linearMode > 0.5 ? 2.4 : 1.0;
 
   vec3 hotWhite = mix(baseCol, vec3(1.0), 0.65);
+  vec3 rippleFlashCol = mix(hotWhite, mix(impactCol, vec3(1.0), 0.28), v_impactTint.a);
   float baseIntensity = (rimCore * 0.95 + rimGlow + hexMask * 0.52 + interiorWash);
   vec3 col = baseCol * baseIntensity * (u_linearMode > 0.5 ? 1.45 : 1.0)
-           + hotWhite * (rimCore * 0.32 + (rippleEnergy + rippleHexBoost) * hdrGain);
+           + hotWhite * (rimCore * 0.32)
+           + rippleFlashCol * ((rippleEnergy + rippleHexBoost) * hdrGain);
 
   float alpha = clamp(
     (rimCore * 0.92 + rimGlow * 0.72 + hexMask * 0.55 + interiorWash + rippleEnergy * 0.95 + rippleHexBoost * 0.75)
@@ -256,6 +321,14 @@ export class ShieldBatcher {
     gl.vertexAttribPointer(5, 4, gl.FLOAT, false, stride, 48);
     gl.vertexAttribDivisor(5, 1);
 
+    gl.enableVertexAttribArray(6);
+    gl.vertexAttribPointer(6, 4, gl.FLOAT, false, stride, 64);
+    gl.vertexAttribDivisor(6, 1);
+
+    gl.enableVertexAttribArray(7);
+    gl.vertexAttribPointer(7, 4, gl.FLOAT, false, stride, 80);
+    gl.vertexAttribDivisor(7, 1);
+
     gl.bindVertexArray(null);
 
     this.vao = vao;
@@ -305,6 +378,7 @@ export class ShieldBatcher {
       let baseAlpha = 0.85;
       let shieldSum = -1;
 
+      const kit = resolveCosmeticKit(u.cosmeticKitId);
       const arcs = u.shieldArcs;
       if (arcs && (arcs.front > 0 || arcs.starboard > 0 || arcs.rear > 0 || arcs.port > 0)) {
         radius = arcs.radius;
@@ -313,8 +387,9 @@ export class ShieldBatcher {
         qRear = Math.min(1, Math.max(0, arcs.rear));
         qPort = Math.min(1, Math.max(0, arcs.port));
         shieldSum = qFront + qStarboard + qRear + qPort;
+        // Faction-Locked Shield IFF: resting RGB strictly locked to u.factionColor when a pilot kit is active.
         const cosShield =
-          u.cosmeticShieldId || u.cosmeticSkinId
+          !kit && (u.cosmeticShieldId || u.cosmeticSkinId)
             ? resolveCosmeticShieldRgb(u.cosmeticSkinId, u.cosmeticShieldId)
             : null;
         const rgb = cosShield ?? resolveCachedHexRGB(u.factionColor, GLOW_RGB.cyan);
@@ -338,11 +413,12 @@ export class ShieldBatcher {
           qPort = 1;
         }
         shieldSum = u.shieldRatio ?? -1;
+        // Faction-Locked Shield IFF: resting RGB strictly locked to u.factionColor / ring stroke.
         const cosShield =
-          u.cosmeticShieldId || u.cosmeticSkinId
+          !kit && (u.cosmeticShieldId || u.cosmeticSkinId)
             ? resolveCosmeticShieldRgb(u.cosmeticSkinId, u.cosmeticShieldId)
             : null;
-        const rgb = cosShield ?? resolveCachedHexRGB(ring.strokeColor, GLOW_RGB.cyan);
+        const rgb = cosShield ?? resolveCachedHexRGB(u.factionColor || ring.strokeColor, GLOW_RGB.cyan);
         rCol = rgb[0];
         gCol = rgb[1];
         bCol = rgb[2];
@@ -437,6 +513,21 @@ export class ShieldBatcher {
       d[o + 13] = impactProgress;
       d[o + 14] = impactStrength;
       d[o + 15] = phaseSeed;
+      d[o + 16] = kit ? kit.shieldPattern : 0;
+      d[o + 17] = kit ? kit.shieldHexScale : 1.0;
+      d[o + 18] = kit ? kit.shieldPulseSpeed : 1.0;
+      d[o + 19] = kit ? kit.shieldFresnelPower : 2.4;
+      if (kit?.shieldImpactRgb) {
+        d[o + 20] = kit.shieldImpactRgb[0];
+        d[o + 21] = kit.shieldImpactRgb[1];
+        d[o + 22] = kit.shieldImpactRgb[2];
+        d[o + 23] = 1.0;
+      } else {
+        d[o + 20] = 1.0;
+        d[o + 21] = 1.0;
+        d[o + 22] = 1.0;
+        d[o + 23] = 0.0;
+      }
       this.instCount++;
     }
 

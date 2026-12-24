@@ -9,6 +9,8 @@
 //  7. Instanced Analytic VFX Shader (1 drawArraysInstanced call for all 11 HDR combat VFX modes)
 //  8. Post-Processing: 13-tap Karis-average HDR Bloom Prefilter, Dual-Kawase Pyramid, AgX + FXAA 3.11 + Dither Composite
 
+import { COSMETIC_KIT_LIVERY_GLSL } from './cosmeticKitLut';
+
 export const BACKDROP_VS = `#version 300 es
 layout(location = 0) in vec2 a_pos;
 layout(location = 1) in vec2 a_uv;
@@ -485,14 +487,18 @@ out vec4 outColor;
 uniform sampler2DArray u_diffuseArr;
 uniform sampler2DArray u_normalArr;
 uniform sampler2DArray u_ormArr;
+uniform sampler2D u_cosmeticLut;
+uniform float u_time;
 uniform float u_linearMode;
-uniform int uPbrQuality; // 0 = albedo only, 1 = albedo + normal, 2 = full PBR + ORM
+uniform int uPbrQuality; // 0 = albedo only, 1 = albedo + normal + ORM livery, 2 = full PBR + ORM
 
 layout(std140) uniform LightsBlock {
   vec4 u_lightMeta;       // x: float(lightCount)
   vec4 u_lightPosRad[32]; // xy: worldPos, z: radius, w: heightZ
   vec4 u_lightColor[32];  // rgb: linear color * intensity, w: unused
 };
+
+${COSMETIC_KIT_LIVERY_GLSL}
 
 const float PI = 3.14159265359;
 
@@ -584,26 +590,13 @@ void main() {
   float metallic = 0.35;
   float emissiveMask = 0.0;
   float teamPaintMask = 0.0;
-  if (uPbrQuality >= 2) {
+  // Sample ORM at uPbrQuality >= 1 so Medium graphics retain full dual-tone liveries and emissives
+  if (uPbrQuality >= 1) {
     vec4 orm = texture(u_ormArr, uvw);
     roughness = clamp(orm.r, 0.16, 0.92);
     metallic = clamp(orm.g, 0.0, 0.95);
     emissiveMask = orm.b;
     teamPaintMask = orm.a;
-  }
-
-  // Apply faction / livery paint onto masked armor panels while preserving panel shading detail
-  float baseLuma = dot(baseAlbedo, vec3(0.2126, 0.7152, 0.0722));
-  vec3 paintedPanel = factionLin * (0.35 + 1.35 * baseLuma);
-  vec3 albedo = mix(baseAlbedo, paintedPanel, teamPaintMask * 0.42);
-
-  // Progressive scorched metallic darkening under 40% HP
-  if (hullDamage > 0.01) {
-    float scorchNoise = 0.5 + 0.5 * sin(v_uv.x * 23.0 + v_uv.y * 17.0) * cos(v_uv.x * 13.0 - v_uv.y * 29.0);
-    float charMask = clamp(hullDamage * (0.55 + 0.65 * scorchNoise), 0.0, 0.88);
-    albedo *= (1.0 - charMask * 0.62);
-    roughness = mix(roughness, 0.92, charMask);
-    metallic = mix(metallic, 0.15, charMask * 0.65);
   }
 
   // Sample tangent-space 3D hull-dome + micro-panel normal, align to ship-heading space, apply 2.5D bank tilt, then rotate to world
@@ -629,9 +622,39 @@ void main() {
     localN.x * sinR + localN.y * cosR,
     max(0.12, localN.z)
   ));
+  vec3 viewDir = vec3(0.0, 0.0, 1.0);
+
+  // Unified Pilot Cosmetic Kit LUT evaluation (kitLutRow packed in a_emissiveOverride.a)
+  float baseLuma = dot(baseAlbedo, vec3(0.2126, 0.7152, 0.0722));
+  int kitLutRow = int(floor(max(v_emissiveOverride.a, 0.0) + 0.5));
+  CosmeticKitEval kitEval = evalCosmeticKitHull(
+    u_cosmeticLut,
+    kitLutRow,
+    v_uv,
+    baseAlbedo,
+    baseLuma,
+    factionLin,
+    teamPaintMask,
+    roughness,
+    metallic,
+    worldN,
+    viewDir,
+    u_time
+  );
+  vec3 albedo = kitEval.albedo;
+  roughness = kitEval.roughness;
+  metallic = kitEval.metallic;
+
+  // Progressive scorched metallic darkening under 40% HP
+  if (hullDamage > 0.01) {
+    float scorchNoise = 0.5 + 0.5 * sin(v_uv.x * 23.0 + v_uv.y * 17.0) * cos(v_uv.x * 13.0 - v_uv.y * 29.0);
+    float charMask = clamp(hullDamage * (0.55 + 0.65 * scorchNoise), 0.0, 0.88);
+    albedo *= (1.0 - charMask * 0.62);
+    roughness = mix(roughness, 0.92, charMask);
+    metallic = mix(metallic, 0.15, charMask * 0.65);
+  }
 
   vec3 F0 = mix(vec3(0.04), albedo, metallic);
-  vec3 viewDir = vec3(0.0, 0.0, 1.0);
 
   // 1. Directional Sector Sun + cool space fill + hemisphere ambient
   vec3 sunDir = normalize(vec3(-0.55, -0.48, 0.68));
@@ -663,15 +686,19 @@ void main() {
     Lo += evalCookTorrance(worldN, viewDir, lDir, lRadiance, albedo, F0, roughness, metallic, 0.18);
   }
 
-  // 3. Fresnel faction rim + HDR reactor/vent emissives (fires straight into FP16 Bloom)
+  // 3. Fresnel faction rim (IFF silhouette stays locked to factionLin) + HDR reactor/vent emissives
   float fresnel = pow(1.0 - clamp(worldN.z, 0.0, 1.0), 2.4);
   vec3 rim = factionLin * fresnel * 0.42;
 
   vec3 emOverride = v_emissiveOverride.rgb;
-  float hasOverride = step(0.001, dot(emOverride, emOverride));
-  vec3 emColor = mix(baseAlbedo, pow(max(emOverride, vec3(0.0)), vec3(2.2)), hasOverride);
-  float emGain = u_linearMode > 0.5 ? 3.0 : 1.35;
-  vec3 emissive = emColor * (emissiveMask * emGain);
+  float hasLegacyOverride = step(0.001, dot(emOverride, emOverride));
+  vec3 legacyEmColor = mix(baseAlbedo, pow(max(emOverride, vec3(0.0)), vec3(2.2)), hasLegacyOverride);
+  vec3 emColor = kitEval.hasKit > 0.5
+    ? mix(baseAlbedo, kitEval.emissiveColor, max(kitEval.hasEmissiveColor, 0.65))
+    : legacyEmColor;
+  float emGain = (u_linearMode > 0.5 ? 3.0 : 1.35) * kitEval.emissiveGain;
+  float emStrength = emissiveMask * emGain + kitEval.patternEmissiveAdd * (u_linearMode > 0.5 ? 2.2 : 1.0) * max(teamPaintMask, 0.35);
+  vec3 emissive = emColor * emStrength;
 
   // 45ms emissive hit-flash (unpacked above)
   vec3 flashCol = mix(vec3(1.0), factionLin, 0.25) * (hitFlash * (u_linearMode > 0.5 ? 2.2 : 0.9));

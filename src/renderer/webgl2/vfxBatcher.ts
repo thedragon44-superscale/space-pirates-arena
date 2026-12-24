@@ -19,6 +19,7 @@ import { resolveGlowColor } from '../vfxSprites';
 import { createProgram } from './glUtils';
 import { ACCENT_CRYO_RGB, GLOW_RGB, resolveCachedHexRGB } from './sceneLighting';
 import { INSTANCED_VFX_FS, INSTANCED_VFX_VS } from './shaders';
+import { resolveCosmeticKit } from './cosmeticKitLut';
 
 const MAX_VFX_INSTANCES = 3072;
 const MAX_PLUME_INSTANCES = 512;
@@ -692,8 +693,10 @@ export class VfxBatcher {
       const sin = Math.sin(u.angle);
       const opMult = resolveFactionOpacity(u.faction, allyMult, enemyMult);
 
+      const kit = resolveCosmeticKit(u.cosmeticKitId);
       if (u.flagshipMuzzleFlash) {
-        const rgb = resolveCachedHexRGB(u.factionColor, GLOW_RGB.amber);
+        const rgb = kit?.muzzleRgb ?? resolveCachedHexRGB(u.factionColor, GLOW_RGB.amber);
+        const accentRgb = kit?.muzzleRgb ?? GLOW_RGB.amber;
         for (const side of [-11, 11]) {
           this.pushInstance(
             u.x + cos * 42 - sin * side,
@@ -708,14 +711,14 @@ export class VfxBatcher {
             rgb[1],
             rgb[2],
             0.95 * opMult,
-            GLOW_RGB.amber[0],
-            GLOW_RGB.amber[1],
-            GLOW_RGB.amber[2]
+            accentRgb[0],
+            accentRgb[1],
+            accentRgb[2]
           );
         }
       } else {
         const fallbackRgb = u.faction === 'enemy' ? GLOW_RGB.rose : GLOW_RGB.cyan;
-        const rgb = resolveCachedHexRGB(u.factionColor, fallbackRgb);
+        const rgb = kit?.muzzleRgb ?? resolveCachedHexRGB(u.factionColor, fallbackRgb);
         const gSize = Math.max(18, u.size * 0.42);
         const nose = u.size * 0.46;
         this.pushInstance(
@@ -753,7 +756,9 @@ export class VfxBatcher {
         continue;
       }
 
-      const rgb = resolveCachedHexRGB(p.color, GLOW_RGB[resolveGlowColor(p.color)]);
+      const kit = resolveCosmeticKit(p.cosmeticKitId);
+      const baseRgb = resolveCachedHexRGB(p.color, GLOW_RGB[resolveGlowColor(p.color)]);
+      const rgb = kit?.projGlowRgb ?? kit?.projCoreRgb ?? baseRgb;
       const vx = p.vx ?? 0;
       const vy = p.vy ?? 0;
       const spd = Math.hypot(vx, vy);
@@ -779,48 +784,72 @@ export class VfxBatcher {
         thickness = Math.max(22, baseR * 6.5);
         length = Math.max(46, spd * 2.5 + 24);
         shiftBack = 0.34;
-        accent = resolveCachedHexRGB(p.accentColor, ACCENT_RAILGUN_RGB);
+        accent = kit?.projCoreRgb ?? resolveCachedHexRGB(p.accentColor, ACCENT_RAILGUN_RGB);
       } else if (p.kind === 'torpedo') {
         mode = 4;
         thickness = Math.max(24, baseR * 6.2);
         length = Math.max(42, spd * 1.85 + 26);
         shiftBack = 0.24;
-        accent = resolveCachedHexRGB(p.accentColor, ACCENT_TORPEDO_RGB);
+        accent = kit?.projCoreRgb ?? resolveCachedHexRGB(p.accentColor, ACCENT_TORPEDO_RGB);
       } else if (p.kind === 'ion') {
         mode = 5;
         thickness = Math.max(24, baseR * 6.4);
         length = thickness;
         shiftBack = 0;
-        accent = resolveCachedHexRGB(p.accentColor, ACCENT_ION_RGB);
+        accent = kit?.projCoreRgb ?? resolveCachedHexRGB(p.accentColor, ACCENT_ION_RGB);
       } else if (p.kind === 'cryo') {
         mode = 6;
         thickness = Math.max(26, baseR * 6.6);
         length = thickness;
         shiftBack = 0;
-        accent = resolveCachedHexRGB(p.accentColor, ACCENT_CRYO_RGB);
+        accent = kit?.projCoreRgb ?? resolveCachedHexRGB(p.accentColor, ACCENT_CRYO_RGB);
       } else if (p.kind === 'sabotage') {
         mode = 7;
         thickness = Math.max(18, baseR * 5.0);
         length = Math.max(28, spd * 1.5 + 16);
         shiftBack = 0.28;
-        accent = resolveCachedHexRGB(p.accentColor, ACCENT_SABOTAGE_RGB);
+        accent = kit?.projCoreRgb ?? resolveCachedHexRGB(p.accentColor, ACCENT_SABOTAGE_RGB);
       } else if (p.kind === 'artillery') {
         mode = 0;
         thickness = Math.max(18, baseR * 5.2);
         length = Math.max(30, spd * 1.55 + 16);
         shiftBack = 0.32;
-        accent = resolveCachedHexRGB(p.accentColor, ACCENT_ARTILLERY_RGB);
+        accent = kit?.projCoreRgb ?? resolveCachedHexRGB(p.accentColor, ACCENT_ARTILLERY_RGB);
       } else if (p.kind === 'rotary') {
         mode = 0;
         thickness = Math.max(10, baseR * 3.4);
         length = Math.max(18, spd * 1.15 + 10);
         shiftBack = 0.34;
-        accent = resolveCachedHexRGB(p.accentColor, ACCENT_ARTILLERY_RGB);
+        accent = kit?.projCoreRgb ?? resolveCachedHexRGB(p.accentColor, ACCENT_ARTILLERY_RGB);
       } else {
         mode = 0;
         thickness = Math.max(12, baseR * 4.2);
         length = spd > 0.1 ? Math.max(thickness, spd * 1.55 + thickness * 0.7) : thickness;
-        accent = resolveCachedHexRGB(p.accentColor, rgb);
+        accent = kit?.projCoreRgb ?? resolveCachedHexRGB(p.accentColor, rgb);
+      }
+
+      // Optional kit-customized tracer streak trailing behind moving projectiles
+      if (kit?.tracerRgb && spd > 0.5) {
+        const tracerLen = Math.max(length * 1.35, spd * 2.6 + 18);
+        const tracerThick = Math.max(7, thickness * 0.55);
+        this.pushInstance(
+          p.x - cos * (tracerLen * 0.55),
+          p.y - sin * (tracerLen * 0.55),
+          tracerLen,
+          tracerThick,
+          cos,
+          sin,
+          tracerLen / Math.max(1, tracerThick),
+          0,
+          kit.tracerRgb[0],
+          kit.tracerRgb[1],
+          kit.tracerRgb[2],
+          0.62 * opMult,
+          kit.tracerRgb[0],
+          kit.tracerRgb[1],
+          kit.tracerRgb[2],
+          phase
+        );
       }
 
       const cx = shiftBack > 0 ? p.x - cos * (length - thickness) * shiftBack : p.x;
@@ -856,8 +885,9 @@ export class VfxBatcher {
     const ringMult = Math.max(allyMult, enemyMult);
     const particleMult = 0.5 * (allyMult + enemyMult);
 
-    vfxEngine.forEachRing(bounds, (x, y, radius, width, ratio, color) => {
-      const rgb = GLOW_RGB[color];
+    vfxEngine.forEachRing(bounds, (x, y, radius, width, ratio, color, kitId) => {
+      const kit = kitId > 0 && color !== 'white' ? resolveCosmeticKit(kitId) : null;
+      const rgb = kit?.explosionRgb ?? GLOW_RGB[color];
       const normWidth = Math.max(0.03, Math.min(0.24, width / Math.max(8, radius)));
       this.pushInstance(
         x,
@@ -875,8 +905,9 @@ export class VfxBatcher {
       );
     });
 
-    vfxEngine.forEachParticle(bounds, (x, y, vx, vy, drawSize, alpha, color, isStreak) => {
-      const rgb = GLOW_RGB[color];
+    vfxEngine.forEachParticle(bounds, (x, y, vx, vy, drawSize, alpha, color, isStreak, kitId) => {
+      const kit = kitId > 0 && color !== 'white' ? resolveCosmeticKit(kitId) : null;
+      const rgb = kit?.explosionRgb ?? GLOW_RGB[color];
       if (isStreak) {
         const spd = Math.hypot(vx, vy);
         if (spd > 8) {

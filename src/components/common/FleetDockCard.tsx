@@ -44,7 +44,9 @@ import {
   SPASquadFormation,
   SPAUnitConfig,
   computeSPASquadCost,
+  fetchSPACosmeticKits,
 } from '../../services/spaService';
+import { useSkinnedUnitThumbnail } from '../../renderer/webgl2/shipThumbnailBaker';
 import { cn } from '@/lib/utils';
 import {
   Dialog,
@@ -70,6 +72,27 @@ import {
 import { RankSymbolIcon } from './RankSymbolIcon';
 import { UnitCcgCard } from './UnitCcgCard';
 
+const SkinnedBayUnitImg: React.FC<{
+  unitType: string;
+  kitWireId?: number;
+  alt: string;
+  rotationDeg: number;
+  className: string;
+}> = React.memo(({ unitType, kitWireId, alt, rotationDeg, className }) => {
+  const src = useSkinnedUnitThumbnail(unitType, kitWireId);
+  if (!src) return null;
+  return (
+    <img
+      src={src}
+      alt={alt}
+      style={{ transform: `rotate(${rotationDeg}deg)` }}
+      className={className}
+      draggable={false}
+    />
+  );
+});
+SkinnedBayUnitImg.displayName = 'SkinnedBayUnitImg';
+
 export const FORMATION_SLOTS = [0, 1, 2, 3, 4] as const;
 
 export interface TacticalOption<T extends string> {
@@ -83,12 +106,16 @@ export const FORMATION_OPTIONS: readonly TacticalOption<SPASquadFormation>[] = [
   { value: 'line', label: 'Line', dotColor: '#38bdf8' },
   { value: 'flank', label: 'Flank', dotColor: '#a855f7' },
   { value: 'guard', label: 'Guard', dotColor: '#34d399' },
+  { value: 'guard_ring', label: 'Guard Ring', dotColor: '#34d399' },
   { value: 'column', label: 'Column', dotColor: '#94a3b8' },
   { value: 'diamond', label: 'Diamond', dotColor: '#22d3ee' },
+  { value: 'echelon', label: 'Echelon', dotColor: '#f472b6' },
   { value: 'echelon_left', label: 'Echelon L', dotColor: '#fb923c' },
   { value: 'echelon_right', label: 'Echelon R', dotColor: '#f472b6' },
   { value: 'phalanx', label: 'Phalanx', dotColor: '#60a5fa' },
   { value: 'crescent', label: 'Crescent', dotColor: '#facc15' },
+  { value: 'skirmish_spread', label: 'Skirmish Spread', dotColor: '#2dd4bf' },
+  { value: 'none', label: 'Loose Scatter', dotColor: '#64748b' },
 ];
 
 export const DOCTRINE_OPTIONS: readonly TacticalOption<SPASquadDoctrine>[] = [
@@ -337,23 +364,29 @@ interface PickerTarget {
 }
 
 const FORMATION_DOT_COORDS: Record<SPASquadFormation, readonly [number, number][]> = {
+  none: [[14, 7], [6, 10], [22, 10], [9, 14], [19, 14]],
   wedge: [[14, 3], [9, 7], [19, 7], [4, 12], [24, 12]],
   line: [[4, 8], [9, 8], [14, 8], [19, 8], [24, 8]],
   flank: [[4, 4], [4, 12], [14, 8], [24, 4], [24, 12]],
   guard: [[14, 8], [8, 4], [20, 4], [8, 12], [20, 12]],
+  guard_ring: [[14, 8], [8, 4], [20, 4], [8, 12], [20, 12]],
   column: [[14, 2], [14, 5], [14, 8], [14, 11], [14, 14]],
   diamond: [[14, 3], [8, 8], [20, 8], [14, 13], [14, 8]],
+  echelon: [[5, 3], [9, 5.5], [14, 8], [19, 10.5], [23, 13]],
   echelon_left: [[23, 3], [19, 5.5], [14, 8], [9, 10.5], [5, 13]],
   echelon_right: [[5, 3], [9, 5.5], [14, 8], [19, 10.5], [23, 13]],
   phalanx: [[7, 5], [14, 5], [21, 5], [10, 11], [18, 11]],
   crescent: [[5, 11], [9, 6], [14, 4], [19, 6], [23, 11]],
+  skirmish_spread: [[14, 3], [5, 6], [23, 7], [8, 12], [20, 13]],
 };
 
 function resolveFormationOption(
   summary: string | undefined,
   fallback: SPASquadFormation | undefined
 ): TacticalOption<SPASquadFormation> {
-  const norm = (summary || '').toLowerCase().replace(/[^a-z0-9]+/g, '_');
+  const norm = (summary || '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+  const exact = FORMATION_OPTIONS.find((o) => o.value === norm);
+  if (exact) return exact;
   const bySummary = FORMATION_OPTIONS.find(
     (o) => norm.includes(o.value) || norm.includes(o.label.toLowerCase().replace(/\s+/g, '_'))
   );
@@ -411,6 +444,10 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
   const [pickerTarget, setPickerTarget] = useState<PickerTarget | null>(null);
   const [dragState, setDragState] = useState<{ squadId: number; fromIdx: number } | null>(null);
   const [dragOverSlot, setDragOverSlot] = useState<{ squadId: number; slotIdx: number } | null>(null);
+
+  useEffect(() => {
+    void fetchSPACosmeticKits();
+  }, []);
 
   useEffect(() => {
     setPickerTarget(null);
@@ -856,7 +893,8 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
                 qSlot,
                 sqPilotSlots,
                 pilotDock.catalog,
-                squadUnits.length
+                squadUnits.length,
+                units
               );
 
               const behaviorLayers = synergy.layers.filter(
@@ -1607,14 +1645,12 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
                                     >
                                       {pilot ? (
                                         spriteUrl ? (
-                                          <img
-                                            src={spriteUrl}
+                                          <SkinnedBayUnitImg
+                                            unitType={unitClass}
+                                            kitWireId={pilot.cosmeticKitWireId}
                                             alt={hullDisplayName}
-                                            style={{
-                                              transform: `rotate(${spriteRotDeg}deg)`,
-                                            }}
+                                            rotationDeg={spriteRotDeg}
                                             className="size-7 sm:size-8 object-contain pointer-events-none drop-shadow-[0_1px_4px_rgba(0,0,0,0.9)]"
-                                            draggable={false}
                                           />
                                         ) : (
                                           <span className="font-mono text-[9px] font-bold uppercase text-slate-300">

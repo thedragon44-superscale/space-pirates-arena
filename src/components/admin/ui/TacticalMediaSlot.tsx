@@ -10,6 +10,7 @@ import {
   ImageOff,
   Music,
   RefreshCw,
+  Scissors,
   Trash2,
   UploadCloud,
   X,
@@ -20,13 +21,22 @@ import {
   adminUploadNarrativeAsset,
 } from '@/services/campaignAdminService';
 import type { SpriteFraming } from '@/services/campaignService';
+import type { AssetAspectPreset, CutoutMode } from '@/utils/assetAlphaProcessor';
 import { formatCompactBytes, optimizeImageForUpload } from '@/utils/imageOptimize';
 import { resolveNarrativeMediaUrl, withMediaRetryParam } from '@/utils/mediaUrl';
 import { cn } from '@/lib/utils';
+import { AlphaCutoutDialog } from '@/components/shared/AlphaCutoutDialog';
 import { MediaPickerModal } from '../campaign/MediaPickerModal';
 import { TacticalAudioStrip } from './TacticalAudioStrip';
 
 export type TacticalMediaVariant = 'portrait' | 'backdrop' | 'audio' | 'batch';
+
+export interface TacticalMediaAlphaConfig {
+  enabled?: boolean;
+  defaultMode?: CutoutMode;
+  defaultAspect?: AssetAspectPreset;
+  maxDim?: number;
+}
 
 interface BatchQueueItem {
   id: string;
@@ -48,6 +58,7 @@ export interface TacticalMediaSlotProps {
   compact?: boolean;
   disabled?: boolean;
   pickerTitle?: string;
+  alphaCutout?: TacticalMediaAlphaConfig;
   onChange?: (nextPath: string) => void;
   onUploaded?: (asset: NarrativeAsset) => void;
   onError?: (msg: string) => void;
@@ -63,8 +74,12 @@ function cleanLabelFromFilename(filename: string): string {
     .replace(/\b\w/g, (m) => m.toUpperCase());
 }
 
-function getAcceptForCategory(cat: NarrativeAssetCategory): string {
-  if (cat === 'portrait') return '.png,.webp,image/png,image/webp';
+function getAcceptForCategory(cat: NarrativeAssetCategory, allowAlphaJpg = false): string {
+  if (cat === 'portrait') {
+    return allowAlphaJpg
+      ? '.png,.webp,.jpg,.jpeg,image/png,image/webp,image/jpeg'
+      : '.png,.webp,image/png,image/webp';
+  }
   if (cat === 'backdrop') return '.png,.webp,.jpg,.jpeg,image/png,image/webp,image/jpeg';
   return '.ogg,.opus,.mp3,.wav,audio/ogg,audio/mpeg,audio/wav';
 }
@@ -81,6 +96,7 @@ export const TacticalMediaSlot: React.FC<TacticalMediaSlotProps> = ({
   compact = false,
   disabled = false,
   pickerTitle,
+  alphaCutout,
   onChange,
   onUploaded,
   onError,
@@ -90,6 +106,7 @@ export const TacticalMediaSlot: React.FC<TacticalMediaSlotProps> = ({
     category ?? (variant === 'audio' ? 'voice' : variant === 'backdrop' ? 'backdrop' : 'portrait');
   const isImage = effectiveCategory === 'portrait' || effectiveCategory === 'backdrop';
   const isBatch = variant === 'batch';
+  const alphaEnabled = !isBatch && effectiveCategory === 'portrait' && (alphaCutout?.enabled ?? true);
 
   const inputRef = useRef<HTMLInputElement | null>(null);
   const dragDepthRef = useRef<number>(0);
@@ -103,6 +120,8 @@ export const TacticalMediaSlot: React.FC<TacticalMediaSlotProps> = ({
   const [retryNonce, setRetryNonce] = useState(0);
   const [copied, setCopied] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [cutoutOpen, setCutoutOpen] = useState(false);
+  const [pendingCutoutFile, setPendingCutoutFile] = useState<File | null>(null);
   const [batchQueue, setBatchQueue] = useState<BatchQueueItem[]>([]);
 
   const resolvedUrl = resolveNarrativeMediaUrl(value);
@@ -179,6 +198,12 @@ export const TacticalMediaSlot: React.FC<TacticalMediaSlotProps> = ({
     }
 
     const file = files[0];
+    if (alphaEnabled) {
+      setPendingCutoutFile(file);
+      setCutoutOpen(true);
+      return;
+    }
+
     setUploading(true);
     setProgressPct(0);
     setSavingsBadge(null);
@@ -192,6 +217,34 @@ export const TacticalMediaSlot: React.FC<TacticalMediaSlotProps> = ({
       const msg = err instanceof Error ? err.message : 'Upload failed';
       setUploadError(msg);
       onError?.(msg);
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleConfirmCutout = async (processedFile: File, thumbnail?: File) => {
+    setUploading(true);
+    setProgressPct(0);
+    setUploadError(null);
+    try {
+      const asset = await adminUploadNarrativeAsset({
+        file: processedFile,
+        thumbnail,
+        category: effectiveCategory,
+        label: cleanLabelFromFilename(processedFile.name),
+        tags,
+        onProgress: (pct) => setProgressPct(pct),
+      });
+      setSavingsBadge(`ALPHA-WEBP | ${formatCompactBytes(processedFile.size)}`);
+      setImgError(false);
+      setRetryNonce(0);
+      onChange?.(asset.filePath);
+      onUploaded?.(asset);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Upload failed';
+      setUploadError(msg);
+      onError?.(msg);
+      throw err;
     } finally {
       setUploading(false);
     }
@@ -244,7 +297,7 @@ export const TacticalMediaSlot: React.FC<TacticalMediaSlotProps> = ({
         ref={inputRef}
         type="file"
         multiple={isBatch}
-        accept={getAcceptForCategory(effectiveCategory)}
+        accept={getAcceptForCategory(effectiveCategory, alphaEnabled)}
         disabled={disabled}
         className="hidden"
         onChange={(e) => {
@@ -396,6 +449,22 @@ export const TacticalMediaSlot: React.FC<TacticalMediaSlotProps> = ({
             <span>Library</span>
           </button>
 
+          {alphaEnabled && hasValue && (
+            <button
+              type="button"
+              disabled={disabled || uploading}
+              onClick={() => {
+                setPendingCutoutFile(null);
+                setCutoutOpen(true);
+              }}
+              title="Open Alpha & Background Cutout Studio for this asset"
+              className="h-7 px-2 inline-flex items-center gap-1 rounded-none border-2 border-emerald-400/70 bg-emerald-950/40 hover:bg-emerald-400 text-emerald-300 hover:text-[#06070a] font-mono text-[10px] font-bold uppercase spa-snap cursor-pointer disabled:opacity-40"
+            >
+              <Scissors className="size-3" />
+              <span>Alpha</span>
+            </button>
+          )}
+
           {hasValue && (
             <>
               <button
@@ -498,6 +567,24 @@ export const TacticalMediaSlot: React.FC<TacticalMediaSlotProps> = ({
             setPickerOpen(false);
           }}
           onClose={() => setPickerOpen(false)}
+        />
+      )}
+
+      {/* Client-Side Alpha & Background Removal Modal */}
+      {alphaEnabled && cutoutOpen && (
+        <AlphaCutoutDialog
+          open={cutoutOpen}
+          onOpenChange={(nextOpen) => {
+            setCutoutOpen(nextOpen);
+            if (!nextOpen) setPendingCutoutFile(null);
+          }}
+          title={label ? `Alpha Cutout — ${label}` : 'Alpha & Background Cutout Studio'}
+          initialFile={pendingCutoutFile}
+          sourceUrl={pendingCutoutFile ? null : resolvedUrl || null}
+          defaultMode={alphaCutout?.defaultMode ?? 'solid_key'}
+          defaultAspect={alphaCutout?.defaultAspect ?? 'portrait_3_4'}
+          maxDim={alphaCutout?.maxDim ?? 1024}
+          onConfirm={handleConfirmCutout}
         />
       )}
     </div>

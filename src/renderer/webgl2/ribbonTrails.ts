@@ -8,6 +8,7 @@ import type { RenderUnit } from '../viewportRenderer';
 import { createProgram } from './glUtils';
 import { GLOW_RGB, resolveCachedHexRGB } from './sceneLighting';
 import { resolveCosmeticTrailRgb } from './shipBatcher';
+import { resolveCosmeticKit } from './cosmeticKitLut';
 
 const MAX_TRAIL_SHIPS = 128;
 const TRAIL_NODES = 10;
@@ -16,12 +17,13 @@ const TELEPORT_DIST_SQ = 220 * 220;
 const MIN_EMIT_DIST_SQ = 10 * 10;
 const MAX_EMIT_INTERVAL_MS = 45;
 
-const FLOATS_PER_VERTEX = 8; // worldX, worldY, tNorm, side, r, g, b, alpha
+const FLOATS_PER_VERTEX = 12; // worldX, worldY, tNorm, side, outerR, outerG, outerB, alpha, coreR, coreG, coreB, style
 const MAX_VERTICES = MAX_TRAIL_SHIPS * (TRAIL_NODES - 1) * 6;
 
 const RIBBON_TRAIL_VS = `#version 300 es
 layout(location = 0) in vec4 a_posTSide;   // xy: worldPos, z: tNorm [0..1], w: side [-1..1]
-layout(location = 1) in vec4 a_colorAlpha; // rgb: sRGB color, a: alpha
+layout(location = 1) in vec4 a_colorAlpha; // rgb: outer sRGB color, a: alpha
+layout(location = 2) in vec4 a_coreStyle;  // rgb: core sRGB color, a: trailStyle (0..3)
 
 uniform vec2 u_viewSize;
 uniform vec3 u_cam; // xy: camPos, z: zoom
@@ -29,6 +31,7 @@ uniform vec3 u_cam; // xy: camPos, z: zoom
 out float v_tNorm;
 out float v_side;
 out vec4 v_colorAlpha;
+out vec4 v_coreStyle;
 
 void main() {
   vec2 screenPx = (a_posTSide.xy - u_cam.xy) * u_cam.z + u_viewSize * 0.5;
@@ -40,6 +43,7 @@ void main() {
   v_tNorm = a_posTSide.z;
   v_side = a_posTSide.w;
   v_colorAlpha = a_colorAlpha;
+  v_coreStyle = a_coreStyle;
 }
 `;
 
@@ -49,28 +53,54 @@ precision mediump float;
 in float v_tNorm;
 in float v_side;
 in vec4 v_colorAlpha;
+in vec4 v_coreStyle;
 
 uniform float u_linearMode;
+uniform float u_time;
 
 out vec4 outColor;
 
 void main() {
   float across = abs(v_side);
+  int style = int(floor(v_coreStyle.a + 0.5));
+
   float halo = exp(-across * 3.0);
   float core = smoothstep(0.38, 0.0, across);
   float tailFade = pow(clamp(1.0 - v_tNorm, 0.0, 1.0), 1.55) * smoothstep(0.0, 0.08, v_tNorm);
 
-  vec3 baseCol = v_colorAlpha.rgb;
-  if (u_linearMode > 0.5) {
-    baseCol = pow(max(baseCol, vec3(0.0)), vec3(2.2));
+  // Per-kit thruster plume style modulation (0=Ion, 1=Plasma, 2=SolarFlare, 3=VoidSmoke)
+  float styleMod = 1.0;
+  if (style == 1) {
+    // Plasma: pulsing plasma packets streaming aft
+    float packets = 0.72 + 0.36 * sin(v_tNorm * 22.0 - u_time * 18.0);
+    core = smoothstep(0.46, 0.0, across) * packets;
+    styleMod = 0.85 + 0.25 * packets;
+  } else if (style == 2) {
+    // SolarFlare: turbulent roaring flame tongues
+    float turb = sin(v_tNorm * 28.0 - u_time * 24.0 + v_side * 5.0) * 0.14;
+    float fAcross = clamp(across + turb * v_tNorm, 0.0, 1.0);
+    halo = exp(-fAcross * 2.3);
+    core = smoothstep(0.42, 0.0, fAcross) * (0.85 + 0.25 * sin(v_tNorm * 34.0 - u_time * 30.0));
+  } else if (style == 3) {
+    // VoidSmoke: eerie hollow dark-cored wispy plume with glowing outer filaments
+    float wisp = 0.65 + 0.35 * sin(v_tNorm * 16.0 - u_time * 11.0 + v_side * 6.0);
+    float edgeBand = exp(-abs(across - 0.42) * 5.2) * wisp;
+    halo = edgeBand * 1.15;
+    core = smoothstep(0.24, 0.0, across) * 0.42 * wisp;
   }
 
-  vec3 hotCore = mix(baseCol, vec3(1.0), 0.58);
+  vec3 baseCol = v_colorAlpha.rgb;
+  vec3 coreCol = v_coreStyle.rgb;
+  if (u_linearMode > 0.5) {
+    baseCol = pow(max(baseCol, vec3(0.0)), vec3(2.2));
+    coreCol = pow(max(coreCol, vec3(0.0)), vec3(2.2));
+  }
+
   float hdrCoreGain = u_linearMode > 0.5 ? 1.85 : 1.0;
   float hdrHaloGain = u_linearMode > 0.5 ? 1.25 : 0.92;
 
-  vec3 col = (baseCol * halo * hdrHaloGain + hotCore * core * hdrCoreGain) * tailFade;
-  float alpha = clamp((halo * 0.82 + core * 0.65) * tailFade * v_colorAlpha.a, 0.0, 1.0);
+  vec3 col = (baseCol * halo * hdrHaloGain + coreCol * core * hdrCoreGain) * tailFade * styleMod;
+  float alpha = clamp((halo * 0.82 + core * 0.65) * tailFade * styleMod * v_colorAlpha.a, 0.0, 1.0);
   if (alpha < 0.004) discard;
 
   outColor = vec4(col, alpha);
@@ -81,6 +111,7 @@ interface RibbonLocations {
   viewSize: WebGLUniformLocation | null;
   cam: WebGLUniformLocation | null;
   linearMode: WebGLUniformLocation | null;
+  time: WebGLUniformLocation | null;
 }
 
 export class RibbonTrailBatcher {
@@ -105,6 +136,11 @@ export class RibbonTrailBatcher {
   private readonly slotR = new Float32Array(MAX_TRAIL_SHIPS);
   private readonly slotG = new Float32Array(MAX_TRAIL_SHIPS);
   private readonly slotB = new Float32Array(MAX_TRAIL_SHIPS);
+  private readonly slotCoreR = new Float32Array(MAX_TRAIL_SHIPS);
+  private readonly slotCoreG = new Float32Array(MAX_TRAIL_SHIPS);
+  private readonly slotCoreB = new Float32Array(MAX_TRAIL_SHIPS);
+  private readonly slotMaxAge = new Float32Array(MAX_TRAIL_SHIPS);
+  private readonly slotStyle = new Uint8Array(MAX_TRAIL_SHIPS);
   private readonly slotHalfWidth = new Float32Array(MAX_TRAIL_SHIPS);
   private readonly slotSpeedNorm = new Float32Array(MAX_TRAIL_SHIPS);
   private readonly slotAlpha = new Float32Array(MAX_TRAIL_SHIPS);
@@ -131,6 +167,8 @@ export class RibbonTrailBatcher {
     this.slotHead.fill(0);
     this.slotCount.fill(0);
     this.slotLastSeenFrame.fill(0);
+    this.slotMaxAge.fill(MAX_NODE_AGE_SEC);
+    this.slotStyle.fill(0);
     this.unitToSlot.clear();
     for (let i = 0; i < MAX_TRAIL_SHIPS; i++) {
       this.slotToUnitId[i] = null;
@@ -185,6 +223,8 @@ export class RibbonTrailBatcher {
     gl.vertexAttribPointer(0, 4, gl.FLOAT, false, stride, 0);
     gl.enableVertexAttribArray(1);
     gl.vertexAttribPointer(1, 4, gl.FLOAT, false, stride, 16);
+    gl.enableVertexAttribArray(2);
+    gl.vertexAttribPointer(2, 4, gl.FLOAT, false, stride, 32);
 
     gl.bindVertexArray(null);
 
@@ -196,6 +236,7 @@ export class RibbonTrailBatcher {
         viewSize: gl.getUniformLocation(this.prog, 'u_viewSize'),
         cam: gl.getUniformLocation(this.prog, 'u_cam'),
         linearMode: gl.getUniformLocation(this.prog, 'u_linearMode'),
+        time: gl.getUniformLocation(this.prog, 'u_time'),
       };
     }
     this.resetPool();
@@ -209,7 +250,11 @@ export class RibbonTrailBatcher {
     r: number,
     g: number,
     b: number,
-    a: number
+    a: number,
+    coreR: number,
+    coreG: number,
+    coreB: number,
+    style: number
   ): void {
     const o = this.vertCount * FLOATS_PER_VERTEX;
     const d = this.vertData;
@@ -221,6 +266,10 @@ export class RibbonTrailBatcher {
     d[o + 5] = g;
     d[o + 6] = b;
     d[o + 7] = a;
+    d[o + 8] = coreR;
+    d[o + 9] = coreG;
+    d[o + 10] = coreB;
+    d[o + 11] = style;
     this.vertCount++;
   }
 
@@ -254,9 +303,10 @@ export class RibbonTrailBatcher {
         this.nodeAge[base + ringIdx] += dt;
       }
 
+      const maxAge = this.slotMaxAge[slot] || MAX_NODE_AGE_SEC;
       while (count > 0) {
         const tailIdx = (head - (count - 1) + TRAIL_NODES) % TRAIL_NODES;
-        if (this.nodeAge[base + tailIdx] > MAX_NODE_AGE_SEC) {
+        if (this.nodeAge[base + tailIdx] > maxAge) {
           count--;
         } else {
           break;
@@ -303,8 +353,9 @@ export class RibbonTrailBatcher {
         }
       }
 
+      const kit = resolveCosmeticKit(u.cosmeticKitId);
       const cosmeticTrail =
-        u.cosmeticTrailId || u.cosmeticSkinId
+        !kit && (u.cosmeticTrailId || u.cosmeticSkinId)
           ? resolveCosmeticTrailRgb(u.cosmeticSkinId, u.cosmeticTrailId)
           : null;
       const fallbackRgb = u.plumeColor
@@ -312,16 +363,28 @@ export class RibbonTrailBatcher {
         : u.faction === 'enemy'
         ? GLOW_RGB.rose
         : GLOW_RGB.cyan;
-      const rgb = cosmeticTrail
+      const defaultRgb = cosmeticTrail
         ? cosmeticTrail
         : u.plumeColor
         ? fallbackRgb
         : resolveCachedHexRGB(u.factionColor, fallbackRgb);
 
-      this.slotR[slot] = rgb[0];
-      this.slotG[slot] = rgb[1];
-      this.slotB[slot] = rgb[2];
-      this.slotHalfWidth[slot] = Math.max(4.0, u.size * 0.145);
+      const outerRgb = kit?.trailOuterRgb ?? kit?.trailCoreRgb ?? defaultRgb;
+      const coreRgb = kit?.trailCoreRgb ?? [
+        outerRgb[0] + (1 - outerRgb[0]) * 0.58,
+        outerRgb[1] + (1 - outerRgb[1]) * 0.58,
+        outerRgb[2] + (1 - outerRgb[2]) * 0.58,
+      ];
+
+      this.slotR[slot] = outerRgb[0];
+      this.slotG[slot] = outerRgb[1];
+      this.slotB[slot] = outerRgb[2];
+      this.slotCoreR[slot] = coreRgb[0];
+      this.slotCoreG[slot] = coreRgb[1];
+      this.slotCoreB[slot] = coreRgb[2];
+      this.slotMaxAge[slot] = MAX_NODE_AGE_SEC * (kit ? kit.trailLengthScale : 1.0);
+      this.slotStyle[slot] = kit ? kit.trailStyle : 0;
+      this.slotHalfWidth[slot] = Math.max(4.0, u.size * 0.145) * (kit ? kit.trailWidthScale : 1.0);
       const speedClamped = Math.max(0.35, Math.min(1.15, effSpd / 7.5));
       this.slotSpeedNorm[slot] = u.thrustFlames ? Math.max(0.75, speedClamped) : speedClamped;
       this.slotAlpha[slot] = Math.min(0.95, (u.alpha ?? 1) * 0.82);
@@ -402,6 +465,11 @@ export class RibbonTrailBatcher {
       const r = this.slotR[slot];
       const g = this.slotG[slot];
       const b = this.slotB[slot];
+      const coreR = this.slotCoreR[slot];
+      const coreG = this.slotCoreG[slot];
+      const coreB = this.slotCoreB[slot];
+      const style = this.slotStyle[slot];
+      const maxAge = this.slotMaxAge[slot] || MAX_NODE_AGE_SEC;
       const alpha = this.slotAlpha[slot];
       const baseHalfW = this.slotHalfWidth[slot] * this.slotSpeedNorm[slot];
 
@@ -446,8 +514,8 @@ export class RibbonTrailBatcher {
           continue;
         }
 
-        const t0 = Math.min(1, Math.max(0, this.nodeAge[idx0] / MAX_NODE_AGE_SEC));
-        const t1 = Math.min(1, Math.max(0, this.nodeAge[idx1] / MAX_NODE_AGE_SEC));
+        const t0 = Math.min(1, Math.max(0, this.nodeAge[idx0] / maxAge));
+        const t1 = Math.min(1, Math.max(0, this.nodeAge[idx1] / maxAge));
         const hw0 = baseHalfW * (1.0 - t0 * 0.85);
         const hw1 = baseHalfW * (1.0 - t1 * 0.85);
 
@@ -462,14 +530,14 @@ export class RibbonTrailBatcher {
         const b1y = y1 - py * hw1;
 
         // Triangle 1: (a0, b0, a1)
-        this.pushVert(a0x, a0y, t0, 1, r, g, b, alpha);
-        this.pushVert(b0x, b0y, t0, -1, r, g, b, alpha);
-        this.pushVert(a1x, a1y, t1, 1, r, g, b, alpha);
+        this.pushVert(a0x, a0y, t0, 1, r, g, b, alpha, coreR, coreG, coreB, style);
+        this.pushVert(b0x, b0y, t0, -1, r, g, b, alpha, coreR, coreG, coreB, style);
+        this.pushVert(a1x, a1y, t1, 1, r, g, b, alpha, coreR, coreG, coreB, style);
 
         // Triangle 2: (b0, b1, a1)
-        this.pushVert(b0x, b0y, t0, -1, r, g, b, alpha);
-        this.pushVert(b1x, b1y, t1, -1, r, g, b, alpha);
-        this.pushVert(a1x, a1y, t1, 1, r, g, b, alpha);
+        this.pushVert(b0x, b0y, t0, -1, r, g, b, alpha, coreR, coreG, coreB, style);
+        this.pushVert(b1x, b1y, t1, -1, r, g, b, alpha, coreR, coreG, coreB, style);
+        this.pushVert(a1x, a1y, t1, 1, r, g, b, alpha, coreR, coreG, coreB, style);
       }
     }
 
@@ -481,6 +549,9 @@ export class RibbonTrailBatcher {
     gl.uniform2f(this.loc.viewSize, w, h);
     gl.uniform3f(this.loc.cam, camX, camY, scale);
     gl.uniform1f(this.loc.linearMode, linearMode);
+    if (this.loc.time !== null) {
+      gl.uniform1f(this.loc.time, (now * 0.001) % 3600);
+    }
 
     gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
     gl.bufferSubData(

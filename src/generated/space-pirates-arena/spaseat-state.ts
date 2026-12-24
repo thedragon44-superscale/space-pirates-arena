@@ -232,8 +232,13 @@ cosmeticShieldId():number {
   return offset ? this.bb!.readUint16(this.bb_pos + offset) : 0;
 }
 
+cosmeticKitId():number {
+  const offset = this.bb!.__offset(this.bb_pos, 82);
+  return offset ? this.bb!.readUint16(this.bb_pos + offset) : 0;
+}
+
 static startSPASeatState(builder:flatbuffers.Builder) {
-  builder.startObject(39);
+  builder.startObject(40);
 }
 
 static addSeatIndex(builder:flatbuffers.Builder, seatIndex:number) {
@@ -390,6 +395,10 @@ static addCosmeticTrailId(builder:flatbuffers.Builder, cosmeticTrailId:number) {
 
 static addCosmeticShieldId(builder:flatbuffers.Builder, cosmeticShieldId:number) {
   builder.addFieldInt16(38, cosmeticShieldId, 0);
+}
+
+static addCosmeticKitId(builder:flatbuffers.Builder, cosmeticKitId:number) {
+  builder.addFieldInt16(39, cosmeticKitId, 0);
 }
 
 static endSPASeatState(builder:flatbuffers.Builder):flatbuffers.Offset {

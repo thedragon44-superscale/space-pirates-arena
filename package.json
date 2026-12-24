@@ -1,7 +1,7 @@
 {
   "name": "space-pirates-arena",
   "private": true,
-  "version": "1.4.2",
+  "version": "1.4.3",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -23,6 +23,7 @@
     "@fontsource/orbitron": "^5.3.1",
     "@fontsource/rajdhani": "^5.3.0",
     "@fontsource/space-grotesk": "^5.3.0",
+    "@imgly/background-removal": "^1.7.0",
     "@phosphor-icons/react": "^2.1.10",
     "@tauri-apps/api": "^2",
     "@tauri-apps/plugin-opener": "^2",

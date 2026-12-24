@@ -198,8 +198,13 @@ cosmeticShieldId():number {
   return offset ? this.bb!.readUint16(this.bb_pos + offset) : 0;
 }
 
+cosmeticKitId():number {
+  const offset = this.bb!.__offset(this.bb_pos, 68);
+  return offset ? this.bb!.readUint16(this.bb_pos + offset) : 0;
+}
+
 static startSPAUnit(builder:flatbuffers.Builder) {
-  builder.startObject(32);
+  builder.startObject(33);
 }
 
 static addId(builder:flatbuffers.Builder, idOffset:flatbuffers.Offset) {
@@ -328,6 +333,10 @@ static addCosmeticTrailId(builder:flatbuffers.Builder, cosmeticTrailId:number) {
 
 static addCosmeticShieldId(builder:flatbuffers.Builder, cosmeticShieldId:number) {
   builder.addFieldInt16(31, cosmeticShieldId, 0);
+}
+
+static addCosmeticKitId(builder:flatbuffers.Builder, cosmeticKitId:number) {
+  builder.addFieldInt16(32, cosmeticKitId, 0);
 }
 
 static endSPAUnit(builder:flatbuffers.Builder):flatbuffers.Offset {

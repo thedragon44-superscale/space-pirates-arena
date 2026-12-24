@@ -183,15 +183,18 @@ func queryPilotCatalogSnapshot() (models.PilotCatalogSnapshot, error) {
 
 	// 5. Pilots
 	pilotRows, err := Conn.Query(`
-		SELECT pilot_id, slug, lore_character_group, name, callsign, bio, faction_slug,
-		       rank_slug, preferred_unit_class, formation_placement_pref,
-		       command_ship_aux_cap, command_ship_aux_unit_class,
-		       portrait_asset_key, COALESCE(portrait_framing_json, '{}'::jsonb),
-		       COALESCE(background_asset_key, ''),
-		       COALESCE(card_frame_color, ''), COALESCE(card_rail_color, ''),
-		       comms_pack_key, is_starter, is_enabled, updated_at
-		  FROM public.spa_pilots
-		 ORDER BY pilot_id ASC
+		SELECT p.pilot_id, p.slug, p.lore_character_group, p.name, p.callsign, p.bio, p.faction_slug,
+		       p.rank_slug, p.preferred_unit_class, p.formation_placement_pref,
+		       p.command_ship_aux_cap, p.command_ship_aux_unit_class,
+		       p.portrait_asset_key, COALESCE(p.portrait_framing_json, '{}'::jsonb),
+		       COALESCE(p.background_asset_key, ''),
+		       COALESCE(p.card_frame_color, ''), COALESCE(p.card_rail_color, ''),
+		       p.comms_pack_key, p.is_starter, p.is_enabled, p.updated_at,
+		       COALESCE(p.cosmetic_kit_id, 0),
+		       COALESCE(k.wire_id, 0)
+		  FROM public.spa_pilots p
+		  LEFT JOIN public.sp_cosmetic_kits k ON k.id = p.cosmetic_kit_id AND k.is_active = TRUE
+		 ORDER BY p.pilot_id ASC
 	`)
 	if err != nil {
 		return snap, fmt.Errorf("query spa_pilots: %w", err)
@@ -202,6 +205,7 @@ func queryPilotCatalogSnapshot() (models.PilotCatalogSnapshot, error) {
 		var p models.PilotProfile
 		var prefUnit, auxUnit sql.NullString
 		var portraitFramingRaw []byte
+		var kitWireID int16
 		if err := pilotRows.Scan(
 			&p.PilotID, &p.Slug, &p.LoreCharacterGroup, &p.Name, &p.Callsign, &p.Bio, &p.FactionSlug,
 			&p.RankSlug, &prefUnit, &p.FormationPlacementPref,
@@ -209,8 +213,12 @@ func queryPilotCatalogSnapshot() (models.PilotCatalogSnapshot, error) {
 			&p.PortraitAssetKey, &portraitFramingRaw, &p.BackgroundAssetKey,
 			&p.CardFrameColor, &p.CardRailColor,
 			&p.CommsPackKey, &p.IsStarter, &p.IsEnabled, &p.UpdatedAt,
+			&p.CosmeticKitID, &kitWireID,
 		); err != nil {
 			return snap, fmt.Errorf("scan spa_pilots: %w", err)
+		}
+		if kitWireID > 0 {
+			p.CosmeticKitWireID = uint16(kitWireID)
 		}
 		if len(portraitFramingRaw) > 0 {
 			p.PortraitFraming = json.RawMessage(append([]byte(nil), portraitFramingRaw...))
@@ -734,6 +742,11 @@ func upsertPilotWithKitInTx(tx *sql.Tx, p *models.PilotProfile) (int, error) {
 		portraitFramingStr = "{}"
 	}
 
+	var kitID sql.NullInt64
+	if p.CosmeticKitID > 0 {
+		kitID = sql.NullInt64{Int64: int64(p.CosmeticKitID), Valid: true}
+	}
+
 	var pilotID int
 	var err error
 	if p.PilotID > 0 {
@@ -755,15 +768,15 @@ func upsertPilotWithKitInTx(tx *sql.Tx, p *models.PilotProfile) (int, error) {
 				command_ship_aux_unit_class = $11, portrait_asset_key = $12,
 				portrait_framing_json = $13::jsonb,
 				background_asset_key = $14, card_frame_color = $15, card_rail_color = $16,
-				comms_pack_key = $17, is_starter = $18, is_enabled = $19, updated_at = NOW()
-			 WHERE pilot_id = $20
+				comms_pack_key = $17, is_starter = $18, is_enabled = $19, cosmetic_kit_id = $20, updated_at = NOW()
+			 WHERE pilot_id = $21
 			 RETURNING pilot_id
 		`, p.Slug, strings.TrimSpace(p.LoreCharacterGroup), p.Name, strings.TrimSpace(p.Callsign), p.Bio,
 			strings.TrimSpace(p.FactionSlug), p.RankSlug, prefUnit,
 			strings.TrimSpace(p.FormationPlacementPref), p.CommandShipAuxCap,
 			auxUnit, strings.TrimSpace(p.PortraitAssetKey), portraitFramingStr,
 			strings.TrimSpace(p.BackgroundAssetKey), strings.TrimSpace(p.CardFrameColor), strings.TrimSpace(p.CardRailColor),
-			strings.TrimSpace(p.CommsPackKey), p.IsStarter, p.IsEnabled, p.PilotID).Scan(&pilotID)
+			strings.TrimSpace(p.CommsPackKey), p.IsStarter, p.IsEnabled, kitID, p.PilotID).Scan(&pilotID)
 	} else {
 		err = tx.QueryRow(`
 			INSERT INTO public.spa_pilots (
@@ -771,15 +784,15 @@ func upsertPilotWithKitInTx(tx *sql.Tx, p *models.PilotProfile) (int, error) {
 				rank_slug, preferred_unit_class, formation_placement_pref,
 				command_ship_aux_cap, command_ship_aux_unit_class,
 				portrait_asset_key, portrait_framing_json, background_asset_key, card_frame_color, card_rail_color,
-				comms_pack_key, is_starter, is_enabled, updated_at
-			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb,$14,$15,$16,$17,$18,$19,NOW())
+				comms_pack_key, is_starter, is_enabled, cosmetic_kit_id, updated_at
+			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb,$14,$15,$16,$17,$18,$19,$20,NOW())
 			RETURNING pilot_id
 		`, p.Slug, strings.TrimSpace(p.LoreCharacterGroup), p.Name, strings.TrimSpace(p.Callsign), p.Bio,
 			strings.TrimSpace(p.FactionSlug), p.RankSlug, prefUnit,
 			strings.TrimSpace(p.FormationPlacementPref), p.CommandShipAuxCap,
 			auxUnit, strings.TrimSpace(p.PortraitAssetKey), portraitFramingStr,
 			strings.TrimSpace(p.BackgroundAssetKey), strings.TrimSpace(p.CardFrameColor), strings.TrimSpace(p.CardRailColor),
-			strings.TrimSpace(p.CommsPackKey), p.IsStarter, p.IsEnabled).Scan(&pilotID)
+			strings.TrimSpace(p.CommsPackKey), p.IsStarter, p.IsEnabled, kitID).Scan(&pilotID)
 	}
 	if err != nil {
 		return 0, fmt.Errorf("upsert spa_pilots (%s): %w", p.Slug, err)
@@ -853,6 +866,69 @@ func UpsertPilotWithKit(p *models.PilotProfile) (int, error) {
 		return pilotID, err
 	}
 	return pilotID, nil
+}
+
+// UpsertPilotWithKitAndCosmetic atomically creates/updates an inline signature cosmetic kit
+// (when inlineKit != nil), binds its ID to the pilot, saves the pilot + doctrine/skill/perk kit,
+// and reloads both SPACache cosmetic kits and the PilotCatalog cache.
+func UpsertPilotWithKitAndCosmetic(p *models.PilotProfile, inlineKit *models.SPACosmeticKit) (int, *models.SPACosmeticKit, error) {
+	if Conn == nil {
+		return 0, nil, fmt.Errorf("database connection not initialized")
+	}
+	tx, err := Conn.Begin()
+	if err != nil {
+		return 0, nil, fmt.Errorf("begin tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var savedKit *models.SPACosmeticKit
+	if inlineKit != nil {
+		kitPayload := *inlineKit
+		if strings.TrimSpace(kitPayload.Slug) == "" && strings.TrimSpace(p.Slug) != "" {
+			kitPayload.Slug = strings.TrimSpace(strings.ToLower(p.Slug)) + "_kit"
+		}
+		if strings.TrimSpace(kitPayload.DisplayName) == "" {
+			if strings.TrimSpace(p.Name) != "" {
+				kitPayload.DisplayName = strings.TrimSpace(p.Name) + " Signature Kit"
+			} else {
+				kitPayload.DisplayName = kitPayload.Slug
+			}
+		}
+		targetKitID := kitPayload.ID
+		if targetKitID <= 0 && p.CosmeticKitID > 0 {
+			targetKitID = p.CosmeticKitID
+		}
+		var persisted models.SPACosmeticKit
+		if targetKitID > 0 {
+			kitPayload.IsActive = true
+			persisted, err = UpdateSPACosmeticKitTx(tx, targetKitID, kitPayload)
+		} else {
+			persisted, err = CreateSPACosmeticKitTx(tx, kitPayload)
+		}
+		if err != nil {
+			return 0, nil, fmt.Errorf("upsert pilot cosmetic kit: %w", err)
+		}
+		p.CosmeticKitID = persisted.ID
+		p.CosmeticKitWireID = persisted.WireID
+		savedKit = &persisted
+	}
+
+	pilotID, err := upsertPilotWithKitInTx(tx, p)
+	if err != nil {
+		return 0, nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, nil, fmt.Errorf("commit pilot+cosmetic tx: %w", err)
+	}
+	if inlineKit != nil {
+		if err := ReloadSPACosmeticKitsCache(); err != nil {
+			return pilotID, savedKit, fmt.Errorf("saved pilot %d, but cosmetic kits cache reload failed: %w", pilotID, err)
+		}
+	}
+	if err := ReloadPilotCatalogCache(); err != nil {
+		return pilotID, savedKit, err
+	}
+	return pilotID, savedKit, nil
 }
 
 // DeletePilot deletes a pilot by ID (fails cleanly if slotted in a player fleet via FK RESTRICT).

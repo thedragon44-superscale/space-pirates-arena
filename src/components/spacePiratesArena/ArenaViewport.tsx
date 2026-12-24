@@ -743,6 +743,7 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = React.memo(({
               color,
               radius: kind === 'torpedo' ? 4.2 : 3.2,
               faction: resolveSeatFaction(p.seatIndex),
+              cosmeticKitId: p.cosmeticKitId || 0,
             });
           }
 
@@ -976,6 +977,7 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = React.memo(({
               cosmeticLiveryId: u.cosmeticLiveryId || unitSeat?.cosmeticLiveryId || 0,
               cosmeticTrailId: u.cosmeticTrailId || unitSeat?.cosmeticTrailId || 0,
               cosmeticShieldId: u.cosmeticShieldId || unitSeat?.cosmeticShieldId || 0,
+              cosmeticKitId: u.cosmeticKitId || unitSeat?.cosmeticKitId || 0,
             });
           }
 

@@ -61,8 +61,13 @@ vel(obj?:Vec2):Vec2|null {
   return offset ? (obj || new Vec2()).__init(this.bb_pos + offset, this.bb!) : null;
 }
 
+cosmeticKitId():number {
+  const offset = this.bb!.__offset(this.bb_pos, 16);
+  return offset ? this.bb!.readUint16(this.bb_pos + offset) : 0;
+}
+
 static startSPAProjectile(builder:flatbuffers.Builder) {
-  builder.startObject(6);
+  builder.startObject(7);
 }
 
 static addId(builder:flatbuffers.Builder, idOffset:flatbuffers.Offset) {
@@ -87,6 +92,10 @@ static addPos(builder:flatbuffers.Builder, posOffset:flatbuffers.Offset) {
 
 static addVel(builder:flatbuffers.Builder, velOffset:flatbuffers.Offset) {
   builder.addFieldStruct(5, velOffset, 0);
+}
+
+static addCosmeticKitId(builder:flatbuffers.Builder, cosmeticKitId:number) {
+  builder.addFieldInt16(6, cosmeticKitId, 0);
 }
 
 static endSPAProjectile(builder:flatbuffers.Builder):flatbuffers.Offset {

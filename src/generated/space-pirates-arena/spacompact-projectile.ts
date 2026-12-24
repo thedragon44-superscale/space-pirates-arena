@@ -25,7 +25,7 @@ projKind():ProjKind {
   return this.bb!.readUint8(this.bb_pos + 1);
 }
 
-pad0():number {
+cosmeticKitId():number {
   return this.bb!.readUint16(this.bb_pos + 2);
 }
 
@@ -41,7 +41,7 @@ static sizeOf():number {
   return 20;
 }
 
-static createSPACompactProjectile(builder:flatbuffers.Builder, seat_index: number, proj_kind: ProjKind, pad0: number, pos_x: number, pos_y: number, vel_x: number, vel_y: number):flatbuffers.Offset {
+static createSPACompactProjectile(builder:flatbuffers.Builder, seat_index: number, proj_kind: ProjKind, cosmetic_kit_id: number, pos_x: number, pos_y: number, vel_x: number, vel_y: number):flatbuffers.Offset {
   builder.prep(4, 20);
   builder.prep(4, 8);
   builder.writeFloat32(vel_y);
@@ -49,7 +49,7 @@ static createSPACompactProjectile(builder:flatbuffers.Builder, seat_index: numbe
   builder.prep(4, 8);
   builder.writeFloat32(pos_y);
   builder.writeFloat32(pos_x);
-  builder.writeInt16(pad0);
+  builder.writeInt16(cosmetic_kit_id);
   builder.writeInt8(proj_kind);
   builder.writeInt8(seat_index);
   return builder.offset();

@@ -33,27 +33,35 @@ type SPAConfigCache struct {
 	AllAIPresets []models.SPAAIPreset            // all presets including disabled (for Admin)
 	GameModes         []models.SPAGameMode                   // enabled game modes only
 	AllGameModes      []models.SPAGameMode                   // all game modes including disabled (for Admin)
-	Cosmetics         []models.SPACosmeticItem               // active cosmetic catalog items
-	CosmeticsByWireID map[uint16]models.SPACosmeticItem      // O(1) lookup by FlatBuffers uint16 wire_id
-	CosmeticsBySlug   map[string]models.SPACosmeticItem          // O(1) lookup by slug
-	PlayerCosmetics   map[int]*models.SPAPlayerCosmeticsSnapshot // cached player entitlements & loadouts
-	PilotCatalog      models.PilotCatalogSnapshot                // 100% DB-driven pilot ranks, catalogs, pilots & evo trees
+	Cosmetics              []models.SPACosmeticItem               // active cosmetic catalog items
+	CosmeticsByWireID      map[uint16]models.SPACosmeticItem      // O(1) lookup by FlatBuffers uint16 wire_id
+	CosmeticsBySlug        map[string]models.SPACosmeticItem      // O(1) lookup by slug
+	CosmeticKits           []models.SPACosmeticKit                // active pilot/commander signature cosmetic kits
+	CosmeticKitsByWireID   map[uint16]models.SPACosmeticKit       // O(1) lookup by FlatBuffers uint16 wire_id
+	CosmeticKitsByID       map[int]models.SPACosmeticKit          // O(1) lookup by sp_cosmetic_kits.id
+	CosmeticCatalogVersion int64                                  // monotonic version for client LUT & thumbnail invalidation
+	PlayerCosmetics        map[int]*models.SPAPlayerCosmeticsSnapshot // cached player entitlements & loadouts
+	PilotCatalog           models.PilotCatalogSnapshot                // 100% DB-driven pilot ranks, catalogs, pilots & evo trees
 }
 
 var SPACache = &SPAConfigCache{
-	AllRulesets:       make([]models.SPARuleset, 0),
-	Units:             make(map[string]models.SPAUnitConfig),
-	AllUnits:          make(map[string]models.SPAUnitConfig),
-	Resources:         make(map[string]models.SPAResource),
-	AIPresets:         make([]models.SPAAIPreset, 0),
-	AllAIPresets:      make([]models.SPAAIPreset, 0),
-	GameModes:         models.DefaultSPAGameModes(),
-	AllGameModes:      models.DefaultSPAGameModes(),
-	PilotCatalog:      models.NewEmptyPilotCatalogSnapshot(),
-	Cosmetics:         make([]models.SPACosmeticItem, 0),
-	CosmeticsByWireID: make(map[uint16]models.SPACosmeticItem),
-	CosmeticsBySlug:   make(map[string]models.SPACosmeticItem),
-	PlayerCosmetics:   make(map[int]*models.SPAPlayerCosmeticsSnapshot),
+	AllRulesets:            make([]models.SPARuleset, 0),
+	Units:                  make(map[string]models.SPAUnitConfig),
+	AllUnits:               make(map[string]models.SPAUnitConfig),
+	Resources:              make(map[string]models.SPAResource),
+	AIPresets:              make([]models.SPAAIPreset, 0),
+	AllAIPresets:           make([]models.SPAAIPreset, 0),
+	GameModes:              models.DefaultSPAGameModes(),
+	AllGameModes:           models.DefaultSPAGameModes(),
+	PilotCatalog:           models.NewEmptyPilotCatalogSnapshot(),
+	Cosmetics:              make([]models.SPACosmeticItem, 0),
+	CosmeticsByWireID:      make(map[uint16]models.SPACosmeticItem),
+	CosmeticsBySlug:        make(map[string]models.SPACosmeticItem),
+	CosmeticKits:           make([]models.SPACosmeticKit, 0),
+	CosmeticKitsByWireID:   make(map[uint16]models.SPACosmeticKit),
+	CosmeticKitsByID:       make(map[int]models.SPACosmeticKit),
+	CosmeticCatalogVersion: 1,
+	PlayerCosmetics:        make(map[int]*models.SPAPlayerCosmeticsSnapshot),
 }
 
 func scanSPARulesetRow(scan func(dest ...interface{}) error) (models.SPARuleset, error) {
@@ -365,6 +373,14 @@ func LoadSPAConfigCache() error {
 		cosBySlug = make(map[string]models.SPACosmeticItem)
 	}
 
+	cosmeticKits, kitsByWire, kitsByID, kitsErr := querySPACosmeticKitsCatalog()
+	if kitsErr != nil {
+		log.Printf("⚠️ Cosmetic kits catalog skipped during SPACache load (run migration 044 if missing): %v", kitsErr)
+		cosmeticKits = make([]models.SPACosmeticKit, 0)
+		kitsByWire = make(map[uint16]models.SPACosmeticKit)
+		kitsByID = make(map[int]models.SPACosmeticKit)
+	}
+
 	pilotCatalog, pilotErr := queryPilotCatalogSnapshot()
 	if pilotErr != nil {
 		return fmt.Errorf("load pilot catalog into SPACache (ensure migration 030 is applied): %w", pilotErr)
@@ -384,14 +400,18 @@ func LoadSPAConfigCache() error {
 	SPACache.Cosmetics = cosmetics
 	SPACache.CosmeticsByWireID = cosByWire
 	SPACache.CosmeticsBySlug = cosBySlug
+	SPACache.CosmeticKits = cosmeticKits
+	SPACache.CosmeticKitsByWireID = kitsByWire
+	SPACache.CosmeticKitsByID = kitsByID
+	SPACache.CosmeticCatalogVersion++
 	SPACache.PilotCatalog = pilotCatalog
 	if SPACache.PlayerCosmetics == nil {
 		SPACache.PlayerCosmetics = make(map[int]*models.SPAPlayerCosmeticsSnapshot)
 	}
 	SPACache.Mu.Unlock()
 
-	log.Printf("⚔️ Loaded Space Pirate's Arena config cache: ruleset=%q (%d profiles, %d/%d RES, cap=%d), %d/%d units enabled, %d resources, %d/%d presets, %d cosmetics, %d pilot ranks / %d doctrines / %d skills / %d perks / %d pilots",
-		rs.Name, len(allRulesets), rs.StartingResource, rs.MaxResourceMeter, rs.MaxActiveUnitsPerSeat, len(units), len(allUnits), len(resources), len(presets), len(allPresets), len(cosmetics),
+	log.Printf("⚔️ Loaded Space Pirate's Arena config cache: ruleset=%q (%d profiles, %d/%d RES, cap=%d), %d/%d units enabled, %d resources, %d/%d presets, %d cosmetics, %d cosmetic kits, %d pilot ranks / %d doctrines / %d skills / %d perks / %d pilots",
+		rs.Name, len(allRulesets), rs.StartingResource, rs.MaxResourceMeter, rs.MaxActiveUnitsPerSeat, len(units), len(allUnits), len(resources), len(presets), len(allPresets), len(cosmetics), len(cosmeticKits),
 		len(pilotCatalog.RanksOrdered), len(pilotCatalog.DoctrinesByID), len(pilotCatalog.SkillsByID), len(pilotCatalog.PerksByID), len(pilotCatalog.PilotsByID))
 	return nil
 }
@@ -1734,7 +1754,7 @@ func UpsertSPAUnitConfig(u *models.SPAUnitConfig) error {
 			cryo_slow_factor = EXCLUDED.cryo_slow_factor,
 			rally_aura_radius = EXCLUDED.rally_aura_radius,
 			is_enabled = EXCLUDED.is_enabled,
-			default_base_loop_slug = COALESCE(EXCLUDED.default_base_loop_slug, spa_unit_configs.default_base_loop_slug),
+			default_base_loop_slug = EXCLUDED.default_base_loop_slug,
 			compatible_doctrines = EXCLUDED.compatible_doctrines,
 			extended_stats = EXCLUDED.extended_stats,
 			updated_at = NOW()
@@ -2200,4 +2220,359 @@ func UpsertPlayerCosmeticLoadout(playerID int, unitType string, loadout models.S
 	}
 	InvalidatePlayerCosmetics(playerID)
 	return nil
+}
+
+// ============================================================================
+// Pilot-Bound Signature Cosmetic Kits (sp_cosmetic_kits, Migration 044)
+// ============================================================================
+
+const spCosmeticKitSelectCols = `
+	id, wire_id, slug, display_name, rarity,
+	primary_hex, secondary_hex, emissive_hex, emissive_gain,
+	roughness_bias, metallic_bias, finish_mode, pattern_type,
+	pattern_scale, anim_speed, wear_amount, glb_asset_url,
+	shield_pattern, shield_hex_scale, shield_pulse_speed, shield_fresnel_power, shield_impact_hex,
+	trail_core_hex, trail_outer_hex, trail_width_scale, trail_length_scale, trail_style,
+	proj_core_hex, proj_glow_hex, tracer_hex, muzzle_hex, explosion_hex,
+	card_bg_preset, card_bg_hex_1, card_bg_hex_2, card_overlay_preset, card_frame_preset, card_foil_intensity,
+	is_active, created_at, updated_at
+`
+
+func scanSPACosmeticKitRow(scan func(dest ...interface{}) error) (models.SPACosmeticKit, error) {
+	var k models.SPACosmeticKit
+	var wireID int16
+	err := scan(
+		&k.ID, &wireID, &k.Slug, &k.DisplayName, &k.Rarity,
+		&k.PrimaryHex, &k.SecondaryHex, &k.EmissiveHex, &k.EmissiveGain,
+		&k.RoughnessBias, &k.MetallicBias, &k.FinishMode, &k.PatternType,
+		&k.PatternScale, &k.AnimSpeed, &k.WearAmount, &k.GlbAssetURL,
+		&k.ShieldPattern, &k.ShieldHexScale, &k.ShieldPulseSpeed, &k.ShieldFresnelPower, &k.ShieldImpactHex,
+		&k.TrailCoreHex, &k.TrailOuterHex, &k.TrailWidthScale, &k.TrailLengthScale, &k.TrailStyle,
+		&k.ProjCoreHex, &k.ProjGlowHex, &k.TracerHex, &k.MuzzleHex, &k.ExplosionHex,
+		&k.CardBgPreset, &k.CardBgHex1, &k.CardBgHex2, &k.CardOverlayPreset, &k.CardFramePreset, &k.CardFoilIntensity,
+		&k.IsActive, &k.CreatedAt, &k.UpdatedAt,
+	)
+	if err != nil {
+		return k, err
+	}
+	if wireID > 0 {
+		k.WireID = uint16(wireID)
+	}
+	return k, nil
+}
+
+func querySPACosmeticKitsCatalog() (
+	[]models.SPACosmeticKit,
+	map[uint16]models.SPACosmeticKit,
+	map[int]models.SPACosmeticKit,
+	error,
+) {
+	if Conn == nil {
+		return nil, nil, nil, errors.New("database connection is nil")
+	}
+	rows, err := Conn.Query(`
+		SELECT ` + spCosmeticKitSelectCols + `
+		FROM public.sp_cosmetic_kits
+		WHERE is_active = TRUE
+		ORDER BY wire_id ASC, id ASC
+	`)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	defer rows.Close()
+
+	list := make([]models.SPACosmeticKit, 0, 16)
+	byWire := make(map[uint16]models.SPACosmeticKit, 16)
+	byID := make(map[int]models.SPACosmeticKit, 16)
+
+	for rows.Next() {
+		k, scanErr := scanSPACosmeticKitRow(rows.Scan)
+		if scanErr != nil {
+			return nil, nil, nil, fmt.Errorf("scan sp_cosmetic_kits: %w", scanErr)
+		}
+		if k.WireID == 0 {
+			continue
+		}
+		list = append(list, k)
+		byWire[k.WireID] = k
+		byID[k.ID] = k
+	}
+	return list, byWire, byID, rows.Err()
+}
+
+// ReloadSPACosmeticKitsCache refreshes active pilot cosmetic kits in SPACache, increments
+// CosmeticCatalogVersion, and syncs cached pilot & AI commander CosmeticKitWireID references.
+func ReloadSPACosmeticKitsCache() error {
+	list, byWire, byID, err := querySPACosmeticKitsCatalog()
+	if err != nil {
+		return err
+	}
+	SPACache.Mu.Lock()
+	SPACache.CosmeticKits = list
+	SPACache.CosmeticKitsByWireID = byWire
+	SPACache.CosmeticKitsByID = byID
+	SPACache.CosmeticCatalogVersion++
+	for pid, p := range SPACache.PilotCatalog.PilotsByID {
+		if p.CosmeticKitID > 0 {
+			if kit, ok := byID[p.CosmeticKitID]; ok && kit.IsActive {
+				p.CosmeticKitWireID = kit.WireID
+			} else {
+				p.CosmeticKitWireID = 0
+			}
+			SPACache.PilotCatalog.PilotsByID[pid] = p
+		}
+	}
+	SPACache.Mu.Unlock()
+
+	// Sync LoreAICache commander wire IDs under a separate lock (no nested lock acquisition).
+	LoreAICache.Mu.Lock()
+	for i := range LoreAICache.Commanders {
+		c := &LoreAICache.Commanders[i]
+		if c.CosmeticKitID > 0 {
+			if kit, ok := byID[c.CosmeticKitID]; ok && kit.IsActive {
+				c.CosmeticKitWireID = kit.WireID
+			} else {
+				c.CosmeticKitWireID = 0
+			}
+			LoreAICache.CommanderByID[c.CommanderID] = *c
+		}
+	}
+	LoreAICache.Mu.Unlock()
+	return nil
+}
+
+// GetSPACosmeticKitsCatalog returns a copy of all active cosmetic kits and the monotonic catalog version (zero SQL).
+func GetSPACosmeticKitsCatalog() ([]models.SPACosmeticKit, int64) {
+	SPACache.Mu.RLock()
+	defer SPACache.Mu.RUnlock()
+	out := make([]models.SPACosmeticKit, len(SPACache.CosmeticKits))
+	copy(out, SPACache.CosmeticKits)
+	return out, SPACache.CosmeticCatalogVersion
+}
+
+// GetSPACosmeticKitByWireID resolves a cosmetic kit by its uint16 wire ID in O(1) from SPACache.
+func GetSPACosmeticKitByWireID(wireID uint16) (models.SPACosmeticKit, bool) {
+	if wireID == 0 {
+		return models.SPACosmeticKit{}, false
+	}
+	SPACache.Mu.RLock()
+	defer SPACache.Mu.RUnlock()
+	kit, ok := SPACache.CosmeticKitsByWireID[wireID]
+	return kit, ok
+}
+
+// ResolveUnitCosmeticKitWireID resolves the uint16 cosmetic kit wire ID for a 60Hz arena unit
+// strictly from in-memory caches (zero SQL, deadlock-free lock order):
+//  1. Slotted pilot's signature kit (pilotID > 0)
+//  2. Fallback to seat AI commander's signature kit (aiCommanderID > 0)
+//  3. 0 (default hull / FX)
+func ResolveUnitCosmeticKitWireID(pilotID int, aiCommanderID int) uint16 {
+	if pilotID > 0 {
+		SPACache.Mu.RLock()
+		if p, ok := SPACache.PilotCatalog.PilotsByID[pilotID]; ok {
+			if p.CosmeticKitID > 0 {
+				if kit, exists := SPACache.CosmeticKitsByID[p.CosmeticKitID]; exists && kit.IsActive && kit.WireID > 0 {
+					SPACache.Mu.RUnlock()
+					return kit.WireID
+				}
+			}
+			if p.CosmeticKitWireID > 0 {
+				if kit, exists := SPACache.CosmeticKitsByWireID[p.CosmeticKitWireID]; exists && kit.IsActive {
+					SPACache.Mu.RUnlock()
+					return kit.WireID
+				}
+			}
+		}
+		SPACache.Mu.RUnlock()
+	}
+
+	if aiCommanderID > 0 {
+		LoreAICache.Mu.RLock()
+		cmd, ok := LoreAICache.CommanderByID[aiCommanderID]
+		LoreAICache.Mu.RUnlock()
+		if ok && (cmd.CosmeticKitID > 0 || cmd.CosmeticKitWireID > 0) {
+			SPACache.Mu.RLock()
+			defer SPACache.Mu.RUnlock()
+			if cmd.CosmeticKitID > 0 {
+				if kit, exists := SPACache.CosmeticKitsByID[cmd.CosmeticKitID]; exists && kit.IsActive && kit.WireID > 0 {
+					return kit.WireID
+				}
+			}
+			if cmd.CosmeticKitWireID > 0 {
+				if kit, exists := SPACache.CosmeticKitsByWireID[cmd.CosmeticKitWireID]; exists && kit.IsActive {
+					return kit.WireID
+				}
+			}
+		}
+	}
+
+	return 0
+}
+
+// CreateSPACosmeticKit inserts a new sp_cosmetic_kits row (auto-assigning next wire_id if 0)
+// and reloads SPACache.
+func CreateSPACosmeticKit(k models.SPACosmeticKit) (models.SPACosmeticKit, error) {
+	if Conn == nil {
+		return models.SPACosmeticKit{}, errors.New("database connection is nil")
+	}
+	tx, err := Conn.Begin()
+	if err != nil {
+		return models.SPACosmeticKit{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	created, err := CreateSPACosmeticKitTx(tx, k)
+	if err != nil {
+		return models.SPACosmeticKit{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return models.SPACosmeticKit{}, err
+	}
+	if err := ReloadSPACosmeticKitsCache(); err != nil {
+		return created, fmt.Errorf("created cosmetic kit %d, but cache reload failed: %w", created.ID, err)
+	}
+	return created, nil
+}
+
+// CreateSPACosmeticKitTx inserts a new sp_cosmetic_kits row inside an existing SQL transaction.
+func CreateSPACosmeticKitTx(tx *sql.Tx, k models.SPACosmeticKit) (models.SPACosmeticKit, error) {
+	k = models.NormalizeSPACosmeticKit(k)
+	if k.Slug == "" {
+		return models.SPACosmeticKit{}, errors.New("cosmetic kit slug is required")
+	}
+	if k.DisplayName == "" {
+		k.DisplayName = k.Slug
+	}
+	if k.WireID == 0 {
+		var nextWire int16
+		if err := tx.QueryRow(`SELECT COALESCE(MAX(wire_id), 0) + 1 FROM public.sp_cosmetic_kits`).Scan(&nextWire); err != nil {
+			return models.SPACosmeticKit{}, fmt.Errorf("allocate next cosmetic kit wire_id: %w", err)
+		}
+		if nextWire <= 0 {
+			return models.SPACosmeticKit{}, errors.New("cosmetic kit wire_id space exhausted")
+		}
+		k.WireID = uint16(nextWire)
+	}
+	k.IsActive = true
+
+	row := tx.QueryRow(`
+		INSERT INTO public.sp_cosmetic_kits (
+			wire_id, slug, display_name, rarity,
+			primary_hex, secondary_hex, emissive_hex, emissive_gain,
+			roughness_bias, metallic_bias, finish_mode, pattern_type,
+			pattern_scale, anim_speed, wear_amount, glb_asset_url,
+			shield_pattern, shield_hex_scale, shield_pulse_speed, shield_fresnel_power, shield_impact_hex,
+			trail_core_hex, trail_outer_hex, trail_width_scale, trail_length_scale, trail_style,
+			proj_core_hex, proj_glow_hex, tracer_hex, muzzle_hex, explosion_hex,
+			card_bg_preset, card_bg_hex_1, card_bg_hex_2, card_overlay_preset, card_frame_preset, card_foil_intensity,
+			is_active, created_at, updated_at
+		) VALUES (
+			$1, $2, $3, $4,
+			$5, $6, $7, $8,
+			$9, $10, $11, $12,
+			$13, $14, $15, $16,
+			$17, $18, $19, $20, $21,
+			$22, $23, $24, $25, $26,
+			$27, $28, $29, $30, $31,
+			$32, $33, $34, $35, $36, $37,
+			TRUE, NOW(), NOW()
+		)
+		RETURNING `+spCosmeticKitSelectCols,
+		int16(k.WireID), k.Slug, k.DisplayName, k.Rarity,
+		k.PrimaryHex, k.SecondaryHex, k.EmissiveHex, k.EmissiveGain,
+		k.RoughnessBias, k.MetallicBias, k.FinishMode, k.PatternType,
+		k.PatternScale, k.AnimSpeed, k.WearAmount, k.GlbAssetURL,
+		k.ShieldPattern, k.ShieldHexScale, k.ShieldPulseSpeed, k.ShieldFresnelPower, k.ShieldImpactHex,
+		k.TrailCoreHex, k.TrailOuterHex, k.TrailWidthScale, k.TrailLengthScale, k.TrailStyle,
+		k.ProjCoreHex, k.ProjGlowHex, k.TracerHex, k.MuzzleHex, k.ExplosionHex,
+		k.CardBgPreset, k.CardBgHex1, k.CardBgHex2, k.CardOverlayPreset, k.CardFramePreset, k.CardFoilIntensity,
+	)
+	return scanSPACosmeticKitRow(row.Scan)
+}
+
+// UpdateSPACosmeticKit updates an existing sp_cosmetic_kits row by ID and reloads SPACache.
+func UpdateSPACosmeticKit(id int, k models.SPACosmeticKit) (models.SPACosmeticKit, error) {
+	if Conn == nil {
+		return models.SPACosmeticKit{}, errors.New("database connection is nil")
+	}
+	tx, err := Conn.Begin()
+	if err != nil {
+		return models.SPACosmeticKit{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	updated, err := UpdateSPACosmeticKitTx(tx, id, k)
+	if err != nil {
+		return models.SPACosmeticKit{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return models.SPACosmeticKit{}, err
+	}
+	if err := ReloadSPACosmeticKitsCache(); err != nil {
+		return updated, fmt.Errorf("updated cosmetic kit %d, but cache reload failed: %w", id, err)
+	}
+	return updated, nil
+}
+
+// UpdateSPACosmeticKitTx updates an existing sp_cosmetic_kits row inside an existing SQL transaction.
+func UpdateSPACosmeticKitTx(tx *sql.Tx, id int, k models.SPACosmeticKit) (models.SPACosmeticKit, error) {
+	if id <= 0 {
+		return models.SPACosmeticKit{}, errors.New("invalid cosmetic kit id")
+	}
+	k = models.NormalizeSPACosmeticKit(k)
+	if k.Slug == "" {
+		return models.SPACosmeticKit{}, errors.New("cosmetic kit slug is required")
+	}
+	if k.DisplayName == "" {
+		k.DisplayName = k.Slug
+	}
+	row := tx.QueryRow(`
+		UPDATE public.sp_cosmetic_kits SET
+			slug = $1, display_name = $2, rarity = $3,
+			primary_hex = $4, secondary_hex = $5, emissive_hex = $6, emissive_gain = $7,
+			roughness_bias = $8, metallic_bias = $9, finish_mode = $10, pattern_type = $11,
+			pattern_scale = $12, anim_speed = $13, wear_amount = $14, glb_asset_url = $15,
+			shield_pattern = $16, shield_hex_scale = $17, shield_pulse_speed = $18, shield_fresnel_power = $19, shield_impact_hex = $20,
+			trail_core_hex = $21, trail_outer_hex = $22, trail_width_scale = $23, trail_length_scale = $24, trail_style = $25,
+			proj_core_hex = $26, proj_glow_hex = $27, tracer_hex = $28, muzzle_hex = $29, explosion_hex = $30,
+			card_bg_preset = $31, card_bg_hex_1 = $32, card_bg_hex_2 = $33, card_overlay_preset = $34, card_frame_preset = $35, card_foil_intensity = $36,
+			is_active = $37, updated_at = NOW()
+		WHERE id = $38
+		RETURNING `+spCosmeticKitSelectCols,
+		k.Slug, k.DisplayName, k.Rarity,
+		k.PrimaryHex, k.SecondaryHex, k.EmissiveHex, k.EmissiveGain,
+		k.RoughnessBias, k.MetallicBias, k.FinishMode, k.PatternType,
+		k.PatternScale, k.AnimSpeed, k.WearAmount, k.GlbAssetURL,
+		k.ShieldPattern, k.ShieldHexScale, k.ShieldPulseSpeed, k.ShieldFresnelPower, k.ShieldImpactHex,
+		k.TrailCoreHex, k.TrailOuterHex, k.TrailWidthScale, k.TrailLengthScale, k.TrailStyle,
+		k.ProjCoreHex, k.ProjGlowHex, k.TracerHex, k.MuzzleHex, k.ExplosionHex,
+		k.CardBgPreset, k.CardBgHex1, k.CardBgHex2, k.CardOverlayPreset, k.CardFramePreset, k.CardFoilIntensity,
+		k.IsActive, id,
+	)
+	return scanSPACosmeticKitRow(row.Scan)
+}
+
+// DeleteSPACosmeticKit soft-deactivates (or hard-deletes when hardDelete=true) a cosmetic kit
+// and reloads SPACache.
+func DeleteSPACosmeticKit(id int, hardDelete bool) error {
+	if Conn == nil {
+		return errors.New("database connection is nil")
+	}
+	if id <= 0 {
+		return errors.New("invalid cosmetic kit id")
+	}
+	var res sql.Result
+	var err error
+	if hardDelete {
+		res, err = Conn.Exec(`DELETE FROM public.sp_cosmetic_kits WHERE id = $1`, id)
+	} else {
+		res, err = Conn.Exec(`UPDATE public.sp_cosmetic_kits SET is_active = FALSE, updated_at = NOW() WHERE id = $1`, id)
+	}
+	if err != nil {
+		return err
+	}
+	if n, raErr := res.RowsAffected(); raErr == nil && n == 0 {
+		return sql.ErrNoRows
+	}
+	return ReloadSPACosmeticKitsCache()
 }

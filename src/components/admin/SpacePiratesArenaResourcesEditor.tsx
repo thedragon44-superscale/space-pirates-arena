@@ -581,12 +581,13 @@ export const SpacePiratesArenaResourcesEditor: React.FC<SpacePiratesArenaResourc
                     variant="portrait"
                     category="portrait"
                     label="Resource Image (MinIO)"
-                    helperText="Auto WebP + 256px thumb · alpha preserved"
+                    helperText="Auto WebP + 256px thumb · alpha cutout ready"
                     value={newDraft.imageAssetKey || ''}
                     tags={['resource_icon', newDraft.resourceKey || 'resource']}
                     fit="contain"
                     disabled={creating}
                     pickerTitle="Select or Upload Resource Image"
+                    alphaCutout={{ defaultMode: 'solid_key', defaultAspect: 'square_1_1', maxDim: 512 }}
                     onChange={(nextPath) =>
                       setNewDraft((p) => ({ ...p, imageAssetKey: nextPath }))
                     }
@@ -936,6 +937,7 @@ export const SpacePiratesArenaResourcesEditor: React.FC<SpacePiratesArenaResourc
                           compact
                           disabled={isBusy}
                           pickerTitle={`Select Resource Image — ${draft.displayName || r.resourceKey}`}
+                          alphaCutout={{ defaultMode: 'solid_key', defaultAspect: 'square_1_1', maxDim: 512 }}
                           onChange={(nextPath) => patchResDraft(r, { imageAssetKey: nextPath })}
                           onError={(msg) => setResErr(msg)}
                         />

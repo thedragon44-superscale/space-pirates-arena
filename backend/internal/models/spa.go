@@ -656,8 +656,9 @@ type SPASquadComp struct {
 // IsValidSPASquadFormation is the single backend validation source of truth for tactical squad formations.
 func IsValidSPASquadFormation(formation string) bool {
 	switch formation {
-	case "wedge", "line", "flank", "guard",
-		"column", "diamond", "echelon_left", "echelon_right", "phalanx", "crescent":
+	case "none", "wedge", "line", "flank", "guard", "guard_ring",
+		"column", "diamond", "echelon", "echelon_left", "echelon_right",
+		"phalanx", "crescent", "skirmish_spread":
 		return true
 	default:
 		return false
@@ -1131,4 +1132,162 @@ type SPAPlayerCosmeticsSnapshot struct {
 	OwnedWireIDs   map[uint16]bool               `json:"ownedWireIds"`
 	LoadoutsByUnit map[string]SPACosmeticLoadout `json:"loadoutsByUnit"`
 	LoadedAt       time.Time                     `json:"loadedAt"`
+}
+
+// SPACosmeticKit represents a pilot- or AI-commander-bound signature cosmetic kit
+// (hull PBR/livery, faction-locked shield FX, thruster plume, combat FX, and 4-layer collector card).
+type SPACosmeticKit struct {
+	ID          int    `json:"id"`
+	WireID      uint16 `json:"wireId"`
+	Slug        string `json:"slug"`
+	DisplayName string `json:"displayName"`
+	Rarity      string `json:"rarity"` // "common" | "rare" | "epic" | "legendary"
+
+	// Hull & PBR Material Overrides
+	PrimaryHex    string  `json:"primaryHex"`
+	SecondaryHex  string  `json:"secondaryHex"`
+	EmissiveHex   string  `json:"emissiveHex"`
+	EmissiveGain  float32 `json:"emissiveGain"`
+	RoughnessBias float32 `json:"roughnessBias"`
+	MetallicBias  float32 `json:"metallicBias"`
+	FinishMode    int16   `json:"finishMode"`  // 0=Satin, 1=Matte, 2=Anodized, 3=Chrome, 4=Iridescent
+	PatternType   int16   `json:"patternType"` // 0=None, 1=RacingStripe, 2=Chevrons, 3=SplinterCamo, 4=HexArmor, 5=NoseFade, 6=EnergyVeins, 7=HoloSheen
+	PatternScale  float32 `json:"patternScale"`
+	AnimSpeed     float32 `json:"animSpeed"`
+	WearAmount    float32 `json:"wearAmount"`
+	GlbAssetURL   string  `json:"glbAssetUrl"`
+
+	// Shield FX (Primary RGB locked to Faction for IFF)
+	ShieldPattern      int16   `json:"shieldPattern"` // 0=HexGrid, 1=SmoothBubble, 2=VoronoiLattice, 3=TechRings
+	ShieldHexScale     float32 `json:"shieldHexScale"`
+	ShieldPulseSpeed   float32 `json:"shieldPulseSpeed"`
+	ShieldFresnelPower float32 `json:"shieldFresnelPower"`
+	ShieldImpactHex    string  `json:"shieldImpactHex"`
+
+	// Thruster Plume FX
+	TrailCoreHex     string  `json:"trailCoreHex"`
+	TrailOuterHex    string  `json:"trailOuterHex"`
+	TrailWidthScale  float32 `json:"trailWidthScale"`
+	TrailLengthScale float32 `json:"trailLengthScale"`
+	TrailStyle       int16   `json:"trailStyle"` // 0=Ion, 1=Plasma, 2=SolarFlare, 3=VoidSmoke
+
+	// Projectiles, Tracers & Combat FX
+	ProjCoreHex  string `json:"projCoreHex"`
+	ProjGlowHex  string `json:"projGlowHex"`
+	TracerHex    string `json:"tracerHex"`
+	MuzzleHex    string `json:"muzzleHex"`
+	ExplosionHex string `json:"explosionHex"`
+
+	// 4-Layer Pilot Collector Card Styling
+	CardBgPreset      string  `json:"cardBgPreset"`      // nebula, starfield, hex_grid, sunburst, vortex, alloy
+	CardBgHex1        string  `json:"cardBgHex1"`
+	CardBgHex2        string  `json:"cardBgHex2"`
+	CardOverlayPreset string  `json:"cardOverlayPreset"` // none, holo_foil, scanlines, embers, crackle, scratched_glass
+	CardFramePreset   string  `json:"cardFramePreset"`   // standard, rare_anodized, epic_gilded, legendary_animated
+	CardFoilIntensity float32 `json:"cardFoilIntensity"`
+
+	IsActive  bool      `json:"isActive"`
+	CreatedAt time.Time `json:"createdAt,omitempty"`
+	UpdatedAt time.Time `json:"updatedAt,omitempty"`
+}
+
+// NormalizeSPACosmeticKit clamps numeric bounds and canonicalizes enum fields to match
+// the CHECK constraints of public.sp_cosmetic_kits (044_spa_pilot_cosmetic_kits.sql).
+func NormalizeSPACosmeticKit(k SPACosmeticKit) SPACosmeticKit {
+	k.Slug = strings.TrimSpace(strings.ToLower(k.Slug))
+	k.DisplayName = strings.TrimSpace(k.DisplayName)
+	switch strings.TrimSpace(strings.ToLower(k.Rarity)) {
+	case "common", "rare", "epic", "legendary":
+		k.Rarity = strings.TrimSpace(strings.ToLower(k.Rarity))
+	default:
+		k.Rarity = "common"
+	}
+
+	k.PrimaryHex = strings.TrimSpace(k.PrimaryHex)
+	k.SecondaryHex = strings.TrimSpace(k.SecondaryHex)
+	k.EmissiveHex = strings.TrimSpace(k.EmissiveHex)
+	k.GlbAssetURL = strings.TrimSpace(k.GlbAssetURL)
+	k.ShieldImpactHex = strings.TrimSpace(k.ShieldImpactHex)
+	k.TrailCoreHex = strings.TrimSpace(k.TrailCoreHex)
+	k.TrailOuterHex = strings.TrimSpace(k.TrailOuterHex)
+	k.ProjCoreHex = strings.TrimSpace(k.ProjCoreHex)
+	k.ProjGlowHex = strings.TrimSpace(k.ProjGlowHex)
+	k.TracerHex = strings.TrimSpace(k.TracerHex)
+	k.MuzzleHex = strings.TrimSpace(k.MuzzleHex)
+	k.ExplosionHex = strings.TrimSpace(k.ExplosionHex)
+	k.CardBgHex1 = strings.TrimSpace(k.CardBgHex1)
+	k.CardBgHex2 = strings.TrimSpace(k.CardBgHex2)
+
+	clampF32 := func(v, minV, maxV float32) float32 {
+		if v < minV {
+			return minV
+		}
+		if v > maxV {
+			return maxV
+		}
+		return v
+	}
+	clampI16 := func(v, minV, maxV int16) int16 {
+		if v < minV {
+			return minV
+		}
+		if v > maxV {
+			return maxV
+		}
+		return v
+	}
+
+	k.EmissiveGain = clampF32(k.EmissiveGain, 0.0, 8.0)
+	k.RoughnessBias = clampF32(k.RoughnessBias, -0.50, 0.50)
+	k.MetallicBias = clampF32(k.MetallicBias, -0.50, 0.50)
+	k.FinishMode = clampI16(k.FinishMode, 0, 4)
+	k.PatternType = clampI16(k.PatternType, 0, 7)
+	if k.PatternScale <= 0 {
+		k.PatternScale = 1.0
+	}
+	k.PatternScale = clampF32(k.PatternScale, 0.05, 16.0)
+	k.AnimSpeed = clampF32(k.AnimSpeed, 0.0, 10.0)
+	k.WearAmount = clampF32(k.WearAmount, 0.0, 1.0)
+
+	k.ShieldPattern = clampI16(k.ShieldPattern, 0, 3)
+	if k.ShieldHexScale <= 0 {
+		k.ShieldHexScale = 1.0
+	}
+	k.ShieldHexScale = clampF32(k.ShieldHexScale, 0.05, 16.0)
+	k.ShieldPulseSpeed = clampF32(k.ShieldPulseSpeed, 0.0, 10.0)
+	if k.ShieldFresnelPower <= 0 {
+		k.ShieldFresnelPower = 2.4
+	}
+	k.ShieldFresnelPower = clampF32(k.ShieldFresnelPower, 0.25, 8.0)
+
+	if k.TrailWidthScale <= 0 {
+		k.TrailWidthScale = 1.0
+	}
+	k.TrailWidthScale = clampF32(k.TrailWidthScale, 0.05, 4.0)
+	if k.TrailLengthScale <= 0 {
+		k.TrailLengthScale = 1.0
+	}
+	k.TrailLengthScale = clampF32(k.TrailLengthScale, 0.05, 4.0)
+	k.TrailStyle = clampI16(k.TrailStyle, 0, 3)
+
+	switch strings.TrimSpace(strings.ToLower(k.CardBgPreset)) {
+	case "nebula", "starfield", "hex_grid", "sunburst", "vortex", "alloy":
+		k.CardBgPreset = strings.TrimSpace(strings.ToLower(k.CardBgPreset))
+	default:
+		k.CardBgPreset = "nebula"
+	}
+	switch strings.TrimSpace(strings.ToLower(k.CardOverlayPreset)) {
+	case "none", "holo_foil", "scanlines", "embers", "crackle", "scratched_glass":
+		k.CardOverlayPreset = strings.TrimSpace(strings.ToLower(k.CardOverlayPreset))
+	default:
+		k.CardOverlayPreset = "none"
+	}
+	switch strings.TrimSpace(strings.ToLower(k.CardFramePreset)) {
+	case "standard", "rare_anodized", "epic_gilded", "legendary_animated":
+		k.CardFramePreset = strings.TrimSpace(strings.ToLower(k.CardFramePreset))
+	default:
+		k.CardFramePreset = "standard"
+	}
+	k.CardFoilIntensity = clampF32(k.CardFoilIntensity, 0.0, 1.0)
+	return k
 }

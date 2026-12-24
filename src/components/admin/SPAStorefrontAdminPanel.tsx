@@ -817,6 +817,7 @@ export const SPAStorefrontAdminPanel: React.FC = () => {
                 compact
                 value={draft.imageUrl}
                 tags={['storefront', draft.itemType]}
+                alphaCutout={{ defaultMode: 'ai', defaultAspect: 'portrait_3_4', maxDim: 1024 }}
                 onChange={(nextPath) => setDraft({ ...draft, imageUrl: nextPath })}
                 onError={(msg) => setNotice({ kind: 'err', text: msg })}
               />

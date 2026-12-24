@@ -481,12 +481,21 @@ func (c *Codec) encodeDeltaState(snap ServerStateSnapshot) []byte {
 
 			typeIdx := snap.UnitTypeIndex[u.UnitType]
 			var cos models.SPACosmeticLoadout
+			var seatAICmdID int
 			if u.SeatIndex >= 0 && int(u.SeatIndex) < MaxSeats {
 				seat := snap.Seats[u.SeatIndex]
 				if seat.Occupied && seat.PlayerID > 0 {
 					cos = db.ResolvePlayerCosmeticLoadout(seat.PlayerID, u.UnitType)
 				}
+				if seat.Occupied && seat.AICommanderID > 0 {
+					seatAICmdID = seat.AICommanderID
+				}
 			}
+			unitPilotID := u.Brain.PilotID
+			if unitPilotID == 0 {
+				unitPilotID = u.OwnerAdmiralPilotID
+			}
+			kitWireID := db.ResolveUnitCosmeticKitWireID(unitPilotID, seatAICmdID)
 			SpacePiratesArena.CreateSPACompactUnit(
 				b,
 				unitSeqID(u),
@@ -507,6 +516,7 @@ func (c *Codec) encodeDeltaState(snap ServerStateSnapshot) []byte {
 				cos.LiveryWireID,
 				cos.TrailWireID,
 				cos.ShieldWireID,
+				kitWireID,
 			)
 		}
 		compactUnitsVec = b.EndVector(len(c.unitScratch))
@@ -528,7 +538,7 @@ func (c *Codec) encodeDeltaState(snap ServerStateSnapshot) []byte {
 				b,
 				p.SeatIndex,
 				projKindToFB(p.ProjType),
-				0,
+				p.CosmeticKitWireID,
 				float32(p.Pos.X),
 				float32(p.Pos.Y),
 				float32(p.Vel.X),
@@ -769,6 +779,7 @@ func (c *Codec) encodeFullState(snap ServerStateSnapshot) []byte {
 		SpacePiratesArena.SPAUnitAddCargoCapacity(b, u.CargoCapacity)
 		SpacePiratesArena.SPAUnitAddCarryingStolen(b, u.CarryingStolen)
 		SpacePiratesArena.SPAUnitAddVisualPreset(b, visualPresetOff)
+		var fullSeatAICmdID int
 		if u.SeatIndex >= 0 && int(u.SeatIndex) < MaxSeats {
 			seat := snap.Seats[u.SeatIndex]
 			if seat.Occupied && seat.PlayerID > 0 {
@@ -786,6 +797,16 @@ func (c *Codec) encodeFullState(snap ServerStateSnapshot) []byte {
 					SpacePiratesArena.SPAUnitAddCosmeticShieldId(b, cos.ShieldWireID)
 				}
 			}
+			if seat.Occupied && seat.AICommanderID > 0 {
+				fullSeatAICmdID = seat.AICommanderID
+			}
+		}
+		fullUnitPilotID := u.Brain.PilotID
+		if fullUnitPilotID == 0 {
+			fullUnitPilotID = u.OwnerAdmiralPilotID
+		}
+		if kitWireID := db.ResolveUnitCosmeticKitWireID(fullUnitPilotID, fullSeatAICmdID); kitWireID != 0 {
+			SpacePiratesArena.SPAUnitAddCosmeticKitId(b, kitWireID)
 		}
 		c.unitOffsets = append(c.unitOffsets, SpacePiratesArena.SPAUnitEnd(b))
 	}
@@ -813,6 +834,9 @@ func (c *Codec) encodeFullState(snap ServerStateSnapshot) []byte {
 		SpacePiratesArena.SPAProjectileAddProjType(b, projTypeOff)
 		SpacePiratesArena.SPAProjectileAddPos(b, SpacePiratesArena.CreateVec2(b, float32(p.Pos.X), float32(p.Pos.Y)))
 		SpacePiratesArena.SPAProjectileAddVel(b, SpacePiratesArena.CreateVec2(b, float32(p.Vel.X), float32(p.Vel.Y)))
+		if p.CosmeticKitWireID != 0 {
+			SpacePiratesArena.SPAProjectileAddCosmeticKitId(b, p.CosmeticKitWireID)
+		}
 		c.projOffsets = append(c.projOffsets, SpacePiratesArena.SPAProjectileEnd(b))
 	}
 
@@ -907,6 +931,11 @@ func (c *Codec) encodeFullState(snap ServerStateSnapshot) []byte {
 			}
 			if seatCos.ShieldWireID != 0 {
 				SpacePiratesArena.SPASeatStateAddCosmeticShieldId(b, seatCos.ShieldWireID)
+			}
+		}
+		if s.Occupied && s.AICommanderID > 0 {
+			if seatKitWireID := db.ResolveUnitCosmeticKitWireID(0, s.AICommanderID); seatKitWireID != 0 {
+				SpacePiratesArena.SPASeatStateAddCosmeticKitId(b, seatKitWireID)
 			}
 		}
 		c.seatOffsets[i] = SpacePiratesArena.SPASeatStateEnd(b)

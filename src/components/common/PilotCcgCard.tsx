@@ -27,6 +27,17 @@ import {
   mergeSpriteFraming,
 } from '../campaign/factionStyles';
 import { RankSymbolIcon } from './RankSymbolIcon';
+import {
+  CollectorCardBackdropLayer,
+  CollectorCardFrameAccents,
+  CollectorCardOverlayLayer,
+  resolveCollectorCardStyle,
+} from '../barracks/PilotCollectorCard';
+import {
+  type SPACosmeticKit,
+  resolveCosmeticKit,
+  subscribeCosmeticKits,
+} from '../../renderer/webgl2/cosmeticKitLut';
 
 export interface PilotRankVisualTheme {
   primary: string;
@@ -319,6 +330,8 @@ export interface PilotCcgCardProps {
   slottedLabel?: string | null;
   preferredMatch?: boolean;
   compact?: boolean;
+  /** Optional unsaved draft cosmetic kit override (Pilot Kit Creator live preview). */
+  cosmeticKit?: Partial<SPACosmeticKit> | null;
   onClick?: () => void;
   footerAction?: React.ReactNode;
   className?: string;
@@ -340,6 +353,7 @@ export const PilotCcgCard: React.FC<PilotCcgCardProps> = ({
   slottedLabel,
   preferredMatch = false,
   compact = false,
+  cosmeticKit,
   onClick,
   footerAction,
   className,
@@ -347,6 +361,18 @@ export const PilotCcgCard: React.FC<PilotCcgCardProps> = ({
   const [portraitBroken, setPortraitBroken] = useState(false);
   const [bgBroken, setBgBroken] = useState(false);
   const [factionIconBroken, setFactionIconBroken] = useState(false);
+  const [kitCatalogVer, setKitCatalogVer] = useState(0);
+  const [hoverPos, setHoverPos] = useState<{ x: number; y: number }>({ x: 0.5, y: 0.35 });
+
+  useEffect(() => subscribeCosmeticKits((v) => setKitCatalogVer(v)), []);
+
+  const activeKit = useMemo(() => {
+    if (cosmeticKit) return cosmeticKit;
+    if (pilot.cosmeticKitWireId && pilot.cosmeticKitWireId > 0) {
+      return resolveCosmeticKit(pilot.cosmeticKitWireId)?.kit ?? null;
+    }
+    return null;
+  }, [cosmeticKit, pilot.cosmeticKitWireId, kitCatalogVer]);
 
   const portraitUrl = resolveNarrativeMediaUrl(pilot.portraitAssetKey);
   const portraitFraming = useMemo(
@@ -377,6 +403,11 @@ export const PilotCcgCard: React.FC<PilotCcgCardProps> = ({
     (faction?.accentColor || '').trim() ||
     FACTION_FALLBACK_PALETTE[pilot.factionSlug] ||
     '#94a3b8';
+
+  const collectorStyle = useMemo(
+    () => (activeKit ? resolveCollectorCardStyle(activeKit, framePrimary, frameSecondary) : null),
+    [activeKit, framePrimary, frameSecondary]
+  );
 
   const resolvedFactionName = faction?.name || factionLabel || pilot.factionSlug || 'Independent';
   const factionInitials = resolvedFactionName
@@ -447,6 +478,19 @@ export const PilotCcgCard: React.FC<PilotCcgCardProps> = ({
       role={onClick && !disabled ? 'button' : undefined}
       tabIndex={onClick && !disabled ? 0 : undefined}
       onClick={!disabled ? onClick : undefined}
+      onPointerMove={
+        collectorStyle && collectorStyle.overlayPreset === 'holo_foil'
+          ? (e) => {
+              const rect = e.currentTarget.getBoundingClientRect();
+              if (rect.width > 0 && rect.height > 0) {
+                setHoverPos({
+                  x: Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)),
+                  y: Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height)),
+                });
+              }
+            }
+          : undefined
+      }
       onKeyDown={(e) => {
         if (!disabled && onClick && (e.key === 'Enter' || e.key === ' ')) {
           e.preventDefault();
@@ -458,6 +502,8 @@ export const PilotCcgCard: React.FC<PilotCcgCardProps> = ({
           ? `0 0 0 2px #fbbf24, 0 0 22px ${hexToRgba(framePrimary, 0.45)}`
           : preferredMatch
           ? `0 0 0 1.5px #34d399, 0 0 18px rgba(16, 185, 129, 0.25)`
+          : collectorStyle
+          ? collectorStyle.frameGlow
           : hasRankGlow
           ? `0 0 18px ${hexToRgba(framePrimary, 0.26)}`
           : '0 6px 18px rgba(0, 0, 0, 0.55)',
@@ -474,7 +520,9 @@ export const PilotCcgCard: React.FC<PilotCcgCardProps> = ({
         className="absolute inset-0 p-[3px]"
         style={{
           clipPath: cardClip,
-          background: `linear-gradient(155deg, ${framePrimary} 0%, ${frameSecondary} 52%, ${framePrimary} 100%)`,
+          background: collectorStyle
+            ? collectorStyle.frameGradient
+            : `linear-gradient(155deg, ${framePrimary} 0%, ${frameSecondary} 52%, ${framePrimary} 100%)`,
         }}
       >
         {/* Inner Recessed Card Body */}
@@ -484,7 +532,7 @@ export const PilotCcgCard: React.FC<PilotCcgCardProps> = ({
         >
           {/* ZONE C — Full-Bleed Background & Portrait Stage */}
           <div className="absolute inset-0 overflow-hidden">
-            {/* Layer 1: Uploaded MinIO Card Backdrop or Deep-Space Bridge Gradient */}
+            {/* Layer 1: Uploaded MinIO Card Backdrop, Cosmetic Kit Procedural Backdrop, or Deep-Space Bridge Gradient */}
             {backgroundUrl && !bgBroken ? (
               <img
                 src={backgroundUrl}
@@ -493,6 +541,12 @@ export const PilotCcgCard: React.FC<PilotCcgCardProps> = ({
                 onError={() => setBgBroken(true)}
                 className="absolute inset-0 w-full h-full object-cover object-center"
                 draggable={false}
+              />
+            ) : collectorStyle ? (
+              <CollectorCardBackdropLayer
+                preset={collectorStyle.bgPreset}
+                hex1={collectorStyle.bgHex1}
+                hex2={collectorStyle.bgHex2}
               />
             ) : (
               <div
@@ -515,13 +569,20 @@ export const PilotCcgCard: React.FC<PilotCcgCardProps> = ({
               }}
             />
 
-            {/* Layer 2: Full-Bleed Pilot Sprite (unobstructed down lower-left quadrant) */}
+            {/* Layer 2: Full-Bleed Pilot Sprite (with optional cosmetic kit emissive rim) */}
             {portraitUrl && !portraitBroken ? (
               <img
                 src={portraitUrl}
                 alt={pilot.name}
                 onError={() => setPortraitBroken(true)}
-                style={buildSpriteTransformStyle(portraitFraming)}
+                style={{
+                  ...buildSpriteTransformStyle(portraitFraming),
+                  ...(collectorStyle
+                    ? {
+                        filter: `drop-shadow(0 0 10px ${collectorStyle.emissiveHex}) drop-shadow(0 6px 14px rgba(0,0,0,0.82))`,
+                      }
+                    : {}),
+                }}
                 className="absolute inset-x-0 bottom-0 top-[11%] w-full h-[89%] object-contain object-bottom drop-shadow-[0_6px_16px_rgba(0,0,0,0.82)] pointer-events-none"
                 draggable={false}
               />
@@ -542,7 +603,25 @@ export const PilotCcgCard: React.FC<PilotCcgCardProps> = ({
                 </div>
               </div>
             )}
+
+            {/* Layer 3: Foreground FX Overlay (holo_foil, scanlines, embers, crackle, scratched_glass) */}
+            {collectorStyle && (
+              <CollectorCardOverlayLayer
+                preset={collectorStyle.overlayPreset}
+                intensity={collectorStyle.foilIntensity}
+                accentHex={collectorStyle.emissiveHex}
+                hoverPos={hoverPos}
+              />
+            )}
           </div>
+
+          {/* Layer 4: Collector Frame Corner Geometry */}
+          {collectorStyle && (
+            <CollectorCardFrameAccents
+              preset={collectorStyle.framePreset}
+              cornerColor={collectorStyle.cornerColor}
+            />
+          )}
 
           {/* ZONE A (Dual-Channel) — Left & Right Side Rail Faction Energy Conduits */}
           <div

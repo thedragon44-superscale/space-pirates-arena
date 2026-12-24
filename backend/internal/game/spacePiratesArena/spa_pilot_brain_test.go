@@ -443,7 +443,6 @@ func TestComposableUnitStatModifiersPerksAndSkills(t *testing.T) {
 			{VarKey: "ext.shieldPenetrationFactor", Op: models.ModOpFlat, Value: 0.30},
 			{VarKey: "ext.decloakOnActionFlag", Op: models.ModOpBool, BoolValue: false},
 			{VarKey: "projType", Op: models.ModOpEnum, StringValue: "cryo"},
-			{VarKey: "ext.weaponPayloadType", Op: models.ModOpEnum, StringValue: "cryo_flak_shell"},
 		},
 	}
 
@@ -554,8 +553,8 @@ func TestComposableUnitStatModifiersPerksAndSkills(t *testing.T) {
 	if ens.ExtendedStats.DecloakOnActionFlag {
 		t.Fatalf("expected active buff DecloakOnActionFlag=false")
 	}
-	if ens.ProjType != "cryo" || ens.ExtendedStats.WeaponPayloadType != "cryo_flak_shell" {
-		t.Fatalf("expected active buff ProjType=cryo & WeaponPayloadType=cryo_flak_shell, got %q / %q", ens.ProjType, ens.ExtendedStats.WeaponPayloadType)
+	if ens.ProjType != "cryo" {
+		t.Fatalf("expected active buff ProjType=cryo, got %q", ens.ProjType)
 	}
 	if math.Abs(enemy.Speed-3.0) > 0.01 {
 		t.Fatalf("expected debuffed enemy Speed=3.0 (-40%% of 5.0), got %.2f", enemy.Speed)
@@ -581,8 +580,8 @@ func TestComposableUnitStatModifiersPerksAndSkills(t *testing.T) {
 	if !ens.ExtendedStats.DecloakOnActionFlag {
 		t.Fatalf("expected expired buff DecloakOnActionFlag reverted to true")
 	}
-	if ens.ProjType != "laser" || ens.ExtendedStats.WeaponPayloadType != "kinetic_laser" {
-		t.Fatalf("expected expired buff ProjType/WeaponPayloadType reverted to laser/kinetic_laser, got %q / %q", ens.ProjType, ens.ExtendedStats.WeaponPayloadType)
+	if ens.ProjType != "laser" {
+		t.Fatalf("expected expired buff ProjType reverted to laser, got %q", ens.ProjType)
 	}
 	if math.Abs(enemy.Speed-5.0) > 0.01 {
 		t.Fatalf("expected expired enemy debuff Speed reverted to 5.0, got %.2f", enemy.Speed)
@@ -1134,5 +1133,280 @@ func TestOfficerDoctrineExpansion60HzBehaviors(t *testing.T) {
 	}
 	if skirmEnsign.Vel.Y <= 0 {
 		t.Fatalf("expected ensign_skirmisher_loop (flank_right 30deg) to deflect +Y, got vel=(%.2f,%.2f)", skirmEnsign.Vel.X, skirmEnsign.Vel.Y)
+	}
+}
+
+func TestUnifiedPilotBrainCombatHardening(t *testing.T) {
+	cat := buildTestPilotCatalog()
+
+	// Seed doctrines for screen_intercept, map_control, and high-cohesion vs low-cohesion
+	cat.DoctrinesByID[401] = models.CatalogDoctrine{
+		DoctrineID: 401, Slug: "capt_screen_test", BrainLayer: "tactical", MinRankOrder: 4,
+		Aggression: 0.60, Caution: 0.50, CohesionWeight: 0.95, DisengageHPPct: 0.25, EngagementRangeMult: 1.0,
+		TacticalManeuver: "screen_intercept", IsEnabled: true,
+	}
+	cat.DoctrinesByID[402] = models.CatalogDoctrine{
+		DoctrineID: 402, Slug: "gadm_map_control_test", BrainLayer: "macro", MinRankOrder: 6,
+		Aggression: 0.70, Caution: 0.45, CohesionWeight: 0.85,
+		MacroObjective: "map_control", IsEnabled: true,
+	}
+	cat.PilotsByID[401] = models.PilotProfile{PilotID: 401, Slug: "p_capt_screen", RankSlug: "captain", DoctrineIDs: []int{401}, IsEnabled: true}
+	cat.PilotsByID[402] = models.PilotProfile{PilotID: 402, Slug: "p_gadm_map", RankSlug: "grand_admiral", DoctrineIDs: []int{402}, IsEnabled: true}
+
+	world := NewWorldState(2400, 2400, 0, nil)
+	tuning := models.DefaultSPATuningConfig()
+	var seats [MaxSeats]Seat
+
+	// 1. TargetPriority="harvesters" targets enemy harvesters over closer escorts AND triggers INTERDICT
+	raider := makeTestShip(1, "viper_interceptor", false, 103) // Cdr. Kael -> cdr_target_harvesters
+	raider.CanFire = true
+	raider.Pos = Vec2{X: 700, Y: 700}
+	raider.OptimalRange = 220
+	CaptureChassisBase(raider)
+	HydrateSquadBrain([]*Unit{raider}, &cat)
+	if raider.Doctrine != "harvester_hunter" {
+		t.Fatalf("expected TargetPriority='harvesters' to project to 'harvester_hunter', got %q", raider.Doctrine)
+	}
+
+	myBase := makeTestShip(2, "corner_base", false, 0)
+	myBase.IsBase = true
+	myBase.Pos = Vec2{X: 250, Y: 250}
+	enemyBase := makeTestShip(3, "corner_base", false, 0)
+	enemyBase.SeatIndex = 1
+	enemyBase.IsBase = true
+	enemyBase.Pos = Vec2{X: 2100, Y: 2100}
+	enemyEscort := makeTestShip(4, "ion_interceptor", false, 0)
+	enemyEscort.SeatIndex = 1
+	enemyEscort.CanFire = true
+	enemyEscort.Pos = Vec2{X: 820, Y: 700} // closer (120px)
+	enemyHarv := makeTestShip(5, "mining_barge", false, 0)
+	enemyHarv.SeatIndex = 1
+	enemyHarv.IsHarvester = true
+	enemyHarv.Pos = Vec2{X: 980, Y: 700} // farther (280px)
+
+	var bases [MaxSeats]*Unit
+	bases[0] = myBase
+	bases[1] = enemyBase
+	var unitsBySeat [MaxSeats][]*Unit
+	unitsBySeat[0] = []*Unit{myBase, raider}
+	unitsBySeat[1] = []*Unit{enemyBase, enemyEscort, enemyHarv}
+	allUnits := map[string]*Unit{myBase.ID: myBase, raider.ID: raider, enemyBase.ID: enemyBase, enemyEscort.ID: enemyEscort, enemyHarv.ID: enemyHarv}
+
+	stepCombatUnitAIWithSquad(raider, nil, nil, 0, nil, bases, myBase.Pos, allUnits, &unitsBySeat, &seats, world, tuning, 10, nil)
+	if raider.CachedTargetID != enemyHarv.ID || raider.AIState != "INTERDICT" {
+		t.Fatalf("expected cdr_target_harvesters to target %q and INTERDICT, got target=%q state=%q", enemyHarv.ID, raider.CachedTargetID, raider.AIState)
+	}
+
+	// 2. ForceBaseDefense overrides hydrated offensive brain to defend own stationary base
+	raider.ForceBaseDefense = true
+	raider.CachedTargetID = ""
+	raider.NextTargetEvalTick = 0
+	enemyEscort.Pos = Vec2{X: 400, Y: 320} // threatening own base
+	stepCombatUnitAIWithSquad(raider, nil, nil, 0, nil, bases, myBase.Pos, allUnits, &unitsBySeat, &seats, world, tuning, 20, nil)
+	if raider.CachedTargetID != enemyEscort.ID {
+		t.Fatalf("expected ForceBaseDefense hydrated unit to switch to base attacker %q, got %q", enemyEscort.ID, raider.CachedTargetID)
+	}
+
+	// 3. TacticalManeuver="screen_intercept" positions between anchor and hostile threat (AIState=SCREEN)
+	screener := makeTestShip(6, "command_escort", false, 401)
+	screener.CanFire = true
+	screener.Pos = Vec2{X: 300, Y: 250}
+	screener.SquadID = 15
+	CaptureChassisBase(screener)
+	HydrateSquadBrain([]*Unit{screener}, &cat)
+	unitsBySeat[0] = []*Unit{myBase, screener}
+	unitsBySeat[1] = []*Unit{enemyBase, enemyEscort}
+	enemyEscort.Pos = Vec2{X: 700, Y: 250}
+	allUnits[screener.ID] = screener
+
+	stepCombatUnitAIWithSquad(screener, nil, nil, 0, nil, bases, myBase.Pos, allUnits, &unitsBySeat, &seats, world, tuning, 30, nil)
+	if screener.AIState != "SCREEN" || screener.Vel.X <= 0 {
+		t.Fatalf("expected screen_intercept unit to move onto intercept picket (+X) in SCREEN state, got state=%q vel=(%.2f,%.2f)",
+			screener.AIState, screener.Vel.X, screener.Vel.Y)
+	}
+
+	// 4. Quadrant-aware disengage_hp_pct: single front quadrant <= 25% triggers RETREAT hysteresis
+	//    even while average hull across 4 quadrants is still > 80%
+	screener.Pos = Vec2{X: 900, Y: 900}
+	screener.Shields = NewUniformVitals(screener.ShieldBase * 0.20)
+	screener.Hull = NewUniformVitals(screener.HullBase)
+	screener.Hull.Front = screener.HullBase * 0.20 // minHull=0.20 <= 0.25, avgHull=0.80
+	stepCombatUnitAIWithSquad(screener, nil, nil, 0, nil, bases, myBase.Pos, allUnits, &unitsBySeat, &seats, world, tuning, 40, nil)
+	if !screener.Retreating || screener.AIState != "RETREAT" {
+		t.Fatalf("expected single-quadrant front hull 20%% to trigger RETREAT hysteresis, got Retreating=%v state=%q", screener.Retreating, screener.AIState)
+	}
+	// Inside anchor zone (dist < 175) with shields still low: stays in RETREAT (no 160px jitter)
+	screener.Pos = Vec2{X: 310, Y: 260}
+	stepCombatUnitAIWithSquad(screener, nil, nil, 0, nil, bases, myBase.Pos, allUnits, &unitsBySeat, &seats, world, tuning, 45, nil)
+	if !screener.Retreating || screener.AIState != "RETREAT" {
+		t.Fatalf("expected retreating ship near anchor with low shields to stay in RETREAT, got Retreating=%v state=%q", screener.Retreating, screener.AIState)
+	}
+	// Once shields recover >= 75% at anchor: clears Retreating cleanly
+	screener.Shields = NewUniformVitals(screener.ShieldBase * 0.85)
+	stepCombatUnitAIWithSquad(screener, nil, nil, 0, nil, bases, myBase.Pos, allUnits, &unitsBySeat, &seats, world, tuning, 50, nil)
+	if screener.Retreating {
+		t.Fatalf("expected Retreating to clear once shields reached 85%% near anchor")
+	}
+
+	// 5. Equal-rank leader tiebreak prefers combat ship over harvester
+	ensHarv := makeTestShip(10, "mining_barge", false, 101)
+	ensHarv.IsHarvester = true
+	ensHarv.SlotOffset = 0
+	ensCombat := makeTestShip(11, "assault_gunship", false, 101)
+	ensCombat.SlotOffset = 1
+	HydrateSquadBrain([]*Unit{ensHarv, ensCombat}, &cat)
+	if !ensCombat.IsSquadLeader || ensHarv.IsSquadLeader {
+		t.Fatalf("expected equal-rank tiebreak to promote combat ship over harvester")
+	}
+}
+
+func TestPilotSkillsTriggersDurationBattalionAndCombatRegen(t *testing.T) {
+	cat := buildTestPilotCatalog()
+
+	// 1. on_kill speed burst (2 ticks duration, 1 tick cooldown)
+	cat.SkillsByID[501] = models.CatalogSkill{
+		SkillID: 501, Slug: "sk_on_kill", MinRankOrder: 1, TriggerType: "on_kill", ScopeType: "self",
+		EffectType: "unit_modifiers", DurationSec: 2.0 / float64(TickRateHz), CooldownSec: 1.0 / float64(TickRateHz),
+		Modifiers: []models.UnitStatModifier{{VarKey: "speed", Op: models.ModOpPercent, Value: 0.50}}, IsEnabled: true,
+	}
+	// 2. on_spawn one-shot instant shield burst (cooldown 2 ticks)
+	cat.SkillsByID[502] = models.CatalogSkill{
+		SkillID: 502, Slug: "sk_on_spawn", MinRankOrder: 1, TriggerType: "on_spawn", ScopeType: "self",
+		EffectType: "unit_modifiers", DurationSec: 0, CooldownSec: 2.0 / float64(TickRateHz),
+		Modifiers: []models.UnitStatModifier{{VarKey: "special.shieldBurstPct", Op: models.ModOpFlat, Value: 0.25}}, IsEnabled: true,
+	}
+	// 3. Exact DurationTicks hullRepairPct (3 ticks -> exact +30% hull = +60 HP on 200 HullBase)
+	cat.SkillsByID[503] = models.CatalogSkill{
+		SkillID: 503, Slug: "sk_exact_hot", MinRankOrder: 1, TriggerType: "on_cooldown", ScopeType: "self",
+		EffectType: "unit_modifiers", DurationSec: 3.0 / float64(TickRateHz), CooldownSec: 20.0 / float64(TickRateHz),
+		Modifiers: []models.UnitStatModifier{
+			{VarKey: "special.hullRepairPct", Op: models.ModOpFlat, Value: 0.30},
+			{VarKey: "maxAmmo", Op: models.ModOpFlat, Value: 5},
+		}, IsEnabled: true,
+	}
+	// 4. Battalion-scoped combat shield regen aura (bypasses ShieldRegenDelaySec)
+	cat.SkillsByID[504] = models.CatalogSkill{
+		SkillID: 504, Slug: "sk_batt_regen", MinRankOrder: 5, TriggerType: "on_cooldown", ScopeType: "battalion",
+		EffectType: "unit_modifiers", Radius: 800, DurationSec: 2.0 / float64(TickRateHz), CooldownSec: 20.0 / float64(TickRateHz),
+		Modifiers: []models.UnitStatModifier{{VarKey: "shieldRegenRate", Op: models.ModOpFlat, Value: 60.0}}, IsEnabled: true,
+	}
+
+	pKill := cat.PilotsByID[101]
+	pKill.PerkIDs = nil
+	pKill.SkillIDs = []int{501, 502}
+	cat.PilotsByID[101] = pKill
+
+	pHot := cat.PilotsByID[102]
+	pHot.PerkIDs = nil
+	pHot.SkillIDs = []int{503}
+	cat.PilotsByID[102] = pHot
+
+	pBatt := cat.PilotsByID[105]
+	pBatt.PerkIDs = nil
+	pBatt.SkillIDs = []int{504}
+	cat.PilotsByID[105] = pBatt
+
+	cfg := models.SPAConfigSnapshot{
+		Ruleset:      models.SPARuleset{ArenaWidth: 2000, ArenaHeight: 1400, Tuning: models.DefaultSPATuningConfig()},
+		Units:        map[string]models.SPAUnitConfig{},
+		Resources:    map[string]models.SPAResource{},
+		GameModes:    models.DefaultSPAGameModes(),
+		PilotCatalog: cat,
+	}
+	room := NewArenaRoom("skills-audit-test", "skirmish", cfg)
+	room.mu.Lock()
+	defer room.mu.Unlock()
+
+	killer := makeTestShip(1, "assault_gunship", false, 101)
+	killer.Pos = Vec2{X: 500, Y: 500}
+	killer.Shields = NewUniformVitals(100) // 50%
+	CaptureChassisBase(killer)
+	HydrateSquadBrain([]*Unit{killer}, &cat)
+	killer.Shields = NewUniformVitals(100) // set after initial spawn fill
+
+	hotShip := makeTestShip(2, "viper_interceptor", false, 102)
+	hotShip.SquadID = 8
+	hotShip.Pos = Vec2{X: 520, Y: 500}
+	hotShip.AmmoRemaining = 10
+	CaptureChassisBase(hotShip)
+	HydrateSquadBrain([]*Unit{hotShip}, &cat)
+	hotShip.Hull = NewUniformVitals(100) // 50% of 200
+
+	admB1 := makeTestShip(3, "battalion_command_ship", true, 105)
+	admB1.SquadID = 9
+	admB1.BattalionID = 1
+	admB1.Pos = Vec2{X: 600, Y: 500}
+	CaptureChassisBase(admB1)
+	HydrateSquadBrain([]*Unit{admB1}, &cat)
+
+	allyB1 := makeTestShip(4, "ion_interceptor", false, 0)
+	allyB1.SquadID = 10
+	allyB1.BattalionID = 1
+	allyB1.Pos = Vec2{X: 640, Y: 500}
+	allyB1.ShieldRegenDelaySec = 5.0
+	allyB1.LastDamagedTick = 100
+	CaptureChassisBase(allyB1)
+	HydrateSquadBrain([]*Unit{allyB1}, &cat)
+	allyB1.Shields = NewUniformVitals(100)
+
+	allyB2 := makeTestShip(5, "ion_interceptor", false, 0)
+	allyB2.SquadID = 11
+	allyB2.BattalionID = 2
+	allyB2.Pos = Vec2{X: 640, Y: 510}
+	allyB2.ShieldRegenDelaySec = 5.0
+	allyB2.LastDamagedTick = 100
+	CaptureChassisBase(allyB2)
+	HydrateSquadBrain([]*Unit{allyB2}, &cat)
+	allyB2.Shields = NewUniformVitals(100)
+
+	room.units[killer.ID] = killer
+	room.units[hotShip.ID] = hotShip
+	room.units[admB1.ID] = admB1
+	room.units[allyB1.ID] = allyB1
+	room.units[allyB2.ID] = allyB2
+
+	// Tick 100: on_spawn fires once (+50 shield -> 150), on_kill does NOT fire yet;
+	// Battalion 1 ally gets BypassShieldRegenDelay + 60 regen, Battalion 2 ally does NOT.
+	room.tick = 100
+	room.StepPilotSkills()
+	if math.Abs(killer.Shields.Front-150.0) > 0.01 {
+		t.Fatalf("expected on_spawn to grant +50 shield (->150), got %.2f", killer.Shields.Front)
+	}
+	if math.Abs(killer.Speed-2.0) > 0.01 {
+		t.Fatalf("expected on_kill NOT to fire before a kill, got speed=%.2f", killer.Speed)
+	}
+	if !allyB1.Brain.BypassShieldRegenDelay || allyB1.ShieldRegenRate < 59.0 {
+		t.Fatalf("expected Battalion 1 ally to receive combat shield regen aura, got bypass=%v rate=%.1f", allyB1.Brain.BypassShieldRegenDelay, allyB1.ShieldRegenRate)
+	}
+	if allyB2.Brain.BypassShieldRegenDelay || allyB2.ShieldRegenRate > 0.1 {
+		t.Fatalf("expected Battalion 2 ally NOT to receive Battalion 1 aura, got bypass=%v rate=%.1f", allyB2.Brain.BypassShieldRegenDelay, allyB2.ShieldRegenRate)
+	}
+	// Verify combat shield regen bypasses ShieldRegenDelaySec on the very tick LastDamagedTick == 100
+	stepUnitShieldRegen(allyB1, 100)
+	if allyB1.Shields.Front <= 100.0 {
+		t.Fatalf("expected combat shield regen aura to heal shields during active fire, got %.2f", allyB1.Shields.Front)
+	}
+
+	// Advance 4 ticks -> verify on_spawn does NOT re-trigger after 2-tick cooldown AND hotShip healed exact +60 HP (100 -> 160) with no ammo stacking
+	for step := 0; step < 4; step++ {
+		room.tick++
+		room.StepPilotSkills()
+	}
+	if math.Abs(killer.Shields.Front-150.0) > 0.01 {
+		t.Fatalf("expected on_spawn NOT to re-trigger after cooldown, got shield=%.2f", killer.Shields.Front)
+	}
+	if math.Abs(hotShip.Hull.Front-160.0) > 0.05 {
+		t.Fatalf("expected exact 3-tick HoT (+30%% = 160.0), got %.2f", hotShip.Hull.Front)
+	}
+	if hotShip.AmmoRemaining != 10 {
+		t.Fatalf("expected duration skill NOT to stack maxAmmo per tick, got AmmoRemaining=%d", hotShip.AmmoRemaining)
+	}
+
+	// Score a kill -> on_kill triggers speed boost (+50% -> 3.0)
+	room.tick++
+	killer.LastKillTick = room.tick
+	room.StepPilotSkills()
+	if math.Abs(killer.Speed-3.0) > 0.01 {
+		t.Fatalf("expected on_kill skill to trigger +50%% speed (->3.0), got %.2f", killer.Speed)
 	}
 }

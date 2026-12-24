@@ -5,7 +5,7 @@
 // and database-driven livery/trail/shield switching with strict context disposal on unmount.
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Eye, Pause, Play, RotateCcw, Shield, Sparkles } from 'lucide-react';
+import { Crosshair, Eye, Pause, Play, RotateCcw, Shield, Sparkles, Zap } from 'lucide-react';
 import {
   SPRITE_MANIFEST,
   UNIT_ASSET_FILENAMES,
@@ -33,6 +33,15 @@ import {
   parseGlb,
   uploadGlbToGpu,
 } from '../renderer/webgl2/gltfLoader';
+import {
+  COSMETIC_KIT_LIVERY_GLSL,
+  type SPACosmeticKit,
+  createCosmeticKitLutGlState,
+  destroyCosmeticKitLutGlState,
+  getCosmeticKitLutRow,
+  resolveCosmeticKit,
+  syncCosmeticKitLutTexture,
+} from '../renderer/webgl2/cosmeticKitLut';
 
 export interface CosmeticInspectOption {
   wireId: number;
@@ -59,6 +68,16 @@ export interface UnitWebGLInspectProps {
   emissiveHex?: string;
   trailHex?: string;
   shieldHex?: string;
+  /** Optional saved cosmetic kit wireId (from SPACache catalog). */
+  cosmeticKitWireId?: number;
+  /** Optional unsaved draft cosmetic kit (Pilot Kit Creator live studio preview). */
+  cosmeticKit?: Partial<SPACosmeticKit> | null;
+  /** Optional faction color for IFF silhouette rim & faction-locked shield preview. */
+  factionHex?: string;
+  /** Optional incrementable counter to trigger a live shield impact ripple flash. */
+  shieldImpactTrigger?: number;
+  /** Optional toggle to show looping projectile + tracer test fire in Hangar/Studio. */
+  defaultShowProjectileTest?: boolean;
   /** Optional binary .glb URL from PostgreSQL cosmetic catalog. */
   glbAssetUrl?: string;
   /** Optional DB-backed cosmetic lists to expose live Hangar switchers. */
@@ -161,6 +180,8 @@ out vec4 outColor;
 uniform sampler2D u_diffuse;
 uniform sampler2D u_normal;
 uniform sampler2D u_orm;
+uniform sampler2D u_cosmeticLut;
+uniform int u_kitLutRow;
 
 uniform float u_yaw;
 uniform float u_pitch;
@@ -169,6 +190,8 @@ uniform vec3 u_liveryRgb;
 uniform vec3 u_emissiveRgb;
 uniform float u_hasEmissiveOverride;
 uniform float u_time;
+
+${COSMETIC_KIT_LIVERY_GLSL}
 
 const float PI = 3.14159265359;
 
@@ -220,9 +243,8 @@ void main() {
   float emissiveMask = orm.b;
   float teamPaintMask = orm.a;
 
-  vec3 albedo = pow(max(diff.rgb, vec3(0.0)), vec3(2.2));
+  vec3 baseAlbedo = pow(max(diff.rgb, vec3(0.0)), vec3(2.2));
   vec3 liveryLin = pow(max(u_liveryRgb, vec3(0.0)), vec3(2.2));
-  albedo = mix(albedo, mix(albedo * liveryLin * 1.65, liveryLin, 0.35), clamp(teamPaintMask * 0.92, 0.0, 0.92));
 
   vec3 localN = texture(u_normal, v_uv).rgb * 2.0 - 1.0;
   float c = cos(u_yaw);
@@ -233,6 +255,27 @@ void main() {
     max(0.18, localN.z)
   ));
   vec3 V = normalize(vec3(0.0, sin(u_pitch) * 0.45, max(0.55, cos(u_pitch))));
+
+  float baseLuma = dot(baseAlbedo, vec3(0.2126, 0.7152, 0.0722));
+  CosmeticKitEval kitEval = evalCosmeticKitHull(
+    u_cosmeticLut,
+    u_kitLutRow,
+    v_uv,
+    baseAlbedo,
+    baseLuma,
+    liveryLin,
+    teamPaintMask,
+    roughness,
+    metallic,
+    N,
+    V,
+    u_time
+  );
+  vec3 albedo = u_kitLutRow > 0
+    ? kitEval.albedo
+    : mix(baseAlbedo, mix(baseAlbedo * liveryLin * 1.65, liveryLin, 0.35), clamp(teamPaintMask * 0.82, 0.0, 0.88));
+  roughness = kitEval.roughness;
+  metallic = kitEval.metallic;
 
   vec3 F0 = mix(vec3(0.04), albedo, metallic);
   vec3 sunL = normalize(u_sunDir);
@@ -248,10 +291,16 @@ void main() {
 
   // Live pulsing HDR emissives (conduits / engines / cockpit)
   float pulse = 0.88 + 0.12 * sin(u_time * 3.2);
-  vec3 emColor = u_hasEmissiveOverride > 0.5
+  vec3 legacyEm = u_hasEmissiveOverride > 0.5
     ? pow(max(u_emissiveRgb, vec3(0.0)), vec3(2.2))
     : max(albedo, liveryLin * 0.8);
-  vec3 emissive = emColor * (emissiveMask * 2.35 * pulse);
+  vec3 emColor = kitEval.hasKit > 0.5
+    ? mix(baseAlbedo, kitEval.emissiveColor, max(kitEval.hasEmissiveColor, 0.65))
+    : legacyEm;
+  float emStrength = kitEval.hasKit > 0.5
+    ? (emissiveMask * 2.35 * kitEval.emissiveGain + kitEval.patternEmissiveAdd * 1.8 * max(teamPaintMask, 0.35))
+    : (emissiveMask * 2.35 * pulse);
+  vec3 emissive = emColor * emStrength;
 
   // Subtle Fresnel rim
   float rim = pow(clamp(1.0 - max(dot(N, V), 0.0), 0.0, 1.0), 3.0);
@@ -271,8 +320,12 @@ in vec2 v_uv;
 in vec2 v_local;
 out vec4 outColor;
 
-uniform int u_mode; // 0 = thruster trail plume, 1 = hex-Fresnel shield shell
+uniform int u_mode; // 0 = thruster trail plume, 1 = shield shell, 2 = projectile/tracer/muzzle test
 uniform vec3 u_color;
+uniform vec3 u_color2;
+uniform vec3 u_color3;
+uniform vec4 u_fxParams; // mode0: widthScale, lenScale, style, 0 | mode1: pattern, hexScale, pulseSpeed, fresnelPow | mode2: impactProg, 0, 0, 0
+uniform float u_impactProg;
 uniform float u_time;
 
 float hexEdgeDist(vec2 uv) {
@@ -285,36 +338,125 @@ float hexEdgeDist(vec2 uv) {
   return 0.5 - max(ag.x, dot(ag, vec2(0.5, 0.8660254)));
 }
 
+vec2 voronoiHash(vec2 p) {
+  p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)));
+  return fract(sin(p) * 43758.5453);
+}
+
+float voronoiEdgeDist(vec2 uv) {
+  vec2 n = floor(uv);
+  vec2 f = fract(uv);
+  float md1 = 8.0;
+  float md2 = 8.0;
+  for (int j = -1; j <= 1; j++) {
+    for (int i = -1; i <= 1; i++) {
+      vec2 g = vec2(float(i), float(j));
+      vec2 o = voronoiHash(n + g);
+      vec2 r = g + o - f;
+      float d = dot(r, r);
+      if (d < md1) { md2 = md1; md1 = d; }
+      else if (d < md2) { md2 = d; }
+    }
+  }
+  return sqrt(md2) - sqrt(md1);
+}
+
 void main() {
   if (u_mode == 0) {
-    // Animated aft engine ribbon plume extending along -X (behind ship nose +X) within [-0.5, -0.12]
-    float along = clamp((-v_local.x - 0.12) / 0.38, 0.0, 1.0);
-    if (along <= 0.0) discard;
+    // Animated aft engine ribbon plume extending along -X (behind ship nose +X)
+    float wScale = max(0.25, u_fxParams.x);
+    float lScale = max(0.25, u_fxParams.y);
+    int style = int(floor(u_fxParams.z + 0.5));
+    float maxLen = clamp(0.36 * lScale, 0.14, 0.44);
+    float along = clamp((-v_local.x - 0.10) / maxLen, 0.0, 1.0);
+    if (along <= 0.0 || v_local.x > -0.10) discard;
     float wave = sin(along * 16.0 - u_time * 14.0) * 0.02 * along;
-    float across = abs(v_local.y + wave) / max(0.04, 0.14 * (1.0 - along * 0.65));
+    float across = abs(v_local.y + wave) / max(0.03, 0.13 * wScale * (1.0 - along * 0.62));
     float core = exp(-across * across * 3.5);
     float halo = exp(-across * 1.9);
+    if (style == 1) {
+      float packets = 0.72 + 0.36 * sin(along * 22.0 - u_time * 18.0);
+      core *= packets;
+    } else if (style == 2) {
+      float turb = sin(along * 28.0 - u_time * 24.0 + v_local.y * 18.0) * 0.25;
+      halo = exp(-max(0.0, across + turb * along) * 1.6);
+    } else if (style == 3) {
+      halo = exp(-abs(across - 0.55) * 3.8) * (0.7 + 0.3 * sin(along * 16.0 - u_time * 10.0));
+      core *= 0.38;
+    }
     float fade = pow(1.0 - along, 1.35) * smoothstep(0.0, 0.12, along);
-    vec3 col = mix(u_color, vec3(1.0), core * 0.65);
+    vec3 col = mix(u_color, u_color2, clamp(core * 0.85, 0.0, 1.0));
     float alpha = clamp((halo * 0.65 + core * 0.85) * fade, 0.0, 0.95);
     if (alpha < 0.006) discard;
     outColor = vec4(col, alpha);
     return;
   }
 
-  // Hexagonal Fresnel shield shell
+  if (u_mode == 2) {
+    // Projectile + Tracer + Muzzle Flash test preview along +X (in front of ship nose)
+    if (v_local.x < 0.08) discard;
+    float cycle = fract(u_time * 1.45);
+    float boltX = 0.16 + cycle * 0.34;
+    // Muzzle flash near nose
+    float muzzlePulse = exp(-cycle * 8.5);
+    float dMuzzle = length(v_local - vec2(0.15, 0.0));
+    float muzzleGlow = exp(-dMuzzle * 18.0) * muzzlePulse;
+    // Tracer streak behind bolt
+    float tracerX = clamp((boltX - v_local.x) / 0.22, 0.0, 1.0);
+    float inTracer = step(0.14, v_local.x) * step(v_local.x, boltX);
+    float tracerMask = inTracer * (1.0 - tracerX) * exp(-abs(v_local.y) * 44.0);
+    // Projectile bolt core + glow
+    vec2 db = vec2((v_local.x - boltX) * 14.0, v_local.y * 34.0);
+    float boltDist = length(db);
+    float boltGlow = exp(-boltDist * 1.8);
+    float boltCore = exp(-boltDist * 4.5);
+
+    vec3 col = u_color3 * (muzzleGlow * 1.3)
+             + u_color2 * (tracerMask * 0.95 + boltGlow * 1.1)
+             + mix(u_color, vec3(1.0), 0.35) * (boltCore * 1.4);
+    float alpha = clamp(muzzleGlow * 0.9 + tracerMask * 0.75 + boltGlow * 0.85 + boltCore, 0.0, 0.96);
+    if (alpha < 0.008) discard;
+    outColor = vec4(col, alpha);
+    return;
+  }
+
+  // Faction-locked shield shell with kit pattern & impact ripple tint
   vec2 p = v_local * 2.0;
   float r = length(p);
   if (r > 1.0) discard;
-  float rim = pow(smoothstep(0.42, 0.98, r), 1.85);
+  int patternMode = int(floor(u_fxParams.x + 0.5));
+  float hexScale = max(0.25, u_fxParams.y);
+  float pulseSpd = max(0.0, u_fxParams.z);
+  float fresnelPow = clamp(u_fxParams.w, 0.4, 8.0);
+
+  float rim = pow(smoothstep(0.38, 0.98, r), clamp(fresnelPow * 0.78, 0.5, 4.5));
   float edge = smoothstep(1.0, 0.93, r);
-  float hex = hexEdgeDist(p * 6.5 + vec2(0.0, -u_time * 0.35));
-  float grid = smoothstep(0.075, 0.012, hex);
-  float shimmer = 0.85 + 0.15 * sin(u_time * 3.0 + r * 8.0);
-  float alpha = (rim * 0.58 + grid * (0.14 + rim * 0.42)) * edge * shimmer;
+  float grid = 0.0;
+  if (patternMode == 0) {
+    float hex = hexEdgeDist(p * (6.5 * hexScale) + vec2(0.0, -u_time * 0.35 * max(pulseSpd, 0.15)));
+    grid = smoothstep(0.075, 0.012, hex);
+  } else if (patternMode == 1) {
+    grid = (0.5 + 0.5 * sin(r * 14.0 * hexScale - u_time * 3.0 * pulseSpd)) * 0.45;
+  } else if (patternMode == 2) {
+    float vEdge = voronoiEdgeDist(p * (4.2 * hexScale) + vec2(0.0, -u_time * 0.25 * max(pulseSpd, 0.15)));
+    grid = 1.0 - smoothstep(0.03, 0.14, vEdge);
+  } else {
+    float rings = 1.0 - smoothstep(0.06, 0.16, abs(fract(r * 5.0 * hexScale - u_time * 0.35 * pulseSpd) - 0.5));
+    grid = rings;
+  }
+  float shimmer = 0.85 + 0.15 * sin(u_time * 3.0 * pulseSpd + r * 8.0);
+  float impactRipple = 0.0;
+  if (u_impactProg > 0.001 && u_impactProg < 0.999) {
+    float dHit = length(p - vec2(0.84, 0.0));
+    float wave = exp(-abs(dHit - u_impactProg * 1.45) * 14.0) * (1.0 - u_impactProg);
+    float flash = exp(-dHit * 4.5) * (1.0 - u_impactProg);
+    impactRipple = (wave * 1.1 + flash * 1.25) * edge;
+  }
+  float alpha = (rim * 0.58 + grid * (0.14 + rim * 0.42) + impactRipple * 0.85) * edge * shimmer;
   if (alpha < 0.008) discard;
-  vec3 col = mix(u_color, vec3(1.0), rim * 0.35 + grid * 0.2);
-  outColor = vec4(col, clamp(alpha, 0.0, 0.88));
+  vec3 baseCol = mix(u_color, vec3(1.0), rim * 0.35 + grid * 0.2);
+  vec3 col = baseCol + mix(u_color2, vec3(1.0), 0.25) * impactRipple * 1.4;
+  outColor = vec4(col, clamp(alpha, 0.0, 0.92));
 }
 `;
 
@@ -450,6 +592,11 @@ export const UnitWebGLInspect: React.FC<UnitWebGLInspectProps> = ({
   emissiveHex,
   trailHex,
   shieldHex,
+  cosmeticKitWireId,
+  cosmeticKit,
+  factionHex,
+  shieldImpactTrigger,
+  defaultShowProjectileTest = false,
   glbAssetUrl,
   liveryOptions,
   trailOptions,
@@ -469,6 +616,7 @@ export const UnitWebGLInspect: React.FC<UnitWebGLInspectProps> = ({
   const [autoSpin, setAutoSpin] = useState(true);
   const [showShield, setShowShield] = useState(false);
   const [showTrail, setShowTrail] = useState(true);
+  const [showProjTest, setShowProjTest] = useState(defaultShowProjectileTest);
   const [localLiveryId, setLocalLiveryId] = useState<number>(selectedLiveryWireId ?? 0);
   const [localTrailId, setLocalTrailId] = useState<number>(selectedTrailWireId ?? 0);
   const [localShieldId, setLocalShieldId] = useState<number>(selectedShieldWireId ?? 0);
@@ -490,11 +638,22 @@ export const UnitWebGLInspect: React.FC<UnitWebGLInspectProps> = ({
     [shieldOptions, activeShieldId]
   );
 
-  const effectiveLiveryHex = activeLiveryOpt?.primaryHex || liveryHex || '#22d3ee';
-  const effectiveEmissiveHex = activeLiveryOpt?.emissiveHex || emissiveHex || '';
-  const effectiveTrailHex = activeTrailOpt?.trailHex || trailHex || effectiveLiveryHex;
-  const effectiveShieldHex = activeShieldOpt?.shieldHex || shieldHex || '#38bdf8';
-  const effectiveGlbUrl = activeLiveryOpt?.glbAssetUrl || glbAssetUrl || '';
+  const resolvedCatalogKit = useMemo(
+    () => (cosmeticKitWireId ? resolveCosmeticKit(cosmeticKitWireId)?.kit ?? null : null),
+    [cosmeticKitWireId]
+  );
+  const activeKit = cosmeticKit ?? resolvedCatalogKit;
+
+  const effectiveLiveryHex =
+    factionHex || activeKit?.primaryHex || activeLiveryOpt?.primaryHex || liveryHex || '#22d3ee';
+  const effectiveEmissiveHex =
+    activeKit?.emissiveHex || activeLiveryOpt?.emissiveHex || emissiveHex || '';
+  const effectiveTrailHex =
+    activeKit?.trailCoreHex || activeTrailOpt?.trailHex || trailHex || effectiveLiveryHex;
+  const effectiveShieldHex =
+    factionHex || activeShieldOpt?.shieldHex || shieldHex || '#38bdf8';
+  const effectiveGlbUrl =
+    activeKit?.glbAssetUrl || activeLiveryOpt?.glbAssetUrl || glbAssetUrl || '';
 
   // Mutable render state ref so pointer/props update live at 60Hz with zero React re-init
   const stateRef = useRef({
@@ -505,21 +664,38 @@ export const UnitWebGLInspect: React.FC<UnitWebGLInspectProps> = ({
     autoSpin: true,
     showShield: false,
     showTrail: true,
+    showProjTest: defaultShowProjectileTest,
+    impactTimer: 0,
     liveryRgb: parseHexRGB(effectiveLiveryHex, [0.13, 0.83, 0.93]),
     emissiveRgb: [0, 0, 0] as [number, number, number],
     hasEmissiveOverride: false,
     trailRgb: parseHexRGB(effectiveTrailHex, [0.13, 0.83, 0.93]),
+    trailOuterRgb: parseHexRGB(effectiveTrailHex, [0.13, 0.83, 0.93]),
     shieldRgb: parseHexRGB(effectiveShieldHex, [0.22, 0.74, 0.97]),
+    shieldImpactRgb: [1, 1, 1] as [number, number, number],
+    projCoreRgb: [1, 1, 1] as [number, number, number],
+    projGlowRgb: parseHexRGB(effectiveLiveryHex, [0.13, 0.83, 0.93]),
+    muzzleRgb: [1, 0.85, 0.45] as [number, number, number],
+    cosmeticKitWireId: cosmeticKitWireId ?? 0,
+    draftKit: cosmeticKit ?? null,
     dragging: false,
     lastX: 0,
     lastY: 0,
   });
 
   useEffect(() => {
+    if (shieldImpactTrigger && shieldImpactTrigger > 0) {
+      setShowShield(true);
+      stateRef.current.impactTimer = 0.55;
+    }
+  }, [shieldImpactTrigger]);
+
+  useEffect(() => {
     const st = stateRef.current;
     st.autoSpin = autoSpin;
     st.showShield = showShield;
     st.showTrail = showTrail;
+    st.showProjTest = showProjTest;
     st.liveryRgb = parseHexRGB(effectiveLiveryHex, [0.13, 0.83, 0.93]);
     if (effectiveEmissiveHex.trim().length >= 6) {
       st.emissiveRgb = parseHexRGB(effectiveEmissiveHex, st.liveryRgb);
@@ -528,15 +704,26 @@ export const UnitWebGLInspect: React.FC<UnitWebGLInspectProps> = ({
       st.hasEmissiveOverride = false;
     }
     st.trailRgb = parseHexRGB(effectiveTrailHex, st.liveryRgb);
+    st.trailOuterRgb = parseHexRGB(activeKit?.trailOuterHex || effectiveTrailHex, st.trailRgb);
     st.shieldRgb = parseHexRGB(effectiveShieldHex, [0.22, 0.74, 0.97]);
+    st.shieldImpactRgb = parseHexRGB(activeKit?.shieldImpactHex || '', [1, 1, 1]);
+    st.projCoreRgb = parseHexRGB(activeKit?.projCoreHex || '', [1, 1, 1]);
+    st.projGlowRgb = parseHexRGB(activeKit?.projGlowHex || activeKit?.tracerHex || effectiveLiveryHex, st.liveryRgb);
+    st.muzzleRgb = parseHexRGB(activeKit?.muzzleHex || activeKit?.projCoreHex || '', [1, 0.82, 0.4]);
+    st.cosmeticKitWireId = cosmeticKitWireId ?? 0;
+    st.draftKit = cosmeticKit ?? null;
   }, [
     autoSpin,
     showShield,
     showTrail,
+    showProjTest,
     effectiveLiveryHex,
     effectiveEmissiveHex,
     effectiveTrailHex,
     effectiveShieldHex,
+    cosmeticKitWireId,
+    cosmeticKit,
+    activeKit,
   ]);
 
   const glSessionRef = useRef<{
@@ -599,6 +786,7 @@ export const UnitWebGLInspect: React.FC<UnitWebGLInspectProps> = ({
     const fallbackDiff = createSolidGlTex(gl, [180, 210, 230, 255]);
     const fallbackNorm = createSolidGlTex(gl, [128, 128, 255, 255]);
     const fallbackOrm = createSolidGlTex(gl, [140, 128, 0, 0]);
+    const lutState = createCosmeticKitLutGlState();
 
     const session = {
       gl,
@@ -631,6 +819,8 @@ export const UnitWebGLInspect: React.FC<UnitWebGLInspectProps> = ({
           diffuse: gl.getUniformLocation(shipProg, 'u_diffuse'),
           normal: gl.getUniformLocation(shipProg, 'u_normal'),
           orm: gl.getUniformLocation(shipProg, 'u_orm'),
+          cosmeticLut: gl.getUniformLocation(shipProg, 'u_cosmeticLut'),
+          kitLutRow: gl.getUniformLocation(shipProg, 'u_kitLutRow'),
           sunDir: gl.getUniformLocation(shipProg, 'u_sunDir'),
           liveryRgb: gl.getUniformLocation(shipProg, 'u_liveryRgb'),
           emissiveRgb: gl.getUniformLocation(shipProg, 'u_emissiveRgb'),
@@ -647,6 +837,10 @@ export const UnitWebGLInspect: React.FC<UnitWebGLInspectProps> = ({
           pitch: gl.getUniformLocation(fxProg, 'u_pitch'),
           mode: gl.getUniformLocation(fxProg, 'u_mode'),
           color: gl.getUniformLocation(fxProg, 'u_color'),
+          color2: gl.getUniformLocation(fxProg, 'u_color2'),
+          color3: gl.getUniformLocation(fxProg, 'u_color3'),
+          fxParams: gl.getUniformLocation(fxProg, 'u_fxParams'),
+          impactProg: gl.getUniformLocation(fxProg, 'u_impactProg'),
           time: gl.getUniformLocation(fxProg, 'u_time'),
         }
       : null;
@@ -698,6 +892,9 @@ export const UnitWebGLInspect: React.FC<UnitWebGLInspectProps> = ({
         st.yaw += dt * 0.42;
         st.sunAzimuth += dt * 0.25;
       }
+      if (st.impactTimer > 0) {
+        st.impactTimer = Math.max(0, st.impactTimer - dt);
+      }
 
       const tSec = now * 0.001;
       const sunX = Math.cos(st.sunAzimuth) * 0.72;
@@ -733,7 +930,17 @@ export const UnitWebGLInspect: React.FC<UnitWebGLInspectProps> = ({
         gl.uniform1f(fxLoc.yaw, st.yaw);
         gl.uniform1f(fxLoc.pitch, st.pitch);
         gl.uniform1i(fxLoc.mode, 0);
-        gl.uniform3f(fxLoc.color, st.trailRgb[0], st.trailRgb[1], st.trailRgb[2]);
+        gl.uniform3f(fxLoc.color, st.trailOuterRgb[0], st.trailOuterRgb[1], st.trailOuterRgb[2]);
+        gl.uniform3f(fxLoc.color2, st.trailRgb[0], st.trailRgb[1], st.trailRgb[2]);
+        gl.uniform3f(fxLoc.color3, 1, 1, 1);
+        gl.uniform4f(
+          fxLoc.fxParams,
+          st.draftKit?.trailWidthScale ?? 1.0,
+          st.draftKit?.trailLengthScale ?? 1.0,
+          st.draftKit?.trailStyle ?? 0,
+          0
+        );
+        gl.uniform1f(fxLoc.impactProg, 0);
         gl.uniform1f(fxLoc.time, tSec);
         gl.drawArrays(gl.TRIANGLES, 0, 6);
       }
@@ -829,10 +1036,23 @@ export const UnitWebGLInspect: React.FC<UnitWebGLInspectProps> = ({
         gl.bindTexture(gl.TEXTURE_2D, session.ormTex ?? fallbackOrm);
         gl.uniform1i(shipLoc.orm, 2);
 
+        const lutTex = syncCosmeticKitLutTexture(gl, lutState, st.draftKit);
+        const lutRow = st.draftKit
+          ? lutState.draftRow
+          : getCosmeticKitLutRow(st.cosmeticKitWireId);
+        if (lutTex && shipLoc.cosmeticLut !== null) {
+          gl.activeTexture(gl.TEXTURE3);
+          gl.bindTexture(gl.TEXTURE_2D, lutTex);
+          gl.uniform1i(shipLoc.cosmeticLut, 3);
+        }
+        if (shipLoc.kitLutRow !== null) {
+          gl.uniform1i(shipLoc.kitLutRow, lutRow);
+        }
+
         gl.drawArrays(gl.TRIANGLES, 0, 6);
       }
 
-      // 4. Optional hex-Fresnel shield preview shell
+      // 4. Optional faction-locked shield preview shell (with kit pattern + impact ripple flash)
       if (st.showShield && fxProg && fxLoc) {
         gl.enable(gl.BLEND);
         gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
@@ -844,6 +1064,37 @@ export const UnitWebGLInspect: React.FC<UnitWebGLInspectProps> = ({
         gl.uniform1f(fxLoc.pitch, st.pitch * 0.45);
         gl.uniform1i(fxLoc.mode, 1);
         gl.uniform3f(fxLoc.color, st.shieldRgb[0], st.shieldRgb[1], st.shieldRgb[2]);
+        gl.uniform3f(fxLoc.color2, st.shieldImpactRgb[0], st.shieldImpactRgb[1], st.shieldImpactRgb[2]);
+        gl.uniform3f(fxLoc.color3, 1, 1, 1);
+        gl.uniform4f(
+          fxLoc.fxParams,
+          st.draftKit?.shieldPattern ?? 0,
+          st.draftKit?.shieldHexScale ?? 1.0,
+          st.draftKit?.shieldPulseSpeed ?? 1.0,
+          st.draftKit?.shieldFresnelPower ?? 2.4
+        );
+        const impProg = st.impactTimer > 0 ? 1.0 - st.impactTimer / 0.55 : 0.0;
+        gl.uniform1f(fxLoc.impactProg, impProg);
+        gl.uniform1f(fxLoc.time, tSec);
+        gl.drawArrays(gl.TRIANGLES, 0, 6);
+      }
+
+      // 5. Optional looping projectile + tracer + muzzle flash test fire
+      if (st.showProjTest && fxProg && fxLoc && !loadedGlb) {
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+        gl.bindVertexArray(quadVao);
+        gl.useProgram(fxProg);
+        gl.uniform2f(fxLoc.res, pxW, pxH);
+        gl.uniform1f(fxLoc.scale, 1.55 * st.zoom);
+        gl.uniform1f(fxLoc.yaw, st.yaw);
+        gl.uniform1f(fxLoc.pitch, st.pitch);
+        gl.uniform1i(fxLoc.mode, 2);
+        gl.uniform3f(fxLoc.color, st.projCoreRgb[0], st.projCoreRgb[1], st.projCoreRgb[2]);
+        gl.uniform3f(fxLoc.color2, st.projGlowRgb[0], st.projGlowRgb[1], st.projGlowRgb[2]);
+        gl.uniform3f(fxLoc.color3, st.muzzleRgb[0], st.muzzleRgb[1], st.muzzleRgb[2]);
+        gl.uniform4f(fxLoc.fxParams, 0, 0, 0, 0);
+        gl.uniform1f(fxLoc.impactProg, 0);
         gl.uniform1f(fxLoc.time, tSec);
         gl.drawArrays(gl.TRIANGLES, 0, 6);
       }
@@ -871,6 +1122,7 @@ export const UnitWebGLInspect: React.FC<UnitWebGLInspectProps> = ({
         if (fallbackDiff) gl.deleteTexture(fallbackDiff);
         if (fallbackNorm) gl.deleteTexture(fallbackNorm);
         if (fallbackOrm) gl.deleteTexture(fallbackOrm);
+        destroyCosmeticKitLutGlState(gl, lutState);
         if (quadVbo) gl.deleteBuffer(quadVbo);
         if (quadVao) gl.deleteVertexArray(quadVao);
         if (glbVao) gl.deleteVertexArray(glbVao);
@@ -1082,7 +1334,7 @@ export const UnitWebGLInspect: React.FC<UnitWebGLInspectProps> = ({
             <button
               type="button"
               onClick={() => setShowShield((v) => !v)}
-              title="Toggle Hex Shield Preview"
+              title="Toggle Shield Shell Preview"
               className={`flex size-7 items-center justify-center rounded border bg-slate-950/80 cursor-pointer ${
                 showShield
                   ? 'border-cyan-400/70 text-cyan-300'
@@ -1090,6 +1342,29 @@ export const UnitWebGLInspect: React.FC<UnitWebGLInspectProps> = ({
               }`}
             >
               <Shield className="size-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShowShield(true);
+                stateRef.current.impactTimer = 0.55;
+              }}
+              title="Trigger Shield Impact Ripple"
+              className="flex size-7 items-center justify-center rounded border border-slate-700/80 bg-slate-950/80 text-slate-300 hover:border-sky-400/70 hover:text-sky-300 cursor-pointer"
+            >
+              <Zap className="size-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowProjTest((v) => !v)}
+              title="Toggle Projectile & Tracer Test Fire"
+              className={`flex size-7 items-center justify-center rounded border bg-slate-950/80 cursor-pointer ${
+                showProjTest
+                  ? 'border-rose-400/70 text-rose-300'
+                  : 'border-slate-700/80 text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <Crosshair className="size-3.5" />
             </button>
             <button
               type="button"

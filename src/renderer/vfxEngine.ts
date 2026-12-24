@@ -67,6 +67,7 @@ interface TrackedUnit {
   size: number;
   faction: 'player' | 'enemy' | 'neutral';
   shieldRatio: number;
+  cosmeticKitId: number;
   lastMuzzleMs: number;
   lastRcsMs: number;
   lastBreachMs: number;
@@ -114,6 +115,7 @@ export class VfxEngine {
   private pDrag = new Float32Array(MAX_PARTICLES);
   private pColor = new Uint8Array(MAX_PARTICLES);
   private pKind = new Uint8Array(MAX_PARTICLES); // 0 = glow spark, 1 = streak ember
+  private pKitId = new Uint16Array(MAX_PARTICLES);
   private pCursor = 0;
   private activeParticleLimit = MAX_PARTICLES;
 
@@ -128,6 +130,7 @@ export class VfxEngine {
   private rMaxLife = new Float32Array(MAX_RINGS);
   private rWidth = new Float32Array(MAX_RINGS);
   private rColor = new Uint8Array(MAX_RINGS);
+  private rKitId = new Uint16Array(MAX_RINGS);
   private rCursor = 0;
 
   // Flat typed-array directional shield impact arc pool
@@ -197,7 +200,8 @@ export class VfxEngine {
     size: number,
     drag: number,
     color: GlowColor,
-    kind: 0 | 1 = 0
+    kind: 0 | 1 = 0,
+    kitId = 0
   ): void {
     const limit = this.activeParticleLimit;
     const idx = this.pCursor % limit;
@@ -214,6 +218,7 @@ export class VfxEngine {
     this.pDrag[idx] = drag;
     this.pColor[idx] = COLOR_INDEX[color];
     this.pKind[idx] = kind;
+    this.pKitId[idx] = kitId;
   }
 
   private spawnRing(
@@ -223,7 +228,8 @@ export class VfxEngine {
     maxRadius: number,
     life: number,
     lineWidth: number,
-    color: GlowColor
+    color: GlowColor,
+    kitId = 0
   ): void {
     const idx = this.rCursor;
     this.rCursor = (idx + 1) % MAX_RINGS;
@@ -238,6 +244,7 @@ export class VfxEngine {
     this.rMaxLife[idx] = life;
     this.rWidth[idx] = lineWidth;
     this.rColor[idx] = COLOR_INDEX[color];
+    this.rKitId[idx] = kitId;
   }
 
   private spawnBreachSpark(u: RenderUnit, hpRatio: number): void {
@@ -380,12 +387,13 @@ export class VfxEngine {
     }
 
     // Expanding outer shockwave + hot white inner flash ring
-    this.spawnRing(unit.x, unit.y, unit.size * 0.2, unit.size * 2.1, 0.52, 3.2 * scale, primaryColor);
-    this.spawnRing(unit.x, unit.y, unit.size * 0.1, unit.size * 1.25, 0.28, 4.5 * scale, 'white');
+    const kitId = unit.cosmeticKitId || 0;
+    this.spawnRing(unit.x, unit.y, unit.size * 0.2, unit.size * 2.1, 0.52, 3.2 * scale, primaryColor, kitId);
+    this.spawnRing(unit.x, unit.y, unit.size * 0.1, unit.size * 1.25, 0.28, 4.5 * scale, 'white', 0);
 
     // Central incandescent flash bloom
-    this.spawnParticle(unit.x, unit.y, unit.vx * 12, unit.vy * 12, 0.24, unit.size * 1.6, 0.9, 'white', 0);
-    this.spawnParticle(unit.x, unit.y, unit.vx * 8, unit.vy * 8, 0.48, unit.size * 2.1, 0.92, primaryColor, 0);
+    this.spawnParticle(unit.x, unit.y, unit.vx * 12, unit.vy * 12, 0.24, unit.size * 1.6, 0.9, 'white', 0, 0);
+    this.spawnParticle(unit.x, unit.y, unit.vx * 8, unit.vy * 8, 0.48, unit.size * 2.1, 0.92, primaryColor, 0, kitId);
 
     // Radial fiery sparks & hull embers
     const sparkCount = Math.max(8, Math.min(44, Math.round(22 * scale * density)));
@@ -403,7 +411,8 @@ export class VfxEngine {
         (isHot ? 9 : 13) * scale,
         0.93,
         isHot ? 'white' : i % 2 === 0 ? primaryColor : accentColor,
-        1
+        1,
+        isHot ? 0 : kitId
       );
     }
 
@@ -680,6 +689,7 @@ export class VfxEngine {
         prev.size = u.size;
         prev.faction = faction;
         prev.shieldRatio = shieldRatio;
+        prev.cosmeticKitId = u.cosmeticKitId ?? 0;
         prev.lastSeenFrame = this.frameSeq;
       } else {
         this.trackedUnits.set(u.id, {
@@ -691,6 +701,7 @@ export class VfxEngine {
           size: u.size,
           faction,
           shieldRatio,
+          cosmeticKitId: u.cosmeticKitId ?? 0,
           lastMuzzleMs: 0,
           lastRcsMs: 0,
           lastBreachMs: 0,
@@ -933,7 +944,15 @@ export class VfxEngine {
    */
   public forEachRing(
     bounds: WorldBounds,
-    cb: (x: number, y: number, radius: number, width: number, ratio: number, color: GlowColor) => void
+    cb: (
+      x: number,
+      y: number,
+      radius: number,
+      width: number,
+      ratio: number,
+      color: GlowColor,
+      kitId: number
+    ) => void
   ): void {
     for (let i = 0; i < MAX_RINGS; i++) {
       if (this.rActive[i] === 0) continue;
@@ -944,7 +963,15 @@ export class VfxEngine {
         continue;
       }
       const ratio = this.rLife[i] / this.rMaxLife[i];
-      cb(x, y, Math.max(1, r), Math.max(1, this.rWidth[i] * ratio), ratio, COLOR_LIST[this.rColor[i]]);
+      cb(
+        x,
+        y,
+        Math.max(1, r),
+        Math.max(1, this.rWidth[i] * ratio),
+        ratio,
+        COLOR_LIST[this.rColor[i]],
+        this.rKitId[i]
+      );
     }
   }
 
@@ -958,7 +985,8 @@ export class VfxEngine {
       drawSize: number,
       alpha: number,
       color: GlowColor,
-      isStreak: boolean
+      isStreak: boolean,
+      kitId: number
     ) => void
   ): void {
     for (let i = 0; i < MAX_PARTICLES; i++) {
@@ -985,7 +1013,8 @@ export class VfxEngine {
         drawSize,
         alpha,
         COLOR_LIST[this.pColor[i]],
-        this.pKind[i] === 1
+        this.pKind[i] === 1,
+        this.pKitId[i]
       );
     }
   }

@@ -330,6 +330,8 @@ type SPAAICommander struct {
 	Squads            []SPASquadComp      `json:"squads"`
 	DeployProfile     AIDeployProfile     `json:"deployProfile"`
 	FlagshipNavConfig AIFlagshipNavConfig `json:"flagshipNavConfig"`
+	CosmeticKitID     int                 `json:"cosmeticKitId"`
+	CosmeticKitWireID uint16              `json:"cosmeticKitWireId"`
 	IsEnabled         bool                `json:"isEnabled"`
 	CreatedAt       time.Time       `json:"createdAt"`
 	UpdatedAt       time.Time       `json:"updatedAt"`
