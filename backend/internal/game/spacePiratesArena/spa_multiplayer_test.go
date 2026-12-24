@@ -310,7 +310,27 @@ func TestPvPMultiplayerEndToEndAndHostDisconnectClosesRoom(t *testing.T) {
 		return st.SnapshotKind() == SpacePiratesArena.SnapshotKindFull && st.HostSeatIndex() == 0
 	})
 
-	// 9. Ready up both accounts, start match, and deploy squads from both sides
+	// 9. Unconfigured human seats must be blocked from readying up (no default fleet fallback)
+	_ = hostWS.WriteMessage(websocket.BinaryMessage, encodeTestAction(func(b *flatbuffers.Builder) {
+		SpacePiratesArena.SPAClientActionAddAction(b, SpacePiratesArena.ClientActionTypeSetReady)
+		SpacePiratesArena.SPAClientActionAddReady(b, true)
+	}))
+	time.Sleep(60 * time.Millisecond)
+	room.mu.Lock()
+	if room.seats[0].IsReady {
+		room.mu.Unlock()
+		t.Fatal("human seat without a configured fleet must not be allowed to ready up")
+	}
+	// Assign configured test fleets to both seated humans, then ready up, start match, and deploy squads
+	testFleet := models.SPAPlayerLoadout{
+		SlotIndex: 1,
+		Name:      "PvP Fleet",
+		Squads:    testConfig().AIPresets[0].Squads,
+	}
+	room.applyLoadoutLocked(0, 1, testFleet)
+	room.applyLoadoutLocked(1, 1, testFleet)
+	room.mu.Unlock()
+
 	for _, conn := range []*websocket.Conn{hostWS, guestWS} {
 		_ = conn.WriteMessage(websocket.BinaryMessage, encodeTestAction(func(b *flatbuffers.Builder) {
 			SpacePiratesArena.SPAClientActionAddAction(b, SpacePiratesArena.ClientActionTypeSetReady)
@@ -623,7 +643,12 @@ func TestCampaignRoomAutoStartAndReconnectGrace(t *testing.T) {
 		MissionOrder: 1,
 		Title:        "Test Mission",
 	}
-	room := CreateCampaignRoom(roomID, 701, mission, nil)
+	curated := &models.SPAPlayerLoadout{
+		SlotIndex: 1,
+		Name:      "Campaign Curated Fleet",
+		Squads:    testConfig().AIPresets[0].Squads,
+	}
+	room := CreateCampaignRoom(roomID, 701, mission, curated)
 	t.Cleanup(func() {
 		if r := GetRoom(roomID); r != nil {
 			r.closeRoom("test_cleanup", WSCloseCodeRoomClosed)
@@ -736,7 +761,7 @@ func TestSelectLoadoutDefaultSlotAndAdmiralActiveCountParity(t *testing.T) {
 	r := NewArenaRoom("loadout-admiral-parity", "pve", cfg)
 	client := &arenaClient{authPlayerID: 901, authUsername: "Captain"}
 
-	// Join Seat 0 with a custom loadout, then switch to an unsaved slot (slot 2 -> StarterDefaultLoadout).
+	// Join Seat 0 with a custom loadout, then switch to an unsaved slot (slot 2 -> empty loadout, no starter default).
 	r.mu.Lock()
 	r.clients[client] = true
 	customLoadout := models.SPAPlayerLoadout{
@@ -746,6 +771,7 @@ func TestSelectLoadoutDefaultSlotAndAdmiralActiveCountParity(t *testing.T) {
 	}
 	r.handleJoinSeatLocked(client, 0, 1, customLoadout)
 	r.seats[0].IsReady = true
+	r.configureAISeatWithCharacterLocked(1, "", 0, 0)
 	r.mu.Unlock()
 
 	r.handleAction(client, DecodedClientAction{
@@ -756,12 +782,50 @@ func TestSelectLoadoutDefaultSlotAndAdmiralActiveCountParity(t *testing.T) {
 	r.mu.Lock()
 	if r.seats[0].LoadoutSlot != 2 {
 		r.mu.Unlock()
-		t.Fatalf("expected SelectLoadout to switch to slot 2 (StarterDefault), got slot %d (%q)", r.seats[0].LoadoutSlot, r.seats[0].Loadout.Name)
+		t.Fatalf("expected SelectLoadout to switch to slot 2, got slot %d (%q)", r.seats[0].LoadoutSlot, r.seats[0].Loadout.Name)
+	}
+	if len(r.seats[0].Loadout.Squads) != 0 {
+		r.mu.Unlock()
+		t.Fatalf("expected unsaved slot 2 to have 0 squads (no default fleet), got %d squads", len(r.seats[0].Loadout.Squads))
 	}
 	if r.seats[0].IsReady {
 		r.mu.Unlock()
 		t.Fatal("expected SelectLoadout slot change in Lobby to reset IsReady")
 	}
+	r.mu.Unlock()
+
+	// Unconfigured slot must reject SetReady(true) and StartMatch.
+	r.handleAction(client, DecodedClientAction{
+		Action: SpacePiratesArena.ClientActionTypeSetReady,
+		Ready:  true,
+	})
+	r.handleAction(client, DecodedClientAction{
+		Action: SpacePiratesArena.ClientActionTypeStartMatch,
+	})
+	r.mu.Lock()
+	if r.seats[0].IsReady || r.phase != SpacePiratesArena.MatchPhaseLobby {
+		r.mu.Unlock()
+		t.Fatalf("expected unconfigured slot to block Ready and StartMatch, got ready=%v phase=%v", r.seats[0].IsReady, r.phase)
+	}
+
+	// Verify AI seat with no configured commander or preset also stays empty and blocks match start.
+	noPresetCfg := testConfig()
+	noPresetCfg.AIPresets = nil
+	rNoAI := NewArenaRoom("no-default-ai", "pve", noPresetCfg)
+	rNoAI.mu.Lock()
+	rNoAI.handleJoinSeatLocked(client, 0, 1, customLoadout)
+	rNoAI.seats[0].IsReady = true
+	rNoAI.configureAISeatWithCharacterLocked(1, "", 0, 0)
+	if len(rNoAI.seats[1].Loadout.Squads) != 0 {
+		rNoAI.mu.Unlock()
+		t.Fatalf("expected unconfigured AI seat to have 0 squads, got %d", len(rNoAI.seats[1].Loadout.Squads))
+	}
+	rNoAI.startMatchLocked()
+	if rNoAI.phase != SpacePiratesArena.MatchPhaseLobby {
+		rNoAI.mu.Unlock()
+		t.Fatalf("expected match start to be blocked when AI seat has no configured fleet, got phase=%v", rNoAI.phase)
+	}
+	rNoAI.mu.Unlock()
 
 	// Verify Admiral auxiliary (OwnerAdmiralPilotID > 0) is excluded from both Full and Delta activeUnitCount.
 	r.units["u1"] = &Unit{ID: "u1", SeqID: 1, UnitType: "viper_interceptor", SeatIndex: 0}

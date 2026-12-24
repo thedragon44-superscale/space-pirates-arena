@@ -1441,7 +1441,7 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 			if !fetchFailed || len(r.seats[idx].Loadout.Squads) == 0 {
 				prevSlot := r.seats[idx].LoadoutSlot
 				r.applyLoadoutLocked(idx, act.LoadoutSlot, loadout)
-				if r.phase == SpacePiratesArena.MatchPhaseLobby && prevSlot != act.LoadoutSlot {
+				if r.phase == SpacePiratesArena.MatchPhaseLobby && (prevSlot != act.LoadoutSlot || !r.seatHasConfiguredFleetLocked(idx)) {
 					r.seats[idx].IsReady = false
 				}
 			}
@@ -1552,9 +1552,13 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 		r.mu.Lock()
 		if r.phase == SpacePiratesArena.MatchPhaseLobby {
 			if idx := r.findSeatByClientLocked(client); idx >= 0 && r.seats[idx].Occupied && r.seats[idx].Kind == SpacePiratesArena.SeatKindHuman {
+				if act.Ready && !r.seatHasConfiguredFleetLocked(idx) {
+					r.mu.Unlock()
+					return
+				}
 				if r.seats[idx].IsReady != act.Ready {
 					r.seats[idx].IsReady = act.Ready
-					if r.readyTimerEndTick > 0 && r.allHumansReadyLocked() {
+					if r.readyTimerEndTick > 0 && r.allHumansReadyLocked() && r.allOccupiedSeatsHaveFleetLocked() {
 						r.readyTimerEndTick = 0
 						r.lastReadyCountdownSec = 0
 						r.startMatchLocked()
@@ -1567,7 +1571,7 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 
 	case SpacePiratesArena.ClientActionTypeStartReadyTimer:
 		r.mu.Lock()
-		if r.phase == SpacePiratesArena.MatchPhaseLobby && r.canControlRoomLocked(client) && r.countHumansLocked() >= 2 {
+		if r.phase == SpacePiratesArena.MatchPhaseLobby && r.canControlRoomLocked(client) && r.countHumansLocked() >= 2 && r.allOccupiedSeatsHaveFleetLocked() {
 			if r.allHumansReadyLocked() {
 				r.readyTimerEndTick = 0
 				r.lastReadyCountdownSec = 0
@@ -1587,7 +1591,7 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 
 	case SpacePiratesArena.ClientActionTypeStartMatch:
 		r.mu.Lock()
-		if r.canControlRoomLocked(client) && r.allHumansReadyLocked() {
+		if r.canControlRoomLocked(client) && r.allHumansReadyLocked() && r.allOccupiedSeatsHaveFleetLocked() {
 			r.readyTimerEndTick = 0
 			r.lastReadyCountdownSec = 0
 			r.startMatchLocked()
@@ -1699,11 +1703,13 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 	}
 }
 
-// resolvePlayerLoadoutForConfig loads a saved Arena Garage slot (1..5) or falls back to the DB starter preset,
-// and overlays the player's 40-slot spa_player_fleet_pilots roster (strictly outside the 60Hz tick loop).
+// resolvePlayerLoadoutForConfig loads a saved Arena Garage slot (1..5) and overlays the player's
+// 40-slot spa_player_fleet_pilots roster (strictly outside the 60Hz tick loop).
+// Unsaved slots return an empty loadout (no default fleet fallback).
 // fetchFailed is true only when a PostgreSQL lookup returned an actual error (not when a slot is simply unsaved).
 func (r *ArenaRoom) resolvePlayerLoadoutForConfig(playerID int, slot uint8, cfg models.SPAConfigSnapshot) (models.SPAPlayerLoadout, bool, bool) {
-	var loadout models.SPAPlayerLoadout
+	_ = cfg
+	loadout := models.SPAPlayerLoadout{SlotIndex: int(slot)}
 	hasSaved := false
 	fetchFailed := false
 	if slot >= 1 && slot <= 5 {
@@ -1715,11 +1721,8 @@ func (r *ArenaRoom) resolvePlayerLoadoutForConfig(playerID int, slot uint8, cfg 
 			log.Printf("⚠️ Arena[%s] loadout fetch failed for player %d slot %d: %v", r.roomID, playerID, slot, err)
 		}
 	}
-	if !hasSaved {
-		loadout = db.StarterDefaultLoadout(cfg)
-	}
 	// If the chosen Barracks loadout slot already carries per-loadout PilotIDs, respect them directly;
-	// otherwise fall back to the player's legacy spa_player_fleet_pilots table (outside 60Hz tick).
+	// otherwise fall back to the player's legacy spa_player_fleet_pilots table (only for a saved slot, outside 60Hz tick).
 	hasEmbeddedPilots := false
 	for _, sq := range loadout.Squads {
 		for _, pid := range sq.PilotIDs {
@@ -1732,16 +1735,15 @@ func (r *ArenaRoom) resolvePlayerLoadoutForConfig(playerID int, slot uint8, cfg 
 			break
 		}
 	}
-	if !hasEmbeddedPilots && playerID > 0 && db.Conn != nil {
+	if hasSaved && !hasEmbeddedPilots && playerID > 0 && db.Conn != nil {
 		if fleetSlots, err := db.GetPlayerFleetPilots(playerID); err == nil && len(fleetSlots) > 0 {
 			overlayPlayerFleetPilots(&loadout, fleetSlots)
-			hasSaved = true
 		}
 	}
 	return loadout, hasSaved, fetchFailed
 }
 
-// resolvePlayerLoadoutWithSaved loads a saved Arena Garage slot (1..5) or falls back to the DB starter preset.
+// resolvePlayerLoadoutWithSaved loads a saved Arena Garage slot (1..5) without any default fleet fallback.
 func (r *ArenaRoom) resolvePlayerLoadoutWithSaved(playerID int, slot uint8) (models.SPAPlayerLoadout, bool) {
 	loadout, hasSaved, _ := r.resolvePlayerLoadoutForConfig(playerID, slot, r.config)
 	return loadout, hasSaved
@@ -1809,10 +1811,36 @@ func overlayPlayerFleetPilots(loadout *models.SPAPlayerLoadout, slots []models.P
 	}
 }
 
-// resolvePlayerLoadout loads a saved Arena Garage slot (1..5) or falls back to the DB starter preset.
+// resolvePlayerLoadout loads a saved Arena Garage slot (1..5) without any default fleet fallback.
 func (r *ArenaRoom) resolvePlayerLoadout(playerID int, slot uint8) models.SPAPlayerLoadout {
 	l, _ := r.resolvePlayerLoadoutWithSaved(playerID, slot)
 	return l
+}
+
+func loadoutHasConfiguredFleet(l models.SPAPlayerLoadout) bool {
+	for _, sq := range l.Squads {
+		if len(sq.Units) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func (r *ArenaRoom) seatHasConfiguredFleetLocked(seatIdx int8) bool {
+	if seatIdx < 0 || seatIdx >= MaxSeats {
+		return false
+	}
+	return loadoutHasConfiguredFleet(r.seats[seatIdx].Loadout)
+}
+
+func (r *ArenaRoom) allOccupiedSeatsHaveFleetLocked() bool {
+	seatMask := r.world.AvailableSeatMask()
+	for i := int8(0); i < MaxSeats; i++ {
+		if r.seats[i].Occupied && seatMask[i] && !r.seatHasConfiguredFleetLocked(i) {
+			return false
+		}
+	}
+	return true
 }
 
 func (r *ArenaRoom) resetLobbyReadyLocked() {
@@ -2329,7 +2357,6 @@ func (r *ArenaRoom) configureAISeatWithCharacterLocked(idx int8, presetKey strin
 		loadout = db.PresetToLoadout(*preset)
 		s.Username = fmt.Sprintf("AI · %s", preset.DisplayName)
 	} else {
-		loadout = db.StarterDefaultLoadout(r.config)
 		s.Username = "AI Commander"
 	}
 	r.seats[idx] = s
@@ -2394,7 +2421,7 @@ func (r *ArenaRoom) beginRoundLocked(countdownSec int) bool {
 	rs := r.config.Ruleset
 	tuning := models.NormalizeSPATuningConfig(rs.Tuning)
 	minPlayers := r.effectiveMinPlayersLocked()
-	if active < minPlayers {
+	if active < minPlayers || !r.allOccupiedSeatsHaveFleetLocked() {
 		return false
 	}
 	spawns := r.world.ResolveSeatAnchors(tuning.CornerBaseMargin)
@@ -2653,8 +2680,8 @@ func (r *ArenaRoom) handleRematch(client *arenaClient) {
 	}
 	refreshed := make([]refreshedSeat, 0, len(refreshReqs))
 	for _, req := range refreshReqs {
-		if req.isHuman && req.playerID > 0 {
-			if l, _, fetchFailed := r.resolvePlayerLoadoutForConfig(req.playerID, req.loadoutSlot, nextCfg); !fetchFailed && len(l.Squads) > 0 {
+		if req.isHuman && req.playerID > 0 && req.loadoutSlot >= 1 && req.loadoutSlot <= 5 {
+			if l, _, fetchFailed := r.resolvePlayerLoadoutForConfig(req.playerID, req.loadoutSlot, nextCfg); !fetchFailed {
 				refreshed = append(refreshed, refreshedSeat{idx: req.idx, hasLoadout: true, slot: req.loadoutSlot, loadout: l})
 			}
 		} else if !req.isHuman && req.aiCommanderID > 0 {

@@ -38,7 +38,6 @@ import {
 export interface ArenaDockingCardProps {
   config: SPAConfigSnapshot;
   loadouts: SPAPlayerLoadout[];
-  starterDefault?: SPAPlayerLoadout | null;
   selectedSlot: number;
   onSelectSlot: (slot: number) => void;
   onSaved?: (saved: SPAPlayerLoadout) => void;
@@ -54,7 +53,6 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = React.memo(
   ({
     config,
     loadouts,
-    starterDefault,
     selectedSlot,
     onSelectSlot,
     activeMapManifest,
@@ -85,11 +83,14 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = React.memo(
       return loadouts.find((l) => l.slotIndex === activeSlot) ?? null;
     }, [loadouts, activeSlot]);
 
-    const displayLoadout: SPAPlayerLoadout | null = selectedLoadout ?? starterDefault ?? null;
+    const hasConfiguredFleet = useMemo(
+      () => Boolean(selectedLoadout?.squads?.some((sq) => sq.units && sq.units.length > 0)),
+      [selectedLoadout]
+    );
 
     // Build normalized 8-squad map with pilotIds hydrated (per-loadout embedded first, fallback to spa_player_fleet_pilots)
     const squadsById = useMemo<Record<number, SPASquadComp>>(() => {
-      const map = buildSquadsMap(displayLoadout?.squads);
+      const map = buildSquadsMap(selectedLoadout?.squads);
       let hasEmbedded = false;
       for (const id of ALL_SQUAD_IDS) {
         const sq = map[id];
@@ -108,7 +109,7 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = React.memo(
         }
       }
       return map;
-    }, [displayLoadout, fallbackFleetSlots]);
+    }, [selectedLoadout, fallbackFleetSlots]);
 
     const activePilotSlots = useMemo<PlayerFleetPilotSlot[]>(() => {
       const out: PlayerFleetPilotSlot[] = [];
@@ -157,9 +158,16 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = React.memo(
       return null;
     }, [squadsById, config.units, activeMapManifest]);
 
-    // Report combined chassis + pilot validation state to ArenaLobbyView
+    // Report combined fleet presence + chassis + pilot validation state to ArenaLobbyView
     useEffect(() => {
       if (!onConflictChange) return;
+      if (!hasConfiguredFleet) {
+        onConflictChange({
+          hasConflict: true,
+          reason: `Slot 0${activeSlot} has no configured fleet — configure squads in Barracks before readying up.`,
+        });
+        return;
+      }
       if (chassisConflictReason) {
         onConflictChange({
           hasConflict: true,
@@ -171,7 +179,7 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = React.memo(
         hasConflict: !validation.valid,
         reason: validation.valid ? null : validation.errors[0] ?? 'Invalid fleet pilot roster.',
       });
-    }, [onConflictChange, chassisConflictReason, validation]);
+    }, [onConflictChange, hasConfiguredFleet, activeSlot, chassisConflictReason, validation]);
 
     const pilotDockContext = useMemo<FleetDockPilotContext | undefined>(() => {
       if (!pilotCatalog) return undefined;
@@ -181,10 +189,8 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = React.memo(
       };
     }, [pilotCatalog, validation.slotErrors]);
 
-    const headerTitle = selectedLoadout
+    const headerTitle = hasConfiguredFleet && selectedLoadout
       ? selectedLoadout.name
-      : starterDefault
-      ? `${starterDefault.name} (Starter)`
       : `Slot 0${activeSlot} (Empty)`;
 
     const headerRight = (
@@ -253,7 +259,7 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = React.memo(
       </div>
     );
 
-    if (!selectedLoadout && !starterDefault) {
+    if (!hasConfiguredFleet) {
       return (
         <TacticalFrame
           variant="telemetry"
@@ -267,6 +273,17 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = React.memo(
             </span>
             {headerRight}
           </div>
+          {externalStatus && (
+            <div
+              className={`px-2.5 py-1.5 spa-chamfer-sm border text-[11px] font-mono ${
+                externalStatus.kind === 'err'
+                  ? 'border-[var(--spa-border-danger)] bg-[var(--spa-danger-dim)] text-[#ffb4c2]'
+                  : 'border-[var(--spa-border-emerald)] bg-[var(--spa-emerald-dim)] text-[var(--spa-emerald)]'
+              }`}
+            >
+              {externalStatus.text}
+            </div>
+          )}
           <div className="py-10 text-center flex flex-col items-center gap-2 font-mono text-xs text-slate-400">
             <Shield className="size-6 text-slate-600" />
             <div>Slot 0{activeSlot} has no configured squads yet.</div>

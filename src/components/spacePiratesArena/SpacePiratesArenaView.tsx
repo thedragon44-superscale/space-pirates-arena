@@ -29,12 +29,14 @@ import {
 } from '../../services/spaService';
 import { PlayerSession, isDevTesterOrAdminRole } from '../../services/walletService';
 import { SpacePiratesArenaRulesModal } from '../admin/SpacePiratesArenaRulesModal';
+import { useClientSettingsUiStore } from '../common/ClientSettingsSidebar';
 import { MapPickerModal } from '../common/MapPickerModal';
 import {
   Clock,
   Crown,
   LogOut,
   Map as MapIcon,
+  Monitor,
   RotateCcw,
   SlidersHorizontal,
 } from 'lucide-react';
@@ -114,7 +116,6 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
   const [config, setConfig] = useState<SPAConfigSnapshot | null>(null);
   const [loadouts, setLoadouts] = useState<SPAPlayerLoadout[]>([]);
   const [loadoutsReady, setLoadoutsReady] = useState<boolean>(false);
-  const [starterDefault, setStarterDefault] = useState<SPAPlayerLoadout | null>(null);
   const [arenaMaps, setArenaMaps] = useState<MapDefinition[]>([]);
   const [roomMapOverride, setRoomMapOverride] = useState<MapDefinition | null>(null);
   const [loreAI, setLoreAI] = useState<LoreAISnapshot | null>(null);
@@ -214,10 +215,14 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
         if (!active) return;
         setConfig(cfg);
         setLoadouts(ld.loadouts);
-        setStarterDefault(ld.starterDefault || null);
         setArenaMaps(maps);
         setLoreAI(lore);
-        if (ld.loadouts.length > 0) {
+        const firstConfigured = ld.loadouts.find((l) =>
+          l.squads?.some((sq) => sq.units.length > 0)
+        );
+        if (firstConfigured) {
+          setSelectedLoadoutSlot(firstConfigured.slotIndex);
+        } else if (ld.loadouts.length > 0) {
           setSelectedLoadoutSlot(ld.loadouts[0].slotIndex);
         }
         setLoadoutsReady(true);
@@ -234,34 +239,6 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
       active = false;
     };
   }, [bootRetryNonce]);
-
-  // Re-fetch live config, loadouts, maps & lore whenever returning from Barracks, Admin, or Map Builder overlay
-  useEffect(() => {
-    if (refreshNonce <= 0) return;
-    let active = true;
-    Promise.all([
-      fetchSPAConfig(true),
-      fetchSPALoadouts().catch(() => null),
-      fetchMaps('arena', true, true),
-      fetchSPALoreAI(false, true).catch(() => null),
-    ])
-      .then(([cfg, ld, maps, lore]) => {
-        if (!active) return;
-        setConfig(cfg);
-        if (ld) {
-          setLoadouts(ld.loadouts);
-          if (ld.starterDefault) setStarterDefault(ld.starterDefault);
-        }
-        setArenaMaps(maps);
-        if (lore) setLoreAI(lore);
-      })
-      .catch(() => {
-        // non-fatal background refresh
-      });
-    return () => {
-      active = false;
-    };
-  }, [refreshNonce]);
 
   const {
     status,
@@ -292,6 +269,68 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
     rematch,
     deploySquad,
   } = useSpacePiratesArenaSocket(roomId, matchMode, player.id);
+
+  const lobbyRefreshSyncRef = useRef({
+    status,
+    phase: hud.phase,
+    hasSeat: Boolean(mySeat),
+    selectedSlot: selectedLoadoutSlot,
+    selectLoadout,
+  });
+  lobbyRefreshSyncRef.current = {
+    status,
+    phase: hud.phase,
+    hasSeat: Boolean(mySeat),
+    selectedSlot: selectedLoadoutSlot,
+    selectLoadout,
+  };
+
+  // Re-fetch live config, loadouts, maps & lore whenever returning from Barracks, Admin, or Map Builder overlay,
+  // and re-sync the seated player's loadout slot with the room server.
+  useEffect(() => {
+    if (refreshNonce <= 0) return;
+    let active = true;
+    Promise.all([
+      fetchSPAConfig(true),
+      fetchSPALoadouts().catch(() => null),
+      fetchMaps('arena', true, true),
+      fetchSPALoreAI(false, true).catch(() => null),
+    ])
+      .then(([cfg, ld, maps, lore]) => {
+        if (!active) return;
+        setConfig(cfg);
+        if (ld) {
+          setLoadouts(ld.loadouts);
+          const sync = lobbyRefreshSyncRef.current;
+          const hasUnits = (l?: SPAPlayerLoadout) =>
+            Boolean(l?.squads?.some((sq) => sq.units.length > 0));
+          const current = ld.loadouts.find((l) => l.slotIndex === sync.selectedSlot);
+          let nextSlot = sync.selectedSlot;
+          if (!hasUnits(current)) {
+            const firstConfigured = ld.loadouts.find((l) => hasUnits(l));
+            if (firstConfigured) {
+              nextSlot = firstConfigured.slotIndex;
+              setSelectedLoadoutSlot(nextSlot);
+            }
+          }
+          if (
+            sync.status === 'connected' &&
+            sync.hasSeat &&
+            (sync.phase === MatchPhase.Lobby || sync.phase === MatchPhase.Finished)
+          ) {
+            sync.selectLoadout(nextSlot);
+          }
+        }
+        setArenaMaps(maps);
+        if (lore) setLoreAI(lore);
+      })
+      .catch(() => {
+        // non-fatal background refresh
+      });
+    return () => {
+      active = false;
+    };
+  }, [refreshNonce]);
 
   // Auto-hide GlobalNavHeader whenever an active match canvas (Countdown / Active / Finished) is running
   useHideGlobalNav(hud.phase !== MatchPhase.Lobby && !roomClosedReason);
@@ -488,8 +527,8 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
   }, []);
 
   const activeLoadout = useMemo<SPAPlayerLoadout | null>(() => {
-    return loadouts.find((l) => l.slotIndex === selectedLoadoutSlot) || starterDefault || null;
-  }, [selectedLoadoutSlot, loadouts, starterDefault]);
+    return loadouts.find((l) => l.slotIndex === selectedLoadoutSlot) || null;
+  }, [selectedLoadoutSlot, loadouts]);
 
   const handleCreateRoom = useCallback(
     async (mode: 'pve' | 'pvp') => {
@@ -1150,7 +1189,6 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
           playerId={player.id}
           config={config}
           loadouts={loadouts}
-          starterDefault={starterDefault}
           arenaMaps={effectiveArenaMaps}
           loreAI={loreAI}
           selectedLoadoutSlot={selectedLoadoutSlot}
@@ -1451,23 +1489,29 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
                       >
                         {[1, 2, 3, 4, 5].map((slot) => {
                           const saved = loadouts.find((l) => l.slotIndex === slot);
+                          const hasUnits = Boolean(
+                            saved?.squads?.some((sq) => sq.units.length > 0)
+                          );
                           return (
                             <Tooltip key={slot}>
                               <TooltipTrigger
                                 render={
                                   <ToggleGroupItem
                                     value={String(slot)}
+                                    disabled={!hasUnits}
                                     variant="outline"
                                     size="xs"
-                                    className="font-mono text-[10px] font-bold px-2 h-6 spa-chamfer-sm bg-[rgba(8,12,22,0.9)] border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)] data-pressed:bg-[var(--spa-cyan-dim)] data-pressed:border-[var(--spa-cyan)] data-pressed:text-[var(--spa-cyan)] spa-snap cursor-pointer"
+                                    className="font-mono text-[10px] font-bold px-2 h-6 spa-chamfer-sm bg-[rgba(8,12,22,0.9)] border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)] data-pressed:bg-[var(--spa-cyan-dim)] data-pressed:border-[var(--spa-cyan)] data-pressed:text-[var(--spa-cyan)] disabled:opacity-40 disabled:cursor-not-allowed spa-snap cursor-pointer"
                                   />
                                 }
                               >
                                 0{slot}
-                                {saved ? '●' : ''}
+                                {hasUnits ? '●' : ''}
                               </TooltipTrigger>
                               <TooltipContent side="top" className="font-mono text-[10px]">
-                                {saved ? saved.name : `Slot 0${slot} (Starter Default)`}
+                                {hasUnits && saved
+                                  ? saved.name
+                                  : `Slot 0${slot} (Not configured in Barracks)`}
                               </TooltipContent>
                             </Tooltip>
                           );
@@ -1757,6 +1801,20 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
                     Return Room to Lobby
                   </ChamferButton>
                 )}
+
+                <ChamferButton
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setMatchMenuOpen(false);
+                    useClientSettingsUiStore.getState().openSidebar();
+                  }}
+                  className="w-full bg-[var(--spa-border-dim)]"
+                >
+                  <Monitor className="size-3.5 text-[var(--spa-cyan)]" />
+                  <span>Graphics &amp; Pacing Settings</span>
+                </ChamferButton>
 
                 {onOpenSettings && (
                   <ChamferButton

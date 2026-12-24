@@ -1,10 +1,15 @@
 // src/components/spacePiratesArena/ArenaViewport.tsx
-import React, { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ARENA_SEAT_COLORS,
   CARDINAL_SEATS,
   getDefaultCornerAnchors,
 } from '../../config/arenaSeats';
+import {
+  type RenderScale,
+  liveGraphicsRuntime,
+  useGraphicsConfigStore,
+} from '../../config/graphicsConfig';
 import { getSeatPaletteColors, useSettingsStore } from '../../config/settingsStore';
 import { CombatAudioBridge } from '../../audio/combatAudioBridge';
 import type { SPAQueuedSnapshot } from '../../hooks/useSpacePiratesArenaSocket';
@@ -57,6 +62,70 @@ import type {
 export { ARENA_SEAT_COLORS };
 
 const SEAT_PLUME_COLORS: readonly GlowColor[] = CARDINAL_SEATS.map((s) => s.plumeColor);
+const AUTO_TUNE_CANDIDATES: readonly RenderScale[] = [1.0, 0.85, 0.75, 0.65, 0.5];
+const AUTO_TUNE_STEP_MS = 600; // 5 steps * 600ms = 3.0s live benchmark
+
+const ArenaPerfHudOverlay: React.FC = React.memo(() => {
+  const [snap, setSnap] = useState(() => ({
+    fps: 0,
+    avgFrameMs: 0,
+    activeScale: liveGraphicsRuntime.activeRenderScale,
+    targetScale: useGraphicsConfigStore.getState().config.renderScale,
+    p95GapMs: 0,
+    delayMs: liveGraphicsRuntime.effectiveRenderDelayMs,
+    netMode: useGraphicsConfigStore.getState().config.netSmoothing,
+  }));
+
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      const cfg = useGraphicsConfigStore.getState().config;
+      setSnap({
+        fps: Math.round(liveGraphicsRuntime.fps),
+        avgFrameMs: Math.round(liveGraphicsRuntime.avgFrameMs * 10) / 10,
+        activeScale: Math.round(liveGraphicsRuntime.activeRenderScale * 100) / 100,
+        targetScale: cfg.renderScale,
+        p95GapMs: Math.round(liveGraphicsRuntime.arrivalGapP95Ms),
+        delayMs: Math.round(liveGraphicsRuntime.effectiveRenderDelayMs),
+        netMode: cfg.netSmoothing,
+      });
+    }, 250);
+    return () => window.clearInterval(id);
+  }, []);
+
+  return (
+    <div
+      aria-label="Performance Telemetry Overlay"
+      className="pointer-events-none absolute top-2.5 left-2.5 z-20 bg-[#06070a]/90 border-2 border-[#2b3040] px-2.5 py-1.5 shadow-[3px_3px_0px_#000000] font-mono text-[10px] leading-tight text-[#f4f5f0] spa-tabular flex items-center gap-3"
+    >
+      <span>
+        <strong className={snap.fps >= 55 ? 'text-[#22f59e]' : snap.fps >= 30 ? 'text-[#ffb000]' : 'text-[#ff3b5c]'}>
+          {snap.fps}
+        </strong>{' '}
+        <span className="text-[#9aa3b5]">FPS</span>
+      </span>
+      <span>
+        <strong className="text-[#00e5ff]">{snap.avgFrameMs.toFixed(1)}</strong>
+        <span className="text-[#9aa3b5]">ms</span>
+      </span>
+      <span>
+        <span className="text-[#9aa3b5]">SCALE </span>
+        <strong className={snap.activeScale < snap.targetScale ? 'text-[#ffb000]' : 'text-[#f4f5f0]'}>
+          {snap.activeScale.toFixed(2)}x
+        </strong>
+      </span>
+      <span>
+        <span className="text-[#9aa3b5]">WS p95 </span>
+        <strong className="text-[#00e5ff]">{snap.p95GapMs}ms</strong>
+      </span>
+      <span>
+        <span className="text-[#9aa3b5]">DELAY </span>
+        <strong className="text-[#22f59e]">{snap.delayMs}ms</strong>
+        <span className="text-[#5c6475] uppercase ml-1">[{snap.netMode === 'high_jitter' ? 'JITTER' : snap.netMode}]</span>
+      </span>
+    </div>
+  );
+});
+ArenaPerfHudOverlay.displayName = 'ArenaPerfHudOverlay';
 
 const aimDotCursorCache = new Map<string, string>();
 
@@ -224,6 +293,8 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = React.memo(({
   const lastSnapTimeRef = useRef<number>(0);
   const rendererMode = useSettingsStore((s) => s.rendererMode);
   const resolutionScale = useSettingsStore((s) => s.resolutionScale);
+  const gfxRenderScale = useGraphicsConfigStore((s) => s.config.renderScale);
+  const showPerfHud = useGraphicsConfigStore((s) => s.config.showPerfHud);
   const showMatchControlsRibbon = useSettingsStore((s) => s.showMatchControlsRibbon);
   const setSetting = useSettingsStore((s) => s.setSetting);
 
@@ -268,6 +339,26 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = React.memo(({
     let lastEnvColorRef: Record<number, string> | null = null;
     const interpTelemetry: InterpolationTelemetryOut = { starved: false, overshootMs: 0 };
 
+    // Zero-allocation frame-pacing, 120-frame ring buffer, dynamic resolution & 3s Auto-Tune state
+    const frameRing = new Float32Array(120);
+    let frameRingHead = 0;
+    let frameRingCount = 0;
+    let frameRingSum = 0;
+    let lastRenderMs = 0;
+    let currentDynScale: number = useGraphicsConfigStore.getState().config.renderScale;
+    let lastCfgScale: RenderScale = useGraphicsConfigStore.getState().config.renderScale;
+    let slowSinceMs = 0;
+    let fastSinceMs = 0;
+
+    let tuneActive = false;
+    let tuneStepIdx = 0;
+    let tuneStepStartMs = 0;
+    let tuneStepSumMs = 0;
+    let tuneStepFrames = 0;
+    let tuneBestScale: RenderScale | null = null;
+    let tuneBestAvgMs = 999;
+    let tunePrevScale: RenderScale = lastCfgScale;
+
     unitHistoryRef.current = [];
     clockTrackerRef.current.reset();
     lastSnapTickRef.current = -1;
@@ -276,6 +367,11 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = React.memo(({
     const renderer: ViewportRenderer = createViewportRenderer();
     renderer.init(canvas, { backgroundColor: '#050811' });
     rendererRef.current = renderer;
+    const detectedScale: RenderScale = useGraphicsConfigStore.getState().config.renderScale;
+    currentDynScale = detectedScale;
+    lastCfgScale = detectedScale;
+    liveGraphicsRuntime.activeRenderScale = detectedScale;
+    liveGraphicsRuntime.viewportMounted = true;
     recordArenaViewportMount(1);
 
     const syncSize = () => {
@@ -292,13 +388,141 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = React.memo(({
     const resizeObserver = new ResizeObserver(syncSize);
     resizeObserver.observe(container);
 
-    const renderLoop = () => {
+    const renderLoop = (rafNow: number) => {
       if (destroyed) return;
       rafId = requestAnimationFrame(renderLoop);
 
       // Pause 60Hz WebGL2/Canvas2D work when hidden (display: none) behind overlays
       if (container.clientWidth <= 0 || container.clientHeight <= 0) {
         return;
+      }
+
+      const gfxStore = useGraphicsConfigStore.getState();
+      const gfxCfg = gfxStore.config;
+
+      // Frame cap pacing (skip render tick when under interval threshold; bypassed during active Auto-Tune)
+      if (!tuneActive && lastRenderMs > 0) {
+        const elapsedSinceRender = rafNow - lastRenderMs;
+        if (gfxCfg.frameCap === 60 && elapsedSinceRender < 15.8) {
+          return;
+        }
+        if (gfxCfg.frameCap === 30 && elapsedSinceRender < 32.5) {
+          return;
+        }
+      }
+
+      const frameIntervalMs = lastRenderMs > 0 ? Math.min(250, Math.max(0.5, rafNow - lastRenderMs)) : 16.67;
+      lastRenderMs = rafNow;
+
+      // Update pre-allocated 120-frame ring buffer (zero allocations)
+      if (frameRingCount === 120) {
+        frameRingSum -= frameRing[frameRingHead];
+      } else {
+        frameRingCount++;
+      }
+      frameRing[frameRingHead] = frameIntervalMs;
+      frameRingSum += frameIntervalMs;
+      frameRingHead = (frameRingHead + 1) % 120;
+      const avgFrameMs = frameRingCount > 0 ? frameRingSum / frameRingCount : frameIntervalMs;
+
+      liveGraphicsRuntime.lastFrameMs = frameIntervalMs;
+      liveGraphicsRuntime.avgFrameMs = avgFrameMs;
+      liveGraphicsRuntime.fps = avgFrameMs > 0 ? 1000 / avgFrameMs : 0;
+
+      // 3-second Auto-Tune live GPU benchmark driver
+      if (liveGraphicsRuntime.autoTuneRequested && !tuneActive) {
+        liveGraphicsRuntime.autoTuneRequested = false;
+        liveGraphicsRuntime.autoTuneActive = true;
+        tuneActive = true;
+        tuneStepIdx = 0;
+        tuneStepStartMs = rafNow;
+        tuneStepSumMs = 0;
+        tuneStepFrames = 0;
+        tuneBestScale = null;
+        tuneBestAvgMs = 999;
+        tunePrevScale = gfxCfg.renderScale;
+        currentDynScale = AUTO_TUNE_CANDIDATES[0];
+        liveGraphicsRuntime.activeRenderScale = currentDynScale;
+      }
+
+      if (tuneActive) {
+        const stepElapsed = rafNow - tuneStepStartMs;
+        // Skip first 2 frames after scale change so backbuffer resize settles
+        if (stepElapsed > 50) {
+          tuneStepSumMs += frameIntervalMs;
+          tuneStepFrames++;
+        }
+        if (stepElapsed >= AUTO_TUNE_STEP_MS) {
+          const stepAvg = tuneStepFrames > 0 ? tuneStepSumMs / tuneStepFrames : frameIntervalMs;
+          const testedScale = AUTO_TUNE_CANDIDATES[tuneStepIdx];
+          if (tuneBestScale === null && stepAvg < 16.0) {
+            tuneBestScale = testedScale;
+            tuneBestAvgMs = stepAvg;
+          }
+          tuneStepIdx++;
+          if (tuneStepIdx >= AUTO_TUNE_CANDIDATES.length) {
+            tuneActive = false;
+            const chosen: RenderScale = tuneBestScale ?? 0.5;
+            const summary =
+              tuneBestScale !== null
+                ? `Auto-Tune applied ${chosen}x (${tuneBestAvgMs.toFixed(1)}ms avg).`
+                : `Auto-Tune applied ${chosen}x (lowest scale for max headroom).`;
+            currentDynScale = chosen;
+            lastCfgScale = chosen;
+            liveGraphicsRuntime.activeRenderScale = chosen;
+            gfxStore.finishAutoTune(chosen, summary);
+          } else {
+            tuneStepStartMs = rafNow;
+            tuneStepSumMs = 0;
+            tuneStepFrames = 0;
+            currentDynScale = AUTO_TUNE_CANDIDATES[tuneStepIdx];
+            liveGraphicsRuntime.activeRenderScale = currentDynScale;
+          }
+        }
+      } else {
+        // Re-sync if user changed renderScale or preset manually
+        if (gfxCfg.renderScale !== lastCfgScale) {
+          lastCfgScale = gfxCfg.renderScale;
+          currentDynScale = gfxCfg.renderScale;
+          slowSinceMs = 0;
+          fastSinceMs = 0;
+          liveGraphicsRuntime.activeRenderScale = currentDynScale;
+        }
+
+        // Dynamic Resolution Stepper (step down 0.05 if avgFrameMs > 18.0 for 2s; step up 0.05 if < 13.5 for 4s)
+        // Skip stepping down due to an intentional 30 FPS cap (33.3ms frame interval).
+        if (gfxCfg.dynamicResolution && gfxCfg.frameCap !== 30) {
+          if (frameRingCount >= 30 && avgFrameMs > 18.0 && currentDynScale > 0.5) {
+            fastSinceMs = 0;
+            if (slowSinceMs === 0) {
+              slowSinceMs = rafNow;
+            } else if (rafNow - slowSinceMs >= 2000) {
+              currentDynScale = Math.max(0.5, Math.round((currentDynScale - 0.05) * 100) / 100);
+              slowSinceMs = rafNow;
+              liveGraphicsRuntime.activeRenderScale = currentDynScale;
+            }
+          } else if (frameRingCount >= 30 && avgFrameMs < 13.5 && currentDynScale < gfxCfg.renderScale) {
+            slowSinceMs = 0;
+            if (fastSinceMs === 0) {
+              fastSinceMs = rafNow;
+            } else if (rafNow - fastSinceMs >= 4000) {
+              currentDynScale = Math.min(
+                gfxCfg.renderScale,
+                Math.round((currentDynScale + 0.05) * 100) / 100
+              );
+              fastSinceMs = rafNow;
+              liveGraphicsRuntime.activeRenderScale = currentDynScale;
+            }
+          } else {
+            slowSinceMs = 0;
+            fastSinceMs = 0;
+          }
+        } else if (currentDynScale !== gfxCfg.renderScale) {
+          currentDynScale = gfxCfg.renderScale;
+          slowSinceMs = 0;
+          fastSinceMs = 0;
+          liveGraphicsRuntime.activeRenderScale = currentDynScale;
+        }
       }
 
       try {
@@ -472,13 +696,15 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = React.memo(({
               unitHistoryRef.current.shift();
             }
           }
-          const baseRenderDelay = settingsState.renderDelay;
-          const adaptiveRenderDelay = settingsState.adaptiveRenderDelay ?? true;
-          const effectiveRenderDelay = clockTracker.getEffectiveRenderDelayMs(
-            baseRenderDelay,
+          const adaptiveRenderDelay = gfxCfg.netSmoothing === 'adaptive';
+          const effectiveRenderDelay = clockTracker.getClientSmoothedRenderDelayMs(
+            gfxCfg.netSmoothing,
             now,
-            adaptiveRenderDelay
+            gfxStore.devNetBounds.minRenderDelayMs,
+            gfxStore.devNetBounds.maxRenderDelayMs
           );
+          liveGraphicsRuntime.arrivalGapP95Ms = clockTracker.getArrivalGapP95Ms();
+          liveGraphicsRuntime.effectiveRenderDelayMs = effectiveRenderDelay;
           const ownProjLeadTicks = Math.min(
             2.0,
             Math.max(0, (now - Math.min(20, effectiveRenderDelay) - lastSnapTimeRef.current) * 0.06)
@@ -857,6 +1083,14 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = React.memo(({
 
     return () => {
       destroyed = true;
+      liveGraphicsRuntime.viewportMounted = false;
+      if (tuneActive) {
+        tuneActive = false;
+        liveGraphicsRuntime.activeRenderScale = tunePrevScale;
+        useGraphicsConfigStore
+          .getState()
+          .finishAutoTune(null, 'Auto-Tune cancelled (viewport unmounted).');
+      }
       rendererRef.current = null;
       canvasRectRef.current = null;
       combatAudioRef.current.reset();
@@ -867,16 +1101,17 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = React.memo(({
     };
   }, [latestStateRef, consumeLatestSnapshot, consumeQueuedSnapshots, rendererMode]);
 
-  // Apply resolutionScale changes via lightweight resize instead of tearing down WebGL2 context
+  // Apply renderScale / resolutionScale changes via lightweight resize instead of tearing down WebGL2 context
   useEffect(() => {
     const renderer = rendererRef.current;
     const container = containerRef.current;
     if (!renderer || !container) return;
+    liveGraphicsRuntime.activeRenderScale = gfxRenderScale;
     const r = container.getBoundingClientRect();
     if (r.width <= 0 || r.height <= 0) return;
     canvasRectRef.current = { left: r.left, top: r.top, width: r.width, height: r.height };
     renderer.resize(Math.max(320, Math.floor(r.width)), Math.max(240, Math.floor(r.height)));
-  }, [resolutionScale]);
+  }, [resolutionScale, gfxRenderScale]);
 
   const releaseFireRef = useRef<() => void>(() => {});
 
@@ -1173,6 +1408,9 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = React.memo(({
         }}
         className="block w-full h-full"
       />
+
+      {/* Lightweight Client Performance HUD Overlay (showPerfHud) */}
+      {showPerfHud && <ArenaPerfHudOverlay />}
 
       {/* GPU-composited Toonami Squad Reticle Pill (tracks aim dot with zero React re-renders) */}
       {showReticlePill && (

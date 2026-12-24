@@ -1,5 +1,6 @@
 // src/services/spaService.ts
 import { getApiBaseUrl } from '../config';
+import { useGraphicsConfigStore } from '../config/graphicsConfig';
 import { hydrateCosmeticWireTable } from '../renderer/webgl2/shipBatcher';
 import type { NarrativeCharacter, SpriteFraming } from './campaignService';
 import { getAuthHeaders } from './walletService';
@@ -159,6 +160,8 @@ export interface SPATuningConfig {
   tacticianIntervalMult: number;
   corsairIntervalMult: number;
   broadcastHz: number;
+  minRenderDelayMs: number;
+  maxRenderDelayMs: number;
   healingRebindRange: number;
   multiplayerReadyTimerSec: number;
   baseRaidDamagePerDrop: number;
@@ -186,6 +189,8 @@ export function defaultSPATuningConfig(): SPATuningConfig {
     tacticianIntervalMult: 1.0,
     corsairIntervalMult: 0.72,
     broadcastHz: 30,
+    minRenderDelayMs: 65,
+    maxRenderDelayMs: 200,
     healingRebindRange: 650,
     multiplayerReadyTimerSec: 45,
     baseRaidDamagePerDrop: 1500,
@@ -658,7 +663,6 @@ export interface SPARoomSummary {
 
 export interface SPALoadoutsResponse {
   loadouts: SPAPlayerLoadout[];
-  starterDefault: SPAPlayerLoadout;
 }
 
 // --- COST HELPERS (Integer Math, matching backend/internal/db/spa_db.go) ---
@@ -835,6 +839,12 @@ export async function fetchSPAConfig(forceRefresh = false): Promise<SPAConfigSna
     if (reqVersion === spaConfigCacheVersion) {
       spaConfigCache = { apiBase, fetchedAt: Date.now(), data: normalized };
     }
+    useGraphicsConfigStore
+      .getState()
+      .setDevNetBounds(
+        normalized.ruleset.tuning.minRenderDelayMs,
+        normalized.ruleset.tuning.maxRenderDelayMs
+      );
     return normalized;
   })().finally(() => {
     if (spaConfigInFlight?.promise === promise) {
@@ -856,7 +866,6 @@ export async function fetchSPALoadouts(): Promise<SPALoadoutsResponse> {
   const data = (await res.json()) as SPALoadoutsResponse;
   return {
     loadouts: Array.isArray(data.loadouts) ? data.loadouts : [],
-    starterDefault: data.starterDefault,
   };
 }
 

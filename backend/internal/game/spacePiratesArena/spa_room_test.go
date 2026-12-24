@@ -935,7 +935,7 @@ func TestHumanFlagshipManualControl(t *testing.T) {
 
 	human := &arenaClient{authPlayerID: 42, authUsername: "pilot"}
 	r.clients[human] = true
-	r.handleJoinSeatLocked(human, 0, 1, models.SPAPlayerLoadout{Name: "Manual"})
+	r.handleJoinSeatLocked(human, 0, 1, models.SPAPlayerLoadout{Name: "Manual", Squads: cfg.AIPresets[0].Squads})
 	r.configureAISeatWithCharacterLocked(1, "", 0, 0)
 	r.startMatchLocked()
 	// Put room directly into Active phase for deterministic input testing
@@ -3548,7 +3548,7 @@ func TestDataDrivenGameModeSelectionAndRules(t *testing.T) {
 	host := &arenaClient{authPlayerID: 201, authUsername: "Host"}
 	r.mu.Lock()
 	r.clients[host] = true
-	r.handleJoinSeatLocked(host, 0, 1, models.SPAPlayerLoadout{SlotIndex: 1, Name: "F"})
+	r.handleJoinSeatLocked(host, 0, 1, models.SPAPlayerLoadout{SlotIndex: 1, Name: "F", Squads: cfg.AIPresets[0].Squads})
 	r.seats[0].IsReady = true
 	r.configureAISeatWithCharacterLocked(1, "", 0, 0)
 	r.mu.Unlock()

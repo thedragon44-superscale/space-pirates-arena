@@ -3,6 +3,7 @@
 // Unmounting when returning to ArenaLobbyView / Campaign menus automatically unbinds all match shortcuts.
 import React, { useEffect, useRef } from 'react';
 import { useHotkeys } from 'react-hotkeys-hook';
+import { useClientSettingsUiStore } from '../common/ClientSettingsSidebar';
 import {
   SPAConnectionStatus,
   SPAHudState,
@@ -127,8 +128,9 @@ export const ArenaHotkeys: React.FC<ArenaHotkeysProps> = React.memo(
     onSpaceAction,
     onTabAction,
   }) => {
+    const clientSettingsOpen = useClientSettingsUiStore((s) => s.open);
     const lobbyOpen = isLobbyOpen || hud.phase === MatchPhase.Lobby;
-    const isOverlayOpen = isPaused || isModalOpen || lobbyOpen;
+    const isOverlayOpen = isPaused || isModalOpen || lobbyOpen || clientSettingsOpen;
     const isMatchActive = hud.phase === MatchPhase.Active;
     const isLiveOrCountdown =
       hud.phase === MatchPhase.Active || hud.phase === MatchPhase.Countdown;
@@ -355,6 +357,7 @@ export const ArenaHotkeys: React.FC<ArenaHotkeysProps> = React.memo(
       isLiveOrCountdown &&
       !isModalOpen &&
       !lobbyOpen &&
+      !clientSettingsOpen &&
       !(escapeManagedByDialog && isPaused) &&
       !!onToggleMenu;
     useHotkeys(

@@ -26,6 +26,8 @@ type SPATuningConfig struct {
 	TacticianIntervalMult     float64 `json:"tacticianIntervalMult"`
 	CorsairIntervalMult       float64 `json:"corsairIntervalMult"`
 	BroadcastHz               int     `json:"broadcastHz"`
+	MinRenderDelayMs          int     `json:"minRenderDelayMs"`
+	MaxRenderDelayMs          int     `json:"maxRenderDelayMs"`
 	HealingRebindRange        float64 `json:"healingRebindRange"`
 	MultiplayerReadyTimerSec  int     `json:"multiplayerReadyTimerSec"`
 	BaseRaidDamagePerDrop     float64 `json:"baseRaidDamagePerDrop"`
@@ -53,6 +55,8 @@ func DefaultSPATuningConfig() SPATuningConfig {
 		TacticianIntervalMult:     1.0,
 		CorsairIntervalMult:       0.72,
 		BroadcastHz:               30,
+		MinRenderDelayMs:          65,
+		MaxRenderDelayMs:          200,
 		HealingRebindRange:        650.0,
 		MultiplayerReadyTimerSec:  45,
 		BaseRaidDamagePerDrop:     1500.0,
@@ -127,6 +131,23 @@ func NormalizeSPATuningConfig(t SPATuningConfig) SPATuningConfig {
 		t.BroadcastHz = 10
 	} else if t.BroadcastHz > 30 {
 		t.BroadcastHz = 30
+	}
+	if t.MinRenderDelayMs <= 0 {
+		t.MinRenderDelayMs = def.MinRenderDelayMs
+	} else if t.MinRenderDelayMs < 30 {
+		t.MinRenderDelayMs = 30
+	} else if t.MinRenderDelayMs > 250 {
+		t.MinRenderDelayMs = 250
+	}
+	if t.MaxRenderDelayMs <= 0 {
+		t.MaxRenderDelayMs = def.MaxRenderDelayMs
+	} else if t.MaxRenderDelayMs < 65 {
+		t.MaxRenderDelayMs = 65
+	} else if t.MaxRenderDelayMs > 400 {
+		t.MaxRenderDelayMs = 400
+	}
+	if t.MaxRenderDelayMs < t.MinRenderDelayMs {
+		t.MaxRenderDelayMs = t.MinRenderDelayMs
 	}
 	if t.HealingRebindRange <= 0 {
 		t.HealingRebindRange = def.HealingRebindRange

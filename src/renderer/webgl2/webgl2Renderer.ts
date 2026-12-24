@@ -8,7 +8,12 @@
 //  - Pass 5b: FP16 HDR Dual-Kawase Bloom + Distortion + AgX + FXAA 3.11 (PostProcessPipeline)
 //  - Pass 6: Crisp 2D tactical overlay (webgl2TacticalOverlay)
 
-import { resolveEffectiveDpr, useSettingsStore } from '../../config/settingsStore';
+import {
+  PBR_QUALITY_UNIFORM,
+  liveGraphicsRuntime,
+  useGraphicsConfigStore,
+} from '../../config/graphicsConfig';
+import { useSettingsStore } from '../../config/settingsStore';
 import {
   detectSoftwareRenderer,
   getGpuBoundFrameStats,
@@ -187,6 +192,9 @@ export class WebGL2Renderer implements ViewportRenderer {
   private viewHeight = 1;
   private dpr = 1;
   private overlayDpr = 1;
+  private backbufferW = 0;
+  private backbufferH = 0;
+  private appliedRenderScale = 1;
   private defaultBackground = '#050811';
   private contextLost = false;
   private webglRenderer: string | null = null;
@@ -289,6 +297,8 @@ export class WebGL2Renderer implements ViewportRenderer {
     this.postProcess = new PostProcessPipeline();
 
     this.initGpuResources(gl);
+    this.backbufferW = 0;
+    this.backbufferH = 0;
     if (this.viewWidth > 0 && this.viewHeight > 0) {
       this.resize(this.viewWidth, this.viewHeight, this.dpr);
     }
@@ -394,13 +404,16 @@ export class WebGL2Renderer implements ViewportRenderer {
 
   public init(canvas: HTMLCanvasElement, options?: ViewportRendererInitOptions): void {
     this.canvas = canvas;
+    canvas.style.width = '100%';
+    canvas.style.height = '100%';
     if (options?.backgroundColor) {
       this.defaultBackground = options.backgroundColor;
     }
 
+    const initialGfx = useGraphicsConfigStore.getState().config;
     const gl = canvas.getContext('webgl2', {
       alpha: false,
-      antialias: false,
+      antialias: initialGfx.antialias,
       depth: false,
       stencil: false,
       premultipliedAlpha: false,
@@ -414,6 +427,7 @@ export class WebGL2Renderer implements ViewportRenderer {
     }
 
     this.gl = gl;
+    useGraphicsConfigStore.getState().applyHardwareDetection(gl);
     this.queryGpuIdentity(gl);
     const autoCapEnabled = useSettingsStore.getState().autoResolutionScale ?? true;
     this.autoQualityTier = autoCapEnabled && this.isSoftwareRenderer ? 2 : 0;
@@ -578,49 +592,61 @@ export class WebGL2Renderer implements ViewportRenderer {
   public resize(width: number, height: number, dpr?: number): void {
     const nextW = Math.max(1, Math.floor(width));
     const nextH = Math.max(1, Math.floor(height));
-    const autoCapEnabled = useSettingsStore.getState().autoResolutionScale ?? true;
-    const uncappedDpr = resolveEffectiveDpr(dpr, false);
-    const activeTier = autoCapEnabled ? this.autoQualityTier : 0;
-    const nextDpr =
-      activeTier >= 3
-        ? this.isSoftwareRenderer
-          ? 0.75
-          : Math.min(uncappedDpr, 1)
-        : uncappedDpr;
-    const nextOverlayDpr = nextDpr < 1 ? 1 : nextDpr;
+    const nativeDpr = Math.min(
+      Math.max(1, dpr ?? (typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1)),
+      2
+    );
+    const gfxCfg = useGraphicsConfigStore.getState().config;
+    const activeScale =
+      liveGraphicsRuntime.activeRenderScale > 0
+        ? liveGraphicsRuntime.activeRenderScale
+        : gfxCfg.renderScale;
+    const effectiveScale = activeScale * nativeDpr;
 
     this.viewWidth = nextW;
     this.viewHeight = nextH;
-    this.dpr = nextDpr;
-    this.overlayDpr = nextOverlayDpr;
+    this.dpr = effectiveScale;
+    this.overlayDpr = nativeDpr;
+    this.appliedRenderScale = activeScale;
 
-    const pixelW = Math.round(nextW * nextDpr);
-    const pixelH = Math.round(nextH * nextDpr);
-    const overlayW = Math.round(nextW * nextOverlayDpr);
-    const overlayH = Math.round(nextH * nextOverlayDpr);
+    const pixelW = Math.max(1, Math.floor(nextW * effectiveScale));
+    const pixelH = Math.max(1, Math.floor(nextH * effectiveScale));
+    const overlayW = Math.max(1, Math.floor(nextW * nativeDpr));
+    const overlayH = Math.max(1, Math.floor(nextH * nativeDpr));
 
+    let resizedBackbuffer =
+      this.backbufferW !== pixelW || this.backbufferH !== pixelH;
     if (this.canvas) {
-      if (this.canvas.width !== pixelW) this.canvas.width = pixelW;
-      if (this.canvas.height !== pixelH) this.canvas.height = pixelH;
+      if (this.canvas.width !== pixelW || this.canvas.height !== pixelH) {
+        this.canvas.width = pixelW;
+        this.canvas.height = pixelH;
+        resizedBackbuffer = true;
+      }
     }
+    this.backbufferW = pixelW;
+    this.backbufferH = pixelH;
     if (this.overlayCanvas) {
       if (this.overlayCanvas.width !== overlayW) this.overlayCanvas.width = overlayW;
       if (this.overlayCanvas.height !== overlayH) this.overlayCanvas.height = overlayH;
     }
-    if (this.gl) {
+    if (this.gl && resizedBackbuffer) {
       this.gl.viewport(0, 0, pixelW, pixelH);
       this.postProcess.resize(this.gl, pixelW, pixelH);
+    } else if (this.gl) {
+      this.gl.viewport(0, 0, pixelW, pixelH);
     }
+    const autoCapEnabled = useSettingsStore.getState().autoResolutionScale ?? true;
+    const activeTier = autoCapEnabled ? this.autoQualityTier : 0;
     recordRendererDiagnostics({
       backend: 'webgl2',
       webglRenderer: this.webglRenderer,
       webglVendor: this.webglVendor,
       isSoftwareRenderer: this.isSoftwareRenderer,
-      devicePixelRatio: dpr ?? (typeof window !== 'undefined' ? window.devicePixelRatio ?? 1 : 1),
-      effectiveDpr: nextDpr,
+      devicePixelRatio: nativeDpr,
+      effectiveDpr: effectiveScale,
       canvasWidth: pixelW,
       canvasHeight: pixelH,
-      autoScaleCapped: activeTier > 0,
+      autoScaleCapped: activeScale < gfxCfg.renderScale || activeTier > 0,
       autoQualityTier: activeTier,
     });
   }
@@ -804,6 +830,14 @@ export class WebGL2Renderer implements ViewportRenderer {
     const camY = baseCamY - shake.y / scale;
 
     const settings = useSettingsStore.getState();
+    const gfxCfg = useGraphicsConfigStore.getState().config;
+    const targetRenderScale =
+      liveGraphicsRuntime.activeRenderScale > 0
+        ? liveGraphicsRuntime.activeRenderScale
+        : gfxCfg.renderScale;
+    if (Math.abs(targetRenderScale - this.appliedRenderScale) > 0.001) {
+      this.resize(w, h);
+    }
     const autoCapEnabled = settings.autoResolutionScale ?? true;
     this.evaluateAutoQualityHysteresis(frame.now, w, h, autoCapEnabled);
 
@@ -860,8 +894,8 @@ export class WebGL2Renderer implements ViewportRenderer {
       !postProcessBypassed && needsPostProcess && this.postProcess.isReady();
     const linearMode = usePostProcess ? 1.0 : 0.0;
 
-    const pxW = Math.round(w * this.dpr);
-    const pxH = Math.round(h * this.dpr);
+    const pxW = this.backbufferW > 0 ? this.backbufferW : Math.max(1, Math.floor(w * this.dpr));
+    const pxH = this.backbufferH > 0 ? this.backbufferH : Math.max(1, Math.floor(h * this.dpr));
     if (usePostProcess) {
       this.postProcess.beginScene(gl);
     } else {
@@ -1037,6 +1071,7 @@ export class WebGL2Renderer implements ViewportRenderer {
     // --- PASS 4: 1-Draw-Call GPU-Instanced PBR Ships (TEXTURE_2D_ARRAY + 32-light UBO) ---
     // Opt-in hybrid 3D routing: hulls with a loaded .glb render in MeshPass3D; all others stay 2.5D.
     const use3DHybrid = !this.isSoftwareRenderer && this.meshCache.hasAnyReady();
+    const pbrQualityUniform = PBR_QUALITY_UNIFORM[gfxCfg.pbrQuality];
     this.shipBatcher.render(
       gl,
       frame.units,
@@ -1050,7 +1085,8 @@ export class WebGL2Renderer implements ViewportRenderer {
       bounds,
       linearMode,
       shadowsEnabled,
-      use3DHybrid ? this.isUnit3DRoutedBound : undefined
+      use3DHybrid ? this.isUnit3DRoutedBound : undefined,
+      pbrQualityUniform
     );
 
     // --- PASS 4a-3D: Native WebGL2 Instanced 3D Meshes (DEPTH_COMPONENT24 + 1024x1024 Sun Shadow) ---

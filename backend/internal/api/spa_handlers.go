@@ -33,7 +33,7 @@ func GetSPAConfigHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 // GetSPALoadoutsHandler serves GET /api/arena/sp/loadouts.
-// Returns the authenticated player's saved Arena Garage slots (1..5) plus the DB starter default.
+// Returns the authenticated player's saved Arena Garage slots (1..5).
 func GetSPALoadoutsHandler(w http.ResponseWriter, r *http.Request) {
 	enableCORS(w)
 	if r.Method == "OPTIONS" {
@@ -55,11 +55,9 @@ func GetSPALoadoutsHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	snap := db.SnapshotSPAConfig()
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]interface{}{
-		"loadouts":       loadouts,
-		"starterDefault": db.StarterDefaultLoadout(snap),
+		"loadouts": loadouts,
 	})
 }
 

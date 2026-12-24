@@ -74,7 +74,6 @@ export interface ArenaLobbyViewProps {
   playerId: number;
   config: SPAConfigSnapshot;
   loadouts: SPAPlayerLoadout[];
-  starterDefault?: SPAPlayerLoadout | null;
   arenaMaps: MapDefinition[];
   loreAI: LoreAISnapshot | null;
   selectedLoadoutSlot: number;
@@ -122,7 +121,6 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
   playerId,
   config,
   loadouts,
-  starterDefault,
   arenaMaps,
   loreAI,
   selectedLoadoutSlot,
@@ -698,7 +696,6 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
               <ArenaDockingCard
                 config={config}
                 loadouts={loadouts}
-                starterDefault={starterDefault}
                 selectedSlot={selectedLoadoutSlot}
                 onSelectSlot={onSelectLoadoutSlot}
                 onSaved={onLoadoutSaved}

@@ -280,7 +280,7 @@ interface CommsBadgeState {
   summary: CommsBadgeSummary;
   setUnreadCount: (count: number) => void;
   setSummary: (summary: CommsBadgeSummary) => void;
-  refreshUnreadCount: () => Promise<void>;
+  refreshUnreadCount: (force?: boolean) => Promise<void>;
   reset: () => void;
 }
 
@@ -294,6 +294,11 @@ const EMPTY_BADGE_SUMMARY: CommsBadgeSummary = {
   totalUnread: 0,
 };
 
+let unreadRefreshInFlight: Promise<void> | null = null;
+let unreadRefreshGen = 0;
+let lastUnreadRefreshAtMs = 0;
+const UNREAD_REFRESH_DEDUP_MS = 1000;
+
 export const useCommsBadgeStore = create<CommsBadgeState>((set) => ({
   unreadCount: 0,
   summary: EMPTY_BADGE_SUMMARY,
@@ -303,16 +308,38 @@ export const useCommsBadgeStore = create<CommsBadgeState>((set) => ({
       summary,
       unreadCount: Math.max(0, Math.trunc(summary.totalUnread)),
     }),
-  refreshUnreadCount: async () => {
-    try {
-      const summary = await fetchCommsUnreadSummary();
-      set({
-        summary,
-        unreadCount: Math.max(0, Math.trunc(summary.totalUnread)),
-      });
-    } catch {
-      // Non-fatal if migration isn't applied yet
+  refreshUnreadCount: async (force = false) => {
+    if (unreadRefreshInFlight) {
+      return unreadRefreshInFlight;
     }
+    const now = Date.now();
+    if (!force && lastUnreadRefreshAtMs > 0 && now - lastUnreadRefreshAtMs < UNREAD_REFRESH_DEDUP_MS) {
+      return;
+    }
+    const gen = unreadRefreshGen;
+    unreadRefreshInFlight = (async () => {
+      try {
+        const summary = await fetchCommsUnreadSummary();
+        if (gen !== unreadRefreshGen) return;
+        lastUnreadRefreshAtMs = Date.now();
+        set({
+          summary,
+          unreadCount: Math.max(0, Math.trunc(summary.totalUnread)),
+        });
+      } catch {
+        // Non-fatal if migration isn't applied yet
+      } finally {
+        if (gen === unreadRefreshGen) {
+          unreadRefreshInFlight = null;
+        }
+      }
+    })();
+    return unreadRefreshInFlight;
   },
-  reset: () => set({ unreadCount: 0, summary: EMPTY_BADGE_SUMMARY }),
+  reset: () => {
+    unreadRefreshGen += 1;
+    unreadRefreshInFlight = null;
+    lastUnreadRefreshAtMs = 0;
+    set({ unreadCount: 0, summary: EMPTY_BADGE_SUMMARY });
+  },
 }));

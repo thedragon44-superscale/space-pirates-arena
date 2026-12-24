@@ -1,4 +1,8 @@
 // src/renderer/interpolation.ts
+import {
+  NET_SMOOTHING_DELAY_MS,
+  type NetSmoothingMode,
+} from '../config/graphicsConfig';
 import { useSettingsStore } from '../config/settingsStore';
 
 export interface InterpolatableUnit {
@@ -61,6 +65,11 @@ export class ServerClockJitterTracker {
   private recentPeakGapMs = 50;
   private smoothedDelayMs = -1;
   private lastSlewNowMs = 0;
+  private readonly arrivalGaps = new Float32Array(60);
+  private readonly arrivalGapScratch = new Float32Array(60);
+  private arrivalGapHead = 0;
+  private arrivalGapCount = 0;
+  private cachedP95GapMs = 50;
 
   public reset(): void {
     this.initialized = false;
@@ -73,6 +82,32 @@ export class ServerClockJitterTracker {
     this.recentPeakGapMs = 50;
     this.smoothedDelayMs = -1;
     this.lastSlewNowMs = 0;
+    this.arrivalGaps.fill(0);
+    this.arrivalGapHead = 0;
+    this.arrivalGapCount = 0;
+    this.cachedP95GapMs = 50;
+  }
+
+  private pushArrivalGap(gapMs: number): void {
+    if (!(gapMs > 0 && gapMs <= 1000)) return;
+    this.arrivalGaps[this.arrivalGapHead] = gapMs;
+    this.arrivalGapHead = (this.arrivalGapHead + 1) % 60;
+    if (this.arrivalGapCount < 60) this.arrivalGapCount++;
+
+    // Zero-allocation insertion sort into pre-allocated scratch buffer for rolling p95
+    const n = this.arrivalGapCount;
+    const scratch = this.arrivalGapScratch;
+    for (let i = 0; i < n; i++) {
+      const val = this.arrivalGaps[i];
+      let j = i - 1;
+      while (j >= 0 && scratch[j] > val) {
+        scratch[j + 1] = scratch[j];
+        j--;
+      }
+      scratch[j + 1] = val;
+    }
+    const p95Idx = Math.min(n - 1, Math.max(0, Math.ceil(n * 0.95) - 1));
+    this.cachedP95GapMs = scratch[p95Idx];
   }
 
   public recordSnapshot(
@@ -125,6 +160,7 @@ export class ServerClockJitterTracker {
     }
 
     if (trackJitter && deltaReceipt > 0 && deltaReceipt <= 1000) {
+      this.pushArrivalGap(deltaReceipt);
       const cappedExpected = Math.min(expectedGapMs, MAX_ADAPTIVE_RENDER_DELAY_MS);
       const cappedReceipt = Math.min(deltaReceipt, MAX_ADAPTIVE_RENDER_DELAY_MS);
       const transitJitter = Math.min(
@@ -169,6 +205,56 @@ export class ServerClockJitterTracker {
 
   public getObservedBroadcastGapMs(): number {
     return this.ewmaGapMs;
+  }
+
+  public getArrivalGapP95Ms(): number {
+    return this.cachedP95GapMs;
+  }
+
+  /**
+   * Computes client renderDelayMs for the selected NetSmoothingMode, always clamped
+   * to the authoritative PostgreSQL Dev Tuning safety bounds [minDelayMs, maxDelayMs].
+   * - Fixed modes ('tight' | 'balanced' | 'high_jitter') lock immediately to their preset ms.
+   * - 'adaptive' tracks rolling 60-snapshot p95 arrivalGapMs (target = clamp(round(p95 * 1.25), 85, 200))
+   *   and slews smoothly by at most +/-2ms per second to avoid entity snapping.
+   */
+  public getClientSmoothedRenderDelayMs(
+    netSmoothing: NetSmoothingMode,
+    renderNowMs: number,
+    minDelayMs: number,
+    maxDelayMs: number
+  ): number {
+    const lo = Math.max(30, Math.min(250, minDelayMs));
+    const hi = Math.max(lo, Math.min(400, maxDelayMs));
+
+    if (netSmoothing !== 'adaptive') {
+      const fixed = Math.min(hi, Math.max(lo, NET_SMOOTHING_DELAY_MS[netSmoothing]));
+      this.smoothedDelayMs = fixed;
+      this.lastSlewNowMs = renderNowMs;
+      return fixed;
+    }
+
+    const rawTarget = Math.min(200, Math.max(85, Math.round(this.cachedP95GapMs * 1.25)));
+    const targetDelay = Math.min(hi, Math.max(lo, rawTarget));
+
+    if (this.smoothedDelayMs < 0 || this.lastSlewNowMs <= 0) {
+      this.smoothedDelayMs = targetDelay;
+      this.lastSlewNowMs = renderNowMs;
+      return this.smoothedDelayMs;
+    }
+
+    const dtSec = Math.min(0.25, Math.max(0, (renderNowMs - this.lastSlewNowMs) / 1000));
+    this.lastSlewNowMs = renderNowMs;
+
+    const maxStep = 2.0 * dtSec; // +-2ms per second max slew rate
+    const diff = targetDelay - this.smoothedDelayMs;
+    if (diff > 0) {
+      this.smoothedDelayMs += Math.min(diff, maxStep);
+    } else if (diff < 0) {
+      this.smoothedDelayMs += Math.max(diff, -maxStep);
+    }
+    this.smoothedDelayMs = Math.min(hi, Math.max(lo, this.smoothedDelayMs));
+    return this.smoothedDelayMs;
   }
 
   public getEffectiveRenderDelayMs(

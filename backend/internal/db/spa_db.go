@@ -534,49 +534,6 @@ func PresetToLoadout(p models.SPAAIPreset) models.SPAPlayerLoadout {
 	}
 }
 
-// StarterDefaultLoadout returns the DB-seeded starter default Arena Loadout.
-func StarterDefaultLoadout(snap models.SPAConfigSnapshot) models.SPAPlayerLoadout {
-	for _, p := range snap.AIPresets {
-		if p.IsStarterDefault {
-			return PresetToLoadout(p)
-		}
-	}
-	if len(snap.AIPresets) > 0 {
-		return PresetToLoadout(snap.AIPresets[0])
-	}
-	// Ultimate DB-derived fallback using whatever enabled units exist
-	var harvClass, combatClass string
-	for cls, cfg := range snap.Units {
-		if !cfg.IsEnabled || cfg.IsBase {
-			continue
-		}
-		if cfg.IsHarvester && harvClass == "" {
-			harvClass = cls
-		} else if !cfg.IsHarvester && combatClass == "" {
-			combatClass = cls
-		}
-	}
-	var fallbackSquads []models.SPASquadComp
-	if harvClass != "" {
-		u := []string{harvClass}
-		if combatClass != "" {
-			u = append(u, combatClass)
-		}
-		fallbackSquads = append(fallbackSquads, models.SPASquadComp{
-			ID: 1, Name: "Harvest Convoy", Formation: "guard", Doctrine: "harvesting_loop", LeaderSlot: 0, Units: u,
-		})
-	} else if combatClass != "" {
-		fallbackSquads = append(fallbackSquads, models.SPASquadComp{
-			ID: 1, Name: "Vanguard Wing", Formation: "wedge", Doctrine: "nearest_threat", LeaderSlot: 0, Units: []string{combatClass, combatClass},
-		})
-	}
-	return models.SPAPlayerLoadout{
-		SlotIndex: 1,
-		Name:      "Default Arena Fleet",
-		Squads:    fallbackSquads,
-	}
-}
-
 // GetPlayerSPALoadouts returns all saved Arena Garage slots for playerID from PostgreSQL.
 func GetPlayerSPALoadouts(playerID int) ([]models.SPAPlayerLoadout, error) {
 	if Conn == nil {

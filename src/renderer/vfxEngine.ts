@@ -3,6 +3,7 @@
 // Reactively detects unit destruction, shield impacts, weapon muzzle flashes, and
 // engine ion exhaust trails from consecutive ViewportFrameState snapshots.
 
+import { useGraphicsConfigStore } from '../config/graphicsConfig';
 import { useSettingsStore } from '../config/settingsStore';
 import type { WorldBounds } from './viewportCamera';
 import type { RenderUnit } from './viewportRenderer';
@@ -114,6 +115,7 @@ export class VfxEngine {
   private pColor = new Uint8Array(MAX_PARTICLES);
   private pKind = new Uint8Array(MAX_PARTICLES); // 0 = glow spark, 1 = streak ember
   private pCursor = 0;
+  private activeParticleLimit = MAX_PARTICLES;
 
   // Flat typed-array shockwave & shield ripple ring pool
   private rActive = new Uint8Array(MAX_RINGS);
@@ -197,8 +199,9 @@ export class VfxEngine {
     color: GlowColor,
     kind: 0 | 1 = 0
   ): void {
-    const idx = this.pCursor;
-    this.pCursor = (idx + 1) % MAX_PARTICLES;
+    const limit = this.activeParticleLimit;
+    const idx = this.pCursor % limit;
+    this.pCursor = (idx + 1) % limit;
 
     this.pActive[idx] = 1;
     this.pX[idx] = x;
@@ -588,7 +591,12 @@ export class VfxEngine {
     }
     this.shakeFalloffDist = worldWidth && worldWidth > 0 ? Math.max(1450, worldWidth * 0.85) : 1450;
 
-    const density = Math.max(0, Math.min(2, useSettingsStore.getState().particleDensityMultiplier ?? 1));
+    const particleBudget = useGraphicsConfigStore.getState().config.particleBudget;
+    this.activeParticleLimit = Math.max(64, Math.min(MAX_PARTICLES, Math.floor(MAX_PARTICLES * particleBudget)));
+    const density = Math.max(
+      0,
+      Math.min(2, (useSettingsStore.getState().particleDensityMultiplier ?? 1) * particleBudget)
+    );
     const dt = this.lastNow > 0 ? Math.min(Math.max((now - this.lastNow) / 1000, 0), 0.05) : 1 / 60;
     this.lastNow = now;
     this.frameSeq++;

@@ -2,7 +2,7 @@
 // Centered 3-Pane Tactical Modal shell for Fleet Comms.
 // Stays mounted at z-40 (zero unmount of Arena Lobby / Map Builder) and toggles visibility via CSS.
 // Uses a flat translucent scrim (zero backdrop-filter) to preserve WebGL2 canvas performance.
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Radio, X } from 'lucide-react';
 import type { PlayerSession } from '../../services/walletService';
 import { useCommsUiStore } from '../../stores/useCommsUiStore';
@@ -41,6 +41,16 @@ export const FleetCommsModal: React.FC<FleetCommsModalProps> = ({
   const requestSearchFocus = useCommsUiStore((s) => s.requestSearchFocus);
 
   const visible = modalOpen && !disabled;
+  // Lazy-mount E2EECommsView on first open for the active player, then keep mounted for instant re-open.
+  const [openedForPlayerId, setOpenedForPlayerId] = useState<number | null>(
+    modalOpen ? player.id : null
+  );
+  useEffect(() => {
+    if (modalOpen && openedForPlayerId !== player.id) {
+      setOpenedForPlayerId(player.id);
+    }
+  }, [modalOpen, player.id, openedForPlayerId]);
+  const shouldMountBody = modalOpen || openedForPlayerId === player.id;
 
   // Global hotkeys: Escape closes modal (unless a nested Dialog/Popover is open);
   // Ctrl+K / Cmd+K opens modal and focuses Left Rail search input.
@@ -128,13 +138,15 @@ export const FleetCommsModal: React.FC<FleetCommsModalProps> = ({
 
         {/* Modal Body */}
         <div className="flex-1 min-h-0 overflow-hidden">
-          <E2EECommsView
-            player={player}
-            drawerMode
-            exitLabel="Close Comms"
-            onExit={closeModal}
-            onJoinArenaRoom={onJoinArenaRoom}
-          />
+          {shouldMountBody && (
+            <E2EECommsView
+              player={player}
+              drawerMode
+              exitLabel="Close Comms"
+              onExit={closeModal}
+              onJoinArenaRoom={onJoinArenaRoom}
+            />
+          )}
         </div>
       </section>
     </div>

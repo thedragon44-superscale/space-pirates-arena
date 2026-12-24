@@ -571,6 +571,9 @@ const wsListeners = new Set<WsEventListener>();
 
 let activeWs: WebSocket | null = null;
 let connectedPlayerId: number | null = null;
+let isOpeningSocket = false;
+let desiredActivityStatus: '' | 'in_lobby' | 'in_match' = '';
+let lastSentActivityStatus: '' | 'in_lobby' | 'in_match' = '';
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let pingTimer: ReturnType<typeof setInterval> | null = null;
 let reconnectAttempt = 0;
@@ -580,7 +583,7 @@ function scheduleBadgeRefresh(): void {
   if (badgeRefreshTimer) return;
   badgeRefreshTimer = setTimeout(() => {
     badgeRefreshTimer = null;
-    void useCommsBadgeStore.getState().refreshUnreadCount();
+    void useCommsBadgeStore.getState().refreshUnreadCount(true);
   }, 250);
 }
 
@@ -617,13 +620,15 @@ export const useCommsRealtimeStore = create<CommsRealtimeState>((set, get) => {
   };
 
   const openSocket = async (playerId: number) => {
-    if (connectedPlayerId !== playerId) return;
+    if (connectedPlayerId !== playerId || isOpeningSocket) return;
+    isOpeningSocket = true;
     try {
       const { ticket } = await mintCommsWSTicket();
       if (connectedPlayerId !== playerId) return;
 
       const ws = new WebSocket(buildCommsWSUrl(ticket));
       activeWs = ws;
+      isOpeningSocket = false;
 
       ws.onopen = () => {
         if (connectedPlayerId !== playerId) {
@@ -636,7 +641,11 @@ export const useCommsRealtimeStore = create<CommsRealtimeState>((set, get) => {
           wsConnected: true,
           reconnectNonce: wasReconnect ? s.reconnectNonce + 1 : s.reconnectNonce,
         }));
-        void useCommsBadgeStore.getState().refreshUnreadCount();
+        void useCommsBadgeStore.getState().refreshUnreadCount(wasReconnect);
+        if (desiredActivityStatus !== lastSentActivityStatus) {
+          ws.send(JSON.stringify({ type: 'presence.set', activityStatus: desiredActivityStatus }));
+          lastSentActivityStatus = desiredActivityStatus;
+        }
 
         pingTimer = setInterval(() => {
           if (ws.readyState === WebSocket.OPEN) {
@@ -697,10 +706,13 @@ export const useCommsRealtimeStore = create<CommsRealtimeState>((set, get) => {
         reconnectTimer = setTimeout(() => void openSocket(playerId), base + jitter);
       };
     } catch {
+      isOpeningSocket = false;
       if (connectedPlayerId !== playerId) return;
       const base = Math.min(30_000, 1000 * Math.pow(2, reconnectAttempt));
       reconnectAttempt += 1;
       reconnectTimer = setTimeout(() => void openSocket(playerId), base);
+    } finally {
+      isOpeningSocket = false;
     }
   };
 
@@ -712,7 +724,12 @@ export const useCommsRealtimeStore = create<CommsRealtimeState>((set, get) => {
 
     connect: (playerId: number) => {
       if (playerId <= 0) return;
-      if (connectedPlayerId === playerId && activeWs && activeWs.readyState <= WebSocket.OPEN) {
+      if (
+        connectedPlayerId === playerId &&
+        (isOpeningSocket ||
+          reconnectTimer !== null ||
+          (activeWs && activeWs.readyState <= WebSocket.OPEN))
+      ) {
         return;
       }
       get().disconnect();
@@ -724,6 +741,9 @@ export const useCommsRealtimeStore = create<CommsRealtimeState>((set, get) => {
 
     disconnect: () => {
       connectedPlayerId = null;
+      isOpeningSocket = false;
+      desiredActivityStatus = '';
+      lastSentActivityStatus = '';
       reconnectAttempt = 0;
       clearTimers();
       if (badgeRefreshTimer) {
@@ -760,11 +780,20 @@ export const useCommsRealtimeStore = create<CommsRealtimeState>((set, get) => {
     },
 
     setActivityStatus: (activity) => {
-      if (!connectedPlayerId) return;
+      desiredActivityStatus = activity;
+      if (!connectedPlayerId || activity === lastSentActivityStatus) return;
       const sent = get().sendFrame({ type: 'presence.set', activityStatus: activity });
-      if (!sent) {
-        void updateSocialSettings({ activityStatus: activity }).catch(() => {});
+      if (sent) {
+        lastSentActivityStatus = activity;
+        return;
       }
+      // If the socket is currently connecting on boot, ws.onopen will flush desiredActivityStatus
+      // over WebSocket without burning an HTTP PUT /api/comms/settings round-trip.
+      if (isOpeningSocket || (activeWs && activeWs.readyState === WebSocket.CONNECTING)) {
+        return;
+      }
+      lastSentActivityStatus = activity;
+      void updateSocialSettings({ activityStatus: activity }).catch(() => {});
     },
   };
 });

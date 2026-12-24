@@ -57,7 +57,6 @@ import {
   fetchPublicKeysBatch,
   markConversationRead,
   uploadE2EEKeyBundle,
-  useCommsBadgeStore,
 } from '../../services/commsService';
 import {
   type CommsChannelInvite,
@@ -155,7 +154,6 @@ export const E2EECommsView: React.FC<E2EECommsViewProps> = ({
   useSubmodeTag('Fleet Comms', !drawerMode);
 
   const serverScope = getApiBaseUrl();
-  const refreshBadges = useCommsBadgeStore((s) => s.refreshUnreadCount);
 
   const wsConnected = useCommsRealtimeStore((s) => s.wsConnected);
   const reconnectNonce = useCommsRealtimeStore((s) => s.reconnectNonce);
@@ -372,7 +370,6 @@ export const E2EECommsView: React.FC<E2EECommsViewProps> = ({
       setStandardDMs(stdChannels);
       setGroups(groupChannels);
       setE2eeInbox(e2eeConvs);
-      void refreshBadges();
 
       setPeerInfoById((prev) => {
         const next = { ...prev };
@@ -397,16 +394,26 @@ export const E2EECommsView: React.FC<E2EECommsViewProps> = ({
         }
         return next;
       });
+    } catch {
+      // Non-fatal
+    }
+  }, []);
 
-      if (vaultStatus === 'ready' && e2eeConvs.length > 0) {
-        const peerIds = e2eeConvs.map((c) => c.peerPlayerId);
+  // Decrypt E2EE inbox previews separately when vault/keys or inbox change (without re-fetching channels/inbox)
+  useEffect(() => {
+    if (vaultStatus !== 'ready' || e2eeInbox.length === 0) return;
+    let active = true;
+    (async () => {
+      try {
+        const peerIds = e2eeInbox.map((c) => c.peerPlayerId);
         const batchKeys = await fetchPublicKeysBatch(peerIds).catch(
           () => ({}) as Record<number, E2EEPublicKeyView[]>
         );
+        if (!active) return;
         setPeerKeysCache((prev) => ({ ...prev, ...batchKeys }));
 
         const previews: Record<number, string> = {};
-        for (const c of e2eeConvs) {
+        for (const c of e2eeInbox) {
           if (!c.lastMessage) continue;
           if (c.lastMessage.deletedAt) {
             previews[c.conversationId] = 'Message unsent';
@@ -416,12 +423,17 @@ export const E2EECommsView: React.FC<E2EECommsViewProps> = ({
           const dec = await decryptEnvelope(c.lastMessage, pKeys);
           previews[c.conversationId] = dec.decryptionError ? '🔒 Encrypted message' : dec.plaintext;
         }
-        setE2eePreviews(previews);
+        if (active) {
+          setE2eePreviews(previews);
+        }
+      } catch {
+        // Non-fatal
       }
-    } catch {
-      // Non-fatal
-    }
-  }, [vaultStatus, decryptEnvelope, refreshBadges]);
+    })();
+    return () => {
+      active = false;
+    };
+  }, [vaultStatus, localKeysNonce, e2eeInbox, decryptEnvelope]);
 
   const loadInboxRef = useRef(loadInbox);
   loadInboxRef.current = loadInbox;
@@ -434,7 +446,7 @@ export const E2EECommsView: React.FC<E2EECommsViewProps> = ({
 
   useEffect(() => {
     void loadInbox();
-  }, [loadInbox, localKeysNonce]);
+  }, [loadInbox]);
 
   // 3. Opt-In E2EE Key Vault Actions
   const handleCreateOrRotateKey = async (rotate: boolean) => {

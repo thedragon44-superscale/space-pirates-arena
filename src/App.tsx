@@ -19,10 +19,15 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import type { DeckOpsSuiteId } from './components/common/DeckOpsSwitcher';
+import {
+  ClientSettingsSidebar,
+  useClientSettingsUiStore,
+} from './components/common/ClientSettingsSidebar';
 import { DiagnosticsTelemetryModal } from './components/common/DiagnosticsTelemetryModal';
+import { FullscreenGateOverlay } from './components/common/FullscreenGateOverlay';
 import { GlobalNavHeader, type GlobalNavMode } from './components/common/GlobalNavHeader';
 import { VariableInfoModal } from './components/common/VariableInfoModal';
-import { LoginScreen } from './components/system/LoginScreen';
+import { LoginScreen, type ReadySessionInfo } from './components/system/LoginScreen';
 import { MainMenu } from './components/system/MainMenu';
 import { DeveloperSettingsDashboard } from './components/system/DeveloperSettingsDashboard';
 import { SpacePiratesArenaView } from './components/spacePiratesArena/SpacePiratesArenaView';
@@ -57,6 +62,7 @@ import { invalidateSPAConfigCache, invalidateSPALoreAICache } from './services/s
 import { BGM_TRACK_NONE } from './audio/bgmCatalog';
 import { installGlobalUiAudio } from './audio/globalUiAudio';
 import { spAudio } from './audio/spacePiratesAudio';
+import { useFullscreenGate } from './hooks/useFullscreenGate';
 import { ensureUnitTemplatesLoaded } from './hooks/useUnitTemplates';
 
 export type { MapBuilderTab };
@@ -129,7 +135,17 @@ interface PendingNavConfirm {
 
 export default function App() {
   const shellContainerRef = useRef<HTMLDivElement | null>(null);
+  const loggingOutRef = useRef<boolean>(false);
+  const {
+    isFullscreen,
+    fsError,
+    enterFullscreen,
+    exitFullscreen,
+    clearFsError,
+  } = useFullscreenGate();
   const [player, setPlayer] = useState<PlayerSession | null>(null);
+  const [readySession, setReadySession] = useState<ReadySessionInfo | null>(null);
+  const [isLoggingOut, setIsLoggingOut] = useState<boolean>(false);
   const [restoringSession, setRestoringSession] = useState<boolean>(() => Boolean(getAuthToken()));
   const [view, setView] = useState<AppView>('login');
   const [mapBuilderInitialTab, setMapBuilderInitialTab] = useState<MapBuilderTab>('composer');
@@ -159,7 +175,8 @@ export default function App() {
 
     let active = true;
     setAuthToken(savedToken);
-    // Zero-trust restore: NEVER read role from localStorage — hydrate authoritative role directly from PostgreSQL /api/me
+    // Zero-trust restore: NEVER read role from localStorage — hydrate authoritative role directly from PostgreSQL /api/me.
+    // Keep the player in the "session_ready" entry gate rather than auto-mounting the windowed shell.
     fetchCurrentPlayer()
       .then((profile) => {
         if (!active) return;
@@ -169,14 +186,16 @@ export default function App() {
           role: normalizePlayerRole(profile.role),
           token: savedToken,
         };
-        setPlayer(verified);
-        void useStoreCartStore.getState().hydrateForPlayer(profile.balanceCents);
-        void useCommsBadgeStore.getState().refreshUnreadCount();
-        setView('main-menu');
+        setReadySession({
+          player: verified,
+          balanceCents: profile.balanceCents,
+        });
+        setView('login');
       })
       .catch(() => {
         if (!active) return;
         clearAuthToken();
+        setReadySession(null);
         setPlayer(null);
         setView('login');
       })
@@ -207,13 +226,17 @@ export default function App() {
       invalidateMapsCache();
       invalidateSPAConfigCache();
       invalidateSPALoreAICache();
+      void exitFullscreen();
+      clearFsError();
+      setReadySession(null);
       setPlayer(null);
       setArenaOverlay(null);
       useCommsUiStore.getState().reset();
+      useClientSettingsUiStore.getState().closeSidebar();
       setTestMissionId(null);
       setView('login');
     });
-  }, []);
+  }, [clearFsError, exitFullscreen]);
 
   // Pre-warm shared PostgreSQL unit templates & connect persistent Fleet Comms WS uplink once per session
   const signedInPlayerId = player?.id ?? null;
@@ -277,6 +300,7 @@ export default function App() {
   }, [view, hideNavCount, arenaOverlay, commsModalOpen]);
 
   const handleLoginSuccess = (user: PlayerSession) => {
+    setReadySession(null);
     setAuthToken(user.token || null);
     invalidateMapsCache();
     setPlayer(user);
@@ -288,19 +312,56 @@ export default function App() {
     setView('main-menu');
   };
 
-  const handleLogout = () => {
-    clearAuthToken();
-    clearE2EEMemoryCache();
-    useCommsRealtimeStore.getState().disconnect();
-    useCommsBadgeStore.getState().reset();
-    useStoreCartStore.getState().resetOnLogout();
+  const handleEnterCockpit = useCallback(async () => {
+    if (!readySession) return;
+    const entered = await enterFullscreen();
+    if (!entered) return;
+    const { player: verified, balanceCents } = readySession;
+    setReadySession(null);
+    setAuthToken(verified.token || null);
     invalidateMapsCache();
-    setPlayer(null);
+    setPlayer(verified);
+    void useStoreCartStore.getState().hydrateForPlayer(balanceCents);
+    void useCommsBadgeStore.getState().refreshUnreadCount();
     setArenaOverlay(null);
     useCommsUiStore.getState().reset();
     setTestMissionId(null);
+    setView('main-menu');
+  }, [readySession, enterFullscreen]);
+
+  const handleLogoutReadySession = useCallback(() => {
+    clearAuthToken();
+    clearFsError();
+    setReadySession(null);
+    setPlayer(null);
     setView('login');
-  };
+  }, [clearFsError]);
+
+  const handleLogout = useCallback(async () => {
+    if (loggingOutRef.current) return;
+    loggingOutRef.current = true;
+    setIsLoggingOut(true);
+    try {
+      await exitFullscreen();
+    } finally {
+      clearAuthToken();
+      clearE2EEMemoryCache();
+      useCommsRealtimeStore.getState().disconnect();
+      useCommsBadgeStore.getState().reset();
+      useStoreCartStore.getState().resetOnLogout();
+      invalidateMapsCache();
+      setReadySession(null);
+      setPlayer(null);
+      setArenaOverlay(null);
+      useCommsUiStore.getState().reset();
+      useClientSettingsUiStore.getState().closeSidebar();
+      setTestMissionId(null);
+      setPendingNavConfirm(null);
+      setView('login');
+      setIsLoggingOut(false);
+      loggingOutRef.current = false;
+    }
+  }, [exitFullscreen]);
 
   const openMapBuilder = (tab: MapBuilderTab = 'composer') => {
     setMapBuilderInitialTab(tab);
@@ -332,7 +393,18 @@ export default function App() {
   }
 
   if (view === 'login' || !player) {
-    return <LoginScreen onLoginSuccess={handleLoginSuccess} />;
+    return (
+      <LoginScreen
+        onLoginSuccess={handleLoginSuccess}
+        readySession={readySession}
+        onEnterCockpit={handleEnterCockpit}
+        onLogoutReadySession={handleLogoutReadySession}
+        enterFullscreen={enterFullscreen}
+        exitFullscreen={exitFullscreen}
+        fsError={fsError}
+        clearFsError={clearFsError}
+      />
+    );
   }
 
   const playerIsAdmin = isHouseAdminRole(player.role);
@@ -498,7 +570,9 @@ export default function App() {
   };
 
   const handleGlobalLogout = () => {
-    runGuardedNavigation(() => handleLogout());
+    runGuardedNavigation(() => {
+      void handleLogout();
+    });
   };
 
   const openArenaLobby = (openBrowser = false) => {
@@ -535,7 +609,9 @@ export default function App() {
           }}
           onOpenArenaBrowser={() => openArenaLobby(true)}
           onOpenMapBuilder={openMapBuilder}
-          onLogout={handleLogout}
+          onLogout={() => {
+            void handleLogout();
+          }}
         />
       );
     }
@@ -810,6 +886,7 @@ export default function App() {
           onSelectArmory={handleGlobalArmory}
           onOpenWallet={handleOpenWallet}
           onToggleComms={handleToggleComms}
+          onOpenClientSettings={() => useClientSettingsUiStore.getState().openSidebar()}
           onSelectDeckOpsSuite={handleSelectDeckOpsSuite}
           onLogout={handleGlobalLogout}
         />
@@ -835,6 +912,13 @@ export default function App() {
       <VariableInfoModal
         activeAdminTab={activeAdminTab}
         onNavigateTab={onNavigateAdminTab ?? undefined}
+      />
+
+      {/* Shell-level Universal Right-Side Account & Client Settings Sidebar (all players) */}
+      <ClientSettingsSidebar
+        player={player}
+        onOpenWallet={handleOpenWallet}
+        onLogout={handleGlobalLogout}
       />
 
       {/* Shell-level non-blocking Floating Diagnostic Telemetry Window (dev_tester / admin only) */}
@@ -905,6 +989,15 @@ export default function App() {
           </TacticalFrame>
         </DialogContent>
       </Dialog>
+
+      {/* Steam-style Fullscreen Enforcement Gate (blocks windowed UI without unmounting WebGL2/WebSocket) */}
+      <FullscreenGateOverlay
+        visible={!isFullscreen && !isLoggingOut}
+        fsError={fsError}
+        username={player.username}
+        onResumeFullscreen={enterFullscreen}
+        onLogout={handleLogout}
+      />
     </div>
   );
 }

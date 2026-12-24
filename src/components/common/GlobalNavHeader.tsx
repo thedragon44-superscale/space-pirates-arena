@@ -2,7 +2,7 @@
 // Unified fixed-height (48px) inside-the-cockpit command strip shared across all non-match viewports.
 // Consolidates primary navigation into 4 chamfered canopy tabs (PLAY, FLEET, ARMORY, COMMS)
 // plus the role/build-flag gated Deck Ops Engineering Bay switcher.
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo } from 'react';
 import {
   Check,
   Coins,
@@ -11,9 +11,8 @@ import {
   HelpCircle,
   Lock,
   LogOut,
-  Maximize2,
-  Minimize2,
   Music,
+  Settings,
   ShoppingBag,
   Users,
   VolumeX,
@@ -54,11 +53,6 @@ import {
 } from '@/components/ui/tooltip';
 import { DeckOpsSwitcher, type DeckOpsSuiteId } from './DeckOpsSwitcher';
 import { useVariableInfoStore } from './VariableInfoModal';
-import {
-  getFullscreenState,
-  subscribeFullscreenChange,
-  toggleFullscreen,
-} from '../../utils/fullscreen';
 
 export type GlobalNavMode = 'play' | 'fleet' | 'armory' | null;
 
@@ -74,6 +68,7 @@ export interface GlobalNavHeaderProps {
   onSelectArmory: () => void;
   onOpenWallet: () => void;
   onToggleComms: () => void;
+  onOpenClientSettings: () => void;
   onSelectDeckOpsSuite: (suite: DeckOpsSuiteId) => void;
   onLogout: () => void;
 }
@@ -90,6 +85,7 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
   onSelectArmory,
   onOpenWallet,
   onToggleComms,
+  onOpenClientSettings,
   onSelectDeckOpsSuite,
   onLogout,
 }) => {
@@ -109,25 +105,6 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
   );
   const menuBgmActive = menuBgmTrack !== BGM_TRACK_NONE;
   const menuBgmLabel = getBgmTrackLabel(menuBgmTrack, BGM_TRACK_NONE);
-
-  const [isFullscreen, setIsFullscreen] = useState(false);
-
-  useEffect(() => {
-    let mounted = true;
-    getFullscreenState().then((full) => {
-      if (mounted) setIsFullscreen(full);
-    });
-    const unsubscribe = subscribeFullscreenChange(setIsFullscreen);
-    return () => {
-      mounted = false;
-      unsubscribe();
-    };
-  }, []);
-
-  const handleToggleFullscreen = async () => {
-    const next = await toggleFullscreen();
-    setIsFullscreen(next);
-  };
 
   return (
     <TooltipProvider delay={150}>
@@ -318,19 +295,34 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
             </TooltipContent>
           </Tooltip>
 
-          {/* Commander Identity Well */}
-          <div className="hidden md:flex items-center gap-2 h-8 px-2.5 spa-surface-well spa-chamfer-sm max-w-[210px]">
-            <span className="size-1.5 bg-[var(--spa-emerald)] shrink-0" />
-            <span className="text-[11px] font-mono font-semibold text-[var(--spa-text-primary)] truncate">
-              {player.username}
-            </span>
-            {isAdmin && (
-              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 spa-chamfer-sm bg-[rgba(255,157,0,0.18)] border border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)] font-display text-[9px] font-bold uppercase tracking-[0.12em] leading-none shrink-0">
-                <Crown className="size-2.5" />
-                <span>Admin</span>
+          {/* Commander Identity Well — opens right-side Account & Client Settings Sidebar */}
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <button
+                  type="button"
+                  aria-label="Open Account and Graphics Settings"
+                  onClick={onOpenClientSettings}
+                  className="inline-flex items-center gap-2 h-8 px-2.5 spa-surface-well spa-chamfer-sm border border-transparent hover:border-[var(--spa-border-cyan)] hover:bg-[var(--spa-cyan-dim)] max-w-[210px] spa-snap cursor-pointer shrink-0"
+                />
+              }
+            >
+              <span className="size-1.5 bg-[var(--spa-emerald)] shrink-0" />
+              <span className="hidden md:inline text-[11px] font-mono font-semibold text-[var(--spa-text-primary)] truncate">
+                {player.username}
               </span>
-            )}
-          </div>
+              {isAdmin && (
+                <span className="hidden md:inline-flex items-center gap-1 px-1.5 py-0.5 spa-chamfer-sm bg-[rgba(255,157,0,0.18)] border border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)] font-display text-[9px] font-bold uppercase tracking-[0.12em] leading-none shrink-0">
+                  <Crown className="size-2.5" />
+                  <span>Admin</span>
+                </span>
+              )}
+              <Settings className="size-3.5 text-[var(--spa-cyan)] shrink-0" />
+            </TooltipTrigger>
+            <TooltipContent side="bottom" className="font-mono text-[10px]">
+              Account &amp; Graphics Settings (Per-Device)
+            </TooltipContent>
+          </Tooltip>
 
           {/* Deck Ops Trigger (Wrench — strictly gated by dev/admin role & __ENABLE_ADMIN_TOOLS__) */}
           <DeckOpsSwitcher
@@ -457,33 +449,21 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
             </TooltipContent>
           </Tooltip>
 
-          {/* Fullscreen Toggle */}
+          {/* Fullscreen Status (Read-Only) */}
           <Tooltip>
             <TooltipTrigger
               render={
-                <button
-                  type="button"
-                  onClick={handleToggleFullscreen}
-                  title={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
-                  aria-label={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
-                  aria-pressed={isFullscreen}
-                  className={cn(
-                    'size-8 inline-flex items-center justify-center spa-chamfer-sm border spa-snap cursor-pointer shrink-0',
-                    isFullscreen
-                      ? 'bg-[rgba(0,229,255,0.16)] border-[var(--spa-border-cyan)] text-[var(--spa-cyan)] hover:brightness-110'
-                      : 'bg-[rgba(8,12,22,0.86)] border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-cyan)] hover:bg-[var(--spa-cyan-dim)] hover:text-[var(--spa-cyan)]'
-                  )}
+                <span
+                  aria-label="Fullscreen: Locked"
+                  className="h-8 px-2 inline-flex items-center gap-1.5 spa-chamfer-sm border bg-[rgba(0,229,255,0.1)] border-[var(--spa-border-cyan)] text-[var(--spa-cyan)] font-mono text-[10px] font-semibold uppercase tracking-[0.1em] shrink-0 cursor-default"
                 />
               }
             >
-              {isFullscreen ? (
-                <Minimize2 className="size-3.5" />
-              ) : (
-                <Maximize2 className="size-3.5" />
-              )}
+              <Lock className="size-3 shrink-0" />
+              <span className="hidden xl:inline">Fullscreen: Locked</span>
             </TooltipTrigger>
             <TooltipContent side="bottom" className="font-mono text-[10px]">
-              {isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
+              Fullscreen: Locked
             </TooltipContent>
           </Tooltip>
 

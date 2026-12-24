@@ -486,6 +486,7 @@ uniform sampler2DArray u_diffuseArr;
 uniform sampler2DArray u_normalArr;
 uniform sampler2DArray u_ormArr;
 uniform float u_linearMode;
+uniform int uPbrQuality; // 0 = albedo only, 1 = albedo + normal, 2 = full PBR + ORM
 
 layout(std140) uniform LightsBlock {
   vec4 u_lightMeta;       // x: float(lightCount)
@@ -554,12 +555,6 @@ void main() {
   float alpha = diffSample.a * v_factionPrimary.a;
   if (alpha < 0.01) discard;
 
-  vec4 orm = texture(u_ormArr, uvw);
-  float roughness = clamp(orm.r, 0.16, 0.92);
-  float metallic = clamp(orm.g, 0.0, 0.95);
-  float emissiveMask = orm.b;
-  float teamPaintMask = orm.a;
-
   // Unpack progressive hull damage char (integer 0..15) and 45ms hit-flash (fractional 0..0.99)
   float packedDmgFlash = max(v_rotBankFlashDamage.w, 0.0);
   float hullDamage = clamp(floor(packedDmgFlash) / 15.0, 0.0, 1.0);
@@ -568,6 +563,34 @@ void main() {
   // Decode sRGB albedo + faction primary into linear space
   vec3 baseAlbedo = pow(max(diffSample.rgb, vec3(0.0)), vec3(2.2));
   vec3 factionLin = pow(max(v_factionPrimary.rgb, vec3(0.0)), vec3(2.2));
+
+  // Low PBR tier (uPbrQuality == 0): albedo-only fast path (skips ORM, normal map & GGX loops)
+  if (uPbrQuality <= 0) {
+    vec3 albedoLow = baseAlbedo;
+    if (hullDamage > 0.01) {
+      albedoLow *= (1.0 - hullDamage * 0.45);
+    }
+    vec3 flashLow = mix(vec3(1.0), factionLin, 0.25) * (hitFlash * (u_linearMode > 0.5 ? 1.8 : 0.85));
+    vec3 finalLow = albedoLow * vec3(1.05, 1.04, 1.06) + factionLin * 0.08 + flashLow;
+    if (u_linearMode < 0.5) {
+      finalLow = finalLow / (finalLow + vec3(1.0));
+      finalLow = pow(clamp(finalLow, 0.0, 1.0), vec3(1.0 / 2.2));
+    }
+    outColor = vec4(finalLow, alpha);
+    return;
+  }
+
+  float roughness = 0.55;
+  float metallic = 0.35;
+  float emissiveMask = 0.0;
+  float teamPaintMask = 0.0;
+  if (uPbrQuality >= 2) {
+    vec4 orm = texture(u_ormArr, uvw);
+    roughness = clamp(orm.r, 0.16, 0.92);
+    metallic = clamp(orm.g, 0.0, 0.95);
+    emissiveMask = orm.b;
+    teamPaintMask = orm.a;
+  }
 
   // Apply faction / livery paint onto masked armor panels while preserving panel shading detail
   float baseLuma = dot(baseAlbedo, vec3(0.2126, 0.7152, 0.0722));

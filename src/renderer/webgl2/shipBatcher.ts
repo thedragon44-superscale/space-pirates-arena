@@ -243,6 +243,7 @@ interface InstancedShipLocations {
   normalArr: WebGLUniformLocation | null;
   ormArr: WebGLUniformLocation | null;
   linearMode: WebGLUniformLocation | null;
+  pbrQuality: WebGLUniformLocation | null;
 }
 
 export class ShipBatcher {
@@ -347,6 +348,7 @@ export class ShipBatcher {
         normalArr: gl.getUniformLocation(this.prog, 'u_normalArr'),
         ormArr: gl.getUniformLocation(this.prog, 'u_ormArr'),
         linearMode: gl.getUniformLocation(this.prog, 'u_linearMode'),
+        pbrQuality: gl.getUniformLocation(this.prog, 'uPbrQuality'),
       };
     }
 
@@ -521,7 +523,8 @@ export class ShipBatcher {
     bounds: WorldBounds,
     linearMode: number,
     shadowsEnabled = true,
-    skipUnit?: (u: RenderUnit) => boolean
+    skipUnit?: (u: RenderUnit) => boolean,
+    pbrQuality: 0 | 1 | 2 = 2
   ): void {
     if (
       !this.prog ||
@@ -730,6 +733,9 @@ export class ShipBatcher {
     gl.uniform2f(this.loc.viewSize, w, h);
     gl.uniform3f(this.loc.cam, camX, camY, scale);
     gl.uniform1f(this.loc.linearMode, linearMode);
+    if (this.loc.pbrQuality !== null) {
+      gl.uniform1i(this.loc.pbrQuality, pbrQuality);
+    }
     gl.uniform1i(this.loc.diffuseArr, 0);
 
     gl.activeTexture(gl.TEXTURE1);

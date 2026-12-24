@@ -1854,6 +1854,96 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                             />
                           </div>
                         </div>
+
+                        {/* Sub-deck 3F: Global Network & Interpolation Safety Bounds (Full Width) */}
+                        <div className="lg:col-span-2 rounded-none border-2 border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] p-3 flex flex-col gap-2.5">
+                          <div className="flex items-center justify-between gap-2 border-b border-[var(--spa-border-dim)] pb-1.5">
+                            <span className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--spa-cyan)]">
+                              [3F // NETWORK &amp; INTERPOLATION BOUNDS]
+                            </span>
+                            <span className="font-mono text-[9px] text-[var(--spa-text-muted)] uppercase">
+                              Authoritative clamp for all client smoothing modes
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                            <TacticalField
+                              fieldId="broadcastHz"
+                              helpKey="broadcastHz"
+                              label="Snapshot Broadcast Rate"
+                              dirty={tnDirty('broadcastHz')}
+                              delta={fmtRsDelta(savedRuleset?.tuning.broadcastHz ?? 30, rulesetDraft.tuning.broadcastHz ?? 30)}
+                              onUndo={savedRuleset ? () => patchTuning({ broadcastHz: savedRuleset.tuning.broadcastHz ?? 30 }) : undefined}
+                            >
+                              <TacticalNumberInput
+                                min={10}
+                                max={30}
+                                step={1}
+                                fallback={30}
+                                integer
+                                unit="Hz"
+                                scrubbable
+                                dirty={tnDirty('broadcastHz')}
+                                value={rulesetDraft.tuning.broadcastHz ?? 30}
+                                onCommit={(v) => patchTuning({ broadcastHz: Math.max(10, Math.min(30, Math.round(v))) })}
+                              />
+                            </TacticalField>
+
+                            <TacticalField
+                              fieldId="minRenderDelayMs"
+                              helpKey="minRenderDelayMs"
+                              label="Min Client Render Delay"
+                              dirty={tnDirty('minRenderDelayMs')}
+                              delta={fmtRsDelta(savedRuleset?.tuning.minRenderDelayMs ?? 65, rulesetDraft.tuning.minRenderDelayMs ?? 65)}
+                              onUndo={savedRuleset ? () => patchTuning({ minRenderDelayMs: savedRuleset.tuning.minRenderDelayMs ?? 65 }) : undefined}
+                            >
+                              <TacticalNumberInput
+                                min={30}
+                                max={250}
+                                step={5}
+                                fallback={65}
+                                integer
+                                unit="ms"
+                                scrubbable
+                                dirty={tnDirty('minRenderDelayMs')}
+                                value={rulesetDraft.tuning.minRenderDelayMs ?? 65}
+                                onCommit={(v) => {
+                                  const nextMin = Math.max(30, Math.min(250, Math.round(v)));
+                                  const curMax = rulesetDraft.tuning.maxRenderDelayMs ?? 200;
+                                  patchTuning({
+                                    minRenderDelayMs: nextMin,
+                                    maxRenderDelayMs: Math.max(curMax, nextMin),
+                                  });
+                                }}
+                              />
+                            </TacticalField>
+
+                            <TacticalField
+                              fieldId="maxRenderDelayMs"
+                              helpKey="maxRenderDelayMs"
+                              label="Max Client Render Delay"
+                              dirty={tnDirty('maxRenderDelayMs')}
+                              delta={fmtRsDelta(savedRuleset?.tuning.maxRenderDelayMs ?? 200, rulesetDraft.tuning.maxRenderDelayMs ?? 200)}
+                              onUndo={savedRuleset ? () => patchTuning({ maxRenderDelayMs: savedRuleset.tuning.maxRenderDelayMs ?? 200 }) : undefined}
+                            >
+                              <TacticalNumberInput
+                                min={65}
+                                max={400}
+                                step={5}
+                                fallback={200}
+                                integer
+                                unit="ms"
+                                scrubbable
+                                dirty={tnDirty('maxRenderDelayMs')}
+                                value={rulesetDraft.tuning.maxRenderDelayMs ?? 200}
+                                onCommit={(v) => {
+                                  const curMin = rulesetDraft.tuning.minRenderDelayMs ?? 65;
+                                  const nextMax = Math.max(curMin, Math.min(400, Math.round(v)));
+                                  patchTuning({ maxRenderDelayMs: nextMax });
+                                }}
+                              />
+                            </TacticalField>
+                          </div>
+                        </div>
                       </div>
                     </section>
                   </div>
