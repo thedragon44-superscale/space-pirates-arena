@@ -19,6 +19,7 @@ export interface TacticalTabBarProps<T extends string = string> {
   onChange: (value: T) => void;
   orientation?: 'horizontal' | 'vertical';
   size?: 'sm' | 'md';
+  uiId?: string;
   className?: string;
 }
 
@@ -42,6 +43,7 @@ export function TacticalTabBar<T extends string = string>({
   onChange,
   orientation = 'horizontal',
   size = 'md',
+  uiId,
   className,
 }: TacticalTabBarProps<T>) {
   const isVertical = orientation === 'vertical';
@@ -50,6 +52,7 @@ export function TacticalTabBar<T extends string = string>({
     <div
       role="tablist"
       aria-orientation={orientation}
+      data-ui-id={uiId}
       className={cn(
         'flex gap-1',
         isVertical

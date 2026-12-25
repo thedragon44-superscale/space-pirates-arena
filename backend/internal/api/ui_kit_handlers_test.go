@@ -170,4 +170,67 @@ func TestAdminUiKitHandlers_AuthAndValidation(t *testing.T) {
 	if got := *layoutPayload.LayoutOverrides[models.UiLayoutRegionCanopyFrame].RailRatio; got != 0.10 {
 		t.Fatalf("expected canopy_frame.railRatio clamped to 0.10, got %v", got)
 	}
+
+	// Theme token validation: reject invalid color and invalid font.
+	badThemeReq := httptest.NewRequest(
+		http.MethodPut,
+		"/api/admin/ui-kits/1",
+		strings.NewReader(`{"name":"Bad Theme","slots":{},"themeTokens":{"cyan":"javascript:alert(1)"}}`),
+	)
+	badThemeRec := httptest.NewRecorder()
+	AdminUiKitByIDHandler(badThemeRec, badThemeReq)
+	if badThemeRec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for invalid theme color, got %d", badThemeRec.Code)
+	}
+
+	badFontReq := httptest.NewRequest(
+		http.MethodPut,
+		"/api/admin/ui-kits/1",
+		strings.NewReader(`{"name":"Bad Font","slots":{},"themeTokens":{"fontDisplay":"Comic Sans MS"}}`),
+	)
+	badFontRec := httptest.NewRecorder()
+	AdminUiKitByIDHandler(badFontRec, badFontReq)
+	if badFontRec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for unsupported font, got %d", badFontRec.Code)
+	}
+
+	// Element override validation: reject bad uiId and clamp valid values.
+	badElReq := httptest.NewRequest(
+		http.MethodPut,
+		"/api/admin/ui-kits/1",
+		strings.NewReader(`{"name":"Bad El","slots":{},"elementOverrides":{"bad selector {}":{"widthPx":200}}}`),
+	)
+	badElRec := httptest.NewRecorder()
+	AdminUiKitByIDHandler(badElRec, badElReq)
+	if badElRec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for invalid uiId, got %d", badElRec.Code)
+	}
+
+	hugeElW := 9999
+	elWeight := 730
+	colSpan := "full"
+	bgColor := "#12141cff"
+	elPayload := models.SaveUiKitRequest{
+		Name:  "Theme + Element Kit",
+		Slots: map[string]models.UiKitSlotConfig{},
+		ThemeTokens: map[string]string{
+			"cyan":        "#00e5ff",
+			"fontDisplay": "Rajdhani",
+		},
+		ElementOverrides: map[string]models.UiElementOverride{
+			"dev.admin_tuning_card": {
+				WidthPx:         &hugeElW,
+				ColSpan:         &colSpan,
+				FontWeight:      &elWeight,
+				BackgroundColor: &bgColor,
+			},
+		},
+	}
+	if err := db.ValidateSaveUiKitRequest(&elPayload); err != nil {
+		t.Fatalf("expected valid theme+element payload, got %v", err)
+	}
+	el := elPayload.ElementOverrides["dev.admin_tuning_card"]
+	if *el.WidthPx != 2400 || *el.ColSpan != "full" || *el.FontWeight != 700 || *el.BackgroundColor != "#12141cff" {
+		t.Fatalf("unexpected validated element override: %#v", el)
+	}
 }

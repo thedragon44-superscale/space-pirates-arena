@@ -21,6 +21,8 @@ export interface TacticalFrameProps extends React.HTMLAttributes<HTMLDivElement>
   interactive?: boolean;
   /** Optional classes applied to the inner content wrapper. */
   contentClassName?: string;
+  /** Optional stable identifier enabling click-to-edit overrides in the Live UI Editor. */
+  uiId?: string;
   children: React.ReactNode;
 }
 
@@ -81,6 +83,7 @@ export const TacticalFrame = React.forwardRef<HTMLDivElement, TacticalFrameProps
       interactive = false,
       className,
       contentClassName,
+      uiId,
       children,
       ...rest
     },
@@ -106,6 +109,8 @@ export const TacticalFrame = React.forwardRef<HTMLDivElement, TacticalFrameProps
     return (
       <div
         ref={ref}
+        data-ui-id={uiId}
+        data-ui-kind="chamfer-shell"
         className={cn(
           'relative flex flex-col p-[1px] spa-snap',
           OUTER_CHAMFER[chamfer],
@@ -119,6 +124,7 @@ export const TacticalFrame = React.forwardRef<HTMLDivElement, TacticalFrameProps
         {...rest}
       >
         <div
+          data-ui-surface="true"
           className={cn(
             'relative flex-auto min-h-0 w-full overflow-hidden flex flex-col',
             INNER_CHAMFER[chamfer],
@@ -243,7 +249,10 @@ export const TacticalFrame = React.forwardRef<HTMLDivElement, TacticalFrameProps
           )}
 
           {/* Frame Body */}
-          <div className={cn('relative z-10 flex-1 min-h-0 flex flex-col', contentClassName)}>
+          <div
+            data-ui-body="true"
+            className={cn('relative z-10 flex-1 min-h-0 flex flex-col', contentClassName)}
+          >
             {children}
           </div>
         </div>

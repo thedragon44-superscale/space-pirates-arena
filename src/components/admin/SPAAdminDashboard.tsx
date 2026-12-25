@@ -66,7 +66,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip';
 import { useDiagnosticsModalStore } from '../../services/diagnosticsCollector';
-import { countLayoutOverrideDiffs, useUiKitStore } from '../../services/uiKitService';
+import { countAllUiKitDraftDiffs, useUiKitStore } from '../../services/uiKitService';
 import type { DeckOpsSuiteId } from '../common/DeckOpsSwitcher';
 import {
   ConfigHelpTrigger,
@@ -294,12 +294,17 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
   const toggleLiveTuner = useUiKitStore((s) => s.toggleLiveTuner);
   const activeUiKit = useUiKitStore((s) => s.activeKit);
   const draftLayoutOverrides = useUiKitStore((s) => s.draftLayoutOverrides);
+  const draftThemeTokens = useUiKitStore((s) => s.draftThemeTokens);
+  const draftElementOverrides = useUiKitStore((s) => s.draftElementOverrides);
   const liveTunerDirtyCount = useMemo(
     () =>
-      draftLayoutOverrides
-        ? countLayoutOverrideDiffs(draftLayoutOverrides, activeUiKit?.layoutOverrides)
-        : 0,
-    [draftLayoutOverrides, activeUiKit?.layoutOverrides]
+      countAllUiKitDraftDiffs(
+        activeUiKit,
+        draftLayoutOverrides,
+        draftThemeTokens,
+        draftElementOverrides
+      ),
+    [activeUiKit, draftLayoutOverrides, draftThemeTokens, draftElementOverrides]
   );
   const [railExpanded, setRailExpanded] = useState<boolean>(false);
   const [spaAdminConfig, setSpaAdminConfig] = useState<SPAAdminConfigResponse | null>(null);

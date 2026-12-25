@@ -651,9 +651,10 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
       <ScrollArea className="relative z-10 flex-1 min-h-0">
         {filterTab === 'unopened_packs' ? (
           /* UNOPENED PACKS BAY + PACK REVEAL STAGE */
-          <div className="max-w-7xl mx-auto p-4 sm:p-5 flex flex-col gap-4">
+          <div data-ui-id="store.packs_workspace" className="max-w-7xl mx-auto p-4 sm:p-5 flex flex-col gap-4">
             {/* Crafting Material Strip */}
             <TacticalFrame
+              uiId="store.crafting_strip"
               variant="bulkhead"
               chamfer="sm"
               accent="amber"

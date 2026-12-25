@@ -49,6 +49,8 @@ export interface TacticalSelectProps {
   className?: string;
   triggerClassName?: string;
   contentClassName?: string;
+  positionerClassName?: string;
+  tunerChrome?: boolean;
 }
 
 const ACCENT_HOVER_FOCUS: Record<TacticalSelectAccent, string> = {
@@ -83,6 +85,8 @@ export const TacticalSelect: React.FC<TacticalSelectProps> = ({
   className,
   triggerClassName,
   contentClassName,
+  positionerClassName,
+  tunerChrome = false,
 }) => {
   const [query, setQuery] = useState('');
   const isEmpty = options.length === 0;
@@ -165,6 +169,8 @@ export const TacticalSelect: React.FC<TacticalSelectProps> = ({
 
       <SelectContent
         align={align}
+        positionerClassName={positionerClassName}
+        tunerChrome={tunerChrome}
         className={cn('min-w-[180px]', contentClassName)}
       >
         {searchable && (

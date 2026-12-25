@@ -12,6 +12,7 @@ export interface ChamferButtonProps extends React.ButtonHTMLAttributes<HTMLButto
   size?: ChamferButtonSize;
   /** Renders a visual span instead of a native <button> (for CTAs nested inside clickable cards). */
   asSpan?: boolean;
+  uiId?: string;
 }
 
 const SIZE_CLASSES: Record<ChamferButtonSize, string> = {
@@ -45,6 +46,7 @@ export const ChamferButton = React.forwardRef<HTMLButtonElement, ChamferButtonPr
       variant = 'telemetry',
       size = 'md',
       asSpan = false,
+      uiId,
       disabled,
       className,
       children,
@@ -66,6 +68,8 @@ export const ChamferButton = React.forwardRef<HTMLButtonElement, ChamferButtonPr
 
     const innerContent = (
       <span
+        data-ui-surface="true"
+        data-ui-body="true"
         className={cn(
           'relative w-full h-full inline-flex items-center justify-center uppercase font-display spa-chamfer-sm-inner spa-snap',
           SIZE_CLASSES[size],
@@ -112,7 +116,11 @@ export const ChamferButton = React.forwardRef<HTMLButtonElement, ChamferButtonPr
     );
 
     if (asSpan) {
-      return <span className={outerClasses}>{innerContent}</span>;
+      return (
+        <span data-ui-id={uiId} data-ui-kind="chamfer-shell" className={outerClasses}>
+          {innerContent}
+        </span>
+      );
     }
 
     return (
@@ -120,6 +128,8 @@ export const ChamferButton = React.forwardRef<HTMLButtonElement, ChamferButtonPr
         ref={ref}
         type={type}
         disabled={disabled}
+        data-ui-id={uiId}
+        data-ui-kind="chamfer-shell"
         className={outerClasses}
         {...rest}
       >

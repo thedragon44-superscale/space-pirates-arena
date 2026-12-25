@@ -21,6 +21,7 @@ export interface TelemetryWellProps extends React.HTMLAttributes<HTMLDivElement>
   pipColor?: string;
   compact?: boolean;
   contentClassName?: string;
+  uiId?: string;
   children?: React.ReactNode;
 }
 
@@ -53,6 +54,7 @@ export const TelemetryWell = React.forwardRef<HTMLDivElement, TelemetryWellProps
       compact = false,
       className,
       contentClassName,
+      uiId,
       children,
       ...rest
     },
@@ -64,6 +66,8 @@ export const TelemetryWell = React.forwardRef<HTMLDivElement, TelemetryWellProps
     return (
       <div
         ref={ref}
+        data-ui-id={uiId}
+        data-ui-kind="chamfer-shell"
         className={cn(
           'relative p-[1px] spa-snap',
           chamfer === 'sm' && 'spa-chamfer-sm',
@@ -73,6 +77,8 @@ export const TelemetryWell = React.forwardRef<HTMLDivElement, TelemetryWellProps
         {...rest}
       >
         <div
+          data-ui-surface="true"
+          data-ui-body="true"
           className={cn(
             'relative h-full w-full spa-surface-well-fill spa-tabular',
             chamfer === 'sm' && 'spa-chamfer-sm-inner',

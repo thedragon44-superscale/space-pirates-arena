@@ -56,6 +56,8 @@ function SelectTrigger({
 
 function SelectContent({
   className,
+  positionerClassName,
+  tunerChrome = false,
   children,
   side = "bottom",
   sideOffset = 4,
@@ -67,7 +69,10 @@ function SelectContent({
   Pick<
     SelectPrimitive.Positioner.Props,
     "align" | "alignOffset" | "side" | "sideOffset" | "alignItemWithTrigger"
-  >) {
+  > & {
+    positionerClassName?: string
+    tunerChrome?: boolean
+  }) {
   return (
     <SelectPrimitive.Portal>
       <SelectPrimitive.Positioner
@@ -76,10 +81,12 @@ function SelectContent({
         align={align}
         alignOffset={alignOffset}
         alignItemWithTrigger={alignItemWithTrigger}
-        className="isolate z-[110]"
+        data-ui-tuner-chrome={tunerChrome ? "true" : undefined}
+        className={cn("isolate z-[110]", positionerClassName)}
       >
         <SelectPrimitive.Popup
           data-slot="select-content"
+          data-ui-tuner-chrome={tunerChrome ? "true" : undefined}
           className={cn(
             "relative isolate z-[110] max-h-(--available-height) w-(--anchor-width) min-w-36 origin-(--transform-origin) overflow-x-hidden overflow-y-auto spa-chamfer-sm spa-surface-bulkhead text-[var(--spa-text-primary)] shadow-[0_16px_42px_rgba(0,0,0,0.86)] transition-opacity duration-75 ease-linear data-ending-style:opacity-0 data-starting-style:opacity-0",
             className

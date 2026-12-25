@@ -12,6 +12,7 @@ export interface SecondaryWorkbenchBarProps {
   center?: React.ReactNode;
   right?: React.ReactNode;
   accent?: SecondaryWorkbenchBarAccent;
+  uiId?: string;
   className?: string;
 }
 
@@ -28,6 +29,7 @@ export const SecondaryWorkbenchBar: React.FC<SecondaryWorkbenchBarProps> = ({
   center,
   right,
   accent = 'none',
+  uiId,
   className,
 }) => {
   const headerPlateSlot = useUiKitStore((s) => s.activeKit?.slots?.panel_header_plate);
@@ -35,6 +37,7 @@ export const SecondaryWorkbenchBar: React.FC<SecondaryWorkbenchBarProps> = ({
 
   return (
     <div
+      data-ui-id={uiId}
       className={cn(
         'sticky top-0 z-20 h-10 shrink-0 w-full px-3 sm:px-4 spa-surface-bulkhead border-x-0 border-t-0 border-b border-[var(--spa-border-dim)] flex items-center justify-between gap-2 select-none overflow-hidden',
         accent !== 'none' &&

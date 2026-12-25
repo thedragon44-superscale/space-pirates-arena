@@ -1,5 +1,6 @@
 // src/components/common/FloatingWindow.tsx
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { GripVertical, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
@@ -24,6 +25,8 @@ export interface FloatingWindowProps {
   onFocus?: () => void;
   widthClass?: string;
   maxHeightClass?: string;
+  portalToBody?: boolean;
+  tunerChrome?: boolean;
   footer?: React.ReactNode;
   children: React.ReactNode;
 }
@@ -45,6 +48,8 @@ export const FloatingWindow: React.FC<FloatingWindowProps> = ({
   onFocus,
   widthClass = 'w-80',
   maxHeightClass = 'max-h-[calc(100%-32px)]',
+  portalToBody = false,
+  tunerChrome = false,
   footer,
   children,
 }) => {
@@ -175,9 +180,10 @@ export const FloatingWindow: React.FC<FloatingWindowProps> = ({
 
   if (!isOpen) return null;
 
-  return (
+  const windowNode = (
     <div
       ref={winRef}
+      data-ui-tuner-chrome={tunerChrome ? 'true' : undefined}
       style={{
         left: pos ? `${pos.x}px` : undefined,
         top: pos ? `${pos.y}px` : undefined,
@@ -192,7 +198,8 @@ export const FloatingWindow: React.FC<FloatingWindowProps> = ({
       onWheel={(e) => e.stopPropagation()}
       onContextMenu={(e) => e.stopPropagation()}
       className={cn(
-        'pointer-events-auto absolute flex flex-col spa-chamfer-md spa-surface-bulkhead shadow-[0_24px_64px_rgba(0,0,0,0.88)] text-[var(--spa-text-primary)] overflow-hidden select-none',
+        'pointer-events-auto flex flex-col spa-chamfer-md spa-surface-bulkhead shadow-[0_24px_64px_rgba(0,0,0,0.88)] text-[var(--spa-text-primary)] overflow-hidden select-none',
+        portalToBody ? 'fixed' : 'absolute',
         widthClass,
         maxHeightClass
       )}
@@ -257,4 +264,9 @@ export const FloatingWindow: React.FC<FloatingWindowProps> = ({
       )}
     </div>
   );
+
+  if (portalToBody && typeof document !== 'undefined') {
+    return createPortal(windowNode, document.body);
+  }
+  return windowNode;
 };

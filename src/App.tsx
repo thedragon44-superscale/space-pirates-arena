@@ -125,6 +125,14 @@ const LazyUiLayoutLiveTunerModal = __ENABLE_ADMIN_TOOLS__
     )
   : null;
 
+const LazyUiElementGizmoOverlay = __ENABLE_ADMIN_TOOLS__
+  ? React.lazy(() =>
+      import('./components/admin/UiElementGizmoOverlay').then((m) => ({
+        default: m.UiElementGizmoOverlay,
+      }))
+    )
+  : null;
+
 const LazyUniversalMapBuilder = React.lazy(() =>
   import('./components/mapBuilder/UniversalMapBuilder').then((m) => ({
     default: m.UniversalMapBuilder,
@@ -231,6 +239,23 @@ export default function App() {
       window.removeEventListener(UI_KIT_UPDATED_EVENT, hydrate);
     };
   }, []);
+
+  // Global Admin Hotkey: Alt+Shift+L toggles the Pop-Out Live UI Editor (disabled during active 60Hz matches)
+  const canUseLiveUiEditor = Boolean(
+    __ENABLE_ADMIN_TOOLS__ && player && isHouseAdminRole(player.role)
+  );
+  useEffect(() => {
+    if (!canUseLiveUiEditor) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (useShellStore.getState().hideNavCount > 0) return;
+      if (e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'l') {
+        e.preventDefault();
+        useUiKitStore.getState().toggleLiveTuner();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [canUseLiveUiEditor]);
 
   // Force re-authentication and clear server-scoped caches whenever the active server URL changes
   const lastApiBaseUrlRef = useRef<string>(getApiBaseUrl());
@@ -952,7 +977,14 @@ export default function App() {
         />
       )}
 
-      {/* Shell-level non-blocking Floating Live Layout Tuner Window (house_admin + admin build only) */}
+      {/* Shell-level non-blocking Floating Live UI Editor + Window Transform Gizmo (house_admin + admin build only) */}
+      {__ENABLE_ADMIN_TOOLS__ &&
+        LazyUiElementGizmoOverlay &&
+        isHouseAdminRole(player.role) && (
+          <Suspense fallback={null}>
+            <LazyUiElementGizmoOverlay player={player} />
+          </Suspense>
+        )}
       {__ENABLE_ADMIN_TOOLS__ &&
         LazyUiLayoutLiveTunerModal &&
         isHouseAdminRole(player.role) && (

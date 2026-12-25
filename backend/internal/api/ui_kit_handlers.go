@@ -14,7 +14,7 @@ import (
 	"space-pirates-arena-server/internal/models"
 )
 
-const maxUiKitPayloadBytes = 128 * 1024 // 128 KB
+const maxUiKitPayloadBytes = 512 * 1024 // 512 KB (supports up to 200 elementOverrides + themeTokens)
 
 // Indirection hook for unit tests; always requireHouseAdmin in production.
 var uiKitAdminGate = func(w http.ResponseWriter, r *http.Request) bool {
@@ -41,6 +41,12 @@ func GetPublicActiveUiKitHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	if kit.LayoutOverrides == nil {
 		kit.LayoutOverrides = map[string]models.UiLayoutRegionConfig{}
+	}
+	if kit.ThemeTokens == nil {
+		kit.ThemeTokens = map[string]string{}
+	}
+	if kit.ElementOverrides == nil {
+		kit.ElementOverrides = map[string]models.UiElementOverride{}
 	}
 	raw, err := json.Marshal(kit)
 	if err != nil {

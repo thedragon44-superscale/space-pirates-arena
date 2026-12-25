@@ -1,7 +1,7 @@
 // src/services/uiKitService.ts
-// Public hydration, Admin CRUD API client, Zustand store, and CSS custom-property applicator
-// for the Modular UI Kit System (6 core asset slots + 6 bounded layout override regions
-// + Pop-Out Live Layout Tuner draft preview state).
+// Public hydration, Admin CRUD API client, Zustand store, and dynamic CSS style engine
+// for the Modular UI Kit System (6 asset slots + 6 layout regions + Global Theme Tokens
+// + Open Per-Element data-ui-id Overrides + Pop-Out Live UI Editor draft state).
 import { create } from 'zustand';
 import { getApiBaseUrl } from '../config';
 import { getAuthHeaders } from './walletService';
@@ -55,6 +55,115 @@ export interface UiLayoutRegionConfig {
 }
 
 export type UiLayoutOverrides = Partial<Record<UiLayoutRegionKey, UiLayoutRegionConfig>>;
+
+export type UiThemeColorKey =
+  | 'bgObsidian'
+  | 'bgDeck'
+  | 'surfaceBulkhead'
+  | 'surfaceWell'
+  | 'borderDim'
+  | 'borderBright'
+  | 'cyan'
+  | 'amber'
+  | 'magenta'
+  | 'emerald'
+  | 'danger'
+  | 'textPrimary'
+  | 'textSecondary'
+  | 'textMuted';
+
+export type UiThemeFontKey = 'fontDisplay' | 'fontUi' | 'fontMono';
+export type UiThemeTokenKey = UiThemeColorKey | UiThemeFontKey;
+export type UiThemeTokens = Partial<Record<UiThemeTokenKey, string>>;
+
+export interface UiThemeColorTokenMeta {
+  key: UiThemeColorKey;
+  label: string;
+  cssVar: string;
+  defaultHex: string;
+  group: 'surface' | 'border' | 'accent' | 'text';
+}
+
+export interface UiThemeFontTokenMeta {
+  key: UiThemeFontKey;
+  label: string;
+  cssVar: string;
+  defaultFont: string;
+}
+
+export const UI_BUNDLED_FONTS = [
+  'Orbitron',
+  'Chakra Petch',
+  'Rajdhani',
+  'Space Grotesk',
+  'JetBrains Mono',
+  'system-ui',
+  'ui-monospace',
+] as const;
+
+export type UiBundledFont = (typeof UI_BUNDLED_FONTS)[number];
+
+const BUNDLED_FONT_STACKS: Record<string, string> = {
+  Orbitron: "'Orbitron', 'Chakra Petch', sans-serif",
+  'Chakra Petch': "'Chakra Petch', 'Space Grotesk', system-ui, sans-serif",
+  Rajdhani: "'Rajdhani', 'Chakra Petch', system-ui, sans-serif",
+  'Space Grotesk': "'Space Grotesk', 'Chakra Petch', system-ui, sans-serif",
+  'JetBrains Mono': "'JetBrains Mono', 'JetBrains Mono Variable', ui-monospace, monospace",
+  'system-ui': 'system-ui, -apple-system, sans-serif',
+  'ui-monospace': 'ui-monospace, SFMono-Regular, Menlo, monospace',
+};
+
+export const UI_THEME_COLOR_TOKENS: readonly UiThemeColorTokenMeta[] = [
+  { key: 'bgObsidian', label: 'Obsidian BG', cssVar: '--spa-bg-obsidian', defaultHex: '#06070a', group: 'surface' },
+  { key: 'bgDeck', label: 'Deck BG', cssVar: '--spa-bg-deck', defaultHex: '#0c0e14', group: 'surface' },
+  { key: 'surfaceBulkhead', label: 'Bulkhead', cssVar: '--spa-surface-bulkhead', defaultHex: '#12141c', group: 'surface' },
+  { key: 'surfaceWell', label: 'Recessed Well', cssVar: '--spa-surface-well', defaultHex: '#08090e', group: 'surface' },
+  { key: 'borderDim', label: 'Border Dim', cssVar: '--spa-border-dim', defaultHex: '#2b3040', group: 'border' },
+  { key: 'borderBright', label: 'Border Bright', cssVar: '--spa-border-bright', defaultHex: '#f4f5f0', group: 'border' },
+  { key: 'cyan', label: 'Cyan Accent', cssVar: '--spa-cyan', defaultHex: '#00e5ff', group: 'accent' },
+  { key: 'amber', label: 'Amber Accent', cssVar: '--spa-amber', defaultHex: '#ffb000', group: 'accent' },
+  { key: 'magenta', label: 'Magenta Accent', cssVar: '--spa-magenta', defaultHex: '#ff2e7a', group: 'accent' },
+  { key: 'emerald', label: 'Emerald Accent', cssVar: '--spa-emerald', defaultHex: '#22f59e', group: 'accent' },
+  { key: 'danger', label: 'Danger Signal', cssVar: '--spa-danger', defaultHex: '#ff3b5c', group: 'accent' },
+  { key: 'textPrimary', label: 'Text Primary', cssVar: '--spa-text-primary', defaultHex: '#f4f5f0', group: 'text' },
+  { key: 'textSecondary', label: 'Text Secondary', cssVar: '--spa-text-secondary', defaultHex: '#9aa3b5', group: 'text' },
+  { key: 'textMuted', label: 'Text Muted', cssVar: '--spa-text-muted', defaultHex: '#5c6475', group: 'text' },
+] as const;
+
+export const UI_THEME_FONT_TOKENS: readonly UiThemeFontTokenMeta[] = [
+  { key: 'fontDisplay', label: 'Display Headings', cssVar: '--spa-font-display', defaultFont: 'Orbitron' },
+  { key: 'fontUi', label: 'Interface Body', cssVar: '--spa-font-ui', defaultFont: 'Chakra Petch' },
+  { key: 'fontMono', label: 'Telemetry Mono', cssVar: '--spa-font-mono', defaultFont: 'JetBrains Mono' },
+] as const;
+
+export type UiElementColSpan = 'auto' | '1' | '2' | '3' | '4' | 'full';
+export type UiElementFontFamily = 'inherit' | 'display' | 'ui' | 'mono';
+
+export interface UiElementOverride {
+  widthPx?: number;
+  maxWidthPx?: number;
+  heightPx?: number;
+  minHeightPx?: number;
+  paddingPx?: number;
+  gapPx?: number;
+  marginTopPx?: number;
+  marginBottomPx?: number;
+  offsetXPx?: number;
+  offsetYPx?: number;
+  scale?: number;
+  colSpan?: UiElementColSpan;
+  order?: number;
+  hidden?: boolean;
+  fontFamily?: UiElementFontFamily;
+  fontSizePx?: number;
+  fontWeight?: number;
+  letterSpacingEm?: number;
+  backgroundColor?: string;
+  borderColor?: string;
+  textColor?: string;
+}
+
+export type UiElementOverrides = Record<string, UiElementOverride>;
 
 export interface UiLayoutFieldMeta {
   key: UiLayoutFieldKey;
@@ -519,6 +628,8 @@ export interface UiKitConfig {
   updatedAt?: string;
   slots: Partial<Record<UiKitSlotKey, UiKitSlotConfig>>;
   layoutOverrides: UiLayoutOverrides;
+  themeTokens: UiThemeTokens;
+  elementOverrides: UiElementOverrides;
 }
 
 export interface CreateUiKitPayload {
@@ -531,11 +642,17 @@ export interface SaveUiKitPayload {
   name: string;
   slots: Partial<Record<UiKitSlotKey, UiKitSlotConfig>>;
   layoutOverrides?: UiLayoutOverrides;
+  themeTokens?: UiThemeTokens;
+  elementOverrides?: UiElementOverrides;
 }
 
 export const UI_KIT_UPDATED_EVENT = 'spa:ui-kit-updated';
+const ELEMENT_STYLE_TAG_ID = 'spa-ui-element-overrides';
 
 const VALID_BLEND_MODES = new Set<string>(['normal', 'screen', 'overlay', 'multiply']);
+const VALID_UI_ID_RE = /^[a-z0-9._:-]{1,96}$/;
+const VALID_COLOR_HEX_RE = /^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/;
+const VALID_COLOR_RGBA_RE = /^rgba?\([0-9.,\s%]+\)$/;
 
 function clampNum(v: number, min: number, max: number, fallback: number): number {
   if (!Number.isFinite(v)) return fallback;
@@ -544,6 +661,12 @@ function clampNum(v: number, min: number, max: number, fallback: number): number
 
 function escapeCssUrl(url: string): string {
   return url.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+}
+
+function isSafeCssColor(val?: string | null): val is string {
+  if (typeof val !== 'string') return false;
+  const t = val.trim();
+  return VALID_COLOR_HEX_RE.test(t) || VALID_COLOR_RGBA_RE.test(t);
 }
 
 export function cloneLayoutOverrides(
@@ -570,6 +693,115 @@ export function cloneLayoutOverrides(
   return out;
 }
 
+export function cloneThemeTokens(src: UiThemeTokens | null | undefined): UiThemeTokens {
+  const out: UiThemeTokens = {};
+  if (!src || typeof src !== 'object') return out;
+  for (const meta of UI_THEME_COLOR_TOKENS) {
+    const val = src[meta.key];
+    if (isSafeCssColor(val)) {
+      out[meta.key] = val.trim();
+    }
+  }
+  for (const meta of UI_THEME_FONT_TOKENS) {
+    const val = src[meta.key];
+    if (typeof val === 'string' && val.trim() in BUNDLED_FONT_STACKS) {
+      out[meta.key] = val.trim();
+    }
+  }
+  return out;
+}
+
+function cleanElementOverride(raw: Partial<UiElementOverride> | null | undefined): UiElementOverride {
+  const out: UiElementOverride = {};
+  if (!raw || typeof raw !== 'object') return out;
+
+  const setInt = (
+    key:
+      | 'widthPx'
+      | 'maxWidthPx'
+      | 'heightPx'
+      | 'minHeightPx'
+      | 'paddingPx'
+      | 'gapPx'
+      | 'marginTopPx'
+      | 'marginBottomPx'
+      | 'offsetXPx'
+      | 'offsetYPx'
+      | 'order'
+      | 'fontSizePx'
+      | 'fontWeight',
+    min: number,
+    max: number
+  ) => {
+    const v = raw[key];
+    if (typeof v === 'number' && Number.isFinite(v)) {
+      out[key] = Math.round(clampNum(v, min, max, min));
+    }
+  };
+
+  setInt('widthPx', 40, 2400);
+  setInt('maxWidthPx', 40, 2400);
+  setInt('heightPx', 24, 1600);
+  setInt('minHeightPx', 24, 1600);
+  setInt('paddingPx', 0, 64);
+  setInt('gapPx', 0, 48);
+  setInt('marginTopPx', -48, 96);
+  setInt('marginBottomPx', -48, 96);
+  setInt('offsetXPx', -400, 400);
+  setInt('offsetYPx', -400, 400);
+  setInt('order', -20, 40);
+  setInt('fontSizePx', 9, 48);
+  setInt('fontWeight', 400, 900);
+
+  if (typeof raw.scale === 'number' && Number.isFinite(raw.scale)) {
+    out.scale = Math.round(clampNum(raw.scale, 0.6, 1.5, 1) * 100) / 100;
+  }
+  if (typeof raw.letterSpacingEm === 'number' && Number.isFinite(raw.letterSpacingEm)) {
+    out.letterSpacingEm =
+      Math.round(clampNum(raw.letterSpacingEm, -0.05, 0.35, 0) * 1000) / 1000;
+  }
+  if (raw.hidden === true) {
+    out.hidden = true;
+  }
+  if (
+    raw.colSpan === '1' ||
+    raw.colSpan === '2' ||
+    raw.colSpan === '3' ||
+    raw.colSpan === '4' ||
+    raw.colSpan === 'full'
+  ) {
+    out.colSpan = raw.colSpan;
+  }
+  if (raw.fontFamily === 'display' || raw.fontFamily === 'ui' || raw.fontFamily === 'mono') {
+    out.fontFamily = raw.fontFamily;
+  }
+  if (isSafeCssColor(raw.backgroundColor)) {
+    out.backgroundColor = raw.backgroundColor.trim();
+  }
+  if (isSafeCssColor(raw.borderColor)) {
+    out.borderColor = raw.borderColor.trim();
+  }
+  if (isSafeCssColor(raw.textColor)) {
+    out.textColor = raw.textColor.trim();
+  }
+  return out;
+}
+
+export function cloneElementOverrides(
+  src: UiElementOverrides | null | undefined
+): UiElementOverrides {
+  const out: UiElementOverrides = {};
+  if (!src || typeof src !== 'object') return out;
+  for (const [uiId, rawOv] of Object.entries(src)) {
+    if (!VALID_UI_ID_RE.test(uiId)) continue;
+    const cleaned = cleanElementOverride(rawOv);
+    if (Object.keys(cleaned).length > 0) {
+      out[uiId] = cleaned;
+    }
+  }
+  return out;
+}
+
 export function countLayoutOverrideDiffs(
   a: UiLayoutOverrides | null | undefined,
   b: UiLayoutOverrides | null | undefined
@@ -591,6 +823,65 @@ export function countLayoutOverrideDiffs(
     }
   }
   return diffs;
+}
+
+export function countThemeTokenDiffs(
+  a: UiThemeTokens | null | undefined,
+  b: UiThemeTokens | null | undefined
+): number {
+  let diffs = 0;
+  for (const meta of UI_THEME_COLOR_TOKENS) {
+    if ((a?.[meta.key] ?? '') !== (b?.[meta.key] ?? '')) diffs += 1;
+  }
+  for (const meta of UI_THEME_FONT_TOKENS) {
+    if ((a?.[meta.key] ?? '') !== (b?.[meta.key] ?? '')) diffs += 1;
+  }
+  return diffs;
+}
+
+export function countElementOverrideDiffs(
+  a: UiElementOverrides | null | undefined,
+  b: UiElementOverrides | null | undefined
+): number {
+  const allIds = new Set<string>([
+    ...Object.keys(a ?? {}),
+    ...Object.keys(b ?? {}),
+  ]);
+  let diffs = 0;
+  for (const id of allIds) {
+    const oa = cleanElementOverride(a?.[id]);
+    const ob = cleanElementOverride(b?.[id]);
+    const keys = new Set<string>([...Object.keys(oa), ...Object.keys(ob)]);
+    for (const k of keys) {
+      const va = (oa as Record<string, unknown>)[k];
+      const vb = (ob as Record<string, unknown>)[k];
+      if (typeof va === 'number' && typeof vb === 'number') {
+        if (Math.abs(va - vb) > 0.0005) diffs += 1;
+      } else if (va !== vb) {
+        diffs += 1;
+      }
+    }
+  }
+  return diffs;
+}
+
+export function countAllUiKitDraftDiffs(
+  activeKit: UiKitConfig | null,
+  draftLayout: UiLayoutOverrides | null,
+  draftTheme: UiThemeTokens | null,
+  draftElements: UiElementOverrides | null
+): number {
+  let total = 0;
+  if (draftLayout) {
+    total += countLayoutOverrideDiffs(draftLayout, activeKit?.layoutOverrides);
+  }
+  if (draftTheme) {
+    total += countThemeTokenDiffs(draftTheme, activeKit?.themeTokens);
+  }
+  if (draftElements) {
+    total += countElementOverrideDiffs(draftElements, activeKit?.elementOverrides);
+  }
+  return total;
 }
 
 function normalizeSlot(
@@ -647,6 +938,8 @@ function normalizeUiKit(raw: Partial<UiKitConfig> | null | undefined): UiKitConf
     updatedAt: typeof raw?.updatedAt === 'string' ? raw.updatedAt : undefined,
     slots: slotsOut,
     layoutOverrides: cloneLayoutOverrides(raw?.layoutOverrides),
+    themeTokens: cloneThemeTokens(raw?.themeTokens),
+    elementOverrides: cloneElementOverrides(raw?.elementOverrides),
   };
 }
 
@@ -660,19 +953,157 @@ function applyLayoutHighlightAttr(region: UiLayoutRegionKey | null): void {
   }
 }
 
+function buildElementOverridesCss(overrides: UiElementOverrides): string {
+  const chunks: string[] = [];
+
+  for (const [uiId, rawOv] of Object.entries(overrides)) {
+    if (!VALID_UI_ID_RE.test(uiId)) continue;
+    const ov = cleanElementOverride(rawOv);
+    if (Object.keys(ov).length === 0) continue;
+
+    const sel = `[data-ui-id="${uiId}"]`;
+    const outerDecls: string[] = [];
+    const plainOnlyDecls: string[] = [];
+    const chamferBorderDecls: string[] = [];
+    const chamferSurfaceDecls: string[] = [];
+    const chamferBodyDecls: string[] = [];
+
+    if (ov.widthPx !== undefined) {
+      outerDecls.push(`width: ${ov.widthPx}px !important; flex-shrink: 0;`);
+    }
+    if (ov.maxWidthPx !== undefined) {
+      outerDecls.push(`max-width: ${ov.maxWidthPx}px !important;`);
+    }
+    if (ov.heightPx !== undefined) {
+      outerDecls.push(`height: ${ov.heightPx}px !important;`);
+    }
+    if (ov.minHeightPx !== undefined) {
+      outerDecls.push(`min-height: ${ov.minHeightPx}px !important;`);
+    }
+    if (ov.marginTopPx !== undefined) {
+      outerDecls.push(`margin-top: ${ov.marginTopPx}px !important;`);
+    }
+    if (ov.marginBottomPx !== undefined) {
+      outerDecls.push(`margin-bottom: ${ov.marginBottomPx}px !important;`);
+    }
+    if (ov.colSpan === 'full') {
+      outerDecls.push('grid-column: 1 / -1 !important;');
+    } else if (ov.colSpan && ov.colSpan !== 'auto') {
+      outerDecls.push(`grid-column: span ${ov.colSpan} / span ${ov.colSpan} !important;`);
+    }
+    if (ov.order !== undefined) {
+      outerDecls.push(`order: ${ov.order} !important;`);
+    }
+    if (
+      ov.offsetXPx !== undefined ||
+      ov.offsetYPx !== undefined ||
+      ov.scale !== undefined
+    ) {
+      const ox = ov.offsetXPx ?? 0;
+      const oy = ov.offsetYPx ?? 0;
+      const sc = ov.scale ?? 1;
+      outerDecls.push(`transform: translate(${ox}px, ${oy}px) scale(${sc}) !important;`);
+    }
+    if (ov.hidden === true) {
+      outerDecls.push('display: none !important;');
+    }
+    if (ov.fontFamily === 'display') {
+      outerDecls.push('font-family: var(--spa-font-display) !important;');
+    } else if (ov.fontFamily === 'ui') {
+      outerDecls.push('font-family: var(--spa-font-ui) !important;');
+    } else if (ov.fontFamily === 'mono') {
+      outerDecls.push('font-family: var(--spa-font-mono) !important;');
+    }
+    if (ov.fontSizePx !== undefined) {
+      outerDecls.push(`font-size: ${ov.fontSizePx}px !important;`);
+    }
+    if (ov.fontWeight !== undefined) {
+      outerDecls.push(`font-weight: ${ov.fontWeight} !important;`);
+    }
+    if (ov.letterSpacingEm !== undefined) {
+      outerDecls.push(`letter-spacing: ${ov.letterSpacingEm}em !important;`);
+    }
+    if (ov.textColor) {
+      outerDecls.push(`color: ${ov.textColor} !important;`);
+    }
+
+    // Chamfer-shell-safe padding, gap, backgroundColor, and borderColor routing
+    if (ov.paddingPx !== undefined) {
+      plainOnlyDecls.push(`padding: ${ov.paddingPx}px !important;`);
+      chamferBodyDecls.push(`padding: ${ov.paddingPx}px !important;`);
+    }
+    if (ov.gapPx !== undefined) {
+      plainOnlyDecls.push(`gap: ${ov.gapPx}px !important;`);
+      chamferBodyDecls.push(`gap: ${ov.gapPx}px !important;`);
+    }
+    if (ov.backgroundColor) {
+      plainOnlyDecls.push(`background-color: ${ov.backgroundColor} !important;`);
+      chamferSurfaceDecls.push(`background: ${ov.backgroundColor} !important;`);
+    }
+    if (ov.borderColor) {
+      plainOnlyDecls.push(`border-color: ${ov.borderColor} !important;`);
+      chamferBorderDecls.push(`background-color: ${ov.borderColor} !important;`);
+    }
+
+    if (outerDecls.length > 0) {
+      chunks.push(`${sel} { ${outerDecls.join(' ')} }`);
+    }
+    if (plainOnlyDecls.length > 0) {
+      chunks.push(`${sel}:not([data-ui-kind="chamfer-shell"]) { ${plainOnlyDecls.join(' ')} }`);
+    }
+    if (chamferBorderDecls.length > 0) {
+      chunks.push(`${sel}[data-ui-kind="chamfer-shell"] { ${chamferBorderDecls.join(' ')} }`);
+    }
+    if (chamferSurfaceDecls.length > 0) {
+      chunks.push(
+        `${sel}[data-ui-kind="chamfer-shell"] > [data-ui-surface="true"] { ${chamferSurfaceDecls.join(' ')} }`
+      );
+    }
+    if (chamferBodyDecls.length > 0) {
+      chunks.push(
+        `${sel}[data-ui-kind="chamfer-shell"] > [data-ui-surface="true"] > [data-ui-body="true"], ${sel}[data-ui-kind="chamfer-shell"] > [data-ui-body="true"] { ${chamferBodyDecls.join(' ')} }`
+      );
+    }
+  }
+
+  return chunks.join('\n');
+}
+
+function syncElementOverrideStyleTag(cssText: string): void {
+  if (typeof document === 'undefined') return;
+  let el = document.getElementById(ELEMENT_STYLE_TAG_ID) as HTMLStyleElement | null;
+  if (!cssText) {
+    if (el) el.textContent = '';
+    return;
+  }
+  if (!el) {
+    el = document.createElement('style');
+    el.id = ELEMENT_STYLE_TAG_ID;
+    document.head.appendChild(el);
+  }
+  if (el.textContent !== cssText) {
+    el.textContent = cssText;
+  }
+}
+
 /**
- * Applies the active UI kit's asset CSS variables AND bounded layout override CSS variables
- * to document.documentElement. Unset layout values call removeProperty() so native CSS/Tailwind
- * defaults remain 100% pixel-identical.
+ * Applies the active UI kit's modular asset CSS vars, global theme tokens, bounded layout
+ * override CSS vars, and dynamic per-element `<style>` overrides.
+ * When `peekOriginal` is true, temporarily clears theme, layout, and element overrides so
+ * the admin can inspect the raw baseline UI.
  */
 export function applyUiKitCssVars(
   kit: UiKitConfig | null,
-  draftLayoutOverrides?: UiLayoutOverrides | null
+  draftLayoutOverrides?: UiLayoutOverrides | null,
+  draftThemeTokens?: UiThemeTokens | null,
+  draftElementOverrides?: UiElementOverrides | null,
+  peekOriginal = false
 ): void {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
   const style = root.style;
 
+  // 1. Modular Asset Slot CSS variables
   const surfaceSlot = kit?.slots?.surface_micro_texture;
   const surfaceUrl = resolveNarrativeMediaUrl(surfaceSlot?.assetUrl);
   style.setProperty(
@@ -686,6 +1117,12 @@ export function applyUiKitCssVars(
         ? clampNum(surfaceSlot.opacity, 0, 1, UI_KIT_SLOT_META.surface_micro_texture.defaultOpacity)
         : UI_KIT_SLOT_META.surface_micro_texture.defaultOpacity
     )
+  );
+  style.setProperty(
+    '--spa-kit-surface-texture-blend',
+    surfaceSlot?.blendMode && VALID_BLEND_MODES.has(surfaceSlot.blendMode)
+      ? surfaceSlot.blendMode
+      : 'normal'
   );
 
   const headerSlot = kit?.slots?.panel_header_plate;
@@ -760,31 +1197,51 @@ export function applyUiKitCssVars(
     )
   );
 
-  // Attribute markers allow CSS-only targets (.spa-btn-deck, .spa-surface-well, sticky bars)
-  // to stay 100% untouched when no asset is assigned to a slot.
-  if (buttonUrl) {
-    root.dataset.spaKitButtonBezel = '1';
-  } else {
-    delete root.dataset.spaKitButtonBezel;
+  if (buttonUrl) root.dataset.spaKitButtonBezel = '1';
+  else delete root.dataset.spaKitButtonBezel;
+
+  if (wellUrl) root.dataset.spaKitWellBezel = '1';
+  else delete root.dataset.spaKitWellBezel;
+
+  if (headerUrl) root.dataset.spaKitHeaderPlate = '1';
+  else delete root.dataset.spaKitHeaderPlate;
+
+  if (surfaceUrl) root.dataset.spaKitSurfaceTexture = '1';
+  else delete root.dataset.spaKitSurfaceTexture;
+
+  // 2. Global Theme Tokens (--spa-* colors + bundled @fontsource font stacks)
+  const effectiveTheme: UiThemeTokens = peekOriginal
+    ? {}
+    : draftThemeTokens ?? kit?.themeTokens ?? {};
+
+  for (const meta of UI_THEME_COLOR_TOKENS) {
+    const val = effectiveTheme[meta.key];
+    if (isSafeCssColor(val)) {
+      style.setProperty(meta.cssVar, val.trim());
+    } else {
+      style.removeProperty(meta.cssVar);
+    }
   }
-  if (wellUrl) {
-    root.dataset.spaKitWellBezel = '1';
+  if (isSafeCssColor(effectiveTheme.surfaceBulkhead)) {
+    root.dataset.spaThemeBulkhead = '1';
   } else {
-    delete root.dataset.spaKitWellBezel;
-  }
-  if (headerUrl) {
-    root.dataset.spaKitHeaderPlate = '1';
-  } else {
-    delete root.dataset.spaKitHeaderPlate;
-  }
-  if (surfaceUrl) {
-    root.dataset.spaKitSurfaceTexture = '1';
-  } else {
-    delete root.dataset.spaKitSurfaceTexture;
+    delete root.dataset.spaThemeBulkhead;
   }
 
-  // Layout & dimension overrides (draft overrides live kit while scrubbing in the pop-out tuner)
-  const effectiveLayout: UiLayoutOverrides = draftLayoutOverrides ?? kit?.layoutOverrides ?? {};
+  for (const meta of UI_THEME_FONT_TOKENS) {
+    const val = effectiveTheme[meta.key];
+    if (typeof val === 'string' && val.trim() in BUNDLED_FONT_STACKS) {
+      style.setProperty(meta.cssVar, BUNDLED_FONT_STACKS[val.trim()]);
+    } else {
+      style.removeProperty(meta.cssVar);
+    }
+  }
+
+  // 3. Legacy 6-Region Layout Overrides
+  const effectiveLayout: UiLayoutOverrides = peekOriginal
+    ? {}
+    : draftLayoutOverrides ?? kit?.layoutOverrides ?? {};
+
   for (const regionKey of UI_LAYOUT_REGION_KEYS) {
     const reg = effectiveLayout[regionKey];
     for (const field of UI_LAYOUT_REGION_META[regionKey].fields) {
@@ -800,6 +1257,12 @@ export function applyUiKitCssVars(
       }
     }
   }
+
+  // 4. Open Per-Element Overrides (<style id="spa-ui-element-overrides">)
+  const effectiveElements: UiElementOverrides = peekOriginal
+    ? {}
+    : draftElementOverrides ?? kit?.elementOverrides ?? {};
+  syncElementOverrideStyleTag(buildElementOverridesCss(effectiveElements));
 }
 
 /**
@@ -907,33 +1370,67 @@ export interface UiKitStoreState {
   activeKit: UiKitConfig | null;
   liveTunerOpen: boolean;
   highlightedRegion: UiLayoutRegionKey | null;
+  pickMode: boolean;
+  selectedElementId: string | null;
+  peekOriginal: boolean;
   draftLayoutOverrides: UiLayoutOverrides | null;
+  draftThemeTokens: UiThemeTokens | null;
+  draftElementOverrides: UiElementOverrides | null;
+
   setActiveKit: (kit: UiKitConfig | null) => void;
   hydrateActiveUiKit: () => Promise<UiKitConfig | null>;
+
   toggleLiveTuner: () => void;
   setLiveTunerOpen: (open: boolean) => void;
   setHighlightedRegion: (region: UiLayoutRegionKey | null) => void;
+  setPickMode: (active: boolean) => void;
+  selectElement: (uiId: string | null) => void;
+  setPeekOriginal: (peeking: boolean) => void;
+
   patchDraftLayoutRegion: (
     region: UiLayoutRegionKey,
     patch: Partial<UiLayoutRegionConfig>
   ) => void;
   resetDraftLayoutRegion: (region: UiLayoutRegionKey) => void;
+
+  patchDraftThemeToken: (key: UiThemeTokenKey, value: string | undefined) => void;
+  resetDraftThemeTokens: () => void;
+
+  patchDraftElement: (uiId: string, patch: Partial<UiElementOverride>) => void;
+  resetDraftElement: (uiId: string) => void;
+
+  discardAllDrafts: () => void;
   discardDraftLayout: () => void;
+  commitAllDrafts: () => Promise<UiKitConfig>;
   commitDraftLayout: () => Promise<UiKitConfig>;
 }
 
 let activeHydrateAbort: AbortController | null = null;
 
+function applyCurrentStoreState(s: UiKitStoreState): void {
+  applyUiKitCssVars(
+    s.activeKit,
+    s.draftLayoutOverrides,
+    s.draftThemeTokens,
+    s.draftElementOverrides,
+    s.peekOriginal
+  );
+}
+
 export const useUiKitStore = create<UiKitStoreState>((set, get) => ({
   activeKit: null,
   liveTunerOpen: false,
   highlightedRegion: null,
+  pickMode: false,
+  selectedElementId: null,
+  peekOriginal: false,
   draftLayoutOverrides: null,
+  draftThemeTokens: null,
+  draftElementOverrides: null,
 
   setActiveKit: (kit) => {
-    const draft = get().draftLayoutOverrides;
-    applyUiKitCssVars(kit, draft);
     set({ activeKit: kit });
+    applyCurrentStoreState(get());
   },
 
   hydrateActiveUiKit: async () => {
@@ -947,9 +1444,8 @@ export const useUiKitStore = create<UiKitStoreState>((set, get) => ({
       return null;
     }
     if (kit) {
-      const draft = get().draftLayoutOverrides;
-      applyUiKitCssVars(kit, draft);
       set({ activeKit: kit });
+      applyCurrentStoreState(get());
     }
     return kit;
   },
@@ -958,7 +1454,8 @@ export const useUiKitStore = create<UiKitStoreState>((set, get) => ({
     const nextOpen = !get().liveTunerOpen;
     if (!nextOpen) {
       applyLayoutHighlightAttr(null);
-      set({ liveTunerOpen: false, highlightedRegion: null });
+      set({ liveTunerOpen: false, highlightedRegion: null, pickMode: false, peekOriginal: false });
+      applyCurrentStoreState(get());
     } else {
       set({ liveTunerOpen: true });
     }
@@ -967,7 +1464,8 @@ export const useUiKitStore = create<UiKitStoreState>((set, get) => ({
   setLiveTunerOpen: (open) => {
     if (!open) {
       applyLayoutHighlightAttr(null);
-      set({ liveTunerOpen: false, highlightedRegion: null });
+      set({ liveTunerOpen: false, highlightedRegion: null, pickMode: false, peekOriginal: false });
+      applyCurrentStoreState(get());
     } else {
       set({ liveTunerOpen: true });
     }
@@ -978,15 +1476,28 @@ export const useUiKitStore = create<UiKitStoreState>((set, get) => ({
     set({ highlightedRegion: region });
   },
 
+  setPickMode: (active) => {
+    set({ pickMode: active });
+  },
+
+  selectElement: (uiId) => {
+    set({ selectedElementId: uiId });
+  },
+
+  setPeekOriginal: (peeking) => {
+    if (get().peekOriginal === peeking) return;
+    set({ peekOriginal: peeking });
+    applyCurrentStoreState(get());
+  },
+
   patchDraftLayoutRegion: (region, patch) => {
-    const { activeKit, draftLayoutOverrides } = get();
-    const base = cloneLayoutOverrides(draftLayoutOverrides ?? activeKit?.layoutOverrides);
+    const st = get();
+    const base = cloneLayoutOverrides(st.draftLayoutOverrides ?? st.activeKit?.layoutOverrides);
     const mergedRegion: UiLayoutRegionConfig = {
       ...(base[region] ?? {}),
       ...patch,
     };
 
-    // Strip undefined keys so unset fields fall back cleanly to CSS defaults
     const cleanedRegion: UiLayoutRegionConfig = {};
     let hasAny = false;
     for (const field of UI_LAYOUT_REGION_META[region].fields) {
@@ -1003,42 +1514,116 @@ export const useUiKitStore = create<UiKitStoreState>((set, get) => ({
       delete base[region];
     }
 
-    applyUiKitCssVars(activeKit, base);
     set({ draftLayoutOverrides: base });
+    applyCurrentStoreState(get());
   },
 
   resetDraftLayoutRegion: (region) => {
-    const { activeKit, draftLayoutOverrides } = get();
-    const nextDraft = cloneLayoutOverrides(draftLayoutOverrides ?? activeKit?.layoutOverrides);
+    const st = get();
+    const nextDraft = cloneLayoutOverrides(st.draftLayoutOverrides ?? st.activeKit?.layoutOverrides);
     delete nextDraft[region];
-    applyUiKitCssVars(activeKit, nextDraft);
     set({ draftLayoutOverrides: nextDraft });
+    applyCurrentStoreState(get());
+  },
+
+  patchDraftThemeToken: (key, value) => {
+    const st = get();
+    const nextTheme = cloneThemeTokens(st.draftThemeTokens ?? st.activeKit?.themeTokens);
+    if (!value || !value.trim()) {
+      delete nextTheme[key];
+    } else {
+      nextTheme[key] = value.trim();
+    }
+    set({ draftThemeTokens: nextTheme });
+    applyCurrentStoreState(get());
+  },
+
+  resetDraftThemeTokens: () => {
+    set({ draftThemeTokens: {} });
+    applyCurrentStoreState(get());
+  },
+
+  patchDraftElement: (uiId, patch) => {
+    if (!VALID_UI_ID_RE.test(uiId)) return;
+    const st = get();
+    const nextElements = cloneElementOverrides(
+      st.draftElementOverrides ?? st.activeKit?.elementOverrides
+    );
+    const merged: Partial<UiElementOverride> = {
+      ...(nextElements[uiId] ?? {}),
+      ...patch,
+    };
+    const cleaned = cleanElementOverride(merged);
+    if (Object.keys(cleaned).length > 0) {
+      nextElements[uiId] = cleaned;
+    } else {
+      delete nextElements[uiId];
+    }
+    set({ draftElementOverrides: nextElements });
+    applyCurrentStoreState(get());
+  },
+
+  resetDraftElement: (uiId) => {
+    const st = get();
+    const nextElements = cloneElementOverrides(
+      st.draftElementOverrides ?? st.activeKit?.elementOverrides
+    );
+    delete nextElements[uiId];
+    set({ draftElementOverrides: nextElements });
+    applyCurrentStoreState(get());
+  },
+
+  discardAllDrafts: () => {
+    set({
+      draftLayoutOverrides: null,
+      draftThemeTokens: null,
+      draftElementOverrides: null,
+      peekOriginal: false,
+    });
+    applyCurrentStoreState(get());
   },
 
   discardDraftLayout: () => {
-    const { activeKit } = get();
-    applyUiKitCssVars(activeKit, null);
-    set({ draftLayoutOverrides: null });
+    get().discardAllDrafts();
   },
 
-  commitDraftLayout: async () => {
-    const { activeKit, draftLayoutOverrides } = get();
-    if (!activeKit || activeKit.id <= 0) {
+  commitAllDrafts: async () => {
+    const st = get();
+    if (!st.activeKit || st.activeKit.id <= 0) {
       throw new Error(
-        'No persisted active UI kit found in PostgreSQL. Apply migration 050/051 and reload.'
+        'No persisted active UI kit found in PostgreSQL. Apply migrations 050-052 and reload.'
       );
     }
-    const merged = cloneLayoutOverrides(draftLayoutOverrides ?? activeKit.layoutOverrides);
-    const saved = await adminSaveUiKit(activeKit.id, {
-      name: activeKit.name,
-      slots: activeKit.slots,
-      layoutOverrides: merged,
+    const mergedLayout = cloneLayoutOverrides(
+      st.draftLayoutOverrides ?? st.activeKit.layoutOverrides
+    );
+    const mergedTheme = cloneThemeTokens(st.draftThemeTokens ?? st.activeKit.themeTokens);
+    const mergedElements = cloneElementOverrides(
+      st.draftElementOverrides ?? st.activeKit.elementOverrides
+    );
+
+    const saved = await adminSaveUiKit(st.activeKit.id, {
+      name: st.activeKit.name,
+      slots: st.activeKit.slots,
+      layoutOverrides: mergedLayout,
+      themeTokens: mergedTheme,
+      elementOverrides: mergedElements,
     });
-    applyUiKitCssVars(saved, null);
-    set({ activeKit: saved, draftLayoutOverrides: null });
+    set({
+      activeKit: saved,
+      draftLayoutOverrides: null,
+      draftThemeTokens: null,
+      draftElementOverrides: null,
+      peekOriginal: false,
+    });
+    applyCurrentStoreState(get());
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent(UI_KIT_UPDATED_EVENT));
     }
     return saved;
+  },
+
+  commitDraftLayout: async () => {
+    return get().commitAllDrafts();
   },
 }));

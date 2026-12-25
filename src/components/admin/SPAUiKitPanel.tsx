@@ -33,7 +33,10 @@ import {
   adminDeleteUiKit,
   adminFetchUiKits,
   adminSaveUiKit,
+  cloneElementOverrides,
   cloneLayoutOverrides,
+  cloneThemeTokens,
+  countAllUiKitDraftDiffs,
   countLayoutOverrideDiffs,
   useUiKitStore,
 } from '../../services/uiKitService';
@@ -95,6 +98,8 @@ function hydrateFullDraft(kit: UiKitConfig): UiKitConfig {
     ...kit,
     slots,
     layoutOverrides: cloneLayoutOverrides(kit.layoutOverrides),
+    themeTokens: cloneThemeTokens(kit.themeTokens),
+    elementOverrides: cloneElementOverrides(kit.elementOverrides),
   };
 }
 
@@ -160,15 +165,20 @@ export const SPAUiKitPanel: React.FC = () => {
   const activeKit = useUiKitStore((s) => s.activeKit);
   const liveTunerOpen = useUiKitStore((s) => s.liveTunerOpen);
   const draftLayoutOverrides = useUiKitStore((s) => s.draftLayoutOverrides);
+  const draftThemeTokens = useUiKitStore((s) => s.draftThemeTokens);
+  const draftElementOverrides = useUiKitStore((s) => s.draftElementOverrides);
   const activeHeaderPlateSlot = useUiKitStore((s) => s.activeKit?.slots?.panel_header_plate);
   const activeHeaderPlateUrl = resolveNarrativeMediaUrl(activeHeaderPlateSlot?.assetUrl);
 
   const liveTunerDirtyCount = useMemo(
     () =>
-      draftLayoutOverrides
-        ? countLayoutOverrideDiffs(draftLayoutOverrides, activeKit?.layoutOverrides)
-        : 0,
-    [draftLayoutOverrides, activeKit?.layoutOverrides]
+      countAllUiKitDraftDiffs(
+        activeKit,
+        draftLayoutOverrides,
+        draftThemeTokens,
+        draftElementOverrides
+      ),
+    [activeKit, draftLayoutOverrides, draftThemeTokens, draftElementOverrides]
   );
 
   const {
@@ -330,6 +340,8 @@ export const SPAUiKitPanel: React.FC = () => {
         name: trimmedName,
         slots: slotsPayload,
         layoutOverrides: cloneLayoutOverrides(kitDraft.layoutOverrides),
+        themeTokens: cloneThemeTokens(kitDraft.themeTokens),
+        elementOverrides: cloneElementOverrides(kitDraft.elementOverrides),
       });
 
       setKits((prev) => prev.map((k) => (k.id === saved.id ? saved : k)));

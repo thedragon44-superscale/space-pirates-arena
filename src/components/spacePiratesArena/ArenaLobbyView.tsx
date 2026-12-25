@@ -662,9 +662,12 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
 
         {/* Two-Column Modular Card Workspace */}
         <div className="relative z-10 flex-1 min-h-0 overflow-y-auto p-4 sm:p-5">
-          <div className="max-w-[1360px] mx-auto grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_760px] gap-4 items-start">
+          <div
+            data-ui-id="arena.lobby_grid"
+            className="max-w-[1360px] mx-auto grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_760px] gap-4 items-start"
+          >
             {/* Left Column: Map & Mode Card + Seat Roster Card */}
-            <div className="min-w-0 flex flex-col gap-4">
+            <div data-ui-id="arena.left_stack" className="min-w-0 flex flex-col gap-4">
               <ArenaMapModeCard
                 selectedMap={selectedMap}
                 skirmishMode={hud.skirmishMode}
@@ -692,7 +695,7 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
             </div>
 
             {/* Right Column: Canonical 760px Fleet Docking Card */}
-            <div className="min-w-0">
+            <div data-ui-id="arena.dock_column" className="min-w-0">
               <ArenaDockingCard
                 config={config}
                 loadouts={loadouts}
@@ -709,7 +712,10 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
         </div>
 
         {/* Full-Width Pinned Bottom Bulkhead Launch & Telemetry Cowling */}
-        <footer className="relative z-20 shrink-0 px-5 py-2.5 spa-surface-bulkhead border-x-0 border-b-0 border-t border-[rgba(0,229,255,0.24)] flex flex-wrap items-center justify-between gap-4">
+        <footer
+          data-ui-id="arena.launch_footer"
+          className="relative z-20 shrink-0 px-5 py-2.5 spa-surface-bulkhead border-x-0 border-b-0 border-t border-[rgba(0,229,255,0.24)] flex flex-wrap items-center justify-between gap-4"
+        >
           {/* Left Zone: Basic Rules Telemetry Wells */}
           <div className="flex flex-wrap items-center gap-2 text-[11px]">
             <TelemetryWell
@@ -899,6 +905,7 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
         <Dialog open={roomBrowserOpen} onOpenChange={setRoomBrowserOpen}>
           <DialogContent className="sm:max-w-2xl max-h-[80vh] flex flex-col border-0 bg-transparent p-0 shadow-none">
             <TacticalFrame
+              uiId="arena.room_browser_modal"
               variant="bulkhead"
               chamfer="lg"
               accent="cyan"

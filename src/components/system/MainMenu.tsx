@@ -135,7 +135,10 @@ export const MainMenu: React.FC<MainMenuProps> = ({
       {/* Layer z-10: Command Bridge Windshield + Bottom Play-Card Deck */}
       <div className="relative z-10 flex-1 min-h-0 flex flex-col justify-between max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-4 pb-5 overflow-y-auto">
         {/* UPPER ~45-50% VIEWPORT: Open Windshield Flagship & Telemetry Showcase */}
-        <section className="flex-1 min-h-[200px] flex flex-col items-center justify-center text-center py-3 sm:py-5 gap-3">
+        <section
+          data-ui-id="menu.windshield_hero"
+          className="flex-1 min-h-[200px] flex flex-col items-center justify-center text-center py-3 sm:py-5 gap-3"
+        >
           <div className="flex flex-wrap items-center justify-center gap-2">
             <span className="inline-flex items-center gap-1.5 h-5 px-2.5 spa-chamfer-sm bg-[rgba(4,7,13,0.82)] border border-[var(--spa-border-cyan)] text-[var(--spa-cyan)] font-mono text-[10px] font-bold uppercase tracking-[0.14em]">
               <span className="size-1.5 bg-[var(--spa-cyan)]" />
@@ -167,6 +170,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
         {/* BOTTOM PLAY-CARD DECK: 4 Wide Interactive Tactical Tiles Seated Above Cowling */}
         <section
           aria-label="Play Operations"
+          data-ui-id="menu.play_deck"
           data-layout-region="play_hub_cards"
           style={{
             maxWidth: 'var(--spa-layout-play-hub-max-w, 1280px)',
@@ -178,6 +182,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
         >
           {/* 1. Arena Skirmish / Solo */}
           <TacticalFrame
+            uiId="menu.tile.skirmish"
             variant="telemetry"
             chamfer="md"
             accent="cyan"
@@ -215,6 +220,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
 
           {/* 2. Public PvP Lobby */}
           <TacticalFrame
+            uiId="menu.tile.pvp"
             variant="telemetry"
             chamfer="md"
             accent="amber"
@@ -252,6 +258,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
 
           {/* 3. Campaign Operations */}
           <TacticalFrame
+            uiId="menu.tile.campaign"
             variant="telemetry"
             chamfer="md"
             accent="amber"
@@ -295,6 +302,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
 
           {/* 4. Universal Map Studio */}
           <TacticalFrame
+            uiId="menu.tile.map_studio"
             variant="telemetry"
             chamfer="md"
             accent="cyan"

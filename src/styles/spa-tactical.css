@@ -54,6 +54,7 @@
   /* Modular UI Kit Runtime Tokens (hydrated from PostgreSQL /api/public/ui-kit/active) */
   --spa-kit-surface-texture: none;
   --spa-kit-surface-texture-opacity: 0.18;
+  --spa-kit-surface-texture-blend: normal;
   --spa-kit-header-plate: none;
   --spa-kit-header-plate-opacity: 0.35;
   --spa-kit-button-bezel: none;
@@ -259,6 +260,7 @@
 /* ---------------------------------------------------------
    MODULAR UI KIT OVERLAYS (Zero backdrop-filter, <= 80ms)
    --------------------------------------------------------- */
+.spa-surface-telemetry:not(.sticky):not(.fixed):not(.absolute),
 .spa-surface-telemetry-fill,
 .spa-surface-bulkhead-fill,
 .spa-surface-bulkhead:not(.sticky):not(.fixed):not(.absolute),
@@ -266,6 +268,12 @@
   position: relative;
 }
 
+:root[data-spa-theme-bulkhead='1'] .spa-surface-bulkhead,
+:root[data-spa-theme-bulkhead='1'] .spa-surface-bulkhead-fill {
+  background: var(--spa-surface-bulkhead);
+}
+
+:root[data-spa-kit-surface-texture='1'] .spa-surface-telemetry::before,
 :root[data-spa-kit-surface-texture='1'] .spa-surface-telemetry-fill::before,
 :root[data-spa-kit-surface-texture='1'] .spa-surface-bulkhead-fill::before,
 :root[data-spa-kit-surface-texture='1'] .spa-surface-bulkhead::before {
@@ -275,6 +283,7 @@
   background-image: var(--spa-kit-surface-texture);
   background-repeat: repeat;
   opacity: var(--spa-kit-surface-texture-opacity);
+  mix-blend-mode: var(--spa-kit-surface-texture-blend, normal);
   pointer-events: none;
   z-index: 0;
 }

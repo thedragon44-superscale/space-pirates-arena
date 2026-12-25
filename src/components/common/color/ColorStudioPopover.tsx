@@ -54,6 +54,8 @@ export interface ColorStudioPopoverProps {
   contrastAgainst?: { label: string; color: OklchColor } | null;
   onReset?: () => void;
   resetLabel?: string;
+  zIndexClass?: string;
+  tunerChrome?: boolean;
 }
 
 function clamp(v: number, min: number, max: number): number {
@@ -167,6 +169,8 @@ export function ColorStudioPopover({
   contrastAgainst = null,
   onReset,
   resetLabel = 'Reset Default',
+  zIndexClass = 'z-[120]',
+  tunerChrome = false,
 }: ColorStudioPopoverProps) {
   const [harmony, setHarmony] = useState<HarmonyMode>('none');
   const [format, setFormat] = useState<ColorFormat>('hex');
@@ -293,9 +297,13 @@ export function ColorStudioPopover({
   return createPortal(
     <div
       ref={popoverRef}
+      data-ui-tuner-chrome={tunerChrome ? 'true' : undefined}
       style={{ top: pos.top, left: pos.left, width: POPOVER_WIDTH }}
       onPointerDown={(e) => e.stopPropagation()}
-      className="fixed z-[120] max-h-[calc(100vh-20px)] overflow-y-auto rounded-none border border-[var(--spa-border-bright)] bg-[var(--spa-surface-bulkhead)] p-3 text-[var(--spa-text-primary)] shadow-[0_20px_54px_rgba(0,0,0,0.88)]"
+      className={cn(
+        'fixed max-h-[calc(100vh-20px)] overflow-y-auto rounded-none border border-[var(--spa-border-bright)] bg-[var(--spa-surface-bulkhead)] p-3 text-[var(--spa-text-primary)] shadow-[0_20px_54px_rgba(0,0,0,0.88)]',
+        zIndexClass
+      )}
     >
       {/* Header */}
       <div className="mb-2.5 flex items-center justify-between gap-2 border-b border-[var(--spa-border-dim)] pb-2">

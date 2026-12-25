@@ -970,11 +970,13 @@ export const PilotKitLibraryWorkspace: React.FC<PilotKitLibraryWorkspaceProps> =
 
   return (
     <div
+      data-ui-id="barracks.workspace"
       data-layout-region="barracks_workspace"
       className="flex-1 min-h-0 flex flex-col lg:flex-row gap-[var(--spa-layout-barracks-gap,10px)] overflow-hidden"
     >
       {/* LEFT COLUMN: Compact Pilot Thumbnail Library */}
       <TacticalFrame
+        uiId="barracks.roster_rail"
         variant="telemetry"
         chamfer="md"
         accent="amber"
@@ -1137,7 +1139,10 @@ export const PilotKitLibraryWorkspace: React.FC<PilotKitLibraryWorkspaceProps> =
       </TacticalFrame>
 
       {/* RIGHT COLUMN: Ship 3D View + Full-Scale Pilot Card (Top) & Telemetry Deck (Bottom) */}
-      <div className="flex-1 min-w-0 flex flex-col gap-[var(--spa-layout-barracks-gap,10px)] min-h-0 overflow-hidden">
+      <div
+        data-ui-id="barracks.right_column"
+        className="flex-1 min-w-0 flex flex-col gap-[var(--spa-layout-barracks-gap,10px)] min-h-0 overflow-hidden"
+      >
         {!selectedPilot ? (
           <TacticalFrame
             variant="telemetry"
@@ -1152,11 +1157,13 @@ export const PilotKitLibraryWorkspace: React.FC<PilotKitLibraryWorkspaceProps> =
           <>
             {/* TOP ROW: Ship Unit View (Left) + Full-Scale 2:3 Pilot Card (Right) */}
             <div
+              data-ui-id="barracks.top_row"
               style={{ height: 'var(--spa-layout-barracks-top-h, 52%)' }}
               className="flex flex-col md:flex-row gap-[var(--spa-layout-barracks-gap,10px)] min-h-[290px] max-h-[430px] shrink-0"
             >
               {/* Ship Unit View */}
               <TacticalFrame
+                uiId="barracks.ship_bay"
                 variant="telemetry"
                 chamfer="md"
                 accent="cyan"
@@ -1220,6 +1227,7 @@ export const PilotKitLibraryWorkspace: React.FC<PilotKitLibraryWorkspaceProps> =
 
               {/* Full-Scale 2:3 Pilot Card */}
               <TacticalFrame
+                uiId="barracks.pilot_card"
                 variant="bulkhead"
                 chamfer="md"
                 accent="amber"

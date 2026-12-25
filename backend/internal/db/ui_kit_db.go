@@ -23,7 +23,12 @@ var (
 	ErrUiKitConflict     = errors.New("ui kit slug already exists")
 )
 
-var uiKitSlugSanitizeRe = regexp.MustCompile(`[^a-z0-9]+`)
+var (
+	uiKitSlugSanitizeRe = regexp.MustCompile(`[^a-z0-9]+`)
+	uiColorHexRe        = regexp.MustCompile(`^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$`)
+	uiColorRgbaRe       = regexp.MustCompile(`^rgba?\([0-9.,\s%]+\)$`)
+	uiElementIDRe       = regexp.MustCompile(`^[a-z0-9._:-]{1,96}$`)
+)
 
 var (
 	uiKitMu           sync.RWMutex
@@ -97,6 +102,10 @@ func clampFloat64Ptr(p *float64, minV, maxV float64, precision float64) *float64
 	return &v
 }
 
+func isValidUiColorValue(val string) bool {
+	return uiColorHexRe.MatchString(val) || uiColorRgbaRe.MatchString(val)
+}
+
 func maxWidthMinForRegion(regionKey string) int {
 	switch regionKey {
 	case models.UiLayoutRegionPilotBayCard:
@@ -144,6 +153,162 @@ func ValidateLayoutOverrides(raw map[string]models.UiLayoutRegionConfig) (map[st
 	return out, nil
 }
 
+// ValidateThemeTokens validates whitelisted global color & bundled font tokens.
+func ValidateThemeTokens(raw map[string]string) (map[string]string, error) {
+	out := make(map[string]string)
+	if raw == nil {
+		return out, nil
+	}
+	for mapKey, rawVal := range raw {
+		key := strings.TrimSpace(mapKey)
+		val := strings.TrimSpace(rawVal)
+		if models.IsValidUiThemeColorKey(key) {
+			if val == "" {
+				continue
+			}
+			if !isValidUiColorValue(val) {
+				return nil, uiKitValidationErr("themeTokens[%q] invalid color %q", key, val)
+			}
+			out[key] = val
+		} else if models.IsValidUiThemeFontKey(key) {
+			if val == "" {
+				continue
+			}
+			if !models.IsValidUiBundledFont(val) {
+				return nil, uiKitValidationErr("themeTokens[%q] unsupported font %q", key, val)
+			}
+			out[key] = val
+		} else {
+			return nil, uiKitValidationErr("unknown themeTokens key %q", key)
+		}
+	}
+	return out, nil
+}
+
+func validateOptionalColorPtr(field string, p *string) (*string, error) {
+	if p == nil {
+		return nil, nil
+	}
+	v := strings.TrimSpace(*p)
+	if v == "" {
+		return nil, nil
+	}
+	if !isValidUiColorValue(v) {
+		return nil, uiKitValidationErr("%s invalid color %q", field, v)
+	}
+	return &v, nil
+}
+
+func clampFontWeightPtr(p *int) *int {
+	if p == nil {
+		return nil
+	}
+	w := *p
+	// Snap to valid CSS weight steps 400..900
+	switch {
+	case w <= 450:
+		w = 400
+	case w <= 550:
+		w = 500
+	case w <= 650:
+		w = 600
+	case w <= 750:
+		w = 700
+	case w <= 850:
+		w = 800
+	default:
+		w = 900
+	}
+	return &w
+}
+
+func validateElementOverride(uiID string, raw models.UiElementOverride) (models.UiElementOverride, error) {
+	out := models.UiElementOverride{
+		WidthPx:         clampIntPtr(raw.WidthPx, 40, 2400),
+		MaxWidthPx:      clampIntPtr(raw.MaxWidthPx, 40, 2400),
+		HeightPx:        clampIntPtr(raw.HeightPx, 24, 1600),
+		MinHeightPx:     clampIntPtr(raw.MinHeightPx, 24, 1600),
+		PaddingPx:       clampIntPtr(raw.PaddingPx, 0, 64),
+		GapPx:           clampIntPtr(raw.GapPx, 0, 48),
+		MarginTopPx:     clampIntPtr(raw.MarginTopPx, -48, 96),
+		MarginBottomPx:  clampIntPtr(raw.MarginBottomPx, -48, 96),
+		OffsetXPx:       clampIntPtr(raw.OffsetXPx, -400, 400),
+		OffsetYPx:       clampIntPtr(raw.OffsetYPx, -400, 400),
+		Scale:           clampFloat64Ptr(raw.Scale, 0.6, 1.5, 100),
+		Order:           clampIntPtr(raw.Order, -20, 40),
+		FontSizePx:      clampIntPtr(raw.FontSizePx, 9, 48),
+		FontWeight:      clampFontWeightPtr(raw.FontWeight),
+		LetterSpacingEm: clampFloat64Ptr(raw.LetterSpacingEm, -0.05, 0.35, 1000),
+	}
+
+	if raw.Hidden != nil && *raw.Hidden {
+		t := true
+		out.Hidden = &t
+	}
+
+	if raw.ColSpan != nil {
+		cs := strings.ToLower(strings.TrimSpace(*raw.ColSpan))
+		if cs != "" && cs != "auto" {
+			switch cs {
+			case "1", "2", "3", "4", "full":
+				out.ColSpan = &cs
+			default:
+				return models.UiElementOverride{}, uiKitValidationErr("elementOverrides[%q].colSpan invalid %q", uiID, cs)
+			}
+		}
+	}
+
+	if raw.FontFamily != nil {
+		ff := strings.ToLower(strings.TrimSpace(*raw.FontFamily))
+		if ff != "" && ff != "inherit" {
+			switch ff {
+			case "display", "ui", "mono":
+				out.FontFamily = &ff
+			default:
+				return models.UiElementOverride{}, uiKitValidationErr("elementOverrides[%q].fontFamily invalid %q", uiID, ff)
+			}
+		}
+	}
+
+	var err error
+	if out.BackgroundColor, err = validateOptionalColorPtr(fmt.Sprintf("elementOverrides[%q].backgroundColor", uiID), raw.BackgroundColor); err != nil {
+		return models.UiElementOverride{}, err
+	}
+	if out.BorderColor, err = validateOptionalColorPtr(fmt.Sprintf("elementOverrides[%q].borderColor", uiID), raw.BorderColor); err != nil {
+		return models.UiElementOverride{}, err
+	}
+	if out.TextColor, err = validateOptionalColorPtr(fmt.Sprintf("elementOverrides[%q].textColor", uiID), raw.TextColor); err != nil {
+		return models.UiElementOverride{}, err
+	}
+
+	return out, nil
+}
+
+// ValidateElementOverrides validates uiId keys, entry cap, and clamps all override values.
+func ValidateElementOverrides(raw map[string]models.UiElementOverride) (map[string]models.UiElementOverride, error) {
+	out := make(map[string]models.UiElementOverride)
+	if raw == nil {
+		return out, nil
+	}
+	if len(raw) > models.MaxUiKitElementEntries {
+		return nil, uiKitValidationErr("elementOverrides exceeds maximum of %d entries", models.MaxUiKitElementEntries)
+	}
+	for mapKey, ov := range raw {
+		id := strings.TrimSpace(mapKey)
+		if !uiElementIDRe.MatchString(id) {
+			return nil, uiKitValidationErr("invalid elementOverrides uiId %q", id)
+		}
+		validated, err := validateElementOverride(id, ov)
+		if err != nil {
+			return nil, err
+		}
+		if !validated.IsEmpty() {
+			out[id] = validated
+		}
+	}
+	return out, nil
+}
+
 func decodeLayoutOverridesJSON(raw []byte) map[string]models.UiLayoutRegionConfig {
 	out := make(map[string]models.UiLayoutRegionConfig)
 	if len(raw) == 0 {
@@ -160,6 +325,53 @@ func decodeLayoutOverridesJSON(raw []byte) map[string]models.UiLayoutRegionConfi
 		clamped := clampLayoutRegion(key, reg)
 		if !clamped.IsEmpty() {
 			out[key] = clamped
+		}
+	}
+	return out
+}
+
+func decodeThemeTokensJSON(raw []byte) map[string]string {
+	out := make(map[string]string)
+	if len(raw) == 0 {
+		return out
+	}
+	var parsed map[string]string
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		return out
+	}
+	validated, err := ValidateThemeTokens(parsed)
+	if err != nil {
+		// Lenient decode on read: keep valid entries even if a legacy key existed
+		for k, v := range parsed {
+			v = strings.TrimSpace(v)
+			if v == "" {
+				continue
+			}
+			if (models.IsValidUiThemeColorKey(k) && isValidUiColorValue(v)) ||
+				(models.IsValidUiThemeFontKey(k) && models.IsValidUiBundledFont(v)) {
+				out[k] = v
+			}
+		}
+		return out
+	}
+	return validated
+}
+
+func decodeElementOverridesJSON(raw []byte) map[string]models.UiElementOverride {
+	out := make(map[string]models.UiElementOverride)
+	if len(raw) == 0 {
+		return out
+	}
+	var parsed map[string]models.UiElementOverride
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		return out
+	}
+	for id, ov := range parsed {
+		if !uiElementIDRe.MatchString(id) {
+			continue
+		}
+		if validated, err := validateElementOverride(id, ov); err == nil && !validated.IsEmpty() {
+			out[id] = validated
 		}
 	}
 	return out
@@ -228,6 +440,23 @@ func ValidateSaveUiKitRequest(req *models.SaveUiKitRequest) error {
 		}
 		req.LayoutOverrides = validatedLayouts
 	}
+
+	if req.ThemeTokens != nil {
+		validatedTheme, err := ValidateThemeTokens(req.ThemeTokens)
+		if err != nil {
+			return err
+		}
+		req.ThemeTokens = validatedTheme
+	}
+
+	if req.ElementOverrides != nil {
+		validatedElements, err := ValidateElementOverrides(req.ElementOverrides)
+		if err != nil {
+			return err
+		}
+		req.ElementOverrides = validatedElements
+	}
+
 	return nil
 }
 
@@ -274,32 +503,63 @@ func fetchUiKitSlotsByKitIDs(kitIDs []int64) (map[int64]map[string]models.UiKitS
 	return result, rows.Err()
 }
 
-func fetchUiKitByID(kitID int64) (models.UiKitConfig, error) {
+func scanUiKitSingleRow(whereClause string, args ...any) (models.UiKitConfig, error) {
 	var kit models.UiKitConfig
 	var createdAt, updatedAt time.Time
-	var layoutRaw []byte
+	var layoutRaw, themeRaw, elementRaw []byte
 
 	err := Conn.QueryRow(`
-		SELECT id, slug, name, is_active, COALESCE(layout_overrides, '{}'::jsonb), created_at, updated_at
+		SELECT id, slug, name, is_active,
+		       COALESCE(layout_overrides, '{}'::jsonb),
+		       COALESCE(theme_tokens, '{}'::jsonb),
+		       COALESCE(element_overrides, '{}'::jsonb),
+		       created_at, updated_at
 		FROM public.ui_kits
-		WHERE id = $1
-	`, kitID).Scan(&kit.ID, &kit.Slug, &kit.Name, &kit.IsActive, &layoutRaw, &createdAt, &updatedAt)
+		`+whereClause, args...).Scan(
+		&kit.ID, &kit.Slug, &kit.Name, &kit.IsActive,
+		&layoutRaw, &themeRaw, &elementRaw,
+		&createdAt, &updatedAt,
+	)
+	if err != nil && isUndefinedColumnErr(err) {
+		err = Conn.QueryRow(`
+			SELECT id, slug, name, is_active,
+			       COALESCE(layout_overrides, '{}'::jsonb),
+			       created_at, updated_at
+			FROM public.ui_kits
+			`+whereClause, args...).Scan(
+			&kit.ID, &kit.Slug, &kit.Name, &kit.IsActive,
+			&layoutRaw, &createdAt, &updatedAt,
+		)
+	}
 	if err != nil && isUndefinedColumnErr(err) {
 		err = Conn.QueryRow(`
 			SELECT id, slug, name, is_active, created_at, updated_at
 			FROM public.ui_kits
-			WHERE id = $1
-		`, kitID).Scan(&kit.ID, &kit.Slug, &kit.Name, &kit.IsActive, &createdAt, &updatedAt)
+			`+whereClause, args...).Scan(
+			&kit.ID, &kit.Slug, &kit.Name, &kit.IsActive,
+			&createdAt, &updatedAt,
+		)
 	}
+	if err != nil {
+		return models.UiKitConfig{}, err
+	}
+
+	kit.CreatedAt = createdAt.UTC().Format(time.RFC3339)
+	kit.UpdatedAt = updatedAt.UTC().Format(time.RFC3339)
+	kit.LayoutOverrides = decodeLayoutOverridesJSON(layoutRaw)
+	kit.ThemeTokens = decodeThemeTokensJSON(themeRaw)
+	kit.ElementOverrides = decodeElementOverridesJSON(elementRaw)
+	return kit, nil
+}
+
+func fetchUiKitByID(kitID int64) (models.UiKitConfig, error) {
+	kit, err := scanUiKitSingleRow("WHERE id = $1", kitID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return models.UiKitConfig{}, ErrUiKitNotFound
 		}
 		return models.UiKitConfig{}, err
 	}
-	kit.CreatedAt = createdAt.UTC().Format(time.RFC3339)
-	kit.UpdatedAt = updatedAt.UTC().Format(time.RFC3339)
-	kit.LayoutOverrides = decodeLayoutOverridesJSON(layoutRaw)
 
 	slotsByKit, err := fetchUiKitSlotsByKitIDs([]int64{kit.ID})
 	if err != nil {
@@ -312,8 +572,9 @@ func fetchUiKitByID(kitID int64) (models.UiKitConfig, error) {
 	return kit, nil
 }
 
-// LoadUiKitCache loads the active UI kit, its slots, and layout overrides into the thread-safe cache.
-// Gracefully falls back to DefaultActiveUiKit if migration 050/051 is not yet applied.
+// LoadUiKitCache loads the active UI kit, slots, layout overrides, theme tokens,
+// and element overrides into the thread-safe cache.
+// Gracefully falls back to DefaultActiveUiKit if migrations 050-052 are not yet applied.
 func LoadUiKitCache() error {
 	if Conn == nil {
 		uiKitMu.Lock()
@@ -323,23 +584,7 @@ func LoadUiKitCache() error {
 		return nil
 	}
 
-	var kit models.UiKitConfig
-	var createdAt, updatedAt time.Time
-	var layoutRaw []byte
-	err := Conn.QueryRow(`
-		SELECT id, slug, name, is_active, COALESCE(layout_overrides, '{}'::jsonb), created_at, updated_at
-		FROM public.ui_kits
-		WHERE is_active = TRUE
-		LIMIT 1
-	`).Scan(&kit.ID, &kit.Slug, &kit.Name, &kit.IsActive, &layoutRaw, &createdAt, &updatedAt)
-	if err != nil && isUndefinedColumnErr(err) {
-		err = Conn.QueryRow(`
-			SELECT id, slug, name, is_active, created_at, updated_at
-			FROM public.ui_kits
-			WHERE is_active = TRUE
-			LIMIT 1
-		`).Scan(&kit.ID, &kit.Slug, &kit.Name, &kit.IsActive, &createdAt, &updatedAt)
-	}
+	kit, err := scanUiKitSingleRow("WHERE is_active = TRUE LIMIT 1")
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) || isUndefinedTableErr(err) {
 			uiKitMu.Lock()
@@ -350,10 +595,6 @@ func LoadUiKitCache() error {
 		}
 		return err
 	}
-
-	kit.CreatedAt = createdAt.UTC().Format(time.RFC3339)
-	kit.UpdatedAt = updatedAt.UTC().Format(time.RFC3339)
-	kit.LayoutOverrides = decodeLayoutOverridesJSON(layoutRaw)
 
 	slotsByKit, err := fetchUiKitSlotsByKitIDs([]int64{kit.ID})
 	if err != nil {
@@ -391,20 +632,34 @@ func GetActiveUiKitPublic() (models.UiKitConfig, error) {
 	return out, nil
 }
 
-// ListUiKitsAdmin lists all UI kits with their configured slots and layout overrides.
+// ListUiKitsAdmin lists all UI kits with slots, layout overrides, theme tokens, and element overrides.
 func ListUiKitsAdmin() ([]models.UiKitConfig, error) {
 	if Conn == nil {
 		return nil, errors.New("database connection is nil")
 	}
 
-	hasLayoutCol := true
+	schemaLevel := 2 // 2 = has theme+element+layout, 1 = has layout only, 0 = base
 	rows, err := Conn.Query(`
-		SELECT id, slug, name, is_active, COALESCE(layout_overrides, '{}'::jsonb), created_at, updated_at
+		SELECT id, slug, name, is_active,
+		       COALESCE(layout_overrides, '{}'::jsonb),
+		       COALESCE(theme_tokens, '{}'::jsonb),
+		       COALESCE(element_overrides, '{}'::jsonb),
+		       created_at, updated_at
 		FROM public.ui_kits
 		ORDER BY is_active DESC, id ASC
 	`)
 	if err != nil && isUndefinedColumnErr(err) {
-		hasLayoutCol = false
+		schemaLevel = 1
+		rows, err = Conn.Query(`
+			SELECT id, slug, name, is_active,
+			       COALESCE(layout_overrides, '{}'::jsonb),
+			       created_at, updated_at
+			FROM public.ui_kits
+			ORDER BY is_active DESC, id ASC
+		`)
+	}
+	if err != nil && isUndefinedColumnErr(err) {
+		schemaLevel = 0
 		rows, err = Conn.Query(`
 			SELECT id, slug, name, is_active, created_at, updated_at
 			FROM public.ui_kits
@@ -421,20 +676,24 @@ func ListUiKitsAdmin() ([]models.UiKitConfig, error) {
 	for rows.Next() {
 		var k models.UiKitConfig
 		var createdAt, updatedAt time.Time
-		var layoutRaw []byte
-		if hasLayoutCol {
-			if err := rows.Scan(&k.ID, &k.Slug, &k.Name, &k.IsActive, &layoutRaw, &createdAt, &updatedAt); err != nil {
-				return nil, err
-			}
-		} else {
-			if err := rows.Scan(&k.ID, &k.Slug, &k.Name, &k.IsActive, &createdAt, &updatedAt); err != nil {
-				return nil, err
-			}
+		var layoutRaw, themeRaw, elementRaw []byte
+		switch schemaLevel {
+		case 2:
+			err = rows.Scan(&k.ID, &k.Slug, &k.Name, &k.IsActive, &layoutRaw, &themeRaw, &elementRaw, &createdAt, &updatedAt)
+		case 1:
+			err = rows.Scan(&k.ID, &k.Slug, &k.Name, &k.IsActive, &layoutRaw, &createdAt, &updatedAt)
+		default:
+			err = rows.Scan(&k.ID, &k.Slug, &k.Name, &k.IsActive, &createdAt, &updatedAt)
+		}
+		if err != nil {
+			return nil, err
 		}
 		k.CreatedAt = createdAt.UTC().Format(time.RFC3339)
 		k.UpdatedAt = updatedAt.UTC().Format(time.RFC3339)
 		k.Slots = make(map[string]models.UiKitSlotConfig)
 		k.LayoutOverrides = decodeLayoutOverridesJSON(layoutRaw)
+		k.ThemeTokens = decodeThemeTokensJSON(themeRaw)
+		k.ElementOverrides = decodeElementOverridesJSON(elementRaw)
 		kits = append(kits, k)
 		ids = append(ids, k.ID)
 	}
@@ -454,7 +713,8 @@ func ListUiKitsAdmin() ([]models.UiKitConfig, error) {
 	return kits, nil
 }
 
-// CreateUiKitAdmin creates a new UI kit, optionally cloning slot rows and layout_overrides from sourceKitId.
+// CreateUiKitAdmin creates a new UI kit, optionally cloning slots, layout_overrides,
+// theme_tokens, and element_overrides from sourceKitId.
 func CreateUiKitAdmin(req models.CreateUiKitRequest) (models.UiKitConfig, error) {
 	if Conn == nil {
 		return models.UiKitConfig{}, errors.New("database connection is nil")
@@ -480,14 +740,16 @@ func CreateUiKitAdmin(req models.CreateUiKitRequest) (models.UiKitConfig, error)
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	layoutJSON := "{}"
+	layoutJSON, themeJSON, elementJSON := "{}", "{}", "{}"
 	if req.SourceKitID > 0 {
-		var rawLayout []byte
+		var rawLayout, rawTheme, rawElement []byte
 		err := tx.QueryRow(`
-			SELECT COALESCE(layout_overrides, '{}'::jsonb)
+			SELECT COALESCE(layout_overrides, '{}'::jsonb),
+			       COALESCE(theme_tokens, '{}'::jsonb),
+			       COALESCE(element_overrides, '{}'::jsonb)
 			FROM public.ui_kits
 			WHERE id = $1
-		`, req.SourceKitID).Scan(&rawLayout)
+		`, req.SourceKitID).Scan(&rawLayout, &rawTheme, &rawElement)
 		if err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return models.UiKitConfig{}, ErrUiKitNotFound
@@ -496,6 +758,12 @@ func CreateUiKitAdmin(req models.CreateUiKitRequest) (models.UiKitConfig, error)
 		}
 		if len(rawLayout) > 0 {
 			layoutJSON = string(rawLayout)
+		}
+		if len(rawTheme) > 0 {
+			themeJSON = string(rawTheme)
+		}
+		if len(rawElement) > 0 {
+			elementJSON = string(rawElement)
 		}
 	}
 
@@ -519,10 +787,10 @@ func CreateUiKitAdmin(req models.CreateUiKitRequest) (models.UiKitConfig, error)
 
 	var newID int64
 	err = tx.QueryRow(`
-		INSERT INTO public.ui_kits (slug, name, is_active, layout_overrides, created_at, updated_at)
-		VALUES ($1, $2, FALSE, $3::jsonb, NOW(), NOW())
+		INSERT INTO public.ui_kits (slug, name, is_active, layout_overrides, theme_tokens, element_overrides, created_at, updated_at)
+		VALUES ($1, $2, FALSE, $3::jsonb, $4::jsonb, $5::jsonb, NOW(), NOW())
 		RETURNING id
-	`, slug, name, layoutJSON).Scan(&newID)
+	`, slug, name, layoutJSON, themeJSON, elementJSON).Scan(&newID)
 	if err != nil {
 		var pqErr *pq.Error
 		if errors.As(err, &pqErr) && pqErr.Code == "23505" {
@@ -550,7 +818,8 @@ func CreateUiKitAdmin(req models.CreateUiKitRequest) (models.UiKitConfig, error)
 	return fetchUiKitByID(newID)
 }
 
-// SaveUiKitAdmin updates a kit's name, layout_overrides (when supplied), and upserts its validated slot rows.
+// SaveUiKitAdmin updates a kit's name, any supplied JSONB override columns (preserving
+// omitted nil columns), and upserts its validated slot rows.
 func SaveUiKitAdmin(kitID int64, req models.SaveUiKitRequest) (models.UiKitConfig, error) {
 	if Conn == nil {
 		return models.UiKitConfig{}, errors.New("database connection is nil")
@@ -565,26 +834,47 @@ func SaveUiKitAdmin(kitID int64, req models.SaveUiKitRequest) (models.UiKitConfi
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	var isActive bool
+	setParts := []string{"name = $1", "updated_at = NOW()"}
+	args := []any{req.Name}
+	argIdx := 2
+
 	if req.LayoutOverrides != nil {
-		layoutBytes, marshalErr := json.Marshal(req.LayoutOverrides)
+		b, marshalErr := json.Marshal(req.LayoutOverrides)
 		if marshalErr != nil {
 			return models.UiKitConfig{}, fmt.Errorf("failed to marshal layout overrides: %w", marshalErr)
 		}
-		err = tx.QueryRow(`
-			UPDATE public.ui_kits
-			SET name = $1, layout_overrides = $2::jsonb, updated_at = NOW()
-			WHERE id = $3
-			RETURNING is_active
-		`, req.Name, string(layoutBytes), kitID).Scan(&isActive)
-	} else {
-		err = tx.QueryRow(`
-			UPDATE public.ui_kits
-			SET name = $1, updated_at = NOW()
-			WHERE id = $2
-			RETURNING is_active
-		`, req.Name, kitID).Scan(&isActive)
+		setParts = append(setParts, fmt.Sprintf("layout_overrides = $%d::jsonb", argIdx))
+		args = append(args, string(b))
+		argIdx++
 	}
+	if req.ThemeTokens != nil {
+		b, marshalErr := json.Marshal(req.ThemeTokens)
+		if marshalErr != nil {
+			return models.UiKitConfig{}, fmt.Errorf("failed to marshal theme tokens: %w", marshalErr)
+		}
+		setParts = append(setParts, fmt.Sprintf("theme_tokens = $%d::jsonb", argIdx))
+		args = append(args, string(b))
+		argIdx++
+	}
+	if req.ElementOverrides != nil {
+		b, marshalErr := json.Marshal(req.ElementOverrides)
+		if marshalErr != nil {
+			return models.UiKitConfig{}, fmt.Errorf("failed to marshal element overrides: %w", marshalErr)
+		}
+		setParts = append(setParts, fmt.Sprintf("element_overrides = $%d::jsonb", argIdx))
+		args = append(args, string(b))
+		argIdx++
+	}
+
+	args = append(args, kitID)
+	updateSQL := fmt.Sprintf(
+		"UPDATE public.ui_kits SET %s WHERE id = $%d RETURNING is_active",
+		strings.Join(setParts, ", "),
+		argIdx,
+	)
+
+	var isActive bool
+	err = tx.QueryRow(updateSQL, args...).Scan(&isActive)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return models.UiKitConfig{}, ErrUiKitNotFound

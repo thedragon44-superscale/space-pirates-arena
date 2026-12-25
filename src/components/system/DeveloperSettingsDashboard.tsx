@@ -406,10 +406,14 @@ export const DeveloperSettingsDashboard: React.FC<DeveloperSettingsProps> = ({
                 </DeckButton>
               </div>
             ) : (
-              <div className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-2 gap-5">
+              <div
+                data-ui-id="dev.grid"
+                className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-2 gap-5"
+              >
                 {/* Full-Width Live Diagnostic Telemetry Card */}
                 {visibility.telemetry && (
                   <TacticalFrame
+                    uiId="dev.telemetry_card"
                     variant="telemetry"
                     chamfer="md"
                     accent="cyan"
@@ -463,6 +467,7 @@ export const DeveloperSettingsDashboard: React.FC<DeveloperSettingsProps> = ({
                 {/* Card 0: Graphics & Rendering Engine */}
                 {visibility.graphicsCard && (
                   <TacticalFrame
+                    uiId="dev.graphics_card"
                     variant="telemetry"
                     chamfer="md"
                     accent="emerald"
@@ -940,10 +945,11 @@ export const DeveloperSettingsDashboard: React.FC<DeveloperSettingsProps> = ({
                   visibility.networkCard ||
                   visibility.debugCard ||
                   visibility.simCard) && (
-                  <div className="flex flex-col gap-5">
+                  <div data-ui-id="dev.right_stack" className="flex flex-col gap-5">
                     {/* Card 1A: Backend Server Uplink (Runtime Endpoint Selector) */}
                     {visibility.uplink && (
                       <TacticalFrame
+                        uiId="dev.uplink_card"
                         variant="telemetry"
                         chamfer="md"
                         accent="cyan"
@@ -966,6 +972,7 @@ export const DeveloperSettingsDashboard: React.FC<DeveloperSettingsProps> = ({
                     {/* Card 1B: Network & Interpolation */}
                     {visibility.networkCard && (
                       <TacticalFrame
+                        uiId="dev.network_card"
                         variant="telemetry"
                         chamfer="md"
                         accent="cyan"
@@ -1048,6 +1055,7 @@ export const DeveloperSettingsDashboard: React.FC<DeveloperSettingsProps> = ({
                     {/* Card 2: Debug & Visualizers */}
                     {visibility.debugCard && (
                       <TacticalFrame
+                        uiId="dev.debug_card"
                         variant="telemetry"
                         chamfer="md"
                         accent="amber"
@@ -1086,6 +1094,7 @@ export const DeveloperSettingsDashboard: React.FC<DeveloperSettingsProps> = ({
                     {/* Card 3: Performance & Simulation */}
                     {visibility.simCard && (
                       <TacticalFrame
+                        uiId="dev.sim_card"
                         variant="telemetry"
                         chamfer="md"
                         accent="magenta"
@@ -1158,7 +1167,7 @@ export const DeveloperSettingsDashboard: React.FC<DeveloperSettingsProps> = ({
                 )}
 
                 {isAdmin && (
-                  <div className="mt-2">
+                  <div data-ui-id="dev.admin_tuning_card" className="mt-2">
                     <AdminDevTuningCard />
                   </div>
                 )}

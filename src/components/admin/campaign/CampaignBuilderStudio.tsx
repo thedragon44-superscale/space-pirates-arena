@@ -212,6 +212,7 @@ export const CampaignBuilderStudio: React.FC<CampaignBuilderStudioProps> = ({
 
         {/* Standardized h-10 SecondaryWorkbenchBar with Broadcast Deck Pipeline Pills */}
         <SecondaryWorkbenchBar
+          uiId="campaign_builder.toolbar"
           accent="amber"
           left={
             <EngineeringSuitePills
@@ -272,7 +273,10 @@ export const CampaignBuilderStudio: React.FC<CampaignBuilderStudioProps> = ({
 
         {/* Viewport-Locked Panel Workspace */}
         <div className="relative z-10 flex-1 min-h-0 overflow-hidden flex flex-col">
-          <main className="max-w-7xl mx-auto w-full px-5 py-4 flex-1 min-h-0 flex flex-col gap-3 overflow-hidden">
+          <main
+            data-ui-id="campaign_builder.workspace"
+            className="max-w-7xl mx-auto w-full px-5 py-4 flex-1 min-h-0 flex flex-col gap-3 overflow-hidden"
+          >
             {error && (
               <div className="shrink-0 p-3 rounded-none bg-[var(--spa-danger-dim)] border-2 border-[var(--spa-danger)] text-[var(--spa-danger)] text-xs font-mono">
                 {error}

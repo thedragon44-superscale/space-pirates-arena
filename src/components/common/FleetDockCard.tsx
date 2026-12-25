@@ -1596,6 +1596,7 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
 
   return (
     <TacticalFrame
+      uiId="fleet.dock_card"
       data-layout-region="fleet_dock"
       variant="telemetry"
       chamfer="md"
@@ -1724,7 +1725,7 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
             : 'border-[var(--spa-border-dim)]'
         )}
       >
-        <div className="grid grid-cols-1 gap-[var(--spa-layout-fleet-dock-gap,6px)]">
+        <div data-ui-id="fleet.squad_list" className="grid grid-cols-1 gap-[var(--spa-layout-fleet-dock-gap,6px)]">
           {visibleSquadIds.map((sqId, sqIdx) => {
             const isFirstVisible = sqIdx === 0;
             const sqStyle = SQUAD_COLORS[sqId];
@@ -2138,7 +2139,10 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
                     </div>
 
                     {/* Right-Hand Emergence Data Panel (220px default) */}
-                    <div className="w-full sm:w-[var(--spa-layout-fleet-dock-side-w,220px)] shrink-0 flex flex-col justify-between gap-1.5 border-t sm:border-t-0 sm:border-l border-white/10 pt-1.5 sm:pt-0 sm:pl-2.5">
+                    <div
+                      data-ui-id="fleet.emergence_panel"
+                      className="w-full sm:w-[var(--spa-layout-fleet-dock-side-w,220px)] shrink-0 flex flex-col justify-between gap-1.5 border-t sm:border-t-0 sm:border-l border-white/10 pt-1.5 sm:pt-0 sm:pl-2.5"
+                    >
                       {squadUnits.length === 0 ? (
                         <div className="w-full h-full flex items-center justify-center text-[10px] font-mono text-slate-600">
                           No hulls docked

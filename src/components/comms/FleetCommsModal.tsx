@@ -102,6 +102,7 @@ export const FleetCommsModal: React.FC<FleetCommsModalProps> = ({
 
       {/* Centered Tactical Bulkhead Shell (inherits frame_corner_bracket, panel_header_plate, surface_micro_texture) */}
       <TacticalFrame
+        uiId="comms.modal"
         data-layout-region="modals"
         variant="bulkhead"
         chamfer="lg"
