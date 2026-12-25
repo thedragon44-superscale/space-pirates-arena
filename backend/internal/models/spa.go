@@ -1328,7 +1328,8 @@ type SPACosmeticKit struct {
 	RoughnessBias float32 `json:"roughnessBias"`
 	MetallicBias  float32 `json:"metallicBias"`
 	FinishMode    int16   `json:"finishMode"`  // 0..10
-	PatternType   int16   `json:"patternType"` // 0..15
+	PatternType   int16   `json:"patternType"` // 0..15 tactical, 16..35 procedural textile, 40..64 atlas textile
+	PatternKey    string  `json:"patternKey"`  // Canonical textile/print key synced with PatternType
 	PatternScale  float32 `json:"patternScale"`
 	AnimSpeed     float32 `json:"animSpeed"`
 	WearAmount    float32 `json:"wearAmount"`
@@ -1371,8 +1372,102 @@ type SPACosmeticKit struct {
 	UpdatedAt time.Time `json:"updatedAt,omitempty"`
 }
 
+var spaCosmeticPatternTypeToKey = map[int16]string{
+	// 0..15: Tactical & Sci-Fi (v1/v2)
+	0:  "luma_split",
+	1:  "racing_stripes",
+	2:  "hazard_chevrons",
+	3:  "splinter_camo",
+	4:  "hex_armor",
+	5:  "nose_to_tail_fade",
+	6:  "energy_veins",
+	7:  "holo_sheen",
+	8:  "digital_tigerstripe",
+	9:  "dazzle_naval",
+	10: "circuit_traces",
+	11: "carbon_twill",
+	12: "damascus_swirls",
+	13: "galaxy_portal",
+	14: "industrial_stencil",
+	15: "plasma_cracks",
+	// 16..35: Procedural Textile & Print
+	16: "gingham",
+	17: "windowpane",
+	18: "houndstooth",
+	19: "stripes_hairline",
+	20: "stripes_candy",
+	21: "stripes_awning",
+	22: "stripes_broken",
+	23: "chevron",
+	24: "herringbone",
+	25: "bargello_flame",
+	26: "greek_key",
+	27: "honeycomb_hex",
+	28: "trellis_lattice",
+	29: "polka_dot",
+	30: "ombre",
+	31: "moire",
+	32: "camouflage",
+	33: "animal_spots",
+	34: "animal_stripes",
+	35: "animal_scales",
+	// 40..64: Atlas-backed Textile & Print (TEXTURE_2D_ARRAY layer = patternType - 40)
+	40: "tartan_plaid",
+	41: "glen_plaid",
+	42: "argyle",
+	43: "harlequin",
+	44: "ogee",
+	45: "quatrefoil",
+	46: "paisley",
+	47: "ditsy_floral",
+	48: "jacobean",
+	49: "toile",
+	50: "chinoiserie",
+	51: "chintz",
+	52: "medallion",
+	53: "fleur_de_lis",
+	54: "damask",
+	55: "brocade",
+	56: "matelasse",
+	57: "basketweave",
+	58: "ikat",
+	59: "batik",
+	60: "kente",
+	61: "kilim",
+	62: "mudcloth",
+	63: "nautical",
+	64: "celestial",
+}
+
+var spaCosmeticPatternKeyToType = func() map[string]int16 {
+	m := make(map[string]int16, len(spaCosmeticPatternTypeToKey)+4)
+	for id, key := range spaCosmeticPatternTypeToKey {
+		m[key] = id
+	}
+	// Friendly aliases from family names
+	m["stripes_linear"] = 19
+	m["animal_print"] = 33
+	return m
+}()
+
+// ResolveSPACosmeticPattern canonicalizes (patternType, patternKey) in lockstep.
+// When patternKey is non-empty and recognized, it takes precedence; otherwise patternType is validated
+// and mapped to its canonical patternKey.
+func ResolveSPACosmeticPattern(patternType int16, patternKey string) (int16, string) {
+	normKey := strings.TrimSpace(strings.ToLower(patternKey))
+	if normKey != "" {
+		if id, ok := spaCosmeticPatternKeyToType[normKey]; ok {
+			return id, spaCosmeticPatternTypeToKey[id]
+		}
+	}
+	if canonical, ok := spaCosmeticPatternTypeToKey[patternType]; ok {
+		return patternType, canonical
+	}
+	return 0, spaCosmeticPatternTypeToKey[0]
+}
+
 // NormalizeSPACosmeticKit clamps numeric bounds and canonicalizes enum fields to match
-// the CHECK constraints of public.sp_cosmetic_kits (044 + 046 migrations).
+// the CHECK constraints of public.sp_cosmetic_kits (044 + 046 + 053 migrations).
 func NormalizeSPACosmeticKit(k SPACosmeticKit) SPACosmeticKit {
 	k.Slug = strings.TrimSpace(strings.ToLower(k.Slug))
 	k.DisplayName = strings.TrimSpace(k.DisplayName)
@@ -1422,7 +1517,7 @@ func NormalizeSPACosmeticKit(k SPACosmeticKit) SPACosmeticKit {
 	k.RoughnessBias = clampF32(k.RoughnessBias, -0.50, 0.50)
 	k.MetallicBias = clampF32(k.MetallicBias, -0.50, 0.50)
 	k.FinishMode = clampI16(k.FinishMode, 0, 10)
-	k.PatternType = clampI16(k.PatternType, 0, 15)
+	k.PatternType, k.PatternKey = ResolveSPACosmeticPattern(k.PatternType, k.PatternKey)
 	if k.PatternScale <= 0 {
 		k.PatternScale = 1.0
 	}

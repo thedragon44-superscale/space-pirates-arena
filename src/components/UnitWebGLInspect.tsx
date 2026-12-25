@@ -42,12 +42,14 @@ import {
   getCosmeticKitLutRow,
   normalizeSPACosmeticKitExtendedFX,
   resolveCosmeticKit,
+  resolveCosmeticPattern,
   resolveFactionCrestAssetKey,
   resolveKitShieldCrestAssetKey,
   subscribeCosmeticKits,
   syncCosmeticKitLutTexture,
 } from '../renderer/webgl2/cosmeticKitLut';
 import { CrestAtlas2DArray } from '../renderer/webgl2/crestAtlas';
+import { PatternAtlas2DArray } from '../renderer/webgl2/patternAtlas';
 
 export interface CosmeticInspectOption {
   wireId: number;
@@ -182,6 +184,7 @@ void main() {
 
 const HANGAR_SHIP_FS = `#version 300 es
 precision highp float;
+precision highp sampler2DArray;
 
 in vec2 v_uv;
 in vec2 v_local;
@@ -191,6 +194,7 @@ uniform sampler2D u_diffuse;
 uniform sampler2D u_normal;
 uniform sampler2D u_orm;
 uniform sampler2D u_cosmeticLut;
+uniform sampler2DArray u_patternAtlas;
 uniform int u_kitLutRow;
 
 uniform float u_yaw;
@@ -269,6 +273,7 @@ void main() {
   float baseLuma = dot(baseAlbedo, vec3(0.2126, 0.7152, 0.0722));
   CosmeticKitEval kitEval = evalCosmeticKitHull(
     u_cosmeticLut,
+    u_patternAtlas,
     u_kitLutRow,
     v_uv,
     baseAlbedo,
@@ -1168,6 +1173,8 @@ export const UnitWebGLInspect: React.FC<UnitWebGLInspectProps> = ({
     const lutState = createCosmeticKitLutGlState();
     const crestAtlas = new CrestAtlas2DArray();
     crestAtlas.init(gl, aniso);
+    const patternAtlas = new PatternAtlas2DArray();
+    patternAtlas.init(gl, aniso);
 
     const session = {
       gl,
@@ -1201,6 +1208,7 @@ export const UnitWebGLInspect: React.FC<UnitWebGLInspectProps> = ({
           normal: gl.getUniformLocation(shipProg, 'u_normal'),
           orm: gl.getUniformLocation(shipProg, 'u_orm'),
           cosmeticLut: gl.getUniformLocation(shipProg, 'u_cosmeticLut'),
+          patternAtlas: gl.getUniformLocation(shipProg, 'u_patternAtlas'),
           kitLutRow: gl.getUniformLocation(shipProg, 'u_kitLutRow'),
           sunDir: gl.getUniformLocation(shipProg, 'u_sunDir'),
           liveryRgb: gl.getUniformLocation(shipProg, 'u_liveryRgb'),
@@ -1440,6 +1448,20 @@ export const UnitWebGLInspect: React.FC<UnitWebGLInspectProps> = ({
           gl.bindTexture(gl.TEXTURE_2D, lutTex);
           gl.uniform1i(shipLoc.cosmeticLut, 3);
         }
+        if (st.activeKit) {
+          const resolvedPat = resolveCosmeticPattern(
+            st.activeKit.patternType,
+            st.activeKit.patternKey
+          );
+          patternAtlas.ensurePatternType(gl, resolvedPat.patternType);
+          patternAtlas.flushMipmaps(gl);
+        }
+        const patTex = patternAtlas.getTexture();
+        if (patTex && shipLoc.patternAtlas !== null) {
+          gl.activeTexture(gl.TEXTURE4);
+          gl.bindTexture(gl.TEXTURE_2D_ARRAY, patTex);
+          gl.uniform1i(shipLoc.patternAtlas, 4);
+        }
         if (shipLoc.kitLutRow !== null) {
           gl.uniform1i(shipLoc.kitLutRow, lutRow);
         }
@@ -1596,6 +1618,7 @@ export const UnitWebGLInspect: React.FC<UnitWebGLInspectProps> = ({
         if (fallbackOrm) gl.deleteTexture(fallbackOrm);
         destroyCosmeticKitLutGlState(gl, lutState);
         crestAtlas.destroy(gl);
+        patternAtlas.destroy(gl);
         if (quadVbo) gl.deleteBuffer(quadVbo);
         if (quadVao) gl.deleteVertexArray(quadVao);
         if (glbVao) gl.deleteVertexArray(glbVao);

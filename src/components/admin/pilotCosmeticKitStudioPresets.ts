@@ -12,6 +12,7 @@ import {
   type ShieldCrestSource,
   defaultSPACosmeticKitExtendedFX,
   normalizeSPACosmeticKitExtendedFX,
+  resolveCosmeticPattern,
 } from '../../renderer/webgl2/cosmeticKitLut';
 
 export const FINISH_MODES = [
@@ -28,24 +29,115 @@ export const FINISH_MODES = [
   { value: 10, label: '10 · Hard-Light Hologram' },
 ] as const;
 
-export const PATTERN_TYPES = [
-  { value: 0, label: '0 · Luma Split' },
-  { value: 1, label: '1 · Racing Stripes' },
-  { value: 2, label: '2 · Hazard Chevrons' },
-  { value: 3, label: '3 · Splinter Camo' },
-  { value: 4, label: '4 · Hex Armor' },
-  { value: 5, label: '5 · Nose-to-Tail Fade' },
-  { value: 6, label: '6 · Energy Veins (Anim)' },
-  { value: 7, label: '7 · Holo Sheen (Anim)' },
-  { value: 8, label: '8 · Digital Tigerstripe' },
-  { value: 9, label: '9 · Dazzle Naval Camo' },
-  { value: 10, label: '10 · Circuit Traces (Anim)' },
-  { value: 11, label: '11 · Carbon Twill Weave' },
-  { value: 12, label: '12 · Damascus Swirls' },
-  { value: 13, label: '13 · Galaxy Portal (Anim)' },
-  { value: 14, label: '14 · Industrial Stencil' },
-  { value: 15, label: '15 · Plasma Cracks (Anim)' },
+export type PatternCategoryKey =
+  | 'tactical'
+  | 'checks_stripes'
+  | 'geometrics'
+  | 'florals'
+  | 'cultural_pictorial';
+
+export interface PatternCatalogEntry {
+  readonly value: number;
+  readonly key: string;
+  readonly label: string;
+  readonly category: PatternCategoryKey;
+  readonly backend: 'procedural' | 'atlas';
+}
+
+export const PATTERN_CATEGORIES: ReadonlyArray<{
+  readonly key: PatternCategoryKey;
+  readonly shortLabel: string;
+  readonly label: string;
+}> = [
+  { key: 'tactical', shortLabel: 'SCI-FI', label: 'Tactical & Sci-Fi' },
+  { key: 'checks_stripes', shortLabel: 'CHECKS', label: 'Checks, Tartans & Stripes' },
+  { key: 'geometrics', shortLabel: 'GEO', label: 'Geometrics, Waves & Lattices' },
+  { key: 'florals', shortLabel: 'FLORAL', label: 'Florals & Motifs' },
+  { key: 'cultural_pictorial', shortLabel: 'WOVEN', label: 'Cultural, Woven & Pictorial' },
 ] as const;
+
+export const PATTERN_TYPES: ReadonlyArray<PatternCatalogEntry> = [
+  // 1. Tactical & Sci-Fi (0..15)
+  { value: 0, key: 'luma_split', label: '0 · Luma Split', category: 'tactical', backend: 'procedural' },
+  { value: 1, key: 'racing_stripes', label: '1 · Racing Stripes', category: 'tactical', backend: 'procedural' },
+  { value: 2, key: 'hazard_chevrons', label: '2 · Hazard Chevrons', category: 'tactical', backend: 'procedural' },
+  { value: 3, key: 'splinter_camo', label: '3 · Splinter Camo', category: 'tactical', backend: 'procedural' },
+  { value: 4, key: 'hex_armor', label: '4 · Hex Armor', category: 'tactical', backend: 'procedural' },
+  { value: 5, key: 'nose_to_tail_fade', label: '5 · Nose-to-Tail Fade', category: 'tactical', backend: 'procedural' },
+  { value: 6, key: 'energy_veins', label: '6 · Energy Veins (Anim)', category: 'tactical', backend: 'procedural' },
+  { value: 7, key: 'holo_sheen', label: '7 · Holo Sheen (Anim)', category: 'tactical', backend: 'procedural' },
+  { value: 8, key: 'digital_tigerstripe', label: '8 · Digital Tigerstripe', category: 'tactical', backend: 'procedural' },
+  { value: 9, key: 'dazzle_naval', label: '9 · Dazzle Naval Camo', category: 'tactical', backend: 'procedural' },
+  { value: 10, key: 'circuit_traces', label: '10 · Circuit Traces (Anim)', category: 'tactical', backend: 'procedural' },
+  { value: 11, key: 'carbon_twill', label: '11 · Carbon Twill Weave', category: 'tactical', backend: 'procedural' },
+  { value: 12, key: 'damascus_swirls', label: '12 · Damascus Swirls', category: 'tactical', backend: 'procedural' },
+  { value: 13, key: 'galaxy_portal', label: '13 · Galaxy Portal (Anim)', category: 'tactical', backend: 'procedural' },
+  { value: 14, key: 'industrial_stencil', label: '14 · Industrial Stencil', category: 'tactical', backend: 'procedural' },
+  { value: 15, key: 'plasma_cracks', label: '15 · Plasma Cracks (Anim)', category: 'tactical', backend: 'procedural' },
+
+  // 2. Checks, Tartans & Stripes (Procedural 16..22 + Atlas 40..43)
+  { value: 16, key: 'gingham', label: '16 · Gingham Check', category: 'checks_stripes', backend: 'procedural' },
+  { value: 17, key: 'windowpane', label: '17 · Windowpane Grid', category: 'checks_stripes', backend: 'procedural' },
+  { value: 18, key: 'houndstooth', label: '18 · Houndstooth', category: 'checks_stripes', backend: 'procedural' },
+  { value: 40, key: 'tartan_plaid', label: '40 · Tartan Plaid [Atlas]', category: 'checks_stripes', backend: 'atlas' },
+  { value: 41, key: 'glen_plaid', label: '41 · Glen Plaid [Atlas]', category: 'checks_stripes', backend: 'atlas' },
+  { value: 42, key: 'argyle', label: '42 · Argyle [Atlas]', category: 'checks_stripes', backend: 'atlas' },
+  { value: 43, key: 'harlequin', label: '43 · Harlequin Diamond [Atlas]', category: 'checks_stripes', backend: 'atlas' },
+  { value: 19, key: 'stripes_hairline', label: '19 · Stripes: Hairline', category: 'checks_stripes', backend: 'procedural' },
+  { value: 20, key: 'stripes_candy', label: '20 · Stripes: Candy', category: 'checks_stripes', backend: 'procedural' },
+  { value: 21, key: 'stripes_awning', label: '21 · Stripes: Awning', category: 'checks_stripes', backend: 'procedural' },
+  { value: 22, key: 'stripes_broken', label: '22 · Stripes: Broken', category: 'checks_stripes', backend: 'procedural' },
+
+  // 3. Geometrics, Waves & Lattices (Procedural 23..29 + Atlas 44..45)
+  { value: 23, key: 'chevron', label: '23 · Chevron Zigzag', category: 'geometrics', backend: 'procedural' },
+  { value: 24, key: 'herringbone', label: '24 · Herringbone Weave', category: 'geometrics', backend: 'procedural' },
+  { value: 25, key: 'bargello_flame', label: '25 · Bargello Flame', category: 'geometrics', backend: 'procedural' },
+  { value: 26, key: 'greek_key', label: '26 · Greek Key Meander', category: 'geometrics', backend: 'procedural' },
+  { value: 27, key: 'honeycomb_hex', label: '27 · Honeycomb Hex', category: 'geometrics', backend: 'procedural' },
+  { value: 28, key: 'trellis_lattice', label: '28 · Trellis Lattice', category: 'geometrics', backend: 'procedural' },
+  { value: 29, key: 'polka_dot', label: '29 · Polka Dot', category: 'geometrics', backend: 'procedural' },
+  { value: 44, key: 'ogee', label: '44 · Ogee Lantern [Atlas]', category: 'geometrics', backend: 'atlas' },
+  { value: 45, key: 'quatrefoil', label: '45 · Quatrefoil [Atlas]', category: 'geometrics', backend: 'atlas' },
+
+  // 4. Florals & Motifs (Atlas 46..53)
+  { value: 46, key: 'paisley', label: '46 · Paisley Boteh [Atlas]', category: 'florals', backend: 'atlas' },
+  { value: 47, key: 'ditsy_floral', label: '47 · Ditsy Floral [Atlas]', category: 'florals', backend: 'atlas' },
+  { value: 48, key: 'jacobean', label: '48 · Jacobean Vine [Atlas]', category: 'florals', backend: 'atlas' },
+  { value: 49, key: 'toile', label: '49 · Toile de Jouy [Atlas]', category: 'florals', backend: 'atlas' },
+  { value: 50, key: 'chinoiserie', label: '50 · Chinoiserie [Atlas]', category: 'florals', backend: 'atlas' },
+  { value: 51, key: 'chintz', label: '51 · Chintz Bouquet [Atlas]', category: 'florals', backend: 'atlas' },
+  { value: 52, key: 'medallion', label: '52 · Medallion Rosette [Atlas]', category: 'florals', backend: 'atlas' },
+  { value: 53, key: 'fleur_de_lis', label: '53 · Fleur-de-Lis [Atlas]', category: 'florals', backend: 'atlas' },
+
+  // 5. Cultural, Woven, Specialty & Pictorial (Atlas 54..64 + Procedural 30..35)
+  { value: 54, key: 'damask', label: '54 · Damask Jacquard [Atlas]', category: 'cultural_pictorial', backend: 'atlas' },
+  { value: 55, key: 'brocade', label: '55 · Gilded Brocade [Atlas]', category: 'cultural_pictorial', backend: 'atlas' },
+  { value: 56, key: 'matelasse', label: '56 · Matelassé Quilted [Atlas]', category: 'cultural_pictorial', backend: 'atlas' },
+  { value: 57, key: 'basketweave', label: '57 · Basketweave [Atlas]', category: 'cultural_pictorial', backend: 'atlas' },
+  { value: 58, key: 'ikat', label: '58 · Ikat Resist [Atlas]', category: 'cultural_pictorial', backend: 'atlas' },
+  { value: 59, key: 'batik', label: '59 · Batik Wax-Resist [Atlas]', category: 'cultural_pictorial', backend: 'atlas' },
+  { value: 60, key: 'kente', label: '60 · Ashanti Kente [Atlas]', category: 'cultural_pictorial', backend: 'atlas' },
+  { value: 61, key: 'kilim', label: '61 · Kilim Tapestry [Atlas]', category: 'cultural_pictorial', backend: 'atlas' },
+  { value: 62, key: 'mudcloth', label: '62 · Bògòlanfini Mudcloth [Atlas]', category: 'cultural_pictorial', backend: 'atlas' },
+  { value: 30, key: 'ombre', label: '30 · Ombré Silk Fade', category: 'cultural_pictorial', backend: 'procedural' },
+  { value: 31, key: 'moire', label: '31 · Moiré Watered Silk', category: 'cultural_pictorial', backend: 'procedural' },
+  { value: 32, key: 'camouflage', label: '32 · Woodland Camouflage', category: 'cultural_pictorial', backend: 'procedural' },
+  { value: 33, key: 'animal_spots', label: '33 · Animal: Leopard Spots', category: 'cultural_pictorial', backend: 'procedural' },
+  { value: 34, key: 'animal_stripes', label: '34 · Animal: Tiger Stripes', category: 'cultural_pictorial', backend: 'procedural' },
+  { value: 35, key: 'animal_scales', label: '35 · Animal: Dragon Scales', category: 'cultural_pictorial', backend: 'procedural' },
+  { value: 63, key: 'nautical', label: '63 · Nautical Corsair [Atlas]', category: 'cultural_pictorial', backend: 'atlas' },
+  { value: 64, key: 'celestial', label: '64 · Celestial Tapestry [Atlas]', category: 'cultural_pictorial', backend: 'atlas' },
+] as const;
+
+export function getPatternCatalogEntry(
+  patternType: number,
+  patternKey?: string
+): PatternCatalogEntry {
+  const resolved = resolveCosmeticPattern(patternType, patternKey);
+  return (
+    PATTERN_TYPES.find((p) => p.value === resolved.patternType) ?? PATTERN_TYPES[0]
+  );
+}
 
 export const DECAL_TYPES = [
   { value: 0, label: '0 · None' },
@@ -450,6 +542,101 @@ export const STARTER_KIT_ARCHETYPES: readonly StarterKitArchetype[] = [
       },
     },
   },
+  {
+    id: 'royal_highland_tartan',
+    label: 'Royal Tartan',
+    patch: {
+      rarity: 'epic',
+      primaryHex: '#7f1d1d',
+      secondaryHex: '#0f172a',
+      emissiveHex: '#f59e0b',
+      emissiveGain: 1.4,
+      finishMode: 0,
+      patternType: 40,
+      patternKey: 'tartan_plaid',
+      patternScale: 1.6,
+      shieldPattern: 4,
+      trailStyle: 4,
+      trailCoreHex: '#fef3c7',
+      trailOuterHex: '#ef4444',
+      cardBgPreset: 'alloy',
+      cardBgHex1: '#991b1b',
+      cardBgHex2: '#0f172a',
+      cardOverlayPreset: 'prism_sheen',
+      cardFramePreset: 'epic_gilded',
+      extendedFx: {
+        tertiaryHex: '#fbbf24',
+        paintOpacity: 0.9,
+        patternContrast: 1.15,
+        clearcoatStrength: 0.35,
+        decalType: 8,
+        decalColorHex: '#fde68a',
+      },
+    },
+  },
+  {
+    id: 'imperial_gold_brocade',
+    label: 'Imperial Brocade',
+    patch: {
+      rarity: 'legendary',
+      primaryHex: '#1e1b4b',
+      secondaryHex: '#4338ca',
+      emissiveHex: '#facc15',
+      emissiveGain: 1.85,
+      finishMode: 8,
+      patternType: 55,
+      patternKey: 'brocade',
+      patternScale: 1.4,
+      shieldPattern: 8,
+      trailStyle: 7,
+      trailCoreHex: '#fef9c3',
+      trailOuterHex: '#eab308',
+      cardBgPreset: 'solar_eclipse',
+      cardBgHex1: '#312e81',
+      cardBgHex2: '#09090b',
+      cardOverlayPreset: 'holo_foil',
+      cardFramePreset: 'legendary_animated',
+      extendedFx: {
+        tertiaryHex: '#fbbf24',
+        paintOpacity: 0.92,
+        patternContrast: 1.2,
+        clearcoatStrength: 0.55,
+        deathFxStyle: 5,
+        explosionSecondaryHex: '#a855f7',
+      },
+    },
+  },
+  {
+    id: 'ashanti_solar_kente',
+    label: 'Solar Kente',
+    patch: {
+      rarity: 'epic',
+      primaryHex: '#111827',
+      secondaryHex: '#059669',
+      emissiveHex: '#fbbf24',
+      emissiveGain: 1.6,
+      finishMode: 2,
+      patternType: 60,
+      patternKey: 'kente',
+      patternScale: 1.5,
+      shieldPattern: 5,
+      trailStyle: 2,
+      trailCoreHex: '#fef08a',
+      trailOuterHex: '#10b981',
+      cardBgPreset: 'sunburst',
+      cardBgHex1: '#065f46',
+      cardBgHex2: '#111827',
+      cardOverlayPreset: 'floating_sparks',
+      cardFramePreset: 'esports_championship',
+      extendedFx: {
+        tertiaryHex: '#f59e0b',
+        paintOpacity: 0.92,
+        patternContrast: 1.15,
+        clearcoatStrength: 0.4,
+        deathFxStyle: 1,
+      },
+    },
+  },
 ];
 
 // --- HSL Color Harmony Auto-Fill ---
@@ -600,6 +787,11 @@ export function parseCosmeticKitJson(
       ? (obj.extendedFx as Partial<SPACosmeticKitExtendedFX>)
       : defaultSPACosmeticKitExtendedFX();
 
+  const resolvedPat = resolveCosmeticPattern(
+    num('patternType', baseDraft.patternType),
+    str('patternKey', baseDraft.patternKey || '')
+  );
+
   const merged: SPACosmeticKit = {
     ...baseDraft,
     displayName: str('displayName', baseDraft.displayName),
@@ -613,7 +805,8 @@ export function parseCosmeticKitJson(
     roughnessBias: num('roughnessBias', baseDraft.roughnessBias),
     metallicBias: num('metallicBias', baseDraft.metallicBias),
     finishMode: Math.max(0, Math.min(10, Math.round(num('finishMode', baseDraft.finishMode)))),
-    patternType: Math.max(0, Math.min(15, Math.round(num('patternType', baseDraft.patternType)))),
+    patternType: resolvedPat.patternType,
+    patternKey: resolvedPat.patternKey,
     patternScale: num('patternScale', baseDraft.patternScale),
     animSpeed: num('animSpeed', baseDraft.animSpeed),
     wearAmount: num('wearAmount', baseDraft.wearAmount),

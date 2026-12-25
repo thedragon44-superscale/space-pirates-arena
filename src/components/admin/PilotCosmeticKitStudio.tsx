@@ -74,7 +74,9 @@ import {
   DECAL_TYPES,
   FINISH_MODES,
   MUZZLE_STYLES,
+  PATTERN_CATEGORIES,
   PATTERN_TYPES,
+  type PatternCategoryKey,
   PROJ_STYLES,
   RARITIES,
   SHIELD_CREST_COLOR_MODES,
@@ -86,6 +88,7 @@ import {
   TRAIL_STYLES,
   WEAR_TINT_MODES,
   buildHarmonyPatch,
+  getPatternCatalogEntry,
   parseCosmeticKitJson,
   serializeCosmeticKitJson,
 } from './pilotCosmeticKitStudioPresets';
@@ -112,6 +115,7 @@ export function createDefaultCosmeticKitDraft(
     metallicBias: 0.0,
     finishMode: 0,
     patternType: 0,
+    patternKey: 'luma_split',
     patternScale: 1.0,
     animSpeed: 0.0,
     wearAmount: 0.0,
@@ -174,7 +178,6 @@ const toStringSelectOpts = (
 ): TacticalSelectOption[] => items.map((i) => ({ value: i.value, label: i.label }));
 
 const FINISH_OPTS = toNumericSelectOpts(FINISH_MODES);
-const PATTERN_OPTS = toNumericSelectOpts(PATTERN_TYPES);
 const DECAL_OPTS = toNumericSelectOpts(DECAL_TYPES);
 const WEAR_TINT_OPTS = toNumericSelectOpts(WEAR_TINT_MODES);
 const SHIELD_PATTERN_OPTS = toNumericSelectOpts(SHIELD_PATTERNS);
@@ -271,6 +274,7 @@ export const PilotCosmeticKitStudio: React.FC<PilotCosmeticKitStudioProps> = ({
   const [nations, setNations] = useState<LoreNation[]>([]);
   const [configOpen, setConfigOpen] = useState(true);
   const [activeTab, setActiveTab] = useState<StudioTab>('hull');
+  const [patternCategory, setPatternCategory] = useState<'all' | PatternCategoryKey>('all');
   const [jsonValid, setJsonValid] = useState(true);
   const [previewUnit, setPreviewUnit] = useState<string>(() =>
     pilot.preferredUnitClass && UNIT_ASSET_FILENAMES[pilot.preferredUnitClass]
@@ -413,18 +417,56 @@ export const PilotCosmeticKitStudio: React.FC<PilotCosmeticKitStudioProps> = ({
     });
   };
 
+  const activePatternEntry = useMemo(
+    () => getPatternCatalogEntry(draftKit?.patternType ?? 0, draftKit?.patternKey),
+    [draftKit?.patternType, draftKit?.patternKey]
+  );
+
+  const filteredPatternOptions = useMemo<TacticalSelectOption[]>(() => {
+    const list =
+      patternCategory === 'all'
+        ? PATTERN_TYPES
+        : PATTERN_TYPES.filter(
+            (p) => p.category === patternCategory || p.value === activePatternEntry.value
+          );
+    return list.map((p) => ({
+      value: String(p.value),
+      label: p.label,
+      metaRight: p.backend === 'atlas' ? 'ATLAS' : 'GLSL',
+      searchText: `${p.key} ${p.label} ${p.category} ${p.backend}`,
+    }));
+  }, [patternCategory, activePatternEntry.value]);
+
+  const handleSelectPattern = (rawVal: string) => {
+    const numVal = Number(rawVal);
+    const entry = getPatternCatalogEntry(numVal);
+    const base = draftKit ?? createDefaultCosmeticKitDraft(pilot);
+    onChangeDraft({
+      ...base,
+      patternType: entry.value,
+      patternKey: entry.key,
+    });
+  };
+
   const handleApplyArchetype = (archetypeId: string) => {
     const arch = STARTER_KIT_ARCHETYPES.find((a) => a.id === archetypeId);
     if (!arch) return;
     const base = draftKit ?? createDefaultCosmeticKitDraft(pilot);
+    const entry = getPatternCatalogEntry(
+      arch.patch.patternType ?? base.patternType,
+      arch.patch.patternKey
+    );
     onChangeDraft({
       ...base,
       ...arch.patch,
+      patternType: entry.value,
+      patternKey: entry.key,
       extendedFx: {
         ...normalizeSPACosmeticKitExtendedFX(base.extendedFx),
         ...arch.patch.extendedFx,
       },
     });
+    setPatternCategory(entry.category);
     onStatus?.({ kind: 'ok', text: `Applied starter archetype "${arch.label}" to draft.` });
   };
 
@@ -846,26 +888,64 @@ export const PilotCosmeticKitStudio: React.FC<PilotCosmeticKitStudioProps> = ({
                   </div>
                 </TacticalField>
 
-                <div className="grid grid-cols-2 gap-2">
-                  <TacticalField label="Finish (0..10)">
+                <TacticalField label="Finish (0..10)">
+                  <TacticalSelect
+                    size="sm"
+                    accent="amber"
+                    value={String(draftKit.finishMode)}
+                    options={FINISH_OPTS}
+                    onValueChange={(v) => updateField('finishMode', Number(v))}
+                  />
+                </TacticalField>
+
+                <TacticalField
+                  label="Textile / Print Pattern"
+                  headerRight={
+                    <span className="font-mono text-[9px] uppercase tracking-wider text-[var(--spa-cyan)]">
+                      {activePatternEntry.key} · {activePatternEntry.backend === 'atlas' ? 'ATLAS' : 'GLSL'}
+                    </span>
+                  }
+                >
+                  <div className="flex flex-col gap-1.5">
+                    <div className="grid grid-cols-6 gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setPatternCategory('all')}
+                        className={`h-6 px-1 border text-[9px] font-mono uppercase tracking-wider transition-colors ${
+                          patternCategory === 'all'
+                            ? 'border-[var(--spa-amber)] bg-[var(--spa-amber)]/15 text-[var(--spa-amber)]'
+                            : 'border-[var(--spa-border-dim)] bg-[var(--spa-bg-obsidian)] text-[var(--spa-text-dim)] hover:text-[var(--spa-text-primary)]'
+                        }`}
+                        title="All 61 Tactical, Textile & Print Patterns"
+                      >
+                        ALL
+                      </button>
+                      {PATTERN_CATEGORIES.map((cat) => (
+                        <button
+                          key={cat.key}
+                          type="button"
+                          onClick={() => setPatternCategory(cat.key)}
+                          className={`h-6 px-1 border text-[9px] font-mono uppercase tracking-wider transition-colors ${
+                            patternCategory === cat.key
+                              ? 'border-[var(--spa-amber)] bg-[var(--spa-amber)]/15 text-[var(--spa-amber)]'
+                              : 'border-[var(--spa-border-dim)] bg-[var(--spa-bg-obsidian)] text-[var(--spa-text-dim)] hover:text-[var(--spa-text-primary)]'
+                          }`}
+                          title={cat.label}
+                        >
+                          {cat.shortLabel}
+                        </button>
+                      ))}
+                    </div>
                     <TacticalSelect
                       size="sm"
                       accent="amber"
-                      value={String(draftKit.finishMode)}
-                      options={FINISH_OPTS}
-                      onValueChange={(v) => updateField('finishMode', Number(v))}
+                      searchable
+                      value={String(activePatternEntry.value)}
+                      options={filteredPatternOptions}
+                      onValueChange={handleSelectPattern}
                     />
-                  </TacticalField>
-                  <TacticalField label="Pattern (0..15)">
-                    <TacticalSelect
-                      size="sm"
-                      accent="amber"
-                      value={String(draftKit.patternType)}
-                      options={PATTERN_OPTS}
-                      onValueChange={(v) => updateField('patternType', Number(v))}
-                    />
-                  </TacticalField>
-                </div>
+                  </div>
+                </TacticalField>
 
                 <TacticalSliderField
                   label="Paint Opacity"

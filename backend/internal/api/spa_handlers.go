@@ -926,6 +926,7 @@ func AdminSPACosmeticKitByIDHandler(w http.ResponseWriter, r *http.Request) {
 			CardOverlayPreset:  "none",
 			CardFramePreset:    "standard",
 			CardFoilIntensity:  0.35,
+			ExtendedFX:         models.DefaultSPACosmeticKitExtendedFX(),
 			IsActive:           true,
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {

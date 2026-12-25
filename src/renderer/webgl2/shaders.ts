@@ -488,6 +488,7 @@ uniform sampler2DArray u_diffuseArr;
 uniform sampler2DArray u_normalArr;
 uniform sampler2DArray u_ormArr;
 uniform sampler2D u_cosmeticLut;
+uniform sampler2DArray u_patternAtlas;
 uniform float u_time;
 uniform float u_linearMode;
 uniform int uPbrQuality; // 0 = albedo only, 1 = albedo + normal + ORM livery, 2 = full PBR + ORM
@@ -629,6 +630,7 @@ void main() {
   int kitLutRow = int(floor(max(v_emissiveOverride.a, 0.0) + 0.5));
   CosmeticKitEval kitEval = evalCosmeticKitHull(
     u_cosmeticLut,
+    u_patternAtlas,
     kitLutRow,
     v_uv,
     baseAlbedo,

@@ -32,6 +32,7 @@ import {
   subscribeCosmeticKits,
   syncCosmeticKitLutTexture,
 } from './cosmeticKitLut';
+import { PatternAtlas2DArray } from './patternAtlas';
 
 const THUMB_SIZE = 192;
 
@@ -49,6 +50,7 @@ void main() {
 
 const BAKER_FS = `#version 300 es
 precision highp float;
+precision highp sampler2DArray;
 
 in vec2 v_uv;
 out vec4 outColor;
@@ -57,6 +59,7 @@ uniform sampler2D u_diffuse;
 uniform sampler2D u_normal;
 uniform sampler2D u_orm;
 uniform sampler2D u_cosmeticLut;
+uniform sampler2DArray u_patternAtlas;
 uniform int u_kitLutRow;
 uniform vec3 u_factionRgb;
 
@@ -120,6 +123,7 @@ void main() {
   float baseLuma = dot(baseAlbedo, vec3(0.2126, 0.7152, 0.0722));
   CosmeticKitEval kitEval = evalCosmeticKitHull(
     u_cosmeticLut,
+    u_patternAtlas,
     u_kitLutRow,
     v_uv,
     baseAlbedo,
@@ -180,11 +184,13 @@ class ShipThumbnailBaker {
   private fallbackNorm: WebGLTexture | null = null;
   private fallbackOrm: WebGLTexture | null = null;
   private lutState: CosmeticKitLutGlState = createCosmeticKitLutGlState();
+  private patternAtlas = new PatternAtlas2DArray();
   private loc: {
     diffuse: WebGLUniformLocation | null;
     normal: WebGLUniformLocation | null;
     orm: WebGLUniformLocation | null;
     cosmeticLut: WebGLUniformLocation | null;
+    patternAtlas: WebGLUniformLocation | null;
     kitLutRow: WebGLUniformLocation | null;
     factionRgb: WebGLUniformLocation | null;
   } | null = null;
@@ -278,11 +284,13 @@ class ShipThumbnailBaker {
     this.vbo = vbo;
     this.fallbackNorm = this.createSolidTex(gl, [128, 128, 255, 255]);
     this.fallbackOrm = this.createSolidTex(gl, [140, 128, 0, 0]);
+    this.patternAtlas.init(gl, this.aniso);
     this.loc = {
       diffuse: gl.getUniformLocation(prog, 'u_diffuse'),
       normal: gl.getUniformLocation(prog, 'u_normal'),
       orm: gl.getUniformLocation(prog, 'u_orm'),
       cosmeticLut: gl.getUniformLocation(prog, 'u_cosmeticLut'),
+      patternAtlas: gl.getUniformLocation(prog, 'u_patternAtlas'),
       kitLutRow: gl.getUniformLocation(prog, 'u_kitLutRow'),
       factionRgb: gl.getUniformLocation(prog, 'u_factionRgb'),
     };
@@ -305,6 +313,7 @@ class ShipThumbnailBaker {
   private resetGlHandles(): void {
     if (this.gl && !this.gl.isContextLost()) {
       destroyCosmeticKitLutGlState(this.gl, this.lutState);
+      this.patternAtlas.destroy(this.gl);
       for (const texSet of this.unitTextures.values()) {
         if (texSet.diff) this.gl.deleteTexture(texSet.diff);
         if (texSet.norm) this.gl.deleteTexture(texSet.norm);
@@ -402,6 +411,10 @@ class ShipThumbnailBaker {
 
       const kitRec = resolveCosmeticKit(kitWireId);
       const factionRgb = kitRec?.primaryRgb ?? [0.22, 0.78, 0.98];
+      if (kitRec) {
+        this.patternAtlas.ensurePatternType(gl, kitRec.patternType);
+        this.patternAtlas.flushMipmaps(gl);
+      }
 
       gl.viewport(0, 0, THUMB_SIZE, THUMB_SIZE);
       gl.clearColor(0, 0, 0, 0);
@@ -429,6 +442,13 @@ class ShipThumbnailBaker {
       gl.activeTexture(gl.TEXTURE3);
       gl.bindTexture(gl.TEXTURE_2D, lutTex);
       gl.uniform1i(this.loc.cosmeticLut, 3);
+
+      const patTex = this.patternAtlas.getTexture();
+      if (patTex && this.loc.patternAtlas !== null) {
+        gl.activeTexture(gl.TEXTURE4);
+        gl.bindTexture(gl.TEXTURE_2D_ARRAY, patTex);
+        gl.uniform1i(this.loc.patternAtlas, 4);
+      }
 
       gl.uniform1i(this.loc.kitLutRow, lutRow);
       gl.uniform3f(this.loc.factionRgb, factionRgb[0], factionRgb[1], factionRgb[2]);

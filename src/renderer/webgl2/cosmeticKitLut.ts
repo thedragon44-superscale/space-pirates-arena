@@ -210,7 +210,8 @@ export interface SPACosmeticKit {
   roughnessBias: number;
   metallicBias: number;
   finishMode: number; // 0..10
-  patternType: number; // 0..15
+  patternType: number; // 0..15 tactical, 16..35 procedural textile, 40..64 atlas textile
+  patternKey?: string; // Canonical semantic textile/print key synced with patternType
   patternScale: number;
   animSpeed: number;
   wearAmount: number;
@@ -271,6 +272,7 @@ export interface CosmeticKitGpuRecord {
   readonly metallicBias: number;
   readonly finishMode: number;
   readonly patternType: number;
+  readonly patternKey: string;
   readonly patternScale: number;
   readonly animSpeed: number;
   readonly wearAmount: number;
@@ -300,6 +302,99 @@ export interface CosmeticKitGpuRecord {
 
 export const COSMETIC_LUT_WIDTH = 9;
 
+export const COSMETIC_PATTERN_TYPE_TO_KEY: Readonly<Record<number, string>> = {
+  // 0..15: Tactical & Sci-Fi (v1/v2)
+  0: 'luma_split',
+  1: 'racing_stripes',
+  2: 'hazard_chevrons',
+  3: 'splinter_camo',
+  4: 'hex_armor',
+  5: 'nose_to_tail_fade',
+  6: 'energy_veins',
+  7: 'holo_sheen',
+  8: 'digital_tigerstripe',
+  9: 'dazzle_naval',
+  10: 'circuit_traces',
+  11: 'carbon_twill',
+  12: 'damascus_swirls',
+  13: 'galaxy_portal',
+  14: 'industrial_stencil',
+  15: 'plasma_cracks',
+  // 16..35: Procedural Textile & Print
+  16: 'gingham',
+  17: 'windowpane',
+  18: 'houndstooth',
+  19: 'stripes_hairline',
+  20: 'stripes_candy',
+  21: 'stripes_awning',
+  22: 'stripes_broken',
+  23: 'chevron',
+  24: 'herringbone',
+  25: 'bargello_flame',
+  26: 'greek_key',
+  27: 'honeycomb_hex',
+  28: 'trellis_lattice',
+  29: 'polka_dot',
+  30: 'ombre',
+  31: 'moire',
+  32: 'camouflage',
+  33: 'animal_spots',
+  34: 'animal_stripes',
+  35: 'animal_scales',
+  // 40..64: Atlas-backed Textile & Print (TEXTURE_2D_ARRAY layer = patternType - 40)
+  40: 'tartan_plaid',
+  41: 'glen_plaid',
+  42: 'argyle',
+  43: 'harlequin',
+  44: 'ogee',
+  45: 'quatrefoil',
+  46: 'paisley',
+  47: 'ditsy_floral',
+  48: 'jacobean',
+  49: 'toile',
+  50: 'chinoiserie',
+  51: 'chintz',
+  52: 'medallion',
+  53: 'fleur_de_lis',
+  54: 'damask',
+  55: 'brocade',
+  56: 'matelasse',
+  57: 'basketweave',
+  58: 'ikat',
+  59: 'batik',
+  60: 'kente',
+  61: 'kilim',
+  62: 'mudcloth',
+  63: 'nautical',
+  64: 'celestial',
+};
+
+const COSMETIC_PATTERN_KEY_TO_TYPE: Record<string, number> = (() => {
+  const m: Record<string, number> = {};
+  for (const [idStr, key] of Object.entries(COSMETIC_PATTERN_TYPE_TO_KEY)) {
+    m[key] = Number(idStr);
+  }
+  m.stripes_linear = 19;
+  m.animal_print = 33;
+  return m;
+})();
+
+export function resolveCosmeticPattern(
+  patternType: number | undefined,
+  patternKey: string | undefined
+): { patternType: number; patternKey: string } {
+  const normKey = (patternKey ?? '').trim().toLowerCase();
+  if (normKey && normKey in COSMETIC_PATTERN_KEY_TO_TYPE) {
+    const id = COSMETIC_PATTERN_KEY_TO_TYPE[normKey];
+    return { patternType: id, patternKey: COSMETIC_PATTERN_TYPE_TO_KEY[id] };
+  }
+  const pt = typeof patternType === 'number' && Number.isFinite(patternType) ? Math.round(patternType) : 0;
+  if (pt in COSMETIC_PATTERN_TYPE_TO_KEY) {
+    return { patternType: pt, patternKey: COSMETIC_PATTERN_TYPE_TO_KEY[pt] };
+  }
+  return { patternType: 0, patternKey: COSMETIC_PATTERN_TYPE_TO_KEY[0] };
+}
+
 const UNSET_RGB: RgbTuple = [-1.0, -1.0, -1.0];
 
 function parseOptionalHex(hex: string | undefined): RgbTuple | null {
@@ -319,6 +414,7 @@ export function buildCosmeticKitGpuRecord(
   lutRow: number
 ): CosmeticKitGpuRecord {
   const fx = normalizeSPACosmeticKitExtendedFX(kit.extendedFx);
+  const resolvedPat = resolveCosmeticPattern(kit.patternType, kit.patternKey);
   const full: SPACosmeticKit = {
     id: kit.id ?? 0,
     wireId: kit.wireId ?? 0,
@@ -333,7 +429,8 @@ export function buildCosmeticKitGpuRecord(
     roughnessBias: clampNum(kit.roughnessBias, 0.0, -0.5, 0.5),
     metallicBias: clampNum(kit.metallicBias, 0.0, -0.5, 0.5),
     finishMode: Math.round(clampNum(kit.finishMode, 0, 0, 10)),
-    patternType: Math.round(clampNum(kit.patternType, 0, 0, 15)),
+    patternType: resolvedPat.patternType,
+    patternKey: resolvedPat.patternKey,
     patternScale: clampNum(kit.patternScale, 1.0, 0.05, 16.0),
     animSpeed: clampNum(kit.animSpeed, 0.0, 0.0, 10.0),
     wearAmount: clampNum(kit.wearAmount, 0.0, 0.0, 1.0),
@@ -380,6 +477,7 @@ export function buildCosmeticKitGpuRecord(
     metallicBias: full.metallicBias,
     finishMode: full.finishMode,
     patternType: full.patternType,
+    patternKey: resolvedPat.patternKey,
     patternScale: full.patternScale,
     animSpeed: full.animSpeed,
     wearAmount: full.wearAmount,
@@ -771,6 +869,16 @@ export function syncCosmeticKitLutTexture(
   return state.tex;
 }
 
+export function getActiveCosmeticAtlasPatternTypes(): number[] {
+  const out: number[] = [];
+  for (const rec of recordsByWireId.values()) {
+    if (rec.patternType >= 40 && rec.patternType <= 64) {
+      out.push(rec.patternType);
+    }
+  }
+  return out;
+}
+
 export function destroyCosmeticKitLutGlState(
   gl: WebGL2RenderingContext,
   state: CosmeticKitLutGlState
@@ -910,6 +1018,7 @@ float _ckEvalDecal(int decalType, vec2 p) {
 
 CosmeticKitEval evalCosmeticKitHull(
   sampler2D lutTex,
+  sampler2DArray patternAtlasTex,
   int lutRow,
   vec2 uv,
   vec3 baseAlbedo,
@@ -977,6 +1086,8 @@ CosmeticKitEval evalCosmeticKitHull(
   vec2 pUv = vec2(centeredUv.x * ca - centeredUv.y * sa, centeredUv.x * sa + centeredUv.y * ca) + vec2(0.5);
 
   float patMask = 0.0;
+  float trimMask = 0.0;
+  float weaveRelief = 0.5;
   float patternGlow = 0.0;
 
   if (patternType == 0) {
@@ -1057,7 +1168,7 @@ CosmeticKitEval evalCosmeticKitHull(
     float bandA = (1.0 - smoothstep(0.06, 0.08, abs(pUv.y - 0.28))) * step(0.18, fract(pUv.x * 6.0 * patternScale));
     float bandB = (1.0 - smoothstep(0.03, 0.045, abs(pUv.y - 0.72)));
     patMask = clamp(max(bandA, bandB), 0.0, 1.0);
-  } else {
+  } else if (patternType == 15) {
     // 15: Plasma Cracks (Anim)
     float flow = timeSec * max(animSpeed, 0.55);
     vec2 q = pUv * (7.5 * patternScale);
@@ -1066,6 +1177,196 @@ CosmeticKitEval evalCosmeticKitHull(
     float crack = pow(clamp(1.0 - min(n1, n2) * 8.5, 0.0, 1.0), 3.0);
     patMask = crack;
     patternGlow = crack * 1.15;
+  } else if (patternType == 16) {
+    // 16: Gingham Check (3-value woven check)
+    vec2 g = fract(pUv * (8.0 * patternScale));
+    float bx = step(0.5, g.x);
+    float by = step(0.5, g.y);
+    patMask = (bx + by) * 0.5;
+    trimMask = (bx * by) * (1.0 - smoothstep(0.0, 0.08, min(abs(g.x - 0.5), abs(g.y - 0.5)))) * 0.45;
+    weaveRelief = 0.44 + 0.12 * step(0.5, fract((pUv.x + pUv.y) * 64.0 * patternScale));
+  } else if (patternType == 17) {
+    // 17: Windowpane Grid
+    vec2 g = abs(fract(pUv * (5.0 * patternScale)) - 0.5);
+    float lx = 1.0 - smoothstep(0.022, 0.042, g.x);
+    float ly = 1.0 - smoothstep(0.022, 0.042, g.y);
+    patMask = clamp(max(lx, ly), 0.0, 1.0);
+    trimMask = clamp(lx * ly, 0.0, 1.0) * 0.9;
+    weaveRelief = 0.46 + 0.08 * sin((pUv.x + pUv.y) * 180.0 * patternScale);
+  } else if (patternType == 18) {
+    // 18: Houndstooth (classic notched 4-subcell twill)
+    vec2 cell = fract(pUv * (6.0 * patternScale));
+    float qx = step(0.5, cell.x);
+    float qy = step(0.5, cell.y);
+    vec2 sub = fract(cell * 2.0);
+    float diag = step(sub.x + sub.y, 1.0);
+    float toothA = (1.0 - qx) * (1.0 - qy);
+    float toothB = qx * (1.0 - qy) * diag;
+    float toothC = (1.0 - qx) * qy * (1.0 - diag);
+    float notch = qx * qy * step(abs(sub.x - sub.y), 0.24) * step(sub.x + sub.y, 0.92);
+    patMask = clamp(toothA + toothB + toothC + notch, 0.0, 1.0);
+    trimMask = clamp(notch * 0.7, 0.0, 1.0);
+    weaveRelief = 0.44 + 0.12 * step(0.5, fract((cell.x + cell.y) * 8.0));
+  } else if (patternType == 19) {
+    // 19: Linear Stripes — Hairline Pinstripes
+    float u = fract(pUv.x * (18.0 * patternScale));
+    float pin = 1.0 - smoothstep(0.05, 0.09, abs(u - 0.5));
+    float alt = step(0.5, fract(pUv.x * (9.0 * patternScale)));
+    patMask = pin * (1.0 - alt * 0.35);
+    trimMask = pin * alt * 0.85;
+  } else if (patternType == 20) {
+    // 20: Linear Stripes — Candy Stripes
+    float u = fract(pUv.x * (10.0 * patternScale));
+    patMask = smoothstep(0.46, 0.54, u);
+    trimMask = (1.0 - smoothstep(0.0, 0.05, abs(u - 0.5))) * 0.75;
+  } else if (patternType == 21) {
+    // 21: Linear Stripes — Awning / Regatta Stripes
+    float u = fract(pUv.x * (4.0 * patternScale));
+    patMask = smoothstep(0.47, 0.53, u);
+    trimMask = 1.0 - smoothstep(0.03, 0.055, abs(u - 0.25));
+  } else if (patternType == 22) {
+    // 22: Linear Stripes — Broken / Ticking Stripes
+    vec2 g = pUv * vec2(12.0, 6.0) * patternScale;
+    float stripe = 1.0 - smoothstep(0.16, 0.22, abs(fract(g.x) - 0.5));
+    float dash = step(0.24, fract(g.y + floor(g.x) * 0.37));
+    patMask = stripe * dash;
+    trimMask = stripe * (1.0 - dash) * step(0.06, fract(g.y + floor(g.x) * 0.37)) * 0.85;
+  } else if (patternType == 23) {
+    // 23: Chevron Zigzag Bands
+    vec2 g = pUv * (6.0 * patternScale);
+    float zig = abs(fract(g.x) - 0.5) * 2.0;
+    float w = fract(g.y + zig * 0.75);
+    patMask = smoothstep(0.45, 0.55, w);
+    trimMask = (1.0 - smoothstep(0.0, 0.08, abs(w - 0.5))) * 0.8;
+  } else if (patternType == 24) {
+    // 24: Herringbone Weave
+    vec2 g = pUv * vec2(10.0, 14.0) * patternScale;
+    float col = floor(g.x);
+    float parity = mod(col, 2.0);
+    float localX = fract(g.x);
+    float slope = parity > 0.5 ? (1.0 - localX) : localX;
+    float w = fract(g.y + slope * 1.0);
+    patMask = smoothstep(0.42, 0.58, w);
+    trimMask = (1.0 - smoothstep(0.0, 0.09, abs(localX - 0.5))) * 0.25;
+    weaveRelief = 0.38 + 0.24 * sin(w * 6.2831853);
+  } else if (patternType == 25) {
+    // 25: Bargello Flame Stitch
+    vec2 g = pUv * vec2(18.0, 4.5) * patternScale;
+    float col = floor(g.x);
+    float flame = sin(col * 0.65) * 0.38 + sin(col * 1.3 + 1.2) * 0.16;
+    float band = fract(g.y + flame);
+    patMask = smoothstep(0.28, 0.36, band) * (1.0 - smoothstep(0.72, 0.80, band));
+    trimMask = (1.0 - smoothstep(0.0, 0.11, abs(band - 0.54))) * 0.92;
+    weaveRelief = 0.42 + 0.16 * step(0.5, fract(g.x));
+  } else if (patternType == 26) {
+    // 26: Greek Key / Meander Fretwork
+    vec2 cell = floor(fract(pUv * (4.0 * patternScale)) * 8.0);
+    int cx = int(cell.x);
+    int cy = int(cell.y);
+    bool key =
+      (cy == 0) ||
+      (cx == 0 && cy <= 6) ||
+      (cy == 6 && cx <= 6) ||
+      (cx == 6 && cy >= 2 && cy <= 6) ||
+      (cy == 2 && cx >= 2 && cx <= 6) ||
+      (cx == 2 && cy >= 2 && cy <= 4) ||
+      (cy == 4 && cx >= 2 && cx <= 4);
+    patMask = key ? 1.0 : 0.0;
+    trimMask = (cy == 0 || cy == 7) ? 0.55 : 0.0;
+  } else if (patternType == 27) {
+    // 27: Honeycomb Hex
+    vec2 uvH = pUv * (8.5 * patternScale);
+    vec2 r = vec2(1.0, 1.7320508);
+    vec2 h = r * 0.5;
+    vec2 a = mod(uvH, r) - h;
+    vec2 b = mod(uvH - h, r) - h;
+    vec2 gv = dot(a, a) < dot(b, b) ? a : b;
+    float d = 0.5 - _ckHexDist(gv);
+    patMask = 1.0 - smoothstep(0.05, 0.10, d);
+    trimMask = (1.0 - smoothstep(0.0, 0.045, abs(d - 0.15))) * 0.8;
+    weaveRelief = 0.40 + 0.22 * smoothstep(0.05, 0.42, d);
+  } else if (patternType == 28) {
+    // 28: Trellis / Lattice
+    vec2 g = pUv * (6.0 * patternScale);
+    float d1 = abs(fract(g.x + g.y) - 0.5);
+    float d2 = abs(fract(g.x - g.y) - 0.5);
+    float bars = max(1.0 - smoothstep(0.055, 0.085, d1), 1.0 - smoothstep(0.055, 0.085, d2));
+    float knot = 1.0 - smoothstep(0.09, 0.13, length(vec2(d1, d2)));
+    patMask = clamp(bars, 0.0, 1.0);
+    trimMask = clamp(knot, 0.0, 1.0);
+  } else if (patternType == 29) {
+    // 29: Polka Dot (half-drop stagger)
+    vec2 g = pUv * (7.5 * patternScale);
+    float row = floor(g.y);
+    vec2 cell = fract(vec2(g.x + mod(row, 2.0) * 0.5, g.y)) - 0.5;
+    float d = length(cell);
+    patMask = 1.0 - smoothstep(0.24, 0.28, d);
+    trimMask = (1.0 - smoothstep(0.0, 0.045, abs(d - 0.27))) * 0.75;
+  } else if (patternType == 30) {
+    // 30: Ombré Multi-Stop Silk Fade
+    float t = clamp((pUv.y - 0.5) * patternScale + 0.5, 0.0, 1.0);
+    float smoothT = smoothstep(0.05, 0.95, t);
+    patMask = smoothT;
+    trimMask = pow(smoothstep(0.55, 1.0, t), 1.4) * 0.72;
+    weaveRelief = 0.46 + 0.08 * _ckNoise2D(pUv * 40.0);
+  } else if (patternType == 31) {
+    // 31: Moiré Optical Watered-Silk Interference
+    float phase = timeSec * animSpeed * 1.4;
+    vec2 c1 = (pUv - vec2(0.38, 0.45)) * (26.0 * patternScale);
+    vec2 c2 = (pUv - vec2(0.62, 0.55)) * (27.4 * patternScale);
+    float w1 = sin(length(c1) - phase);
+    float w2 = sin(length(c2) + phase * 0.7);
+    float inter = 0.5 + 0.5 * (w1 * w2);
+    patMask = smoothstep(0.25, 0.80, inter);
+    trimMask = pow(smoothstep(0.65, 1.0, inter), 2.0) * 0.65;
+    weaveRelief = 0.36 + 0.28 * inter;
+  } else if (patternType == 32) {
+    // 32: Organic Woodland / Corsair Camouflage
+    vec2 q = pUv * (5.2 * patternScale);
+    float nA = _ckNoise2D(q + vec2(_ckNoise2D(q * 1.6), _ckNoise2D(q * 1.4 + 3.1)));
+    float nB = _ckNoise2D(q * 1.45 + vec2(5.7, 2.3) + vec2(_ckNoise2D(q * 2.1)));
+    patMask = smoothstep(0.44, 0.52, nA);
+    trimMask = smoothstep(0.60, 0.68, nB) * 0.92;
+  } else if (patternType == 33) {
+    // 33: Animal Print — Leopard / Cheetah Rosette Spots
+    vec2 q = pUv * (7.5 * patternScale);
+    vec2 id = floor(q);
+    vec2 f = fract(q) - 0.5;
+    vec2 jitter = vec2(_ckHash21(id) - 0.5, _ckHash21(id + 17.3) - 0.5) * 0.42;
+    vec2 dVec = f - jitter;
+    float ang = atan(dVec.y, dVec.x);
+    float r = length(dVec) + 0.055 * sin(ang * 3.0 + _ckHash21(id + 5.1) * 6.2831);
+    float ring = (1.0 - smoothstep(0.18, 0.24, r)) * smoothstep(0.08, 0.13, r);
+    float core = 1.0 - smoothstep(0.11, 0.16, r);
+    patMask = clamp(ring, 0.0, 1.0);
+    trimMask = clamp(core * 0.85, 0.0, 1.0);
+  } else if (patternType == 34) {
+    // 34: Animal Print — Tiger / Zebra Stripes
+    vec2 q = pUv * vec2(3.5, 11.0) * patternScale;
+    float warp = _ckNoise2D(vec2(q.x * 1.4, q.y * 0.5)) * 1.85;
+    float s = sin((q.y + warp) * 3.14159);
+    float width = 0.25 + 0.35 * _ckNoise2D(q * 0.9 + 4.2);
+    patMask = smoothstep(width - 0.12, width + 0.12, s);
+    trimMask = (1.0 - smoothstep(0.0, 0.14, abs(s - width))) * 0.45;
+  } else if (patternType == 35) {
+    // 35: Animal Print — Overlapping Reptile / Dragon Scales
+    vec2 g = pUv * vec2(8.0, 10.0) * patternScale;
+    float row = floor(g.y);
+    vec2 cell = fract(vec2(g.x + mod(row, 2.0) * 0.5, g.y));
+    float d0 = length(vec2(cell.x - 0.5, cell.y));
+    float d1 = length(vec2(cell.x, cell.y - 0.5));
+    float d2 = length(vec2(cell.x - 1.0, cell.y - 0.5));
+    float scaleD = min(d0, min(d1, d2));
+    patMask = smoothstep(0.32, 0.54, scaleD);
+    trimMask = (1.0 - smoothstep(0.0, 0.065, abs(scaleD - 0.48))) * 0.9;
+    weaveRelief = 0.26 + 0.48 * clamp(1.0 - scaleD * 1.4, 0.0, 1.0);
+  } else if (patternType >= 40) {
+    // 40..64: Atlas-backed Ornate Textile / Print (single TEXTURE_2D_ARRAY fetch)
+    float layer = clamp(float(patternType - 40), 0.0, 24.0);
+    vec3 atlasS = texture(patternAtlasTex, vec3(pUv * patternScale, layer)).rgb;
+    patMask = atlasS.r;
+    trimMask = atlasS.g;
+    weaveRelief = atlasS.b;
   }
 
   // Pattern contrast & invert
@@ -1076,11 +1377,18 @@ CosmeticKitEval evalCosmeticKitHull(
 
   vec3 liveryCol = mix(primaryLin, secondaryLin, patMask);
 
-  // 3rd Trim / Accent Zone (panel highlights + pattern seam trim)
-  if (hasTertiary) {
+  // 3rd Trim / Piping Zone (explicit textile trimMask + panel highlights/seam trim)
+  if (trimMask > 0.01) {
+    liveryCol = mix(liveryCol, tertiaryLin, clamp(trimMask * 0.92, 0.0, 0.92));
+  } else if (hasTertiary) {
     float seamTrim = (1.0 - smoothstep(0.0, 0.12, abs(patMask - 0.5))) * 0.45;
     float hiBevel = smoothstep(0.66, 0.90, baseLuma) * 0.65;
     liveryCol = mix(liveryCol, tertiaryLin, clamp(max(seamTrim, hiBevel), 0.0, 0.85));
+  }
+
+  // Subtle tactile woven textile relief shading (neutral at 0.5)
+  if (abs(weaveRelief - 0.5) > 0.01) {
+    liveryCol *= clamp(0.84 + 0.32 * weaveRelief, 0.72, 1.18);
   }
 
   // PBR finish modes (0..10) + roughness/metallic bias

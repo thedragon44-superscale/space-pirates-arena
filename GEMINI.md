@@ -16,7 +16,7 @@
 
 ## 2. Token-Saving & Output Rules
 - **Be Concise:** No preamble, no filler, no repeating unchanged code. Keep explanations tight and technical.
-- **Scoped Reads Only:** Read only the exact file(s) needed for the current step—avoid recursive directory dumps or reading `node_modules` / lockfiles. If exact frontend paths for Arena HUD, Lobby, Comms overlays, or Admin panels are unknown, run a single scoped `find src -maxdepth 4` first.
+- **Scoped Reads Only:** Read only the exact file(s) needed for the current step—avoid recursive directory dumps or reading `node_modules` / lockfiles. When locating files, read `REPO_MAP.md` first instead of running `find` or `ls -R`.
 - **Targeted Edits:** Use surgical diffs for existing files; only output full drop-in files when creating them for the first time.
 - **No Unnecessary Roadmap Rewrites:** Only check off `[x]` items in `space_pirates_design.md` via small targeted edits or batched at the end of a phase. Never rewrite large markdown files to flip a single checkbox.
 

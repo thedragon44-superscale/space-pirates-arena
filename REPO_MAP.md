@@ -1,0 +1,66 @@
+# REPO_MAP.md — Space Pirates Arena Directory Index
+
+> On-demand path reference for CLI agents. Do **not** run recursive `ls -R` or `find` sweeps when the target path is listed here.
+> Never hand-edit `backend/internal/generated/` or `src/generated/` (regenerated from `schemas/*.fbs`).
+
+---
+
+## Backend (`backend/`)
+
+- **Entry & Docs:** `cmd/server/main.go`, `backendArchitecture.md`, `dbArchitecture.md`, `unit_templates.md`
+- **Migrations:** `migrations/001_*.sql` → `053_spa_cosmetic_kit_textile_patterns.sql` (next migration: `054_...`)
+- **HTTP & WS Handlers (`internal/api/`):**
+  - Core / Auth / Diagnostics: `auth_handlers.go`, `spa_handlers.go`, `template_handlers.go`, `diagnostics_handlers.go`, `http_opt.go`, `rate_limit.go`
+  - Comms & E2EE: `e2ee_handlers.go`, `e2ee_hub.go`, `comms_social_handlers.go`
+  - Pilots, Lore & Campaign: `pilot_admin_handlers.go`, `pilot_ccg_handlers.go`, `pilot_player_handlers.go`, `lore_ai_handlers.go`, `campaign_handlers.go`
+  - Media, Narrative, Env, Store & UI: `media_service.go`, `narrative_assets_handlers.go`, `narrative_audio_optimize.go`, `narrative_storage.go`, `env_handlers.go`, `store_handlers.go`, `login_showcase_handlers.go`, `ui_kit_handlers.go`
+- **Auth & Diagnostics:** `internal/auth/` (`token.go`, `password_gen.go`), `internal/diagnostics/diagnostics.go`
+- **PostgreSQL Layer (`internal/db/`):** `postgres.go` + domain files (`auth_db`, `campaign_db`, `comms_social_db`, `e2ee_db`, `env`, `env_db`, `login_showcase_db`, `lore_ai_db`, `narrative_assets_db`, `pilot_db`, `pilot_ccg_db`, `spa_db`, `store_db`, `ui_kit_db`)
+- **Models (`internal/models/`):** `auth_structs.go`, `campaign.go`, `comms_social.go`, `e2ee.go`, `env_structs.go`, `login_showcase.go`, `lore_ai.go`, `pilot.go`, `spa.go`, `spa_dev_tuning.go`, `store.go`, `structs.go`, `ui_kit.go`, `unit_stat_modifiers.go`
+- **60Hz Simulation (`internal/game/`):**
+  - `envphysics/`: `physics.go`, `types.go`, `world.go`
+  - `spacePiratesArena/`: `spa_room.go`, `spa_world.go`, `spa_types.go`, `spa_codec.go`, `spa_ai.go`, `spa_ai_commander.go`, `spa_pilot_brain.go`, `spa_harvester_nav.go`, `spa_env_physics.go`, `spa_comms.go`
+- **FlatBuffers Go Bindings:** `internal/generated/SpacePiratesArena/*.go` (32 generated files)
+
+---
+
+## Frontend (`src/`)
+
+### Core Infrastructure
+- **Entry & Styles:** `main.tsx`, `App.tsx`, `App.css`, `config.ts`, `styles/spa-tactical.css`, `lib/utils.ts`
+- **Assets (`assets/`):** 19 ship sprites (`.png`/`.webp`), `_backup/`, `normals/*_n.*`, `materials/*_orm.*`, logos/icons
+- **Audio (`audio/`):** `bgmCatalog.ts`, `combatAudioBridge.ts`, `globalUiAudio.ts`, `narrativeAudio.ts`, `sfxBank.ts`, `spacePiratesAudio.ts`
+- **Config & Zustand Stores:**
+  - `config/`: `arenaSeats.ts`, `displayConfigResolver.ts`, `graphicsConfig.ts`, `settingsStore.ts`, `shellStore.ts`, `storeCartStore.ts`
+  - `stores/`: `useAdminAudioStore.ts`, `useCommsUiStore.ts`
+- **Hooks, Parsers, Constants & Types:**
+  - `hooks/`: `useSpacePiratesArenaSocket.ts`, `useMatchTelemetryStream.ts`, `useServerConfig.ts`, `useUnitTemplates.ts`, `useFullscreenGate.ts`
+  - `parsers/spacePiratesArenaCodec.ts`, `constants/variableDocs.ts`, `types/unitConfig.ts`
+  - `generated/`: FlatBuffers TS bindings (`space-pirates-arena/`, `space_pirates_arena*.ts`)
+- **Utilities (`utils/`):** `assetAlphaProcessor.ts`, `colorUtils.ts`, `envRenderer.ts`, `fullscreen.ts`, `groupingColors.ts`, `imageOptimize.ts`, `mediaUrl.ts`, `pilotFleetValidation.ts`, `unitFormatting.ts`, `unitStatModifiers.ts`
+
+### Renderer (`src/renderer/`)
+- **Core / 2D / Camera:** `createRenderer.ts`, `canvas2dRenderer.ts`, `viewportRenderer.ts`, `viewportCamera.ts`, `interpolation.ts`, `spriteRegistry.ts`, `spaceBackdrop.ts`, `vfxEngine.ts`, `vfxSprites.ts`, `commandBasePresets.ts`, `cargoBoxVector.ts`
+- **WebGL2 (`renderer/webgl2/`):** `webgl2Renderer.ts`, `shipBatcher.ts`, `vfxBatcher.ts`, `meshPass.ts`, `shadowPass.ts`, `postProcess.ts`, `sceneLighting.ts`, `shaders.ts`, `shieldShaders.ts`, `celestialShaders.ts`, `commandBaseGpu.ts`, `cosmeticKitLut.ts`, `crestAtlas.ts`, `patternAtlas.ts`, `ribbonTrails.ts`, `shipThumbnailBaker.ts`, `webgl2TacticalOverlay.ts`, `gltfLoader.ts`, `glUtils.ts`
+
+### Services (`src/services/`)
+- **SPA Core/Admin/Lore/Cosmetics:** `spaService.ts` *(shim -> `spa/`: `httpUtils`, `spaTypes`, `spaCoreApi`, `spaAdminApi`, `spaLoreApi`, `spaCosmeticsApi`)*
+- **Domain Services:** `campaignService.ts`, `campaignAdminService.ts`, `commsService.ts`, `commsSocialService.ts`, `e2eeClient.ts`, `envService.ts`, `mapService.ts`, `pilotAdminService.ts`, `pilotFleetService.ts`, `storeService.ts`, `walletService.ts`, `uiKitService.ts`, `loginShowcaseService.ts`, `diagnosticsCollector.ts`
+
+### Components (`src/components/`)
+- **Arena (`spacePiratesArena/`):** `SpacePiratesArenaView.tsx`, `ArenaLobbyView.tsx`, `ArenaViewport.tsx`, `ArenaBottomBar.tsx`, `ArenaHotkeys.tsx`, `ArenaCommandCard.tsx`, `ArenaDockingCard.tsx`, `ArenaMapModeCard.tsx`, `ArenaSeatRosterCard.tsx`, `ArenaBgmPickerModal.tsx`, `ArenaHangarModal.tsx`, `ArenaModePickerModal.tsx`, `PilotFleetDockPanel.tsx`, `PilotInspectEvoModal.tsx`
+- **Barracks (`barracks/`):** `BarracksView.tsx`, `PilotCollectorCard.tsx`, `PilotKitLibraryWorkspace.tsx` *(shim -> `pilotLibrary/`: utils, `PilotThumbnailTile`, `PilotRosterRail`, `PilotShowcaseRow`, `tabs/{PilotBrainTab,PilotCosmeticTab,PilotEvolutionTab}`)*
+- **Campaign (`campaign/`):** `CampaignModeView.tsx` + flat stage siblings (`CampaignMissionList`, `CampaignFleetDocker`, `CampaignLiveMatch`, `CuratedLoadoutOverlay`, `FullStageCutsceneOverlay`, `MissionUnlockCard`, `CommsHudOverlay`, `factionStyles.ts`)
+- **Comms (`comms/`):** `E2EECommsView.tsx`, `FleetCommsModal.tsx`, `useE2EEVault.ts`, `CommsVaultDialogs.tsx`, `CommsThreadHeader.tsx`, `CommsE2EEThread.tsx`, `CommsChannelThread.tsx`, `CommsInboxRail.tsx`, `CommsContextInspector.tsx`, `CommsMessageBubble.tsx`, `CommsFriendsPanel.tsx`, `CommsGroupsPanel.tsx`, `CommsPartyPanel.tsx`, `CommsActiveStrip.tsx`, `CommsLobbyDock.tsx`, `CommsPresenceControls.tsx`
+- **Map Builder (`mapBuilder/`):**
+  - `UniversalMapBuilder.tsx`, `shared/` (`BufferedNumberInput`, `ConfirmDeleteDialog`, `editorHotkeys`, `useUndoStack`)
+  - `blueprints/`: `BlueprintStudioView.tsx`, `BlueprintLibraryModal.tsx`, `ComponentsModal.tsx`, `MapObjectPropertiesModal.tsx`, `OrbitingMoonsWindow.tsx`, `componentMeta.ts`, `BlueprintCanvas.tsx` *(shim -> `canvas/`: `blueprintGeometry`, `renderBlueprintCanvas`, `useBlueprintHotkeys`, `useBlueprintInteractions`, `BlueprintToolbar`)*
+  - `composer/`: `MapComposerView.tsx`, `MapLibraryModal.tsx`, `MapObjectsModal.tsx`, `MapPropertiesModal.tsx`, `composerTypes.ts`, `MapComposerCanvas.tsx` *(shim -> `canvas/`: `canvasGeometry`, `renderComposerCanvas`, `useComposerHotkeys`, `useCanvasInteractions`, `MapComposerToolbar`)*
+- **System (`system/`):** `MainMenu.tsx`, `LoginScreen.tsx`, `LoginHeroSpreadCard.tsx`, `LoginCrestDossierCard.tsx`, `AdminDevTuningCard.tsx`, `ServerEndpointPicker.tsx`, `DeveloperSettingsDashboard.tsx` *(shim -> `developerSettings/`: `constants`, `searchUtils`, `shared/`, `cards/`)*, `DiagnosticsTelemetryPanel.tsx` *(shim -> `diagnosticsTelemetry/`: `formatters`, `healthTones`, `reportExporter`, `shared/`, `tabs/`)*
+- **Common & Shared:**
+  - `common/`: `FleetDockCard.tsx` *(shim -> `fleetDock/`: `fleetDockTypes`, `fleetDockUtils`, `UnitTelemetryTooltipBody`, `PilotBayCard`, `SquadEmergencePanel`, `SquadDockRow`, `RapidDockPickerModal`)*, `color/` (`ColorStudioPopover`, `ColorSwatchPicker`, `PolarColorWheel`), `PilotCcgCard.tsx`, `UnitCcgCard.tsx`, `PilotEnlistmentModal.tsx`, `RankSymbolIcon.tsx`, `GlobalNavHeader.tsx`, `DeckOpsSwitcher.tsx`, `FloatingWindow.tsx`, `ClientSettingsSidebar.tsx`, `DiagnosticsTelemetryModal.tsx`, `FullscreenGateOverlay.tsx`, `MapPickerModal.tsx`, `MapPreviewCanvas.tsx`, `MenuSpaceBackdrop.tsx`, `VariableInfoModal.tsx`, `LoadingIndicator.tsx`
+  - `shared/`: `AlphaCutoutDialog.tsx`, `SmartAssetDropzone.tsx`, plus root `components/UnitWebGLInspect.tsx`
+- **Store & Admin:**
+  - `store/StorefrontView.tsx`
+  - `admin/`: `SPAAdminDashboard.tsx`, `AccountsAdminDashboard.tsx`, `AdminNavDrawer.tsx`, `EngineeringSuiteBar.tsx`, `SPAGameModesEditor.tsx`, `SpacePiratesArenaUnitsEditor.tsx`, `SpacePiratesArenaResourcesEditor.tsx`, `SpacePiratesArenaRulesModal.tsx`, `SpacePiratesArenaLoreAIEditor.tsx`, `SpacePiratesArenaLoreHierarchyPanel.tsx`, `SpacePiratesArenaMapPoolPanel.tsx`, `SPAPilotCreatorPanel.tsx`, `SPAPilotPacksEditor.tsx`, `PilotCosmeticKitStudio.tsx`, `pilotCosmeticKitStudioPresets.ts`, `SPAStorefrontAdminPanel.tsx`, `SPAMediaLibraryPanel.tsx`, `SPALoginSpreadPanel.tsx`, `SPAUiKitPanel.tsx`, `UiLayoutLiveTunerModal.tsx`, `UiElementGizmoOverlay.tsx`, `UnitSizeScaleModal.tsx`, `UnitStatModifiersEditor.tsx`, `AccountPilotInventoryModal.tsx`, `AccountSpaceBucksModal.tsx`, `CommanderNarrativeSection.tsx`, `MinioAssetUploadSlot.tsx`, `PortraitUploadFrame.tsx`, plus `admin/campaign/` (7 Campaign Builder panels) and `admin/ui/` (21 tactical admin form controls)
+- **UI Primitives (`ui/`):** `shadcn` components (`badge`, `button`, `dialog`, `input`, `label`, `popover`, `scroll-area`, `select`, `slider`, `switch`, `tabs`, `textarea`, `toggle-group`, `tooltip`) + `ui/tactical/` (12 tactical chrome components)

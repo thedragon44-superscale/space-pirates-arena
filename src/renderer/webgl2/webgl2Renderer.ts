@@ -91,6 +91,11 @@ import { GlbMeshCache } from './gltfLoader';
 import { MeshPass3D } from './meshPass';
 import { ShieldBatcher } from './shieldShaders';
 import { CrestAtlas2DArray } from './crestAtlas';
+import { PatternAtlas2DArray } from './patternAtlas';
+import {
+  getActiveCosmeticAtlasPatternTypes,
+  getCosmeticCatalogVersion,
+} from './cosmeticKitLut';
 import { DirectionalShadowPass } from './shadowPass';
 import { ShipBatcher } from './shipBatcher';
 import { VfxBatcher } from './vfxBatcher';
@@ -252,6 +257,8 @@ export class WebGL2Renderer implements ViewportRenderer {
   private meshPass3D = new MeshPass3D();
   private shieldBatcher = new ShieldBatcher();
   private crestAtlas = new CrestAtlas2DArray();
+  private patternAtlas = new PatternAtlas2DArray();
+  private lastPatternAtlasCatalogVer = -1;
   private vfxBatcher = new VfxBatcher();
   private postProcess = new PostProcessPipeline();
 
@@ -296,6 +303,8 @@ export class WebGL2Renderer implements ViewportRenderer {
     this.meshPass3D = new MeshPass3D();
     this.shieldBatcher = new ShieldBatcher();
     this.crestAtlas = new CrestAtlas2DArray();
+    this.patternAtlas = new PatternAtlas2DArray();
+    this.lastPatternAtlasCatalogVer = -1;
     this.vfxBatcher = new VfxBatcher();
     this.postProcess = new PostProcessPipeline();
 
@@ -315,6 +324,8 @@ export class WebGL2Renderer implements ViewportRenderer {
   private initGpuResources(gl: WebGL2RenderingContext): void {
     this.aniso = queryAnisotropicExtension(gl);
     this.crestAtlas.init(gl, this.aniso);
+    this.patternAtlas.init(gl, this.aniso);
+    this.lastPatternAtlasCatalogVer = -1;
     const quad = createUnitQuadVAO(gl);
     this.quadVAO = quad.vao;
     this.quadVBO = quad.vbo;
@@ -1112,6 +1123,11 @@ export class WebGL2Renderer implements ViewportRenderer {
       : !renderPasses.pbrOrmMaps
       ? (Math.min(basePbrUniform, 1) as 0 | 1)
       : basePbrUniform;
+    const catVer = getCosmeticCatalogVersion();
+    if (catVer !== this.lastPatternAtlasCatalogVer) {
+      this.patternAtlas.syncPatternTypes(gl, getActiveCosmeticAtlasPatternTypes());
+      this.lastPatternAtlasCatalogVer = catVer;
+    }
     this.shipBatcher.render(
       gl,
       frame.units,
@@ -1126,7 +1142,8 @@ export class WebGL2Renderer implements ViewportRenderer {
       linearMode,
       shadowsEnabled,
       use3DHybrid ? this.isUnit3DRoutedBound : undefined,
-      pbrQualityUniform
+      pbrQualityUniform,
+      this.patternAtlas
     );
 
     // --- PASS 4a-3D: Native WebGL2 Instanced 3D Meshes (DEPTH_COMPONENT24 + 1024x1024 Sun Shadow) ---
@@ -1146,7 +1163,8 @@ export class WebGL2Renderer implements ViewportRenderer {
         scale,
         bounds,
         linearMode,
-        shadowsEnabled
+        shadowsEnabled,
+        this.patternAtlas
       );
       // Unconditionally restore active scene FBO & scissor state in case ensureTarget/renderOffscreen changed bindings
       if (usePostProcess) {
@@ -1275,6 +1293,8 @@ export class WebGL2Renderer implements ViewportRenderer {
       this.meshCache.destroy(gl);
       this.shieldBatcher.destroy(gl);
       this.crestAtlas.destroy(gl);
+      this.patternAtlas.destroy(gl);
+      this.lastPatternAtlasCatalogVer = -1;
       this.vfxBatcher.destroy(gl);
       this.lighting.destroy(gl);
       this.postProcess.destroy(gl);

@@ -33,6 +33,7 @@ import {
   getCosmeticKitLutRow,
   syncCosmeticKitLutTexture,
 } from './cosmeticKitLut';
+import type { PatternAtlas2DArray } from './patternAtlas';
 
 const MAX_SHIP_INSTANCES = 512;
 const FLOATS_PER_SHIP_INSTANCE = 16;
@@ -250,6 +251,7 @@ interface InstancedShipLocations {
   normalArr: WebGLUniformLocation | null;
   ormArr: WebGLUniformLocation | null;
   cosmeticLut: WebGLUniformLocation | null;
+  patternAtlas: WebGLUniformLocation | null;
   time: WebGLUniformLocation | null;
   linearMode: WebGLUniformLocation | null;
   pbrQuality: WebGLUniformLocation | null;
@@ -358,6 +360,7 @@ export class ShipBatcher {
         normalArr: gl.getUniformLocation(this.prog, 'u_normalArr'),
         ormArr: gl.getUniformLocation(this.prog, 'u_ormArr'),
         cosmeticLut: gl.getUniformLocation(this.prog, 'u_cosmeticLut'),
+        patternAtlas: gl.getUniformLocation(this.prog, 'u_patternAtlas'),
         time: gl.getUniformLocation(this.prog, 'u_time'),
         linearMode: gl.getUniformLocation(this.prog, 'u_linearMode'),
         pbrQuality: gl.getUniformLocation(this.prog, 'uPbrQuality'),
@@ -536,7 +539,8 @@ export class ShipBatcher {
     linearMode: number,
     shadowsEnabled = true,
     skipUnit?: (u: RenderUnit) => boolean,
-    pbrQuality: 0 | 1 | 2 = 2
+    pbrQuality: 0 | 1 | 2 = 2,
+    patternAtlas?: PatternAtlas2DArray
   ): void {
     if (
       !this.prog ||
@@ -767,6 +771,12 @@ export class ShipBatcher {
       gl.activeTexture(gl.TEXTURE3);
       gl.bindTexture(gl.TEXTURE_2D, lutTex);
       gl.uniform1i(this.loc.cosmeticLut, 3);
+    }
+    const patTex = patternAtlas?.getTexture() ?? null;
+    if (patTex && this.loc.patternAtlas !== null) {
+      gl.activeTexture(gl.TEXTURE4);
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, patTex);
+      gl.uniform1i(this.loc.patternAtlas, 4);
     }
     if (this.loc.time !== null) {
       gl.uniform1f(this.loc.time, now * 0.001);

@@ -15,6 +15,7 @@ import {
   getCosmeticKitLutRow,
   syncCosmeticKitLutTexture,
 } from './cosmeticKitLut';
+import type { PatternAtlas2DArray } from './patternAtlas';
 import {
   DirectionalShadowPass,
   FLOATS_PER_3D_INSTANCE,
@@ -96,14 +97,11 @@ void main() {
   v_kitLutRow = floor(packedFlash);
   v_hitFlash = clamp(fract(packedFlash) / 0.99, 0.0, 1.0);
 }
-  float packedFlash = max(a_instRotBank.w, 0.0);
-  v_kitLutRow = floor(packedFlash);
-  v_hitFlash = clamp(fract(packedFlash) / 0.99, 0.0, 1.0);
-}
 `;
 
 const MESH_3D_FS = `#version 300 es
 precision highp float;
+precision highp sampler2DArray;
 
 in vec2 v_uv;
 in vec3 v_worldPos;
@@ -120,6 +118,7 @@ uniform sampler2D u_ormTex;
 uniform sampler2D u_emissiveTex;
 uniform sampler2D u_shadowMap;
 uniform sampler2D u_cosmeticLut;
+uniform sampler2DArray u_patternAtlas;
 uniform float u_time;
 
 uniform vec4 u_baseColorFactor;
@@ -233,6 +232,7 @@ void main() {
   int kitRow = int(floor(v_kitLutRow + 0.5));
   CosmeticKitEval kitEval = evalCosmeticKitHull(
     u_cosmeticLut,
+    u_patternAtlas,
     kitRow,
     v_uv,
     baseLin,
@@ -341,6 +341,7 @@ interface Mesh3DLocations {
   emissiveTex: WebGLUniformLocation | null;
   shadowMap: WebGLUniformLocation | null;
   cosmeticLut: WebGLUniformLocation | null;
+  patternAtlas: WebGLUniformLocation | null;
   time: WebGLUniformLocation | null;
   baseColorFactor: WebGLUniformLocation | null;
   emissiveFactor: WebGLUniformLocation | null;
@@ -411,6 +412,7 @@ export class MeshPass3D {
         emissiveTex: gl.getUniformLocation(this.prog, 'u_emissiveTex'),
         shadowMap: gl.getUniformLocation(this.prog, 'u_shadowMap'),
         cosmeticLut: gl.getUniformLocation(this.prog, 'u_cosmeticLut'),
+        patternAtlas: gl.getUniformLocation(this.prog, 'u_patternAtlas'),
         time: gl.getUniformLocation(this.prog, 'u_time'),
         baseColorFactor: gl.getUniformLocation(this.prog, 'u_baseColorFactor'),
         emissiveFactor: gl.getUniformLocation(this.prog, 'u_emissiveFactor'),
@@ -543,7 +545,8 @@ export class MeshPass3D {
     scale: number,
     bounds: WorldBounds,
     linearMode: number,
-    shadowsEnabled: boolean
+    shadowsEnabled: boolean,
+    patternAtlas?: PatternAtlas2DArray
   ): boolean {
     this.lastRenderedCount = 0;
     if (!this.prog || !this.loc || !this.vao || !this.instVBO) return false;
@@ -749,6 +752,12 @@ export class MeshPass3D {
       gl.activeTexture(gl.TEXTURE4);
       gl.bindTexture(gl.TEXTURE_2D, lutTex);
       gl.uniform1i(this.loc.cosmeticLut, 4);
+    }
+    const patTex = patternAtlas?.getTexture() ?? null;
+    if (patTex && this.loc.patternAtlas !== null) {
+      gl.activeTexture(gl.TEXTURE5);
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, patTex);
+      gl.uniform1i(this.loc.patternAtlas, 5);
     }
     if (this.loc.time !== null) {
       gl.uniform1f(this.loc.time, (now * 0.001) % 3600);
