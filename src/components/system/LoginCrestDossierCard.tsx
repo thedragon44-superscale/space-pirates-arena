@@ -3,7 +3,11 @@
 // and interactive 1-line bottom Intel Strip.
 import React, { useEffect, useState } from 'react';
 import { Shield } from 'lucide-react';
-import type { LoginCrestItem, LoginWildCardConfig } from '../../services/loginShowcaseService';
+import {
+  LOGIN_FALLBACK_IMAGE_URL,
+  type LoginCrestItem,
+  type LoginWildCardConfig,
+} from '../../services/loginShowcaseService';
 import { cn } from '@/lib/utils';
 import { TacticalFrame, TelemetryWell } from '@/components/ui/tactical';
 
@@ -20,6 +24,11 @@ export const LoginCrestDossierCard: React.FC<LoginCrestDossierCardProps> = ({
   const [selectedId, setSelectedId] = useState<string>(() => crests[0]?.id ?? '');
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [brokenUrls, setBrokenUrls] = useState<Record<string, boolean>>({});
+  const [fallbackBroken, setFallbackBroken] = useState(false);
+
+  useEffect(() => {
+    setFallbackBroken(false);
+  }, [wildCard.fallbackImageUrl]);
 
   useEffect(() => {
     if (crests.length === 0) return;
@@ -50,6 +59,46 @@ export const LoginCrestDossierCard: React.FC<LoginCrestDossierCardProps> = ({
       ? 'grid-cols-2 sm:grid-cols-3'
       : 'grid-cols-2 sm:grid-cols-4';
 
+  const fallbackStageSrc =
+    wildCard.fallbackImageUrl && !fallbackBroken
+      ? wildCard.fallbackImageUrl
+      : LOGIN_FALLBACK_IMAGE_URL;
+
+  if (crests.length === 0) {
+    return (
+      <TacticalFrame
+        variant="bulkhead"
+        chamfer="lg"
+        accent="amber"
+        microgrid
+        className={cn('h-full min-h-[220px] lg:min-h-0 shadow-[0_20px_56px_rgba(0,0,0,0.85)]', className)}
+        contentClassName="h-full min-h-0 p-0 overflow-hidden"
+      >
+        <div className="relative h-full w-full min-h-[220px] lg:min-h-0 overflow-hidden bg-[#060b16]">
+          <img
+            src={fallbackStageSrc}
+            alt={wildCard.title || 'Space Pirates Arena'}
+            onError={() => {
+              if (wildCard.fallbackImageUrl && !fallbackBroken) {
+                setFallbackBroken(true);
+              }
+            }}
+            className="absolute inset-0 w-full h-full object-cover object-center"
+          />
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#04070f]/80 via-[#04070f]/15 to-[#04070f]/35" />
+          {wildCard.title.trim() && (
+            <div className="absolute top-3 left-3.5 z-10 inline-flex items-center gap-2 px-2.5 py-1 bg-[#050912]/80 border border-[var(--spa-border-amber)]">
+              <Shield className="size-3.5 shrink-0 text-[var(--spa-amber-hot)]" />
+              <span className="font-display text-[10px] font-bold uppercase tracking-[0.16em] text-[var(--spa-text-primary)]">
+                {wildCard.title}
+              </span>
+            </div>
+          )}
+        </div>
+      </TacticalFrame>
+    );
+  }
+
   return (
     <TacticalFrame
       variant="bulkhead"
@@ -73,93 +122,87 @@ export const LoginCrestDossierCard: React.FC<LoginCrestDossierCardProps> = ({
       </div>
 
       {/* Emblem Plates Grid */}
-      {crests.length > 0 ? (
-        <div
-          className={cn(
-            'flex-1 min-h-0 grid gap-2.5 auto-rows-fr overflow-y-auto lg:overflow-hidden pr-0.5',
-            gridColsClass
-          )}
-        >
-          {crests.map((crest) => {
-            const isActive = activeCrest?.id === crest.id;
-            const accent = crest.accentColor || '#38bdf8';
-            const hasValidImage = Boolean(crest.imageUrl && !brokenUrls[crest.imageUrl]);
+      <div
+        className={cn(
+          'flex-1 min-h-0 grid gap-2.5 auto-rows-fr overflow-y-auto lg:overflow-hidden pr-0.5',
+          gridColsClass
+        )}
+      >
+        {crests.map((crest) => {
+          const isActive = activeCrest?.id === crest.id;
+          const accent = crest.accentColor || '#38bdf8';
+          const hasValidImage = Boolean(crest.imageUrl && !brokenUrls[crest.imageUrl]);
 
-            return (
-              <button
-                key={crest.id}
-                type="button"
-                onClick={() => setSelectedId(crest.id)}
-                onMouseEnter={() => setHoveredId(crest.id)}
-                onMouseLeave={() => setHoveredId(null)}
-                onFocus={() => setHoveredId(crest.id)}
-                onBlur={() => setHoveredId(null)}
-                style={{
-                  borderColor: isActive ? accent : undefined,
-                  boxShadow: isActive ? `0 0 18px ${accent}33, inset 0 0 18px ${accent}18` : undefined,
-                }}
+          return (
+            <button
+              key={crest.id}
+              type="button"
+              onClick={() => setSelectedId(crest.id)}
+              onMouseEnter={() => setHoveredId(crest.id)}
+              onMouseLeave={() => setHoveredId(null)}
+              onFocus={() => setHoveredId(crest.id)}
+              onBlur={() => setHoveredId(null)}
+              style={{
+                borderColor: isActive ? accent : undefined,
+                boxShadow: isActive ? `0 0 18px ${accent}33, inset 0 0 18px ${accent}18` : undefined,
+              }}
+              className={cn(
+                'group relative flex flex-col items-center justify-between gap-1.5 p-2.5 sm:p-3 spa-chamfer-sm border spa-snap cursor-pointer min-h-[104px] lg:min-h-0 bg-[#070c18]/90 text-center overflow-hidden',
+                !isActive && 'border-[var(--spa-border-dim)] hover:bg-[#0d1527]'
+              )}
+            >
+              {/* Top Accent Hairline */}
+              <span
+                aria-hidden="true"
+                style={{ backgroundColor: accent }}
                 className={cn(
-                  'group relative flex flex-col items-center justify-between gap-1.5 p-2.5 sm:p-3 spa-chamfer-sm border spa-snap cursor-pointer min-h-[104px] lg:min-h-0 bg-[#070c18]/90 text-center overflow-hidden',
-                  !isActive && 'border-[var(--spa-border-dim)] hover:bg-[#0d1527]'
+                  'pointer-events-none absolute top-0 inset-x-0 h-[2px] transition-opacity duration-100',
+                  isActive ? 'opacity-100' : 'opacity-35 group-hover:opacity-75'
                 )}
-              >
-                {/* Top Accent Hairline */}
-                <span
-                  aria-hidden="true"
-                  style={{ backgroundColor: accent }}
-                  className={cn(
-                    'pointer-events-none absolute top-0 inset-x-0 h-[2px] transition-opacity duration-100',
-                    isActive ? 'opacity-100' : 'opacity-35 group-hover:opacity-75'
-                  )}
-                />
+              />
 
-                {/* Crest Emblem or Styled Code Badge Fallback */}
-                <div className="flex-1 min-h-0 w-full flex items-center justify-center py-1">
-                  {hasValidImage ? (
-                    <img
-                      src={crest.imageUrl}
-                      alt={`${crest.name} (${crest.code}) crest`}
-                      onError={() => markBroken(crest.imageUrl)}
-                      className="max-h-14 sm:max-h-20 lg:max-h-[76px] max-w-[88%] object-contain drop-shadow-[0_4px_12px_rgba(0,0,0,0.75)]"
-                    />
-                  ) : (
-                    <div
-                      style={{
-                        borderColor: `${accent}88`,
-                        backgroundColor: `${accent}16`,
-                        color: accent,
-                      }}
-                      className="size-12 sm:size-14 lg:size-[58px] spa-chamfer-sm border-2 flex flex-col items-center justify-center font-display font-black tracking-[0.14em] text-sm sm:text-base shadow-inner"
-                    >
-                      <span>{crest.code}</span>
-                    </div>
-                  )}
-                </div>
-
-                {/* Code + Name Plate */}
-                <div className="w-full min-w-0 flex flex-col items-center">
-                  <span
-                    style={{ color: isActive ? accent : undefined }}
-                    className={cn(
-                      'font-mono text-[10px] font-bold uppercase tracking-[0.18em] leading-none',
-                      !isActive && 'text-[var(--spa-text-secondary)]'
-                    )}
+              {/* Crest Emblem or Styled Code Badge Fallback */}
+              <div className="flex-1 min-h-0 w-full flex items-center justify-center py-1">
+                {hasValidImage ? (
+                  <img
+                    src={crest.imageUrl}
+                    alt={`${crest.name} (${crest.code}) crest`}
+                    onError={() => markBroken(crest.imageUrl)}
+                    className="max-h-14 sm:max-h-20 lg:max-h-[76px] max-w-[88%] object-contain drop-shadow-[0_4px_12px_rgba(0,0,0,0.75)]"
+                  />
+                ) : (
+                  <div
+                    style={{
+                      borderColor: `${accent}88`,
+                      backgroundColor: `${accent}16`,
+                      color: accent,
+                    }}
+                    className="size-12 sm:size-14 lg:size-[58px] spa-chamfer-sm border-2 flex flex-col items-center justify-center font-display font-black tracking-[0.14em] text-sm sm:text-base shadow-inner"
                   >
-                    {crest.code}
-                  </span>
-                  <span className="font-display text-[11px] font-bold uppercase tracking-[0.08em] text-[var(--spa-text-primary)] truncate w-full mt-1">
-                    {crest.name}
-                  </span>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      ) : (
-        <div className="flex-1 flex items-center justify-center text-xs font-mono text-[var(--spa-text-muted)]">
-          No faction crests published yet.
-        </div>
-      )}
+                    <span>{crest.code}</span>
+                  </div>
+                )}
+              </div>
+
+              {/* Code + Name Plate */}
+              <div className="w-full min-w-0 flex flex-col items-center">
+                <span
+                  style={{ color: isActive ? accent : undefined }}
+                  className={cn(
+                    'font-mono text-[10px] font-bold uppercase tracking-[0.18em] leading-none',
+                    !isActive && 'text-[var(--spa-text-secondary)]'
+                  )}
+                >
+                  {crest.code}
+                </span>
+                <span className="font-display text-[11px] font-bold uppercase tracking-[0.08em] text-[var(--spa-text-primary)] truncate w-full mt-1">
+                  {crest.name}
+                </span>
+              </div>
+            </button>
+          );
+        })}
+      </div>
 
       {/* Interactive 1-Line Intel Strip */}
       {activeCrest && (

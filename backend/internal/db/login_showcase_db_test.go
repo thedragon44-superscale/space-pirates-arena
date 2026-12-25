@@ -23,8 +23,8 @@ func TestValidateLoginShowcaseConfig_DefaultsPass(t *testing.T) {
 	if len(cfg.HeroSlides) != 5 {
 		t.Fatalf("expected 5 default hero slides, got %d", len(cfg.HeroSlides))
 	}
-	if len(cfg.WildCard.Crests) != 4 {
-		t.Fatalf("expected 4 default crests, got %d", len(cfg.WildCard.Crests))
+	if len(cfg.WildCard.Crests) != 0 {
+		t.Fatalf("expected 0 default crests (no hardcoded factions), got %d", len(cfg.WildCard.Crests))
 	}
 }
 
@@ -43,6 +43,7 @@ func TestValidateLoginShowcaseConfig_NormalizesAndExtractsAssetIDs(t *testing.T)
 			Enabled:   true,
 		},
 	}
+	cfg.WildCard.FallbackAssetID = " 99 "
 	cfg.WildCard.Crests = []models.LoginCrestItem{
 		{
 			ID:          " crest-a ",
@@ -70,8 +71,11 @@ func TestValidateLoginShowcaseConfig_NormalizesAndExtractsAssetIDs(t *testing.T)
 	if err != nil {
 		t.Fatalf("unexpected validation error: %v", err)
 	}
-	if len(ids) != 2 || ids[0] != 7 || ids[1] != 42 {
-		t.Fatalf("expected deduplicated sorted asset IDs [7 42], got %v", ids)
+	if len(ids) != 3 || ids[0] != 7 || ids[1] != 42 || ids[2] != 99 {
+		t.Fatalf("expected deduplicated sorted asset IDs [7 42 99], got %v", ids)
+	}
+	if cfg.WildCard.FallbackAssetID != "99" {
+		t.Fatalf("expected normalized fallbackAssetId \"99\", got %q", cfg.WildCard.FallbackAssetID)
 	}
 	if cfg.WildCard.Crests[0].Code != "IUN" {
 		t.Fatalf("expected uppercase code IUN, got %q", cfg.WildCard.Crests[0].Code)
@@ -86,7 +90,20 @@ func TestValidateLoginShowcaseConfig_NormalizesAndExtractsAssetIDs(t *testing.T)
 
 func TestValidateLoginShowcaseConfig_EnforcesLimitsAndFormats(t *testing.T) {
 	makeValid := func() models.LoginShowcaseConfig {
-		return models.DefaultLoginShowcaseConfig()
+		cfg := models.DefaultLoginShowcaseConfig()
+		cfg.WildCard.Crests = []models.LoginCrestItem{
+			{
+				ID:          "crest-1",
+				AssetID:     "",
+				Code:        "IUN",
+				Name:        "Solaria-Prime",
+				Caption:     "Test crest",
+				AccentColor: "#38bdf8",
+				SortOrder:   0,
+				Enabled:     true,
+			},
+		}
+		return cfg
 	}
 
 	cases := []struct {
@@ -166,6 +183,12 @@ func TestValidateLoginShowcaseConfig_EnforcesLimitsAndFormats(t *testing.T) {
 			},
 		},
 		{
+			name: "invalid wildCard fallbackAssetId",
+			mutate: func(c *models.LoginShowcaseConfig) {
+				c.WildCard.FallbackAssetID = "bad-id"
+			},
+		},
+		{
 			name: "too many hero slides",
 			mutate: func(c *models.LoginShowcaseConfig) {
 				c.HeroSlides = make([]models.LoginHeroSlide, models.MaxLoginHeroSlides+1)
@@ -207,7 +230,8 @@ func TestBuildPublicAndAdminLoginShowcase_FilterSortAndResolve(t *testing.T) {
 			{ID: "s-first", AssetID: "12", TabLabel: "First", Headline: "H1", SortOrder: 1, Enabled: true},
 		},
 		WildCard: models.LoginWildCardConfig{
-			Title: "CRESTS",
+			Title:           "CRESTS",
+			FallbackAssetID: "10",
 			Crests: []models.LoginCrestItem{
 				{ID: "c2", AssetID: "20", Code: "NUB", Name: "Nebula", AccentColor: "#f59e0b", SortOrder: 5, Enabled: true},
 				{ID: "c-off", AssetID: "20", Code: "OFF", Name: "Disabled", AccentColor: "#10b981", SortOrder: 0, Enabled: false},
@@ -240,6 +264,9 @@ func TestBuildPublicAndAdminLoginShowcase_FilterSortAndResolve(t *testing.T) {
 
 	if len(pub.WildCard.Crests) != 2 {
 		t.Fatalf("expected 2 enabled public crests, got %d", len(pub.WildCard.Crests))
+	}
+	if pub.WildCard.FallbackImageURL != "/assets/narrative/backdrops/late.webp" {
+		t.Fatalf("expected resolved fallbackImageUrl, got %q", pub.WildCard.FallbackImageURL)
 	}
 	if pub.WildCard.Crests[0].Code != "IUN" || pub.WildCard.Crests[0].ImageURL != "" {
 		t.Fatalf("expected IUN first with empty imageUrl, got %+v", pub.WildCard.Crests[0])

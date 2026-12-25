@@ -93,6 +93,17 @@ func ValidateLoginShowcaseConfig(cfg *models.LoginShowcaseConfig) ([]int, error)
 	}
 
 	assetSet := make(map[int]struct{})
+	cfg.WildCard.FallbackAssetID = strings.TrimSpace(cfg.WildCard.FallbackAssetID)
+	cfg.WildCard.FallbackImageURL = ""
+	if cfg.WildCard.FallbackAssetID != "" {
+		aid, err := strconv.Atoi(cfg.WildCard.FallbackAssetID)
+		if err != nil || aid <= 0 {
+			return nil, validationErr("wildCard.fallbackAssetId %q must be a valid asset ID", cfg.WildCard.FallbackAssetID)
+		}
+		cfg.WildCard.FallbackAssetID = strconv.Itoa(aid)
+		assetSet[aid] = struct{}{}
+	}
+
 	slideIDs := make(map[string]struct{}, len(cfg.HeroSlides))
 
 	for i := range cfg.HeroSlides {
@@ -230,14 +241,17 @@ func resolveAssetURLs(assetID string, assetMap map[int]NarrativeAssetMediaPaths)
 // BuildPublicLoginShowcase returns a copy filtered to enabled items, sorted by sortOrder,
 // with each assetId resolved to its narrative asset public URLs.
 func BuildPublicLoginShowcase(cfg models.LoginShowcaseConfig, assetMap map[int]NarrativeAssetMediaPaths) models.LoginShowcaseConfig {
+	fallbackImgURL, _ := resolveAssetURLs(cfg.WildCard.FallbackAssetID, assetMap)
 	out := models.LoginShowcaseConfig{
 		IssueLabel:  cfg.IssueLabel,
 		MastheadTag: cfg.MastheadTag,
 		UpdatedAt:   cfg.UpdatedAt,
 		HeroSlides:  make([]models.LoginHeroSlide, 0, len(cfg.HeroSlides)),
 		WildCard: models.LoginWildCardConfig{
-			Title:  cfg.WildCard.Title,
-			Crests: make([]models.LoginCrestItem, 0, len(cfg.WildCard.Crests)),
+			Title:            cfg.WildCard.Title,
+			FallbackAssetID:  cfg.WildCard.FallbackAssetID,
+			FallbackImageURL: fallbackImgURL,
+			Crests:           make([]models.LoginCrestItem, 0, len(cfg.WildCard.Crests)),
 		},
 	}
 
@@ -269,6 +283,7 @@ func BuildPublicLoginShowcase(cfg models.LoginShowcaseConfig, assetMap map[int]N
 // BuildAdminLoginShowcase returns a copy with all slides & crests (enabled and disabled)
 // sorted by sortOrder and hydrated with preview URLs.
 func BuildAdminLoginShowcase(cfg models.LoginShowcaseConfig, assetMap map[int]NarrativeAssetMediaPaths) models.LoginShowcaseConfig {
+	fallbackImgURL, _ := resolveAssetURLs(cfg.WildCard.FallbackAssetID, assetMap)
 	out := models.LoginShowcaseConfig{
 		IssueLabel:  cfg.IssueLabel,
 		MastheadTag: cfg.MastheadTag,
@@ -276,8 +291,10 @@ func BuildAdminLoginShowcase(cfg models.LoginShowcaseConfig, assetMap map[int]Na
 		Version:     cfg.Version,
 		HeroSlides:  make([]models.LoginHeroSlide, 0, len(cfg.HeroSlides)),
 		WildCard: models.LoginWildCardConfig{
-			Title:  cfg.WildCard.Title,
-			Crests: make([]models.LoginCrestItem, 0, len(cfg.WildCard.Crests)),
+			Title:            cfg.WildCard.Title,
+			FallbackAssetID:  cfg.WildCard.FallbackAssetID,
+			FallbackImageURL: fallbackImgURL,
+			Crests:           make([]models.LoginCrestItem, 0, len(cfg.WildCard.Crests)),
 		},
 	}
 
@@ -302,6 +319,9 @@ func BuildAdminLoginShowcase(cfg models.LoginShowcaseConfig, assetMap map[int]Na
 
 func collectReferencedAssetIDs(cfg models.LoginShowcaseConfig) []int {
 	seen := make(map[int]struct{})
+	if aid, err := strconv.Atoi(strings.TrimSpace(cfg.WildCard.FallbackAssetID)); err == nil && aid > 0 {
+		seen[aid] = struct{}{}
+	}
 	for _, s := range cfg.HeroSlides {
 		if aid, err := strconv.Atoi(strings.TrimSpace(s.AssetID)); err == nil && aid > 0 {
 			seen[aid] = struct{}{}

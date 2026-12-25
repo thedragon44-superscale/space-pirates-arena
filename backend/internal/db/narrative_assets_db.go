@@ -319,6 +319,7 @@ func FindNarrativeAssetReferences(filePath string) ([]models.NarrativeAssetRefer
 				FROM jsonb_array_elements(COALESCE(lsc.config_json->'wildCard'->'crests', '[]'::jsonb)) elem
 				WHERE elem->>'assetId' = na.id::text
 			)
+			OR COALESCE(lsc.config_json->'wildCard'->>'fallbackAssetId', '') = na.id::text
 		  )
 	`, filePath); err == nil {
 		for rows.Next() {

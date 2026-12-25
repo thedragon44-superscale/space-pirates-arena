@@ -33,8 +33,11 @@ func TestGetPublicLoginShowcaseHandler_ETagAnd304(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &cfg); err != nil {
 		t.Fatalf("failed to decode public showcase JSON: %v", err)
 	}
-	if len(cfg.HeroSlides) == 0 || len(cfg.WildCard.Crests) == 0 {
-		t.Fatalf("expected non-empty default slides and crests, got slides=%d crests=%d", len(cfg.HeroSlides), len(cfg.WildCard.Crests))
+	if len(cfg.HeroSlides) == 0 {
+		t.Fatalf("expected non-empty default slides, got slides=%d", len(cfg.HeroSlides))
+	}
+	if cfg.WildCard.Crests == nil {
+		t.Fatal("expected non-nil crests array in public showcase JSON")
 	}
 
 	// Conditional GET with matching ETag must return 304 Not Modified with empty body.

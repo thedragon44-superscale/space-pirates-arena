@@ -46,7 +46,8 @@ import { DeckButton, DeckIconButton } from './ui';
 
 type PickerTarget =
   | { kind: 'slide'; index: number; currentPath?: string }
-  | { kind: 'crest'; index: number; currentPath?: string };
+  | { kind: 'crest'; index: number; currentPath?: string }
+  | { kind: 'wildCardFallback'; currentPath?: string };
 
 function charCount(value: string): number {
   return Array.from(value).length;
@@ -79,6 +80,7 @@ function serializeComparable(cfg: LoginShowcaseConfig | null): string {
     })),
     wildCard: {
       title: cfg.wildCard.title,
+      fallbackAssetId: cfg.wildCard.fallbackAssetId,
       crests: cfg.wildCard.crests.map((c, idx) => ({
         id: c.id,
         assetId: c.assetId,
@@ -324,6 +326,16 @@ export const SPALoginSpreadPanel: React.FC = () => {
         imageUrl: resolvedImage,
         thumbnailUrl: resolvedThumb,
       });
+    } else if (pickerTarget.kind === 'wildCardFallback') {
+      setNotice(null);
+      setDraft((prev) => ({
+        ...prev,
+        wildCard: {
+          ...prev.wildCard,
+          fallbackAssetId: String(asset.id),
+          fallbackImageUrl: resolvedImage,
+        },
+      }));
     } else {
       updateCrest(pickerTarget.index, {
         assetId: String(asset.id),
@@ -841,9 +853,76 @@ export const SPALoginSpreadPanel: React.FC = () => {
                   </DeckButton>
                 </div>
 
+                {/* Wild Card Empty-State Fallback Artwork Selector */}
+                <div className="border border-[var(--spa-border-dim)] bg-[#070c17]/90 p-3 flex flex-col sm:flex-row items-start sm:items-center gap-3.5">
+                  <div className="relative w-full sm:w-44 aspect-video shrink-0 overflow-hidden border border-[var(--spa-border-dim)] bg-[#050811]">
+                    <img
+                      src={draft.wildCard.fallbackImageUrl || LOGIN_FALLBACK_IMAGE_URL}
+                      alt="Wild Card fallback artwork"
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                  <div className="flex-1 min-w-0 flex flex-col gap-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-display text-[11px] font-bold uppercase tracking-[0.12em] text-[var(--spa-amber-hot)]">
+                        Empty-State Fallback Artwork
+                      </span>
+                      {draft.wildCard.fallbackAssetId ? (
+                        <span className="font-mono text-[10px] text-[var(--spa-emerald)]">
+                          Asset #{draft.wildCard.fallbackAssetId}
+                        </span>
+                      ) : (
+                        <span className="font-mono text-[10px] text-[var(--spa-text-muted)]">
+                          Default Artwork (spa_login.webp)
+                        </span>
+                      )}
+                    </div>
+                    <p className="font-mono text-[11px] text-[var(--spa-text-secondary)] leading-snug">
+                      Displayed inside the bottom-right Wild Card whenever no faction or squad crests are enabled.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <DeckButton
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      onClick={() =>
+                        setPickerTarget({
+                          kind: 'wildCardFallback',
+                          currentPath: draft.wildCard.fallbackImageUrl,
+                        })
+                      }
+                    >
+                      <FolderOpen className="size-3.5" />
+                      <span>
+                        {draft.wildCard.fallbackAssetId ? 'Change Fallback' : 'Pick Fallback Image'}
+                      </span>
+                    </DeckButton>
+                    {draft.wildCard.fallbackAssetId && (
+                      <DeckIconButton
+                        type="button"
+                        aria-label="Clear Wild Card fallback image"
+                        onClick={() => {
+                          setNotice(null);
+                          setDraft((prev) => ({
+                            ...prev,
+                            wildCard: {
+                              ...prev.wildCard,
+                              fallbackAssetId: '',
+                              fallbackImageUrl: undefined,
+                            },
+                          }));
+                        }}
+                      >
+                        <X className="size-3.5" />
+                      </DeckIconButton>
+                    )}
+                  </div>
+                </div>
+
                 {draft.wildCard.crests.length === 0 ? (
                   <div className="py-8 text-center font-mono text-xs text-[var(--spa-text-muted)] border border-dashed border-[var(--spa-border-dim)]">
-                    No crests configured. Add a faction or squad crest or Reset to Defaults.
+                    No faction or squad crests enabled — Login Screen will display the Empty-State Fallback Artwork above.
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
@@ -1119,6 +1198,8 @@ export const SPALoginSpreadPanel: React.FC = () => {
         title={
           pickerTarget?.kind === 'crest'
             ? 'Select Faction / Esports Crest Emblem'
+            : pickerTarget?.kind === 'wildCardFallback'
+            ? 'Select Wild Card Fallback Artwork'
             : 'Select Hero Spread Slide Artwork'
         }
         currentValue={pickerTarget?.currentPath}

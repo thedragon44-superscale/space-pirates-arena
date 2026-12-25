@@ -63,6 +63,8 @@ export interface LoginCrestItem {
 
 export interface LoginWildCardConfig {
   title: string;
+  fallbackAssetId: string;
+  fallbackImageUrl?: string;
   crests: LoginCrestItem[];
 }
 
@@ -149,48 +151,8 @@ export const DEFAULT_LOGIN_SHOWCASE_CONFIG: LoginShowcaseConfig = {
   ],
   wildCard: {
     title: 'FACTION & SQUAD CRESTS',
-    crests: [
-      {
-        id: 'crest-1',
-        assetId: '',
-        code: 'IUN',
-        name: 'Solaria-Prime',
-        caption: 'Project faction and esports team crests directly onto ship shields.',
-        accentColor: '#38bdf8',
-        sortOrder: 0,
-        enabled: true,
-      },
-      {
-        id: 'crest-2',
-        assetId: '',
-        code: 'NUB',
-        name: 'Nebula Syndicate',
-        caption: 'Fast-strike corsair fleets built for flanking ambushes and cargo raids.',
-        accentColor: '#f59e0b',
-        sortOrder: 1,
-        enabled: true,
-      },
-      {
-        id: 'crest-3',
-        assetId: '',
-        code: 'VSP',
-        name: 'Vespera Vanguard',
-        caption: 'Heavy quadrant-shield bastions holding contested deep-space corridors.',
-        accentColor: '#a855f7',
-        sortOrder: 2,
-        enabled: true,
-      },
-      {
-        id: 'crest-4',
-        assetId: '',
-        code: 'AET',
-        name: 'Aether Directorate',
-        caption: 'Precision long-range recon wings with synchronized electronic warfare.',
-        accentColor: '#10b981',
-        sortOrder: 3,
-        enabled: true,
-      },
-    ],
+    fallbackAssetId: '',
+    crests: [],
   },
 };
 
@@ -334,6 +296,8 @@ function normalizeShowcasePayload(
     };
   });
 
+  const fallbackImageUrl = resolveShowcaseAssetUrl(raw?.wildCard?.fallbackImageUrl, baseUrl);
+
   return {
     issueLabel:
       typeof raw?.issueLabel === 'string' && raw.issueLabel.trim()
@@ -357,10 +321,12 @@ function normalizeShowcasePayload(
         typeof raw?.wildCard?.title === 'string' && raw.wildCard.title.trim()
           ? raw.wildCard.title.trim()
           : DEFAULT_LOGIN_SHOWCASE_CONFIG.wildCard.title,
-      crests:
-        fallbackIfEmpty && crests.length === 0
-          ? DEFAULT_LOGIN_SHOWCASE_CONFIG.wildCard.crests
-          : crests,
+      fallbackAssetId:
+        typeof raw?.wildCard?.fallbackAssetId === 'string'
+          ? raw.wildCard.fallbackAssetId.trim()
+          : '',
+      fallbackImageUrl: fallbackImageUrl || undefined,
+      crests,
     },
   };
 }
@@ -428,6 +394,7 @@ export async function adminSaveLoginShowcase(
     })),
     wildCard: {
       title: config.wildCard.title,
+      fallbackAssetId: config.wildCard.fallbackAssetId,
       crests: config.wildCard.crests.map((c, idx) => ({
         id: c.id,
         assetId: c.assetId,

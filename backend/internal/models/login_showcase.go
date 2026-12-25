@@ -49,10 +49,12 @@ type LoginCrestItem struct {
 	Enabled      bool   `json:"enabled"`
 }
 
-// LoginWildCardConfig holds the title and crest tiles for the Bottom-Right Wild Card.
+// LoginWildCardConfig holds the title, optional empty-state fallback artwork, and crest tiles for the Bottom-Right Wild Card.
 type LoginWildCardConfig struct {
-	Title  string           `json:"title"`
-	Crests []LoginCrestItem `json:"crests"`
+	Title            string           `json:"title"`
+	FallbackAssetID  string           `json:"fallbackAssetId"`
+	FallbackImageURL string           `json:"fallbackImageUrl,omitempty"`
+	Crests           []LoginCrestItem `json:"crests"`
 }
 
 // LoginShowcaseConfig is the persisted and API-served contract for the editorial login spread.
@@ -131,49 +133,9 @@ func DefaultLoginShowcaseConfig() LoginShowcaseConfig {
 			},
 		},
 		WildCard: LoginWildCardConfig{
-			Title: "FACTION & SQUAD CRESTS",
-			Crests: []LoginCrestItem{
-				{
-					ID:          "crest-1",
-					AssetID:     "",
-					Code:        "IUN",
-					Name:        "Solaria-Prime",
-					Caption:     "Project faction and esports team crests directly onto ship shields.",
-					AccentColor: "#38bdf8",
-					SortOrder:   0,
-					Enabled:     true,
-				},
-				{
-					ID:          "crest-2",
-					AssetID:     "",
-					Code:        "NUB",
-					Name:        "Nebula Syndicate",
-					Caption:     "Fast-strike corsair fleets built for flanking ambushes and cargo raids.",
-					AccentColor: "#f59e0b",
-					SortOrder:   1,
-					Enabled:     true,
-				},
-				{
-					ID:          "crest-3",
-					AssetID:     "",
-					Code:        "VSP",
-					Name:        "Vespera Vanguard",
-					Caption:     "Heavy quadrant-shield bastions holding contested deep-space corridors.",
-					AccentColor: "#a855f7",
-					SortOrder:   2,
-					Enabled:     true,
-				},
-				{
-					ID:          "crest-4",
-					AssetID:     "",
-					Code:        "AET",
-					Name:        "Aether Directorate",
-					Caption:     "Precision long-range recon wings with synchronized electronic warfare.",
-					AccentColor: "#10b981",
-					SortOrder:   3,
-					Enabled:     true,
-				},
-			},
+			Title:           "FACTION & SQUAD CRESTS",
+			FallbackAssetID: "",
+			Crests:          []LoginCrestItem{},
 		},
 	}
 }

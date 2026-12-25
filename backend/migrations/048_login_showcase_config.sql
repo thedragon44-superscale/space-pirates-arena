@@ -80,48 +80,8 @@ VALUES (
       ],
       "wildCard": {
         "title": "FACTION & SQUAD CRESTS",
-        "crests": [
-          {
-            "id": "crest-1",
-            "assetId": "",
-            "code": "IUN",
-            "name": "Solaria-Prime",
-            "caption": "Project faction and esports team crests directly onto ship shields.",
-            "accentColor": "#38bdf8",
-            "sortOrder": 0,
-            "enabled": true
-          },
-          {
-            "id": "crest-2",
-            "assetId": "",
-            "code": "NUB",
-            "name": "Nebula Syndicate",
-            "caption": "Fast-strike corsair fleets built for flanking ambushes and cargo raids.",
-            "accentColor": "#f59e0b",
-            "sortOrder": 1,
-            "enabled": true
-          },
-          {
-            "id": "crest-3",
-            "assetId": "",
-            "code": "VSP",
-            "name": "Vespera Vanguard",
-            "caption": "Heavy quadrant-shield bastions holding contested deep-space corridors.",
-            "accentColor": "#a855f7",
-            "sortOrder": 2,
-            "enabled": true
-          },
-          {
-            "id": "crest-4",
-            "assetId": "",
-            "code": "AET",
-            "name": "Aether Directorate",
-            "caption": "Precision long-range recon wings with synchronized electronic warfare.",
-            "accentColor": "#10b981",
-            "sortOrder": 3,
-            "enabled": true
-          }
-        ]
+        "fallbackAssetId": "",
+        "crests": []
       }
     }'::jsonb,
     NOW()
