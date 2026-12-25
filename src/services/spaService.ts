@@ -1,5 +1,12 @@
 // src/services/spaService.ts
 import { getApiBaseUrl } from '../config';
+import {
+  DEFAULT_ADMIN_DEV_TUNING,
+  useDisplayConfigStore,
+  type AdminDevTuningConfig,
+  type AdminDevTuningPatch,
+  type PublicDevTuningConfig,
+} from '../config/displayConfigResolver';
 import { useGraphicsConfigStore } from '../config/graphicsConfig';
 import { hydrateCosmeticWireTable } from '../renderer/webgl2/shipBatcher';
 import {
@@ -648,6 +655,7 @@ export interface SPAConfigSnapshot {
   resources: Record<string, SPAResource>;
   aiPresets: SPAAIPreset[];
   gameModes?: SPAGameMode[];
+  devTuning?: PublicDevTuningConfig;
 }
 
 export interface SaveSPALoadoutRequest {
@@ -844,16 +852,21 @@ export async function fetchSPAConfig(forceRefresh = false): Promise<SPAConfigSna
       resources: data.resources || {},
       aiPresets: Array.isArray(data.aiPresets) ? data.aiPresets : [],
       gameModes: Array.isArray(data.gameModes) ? data.gameModes : [],
+      devTuning: data.devTuning,
     };
     if (reqVersion === spaConfigCacheVersion) {
       spaConfigCache = { apiBase, fetchedAt: Date.now(), data: normalized };
     }
-    useGraphicsConfigStore
-      .getState()
-      .setDevNetBounds(
-        normalized.ruleset.tuning.minRenderDelayMs,
-        normalized.ruleset.tuning.maxRenderDelayMs
-      );
+    if (normalized.devTuning) {
+      useDisplayConfigStore.getState().setAdminConfig(normalized.devTuning);
+    }
+    const minDelayBound =
+      normalized.devTuning?.netcode?.minRenderDelayMs ??
+      normalized.ruleset.tuning.minRenderDelayMs;
+    const maxDelayBound =
+      normalized.devTuning?.netcode?.maxRenderDelayMs ??
+      normalized.ruleset.tuning.maxRenderDelayMs;
+    useGraphicsConfigStore.getState().setDevNetBounds(minDelayBound, maxDelayBound);
     return normalized;
   })().finally(() => {
     if (spaConfigInFlight?.promise === promise) {
@@ -949,6 +962,11 @@ export interface SPAAdminConfigResponse {
   aiPresets: SPAAIPreset[];
   gameModes?: SPAGameMode[];
   unitTemplates: Record<string, SPUnitTemplateSummary>;
+  devTuning: AdminDevTuningConfig;
+}
+
+export interface SPADevTuningPatchError extends Error {
+  field?: string;
 }
 
 export interface SPAAIBehaviorOption {
@@ -1089,6 +1107,33 @@ export async function adminFetchSPAConfig(): Promise<SPAAdminConfigResponse> {
   const rulesets = Array.isArray(data.rulesets) && data.rulesets.length > 0
     ? data.rulesets.map(hydrateRulesetDefaults)
     : [activeRs];
+  const devTuning: AdminDevTuningConfig = data.devTuning
+    ? {
+        displayDefaults: {
+          ...DEFAULT_ADMIN_DEV_TUNING.displayDefaults,
+          ...(data.devTuning.displayDefaults || {}),
+        },
+        drs: { ...DEFAULT_ADMIN_DEV_TUNING.drs, ...(data.devTuning.drs || {}) },
+        renderPasses: {
+          ...DEFAULT_ADMIN_DEV_TUNING.renderPasses,
+          ...(data.devTuning.renderPasses || {}),
+        },
+        textureBudgets: {
+          ...DEFAULT_ADMIN_DEV_TUNING.textureBudgets,
+          ...(data.devTuning.textureBudgets || {}),
+        },
+        netcode: { ...DEFAULT_ADMIN_DEV_TUNING.netcode, ...(data.devTuning.netcode || {}) },
+        serverRoomLimits: {
+          ...DEFAULT_ADMIN_DEV_TUNING.serverRoomLimits,
+          ...(data.devTuning.serverRoomLimits || {}),
+        },
+        telemetry: {
+          ...DEFAULT_ADMIN_DEV_TUNING.telemetry,
+          ...(data.devTuning.telemetry || {}),
+        },
+      }
+    : DEFAULT_ADMIN_DEV_TUNING;
+  useDisplayConfigStore.getState().setAdminConfig(devTuning);
   return {
     ruleset: activeRs,
     rulesets,
@@ -1097,7 +1142,53 @@ export async function adminFetchSPAConfig(): Promise<SPAAdminConfigResponse> {
     aiPresets: Array.isArray(data.aiPresets) ? data.aiPresets : [],
     gameModes: Array.isArray(data.gameModes) ? data.gameModes : [],
     unitTemplates: data.unitTemplates || {},
+    devTuning,
   };
+}
+
+export async function adminPatchSPADevTuning(
+  patch: AdminDevTuningPatch
+): Promise<{ success: boolean; devTuning: AdminDevTuningConfig }> {
+  const res = await fetch(`${getApiBaseUrl()}/api/admin/arena/sp/config`, {
+    method: 'PATCH',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(patch),
+  });
+  if (!res.ok) {
+    let field: string | undefined;
+    let message = 'Failed to update Admin Dev Tuning config';
+    try {
+      const errBody = (await res.json()) as {
+        error?: string;
+        field?: string;
+        message?: string;
+      };
+      if (errBody.field) field = errBody.field;
+      if (errBody.message) {
+        message = field ? `${field}: ${errBody.message}` : errBody.message;
+      }
+    } catch {
+      message = await readError(res, message);
+    }
+    const err = new Error(message) as SPADevTuningPatchError;
+    err.field = field;
+    throw err;
+  }
+  const payload = (await res.json()) as {
+    success: boolean;
+    devTuning: AdminDevTuningConfig;
+  };
+  invalidateSPAConfigCache();
+  if (payload.devTuning) {
+    useDisplayConfigStore.getState().setAdminConfig(payload.devTuning);
+    useGraphicsConfigStore
+      .getState()
+      .setDevNetBounds(
+        payload.devTuning.netcode.minRenderDelayMs,
+        payload.devTuning.netcode.maxRenderDelayMs
+      );
+  }
+  return payload;
 }
 
 export async function adminUpdateSPARuleset(

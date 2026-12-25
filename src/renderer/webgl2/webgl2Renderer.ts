@@ -8,9 +8,9 @@
 //  - Pass 5b: FP16 HDR Dual-Kawase Bloom + Distortion + AgX + FXAA 3.11 (PostProcessPipeline)
 //  - Pass 6: Crisp 2D tactical overlay (webgl2TacticalOverlay)
 
+import { useDisplayConfigStore } from '../../config/displayConfigResolver';
 import {
   PBR_QUALITY_UNIFORM,
-  liveGraphicsRuntime,
   useGraphicsConfigStore,
 } from '../../config/graphicsConfig';
 import { useSettingsStore } from '../../config/settingsStore';
@@ -600,21 +600,27 @@ export class WebGL2Renderer implements ViewportRenderer {
       Math.max(1, dpr ?? (typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1)),
       2
     );
-    const gfxCfg = useGraphicsConfigStore.getState().config;
-    const activeScale =
-      liveGraphicsRuntime.activeRenderScale > 0
-        ? liveGraphicsRuntime.activeRenderScale
-        : gfxCfg.renderScale;
-    const effectiveScale = activeScale * nativeDpr;
+    const displayStore = useDisplayConfigStore.getState();
+    displayStore.setDeviceInfo({
+      devicePixelRatio: nativeDpr,
+      viewportWidth: nextW,
+      viewportHeight: nextH,
+    });
+    const effectiveDisplay = displayStore.getEffectiveConfig({
+      devicePixelRatio: nativeDpr,
+      viewportWidth: nextW,
+      viewportHeight: nextH,
+    });
+    const effectiveScale = effectiveDisplay.values.display.effectiveDpr;
 
     this.viewWidth = nextW;
     this.viewHeight = nextH;
     this.dpr = effectiveScale;
     this.overlayDpr = nativeDpr;
-    this.appliedRenderScale = activeScale;
+    this.appliedRenderScale = effectiveScale;
 
-    const pixelW = Math.max(1, Math.floor(nextW * effectiveScale));
-    const pixelH = Math.max(1, Math.floor(nextH * effectiveScale));
+    const pixelW = Math.max(1, Math.round(nextW * effectiveScale));
+    const pixelH = Math.max(1, Math.round(nextH * effectiveScale));
     const overlayW = Math.max(1, Math.floor(nextW * nativeDpr));
     const overlayH = Math.max(1, Math.floor(nextH * nativeDpr));
 
@@ -639,7 +645,7 @@ export class WebGL2Renderer implements ViewportRenderer {
     } else if (this.gl) {
       this.gl.viewport(0, 0, pixelW, pixelH);
     }
-    const autoCapEnabled = useSettingsStore.getState().autoResolutionScale ?? true;
+    const autoCapEnabled = effectiveDisplay.values.display.autoResolutionScale;
     const activeTier = autoCapEnabled ? this.autoQualityTier : 0;
     recordRendererDiagnostics({
       backend: 'webgl2',
@@ -650,7 +656,8 @@ export class WebGL2Renderer implements ViewportRenderer {
       effectiveDpr: effectiveScale,
       canvasWidth: pixelW,
       canvasHeight: pixelH,
-      autoScaleCapped: activeScale < gfxCfg.renderScale || activeTier > 0,
+      autoScaleCapped:
+        effectiveDisplay.sources.effectiveDpr === 'drs_clamp' || activeTier > 0,
       autoQualityTier: activeTier,
     });
   }
@@ -828,21 +835,26 @@ export class WebGL2Renderer implements ViewportRenderer {
     const baseCamX = (w * 0.5 - offsetX) / scale;
     const baseCamY = (h * 0.5 - offsetY) / scale;
 
+    const settings = useSettingsStore.getState();
+    const gfxCfg = useGraphicsConfigStore.getState().config;
+    const effectiveDisplay = useDisplayConfigStore.getState().getEffectiveConfig({
+      devicePixelRatio: this.overlayDpr || 1,
+      viewportWidth: w,
+      viewportHeight: h,
+    });
+    const renderPasses = effectiveDisplay.values.renderPasses;
+
     this.vfxEngine.update(frame.units, frame.now, baseCamX, baseCamY, frame.worldWidth, frame.worldHeight);
-    const shake = this.vfxEngine.getCameraShake();
+    const rawShake = this.vfxEngine.getCameraShake();
+    const shake = renderPasses.screenShake ? rawShake : { x: 0, y: 0 };
     const camX = baseCamX - shake.x / scale;
     const camY = baseCamY - shake.y / scale;
 
-    const settings = useSettingsStore.getState();
-    const gfxCfg = useGraphicsConfigStore.getState().config;
-    const targetRenderScale =
-      liveGraphicsRuntime.activeRenderScale > 0
-        ? liveGraphicsRuntime.activeRenderScale
-        : gfxCfg.renderScale;
-    if (Math.abs(targetRenderScale - this.appliedRenderScale) > 0.001) {
+    const targetRenderScale = effectiveDisplay.values.display.effectiveDpr;
+    if (Math.abs(targetRenderScale - this.appliedRenderScale) > 0.005) {
       this.resize(w, h);
     }
-    const autoCapEnabled = settings.autoResolutionScale ?? true;
+    const autoCapEnabled = effectiveDisplay.values.display.autoResolutionScale;
     this.evaluateAutoQualityHysteresis(frame.now, w, h, autoCapEnabled);
 
     const activeTier = autoCapEnabled ? this.autoQualityTier : 0;
@@ -856,9 +868,10 @@ export class WebGL2Renderer implements ViewportRenderer {
         : baseMaxLights;
 
     const postProcessBypassed = activeTier >= 2;
-    const bloomIntensity = postProcessBypassed
-      ? 0
-      : Math.max(0, Math.min(1.5, settings.bloomIntensity ?? 0.65));
+    const bloomIntensity =
+      postProcessBypassed || !renderPasses.bloomEnabled
+        ? 0
+        : Math.max(0, Math.min(1.5, settings.bloomIntensity ?? 0.65));
     const spaceDistortionEnabled =
       activeTier === 0 && (settings.spaceDistortion ?? true);
     // Skip FXAA automatically at Tier 1+ or on high-DPR low-bandwidth GPUs where physical pixel density already hides aliasing
@@ -942,8 +955,8 @@ export class WebGL2Renderer implements ViewportRenderer {
     gl.bindVertexArray(this.quadVAO);
     gl.disable(gl.BLEND);
     const biomeKey = resolveNebulaBiome(frame.backgroundColor || this.defaultBackground, this.envBiomeHint);
-    const nebulaTex = this.getOrUploadNebulaTexture(gl, biomeKey);
-    if (this.backdropProg && nebulaTex) {
+    const nebulaTex = renderPasses.nebulaLayer ? this.getOrUploadNebulaTexture(gl, biomeKey) : null;
+    if (renderPasses.nebulaLayer && this.backdropProg && nebulaTex) {
       gl.useProgram(this.backdropProg);
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, nebulaTex);
@@ -975,11 +988,22 @@ export class WebGL2Renderer implements ViewportRenderer {
         gl.uniform4f(this.backdropLoc.borderColor, 0.0, 0.0, 0.0, 0.0);
       }
       gl.drawArrays(gl.TRIANGLES, 0, 6);
+    } else {
+      const cr = usePostProcess ? Math.pow(bg[0], 2.2) : bg[0];
+      const cg = usePostProcess ? Math.pow(bg[1], 2.2) : bg[1];
+      const cb = usePostProcess ? Math.pow(bg[2], 2.2) : bg[2];
+      gl.clearColor(cr, cg, cb, 1.0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
     }
 
     // --- PASS 1b: 1-Draw-Call GPU Point-Sprite Parallax Starfield ---
     gl.enable(gl.BLEND);
-    if (this.starProg && this.starVAO && frame.backdrop?.kind === 'grid') {
+    if (
+      renderPasses.starfieldLayer &&
+      this.starProg &&
+      this.starVAO &&
+      frame.backdrop?.kind === 'grid'
+    ) {
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
       gl.bindVertexArray(this.starVAO);
       gl.useProgram(this.starProg);
@@ -990,7 +1014,12 @@ export class WebGL2Renderer implements ViewportRenderer {
     }
 
     // --- PASS 1c: 1-Draw-Call Mid-Depth Parallax Cosmic Dust Motes ---
-    if (this.dustProg && this.dustVAO && frame.backdrop?.kind === 'grid') {
+    if (
+      renderPasses.starfieldLayer &&
+      this.dustProg &&
+      this.dustVAO &&
+      frame.backdrop?.kind === 'grid'
+    ) {
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
       gl.bindVertexArray(this.dustVAO);
       gl.useProgram(this.dustProg);
@@ -1029,18 +1058,20 @@ export class WebGL2Renderer implements ViewportRenderer {
     }
 
     // --- PASS 3: GPU Tapered Thruster Ribbon Trails + 1-Draw-Call Instanced Engine Plumes (Behind Ships) ---
-    this.ribbonTrails.render(
-      gl,
-      frame.units,
-      frame.now,
-      w,
-      h,
-      camX,
-      camY,
-      scale,
-      bounds,
-      linearMode
-    );
+    if (renderPasses.projectileTrails) {
+      this.ribbonTrails.render(
+        gl,
+        frame.units,
+        frame.now,
+        w,
+        h,
+        camX,
+        camY,
+        scale,
+        bounds,
+        linearMode
+      );
+    }
     this.vfxBatcher.renderPlumes(
       gl,
       frame.units,
@@ -1075,7 +1106,12 @@ export class WebGL2Renderer implements ViewportRenderer {
     // --- PASS 4: 1-Draw-Call GPU-Instanced PBR Ships (TEXTURE_2D_ARRAY + 32-light UBO) ---
     // Opt-in hybrid 3D routing: hulls with a loaded .glb render in MeshPass3D; all others stay 2.5D.
     const use3DHybrid = !this.isSoftwareRenderer && this.meshCache.hasAnyReady();
-    const pbrQualityUniform = PBR_QUALITY_UNIFORM[gfxCfg.pbrQuality];
+    const basePbrUniform = PBR_QUALITY_UNIFORM[gfxCfg.pbrQuality];
+    const pbrQualityUniform: 0 | 1 | 2 = !renderPasses.pbrNormalMaps
+      ? 0
+      : !renderPasses.pbrOrmMaps
+      ? (Math.min(basePbrUniform, 1) as 0 | 1)
+      : basePbrUniform;
     this.shipBatcher.render(
       gl,
       frame.units,

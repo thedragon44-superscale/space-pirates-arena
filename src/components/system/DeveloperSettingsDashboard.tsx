@@ -2,6 +2,12 @@
 import React, { useId, useMemo, useState } from 'react';
 import { Activity, RefreshCw, Search, SlidersHorizontal, X } from 'lucide-react';
 import {
+  PLAYER_DISPLAY_PRESET_META,
+  type SelectablePlayerDisplayPreset,
+  resolveEffectiveDisplayConfig,
+  useDisplayConfigStore,
+} from '../../config/displayConfigResolver';
+import {
   SEAT_COLOR_PALETTES,
   SEAT_PALETTE_LABELS,
   VIDEO_PRESET_META,
@@ -30,6 +36,7 @@ import type { PlayerSession } from '../../services/walletService';
 import type { DeckOpsSuiteId } from '../common/DeckOpsSwitcher';
 import { EngineeringBayBackdrop, EngineeringSuitePills } from '../admin/EngineeringSuiteBar';
 import { AdminConfirmDialog, DeckButton, TacticalSliderField } from '../admin/ui';
+import { AdminDevTuningCard } from './AdminDevTuningCard';
 import { DiagnosticsTelemetryPanel } from './DiagnosticsTelemetryPanel';
 import { ServerEndpointPicker } from './ServerEndpointPicker';
 
@@ -41,6 +48,12 @@ interface DeveloperSettingsProps {
 }
 
 const VIDEO_PRESET_ORDER: readonly SelectableVideoPreset[] = ['esports', 'balanced', 'ultra'];
+const PLAYER_DISPLAY_PRESET_ORDER: readonly SelectablePlayerDisplayPreset[] = [
+  'crisp_low_gpu',
+  'balanced',
+  'native_showcase',
+];
+const PLAYER_FPS_CAP_OPTIONS = [0, 30, 45, 60, 120] as const;
 const SEAT_PALETTE_ORDER: readonly SeatColorPalette[] = [
   'default',
   'okabe_ito',
@@ -118,8 +131,6 @@ export const DeveloperSettingsDashboard: React.FC<DeveloperSettingsProps> = ({
     rendererMode,
     videoPreset,
     seatColorPalette,
-    resolutionScale,
-    autoResolutionScale,
     dynamicLighting,
     bloomIntensity,
     spaceDistortion,
@@ -130,17 +141,44 @@ export const DeveloperSettingsDashboard: React.FC<DeveloperSettingsProps> = ({
     enemyVfxOpacity,
     animatedMenuBackdrop,
     matchDialogueEnabled,
-    renderDelay,
-    adaptiveRenderDelay,
     debugCollisions,
     debugRadarRanges,
-    particleDensityMultiplier,
     aiUpdateIntervalTicks,
     netSimulatedLatency,
     setSetting,
     applyVideoPreset,
     resetToDefaults,
   } = useSettingsStore();
+
+  const adminDevConfig = useDisplayConfigStore((s) => s.adminConfig);
+  const userDisplaySettings = useDisplayConfigStore((s) => s.userSettings);
+  const drsState = useDisplayConfigStore((s) => s.drsState);
+  const lastDeviceInfo = useDisplayConfigStore((s) => s.lastDeviceInfo);
+  const setUserDisplaySetting = useDisplayConfigStore((s) => s.setUserSetting);
+  const applyPlayerDisplayPreset = useDisplayConfigStore((s) => s.applyPlayerPreset);
+  const resetDisplayToAdminDefault = useDisplayConfigStore((s) => s.resetToAdminDefault);
+
+  const effectiveDisplay = useMemo(
+    () =>
+      resolveEffectiveDisplayConfig(
+        adminDevConfig,
+        userDisplaySettings,
+        drsState,
+        lastDeviceInfo
+      ),
+    [adminDevConfig, userDisplaySettings, drsState, lastDeviceInfo]
+  );
+
+  const effectiveResScale = effectiveDisplay.values.display.resolutionScale;
+  const effectiveDprCap = effectiveDisplay.values.display.dprCap;
+  const effectiveAutoResScale = effectiveDisplay.values.display.autoResolutionScale;
+  const effectiveTargetFpsCap = effectiveDisplay.values.display.targetFpsCap;
+  const effectiveUpscaleSharpen = effectiveDisplay.values.display.upscaleSharpen;
+  const effectiveUiScale = effectiveDisplay.values.display.uiScale;
+  const effectiveParticleDensity = effectiveDisplay.values.renderPasses.particleDensity;
+  const effectiveRenderDelay = effectiveDisplay.values.netcode.renderDelayMs;
+  const effectiveAdaptiveRenderDelay = effectiveDisplay.values.netcode.adaptiveRenderDelay;
+  const hasUserDisplayOverrides = Object.keys(userDisplaySettings).length > 0;
 
   const webgl2Available = probeWebGL2Support();
   const normalizedFilter = filterQuery.trim().toLowerCase();
@@ -611,58 +649,165 @@ export const DeveloperSettingsDashboard: React.FC<DeveloperSettingsProps> = ({
                       )}
 
                       {(visibility.showAllGraphics || visibility.gDpr) && (
-                        <div className="flex flex-col gap-2">
-                          <div className="flex justify-between items-center text-xs">
-                            <span className="font-semibold text-[var(--spa-text-primary)]">
-                              Canvas Resolution Scale (DPR)
+                        <div className="flex flex-col gap-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-xs font-semibold text-[var(--spa-text-primary)]">
+                              Display Profile Presets (spa_client_display_v1)
                             </span>
-                            <span className="spa-tabular font-bold text-[var(--spa-cyan)] uppercase">
-                              {resolutionScale}
-                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                resetDisplayToAdminDefault();
+                                setSetting(
+                                  'renderDelay',
+                                  adminDevConfig?.netcode.renderDelayMs ?? 120
+                                );
+                                setSetting(
+                                  'adaptiveRenderDelay',
+                                  adminDevConfig?.netcode.adaptiveRenderDelay ?? true
+                                );
+                              }}
+                              className="h-6 px-2 spa-chamfer-sm border border-[var(--spa-border-amber)] bg-[rgba(255,157,0,0.12)] hover:bg-[rgba(255,157,0,0.22)] text-[var(--spa-amber-hot)] font-mono text-[10px] font-bold uppercase cursor-pointer"
+                            >
+                              Reset to Admin Default
+                            </button>
                           </div>
+
                           <ToggleGroup
                             multiple={false}
                             spacing={2}
-                            value={[resolutionScale]}
+                            value={
+                              userDisplaySettings.preset &&
+                              userDisplaySettings.preset !== 'custom'
+                                ? [userDisplaySettings.preset]
+                                : []
+                            }
                             onValueChange={(nextValues) => {
                               if (nextValues.length === 0) return;
-                              const next = nextValues[0];
-                              if (next === '1x' || next === '1.5x' || next === 'native') {
-                                setSetting('resolutionScale', next);
+                              const p = nextValues[0] as SelectablePlayerDisplayPreset;
+                              if (p in PLAYER_DISPLAY_PRESET_META) {
+                                applyPlayerDisplayPreset(p);
                               }
                             }}
-                            aria-label="Canvas Resolution Scale"
+                            aria-label="Player Display Presets"
                             className="w-full grid grid-cols-3 gap-2"
                           >
-                            {(
-                              [
-                                { id: '1x', label: '1.0x Fast' },
-                                { id: '1.5x', label: '1.5x Crisp' },
-                                { id: 'native', label: 'Native Max' },
-                              ] as const
-                            ).map((opt) => (
+                            {PLAYER_DISPLAY_PRESET_ORDER.map((presetId) => (
                               <ToggleGroupItem
-                                key={opt.id}
-                                value={opt.id}
-                                className="h-9 spa-chamfer-sm border border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-xs font-mono font-bold uppercase text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-bright)] hover:text-white data-pressed:bg-[var(--spa-cyan-dim)] data-pressed:border-[var(--spa-cyan)] data-pressed:text-[var(--spa-cyan)] spa-snap cursor-pointer"
+                                key={presetId}
+                                value={presetId}
+                                title={PLAYER_DISPLAY_PRESET_META[presetId].description}
+                                className="h-9 spa-chamfer-sm border border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-[11px] font-mono font-bold uppercase text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-bright)] hover:text-white data-pressed:bg-[var(--spa-cyan-dim)] data-pressed:border-[var(--spa-cyan)] data-pressed:text-[var(--spa-cyan)] spa-snap cursor-pointer"
                               >
-                                {opt.label}
+                                {PLAYER_DISPLAY_PRESET_META[presetId].label}
                               </ToggleGroupItem>
                             ))}
                           </ToggleGroup>
-                          <span className="text-[11px] text-[var(--spa-text-muted)]">
-                            1.5x balances razor-sharp Retina detail with 44% less GPU fill-rate than
-                            2x Native.
-                          </span>
+
+                          <TelemetryWell contentClassName="px-3.5 py-3 flex flex-col gap-3 font-sans">
+                            <TacticalSliderField
+                              label={`Arena Resolution Scale (${effectiveDisplay.sources.resolutionScale})`}
+                              accent="cyan"
+                              min={0.5}
+                              max={2.0}
+                              step={0.05}
+                              unit="x"
+                              value={effectiveResScale}
+                              onChange={(next) =>
+                                setUserDisplaySetting(
+                                  'resolutionScale',
+                                  Number(next.toFixed(2))
+                                )
+                              }
+                              hint={`Effective Canvas DPR: ${effectiveDisplay.values.display.effectiveDpr}x (${effectiveDisplay.sources.effectiveDpr}) · ${effectiveDisplay.values.display.canvasPixels.toLocaleString()} px. WebGL2 canvas only — DOM HUD stays native DPR.`}
+                            />
+                            <TacticalSliderField
+                              label={`DPR Cap (${effectiveDisplay.sources.dprCap})`}
+                              accent="cyan"
+                              min={0.75}
+                              max={2.0}
+                              step={0.05}
+                              unit="x"
+                              value={effectiveDprCap}
+                              onChange={(next) =>
+                                setUserDisplaySetting('dprCap', Number(next.toFixed(2)))
+                              }
+                            />
+                            <div className="grid grid-cols-2 gap-3">
+                              <TacticalSliderField
+                                label="Upscale Sharpen"
+                                accent="cyan"
+                                min={0.0}
+                                max={1.0}
+                                step={0.05}
+                                value={effectiveUpscaleSharpen}
+                                onChange={(next) =>
+                                  setUserDisplaySetting(
+                                    'upscaleSharpen',
+                                    Number(next.toFixed(2))
+                                  )
+                                }
+                              />
+                              <TacticalSliderField
+                                label="UI Scale"
+                                accent="cyan"
+                                min={0.8}
+                                max={1.4}
+                                step={0.05}
+                                unit="x"
+                                value={effectiveUiScale}
+                                onChange={(next) =>
+                                  setUserDisplaySetting('uiScale', Number(next.toFixed(2)))
+                                }
+                              />
+                            </div>
+                            <div className="flex flex-col gap-1.5">
+                              <div className="flex items-center justify-between text-[11px] font-mono">
+                                <span className="text-[var(--spa-text-secondary)]">
+                                  Target FPS Cap
+                                </span>
+                                <span className="text-[var(--spa-cyan)] font-bold">
+                                  {effectiveTargetFpsCap === 0
+                                    ? 'Uncapped'
+                                    : `${effectiveTargetFpsCap} FPS`}
+                                  {!hasUserDisplayOverrides ? ' · Admin Default' : ''}
+                                </span>
+                              </div>
+                              <ToggleGroup
+                                multiple={false}
+                                spacing={1}
+                                value={[String(effectiveTargetFpsCap)]}
+                                onValueChange={(vals) => {
+                                  if (!vals.length) return;
+                                  setUserDisplaySetting('targetFpsCap', Number(vals[0]));
+                                }}
+                                aria-label="Target FPS Cap"
+                                className="w-full grid grid-cols-5 gap-1.5"
+                              >
+                                {PLAYER_FPS_CAP_OPTIONS.map((fps) => (
+                                  <ToggleGroupItem
+                                    key={fps}
+                                    value={String(fps)}
+                                    className="h-7 spa-chamfer-sm border border-[var(--spa-border-dim)] bg-[#060911] font-mono text-[10px] font-bold uppercase text-[var(--spa-text-secondary)] data-pressed:bg-[var(--spa-cyan-dim)] data-pressed:border-[var(--spa-cyan)] data-pressed:text-[var(--spa-cyan)] cursor-pointer"
+                                  >
+                                    {fps === 0 ? 'MAX' : `${fps}`}
+                                  </ToggleGroupItem>
+                                ))}
+                              </ToggleGroup>
+                            </div>
+                          </TelemetryWell>
                         </div>
                       )}
 
                       {(visibility.showAllGraphics || visibility.gAutoScale) && (
                         <ToggleSwitchRow
                           title="Auto-Cap Scale on Slow GPU"
-                          description="Caps DPR to 1.0x on software WebGL or GPU fill-rate stalls (frame > 33ms, JS < 8ms). Disable for manual 1.5x/native testing."
-                          checked={autoResolutionScale}
-                          onChange={(v) => setSetting('autoResolutionScale', v)}
+                          description="Activates DRS/auto-scaling ceiling on slow GPUs or software WebGL. Disable for manual resolution scale testing."
+                          checked={effectiveAutoResScale}
+                          onChange={(v) => {
+                            setUserDisplaySetting('autoResolutionScale', v);
+                            setSetting('autoResolutionScale', v);
+                          }}
                         />
                       )}
 
@@ -838,10 +983,13 @@ export const DeveloperSettingsDashboard: React.FC<DeveloperSettingsProps> = ({
                         <div className="flex flex-col gap-3">
                           {(visibility.showAllNetwork || visibility.nAdaptive) && (
                             <ToggleSwitchRow
-                              title="Adaptive Render Delay"
-                              description="Smoothly expands interpolation buffer up to 250ms during WAN jitter or TCP stalls. Disable for fixed-delay testing."
-                              checked={adaptiveRenderDelay}
-                              onChange={(v) => setSetting('adaptiveRenderDelay', v)}
+                              title={`Adaptive Render Delay (${effectiveDisplay.sources.adaptiveRenderDelay})`}
+                              description="Smoothly expands interpolation buffer within server bounds during WAN jitter or TCP stalls. Disable for fixed-delay testing."
+                              checked={effectiveAdaptiveRenderDelay}
+                              onChange={(v) => {
+                                setUserDisplaySetting('adaptiveRenderDelay', v);
+                                setSetting('adaptiveRenderDelay', v);
+                              }}
                             />
                           )}
 
@@ -849,23 +997,22 @@ export const DeveloperSettingsDashboard: React.FC<DeveloperSettingsProps> = ({
                             <TelemetryWell contentClassName="px-3.5 py-3 font-sans">
                               <TacticalSliderField
                                 label={
-                                  adaptiveRenderDelay
-                                    ? 'Minimum Interpolation Render Delay'
-                                    : 'Fixed Interpolation Render Delay'
+                                  effectiveAdaptiveRenderDelay
+                                    ? `Minimum Interpolation Render Delay (${effectiveDisplay.sources.renderDelayMs})`
+                                    : `Fixed Interpolation Render Delay (${effectiveDisplay.sources.renderDelayMs})`
                                 }
                                 accent="cyan"
-                                min={0}
-                                max={250}
+                                min={effectiveDisplay.values.netcode.minRenderDelayMs}
+                                max={effectiveDisplay.values.netcode.maxRenderDelayMs}
                                 step={5}
                                 integer
                                 unit="ms"
-                                value={renderDelay}
-                                onChange={(next) => setSetting('renderDelay', next)}
-                                hint={
-                                  adaptiveRenderDelay
-                                    ? 'Floor delay when network is calm (0ms disables buffering completely).'
-                                    : 'Static buffer behind server time used for repeatable latency tests.'
-                                }
+                                value={effectiveRenderDelay}
+                                onChange={(next) => {
+                                  setUserDisplaySetting('renderDelay', next);
+                                  setSetting('renderDelay', next);
+                                }}
+                                hint={`Clamped to server admin bounds (${effectiveDisplay.values.netcode.minRenderDelayMs}–${effectiveDisplay.values.netcode.maxRenderDelayMs}ms).`}
                               />
                             </TelemetryWell>
                           )}
@@ -967,16 +1114,15 @@ export const DeveloperSettingsDashboard: React.FC<DeveloperSettingsProps> = ({
                                 label="Particle Density Multiplier"
                                 accent="magenta"
                                 min={0.1}
-                                max={2.0}
-                                step={0.1}
+                                max={1.5}
+                                step={0.05}
                                 unit="×"
-                                value={Number(particleDensityMultiplier.toFixed(1))}
-                                onChange={(next) =>
-                                  setSetting(
-                                    'particleDensityMultiplier',
-                                    Number(next.toFixed(1))
-                                  )
-                                }
+                                value={effectiveParticleDensity}
+                                onChange={(next) => {
+                                  const rounded = Number(next.toFixed(2));
+                                  setUserDisplaySetting('particleDensity', rounded);
+                                  setSetting('particleDensityMultiplier', rounded);
+                                }}
                               />
                             </TelemetryWell>
                           )}
@@ -1010,6 +1156,12 @@ export const DeveloperSettingsDashboard: React.FC<DeveloperSettingsProps> = ({
                     )}
                   </div>
                 )}
+
+                {isAdmin && (
+                  <div className="mt-2">
+                    <AdminDevTuningCard />
+                  </div>
+                )}
               </div>
             )}
           </main>
@@ -1019,16 +1171,17 @@ export const DeveloperSettingsDashboard: React.FC<DeveloperSettingsProps> = ({
           open={confirmResetOpen}
           accent="amber"
           title="Reset Developer Settings to Defaults"
-          description="Restore all runtime graphics, WebGL2 shaders, VFX opacity, interpolation delay, and debug overlays back to their factory defaults."
+          description="Restore all runtime graphics, WebGL2 shaders, VFX opacity, interpolation delay, and debug overlays back to their factory/admin defaults."
           impactItems={[
             { label: 'Active Video Preset', value: videoPreset.toUpperCase(), tone: 'amber' },
             { label: 'Seat Color Palette', value: SEAT_PALETTE_LABELS[seatColorPalette] },
-            { label: 'Render Delay', value: `${renderDelay} ms` },
+            { label: 'Render Delay', value: `${effectiveRenderDelay} ms` },
           ]}
           confirmLabel="Reset Defaults"
           onCancel={() => setConfirmResetOpen(false)}
           onConfirm={() => {
             resetToDefaults();
+            resetDisplayToAdminDefault();
             setConfirmResetOpen(false);
           }}
         />

@@ -18,10 +18,15 @@ import {
   X,
 } from 'lucide-react';
 import {
+  PLAYER_DISPLAY_PRESET_META,
+  type SelectablePlayerDisplayPreset,
+  resolveEffectiveDisplayConfig,
+  useDisplayConfigStore,
+} from '../../config/displayConfigResolver';
+import {
   FRAME_CAP_OPTIONS,
   NET_SMOOTHING_DELAY_MS,
   PARTICLE_BUDGET_OPTIONS,
-  RENDER_SCALE_OPTIONS,
   clampClientRenderDelayMs,
   liveGraphicsRuntime,
   useGraphicsConfigStore,
@@ -30,7 +35,6 @@ import {
   type ParticleBudget,
   type PbrQuality,
   type QualityPreset,
-  type RenderScale,
 } from '../../config/graphicsConfig';
 import { useStoreCartStore } from '../../config/storeCartStore';
 import { formatSpaceBucks } from '../../services/storeService';
@@ -104,6 +108,21 @@ export const ClientSettingsSidebar: React.FC<ClientSettingsSidebarProps> = ({
   const applyPreset = useGraphicsConfigStore((s) => s.applyPreset);
   const setKnob = useGraphicsConfigStore((s) => s.setKnob);
   const startAutoTune = useGraphicsConfigStore((s) => s.startAutoTune);
+
+  const adminDevConfig = useDisplayConfigStore((s) => s.adminConfig);
+  const userDisplaySettings = useDisplayConfigStore((s) => s.userSettings);
+  const drsState = useDisplayConfigStore((s) => s.drsState);
+  const lastDeviceInfo = useDisplayConfigStore((s) => s.lastDeviceInfo);
+  const setUserDisplaySetting = useDisplayConfigStore((s) => s.setUserSetting);
+  const applyPlayerDisplayPreset = useDisplayConfigStore((s) => s.applyPlayerPreset);
+  const resetDisplayToAdminDefault = useDisplayConfigStore((s) => s.resetToAdminDefault);
+
+  const effectiveDisplay = resolveEffectiveDisplayConfig(
+    adminDevConfig,
+    userDisplaySettings,
+    drsState,
+    lastDeviceInfo
+  );
 
   const balanceCents = useStoreCartStore((s) => s.balanceCents);
   const isAdmin = isHouseAdminRole(player.role);
@@ -295,46 +314,92 @@ export const ClientSettingsSidebar: React.FC<ClientSettingsSidebarProps> = ({
                 )}
               </div>
 
-              {/* Arena Render Scale */}
-              <div className="flex flex-col gap-1.5">
+              {/* Arena Render Scale (0.05-step slider + Player Presets + Admin Default Reset) */}
+              <div className="flex flex-col gap-2">
                 <div className="flex items-center justify-between text-[11px]">
                   <span className="font-semibold text-[var(--spa-text-primary)]">
-                    Arena Render Scale
+                    Display Presets
                   </span>
-                  <span className="font-mono text-[10px] font-bold text-[var(--spa-cyan)] spa-tabular">
-                    {config.renderScale}x
-                    {liveTelemetry.viewportMounted &&
-                      Math.abs(liveTelemetry.activeScale - config.renderScale) > 0.01 && (
-                        <span className="text-[var(--spa-amber-hot)] ml-1">
-                          (live {liveTelemetry.activeScale.toFixed(2)}x)
-                        </span>
-                      )}
-                  </span>
+                  <button
+                    type="button"
+                    onClick={() => resetDisplayToAdminDefault()}
+                    className="px-1.5 py-0.5 spa-chamfer-sm border border-[var(--spa-border-amber)] bg-[rgba(255,157,0,0.12)] hover:bg-[rgba(255,157,0,0.22)] text-[var(--spa-amber-hot)] font-mono text-[9px] font-bold uppercase cursor-pointer"
+                  >
+                    Reset to Admin Default
+                  </button>
                 </div>
                 <ToggleGroup
                   multiple={false}
                   spacing={1}
-                  value={[String(config.renderScale)]}
+                  value={
+                    userDisplaySettings.preset && userDisplaySettings.preset !== 'custom'
+                      ? [userDisplaySettings.preset]
+                      : []
+                  }
                   onValueChange={(nextValues) => {
                     if (nextValues.length === 0) return;
-                    const num = Number(nextValues[0]) as RenderScale;
-                    if (RENDER_SCALE_OPTIONS.includes(num)) {
-                      setKnob('renderScale', num);
+                    const p = nextValues[0] as SelectablePlayerDisplayPreset;
+                    if (p in PLAYER_DISPLAY_PRESET_META) {
+                      applyPlayerDisplayPreset(p);
                     }
                   }}
-                  aria-label="Arena Render Scale"
-                  className="w-full grid grid-cols-5 gap-1"
+                  aria-label="Player Display Presets"
+                  className="w-full grid grid-cols-3 gap-1"
                 >
-                  {RENDER_SCALE_OPTIONS.map((scale) => (
+                  {(
+                    ['crisp_low_gpu', 'balanced', 'native_showcase'] as const
+                  ).map((presetId) => (
                     <ToggleGroupItem
-                      key={scale}
-                      value={String(scale)}
-                      className="h-8 spa-chamfer-sm border border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] font-mono text-[10px] font-bold text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-bright)] hover:text-white data-pressed:bg-[var(--spa-cyan-dim)] data-pressed:border-[var(--spa-cyan)] data-pressed:text-[var(--spa-cyan)] spa-snap cursor-pointer spa-tabular"
+                      key={presetId}
+                      value={presetId}
+                      title={PLAYER_DISPLAY_PRESET_META[presetId].description}
+                      className="h-7 px-1 spa-chamfer-sm border border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] font-mono text-[9px] font-bold uppercase text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-bright)] hover:text-white data-pressed:bg-[var(--spa-cyan-dim)] data-pressed:border-[var(--spa-cyan)] data-pressed:text-[var(--spa-cyan)] spa-snap cursor-pointer truncate"
                     >
-                      {scale}x
+                      {PLAYER_DISPLAY_PRESET_META[presetId].label}
                     </ToggleGroupItem>
                   ))}
                 </ToggleGroup>
+
+                <div className="flex items-center justify-between text-[11px] pt-1">
+                  <span className="font-semibold text-[var(--spa-text-primary)]">
+                    Arena Resolution Scale
+                  </span>
+                  <span className="font-mono text-[10px] font-bold text-[var(--spa-cyan)] spa-tabular">
+                    {effectiveDisplay.values.display.resolutionScale.toFixed(2)}x
+                    <span className="text-[var(--spa-text-muted)] ml-1">
+                      ({effectiveDisplay.sources.resolutionScale})
+                    </span>
+                    {liveTelemetry.viewportMounted &&
+                      Math.abs(
+                        liveTelemetry.activeScale -
+                          effectiveDisplay.values.display.resolutionScale
+                      ) > 0.01 && (
+                        <span className="text-[var(--spa-amber-hot)] ml-1">
+                          · eff {effectiveDisplay.values.display.effectiveDpr.toFixed(2)}x
+                        </span>
+                      )}
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  aria-label="Arena Resolution Scale"
+                  min={0.5}
+                  max={2.0}
+                  step={0.05}
+                  value={effectiveDisplay.values.display.resolutionScale}
+                  onChange={(e) =>
+                    setUserDisplaySetting(
+                      'resolutionScale',
+                      Number(Number(e.target.value).toFixed(2))
+                    )
+                  }
+                  className="w-full accent-[#00e5ff] cursor-pointer"
+                />
+                <div className="flex items-center justify-between font-mono text-[9px] text-[var(--spa-text-muted)] spa-tabular">
+                  <span>0.50x</span>
+                  <span>DPR Cap: {effectiveDisplay.values.display.dprCap.toFixed(2)}x</span>
+                  <span>2.00x</span>
+                </div>
                 <span className="text-[10px] text-[var(--spa-text-muted)]">
                   Scales WebGL2 arena buffer only — React HUD &amp; telemetry stay native crisp.
                 </span>
@@ -518,6 +583,10 @@ export const ClientSettingsSidebar: React.FC<ClientSettingsSidebarProps> = ({
                       v === 'adaptive'
                     ) {
                       setKnob('netSmoothing', v);
+                      setUserDisplaySetting('adaptiveRenderDelay', v === 'adaptive');
+                      if (v !== 'adaptive') {
+                        setUserDisplaySetting('renderDelay', NET_SMOOTHING_DELAY_MS[v]);
+                      }
                     }
                   }}
                   aria-label="Network Smoothing"

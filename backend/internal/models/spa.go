@@ -247,9 +247,10 @@ type SPARuleset struct {
 	RematchMapMode        string          `json:"rematchMapMode"` // "same", "random_arena", "rotate_arena"
 	ReloadConfigOnRematch bool            `json:"reloadConfigOnRematch"`
 	DefaultArenaMapID     int             `json:"defaultArenaMapId"`
-	BGMTrack              string          `json:"bgmTrack"`     // Default Arena match BGM ("none" or MinIO/server URL)
-	MenuBGMTrack          string          `json:"menuBgmTrack"` // Global menu BGM ("none" or MinIO/server URL)
-	Tuning                SPATuningConfig `json:"tuning"`
+	BGMTrack              string             `json:"bgmTrack"`     // Default Arena match BGM ("none" or MinIO/server URL)
+	MenuBGMTrack          string             `json:"menuBgmTrack"` // Global menu BGM ("none" or MinIO/server URL)
+	Tuning                SPATuningConfig    `json:"tuning"`
+	DevTuning             SPADevTuningConfig `json:"-"`
 }
 
 // SPAResource mirrors the PostgreSQL spa_resources table.
@@ -1069,6 +1070,7 @@ type SPAConfigSnapshot struct {
 	AIPresets    []SPAAIPreset            `json:"aiPresets"`
 	GameModes    []SPAGameMode            `json:"gameModes"`
 	PilotCatalog PilotCatalogSnapshot     `json:"pilotCatalog"`
+	DevTuning    SPAPublicDevTuningConfig `json:"devTuning"`
 }
 
 // SaveSPALoadoutRequest is the JSON payload for POST /api/arena/sp/loadouts/save.

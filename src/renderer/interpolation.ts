@@ -257,6 +257,53 @@ export class ServerClockJitterTracker {
     return this.smoothedDelayMs;
   }
 
+  /**
+   * Computes client renderDelayMs from effectiveConfig.netcode (renderDelayMs, adaptiveRenderDelay,
+   * minRenderDelayMs, maxRenderDelayMs) so interpolation and telemetry always match.
+   */
+  public getResolvedRenderDelayMs(
+    baseDelayMs: number,
+    adaptive: boolean,
+    renderNowMs: number,
+    minDelayMs: number,
+    maxDelayMs: number
+  ): number {
+    const lo = Math.max(40, Math.min(400, minDelayMs));
+    const hi = Math.max(lo, Math.min(400, maxDelayMs));
+
+    if (!adaptive) {
+      const fixed = Math.min(hi, Math.max(lo, Math.round(baseDelayMs)));
+      this.smoothedDelayMs = fixed;
+      this.lastSlewNowMs = renderNowMs;
+      return fixed;
+    }
+
+    const jitterTarget = Math.max(
+      Math.round(baseDelayMs),
+      Math.round(this.cachedP95GapMs * 1.25)
+    );
+    const targetDelay = Math.min(hi, Math.max(lo, jitterTarget));
+
+    if (this.smoothedDelayMs < 0 || this.lastSlewNowMs <= 0) {
+      this.smoothedDelayMs = targetDelay;
+      this.lastSlewNowMs = renderNowMs;
+      return this.smoothedDelayMs;
+    }
+
+    const dtSec = Math.min(0.25, Math.max(0, (renderNowMs - this.lastSlewNowMs) / 1000));
+    this.lastSlewNowMs = renderNowMs;
+
+    const maxStep = 2.0 * dtSec;
+    const diff = targetDelay - this.smoothedDelayMs;
+    if (diff > 0) {
+      this.smoothedDelayMs += Math.min(diff, maxStep);
+    } else if (diff < 0) {
+      this.smoothedDelayMs += Math.max(diff, -maxStep);
+    }
+    this.smoothedDelayMs = Math.min(hi, Math.max(lo, this.smoothedDelayMs));
+    return this.smoothedDelayMs;
+  }
+
   public getEffectiveRenderDelayMs(
     baseDelayMs: number,
     renderNowMs: number,
@@ -301,7 +348,8 @@ export function getInterpolatedUnits<T extends InterpolatableUnit>(
   renderTime: number,
   allowExtrapolation = true,
   delayOverrideMs?: number,
-  telemetryOut?: InterpolationTelemetryOut
+  telemetryOut?: InterpolationTelemetryOut,
+  maxExtrapolationOverrideMs?: number
 ): T[] {
   if (telemetryOut) {
     telemetryOut.starved = false;
@@ -328,7 +376,11 @@ export function getInterpolatedUnits<T extends InterpolatableUnit>(
       telemetryOut.overshootMs = overshootMs;
     }
     if (!allowExtrapolation) return last.units;
-    const extrapMs = Math.min(MAX_EXTRAPOLATION_MS, overshootMs);
+    const maxExtrapCap =
+      maxExtrapolationOverrideMs !== undefined
+        ? Math.max(0, Math.min(150, maxExtrapolationOverrideMs))
+        : MAX_EXTRAPOLATION_MS;
+    const extrapMs = Math.min(maxExtrapCap, overshootMs);
     const extrapTicks = extrapMs * 0.06; // server vel is px per 60Hz tick
     if (extrapTicks <= 0.01) return last.units;
 

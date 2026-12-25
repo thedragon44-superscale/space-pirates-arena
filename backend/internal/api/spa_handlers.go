@@ -196,15 +196,12 @@ func CloseSPARoomHandler(w http.ResponseWriter, r *http.Request) {
 
 // --- SPACE PIRATE'S ARENA ADMIN HANDLERS (HOUSE_ADMIN ONLY) ---
 
-// AdminGetSPAConfigHandler serves GET /api/admin/arena/sp/config.
-// Returns active ruleset, all spa_unit_configs (including disabled), spa_resources, and master unit_templates.
+// AdminGetSPAConfigHandler serves GET and PATCH /api/admin/arena/sp/config.
+// GET returns active ruleset, all spa_unit_configs (including disabled), spa_resources, master unit_templates, and devTuning.
+// PATCH validates and persists partial Admin Dev Tuning updates to PostgreSQL and refreshes SPACache.
 func AdminGetSPAConfigHandler(w http.ResponseWriter, r *http.Request) {
 	enableCORS(w)
 	if r.Method == "OPTIONS" {
-		return
-	}
-	if r.Method != "GET" {
-		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
 	if _, ok := requireHouseAdmin(w, r); !ok {
@@ -215,29 +212,100 @@ func AdminGetSPAConfigHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	snap := db.SnapshotSPAAdminConfig()
-	allUnits := make(map[string]models.SPAUnitConfig, len(snap.Units))
-	for k, v := range snap.Units {
-		allUnits[k] = db.NormalizeSPAUnitConfig(v)
-	}
+	switch r.Method {
+	case "GET":
+		snap := db.SnapshotSPAAdminConfig()
+		allUnits := make(map[string]models.SPAUnitConfig, len(snap.Units))
+		for k, v := range snap.Units {
+			allUnits[k] = db.NormalizeSPAUnitConfig(v)
+		}
 
-	db.TemplatesMu.RLock()
-	templates := make(map[string]models.FleetUnit, len(db.Templates))
-	for k, v := range db.Templates {
-		templates[k] = v
-	}
-	db.TemplatesMu.RUnlock()
+		db.TemplatesMu.RLock()
+		templates := make(map[string]models.FleetUnit, len(db.Templates))
+		for k, v := range db.Templates {
+			templates[k] = v
+		}
+		db.TemplatesMu.RUnlock()
 
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]interface{}{
-		"ruleset":       snap.Ruleset,
-		"rulesets":      db.SnapshotAllSPARulesets(),
-		"units":         allUnits,
-		"resources":     snap.Resources,
-		"aiPresets":     snap.AIPresets,
-		"gameModes":     snap.GameModes,
-		"unitTemplates": templates,
-	})
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]interface{}{
+			"ruleset":       snap.Ruleset,
+			"rulesets":      db.SnapshotAllSPARulesets(),
+			"units":         allUnits,
+			"resources":     snap.Resources,
+			"aiPresets":     snap.AIPresets,
+			"gameModes":     snap.GameModes,
+			"unitTemplates": templates,
+			"devTuning":     snap.Ruleset.DevTuning,
+		})
+
+	case "PATCH":
+		var raw map[string]json.RawMessage
+		if err := json.NewDecoder(r.Body).Decode(&raw); err != nil {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			json.NewEncoder(w).Encode(map[string]interface{}{
+				"error":   "invalid_field",
+				"field":   "body",
+				"message": "Invalid JSON payload",
+			})
+			return
+		}
+
+		// Accept either a direct partial devTuning object or { "devTuning": { ... } }
+		patchBytes, err := json.Marshal(raw)
+		if inner, ok := raw["devTuning"]; ok && len(inner) > 0 {
+			patchBytes = inner
+			err = nil
+		}
+		if err != nil {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			json.NewEncoder(w).Encode(map[string]interface{}{
+				"error":   "invalid_field",
+				"field":   "body",
+				"message": "Failed to parse patch payload",
+			})
+			return
+		}
+
+		var patch models.SPADevTuningPatch
+		if err := json.Unmarshal(patchBytes, &patch); err != nil {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			json.NewEncoder(w).Encode(map[string]interface{}{
+				"error":   "invalid_field",
+				"field":   "body",
+				"message": err.Error(),
+			})
+			return
+		}
+
+		updated, vErr, err := db.PatchActiveSPADevTuning(patch)
+		if vErr != nil {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			json.NewEncoder(w).Encode(map[string]interface{}{
+				"error":   "invalid_field",
+				"field":   vErr.Field,
+				"message": vErr.Message,
+			})
+			return
+		}
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]interface{}{
+			"success":   true,
+			"devTuning": updated,
+		})
+
+	default:
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+	}
 }
 
 // AdminUpdateSPARulesetHandler serves POST (update or create) and DELETE /api/admin/arena/sp/ruleset.

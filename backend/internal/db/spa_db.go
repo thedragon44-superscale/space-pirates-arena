@@ -68,6 +68,7 @@ func scanSPARulesetRow(scan func(dest ...interface{}) error) (models.SPARuleset,
 	var rs models.SPARuleset
 	var defaultMapID sql.NullInt64
 	var tuningRaw []byte
+	var devTuningRaw []byte
 	err := scan(
 		&rs.RulesetID, &rs.Name, &rs.ArenaWidth, &rs.ArenaHeight, &rs.TargetClusterCount,
 		&rs.StartingResource, &rs.MaxResourceMeter, &rs.MaxActiveUnitsPerSeat,
@@ -82,7 +83,7 @@ func scanSPARulesetRow(scan func(dest ...interface{}) error) (models.SPARuleset,
 		&rs.MinPlayersToStart, &rs.BaseSafeZoneRadius, &rs.BasePointDefenseEnabled,
 		&rs.AllowInstantRematch, &rs.RematchCountdownSec, &rs.RematchMapMode,
 		&rs.ReloadConfigOnRematch, &defaultMapID, &tuningRaw,
-		&rs.BGMTrack, &rs.MenuBGMTrack,
+		&rs.BGMTrack, &rs.MenuBGMTrack, &devTuningRaw,
 	)
 	if err != nil {
 		return rs, err
@@ -97,6 +98,14 @@ func scanSPARulesetRow(scan func(dest ...interface{}) error) (models.SPARuleset,
 		_ = json.Unmarshal(tuningRaw, &rs.Tuning)
 	}
 	rs.Tuning = models.NormalizeSPATuningConfig(rs.Tuning)
+	rs.DevTuning = models.DefaultSPADevTuningConfig()
+	if len(devTuningRaw) > 0 && string(devTuningRaw) != "{}" {
+		var patch models.SPADevTuningPatch
+		if err := json.Unmarshal(devTuningRaw, &patch); err == nil {
+			rs.DevTuning = models.ApplySPADevTuningPatch(rs.DevTuning, patch)
+		}
+	}
+	rs.DevTuning = models.NormalizeSPADevTuningConfig(rs.DevTuning)
 	return rs, nil
 }
 
@@ -122,12 +131,13 @@ func LoadSPAConfigCache() error {
 			min_players_to_start, base_safe_zone_radius, base_point_defense_enabled,
 			allow_instant_rematch, rematch_countdown_sec, rematch_map_mode,
 			reload_config_on_rematch, default_arena_map_id, COALESCE(tuning, '{}'::jsonb),
-			COALESCE(bgm_track, 'none'), COALESCE(menu_bgm_track, 'none')
+			COALESCE(bgm_track, 'none'), COALESCE(menu_bgm_track, 'none'),
+			COALESCE(dev_tuning, '{}'::jsonb)
 		FROM spa_rulesets
 		ORDER BY is_active DESC, ruleset_id ASC
 	`)
 	if err != nil {
-		return fmt.Errorf("load spa_rulesets (run migration 019 if columns missing): %w", err)
+		return fmt.Errorf("load spa_rulesets (run migration 049 if columns missing): %w", err)
 	}
 	defer rsRows.Close()
 
@@ -464,6 +474,7 @@ func SnapshotSPAConfig() models.SPAConfigSnapshot {
 		AIPresets:    presetsCopy,
 		GameModes:    modesCopy,
 		PilotCatalog: models.ClonePilotCatalogSnapshot(SPACache.PilotCatalog),
+		DevTuning:    models.ToPublicSPADevTuning(SPACache.Ruleset.DevTuning),
 	}
 }
 
@@ -852,6 +863,7 @@ func SnapshotSPAAdminConfig() models.SPAConfigSnapshot {
 		AIPresets:    presetsCopy,
 		GameModes:    modesCopy,
 		PilotCatalog: models.ClonePilotCatalogSnapshot(SPACache.PilotCatalog),
+		DevTuning:    models.ToPublicSPADevTuning(SPACache.Ruleset.DevTuning),
 	}
 }
 
@@ -950,6 +962,63 @@ func normalizeSPARuleset(rs *models.SPARuleset) {
 	rs.BGMTrack = models.NormalizeSPABgmTrack(rs.BGMTrack, "none")
 	rs.MenuBGMTrack = models.NormalizeSPABgmTrack(rs.MenuBGMTrack, "none")
 	rs.Tuning = models.NormalizeSPATuningConfig(rs.Tuning)
+	rs.DevTuning = models.NormalizeSPADevTuningConfig(rs.DevTuning)
+}
+
+// PatchActiveSPADevTuning merges a partial Admin Dev Tuning patch onto the active ruleset,
+// validates all bounds, persists to PostgreSQL, and reloads SPACache.
+func PatchActiveSPADevTuning(patch models.SPADevTuningPatch) (models.SPADevTuningConfig, *models.DevTuningValidationError, error) {
+	if Conn == nil {
+		return models.SPADevTuningConfig{}, nil, errors.New("database connection is nil")
+	}
+
+	SPACache.Mu.RLock()
+	activeRuleset := SPACache.Ruleset
+	SPACache.Mu.RUnlock()
+
+	if activeRuleset.RulesetID <= 0 {
+		return models.SPADevTuningConfig{}, nil, errors.New("no active spa_rulesets row loaded")
+	}
+
+	merged := models.ApplySPADevTuningPatch(models.NormalizeSPADevTuningConfig(activeRuleset.DevTuning), patch)
+	if vErr := models.ValidateSPADevTuningConfig(merged); vErr != nil {
+		return models.SPADevTuningConfig{}, vErr, nil
+	}
+
+	devTuningJSON, err := json.Marshal(merged)
+	if err != nil {
+		return models.SPADevTuningConfig{}, nil, err
+	}
+
+	// Keep legacy tuning.minRenderDelayMs / maxRenderDelayMs synchronized when netcode bounds update.
+	updatedTuning := activeRuleset.Tuning
+	updatedTuning.MinRenderDelayMs = merged.Netcode.MinRenderDelayMs
+	updatedTuning.MaxRenderDelayMs = merged.Netcode.MaxRenderDelayMs
+	updatedTuning = models.NormalizeSPATuningConfig(updatedTuning)
+	tuningJSON, err := json.Marshal(updatedTuning)
+	if err != nil {
+		return models.SPADevTuningConfig{}, nil, err
+	}
+
+	_, err = Conn.Exec(`
+		UPDATE spa_rulesets
+		SET dev_tuning = $1::jsonb,
+		    tuning = $2::jsonb,
+		    updated_at = NOW()
+		WHERE ruleset_id = $3
+	`, string(devTuningJSON), string(tuningJSON), activeRuleset.RulesetID)
+	if err != nil {
+		return models.SPADevTuningConfig{}, nil, err
+	}
+
+	if err := LoadSPAConfigCache(); err != nil {
+		return models.SPADevTuningConfig{}, nil, err
+	}
+
+	SPACache.Mu.RLock()
+	saved := SPACache.Ruleset.DevTuning
+	SPACache.Mu.RUnlock()
+	return saved, nil, nil
 }
 
 func nullableMapIDParam(id int) interface{} {

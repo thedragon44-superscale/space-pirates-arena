@@ -5,6 +5,7 @@ import {
   CARDINAL_SEATS,
   getDefaultCornerAnchors,
 } from '../../config/arenaSeats';
+import { useDisplayConfigStore } from '../../config/displayConfigResolver';
 import {
   type RenderScale,
   liveGraphicsRuntime,
@@ -294,6 +295,8 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = React.memo(({
   const rendererMode = useSettingsStore((s) => s.rendererMode);
   const resolutionScale = useSettingsStore((s) => s.resolutionScale);
   const gfxRenderScale = useGraphicsConfigStore((s) => s.config.renderScale);
+  const displayUserSettings = useDisplayConfigStore((s) => s.userSettings);
+  const displayAdminConfig = useDisplayConfigStore((s) => s.adminConfig);
   const showPerfHud = useGraphicsConfigStore((s) => s.config.showPerfHud);
   const showMatchControlsRibbon = useSettingsStore((s) => s.showMatchControlsRibbon);
   const setSetting = useSettingsStore((s) => s.setSetting);
@@ -346,7 +349,7 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = React.memo(({
     let frameRingSum = 0;
     let lastRenderMs = 0;
     let currentDynScale: number = useGraphicsConfigStore.getState().config.renderScale;
-    let lastCfgScale: RenderScale = useGraphicsConfigStore.getState().config.renderScale;
+    let lastCfgScale: number = useGraphicsConfigStore.getState().config.renderScale;
     let slowSinceMs = 0;
     let fastSinceMs = 0;
 
@@ -357,7 +360,7 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = React.memo(({
     let tuneStepFrames = 0;
     let tuneBestScale: RenderScale | null = null;
     let tuneBestAvgMs = 999;
-    let tunePrevScale: RenderScale = lastCfgScale;
+    let tunePrevScale: RenderScale = useGraphicsConfigStore.getState().config.renderScale;
 
     unitHistoryRef.current = [];
     clockTrackerRef.current.reset();
@@ -480,48 +483,77 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = React.memo(({
           }
         }
       } else {
-        // Re-sync if user changed renderScale or preset manually
-        if (gfxCfg.renderScale !== lastCfgScale) {
-          lastCfgScale = gfxCfg.renderScale;
-          currentDynScale = gfxCfg.renderScale;
+        // Dynamic Resolution Stepper driven by effectiveConfig.drs / autoResolutionScale
+        const displayStore = useDisplayConfigStore.getState();
+        const rectNow = canvasRectRef.current;
+        const resolvedDisplay = displayStore.getEffectiveConfig({
+          devicePixelRatio: typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1,
+          viewportWidth: rectNow?.width || container.clientWidth || 1280,
+          viewportHeight: rectNow?.height || container.clientHeight || 720,
+        });
+        const drsCfg = resolvedDisplay.values.drs;
+        const drsActive =
+          drsCfg.enabled ||
+          resolvedDisplay.values.display.autoResolutionScale ||
+          gfxCfg.dynamicResolution;
+        const baseTargetScale = resolvedDisplay.values.display.resolutionScale;
+        const fpsCap = resolvedDisplay.values.display.targetFpsCap;
+
+        if (Math.abs(baseTargetScale - lastCfgScale) > 0.001) {
+          lastCfgScale = baseTargetScale;
+          currentDynScale = baseTargetScale;
           slowSinceMs = 0;
           fastSinceMs = 0;
-          liveGraphicsRuntime.activeRenderScale = currentDynScale;
+          displayStore.setDrsState({ active: drsActive, currentScale: null });
+          liveGraphicsRuntime.activeRenderScale = resolvedDisplay.values.display.effectiveDpr;
         }
 
-        // Dynamic Resolution Stepper (step down 0.05 if avgFrameMs > 18.0 for 2s; step up 0.05 if < 13.5 for 4s)
-        // Skip stepping down due to an intentional 30 FPS cap (33.3ms frame interval).
-        if (gfxCfg.dynamicResolution && gfxCfg.frameCap !== 30) {
-          if (frameRingCount >= 30 && avgFrameMs > 18.0 && currentDynScale > 0.5) {
+        if (drsActive && fpsCap !== 30 && gfxCfg.frameCap !== 30) {
+          const sampleWindow = Math.max(5, Math.min(120, drsCfg.sampleWindowFrames || 30));
+          const targetFrameMs = drsCfg.targetFrameMs || 25.0;
+          const cooldownMs = drsCfg.cooldownMs || 1200;
+          if (frameRingCount >= sampleWindow && avgFrameMs > targetFrameMs && currentDynScale > drsCfg.minScale) {
             fastSinceMs = 0;
             if (slowSinceMs === 0) {
               slowSinceMs = rafNow;
-            } else if (rafNow - slowSinceMs >= 2000) {
-              currentDynScale = Math.max(0.5, Math.round((currentDynScale - 0.05) * 100) / 100);
+            } else if (rafNow - slowSinceMs >= cooldownMs) {
+              currentDynScale = Math.max(
+                drsCfg.minScale,
+                Math.round((currentDynScale - drsCfg.stepDown) * 100) / 100
+              );
               slowSinceMs = rafNow;
+              displayStore.setDrsState({ active: true, currentScale: currentDynScale });
               liveGraphicsRuntime.activeRenderScale = currentDynScale;
             }
-          } else if (frameRingCount >= 30 && avgFrameMs < 13.5 && currentDynScale < gfxCfg.renderScale) {
+          } else if (
+            frameRingCount >= sampleWindow &&
+            avgFrameMs < targetFrameMs * 0.72 &&
+            currentDynScale < Math.min(baseTargetScale, drsCfg.maxScale)
+          ) {
             slowSinceMs = 0;
             if (fastSinceMs === 0) {
               fastSinceMs = rafNow;
-            } else if (rafNow - fastSinceMs >= 4000) {
+            } else if (rafNow - fastSinceMs >= cooldownMs * 2) {
               currentDynScale = Math.min(
-                gfxCfg.renderScale,
-                Math.round((currentDynScale + 0.05) * 100) / 100
+                Math.min(baseTargetScale, drsCfg.maxScale),
+                Math.round((currentDynScale + drsCfg.stepUp) * 100) / 100
               );
               fastSinceMs = rafNow;
+              displayStore.setDrsState({ active: true, currentScale: currentDynScale });
               liveGraphicsRuntime.activeRenderScale = currentDynScale;
             }
           } else {
             slowSinceMs = 0;
             fastSinceMs = 0;
           }
-        } else if (currentDynScale !== gfxCfg.renderScale) {
-          currentDynScale = gfxCfg.renderScale;
-          slowSinceMs = 0;
-          fastSinceMs = 0;
-          liveGraphicsRuntime.activeRenderScale = currentDynScale;
+        } else {
+          if (currentDynScale !== baseTargetScale) {
+            currentDynScale = baseTargetScale;
+            slowSinceMs = 0;
+            fastSinceMs = 0;
+          }
+          displayStore.setDrsState({ active: false, currentScale: null });
+          liveGraphicsRuntime.activeRenderScale = resolvedDisplay.values.display.effectiveDpr;
         }
       }
 
@@ -696,12 +728,15 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = React.memo(({
               unitHistoryRef.current.shift();
             }
           }
-          const adaptiveRenderDelay = gfxCfg.netSmoothing === 'adaptive';
-          const effectiveRenderDelay = clockTracker.getClientSmoothedRenderDelayMs(
-            gfxCfg.netSmoothing,
+          const effectiveNetcode =
+            useDisplayConfigStore.getState().getEffectiveConfig().values.netcode;
+          const adaptiveRenderDelay = effectiveNetcode.adaptiveRenderDelay;
+          const effectiveRenderDelay = clockTracker.getResolvedRenderDelayMs(
+            effectiveNetcode.renderDelayMs,
+            adaptiveRenderDelay,
             now,
-            gfxStore.devNetBounds.minRenderDelayMs,
-            gfxStore.devNetBounds.maxRenderDelayMs
+            effectiveNetcode.minRenderDelayMs,
+            effectiveNetcode.maxRenderDelayMs
           );
           liveGraphicsRuntime.arrivalGapP95Ms = clockTracker.getArrivalGapP95Ms();
           liveGraphicsRuntime.effectiveRenderDelayMs = effectiveRenderDelay;
@@ -757,7 +792,8 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = React.memo(({
                   now,
                   true,
                   effectiveRenderDelay,
-                  interpTelemetry
+                  interpTelemetry,
+                  effectiveNetcode.maxExtrapolationMs
                 )
               : snap.units;
           const isActiveCombat = snap.phase === MatchPhase.Active;
@@ -1103,17 +1139,24 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = React.memo(({
     };
   }, [latestStateRef, consumeLatestSnapshot, consumeQueuedSnapshots, rendererMode]);
 
-  // Apply renderScale / resolutionScale changes via lightweight resize instead of tearing down WebGL2 context
+  // Apply resolutionScale / dprCap / adminConfig changes via lightweight resize instead of tearing down WebGL2 context
   useEffect(() => {
     const renderer = rendererRef.current;
     const container = containerRef.current;
     if (!renderer || !container) return;
-    liveGraphicsRuntime.activeRenderScale = gfxRenderScale;
     const r = container.getBoundingClientRect();
     if (r.width <= 0 || r.height <= 0) return;
+    const w = Math.max(320, Math.floor(r.width));
+    const h = Math.max(240, Math.floor(r.height));
+    const eff = useDisplayConfigStore.getState().getEffectiveConfig({
+      devicePixelRatio: typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1,
+      viewportWidth: w,
+      viewportHeight: h,
+    });
+    liveGraphicsRuntime.activeRenderScale = eff.values.display.effectiveDpr;
     canvasRectRef.current = { left: r.left, top: r.top, width: r.width, height: r.height };
-    renderer.resize(Math.max(320, Math.floor(r.width)), Math.max(240, Math.floor(r.height)));
-  }, [resolutionScale, gfxRenderScale]);
+    renderer.resize(w, h);
+  }, [resolutionScale, gfxRenderScale, displayUserSettings, displayAdminConfig]);
 
   const releaseFireRef = useRef<() => void>(() => {});
 

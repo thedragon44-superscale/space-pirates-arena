@@ -3,6 +3,7 @@
 // Reactively detects unit destruction, shield impacts, weapon muzzle flashes, and
 // engine ion exhaust trails from consecutive ViewportFrameState snapshots.
 
+import { useDisplayConfigStore } from '../config/displayConfigResolver';
 import { useGraphicsConfigStore } from '../config/graphicsConfig';
 import { useSettingsStore } from '../config/settingsStore';
 import type { WorldBounds } from './viewportCamera';
@@ -309,10 +310,9 @@ export class VfxEngine {
         ? kit.fx.deathFxStyle
         : 0;
     const particleBudget = useGraphicsConfigStore.getState().config.particleBudget;
-    const density = Math.max(
-      0.75,
-      Math.min(2, (useSettingsStore.getState().particleDensityMultiplier ?? 1) * particleBudget)
-    );
+    const effectiveDensity =
+      useDisplayConfigStore.getState().getEffectiveConfig().values.renderPasses.particleDensity;
+    const density = Math.max(0.75, Math.min(2, effectiveDensity * particleBudget));
     this.emitSignatureDeath(
       opts.x,
       opts.y,
@@ -903,11 +903,13 @@ export class VfxEngine {
     this.shakeFalloffDist = worldWidth && worldWidth > 0 ? Math.max(1450, worldWidth * 0.85) : 1450;
 
     const particleBudget = useGraphicsConfigStore.getState().config.particleBudget;
-    this.activeParticleLimit = Math.max(64, Math.min(MAX_PARTICLES, Math.floor(MAX_PARTICLES * particleBudget)));
-    const density = Math.max(
-      0,
-      Math.min(2, (useSettingsStore.getState().particleDensityMultiplier ?? 1) * particleBudget)
+    const effectiveDensity =
+      useDisplayConfigStore.getState().getEffectiveConfig().values.renderPasses.particleDensity;
+    this.activeParticleLimit = Math.max(
+      64,
+      Math.min(MAX_PARTICLES, Math.floor(MAX_PARTICLES * particleBudget))
     );
+    const density = Math.max(0, Math.min(2, effectiveDensity * particleBudget));
     const dt = this.lastNow > 0 ? Math.min(Math.max((now - this.lastNow) / 1000, 0), 0.05) : 1 / 60;
     this.lastNow = now;
     this.frameSeq++;
@@ -1142,7 +1144,9 @@ export class VfxEngine {
   }
 
   public getCameraShake(): { x: number; y: number } {
-    if (!(useSettingsStore.getState().cameraShakeEnabled ?? true)) {
+    const effectiveShake =
+      useDisplayConfigStore.getState().getEffectiveConfig().values.renderPasses.screenShake;
+    if (!effectiveShake || !(useSettingsStore.getState().cameraShakeEnabled ?? true)) {
       return { x: 0, y: 0 };
     }
     return { x: this.shakeX, y: this.shakeY };

@@ -18,6 +18,10 @@ import {
   Trash2,
 } from 'lucide-react';
 import { getApiBaseUrl } from '../../config';
+import {
+  resolveEffectiveDisplayConfig,
+  useDisplayConfigStore,
+} from '../../config/displayConfigResolver';
 import { useSettingsStore } from '../../config/settingsStore';
 import {
   BackendTelemetrySnapshot,
@@ -101,10 +105,20 @@ export const DiagnosticsTelemetryPanel: React.FC<DiagnosticsTelemetryPanelProps>
   const setPaused = useDiagnosticsModalStore((s) => s.setPaused);
 
   const rendererMode = useSettingsStore((s) => s.rendererMode);
-  const resolutionScale = useSettingsStore((s) => s.resolutionScale);
-  const autoResolutionScale = useSettingsStore((s) => s.autoResolutionScale);
-  const renderDelay = useSettingsStore((s) => s.renderDelay);
-  const adaptiveRenderDelay = useSettingsStore((s) => s.adaptiveRenderDelay);
+  const adminDevConfig = useDisplayConfigStore((s) => s.adminConfig);
+  const userDisplaySettings = useDisplayConfigStore((s) => s.userSettings);
+  const drsState = useDisplayConfigStore((s) => s.drsState);
+  const lastDeviceInfo = useDisplayConfigStore((s) => s.lastDeviceInfo);
+
+  const effectiveDisplay = resolveEffectiveDisplayConfig(
+    adminDevConfig,
+    userDisplaySettings,
+    drsState,
+    lastDeviceInfo
+  );
+  const resolutionScale = effectiveDisplay.values.display.resolutionScale;
+  const renderDelay = effectiveDisplay.values.netcode.renderDelayMs;
+  const adaptiveRenderDelay = effectiveDisplay.values.netcode.adaptiveRenderDelay;
 
   const [tab, setTab] = useState<string>('overview');
   const [clientSnap, setClientSnap] = useState<ClientDiagnosticsSnapshot>(() =>
@@ -187,17 +201,43 @@ export const DiagnosticsTelemetryPanel: React.FC<DiagnosticsTelemetryPanelProps>
   };
 
   const handleCopyReport = async () => {
+    const clientLatest = getClientDiagnosticsSnapshot();
+    const resolvedForExport = resolveEffectiveDisplayConfig(
+      useDisplayConfigStore.getState().adminConfig,
+      useDisplayConfigStore.getState().userSettings,
+      useDisplayConfigStore.getState().drsState,
+      {
+        devicePixelRatio:
+          clientLatest.renderer.devicePixelRatio ||
+          (typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1),
+        viewportWidth:
+          clientLatest.renderer.canvasWidth > 0 && clientLatest.renderer.effectiveDpr > 0
+            ? Math.round(clientLatest.renderer.canvasWidth / clientLatest.renderer.effectiveDpr)
+            : lastDeviceInfo.viewportWidth,
+        viewportHeight:
+          clientLatest.renderer.canvasHeight > 0 && clientLatest.renderer.effectiveDpr > 0
+            ? Math.round(clientLatest.renderer.canvasHeight / clientLatest.renderer.effectiveDpr)
+            : lastDeviceInfo.viewportHeight,
+      }
+    );
     const report = {
       capturedAt: new Date().toISOString(),
       apiBaseUrl: getApiBaseUrl(),
       clientSettings: {
         rendererMode,
-        resolutionScale,
-        autoResolutionScale,
-        renderDelay,
-        adaptiveRenderDelay,
+        resolutionScale: resolvedForExport.values.display.resolutionScale,
+        autoResolutionScale: resolvedForExport.values.display.autoResolutionScale,
+        renderDelay: resolvedForExport.values.netcode.renderDelayMs,
+        adaptiveRenderDelay: resolvedForExport.values.netcode.adaptiveRenderDelay,
       },
-      client: getClientDiagnosticsSnapshot(),
+      effectiveConfig: resolvedForExport.summary,
+      client: {
+        ...clientLatest,
+        websocket: {
+          ...clientLatest.websocket,
+          adaptiveRenderDelay: resolvedForExport.values.netcode.adaptiveRenderDelay,
+        },
+      },
       backend: backendSnap,
       backendMeta: {
         status: adminRestricted
@@ -798,7 +838,7 @@ export const DiagnosticsTelemetryPanel: React.FC<DiagnosticsTelemetryPanelProps>
                 </span>
                 <span>DPR / JS Heap:</span>
                 <span className="text-right text-slate-100">
-                  {resolutionScale} (eff {gpu.effectiveDpr}x / sys {gpu.devicePixelRatio}x
+                  {resolutionScale.toFixed(2)}x (eff {gpu.effectiveDpr}x / sys {gpu.devicePixelRatio}x
                   {gpu.autoScaleCapped ? ' capped' : ''}) /{' '}
                   {mt.jsHeapUsedMb !== null ? `${mt.jsHeapUsedMb.toFixed(0)} MB` : 'N/A'}
                 </span>
@@ -846,7 +886,7 @@ export const DiagnosticsTelemetryPanel: React.FC<DiagnosticsTelemetryPanelProps>
                 </span>
                 <span>renderDelay / Margin:</span>
                 <span className="text-right text-slate-100">
-                  {Math.round(activeDelayMs)}ms ({ws.adaptiveRenderDelay ? `auto ≥${renderDelay}` : 'fixed'}) /{' '}
+                  {Math.round(activeDelayMs)}ms ({adaptiveRenderDelay ? `auto ≥${renderDelay}` : 'fixed'}) /{' '}
                   {headroomMs !== null ? `${headroomMs >= 0 ? '+' : ''}${headroomMs}ms` : '—'}
                 </span>
                 <span>Starved / Max Extrap:</span>
