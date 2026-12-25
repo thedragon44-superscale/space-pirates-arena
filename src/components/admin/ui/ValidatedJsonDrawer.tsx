@@ -1,7 +1,7 @@
 // src/components/admin/ui/ValidatedJsonDrawer.tsx
 // Collapsible Broadcast Deck JSONB editor with live syntax validation badge.
 // Exposes onValidityChange so parent forms disable Save instead of silently discarding bad JSON.
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Check, ChevronDown, ChevronRight, Code2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -35,17 +35,24 @@ export const ValidatedJsonDrawer: React.FC<ValidatedJsonDrawerProps> = ({
   className,
 }) => {
   const [open, setOpen] = useState(defaultOpen);
-  const [text, setText] = useState<string>(() => safeStringify(value));
+  const serializedValue = safeStringify(value);
+  const lastPropJsonRef = useRef<string>(serializedValue);
+  const [text, setText] = useState<string>(serializedValue);
   const [parseError, setParseError] = useState<string | null>(null);
   const [focused, setFocused] = useState(false);
 
+  // Only re-sync editor text when the external value prop actually changed (e.g. Undo/Discard/Record switch),
+  // never merely because the user blurred the textarea with invalid JSON.
   useEffect(() => {
-    if (!focused) {
-      setText(safeStringify(value));
-      setParseError(null);
-      onValidityChange?.(true);
+    if (serializedValue !== lastPropJsonRef.current) {
+      lastPropJsonRef.current = serializedValue;
+      if (!focused) {
+        setText(serializedValue);
+        setParseError(null);
+        onValidityChange?.(true);
+      }
     }
-  }, [value, focused, onValidityChange]);
+  }, [serializedValue, focused, onValidityChange]);
 
   const handleChange = (nextText: string) => {
     setText(nextText);
@@ -57,6 +64,7 @@ export const ValidatedJsonDrawer: React.FC<ValidatedJsonDrawerProps> = ({
     }
     try {
       const parsed = JSON.parse(trimmed);
+      lastPropJsonRef.current = safeStringify(parsed);
       setParseError(null);
       onValidityChange?.(true);
       onChangeValid(parsed);

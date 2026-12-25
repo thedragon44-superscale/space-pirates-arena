@@ -192,7 +192,7 @@ export const FloatingWindow: React.FC<FloatingWindowProps> = ({
       onWheel={(e) => e.stopPropagation()}
       onContextMenu={(e) => e.stopPropagation()}
       className={cn(
-        'absolute flex flex-col spa-chamfer-md spa-surface-bulkhead shadow-[0_24px_64px_rgba(0,0,0,0.88)] text-[var(--spa-text-primary)] overflow-hidden select-none',
+        'pointer-events-auto absolute flex flex-col spa-chamfer-md spa-surface-bulkhead shadow-[0_24px_64px_rgba(0,0,0,0.88)] text-[var(--spa-text-primary)] overflow-hidden select-none',
         widthClass,
         maxHeightClass
       )}

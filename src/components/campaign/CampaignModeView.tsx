@@ -216,8 +216,15 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
 
   const activeCampaign = useMemo(() => {
     if (!runtime || runtime.campaigns.length === 0) return null;
+    const targetMissionId = selectedMissionId || initialTestMissionId || 0;
+    if (targetMissionId > 0) {
+      const owning = runtime.campaigns.find((c) =>
+        c.missions.some((m) => m.id === targetMissionId)
+      );
+      if (owning) return owning;
+    }
     return runtime.campaigns.find((c) => c.isOpenBeta) || runtime.campaigns[0];
-  }, [runtime]);
+  }, [runtime, selectedMissionId, initialTestMissionId]);
 
   const orderedMissions = useMemo<CampaignMission[]>(() => {
     if (!activeCampaign) return [];

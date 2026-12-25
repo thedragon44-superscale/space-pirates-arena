@@ -65,21 +65,6 @@ export async function adminFetchCampaignMedia(): Promise<StudioMediaListing> {
   };
 }
 
-export async function adminUploadCampaignMedia(req: {
-  kind: 'portrait' | 'audio';
-  subdir: string;
-  filename: string;
-  dataBase64: string;
-}): Promise<{ success: boolean; path: string }> {
-  const res = await fetch(`${getApiBaseUrl()}/api/admin/campaign/media`, {
-    method: 'POST',
-    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
-    body: JSON.stringify(req),
-  });
-  if (!res.ok) throw new Error(await readAdminErr(res, 'Failed to upload studio media'));
-  return await res.json();
-}
-
 export async function adminSaveCharacter(
   character: Omit<NarrativeCharacter, 'id' | 'expressions'> & { id?: number }
 ): Promise<{ success: boolean; id: number; snapshot: CampaignAdminSnapshot }> {
@@ -190,6 +175,18 @@ export async function adminSaveCampaign(
   });
   if (!res.ok) throw new Error(await readAdminErr(res, 'Failed to save campaign'));
   const data = (await res.json()) as { success: boolean; id: number; snapshot: CampaignAdminSnapshot };
+  return { ...data, snapshot: normalizeAdminSnapshot(data.snapshot) };
+}
+
+export async function adminDeleteCampaign(
+  id: number
+): Promise<{ success: boolean; snapshot: CampaignAdminSnapshot }> {
+  const res = await fetch(
+    `${getApiBaseUrl()}/api/admin/campaign/campaign?id=${encodeURIComponent(id)}`,
+    { method: 'DELETE', headers: getAuthHeaders() }
+  );
+  if (!res.ok) throw new Error(await readAdminErr(res, 'Failed to delete campaign'));
+  const data = (await res.json()) as { success: boolean; snapshot: CampaignAdminSnapshot };
   return { ...data, snapshot: normalizeAdminSnapshot(data.snapshot) };
 }
 

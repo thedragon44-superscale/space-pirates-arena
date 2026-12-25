@@ -95,6 +95,10 @@ export function resolvePortraitPath(
   if (first?.spritePath) {
     return resolveNarrativeMediaUrl(first.spritePath);
   }
+  const basePath = (character.portraitBasePath || '').trim();
+  if (basePath && /\.(png|webp|jpe?g|svg)(\?.*)?$/i.test(basePath)) {
+    return resolveNarrativeMediaUrl(basePath);
+  }
   return '';
 }
 

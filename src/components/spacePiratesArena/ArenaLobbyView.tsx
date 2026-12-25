@@ -662,9 +662,9 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
 
         {/* Two-Column Modular Card Workspace */}
         <div className="relative z-10 flex-1 min-h-0 overflow-y-auto p-4 sm:p-5">
-          <div className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+          <div className="max-w-[1360px] mx-auto grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_760px] gap-4 items-start">
             {/* Left Column: Map & Mode Card + Seat Roster Card */}
-            <div className="lg:col-span-5 flex flex-col gap-4">
+            <div className="min-w-0 flex flex-col gap-4">
               <ArenaMapModeCard
                 selectedMap={selectedMap}
                 skirmishMode={hud.skirmishMode}
@@ -691,8 +691,8 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
               />
             </div>
 
-            {/* Right Column: Fleet Docking Card */}
-            <div className="lg:col-span-7">
+            {/* Right Column: Canonical 760px Fleet Docking Card */}
+            <div className="min-w-0">
               <ArenaDockingCard
                 config={config}
                 loadouts={loadouts}

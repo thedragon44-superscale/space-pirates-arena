@@ -384,9 +384,9 @@ export const CuratedLoadoutOverlay: React.FC<CuratedLoadoutOverlayProps> = ({
         {/* Body: Left 4x5 Squad Bays + Right Allowed & Locked Mission Roster */}
         <ScrollArea className="flex-1 min-h-0">
           <main className="p-6">
-            <div className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-              {/* Left: Arena-Style Campaign Loadout Selector (Slots 01-05) */}
-              <div className="lg:col-span-8 min-w-0 flex flex-col gap-3">
+            <div className="max-w-[1360px] mx-auto grid grid-cols-1 lg:grid-cols-[760px_minmax(0,1fr)] gap-6 items-start">
+              {/* Left: Canonical 760px Campaign Loadout Selector (Slots 01-05) */}
+              <div className="min-w-0 flex flex-col gap-3">
                 {restrictedHullsInSlot.length > 0 && (
                   <TelemetryWell
                     tone="danger"
@@ -475,7 +475,7 @@ export const CuratedLoadoutOverlay: React.FC<CuratedLoadoutOverlayProps> = ({
               </div>
 
               {/* Right: Mission Hull Authorization & Unlock Reference */}
-              <div className="lg:col-span-4 min-w-0 flex flex-col gap-4">
+              <div className="min-w-0 flex flex-col gap-4">
                 <TacticalFrame
                   variant="telemetry"
                   chamfer="md"
@@ -491,7 +491,7 @@ export const CuratedLoadoutOverlay: React.FC<CuratedLoadoutOverlayProps> = ({
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-1 xl:grid-cols-2 gap-1.5">
+                  <div className="grid grid-cols-2 gap-1.5">
                     {allowedUnits.map((u) => {
                       const sprite = getUnitSpriteUrl(u.unitClass);
                       return (

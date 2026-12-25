@@ -1,6 +1,7 @@
 // src/services/campaignService.ts
 // Player-runtime Campaign & Dual-Mode Narrative API client (no admin CRUD endpoints).
 import { getApiBaseUrl } from '../config';
+import type { CraftingResourceBundle } from './pilotFleetService';
 import { SPAPlayerLoadout, SPASquadComp, fetchWithTimeout, readHttpError } from './spaService';
 import { getAuthHeaders } from './walletService';
 
@@ -140,6 +141,9 @@ export interface CampaignMission {
   postCutsceneId: number | null;
   allowedUnitClassIds: string[];
   rewardUnitClassIds: string[];
+  rewardPackSlug?: string;
+  rewardPackCount: number;
+  rewardCraftingResources: CraftingResourceBundle;
   missionOverridesJson: MissionOverrides | Record<string, unknown>;
 }
 
@@ -181,6 +185,9 @@ export interface CompleteMissionResult {
   alreadyCompleted: boolean;
   newlyUnlockedClasses: string[];
   allUnlockedClasses: string[];
+  grantedPackSlug?: string;
+  grantedPackCount?: number;
+  grantedResources?: CraftingResourceBundle;
   score: MissionBestScore;
 }
 
@@ -238,6 +245,16 @@ export function normalizeCampaignList(raw: Campaign[] | null | undefined): Campa
           ...m,
           allowedUnitClassIds: Array.isArray(m.allowedUnitClassIds) ? m.allowedUnitClassIds : [],
           rewardUnitClassIds: Array.isArray(m.rewardUnitClassIds) ? m.rewardUnitClassIds : [],
+          rewardPackSlug: typeof m.rewardPackSlug === 'string' ? m.rewardPackSlug : '',
+          rewardPackCount:
+            typeof m.rewardPackCount === 'number' && Number.isFinite(m.rewardPackCount)
+              ? Math.max(0, Math.round(m.rewardPackCount))
+              : 0,
+          rewardCraftingResources: {
+            tier1: Math.max(0, Math.round(Number(m.rewardCraftingResources?.tier1 ?? 0) || 0)),
+            tier2: Math.max(0, Math.round(Number(m.rewardCraftingResources?.tier2 ?? 0) || 0)),
+            tier3: Math.max(0, Math.round(Number(m.rewardCraftingResources?.tier3 ?? 0) || 0)),
+          },
         }))
       : [],
   }));

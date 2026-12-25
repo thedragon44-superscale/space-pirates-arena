@@ -3,15 +3,17 @@
 // Structured MissionOverridesBuilder + ValidatedJsonDrawer, TacticalChipMatrix loadouts/rewards,
 // TacticalAudioStrip battle music preview, dirty/undo + WorkbenchCommitBar & Tier 2 delete confirmation.
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowRight, Music, Plus, Trash2 } from 'lucide-react';
+import { ArrowRight, Music, Pencil, Plus, Save, Trash2, X } from 'lucide-react';
 import {
   CampaignAdminSnapshot,
+  adminDeleteCampaign,
   adminDeleteMission,
   adminSaveCampaign,
   adminSaveMission,
 } from '../../../services/campaignAdminService';
 import { CampaignMission } from '../../../services/campaignService';
 import { MapDefinition } from '../../../services/mapService';
+import type { PilotPackConfig } from '../../../services/pilotFleetService';
 import {
   SPAAICommander,
   SPARuleset,
@@ -46,6 +48,8 @@ export interface MissionAssemblerPanelProps {
   rulesets: SPARuleset[];
   units: Record<string, SPAUnitConfig>;
   commanders: SPAAICommander[];
+  packConfigs?: PilotPackConfig[];
+  refreshNonce?: number;
   onSnapshotUpdated: (next: CampaignAdminSnapshot) => void;
   onMediaRefresh?: () => void;
   onDirtyChange?: (dirty: boolean) => void;
@@ -60,74 +64,83 @@ const AI_DIFFICULTY_OPTIONS = [
   { value: 'corsair', label: 'Corsair' },
 ] as const;
 
-const MISSION_OVERRIDE_FIELDS: readonly MissionOverrideFieldDef[] = [
-  {
-    key: 'startingResource',
-    label: 'Starting Capital',
-    type: 'number',
-    min: 50,
-    max: 50000,
-    step: 50,
-    integer: true,
-    unit: '$',
-    defaultValue: 1000,
-    helpKey: 'startingResource',
-  },
-  {
-    key: 'maxResourceMeter',
-    label: 'Victory Capital Goal',
-    type: 'number',
-    min: 100,
-    max: 100000,
-    step: 100,
-    integer: true,
-    unit: '$',
-    defaultValue: 5000,
-    helpKey: 'maxResourceMeter',
-  },
-  {
-    key: 'matchTimeLimitSec',
-    label: 'Time Limit (0=∞)',
-    type: 'number',
-    min: 0,
-    max: 3600,
-    step: 30,
-    integer: true,
-    unit: 's',
-    defaultValue: 0,
-    helpKey: 'matchTimeLimitSec',
-  },
-  {
-    key: 'enableCapitalVictory',
-    label: 'Capital Goal Victory',
-    type: 'boolean',
-    defaultValue: true,
-    helpKey: 'enableCapitalVictory',
-  },
-  {
-    key: 'enableBaseDestructionVictory',
-    label: 'Base Destruction Victory',
-    type: 'boolean',
-    defaultValue: true,
-  },
-  {
-    key: 'passiveCapitalPerSec',
-    label: 'Passive Capital / sec',
-    type: 'number',
-    min: 0,
-    max: 500,
-    step: 5,
-    integer: true,
-    unit: '$/s',
-    defaultValue: 0,
-  },
-];
+function buildMissionOverrideFields(ruleset?: SPARuleset | null): MissionOverrideFieldDef[] {
+  return [
+    {
+      key: 'startingResource',
+      label: 'Starting Capital',
+      type: 'number',
+      min: 50,
+      max: 50000,
+      step: 50,
+      integer: true,
+      unit: '$',
+      defaultValue: ruleset?.startingResource ?? 1000,
+      helpKey: 'startingResource',
+    },
+    {
+      key: 'maxResourceMeter',
+      label: 'Victory Capital Goal',
+      type: 'number',
+      min: 100,
+      max: 100000,
+      step: 100,
+      integer: true,
+      unit: '$',
+      defaultValue: ruleset?.maxResourceMeter ?? 5000,
+      helpKey: 'maxResourceMeter',
+    },
+    {
+      key: 'matchTimeLimitSec',
+      label: 'Time Limit (0=∞)',
+      type: 'number',
+      min: 0,
+      max: 3600,
+      step: 30,
+      integer: true,
+      unit: 's',
+      defaultValue: ruleset?.matchTimeLimitSec ?? 0,
+      helpKey: 'matchTimeLimitSec',
+    },
+    {
+      key: 'enableCapitalVictory',
+      label: 'Capital Goal Victory',
+      type: 'boolean',
+      defaultValue: ruleset?.enableCapitalVictory ?? true,
+      helpKey: 'enableCapitalVictory',
+    },
+    {
+      key: 'enableBaseDestructionVictory',
+      label: 'Base Destruction Victory',
+      type: 'boolean',
+      defaultValue: ruleset?.enableBaseDestructionVictory ?? true,
+    },
+    {
+      key: 'passiveCapitalPerSec',
+      label: 'Passive Capital / sec',
+      type: 'number',
+      min: 0,
+      max: 500,
+      step: 5,
+      integer: true,
+      unit: '$/s',
+      defaultValue: ruleset?.passiveCapitalPerSec ?? 0,
+    },
+  ];
+}
 
 function cloneMission(m: CampaignMission): CampaignMission {
   return {
     ...m,
     allowedUnitClassIds: [...(m.allowedUnitClassIds || [])],
     rewardUnitClassIds: [...(m.rewardUnitClassIds || [])],
+    rewardPackSlug: m.rewardPackSlug || '',
+    rewardPackCount: m.rewardPackCount ?? 0,
+    rewardCraftingResources: {
+      tier1: m.rewardCraftingResources?.tier1 ?? 0,
+      tier2: m.rewardCraftingResources?.tier2 ?? 0,
+      tier3: m.rewardCraftingResources?.tier3 ?? 0,
+    },
     missionOverridesJson: m.missionOverridesJson ? { ...m.missionOverridesJson } : {},
   };
 }
@@ -138,6 +151,8 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
   rulesets,
   units,
   commanders,
+  packConfigs = [],
+  refreshNonce = 0,
   onSnapshotUpdated,
   onMediaRefresh,
   onDirtyChange,
@@ -164,6 +179,12 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
   const [overridesJsonValid, setOverridesJsonValid] = useState<boolean>(true);
   const [musicPickerOpen, setMusicPickerOpen] = useState<boolean>(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState<boolean>(false);
+  const [campaignEditorMode, setCampaignEditorMode] = useState<null | 'create' | 'edit'>(null);
+  const [campSlug, setCampSlug] = useState<string>('');
+  const [campTitle, setCampTitle] = useState<string>('');
+  const [campDesc, setCampDesc] = useState<string>('');
+  const [campOpenBeta, setCampOpenBeta] = useState<boolean>(false);
+  const [deleteCampaignOpen, setDeleteCampaignOpen] = useState<boolean>(false);
   const [pendingAction, setPendingAction] = useState<
     | null
     | { kind: 'mission'; missionId: number }
@@ -178,20 +199,48 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
   const deployableUnits = useMemo(
     () =>
       Object.values(units)
-        .filter((u) => !u.isBase)
+        .filter((u) => u.isEnabled && !u.isBase)
         .sort((a, b) => a.weightClass - b.weightClass || a.resourceCost - b.resourceCost),
     [units]
   );
 
-  const unitChipOptions = useMemo<TacticalChipOption[]>(
-    () =>
-      deployableUnits.map((u) => ({
-        value: u.unitClass,
-        label: u.displayName || formatUnitClassName(u.unitClass),
-        badge: `${u.weightClass}W`,
-        iconUrl: getUnitSpriteUrl(u.unitClass) || undefined,
-      })),
-    [deployableUnits]
+  const unitChipOptions = useMemo<TacticalChipOption[]>(() => {
+    const baseOpts: TacticalChipOption[] = deployableUnits.map((u) => ({
+      value: u.unitClass,
+      label: u.displayName || formatUnitClassName(u.unitClass),
+      badge: `${u.weightClass}W`,
+      iconUrl: getUnitSpriteUrl(u.unitClass) || undefined,
+    }));
+    const included = new Set(baseOpts.map((o) => o.value));
+    const referenced = [
+      ...(draft?.allowedUnitClassIds || []),
+      ...(draft?.rewardUnitClassIds || []),
+    ];
+    for (const cls of referenced) {
+      if (included.has(cls)) continue;
+      included.add(cls);
+      const u = units[cls];
+      baseOpts.push({
+        value: cls,
+        label: u?.displayName || formatUnitClassName(cls),
+        badge: 'DISABLED',
+        iconUrl: getUnitSpriteUrl(cls) || undefined,
+      });
+    }
+    return baseOpts;
+  }, [deployableUnits, units, draft?.allowedUnitClassIds, draft?.rewardUnitClassIds]);
+
+  const effectiveRuleset = useMemo<SPARuleset | null>(() => {
+    if (draft?.rulesetId) {
+      const matched = rulesets.find((r) => r.rulesetId === draft.rulesetId);
+      if (matched) return matched;
+    }
+    return rulesets.find((r) => r.isActive) || rulesets[0] || null;
+  }, [rulesets, draft?.rulesetId]);
+
+  const missionOverrideFields = useMemo(
+    () => buildMissionOverrideFields(effectiveRuleset),
+    [effectiveRuleset]
   );
 
   const savedMission = useMemo(
@@ -205,20 +254,30 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
   useEffect(() => {
     if (!selectedCampaign) {
       setIsCreatingNew(false);
+      setSelectedMissionId(0);
       draftStack.reset(null);
       return;
+    }
+    if (selectedCampaign.id !== selectedCampaignId) {
+      setSelectedCampaignId(selectedCampaign.id);
     }
     if (isCreatingNew) return;
     if (savedMission) {
       draftStack.reset(cloneMission(savedMission));
       setOverridesJsonValid(true);
+    } else if (selectedCampaign.missions.length > 0) {
+      const first = [...selectedCampaign.missions].sort((a, b) => a.missionOrder - b.missionOrder)[0];
+      setSelectedMissionId(first.id);
+      draftStack.reset(cloneMission(first));
+      setOverridesJsonValid(true);
     } else {
+      setSelectedMissionId(0);
       draftStack.reset(null);
     }
-    // Only re-hydrate when switching campaign/mission or exiting creation mode
-    // (avoids wiping unsaved mission edits when toggling campaign Open Beta flag)
+    // Re-hydrates on campaign/mission change or explicit DB Refresh (refreshNonce),
+    // without wiping unsaved mission edits when toggling Open Beta flag.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedCampaign?.id, selectedMissionId, isCreatingNew]);
+  }, [selectedCampaign?.id, selectedMissionId, isCreatingNew, refreshNonce]);
 
   const dirtyCount = useMemo(() => {
     if (!draft) return 0;
@@ -235,6 +294,9 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
     if (draft.postCutsceneId !== base.postCutsceneId) c++;
     if (JSON.stringify(draft.allowedUnitClassIds) !== JSON.stringify(base.allowedUnitClassIds)) c++;
     if (JSON.stringify(draft.rewardUnitClassIds) !== JSON.stringify(base.rewardUnitClassIds)) c++;
+    if ((draft.rewardPackSlug || '') !== (base.rewardPackSlug || '')) c++;
+    if ((draft.rewardPackCount ?? 0) !== (base.rewardPackCount ?? 0)) c++;
+    if (JSON.stringify(draft.rewardCraftingResources) !== JSON.stringify(base.rewardCraftingResources)) c++;
     if (JSON.stringify(draft.missionOverridesJson) !== JSON.stringify(base.missionOverridesJson)) c++;
     return c;
   }, [draft, isCreatingNew, savedMission]);
@@ -296,6 +358,9 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
         postCutsceneId: null,
         allowedUnitClassIds: deployableUnits.slice(0, 2).map((u) => u.unitClass),
         rewardUnitClassIds: [],
+        rewardPackSlug: packConfigs[0]?.packSlug || '',
+        rewardPackCount: packConfigs[0] ? 1 : 0,
+        rewardCraftingResources: { tier1: 40, tier2: 10, tier3: 0 },
         missionOverridesJson: { aiDifficulty: 'tactician' },
       });
     }
@@ -318,7 +383,7 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
   };
 
   const handleSaveMission = async (): Promise<boolean> => {
-    if (!draft || !overridesJsonValid) return false;
+    if (!draft || !overridesJsonValid || overrideBoundsError) return false;
     setBusy(true);
     setErr(null);
     setMsg(null);
@@ -384,6 +449,19 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
   };
 
   const overridesObj = (draft?.missionOverridesJson || {}) as Record<string, unknown>;
+  const effectiveStartingCapital =
+    typeof overridesObj.startingResource === 'number' && Number.isFinite(overridesObj.startingResource)
+      ? overridesObj.startingResource
+      : (effectiveRuleset?.startingResource ?? 1000);
+  const effectiveMaxCapital =
+    typeof overridesObj.maxResourceMeter === 'number' && Number.isFinite(overridesObj.maxResourceMeter)
+      ? overridesObj.maxResourceMeter
+      : (effectiveRuleset?.maxResourceMeter ?? 5000);
+  const overrideBoundsError =
+    effectiveMaxCapital < effectiveStartingCapital
+      ? `VICTORY CAPITAL ($${effectiveMaxCapital}) MUST BE >= STARTING CAPITAL ($${effectiveStartingCapital})`
+      : null;
+
   const currentBattleMusicTrack =
     typeof overridesObj.battleMusicTrack === 'string' ? overridesObj.battleMusicTrack : '';
   const currentAiDifficulty =
@@ -402,6 +480,78 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
     if (trackPath.trim()) next.battleMusicTrack = trackPath.trim();
     else delete next.battleMusicTrack;
     patchOverrides(next);
+  };
+
+  const openCampaignEditor = (mode: 'create' | 'edit') => {
+    setErr(null);
+    setMsg(null);
+    if (mode === 'edit' && selectedCampaign) {
+      setCampSlug(selectedCampaign.slug);
+      setCampTitle(selectedCampaign.title);
+      setCampDesc(selectedCampaign.description || '');
+      setCampOpenBeta(selectedCampaign.isOpenBeta);
+      setCampaignEditorMode('edit');
+    } else {
+      setCampSlug(`campaign_${Date.now().toString(36)}`);
+      setCampTitle('New Campaign');
+      setCampDesc('');
+      setCampOpenBeta(false);
+      setCampaignEditorMode('create');
+    }
+  };
+
+  const handleSaveCampaignMeta = async () => {
+    const cleanSlug = campSlug.trim().toLowerCase();
+    const cleanTitle = campTitle.trim();
+    if (!cleanSlug || !cleanTitle) return;
+    setBusy(true);
+    setErr(null);
+    setMsg(null);
+    try {
+      const res = await adminSaveCampaign({
+        id: campaignEditorMode === 'edit' && selectedCampaign ? selectedCampaign.id : undefined,
+        slug: cleanSlug,
+        title: cleanTitle,
+        description: campDesc.trim(),
+        isOpenBeta: campOpenBeta,
+      });
+      onSnapshotUpdated(res.snapshot);
+      setSelectedCampaignId(res.id);
+      const savedCamp = res.snapshot.campaigns.find((c) => c.id === res.id);
+      if (campaignEditorMode === 'create') {
+        setIsCreatingNew(false);
+        setSelectedMissionId(savedCamp?.missions[0]?.id || 0);
+        if (!savedCamp?.missions[0]) draftStack.reset(null);
+      }
+      setCampaignEditorMode(null);
+      setMsg(`Saved campaign "${cleanTitle}".`);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Failed to save campaign');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleConfirmDeleteCampaign = async () => {
+    if (!selectedCampaign) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      const res = await adminDeleteCampaign(selectedCampaign.id);
+      setDeleteCampaignOpen(false);
+      setCampaignEditorMode(null);
+      onSnapshotUpdated(res.snapshot);
+      const nextCamp = res.snapshot.campaigns[0] || null;
+      setSelectedCampaignId(nextCamp?.id || 0);
+      setIsCreatingNew(false);
+      setSelectedMissionId(nextCamp?.missions[0]?.id || 0);
+      if (!nextCamp?.missions[0]) draftStack.reset(null);
+      setMsg(`Deleted campaign "${selectedCampaign.title}".`);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Failed to delete campaign');
+    } finally {
+      setBusy(false);
+    }
   };
 
   const handleToggleBetaFlag = async (nextBeta: boolean) => {
@@ -478,6 +628,23 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
     ];
   }, [snapshot.cutscenes]);
 
+  const packOptions = useMemo(() => {
+    const opts = [
+      { value: DEFAULT_SENTINEL, label: 'None (No Pilot Pack)', colorDot: '#7b8799' },
+      ...packConfigs.map((pk) => ({
+        value: pk.packSlug,
+        label: pk.displayName || pk.packSlug,
+        badge: pk.isEnabled ? undefined : 'DISABLED',
+        colorDot: pk.isEnabled ? '#00ff88' : '#7b8799',
+      })),
+    ];
+    const curSlug = (draft?.rewardPackSlug || '').trim();
+    if (curSlug && !packConfigs.some((pk) => pk.packSlug === curSlug)) {
+      opts.push({ value: curSlug, label: curSlug, badge: 'UNKNOWN', colorDot: '#ffaa00' });
+    }
+    return opts;
+  }, [packConfigs, draft?.rewardPackSlug]);
+
   const playableBattleMusic =
     currentBattleMusicTrack &&
     (currentBattleMusicTrack.startsWith('/') || currentBattleMusicTrack.startsWith('http'))
@@ -488,7 +655,7 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
     <div className="flex-1 min-h-0 overflow-hidden grid grid-cols-1 lg:grid-cols-12 gap-4">
       {/* Left: Campaign & Mission List */}
       <div className="lg:col-span-4 min-h-0 bg-[var(--spa-surface-bulkhead)] border-2 border-[var(--spa-border-dim)] p-4 flex flex-col gap-3 overflow-hidden">
-        <div className="shrink-0 flex items-center justify-between gap-2 border-b-2 border-[var(--spa-border-dim)] pb-2.5">
+        <div className="shrink-0 flex items-center justify-between gap-1.5 border-b-2 border-[var(--spa-border-dim)] pb-2.5">
           <div className="flex-1 min-w-0">
             <TacticalSelect
               size="md"
@@ -499,6 +666,30 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
               ariaLabel="Select Campaign"
             />
           </div>
+          <DeckIconButton
+            type="button"
+            size="md"
+            variant="secondary"
+            disabled={busy}
+            ariaLabel="Create new campaign"
+            title="New Campaign"
+            onClick={() => openCampaignEditor('create')}
+          >
+            <Plus className="size-3.5" />
+          </DeckIconButton>
+          {selectedCampaign && (
+            <DeckIconButton
+              type="button"
+              size="md"
+              variant="secondary"
+              disabled={busy}
+              ariaLabel="Edit selected campaign"
+              title="Edit Campaign Metadata"
+              onClick={() => openCampaignEditor('edit')}
+            >
+              <Pencil className="size-3" />
+            </DeckIconButton>
+          )}
           <DeckButton
             type="button"
             size="md"
@@ -510,6 +701,82 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
             <span>Mission</span>
           </DeckButton>
         </div>
+
+        {campaignEditorMode && (
+          <div className="shrink-0 p-3 rounded-none bg-[var(--spa-surface-well)] border-2 border-[var(--spa-amber)] flex flex-col gap-2">
+            <div className="flex items-center justify-between">
+              <span className="font-display text-[11px] font-bold uppercase tracking-[0.1em] text-[var(--spa-amber-hot)]">
+                {campaignEditorMode === 'create' ? 'New Campaign' : `Edit Campaign #${selectedCampaign?.id}`}
+              </span>
+              <DeckIconButton
+                type="button"
+                size="sm"
+                variant="ghost"
+                ariaLabel="Close campaign editor"
+                onClick={() => setCampaignEditorMode(null)}
+              >
+                <X className="size-3" />
+              </DeckIconButton>
+            </div>
+            <input
+              type="text"
+              value={campSlug}
+              onChange={(e) => setCampSlug(e.target.value)}
+              placeholder="campaign_slug"
+              aria-label="Campaign Slug"
+              className="spa-input-deck h-7 w-full px-2 font-mono text-[11px]"
+            />
+            <input
+              type="text"
+              value={campTitle}
+              onChange={(e) => setCampTitle(e.target.value)}
+              placeholder="Campaign Title"
+              aria-label="Campaign Title"
+              className="spa-input-deck h-7 w-full px-2 text-xs font-semibold"
+            />
+            <Textarea
+              rows={2}
+              value={campDesc}
+              onChange={(e) => setCampDesc(e.target.value)}
+              placeholder="Campaign description..."
+              aria-label="Campaign Description"
+              className="spa-input-deck min-h-[44px] p-2 text-[11px] resize-y"
+            />
+            <TacticalSwitchRow
+              label="Open Beta Active"
+              size="sm"
+              accent="emerald"
+              checked={campOpenBeta}
+              onCheckedChange={setCampOpenBeta}
+            />
+            <div className="flex items-center justify-between gap-2 pt-1">
+              {campaignEditorMode === 'edit' && selectedCampaign ? (
+                <DeckButton
+                  type="button"
+                  size="sm"
+                  variant="danger"
+                  disabled={busy}
+                  onClick={() => setDeleteCampaignOpen(true)}
+                >
+                  <Trash2 className="size-3" />
+                  <span>Delete</span>
+                </DeckButton>
+              ) : (
+                <span />
+              )}
+              <DeckButton
+                type="button"
+                size="sm"
+                variant="primary"
+                disabled={busy || !campSlug.trim() || !campTitle.trim()}
+                onClick={() => void handleSaveCampaignMeta()}
+              >
+                <Save className="size-3" />
+                <span>{campaignEditorMode === 'create' ? 'Create' : 'Save'}</span>
+              </DeckButton>
+            </div>
+          </div>
+        )}
 
         {selectedCampaign && (
           <TacticalSwitchRow
@@ -775,6 +1042,112 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
                 />
               </section>
 
+              {/* Victory Pilot Pack & Tier 1-3 Crafting Rewards */}
+              <section className="bg-[var(--spa-surface-bulkhead)] border-2 border-[var(--spa-border-dim)] p-4 flex flex-col gap-3">
+                <div className="flex items-center justify-between border-b-2 border-[var(--spa-border-dim)] pb-2">
+                  <span className="font-display text-xs font-bold uppercase tracking-[0.12em] text-[var(--spa-amber-hot)]">
+                    Victory Pilot Pack &amp; Crafting Rewards
+                  </span>
+                  <span className="font-mono text-[10px] text-[var(--spa-text-secondary)]">
+                    Granted on mission clear
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+                  <TacticalField label="Reward Pilot Pack" className="sm:col-span-4">
+                    <TacticalSelect
+                      size="sm"
+                      searchable
+                      accent="amber"
+                      value={draft.rewardPackSlug ? draft.rewardPackSlug : DEFAULT_SENTINEL}
+                      options={packOptions}
+                      onValueChange={(val) =>
+                        updateDraft((p) => ({
+                          ...p,
+                          rewardPackSlug: val === DEFAULT_SENTINEL ? '' : val,
+                          rewardPackCount:
+                            val === DEFAULT_SENTINEL
+                              ? 0
+                              : p.rewardPackCount > 0
+                              ? p.rewardPackCount
+                              : 1,
+                        }))
+                      }
+                      ariaLabel="Reward Pilot Pack"
+                    />
+                  </TacticalField>
+
+                  <TacticalField label="Pack Qty" className="sm:col-span-2">
+                    <TacticalNumberInput
+                      min={0}
+                      max={20}
+                      step={1}
+                      integer
+                      unit="x"
+                      size="sm"
+                      disabled={!draft.rewardPackSlug}
+                      value={draft.rewardPackCount}
+                      onCommit={(v) => updateDraft((p) => ({ ...p, rewardPackCount: v }))}
+                      ariaLabel="Reward Pack Quantity"
+                    />
+                  </TacticalField>
+
+                  <TacticalField label="Tier 1 Alloys" className="sm:col-span-2">
+                    <TacticalNumberInput
+                      min={0}
+                      max={10000}
+                      step={5}
+                      integer
+                      size="sm"
+                      value={draft.rewardCraftingResources.tier1}
+                      onCommit={(v) =>
+                        updateDraft((p) => ({
+                          ...p,
+                          rewardCraftingResources: { ...p.rewardCraftingResources, tier1: v },
+                        }))
+                      }
+                      ariaLabel="Tier 1 Crafting Reward"
+                    />
+                  </TacticalField>
+
+                  <TacticalField label="Tier 2 Cores" className="sm:col-span-2">
+                    <TacticalNumberInput
+                      min={0}
+                      max={10000}
+                      step={5}
+                      integer
+                      size="sm"
+                      value={draft.rewardCraftingResources.tier2}
+                      onCommit={(v) =>
+                        updateDraft((p) => ({
+                          ...p,
+                          rewardCraftingResources: { ...p.rewardCraftingResources, tier2: v },
+                        }))
+                      }
+                      ariaLabel="Tier 2 Crafting Reward"
+                    />
+                  </TacticalField>
+
+                  <TacticalField label="Tier 3 Relics" className="sm:col-span-2">
+                    <TacticalNumberInput
+                      min={0}
+                      max={10000}
+                      step={1}
+                      integer
+                      size="sm"
+                      value={draft.rewardCraftingResources.tier3}
+                      onCommit={(v) =>
+                        updateDraft((p) => ({
+                          ...p,
+                          rewardCraftingResources: { ...p.rewardCraftingResources, tier3: v },
+                        }))
+                      }
+                      ariaLabel="Tier 3 Crafting Reward"
+                    />
+                  </TacticalField>
+                </div>
+              </section>
+
               {/* Structured Mission Overrides + Collapsible Raw JSON Drawer */}
               <section className="bg-[var(--spa-surface-bulkhead)] border-2 border-[var(--spa-border-dim)] p-4 flex flex-col gap-3">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-[var(--spa-border-dim)] pb-2">
@@ -801,7 +1174,7 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
                 <MissionOverridesBuilder
                   overrides={overridesObj}
                   onChange={patchOverrides}
-                  fields={MISSION_OVERRIDE_FIELDS}
+                  fields={missionOverrideFields}
                   onJsonValidityChange={setOverridesJsonValid}
                 />
               </section>
@@ -812,6 +1185,7 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
               dirtyCount={dirtyCount}
               saving={busy}
               hasInvalidJson={!overridesJsonValid}
+              invalidReason={overrideBoundsError}
               statusMessage={msg}
               errorMessage={err}
               onDismissToast={() => {
@@ -824,7 +1198,7 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
               onCommit={() => void handleSaveMission()}
               commitLabel={draft.id > 0 ? 'COMMIT MISSION' : 'CREATE MISSION'}
               hotkeysDisabled={
-                musicPickerOpen || deleteDialogOpen || pendingAction !== null
+                musicPickerOpen || deleteDialogOpen || deleteCampaignOpen || pendingAction !== null
               }
             />
           </>
@@ -871,12 +1245,32 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
         onConfirm={() => void handleConfirmDeleteMission()}
       />
 
+      <AdminConfirmDialog
+        open={deleteCampaignOpen && Boolean(selectedCampaign)}
+        accent="danger"
+        title="Delete Campaign"
+        description="Permanently delete this campaign and all of its missions from PostgreSQL."
+        impactItems={
+          selectedCampaign
+            ? [
+                { label: 'Campaign', value: selectedCampaign.title, tone: 'danger' },
+                { label: 'Slug', value: selectedCampaign.slug },
+                { label: 'Missions', value: String(selectedCampaign.missions.length), tone: 'amber' },
+              ]
+            : undefined
+        }
+        confirmLabel="Delete Campaign"
+        busy={busy}
+        onCancel={() => setDeleteCampaignOpen(false)}
+        onConfirm={() => void handleConfirmDeleteCampaign()}
+      />
+
       <UnsavedChangesGuardDialog
         open={pendingAction !== null}
         title="Unsaved Mission Changes"
         description={`Mission "${draft?.title || 'Draft'}" has ${dirtyCount} uncommitted ${dirtyCount === 1 ? 'change' : 'changes'}. Save or discard before switching?`}
         saving={busy}
-        canSave={overridesJsonValid}
+        canSave={overridesJsonValid && !overrideBoundsError}
         onCancel={() => setPendingAction(null)}
         onDiscardAndContinue={() => {
           const act = pendingAction;

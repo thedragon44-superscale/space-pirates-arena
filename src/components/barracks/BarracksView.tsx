@@ -885,61 +885,17 @@ export const BarracksView: React.FC<BarracksViewProps> = ({
                 </div>
               )}
 
-              {/* Locked Master-Detail Split: Left 615px FleetDockCard | Right Independent-Scroll Pilot Quick-Assign Rail */}
-              <div className="flex-1 min-h-0 grid grid-cols-1 xl:grid-cols-[615px_minmax(0,1fr)] gap-3.5 overflow-hidden">
-                <ScrollArea className="h-full min-h-0 pr-1">
-                  <FleetDockCard
-                    units={config.units}
-                    resources={config.resources}
-                    squadCostMultiplier={config.ruleset.squadCostMultiplier}
-                    squadsById={currentDraft.squadsById}
-                    onUpdateSquad={handleUpdateSquad}
-                    pilotDock={pilotDockContext}
-                    resetKey={editSlot}
-                  />
-                </ScrollArea>
-
-                <TacticalFrame
-                  variant="telemetry"
-                  chamfer="md"
-                  accent="cyan"
-                  className="h-full min-h-0 font-sans select-none"
-                  headerLeft={<span>Pilot Quick-Assign &amp; Inspection Rail</span>}
-                  headerRight={
-                    <span className="spa-tabular">{libraryPilots.length} Matching</span>
-                  }
-                  contentClassName="p-3 gap-2.5 flex flex-col min-h-0 overflow-hidden"
-                >
-                  {renderVisualPilotFilters(true)}
-
-                  <ScrollArea className="flex-1 min-h-0 pr-1.5">
-                    <div className="grid grid-cols-2 sm:grid-cols-3 2xl:grid-cols-4 gap-2.5 pb-2">
-                      {libraryPilots.map((pilot) => (
-                        <PilotCcgCard
-                          key={pilot.pilotId}
-                          pilot={pilot}
-                          rank={ranksBySlug.get(pilot.rankSlug)}
-                          faction={factionsByKey.get(pilot.factionSlug)}
-                          doctrinesById={doctrinesById}
-                          skillsById={skillsById}
-                          perksById={perksById}
-                          ownedCount={getOwnedCount(pilot.pilotId)}
-                          slottedLabel={slotLabelByPilotId.get(pilot.pilotId) ?? null}
-                          compact
-                          onClick={() => {
-                            setInspectPilotId(pilot.pilotId);
-                            setInspectOpen(true);
-                          }}
-                        />
-                      ))}
-                      {libraryPilots.length === 0 && (
-                        <div className="col-span-full py-12 text-center text-xs font-mono text-[var(--spa-text-muted)]">
-                          No pilots match this filter.
-                        </div>
-                      )}
-                    </div>
-                  </ScrollArea>
-                </TacticalFrame>
+              {/* Centered Canonical Fleet Docking Workspace (Dedicated Pilot Library lives in Pilots Sub-Tab) */}
+              <div className="flex-1 min-h-0 overflow-y-auto flex items-start justify-center py-1 sm:py-2">
+                <FleetDockCard
+                  units={config.units}
+                  resources={config.resources}
+                  squadCostMultiplier={config.ruleset.squadCostMultiplier}
+                  squadsById={currentDraft.squadsById}
+                  onUpdateSquad={handleUpdateSquad}
+                  pilotDock={pilotDockContext}
+                  resetKey={editSlot}
+                />
               </div>
             </div>
           ) : fleetTab === 'pilots' ? (

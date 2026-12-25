@@ -932,48 +932,162 @@ func UpsertCampaignMission(m *models.CampaignMission) (int, error) {
 	if m.RewardUnitClassIDs == nil {
 		m.RewardUnitClassIDs = make([]string, 0)
 	}
+	m.RewardPackSlug = strings.TrimSpace(m.RewardPackSlug)
+	var packSlugParam sql.NullString
+	if m.RewardPackSlug != "" {
+		packSlugParam = sql.NullString{String: m.RewardPackSlug, Valid: true}
+	}
+	if m.RewardPackCount < 0 {
+		m.RewardPackCount = 0
+	}
+	if m.RewardCraftingResources.Tier1 < 0 {
+		m.RewardCraftingResources.Tier1 = 0
+	}
+	if m.RewardCraftingResources.Tier2 < 0 {
+		m.RewardCraftingResources.Tier2 = 0
+	}
+	if m.RewardCraftingResources.Tier3 < 0 {
+		m.RewardCraftingResources.Tier3 = 0
+	}
 	allowedJSON, _ := json.Marshal(m.AllowedUnitClassIDs)
 	rewardJSON, _ := json.Marshal(m.RewardUnitClassIDs)
+	craftJSON, _ := json.Marshal(m.RewardCraftingResources)
 	overridesStr := string(m.MissionOverridesJSON)
 	if strings.TrimSpace(overridesStr) == "" || !json.Valid([]byte(overridesStr)) {
 		overridesStr = "{}"
 	}
 
+	tx, err := Conn.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
 	var id int
 	if m.ID > 0 {
-		err := Conn.QueryRow(`
-			UPDATE campaign_missions
-			SET campaign_id = $1, mission_order = $2, title = $3, briefing_text = $4,
-			    map_id = $5, ruleset_id = $6, enemy_commander_id = $7,
-			    pre_cutscene_id = $8, post_cutscene_id = $9,
-			    allowed_unit_class_ids_json = $10::jsonb,
-			    reward_unit_class_ids_json = $11::jsonb,
-			    mission_overrides_json = $12::jsonb,
-			    updated_at = NOW()
-			WHERE id = $13
-			RETURNING id
-		`, m.CampaignID, m.MissionOrder, m.Title, m.BriefingText,
-			m.MapID, m.RulesetID, m.EnemyCommanderID,
-			m.PreCutsceneID, m.PostCutsceneID,
-			string(allowedJSON), string(rewardJSON), overridesStr, m.ID).Scan(&id)
-		if err != nil {
+		// Fetch current campaign_id and mission_order to handle order swaps safely under UNIQUE(campaign_id, mission_order)
+		var prevCampID, prevOrder int
+		if err := tx.QueryRow(
+			`SELECT campaign_id, mission_order FROM campaign_missions WHERE id = $1`,
+			m.ID,
+		).Scan(&prevCampID, &prevOrder); err != nil {
 			return 0, err
 		}
+
+		// Check if another mission in the target campaign already occupies m.MissionOrder
+		var conflictingID int
+		conflictErr := tx.QueryRow(
+			`SELECT id FROM campaign_missions WHERE campaign_id = $1 AND mission_order = $2 AND id <> $3`,
+			m.CampaignID, m.MissionOrder, m.ID,
+		).Scan(&conflictingID)
+		if conflictErr == nil && conflictingID > 0 {
+			// Move conflicting row to temporary negative order first
+			if _, err := tx.Exec(`UPDATE campaign_missions SET mission_order = $1 WHERE id = $2`, -conflictingID, conflictingID); err != nil {
+				return 0, err
+			}
+			// Update target mission into m.MissionOrder
+			if err := tx.QueryRow(`
+				UPDATE campaign_missions
+				SET campaign_id = $1, mission_order = $2, title = $3, briefing_text = $4,
+				    map_id = $5, ruleset_id = $6, enemy_commander_id = $7,
+				    pre_cutscene_id = $8, post_cutscene_id = $9,
+				    allowed_unit_class_ids_json = $10::jsonb,
+				    reward_unit_class_ids_json = $11::jsonb,
+				    reward_pack_slug = $12,
+				    reward_pack_count = $13,
+				    reward_crafting_resources = $14::jsonb,
+				    mission_overrides_json = $15::jsonb,
+				    updated_at = NOW()
+				WHERE id = $16
+				RETURNING id
+			`, m.CampaignID, m.MissionOrder, m.Title, m.BriefingText,
+				m.MapID, m.RulesetID, m.EnemyCommanderID,
+				m.PreCutsceneID, m.PostCutsceneID,
+				string(allowedJSON), string(rewardJSON),
+				packSlugParam, m.RewardPackCount, string(craftJSON),
+				overridesStr, m.ID).Scan(&id); err != nil {
+				return 0, err
+			}
+			// Place displaced mission into previous order if same campaign, else append at end of target campaign
+			swapOrder := prevOrder
+			if prevCampID != m.CampaignID {
+				_ = tx.QueryRow(
+					`SELECT COALESCE(MAX(mission_order), 0) + 1 FROM campaign_missions WHERE campaign_id = $1 AND mission_order > 0`,
+					m.CampaignID,
+				).Scan(&swapOrder)
+			}
+			if _, err := tx.Exec(`UPDATE campaign_missions SET mission_order = $1, updated_at = NOW() WHERE id = $2`, swapOrder, conflictingID); err != nil {
+				return 0, err
+			}
+		} else if conflictErr != nil && !errors.Is(conflictErr, sql.ErrNoRows) {
+			return 0, conflictErr
+		} else {
+			if err := tx.QueryRow(`
+				UPDATE campaign_missions
+				SET campaign_id = $1, mission_order = $2, title = $3, briefing_text = $4,
+				    map_id = $5, ruleset_id = $6, enemy_commander_id = $7,
+				    pre_cutscene_id = $8, post_cutscene_id = $9,
+				    allowed_unit_class_ids_json = $10::jsonb,
+				    reward_unit_class_ids_json = $11::jsonb,
+				    reward_pack_slug = $12,
+				    reward_pack_count = $13,
+				    reward_crafting_resources = $14::jsonb,
+				    mission_overrides_json = $15::jsonb,
+				    updated_at = NOW()
+				WHERE id = $16
+				RETURNING id
+			`, m.CampaignID, m.MissionOrder, m.Title, m.BriefingText,
+				m.MapID, m.RulesetID, m.EnemyCommanderID,
+				m.PreCutsceneID, m.PostCutsceneID,
+				string(allowedJSON), string(rewardJSON),
+				packSlugParam, m.RewardPackCount, string(craftJSON),
+				overridesStr, m.ID).Scan(&id); err != nil {
+				return 0, err
+			}
+		}
 	} else {
-		err := Conn.QueryRow(`
+		// If inserting at an existing mission_order, shift rows >= m.MissionOrder up by +1 safely
+		var exists int
+		if err := tx.QueryRow(
+			`SELECT COUNT(1) FROM campaign_missions WHERE campaign_id = $1 AND mission_order = $2`,
+			m.CampaignID, m.MissionOrder,
+		).Scan(&exists); err != nil {
+			return 0, err
+		}
+		if exists > 0 {
+			if _, err := tx.Exec(
+				`UPDATE campaign_missions SET mission_order = -(mission_order + 1) WHERE campaign_id = $1 AND mission_order >= $2`,
+				m.CampaignID, m.MissionOrder,
+			); err != nil {
+				return 0, err
+			}
+			if _, err := tx.Exec(
+				`UPDATE campaign_missions SET mission_order = -mission_order, updated_at = NOW() WHERE campaign_id = $1 AND mission_order < 0`,
+				m.CampaignID,
+			); err != nil {
+				return 0, err
+			}
+		}
+		if err := tx.QueryRow(`
 			INSERT INTO campaign_missions (
 				campaign_id, mission_order, title, briefing_text, map_id, ruleset_id,
 				enemy_commander_id, pre_cutscene_id, post_cutscene_id,
-				allowed_unit_class_ids_json, reward_unit_class_ids_json, mission_overrides_json
-			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11::jsonb, $12::jsonb)
+				allowed_unit_class_ids_json, reward_unit_class_ids_json,
+				reward_pack_slug, reward_pack_count, reward_crafting_resources,
+				mission_overrides_json
+			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11::jsonb, $12, $13, $14::jsonb, $15::jsonb)
 			RETURNING id
 		`, m.CampaignID, m.MissionOrder, m.Title, m.BriefingText,
 			m.MapID, m.RulesetID, m.EnemyCommanderID,
 			m.PreCutsceneID, m.PostCutsceneID,
-			string(allowedJSON), string(rewardJSON), overridesStr).Scan(&id)
-		if err != nil {
+			string(allowedJSON), string(rewardJSON),
+			packSlugParam, m.RewardPackCount, string(craftJSON),
+			overridesStr).Scan(&id); err != nil {
 			return 0, err
 		}
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
 	}
 	m.ID = id
 	_ = LoadCampaignCache()

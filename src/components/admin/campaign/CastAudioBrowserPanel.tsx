@@ -53,6 +53,7 @@ import {
   TacticalSegmentedControl,
   TacticalSelect,
   TacticalSliderField,
+  UnsavedChangesGuardDialog,
 } from '../ui';
 import { AssetDropzone } from './AssetDropzone';
 import { MediaPickerModal } from './MediaPickerModal';
@@ -61,6 +62,7 @@ export interface CastAudioBrowserPanelProps {
   snapshot: CampaignAdminSnapshot;
   media: StudioMediaListing;
   nations: LoreNation[];
+  refreshNonce?: number;
   onSnapshotUpdated: (next: CampaignAdminSnapshot) => void;
   onMediaRefresh: () => void;
   onDirtyChange?: (dirty: boolean) => void;
@@ -78,6 +80,7 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
   snapshot,
   media,
   nations,
+  refreshNonce = 0,
   onSnapshotUpdated,
   onMediaRefresh,
   onDirtyChange,
@@ -87,6 +90,9 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [deleteCharOpen, setDeleteCharOpen] = useState<boolean>(false);
+  const [pendingSelectChar, setPendingSelectChar] = useState<
+    null | { kind: 'char'; char: NarrativeCharacter | null }
+  >(null);
 
   const selectedChar = useMemo<NarrativeCharacter | null>(
     () => snapshot.characters.find((c) => c.id === selectedCharId) || null,
@@ -145,7 +151,7 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
     setBrokenImgByKey({});
   }, [snapshot.characters]);
 
-  const isDirty = useMemo(() => {
+  const isCharDirty = useMemo(() => {
     if (!selectedChar) {
       return Boolean(slug.trim() || name.trim() || portraitBasePath.trim());
     }
@@ -159,6 +165,30 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
     );
   }, [selectedChar, slug, name, factionId, frameStyle, voiceProfile, portraitBasePath]);
 
+  const isExprDirty = useMemo(() => {
+    if (!selectedChar) return false;
+    const cleanTag = exprTag.trim().toLowerCase();
+    const exprs = Array.isArray(selectedChar.expressions) ? selectedChar.expressions : [];
+    const savedExpr = exprs.find((e) => e.expressionTag.toLowerCase().trim() === cleanTag) || null;
+    if (!savedExpr) {
+      return Boolean(exprPath.trim());
+    }
+    const baseStage = mergeSpriteFraming(defaultSpriteFraming(false), savedExpr.framingJson?.stage);
+    const baseComms = mergeSpriteFraming(defaultSpriteFraming(false), savedExpr.framingJson?.comms);
+    const sameFraming = (a: SpriteFraming, b: SpriteFraming) =>
+      Math.abs(a.scale - b.scale) < 0.005 &&
+      Math.round(a.offsetX) === Math.round(b.offsetX) &&
+      Math.round(a.offsetY) === Math.round(b.offsetY) &&
+      Boolean(a.flipX) === Boolean(b.flipX);
+    return (
+      exprPath.trim() !== (savedExpr.spritePath || '').trim() ||
+      !sameFraming(stageFraming, baseStage) ||
+      !sameFraming(commsFraming, baseComms)
+    );
+  }, [selectedChar, exprTag, exprPath, stageFraming, commsFraming]);
+
+  const isDirty = isCharDirty || isExprDirty;
+
   useEffect(() => {
     onDirtyChange?.(isDirty);
   }, [isDirty, onDirtyChange]);
@@ -170,6 +200,11 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
   }, [onDirtyChange]);
 
   useEffect(() => {
+    if (selectedCharId > 0 && !selectedChar) {
+      const fallback = snapshot.characters[0] || null;
+      selectCharacter(fallback);
+      return;
+    }
     if (!selectedChar) return;
     setSlug(selectedChar.slug);
     setName(selectedChar.name);
@@ -177,7 +212,17 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
     setFrameStyle(selectedChar.frameStyle || 'corsair');
     setVoiceProfile(selectedChar.voiceProfile || 'standard_radio');
     setPortraitBasePath(selectedChar.portraitBasePath || '');
-  }, [selectedChar]);
+    // Re-sync currently selected expression on explicit DB refresh
+    if (refreshNonce > 0) {
+      const exprs = Array.isArray(selectedChar.expressions) ? selectedChar.expressions : [];
+      const cur =
+        exprs.find((e) => e.expressionTag.toLowerCase().trim() === exprTag.toLowerCase().trim()) ||
+        exprs[0] ||
+        null;
+      loadExpressionIntoEditor(cur);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedChar, refreshNonce]);
 
   const loadRegistryAssets = useCallback(async () => {
     try {
@@ -234,6 +279,15 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
     loadExpressionIntoEditor(exprs[0] || null);
     setMsg(null);
     setErr(null);
+  };
+
+  const requestSelectCharacter = (c: NarrativeCharacter | null) => {
+    if ((c?.id || 0) === selectedCharId) return;
+    if (isDirty) {
+      setPendingSelectChar({ kind: 'char', char: c });
+      return;
+    }
+    selectCharacter(c);
   };
 
   const handleSaveCharacter = async () => {
@@ -413,7 +467,7 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
       label: p.label || p.filePath.split('/').pop() || p.filePath,
       group: 'PORTRAITS',
       meta: p.filePath,
-      thumbnailPath: p.filePath,
+      thumbnailPath: p.thumbnailPath || p.filePath,
     }));
   }, [portraitAssets]);
 
@@ -434,7 +488,7 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
             type="button"
             size="sm"
             variant="emerald"
-            onClick={() => selectCharacter(null)}
+            onClick={() => requestSelectCharacter(null)}
           >
             <Plus className="size-3" />
             <span>New</span>
@@ -452,7 +506,7 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
               <button
                 key={c.id}
                 type="button"
-                onClick={() => selectCharacter(c)}
+                onClick={() => requestSelectCharacter(c)}
                 className={cn(
                   'p-2.5 rounded-none border-2 text-left flex items-center gap-3 spa-snap cursor-pointer',
                   active
@@ -1170,6 +1224,21 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
         onClose={() => {
           setSwapTargetExpr(null);
           setPickerOpen(null);
+          void loadRegistryAssets();
+          onMediaRefresh();
+        }}
+      />
+
+      <UnsavedChangesGuardDialog
+        open={pendingSelectChar !== null}
+        title="Unsaved Character Changes"
+        description="You have uncommitted edits to the active character or expression framing. Discard changes and switch?"
+        saving={busy}
+        onCancel={() => setPendingSelectChar(null)}
+        onDiscardAndContinue={() => {
+          const next = pendingSelectChar;
+          setPendingSelectChar(null);
+          if (next) selectCharacter(next.char);
         }}
       />
 

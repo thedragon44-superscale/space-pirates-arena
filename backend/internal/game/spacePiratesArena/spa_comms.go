@@ -408,6 +408,15 @@ func resolveCharacterPortraitAndFraming(ch models.NarrativeCharacter, exprTag st
 	if len(ch.Expressions) > 0 && ch.Expressions[0].SpritePath != "" {
 		return ch.Expressions[0].SpritePath, string(ch.Expressions[0].FramingJSON)
 	}
+	basePath := strings.TrimSpace(ch.PortraitBasePath)
+	if basePath != "" {
+		lower := strings.ToLower(basePath)
+		if strings.HasSuffix(lower, ".png") || strings.HasSuffix(lower, ".webp") ||
+			strings.HasSuffix(lower, ".jpg") || strings.HasSuffix(lower, ".jpeg") ||
+			strings.HasSuffix(lower, ".svg") {
+			return basePath, ""
+		}
+	}
 	return "", ""
 }
 
@@ -534,7 +543,9 @@ func CreateCampaignRoom(
 	if mission.EnemyCommanderID != nil {
 		enemyCmdID = *mission.EnemyCommanderID
 	}
-	room.configureAISeatLocked(1, SpacePiratesArena.AIDifficultyTactician, "", enemyCmdID)
+	aiDiff := parseAIDifficultyString(ov.AIDifficulty)
+	room.configureAISeatLocked(1, aiDiff, "", enemyCmdID)
+	room.seats[1].AIDifficulty = aiDiff
 	room.mu.Unlock()
 
 	roomsMu.Lock()

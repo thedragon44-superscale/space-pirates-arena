@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 
+	"space-pirates-arena-server/internal/db"
 	SpacePiratesArena "space-pirates-arena-server/internal/generated/SpacePiratesArena"
 	"space-pirates-arena-server/internal/models"
 
@@ -243,5 +244,63 @@ func TestHumanSeatCharacterIdentityCommsAttribution(t *testing.T) {
 	st.Seats(&fbSeat, 0)
 	if fbSeat.CharacterId() != 2 {
 		t.Fatalf("expected FlatBuffers SPASeatState.CharacterId()=2, got %d", fbSeat.CharacterId())
+	}
+}
+
+func TestCreateCampaignRoomAppliesAIDifficultyOverride(t *testing.T) {
+	origLoaded := db.SPACache.Loaded
+	origUnits := db.SPACache.Units
+	origRuleset := db.SPACache.Ruleset
+	origPresets := db.SPACache.AIPresets
+	cfg := testConfig()
+	db.SPACache.Mu.Lock()
+	db.SPACache.Loaded = true
+	db.SPACache.Units = cfg.Units
+	db.SPACache.Ruleset = cfg.Ruleset
+	db.SPACache.AIPresets = cfg.AIPresets
+	db.SPACache.Mu.Unlock()
+	t.Cleanup(func() {
+		db.SPACache.Mu.Lock()
+		db.SPACache.Loaded = origLoaded
+		db.SPACache.Units = origUnits
+		db.SPACache.Ruleset = origRuleset
+		db.SPACache.AIPresets = origPresets
+		db.SPACache.Mu.Unlock()
+	})
+
+	cases := []struct {
+		name string
+		raw  string
+		want SpacePiratesArena.AIDifficulty
+	}{
+		{name: "recruit", raw: `{"aiDifficulty":"recruit"}`, want: SpacePiratesArena.AIDifficultyRecruit},
+		{name: "corsair", raw: `{"aiDifficulty":"corsair"}`, want: SpacePiratesArena.AIDifficultyCorsair},
+		{name: "default_tactician", raw: `{}`, want: SpacePiratesArena.AIDifficultyTactician},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			roomID := "cmp-diff-" + tc.name
+			mission := models.CampaignMission{
+				ID:                   10,
+				CampaignID:           1,
+				MissionOrder:         1,
+				Title:                "Difficulty Test",
+				MissionOverridesJSON: json.RawMessage(tc.raw),
+			}
+			room := CreateCampaignRoom(roomID, 701, mission, nil)
+			t.Cleanup(func() {
+				if r := GetRoom(roomID); r != nil {
+					r.closeRoom("test_cleanup", WSCloseCodeRoomClosed)
+				}
+			})
+
+			room.mu.Lock()
+			got := room.seats[1].AIDifficulty
+			room.mu.Unlock()
+			if got != tc.want {
+				t.Fatalf("expected Seat 1 AIDifficulty=%v, got %v", tc.want, got)
+			}
+		})
 	}
 }

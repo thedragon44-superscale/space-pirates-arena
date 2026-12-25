@@ -20,6 +20,7 @@ import {
   adminListNarrativeAssets,
 } from '../../../services/campaignAdminService';
 import { useAdminAudioStore } from '../../../stores/useAdminAudioStore';
+import { loadRemoteBgmTracks } from '../../../audio/bgmCatalog';
 import { resolveNarrativeMediaUrl, withMediaRetryParam } from '../../../utils/mediaUrl';
 import { cn } from '@/lib/utils';
 import {
@@ -163,6 +164,9 @@ export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
       }
       if (useAdminAudioStore.getState().activeSrc === asset.filePath) {
         stopAudio();
+      }
+      if (asset.category === 'music') {
+        void loadRemoteBgmTracks(true);
       }
       setDeleteConflict(null);
       await loadAssets();

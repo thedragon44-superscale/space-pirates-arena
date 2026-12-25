@@ -33,6 +33,7 @@ import {
   TacticalNumberInput,
   TacticalSelect,
   TacticalSwitchRow,
+  UnsavedChangesGuardDialog,
 } from '../ui';
 import { MediaPickerModal } from './MediaPickerModal';
 
@@ -61,6 +62,7 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
   const [selectedTrigger, setSelectedTrigger] = useState<string>(SEMANTIC_TRIGGER_META[0].key);
   const [filterCommander, setFilterCommander] = useState<string>('all');
   const [editingBark, setEditingBark] = useState<TelemetryBark | null>(null);
+  const [pendingTrigger, setPendingTrigger] = useState<string | null>(null);
   const [barkAudioPickerOpen, setBarkAudioPickerOpen] = useState<boolean>(false);
   const [testEvent, setTestEvent] = useState<SPACommsEventSnapshot | null>(null);
   const [testSeq, setTestSeq] = useState<number>(1);
@@ -82,9 +84,27 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
     void loadVoiceAssets();
   }, [loadVoiceAssets]);
 
+  const isEditingDirty = useMemo(() => {
+    if (!editingBark) return false;
+    if (editingBark.id <= 0) return true;
+    const orig = snapshot.barks.find((b) => b.id === editingBark.id);
+    if (!orig) return true;
+    return (
+      orig.commanderId !== editingBark.commanderId ||
+      orig.factionId !== editingBark.factionId ||
+      orig.triggerKey !== editingBark.triggerKey ||
+      orig.expressionTag !== editingBark.expressionTag ||
+      orig.lineText !== editingBark.lineText ||
+      orig.audioPath !== editingBark.audioPath ||
+      orig.priority !== editingBark.priority ||
+      orig.cooldownSec !== editingBark.cooldownSec ||
+      orig.oncePerMatch !== editingBark.oncePerMatch
+    );
+  }, [editingBark, snapshot.barks]);
+
   useEffect(() => {
-    onDirtyChange?.(editingBark !== null);
-  }, [editingBark, onDirtyChange]);
+    onDirtyChange?.(isEditingDirty);
+  }, [isEditingDirty, onDirtyChange]);
 
   useEffect(() => {
     return () => {
@@ -116,11 +136,14 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
     if (bk.commanderId) {
       const cmd = commanders.find((c) => c.commanderId === bk.commanderId);
       if (cmd) {
-        const lower = cmd.name.toLowerCase();
+        const lower = cmd.name.toLowerCase().trim();
+        const slug = lower.replace(/\s+/g, '_');
         const exact = snapshot.characters.find(
-          (ch) => ch.name.toLowerCase().includes(lower) || ch.slug === lower.replace(/\s+/g, '_')
+          (ch) => ch.slug.toLowerCase() === slug || ch.name.toLowerCase().includes(lower)
         );
         if (exact) return exact;
+        // Mirror BarkArbiter: prefer decoupled Lore commander portrait over generic ally fallback
+        if (cmd.portraitPath) return null;
       }
     }
     if (bk.factionId) {
@@ -151,6 +174,9 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
   };
 
   const triggerLiveHudTest = (bk: TelemetryBark) => {
+    const matchedCmd = bk.commanderId
+      ? commanders.find((c) => c.commanderId === bk.commanderId) || null
+      : null;
     const ch = resolveCharacterForBark(bk);
     const wantTag = (bk.expressionTag || 'neutral').toLowerCase().trim();
     const exprs = Array.isArray(ch?.expressions) ? ch.expressions : [];
@@ -158,10 +184,20 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
       exprs.find((e) => e.expressionTag.toLowerCase().trim() === wantTag) ||
       exprs.find((e) => e.expressionTag.toLowerCase().trim() === 'neutral') ||
       exprs[0];
-    const framingJson =
+    let framingJson =
       matchedExpr?.framingJson && Object.keys(matchedExpr.framingJson).length > 0
         ? JSON.stringify(matchedExpr.framingJson)
         : '';
+    let portraitPath = resolvePortraitPath(ch, bk.expressionTag);
+    if (!portraitPath && matchedCmd?.portraitPath) {
+      portraitPath = matchedCmd.portraitPath;
+      if (!framingJson && matchedCmd.portraitFraming) {
+        framingJson = JSON.stringify(matchedCmd.portraitFraming);
+      }
+    }
+    const cmdLabel = matchedCmd
+      ? `${matchedCmd.rankAbbr ? `${matchedCmd.rankAbbr}. ` : ''}${matchedCmd.name}`
+      : '';
     const nextId = testSeq + 1;
     setTestSeq(nextId);
     setTestEvent({
@@ -173,20 +209,27 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
       audioPath: bk.audioPath || '',
       priority: bk.priority,
       durationMs: Math.max(3000, Math.min(7000, 2200 + bk.lineText.split(/\s+/).length * 260)),
-      characterName: ch?.name || (bk.commanderId ? `Commander #${bk.commanderId}` : 'Ally Speaker'),
+      characterName:
+        ch?.name || cmdLabel || (bk.commanderId ? `Commander #${bk.commanderId}` : 'Ally Speaker'),
       frameStyle: ch?.frameStyle || 'corsair',
-      portraitPath: resolvePortraitPath(ch, bk.expressionTag),
+      portraitPath,
       side: bk.commanderId || bk.factionId ? 'enemy' : 'ally',
       framingJson,
     });
   };
 
   const openNewBark = () => {
+    const parsedCmdId =
+      filterCommander !== 'all' && filterCommander !== 'ally' && filterCommander !== 'faction'
+        ? Number(filterCommander)
+        : NaN;
+    const initialCommanderId = Number.isFinite(parsedCmdId) && parsedCmdId > 0 ? parsedCmdId : null;
+    const initialFactionId =
+      filterCommander === 'faction' ? (nations[0]?.nationId ?? null) : null;
     setEditingBark({
       id: 0,
-      commanderId:
-        filterCommander !== 'all' && filterCommander !== 'ally' ? Number(filterCommander) : null,
-      factionId: null,
+      commanderId: initialCommanderId,
+      factionId: initialFactionId,
       triggerKey: selectedTrigger,
       expressionTag: 'alert',
       lineText: '',
@@ -199,21 +242,26 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
     setErr(null);
   };
 
-  const handleSaveBark = async () => {
-    if (!editingBark) return;
+  const handleSaveBark = async (): Promise<boolean> => {
+    if (!editingBark) return false;
     setBusy(true);
     setErr(null);
     setMsg(null);
     try {
-      const res = await adminSaveTelemetryBark({
+      const normalizedBark = {
         ...editingBark,
+        // Match BarkArbiter semantics: commanderId takes precedence; factionId only applies when commanderId is null
+        factionId: editingBark.commanderId ? null : editingBark.factionId,
         id: editingBark.id > 0 ? editingBark.id : undefined,
-      });
+      };
+      const res = await adminSaveTelemetryBark(normalizedBark);
       onSnapshotUpdated(res.snapshot);
       setEditingBark(null);
       setMsg('Saved telemetry bark to PostgreSQL.');
+      return true;
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Failed to save telemetry bark');
+      return false;
     } finally {
       setBusy(false);
     }
@@ -324,6 +372,11 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
               key={t.key}
               type="button"
               onClick={() => {
+                if (t.key === selectedTrigger) return;
+                if (isEditingDirty) {
+                  setPendingTrigger(t.key);
+                  return;
+                }
                 setSelectedTrigger(t.key);
                 setEditingBark(null);
               }}
@@ -441,25 +494,42 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
                   accent="cyan"
                   value={editingBark.commanderId ? String(editingBark.commanderId) : ALLY_XO_SENTINEL}
                   options={barkCommanderOptions}
-                  onValueChange={(val) =>
+                  onValueChange={(val) => {
+                    const nextCmdId = val === ALLY_XO_SENTINEL ? null : Number(val);
                     setEditingBark({
                       ...editingBark,
-                      commanderId: val === ALLY_XO_SENTINEL ? null : Number(val),
-                    })
-                  }
+                      commanderId: nextCmdId,
+                      factionId: nextCmdId ? null : editingBark.factionId,
+                    });
+                  }}
                   ariaLabel="Bark Speaker Commander"
                 />
               </TacticalField>
 
-              <TacticalField label="Faction Override" className="sm:col-span-4">
+              <TacticalField
+                label={
+                  editingBark.commanderId
+                    ? 'Faction Scope (Cleared when Commander set)'
+                    : 'Faction Scope (No Commander)'
+                }
+                className="sm:col-span-4"
+              >
                 <TacticalSelect
                   size="sm"
                   accent="amber"
-                  value={editingBark.factionId ? String(editingBark.factionId) : NO_FACTION_SENTINEL}
+                  disabled={Boolean(editingBark.commanderId)}
+                  value={
+                    editingBark.commanderId
+                      ? NO_FACTION_SENTINEL
+                      : editingBark.factionId
+                      ? String(editingBark.factionId)
+                      : NO_FACTION_SENTINEL
+                  }
                   options={barkFactionOptions}
                   onValueChange={(val) =>
                     setEditingBark({
                       ...editingBark,
+                      commanderId: val === NO_FACTION_SENTINEL ? editingBark.commanderId : null,
                       factionId: val === NO_FACTION_SENTINEL ? null : Number(val),
                     })
                   }
@@ -661,8 +731,31 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
         </div>
       </section>
 
-      {/* Live non-blocking Comms-HUD Preview */}
-      <CommsHudOverlay incomingEvent={testEvent} bottomOffsetPx={20} />
+      {/* Live non-blocking Comms-HUD Preview (forceShow bypasses player dialogue mute toggle) */}
+      <CommsHudOverlay incomingEvent={testEvent} topOffsetPx={56} forceShow />
+
+      <UnsavedChangesGuardDialog
+        open={pendingTrigger !== null}
+        title="Unsaved Telemetry Bark"
+        description="You have uncommitted edits in the active telemetry bark. Save or discard before switching triggers?"
+        saving={busy}
+        canSave={Boolean(editingBark?.lineText.trim())}
+        onCancel={() => setPendingTrigger(null)}
+        onDiscardAndContinue={() => {
+          const next = pendingTrigger;
+          setPendingTrigger(null);
+          setEditingBark(null);
+          if (next) setSelectedTrigger(next);
+        }}
+        onSaveAndContinue={async () => {
+          const next = pendingTrigger;
+          const ok = await handleSaveBark();
+          if (ok && next) {
+            setPendingTrigger(null);
+            setSelectedTrigger(next);
+          }
+        }}
+      />
 
       {/* Voice Clip Media Picker */}
       <MediaPickerModal

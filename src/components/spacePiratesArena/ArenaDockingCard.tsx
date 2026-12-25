@@ -265,7 +265,7 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = React.memo(
           variant="telemetry"
           chamfer="md"
           accent="amber"
-          className="w-full min-w-0"
+          className="w-full max-w-[760px] mx-auto min-w-0"
           contentClassName="p-3.5 gap-3"
         >
           <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--spa-border-dim)]">

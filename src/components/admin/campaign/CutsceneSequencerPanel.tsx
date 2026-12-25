@@ -60,6 +60,7 @@ import { MediaPickerModal } from './MediaPickerModal';
 export interface CutsceneSequencerPanelProps {
   snapshot: CampaignAdminSnapshot;
   media: StudioMediaListing;
+  refreshNonce?: number;
   onSnapshotUpdated: (next: CampaignAdminSnapshot) => void;
   onMediaRefresh?: () => void;
   onDirtyChange?: (dirty: boolean) => void;
@@ -95,6 +96,7 @@ function cloneCutscene(c: Cutscene): Cutscene {
 export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
   snapshot,
   media,
+  refreshNonce = 0,
   onSnapshotUpdated,
   onMediaRefresh,
   onDirtyChange,
@@ -122,15 +124,18 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
   const [err, setErr] = useState<string | null>(null);
   const [voiceAssets, setVoiceAssets] = useState<NarrativeAsset[]>([]);
   const [musicAssets, setMusicAssets] = useState<NarrativeAsset[]>([]);
+  const [backdropAssets, setBackdropAssets] = useState<NarrativeAsset[]>([]);
 
   const loadRegistryMedia = useCallback(async () => {
     try {
-      const [voices, tracks] = await Promise.all([
+      const [voices, tracks, backdrops] = await Promise.all([
         adminListNarrativeAssets('voice'),
         adminListNarrativeAssets('music'),
+        adminListNarrativeAssets('backdrop'),
       ]);
       setVoiceAssets(voices);
       setMusicAssets(tracks);
+      setBackdropAssets(backdrops);
     } catch {
       // non-fatal
     }
@@ -150,9 +155,14 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
     if (savedCutscene) {
       draftStack.reset(cloneCutscene(savedCutscene));
       setInvalidCueMap({});
+    } else {
+      const fallback = snapshot.cutscenes[0] ?? null;
+      setSelectedId(fallback?.id || 0);
+      draftStack.reset(fallback ? cloneCutscene(fallback) : null);
+      setInvalidCueMap({});
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedId, savedCutscene]);
+  }, [selectedId, savedCutscene, refreshNonce]);
 
   const dirtyCount = useMemo(() => {
     if (!draft) return 0;
@@ -427,13 +437,42 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
   }, [snapshot.characters]);
 
   const backdropComboboxOptions = useMemo<TacticalComboboxOption[]>(() => {
-    return BACKDROP_PRESETS.map((b) => ({
+    const uploaded: TacticalComboboxOption[] = backdropAssets.map((b) => ({
+      value: b.filePath,
+      label: b.label || b.filePath.split('/').pop() || b.filePath,
+      group: 'UPLOADED BACKDROPS',
+      meta: b.filePath,
+      thumbnailPath: b.thumbnailPath || b.filePath,
+    }));
+    const presets: TacticalComboboxOption[] = BACKDROP_PRESETS.map((b) => ({
       value: b,
       label: b.replace(/_/g, ' ').toUpperCase(),
       group: 'NEBULA PRESETS',
       dotColor: '#00e5ff',
     }));
-  }, []);
+    return [...uploaded, ...presets];
+  }, [backdropAssets]);
+
+  const getExpressionOptionsForChar = useCallback(
+    (charId: number | null): TacticalComboboxOption[] => {
+      const tags = new Set<string>(['neutral', 'alert', 'smirk', 'damaged', 'victory']);
+      const ch = charId ? snapshot.characters.find((c) => c.id === charId) : null;
+      const charTags = new Set<string>();
+      for (const ex of ch?.expressions || []) {
+        if (ex.expressionTag) {
+          tags.add(ex.expressionTag);
+          charTags.add(ex.expressionTag);
+        }
+      }
+      return Array.from(tags).map((t) => ({
+        value: t,
+        label: t.toUpperCase(),
+        group: charTags.has(t) ? 'CHARACTER SPRITES' : 'STANDARD TAGS',
+        dotColor: charTags.has(t) ? '#00ff88' : '#7b8799',
+      }));
+    },
+    [snapshot.characters]
+  );
 
   const musicComboboxOptions = useMemo<TacticalComboboxOption[]>(() => {
     const uploaded: TacticalComboboxOption[] = musicAssets.map((m) => ({
@@ -620,7 +659,7 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
                           creatable
                           createLabelPrefix="TRACK"
                           size="sm"
-                          placeholder="pit, boss, or /assets/narrative/music/..."
+                          placeholder="none or /assets/narrative/music/..."
                           ariaLabel="Cutscene Music Track"
                         />
                       </div>
@@ -654,6 +693,20 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
                   {draft.beats.map((beat, idx) => {
                     const cueObj = (beat.stageCueJson || {}) as CutsceneStageCue;
                     const summary = formatFramingSummary(cueObj);
+                    const leftChar = beat.leftCharacterId
+                      ? snapshot.characters.find((c) => c.id === beat.leftCharacterId) || null
+                      : null;
+                    const rightChar = beat.rightCharacterId
+                      ? snapshot.characters.find((c) => c.id === beat.rightCharacterId) || null
+                      : null;
+                    const effectiveLeftFlip = mergeSpriteFraming(
+                      resolveExpressionFraming(leftChar, beat.leftExpression, 'stage', false),
+                      cueObj.leftFraming
+                    ).flipX;
+                    const effectiveRightFlip = mergeSpriteFraming(
+                      resolveExpressionFraming(rightChar, beat.rightExpression, 'stage', true),
+                      cueObj.rightFraming
+                    ).flipX;
                     return (
                       <div
                         key={beat.id > 0 ? `beat-${beat.id}` : `new-${idx}`}
@@ -685,7 +738,7 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
                               <DeckButton
                                 type="button"
                                 size="sm"
-                                variant={cueObj.leftFraming?.flipX ? 'emerald' : 'secondary'}
+                                variant={effectiveLeftFlip ? 'emerald' : 'secondary'}
                                 onClick={() => toggleBeatFlip(idx, 'left')}
                                 title="Flip Left Sprite Horizontally"
                               >
@@ -697,7 +750,7 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
                               <DeckButton
                                 type="button"
                                 size="sm"
-                                variant={cueObj.rightFraming?.flipX === false ? 'cyan' : 'secondary'}
+                                variant={!effectiveRightFlip ? 'cyan' : 'secondary'}
                                 onClick={() => toggleBeatFlip(idx, 'right')}
                                 title="Flip Right Sprite Horizontally"
                               >
@@ -763,12 +816,16 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
                             }
                             ariaLabel={`Beat ${idx + 1} Left Character`}
                           />
-                          <input
-                            type="text"
+                          <TacticalCombobox
                             value={beat.leftExpression}
-                            onChange={(e) => updateBeat(idx, { leftExpression: e.target.value })}
+                            onChange={(val) => updateBeat(idx, { leftExpression: val || 'neutral' })}
+                            options={getExpressionOptionsForChar(beat.leftCharacterId)}
+                            creatable
+                            createLabelPrefix="EXPR"
+                            allowClear={false}
+                            size="sm"
                             placeholder="Left expr (neutral)"
-                            className="spa-input-deck h-7 w-full px-2 font-mono text-[11px]"
+                            ariaLabel={`Beat ${idx + 1} Left Expression`}
                           />
                           <TacticalSelect
                             size="sm"
@@ -786,12 +843,16 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
                             }
                             ariaLabel={`Beat ${idx + 1} Right Character`}
                           />
-                          <input
-                            type="text"
+                          <TacticalCombobox
                             value={beat.rightExpression}
-                            onChange={(e) => updateBeat(idx, { rightExpression: e.target.value })}
+                            onChange={(val) => updateBeat(idx, { rightExpression: val || 'neutral' })}
+                            options={getExpressionOptionsForChar(beat.rightCharacterId)}
+                            creatable
+                            createLabelPrefix="EXPR"
+                            allowClear={false}
+                            size="sm"
                             placeholder="Right expr (neutral)"
-                            className="spa-input-deck h-7 w-full px-2 font-mono text-[11px]"
+                            ariaLabel={`Beat ${idx + 1} Right Expression`}
                           />
                         </div>
 

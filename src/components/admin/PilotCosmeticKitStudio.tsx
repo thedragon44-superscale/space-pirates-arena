@@ -8,6 +8,7 @@
 //   - Direct save/create/update/unlink/deactivate via /api/admin/arena/sp/cosmetics/kits + thumbnail cache invalidation.
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Award,
   Copy,
@@ -52,7 +53,6 @@ import { Badge } from '@/components/ui/badge';
 import { ColorSwatchPicker } from '../common/color/ColorSwatchPicker';
 import { FloatingWindow } from '../common/FloatingWindow';
 import { UnitWebGLInspect } from '../UnitWebGLInspect';
-import { PilotCollectorCard } from '../barracks/PilotCollectorCard';
 import {
   DeckButton,
   DeckIconButton,
@@ -246,7 +246,6 @@ export interface PilotCosmeticKitStudioProps {
 
 export const PilotCosmeticKitStudio: React.FC<PilotCosmeticKitStudioProps> = ({
   pilot,
-  rank,
   faction,
   allKits,
   draftKit,
@@ -256,7 +255,7 @@ export const PilotCosmeticKitStudio: React.FC<PilotCosmeticKitStudioProps> = ({
   onCatalogUpdated,
   onStatus,
 }) => {
-  const stageBoundsRef = useRef<HTMLDivElement | null>(null);
+  const viewportBoundsRef = useRef<HTMLDivElement | null>(null);
 
   const [savingKit, setSavingKit] = useState(false);
   const [shieldImpactSeq, setShieldImpactSeq] = useState(0);
@@ -526,10 +525,962 @@ export const PilotCosmeticKitStudio: React.FC<PilotCosmeticKitStudioProps> = ({
       ? '#e879f9'
       : '#22d3ee';
 
+  const floatingConfigurator = (
+    <div
+      ref={viewportBoundsRef}
+      className="fixed inset-0 pointer-events-none z-[60]"
+    >
+      <FloatingWindow
+        title="Kit Configurator"
+        subtitle={
+          draftKit
+            ? `${draftKit.id > 0 ? `Wire #${draftKit.wireId}` : 'Unsaved Draft'} · ${draftKit.displayName || 'Untitled'}`
+            : 'No signature kit active'
+        }
+        badge={
+          draftKit ? (
+            <Badge
+              variant="outline"
+              className="h-4 rounded-none px-1.5 py-0 text-[9px] font-mono font-bold uppercase bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] text-[var(--spa-cyan)] shrink-0"
+            >
+              {draftKit.rarity}
+            </Badge>
+          ) : undefined
+        }
+        accentColor={tabAccentColor}
+        isOpen={configOpen}
+        onClose={() => setConfigOpen(false)}
+        defaultAnchor="top-right"
+        defaultOffset={{ x: 20, y: 120 }}
+        boundsRef={viewportBoundsRef}
+        zIndex={60}
+        widthClass="w-[416px]"
+        maxHeightClass="max-h-[calc(100vh-140px)]"
+        footer={
+          draftKit ? (
+            <div className="flex flex-col gap-2">
+              <div className="flex items-center gap-1.5">
+                <DeckButton
+                  size="sm"
+                  variant="emerald"
+                  disabled={busy || savingKit || !jsonValid}
+                  onClick={() => void handleSaveKitDirect()}
+                  className="flex-1"
+                >
+                  <Save className="size-3.5" />
+                  <span>
+                    {savingKit
+                      ? 'Saving...'
+                      : draftKit.id > 0
+                      ? 'Save Kit'
+                      : 'Create Kit'}
+                  </span>
+                </DeckButton>
+                <DeckIconButton
+                  size="sm"
+                  variant="outline"
+                  disabled={busy || savingKit}
+                  title="Duplicate into new draft"
+                  ariaLabel="Duplicate kit"
+                  onClick={handleDuplicateKit}
+                >
+                  <Copy className="size-3.5" />
+                </DeckIconButton>
+                <DeckIconButton
+                  size="sm"
+                  variant="outline"
+                  disabled={busy || savingKit}
+                  title="Export JSON (download & copy)"
+                  ariaLabel="Export JSON"
+                  onClick={handleExportJson}
+                >
+                  <Download className="size-3.5" />
+                </DeckIconButton>
+                <DeckIconButton
+                  size="sm"
+                  variant="outline"
+                  disabled={busy || savingKit}
+                  title="Unlink kit from pilot"
+                  ariaLabel="Unlink kit"
+                  onClick={() => onBindExistingKit(null)}
+                >
+                  <Unlink className="size-3.5" />
+                </DeckIconButton>
+                {draftKit.id > 0 && (
+                  <InlineConfirmArm
+                    disabled={busy || savingKit}
+                    busy={savingKit}
+                    ariaLabel="Deactivate kit"
+                    confirmPrompt="DEACTIVATE?"
+                    onConfirm={() => void handleDeactivateKit()}
+                  />
+                )}
+              </div>
+            </div>
+          ) : undefined
+        }
+      >
+        {!draftKit ? (
+          <div className="flex flex-col items-center justify-center gap-3 p-5 text-center">
+            <Palette className="size-7 text-[var(--spa-cyan)] opacity-75" />
+            <p className="font-mono text-[11px] leading-relaxed text-[var(--spa-text-secondary)]">
+              Select an existing signature kit in the top command bar or spin up a fresh draft
+              to author hull liveries, holographic shield crests, thruster trails, combat FX,
+              and collector card styling.
+            </p>
+            <DeckButton
+              size="sm"
+              variant="cyan"
+              disabled={busy || savingKit}
+              onClick={() => onChangeDraft(createDefaultCosmeticKitDraft(pilot))}
+            >
+              <Plus className="size-3.5" />
+              <span>Create New Draft Kit</span>
+            </DeckButton>
+          </div>
+        ) : (
+          <div className="flex flex-col gap-3 p-3">
+            {/* Section Tabs (TacticalSegmentedControl) */}
+            <TacticalSegmentedControl
+              value={activeTab}
+              onValueChange={setActiveTab}
+              options={STUDIO_TAB_OPTIONS}
+              accent={
+                activeTab === 'hull'
+                  ? 'amber'
+                  : activeTab === 'card'
+                  ? 'magenta'
+                  : activeTab === 'combat'
+                  ? 'danger'
+                  : 'cyan'
+              }
+              size="sm"
+              fullWidth
+              ariaLabel="Kit Configurator Section"
+            />
+
+            {/* TAB 1: KIT IDENTITY, TEAM FACTION, ARCHETYPES, HARMONY & JSON */}
+            {activeTab === 'kit' && (
+              <div className="flex flex-col gap-2.5">
+                <TacticalField label="Kit Display Name">
+                  <input
+                    className={DECK_INPUT_CLS}
+                    value={draftKit.displayName}
+                    onChange={(e) => updateField('displayName', e.target.value)}
+                    placeholder="Vance Crimson Ace"
+                  />
+                </TacticalField>
+
+                <TacticalField label="Slug">
+                  <input
+                    className={DECK_INPUT_CLS}
+                    value={draftKit.slug}
+                    onChange={(e) => updateField('slug', e.target.value)}
+                    placeholder="vance_crimson_ace"
+                  />
+                </TacticalField>
+
+                <TacticalField label="Rarity Tier">
+                  <TacticalSegmentedControl
+                    value={draftKit.rarity}
+                    onValueChange={(v) => updateField('rarity', v as CosmeticKitRarity)}
+                    options={RARITY_SEGMENT_OPTIONS}
+                    accent="amber"
+                    size="sm"
+                    fullWidth
+                    ariaLabel="Kit Rarity"
+                  />
+                </TacticalField>
+
+                <TacticalField
+                  label="Team / Lore Faction"
+                  headerRight={
+                    teamCrestUrl ? (
+                      <img
+                        src={teamCrestUrl}
+                        alt={selectedTeamNation?.name || 'Crest'}
+                        className="size-4 object-contain"
+                      />
+                    ) : undefined
+                  }
+                  hint="Binds esports team / LoreNation crest automatically to shield & card."
+                >
+                  <TacticalSelect
+                    size="sm"
+                    searchable
+                    accent="magenta"
+                    ariaLabel="Team or Lore Faction"
+                    placeholder="None (Unbound)"
+                    searchPlaceholder="Filter nations & teams..."
+                    value={draftKit.teamFactionKey || ''}
+                    options={nationSelectOptions}
+                    onValueChange={(v) => updateField('teamFactionKey', v)}
+                  />
+                </TacticalField>
+
+                <TacticalField label="Optional .GLB Mesh URL">
+                  <input
+                    className={DECK_INPUT_CLS}
+                    value={draftKit.glbAssetUrl}
+                    onChange={(e) => updateField('glbAssetUrl', e.target.value)}
+                    placeholder="https://.../hull.glb"
+                  />
+                </TacticalField>
+
+                <TacticalField
+                  label="Starter Archetypes"
+                  headerRight={<Wand2 className="size-3 text-[var(--spa-amber)]" />}
+                >
+                  <div className="flex flex-wrap gap-1">
+                    {STARTER_KIT_ARCHETYPES.map((arch) => (
+                      <DeckButton
+                        key={arch.id}
+                        size="sm"
+                        variant="outline"
+                        onClick={() => handleApplyArchetype(arch.id)}
+                      >
+                        {arch.label}
+                      </DeckButton>
+                    ))}
+                  </div>
+                </TacticalField>
+
+                <TacticalField
+                  label="Color Harmony Auto-Fill"
+                  hint={`Derives coordinated palette from Primary (${draftKit.primaryHex || '#22d3ee'}).`}
+                >
+                  <div className="grid grid-cols-3 gap-1">
+                    {(['complementary', 'analogous', 'triadic'] as const).map((mode) => (
+                      <DeckButton
+                        key={mode}
+                        size="sm"
+                        variant="cyan"
+                        onClick={() => handleApplyHarmony(mode)}
+                      >
+                        {mode}
+                      </DeckButton>
+                    ))}
+                  </div>
+                </TacticalField>
+
+                <ValidatedJsonDrawer
+                  label="Kit v2 JSON Import / Edit"
+                  value={jsonDrawerValue}
+                  onChangeValid={handleJsonDrawerChange}
+                  onValidityChange={setJsonValid}
+                  rows={8}
+                />
+              </div>
+            )}
+
+            {/* TAB 2: HULL MULTI-ZONE, PATTERN TRANSFORM, DECALS & 3-CHANNEL WEAR */}
+            {activeTab === 'hull' && (
+              <div className="flex flex-col gap-2.5">
+                <TacticalField
+                  label="Hull Paint Zones & Emissive"
+                  headerRight={<Sparkles className="size-3 text-[var(--spa-amber)]" />}
+                >
+                  <div className="flex flex-col">
+                    <ColorFieldRow
+                      label="Primary (Zone 1)"
+                      value={draftKit.primaryHex}
+                      fallback="#22d3ee"
+                      onChange={(hex) => updateField('primaryHex', hex)}
+                    />
+                    <ColorFieldRow
+                      label="Secondary (Zone 2)"
+                      value={draftKit.secondaryHex}
+                      fallback="#0f172a"
+                      onChange={(hex) => updateField('secondaryHex', hex)}
+                    />
+                    <ColorFieldRow
+                      label="Tertiary Trim (Zone 3)"
+                      value={fx.tertiaryHex}
+                      fallback="#fbbf24"
+                      onChange={(hex) => updateFx('tertiaryHex', hex)}
+                    />
+                    <ColorFieldRow
+                      label="HDR Emissive"
+                      value={draftKit.emissiveHex}
+                      fallback="#38bdf8"
+                      onChange={(hex) => updateField('emissiveHex', hex)}
+                    />
+                  </div>
+                </TacticalField>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <TacticalField label="Finish (0..10)">
+                    <TacticalSelect
+                      size="sm"
+                      accent="amber"
+                      value={String(draftKit.finishMode)}
+                      options={FINISH_OPTS}
+                      onValueChange={(v) => updateField('finishMode', Number(v))}
+                    />
+                  </TacticalField>
+                  <TacticalField label="Pattern (0..15)">
+                    <TacticalSelect
+                      size="sm"
+                      accent="amber"
+                      value={String(draftKit.patternType)}
+                      options={PATTERN_OPTS}
+                      onValueChange={(v) => updateField('patternType', Number(v))}
+                    />
+                  </TacticalField>
+                </div>
+
+                <TacticalSliderField
+                  label="Paint Opacity"
+                  accent="amber"
+                  value={fx.paintOpacity}
+                  min={0.1}
+                  max={1}
+                  step={0.02}
+                  onChange={(v) => updateFx('paintOpacity', v)}
+                />
+                <TacticalSliderField
+                  label="Clearcoat Strength"
+                  accent="amber"
+                  value={fx.clearcoatStrength}
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  onChange={(v) => updateFx('clearcoatStrength', v)}
+                />
+                <TacticalSliderField
+                  label="Emissive Gain"
+                  accent="amber"
+                  value={draftKit.emissiveGain}
+                  min={0}
+                  max={5}
+                  step={0.05}
+                  unit="x"
+                  onChange={(v) => updateField('emissiveGain', v)}
+                />
+                <TacticalSliderField
+                  label="Roughness Bias"
+                  accent="amber"
+                  value={draftKit.roughnessBias}
+                  min={-0.5}
+                  max={0.5}
+                  step={0.02}
+                  onChange={(v) => updateField('roughnessBias', v)}
+                />
+                <TacticalSliderField
+                  label="Metallic Bias"
+                  accent="amber"
+                  value={draftKit.metallicBias}
+                  min={-0.5}
+                  max={0.5}
+                  step={0.02}
+                  onChange={(v) => updateField('metallicBias', v)}
+                />
+
+                {/* Pattern Transform */}
+                <TacticalSliderField
+                  label="Pattern Scale"
+                  accent="cyan"
+                  value={draftKit.patternScale}
+                  min={0.25}
+                  max={4}
+                  step={0.05}
+                  onChange={(v) => updateField('patternScale', v)}
+                />
+                <TacticalSliderField
+                  label="Pattern Anim Speed"
+                  accent="cyan"
+                  value={draftKit.animSpeed}
+                  min={0}
+                  max={5}
+                  step={0.1}
+                  onChange={(v) => updateField('animSpeed', v)}
+                />
+                <TacticalSliderField
+                  label="Pattern Angle"
+                  accent="cyan"
+                  value={fx.patternAngleDeg}
+                  min={-180}
+                  max={180}
+                  step={1}
+                  integer
+                  unit="deg"
+                  onChange={(v) => updateFx('patternAngleDeg', v)}
+                />
+                <TacticalSliderField
+                  label="Pattern Offset X"
+                  accent="cyan"
+                  value={fx.patternOffsetX}
+                  min={-1}
+                  max={1}
+                  step={0.02}
+                  onChange={(v) => updateFx('patternOffsetX', v)}
+                />
+                <TacticalSliderField
+                  label="Pattern Offset Y"
+                  accent="cyan"
+                  value={fx.patternOffsetY}
+                  min={-1}
+                  max={1}
+                  step={0.02}
+                  onChange={(v) => updateFx('patternOffsetY', v)}
+                />
+                <TacticalSliderField
+                  label="Pattern Contrast"
+                  accent="cyan"
+                  value={fx.patternContrast}
+                  min={0.25}
+                  max={3}
+                  step={0.05}
+                  onChange={(v) => updateFx('patternContrast', v)}
+                />
+                <TacticalSwitchRow
+                  label="Invert Pattern Mask"
+                  size="sm"
+                  accent="cyan"
+                  checked={fx.patternInvert}
+                  onCheckedChange={(v) => updateFx('patternInvert', v)}
+                />
+
+                {/* Procedural Decal */}
+                <TacticalField label="Hull Decal Stamp (0..8)">
+                  <TacticalSelect
+                    size="sm"
+                    accent="amber"
+                    value={String(fx.decalType)}
+                    options={DECAL_OPTS}
+                    onValueChange={(v) => updateFx('decalType', Number(v))}
+                  />
+                  <div className="pt-1">
+                    <ColorFieldRow
+                      label="Decal Color"
+                      value={fx.decalColorHex}
+                      fallback={fx.tertiaryHex || '#f8fafc'}
+                      onChange={(hex) => updateFx('decalColorHex', hex)}
+                    />
+                  </div>
+                </TacticalField>
+                <TacticalSliderField
+                  label="Decal Scale"
+                  accent="amber"
+                  value={fx.decalScale}
+                  min={0.25}
+                  max={2.5}
+                  step={0.05}
+                  onChange={(v) => updateFx('decalScale', v)}
+                />
+                <TacticalSliderField
+                  label="Decal Y Offset"
+                  accent="amber"
+                  value={fx.decalOffsetY}
+                  min={-0.4}
+                  max={0.4}
+                  step={0.02}
+                  onChange={(v) => updateFx('decalOffsetY', v)}
+                />
+
+                {/* 3-Channel Weathering */}
+                <TacticalField label="Wear Tint Mode (0..3)">
+                  <TacticalSelect
+                    size="sm"
+                    accent="amber"
+                    value={String(fx.wearTintMode)}
+                    options={WEAR_TINT_OPTS}
+                    onValueChange={(v) => updateFx('wearTintMode', Number(v))}
+                  />
+                </TacticalField>
+                <TacticalSliderField
+                  label="Edge Chipping"
+                  accent="amber"
+                  value={draftKit.wearAmount}
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  onChange={(v) => updateField('wearAmount', v)}
+                />
+                <TacticalSliderField
+                  label="Panel Grime"
+                  accent="amber"
+                  value={fx.grimeAmount}
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  onChange={(v) => updateFx('grimeAmount', v)}
+                />
+                <TacticalSliderField
+                  label="Battle Scorch"
+                  accent="amber"
+                  value={fx.scorchAmount}
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  onChange={(v) => updateFx('scorchAmount', v)}
+                />
+              </div>
+            )}
+
+            {/* TAB 3: SHIELD FX & HOLOGRAPHIC CREST PROJECTOR */}
+            {activeTab === 'shield' && (
+              <div className="flex flex-col gap-2.5">
+                <div className="px-2 py-1.5 border-2 border-[var(--spa-border-cyan)] bg-[var(--spa-cyan-dim)] font-mono text-[10px] text-[var(--spa-cyan)] flex items-center gap-1.5">
+                  <Shield className="size-3.5 shrink-0" />
+                  <span>Resting shield field RGB stays locked to Faction IFF.</span>
+                </div>
+
+                <TacticalField label="Shield Pattern (0..9)">
+                  <TacticalSelect
+                    size="sm"
+                    accent="cyan"
+                    value={String(draftKit.shieldPattern)}
+                    options={SHIELD_PATTERN_OPTS}
+                    onValueChange={(v) => updateField('shieldPattern', Number(v))}
+                  />
+                </TacticalField>
+
+                <TacticalField label="Impact Waveform (0..2)">
+                  <TacticalSelect
+                    size="sm"
+                    accent="cyan"
+                    value={String(fx.shieldImpactStyle)}
+                    options={SHIELD_IMPACT_OPTS}
+                    onValueChange={(v) => updateFx('shieldImpactStyle', Number(v))}
+                  />
+                  <div className="pt-1">
+                    <ColorFieldRow
+                      label="Impact Flash Tint"
+                      value={draftKit.shieldImpactHex}
+                      fallback="#f8fafc"
+                      onChange={(hex) => updateField('shieldImpactHex', hex)}
+                    />
+                  </div>
+                </TacticalField>
+
+                <TacticalSliderField
+                  label="Pattern Scale"
+                  accent="cyan"
+                  value={draftKit.shieldHexScale}
+                  min={0.3}
+                  max={4}
+                  step={0.05}
+                  onChange={(v) => updateField('shieldHexScale', v)}
+                />
+                <TacticalSliderField
+                  label="Pulse Speed"
+                  accent="cyan"
+                  value={draftKit.shieldPulseSpeed}
+                  min={0}
+                  max={4}
+                  step={0.05}
+                  onChange={(v) => updateField('shieldPulseSpeed', v)}
+                />
+                <TacticalSliderField
+                  label="Fresnel Power"
+                  accent="cyan"
+                  value={draftKit.shieldFresnelPower}
+                  min={0.5}
+                  max={6}
+                  step={0.1}
+                  onChange={(v) => updateField('shieldFresnelPower', v)}
+                />
+                <TacticalSliderField
+                  label="Shield Opacity"
+                  accent="cyan"
+                  value={fx.shieldOpacity}
+                  min={0.2}
+                  max={1.8}
+                  step={0.05}
+                  onChange={(v) => updateFx('shieldOpacity', v)}
+                />
+                <TacticalSliderField
+                  label="Rim Thickness"
+                  accent="cyan"
+                  value={fx.shieldRimThickness}
+                  min={0.4}
+                  max={2.5}
+                  step={0.05}
+                  onChange={(v) => updateFx('shieldRimThickness', v)}
+                />
+                <TacticalSliderField
+                  label="Rotation Speed"
+                  accent="cyan"
+                  value={fx.shieldRotationSpeed}
+                  min={-3}
+                  max={3}
+                  step={0.1}
+                  onChange={(v) => updateFx('shieldRotationSpeed', v)}
+                />
+
+                {/* Holographic Crest Projector */}
+                <TacticalField
+                  label="Holographic Crest Source"
+                  headerRight={<Award className="size-3 text-[var(--spa-magenta)]" />}
+                >
+                  <TacticalSegmentedControl
+                    value={fx.shieldCrestSource}
+                    onValueChange={(v) => updateFx('shieldCrestSource', v as ShieldCrestSource)}
+                    options={CREST_SOURCE_SEGMENT_OPTIONS}
+                    accent="magenta"
+                    size="sm"
+                    fullWidth
+                    ariaLabel="Shield Crest Source"
+                  />
+                </TacticalField>
+
+                {fx.shieldCrestSource === 'custom' && (
+                  <TacticalField label="Custom Crest Asset Key / URL">
+                    <input
+                      className={DECK_INPUT_CLS}
+                      value={fx.shieldCrestAssetKey}
+                      onChange={(e) => updateFx('shieldCrestAssetKey', e.target.value)}
+                      placeholder="lore/teams/my_team_crest.png"
+                    />
+                  </TacticalField>
+                )}
+
+                <TacticalField label="Crest Projection Mode (0..4)">
+                  <TacticalSelect
+                    size="sm"
+                    accent="magenta"
+                    value={String(fx.shieldCrestMode)}
+                    options={SHIELD_CREST_MODE_OPTS}
+                    onValueChange={(v) => updateFx('shieldCrestMode', Number(v))}
+                  />
+                </TacticalField>
+
+                <TacticalField label="Crest Color Mode (0..2)">
+                  <TacticalSelect
+                    size="sm"
+                    accent="magenta"
+                    value={String(fx.shieldCrestColorMode)}
+                    options={SHIELD_CREST_COLOR_OPTS}
+                    onValueChange={(v) => updateFx('shieldCrestColorMode', Number(v))}
+                  />
+                </TacticalField>
+
+                <TacticalSliderField
+                  label="Crest Scale"
+                  accent="magenta"
+                  value={fx.shieldCrestScale}
+                  min={0.2}
+                  max={1.3}
+                  step={0.02}
+                  onChange={(v) => updateFx('shieldCrestScale', v)}
+                />
+                <TacticalSliderField
+                  label="Crest Opacity"
+                  accent="magenta"
+                  value={fx.shieldCrestOpacity}
+                  min={0}
+                  max={1.4}
+                  step={0.02}
+                  onChange={(v) => updateFx('shieldCrestOpacity', v)}
+                />
+                <TacticalSliderField
+                  label="Holo Scanlines"
+                  accent="magenta"
+                  value={fx.shieldCrestScanlines}
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  onChange={(v) => updateFx('shieldCrestScanlines', v)}
+                />
+                <TacticalSliderField
+                  label="Crest Angle"
+                  accent="magenta"
+                  value={fx.shieldCrestAngleDeg}
+                  min={-180}
+                  max={180}
+                  step={1}
+                  integer
+                  unit="deg"
+                  onChange={(v) => updateFx('shieldCrestAngleDeg', v)}
+                />
+              </div>
+            )}
+
+            {/* TAB 4: THRUSTER PLUME & RIBBON TRAILS */}
+            {activeTab === 'trail' && (
+              <div className="flex flex-col gap-2.5">
+                <TacticalField
+                  label="Plume Colors"
+                  headerRight={<Flame className="size-3 text-orange-400" />}
+                >
+                  <ColorFieldRow
+                    label="Plume Core"
+                    value={draftKit.trailCoreHex}
+                    fallback="#e0f2fe"
+                    onChange={(hex) => updateField('trailCoreHex', hex)}
+                  />
+                  <ColorFieldRow
+                    label="Plume Outer Halo"
+                    value={draftKit.trailOuterHex}
+                    fallback="#22d3ee"
+                    onChange={(hex) => updateField('trailOuterHex', hex)}
+                  />
+                </TacticalField>
+
+                <TacticalField label="Ribbon Trail Style (0..9)">
+                  <TacticalSelect
+                    size="sm"
+                    accent="amber"
+                    value={String(draftKit.trailStyle)}
+                    options={TRAIL_STYLE_OPTS}
+                    onValueChange={(v) => updateField('trailStyle', Number(v))}
+                  />
+                </TacticalField>
+
+                <TacticalSliderField
+                  label="Width Scale"
+                  accent="amber"
+                  value={draftKit.trailWidthScale}
+                  min={0.3}
+                  max={2.5}
+                  step={0.05}
+                  unit="x"
+                  onChange={(v) => updateField('trailWidthScale', v)}
+                />
+                <TacticalSliderField
+                  label="Length Scale"
+                  accent="amber"
+                  value={draftKit.trailLengthScale}
+                  min={0.3}
+                  max={2.5}
+                  step={0.05}
+                  unit="x"
+                  onChange={(v) => updateField('trailLengthScale', v)}
+                />
+                <TacticalSliderField
+                  label="Flicker Intensity"
+                  accent="amber"
+                  value={fx.trailFlicker}
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  onChange={(v) => updateFx('trailFlicker', v)}
+                />
+                <TacticalSliderField
+                  label="Core Ratio"
+                  accent="amber"
+                  value={fx.trailCoreRatio}
+                  min={0.12}
+                  max={0.85}
+                  step={0.02}
+                  onChange={(v) => updateFx('trailCoreRatio', v)}
+                />
+              </div>
+            )}
+
+            {/* TAB 5: PROJECTILES, TRACERS, MUZZLE & SIGNATURE DEATH FX */}
+            {activeTab === 'combat' && (
+              <div className="flex flex-col gap-2.5">
+                <TacticalField
+                  label="Weapon & Explosion Palette"
+                  headerRight={<Zap className="size-3 text-rose-400" />}
+                >
+                  <ColorFieldRow
+                    label="Projectile Core"
+                    value={draftKit.projCoreHex}
+                    fallback="#ffffff"
+                    onChange={(hex) => updateField('projCoreHex', hex)}
+                  />
+                  <ColorFieldRow
+                    label="Projectile Glow"
+                    value={draftKit.projGlowHex}
+                    fallback="#38bdf8"
+                    onChange={(hex) => updateField('projGlowHex', hex)}
+                  />
+                  <ColorFieldRow
+                    label="Tracer Ribbon"
+                    value={draftKit.tracerHex}
+                    fallback="#38bdf8"
+                    onChange={(hex) => updateField('tracerHex', hex)}
+                  />
+                  <ColorFieldRow
+                    label="Muzzle Flash"
+                    value={draftKit.muzzleHex}
+                    fallback="#fbbf24"
+                    onChange={(hex) => updateField('muzzleHex', hex)}
+                  />
+                  <ColorFieldRow
+                    label="Explosion Primary"
+                    value={draftKit.explosionHex}
+                    fallback="#fb923c"
+                    onChange={(hex) => updateField('explosionHex', hex)}
+                  />
+                  <ColorFieldRow
+                    label="Explosion Secondary"
+                    value={fx.explosionSecondaryHex}
+                    fallback="#38bdf8"
+                    onChange={(hex) => updateFx('explosionSecondaryHex', hex)}
+                  />
+                </TacticalField>
+
+                <TacticalField label="Projectile Style (0..5)">
+                  <TacticalSelect
+                    size="sm"
+                    accent="cyan"
+                    value={String(fx.projStyle)}
+                    options={PROJ_STYLE_OPTS}
+                    onValueChange={(v) => updateFx('projStyle', Number(v))}
+                  />
+                </TacticalField>
+
+                <TacticalField label="Muzzle Style (0..3)">
+                  <TacticalSelect
+                    size="sm"
+                    accent="amber"
+                    value={String(fx.muzzleStyle)}
+                    options={MUZZLE_STYLE_OPTS}
+                    onValueChange={(v) => updateFx('muzzleStyle', Number(v))}
+                  />
+                </TacticalField>
+
+                <TacticalField label="Signature Death FX (0..5)">
+                  <TacticalSelect
+                    size="sm"
+                    accent="magenta"
+                    value={String(fx.deathFxStyle)}
+                    options={DEATH_FX_OPTS}
+                    onValueChange={(v) => updateFx('deathFxStyle', Number(v))}
+                  />
+                </TacticalField>
+
+                <TacticalSliderField
+                  label="Projectile Scale"
+                  accent="cyan"
+                  value={fx.projScale}
+                  min={0.5}
+                  max={2}
+                  step={0.05}
+                  unit="x"
+                  onChange={(v) => updateFx('projScale', v)}
+                />
+                <TacticalSliderField
+                  label="Tracer Length Scale"
+                  accent="cyan"
+                  value={fx.tracerLengthScale}
+                  min={0.3}
+                  max={2.5}
+                  step={0.05}
+                  unit="x"
+                  onChange={(v) => updateFx('tracerLengthScale', v)}
+                />
+              </div>
+            )}
+
+            {/* TAB 6: 4-LAYER COLLECTOR CARD V2 */}
+            {activeTab === 'card' && (
+              <div className="flex flex-col gap-2.5">
+                <TacticalField
+                  label="Layer 1 · Backdrop (12)"
+                  headerRight={<Layers className="size-3 text-[var(--spa-magenta)]" />}
+                >
+                  <TacticalSelect
+                    size="sm"
+                    accent="magenta"
+                    value={draftKit.cardBgPreset}
+                    options={CARD_BG_OPTS}
+                    onValueChange={(v) => updateField('cardBgPreset', v as CardBgPreset)}
+                  />
+                  <div className="pt-1">
+                    <ColorFieldRow
+                      label="Backdrop Primary"
+                      value={draftKit.cardBgHex1}
+                      fallback={draftKit.primaryHex || '#0ea5e9'}
+                      onChange={(hex) => updateField('cardBgHex1', hex)}
+                    />
+                    <ColorFieldRow
+                      label="Backdrop Secondary"
+                      value={draftKit.cardBgHex2}
+                      fallback={draftKit.secondaryHex || '#0f172a'}
+                      onChange={(hex) => updateField('cardBgHex2', hex)}
+                    />
+                  </div>
+                </TacticalField>
+
+                <TacticalField label="Layer 3 · FX Overlay (10)">
+                  <TacticalSelect
+                    size="sm"
+                    accent="magenta"
+                    value={draftKit.cardOverlayPreset}
+                    options={CARD_OVERLAY_OPTS}
+                    onValueChange={(v) =>
+                      updateField('cardOverlayPreset', v as CardOverlayPreset)
+                    }
+                  />
+                </TacticalField>
+
+                <TacticalField label="Layer 4 · Rarity Frame (8)">
+                  <TacticalSelect
+                    size="sm"
+                    accent="magenta"
+                    value={draftKit.cardFramePreset}
+                    options={CARD_FRAME_OPTS}
+                    onValueChange={(v) =>
+                      updateField('cardFramePreset', v as CardFramePreset)
+                    }
+                  />
+                </TacticalField>
+
+                <TacticalSliderField
+                  label="Overlay / Foil Intensity"
+                  accent="magenta"
+                  value={draftKit.cardFoilIntensity}
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  onChange={(v) => updateField('cardFoilIntensity', v)}
+                />
+
+                <TacticalSwitchRow
+                  label="Team Crest Watermark"
+                  size="sm"
+                  accent="magenta"
+                  checked={fx.cardShowTeamCrest}
+                  onCheckedChange={(v) => updateFx('cardShowTeamCrest', v)}
+                />
+
+                <TacticalSliderField
+                  label="Crest Watermark Opacity"
+                  accent="magenta"
+                  value={fx.cardCrestOpacity}
+                  min={0.05}
+                  max={0.8}
+                  step={0.02}
+                  onChange={(v) => updateFx('cardCrestOpacity', v)}
+                />
+
+                <TacticalSliderField
+                  label="Portrait Rim Gain"
+                  accent="magenta"
+                  value={fx.cardPortraitRimGain}
+                  min={0}
+                  max={2.5}
+                  step={0.05}
+                  unit="x"
+                  onChange={(v) => updateFx('cardPortraitRimGain', v)}
+                />
+
+                <TacticalField label="Sponsor Tag Ribbon">
+                  <input
+                    className={DECK_INPUT_CLS}
+                    value={fx.cardSponsorTag}
+                    onChange={(e) => updateFx('cardSponsorTag', e.target.value)}
+                    placeholder="e.g. NOVA ESPORTS"
+                    maxLength={32}
+                  />
+                </TacticalField>
+              </div>
+            )}
+          </div>
+        )}
+      </FloatingWindow>
+    </div>
+  );
+
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex-1 min-h-0 h-full flex flex-col gap-2.5 overflow-hidden">
       {/* Top Broadcast Deck Studio Command Bar (mirrors Map Builder top toolbar) */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-none border-2 border-[var(--spa-border-dim)] bg-[var(--spa-surface-bulkhead)] px-2.5 py-2">
+      <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 rounded-none border-2 border-[var(--spa-border-dim)] bg-[var(--spa-surface-bulkhead)] px-2.5 py-2">
         <div className="flex flex-wrap items-center gap-2 min-w-0">
           <div className="flex items-center gap-1.5 shrink-0 pr-1 border-r border-[var(--spa-border-dim)]">
             <Palette className="size-4 text-[var(--spa-cyan)] shrink-0" />
@@ -621,1021 +1572,23 @@ export const PilotCosmeticKitStudio: React.FC<PilotCosmeticKitStudioProps> = ({
         </div>
       </div>
 
-      {/* Main Map-Builder-Style Workspace: Full-Bleed WebGL2 Hangar Stage + FloatingWindow + Docked Collector Card */}
-      <div className="grid grid-cols-1 lg:grid-cols-[1fr_244px] gap-3 items-stretch">
-        {/* Left: Interactive WebGL2 Stage with Moveable FloatingWindow bounds */}
-        <div
-          ref={stageBoundsRef}
-          className="relative min-w-0 h-[calc(100vh-250px)] min-h-[620px] max-h-[820px] border-2 border-[var(--spa-border-dim)] bg-[#060b16] overflow-hidden"
-        >
-          <UnitWebGLInspect
-            unitType={effectiveUnit}
-            unitDisplayName={`${formatUnitClassName(effectiveUnit)} · ${draftKit?.displayName || 'Default'}`}
-            cosmeticKit={draftKit}
-            factionHex={selectedTeamNation?.accentColor || faction?.accentColor || '#22d3ee'}
-            factionSymbolKey={selectedTeamNation?.symbolAssetKey || faction?.symbolAssetKey || ''}
-            shieldImpactTrigger={shieldImpactSeq}
-            explosionTrigger={explosionSeq}
-            defaultShowProjectileTest
-            className="w-full h-full border-0 rounded-none"
-          />
-
-          {/* Shared Map-Builder FloatingWindow for Kit Configuration */}
-          <FloatingWindow
-            title="Kit Configurator"
-            subtitle={
-              draftKit
-                ? `${draftKit.id > 0 ? `Wire #${draftKit.wireId}` : 'Unsaved Draft'} · ${draftKit.displayName || 'Untitled'}`
-                : 'No signature kit active'
-            }
-            badge={
-              draftKit ? (
-                <Badge
-                  variant="outline"
-                  className="h-4 rounded-none px-1.5 py-0 text-[9px] font-mono font-bold uppercase bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] text-[var(--spa-cyan)] shrink-0"
-                >
-                  {draftKit.rarity}
-                </Badge>
-              ) : undefined
-            }
-            accentColor={tabAccentColor}
-            isOpen={configOpen}
-            onClose={() => setConfigOpen(false)}
-            defaultAnchor="top-right"
-            defaultOffset={{ x: 14, y: 44 }}
-            boundsRef={stageBoundsRef}
-            zIndex={28}
-            widthClass="w-[416px]"
-            maxHeightClass="max-h-[calc(100%-56px)]"
-            footer={
-              draftKit ? (
-                <div className="flex flex-col gap-2">
-                  <div className="flex items-center gap-1.5">
-                    <DeckButton
-                      size="sm"
-                      variant="emerald"
-                      disabled={busy || savingKit || !jsonValid}
-                      onClick={() => void handleSaveKitDirect()}
-                      className="flex-1"
-                    >
-                      <Save className="size-3.5" />
-                      <span>
-                        {savingKit
-                          ? 'Saving...'
-                          : draftKit.id > 0
-                          ? 'Save Kit'
-                          : 'Create Kit'}
-                      </span>
-                    </DeckButton>
-                    <DeckIconButton
-                      size="sm"
-                      variant="outline"
-                      disabled={busy || savingKit}
-                      title="Duplicate into new draft"
-                      ariaLabel="Duplicate kit"
-                      onClick={handleDuplicateKit}
-                    >
-                      <Copy className="size-3.5" />
-                    </DeckIconButton>
-                    <DeckIconButton
-                      size="sm"
-                      variant="outline"
-                      disabled={busy || savingKit}
-                      title="Export JSON (download & copy)"
-                      ariaLabel="Export JSON"
-                      onClick={handleExportJson}
-                    >
-                      <Download className="size-3.5" />
-                    </DeckIconButton>
-                    <DeckIconButton
-                      size="sm"
-                      variant="outline"
-                      disabled={busy || savingKit}
-                      title="Unlink kit from pilot"
-                      ariaLabel="Unlink kit"
-                      onClick={() => onBindExistingKit(null)}
-                    >
-                      <Unlink className="size-3.5" />
-                    </DeckIconButton>
-                    {draftKit.id > 0 && (
-                      <InlineConfirmArm
-                        disabled={busy || savingKit}
-                        busy={savingKit}
-                        ariaLabel="Deactivate kit"
-                        confirmPrompt="DEACTIVATE?"
-                        onConfirm={() => void handleDeactivateKit()}
-                      />
-                    )}
-                  </div>
-                </div>
-              ) : undefined
-            }
-          >
-            {!draftKit ? (
-              <div className="flex flex-col items-center justify-center gap-3 p-5 text-center">
-                <Palette className="size-7 text-[var(--spa-cyan)] opacity-75" />
-                <p className="font-mono text-[11px] leading-relaxed text-[var(--spa-text-secondary)]">
-                  Select an existing signature kit in the top command bar or spin up a fresh draft
-                  to author hull liveries, holographic shield crests, thruster trails, combat FX,
-                  and collector card styling.
-                </p>
-                <DeckButton
-                  size="sm"
-                  variant="cyan"
-                  disabled={busy || savingKit}
-                  onClick={() => onChangeDraft(createDefaultCosmeticKitDraft(pilot))}
-                >
-                  <Plus className="size-3.5" />
-                  <span>Create New Draft Kit</span>
-                </DeckButton>
-              </div>
-            ) : (
-              <div className="flex flex-col gap-3 p-3">
-                {/* Section Tabs (TacticalSegmentedControl) */}
-                <TacticalSegmentedControl
-                  value={activeTab}
-                  onValueChange={setActiveTab}
-                  options={STUDIO_TAB_OPTIONS}
-                  accent={
-                    activeTab === 'hull'
-                      ? 'amber'
-                      : activeTab === 'card'
-                      ? 'magenta'
-                      : activeTab === 'combat'
-                      ? 'danger'
-                      : 'cyan'
-                  }
-                  size="sm"
-                  fullWidth
-                  ariaLabel="Kit Configurator Section"
-                />
-
-                {/* TAB 1: KIT IDENTITY, TEAM FACTION, ARCHETYPES, HARMONY & JSON */}
-                {activeTab === 'kit' && (
-                  <div className="flex flex-col gap-2.5">
-                    <TacticalField label="Kit Display Name">
-                      <input
-                        className={DECK_INPUT_CLS}
-                        value={draftKit.displayName}
-                        onChange={(e) => updateField('displayName', e.target.value)}
-                        placeholder="Vance Crimson Ace"
-                      />
-                    </TacticalField>
-
-                    <TacticalField label="Slug">
-                      <input
-                        className={DECK_INPUT_CLS}
-                        value={draftKit.slug}
-                        onChange={(e) => updateField('slug', e.target.value)}
-                        placeholder="vance_crimson_ace"
-                      />
-                    </TacticalField>
-
-                    <TacticalField label="Rarity Tier">
-                      <TacticalSegmentedControl
-                        value={draftKit.rarity}
-                        onValueChange={(v) => updateField('rarity', v as CosmeticKitRarity)}
-                        options={RARITY_SEGMENT_OPTIONS}
-                        accent="amber"
-                        size="sm"
-                        fullWidth
-                        ariaLabel="Kit Rarity"
-                      />
-                    </TacticalField>
-
-                    <TacticalField
-                      label="Team / Lore Faction"
-                      headerRight={
-                        teamCrestUrl ? (
-                          <img
-                            src={teamCrestUrl}
-                            alt={selectedTeamNation?.name || 'Crest'}
-                            className="size-4 object-contain"
-                          />
-                        ) : undefined
-                      }
-                      hint="Binds esports team / LoreNation crest automatically to shield & card."
-                    >
-                      <TacticalSelect
-                        size="sm"
-                        searchable
-                        accent="magenta"
-                        ariaLabel="Team or Lore Faction"
-                        placeholder="None (Unbound)"
-                        searchPlaceholder="Filter nations & teams..."
-                        value={draftKit.teamFactionKey || ''}
-                        options={nationSelectOptions}
-                        onValueChange={(v) => updateField('teamFactionKey', v)}
-                      />
-                    </TacticalField>
-
-                    <TacticalField label="Optional .GLB Mesh URL">
-                      <input
-                        className={DECK_INPUT_CLS}
-                        value={draftKit.glbAssetUrl}
-                        onChange={(e) => updateField('glbAssetUrl', e.target.value)}
-                        placeholder="https://.../hull.glb"
-                      />
-                    </TacticalField>
-
-                    <TacticalField
-                      label="Starter Archetypes"
-                      headerRight={<Wand2 className="size-3 text-[var(--spa-amber)]" />}
-                    >
-                      <div className="flex flex-wrap gap-1">
-                        {STARTER_KIT_ARCHETYPES.map((arch) => (
-                          <DeckButton
-                            key={arch.id}
-                            size="sm"
-                            variant="outline"
-                            onClick={() => handleApplyArchetype(arch.id)}
-                          >
-                            {arch.label}
-                          </DeckButton>
-                        ))}
-                      </div>
-                    </TacticalField>
-
-                    <TacticalField
-                      label="Color Harmony Auto-Fill"
-                      hint={`Derives coordinated palette from Primary (${draftKit.primaryHex || '#22d3ee'}).`}
-                    >
-                      <div className="grid grid-cols-3 gap-1">
-                        {(['complementary', 'analogous', 'triadic'] as const).map((mode) => (
-                          <DeckButton
-                            key={mode}
-                            size="sm"
-                            variant="cyan"
-                            onClick={() => handleApplyHarmony(mode)}
-                          >
-                            {mode}
-                          </DeckButton>
-                        ))}
-                      </div>
-                    </TacticalField>
-
-                    <ValidatedJsonDrawer
-                      label="Kit v2 JSON Import / Edit"
-                      value={jsonDrawerValue}
-                      onChangeValid={handleJsonDrawerChange}
-                      onValidityChange={setJsonValid}
-                      rows={8}
-                    />
-                  </div>
-                )}
-
-                {/* TAB 2: HULL MULTI-ZONE, PATTERN TRANSFORM, DECALS & 3-CHANNEL WEAR */}
-                {activeTab === 'hull' && (
-                  <div className="flex flex-col gap-2.5">
-                    <TacticalField
-                      label="Hull Paint Zones & Emissive"
-                      headerRight={<Sparkles className="size-3 text-[var(--spa-amber)]" />}
-                    >
-                      <div className="flex flex-col">
-                        <ColorFieldRow
-                          label="Primary (Zone 1)"
-                          value={draftKit.primaryHex}
-                          fallback="#22d3ee"
-                          onChange={(hex) => updateField('primaryHex', hex)}
-                        />
-                        <ColorFieldRow
-                          label="Secondary (Zone 2)"
-                          value={draftKit.secondaryHex}
-                          fallback="#0f172a"
-                          onChange={(hex) => updateField('secondaryHex', hex)}
-                        />
-                        <ColorFieldRow
-                          label="Tertiary Trim (Zone 3)"
-                          value={fx.tertiaryHex}
-                          fallback="#fbbf24"
-                          onChange={(hex) => updateFx('tertiaryHex', hex)}
-                        />
-                        <ColorFieldRow
-                          label="HDR Emissive"
-                          value={draftKit.emissiveHex}
-                          fallback="#38bdf8"
-                          onChange={(hex) => updateField('emissiveHex', hex)}
-                        />
-                      </div>
-                    </TacticalField>
-
-                    <div className="grid grid-cols-2 gap-2">
-                      <TacticalField label="Finish (0..10)">
-                        <TacticalSelect
-                          size="sm"
-                          accent="amber"
-                          value={String(draftKit.finishMode)}
-                          options={FINISH_OPTS}
-                          onValueChange={(v) => updateField('finishMode', Number(v))}
-                        />
-                      </TacticalField>
-                      <TacticalField label="Pattern (0..15)">
-                        <TacticalSelect
-                          size="sm"
-                          accent="amber"
-                          value={String(draftKit.patternType)}
-                          options={PATTERN_OPTS}
-                          onValueChange={(v) => updateField('patternType', Number(v))}
-                        />
-                      </TacticalField>
-                    </div>
-
-                    <TacticalSliderField
-                      label="Paint Opacity"
-                      accent="amber"
-                      value={fx.paintOpacity}
-                      min={0.1}
-                      max={1}
-                      step={0.02}
-                      onChange={(v) => updateFx('paintOpacity', v)}
-                    />
-                    <TacticalSliderField
-                      label="Clearcoat Strength"
-                      accent="amber"
-                      value={fx.clearcoatStrength}
-                      min={0}
-                      max={1}
-                      step={0.02}
-                      onChange={(v) => updateFx('clearcoatStrength', v)}
-                    />
-                    <TacticalSliderField
-                      label="Emissive Gain"
-                      accent="amber"
-                      value={draftKit.emissiveGain}
-                      min={0}
-                      max={5}
-                      step={0.05}
-                      unit="x"
-                      onChange={(v) => updateField('emissiveGain', v)}
-                    />
-                    <TacticalSliderField
-                      label="Roughness Bias"
-                      accent="amber"
-                      value={draftKit.roughnessBias}
-                      min={-0.5}
-                      max={0.5}
-                      step={0.02}
-                      onChange={(v) => updateField('roughnessBias', v)}
-                    />
-                    <TacticalSliderField
-                      label="Metallic Bias"
-                      accent="amber"
-                      value={draftKit.metallicBias}
-                      min={-0.5}
-                      max={0.5}
-                      step={0.02}
-                      onChange={(v) => updateField('metallicBias', v)}
-                    />
-
-                    {/* Pattern Transform */}
-                    <TacticalSliderField
-                      label="Pattern Scale"
-                      accent="cyan"
-                      value={draftKit.patternScale}
-                      min={0.25}
-                      max={4}
-                      step={0.05}
-                      onChange={(v) => updateField('patternScale', v)}
-                    />
-                    <TacticalSliderField
-                      label="Pattern Anim Speed"
-                      accent="cyan"
-                      value={draftKit.animSpeed}
-                      min={0}
-                      max={5}
-                      step={0.1}
-                      onChange={(v) => updateField('animSpeed', v)}
-                    />
-                    <TacticalSliderField
-                      label="Pattern Angle"
-                      accent="cyan"
-                      value={fx.patternAngleDeg}
-                      min={-180}
-                      max={180}
-                      step={1}
-                      integer
-                      unit="deg"
-                      onChange={(v) => updateFx('patternAngleDeg', v)}
-                    />
-                    <TacticalSliderField
-                      label="Pattern Offset X"
-                      accent="cyan"
-                      value={fx.patternOffsetX}
-                      min={-1}
-                      max={1}
-                      step={0.02}
-                      onChange={(v) => updateFx('patternOffsetX', v)}
-                    />
-                    <TacticalSliderField
-                      label="Pattern Offset Y"
-                      accent="cyan"
-                      value={fx.patternOffsetY}
-                      min={-1}
-                      max={1}
-                      step={0.02}
-                      onChange={(v) => updateFx('patternOffsetY', v)}
-                    />
-                    <TacticalSliderField
-                      label="Pattern Contrast"
-                      accent="cyan"
-                      value={fx.patternContrast}
-                      min={0.25}
-                      max={3}
-                      step={0.05}
-                      onChange={(v) => updateFx('patternContrast', v)}
-                    />
-                    <TacticalSwitchRow
-                      label="Invert Pattern Mask"
-                      size="sm"
-                      accent="cyan"
-                      checked={fx.patternInvert}
-                      onCheckedChange={(v) => updateFx('patternInvert', v)}
-                    />
-
-                    {/* Procedural Decal */}
-                    <TacticalField label="Hull Decal Stamp (0..8)">
-                      <TacticalSelect
-                        size="sm"
-                        accent="amber"
-                        value={String(fx.decalType)}
-                        options={DECAL_OPTS}
-                        onValueChange={(v) => updateFx('decalType', Number(v))}
-                      />
-                      <div className="pt-1">
-                        <ColorFieldRow
-                          label="Decal Color"
-                          value={fx.decalColorHex}
-                          fallback={fx.tertiaryHex || '#f8fafc'}
-                          onChange={(hex) => updateFx('decalColorHex', hex)}
-                        />
-                      </div>
-                    </TacticalField>
-                    <TacticalSliderField
-                      label="Decal Scale"
-                      accent="amber"
-                      value={fx.decalScale}
-                      min={0.25}
-                      max={2.5}
-                      step={0.05}
-                      onChange={(v) => updateFx('decalScale', v)}
-                    />
-                    <TacticalSliderField
-                      label="Decal Y Offset"
-                      accent="amber"
-                      value={fx.decalOffsetY}
-                      min={-0.4}
-                      max={0.4}
-                      step={0.02}
-                      onChange={(v) => updateFx('decalOffsetY', v)}
-                    />
-
-                    {/* 3-Channel Weathering */}
-                    <TacticalField label="Wear Tint Mode (0..3)">
-                      <TacticalSelect
-                        size="sm"
-                        accent="amber"
-                        value={String(fx.wearTintMode)}
-                        options={WEAR_TINT_OPTS}
-                        onValueChange={(v) => updateFx('wearTintMode', Number(v))}
-                      />
-                    </TacticalField>
-                    <TacticalSliderField
-                      label="Edge Chipping"
-                      accent="amber"
-                      value={draftKit.wearAmount}
-                      min={0}
-                      max={1}
-                      step={0.02}
-                      onChange={(v) => updateField('wearAmount', v)}
-                    />
-                    <TacticalSliderField
-                      label="Panel Grime"
-                      accent="amber"
-                      value={fx.grimeAmount}
-                      min={0}
-                      max={1}
-                      step={0.02}
-                      onChange={(v) => updateFx('grimeAmount', v)}
-                    />
-                    <TacticalSliderField
-                      label="Battle Scorch"
-                      accent="amber"
-                      value={fx.scorchAmount}
-                      min={0}
-                      max={1}
-                      step={0.02}
-                      onChange={(v) => updateFx('scorchAmount', v)}
-                    />
-                  </div>
-                )}
-
-                {/* TAB 3: SHIELD FX & HOLOGRAPHIC CREST PROJECTOR */}
-                {activeTab === 'shield' && (
-                  <div className="flex flex-col gap-2.5">
-                    <div className="px-2 py-1.5 border-2 border-[var(--spa-border-cyan)] bg-[var(--spa-cyan-dim)] font-mono text-[10px] text-[var(--spa-cyan)] flex items-center gap-1.5">
-                      <Shield className="size-3.5 shrink-0" />
-                      <span>Resting shield field RGB stays locked to Faction IFF.</span>
-                    </div>
-
-                    <TacticalField label="Shield Pattern (0..9)">
-                      <TacticalSelect
-                        size="sm"
-                        accent="cyan"
-                        value={String(draftKit.shieldPattern)}
-                        options={SHIELD_PATTERN_OPTS}
-                        onValueChange={(v) => updateField('shieldPattern', Number(v))}
-                      />
-                    </TacticalField>
-
-                    <TacticalField label="Impact Waveform (0..2)">
-                      <TacticalSelect
-                        size="sm"
-                        accent="cyan"
-                        value={String(fx.shieldImpactStyle)}
-                        options={SHIELD_IMPACT_OPTS}
-                        onValueChange={(v) => updateFx('shieldImpactStyle', Number(v))}
-                      />
-                      <div className="pt-1">
-                        <ColorFieldRow
-                          label="Impact Flash Tint"
-                          value={draftKit.shieldImpactHex}
-                          fallback="#f8fafc"
-                          onChange={(hex) => updateField('shieldImpactHex', hex)}
-                        />
-                      </div>
-                    </TacticalField>
-
-                    <TacticalSliderField
-                      label="Pattern Scale"
-                      accent="cyan"
-                      value={draftKit.shieldHexScale}
-                      min={0.3}
-                      max={4}
-                      step={0.05}
-                      onChange={(v) => updateField('shieldHexScale', v)}
-                    />
-                    <TacticalSliderField
-                      label="Pulse Speed"
-                      accent="cyan"
-                      value={draftKit.shieldPulseSpeed}
-                      min={0}
-                      max={4}
-                      step={0.05}
-                      onChange={(v) => updateField('shieldPulseSpeed', v)}
-                    />
-                    <TacticalSliderField
-                      label="Fresnel Power"
-                      accent="cyan"
-                      value={draftKit.shieldFresnelPower}
-                      min={0.5}
-                      max={6}
-                      step={0.1}
-                      onChange={(v) => updateField('shieldFresnelPower', v)}
-                    />
-                    <TacticalSliderField
-                      label="Shield Opacity"
-                      accent="cyan"
-                      value={fx.shieldOpacity}
-                      min={0.2}
-                      max={1.8}
-                      step={0.05}
-                      onChange={(v) => updateFx('shieldOpacity', v)}
-                    />
-                    <TacticalSliderField
-                      label="Rim Thickness"
-                      accent="cyan"
-                      value={fx.shieldRimThickness}
-                      min={0.4}
-                      max={2.5}
-                      step={0.05}
-                      onChange={(v) => updateFx('shieldRimThickness', v)}
-                    />
-                    <TacticalSliderField
-                      label="Rotation Speed"
-                      accent="cyan"
-                      value={fx.shieldRotationSpeed}
-                      min={-3}
-                      max={3}
-                      step={0.1}
-                      onChange={(v) => updateFx('shieldRotationSpeed', v)}
-                    />
-
-                    {/* Holographic Crest Projector */}
-                    <TacticalField
-                      label="Holographic Crest Source"
-                      headerRight={<Award className="size-3 text-[var(--spa-magenta)]" />}
-                    >
-                      <TacticalSegmentedControl
-                        value={fx.shieldCrestSource}
-                        onValueChange={(v) => updateFx('shieldCrestSource', v as ShieldCrestSource)}
-                        options={CREST_SOURCE_SEGMENT_OPTIONS}
-                        accent="magenta"
-                        size="sm"
-                        fullWidth
-                        ariaLabel="Shield Crest Source"
-                      />
-                    </TacticalField>
-
-                    {fx.shieldCrestSource === 'custom' && (
-                      <TacticalField label="Custom Crest Asset Key / URL">
-                        <input
-                          className={DECK_INPUT_CLS}
-                          value={fx.shieldCrestAssetKey}
-                          onChange={(e) => updateFx('shieldCrestAssetKey', e.target.value)}
-                          placeholder="lore/teams/my_team_crest.png"
-                        />
-                      </TacticalField>
-                    )}
-
-                    <TacticalField label="Crest Projection Mode (0..4)">
-                      <TacticalSelect
-                        size="sm"
-                        accent="magenta"
-                        value={String(fx.shieldCrestMode)}
-                        options={SHIELD_CREST_MODE_OPTS}
-                        onValueChange={(v) => updateFx('shieldCrestMode', Number(v))}
-                      />
-                    </TacticalField>
-
-                    <TacticalField label="Crest Color Mode (0..2)">
-                      <TacticalSelect
-                        size="sm"
-                        accent="magenta"
-                        value={String(fx.shieldCrestColorMode)}
-                        options={SHIELD_CREST_COLOR_OPTS}
-                        onValueChange={(v) => updateFx('shieldCrestColorMode', Number(v))}
-                      />
-                    </TacticalField>
-
-                    <TacticalSliderField
-                      label="Crest Scale"
-                      accent="magenta"
-                      value={fx.shieldCrestScale}
-                      min={0.2}
-                      max={1.3}
-                      step={0.02}
-                      onChange={(v) => updateFx('shieldCrestScale', v)}
-                    />
-                    <TacticalSliderField
-                      label="Crest Opacity"
-                      accent="magenta"
-                      value={fx.shieldCrestOpacity}
-                      min={0}
-                      max={1.4}
-                      step={0.02}
-                      onChange={(v) => updateFx('shieldCrestOpacity', v)}
-                    />
-                    <TacticalSliderField
-                      label="Holo Scanlines"
-                      accent="magenta"
-                      value={fx.shieldCrestScanlines}
-                      min={0}
-                      max={1}
-                      step={0.02}
-                      onChange={(v) => updateFx('shieldCrestScanlines', v)}
-                    />
-                    <TacticalSliderField
-                      label="Crest Angle"
-                      accent="magenta"
-                      value={fx.shieldCrestAngleDeg}
-                      min={-180}
-                      max={180}
-                      step={1}
-                      integer
-                      unit="deg"
-                      onChange={(v) => updateFx('shieldCrestAngleDeg', v)}
-                    />
-                  </div>
-                )}
-
-                {/* TAB 4: THRUSTER PLUME & RIBBON TRAILS */}
-                {activeTab === 'trail' && (
-                  <div className="flex flex-col gap-2.5">
-                    <TacticalField
-                      label="Plume Colors"
-                      headerRight={<Flame className="size-3 text-orange-400" />}
-                    >
-                      <ColorFieldRow
-                        label="Plume Core"
-                        value={draftKit.trailCoreHex}
-                        fallback="#e0f2fe"
-                        onChange={(hex) => updateField('trailCoreHex', hex)}
-                      />
-                      <ColorFieldRow
-                        label="Plume Outer Halo"
-                        value={draftKit.trailOuterHex}
-                        fallback="#22d3ee"
-                        onChange={(hex) => updateField('trailOuterHex', hex)}
-                      />
-                    </TacticalField>
-
-                    <TacticalField label="Ribbon Trail Style (0..9)">
-                      <TacticalSelect
-                        size="sm"
-                        accent="amber"
-                        value={String(draftKit.trailStyle)}
-                        options={TRAIL_STYLE_OPTS}
-                        onValueChange={(v) => updateField('trailStyle', Number(v))}
-                      />
-                    </TacticalField>
-
-                    <TacticalSliderField
-                      label="Width Scale"
-                      accent="amber"
-                      value={draftKit.trailWidthScale}
-                      min={0.3}
-                      max={2.5}
-                      step={0.05}
-                      unit="x"
-                      onChange={(v) => updateField('trailWidthScale', v)}
-                    />
-                    <TacticalSliderField
-                      label="Length Scale"
-                      accent="amber"
-                      value={draftKit.trailLengthScale}
-                      min={0.3}
-                      max={2.5}
-                      step={0.05}
-                      unit="x"
-                      onChange={(v) => updateField('trailLengthScale', v)}
-                    />
-                    <TacticalSliderField
-                      label="Flicker Intensity"
-                      accent="amber"
-                      value={fx.trailFlicker}
-                      min={0}
-                      max={1}
-                      step={0.02}
-                      onChange={(v) => updateFx('trailFlicker', v)}
-                    />
-                    <TacticalSliderField
-                      label="Core Ratio"
-                      accent="amber"
-                      value={fx.trailCoreRatio}
-                      min={0.12}
-                      max={0.85}
-                      step={0.02}
-                      onChange={(v) => updateFx('trailCoreRatio', v)}
-                    />
-                  </div>
-                )}
-
-                {/* TAB 5: PROJECTILES, TRACERS, MUZZLE & SIGNATURE DEATH FX */}
-                {activeTab === 'combat' && (
-                  <div className="flex flex-col gap-2.5">
-                    <TacticalField
-                      label="Weapon & Explosion Palette"
-                      headerRight={<Zap className="size-3 text-rose-400" />}
-                    >
-                      <ColorFieldRow
-                        label="Projectile Core"
-                        value={draftKit.projCoreHex}
-                        fallback="#ffffff"
-                        onChange={(hex) => updateField('projCoreHex', hex)}
-                      />
-                      <ColorFieldRow
-                        label="Projectile Glow"
-                        value={draftKit.projGlowHex}
-                        fallback="#38bdf8"
-                        onChange={(hex) => updateField('projGlowHex', hex)}
-                      />
-                      <ColorFieldRow
-                        label="Tracer Ribbon"
-                        value={draftKit.tracerHex}
-                        fallback="#38bdf8"
-                        onChange={(hex) => updateField('tracerHex', hex)}
-                      />
-                      <ColorFieldRow
-                        label="Muzzle Flash"
-                        value={draftKit.muzzleHex}
-                        fallback="#fbbf24"
-                        onChange={(hex) => updateField('muzzleHex', hex)}
-                      />
-                      <ColorFieldRow
-                        label="Explosion Primary"
-                        value={draftKit.explosionHex}
-                        fallback="#fb923c"
-                        onChange={(hex) => updateField('explosionHex', hex)}
-                      />
-                      <ColorFieldRow
-                        label="Explosion Secondary"
-                        value={fx.explosionSecondaryHex}
-                        fallback="#38bdf8"
-                        onChange={(hex) => updateFx('explosionSecondaryHex', hex)}
-                      />
-                    </TacticalField>
-
-                    <TacticalField label="Projectile Style (0..5)">
-                      <TacticalSelect
-                        size="sm"
-                        accent="cyan"
-                        value={String(fx.projStyle)}
-                        options={PROJ_STYLE_OPTS}
-                        onValueChange={(v) => updateFx('projStyle', Number(v))}
-                      />
-                    </TacticalField>
-
-                    <TacticalField label="Muzzle Style (0..3)">
-                      <TacticalSelect
-                        size="sm"
-                        accent="amber"
-                        value={String(fx.muzzleStyle)}
-                        options={MUZZLE_STYLE_OPTS}
-                        onValueChange={(v) => updateFx('muzzleStyle', Number(v))}
-                      />
-                    </TacticalField>
-
-                    <TacticalField label="Signature Death FX (0..5)">
-                      <TacticalSelect
-                        size="sm"
-                        accent="magenta"
-                        value={String(fx.deathFxStyle)}
-                        options={DEATH_FX_OPTS}
-                        onValueChange={(v) => updateFx('deathFxStyle', Number(v))}
-                      />
-                    </TacticalField>
-
-                    <TacticalSliderField
-                      label="Projectile Scale"
-                      accent="cyan"
-                      value={fx.projScale}
-                      min={0.5}
-                      max={2}
-                      step={0.05}
-                      unit="x"
-                      onChange={(v) => updateFx('projScale', v)}
-                    />
-                    <TacticalSliderField
-                      label="Tracer Length Scale"
-                      accent="cyan"
-                      value={fx.tracerLengthScale}
-                      min={0.3}
-                      max={2.5}
-                      step={0.05}
-                      unit="x"
-                      onChange={(v) => updateFx('tracerLengthScale', v)}
-                    />
-                  </div>
-                )}
-
-                {/* TAB 6: 4-LAYER COLLECTOR CARD V2 */}
-                {activeTab === 'card' && (
-                  <div className="flex flex-col gap-2.5">
-                    <TacticalField
-                      label="Layer 1 · Backdrop (12)"
-                      headerRight={<Layers className="size-3 text-[var(--spa-magenta)]" />}
-                    >
-                      <TacticalSelect
-                        size="sm"
-                        accent="magenta"
-                        value={draftKit.cardBgPreset}
-                        options={CARD_BG_OPTS}
-                        onValueChange={(v) => updateField('cardBgPreset', v as CardBgPreset)}
-                      />
-                      <div className="pt-1">
-                        <ColorFieldRow
-                          label="Backdrop Primary"
-                          value={draftKit.cardBgHex1}
-                          fallback={draftKit.primaryHex || '#0ea5e9'}
-                          onChange={(hex) => updateField('cardBgHex1', hex)}
-                        />
-                        <ColorFieldRow
-                          label="Backdrop Secondary"
-                          value={draftKit.cardBgHex2}
-                          fallback={draftKit.secondaryHex || '#0f172a'}
-                          onChange={(hex) => updateField('cardBgHex2', hex)}
-                        />
-                      </div>
-                    </TacticalField>
-
-                    <TacticalField label="Layer 3 · FX Overlay (10)">
-                      <TacticalSelect
-                        size="sm"
-                        accent="magenta"
-                        value={draftKit.cardOverlayPreset}
-                        options={CARD_OVERLAY_OPTS}
-                        onValueChange={(v) =>
-                          updateField('cardOverlayPreset', v as CardOverlayPreset)
-                        }
-                      />
-                    </TacticalField>
-
-                    <TacticalField label="Layer 4 · Rarity Frame (8)">
-                      <TacticalSelect
-                        size="sm"
-                        accent="magenta"
-                        value={draftKit.cardFramePreset}
-                        options={CARD_FRAME_OPTS}
-                        onValueChange={(v) =>
-                          updateField('cardFramePreset', v as CardFramePreset)
-                        }
-                      />
-                    </TacticalField>
-
-                    <TacticalSliderField
-                      label="Overlay / Foil Intensity"
-                      accent="magenta"
-                      value={draftKit.cardFoilIntensity}
-                      min={0}
-                      max={1}
-                      step={0.02}
-                      onChange={(v) => updateField('cardFoilIntensity', v)}
-                    />
-
-                    <TacticalSwitchRow
-                      label="Team Crest Watermark"
-                      size="sm"
-                      accent="magenta"
-                      checked={fx.cardShowTeamCrest}
-                      onCheckedChange={(v) => updateFx('cardShowTeamCrest', v)}
-                    />
-
-                    <TacticalSliderField
-                      label="Crest Watermark Opacity"
-                      accent="magenta"
-                      value={fx.cardCrestOpacity}
-                      min={0.05}
-                      max={0.8}
-                      step={0.02}
-                      onChange={(v) => updateFx('cardCrestOpacity', v)}
-                    />
-
-                    <TacticalSliderField
-                      label="Portrait Rim Gain"
-                      accent="magenta"
-                      value={fx.cardPortraitRimGain}
-                      min={0}
-                      max={2.5}
-                      step={0.05}
-                      unit="x"
-                      onChange={(v) => updateFx('cardPortraitRimGain', v)}
-                    />
-
-                    <TacticalField label="Sponsor Tag Ribbon">
-                      <input
-                        className={DECK_INPUT_CLS}
-                        value={fx.cardSponsorTag}
-                        onChange={(e) => updateFx('cardSponsorTag', e.target.value)}
-                        placeholder="e.g. NOVA ESPORTS"
-                        maxLength={32}
-                      />
-                    </TacticalField>
-                  </div>
-                )}
-              </div>
-            )}
-          </FloatingWindow>
-        </div>
-
-        {/* Right: Permanently Docked 4-Layer Pilot Collector Card Rail */}
-        <div className="flex flex-col items-center justify-between gap-3 rounded-none border-2 border-[var(--spa-border-dim)] bg-[var(--spa-surface-bulkhead)] p-3">
-          <div className="w-full flex items-center justify-between border-b border-[var(--spa-border-dim)] pb-2">
-            <span className="font-mono text-[10px] font-bold uppercase tracking-[0.1em] text-[var(--spa-text-secondary)]">
-              [Collector Card]
-            </span>
-            <Badge
-              variant="outline"
-              className="h-4 rounded-none px-1.5 py-0 text-[9px] font-mono font-bold uppercase bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] text-[var(--spa-magenta)]"
-            >
-              LIVE 4-LAYER
-            </Badge>
-          </div>
-
-          <div className="w-full max-w-[216px] my-auto">
-            <PilotCollectorCard
-              pilot={pilot}
-              rank={rank}
-              faction={selectedTeamNation || faction}
-              cosmeticKit={draftKit}
-            />
-          </div>
-
-          <div className="w-full flex flex-col gap-1.5 border-t border-[var(--spa-border-dim)] pt-2 font-mono text-[10px] text-[var(--spa-text-secondary)]">
-            <div className="flex items-center justify-between">
-              <span className="uppercase">Kit</span>
-              <span className="text-[var(--spa-text-primary)] truncate max-w-[140px]">
-                {draftKit ? draftKit.displayName : 'Unbound'}
-              </span>
-            </div>
-            <div className="flex items-center justify-between">
-              <span className="uppercase">Team Crest</span>
-              <span className="text-[var(--spa-cyan)] truncate max-w-[130px]">
-                {selectedTeamNation?.name || 'None'}
-              </span>
-            </div>
-            <div className="flex items-center justify-between">
-              <span className="uppercase">Window</span>
-              <button
-                type="button"
-                onClick={() => setConfigOpen((o) => !o)}
-                className="text-[var(--spa-amber)] hover:underline uppercase cursor-pointer"
-              >
-                {configOpen ? 'Visible' : 'Reopen'}
-              </button>
-            </div>
-          </div>
-        </div>
+      {/* Full-Bounds Zero-Scroll WebGL2 Ship Stage */}
+      <div className="relative flex-1 min-h-0 w-full border-2 border-[var(--spa-border-dim)] bg-[#060b16] overflow-hidden">
+        <UnitWebGLInspect
+          unitType={effectiveUnit}
+          unitDisplayName={`${formatUnitClassName(effectiveUnit)} · ${draftKit?.displayName || 'Default'}`}
+          cosmeticKit={draftKit}
+          factionHex={selectedTeamNation?.accentColor || faction?.accentColor || '#22d3ee'}
+          factionSymbolKey={selectedTeamNation?.symbolAssetKey || faction?.symbolAssetKey || ''}
+          shieldImpactTrigger={shieldImpactSeq}
+          explosionTrigger={explosionSeq}
+          defaultShowProjectileTest
+          className="w-full h-full border-0 rounded-none"
+        />
       </div>
+
+      {/* Full-Viewport Portaled FloatingWindow (draggable anywhere over the entire window) */}
+      {typeof document !== 'undefined' ? createPortal(floatingConfigurator, document.body) : null}
     </div>
   );
 };

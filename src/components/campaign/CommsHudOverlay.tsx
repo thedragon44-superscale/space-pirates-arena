@@ -21,13 +21,17 @@ export interface CommsHudOverlayProps {
   incomingEvent: SPACommsEventSnapshot | null;
   topOffsetPx?: number;
   bottomOffsetPx?: number; // kept optional for caller compatibility
+  /** Bypass player match_dialogue_enabled setting (used by Admin Studio Live Test preview). */
+  forceShow?: boolean;
 }
 
 export const CommsHudOverlay: React.FC<CommsHudOverlayProps> = ({
   incomingEvent,
   topOffsetPx = 12,
+  forceShow = false,
 }) => {
   const matchDialogueEnabled = useSettingsStore((s) => s.matchDialogueEnabled);
+  const dialogueActive = forceShow || matchDialogueEnabled;
   const [activeEvent, setActiveEvent] = useState<SPACommsEventSnapshot | null>(null);
   const [visibleChars, setVisibleChars] = useState<number>(0);
   const activePriorityRef = useRef<number>(-999);
@@ -36,7 +40,7 @@ export const CommsHudOverlay: React.FC<CommsHudOverlayProps> = ({
 
   // Immediately silence & dismiss Comms-HUD when match_dialogue_enabled is toggled off
   useEffect(() => {
-    if (!matchDialogueEnabled) {
+    if (!dialogueActive) {
       cancelPlaybackRef.current?.();
       cancelPlaybackRef.current = null;
       narrativeAudio.stop();
@@ -44,13 +48,13 @@ export const CommsHudOverlay: React.FC<CommsHudOverlayProps> = ({
       setActiveEvent(null);
       setVisibleChars(0);
     }
-  }, [matchDialogueEnabled]);
+  }, [dialogueActive]);
 
   useEffect(() => {
     if (!incomingEvent || incomingEvent.eventId === lastHandledIdRef.current) return;
 
     // Mark seen even while muted/disabled so toggling dialogue back on doesn't replay stale lines
-    if (!matchDialogueEnabled) {
+    if (!dialogueActive) {
       lastHandledIdRef.current = incomingEvent.eventId;
       return;
     }
@@ -74,18 +78,18 @@ export const CommsHudOverlay: React.FC<CommsHudOverlayProps> = ({
       dialogueText: incomingEvent.dialogueText,
       fallbackDurationMs: incomingEvent.durationMs,
       radioFilter: true,
-      isMatchDialogue: true,
+      isMatchDialogue: !forceShow,
       onComplete: () => {
         setActiveEvent((cur) => (cur?.eventId === incomingEvent.eventId ? null : cur));
         activePriorityRef.current = -999;
       },
     });
     cancelPlaybackRef.current = handle.cancel;
-  }, [incomingEvent, activeEvent, matchDialogueEnabled]);
+  }, [incomingEvent, activeEvent, dialogueActive, forceShow]);
 
   // Crisp rapid typewriter reveal for non-blocking comms banner
   useEffect(() => {
-    if (!activeEvent || !matchDialogueEnabled) return;
+    if (!activeEvent || !dialogueActive) return;
     const total = activeEvent.dialogueText.length;
     if (total === 0) return;
 
@@ -104,7 +108,7 @@ export const CommsHudOverlay: React.FC<CommsHudOverlayProps> = ({
     };
     raf = window.requestAnimationFrame(step);
     return () => window.cancelAnimationFrame(raf);
-  }, [activeEvent, matchDialogueEnabled]);
+  }, [activeEvent, dialogueActive]);
 
   // Ensure audio ducking releases cleanly on unmount
   useEffect(() => {
@@ -114,7 +118,7 @@ export const CommsHudOverlay: React.FC<CommsHudOverlayProps> = ({
     };
   }, []);
 
-  if (!matchDialogueEnabled || !activeEvent) return null;
+  if (!dialogueActive || !activeEvent) return null;
 
   const theme = getFactionTheme(activeEvent.frameStyle);
   const isEnemy = activeEvent.side === 'enemy';

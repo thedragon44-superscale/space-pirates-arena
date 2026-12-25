@@ -11,6 +11,8 @@ import {
   adminFetchCampaignSnapshot,
 } from '../../../services/campaignAdminService';
 import { MapDefinition, fetchMaps } from '../../../services/mapService';
+import { fetchAdminPilotCatalog } from '../../../services/pilotAdminService';
+import type { PilotPackConfig } from '../../../services/pilotFleetService';
 import {
   LoreAISnapshot,
   SPAAdminConfigResponse,
@@ -58,11 +60,16 @@ export const CampaignBuilderStudio: React.FC<CampaignBuilderStudioProps> = ({
   const [spaConfig, setSpaConfig] = useState<SPAAdminConfigResponse | null>(null);
   const [loreAI, setLoreAI] = useState<LoreAISnapshot | null>(null);
   const [maps, setMaps] = useState<MapDefinition[]>([]);
+  const [packConfigs, setPackConfigs] = useState<PilotPackConfig[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
+  const [refreshNonce, setRefreshNonce] = useState<number>(0);
   const [activePanelDirty, setActivePanelDirty] = useState<boolean>(false);
   const [pendingNav, setPendingNav] = useState<
-    null | { kind: 'panel'; panel: BuilderPanel } | { kind: 'refresh' }
+    | null
+    | { kind: 'panel'; panel: BuilderPanel }
+    | { kind: 'refresh' }
+    | { kind: 'suite'; suite: DeckOpsSuiteId }
   >(null);
 
   const isAdmin = isHouseAdminRole(player.role);
@@ -72,18 +79,21 @@ export const CampaignBuilderStudio: React.FC<CampaignBuilderStudioProps> = ({
     setLoading(true);
     setError(null);
     try {
-      const [snap, med, cfg, lore, mapList] = await Promise.all([
+      const [snap, med, cfg, lore, mapList, pilotCat] = await Promise.all([
         adminFetchCampaignSnapshot(),
         adminFetchCampaignMedia().catch(() => ({ portraits: [], audioFiles: [] })),
         adminFetchSPAConfig(),
         fetchSPALoreAI(true),
         fetchMaps('arena').catch(() => [] as MapDefinition[]),
+        fetchAdminPilotCatalog().catch(() => null),
       ]);
       setSnapshot(snap);
       setMedia(med);
       setSpaConfig(cfg);
       setLoreAI(lore);
       setMaps(mapList);
+      setPackConfigs(Array.isArray(pilotCat?.packConfigs) ? pilotCat.packConfigs : []);
+      setRefreshNonce((n) => n + 1);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to load Campaign Builder');
     } finally {
@@ -119,6 +129,18 @@ export const CampaignBuilderStudio: React.FC<CampaignBuilderStudioProps> = ({
     void refreshAll();
   }, [activePanelDirty, refreshAll]);
 
+  const requestSuiteChange = useCallback(
+    (suite: DeckOpsSuiteId) => {
+      if (!onSelectSuite) return;
+      if (activePanelDirty) {
+        setPendingNav({ kind: 'suite', suite });
+        return;
+      }
+      onSelectSuite(suite);
+    },
+    [activePanelDirty, onSelectSuite]
+  );
+
   const confirmDiscardAndProceed = useCallback(() => {
     const target = pendingNav;
     setPendingNav(null);
@@ -126,10 +148,12 @@ export const CampaignBuilderStudio: React.FC<CampaignBuilderStudioProps> = ({
     if (!target) return;
     if (target.kind === 'panel') {
       setPanel(target.panel);
+    } else if (target.kind === 'suite') {
+      onSelectSuite?.(target.suite);
     } else {
       void refreshAll();
     }
-  }, [pendingNav, refreshAll]);
+  }, [pendingNav, refreshAll, onSelectSuite]);
 
   if (!isAdmin) {
     return (
@@ -193,7 +217,7 @@ export const CampaignBuilderStudio: React.FC<CampaignBuilderStudioProps> = ({
             <EngineeringSuitePills
               player={player}
               activeSuite="campaign-builder"
-              onSelectSuite={onSelectSuite}
+              onSelectSuite={onSelectSuite ? requestSuiteChange : undefined}
             />
           }
           center={
@@ -268,6 +292,7 @@ export const CampaignBuilderStudio: React.FC<CampaignBuilderStudioProps> = ({
                     snapshot={snapshot}
                     media={media}
                     nations={loreAI?.nations || []}
+                    refreshNonce={refreshNonce}
                     onSnapshotUpdated={setSnapshot}
                     onMediaRefresh={refreshMedia}
                     onDirtyChange={setActivePanelDirty}
@@ -278,6 +303,7 @@ export const CampaignBuilderStudio: React.FC<CampaignBuilderStudioProps> = ({
                   <CutsceneSequencerPanel
                     snapshot={snapshot}
                     media={media}
+                    refreshNonce={refreshNonce}
                     onSnapshotUpdated={setSnapshot}
                     onMediaRefresh={refreshMedia}
                     onDirtyChange={setActivePanelDirty}
@@ -303,6 +329,8 @@ export const CampaignBuilderStudio: React.FC<CampaignBuilderStudioProps> = ({
                     rulesets={spaConfig?.rulesets || []}
                     units={spaConfig?.units || {}}
                     commanders={loreAI?.commanders || []}
+                    packConfigs={packConfigs}
+                    refreshNonce={refreshNonce}
                     onSnapshotUpdated={setSnapshot}
                     onMediaRefresh={refreshMedia}
                     onDirtyChange={setActivePanelDirty}
@@ -321,6 +349,8 @@ export const CampaignBuilderStudio: React.FC<CampaignBuilderStudioProps> = ({
           description={
             pendingNav?.kind === 'refresh'
               ? 'Refreshing from PostgreSQL will overwrite uncommitted edits in the active panel.'
+              : pendingNav?.kind === 'suite'
+              ? `Leaving Campaign Builder will discard uncommitted edits in ${PANEL_SUBMODE_LABELS[panel]}.`
               : `Switching to ${
                   pendingNav?.kind === 'panel' ? PANEL_SUBMODE_LABELS[pendingNav.panel] : ''
                 } will discard uncommitted edits in ${PANEL_SUBMODE_LABELS[panel]}.`
