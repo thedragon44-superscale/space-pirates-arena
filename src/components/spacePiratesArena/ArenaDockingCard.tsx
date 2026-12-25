@@ -4,7 +4,7 @@
 // rank SVG medallions, Drone slots, sprite-only hull pills, telemetry tooltips &
 // vertical emergent squad properties) with Barracks.
 import React, { useEffect, useMemo, useState } from 'react';
-import { ExternalLink, Shield, Users } from 'lucide-react';
+import { Anchor, ExternalLink, Shield, Users } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { ChamferButton, TacticalFrame } from '@/components/ui/tactical';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
@@ -265,12 +265,18 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = React.memo(
           variant="telemetry"
           chamfer="md"
           accent="amber"
+          className="w-full min-w-0"
           contentClassName="p-3.5 gap-3"
         >
           <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--spa-border-dim)]">
-            <span className="font-display text-sm font-bold uppercase tracking-wider text-[var(--spa-text-primary)]">
-              {headerTitle}
-            </span>
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="size-6 spa-surface-well spa-chamfer-sm flex items-center justify-center text-[var(--spa-amber-hot)] shrink-0">
+                <Anchor className="size-3.5" />
+              </div>
+              <span className="font-display text-sm font-bold uppercase tracking-wider text-[var(--spa-text-primary)] truncate">
+                {headerTitle}
+              </span>
+            </div>
             {headerRight}
           </div>
           {externalStatus && (
@@ -315,6 +321,7 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = React.memo(
         readOnly
         title={headerTitle}
         headerRight={headerRight}
+        className="w-full min-w-0"
         statusToast={
           externalStatus
             ? { kind: externalStatus.kind, text: externalStatus.text }

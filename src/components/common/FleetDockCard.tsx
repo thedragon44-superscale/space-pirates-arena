@@ -3,6 +3,7 @@
 // shared across Arena Lobby, Barracks, Admin AI Naval Commander Studio, and Campaign Curated Loadout.
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   Anchor,
   Award,
   Bot,
@@ -36,8 +37,16 @@ import {
   resolveSquadDroneFallbackSummary,
 } from '../../utils/pilotFleetValidation';
 import { ENV_OBJECT_TYPE_META, EnvObjectType } from '../../services/envService';
+import type {
+  CatalogDoctrine,
+  CatalogPerk,
+  CatalogSkill,
+  PilotProfile,
+  PilotRank,
+} from '../../services/pilotAdminService';
 import type { PlayerFleetPilotSlot, PlayerPilotCatalogResponse } from '../../services/pilotFleetService';
 import {
+  LoreNation,
   SPAResource,
   SPASquadComp,
   SPASquadDoctrine,
@@ -69,6 +78,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
+import { getPilotRankTheme } from './PilotCcgCard';
 import { RankSymbolIcon } from './RankSymbolIcon';
 import { UnitCcgCard } from './UnitCcgCard';
 
@@ -419,6 +429,955 @@ const HANGAR_SCRIM_STYLE: React.CSSProperties = {
   backgroundImage:
     'linear-gradient(180deg, rgba(5,8,15,0.68) 0%, rgba(5,8,15,0.82) 55%, rgba(5,8,15,0.90) 100%), repeating-linear-gradient(0deg, rgba(255,255,255,0.028) 0px, rgba(255,255,255,0.028) 1px, transparent 1px, transparent 3px)',
 };
+
+const BAY_CARD_CLIP =
+  'polygon(10px 0, calc(100% - 10px) 0, 100% 10px, 100% calc(100% - 10px), calc(100% - 10px) 100%, 10px 100%, 0 calc(100% - 10px), 0 10px)';
+
+const BAY_HULL_POD_CLIP =
+  'polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px)';
+
+const BAY_GRID_CLASS =
+  'grid grid-cols-[repeat(auto-fill,minmax(148px,1fr))] sm:grid-cols-[repeat(auto-fill,minmax(168px,1fr))] gap-2.5';
+
+const BAY_FACTION_FALLBACK: Record<string, string> = {
+  iun: '#38bdf8',
+  voss_syndicates: '#f97316',
+  cloud_leagues: '#a855f7',
+  vesper_monarchy: '#fbbf24',
+  independent: '#94a3b8',
+};
+
+function parseBayHexRgb(raw?: string | null): [number, number, number] | null {
+  const s = (raw || '').trim().replace(/^#/, '');
+  if (/^[0-9a-fA-F]{3}$/.test(s)) {
+    return [
+      parseInt(s[0] + s[0], 16),
+      parseInt(s[1] + s[1], 16),
+      parseInt(s[2] + s[2], 16),
+    ];
+  }
+  if (/^[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/.test(s)) {
+    return [
+      parseInt(s.slice(0, 2), 16),
+      parseInt(s.slice(2, 4), 16),
+      parseInt(s.slice(4, 6), 16),
+    ];
+  }
+  return null;
+}
+
+function bayHexToRgba(hex: string, alpha: number): string {
+  const rgb = parseBayHexRgb(hex);
+  if (!rgb) return `rgba(148, 163, 184, ${alpha})`;
+  return `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${alpha})`;
+}
+
+function darkenBayHex(hex: string, factor = 0.62): string {
+  const rgb = parseBayHexRgb(hex);
+  if (!rgb) return '#475569';
+  const r = Math.max(0, Math.min(255, Math.round(rgb[0] * factor)));
+  const g = Math.max(0, Math.min(255, Math.round(rgb[1] * factor)));
+  const b = Math.max(0, Math.min(255, Math.round(rgb[2] * factor)));
+  return `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`;
+}
+
+interface PilotBayCardProps {
+  sqId: number;
+  slotIdx: number;
+  unitClass?: string;
+  cfg: SPAUnitConfig | null;
+  pilot?: PilotProfile;
+  rank?: PilotRank;
+  faction?: LoreNation;
+  pilotDoctrines: CatalogDoctrine[];
+  pilotSkills: CatalogSkill[];
+  pilotPerks: CatalogPerk[];
+  droneFallbackLabel?: string | null;
+  slotErr?: string;
+  isSlotConflict: boolean;
+  conflictReason?: string | null;
+  prefMatched: boolean;
+  isLeaderSlot: boolean;
+  readOnly: boolean;
+  shieldBarPct: number;
+  hullBarPct: number;
+  thirdBarPct: number;
+  useCargoBar: boolean;
+  isDraggable: boolean;
+  isDraggingSelf: boolean;
+  isDropTarget: boolean;
+  onDragStart: (e: React.DragEvent<HTMLDivElement>) => void;
+  onDragOver: (e: React.DragEvent<HTMLDivElement>) => void;
+  onDragLeave: () => void;
+  onDrop: (e: React.DragEvent<HTMLDivElement>) => void;
+  onDragEnd: () => void;
+  onOpenEnlist: () => void;
+  onOpenHullDocker: () => void;
+  onUndockUnit: () => void;
+  onInspectPilot?: (pilotId: number) => void;
+  onClearPilot?: () => void;
+}
+
+const PilotBayCard: React.FC<PilotBayCardProps> = React.memo(
+  ({
+    sqId,
+    slotIdx,
+    unitClass,
+    cfg,
+    pilot,
+    rank,
+    faction,
+    pilotDoctrines,
+    pilotSkills,
+    pilotPerks,
+    droneFallbackLabel,
+    slotErr,
+    isSlotConflict,
+    conflictReason,
+    prefMatched,
+    isLeaderSlot,
+    readOnly,
+    shieldBarPct,
+    hullBarPct,
+    thirdBarPct,
+    useCargoBar,
+    isDraggable,
+    isDraggingSelf,
+    isDropTarget,
+    onDragStart,
+    onDragOver,
+    onDragLeave,
+    onDrop,
+    onDragEnd,
+    onOpenEnlist,
+    onOpenHullDocker,
+    onUndockUnit,
+    onInspectPilot,
+    onClearPilot,
+  }) => {
+    const [portraitBroken, setPortraitBroken] = useState(false);
+    const [bgBroken, setBgBroken] = useState(false);
+    const [factionIconBroken, setFactionIconBroken] = useState(false);
+
+    const portraitUrl = pilot ? resolveNarrativeMediaUrl(pilot.portraitAssetKey) : '';
+    const bgUrl = pilot ? resolveNarrativeMediaUrl(pilot.backgroundAssetKey) : '';
+    const factionSymbolUrl = faction ? resolveNarrativeMediaUrl(faction.symbolAssetKey) : '';
+
+    useEffect(() => setPortraitBroken(false), [portraitUrl]);
+    useEffect(() => setBgBroken(false), [bgUrl]);
+    useEffect(() => setFactionIconBroken(false), [factionSymbolUrl]);
+
+    const portraitFraming = useMemo(
+      () => mergeSpriteFraming(defaultSpriteFraming(false), pilot?.portraitFraming),
+      [pilot?.portraitFraming]
+    );
+
+    const isCmdShip = Boolean(cfg?.isCommandShip);
+    const hasError = Boolean(slotErr || isSlotConflict);
+    const spriteUrl = unitClass ? getUnitSpriteUrl(unitClass) : '';
+    const hullDisplayName = cfg ? cfg.displayName || formatUnitClassName(unitClass || '') : '';
+    const spriteRotDeg = unitClass ? getUnitDisplayRotationDeg(unitClass) : 0;
+
+    const rankTheme = getPilotRankTheme(pilot?.rankSlug ?? 'ensign');
+    const framePrimary =
+      (pilot?.cardFrameColor || '').trim() ||
+      (rank?.accentColor || '').trim() ||
+      rankTheme.primary;
+    const frameSecondary = (pilot?.cardFrameColor || '').trim()
+      ? darkenBayHex(framePrimary, 0.62)
+      : (rank?.accentColorSecondary || '').trim() || rankTheme.secondary;
+    const railColor =
+      (pilot?.cardRailColor || '').trim() ||
+      (faction?.accentColor || '').trim() ||
+      (pilot ? BAY_FACTION_FALLBACK[pilot.factionSlug] : undefined) ||
+      '#38bdf8';
+
+    const resolvedFactionName = faction?.name || (pilot ? formatSnakeLabel(pilot.factionSlug) : '');
+    const factionInitials = resolvedFactionName
+      .split(/[\s_-]+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((w) => w[0]?.toUpperCase() ?? '')
+      .join('');
+    const pilotInitials = pilot
+      ? pilot.name
+          .split(/\s+/)
+          .filter(Boolean)
+          .slice(0, 2)
+          .map((w) => w[0]?.toUpperCase() ?? '')
+          .join('')
+      : '';
+
+    const frameBackground = hasError
+      ? 'linear-gradient(155deg, #f87171 0%, #be123c 55%, #f87171 100%)'
+      : pilot
+      ? `linear-gradient(155deg, ${framePrimary} 0%, ${frameSecondary} 52%, ${framePrimary} 100%)`
+      : isCmdShip
+      ? 'linear-gradient(155deg, #f59e0b 0%, #b45309 100%)'
+      : 'linear-gradient(155deg, #334155 0%, #1e293b 100%)';
+
+    const frameShadow = hasError
+      ? '0 0 0 1px rgba(248,113,113,0.75), 0 0 16px rgba(244,63,94,0.35)'
+      : prefMatched
+      ? '0 0 0 1.5px rgba(52,211,153,0.85), 0 4px 16px rgba(16,185,129,0.22)'
+      : pilot && (rank?.isAdmiralTier || rankTheme.glow || pilot.cardFrameColor)
+      ? `0 0 14px ${bayHexToRgba(framePrimary, 0.28)}`
+      : '0 4px 14px rgba(0,0,0,0.5)';
+
+    return (
+      <div
+        draggable={isDraggable}
+        onDragStart={onDragStart}
+        onDragOver={onDragOver}
+        onDragLeave={onDragLeave}
+        onDrop={onDrop}
+        onDragEnd={onDragEnd}
+        className={cn(
+          'relative w-full max-w-[232px] aspect-[2/3] min-w-0 transition-opacity select-none',
+          isDraggingSelf && 'opacity-45',
+          isDropTarget && 'outline outline-2 outline-cyan-400 outline-offset-1 rounded-[6px]'
+        )}
+      >
+        {unitClass && cfg ? (
+          <div
+            style={{
+              clipPath: BAY_CARD_CLIP,
+              background: frameBackground,
+              boxShadow: frameShadow,
+              padding: pilot || hasError ? '2.5px' : '1.5px',
+            }}
+            className={cn(
+              'w-full h-full transition-transform duration-150',
+              !readOnly && 'hover:-translate-y-0.5 hover:brightness-110'
+            )}
+          >
+            <div
+              className="relative w-full h-full flex flex-col overflow-hidden bg-[#070b14]"
+              style={{ clipPath: BAY_CARD_CLIP }}
+            >
+              {pilot ? (
+                /* =========================================================
+                   PILOTED 2:3 CCG CARD + FLOATING SHIP SPRITE OVERLAY
+                   ========================================================= */
+                <div className="group/pbay relative flex-1 min-h-0 w-full overflow-hidden bg-[#070b14]">
+                  {/* Pilot Portrait & Card Surface (Enlistment Trigger + Pilot Tooltip) */}
+                  <Tooltip>
+                    <TooltipTrigger
+                      render={
+                        <div
+                          role={readOnly ? undefined : 'button'}
+                          tabIndex={readOnly ? undefined : 0}
+                          onClick={readOnly ? undefined : onOpenEnlist}
+                          onKeyDown={
+                            readOnly
+                              ? undefined
+                              : (e) => {
+                                  if (e.key === 'Enter' || e.key === ' ') {
+                                    e.preventDefault();
+                                    onOpenEnlist();
+                                  }
+                                }
+                          }
+                          aria-label={`${readOnly ? '' : 'Swap pilot '}${pilot.name} in Squad ${sqId} bay ${slotIdx + 1}`}
+                          className={cn(
+                            'absolute inset-0 overflow-hidden bg-[#070b14]',
+                            readOnly ? 'cursor-default' : 'cursor-pointer'
+                          )}
+                        />
+                      }
+                    >
+                      {/* Layer 1: Card Backdrop */}
+                      {bgUrl && !bgBroken ? (
+                        <img
+                          src={bgUrl}
+                          alt=""
+                          aria-hidden="true"
+                          onError={() => setBgBroken(true)}
+                          className="absolute inset-0 w-full h-full object-cover object-center pointer-events-none"
+                          draggable={false}
+                        />
+                      ) : (
+                        <div
+                          aria-hidden="true"
+                          className="absolute inset-0 pointer-events-none"
+                          style={{
+                            background: `radial-gradient(ellipse at 35% 32%, ${bayHexToRgba(
+                              railColor,
+                              0.24
+                            )} 0%, rgba(12, 18, 32, 0.94) 55%, rgba(5, 8, 16, 1) 100%)`,
+                          }}
+                        />
+                      )}
+
+                      {/* Contrast Vignette */}
+                      <div
+                        aria-hidden="true"
+                        className="absolute inset-0 pointer-events-none"
+                        style={{
+                          background:
+                            'linear-gradient(180deg, rgba(6,10,18,0.62) 0%, rgba(6,10,18,0.08) 28%, rgba(6,10,18,0.12) 58%, rgba(5,8,16,0.88) 100%)',
+                        }}
+                      />
+
+                      {/* Layer 2: Full-Bleed Pilot Portrait */}
+                      {portraitUrl && !portraitBroken ? (
+                        <img
+                          src={portraitUrl}
+                          alt={pilot.name}
+                          onError={() => setPortraitBroken(true)}
+                          style={buildSpriteTransformStyle(portraitFraming)}
+                          className="absolute inset-x-0 bottom-0 top-[11%] w-full h-[89%] object-contain object-bottom drop-shadow-[0_6px_14px_rgba(0,0,0,0.85)] pointer-events-none"
+                          draggable={false}
+                        />
+                      ) : (
+                        <div className="absolute inset-x-0 top-[20%] bottom-[32%] flex items-center justify-center pointer-events-none">
+                          <div
+                            className="size-14 rounded-full border flex items-center justify-center font-display font-black text-lg tracking-wider"
+                            style={{
+                              borderColor: bayHexToRgba(framePrimary, 0.45),
+                              backgroundColor: 'rgba(10, 15, 28, 0.78)',
+                              color: framePrimary,
+                            }}
+                          >
+                            {pilotInitials || 'PL'}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Dual Side Faction Energy Rails */}
+                      <span
+                        aria-hidden="true"
+                        className="absolute left-[3px] top-[18%] bottom-[12%] w-[2.5px] rounded-full z-10 pointer-events-none"
+                        style={{
+                          backgroundColor: railColor,
+                          boxShadow: `0 0 8px ${bayHexToRgba(railColor, 0.85)}`,
+                        }}
+                      />
+                      <span
+                        aria-hidden="true"
+                        className="absolute right-[3px] top-[18%] bottom-[12%] w-[2.5px] rounded-full z-10 pointer-events-none"
+                        style={{
+                          backgroundColor: railColor,
+                          boxShadow: `0 0 8px ${bayHexToRgba(railColor, 0.85)}`,
+                        }}
+                      />
+
+                      {/* Top Bulkhead Nameplate + Dual Medallions */}
+                      <div className="absolute inset-x-0 top-0 z-10 pointer-events-none">
+                        <div
+                          className="relative mx-1 mt-1 h-[34px] pl-[35px] pr-[33px] border-b flex flex-col justify-center min-w-0"
+                          style={{
+                            background: `linear-gradient(90deg, rgba(8,12,22,0.94) 0%, rgba(12,18,32,0.9) 72%, ${bayHexToRgba(
+                              framePrimary,
+                              0.2
+                            )} 100%)`,
+                            borderColor: bayHexToRgba(framePrimary, 0.55),
+                            clipPath: 'polygon(0 0, 100% 0, 100% 72%, 82% 72%, 74% 100%, 0 100%)',
+                          }}
+                        >
+                          <div
+                            className="font-display text-[10px] font-extrabold uppercase tracking-wide text-slate-50 truncate leading-tight"
+                            style={{
+                              textShadow: `0 1px 6px ${bayHexToRgba(framePrimary, 0.45)}`,
+                            }}
+                          >
+                            {pilot.name}
+                          </div>
+                          {pilot.callsign && (
+                            <div
+                              className="font-mono text-[7px] uppercase tracking-[0.12em] truncate leading-tight"
+                              style={{ color: framePrimary }}
+                            >
+                              {pilot.callsign}
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Top-Left Faction Medallion */}
+                        <div
+                          className="absolute top-[3px] left-[4px] size-[30px] rounded-full flex items-center justify-center overflow-hidden border-[1.5px]"
+                          style={{
+                            borderColor: railColor,
+                            background: `radial-gradient(circle at 35% 30%, ${bayHexToRgba(
+                              railColor,
+                              0.38
+                            )} 0%, rgba(7, 11, 20, 0.96) 72%)`,
+                            boxShadow:
+                              '0 2px 8px rgba(0,0,0,0.85), inset 0 0 0 1px rgba(255,255,255,0.14)',
+                          }}
+                        >
+                          {factionSymbolUrl && !factionIconBroken ? (
+                            <img
+                              src={factionSymbolUrl}
+                              alt={resolvedFactionName}
+                              onError={() => setFactionIconBroken(true)}
+                              className="w-[74%] h-[74%] object-contain drop-shadow-[0_1px_3px_rgba(0,0,0,0.8)]"
+                              draggable={false}
+                            />
+                          ) : (
+                            <span
+                              className="font-display font-black text-[9px] tracking-tight"
+                              style={{ color: railColor }}
+                            >
+                              {factionInitials || 'IN'}
+                            </span>
+                          )}
+                        </div>
+
+                        {/* Top-Right Rank Symbol Medallion */}
+                        <div
+                          className="absolute top-[3px] right-[4px] size-[30px] rounded-full border-[1.5px] flex items-center justify-center"
+                          style={{
+                            borderColor: framePrimary,
+                            background: `radial-gradient(circle at 32% 28%, ${bayHexToRgba(
+                              framePrimary,
+                              0.32
+                            )} 0%, rgba(8, 12, 22, 0.96) 74%)`,
+                            boxShadow:
+                              '0 2px 8px rgba(0,0,0,0.85), inset 0 0 0 1px rgba(255,255,255,0.14)',
+                          }}
+                        >
+                          <RankSymbolIcon
+                            symbolKey={rank?.symbolKey}
+                            rankSlug={pilot.rankSlug}
+                            primaryColor={framePrimary}
+                            secondaryColor={frameSecondary}
+                            size={18}
+                            variant="medallion"
+                          />
+                        </div>
+                      </div>
+
+                      {/* Upper-Left Status Pips (Affinity / Leader / Slot Error) */}
+                      {(prefMatched || isLeaderSlot || hasError) && (
+                        <div className="absolute top-[40px] left-[6px] z-20 flex flex-col gap-1 pointer-events-none">
+                          {hasError && (
+                            <span
+                              aria-label="Slot validation error"
+                              className="px-1.5 py-0.5 rounded-sm bg-rose-950/95 border border-rose-400/90 inline-flex items-center gap-0.5 text-[7.5px] font-mono font-bold uppercase text-rose-200 shadow"
+                            >
+                              <AlertTriangle className="size-2.5 shrink-0" />
+                              <span>ERR</span>
+                            </span>
+                          )}
+                          {prefMatched && (
+                            <span
+                              aria-hidden="true"
+                              className="size-4 rounded-full bg-emerald-950/95 border border-emerald-400/90 flex items-center justify-center text-[9px] leading-none text-emerald-300 shadow"
+                            >
+                              ★
+                            </span>
+                          )}
+                          {isLeaderSlot && (
+                            <span
+                              aria-hidden="true"
+                              className="size-4 rounded-full bg-amber-950/95 border border-amber-400/90 flex items-center justify-center text-amber-300 shadow"
+                            >
+                              <Crown className="size-2.5" />
+                            </span>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Lower Gradient Scrim for Ship Sprite Readability */}
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-x-0 bottom-0 h-[38%] z-10"
+                        style={{
+                          background:
+                            'linear-gradient(180deg, rgba(5,8,16,0) 0%, rgba(5,8,16,0.52) 48%, rgba(5,8,16,0.92) 100%)',
+                        }}
+                      />
+
+                      {/* Lower-Left Compact Cost & Hull Callout */}
+                      <div className="pointer-events-none absolute left-[7px] bottom-[7px] z-20 max-w-[46%] flex flex-col items-start gap-0.5">
+                        <span className="px-1.5 py-0.5 rounded-sm bg-[#060a14]/90 border border-white/15 font-mono text-[8.5px] font-bold spa-tabular text-amber-300 shadow">
+                          ${cfg.resourceCost}
+                        </span>
+                        <span className="font-mono text-[8px] uppercase tracking-wider text-slate-200/95 truncate max-w-full drop-shadow-[0_1px_4px_rgba(0,0,0,0.95)]">
+                          {hullDisplayName}
+                        </span>
+                      </div>
+                    </TooltipTrigger>
+
+                    <TooltipContent side="top" className="w-64 font-sans text-xs p-2.5">
+                      {slotErr && (
+                        <div className="mb-1.5 px-1.5 py-1 rounded bg-rose-950/90 border border-rose-400/70 text-[10px] font-mono text-rose-200">
+                          {slotErr}
+                        </div>
+                      )}
+                      <div className="flex flex-col gap-1.5">
+                        <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-1">
+                          <div className="min-w-0">
+                            <div className="font-semibold text-white truncate flex items-center gap-1">
+                              {isLeaderSlot && <Crown className="size-3 text-amber-300 shrink-0" />}
+                              <span className="truncate">{pilot.name}</span>
+                            </div>
+                            {pilot.callsign && (
+                              <div
+                                className="font-mono text-[9.5px] uppercase tracking-wider truncate"
+                                style={{ color: framePrimary }}
+                              >
+                                {pilot.callsign}
+                              </div>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <RankSymbolIcon
+                              symbolKey={rank?.symbolKey}
+                              rankSlug={pilot.rankSlug}
+                              primaryColor={framePrimary}
+                              secondaryColor={frameSecondary}
+                              size={15}
+                            />
+                            <span className="font-mono text-[10px] text-amber-200">
+                              {rank?.displayName ?? pilot.rankSlug}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-1 text-[10.5px] text-slate-300">
+                          <span>{resolvedFactionName}</span>
+                          <span className="font-mono text-[9.5px] uppercase text-slate-400">
+                            {formatSnakeLabel(pilot.formationPlacementPref)}
+                          </span>
+                        </div>
+
+                        <div className="text-[10.5px]">
+                          {prefMatched ? (
+                            <span className="text-emerald-300 font-medium">
+                              ★ Preferred Hull Affinity Active ({hullDisplayName})
+                            </span>
+                          ) : pilot.preferredUnitClass ? (
+                            <span className="text-slate-400">
+                              Prefers {formatUnitClassName(pilot.preferredUnitClass)}
+                            </span>
+                          ) : (
+                            <span className="text-slate-400">Universal Hull Affinity</span>
+                          )}
+                        </div>
+
+                        {(rank?.isAdmiralTier || rank?.canPilotCommandShip) &&
+                          pilot.commandShipAuxCap > 0 && (
+                            <div className="text-[10px] font-mono text-amber-300">
+                              AUX {pilot.commandShipAuxCap}×{' '}
+                              {formatUnitClassName(pilot.commandShipAuxUnitClass)}
+                            </div>
+                          )}
+
+                        {pilotDoctrines.length > 0 && (
+                          <div className="border-t border-white/10 pt-1 text-[10.5px] text-cyan-200">
+                            <span className="font-mono text-[9px] uppercase text-slate-400 mr-1">
+                              Doctrine:
+                            </span>
+                            {pilotDoctrines.map((d) => d.displayName).join(', ')}
+                          </div>
+                        )}
+
+                        {pilotSkills.length > 0 && (
+                          <div className="text-[10.5px] text-emerald-200">
+                            <span className="font-mono text-[9px] uppercase text-slate-400 mr-1">
+                              Skills:
+                            </span>
+                            {pilotSkills
+                              .map((s) => `${s.displayName} (${Math.round(s.cooldownSec)}s)`)
+                              .join(', ')}
+                          </div>
+                        )}
+
+                        {pilotPerks.length > 0 && (
+                          <div className="flex flex-col gap-0.5 text-[10px] text-purple-200">
+                            {pilotPerks.map((pk) => (
+                              <div key={pk.perkId} className="truncate">
+                                <span className="font-mono text-[9px] text-purple-300 mr-1">
+                                  [{formatSnakeLabel(pk.perkCategory)}]
+                                </span>
+                                {formatPerkStatSummary(pk)}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
+                        {!readOnly && (
+                          <div className="border-t border-white/10 pt-1 text-[9.5px] text-slate-400">
+                            Click card to enlist · Click ship pod to swap hull · Drag bay to reorder
+                          </div>
+                        )}
+                      </div>
+                    </TooltipContent>
+                  </Tooltip>
+
+                  {/* Upper-Right Hover Inspect / Clear Pilot Micro-Actions (Sibling, non-nested) */}
+                  {!readOnly && (onInspectPilot || onClearPilot) && (
+                    <div className="absolute top-[40px] right-[6px] z-30 flex flex-col gap-1 opacity-0 group-hover/pbay:opacity-100 focus-within:opacity-100 transition-opacity">
+                      {onInspectPilot && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onInspectPilot(pilot.pilotId);
+                          }}
+                          aria-label={`Inspect ${pilot.name}`}
+                          className="size-5 rounded bg-slate-950/95 border border-amber-400/75 flex items-center justify-center text-amber-300 hover:bg-amber-500 hover:text-slate-950 cursor-pointer shadow"
+                        >
+                          <GitBranch className="size-3" />
+                        </button>
+                      )}
+                      {onClearPilot && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onClearPilot();
+                          }}
+                          aria-label={`Unassign ${pilot.name} (revert to Drone)`}
+                          className="size-5 rounded bg-slate-950/95 border border-rose-500/75 flex items-center justify-center text-rose-300 hover:bg-rose-500 hover:text-white cursor-pointer shadow"
+                        >
+                          <X className="size-3" />
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Floating Docked Ship Sprite Overlay (Lower-Right Clear Zone — Sibling Tooltip) */}
+                  <Tooltip>
+                    <TooltipTrigger
+                      render={
+                        <div
+                          role={readOnly ? undefined : 'button'}
+                          tabIndex={readOnly ? undefined : 0}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (!readOnly) onOpenHullDocker();
+                          }}
+                          onKeyDown={
+                            readOnly
+                              ? undefined
+                              : (e) => {
+                                  if (e.key === 'Enter' || e.key === ' ') {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    onOpenHullDocker();
+                                  }
+                                }
+                          }
+                          aria-label={
+                            readOnly
+                              ? `${hullDisplayName} in Squad ${sqId} bay ${slotIdx + 1}`
+                              : `Rapid Docker: swap ${hullDisplayName} in Squad ${sqId} bay ${slotIdx + 1}`
+                          }
+                          style={{
+                            clipPath: BAY_HULL_POD_CLIP,
+                            background: isSlotConflict
+                              ? 'radial-gradient(circle at 50% 45%, rgba(127,29,29,0.9) 0%, rgba(15,8,14,0.96) 100%)'
+                              : prefMatched
+                              ? 'radial-gradient(circle at 50% 45%, rgba(6,78,59,0.75) 0%, rgba(6,11,22,0.94) 100%)'
+                              : 'radial-gradient(circle at 50% 45%, rgba(15,23,42,0.84) 0%, rgba(5,9,18,0.95) 100%)',
+                            boxShadow: '0 4px 12px rgba(0,0,0,0.85)',
+                          }}
+                          className={cn(
+                            'group/hull absolute right-[6px] bottom-[6px] z-30 w-[48%] max-w-[84px] aspect-[5/4] border flex items-center justify-center p-1 transition',
+                            readOnly ? 'cursor-default' : 'cursor-pointer hover:brightness-125',
+                            isSlotConflict
+                              ? 'border-red-400/90'
+                              : prefMatched
+                              ? 'border-emerald-400/80'
+                              : 'border-white/20 hover:border-cyan-400/80'
+                          )}
+                        />
+                      }
+                    >
+                      {spriteUrl ? (
+                        <SkinnedBayUnitImg
+                          unitType={unitClass}
+                          kitWireId={pilot.cosmeticKitWireId}
+                          alt={hullDisplayName}
+                          rotationDeg={spriteRotDeg}
+                          className="w-[82%] h-[82%] object-contain pointer-events-none drop-shadow-[0_2px_8px_rgba(0,0,0,0.95)]"
+                        />
+                      ) : (
+                        <span className="font-mono text-[9px] font-bold uppercase text-slate-300">
+                          {hullDisplayName.slice(0, 3)}
+                        </span>
+                      )}
+
+                      {!readOnly && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onUndockUnit();
+                          }}
+                          aria-label={`Undock ${hullDisplayName}`}
+                          className="absolute top-0.5 right-0.5 size-4 rounded-full bg-slate-950/95 border border-slate-600/80 flex items-center justify-center text-slate-300 hover:bg-rose-500 hover:border-rose-400 hover:text-white opacity-0 group-hover/hull:opacity-100 focus-visible:opacity-100 transition cursor-pointer"
+                        >
+                          <X className="size-2.5" />
+                        </button>
+                      )}
+                    </TooltipTrigger>
+                    <TooltipContent side="bottom" className="w-56 p-2.5">
+                      {isSlotConflict && conflictReason && (
+                        <div className="mb-1.5 px-1.5 py-1 border border-red-400/70 bg-red-600/25 font-mono text-[9px] font-bold text-red-200 leading-snug">
+                          {conflictReason}
+                        </div>
+                      )}
+                      <UnitTelemetryTooltipBody unit={cfg} />
+                    </TooltipContent>
+                  </Tooltip>
+                </div>
+              ) : (
+                /* =========================================================
+                   HOLO-BLUEPRINT DRONE / UNASSIGNED 2:3 BAY CARD
+                   ========================================================= */
+                <div className="relative flex-1 min-h-0 w-full flex flex-col overflow-hidden">
+                  <Tooltip>
+                    <TooltipTrigger
+                      render={
+                        <div
+                          role={readOnly ? undefined : 'button'}
+                          tabIndex={readOnly ? undefined : 0}
+                          onClick={readOnly ? undefined : onOpenEnlist}
+                          onKeyDown={
+                            readOnly
+                              ? undefined
+                              : (e) => {
+                                  if (e.key === 'Enter' || e.key === ' ') {
+                                    e.preventDefault();
+                                    onOpenEnlist();
+                                  }
+                                }
+                          }
+                          aria-label={`${readOnly ? 'Drone ' : 'Enlist pilot for drone '}${hullDisplayName} in Squad ${sqId} bay ${slotIdx + 1}`}
+                          style={BLUEPRINT_GRID_STYLE}
+                          className={cn(
+                            'group/pbay relative flex-1 min-h-0 w-full flex flex-col items-center justify-center overflow-hidden px-2',
+                            readOnly ? 'cursor-default' : 'cursor-pointer'
+                          )}
+                        />
+                      }
+                    >
+                      {/* Top Header Strip */}
+                      <div className="pointer-events-none absolute inset-x-0 top-0 z-10 px-2 pt-2 pb-1.5 bg-gradient-to-b from-[#050914]/90 to-transparent flex items-center justify-between gap-1">
+                        <span
+                          className={cn(
+                            'font-mono text-[8.5px] font-bold uppercase tracking-[0.14em] truncate',
+                            isCmdShip ? 'text-amber-300' : 'text-cyan-300/85'
+                          )}
+                        >
+                          {isCmdShip ? 'ADMIRAL REQ' : 'DRONE AI'}
+                        </span>
+                        <span
+                          aria-hidden="true"
+                          className={cn(
+                            'size-5 rounded-full border flex items-center justify-center shadow shrink-0',
+                            isCmdShip
+                              ? 'bg-amber-950/95 border-amber-400/90 text-amber-300'
+                              : 'bg-slate-950/90 border-cyan-500/50 text-cyan-300/90'
+                          )}
+                        >
+                          {isCmdShip ? <Lock className="size-2.5" /> : <Bot className="size-3" />}
+                        </span>
+                      </div>
+
+                      {/* Error Badge */}
+                      {hasError && (
+                        <span
+                          aria-label="Slot validation error"
+                          className="pointer-events-none absolute top-[32px] left-[6px] z-20 px-1.5 py-0.5 rounded-sm bg-rose-950/95 border border-rose-400/90 inline-flex items-center gap-0.5 text-[7.5px] font-mono font-bold uppercase text-rose-200 shadow"
+                        >
+                          <AlertTriangle className="size-2.5 shrink-0" />
+                          <span>ERR</span>
+                        </span>
+                      )}
+
+                      {/* Centered Recognizable Ship Sprite */}
+                      {spriteUrl ? (
+                        <img
+                          src={spriteUrl}
+                          alt={hullDisplayName}
+                          style={{ transform: `rotate(${spriteRotDeg}deg)` }}
+                          className="size-20 sm:size-24 object-contain pointer-events-none opacity-92 drop-shadow-[0_0_12px_rgba(34,211,238,0.38)]"
+                          draggable={false}
+                        />
+                      ) : (
+                        <span className="font-mono text-xs font-bold uppercase text-cyan-200/80">
+                          {hullDisplayName.slice(0, 3)}
+                        </span>
+                      )}
+
+                      {!readOnly && (
+                        <span className="pointer-events-none mt-2 px-2 py-0.5 rounded-sm border border-cyan-500/35 bg-slate-950/80 font-mono text-[8px] uppercase tracking-wider text-cyan-200/85 opacity-80 group-hover/pbay:opacity-100">
+                          {isCmdShip ? 'Enlist Admiral' : 'Enlist Pilot'}
+                        </span>
+                      )}
+                    </TooltipTrigger>
+
+                    <TooltipContent side="top" className="w-64 font-sans text-xs p-2.5">
+                      {slotErr && (
+                        <div className="mb-1.5 px-1.5 py-1 rounded bg-rose-950/90 border border-rose-400/70 text-[10px] font-mono text-rose-200">
+                          {slotErr}
+                        </div>
+                      )}
+                      <div className="flex flex-col gap-1">
+                        <div className="font-semibold text-cyan-200">
+                          {isCmdShip
+                            ? 'Command Ship (Admiral Required)'
+                            : `Drone Bay · ${hullDisplayName}`}
+                        </div>
+                        {!isCmdShip && droneFallbackLabel && (
+                          <div className="font-mono text-[10px] text-cyan-300/90 leading-snug">
+                            {droneFallbackLabel}
+                          </div>
+                        )}
+                        <div className="text-[11px] text-slate-300 leading-snug">
+                          {isCmdShip
+                            ? readOnly
+                              ? 'Command Ships require an Admiral-tier pilot (configure in Barracks).'
+                              : 'Command Ships require an Admiral-tier pilot. Click to enlist.'
+                            : readOnly
+                            ? 'Unpiloted drones fall back to squad officer AI behavior (or class drone protocol if unled).'
+                            : 'Click blueprint to enlist a pilot · Click hull plate below to swap chassis · Drag bay to reorder.'}
+                        </div>
+                      </div>
+                    </TooltipContent>
+                  </Tooltip>
+
+                  {/* Lower Hull Footer Bar (Rapid Docker Trigger for Drone Bays) */}
+                  <Tooltip>
+                    <TooltipTrigger
+                      render={
+                        <div
+                          role={readOnly ? undefined : 'button'}
+                          tabIndex={readOnly ? undefined : 0}
+                          onClick={readOnly ? undefined : onOpenHullDocker}
+                          onKeyDown={
+                            readOnly
+                              ? undefined
+                              : (e) => {
+                                  if (e.key === 'Enter' || e.key === ' ') {
+                                    e.preventDefault();
+                                    onOpenHullDocker();
+                                  }
+                                }
+                          }
+                          aria-label={
+                            readOnly
+                              ? `${hullDisplayName} in Squad ${sqId} bay ${slotIdx + 1}`
+                              : `Rapid Docker: swap ${hullDisplayName} in Squad ${sqId} bay ${slotIdx + 1}`
+                          }
+                          className={cn(
+                            'group/hull relative shrink-0 w-full px-2 py-1.5 border-t flex items-center justify-between gap-1.5 transition',
+                            readOnly ? 'cursor-default' : 'cursor-pointer',
+                            isSlotConflict
+                              ? 'bg-red-950/80 border-red-400/60'
+                              : 'bg-gradient-to-b from-slate-900/95 to-[#050810] border-cyan-500/25 hover:from-slate-800/95'
+                          )}
+                        />
+                      }
+                    >
+                      <span className="font-display text-[10px] font-bold uppercase text-slate-100 truncate">
+                        {hullDisplayName}
+                      </span>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <span className="font-mono text-[9.5px] font-bold spa-tabular text-amber-300/95">
+                          ${cfg.resourceCost}
+                        </span>
+                        {!readOnly && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onUndockUnit();
+                            }}
+                            aria-label={`Undock ${hullDisplayName}`}
+                            className="size-4 rounded-full bg-slate-950/90 border border-slate-700/80 flex items-center justify-center text-slate-300 hover:bg-rose-500 hover:border-rose-400 hover:text-white opacity-0 group-hover/hull:opacity-100 focus-visible:opacity-100 transition cursor-pointer"
+                          >
+                            <X className="size-2.5" />
+                          </button>
+                        )}
+                      </div>
+                    </TooltipTrigger>
+                    <TooltipContent side="bottom" className="w-56 p-2.5">
+                      {isSlotConflict && conflictReason && (
+                        <div className="mb-1.5 px-1.5 py-1 border border-red-400/70 bg-red-600/25 font-mono text-[9px] font-bold text-red-200 leading-snug">
+                          {conflictReason}
+                        </div>
+                      )}
+                      <UnitTelemetryTooltipBody unit={cfg} />
+                    </TooltipContent>
+                  </Tooltip>
+                </div>
+              )}
+
+              {/* 3-SEGMENT MICRO-TELEMETRY FOOTER (3px bars) */}
+              <div
+                aria-hidden="true"
+                className="h-[3px] shrink-0 w-full flex gap-[1px] bg-slate-950"
+              >
+                <div className="flex-1 h-full bg-slate-900/90 overflow-hidden">
+                  <div className="h-full bg-sky-400" style={{ width: `${shieldBarPct}%` }} />
+                </div>
+                <div className="flex-1 h-full bg-slate-900/90 overflow-hidden">
+                  <div className="h-full bg-emerald-400" style={{ width: `${hullBarPct}%` }} />
+                </div>
+                <div className="flex-1 h-full bg-slate-900/90 overflow-hidden">
+                  <div
+                    className={cn('h-full', useCargoBar ? 'bg-amber-400' : 'bg-orange-400')}
+                    style={{ width: `${thirdBarPct}%` }}
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+        ) : (
+          /* =========================================================
+             EMPTY HANGAR BAY SLOT (2:3 PROPORTIONS)
+             ========================================================= */
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <button
+                  type="button"
+                  disabled={readOnly}
+                  onClick={readOnly ? undefined : onOpenHullDocker}
+                  aria-label={
+                    readOnly
+                      ? `Empty bay ${slotIdx + 1} in Squad ${sqId}`
+                      : `Rapid Docker: dock hull into Squad ${sqId} bay ${slotIdx + 1}`
+                  }
+                  style={{ clipPath: BAY_CARD_CLIP }}
+                  className={cn(
+                    'w-full h-full border border-dashed border-slate-800/90 bg-[rgba(5,9,17,0.52)] flex flex-col items-center justify-center gap-1.5 transition',
+                    readOnly
+                      ? 'cursor-default text-slate-700'
+                      : 'cursor-pointer text-slate-500 hover:border-cyan-500/70 hover:text-cyan-300 hover:bg-cyan-950/20'
+                  )}
+                />
+              }
+            >
+              {readOnly ? (
+                <span className="font-mono text-xs text-slate-700">—</span>
+              ) : (
+                <>
+                  <Plus className="size-5" />
+                  <span className="font-mono text-[9px] uppercase tracking-widest opacity-80">
+                    Bay 0{slotIdx + 1}
+                  </span>
+                </>
+              )}
+            </TooltipTrigger>
+            <TooltipContent side="top" className="font-sans text-[11px]">
+              {readOnly
+                ? 'Empty bay (configure squads in Barracks).'
+                : 'Click to dock a ship hull via Rapid Docker.'}
+            </TooltipContent>
+          </Tooltip>
+        )}
+      </div>
+    );
+  }
+);
+PilotBayCard.displayName = 'PilotBayCard';
 
 export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
   units,
@@ -839,16 +1798,17 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
                     </span>
                   </div>
 
-                  <div className="flex flex-col sm:flex-row items-stretch gap-2">
-                    <div className="flex-1 min-w-0 grid grid-cols-5 gap-1.5">
+                  <div className="flex flex-col sm:flex-row items-stretch gap-2.5">
+                    <div className={cn('flex-1 min-w-0', BAY_GRID_CLASS)}>
                       {FORMATION_SLOTS.map((slotIdx) => (
                         <div
                           key={slotIdx}
-                          className="h-[124px] sm:h-[130px] rounded border border-slate-800/80 bg-slate-950/65"
+                          style={{ clipPath: BAY_CARD_CLIP }}
+                          className="w-full max-w-[232px] aspect-[2/3] border border-slate-800/80 bg-slate-950/65"
                         />
                       ))}
                     </div>
-                    <div className="w-full sm:w-[96px] shrink-0 flex flex-col justify-between gap-1.5 py-0.5">
+                    <div className="w-full sm:w-[96px] shrink-0 flex flex-col justify-start gap-2 py-0.5">
                       <div className="h-2 w-full rounded bg-slate-900/75" />
                       <div className="h-6 w-full rounded bg-slate-900/65" />
                       <div className="h-6 w-full rounded bg-slate-900/60" />
@@ -919,9 +1879,6 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
                 Math.round((sqTelemetry.dps / battalionTelemetry.maxDps) * 100)
               );
               const auxTotalCount = synergy.auxSummaries.reduce((acc, ax) => acc + ax.count, 0);
-
-              const thumbClip =
-                'polygon(6px 0, calc(100% - 6px) 0, 100% 6px, 100% calc(100% - 6px), calc(100% - 6px) 100%, 6px 100%, 0 calc(100% - 6px), 0 6px)';
 
               return (
                 <div
@@ -1011,13 +1968,14 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
                     </div>
                   </div>
 
-                  {/* Row Body: 5-Column Fused Sync-Pair CCG Bays + 96px Right-Hand Telemetry Spine */}
-                  <div className="flex flex-col sm:flex-row items-stretch gap-2">
-                    {/* Left: 5-Column Fused Sync-Pair Bay Grid */}
+                  {/* Row Body: Responsive Wrapping 2:3 Pilot Bay Grid + 96px Right-Hand Telemetry Spine */}
+                  <div className="flex flex-col sm:flex-row items-stretch gap-2.5">
+                    {/* Left: Responsive 2:3 PilotBayCard Grid */}
                     <div
                       data-config-field={bindings?.units?.fieldId}
                       className={cn(
-                        'flex-1 min-w-0 grid grid-cols-5 gap-1.5',
+                        'flex-1 min-w-0',
+                        BAY_GRID_CLASS,
                         bindings?.units?.highlightClass
                       )}
                     >
@@ -1034,44 +1992,11 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
                         const slotErr = pilotDock.slotErrors.get(slotKey);
                         const isSlotConflict =
                           conflict.squadMapConflict || conflict.incompatibleSlots.has(slotIdx);
-                        const isCmdShip = Boolean(cfg?.isCommandShip);
                         const prefMatched = Boolean(
                           pilot && unitClass && pilot.preferredUnitClass === unitClass
                         );
                         const isLeaderSlot =
                           pilot !== undefined && activeLeaderShipIndex === slotIdx;
-                        const spriteUrl = unitClass ? getUnitSpriteUrl(unitClass) : '';
-                        const hullDisplayName = cfg
-                          ? cfg.displayName || formatUnitClassName(unitClass)
-                          : '';
-                        const spriteRotDeg = unitClass ? getUnitDisplayRotationDeg(unitClass) : 0;
-
-                        const frameCol =
-                          (pilot?.cardFrameColor || '').trim() ||
-                          (rank?.accentColor || '').trim() ||
-                          '#64748b';
-                        const frameSec =
-                          (pilot?.cardFrameColor || '').trim()
-                            ? frameCol
-                            : (rank?.accentColorSecondary || '').trim() || frameCol;
-                        const railCol =
-                          (pilot?.cardRailColor || '').trim() ||
-                          (faction?.accentColor || '').trim() ||
-                          '#38bdf8';
-                        const portraitUrl = pilot
-                          ? resolveNarrativeMediaUrl(pilot.portraitAssetKey)
-                          : '';
-                        const bgUrl = pilot
-                          ? resolveNarrativeMediaUrl(pilot.backgroundAssetKey)
-                          : '';
-                        const initials = pilot
-                          ? pilot.name
-                              .split(/\s+/)
-                              .filter(Boolean)
-                              .slice(0, 2)
-                              .map((w) => w[0]?.toUpperCase() ?? '')
-                              .join('')
-                          : '';
 
                         const pilotDoctrines =
                           pilot && Array.isArray(pilot.doctrineIds)
@@ -1091,6 +2016,11 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
                                 .map((id) => pilotLookups.perksById.get(id))
                                 .filter((p): p is NonNullable<typeof p> => Boolean(p))
                             : [];
+
+                        const droneFallbackLabel =
+                          !pilot && unitClass && cfg && !cfg.isCommandShip
+                            ? resolveDroneFallbackLabel(unitClass, units, pilotDock.catalog)
+                            : null;
 
                         const unitDps = cfg ? computeUnitDps(cfg) : 0;
                         const useCargoBar = Boolean(
@@ -1145,18 +2075,38 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
                         };
 
                         return (
-                          <div
+                          <PilotBayCard
                             key={slotIdx}
-                            draggable={isDraggable}
+                            sqId={sqId}
+                            slotIdx={slotIdx}
+                            unitClass={unitClass}
+                            cfg={cfg}
+                            pilot={pilot}
+                            rank={rank}
+                            faction={faction}
+                            pilotDoctrines={pilotDoctrines}
+                            pilotSkills={pilotSkills}
+                            pilotPerks={pilotPerks}
+                            droneFallbackLabel={droneFallbackLabel}
+                            slotErr={slotErr}
+                            isSlotConflict={isSlotConflict}
+                            conflictReason={conflict.reason}
+                            prefMatched={prefMatched}
+                            isLeaderSlot={isLeaderSlot}
+                            readOnly={readOnly}
+                            shieldBarPct={shieldBarPct}
+                            hullBarPct={hullBarPct}
+                            thirdBarPct={thirdBarPct}
+                            useCargoBar={useCargoBar}
+                            isDraggable={isDraggable}
+                            isDraggingSelf={isDraggingSelf}
+                            isDropTarget={isDropTarget}
                             onDragStart={(e) => {
                               if (!isDraggable) return;
                               setDragState({ squadId: sqId, fromIdx: slotIdx });
                               e.dataTransfer.effectAllowed = 'move';
                               try {
-                                e.dataTransfer.setData(
-                                  'text/plain',
-                                  `${sqId}:${slotIdx}`
-                                );
+                                e.dataTransfer.setData('text/plain', `${sqId}:${slotIdx}`);
                               } catch {
                                 // Ignore dataTransfer errors in restricted environments
                               }
@@ -1192,574 +2142,22 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
                               setDragState(null);
                               setDragOverSlot(null);
                             }}
-                            className={cn(
-                              'relative h-[124px] sm:h-[130px] min-w-0 transition-opacity select-none',
-                              isDraggingSelf && 'opacity-45',
-                              isDropTarget &&
-                                'outline outline-2 outline-cyan-400 outline-offset-1 rounded-[4px]'
-                            )}
-                          >
-                            {unitClass && cfg ? (
-                              /* FUSED SYNC-PAIR OR HOLO-BLUEPRINT DRONE CARD */
-                              <div
-                                style={{
-                                  clipPath: thumbClip,
-                                  background:
-                                    slotErr || isSlotConflict
-                                      ? '#f87171'
-                                      : pilot
-                                      ? `linear-gradient(155deg, ${frameCol} 0%, ${frameSec} 55%, ${frameCol} 100%)`
-                                      : isCmdShip
-                                      ? 'linear-gradient(155deg, #f59e0b 0%, #b45309 100%)'
-                                      : 'linear-gradient(155deg, #334155 0%, #1e293b 100%)',
-                                  padding: pilot ? '2px' : '1px',
-                                }}
-                                className={cn(
-                                  'w-full h-full transition',
-                                  !readOnly && 'hover:brightness-110'
-                                )}
-                              >
-                                <div
-                                  className="relative w-full h-full flex flex-col overflow-hidden bg-[#070b14]"
-                                  style={{ clipPath: thumbClip }}
-                                >
-                                  {pilot ? (
-                                    /* =======================================
-                                       UPPER ~68% PILOT ZONE (SYNC-PAIR)
-                                       ======================================= */
-                                    <Tooltip>
-                                      <TooltipTrigger
-                                        render={
-                                          <div
-                                            role={readOnly ? undefined : 'button'}
-                                            tabIndex={readOnly ? undefined : 0}
-                                            onClick={readOnly ? undefined : openEnlist}
-                                            onKeyDown={
-                                              readOnly
-                                                ? undefined
-                                                : (e) => {
-                                                    if (e.key === 'Enter' || e.key === ' ') {
-                                                      e.preventDefault();
-                                                      openEnlist();
-                                                    }
-                                                  }
-                                            }
-                                            aria-label={`${readOnly ? '' : 'Swap pilot '}${pilot.name} in Squad ${sqId} bay ${slotIdx + 1}`}
-                                            className={cn(
-                                              'group/pbay relative flex-[68] min-h-0 w-full overflow-hidden bg-[#070b14]',
-                                              readOnly ? 'cursor-default' : 'cursor-pointer'
-                                            )}
-                                          />
-                                        }
-                                      >
-                                        {bgUrl && (
-                                          <img
-                                            src={bgUrl}
-                                            alt=""
-                                            aria-hidden="true"
-                                            className="absolute inset-0 w-full h-full object-cover opacity-75 pointer-events-none"
-                                            draggable={false}
-                                          />
-                                        )}
-                                        <div
-                                          className="absolute inset-0 pointer-events-none"
-                                          style={{
-                                            background:
-                                              'linear-gradient(180deg, rgba(6,10,18,0.38) 0%, rgba(6,10,18,0.08) 52%, rgba(6,10,18,0.62) 100%)',
-                                          }}
-                                        />
-
-                                        {/* Left & Right Faction Energy Rails */}
-                                        <span
-                                          aria-hidden="true"
-                                          className="absolute left-[2px] top-[16%] bottom-[12%] w-[2px] rounded-full z-10 pointer-events-none"
-                                          style={{ backgroundColor: railCol }}
-                                        />
-                                        <span
-                                          aria-hidden="true"
-                                          className="absolute right-[2px] top-[16%] bottom-[12%] w-[2px] rounded-full z-10 pointer-events-none"
-                                          style={{ backgroundColor: railCol }}
-                                        />
-
-                                        {/* Portrait or Initials */}
-                                        {portraitUrl ? (
-                                          <img
-                                            src={portraitUrl}
-                                            alt={pilot.name}
-                                            style={buildSpriteTransformStyle(
-                                              mergeSpriteFraming(
-                                                defaultSpriteFraming(false),
-                                                pilot.portraitFraming
-                                              )
-                                            )}
-                                            className="absolute inset-0 w-full h-full object-contain object-bottom pt-1.5 pointer-events-none drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)]"
-                                            draggable={false}
-                                          />
-                                        ) : (
-                                          <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                                            <span
-                                              className="font-display font-black text-sm tracking-tight"
-                                              style={{ color: frameCol }}
-                                            >
-                                              {initials || 'PL'}
-                                            </span>
-                                          </div>
-                                        )}
-
-                                        {/* Top-Left Affinity ★ & Commander Crown Pips */}
-                                        {(prefMatched || isLeaderSlot) && (
-                                          <div className="absolute top-[3px] left-[3px] z-10 flex flex-col gap-0.5 pointer-events-none">
-                                            {prefMatched && (
-                                              <span
-                                                aria-hidden="true"
-                                                className="size-3.5 rounded-full bg-emerald-950/95 border border-emerald-400/90 flex items-center justify-center text-[8px] leading-none text-emerald-300 shadow"
-                                              >
-                                                ★
-                                              </span>
-                                            )}
-                                            {isLeaderSlot && (
-                                              <span
-                                                aria-hidden="true"
-                                                className="size-3.5 rounded-full bg-amber-950/95 border border-amber-400/90 flex items-center justify-center text-amber-300 shadow"
-                                              >
-                                                <Crown className="size-2" />
-                                              </span>
-                                            )}
-                                          </div>
-                                        )}
-
-                                        {/* Top-Right Riveted Rank Medallion */}
-                                        <div
-                                          className="absolute top-[2px] right-[2px] z-10 size-[20px] rounded-full border flex items-center justify-center bg-[#080c16]/95 shadow pointer-events-none"
-                                          style={{ borderColor: frameCol }}
-                                        >
-                                          <RankSymbolIcon
-                                            symbolKey={rank?.symbolKey}
-                                            rankSlug={pilot.rankSlug}
-                                            primaryColor={frameCol}
-                                            secondaryColor={frameSec}
-                                            size={12}
-                                            variant="medallion"
-                                          />
-                                        </div>
-
-                                        {/* Bottom-Right Hover Inspect / Clear Micro-Buttons */}
-                                        {!readOnly &&
-                                          (pilotDock.onInspectPilot || pilotDock.onClearPilot) && (
-                                            <div className="absolute bottom-[3px] right-[3px] z-20 flex items-center gap-0.5 opacity-0 group-hover/pbay:opacity-100 focus-within:opacity-100 transition-opacity">
-                                              {pilotDock.onInspectPilot && (
-                                                <button
-                                                  type="button"
-                                                  onClick={(e) => {
-                                                    e.stopPropagation();
-                                                    pilotDock.onInspectPilot?.(pilot.pilotId);
-                                                  }}
-                                                  aria-label={`Inspect ${pilot.name}`}
-                                                  className="size-4 rounded bg-slate-950/95 border border-amber-400/70 flex items-center justify-center text-amber-300 hover:bg-amber-500 hover:text-slate-950 cursor-pointer"
-                                                >
-                                                  <GitBranch className="size-2.5" />
-                                                </button>
-                                              )}
-                                              {pilotDock.onClearPilot && (
-                                                <button
-                                                  type="button"
-                                                  onClick={(e) => {
-                                                    e.stopPropagation();
-                                                    pilotDock.onClearPilot?.(sqId, slotIdx);
-                                                  }}
-                                                  aria-label={`Unassign ${pilot.name} (revert to Drone)`}
-                                                  className="size-4 rounded bg-slate-950/95 border border-rose-500/70 flex items-center justify-center text-rose-300 hover:bg-rose-500 hover:text-white cursor-pointer"
-                                                >
-                                                  <X className="size-2.5" />
-                                                </button>
-                                              )}
-                                            </div>
-                                          )}
-                                      </TooltipTrigger>
-
-                                      <TooltipContent side="top" className="w-64 font-sans text-xs p-2.5">
-                                        {slotErr && (
-                                          <div className="mb-1.5 px-1.5 py-1 rounded bg-rose-950/90 border border-rose-400/70 text-[10px] font-mono text-rose-200">
-                                            {slotErr}
-                                          </div>
-                                        )}
-                                        <div className="flex flex-col gap-1.5">
-                                          <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-1">
-                                            <div className="min-w-0">
-                                              <div className="font-semibold text-white truncate flex items-center gap-1">
-                                                {isLeaderSlot && (
-                                                  <Crown className="size-3 text-amber-300 shrink-0" />
-                                                )}
-                                                <span className="truncate">{pilot.name}</span>
-                                              </div>
-                                              {pilot.callsign && (
-                                                <div
-                                                  className="font-mono text-[9.5px] uppercase tracking-wider truncate"
-                                                  style={{ color: frameCol }}
-                                                >
-                                                  {pilot.callsign}
-                                                </div>
-                                              )}
-                                            </div>
-                                            <div className="flex items-center gap-1 shrink-0">
-                                              <RankSymbolIcon
-                                                symbolKey={rank?.symbolKey}
-                                                rankSlug={pilot.rankSlug}
-                                                primaryColor={frameCol}
-                                                secondaryColor={frameSec}
-                                                size={15}
-                                              />
-                                              <span className="font-mono text-[10px] text-amber-200">
-                                                {rank?.displayName ?? pilot.rankSlug}
-                                              </span>
-                                            </div>
-                                          </div>
-
-                                          <div className="flex flex-wrap items-center justify-between gap-1 text-[10.5px] text-slate-300">
-                                            <span>
-                                              {faction?.name || formatSnakeLabel(pilot.factionSlug)}
-                                            </span>
-                                            <span className="font-mono text-[9.5px] uppercase text-slate-400">
-                                              {formatSnakeLabel(pilot.formationPlacementPref)}
-                                            </span>
-                                          </div>
-
-                                          <div className="text-[10.5px]">
-                                            {prefMatched ? (
-                                              <span className="text-emerald-300 font-medium">
-                                                ★ Preferred Hull Affinity Active ({hullDisplayName})
-                                              </span>
-                                            ) : pilot.preferredUnitClass ? (
-                                              <span className="text-slate-400">
-                                                Prefers {formatUnitClassName(pilot.preferredUnitClass)}
-                                              </span>
-                                            ) : (
-                                              <span className="text-slate-400">
-                                                Universal Hull Affinity
-                                              </span>
-                                            )}
-                                          </div>
-
-                                          {(rank?.isAdmiralTier || rank?.canPilotCommandShip) &&
-                                            pilot.commandShipAuxCap > 0 && (
-                                              <div className="text-[10px] font-mono text-amber-300">
-                                                AUX {pilot.commandShipAuxCap}×{' '}
-                                                {formatUnitClassName(pilot.commandShipAuxUnitClass)}
-                                              </div>
-                                            )}
-
-                                          {pilotDoctrines.length > 0 && (
-                                            <div className="border-t border-white/10 pt-1 text-[10.5px] text-cyan-200">
-                                              <span className="font-mono text-[9px] uppercase text-slate-400 mr-1">
-                                                Doctrine:
-                                              </span>
-                                              {pilotDoctrines.map((d) => d.displayName).join(', ')}
-                                            </div>
-                                          )}
-
-                                          {pilotSkills.length > 0 && (
-                                            <div className="text-[10.5px] text-emerald-200">
-                                              <span className="font-mono text-[9px] uppercase text-slate-400 mr-1">
-                                                Skills:
-                                              </span>
-                                              {pilotSkills
-                                                .map(
-                                                  (s) =>
-                                                    `${s.displayName} (${Math.round(s.cooldownSec)}s)`
-                                                )
-                                                .join(', ')}
-                                            </div>
-                                          )}
-
-                                          {pilotPerks.length > 0 && (
-                                            <div className="flex flex-col gap-0.5 text-[10px] text-purple-200">
-                                              {pilotPerks.map((pk) => (
-                                                <div key={pk.perkId} className="truncate">
-                                                  <span className="font-mono text-[9px] text-purple-300 mr-1">
-                                                    [{formatSnakeLabel(pk.perkCategory)}]
-                                                  </span>
-                                                  {formatPerkStatSummary(pk)}
-                                                </div>
-                                              ))}
-                                            </div>
-                                          )}
-
-                                          {!readOnly && (
-                                            <div className="border-t border-white/10 pt-1 text-[9.5px] text-slate-400">
-                                              Click to enlist · Drag bay to reorder · × to revert to Drone
-                                            </div>
-                                          )}
-                                        </div>
-                                      </TooltipContent>
-                                    </Tooltip>
-                                  ) : (
-                                    /* =======================================
-                                       HOLO-BLUEPRINT DRONE STATE (UPPER ~68%)
-                                       ======================================= */
-                                    <Tooltip>
-                                      <TooltipTrigger
-                                        render={
-                                          <div
-                                            role={readOnly ? undefined : 'button'}
-                                            tabIndex={readOnly ? undefined : 0}
-                                            onClick={readOnly ? undefined : openEnlist}
-                                            onKeyDown={
-                                              readOnly
-                                                ? undefined
-                                                : (e) => {
-                                                    if (e.key === 'Enter' || e.key === ' ') {
-                                                      e.preventDefault();
-                                                      openEnlist();
-                                                    }
-                                                  }
-                                            }
-                                            aria-label={`${readOnly ? 'Drone ' : 'Enlist pilot for drone '}${hullDisplayName} in Squad ${sqId} bay ${slotIdx + 1}`}
-                                            style={BLUEPRINT_GRID_STYLE}
-                                            className={cn(
-                                              'group/pbay relative flex-[68] min-h-0 w-full flex items-center justify-center overflow-hidden',
-                                              readOnly ? 'cursor-default' : 'cursor-pointer'
-                                            )}
-                                          />
-                                        }
-                                      >
-                                        {spriteUrl ? (
-                                          <img
-                                            src={spriteUrl}
-                                            alt={hullDisplayName}
-                                            style={{
-                                              transform: `rotate(${spriteRotDeg}deg)`,
-                                            }}
-                                            className="size-11 sm:size-12 object-contain pointer-events-none opacity-90 drop-shadow-[0_0_8px_rgba(34,211,238,0.35)]"
-                                            draggable={false}
-                                          />
-                                        ) : (
-                                          <span className="font-mono text-[10px] font-bold uppercase text-cyan-200/80">
-                                            {hullDisplayName.slice(0, 3)}
-                                          </span>
-                                        )}
-
-                                        {/* Top-Right Bot or Command Lock Pip */}
-                                        <span
-                                          aria-hidden="true"
-                                          className={cn(
-                                            'absolute top-[3px] right-[3px] z-10 size-[18px] rounded-full border flex items-center justify-center shadow pointer-events-none',
-                                            isCmdShip
-                                              ? 'bg-amber-950/95 border-amber-400/90 text-amber-300'
-                                              : 'bg-slate-950/90 border-cyan-500/50 text-cyan-300/90'
-                                          )}
-                                        >
-                                          {isCmdShip ? (
-                                            <Lock className="size-2.5" />
-                                          ) : (
-                                            <Bot className="size-2.5" />
-                                          )}
-                                        </span>
-                                      </TooltipTrigger>
-
-                                      <TooltipContent side="top" className="w-64 font-sans text-xs p-2.5">
-                                        {slotErr && (
-                                          <div className="mb-1.5 px-1.5 py-1 rounded bg-rose-950/90 border border-rose-400/70 text-[10px] font-mono text-rose-200">
-                                            {slotErr}
-                                          </div>
-                                        )}
-                                        <div className="flex flex-col gap-1">
-                                          <div className="font-semibold text-cyan-200">
-                                            {isCmdShip
-                                              ? 'Command Ship (Admiral Required)'
-                                              : `Drone Bay · ${hullDisplayName}`}
-                                          </div>
-                                          {!isCmdShip &&
-                                            (() => {
-                                              const droneFallbackLabel = resolveDroneFallbackLabel(
-                                                unitClass,
-                                                units,
-                                                pilotDock.catalog
-                                              );
-                                              return droneFallbackLabel ? (
-                                                <div className="font-mono text-[10px] text-cyan-300/90 leading-snug">
-                                                  {droneFallbackLabel}
-                                                </div>
-                                              ) : null;
-                                            })()}
-                                          <div className="text-[11px] text-slate-300 leading-snug">
-                                            {isCmdShip
-                                              ? readOnly
-                                                ? 'Command Ships require an Admiral-tier pilot (configure in Barracks).'
-                                                : 'Command Ships require an Admiral-tier pilot. Click to enlist.'
-                                              : readOnly
-                                              ? 'Unpiloted drones fall back to squad officer AI behavior (or class drone protocol if unled).'
-                                              : 'Click upper blueprint to enlist a pilot · Click hull plate below to swap chassis · Drag bay to reorder.'}
-                                          </div>
-                                        </div>
-                                      </TooltipContent>
-                                    </Tooltip>
-                                  )}
-
-                                  {/* 2px AFFINITY SEAM */}
-                                  <div
-                                    aria-hidden="true"
-                                    className={cn(
-                                      'h-[2px] shrink-0 w-full',
-                                      prefMatched
-                                        ? 'bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.8)]'
-                                        : pilot
-                                        ? 'bg-slate-800/95'
-                                        : 'bg-cyan-500/25'
-                                    )}
-                                  />
-
-                                  {/* LOWER ~32% RECESSED HULL BAY PLATE (RAPID DOCKER TRIGGER) */}
-                                  <Tooltip>
-                                    <TooltipTrigger
-                                      render={
-                                        <div
-                                          role={readOnly ? undefined : 'button'}
-                                          tabIndex={readOnly ? undefined : 0}
-                                          onClick={readOnly ? undefined : openHullDocker}
-                                          onKeyDown={
-                                            readOnly
-                                              ? undefined
-                                              : (e) => {
-                                                  if (e.key === 'Enter' || e.key === ' ') {
-                                                    e.preventDefault();
-                                                    openHullDocker();
-                                                  }
-                                                }
-                                          }
-                                          aria-label={
-                                            readOnly
-                                              ? `${hullDisplayName} in Squad ${sqId} bay ${slotIdx + 1}`
-                                              : `Rapid Docker: swap ${hullDisplayName} in Squad ${sqId} bay ${slotIdx + 1}`
-                                          }
-                                          className={cn(
-                                            'group/hull relative flex-[32] min-h-0 w-full flex items-center justify-center px-1 border-t border-white/5',
-                                            readOnly ? 'cursor-default' : 'cursor-pointer',
-                                            isSlotConflict
-                                              ? 'bg-red-950/70'
-                                              : prefMatched
-                                              ? 'bg-gradient-to-b from-emerald-950/50 to-[#050810] hover:from-emerald-900/55'
-                                              : 'bg-gradient-to-b from-slate-900/95 to-[#050810] hover:from-slate-800/95'
-                                          )}
-                                        />
-                                      }
-                                    >
-                                      {pilot ? (
-                                        spriteUrl ? (
-                                          <SkinnedBayUnitImg
-                                            unitType={unitClass}
-                                            kitWireId={pilot.cosmeticKitWireId}
-                                            alt={hullDisplayName}
-                                            rotationDeg={spriteRotDeg}
-                                            className="size-7 sm:size-8 object-contain pointer-events-none drop-shadow-[0_1px_4px_rgba(0,0,0,0.9)]"
-                                          />
-                                        ) : (
-                                          <span className="font-mono text-[9px] font-bold uppercase text-slate-300">
-                                            {hullDisplayName.slice(0, 3)}
-                                          </span>
-                                        )
-                                      ) : (
-                                        <span className="font-mono text-[9.5px] font-bold spa-tabular text-amber-300/90 pointer-events-none">
-                                          ${cfg.resourceCost}
-                                        </span>
-                                      )}
-
-                                      {!readOnly && (
-                                        <button
-                                          type="button"
-                                          onClick={(e) => {
-                                            e.stopPropagation();
-                                            handleUndockSquadUnit(sqId, slotIdx);
-                                          }}
-                                          aria-label={`Undock ${hullDisplayName}`}
-                                          className="absolute top-1 right-1 size-3.5 rounded-full bg-slate-950/90 border border-slate-700/80 flex items-center justify-center text-slate-300 hover:bg-rose-500 hover:border-rose-400 hover:text-white opacity-0 group-hover/hull:opacity-100 focus-visible:opacity-100 transition cursor-pointer"
-                                        >
-                                          <X className="size-2.5" />
-                                        </button>
-                                      )}
-                                    </TooltipTrigger>
-                                    <TooltipContent side="bottom" className="w-56 p-2.5">
-                                      {isSlotConflict && conflict.reason && (
-                                        <div className="mb-1.5 px-1.5 py-1 border border-red-400/70 bg-red-600/25 font-mono text-[9px] font-bold text-red-200 leading-snug">
-                                          {conflict.reason}
-                                        </div>
-                                      )}
-                                      <UnitTelemetryTooltipBody unit={cfg} />
-                                    </TooltipContent>
-                                  </Tooltip>
-
-                                  {/* 3-SEGMENT MICRO-TELEMETRY FOOTER (3px bars) */}
-                                  <div
-                                    aria-hidden="true"
-                                    className="h-[3px] shrink-0 w-full flex gap-[1px] bg-slate-950"
-                                  >
-                                    <div className="flex-1 h-full bg-slate-900/90 overflow-hidden">
-                                      <div
-                                        className="h-full bg-sky-400"
-                                        style={{ width: `${shieldBarPct}%` }}
-                                      />
-                                    </div>
-                                    <div className="flex-1 h-full bg-slate-900/90 overflow-hidden">
-                                      <div
-                                        className="h-full bg-emerald-400"
-                                        style={{ width: `${hullBarPct}%` }}
-                                      />
-                                    </div>
-                                    <div className="flex-1 h-full bg-slate-900/90 overflow-hidden">
-                                      <div
-                                        className={cn(
-                                          'h-full',
-                                          useCargoBar ? 'bg-amber-400' : 'bg-orange-400'
-                                        )}
-                                        style={{ width: `${thirdBarPct}%` }}
-                                      />
-                                    </div>
-                                  </div>
-                                </div>
-                              </div>
-                            ) : (
-                              /* EMPTY HANGAR BAY SLOT */
-                              <Tooltip>
-                                <TooltipTrigger
-                                  render={
-                                    <button
-                                      type="button"
-                                      disabled={readOnly}
-                                      onClick={readOnly ? undefined : openHullDocker}
-                                      aria-label={
-                                        readOnly
-                                          ? `Empty bay ${slotIdx + 1} in Squad ${sqId}`
-                                          : `Rapid Docker: dock hull into Squad ${sqId} bay ${slotIdx + 1}`
-                                      }
-                                      style={{ clipPath: thumbClip }}
-                                      className={cn(
-                                        'w-full h-full border border-dashed border-slate-800/90 bg-[rgba(5,9,17,0.48)] flex items-center justify-center transition',
-                                        readOnly
-                                          ? 'cursor-default text-slate-700'
-                                          : 'cursor-pointer text-slate-600 hover:border-cyan-500/70 hover:text-cyan-300 hover:bg-cyan-950/20'
-                                      )}
-                                    />
-                                  }
-                                >
-                                  {readOnly ? (
-                                    <span className="font-mono text-[10px] text-slate-700">—</span>
-                                  ) : (
-                                    <Plus className="size-4" />
-                                  )}
-                                </TooltipTrigger>
-                                <TooltipContent side="top" className="font-sans text-[11px]">
-                                  {readOnly
-                                    ? 'Empty bay (configure squads in Barracks).'
-                                    : 'Click to dock a ship hull via Rapid Docker.'}
-                                </TooltipContent>
-                              </Tooltip>
-                            )}
-                          </div>
+                            onOpenEnlist={openEnlist}
+                            onOpenHullDocker={openHullDocker}
+                            onUndockUnit={() => handleUndockSquadUnit(sqId, slotIdx)}
+                            onInspectPilot={pilotDock.onInspectPilot}
+                            onClearPilot={
+                              pilotDock.onClearPilot
+                                ? () => pilotDock.onClearPilot?.(sqId, slotIdx)
+                                : undefined
+                            }
+                          />
                         );
                       })}
                     </div>
 
                     {/* Right-Hand Telemetry Spine (~96px) */}
-                    <div className="w-full sm:w-[96px] shrink-0 flex flex-row sm:flex-col justify-between gap-1.5 border-t sm:border-t-0 sm:border-l border-white/10 pt-1.5 sm:pt-0 sm:pl-2">
+                    <div className="w-full sm:w-[96px] shrink-0 flex flex-row sm:flex-col justify-start gap-2.5 border-t sm:border-t-0 sm:border-l border-white/10 pt-1.5 sm:pt-0 sm:pl-2">
                       {squadUnits.length === 0 ? (
                         <div className="w-full h-full flex items-center justify-center text-[10px] font-mono text-slate-600">
                           —
