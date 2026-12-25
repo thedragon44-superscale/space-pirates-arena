@@ -516,8 +516,11 @@ const PilotThumbnailTile: React.FC<PilotThumbnailTileProps> = React.memo(
                 </span>
               )}
 
-              {/* Bottom-Right Floating Borderless Rotated Ship Sprite Sticker (42px) */}
-              <div className="pointer-events-none absolute right-[3px] bottom-[3px] z-20 size-[42px] flex items-center justify-center">
+              {/* Bottom-Right Floating Borderless Rotated Ship Sprite Sticker (42px default) */}
+              <div
+                data-layout-region="pilot_bay_card"
+                className="pointer-events-none absolute right-[3px] bottom-[3px] z-20 size-[var(--spa-layout-pilot-bay-sticker,42px)] flex items-center justify-center"
+              >
                 <SkinnedStickerImg
                   unitType={preferredHull}
                   kitWireId={pilot.cosmeticKitWireId}
@@ -966,13 +969,16 @@ export const PilotKitLibraryWorkspace: React.FC<PilotKitLibraryWorkspaceProps> =
   }, [activeKit, activeKitFx]);
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col lg:flex-row gap-2.5 overflow-hidden">
+    <div
+      data-layout-region="barracks_workspace"
+      className="flex-1 min-h-0 flex flex-col lg:flex-row gap-[var(--spa-layout-barracks-gap,10px)] overflow-hidden"
+    >
       {/* LEFT COLUMN: Compact Pilot Thumbnail Library */}
       <TacticalFrame
         variant="telemetry"
         chamfer="md"
         accent="amber"
-        className="w-full lg:w-[356px] xl:w-[380px] shrink-0 h-[38vh] lg:h-full min-h-0"
+        className="w-full lg:w-[var(--spa-layout-barracks-rail-w,368px)] shrink-0 h-[38vh] lg:h-full min-h-0"
         headerLeft={<span>Pilot Roster</span>}
         headerRight={
           <span className="spa-tabular">
@@ -1131,7 +1137,7 @@ export const PilotKitLibraryWorkspace: React.FC<PilotKitLibraryWorkspaceProps> =
       </TacticalFrame>
 
       {/* RIGHT COLUMN: Ship 3D View + Full-Scale Pilot Card (Top) & Telemetry Deck (Bottom) */}
-      <div className="flex-1 min-w-0 flex flex-col gap-2.5 min-h-0 overflow-hidden">
+      <div className="flex-1 min-w-0 flex flex-col gap-[var(--spa-layout-barracks-gap,10px)] min-h-0 overflow-hidden">
         {!selectedPilot ? (
           <TacticalFrame
             variant="telemetry"
@@ -1145,7 +1151,10 @@ export const PilotKitLibraryWorkspace: React.FC<PilotKitLibraryWorkspaceProps> =
         ) : (
           <>
             {/* TOP ROW: Ship Unit View (Left) + Full-Scale 2:3 Pilot Card (Right) */}
-            <div className="flex flex-col md:flex-row gap-2.5 h-[52%] min-h-[290px] max-h-[430px] shrink-0">
+            <div
+              style={{ height: 'var(--spa-layout-barracks-top-h, 52%)' }}
+              className="flex flex-col md:flex-row gap-[var(--spa-layout-barracks-gap,10px)] min-h-[290px] max-h-[430px] shrink-0"
+            >
               {/* Ship Unit View */}
               <TacticalFrame
                 variant="telemetry"
@@ -1214,7 +1223,7 @@ export const PilotKitLibraryWorkspace: React.FC<PilotKitLibraryWorkspaceProps> =
                 variant="bulkhead"
                 chamfer="md"
                 accent="amber"
-                className="w-full md:w-[236px] xl:w-[272px] shrink-0 min-h-0"
+                className="w-full md:w-[var(--spa-layout-barracks-card-w,256px)] shrink-0 min-h-0"
                 headerLeft={<span className="truncate">Pilot Card</span>}
                 headerRight={
                   <ToggleGroup

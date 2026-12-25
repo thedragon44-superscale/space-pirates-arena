@@ -13,6 +13,7 @@ import {
   RefreshCw,
   RotateCcw,
   Search,
+  SlidersHorizontal,
   Trash2,
   UploadCloud,
 } from 'lucide-react';
@@ -65,6 +66,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip';
 import { useDiagnosticsModalStore } from '../../services/diagnosticsCollector';
+import { countLayoutOverrideDiffs, useUiKitStore } from '../../services/uiKitService';
 import type { DeckOpsSuiteId } from '../common/DeckOpsSwitcher';
 import {
   ConfigHelpTrigger,
@@ -288,6 +290,17 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
 }) => {
   const diagnosticsOpen = useDiagnosticsModalStore((s) => s.open);
   const toggleDiagnostics = useDiagnosticsModalStore((s) => s.toggleModal);
+  const liveTunerOpen = useUiKitStore((s) => s.liveTunerOpen);
+  const toggleLiveTuner = useUiKitStore((s) => s.toggleLiveTuner);
+  const activeUiKit = useUiKitStore((s) => s.activeKit);
+  const draftLayoutOverrides = useUiKitStore((s) => s.draftLayoutOverrides);
+  const liveTunerDirtyCount = useMemo(
+    () =>
+      draftLayoutOverrides
+        ? countLayoutOverrideDiffs(draftLayoutOverrides, activeUiKit?.layoutOverrides)
+        : 0,
+    [draftLayoutOverrides, activeUiKit?.layoutOverrides]
+  );
   const [railExpanded, setRailExpanded] = useState<boolean>(false);
   const [spaAdminConfig, setSpaAdminConfig] = useState<SPAAdminConfigResponse | null>(null);
   const [arenaMaps, setArenaMaps] = useState<MapDefinition[]>([]);
@@ -810,6 +823,36 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                 <BookOpen className="size-3 text-[var(--spa-cyan)]" />
                 <span className="hidden xl:inline">Field Manual</span>
               </ChamferButton>
+
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <ChamferButton
+                      type="button"
+                      variant={liveTunerOpen ? 'primary' : 'ghost'}
+                      size="xs"
+                      onClick={toggleLiveTuner}
+                      className="h-7 w-7 relative"
+                      aria-label="Toggle Pop-Out Live Layout Tuner"
+                    />
+                  }
+                >
+                  <SlidersHorizontal className="size-3.5" />
+                  {liveTunerDirtyCount > 0 && (
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute top-0.5 right-0.5 size-1.5 rounded-full bg-[var(--spa-amber-hot)] shadow-[0_0_5px_var(--spa-amber)]"
+                    />
+                  )}
+                </TooltipTrigger>
+                <TooltipContent side="bottom" className="font-mono text-[10px]">
+                  {liveTunerOpen
+                    ? 'Hide Live Layout Tuner'
+                    : liveTunerDirtyCount > 0
+                      ? `Pop-Out Live Layout Tuner (${liveTunerDirtyCount} unsaved)`
+                      : 'Pop-Out Live Layout Tuner (z-60)'}
+                </TooltipContent>
+              </Tooltip>
 
               <Tooltip>
                 <TooltipTrigger

@@ -182,6 +182,7 @@ export const MapPickerModal: React.FC<MapPickerModalProps> = ({
         >
           {/* Locked-Geometry Modal Frame */}
           <TacticalFrame
+            data-layout-region="modals"
             variant="bulkhead"
             chamfer="lg"
             accent="cyan"
@@ -189,7 +190,12 @@ export const MapPickerModal: React.FC<MapPickerModalProps> = ({
             aria-modal="true"
             aria-label="Choose Arena Sector"
             onClick={(e) => e.stopPropagation()}
-            className="w-[min(1040px,92vw)] h-[min(720px,84vh)] shadow-[0_24px_64px_rgba(0,0,0,0.88)] cursor-default"
+            style={{
+              maxWidth: 'min(var(--spa-layout-modal-max-w, 1040px), 92vw)',
+              maxHeight: 'min(var(--spa-layout-modal-max-h, 720px), 84vh)',
+              transform: 'scale(var(--spa-layout-modal-scale, 1))',
+            }}
+            className="w-[92vw] h-[84vh] shadow-[0_24px_64px_rgba(0,0,0,0.88)] cursor-default"
             contentClassName="flex flex-col overflow-hidden"
           >
             {/* Pinned Card Area Header */}
@@ -223,7 +229,7 @@ export const MapPickerModal: React.FC<MapPickerModalProps> = ({
 
             {/* Internal Scrolling Map Grid Body */}
             <ScrollArea className="flex-1 min-h-0">
-              <div className="p-5 pr-4">
+              <div className="p-[var(--spa-layout-modal-pad,20px)] pr-4">
                 {loading ? (
                   <div className="h-[420px] flex items-center justify-center text-xs font-mono text-[var(--spa-text-secondary)]">
                     Loading saved Arena maps &amp; scale previews from PostgreSQL...

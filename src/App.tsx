@@ -117,6 +117,14 @@ const LazyAccountsAdminDashboard = __ENABLE_ADMIN_TOOLS__
     )
   : null;
 
+const LazyUiLayoutLiveTunerModal = __ENABLE_ADMIN_TOOLS__
+  ? React.lazy(() =>
+      import('./components/admin/UiLayoutLiveTunerModal').then((m) => ({
+        default: m.UiLayoutLiveTunerModal,
+      }))
+    )
+  : null;
+
 const LazyUniversalMapBuilder = React.lazy(() =>
   import('./components/mapBuilder/UniversalMapBuilder').then((m) => ({
     default: m.UniversalMapBuilder,
@@ -239,6 +247,8 @@ export default function App() {
       invalidateMapsCache();
       invalidateSPAConfigCache();
       invalidateSPALoreAICache();
+      useUiKitStore.getState().setLiveTunerOpen(false);
+      useUiKitStore.getState().discardDraftLayout();
       void useUiKitStore.getState().hydrateActiveUiKit();
       void exitFullscreen();
       clearFsError();
@@ -941,6 +951,18 @@ export default function App() {
           isAdmin={playerCanAccessDev}
         />
       )}
+
+      {/* Shell-level non-blocking Floating Live Layout Tuner Window (house_admin + admin build only) */}
+      {__ENABLE_ADMIN_TOOLS__ &&
+        LazyUiLayoutLiveTunerModal &&
+        isHouseAdminRole(player.role) && (
+          <Suspense fallback={null}>
+            <LazyUiLayoutLiveTunerModal
+              player={player}
+              boundsRef={shellContainerRef}
+            />
+          </Suspense>
+        )}
 
       {/* Unsaved-Changes Navigation Guard Confirmation Dialog */}
       <Dialog

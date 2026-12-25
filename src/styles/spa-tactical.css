@@ -316,6 +316,17 @@
   opacity: var(--spa-kit-header-plate-opacity);
 }
 
+/* Pop-Out Live Layout Tuner debug region outline (only active when Admin toggles Highlight) */
+html[data-spa-layout-highlight='fleet_dock'] [data-layout-region='fleet_dock'],
+html[data-spa-layout-highlight='pilot_bay_card'] [data-layout-region='pilot_bay_card'],
+html[data-spa-layout-highlight='barracks_workspace'] [data-layout-region='barracks_workspace'],
+html[data-spa-layout-highlight='play_hub_cards'] [data-layout-region='play_hub_cards'],
+html[data-spa-layout-highlight='modals'] [data-layout-region='modals'],
+html[data-spa-layout-highlight='canopy_frame'] [data-layout-region='canopy_frame'] {
+  outline: 2px dashed var(--spa-amber) !important;
+  outline-offset: -2px;
+}
+
 /* ---------------------------------------------------------
    TOONAMI BROADCAST DECK UTILITIES (Zero Blur, Hard-Offset)
    --------------------------------------------------------- */

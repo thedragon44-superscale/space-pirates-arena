@@ -121,4 +121,53 @@ func TestAdminUiKitHandlers_AuthAndValidation(t *testing.T) {
 	if payload.Name != "Clamp Kit" || s.AssetURL != "/assets/btn.webp" || s.SliceInsetPx != 128 || s.Opacity != 1.0 || s.BlendMode != "normal" {
 		t.Fatalf("unexpected normalized slot: %#v", s)
 	}
+
+	// Unknown layoutOverrides region must be rejected with 400.
+	badRegionReq := httptest.NewRequest(
+		http.MethodPut,
+		"/api/admin/ui-kits/1",
+		strings.NewReader(`{"name":"Test Kit","slots":{},"layoutOverrides":{"unknown_region":{"maxWidthPx":500}}}`),
+	)
+	badRegionRec := httptest.NewRecorder()
+	AdminUiKitByIDHandler(badRegionRec, badRegionReq)
+	if badRegionRec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for invalid layout region, got %d: %s", badRegionRec.Code, badRegionRec.Body.String())
+	}
+
+	// Validate layoutOverrides clamping and preservation of pilot_bay_card 92px default.
+	bayW := 92
+	hugeW := 9999
+	tinyRatio := 0.01
+	hugeScale := 9.9
+	negOffset := -500
+	layoutPayload := models.SaveUiKitRequest{
+		Name:  "Layout Clamp Kit",
+		Slots: map[string]models.UiKitSlotConfig{},
+		LayoutOverrides: map[string]models.UiLayoutRegionConfig{
+			models.UiLayoutRegionPilotBayCard: {
+				MaxWidthPx: &bayW,
+			},
+			models.UiLayoutRegionPlayHubCards: {
+				MaxWidthPx: &hugeW,
+				OffsetXPx:  &negOffset,
+				Scale:      &hugeScale,
+			},
+			models.UiLayoutRegionCanopyFrame: {
+				RailRatio: &tinyRatio,
+			},
+		},
+	}
+	if err := db.ValidateSaveUiKitRequest(&layoutPayload); err != nil {
+		t.Fatalf("expected valid clamped layoutOverrides, got error: %v", err)
+	}
+	if got := *layoutPayload.LayoutOverrides[models.UiLayoutRegionPilotBayCard].MaxWidthPx; got != 92 {
+		t.Fatalf("expected pilot_bay_card.maxWidthPx=92, got %d", got)
+	}
+	hub := layoutPayload.LayoutOverrides[models.UiLayoutRegionPlayHubCards]
+	if *hub.MaxWidthPx != 2400 || *hub.OffsetXPx != -80 || *hub.Scale != 1.20 {
+		t.Fatalf("unexpected clamped play_hub_cards: %#v", hub)
+	}
+	if got := *layoutPayload.LayoutOverrides[models.UiLayoutRegionCanopyFrame].RailRatio; got != 0.10 {
+		t.Fatalf("expected canopy_frame.railRatio clamped to 0.10, got %v", got)
+	}
 }

@@ -1,7 +1,8 @@
 // src/components/admin/SPAUiKitPanel.tsx
-// Admin Modular UI Kit Manager (6 core slots shared across Player Cockpit & Admin Workbench).
-// Matches SPAAdminDashboard Broadcast Deck conventions with sticky profile bar, 6-slot modular grid,
-// TacticalMediaSlot alpha-cutout pipeline, 9-slice/opacity controls, and WorkbenchCommitBar.
+// Admin Modular UI Kit Manager (6 core asset slots + 6 bounded layout override regions
+// shared across Player Cockpit & Admin Workbench).
+// Matches SPAAdminDashboard Broadcast Deck conventions with sticky profile bar, TacticalTabBar,
+// 6-slot modular grid, 6-region layout grid, Pop-Out Live Tuner trigger, and WorkbenchCommitBar.
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
@@ -9,6 +10,8 @@ import {
   Layers,
   Palette,
   RefreshCw,
+  RotateCcw,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
 } from 'lucide-react';
@@ -16,15 +19,22 @@ import {
   UI_KIT_SLOT_KEYS,
   UI_KIT_SLOT_META,
   UI_KIT_UPDATED_EVENT,
+  UI_LAYOUT_REGION_KEYS,
+  UI_LAYOUT_REGION_META,
   type UiKitBlendMode,
   type UiKitConfig,
   type UiKitSlotConfig,
   type UiKitSlotKey,
+  type UiLayoutFieldKey,
+  type UiLayoutRegionConfig,
+  type UiLayoutRegionKey,
   adminActivateUiKit,
   adminCreateUiKit,
   adminDeleteUiKit,
   adminFetchUiKits,
   adminSaveUiKit,
+  cloneLayoutOverrides,
+  countLayoutOverrideDiffs,
   useUiKitStore,
 } from '../../services/uiKitService';
 import { useWorkspaceDirty } from '../../config/shellStore';
@@ -32,7 +42,12 @@ import { resolveNarrativeMediaUrl } from '../../utils/mediaUrl';
 import { cn } from '@/lib/utils';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import { TelemetryWell } from '@/components/ui/tactical';
+import {
+  ChamferButton,
+  TacticalTabBar,
+  type TacticalTabItem,
+  TelemetryWell,
+} from '@/components/ui/tactical';
 import {
   AdminConfirmDialog,
   DeckButton,
@@ -46,6 +61,8 @@ import {
   WorkbenchCommitBar,
   useUndoStack,
 } from './ui';
+
+type UiKitWorkspaceTab = 'assets' | 'layout';
 
 const BLEND_MODE_OPTIONS: ReadonlyArray<TacticalSelectOption> = [
   { value: 'normal', label: 'Normal' },
@@ -77,6 +94,7 @@ function hydrateFullDraft(kit: UiKitConfig): UiKitConfig {
   return {
     ...kit,
     slots,
+    layoutOverrides: cloneLayoutOverrides(kit.layoutOverrides),
   };
 }
 
@@ -97,7 +115,23 @@ function countKitChanges(draft: UiKitConfig | null, baseline: UiKitConfig | null
       count += 1;
     }
   }
+
+  count += countLayoutOverrideDiffs(draft.layoutOverrides, baseline.layoutOverrides);
   return count;
+}
+
+function countTotalLayoutOverrides(kit: UiKitConfig | null): number {
+  if (!kit?.layoutOverrides) return 0;
+  let total = 0;
+  for (const regionKey of UI_LAYOUT_REGION_KEYS) {
+    const reg = kit.layoutOverrides[regionKey];
+    if (!reg) continue;
+    for (const field of UI_LAYOUT_REGION_META[regionKey].fields) {
+      const v = reg[field.key];
+      if (typeof v === 'number' && Number.isFinite(v)) total += 1;
+    }
+  }
+  return total;
 }
 
 function dispatchUiKitUpdated(): void {
@@ -109,6 +143,7 @@ function dispatchUiKitUpdated(): void {
 export const SPAUiKitPanel: React.FC = () => {
   const [kits, setKits] = useState<UiKitConfig[]>([]);
   const [selectedKitId, setSelectedKitId] = useState<number | null>(null);
+  const [activeSubTab, setActiveSubTab] = useState<UiKitWorkspaceTab>('assets');
   const [loading, setLoading] = useState<boolean>(true);
   const [saving, setSaving] = useState<boolean>(false);
   const [activating, setActivating] = useState<boolean>(false);
@@ -122,8 +157,19 @@ export const SPAUiKitPanel: React.FC = () => {
   const [cloneFromCurrent, setCloneFromCurrent] = useState<boolean>(true);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState<boolean>(false);
 
+  const activeKit = useUiKitStore((s) => s.activeKit);
+  const liveTunerOpen = useUiKitStore((s) => s.liveTunerOpen);
+  const draftLayoutOverrides = useUiKitStore((s) => s.draftLayoutOverrides);
   const activeHeaderPlateSlot = useUiKitStore((s) => s.activeKit?.slots?.panel_header_plate);
   const activeHeaderPlateUrl = resolveNarrativeMediaUrl(activeHeaderPlateSlot?.assetUrl);
+
+  const liveTunerDirtyCount = useMemo(
+    () =>
+      draftLayoutOverrides
+        ? countLayoutOverrideDiffs(draftLayoutOverrides, activeKit?.layoutOverrides)
+        : 0,
+    [draftLayoutOverrides, activeKit?.layoutOverrides]
+  );
 
   const {
     state: kitDraft,
@@ -177,6 +223,16 @@ export const SPAUiKitPanel: React.FC = () => {
     void loadKits();
   }, [loadKits]);
 
+  // Keep panel in sync when the Pop-Out Live Layout Tuner commits to the active kit
+  useEffect(() => {
+    const onExternalUpdate = () => {
+      if (dirtyCount > 0) return;
+      void loadKits(selectedKitId);
+    };
+    window.addEventListener(UI_KIT_UPDATED_EVENT, onExternalUpdate);
+    return () => window.removeEventListener(UI_KIT_UPDATED_EVENT, onExternalUpdate);
+  }, [dirtyCount, loadKits, selectedKitId]);
+
   const handleSelectKit = useCallback(
     (kitIdStr: string) => {
       const nextId = Number(kitIdStr);
@@ -212,6 +268,48 @@ export const SPAUiKitPanel: React.FC = () => {
     [setKitDraft]
   );
 
+  const updateLayoutField = useCallback(
+    (regionKey: UiLayoutRegionKey, fieldKey: UiLayoutFieldKey, nextVal: number | undefined) => {
+      setKitDraft((prev) => {
+        if (!prev) return prev;
+        const nextLayouts = cloneLayoutOverrides(prev.layoutOverrides);
+        const currentReg: UiLayoutRegionConfig = { ...(nextLayouts[regionKey] ?? {}) };
+        if (typeof nextVal === 'number' && Number.isFinite(nextVal)) {
+          currentReg[fieldKey] = nextVal;
+        } else {
+          delete currentReg[fieldKey];
+        }
+        if (Object.keys(currentReg).length > 0) {
+          nextLayouts[regionKey] = currentReg;
+        } else {
+          delete nextLayouts[regionKey];
+        }
+        return {
+          ...prev,
+          layoutOverrides: nextLayouts,
+        };
+      });
+      setStatusMessage(null);
+    },
+    [setKitDraft]
+  );
+
+  const resetLayoutRegion = useCallback(
+    (regionKey: UiLayoutRegionKey) => {
+      setKitDraft((prev) => {
+        if (!prev) return prev;
+        const nextLayouts = cloneLayoutOverrides(prev.layoutOverrides);
+        delete nextLayouts[regionKey];
+        return {
+          ...prev,
+          layoutOverrides: nextLayouts,
+        };
+      });
+      setStatusMessage(null);
+    },
+    [setKitDraft]
+  );
+
   const handleCommit = useCallback(async () => {
     if (!kitDraft) return;
     const trimmedName = kitDraft.name.trim();
@@ -231,6 +329,7 @@ export const SPAUiKitPanel: React.FC = () => {
       const saved = await adminSaveUiKit(kitDraft.id, {
         name: trimmedName,
         slots: slotsPayload,
+        layoutOverrides: cloneLayoutOverrides(kitDraft.layoutOverrides),
       });
 
       setKits((prev) => prev.map((k) => (k.id === saved.id ? saved : k)));
@@ -346,6 +445,31 @@ export const SPAUiKitPanel: React.FC = () => {
     return UI_KIT_SLOT_KEYS.filter((k) => Boolean(kitDraft.slots?.[k]?.assetUrl?.trim())).length;
   }, [kitDraft]);
 
+  const totalLayoutOverrides = useMemo(
+    () => countTotalLayoutOverrides(kitDraft),
+    [kitDraft]
+  );
+
+  const tabItems = useMemo<readonly TacticalTabItem<UiKitWorkspaceTab>[]>(
+    () => [
+      {
+        id: 'assets',
+        label: 'Modular Assets (6)',
+        icon: <Layers className="size-3.5" />,
+        accent: 'cyan',
+        badge: `${configuredSlotCount}/6`,
+      },
+      {
+        id: 'layout',
+        label: 'Layout & Dimensions',
+        icon: <SlidersHorizontal className="size-3.5" />,
+        accent: 'amber',
+        badge: totalLayoutOverrides > 0 ? totalLayoutOverrides : undefined,
+      },
+    ],
+    [configuredSlotCount, totalLayoutOverrides]
+  );
+
   return (
     <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-[var(--spa-bg-obsidian)]">
       {/* Sticky Profile Bar (h-12, Broadcast Deck bulkhead) */}
@@ -374,7 +498,7 @@ export const SPAUiKitPanel: React.FC = () => {
             </span>
           </div>
 
-          <div className="w-[210px] sm:w-[250px] shrink-0">
+          <div className="w-[200px] sm:w-[240px] shrink-0">
             <TacticalSelect
               size="md"
               accent="cyan"
@@ -399,21 +523,33 @@ export const SPAUiKitPanel: React.FC = () => {
               aria-label="UI Kit Name"
               placeholder="UI Kit display name..."
               className={cn(
-                'spa-input-deck h-8 px-2.5 text-xs font-mono min-w-[140px] max-w-[260px] flex-1',
+                'spa-input-deck h-8 px-2.5 text-xs font-mono min-w-[130px] max-w-[240px] flex-1',
                 savedKit && kitDraft.name.trim() !== savedKit.name.trim() && 'spa-field-dirty'
               )}
             />
           )}
-
-          {kitDraft && (
-            <span className="hidden xl:inline-flex items-center gap-1.5 px-2 h-6 bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)] font-mono text-[10px] uppercase tracking-wider text-[var(--spa-text-secondary)] shrink-0 spa-tabular">
-              <Layers className="size-3 text-[var(--spa-cyan)]" />
-              {configuredSlotCount}/{UI_KIT_SLOT_KEYS.length} Slots
-            </span>
-          )}
         </div>
 
         <div className="relative z-10 flex items-center gap-2 shrink-0">
+          {/* Pop-Out Live Layout Tuner trigger */}
+          <ChamferButton
+            variant={liveTunerOpen ? 'primary' : 'telemetry'}
+            size="xs"
+            onClick={() => useUiKitStore.getState().toggleLiveTuner()}
+            className="h-7 shrink-0"
+            title="Pop out draggable Live Layout Tuner over Play, Fleet, Barracks, or Comms"
+          >
+            <SlidersHorizontal className="size-3" />
+            <span className="hidden sm:inline">Pop-Out Live Tuner</span>
+            <span className="sm:hidden">Tuner</span>
+            {liveTunerDirtyCount > 0 && (
+              <span
+                aria-label={`${liveTunerDirtyCount} unsaved live tuner changes`}
+                className="size-1.5 rounded-full bg-[var(--spa-amber-hot)] shadow-[0_0_6px_var(--spa-amber)] shrink-0"
+              />
+            )}
+          </ChamferButton>
+
           {/* Clone / Create Popover */}
           <Popover
             open={cloneOpen}
@@ -460,7 +596,8 @@ export const SPAUiKitPanel: React.FC = () => {
                       className="accent-[var(--spa-cyan)]"
                     />
                     <span className="truncate">
-                      Copy all 6 slots from <strong className="text-[var(--spa-text-primary)]">{kitDraft.name}</strong>
+                      Copy assets &amp; layout from{' '}
+                      <strong className="text-[var(--spa-text-primary)]">{kitDraft.name}</strong>
                     </span>
                   </label>
                 )}
@@ -491,7 +628,8 @@ export const SPAUiKitPanel: React.FC = () => {
             (kitDraft.isActive ? (
               <span className="inline-flex items-center gap-1.5 h-7 px-2.5 border-2 border-[var(--spa-emerald)] bg-[var(--spa-emerald-dim)] text-[var(--spa-emerald)] font-mono text-[10px] font-bold uppercase tracking-[0.12em]">
                 <CheckCircle2 className="size-3.5" />
-                <span>LIVE ACTIVE</span>
+                <span className="hidden lg:inline">LIVE ACTIVE</span>
+                <span className="lg:hidden">LIVE</span>
               </span>
             ) : (
               <DeckButton
@@ -538,7 +676,23 @@ export const SPAUiKitPanel: React.FC = () => {
         </div>
       </div>
 
-      {/* Main Scrollable 6-Slot Modular Grid */}
+      {/* Sub-Mode Tab Bar: Modular Assets (6) vs Layout & Dimensions */}
+      <div className="shrink-0 px-4 sm:px-5 pt-2 bg-[var(--spa-bg-deck)] border-b border-[var(--spa-border-dim)] flex items-center justify-between gap-3">
+        <TacticalTabBar
+          items={tabItems}
+          value={activeSubTab}
+          onChange={setActiveSubTab}
+          size="sm"
+          className="border-b-0"
+        />
+        {kitDraft && (
+          <span className="hidden sm:inline font-mono text-[10px] uppercase tracking-wider text-[var(--spa-text-muted)] pb-1.5">
+            Slug: <code className="text-[var(--spa-text-primary)]">{kitDraft.slug}</code>
+          </span>
+        )}
+      </div>
+
+      {/* Main Scrollable Workspace Body */}
       <ScrollArea className="flex-1 min-h-0">
         <div className="max-w-[1440px] mx-auto w-full px-4 sm:px-5 py-4 flex flex-col gap-4">
           {error && (
@@ -555,16 +709,13 @@ export const SPAUiKitPanel: React.FC = () => {
             <div className="py-16 text-center font-mono text-xs text-[var(--spa-text-secondary)]">
               No UI kits found. Click Clone to create a profile.
             </div>
-          ) : (
+          ) : activeSubTab === 'assets' ? (
             <>
               <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-2 border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)] text-[11px] font-mono text-[var(--spa-text-secondary)]">
                 <span>
                   Upload transparent or white-backed PNGs —{' '}
                   <strong className="text-[var(--spa-cyan)]">Solid Key</strong> strips backgrounds
                   to RGBA WebP in MinIO and skins Player + Admin live on commit.
-                </span>
-                <span className="text-[10px] uppercase tracking-wider text-[var(--spa-text-muted)]">
-                  Slug: <code className="text-[var(--spa-text-primary)]">{kitDraft.slug}</code>
                 </span>
               </div>
 
@@ -720,6 +871,143 @@ export const SPAUiKitPanel: React.FC = () => {
                 })}
               </div>
             </>
+          ) : (
+            /* LAYOUT & DIMENSIONS TAB: 2-column grid of all 6 bounded UI regions */
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-2 border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)] text-[11px] font-mono text-[var(--spa-text-secondary)]">
+                <span>
+                  Configure bounded per-region dimensions &amp; spacing for{' '}
+                  <strong className="text-[var(--spa-amber-hot)]">{kitDraft.name}</strong>. Unset
+                  values inherit native responsive CSS defaults. Use{' '}
+                  <strong className="text-[var(--spa-cyan)]">Pop-Out Live Tuner</strong> to scrub
+                  live over Play, Fleet, or Barracks.
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 xl:grid-cols-2 gap-3.5 pb-4">
+                {UI_LAYOUT_REGION_KEYS.map((regionKey) => {
+                  const meta = UI_LAYOUT_REGION_META[regionKey];
+                  const draftReg = kitDraft.layoutOverrides?.[regionKey] ?? {};
+                  const savedReg = savedKit?.layoutOverrides?.[regionKey] ?? {};
+                  const regionDirtyCount = countLayoutOverrideDiffs(
+                    { [regionKey]: draftReg },
+                    { [regionKey]: savedReg }
+                  );
+                  const regionHasOverrides = Object.keys(draftReg).length > 0;
+
+                  return (
+                    <section
+                      key={regionKey}
+                      className={cn(
+                        'flex flex-col border-2 bg-[var(--spa-surface-bulkhead)] shadow-[3px_3px_0px_#000000]',
+                        regionDirtyCount > 0
+                          ? 'border-[var(--spa-amber)]'
+                          : regionHasOverrides
+                            ? 'border-[var(--spa-border-cyan)]'
+                            : 'border-[var(--spa-border-dim)]'
+                      )}
+                    >
+                      <div className="px-3 py-2 bg-[var(--spa-bg-deck)] border-b-2 border-[var(--spa-border-dim)] flex flex-col gap-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <h3 className="font-display text-xs font-bold uppercase tracking-[0.12em] text-[var(--spa-text-primary)] truncate">
+                            {meta.label}
+                          </h3>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <span
+                              className={cn(
+                                'px-1.5 py-0.5 border font-mono text-[9px] font-bold uppercase tracking-wider',
+                                regionHasOverrides
+                                  ? 'border-[var(--spa-amber)] bg-[var(--spa-amber-dim)] text-[var(--spa-amber-hot)]'
+                                  : 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-[var(--spa-text-muted)]'
+                              )}
+                            >
+                              {regionHasOverrides
+                                ? `${Object.keys(draftReg).length} OVERRIDE${Object.keys(draftReg).length === 1 ? '' : 'S'}`
+                                : 'CSS DEFAULT'}
+                            </span>
+                            <DeckButton
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => resetLayoutRegion(regionKey)}
+                              disabled={!regionHasOverrides}
+                              className="h-6 px-2 text-[9.5px]"
+                              title={`Reset all ${meta.label} fields to CSS defaults`}
+                            >
+                              <RotateCcw className="size-2.5" />
+                              <span>Reset</span>
+                            </DeckButton>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1">
+                          {meta.targets.map((target) => (
+                            <span
+                              key={target}
+                              className="px-1.5 py-0.5 bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)] font-mono text-[9px] text-[var(--spa-cyan)]"
+                            >
+                              {target}
+                            </span>
+                          ))}
+                          <span className="ml-auto font-mono text-[9px] text-[var(--spa-text-muted)]">
+                            {regionKey}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="p-3 flex-1 flex flex-col gap-3">
+                        <p className="text-[11px] leading-snug text-[var(--spa-text-secondary)]">
+                          {meta.description}
+                        </p>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1 border-t border-[var(--spa-border-dim)]/70">
+                          {meta.fields.map((field) => {
+                            const rawVal = draftReg[field.key];
+                            const isOverridden =
+                              typeof rawVal === 'number' && Number.isFinite(rawVal);
+                            const displayVal = isOverridden
+                              ? (rawVal as number)
+                              : field.defaultValue;
+                            const savedVal = savedReg[field.key];
+                            const savedSet =
+                              typeof savedVal === 'number' && Number.isFinite(savedVal);
+                            const isFieldDirty =
+                              isOverridden !== savedSet ||
+                              (isOverridden &&
+                                savedSet &&
+                                Math.abs((rawVal as number) - (savedVal as number)) > 0.0005);
+
+                            return (
+                              <TacticalSliderField
+                                key={`${regionKey}-${field.key}`}
+                                label={field.label}
+                                value={displayVal}
+                                onChange={(next) => updateLayoutField(regionKey, field.key, next)}
+                                min={field.min}
+                                max={field.max}
+                                step={field.step}
+                                integer={field.integer}
+                                unit={field.unit}
+                                accent="amber"
+                                size="sm"
+                                dirty={isFieldDirty}
+                                baselineLabel={
+                                  isOverridden ? `def ${field.defaultValue}${field.unit}` : 'default'
+                                }
+                                onUndo={
+                                  isOverridden
+                                    ? () => updateLayoutField(regionKey, field.key, undefined)
+                                    : undefined
+                                }
+                              />
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </section>
+                  );
+                })}
+              </div>
+            </>
           )}
         </div>
       </ScrollArea>
@@ -748,7 +1036,7 @@ export const SPAUiKitPanel: React.FC = () => {
       <AdminConfirmDialog
         open={deleteDialogOpen}
         title="Delete UI Kit Profile?"
-        description="This permanently removes the inactive UI kit and its 6 slot mappings from PostgreSQL. Uploaded media files in MinIO remain untouched in the Media Library."
+        description="This permanently removes the inactive UI kit, its 6 slot mappings, and its layout overrides from PostgreSQL. Uploaded media files in MinIO remain untouched in the Media Library."
         impactItems={
           kitDraft
             ? [
@@ -757,6 +1045,10 @@ export const SPAUiKitPanel: React.FC = () => {
                 {
                   label: 'Configured Slots',
                   value: `${configuredSlotCount} / ${UI_KIT_SLOT_KEYS.length}`,
+                },
+                {
+                  label: 'Layout Overrides',
+                  value: String(totalLayoutOverrides),
                 },
               ]
             : undefined

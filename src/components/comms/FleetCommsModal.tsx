@@ -102,6 +102,7 @@ export const FleetCommsModal: React.FC<FleetCommsModalProps> = ({
 
       {/* Centered Tactical Bulkhead Shell (inherits frame_corner_bracket, panel_header_plate, surface_micro_texture) */}
       <TacticalFrame
+        data-layout-region="modals"
         variant="bulkhead"
         chamfer="lg"
         accent="cyan"
@@ -124,11 +125,12 @@ export const FleetCommsModal: React.FC<FleetCommsModalProps> = ({
             <X className="size-3.5" />
           </button>
         }
-        className={cn(
-          'relative z-10 w-[92vw] max-w-[1140px] h-[82vh] max-h-[820px]',
-          'shadow-[0_24px_68px_rgba(0,0,0,0.9)] transition-transform duration-150',
-          visible ? 'scale-100' : 'scale-[0.985]'
-        )}
+        style={{
+          maxWidth: 'min(var(--spa-layout-modal-max-w, 1140px), 92vw)',
+          maxHeight: 'min(var(--spa-layout-modal-max-h, 820px), 84vh)',
+          transform: visible ? 'scale(var(--spa-layout-modal-scale, 1))' : 'scale(0.985)',
+        }}
+        className="relative z-10 w-[92vw] h-[82vh] shadow-[0_24px_68px_rgba(0,0,0,0.9)] transition-transform duration-150"
         contentClassName="overflow-hidden"
       >
         {/* Modal Body */}

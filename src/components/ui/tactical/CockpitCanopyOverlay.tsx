@@ -69,10 +69,11 @@ export const CockpitCanopyOverlay: React.FC<CockpitCanopyOverlayProps> = ({
   return (
     <div
       aria-hidden="true"
+      data-layout-region="canopy_frame"
       style={
         {
-          '--strut-size': 'clamp(124px, 12.2vw, 208px)',
-          '--rail-thick': 'calc(var(--strut-size) * 0.192)',
+          '--strut-size': 'clamp(124px, 12.2vw, var(--spa-layout-canopy-strut-max, 208px))',
+          '--rail-thick': 'calc(var(--strut-size) * var(--spa-layout-canopy-rail-ratio, 0.192))',
           '--rail-inset': 'calc(var(--strut-size) * 0.78)',
         } as React.CSSProperties
       }

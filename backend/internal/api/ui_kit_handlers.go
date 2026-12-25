@@ -39,6 +39,9 @@ func GetPublicActiveUiKitHandler(w http.ResponseWriter, r *http.Request) {
 	if kit.Slots == nil {
 		kit.Slots = map[string]models.UiKitSlotConfig{}
 	}
+	if kit.LayoutOverrides == nil {
+		kit.LayoutOverrides = map[string]models.UiLayoutRegionConfig{}
+	}
 	raw, err := json.Marshal(kit)
 	if err != nil {
 		http.Error(w, "Failed to encode active UI kit", http.StatusInternalServerError)

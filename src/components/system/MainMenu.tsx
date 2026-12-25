@@ -167,7 +167,14 @@ export const MainMenu: React.FC<MainMenuProps> = ({
         {/* BOTTOM PLAY-CARD DECK: 4 Wide Interactive Tactical Tiles Seated Above Cowling */}
         <section
           aria-label="Play Operations"
-          className="shrink-0 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5 pt-2 pb-1"
+          data-layout-region="play_hub_cards"
+          style={{
+            maxWidth: 'var(--spa-layout-play-hub-max-w, 1280px)',
+            gap: 'var(--spa-layout-play-hub-gap, 14px)',
+            transform:
+              'translate(var(--spa-layout-play-hub-ox, 0px), var(--spa-layout-play-hub-oy, 0px)) scale(var(--spa-layout-play-hub-scale, 1))',
+          }}
+          className="shrink-0 w-full mx-auto grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 pt-2 pb-1"
         >
           {/* 1. Arena Skirmish / Solo */}
           <TacticalFrame
@@ -179,7 +186,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             tabIndex={0}
             onClick={() => onNavigate('space-pirates-arena')}
             onKeyDown={(e) => activateOnKey(e, () => onNavigate('space-pirates-arena'))}
-            className="min-h-[218px]"
+            className="min-h-[var(--spa-layout-play-hub-h,218px)]"
             contentClassName="relative flex flex-col justify-between"
           >
             <div className="relative h-28 w-full overflow-hidden border-b border-[var(--spa-border-dim)]">
@@ -216,7 +223,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             tabIndex={0}
             onClick={onOpenArenaBrowser}
             onKeyDown={(e) => activateOnKey(e, onOpenArenaBrowser)}
-            className="min-h-[218px]"
+            className="min-h-[var(--spa-layout-play-hub-h,218px)]"
             contentClassName="relative flex flex-col justify-between"
           >
             <div className="relative h-28 w-full overflow-hidden border-b border-[var(--spa-border-dim)]">
@@ -253,7 +260,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             tabIndex={0}
             onClick={() => onNavigate('campaign-mode')}
             onKeyDown={(e) => activateOnKey(e, () => onNavigate('campaign-mode'))}
-            className="min-h-[218px]"
+            className="min-h-[var(--spa-layout-play-hub-h,218px)]"
             contentClassName="relative flex flex-col justify-between"
           >
             <div className="relative h-28 w-full overflow-hidden border-b border-[var(--spa-border-dim)]">
@@ -296,7 +303,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             tabIndex={0}
             onClick={() => onOpenMapBuilder('composer')}
             onKeyDown={(e) => activateOnKey(e, () => onOpenMapBuilder('composer'))}
-            className="min-h-[218px]"
+            className="min-h-[var(--spa-layout-play-hub-h,218px)]"
             contentClassName="relative flex flex-col justify-between"
           >
             <div className="relative h-28 w-full overflow-hidden border-b border-[var(--spa-border-dim)]">

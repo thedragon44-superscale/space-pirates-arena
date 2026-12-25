@@ -2,6 +2,7 @@ package db
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -77,6 +78,102 @@ func clampFloat64(v, minV, maxV float64) float64 {
 	return v
 }
 
+func clampIntPtr(p *int, minV, maxV int) *int {
+	if p == nil {
+		return nil
+	}
+	v := clampInt(*p, minV, maxV)
+	return &v
+}
+
+func clampFloat64Ptr(p *float64, minV, maxV float64, precision float64) *float64 {
+	if p == nil {
+		return nil
+	}
+	v := clampFloat64(*p, minV, maxV)
+	if precision > 0 {
+		v = math.Round(v*precision) / precision
+	}
+	return &v
+}
+
+func maxWidthMinForRegion(regionKey string) int {
+	switch regionKey {
+	case models.UiLayoutRegionPilotBayCard:
+		return 64
+	case models.UiLayoutRegionCanopyFrame:
+		return 120
+	default:
+		return 200
+	}
+}
+
+func clampLayoutRegion(regionKey string, reg models.UiLayoutRegionConfig) models.UiLayoutRegionConfig {
+	return models.UiLayoutRegionConfig{
+		MaxWidthPx:       clampIntPtr(reg.MaxWidthPx, maxWidthMinForRegion(regionKey), 2400),
+		HeightPx:         clampIntPtr(reg.HeightPx, 80, 1200),
+		SidePanelWidthPx: clampIntPtr(reg.SidePanelWidthPx, 160, 480),
+		SecondaryWidthPx: clampIntPtr(reg.SecondaryWidthPx, 160, 480),
+		TopSectionPct:    clampIntPtr(reg.TopSectionPct, 30, 75),
+		StickerSizePx:    clampIntPtr(reg.StickerSizePx, 24, 80),
+		RailRatio:        clampFloat64Ptr(reg.RailRatio, 0.10, 0.35, 1000),
+		PaddingPx:        clampIntPtr(reg.PaddingPx, 0, 64),
+		GapPx:            clampIntPtr(reg.GapPx, 0, 48),
+		OffsetXPx:        clampIntPtr(reg.OffsetXPx, -80, 80),
+		OffsetYPx:        clampIntPtr(reg.OffsetYPx, -80, 80),
+		Scale:            clampFloat64Ptr(reg.Scale, 0.85, 1.20, 100),
+	}
+}
+
+// ValidateLayoutOverrides validates region keys and clamps every supplied non-nil numeric field.
+func ValidateLayoutOverrides(raw map[string]models.UiLayoutRegionConfig) (map[string]models.UiLayoutRegionConfig, error) {
+	out := make(map[string]models.UiLayoutRegionConfig)
+	if raw == nil {
+		return out, nil
+	}
+	for mapKey, reg := range raw {
+		key := strings.TrimSpace(mapKey)
+		if !models.IsValidUiLayoutRegionKey(key) {
+			return nil, uiKitValidationErr("unknown layoutOverrides region %q", key)
+		}
+		clamped := clampLayoutRegion(key, reg)
+		if !clamped.IsEmpty() {
+			out[key] = clamped
+		}
+	}
+	return out, nil
+}
+
+func decodeLayoutOverridesJSON(raw []byte) map[string]models.UiLayoutRegionConfig {
+	out := make(map[string]models.UiLayoutRegionConfig)
+	if len(raw) == 0 {
+		return out
+	}
+	var parsed map[string]models.UiLayoutRegionConfig
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		return out
+	}
+	for key, reg := range parsed {
+		if !models.IsValidUiLayoutRegionKey(key) {
+			continue
+		}
+		clamped := clampLayoutRegion(key, reg)
+		if !clamped.IsEmpty() {
+			out[key] = clamped
+		}
+	}
+	return out
+}
+
+func isUndefinedColumnErr(err error) bool {
+	var pqErr *pq.Error
+	if errors.As(err, &pqErr) && pqErr.Code == "42703" {
+		return true
+	}
+	return strings.Contains(strings.ToLower(err.Error()), "column") &&
+		strings.Contains(strings.ToLower(err.Error()), "does not exist")
+}
+
 // ValidateSaveUiKitRequest validates and normalizes a PUT /api/admin/ui-kits/{id} payload.
 func ValidateSaveUiKitRequest(req *models.SaveUiKitRequest) error {
 	if req == nil {
@@ -123,6 +220,14 @@ func ValidateSaveUiKitRequest(req *models.SaveUiKitRequest) error {
 		normalized[key] = slot
 	}
 	req.Slots = normalized
+
+	if req.LayoutOverrides != nil {
+		validatedLayouts, err := ValidateLayoutOverrides(req.LayoutOverrides)
+		if err != nil {
+			return err
+		}
+		req.LayoutOverrides = validatedLayouts
+	}
 	return nil
 }
 
@@ -172,11 +277,20 @@ func fetchUiKitSlotsByKitIDs(kitIDs []int64) (map[int64]map[string]models.UiKitS
 func fetchUiKitByID(kitID int64) (models.UiKitConfig, error) {
 	var kit models.UiKitConfig
 	var createdAt, updatedAt time.Time
+	var layoutRaw []byte
+
 	err := Conn.QueryRow(`
-		SELECT id, slug, name, is_active, created_at, updated_at
+		SELECT id, slug, name, is_active, COALESCE(layout_overrides, '{}'::jsonb), created_at, updated_at
 		FROM public.ui_kits
 		WHERE id = $1
-	`, kitID).Scan(&kit.ID, &kit.Slug, &kit.Name, &kit.IsActive, &createdAt, &updatedAt)
+	`, kitID).Scan(&kit.ID, &kit.Slug, &kit.Name, &kit.IsActive, &layoutRaw, &createdAt, &updatedAt)
+	if err != nil && isUndefinedColumnErr(err) {
+		err = Conn.QueryRow(`
+			SELECT id, slug, name, is_active, created_at, updated_at
+			FROM public.ui_kits
+			WHERE id = $1
+		`, kitID).Scan(&kit.ID, &kit.Slug, &kit.Name, &kit.IsActive, &createdAt, &updatedAt)
+	}
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return models.UiKitConfig{}, ErrUiKitNotFound
@@ -185,6 +299,7 @@ func fetchUiKitByID(kitID int64) (models.UiKitConfig, error) {
 	}
 	kit.CreatedAt = createdAt.UTC().Format(time.RFC3339)
 	kit.UpdatedAt = updatedAt.UTC().Format(time.RFC3339)
+	kit.LayoutOverrides = decodeLayoutOverridesJSON(layoutRaw)
 
 	slotsByKit, err := fetchUiKitSlotsByKitIDs([]int64{kit.ID})
 	if err != nil {
@@ -197,8 +312,8 @@ func fetchUiKitByID(kitID int64) (models.UiKitConfig, error) {
 	return kit, nil
 }
 
-// LoadUiKitCache loads the active UI kit and its slots into the thread-safe cache.
-// Gracefully falls back to DefaultActiveUiKit if migration 050 is not yet applied.
+// LoadUiKitCache loads the active UI kit, its slots, and layout overrides into the thread-safe cache.
+// Gracefully falls back to DefaultActiveUiKit if migration 050/051 is not yet applied.
 func LoadUiKitCache() error {
 	if Conn == nil {
 		uiKitMu.Lock()
@@ -210,12 +325,21 @@ func LoadUiKitCache() error {
 
 	var kit models.UiKitConfig
 	var createdAt, updatedAt time.Time
+	var layoutRaw []byte
 	err := Conn.QueryRow(`
-		SELECT id, slug, name, is_active, created_at, updated_at
+		SELECT id, slug, name, is_active, COALESCE(layout_overrides, '{}'::jsonb), created_at, updated_at
 		FROM public.ui_kits
 		WHERE is_active = TRUE
 		LIMIT 1
-	`).Scan(&kit.ID, &kit.Slug, &kit.Name, &kit.IsActive, &createdAt, &updatedAt)
+	`).Scan(&kit.ID, &kit.Slug, &kit.Name, &kit.IsActive, &layoutRaw, &createdAt, &updatedAt)
+	if err != nil && isUndefinedColumnErr(err) {
+		err = Conn.QueryRow(`
+			SELECT id, slug, name, is_active, created_at, updated_at
+			FROM public.ui_kits
+			WHERE is_active = TRUE
+			LIMIT 1
+		`).Scan(&kit.ID, &kit.Slug, &kit.Name, &kit.IsActive, &createdAt, &updatedAt)
+	}
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) || isUndefinedTableErr(err) {
 			uiKitMu.Lock()
@@ -229,6 +353,7 @@ func LoadUiKitCache() error {
 
 	kit.CreatedAt = createdAt.UTC().Format(time.RFC3339)
 	kit.UpdatedAt = updatedAt.UTC().Format(time.RFC3339)
+	kit.LayoutOverrides = decodeLayoutOverridesJSON(layoutRaw)
 
 	slotsByKit, err := fetchUiKitSlotsByKitIDs([]int64{kit.ID})
 	if err != nil {
@@ -266,17 +391,26 @@ func GetActiveUiKitPublic() (models.UiKitConfig, error) {
 	return out, nil
 }
 
-// ListUiKitsAdmin lists all UI kits with their configured slots.
+// ListUiKitsAdmin lists all UI kits with their configured slots and layout overrides.
 func ListUiKitsAdmin() ([]models.UiKitConfig, error) {
 	if Conn == nil {
 		return nil, errors.New("database connection is nil")
 	}
 
+	hasLayoutCol := true
 	rows, err := Conn.Query(`
-		SELECT id, slug, name, is_active, created_at, updated_at
+		SELECT id, slug, name, is_active, COALESCE(layout_overrides, '{}'::jsonb), created_at, updated_at
 		FROM public.ui_kits
 		ORDER BY is_active DESC, id ASC
 	`)
+	if err != nil && isUndefinedColumnErr(err) {
+		hasLayoutCol = false
+		rows, err = Conn.Query(`
+			SELECT id, slug, name, is_active, created_at, updated_at
+			FROM public.ui_kits
+			ORDER BY is_active DESC, id ASC
+		`)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -287,12 +421,20 @@ func ListUiKitsAdmin() ([]models.UiKitConfig, error) {
 	for rows.Next() {
 		var k models.UiKitConfig
 		var createdAt, updatedAt time.Time
-		if err := rows.Scan(&k.ID, &k.Slug, &k.Name, &k.IsActive, &createdAt, &updatedAt); err != nil {
-			return nil, err
+		var layoutRaw []byte
+		if hasLayoutCol {
+			if err := rows.Scan(&k.ID, &k.Slug, &k.Name, &k.IsActive, &layoutRaw, &createdAt, &updatedAt); err != nil {
+				return nil, err
+			}
+		} else {
+			if err := rows.Scan(&k.ID, &k.Slug, &k.Name, &k.IsActive, &createdAt, &updatedAt); err != nil {
+				return nil, err
+			}
 		}
 		k.CreatedAt = createdAt.UTC().Format(time.RFC3339)
 		k.UpdatedAt = updatedAt.UTC().Format(time.RFC3339)
 		k.Slots = make(map[string]models.UiKitSlotConfig)
+		k.LayoutOverrides = decodeLayoutOverridesJSON(layoutRaw)
 		kits = append(kits, k)
 		ids = append(ids, k.ID)
 	}
@@ -312,7 +454,7 @@ func ListUiKitsAdmin() ([]models.UiKitConfig, error) {
 	return kits, nil
 }
 
-// CreateUiKitAdmin creates a new UI kit, optionally cloning slot rows from sourceKitId.
+// CreateUiKitAdmin creates a new UI kit, optionally cloning slot rows and layout_overrides from sourceKitId.
 func CreateUiKitAdmin(req models.CreateUiKitRequest) (models.UiKitConfig, error) {
 	if Conn == nil {
 		return models.UiKitConfig{}, errors.New("database connection is nil")
@@ -338,13 +480,22 @@ func CreateUiKitAdmin(req models.CreateUiKitRequest) (models.UiKitConfig, error)
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	layoutJSON := "{}"
 	if req.SourceKitID > 0 {
-		var exists bool
-		if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM public.ui_kits WHERE id = $1)`, req.SourceKitID).Scan(&exists); err != nil {
+		var rawLayout []byte
+		err := tx.QueryRow(`
+			SELECT COALESCE(layout_overrides, '{}'::jsonb)
+			FROM public.ui_kits
+			WHERE id = $1
+		`, req.SourceKitID).Scan(&rawLayout)
+		if err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return models.UiKitConfig{}, ErrUiKitNotFound
+			}
 			return models.UiKitConfig{}, err
 		}
-		if !exists {
-			return models.UiKitConfig{}, ErrUiKitNotFound
+		if len(rawLayout) > 0 {
+			layoutJSON = string(rawLayout)
 		}
 	}
 
@@ -368,10 +519,10 @@ func CreateUiKitAdmin(req models.CreateUiKitRequest) (models.UiKitConfig, error)
 
 	var newID int64
 	err = tx.QueryRow(`
-		INSERT INTO public.ui_kits (slug, name, is_active, created_at, updated_at)
-		VALUES ($1, $2, FALSE, NOW(), NOW())
+		INSERT INTO public.ui_kits (slug, name, is_active, layout_overrides, created_at, updated_at)
+		VALUES ($1, $2, FALSE, $3::jsonb, NOW(), NOW())
 		RETURNING id
-	`, slug, name).Scan(&newID)
+	`, slug, name, layoutJSON).Scan(&newID)
 	if err != nil {
 		var pqErr *pq.Error
 		if errors.As(err, &pqErr) && pqErr.Code == "23505" {
@@ -399,7 +550,7 @@ func CreateUiKitAdmin(req models.CreateUiKitRequest) (models.UiKitConfig, error)
 	return fetchUiKitByID(newID)
 }
 
-// SaveUiKitAdmin updates a kit's name and upserts its validated slot rows.
+// SaveUiKitAdmin updates a kit's name, layout_overrides (when supplied), and upserts its validated slot rows.
 func SaveUiKitAdmin(kitID int64, req models.SaveUiKitRequest) (models.UiKitConfig, error) {
 	if Conn == nil {
 		return models.UiKitConfig{}, errors.New("database connection is nil")
@@ -415,12 +566,25 @@ func SaveUiKitAdmin(kitID int64, req models.SaveUiKitRequest) (models.UiKitConfi
 	defer func() { _ = tx.Rollback() }()
 
 	var isActive bool
-	err = tx.QueryRow(`
-		UPDATE public.ui_kits
-		SET name = $1, updated_at = NOW()
-		WHERE id = $2
-		RETURNING is_active
-	`, req.Name, kitID).Scan(&isActive)
+	if req.LayoutOverrides != nil {
+		layoutBytes, marshalErr := json.Marshal(req.LayoutOverrides)
+		if marshalErr != nil {
+			return models.UiKitConfig{}, fmt.Errorf("failed to marshal layout overrides: %w", marshalErr)
+		}
+		err = tx.QueryRow(`
+			UPDATE public.ui_kits
+			SET name = $1, layout_overrides = $2::jsonb, updated_at = NOW()
+			WHERE id = $3
+			RETURNING is_active
+		`, req.Name, string(layoutBytes), kitID).Scan(&isActive)
+	} else {
+		err = tx.QueryRow(`
+			UPDATE public.ui_kits
+			SET name = $1, updated_at = NOW()
+			WHERE id = $2
+			RETURNING is_active
+		`, req.Name, kitID).Scan(&isActive)
+	}
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return models.UiKitConfig{}, ErrUiKitNotFound

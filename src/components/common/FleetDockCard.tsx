@@ -437,7 +437,8 @@ const HANGAR_SCRIM_STYLE: React.CSSProperties = {
 const BAY_CARD_CLIP =
   'polygon(7px 0, calc(100% - 7px) 0, 100% 7px, 100% calc(100% - 7px), calc(100% - 7px) 100%, 7px 100%, 0 calc(100% - 7px), 0 7px)';
 
-const BAY_GRID_CLASS = 'grid grid-cols-3 sm:grid-cols-5 gap-1.5';
+const BAY_GRID_CLASS =
+  'grid grid-cols-3 sm:grid-cols-5 gap-[var(--spa-layout-pilot-bay-gap,6px)]';
 
 const BAY_FACTION_FALLBACK: Record<string, string> = {
   iun: '#38bdf8',
@@ -632,6 +633,7 @@ const PilotBayCard: React.FC<PilotBayCardProps> = React.memo(
 
     return (
       <div
+        data-layout-region="pilot_bay_card"
         draggable={isDraggable}
         onDragStart={onDragStart}
         onDragOver={onDragOver}
@@ -639,7 +641,7 @@ const PilotBayCard: React.FC<PilotBayCardProps> = React.memo(
         onDrop={onDrop}
         onDragEnd={onDragEnd}
         className={cn(
-          'relative w-full max-w-[92px] aspect-[2/3] min-w-0 transition-opacity select-none',
+          'relative w-full max-w-[var(--spa-layout-pilot-bay-max-w,92px)] aspect-[2/3] min-w-0 transition-opacity select-none',
           isDraggingSelf && 'opacity-45',
           isDropTarget && 'outline outline-2 outline-cyan-400 outline-offset-1 rounded-[5px]'
         )}
@@ -1056,7 +1058,7 @@ const PilotBayCard: React.FC<PilotBayCardProps> = React.memo(
                               : `Rapid Docker: swap ${hullDisplayName} in Squad ${sqId} bay ${slotIdx + 1}`
                           }
                           className={cn(
-                            'group/hull absolute right-[3px] bottom-[3px] z-30 size-[44px] sm:size-[48px] bg-transparent border-0 p-0 flex items-center justify-center transition-transform duration-150',
+                            'group/hull absolute right-[3px] bottom-[3px] z-30 size-[var(--spa-layout-pilot-bay-sticker,46px)] bg-transparent border-0 p-0 flex items-center justify-center transition-transform duration-150',
                             readOnly
                               ? 'cursor-default'
                               : 'cursor-pointer hover:scale-110 hover:brightness-115'
@@ -1594,11 +1596,15 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
 
   return (
     <TacticalFrame
+      data-layout-region="fleet_dock"
       variant="telemetry"
       chamfer="md"
       accent="amber"
-      className={cn('font-mono select-none w-full max-w-[760px] mx-auto', className)}
-      contentClassName="relative overflow-hidden p-2.5 gap-1.5"
+      className={cn(
+        'font-mono select-none w-full max-w-[var(--spa-layout-fleet-dock-max-w,760px)] mx-auto',
+        className
+      )}
+      contentClassName="relative overflow-hidden p-[var(--spa-layout-fleet-dock-pad,10px)] gap-[var(--spa-layout-fleet-dock-gap,6px)]"
     >
       {/* z-0: Static Hangar Bay Backdrop */}
       <img
@@ -1718,7 +1724,7 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
             : 'border-[var(--spa-border-dim)]'
         )}
       >
-        <div className="grid grid-cols-1 gap-1.5">
+        <div className="grid grid-cols-1 gap-[var(--spa-layout-fleet-dock-gap,6px)]">
           {visibleSquadIds.map((sqId, sqIdx) => {
             const isFirstVisible = sqIdx === 0;
             const sqStyle = SQUAD_COLORS[sqId];
@@ -1779,11 +1785,11 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
                         <div
                           key={slotIdx}
                           style={{ clipPath: BAY_CARD_CLIP }}
-                          className="w-full max-w-[92px] aspect-[2/3] border border-slate-800/80 bg-slate-950/65"
+                          className="w-full max-w-[var(--spa-layout-pilot-bay-max-w,92px)] aspect-[2/3] border border-slate-800/80 bg-slate-950/65"
                         />
                       ))}
                     </div>
-                    <div className="w-full sm:w-[220px] shrink-0 flex flex-col justify-between gap-1.5 border-t sm:border-t-0 sm:border-l border-white/10 pt-1.5 sm:pt-0 sm:pl-2.5 py-0.5">
+                    <div className="w-full sm:w-[var(--spa-layout-fleet-dock-side-w,220px)] shrink-0 flex flex-col justify-between gap-1.5 border-t sm:border-t-0 sm:border-l border-white/10 pt-1.5 sm:pt-0 sm:pl-2.5 py-0.5">
                       <div className="h-5 w-full rounded bg-slate-900/75" />
                       <div className="h-6 w-full rounded bg-slate-900/65" />
                       <div className="h-6 w-full rounded bg-slate-900/60" />
@@ -2131,8 +2137,8 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(({
                       })}
                     </div>
 
-                    {/* Right-Hand Emergence Data Panel (220px) */}
-                    <div className="w-full sm:w-[220px] shrink-0 flex flex-col justify-between gap-1.5 border-t sm:border-t-0 sm:border-l border-white/10 pt-1.5 sm:pt-0 sm:pl-2.5">
+                    {/* Right-Hand Emergence Data Panel (220px default) */}
+                    <div className="w-full sm:w-[var(--spa-layout-fleet-dock-side-w,220px)] shrink-0 flex flex-col justify-between gap-1.5 border-t sm:border-t-0 sm:border-l border-white/10 pt-1.5 sm:pt-0 sm:pl-2.5">
                       {squadUnits.length === 0 ? (
                         <div className="w-full h-full flex items-center justify-center text-[10px] font-mono text-slate-600">
                           No hulls docked
