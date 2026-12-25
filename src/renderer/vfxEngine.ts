@@ -8,6 +8,7 @@ import { useSettingsStore } from '../config/settingsStore';
 import type { WorldBounds } from './viewportCamera';
 import type { RenderUnit } from './viewportRenderer';
 import { GlowColor, getGlowSprite } from './vfxSprites';
+import { resolveCosmeticKit } from './webgl2/cosmeticKitLut';
 
 const MAX_PARTICLES = 1200;
 const MAX_RINGS = 64;
@@ -74,6 +75,15 @@ interface TrackedUnit {
   lastSeenFrame: number;
 }
 
+/** Off-match Studio/Inspect preview of a kit's signature death FX (deathFxStyle 0..5). */
+export interface SignatureDeathPreviewOptions {
+  x: number;
+  y: number;
+  size?: number;
+  kitWireId?: number;
+  deathFxStyle?: number;
+}
+
 export interface VfxLightSample {
   x: number;
   y: number;
@@ -116,6 +126,7 @@ export class VfxEngine {
   private pColor = new Uint8Array(MAX_PARTICLES);
   private pKind = new Uint8Array(MAX_PARTICLES); // 0 = glow spark, 1 = streak ember
   private pKitId = new Uint16Array(MAX_PARTICLES);
+  private pSecondary = new Uint8Array(MAX_PARTICLES);
   private pCursor = 0;
   private activeParticleLimit = MAX_PARTICLES;
 
@@ -131,6 +142,7 @@ export class VfxEngine {
   private rWidth = new Float32Array(MAX_RINGS);
   private rColor = new Uint8Array(MAX_RINGS);
   private rKitId = new Uint16Array(MAX_RINGS);
+  private rSecondary = new Uint8Array(MAX_RINGS);
   private rCursor = 0;
 
   // Flat typed-array directional shield impact arc pool
@@ -158,6 +170,8 @@ export class VfxEngine {
   private cPrimary = new Uint8Array(MAX_CAP_KILLS);
   private cAccent = new Uint8Array(MAX_CAP_KILLS);
   private cDensity = new Float32Array(MAX_CAP_KILLS);
+  private cKitId = new Uint16Array(MAX_CAP_KILLS);
+  private cDeathStyle = new Uint8Array(MAX_CAP_KILLS);
   private cCursor = 0;
 
   // Proximity-weighted damped camera micro-shake state
@@ -201,7 +215,8 @@ export class VfxEngine {
     drag: number,
     color: GlowColor,
     kind: 0 | 1 = 0,
-    kitId = 0
+    kitId = 0,
+    useSecondary = false
   ): void {
     const limit = this.activeParticleLimit;
     const idx = this.pCursor % limit;
@@ -219,6 +234,7 @@ export class VfxEngine {
     this.pColor[idx] = COLOR_INDEX[color];
     this.pKind[idx] = kind;
     this.pKitId[idx] = kitId;
+    this.pSecondary[idx] = useSecondary ? 1 : 0;
   }
 
   private spawnRing(
@@ -229,7 +245,8 @@ export class VfxEngine {
     life: number,
     lineWidth: number,
     color: GlowColor,
-    kitId = 0
+    kitId = 0,
+    useSecondary = false
   ): void {
     const idx = this.rCursor;
     this.rCursor = (idx + 1) % MAX_RINGS;
@@ -245,6 +262,7 @@ export class VfxEngine {
     this.rWidth[idx] = lineWidth;
     this.rColor[idx] = COLOR_INDEX[color];
     this.rKitId[idx] = kitId;
+    this.rSecondary[idx] = useSecondary ? 1 : 0;
   }
 
   private spawnBreachSpark(u: RenderUnit, hpRatio: number): void {
@@ -279,6 +297,338 @@ export class VfxEngine {
     );
   }
 
+  /** Off-match Studio/Inspect preview of a kit's signature death FX (deathFxStyle 0..5). */
+  public previewSignatureDeath(opts: SignatureDeathPreviewOptions): void {
+    const size = Math.max(24, opts.size ?? 60);
+    const kitId = opts.kitWireId ?? 0;
+    const kit = resolveCosmeticKit(kitId);
+    const deathStyle =
+      opts.deathFxStyle !== undefined
+        ? opts.deathFxStyle
+        : kit
+        ? kit.fx.deathFxStyle
+        : 0;
+    const particleBudget = useGraphicsConfigStore.getState().config.particleBudget;
+    const density = Math.max(
+      0.75,
+      Math.min(2, (useSettingsStore.getState().particleDensityMultiplier ?? 1) * particleBudget)
+    );
+    this.emitSignatureDeath(
+      opts.x,
+      opts.y,
+      0,
+      0,
+      size,
+      'cyan',
+      'amber',
+      Math.max(0.75, density),
+      kitId,
+      deathStyle,
+      size >= 72
+    );
+  }
+
+  /**
+   * Dispatches one of the 6 kit-configurable signature death FX:
+   * 0=ClassicFireball, 1=EmpNova, 2=SingularityImplosion,
+   * 3=CryoShatter, 4=DigitalDisintegration, 5=SupernovaRing.
+   */
+  private emitSignatureDeath(
+    x: number,
+    y: number,
+    vx: number,
+    vy: number,
+    size: number,
+    primaryColor: GlowColor,
+    accentColor: GlowColor,
+    density: number,
+    kitId: number,
+    deathStyle: number,
+    isCapital: boolean
+  ): void {
+    const scale = isCapital ? Math.max(1.25, size / 54) : Math.max(0.75, size / 54);
+    const ringReach = isCapital ? 2.9 : 2.1;
+
+    if (deathStyle === 1) {
+      // 1: EmpNova — crisp blue-white electromagnetic nova + rapid crackling radial bolts
+      this.spawnRing(x, y, size * 0.16, size * (ringReach * 1.18), isCapital ? 0.56 : 0.42, 4.8 * scale, 'cyan', kitId, false);
+      this.spawnRing(x, y, size * 0.08, size * (ringReach * 0.82), isCapital ? 0.36 : 0.26, 3.8 * scale, 'ice', kitId, true);
+      this.spawnRing(x, y, size * 0.06, size * 1.35, 0.2, 5.2 * scale, 'white', 0, false);
+      this.spawnParticle(x, y, vx * 0.2, vy * 0.2, 0.22, size * 2.1, 0.88, 'white', 0, 0, false);
+      this.spawnParticle(x, y, vx * 0.15, vy * 0.15, 0.38, size * 2.4, 0.9, 'cyan', 0, kitId, false);
+
+      const arcCount = Math.max(12, Math.min(44, Math.round((isCapital ? 32 : 22) * scale * density)));
+      for (let i = 0; i < arcCount; i++) {
+        const ang = (i / arcCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.22;
+        const spd = (150 + Math.random() * 240) * scale;
+        const isHot = i % 4 === 0;
+        const isSec = i % 2 === 1;
+        this.spawnParticle(
+          x + Math.cos(ang) * size * 0.18,
+          y + Math.sin(ang) * size * 0.18,
+          Math.cos(ang) * spd + vx * 0.25,
+          Math.sin(ang) * spd + vy * 0.25,
+          0.18 + Math.random() * 0.24,
+          (isHot ? 9 : 12) * scale,
+          0.89,
+          isHot ? 'white' : isSec ? 'ice' : 'cyan',
+          1,
+          isHot ? 0 : kitId,
+          isSec
+        );
+      }
+      return;
+    }
+
+    if (deathStyle === 2) {
+      // 2: SingularityImplosion — inward-collapsing gravity ring + imploding matter streams + rebound flash
+      this.spawnRing(x, y, size * (ringReach * 0.95), size * 0.08, 0.38, 4.4 * scale, 'violet', kitId, false);
+      this.spawnRing(x, y, size * 0.12, size * (ringReach * 0.78), 0.62, 3.6 * scale, accentColor, kitId, true);
+      this.spawnRing(x, y, size * 0.06, size * 1.15, 0.24, 5.0 * scale, 'white', 0, false);
+      this.spawnParticle(x, y, 0, 0, 0.42, size * 1.9, 0.92, 'violet', 0, kitId, false);
+      this.spawnParticle(x, y, 0, 0, 0.22, size * 1.4, 0.9, 'white', 0, 0, false);
+
+      const pullCount = Math.max(12, Math.min(44, Math.round((isCapital ? 30 : 20) * scale * density)));
+      for (let i = 0; i < pullCount; i++) {
+        const ang = (i / pullCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.3;
+        const spawnR = size * (1.25 + Math.random() * 0.85);
+        const inwardSpd = (145 + Math.random() * 140) * scale;
+        const tangential = (i % 2 === 0 ? 1 : -1) * inwardSpd * 0.32;
+        const isSec = i % 2 === 1;
+        this.spawnParticle(
+          x + Math.cos(ang) * spawnR,
+          y + Math.sin(ang) * spawnR,
+          -Math.cos(ang) * inwardSpd - Math.sin(ang) * tangential,
+          -Math.sin(ang) * inwardSpd + Math.cos(ang) * tangential,
+          0.34 + Math.random() * 0.28,
+          (11 + Math.random() * 5) * scale,
+          0.95,
+          isSec ? accentColor : 'violet',
+          1,
+          kitId,
+          isSec
+        );
+      }
+      return;
+    }
+
+    if (deathStyle === 3) {
+      // 3: CryoShatter — symmetric crystalline shards with slow drift + frost mist rings
+      this.spawnRing(x, y, size * 0.14, size * (ringReach * 0.92), isCapital ? 0.72 : 0.55, 3.8 * scale, 'ice', kitId, false);
+      this.spawnRing(x, y, size * 0.1, size * (ringReach * 0.62), isCapital ? 0.48 : 0.36, 2.8 * scale, 'cyan', kitId, true);
+      this.spawnParticle(x, y, vx * 0.2, vy * 0.2, 0.28, size * 1.85, 0.92, 'white', 0, 0, false);
+
+      const shardCount = Math.max(12, Math.min(48, Math.round((isCapital ? 30 : 18) * scale * density)));
+      for (let i = 0; i < shardCount; i++) {
+        // Snap onto 6-fold crystal symmetry with slight angular scatter
+        const symAxis = ((i % 6) / 6) * Math.PI * 2;
+        const ang = symAxis + (Math.random() - 0.5) * 0.28;
+        const spd = (55 + Math.random() * 155) * scale;
+        const isHot = i % 5 === 0;
+        const isSec = i % 2 === 1;
+        this.spawnParticle(
+          x + Math.cos(ang) * size * 0.15,
+          y + Math.sin(ang) * size * 0.15,
+          Math.cos(ang) * spd + vx * 0.3,
+          Math.sin(ang) * spd + vy * 0.3,
+          0.55 + Math.random() * 0.55,
+          (isHot ? 9 : 14) * scale,
+          0.965,
+          isHot ? 'white' : isSec ? 'cyan' : 'ice',
+          1,
+          isHot ? 0 : kitId,
+          isSec
+        );
+      }
+      const mistCount = Math.max(4, Math.round((isCapital ? 8 : 5) * scale * density));
+      for (let i = 0; i < mistCount; i++) {
+        const ang = Math.random() * Math.PI * 2;
+        const spd = (12 + Math.random() * 34) * scale;
+        this.spawnParticle(
+          x,
+          y,
+          Math.cos(ang) * spd,
+          Math.sin(ang) * spd,
+          0.7 + Math.random() * 0.45,
+          (26 + Math.random() * 18) * scale,
+          0.97,
+          'ice',
+          0,
+          kitId,
+          i % 2 === 1
+        );
+      }
+      return;
+    }
+
+    if (deathStyle === 4) {
+      // 4: DigitalDisintegration — grid-quantized voxel sparks dispersing in staggered cardinal bursts
+      const gridStep = Math.max(8, size * 0.16);
+      this.spawnRing(x, y, size * 0.2, size * (ringReach * 0.85), 0.4, 3.2 * scale, 'emerald', kitId, false);
+      this.spawnRing(x, y, size * 0.08, size * (ringReach * 0.55), 0.28, 4.2 * scale, primaryColor, kitId, true);
+      this.spawnParticle(x, y, 0, 0, 0.2, size * 1.65, 0.9, 'white', 0, 0, false);
+
+      const voxelCount = Math.max(14, Math.min(48, Math.round((isCapital ? 34 : 24) * scale * density)));
+      for (let i = 0; i < voxelCount; i++) {
+        const gx = (Math.floor(Math.random() * 7) - 3) * gridStep;
+        const gy = (Math.floor(Math.random() * 7) - 3) * gridStep;
+        // Axis-aligned digital scatter with slight upward drift
+        const dir = i % 4;
+        const mag = (65 + Math.random() * 165) * scale;
+        const dvx = dir === 0 ? mag : dir === 1 ? -mag : (Math.random() - 0.5) * 35;
+        const dvy = dir === 2 ? -mag * 1.15 : dir === 3 ? mag * 0.85 : -mag * 0.45;
+        const isHot = i % 6 === 0;
+        const isSec = i % 2 === 1;
+        this.spawnParticle(
+          x + gx,
+          y + gy,
+          dvx + vx * 0.2,
+          dvy + vy * 0.2,
+          0.28 + Math.random() * 0.55,
+          (10 + (i % 3) * 4) * scale,
+          0.94,
+          isHot ? 'white' : isSec ? accentColor : 'emerald',
+          i % 3 === 0 ? 1 : 0,
+          isHot ? 0 : kitId,
+          isSec
+        );
+      }
+      return;
+    }
+
+    if (deathStyle === 5) {
+      // 5: SupernovaRing — multi-concentric shockwaves + blinding core + long radial plasma rays
+      this.spawnRing(x, y, size * 0.22, size * (ringReach * 1.38), isCapital ? 0.88 : 0.68, 5.4 * scale, primaryColor, kitId, false);
+      this.spawnRing(x, y, size * 0.16, size * (ringReach * 1.05), isCapital ? 0.66 : 0.50, 4.4 * scale, accentColor, kitId, true);
+      this.spawnRing(x, y, size * 0.10, size * (ringReach * 0.72), isCapital ? 0.46 : 0.34, 4.8 * scale, primaryColor, kitId, false);
+      this.spawnRing(x, y, size * 0.06, size * 1.55, 0.26, 6.2 * scale, 'white', 0, false);
+      this.spawnParticle(x, y, vx * 0.25, vy * 0.25, 0.38, size * 2.6, 0.9, 'white', 0, 0, false);
+      this.spawnParticle(x, y, vx * 0.2, vy * 0.2, 0.72, size * 3.1, 0.93, primaryColor, 0, kitId, false);
+
+      const rayCount = Math.max(16, Math.min(52, Math.round((isCapital ? 38 : 26) * scale * density)));
+      for (let i = 0; i < rayCount; i++) {
+        const ang = (i / rayCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.14;
+        const spd = (120 + Math.random() * 260) * scale;
+        const isHot = i % 4 === 0;
+        const isSec = i % 2 === 1;
+        this.spawnParticle(
+          x + Math.cos(ang) * size * 0.18,
+          y + Math.sin(ang) * size * 0.18,
+          Math.cos(ang) * spd + vx * 0.3,
+          Math.sin(ang) * spd + vy * 0.3,
+          0.42 + Math.random() * 0.48,
+          (isHot ? 11 : 15) * scale,
+          0.935,
+          isHot ? 'white' : isSec ? accentColor : primaryColor,
+          1,
+          isHot ? 0 : kitId,
+          isSec
+        );
+      }
+      return;
+    }
+
+    // 0: ClassicFireball (preserved default with full kitId + explosionSecondaryRgb support)
+    if (isCapital) {
+      this.spawnRing(x, y, size * 0.24, size * 2.9, 0.68, 4.6 * scale, primaryColor, kitId, false);
+      this.spawnRing(x, y, size * 0.16, size * 2.1, 0.52, 3.6 * scale, accentColor, kitId, true);
+      this.spawnRing(x, y, size * 0.12, size * 1.75, 0.34, 5.4 * scale, 'white', 0, false);
+      this.spawnParticle(x, y, vx * 0.4, vy * 0.4, 0.32, size * 2.2, 0.9, 'white', 0, 0, false);
+      this.spawnParticle(x, y, vx * 0.3, vy * 0.3, 0.62, size * 2.8, 0.93, primaryColor, 0, kitId, false);
+
+      const debrisCount = Math.max(6, Math.min(10, Math.round(7 * density)));
+      for (let i = 0; i < debrisCount; i++) {
+        const ang = (i / debrisCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.45;
+        const spd = (65 + Math.random() * 145) * scale;
+        const isSec = i % 2 === 1;
+        this.spawnParticle(
+          x + Math.cos(ang) * size * 0.22,
+          y + Math.sin(ang) * size * 0.22,
+          Math.cos(ang) * spd + vx * 0.5,
+          Math.sin(ang) * spd + vy * 0.5,
+          0.65 + Math.random() * 0.45,
+          (14 + Math.random() * 8) * scale,
+          0.95,
+          isSec ? accentColor : 'amber',
+          1,
+          kitId,
+          isSec
+        );
+      }
+
+      const sparkCount = Math.max(14, Math.min(48, Math.round(28 * scale * density)));
+      for (let i = 0; i < sparkCount; i++) {
+        const ang = Math.random() * Math.PI * 2;
+        const spd = (80 + Math.random() * 240) * scale;
+        const isHot = i % 3 === 0;
+        const isSec = i % 2 === 1;
+        this.spawnParticle(
+          x,
+          y,
+          Math.cos(ang) * spd + vx * 0.4,
+          Math.sin(ang) * spd + vy * 0.4,
+          0.34 + Math.random() * 0.52,
+          (isHot ? 10 : 14) * scale,
+          0.93,
+          isHot ? 'white' : isSec ? accentColor : primaryColor,
+          1,
+          isHot ? 0 : kitId,
+          isSec
+        );
+      }
+      return;
+    }
+
+    // Standard ship ClassicFireball
+    this.spawnRing(x, y, size * 0.2, size * 2.1, 0.52, 3.2 * scale, primaryColor, kitId, false);
+    this.spawnRing(x, y, size * 0.1, size * 1.25, 0.28, 4.5 * scale, 'white', 0, false);
+
+    this.spawnParticle(x, y, vx * 0.6, vy * 0.6, 0.24, size * 1.6, 0.9, 'white', 0, 0, false);
+    this.spawnParticle(x, y, vx * 0.4, vy * 0.4, 0.48, size * 2.1, 0.92, primaryColor, 0, kitId, false);
+
+    const sparkCount = Math.max(8, Math.min(44, Math.round(22 * scale * density)));
+    for (let i = 0; i < sparkCount; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = (55 + Math.random() * 210) * scale;
+      const life = 0.28 + Math.random() * 0.58;
+      const isHot = i % 3 === 0;
+      const isSec = i % 2 === 1;
+      this.spawnParticle(
+        x + Math.cos(ang) * (Math.random() * size * 0.25),
+        y + Math.sin(ang) * (Math.random() * size * 0.25),
+        Math.cos(ang) * spd + vx,
+        Math.sin(ang) * spd + vy,
+        life,
+        (isHot ? 9 : 13) * scale,
+        0.93,
+        isHot ? 'white' : isSec ? accentColor : primaryColor,
+        1,
+        isHot ? 0 : kitId,
+        isSec
+      );
+    }
+
+    const cloudCount = Math.max(3, Math.round(6 * scale * density));
+    for (let i = 0; i < cloudCount; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = (15 + Math.random() * 48) * scale;
+      const isSec = i % 2 === 1;
+      this.spawnParticle(
+        x,
+        y,
+        Math.cos(ang) * spd,
+        Math.sin(ang) * spd,
+        0.55 + Math.random() * 0.5,
+        (24 + Math.random() * 22) * scale,
+        0.95,
+        isSec ? accentColor : 'amber',
+        0,
+        kitId,
+        isSec
+      );
+    }
+  }
+
   private queueCapitalDestruction(
     unit: TrackedUnit,
     primaryColor: GlowColor,
@@ -287,6 +637,8 @@ export class VfxEngine {
   ): void {
     const idx = this.cCursor;
     this.cCursor = (idx + 1) % MAX_CAP_KILLS;
+    const kitId = unit.cosmeticKitId || 0;
+    const kit = resolveCosmeticKit(kitId);
     this.cActive[idx] = 1;
     this.cX[idx] = unit.x;
     this.cY[idx] = unit.y;
@@ -298,10 +650,15 @@ export class VfxEngine {
     this.cPrimary[idx] = COLOR_INDEX[primaryColor];
     this.cAccent[idx] = COLOR_INDEX[accentColor];
     this.cDensity[idx] = density;
+    this.cKitId[idx] = kitId;
+    this.cDeathStyle[idx] = kit ? kit.fx.deathFxStyle : 0;
 
-    // Stage 0: initial internal hull rupture flash
-    this.spawnRing(unit.x, unit.y, unit.size * 0.12, unit.size * 1.1, 0.22, 3.2, 'white');
-    this.spawnParticle(unit.x, unit.y, unit.vx * 10, unit.vy * 10, 0.22, unit.size * 1.35, 0.9, 'white', 0);
+    // Stage 0: initial internal hull rupture flash (preserving kit tint on secondary ring)
+    this.spawnRing(unit.x, unit.y, unit.size * 0.12, unit.size * 1.1, 0.22, 3.2, 'white', 0, false);
+    this.spawnParticle(unit.x, unit.y, unit.vx * 10, unit.vy * 10, 0.22, unit.size * 1.35, 0.9, 'white', 0, 0, false);
+    if (kitId > 0) {
+      this.spawnParticle(unit.x, unit.y, unit.vx * 8, unit.vy * 8, 0.28, unit.size * 1.5, 0.92, primaryColor, 0, kitId, true);
+    }
   }
 
   private triggerCapitalFinalDetonation(idx: number): void {
@@ -314,6 +671,8 @@ export class VfxEngine {
     const scale = Math.max(1.25, size / 54);
     const primaryColor = COLOR_LIST[this.cPrimary[idx]];
     const accentColor = COLOR_LIST[this.cAccent[idx]];
+    const kitId = this.cKitId[idx];
+    const deathStyle = this.cDeathStyle[idx];
 
     if (this.hasCamPos) {
       const dist = Math.hypot(x - this.camX, y - this.camY);
@@ -323,46 +682,19 @@ export class VfxEngine {
       }
     }
 
-    // Large expanding lensing shockwave + intense point-light core ring
-    this.spawnRing(x, y, size * 0.24, size * 2.9, 0.68, 4.6 * scale, primaryColor);
-    this.spawnRing(x, y, size * 0.12, size * 1.75, 0.34, 5.4 * scale, 'white');
-    this.spawnParticle(x, y, vx * 0.4, vy * 0.4, 0.32, size * 2.2, 0.9, 'white', 0);
-    this.spawnParticle(x, y, vx * 0.3, vy * 0.3, 0.62, size * 2.8, 0.93, primaryColor, 0);
-
-    // 6-8 glowing hull debris fragments + radial spark shower
-    const debrisCount = Math.max(6, Math.min(10, Math.round(7 * density)));
-    for (let i = 0; i < debrisCount; i++) {
-      const ang = (i / debrisCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.45;
-      const spd = (65 + Math.random() * 145) * scale;
-      this.spawnParticle(
-        x + Math.cos(ang) * size * 0.22,
-        y + Math.sin(ang) * size * 0.22,
-        Math.cos(ang) * spd + vx * 0.5,
-        Math.sin(ang) * spd + vy * 0.5,
-        0.65 + Math.random() * 0.45,
-        (14 + Math.random() * 8) * scale,
-        0.95,
-        i % 2 === 0 ? 'amber' : accentColor,
-        1
-      );
-    }
-
-    const sparkCount = Math.max(14, Math.min(48, Math.round(28 * scale * density)));
-    for (let i = 0; i < sparkCount; i++) {
-      const ang = Math.random() * Math.PI * 2;
-      const spd = (80 + Math.random() * 240) * scale;
-      this.spawnParticle(
-        x,
-        y,
-        Math.cos(ang) * spd + vx * 0.4,
-        Math.sin(ang) * spd + vy * 0.4,
-        0.34 + Math.random() * 0.52,
-        (i % 3 === 0 ? 10 : 14) * scale,
-        0.93,
-        i % 3 === 0 ? 'white' : i % 2 === 0 ? primaryColor : accentColor,
-        1
-      );
-    }
+    this.emitSignatureDeath(
+      x,
+      y,
+      vx,
+      vy,
+      size,
+      primaryColor,
+      accentColor,
+      density,
+      kitId,
+      deathStyle,
+      true
+    );
   }
 
   private spawnExplosion(unit: TrackedUnit, density: number): void {
@@ -386,53 +718,23 @@ export class VfxEngine {
       }
     }
 
-    // Expanding outer shockwave + hot white inner flash ring
     const kitId = unit.cosmeticKitId || 0;
-    this.spawnRing(unit.x, unit.y, unit.size * 0.2, unit.size * 2.1, 0.52, 3.2 * scale, primaryColor, kitId);
-    this.spawnRing(unit.x, unit.y, unit.size * 0.1, unit.size * 1.25, 0.28, 4.5 * scale, 'white', 0);
+    const kit = resolveCosmeticKit(kitId);
+    const deathStyle = kit ? kit.fx.deathFxStyle : 0;
 
-    // Central incandescent flash bloom
-    this.spawnParticle(unit.x, unit.y, unit.vx * 12, unit.vy * 12, 0.24, unit.size * 1.6, 0.9, 'white', 0, 0);
-    this.spawnParticle(unit.x, unit.y, unit.vx * 8, unit.vy * 8, 0.48, unit.size * 2.1, 0.92, primaryColor, 0, kitId);
-
-    // Radial fiery sparks & hull embers
-    const sparkCount = Math.max(8, Math.min(44, Math.round(22 * scale * density)));
-    for (let i = 0; i < sparkCount; i++) {
-      const ang = Math.random() * Math.PI * 2;
-      const spd = (55 + Math.random() * 210) * scale;
-      const life = 0.28 + Math.random() * 0.58;
-      const isHot = i % 3 === 0;
-      this.spawnParticle(
-        unit.x + Math.cos(ang) * (Math.random() * unit.size * 0.25),
-        unit.y + Math.sin(ang) * (Math.random() * unit.size * 0.25),
-        Math.cos(ang) * spd + unit.vx * 20,
-        Math.sin(ang) * spd + unit.vy * 20,
-        life,
-        (isHot ? 9 : 13) * scale,
-        0.93,
-        isHot ? 'white' : i % 2 === 0 ? primaryColor : accentColor,
-        1,
-        isHot ? 0 : kitId
-      );
-    }
-
-    // Lingering glowing plasma clouds
-    const cloudCount = Math.max(3, Math.round(6 * scale * density));
-    for (let i = 0; i < cloudCount; i++) {
-      const ang = Math.random() * Math.PI * 2;
-      const spd = (15 + Math.random() * 48) * scale;
-      this.spawnParticle(
-        unit.x,
-        unit.y,
-        Math.cos(ang) * spd,
-        Math.sin(ang) * spd,
-        0.55 + Math.random() * 0.5,
-        (24 + Math.random() * 22) * scale,
-        0.95,
-        i % 2 === 0 ? 'amber' : accentColor,
-        0
-      );
-    }
+    this.emitSignatureDeath(
+      unit.x,
+      unit.y,
+      unit.vx * 20,
+      unit.vy * 20,
+      unit.size,
+      primaryColor,
+      accentColor,
+      density,
+      kitId,
+      deathStyle,
+      false
+    );
   }
 
   private spawnShieldArc(
@@ -814,9 +1116,10 @@ export class VfxEngine {
         const fx = this.cX[i] + Math.cos(ang) * spread;
         const fy = this.cY[i] + Math.sin(ang) * spread;
         const pCol = COLOR_LIST[this.cPrimary[i]];
-        this.spawnRing(fx, fy, this.cSize[i] * 0.08, this.cSize[i] * 0.85, 0.18, 2.6, 'white');
-        this.spawnParticle(fx, fy, this.cVx[i] * 0.4, this.cVy[i] * 0.4, 0.2, this.cSize[i] * 1.15, 0.9, 'white', 0);
-        this.spawnParticle(fx, fy, this.cVx[i] * 0.3, this.cVy[i] * 0.3, 0.32, this.cSize[i] * 1.4, 0.92, pCol, 0);
+        const cKit = this.cKitId[i];
+        this.spawnRing(fx, fy, this.cSize[i] * 0.08, this.cSize[i] * 0.85, 0.18, 2.6, 'white', 0, false);
+        this.spawnParticle(fx, fy, this.cVx[i] * 0.4, this.cVy[i] * 0.4, 0.2, this.cSize[i] * 1.15, 0.9, 'white', 0, 0, false);
+        this.spawnParticle(fx, fy, this.cVx[i] * 0.3, this.cVy[i] * 0.3, 0.32, this.cSize[i] * 1.4, 0.92, pCol, 0, cKit, stage === 1);
         this.cStage[i] = stage + 1;
         this.cTimer[i] = 0.12;
       } else {
@@ -951,7 +1254,8 @@ export class VfxEngine {
       width: number,
       ratio: number,
       color: GlowColor,
-      kitId: number
+      kitId: number,
+      useSecondary: boolean
     ) => void
   ): void {
     for (let i = 0; i < MAX_RINGS; i++) {
@@ -970,7 +1274,8 @@ export class VfxEngine {
         Math.max(1, this.rWidth[i] * ratio),
         ratio,
         COLOR_LIST[this.rColor[i]],
-        this.rKitId[i]
+        this.rKitId[i],
+        this.rSecondary[i] === 1
       );
     }
   }
@@ -986,7 +1291,8 @@ export class VfxEngine {
       alpha: number,
       color: GlowColor,
       isStreak: boolean,
-      kitId: number
+      kitId: number,
+      useSecondary: boolean
     ) => void
   ): void {
     for (let i = 0; i < MAX_PARTICLES; i++) {
@@ -1014,7 +1320,8 @@ export class VfxEngine {
         alpha,
         COLOR_LIST[this.pColor[i]],
         this.pKind[i] === 1,
-        this.pKitId[i]
+        this.pKitId[i],
+        this.pSecondary[i] === 1
       );
     }
   }
@@ -1035,7 +1342,11 @@ export class VfxEngine {
       }
       const ratio = this.rLife[i] / this.rMaxLife[i];
       const intensity = ratio * ratio * 2.4;
-      const rgb = LIGHT_RGB[this.rColor[i]];
+      const kitId = this.rKitId[i];
+      const kit = kitId > 0 && COLOR_LIST[this.rColor[i]] !== 'white' ? resolveCosmeticKit(kitId) : null;
+      const rgb = kit
+        ? (this.rSecondary[i] === 1 ? (kit.explosionSecondaryRgb ?? kit.explosionRgb) : kit.explosionRgb) ?? LIGHT_RGB[this.rColor[i]]
+        : LIGHT_RGB[this.rColor[i]];
       out.push({
         x,
         y,

@@ -8,6 +8,14 @@ import { createProgram } from './glUtils';
 import type { GlbGpuMesh, GlbMeshCache } from './gltfLoader';
 import { GLOW_RGB, SceneLightingCollector, resolveCachedHexRGB } from './sceneLighting';
 import {
+  COSMETIC_KIT_LIVERY_GLSL,
+  type CosmeticKitLutGlState,
+  createCosmeticKitLutGlState,
+  destroyCosmeticKitLutGlState,
+  getCosmeticKitLutRow,
+  syncCosmeticKitLutTexture,
+} from './cosmeticKitLut';
+import {
   DirectionalShadowPass,
   FLOATS_PER_3D_INSTANCE,
   MeshInstanceDrawGroup,
@@ -37,6 +45,8 @@ out vec3 v_worldNormal;
 out vec4 v_lightClipPos;
 out vec4 v_faction;
 out float v_hitFlash;
+flat out float v_kitLutRow;
+flat out float v_kitLutRow;
 
 void main() {
   vec3 p = (a_pos - u_meshCenter) * a_instPosScale.z;
@@ -82,7 +92,13 @@ void main() {
   v_worldNormal = worldN;
   v_lightClipPos = u_lightViewProj * vec4(worldPos, 1.0);
   v_faction = a_instFaction;
-  v_hitFlash = a_instRotBank.w;
+  float packedFlash = max(a_instRotBank.w, 0.0);
+  v_kitLutRow = floor(packedFlash);
+  v_hitFlash = clamp(fract(packedFlash) / 0.99, 0.0, 1.0);
+}
+  float packedFlash = max(a_instRotBank.w, 0.0);
+  v_kitLutRow = floor(packedFlash);
+  v_hitFlash = clamp(fract(packedFlash) / 0.99, 0.0, 1.0);
 }
 `;
 
@@ -95,6 +111,7 @@ in vec3 v_worldNormal;
 in vec4 v_lightClipPos;
 in vec4 v_faction;
 in float v_hitFlash;
+flat in float v_kitLutRow;
 
 out vec4 outColor;
 
@@ -102,6 +119,8 @@ uniform sampler2D u_baseColorTex;
 uniform sampler2D u_ormTex;
 uniform sampler2D u_emissiveTex;
 uniform sampler2D u_shadowMap;
+uniform sampler2D u_cosmeticLut;
+uniform float u_time;
 
 uniform vec4 u_baseColorFactor;
 uniform vec3 u_emissiveFactor;
@@ -116,6 +135,8 @@ layout(std140) uniform LightsBlock {
   vec4 u_lightPosRad[32]; // xy: worldPos, z: radius, w: heightZ
   vec4 u_lightColor[32];  // rgb: linear color * intensity, w: unused
 };
+
+${COSMETIC_KIT_LIVERY_GLSL}
 
 const float PI = 3.14159265359;
 
@@ -199,17 +220,36 @@ void main() {
 
   vec3 baseLin = pow(max(texBase.rgb, vec3(0.0)), vec3(2.2));
   vec3 factionLin = pow(max(v_faction.rgb, vec3(0.0)), vec3(2.2));
-  // Subtle hull faction accent blend while preserving glTF material detail
-  vec3 albedo = mix(baseLin, baseLin * factionLin * 1.45, 0.22);
 
   vec3 orm = texture(u_ormTex, v_uv).rgb;
   float ao = clamp(orm.r, 0.25, 1.0);
   float roughness = clamp(orm.g * u_roughnessFactor, 0.14, 0.94);
   float metallic = clamp(orm.b * u_metallicFactor, 0.0, 1.0);
-  vec3 F0 = mix(vec3(0.04), albedo, metallic);
 
   vec3 N = normalize(v_worldNormal);
   vec3 V = normalize(vec3(0.0, -0.22, 0.975));
+
+  float baseLuma = dot(baseLin, vec3(0.2126, 0.7152, 0.0722));
+  int kitRow = int(floor(v_kitLutRow + 0.5));
+  CosmeticKitEval kitEval = evalCosmeticKitHull(
+    u_cosmeticLut,
+    kitRow,
+    v_uv,
+    baseLin,
+    baseLuma,
+    factionLin,
+    0.78,
+    roughness,
+    metallic,
+    N,
+    V,
+    u_time
+  );
+  vec3 albedo = kitRow > 0 ? kitEval.albedo : mix(baseLin, baseLin * factionLin * 1.45, 0.22);
+  roughness = kitEval.roughness;
+  metallic = kitEval.metallic;
+  alpha *= kitEval.alphaMult;
+  vec3 F0 = mix(vec3(0.04), albedo, metallic);
 
   vec3 sunDir = normalize(vec3(-0.55, -0.48, 0.68));
   vec3 sunRadiance = vec3(2.9, 2.72, 2.45);
@@ -248,9 +288,13 @@ void main() {
   float rim = pow(clamp(1.0 - max(dot(N, V), 0.0), 0.0, 1.0), 2.8);
   vec3 rimGlow = factionLin * (rim * 0.42);
 
-  // Emissive texture + hit flash
+  // Emissive texture + kit emissive override + hit flash
   vec3 emTex = pow(max(texture(u_emissiveTex, v_uv).rgb, vec3(0.0)), vec3(2.2));
-  vec3 emissive = emTex * u_emissiveFactor * (u_linearMode > 0.5 ? 2.4 : 1.15);
+  vec3 emCol = kitEval.hasKit > 0.5
+    ? mix(u_emissiveFactor, kitEval.emissiveColor, max(kitEval.hasEmissiveColor, 0.7))
+    : u_emissiveFactor;
+  vec3 emissive = emTex * emCol * (u_linearMode > 0.5 ? 2.4 : 1.15) * kitEval.emissiveGain
+                + kitEval.emissiveColor * kitEval.patternEmissiveAdd * (u_linearMode > 0.5 ? 1.8 : 0.9);
 
   vec3 color = ambient + Lo + rimGlow + emissive;
   color = mix(color, vec3(2.4, 2.2, 2.0), clamp(v_hitFlash, 0.0, 1.0) * 0.65);
@@ -296,6 +340,8 @@ interface Mesh3DLocations {
   ormTex: WebGLUniformLocation | null;
   emissiveTex: WebGLUniformLocation | null;
   shadowMap: WebGLUniformLocation | null;
+  cosmeticLut: WebGLUniformLocation | null;
+  time: WebGLUniformLocation | null;
   baseColorFactor: WebGLUniformLocation | null;
   emissiveFactor: WebGLUniformLocation | null;
   metallicFactor: WebGLUniformLocation | null;
@@ -336,6 +382,7 @@ export class MeshPass3D {
 
   private compProg: WebGLProgram | null = null;
   private compTexLoc: WebGLUniformLocation | null = null;
+  private lutState: CosmeticKitLutGlState = createCosmeticKitLutGlState();
 
   private readonly instData = new Float32Array(MAX_3D_INSTANCES * FLOATS_PER_3D_INSTANCE);
   private readonly buckets = new Map<string, UnitBucket>();
@@ -363,6 +410,8 @@ export class MeshPass3D {
         ormTex: gl.getUniformLocation(this.prog, 'u_ormTex'),
         emissiveTex: gl.getUniformLocation(this.prog, 'u_emissiveTex'),
         shadowMap: gl.getUniformLocation(this.prog, 'u_shadowMap'),
+        cosmeticLut: gl.getUniformLocation(this.prog, 'u_cosmeticLut'),
+        time: gl.getUniformLocation(this.prog, 'u_time'),
         baseColorFactor: gl.getUniformLocation(this.prog, 'u_baseColorFactor'),
         emissiveFactor: gl.getUniformLocation(this.prog, 'u_emissiveFactor'),
         metallicFactor: gl.getUniformLocation(this.prog, 'u_metallicFactor'),
@@ -604,7 +653,9 @@ export class MeshPass3D {
         d[o + 4] = Math.cos(rot);
         d[o + 5] = Math.sin(rot);
         d[o + 6] = kin.bankRad;
-        d[o + 7] = kin.hitFlashMs > 0 ? Math.min(1, kin.hitFlashMs / 45) : 0;
+        const kitRow = getCosmeticKitLutRow(u.cosmeticKitId);
+        const hitFlash = kin.hitFlashMs > 0 ? Math.min(1, kin.hitFlashMs / 45) : 0;
+        d[o + 7] = kitRow + hitFlash * 0.99;
         d[o + 8] = rgb[0];
         d[o + 9] = rgb[1];
         d[o + 10] = rgb[2];
@@ -692,6 +743,15 @@ export class MeshPass3D {
     if (hasShadow) {
       gl.activeTexture(gl.TEXTURE3);
       gl.bindTexture(gl.TEXTURE_2D, shadowPass.getDepthTexture());
+    }
+    const lutTex = syncCosmeticKitLutTexture(gl, this.lutState);
+    if (lutTex && this.loc.cosmeticLut !== null) {
+      gl.activeTexture(gl.TEXTURE4);
+      gl.bindTexture(gl.TEXTURE_2D, lutTex);
+      gl.uniform1i(this.loc.cosmeticLut, 4);
+    }
+    if (this.loc.time !== null) {
+      gl.uniform1f(this.loc.time, (now * 0.001) % 3600);
     }
 
     gl.bindVertexArray(this.vao);
@@ -782,6 +842,7 @@ export class MeshPass3D {
   }
 
   public destroy(gl: WebGL2RenderingContext): void {
+    destroyCosmeticKitLutGlState(gl, this.lutState);
     this.releaseTarget(gl);
     if (this.instVBO) gl.deleteBuffer(this.instVBO);
     if (this.vao) gl.deleteVertexArray(this.vao);

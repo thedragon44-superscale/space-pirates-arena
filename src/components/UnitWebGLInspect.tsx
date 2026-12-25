@@ -5,7 +5,7 @@
 // and database-driven livery/trail/shield switching with strict context disposal on unmount.
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Crosshair, Eye, Pause, Play, RotateCcw, Shield, Sparkles, Zap } from 'lucide-react';
+import { Award, Crosshair, Eye, Flame, Pause, Play, RotateCcw, Shield, Sparkles, Zap } from 'lucide-react';
 import {
   SPRITE_MANIFEST,
   UNIT_ASSET_FILENAMES,
@@ -37,11 +37,17 @@ import {
   COSMETIC_KIT_LIVERY_GLSL,
   type SPACosmeticKit,
   createCosmeticKitLutGlState,
+  defaultSPACosmeticKitExtendedFX,
   destroyCosmeticKitLutGlState,
   getCosmeticKitLutRow,
+  normalizeSPACosmeticKitExtendedFX,
   resolveCosmeticKit,
+  resolveFactionCrestAssetKey,
+  resolveKitShieldCrestAssetKey,
+  subscribeCosmeticKits,
   syncCosmeticKitLutTexture,
 } from '../renderer/webgl2/cosmeticKitLut';
+import { CrestAtlas2DArray } from '../renderer/webgl2/crestAtlas';
 
 export interface CosmeticInspectOption {
   wireId: number;
@@ -74,8 +80,12 @@ export interface UnitWebGLInspectProps {
   cosmeticKit?: Partial<SPACosmeticKit> | null;
   /** Optional faction color for IFF silhouette rim & faction-locked shield preview. */
   factionHex?: string;
+  /** Optional fallback faction crest symbol asset key when previewing faction-mode shield crests. */
+  factionSymbolKey?: string;
   /** Optional incrementable counter to trigger a live shield impact ripple flash. */
   shieldImpactTrigger?: number;
+  /** Optional incrementable counter to trigger a live signature death explosion preview. */
+  explosionTrigger?: number;
   /** Optional toggle to show looping projectile + tracer test fire in Hangar/Studio. */
   defaultShowProjectileTest?: boolean;
   /** Optional binary .glb URL from PostgreSQL cosmetic catalog. */
@@ -315,18 +325,46 @@ void main() {
 
 const HANGAR_FX_FS = `#version 300 es
 precision mediump float;
+precision mediump sampler2DArray;
 
 in vec2 v_uv;
 in vec2 v_local;
 out vec4 outColor;
 
-uniform int u_mode; // 0 = thruster trail plume, 1 = shield shell, 2 = projectile/tracer/muzzle test
+uniform int u_mode; // 0 = thruster trail, 1 = shield shell + crest, 2 = projectile/tracer/muzzle, 3 = death explosion
 uniform vec3 u_color;
 uniform vec3 u_color2;
 uniform vec3 u_color3;
-uniform vec4 u_fxParams; // mode0: widthScale, lenScale, style, 0 | mode1: pattern, hexScale, pulseSpeed, fresnelPow | mode2: impactProg, 0, 0, 0
+uniform vec3 u_emissiveColor;
+uniform vec4 u_fxParams;   // mode0: width, len, style(0..9), coreRatio | mode1: pattern(0..9), hexScale, pulseSpd, fresnelPow | mode2: projStyle(0..5), projScale, tracerLenScale, muzzleStyle(0..3) | mode3: deathFxStyle(0..5), explProg, 0, 0
+uniform vec4 u_extParams;  // mode0: flicker, 0, 0, 0 | mode1: opacity, rimThick, rotSpeed, impactStyle(0..2)
+uniform vec4 u_crestMeta;  // x: layer, y: mode(0..4), z: colorMode(0..2), w: angleRad
+uniform vec4 u_crestVis;   // x: scale, y: opacity, z: scanlines, w: hasEmissive
 uniform float u_impactProg;
 uniform float u_time;
+uniform sampler2DArray u_crestArr;
+
+const float PI = 3.14159265;
+const float HALF_PI = 1.57079633;
+const float TWO_PI = 6.2831853;
+
+vec2 rot2(vec2 v, float a) {
+  float c = cos(a);
+  float s = sin(a);
+  return vec2(v.x * c - v.y * s, v.x * s + v.y * c);
+}
+
+float hash21(vec2 p) {
+  p = fract(p * vec2(234.34, 435.345));
+  p += dot(p, p + 34.23);
+  return fract(p.x * p.y);
+}
+
+vec3 hsv2rgb(vec3 c) {
+  vec4 K = vec4(1.0, 2.0 / 3.0, 1.0 / 3.0, 3.0);
+  vec3 p = abs(fract(c.xxx + K.xyz) * 6.0 - K.www);
+  return c.z * mix(K.xxx, clamp(p - K.xxx, 0.0, 1.0), c.y);
+}
 
 float hexEdgeDist(vec2 uv) {
   const vec2 s = vec2(1.0, 1.7320508);
@@ -361,55 +399,167 @@ float voronoiEdgeDist(vec2 uv) {
   return sqrt(md2) - sqrt(md1);
 }
 
+vec4 sampleCrestQuad(vec2 localPos, float scale, float layer) {
+  vec2 uv = (localPos / max(scale, 0.12)) * 0.5 + 0.5;
+  if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return vec4(0.0);
+  float edgeMask = smoothstep(0.0, 0.03, uv.x) * smoothstep(1.0, 0.97, uv.x)
+                 * smoothstep(0.0, 0.03, uv.y) * smoothstep(1.0, 0.97, uv.y);
+  vec4 tex = texture(u_crestArr, vec3(uv, layer));
+  tex.a *= edgeMask;
+  return tex;
+}
+
 void main() {
   if (u_mode == 0) {
-    // Animated aft engine ribbon plume extending along -X (behind ship nose +X)
+    // Mode 0: Animated aft engine ribbon plume (10 styles + flicker + coreRatio)
     float wScale = max(0.25, u_fxParams.x);
     float lScale = max(0.25, u_fxParams.y);
     int style = int(floor(u_fxParams.z + 0.5));
+    float coreRatio = clamp(u_fxParams.w, 0.12, 0.85);
+    float flickerAmt = clamp(u_extParams.x, 0.0, 1.0);
     float maxLen = clamp(0.36 * lScale, 0.14, 0.44);
     float along = clamp((-v_local.x - 0.10) / maxLen, 0.0, 1.0);
     if (along <= 0.0 || v_local.x > -0.10) discard;
     float wave = sin(along * 16.0 - u_time * 14.0) * 0.02 * along;
-    float across = abs(v_local.y + wave) / max(0.03, 0.13 * wScale * (1.0 - along * 0.62));
-    float core = exp(-across * across * 3.5);
-    float halo = exp(-across * 1.9);
+    float halfW = max(0.03, 0.13 * wScale * (1.0 - along * 0.62));
+    float side = (v_local.y + wave) / halfW;
+    float across = abs(side);
+    float core = smoothstep(coreRatio * 1.45, 0.0, across);
+    float halo = exp(-across * 1.95);
+    vec3 outerCol = u_color;
+    vec3 coreCol = u_color2;
+    float flicker = 1.0 + flickerAmt * 0.35 * sin(u_time * 32.0 - along * 16.0);
+
     if (style == 1) {
       float packets = 0.72 + 0.36 * sin(along * 22.0 - u_time * 18.0);
       core *= packets;
     } else if (style == 2) {
-      float turb = sin(along * 28.0 - u_time * 24.0 + v_local.y * 18.0) * 0.25;
+      float turb = sin(along * 28.0 - u_time * 24.0 + side * 4.5) * 0.25;
       halo = exp(-max(0.0, across + turb * along) * 1.6);
     } else if (style == 3) {
       halo = exp(-abs(across - 0.55) * 3.8) * (0.7 + 0.3 * sin(along * 16.0 - u_time * 10.0));
       core *= 0.38;
+    } else if (style == 4) {
+      float twist = along * 20.0 - u_time * 15.0;
+      float s1 = exp(-abs(side - sin(twist) * 0.55) * 7.5);
+      float s2 = exp(-abs(side + sin(twist) * 0.55) * 7.5);
+      halo = exp(-across * 2.6) * 0.42 + (s1 + s2) * 0.72;
+      core = clamp((s1 + s2) * 0.95, 0.0, 1.2);
+    } else if (style == 5) {
+      float seg = fract(along * 9.0 - u_time * 7.0 - across * 0.45);
+      float dash = smoothstep(0.22, 0.36, seg) * smoothstep(0.95, 0.78, seg);
+      halo *= (0.28 + 0.85 * dash);
+      core *= (0.22 + 0.95 * dash);
+    } else if (style == 6) {
+      vec2 cell = vec2(floor(along * 20.0 - u_time * 11.0), floor((side + 1.0) * 4.5));
+      float rnd = hash21(cell);
+      vec2 f = fract(vec2(along * 20.0 - u_time * 11.0, (side + 1.0) * 4.5)) - 0.5;
+      float spark = step(0.62, rnd) * smoothstep(0.42, 0.06, length(f)) * smoothstep(0.05, 0.35, along);
+      halo = halo * smoothstep(0.62, 0.0, along) + spark * 0.9;
+      core = core * smoothstep(0.55, 0.0, along) + spark * 1.2;
+    } else if (style == 7) {
+      vec3 prism = hsv2rgb(vec3(fract(along * 1.4 - u_time * 0.65 + side * 0.18), 0.85, 1.0));
+      outerCol = mix(outerCol, prism, 0.72);
+      coreCol = mix(coreCol, mix(prism, vec3(1.0), 0.5), 0.55);
+    } else if (style == 8) {
+      float tStep = floor(u_time * 24.0);
+      float seg = floor(along * 16.0);
+      float j0 = (hash21(vec2(seg, tStep)) - 0.5) * 0.9;
+      float j1 = (hash21(vec2(seg + 1.0, tStep)) - 0.5) * 0.9;
+      float dBolt = abs(side - mix(j0, j1, fract(along * 16.0)) * smoothstep(0.0, 0.18, along));
+      halo = exp(-dBolt * 4.2);
+      core = exp(-dBolt * 14.0) * 1.3;
+    } else if (style == 9) {
+      float tStep = floor(u_time * 16.0);
+      float row = floor(along * 16.0);
+      float rnd = hash21(vec2(row, tStep));
+      float qA = abs(side + (rnd - 0.5) * 0.45 * step(0.55, rnd));
+      float blk = step(0.3, hash21(vec2(row, floor((side + 1.0) * 4.0) + tStep * 0.5)));
+      halo = step(qA, 0.88) * exp(-qA * 1.9) * (0.45 + 0.65 * blk);
+      core = step(qA, coreRatio * 1.1) * (0.55 + 0.55 * blk);
     }
+
     float fade = pow(1.0 - along, 1.35) * smoothstep(0.0, 0.12, along);
-    vec3 col = mix(u_color, u_color2, clamp(core * 0.85, 0.0, 1.0));
-    float alpha = clamp((halo * 0.65 + core * 0.85) * fade, 0.0, 0.95);
+    vec3 col = mix(outerCol, coreCol, clamp(core * 0.85, 0.0, 1.0)) * flicker;
+    float alpha = clamp((halo * 0.65 + core * 0.85) * fade * flicker, 0.0, 0.95);
     if (alpha < 0.006) discard;
     outColor = vec4(col, alpha);
     return;
   }
 
   if (u_mode == 2) {
-    // Projectile + Tracer + Muzzle Flash test preview along +X (in front of ship nose)
-    if (v_local.x < 0.08) discard;
+    // Mode 2: Projectile + Tracer + Muzzle Flash preview (with projStyle 0..5, projScale, tracerLenScale, muzzleStyle 0..3)
+    if (v_local.x < 0.07) discard;
+    int projStyle = int(floor(u_fxParams.x + 0.5));
+    float projScale = clamp(u_fxParams.y, 0.45, 2.2);
+    float tracerLenScale = clamp(u_fxParams.z, 0.3, 2.5);
+    int muzzleStyle = int(floor(u_fxParams.w + 0.5));
+
     float cycle = fract(u_time * 1.45);
-    float boltX = 0.16 + cycle * 0.34;
+    float boltX = 0.16 + cycle * 0.33;
+
     // Muzzle flash near nose
     float muzzlePulse = exp(-cycle * 8.5);
-    float dMuzzle = length(v_local - vec2(0.15, 0.0));
+    vec2 mp = (v_local - vec2(0.15, 0.0)) / max(0.5, projScale * 0.85);
+    float dMuzzle = length(mp);
     float muzzleGlow = exp(-dMuzzle * 18.0) * muzzlePulse;
+    if (muzzleStyle == 1) {
+      float ang = atan(mp.y, mp.x);
+      float rays = pow(abs(cos(ang * 3.0)), 8.0) * smoothstep(0.12, 0.0, dMuzzle);
+      muzzleGlow = (exp(-dMuzzle * 22.0) + rays * 1.3) * muzzlePulse;
+    } else if (muzzleStyle == 2) {
+      float ring = exp(-abs(dMuzzle - 0.055 * (0.5 + cycle * 1.8)) * 75.0);
+      muzzleGlow = (exp(-dMuzzle * 24.0) + ring * 1.2) * muzzlePulse;
+    } else if (muzzleStyle == 3) {
+      float cone = smoothstep(0.02 + max(0.0, mp.x) * 0.65, 0.0, abs(mp.y)) * step(-0.01, mp.x) * smoothstep(0.16, 0.0, mp.x);
+      muzzleGlow = (cone * 1.35 + exp(-dMuzzle * 24.0)) * muzzlePulse;
+    }
+
     // Tracer streak behind bolt
-    float tracerX = clamp((boltX - v_local.x) / 0.22, 0.0, 1.0);
+    float tLen = 0.20 * tracerLenScale;
+    float tracerX = clamp((boltX - v_local.x) / max(0.05, tLen), 0.0, 1.0);
     float inTracer = step(0.14, v_local.x) * step(v_local.x, boltX);
-    float tracerMask = inTracer * (1.0 - tracerX) * exp(-abs(v_local.y) * 44.0);
+    float tracerMask = inTracer * (1.0 - tracerX) * exp(-abs(v_local.y) * (42.0 / projScale));
+
     // Projectile bolt core + glow
-    vec2 db = vec2((v_local.x - boltX) * 14.0, v_local.y * 34.0);
-    float boltDist = length(db);
-    float boltGlow = exp(-boltDist * 1.8);
-    float boltCore = exp(-boltDist * 4.5);
+    vec2 bp = vec2(v_local.x - boltX, v_local.y) / projScale;
+    float boltGlow = 0.0;
+    float boltCore = 0.0;
+    if (projStyle == 1) {
+      vec2 db = vec2(bp.x * 11.0, bp.y * 46.0);
+      float d = length(db);
+      float fin = exp(-abs(abs(bp.y) - (0.04 - bp.x) * 0.45) * 90.0) * smoothstep(0.05, -0.05, bp.x) * step(-0.06, bp.x);
+      boltGlow = exp(-d * 1.7) + fin * 0.9;
+      boltCore = exp(-d * 4.8);
+    } else if (projStyle == 2) {
+      float r = length(bp) * 20.0;
+      float swirl = 0.75 + 0.25 * sin(atan(bp.y, bp.x) * 4.0 + r * 3.0 - u_time * 16.0);
+      boltGlow = exp(-r * 1.6) * swirl;
+      boltCore = exp(-r * 3.8);
+    } else if (projStyle == 3) {
+      float seg = floor((bp.x + 0.1) * 48.0);
+      float j = (hash21(vec2(seg, floor(u_time * 28.0))) - 0.5) * 0.03;
+      float d = abs(bp.y - j) * 45.0;
+      float mask = smoothstep(0.09, 0.02, abs(bp.x));
+      boltGlow = exp(-d * 1.4) * mask;
+      boltCore = exp(-d * 4.5) * mask;
+    } else if (projStyle == 4) {
+      float r = length(bp + vec2(0.02, 0.0)) * 22.0;
+      float arc = exp(-abs(r - 0.85) * 10.0) * smoothstep(-0.02, 0.02, bp.x);
+      boltGlow = arc * 1.2;
+      boltCore = exp(-abs(r - 0.85) * 20.0) * smoothstep(-0.01, 0.02, bp.x);
+    } else if (projStyle == 5) {
+      vec2 cell = floor(bp * 42.0);
+      float rnd = hash21(cell + floor(u_time * 18.0));
+      float box = smoothstep(0.07, 0.02, abs(bp.x)) * smoothstep(0.032, 0.008, abs(bp.y + (rnd - 0.5) * 0.014));
+      boltGlow = box * (0.7 + 0.4 * step(0.4, rnd));
+      boltCore = box * step(abs(bp.y), 0.014);
+    } else {
+      vec2 db = vec2(bp.x * 14.0, bp.y * 34.0);
+      float boltDist = length(db);
+      boltGlow = exp(-boltDist * 1.8);
+      boltCore = exp(-boltDist * 4.5);
+    }
 
     vec3 col = u_color3 * (muzzleGlow * 1.3)
              + u_color2 * (tracerMask * 0.95 + boltGlow * 1.1)
@@ -420,7 +570,81 @@ void main() {
     return;
   }
 
-  // Faction-locked shield shell with kit pattern & impact ripple tint
+  if (u_mode == 3) {
+    // Mode 3: Signature Death FX preview (0..5: ClassicFireball, EmpNova, SingularityImplosion, CryoShatter, DigitalDisintegration, SupernovaRing)
+    vec2 p = v_local * 2.0;
+    float r = length(p);
+    if (r > 1.0) discard;
+    int deathStyle = int(floor(u_fxParams.x + 0.5));
+    float t = clamp(u_fxParams.y, 0.0, 1.0);
+    float fade = pow(1.0 - t, 1.25);
+    float ang = atan(p.y, p.x);
+
+    vec3 c1 = u_color;  // explosionHex
+    vec3 c2 = u_color2; // explosionSecondaryHex
+    vec3 col = vec3(0.0);
+    float alpha = 0.0;
+
+    if (deathStyle == 1) {
+      // EmpNova
+      float r1 = exp(-abs(r - t * 0.96) * 20.0);
+      float r2 = exp(-abs(r - t * 0.68) * 16.0);
+      float bolt = pow(abs(sin(ang * 10.0 + u_time * 24.0 + r * 12.0)), 6.0) * smoothstep(t * 0.95, 0.0, r) * (1.0 - t);
+      float core = exp(-r * 5.0) * pow(1.0 - t, 2.2);
+      col = c1 * (r1 * 1.4 + bolt * 1.2) + c2 * (r2 * 1.25 + bolt * 0.6) + vec3(1.0) * (core * 1.8 + r1 * 0.4);
+      alpha = clamp((r1 + r2 * 0.85 + bolt + core) * fade, 0.0, 0.96);
+    } else if (deathStyle == 2) {
+      // SingularityImplosion (inward collapse then outward rebound)
+      float implR = max(0.05, 0.92 * (1.0 - min(1.0, t * 2.2)));
+      float implRing = exp(-abs(r - implR) * 18.0) * smoothstep(0.55, 0.0, t);
+      float reboundT = max(0.0, (t - 0.35) / 0.65);
+      float outRing = exp(-abs(r - reboundT * 0.88) * 16.0) * smoothstep(0.32, 0.42, t) * (1.0 - reboundT);
+      float spiral = pow(0.5 + 0.5 * sin(ang * 4.0 + 8.0 * log(max(r, 0.05)) - t * 14.0), 3.0) * smoothstep(0.9, 0.1, r) * fade;
+      float core = exp(-r * 6.5) * exp(-abs(t - 0.38) * 8.0);
+      col = c1 * (implRing * 1.35 + spiral * 0.9) + c2 * (outRing * 1.35 + spiral * 0.5) + vec3(1.0) * core * 2.0;
+      alpha = clamp(implRing + outRing + spiral * 0.75 + core, 0.0, 0.96);
+    } else if (deathStyle == 3) {
+      // CryoShatter
+      float spikes = pow(abs(cos(ang * 6.0)), 10.0) * exp(-abs(r - t * 0.82) * 8.0);
+      float frost = exp(-r * 2.6) * (0.45 + 0.55 * sin(ang * 6.0 + r * 14.0)) * fade;
+      float ring = exp(-abs(r - t * 0.76) * 18.0);
+      col = c1 * (spikes * 1.45 + ring * 1.1) + c2 * (frost * 1.15) + vec3(0.88, 0.96, 1.0) * (spikes * 0.6 + exp(-r * 5.5) * pow(1.0 - t, 2.0));
+      alpha = clamp((spikes + frost * 0.75 + ring * 0.85) * fade, 0.0, 0.96);
+    } else if (deathStyle == 4) {
+      // DigitalDisintegration
+      vec2 cell = floor(p * 12.0);
+      float rnd = hash21(cell);
+      float pop = smoothstep(rnd * 0.5, rnd * 0.5 + 0.15, t) * smoothstep(1.0, 0.45, t);
+      float inRadius = step(r, 0.25 + t * 0.75);
+      float voxel = step(0.32, rnd) * pop * inRadius;
+      float ring = exp(-abs(r - t * 0.82) * 20.0);
+      col = mix(c1, c2, step(0.5, hash21(cell + 7.1))) * (voxel * 1.35 + ring * 1.1) + vec3(1.0) * exp(-r * 6.0) * pow(1.0 - t, 2.5);
+      alpha = clamp((voxel * 0.92 + ring * 0.75) * fade, 0.0, 0.96);
+    } else if (deathStyle == 5) {
+      // SupernovaRing
+      float r1 = exp(-abs(r - t * 0.98) * 18.0);
+      float r2 = exp(-abs(r - t * 0.74) * 16.0);
+      float r3 = exp(-abs(r - t * 0.50) * 14.0);
+      float rays = pow(abs(cos(ang * 8.0 + t * 2.0)), 6.0) * smoothstep(0.95, 0.05, r) * fade;
+      float core = exp(-r * 3.6) * pow(1.0 - t, 1.8);
+      col = c1 * (r1 * 1.4 + r3 * 1.1 + rays * 0.9) + c2 * (r2 * 1.35 + rays * 0.6) + vec3(1.0) * (core * 2.0 + r1 * 0.45);
+      alpha = clamp((r1 + r2 * 0.9 + r3 * 0.8 + rays * 0.65 + core) * fade, 0.0, 0.98);
+    } else {
+      // 0: ClassicFireball
+      float ring = exp(-abs(r - t * 0.90) * 16.0);
+      float core = exp(-r * (2.2 + t * 3.0)) * (0.75 + 0.25 * sin(ang * 9.0 + r * 12.0));
+      float sparks = pow(abs(sin(ang * 14.0 + r * 8.0)), 8.0) * exp(-abs(r - t * 0.85) * 6.0);
+      col = c1 * (ring * 1.3 + core * 1.1) + c2 * (sparks * 1.2 + core * 0.55) + vec3(1.0) * exp(-r * 5.2) * pow(1.0 - t, 2.2) * 1.6;
+      alpha = clamp((ring + core * 0.9 + sparks * 0.8) * fade, 0.0, 0.96);
+    }
+
+    alpha *= smoothstep(1.0, 0.84, r);
+    if (alpha < 0.008) discard;
+    outColor = vec4(col, alpha);
+    return;
+  }
+
+  // Mode 1: Faction-locked shield shell (10 patterns + extendedFx + 3 impact styles + holographic team crest)
   vec2 p = v_local * 2.0;
   float r = length(p);
   if (r > 1.0) discard;
@@ -428,35 +652,147 @@ void main() {
   float hexScale = max(0.25, u_fxParams.y);
   float pulseSpd = max(0.0, u_fxParams.z);
   float fresnelPow = clamp(u_fxParams.w, 0.4, 8.0);
+  float shieldOpacity = clamp(u_extParams.x, 0.05, 2.0);
+  float rimThick = clamp(u_extParams.y, 0.3, 3.0);
+  float rotSpd = clamp(u_extParams.z, -5.0, 5.0);
+  int impactStyle = int(floor(u_extParams.w + 0.5));
 
-  float rim = pow(smoothstep(0.38, 0.98, r), clamp(fresnelPow * 0.78, 0.5, 4.5));
+  vec2 rotP = rot2(p, u_time * 0.16 * max(pulseSpd, 0.15) * rotSpd);
+  float rim = pow(smoothstep(max(0.15, 0.38 - (rimThick - 1.0) * 0.14), 0.98, r), clamp((fresnelPow * 0.78) / rimThick, 0.4, 4.5));
   float edge = smoothstep(1.0, 0.93, r);
+  float worldAng = atan(p.y, p.x);
+
   float grid = 0.0;
   if (patternMode == 0) {
-    float hex = hexEdgeDist(p * (6.5 * hexScale) + vec2(0.0, -u_time * 0.35 * max(pulseSpd, 0.15)));
+    float hex = hexEdgeDist(rotP * (6.5 * hexScale) + vec2(0.0, -u_time * 0.35 * max(pulseSpd, 0.15)));
     grid = smoothstep(0.075, 0.012, hex);
   } else if (patternMode == 1) {
     grid = (0.5 + 0.5 * sin(r * 14.0 * hexScale - u_time * 3.0 * pulseSpd)) * 0.45;
   } else if (patternMode == 2) {
-    float vEdge = voronoiEdgeDist(p * (4.2 * hexScale) + vec2(0.0, -u_time * 0.25 * max(pulseSpd, 0.15)));
+    float vEdge = voronoiEdgeDist(rotP * (4.2 * hexScale) + vec2(0.0, -u_time * 0.25 * max(pulseSpd, 0.15)));
     grid = 1.0 - smoothstep(0.03, 0.14, vEdge);
-  } else {
+  } else if (patternMode == 3) {
     float rings = 1.0 - smoothstep(0.06, 0.16, abs(fract(r * 5.0 * hexScale - u_time * 0.35 * pulseSpd) - 0.5));
-    grid = rings;
+    float segs = step(0.18, fract((worldAng / TWO_PI) * 12.0 * hexScale));
+    grid = rings * (0.35 + 0.65 * segs);
+  } else if (patternMode == 4) {
+    vec2 huv = rotP * (5.8 * hexScale);
+    float edgeD = hexEdgeDist(huv);
+    float border = 1.0 - smoothstep(0.02, 0.09, edgeD);
+    float cellPulse = 0.5 + 0.5 * sin(u_time * 4.0 * pulseSpd + floor(huv.x) * 1.7 + floor(huv.y) * 2.3);
+    grid = clamp(border * 0.9 + smoothstep(0.14, 0.38, edgeD) * (0.25 + 0.55 * cellPulse) * 0.55, 0.0, 1.0);
+  } else if (patternMode == 5) {
+    vec2 tuv = rotP * (6.8 * hexScale);
+    float dMin = min(abs(fract(tuv.x) - 0.5), min(abs(fract(tuv.x * 0.5 + tuv.y * 0.8660254) - 0.5), abs(fract(tuv.x * 0.5 - tuv.y * 0.8660254) - 0.5)));
+    grid = 1.0 - smoothstep(0.025, 0.095, dMin);
+  } else if (patternMode == 6) {
+    vec2 suv = rotP * (6.2 * hexScale);
+    suv.x += mod(floor(suv.y), 2.0) * 0.5;
+    vec2 sf = fract(suv) - vec2(0.5, 0.0);
+    grid = (1.0 - smoothstep(0.03, 0.11, min(abs(length(sf) - 0.52), abs(length(sf - vec2(0.0, 1.0)) - 0.52)))) * 0.92;
+  } else if (patternMode == 7) {
+    vec2 cuv = rotP * (6.0 * hexScale);
+    float h = hash21(floor(cuv));
+    vec2 cf = fract(cuv) - 0.5;
+    float tr = h > 0.5 ? (1.0 - smoothstep(0.03, 0.08, abs(cf.x))) : (1.0 - smoothstep(0.03, 0.08, abs(cf.y)));
+    float via = (1.0 - smoothstep(0.09, 0.16, length(cf))) * (0.4 + 0.6 * sin(u_time * 5.0 * pulseSpd + h * TWO_PI));
+    grid = clamp(tr * 0.72 + via * 0.9, 0.0, 1.0);
+  } else if (patternMode == 8) {
+    vec2 p1 = rotP * (5.6 * hexScale);
+    vec2 p2 = rot2(p1, 0.78539816);
+    float l1 = 1.0 - smoothstep(0.02, 0.075, min(abs(fract(p1.x) - 0.5), abs(fract(p1.y) - 0.5)));
+    float l2 = 1.0 - smoothstep(0.02, 0.075, min(abs(fract(p2.x) - 0.5), abs(fract(p2.y) - 0.5)));
+    grid = clamp(max(l1, l2) * 0.85 + l1 * l2 * 0.45, 0.0, 1.0);
+  } else {
+    float tStep = floor(u_time * (6.0 * max(pulseSpd, 0.25)));
+    float rowRand = hash21(vec2(floor(p.y * 16.0 * hexScale), tStep));
+    vec2 gp = vec2(p.x + (rowRand - 0.5) * 0.25 * step(0.68, rowRand), p.y) * (8.0 * hexScale);
+    grid = clamp(step(0.62, hash21(floor(gp) + vec2(tStep * 0.37, 0.0))) * 0.75 + (0.5 + 0.5 * sin(p.y * 52.0 * hexScale - u_time * 9.0 * pulseSpd)) * 0.28, 0.0, 1.0);
   }
+
   float shimmer = 0.85 + 0.15 * sin(u_time * 3.0 * pulseSpd + r * 8.0);
   float impactRipple = 0.0;
-  if (u_impactProg > 0.001 && u_impactProg < 0.999) {
+  float impactStrength = (u_impactProg > 0.001 && u_impactProg < 0.999) ? (1.0 - u_impactProg) : 0.0;
+  if (impactStrength > 0.001) {
     float dHit = length(p - vec2(0.84, 0.0));
-    float wave = exp(-abs(dHit - u_impactProg * 1.45) * 14.0) * (1.0 - u_impactProg);
-    float flash = exp(-dHit * 4.5) * (1.0 - u_impactProg);
-    impactRipple = (wave * 1.1 + flash * 1.25) * edge;
+    float flash = exp(-dHit * 4.5) * impactStrength;
+    if (impactStyle == 1) {
+      float hCell = hexEdgeDist(rotP * (7.5 * hexScale));
+      float shard = (1.0 - smoothstep(0.015, 0.09, hCell)) * (exp(-abs(dHit - u_impactProg * 1.25) * 10.0) + exp(-dHit * 3.2) * impactStrength);
+      impactRipple = (flash * 1.2 + shard * 1.4) * edge;
+    } else if (impactStyle == 2) {
+      float arc = smoothstep(u_impactProg * 2.2 + 0.35, 0.0, abs(worldAng)) * exp(-abs(r - 0.86) * 14.0)
+                * smoothstep(0.3, 0.9, abs(sin(worldAng * 26.0 + u_time * 38.0) * sin(r * 34.0 - u_time * 24.0)));
+      impactRipple = (flash * 1.15 + arc * 1.5 * impactStrength) * edge;
+    } else {
+      float wave = exp(-abs(dHit - u_impactProg * 1.45) * 14.0) * impactStrength;
+      impactRipple = (wave * 1.1 + flash * 1.25) * edge;
+    }
   }
-  float alpha = (rim * 0.58 + grid * (0.14 + rim * 0.42) + impactRipple * 0.85) * edge * shimmer;
-  if (alpha < 0.008) discard;
+
+  float alpha = clamp((rim * 0.58 + grid * (0.14 + rim * 0.42) + impactRipple * 0.85) * edge * shimmer * shieldOpacity, 0.0, 0.95);
   vec3 baseCol = mix(u_color, vec3(1.0), rim * 0.35 + grid * 0.2);
   vec3 col = baseCol + mix(u_color2, vec3(1.0), 0.25) * impactRipple * 1.4;
-  outColor = vec4(col, clamp(alpha, 0.0, 0.92));
+
+  // Holographic Team Crest Projection
+  float crestLayer = u_crestMeta.x;
+  int crestMode = int(floor(u_crestMeta.y + 0.5));
+  if (crestLayer >= 0.5 && crestMode > 0 && r < 0.94) {
+    int crestColorMode = int(floor(u_crestMeta.z + 0.5));
+    float crestAngle = u_crestMeta.w;
+    float crestScale = clamp(u_crestVis.x, 0.15, 1.5);
+    float crestOpacity = clamp(u_crestVis.y, 0.0, 1.5);
+    float crestScanlines = clamp(u_crestVis.z, 0.0, 1.0);
+
+    vec4 cs = vec4(0.0);
+    float modeVis = 1.0;
+    if (crestMode == 1 || crestMode == 3) {
+      if (crestMode == 3) {
+        modeVis = smoothstep(0.02, 0.25, impactStrength) * (0.85 + 0.45 * impactStrength);
+      }
+      if (modeVis > 0.005) {
+        vec2 domeP = p / max(0.72, 1.0 - 0.14 * r * r);
+        cs = sampleCrestQuad(rot2(domeP, -crestAngle), crestScale, crestLayer);
+        cs.a *= smoothstep(0.92, 0.70, r);
+      }
+    } else if (crestMode == 2) {
+      cs = sampleCrestQuad(rot2(p, -crestAngle), crestScale, crestLayer);
+      cs.a *= smoothstep(0.92, 0.74, r);
+    } else if (crestMode == 4) {
+      float sigS = crestScale * 0.42;
+      float d = 0.54;
+      vec4 s1 = sampleCrestQuad(rot2(p - vec2(0.0, -d), -crestAngle), sigS, crestLayer);
+      vec4 s2 = sampleCrestQuad(rot2(p - vec2(d, 0.0), -HALF_PI - crestAngle), sigS, crestLayer);
+      vec4 s3 = sampleCrestQuad(rot2(p - vec2(0.0, d), -PI - crestAngle), sigS, crestLayer);
+      vec4 s4 = sampleCrestQuad(rot2(p - vec2(-d, 0.0), HALF_PI - crestAngle), sigS, crestLayer);
+      cs = s1;
+      if (s2.a > cs.a) cs = s2;
+      if (s3.a > cs.a) cs = s3;
+      if (s4.a > cs.a) cs = s4;
+    }
+
+    float cAlpha = cs.a * crestOpacity * modeVis;
+    if (cAlpha > 0.005) {
+      float scan = mix(1.0, 0.58 + 0.42 * sin(p.y * 74.0 - u_time * 10.0), crestScanlines);
+      float luma = dot(cs.rgb, vec3(0.299, 0.587, 0.114));
+      float holoBoost = 0.35 + 0.85 * luma;
+      vec3 crestCol;
+      if (crestColorMode == 1) {
+        crestCol = cs.rgb * 1.1 + u_color * 0.12;
+      } else if (crestColorMode == 2) {
+        vec3 tint = u_crestVis.w > 0.5 ? u_emissiveColor : u_color2;
+        crestCol = tint * holoBoost * 1.2;
+      } else {
+        crestCol = mix(u_color, vec3(1.0), 0.25 * luma) * holoBoost * 1.15;
+      }
+      float fca = clamp(cAlpha * scan, 0.0, 1.0);
+      col += crestCol * fca;
+      alpha = clamp(max(alpha, fca * 0.92), 0.0, 0.96);
+    }
+  }
+
+  if (alpha < 0.008) discard;
+  outColor = vec4(col, alpha);
 }
 `;
 
@@ -595,7 +931,9 @@ export const UnitWebGLInspect: React.FC<UnitWebGLInspectProps> = ({
   cosmeticKitWireId,
   cosmeticKit,
   factionHex,
+  factionSymbolKey,
   shieldImpactTrigger,
+  explosionTrigger,
   defaultShowProjectileTest = false,
   glbAssetUrl,
   liveryOptions,
@@ -615,11 +953,15 @@ export const UnitWebGLInspect: React.FC<UnitWebGLInspectProps> = ({
 
   const [autoSpin, setAutoSpin] = useState(true);
   const [showShield, setShowShield] = useState(false);
+  const [showCrestPreview, setShowCrestPreview] = useState(false);
   const [showTrail, setShowTrail] = useState(true);
   const [showProjTest, setShowProjTest] = useState(defaultShowProjectileTest);
+  const [catalogVer, setCatalogVer] = useState(0);
   const [localLiveryId, setLocalLiveryId] = useState<number>(selectedLiveryWireId ?? 0);
   const [localTrailId, setLocalTrailId] = useState<number>(selectedTrailWireId ?? 0);
   const [localShieldId, setLocalShieldId] = useState<number>(selectedShieldWireId ?? 0);
+
+  useEffect(() => subscribeCosmeticKits((v) => setCatalogVer(v)), []);
 
   const activeLiveryId = selectedLiveryWireId ?? localLiveryId;
   const activeTrailId = selectedTrailWireId ?? localTrailId;
@@ -640,9 +982,13 @@ export const UnitWebGLInspect: React.FC<UnitWebGLInspectProps> = ({
 
   const resolvedCatalogKit = useMemo(
     () => (cosmeticKitWireId ? resolveCosmeticKit(cosmeticKitWireId)?.kit ?? null : null),
-    [cosmeticKitWireId]
+    [cosmeticKitWireId, catalogVer]
   );
   const activeKit = cosmeticKit ?? resolvedCatalogKit;
+  const activeFx = useMemo(
+    () => normalizeSPACosmeticKitExtendedFX(activeKit?.extendedFx),
+    [activeKit]
+  );
 
   const effectiveLiveryHex =
     factionHex || activeKit?.primaryHex || activeLiveryOpt?.primaryHex || liveryHex || '#22d3ee';
@@ -663,9 +1009,11 @@ export const UnitWebGLInspect: React.FC<UnitWebGLInspectProps> = ({
     sunAzimuth: -0.72,
     autoSpin: true,
     showShield: false,
+    showCrestPreview: false,
     showTrail: true,
     showProjTest: defaultShowProjectileTest,
     impactTimer: 0,
+    explosionTimer: 0,
     liveryRgb: parseHexRGB(effectiveLiveryHex, [0.13, 0.83, 0.93]),
     emissiveRgb: [0, 0, 0] as [number, number, number],
     hasEmissiveOverride: false,
@@ -676,8 +1024,13 @@ export const UnitWebGLInspect: React.FC<UnitWebGLInspectProps> = ({
     projCoreRgb: [1, 1, 1] as [number, number, number],
     projGlowRgb: parseHexRGB(effectiveLiveryHex, [0.13, 0.83, 0.93]),
     muzzleRgb: [1, 0.85, 0.45] as [number, number, number],
+    explosionRgb: parseHexRGB(activeKit?.explosionHex || '', [1.0, 0.65, 0.2]),
+    explosionSecondaryRgb: parseHexRGB(activeFx.explosionSecondaryHex || '', [0.22, 0.74, 0.97]),
+    crestAssetKey: '',
     cosmeticKitWireId: cosmeticKitWireId ?? 0,
     draftKit: cosmeticKit ?? null,
+    activeKit: activeKit ?? null,
+    fx: defaultSPACosmeticKitExtendedFX(),
     dragging: false,
     lastX: 0,
     lastY: 0,
@@ -691,9 +1044,16 @@ export const UnitWebGLInspect: React.FC<UnitWebGLInspectProps> = ({
   }, [shieldImpactTrigger]);
 
   useEffect(() => {
+    if (explosionTrigger && explosionTrigger > 0) {
+      stateRef.current.explosionTimer = 1.15;
+    }
+  }, [explosionTrigger]);
+
+  useEffect(() => {
     const st = stateRef.current;
     st.autoSpin = autoSpin;
     st.showShield = showShield;
+    st.showCrestPreview = showCrestPreview;
     st.showTrail = showTrail;
     st.showProjTest = showProjTest;
     st.liveryRgb = parseHexRGB(effectiveLiveryHex, [0.13, 0.83, 0.93]);
@@ -710,20 +1070,39 @@ export const UnitWebGLInspect: React.FC<UnitWebGLInspectProps> = ({
     st.projCoreRgb = parseHexRGB(activeKit?.projCoreHex || '', [1, 1, 1]);
     st.projGlowRgb = parseHexRGB(activeKit?.projGlowHex || activeKit?.tracerHex || effectiveLiveryHex, st.liveryRgb);
     st.muzzleRgb = parseHexRGB(activeKit?.muzzleHex || activeKit?.projCoreHex || '', [1, 0.82, 0.4]);
+    st.explosionRgb = parseHexRGB(activeKit?.explosionHex || '', [1.0, 0.62, 0.18]);
+    st.explosionSecondaryRgb = parseHexRGB(
+      activeFx.explosionSecondaryHex || activeKit?.explosionHex || '',
+      [0.25, 0.78, 0.98]
+    );
+    const resolvedCrest = resolveKitShieldCrestAssetKey(activeKit, factionSymbolKey);
+    const forcedCrest =
+      resolvedCrest ||
+      (showCrestPreview
+        ? (activeFx.shieldCrestAssetKey ||
+            resolveFactionCrestAssetKey(activeKit?.teamFactionKey) ||
+            (factionSymbolKey || '').trim())
+        : '');
+    st.crestAssetKey = forcedCrest;
     st.cosmeticKitWireId = cosmeticKitWireId ?? 0;
     st.draftKit = cosmeticKit ?? null;
+    st.activeKit = activeKit ?? null;
+    st.fx = activeFx;
   }, [
     autoSpin,
     showShield,
+    showCrestPreview,
     showTrail,
     showProjTest,
     effectiveLiveryHex,
     effectiveEmissiveHex,
     effectiveTrailHex,
     effectiveShieldHex,
+    factionSymbolKey,
     cosmeticKitWireId,
     cosmeticKit,
     activeKit,
+    activeFx,
   ]);
 
   const glSessionRef = useRef<{
@@ -787,6 +1166,8 @@ export const UnitWebGLInspect: React.FC<UnitWebGLInspectProps> = ({
     const fallbackNorm = createSolidGlTex(gl, [128, 128, 255, 255]);
     const fallbackOrm = createSolidGlTex(gl, [140, 128, 0, 0]);
     const lutState = createCosmeticKitLutGlState();
+    const crestAtlas = new CrestAtlas2DArray();
+    crestAtlas.init(gl, aniso);
 
     const session = {
       gl,
@@ -839,7 +1220,12 @@ export const UnitWebGLInspect: React.FC<UnitWebGLInspectProps> = ({
           color: gl.getUniformLocation(fxProg, 'u_color'),
           color2: gl.getUniformLocation(fxProg, 'u_color2'),
           color3: gl.getUniformLocation(fxProg, 'u_color3'),
+          emissiveColor: gl.getUniformLocation(fxProg, 'u_emissiveColor'),
           fxParams: gl.getUniformLocation(fxProg, 'u_fxParams'),
+          extParams: gl.getUniformLocation(fxProg, 'u_extParams'),
+          crestMeta: gl.getUniformLocation(fxProg, 'u_crestMeta'),
+          crestVis: gl.getUniformLocation(fxProg, 'u_crestVis'),
+          crestArr: gl.getUniformLocation(fxProg, 'u_crestArr'),
           impactProg: gl.getUniformLocation(fxProg, 'u_impactProg'),
           time: gl.getUniformLocation(fxProg, 'u_time'),
         }
@@ -895,6 +1281,10 @@ export const UnitWebGLInspect: React.FC<UnitWebGLInspectProps> = ({
       if (st.impactTimer > 0) {
         st.impactTimer = Math.max(0, st.impactTimer - dt);
       }
+      if (st.explosionTimer > 0) {
+        st.explosionTimer = Math.max(0, st.explosionTimer - dt);
+      }
+      crestAtlas.syncPendingUploads(gl);
 
       const tSec = now * 0.001;
       const sunX = Math.cos(st.sunAzimuth) * 0.72;
@@ -919,8 +1309,10 @@ export const UnitWebGLInspect: React.FC<UnitWebGLInspectProps> = ({
         gl.drawArrays(gl.TRIANGLES, 0, 6);
       }
 
-      // 2. Animated aft thruster trail ribbon (additive behind hull)
+      // 2. Animated aft thruster trail ribbon (additive behind hull; driven by activeKit for saved + draft kits)
       if (st.showTrail && fxProg && fxLoc && !loadedGlb) {
+        const kit = st.activeKit;
+        const fx = st.fx;
         gl.enable(gl.BLEND);
         gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
         gl.bindVertexArray(quadVao);
@@ -935,11 +1327,14 @@ export const UnitWebGLInspect: React.FC<UnitWebGLInspectProps> = ({
         gl.uniform3f(fxLoc.color3, 1, 1, 1);
         gl.uniform4f(
           fxLoc.fxParams,
-          st.draftKit?.trailWidthScale ?? 1.0,
-          st.draftKit?.trailLengthScale ?? 1.0,
-          st.draftKit?.trailStyle ?? 0,
-          0
+          kit?.trailWidthScale ?? 1.0,
+          kit?.trailLengthScale ?? 1.0,
+          kit?.trailStyle ?? 0,
+          fx.trailCoreRatio
         );
+        gl.uniform4f(fxLoc.extParams, fx.trailFlicker, 0, 0, 0);
+        gl.uniform4f(fxLoc.crestMeta, 0, 0, 0, 0);
+        gl.uniform4f(fxLoc.crestVis, 0.55, 0.75, 0.35, 0);
         gl.uniform1f(fxLoc.impactProg, 0);
         gl.uniform1f(fxLoc.time, tSec);
         gl.drawArrays(gl.TRIANGLES, 0, 6);
@@ -1052,8 +1447,17 @@ export const UnitWebGLInspect: React.FC<UnitWebGLInspectProps> = ({
         gl.drawArrays(gl.TRIANGLES, 0, 6);
       }
 
-      // 4. Optional faction-locked shield preview shell (with kit pattern + impact ripple flash)
-      if (st.showShield && fxProg && fxLoc) {
+      // 4. Optional faction-locked shield preview shell (with kit v2 pattern, impact waveform & holographic team crest)
+      if ((st.showShield || st.showCrestPreview) && fxProg && fxLoc) {
+        const kit = st.activeKit;
+        const fx = st.fx;
+        const crestTex = crestAtlas.getTexture();
+        const crestLayer = st.crestAssetKey && crestTex ? crestAtlas.resolveLayer(st.crestAssetKey) : 0;
+        const effectiveCrestMode =
+          crestLayer > 0
+            ? (fx.shieldCrestMode > 0 ? fx.shieldCrestMode : st.showCrestPreview ? 1 : 0)
+            : 0;
+
         gl.enable(gl.BLEND);
         gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
         gl.bindVertexArray(quadVao);
@@ -1066,21 +1470,53 @@ export const UnitWebGLInspect: React.FC<UnitWebGLInspectProps> = ({
         gl.uniform3f(fxLoc.color, st.shieldRgb[0], st.shieldRgb[1], st.shieldRgb[2]);
         gl.uniform3f(fxLoc.color2, st.shieldImpactRgb[0], st.shieldImpactRgb[1], st.shieldImpactRgb[2]);
         gl.uniform3f(fxLoc.color3, 1, 1, 1);
+        gl.uniform3f(fxLoc.emissiveColor, st.emissiveRgb[0], st.emissiveRgb[1], st.emissiveRgb[2]);
         gl.uniform4f(
           fxLoc.fxParams,
-          st.draftKit?.shieldPattern ?? 0,
-          st.draftKit?.shieldHexScale ?? 1.0,
-          st.draftKit?.shieldPulseSpeed ?? 1.0,
-          st.draftKit?.shieldFresnelPower ?? 2.4
+          kit?.shieldPattern ?? 0,
+          kit?.shieldHexScale ?? 1.0,
+          kit?.shieldPulseSpeed ?? 1.0,
+          kit?.shieldFresnelPower ?? 2.4
         );
+        gl.uniform4f(
+          fxLoc.extParams,
+          fx.shieldOpacity,
+          fx.shieldRimThickness,
+          fx.shieldRotationSpeed,
+          fx.shieldImpactStyle
+        );
+        gl.uniform4f(
+          fxLoc.crestMeta,
+          crestLayer,
+          effectiveCrestMode,
+          fx.shieldCrestColorMode,
+          (fx.shieldCrestAngleDeg * Math.PI) / 180
+        );
+        gl.uniform4f(
+          fxLoc.crestVis,
+          fx.shieldCrestScale,
+          fx.shieldCrestOpacity,
+          fx.shieldCrestScanlines,
+          st.hasEmissiveOverride ? 1.0 : 0.0
+        );
+        if (fxLoc.crestArr !== null) {
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D_ARRAY, crestTex);
+          gl.uniform1i(fxLoc.crestArr, 0);
+        }
         const impProg = st.impactTimer > 0 ? 1.0 - st.impactTimer / 0.55 : 0.0;
         gl.uniform1f(fxLoc.impactProg, impProg);
         gl.uniform1f(fxLoc.time, tSec);
         gl.drawArrays(gl.TRIANGLES, 0, 6);
+        if (crestTex) {
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
+        }
       }
 
       // 5. Optional looping projectile + tracer + muzzle flash test fire
       if (st.showProjTest && fxProg && fxLoc && !loadedGlb) {
+        const fx = st.fx;
         gl.enable(gl.BLEND);
         gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
         gl.bindVertexArray(quadVao);
@@ -1093,7 +1529,43 @@ export const UnitWebGLInspect: React.FC<UnitWebGLInspectProps> = ({
         gl.uniform3f(fxLoc.color, st.projCoreRgb[0], st.projCoreRgb[1], st.projCoreRgb[2]);
         gl.uniform3f(fxLoc.color2, st.projGlowRgb[0], st.projGlowRgb[1], st.projGlowRgb[2]);
         gl.uniform3f(fxLoc.color3, st.muzzleRgb[0], st.muzzleRgb[1], st.muzzleRgb[2]);
-        gl.uniform4f(fxLoc.fxParams, 0, 0, 0, 0);
+        gl.uniform4f(
+          fxLoc.fxParams,
+          fx.projStyle,
+          fx.projScale,
+          fx.tracerLengthScale,
+          fx.muzzleStyle
+        );
+        gl.uniform4f(fxLoc.extParams, 0, 0, 0, 0);
+        gl.uniform4f(fxLoc.crestMeta, 0, 0, 0, 0);
+        gl.uniform1f(fxLoc.impactProg, 0);
+        gl.uniform1f(fxLoc.time, tSec);
+        gl.drawArrays(gl.TRIANGLES, 0, 6);
+      }
+
+      // 6. Optional signature death explosion preview ("Test Explosion")
+      if (st.explosionTimer > 0 && fxProg && fxLoc) {
+        const explProg = 1.0 - st.explosionTimer / 1.15;
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+        gl.bindVertexArray(quadVao);
+        gl.useProgram(fxProg);
+        gl.uniform2f(fxLoc.res, pxW, pxH);
+        gl.uniform1f(fxLoc.scale, 1.78 * st.zoom);
+        gl.uniform1f(fxLoc.yaw, 0);
+        gl.uniform1f(fxLoc.pitch, st.pitch * 0.35);
+        gl.uniform1i(fxLoc.mode, 3);
+        gl.uniform3f(fxLoc.color, st.explosionRgb[0], st.explosionRgb[1], st.explosionRgb[2]);
+        gl.uniform3f(
+          fxLoc.color2,
+          st.explosionSecondaryRgb[0],
+          st.explosionSecondaryRgb[1],
+          st.explosionSecondaryRgb[2]
+        );
+        gl.uniform3f(fxLoc.color3, 1, 1, 1);
+        gl.uniform4f(fxLoc.fxParams, st.fx.deathFxStyle, explProg, 0, 0);
+        gl.uniform4f(fxLoc.extParams, 0, 0, 0, 0);
+        gl.uniform4f(fxLoc.crestMeta, 0, 0, 0, 0);
         gl.uniform1f(fxLoc.impactProg, 0);
         gl.uniform1f(fxLoc.time, tSec);
         gl.drawArrays(gl.TRIANGLES, 0, 6);
@@ -1123,6 +1595,7 @@ export const UnitWebGLInspect: React.FC<UnitWebGLInspectProps> = ({
         if (fallbackNorm) gl.deleteTexture(fallbackNorm);
         if (fallbackOrm) gl.deleteTexture(fallbackOrm);
         destroyCosmeticKitLutGlState(gl, lutState);
+        crestAtlas.destroy(gl);
         if (quadVbo) gl.deleteBuffer(quadVbo);
         if (quadVao) gl.deleteVertexArray(quadVao);
         if (glbVao) gl.deleteVertexArray(glbVao);
@@ -1346,6 +1819,24 @@ export const UnitWebGLInspect: React.FC<UnitWebGLInspectProps> = ({
             <button
               type="button"
               onClick={() => {
+                setShowCrestPreview((v) => {
+                  const next = !v;
+                  if (next) setShowShield(true);
+                  return next;
+                });
+              }}
+              title="Toggle Holographic Shield Crest Preview"
+              className={`flex size-7 items-center justify-center rounded border bg-slate-950/80 cursor-pointer ${
+                showCrestPreview
+                  ? 'border-violet-400/80 text-violet-300'
+                  : 'border-slate-700/80 text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <Award className="size-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
                 setShowShield(true);
                 stateRef.current.impactTimer = 0.55;
               }}
@@ -1353,6 +1844,16 @@ export const UnitWebGLInspect: React.FC<UnitWebGLInspectProps> = ({
               className="flex size-7 items-center justify-center rounded border border-slate-700/80 bg-slate-950/80 text-slate-300 hover:border-sky-400/70 hover:text-sky-300 cursor-pointer"
             >
               <Zap className="size-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                stateRef.current.explosionTimer = 1.15;
+              }}
+              title="Test Signature Death Explosion"
+              className="flex size-7 items-center justify-center rounded border border-slate-700/80 bg-slate-950/80 text-orange-300 hover:border-orange-400/80 hover:text-orange-200 cursor-pointer"
+            >
+              <Flame className="size-3.5" />
             </button>
             <button
               type="button"

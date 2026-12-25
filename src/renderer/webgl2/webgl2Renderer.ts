@@ -52,7 +52,7 @@ import type {
   ViewportRenderer,
   ViewportRendererInitOptions,
 } from '../viewportRenderer';
-import { VfxEngine } from '../vfxEngine';
+import { VfxEngine, type SignatureDeathPreviewOptions } from '../vfxEngine';
 import {
   CelestialRenderer,
   generateEnvNormalTexture,
@@ -90,6 +90,7 @@ import {
 import { GlbMeshCache } from './gltfLoader';
 import { MeshPass3D } from './meshPass';
 import { ShieldBatcher } from './shieldShaders';
+import { CrestAtlas2DArray } from './crestAtlas';
 import { DirectionalShadowPass } from './shadowPass';
 import { ShipBatcher } from './shipBatcher';
 import { VfxBatcher } from './vfxBatcher';
@@ -250,6 +251,7 @@ export class WebGL2Renderer implements ViewportRenderer {
   private shadowPass = new DirectionalShadowPass();
   private meshPass3D = new MeshPass3D();
   private shieldBatcher = new ShieldBatcher();
+  private crestAtlas = new CrestAtlas2DArray();
   private vfxBatcher = new VfxBatcher();
   private postProcess = new PostProcessPipeline();
 
@@ -293,6 +295,7 @@ export class WebGL2Renderer implements ViewportRenderer {
     this.shadowPass = new DirectionalShadowPass();
     this.meshPass3D = new MeshPass3D();
     this.shieldBatcher = new ShieldBatcher();
+    this.crestAtlas = new CrestAtlas2DArray();
     this.vfxBatcher = new VfxBatcher();
     this.postProcess = new PostProcessPipeline();
 
@@ -311,6 +314,7 @@ export class WebGL2Renderer implements ViewportRenderer {
 
   private initGpuResources(gl: WebGL2RenderingContext): void {
     this.aniso = queryAnisotropicExtension(gl);
+    this.crestAtlas.init(gl, this.aniso);
     const quad = createUnitQuadVAO(gl);
     this.quadVAO = quad.vao;
     this.quadVBO = quad.vbo;
@@ -1127,6 +1131,7 @@ export class WebGL2Renderer implements ViewportRenderer {
     }
 
     // --- PASS 4b: 1-Draw-Call GPU-Instanced Hex-Fresnel Energy Shields (Before Bloom) ---
+    this.crestAtlas.syncPendingUploads(gl);
     this.shieldBatcher.render(
       gl,
       frame.units,
@@ -1137,7 +1142,8 @@ export class WebGL2Renderer implements ViewportRenderer {
       camY,
       scale,
       bounds,
-      linearMode
+      linearMode,
+      this.crestAtlas
     );
 
     // --- PASS 5: Single GPU-Instanced Additive Pass for ALL VFX ---
@@ -1194,6 +1200,11 @@ export class WebGL2Renderer implements ViewportRenderer {
     }
   }
 
+  /** Studio/Inspect "Test Explosion": fires a kit's signature death FX at a world position. */
+  public triggerPreviewDeathFx(opts: SignatureDeathPreviewOptions): void {
+    this.vfxEngine.previewSignatureDeath(opts);
+  }
+
   public destroy(): void {
     if (this.canvas) {
       this.canvas.removeEventListener('webglcontextlost', this.onContextLostBound);
@@ -1227,6 +1238,7 @@ export class WebGL2Renderer implements ViewportRenderer {
       this.shadowPass.destroy(gl);
       this.meshCache.destroy(gl);
       this.shieldBatcher.destroy(gl);
+      this.crestAtlas.destroy(gl);
       this.vfxBatcher.destroy(gl);
       this.lighting.destroy(gl);
       this.postProcess.destroy(gl);

@@ -25,7 +25,26 @@ const MAX_VFX_INSTANCES = 3072;
 const MAX_PLUME_INSTANCES = 512;
 const FLOATS_PER_INSTANCE = 16;
 
-type VfxInstanceMode = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
+type VfxInstanceMode =
+  | 0
+  | 1
+  | 2
+  | 3
+  | 4
+  | 5
+  | 6
+  | 7
+  | 8
+  | 9
+  | 10
+  | 11
+  | 12
+  | 13
+  | 14
+  | 15
+  | 16
+  | 17
+  | 18;
 
 const ACCENT_TORPEDO_RGB: readonly [number, number, number] = [1.0, 0.62, 0.22];
 const ACCENT_RAILGUN_RGB: readonly [number, number, number] = [1.0, 0.94, 0.68];
@@ -159,6 +178,9 @@ export class VfxBatcher {
     g: number,
     b: number,
     alpha: number,
+    coreR: number,
+    coreG: number,
+    coreB: number,
     phase: number
   ): void {
     if (this.plumeCount >= MAX_PLUME_INSTANCES) return;
@@ -176,9 +198,9 @@ export class VfxBatcher {
     d[o + 9] = g;
     d[o + 10] = b;
     d[o + 11] = alpha;
-    d[o + 12] = 1.0;
-    d[o + 13] = 0.98;
-    d[o + 14] = 0.95;
+    d[o + 12] = coreR;
+    d[o + 13] = coreG;
+    d[o + 14] = coreB;
     d[o + 15] = phase;
     this.plumeCount++;
   }
@@ -228,12 +250,18 @@ export class VfxBatcher {
         : speedNorm * (fwdDot > -0.25 ? 0.85 : 0.45);
       if (thrustIntensity <= 0.08) continue;
 
-      const flicker = 0.88 + 0.18 * Math.sin(now * 0.045 + i * 2.3);
+      const kit = resolveCosmeticKit(u.cosmeticKitId);
+      const flickerAmp = kit ? 0.08 + kit.fx.trailFlicker * 0.25 : 0.18;
+      const flicker = (1.0 - flickerAmp * 0.65) + flickerAmp * Math.sin(now * 0.045 + i * 2.3);
       const plumeKey = u.plumeColor ?? (u.faction === 'enemy' ? 'rose' : 'cyan');
-      const rgb = GLOW_RGB[plumeKey] ?? GLOW_RGB.cyan;
+      const fallbackRgb = GLOW_RGB[plumeKey] ?? GLOW_RGB.cyan;
+      const outerRgb = kit?.trailOuterRgb ?? kit?.trailCoreRgb ?? fallbackRgb;
+      const coreRgb = kit?.trailCoreRgb ?? ([1.0, 0.98, 0.95] as const);
 
-      const plumeLen = u.size * (0.44 + 0.62 * thrustIntensity) * flicker;
-      const plumeThick = u.size * (0.25 + 0.14 * thrustIntensity);
+      const lenScale = kit ? kit.trailLengthScale : 1.0;
+      const widthScale = kit ? kit.trailWidthScale : 1.0;
+      const plumeLen = u.size * (0.44 + 0.62 * thrustIntensity) * flicker * lenScale;
+      const plumeThick = u.size * (0.25 + 0.14 * thrustIntensity) * widthScale;
       const aftCenter = u.size * 0.34 + plumeLen * 0.5;
       const isTwin = u.size >= 64 || u.thrustFlames;
       const alpha = Math.min(0.95, (u.alpha ?? 1) * (0.58 + 0.42 * thrustIntensity));
@@ -248,10 +276,13 @@ export class VfxBatcher {
           plumeThick,
           cos,
           sin,
-          rgb[0],
-          rgb[1],
-          rgb[2],
+          outerRgb[0],
+          outerRgb[1],
+          outerRgb[2],
           alpha,
+          coreRgb[0],
+          coreRgb[1],
+          coreRgb[2],
           phase
         );
         this.pushPlume(
@@ -261,10 +292,13 @@ export class VfxBatcher {
           plumeThick,
           cos,
           sin,
-          rgb[0],
-          rgb[1],
-          rgb[2],
+          outerRgb[0],
+          outerRgb[1],
+          outerRgb[2],
           alpha,
+          coreRgb[0],
+          coreRgb[1],
+          coreRgb[2],
           (phase + 0.5) % 1
         );
       } else {
@@ -275,10 +309,13 @@ export class VfxBatcher {
           plumeThick,
           cos,
           sin,
-          rgb[0],
-          rgb[1],
-          rgb[2],
+          outerRgb[0],
+          outerRgb[1],
+          outerRgb[2],
           alpha,
+          coreRgb[0],
+          coreRgb[1],
+          coreRgb[2],
           phase
         );
       }
@@ -694,19 +731,27 @@ export class VfxBatcher {
       const opMult = resolveFactionOpacity(u.faction, allyMult, enemyMult);
 
       const kit = resolveCosmeticKit(u.cosmeticKitId);
+      const muzzleStyle = kit ? kit.fx.muzzleStyle : 0;
+      const muzzleMode: VfxInstanceMode =
+        muzzleStyle === 1 ? 16 : muzzleStyle === 2 ? 17 : muzzleStyle === 3 ? 18 : 2;
+      const muzzleCos = muzzleStyle === 3 ? cos : 1;
+      const muzzleSin = muzzleStyle === 3 ? sin : 0;
+
       if (u.flagshipMuzzleFlash) {
         const rgb = kit?.muzzleRgb ?? resolveCachedHexRGB(u.factionColor, GLOW_RGB.amber);
-        const accentRgb = kit?.muzzleRgb ?? GLOW_RGB.amber;
+        const accentRgb = kit?.projCoreRgb ?? kit?.muzzleRgb ?? GLOW_RGB.amber;
+        const mw = muzzleStyle === 3 ? 48 : 34;
+        const mh = muzzleStyle === 3 ? 32 : 34;
         for (const side of [-11, 11]) {
           this.pushInstance(
             u.x + cos * 42 - sin * side,
             u.y + sin * 42 + cos * side,
-            34,
-            34,
+            mw,
+            mh,
+            muzzleCos,
+            muzzleSin,
             1,
-            0,
-            1,
-            2,
+            muzzleMode,
             rgb[0],
             rgb[1],
             rgb[2],
@@ -719,21 +764,27 @@ export class VfxBatcher {
       } else {
         const fallbackRgb = u.faction === 'enemy' ? GLOW_RGB.rose : GLOW_RGB.cyan;
         const rgb = kit?.muzzleRgb ?? resolveCachedHexRGB(u.factionColor, fallbackRgb);
+        const accentRgb = kit?.projCoreRgb ?? kit?.muzzleRgb ?? rgb;
         const gSize = Math.max(18, u.size * 0.42);
-        const nose = u.size * 0.46;
+        const mw = muzzleStyle === 3 ? gSize * 1.45 : gSize;
+        const mh = muzzleStyle === 3 ? gSize * 0.95 : gSize;
+        const nose = u.size * 0.46 + (muzzleStyle === 3 ? gSize * 0.18 : 0);
         this.pushInstance(
           u.x + cos * nose,
           u.y + sin * nose,
-          gSize,
-          gSize,
+          mw,
+          mh,
+          muzzleCos,
+          muzzleSin,
           1,
-          0,
-          1,
-          2,
+          muzzleMode,
           rgb[0],
           rgb[1],
           rgb[2],
-          0.92 * opMult
+          0.92 * opMult,
+          accentRgb[0],
+          accentRgb[1],
+          accentRgb[2]
         );
       }
     }
@@ -828,9 +879,44 @@ export class VfxBatcher {
         accent = kit?.projCoreRgb ?? resolveCachedHexRGB(p.accentColor, rgb);
       }
 
+      // Apply kit v2 projectile style override (1..5) and scale
+      const projScale = kit ? kit.fx.projScale : 1.0;
+      const projStyle = kit ? kit.fx.projStyle : 0;
+      if (projStyle > 0) {
+        if (projStyle === 1) {
+          mode = 11; // HyperLance
+          length = Math.max(length * 1.25, thickness * 2.2);
+          thickness *= 1.05;
+        } else if (projStyle === 2) {
+          mode = 12; // PlasmaOrb
+          const orbD = Math.max(thickness * 1.25, 16);
+          thickness = orbD;
+          length = orbD;
+          shiftBack = 0;
+        } else if (projStyle === 3) {
+          mode = 13; // ArcLightning
+          length = Math.max(length * 1.15, thickness * 1.9);
+          thickness *= 1.15;
+        } else if (projStyle === 4) {
+          mode = 14; // PhaseBlade
+          const bladeD = Math.max(thickness * 1.35, 20);
+          thickness = bladeD;
+          length = bladeD;
+          shiftBack = 0.08;
+        } else if (projStyle === 5) {
+          mode = 15; // GlitchBolt
+          length = Math.max(length, thickness * 1.6);
+        }
+      }
+      thickness *= projScale;
+      length *= projScale;
+
       // Optional kit-customized tracer streak trailing behind moving projectiles
-      if (kit?.tracerRgb && spd > 0.5) {
-        const tracerLen = Math.max(length * 1.35, spd * 2.6 + 18);
+      const tracerLenScale = kit ? kit.fx.tracerLengthScale : 1.0;
+      const tracerColor =
+        kit?.tracerRgb ?? (kit && tracerLenScale > 1.05 ? (kit.projGlowRgb ?? kit.projCoreRgb) : null);
+      if (tracerColor && spd > 0.5) {
+        const tracerLen = Math.max(length * 1.35, spd * 2.6 + 18) * tracerLenScale;
         const tracerThick = Math.max(7, thickness * 0.55);
         this.pushInstance(
           p.x - cos * (tracerLen * 0.55),
@@ -841,13 +927,13 @@ export class VfxBatcher {
           sin,
           tracerLen / Math.max(1, tracerThick),
           0,
-          kit.tracerRgb[0],
-          kit.tracerRgb[1],
-          kit.tracerRgb[2],
+          tracerColor[0],
+          tracerColor[1],
+          tracerColor[2],
           0.62 * opMult,
-          kit.tracerRgb[0],
-          kit.tracerRgb[1],
-          kit.tracerRgb[2],
+          tracerColor[0],
+          tracerColor[1],
+          tracerColor[2],
           phase
         );
       }
@@ -885,9 +971,14 @@ export class VfxBatcher {
     const ringMult = Math.max(allyMult, enemyMult);
     const particleMult = 0.5 * (allyMult + enemyMult);
 
-    vfxEngine.forEachRing(bounds, (x, y, radius, width, ratio, color, kitId) => {
+    vfxEngine.forEachRing(bounds, (x, y, radius, width, ratio, color, kitId, useSecondary) => {
       const kit = kitId > 0 && color !== 'white' ? resolveCosmeticKit(kitId) : null;
-      const rgb = kit?.explosionRgb ?? GLOW_RGB[color];
+      const primaryRgb = kit
+        ? (useSecondary ? (kit.explosionSecondaryRgb ?? kit.explosionRgb) : kit.explosionRgb) ?? GLOW_RGB[color]
+        : GLOW_RGB[color];
+      const accentRgb = kit
+        ? (useSecondary ? (kit.explosionRgb ?? primaryRgb) : (kit.explosionSecondaryRgb ?? primaryRgb))
+        : primaryRgb;
       const normWidth = Math.max(0.03, Math.min(0.24, width / Math.max(8, radius)));
       this.pushInstance(
         x,
@@ -898,16 +989,24 @@ export class VfxBatcher {
         0,
         normWidth,
         1,
-        rgb[0],
-        rgb[1],
-        rgb[2],
-        ratio * ratio * 0.92 * ringMult
+        primaryRgb[0],
+        primaryRgb[1],
+        primaryRgb[2],
+        ratio * ratio * 0.92 * ringMult,
+        accentRgb[0],
+        accentRgb[1],
+        accentRgb[2]
       );
     });
 
-    vfxEngine.forEachParticle(bounds, (x, y, vx, vy, drawSize, alpha, color, isStreak, kitId) => {
+    vfxEngine.forEachParticle(bounds, (x, y, vx, vy, drawSize, alpha, color, isStreak, kitId, useSecondary) => {
       const kit = kitId > 0 && color !== 'white' ? resolveCosmeticKit(kitId) : null;
-      const rgb = kit?.explosionRgb ?? GLOW_RGB[color];
+      const primaryRgb = kit
+        ? (useSecondary ? (kit.explosionSecondaryRgb ?? kit.explosionRgb) : kit.explosionRgb) ?? GLOW_RGB[color]
+        : GLOW_RGB[color];
+      const accentRgb = kit
+        ? (useSecondary ? (kit.explosionRgb ?? primaryRgb) : (kit.explosionSecondaryRgb ?? primaryRgb))
+        : primaryRgb;
       if (isStreak) {
         const spd = Math.hypot(vx, vy);
         if (spd > 8) {
@@ -924,10 +1023,13 @@ export class VfxBatcher {
             sin,
             len / thick,
             0,
-            rgb[0],
-            rgb[1],
-            rgb[2],
-            alpha * 0.9 * particleMult
+            primaryRgb[0],
+            primaryRgb[1],
+            primaryRgb[2],
+            alpha * 0.9 * particleMult,
+            accentRgb[0],
+            accentRgb[1],
+            accentRgb[2]
           );
           return;
         }
@@ -941,10 +1043,13 @@ export class VfxBatcher {
         0,
         1,
         2,
-        rgb[0],
-        rgb[1],
-        rgb[2],
-        alpha * 0.88 * particleMult
+        primaryRgb[0],
+        primaryRgb[1],
+        primaryRgb[2],
+        alpha * 0.88 * particleMult,
+        accentRgb[0],
+        accentRgb[1],
+        accentRgb[2]
       );
     });
   }

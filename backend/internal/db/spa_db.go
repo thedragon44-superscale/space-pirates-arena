@@ -2227,7 +2227,7 @@ func UpsertPlayerCosmeticLoadout(playerID int, unitType string, loadout models.S
 // ============================================================================
 
 const spCosmeticKitSelectCols = `
-	id, wire_id, slug, display_name, rarity,
+	id, wire_id, slug, display_name, rarity, COALESCE(team_faction_key, ''),
 	primary_hex, secondary_hex, emissive_hex, emissive_gain,
 	roughness_bias, metallic_bias, finish_mode, pattern_type,
 	pattern_scale, anim_speed, wear_amount, glb_asset_url,
@@ -2235,14 +2235,16 @@ const spCosmeticKitSelectCols = `
 	trail_core_hex, trail_outer_hex, trail_width_scale, trail_length_scale, trail_style,
 	proj_core_hex, proj_glow_hex, tracer_hex, muzzle_hex, explosion_hex,
 	card_bg_preset, card_bg_hex_1, card_bg_hex_2, card_overlay_preset, card_frame_preset, card_foil_intensity,
+	COALESCE(extended_fx, '{}'::jsonb),
 	is_active, created_at, updated_at
 `
 
 func scanSPACosmeticKitRow(scan func(dest ...interface{}) error) (models.SPACosmeticKit, error) {
 	var k models.SPACosmeticKit
 	var wireID int16
+	var extRaw []byte
 	err := scan(
-		&k.ID, &wireID, &k.Slug, &k.DisplayName, &k.Rarity,
+		&k.ID, &wireID, &k.Slug, &k.DisplayName, &k.Rarity, &k.TeamFactionKey,
 		&k.PrimaryHex, &k.SecondaryHex, &k.EmissiveHex, &k.EmissiveGain,
 		&k.RoughnessBias, &k.MetallicBias, &k.FinishMode, &k.PatternType,
 		&k.PatternScale, &k.AnimSpeed, &k.WearAmount, &k.GlbAssetURL,
@@ -2250,6 +2252,7 @@ func scanSPACosmeticKitRow(scan func(dest ...interface{}) error) (models.SPACosm
 		&k.TrailCoreHex, &k.TrailOuterHex, &k.TrailWidthScale, &k.TrailLengthScale, &k.TrailStyle,
 		&k.ProjCoreHex, &k.ProjGlowHex, &k.TracerHex, &k.MuzzleHex, &k.ExplosionHex,
 		&k.CardBgPreset, &k.CardBgHex1, &k.CardBgHex2, &k.CardOverlayPreset, &k.CardFramePreset, &k.CardFoilIntensity,
+		&extRaw,
 		&k.IsActive, &k.CreatedAt, &k.UpdatedAt,
 	)
 	if err != nil {
@@ -2258,6 +2261,11 @@ func scanSPACosmeticKitRow(scan func(dest ...interface{}) error) (models.SPACosm
 	if wireID > 0 {
 		k.WireID = uint16(wireID)
 	}
+	k.ExtendedFX = models.DefaultSPACosmeticKitExtendedFX()
+	if len(extRaw) > 0 {
+		_ = json.Unmarshal(extRaw, &k.ExtendedFX)
+	}
+	k.ExtendedFX = models.NormalizeSPACosmeticKitExtendedFX(k.ExtendedFX)
 	return k, nil
 }
 
@@ -2455,9 +2463,14 @@ func CreateSPACosmeticKitTx(tx *sql.Tx, k models.SPACosmeticKit) (models.SPACosm
 	}
 	k.IsActive = true
 
+	extJSON, err := json.Marshal(k.ExtendedFX)
+	if err != nil {
+		return models.SPACosmeticKit{}, err
+	}
+
 	row := tx.QueryRow(`
 		INSERT INTO public.sp_cosmetic_kits (
-			wire_id, slug, display_name, rarity,
+			wire_id, slug, display_name, rarity, team_faction_key,
 			primary_hex, secondary_hex, emissive_hex, emissive_gain,
 			roughness_bias, metallic_bias, finish_mode, pattern_type,
 			pattern_scale, anim_speed, wear_amount, glb_asset_url,
@@ -2465,20 +2478,20 @@ func CreateSPACosmeticKitTx(tx *sql.Tx, k models.SPACosmeticKit) (models.SPACosm
 			trail_core_hex, trail_outer_hex, trail_width_scale, trail_length_scale, trail_style,
 			proj_core_hex, proj_glow_hex, tracer_hex, muzzle_hex, explosion_hex,
 			card_bg_preset, card_bg_hex_1, card_bg_hex_2, card_overlay_preset, card_frame_preset, card_foil_intensity,
-			is_active, created_at, updated_at
+			extended_fx, is_active, created_at, updated_at
 		) VALUES (
-			$1, $2, $3, $4,
-			$5, $6, $7, $8,
-			$9, $10, $11, $12,
-			$13, $14, $15, $16,
-			$17, $18, $19, $20, $21,
-			$22, $23, $24, $25, $26,
-			$27, $28, $29, $30, $31,
-			$32, $33, $34, $35, $36, $37,
-			TRUE, NOW(), NOW()
+			$1, $2, $3, $4, $5,
+			$6, $7, $8, $9,
+			$10, $11, $12, $13,
+			$14, $15, $16, $17,
+			$18, $19, $20, $21, $22,
+			$23, $24, $25, $26, $27,
+			$28, $29, $30, $31, $32,
+			$33, $34, $35, $36, $37, $38,
+			$39::jsonb, TRUE, NOW(), NOW()
 		)
 		RETURNING `+spCosmeticKitSelectCols,
-		int16(k.WireID), k.Slug, k.DisplayName, k.Rarity,
+		int16(k.WireID), k.Slug, k.DisplayName, k.Rarity, k.TeamFactionKey,
 		k.PrimaryHex, k.SecondaryHex, k.EmissiveHex, k.EmissiveGain,
 		k.RoughnessBias, k.MetallicBias, k.FinishMode, k.PatternType,
 		k.PatternScale, k.AnimSpeed, k.WearAmount, k.GlbAssetURL,
@@ -2486,6 +2499,7 @@ func CreateSPACosmeticKitTx(tx *sql.Tx, k models.SPACosmeticKit) (models.SPACosm
 		k.TrailCoreHex, k.TrailOuterHex, k.TrailWidthScale, k.TrailLengthScale, k.TrailStyle,
 		k.ProjCoreHex, k.ProjGlowHex, k.TracerHex, k.MuzzleHex, k.ExplosionHex,
 		k.CardBgPreset, k.CardBgHex1, k.CardBgHex2, k.CardOverlayPreset, k.CardFramePreset, k.CardFoilIntensity,
+		string(extJSON),
 	)
 	return scanSPACosmeticKitRow(row.Scan)
 }
@@ -2526,20 +2540,24 @@ func UpdateSPACosmeticKitTx(tx *sql.Tx, id int, k models.SPACosmeticKit) (models
 	if k.DisplayName == "" {
 		k.DisplayName = k.Slug
 	}
+	extJSON, err := json.Marshal(k.ExtendedFX)
+	if err != nil {
+		return models.SPACosmeticKit{}, err
+	}
 	row := tx.QueryRow(`
 		UPDATE public.sp_cosmetic_kits SET
-			slug = $1, display_name = $2, rarity = $3,
-			primary_hex = $4, secondary_hex = $5, emissive_hex = $6, emissive_gain = $7,
-			roughness_bias = $8, metallic_bias = $9, finish_mode = $10, pattern_type = $11,
-			pattern_scale = $12, anim_speed = $13, wear_amount = $14, glb_asset_url = $15,
-			shield_pattern = $16, shield_hex_scale = $17, shield_pulse_speed = $18, shield_fresnel_power = $19, shield_impact_hex = $20,
-			trail_core_hex = $21, trail_outer_hex = $22, trail_width_scale = $23, trail_length_scale = $24, trail_style = $25,
-			proj_core_hex = $26, proj_glow_hex = $27, tracer_hex = $28, muzzle_hex = $29, explosion_hex = $30,
-			card_bg_preset = $31, card_bg_hex_1 = $32, card_bg_hex_2 = $33, card_overlay_preset = $34, card_frame_preset = $35, card_foil_intensity = $36,
-			is_active = $37, updated_at = NOW()
-		WHERE id = $38
+			slug = $1, display_name = $2, rarity = $3, team_faction_key = $4,
+			primary_hex = $5, secondary_hex = $6, emissive_hex = $7, emissive_gain = $8,
+			roughness_bias = $9, metallic_bias = $10, finish_mode = $11, pattern_type = $12,
+			pattern_scale = $13, anim_speed = $14, wear_amount = $15, glb_asset_url = $16,
+			shield_pattern = $17, shield_hex_scale = $18, shield_pulse_speed = $19, shield_fresnel_power = $20, shield_impact_hex = $21,
+			trail_core_hex = $22, trail_outer_hex = $23, trail_width_scale = $24, trail_length_scale = $25, trail_style = $26,
+			proj_core_hex = $27, proj_glow_hex = $28, tracer_hex = $29, muzzle_hex = $30, explosion_hex = $31,
+			card_bg_preset = $32, card_bg_hex_1 = $33, card_bg_hex_2 = $34, card_overlay_preset = $35, card_frame_preset = $36, card_foil_intensity = $37,
+			extended_fx = $38::jsonb, is_active = $39, updated_at = NOW()
+		WHERE id = $40
 		RETURNING `+spCosmeticKitSelectCols,
-		k.Slug, k.DisplayName, k.Rarity,
+		k.Slug, k.DisplayName, k.Rarity, k.TeamFactionKey,
 		k.PrimaryHex, k.SecondaryHex, k.EmissiveHex, k.EmissiveGain,
 		k.RoughnessBias, k.MetallicBias, k.FinishMode, k.PatternType,
 		k.PatternScale, k.AnimSpeed, k.WearAmount, k.GlbAssetURL,
@@ -2547,7 +2565,7 @@ func UpdateSPACosmeticKitTx(tx *sql.Tx, id int, k models.SPACosmeticKit) (models
 		k.TrailCoreHex, k.TrailOuterHex, k.TrailWidthScale, k.TrailLengthScale, k.TrailStyle,
 		k.ProjCoreHex, k.ProjGlowHex, k.TracerHex, k.MuzzleHex, k.ExplosionHex,
 		k.CardBgPreset, k.CardBgHex1, k.CardBgHex2, k.CardOverlayPreset, k.CardFramePreset, k.CardFoilIntensity,
-		k.IsActive, id,
+		string(extJSON), k.IsActive, id,
 	)
 	return scanSPACosmeticKitRow(row.Scan)
 }

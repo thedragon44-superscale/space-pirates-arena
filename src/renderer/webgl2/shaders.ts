@@ -644,6 +644,7 @@ void main() {
   vec3 albedo = kitEval.albedo;
   roughness = kitEval.roughness;
   metallic = kitEval.metallic;
+  alpha *= kitEval.alphaMult;
 
   // Progressive scorched metallic darkening under 40% HP
   if (hullDamage > 0.01) {
@@ -1033,22 +1034,156 @@ void main() {
   }
 
   // Mode 10: Swirling Graviton Vortex / Wormhole Event Horizon AOE
-  float r = length(p);
-  if (r > 1.0) discard;
-  float ang = atan(p.y, p.x);
-  float t = u_time;
+  if (mode < 10.5) {
+    float r = length(p);
+    if (r > 1.0) discard;
+    float ang = atan(p.y, p.x);
+    float t = u_time;
 
-  float spiralWave = 0.5 + 0.5 * sin(ang * 3.0 + 7.2 * log(max(r, 0.045)) + t * 4.8 + phase * 6.2831);
-  float arms = pow(spiralWave, 2.4) * smoothstep(0.95, 0.28, r) * smoothstep(0.14, 0.30, r);
-  float photonRing = exp(-abs(r - 0.24) * 20.0);
-  float outerHorizon = exp(-abs(r - 0.88) * 18.0) * (0.65 + 0.35 * sin(ang * 4.0 - t * 2.5 + phase * 6.0));
-  float centerVoid = smoothstep(0.12, 0.22, r);
+    float spiralWave = 0.5 + 0.5 * sin(ang * 3.0 + 7.2 * log(max(r, 0.045)) + t * 4.8 + phase * 6.2831);
+    float arms = pow(spiralWave, 2.4) * smoothstep(0.95, 0.28, r) * smoothstep(0.14, 0.30, r);
+    float photonRing = exp(-abs(r - 0.24) * 20.0);
+    float outerHorizon = exp(-abs(r - 0.88) * 18.0) * (0.65 + 0.35 * sin(ang * 4.0 - t * 2.5 + phase * 6.0));
+    float centerVoid = smoothstep(0.12, 0.22, r);
 
-  vec3 col = primary * (arms * 0.92 * hdrHalo + outerHorizon * 1.25)
-           + accent * (arms * 0.55 * hdrHalo + photonRing * 1.25 * hdrCore)
-           + vec3(1.0) * photonRing * 0.36 * hdrCore;
-  float a = clamp((arms * 0.72 + photonRing * 0.9 + outerHorizon * 0.95) * centerVoid + photonRing * 0.5, 0.0, 1.0)
-          * baseAlpha * smoothstep(1.0, 0.92, r);
+    vec3 col = primary * (arms * 0.92 * hdrHalo + outerHorizon * 1.25)
+             + accent * (arms * 0.55 * hdrHalo + photonRing * 1.25 * hdrCore)
+             + vec3(1.0) * photonRing * 0.36 * hdrCore;
+    float a = clamp((arms * 0.72 + photonRing * 0.9 + outerHorizon * 0.95) * centerVoid + photonRing * 0.5, 0.0, 1.0)
+            * baseAlpha * smoothstep(1.0, 0.92, r);
+    if (a < 0.004) discard;
+    outColor = vec4(col, a);
+    return;
+  }
+
+  // Mode 11: Kit ProjStyle 1 — HyperLance (razor needle + twin swept Mach fins)
+  if (mode < 11.5) {
+    float aspect = max(1.6, v_paramMode.x);
+    float halfSeg = max(0.0, 1.0 - (1.0 / aspect));
+    float headMask = smoothstep(-0.98, 0.82, p.x);
+    vec2 q = vec2(max(abs(p.x) - halfSeg, 0.0), p.y * 2.15);
+    float dist = length(q);
+    float needle = smoothstep(0.32, 0.02, dist) * (0.4 + 0.6 * headMask);
+    float spine = smoothstep(0.11, 0.0, dist) * headMask;
+    float sheath = exp(-dist * 3.4) * (0.35 + 0.65 * headMask);
+    float fin = exp(-abs(abs(p.y) - (0.62 - p.x) * 0.42) * 16.0) * smoothstep(0.70, 0.15, p.x) * smoothstep(-0.65, 0.25, p.x);
+    vec3 hotCore = mix(accent, vec3(1.0), 0.5);
+    vec3 col = primary * (sheath * 1.15 * hdrHalo + needle * 0.95 + fin * 1.25)
+             + hotCore * (spine * 1.25 + fin * 0.45) * hdrCore;
+    float a = clamp(sheath * 0.82 + needle * 0.9 + fin * 0.85, 0.0, 1.0) * baseAlpha * smoothstep(1.0, 0.80, max(abs(p.x), abs(p.y)));
+    if (a < 0.004) discard;
+    outColor = vec4(col, a);
+    return;
+  }
+
+  // Mode 12: Kit ProjStyle 2 — PlasmaOrb (turbulent swirling superheated plasma sphere)
+  if (mode < 12.5) {
+    float r = length(p);
+    if (r > 1.0) discard;
+    float ang = atan(p.y, p.x);
+    float swirl = 0.5 + 0.5 * sin(ang * 4.0 + r * 9.0 - u_time * 16.0 + phase * 6.2831);
+    float corona = exp(-r * 2.6) * (0.72 + 0.42 * swirl);
+    float body = smoothstep(0.56, 0.12, r);
+    float core = smoothstep(0.28, 0.0, r);
+    vec3 hotCore = mix(accent, vec3(1.0), 0.46);
+    vec3 col = primary * (corona * 1.15 * hdrHalo + body * 0.85) + hotCore * (core * 1.2 + swirl * body * 0.35) * hdrCore;
+    float a = clamp(corona * 0.85 + body * 0.82 + core * 0.65, 0.0, 1.0) * baseAlpha * smoothstep(1.0, 0.72, r);
+    if (a < 0.004) discard;
+    outColor = vec4(col, a);
+    return;
+  }
+
+  // Mode 13: Kit ProjStyle 3 — ArcLightning (crackling jagged lightning dart)
+  if (mode < 13.5) {
+    float tStep = floor(u_time * 30.0);
+    float seg = floor((p.x + 1.0) * 6.0);
+    float j0 = fract(sin(dot(vec2(seg, tStep + phase * 13.0), vec2(127.1, 311.7))) * 43758.5453) - 0.5;
+    float j1 = fract(sin(dot(vec2(seg + 1.0, tStep + phase * 13.0), vec2(127.1, 311.7))) * 43758.5453) - 0.5;
+    float offset = mix(j0, j1, fract((p.x + 1.0) * 6.0)) * 0.52 * (1.0 - abs(p.x) * 0.45);
+    float d = abs(p.y - offset);
+    float bolt = exp(-d * 14.0);
+    float halo = exp(-d * 3.8);
+    float endMask = smoothstep(1.0, 0.72, abs(p.x));
+    vec3 hotArc = mix(accent, vec3(1.0), 0.55);
+    vec3 col = primary * halo * 1.15 * hdrHalo + hotArc * bolt * 1.35 * hdrCore;
+    float a = clamp(halo * 0.8 + bolt * 0.95, 0.0, 1.0) * endMask * baseAlpha;
+    if (a < 0.004) discard;
+    outColor = vec4(col, a);
+    return;
+  }
+
+  // Mode 14: Kit ProjStyle 4 — PhaseBlade (sweeping energy crescent arc)
+  if (mode < 14.5) {
+    vec2 bp = vec2(p.x + 0.18, p.y);
+    float r = length(bp);
+    float outerArc = exp(-abs(r - 0.72) * 14.0) * smoothstep(-0.12, 0.35, bp.x);
+    float innerFade = exp(-abs(r - 0.62) * 5.2) * smoothstep(-0.22, 0.45, bp.x) * 0.68;
+    float tipTaper = smoothstep(1.0, 0.65, abs(p.y));
+    vec3 hotEdge = mix(accent, vec3(1.0), 0.42);
+    vec3 col = primary * (innerFade * 1.15 * hdrHalo + outerArc * 0.95) + hotEdge * outerArc * 1.05 * hdrCore;
+    float a = clamp((outerArc + innerFade) * tipTaper, 0.0, 1.0) * baseAlpha * smoothstep(1.0, 0.82, r);
+    if (a < 0.004) discard;
+    outColor = vec4(col, a);
+    return;
+  }
+
+  // Mode 15: Kit ProjStyle 5 — GlitchBolt (quantized digital pixel bolt)
+  if (mode < 15.5) {
+    vec2 cell = floor((p * vec2(5.5, 3.2)) + 0.5);
+    float tStep = floor(u_time * 18.0);
+    float rnd = fract(sin(dot(cell + vec2(tStep, phase * 17.0), vec2(127.1, 311.7))) * 43758.5453);
+    float tear = (rnd - 0.5) * 0.24 * step(0.58, rnd);
+    vec2 qp = vec2(p.x, p.y + tear);
+    float box = smoothstep(0.95, 0.35, abs(qp.x)) * smoothstep(0.55, 0.08, abs(qp.y));
+    float core = step(abs(qp.y), 0.20) * smoothstep(0.9, -0.5, qp.x) * (0.65 + 0.35 * step(0.35, rnd));
+    vec3 hotGlitch = mix(accent, vec3(1.0), 0.38);
+    vec3 col = primary * box * 1.15 * hdrHalo + hotGlitch * core * 1.2 * hdrCore;
+    float a = clamp(box * 0.85 + core * 0.65, 0.0, 1.0) * baseAlpha * smoothstep(1.0, 0.8, max(abs(p.x), abs(p.y)));
+    if (a < 0.004) discard;
+    outColor = vec4(col, a);
+    return;
+  }
+
+  // Mode 16: Kit MuzzleStyle 1 — Starburst (6-point crisp muzzle cross-star)
+  if (mode < 16.5) {
+    float r = length(p);
+    if (r > 1.0) discard;
+    float ang = atan(p.y, p.x);
+    float rays = pow(abs(cos(ang * 3.0)), 8.0) * smoothstep(1.0, 0.08, r);
+    float rays2 = pow(abs(sin(ang * 3.0)), 14.0) * smoothstep(0.75, 0.05, r) * 0.65;
+    float core = smoothstep(0.34, 0.0, r);
+    float halo = exp(-r * 3.8) * 0.72;
+    vec3 hotCore = mix(accent, vec3(1.0), 0.52);
+    vec3 col = primary * (halo * 1.1 * hdrHalo + (rays + rays2) * 1.15) + hotCore * (core * 1.1 + rays * 0.55) * hdrCore;
+    float a = clamp(halo + core * 0.85 + (rays + rays2) * 0.9, 0.0, 1.0) * baseAlpha * smoothstep(1.0, 0.78, r);
+    if (a < 0.004) discard;
+    outColor = vec4(col, a);
+    return;
+  }
+
+  // Mode 17: Kit MuzzleStyle 2 — RingPulse (muzzle shock-ring + core flash)
+  if (mode < 17.5) {
+    float r = length(p);
+    if (r > 1.0) discard;
+    float ring = exp(-abs(r - 0.68) * 16.0);
+    float core = smoothstep(0.34, 0.0, r);
+    float halo = exp(-r * 3.4) * 0.55;
+    vec3 hotCore = mix(accent, vec3(1.0), 0.45);
+    vec3 col = primary * (ring * 1.25 + halo * hdrHalo) + hotCore * (core * 1.15 + ring * 0.35) * hdrCore;
+    float a = clamp(ring * 0.92 + core * 0.85 + halo * 0.6, 0.0, 1.0) * baseAlpha * smoothstep(1.0, 0.85, r);
+    if (a < 0.004) discard;
+    outColor = vec4(col, a);
+    return;
+  }
+
+  // Mode 18: Kit MuzzleStyle 3 — PlasmaFlare (directional forward plasma cone flare)
+  float coneX = (p.x + 0.55) * 0.65;
+  float coneWidth = max(0.08, 0.14 + max(0.0, coneX) * 0.75);
+  float cone = smoothstep(coneWidth, 0.0, abs(p.y)) * smoothstep(-0.65, -0.15, p.x) * smoothstep(1.0, -0.1, p.x);
+  float core = exp(-length(vec2(p.x + 0.25, p.y * 1.4)) * 4.2);
+  vec3 hotCore = mix(accent, vec3(1.0), 0.48);
+  vec3 col = primary * cone * 1.25 * hdrHalo + hotCore * (core * 1.2 + cone * 0.35) * hdrCore;
+  float a = clamp(cone * 0.9 + core * 0.85, 0.0, 1.0) * baseAlpha * smoothstep(1.0, 0.78, max(abs(p.x), abs(p.y)));
   if (a < 0.004) discard;
   outColor = vec4(col, a);
 }

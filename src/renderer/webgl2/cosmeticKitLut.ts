@@ -1,19 +1,198 @@
 // src/renderer/webgl2/cosmeticKitLut.ts
-// Unified client registry + RGBA16F DataTexture GPU Palette LUT + shared GLSL livery/PBR helper
-// consumed by ShipBatcher (60Hz Arena), UnitWebGLInspect (Hangar/Studio), and ShipThumbnailBaker (Fleet Docker).
+// Unified client registry + 9-texel RGBA16F DataTexture GPU Palette LUT + shared GLSL livery/PBR helper
+// consumed by ShipBatcher (60Hz Arena), MeshPass3D (3D .glb), UnitWebGLInspect (Hangar/Studio),
+// and ShipThumbnailBaker (Fleet Docker).
 
 import { parseHexRGB } from './glUtils';
 
 export type CosmeticKitRarity = 'common' | 'rare' | 'epic' | 'legendary';
-export type CardBgPreset = 'nebula' | 'starfield' | 'hex_grid' | 'sunburst' | 'vortex' | 'alloy';
+export type CardBgPreset =
+  | 'nebula'
+  | 'starfield'
+  | 'hex_grid'
+  | 'sunburst'
+  | 'vortex'
+  | 'alloy'
+  | 'warp_tunnel'
+  | 'circuit_grid'
+  | 'solar_eclipse'
+  | 'shattered_glass'
+  | 'blueprint'
+  | 'cyber_horizon';
 export type CardOverlayPreset =
   | 'none'
   | 'holo_foil'
   | 'scanlines'
   | 'embers'
   | 'crackle'
-  | 'scratched_glass';
-export type CardFramePreset = 'standard' | 'rare_anodized' | 'epic_gilded' | 'legendary_animated';
+  | 'scratched_glass'
+  | 'matrix_rain'
+  | 'prism_sheen'
+  | 'electric_border'
+  | 'floating_sparks';
+export type CardFramePreset =
+  | 'standard'
+  | 'rare_anodized'
+  | 'epic_gilded'
+  | 'legendary_animated'
+  | 'esports_championship'
+  | 'stealth_carbon'
+  | 'crystalline_prism'
+  | 'hazard_industrial';
+
+export type ShieldCrestSource = 'none' | 'faction' | 'custom';
+
+export interface SPACosmeticKitExtendedFX {
+  // Hull Multi-Zone, Pattern Transform, Weathering & Procedural Decals
+  tertiaryHex: string;
+  paintOpacity: number;
+  patternAngleDeg: number;
+  patternOffsetX: number;
+  patternOffsetY: number;
+  patternContrast: number;
+  patternInvert: boolean;
+  grimeAmount: number;
+  scorchAmount: number;
+  wearTintMode: number; // 0=RawSteel, 1=BurntCarbon, 2=GoldKintsugi, 3=PlasmaBurn
+  decalType: number; // 0..8
+  decalScale: number;
+  decalOffsetY: number;
+  decalColorHex: string;
+  clearcoatStrength: number;
+
+  // Shield FX v2 + Esports Holographic Team Crest Projection
+  shieldOpacity: number;
+  shieldRimThickness: number;
+  shieldRotationSpeed: number;
+  shieldImpactStyle: number; // 0=Ring, 1=HexShatter, 2=ElectricArc
+  shieldCrestSource: ShieldCrestSource;
+  shieldCrestAssetKey: string;
+  shieldCrestMode: number; // 0=Off, 1=CenterDome, 2=WorldBanner, 3=ImpactFlare, 4=QuadrantSignets
+  shieldCrestColorMode: number; // 0=FactionHolo, 1=TeamFullColor, 2=EmissiveTint
+  shieldCrestScale: number;
+  shieldCrestOpacity: number;
+  shieldCrestScanlines: number;
+  shieldCrestAngleDeg: number;
+
+  // Thruster Plume v2
+  trailFlicker: number;
+  trailCoreRatio: number;
+
+  // Combat, Projectiles & Signature Death FX v2
+  projStyle: number; // 0=Default, 1=HyperLance, 2=PlasmaOrb, 3=ArcLightning, 4=PhaseBlade, 5=GlitchBolt
+  projScale: number;
+  tracerLengthScale: number;
+  muzzleStyle: number; // 0=Default, 1=Starburst, 2=RingPulse, 3=PlasmaFlare
+  deathFxStyle: number; // 0=ClassicFireball, 1=EmpNova, 2=SingularityImplosion, 3=CryoShatter, 4=DigitalDisintegration, 5=SupernovaRing
+  explosionSecondaryHex: string;
+
+  // 4-Layer Pilot Collector Card v2
+  cardShowTeamCrest: boolean;
+  cardCrestOpacity: number;
+  cardPortraitRimGain: number;
+  cardSponsorTag: string;
+}
+
+export function defaultSPACosmeticKitExtendedFX(): SPACosmeticKitExtendedFX {
+  return {
+    tertiaryHex: '',
+    paintOpacity: 0.82,
+    patternAngleDeg: 0,
+    patternOffsetX: 0,
+    patternOffsetY: 0,
+    patternContrast: 1.0,
+    patternInvert: false,
+    grimeAmount: 0,
+    scorchAmount: 0,
+    wearTintMode: 0,
+    decalType: 0,
+    decalScale: 1.0,
+    decalOffsetY: 0,
+    decalColorHex: '',
+    clearcoatStrength: 0,
+
+    shieldOpacity: 1.0,
+    shieldRimThickness: 1.0,
+    shieldRotationSpeed: 1.0,
+    shieldImpactStyle: 0,
+    shieldCrestSource: 'none',
+    shieldCrestAssetKey: '',
+    shieldCrestMode: 0,
+    shieldCrestColorMode: 0,
+    shieldCrestScale: 0.62,
+    shieldCrestOpacity: 0.78,
+    shieldCrestScanlines: 0.45,
+    shieldCrestAngleDeg: 0,
+
+    trailFlicker: 1.0,
+    trailCoreRatio: 0.5,
+
+    projStyle: 0,
+    projScale: 1.0,
+    tracerLengthScale: 1.0,
+    muzzleStyle: 0,
+    deathFxStyle: 0,
+    explosionSecondaryHex: '',
+
+    cardShowTeamCrest: false,
+    cardCrestOpacity: 0.22,
+    cardPortraitRimGain: 1.0,
+    cardSponsorTag: '',
+  };
+}
+
+export function normalizeSPACosmeticKitExtendedFX(
+  raw?: Partial<SPACosmeticKitExtendedFX> | null
+): SPACosmeticKitExtendedFX {
+  const def = defaultSPACosmeticKitExtendedFX();
+  const m = { ...def, ...(raw ?? {}) };
+  const src = String(m.shieldCrestSource || 'none').toLowerCase();
+  return {
+    tertiaryHex: (m.tertiaryHex || '').trim(),
+    paintOpacity: clampNum(m.paintOpacity, 0.82, 0, 1),
+    patternAngleDeg: clampNum(m.patternAngleDeg, 0, -180, 180),
+    patternOffsetX: clampNum(m.patternOffsetX, 0, -1, 1),
+    patternOffsetY: clampNum(m.patternOffsetY, 0, -1, 1),
+    patternContrast: clampNum(m.patternContrast, 1.0, 0.25, 3.0),
+    patternInvert: Boolean(m.patternInvert),
+    grimeAmount: clampNum(m.grimeAmount, 0, 0, 1),
+    scorchAmount: clampNum(m.scorchAmount, 0, 0, 1),
+    wearTintMode: Math.round(clampNum(m.wearTintMode, 0, 0, 3)),
+    decalType: Math.round(clampNum(m.decalType, 0, 0, 8)),
+    decalScale: clampNum(m.decalScale, 1.0, 0.25, 2.5),
+    decalOffsetY: clampNum(m.decalOffsetY, 0, -0.45, 0.45),
+    decalColorHex: (m.decalColorHex || '').trim(),
+    clearcoatStrength: clampNum(m.clearcoatStrength, 0, 0, 1),
+
+    shieldOpacity: clampNum(m.shieldOpacity, 1.0, 0.2, 1.5),
+    shieldRimThickness: clampNum(m.shieldRimThickness, 1.0, 0.4, 2.5),
+    shieldRotationSpeed: clampNum(m.shieldRotationSpeed, 1.0, -4.0, 4.0),
+    shieldImpactStyle: Math.round(clampNum(m.shieldImpactStyle, 0, 0, 2)),
+    shieldCrestSource: src === 'faction' || src === 'custom' ? src : 'none',
+    shieldCrestAssetKey: (m.shieldCrestAssetKey || '').trim(),
+    shieldCrestMode: Math.round(clampNum(m.shieldCrestMode, 0, 0, 4)),
+    shieldCrestColorMode: Math.round(clampNum(m.shieldCrestColorMode, 0, 0, 2)),
+    shieldCrestScale: clampNum(m.shieldCrestScale, 0.62, 0.2, 1.25),
+    shieldCrestOpacity: clampNum(m.shieldCrestOpacity, 0.78, 0, 1),
+    shieldCrestScanlines: clampNum(m.shieldCrestScanlines, 0.45, 0, 1),
+    shieldCrestAngleDeg: clampNum(m.shieldCrestAngleDeg, 0, -180, 180),
+
+    trailFlicker: clampNum(m.trailFlicker, 1.0, 0, 2.5),
+    trailCoreRatio: clampNum(m.trailCoreRatio, 0.5, 0.15, 0.9),
+
+    projStyle: Math.round(clampNum(m.projStyle, 0, 0, 5)),
+    projScale: clampNum(m.projScale, 1.0, 0.5, 2.0),
+    tracerLengthScale: clampNum(m.tracerLengthScale, 1.0, 0.4, 2.5),
+    muzzleStyle: Math.round(clampNum(m.muzzleStyle, 0, 0, 3)),
+    deathFxStyle: Math.round(clampNum(m.deathFxStyle, 0, 0, 5)),
+    explosionSecondaryHex: (m.explosionSecondaryHex || '').trim(),
+
+    cardShowTeamCrest: Boolean(m.cardShowTeamCrest),
+    cardCrestOpacity: clampNum(m.cardCrestOpacity, 0.22, 0, 0.85),
+    cardPortraitRimGain: clampNum(m.cardPortraitRimGain, 1.0, 0, 2.0),
+    cardSponsorTag: (m.cardSponsorTag || '').trim().slice(0, 32),
+  };
+}
 
 export interface SPACosmeticKit {
   id: number;
@@ -21,6 +200,7 @@ export interface SPACosmeticKit {
   slug: string;
   displayName: string;
   rarity: CosmeticKitRarity;
+  teamFactionKey?: string;
 
   // Hull & PBR Material Overrides
   primaryHex: string;
@@ -29,15 +209,15 @@ export interface SPACosmeticKit {
   emissiveGain: number;
   roughnessBias: number;
   metallicBias: number;
-  finishMode: number; // 0=Satin, 1=Matte, 2=Anodized, 3=Chrome, 4=Iridescent
-  patternType: number; // 0=None, 1=RacingStripe, 2=Chevrons, 3=SplinterCamo, 4=HexArmor, 5=NoseFade, 6=EnergyVeins, 7=HoloSheen
+  finishMode: number; // 0..10
+  patternType: number; // 0..15
   patternScale: number;
   animSpeed: number;
   wearAmount: number;
   glbAssetUrl: string;
 
   // Shield FX (Primary RGB locked to Faction for IFF)
-  shieldPattern: number; // 0=HexGrid, 1=SmoothBubble, 2=VoronoiLattice, 3=TechRings
+  shieldPattern: number; // 0..9
   shieldHexScale: number;
   shieldPulseSpeed: number;
   shieldFresnelPower: number;
@@ -48,7 +228,7 @@ export interface SPACosmeticKit {
   trailOuterHex: string;
   trailWidthScale: number;
   trailLengthScale: number;
-  trailStyle: number; // 0=Ion, 1=Plasma, 2=SolarFlare, 3=VoidSmoke
+  trailStyle: number; // 0..9
 
   // Projectiles, Tracers & Combat FX
   projCoreHex: string;
@@ -65,6 +245,9 @@ export interface SPACosmeticKit {
   cardFramePreset: CardFramePreset;
   cardFoilIntensity: number;
 
+  // Extensible v2 GPU/FX & Holographic Shield Crest parameters
+  extendedFx?: Partial<SPACosmeticKitExtendedFX>;
+
   isActive?: boolean;
   createdAt?: string;
   updatedAt?: string;
@@ -74,12 +257,15 @@ export type RgbTuple = readonly [number, number, number];
 
 export interface CosmeticKitGpuRecord {
   readonly kit: SPACosmeticKit;
+  readonly fx: SPACosmeticKitExtendedFX;
   readonly wireId: number;
   readonly lutRow: number;
 
   readonly primaryRgb: RgbTuple | null;
   readonly secondaryRgb: RgbTuple | null;
+  readonly tertiaryRgb: RgbTuple | null;
   readonly emissiveRgb: RgbTuple | null;
+  readonly decalRgb: RgbTuple | null;
   readonly emissiveGain: number;
   readonly roughnessBias: number;
   readonly metallicBias: number;
@@ -109,9 +295,10 @@ export interface CosmeticKitGpuRecord {
   readonly tracerRgb: RgbTuple | null;
   readonly muzzleRgb: RgbTuple | null;
   readonly explosionRgb: RgbTuple | null;
+  readonly explosionSecondaryRgb: RgbTuple | null;
 }
 
-export const COSMETIC_LUT_WIDTH = 5;
+export const COSMETIC_LUT_WIDTH = 9;
 
 const UNSET_RGB: RgbTuple = [-1.0, -1.0, -1.0];
 
@@ -131,25 +318,27 @@ export function buildCosmeticKitGpuRecord(
   kit: Partial<SPACosmeticKit>,
   lutRow: number
 ): CosmeticKitGpuRecord {
+  const fx = normalizeSPACosmeticKitExtendedFX(kit.extendedFx);
   const full: SPACosmeticKit = {
     id: kit.id ?? 0,
     wireId: kit.wireId ?? 0,
     slug: kit.slug ?? '',
     displayName: kit.displayName ?? '',
     rarity: kit.rarity ?? 'common',
+    teamFactionKey: (kit.teamFactionKey ?? '').trim().toLowerCase(),
     primaryHex: kit.primaryHex ?? '',
     secondaryHex: kit.secondaryHex ?? '',
     emissiveHex: kit.emissiveHex ?? '',
     emissiveGain: clampNum(kit.emissiveGain, 1.0, 0.0, 8.0),
     roughnessBias: clampNum(kit.roughnessBias, 0.0, -0.5, 0.5),
     metallicBias: clampNum(kit.metallicBias, 0.0, -0.5, 0.5),
-    finishMode: Math.round(clampNum(kit.finishMode, 0, 0, 4)),
-    patternType: Math.round(clampNum(kit.patternType, 0, 0, 7)),
+    finishMode: Math.round(clampNum(kit.finishMode, 0, 0, 10)),
+    patternType: Math.round(clampNum(kit.patternType, 0, 0, 15)),
     patternScale: clampNum(kit.patternScale, 1.0, 0.05, 16.0),
     animSpeed: clampNum(kit.animSpeed, 0.0, 0.0, 10.0),
     wearAmount: clampNum(kit.wearAmount, 0.0, 0.0, 1.0),
     glbAssetUrl: kit.glbAssetUrl ?? '',
-    shieldPattern: Math.round(clampNum(kit.shieldPattern, 0, 0, 3)),
+    shieldPattern: Math.round(clampNum(kit.shieldPattern, 0, 0, 9)),
     shieldHexScale: clampNum(kit.shieldHexScale, 1.0, 0.05, 16.0),
     shieldPulseSpeed: clampNum(kit.shieldPulseSpeed, 1.0, 0.0, 10.0),
     shieldFresnelPower: clampNum(kit.shieldFresnelPower, 2.4, 0.25, 8.0),
@@ -158,7 +347,7 @@ export function buildCosmeticKitGpuRecord(
     trailOuterHex: kit.trailOuterHex ?? '',
     trailWidthScale: clampNum(kit.trailWidthScale, 1.0, 0.05, 4.0),
     trailLengthScale: clampNum(kit.trailLengthScale, 1.0, 0.05, 4.0),
-    trailStyle: Math.round(clampNum(kit.trailStyle, 0, 0, 3)),
+    trailStyle: Math.round(clampNum(kit.trailStyle, 0, 0, 9)),
     projCoreHex: kit.projCoreHex ?? '',
     projGlowHex: kit.projGlowHex ?? '',
     tracerHex: kit.tracerHex ?? '',
@@ -170,6 +359,7 @@ export function buildCosmeticKitGpuRecord(
     cardOverlayPreset: kit.cardOverlayPreset ?? 'none',
     cardFramePreset: kit.cardFramePreset ?? 'standard',
     cardFoilIntensity: clampNum(kit.cardFoilIntensity, 0.35, 0.0, 1.0),
+    extendedFx: fx,
     isActive: kit.isActive ?? true,
     createdAt: kit.createdAt,
     updatedAt: kit.updatedAt,
@@ -177,11 +367,14 @@ export function buildCosmeticKitGpuRecord(
 
   return {
     kit: full,
+    fx,
     wireId: full.wireId,
     lutRow,
     primaryRgb: parseOptionalHex(full.primaryHex),
     secondaryRgb: parseOptionalHex(full.secondaryHex),
+    tertiaryRgb: parseOptionalHex(fx.tertiaryHex),
     emissiveRgb: parseOptionalHex(full.emissiveHex),
+    decalRgb: parseOptionalHex(fx.decalColorHex),
     emissiveGain: full.emissiveGain,
     roughnessBias: full.roughnessBias,
     metallicBias: full.metallicBias,
@@ -205,6 +398,7 @@ export function buildCosmeticKitGpuRecord(
     tracerRgb: parseOptionalHex(full.tracerHex),
     muzzleRgb: parseOptionalHex(full.muzzleHex),
     explosionRgb: parseOptionalHex(full.explosionHex),
+    explosionSecondaryRgb: parseOptionalHex(fx.explosionSecondaryHex),
   };
 }
 
@@ -235,43 +429,131 @@ function writeLutRow(data: Float32Array, row: number, rec: CosmeticKitGpuRecord 
     data[base + 16] = 0.0;
     data[base + 17] = 0.0;
     data[base + 18] = 0.0;
-    data[base + 19] = 0.0;
+    data[base + 19] = 0.82;
+
+    data[base + 20] = UNSET_RGB[0];
+    data[base + 21] = UNSET_RGB[1];
+    data[base + 22] = UNSET_RGB[2];
+    data[base + 23] = 0.0;
+
+    data[base + 24] = 0.0;
+    data[base + 25] = 0.0;
+    data[base + 26] = 1.0;
+    data[base + 27] = 0.0;
+
+    data[base + 28] = 0.0;
+    data[base + 29] = 1.0;
+    data[base + 30] = 0.0;
+    data[base + 31] = 0.0;
+
+    data[base + 32] = UNSET_RGB[0];
+    data[base + 33] = UNSET_RGB[1];
+    data[base + 34] = UNSET_RGB[2];
+    data[base + 35] = 0.0;
     return;
   }
 
   const p = rec.primaryRgb ?? UNSET_RGB;
   const s = rec.secondaryRgb ?? UNSET_RGB;
   const e = rec.emissiveRgb ?? UNSET_RGB;
+  const t = rec.tertiaryRgb ?? UNSET_RGB;
+  const dc = rec.decalRgb ?? UNSET_RGB;
+  const fx = rec.fx;
 
-  // Texel (0, row): primary_r, primary_g, primary_b, roughness_bias
+  // Texel 0: primary.rgb, roughness_bias
   data[base + 0] = p[0];
   data[base + 1] = p[1];
   data[base + 2] = p[2];
   data[base + 3] = rec.roughnessBias;
 
-  // Texel (1, row): secondary_r, secondary_g, secondary_b, metallic_bias
+  // Texel 1: secondary.rgb, metallic_bias
   data[base + 4] = s[0];
   data[base + 5] = s[1];
   data[base + 6] = s[2];
   data[base + 7] = rec.metallicBias;
 
-  // Texel (2, row): emissive_r, emissive_g, emissive_b, emissive_gain
+  // Texel 2: emissive.rgb, emissive_gain
   data[base + 8] = e[0];
   data[base + 9] = e[1];
   data[base + 10] = e[2];
   data[base + 11] = rec.emissiveGain;
 
-  // Texel (3, row): finish_mode, pattern_type, pattern_scale, anim_speed
+  // Texel 3: finish_mode, pattern_type, pattern_scale, anim_speed
   data[base + 12] = rec.finishMode;
   data[base + 13] = rec.patternType;
   data[base + 14] = rec.patternScale;
   data[base + 15] = rec.animSpeed;
 
-  // Texel (4, row): wear_amount, 0, 0, 0
+  // Texel 4: wear_amount, grime_amount, scorch_amount, paint_opacity
   data[base + 16] = rec.wearAmount;
-  data[base + 17] = 0.0;
-  data[base + 18] = 0.0;
-  data[base + 19] = 0.0;
+  data[base + 17] = fx.grimeAmount;
+  data[base + 18] = fx.scorchAmount;
+  data[base + 19] = fx.paintOpacity;
+
+  // Texel 5: tertiary.rgb, pattern_angle_rad
+  data[base + 20] = t[0];
+  data[base + 21] = t[1];
+  data[base + 22] = t[2];
+  data[base + 23] = (fx.patternAngleDeg * Math.PI) / 180;
+
+  // Texel 6: pattern_offset_x, pattern_offset_y, pattern_contrast, pattern_invert
+  data[base + 24] = fx.patternOffsetX;
+  data[base + 25] = fx.patternOffsetY;
+  data[base + 26] = fx.patternContrast;
+  data[base + 27] = fx.patternInvert ? 1.0 : 0.0;
+
+  // Texel 7: decal_type, decal_scale, decal_offset_y, clearcoat_strength
+  data[base + 28] = fx.decalType;
+  data[base + 29] = fx.decalScale;
+  data[base + 30] = fx.decalOffsetY;
+  data[base + 31] = fx.clearcoatStrength;
+
+  // Texel 8: decal_color.rgb, wear_tint_mode
+  data[base + 32] = dc[0];
+  data[base + 33] = dc[1];
+  data[base + 34] = dc[2];
+  data[base + 35] = fx.wearTintMode;
+}
+
+// --- Faction Crest Registry (Hydrated off-tick from LoreNation[] so 60Hz shields stay O(1)) ---
+
+const factionCrestByKey = new Map<string, string>();
+
+export function hydrateFactionCrestMap(
+  nations: readonly { nationKey: string; symbolAssetKey?: string }[]
+): void {
+  factionCrestByKey.clear();
+  for (let i = 0; i < nations.length; i++) {
+    const n = nations[i];
+    const key = (n.nationKey || '').trim().toLowerCase();
+    const sym = (n.symbolAssetKey || '').trim();
+    if (key && sym) {
+      factionCrestByKey.set(key, sym);
+    }
+  }
+}
+
+export function resolveFactionCrestAssetKey(factionKey?: string | null): string {
+  if (!factionKey) return '';
+  return factionCrestByKey.get(factionKey.trim().toLowerCase()) ?? '';
+}
+
+export function resolveKitShieldCrestAssetKey(
+  kit: Partial<SPACosmeticKit> | null | undefined,
+  fallbackFactionSymbolKey?: string | null
+): string {
+  if (!kit) return '';
+  const fx = normalizeSPACosmeticKitExtendedFX(kit.extendedFx);
+  if (fx.shieldCrestMode <= 0 || fx.shieldCrestSource === 'none') return '';
+  if (fx.shieldCrestSource === 'custom') {
+    return fx.shieldCrestAssetKey;
+  }
+  // source === 'faction'
+  if (kit.teamFactionKey) {
+    const fromTeam = resolveFactionCrestAssetKey(kit.teamFactionKey);
+    if (fromTeam) return fromTeam;
+  }
+  return (fallbackFactionSymbolKey || '').trim();
 }
 
 // --- Singleton Off-Tick Hydrated Kit Table ---
@@ -391,7 +673,6 @@ function uploadFloatLutTexture(
   gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
 
-  // Core WebGL2 supports RGBA16F sized internalFormat with FLOAT source data; fallback to RGBA32F if needed.
   gl.texImage2D(
     gl.TEXTURE_2D,
     0,
@@ -420,6 +701,7 @@ function uploadFloatLutTexture(
 
 function draftKitSignature(draft: Partial<SPACosmeticKit> | null | undefined): string {
   if (!draft) return '';
+  const fx = normalizeSPACosmeticKitExtendedFX(draft.extendedFx);
   return [
     draft.primaryHex ?? '',
     draft.secondaryHex ?? '',
@@ -432,14 +714,24 @@ function draftKitSignature(draft: Partial<SPACosmeticKit> | null | undefined): s
     draft.patternScale ?? 1,
     draft.animSpeed ?? 0,
     draft.wearAmount ?? 0,
+    fx.tertiaryHex,
+    fx.paintOpacity,
+    fx.patternAngleDeg,
+    fx.patternOffsetX,
+    fx.patternOffsetY,
+    fx.patternContrast,
+    fx.patternInvert ? 1 : 0,
+    fx.grimeAmount,
+    fx.scorchAmount,
+    fx.wearTintMode,
+    fx.decalType,
+    fx.decalScale,
+    fx.decalOffsetY,
+    fx.decalColorHex,
+    fx.clearcoatStrength,
   ].join('|');
 }
 
-/**
- * Ensures the WebGL2 context has an up-to-date RGBA16F LUT texture.
- * When `draftKit` is supplied (e.g. Pilot Kit Creator live preview), appends the unsaved draft
- * at row `packedLutRows` on this local GL context only and returns its `draftRow` index.
- */
 export function syncCosmeticKitLutTexture(
   gl: WebGL2RenderingContext,
   state: CosmeticKitLutGlState,
@@ -493,8 +785,8 @@ export function destroyCosmeticKitLutGlState(
   state.draftRow = 0;
 }
 
-// --- Shared GLSL ES 3.00 Hull Livery, Pattern, PBR Finish & Weathering Helper ---
-// Used identically by INSTANCED_SHIP_FS (Arena), HANGAR_SHIP_FS (Hangar/Studio), and ShipThumbnailBaker.
+// --- Shared GLSL ES 3.00 Hull Livery, 16 Patterns, 11 PBR Finishes, 9 Decals & 3-Channel Weathering ---
+// Used identically by INSTANCED_SHIP_FS (Arena), MESH_3D_FS (.glb), HANGAR_SHIP_FS (Studio), and ShipThumbnailBaker.
 
 export const COSMETIC_KIT_LIVERY_GLSL = /* glsl */ `
 struct CosmeticKitEval {
@@ -506,12 +798,24 @@ struct CosmeticKitEval {
   float patternEmissiveAdd;
   float hasKit;
   float hasEmissiveColor;
+  float alphaMult;
 };
 
 float _ckHash21(vec2 p) {
   p = fract(p * vec2(123.34, 456.21));
   p += dot(p, p + 45.32);
   return fract(p.x * p.y);
+}
+
+float _ckNoise2D(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(_ckHash21(i), _ckHash21(i + vec2(1.0, 0.0)), u.x),
+    mix(_ckHash21(i + vec2(0.0, 1.0)), _ckHash21(i + vec2(1.0, 1.0)), u.x),
+    u.y
+  );
 }
 
 float _ckHexDist(vec2 p) {
@@ -527,6 +831,81 @@ float _ckHexGridMask(vec2 uv) {
   vec2 gv = dot(a, a) < dot(b, b) ? a : b;
   float edge = 0.5 - _ckHexDist(gv);
   return smoothstep(0.03, 0.09, edge);
+}
+
+float _ckSdSegment(vec2 p, vec2 a, vec2 b) {
+  vec2 pa = p - a;
+  vec2 ba = b - a;
+  float h = clamp(dot(pa, ba) / max(dot(ba, ba), 0.0001), 0.0, 1.0);
+  return length(pa - ba * h);
+}
+
+float _ckEvalDecal(int decalType, vec2 p) {
+  if (decalType <= 0) return 0.0;
+  if (decalType == 1) {
+    // 1: Ace 5-point Star
+    float a = atan(p.y, p.x) + 1.5707963;
+    float seg = 6.2831853 / 5.0;
+    float r = length(p);
+    float ha = abs(mod(a + seg * 0.5, seg) - seg * 0.5);
+    float starR = mix(0.18, 0.44, pow(max(0.0, cos(ha * 2.5)), 2.2));
+    return 1.0 - smoothstep(starR - 0.025, starR + 0.025, r);
+  }
+  if (decalType == 2) {
+    // 2: Twin Tactical Chevrons
+    vec2 ap = vec2(abs(p.x), p.y);
+    float d1 = abs((ap.y + 0.08) + ap.x * 0.85);
+    float d2 = abs((ap.y - 0.14) + ap.x * 0.85);
+    float b = step(ap.x, 0.40);
+    return b * clamp((1.0 - smoothstep(0.04, 0.065, d1)) + (1.0 - smoothstep(0.04, 0.065, d2)), 0.0, 1.0);
+  }
+  if (decalType == 3) {
+    // 3: Stylized Corsair Skull
+    float cranium = 1.0 - smoothstep(0.28, 0.31, length(p - vec2(0.0, -0.05)));
+    float jaw = (1.0 - smoothstep(0.16, 0.19, abs(p.x))) * (1.0 - smoothstep(0.14, 0.17, abs(p.y - 0.22)));
+    float eyes = 1.0 - smoothstep(0.065, 0.085, length(vec2(abs(p.x) - 0.11, p.y + 0.04)));
+    float nose = 1.0 - smoothstep(0.04, 0.055, length(p - vec2(0.0, 0.08)));
+    return clamp(max(cranium, jaw) - eyes - nose, 0.0, 1.0);
+  }
+  if (decalType == 4) {
+    // 4: Lightning Bolt
+    float d1 = _ckSdSegment(p, vec2(0.14, -0.42), vec2(-0.14, 0.02));
+    float d2 = _ckSdSegment(p, vec2(-0.14, 0.02), vec2(0.12, 0.02));
+    float d3 = _ckSdSegment(p, vec2(0.12, 0.02), vec2(-0.14, 0.42));
+    return 1.0 - smoothstep(0.045, 0.07, min(d1, min(d2, d3)));
+  }
+  if (decalType == 5) {
+    // 5: Symmetric Triple Wing Stripes
+    float ax = abs(p.x);
+    float inSpan = smoothstep(0.10, 0.13, ax) * (1.0 - smoothstep(0.46, 0.49, ax));
+    float s1 = 1.0 - smoothstep(0.032, 0.05, abs(p.y + 0.14));
+    float s2 = 1.0 - smoothstep(0.032, 0.05, abs(p.y));
+    float s3 = 1.0 - smoothstep(0.032, 0.05, abs(p.y - 0.14));
+    return inSpan * clamp(s1 + s2 + s3, 0.0, 1.0);
+  }
+  if (decalType == 6) {
+    // 6: Nose Shark / War-Paint Jaws
+    float ax = abs(p.x);
+    float arch = p.y - (ax * ax * 1.4 - 0.16);
+    float mouth = smoothstep(-0.02, 0.02, arch) * (1.0 - smoothstep(0.16, 0.20, arch)) * (1.0 - smoothstep(0.38, 0.42, ax));
+    float teeth = step(0.45, fract(ax * 14.0)) * (1.0 - smoothstep(0.07, 0.09, abs(arch - 0.08)));
+    return clamp(mouth * (0.45 + 0.55 * teeth), 0.0, 1.0);
+  }
+  if (decalType == 7) {
+    // 7: Tactical Reticle
+    float r = length(p);
+    float ring = 1.0 - smoothstep(0.028, 0.048, abs(r - 0.30));
+    float ticks = (1.0 - smoothstep(0.02, 0.035, min(abs(p.x), abs(p.y)))) * smoothstep(0.16, 0.19, r) * (1.0 - smoothstep(0.42, 0.45, r));
+    float dotC = 1.0 - smoothstep(0.05, 0.07, r);
+    return clamp(ring + ticks + dotC, 0.0, 1.0);
+  }
+  // 8: Royal Crown
+  vec2 ap = vec2(abs(p.x), p.y);
+  float base = (1.0 - smoothstep(0.32, 0.35, ap.x)) * (1.0 - smoothstep(0.06, 0.08, abs(ap.y - 0.18)));
+  float p1 = 1.0 - smoothstep(0.05, 0.075, _ckSdSegment(ap, vec2(0.0, -0.26), vec2(0.14, 0.16)));
+  float p2 = 1.0 - smoothstep(0.05, 0.075, _ckSdSegment(ap, vec2(0.32, -0.18), vec2(0.28, 0.16)));
+  float p3 = 1.0 - smoothstep(0.05, 0.075, _ckSdSegment(ap, vec2(0.14, 0.16), vec2(0.32, -0.18)));
+  return clamp(max(base, max(p1, max(p2, p3))), 0.0, 1.0);
 }
 
 CosmeticKitEval evalCosmeticKitHull(
@@ -552,6 +931,7 @@ CosmeticKitEval evalCosmeticKitHull(
   res.patternEmissiveAdd = 0.0;
   res.hasKit = 0.0;
   res.hasEmissiveColor = 0.0;
+  res.alphaMult = 1.0;
 
   if (lutRow <= 0) {
     vec3 paintedPanel = factionLin * (0.35 + 1.35 * baseLuma);
@@ -563,74 +943,151 @@ CosmeticKitEval evalCosmeticKitHull(
   vec4 t1 = texelFetch(lutTex, ivec2(1, lutRow), 0); // secondary.rgb, metallic_bias
   vec4 t2 = texelFetch(lutTex, ivec2(2, lutRow), 0); // emissive.rgb, emissive_gain
   vec4 t3 = texelFetch(lutTex, ivec2(3, lutRow), 0); // finish_mode, pattern_type, pattern_scale, anim_speed
-  vec4 t4 = texelFetch(lutTex, ivec2(4, lutRow), 0); // wear_amount, 0, 0, 0
+  vec4 t4 = texelFetch(lutTex, ivec2(4, lutRow), 0); // wear_amount, grime_amount, scorch_amount, paint_opacity
+  vec4 t5 = texelFetch(lutTex, ivec2(5, lutRow), 0); // tertiary.rgb, pattern_angle_rad
+  vec4 t6 = texelFetch(lutTex, ivec2(6, lutRow), 0); // pattern_offset_x, pattern_offset_y, pattern_contrast, pattern_invert
+  vec4 t7 = texelFetch(lutTex, ivec2(7, lutRow), 0); // decal_type, decal_scale, decal_offset_y, clearcoat_strength
+  vec4 t8 = texelFetch(lutTex, ivec2(8, lutRow), 0); // decal_color.rgb, wear_tint_mode
 
   res.hasKit = 1.0;
 
   bool hasPrimary = t0.r >= -0.5;
   bool hasSecondary = t1.r >= -0.5;
   bool hasEmissive = t2.r >= -0.5;
+  bool hasTertiary = t5.r >= -0.5;
+  bool hasDecalColor = t8.r >= -0.5;
 
   vec3 primaryLin = hasPrimary ? pow(max(t0.rgb, vec3(0.0)), vec3(2.2)) : factionLin;
   vec3 secondaryLin = hasSecondary ? pow(max(t1.rgb, vec3(0.0)), vec3(2.2)) : (primaryLin * 0.34);
+  vec3 tertiaryLin = hasTertiary ? pow(max(t5.rgb, vec3(0.0)), vec3(2.2)) : mix(primaryLin, vec3(1.0), 0.38);
 
   int finishMode = int(floor(t3.x + 0.5));
   int patternType = int(floor(t3.y + 0.5));
   float patternScale = max(0.05, t3.z);
   float animSpeed = max(0.0, t3.w);
   float wearAmount = clamp(t4.x, 0.0, 1.0);
+  float grimeAmount = clamp(t4.y, 0.0, 1.0);
+  float scorchAmount = clamp(t4.z, 0.0, 1.0);
+  float paintOpacity = clamp(t4.w, 0.0, 1.0);
 
-  // Dual-tone & procedural pattern factor [0..1]
+  // Pattern UV transform (offset + rotation)
+  vec2 centeredUv = uv - vec2(0.5) - t6.xy;
+  float ca = cos(t5.w);
+  float sa = sin(t5.w);
+  vec2 pUv = vec2(centeredUv.x * ca - centeredUv.y * sa, centeredUv.x * sa + centeredUv.y * ca) + vec2(0.5);
+
   float patMask = 0.0;
   float patternGlow = 0.0;
 
   if (patternType == 0) {
-    // 0: Luminance / bevel split
     patMask = smoothstep(0.32, 0.58, baseLuma);
   } else if (patternType == 1) {
-    // 1: Twin / center racing stripes along ship axis
-    float ax = abs(uv.x - 0.5) * patternScale;
+    float ax = abs(pUv.x - 0.5) * patternScale;
     float centerStripe = 1.0 - smoothstep(0.04, 0.068, ax);
     float twinStripe = 1.0 - smoothstep(0.015, 0.032, abs(ax - 0.135));
     patMask = clamp(max(centerStripe, twinStripe), 0.0, 1.0);
   } else if (patternType == 2) {
-    // 2: Diagonal hazard chevrons
-    float chev = fract((uv.y * 4.5 + abs(uv.x - 0.5) * 4.5) * patternScale);
+    float chev = fract((pUv.y * 4.5 + abs(pUv.x - 0.5) * 4.5) * patternScale);
     patMask = smoothstep(0.45, 0.52, chev) * (1.0 - smoothstep(0.92, 0.98, chev));
   } else if (patternType == 3) {
-    // 3: Digital splinter camo (hash grid)
-    vec2 cell = floor(uv * (6.0 * patternScale));
-    float h = _ckHash21(cell + floor(uv * (3.0 * patternScale)) * 0.37);
+    vec2 cell = floor(pUv * (6.0 * patternScale));
+    float h = _ckHash21(cell + floor(pUv * (3.0 * patternScale)) * 0.37);
     patMask = step(0.52, h);
   } else if (patternType == 4) {
-    // 4: Hex / scale armor tiling
-    patMask = 1.0 - _ckHexGridMask(uv * (9.0 * patternScale));
+    patMask = 1.0 - _ckHexGridMask(pUv * (9.0 * patternScale));
   } else if (patternType == 5) {
-    // 5: Nose-to-tail linear gradient
-    patMask = smoothstep(0.15, 0.85, clamp((uv.y - 0.5) * patternScale + 0.5, 0.0, 1.0));
+    patMask = smoothstep(0.15, 0.85, clamp((pUv.y - 0.5) * patternScale + 0.5, 0.0, 1.0));
   } else if (patternType == 6) {
-    // 6: Animated scrolling energy veins (feeds HDR emissive)
     float flow = timeSec * max(animSpeed, 0.45);
-    float waveA = sin((uv.x * 10.0 + uv.y * 6.0) * patternScale - flow * 2.4);
-    float waveB = cos((uv.x * 7.0 - uv.y * 11.0) * patternScale + flow * 1.7);
+    float waveA = sin((pUv.x * 10.0 + pUv.y * 6.0) * patternScale - flow * 2.4);
+    float waveB = cos((pUv.x * 7.0 - pUv.y * 11.0) * patternScale + flow * 1.7);
     float vein = pow(clamp(1.0 - abs(waveA + waveB) * 0.55, 0.0, 1.0), 5.0);
     patMask = vein;
     patternGlow = vein * 0.85;
   } else if (patternType == 7) {
-    // 7: Animated holographic scanline sheen
     float flow = timeSec * max(animSpeed, 0.6);
-    float scan = 0.5 + 0.5 * sin(uv.y * 38.0 * patternScale - flow * 4.5);
-    float sweep = pow(0.5 + 0.5 * sin((uv.x + uv.y) * 5.0 * patternScale - flow * 1.8), 3.0);
+    float scan = 0.5 + 0.5 * sin(pUv.y * 38.0 * patternScale - flow * 4.5);
+    float sweep = pow(0.5 + 0.5 * sin((pUv.x + pUv.y) * 5.0 * patternScale - flow * 1.8), 3.0);
     patMask = clamp(scan * 0.45 + sweep * 0.65, 0.0, 1.0);
     patternGlow = sweep * 0.35;
+  } else if (patternType == 8) {
+    // 8: Digital Tigerstripe
+    vec2 q = floor(vec2(pUv.x * 14.0, pUv.y * 7.0) * patternScale);
+    float wave = sin(q.x * 0.55 + _ckHash21(vec2(q.y, 3.1)) * 6.2831);
+    patMask = smoothstep(0.15, 0.45, wave * 0.5 + 0.5) * step(0.32, _ckHash21(q));
+  } else if (patternType == 9) {
+    // 9: Dazzle Naval Camo (high-contrast intersecting geometric wedges)
+    float s1 = step(0.5, fract((pUv.x * 2.4 + pUv.y * 3.8) * patternScale));
+    float s2 = step(0.5, fract((pUv.x * 3.6 - pUv.y * 2.1) * patternScale));
+    patMask = abs(s1 - s2);
+  } else if (patternType == 10) {
+    // 10: Animated Circuit Traces
+    vec2 grid = pUv * (10.0 * patternScale);
+    vec2 gId = floor(grid);
+    vec2 gUv = fract(grid);
+    float dir = step(0.5, _ckHash21(gId));
+    float line = 1.0 - smoothstep(0.06, 0.11, dir > 0.5 ? abs(gUv.x - 0.5) : abs(gUv.y - 0.5));
+    float node = 1.0 - smoothstep(0.12, 0.17, length(gUv - 0.5));
+    float pulse = 0.5 + 0.5 * sin((gId.x + gId.y) * 1.4 - timeSec * max(animSpeed, 0.8) * 3.2);
+    patMask = clamp(max(line, node), 0.0, 1.0);
+    patternGlow = patMask * pow(pulse, 2.5) * 0.78;
+  } else if (patternType == 11) {
+    // 11: Carbon Twill Weave
+    vec2 w = pUv * (28.0 * patternScale);
+    float diag = fract((w.x + w.y) * 0.5);
+    float cell = step(0.5, fract(w.x)) * step(0.5, diag) + (1.0 - step(0.5, fract(w.x))) * (1.0 - step(0.5, diag));
+    patMask = clamp(cell * 0.65 + 0.2 * sin(w.x * 6.2831) * sin(w.y * 6.2831), 0.0, 1.0);
+  } else if (patternType == 12) {
+    // 12: Damascus / Liquid Metal Swirls
+    vec2 q = pUv * (5.5 * patternScale);
+    float n = _ckNoise2D(q + vec2(_ckNoise2D(q * 1.7), _ckNoise2D(q * 2.1 + 4.3)));
+    patMask = 0.5 + 0.5 * sin(n * 18.0 + (pUv.x + pUv.y) * 6.0);
+  } else if (patternType == 13) {
+    // 13: Galaxy / Starfield Portal (Anim)
+    float flow = timeSec * max(animSpeed, 0.25);
+    vec2 sp = pUv * (6.0 * patternScale) + vec2(flow * 0.12, -flow * 0.08);
+    float neb = _ckNoise2D(sp) * 0.65 + _ckNoise2D(sp * 2.3 + 5.1) * 0.35;
+    vec2 starCell = floor(pUv * (24.0 * patternScale));
+    float starRnd = _ckHash21(starCell);
+    float star = step(0.955, starRnd) * (0.65 + 0.35 * sin(timeSec * 4.5 + starRnd * 50.0));
+    patMask = clamp(neb, 0.0, 1.0);
+    patternGlow = star * 1.35 + smoothstep(0.65, 0.92, neb) * 0.28;
+  } else if (patternType == 14) {
+    // 14: Industrial Stencil Bands
+    float bandA = (1.0 - smoothstep(0.06, 0.08, abs(pUv.y - 0.28))) * step(0.18, fract(pUv.x * 6.0 * patternScale));
+    float bandB = (1.0 - smoothstep(0.03, 0.045, abs(pUv.y - 0.72)));
+    patMask = clamp(max(bandA, bandB), 0.0, 1.0);
+  } else {
+    // 15: Plasma Cracks (Anim)
+    float flow = timeSec * max(animSpeed, 0.55);
+    vec2 q = pUv * (7.5 * patternScale);
+    float n1 = abs(_ckNoise2D(q + flow * 0.18) - 0.5);
+    float n2 = abs(_ckNoise2D(q * 1.9 - flow * 0.24 + 7.2) - 0.5);
+    float crack = pow(clamp(1.0 - min(n1, n2) * 8.5, 0.0, 1.0), 3.0);
+    patMask = crack;
+    patternGlow = crack * 1.15;
+  }
+
+  // Pattern contrast & invert
+  patMask = clamp((patMask - 0.5) * max(0.25, t6.z) + 0.5, 0.0, 1.0);
+  if (t6.w > 0.5) {
+    patMask = 1.0 - patMask;
   }
 
   vec3 liveryCol = mix(primaryLin, secondaryLin, patMask);
 
-  // PBR finish modes + roughness/metallic bias
+  // 3rd Trim / Accent Zone (panel highlights + pattern seam trim)
+  if (hasTertiary) {
+    float seamTrim = (1.0 - smoothstep(0.0, 0.12, abs(patMask - 0.5))) * 0.45;
+    float hiBevel = smoothstep(0.66, 0.90, baseLuma) * 0.65;
+    liveryCol = mix(liveryCol, tertiaryLin, clamp(max(seamTrim, hiBevel), 0.0, 0.85));
+  }
+
+  // PBR finish modes (0..10) + roughness/metallic bias
   float rough = clamp(inRoughness + t0.a, 0.06, 0.96);
   float metal = clamp(inMetallic + t1.a, 0.0, 0.98);
   float ndotv = clamp(dot(normalize(worldN), normalize(viewDir)), 0.0, 1.0);
+  float clearcoat = clamp(t7.w, 0.0, 1.0);
 
   if (finishMode == 1) {
     // Matte
@@ -645,27 +1102,104 @@ CosmeticKitEval evalCosmeticKitHull(
     rough = clamp(min(rough, 0.14), 0.06, 0.96);
     metal = clamp(max(metal, 0.95), 0.0, 0.98);
   } else if (finishMode == 4) {
-    // Iridescent view-angle shift between primary and secondary
+    // Iridescent
     float irid = pow(1.0 - ndotv, 1.6);
     liveryCol = mix(liveryCol, mix(secondaryLin, primaryLin * vec3(1.15, 0.92, 1.25), 0.5), irid * 0.75);
     rough = clamp(min(rough, 0.28), 0.06, 0.96);
     metal = clamp(max(metal, 0.72), 0.0, 0.98);
+  } else if (finishMode == 5) {
+    // Brushed Titanium
+    float brush = _ckNoise2D(vec2(uv.x * 160.0, uv.y * 14.0));
+    rough = clamp(0.24 + brush * 0.18, 0.08, 0.92);
+    metal = clamp(max(metal, 0.88), 0.0, 0.98);
+  } else if (finishMode == 6) {
+    // Carbon Fiber
+    vec2 cf = uv * 48.0;
+    float weave = step(0.5, fract(cf.x)) * step(0.5, fract(cf.y)) + (1.0 - step(0.5, fract(cf.x))) * (1.0 - step(0.5, fract(cf.y)));
+    liveryCol *= mix(0.68, 1.05, weave);
+    rough = clamp(mix(0.22, 0.52, weave), 0.08, 0.92);
+    metal = clamp(mix(0.35, 0.65, weave), 0.0, 0.95);
+  } else if (finishMode == 7) {
+    // Pearlescent Two-Tone
+    float pearl = pow(1.0 - ndotv, 1.35);
+    liveryCol = mix(liveryCol, tertiaryLin, pearl * 0.82);
+    rough = clamp(min(rough, 0.22), 0.06, 0.96);
+    metal = clamp(mix(metal, 0.55, 0.5), 0.0, 0.98);
+  } else if (finishMode == 8) {
+    // Gold / Copper Leaf
+    liveryCol = mix(liveryCol, liveryCol * vec3(1.25, 0.96, 0.52), 0.55);
+    rough = clamp(min(rough, 0.18), 0.06, 0.96);
+    metal = clamp(max(metal, 0.94), 0.0, 0.98);
+  } else if (finishMode == 9) {
+    // Obsidian Clearcoat
+    liveryCol *= 0.42;
+    rough = clamp(min(rough, 0.10), 0.06, 0.96);
+    metal = clamp(max(metal, 0.82), 0.0, 0.98);
+    clearcoat = max(clearcoat, 0.85);
+  } else if (finishMode == 10) {
+    // Hard-Light Hologram
+    float edge = pow(1.0 - ndotv, 1.8);
+    float scan = 0.72 + 0.28 * sin(uv.y * 80.0 - timeSec * max(animSpeed, 1.0) * 6.0);
+    patternGlow += (0.28 + edge * 1.15) * scan;
+    res.alphaMult = clamp(0.36 + edge * 0.64, 0.30, 1.0);
+    rough = 0.15;
+    metal = 0.2;
   }
 
-  // Unified blend curve across Live Arena, Hangar, and Fleet Docker Thumbnails
-  float paintBlend = clamp(teamPaintMask * 0.82, 0.0, 0.88);
+  if (clearcoat > 0.01) {
+    rough = mix(rough, 0.09, clearcoat * 0.65);
+  }
+
+  float paintBlend = clamp(teamPaintMask * paintOpacity, 0.0, 0.94);
   vec3 shadedPaint = liveryCol * (0.35 + 1.35 * baseLuma);
   vec3 albedo = mix(baseAlbedo, shadedPaint, paintBlend);
 
-  // Edge weathering: high-frequency noise x normal curvature chips paint back to raw steel
+  // Procedural Hull Decal Stamp
+  int decalType = int(floor(t7.x + 0.5));
+  if (decalType > 0) {
+    vec2 dp = (uv - vec2(0.5, 0.5 + t7.z)) / max(0.2, t7.y);
+    float dMask = _ckEvalDecal(decalType, dp);
+    if (dMask > 0.01) {
+      vec3 decalLin = hasDecalColor ? pow(max(t8.rgb, vec3(0.0)), vec3(2.2)) : tertiaryLin;
+      albedo = mix(albedo, decalLin * (0.45 + 1.15 * baseLuma), dMask * 0.92);
+      rough = mix(rough, 0.32, dMask * 0.5);
+    }
+  }
+
+  // 3-Channel Weathering: Edge Chipping + Panel Grime + Battle Scorch
   if (wearAmount > 0.005) {
     float edgeCurve = clamp(length(worldN.xy) * 1.35, 0.0, 1.0);
     float chipNoise = _ckHash21(floor(uv * 96.0));
     float chipMask = smoothstep(1.0 - wearAmount * 0.85, 1.0, edgeCurve * 0.68 + chipNoise * 0.52) * wearAmount;
-    vec3 rawSteel = vec3(0.42, 0.45, 0.50) * (0.55 + 0.9 * baseLuma);
-    albedo = mix(albedo, rawSteel, chipMask * 0.85);
-    rough = mix(rough, 0.28, chipMask * 0.7);
-    metal = mix(metal, 0.88, chipMask * 0.7);
+    int wearTint = int(floor(t8.w + 0.5));
+    vec3 chipCol = vec3(0.42, 0.45, 0.50);
+    if (wearTint == 1) {
+      chipCol = vec3(0.06, 0.06, 0.07); // Burnt Carbon
+    } else if (wearTint == 2) {
+      chipCol = vec3(0.88, 0.68, 0.22); // Gold Kintsugi
+    } else if (wearTint == 3) {
+      chipCol = vec3(0.95, 0.38, 0.12); // Plasma Burn
+      patternGlow += chipMask * 0.75;
+    }
+    albedo = mix(albedo, chipCol * (0.55 + 0.9 * baseLuma), chipMask * 0.85);
+    rough = mix(rough, wearTint == 2 ? 0.16 : 0.28, chipMask * 0.7);
+    metal = mix(metal, wearTint == 1 ? 0.12 : 0.88, chipMask * 0.7);
+  }
+
+  if (grimeAmount > 0.005) {
+    float gNoise = _ckNoise2D(uv * 18.0) * 0.6 + _ckNoise2D(uv * 42.0) * 0.4;
+    float crevice = (1.0 - smoothstep(0.18, 0.65, baseLuma)) * gNoise * grimeAmount;
+    albedo = mix(albedo, vec3(0.05, 0.045, 0.04), clamp(crevice * 0.9, 0.0, 0.78));
+    rough = mix(rough, 0.94, clamp(crevice, 0.0, 0.85));
+    metal = mix(metal, 0.08, clamp(crevice * 0.8, 0.0, 0.8));
+  }
+
+  if (scorchAmount > 0.005) {
+    float sNoise = _ckNoise2D(uv * 11.0 + vec2(3.1, 1.7));
+    float aftBias = smoothstep(0.35, 0.95, uv.y);
+    float scorch = clamp((aftBias * 0.7 + sNoise * 0.55) * scorchAmount, 0.0, 0.9);
+    albedo *= (1.0 - scorch * 0.65);
+    rough = mix(rough, 0.90, scorch * 0.75);
   }
 
   float emPulse = animSpeed > 0.001 ? (0.78 + 0.22 * sin(timeSec * animSpeed * 4.0)) : 1.0;

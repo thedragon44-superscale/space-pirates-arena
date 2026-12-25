@@ -160,7 +160,7 @@ void main() {
   // ACES-like filmic tone map + sRGB encode
   col = (col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14);
   col = pow(clamp(col, 0.0, 1.0), vec3(1.0 / 2.2));
-  outColor = vec4(col, diff.a);
+  outColor = vec4(col, diff.a * kitEval.alphaMult);
 }
 `;
 

@@ -29,8 +29,11 @@ import {
 import { RankSymbolIcon } from './RankSymbolIcon';
 import {
   CollectorCardBackdropLayer,
+  CollectorCardCrestWatermark,
   CollectorCardFrameAccents,
   CollectorCardOverlayLayer,
+  CollectorCardSponsorRibbon,
+  buildPortraitRimFilter,
   resolveCollectorCardStyle,
 } from '../barracks/PilotCollectorCard';
 import {
@@ -405,8 +408,11 @@ export const PilotCcgCard: React.FC<PilotCcgCardProps> = ({
     '#94a3b8';
 
   const collectorStyle = useMemo(
-    () => (activeKit ? resolveCollectorCardStyle(activeKit, framePrimary, frameSecondary) : null),
-    [activeKit, framePrimary, frameSecondary]
+    () =>
+      activeKit
+        ? resolveCollectorCardStyle(activeKit, framePrimary, frameSecondary, faction?.symbolAssetKey)
+        : null,
+    [activeKit, framePrimary, frameSecondary, faction?.symbolAssetKey]
   );
 
   const resolvedFactionName = faction?.name || factionLabel || pilot.factionSlug || 'Independent';
@@ -479,7 +485,9 @@ export const PilotCcgCard: React.FC<PilotCcgCardProps> = ({
       tabIndex={onClick && !disabled ? 0 : undefined}
       onClick={!disabled ? onClick : undefined}
       onPointerMove={
-        collectorStyle && collectorStyle.overlayPreset === 'holo_foil'
+        collectorStyle &&
+        (collectorStyle.overlayPreset === 'holo_foil' ||
+          collectorStyle.overlayPreset === 'prism_sheen')
           ? (e) => {
               const rect = e.currentTarget.getBoundingClientRect();
               if (rect.width > 0 && rect.height > 0) {
@@ -569,6 +577,15 @@ export const PilotCcgCard: React.FC<PilotCcgCardProps> = ({
               }}
             />
 
+            {/* Optional Team Crest Watermark */}
+            {collectorStyle?.showTeamCrest && (
+              <CollectorCardCrestWatermark
+                assetKey={collectorStyle.crestAssetKey}
+                opacity={collectorStyle.crestOpacity}
+                tintHex={collectorStyle.emissiveHex}
+              />
+            )}
+
             {/* Layer 2: Full-Bleed Pilot Sprite (with optional cosmetic kit emissive rim) */}
             {portraitUrl && !portraitBroken ? (
               <img
@@ -579,7 +596,10 @@ export const PilotCcgCard: React.FC<PilotCcgCardProps> = ({
                   ...buildSpriteTransformStyle(portraitFraming),
                   ...(collectorStyle
                     ? {
-                        filter: `drop-shadow(0 0 10px ${collectorStyle.emissiveHex}) drop-shadow(0 6px 14px rgba(0,0,0,0.82))`,
+                        filter: buildPortraitRimFilter(
+                          collectorStyle.emissiveHex,
+                          collectorStyle.portraitRimGain
+                        ),
                       }
                     : {}),
                 }}
@@ -821,6 +841,16 @@ export const PilotCcgCard: React.FC<PilotCcgCardProps> = ({
                   x{ownedCount}
                 </span>
               )}
+            </div>
+          )}
+
+          {/* Optional Esports Sponsor Tag Ribbon (above Zone D panel) */}
+          {collectorStyle?.sponsorTag && (
+            <div className="absolute right-[7px] top-[52px] z-[23] pointer-events-none flex justify-end">
+              <CollectorCardSponsorRibbon
+                tag={collectorStyle.sponsorTag}
+                accentHex={collectorStyle.cornerColor}
+              />
             </div>
           )}
 

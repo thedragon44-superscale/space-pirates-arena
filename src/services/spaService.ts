@@ -5,6 +5,7 @@ import { hydrateCosmeticWireTable } from '../renderer/webgl2/shipBatcher';
 import {
   type SPACosmeticKit,
   hydrateCosmeticKitTable,
+  hydrateFactionCrestMap,
 } from '../renderer/webgl2/cosmeticKitLut';
 import type { NarrativeCharacter, SpriteFraming } from './campaignService';
 import { getAuthHeaders } from './walletService';
@@ -1625,6 +1626,7 @@ export async function fetchSPALoreAI(
           }))
         : [],
     };
+    hydrateFactionCrestMap(normalized.nations);
     if (reqVersion === loreAICacheVersion) {
       loreAICache.set(cacheKey, { fetchedAt: Date.now(), data: normalized });
     }
