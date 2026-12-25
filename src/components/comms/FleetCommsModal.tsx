@@ -7,6 +7,7 @@ import { Radio, X } from 'lucide-react';
 import type { PlayerSession } from '../../services/walletService';
 import { useCommsUiStore } from '../../stores/useCommsUiStore';
 import { E2EECommsView } from './E2EECommsView';
+import { TacticalFrame } from '@/components/ui/tactical';
 import { cn } from '@/lib/utils';
 
 export interface FleetCommsModalProps {
@@ -99,33 +100,21 @@ export const FleetCommsModal: React.FC<FleetCommsModalProps> = ({
         className="fixed inset-0 bg-black/75"
       />
 
-      {/* Centered Tactical Bulkhead Shell */}
-      <section
-        className={cn(
-          'relative z-10 w-[92vw] max-w-[1140px] h-[82vh] max-h-[820px] flex flex-col overflow-hidden',
-          'bg-[var(--spa-bg-obsidian)] border border-[rgba(0,229,255,0.3)]',
-          'shadow-[0_24px_68px_rgba(0,0,0,0.9)] transition-transform duration-150',
-          visible ? 'scale-100' : 'scale-[0.985]'
-        )}
-      >
-        {/* Specular hairline accent */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute top-0 inset-x-0 h-[1px] bg-[linear-gradient(90deg,rgba(0,229,255,0.6)_0%,rgba(16,232,152,0.5)_50%,rgba(255,157,0,0.45)_100%)]"
-        />
-
-        {/* Compact Modal Header Bar */}
-        <header className="shrink-0 h-9 px-3.5 bg-[var(--spa-bg-deck)] border-b border-[var(--spa-border-dim)] flex items-center justify-between gap-2 select-none">
-          <div className="flex items-center gap-2 min-w-0">
+      {/* Centered Tactical Bulkhead Shell (inherits frame_corner_bracket, panel_header_plate, surface_micro_texture) */}
+      <TacticalFrame
+        variant="bulkhead"
+        chamfer="lg"
+        accent="cyan"
+        headerLeft={
+          <div className="flex items-center gap-2 min-w-0 select-none">
             <Radio className="size-3.5 text-[var(--spa-cyan)] shrink-0" />
-            <span className="font-display text-[11px] font-bold uppercase tracking-[0.16em] text-[var(--spa-text-primary)] truncate">
-              Fleet Comms
-            </span>
+            <span className="truncate">Fleet Comms</span>
             <span className="hidden sm:inline-flex items-center px-1.5 py-0.5 text-[9px] font-mono uppercase tracking-wider text-[var(--spa-text-muted)] border border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)]">
               Ctrl+K
             </span>
           </div>
-
+        }
+        headerRight={
           <button
             type="button"
             onClick={closeModal}
@@ -134,8 +123,14 @@ export const FleetCommsModal: React.FC<FleetCommsModalProps> = ({
           >
             <X className="size-3.5" />
           </button>
-        </header>
-
+        }
+        className={cn(
+          'relative z-10 w-[92vw] max-w-[1140px] h-[82vh] max-h-[820px]',
+          'shadow-[0_24px_68px_rgba(0,0,0,0.9)] transition-transform duration-150',
+          visible ? 'scale-100' : 'scale-[0.985]'
+        )}
+        contentClassName="overflow-hidden"
+      >
         {/* Modal Body */}
         <div className="flex-1 min-h-0 overflow-hidden">
           {shouldMountBody && (
@@ -148,7 +143,7 @@ export const FleetCommsModal: React.FC<FleetCommsModalProps> = ({
             />
           )}
         </div>
-      </section>
+      </TacticalFrame>
     </div>
   );
 };

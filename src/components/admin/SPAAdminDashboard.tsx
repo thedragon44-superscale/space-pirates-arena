@@ -83,6 +83,7 @@ import { SPAGameModesEditor } from './SPAGameModesEditor';
 import { SPALoginSpreadPanel } from './SPALoginSpreadPanel';
 import { SPAMediaLibraryPanel } from './SPAMediaLibraryPanel';
 import { SPAStorefrontAdminPanel } from './SPAStorefrontAdminPanel';
+import { SPAUiKitPanel } from './SPAUiKitPanel';
 import { SpacePiratesArenaLoreAIEditor } from './SpacePiratesArenaLoreAIEditor';
 import { SpacePiratesArenaMapPoolPanel } from './SpacePiratesArenaMapPoolPanel';
 import { SpacePiratesArenaResourcesEditor } from './SpacePiratesArenaResourcesEditor';
@@ -365,7 +366,10 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
   // Bridge shell-mounted VariableInfoModal "Jump to Tab" navigation into this workbench
   useEffect(() => {
     const configTab: AdminConfigTab | undefined =
-      activeTab === 'media' || activeTab === 'store' || activeTab === 'login-spread'
+      activeTab === 'media' ||
+      activeTab === 'store' ||
+      activeTab === 'login-spread' ||
+      activeTab === 'ui-kits'
         ? undefined
         : activeTab === 'rulesets' && arenaConfigSubTab === 'modes'
           ? 'game-modes'
@@ -2007,6 +2011,10 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
             ) : activeTab === 'login-spread' ? (
               <div className="flex-1 min-h-0 w-full flex flex-col overflow-hidden">
                 <SPALoginSpreadPanel />
+              </div>
+            ) : activeTab === 'ui-kits' ? (
+              <div className="flex-1 min-h-0 w-full flex flex-col overflow-hidden">
+                <SPAUiKitPanel />
               </div>
             ) : (
             <ScrollArea className="flex-1 min-h-0">

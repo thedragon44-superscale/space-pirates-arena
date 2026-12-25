@@ -1,6 +1,8 @@
 // src/components/ui/tactical/ChamferButton.tsx
 import React from 'react';
 import { cn } from '@/lib/utils';
+import { useUiKitStore } from '../../../services/uiKitService';
+import { resolveNarrativeMediaUrl } from '../../../utils/mediaUrl';
 
 export type ChamferButtonVariant = 'primary' | 'telemetry' | 'danger' | 'ghost';
 export type ChamferButtonSize = 'xs' | 'sm' | 'md' | 'lg';
@@ -51,6 +53,9 @@ export const ChamferButton = React.forwardRef<HTMLButtonElement, ChamferButtonPr
     },
     ref
   ) => {
+    const buttonBezelSlot = useUiKitStore((s) => s.activeKit?.slots?.button_bezel_9slice);
+    const buttonBezelUrl = resolveNarrativeMediaUrl(buttonBezelSlot?.assetUrl);
+
     const outerClasses = cn(
       'group/btn relative inline-flex p-[1px] spa-chamfer-sm spa-snap select-none',
       'active:translate-y-[1px] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--spa-cyan)]',
@@ -87,6 +92,19 @@ export const ChamferButton = React.forwardRef<HTMLButtonElement, ChamferButtonPr
               className="pointer-events-none absolute bottom-0.5 right-0.5 w-1.5 h-1.5 border-b border-r border-[var(--spa-cyan)] opacity-0 group-hover/btn:opacity-100 spa-snap"
             />
           </>
+        )}
+
+        {/* Modular UI Kit 9-slice button bezel overlay */}
+        {buttonBezelUrl && (
+          <span
+            aria-hidden="true"
+            className="spa-kit-9slice-btn pointer-events-none absolute inset-0 z-10"
+            style={{
+              opacity: buttonBezelSlot?.opacity ?? 0.9,
+              mixBlendMode:
+                (buttonBezelSlot?.blendMode as React.CSSProperties['mixBlendMode']) || 'normal',
+            }}
+          />
         )}
 
         {children}

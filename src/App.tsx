@@ -59,6 +59,7 @@ import {
 import { getApiBaseUrl, subscribeServerConfig } from './config';
 import { invalidateMapsCache } from './services/mapService';
 import { invalidateSPAConfigCache, invalidateSPALoreAICache } from './services/spaService';
+import { UI_KIT_UPDATED_EVENT, useUiKitStore } from './services/uiKitService';
 import { BGM_TRACK_NONE } from './audio/bgmCatalog';
 import { installGlobalUiAudio } from './audio/globalUiAudio';
 import { spAudio } from './audio/spacePiratesAudio';
@@ -211,6 +212,18 @@ export default function App() {
   // Install zero-boilerplate global UI SFX listeners across all views & portals
   useEffect(() => installGlobalUiAudio(), []);
 
+  // Hydrate the active Modular UI Kit on app boot and re-apply whenever Admin saves/activates a kit
+  useEffect(() => {
+    const hydrate = () => {
+      void useUiKitStore.getState().hydrateActiveUiKit();
+    };
+    hydrate();
+    window.addEventListener(UI_KIT_UPDATED_EVENT, hydrate);
+    return () => {
+      window.removeEventListener(UI_KIT_UPDATED_EVENT, hydrate);
+    };
+  }, []);
+
   // Force re-authentication and clear server-scoped caches whenever the active server URL changes
   const lastApiBaseUrlRef = useRef<string>(getApiBaseUrl());
   useEffect(() => {
@@ -226,6 +239,7 @@ export default function App() {
       invalidateMapsCache();
       invalidateSPAConfigCache();
       invalidateSPALoreAICache();
+      void useUiKitStore.getState().hydrateActiveUiKit();
       void exitFullscreen();
       clearFsError();
       setReadySession(null);

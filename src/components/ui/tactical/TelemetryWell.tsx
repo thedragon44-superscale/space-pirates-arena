@@ -1,6 +1,8 @@
 // src/components/ui/tactical/TelemetryWell.tsx
 import React from 'react';
 import { cn } from '@/lib/utils';
+import { useUiKitStore } from '../../../services/uiKitService';
+import { resolveNarrativeMediaUrl } from '../../../utils/mediaUrl';
 
 export type TelemetryWellTone =
   | 'default'
@@ -56,6 +58,9 @@ export const TelemetryWell = React.forwardRef<HTMLDivElement, TelemetryWellProps
     },
     ref
   ) => {
+    const wellBezelSlot = useUiKitStore((s) => s.activeKit?.slots?.well_bezel_9slice);
+    const wellBezelUrl = resolveNarrativeMediaUrl(wellBezelSlot?.assetUrl);
+
     return (
       <div
         ref={ref}
@@ -89,6 +94,18 @@ export const TelemetryWell = React.forwardRef<HTMLDivElement, TelemetryWellProps
               <span className="truncate">{label}</span>
               {unit !== undefined && <span className="shrink-0">{unit}</span>}
             </div>
+          )}
+
+          {wellBezelUrl && (
+            <span
+              aria-hidden="true"
+              className="spa-kit-9slice-well pointer-events-none absolute inset-0 z-10"
+              style={{
+                opacity: wellBezelSlot?.opacity ?? 0.85,
+                mixBlendMode:
+                  (wellBezelSlot?.blendMode as React.CSSProperties['mixBlendMode']) || 'normal',
+              }}
+            />
           )}
 
           {children}

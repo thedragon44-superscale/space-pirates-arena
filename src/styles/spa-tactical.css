@@ -50,6 +50,18 @@
   --spa-font-display: 'Orbitron', 'Chakra Petch', sans-serif;
   --spa-font-ui: 'Chakra Petch', 'Space Grotesk', system-ui, sans-serif;
   --spa-font-mono: 'JetBrains Mono', 'JetBrains Mono Variable', ui-monospace, monospace;
+
+  /* Modular UI Kit Runtime Tokens (hydrated from PostgreSQL /api/public/ui-kit/active) */
+  --spa-kit-surface-texture: none;
+  --spa-kit-surface-texture-opacity: 0.18;
+  --spa-kit-header-plate: none;
+  --spa-kit-header-plate-opacity: 0.35;
+  --spa-kit-button-bezel: none;
+  --spa-kit-button-slice: 14;
+  --spa-kit-button-bezel-opacity: 0.9;
+  --spa-kit-well-bezel: none;
+  --spa-kit-well-slice: 12;
+  --spa-kit-well-bezel-opacity: 0.85;
 }
 
 /* ---------------------------------------------------------
@@ -245,15 +257,90 @@
 }
 
 /* ---------------------------------------------------------
+   MODULAR UI KIT OVERLAYS (Zero backdrop-filter, <= 80ms)
+   --------------------------------------------------------- */
+.spa-surface-telemetry-fill,
+.spa-surface-bulkhead-fill,
+.spa-surface-bulkhead:not(.sticky):not(.fixed):not(.absolute),
+.spa-surface-well:not(.sticky):not(.fixed):not(.absolute) {
+  position: relative;
+}
+
+:root[data-spa-kit-surface-texture='1'] .spa-surface-telemetry-fill::before,
+:root[data-spa-kit-surface-texture='1'] .spa-surface-bulkhead-fill::before,
+:root[data-spa-kit-surface-texture='1'] .spa-surface-bulkhead::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image: var(--spa-kit-surface-texture);
+  background-repeat: repeat;
+  opacity: var(--spa-kit-surface-texture-opacity);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.spa-kit-9slice-btn {
+  border-style: solid;
+  border-width: 10px;
+  border-image-source: var(--spa-kit-button-bezel);
+  border-image-slice: var(--spa-kit-button-slice) fill;
+  border-image-repeat: stretch;
+}
+
+.spa-kit-9slice-well {
+  border-style: solid;
+  border-width: 10px;
+  border-image-source: var(--spa-kit-well-bezel);
+  border-image-slice: var(--spa-kit-well-slice) fill;
+  border-image-repeat: stretch;
+}
+
+:root[data-spa-kit-well-bezel='1'] .spa-surface-well::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-style: solid;
+  border-width: 8px;
+  border-image-source: var(--spa-kit-well-bezel);
+  border-image-slice: var(--spa-kit-well-slice) fill;
+  border-image-repeat: stretch;
+  opacity: var(--spa-kit-well-bezel-opacity);
+  z-index: 1;
+}
+
+.spa-kit-header-plate-layer {
+  background-image: var(--spa-kit-header-plate);
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+  opacity: var(--spa-kit-header-plate-opacity);
+}
+
+/* ---------------------------------------------------------
    TOONAMI BROADCAST DECK UTILITIES (Zero Blur, Hard-Offset)
    --------------------------------------------------------- */
 .spa-btn-deck {
+  position: relative;
   border-width: 2px;
   border-style: solid;
   box-shadow: var(--spa-shadow-hard);
   transition-property: color, background-color, border-color, transform, box-shadow;
   transition-duration: 75ms;
   transition-timing-function: linear;
+}
+
+:root[data-spa-kit-button-bezel='1'] .spa-btn-deck::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-style: solid;
+  border-width: 8px;
+  border-image-source: var(--spa-kit-button-bezel);
+  border-image-slice: var(--spa-kit-button-slice) fill;
+  border-image-repeat: stretch;
+  opacity: var(--spa-kit-button-bezel-opacity);
+  z-index: 1;
 }
 
 .spa-btn-deck:active:not(:disabled) {

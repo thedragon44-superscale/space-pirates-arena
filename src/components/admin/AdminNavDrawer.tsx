@@ -18,6 +18,7 @@ import {
   Music,
   Orbit,
   Package,
+  Palette,
   PanelLeftClose,
   PanelLeftOpen,
   Search,
@@ -48,7 +49,8 @@ export type SPAAdminTab =
   | Exclude<AdminConfigTab, 'game-modes'>
   | 'media'
   | 'store'
-  | 'login-spread';
+  | 'login-spread'
+  | 'ui-kits';
 export type ArenaConfigSubTab = 'rulesets' | 'modes';
 export type LoreAISubTab = 'commanders' | 'pilots' | 'lore';
 export type PilotCreatorSubTab = 'editor' | 'evo' | 'packs' | 'catalog';
@@ -125,6 +127,11 @@ const TOP_TAB_META: Record<
     label: 'Login Spread',
     accent: 'cyan',
     icon: <LayoutTemplate className="size-3.5" />,
+  },
+  'ui-kits': {
+    label: 'UI Kits',
+    accent: 'cyan',
+    icon: <Palette className="size-3.5" />,
   },
   store: {
     label: 'Storefront & Promos',
@@ -695,6 +702,27 @@ export const AdminNavDrawer: React.FC<AdminNavDrawerProps> = ({
               </button>
             </div>
 
+            {/* 7B. MODULAR UI KITS */}
+            <div className="pt-1 mt-1 border-t border-[var(--spa-border-dim)]/60">
+              <button
+                type="button"
+                onClick={() => navigate({ tab: 'ui-kits' })}
+                className={cn(
+                  'w-full flex items-center justify-between gap-2 px-2.5 py-2 spa-chamfer-sm border text-left spa-snap cursor-pointer',
+                  route.tab === 'ui-kits'
+                    ? 'bg-[rgba(0,229,255,0.14)] border-[var(--spa-border-cyan)] text-[var(--spa-cyan)]'
+                    : 'border-transparent text-[var(--spa-text-primary)] hover:bg-white/[0.04] hover:border-[var(--spa-border-dim)]'
+                )}
+              >
+                <span className="flex items-center gap-2 min-w-0">
+                  <Palette className="size-3.5 shrink-0 text-[var(--spa-cyan)]" />
+                  <span className="font-display text-[11px] font-bold uppercase tracking-[0.11em] truncate">
+                    UI Kits
+                  </span>
+                </span>
+              </button>
+            </div>
+
             {/* 8. STOREFRONT & PROMOS */}
             <div className="pt-1 mt-1 border-t border-[var(--spa-border-dim)]/60">
               <button
@@ -976,6 +1004,15 @@ const RAIL_BAYS: readonly RailBayGroup[] = [
         accent: 'cyan',
         isActive: (r) => r.tab === 'login-spread',
         patch: { tab: 'login-spread' },
+      },
+      {
+        id: 'ui-kits',
+        label: 'UI Kits',
+        shortTitle: 'UI Kits',
+        icon: <Palette className="size-4" />,
+        accent: 'cyan',
+        isActive: (r) => r.tab === 'ui-kits',
+        patch: { tab: 'ui-kits' },
       },
     ],
   },

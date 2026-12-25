@@ -31,6 +31,8 @@ import {
   isHouseAdminRole,
   type PlayerSession,
 } from '../../services/walletService';
+import { useUiKitStore } from '../../services/uiKitService';
+import { resolveNarrativeMediaUrl } from '../../utils/mediaUrl';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import {
@@ -92,6 +94,8 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
   const unopenedPacksCount = useStoreCartStore((s) => s.unopenedPacksCount);
   const commsUnread = useCommsBadgeStore((s) => s.unreadCount);
   const isAdmin = isHouseAdminRole(player.role);
+  const headerPlateSlot = useUiKitStore((s) => s.activeKit?.slots?.panel_header_plate);
+  const headerPlateUrl = resolveNarrativeMediaUrl(headerPlateSlot?.assetUrl);
 
   const bgmVersion = useBgmCatalogVersion();
   const menuBgmOptions = useMemo(
@@ -103,15 +107,31 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
 
   return (
     <TooltipProvider delay={150}>
-      <header className="relative z-30 h-12 shrink-0 spa-surface-bulkhead border-x-0 border-t-0 border-b border-[rgba(0,229,255,0.26)] px-3 sm:px-4 flex items-center justify-between gap-3 select-none">
+      <header className="relative z-30 h-12 shrink-0 spa-surface-bulkhead border-x-0 border-t-0 border-b border-[rgba(0,229,255,0.26)] px-3 sm:px-4 flex items-center justify-between gap-3 select-none overflow-hidden">
+        {/* Modular UI Kit Panel Header Plate Layer */}
+        {headerPlateUrl && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 z-0"
+            style={{
+              backgroundImage: `url("${headerPlateUrl.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}")`,
+              backgroundSize: '100% 100%',
+              backgroundRepeat: 'no-repeat',
+              opacity: headerPlateSlot?.opacity ?? 0.35,
+              mixBlendMode:
+                (headerPlateSlot?.blendMode as React.CSSProperties['mixBlendMode']) || 'normal',
+            }}
+          />
+        )}
+
         {/* Specular top-edge cyan -> magenta -> amber tactical hairline */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute top-0 left-0 right-0 h-[1px] bg-[linear-gradient(90deg,rgba(0,229,255,0.58)_0%,rgba(255,42,133,0.38)_52%,rgba(255,157,0,0.58)_100%)]"
+          className="pointer-events-none absolute top-0 left-0 right-0 z-10 h-[1px] bg-[linear-gradient(90deg,rgba(0,229,255,0.58)_0%,rgba(255,42,133,0.38)_52%,rgba(255,157,0,0.58)_100%)]"
         />
 
         {/* Left Zone: Home Lockup Anchor + Dynamic Submode Breadcrumb */}
-        <div className="flex items-center gap-2.5 min-w-0 flex-1">
+        <div className="relative z-10 flex items-center gap-2.5 min-w-0 flex-1">
           <Tooltip>
             <TooltipTrigger
               render={
@@ -153,7 +173,7 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
         {/* Center Zone: 4 Interlocking Chamfered Canopy Tabs (PLAY, FLEET, ARMORY, COMMS) */}
         <nav
           aria-label="Primary Cockpit Navigation"
-          className="flex items-end gap-1 h-full pt-1.5 shrink-0"
+          className="relative z-10 flex items-end gap-1 h-full pt-1.5 shrink-0"
         >
           {/* 1. PLAY (Cyan) */}
           <button
@@ -270,7 +290,7 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
         </nav>
 
         {/* Right Zone: Telemetry & Utility Cluster */}
-        <div className="flex items-center justify-end gap-1.5 min-w-0 flex-1">
+        <div className="relative z-10 flex items-center justify-end gap-1.5 min-w-0 flex-1">
           {/* Commander Identity Well — opens right-side Account & Client Settings Sidebar */}
           <Tooltip>
             <TooltipTrigger
