@@ -4,7 +4,7 @@
 //   2. Tier-Gated Kit Builder (strictly filtered by pilot rank_order)
 //   3. Visual Linear Evo Tree Editor (enforces Grand Admiral cap & upward promotion)
 //   4. Catalog & Rank Config (DB-driven ranks, symbols, Color Creator palettes, doctrines, skills, perks)
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -25,6 +25,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { TacticalTabBar, type TacticalTabItem } from '@/components/ui/tactical';
 import { cn } from '@/lib/utils';
 import { useNavigationGuard, useWorkspaceDirty } from '../../config/shellStore';
@@ -47,6 +48,7 @@ import {
   defaultSpriteFraming,
   mergeSpriteFraming,
 } from '../campaign/factionStyles';
+import { PilotCollectorCard } from '../barracks/PilotCollectorCard';
 import { ColorSwatchPicker } from '../common/color/ColorSwatchPicker';
 import { PilotCcgCard } from '../common/PilotCcgCard';
 import { RANK_SYMBOL_OPTIONS, RankSymbolIcon } from '../common/RankSymbolIcon';
@@ -54,6 +56,7 @@ import { SPAPilotPacksEditor } from './SPAPilotPacksEditor';
 import { UnitStatModifiersEditor } from './UnitStatModifiersEditor';
 import { PilotCosmeticKitStudio } from './PilotCosmeticKitStudio';
 import { type SPACosmeticKit, fetchSPACosmeticKits } from '../../services/spaService';
+import { normalizeSPACosmeticKitExtendedFX } from '../../renderer/webgl2/cosmeticKitLut';
 import { invalidateSkinnedThumbnailCache } from '../../renderer/webgl2/shipThumbnailBaker';
 import {
   buildUnitModifierRegistryMap,
@@ -233,6 +236,8 @@ function emptyPilot(defaultRankSlug = 'ensign'): PilotProfile {
     cardFrameColor: '',
     cardRailColor: '',
     commsPackKey: '',
+    cosmeticKitId: 0,
+    cosmeticKitWireId: 0,
     isStarter: false,
     isEnabled: true,
     doctrineIds: [],
@@ -424,9 +429,11 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
 
   const subTab = activeSubTab;
   const [inspectorTab, setInspectorTab] = useState<PilotInspectorTab>('identity');
+  const [previewCardMode, setPreviewCardMode] = useState<'ccg' | 'collector'>('ccg');
   const [cosmeticKits, setCosmeticKits] = useState<SPACosmeticKit[]>([]);
   const [cosmeticKitDraft, setCosmeticKitDraft] = useState<SPACosmeticKit | null>(null);
   const [cosmeticKitDirty, setCosmeticKitDirty] = useState(false);
+  const lastSyncedKitKeyRef = useRef<string>('');
   const [pendingConfirmDelete, setPendingConfirmDelete] = useState<PendingConfirmDelete | null>(
     null
   );
@@ -440,15 +447,26 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
   }, []);
 
   useEffect(() => {
-    if (!pilotDraft.cosmeticKitId) {
-      setCosmeticKitDraft(null);
+    const syncKey = `${pilotDraft.pilotId}:${pilotDraft.cosmeticKitId ?? 0}`;
+    const keyChanged = lastSyncedKitKeyRef.current !== syncKey;
+    if (keyChanged) {
+      lastSyncedKitKeyRef.current = syncKey;
+      if (!pilotDraft.cosmeticKitId) {
+        setCosmeticKitDraft(null);
+        setCosmeticKitDirty(false);
+        return;
+      }
+      const found = cosmeticKits.find((k) => k.id === pilotDraft.cosmeticKitId) ?? null;
+      setCosmeticKitDraft(found ? { ...found } : null);
       setCosmeticKitDirty(false);
       return;
     }
-    const found = cosmeticKits.find((k) => k.id === pilotDraft.cosmeticKitId) ?? null;
-    setCosmeticKitDraft(found ? { ...found } : null);
-    setCosmeticKitDirty(false);
-  }, [pilotDraft.pilotId, pilotDraft.cosmeticKitId, cosmeticKits]);
+    // Same pilot & kit binding: only hydrate initial async catalog load without clobbering unsaved edits
+    if (!cosmeticKitDirty && pilotDraft.cosmeticKitId && !cosmeticKitDraft) {
+      const found = cosmeticKits.find((k) => k.id === pilotDraft.cosmeticKitId) ?? null;
+      if (found) setCosmeticKitDraft({ ...found });
+    }
+  }, [pilotDraft.pilotId, pilotDraft.cosmeticKitId, cosmeticKits, cosmeticKitDirty, cosmeticKitDraft]);
   const [searchFilter, setSearchFilter] = useState('');
   const [libraryRankFilter, setLibraryRankFilter] = useState<string>('all');
   const [libraryFactionFilter, setLibraryFactionFilter] = useState<string>('all');
@@ -536,13 +554,42 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
     return catalog.pilots.find((p) => p.pilotId === pilotDraft.pilotId) ?? null;
   }, [catalog, pilotDraft.pilotId]);
 
+  const baselinePilot = useMemo<PilotProfile>(() => {
+    if (savedPilot) return savedPilot;
+    return emptyPilot(catalog?.ranks[0]?.rankSlug ?? 'ensign');
+  }, [savedPilot, catalog]);
+
+  const normalizeComparableField = <K extends keyof PilotProfile>(
+    p: PilotProfile,
+    key: K
+  ): unknown => {
+    if (key === 'portraitFraming') {
+      const f = mergeSpriteFraming(defaultSpriteFraming(false), p.portraitFraming);
+      return {
+        scale: Number(f.scale.toFixed(2)),
+        offsetX: Math.round(f.offsetX),
+        offsetY: Math.round(f.offsetY),
+        flipX: Boolean(f.flipX),
+      };
+    }
+    if (key === 'cosmeticKitId' || key === 'cosmeticKitWireId') {
+      return p[key] ?? 0;
+    }
+    if (key === 'backgroundAssetKey' || key === 'cardFrameColor' || key === 'cardRailColor') {
+      return p[key] ?? '';
+    }
+    return p[key];
+  };
+
   const isPilotFieldDirty = <K extends keyof PilotProfile>(key: K): boolean => {
     if (!savedPilot) return false;
-    return JSON.stringify(pilotDraft[key]) !== JSON.stringify(savedPilot[key]);
+    return (
+      JSON.stringify(normalizeComparableField(pilotDraft, key)) !==
+      JSON.stringify(normalizeComparableField(savedPilot, key))
+    );
   };
 
   const pilotDirtyCount = useMemo(() => {
-    if (!savedPilot) return 0;
     const keys: Array<keyof PilotProfile> = [
       'name',
       'callsign',
@@ -552,21 +599,52 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
       'loreCharacterGroup',
       'bio',
       'portraitAssetKey',
+      'portraitFraming',
       'backgroundAssetKey',
       'cardFrameColor',
       'cardRailColor',
       'cosmeticKitId',
       'formationPlacementPref',
       'preferredUnitClass',
+      'commandShipAuxCap',
+      'commandShipAuxUnitClass',
+      'commsPackKey',
+      'isStarter',
+      'isEnabled',
       'doctrineIds',
       'skillIds',
       'perkIds',
     ];
     const baseDiff = keys.filter(
-      (k) => JSON.stringify(pilotDraft[k]) !== JSON.stringify(savedPilot[k])
+      (k) =>
+        JSON.stringify(normalizeComparableField(pilotDraft, k)) !==
+        JSON.stringify(normalizeComparableField(baselinePilot, k))
     ).length;
     return baseDiff + (cosmeticKitDirty ? 1 : 0);
-  }, [savedPilot, pilotDraft, cosmeticKitDirty]);
+  }, [baselinePilot, pilotDraft, cosmeticKitDirty]);
+
+  const pilotInvalidReason = useMemo(() => {
+    if (pilotDirtyCount === 0) return null;
+    if (!pilotDraft.name.trim()) return 'DISPLAY NAME REQUIRED';
+    if (!pilotDraft.slug.trim()) return 'UNIQUE SLUG REQUIRED';
+    return null;
+  }, [pilotDirtyCount, pilotDraft.name, pilotDraft.slug]);
+
+  const resetPilotDraftTo = useCallback(
+    (next: PilotProfile) => {
+      const kitId = next.cosmeticKitId ?? 0;
+      lastSyncedKitKeyRef.current = `${next.pilotId}:${kitId}`;
+      setPilotDraft({ ...next });
+      if (kitId > 0) {
+        const found = cosmeticKits.find((k) => k.id === kitId) ?? null;
+        setCosmeticKitDraft(found ? { ...found } : null);
+      } else {
+        setCosmeticKitDraft(null);
+      }
+      setCosmeticKitDirty(false);
+    },
+    [cosmeticKits]
+  );
 
   const pilotsById = useMemo(() => {
     const m = new Map<number, PilotProfile>();
@@ -805,6 +883,14 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
   };
 
   const handleSavePilot = async (): Promise<boolean> => {
+    if (!pilotDraft.name.trim() || !pilotDraft.slug.trim()) {
+      setStatusMsg({
+        kind: 'err',
+        text: 'Display Name and Unique Slug are required before saving.',
+      });
+      setInspectorTab('identity');
+      return false;
+    }
     setBusy(true);
     setStatusMsg(null);
     try {
@@ -821,19 +907,33 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
           flipX: Boolean(framing.flipX),
         },
       };
-      const res = await saveAdminPilot(
-        payload,
-        cosmeticKitDirty && cosmeticKitDraft ? cosmeticKitDraft : null
-      );
+      const normalizedKitPayload =
+        cosmeticKitDirty && cosmeticKitDraft
+          ? {
+              ...cosmeticKitDraft,
+              extendedFx: normalizeSPACosmeticKitExtendedFX(cosmeticKitDraft.extendedFx),
+            }
+          : null;
+      const res = await saveAdminPilot(payload, normalizedKitPayload);
       applyCatalogUpdate(res.catalog);
-      if (cosmeticKitDirty && cosmeticKitDraft) {
+      let latestKits = cosmeticKits;
+      if (normalizedKitPayload || res.cosmeticKit) {
         const refreshed = await fetchSPACosmeticKits(true);
+        latestKits = refreshed.kits;
         setCosmeticKits(refreshed.kits);
         invalidateSkinnedThumbnailCache();
-        setCosmeticKitDirty(false);
       }
       const saved = res.catalog.pilots.find((p) => p.pilotId === res.pilotId);
-      if (saved) setPilotDraft(saved);
+      if (saved) {
+        const savedKitId = saved.cosmeticKitId ?? 0;
+        lastSyncedKitKeyRef.current = `${saved.pilotId}:${savedKitId}`;
+        setPilotDraft(saved);
+        const bound =
+          res.cosmeticKit ??
+          (savedKitId > 0 ? latestKits.find((k) => k.id === savedKitId) ?? null : null);
+        setCosmeticKitDraft(bound ? { ...bound } : null);
+        setCosmeticKitDirty(false);
+      }
       setStatusMsg({ kind: 'ok', text: `Saved pilot #${res.pilotId} (${pilotDraft.name})` });
       return true;
     } catch (err) {
@@ -854,7 +954,7 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
         const res = await deleteAdminPilot(target.id);
         applyCatalogUpdate(res.catalog);
         if (pilotDraft.pilotId === target.id) {
-          setPilotDraft(emptyPilot(res.catalog.ranks[0]?.rankSlug ?? 'ensign'));
+          resetPilotDraftTo(emptyPilot(res.catalog.ranks[0]?.rankSlug ?? 'ensign'));
         }
         setStatusMsg({ kind: 'ok', text: `Deleted pilot "${target.name}" (#${target.id})` });
       } else if (target.kind === 'doctrine') {
@@ -887,7 +987,7 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
       setPendingPilotSwitch(nextPilot);
       return;
     }
-    setPilotDraft({ ...nextPilot });
+    resetPilotDraftTo(nextPilot);
   };
 
   const handleGrantPilotToSelf = async (pilot: PilotProfile) => {
@@ -1118,7 +1218,7 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
   }
 
   return (
-    <div className="flex flex-col flex-1 min-h-0 gap-3 font-sans text-[var(--spa-text-primary)]">
+    <div className="flex flex-col flex-1 h-full min-h-0 overflow-hidden gap-3 font-sans text-[var(--spa-text-primary)]">
       {/* Header + Reload Action */}
       <div className="shrink-0 flex flex-wrap items-center justify-between gap-3 border-b-2 border-[var(--spa-border-dim)] pb-2.5">
         <div>
@@ -1165,10 +1265,10 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
       {/* SUB-TAB 1: 3-COLUMN PILOT STUDIO (280px LIB | 260px CARD | TABS)     */}
       {/* ==================================================================== */}
       {subTab === 'editor' && catalog && (
-        <div className="flex-1 min-h-0 flex flex-col gap-3">
-          <div className="flex-1 min-h-0 flex flex-col xl:flex-row gap-3 items-stretch overflow-y-auto xl:overflow-hidden">
-            {/* COL 1 (280px): Pilot Library */}
-            <aside className="xl:w-[280px] shrink-0 flex flex-col gap-2.5 rounded-none border-2 border-[var(--spa-border-dim)] bg-[var(--spa-surface-bulkhead)] p-3 xl:min-h-0">
+        <div className="flex-1 min-h-0 overflow-hidden flex flex-col gap-3">
+          <div className="flex-1 min-h-0 flex flex-col lg:flex-row gap-3 items-stretch overflow-hidden">
+            {/* COL 1 (248px-280px): Pilot Library */}
+            <aside className="lg:w-[248px] xl:w-[280px] shrink-0 flex flex-col gap-2.5 rounded-none border-2 border-[var(--spa-border-dim)] bg-[var(--spa-surface-bulkhead)] p-3 min-h-0 overflow-hidden">
               <div className="flex items-center justify-between gap-2 pb-2 border-b-2 border-[var(--spa-border-dim)]">
                 <div className="min-w-0">
                   <h3 className="font-mono text-[11px] font-bold uppercase tracking-wider text-[var(--spa-amber-hot)]">
@@ -1257,7 +1357,7 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
               </div>
 
               {/* 2:3 Pilot CCG Card Grid */}
-              <div className="grid grid-cols-2 gap-2 flex-1 min-h-[240px] overflow-y-auto pr-1 py-0.5">
+              <div className="grid grid-cols-2 gap-2 flex-1 min-h-0 overflow-y-auto pr-1 py-0.5">
                 {filteredPilots.map((p) => (
                   <PilotCcgCard
                     key={p.pilotId}
@@ -1268,6 +1368,7 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                     doctrinesById={doctrinesById}
                     skillsById={skillsById}
                     perksById={perksById}
+                    unitModifierRegistryMap={unitModifierRegistryMap}
                     selected={p.pilotId === pilotDraft.pilotId}
                     compact
                     onClick={() => requestSelectPilot(p)}
@@ -1331,27 +1432,64 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
               </div>
             </aside>
 
-            {/* COL 2 (Sticky 260px): Live CCG Card Preview + TacticalMediaSlots + Card Colors */}
-            <div className="xl:w-[260px] shrink-0 flex flex-col gap-3 rounded-none border-2 border-[var(--spa-border-dim)] bg-[var(--spa-surface-bulkhead)] p-3 xl:overflow-y-auto">
-              <div className="flex flex-col items-center gap-1.5">
-                <div className="w-full max-w-[232px]">
-                  <PilotCcgCard
-                    pilot={pilotDraft}
-                    rank={selectedRank}
-                    faction={selectedFaction}
-                    factionLabel={
-                      nationLabelsByKey.get(pilotDraft.factionSlug) ?? pilotDraft.factionSlug
-                    }
-                    doctrinesById={doctrinesById}
-                    skillsById={skillsById}
-                    perksById={perksById}
-                    cosmeticKit={cosmeticKitDraft}
-                  />
-                </div>
+            {/* COL 2 (232px-260px): Live CCG/Collector Card Preview + TacticalMediaSlots + Card Colors */}
+            <div className="lg:w-[232px] xl:w-[260px] shrink-0 flex flex-col rounded-none border-2 border-[var(--spa-border-dim)] bg-[var(--spa-surface-bulkhead)] min-h-0 overflow-hidden">
+              <div className="shrink-0 px-3 pt-2.5 pb-2 border-b-2 border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)] flex items-center justify-between gap-2">
                 <span className="font-mono text-[9px] font-bold uppercase text-[var(--spa-text-muted)]">
-                  [LIVE 2:3 BULKHEAD CARD]
+                  [LIVE 2:3 PREVIEW]
                 </span>
+                <ToggleGroup
+                  value={[previewCardMode]}
+                  onValueChange={(vals) => {
+                    const next = vals[0] as 'ccg' | 'collector' | undefined;
+                    if (next === 'ccg' || next === 'collector') setPreviewCardMode(next);
+                  }}
+                  variant="outline"
+                  size="xs"
+                  aria-label="Live card preview mode"
+                >
+                  <ToggleGroupItem
+                    value="ccg"
+                    className="h-5 px-2 font-display text-[9px] font-bold uppercase tracking-wider data-pressed:border-[var(--spa-amber)] data-pressed:bg-[var(--spa-amber-dim)] data-pressed:text-[var(--spa-amber-hot)]"
+                  >
+                    CCG
+                  </ToggleGroupItem>
+                  <ToggleGroupItem
+                    value="collector"
+                    className="h-5 px-2 font-display text-[9px] font-bold uppercase tracking-wider data-pressed:border-[var(--spa-cyan)] data-pressed:bg-[var(--spa-cyan-dim)] data-pressed:text-[var(--spa-cyan)]"
+                  >
+                    ART
+                  </ToggleGroupItem>
+                </ToggleGroup>
               </div>
+
+              <div className="flex-1 min-h-0 overflow-y-auto p-3 flex flex-col gap-3">
+                <div className="flex flex-col items-center">
+                  <div className="w-full max-w-[232px]">
+                    {previewCardMode === 'ccg' ? (
+                      <PilotCcgCard
+                        pilot={pilotDraft}
+                        rank={selectedRank}
+                        faction={selectedFaction}
+                        factionLabel={
+                          nationLabelsByKey.get(pilotDraft.factionSlug) ?? pilotDraft.factionSlug
+                        }
+                        doctrinesById={doctrinesById}
+                        skillsById={skillsById}
+                        perksById={perksById}
+                        unitModifierRegistryMap={unitModifierRegistryMap}
+                        cosmeticKit={cosmeticKitDraft}
+                      />
+                    ) : (
+                      <PilotCollectorCard
+                        pilot={pilotDraft}
+                        rank={selectedRank}
+                        faction={selectedFaction}
+                        cosmeticKit={cosmeticKitDraft}
+                      />
+                    )}
+                  </div>
+                </div>
 
               <TacticalMediaSlot
                 variant="portrait"
@@ -1462,10 +1600,11 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                   </div>
                 </div>
               </div>
+              </div>
             </div>
 
             {/* COL 3 (Right Fluid Pane): Tabbed Inspector (Replaces 6 Default-Closed Accordions) */}
-            <div className="flex-1 min-w-0 flex flex-col rounded-none border-2 border-[var(--spa-border-dim)] bg-[var(--spa-surface-bulkhead)] overflow-hidden">
+            <div className="flex-1 min-w-0 min-h-0 flex flex-col rounded-none border-2 border-[var(--spa-border-dim)] bg-[var(--spa-surface-bulkhead)] overflow-hidden">
               {/* Pilot Header & Quick Actions */}
               <div className="shrink-0 px-4 py-2.5 border-b-2 border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)] flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5 min-w-0">
@@ -1578,21 +1717,25 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                       setCosmeticKitDirty(Boolean(next));
                     }}
                     onBindExistingKit={(kit) => {
+                      const nextKitId = kit?.id ?? 0;
+                      lastSyncedKitKeyRef.current = `${pilotDraft.pilotId}:${nextKitId}`;
                       setCosmeticKitDraft(kit);
                       setCosmeticKitDirty(false);
                       setPilotDraft((prev) => ({
                         ...prev,
-                        cosmeticKitId: kit?.id ?? 0,
+                        cosmeticKitId: nextKitId,
                         cosmeticKitWireId: kit?.wireId ?? 0,
                       }));
                     }}
                     onCatalogUpdated={(kits, boundKit) => {
+                      const nextKitId = boundKit?.id ?? 0;
+                      lastSyncedKitKeyRef.current = `${pilotDraft.pilotId}:${nextKitId}`;
                       setCosmeticKits(kits);
                       setCosmeticKitDraft(boundKit ? { ...boundKit } : null);
                       setCosmeticKitDirty(false);
                       setPilotDraft((prev) => ({
                         ...prev,
-                        cosmeticKitId: boundKit?.id ?? 0,
+                        cosmeticKitId: nextKitId,
                         cosmeticKitWireId: boundKit?.wireId ?? 0,
                       }));
                     }}
@@ -2096,18 +2239,15 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
 
           {/* Bottom Chyron Commit Bar for Pilot Studio */}
           <WorkbenchCommitBar
-            dirtyCount={
-              pilotDirtyCount > 0
-                ? pilotDirtyCount
-                : pilotDraft.pilotId === 0 && pilotDraft.name.trim()
-                ? 1
-                : 0
-            }
+            dirtyCount={pilotDirtyCount}
+            invalidReason={pilotInvalidReason}
             saving={busy}
             statusMessage={statusMsg?.kind === 'ok' ? statusMsg.text : null}
             errorMessage={statusMsg?.kind === 'err' ? statusMsg.text : null}
             onDismissToast={() => setStatusMsg(null)}
-            onDiscard={savedPilot ? () => setPilotDraft({ ...savedPilot }) : undefined}
+            onDiscard={
+              pilotDirtyCount > 0 ? () => resetPilotDraftTo(baselinePilot) : undefined
+            }
             onCommit={() => void handleSavePilot()}
             commitLabel="SAVE PILOT"
             alwaysVisible
@@ -2120,8 +2260,8 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
       {/* SUB-TAB 3: VISUAL LINEAR EVO TREE EDITOR                             */}
       {/* ==================================================================== */}
       {subTab === 'evo' && catalog && (
-        <div className="flex flex-col gap-5">
-          <div className="rounded-lg border border-slate-800 bg-slate-950/75 p-5 flex flex-col gap-4">
+        <div className="flex-1 min-h-0 overflow-hidden flex flex-col gap-4">
+          <div className="shrink-0 max-h-[46%] rounded-lg border border-slate-800 bg-slate-950/75 p-5 flex flex-col gap-4 overflow-y-auto">
             <div>
               <h3 className="text-sm font-semibold text-amber-300">
                 Add or Update Linear Promotion Edge
@@ -2238,10 +2378,11 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
           </div>
 
           {/* Visual Linear Chains */}
-          <div className="rounded-lg border border-slate-800 bg-slate-950/75 p-5 flex flex-col gap-3">
-            <h3 className="text-sm font-semibold text-cyan-300">
+          <div className="flex-1 min-h-0 rounded-lg border border-slate-800 bg-slate-950/75 p-5 flex flex-col gap-3 overflow-hidden">
+            <h3 className="shrink-0 text-sm font-semibold text-cyan-300">
               Active Linear Evolution Chains ({evoChains.length})
             </h3>
+            <div className="flex-1 min-h-0 overflow-y-auto pr-1 flex flex-col gap-3">
             {evoChains.length === 0 && (
               <div className="text-xs text-slate-400">No evolution chains configured yet.</div>
             )}
@@ -2295,6 +2436,7 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                 })}
               </div>
             ))}
+            </div>
           </div>
         </div>
       )}
@@ -2314,8 +2456,8 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
       {/* SUB-TAB 4: 100% DATA-DRIVEN RANKS & MASTER CATALOGS                  */}
       {/* ==================================================================== */}
       {subTab === 'catalog' && catalog && (
-        <div className="flex flex-col gap-4">
-          <div className="flex flex-wrap items-center gap-2">
+        <div className="flex-1 min-h-0 overflow-hidden flex flex-col gap-3">
+          <div className="shrink-0 flex flex-wrap items-center gap-2">
             {(['ranks', 'doctrines', 'skills', 'perks'] as const).map((v) => (
               <Button
                 key={v}
@@ -2335,8 +2477,8 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
           </div>
 
           {catalogView === 'ranks' && (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-              <div className="lg:col-span-5 flex flex-col gap-2">
+            <div className="flex-1 min-h-0 overflow-hidden grid grid-cols-1 lg:grid-cols-12 gap-5">
+              <div className="lg:col-span-5 h-full min-h-0 overflow-y-auto pr-1 flex flex-col gap-2">
                 {catalog.ranks.map((r) => {
                   const personalCount = doctrineCounts.byRankOrder.get(r.rankOrder) ?? 0;
                   return (
@@ -2445,7 +2587,7 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
               </div>
 
               {rankDraft && (
-                <div className="lg:col-span-7 rounded-lg border border-slate-800 bg-slate-950/75 p-5 flex flex-col gap-4">
+                <div className="lg:col-span-7 h-full min-h-0 overflow-y-auto rounded-lg border border-slate-800 bg-slate-950/75 p-5 flex flex-col gap-4">
                   <div className="flex items-center gap-3 border-b border-slate-800 pb-3">
                     <div
                       className="size-12 rounded-full border-2 flex items-center justify-center shrink-0 bg-slate-950"
@@ -2648,9 +2790,9 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
           )}
 
           {catalogView === 'doctrines' && (
-            <div className="flex flex-col gap-3.5">
+            <div className="flex-1 min-h-0 overflow-hidden flex flex-col gap-3">
               {/* Quick Filter Pills (100% DB-driven from spa_pilot_ranks + spa_catalog_doctrines) */}
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="shrink-0 flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => setDoctrineFilter('all')}
@@ -2704,8 +2846,8 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                 </button>
               </div>
 
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-                <div className="lg:col-span-5 flex flex-col gap-2 max-h-[620px] overflow-y-auto pr-1">
+              <div className="flex-1 min-h-0 overflow-hidden grid grid-cols-1 lg:grid-cols-12 gap-5">
+                <div className="lg:col-span-5 h-full min-h-0 flex flex-col gap-2 overflow-hidden">
                   <Button
                     type="button"
                     size="sm"
@@ -2714,6 +2856,7 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                   >
                     <Plus className="size-3.5 mr-1" /> New Doctrine
                   </Button>
+                  <div className="flex-1 min-h-0 overflow-y-auto pr-1 flex flex-col gap-2">
                   {filteredCatalogDoctrines.map((d) => (
                     <button
                       key={d.doctrineId}
@@ -2761,9 +2904,10 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                       No doctrines match this filter.
                     </div>
                   )}
+                  </div>
                 </div>
 
-                <div className="lg:col-span-7 rounded-lg border border-slate-800 bg-slate-950/75 p-5 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="lg:col-span-7 h-full min-h-0 overflow-y-auto rounded-lg border border-slate-800 bg-slate-950/75 p-5 grid grid-cols-1 sm:grid-cols-2 gap-4 content-start">
                   <div>
                     <Label className={fieldLabelCls}>Slug</Label>
                     <Input
@@ -3126,16 +3270,17 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
           )}
 
           {catalogView === 'skills' && (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-              <div className="lg:col-span-5 flex flex-col gap-2 max-h-[520px] overflow-y-auto pr-1">
+            <div className="flex-1 min-h-0 overflow-hidden grid grid-cols-1 lg:grid-cols-12 gap-5">
+              <div className="lg:col-span-5 h-full min-h-0 flex flex-col gap-2 overflow-hidden">
                 <Button
                   type="button"
                   size="sm"
                   onClick={() => setSkillDraft(emptySkill())}
-                  className="h-8 text-xs font-semibold bg-amber-500 text-slate-950 hover:bg-amber-400 cursor-pointer"
+                  className="h-8 text-xs font-semibold bg-amber-500 text-slate-950 hover:bg-amber-400 cursor-pointer shrink-0"
                 >
                   <Plus className="size-3.5 mr-1" /> New Skill
                 </Button>
+                <div className="flex-1 min-h-0 overflow-y-auto pr-1 flex flex-col gap-2">
                 {catalog.skills.map((s) => (
                   <button
                     key={s.skillId}
@@ -3166,8 +3311,9 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                     </div>
                   </button>
                 ))}
+                </div>
               </div>
-              <div className="lg:col-span-7 rounded-lg border border-slate-800 bg-slate-950/75 p-5 grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="lg:col-span-7 h-full min-h-0 overflow-y-auto rounded-lg border border-slate-800 bg-slate-950/75 p-5 grid grid-cols-1 sm:grid-cols-2 gap-4 content-start">
                 <div>
                   <Label className={fieldLabelCls}>Slug</Label>
                   <Input
@@ -3239,12 +3385,13 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                   <Label className={fieldLabelCls}>Cooldown (sec)</Label>
                   <Input
                     type="number"
+                    min={0}
                     step="0.5"
                     value={skillDraft.cooldownSec}
                     onChange={(e) =>
                       setSkillDraft({
                         ...skillDraft,
-                        cooldownSec: parseFloat(e.target.value || '0') || 0,
+                        cooldownSec: Math.max(0, parseFloat(e.target.value || '0') || 0),
                       })
                     }
                     className={monoInputCls}
@@ -3254,12 +3401,13 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                   <Label className={fieldLabelCls}>Duration (sec)</Label>
                   <Input
                     type="number"
+                    min={0}
                     step="0.5"
                     value={skillDraft.durationSec}
                     onChange={(e) =>
                       setSkillDraft({
                         ...skillDraft,
-                        durationSec: parseFloat(e.target.value || '0') || 0,
+                        durationSec: Math.max(0, parseFloat(e.target.value || '0') || 0),
                       })
                     }
                     className={monoInputCls}
@@ -3270,25 +3418,40 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                   <div className="grid grid-cols-2 gap-2">
                     <Input
                       type="number"
+                      min={0}
                       value={skillDraft.radius}
                       onChange={(e) =>
-                        setSkillDraft({ ...skillDraft, radius: parseFloat(e.target.value || '0') || 0 })
+                        setSkillDraft({
+                          ...skillDraft,
+                          radius: Math.max(0, parseFloat(e.target.value || '0') || 0),
+                        })
                       }
                       className={monoInputCls}
                     />
                     <Input
                       type="number"
+                      min={0}
+                      max={1}
                       step="0.05"
                       value={skillDraft.thresholdPct}
                       onChange={(e) =>
                         setSkillDraft({
                           ...skillDraft,
-                          thresholdPct: parseFloat(e.target.value || '0') || 0,
+                          thresholdPct: Math.max(0, Math.min(1, parseFloat(e.target.value || '0') || 0)),
                         })
                       }
                       className={monoInputCls}
                     />
                   </div>
+                </div>
+                <div className="sm:col-span-2 flex items-center gap-4">
+                  <label className="flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
+                    <Switch
+                      checked={skillDraft.isEnabled}
+                      onCheckedChange={(v) => setSkillDraft({ ...skillDraft, isEnabled: v })}
+                    />
+                    Enabled In Game
+                  </label>
                 </div>
                 <UnitStatModifiersEditor
                   context="skill"
@@ -3328,8 +3491,12 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                   <Button
                     type="button"
                     size="sm"
-                    disabled={busy}
+                    disabled={busy || !skillDraft.slug.trim() || !skillDraft.displayName.trim()}
                     onClick={async () => {
+                      if (!skillDraft.slug.trim() || !skillDraft.displayName.trim()) {
+                        setStatusMsg({ kind: 'err', text: 'Skill Slug and Display Name are required.' });
+                        return;
+                      }
                       setBusy(true);
                       try {
                         const res = await saveAdminSkill(skillDraft);
@@ -3360,16 +3527,17 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
           )}
 
           {catalogView === 'perks' && (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-              <div className="lg:col-span-5 flex flex-col gap-2 max-h-[520px] overflow-y-auto pr-1">
+            <div className="flex-1 min-h-0 overflow-hidden grid grid-cols-1 lg:grid-cols-12 gap-5">
+              <div className="lg:col-span-5 h-full min-h-0 flex flex-col gap-2 overflow-hidden">
                 <Button
                   type="button"
                   size="sm"
                   onClick={() => setPerkDraft(emptyPerk())}
-                  className="h-8 text-xs font-semibold bg-amber-500 text-slate-950 hover:bg-amber-400 cursor-pointer"
+                  className="h-8 text-xs font-semibold bg-amber-500 text-slate-950 hover:bg-amber-400 cursor-pointer shrink-0"
                 >
                   <Plus className="size-3.5 mr-1" /> New Perk
                 </Button>
+                <div className="flex-1 min-h-0 overflow-y-auto pr-1 flex flex-col gap-2">
                 {catalog.perks.map((p) => (
                   <button
                     key={p.perkId}
@@ -3397,8 +3565,9 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                     </div>
                   </button>
                 ))}
+                </div>
               </div>
-              <div className="lg:col-span-7 rounded-lg border border-slate-800 bg-slate-950/75 p-5 grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="lg:col-span-7 h-full min-h-0 overflow-y-auto rounded-lg border border-slate-800 bg-slate-950/75 p-5 grid grid-cols-1 sm:grid-cols-2 gap-4 content-start">
                 <div>
                   <Label className={fieldLabelCls}>Slug</Label>
                   <Input
@@ -3495,6 +3664,13 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                     />
                     Requires Full 5-Rank Chain
                   </label>
+                  <label className="flex items-center gap-2.5 text-sm text-slate-200 cursor-pointer">
+                    <Switch
+                      checked={perkDraft.isEnabled}
+                      onCheckedChange={(v) => setPerkDraft({ ...perkDraft, isEnabled: v })}
+                    />
+                    Enabled In Game
+                  </label>
                 </div>
                 <UnitStatModifiersEditor
                   context="perk"
@@ -3533,8 +3709,12 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                   <Button
                     type="button"
                     size="sm"
-                    disabled={busy}
+                    disabled={busy || !perkDraft.slug.trim() || !perkDraft.displayName.trim()}
                     onClick={async () => {
+                      if (!perkDraft.slug.trim() || !perkDraft.displayName.trim()) {
+                        setStatusMsg({ kind: 'err', text: 'Perk Slug and Display Name are required.' });
+                        return;
+                      }
                       setBusy(true);
                       try {
                         const res = await saveAdminPerk(perkDraft);
@@ -3610,14 +3790,14 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
         onDiscardAndContinue={() => {
           const next = pendingPilotSwitch;
           setPendingPilotSwitch(null);
-          if (next) setPilotDraft({ ...next });
+          if (next) resetPilotDraftTo(next);
         }}
         onSaveAndContinue={async () => {
           const next = pendingPilotSwitch;
           const ok = await handleSavePilot();
           if (ok && next) {
             setPendingPilotSwitch(null);
-            setPilotDraft({ ...next });
+            resetPilotDraftTo(next);
           }
         }}
       />

@@ -302,6 +302,35 @@ func FindNarrativeAssetReferences(filePath string) ([]models.NarrativeAssetRefer
 		rows.Close()
 	}
 
+	// 11. login_showcase_config (hero slides & wild card crests)
+	if rows, err := Conn.Query(`
+		SELECT na.id, 'Login Spread'
+		FROM narrative_assets na
+		JOIN login_showcase_config lsc ON lsc.id = 1
+		WHERE na.file_path = $1
+		  AND (
+			EXISTS (
+				SELECT 1
+				FROM jsonb_array_elements(COALESCE(lsc.config_json->'heroSlides', '[]'::jsonb)) elem
+				WHERE elem->>'assetId' = na.id::text
+			)
+			OR EXISTS (
+				SELECT 1
+				FROM jsonb_array_elements(COALESCE(lsc.config_json->'wildCard'->'crests', '[]'::jsonb)) elem
+				WHERE elem->>'assetId' = na.id::text
+			)
+		  )
+	`, filePath); err == nil {
+		for rows.Next() {
+			var id int
+			var lbl string
+			if rows.Scan(&id, &lbl) == nil {
+				refs = append(refs, models.NarrativeAssetReference{Table: "login_showcase_config", ID: id, Label: lbl})
+			}
+		}
+		rows.Close()
+	}
+
 	return refs, nil
 }
 

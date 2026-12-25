@@ -80,6 +80,7 @@ import {
 } from './AdminNavDrawer';
 import { EngineeringBayBackdrop, EngineeringSuitePills } from './EngineeringSuiteBar';
 import { SPAGameModesEditor } from './SPAGameModesEditor';
+import { SPALoginSpreadPanel } from './SPALoginSpreadPanel';
 import { SPAMediaLibraryPanel } from './SPAMediaLibraryPanel';
 import { SPAStorefrontAdminPanel } from './SPAStorefrontAdminPanel';
 import { SpacePiratesArenaLoreAIEditor } from './SpacePiratesArenaLoreAIEditor';
@@ -364,7 +365,7 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
   // Bridge shell-mounted VariableInfoModal "Jump to Tab" navigation into this workbench
   useEffect(() => {
     const configTab: AdminConfigTab | undefined =
-      activeTab === 'media' || activeTab === 'store'
+      activeTab === 'media' || activeTab === 'store' || activeTab === 'login-spread'
         ? undefined
         : activeTab === 'rulesets' && arenaConfigSubTab === 'modes'
           ? 'game-modes'
@@ -2002,6 +2003,10 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
             ) : activeTab === 'media' && spaAdminConfig ? (
               <div className="flex-1 min-h-0 w-full flex flex-col overflow-hidden">
                 <SPAMediaLibraryPanel category={navRoute.mediaCategory} />
+              </div>
+            ) : activeTab === 'login-spread' ? (
+              <div className="flex-1 min-h-0 w-full flex flex-col overflow-hidden">
+                <SPALoginSpreadPanel />
               </div>
             ) : (
             <ScrollArea className="flex-1 min-h-0">

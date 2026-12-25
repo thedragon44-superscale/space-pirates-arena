@@ -196,6 +196,8 @@ interface ColorFieldRowProps {
   label: string;
   value: string;
   fallback: string;
+  /** When true (optional override channels), reset clears to ''. Otherwise resets to fallback hex. */
+  allowClear?: boolean;
   onChange: (hex: string) => void;
 }
 
@@ -203,33 +205,39 @@ const ColorFieldRow: React.FC<ColorFieldRowProps> = ({
   label,
   value,
   fallback,
+  allowClear = false,
   onChange,
-}) => (
-  <div className="flex items-center justify-between gap-2 py-1 border-b border-[var(--spa-border-dim)]/50 last:border-b-0">
-    <span className="font-mono text-[10px] font-bold uppercase tracking-[0.08em] text-[var(--spa-text-secondary)] truncate">
-      {label}
-    </span>
-    <div className="flex items-center gap-1 shrink-0">
-      <ColorSwatchPicker
-        value={value || fallback}
-        onChange={onChange}
-        title={label}
-        showHexLabel
-      />
-      {value && (
-        <DeckIconButton
-          size="sm"
-          variant="outline"
-          title={`Reset ${label}`}
-          ariaLabel={`Reset ${label}`}
-          onClick={() => onChange('')}
-        >
-          <RotateCcw className="size-3" />
-        </DeckIconButton>
-      )}
+}) => {
+  const showReset = allowClear
+    ? Boolean(value)
+    : Boolean(value && value.trim().toLowerCase() !== fallback.trim().toLowerCase());
+  return (
+    <div className="flex items-center justify-between gap-2 py-1 border-b border-[var(--spa-border-dim)]/50 last:border-b-0">
+      <span className="font-mono text-[10px] font-bold uppercase tracking-[0.08em] text-[var(--spa-text-secondary)] truncate">
+        {label}
+      </span>
+      <div className="flex items-center gap-1 shrink-0">
+        <ColorSwatchPicker
+          value={value || fallback}
+          onChange={onChange}
+          title={label}
+          showHexLabel
+        />
+        {showReset && (
+          <DeckIconButton
+            size="sm"
+            variant="outline"
+            title={allowClear ? `Clear ${label}` : `Reset ${label} to ${fallback}`}
+            ariaLabel={`Reset ${label}`}
+            onClick={() => onChange(allowClear ? '' : fallback)}
+          >
+            <RotateCcw className="size-3" />
+          </DeckIconButton>
+        )}
+      </div>
     </div>
-  </div>
-);
+  );
+};
 
 export interface PilotCosmeticKitStudioProps {
   pilot: PilotProfile;
@@ -264,9 +272,20 @@ export const PilotCosmeticKitStudio: React.FC<PilotCosmeticKitStudioProps> = ({
   const [configOpen, setConfigOpen] = useState(true);
   const [activeTab, setActiveTab] = useState<StudioTab>('hull');
   const [jsonValid, setJsonValid] = useState(true);
-  const [previewUnit, setPreviewUnit] = useState<string>(
-    () => pilot.preferredUnitClass || 'corsair_interceptor'
+  const [previewUnit, setPreviewUnit] = useState<string>(() =>
+    pilot.preferredUnitClass && UNIT_ASSET_FILENAMES[pilot.preferredUnitClass]
+      ? pilot.preferredUnitClass
+      : 'viper_interceptor'
   );
+
+  // Auto-sync preview hull whenever the selected pilot or preferred hull changes
+  useEffect(() => {
+    if (pilot.preferredUnitClass && UNIT_ASSET_FILENAMES[pilot.preferredUnitClass]) {
+      setPreviewUnit(pilot.preferredUnitClass);
+    } else {
+      setPreviewUnit('viper_interceptor');
+    }
+  }, [pilot.pilotId, pilot.preferredUnitClass]);
 
   // Load LoreNation catalog (including custom esports teams) for teamFactionKey binding
   useEffect(() => {
@@ -301,6 +320,15 @@ export const PilotCosmeticKitStudio: React.FC<PilotCosmeticKitStudioProps> = ({
     const base: TacticalSelectOption[] = [
       { value: '0', label: 'No Signature Kit Bound' },
     ];
+    if (draftKit && draftKit.id === 0) {
+      base.push({
+        value: '__draft__',
+        label: draftKit.displayName?.trim() || 'Untitled Draft Kit',
+        colorDot: draftKit.primaryHex || '#22d3ee',
+        badge: 'DRAFT',
+        metaRight: 'UNSAVED',
+      });
+    }
     for (const k of allKits) {
       base.push({
         value: String(k.id),
@@ -312,7 +340,7 @@ export const PilotCosmeticKitStudio: React.FC<PilotCosmeticKitStudioProps> = ({
       });
     }
     return base;
-  }, [allKits]);
+  }, [allKits, draftKit]);
 
   const nationSelectOptions = useMemo<TacticalSelectOption[]>(() => {
     const opts: TacticalSelectOption[] = [
@@ -344,7 +372,7 @@ export const PilotCosmeticKitStudio: React.FC<PilotCosmeticKitStudioProps> = ({
       ? previewUnit
       : pilot.preferredUnitClass && UNIT_ASSET_FILENAMES[pilot.preferredUnitClass]
       ? pilot.preferredUnitClass
-      : 'corsair_interceptor';
+      : 'viper_interceptor';
 
   const fx = useMemo(
     () => normalizeSPACosmeticKitExtendedFX(draftKit?.extendedFx),
@@ -465,6 +493,15 @@ export const PilotCosmeticKitStudio: React.FC<PilotCosmeticKitStudioProps> = ({
 
   const handleSaveKitDirect = async () => {
     if (!draftKit || !jsonValid) return;
+    if (!draftKit.displayName.trim() || !draftKit.slug.trim()) {
+      onStatus?.({
+        kind: 'err',
+        text: 'Kit Display Name and Slug are required before saving.',
+      });
+      setActiveTab('kit');
+      setConfigOpen(true);
+      return;
+    }
     setSavingKit(true);
     try {
       const payload: SPACosmeticKit = {
@@ -797,6 +834,7 @@ export const PilotCosmeticKitStudio: React.FC<PilotCosmeticKitStudioProps> = ({
                       label="Tertiary Trim (Zone 3)"
                       value={fx.tertiaryHex}
                       fallback="#fbbf24"
+                      allowClear
                       onChange={(hex) => updateFx('tertiaryHex', hex)}
                     />
                     <ColorFieldRow
@@ -955,6 +993,7 @@ export const PilotCosmeticKitStudio: React.FC<PilotCosmeticKitStudioProps> = ({
                       label="Decal Color"
                       value={fx.decalColorHex}
                       fallback={fx.tertiaryHex || '#f8fafc'}
+                      allowClear
                       onChange={(hex) => updateFx('decalColorHex', hex)}
                     />
                   </div>
@@ -1086,7 +1125,7 @@ export const PilotCosmeticKitStudio: React.FC<PilotCosmeticKitStudioProps> = ({
                   accent="cyan"
                   value={fx.shieldOpacity}
                   min={0.2}
-                  max={1.8}
+                  max={1.5}
                   step={0.05}
                   onChange={(v) => updateFx('shieldOpacity', v)}
                 />
@@ -1161,7 +1200,7 @@ export const PilotCosmeticKitStudio: React.FC<PilotCosmeticKitStudioProps> = ({
                   accent="magenta"
                   value={fx.shieldCrestScale}
                   min={0.2}
-                  max={1.3}
+                  max={1.25}
                   step={0.02}
                   onChange={(v) => updateFx('shieldCrestScale', v)}
                 />
@@ -1170,7 +1209,7 @@ export const PilotCosmeticKitStudio: React.FC<PilotCosmeticKitStudioProps> = ({
                   accent="magenta"
                   value={fx.shieldCrestOpacity}
                   min={0}
-                  max={1.4}
+                  max={1}
                   step={0.02}
                   onChange={(v) => updateFx('shieldCrestOpacity', v)}
                 />
@@ -1261,7 +1300,7 @@ export const PilotCosmeticKitStudio: React.FC<PilotCosmeticKitStudioProps> = ({
                   label="Core Ratio"
                   accent="amber"
                   value={fx.trailCoreRatio}
-                  min={0.12}
+                  min={0.15}
                   max={0.85}
                   step={0.02}
                   onChange={(v) => updateFx('trailCoreRatio', v)}
@@ -1310,6 +1349,7 @@ export const PilotCosmeticKitStudio: React.FC<PilotCosmeticKitStudioProps> = ({
                     label="Explosion Secondary"
                     value={fx.explosionSecondaryHex}
                     fallback="#38bdf8"
+                    allowClear
                     onChange={(hex) => updateFx('explosionSecondaryHex', hex)}
                   />
                 </TacticalField>
@@ -1358,7 +1398,7 @@ export const PilotCosmeticKitStudio: React.FC<PilotCosmeticKitStudioProps> = ({
                   label="Tracer Length Scale"
                   accent="cyan"
                   value={fx.tracerLengthScale}
-                  min={0.3}
+                  min={0.4}
                   max={2.5}
                   step={0.05}
                   unit="x"
@@ -1454,7 +1494,7 @@ export const PilotCosmeticKitStudio: React.FC<PilotCosmeticKitStudioProps> = ({
                   accent="magenta"
                   value={fx.cardPortraitRimGain}
                   min={0}
-                  max={2.5}
+                  max={2}
                   step={0.05}
                   unit="x"
                   onChange={(v) => updateFx('cardPortraitRimGain', v)}
@@ -1498,9 +1538,10 @@ export const PilotCosmeticKitStudio: React.FC<PilotCosmeticKitStudioProps> = ({
               placeholder="Select bound kit..."
               searchPlaceholder="Filter kits..."
               disabled={busy || savingKit}
-              value={String(draftKit?.id ?? 0)}
+              value={draftKit ? (draftKit.id > 0 ? String(draftKit.id) : '__draft__') : '0'}
               options={kitSelectOptions}
               onValueChange={(val) => {
+                if (val === '__draft__') return;
                 const id = Number(val);
                 if (id === 0) {
                   onBindExistingKit(null);

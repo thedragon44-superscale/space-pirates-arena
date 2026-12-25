@@ -12,6 +12,7 @@ import {
   GitBranch,
   Image as ImageIcon,
   Layers,
+  LayoutTemplate,
   Menu,
   Mic,
   Music,
@@ -43,7 +44,11 @@ import {
 } from '@/components/ui/tooltip';
 import { ChamferButton, TacticalKeycap } from '@/components/ui/tactical';
 
-export type SPAAdminTab = Exclude<AdminConfigTab, 'game-modes'> | 'media' | 'store';
+export type SPAAdminTab =
+  | Exclude<AdminConfigTab, 'game-modes'>
+  | 'media'
+  | 'store'
+  | 'login-spread';
 export type ArenaConfigSubTab = 'rulesets' | 'modes';
 export type LoreAISubTab = 'commanders' | 'pilots' | 'lore';
 export type PilotCreatorSubTab = 'editor' | 'evo' | 'packs' | 'catalog';
@@ -115,6 +120,11 @@ const TOP_TAB_META: Record<
     label: 'Media Library',
     accent: 'cyan',
     icon: <Music className="size-3.5" />,
+  },
+  'login-spread': {
+    label: 'Login Spread',
+    accent: 'cyan',
+    icon: <LayoutTemplate className="size-3.5" />,
   },
   store: {
     label: 'Storefront & Promos',
@@ -664,7 +674,28 @@ export const AdminNavDrawer: React.FC<AdminNavDrawerProps> = ({
               )}
             </div>
 
-            {/* 7. STOREFRONT & PROMOS */}
+            {/* 7. LOGIN SPREAD */}
+            <div className="pt-1 mt-1 border-t border-[var(--spa-border-dim)]/60">
+              <button
+                type="button"
+                onClick={() => navigate({ tab: 'login-spread' })}
+                className={cn(
+                  'w-full flex items-center justify-between gap-2 px-2.5 py-2 spa-chamfer-sm border text-left spa-snap cursor-pointer',
+                  route.tab === 'login-spread'
+                    ? 'bg-[rgba(0,229,255,0.14)] border-[var(--spa-border-cyan)] text-[var(--spa-cyan)]'
+                    : 'border-transparent text-[var(--spa-text-primary)] hover:bg-white/[0.04] hover:border-[var(--spa-border-dim)]'
+                )}
+              >
+                <span className="flex items-center gap-2 min-w-0">
+                  <LayoutTemplate className="size-3.5 shrink-0 text-[var(--spa-cyan)]" />
+                  <span className="font-display text-[11px] font-bold uppercase tracking-[0.11em] truncate">
+                    Login Spread
+                  </span>
+                </span>
+              </button>
+            </div>
+
+            {/* 8. STOREFRONT & PROMOS */}
             <div className="pt-1 mt-1 border-t border-[var(--spa-border-dim)]/60">
               <button
                 type="button"
@@ -937,6 +968,15 @@ const RAIL_BAYS: readonly RailBayGroup[] = [
         isActive: (r) => r.tab === 'media' && r.mediaCategory === 'backdrop',
         patch: { tab: 'media', mediaCategory: 'backdrop' },
       },
+      {
+        id: 'login-spread',
+        label: 'Login Spread',
+        shortTitle: 'Login Spread',
+        icon: <LayoutTemplate className="size-4" />,
+        accent: 'cyan',
+        isActive: (r) => r.tab === 'login-spread',
+        patch: { tab: 'login-spread' },
+      },
     ],
   },
 ];
@@ -1113,7 +1153,7 @@ export const AdminEngineeringRail: React.FC<AdminEngineeringRailProps> = ({
         {/* Bottom Collapse Hint */}
         {expanded && (
           <div className="shrink-0 px-3 py-1.5 border-t-2 border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)] flex items-center justify-between text-[9px] font-mono text-[var(--spa-text-muted)]">
-            <span>[14 WORKSPACES · 5 BAYS]</span>
+            <span>[15 WORKSPACES · 5 BAYS]</span>
             <ChevronLeft className="size-3" />
           </div>
         )}

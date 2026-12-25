@@ -1,9 +1,8 @@
 // src/components/barracks/BarracksView.tsx
-// FLEET Command Hub (Phase 2.3):
+// FLEET Command Hub:
 //   Backdrop: /assets/ui/hangar_bay_backdrop.webp + dark legibility scrim (zero backdrop-filter)
-//   Sub-Tab 1: Loadouts & Docking (615px FleetDockCard + Pilot Quick-Assign Rail)
-//   Sub-Tab 2: Pilots & Evolution (Full-width searchable CCG library + PilotInspectEvoModal)
-//   Sub-Tab 3: Hangar 3D Cosmetics (Embedded WebGL2 UnitWebGLInspect turntable workspace)
+//   Sub-Tab 1: Loadouts & Docking (FleetDockCard + PilotEnlistmentModal)
+//   Sub-Tab 2: Pilots & Kits (Unified PilotKitLibraryWorkspace: 3-col roster, 3D WebGL2 viewer, 2:3 card, inline kit/cosmetic/evo deck)
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
@@ -13,17 +12,12 @@ import {
   Layers,
   RefreshCw,
   Save,
-  Search,
-  Sparkles,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
-import { ScrollArea } from '@/components/ui/scroll-area';
-import { Switch } from '@/components/ui/switch';
 import {
   ChamferButton,
   SecondaryWorkbenchBar,
-  TacticalFrame,
 } from '@/components/ui/tactical';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { useNavigationGuard, useSubmodeTag } from '../../config/shellStore';
@@ -48,21 +42,17 @@ import {
 import type { PilotProfile } from '../../services/pilotAdminService';
 import type { PlayerSession } from '../../services/walletService';
 import { ALL_SQUAD_IDS } from '../../utils/groupingColors';
-import { resolveNarrativeMediaUrl } from '../../utils/mediaUrl';
 import { validateFleetPilots } from '../../utils/pilotFleetValidation';
 import {
   FleetDockCard,
   type FleetDockPilotContext,
   buildSquadsMap,
 } from '../common/FleetDockCard';
-import { PilotCcgCard } from '../common/PilotCcgCard';
 import {
   PilotEnlistmentModal,
   type PilotEnlistmentTarget,
 } from '../common/PilotEnlistmentModal';
-import { RankSymbolIcon } from '../common/RankSymbolIcon';
-import { ArenaHangarWorkspace } from '../spacePiratesArena/ArenaHangarModal';
-import { PilotInspectEvoModal } from '../spacePiratesArena/PilotInspectEvoModal';
+import { PilotKitLibraryWorkspace } from './PilotKitLibraryWorkspace';
 
 export interface BarracksViewProps {
   player: PlayerSession;
@@ -71,7 +61,7 @@ export interface BarracksViewProps {
   exitLabel?: string;
 }
 
-type FleetSubTab = 'loadouts' | 'pilots' | 'hangar';
+type FleetSubTab = 'loadouts' | 'pilots';
 
 const LOADOUT_SLOTS = [1, 2, 3, 4, 5] as const;
 
@@ -130,9 +120,7 @@ export const BarracksView: React.FC<BarracksViewProps> = ({
   useSubmodeTag(
     fleetTab === 'loadouts'
       ? 'Fleet · Loadouts & Docking'
-      : fleetTab === 'pilots'
-      ? 'Fleet · Pilots & Evolution'
-      : 'Fleet · Hangar 3D Cosmetics'
+      : 'Fleet · Pilots & Kits'
   );
 
   const [config, setConfig] = useState<SPAConfigSnapshot | null>(null);
@@ -150,16 +138,8 @@ export const BarracksView: React.FC<BarracksViewProps> = ({
   // Pilot enlistment modal target
   const [pickingTarget, setPickingTarget] = useState<PilotEnlistmentTarget | null>(null);
 
-  // Library filters (visual Faction Crest chips + RankSymbolIcon chips)
-  const [libSearch, setLibSearch] = useState<string>('');
-  const [libRank, setLibRank] = useState<string>('all');
-  const [libFaction, setLibFaction] = useState<string>('all');
-  const [libOwnedOnly, setLibOwnedOnly] = useState<boolean>(false);
-  const [brokenCrests, setBrokenCrests] = useState<Record<string, boolean>>({});
-
-  // Inspection / Evo / Dismantle modal
-  const [inspectPilotId, setInspectPilotId] = useState<number | null>(null);
-  const [inspectOpen, setInspectOpen] = useState<boolean>(false);
+  // Jump-to-pilot target when inspecting a slotted bay from Loadouts & Docking
+  const [initialInspectPilotId, setInitialInspectPilotId] = useState<number | null>(null);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -222,29 +202,11 @@ export const BarracksView: React.FC<BarracksViewProps> = ({
     return m;
   }, [pilotCatalog]);
 
-  const factionsByKey = useMemo(() => {
-    const m = new Map(pilotCatalog?.factions?.map((f) => [f.nationKey, f]) ?? []);
-    return m;
-  }, [pilotCatalog]);
-
-  const doctrinesById = useMemo(() => {
-    const m = new Map(pilotCatalog?.doctrines.map((d) => [d.doctrineId, d]) ?? []);
-    return m;
-  }, [pilotCatalog]);
-
-  const skillsById = useMemo(() => {
-    const m = new Map(pilotCatalog?.skills.map((s) => [s.skillId, s]) ?? []);
-    return m;
-  }, [pilotCatalog]);
-
-  const perksById = useMemo(() => {
-    const m = new Map(pilotCatalog?.perks.map((p) => [p.perkId, p]) ?? []);
-    return m;
-  }, [pilotCatalog]);
-
-  const getOwnedCount = useCallback(
-    (pilotId: number): number | undefined =>
-      inventory ? inventory.ownedCounts?.[String(pilotId)] ?? 0 : undefined,
+  const totalPacksOwned = useMemo(
+    () =>
+      inventory
+        ? Object.values(inventory.packs ?? {}).reduce((a, b) => a + (b > 0 ? b : 0), 0)
+        : 0,
     [inventory]
   );
 
@@ -457,42 +419,6 @@ export const BarracksView: React.FC<BarracksViewProps> = ({
     }
   };
 
-  const libraryFactions = useMemo(() => {
-    const s = new Set<string>();
-    for (const p of pilotCatalog?.pilots ?? []) {
-      if (p.factionSlug) s.add(p.factionSlug);
-    }
-    return Array.from(s).sort();
-  }, [pilotCatalog]);
-
-  const libraryPilots = useMemo(() => {
-    if (!pilotCatalog) return [];
-    const q = libSearch.trim().toLowerCase();
-    return pilotCatalog.pilots
-      .filter((p) => {
-        if (libRank !== 'all' && p.rankSlug !== libRank) return false;
-        if (libFaction !== 'all' && p.factionSlug !== libFaction) return false;
-        const owned = getOwnedCount(p.pilotId);
-        if (libOwnedOnly && owned !== undefined && owned < 1) return false;
-        if (
-          q &&
-          !p.name.toLowerCase().includes(q) &&
-          !p.slug.toLowerCase().includes(q) &&
-          !p.factionSlug.toLowerCase().includes(q) &&
-          !(p.preferredUnitClass || '').toLowerCase().includes(q)
-        ) {
-          return false;
-        }
-        return true;
-      })
-      .sort((a, b) => {
-        const ra = ranksBySlug.get(a.rankSlug)?.rankOrder ?? 0;
-        const rb = ranksBySlug.get(b.rankSlug)?.rankOrder ?? 0;
-        if (ra !== rb) return rb - ra;
-        return a.name.localeCompare(b.name);
-      });
-  }, [pilotCatalog, libSearch, libRank, libFaction, libOwnedOnly, ranksBySlug, getOwnedCount]);
-
   const pilotDockContext = useMemo<FleetDockPilotContext | undefined>(() => {
     if (!pilotCatalog || !config) return undefined;
     return {
@@ -502,128 +428,14 @@ export const BarracksView: React.FC<BarracksViewProps> = ({
         setPickingTarget(target);
       },
       onClearPilot: handleClearPilot,
-      onInspectPilot: inventory
-        ? (pilotId) => {
-            setInspectPilotId(pilotId);
-            setInspectOpen(true);
-          }
-        : undefined,
+      onInspectPilot: (pilotId) => {
+        setInitialInspectPilotId(pilotId);
+        setFleetTab('pilots');
+      },
     };
-  }, [pilotCatalog, config, validation.slotErrors, handleClearPilot, inventory]);
+  }, [pilotCatalog, config, validation.slotErrors, handleClearPilot]);
 
   const showOverlayBackButton = Boolean(exitLabel && exitLabel !== 'Main Menu');
-
-  const renderVisualPilotFilters = (compact = false) => (
-    <div className="flex flex-col gap-2 shrink-0">
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="relative flex-1 min-w-[180px]">
-          <Search className="size-3.5 text-[var(--spa-text-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <Input
-            value={libSearch}
-            onChange={(e) => setLibSearch(e.target.value)}
-            placeholder="Search pilot, hull, faction..."
-            className={`rounded-none pl-8 text-xs font-mono bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] ${
-              compact ? 'h-7' : 'h-8'
-            }`}
-          />
-        </div>
-        <label className="inline-flex items-center gap-1.5 text-[11px] font-mono text-[var(--spa-text-secondary)] cursor-pointer shrink-0">
-          <Switch checked={libOwnedOnly} onCheckedChange={setLibOwnedOnly} />
-          <span>Owned</span>
-        </label>
-        <span className="font-mono text-[10px] text-[var(--spa-text-muted)] spa-tabular shrink-0">
-          {libraryPilots.length} pilots
-        </span>
-      </div>
-
-      {/* Visual Faction Crest Filter Chips (replaces native <select>) */}
-      <div className="flex flex-wrap items-center gap-1">
-        <button
-          type="button"
-          onClick={() => setLibFaction('all')}
-          className={`px-2 py-0.5 spa-chamfer-sm border text-[10px] font-mono uppercase spa-snap cursor-pointer ${
-            libFaction === 'all'
-              ? 'border-[var(--spa-amber)] bg-[var(--spa-amber-dim)] text-[var(--spa-amber-hot)]'
-              : 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]'
-          }`}
-        >
-          All Factions
-        </button>
-        {libraryFactions.map((fKey) => {
-          const faction = factionsByKey.get(fKey);
-          const name = faction?.name ?? fKey;
-          const crestUrl = resolveNarrativeMediaUrl(faction?.symbolAssetKey);
-          const accent = faction?.accentColor || '#00e5ff';
-          const active = libFaction === fKey;
-          return (
-            <button
-              key={fKey}
-              type="button"
-              onClick={() => setLibFaction(fKey)}
-              className={`inline-flex items-center gap-1.5 px-2 py-0.5 spa-chamfer-sm border text-[10px] font-mono spa-snap cursor-pointer ${
-                active
-                  ? 'border-[var(--spa-cyan)] bg-[var(--spa-cyan-dim)] text-white'
-                  : 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]'
-              }`}
-            >
-              {crestUrl && !brokenCrests[fKey] ? (
-                <img
-                  src={crestUrl}
-                  alt=""
-                  onError={() => setBrokenCrests((prev) => ({ ...prev, [fKey]: true }))}
-                  className="size-3.5 object-contain shrink-0"
-                  draggable={false}
-                />
-              ) : (
-                <span
-                  className="size-2 shrink-0"
-                  style={{ backgroundColor: accent }}
-                />
-              )}
-              <span className="truncate max-w-[110px]">{name}</span>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Visual RankSymbolIcon Filter Chips */}
-      <div className="flex flex-wrap items-center gap-1">
-        <button
-          type="button"
-          onClick={() => setLibRank('all')}
-          className={`px-2 py-0.5 spa-chamfer-sm border text-[10px] font-mono uppercase spa-snap cursor-pointer ${
-            libRank === 'all'
-              ? 'border-[var(--spa-amber)] bg-[var(--spa-amber-dim)] text-[var(--spa-amber-hot)]'
-              : 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]'
-          }`}
-        >
-          All Ranks
-        </button>
-        {(pilotCatalog?.ranks ?? []).map((r) => (
-          <button
-            key={r.rankSlug}
-            type="button"
-            onClick={() => setLibRank(r.rankSlug)}
-            title={r.displayName}
-            className={`inline-flex items-center gap-1 px-1.5 py-0.5 spa-chamfer-sm border text-[10px] font-mono uppercase spa-snap cursor-pointer ${
-              libRank === r.rankSlug
-                ? 'border-[var(--spa-cyan)] bg-[var(--spa-cyan-dim)] text-[var(--spa-cyan)]'
-                : 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]'
-            }`}
-          >
-            <RankSymbolIcon
-              symbolKey={r.symbolKey}
-              rankSlug={r.rankSlug}
-              primaryColor={r.accentColor || undefined}
-              secondaryColor={r.accentColorSecondary || undefined}
-              size={11}
-            />
-            <span>{r.abbreviation}</span>
-          </button>
-        ))}
-      </div>
-    </div>
-  );
 
   return (
     <TooltipProvider delay={150}>
@@ -668,13 +480,8 @@ export const BarracksView: React.FC<BarracksViewProps> = ({
                     },
                     {
                       id: 'pilots' as const,
-                      label: 'Pilots & Evolution',
+                      label: 'Pilots & Kits',
                       icon: <GitBranch className="size-3.5" />,
-                    },
-                    {
-                      id: 'hangar' as const,
-                      label: 'Hangar 3D Cosmetics',
-                      icon: <Sparkles className="size-3.5" />,
                     },
                   ] as const
                 ).map((t) => (
@@ -778,7 +585,7 @@ export const BarracksView: React.FC<BarracksViewProps> = ({
                 </ChamferButton>
               </div>
             ) : fleetTab === 'pilots' && inventory ? (
-              <div className="flex items-center gap-2 font-mono text-[10px] spa-tabular">
+              <div className="flex items-center gap-1.5 font-mono text-[10px] spa-tabular">
                 <span className="text-[var(--spa-text-muted)] uppercase hidden sm:inline">
                   Materials:
                 </span>
@@ -790,6 +597,9 @@ export const BarracksView: React.FC<BarracksViewProps> = ({
                 </Badge>
                 <Badge variant="outline" className="h-6 rounded-none border-purple-500/50 text-purple-300">
                   T3: {inventory.resources.tier3}
+                </Badge>
+                <Badge variant="outline" className="h-6 rounded-none border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)]">
+                  Packs: {totalPacksOwned}
                 </Badge>
               </div>
             ) : null
@@ -898,62 +708,27 @@ export const BarracksView: React.FC<BarracksViewProps> = ({
                 />
               </div>
             </div>
-          ) : fleetTab === 'pilots' ? (
-            /* Sub-Tab 2: Full-Width Searchable Pilots & Evolution Library */
-            <TacticalFrame
-              variant="telemetry"
-              chamfer="md"
-              accent="amber"
-              className="flex-1 min-h-0 font-sans"
-              headerLeft={<span>Command Pilot Library · Click Any Card to Inspect &amp; Evolve</span>}
-              headerRight={
-                <span className="spa-tabular">{libraryPilots.length} Profiles</span>
-              }
-              contentClassName="p-3.5 gap-3 flex flex-col min-h-0 overflow-hidden"
-            >
-              {renderVisualPilotFilters(false)}
-
-              <ScrollArea className="flex-1 min-h-0 pr-2">
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3 pb-2">
-                  {libraryPilots.map((pilot) => (
-                    <PilotCcgCard
-                      key={pilot.pilotId}
-                      pilot={pilot}
-                      rank={ranksBySlug.get(pilot.rankSlug)}
-                      faction={factionsByKey.get(pilot.factionSlug)}
-                      doctrinesById={doctrinesById}
-                      skillsById={skillsById}
-                      perksById={perksById}
-                      ownedCount={getOwnedCount(pilot.pilotId)}
-                      slottedLabel={slotLabelByPilotId.get(pilot.pilotId) ?? null}
-                      compact
-                      onClick={() => {
-                        setInspectPilotId(pilot.pilotId);
-                        setInspectOpen(true);
-                      }}
-                    />
-                  ))}
-                  {libraryPilots.length === 0 && (
-                    <div className="col-span-full py-14 text-center text-xs font-mono text-[var(--spa-text-muted)]">
-                      No pilots match this filter.
-                    </div>
-                  )}
-                </div>
-              </ScrollArea>
-            </TacticalFrame>
+          ) : pilotCatalog ? (
+            /* Sub-Tab 2: Unified Pilots & Kits Library Workspace */
+            <PilotKitLibraryWorkspace
+              catalog={pilotCatalog}
+              inventory={inventory}
+              units={config.units}
+              slotLabelByPilotId={slotLabelByPilotId}
+              initialPilotId={initialInspectPilotId}
+              onInventoryUpdated={(nextInv) => {
+                setInventory(nextInv);
+                const totalPacks = Object.values(nextInv.packs ?? {}).reduce(
+                  (a, b) => a + (b > 0 ? b : 0),
+                  0
+                );
+                useStoreCartStore.getState().setUnopenedPacksCount(totalPacks);
+              }}
+            />
           ) : (
-            /* Sub-Tab 3: First-Class Embedded Hangar 3D Cosmetics Workspace */
-            <TacticalFrame
-              variant="telemetry"
-              chamfer="md"
-              accent="cyan"
-              className="flex-1 min-h-0"
-              headerLeft={<span>Hangar 3D Cosmetics Bay · Live WebGL2 Turntable</span>}
-              headerRight={<span>GGX Livery · Trail · Shield</span>}
-              contentClassName="p-3.5 flex flex-col min-h-0 overflow-hidden"
-            >
-              <ArenaHangarWorkspace units={config.units} active={fleetTab === 'hangar'} embedded />
-            </TacticalFrame>
+            <div className="flex-1 flex items-center justify-center font-mono text-xs uppercase tracking-[0.16em] text-[var(--spa-text-muted)]">
+              Pilot catalog unavailable.
+            </div>
           )}
         </div>
 
@@ -975,25 +750,6 @@ export const BarracksView: React.FC<BarracksViewProps> = ({
             onAssign={handleAssignPilot}
             onRevertToDrone={(t) => handleClearPilot(t.squadId, t.shipIndex)}
             onClose={() => setPickingTarget(null)}
-          />
-        )}
-
-        {/* Pilot Inspection, Full Linear Evo Tree & Dismantle Modal */}
-        {pilotCatalog && inventory && (
-          <PilotInspectEvoModal
-            open={inspectOpen}
-            initialPilotId={inspectPilotId}
-            catalog={pilotCatalog}
-            inventory={inventory}
-            onInventoryUpdated={(nextInv) => {
-              setInventory(nextInv);
-              const totalPacks = Object.values(nextInv.packs ?? {}).reduce(
-                (a, b) => a + (b > 0 ? b : 0),
-                0
-              );
-              useStoreCartStore.getState().setUnopenedPacksCount(totalPacks);
-            }}
-            onClose={() => setInspectOpen(false)}
           />
         )}
       </div>

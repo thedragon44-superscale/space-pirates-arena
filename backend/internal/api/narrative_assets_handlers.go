@@ -861,6 +861,8 @@ func AdminNarrativeAssetByIDHandler(w http.ResponseWriter, r *http.Request) {
 		invalidatePublicBgmCache()
 	} else if asset.Category == "sfx" || asset.Category == "voice" {
 		invalidatePublicSfxCache()
+	} else if asset.Category == "backdrop" || asset.Category == "portrait" {
+		db.InvalidateLoginShowcaseCache()
 	}
 
 	// Remove backing file and optional thumbnail from MinIO or local ./assets/narrative/ safely

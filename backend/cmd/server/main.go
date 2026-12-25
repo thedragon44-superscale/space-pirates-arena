@@ -30,6 +30,9 @@ func main() {
 	if err := db.LoadCampaignCache(); err != nil {
 		log.Printf("⚠️ Failed to load Campaign & Narrative cache: %v", err)
 	}
+	if err := db.LoadLoginShowcaseCache(); err != nil {
+		log.Printf("⚠️ Failed to load Login Showcase cache: %v", err)
+	}
 
 	// --- WEBSOCKET ROUTES ---
 
@@ -43,6 +46,8 @@ func main() {
 	http.HandleFunc("/api/login", api.LoginHandler)
 	http.HandleFunc("/api/register", api.RegisterHandler)
 	http.HandleFunc("/api/me", api.GetMeHandler)
+	http.HandleFunc("/api/public/login-showcase", api.GetPublicLoginShowcaseHandler)
+	http.HandleFunc("/api/admin/login-showcase", api.AdminLoginShowcaseHandler)
 	http.HandleFunc("/api/admin/players", api.AdminListPlayersHandler)
 	http.HandleFunc("/api/admin/players/create", api.AdminCreatePlayerHandler)
 	http.HandleFunc("/api/admin/players/update", api.AdminUpdatePlayerHandler)
