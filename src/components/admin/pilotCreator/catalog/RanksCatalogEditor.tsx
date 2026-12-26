@@ -1,0 +1,358 @@
+import React from 'react';
+import { Save } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Switch } from '@/components/ui/switch';
+import { TacticalSelect } from '@/components/admin/ui';
+import {
+  type PilotAdminCatalogResponse,
+  type PilotRank,
+  saveAdminPilotRank,
+} from '../../../../services/pilotAdminService';
+import { RANK_SYMBOL_OPTIONS, RankSymbolIcon } from '../../../common/RankSymbolIcon';
+import { ColorSwatchPicker } from '../../../common/color/ColorSwatchPicker';
+import {
+  type DoctrineFilterKey,
+  type StatusBanner,
+  fieldLabelCls,
+  formatEnumLabel,
+  inputCls,
+  monoInputCls,
+} from '../pilotCreatorUtils';
+
+export interface DoctrineCounts {
+  total: number;
+  byRankOrder: Map<number, number>;
+  degraded: number;
+  drone: number;
+}
+
+export interface RanksCatalogEditorProps {
+  ranks: PilotRank[];
+  rankDraft: PilotRank | null;
+  doctrineCounts: DoctrineCounts;
+  busy: boolean;
+  onSelectRank: (rank: PilotRank) => void;
+  onChangeRankDraft: (next: PilotRank) => void;
+  onJumpToDoctrines: (filter: DoctrineFilterKey) => void;
+  onBusyChange: (busy: boolean) => void;
+  onCatalogUpdated: (next: PilotAdminCatalogResponse) => void;
+  onStatus: (msg: StatusBanner | null) => void;
+}
+
+export const RanksCatalogEditor: React.FC<RanksCatalogEditorProps> = ({
+  ranks,
+  rankDraft,
+  doctrineCounts,
+  busy,
+  onSelectRank,
+  onChangeRankDraft,
+  onJumpToDoctrines,
+  onBusyChange,
+  onCatalogUpdated,
+  onStatus,
+}) => {
+  return (
+    <div className="flex-1 min-h-0 overflow-hidden grid grid-cols-1 lg:grid-cols-12 gap-5">
+      <div className="lg:col-span-5 h-full min-h-0 overflow-y-auto pr-1 flex flex-col gap-2">
+        {ranks.map((r) => {
+          const personalCount = doctrineCounts.byRankOrder.get(r.rankOrder) ?? 0;
+          return (
+            <div
+              key={r.rankSlug}
+              role="button"
+              tabIndex={0}
+              onClick={() => onSelectRank({ ...r })}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  onSelectRank({ ...r });
+                }
+              }}
+              className={`p-3 rounded-lg border text-left transition cursor-pointer flex items-center gap-3 ${
+                rankDraft?.rankSlug === r.rankSlug
+                  ? 'border-amber-400 bg-amber-500/15'
+                  : 'border-slate-800 bg-slate-900/60 hover:border-slate-600'
+              }`}
+            >
+              <div
+                className="size-10 rounded-full border-2 flex items-center justify-center shrink-0 bg-slate-950"
+                style={{ borderColor: r.accentColor || '#64748b' }}
+              >
+                <RankSymbolIcon
+                  symbolKey={r.symbolKey}
+                  rankSlug={r.rankSlug}
+                  primaryColor={r.accentColor || undefined}
+                  secondaryColor={r.accentColorSecondary || undefined}
+                  size={24}
+                  variant="medallion"
+                />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-semibold text-slate-100 truncate">
+                    {r.rankOrder}. {r.displayName} ({r.abbreviation})
+                  </span>
+                  <span className="text-xs font-mono text-amber-300 shrink-0">
+                    {formatEnumLabel(r.brainLayer)}
+                  </span>
+                </div>
+                <div className="text-xs text-slate-400 mt-0.5 font-mono">
+                  Squad {r.maxPerSquad} · Batt {r.maxPerBattalion ?? '∞'} · Fleet{' '}
+                  {r.maxPerFleet ?? '∞'} · CmdShip:{r.canPilotCommandShip ? 'Y' : 'N'}
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onJumpToDoctrines(`rank:${r.rankOrder}`);
+                    }}
+                    className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-mono font-medium bg-amber-500/15 text-amber-200 border border-amber-500/35 hover:bg-amber-500/25 transition cursor-pointer"
+                    title={`Filter Doctrine Catalog to ${r.displayName} (${r.brainLayer})`}
+                  >
+                    {personalCount} {r.rankOrder === 1 ? 'personal' : 'officer'}
+                  </button>
+                  {r.rankOrder === 1 && doctrineCounts.degraded > 0 && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onJumpToDoctrines('degraded');
+                      }}
+                      className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-mono font-medium bg-orange-500/15 text-orange-200 border border-orange-500/35 hover:bg-orange-500/25 transition cursor-pointer"
+                      title="Filter Doctrine Catalog to Degraded Officer Defaults"
+                    >
+                      +{doctrineCounts.degraded} degraded
+                    </button>
+                  )}
+                  {r.rankOrder === 1 && doctrineCounts.drone > 0 && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onJumpToDoctrines('drone');
+                      }}
+                      className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-mono font-medium bg-cyan-500/15 text-cyan-200 border border-cyan-500/35 hover:bg-cyan-500/25 transition cursor-pointer"
+                      title="Filter Doctrine Catalog to Class-Locked Drone Fallbacks"
+                    >
+                      +{doctrineCounts.drone} drone
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          );
+        })}
+        <div className="text-[11px] font-mono text-slate-400 px-1 pt-1 flex items-center justify-between">
+          <span>Total catalog doctrines: {doctrineCounts.total}</span>
+          <button
+            type="button"
+            onClick={() => onJumpToDoctrines('all')}
+            className="text-amber-300 hover:text-amber-200 underline cursor-pointer"
+          >
+            View all →
+          </button>
+        </div>
+      </div>
+
+      {rankDraft && (
+        <div className="lg:col-span-7 h-full min-h-0 overflow-y-auto rounded-lg border border-slate-800 bg-slate-950/75 p-5 flex flex-col gap-4">
+          <div className="flex items-center gap-3 border-b border-slate-800 pb-3">
+            <div
+              className="size-12 rounded-full border-2 flex items-center justify-center shrink-0 bg-slate-950"
+              style={{ borderColor: rankDraft.accentColor || '#64748b' }}
+            >
+              <RankSymbolIcon
+                symbolKey={rankDraft.symbolKey}
+                rankSlug={rankDraft.rankSlug}
+                primaryColor={rankDraft.accentColor || undefined}
+                secondaryColor={rankDraft.accentColorSecondary || undefined}
+                size={30}
+                variant="medallion"
+              />
+            </div>
+            <div>
+              <div className="text-sm font-bold text-slate-100">
+                {rankDraft.displayName} ({rankDraft.rankSlug})
+              </div>
+              <div className="text-xs text-slate-400">
+                Configure global SVG rank insignia, metallic card colors, and roster caps
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <Label className={fieldLabelCls}>Display Name</Label>
+              <Input
+                value={rankDraft.displayName}
+                onChange={(e) => onChangeRankDraft({ ...rankDraft, displayName: e.target.value })}
+                className={inputCls}
+              />
+            </div>
+            <div>
+              <Label className={fieldLabelCls}>Rank Symbol SVG</Label>
+              <TacticalSelect
+                accent="amber"
+                ariaLabel="Rank symbol SVG"
+                value={rankDraft.symbolKey || '__default__'}
+                onValueChange={(val) =>
+                  onChangeRankDraft({
+                    ...rankDraft,
+                    symbolKey: val === '__default__' ? '' : val,
+                  })
+                }
+                options={[
+                  { value: '__default__', label: 'Default / Fallback' },
+                  ...RANK_SYMBOL_OPTIONS.map((opt) => ({
+                    value: opt.key,
+                    label: opt.label,
+                    metaRight: opt.key,
+                  })),
+                ]}
+              />
+            </div>
+
+            {/* Metallic Rank Colors via Color Creator */}
+            <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-md border border-slate-800 bg-slate-900/60 p-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <div className="text-xs font-medium text-slate-200">Primary Metallic Color</div>
+                  <div className="text-[11px] text-slate-400">
+                    Card frame highlight &amp; rank SVG top
+                  </div>
+                </div>
+                <ColorSwatchPicker
+                  value={rankDraft.accentColor || '#94a3b8'}
+                  onChange={(hex) => onChangeRankDraft({ ...rankDraft, accentColor: hex })}
+                  title={`${rankDraft.displayName} Primary Color`}
+                  showHexLabel
+                />
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <div className="text-xs font-medium text-slate-200">
+                    Secondary Metallic Color
+                  </div>
+                  <div className="text-[11px] text-slate-400">
+                    Gradient shadow / dual-tone trim
+                  </div>
+                </div>
+                <ColorSwatchPicker
+                  value={rankDraft.accentColorSecondary || '#64748b'}
+                  onChange={(hex) =>
+                    onChangeRankDraft({ ...rankDraft, accentColorSecondary: hex })
+                  }
+                  title={`${rankDraft.displayName} Secondary Color`}
+                  showHexLabel
+                />
+              </div>
+            </div>
+
+            <div>
+              <Label className={fieldLabelCls}>Max / Squad</Label>
+              <Input
+                type="number"
+                min={1}
+                max={5}
+                value={rankDraft.maxPerSquad}
+                onChange={(e) =>
+                  onChangeRankDraft({
+                    ...rankDraft,
+                    maxPerSquad: parseInt(e.target.value || '1', 10) || 1,
+                  })
+                }
+                className={monoInputCls}
+              />
+            </div>
+            <div>
+              <Label className={fieldLabelCls}>Max / Battalion (blank = ∞)</Label>
+              <Input
+                type="number"
+                min={1}
+                value={rankDraft.maxPerBattalion ?? ''}
+                onChange={(e) =>
+                  onChangeRankDraft({
+                    ...rankDraft,
+                    maxPerBattalion:
+                      e.target.value === '' ? null : parseInt(e.target.value, 10) || 1,
+                  })
+                }
+                className={monoInputCls}
+              />
+            </div>
+            <div>
+              <Label className={fieldLabelCls}>Max / Fleet (blank = ∞)</Label>
+              <Input
+                type="number"
+                min={1}
+                value={rankDraft.maxPerFleet ?? ''}
+                onChange={(e) =>
+                  onChangeRankDraft({
+                    ...rankDraft,
+                    maxPerFleet:
+                      e.target.value === '' ? null : parseInt(e.target.value, 10) || 1,
+                  })
+                }
+                className={monoInputCls}
+              />
+            </div>
+            <div className="flex flex-col gap-2.5 justify-center">
+              <label className="flex items-center gap-2.5 text-sm text-slate-200 cursor-pointer">
+                <Switch
+                  checked={rankDraft.canPilotCommandShip}
+                  onCheckedChange={(v) =>
+                    onChangeRankDraft({ ...rankDraft, canPilotCommandShip: v })
+                  }
+                />
+                Can Pilot Command Ship
+              </label>
+              <label className="flex items-center gap-2.5 text-sm text-slate-200 cursor-pointer">
+                <Switch
+                  checked={rankDraft.canEvolveInto}
+                  disabled={rankDraft.rankSlug === 'grand_admiral'}
+                  onCheckedChange={(v) => onChangeRankDraft({ ...rankDraft, canEvolveInto: v })}
+                />
+                Can Evolve Into
+              </label>
+            </div>
+          </div>
+
+          <div className="flex justify-end pt-2 border-t border-slate-800">
+            <Button
+              type="button"
+              size="sm"
+              disabled={busy}
+              onClick={async () => {
+                onBusyChange(true);
+                onStatus(null);
+                try {
+                  const res = await saveAdminPilotRank(rankDraft);
+                  onCatalogUpdated(res.catalog);
+                  const updated = res.catalog.ranks.find(
+                    (r) => r.rankSlug === rankDraft.rankSlug
+                  );
+                  if (updated) onChangeRankDraft(updated);
+                  onStatus({ kind: 'ok', text: `Saved rank ${rankDraft.displayName}` });
+                } catch (err) {
+                  onStatus({
+                    kind: 'err',
+                    text: err instanceof Error ? err.message : String(err),
+                  });
+                } finally {
+                  onBusyChange(false);
+                }
+              }}
+              className="h-9 px-4 text-xs font-semibold bg-emerald-500 text-slate-950 hover:bg-emerald-400 cursor-pointer"
+            >
+              <Save className="size-3.5 mr-1.5" />
+              Save Rank Config
+            </Button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

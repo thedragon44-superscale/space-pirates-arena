@@ -16,7 +16,9 @@
 
 ## 2. Token-Saving & Output Rules
 - **Be Concise:** No preamble, no filler, no repeating unchanged code. Keep explanations tight and technical.
+## 2. Token-Saving & Output Rules
 - **Scoped Reads Only:** Read only the exact file(s) needed for the current step—avoid recursive directory dumps or reading `node_modules` / lockfiles. When locating files, read `REPO_MAP.md` first instead of running `find` or `ls -R`.
+- **Keep `REPO_MAP.md` Current (Structural Changes Only):** Whenever a step creates, moves, renames, or deletes files/folders (or adds a new `backend/migrations/` file), apply a minimal surgical diff to `REPO_MAP.md` before finishing the step. Do **not** touch `REPO_MAP.md` for content-only edits, and never rewrite the whole file.
 - **Targeted Edits:** Use surgical diffs for existing files; only output full drop-in files when creating them for the first time.
 - **No Unnecessary Roadmap Rewrites:** Only check off `[x]` items in `space_pirates_design.md` via small targeted edits or batched at the end of a phase. Never rewrite large markdown files to flip a single checkbox.
 
@@ -38,6 +40,11 @@ Never execute the following via the shell tool. Output the exact command(s) in a
 - **Directory scaffolding & boilerplate:** `mkdir -p`, template generators, `shadcn` CLI init/add commands
 - **Git operations:** `git status`, `git add`, `git commit`, `git push`, `git checkout`
 - **Long-running processes:** dev servers (`npm run dev`, `go run`), database daemons, or Cloudflare Tunnels
+
+## 5. Post-Step Checklist
+- If files/folders or migrations were added, moved, renamed, or deleted, update `REPO_MAP.md` via surgical diff.
+- Report **token usage** for the step.
+- Explicitly state **`STEP COMPLETE`** when the entire step and its verification pass.
 
 ### CLI-Permitted Verification Commands (Quiet & Scoped Only)
 You may run fast, targeted verification commands **only** when validating code you just edited:

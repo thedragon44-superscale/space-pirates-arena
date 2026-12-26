@@ -1,0 +1,756 @@
+// src/components/admin/pilotCreator/SPAPilotCreatorPanel.tsx
+// 100% Data-Driven Admin Pilot Creator Workbench Orchestrator:
+//   1. Pilot Identity, MinIO Artwork Uploads, Color Creator & Live 2:3 Card Preview
+//   2. Tier-Gated Kit Builder (strictly filtered by pilot rank_order)
+//   3. Visual Linear Evo Tree Editor (enforces Grand Admiral cap & upward promotion)
+//   4. Catalog & Rank Config (DB-driven ranks, symbols, Color Creator palettes, doctrines, skills, perks)
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AlertTriangle, Check, RefreshCw, Users } from 'lucide-react';
+import { cn } from '@/lib/utils';
+import {
+  AdminConfirmDialog,
+  DeckButton,
+  UnsavedChangesGuardDialog,
+  WorkbenchCommitBar,
+} from '@/components/admin/ui';
+import { useNavigationGuard, useWorkspaceDirty } from '../../../config/shellStore';
+import {
+  type LoreNation,
+  type SPACosmeticKit,
+  fetchSPACosmeticKits,
+} from '../../../services/spaService';
+import { normalizeSPACosmeticKitExtendedFX } from '../../../renderer/webgl2/cosmeticKitLut';
+import { invalidateSkinnedThumbnailCache } from '../../../renderer/webgl2/shipThumbnailBaker';
+import {
+  buildUnitModifierRegistryMap,
+  resolveUnitModifierRegistry,
+} from '../../../utils/unitStatModifiers';
+import {
+  type CatalogDoctrine,
+  type CatalogPerk,
+  type CatalogSkill,
+  type PilotAdminCatalogResponse,
+  type PilotProfile,
+  type PilotRank,
+  adminGrantPlayerPilotInventory,
+  deleteAdminDoctrine,
+  deleteAdminPerk,
+  deleteAdminPilot,
+  deleteAdminSkill,
+  fetchAdminPilotCatalog,
+  saveAdminPilot,
+} from '../../../services/pilotAdminService';
+import { defaultSpriteFraming, mergeSpriteFraming } from '../../campaign/factionStyles';
+import type { PilotCreatorSubTab } from '../AdminNavDrawer';
+import { SPAPilotPacksEditor } from '../SPAPilotPacksEditor';
+import {
+  type PendingConfirmDelete,
+  type PilotInspectorTab,
+  type StatusBanner,
+  emptyPilot,
+  isDoctrineEligibleForRank,
+  isPerkEligibleForRank,
+  isSkillEligibleForRank,
+  normalizeComparableField,
+} from './pilotCreatorUtils';
+import { PilotLibraryRail } from './studio/PilotLibraryRail';
+import { PilotPreviewColumn } from './studio/PilotPreviewColumn';
+import { PilotInspectorPane } from './studio/PilotInspectorPane';
+import { PilotEvoTreeTab } from './PilotEvoTreeTab';
+import { PilotCatalogTab } from './catalog/PilotCatalogTab';
+
+export interface SPAPilotCreatorPanelProps {
+  activeSubTab: PilotCreatorSubTab;
+  loreNations?: LoreNation[];
+  onCatalogChanged?: (catalog: PilotAdminCatalogResponse) => void;
+}
+
+export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
+  activeSubTab,
+  loreNations = [],
+  onCatalogChanged,
+}) => {
+  const [catalog, setCatalog] = useState<PilotAdminCatalogResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [statusMsg, setStatusMsg] = useState<StatusBanner | null>(null);
+
+  const subTab = activeSubTab;
+  const [inspectorTab, setInspectorTab] = useState<PilotInspectorTab>('identity');
+  const [cosmeticKits, setCosmeticKits] = useState<SPACosmeticKit[]>([]);
+  const [cosmeticKitDraft, setCosmeticKitDraft] = useState<SPACosmeticKit | null>(null);
+  const [cosmeticKitDirty, setCosmeticKitDirty] = useState(false);
+  const lastSyncedKitKeyRef = useRef<string>('');
+  const [pendingConfirmDelete, setPendingConfirmDelete] = useState<PendingConfirmDelete | null>(
+    null
+  );
+  const [pendingPilotSwitch, setPendingPilotSwitch] = useState<PilotProfile | null>(null);
+  const [pilotDraft, setPilotDraft] = useState<PilotProfile>(() => emptyPilot('ensign'));
+
+  useEffect(() => {
+    void fetchSPACosmeticKits(true).then((res) => {
+      setCosmeticKits(res.kits);
+    });
+  }, []);
+
+  useEffect(() => {
+    const syncKey = `${pilotDraft.pilotId}:${pilotDraft.cosmeticKitId ?? 0}`;
+    const keyChanged = lastSyncedKitKeyRef.current !== syncKey;
+    if (keyChanged) {
+      lastSyncedKitKeyRef.current = syncKey;
+      if (!pilotDraft.cosmeticKitId) {
+        setCosmeticKitDraft(null);
+        setCosmeticKitDirty(false);
+        return;
+      }
+      const found = cosmeticKits.find((k) => k.id === pilotDraft.cosmeticKitId) ?? null;
+      setCosmeticKitDraft(found ? { ...found } : null);
+      setCosmeticKitDirty(false);
+      return;
+    }
+    // Same pilot & kit binding: only hydrate initial async catalog load without clobbering unsaved edits
+    if (!cosmeticKitDirty && pilotDraft.cosmeticKitId && !cosmeticKitDraft) {
+      const found = cosmeticKits.find((k) => k.id === pilotDraft.cosmeticKitId) ?? null;
+      if (found) setCosmeticKitDraft({ ...found });
+    }
+  }, [
+    pilotDraft.pilotId,
+    pilotDraft.cosmeticKitId,
+    cosmeticKits,
+    cosmeticKitDirty,
+    cosmeticKitDraft,
+  ]);
+
+  const applyCatalogUpdate = useCallback(
+    (next: PilotAdminCatalogResponse) => {
+      setCatalog(next);
+      onCatalogChanged?.(next);
+    },
+    [onCatalogChanged]
+  );
+
+  // Merge prop loreNations with catalog.factions so symbolAssetKey & accentColor stay fresh
+  const effectiveFactions = useMemo<LoreNation[]>(() => {
+    const byKey = new Map<string, LoreNation>();
+    for (const n of catalog?.factions ?? []) byKey.set(n.nationKey, n);
+    for (const n of loreNations) byKey.set(n.nationKey, n);
+    return Array.from(byKey.values());
+  }, [catalog?.factions, loreNations]);
+
+  const factionsByKey = useMemo(() => {
+    const m = new Map<string, LoreNation>();
+    for (const n of effectiveFactions) m.set(n.nationKey, n);
+    return m;
+  }, [effectiveFactions]);
+
+  const nationLabelsByKey = useMemo(() => {
+    const m = new Map<string, string>();
+    m.set('independent', 'Independent / Corsair');
+    for (const n of effectiveFactions) {
+      m.set(n.nationKey, n.name);
+    }
+    return m;
+  }, [effectiveFactions]);
+
+  const loadCatalog = useCallback(async () => {
+    setLoading(true);
+    try {
+      const data = await fetchAdminPilotCatalog();
+      applyCatalogUpdate(data);
+    } catch (err) {
+      setStatusMsg({ kind: 'err', text: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setLoading(false);
+    }
+  }, [applyCatalogUpdate]);
+
+  useEffect(() => {
+    void loadCatalog();
+  }, [loadCatalog]);
+
+  const ranksBySlug = useMemo(() => {
+    const m = new Map<string, PilotRank>();
+    for (const r of catalog?.ranks ?? []) m.set(r.rankSlug, r);
+    return m;
+  }, [catalog]);
+
+  const savedPilot = useMemo(() => {
+    if (!catalog || pilotDraft.pilotId <= 0) return null;
+    return catalog.pilots.find((p) => p.pilotId === pilotDraft.pilotId) ?? null;
+  }, [catalog, pilotDraft.pilotId]);
+
+  const baselinePilot = useMemo<PilotProfile>(() => {
+    if (savedPilot) return savedPilot;
+    return emptyPilot(catalog?.ranks[0]?.rankSlug ?? 'ensign');
+  }, [savedPilot, catalog]);
+
+  const pilotDirtyCount = useMemo(() => {
+    const keys: Array<keyof PilotProfile> = [
+      'name',
+      'callsign',
+      'rankSlug',
+      'factionSlug',
+      'slug',
+      'loreCharacterGroup',
+      'bio',
+      'portraitAssetKey',
+      'portraitFraming',
+      'backgroundAssetKey',
+      'cardFrameColor',
+      'cardRailColor',
+      'cosmeticKitId',
+      'formationPlacementPref',
+      'preferredUnitClass',
+      'commandShipAuxCap',
+      'commandShipAuxUnitClass',
+      'commsPackKey',
+      'isStarter',
+      'isEnabled',
+      'doctrineIds',
+      'skillIds',
+      'perkIds',
+    ];
+    const baseDiff = keys.filter(
+      (k) =>
+        JSON.stringify(normalizeComparableField(pilotDraft, k)) !==
+        JSON.stringify(normalizeComparableField(baselinePilot, k))
+    ).length;
+    return baseDiff + (cosmeticKitDirty ? 1 : 0);
+  }, [baselinePilot, pilotDraft, cosmeticKitDirty]);
+
+  const pilotInvalidReason = useMemo(() => {
+    if (pilotDirtyCount === 0) return null;
+    if (!pilotDraft.name.trim()) return 'DISPLAY NAME REQUIRED';
+    if (!pilotDraft.slug.trim()) return 'UNIQUE SLUG REQUIRED';
+    return null;
+  }, [pilotDirtyCount, pilotDraft.name, pilotDraft.slug]);
+
+  const resetPilotDraftTo = useCallback(
+    (next: PilotProfile) => {
+      const kitId = next.cosmeticKitId ?? 0;
+      lastSyncedKitKeyRef.current = `${next.pilotId}:${kitId}`;
+      setPilotDraft({ ...next });
+      if (kitId > 0) {
+        const found = cosmeticKits.find((k) => k.id === kitId) ?? null;
+        setCosmeticKitDraft(found ? { ...found } : null);
+      } else {
+        setCosmeticKitDraft(null);
+      }
+      setCosmeticKitDirty(false);
+    },
+    [cosmeticKits]
+  );
+
+  const pilotsById = useMemo(() => {
+    const m = new Map<number, PilotProfile>();
+    for (const p of catalog?.pilots ?? []) m.set(p.pilotId, p);
+    return m;
+  }, [catalog]);
+
+  const doctrinesById = useMemo(() => {
+    const m = new Map<number, CatalogDoctrine>();
+    for (const d of catalog?.doctrines ?? []) m.set(d.doctrineId, d);
+    return m;
+  }, [catalog]);
+
+  const skillsById = useMemo(() => {
+    const m = new Map<number, CatalogSkill>();
+    for (const s of catalog?.skills ?? []) m.set(s.skillId, s);
+    return m;
+  }, [catalog]);
+
+  const perksById = useMemo(() => {
+    const m = new Map<number, CatalogPerk>();
+    for (const p of catalog?.perks ?? []) m.set(p.perkId, p);
+    return m;
+  }, [catalog]);
+
+  const { registry: unitModifierRegistry, usingFallback: usingFallbackUnitRegistry } = useMemo(
+    () => resolveUnitModifierRegistry(catalog?.unitModifierRegistry),
+    [catalog?.unitModifierRegistry]
+  );
+  const unitModifierRegistryMap = useMemo(
+    () => buildUnitModifierRegistryMap(unitModifierRegistry),
+    [unitModifierRegistry]
+  );
+
+  const selectedRank = ranksBySlug.get(pilotDraft.rankSlug);
+  const selectedFaction = factionsByKey.get(pilotDraft.factionSlug);
+  const selectedRankOrder = selectedRank?.rankOrder ?? 1;
+  const canConfigureAux = Boolean(selectedRank?.canPilotCommandShip);
+  const activePortraitFraming = useMemo(
+    () => mergeSpriteFraming(defaultSpriteFraming(false), pilotDraft.portraitFraming),
+    [pilotDraft.portraitFraming]
+  );
+
+  // Rank-scoped catalog filters
+  const legalDoctrines = useMemo(
+    () => (catalog?.doctrines ?? []).filter((d) => isDoctrineEligibleForRank(d, selectedRank)),
+    [catalog, selectedRank]
+  );
+  const legalSkills = useMemo(
+    () => (catalog?.skills ?? []).filter((s) => isSkillEligibleForRank(s, selectedRank)),
+    [catalog, selectedRank]
+  );
+  const legalPerks = useMemo(
+    () => (catalog?.perks ?? []).filter((p) => isPerkEligibleForRank(p, selectedRank)),
+    [catalog, selectedRank]
+  );
+
+  const legalDoctrineIdSet = useMemo(
+    () => new Set(legalDoctrines.map((d) => d.doctrineId)),
+    [legalDoctrines]
+  );
+  const legalSkillIdSet = useMemo(
+    () => new Set(legalSkills.map((s) => s.skillId)),
+    [legalSkills]
+  );
+  const legalPerkIdSet = useMemo(() => new Set(legalPerks.map((p) => p.perkId)), [legalPerks]);
+
+  const equippedLegalDoctrineCount = useMemo(
+    () => pilotDraft.doctrineIds.filter((id) => legalDoctrineIdSet.has(id)).length,
+    [pilotDraft.doctrineIds, legalDoctrineIdSet]
+  );
+  const equippedLegalSkillCount = useMemo(
+    () => pilotDraft.skillIds.filter((id) => legalSkillIdSet.has(id)).length,
+    [pilotDraft.skillIds, legalSkillIdSet]
+  );
+  const equippedLegalPerkCount = useMemo(
+    () => pilotDraft.perkIds.filter((id) => legalPerkIdSet.has(id)).length,
+    [pilotDraft.perkIds, legalPerkIdSet]
+  );
+
+  const handleRankChange = (nextRankSlug: string) => {
+    const nextRank = ranksBySlug.get(nextRankSlug);
+    const allowAux = Boolean(nextRank?.canPilotCommandShip);
+
+    // Prune any equipped kit items ineligible for the newly selected rank
+    const legalDocIds = new Set(
+      (catalog?.doctrines ?? [])
+        .filter((d) => isDoctrineEligibleForRank(d, nextRank))
+        .map((d) => d.doctrineId)
+    );
+    const legalSkillIds = new Set(
+      (catalog?.skills ?? [])
+        .filter((s) => isSkillEligibleForRank(s, nextRank))
+        .map((s) => s.skillId)
+    );
+    const legalPerkIds = new Set(
+      (catalog?.perks ?? [])
+        .filter((p) => isPerkEligibleForRank(p, nextRank))
+        .map((p) => p.perkId)
+    );
+
+    setPilotDraft((prev) => ({
+      ...prev,
+      rankSlug: nextRankSlug,
+      commandShipAuxCap: allowAux ? prev.commandShipAuxCap : 0,
+      commandShipAuxUnitClass: allowAux ? prev.commandShipAuxUnitClass : '',
+      doctrineIds: prev.doctrineIds.filter((id) => legalDocIds.has(id)),
+      skillIds: prev.skillIds.filter((id) => legalSkillIds.has(id)),
+      perkIds: prev.perkIds.filter((id) => legalPerkIds.has(id)),
+    }));
+  };
+
+  const toggleId = (field: 'doctrineIds' | 'skillIds' | 'perkIds', id: number) => {
+    setPilotDraft((prev) => {
+      const exists = prev[field].includes(id);
+      return {
+        ...prev,
+        [field]: exists ? prev[field].filter((x) => x !== id) : [...prev[field], id],
+      };
+    });
+  };
+
+  const handleSavePilot = async (): Promise<boolean> => {
+    if (!pilotDraft.name.trim() || !pilotDraft.slug.trim()) {
+      setStatusMsg({
+        kind: 'err',
+        text: 'Display Name and Unique Slug are required before saving.',
+      });
+      setInspectorTab('identity');
+      return false;
+    }
+    setBusy(true);
+    setStatusMsg(null);
+    try {
+      const framing = mergeSpriteFraming(defaultSpriteFraming(false), pilotDraft.portraitFraming);
+      const payload: PilotProfile = {
+        ...pilotDraft,
+        doctrineIds: pilotDraft.doctrineIds.filter((id) => legalDoctrineIdSet.has(id)),
+        skillIds: pilotDraft.skillIds.filter((id) => legalSkillIdSet.has(id)),
+        perkIds: pilotDraft.perkIds.filter((id) => legalPerkIdSet.has(id)),
+        portraitFraming: {
+          scale: Number(framing.scale.toFixed(2)),
+          offsetX: Math.round(framing.offsetX),
+          offsetY: Math.round(framing.offsetY),
+          flipX: Boolean(framing.flipX),
+        },
+      };
+      const normalizedKitPayload =
+        cosmeticKitDirty && cosmeticKitDraft
+          ? {
+              ...cosmeticKitDraft,
+              extendedFx: normalizeSPACosmeticKitExtendedFX(cosmeticKitDraft.extendedFx),
+            }
+          : null;
+      const res = await saveAdminPilot(payload, normalizedKitPayload);
+      applyCatalogUpdate(res.catalog);
+      let latestKits = cosmeticKits;
+      if (normalizedKitPayload || res.cosmeticKit) {
+        const refreshed = await fetchSPACosmeticKits(true);
+        latestKits = refreshed.kits;
+        setCosmeticKits(refreshed.kits);
+        invalidateSkinnedThumbnailCache();
+      }
+      const saved = res.catalog.pilots.find((p) => p.pilotId === res.pilotId);
+      if (saved) {
+        const savedKitId = saved.cosmeticKitId ?? 0;
+        lastSyncedKitKeyRef.current = `${saved.pilotId}:${savedKitId}`;
+        setPilotDraft(saved);
+        const bound =
+          res.cosmeticKit ??
+          (savedKitId > 0 ? latestKits.find((k) => k.id === savedKitId) ?? null : null);
+        setCosmeticKitDraft(bound ? { ...bound } : null);
+        setCosmeticKitDirty(false);
+      }
+      setStatusMsg({ kind: 'ok', text: `Saved pilot #${res.pilotId} (${pilotDraft.name})` });
+      return true;
+    } catch (err) {
+      setStatusMsg({ kind: 'err', text: err instanceof Error ? err.message : String(err) });
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const executeConfirmedDelete = async () => {
+    if (!pendingConfirmDelete) return;
+    const target = pendingConfirmDelete;
+    setBusy(true);
+    setStatusMsg(null);
+    try {
+      if (target.kind === 'pilot') {
+        const res = await deleteAdminPilot(target.id);
+        applyCatalogUpdate(res.catalog);
+        if (pilotDraft.pilotId === target.id) {
+          resetPilotDraftTo(emptyPilot(res.catalog.ranks[0]?.rankSlug ?? 'ensign'));
+        }
+        setStatusMsg({ kind: 'ok', text: `Deleted pilot "${target.name}" (#${target.id})` });
+      } else if (target.kind === 'doctrine') {
+        const res = await deleteAdminDoctrine(target.id);
+        applyCatalogUpdate(res.catalog);
+        setStatusMsg({ kind: 'ok', text: `Deleted doctrine "${target.name}"` });
+      } else if (target.kind === 'skill') {
+        const res = await deleteAdminSkill(target.id);
+        applyCatalogUpdate(res.catalog);
+        setStatusMsg({ kind: 'ok', text: `Deleted skill "${target.name}"` });
+      } else if (target.kind === 'perk') {
+        const res = await deleteAdminPerk(target.id);
+        applyCatalogUpdate(res.catalog);
+        setStatusMsg({ kind: 'ok', text: `Deleted perk "${target.name}"` });
+      }
+      setPendingConfirmDelete(null);
+    } catch (err) {
+      setStatusMsg({ kind: 'err', text: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const requestSelectPilot = (nextPilot: PilotProfile) => {
+    if (nextPilot.pilotId > 0 && nextPilot.pilotId === pilotDraft.pilotId) return;
+    if (pilotDirtyCount > 0) {
+      setPendingPilotSwitch(nextPilot);
+      return;
+    }
+    resetPilotDraftTo(nextPilot);
+  };
+
+  const handleGrantPilotToSelf = async (pilot: PilotProfile) => {
+    if (pilot.pilotId <= 0) return;
+    setBusy(true);
+    setStatusMsg(null);
+    try {
+      const res = await adminGrantPlayerPilotInventory({
+        pilotGrants: [{ pilotId: pilot.pilotId, delta: 1 }],
+      });
+      const nowOwned = res.inventory.ownedCounts?.[String(pilot.pilotId)] ?? 0;
+      setStatusMsg({
+        kind: 'ok',
+        text: `Granted +1 "${pilot.name}" to your account (you now own x${nowOwned} — ready to enlist in Barracks).`,
+      });
+    } catch (err) {
+      setStatusMsg({ kind: 'err', text: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  useWorkspaceDirty('pilot-editor', subTab === 'editor' ? pilotDirtyCount : 0);
+  useNavigationGuard('pilot-editor', () =>
+    subTab === 'editor' && pilotDirtyCount > 0
+      ? `You have ${pilotDirtyCount} unsaved edit(s) on pilot "${pilotDraft.name || 'New Pilot'}".`
+      : null
+  );
+
+  if (loading && !catalog) {
+    return (
+      <div className="p-8 font-mono text-xs text-[var(--spa-text-secondary)]">
+        Loading Pilot System catalog from PostgreSQL...
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col flex-1 h-full min-h-0 overflow-hidden gap-3 font-sans text-[var(--spa-text-primary)]">
+      {/* Header + Reload Action */}
+      <div className="shrink-0 flex flex-wrap items-center justify-between gap-3 border-b-2 border-[var(--spa-border-dim)] pb-2.5">
+        <div>
+          <h2 className="font-display text-sm font-bold uppercase tracking-[0.12em] text-[var(--spa-amber-hot)] flex items-center gap-2">
+            <Users className="size-4" />
+            <span>Pilot Creator &amp; Card Studio</span>
+          </h2>
+          <p className="font-mono text-[10px] text-[var(--spa-text-secondary)] mt-0.5">
+            Upload pilot sprites &amp; card backdrops to MinIO, customize colors, configure
+            tier-gated kits, and manage ranks.
+          </p>
+        </div>
+
+        <DeckButton
+          size="sm"
+          variant="outline"
+          disabled={busy}
+          title="Reload catalog from server"
+          onClick={() => void loadCatalog()}
+        >
+          <RefreshCw className="size-3.5" />
+          <span>Reload Catalog</span>
+        </DeckButton>
+      </div>
+
+      {statusMsg && subTab !== 'editor' && (
+        <div
+          className={cn(
+            'shrink-0 px-3 py-2 rounded-none border-2 font-mono text-xs flex items-center gap-2',
+            statusMsg.kind === 'ok'
+              ? 'bg-[var(--spa-emerald-dim)] border-[var(--spa-emerald)] text-[var(--spa-emerald)]'
+              : 'bg-[var(--spa-danger-dim)] border-[var(--spa-danger)] text-[var(--spa-danger)]'
+          )}
+        >
+          {statusMsg.kind === 'ok' ? (
+            <Check className="size-4 shrink-0" />
+          ) : (
+            <AlertTriangle className="size-4 shrink-0" />
+          )}
+          <span>{statusMsg.text}</span>
+        </div>
+      )}
+
+      {/* SUB-TAB 1: 3-COLUMN PILOT STUDIO */}
+      {subTab === 'editor' && catalog && (
+        <div className="flex-1 min-h-0 overflow-hidden flex flex-col gap-3">
+          <div className="flex-1 min-h-0 flex flex-col lg:flex-row gap-3 items-stretch overflow-hidden">
+            <PilotLibraryRail
+              catalog={catalog}
+              selectedPilotId={pilotDraft.pilotId}
+              effectiveFactions={effectiveFactions}
+              factionsByKey={factionsByKey}
+              nationLabelsByKey={nationLabelsByKey}
+              ranksBySlug={ranksBySlug}
+              doctrinesById={doctrinesById}
+              skillsById={skillsById}
+              perksById={perksById}
+              unitModifierRegistryMap={unitModifierRegistryMap}
+              busy={busy}
+              onBusyChange={setBusy}
+              onSelectPilot={requestSelectPilot}
+              onCatalogUpdated={applyCatalogUpdate}
+              onStatus={setStatusMsg}
+            />
+
+            <PilotPreviewColumn
+              pilotDraft={pilotDraft}
+              selectedRank={selectedRank}
+              selectedFaction={selectedFaction}
+              nationLabelsByKey={nationLabelsByKey}
+              doctrinesById={doctrinesById}
+              skillsById={skillsById}
+              perksById={perksById}
+              unitModifierRegistryMap={unitModifierRegistryMap}
+              cosmeticKitDraft={cosmeticKitDraft}
+              activePortraitFraming={activePortraitFraming}
+              busy={busy}
+              onUpdateDraft={setPilotDraft}
+              onError={(msg) => setStatusMsg({ kind: 'err', text: msg })}
+            />
+
+            <PilotInspectorPane
+              catalog={catalog}
+              pilotDraft={pilotDraft}
+              savedPilot={savedPilot}
+              inspectorTab={inspectorTab}
+              onInspectorTabChange={setInspectorTab}
+              selectedRank={selectedRank}
+              selectedFaction={selectedFaction}
+              selectedRankOrder={selectedRankOrder}
+              canConfigureAux={canConfigureAux}
+              effectiveFactions={effectiveFactions}
+              activePortraitFraming={activePortraitFraming}
+              cosmeticKits={cosmeticKits}
+              cosmeticKitDraft={cosmeticKitDraft}
+              legalDoctrines={legalDoctrines}
+              legalSkills={legalSkills}
+              legalPerks={legalPerks}
+              equippedLegalDoctrineCount={equippedLegalDoctrineCount}
+              equippedLegalSkillCount={equippedLegalSkillCount}
+              equippedLegalPerkCount={equippedLegalPerkCount}
+              unitModifierRegistryMap={unitModifierRegistryMap}
+              busy={busy}
+              onUpdateDraft={setPilotDraft}
+              onRankChange={handleRankChange}
+              onToggleKitId={toggleId}
+              onGrantPilotToSelf={(p) => void handleGrantPilotToSelf(p)}
+              onRequestDelete={setPendingConfirmDelete}
+              onChangeCosmeticDraft={(next) => {
+                setCosmeticKitDraft(next);
+                setCosmeticKitDirty(Boolean(next));
+              }}
+              onBindExistingCosmeticKit={(kit) => {
+                const nextKitId = kit?.id ?? 0;
+                lastSyncedKitKeyRef.current = `${pilotDraft.pilotId}:${nextKitId}`;
+                setCosmeticKitDraft(kit);
+                setCosmeticKitDirty(false);
+                setPilotDraft((prev) => ({
+                  ...prev,
+                  cosmeticKitId: nextKitId,
+                  cosmeticKitWireId: kit?.wireId ?? 0,
+                }));
+              }}
+              onCosmeticCatalogUpdated={(kits, boundKit) => {
+                const nextKitId = boundKit?.id ?? 0;
+                lastSyncedKitKeyRef.current = `${pilotDraft.pilotId}:${nextKitId}`;
+                setCosmeticKits(kits);
+                setCosmeticKitDraft(boundKit ? { ...boundKit } : null);
+                setCosmeticKitDirty(false);
+                setPilotDraft((prev) => ({
+                  ...prev,
+                  cosmeticKitId: nextKitId,
+                  cosmeticKitWireId: boundKit?.wireId ?? 0,
+                }));
+              }}
+              onStatus={setStatusMsg}
+            />
+          </div>
+
+          <WorkbenchCommitBar
+            dirtyCount={pilotDirtyCount}
+            invalidReason={pilotInvalidReason}
+            saving={busy}
+            statusMessage={statusMsg?.kind === 'ok' ? statusMsg.text : null}
+            errorMessage={statusMsg?.kind === 'err' ? statusMsg.text : null}
+            onDismissToast={() => setStatusMsg(null)}
+            onDiscard={pilotDirtyCount > 0 ? () => resetPilotDraftTo(baselinePilot) : undefined}
+            onCommit={() => void handleSavePilot()}
+            commitLabel="SAVE PILOT"
+            alwaysVisible
+            hotkeysDisabled={pendingConfirmDelete !== null || pendingPilotSwitch !== null}
+          />
+        </div>
+      )}
+
+      {/* SUB-TAB 2: VISUAL LINEAR EVO TREE EDITOR */}
+      {subTab === 'evo' && catalog && (
+        <PilotEvoTreeTab
+          catalog={catalog}
+          pilotsById={pilotsById}
+          ranksBySlug={ranksBySlug}
+          busy={busy}
+          onBusyChange={setBusy}
+          onCatalogUpdated={applyCatalogUpdate}
+          onStatus={setStatusMsg}
+        />
+      )}
+
+      {/* SUB-TAB 3: REQUISITION PACK STUDIO & DISMANTLE YIELDS */}
+      {subTab === 'packs' && catalog && (
+        <SPAPilotPacksEditor
+          catalog={catalog}
+          onCatalogUpdated={applyCatalogUpdate}
+          onNotify={setStatusMsg}
+        />
+      )}
+
+      {/* SUB-TAB 4: 100% DATA-DRIVEN RANKS & MASTER CATALOGS */}
+      {subTab === 'catalog' && catalog && (
+        <PilotCatalogTab
+          catalog={catalog}
+          unitModifierRegistry={unitModifierRegistry}
+          usingFallbackUnitRegistry={usingFallbackUnitRegistry}
+          unitModifierRegistryMap={unitModifierRegistryMap}
+          busy={busy}
+          onBusyChange={setBusy}
+          onCatalogUpdated={applyCatalogUpdate}
+          onStatus={setStatusMsg}
+          onRequestDelete={setPendingConfirmDelete}
+        />
+      )}
+
+      {/* Tier 2 Destructive Confirmation Dialog (Pilot / Doctrine / Skill / Perk) */}
+      <AdminConfirmDialog
+        open={pendingConfirmDelete !== null}
+        title={
+          pendingConfirmDelete
+            ? `Delete ${pendingConfirmDelete.kind.toUpperCase()}`
+            : 'Confirm Delete'
+        }
+        description={
+          pendingConfirmDelete
+            ? `Permanently delete ${pendingConfirmDelete.kind} "${pendingConfirmDelete.name}" from PostgreSQL?`
+            : ''
+        }
+        accent="danger"
+        confirmLabel={
+          pendingConfirmDelete ? `Delete ${pendingConfirmDelete.kind}` : 'Delete'
+        }
+        busy={busy}
+        impactItems={
+          pendingConfirmDelete
+            ? [
+                { label: 'Record Type', value: pendingConfirmDelete.kind.toUpperCase() },
+                { label: 'Name', value: pendingConfirmDelete.name, tone: 'danger' },
+                {
+                  label: 'Slug / ID',
+                  value: `${pendingConfirmDelete.slug} (#${pendingConfirmDelete.id})`,
+                },
+              ]
+            : undefined
+        }
+        onCancel={() => setPendingConfirmDelete(null)}
+        onConfirm={() => void executeConfirmedDelete()}
+      />
+
+      {/* Unsaved Pilot Switch Guard */}
+      <UnsavedChangesGuardDialog
+        open={pendingPilotSwitch !== null}
+        title="Unsaved Pilot Changes"
+        description={`You have ${pilotDirtyCount} unsaved edit(s) on "${pilotDraft.name || 'New Pilot'}". Save before switching pilots?`}
+        saving={busy}
+        onCancel={() => setPendingPilotSwitch(null)}
+        onDiscardAndContinue={() => {
+          const next = pendingPilotSwitch;
+          setPendingPilotSwitch(null);
+          if (next) resetPilotDraftTo(next);
+        }}
+        onSaveAndContinue={async () => {
+          const next = pendingPilotSwitch;
+          const ok = await handleSavePilot();
+          if (ok && next) {
+            setPendingPilotSwitch(null);
+            resetPilotDraftTo(next);
+          }
+        }}
+      />
+    </div>
+  );
+};

@@ -1,0 +1,808 @@
+import React, { useMemo } from 'react';
+import { Check, Gift, RotateCcw, Trash2 } from 'lucide-react';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
+import { TacticalTabBar, type TacticalTabItem } from '@/components/ui/tactical';
+import { cn } from '@/lib/utils';
+import {
+  DeckButton,
+  SpriteFramingDeck,
+  TacticalNumberInput,
+  TacticalSelect,
+  TacticalSwitchRow,
+} from '@/components/admin/ui';
+import type { LoreNation, SPACosmeticKit } from '../../../../services/spaService';
+import type {
+  CatalogDoctrine,
+  CatalogPerk,
+  CatalogSkill,
+  PilotAdminCatalogResponse,
+  PilotFormationPlacement,
+  PilotProfile,
+  PilotRank,
+} from '../../../../services/pilotAdminService';
+import {
+  type buildUnitModifierRegistryMap,
+  formatPerkModifierSummary,
+  formatSkillModifierSummary,
+} from '../../../../utils/unitStatModifiers';
+import type { defaultSpriteFraming } from '../../../campaign/factionStyles';
+import { RankSymbolIcon } from '../../../common/RankSymbolIcon';
+import { PilotCosmeticKitStudio } from '../../PilotCosmeticKitStudio';
+import {
+  PLACEMENT_OPTIONS,
+  type PendingConfirmDelete,
+  type PilotInspectorTab,
+  type StatusBanner,
+  fieldLabelCls,
+  formatEnumLabel,
+  inputCls,
+  monoInputCls,
+  normalizeComparableField,
+} from '../pilotCreatorUtils';
+
+export interface PilotInspectorPaneProps {
+  catalog: PilotAdminCatalogResponse;
+  pilotDraft: PilotProfile;
+  savedPilot: PilotProfile | null;
+  inspectorTab: PilotInspectorTab;
+  onInspectorTabChange: (tab: PilotInspectorTab) => void;
+  selectedRank?: PilotRank;
+  selectedFaction?: LoreNation;
+  selectedRankOrder: number;
+  canConfigureAux: boolean;
+  effectiveFactions: LoreNation[];
+  activePortraitFraming: ReturnType<typeof defaultSpriteFraming>;
+  cosmeticKits: SPACosmeticKit[];
+  cosmeticKitDraft: SPACosmeticKit | null;
+  legalDoctrines: CatalogDoctrine[];
+  legalSkills: CatalogSkill[];
+  legalPerks: CatalogPerk[];
+  equippedLegalDoctrineCount: number;
+  equippedLegalSkillCount: number;
+  equippedLegalPerkCount: number;
+  unitModifierRegistryMap: ReturnType<typeof buildUnitModifierRegistryMap>;
+  busy: boolean;
+  onUpdateDraft: React.Dispatch<React.SetStateAction<PilotProfile>>;
+  onRankChange: (nextRankSlug: string) => void;
+  onToggleKitId: (field: 'doctrineIds' | 'skillIds' | 'perkIds', id: number) => void;
+  onGrantPilotToSelf: (pilot: PilotProfile) => void;
+  onRequestDelete: (target: PendingConfirmDelete) => void;
+  onChangeCosmeticDraft: (next: SPACosmeticKit | null) => void;
+  onBindExistingCosmeticKit: (kit: SPACosmeticKit | null) => void;
+  onCosmeticCatalogUpdated: (kits: SPACosmeticKit[], boundKit: SPACosmeticKit | null) => void;
+  onStatus: (msg: StatusBanner | null) => void;
+}
+
+export const PilotInspectorPane: React.FC<PilotInspectorPaneProps> = ({
+  catalog,
+  pilotDraft,
+  savedPilot,
+  inspectorTab,
+  onInspectorTabChange,
+  selectedRank,
+  selectedFaction,
+  selectedRankOrder,
+  canConfigureAux,
+  effectiveFactions,
+  activePortraitFraming,
+  cosmeticKits,
+  cosmeticKitDraft,
+  legalDoctrines,
+  legalSkills,
+  legalPerks,
+  equippedLegalDoctrineCount,
+  equippedLegalSkillCount,
+  equippedLegalPerkCount,
+  unitModifierRegistryMap,
+  busy,
+  onUpdateDraft,
+  onRankChange,
+  onToggleKitId,
+  onGrantPilotToSelf,
+  onRequestDelete,
+  onChangeCosmeticDraft,
+  onBindExistingCosmeticKit,
+  onCosmeticCatalogUpdated,
+  onStatus,
+}) => {
+  const isPilotFieldDirty = <K extends keyof PilotProfile>(key: K): boolean => {
+    if (!savedPilot) return false;
+    return (
+      JSON.stringify(normalizeComparableField(pilotDraft, key)) !==
+      JSON.stringify(normalizeComparableField(savedPilot, key))
+    );
+  };
+
+  const inspectorTabItems = useMemo<readonly TacticalTabItem<PilotInspectorTab>[]>(
+    () => [
+      { id: 'identity', label: 'Identity', accent: 'amber' },
+      { id: 'framing', label: 'Framing', accent: 'cyan' },
+      {
+        id: 'cosmetics',
+        label: 'Cosmetics & Card',
+        badge: cosmeticKitDraft ? 1 : undefined,
+        accent: 'magenta',
+      },
+      { id: 'combat', label: 'Combat Role', accent: 'emerald' },
+      { id: 'comms', label: 'Comms', accent: 'cyan' },
+      {
+        id: 'doctrines',
+        label: 'Doctrines',
+        badge: equippedLegalDoctrineCount,
+        accent: 'amber',
+      },
+      {
+        id: 'skills',
+        label: 'Skills',
+        badge: equippedLegalSkillCount,
+        accent: 'cyan',
+      },
+      {
+        id: 'perks',
+        label: 'Perks',
+        badge: equippedLegalPerkCount,
+        accent: 'magenta',
+      },
+    ],
+    [equippedLegalDoctrineCount, equippedLegalSkillCount, equippedLegalPerkCount, cosmeticKitDraft]
+  );
+
+  return (
+    <div className="flex-1 min-w-0 min-h-0 flex flex-col rounded-none border-2 border-[var(--spa-border-dim)] bg-[var(--spa-surface-bulkhead)] overflow-hidden">
+      {/* Pilot Header & Quick Actions */}
+      <div className="shrink-0 px-4 py-2.5 border-b-2 border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)] flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <RankSymbolIcon
+            symbolKey={selectedRank?.symbolKey}
+            rankSlug={pilotDraft.rankSlug}
+            primaryColor={pilotDraft.cardFrameColor || selectedRank?.accentColor || undefined}
+            secondaryColor={selectedRank?.accentColorSecondary || undefined}
+            size={22}
+          />
+          <div className="min-w-0">
+            <div className="font-display text-sm font-bold uppercase tracking-wider text-[var(--spa-text-primary)] truncate">
+              {pilotDraft.pilotId > 0
+                ? pilotDraft.name || `Pilot #${pilotDraft.pilotId}`
+                : 'Creating New Pilot'}
+            </div>
+            <div className="font-mono text-[10px] text-[var(--spa-text-secondary)] truncate">
+              {pilotDraft.pilotId > 0 ? `#${pilotDraft.pilotId} · ` : ''}
+              {selectedRank
+                ? `${selectedRank.displayName} (R${selectedRank.rankOrder} · ${formatEnumLabel(
+                    selectedRank.brainLayer
+                  )})`
+                : pilotDraft.rankSlug}
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          {pilotDraft.pilotId > 0 && (
+            <>
+              <DeckButton
+                size="sm"
+                variant="emerald"
+                disabled={busy}
+                onClick={() => onGrantPilotToSelf(pilotDraft)}
+              >
+                <Gift className="size-3" />
+                <span>Grant +1</span>
+              </DeckButton>
+              <DeckButton
+                size="sm"
+                variant="danger"
+                disabled={busy}
+                onClick={() =>
+                  onRequestDelete({
+                    kind: 'pilot',
+                    id: pilotDraft.pilotId,
+                    name: pilotDraft.name || `Pilot #${pilotDraft.pilotId}`,
+                    slug: pilotDraft.slug,
+                  })
+                }
+              >
+                <Trash2 className="size-3" />
+                <span>Delete</span>
+              </DeckButton>
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* TacticalTabBar replacing 6 accordions */}
+      <div className="shrink-0 px-3 pt-2 bg-[var(--spa-surface-well)] border-b-2 border-[var(--spa-border-dim)]">
+        <TacticalTabBar
+          items={inspectorTabItems}
+          value={inspectorTab}
+          onChange={onInspectorTabChange}
+          size="sm"
+          className="border-b-0"
+        />
+      </div>
+
+      {/* Active Inspector Tab Body */}
+      <div
+        className={
+          inspectorTab === 'cosmetics'
+            ? 'flex-1 min-h-0 overflow-hidden p-2.5 flex flex-col'
+            : 'flex-1 min-h-0 overflow-y-auto p-4 flex flex-col gap-4'
+        }
+      >
+        {/* TAB: FRAMING (SpriteFramingDeck with Flip X) */}
+        {inspectorTab === 'framing' && (
+          <SpriteFramingDeck
+            imagePath={pilotDraft.portraitAssetKey}
+            framing={activePortraitFraming}
+            defaultViewport="ccg"
+            disabled={busy}
+            alt={pilotDraft.name || 'Pilot sprite'}
+            onChange={(nextFraming) =>
+              onUpdateDraft((prev) => ({
+                ...prev,
+                portraitFraming: nextFraming,
+              }))
+            }
+          />
+        )}
+
+        {/* TAB: SIGNATURE COSMETICS & COLLECTOR CARD STUDIO */}
+        {inspectorTab === 'cosmetics' && (
+          <PilotCosmeticKitStudio
+            pilot={pilotDraft}
+            rank={selectedRank}
+            faction={selectedFaction}
+            allKits={cosmeticKits}
+            draftKit={cosmeticKitDraft}
+            busy={busy}
+            onChangeDraft={onChangeCosmeticDraft}
+            onBindExistingKit={onBindExistingCosmeticKit}
+            onCatalogUpdated={onCosmeticCatalogUpdated}
+            onStatus={onStatus}
+          />
+        )}
+
+        {/* TAB: IDENTITY & LORE */}
+        {inspectorTab === 'identity' && (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className={isPilotFieldDirty('name') ? 'spa-field-dirty p-1.5 -m-1.5' : undefined}>
+              <div className="flex items-center justify-between gap-1">
+                <Label className={fieldLabelCls}>Display Name *</Label>
+                {isPilotFieldDirty('name') && savedPilot && (
+                  <button
+                    type="button"
+                    title="Undo name change"
+                    onClick={() => onUpdateDraft({ ...pilotDraft, name: savedPilot.name })}
+                    className="inline-flex items-center gap-0.5 px-1 h-4 bg-amber-500/18 hover:bg-amber-500/32 border border-amber-400/50 text-[9px] font-mono text-amber-200 cursor-pointer"
+                  >
+                    <span>MOD</span>
+                    <RotateCcw className="size-2.5" />
+                  </button>
+                )}
+              </div>
+              <Input
+                value={pilotDraft.name}
+                onChange={(e) => onUpdateDraft({ ...pilotDraft, name: e.target.value })}
+                placeholder="e.g. Vance Kestrel"
+                className={`${inputCls} ${
+                  isPilotFieldDirty('name') ? 'border-amber-400/80 text-amber-200' : ''
+                }`}
+              />
+            </div>
+            <div
+              className={
+                isPilotFieldDirty('callsign')
+                  ? 'ring-1 ring-amber-400/70 bg-amber-500/[0.06] spa-chamfer-sm p-1.5 -m-1.5'
+                  : undefined
+              }
+            >
+              <div className="flex items-center justify-between gap-1">
+                <Label className={fieldLabelCls}>Callsign</Label>
+                {isPilotFieldDirty('callsign') && savedPilot && (
+                  <button
+                    type="button"
+                    title="Undo callsign change"
+                    onClick={() => onUpdateDraft({ ...pilotDraft, callsign: savedPilot.callsign })}
+                    className="inline-flex items-center gap-0.5 px-1 h-4 bg-amber-500/18 hover:bg-amber-500/32 border border-amber-400/50 text-[9px] font-mono text-amber-200 cursor-pointer"
+                  >
+                    <span>MOD</span>
+                    <RotateCcw className="size-2.5" />
+                  </button>
+                )}
+              </div>
+              <Input
+                value={pilotDraft.callsign}
+                onChange={(e) => onUpdateDraft({ ...pilotDraft, callsign: e.target.value })}
+                placeholder="e.g. IRON HAWK"
+                className={`${inputCls} ${
+                  isPilotFieldDirty('callsign') ? 'border-amber-400/80 text-amber-200' : ''
+                }`}
+              />
+            </div>
+            <div
+              className={
+                isPilotFieldDirty('rankSlug')
+                  ? 'ring-1 ring-amber-400/70 bg-amber-500/[0.06] spa-chamfer-sm p-1.5 -m-1.5'
+                  : undefined
+              }
+            >
+              <div className="flex items-center justify-between gap-1">
+                <Label className={fieldLabelCls}>Rank (DB-Driven) *</Label>
+                {isPilotFieldDirty('rankSlug') && savedPilot && (
+                  <button
+                    type="button"
+                    title="Undo rank change"
+                    onClick={() => onRankChange(savedPilot.rankSlug)}
+                    className="inline-flex items-center gap-0.5 px-1 h-4 bg-amber-500/18 hover:bg-amber-500/32 border border-amber-400/50 text-[9px] font-mono text-amber-200 cursor-pointer"
+                  >
+                    <span>
+                      {savedPilot.rankSlug}→{pilotDraft.rankSlug}
+                    </span>
+                    <RotateCcw className="size-2.5" />
+                  </button>
+                )}
+              </div>
+              <TacticalSelect
+                accent="amber"
+                dirty={isPilotFieldDirty('rankSlug')}
+                ariaLabel="Pilot rank"
+                value={pilotDraft.rankSlug}
+                onValueChange={onRankChange}
+                options={catalog.ranks.map((r) => ({
+                  value: r.rankSlug,
+                  label: `${r.rankOrder}. ${r.displayName}`,
+                  metaRight: formatEnumLabel(r.brainLayer),
+                  colorDot: r.accentColor || undefined,
+                }))}
+              />
+            </div>
+            <div
+              className={
+                isPilotFieldDirty('factionSlug')
+                  ? 'ring-1 ring-amber-400/70 bg-amber-500/[0.06] spa-chamfer-sm p-1.5 -m-1.5'
+                  : undefined
+              }
+            >
+              <div className="flex items-center justify-between gap-1">
+                <Label className={fieldLabelCls}>Faction (Canon Lore Nation)</Label>
+                {isPilotFieldDirty('factionSlug') && savedPilot && (
+                  <button
+                    type="button"
+                    title="Undo faction change"
+                    onClick={() =>
+                      onUpdateDraft({ ...pilotDraft, factionSlug: savedPilot.factionSlug })
+                    }
+                    className="inline-flex items-center gap-0.5 px-1 h-4 bg-amber-500/18 hover:bg-amber-500/32 border border-amber-400/50 text-[9px] font-mono text-amber-200 cursor-pointer"
+                  >
+                    <span>MOD</span>
+                    <RotateCcw className="size-2.5" />
+                  </button>
+                )}
+              </div>
+              {effectiveFactions.length > 0 ? (
+                <TacticalSelect
+                  accent="amber"
+                  dirty={isPilotFieldDirty('factionSlug')}
+                  ariaLabel="Pilot faction"
+                  value={pilotDraft.factionSlug}
+                  onValueChange={(val) => onUpdateDraft({ ...pilotDraft, factionSlug: val })}
+                  options={[
+                    { value: 'independent', label: 'Independent / Corsair' },
+                    ...effectiveFactions.map((n) => ({
+                      value: n.nationKey,
+                      label: n.name,
+                      colorDot: n.accentColor || undefined,
+                    })),
+                  ]}
+                />
+              ) : (
+                <Input
+                  value={pilotDraft.factionSlug}
+                  onChange={(e) => onUpdateDraft({ ...pilotDraft, factionSlug: e.target.value })}
+                  placeholder="iun / voss_syndicates / cloud_leagues / vesper_monarchy"
+                  className={monoInputCls}
+                />
+              )}
+            </div>
+            <div
+              className={
+                isPilotFieldDirty('slug')
+                  ? 'ring-1 ring-amber-400/70 bg-amber-500/[0.06] spa-chamfer-sm p-1.5 -m-1.5'
+                  : undefined
+              }
+            >
+              <div className="flex items-center justify-between gap-1">
+                <Label className={fieldLabelCls}>Unique Slug *</Label>
+                {isPilotFieldDirty('slug') && savedPilot && (
+                  <button
+                    type="button"
+                    title="Undo slug change"
+                    onClick={() => onUpdateDraft({ ...pilotDraft, slug: savedPilot.slug })}
+                    className="inline-flex items-center gap-0.5 px-1 h-4 bg-amber-500/18 hover:bg-amber-500/32 border border-amber-400/50 text-[9px] font-mono text-amber-200 cursor-pointer"
+                  >
+                    <span>MOD</span>
+                    <RotateCcw className="size-2.5" />
+                  </button>
+                )}
+              </div>
+              <Input
+                value={pilotDraft.slug}
+                onChange={(e) => onUpdateDraft({ ...pilotDraft, slug: e.target.value })}
+                placeholder="e.g. vance_kestrel_captain"
+                className={`${monoInputCls} ${
+                  isPilotFieldDirty('slug') ? 'border-amber-400/80 text-amber-200' : ''
+                }`}
+              />
+            </div>
+            <div
+              className={
+                isPilotFieldDirty('loreCharacterGroup')
+                  ? 'ring-1 ring-amber-400/70 bg-amber-500/[0.06] spa-chamfer-sm p-1.5 -m-1.5'
+                  : undefined
+              }
+            >
+              <div className="flex items-center justify-between gap-1">
+                <Label className={fieldLabelCls}>Lore Character Group</Label>
+                {isPilotFieldDirty('loreCharacterGroup') && savedPilot && (
+                  <button
+                    type="button"
+                    title="Undo lore group change"
+                    onClick={() =>
+                      onUpdateDraft({
+                        ...pilotDraft,
+                        loreCharacterGroup: savedPilot.loreCharacterGroup,
+                      })
+                    }
+                    className="inline-flex items-center gap-0.5 px-1 h-4 bg-amber-500/18 hover:bg-amber-500/32 border border-amber-400/50 text-[9px] font-mono text-amber-200 cursor-pointer"
+                  >
+                    <span>MOD</span>
+                    <RotateCcw className="size-2.5" />
+                  </button>
+                )}
+              </div>
+              <Input
+                value={pilotDraft.loreCharacterGroup}
+                onChange={(e) =>
+                  onUpdateDraft({ ...pilotDraft, loreCharacterGroup: e.target.value })
+                }
+                placeholder="e.g. vance_kestrel (links promotions)"
+                className={`${monoInputCls} ${
+                  isPilotFieldDirty('loreCharacterGroup')
+                    ? 'border-amber-400/80 text-amber-200'
+                    : ''
+                }`}
+              />
+            </div>
+            <div
+              className={`md:col-span-2 ${
+                isPilotFieldDirty('bio')
+                  ? 'ring-1 ring-amber-400/70 bg-amber-500/[0.06] spa-chamfer-sm p-1.5 -m-1.5'
+                  : ''
+              }`}
+            >
+              <div className="flex items-center justify-between gap-1">
+                <Label className={fieldLabelCls}>Bio / Tactical Lore</Label>
+                {isPilotFieldDirty('bio') && savedPilot && (
+                  <button
+                    type="button"
+                    title="Undo bio change"
+                    onClick={() => onUpdateDraft({ ...pilotDraft, bio: savedPilot.bio })}
+                    className="inline-flex items-center gap-0.5 px-1 h-4 bg-amber-500/18 hover:bg-amber-500/32 border border-amber-400/50 text-[9px] font-mono text-amber-200 cursor-pointer"
+                  >
+                    <span>MOD</span>
+                    <RotateCcw className="size-2.5" />
+                  </button>
+                )}
+              </div>
+              <Textarea
+                value={pilotDraft.bio}
+                onChange={(e) => onUpdateDraft({ ...pilotDraft, bio: e.target.value })}
+                placeholder="Background dossier shown in inspection modals..."
+                rows={3}
+                className={cn(
+                  'spa-input-deck w-full p-2 text-xs',
+                  isPilotFieldDirty('bio') && 'spa-field-dirty'
+                )}
+              />
+            </div>
+          </div>
+        )}
+
+        {/* TAB: COMBAT ROLE & COMMAND SHIP AUXILIARIES */}
+        {inspectorTab === 'combat' && (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <Label className={fieldLabelCls}>Preferred Unit Class (Affinity)</Label>
+              <TacticalSelect
+                compact
+                searchable
+                accent="amber"
+                ariaLabel="Preferred unit class"
+                value={pilotDraft.preferredUnitClass || '__none__'}
+                onValueChange={(val) =>
+                  onUpdateDraft({
+                    ...pilotDraft,
+                    preferredUnitClass: val === '__none__' ? '' : val,
+                  })
+                }
+                options={[
+                  { value: '__none__', label: 'None (Universal)' },
+                  ...catalog.unitClasses.map((u) => ({
+                    value: u.unitClass,
+                    label: u.displayName,
+                    metaRight: u.unitClass,
+                  })),
+                ]}
+              />
+            </div>
+            <div>
+              <Label className={fieldLabelCls}>Formation Placement Preference</Label>
+              <TacticalSelect
+                compact
+                accent="amber"
+                ariaLabel="Formation placement"
+                value={pilotDraft.formationPlacementPref}
+                onValueChange={(val) =>
+                  onUpdateDraft({
+                    ...pilotDraft,
+                    formationPlacementPref: val as PilotFormationPlacement,
+                  })
+                }
+                options={PLACEMENT_OPTIONS.map((p) => ({
+                  value: p,
+                  label: formatEnumLabel(p),
+                }))}
+              />
+            </div>
+
+            {/* Admiral-Tier Command Ship Auxiliaries */}
+            <div
+              className={cn(
+                'md:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-none border-2 border-[var(--spa-amber)]/50 bg-[var(--spa-surface-well)]',
+                !canConfigureAux && 'spa-hazard-hatch opacity-75'
+              )}
+            >
+              <div>
+                <Label className={fieldLabelCls}>
+                  Command Ship Aux Cap {!canConfigureAux && '(ADMIRAL-TIER ONLY)'}
+                </Label>
+                <TacticalNumberInput
+                  value={pilotDraft.commandShipAuxCap}
+                  min={0}
+                  max={12}
+                  integer
+                  unit="AUX"
+                  size="sm"
+                  disabled={!canConfigureAux}
+                  ariaLabel="Command Ship Aux Cap"
+                  onCommit={(commandShipAuxCap) =>
+                    onUpdateDraft({ ...pilotDraft, commandShipAuxCap })
+                  }
+                />
+              </div>
+              <div>
+                <Label className={fieldLabelCls}>Command Ship Aux Unit Class</Label>
+                <TacticalSelect
+                  compact
+                  searchable
+                  accent="amber"
+                  ariaLabel="Command ship aux unit class"
+                  disabled={!canConfigureAux}
+                  value={pilotDraft.commandShipAuxUnitClass || '__none__'}
+                  onValueChange={(val) =>
+                    onUpdateDraft({
+                      ...pilotDraft,
+                      commandShipAuxUnitClass: val === '__none__' ? '' : val,
+                    })
+                  }
+                  options={[
+                    { value: '__none__', label: 'None' },
+                    ...catalog.unitClasses.map((u) => ({
+                      value: u.unitClass,
+                      label: u.displayName,
+                      metaRight: u.unitClass,
+                    })),
+                  ]}
+                />
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB: COMMS & AVAILABILITY */}
+        {inspectorTab === 'comms' && (
+          <div className="flex flex-col gap-3">
+            <div>
+              <Label className={fieldLabelCls}>Comms Pack Key</Label>
+              <input
+                type="text"
+                value={pilotDraft.commsPackKey}
+                onChange={(e) => onUpdateDraft({ ...pilotDraft, commsPackKey: e.target.value })}
+                placeholder="e.g. comms_pack_iun_01"
+                className={monoInputCls}
+              />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <TacticalSwitchRow
+                label="Starter Roster"
+                description="Included in new player starter grants"
+                checked={pilotDraft.isStarter}
+                onCheckedChange={(v) => onUpdateDraft({ ...pilotDraft, isStarter: v })}
+                size="sm"
+                accent="cyan"
+              />
+              <TacticalSwitchRow
+                label="Enabled In Game"
+                description="Available for Barracks, Packs & Missions"
+                checked={pilotDraft.isEnabled}
+                onCheckedChange={(v) => onUpdateDraft({ ...pilotDraft, isEnabled: v })}
+                size="sm"
+                accent="emerald"
+              />
+            </div>
+          </div>
+        )}
+
+        {/* TAB: RANK-ELIGIBLE AI DOCTRINES */}
+        {inspectorTab === 'doctrines' && (
+          <div className="flex flex-col gap-2.5">
+            <div className="flex items-center justify-between gap-2 font-mono text-[10px] text-[var(--spa-text-secondary)]">
+              <span>
+                [{selectedRank?.displayName ?? 'RANK'} · {legalDoctrines.length} ELIGIBLE]
+              </span>
+              <span className="px-1.5 py-0.5 bg-[var(--spa-emerald)] text-[#06070a] font-bold">
+                [{equippedLegalDoctrineCount} EQUIPPED]
+              </span>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+              {legalDoctrines.map((d) => {
+                const on = pilotDraft.doctrineIds.includes(d.doctrineId);
+                return (
+                  <button
+                    key={d.doctrineId}
+                    type="button"
+                    onClick={() => onToggleKitId('doctrineIds', d.doctrineId)}
+                    className={cn(
+                      'p-2.5 rounded-none border-2 text-left spa-snap cursor-pointer',
+                      on
+                        ? 'border-[var(--spa-emerald)] bg-[var(--spa-emerald-dim)] text-[var(--spa-text-primary)]'
+                        : 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-bright)]'
+                    )}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-xs font-bold truncate flex items-center gap-1.5">
+                        {on && <Check className="size-3.5 text-[var(--spa-emerald)] shrink-0" />}
+                        {d.displayName}
+                      </span>
+                      <span className="px-1 py-0.5 bg-[var(--spa-bg-deck)] border border-[var(--spa-border-dim)] font-mono text-[9px] uppercase shrink-0">
+                        {formatEnumLabel(d.brainLayer)} · R{d.minRankOrder}+
+                      </span>
+                    </div>
+                    <div className="font-mono text-[10px] text-[var(--spa-text-muted)] mt-1 truncate">
+                      {d.formationShape !== 'none'
+                        ? `${formatEnumLabel(d.formationShape)} · `
+                        : ''}
+                      {formatEnumLabel(d.targetPriority)} · {formatEnumLabel(d.tacticalManeuver)}
+                    </div>
+                  </button>
+                );
+              })}
+              {legalDoctrines.length === 0 && (
+                <div className="col-span-full font-mono text-xs text-[var(--spa-text-muted)] py-4">
+                  No enabled doctrines configured for {selectedRank?.displayName ?? 'this rank'}.
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* TAB: RANK-ELIGIBLE COMBAT SKILLS */}
+        {inspectorTab === 'skills' && (
+          <div className="flex flex-col gap-2.5">
+            <div className="flex items-center justify-between gap-2 font-mono text-[10px] text-[var(--spa-text-secondary)]">
+              <span>
+                [{selectedRank?.displayName ?? `R${selectedRankOrder}`} · MAX 4 ACTIVE IN 60HZ]
+              </span>
+              <span className="px-1.5 py-0.5 bg-[var(--spa-cyan)] text-[#06070a] font-bold">
+                [{equippedLegalSkillCount} EQUIPPED]
+              </span>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+              {legalSkills.map((s) => {
+                const on = pilotDraft.skillIds.includes(s.skillId);
+                return (
+                  <button
+                    key={s.skillId}
+                    type="button"
+                    onClick={() => onToggleKitId('skillIds', s.skillId)}
+                    className={cn(
+                      'p-2.5 rounded-none border-2 text-left spa-snap cursor-pointer',
+                      on
+                        ? 'border-[var(--spa-cyan)] bg-[var(--spa-cyan-dim)] text-[var(--spa-text-primary)]'
+                        : 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-bright)]'
+                    )}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-xs font-bold truncate flex items-center gap-1.5">
+                        {on && <Check className="size-3.5 text-[var(--spa-cyan)] shrink-0" />}
+                        {s.displayName}
+                      </span>
+                      <span className="px-1 py-0.5 bg-[var(--spa-bg-deck)] border border-[var(--spa-border-dim)] font-mono text-[9px] shrink-0">
+                        R{s.minRankOrder}+ · {s.cooldownSec}s CD
+                      </span>
+                    </div>
+                    <div className="font-mono text-[10px] text-[var(--spa-text-muted)] mt-1 truncate">
+                      {formatEnumLabel(s.triggerType)} ({formatEnumLabel(s.scopeType)}) →{' '}
+                      <span className="text-[var(--spa-cyan)]">
+                        {formatSkillModifierSummary(s, unitModifierRegistryMap, 3)}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+              {legalSkills.length === 0 && (
+                <div className="col-span-full font-mono text-xs text-[var(--spa-text-muted)] py-4">
+                  No enabled combat skills configured for {selectedRank?.displayName ?? 'this rank'}.
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* TAB: RANK-ELIGIBLE PASSIVES, AURAS & CHAIN PERKS */}
+        {inspectorTab === 'perks' && (
+          <div className="flex flex-col gap-2.5">
+            <div className="flex items-center justify-between gap-2 font-mono text-[10px] text-[var(--spa-text-secondary)]">
+              <span>
+                [{selectedRank?.displayName ?? `R${selectedRankOrder}`} · PASSIVES &amp; CHAIN PERKS]
+              </span>
+              <span className="px-1.5 py-0.5 bg-[var(--spa-magenta)] text-[#06070a] font-bold">
+                [{equippedLegalPerkCount} EQUIPPED]
+              </span>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+              {legalPerks.map((p) => {
+                const on = pilotDraft.perkIds.includes(p.perkId);
+                return (
+                  <button
+                    key={p.perkId}
+                    type="button"
+                    onClick={() => onToggleKitId('perkIds', p.perkId)}
+                    className={cn(
+                      'p-2.5 rounded-none border-2 text-left spa-snap cursor-pointer',
+                      on
+                        ? 'border-[var(--spa-magenta)] bg-[var(--spa-magenta-dim)] text-[var(--spa-text-primary)]'
+                        : 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-bright)]'
+                    )}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-xs font-bold truncate flex items-center gap-1.5">
+                        {on && <Check className="size-3.5 text-[var(--spa-magenta)] shrink-0" />}
+                        {p.displayName}
+                      </span>
+                      <span className="px-1 py-0.5 bg-[var(--spa-bg-deck)] border border-[var(--spa-border-dim)] font-mono text-[9px] shrink-0">
+                        {formatEnumLabel(p.perkCategory)} · R{p.minRankOrder}+
+                      </span>
+                    </div>
+                    <div className="font-mono text-[10px] text-[var(--spa-text-muted)] mt-1 truncate">
+                      {formatPerkModifierSummary(p, unitModifierRegistryMap, 3)} (
+                      {formatEnumLabel(p.scopeType)})
+                      {p.requiresPreferredClass ? ' · PrefHull' : ''}
+                      {p.requiresFullChain ? ' · 5/5 Chain' : ''}
+                    </div>
+                  </button>
+                );
+              })}
+              {legalPerks.length === 0 && (
+                <div className="col-span-full font-mono text-xs text-[var(--spa-text-muted)] py-4">
+                  No enabled perks configured for {selectedRank?.displayName ?? 'this rank'}.
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

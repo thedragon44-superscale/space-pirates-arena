@@ -1,0 +1,273 @@
+import React from 'react';
+import { Plus, Save, Trash2 } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Switch } from '@/components/ui/switch';
+import { DeckButton, TacticalSelect } from '@/components/admin/ui';
+import {
+  type CatalogPerk,
+  type PilotAdminCatalogResponse,
+  saveAdminPerk,
+} from '../../../../services/pilotAdminService';
+import {
+  type buildUnitModifierRegistryMap,
+  type resolveUnitModifierRegistry,
+  formatPerkModifierSummary,
+} from '../../../../utils/unitStatModifiers';
+import { UnitStatModifiersEditor } from '../../UnitStatModifiersEditor';
+import {
+  PERK_CATEGORIES,
+  PERK_SCOPES,
+  type PendingConfirmDelete,
+  type StatusBanner,
+  emptyPerk,
+  fieldLabelCls,
+  formatEnumLabel,
+  inputCls,
+  monoInputCls,
+} from '../pilotCreatorUtils';
+
+export interface PerksCatalogEditorProps {
+  perks: CatalogPerk[];
+  perkDraft: CatalogPerk;
+  unitModifierRegistry: ReturnType<typeof resolveUnitModifierRegistry>['registry'];
+  usingFallbackUnitRegistry: boolean;
+  unitModifierRegistryMap: ReturnType<typeof buildUnitModifierRegistryMap>;
+  busy: boolean;
+  onChangeDraft: (next: CatalogPerk) => void;
+  onRequestDelete: (target: PendingConfirmDelete) => void;
+  onBusyChange: (busy: boolean) => void;
+  onCatalogUpdated: (next: PilotAdminCatalogResponse) => void;
+  onStatus: (msg: StatusBanner | null) => void;
+}
+
+export const PerksCatalogEditor: React.FC<PerksCatalogEditorProps> = ({
+  perks,
+  perkDraft,
+  unitModifierRegistry,
+  usingFallbackUnitRegistry,
+  unitModifierRegistryMap,
+  busy,
+  onChangeDraft,
+  onRequestDelete,
+  onBusyChange,
+  onCatalogUpdated,
+  onStatus,
+}) => {
+  return (
+    <div className="flex-1 min-h-0 overflow-hidden grid grid-cols-1 lg:grid-cols-12 gap-5">
+      <div className="lg:col-span-5 h-full min-h-0 flex flex-col gap-2 overflow-hidden">
+        <Button
+          type="button"
+          size="sm"
+          onClick={() => onChangeDraft(emptyPerk())}
+          className="h-8 text-xs font-semibold bg-amber-500 text-slate-950 hover:bg-amber-400 cursor-pointer shrink-0"
+        >
+          <Plus className="size-3.5 mr-1" /> New Perk
+        </Button>
+        <div className="flex-1 min-h-0 overflow-y-auto pr-1 flex flex-col gap-2">
+          {perks.map((p) => (
+            <button
+              key={p.perkId}
+              type="button"
+              onClick={() =>
+                onChangeDraft({
+                  ...p,
+                  modifiers: p.modifiers ? p.modifiers.map((m) => ({ ...m })) : [],
+                })
+              }
+              className={`p-3 rounded-md border text-left cursor-pointer transition ${
+                perkDraft.perkId === p.perkId
+                  ? 'border-amber-400 bg-amber-500/15'
+                  : 'border-slate-800 bg-slate-900/60 hover:border-slate-600'
+              }`}
+            >
+              <div className="flex justify-between gap-2">
+                <span className="text-sm font-semibold text-slate-100">{p.displayName}</span>
+                <span className="text-xs font-mono text-purple-300 shrink-0">
+                  {formatEnumLabel(p.perkCategory)} · R{p.minRankOrder}+
+                </span>
+              </div>
+              <div className="text-xs font-mono text-slate-400 mt-0.5 truncate">
+                {formatPerkModifierSummary(p, unitModifierRegistryMap, 3)} (
+                {formatEnumLabel(p.scopeType)})
+              </div>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="lg:col-span-7 h-full min-h-0 overflow-y-auto rounded-lg border border-slate-800 bg-slate-950/75 p-5 grid grid-cols-1 sm:grid-cols-2 gap-4 content-start">
+        <div>
+          <Label className={fieldLabelCls}>Slug</Label>
+          <Input
+            value={perkDraft.slug}
+            onChange={(e) => onChangeDraft({ ...perkDraft, slug: e.target.value })}
+            className={monoInputCls}
+          />
+        </div>
+        <div>
+          <Label className={fieldLabelCls}>Display Name</Label>
+          <Input
+            value={perkDraft.displayName}
+            onChange={(e) => onChangeDraft({ ...perkDraft, displayName: e.target.value })}
+            className={inputCls}
+          />
+        </div>
+        <div className="sm:col-span-2">
+          <Label className={fieldLabelCls}>Description</Label>
+          <Input
+            value={perkDraft.description}
+            onChange={(e) => onChangeDraft({ ...perkDraft, description: e.target.value })}
+            placeholder="Short passive description shown on pilot cards..."
+            className={inputCls}
+          />
+        </div>
+        <div>
+          <Label className={fieldLabelCls}>Category</Label>
+          <TacticalSelect
+            accent="amber"
+            ariaLabel="Perk category"
+            value={perkDraft.perkCategory}
+            onValueChange={(val) =>
+              onChangeDraft({
+                ...perkDraft,
+                perkCategory: val as CatalogPerk['perkCategory'],
+              })
+            }
+            options={PERK_CATEGORIES.map((c) => ({
+              value: c,
+              label: formatEnumLabel(c),
+            }))}
+          />
+        </div>
+        <div>
+          <Label className={fieldLabelCls}>Min Rank Order</Label>
+          <Input
+            type="number"
+            min={1}
+            max={6}
+            value={perkDraft.minRankOrder}
+            onChange={(e) =>
+              onChangeDraft({
+                ...perkDraft,
+                minRankOrder: parseInt(e.target.value || '1', 10) || 1,
+              })
+            }
+            className={monoInputCls}
+          />
+        </div>
+        <div>
+          <Label className={fieldLabelCls}>Scope Type</Label>
+          <TacticalSelect
+            accent="amber"
+            ariaLabel="Perk scope"
+            value={perkDraft.scopeType}
+            onValueChange={(val) =>
+              onChangeDraft({
+                ...perkDraft,
+                scopeType: val as CatalogPerk['scopeType'],
+              })
+            }
+            options={PERK_SCOPES.map((s) => ({
+              value: s,
+              label: formatEnumLabel(s),
+            }))}
+          />
+        </div>
+        <div className="flex flex-col gap-2.5 justify-center">
+          <label className="flex items-center gap-2.5 text-sm text-slate-200 cursor-pointer">
+            <Switch
+              checked={perkDraft.requiresPreferredClass}
+              onCheckedChange={(v) => onChangeDraft({ ...perkDraft, requiresPreferredClass: v })}
+            />
+            Requires Preferred Hull
+          </label>
+          <label className="flex items-center gap-2.5 text-sm text-slate-200 cursor-pointer">
+            <Switch
+              checked={perkDraft.requiresFullChain}
+              onCheckedChange={(v) => onChangeDraft({ ...perkDraft, requiresFullChain: v })}
+            />
+            Requires Full 5-Rank Chain
+          </label>
+          <label className="flex items-center gap-2.5 text-sm text-slate-200 cursor-pointer">
+            <Switch
+              checked={perkDraft.isEnabled}
+              onCheckedChange={(v) => onChangeDraft({ ...perkDraft, isEnabled: v })}
+            />
+            Enabled In Game
+          </label>
+        </div>
+        <UnitStatModifiersEditor
+          context="perk"
+          modifiers={perkDraft.modifiers ?? []}
+          registry={unitModifierRegistry}
+          usingFallbackRegistry={usingFallbackUnitRegistry}
+          onChange={(nextMods) =>
+            onChangeDraft({
+              ...perkDraft,
+              statKey: 'unit_modifiers',
+              modifiers: nextMods,
+            })
+          }
+        />
+        <div className="sm:col-span-2 flex justify-between pt-2 border-t border-slate-800">
+          {perkDraft.perkId > 0 ? (
+            <DeckButton
+              size="sm"
+              variant="danger"
+              disabled={busy}
+              onClick={() =>
+                onRequestDelete({
+                  kind: 'perk',
+                  id: perkDraft.perkId,
+                  name: perkDraft.displayName || perkDraft.slug,
+                  slug: perkDraft.slug,
+                })
+              }
+            >
+              <Trash2 className="size-3.5" />
+              <span>Delete</span>
+            </DeckButton>
+          ) : (
+            <div />
+          )}
+          <Button
+            type="button"
+            size="sm"
+            disabled={busy || !perkDraft.slug.trim() || !perkDraft.displayName.trim()}
+            onClick={async () => {
+              if (!perkDraft.slug.trim() || !perkDraft.displayName.trim()) {
+                onStatus({ kind: 'err', text: 'Perk Slug and Display Name are required.' });
+                return;
+              }
+              onBusyChange(true);
+              try {
+                const res = await saveAdminPerk(perkDraft);
+                onCatalogUpdated(res.catalog);
+                const saved = res.catalog.perks.find((p) => p.perkId === res.perkId);
+                onChangeDraft(
+                  saved
+                    ? { ...saved, modifiers: (saved.modifiers ?? []).map((m) => ({ ...m })) }
+                    : { ...perkDraft, perkId: res.perkId }
+                );
+                onStatus({ kind: 'ok', text: `Saved perk #${res.perkId}` });
+              } catch (err) {
+                onStatus({
+                  kind: 'err',
+                  text: err instanceof Error ? err.message : String(err),
+                });
+              } finally {
+                onBusyChange(false);
+              }
+            }}
+            className="h-8 px-4 rounded-none text-xs font-mono font-bold uppercase bg-[var(--spa-emerald)] text-[#06070a] hover:brightness-110 cursor-pointer"
+          >
+            <Save className="size-3.5 mr-1.5" /> Save Perk
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+};
