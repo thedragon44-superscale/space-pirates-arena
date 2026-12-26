@@ -57,11 +57,14 @@ export const PilotCatalogTab: React.FC<PilotCatalogTabProps> = ({
   const [skillDraft, setSkillDraft] = useState<CatalogSkill>(() => emptySkill());
   const [perkDraft, setPerkDraft] = useState<CatalogPerk>(() => emptyPerk());
 
-  // Keep rankDraft synced when catalog.ranks refreshes
+  // Only initialize rankDraft or recover if its rankSlug was removed — avoid wiping unsaved edits on unrelated catalog updates
   useEffect(() => {
     setRankDraft((prev) => {
-      if (!prev) return catalog.ranks[0] ?? null;
-      return catalog.ranks.find((r) => r.rankSlug === prev.rankSlug) ?? catalog.ranks[0] ?? null;
+      if (!prev) return catalog.ranks[0] ? { ...catalog.ranks[0] } : null;
+      if (!catalog.ranks.some((r) => r.rankSlug === prev.rankSlug)) {
+        return catalog.ranks[0] ? { ...catalog.ranks[0] } : null;
+      }
+      return prev;
     });
   }, [catalog.ranks]);
 

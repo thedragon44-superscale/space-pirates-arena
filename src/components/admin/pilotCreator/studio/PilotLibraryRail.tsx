@@ -16,7 +16,13 @@ import {
 import type { buildUnitModifierRegistryMap } from '../../../../utils/unitStatModifiers';
 import { PilotCcgCard } from '../../../common/PilotCcgCard';
 import { RankSymbolIcon } from '../../../common/RankSymbolIcon';
-import { type StatusBanner, emptyPilot } from '../pilotCreatorUtils';
+import {
+  type StatusBanner,
+  emptyPilot,
+  isDoctrineEligibleForRank,
+  isPerkEligibleForRank,
+  isSkillEligibleForRank,
+} from '../pilotCreatorUtils';
 
 export interface PilotLibraryRailProps {
   catalog: PilotAdminCatalogResponse;
@@ -60,7 +66,7 @@ export const PilotLibraryRail: React.FC<PilotLibraryRailProps> = ({
   // Batch 5-rank squad + evo tree generator draft
   const [batchBaseSlug, setBatchBaseSlug] = useState('');
   const [batchBaseName, setBatchBaseName] = useState('');
-  const [batchFaction, setBatchFaction] = useState('iun');
+  const [batchFaction, setBatchFaction] = useState('independent');
 
   const filteredPilots = useMemo(() => {
     const q = searchFilter.trim().toLowerCase();
@@ -89,12 +95,16 @@ export const PilotLibraryRail: React.FC<PilotLibraryRailProps> = ({
 
   // Single-TX creator for a full 5-rank squad + linear evo tree (Ensign -> LT -> CDR -> CAPT -> ADM)
   const handleCreateFiveRankSquadBatch = async () => {
-    const slugBase = batchBaseSlug.trim().toLowerCase().replace(/[^a-z0-9_]+/g, '_');
+    const slugBase = batchBaseSlug
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9_]+/g, '_')
+      .replace(/^_+|_+$/g, '');
     const nameBase = batchBaseName.trim();
     if (!slugBase || !nameBase) {
       onStatus({
         kind: 'err',
-        text: 'Provide a base slug and character/squad name for batch creation.',
+        text: 'Provide a valid base slug (alphanumeric) and character/squad name for batch creation.',
       });
       return;
     }
@@ -119,25 +129,14 @@ export const PilotLibraryRail: React.FC<PilotLibraryRailProps> = ({
       catalog.unitClasses.find((u) => u.isCommandShip && u.isEnabled)?.unitClass ?? '';
 
     const pilotsToCreate: PilotProfile[] = evolvableRanks.map((rk) => {
+      const eligibleDocs = catalog.doctrines.filter((d) => isDoctrineEligibleForRank(d, rk));
       const layerDoc =
-        catalog.doctrines.find(
-          (d) =>
-            d.isEnabled &&
-            !d.isDroneFallback &&
-            d.brainLayer === rk.brainLayer &&
-            d.minRankOrder <= rk.rankOrder &&
-            !d.isEnsignDefault
-        ) ??
-        catalog.doctrines.find(
-          (d) =>
-            d.isEnabled &&
-            !d.isDroneFallback &&
-            d.brainLayer === rk.brainLayer &&
-            d.minRankOrder <= rk.rankOrder
-        );
-      const tierSkill = catalog.skills.find((s) => s.isEnabled && s.minRankOrder === rk.rankOrder);
+        eligibleDocs.find((d) => d.brainLayer === rk.brainLayer && !d.isEnsignDefault) ??
+        eligibleDocs.find((d) => d.brainLayer === rk.brainLayer) ??
+        eligibleDocs[0];
+      const tierSkill = catalog.skills.find((s) => isSkillEligibleForRank(s, rk));
       const tierPerk = catalog.perks.find(
-        (p) => p.isEnabled && p.minRankOrder === rk.rankOrder && p.perkCategory !== 'fleet_perk'
+        (p) => isPerkEligibleForRank(p, rk) && p.perkCategory !== 'fleet_perk'
       );
 
       return {
@@ -208,6 +207,7 @@ export const PilotLibraryRail: React.FC<PilotLibraryRailProps> = ({
         <DeckButton
           size="sm"
           variant="primary"
+          disabled={busy}
           onClick={() => onSelectPilot(emptyPilot(catalog.ranks[0]?.rankSlug ?? 'ensign'))}
         >
           <Plus className="size-3" />
@@ -296,7 +296,9 @@ export const PilotLibraryRail: React.FC<PilotLibraryRailProps> = ({
             unitModifierRegistryMap={unitModifierRegistryMap}
             selected={p.pilotId === selectedPilotId}
             compact
-            onClick={() => onSelectPilot(p)}
+            onClick={() => {
+              if (!busy) onSelectPilot(p);
+            }}
           />
         ))}
         {filteredPilots.length === 0 && (

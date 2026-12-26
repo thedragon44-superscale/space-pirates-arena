@@ -44,6 +44,7 @@ import { defaultSpriteFraming, mergeSpriteFraming } from '../../campaign/faction
 import type { PilotCreatorSubTab } from '../AdminNavDrawer';
 import { SPAPilotPacksEditor } from '../SPAPilotPacksEditor';
 import {
+  MAX_ACTIVE_PILOT_SKILLS,
   type PendingConfirmDelete,
   type PilotInspectorTab,
   type StatusBanner,
@@ -88,9 +89,17 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
   const [pilotDraft, setPilotDraft] = useState<PilotProfile>(() => emptyPilot('ensign'));
 
   useEffect(() => {
-    void fetchSPACosmeticKits(true).then((res) => {
-      setCosmeticKits(res.kits);
-    });
+    let active = true;
+    void fetchSPACosmeticKits(true)
+      .then((res) => {
+        if (active) setCosmeticKits(res.kits);
+      })
+      .catch(() => {
+        // Non-fatal: cosmetic kit studio can still load or refresh on demand
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   useEffect(() => {
@@ -108,18 +117,18 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
       setCosmeticKitDirty(false);
       return;
     }
-    // Same pilot & kit binding: only hydrate initial async catalog load without clobbering unsaved edits
-    if (!cosmeticKitDirty && pilotDraft.cosmeticKitId && !cosmeticKitDraft) {
+    // Same pilot & kit binding: keep non-dirty draft synced when cosmeticKits reloads
+    if (!cosmeticKitDirty && pilotDraft.cosmeticKitId) {
       const found = cosmeticKits.find((k) => k.id === pilotDraft.cosmeticKitId) ?? null;
-      if (found) setCosmeticKitDraft({ ...found });
+      if (found) {
+        setCosmeticKitDraft((prev) =>
+          prev && prev.id === found.id && JSON.stringify(prev) === JSON.stringify(found)
+            ? prev
+            : { ...found }
+        );
+      }
     }
-  }, [
-    pilotDraft.pilotId,
-    pilotDraft.cosmeticKitId,
-    cosmeticKits,
-    cosmeticKitDirty,
-    cosmeticKitDraft,
-  ]);
+  }, [pilotDraft.pilotId, pilotDraft.cosmeticKitId, cosmeticKits, cosmeticKitDirty]);
 
   const applyCatalogUpdate = useCallback(
     (next: PilotAdminCatalogResponse) => {
@@ -155,8 +164,14 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
   const loadCatalog = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await fetchAdminPilotCatalog();
+      const [data, kitsRes] = await Promise.all([
+        fetchAdminPilotCatalog(),
+        fetchSPACosmeticKits(true).catch(() => null),
+      ]);
       applyCatalogUpdate(data);
+      if (kitsRes) {
+        setCosmeticKits(kitsRes.kits);
+      }
     } catch (err) {
       setStatusMsg({ kind: 'err', text: err instanceof Error ? err.message : String(err) });
     } finally {
@@ -226,12 +241,13 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
   }, [pilotDirtyCount, pilotDraft.name, pilotDraft.slug]);
 
   const resetPilotDraftTo = useCallback(
-    (next: PilotProfile) => {
+    (next: PilotProfile, kitsOverride?: SPACosmeticKit[]) => {
       const kitId = next.cosmeticKitId ?? 0;
+      const sourceKits = kitsOverride ?? cosmeticKits;
       lastSyncedKitKeyRef.current = `${next.pilotId}:${kitId}`;
       setPilotDraft({ ...next });
       if (kitId > 0) {
-        const found = cosmeticKits.find((k) => k.id === kitId) ?? null;
+        const found = sourceKits.find((k) => k.id === kitId) ?? null;
         setCosmeticKitDraft(found ? { ...found } : null);
       } else {
         setCosmeticKitDraft(null);
@@ -240,6 +256,14 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
     },
     [cosmeticKits]
   );
+
+  // If the currently open pilot was deleted externally (e.g., detected on Reload Catalog), reset cleanly
+  useEffect(() => {
+    if (!catalog || pilotDraft.pilotId <= 0) return;
+    if (!catalog.pilots.some((p) => p.pilotId === pilotDraft.pilotId)) {
+      resetPilotDraftTo(emptyPilot(catalog.ranks[0]?.rankSlug ?? 'ensign'));
+    }
+  }, [catalog, pilotDraft.pilotId, resetPilotDraftTo]);
 
   const pilotsById = useMemo(() => {
     const m = new Map<number, PilotProfile>();
@@ -352,9 +376,46 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
     }));
   };
 
+  const handleUndoRankChange = () => {
+    if (!savedPilot) return;
+    const savedRank = ranksBySlug.get(savedPilot.rankSlug);
+    const allowAux = Boolean(savedRank?.canPilotCommandShip);
+    const legalDocIds = new Set(
+      (catalog?.doctrines ?? [])
+        .filter((d) => isDoctrineEligibleForRank(d, savedRank))
+        .map((d) => d.doctrineId)
+    );
+    const legalSkillIds = new Set(
+      (catalog?.skills ?? [])
+        .filter((s) => isSkillEligibleForRank(s, savedRank))
+        .map((s) => s.skillId)
+    );
+    const legalPerkIds = new Set(
+      (catalog?.perks ?? [])
+        .filter((p) => isPerkEligibleForRank(p, savedRank))
+        .map((p) => p.perkId)
+    );
+
+    setPilotDraft((prev) => ({
+      ...prev,
+      rankSlug: savedPilot.rankSlug,
+      commandShipAuxCap: allowAux ? savedPilot.commandShipAuxCap : 0,
+      commandShipAuxUnitClass: allowAux ? savedPilot.commandShipAuxUnitClass : '',
+      doctrineIds: savedPilot.doctrineIds.filter((id) => legalDocIds.has(id)),
+      skillIds: savedPilot.skillIds.filter((id) => legalSkillIds.has(id)),
+      perkIds: savedPilot.perkIds.filter((id) => legalPerkIds.has(id)),
+    }));
+  };
+
   const toggleId = (field: 'doctrineIds' | 'skillIds' | 'perkIds', id: number) => {
     setPilotDraft((prev) => {
       const exists = prev[field].includes(id);
+      if (!exists && field === 'skillIds') {
+        const activeLegalSkills = prev.skillIds.filter((sid) => legalSkillIdSet.has(sid)).length;
+        if (activeLegalSkills >= MAX_ACTIVE_PILOT_SKILLS) {
+          return prev;
+        }
+      }
       return {
         ...prev,
         [field]: exists ? prev[field].filter((x) => x !== id) : [...prev[field], id],
@@ -362,21 +423,31 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
     });
   };
 
-  const handleSavePilot = async (): Promise<boolean> => {
+  const handleSavePilot = async (): Promise<{ ok: boolean; kits?: SPACosmeticKit[] }> => {
     if (!pilotDraft.name.trim() || !pilotDraft.slug.trim()) {
       setStatusMsg({
         kind: 'err',
         text: 'Display Name and Unique Slug are required before saving.',
       });
       setInspectorTab('identity');
-      return false;
+      return { ok: false };
     }
     setBusy(true);
     setStatusMsg(null);
     try {
       const framing = mergeSpriteFraming(defaultSpriteFraming(false), pilotDraft.portraitFraming);
+      const normalizedKitPayload =
+        cosmeticKitDirty && cosmeticKitDraft
+          ? {
+              ...cosmeticKitDraft,
+              extendedFx: normalizeSPACosmeticKitExtendedFX(cosmeticKitDraft.extendedFx),
+            }
+          : null;
+      const isNewDraftKit = Boolean(normalizedKitPayload && normalizedKitPayload.id === 0);
       const payload: PilotProfile = {
         ...pilotDraft,
+        cosmeticKitId: isNewDraftKit ? 0 : pilotDraft.cosmeticKitId,
+        cosmeticKitWireId: isNewDraftKit ? 0 : pilotDraft.cosmeticKitWireId,
         doctrineIds: pilotDraft.doctrineIds.filter((id) => legalDoctrineIdSet.has(id)),
         skillIds: pilotDraft.skillIds.filter((id) => legalSkillIdSet.has(id)),
         perkIds: pilotDraft.perkIds.filter((id) => legalPerkIdSet.has(id)),
@@ -387,22 +458,18 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
           flipX: Boolean(framing.flipX),
         },
       };
-      const normalizedKitPayload =
-        cosmeticKitDirty && cosmeticKitDraft
-          ? {
-              ...cosmeticKitDraft,
-              extendedFx: normalizeSPACosmeticKitExtendedFX(cosmeticKitDraft.extendedFx),
-            }
-          : null;
       const res = await saveAdminPilot(payload, normalizedKitPayload);
       applyCatalogUpdate(res.catalog);
+
       let latestKits = cosmeticKits;
-      if (normalizedKitPayload || res.cosmeticKit) {
-        const refreshed = await fetchSPACosmeticKits(true);
-        latestKits = refreshed.kits;
-        setCosmeticKits(refreshed.kits);
-        invalidateSkinnedThumbnailCache();
+      if (res.cosmeticKit) {
+        const exists = latestKits.some((k) => k.id === res.cosmeticKit!.id);
+        latestKits = exists
+          ? latestKits.map((k) => (k.id === res.cosmeticKit!.id ? res.cosmeticKit! : k))
+          : [...latestKits, res.cosmeticKit];
+        setCosmeticKits(latestKits);
       }
+
       const saved = res.catalog.pilots.find((p) => p.pilotId === res.pilotId);
       if (saved) {
         const savedKitId = saved.cosmeticKitId ?? 0;
@@ -414,11 +481,23 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
         setCosmeticKitDraft(bound ? { ...bound } : null);
         setCosmeticKitDirty(false);
       }
+
+      if (normalizedKitPayload || res.cosmeticKit) {
+        try {
+          const refreshed = await fetchSPACosmeticKits(true);
+          latestKits = refreshed.kits;
+          setCosmeticKits(refreshed.kits);
+          invalidateSkinnedThumbnailCache();
+        } catch {
+          // Pilot and kit already committed; local state already hydrated from res.cosmeticKit
+        }
+      }
+
       setStatusMsg({ kind: 'ok', text: `Saved pilot #${res.pilotId} (${pilotDraft.name})` });
-      return true;
+      return { ok: true, kits: latestKits };
     } catch (err) {
       setStatusMsg({ kind: 'err', text: err instanceof Error ? err.message : String(err) });
-      return false;
+      return { ok: false };
     } finally {
       setBusy(false);
     }
@@ -440,14 +519,29 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
       } else if (target.kind === 'doctrine') {
         const res = await deleteAdminDoctrine(target.id);
         applyCatalogUpdate(res.catalog);
+        setPilotDraft((prev) =>
+          prev.doctrineIds.includes(target.id)
+            ? { ...prev, doctrineIds: prev.doctrineIds.filter((id) => id !== target.id) }
+            : prev
+        );
         setStatusMsg({ kind: 'ok', text: `Deleted doctrine "${target.name}"` });
       } else if (target.kind === 'skill') {
         const res = await deleteAdminSkill(target.id);
         applyCatalogUpdate(res.catalog);
+        setPilotDraft((prev) =>
+          prev.skillIds.includes(target.id)
+            ? { ...prev, skillIds: prev.skillIds.filter((id) => id !== target.id) }
+            : prev
+        );
         setStatusMsg({ kind: 'ok', text: `Deleted skill "${target.name}"` });
       } else if (target.kind === 'perk') {
         const res = await deleteAdminPerk(target.id);
         applyCatalogUpdate(res.catalog);
+        setPilotDraft((prev) =>
+          prev.perkIds.includes(target.id)
+            ? { ...prev, perkIds: prev.perkIds.filter((id) => id !== target.id) }
+            : prev
+        );
         setStatusMsg({ kind: 'ok', text: `Deleted perk "${target.name}"` });
       }
       setPendingConfirmDelete(null);
@@ -459,6 +553,7 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
   };
 
   const requestSelectPilot = (nextPilot: PilotProfile) => {
+    if (busy) return;
     if (nextPilot.pilotId > 0 && nextPilot.pilotId === pilotDraft.pilotId) return;
     if (pilotDirtyCount > 0) {
       setPendingPilotSwitch(nextPilot);
@@ -487,9 +582,9 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
     }
   };
 
-  useWorkspaceDirty('pilot-editor', subTab === 'editor' ? pilotDirtyCount : 0);
+  useWorkspaceDirty('pilot-editor', pilotDirtyCount);
   useNavigationGuard('pilot-editor', () =>
-    subTab === 'editor' && pilotDirtyCount > 0
+    pilotDirtyCount > 0
       ? `You have ${pilotDirtyCount} unsaved edit(s) on pilot "${pilotDraft.name || 'New Pilot'}".`
       : null
   );
@@ -529,7 +624,7 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
         </DeckButton>
       </div>
 
-      {statusMsg && subTab !== 'editor' && (
+      {statusMsg && (subTab !== 'editor' || !catalog) && (
         <div
           className={cn(
             'shrink-0 px-3 py-2 rounded-none border-2 font-mono text-xs flex items-center gap-2',
@@ -609,10 +704,19 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
               busy={busy}
               onUpdateDraft={setPilotDraft}
               onRankChange={handleRankChange}
+              onUndoRankChange={handleUndoRankChange}
               onToggleKitId={toggleId}
               onGrantPilotToSelf={(p) => void handleGrantPilotToSelf(p)}
               onRequestDelete={setPendingConfirmDelete}
               onChangeCosmeticDraft={(next) => {
+                if (next && next.id === 0) {
+                  lastSyncedKitKeyRef.current = `${pilotDraft.pilotId}:0`;
+                  setPilotDraft((prev) =>
+                    prev.cosmeticKitId || prev.cosmeticKitWireId
+                      ? { ...prev, cosmeticKitId: 0, cosmeticKitWireId: 0 }
+                      : prev
+                  );
+                }
                 setCosmeticKitDraft(next);
                 setCosmeticKitDirty(Boolean(next));
               }}
@@ -744,10 +848,10 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
         }}
         onSaveAndContinue={async () => {
           const next = pendingPilotSwitch;
-          const ok = await handleSavePilot();
-          if (ok && next) {
+          const res = await handleSavePilot();
+          if (res.ok && next) {
             setPendingPilotSwitch(null);
-            resetPilotDraftTo(next);
+            resetPilotDraftTo(next, res.kits);
           }
         }}
       />

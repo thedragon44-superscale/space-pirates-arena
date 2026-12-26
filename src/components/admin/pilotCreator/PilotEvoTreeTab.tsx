@@ -1,9 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import { AlertTriangle, ArrowRight, Save } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { InlineConfirmArm, TacticalSelect } from '@/components/admin/ui';
+import { InlineConfirmArm, TacticalNumberInput, TacticalSelect } from '@/components/admin/ui';
 import {
   type PilotAdminCatalogResponse,
   type PilotEvoEdge,
@@ -13,7 +12,7 @@ import {
   saveAdminEvoEdge,
 } from '../../../services/pilotAdminService';
 import { RankSymbolIcon } from '../../common/RankSymbolIcon';
-import { type StatusBanner, fieldLabelCls, monoInputCls } from './pilotCreatorUtils';
+import { type StatusBanner, fieldLabelCls } from './pilotCreatorUtils';
 
 export interface PilotEvoTreeTabProps {
   catalog: PilotAdminCatalogResponse;
@@ -41,6 +40,23 @@ export const PilotEvoTreeTab: React.FC<PilotEvoTreeTabProps> = ({
   const [evoTier2, setEvoTier2] = useState<number>(15);
   const [evoTier3, setEvoTier3] = useState<number>(0);
 
+  const existingSourceEdge = useMemo(
+    () => (catalog.evoEdges ?? []).find((e) => e.sourcePilotId === evoSourceId) ?? null,
+    [catalog.evoEdges, evoSourceId]
+  );
+
+  const handleSelectSourcePilot = (nextSourceId: number) => {
+    setEvoSourceId(nextSourceId);
+    const existing = (catalog.evoEdges ?? []).find((e) => e.sourcePilotId === nextSourceId);
+    if (existing) {
+      setEvoTargetId(existing.targetPilotId);
+      setEvoDupeCost(Math.max(0, existing.dupeCost ?? 0));
+      setEvoTier1(Math.max(0, existing.resourceCosts?.tier1 ?? 0));
+      setEvoTier2(Math.max(0, existing.resourceCosts?.tier2 ?? 0));
+      setEvoTier3(Math.max(0, existing.resourceCosts?.tier3 ?? 0));
+    }
+  };
+
   const evoValidationError = useMemo(() => {
     if (!evoSourceId || !evoTargetId) return null;
     if (evoSourceId === evoTargetId) return 'Source and target pilot cannot be the same.';
@@ -59,7 +75,7 @@ export const PilotEvoTreeTab: React.FC<PilotEvoTreeTabProps> = ({
     return null;
   }, [evoSourceId, evoTargetId, pilotsById, ranksBySlug]);
 
-  // Linear evo chains computed from evoEdges
+  // Linear evo chains computed from evoEdges (including fallback chains for any cyclic/orphaned edges)
   const evoChains = useMemo(() => {
     const edges = catalog.evoEdges ?? [];
     const bySource = new Map<number, PilotEvoEdge>();
@@ -68,25 +84,48 @@ export const PilotEvoTreeTab: React.FC<PilotEvoTreeTabProps> = ({
       bySource.set(e.sourcePilotId, e);
       hasIncoming.add(e.targetPilotId);
     }
-    const chains: Array<{ nodes: PilotProfile[]; edges: PilotEvoEdge[] }> = [];
-    for (const e of edges) {
-      if (hasIncoming.has(e.sourcePilotId)) continue;
-      const start = pilotsById.get(e.sourcePilotId);
-      if (!start) continue;
-      const nodes: PilotProfile[] = [start];
+    const chains: Array<{
+      key: string;
+      nodes: Array<{ pilotId: number; pilot?: PilotProfile }>;
+      edges: PilotEvoEdge[];
+    }> = [];
+    const visitedEdgeIds = new Set<number>();
+
+    const walkChain = (startEdge: PilotEvoEdge) => {
+      const nodes: Array<{ pilotId: number; pilot?: PilotProfile }> = [
+        { pilotId: startEdge.sourcePilotId, pilot: pilotsById.get(startEdge.sourcePilotId) },
+      ];
       const chainEdges: PilotEvoEdge[] = [];
-      let curId = e.sourcePilotId;
+      let curId = startEdge.sourcePilotId;
       const guard = new Set<number>([curId]);
       while (bySource.has(curId)) {
         const edge = bySource.get(curId)!;
-        const next = pilotsById.get(edge.targetPilotId);
-        if (!next || guard.has(next.pilotId)) break;
-        guard.add(next.pilotId);
+        if (visitedEdgeIds.has(edge.evoId) && chainEdges.length > 0) break;
+        visitedEdgeIds.add(edge.evoId);
         chainEdges.push(edge);
-        nodes.push(next);
-        curId = next.pilotId;
+        nodes.push({ pilotId: edge.targetPilotId, pilot: pilotsById.get(edge.targetPilotId) });
+        if (guard.has(edge.targetPilotId)) break;
+        guard.add(edge.targetPilotId);
+        curId = edge.targetPilotId;
       }
-      chains.push({ nodes, edges: chainEdges });
+      if (chainEdges.length > 0) {
+        chains.push({
+          key: chainEdges.map((ce) => ce.evoId).join('-'),
+          nodes,
+          edges: chainEdges,
+        });
+      }
+    };
+
+    // Pass 1: Walk from true chain roots (no incoming edge)
+    for (const e of edges) {
+      if (hasIncoming.has(e.sourcePilotId)) continue;
+      walkChain(e);
+    }
+    // Pass 2: Surface any remaining edges (e.g., cycles or broken ancestors) so none are hidden/undeletable
+    for (const e of edges) {
+      if (visitedEdgeIds.has(e.evoId)) continue;
+      walkChain(e);
     }
     return chains;
   }, [catalog.evoEdges, pilotsById]);
@@ -150,8 +189,9 @@ export const PilotEvoTreeTab: React.FC<PilotEvoTreeTabProps> = ({
               searchable
               accent="amber"
               ariaLabel="Source pilot"
+              disabled={busy}
               value={String(evoSourceId)}
-              onValueChange={(val) => setEvoSourceId(parseInt(val, 10) || 0)}
+              onValueChange={(val) => handleSelectSourcePilot(parseInt(val, 10) || 0)}
               options={[
                 { value: '0', label: 'Select source pilot...' },
                 ...catalog.pilots.map((p) => ({
@@ -168,6 +208,7 @@ export const PilotEvoTreeTab: React.FC<PilotEvoTreeTabProps> = ({
               searchable
               accent="amber"
               ariaLabel="Target pilot"
+              disabled={busy}
               value={String(evoTargetId)}
               onValueChange={(val) => setEvoTargetId(parseInt(val, 10) || 0)}
               options={[
@@ -187,12 +228,14 @@ export const PilotEvoTreeTab: React.FC<PilotEvoTreeTabProps> = ({
           </div>
           <div>
             <Label className={fieldLabelCls}>Duplicate Cost</Label>
-            <Input
-              type="number"
-              min={0}
+            <TacticalNumberInput
               value={evoDupeCost}
-              onChange={(e) => setEvoDupeCost(parseInt(e.target.value || '0', 10) || 0)}
-              className={monoInputCls}
+              min={0}
+              integer
+              fallback={0}
+              disabled={busy}
+              ariaLabel="Duplicate cost"
+              onCommit={setEvoDupeCost}
             />
           </div>
           <div>
@@ -203,7 +246,7 @@ export const PilotEvoTreeTab: React.FC<PilotEvoTreeTabProps> = ({
               className="h-9 w-full text-xs font-semibold bg-amber-500 text-slate-950 hover:bg-amber-400 cursor-pointer"
             >
               <Save className="size-3.5 mr-1.5" />
-              Link Edge
+              {existingSourceEdge ? 'Update Edge' : 'Link Edge'}
             </Button>
           </div>
         </div>
@@ -211,35 +254,48 @@ export const PilotEvoTreeTab: React.FC<PilotEvoTreeTabProps> = ({
         <div className="grid grid-cols-3 gap-3 max-w-md">
           <div>
             <Label className={fieldLabelCls}>Tier 1 Resource</Label>
-            <Input
-              type="number"
-              min={0}
+            <TacticalNumberInput
               value={evoTier1}
-              onChange={(e) => setEvoTier1(parseInt(e.target.value || '0', 10) || 0)}
-              className={monoInputCls}
+              min={0}
+              integer
+              fallback={0}
+              disabled={busy}
+              ariaLabel="Tier 1 resource cost"
+              onCommit={setEvoTier1}
             />
           </div>
           <div>
             <Label className={fieldLabelCls}>Tier 2 Resource</Label>
-            <Input
-              type="number"
-              min={0}
+            <TacticalNumberInput
               value={evoTier2}
-              onChange={(e) => setEvoTier2(parseInt(e.target.value || '0', 10) || 0)}
-              className={monoInputCls}
+              min={0}
+              integer
+              fallback={0}
+              disabled={busy}
+              ariaLabel="Tier 2 resource cost"
+              onCommit={setEvoTier2}
             />
           </div>
           <div>
             <Label className={fieldLabelCls}>Tier 3 Resource</Label>
-            <Input
-              type="number"
-              min={0}
+            <TacticalNumberInput
               value={evoTier3}
-              onChange={(e) => setEvoTier3(parseInt(e.target.value || '0', 10) || 0)}
-              className={monoInputCls}
+              min={0}
+              integer
+              fallback={0}
+              disabled={busy}
+              ariaLabel="Tier 3 resource cost"
+              onCommit={setEvoTier3}
             />
           </div>
         </div>
+
+        {existingSourceEdge && !evoValidationError && (
+          <div className="text-xs text-amber-300 font-mono">
+            Editing existing promotion edge #{existingSourceEdge.evoId} for source pilot #
+            {existingSourceEdge.sourcePilotId} — saving will overwrite it.
+          </div>
+        )}
 
         {evoValidationError && (
           <div className="text-xs text-rose-300 flex items-center gap-1.5">
@@ -258,28 +314,36 @@ export const PilotEvoTreeTab: React.FC<PilotEvoTreeTabProps> = ({
           {evoChains.length === 0 && (
             <div className="text-xs text-slate-400">No evolution chains configured yet.</div>
           )}
-          {evoChains.map((ch, idx) => (
+          {evoChains.map((ch) => (
             <div
-              key={idx}
+              key={ch.key}
               className="flex flex-wrap items-center gap-2.5 p-3.5 rounded-md border border-slate-800 bg-slate-900/60"
             >
               {ch.nodes.map((node, ni) => {
                 const edge = ch.edges[ni];
-                const rk = ranksBySlug.get(node.rankSlug);
+                const rk = node.pilot ? ranksBySlug.get(node.pilot.rankSlug) : undefined;
+                const nonZeroCosts = edge
+                  ? Object.entries(edge.resourceCosts || {}).filter(([, v]) => v > 0)
+                  : [];
                 return (
-                  <React.Fragment key={node.pilotId}>
+                  <React.Fragment key={`${node.pilotId}-${ni}`}>
                     <div className="px-3 py-2 rounded-md border border-amber-500/35 bg-slate-950 flex items-center gap-2">
-                      <RankSymbolIcon
-                        symbolKey={rk?.symbolKey}
-                        rankSlug={node.rankSlug}
-                        primaryColor={rk?.accentColor || undefined}
-                        secondaryColor={rk?.accentColorSecondary || undefined}
-                        size={18}
-                      />
+                      {node.pilot && (
+                        <RankSymbolIcon
+                          symbolKey={rk?.symbolKey}
+                          rankSlug={node.pilot.rankSlug}
+                          primaryColor={rk?.accentColor || undefined}
+                          secondaryColor={rk?.accentColorSecondary || undefined}
+                          size={18}
+                        />
+                      )}
                       <div>
-                        <div className="text-xs font-semibold text-slate-100">{node.name}</div>
+                        <div className="text-xs font-semibold text-slate-100">
+                          {node.pilot ? node.pilot.name : `Unknown Pilot #${node.pilotId}`}
+                        </div>
                         <div className="text-[11px] font-mono text-slate-400">
-                          #{node.pilotId} · {rk?.displayName ?? node.rankSlug}
+                          #{node.pilotId} ·{' '}
+                          {node.pilot ? rk?.displayName ?? node.pilot.rankSlug : 'missing'}
                         </div>
                       </div>
                     </div>
@@ -288,11 +352,8 @@ export const PilotEvoTreeTab: React.FC<PilotEvoTreeTabProps> = ({
                         <ArrowRight className="size-4" />
                         <span>
                           {edge.dupeCost}x dupes
-                          {Object.keys(edge.resourceCosts || {}).length > 0
-                            ? ` · ${Object.entries(edge.resourceCosts)
-                                .filter(([, v]) => v > 0)
-                                .map(([k, v]) => `${k}:${v}`)
-                                .join(' ')}`
+                          {nonZeroCosts.length > 0
+                            ? ` · ${nonZeroCosts.map(([k, v]) => `${k}:${v}`).join(' ')}`
                             : ''}
                         </span>
                         <InlineConfirmArm

@@ -1,10 +1,10 @@
-import React from 'react';
-import { Plus, Save, Trash2 } from 'lucide-react';
+import React, { useMemo } from 'react';
+import { AlertTriangle, Plus, Save, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
-import { DeckButton, TacticalSelect } from '@/components/admin/ui';
+import { DeckButton, TacticalNumberInput, TacticalSelect } from '@/components/admin/ui';
 import {
   type CatalogSkill,
   type PilotAdminCatalogResponse,
@@ -26,6 +26,7 @@ import {
   formatEnumLabel,
   inputCls,
   monoInputCls,
+  validateSkillDraft,
 } from '../pilotCreatorUtils';
 
 export interface SkillsCatalogEditorProps {
@@ -55,12 +56,15 @@ export const SkillsCatalogEditor: React.FC<SkillsCatalogEditorProps> = ({
   onCatalogUpdated,
   onStatus,
 }) => {
+  const skillValidationError = useMemo(() => validateSkillDraft(skillDraft), [skillDraft]);
+
   return (
     <div className="flex-1 min-h-0 overflow-hidden grid grid-cols-1 lg:grid-cols-12 gap-5">
       <div className="lg:col-span-5 h-full min-h-0 flex flex-col gap-2 overflow-hidden">
         <Button
           type="button"
           size="sm"
+          disabled={busy}
           onClick={() => onChangeDraft(emptySkill())}
           className="h-8 text-xs font-semibold bg-amber-500 text-slate-950 hover:bg-amber-400 cursor-pointer shrink-0"
         >
@@ -71,6 +75,7 @@ export const SkillsCatalogEditor: React.FC<SkillsCatalogEditorProps> = ({
             <button
               key={s.skillId}
               type="button"
+              disabled={busy}
               onClick={() =>
                 onChangeDraft({
                   ...s,
@@ -127,19 +132,16 @@ export const SkillsCatalogEditor: React.FC<SkillsCatalogEditorProps> = ({
           />
         </div>
         <div>
-          <Label className={fieldLabelCls}>Min Rank Order</Label>
-          <Input
-            type="number"
+          <Label className={fieldLabelCls}>Min Rank Order (1..6)</Label>
+          <TacticalNumberInput
+            value={skillDraft.minRankOrder}
             min={1}
             max={6}
-            value={skillDraft.minRankOrder}
-            onChange={(e) =>
-              onChangeDraft({
-                ...skillDraft,
-                minRankOrder: parseInt(e.target.value || '1', 10) || 1,
-              })
-            }
-            className={monoInputCls}
+            integer
+            fallback={1}
+            disabled={busy}
+            ariaLabel="Skill min rank order"
+            onCommit={(minRankOrder) => onChangeDraft({ ...skillDraft, minRankOrder })}
           />
         </div>
         <div>
@@ -170,64 +172,52 @@ export const SkillsCatalogEditor: React.FC<SkillsCatalogEditorProps> = ({
         </div>
         <div>
           <Label className={fieldLabelCls}>Cooldown (sec)</Label>
-          <Input
-            type="number"
-            min={0}
-            step="0.5"
+          <TacticalNumberInput
             value={skillDraft.cooldownSec}
-            onChange={(e) =>
-              onChangeDraft({
-                ...skillDraft,
-                cooldownSec: Math.max(0, parseFloat(e.target.value || '0') || 0),
-              })
-            }
-            className={monoInputCls}
+            min={0}
+            step={0.5}
+            fallback={0}
+            unit="S"
+            disabled={busy}
+            ariaLabel="Skill cooldown seconds"
+            onCommit={(cooldownSec) => onChangeDraft({ ...skillDraft, cooldownSec })}
           />
         </div>
         <div>
           <Label className={fieldLabelCls}>Duration (sec)</Label>
-          <Input
-            type="number"
-            min={0}
-            step="0.5"
+          <TacticalNumberInput
             value={skillDraft.durationSec}
-            onChange={(e) =>
-              onChangeDraft({
-                ...skillDraft,
-                durationSec: Math.max(0, parseFloat(e.target.value || '0') || 0),
-              })
-            }
-            className={monoInputCls}
+            min={0}
+            step={0.5}
+            fallback={0}
+            unit="S"
+            disabled={busy}
+            ariaLabel="Skill duration seconds"
+            onCommit={(durationSec) => onChangeDraft({ ...skillDraft, durationSec })}
           />
         </div>
         <div>
           <Label className={fieldLabelCls}>Radius (px) / Threshold %</Label>
           <div className="grid grid-cols-2 gap-2">
-            <Input
-              type="number"
-              min={0}
+            <TacticalNumberInput
               value={skillDraft.radius}
-              onChange={(e) =>
-                onChangeDraft({
-                  ...skillDraft,
-                  radius: Math.max(0, parseFloat(e.target.value || '0') || 0),
-                })
-              }
-              className={monoInputCls}
+              min={0}
+              step={10}
+              fallback={0}
+              unit="PX"
+              disabled={busy}
+              ariaLabel="Skill radius pixels"
+              onCommit={(radius) => onChangeDraft({ ...skillDraft, radius })}
             />
-            <Input
-              type="number"
+            <TacticalNumberInput
+              value={skillDraft.thresholdPct}
               min={0}
               max={1}
-              step="0.05"
-              value={skillDraft.thresholdPct}
-              onChange={(e) =>
-                onChangeDraft({
-                  ...skillDraft,
-                  thresholdPct: Math.max(0, Math.min(1, parseFloat(e.target.value || '0') || 0)),
-                })
-              }
-              className={monoInputCls}
+              step={0.05}
+              fallback={0}
+              disabled={busy}
+              ariaLabel="Skill threshold fraction"
+              onCommit={(thresholdPct) => onChangeDraft({ ...skillDraft, thresholdPct })}
             />
           </div>
         </div>
@@ -254,6 +244,12 @@ export const SkillsCatalogEditor: React.FC<SkillsCatalogEditorProps> = ({
             })
           }
         />
+        {skillValidationError && (
+          <div className="sm:col-span-2 rounded-md border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-200 flex items-center gap-2">
+            <AlertTriangle className="size-3.5 shrink-0" />
+            <span>{skillValidationError}</span>
+          </div>
+        )}
         <div className="sm:col-span-2 flex justify-between pt-2 border-t border-slate-800">
           {skillDraft.skillId > 0 ? (
             <DeckButton
@@ -278,13 +274,14 @@ export const SkillsCatalogEditor: React.FC<SkillsCatalogEditorProps> = ({
           <Button
             type="button"
             size="sm"
-            disabled={busy || !skillDraft.slug.trim() || !skillDraft.displayName.trim()}
+            disabled={busy || Boolean(skillValidationError)}
             onClick={async () => {
-              if (!skillDraft.slug.trim() || !skillDraft.displayName.trim()) {
-                onStatus({ kind: 'err', text: 'Skill Slug and Display Name are required.' });
+              if (skillValidationError) {
+                onStatus({ kind: 'err', text: skillValidationError });
                 return;
               }
               onBusyChange(true);
+              onStatus(null);
               try {
                 const res = await saveAdminSkill(skillDraft);
                 onCatalogUpdated(res.catalog);

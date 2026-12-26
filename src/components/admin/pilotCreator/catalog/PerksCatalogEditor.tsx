@@ -1,10 +1,10 @@
-import React from 'react';
-import { Plus, Save, Trash2 } from 'lucide-react';
+import React, { useMemo } from 'react';
+import { AlertTriangle, Plus, Save, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
-import { DeckButton, TacticalSelect } from '@/components/admin/ui';
+import { DeckButton, TacticalNumberInput, TacticalSelect } from '@/components/admin/ui';
 import {
   type CatalogPerk,
   type PilotAdminCatalogResponse,
@@ -26,6 +26,7 @@ import {
   formatEnumLabel,
   inputCls,
   monoInputCls,
+  validatePerkDraft,
 } from '../pilotCreatorUtils';
 
 export interface PerksCatalogEditorProps {
@@ -55,12 +56,15 @@ export const PerksCatalogEditor: React.FC<PerksCatalogEditorProps> = ({
   onCatalogUpdated,
   onStatus,
 }) => {
+  const perkValidationError = useMemo(() => validatePerkDraft(perkDraft), [perkDraft]);
+
   return (
     <div className="flex-1 min-h-0 overflow-hidden grid grid-cols-1 lg:grid-cols-12 gap-5">
       <div className="lg:col-span-5 h-full min-h-0 flex flex-col gap-2 overflow-hidden">
         <Button
           type="button"
           size="sm"
+          disabled={busy}
           onClick={() => onChangeDraft(emptyPerk())}
           className="h-8 text-xs font-semibold bg-amber-500 text-slate-950 hover:bg-amber-400 cursor-pointer shrink-0"
         >
@@ -71,6 +75,7 @@ export const PerksCatalogEditor: React.FC<PerksCatalogEditorProps> = ({
             <button
               key={p.perkId}
               type="button"
+              disabled={busy}
               onClick={() =>
                 onChangeDraft({
                   ...p,
@@ -143,19 +148,16 @@ export const PerksCatalogEditor: React.FC<PerksCatalogEditorProps> = ({
           />
         </div>
         <div>
-          <Label className={fieldLabelCls}>Min Rank Order</Label>
-          <Input
-            type="number"
+          <Label className={fieldLabelCls}>Min Rank Order (1..6)</Label>
+          <TacticalNumberInput
+            value={perkDraft.minRankOrder}
             min={1}
             max={6}
-            value={perkDraft.minRankOrder}
-            onChange={(e) =>
-              onChangeDraft({
-                ...perkDraft,
-                minRankOrder: parseInt(e.target.value || '1', 10) || 1,
-              })
-            }
-            className={monoInputCls}
+            integer
+            fallback={1}
+            disabled={busy}
+            ariaLabel="Perk min rank order"
+            onCommit={(minRankOrder) => onChangeDraft({ ...perkDraft, minRankOrder })}
           />
         </div>
         <div>
@@ -212,6 +214,12 @@ export const PerksCatalogEditor: React.FC<PerksCatalogEditorProps> = ({
             })
           }
         />
+        {perkValidationError && (
+          <div className="sm:col-span-2 rounded-md border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-200 flex items-center gap-2">
+            <AlertTriangle className="size-3.5 shrink-0" />
+            <span>{perkValidationError}</span>
+          </div>
+        )}
         <div className="sm:col-span-2 flex justify-between pt-2 border-t border-slate-800">
           {perkDraft.perkId > 0 ? (
             <DeckButton
@@ -236,13 +244,14 @@ export const PerksCatalogEditor: React.FC<PerksCatalogEditorProps> = ({
           <Button
             type="button"
             size="sm"
-            disabled={busy || !perkDraft.slug.trim() || !perkDraft.displayName.trim()}
+            disabled={busy || Boolean(perkValidationError)}
             onClick={async () => {
-              if (!perkDraft.slug.trim() || !perkDraft.displayName.trim()) {
-                onStatus({ kind: 'err', text: 'Perk Slug and Display Name are required.' });
+              if (perkValidationError) {
+                onStatus({ kind: 'err', text: perkValidationError });
                 return;
               }
               onBusyChange(true);
+              onStatus(null);
               try {
                 const res = await saveAdminPerk(perkDraft);
                 onCatalogUpdated(res.catalog);

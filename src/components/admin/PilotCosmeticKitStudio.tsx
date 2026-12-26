@@ -246,6 +246,7 @@ export interface PilotCosmeticKitStudioProps {
   pilot: PilotProfile;
   rank?: PilotRank;
   faction?: LoreNation | null;
+  factions?: readonly LoreNation[];
   allKits: readonly SPACosmeticKit[];
   draftKit: SPACosmeticKit | null;
   busy?: boolean;
@@ -258,6 +259,7 @@ export interface PilotCosmeticKitStudioProps {
 export const PilotCosmeticKitStudio: React.FC<PilotCosmeticKitStudioProps> = ({
   pilot,
   faction,
+  factions,
   allKits,
   draftKit,
   busy = false,
@@ -269,9 +271,11 @@ export const PilotCosmeticKitStudio: React.FC<PilotCosmeticKitStudioProps> = ({
   const viewportBoundsRef = useRef<HTMLDivElement | null>(null);
 
   const [savingKit, setSavingKit] = useState(false);
+  const [stageReady, setStageReady] = useState(false);
   const [shieldImpactSeq, setShieldImpactSeq] = useState(0);
   const [explosionSeq, setExplosionSeq] = useState(0);
-  const [nations, setNations] = useState<LoreNation[]>([]);
+  const [fetchedNations, setFetchedNations] = useState<LoreNation[]>([]);
+  const nations = factions && factions.length > 0 ? factions : fetchedNations;
   const [configOpen, setConfigOpen] = useState(true);
   const [activeTab, setActiveTab] = useState<StudioTab>('hull');
   const [patternCategory, setPatternCategory] = useState<'all' | PatternCategoryKey>('all');
@@ -282,6 +286,18 @@ export const PilotCosmeticKitStudio: React.FC<PilotCosmeticKitStudioProps> = ({
       : 'viper_interceptor'
   );
 
+  // Let the tab shell & right-anchored FloatingWindow paint immediately before WebGL2 shader compilation
+  useEffect(() => {
+    let raf2 = 0;
+    const raf1 = requestAnimationFrame(() => {
+      raf2 = requestAnimationFrame(() => setStageReady(true));
+    });
+    return () => {
+      cancelAnimationFrame(raf1);
+      if (raf2) cancelAnimationFrame(raf2);
+    };
+  }, []);
+
   // Auto-sync preview hull whenever the selected pilot or preferred hull changes
   useEffect(() => {
     if (pilot.preferredUnitClass && UNIT_ASSET_FILENAMES[pilot.preferredUnitClass]) {
@@ -291,13 +307,14 @@ export const PilotCosmeticKitStudio: React.FC<PilotCosmeticKitStudioProps> = ({
     }
   }, [pilot.pilotId, pilot.preferredUnitClass]);
 
-  // Load LoreNation catalog (including custom esports teams) for teamFactionKey binding
+  // Load LoreNation catalog only when not already supplied by parent (avoids redundant HTTP call on tab switch)
   useEffect(() => {
+    if (factions && factions.length > 0) return;
     let active = true;
     void fetchSPALoreAI()
       .then((lore) => {
         if (active && Array.isArray(lore?.nations)) {
-          setNations(lore.nations);
+          setFetchedNations(lore.nations);
         }
       })
       .catch(() => {
@@ -306,7 +323,7 @@ export const PilotCosmeticKitStudio: React.FC<PilotCosmeticKitStudioProps> = ({
     return () => {
       active = false;
     };
-  }, []);
+  }, [factions]);
 
   const previewUnitOptions = useMemo<TacticalSelectOption[]>(
     () =>
@@ -1695,17 +1712,23 @@ export const PilotCosmeticKitStudio: React.FC<PilotCosmeticKitStudioProps> = ({
 
       {/* Full-Bounds Zero-Scroll WebGL2 Ship Stage */}
       <div className="relative flex-1 min-h-0 w-full border-2 border-[var(--spa-border-dim)] bg-[#060b16] overflow-hidden">
-        <UnitWebGLInspect
-          unitType={effectiveUnit}
-          unitDisplayName={`${formatUnitClassName(effectiveUnit)} · ${draftKit?.displayName || 'Default'}`}
-          cosmeticKit={draftKit}
-          factionHex={selectedTeamNation?.accentColor || faction?.accentColor || '#22d3ee'}
-          factionSymbolKey={selectedTeamNation?.symbolAssetKey || faction?.symbolAssetKey || ''}
-          shieldImpactTrigger={shieldImpactSeq}
-          explosionTrigger={explosionSeq}
-          defaultShowProjectileTest
-          className="w-full h-full border-0 rounded-none"
-        />
+        {stageReady ? (
+          <UnitWebGLInspect
+            unitType={effectiveUnit}
+            unitDisplayName={`${formatUnitClassName(effectiveUnit)} · ${draftKit?.displayName || 'Default'}`}
+            cosmeticKit={draftKit}
+            factionHex={selectedTeamNation?.accentColor || faction?.accentColor || '#22d3ee'}
+            factionSymbolKey={selectedTeamNation?.symbolAssetKey || faction?.symbolAssetKey || ''}
+            shieldImpactTrigger={shieldImpactSeq}
+            explosionTrigger={explosionSeq}
+            defaultShowProjectileTest
+            className="w-full h-full border-0 rounded-none"
+          />
+        ) : (
+          <div className="w-full h-full flex items-center justify-center font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--spa-text-muted)]">
+            Initializing Hangar Stage...
+          </div>
+        )}
       </div>
 
       {/* Full-Viewport Portaled FloatingWindow (draggable anywhere over the entire window) */}

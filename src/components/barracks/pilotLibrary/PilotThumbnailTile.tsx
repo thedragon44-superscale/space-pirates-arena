@@ -61,10 +61,11 @@ export interface PilotThumbnailTileProps {
   unitStatMax: UnitStatMax;
   ownedCount?: number;
   slottedLabel: string | null;
+  kitResolved?: boolean;
   kitPrimaryHex?: string;
   kitDisplayName?: string;
   selected: boolean;
-  onSelect: () => void;
+  onSelect: (pilotId: number) => void;
 }
 
 export const PilotThumbnailTile: React.FC<PilotThumbnailTileProps> = React.memo(
@@ -77,6 +78,7 @@ export const PilotThumbnailTile: React.FC<PilotThumbnailTileProps> = React.memo(
     unitStatMax,
     ownedCount,
     slottedLabel,
+    kitResolved,
     kitPrimaryHex,
     kitDisplayName,
     selected,
@@ -99,7 +101,8 @@ export const PilotThumbnailTile: React.FC<PilotThumbnailTileProps> = React.memo(
       [pilot.portraitFraming]
     );
 
-    const hasKit = (pilot.cosmeticKitWireId ?? 0) > 0;
+    const hasKit =
+      kitResolved !== undefined ? kitResolved : Boolean(kitPrimaryHex || kitDisplayName);
     const rankTheme = getPilotRankTheme(pilot.rankSlug);
     const framePrimary =
       (kitPrimaryHex || '').trim() ||
@@ -130,12 +133,14 @@ export const PilotThumbnailTile: React.FC<PilotThumbnailTileProps> = React.memo(
       .map((w) => w[0]?.toUpperCase() ?? '')
       .join('');
 
-    const frameBackground = `linear-gradient(155deg, ${framePrimary} 0%, ${frameSecondary} 52%, ${framePrimary} 100%)`;
-    const outerShadow = selected
-      ? '0 0 0 2px #fbbf24, 0 0 14px rgba(251, 191, 36, 0.45)'
+    const frameBackground = selected
+      ? 'linear-gradient(155deg, #fde047 0%, #f59e0b 52%, #fbbf24 100%)'
+      : `linear-gradient(155deg, ${framePrimary} 0%, ${frameSecondary} 52%, ${framePrimary} 100%)`;
+    const outerFilter = selected
+      ? 'drop-shadow(0 0 1.5px #fbbf24) drop-shadow(0 0 7px rgba(251, 191, 36, 0.55))'
       : rank?.isAdmiralTier || rankTheme.glow || hasKit
-      ? `0 0 10px ${hexToRgba(framePrimary, 0.28)}`
-      : '0 3px 10px rgba(0, 0, 0, 0.5)';
+      ? `drop-shadow(0 0 5px ${hexToRgba(framePrimary, 0.35)})`
+      : 'drop-shadow(0 3px 6px rgba(0, 0, 0, 0.55))';
 
     const shieldBarPct = hullCfg
       ? Math.max(8, Math.min(100, Math.round((hullCfg.shieldBase / unitStatMax.maxShield) * 100)))
@@ -158,6 +163,7 @@ export const PilotThumbnailTile: React.FC<PilotThumbnailTileProps> = React.memo(
 
     const spriteRotDeg = getUnitDisplayRotationDeg(preferredHull);
     const hullDisplayName = hullCfg?.displayName || formatUnitClassName(preferredHull);
+    const tooltipHullLabel = pilot.preferredUnitClass ? hullDisplayName : 'Universal';
 
     return (
       <Tooltip>
@@ -165,26 +171,29 @@ export const PilotThumbnailTile: React.FC<PilotThumbnailTileProps> = React.memo(
           render={
             <button
               type="button"
-              onClick={onSelect}
+              onClick={() => onSelect(pilot.pilotId)}
               aria-pressed={selected}
               aria-label={`Inspect ${pilot.name}`}
-              style={{
-                boxShadow: outerShadow,
-                clipPath: BAY_CARD_CLIP,
-                background: frameBackground,
-                padding: '2px',
-              }}
+              style={{ filter: outerFilter }}
               className={cn(
-                'relative w-full aspect-[2/3] min-w-0 text-left select-none spa-snap cursor-pointer focus-visible:outline-none',
+                'relative w-full aspect-[2/3] min-w-0 text-left select-none spa-snap cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--spa-cyan)] focus-visible:ring-offset-1 focus-visible:ring-offset-[#050811]',
                 selected ? 'brightness-110 z-10' : 'hover:-translate-y-0.5 hover:brightness-110'
               )}
             />
           }
         >
           <div
-            className="relative w-full h-full flex flex-col overflow-hidden bg-[#070b14]"
-            style={{ clipPath: BAY_CARD_CLIP }}
+            className="relative w-full h-full"
+            style={{
+              clipPath: BAY_CARD_CLIP,
+              background: frameBackground,
+              padding: selected ? '2.5px' : '2px',
+            }}
           >
+            <div
+              className="relative w-full h-full flex flex-col overflow-hidden bg-[#070b14]"
+              style={{ clipPath: BAY_CARD_CLIP }}
+            >
             {/* Main Portrait Stage */}
             <div className="relative flex-1 min-h-0 w-full overflow-hidden bg-[#070b14]">
               {/* Layer 1: Backdrop */}
@@ -409,6 +418,7 @@ export const PilotThumbnailTile: React.FC<PilotThumbnailTileProps> = React.memo(
                 />
               </div>
             </div>
+            </div>
           </div>
         </TooltipTrigger>
 
@@ -433,7 +443,7 @@ export const PilotThumbnailTile: React.FC<PilotThumbnailTileProps> = React.memo(
               Faction: <span className="text-white">{resolvedFactionName}</span>
             </div>
             <div>
-              Hull: <span className="text-[var(--spa-cyan)]">{hullDisplayName}</span>
+              Hull: <span className="text-[var(--spa-cyan)]">{tooltipHullLabel}</span>
             </div>
             {kitDisplayName && (
               <div>

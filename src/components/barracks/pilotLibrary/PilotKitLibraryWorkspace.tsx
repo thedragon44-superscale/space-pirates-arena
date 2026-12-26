@@ -3,12 +3,15 @@
 // Conforms strictly to SPA Global Parity UI (TacticalFrame, TelemetryWell, TacticalTabBar,
 // ChamferButton, TacticalSelect, ToggleGroup, zero backdrop-filter, --spa-* tokens).
 
-import React, { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, Brain, Check, GitBranch, Palette } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AlertTriangle, Brain, Check, GitBranch, Palette, X } from 'lucide-react';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { TacticalFrame, TacticalTabBar } from '@/components/ui/tactical';
 import { cn } from '@/lib/utils';
+import { UNIT_ASSET_FILENAMES } from '../../../renderer/spriteRegistry';
 import {
+  getCosmeticCatalogVersion,
+  hydrateFactionCrestMap,
   resolveCosmeticKit,
   subscribeCosmeticKits,
 } from '../../../renderer/webgl2/cosmeticKitLut';
@@ -47,19 +50,38 @@ export const PilotKitLibraryWorkspace: React.FC<PilotKitLibraryWorkspaceProps> =
   initialPilotId,
   onInventoryUpdated,
 }) => {
-  const [cosmeticVer, setCosmeticVer] = useState<number>(0);
+  const [cosmeticVer, setCosmeticVer] = useState<number>(() => getCosmeticCatalogVersion());
 
   useEffect(() => {
     void fetchSPACosmeticKits();
     return subscribeCosmeticKits((v) => setCosmeticVer(v));
   }, []);
 
+  useEffect(() => {
+    if (catalog.factions && catalog.factions.length > 0) {
+      hydrateFactionCrestMap(catalog.factions);
+    }
+  }, [catalog.factions]);
+
   const fallbackUnitClass = useMemo(() => {
-    if (units['viper_interceptor']?.isEnabled && !units['viper_interceptor'].isBase) {
+    if (
+      units['viper_interceptor']?.isEnabled &&
+      !units['viper_interceptor'].isBase &&
+      UNIT_ASSET_FILENAMES['viper_interceptor']
+    ) {
       return 'viper_interceptor';
     }
-    const first = Object.values(units).find((u) => u && u.isEnabled && !u.isBase);
-    return first?.unitClass || 'viper_interceptor';
+    const first = Object.values(units).find(
+      (u) =>
+        u &&
+        u.isEnabled &&
+        !u.isBase &&
+        !u.unitClass.startsWith('base') &&
+        Boolean(UNIT_ASSET_FILENAMES[u.unitClass])
+    );
+    if (first?.unitClass) return first.unitClass;
+    const firstSprite = Object.keys(UNIT_ASSET_FILENAMES).find((k) => !k.startsWith('base'));
+    return firstSprite || 'viper_interceptor';
   }, [units]);
 
   const [selectedPilotId, setSelectedPilotId] = useState<number>(
@@ -67,6 +89,7 @@ export const PilotKitLibraryWorkspace: React.FC<PilotKitLibraryWorkspaceProps> =
   );
   const [deckTab, setDeckTab] = useState<TelemetryDeckTab>('brain');
   const [banner, setBanner] = useState<LibraryBanner | null>(null);
+  const lastAppliedInitialPilotIdRef = useRef<number | null>(null);
 
   const pilotsById = useMemo(
     () => new Map(catalog.pilots.map((p) => [p.pilotId, p])),
@@ -98,11 +121,33 @@ export const PilotKitLibraryWorkspace: React.FC<PilotKitLibraryWorkspaceProps> =
   );
 
   // Sync external initialPilotId changes (e.g. clicking inspect from Loadouts & Docking)
+  // without clobbering manual user selection when catalog.pilots refreshes.
   useEffect(() => {
-    if (initialPilotId && pilotsById.has(initialPilotId)) {
+    if (!initialPilotId) {
+      lastAppliedInitialPilotIdRef.current = null;
+      return;
+    }
+    if (initialPilotId !== lastAppliedInitialPilotIdRef.current && pilotsById.has(initialPilotId)) {
+      lastAppliedInitialPilotIdRef.current = initialPilotId;
       setSelectedPilotId(initialPilotId);
+      setBanner(null);
     }
   }, [initialPilotId, pilotsById]);
+
+  const handleSelectPilot = useCallback(
+    (pilotId: number, opts?: { preserveBanner?: boolean }) => {
+      setSelectedPilotId(pilotId);
+      if (!opts?.preserveBanner) {
+        setBanner(null);
+      }
+    },
+    []
+  );
+
+  const handleDeckTabChange = useCallback((nextTab: TelemetryDeckTab) => {
+    setDeckTab(nextTab);
+    setBanner(null);
+  }, []);
 
   // Ensure selectedPilotId stays valid if catalog refreshes
   useEffect(() => {
@@ -145,13 +190,17 @@ export const PilotKitLibraryWorkspace: React.FC<PilotKitLibraryWorkspaceProps> =
     ? slotLabelByPilotId.get(selectedPilot.pilotId) ?? null
     : null;
 
-  const totalPacksOwned = useMemo(
-    () =>
-      inventory
-        ? Object.values(inventory.packs ?? {}).reduce((a, b) => a + (b > 0 ? b : 0), 0)
-        : 0,
-    [inventory]
-  );
+  const totalPacksOwned = useMemo(() => {
+    if (!inventory) return 0;
+    const enabledSlugs = new Set((inventory.packConfigs ?? []).map((pc) => pc.packSlug));
+    let sum = 0;
+    for (const [slug, count] of Object.entries(inventory.packs ?? {})) {
+      if (enabledSlugs.has(slug) && count > 0) {
+        sum += count;
+      }
+    }
+    return sum;
+  }, [inventory]);
 
   const deckTabItems = useMemo(
     () => [
@@ -197,7 +246,7 @@ export const PilotKitLibraryWorkspace: React.FC<PilotKitLibraryWorkspaceProps> =
         fallbackUnitClass={fallbackUnitClass}
         selectedPilotId={selectedPilot?.pilotId ?? null}
         cosmeticVer={cosmeticVer}
-        onSelectPilot={setSelectedPilotId}
+        onSelectPilot={handleSelectPilot}
       />
 
       {/* RIGHT COLUMN: Ship 3D View + Full-Scale Pilot Card (Top) & Telemetry Deck (Bottom) */}
@@ -246,7 +295,7 @@ export const PilotKitLibraryWorkspace: React.FC<PilotKitLibraryWorkspaceProps> =
                 <TacticalTabBar
                   items={deckTabItems}
                   value={deckTab}
-                  onChange={setDeckTab}
+                  onChange={handleDeckTabChange}
                   size="sm"
                   className="border-b-0"
                 />
@@ -262,19 +311,28 @@ export const PilotKitLibraryWorkspace: React.FC<PilotKitLibraryWorkspaceProps> =
               {/* Inline Status Feedback Banner */}
               {banner && (
                 <div
+                  title={banner.text}
                   className={cn(
-                    'shrink-0 mx-3 mt-2 px-3 py-1.5 spa-chamfer-sm border text-xs font-mono flex items-center gap-2',
+                    'shrink-0 mx-3 mt-2 px-3 py-1.5 spa-chamfer-sm border text-xs font-mono flex items-start gap-2',
                     banner.kind === 'ok'
                       ? 'border-[var(--spa-border-emerald)] bg-[var(--spa-emerald-dim)] text-[var(--spa-emerald)]'
                       : 'border-[var(--spa-border-danger)] bg-[var(--spa-danger-dim)] text-[var(--spa-danger)]'
                   )}
                 >
                   {banner.kind === 'ok' ? (
-                    <Check className="size-3.5 shrink-0" />
+                    <Check className="size-3.5 shrink-0 mt-0.5" />
                   ) : (
-                    <AlertTriangle className="size-3.5 shrink-0" />
+                    <AlertTriangle className="size-3.5 shrink-0 mt-0.5" />
                   )}
-                  <span className="min-w-0 truncate">{banner.text}</span>
+                  <span className="min-w-0 flex-1 break-words leading-snug">{banner.text}</span>
+                  <button
+                    type="button"
+                    aria-label="Dismiss status message"
+                    onClick={() => setBanner(null)}
+                    className="shrink-0 opacity-75 hover:opacity-100 cursor-pointer p-0.5"
+                  >
+                    <X className="size-3.5" />
+                  </button>
                 </div>
               )}
 
@@ -312,7 +370,7 @@ export const PilotKitLibraryWorkspace: React.FC<PilotKitLibraryWorkspaceProps> =
                     ranksBySlug={ranksBySlug}
                     slotLabelByPilotId={slotLabelByPilotId}
                     totalPacksOwned={totalPacksOwned}
-                    onSelectPilot={setSelectedPilotId}
+                    onSelectPilot={handleSelectPilot}
                     onInventoryUpdated={onInventoryUpdated}
                     onBanner={setBanner}
                   />

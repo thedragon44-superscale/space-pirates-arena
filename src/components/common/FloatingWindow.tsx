@@ -64,11 +64,21 @@ export const FloatingWindow: React.FC<FloatingWindowProps> = ({
     originY: number;
   } | null>(null);
 
+  const resolveBounds = useCallback((): HTMLElement | null => {
+    if (boundsRef.current) return boundsRef.current;
+    if (!portalToBody && winRef.current?.offsetParent instanceof HTMLElement) {
+      return winRef.current.offsetParent;
+    }
+    return null;
+  }, [boundsRef, portalToBody]);
+
   const clampPosition = useCallback(
     (x: number, y: number): { x: number; y: number } => {
-      const bounds = boundsRef.current;
+      const bounds = resolveBounds();
       const win = winRef.current;
-      if (!bounds || !win) return { x: Math.max(PAD, x), y: Math.max(PAD, y) };
+      if (!bounds || !win || bounds.clientWidth <= 0 || win.offsetWidth <= 0) {
+        return { x: Math.max(PAD, x), y: Math.max(PAD, y) };
+      }
 
       const bw = bounds.clientWidth;
       const bh = bounds.clientHeight;
@@ -81,13 +91,15 @@ export const FloatingWindow: React.FC<FloatingWindowProps> = ({
         y: Math.round(Math.max(PAD, Math.min(maxY, y))),
       };
     },
-    [boundsRef]
+    [resolveBounds]
   );
 
-  const computeAnchoredPosition = useCallback((): { x: number; y: number } => {
-    const bounds = boundsRef.current;
+  const computeAnchoredPosition = useCallback((): { x: number; y: number } | null => {
+    const bounds = resolveBounds();
     const win = winRef.current;
-    if (!bounds || !win) return { x: defaultOffset.x, y: defaultOffset.y };
+    if (!bounds || !win || bounds.clientWidth <= 0 || win.offsetWidth <= 0) {
+      return null;
+    }
 
     const bw = bounds.clientWidth;
     const bh = bounds.clientHeight;
@@ -105,9 +117,9 @@ export const FloatingWindow: React.FC<FloatingWindowProps> = ({
     }
 
     return clampPosition(x, y);
-  }, [boundsRef, clampPosition, defaultAnchor, defaultOffset.x, defaultOffset.y]);
+  }, [resolveBounds, clampPosition, defaultAnchor, defaultOffset.x, defaultOffset.y]);
 
-  // Compute initial anchored position when opened or when explicit window size classes change
+  // Compute initial anchored position synchronously before first paint (never reveal at fallback 0,0)
   useLayoutEffect(() => {
     if (!isOpen) return;
     setPos((prev) => {
@@ -115,6 +127,7 @@ export const FloatingWindow: React.FC<FloatingWindowProps> = ({
         !hasDraggedRef.current || prev === null
           ? computeAnchoredPosition()
           : clampPosition(prev.x, prev.y);
+      if (!next) return prev;
       if (prev && prev.x === next.x && prev.y === next.y) return prev;
       return next;
     });
@@ -122,24 +135,29 @@ export const FloatingWindow: React.FC<FloatingWindowProps> = ({
 
   // Keep inside viewport bounds when workspace OR window dimensions change
   useEffect(() => {
-    const bounds = boundsRef.current;
+    if (!isOpen) return;
+    const bounds = resolveBounds();
     const win = winRef.current;
-    if (!bounds || !isOpen) return;
+    if (!bounds) return;
 
-    const ro = new ResizeObserver(() => {
+    const syncPos = () => {
       setPos((prev) => {
         const next =
           !prev || !hasDraggedRef.current
             ? computeAnchoredPosition()
             : clampPosition(prev.x, prev.y);
+        if (!next) return prev;
         if (prev && prev.x === next.x && prev.y === next.y) return prev;
         return next;
       });
-    });
+    };
+
+    syncPos();
+    const ro = new ResizeObserver(syncPos);
     ro.observe(bounds);
     if (win) ro.observe(win);
     return () => ro.disconnect();
-  }, [boundsRef, isOpen, clampPosition, computeAnchoredPosition]);
+  }, [resolveBounds, isOpen, clampPosition, computeAnchoredPosition]);
 
   const handleHeaderPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
@@ -149,7 +167,7 @@ export const FloatingWindow: React.FC<FloatingWindowProps> = ({
     e.stopPropagation();
     onFocus?.();
 
-    const current = pos ?? computeAnchoredPosition();
+    const current = pos ?? computeAnchoredPosition() ?? { x: defaultOffset.x, y: defaultOffset.y };
     hasDraggedRef.current = true;
     dragStateRef.current = {
       pointerId: e.pointerId,

@@ -122,7 +122,7 @@ export const PilotBrainTab: React.FC<PilotBrainTabProps> = ({
           <span>
             Formation Placement:{' '}
             <strong className="text-[var(--spa-text-primary)]">
-              {formatSnakeLabel(selectedPilot.formationPlacementPref)}
+              {formatSnakeLabel(selectedPilot.formationPlacementPref || 'center')}
             </strong>
           </span>
         </div>
@@ -145,8 +145,10 @@ export const PilotBrainTab: React.FC<PilotBrainTabProps> = ({
           <Sparkles className="size-3.5 shrink-0" />
           <span>
             Command Ship Auxiliaries: up to <strong>{selectedPilot.commandShipAuxCap}</strong>{' '}
-            {formatUnitClassName(selectedPilot.commandShipAuxUnitClass)} (persist across Command
-            Ship deaths)
+            {selectedPilot.commandShipAuxUnitClass
+              ? formatUnitClassName(selectedPilot.commandShipAuxUnitClass)
+              : 'Auxiliary Craft'}{' '}
+            (persist across Command Ship deaths)
           </span>
         </TelemetryWell>
       )}

@@ -1,10 +1,10 @@
-import React from 'react';
-import { Save } from 'lucide-react';
+import React, { useMemo } from 'react';
+import { AlertTriangle, Save } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
-import { TacticalSelect } from '@/components/admin/ui';
+import { TacticalNumberInput, TacticalSelect } from '@/components/admin/ui';
 import {
   type PilotAdminCatalogResponse,
   type PilotRank,
@@ -19,6 +19,7 @@ import {
   formatEnumLabel,
   inputCls,
   monoInputCls,
+  validateRankDraft,
 } from '../pilotCreatorUtils';
 
 export interface DoctrineCounts {
@@ -53,6 +54,11 @@ export const RanksCatalogEditor: React.FC<RanksCatalogEditorProps> = ({
   onCatalogUpdated,
   onStatus,
 }) => {
+  const rankValidationError = useMemo(
+    () => (rankDraft ? validateRankDraft(rankDraft) : null),
+    [rankDraft]
+  );
+
   return (
     <div className="flex-1 min-h-0 overflow-hidden grid grid-cols-1 lg:grid-cols-12 gap-5">
       <div className="lg:col-span-5 h-full min-h-0 overflow-y-auto pr-1 flex flex-col gap-2">
@@ -62,9 +68,13 @@ export const RanksCatalogEditor: React.FC<RanksCatalogEditorProps> = ({
             <div
               key={r.rankSlug}
               role="button"
-              tabIndex={0}
-              onClick={() => onSelectRank({ ...r })}
+              tabIndex={busy ? -1 : 0}
+              aria-disabled={busy}
+              onClick={() => {
+                if (!busy) onSelectRank({ ...r });
+              }}
               onKeyDown={(e) => {
+                if (busy) return;
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault();
                   onSelectRank({ ...r });
@@ -253,49 +263,52 @@ export const RanksCatalogEditor: React.FC<RanksCatalogEditorProps> = ({
 
             <div>
               <Label className={fieldLabelCls}>Max / Squad</Label>
-              <Input
-                type="number"
+              <TacticalNumberInput
+                value={rankDraft.maxPerSquad}
                 min={1}
                 max={5}
-                value={rankDraft.maxPerSquad}
-                onChange={(e) =>
-                  onChangeRankDraft({
-                    ...rankDraft,
-                    maxPerSquad: parseInt(e.target.value || '1', 10) || 1,
-                  })
-                }
-                className={monoInputCls}
+                integer
+                fallback={1}
+                disabled={busy}
+                ariaLabel="Max per squad"
+                onCommit={(maxPerSquad) => onChangeRankDraft({ ...rankDraft, maxPerSquad })}
               />
             </div>
             <div>
               <Label className={fieldLabelCls}>Max / Battalion (blank = ∞)</Label>
               <Input
-                type="number"
-                min={1}
+                type="text"
+                inputMode="numeric"
+                placeholder="∞"
+                disabled={busy}
                 value={rankDraft.maxPerBattalion ?? ''}
-                onChange={(e) =>
-                  onChangeRankDraft({
-                    ...rankDraft,
-                    maxPerBattalion:
-                      e.target.value === '' ? null : parseInt(e.target.value, 10) || 1,
-                  })
-                }
+                onChange={(e) => {
+                  const raw = e.target.value.trim();
+                  if (raw === '') {
+                    onChangeRankDraft({ ...rankDraft, maxPerBattalion: null });
+                  } else if (/^\d+$/.test(raw)) {
+                    onChangeRankDraft({ ...rankDraft, maxPerBattalion: parseInt(raw, 10) });
+                  }
+                }}
                 className={monoInputCls}
               />
             </div>
             <div>
               <Label className={fieldLabelCls}>Max / Fleet (blank = ∞)</Label>
               <Input
-                type="number"
-                min={1}
+                type="text"
+                inputMode="numeric"
+                placeholder="∞"
+                disabled={busy}
                 value={rankDraft.maxPerFleet ?? ''}
-                onChange={(e) =>
-                  onChangeRankDraft({
-                    ...rankDraft,
-                    maxPerFleet:
-                      e.target.value === '' ? null : parseInt(e.target.value, 10) || 1,
-                  })
-                }
+                onChange={(e) => {
+                  const raw = e.target.value.trim();
+                  if (raw === '') {
+                    onChangeRankDraft({ ...rankDraft, maxPerFleet: null });
+                  } else if (/^\d+$/.test(raw)) {
+                    onChangeRankDraft({ ...rankDraft, maxPerFleet: parseInt(raw, 10) });
+                  }
+                }}
                 className={monoInputCls}
               />
             </div>
@@ -320,12 +333,23 @@ export const RanksCatalogEditor: React.FC<RanksCatalogEditorProps> = ({
             </div>
           </div>
 
+          {rankValidationError && (
+            <div className="rounded-md border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-200 flex items-center gap-2">
+              <AlertTriangle className="size-3.5 shrink-0" />
+              <span>{rankValidationError}</span>
+            </div>
+          )}
+
           <div className="flex justify-end pt-2 border-t border-slate-800">
             <Button
               type="button"
               size="sm"
-              disabled={busy}
+              disabled={busy || Boolean(rankValidationError)}
               onClick={async () => {
+                if (rankValidationError) {
+                  onStatus({ kind: 'err', text: rankValidationError });
+                  return;
+                }
                 onBusyChange(true);
                 onStatus(null);
                 try {
@@ -334,7 +358,7 @@ export const RanksCatalogEditor: React.FC<RanksCatalogEditorProps> = ({
                   const updated = res.catalog.ranks.find(
                     (r) => r.rankSlug === rankDraft.rankSlug
                   );
-                  if (updated) onChangeRankDraft(updated);
+                  if (updated) onChangeRankDraft({ ...updated });
                   onStatus({ kind: 'ok', text: `Saved rank ${rankDraft.displayName}` });
                 } catch (err) {
                   onStatus({

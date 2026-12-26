@@ -31,11 +31,13 @@ import type { defaultSpriteFraming } from '../../../campaign/factionStyles';
 import { RankSymbolIcon } from '../../../common/RankSymbolIcon';
 import { PilotCosmeticKitStudio } from '../../PilotCosmeticKitStudio';
 import {
+  MAX_ACTIVE_PILOT_SKILLS,
   PLACEMENT_OPTIONS,
   type PendingConfirmDelete,
   type PilotInspectorTab,
   type StatusBanner,
   fieldLabelCls,
+  formatDoctrineLayerSummary,
   formatEnumLabel,
   inputCls,
   monoInputCls,
@@ -66,6 +68,7 @@ export interface PilotInspectorPaneProps {
   busy: boolean;
   onUpdateDraft: React.Dispatch<React.SetStateAction<PilotProfile>>;
   onRankChange: (nextRankSlug: string) => void;
+  onUndoRankChange: () => void;
   onToggleKitId: (field: 'doctrineIds' | 'skillIds' | 'perkIds', id: number) => void;
   onGrantPilotToSelf: (pilot: PilotProfile) => void;
   onRequestDelete: (target: PendingConfirmDelete) => void;
@@ -99,6 +102,7 @@ export const PilotInspectorPane: React.FC<PilotInspectorPaneProps> = ({
   busy,
   onUpdateDraft,
   onRankChange,
+  onUndoRankChange,
   onToggleKitId,
   onGrantPilotToSelf,
   onRequestDelete,
@@ -253,6 +257,7 @@ export const PilotInspectorPane: React.FC<PilotInspectorPaneProps> = ({
             pilot={pilotDraft}
             rank={selectedRank}
             faction={selectedFaction}
+            factions={effectiveFactions}
             allKits={cosmeticKits}
             draftKit={cosmeticKitDraft}
             busy={busy}
@@ -273,7 +278,7 @@ export const PilotInspectorPane: React.FC<PilotInspectorPaneProps> = ({
                   <button
                     type="button"
                     title="Undo name change"
-                    onClick={() => onUpdateDraft({ ...pilotDraft, name: savedPilot.name })}
+                    onClick={() => onUpdateDraft((prev) => ({ ...prev, name: savedPilot.name }))}
                     className="inline-flex items-center gap-0.5 px-1 h-4 bg-amber-500/18 hover:bg-amber-500/32 border border-amber-400/50 text-[9px] font-mono text-amber-200 cursor-pointer"
                   >
                     <span>MOD</span>
@@ -283,7 +288,7 @@ export const PilotInspectorPane: React.FC<PilotInspectorPaneProps> = ({
               </div>
               <Input
                 value={pilotDraft.name}
-                onChange={(e) => onUpdateDraft({ ...pilotDraft, name: e.target.value })}
+                onChange={(e) => onUpdateDraft((prev) => ({ ...prev, name: e.target.value }))}
                 placeholder="e.g. Vance Kestrel"
                 className={`${inputCls} ${
                   isPilotFieldDirty('name') ? 'border-amber-400/80 text-amber-200' : ''
@@ -303,7 +308,9 @@ export const PilotInspectorPane: React.FC<PilotInspectorPaneProps> = ({
                   <button
                     type="button"
                     title="Undo callsign change"
-                    onClick={() => onUpdateDraft({ ...pilotDraft, callsign: savedPilot.callsign })}
+                    onClick={() =>
+                      onUpdateDraft((prev) => ({ ...prev, callsign: savedPilot.callsign }))
+                    }
                     className="inline-flex items-center gap-0.5 px-1 h-4 bg-amber-500/18 hover:bg-amber-500/32 border border-amber-400/50 text-[9px] font-mono text-amber-200 cursor-pointer"
                   >
                     <span>MOD</span>
@@ -313,7 +320,7 @@ export const PilotInspectorPane: React.FC<PilotInspectorPaneProps> = ({
               </div>
               <Input
                 value={pilotDraft.callsign}
-                onChange={(e) => onUpdateDraft({ ...pilotDraft, callsign: e.target.value })}
+                onChange={(e) => onUpdateDraft((prev) => ({ ...prev, callsign: e.target.value }))}
                 placeholder="e.g. IRON HAWK"
                 className={`${inputCls} ${
                   isPilotFieldDirty('callsign') ? 'border-amber-400/80 text-amber-200' : ''
@@ -332,8 +339,8 @@ export const PilotInspectorPane: React.FC<PilotInspectorPaneProps> = ({
                 {isPilotFieldDirty('rankSlug') && savedPilot && (
                   <button
                     type="button"
-                    title="Undo rank change"
-                    onClick={() => onRankChange(savedPilot.rankSlug)}
+                    title="Undo rank change (restores saved rank, kit bindings & aux settings)"
+                    onClick={onUndoRankChange}
                     className="inline-flex items-center gap-0.5 px-1 h-4 bg-amber-500/18 hover:bg-amber-500/32 border border-amber-400/50 text-[9px] font-mono text-amber-200 cursor-pointer"
                   >
                     <span>
@@ -371,7 +378,7 @@ export const PilotInspectorPane: React.FC<PilotInspectorPaneProps> = ({
                     type="button"
                     title="Undo faction change"
                     onClick={() =>
-                      onUpdateDraft({ ...pilotDraft, factionSlug: savedPilot.factionSlug })
+                      onUpdateDraft((prev) => ({ ...prev, factionSlug: savedPilot.factionSlug }))
                     }
                     className="inline-flex items-center gap-0.5 px-1 h-4 bg-amber-500/18 hover:bg-amber-500/32 border border-amber-400/50 text-[9px] font-mono text-amber-200 cursor-pointer"
                   >
@@ -386,7 +393,7 @@ export const PilotInspectorPane: React.FC<PilotInspectorPaneProps> = ({
                   dirty={isPilotFieldDirty('factionSlug')}
                   ariaLabel="Pilot faction"
                   value={pilotDraft.factionSlug}
-                  onValueChange={(val) => onUpdateDraft({ ...pilotDraft, factionSlug: val })}
+                  onValueChange={(val) => onUpdateDraft((prev) => ({ ...prev, factionSlug: val }))}
                   options={[
                     { value: 'independent', label: 'Independent / Corsair' },
                     ...effectiveFactions.map((n) => ({
@@ -399,7 +406,9 @@ export const PilotInspectorPane: React.FC<PilotInspectorPaneProps> = ({
               ) : (
                 <Input
                   value={pilotDraft.factionSlug}
-                  onChange={(e) => onUpdateDraft({ ...pilotDraft, factionSlug: e.target.value })}
+                  onChange={(e) =>
+                    onUpdateDraft((prev) => ({ ...prev, factionSlug: e.target.value }))
+                  }
                   placeholder="iun / voss_syndicates / cloud_leagues / vesper_monarchy"
                   className={monoInputCls}
                 />
@@ -418,7 +427,7 @@ export const PilotInspectorPane: React.FC<PilotInspectorPaneProps> = ({
                   <button
                     type="button"
                     title="Undo slug change"
-                    onClick={() => onUpdateDraft({ ...pilotDraft, slug: savedPilot.slug })}
+                    onClick={() => onUpdateDraft((prev) => ({ ...prev, slug: savedPilot.slug }))}
                     className="inline-flex items-center gap-0.5 px-1 h-4 bg-amber-500/18 hover:bg-amber-500/32 border border-amber-400/50 text-[9px] font-mono text-amber-200 cursor-pointer"
                   >
                     <span>MOD</span>
@@ -428,7 +437,7 @@ export const PilotInspectorPane: React.FC<PilotInspectorPaneProps> = ({
               </div>
               <Input
                 value={pilotDraft.slug}
-                onChange={(e) => onUpdateDraft({ ...pilotDraft, slug: e.target.value })}
+                onChange={(e) => onUpdateDraft((prev) => ({ ...prev, slug: e.target.value }))}
                 placeholder="e.g. vance_kestrel_captain"
                 className={`${monoInputCls} ${
                   isPilotFieldDirty('slug') ? 'border-amber-400/80 text-amber-200' : ''
@@ -449,10 +458,10 @@ export const PilotInspectorPane: React.FC<PilotInspectorPaneProps> = ({
                     type="button"
                     title="Undo lore group change"
                     onClick={() =>
-                      onUpdateDraft({
-                        ...pilotDraft,
+                      onUpdateDraft((prev) => ({
+                        ...prev,
                         loreCharacterGroup: savedPilot.loreCharacterGroup,
-                      })
+                      }))
                     }
                     className="inline-flex items-center gap-0.5 px-1 h-4 bg-amber-500/18 hover:bg-amber-500/32 border border-amber-400/50 text-[9px] font-mono text-amber-200 cursor-pointer"
                   >
@@ -464,7 +473,7 @@ export const PilotInspectorPane: React.FC<PilotInspectorPaneProps> = ({
               <Input
                 value={pilotDraft.loreCharacterGroup}
                 onChange={(e) =>
-                  onUpdateDraft({ ...pilotDraft, loreCharacterGroup: e.target.value })
+                  onUpdateDraft((prev) => ({ ...prev, loreCharacterGroup: e.target.value }))
                 }
                 placeholder="e.g. vance_kestrel (links promotions)"
                 className={`${monoInputCls} ${
@@ -487,7 +496,7 @@ export const PilotInspectorPane: React.FC<PilotInspectorPaneProps> = ({
                   <button
                     type="button"
                     title="Undo bio change"
-                    onClick={() => onUpdateDraft({ ...pilotDraft, bio: savedPilot.bio })}
+                    onClick={() => onUpdateDraft((prev) => ({ ...prev, bio: savedPilot.bio }))}
                     className="inline-flex items-center gap-0.5 px-1 h-4 bg-amber-500/18 hover:bg-amber-500/32 border border-amber-400/50 text-[9px] font-mono text-amber-200 cursor-pointer"
                   >
                     <span>MOD</span>
@@ -497,7 +506,7 @@ export const PilotInspectorPane: React.FC<PilotInspectorPaneProps> = ({
               </div>
               <Textarea
                 value={pilotDraft.bio}
-                onChange={(e) => onUpdateDraft({ ...pilotDraft, bio: e.target.value })}
+                onChange={(e) => onUpdateDraft((prev) => ({ ...prev, bio: e.target.value }))}
                 placeholder="Background dossier shown in inspection modals..."
                 rows={3}
                 className={cn(
@@ -521,10 +530,10 @@ export const PilotInspectorPane: React.FC<PilotInspectorPaneProps> = ({
                 ariaLabel="Preferred unit class"
                 value={pilotDraft.preferredUnitClass || '__none__'}
                 onValueChange={(val) =>
-                  onUpdateDraft({
-                    ...pilotDraft,
+                  onUpdateDraft((prev) => ({
+                    ...prev,
                     preferredUnitClass: val === '__none__' ? '' : val,
-                  })
+                  }))
                 }
                 options={[
                   { value: '__none__', label: 'None (Universal)' },
@@ -544,10 +553,10 @@ export const PilotInspectorPane: React.FC<PilotInspectorPaneProps> = ({
                 ariaLabel="Formation placement"
                 value={pilotDraft.formationPlacementPref}
                 onValueChange={(val) =>
-                  onUpdateDraft({
-                    ...pilotDraft,
+                  onUpdateDraft((prev) => ({
+                    ...prev,
                     formationPlacementPref: val as PilotFormationPlacement,
-                  })
+                  }))
                 }
                 options={PLACEMENT_OPTIONS.map((p) => ({
                   value: p,
@@ -577,7 +586,7 @@ export const PilotInspectorPane: React.FC<PilotInspectorPaneProps> = ({
                   disabled={!canConfigureAux}
                   ariaLabel="Command Ship Aux Cap"
                   onCommit={(commandShipAuxCap) =>
-                    onUpdateDraft({ ...pilotDraft, commandShipAuxCap })
+                    onUpdateDraft((prev) => ({ ...prev, commandShipAuxCap }))
                   }
                 />
               </div>
@@ -591,10 +600,10 @@ export const PilotInspectorPane: React.FC<PilotInspectorPaneProps> = ({
                   disabled={!canConfigureAux}
                   value={pilotDraft.commandShipAuxUnitClass || '__none__'}
                   onValueChange={(val) =>
-                    onUpdateDraft({
-                      ...pilotDraft,
+                    onUpdateDraft((prev) => ({
+                      ...prev,
                       commandShipAuxUnitClass: val === '__none__' ? '' : val,
-                    })
+                    }))
                   }
                   options={[
                     { value: '__none__', label: 'None' },
@@ -618,7 +627,9 @@ export const PilotInspectorPane: React.FC<PilotInspectorPaneProps> = ({
               <input
                 type="text"
                 value={pilotDraft.commsPackKey}
-                onChange={(e) => onUpdateDraft({ ...pilotDraft, commsPackKey: e.target.value })}
+                onChange={(e) =>
+                  onUpdateDraft((prev) => ({ ...prev, commsPackKey: e.target.value }))
+                }
                 placeholder="e.g. comms_pack_iun_01"
                 className={monoInputCls}
               />
@@ -628,7 +639,7 @@ export const PilotInspectorPane: React.FC<PilotInspectorPaneProps> = ({
                 label="Starter Roster"
                 description="Included in new player starter grants"
                 checked={pilotDraft.isStarter}
-                onCheckedChange={(v) => onUpdateDraft({ ...pilotDraft, isStarter: v })}
+                onCheckedChange={(v) => onUpdateDraft((prev) => ({ ...prev, isStarter: v }))}
                 size="sm"
                 accent="cyan"
               />
@@ -636,7 +647,7 @@ export const PilotInspectorPane: React.FC<PilotInspectorPaneProps> = ({
                 label="Enabled In Game"
                 description="Available for Barracks, Packs & Missions"
                 checked={pilotDraft.isEnabled}
-                onCheckedChange={(v) => onUpdateDraft({ ...pilotDraft, isEnabled: v })}
+                onCheckedChange={(v) => onUpdateDraft((prev) => ({ ...prev, isEnabled: v }))}
                 size="sm"
                 accent="emerald"
               />
@@ -680,10 +691,7 @@ export const PilotInspectorPane: React.FC<PilotInspectorPaneProps> = ({
                       </span>
                     </div>
                     <div className="font-mono text-[10px] text-[var(--spa-text-muted)] mt-1 truncate">
-                      {d.formationShape !== 'none'
-                        ? `${formatEnumLabel(d.formationShape)} · `
-                        : ''}
-                      {formatEnumLabel(d.targetPriority)} · {formatEnumLabel(d.tacticalManeuver)}
+                      {formatDoctrineLayerSummary(d)}
                     </div>
                   </button>
                 );
@@ -702,25 +710,42 @@ export const PilotInspectorPane: React.FC<PilotInspectorPaneProps> = ({
           <div className="flex flex-col gap-2.5">
             <div className="flex items-center justify-between gap-2 font-mono text-[10px] text-[var(--spa-text-secondary)]">
               <span>
-                [{selectedRank?.displayName ?? `R${selectedRankOrder}`} · MAX 4 ACTIVE IN 60HZ]
+                [{selectedRank?.displayName ?? `R${selectedRankOrder}`} · MAX{' '}
+                {MAX_ACTIVE_PILOT_SKILLS} ACTIVE IN 60HZ]
               </span>
-              <span className="px-1.5 py-0.5 bg-[var(--spa-cyan)] text-[#06070a] font-bold">
-                [{equippedLegalSkillCount} EQUIPPED]
+              <span
+                className={cn(
+                  'px-1.5 py-0.5 font-bold',
+                  equippedLegalSkillCount > MAX_ACTIVE_PILOT_SKILLS
+                    ? 'bg-[var(--spa-danger)] text-[#06070a]'
+                    : 'bg-[var(--spa-cyan)] text-[#06070a]'
+                )}
+              >
+                [{equippedLegalSkillCount} / {MAX_ACTIVE_PILOT_SKILLS} EQUIPPED]
               </span>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
               {legalSkills.map((s) => {
                 const on = pilotDraft.skillIds.includes(s.skillId);
+                const capBlocked = !on && equippedLegalSkillCount >= MAX_ACTIVE_PILOT_SKILLS;
                 return (
                   <button
                     key={s.skillId}
                     type="button"
+                    disabled={capBlocked}
+                    title={
+                      capBlocked
+                        ? `Max ${MAX_ACTIVE_PILOT_SKILLS} active skills reached — unequip a skill first`
+                        : undefined
+                    }
                     onClick={() => onToggleKitId('skillIds', s.skillId)}
                     className={cn(
-                      'p-2.5 rounded-none border-2 text-left spa-snap cursor-pointer',
+                      'p-2.5 rounded-none border-2 text-left spa-snap',
                       on
-                        ? 'border-[var(--spa-cyan)] bg-[var(--spa-cyan-dim)] text-[var(--spa-text-primary)]'
-                        : 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-bright)]'
+                        ? 'border-[var(--spa-cyan)] bg-[var(--spa-cyan-dim)] text-[var(--spa-text-primary)] cursor-pointer'
+                        : capBlocked
+                        ? 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-[var(--spa-text-muted)] opacity-50 cursor-not-allowed'
+                        : 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-bright)] cursor-pointer'
                     )}
                   >
                     <div className="flex items-center justify-between gap-2">

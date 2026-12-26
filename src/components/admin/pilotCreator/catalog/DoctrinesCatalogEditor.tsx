@@ -6,7 +6,12 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
-import { DeckButton, TacticalSelect, TacticalSliderField } from '@/components/admin/ui';
+import {
+  DeckButton,
+  TacticalNumberInput,
+  TacticalSelect,
+  TacticalSliderField,
+} from '@/components/admin/ui';
 import {
   type CatalogDoctrine,
   type PilotAdminCatalogResponse,
@@ -32,6 +37,7 @@ import {
   isDegradedOfficerDefault,
   isPersonalOrOfficerDoctrine,
   monoInputCls,
+  sanitizeDoctrineForBrainLayer,
   validateDoctrineDraft,
 } from '../pilotCreatorUtils';
 import type { DoctrineCounts } from './RanksCatalogEditor';
@@ -91,6 +97,9 @@ export const DoctrinesCatalogEditor: React.FC<DoctrinesCatalogEditorProps> = ({
       ),
     [doctrines, doctrineDraft.brainLayer, doctrineDraft.doctrineId]
   );
+
+  const activeLayer = doctrineDraft.brainLayer;
+  const showDroneFallbackFields = Boolean(doctrineDraft.isDroneFallback);
 
   return (
     <div className="flex-1 min-h-0 overflow-hidden flex flex-col gap-3">
@@ -154,6 +163,7 @@ export const DoctrinesCatalogEditor: React.FC<DoctrinesCatalogEditorProps> = ({
           <Button
             type="button"
             size="sm"
+            disabled={busy}
             onClick={() => onChangeDraft(emptyDoctrine())}
             className="h-8 text-xs font-semibold bg-amber-500 text-slate-950 hover:bg-amber-400 cursor-pointer shrink-0"
           >
@@ -164,6 +174,7 @@ export const DoctrinesCatalogEditor: React.FC<DoctrinesCatalogEditorProps> = ({
               <button
                 key={d.doctrineId}
                 type="button"
+                disabled={busy}
                 onClick={() => onChangeDraft({ ...d })}
                 className={`p-3 rounded-md border text-left cursor-pointer transition ${
                   doctrineDraft.doctrineId === d.doctrineId
@@ -244,10 +255,12 @@ export const DoctrinesCatalogEditor: React.FC<DoctrinesCatalogEditorProps> = ({
               ariaLabel="Doctrine brain layer"
               value={doctrineDraft.brainLayer}
               onValueChange={(val) =>
-                onChangeDraft({
-                  ...doctrineDraft,
-                  brainLayer: val as PilotBrainLayer,
-                })
+                onChangeDraft(
+                  sanitizeDoctrineForBrainLayer({
+                    ...doctrineDraft,
+                    brainLayer: val as PilotBrainLayer,
+                  })
+                )
               }
               options={BRAIN_LAYERS.map((l) => ({
                 value: l,
@@ -257,102 +270,160 @@ export const DoctrinesCatalogEditor: React.FC<DoctrinesCatalogEditorProps> = ({
           </div>
           <div>
             <Label className={fieldLabelCls}>Min Rank Order (1..6)</Label>
-            <Input
-              type="number"
+            <TacticalNumberInput
+              value={doctrineDraft.minRankOrder}
               min={1}
               max={6}
-              disabled={doctrineDraft.isEnsignDefault}
-              value={doctrineDraft.minRankOrder}
-              onChange={(e) =>
-                onChangeDraft({
-                  ...doctrineDraft,
-                  minRankOrder: parseInt(e.target.value || '1', 10) || 1,
-                })
-              }
-              className={monoInputCls}
+              integer
+              fallback={1}
+              disabled={busy || doctrineDraft.isEnsignDefault}
+              ariaLabel="Doctrine min rank order"
+              onCommit={(minRankOrder) => onChangeDraft({ ...doctrineDraft, minRankOrder })}
             />
           </div>
-          <div>
-            <Label className={fieldLabelCls}>Target Priority</Label>
-            <TacticalSelect
+
+          {/* Layer-Scoped Controls (strictly filtered to the selected brainLayer) */}
+          {(activeLayer === 'targeting' || showDroneFallbackFields) && (
+            <div>
+              <Label className={fieldLabelCls}>Target Priority</Label>
+              <TacticalSelect
+                accent="amber"
+                ariaLabel="Target priority"
+                value={doctrineDraft.targetPriority}
+                onValueChange={(val) => onChangeDraft({ ...doctrineDraft, targetPriority: val })}
+                options={TARGET_PRIORITIES.map((x) => ({
+                  value: x,
+                  label: formatEnumLabel(x),
+                }))}
+              />
+            </div>
+          )}
+
+          {(activeLayer === 'tactical' || showDroneFallbackFields) && (
+            <div>
+              <Label className={fieldLabelCls}>Tactical Maneuver</Label>
+              <TacticalSelect
+                accent="amber"
+                ariaLabel="Tactical maneuver"
+                value={doctrineDraft.tacticalManeuver}
+                onValueChange={(val) => onChangeDraft({ ...doctrineDraft, tacticalManeuver: val })}
+                options={TACTICAL_MANEUVERS.map((x) => ({
+                  value: x,
+                  label: formatEnumLabel(x),
+                }))}
+              />
+            </div>
+          )}
+
+          {(activeLayer === 'macro' || showDroneFallbackFields) && (
+            <div>
+              <Label className={fieldLabelCls}>Macro Objective</Label>
+              <TacticalSelect
+                accent="amber"
+                ariaLabel="Macro objective"
+                value={doctrineDraft.macroObjective}
+                onValueChange={(val) => onChangeDraft({ ...doctrineDraft, macroObjective: val })}
+                options={MACRO_OBJECTIVES.map((x) => ({
+                  value: x,
+                  label: formatEnumLabel(x),
+                }))}
+              />
+            </div>
+          )}
+
+          {activeLayer === 'formation' && (
+            <div>
+              <Label className={fieldLabelCls}>Formation Shape</Label>
+              <TacticalSelect
+                accent="amber"
+                ariaLabel="Formation shape"
+                value={doctrineDraft.formationShape}
+                onValueChange={(val) => onChangeDraft({ ...doctrineDraft, formationShape: val })}
+                options={FORMATION_SHAPES.map((x) => ({
+                  value: x,
+                  label: formatEnumLabel(x),
+                }))}
+              />
+            </div>
+          )}
+
+          {(activeLayer === 'formation' || showDroneFallbackFields) && (
+            <>
+              <div>
+                <Label className={fieldLabelCls}>Formation Placement</Label>
+                <TacticalSelect
+                  accent="amber"
+                  ariaLabel="Formation placement"
+                  value={doctrineDraft.formationPlacement}
+                  onValueChange={(val) =>
+                    onChangeDraft({
+                      ...doctrineDraft,
+                      formationPlacement: val as PilotFormationPlacement,
+                    })
+                  }
+                  options={PLACEMENT_OPTIONS.map((x) => ({
+                    value: x,
+                    label: formatEnumLabel(x),
+                  }))}
+                />
+              </div>
+              <TacticalSliderField
+                label="Spacing"
+                value={doctrineDraft.spacingPx}
+                onChange={(spacingPx) => onChangeDraft({ ...doctrineDraft, spacingPx })}
+                min={0}
+                max={500}
+                step={2}
+                integer
+                unit="PX"
+                accent="cyan"
+              />
+            </>
+          )}
+
+          {(activeLayer === 'tactical' || showDroneFallbackFields) && (
+            <TacticalSliderField
+              label="Flank Angle"
+              value={doctrineDraft.flankAngleDeg}
+              onChange={(flankAngleDeg) => onChangeDraft({ ...doctrineDraft, flankAngleDeg })}
+              min={0}
+              max={180}
+              step={5}
+              integer
+              unit="DEG"
               accent="amber"
-              ariaLabel="Target priority"
-              value={doctrineDraft.targetPriority}
-              onValueChange={(val) => onChangeDraft({ ...doctrineDraft, targetPriority: val })}
-              options={TARGET_PRIORITIES.map((x) => ({
-                value: x,
-                label: formatEnumLabel(x),
-              }))}
             />
-          </div>
-          <div>
-            <Label className={fieldLabelCls}>Tactical Maneuver</Label>
-            <TacticalSelect
-              accent="amber"
-              ariaLabel="Tactical maneuver"
-              value={doctrineDraft.tacticalManeuver}
-              onValueChange={(val) => onChangeDraft({ ...doctrineDraft, tacticalManeuver: val })}
-              options={TACTICAL_MANEUVERS.map((x) => ({
-                value: x,
-                label: formatEnumLabel(x),
-              }))}
-            />
-          </div>
-          <div>
-            <Label className={fieldLabelCls}>Macro Objective</Label>
-            <TacticalSelect
-              accent="amber"
-              ariaLabel="Macro objective"
-              value={doctrineDraft.macroObjective}
-              onValueChange={(val) => onChangeDraft({ ...doctrineDraft, macroObjective: val })}
-              options={MACRO_OBJECTIVES.map((x) => ({
-                value: x,
-                label: formatEnumLabel(x),
-              }))}
-            />
-          </div>
-          <div>
-            <Label className={fieldLabelCls}>Formation Shape</Label>
-            <TacticalSelect
-              accent="amber"
-              ariaLabel="Formation shape"
-              value={doctrineDraft.formationShape}
-              onValueChange={(val) => onChangeDraft({ ...doctrineDraft, formationShape: val })}
-              options={FORMATION_SHAPES.map((x) => ({
-                value: x,
-                label: formatEnumLabel(x),
-              }))}
-            />
-          </div>
-          <div>
-            <Label className={fieldLabelCls}>Formation Placement</Label>
-            <TacticalSelect
-              accent="amber"
-              ariaLabel="Formation placement"
-              value={doctrineDraft.formationPlacement}
-              onValueChange={(val) =>
-                onChangeDraft({
-                  ...doctrineDraft,
-                  formationPlacement: val as PilotFormationPlacement,
-                })
-              }
-              options={PLACEMENT_OPTIONS.map((x) => ({
-                value: x,
-                label: formatEnumLabel(x),
-              }))}
-            />
-          </div>
-          <TacticalSliderField
-            label="Spacing"
-            value={doctrineDraft.spacingPx}
-            onChange={(spacingPx) => onChangeDraft({ ...doctrineDraft, spacingPx })}
-            min={0}
-            max={500}
-            step={2}
-            integer
-            unit="PX"
-            accent="cyan"
-          />
+          )}
+
+          {(activeLayer === 'base_loop' ||
+            activeLayer === 'tactical' ||
+            showDroneFallbackFields) && (
+            <>
+              <TacticalSliderField
+                label="Disengage HP %"
+                value={doctrineDraft.disengageHpPct}
+                onChange={(disengageHpPct) => onChangeDraft({ ...doctrineDraft, disengageHpPct })}
+                min={0}
+                max={1}
+                step={0.05}
+                accent="magenta"
+              />
+              <TacticalSliderField
+                label="Engagement Range Mult"
+                value={doctrineDraft.engagementRangeMult}
+                onChange={(engagementRangeMult) =>
+                  onChangeDraft({ ...doctrineDraft, engagementRangeMult })
+                }
+                min={0.05}
+                max={3}
+                step={0.05}
+                unit="×"
+                accent="cyan"
+              />
+            </>
+          )}
+
+          {/* Shared Behavioral Blend Weights (blended across active layers in 60Hz brain) */}
           <TacticalSliderField
             label="Aggression"
             value={doctrineDraft.aggression}
@@ -379,38 +450,6 @@ export const DoctrinesCatalogEditor: React.FC<DoctrinesCatalogEditorProps> = ({
             max={1}
             step={0.05}
             accent="emerald"
-          />
-          <TacticalSliderField
-            label="Disengage HP %"
-            value={doctrineDraft.disengageHpPct}
-            onChange={(disengageHpPct) => onChangeDraft({ ...doctrineDraft, disengageHpPct })}
-            min={0}
-            max={1}
-            step={0.05}
-            accent="magenta"
-          />
-          <TacticalSliderField
-            label="Engagement Range Mult"
-            value={doctrineDraft.engagementRangeMult}
-            onChange={(engagementRangeMult) =>
-              onChangeDraft({ ...doctrineDraft, engagementRangeMult })
-            }
-            min={0.05}
-            max={3}
-            step={0.05}
-            unit="×"
-            accent="cyan"
-          />
-          <TacticalSliderField
-            label="Flank Angle"
-            value={doctrineDraft.flankAngleDeg}
-            onChange={(flankAngleDeg) => onChangeDraft({ ...doctrineDraft, flankAngleDeg })}
-            min={0}
-            max={180}
-            step={5}
-            integer
-            unit="DEG"
-            accent="amber"
           />
 
           {/* Guarded System Flags */}
@@ -521,14 +560,16 @@ export const DoctrinesCatalogEditor: React.FC<DoctrinesCatalogEditorProps> = ({
                   return;
                 }
                 onBusyChange(true);
+                onStatus(null);
                 try {
-                  const res = await saveAdminDoctrine(doctrineDraft);
+                  const payload = sanitizeDoctrineForBrainLayer(doctrineDraft);
+                  const res = await saveAdminDoctrine(payload);
                   onCatalogUpdated(res.catalog);
                   const saved = res.catalog.doctrines.find(
                     (d) => d.doctrineId === res.doctrineId
                   );
                   onChangeDraft(
-                    saved ? { ...saved } : { ...doctrineDraft, doctrineId: res.doctrineId }
+                    saved ? { ...saved } : { ...payload, doctrineId: res.doctrineId }
                   );
                   onStatus({ kind: 'ok', text: `Saved doctrine #${res.doctrineId}` });
                 } catch (err) {

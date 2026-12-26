@@ -34,6 +34,17 @@ export interface PilotShowcaseRowProps {
   selectedSlottedLabel: string | null;
 }
 
+function resolvePreviewHull(preferredUnitClass: string | undefined, fallback: string): string {
+  if (
+    preferredUnitClass &&
+    UNIT_ASSET_FILENAMES[preferredUnitClass] &&
+    !preferredUnitClass.startsWith('base')
+  ) {
+    return preferredUnitClass;
+  }
+  return fallback;
+}
+
 export const PilotShowcaseRow: React.FC<PilotShowcaseRowProps> = ({
   selectedPilot,
   selectedRank,
@@ -48,19 +59,16 @@ export const PilotShowcaseRow: React.FC<PilotShowcaseRowProps> = ({
   selectedOwnedCount,
   selectedSlottedLabel,
 }) => {
-  const [previewUnitClass, setPreviewUnitClass] = useState<string>(fallbackUnitClass);
+  const [previewUnitClass, setPreviewUnitClass] = useState<string>(() =>
+    resolvePreviewHull(selectedPilot.preferredUnitClass, fallbackUnitClass)
+  );
   const [cardMode, setCardMode] = useState<CardViewMode>('ccg');
   const [shieldImpactSeq, setShieldImpactSeq] = useState<number>(0);
   const [explosionSeq, setExplosionSeq] = useState<number>(0);
 
   // Auto-sync preview hull when switching pilots
   useEffect(() => {
-    const pref = selectedPilot.preferredUnitClass;
-    if (pref && UNIT_ASSET_FILENAMES[pref] && !pref.startsWith('base')) {
-      setPreviewUnitClass(pref);
-    } else {
-      setPreviewUnitClass(fallbackUnitClass);
-    }
+    setPreviewUnitClass(resolvePreviewHull(selectedPilot.preferredUnitClass, fallbackUnitClass));
   }, [selectedPilot.pilotId, selectedPilot.preferredUnitClass, fallbackUnitClass]);
 
   const previewHullOptions = useMemo(() => {
@@ -79,12 +87,13 @@ export const PilotShowcaseRow: React.FC<PilotShowcaseRowProps> = ({
   }, [units]);
 
   const effectiveUnit = previewUnitClass || fallbackUnitClass;
+  const effectiveUnitLabel =
+    units[effectiveUnit]?.displayName || formatUnitClassName(effectiveUnit);
 
   return (
     <div
       data-ui-id="barracks.top_row"
-      style={{ height: 'var(--spa-layout-barracks-top-h, 52%)' }}
-      className="flex flex-col md:flex-row gap-[var(--spa-layout-barracks-gap,10px)] min-h-[290px] max-h-[430px] shrink-0"
+      className="flex flex-col md:flex-row gap-[var(--spa-layout-barracks-gap,10px)] md:h-[var(--spa-layout-barracks-top-h,52%)] md:min-h-[290px] md:max-h-[430px] shrink-0"
     >
       {/* Ship Unit View */}
       <TacticalFrame
@@ -92,7 +101,7 @@ export const PilotShowcaseRow: React.FC<PilotShowcaseRowProps> = ({
         variant="telemetry"
         chamfer="md"
         accent="cyan"
-        className="flex-1 min-w-0 min-h-0"
+        className="flex-1 min-w-0 h-[240px] md:h-auto min-h-0"
         headerLeft={
           <div className="flex items-center gap-2 min-w-0">
             <span className="truncate hidden sm:inline">Ship Bay</span>
@@ -137,9 +146,7 @@ export const PilotShowcaseRow: React.FC<PilotShowcaseRowProps> = ({
       >
         <UnitWebGLInspect
           unitType={effectiveUnit}
-          unitDisplayName={`${formatUnitClassName(effectiveUnit)} · ${
-            activeKit?.displayName || 'Standard Issue'
-          }`}
+          unitDisplayName={`${effectiveUnitLabel} · ${activeKit?.displayName || 'Standard Issue'}`}
           cosmeticKitWireId={selectedPilot.cosmeticKitWireId}
           factionHex={selectedFaction?.accentColor || '#22d3ee'}
           factionSymbolKey={selectedFaction?.symbolAssetKey || ''}
@@ -156,7 +163,7 @@ export const PilotShowcaseRow: React.FC<PilotShowcaseRowProps> = ({
         variant="bulkhead"
         chamfer="md"
         accent="amber"
-        className="w-full md:w-[var(--spa-layout-barracks-card-w,256px)] shrink-0 min-h-0"
+        className="w-full h-[320px] md:h-auto md:w-[var(--spa-layout-barracks-card-w,256px)] shrink-0 min-h-0"
         headerLeft={<span className="truncate">Pilot Card</span>}
         headerRight={
           <ToggleGroup
@@ -183,30 +190,38 @@ export const PilotShowcaseRow: React.FC<PilotShowcaseRowProps> = ({
             </ToggleGroupItem>
           </ToggleGroup>
         }
-        contentClassName="flex-1 min-h-0 items-center justify-center p-2 bg-[#060912]"
+        contentClassName="flex-1 min-h-0 p-2 bg-[#060912]"
       >
-        <div className="h-full aspect-[2/3] max-w-[260px] max-h-full flex items-center justify-center">
-          {cardMode === 'ccg' ? (
-            <PilotCcgCard
-              pilot={selectedPilot}
-              rank={selectedRank}
-              faction={selectedFaction}
-              doctrinesById={doctrinesById}
-              skillsById={skillsById}
-              perksById={perksById}
-              unitModifierRegistryMap={unitModifierRegistryMap}
-              ownedCount={selectedOwnedCount}
-              slottedLabel={selectedSlottedLabel}
-              className="h-full w-full"
-            />
-          ) : (
-            <PilotCollectorCard
-              pilot={selectedPilot}
-              rank={selectedRank}
-              faction={selectedFaction}
-              className="h-full w-full"
-            />
-          )}
+        <div className="w-full h-full flex items-center justify-center [container-type:size]">
+          <div
+            style={{
+              width: 'min(100cqw, calc(100cqh * 2 / 3))',
+              height: 'min(100cqh, calc(100cqw * 1.5))',
+            }}
+            className="flex items-center justify-center"
+          >
+            {cardMode === 'ccg' ? (
+              <PilotCcgCard
+                pilot={selectedPilot}
+                rank={selectedRank}
+                faction={selectedFaction}
+                doctrinesById={doctrinesById}
+                skillsById={skillsById}
+                perksById={perksById}
+                unitModifierRegistryMap={unitModifierRegistryMap}
+                ownedCount={selectedOwnedCount}
+                slottedLabel={selectedSlottedLabel}
+                className="h-full w-full"
+              />
+            ) : (
+              <PilotCollectorCard
+                pilot={selectedPilot}
+                rank={selectedRank}
+                faction={selectedFaction}
+                className="h-full w-full"
+              />
+            )}
+          </div>
         </div>
       </TacticalFrame>
     </div>

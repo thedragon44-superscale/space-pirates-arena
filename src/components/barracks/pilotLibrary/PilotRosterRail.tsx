@@ -15,6 +15,7 @@ import type {
 } from '../../../services/pilotFleetService';
 import type { LoreNation, SPAUnitConfig } from '../../../services/spaService';
 import { resolveNarrativeMediaUrl } from '../../../utils/mediaUrl';
+import { formatUnitClassName } from '../../../utils/unitFormatting';
 import { RankSymbolIcon } from '../../common/RankSymbolIcon';
 import {
   FACTION_COLOR_FALLBACK,
@@ -75,15 +76,26 @@ export const PilotRosterRail: React.FC<PilotRosterRailProps> = ({
         if (factionFilter !== 'all' && p.factionSlug !== factionFilter) return false;
         const owned = inventory ? inventory.ownedCounts?.[String(p.pilotId)] ?? 0 : undefined;
         if (ownedOnly && owned !== undefined && owned < 1) return false;
-        if (
-          q &&
-          !p.name.toLowerCase().includes(q) &&
-          !(p.callsign || '').toLowerCase().includes(q) &&
-          !p.slug.toLowerCase().includes(q) &&
-          !p.factionSlug.toLowerCase().includes(q) &&
-          !(p.preferredUnitClass || '').toLowerCase().includes(q)
-        ) {
-          return false;
+        if (q) {
+          const faction = factionsByKey.get(p.factionSlug);
+          const factionName = (faction?.name ?? formatSnakeLabel(p.factionSlug)).toLowerCase();
+          const hullName = p.preferredUnitClass
+            ? (
+                units[p.preferredUnitClass]?.displayName ||
+                formatUnitClassName(p.preferredUnitClass)
+              ).toLowerCase()
+            : 'universal';
+          if (
+            !p.name.toLowerCase().includes(q) &&
+            !(p.callsign || '').toLowerCase().includes(q) &&
+            !p.slug.toLowerCase().includes(q) &&
+            !p.factionSlug.toLowerCase().includes(q) &&
+            !factionName.includes(q) &&
+            !(p.preferredUnitClass || '').toLowerCase().includes(q) &&
+            !hullName.includes(q)
+          ) {
+            return false;
+          }
         }
         return true;
       })
@@ -93,7 +105,17 @@ export const PilotRosterRail: React.FC<PilotRosterRailProps> = ({
         if (ra !== rb) return rb - ra;
         return a.name.localeCompare(b.name);
       });
-  }, [catalog.pilots, search, rankFilter, factionFilter, ownedOnly, inventory, ranksBySlug]);
+  }, [
+    catalog.pilots,
+    search,
+    rankFilter,
+    factionFilter,
+    ownedOnly,
+    inventory,
+    ranksBySlug,
+    factionsByKey,
+    units,
+  ]);
 
   return (
     <TacticalFrame
@@ -122,8 +144,18 @@ export const PilotRosterRail: React.FC<PilotRosterRailProps> = ({
               className="h-7 rounded-none pl-7 text-[11px] font-mono bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)]"
             />
           </div>
-          <label className="inline-flex items-center gap-1 text-[10px] font-mono uppercase text-[var(--spa-text-secondary)] cursor-pointer shrink-0">
-            <Switch checked={ownedOnly} onCheckedChange={setOwnedOnly} />
+          <label
+            title={!inventory ? 'Pilot inventory unavailable' : 'Show only owned pilots'}
+            className={cn(
+              'inline-flex items-center gap-1 text-[10px] font-mono uppercase text-[var(--spa-text-secondary)] shrink-0',
+              inventory ? 'cursor-pointer' : 'opacity-50 cursor-not-allowed'
+            )}
+          >
+            <Switch
+              checked={Boolean(inventory) && ownedOnly}
+              disabled={!inventory}
+              onCheckedChange={setOwnedOnly}
+            />
             <span>Owned</span>
           </label>
         </div>
@@ -161,11 +193,11 @@ export const PilotRosterRail: React.FC<PilotRosterRailProps> = ({
                     : 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]'
                 )}
               >
-                {crestUrl && !brokenCrests[fKey] ? (
+                {crestUrl && !brokenCrests[crestUrl] ? (
                   <img
                     src={crestUrl}
                     alt=""
-                    onError={() => setBrokenCrests((prev) => ({ ...prev, [fKey]: true }))}
+                    onError={() => setBrokenCrests((prev) => ({ ...prev, [crestUrl]: true }))}
                     className="size-3 object-contain shrink-0"
                     draggable={false}
                   />
@@ -243,10 +275,11 @@ export const PilotRosterRail: React.FC<PilotRosterRailProps> = ({
                 unitStatMax={unitStatMax}
                 ownedCount={getOwnedCount(pilot.pilotId)}
                 slottedLabel={slotLabelByPilotId.get(pilot.pilotId) ?? null}
+                kitResolved={Boolean(kit)}
                 kitPrimaryHex={kit?.primaryHex}
                 kitDisplayName={kit?.displayName}
                 selected={selectedPilotId === pilot.pilotId}
-                onSelect={() => onSelectPilot(pilot.pilotId)}
+                onSelect={onSelectPilot}
               />
             );
           })}

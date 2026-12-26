@@ -32,6 +32,8 @@ export type DoctrineFilterKey = 'all' | 'degraded' | 'drone' | `rank:${number}`;
 
 export type StatusBanner = { kind: 'ok' | 'err'; text: string };
 
+export const MAX_ACTIVE_PILOT_SKILLS = 4;
+
 export const PLACEMENT_OPTIONS: PilotFormationPlacement[] = [
   'vanguard',
   'center',
@@ -254,6 +256,56 @@ export function isPersonalOrOfficerDoctrine(d: CatalogDoctrine): boolean {
   return !d.isDroneFallback && !isDegradedOfficerDefault(d);
 }
 
+/**
+ * Resets cross-layer fields to neutral defaults so a pilot doctrine only dictates its own brainLayer.
+ * Unpiloted class-locked drone fallbacks retain full fallback parameters.
+ */
+export function sanitizeDoctrineForBrainLayer(d: CatalogDoctrine): CatalogDoctrine {
+  if (d.isDroneFallback) return d;
+  const neutral = emptyDoctrine();
+  const layer = d.brainLayer;
+  return {
+    ...d,
+    targetPriority: layer === 'targeting' ? d.targetPriority : neutral.targetPriority,
+    tacticalManeuver: layer === 'tactical' ? d.tacticalManeuver : neutral.tacticalManeuver,
+    flankAngleDeg: layer === 'tactical' ? d.flankAngleDeg : neutral.flankAngleDeg,
+    macroObjective: layer === 'macro' ? d.macroObjective : neutral.macroObjective,
+    formationShape: layer === 'formation' ? d.formationShape : neutral.formationShape,
+    formationPlacement: layer === 'formation' ? d.formationPlacement : neutral.formationPlacement,
+    spacingPx: layer === 'formation' ? d.spacingPx : neutral.spacingPx,
+    disengageHpPct:
+      layer === 'base_loop' || layer === 'tactical' ? d.disengageHpPct : neutral.disengageHpPct,
+    engagementRangeMult:
+      layer === 'base_loop' || layer === 'tactical'
+        ? d.engagementRangeMult
+        : neutral.engagementRangeMult,
+  };
+}
+
+export function formatDoctrineLayerSummary(d: CatalogDoctrine): string {
+  switch (d.brainLayer) {
+    case 'formation':
+      return `${formatEnumLabel(d.formationShape)} · ${formatEnumLabel(d.formationPlacement)} · ${Math.round(
+        d.spacingPx
+      )}px`;
+    case 'targeting':
+      return `Target: ${formatEnumLabel(d.targetPriority)}`;
+    case 'tactical':
+      return `${formatEnumLabel(d.tacticalManeuver)} · Flank ${Math.round(
+        d.flankAngleDeg
+      )}° · Diseng ${Math.round(d.disengageHpPct * 100)}%`;
+    case 'macro':
+      return `Objective: ${formatEnumLabel(d.macroObjective)}`;
+    case 'base_loop':
+    default:
+      return `Aggr ${Math.round(d.aggression * 100)}% · Caut ${Math.round(
+        d.caution * 100
+      )}% · Diseng ${Math.round(d.disengageHpPct * 100)}% · ${d.engagementRangeMult.toFixed(
+        2
+      )}× Rng`;
+  }
+}
+
 export function validateDoctrineDraft(
   d: CatalogDoctrine,
   allDoctrines: CatalogDoctrine[]
@@ -305,6 +357,64 @@ export function validateDoctrineDraft(
   return null;
 }
 
+export function validateRankDraft(r: PilotRank): string | null {
+  if (!r.displayName.trim()) return 'Rank Display Name is required.';
+  if (!Number.isInteger(r.maxPerSquad) || r.maxPerSquad < 1 || r.maxPerSquad > 5) {
+    return 'Max / Squad must be an integer between 1 and 5.';
+  }
+  if (
+    r.maxPerBattalion !== null &&
+    r.maxPerBattalion !== undefined &&
+    (!Number.isInteger(r.maxPerBattalion) || r.maxPerBattalion < 1)
+  ) {
+    return 'Max / Battalion must be blank (∞) or an integer ≥ 1.';
+  }
+  if (
+    r.maxPerFleet !== null &&
+    r.maxPerFleet !== undefined &&
+    (!Number.isInteger(r.maxPerFleet) || r.maxPerFleet < 1)
+  ) {
+    return 'Max / Fleet must be blank (∞) or an integer ≥ 1.';
+  }
+  return null;
+}
+
+export function validateSkillDraft(s: CatalogSkill): string | null {
+  if (!s.slug.trim()) return 'Skill Slug is required.';
+  if (!s.displayName.trim()) return 'Skill Display Name is required.';
+  if (!Number.isInteger(s.minRankOrder) || s.minRankOrder < 1 || s.minRankOrder > 6) {
+    return 'Min Rank Order must be an integer between 1 and 6.';
+  }
+  if (!Number.isFinite(s.cooldownSec) || s.cooldownSec < 0) {
+    return 'Cooldown (sec) must be ≥ 0.';
+  }
+  if (!Number.isFinite(s.durationSec) || s.durationSec < 0) {
+    return 'Duration (sec) must be ≥ 0.';
+  }
+  if (!Number.isFinite(s.radius) || s.radius < 0) {
+    return 'Radius (px) must be ≥ 0.';
+  }
+  if (!Number.isFinite(s.thresholdPct) || s.thresholdPct < 0 || s.thresholdPct > 1) {
+    return 'Threshold % must be between 0.0 and 1.0.';
+  }
+  if (!s.modifiers || s.modifiers.length === 0) {
+    return 'At least one unit stat modifier is required.';
+  }
+  return null;
+}
+
+export function validatePerkDraft(p: CatalogPerk): string | null {
+  if (!p.slug.trim()) return 'Perk Slug is required.';
+  if (!p.displayName.trim()) return 'Perk Display Name is required.';
+  if (!Number.isInteger(p.minRankOrder) || p.minRankOrder < 1 || p.minRankOrder > 6) {
+    return 'Min Rank Order must be an integer between 1 and 6.';
+  }
+  if (!p.modifiers || p.modifiers.length === 0) {
+    return 'At least one unit stat modifier is required.';
+  }
+  return null;
+}
+
 export function isDoctrineEligibleForRank(d: CatalogDoctrine, rank?: PilotRank): boolean {
   if (!d.isEnabled || !rank) return false;
   // Exclude class-locked drone fallback doctrines from pilot loadout pickers
@@ -317,6 +427,7 @@ export function isDoctrineEligibleForRank(d: CatalogDoctrine, rank?: PilotRank):
 
 export function isSkillEligibleForRank(s: CatalogSkill, rank?: PilotRank): boolean {
   if (!s.isEnabled || !rank) return false;
+  if (s.scopeType === 'command_auxiliaries' && !rank.canPilotCommandShip) return false;
   if (s.minRankOrder === rank.rankOrder) return true;
   // Allow Admiral-tier command ship ranks (e.g. Grand Admiral) to equip Admiral auxiliary deployment skills
   if (
