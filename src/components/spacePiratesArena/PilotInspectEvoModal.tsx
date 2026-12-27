@@ -25,6 +25,12 @@ import {
   evolvePilot,
   openPilotPack,
 } from '../../services/pilotFleetService';
+import {
+  formatDoctrineCategoryName,
+  formatDoctrineChoiceDetail,
+  formatRankEchelonScope,
+  sortDoctrinesByEchelon,
+} from '../../utils/pilotFleetValidation';
 import { formatUnitClassName } from '../../utils/unitFormatting';
 import {
   buildUnitModifierRegistryMap,
@@ -450,7 +456,8 @@ export const PilotInspectEvoModal: React.FC<PilotInspectEvoModalProps> = ({
                         </div>
                         <div className="text-xs font-semibold mt-1 truncate text-[var(--spa-text-primary)]">{node.name}</div>
                         <div className="text-[9px] text-[var(--spa-text-muted)] truncate">
-                          #{node.pilotId} · {nodeRank?.brainLayer ?? ''}
+                          #{node.pilotId}
+                          {nodeRank ? ` · ${formatRankEchelonScope(nodeRank)}` : ''}
                         </div>
                       </button>
 
@@ -535,17 +542,31 @@ export const PilotInspectEvoModal: React.FC<PilotInspectEvoModalProps> = ({
                   <div>
                     <div className="text-[10px] uppercase text-[var(--spa-cyan)] mb-1">Doctrines</div>
                     <div className="flex flex-wrap gap-1.5">
-                      {(pilot.doctrineIds ?? []).length === 0 && (
-                        <span className="text-[10px] text-[var(--spa-text-muted)]">Ensign default layer</span>
-                      )}
-                      {(pilot.doctrineIds ?? []).map((id) => {
-                        const d = doctrinesById.get(id);
-                        return (
-                          <Badge key={id} variant="outline" className="rounded-none text-[10px] border-[var(--spa-border-cyan)] text-[var(--spa-cyan)]">
-                            {d ? `${d.displayName} (${d.brainLayer})` : `Doctrine #${id}`}
+                      {rank?.isFlagshipOnly ||
+                      rank?.commandScope === 'flagship' ||
+                      pilot.rankSlug === 'grand_admiral' ? (
+                        <span className="text-[10px] text-[var(--spa-text-muted)]">
+                          Player-controlled Flagship (no AI doctrines)
+                        </span>
+                      ) : (pilot.doctrineIds ?? []).length === 0 ? (
+                        <span className="text-[10px] text-[var(--spa-text-muted)]">
+                          Squad Base Loop fallback
+                        </span>
+                      ) : (
+                        sortDoctrinesByEchelon(
+                          pilot.doctrineIds
+                            .map((id) => doctrinesById.get(id))
+                            .filter((d): d is NonNullable<typeof d> => Boolean(d))
+                        ).map((d) => (
+                          <Badge
+                            key={d.doctrineId}
+                            variant="outline"
+                            className="rounded-none text-[10px] border-[var(--spa-border-cyan)] text-[var(--spa-cyan)]"
+                          >
+                            {formatDoctrineCategoryName(d.brainLayer)}: {formatDoctrineChoiceDetail(d)}
                           </Badge>
-                        );
-                      })}
+                        ))
+                      )}
                     </div>
                   </div>
 

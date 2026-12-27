@@ -16,7 +16,12 @@ import {
 } from '../../campaign/factionStyles';
 import { resolveNarrativeMediaUrl } from '../../../utils/mediaUrl';
 import { formatUnitClassName, getUnitSpriteUrl } from '../../../utils/unitFormatting';
-import { formatPerkStatSummary } from '../../../utils/pilotFleetValidation';
+import {
+  formatDoctrineCategoryName,
+  formatDoctrineChoiceCompact,
+  formatPerkStatSummary,
+  sortDoctrinesByEchelon,
+} from '../../../utils/pilotFleetValidation';
 import type {
   CatalogDoctrine,
   CatalogPerk,
@@ -567,11 +572,15 @@ export const PilotBayCard: React.FC<PilotBayCardProps> = React.memo(
                           )}
 
                         {pilotDoctrines.length > 0 && (
-                          <div className="border-t border-white/10 pt-1 text-[10.5px] text-cyan-200">
-                            <span className="font-mono text-[9px] uppercase text-slate-400 mr-1">
-                              Doctrine:
-                            </span>
-                            {pilotDoctrines.map((d) => d.displayName).join(', ')}
+                          <div className="border-t border-white/10 pt-1 flex flex-col gap-0.5 text-[10.5px] text-cyan-200">
+                            {sortDoctrinesByEchelon(pilotDoctrines).map((d) => (
+                              <div key={d.doctrineId} className="truncate">
+                                <span className="font-mono text-[9px] uppercase text-slate-400 mr-1">
+                                  {formatDoctrineCategoryName(d.brainLayer)}:
+                                </span>
+                                {formatDoctrineChoiceCompact(d)}
+                              </div>
+                            ))}
                           </div>
                         )}
 

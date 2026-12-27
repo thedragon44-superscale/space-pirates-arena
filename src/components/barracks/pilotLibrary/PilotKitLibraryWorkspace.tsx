@@ -206,7 +206,7 @@ export const PilotKitLibraryWorkspace: React.FC<PilotKitLibraryWorkspaceProps> =
     () => [
       {
         id: 'brain' as const,
-        label: 'Kit & Brain',
+        label: 'Kit & Doctrines',
         icon: <Brain className="size-3" />,
         accent: 'cyan' as const,
       },

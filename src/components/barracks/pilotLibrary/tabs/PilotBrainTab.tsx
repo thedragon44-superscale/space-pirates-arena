@@ -12,6 +12,11 @@ import type {
   PilotRank,
 } from '../../../../services/pilotAdminService';
 import type { LoreNation } from '../../../../services/spaService';
+import {
+  formatDoctrineCategoryName,
+  formatDoctrineChoiceDetail,
+  sortDoctrinesByEchelon,
+} from '../../../../utils/pilotFleetValidation';
 import { formatUnitClassName } from '../../../../utils/unitFormatting';
 import {
   type buildUnitModifierRegistryMap,
@@ -163,39 +168,47 @@ export const PilotBrainTab: React.FC<PilotBrainTabProps> = ({
           unit={`${selectedPilot.doctrineIds?.length ?? 0}`}
           contentClassName="flex flex-col gap-1.5 px-2.5 py-2"
         >
-          {(selectedPilot.doctrineIds ?? []).length === 0 ? (
+          {selectedRank?.isFlagshipOnly ||
+          selectedRank?.commandScope === 'flagship' ||
+          selectedPilot.rankSlug === 'grand_admiral' ? (
             <div className="text-[11px] text-[var(--spa-text-muted)]">
-              Ensign default brain layer.
+              Player-controlled Flagship — no AI doctrines (equips up to 3 Flagship perks).
+            </div>
+          ) : (selectedPilot.doctrineIds ?? []).length === 0 ? (
+            <div className="text-[11px] text-[var(--spa-text-muted)]">
+              Squad-cohesive Base Loop fallback (Harvester &gt; Repair &gt; Skirmish).
             </div>
           ) : (
-            selectedPilot.doctrineIds.map((id) => {
-              const d = doctrinesById.get(id);
-              return (
-                <div
-                  key={id}
-                  className="p-2 border border-[var(--spa-border-dim)] bg-[rgba(10,16,28,0.85)] flex flex-col gap-1"
-                >
-                  <div className="flex items-center justify-between gap-1.5">
-                    <span className="font-display text-[11px] font-bold uppercase text-[var(--spa-cyan)] truncate">
-                      {d?.displayName ?? `Doctrine #${id}`}
-                    </span>
-                    {d?.brainLayer && (
-                      <Badge
-                        variant="outline"
-                        className="rounded-none text-[9px] border-[var(--spa-border-cyan)] text-[var(--spa-cyan)] shrink-0"
-                      >
-                        {formatSnakeLabel(d.brainLayer)}
-                      </Badge>
-                    )}
-                  </div>
-                  {d?.description && (
-                    <p className="font-sans text-[11px] text-[var(--spa-text-secondary)] leading-snug">
-                      {d.description}
-                    </p>
-                  )}
+            sortDoctrinesByEchelon(
+              selectedPilot.doctrineIds
+                .map((id) => doctrinesById.get(id))
+                .filter((d): d is CatalogDoctrine => Boolean(d))
+            ).map((d) => (
+              <div
+                key={d.doctrineId}
+                className="p-2 border border-[var(--spa-border-dim)] bg-[rgba(10,16,28,0.85)] flex flex-col gap-1"
+              >
+                <div className="flex items-center justify-between gap-1.5">
+                  <span className="font-display text-[11px] font-bold uppercase text-[var(--spa-cyan)] truncate">
+                    {d.displayName}
+                  </span>
+                  <Badge
+                    variant="outline"
+                    className="rounded-none text-[9px] border-[var(--spa-border-cyan)] text-[var(--spa-cyan)] shrink-0"
+                  >
+                    {formatDoctrineCategoryName(d.brainLayer)}
+                  </Badge>
                 </div>
-              );
-            })
+                <div className="text-[10px] text-[var(--spa-amber-hot)]">
+                  {formatDoctrineChoiceDetail(d)}
+                </div>
+                {d.description && (
+                  <p className="font-sans text-[11px] text-[var(--spa-text-secondary)] leading-snug">
+                    {d.description}
+                  </p>
+                )}
+              </div>
+            ))
           )}
         </TelemetryWell>
 

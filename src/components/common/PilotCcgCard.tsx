@@ -13,6 +13,13 @@ import {
 } from '../../services/pilotAdminService';
 import type { LoreNation } from '../../services/spaService';
 import { resolveNarrativeMediaUrl } from '../../utils/mediaUrl';
+import {
+  formatDoctrineCategoryName,
+  formatDoctrineCategoryShortTag,
+  formatDoctrineChoiceCompact,
+  formatRankEchelonScope,
+  sortDoctrinesByEchelon,
+} from '../../utils/pilotFleetValidation';
 import { formatUnitClassName } from '../../utils/unitFormatting';
 import { formatPerkModifierSummary } from '../../utils/unitStatModifiers';
 import { cn } from '@/lib/utils';
@@ -173,23 +180,6 @@ export function getPilotRankTheme(rankSlug: string): PilotRankVisualTheme {
 
 function formatPlacement(pref?: string): string {
   return (pref || 'center').replace(/_/g, ' ').toUpperCase();
-}
-
-function formatBrainLayer(layer?: string): string {
-  switch (layer) {
-    case 'base_loop':
-      return 'Base Loop Layer';
-    case 'formation':
-      return 'Formation Layer';
-    case 'targeting':
-      return 'Targeting Layer';
-    case 'tactical':
-      return 'Tactical Layer';
-    case 'macro':
-      return 'Macro Layer';
-    default:
-      return layer ? layer.replace(/_/g, ' ') : '';
-  }
 }
 
 const PERK_CATEGORY_TAG: Record<CatalogPerk['perkCategory'], string> = {
@@ -435,14 +425,19 @@ export const PilotCcgCard: React.FC<PilotCcgCardProps> = ({
   const skillIds = Array.isArray(pilot.skillIds) ? pilot.skillIds : [];
   const perkIds = Array.isArray(pilot.perkIds) ? pilot.perkIds : [];
 
-  const primaryDoctrine = useMemo(() => {
-    if (!doctrinesById) return null;
+  const resolvedDoctrines = useMemo(() => {
+    if (!doctrinesById) return [];
+    const list: CatalogDoctrine[] = [];
     for (const id of doctrineIds) {
       const d = doctrinesById.get(id);
-      if (d) return d;
+      if (d) list.push(d);
     }
-    return null;
+    return sortDoctrinesByEchelon(list);
   }, [doctrinesById, pilot.doctrineIds]);
+  const primaryDoctrine = resolvedDoctrines[0] ?? null;
+  const isFlagshipOnlyRank = Boolean(
+    rank?.isFlagshipOnly || rank?.commandScope === 'flagship' || pilot.rankSlug === 'grand_admiral'
+  );
 
   const resolvedSkills = useMemo(() => {
     if (!skillsById) return [];
@@ -470,7 +465,7 @@ export const PilotCcgCard: React.FC<PilotCcgCardProps> = ({
 
   const rankTooltipText = [
     rank?.displayName || pilot.rankSlug.replace(/_/g, ' '),
-    rank?.brainLayer ? formatBrainLayer(rank.brainLayer) : '',
+    formatRankEchelonScope(rank),
   ]
     .filter(Boolean)
     .join(' · ');
@@ -892,19 +887,60 @@ export const PilotCcgCard: React.FC<PilotCcgCardProps> = ({
                   {showAuxMeta ? ` · AUX ${pilot.commandShipAuxCap}× ${auxHullText}` : ''}
                 </div>
 
-                {/* Line 2: Primary Doctrine */}
-                <div className="flex items-baseline gap-1 min-w-0 leading-snug">
-                  <span className="font-mono font-bold uppercase text-cyan-300 shrink-0 text-[0.86em]">
-                    DOCTRINE:
-                  </span>
-                  <span className="font-sans text-slate-100 truncate">
-                    {primaryDoctrine
-                      ? primaryDoctrine.displayName
-                      : doctrineIds.length > 0
-                      ? `${doctrineIds.length} Equipped`
-                      : 'Base Standard'}
-                  </span>
-                </div>
+                {/* Line 2: Echelon Doctrines (reveals Macro / Targeting / Formation / Approach Tactic) */}
+                {isFlagshipOnlyRank ? (
+                  <div className="flex items-baseline gap-1 min-w-0 leading-snug">
+                    <span className="font-mono font-bold uppercase text-amber-300 shrink-0 text-[0.86em]">
+                      FLAGSHIP:
+                    </span>
+                    <span className="font-sans text-slate-200 truncate">
+                      Player-Controlled (3 Perks)
+                    </span>
+                  </div>
+                ) : resolvedDoctrines.length > 1 ? (
+                  <div
+                    className="flex flex-col gap-[1px] min-w-0 leading-snug"
+                    title={resolvedDoctrines
+                      .map(
+                        (d) =>
+                          `${formatDoctrineCategoryName(d.brainLayer)}: ${formatDoctrineChoiceCompact(d)} (${d.displayName})`
+                      )
+                      .join(' · ')}
+                  >
+                    <div className="flex items-baseline gap-1 min-w-0">
+                      <span className="font-mono font-bold uppercase text-cyan-300 shrink-0 text-[0.82em]">
+                        {formatDoctrineCategoryShortTag(resolvedDoctrines[0].brainLayer)}:
+                      </span>
+                      <span className="font-sans text-slate-100 truncate">
+                        {formatDoctrineChoiceCompact(resolvedDoctrines[0])}
+                      </span>
+                    </div>
+                    <div className="font-mono text-[0.78em] text-cyan-200/90 truncate">
+                      {resolvedDoctrines
+                        .slice(1, 4)
+                        .map(
+                          (d) =>
+                            `${formatDoctrineCategoryShortTag(d.brainLayer)}:${formatDoctrineChoiceCompact(d)}`
+                        )
+                        .join(' · ')}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex items-baseline gap-1 min-w-0 leading-snug">
+                    <span className="font-mono font-bold uppercase text-cyan-300 shrink-0 text-[0.86em]">
+                      {primaryDoctrine
+                        ? `${formatDoctrineCategoryShortTag(primaryDoctrine.brainLayer)}:`
+                        : 'DOCTRINE:'}
+                    </span>
+                    <span className="font-sans text-slate-100 truncate">
+                      {primaryDoctrine
+                        ? formatDoctrineChoiceCompact(primaryDoctrine)
+                        : doctrineIds.length > 0
+                        ? `${doctrineIds.length} Equipped`
+                        : 'Base Standard'}
+                    </span>
+                  </div>
+                )}
 
                 {/* Line 3: Active Skill(s) */}
                 <div className="flex items-baseline gap-1 min-w-0 leading-snug">

@@ -148,12 +148,61 @@ export const PLACEMENT_OPTIONS: PilotFormationPlacement[] = [
 ];
 
 export const BRAIN_LAYERS: PilotBrainLayer[] = [
-  'base_loop',
-  'formation',
-  'targeting',
-  'tactical',
   'macro',
+  'targeting',
+  'formation',
+  'tactical',
+  'base_loop',
 ];
+
+export function formatDoctrineCategoryLabel(layer?: string): string {
+  switch (layer) {
+    case 'macro':
+      return 'Macro Objective';
+    case 'targeting':
+      return 'Targeting';
+    case 'formation':
+      return 'Formation';
+    case 'tactical':
+      return 'Approach Tactic';
+    case 'base_loop':
+      return 'Base Loop';
+    default:
+      return layer ? formatEnumLabel(layer) : '';
+  }
+}
+
+export function formatCommandScopeLabel(rank?: PilotRank | null): string {
+  if (!rank) return '';
+  if (rank.isFlagshipOnly || rank.commandScope === 'flagship' || rank.rankSlug === 'grand_admiral') {
+    return 'Flagship Slot';
+  }
+  switch (rank.commandScope) {
+    case 'fleet':
+      return 'Fleet Command';
+    case 'battalion':
+      return 'Battalion Officer';
+    case 'squad':
+      return 'Squad Commander';
+    case 'squad_fallback':
+      return 'Tactical XO Fallback';
+    case 'self':
+    default:
+      return 'Personal Loop';
+  }
+}
+
+export function getRankDoctrineCategories(rank?: PilotRank | null): PilotBrainLayer[] {
+  if (!rank) return [];
+  if (rank.isFlagshipOnly || rank.commandScope === 'flagship' || rank.rankSlug === 'grand_admiral') {
+    return [];
+  }
+  const allowed = Array.isArray(rank.allowedDoctrineLayers)
+    ? rank.allowedDoctrineLayers
+    : [rank.brainLayer];
+  const allowedSet = new Set(allowed);
+  return BRAIN_LAYERS.filter((layer) => allowedSet.has(layer));
+}
 
 export const TARGET_PRIORITIES = [
   'nearest_threat',
@@ -394,13 +443,13 @@ export function sanitizeDoctrineForBrainLayer(d: CatalogDoctrine): CatalogDoctri
 export function formatDoctrineLayerSummary(d: CatalogDoctrine): string {
   switch (d.brainLayer) {
     case 'formation':
-      return `${formatEnumLabel(d.formationShape)} · ${formatEnumLabel(d.formationPlacement)} · ${Math.round(
-        d.spacingPx
-      )}px`;
+      return `Formation: ${formatEnumLabel(d.formationShape)} · ${formatEnumLabel(
+        d.formationPlacement
+      )} · ${Math.round(d.spacingPx)}px`;
     case 'targeting':
       return `Target: ${formatEnumLabel(d.targetPriority)}`;
     case 'tactical':
-      return `${formatEnumLabel(d.tacticalManeuver)} · Flank ${Math.round(
+      return `Approach: ${formatEnumLabel(d.tacticalManeuver)} · Flank ${Math.round(
         d.flankAngleDeg
       )}° · Diseng ${Math.round(d.disengageHpPct * 100)}%`;
     case 'macro': {

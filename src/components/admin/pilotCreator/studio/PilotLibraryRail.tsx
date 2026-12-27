@@ -19,6 +19,7 @@ import { RankSymbolIcon } from '../../../common/RankSymbolIcon';
 import {
   type StatusBanner,
   emptyPilot,
+  getRankDoctrineCategories,
   isDoctrineEligibleForRank,
   isPerkEligibleForRank,
   isSkillEligibleForRank,
@@ -130,10 +131,13 @@ export const PilotLibraryRail: React.FC<PilotLibraryRailProps> = ({
 
     const pilotsToCreate: PilotProfile[] = evolvableRanks.map((rk) => {
       const eligibleDocs = catalog.doctrines.filter((d) => isDoctrineEligibleForRank(d, rk));
-      const layerDoc =
-        eligibleDocs.find((d) => d.brainLayer === rk.brainLayer && !d.isEnsignDefault) ??
-        eligibleDocs.find((d) => d.brainLayer === rk.brainLayer) ??
-        eligibleDocs[0];
+      const categories = getRankDoctrineCategories(rk);
+      const primaryCategories = categories.some((c) => c !== 'base_loop')
+        ? categories.filter((c) => c !== 'base_loop')
+        : categories;
+      const defaultDoctrineIds = primaryCategories
+        .map((cat) => eligibleDocs.find((d) => d.brainLayer === cat && !d.isEnsignDefault)?.doctrineId)
+        .filter((id): id is number => typeof id === 'number');
       const tierSkill = catalog.skills.find((s) => isSkillEligibleForRank(s, rk));
       const tierPerk = catalog.perks.find(
         (p) => isPerkEligibleForRank(p, rk) && p.perkCategory !== 'fleet_perk'
@@ -159,7 +163,7 @@ export const PilotLibraryRail: React.FC<PilotLibraryRailProps> = ({
         commsPackKey: '',
         isStarter: rk.rankOrder === 1,
         isEnabled: true,
-        doctrineIds: layerDoc ? [layerDoc.doctrineId] : [],
+        doctrineIds: defaultDoctrineIds,
         skillIds: tierSkill ? [tierSkill.skillId] : [],
         perkIds: tierPerk ? [tierPerk.perkId] : [],
       };

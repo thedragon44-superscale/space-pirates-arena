@@ -31,7 +31,6 @@ import type { defaultSpriteFraming } from '../../../campaign/factionStyles';
 import { RankSymbolIcon } from '../../../common/RankSymbolIcon';
 import { PilotCosmeticKitStudio } from '../../PilotCosmeticKitStudio';
 import {
-  BRAIN_LAYERS,
   MAX_ACTIVE_PILOT_SKILLS,
   MAX_GRAND_ADMIRAL_PERKS,
   PLACEMENT_OPTIONS,
@@ -39,8 +38,11 @@ import {
   type PilotInspectorTab,
   type StatusBanner,
   fieldLabelCls,
+  formatCommandScopeLabel,
+  formatDoctrineCategoryLabel,
   formatDoctrineLayerSummary,
   formatEnumLabel,
+  getRankDoctrineCategories,
   inputCls,
   monoInputCls,
   normalizeComparableField,
@@ -193,8 +195,8 @@ export const PilotInspectorPane: React.FC<PilotInspectorPaneProps> = ({
             <div className="font-mono text-[10px] text-[var(--spa-text-secondary)] truncate">
               {pilotDraft.pilotId > 0 ? `#${pilotDraft.pilotId} · ` : ''}
               {selectedRank
-                ? `${selectedRank.displayName} (R${selectedRank.rankOrder} · ${formatEnumLabel(
-                    selectedRank.brainLayer
+                ? `${selectedRank.displayName} (R${selectedRank.rankOrder} · ${formatCommandScopeLabel(
+                    selectedRank
                   )})`
                 : pilotDraft.rankSlug}
             </div>
@@ -378,7 +380,7 @@ export const PilotInspectorPane: React.FC<PilotInspectorPaneProps> = ({
                 options={catalog.ranks.map((r) => ({
                   value: r.rankSlug,
                   label: `${r.rankOrder}. ${r.displayName}`,
-                  metaRight: formatEnumLabel(r.brainLayer),
+                  metaRight: formatCommandScopeLabel(r),
                   colorDot: r.accentColor || undefined,
                 }))}
               />
@@ -674,72 +676,109 @@ export const PilotInspectorPane: React.FC<PilotInspectorPaneProps> = ({
           </div>
         )}
 
-        {/* TAB: RANK-ELIGIBLE AI DOCTRINES (Grouped by rank's allowedDoctrineLayers; hidden for Grand Admiral) */}
-        {inspectorTab === 'doctrines' && !isFlagshipOnlyRank && (
-          <div className="flex flex-col gap-3">
-            <div className="flex items-center justify-between gap-2 font-mono text-[10px] text-[var(--spa-text-secondary)]">
-              <span>
-                [{selectedRank?.displayName ?? 'RANK'} · ALLOWED:{' '}
-                {(selectedRank?.allowedDoctrineLayers ?? [selectedRank?.brainLayer ?? 'base_loop'])
-                  .map(formatEnumLabel)
-                  .join(' · ')}{' '}
-                ({legalDoctrines.length})]
-              </span>
-              <span className="px-1.5 py-0.5 bg-[var(--spa-emerald)] text-[#06070a] font-bold">
-                [{equippedLegalDoctrineCount} EQUIPPED]
-              </span>
-            </div>
-            {BRAIN_LAYERS.map((layer) => {
-              const layerDocs = legalDoctrines.filter((d) => d.brainLayer === layer);
-              if (layerDocs.length === 0) return null;
-              return (
-                <div key={layer} className="flex flex-col gap-1.5">
-                  <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--spa-amber-hot)] border-b border-[var(--spa-border-dim)] pb-1">
-                    {formatEnumLabel(layer)} Layer ({layerDocs.length})
-                  </div>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                    {layerDocs.map((d) => {
-                      const on = pilotDraft.doctrineIds.includes(d.doctrineId);
-                      return (
-                        <button
-                          key={d.doctrineId}
-                          type="button"
-                          onClick={() => onToggleKitId('doctrineIds', d.doctrineId)}
-                          className={cn(
-                            'p-2.5 rounded-none border-2 text-left spa-snap cursor-pointer',
-                            on
-                              ? 'border-[var(--spa-emerald)] bg-[var(--spa-emerald-dim)] text-[var(--spa-text-primary)]'
-                              : 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-bright)]'
-                          )}
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-mono text-xs font-bold truncate flex items-center gap-1.5">
-                              {on && (
-                                <Check className="size-3.5 text-[var(--spa-emerald)] shrink-0" />
-                              )}
-                              {d.displayName}
-                            </span>
-                            <span className="px-1 py-0.5 bg-[var(--spa-bg-deck)] border border-[var(--spa-border-dim)] font-mono text-[9px] uppercase shrink-0">
-                              {formatEnumLabel(d.brainLayer)} · R{d.minRankOrder}+
-                            </span>
-                          </div>
-                          <div className="font-mono text-[10px] text-[var(--spa-text-muted)] mt-1 truncate">
-                            {formatDoctrineLayerSummary(d)}
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              );
-            })}
-            {legalDoctrines.length === 0 && (
-              <div className="font-mono text-xs text-[var(--spa-text-muted)] py-4">
-                No enabled doctrines configured for {selectedRank?.displayName ?? 'this rank'}.
+        {/* TAB: RANK-ELIGIBLE AI DOCTRINES (Echelon Cascade choices: 1 per category; hidden for Grand Admiral) */}
+        {inspectorTab === 'doctrines' && !isFlagshipOnlyRank && (() => {
+          const allowedCategories = getRankDoctrineCategories(selectedRank);
+          const echelonNote =
+            selectedRank?.commandScope === 'squad'
+              ? 'Squad Commander — picks Macro Objective, Targeting, Formation & Approach Tactic (plus behavioral weights).'
+              : selectedRank?.commandScope === 'battalion'
+              ? 'Battalion Officer — supplies Targeting, Formation & Approach Tactic when no Commander is alive in squad (no Macro).'
+              : selectedRank?.commandScope === 'squad_fallback'
+              ? 'Dormant Tactical XO — supplies Targeting, Formation & Approach Tactic when no Commander or Captain is alive in squad (no Macro).'
+              : selectedRank?.commandScope === 'fleet'
+              ? 'AI Fleet Commander — picks Macro Objective for own Flagship Squad.'
+              : 'Personal Combat Loop — squad-cohesive base behavior when unled.';
+
+          return (
+            <div className="flex flex-col gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] text-[var(--spa-text-secondary)]">
+                <span>
+                  [{selectedRank?.displayName ?? 'RANK'} · CHOICES:{' '}
+                  {allowedCategories.map(formatDoctrineCategoryLabel).join(' · ')} (
+                  {legalDoctrines.length})]
+                </span>
+                <span className="px-1.5 py-0.5 bg-[var(--spa-emerald)] text-[#06070a] font-bold">
+                  [{equippedLegalDoctrineCount} / {allowedCategories.length} SELECTED]
+                </span>
               </div>
-            )}
-          </div>
-        )}
+              <div className="px-2.5 py-1.5 border border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] font-mono text-[10px] text-[var(--spa-text-secondary)]">
+                {echelonNote} Select up to 1 choice per category.
+              </div>
+              {allowedCategories.map((category) => {
+                const catDocs = legalDoctrines.filter((d) => d.brainLayer === category);
+                const selectedDoc = catDocs.find((d) =>
+                  pilotDraft.doctrineIds.includes(d.doctrineId)
+                );
+                return (
+                  <div key={category} className="flex flex-col gap-1.5">
+                    <div className="flex items-center justify-between gap-2 font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--spa-amber-hot)] border-b border-[var(--spa-border-dim)] pb-1">
+                      <span>
+                        {formatDoctrineCategoryLabel(category)} ({catDocs.length})
+                      </span>
+                      <span
+                        className={cn(
+                          'font-normal normal-case tracking-normal text-[10px] truncate',
+                          selectedDoc
+                            ? 'text-[var(--spa-emerald)]'
+                            : 'text-[var(--spa-text-muted)]'
+                        )}
+                      >
+                        {selectedDoc
+                          ? `Selected: ${selectedDoc.displayName}`
+                          : 'None (falls back to Squad Base Loop)'}
+                      </span>
+                    </div>
+                    {catDocs.length === 0 ? (
+                      <div className="px-2.5 py-2 border border-dashed border-[var(--spa-border-dim)] font-mono text-[10px] text-[var(--spa-text-muted)]">
+                        No enabled {formatDoctrineCategoryLabel(category)} doctrines in catalog yet.
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                        {catDocs.map((d) => {
+                          const on = pilotDraft.doctrineIds.includes(d.doctrineId);
+                          return (
+                            <button
+                              key={d.doctrineId}
+                              type="button"
+                              onClick={() => onToggleKitId('doctrineIds', d.doctrineId)}
+                              className={cn(
+                                'p-2.5 rounded-none border-2 text-left spa-snap cursor-pointer',
+                                on
+                                  ? 'border-[var(--spa-emerald)] bg-[var(--spa-emerald-dim)] text-[var(--spa-text-primary)]'
+                                  : 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-bright)]'
+                              )}
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-mono text-xs font-bold truncate flex items-center gap-1.5">
+                                  {on && (
+                                    <Check className="size-3.5 text-[var(--spa-emerald)] shrink-0" />
+                                  )}
+                                  {d.displayName}
+                                </span>
+                                <span className="px-1 py-0.5 bg-[var(--spa-bg-deck)] border border-[var(--spa-border-dim)] font-mono text-[9px] uppercase shrink-0">
+                                  {formatDoctrineCategoryLabel(d.brainLayer)}
+                                </span>
+                              </div>
+                              <div className="font-mono text-[10px] text-[var(--spa-text-muted)] mt-1 truncate">
+                                {formatDoctrineLayerSummary(d)}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+              {allowedCategories.length === 0 && (
+                <div className="font-mono text-xs text-[var(--spa-text-muted)] py-4">
+                  No AI doctrine categories configured for {selectedRank?.displayName ?? 'this rank'}.
+                </div>
+              )}
+            </div>
+          );
+        })()}
 
         {/* TAB: RANK-ELIGIBLE COMBAT SKILLS */}
         {inspectorTab === 'skills' && (

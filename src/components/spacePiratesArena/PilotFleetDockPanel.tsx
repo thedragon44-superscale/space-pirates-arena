@@ -824,7 +824,7 @@ export const PilotFleetDockPanel: React.FC<PilotFleetDockPanelProps> = ({
                       })}
                     </div>
 
-                    {/* Active 5-Layer Brain Summary Strip */}
+                    {/* Active Echelon Doctrine Summary Strip */}
                     {synergy && (
                       <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 pt-1">
                         {synergy.layers.map((l) => (
@@ -838,9 +838,11 @@ export const PilotFleetDockPanel: React.FC<PilotFleetDockPanelProps> = ({
                           >
                             <div className="flex items-center justify-between">
                               <span className="font-semibold truncate">{l.label}</span>
-                              <span className="text-[9px]">{l.active ? 'ON' : 'ENS'}</span>
+                              <span className="text-[9px]">{l.active ? 'ON' : 'BASE'}</span>
                             </div>
-                            <div className="text-[9px] truncate opacity-85">{l.summary}</div>
+                            <div className="text-[9px] truncate opacity-85">
+                              {l.summary.replace(/_/g, ' ')}
+                            </div>
                           </div>
                         ))}
                       </div>

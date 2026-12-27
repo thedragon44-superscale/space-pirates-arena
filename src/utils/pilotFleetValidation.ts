@@ -730,13 +730,6 @@ export function evaluateSquadSynergy(
       summary: macroDoc?.macroObjective ?? 'combat_skirmish',
     },
     {
-      layer: 'tactical',
-      label: 'Tactical',
-      active: Boolean(tacticalOwner),
-      officerName: tacticalOwner?.name ?? null,
-      summary: tactDoc?.tacticalManeuver ?? 'hold_engage',
-    },
-    {
       layer: 'targeting',
       label: 'Targeting',
       active: Boolean(tacticalOwner),
@@ -749,6 +742,13 @@ export function evaluateSquadSynergy(
       active: Boolean(tacticalOwner && formDoc && formDoc.formationShape !== 'none'),
       officerName: tacticalOwner?.name ?? null,
       summary: formDoc?.formationShape ?? 'none',
+    },
+    {
+      layer: 'tactical',
+      label: 'Approach Tactic',
+      active: Boolean(tacticalOwner),
+      officerName: tacticalOwner?.name ?? null,
+      summary: tactDoc?.tacticalManeuver ?? 'hold_engage',
     },
     {
       layer: 'base_loop',
@@ -801,4 +801,126 @@ export function evaluateSquadSynergy(
     activeSkills,
     auxSummaries,
   };
+}
+
+export const ECHELON_DOCTRINE_ORDER = [
+  'macro',
+  'targeting',
+  'formation',
+  'tactical',
+  'base_loop',
+] as const;
+
+function titleCaseSnake(val?: string): string {
+  return (val || '')
+    .replace(/_/g, ' ')
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+export function formatDoctrineCategoryName(layer?: string): string {
+  switch (layer) {
+    case 'macro':
+      return 'Macro Objective';
+    case 'targeting':
+      return 'Targeting';
+    case 'formation':
+      return 'Formation';
+    case 'tactical':
+      return 'Approach Tactic';
+    case 'base_loop':
+      return 'Base Loop';
+    default:
+      return titleCaseSnake(layer);
+  }
+}
+
+export function formatDoctrineCategoryShortTag(layer?: string): string {
+  switch (layer) {
+    case 'macro':
+      return 'MAC';
+    case 'targeting':
+      return 'TGT';
+    case 'formation':
+      return 'FRM';
+    case 'tactical':
+      return 'APP';
+    case 'base_loop':
+      return 'BASE';
+    default:
+      return (layer || 'DOC').toUpperCase();
+  }
+}
+
+export function formatDoctrineChoiceDetail(d: CatalogDoctrine): string {
+  switch (d.brainLayer) {
+    case 'macro': {
+      const tier =
+        d.macroObjective === 'gatekeep_resource_node'
+          ? ` (T${d.macroResourceTier && d.macroResourceTier > 0 ? d.macroResourceTier : 'Any'})`
+          : '';
+      return `${titleCaseSnake(d.macroObjective)}${tier}`;
+    }
+    case 'targeting':
+      return titleCaseSnake(d.targetPriority);
+    case 'formation':
+      return `${titleCaseSnake(d.formationShape)} · ${titleCaseSnake(d.formationPlacement)} (${Math.round(
+        d.spacingPx
+      )}px)`;
+    case 'tactical':
+      return `${titleCaseSnake(d.tacticalManeuver)} · Flank ${Math.round(
+        d.flankAngleDeg
+      )}°`;
+    case 'base_loop':
+    default:
+      return d.displayName || titleCaseSnake(d.slug);
+  }
+}
+
+export function formatDoctrineChoiceCompact(d: CatalogDoctrine): string {
+  switch (d.brainLayer) {
+    case 'macro':
+      return titleCaseSnake(d.macroObjective);
+    case 'targeting':
+      return titleCaseSnake(d.targetPriority);
+    case 'formation':
+      return titleCaseSnake(d.formationShape);
+    case 'tactical':
+      return titleCaseSnake(d.tacticalManeuver);
+    case 'base_loop':
+    default:
+      return d.displayName || titleCaseSnake(d.slug);
+  }
+}
+
+export function sortDoctrinesByEchelon(docs: CatalogDoctrine[]): CatalogDoctrine[] {
+  const rankMap = new Map<string, number>(
+    ECHELON_DOCTRINE_ORDER.map((k, idx) => [k, idx])
+  );
+  return [...docs].sort(
+    (a, b) => (rankMap.get(a.brainLayer) ?? 99) - (rankMap.get(b.brainLayer) ?? 99)
+  );
+}
+
+export function formatRankEchelonScope(rank?: PilotRank | null): string {
+  if (!rank) return '';
+  if (rank.isFlagshipOnly || rank.commandScope === 'flagship' || rank.rankSlug === 'grand_admiral') {
+    return 'Flagship Slot';
+  }
+  switch (rank.commandScope) {
+    case 'fleet':
+      return 'Fleet Command';
+    case 'battalion':
+      return 'Battalion Officer';
+    case 'squad':
+      return 'Squad Commander';
+    case 'squad_fallback':
+      return 'Tactical XO Fallback';
+    case 'self':
+    default:
+      return 'Personal Loop';
+  }
+}
+
+export function formatRankEchelonRoleTag(rank?: PilotRank | null): string {
+  return formatRankEchelonScope(rank);
 }

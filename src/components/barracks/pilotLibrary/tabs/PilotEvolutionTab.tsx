@@ -17,6 +17,7 @@ import {
   evolvePilot,
   openPilotPack,
 } from '../../../../services/pilotFleetService';
+import { formatRankEchelonScope } from '../../../../utils/pilotFleetValidation';
 import { RankSymbolIcon } from '../../../common/RankSymbolIcon';
 import { type LibraryBanner, formatSnakeLabel } from '../pilotLibraryUtils';
 
@@ -301,7 +302,7 @@ export const PilotEvolutionTab: React.FC<PilotEvolutionTabProps> = ({
                 </div>
                 <div className="text-[9px] text-[var(--spa-text-muted)] truncate">
                   #{node.pilotId}
-                  {nodeRank?.brainLayer ? ` · ${formatSnakeLabel(nodeRank.brainLayer)}` : ''}
+                  {nodeRank ? ` · ${formatRankEchelonScope(nodeRank)}` : ''}
                 </div>
               </button>
 

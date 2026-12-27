@@ -428,6 +428,23 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
     );
     setPilotDraft((prev) => {
       const exists = prev[field].includes(id);
+      if (field === 'doctrineIds') {
+        if (exists) {
+          return { ...prev, doctrineIds: prev.doctrineIds.filter((x) => x !== id) };
+        }
+        const clicked = doctrinesById.get(id);
+        const targetCategory = clicked?.brainLayer;
+        const withoutSameCategory = targetCategory
+          ? prev.doctrineIds.filter((existingId) => {
+              const existingDoc = doctrinesById.get(existingId);
+              return !existingDoc || existingDoc.brainLayer !== targetCategory;
+            })
+          : prev.doctrineIds;
+        return {
+          ...prev,
+          doctrineIds: [...withoutSameCategory, id],
+        };
+      }
       if (!exists && field === 'skillIds') {
         const activeLegalSkills = prev.skillIds.filter((sid) => legalSkillIdSet.has(sid)).length;
         if (activeLegalSkills >= MAX_ACTIVE_PILOT_SKILLS) {

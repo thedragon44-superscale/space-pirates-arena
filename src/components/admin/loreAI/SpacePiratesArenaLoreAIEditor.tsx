@@ -562,7 +562,7 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
       return { ...prev, squadsById: next };
     });
     setStatusMsg(
-      'Cleared pilot overrides — unassigned slots will hydrate from DB Ensign defaults.'
+      'Cleared pilot overrides — unassigned slots will deploy as Drones following Squad Base Loop / officer AI.'
     );
   }, [updateDraft]);
 

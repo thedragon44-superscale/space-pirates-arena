@@ -20,6 +20,8 @@ import {
   type DoctrineFilterKey,
   type StatusBanner,
   fieldLabelCls,
+  formatCommandScopeLabel,
+  formatDoctrineCategoryLabel,
   formatEnumLabel,
   inputCls,
   monoInputCls,
@@ -37,13 +39,13 @@ function describeRankEchelonRole(r: PilotRank): string {
   }
   switch (r.commandScope) {
     case 'fleet':
-      return 'AI Fleet Commander (1/Fleet) · Command Ship + Aux · Own-Squad Macro · Projects Fleet Perks to Commander-Led Squads';
+      return 'AI Fleet Commander (1/Fleet) · Command Ship + Aux · Own-Squad Macro Objective · Projects Fleet Perks to Commander-Led Squads';
     case 'battalion':
-      return 'Battalion Officer (1/Bn · 2/Fleet) · Battalion Perks (Piloted Only) · Fallback Tactical Layers (No Macro)';
+      return 'Battalion Officer (1/Bn · 2/Fleet) · Battalion Perks (Piloted Only) · Fallback Targeting, Formation & Approach Tactic (No Macro)';
     case 'squad':
-      return 'Squad Commander (1/Sq · 4/Bn · 8/Fleet) · Full Macro + Tactical + Behavioral Weights · Required for Fleet Perks';
+      return 'Squad Commander (1/Sq · 4/Bn · 8/Fleet) · Macro Objective + Targeting, Formation & Approach Tactic + Behavioral Weights · Required for Fleet Perks';
     case 'squad_fallback':
-      return 'Dormant Tactical XO (Unlimited) · Random Living LT Supplies Fallback Tactical Layers (No Macro)';
+      return 'Dormant Tactical XO (Unlimited) · Random Living LT Supplies Fallback Targeting, Formation & Approach Tactic (No Macro)';
     case 'self':
     default:
       return 'Personal Combat Loop (Unlimited) · Carries Active Skills & Receives Battalion / Fleet Perks';
@@ -126,7 +128,7 @@ export const RanksCatalogEditor: React.FC<RanksCatalogEditorProps> = ({
                     {r.rankOrder}. {r.displayName} ({r.abbreviation})
                   </span>
                   <span className="text-xs font-mono text-amber-300 shrink-0">
-                    {formatEnumLabel(r.commandScope || r.brainLayer)}
+                    {formatCommandScopeLabel(r)}
                   </span>
                 </div>
                 <div className="text-xs text-slate-400 mt-0.5 font-mono">
@@ -149,9 +151,9 @@ export const RanksCatalogEditor: React.FC<RanksCatalogEditorProps> = ({
                           onJumpToDoctrines(layer);
                         }}
                         className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10.5px] font-mono font-medium bg-amber-500/15 text-amber-200 border border-amber-500/35 hover:bg-amber-500/25 transition cursor-pointer"
-                        title={`View ${formatEnumLabel(layer)} doctrines in Catalog`}
+                        title={`View ${formatDoctrineCategoryLabel(layer)} doctrines in Catalog`}
                       >
-                        {formatEnumLabel(layer)} ({doctrineCounts.byLayer[layer] ?? 0})
+                        {formatDoctrineCategoryLabel(layer)} ({doctrineCounts.byLayer[layer] ?? 0})
                       </button>
                     ))
                   ) : (
@@ -304,7 +306,7 @@ export const RanksCatalogEditor: React.FC<RanksCatalogEditorProps> = ({
             </div>
 
             <div className="sm:col-span-2">
-              <Label className={fieldLabelCls}>Allowed Doctrine Layers</Label>
+              <Label className={fieldLabelCls}>Allowed Doctrine Categories</Label>
               <div className="flex flex-wrap gap-1.5">
                 {BRAIN_LAYERS.map((layer: PilotBrainLayer) => {
                   const cur = rankDraft.allowedDoctrineLayers ?? [];
@@ -329,7 +331,7 @@ export const RanksCatalogEditor: React.FC<RanksCatalogEditorProps> = ({
                           : 'border-slate-700 bg-slate-900/70 text-slate-400 hover:border-slate-500'
                       }`}
                     >
-                      {formatEnumLabel(layer)}
+                      {formatDoctrineCategoryLabel(layer)}
                     </button>
                   );
                 })}

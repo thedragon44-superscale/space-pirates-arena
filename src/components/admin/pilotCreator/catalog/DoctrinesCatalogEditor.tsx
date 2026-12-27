@@ -36,6 +36,7 @@ import {
   defaultMinRankForLayer,
   emptyDoctrine,
   fieldLabelCls,
+  formatDoctrineCategoryLabel,
   formatEnumLabel,
   inputCls,
   isProtectedCoreDoctrine,
@@ -100,16 +101,16 @@ export const DoctrinesCatalogEditor: React.FC<DoctrinesCatalogEditorProps> = ({
 
   const layerFilterTabs: Array<{ key: DoctrineFilterKey; label: string; count: number }> = [
     { key: 'all', label: 'All', count: doctrineCounts.total },
-    { key: 'macro', label: 'Macro (8 Unified)', count: doctrineCounts.byLayer.macro ?? 0 },
-    { key: 'formation', label: 'Formation', count: doctrineCounts.byLayer.formation ?? 0 },
+    { key: 'macro', label: 'Macro Objective', count: doctrineCounts.byLayer.macro ?? 0 },
     { key: 'targeting', label: 'Targeting', count: doctrineCounts.byLayer.targeting ?? 0 },
-    { key: 'tactical', label: 'Tactical', count: doctrineCounts.byLayer.tactical ?? 0 },
+    { key: 'formation', label: 'Formation', count: doctrineCounts.byLayer.formation ?? 0 },
+    { key: 'tactical', label: 'Approach Tactic', count: doctrineCounts.byLayer.tactical ?? 0 },
     { key: 'base_loop', label: 'Base Loops (3 Core)', count: doctrineCounts.byLayer.base_loop ?? 0 },
   ];
 
   return (
     <div className="flex-1 min-h-0 overflow-hidden flex flex-col gap-3">
-      {/* Echelon Brain Layer Filter Pills */}
+      {/* Echelon Doctrine Category Filter Pills */}
       <div className="shrink-0 flex flex-wrap items-center gap-1.5">
         {layerFilterTabs.map((tab) => (
           <button
@@ -158,7 +159,7 @@ export const DoctrinesCatalogEditor: React.FC<DoctrinesCatalogEditorProps> = ({
                 <div className="flex justify-between gap-2 items-start">
                   <span className="text-sm font-semibold text-slate-100">{d.displayName}</span>
                   <span className="text-xs font-mono text-amber-300 shrink-0">
-                    {formatEnumLabel(d.brainLayer)} · R{d.minRankOrder}+
+                    {formatDoctrineCategoryLabel(d.brainLayer)} · R{d.minRankOrder}+
                   </span>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5 mt-1">
@@ -183,7 +184,7 @@ export const DoctrinesCatalogEditor: React.FC<DoctrinesCatalogEditorProps> = ({
             ))}
             {filteredCatalogDoctrines.length === 0 && (
               <div className="p-4 rounded-md border border-dashed border-slate-800 text-xs text-slate-400 text-center">
-                No doctrines in this brain layer yet.
+                No doctrines in this category yet.
               </div>
             )}
           </div>
@@ -217,10 +218,10 @@ export const DoctrinesCatalogEditor: React.FC<DoctrinesCatalogEditorProps> = ({
             />
           </div>
           <div>
-            <Label className={fieldLabelCls}>Brain Layer</Label>
+            <Label className={fieldLabelCls}>Doctrine Category</Label>
             <TacticalSelect
               accent="amber"
-              ariaLabel="Doctrine brain layer"
+              ariaLabel="Doctrine category"
               value={doctrineDraft.brainLayer}
               onValueChange={(val) => {
                 const nextLayer = val as PilotBrainLayer;
@@ -234,7 +235,7 @@ export const DoctrinesCatalogEditor: React.FC<DoctrinesCatalogEditorProps> = ({
               }}
               options={BRAIN_LAYERS.map((l) => ({
                 value: l,
-                label: formatEnumLabel(l),
+                label: formatDoctrineCategoryLabel(l),
               }))}
             />
           </div>
@@ -277,10 +278,10 @@ export const DoctrinesCatalogEditor: React.FC<DoctrinesCatalogEditorProps> = ({
 
           {(activeLayer === 'tactical' || activeLayer === 'base_loop') && (
             <div>
-              <Label className={fieldLabelCls}>Tactical Maneuver</Label>
+              <Label className={fieldLabelCls}>Approach Tactic</Label>
               <TacticalSelect
                 accent="amber"
-                ariaLabel="Tactical maneuver"
+                ariaLabel="Approach tactic"
                 value={doctrineDraft.tacticalManeuver}
                 onValueChange={(val) => onChangeDraft({ ...doctrineDraft, tacticalManeuver: val })}
                 options={TACTICAL_MANEUVERS.map((x) => ({
