@@ -50,12 +50,12 @@ import {
   TacticalCombobox,
   type TacticalComboboxOption,
   TacticalField,
+  TacticalMediaSlot,
   TacticalSegmentedControl,
   TacticalSelect,
   TacticalSliderField,
   UnsavedChangesGuardDialog,
 } from '../ui';
-import { AssetDropzone } from './AssetDropzone';
 import { MediaPickerModal } from './MediaPickerModal';
 
 export interface CastAudioBrowserPanelProps {
@@ -1097,11 +1097,13 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
             </div>
 
             <div className="pt-2 border-t-2 border-[var(--spa-border-dim)]">
-              <AssetDropzone
+              <TacticalMediaSlot
+                variant="batch"
                 category="portrait"
+                label="Upload Expression Sprite"
                 compact
-                defaultTags={selectedChar ? [selectedChar.slug, selectedChar.frameStyle] : []}
-                onUploaded={(uploaded) => {
+                tags={selectedChar ? [selectedChar.slug, selectedChar.frameStyle] : []}
+                onBatchUploaded={(uploaded) => {
                   if (uploaded[0]) {
                     const targetTag = exprTag.trim().toLowerCase() || 'neutral';
                     setExprTag(targetTag);
@@ -1146,11 +1148,13 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
             </DeckButton>
           </div>
 
-          <AssetDropzone
+          <TacticalMediaSlot
+            variant="batch"
             category="voice"
+            label="Batch Upload Voice Clips"
             compact
-            defaultTags={selectedChar ? [selectedChar.slug, selectedChar.frameStyle] : []}
-            onUploaded={(uploaded) => {
+            tags={selectedChar ? [selectedChar.slug, selectedChar.frameStyle] : []}
+            onBatchUploaded={(uploaded) => {
               void loadRegistryAssets();
               onMediaRefresh();
               setMsg(`Uploaded ${uploaded.length} voice clip(s) to narrative registry.`);

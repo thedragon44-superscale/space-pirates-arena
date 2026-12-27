@@ -32,7 +32,6 @@ export const SimulationParticlesCard: React.FC<SimulationParticlesCardProps> = (
 
   return (
     <TacticalFrame
-      uiId="dev.sim_card"
       variant="telemetry"
       chamfer="md"
       accent="magenta"

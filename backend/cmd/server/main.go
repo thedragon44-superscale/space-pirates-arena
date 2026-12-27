@@ -33,9 +33,6 @@ func main() {
 	if err := db.LoadLoginShowcaseCache(); err != nil {
 		log.Printf("⚠️ Failed to load Login Showcase cache: %v", err)
 	}
-	if err := db.LoadUiKitCache(); err != nil {
-		log.Printf("⚠️ Failed to load UI Kit cache: %v", err)
-	}
 
 	// --- WEBSOCKET ROUTES ---
 
@@ -51,9 +48,6 @@ func main() {
 	http.HandleFunc("/api/me", api.GetMeHandler)
 	http.HandleFunc("/api/public/login-showcase", api.GetPublicLoginShowcaseHandler)
 	http.HandleFunc("/api/admin/login-showcase", api.AdminLoginShowcaseHandler)
-	http.HandleFunc("/api/public/ui-kit/active", api.GetPublicActiveUiKitHandler)
-	http.HandleFunc("/api/admin/ui-kits", api.AdminUiKitsHandler)
-	http.HandleFunc("/api/admin/ui-kits/", api.AdminUiKitByIDHandler)
 	http.HandleFunc("/api/admin/players", api.AdminListPlayersHandler)
 	http.HandleFunc("/api/admin/players/create", api.AdminCreatePlayerHandler)
 	http.HandleFunc("/api/admin/players/update", api.AdminUpdatePlayerHandler)

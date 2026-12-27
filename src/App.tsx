@@ -59,7 +59,6 @@ import {
 import { getApiBaseUrl, subscribeServerConfig } from './config';
 import { invalidateMapsCache } from './services/mapService';
 import { invalidateSPAConfigCache, invalidateSPALoreAICache } from './services/spaService';
-import { UI_KIT_UPDATED_EVENT, useUiKitStore } from './services/uiKitService';
 import { BGM_TRACK_NONE } from './audio/bgmCatalog';
 import { installGlobalUiAudio } from './audio/globalUiAudio';
 import { spAudio } from './audio/spacePiratesAudio';
@@ -113,22 +112,6 @@ const LazyAccountsAdminDashboard = __ENABLE_ADMIN_TOOLS__
   ? React.lazy(() =>
       import('./components/admin/AccountsAdminDashboard').then((m) => ({
         default: m.AccountsAdminDashboard,
-      }))
-    )
-  : null;
-
-const LazyUiLayoutLiveTunerModal = __ENABLE_ADMIN_TOOLS__
-  ? React.lazy(() =>
-      import('./components/admin/UiLayoutLiveTunerModal').then((m) => ({
-        default: m.UiLayoutLiveTunerModal,
-      }))
-    )
-  : null;
-
-const LazyUiElementGizmoOverlay = __ENABLE_ADMIN_TOOLS__
-  ? React.lazy(() =>
-      import('./components/admin/UiElementGizmoOverlay').then((m) => ({
-        default: m.UiElementGizmoOverlay,
       }))
     )
   : null;
@@ -228,35 +211,6 @@ export default function App() {
   // Install zero-boilerplate global UI SFX listeners across all views & portals
   useEffect(() => installGlobalUiAudio(), []);
 
-  // Hydrate the active Modular UI Kit on app boot and re-apply whenever Admin saves/activates a kit
-  useEffect(() => {
-    const hydrate = () => {
-      void useUiKitStore.getState().hydrateActiveUiKit();
-    };
-    hydrate();
-    window.addEventListener(UI_KIT_UPDATED_EVENT, hydrate);
-    return () => {
-      window.removeEventListener(UI_KIT_UPDATED_EVENT, hydrate);
-    };
-  }, []);
-
-  // Global Admin Hotkey: Alt+Shift+L toggles the Pop-Out Live UI Editor (disabled during active 60Hz matches)
-  const canUseLiveUiEditor = Boolean(
-    __ENABLE_ADMIN_TOOLS__ && player && isHouseAdminRole(player.role)
-  );
-  useEffect(() => {
-    if (!canUseLiveUiEditor) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (useShellStore.getState().hideNavCount > 0) return;
-      if (e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'l') {
-        e.preventDefault();
-        useUiKitStore.getState().toggleLiveTuner();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [canUseLiveUiEditor]);
-
   // Force re-authentication and clear server-scoped caches whenever the active server URL changes
   const lastApiBaseUrlRef = useRef<string>(getApiBaseUrl());
   useEffect(() => {
@@ -272,9 +226,6 @@ export default function App() {
       invalidateMapsCache();
       invalidateSPAConfigCache();
       invalidateSPALoreAICache();
-      useUiKitStore.getState().setLiveTunerOpen(false);
-      useUiKitStore.getState().discardDraftLayout();
-      void useUiKitStore.getState().hydrateActiveUiKit();
       void exitFullscreen();
       clearFsError();
       setReadySession(null);
@@ -976,25 +927,6 @@ export default function App() {
           isAdmin={playerCanAccessDev}
         />
       )}
-
-      {/* Shell-level non-blocking Floating Live UI Editor + Window Transform Gizmo (house_admin + admin build only) */}
-      {__ENABLE_ADMIN_TOOLS__ &&
-        LazyUiElementGizmoOverlay &&
-        isHouseAdminRole(player.role) && (
-          <Suspense fallback={null}>
-            <LazyUiElementGizmoOverlay player={player} />
-          </Suspense>
-        )}
-      {__ENABLE_ADMIN_TOOLS__ &&
-        LazyUiLayoutLiveTunerModal &&
-        isHouseAdminRole(player.role) && (
-          <Suspense fallback={null}>
-            <LazyUiLayoutLiveTunerModal
-              player={player}
-              boundsRef={shellContainerRef}
-            />
-          </Suspense>
-        )}
 
       {/* Unsaved-Changes Navigation Guard Confirmation Dialog */}
       <Dialog

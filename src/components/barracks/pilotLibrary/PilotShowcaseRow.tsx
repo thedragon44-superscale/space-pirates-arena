@@ -92,12 +92,10 @@ export const PilotShowcaseRow: React.FC<PilotShowcaseRowProps> = ({
 
   return (
     <div
-      data-ui-id="barracks.top_row"
       className="flex flex-col md:flex-row gap-[var(--spa-layout-barracks-gap,10px)] md:h-[var(--spa-layout-barracks-top-h,52%)] md:min-h-[290px] md:max-h-[430px] shrink-0"
     >
       {/* Ship Unit View */}
       <TacticalFrame
-        uiId="barracks.ship_bay"
         variant="telemetry"
         chamfer="md"
         accent="cyan"
@@ -159,7 +157,6 @@ export const PilotShowcaseRow: React.FC<PilotShowcaseRowProps> = ({
 
       {/* Full-Scale 2:3 Pilot Card */}
       <TacticalFrame
-        uiId="barracks.pilot_card"
         variant="bulkhead"
         chamfer="md"
         accent="amber"

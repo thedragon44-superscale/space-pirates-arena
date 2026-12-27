@@ -58,7 +58,6 @@ import type { LoreAISubTab, PilotCreatorSubTab } from '../AdminNavDrawer';
 import { SPAPilotCreatorPanel } from '../SPAPilotCreatorPanel';
 import { SpacePiratesArenaLoreHierarchyPanel } from '../SpacePiratesArenaLoreHierarchyPanel';
 import { CommanderNarrativeSection } from '../CommanderNarrativeSection';
-import { MediaPickerModal } from '../campaign/MediaPickerModal';
 import {
   AdminConfirmDialog,
   DeckButton,
@@ -128,7 +127,6 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
   );
   const draft = draftStack.state;
 
-  const [portraitPickerOpen, setPortraitPickerOpen] = useState<boolean>(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState<boolean>(false);
   const [pendingSelectCmdId, setPendingSelectCmdId] = useState<number | null>(null);
   const [pilotCatalog, setPilotCatalog] = useState<PilotAdminCatalogResponse | null>(null);
@@ -949,7 +947,6 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
               rankOptions={rankOptions}
               portraitUploadTags={portraitUploadTags}
               onUpdateDraft={updateDraft}
-              onOpenPortraitPicker={() => setPortraitPickerOpen(true)}
               onPortraitUploaded={(filePath, label) => {
                 updateDraft((p) => ({ ...p, portraitPath: filePath }));
                 setStatusMsg(`Uploaded portrait "${label}" — commit to persist.`);
@@ -1079,7 +1076,6 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
         onCommit={() => void handleSaveCommander()}
         commitLabel={draft.commanderId > 0 ? 'COMMIT COMMANDER' : 'CREATE COMMANDER'}
         hotkeysDisabled={
-          portraitPickerOpen ||
           deleteDialogOpen ||
           pendingSelectCmdId !== null ||
           pilotEnlistTarget !== null
@@ -1104,19 +1100,6 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
         }}
         onRevertToDrone={(t) => handleSetSquadShipPilot(t.squadId, t.shipIndex, 0)}
         onClose={() => setPilotEnlistTarget(null)}
-      />
-
-      <MediaPickerModal
-        open={portraitPickerOpen}
-        initialCategory="portrait"
-        title="Select or Upload Commander Portrait"
-        currentValue={draft.portraitPath}
-        onSelect={(asset) => {
-          updateDraft((p) => ({ ...p, portraitPath: asset.filePath }));
-          setStatusMsg(`Assigned portrait "${asset.label}" — commit to persist.`);
-          setErrorMsg(null);
-        }}
-        onClose={() => setPortraitPickerOpen(false)}
       />
 
       <AdminConfirmDialog

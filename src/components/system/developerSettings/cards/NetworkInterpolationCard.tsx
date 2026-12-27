@@ -29,7 +29,6 @@ export const NetworkInterpolationCard: React.FC<NetworkInterpolationCardProps> =
 
   return (
     <TacticalFrame
-      uiId="dev.network_card"
       variant="telemetry"
       chamfer="md"
       accent="cyan"

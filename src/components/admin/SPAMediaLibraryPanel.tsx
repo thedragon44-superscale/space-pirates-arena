@@ -40,12 +40,12 @@ import { useAdminAudioStore } from '../../stores/useAdminAudioStore';
 import { cn } from '@/lib/utils';
 import { Input } from '@/components/ui/input';
 import { AlphaCutoutDialog } from '@/components/shared/AlphaCutoutDialog';
-import { AssetDropzone } from './campaign/AssetDropzone';
 import {
   DeckButton,
   DeckIconButton,
   InlineConfirmArm,
   TacticalAudioStrip,
+  TacticalMediaSlot,
   TacticalSegmentedControl,
   TacticalSelect,
 } from './ui';
@@ -527,12 +527,16 @@ export const SPAMediaLibraryPanel: React.FC<SPAMediaLibraryPanelProps> = ({ cate
       <div className="flex-1 min-h-0 overflow-y-auto px-5 py-4 flex flex-col gap-3.5">
         {/* Integrated Batch Upload Dropzone */}
         {showDropzone && (
-          <AssetDropzone
+          <TacticalMediaSlot
             key={category}
+            variant="batch"
             category={category}
-            onUploaded={(created) => {
+            label={`Batch Upload · ${activeCategoryMeta.label}`}
+            showBatchMeta
+            onBatchUploaded={(created) => {
               setAssets((prev) => [...created, ...prev]);
             }}
+            onError={(msg) => setError(msg)}
           />
         )}
 

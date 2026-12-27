@@ -48,7 +48,6 @@ import {
   resolvePortraitPath,
 } from '../campaign/factionStyles';
 import { MediaPickerModal } from './campaign/MediaPickerModal';
-import { PortraitUploadFrame } from './PortraitUploadFrame';
 import {
   DeckButton,
   DeckIconButton,
@@ -57,6 +56,7 @@ import {
   TacticalCombobox,
   type TacticalComboboxOption,
   TacticalField,
+  TacticalMediaSlot,
   TacticalNumberInput,
   TacticalSegmentedControl,
   TacticalSelect,
@@ -727,7 +727,7 @@ export const CommanderNarrativeSection: React.FC<CommanderNarrativeSectionProps>
               />
             </TacticalField>
 
-            <TacticalField label="Sprite Path" className="sm:col-span-5">
+            <TacticalField label="Sprite Path" className="sm:col-span-7">
               <TacticalCombobox
                 value={exprPath}
                 onChange={(val) => setExprPath(val)}
@@ -740,22 +740,6 @@ export const CommanderNarrativeSection: React.FC<CommanderNarrativeSectionProps>
                 ariaLabel="Expression Sprite Path"
               />
             </TacticalField>
-
-            <div className="sm:col-span-2">
-              <DeckButton
-                type="button"
-                size="sm"
-                variant="secondary"
-                className="w-full"
-                onClick={() => {
-                  setSwapTargetExpr(null);
-                  setPortraitPickerOpen(true);
-                }}
-              >
-                <ImageIcon className="size-3" />
-                <span>Library</span>
-              </DeckButton>
-            </div>
 
             <div className="sm:col-span-2">
               <DeckButton
@@ -777,11 +761,10 @@ export const CommanderNarrativeSection: React.FC<CommanderNarrativeSectionProps>
             <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-[var(--spa-border-dim)] pb-2">
               <div>
                 <div className="font-display text-xs font-bold uppercase tracking-[0.1em] text-[var(--spa-cyan)]">
-                  Sprite Framing · &quot;{exprTag || 'neutral'}&quot;
+                  Sprite Asset &amp; Framing · &quot;{exprTag || 'neutral'}&quot;
                 </div>
                 <div className="text-[10px] font-mono text-[var(--spa-text-secondary)]">
-                  Click or drop an image onto either frame to upload/replace the sprite for &quot;
-                  {exprTag || 'neutral'}&quot;.
+                  Upload, pick from Library, or refine Alpha Cutout below; click either mockup to tune framing.
                 </div>
               </div>
               <TacticalSegmentedControl
@@ -794,103 +777,114 @@ export const CommanderNarrativeSection: React.FC<CommanderNarrativeSectionProps>
               />
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-12 gap-3.5 items-center">
-              {/* Live Side-by-Side Interactive Upload/Framing Previews */}
-              <div className="md:col-span-5 flex flex-col gap-2">
-                <div className="flex items-end justify-center gap-3 p-3 rounded-none bg-[#06070a] border-2 border-[var(--spa-border-dim)]">
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-3.5 items-start">
+              {/* Unified Media Slot + Live Side-by-Side Framing Mockups */}
+              <div className="md:col-span-5 flex flex-col gap-2.5">
+                <TacticalMediaSlot
+                  variant="portrait"
+                  category="portrait"
+                  label={`Expression · ${exprTag || 'neutral'}`}
+                  value={exprPath}
+                  framing={activeFraming}
+                  tags={uploadTags}
+                  compact
+                  disabled={busy}
+                  pickerTitle={`Select Portrait for "${exprTag || 'neutral'}"`}
+                  borderClassName={getFactionTheme(frameStyle).borderClass}
+                  alphaCutout={{
+                    enabled: true,
+                    defaultMode: 'solid_key',
+                    defaultAspect: 'portrait_3_4',
+                    maxDim: 1024,
+                  }}
+                  onChange={(nextPath) => setExprPath(nextPath)}
+                  onUploaded={(asset) => {
+                    const targetTag = exprTag.trim().toLowerCase() || 'neutral';
+                    setExprTag(targetTag);
+                    setExprPath(asset.filePath);
+                    void saveExpressionRecord({
+                      tag: targetTag,
+                      spritePath: asset.filePath,
+                      stage: stageFraming,
+                      comms: commsFraming,
+                      successMessage: `Assigned portrait "${asset.label}" for expression "${targetTag}".`,
+                    });
+                    void loadPortraitRegistry();
+                    onMediaRefresh();
+                  }}
+                  onError={(uploadErr) => setErr(uploadErr)}
+                />
+
+                <div className="flex items-end justify-center gap-3 p-2.5 rounded-none bg-[#06070a] border-2 border-[var(--spa-border-dim)]">
                   {/* Comms-HUD Corner Window Mockup */}
-                  <div
+                  <button
+                    type="button"
+                    onClick={() => setFramingTab('comms')}
                     className={cn(
-                      'flex flex-col items-center gap-1 p-1.5 rounded-none border-2 spa-snap',
+                      'flex flex-col items-center gap-1 p-1.5 rounded-none border-2 spa-snap cursor-pointer',
                       framingTab === 'comms'
                         ? 'border-[var(--spa-emerald)] bg-[var(--spa-emerald-dim)]'
                         : 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] hover:border-[var(--spa-border-bright)]'
                     )}
                   >
-                    <PortraitUploadFrame
-                      imagePath={exprPath}
-                      framing={commsFraming}
-                      alt={`Comms-HUD ${exprTag || 'neutral'} sprite`}
-                      tags={uploadTags}
-                      emptyLabel="HUD"
-                      compact
-                      disabled={busy}
-                      defaultCutoutMode="solid_key"
-                      defaultCutoutAspect="portrait_3_4"
-                      maxCutoutDim={1024}
-                      className="w-16 h-20"
-                      borderClassName={getFactionTheme(frameStyle).borderClass}
-                      onUploaded={(asset) => {
-                        const targetTag = exprTag.trim().toLowerCase() || 'neutral';
-                        setExprTag(targetTag);
-                        setExprPath(asset.filePath);
-                        void saveExpressionRecord({
-                          tag: targetTag,
-                          spritePath: asset.filePath,
-                          stage: stageFraming,
-                          comms: commsFraming,
-                          successMessage: `Uploaded & saved portrait "${asset.label}" for expression "${targetTag}".`,
-                        });
-                        void loadPortraitRegistry();
-                        onMediaRefresh();
-                      }}
-                      onError={(uploadErr) => setErr(uploadErr)}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setFramingTab('comms')}
-                      className="text-[9px] font-mono font-bold uppercase text-[var(--spa-emerald)] cursor-pointer"
+                    <div
+                      className={cn(
+                        'w-16 h-20 overflow-hidden bg-slate-950 border flex items-center justify-center',
+                        getFactionTheme(frameStyle).borderClass
+                      )}
                     >
+                      {resolveNarrativeMediaUrl(exprPath) ? (
+                        <img
+                          src={resolveNarrativeMediaUrl(exprPath)}
+                          alt={`Comms-HUD ${exprTag || 'neutral'} sprite`}
+                          style={buildSpriteTransformStyle(commsFraming)}
+                          className="w-full h-full object-contain pointer-events-none select-none"
+                        />
+                      ) : (
+                        <span className="font-mono text-[9px] uppercase text-[var(--spa-text-muted)]">
+                          HUD
+                        </span>
+                      )}
+                    </div>
+                    <span className="text-[9px] font-mono font-bold uppercase text-[var(--spa-emerald)]">
                       COMMS-HUD
-                    </button>
-                  </div>
+                    </span>
+                  </button>
 
                   {/* Full-Stage Cutscene Frame Mockup */}
-                  <div
+                  <button
+                    type="button"
+                    onClick={() => setFramingTab('stage')}
                     className={cn(
-                      'flex flex-col items-center gap-1 p-1.5 rounded-none border-2 spa-snap',
+                      'flex flex-col items-center gap-1 p-1.5 rounded-none border-2 spa-snap cursor-pointer',
                       framingTab === 'stage'
                         ? 'border-[var(--spa-cyan)] bg-[var(--spa-cyan-dim)]'
                         : 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] hover:border-[var(--spa-border-bright)]'
                     )}
                   >
-                    <PortraitUploadFrame
-                      imagePath={exprPath}
-                      framing={stageFraming}
-                      alt={`Full-Stage ${exprTag || 'neutral'} sprite`}
-                      tags={uploadTags}
-                      emptyLabel="Upload Sprite"
-                      emptySublabel="Click or Drop"
-                      disabled={busy}
-                      defaultCutoutMode="solid_key"
-                      defaultCutoutAspect="portrait_3_4"
-                      maxCutoutDim={1024}
-                      className="w-28 h-36"
-                      borderClassName={getFactionTheme(frameStyle).borderClass}
-                      onUploaded={(asset) => {
-                        const targetTag = exprTag.trim().toLowerCase() || 'neutral';
-                        setExprTag(targetTag);
-                        setExprPath(asset.filePath);
-                        void saveExpressionRecord({
-                          tag: targetTag,
-                          spritePath: asset.filePath,
-                          stage: stageFraming,
-                          comms: commsFraming,
-                          successMessage: `Uploaded & saved portrait "${asset.label}" for expression "${targetTag}".`,
-                        });
-                        void loadPortraitRegistry();
-                        onMediaRefresh();
-                      }}
-                      onError={(uploadErr) => setErr(uploadErr)}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setFramingTab('stage')}
-                      className="text-[9px] font-mono font-bold uppercase text-[var(--spa-cyan)] cursor-pointer"
+                    <div
+                      className={cn(
+                        'w-24 h-32 overflow-hidden bg-slate-950 border flex items-center justify-center',
+                        getFactionTheme(frameStyle).borderClass
+                      )}
                     >
+                      {resolveNarrativeMediaUrl(exprPath) ? (
+                        <img
+                          src={resolveNarrativeMediaUrl(exprPath)}
+                          alt={`Full-Stage ${exprTag || 'neutral'} sprite`}
+                          style={buildSpriteTransformStyle(stageFraming)}
+                          className="w-full h-full object-contain pointer-events-none select-none"
+                        />
+                      ) : (
+                        <span className="font-mono text-[9px] uppercase text-[var(--spa-text-muted)]">
+                          STAGE
+                        </span>
+                      )}
+                    </div>
+                    <span className="text-[9px] font-mono font-bold uppercase text-[var(--spa-cyan)]">
                       FULL-STAGE
-                    </button>
-                  </div>
+                    </span>
+                  </button>
                 </div>
               </div>
 

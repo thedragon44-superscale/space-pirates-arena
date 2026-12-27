@@ -617,7 +617,6 @@ export const CampaignLiveMatch: React.FC<CampaignLiveMatchProps> = ({
           {(hud.phase === MatchPhase.Lobby || hud.phase === MatchPhase.Countdown) && (
             <div className="absolute inset-0 flex items-center justify-center">
               <TacticalFrame
-                uiId="campaign.countdown_plate"
                 variant="bulkhead"
                 chamfer="lg"
                 accent="emerald"
@@ -638,7 +637,6 @@ export const CampaignLiveMatch: React.FC<CampaignLiveMatchProps> = ({
           {roomClosedReason && !defeatOverlayOpen && (
             <div className="pointer-events-auto absolute inset-0 bg-[rgba(3,5,10,0.88)] flex items-center justify-center p-4 z-40">
               <TacticalFrame
-                uiId="campaign.disconnect_modal"
                 variant="bulkhead"
                 chamfer="lg"
                 accent="amber"
@@ -679,7 +677,6 @@ export const CampaignLiveMatch: React.FC<CampaignLiveMatchProps> = ({
           {defeatOverlayOpen && (
             <div className="pointer-events-auto absolute inset-0 bg-[rgba(3,5,10,0.86)] flex items-center justify-center p-4 z-40">
               <TacticalFrame
-                uiId="campaign.defeat_modal"
                 variant="bulkhead"
                 chamfer="lg"
                 accent="magenta"

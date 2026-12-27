@@ -272,8 +272,6 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(
 
     return (
       <TacticalFrame
-        uiId="fleet.dock_card"
-        data-layout-region="fleet_dock"
         variant="telemetry"
         chamfer="md"
         accent="amber"
@@ -402,7 +400,6 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(
           )}
         >
           <div
-            data-ui-id="fleet.squad_list"
             className="grid grid-cols-1 gap-[var(--spa-layout-fleet-dock-gap,6px)]"
           >
             {visibleSquadIds.map((sqId, sqIdx) => {

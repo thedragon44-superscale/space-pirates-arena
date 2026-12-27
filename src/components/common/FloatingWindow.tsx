@@ -26,7 +26,6 @@ export interface FloatingWindowProps {
   widthClass?: string;
   maxHeightClass?: string;
   portalToBody?: boolean;
-  tunerChrome?: boolean;
   footer?: React.ReactNode;
   children: React.ReactNode;
 }
@@ -49,7 +48,6 @@ export const FloatingWindow: React.FC<FloatingWindowProps> = ({
   widthClass = 'w-80',
   maxHeightClass = 'max-h-[calc(100%-32px)]',
   portalToBody = false,
-  tunerChrome = false,
   footer,
   children,
 }) => {
@@ -201,7 +199,6 @@ export const FloatingWindow: React.FC<FloatingWindowProps> = ({
   const windowNode = (
     <div
       ref={winRef}
-      data-ui-tuner-chrome={tunerChrome ? 'true' : undefined}
       style={{
         left: pos ? `${pos.x}px` : undefined,
         top: pos ? `${pos.y}px` : undefined,

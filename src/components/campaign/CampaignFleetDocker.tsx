@@ -187,11 +187,9 @@ export const CampaignFleetDocker: React.FC<CampaignFleetDockerProps> = ({
 
   return (
     <div
-      data-ui-id="campaign.docker_workspace"
       className="max-w-6xl mx-auto flex flex-col gap-4"
     >
       <TacticalFrame
-        uiId="campaign.loadout_bar"
         variant="bulkhead"
         chamfer="md"
         accent="cyan"

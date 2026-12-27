@@ -1,8 +1,6 @@
 // src/components/ui/tactical/TacticalFrame.tsx
 import React from 'react';
 import { cn } from '@/lib/utils';
-import { useUiKitStore } from '../../../services/uiKitService';
-import { resolveNarrativeMediaUrl } from '../../../utils/mediaUrl';
 
 export type TacticalFrameVariant = 'telemetry' | 'bulkhead' | 'well';
 export type TacticalFrameChamfer = 'sm' | 'md' | 'lg' | 'none';
@@ -21,8 +19,6 @@ export interface TacticalFrameProps extends React.HTMLAttributes<HTMLDivElement>
   interactive?: boolean;
   /** Optional classes applied to the inner content wrapper. */
   contentClassName?: string;
-  /** Optional stable identifier enabling click-to-edit overrides in the Live UI Editor. */
-  uiId?: string;
   children: React.ReactNode;
 }
 
@@ -83,24 +79,12 @@ export const TacticalFrame = React.forwardRef<HTMLDivElement, TacticalFrameProps
       interactive = false,
       className,
       contentClassName,
-      uiId,
       children,
       ...rest
     },
     ref
   ) => {
     const hasHeader = headerLeft !== undefined || headerRight !== undefined;
-    const bracketSlot = useUiKitStore((s) => s.activeKit?.slots?.frame_corner_bracket);
-    const headerPlateSlot = useUiKitStore((s) => s.activeKit?.slots?.panel_header_plate);
-    const bracketUrl = resolveNarrativeMediaUrl(bracketSlot?.assetUrl);
-    const headerPlateUrl = resolveNarrativeMediaUrl(headerPlateSlot?.assetUrl);
-    const bracketStyle: React.CSSProperties | undefined = bracketUrl
-      ? {
-          opacity: bracketSlot?.opacity ?? 0.95,
-          mixBlendMode:
-            (bracketSlot?.blendMode as React.CSSProperties['mixBlendMode']) || 'normal',
-        }
-      : undefined;
     const baseBorderClass =
       accent === 'none' && variant === 'bulkhead'
         ? 'bg-[var(--spa-border-bright)]'
@@ -109,8 +93,6 @@ export const TacticalFrame = React.forwardRef<HTMLDivElement, TacticalFrameProps
     return (
       <div
         ref={ref}
-        data-ui-id={uiId}
-        data-ui-kind="chamfer-shell"
         className={cn(
           'relative flex flex-col p-[1px] spa-snap',
           OUTER_CHAMFER[chamfer],
@@ -124,7 +106,6 @@ export const TacticalFrame = React.forwardRef<HTMLDivElement, TacticalFrameProps
         {...rest}
       >
         <div
-          data-ui-surface="true"
           className={cn(
             'relative flex-auto min-h-0 w-full overflow-hidden flex flex-col',
             INNER_CHAMFER[chamfer],
@@ -147,43 +128,8 @@ export const TacticalFrame = React.forwardRef<HTMLDivElement, TacticalFrameProps
             />
           )}
 
-          {/* Modular UI Kit 4-way mirrored corner brackets or CSS L-bracket fallback */}
-          {bracketUrl ? (
-            <>
-              <img
-                src={bracketUrl}
-                alt=""
-                aria-hidden="true"
-                draggable={false}
-                style={bracketStyle}
-                className="pointer-events-none select-none absolute top-0 left-0 w-5 h-5 object-contain z-20"
-              />
-              <img
-                src={bracketUrl}
-                alt=""
-                aria-hidden="true"
-                draggable={false}
-                style={bracketStyle}
-                className="pointer-events-none select-none absolute top-0 right-0 w-5 h-5 object-contain scale-x-[-1] z-20"
-              />
-              <img
-                src={bracketUrl}
-                alt=""
-                aria-hidden="true"
-                draggable={false}
-                style={bracketStyle}
-                className="pointer-events-none select-none absolute bottom-0 left-0 w-5 h-5 object-contain scale-y-[-1] z-20"
-              />
-              <img
-                src={bracketUrl}
-                alt=""
-                aria-hidden="true"
-                draggable={false}
-                style={bracketStyle}
-                className="pointer-events-none select-none absolute bottom-0 right-0 w-5 h-5 object-contain scale-x-[-1] scale-y-[-1] z-20"
-              />
-            </>
-          ) : chamfer === 'none' ? (
+          {/* CSS L-bracket corner accents */}
+          {chamfer === 'none' ? (
             <>
               <span
                 aria-hidden="true"
@@ -222,21 +168,6 @@ export const TacticalFrame = React.forwardRef<HTMLDivElement, TacticalFrameProps
           {/* Optional slim bulkhead header bar */}
           {hasHeader && (
             <div className="relative z-10 h-8 shrink-0 px-3 flex items-center justify-between gap-2 bg-[rgba(14,19,30,0.92)] border-b border-[var(--spa-border-dim)] overflow-hidden">
-              {headerPlateUrl && (
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-0 z-0"
-                  style={{
-                    backgroundImage: `url("${headerPlateUrl.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}")`,
-                    backgroundSize: '100% 100%',
-                    backgroundRepeat: 'no-repeat',
-                    opacity: headerPlateSlot?.opacity ?? 0.35,
-                    mixBlendMode:
-                      (headerPlateSlot?.blendMode as React.CSSProperties['mixBlendMode']) ||
-                      'normal',
-                  }}
-                />
-              )}
               <div className="relative z-10 min-w-0 flex items-center gap-2 font-display text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--spa-text-primary)] truncate">
                 {headerLeft}
               </div>
@@ -250,7 +181,6 @@ export const TacticalFrame = React.forwardRef<HTMLDivElement, TacticalFrameProps
 
           {/* Frame Body */}
           <div
-            data-ui-body="true"
             className={cn('relative z-10 flex-1 min-h-0 flex flex-col', contentClassName)}
           >
             {children}

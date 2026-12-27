@@ -19,7 +19,6 @@ export const DebugOverlaysCard: React.FC<DebugOverlaysCardProps> = ({ normalized
 
   return (
     <TacticalFrame
-      uiId="dev.debug_card"
       variant="telemetry"
       chamfer="md"
       accent="amber"

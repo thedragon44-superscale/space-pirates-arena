@@ -23,7 +23,6 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
 
   return (
     <TacticalFrame
-      uiId="dev.telemetry_card"
       variant="telemetry"
       chamfer="md"
       accent="cyan"

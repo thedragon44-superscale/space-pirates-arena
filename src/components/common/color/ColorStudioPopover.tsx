@@ -55,7 +55,6 @@ export interface ColorStudioPopoverProps {
   onReset?: () => void;
   resetLabel?: string;
   zIndexClass?: string;
-  tunerChrome?: boolean;
 }
 
 function clamp(v: number, min: number, max: number): number {
@@ -170,7 +169,6 @@ export function ColorStudioPopover({
   onReset,
   resetLabel = 'Reset Default',
   zIndexClass = 'z-[120]',
-  tunerChrome = false,
 }: ColorStudioPopoverProps) {
   const [harmony, setHarmony] = useState<HarmonyMode>('none');
   const [format, setFormat] = useState<ColorFormat>('hex');
@@ -297,7 +295,6 @@ export function ColorStudioPopover({
   return createPortal(
     <div
       ref={popoverRef}
-      data-ui-tuner-chrome={tunerChrome ? 'true' : undefined}
       style={{ top: pos.top, left: pos.left, width: POPOVER_WIDTH }}
       onPointerDown={(e) => e.stopPropagation()}
       className={cn(

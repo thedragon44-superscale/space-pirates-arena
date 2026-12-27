@@ -119,7 +119,6 @@ export const PilotRosterRail: React.FC<PilotRosterRailProps> = ({
 
   return (
     <TacticalFrame
-      uiId="barracks.roster_rail"
       variant="telemetry"
       chamfer="md"
       accent="amber"

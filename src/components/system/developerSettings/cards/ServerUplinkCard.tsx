@@ -13,7 +13,6 @@ export const ServerUplinkCard: React.FC<ServerUplinkCardProps> = ({ normalizedFi
 
   return (
     <TacticalFrame
-      uiId="dev.uplink_card"
       variant="telemetry"
       chamfer="md"
       accent="cyan"

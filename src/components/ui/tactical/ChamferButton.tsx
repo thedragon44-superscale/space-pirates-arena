@@ -1,8 +1,6 @@
 // src/components/ui/tactical/ChamferButton.tsx
 import React from 'react';
 import { cn } from '@/lib/utils';
-import { useUiKitStore } from '../../../services/uiKitService';
-import { resolveNarrativeMediaUrl } from '../../../utils/mediaUrl';
 
 export type ChamferButtonVariant = 'primary' | 'telemetry' | 'danger' | 'ghost';
 export type ChamferButtonSize = 'xs' | 'sm' | 'md' | 'lg';
@@ -12,7 +10,6 @@ export interface ChamferButtonProps extends React.ButtonHTMLAttributes<HTMLButto
   size?: ChamferButtonSize;
   /** Renders a visual span instead of a native <button> (for CTAs nested inside clickable cards). */
   asSpan?: boolean;
-  uiId?: string;
 }
 
 const SIZE_CLASSES: Record<ChamferButtonSize, string> = {
@@ -46,7 +43,6 @@ export const ChamferButton = React.forwardRef<HTMLButtonElement, ChamferButtonPr
       variant = 'telemetry',
       size = 'md',
       asSpan = false,
-      uiId,
       disabled,
       className,
       children,
@@ -55,9 +51,6 @@ export const ChamferButton = React.forwardRef<HTMLButtonElement, ChamferButtonPr
     },
     ref
   ) => {
-    const buttonBezelSlot = useUiKitStore((s) => s.activeKit?.slots?.button_bezel_9slice);
-    const buttonBezelUrl = resolveNarrativeMediaUrl(buttonBezelSlot?.assetUrl);
-
     const outerClasses = cn(
       'group/btn relative inline-flex p-[1px] spa-chamfer-sm spa-snap select-none',
       'active:translate-y-[1px] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--spa-cyan)]',
@@ -68,8 +61,6 @@ export const ChamferButton = React.forwardRef<HTMLButtonElement, ChamferButtonPr
 
     const innerContent = (
       <span
-        data-ui-surface="true"
-        data-ui-body="true"
         className={cn(
           'relative w-full h-full inline-flex items-center justify-center uppercase font-display spa-chamfer-sm-inner spa-snap',
           SIZE_CLASSES[size],
@@ -98,29 +89,12 @@ export const ChamferButton = React.forwardRef<HTMLButtonElement, ChamferButtonPr
           </>
         )}
 
-        {/* Modular UI Kit 9-slice button bezel overlay */}
-        {buttonBezelUrl && (
-          <span
-            aria-hidden="true"
-            className="spa-kit-9slice-btn pointer-events-none absolute inset-0 z-10"
-            style={{
-              opacity: buttonBezelSlot?.opacity ?? 0.9,
-              mixBlendMode:
-                (buttonBezelSlot?.blendMode as React.CSSProperties['mixBlendMode']) || 'normal',
-            }}
-          />
-        )}
-
         {children}
       </span>
     );
 
     if (asSpan) {
-      return (
-        <span data-ui-id={uiId} data-ui-kind="chamfer-shell" className={outerClasses}>
-          {innerContent}
-        </span>
-      );
+      return <span className={outerClasses}>{innerContent}</span>;
     }
 
     return (
@@ -128,8 +102,6 @@ export const ChamferButton = React.forwardRef<HTMLButtonElement, ChamferButtonPr
         ref={ref}
         type={type}
         disabled={disabled}
-        data-ui-id={uiId}
-        data-ui-kind="chamfer-shell"
         className={outerClasses}
         {...rest}
       >

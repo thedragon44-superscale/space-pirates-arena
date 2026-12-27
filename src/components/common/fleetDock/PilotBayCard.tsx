@@ -226,7 +226,6 @@ export const PilotBayCard: React.FC<PilotBayCardProps> = React.memo(
 
     return (
       <div
-        data-layout-region="pilot_bay_card"
         draggable={isDraggable}
         onDragStart={onDragStart}
         onDragOver={onDragOver}

@@ -1,6 +1,6 @@
 // src/components/admin/ui/TacticalMediaSlot.tsx
-// Unified Broadcast Deck media upload & picker slot merging PortraitUploadFrame,
-// MinioAssetUploadSlot, and AssetDropzone (variants: portrait | backdrop | audio | batch).
+// Unified Broadcast Deck media upload, library picker, alpha cutout, and batch dropzone
+// component (variants: portrait | backdrop | audio | batch).
 // Keyboard-focusable, dragDepthRef flicker-free, h-7 action bar, WebP savings badge, resilient Retry.
 import React, { useEffect, useRef, useState } from 'react';
 import {
@@ -11,10 +11,12 @@ import {
   Music,
   RefreshCw,
   Scissors,
+  Tag,
   Trash2,
   UploadCloud,
   X,
 } from 'lucide-react';
+import { loadRemoteBgmTracks } from '@/audio/bgmCatalog';
 import {
   type NarrativeAsset,
   type NarrativeAssetCategory,
@@ -30,6 +32,7 @@ import { formatCompactBytes, optimizeImageForUpload } from '@/utils/imageOptimiz
 import { resolveNarrativeMediaUrl, withMediaRetryParam } from '@/utils/mediaUrl';
 import { cn } from '@/lib/utils';
 import { AlphaCutoutDialog } from '@/components/shared/AlphaCutoutDialog';
+import { buildSpriteTransformStyle } from '@/components/campaign/factionStyles';
 import { MediaPickerModal } from '../campaign/MediaPickerModal';
 import { TacticalAudioStrip } from './TacticalAudioStrip';
 
@@ -47,6 +50,8 @@ interface BatchQueueItem {
   filename: string;
   status: 'uploading' | 'done' | 'error';
   progressPct: number;
+  stageNote?: string;
+  sizeNote?: string;
   note?: string;
 }
 
@@ -63,10 +68,30 @@ export interface TacticalMediaSlotProps {
   disabled?: boolean;
   pickerTitle?: string;
   alphaCutout?: TacticalMediaAlphaConfig;
+  /** Optional tags & custom-label metadata row for batch variant (default false when compact). */
+  showBatchMeta?: boolean;
+  frameClassName?: string;
+  borderClassName?: string;
   onChange?: (nextPath: string) => void;
   onUploaded?: (asset: NarrativeAsset) => void;
+  onBatchUploaded?: (assets: NarrativeAsset[]) => void;
   onError?: (msg: string) => void;
   className?: string;
+}
+
+function getDefaultHelperText(cat: NarrativeAssetCategory, isBatch: boolean): string {
+  if (cat === 'portrait') {
+    return isBatch
+      ? 'PNG / WebP / JPG • Auto-WebP & optional Alpha Cutout (max 12 MB)'
+      : 'PNG / WebP / JPG • Alpha Cutout & Auto-WebP';
+  }
+  if (cat === 'backdrop') {
+    return 'PNG / WebP / JPG • Auto-WebP (max 12 MB)';
+  }
+  if (cat === 'music') {
+    return 'OGG / Opus / MP3 • Stereo Opus 96 kbps (max 25 MB)';
+  }
+  return 'OGG / Opus / WAV / MP3 • Auto-Opus (batch supported)';
 }
 
 function cleanLabelFromFilename(filename: string): string {
@@ -101,8 +126,12 @@ export const TacticalMediaSlot: React.FC<TacticalMediaSlotProps> = ({
   disabled = false,
   pickerTitle,
   alphaCutout,
+  showBatchMeta,
+  frameClassName,
+  borderClassName,
   onChange,
   onUploaded,
+  onBatchUploaded,
   onError,
   className,
 }) => {
@@ -114,6 +143,8 @@ export const TacticalMediaSlot: React.FC<TacticalMediaSlotProps> = ({
     alphaCutout?.enabled !== undefined ? alphaCutout.enabled : effectiveCategory === 'portrait';
   const alphaEnabled = !isBatch && isImage && wantsAlpha;
   const batchAlphaAvailable = isBatch && isImage && wantsAlpha;
+  const effectiveHelperText = helperText ?? getDefaultHelperText(effectiveCategory, isBatch);
+  const tagsKey = tags.join(', ');
 
   const inputRef = useRef<HTMLInputElement | null>(null);
   const dragDepthRef = useRef<number>(0);
@@ -132,6 +163,9 @@ export const TacticalMediaSlot: React.FC<TacticalMediaSlotProps> = ({
   const [batchCutoutMode, setBatchCutoutMode] = useState<CutoutMode>(
     alphaCutout?.defaultMode ?? 'none'
   );
+  const [batchTagsInput, setBatchTagsInput] = useState<string>(tagsKey);
+  const [batchLabelOverride, setBatchLabelOverride] = useState<string>('');
+  const [metaOpen, setMetaOpen] = useState<boolean>(showBatchMeta ?? false);
   const [batchQueue, setBatchQueue] = useState<BatchQueueItem[]>([]);
 
   const resolvedUrl = resolveNarrativeMediaUrl(value);
@@ -142,21 +176,58 @@ export const TacticalMediaSlot: React.FC<TacticalMediaSlotProps> = ({
     setRetryNonce(0);
   }, [value]);
 
-  const uploadSingleFile = async (file: File): Promise<NarrativeAsset> => {
+  useEffect(() => {
+    setBatchTagsInput(tagsKey);
+  }, [tagsKey]);
+
+  useEffect(() => {
+    if (effectiveCategory !== 'portrait') {
+      setBatchCutoutMode('none');
+    }
+  }, [effectiveCategory]);
+
+  const uploadSingleFile = async (
+    file: File,
+    opts?: {
+      itemId?: string;
+      overrideTags?: string[];
+      overrideLabel?: string;
+    }
+  ): Promise<NarrativeAsset> => {
     let uploadFile = file;
     let thumbnail: File | undefined;
     let savedNote: string | null = null;
+    let sizeNote: string | undefined;
 
     if (batchAlphaAvailable && batchCutoutMode !== 'none') {
+      if (opts?.itemId) {
+        setBatchQueue((prev) =>
+          prev.map((q) =>
+            q.id === opts.itemId
+              ? { ...q, stageNote: batchCutoutMode === 'ai' ? 'AI 0%' : 'KEYING...' }
+              : q
+          )
+        );
+      }
       const processed = await processAssetAlpha(file, {
         mode: batchCutoutMode,
         aspectPreset: alphaCutout?.defaultAspect ?? 'portrait_3_4',
         maxDim: alphaCutout?.maxDim ?? 1024,
         filename: file.name,
         generateThumbnail: true,
+        onProgress: (_stage, pct) => {
+          if (opts?.itemId) {
+            setBatchQueue((prev) =>
+              prev.map((q) => (q.id === opts.itemId ? { ...q, stageNote: `AI ${pct}%` } : q))
+            );
+          }
+        },
       });
       uploadFile = processed.file;
       thumbnail = processed.thumbnail;
+      sizeNote = `${formatCompactBytes(file.size)} → ${formatCompactBytes(processed.bytes)} (${
+        batchCutoutMode === 'ai' ? 'AI' : 'KEY'
+      })`;
       savedNote = `ALPHA-${batchCutoutMode === 'ai' ? 'AI' : 'KEY'} | ${formatCompactBytes(processed.bytes)}`;
     } else if (effectiveCategory === 'portrait' || effectiveCategory === 'backdrop') {
       const opt = await optimizeImageForUpload(file, effectiveCategory);
@@ -164,21 +235,42 @@ export const TacticalMediaSlot: React.FC<TacticalMediaSlotProps> = ({
       thumbnail = opt.thumbnail;
       if (opt.originalBytes > 0 && opt.finalBytes < opt.originalBytes) {
         const pct = Math.round(((opt.originalBytes - opt.finalBytes) / opt.originalBytes) * 100);
-        savedNote = `AUTO-WEBP ON | -${pct}% (${formatCompactBytes(opt.finalBytes)})`;
+        savedNote = `WEBP -${pct}% (${formatCompactBytes(opt.finalBytes)})`;
+        sizeNote = `${formatCompactBytes(opt.originalBytes)} → ${formatCompactBytes(opt.finalBytes)}`;
       } else {
-        savedNote = `AUTO-WEBP ON | ${formatCompactBytes(opt.finalBytes)}`;
+        savedNote = `WEBP (${formatCompactBytes(opt.finalBytes)})`;
       }
+    }
+
+    if (opts?.itemId) {
+      setBatchQueue((prev) =>
+        prev.map((q) =>
+          q.id === opts.itemId
+            ? { ...q, filename: uploadFile.name, stageNote: undefined, sizeNote }
+            : q
+        )
+      );
     }
 
     const asset = await adminUploadNarrativeAsset({
       file: uploadFile,
       thumbnail,
       category: effectiveCategory,
-      label: cleanLabelFromFilename(file.name),
-      tags,
-      onProgress: (pct) => setProgressPct(pct),
+      label: opts?.overrideLabel?.trim() || cleanLabelFromFilename(file.name),
+      tags: opts?.overrideTags ?? tags,
+      onProgress: (pct) => {
+        setProgressPct(pct);
+        if (opts?.itemId) {
+          setBatchQueue((prev) =>
+            prev.map((q) => (q.id === opts.itemId ? { ...q, progressPct: pct } : q))
+          );
+        }
+      },
     });
 
+    if (effectiveCategory === 'music') {
+      void loadRemoteBgmTracks();
+    }
     if (savedNote) setSavingsBadge(savedNote);
     return asset;
   };
@@ -190,6 +282,12 @@ export const TacticalMediaSlot: React.FC<TacticalMediaSlotProps> = ({
 
     if (isBatch) {
       setUploading(true);
+      const parsedTags = batchTagsInput
+        .split(',')
+        .map((t) => t.trim())
+        .filter(Boolean);
+      const created: NarrativeAsset[] = [];
+
       for (const file of files) {
         const itemId = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
         setBatchQueue((prev) => [
@@ -197,11 +295,16 @@ export const TacticalMediaSlot: React.FC<TacticalMediaSlotProps> = ({
           ...prev,
         ]);
         try {
-          const asset = await uploadSingleFile(file);
+          const asset = await uploadSingleFile(file, {
+            itemId,
+            overrideTags: parsedTags,
+            overrideLabel: files.length === 1 ? batchLabelOverride : undefined,
+          });
+          created.push(asset);
           setBatchQueue((prev) =>
             prev.map((q) =>
               q.id === itemId
-                ? { ...q, status: 'done', progressPct: 100, note: asset.filePath }
+                ? { ...q, status: 'done', progressPct: 100, stageNote: undefined, note: asset.filePath }
                 : q
             )
           );
@@ -209,12 +312,18 @@ export const TacticalMediaSlot: React.FC<TacticalMediaSlotProps> = ({
         } catch (err) {
           const msg = err instanceof Error ? err.message : 'Upload failed';
           setBatchQueue((prev) =>
-            prev.map((q) => (q.id === itemId ? { ...q, status: 'error', note: msg } : q))
+            prev.map((q) =>
+              q.id === itemId ? { ...q, status: 'error', stageNote: undefined, note: msg } : q
+            )
           );
           onError?.(msg);
         }
       }
       setUploading(false);
+      if (created.length > 0) {
+        setBatchLabelOverride('');
+        onBatchUploaded?.(created);
+      }
       return;
     }
 
@@ -283,11 +392,7 @@ export const TacticalMediaSlot: React.FC<TacticalMediaSlotProps> = ({
   };
 
   const previewTransformStyle: React.CSSProperties | undefined = framing
-    ? {
-        transform: `translate(${framing.offsetX}%, ${framing.offsetY}%) scale(${framing.scale})${
-          framing.flipX ? ' scaleX(-1)' : ''
-        }`,
-      }
+    ? buildSpriteTransformStyle(framing)
     : undefined;
 
   return (
@@ -298,7 +403,7 @@ export const TacticalMediaSlot: React.FC<TacticalMediaSlotProps> = ({
       )}
     >
       {/* Header Row */}
-      {(label || savingsBadge || batchAlphaAvailable) && (
+      {(label || savingsBadge || batchAlphaAvailable || isBatch) && (
         <div className="flex flex-wrap items-center justify-between gap-1.5">
           {label && (
             <span className="font-mono text-[10px] font-bold uppercase tracking-[0.1em] text-[var(--spa-text-secondary)]">
@@ -306,6 +411,22 @@ export const TacticalMediaSlot: React.FC<TacticalMediaSlotProps> = ({
             </span>
           )}
           <div className="flex items-center gap-1.5 ml-auto">
+            {isBatch && (
+              <button
+                type="button"
+                disabled={disabled || uploading}
+                onClick={() => setMetaOpen((v) => !v)}
+                className={cn(
+                  'h-5 px-1.5 inline-flex items-center gap-1 rounded-none border font-mono text-[9px] font-bold uppercase spa-snap cursor-pointer disabled:opacity-40',
+                  metaOpen
+                    ? 'border-[var(--spa-cyan)] bg-[var(--spa-cyan-dim)] text-[var(--spa-cyan)]'
+                    : 'border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)] text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)]'
+                )}
+              >
+                <Tag className="size-2.5" />
+                <span>Tags</span>
+              </button>
+            )}
             {batchAlphaAvailable && (
               <button
                 type="button"
@@ -338,6 +459,28 @@ export const TacticalMediaSlot: React.FC<TacticalMediaSlotProps> = ({
               </span>
             )}
           </div>
+        </div>
+      )}
+
+      {/* Optional Batch Tags & Custom Label Row */}
+      {isBatch && metaOpen && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+          <input
+            type="text"
+            value={batchTagsInput}
+            disabled={disabled || uploading}
+            onChange={(e) => setBatchTagsInput(e.target.value)}
+            placeholder="Tags (comma-separated, e.g. corsair, commander)"
+            className="spa-input-deck h-7 px-2 font-mono text-[10px]"
+          />
+          <input
+            type="text"
+            value={batchLabelOverride}
+            disabled={disabled || uploading}
+            onChange={(e) => setBatchLabelOverride(e.target.value)}
+            placeholder="Custom label (single-file drop)"
+            className="spa-input-deck h-7 px-2 font-mono text-[10px]"
+          />
         </div>
       )}
 
@@ -396,8 +539,9 @@ export const TacticalMediaSlot: React.FC<TacticalMediaSlotProps> = ({
           'relative w-full overflow-hidden rounded-none border-2 border-dashed bg-[var(--spa-bg-obsidian)] flex items-center justify-center cursor-pointer outline-none focus-visible:border-[var(--spa-cyan)] focus-visible:shadow-[2px_2px_0px_var(--spa-cyan)] spa-snap',
           dragging
             ? 'border-[var(--spa-cyan)] bg-[var(--spa-cyan-dim)]'
-            : 'border-[var(--spa-border-dim)] hover:border-[var(--spa-border-bright)]',
-          compact ? 'min-h-[84px]' : isBatch ? 'min-h-[104px]' : 'min-h-[140px]',
+            : borderClassName || 'border-[var(--spa-border-dim)] hover:border-[var(--spa-border-bright)]',
+          compact ? 'min-h-[84px]' : isBatch ? 'min-h-[96px]' : 'min-h-[140px]',
+          frameClassName,
           disabled && 'opacity-50 pointer-events-none'
         )}
       >
@@ -449,9 +593,9 @@ export const TacticalMediaSlot: React.FC<TacticalMediaSlotProps> = ({
                 ? 'Click or Drop to Replace'
                 : 'Click or Drop to Upload'}
             </span>
-            {helperText && (
+            {effectiveHelperText && (
               <span className="font-mono text-[9px] text-[var(--spa-text-muted)]">
-                {helperText}
+                {effectiveHelperText}
               </span>
             )}
           </div>
@@ -589,7 +733,14 @@ export const TacticalMediaSlot: React.FC<TacticalMediaSlotProps> = ({
                 key={item.id}
                 className="flex items-center justify-between gap-2 px-2 py-1 bg-[var(--spa-bg-deck)] border border-[var(--spa-border-dim)] font-mono text-[10px]"
               >
-                <span className="truncate text-[var(--spa-text-primary)]">{item.filename}</span>
+                <div className="min-w-0 flex items-center gap-2">
+                  <span className="truncate text-[var(--spa-text-primary)]">{item.filename}</span>
+                  {item.sizeNote && (
+                    <span className="text-[9px] text-[var(--spa-text-muted)] shrink-0">
+                      {item.sizeNote}
+                    </span>
+                  )}
+                </div>
                 <span
                   className={cn(
                     'uppercase font-bold shrink-0',
@@ -598,7 +749,9 @@ export const TacticalMediaSlot: React.FC<TacticalMediaSlotProps> = ({
                     item.status === 'uploading' && 'text-[var(--spa-cyan)]'
                   )}
                 >
-                  {item.status === 'uploading' ? `${item.progressPct}%` : item.status}
+                  {item.status === 'uploading'
+                    ? item.stageNote || `${item.progressPct}%`
+                    : item.status}
                 </span>
               </div>
             ))}

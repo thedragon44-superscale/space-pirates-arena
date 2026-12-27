@@ -1,6 +1,6 @@
 // src/components/shared/AlphaCutoutDialog.tsx
 // Modal wrapper hosting <SmartAssetDropzone /> on Base UI Portal (z-[100]) for
-// compact upload frames (TacticalMediaSlot, PortraitUploadFrame) and existing-asset re-cutout.
+// TacticalMediaSlot uploads and existing-asset re-cutout.
 import React, { useEffect, useState } from 'react';
 import { AlertTriangle, Loader2 } from 'lucide-react';
 import {

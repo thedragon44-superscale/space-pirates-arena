@@ -230,8 +230,6 @@ export const PilotKitLibraryWorkspace: React.FC<PilotKitLibraryWorkspaceProps> =
 
   return (
     <div
-      data-ui-id="barracks.workspace"
-      data-layout-region="barracks_workspace"
       className="flex-1 min-h-0 flex flex-col lg:flex-row gap-[var(--spa-layout-barracks-gap,10px)] overflow-hidden"
     >
       {/* LEFT COLUMN: Compact Pilot Thumbnail Library */}
@@ -251,7 +249,6 @@ export const PilotKitLibraryWorkspace: React.FC<PilotKitLibraryWorkspaceProps> =
 
       {/* RIGHT COLUMN: Ship 3D View + Full-Scale Pilot Card (Top) & Telemetry Deck (Bottom) */}
       <div
-        data-ui-id="barracks.right_column"
         className="flex-1 min-w-0 flex flex-col gap-[var(--spa-layout-barracks-gap,10px)] min-h-0 overflow-hidden"
       >
         {!selectedPilot ? (

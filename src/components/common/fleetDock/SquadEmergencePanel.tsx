@@ -54,7 +54,6 @@ export const SquadEmergencePanel: React.FC<SquadEmergencePanelProps> = ({
 
   return (
     <div
-      data-ui-id="fleet.emergence_panel"
       className="w-full sm:w-[var(--spa-layout-fleet-dock-side-w,220px)] shrink-0 flex flex-col justify-between gap-1.5 border-t sm:border-t-0 sm:border-l border-white/10 pt-1.5 sm:pt-0 sm:pl-2.5"
     >
       {squadUnits.length === 0 ? (

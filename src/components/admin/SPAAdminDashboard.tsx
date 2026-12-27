@@ -13,7 +13,6 @@ import {
   RefreshCw,
   RotateCcw,
   Search,
-  SlidersHorizontal,
   Trash2,
   UploadCloud,
 } from 'lucide-react';
@@ -66,7 +65,6 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip';
 import { useDiagnosticsModalStore } from '../../services/diagnosticsCollector';
-import { countAllUiKitDraftDiffs, useUiKitStore } from '../../services/uiKitService';
 import type { DeckOpsSuiteId } from '../common/DeckOpsSwitcher';
 import {
   ConfigHelpTrigger,
@@ -85,7 +83,6 @@ import { SPAGameModesEditor } from './SPAGameModesEditor';
 import { SPALoginSpreadPanel } from './SPALoginSpreadPanel';
 import { SPAMediaLibraryPanel } from './SPAMediaLibraryPanel';
 import { SPAStorefrontAdminPanel } from './SPAStorefrontAdminPanel';
-import { SPAUiKitPanel } from './SPAUiKitPanel';
 import { SpacePiratesArenaLoreAIEditor } from './SpacePiratesArenaLoreAIEditor';
 import { SpacePiratesArenaMapPoolPanel } from './SpacePiratesArenaMapPoolPanel';
 import { SpacePiratesArenaResourcesEditor } from './SpacePiratesArenaResourcesEditor';
@@ -290,22 +287,6 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
 }) => {
   const diagnosticsOpen = useDiagnosticsModalStore((s) => s.open);
   const toggleDiagnostics = useDiagnosticsModalStore((s) => s.toggleModal);
-  const liveTunerOpen = useUiKitStore((s) => s.liveTunerOpen);
-  const toggleLiveTuner = useUiKitStore((s) => s.toggleLiveTuner);
-  const activeUiKit = useUiKitStore((s) => s.activeKit);
-  const draftLayoutOverrides = useUiKitStore((s) => s.draftLayoutOverrides);
-  const draftThemeTokens = useUiKitStore((s) => s.draftThemeTokens);
-  const draftElementOverrides = useUiKitStore((s) => s.draftElementOverrides);
-  const liveTunerDirtyCount = useMemo(
-    () =>
-      countAllUiKitDraftDiffs(
-        activeUiKit,
-        draftLayoutOverrides,
-        draftThemeTokens,
-        draftElementOverrides
-      ),
-    [activeUiKit, draftLayoutOverrides, draftThemeTokens, draftElementOverrides]
-  );
   const [railExpanded, setRailExpanded] = useState<boolean>(false);
   const [spaAdminConfig, setSpaAdminConfig] = useState<SPAAdminConfigResponse | null>(null);
   const [arenaMaps, setArenaMaps] = useState<MapDefinition[]>([]);
@@ -386,8 +367,7 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
     const configTab: AdminConfigTab | undefined =
       activeTab === 'media' ||
       activeTab === 'store' ||
-      activeTab === 'login-spread' ||
-      activeTab === 'ui-kits'
+      activeTab === 'login-spread'
         ? undefined
         : activeTab === 'rulesets' && arenaConfigSubTab === 'modes'
           ? 'game-modes'
@@ -828,36 +808,6 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                 <BookOpen className="size-3 text-[var(--spa-cyan)]" />
                 <span className="hidden xl:inline">Field Manual</span>
               </ChamferButton>
-
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <ChamferButton
-                      type="button"
-                      variant={liveTunerOpen ? 'primary' : 'ghost'}
-                      size="xs"
-                      onClick={toggleLiveTuner}
-                      className="h-7 w-7 relative"
-                      aria-label="Toggle Pop-Out Live Layout Tuner"
-                    />
-                  }
-                >
-                  <SlidersHorizontal className="size-3.5" />
-                  {liveTunerDirtyCount > 0 && (
-                    <span
-                      aria-hidden="true"
-                      className="pointer-events-none absolute top-0.5 right-0.5 size-1.5 rounded-full bg-[var(--spa-amber-hot)] shadow-[0_0_5px_var(--spa-amber)]"
-                    />
-                  )}
-                </TooltipTrigger>
-                <TooltipContent side="bottom" className="font-mono text-[10px]">
-                  {liveTunerOpen
-                    ? 'Hide Live Layout Tuner'
-                    : liveTunerDirtyCount > 0
-                      ? `Pop-Out Live Layout Tuner (${liveTunerDirtyCount} unsaved)`
-                      : 'Pop-Out Live Layout Tuner (z-60)'}
-                </TooltipContent>
-              </Tooltip>
 
               <Tooltip>
                 <TooltipTrigger
@@ -2059,10 +2009,6 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
             ) : activeTab === 'login-spread' ? (
               <div className="flex-1 min-h-0 w-full flex flex-col overflow-hidden">
                 <SPALoginSpreadPanel />
-              </div>
-            ) : activeTab === 'ui-kits' ? (
-              <div className="flex-1 min-h-0 w-full flex flex-col overflow-hidden">
-                <SPAUiKitPanel />
               </div>
             ) : (
             <ScrollArea className="flex-1 min-h-0">

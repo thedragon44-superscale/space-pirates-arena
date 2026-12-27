@@ -2,8 +2,6 @@
 // Standardized h-10 (40px) sticky bulkhead sub-header used across Player & Engineering Bay views.
 import React from 'react';
 import { cn } from '@/lib/utils';
-import { useUiKitStore } from '../../../services/uiKitService';
-import { resolveNarrativeMediaUrl } from '../../../utils/mediaUrl';
 
 export type SecondaryWorkbenchBarAccent = 'cyan' | 'amber' | 'magenta' | 'emerald' | 'none';
 
@@ -12,7 +10,6 @@ export interface SecondaryWorkbenchBarProps {
   center?: React.ReactNode;
   right?: React.ReactNode;
   accent?: SecondaryWorkbenchBarAccent;
-  uiId?: string;
   className?: string;
 }
 
@@ -29,15 +26,10 @@ export const SecondaryWorkbenchBar: React.FC<SecondaryWorkbenchBarProps> = ({
   center,
   right,
   accent = 'none',
-  uiId,
   className,
 }) => {
-  const headerPlateSlot = useUiKitStore((s) => s.activeKit?.slots?.panel_header_plate);
-  const headerPlateUrl = resolveNarrativeMediaUrl(headerPlateSlot?.assetUrl);
-
   return (
     <div
-      data-ui-id={uiId}
       className={cn(
         'sticky top-0 z-20 h-10 shrink-0 w-full px-3 sm:px-4 spa-surface-bulkhead border-x-0 border-t-0 border-b border-[var(--spa-border-dim)] flex items-center justify-between gap-2 select-none overflow-hidden',
         accent !== 'none' &&
@@ -46,21 +38,6 @@ export const SecondaryWorkbenchBar: React.FC<SecondaryWorkbenchBarProps> = ({
         className
       )}
     >
-      {headerPlateUrl && (
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 z-0"
-          style={{
-            backgroundImage: `url("${headerPlateUrl.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}")`,
-            backgroundSize: '100% 100%',
-            backgroundRepeat: 'no-repeat',
-            opacity: headerPlateSlot?.opacity ?? 0.35,
-            mixBlendMode:
-              (headerPlateSlot?.blendMode as React.CSSProperties['mixBlendMode']) || 'normal',
-          }}
-        />
-      )}
-
       <div className="relative z-10 flex items-center gap-2 min-w-0 shrink">
         {left}
       </div>

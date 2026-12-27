@@ -31,8 +31,6 @@ import {
   isHouseAdminRole,
   type PlayerSession,
 } from '../../services/walletService';
-import { useUiKitStore } from '../../services/uiKitService';
-import { resolveNarrativeMediaUrl } from '../../utils/mediaUrl';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import {
@@ -94,8 +92,6 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
   const unopenedPacksCount = useStoreCartStore((s) => s.unopenedPacksCount);
   const commsUnread = useCommsBadgeStore((s) => s.unreadCount);
   const isAdmin = isHouseAdminRole(player.role);
-  const headerPlateSlot = useUiKitStore((s) => s.activeKit?.slots?.panel_header_plate);
-  const headerPlateUrl = resolveNarrativeMediaUrl(headerPlateSlot?.assetUrl);
 
   const bgmVersion = useBgmCatalogVersion();
   const menuBgmOptions = useMemo(
@@ -108,22 +104,6 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
   return (
     <TooltipProvider delay={150}>
       <header className="relative z-30 h-12 shrink-0 spa-surface-bulkhead border-x-0 border-t-0 border-b border-[rgba(0,229,255,0.26)] px-3 sm:px-4 flex items-center justify-between gap-3 select-none overflow-hidden">
-        {/* Modular UI Kit Panel Header Plate Layer */}
-        {headerPlateUrl && (
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 z-0"
-            style={{
-              backgroundImage: `url("${headerPlateUrl.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}")`,
-              backgroundSize: '100% 100%',
-              backgroundRepeat: 'no-repeat',
-              opacity: headerPlateSlot?.opacity ?? 0.35,
-              mixBlendMode:
-                (headerPlateSlot?.blendMode as React.CSSProperties['mixBlendMode']) || 'normal',
-            }}
-          />
-        )}
-
         {/* Specular top-edge cyan -> magenta -> amber tactical hairline */}
         <div
           aria-hidden="true"

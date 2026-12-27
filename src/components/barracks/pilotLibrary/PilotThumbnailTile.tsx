@@ -387,7 +387,6 @@ export const PilotThumbnailTile: React.FC<PilotThumbnailTileProps> = React.memo(
 
               {/* Bottom-Right Floating Borderless Rotated Ship Sprite Sticker (42px default) */}
               <div
-                data-layout-region="pilot_bay_card"
                 className="pointer-events-none absolute right-[3px] bottom-[3px] z-20 size-[var(--spa-layout-pilot-bay-sticker,42px)] flex items-center justify-center"
               >
                 <SkinnedStickerImg

@@ -1,6 +1,6 @@
 // src/components/admin/campaign/MediaPickerModal.tsx
 // Toonami Broadcast Deck Media Picker Modal with 5 category tabs (Backdrops | Portraits | Voice | Music | SFX),
-// search, visual image grid, TacticalAudioStrip auditioning, integrated <AssetDropzone />,
+// search, visual image grid, TacticalAudioStrip auditioning, integrated <TacticalMediaSlot variant="batch" />,
 // Tier 1 delete arm + reference-conflict force delete guard.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -37,7 +37,7 @@ import {
   InlineConfirmArm,
   TacticalAudioStrip,
 } from '../ui';
-import { AssetDropzone } from './AssetDropzone';
+import { TacticalMediaSlot } from '../ui/TacticalMediaSlot';
 
 export interface MediaPickerModalProps {
   open: boolean;
@@ -271,10 +271,11 @@ export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
           {/* Collapsible Batch Upload Dropzone */}
           {showUpload && (
             <div className="shrink-0 px-5 py-2.5 bg-[var(--spa-surface-bulkhead)] border-b-2 border-[var(--spa-border-dim)]">
-              <AssetDropzone
+              <TacticalMediaSlot
+                variant="batch"
                 category={category}
                 compact
-                onUploaded={() => {
+                onBatchUploaded={() => {
                   void loadAssets();
                 }}
               />

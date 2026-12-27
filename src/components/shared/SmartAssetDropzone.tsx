@@ -6,23 +6,30 @@ import {
   AlertTriangle,
   Check,
   Crop,
+  Crosshair,
   Eye,
   Loader2,
   Pipette,
   RotateCcw,
   Scissors,
   Sparkles,
+  Undo2,
   UploadCloud,
   Wand2,
 } from 'lucide-react';
 import {
   type AssetAspectPreset,
   type CutoutMode,
+  type NormalizedPoint,
   type ProcessedAssetResult,
   type RGBColor,
+  type SolidKeyScope,
+  applyManualSnipSeeds,
   decodeBlobToImageData,
   defringeAlphaEdges,
+  isNearWhiteColor,
   removeBackgroundAI,
+  removeInteriorKeyPockets,
   removeSolidBackground,
   sampleCornerBackgroundColor,
   trimAndEncodeWebp,
@@ -110,9 +117,14 @@ export const SmartAssetDropzone: React.FC<SmartAssetDropzoneProps> = ({
   const [aspectPreset, setAspectPreset] = useState<AssetAspectPreset>(defaultAspect);
   const [tolerance, setTolerance] = useState<number>(24);
   const [feather, setFeather] = useState<number>(4);
+  const [solidScope, setSolidScope] = useState<SolidKeyScope>('smart_pockets');
+  const [interiorTolerance, setInteriorTolerance] = useState<number>(12);
+  const [aiCleanWhitePockets, setAiCleanWhitePockets] = useState<boolean>(true);
   const [autoCornerRgb, setAutoCornerRgb] = useState<RGBColor>([255, 255, 255]);
   const [customKeyRgb, setCustomKeyRgb] = useState<RGBColor | null>(null);
   const [eyedropperActive, setEyedropperActive] = useState<boolean>(false);
+  const [snipWandActive, setSnipWandActive] = useState<boolean>(false);
+  const [manualSnipSeeds, setManualSnipSeeds] = useState<NormalizedPoint[]>([]);
   const [erodePx, setErodePx] = useState<number>(1);
   const [decontaminate, setDecontaminate] = useState<boolean>(true);
   const [autoTrim, setAutoTrim] = useState<boolean>(true);
@@ -149,6 +161,8 @@ export const SmartAssetDropzone: React.FC<SmartAssetDropzoneProps> = ({
   const loadLocalFile = useCallback(async (file: File) => {
     setErrorMsg(null);
     setEyedropperActive(false);
+    setSnipWandActive(false);
+    setManualSnipSeeds([]);
     setShowOriginal(false);
     setCustomKeyRgb(null);
     aiImageDataRef.current = null;
@@ -173,7 +187,9 @@ export const SmartAssetDropzone: React.FC<SmartAssetDropzoneProps> = ({
     try {
       const decoded = await decodeBlobToImageData(file);
       sourceImageDataRef.current = decoded;
-      setAutoCornerRgb(sampleCornerBackgroundColor(decoded));
+      const corner = sampleCornerBackgroundColor(decoded);
+      setAutoCornerRgb(corner);
+      setAiCleanWhitePockets(isNearWhiteColor(corner));
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to decode selected image');
     }
@@ -222,11 +238,34 @@ export const SmartAssetDropzone: React.FC<SmartAssetDropzoneProps> = ({
               aiImageDataRef.current = aiData;
             }
             working = aiImageDataRef.current;
+            if (aiCleanWhitePockets) {
+              const aiKeyColor = isNearWhiteColor(autoCornerRgb)
+                ? autoCornerRgb
+                : ([255, 255, 255] as RGBColor);
+              const aiExpandTol = Math.max(tolerance, 24);
+              working = removeInteriorKeyPockets(working, {
+                keyColor: customKeyRgb ?? aiKeyColor,
+                tolerance: aiExpandTol,
+                feather,
+                interiorTolerance: Math.min(interiorTolerance, aiExpandTol),
+              });
+            }
+            if (manualSnipSeeds.length > 0) {
+              working = applyManualSnipSeeds(
+                working,
+                manualSnipSeeds,
+                Math.max(tolerance, 24),
+                feather
+              );
+            }
           } else if (mode === 'solid_key') {
             working = removeSolidBackground(sourceImageDataRef.current, {
               tolerance,
               feather,
               keyColor: customKeyRgb,
+              scope: solidScope,
+              interiorTolerance: Math.min(interiorTolerance, tolerance),
+              extraSeeds: manualSnipSeeds,
             });
           } else {
             working = sourceImageDataRef.current;
@@ -275,7 +314,12 @@ export const SmartAssetDropzone: React.FC<SmartAssetDropzoneProps> = ({
     mode,
     tolerance,
     feather,
+    solidScope,
+    interiorTolerance,
+    aiCleanWhitePockets,
+    autoCornerRgb,
     customKeyRgb,
+    manualSnipSeeds,
     erodePx,
     decontaminate,
     autoTrim,
@@ -283,28 +327,57 @@ export const SmartAssetDropzone: React.FC<SmartAssetDropzoneProps> = ({
     maxDim,
   ]);
 
-  const handleEyedropperClick = (e: React.MouseEvent<HTMLImageElement>) => {
-    if (!eyedropperActive || !sourceImageDataRef.current || !previewImgRef.current) return;
-    const imgData = sourceImageDataRef.current;
+  const handlePreviewClick = (e: React.MouseEvent<HTMLImageElement>) => {
+    if (!previewImgRef.current) return;
     const rect = previewImgRef.current.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
 
-    const scale = Math.min(rect.width / imgData.width, rect.height / imgData.height);
-    const drawW = imgData.width * scale;
-    const drawH = imgData.height * scale;
-    const offsetX = (rect.width - drawW) / 2;
-    const offsetY = (rect.height - drawH) / 2;
+    if (eyedropperActive && sourceImageDataRef.current) {
+      const imgData = sourceImageDataRef.current;
+      const scale = Math.min(rect.width / imgData.width, rect.height / imgData.height);
+      const drawW = imgData.width * scale;
+      const drawH = imgData.height * scale;
+      const offsetX = (rect.width - drawW) / 2;
+      const offsetY = (rect.height - drawH) / 2;
 
-    const relX = (e.clientX - rect.left - offsetX) / drawW;
-    const relY = (e.clientY - rect.top - offsetY) / drawH;
-    if (relX < 0 || relX > 1 || relY < 0 || relY > 1) return;
+      const relX = (e.clientX - rect.left - offsetX) / drawW;
+      const relY = (e.clientY - rect.top - offsetY) / drawH;
+      if (relX < 0 || relX > 1 || relY < 0 || relY > 1) return;
 
-    const px = Math.min(imgData.width - 1, Math.max(0, Math.floor(relX * imgData.width)));
-    const py = Math.min(imgData.height - 1, Math.max(0, Math.floor(relY * imgData.height)));
-    const off = (py * imgData.width + px) * 4;
-    setCustomKeyRgb([imgData.data[off], imgData.data[off + 1], imgData.data[off + 2]]);
-    setEyedropperActive(false);
-    setShowOriginal(false);
+      const px = Math.min(imgData.width - 1, Math.max(0, Math.floor(relX * imgData.width)));
+      const py = Math.min(imgData.height - 1, Math.max(0, Math.floor(relY * imgData.height)));
+      const off = (py * imgData.width + px) * 4;
+      setCustomKeyRgb([imgData.data[off], imgData.data[off + 1], imgData.data[off + 2]]);
+      setEyedropperActive(false);
+      setShowOriginal(false);
+      return;
+    }
+
+    if (snipWandActive && processedResult && !showOriginal) {
+      const ct = processedResult.cropTransform;
+      const scale = Math.min(rect.width / ct.outWidth, rect.height / ct.outHeight);
+      const drawW = ct.outWidth * scale;
+      const drawH = ct.outHeight * scale;
+      const offsetX = (rect.width - drawW) / 2;
+      const offsetY = (rect.height - drawH) / 2;
+
+      const relX = (e.clientX - rect.left - offsetX) / drawW;
+      const relY = (e.clientY - rect.top - offsetY) / drawH;
+      if (relX < 0 || relX > 1 || relY < 0 || relY > 1) return;
+
+      const ox = relX * ct.outWidth;
+      const oy = relY * ct.outHeight;
+      if (ct.drawWidth <= 0 || ct.drawHeight <= 0) return;
+      const subX = (ox - ct.drawX) / ct.drawWidth;
+      const subY = (oy - ct.drawY) / ct.drawHeight;
+      if (subX < 0 || subX > 1 || subY < 0 || subY > 1) return;
+
+      const sx = ct.bboxX + subX * ct.bboxWidth;
+      const sy = ct.bboxY + subY * ct.bboxHeight;
+      const u = Math.min(1, Math.max(0, sx / ct.srcWidth));
+      const v = Math.min(1, Math.max(0, sy / ct.srcHeight));
+      setManualSnipSeeds((prev) => [...prev, [u, v]]);
+    }
   };
 
   const handleConfirm = async () => {
@@ -412,6 +485,8 @@ export const SmartAssetDropzone: React.FC<SmartAssetDropzoneProps> = ({
                 ? 'border-emerald-400 ring-1 ring-emerald-400/50'
                 : eyedropperActive
                 ? 'border-amber-400 ring-1 ring-amber-400/50'
+                : snipWandActive
+                ? 'border-cyan-400 ring-1 ring-cyan-400/50'
                 : 'border-white/12',
               !sourceFile && 'cursor-pointer hover:border-cyan-400/70'
             )}
@@ -422,10 +497,10 @@ export const SmartAssetDropzone: React.FC<SmartAssetDropzoneProps> = ({
                 src={activePreviewSrc}
                 alt={sourceFile?.name || label}
                 draggable={false}
-                onClick={eyedropperActive ? handleEyedropperClick : undefined}
+                onClick={eyedropperActive || snipWandActive ? handlePreviewClick : undefined}
                 className={cn(
                   'w-full h-full object-contain',
-                  eyedropperActive ? 'cursor-crosshair' : 'pointer-events-none'
+                  eyedropperActive || snipWandActive ? 'cursor-crosshair' : 'pointer-events-none'
                 )}
               />
             ) : (
@@ -440,15 +515,20 @@ export const SmartAssetDropzone: React.FC<SmartAssetDropzoneProps> = ({
               </div>
             )}
 
-            {/* Eyedropper Instruction Banner */}
+            {/* Eyedropper / Snip Wand Instruction Banner */}
             {eyedropperActive && (
               <div className="pointer-events-none absolute top-2 left-2 right-2 px-2.5 py-1 bg-amber-950/90 border border-amber-400/70 text-[10px] font-bold uppercase text-amber-200 text-center">
                 Click background pixel on original image to sample key color
               </div>
             )}
+            {snipWandActive && !eyedropperActive && (
+              <div className="pointer-events-none absolute top-2 left-2 right-2 px-2.5 py-1 bg-cyan-950/90 border border-cyan-400/70 text-[10px] font-bold uppercase text-cyan-200 text-center">
+                Click any remaining trapped white gap on the preview to snip it
+              </div>
+            )}
 
             {/* Before/After Badge */}
-            {sourceFile && !eyedropperActive && (
+            {sourceFile && !eyedropperActive && !snipWandActive && (
               <div className="pointer-events-none absolute top-2 left-2 px-1.5 py-0.5 bg-black/75 border border-white/15 text-[9px] font-bold uppercase text-slate-200">
                 {showOriginal ? 'BEFORE (ORIGINAL)' : `AFTER (${mode.toUpperCase()})`}
               </div>
@@ -484,6 +564,7 @@ export const SmartAssetDropzone: React.FC<SmartAssetDropzoneProps> = ({
                   disabled={processing}
                   onClick={() => {
                     setEyedropperActive(false);
+                    setSnipWandActive(false);
                     setShowOriginal((v) => !v);
                   }}
                   className={cn(
@@ -501,6 +582,7 @@ export const SmartAssetDropzone: React.FC<SmartAssetDropzoneProps> = ({
                   disabled={processing}
                   onPointerDown={() => {
                     setEyedropperActive(false);
+                    setSnipWandActive(false);
                     setShowOriginal(true);
                   }}
                   onPointerUp={() => setShowOriginal(false)}
@@ -543,6 +625,7 @@ export const SmartAssetDropzone: React.FC<SmartAssetDropzoneProps> = ({
                     disabled={disabled || confirming}
                     onClick={() => {
                       setEyedropperActive(false);
+                      setSnipWandActive(false);
                       setMode(item.id);
                     }}
                     className={cn(
@@ -565,7 +648,7 @@ export const SmartAssetDropzone: React.FC<SmartAssetDropzoneProps> = ({
             <div className="flex flex-col gap-2 border-t border-white/10 pt-2.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[9px] font-bold uppercase tracking-wider text-slate-400">
-                  [KEY COLOR &amp; TOLERANCE]
+                  [KEY COLOR &amp; COVERAGE]
                 </span>
                 <div className="flex items-center gap-1">
                   <span
@@ -576,7 +659,10 @@ export const SmartAssetDropzone: React.FC<SmartAssetDropzoneProps> = ({
                   <button
                     type="button"
                     disabled={!sourceFile || disabled || confirming}
-                    onClick={() => setEyedropperActive((v) => !v)}
+                    onClick={() => {
+                      setSnipWandActive(false);
+                      setEyedropperActive((v) => !v);
+                    }}
                     className={cn(
                       'h-6 px-1.5 inline-flex items-center gap-1 border text-[9px] font-bold uppercase cursor-pointer disabled:opacity-40',
                       eyedropperActive
@@ -600,6 +686,48 @@ export const SmartAssetDropzone: React.FC<SmartAssetDropzoneProps> = ({
                 </div>
               </div>
 
+              {/* Coverage Scope: Smart Pockets | Global All | Edges Only */}
+              <div className="grid grid-cols-3 gap-1">
+                {(
+                  [
+                    {
+                      id: 'smart_pockets',
+                      label: 'Smart Gaps',
+                      title: 'Outer edges + enclosed pure-white gaps between limbs/gear',
+                    },
+                    {
+                      id: 'global',
+                      label: 'Global All',
+                      title: 'Remove every matching pixel anywhere in the image',
+                    },
+                    {
+                      id: 'edges_only',
+                      label: 'Edges Only',
+                      title: 'Border-connected background only (never touches interior)',
+                    },
+                  ] as const
+                ).map((item) => {
+                  const active = solidScope === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      title={item.title}
+                      disabled={disabled || confirming}
+                      onClick={() => setSolidScope(item.id)}
+                      className={cn(
+                        'h-6 px-1 border text-[9px] font-bold uppercase cursor-pointer transition-colors',
+                        active
+                          ? 'border-cyan-400 bg-cyan-950/60 text-cyan-200'
+                          : 'border-white/12 bg-[#040814] text-slate-400 hover:border-white/30 hover:text-slate-200'
+                      )}
+                    >
+                      {item.label}
+                    </button>
+                  );
+                })}
+              </div>
+
               <label className="flex flex-col gap-1">
                 <div className="flex items-center justify-between text-[10px]">
                   <span className="text-slate-300">Tolerance</span>
@@ -617,6 +745,27 @@ export const SmartAssetDropzone: React.FC<SmartAssetDropzoneProps> = ({
                 />
               </label>
 
+              {solidScope === 'smart_pockets' && (
+                <label className="flex flex-col gap-1">
+                  <div className="flex items-center justify-between text-[10px]">
+                    <span className="text-slate-300">Gap Purity</span>
+                    <span className="text-cyan-300 tabular-nums">
+                      {Math.min(interiorTolerance, Math.max(24, tolerance))}
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={Math.max(24, tolerance)}
+                    step={1}
+                    value={Math.min(interiorTolerance, Math.max(24, tolerance))}
+                    disabled={disabled || confirming}
+                    onChange={(e) => setInteriorTolerance(Number(e.target.value))}
+                    className="w-full accent-cyan-400 cursor-pointer"
+                  />
+                </label>
+              )}
+
               <label className="flex flex-col gap-1">
                 <div className="flex items-center justify-between text-[10px]">
                   <span className="text-slate-300">Edge Feather</span>
@@ -633,6 +782,92 @@ export const SmartAssetDropzone: React.FC<SmartAssetDropzoneProps> = ({
                   className="w-full accent-cyan-400 cursor-pointer"
                 />
               </label>
+            </div>
+          )}
+
+          {/* 2b. AI Cutout White-Gap Cleanup */}
+          {mode === 'ai' && (
+            <div className="flex flex-col gap-2 border-t border-white/10 pt-2.5">
+              <span className="text-[9px] font-bold uppercase tracking-wider text-slate-400">
+                [INTERIOR WHITE GAPS]
+              </span>
+              <label className="flex items-center gap-1.5 text-[10px] text-slate-300 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={aiCleanWhitePockets}
+                  disabled={disabled || confirming}
+                  onChange={(e) => setAiCleanWhitePockets(e.target.checked)}
+                  className="accent-cyan-400"
+                />
+                <span>Punch Trapped White Gaps (limbs/gear)</span>
+              </label>
+              {aiCleanWhitePockets && (
+                <label className="flex flex-col gap-1">
+                  <div className="flex items-center justify-between text-[10px]">
+                    <span className="text-slate-300">Gap Purity</span>
+                    <span className="text-cyan-300 tabular-nums">
+                      {Math.min(interiorTolerance, Math.max(24, tolerance))}
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={Math.max(24, tolerance)}
+                    step={1}
+                    value={Math.min(interiorTolerance, Math.max(24, tolerance))}
+                    disabled={disabled || confirming}
+                    onChange={(e) => setInteriorTolerance(Number(e.target.value))}
+                    className="w-full accent-cyan-400 cursor-pointer"
+                  />
+                </label>
+              )}
+            </div>
+          )}
+
+          {/* 2c. Manual Click-to-Snip Pocket Tool (Solid Key & AI) */}
+          {mode !== 'none' && (
+            <div className="flex items-center justify-between gap-1.5 border-t border-white/10 pt-2">
+              <button
+                type="button"
+                disabled={!sourceFile || !processedResult || disabled || confirming}
+                onClick={() => {
+                  setEyedropperActive(false);
+                  setShowOriginal(false);
+                  setSnipWandActive((v) => !v);
+                }}
+                className={cn(
+                  'h-7 px-2 inline-flex items-center gap-1.5 border text-[9px] font-bold uppercase cursor-pointer disabled:opacity-40 transition-colors',
+                  snipWandActive
+                    ? 'border-cyan-400 bg-cyan-950/70 text-cyan-200'
+                    : 'border-white/15 bg-[#040814] text-slate-300 hover:border-cyan-400'
+                )}
+              >
+                <Crosshair className="size-3" />
+                <span>{snipWandActive ? 'Snipping Gaps (Click)...' : 'Snip Gap'}</span>
+              </button>
+              {manualSnipSeeds.length > 0 && (
+                <div className="flex items-center gap-1">
+                  <span className="text-[9px] text-cyan-300 tabular-nums">
+                    {manualSnipSeeds.length} snipped
+                  </span>
+                  <button
+                    type="button"
+                    title="Undo last manual snip"
+                    onClick={() => setManualSnipSeeds((prev) => prev.slice(0, -1))}
+                    className="h-6 px-1.5 border border-white/15 bg-[#040814] text-slate-300 hover:text-white cursor-pointer"
+                  >
+                    <Undo2 className="size-2.5" />
+                  </button>
+                  <button
+                    type="button"
+                    title="Clear all manual snips"
+                    onClick={() => setManualSnipSeeds([])}
+                    className="h-6 px-1.5 border border-white/15 bg-[#040814] text-slate-400 hover:text-white cursor-pointer"
+                  >
+                    <RotateCcw className="size-2.5" />
+                  </button>
+                </div>
+              )}
             </div>
           )}
 

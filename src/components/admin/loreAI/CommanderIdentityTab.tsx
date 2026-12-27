@@ -1,8 +1,6 @@
 import React from 'react';
-import { FolderOpen, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { PortraitUploadFrame } from '../PortraitUploadFrame';
-import { DeckButton, SpriteFramingDeck, TacticalField, TacticalSelect } from '../ui';
+import { SpriteFramingDeck, TacticalField, TacticalMediaSlot, TacticalSelect } from '../ui';
 import type { CommanderDraft, SelectOption } from './loreAIUtils';
 
 export interface CommanderIdentityTabProps {
@@ -12,7 +10,6 @@ export interface CommanderIdentityTabProps {
   rankOptions: SelectOption[];
   portraitUploadTags: string[];
   onUpdateDraft: (updater: (prev: CommanderDraft) => CommanderDraft) => void;
-  onOpenPortraitPicker: () => void;
   onPortraitUploaded: (filePath: string, label: string) => void;
   onError: (msg: string) => void;
 }
@@ -24,7 +21,6 @@ export const CommanderIdentityTab: React.FC<CommanderIdentityTabProps> = ({
   rankOptions,
   portraitUploadTags,
   onUpdateDraft,
-  onOpenPortraitPicker,
   onPortraitUploaded,
   onError,
 }) => {
@@ -183,57 +179,38 @@ export const CommanderIdentityTab: React.FC<CommanderIdentityTabProps> = ({
         }
       >
         <div className="rounded-none border-2 border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] p-3.5 flex flex-col gap-3">
-          <div className="flex flex-col sm:flex-row items-start gap-4">
-            <div className="flex flex-col items-center gap-1 shrink-0">
-              <PortraitUploadFrame
-                imagePath={draft.portraitPath}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+            <div className="lg:col-span-5">
+              <TacticalMediaSlot
+                variant="portrait"
+                category="portrait"
+                label="Commander Portrait"
+                value={draft.portraitPath}
                 framing={draft.portraitFraming}
-                alt={draft.name || 'Commander portrait'}
                 tags={portraitUploadTags}
-                emptyLabel="Upload Portrait"
-                emptySublabel="Click or Drop"
-                defaultCutoutMode="solid_key"
-                defaultCutoutAspect="portrait_3_4"
-                maxCutoutDim={1024}
-                className="w-28 h-36"
+                pickerTitle="Select or Upload Commander Portrait"
+                alphaCutout={{
+                  enabled: true,
+                  defaultMode: 'solid_key',
+                  defaultAspect: 'portrait_3_4',
+                  maxDim: 1024,
+                }}
+                onChange={(nextPath) =>
+                  onUpdateDraft((p) => ({ ...p, portraitPath: nextPath }))
+                }
                 onUploaded={(asset) => onPortraitUploaded(asset.filePath, asset.label)}
                 onError={onError}
               />
-              <span className="font-mono text-[9px] uppercase text-[var(--spa-text-muted)]">
-                Click / Drop Frame
-              </span>
             </div>
 
-            <div className="flex-1 min-w-0 w-full flex flex-col gap-3">
-              <div className="flex flex-wrap items-center gap-2">
-                <input
-                  type="text"
-                  value={draft.portraitPath}
-                  onChange={(e) => onUpdateDraft((p) => ({ ...p, portraitPath: e.target.value }))}
-                  placeholder="/assets/narrative/portraits/..."
-                  className="spa-input-deck h-8 flex-1 min-w-[200px] px-2.5 font-mono text-xs"
-                />
-                <DeckButton
-                  type="button"
-                  size="md"
-                  variant="secondary"
-                  onClick={onOpenPortraitPicker}
-                >
-                  <FolderOpen className="size-3.5" />
-                  <span>Library</span>
-                </DeckButton>
-                {draft.portraitPath && (
-                  <DeckButton
-                    type="button"
-                    size="md"
-                    variant="danger"
-                    onClick={() => onUpdateDraft((p) => ({ ...p, portraitPath: '' }))}
-                  >
-                    <X className="size-3.5" />
-                    <span>Clear</span>
-                  </DeckButton>
-                )}
-              </div>
+            <div className="lg:col-span-7 min-w-0 flex flex-col gap-3">
+              <input
+                type="text"
+                value={draft.portraitPath}
+                onChange={(e) => onUpdateDraft((p) => ({ ...p, portraitPath: e.target.value }))}
+                placeholder="/assets/narrative/portraits/..."
+                className="spa-input-deck h-8 w-full px-2.5 font-mono text-xs"
+              />
 
               <SpriteFramingDeck
                 imagePath={draft.portraitPath}

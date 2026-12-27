@@ -8,8 +8,6 @@
 import React from 'react';
 import { cn } from '@/lib/utils';
 import { useShellStore } from '../../../config/shellStore';
-import { useUiKitStore } from '../../../services/uiKitService';
-import { resolveNarrativeMediaUrl } from '../../../utils/mediaUrl';
 
 export type CockpitCanopyAccent = 'cyan' | 'amber' | 'emerald' | 'magenta' | 'danger';
 
@@ -52,28 +50,18 @@ export const CockpitCanopyOverlay: React.FC<CockpitCanopyOverlayProps> = ({
   className,
 }) => {
   const hideNavCount = useShellStore((s) => s.hideNavCount);
-  const strutSlot = useUiKitStore((s) => s.activeKit?.slots?.canopy_corner_strut);
   if (hidden || hideNavCount > 0) return null;
 
   const accentHex = ACCENT_HEX[accent];
-  const resolvedCustomStrut = resolveNarrativeMediaUrl(strutSlot?.assetUrl);
-  const strutSrc = resolvedCustomStrut || '/assets/ui/cockpit_canopy_corner_strut.webp';
-  const topStrutOpacity = resolvedCustomStrut ? (strutSlot?.opacity ?? 0.95) : undefined;
-  const bottomStrutOpacity = resolvedCustomStrut
-    ? Math.max(0, (strutSlot?.opacity ?? 0.95) * 0.95)
-    : undefined;
-  const strutBlendMode = resolvedCustomStrut
-    ? ((strutSlot?.blendMode as React.CSSProperties['mixBlendMode']) || 'normal')
-    : undefined;
+  const strutSrc = '/assets/ui/cockpit_canopy_corner_strut.webp';
 
   return (
     <div
       aria-hidden="true"
-      data-layout-region="canopy_frame"
       style={
         {
-          '--strut-size': 'clamp(124px, 12.2vw, var(--spa-layout-canopy-strut-max, 208px))',
-          '--rail-thick': 'calc(var(--strut-size) * var(--spa-layout-canopy-rail-ratio, 0.192))',
+          '--strut-size': 'clamp(124px, 12.2vw, 208px)',
+          '--rail-thick': 'calc(var(--strut-size) * 0.192)',
           '--rail-inset': 'calc(var(--strut-size) * 0.78)',
         } as React.CSSProperties
       }
@@ -185,8 +173,6 @@ export const CockpitCanopyOverlay: React.FC<CockpitCanopyOverlayProps> = ({
         style={{
           width: 'var(--strut-size)',
           height: 'var(--strut-size)',
-          opacity: topStrutOpacity,
-          mixBlendMode: strutBlendMode,
           ...CORNER_FEATHER_MASK_STYLE,
         }}
         className="absolute top-0 left-0 object-contain opacity-95 drop-shadow-[0_6px_18px_rgba(0,0,0,0.85)]"
@@ -200,8 +186,6 @@ export const CockpitCanopyOverlay: React.FC<CockpitCanopyOverlayProps> = ({
         style={{
           width: 'var(--strut-size)',
           height: 'var(--strut-size)',
-          opacity: topStrutOpacity,
-          mixBlendMode: strutBlendMode,
           ...CORNER_FEATHER_MASK_STYLE,
         }}
         className="absolute top-0 right-0 object-contain opacity-95 scale-x-[-1] drop-shadow-[0_6px_18px_rgba(0,0,0,0.85)]"
@@ -216,8 +200,6 @@ export const CockpitCanopyOverlay: React.FC<CockpitCanopyOverlayProps> = ({
           style={{
             width: 'var(--strut-size)',
             height: 'var(--strut-size)',
-            opacity: bottomStrutOpacity,
-            mixBlendMode: strutBlendMode,
             ...CORNER_FEATHER_MASK_STYLE,
           }}
           className="absolute bottom-0 left-0 object-contain opacity-90 brightness-[0.84] scale-y-[-1] drop-shadow-[0_-6px_18px_rgba(0,0,0,0.85)]"
@@ -233,8 +215,6 @@ export const CockpitCanopyOverlay: React.FC<CockpitCanopyOverlayProps> = ({
           style={{
             width: 'var(--strut-size)',
             height: 'var(--strut-size)',
-            opacity: bottomStrutOpacity,
-            mixBlendMode: strutBlendMode,
             ...CORNER_FEATHER_MASK_STYLE,
           }}
           className="absolute bottom-0 right-0 object-contain opacity-90 brightness-[0.84] scale-x-[-1] scale-y-[-1] drop-shadow-[0_-6px_18px_rgba(0,0,0,0.85)]"

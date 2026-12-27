@@ -54,7 +54,6 @@ export const GraphicsEngineCard: React.FC<GraphicsEngineCardProps> = ({ normaliz
 
   return (
     <TacticalFrame
-      uiId="dev.graphics_card"
       variant="telemetry"
       chamfer="md"
       accent="emerald"
